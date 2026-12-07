@@ -91,6 +91,28 @@ export function typedPartsGiven(
   return Object.keys(typed).filter((path) => valueAt(input ?? {}, path) !== undefined);
 }
 
+/** What each kind of backup place signs in with, by how its repository starts. */
+const BACKUP_PARTS: readonly [prefix: string, parts: readonly string[]][] = [
+  ['rest:', ['restPassword']],
+  ['s3:', ['s3AccessKeyId', 's3SecretAccessKey']],
+  ['sftp', ['sftpHostKey']],
+];
+
+/**
+ * The parts the card asks for with this input: all of them, except that a backup place asks only for what its kind of
+ * place signs in with (and the backups' password, when it joins one that is there already).
+ */
+export function typedFor(
+  op: string,
+  typed: Readonly<Record<string, TypedPart>>,
+  input: Record<string, unknown>,
+): Readonly<Record<string, TypedPart>> {
+  if (op !== 'backup.configureDestination') return typed;
+  const repository = typeof input.repository === 'string' ? input.repository : '';
+  const own = BACKUP_PARTS.find(([prefix]) => repository.startsWith(prefix))?.[1] ?? [];
+  return Object.fromEntries(Object.entries(typed).filter(([p]) => p === 'adoptPassword' || own.includes(p)));
+}
+
 /** The card for a typed setting: the change in Whombat's words, a form for what the person types, and Not now. */
 export function typedCard(args: {
   op: string;
@@ -236,6 +258,31 @@ export function howItWent(output: unknown): 'done' | 'started' | 'failed' | 'wro
   return 'done';
 }
 
+/** Parts kept exactly as typed: a password may start or end with a space. */
+const AS_TYPED: ReadonlySet<string> = new Set(['wifiPassword', 'password', 'backupPassword']);
+
+/**
+ * The op's input with what the person typed put in, and those values (to keep them out of what the card says after).
+ * Codes and keys are read off a screen or pasted, so spaces around them are never part of them; a password's are.
+ */
+export function typedInput(
+  ask: GuideSettingAsk,
+  typedParts: Readonly<Record<string, TypedPart>>,
+  values: Readonly<Record<string, string>>,
+): { input: Record<string, unknown>; typed: string[] } {
+  let input = ask.input;
+  const typed: string[] = [];
+  for (const f of ask.fields) {
+    const value = values[f.id];
+    if (value === undefined || !value.trim()) continue;
+    const field = typedParts[f.path]?.field;
+    const exact = field !== undefined && AS_TYPED.has(field) ? value : value.trim();
+    input = withValueAt(input, f.path, exact);
+    typed.push(exact);
+  }
+  return { input, typed };
+}
+
 async function accountOf(db: Db, accountId: string) {
   const [row] = await db.select().from(accounts).where(eq(accounts.id, accountId));
   return row ?? null;
@@ -281,15 +328,7 @@ export async function answerTypedSetting(
       refusal: tServer(locale, 'settings.typed.moved', { name: moved }),
       label: tServer(locale, 'settings.typed.failed'),
     };
-  let input = ask.input;
-  const typed: string[] = [];
-  for (const f of ask.fields) {
-    const value = values[f.id];
-    if (value === undefined || !value.trim()) continue;
-    // Codes and keys are read off a screen or pasted: spaces around them are never part of them.
-    input = withValueAt(input, f.path, value.trim());
-    typed.push(value.trim());
-  }
+  const { input, typed } = typedInput(ask, typedParts, values);
   const dispatcher = sessionDispatcherOf(services);
   const account = await accountOf(services.db, place.accountId);
   if (!dispatcher || !account)

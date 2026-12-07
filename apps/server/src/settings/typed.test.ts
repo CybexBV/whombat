@@ -9,6 +9,8 @@ import {
   TYPED_DECLINE,
   TYPED_FORM,
   typedCard,
+  typedFor,
+  typedInput,
   typedPartsGiven,
   withValueAt,
 } from './typed';
@@ -29,7 +31,42 @@ describe('a typed setting’s input', () => {
   });
 });
 
+describe('what the person typed', () => {
+  it('goes in at its path; a key loses the spaces around it, a password keeps them', () => {
+    const ask = {
+      op: 'host.wifi.join',
+      input: { ssid: 'Garden' },
+      fields: [{ id: 'f1', path: 'passphrase', optional: true }],
+    };
+    expect(typedInput(ask, wifi, { f1: ' two words ' })).toEqual({
+      input: { ssid: 'Garden', passphrase: ' two words ' },
+      typed: [' two words '],
+    });
+    const web = assistantSetting('burrows.setWebSearch').typed ?? {};
+    const key = {
+      op: 'burrows.setWebSearch',
+      input: {},
+      fields: [{ id: 'f1', path: 'body.apiKey', optional: false }],
+    };
+    expect(typedInput(key, web, { f1: ' BSA-1 ' }).input).toEqual({ body: { apiKey: 'BSA-1' } });
+  });
+});
+
 describe('a typed setting’s card', () => {
+  it('asks a backup place only for what its kind of place signs in with', () => {
+    const backup = assistantSetting('backup.configureDestination').typed ?? {};
+    const parts = (repository: string) =>
+      Object.keys(typedFor('backup.configureDestination', backup, { repository }));
+    expect(parts('s3:https://s3.example.com/b').sort()).toEqual([
+      'adoptPassword',
+      's3AccessKeyId',
+      's3SecretAccessKey',
+    ]);
+    expect(parts('sftp:nas.example.com:/backups').sort()).toEqual(['adoptPassword', 'sftpHostKey']);
+    expect(parts('disk:')).toEqual(['adoptPassword']);
+    expect(typedFor('host.wifi.join', wifi, {})).toBe(wifi);
+  });
+
   it('has a form with one hidden field per typed part, Not now, and the op to run', () => {
     const card = typedCard({
       op: 'host.wifi.join',

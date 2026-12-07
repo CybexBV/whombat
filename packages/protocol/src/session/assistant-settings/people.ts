@@ -87,7 +87,9 @@ export const PEOPLE_SETTINGS = {
     'body.clientSecret': ['clientSecret', 'optional'],
   }),
   'connectors.setGoogleApp': via(never('connections', 'Save the Google app'), 'start_guide'),
-  'connectors.setMicrosoftApp': never('connections', 'Save the Microsoft app'),
+  'connectors.setMicrosoftApp': typed('connections', 'Save the Microsoft app', {
+    'body.clientSecret': ['clientSecret', 'optional'],
+  }),
   'connectors.status': read('connections', 'Read which Google and Microsoft apps are set up'),
 
   // Devices and push: the person's own phones and computers, read and renamed as they ask; signing one out or stopping

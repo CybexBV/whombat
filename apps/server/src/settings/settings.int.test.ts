@@ -5,7 +5,7 @@
  * a change to what the assistant may do, a key the person types on a card, and Just watch. Postgres
  * because a change is a keyed command, a signed event and an approval through the commit pipeline.
  */
-import { keyLabel } from '@whombat/core';
+import { KEY_IDS, keyLabel } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { decideApproval } from '../commands/approvals';
@@ -295,6 +295,19 @@ describe('the assistant’s settings tools', () => {
     expect(res.status).toBe('ok');
     await waitFor(async () => ((await held()).get('web.browse') === now ? true : null), 15_000, 'the key');
     expect(await held()).toEqual(new Map([...before, ['web.browse', now]]));
+    // No card for a change that changes nothing, nor for more keys than one card shows.
+    const same = await settingsChangeTool(ctx(), {
+      op: 'agent.setKeys',
+      input: { body: { grants: [{ keyId: 'web.browse', tier: now }] } },
+    });
+    expect(same).toMatchObject({ status: 'failed', reason: 'invalid' });
+    const current = await held();
+    const seven = KEY_IDS.slice(0, 7).map((keyId) => ({
+      keyId,
+      tier: current.get(keyId) === 'can' ? 'ask' : 'can',
+    }));
+    const many = await settingsChangeTool(ctx(), { op: 'agent.setKeys', input: { body: { grants: seven } } });
+    expect(many).toMatchObject({ status: 'failed', reason: 'invalid' });
   });
 
   it('lets the person type a key on its card: the assistant never holds it, and their press runs it once', async () => {

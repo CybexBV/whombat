@@ -20,7 +20,7 @@ Your accounts (Google, Microsoft, mail), apps and services, and what needs you t
 - Remove the Microsoft app and disconnect Microsoft — `connectors.removeMicrosoftApp` · change, always asks
 - Save the app a service signs in with — `connectors.setApp` · change, they type `body.clientSecret` on the card
 - Save the Google app — `connectors.setGoogleApp` · with `start_guide`
-- Save the Microsoft app — `connectors.setMicrosoftApp` · theirs: send them there
+- Save the Microsoft app — `connectors.setMicrosoftApp` · change, they type `body.clientSecret` on the card
 - Read which Google and Microsoft apps are set up — `connectors.status` · read
 
 ## Servers and Connections (`overview`)

@@ -45,7 +45,7 @@ import { askThingAction } from '../things/actions';
 import { ownTurn } from '../vault/self-serve';
 import { changeSetting, runBound, thingCardWords } from './command';
 import { permissionChange } from './permission';
-import { askTypedSetting, inputFits, typedCard, typedPartsGiven } from './typed';
+import { askTypedSetting, inputFits, typedCard, typedFor, typedPartsGiven, withValueAt } from './typed';
 
 type FindIn = z.output<typeof SettingsFindInput>;
 type ReadIn = z.output<typeof SettingsReadInput>;
@@ -73,7 +73,20 @@ export const SETTINGS_TOOL_TEXT = {
     'A card asks the person to type what only they may type and press the button. Stop and wait: you are woken with how it went.',
   tooLong: 'That input is too long to put on a card.',
   noConnection: 'There is no such connection here. Read connections.list for its id.',
+  typedInChannel:
+    'Others can see this conversation, so no card to type a secret goes here. Ask the person to ask you in their own Chat.',
 } as const;
+
+/** What is typed in place of a secret while the rest of a typed setting's input is checked; never sent anywhere. */
+const TYPED_STAND_IN = 'stand-in-0000000000000000';
+
+/** An input's first few problems, in one line for the assistant. */
+function issuesText(issues: readonly { path: readonly PropertyKey[]; message: string }[]): string {
+  return issues
+    .slice(0, 5)
+    .map((i) => `${i.path.map(String).join('.') || 'input'}: ${i.message}`)
+    .join('; ');
+}
 
 /** Longest op answer handed back as JSON; a longer one is cut and marked. */
 export const VALUE_MAX = 12_000;
@@ -331,6 +344,9 @@ export async function settingsChangeTool(ctx: ToolContext, input: ChangeIn): Pro
   const dispatcher = sessionDispatcherOf(ctx.services);
   if (!dispatcher) return failed('unavailable', SETTINGS_TOOL_TEXT.unavailable);
   if (e.typed) return askTyped(ctx, who, input.op, e, full);
+  // Asked with an input the op refuses: say so now, before a card asks the person about something that can't run.
+  const parsed = spec.input.safeParse(full);
+  if (!parsed.success) return failed('invalid', issuesText(parsed.error.issues));
   // What the assistant may do: only the keys it names change, and the card says each one's from → to.
   const permission = await permissionChange(ctx.services.db, {
     burrowId: ctx.burrowId,
@@ -339,17 +355,8 @@ export async function settingsChangeTool(ctx: ToolContext, input: ChangeIn): Pro
     input: full,
     locale: who.locale,
   });
+  if (permission && 'refused' in permission) return failed('invalid', permission.refused);
   if (permission) full = permission.input;
-  // Asked with an input the op refuses: say so now, before a card asks the person about something that can't run.
-  const parsed = spec.input.safeParse(full);
-  if (!parsed.success)
-    return failed(
-      'invalid',
-      parsed.error.issues
-        .slice(0, 5)
-        .map((i) => `${i.path.join('.') || 'input'}: ${i.message}`)
-        .join('; '),
-    );
   // A service's declared setting or a page action, from one read of its connection: the card says what changes in
   // Whombat's words (SST-04), read from where its yes is bound to; the change runs only while it still goes there.
   const ask = await askThingAction(ctx.services, ctx.burrowId, input.op, full);
@@ -399,25 +406,22 @@ async function askTyped(
   full: Record<string, unknown>,
 ): Promise<SettingsChangeOutput> {
   const typed = e.typed ?? {};
+  // The card is seen by whoever is in the conversation: one to type a secret goes only where the person alone is.
+  if (who.turn.conversation.kind === 'channel') return failed('not_here', SETTINGS_TOOL_TEXT.typedInChannel);
   const given = typedPartsGiven(typed, full);
   if (given.length) return failed('invalid', SETTINGS_TOOL_TEXT.typedGiven(given));
   if (!inputFits(full)) return failed('invalid', SETTINGS_TOOL_TEXT.tooLong);
   const spec = specOf(op);
-  // Everything but the parts the person types must already fit the op (a missing `body` that only holds them is fine:
-  // the card makes it).
-  const parsed = spec?.input.safeParse(full);
-  const issues = (parsed?.success ? [] : (parsed?.error.issues ?? [])).filter((i) => {
-    const at = i.path.join('.');
-    return !Object.keys(typed).some((p) => at === p || at.startsWith(`${p}.`) || p.startsWith(`${at}.`));
-  });
-  if (issues.length)
-    return failed(
-      'invalid',
-      issues
-        .slice(0, 5)
-        .map((i) => `${i.path.join('.') || 'input'}: ${i.message}`)
-        .join('; '),
-    );
+  // Everything but the parts the person types must already fit the op: checked with a stand-in in each part they must
+  // type, so only what is said about those parts themselves is left out.
+  let probe = full;
+  for (const [path, part] of Object.entries(typed))
+    if (!part.optional) probe = withValueAt(probe, path, TYPED_STAND_IN);
+  const parsed = spec?.input.safeParse(probe);
+  const issues = (parsed?.success ? [] : (parsed?.error.issues ?? [])).filter(
+    (i) => !Object.hasOwn(typed, i.path.join('.')),
+  );
+  if (issues.length) return failed('invalid', issuesText(issues));
   // A change to a connection names it and its address on the card, and goes there only while it still is.
   const connectionId = (full.params as { connectionId?: unknown } | undefined)?.connectionId;
   let named: { lines: string[]; bound: Record<string, string> } | null = null;
@@ -435,7 +439,7 @@ async function askTyped(
   const card = typedCard({
     op,
     input: full,
-    typed,
+    typed: typedFor(op, typed, full),
     agent: who.agent,
     locale: who.locale,
     ...(named ?? {}),
@@ -453,7 +457,8 @@ async function askTyped(
   const place = whereOf(e, who.agent, who.locale);
   if (res.status === 'blocked')
     return { status: 'blocked', message: SETTINGS_TOOL_TEXT.blocked(place.where), where: place.where };
-  if (res.status !== 'ok') return failed('refused', res.message);
+  if (res.status === 'pending_approval')
+    return { status: 'pending_approval', approvalId: res.approvalId, message: res.message };
   return { status: 'pending_card', messageId: res.result.messageId, message: SETTINGS_TOOL_TEXT.typedPosted };
 }
 

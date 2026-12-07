@@ -8,10 +8,11 @@
 import { type Grant, isKeyId, type KeyScope, keyLabel, type Tier, tierLabel } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client';
-import { catalogConnections } from '../db/schema/index';
+import { automations, catalogConnections, vaultEntries } from '../db/schema/index';
 import { loadGrants } from '../read/principals';
+import { previewLines } from './command';
 
-/** Most lines a card shows; the last one says how many more change. */
+/** Most lines a card shows: a change it couldn't show whole is asked for in parts. */
 const LINES_MAX = 6;
 
 /** A connection tool's three choices, as Connections shows them. */
@@ -58,7 +59,7 @@ function scopeWords(scope: KeyScope | undefined, locale?: string | null): string
   return dutch(locale) ? ` (alleen ${parts.join(', ')})` : ` (only ${parts.join(', ')})`;
 }
 
-/** Lines for the keys whose tier or scope differs, capped, with “and N more” when there are more. */
+/** Lines for the keys whose tier or scope differs, every one of them. */
 function diffLines(
   before: ReadonlyMap<string, Held>,
   after: ReadonlyMap<string, Held>,
@@ -73,10 +74,7 @@ function diffLines(
       `${keyLabel(keyId, locale)}: ${tierLabel(was.tier, locale)}${scopeWords(was.scope, locale)} → ${tierLabel(now.tier, locale)}${scopeWords(now.scope, locale)}`,
     );
   }
-  if (lines.length === 0) return [dutch(locale) ? 'Er verandert niets.' : 'Nothing changes.'];
-  if (lines.length <= LINES_MAX) return lines;
-  const more = lines.length - (LINES_MAX - 1);
-  return [...lines.slice(0, LINES_MAX - 1), dutch(locale) ? `en nog ${more}` : `and ${more} more`];
+  return lines;
 }
 
 /** The assistant's keys as they are now, with the ones `given` names put on top: what the op is sent. */
@@ -106,10 +104,21 @@ export async function inputWhenRun(db: Db, agentId: string, op: string, input: u
   return { ...(input as Record<string, unknown>), body };
 }
 
+/** Why the tool asks the assistant again instead of posting a card the person couldn't read whole. */
+export const PERMISSION_TEXT = {
+  nothing: 'Nothing would change: the assistant already holds those keys like that. No card was posted.',
+  tooMany: (most: number) =>
+    `That changes more than ${most} keys at once, more than one card shows. Ask for at most ${most} at a time.`,
+  noAutomation: 'There is no such automation here. Read automations.list for its id.',
+} as const;
+
+type Change = { input: Record<string, unknown>; lines: string[] } | { refused: string } | null;
+
 /**
- * What the settings tool sends and shows for a change to what the assistant may do: the keys it names, and the card's
- * lines in the person's words (each key that moves, from its tier and scope now to the new ones). Null for every other
- * change.
+ * What the settings tool sends and shows for a change to what the assistant or an automation may do: the keys it
+ * names, and the card's lines in the person's words (each key that moves, from its tier and scope now to the new ones;
+ * the Vault entry, automation or connection by its name). A change the card couldn't show whole is refused, so a yes
+ * never grants more than the person read. Null for every other change.
  */
 export async function permissionChange(
   db: Db,
@@ -120,40 +129,80 @@ export async function permissionChange(
     input: Record<string, unknown>;
     locale?: string | null;
   },
-): Promise<{ input: Record<string, unknown>; lines: string[] } | null> {
+): Promise<Change> {
   const { op, input, locale } = args;
+  const nl = dutch(locale);
+  const params = (input.params ?? {}) as {
+    connectionId?: string;
+    tool?: string;
+    entryId?: string;
+    id?: string;
+  };
   if (op === 'agent.setKeys') {
     const given = grantsOf(input);
     if (!given) return null;
     const { held, merged } = await mergedOntoHeld(db, args.agentId, given);
     const before = new Map<string, Held>(held.map((g) => [g.keyId, g]));
     const after = new Map<string, Held>(merged.map((g) => [g.keyId, g]));
-    return { input, lines: diffLines(before, after, locale) };
+    const lines = diffLines(before, after, locale);
+    if (!lines.length) return { refused: PERMISSION_TEXT.nothing };
+    if (lines.length > LINES_MAX) return { refused: PERMISSION_TEXT.tooMany(LINES_MAX) };
+    return { input, lines };
   }
   if (op === 'automations.setKeys') {
-    // An automation's few keys are its whole list: the card shows the list it will have.
+    // An automation's few keys are its whole list: the card names it and shows the list it will have.
     const given = grantsOf(input);
-    if (!given) return null;
+    if (!given || !params.id) return null;
+    const [row] = await db
+      .select({ name: automations.name })
+      .from(automations)
+      .where(and(eq(automations.id, params.id), eq(automations.burrowId, args.burrowId)));
+    if (!row) return { refused: PERMISSION_TEXT.noAutomation };
+    if (given.length > LINES_MAX - 1) return { refused: PERMISSION_TEXT.tooMany(LINES_MAX - 1) };
     const lines = given
       .filter((g) => isKeyId(g.keyId))
       .map(
         (g) =>
           `${keyLabel(g.keyId as never, locale)}: ${tierLabel(g.tier, locale)}${scopeWords(g.scope, locale)}`,
       );
-    return { input, lines: lines.length ? lines.slice(0, LINES_MAX) : [dutch(locale) ? 'Geen' : 'None'] };
+    return {
+      input,
+      lines: [
+        `${nl ? 'Automatisering' : 'Automation'}: ${row.name}`,
+        ...(lines.length ? lines : [nl ? 'Geen' : 'None']),
+      ],
+    };
   }
-  if (op === 'connections.setTool') {
-    const params = input.params as { connectionId?: string; tool?: string } | undefined;
-    const tier = (input.body as { tier?: string } | undefined)?.tier;
-    if (!params?.connectionId || !params.tool || !tier) return null;
+  if (op === 'connections.setTool' || op === 'connections.setToolLimits') {
+    if (!params.connectionId || !params.tool) return null;
     const [row] = await db
       .select({ label: catalogConnections.label })
       .from(catalogConnections)
       .where(
         and(eq(catalogConnections.id, params.connectionId), eq(catalogConnections.burrowId, args.burrowId)),
       );
-    const words = TOOL_TIER[tier]?.[dutch(locale) ? 'nl' : 'en'] ?? tier;
-    return { input, lines: [`${row?.label ?? params.connectionId} · ${params.tool}: ${words}`] };
+    const name = `${row?.label ?? params.connectionId} · ${params.tool}`;
+    if (op === 'connections.setToolLimits') return withRest(input, `${name}`);
+    const tier = (input.body as { tier?: string } | undefined)?.tier;
+    if (!tier) return null;
+    const words = TOOL_TIER[tier]?.[nl ? 'nl' : 'en'] ?? tier;
+    return { input, lines: [`${name}: ${words}`] };
+  }
+  if (op === 'vault.giveKey' || op === 'vault.takeKey' || op === 'vault.setTool') {
+    if (!params.entryId) return null;
+    const [row] = await db
+      .select({ name: vaultEntries.name })
+      .from(vaultEntries)
+      .where(and(eq(vaultEntries.id, params.entryId), eq(vaultEntries.burrowId, args.burrowId)));
+    const name = `Vault: ${row?.name ?? params.entryId}${params.tool ? ` · ${params.tool}` : ''}`;
+    return withRest(input, name);
   }
   return null;
+}
+
+/** A first line naming what changes, then the rest of the input's lines, the ids it named left out. */
+function withRest(input: Record<string, unknown>, first: string): Change {
+  const rest = previewLines({ ...input, params: {} });
+  if (rest.length > LINES_MAX - 1) return { refused: PERMISSION_TEXT.tooMany(LINES_MAX - 1) };
+  return { input, lines: [first, ...rest] };
 }
