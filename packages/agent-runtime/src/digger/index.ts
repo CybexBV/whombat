@@ -1,5 +1,4 @@
 export {
-  bundledDiggerEngineFiles,
   type ClaudeReadinessResult,
   checkDiggerReadiness,
   type DiggerReadiness,
