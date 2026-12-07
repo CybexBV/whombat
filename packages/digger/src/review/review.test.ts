@@ -641,7 +641,7 @@ describe('review keeps the prompt cache and sizes its budget from the model', ()
     expect(resolveReviewInputTokenBudget({ model: 'sonnet', maxInputTokens: 50_000 })).toBe(50_000);
   });
 
-  it('has room on a long chat to list, read and save a skill', async () => {
+  it('has room on a long chat to list, read and save a skill: the cached replay of the chat doesn’t count', async () => {
     const profileDir = await makeTempProfile();
     const skillsDir = join(profileDir, 'skills');
     const skillCatalog = new SkillCatalog({ profileSkillsDir: skillsDir });
@@ -683,7 +683,8 @@ describe('review keeps the prompt cache and sizes its budget from the model', ()
     const outcome = await runPostTurnReview({
       sessionId: 'digger:long-chat',
       transport,
-      model: 'sonnet',
+      // The plan's default: a 150k budget, smaller than the chat the review replays.
+      model: 'default',
       messages: [
         { role: 'user', content: 'Deploy it, and test before building from now on.' },
         { role: 'assistant', content: 'Done.' },

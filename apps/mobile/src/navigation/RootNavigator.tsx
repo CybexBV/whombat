@@ -693,7 +693,7 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
                 .FinanceFilesScreen
             }
           />
-          {/* Whombat Home's section (home.md), read only: its place, a room and a device of the Home box. */}
+          {/* Whombat Home's section (home.md): its place, a room and a device of the Home box, and owners' Bring in and Set up Compare. */}
           <Stack.Screen
             name="Home"
             getComponent={() =>
@@ -715,6 +715,22 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
               (
                 require('../screens/homeBox/HomeDeviceScreen') as typeof import('../screens/homeBox/HomeDeviceScreen')
               ).HomeDeviceScreen
+            }
+          />
+          <Stack.Screen
+            name="HomeBringIn"
+            getComponent={() =>
+              (
+                require('../screens/homeBox/HomeBringInScreen') as typeof import('../screens/homeBox/HomeBringInScreen')
+              ).HomeBringInScreen
+            }
+          />
+          <Stack.Screen
+            name="HomeMapping"
+            getComponent={() =>
+              (
+                require('../screens/homeBox/HomeMappingScreen') as typeof import('../screens/homeBox/HomeMappingScreen')
+              ).HomeMappingScreen
             }
           />
           {/* Servers and Connections as places (servers-connections-places.md): one list screen for both. */}

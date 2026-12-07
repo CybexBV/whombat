@@ -298,6 +298,12 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   doesn't answer, the last view shows with when it was read. *Add a widget* lists Home as one service, its rooms and
   doors read with the person's own Home request; unpairing takes the widgets off every screen (`forgetHomeboxWidgets`,
   told by `HomeBoxService.onUnpaired`), and an app below session minor 105 doesn't see them.
+  What the Home box asks Whombat over its link (`box_ask`, at most eight at once, bytes as `chunk` frames) is answered
+  in `HomeBoxService.answerBoxAsk`: its backups at the box's backup app, unread (`home-box/backups.ts`), its updates
+  from `WHOMBAT_HOME_RELEASES_URL` (`updates.ts`), Home Assistant's states through the connection, kept two seconds
+  (`ha.ts`), and the time. Bring in's summary is made in `home-box/bring-in/` (the connection, GitHub, or a zip sent as
+  a `home-import` upload, `import-uploads.ts`) and goes with `import.preview` as its chunks
+  ([home.md](../decisions/home.md) HOM-38…HOM-42).
   The *Software* widget (`desk/widgets/software.ts`, [software-page.md](../decisions/software-page.md)) draws software
   being made as live flows, one page on its own: the makers' output from Fusebox's request log and from its usage
   ledger's collected records (Antigravity, Claude Code and Codex transcripts, read a few pages at a time and said a
@@ -306,8 +312,10 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   list read 20 threads a page (`t3code/list-pages.ts`) so a reviewer that answered keeps its seat; and a build feed (`DeskBuildFeed`) read through an API connection
   the widget names. The feed says where each change is on its way (`changes`: checked, joining main, in a release, out),
   the day's numbers (`today`) and last night's full check (`night`); the runtime names each change after the T3 Code
-  thread on its branch, reading the branch of each listed thread and keeping it half an hour, and calls the tests, the
-  land and the newest event by those names (`software-changes.ts`). Each maker's subscriptions' week is added up into what is left of them all (`week`, 300 % for three
+  thread on its branch, reading the branch of each listed thread and keeping it half an hour, links it to the card of
+  the thread whose agent checks or lands it (the feed's `t3Thread`, T3 Code's id of that thread, from the run's
+  environment; a helper's goes to its lead's card), and calls the tests, the land and the newest event by those names
+  (`software-changes.ts`). Each maker's subscriptions' week is added up into what is left of them all (`week`, 300 % for three
   untouched): Claude's and ChatGPT's from the gateway poller's accounts, Gemini's from the Antigravity accounts in
   Fusebox's list (read once a minute). The runtime shares each maker's coding tokens equally among the work that moved in the last minute
   (threads, their helpers into the lead's card, the council's thinking seats) and puts the rest in two sinks, Whombat
@@ -324,7 +332,7 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   T3 Code threads, a dedicated Whombat card and a split Council Chamber in the middle (reading cached T3 Code reviewer
   scores and verdicts, switching across multiple active councils, showing per-seat timers, open-ended round pips,
   wrapping synthesis, last-council resting summaries, and a matching lantern glow with live seat dots on the active
-  council's lead thread), and maker-to-status hand-off streams, reverse amber fix loops and vertical release and
+  council's lead thread), and hand-off streams in the colour of their change's state, reverse amber fix loops and vertical release and
   phone-app drops flowing into *On its way* on the right (with canvas 3-stop transit rails and scanning check comets, maker-coloured cargo beads on the
   Release bar, one-off transition moments diffed between snapshots for passed parts/stops, fixes turning green, conduit
   bead drops, Beta landings, phone-app completions and safety-net counter pops, end-to-end tap tracing across both

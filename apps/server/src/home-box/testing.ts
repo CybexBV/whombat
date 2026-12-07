@@ -3,11 +3,12 @@
  * (`whombat-home-pair/1` and `whombat-home-link/1`) and `CPACE-RISTR255-SHA512` protocol.
  * Used by unit and integration tests only.
  */
-import { randomBytes, randomInt } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { type AddressInfo, createServer, type Server, type Socket } from 'node:net';
 import {
   type BoxHandle,
   HOME_API,
+  HOME_LINK_CHUNK_BYTES,
   HOME_LINK_FRAME_MAX_BYTES,
   HOME_LINK_PROLOGUE,
   HOME_PAIR_PROLOGUE,
@@ -59,10 +60,14 @@ export interface FakeHomeBoxOptions {
   readonly corruptDoneConfirm?: boolean;
   /** `false`: an older Home box that doesn't hear Whombat unpair (answers `unknown_call` and stays paired). */
   readonly forgetsOnUnpair?: boolean;
+  /** Answers an ask; `attached` holds the bytes that came as its chunks (checked against its size and sha256). */
   readonly onAsk?: (
     frame: Extract<LinkFrame, { t: 'ask' }>,
+    attached?: Uint8Array,
   ) => Promise<Extract<LinkFrame, { t: 'answer' }>['result']> | Extract<LinkFrame, { t: 'answer' }>['result'];
 }
+
+type BoxAnswer = Extract<LinkFrame, { t: 'box_answer' }>['result'];
 
 export interface FakeHomeBoxHandle {
   readonly identity: Identity;
@@ -83,10 +88,17 @@ export interface FakeHomeBoxHandle {
   };
   discovered(since?: string): DiscoveredHomeBox;
   sendLive(message: Record<string, unknown>): Promise<void>;
-  sendBoxAsk(
+  sendBoxAsk(ask: Extract<LinkFrame, { t: 'box_ask' }>['ask'], input?: unknown): Promise<BoxAnswer>;
+  /**
+   * A box ask with bytes both ways: `bytes` go after it as its chunks (`backup.put`); what Whombat sends as chunks
+   * before its answer (`backup.get`, `update.get`) comes back as `received`, with how many chunks carried it.
+   */
+  sendBoxAskWithBytes(
     ask: Extract<LinkFrame, { t: 'box_ask' }>['ask'],
-    input?: unknown,
-  ): Promise<Extract<LinkFrame, { t: 'box_answer' }>['result']>;
+    input: unknown,
+    bytes?: Uint8Array,
+    options?: { chunkBytes?: number; corruptSeq?: boolean },
+  ): Promise<{ result: BoxAnswer; received: Uint8Array; chunks: number }>;
   unpairLocally(nextLetters?: PairLetters): void;
   close(): Promise<void>;
 }
@@ -113,10 +125,11 @@ export async function startFakeHomeBox(options: FakeHomeBoxOptions = {}): Promis
   let unpairedByWhombat = 0;
   let closing = false;
   const sockets = new Set<Socket>();
-  const pendingBoxAsks = new Map<
-    string,
-    (result: Extract<LinkFrame, { t: 'box_answer' }>['result']) => void
-  >();
+  const pendingBoxAsks = new Map<string, (result: BoxAnswer) => void>();
+  /** Chunks Whombat sent for a box ask, by its id. */
+  const boxAskChunks = new Map<string, Buffer[]>();
+  /** Asks whose attached bytes are still coming. */
+  const attachedAsks = new Map<string, { frame: Extract<LinkFrame, { t: 'ask' }>; parts: Buffer[] }>();
 
   /** Unpaired, on either side: Whombat's key forgotten, new letters on the screen, the link closed. */
   const forget = (nextLetters?: PairLetters) => {
@@ -240,6 +253,52 @@ export async function startFakeHomeBox(options: FakeHomeBoxOptions = {}): Promis
     }
   };
 
+  const answerAsk = async (
+    ch: SecureConnection,
+    frame: Extract<LinkFrame, { t: 'ask' }>,
+    attached?: Uint8Array,
+  ) => {
+    const result = options.onAsk
+      ? await options.onAsk(frame, attached)
+      : ({ ok: false, error: { code: 'unknown_call', call: frame.call.slice(0, 64) } } as const);
+    await sendJson(ch, { t: 'answer', id: frame.id, result });
+  };
+
+  const sendBoxAskWithBytes: FakeHomeBoxHandle['sendBoxAskWithBytes'] = async (
+    ask,
+    input,
+    bytes,
+    opts = {},
+  ) => {
+    const ch = activeLink;
+    if (!ch) throw new Error('No active link on fake Home box');
+    const id = randomBytes(12).toString('base64url');
+    const parts: Buffer[] = [];
+    boxAskChunks.set(id, parts);
+    const reply = new Promise<BoxAnswer>((resolve) => {
+      pendingBoxAsks.set(id, resolve);
+    });
+    await sendJson(ch, { t: 'box_ask', id, ask, input });
+    if (bytes) {
+      const size = opts.chunkBytes ?? HOME_LINK_CHUNK_BYTES;
+      let seq = 0;
+      for (let at = 0; at < bytes.byteLength || seq === 0; at += size) {
+        const piece = bytes.subarray(at, Math.min(bytes.byteLength, at + size));
+        await sendJson(ch, {
+          t: 'chunk',
+          id,
+          seq: opts.corruptSeq && seq === 1 ? 5 : seq,
+          last: at + size >= bytes.byteLength,
+          data: Buffer.from(piece).toString('base64'),
+        });
+        seq += 1;
+      }
+    }
+    const result = await reply;
+    boxAskChunks.delete(id);
+    return { result, received: new Uint8Array(Buffer.concat(parts)), chunks: parts.length };
+  };
+
   const handleLink = async (ch: SecureConnection) => {
     try {
       if (!pinnedWhombat || ch.remotePeerId !== pinnedWhombat) {
@@ -297,11 +356,34 @@ export async function startFakeHomeBox(options: FakeHomeBoxOptions = {}): Promis
               result: { ok: false, error: { code: 'owners_only' } },
             });
           }
+        } else if (frame.t === 'ask' && frame.attached) {
+          attachedAsks.set(frame.id, { frame, parts: [] });
         } else if (frame.t === 'ask') {
-          const result = options.onAsk
-            ? await options.onAsk(frame)
-            : ({ ok: false, error: { code: 'unknown_call', call: frame.call.slice(0, 64) } } as const);
-          await sendJson(ch, { t: 'answer', id: frame.id, result });
+          await answerAsk(ch, frame);
+        } else if (frame.t === 'chunk' && attachedAsks.has(frame.id)) {
+          const pending = attachedAsks.get(frame.id);
+          if (!pending) continue;
+          pending.parts.push(Buffer.from(frame.data, 'base64'));
+          if (!frame.last) continue;
+          attachedAsks.delete(frame.id);
+          const whole = Buffer.concat(pending.parts);
+          const said = pending.frame.attached;
+          if (
+            !said ||
+            whole.byteLength !== said.bytes ||
+            createHash('sha256').update(whole).digest('hex') !== said.sha256
+          ) {
+            await sendJson(ch, {
+              t: 'answer',
+              id: frame.id,
+              result: { ok: false, error: { code: 'invalid_input', paths: ['attached'] } },
+            });
+            continue;
+          }
+          await answerAsk(ch, pending.frame, new Uint8Array(whole));
+        } else if (frame.t === 'chunk') {
+          const parts = boxAskChunks.get(frame.id);
+          if (parts) parts.push(Buffer.from(frame.data, 'base64'));
         } else if (frame.t === 'box_answer') {
           const waiter = pendingBoxAsks.get(frame.id);
           if (waiter) {
@@ -381,14 +463,9 @@ export async function startFakeHomeBox(options: FakeHomeBoxOptions = {}): Promis
       await sendJson(activeLink, { t: 'live', seq: liveSeq++, message });
     },
     async sendBoxAsk(ask, input = {}) {
-      if (!activeLink) throw new Error('No active link on fake Home box');
-      const id = randomBytes(12).toString('base64url');
-      const reply = new Promise<Extract<LinkFrame, { t: 'box_answer' }>['result']>((resolve) => {
-        pendingBoxAsks.set(id, resolve);
-      });
-      await sendJson(activeLink, { t: 'box_ask', id, ask, input });
-      return reply;
+      return (await sendBoxAskWithBytes(ask, input)).result;
     },
+    sendBoxAskWithBytes,
     unpairLocally(nextLetters?: PairLetters) {
       forget(nextLetters);
     },

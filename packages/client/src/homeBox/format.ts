@@ -112,11 +112,13 @@ export function formatCompareState(state: CompareState, locale?: string | null):
   return clientTree(locale, HOME_BOX_WORDS).compareStates[state];
 }
 
-/** Storage or backup size in MB / GB (`3.0 GB`, `214 MB`). */
+/** Storage, backup or upload size in KB / MB / GB (`3.0 GB`, `214 MB`, `48 KB`). */
 export function formatHomeBytes(bytes: number, locale?: string | null): string {
   const gib = 1024 * 1024 * 1024;
   const mib = 1024 * 1024;
   if (bytes >= gib) return `${formatHomeNumber(bytes / gib, 1, locale)} GB`;
+  // A small file (a zip of a configuration) in KB, never as “1 MB”.
+  if (bytes < mib) return `${formatHomeNumber(Math.max(1, Math.round(bytes / 1024)), 0, locale)} KB`;
   return `${formatHomeNumber(Math.max(1, Math.round(bytes / mib)), 0, locale)} MB`;
 }
 

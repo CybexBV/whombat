@@ -604,13 +604,14 @@ export function streamsOf(
 export type WayStreamTone = 'ok' | 'warn';
 export type WayStreamKind = 'check' | 'join' | 'fix' | 'wait' | 'release' | 'app';
 
-/** One animated delivery, fix-loop or release stream in the right-hand canvas. */
+/**
+ * One animated delivery, fix-loop or release stream in the right-hand canvas, in one colour for how its change is
+ * getting on (`tone`); which way it goes shows in its motion.
+ */
 export interface WayStream {
   key: string;
   kind: WayStreamKind;
   tone: WayStreamTone;
-  /** Thread maker colour on the left end of a thread <-> change stream, blending into `tone` at the change. */
-  who?: DeskFlowMakerId | undefined;
   /** Logical upstream → downstream node pair (or release drop nodes) for end-to-end spotlighting. */
   nodes: readonly string[];
   intensity: number;
@@ -625,8 +626,6 @@ export interface WayStream {
   short?: boolean | undefined;
   /** Quiet dashed guide filament (waiting changes). */
   dashed?: boolean | undefined;
-  /** Draws a small directional return chevron at the midpoint (amber fix loop flowing right to left). */
-  reverseBadge?: boolean | undefined;
   p0: Point;
   p1: Point;
   p2: Point;
@@ -695,18 +694,16 @@ export function councilStateOf(council: DeskFlowCouncil): {
  * streams. Quiet states produce no streams.
  */
 export function wayStreamsOf(input: {
-  threads: readonly DeskFlowThread[];
   threadRows: ReadonlyMap<string, { y: number; h: number }>;
   way: DeskFlowShip | undefined;
   shownChanges: readonly DeskFlowChange[];
 }): WayStream[] {
   const out: WayStream[] = [];
-  const { threads, threadRows, way, shownChanges } = input;
+  const { threadRows, way, shownChanges } = input;
 
   if (!way) return out;
 
   // 1. Thread <-> Change streams across the right river (only for visible on-their-way changes with a visible thread).
-  const threadById = new Map(threads.map((t) => [t.id, t]));
   const hasGoing = shownChanges.some(onItsWay);
   if (hasGoing) {
     for (let i = 0; i < shownChanges.length; i++) {
@@ -714,8 +711,6 @@ export function wayStreamsOf(input: {
       if (!c || !onItsWay(c) || !c.thread) continue;
       const row = threadRows.get(c.thread);
       if (!row) continue;
-      const th = threadById.get(c.thread);
-      const who = th && th.who !== 'other' ? th.who : undefined;
       const ty = row.y + row.h / 2;
       const cy = wayRowY(i);
       const nodes = [`row:${c.thread}`, `change:${c.id}`] as const;
@@ -727,13 +722,11 @@ export function wayStreamsOf(input: {
           key,
           kind: 'fix',
           tone: 'warn',
-          ...(who ? { who } : {}),
           nodes,
           intensity: 0.78,
           phase: dashPhase(key),
           comets: 1,
           speed: 0.48,
-          reverseBadge: true,
           p0,
           p1,
           p2,
@@ -749,7 +742,6 @@ export function wayStreamsOf(input: {
           key,
           kind,
           tone: 'ok',
-          ...(who ? { who } : {}),
           nodes,
           intensity: joining ? 0.82 : 0.72,
           phase: dashPhase(key),
@@ -768,7 +760,6 @@ export function wayStreamsOf(input: {
           key,
           kind: 'wait',
           tone: 'warn',
-          ...(who ? { who } : {}),
           nodes,
           intensity: 0.34,
           phase: dashPhase(key),

@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { verifySums } from '@whombat/cli/release';
 import { DIGGER_PROTOCOL_VERSION } from '@whombat/core';
+import { bundledDiggerEngineFiles } from '@whombat/digger/readiness';
 import * as esbuild from 'esbuild';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PDF_WORKER_ROLE } from '../../../apps/server/src/connectors/pdf-worker';
@@ -111,6 +112,9 @@ describe('the release bundles load (MR-72, MR-76)', () => {
     ])
       expect([...siblings]).toContain(name);
     for (const name of siblings) expect(existsSync(join(dir, 'app', name)), `app/${name}`).toBe(true);
+    // What the runner checks before it gives the bundled Digger a turn: the bundle and Whombat's own skills beside it.
+    for (const file of bundledDiggerEngineFiles(join(dir, 'app', 'digger.mjs')))
+      expect(existsSync(file), file).toBe(true);
     // The helpers import their neighbours (`./frames.mjs`, `./line-client.mjs`): whatever a shipped file imports from
     // beside it is shipped too, and the helpers load from `app/` alone.
     for (const name of Object.keys(APP_FILES)) {

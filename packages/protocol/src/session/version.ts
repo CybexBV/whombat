@@ -226,8 +226,9 @@ export const BOX_WEBPUSH_MINOR = 89;
 
 // Minor 104 adds Whombat Home pairing and relay over `homeBox.call`, `homeBox.message`, and the `homebox:<burrowId>` topic.
 // Minor 105 adds a Home box's widgets on screens: `homebox:` widget refs and the `homebox` widget view.
+// Minor 106 adds the `home-import` upload: a zip of Home Assistant's configuration for Whombat Home's Bring in.
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 105 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 106 };
 
 /**
  * Session protocol minor (major 5) for Whombat Home (docs/decisions/home.md): the `homeBox.call` session request,
@@ -241,6 +242,12 @@ export const HOME_BOX_MINOR = 104;
  * and its save keeps it.
  */
 export const HOME_SCREENS_MINOR = 105;
+
+/**
+ * Session protocol minor (major 5) whose box takes a `home-import` upload: a zip of Home Assistant's configuration that
+ * Whombat Home's Bring in reads (docs/decisions/home.md). An app offers the upload only to a box at this minor or later.
+ */
+export const HOME_IMPORT_UPLOAD_MINOR = 106;
 
 /**
  * Session protocol minor (major 5) for wire-efficiency additions: `home.shell`, `hosts-metrics:<burrowId>` ephemeral

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "minor_version": 2,
+  "key": "core.floor_registry",
+  "data": {
+    "floors": [
+      { "floor_id": "ground", "name": "Ground floor", "level": 0, "aliases": [], "icon": null, "created_at": "2026-01-01T00:00:00+00:00", "modified_at": "2026-01-01T00:00:00+00:00" },
+      { "floor_id": "first", "name": "First floor", "level": 1, "aliases": ["Upstairs"], "icon": null, "created_at": "2026-01-01T00:00:00+00:00", "modified_at": "2026-01-01T00:00:00+00:00" }
+    ]
+  }
+}

@@ -253,7 +253,11 @@ export class ManagedRuntime {
     this.dispatcher.link = this.link;
     this.dispatcher.pushTokens = this.pushTokens;
     this.dispatcher.linkEmail = this.linkEmail;
-    this.homeBox = new HomeBoxService(services, options.homeBox);
+    // The Home box's backups go where the box backs up to (docs/decisions/home.md).
+    this.homeBox = new HomeBoxService(services, {
+      ...(options.backup ? { backupPort: options.backup } : {}),
+      ...options.homeBox,
+    });
     this.dispatcher.homeBox = this.homeBox;
     this.events = new SessionEventLog(services, {
       maxAgeMs: options.events?.maxAgeMs ?? config.WHOMBAT_SESSION_EVENTS_MAX_AGE_HOURS * 3600_000,

@@ -20,6 +20,7 @@ import {
   DESK_FLOW_MINUTES,
   DESK_FLOW_SUBSCRIPTIONS_MAX,
   DESK_FLOW_THREADS_MAX,
+  type DeskBuildFeedShip,
   type DeskFlowCouncil,
   type DeskFlowCouncilLast,
   type DeskFlowDone,
@@ -29,7 +30,6 @@ import {
   type DeskFlowMakerId,
   type DeskFlowNews,
   type DeskFlowOutlet,
-  type DeskFlowShip,
   type DeskFlowSinks,
   type DeskFlowThread,
   type DeskFlowWeek,
@@ -58,7 +58,7 @@ import {
 import { cachedRead, getJson, ReadProblem, withDeadline } from '../../things/kinds/read';
 import { list, rec, str } from '../../things/words';
 import { deskFleet } from '../glance';
-import { type BranchThread, namedNews, nameShip, threadBranches } from './software-changes';
+import { type AgentCard, type BranchThread, namedNews, nameShip, threadBranches } from './software-changes';
 import {
   COUNCIL_WRAP_MS,
   completedSeatChildren,
@@ -819,6 +819,26 @@ async function readBranchThreads(
   return out;
 }
 
+/**
+ * The card of the thread whose agent ran a change's check or join, from T3 Code's id of that thread: its own card when
+ * the page shows it, else its lead's (a helper works under its lead's card), up to the thread at the top.
+ */
+export function agentCardOf(
+  code: Pick<CodeRead, 'connectionId' | 'threads'>,
+  shown: ReadonlySet<string>,
+): AgentCard {
+  const parents = new Map(code.threads.map((t) => [t.id, t.parent]));
+  return (t3Thread) => {
+    let id: string | null | undefined = t3Thread;
+    for (let depth = 0; id && depth < 8; depth++) {
+      const key = flowKey(code.connectionId, id);
+      if (shown.has(key)) return key;
+      id = parents.get(id);
+    }
+    return undefined;
+  };
+}
+
 const atWork = (status: string) => (AT_WORK as readonly string[]).includes(status);
 const startingStates = new Set(['preparing', 'queued', 'starting']);
 
@@ -864,7 +884,7 @@ export interface SoftwareParts {
   historyKey?: string | undefined;
   /** Active task Whombat's own assistant is running right now, if any. */
   whombatWork?: string | null | undefined;
-  ship: DeskFlowShip | null;
+  ship: DeskBuildFeedShip | null;
   /** The threads at work on each branch the builds name, to call each change on its way by its thread. */
   branchThreads?: ReadonlyMap<string, readonly BranchThread[]> | undefined;
   buildsMissing: boolean;
@@ -1365,7 +1385,8 @@ export function softwareView(id: string, p: SoftwareParts): Resolved {
   const whombat: DeskFlowWhombat | undefined = whombatActive
     ? { active: true, ...(p.whombatWork ? { what: p.whombatWork.slice(0, 120) } : {}) }
     : undefined;
-  const ship = p.ship ? nameShip(withShipEtas(p.ship, p.now), p.branchThreads ?? new Map()) : null;
+  const agentCard = p.code ? agentCardOf(p.code, new Set(threads.map((t) => t.id))) : undefined;
+  const ship = p.ship ? nameShip(withShipEtas(p.ship, p.now), p.branchThreads ?? new Map(), agentCard) : null;
   const missing = [
     ...(p.modelsMissing ? (['models'] as const) : []),
     ...(p.codeMissing ? (['code'] as const) : []),

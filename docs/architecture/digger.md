@@ -33,7 +33,8 @@ the same name. It runs beside Hermes Agent for the owner's private Claude chats 
   by the pod supervisor (`pod-init`). `DiggerServer` (`packages/digger/src/server.ts`) serves the pod Unix socket and
   delegates turns and `session.forget` to `DiggerTurnRunner` (`packages/digger/src/turn-runner.ts`).
 - **Readiness**: `apps/runner/src/registry.ts` runs `checkDiggerReadiness` (`packages/digger/src/readiness.ts`) at
-  startup and on `recheck`, checking engine files, Node 24+, Claude Code availability (relaxed in scripted development
+  startup and on `recheck`, checking engine files (in a release the bundle and Whombat's own skills beside it), Node
+  24+, Claude Code availability (relaxed in scripted development
   mode) and profile storage writability. The runner advertises `digger` in `ClaimBody.engines` only when ready, logs its
   status beside Hermes's, and reports it in `RunnerStatus.digger` and `AgentSetupStatus.digger`.
 - **Shared pod with Hermes**: Digger and Hermes share the same person pod and pod shape (`apps/runner/src/pods.ts`), so
@@ -173,7 +174,8 @@ the same name. It runs beside Hermes Agent for the owner's private Claude chats 
 - **Post-answer review**: `DiggerTurnRunner` runs `createPostTurnReviewer` (`packages/digger/src/review/`) after the
   loop emits `final` and `answered` without delaying the answer. The review offers the chat's own tool list (so it
   reuses the chat's prompt cache) and refuses any tool outside its own when called; its token budget is 75% of the
-  model's known window, at most 600k (120k when unknown). `beginTurn` cancels any running review for the same
+  model's known window, at most 600k (120k when unknown), and counts only input the model hadn't cached, so replaying
+  a long chat from the cache leaves it room to save. `beginTurn` cancels any running review for the same
   session, `forgetSession` and engine `close` stop active reviews, and review usage is logged and recorded as session
   auxiliary usage (`aux_usage`).
 - **Memory and skills**: Digger takes its voice from `turn.start`'s persona (`SOUL.md` on disk only when the runner
@@ -182,8 +184,9 @@ the same name. It runs beside Hermes Agent for the owner's private Claude chats 
   cache (a skill change reaches the model once as a note in `<turn-context>`; a cold start or a compaction rebuilds
   both), taking Hermes's locks (`MEMORY.md.lock` and
   `USER.md.lock` via util-linux `flock`) and scanning for injected instructions on both write and read. Skills read from
-  the profile's `skills/<name>/SKILL.md` layout (honouring `disabledSkills`) plus Whombat's own skills
-  (`settings`, `council`, `delegate`, `connection-pages`, `expert`), and `SkillManager` handles atomic, scanned, `flock`-locked
+  the profile's `skills/<name>/SKILL.md` layout (honouring `disabledSkills`) plus Whombat's five own skills
+  (`settings`, `council`, `delegate`, `connection-pages`, `expert`; in a release a copy beside `digger.mjs` in
+  `app/whombat-skills`, in a checkout the Hermes plugin's folder), and `SkillManager` handles atomic, scanned, `flock`-locked
   skill updates in `<profile>/skills/` while keeping built-in and Whombat skills read-only. Skill headers are read as
   YAML, and the index shows a skill only where Hermes would (its `platforms`, `environments`, `requires_*` and
   `fallback_for_*` conditions, Hermes's toolset names read through what Digger's tools stand for), one row per

@@ -261,4 +261,46 @@ describe('applyHomeBoxMessage — live cache patching and unpair cleanup', () =>
     clearHomeBoxCache(qc2);
     expect(qc2.getQueryData(homeBoxQueryKey('overview'))).toBeUndefined();
   });
+
+  it('keeps setting the Home box up current: new settings, new devices, Compare’s counts and a new backup', () => {
+    const qc = new QueryClient();
+    const keys = [
+      'sources',
+      'shadow.check',
+      'shadow.week',
+      'compare.mapping',
+      'backups',
+      'settings',
+    ] as const;
+    const fresh = () => {
+      for (const call of keys) qc.setQueryData(homeBoxQueryKey(call), {});
+    };
+    const stale = () => keys.filter((call) => qc.getQueryState(homeBoxQueryKey(call))?.isInvalidated);
+
+    fresh();
+    applyHomeBoxMessage(qc, { kind: 'changed', what: ['settings'] });
+    expect(stale()).toEqual(['sources', 'shadow.check', 'settings']);
+
+    fresh();
+    applyHomeBoxMessage(qc, { kind: 'changed', what: ['devices'] });
+    expect(stale()).toEqual(['shadow.check', 'compare.mapping']);
+
+    fresh();
+    applyHomeBoxMessage(qc, {
+      kind: 'compare',
+      toExplain: 1,
+      values: { total: 312, match: 311, differ: 1 },
+      cleanInARow: 3,
+    });
+    expect(stale()).toEqual(['shadow.week']);
+
+    fresh();
+    applyHomeBoxMessage(qc, {
+      kind: 'box',
+      version: '0.1.0',
+      updates: 'up_to_date',
+      lastBackup: { at: AT, bytes: 1 },
+    });
+    expect(stale()).toEqual(['backups']);
+  });
 });

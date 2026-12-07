@@ -18,7 +18,8 @@ import {
   restHandler,
   restResources,
 } from '@whombat/client/fake';
-import type { HomeLiveMessage } from '@whombat/client/home-box';
+import type { HomeBoxApi, HomeLiveMessage } from '@whombat/client/home-box';
+import { fakeHomeImportUpload } from '@whombat/client/home-box/fake';
 import type { ApplianceSession } from '@whombat/client/session';
 import { type FakeVoice, withFakeVoice } from '@whombat/client/voice/fake';
 import { createFixtureSession } from '../features/canvas/collab/fixture';
@@ -70,6 +71,8 @@ export interface FixtureMode {
   voice(options: WebFixtureOptions): FakeVoice | null;
   /** The screen page playing a device on the fake box (`/use-as-screen`, desk-display-web.md). */
   screenMode(): Promise<typeof import('../features/screens/screenMode/FixtureScreenMode')>;
+  /** Bring in's zip upload, which the made-up Whombat takes (docs/decisions/home.md). */
+  homeImportUpload: NonNullable<HomeBoxApi['uploadImport']>;
 }
 
 /**
@@ -161,4 +164,5 @@ export const fixtureWorld: FixtureMode = {
   machine: (options) => machineFixture(options.machine),
   voice: (options) => voiceFixture(options.voice),
   screenMode: () => import('../features/screens/screenMode/FixtureScreenMode'),
+  homeImportUpload: fakeHomeImportUpload,
 };

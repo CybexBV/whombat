@@ -1,8 +1,10 @@
 /**
  * Settings → Whombat Home on the phone, drawn over the demo world's made-up Home box: the letters sheet pairs it, a
- * wrong try says so, and unpairing brings back Pair a Home box. Words from the shared tree.
+ * wrong try says so, and unpairing brings back Pair a Home box. An owner sets what it reads, says the recovery code is
+ * written down, restores with it and deletes a kept backup, which stays listed once unpaired. Words from the shared tree.
  */
-import { homeBoxWords } from '@whombat/client/home-box';
+import { homeBoxWords, homeSetupWords } from '@whombat/client/home-box';
+import { FAKE_RECOVERY_CODE } from '@whombat/client/home-box/fake';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import type { ReactNode } from 'react';
 import { act } from 'react-test-renderer';
@@ -24,6 +26,8 @@ vi.mock('../managed/ui', async () => {
     IconTile: () => null,
   };
 });
+// Home's place states (which the setup parts share) draw the agent's figure, which a test can't load.
+vi.mock('../ui/place', () => ({ PlaceState: () => null }));
 vi.mock('../navigation/hooks', () => ({
   useAppNavigation: () => ({ navigate: () => {}, goBack: () => {}, canGoBack: () => true }),
 }));
@@ -35,6 +39,7 @@ vi.mock('./SettingsPages', () => ({
 }));
 
 const W = homeBoxWords('en');
+const S = homeSetupWords('en');
 
 async function draw() {
   const screen = await renderOnPhone(
@@ -51,14 +56,18 @@ async function draw() {
     await b.press();
     await screen.settle();
   };
-  const type = async (text: string) => {
-    const field = screen.all('TextInput').find((n) => n.props.accessibilityLabel === W.pairDialog.letters);
-    if (!field) throw new Error('no letters field');
+  const type = async (text: string, label = W.pairDialog.letters) => {
+    const field = screen.all('TextInput').find((n) => n.props.accessibilityLabel === label);
+    if (!field) throw new Error(`no ${label} field`);
     await act(async () => {
       field.props.onChangeText(text);
     });
   };
-  return { screen, button, press, type };
+  // The made-up Home box answers a few turns later than the page asks: wait for what should show, a little at most.
+  const until = async (check: () => boolean) => {
+    for (let i = 0; i < 20 && !check(); i++) await screen.settle();
+  };
+  return { screen, button, press, type, until };
 }
 
 describe('Settings → Whombat Home on the phone', () => {
@@ -94,6 +103,55 @@ describe('Settings → Whombat Home on the phone', () => {
     await press(W.page.unpair);
     await press(W.unpairDialog.submit);
     expect(screen.texts()).toContain(W.page.unpairedTitle);
+    await screen.unmount();
+  });
+
+  it('lets an owner change what it reads, restore with the recovery code and delete kept backups', async () => {
+    demoHomeBox({ owner: 'Mara' }).reset('paired');
+    const { screen, button, press, type, until } = await draw();
+    const texts = () => screen.texts();
+    const shows = async (text: string) => {
+      await until(() => texts().includes(text));
+      expect(texts()).toContain(text);
+    };
+    await shows(S.sources.makers.victron);
+
+    // What it reads: an address off the home network is refused under its field, and nothing is sent.
+    await press(`${S.sources.change}: ${S.sources.title}`);
+    await type('8.8.8.8', `${S.sources.makers.victron}: ${S.sources.address}`);
+    await press(S.sources.save);
+    await shows(S.sources.badAddress);
+    await press(S.sources.cancel);
+
+    // The recovery code is written down: the Home box stops showing it.
+    await shows(S.recovery.onScreen);
+    await press(S.recovery.wroteIt);
+    await shows(S.recovery.written);
+
+    // Restore waits for the whole code; a wrong one says so and changes nothing, the right one restores.
+    await press(S.backups.restore);
+    expect(button(S.backups.restoreSubmit)?.disabled).toBe(true);
+    await type('ABCD-EFGH-JKMN-PQRT-VWXY-2346-7899', S.backups.recoveryCode);
+    await press(S.backups.restoreSubmit);
+    await shows(W.errors.wrongRecoveryCode);
+    await type(FAKE_RECOVERY_CODE.toLowerCase().replaceAll('-', ' '), S.backups.recoveryCode);
+    await press(S.backups.restoreSubmit);
+    await until(() => !texts().includes(W.errors.wrongRecoveryCode));
+    expect(texts()).not.toContain(W.errors.wrongRecoveryCode);
+
+    // A kept backup deleted goes from the list; the others stay after unpairing.
+    const deletes = () => screen.buttons().filter((b) => b.label.startsWith('Delete the backup from'));
+    expect(deletes()).toHaveLength(3);
+    await deletes()[2]?.press();
+    await screen.settle();
+    await press(S.backups.delete);
+    await until(() => deletes().length === 2);
+    expect(deletes()).toHaveLength(2);
+    await press(W.page.unpair);
+    await press(W.unpairDialog.submit);
+    await shows(S.backups.unpairedTitle);
+    await until(() => deletes().length === 2);
+    expect(deletes()).toHaveLength(2);
     await screen.unmount();
   });
 });

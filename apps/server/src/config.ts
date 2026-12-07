@@ -225,6 +225,23 @@ export const ConfigSchema = z
      * ID is always `WHOMBAT_APP_URL`'s host.
      */
     WHOMBAT_PASSKEY_EXTRA_ORIGINS: z.string().max(4_000).optional(),
+    /**
+     * Whombat Home's release channel (docs/decisions/home.md): the base URL a paired Home box's updates come from, read
+     * as `<url>/<stable|beta>/channel.json`, `…/releases/<version>/release.json` and the release's file, and handed to the
+     * Home box unread (it checks every signature itself). Unset or empty: none, and the Home box hears `no_channel`.
+     * https, or http outside production.
+     */
+    WHOMBAT_HOME_RELEASES_URL: z.preprocess(
+      (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+      z
+        .string()
+        .url()
+        .refine(
+          (u) => /^https?:\/\/[^/?#]+(?:\/[^?#]*)?$/.test(u),
+          'an http(s) address without a query, e.g. https://releases.example.com/home',
+        )
+        .optional(),
+    ),
     /** The release id the manager activated (reported by `GET /health`). */
     WHOMBAT_RELEASE_ID: z.string().optional(),
     /**
@@ -642,6 +659,8 @@ export function productionIssues(_raw: Record<string, string>, cfg: Config): str
     issues.push('WHOMBAT_MASTER_KEY: required in production (or WHOMBAT_MASTER_KEY_FILE)');
   if (cfg.WHOMBAT_OUTBOUND_ALLOW_PRIVATE) issues.push('WHOMBAT_OUTBOUND_ALLOW_PRIVATE: tests only');
   if (cfg.FCM_RELAY_URL) issues.push('FCM_RELAY_URL: development only');
+  if (cfg.WHOMBAT_HOME_RELEASES_URL?.startsWith('http:'))
+    issues.push('WHOMBAT_HOME_RELEASES_URL: https in production');
   if (cfg.WHOMBAT_DEMO)
     issues.push('WHOMBAT_DEMO: the demo needs the seeded mock world, never in production');
   if (cfg.DATABASE_SOURCE === 'dev')

@@ -3,7 +3,7 @@
  * `whombat:delegate`, `whombat:connection-pages`, `whombat:expert`) plus any skills installed in the person's profile (`skills/<name>/SKILL.md`),
  * honouring disabled skills and safe path containment. Writing skills and the hub stay out of the pilot.
  */
-import type { Dirent } from 'node:fs';
+import { type Dirent, existsSync } from 'node:fs';
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -165,11 +165,24 @@ export interface SkillViewOptions {
   sessionId?: string | null;
 }
 
-/** Default path to Whombat's own skills in this repository (or `WHOMBAT_DIGGER_SKILLS_DIR`). */
-export function defaultWhombatSkillsDir(env: NodeJS.ProcessEnv = process.env): string {
+/**
+ * The folder beside a release's `digger.mjs` (and `runner.mjs`) that holds a copy of Whombat's own skills: a release
+ * has no repository, and the Hermes plugin's copy sits in another package the pod can't read.
+ */
+export const BUNDLED_WHOMBAT_SKILLS_DIR = 'whombat-skills';
+
+/**
+ * Where Whombat's own skills are: `WHOMBAT_DIGGER_SKILLS_DIR` when set, else the copy beside a release's bundle
+ * (`here` is the bundle's folder there), else the Hermes plugin's folder in this repository.
+ */
+export function defaultWhombatSkillsDir(
+  env: NodeJS.ProcessEnv = process.env,
+  here: string = dirname(fileURLToPath(import.meta.url)),
+): string {
   const override = env.WHOMBAT_DIGGER_SKILLS_DIR?.trim();
   if (override) return override;
-  const here = dirname(fileURLToPath(import.meta.url));
+  const bundled = join(here, BUNDLED_WHOMBAT_SKILLS_DIR);
+  if (existsSync(bundled)) return bundled;
   return resolve(here, '../../../hermes-whombat/whombat_hermes/skills');
 }
 

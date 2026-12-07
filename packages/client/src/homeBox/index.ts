@@ -51,8 +51,20 @@ import { clientTree } from '../i18n/catalog';
 import { HOME_BOX_WORDS } from '../i18n/messages/homeBox';
 import { sinceText } from '../managed/updates';
 import { sessionOps } from '../session/managed-ops';
-import type { ApplianceSession } from '../session/types';
+import type { ApplianceSession, ChunkSource, UploadStreamOptions } from '../session/types';
+import { sendHomeImportZip } from './importUpload';
 
+export type {
+  HomeBackups,
+  HomeSources,
+  ImportFrom,
+  ImportPreview,
+  Mapping,
+  RecoveryState,
+  ShadowCheck,
+  ShadowWeek,
+  SourceSettings,
+} from '@whombat/home-api';
 export { formatLetters, MAKERS, PAIR_LETTERS_LENGTH } from '@whombat/home-api';
 export {
   formatCompareState,
@@ -68,6 +80,7 @@ export {
   formatValueGroup,
   homeHeaderLine,
 } from './format';
+export * from './setup';
 export * from './views';
 export type {
   BoxHandle,
@@ -105,6 +118,14 @@ export type {
 /** The Home API's calls through this Whombat's session: the output checked against the call's own schema. */
 export interface HomeBoxApi {
   call<N extends HomeCallName>(call: N, input: HomeCallInput<N>): Promise<HomeCallOutput<N>>;
+  /**
+   * Bring in from a zip: sends the zip of Home Assistant's configuration to this Whombat and answers with the upload's
+   * id for `import.preview`. Missing where nothing can take one.
+   */
+  uploadImport?(
+    input: { burrow: string; file: ChunkSource },
+    options?: UploadStreamOptions,
+  ): Promise<{ upload: string }>;
 }
 
 /** A refusal of a Home call (`not_paired`, `wrong_letters`, …): an answer, said in plain words by `homeBoxErrorText`. */
@@ -142,6 +163,7 @@ export function homeBoxApi(session: ApplianceSession, lang: () => string | null 
       });
       return homeBoxOutput(call, answer);
     },
+    uploadImport: (input, options) => sendHomeImportZip(session, input, options),
   };
 }
 
@@ -289,17 +311,32 @@ export function homeBoxErrorText(
     case 'unreachable':
       return w.unreachable;
     case 'not_found':
-      return w.notFound;
+      return e.what === 'backup' ? w.backupGone : w.notFound;
     case 'expired':
       return w.expired;
     case 'unknown_call':
       return w.unknownCall;
     case 'home_assistant':
-      return e.problem === 'not_connected'
-        ? w.haNotConnected
-        : e.problem === 'unreachable'
-          ? w.haUnreachable
-          : w.haRefused;
+      switch (e.problem) {
+        case 'not_connected':
+          return w.haNotConnected;
+        case 'unreachable':
+          return w.haUnreachable;
+        case 'not_admin':
+          return w.haNotAdmin;
+        case 'no_knx':
+          return w.haNoKnx;
+        default:
+          return w.haRefused;
+      }
+    case 'import_source':
+      return (e.source === 'github' ? w.github : w.upload)[e.problem];
+    case 'wrong_recovery_code':
+      return w.wrongRecoveryCode;
+    case 'too_big':
+      return w.tooBig;
+    case 'invalid_input':
+      return w.invalidInput;
     default:
       return w.failed;
   }

@@ -43,14 +43,16 @@ describe('the link between the boxes', () => {
     expect(homeJsonBytes(chunk(HOME_LINK_CHUNK_BYTES))).toBeLessThan(HOME_LINK_FRAME_MAX_BYTES);
   });
 
-  it('lets the Home box ask only for its backups, its updates and the time', () => {
+  it('lets the Home box ask only for its backups, its updates, the time and Home Assistant states', () => {
     expect(Object.keys(BOX_ASKS).sort()).toEqual([
       'backup.get',
       'backup.list',
       'backup.put',
+      'ha.states',
       'time',
       'update.check',
       'update.get',
+      'update.signed',
     ]);
     expect(LinkFrame.safeParse({ t: 'box_ask', id: 'box-00000002', ask: 'fetch', input: {} }).success).toBe(
       false,
