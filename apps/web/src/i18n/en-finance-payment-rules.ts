@@ -65,8 +65,8 @@ export const EN_FINANCE_PAYMENT_RULES = {
 
   // What the rules booked
   'fin.pr.bookedTitle': 'Booked by your rules',
-  'fin.pr.bookedLine': 'Undo puts a payment back in To do. Your rule stays.',
-  'fin.pr.bookedEmpty': 'Your rules haven’t booked anything lately.',
+  'fin.pr.bookedLine': 'Everything your rules booked, newest first. Undo puts a payment back in To do. Your rule stays.',
+  'fin.pr.bookedEmpty': 'Your rules haven’t booked anything yet.',
   'fin.pr.undo': 'Undo',
   'fin.pr.undone': 'Taken back',
   'fin.pr.closedMonth': 'Its month is closed',

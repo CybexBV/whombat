@@ -4,7 +4,8 @@
  * knows of the party (its rule's or last answer, an invoice it sends). One answer answers the group: the party's last
  * answer in one press when nothing more is to be picked, else the answer menu for the newest payment, sent for every
  * payment still ticked (`finance.bankAnswerGroup`); the ones it couldn't answer are named with why. “Also for new
- * payments from {party}” keeps the answer as the owner's rule.
+ * payments from {party}” keeps the answer as the owner's rule: on a group of money out, and for money in in the answer
+ * dialog beside an answer that can be one.
  *
  * Under the groups' section, two quiet lines: what the owner's rules booked lately, opening the list with *Undo* per payment
  * (`finance.bankRuleBooked`, `finance.bankRuleUndo`), and the payments that wait two weeks for their invoice.
@@ -276,13 +277,17 @@ function PaymentGroupCard({
           {t('fin.pr.noneTicked')}
         </p>
       ) : null}
-      <RememberRule
-        name={named}
-        checked={remember}
-        disabled={send.isPending}
-        fmt={fmt}
-        onChange={setRemember}
-      />
+      {/* Money in from a customer can't be kept as a rule: the card offers the tick for money out only, and the answer
+          dialog has it beside an answer that can be one. */}
+      {group.direction === 'out' ? (
+        <RememberRule
+          name={named}
+          checked={remember}
+          disabled={send.isPending}
+          fmt={fmt}
+          onChange={setRemember}
+        />
+      ) : null}
       <div className={fin.actionbar}>
         {oneTap ? (
           <button

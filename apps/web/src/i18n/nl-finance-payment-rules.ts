@@ -69,8 +69,8 @@ export const NL_FINANCE_PAYMENT_RULES = {
   'fin.pr.hide': 'Verbergen',
 
   'fin.pr.bookedTitle': 'Geboekt door je regels',
-  'fin.pr.bookedLine': 'Terugdraaien zet een betaling terug in Te doen. Je regel blijft.',
-  'fin.pr.bookedEmpty': 'Je regels hebben de laatste tijd niets geboekt.',
+  'fin.pr.bookedLine': 'Alles wat je regels boekten, nieuwste eerst. Terugdraaien zet een betaling terug in Te doen. Je regel blijft.',
+  'fin.pr.bookedEmpty': 'Je regels hebben nog niets geboekt.',
   'fin.pr.undo': 'Terugdraaien',
   'fin.pr.undone': 'Teruggedraaid',
   'fin.pr.closedMonth': 'De maand is afgesloten',
