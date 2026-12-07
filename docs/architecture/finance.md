@@ -2599,6 +2599,15 @@ shows, and they are rows and counted as rows. `finance.itemAnswers` (owner only,
 with *Business card*, *My own money* or *Cash*, each against its item and open amount as `finance.itemAnswer` answers
 one (fuel with own money takes its VAT out); one that refuses is named in `refused` and keeps its row, the rest go on.
 
+From minor 113 (`FINANCE_INVOICE_GROUPS_MINOR`) the same first page carries `invoiceGroups` too: per supplier and
+business with two or more, the booked purchase invoices whose question asks how they were paid and that no payment in
+the statements may pay (no `paidBy`), oldest first, at most 100 a card and 100 cards, the biggest first
+(`invoiceGroupsOf` in `receipts/asks.ts`, which reads each invoice's supplier from its dossier; one without a supplier
+stays a row). The card stands for their rows and counts as the receipts' card does. `finance.itemAnswers` answers the
+ticked invoices with *Paid with my own money*, the business's cash (offered only where it has a cash account), or
+`later`, which puts each off as its own *Later* would; one a payment may pay by now is refused (`paid_by_line`) and
+keeps its row. The assistant's To do summary counts the invoices of these cards with the receipts that wait.
+
 A drafted answer is dated the document's day, moved to the books' start and then to the first open day after a closed
 month (`memorialDay`; the accounts are looked up on that day), has `origin: item_answer` with the answer, made by the
 owner and lines by Finance, and goes to *Book all*; To do names it by its answer and the account it is paid from (its
@@ -4246,6 +4255,14 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   many were answered and how many changed. The tab and the overview's bar count each card as one choice
   (`todoCountsShown`). A receipt's own row offers *Business card* first and, when the owner said how it was paid, that
   answer first with a line saying so.
+  From minor 113, in the same place, a folded section *How were these invoices paid?* holds a card per `invoiceGroups`
+  group (`InvoiceGroups.tsx`): “{supplier} · 7 invoices · €… · Jan–Jul”, a line that their payments aren't in the
+  business's bank statements, the oldest three by number and day (*Show all {n}*, ticks to leave some out), and the
+  answers of an invoice's own row by its names (`invoiceGroupAnswers` in `@whombat/client/finance/review`: *Paid with my
+  own money*, *Paid from the business's cash* only where the business has a cash box, *Not paid yet*), which send the
+  ticked invoices to `finance.itemAnswers`; a toast says how many were answered or put off and names each invoice that
+  changed meanwhile by its number. The walk (`TodoReview.tsx`) shows the same card, and the counts add one choice per
+  card.
   From minor 94, without a filter, *Before your books start* (`BeforeStartTodo.tsx`) shows each of To do's
   `beforeStart` groups with *Set aside*; the tab and the overview's bar count each group as one thing to look at, as
   the box leaves its documents out of its counts.
@@ -4576,8 +4593,8 @@ it went (`snapDone`), or that it was already in Finance. The share screen offers
 photos or PDFs (`financeShareFiles`), and closes when they are in.
 
 *Answer questions* opens `screens/finance/FinanceQuestionsScreen.tsx`, To do one card at a time. `financeQuestionCards`
-(`data/financeQuestions.ts`) turns To do's rows, supplier cards, business groups, receipts' cards and a party's payment
-groups (as the web's To do shows them, `paymentGroupsShown`: beside everything or one business) into cards, each
+(`data/financeQuestions.ts`) turns To do's rows, supplier cards, business groups, receipts' cards, a supplier's
+invoices' cards and a party's payment groups (as the web's To do shows them, `paymentGroupsShown`: beside everything or one business) into cards, each
 with its place in To do's walk (`review`, a `ReviewEntry` under the web's key), kind, title, amount, a few facts, its
 question and its answers as `PhoneAnswer`s. `orderFinanceQuestions` (`data/financeQuestionOrder.ts`) orders them with
 the web's `reviewOrder` (ready rows oldest first, the cards that clear the most, the rows the next VAT return needs,
@@ -4596,7 +4613,11 @@ too: *Business card* first from minor 108, what the owner already said first of 
 a box from minor 108 (`receiptGroups`: *Business card*, *My own money* or *Cash*, alike as on the web's card, through
 `finance.itemAnswers` for every receipt the card lists, with its item and open amount, `receiptGroupItems`; the first three by name and “and {n}
 more” opening the rest, so every receipt the answer sends can be seen first; *My own money* off while one can't
-take it; leaving some out opens To do on the web), a party's waiting payments at once on a box from minor 107
+take it; leaving some out opens To do on the web), a supplier's invoices at once on a box from minor 113
+(`invoiceGroups`: the supplier, how many invoices and the months they span, the business's bank statements line, the
+oldest three by number and “and {n} more”, and *Paid with my own money*, the business's cash where it has a cash box
+and *Not paid yet* through `finance.itemAnswers`; a short notice, or an alert naming each invoice that changed meanwhile,
+`invoiceGroupRefusals`), a party's waiting payments at once on a box from minor 107
 (`paymentGroups`: the party, a card payment's by its shop and place, how many, the total, the days they span, the
 business when there are several, what Whombat knows of the party and the newest three, “and {n} more” opening the
 rest of those the answer sends; the party's last answer or its

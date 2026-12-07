@@ -26,6 +26,8 @@ books and never pays, files or writes anywhere else.
   owner or the accountant files, and the owner marks the return as filed.
 - To do also lists tax, KVK and handover dates and sales invoices past their due date. Finance’s figures never go into
   your memory notes.
+- Questions with one answer for many come as one card in To do: a business’s receipts, a party’s payments, and a
+  supplier’s invoices whose payments aren’t in the bank statements (own money, cash, or not paid yet, for all of them).
 
 ## What you can do for the person
 

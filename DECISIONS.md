@@ -269,6 +269,10 @@ decision gets a row in the section it belongs to.
 | FIN-2710 | An owner who keeps their own books meets no accountant on the Overview, a supplier card's choice left to sort out, the VAT notes, the starting figures or the categories. (`finance.md`) |
 | FIN-2720 | “The others the same way” and To do's groups leave out a payment a receipt waiting for its card payment may be, offer and yes alike. (`finance.md`) |
 | FIN-2730 | A yearly VAT return's period package is its calendar year (`vatYear`), as its checklist counts it; a monthly return's checklist names its quarter's days. (`finance.md`) |
+| FIN-2750 | To do asks a supplier's invoices the statements don't show paid as one card per supplier and business; one a payment may pay stays a row. (`finance.md`) |
+| FIN-2751, FIN-2752 | The card names supplier, count, total and months, and offers an invoice's own answers by name; cash only where a cash box exists. (`finance.md`) |
+| FIN-2753 | `finance.itemAnswers` answers invoices, with Not paid yet too; one changed meanwhile is named and keeps its row, the rest go on. (`finance.md`) |
+| FIN-2754, FIN-2755 | Minor 113 gates the card and its Not paid yet; the phone asks it in place and the assistant counts its invoices. (`finance.md`) |
 | FIN-2549 | A Finance Inbox item's To do link opens the phone's questions where the phone shows Finance; other Finance pages open the web. (`finance.md`) |
 | FIN-2550 | The phone's demo world has Finance only when asked (`EXPO_PUBLIC_WHOMBAT_FINANCE=1`). (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |
