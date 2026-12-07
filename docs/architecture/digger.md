@@ -182,8 +182,8 @@ the same name. It runs beside Hermes Agent for the owner's private Claude chats 
   cache (a skill change reaches the model once as a note in `<turn-context>`; a cold start or a compaction rebuilds
   both), taking Hermes's locks (`MEMORY.md.lock` and
   `USER.md.lock` via util-linux `flock`) and scanning for injected instructions on both write and read. Skills read from
-  the profile's `skills/<name>/SKILL.md` layout (honouring `disabledSkills`) plus Whombat's four own skills
-  (`settings`, `council`, `delegate`, `connection-pages`), and `SkillManager` handles atomic, scanned, `flock`-locked
+  the profile's `skills/<name>/SKILL.md` layout (honouring `disabledSkills`) plus Whombat's own skills
+  (`settings`, `council`, `delegate`, `connection-pages`, `expert`), and `SkillManager` handles atomic, scanned, `flock`-locked
   skill updates in `<profile>/skills/` while keeping built-in and Whombat skills read-only. Skill headers are read as
   YAML, and the index shows a skill only where Hermes would (its `platforms`, `environments`, `requires_*` and
   `fallback_for_*` conditions, Hermes's toolset names read through what Digger's tools stand for), one row per
