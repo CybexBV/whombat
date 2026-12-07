@@ -61,7 +61,7 @@ const HOSTING = { name: 'Voorbeeld Hosting B.V.', iban: 'NL63TRIO0212345678' };
 const CUSTOMER = { name: 'Voorbeeld Klant B.V.', iban: 'NL16BUNQ2034567890' };
 const PARKING = { name: 'Voorbeeld Parkeren B.V.', iban: null };
 /** The server company whose card payment Whombat paired with its booked invoice by itself. */
-const SERVERS = { name: 'Voorbeeld Servers B.V.', invoice: 'VS-2026-118' };
+const SERVERS = { name: 'Voorbeeld Servers B.V.', invoice: 'VS/2026/118' };
 
 /** A card payment's words as the bank writes them, the shop's name and place in their own columns. */
 const cardWords = (day: string, time: string, ref: string) =>

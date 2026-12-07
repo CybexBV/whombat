@@ -192,7 +192,7 @@ describe('a party’s waiting payments as one group on To do', () => {
     });
     // The pair names the invoice it paid.
     const pair = [...dialog.querySelectorAll<HTMLElement>('[data-rule-booking]')].find((li) =>
-      li.textContent?.includes('VS-2026-118'),
+      li.textContent?.includes('VS/2026/118'),
     );
     expect(pair?.querySelector('[data-rule-undo]')).toBeTruthy();
     // The list starts at no day: a booking older than the line's count keeps its Undo while its month is open.

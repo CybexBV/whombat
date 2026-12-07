@@ -195,7 +195,7 @@ describe('what Whombat pairs by itself', () => {
   });
 
   it('leaves two payments that could be the one, and a closed month, to the owner', async () => {
-    const { draft } = await invoice('Voorbeeld Opslag B.V.', 'VS-55001', '2026-05-13');
+    const { draft } = await invoice('Voorbeeld Opslag B.V.', 'VS/55001', '2026-05-13');
     await approve(draft);
     const first = await storeCard(-12_100, '2026-05-14', 'VOORBEELD OPSLAG UTRECHT NLD', '13-05-2026 11:00');
     const second = await storeCard(-12_100, '2026-05-15', 'VOORBEELD OPSLAG UTRECHT NLD', '14-05-2026 11:00');
