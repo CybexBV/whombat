@@ -98,5 +98,9 @@ export const NL_FINANCE_GUESSES = {
     one: 'Bij 1 boeking is de btw een gok die je accountant nakijkt.',
     other: 'Bij {n} boekingen is de btw een gok die je accountant nakijkt.',
   },
+  'fin.vatGuessesOwn': {
+    one: 'Bij 1 boeking is de btw een gok die je zelf nakijkt.',
+    other: 'Bij {n} boekingen is de btw een gok die je zelf nakijkt.',
+  },
   'fin.acct.vatGuess': 'Btw is een gok',
 } as const satisfies Record<keyof typeof EN_FINANCE_GUESSES, MessageEntry>;

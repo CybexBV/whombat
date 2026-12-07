@@ -192,4 +192,6 @@ export const NL_FINANCE_MONEY_PICTURE = {
   'fin.vf.accountingDetailsHide': 'Boekhoudkundige details verbergen',
   'fin.vf.previewSummary':
     'Markeer je hem als ingediend, dan stelt Whombat de boeking voor van de btw die je betaalt of terugkrijgt, op {day}.',
+  'fin.ov.shadowOwn':
+    'Whombat houdt deze boekhouding voor je bij. Er gaat niets naar je bank, de Belastingdienst of wie dan ook.',
 } as const satisfies Record<keyof typeof EN_FINANCE_MONEY_PICTURE, MessageEntry>;

@@ -32,6 +32,10 @@ export const NL_FINANCE_SUPPLIER_CHOICE = {
     one: '1 factuur gaat naar Uitzoeken met je accountant; de btw is een gok die je accountant nakijkt.',
     other: '{n} facturen gaan naar Uitzoeken met je accountant; de btw is een gok die je accountant nakijkt.',
   },
+  'fin.sup.decideLater': {
+    one: '1 factuur gaat naar Nog uit te zoeken tot je beslist; de btw is een gok die je zelf nakijkt.',
+    other: '{n} facturen gaan naar Nog uit te zoeken tot je beslist; de btw is een gok die je zelf nakijkt.',
+  },
   'fin.sup.suggested': 'Wat je voor deze leverancier in een ander bedrijf koos.',
   'fin.sup.account': 'Categorie',
   'fin.sup.pick': 'Kies een categorie',

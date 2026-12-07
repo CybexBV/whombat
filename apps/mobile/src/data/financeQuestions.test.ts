@@ -268,6 +268,27 @@ describe('the phone’s Finance questions', () => {
     expect(groupPrivate('addressee')).toBeUndefined();
   });
 
+  it('names a supplier’s choice left to sort out as a payment of that business does', () => {
+    const [supplier] = input.supplierCards ?? [];
+    const options = [
+      ...(supplier?.options ?? []).filter((o) => o.choice !== 'for_accountant'),
+      { choice: 'for_accountant' as const, accountCode: '1990', accountName: 'To sort out' },
+    ];
+    const labelFor = (officialFiler: 'whombat' | 'accountant') =>
+      byKind(
+        financeQuestionCards({
+          ...input,
+          businesses: input.businesses.map((b) =>
+            b.id === supplier?.administrationId ? { ...b, officialFiler } : b,
+          ),
+          supplierCards: [{ ...supplier, options, suggested: null, suggestedFrom: undefined } as never],
+        }),
+        'supplier',
+      )[0]?.answers.find((a) => a.id === 'supplier:for_accountant')?.label;
+    expect(labelFor('whombat')).toBe(t('finance.ans.decide_later'));
+    expect(labelFor('accountant')).toBe(t('finance.supplier.c.for_accountant'));
+  });
+
   it('says where a supplier’s suggestion comes from, in the web’s words', () => {
     const [supplier] = input.supplierCards ?? [];
     const hint = (extra: object) =>

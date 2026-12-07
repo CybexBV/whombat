@@ -4062,7 +4062,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   pay-before-the-weekend note on weekend VAT dates and a link to Settings → Finance); the card's foot names the last
   closed month and who files. Below the cards is
   *Where invoices arrive* (the mailboxes Finance reads), with any messages a mailbox lost before they were read, and last the quiet line that
-  these books sit next to the accountant's.
+  these books sit next to the accountant's (that Whombat keeps them for the owner, where the owner files every business
+  shown from these books).
 - **To do** (`TodoTab.tsx`, `BusinessStrip.tsx`, rows from `todoModel.ts`, answers in `todoAnswers.tsx`, live copy from
   `lookWords.ts`): *One at a time* at its top opens the walk (below). Each row has one main button, its likeliest answer,
   and ⋯ with the rest (`rowButtons` in `todoModel.ts`): a payment booked with its invoice, the answer
@@ -4186,7 +4187,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   `supplierCards` (beside *Only what Q4 needs*, those the box sends for that period): the
   supplier, how many invoices, “What is this for?”, the plain choices as toggle buttons, *Something else…* (an account
   picker of the chart's cost and asset accounts without a role, by name, open from the card's `firstDay` to its
-  `lastDay`, core's `supplierAccountOpen`) and *To sort out with my accountant*, with the suggestion selected and where it
+  `lastDay`, core's `supplierAccountOpen`) and *To sort out with my accountant* (*Decide later* where no accountant
+  keeps the business's books, as its payments say, with the guessed VAT the owner's to check), with the suggestion selected and where it
   comes from; under them what the choice does in categories (“24 invoices go under Software.”, never an account code)
   and *Use this*, which sends the choice with the one the card showed as `expected`; the toast says how many are ready
   to book and how many need a look, or “Choice saved.” when none were drafted again (another choice on the same
@@ -4265,7 +4267,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   reasons under it (`businessReasons`, “Its 24 earlier invoices went to Example Trading”), the likely one outlined and
   first, and the paid line goes when a reason says it; *Private* is offered beside Whombat's own
   draft too, and when choosing another business for an invoice in one (“It leaves {business} and stays out of the
-  books.”). Then *How Whombat books this*:
+  books.”); wherever it marks the supplier (`privateMarksSupplier`: a supplier the box read, on what the owner buys) it
+  also says that Whombat leaves the supplier's next invoices alone, as To do's ⋯ and the phone's card do. Then *How
+  Whombat books this*:
   who made the suggestion and when, whether its month is open, each line by its category's plain name (Plain words,
   below) and the open item last as “To pay {party}” or “To receive from {party}” (`bookedLines` in `pageModel.ts`), or
   why there is none. The page asks one thing at a time: while the business is still to choose, the card only says that
@@ -4396,7 +4400,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   (`listRange`, also across a fiscal year's first day; a year is the fiscal year, except a yearly VAT return's, which a
   checklist's *See them* marks with `vatYear` and the list reads January to December), a payment waiting on suspense opening
   its booking in *All bookings*, with its year-end checklists above it once To do asks for them and below it while
-  their year still runs, and, from minor 108, a notice counting the bookings whose VAT is a guess and “VAT is a guess” on each, *Account totals*, *All bookings*, *With your accountant*, and *Opgaaf ICP* shown only when the business has
+  their year still runs, and, from minor 108, a notice counting the bookings whose VAT is a guess (for the accountant to
+  check, or the owner where they file; so says the VAT return's, and its filing panel's items to check) and “VAT is a guess” on each, *Account totals*, *All bookings*, *With your accountant*, and *Opgaaf ICP* shown only when the business has
   EU B2B sales or ICP settings; every legacy `?report=` address keeps working). Under *Accountant’s list*,
   `YearEnd.tsx` renders one card per fiscal year, which from minor 97 says while the year
   runs that the owner can fill it in now and the day To do asks for it (`yearEndAsksOn`), with the form's questions as yes/no and

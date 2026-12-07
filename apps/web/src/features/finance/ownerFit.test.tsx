@@ -198,6 +198,45 @@ describe('An owner who keeps the books', () => {
     expect(document.querySelector('[data-readiness-item="vat-guesses"]')?.textContent).toMatch(/accountant/i);
   });
 
+  it('meets no accountant on the Overview, a supplier card or the VAT pages, unlike an owner with one', async () => {
+    const user = userEvent.setup();
+    openTodoFolds();
+    for (const filer of ['whombat', 'accountant'] as const) {
+      const words = filer === 'whombat' ? /^(?!.*accountant)/is : /accountant/i;
+      const own: Answer = async (call, res) => {
+        if (isGet(call, `${FIN}/administrations`))
+          return admins(res, (a) => ({ ...a, officialFiler: filer }));
+        if (isGet(call, '/reports/accountant') || isGet(call, '/reports/vat'))
+          return jsonAnswer({ ...(await res.clone().json()), vatGuesses: 2 });
+        if (isGet(call, '/vat/filings')) {
+          const { readiness: _, ...view } = await res.clone().json();
+          return jsonAnswer({ ...view, accountantItems: 2 });
+        }
+        return res;
+      };
+      // The Overview's footer.
+      let app = open(`/finance?admin=${HOLD}`, own).app;
+      await waitFor(() => expect(document.querySelector('[data-overview-shadow]')?.textContent).toMatch(words));
+      app.unmount();
+      // A supplier card's choice left to sort out, as a payment of that business names it, and what it does.
+      app = open('/finance/todo', own).app;
+      const card = await found(`[data-supplier-card="${TRADE}:fcp_fxcloud"]`);
+      const later = must(card.querySelector<HTMLElement>('[data-supplier-choice="for_accountant"]'));
+      expect(later.textContent).toMatch(words);
+      await user.click(later);
+      expect(must(card.querySelector('[data-supplier-effect]')).textContent).toMatch(words);
+      app.unmount();
+      // The accountant's list and the VAT return say who checks the guessed VAT; the return's items too.
+      app = open(`/finance/reports?admin=${HOLD}&report=accountant&period=2026-Q3`, own).app;
+      expect((await found('[data-acct-vat-guesses]')).textContent).toMatch(words);
+      app.unmount();
+      app = open(`/finance/reports?admin=${HOLD}&report=vat&period=2026-Q3`, own).app;
+      expect((await found('[data-vat-guesses]')).textContent).toMatch(words);
+      expect((await found('[data-vat-accountant-items]')).textContent).toMatch(words);
+      app.unmount();
+    }
+  });
+
   it('offers “I’ll ask my accountant” for VAT in Settings only while an accountant keeps the books', async () => {
     const user = userEvent.setup();
     const { calls } = open('/settings?tab=finance&admin=new');

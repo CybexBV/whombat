@@ -88,5 +88,9 @@ export const EN_FINANCE_GUESSES = {
     one: '1 booking’s VAT is a guess for your accountant to check.',
     other: '{n} bookings’ VAT is a guess for your accountant to check.',
   },
+  'fin.vatGuessesOwn': {
+    one: '1 booking’s VAT is a guess for you to check.',
+    other: '{n} bookings’ VAT is a guess for you to check.',
+  },
   'fin.acct.vatGuess': 'VAT is a guess',
 } as const;

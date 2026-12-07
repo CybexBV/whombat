@@ -55,6 +55,7 @@ import type {
   FinanceTodoVatLine,
   ItemAnswerMany,
   OfficialFiler,
+  SupplierChoiceKey,
 } from '@whombat/core';
 import type {
   FinanceAnswerGroupBody,
@@ -432,14 +433,32 @@ function businessesFor(
     .sort((a, b) => rank(a.id) - rank(b.id) || a.name.localeCompare(b.name));
 }
 
+/**
+ * A supplier choice's name. The one left to sort out is named as a payment's is in that business: *Decide later* where
+ * no accountant keeps the books, as the web says it.
+ */
+function supplierChoiceName(
+  choice: SupplierChoiceKey,
+  filer: OfficialFiler | undefined,
+  t: ReturnType<typeof mobileTranslator>['t'],
+): string {
+  return choice === 'for_accountant' && suspenseAnswer(filer) === 'decide_later'
+    ? t('finance.ans.decide_later')
+    : t(`finance.supplier.c.${choice}`);
+}
+
 /** The plain supplier choices a card offers as buttons (*Something else…* picks from the chart: the web does). */
-function supplierButtons(card: FinanceSupplierCard, locale?: string | null): AnswerButton[] {
+function supplierButtons(
+  card: FinanceSupplierCard,
+  filer: OfficialFiler | undefined,
+  locale?: string | null,
+): AnswerButton[] {
   const { t } = mobileTranslator(locale);
   return card.options
     .filter((o) => o.choice !== 'other')
     .map((o) => ({
       id: `supplier:${o.choice}`,
-      label: t(`finance.supplier.c.${o.choice}`),
+      label: supplierChoiceName(o.choice, filer, t),
       answer: {
         kind: 'supplier' as const,
         counterpartyId: card.counterpartyId,
@@ -464,7 +483,7 @@ function supplierCard(
   if (card.chosen) return null;
   const { t, tp } = mobileTranslator(input.locale);
   const business = input.businesses.find((b) => b.id === card.administrationId);
-  const plain = supplierButtons(card, input.locale);
+  const plain = supplierButtons(card, business?.officialFiler, input.locale);
   // A *Private* that is only Whombat's guess is no suggestion: every choice shows alike, with Private's note.
   const advice = supplierAdvice(card);
   // Where the suggestion comes from, in the web's words; an older box only ever suggests the owner's own choice.
@@ -498,7 +517,7 @@ function supplierCard(
             label:
               advice === 'private'
                 ? t('finance.supplier.c.private')
-                : t('finance.supplier.use', { choice: t(`finance.supplier.c.${advice}`) }),
+                : t('finance.supplier.use', { choice: supplierChoiceName(advice, business?.officialFiler, t) }),
             answer: {
               kind: 'supplier',
               counterpartyId: card.counterpartyId,

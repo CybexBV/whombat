@@ -293,6 +293,8 @@ function SupplierCardsSlot({ burrow, admins, search, first, fmt, folds }: TodoCa
   const invoices = cards.reduce((n, c) => n + c.documents, 0);
   const businessOf = (card: (typeof cards)[number]) =>
     !search.admin ? (admins.find((a) => a.id === card.administrationId)?.name ?? null) : null;
+  const filerOf = (card: (typeof cards)[number]) =>
+    admins.find((a) => a.id === card.administrationId)?.officialFiler;
   return (
     <TodoFold
       name="suppliers"
@@ -301,7 +303,9 @@ function SupplierCardsSlot({ burrow, admins, search, first, fmt, folds }: TodoCa
       items={cards}
       folds={folds}
       fmt={fmt}
-      lead={<SupplierSuggestions burrow={burrow} cards={cards} businessOf={businessOf} fmt={fmt} />}
+      lead={
+        <SupplierSuggestions burrow={burrow} cards={cards} businessOf={businessOf} filerOf={filerOf} fmt={fmt} />
+      }
       render={(shown) =>
         shown.map((card) => (
           <SupplierCard
@@ -309,6 +313,7 @@ function SupplierCardsSlot({ burrow, admins, search, first, fmt, folds }: TodoCa
             burrow={burrow}
             card={card}
             business={businessOf(card)}
+            filer={filerOf(card)}
             folds={guessesOn}
             fmt={fmt}
           />

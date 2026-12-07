@@ -185,7 +185,7 @@ function NotFiled({
           <p className={fin.shadow} data-vat-accountant-items={view.accountantItems}>
             <Icon icon={Info} size={16} />
             <span>
-              {fmt.tp('fin.vf.forAccountant', view.accountantItems)}{' '}
+              {fmt.tp(admin.officialFiler === 'whombat' ? 'fin.vf.forYou' : 'fin.vf.forAccountant', view.accountantItems)}{' '}
               <TabLink
                 tab="reports"
                 search={accountantListOf(admin.id, view.period)}

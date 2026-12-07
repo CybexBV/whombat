@@ -254,7 +254,7 @@ decision gets a row in the section it belongs to.
 | FIN-2630 | On the phone, Private for a supplier is offered only where its note says it leaves the supplier's later invoices alone too. (`finance.md`) |
 | FIN-2680 | One document's Private from To do (phone card, web row) sends back the version To do showed; a document changed since refuses it. (`finance.md`) |
 | FIN-2681 | A supplier card starts at Private only when the owner chose it for that supplier elsewhere, never on a guess from Whombat's list. (`finance.md`) |
-| FIN-2682 | Private has one name everywhere, “Private, not for a business”, and its effect on later mail is said in the assistant's words. (`finance.md`) |
+| FIN-2682 | Private has one name everywhere, “Private, not for a business”, and its effect on later mail is said in the assistant's words wherever it marks the supplier. (`finance.md`) |
 | FIN-2650 | A payment's answer has one name everywhere: the phone's first-person words on the web's buttons and chips, the assistant saying the same in the second person. (`finance.md`) |
 | FIN-2600 | Finance's Dutch calls the owner's accountant *accountant*, never *boekhouder*, on the web, the phone and the box. (`finance.md`) |
 | FIN-2601 | A new business in Settings → Finance starts as B.V. filing VAT returns, as the guided start does, so Save takes what it shows. (`finance.md`) |
@@ -263,6 +263,7 @@ decision gets a row in the section it belongs to.
 | FIN-2690 | The accountant's list reads a VAT period on its own days, the ones its checklist counts, also across a fiscal year's first day and for a yearly return. (`finance.md`) |
 | FIN-2691 | A payment waiting on suspense on the accountant's list opens its booking in All bookings, where it can be undone and answered again. (`finance.md`) |
 | FIN-2692 | On the accountant's list a year-end checklist sits below the list until To do asks for it, then above it. (`finance.md`) |
+| FIN-2710 | An owner who keeps their own books meets no accountant on the Overview's footer, a supplier card's choice left to sort out or the VAT notes. (`finance.md`) |
 | FIN-2549 | A Finance Inbox item's To do link opens the phone's questions where the phone shows Finance; other Finance pages open the web. (`finance.md`) |
 | FIN-2550 | The phone's demo world has Finance only when asked (`EXPO_PUBLIC_WHOMBAT_FINANCE=1`). (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |

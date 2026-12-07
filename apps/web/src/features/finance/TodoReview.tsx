@@ -393,6 +393,7 @@ function ReviewCard({
           burrow={burrow}
           card={supplierCard}
           business={business(supplierCard.administrationId)}
+          filer={admins.find((a) => a.id === supplierCard.administrationId)?.officialFiler}
           folds={guessesOn}
           fmt={fmt}
         />

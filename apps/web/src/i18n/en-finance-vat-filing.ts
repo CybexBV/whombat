@@ -25,6 +25,10 @@ export const EN_FINANCE_VAT_FILING = {
     one: '1 item for your accountant in this period.',
     other: '{n} items for your accountant in this period.',
   },
+  'fin.vf.forYou': {
+    one: '1 item to check in this period.',
+    other: '{n} items to check in this period.',
+  },
   'fin.vf.forAccountantOpen': 'See them',
   'fin.vf.opening':
     'The VAT accounts held amounts from before {day}: {accounts}. Your accountant places them; the settlement leaves them alone.',
