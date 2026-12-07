@@ -173,7 +173,7 @@ export const FINANCE_EN = {
   'finance.supplier.c.bank_costs': 'Bank costs',
   'finance.supplier.c.private': 'Private',
   'finance.supplier.c.other': 'Something else…',
-  'finance.supplier.c.for_accountant': 'Let my accountant decide',
+  'finance.supplier.c.for_accountant': 'To sort out with my accountant',
 
   'finance.paid.askReceipt': 'How was it paid?',
   'finance.paid.askInvoice': 'How was this invoice paid?',
@@ -411,7 +411,7 @@ export const FINANCE_NL: Record<keyof typeof FINANCE_EN, MessageValue> = {
   'finance.supplier.c.bank_costs': 'Bankkosten',
   'finance.supplier.c.private': 'Privé',
   'finance.supplier.c.other': 'Iets anders…',
-  'finance.supplier.c.for_accountant': 'Laat mijn accountant beslissen',
+  'finance.supplier.c.for_accountant': 'Uitzoeken met mijn accountant',
 
   'finance.paid.askReceipt': 'Hoe is het betaald?',
   'finance.paid.askInvoice': 'Hoe is deze factuur betaald?',

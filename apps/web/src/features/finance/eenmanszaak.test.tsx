@@ -24,6 +24,7 @@ import { FINANCE_ANSWERS_MINOR, FINANCE_EENMANSZAAK_MINOR } from '@whombat/proto
 import { describe, expect, it, vi } from 'vitest';
 import { createWebFixtureFetch } from '../../app/fixtureFetch';
 import type { AppServices } from '../../app/services';
+import { EN_FINANCE } from '../../i18n/en-finance';
 import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, type RecordedCall } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
@@ -698,7 +699,9 @@ describe('Eenmanszaak BankAnswerModal, AccountantReport, Overview, and draft sub
     expect(list.querySelector('[data-answer-choice="payroll"]')?.textContent).toContain('For employees only');
 
     // Payroll button itself renders data-payroll-eenmanszaak-note for an eenmanszaak at minor 43.
-    expect(list.querySelector('[data-payroll-eenmanszaak-note]')?.textContent).toContain('Money to you');
+    expect(list.querySelector('[data-payroll-eenmanszaak-note]')?.textContent).toContain(
+      EN_FINANCE['fin.ans.money_to_you'],
+    );
 
     // Click Money to you -> submits finance.bankAnswer with money_to_you.
     await user.click(list.querySelector('[data-answer-pick="money_to_you"]') as HTMLElement);
@@ -912,8 +915,8 @@ describe('Eenmanszaak BankAnswerModal, AccountantReport, Overview, and draft sub
 
     const accTab = await screen.findByRole('button', { name: /For your accountant/i });
     await user.click(accTab);
-    await screen.findByText(/Private · Money to you/);
-    await screen.findByText(/Private · Money from you/);
+    await screen.findByText(`Private · ${EN_FINANCE['fin.ans.money_to_you']}`, { exact: false });
+    await screen.findByText(`Private · ${EN_FINANCE['fin.ans.money_from_you']}`, { exact: false });
     app.unmount();
 
     // Overview hides the corporate-tax note when beforeCorporateTax is false (eenmanszaak), once the result tile loads.
@@ -976,7 +979,7 @@ describe('Eenmanszaak BankAnswerModal, AccountantReport, Overview, and draft sub
     const user = userEvent.setup({ delay: null });
     // Short phrases that tell the refusals apart: a draft must be rejected first, an answer only needs another choice.
     const tc = {
-      pickerExpected: 'Own transfer',
+      pickerExpected: EN_FINANCE['fin.ans.own_transfer'],
       reject: 'Reject this suggestion',
       lookExpected: 'reject this suggestion',
       lookForbidden: 'Make a booking',

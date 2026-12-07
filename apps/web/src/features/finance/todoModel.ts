@@ -730,6 +730,7 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
                 accountName: draftAccountName(item, ctx),
                 paymentReference: paymentRef,
                 period: ctx.period,
+                business: admin(p.administrationId)?.name,
                 t,
               })
             : null;
@@ -762,6 +763,7 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
               accountName: draftAccountName(item, ctx),
               paymentReference: paymentRef,
               period: ctx.period,
+              business: admin(p.administrationId)?.name,
               t,
             })
           : null;
@@ -879,6 +881,7 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
         accountName: draftAccountName(item, ctx),
         paymentReference: paymentRef,
         period: ctx.period,
+        business: admin(p.administrationId)?.name,
         t,
       });
       const reasons = (p.lookReasons ?? []).map((r) => lookReasonText(r, t, wordFmt));
@@ -1014,7 +1017,7 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
     // What Whombat knows of the payment (a box from the payment rules minor): the card's shop, the party's rule or last
     // answer, the invoice it probably pays.
     const today = ctx.today ?? localDay();
-    const known = paymentRowWords(line, item.paymentHint, today, ctx);
+    const known = paymentRowWords(line, item.paymentHint, today, ctx, biz?.name);
     const text =
       pairText || extraNotes.length > 0 || known.length > 0
         ? [pairText ?? day(line.bookingDate), ...extraNotes, ...known].filter(Boolean).join(' · ')

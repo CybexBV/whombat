@@ -107,9 +107,9 @@ export const EN_FINANCE = {
   'fin.err.role_not_for_form': 'This role isn’t used for this legal form.',
   'fin.err.other_business_account': 'This bank account belongs to another business on this Whombat.',
   'fin.err.own_account_line':
-    'This payment is between this business’s own accounts. Reject this suggestion, then choose Own transfer or Leave out of the books.',
+    'This payment is between this business’s own accounts. Reject this suggestion, then choose Between my own accounts or Leave out of the books.',
   'fin.err.own_account_line_answer':
-    'This payment is between this business’s own accounts. Choose Own transfer or Leave out of the books.',
+    'This payment is between this business’s own accounts. Choose Between my own accounts or Leave out of the books.',
   'fin.err.missing_transit_role':
     'Give an account the role “Transfers between own accounts” in Settings → Finance → Accounts first.',
   'fin.err.invoice_not_booked':
@@ -1233,9 +1233,9 @@ export const EN_FINANCE = {
   'fin.look.invoice_not_booked':
     'Book its invoice first: this credit note takes the rate its invoice is booked at.',
   'fin.look.own_account_line':
-    'This payment is to your own {account} account: reject this suggestion, then choose Own transfer or Leave out of the books.',
+    'This payment is to your own {account} account: reject this suggestion, then choose Between my own accounts or Leave out of the books.',
   'fin.look.own_account_line.fixIban':
-    'This payment is to your own {account} account: reject this suggestion, then choose Own transfer or Leave out of the books, or correct its IBAN in Settings.',
+    'This payment is to your own {account} account: reject this suggestion, then choose Between my own accounts or Leave out of the books, or correct its IBAN in Settings.',
   'fin.look.another_draft_first': 'Another suggestion takes this amount first.',
   'fin.look.two_documents': 'Two documents share this number: check which this pays.',
   'fin.look.many_documents': '{count} documents share this number: check which this pays.',
@@ -1280,14 +1280,14 @@ export const EN_FINANCE = {
   'fin.bank.origin.match': 'Pays invoice {number}',
   'fin.bank.origin.matchNoNumber': 'Matched to an open invoice',
   'fin.bank.origin.bank_fee': 'Bank costs',
-  'fin.bank.origin.own_transfer': 'Own transfer',
+  'fin.bank.origin.own_transfer': 'Between my own accounts',
   'fin.bank.origin.fallback': 'Needs an account',
   'fin.bank.origin.answer': 'Chosen by you',
   'fin.bank.origin.manualPerson': 'Made by you',
   'fin.bank.origin.manualAssistant': 'Made by {assistant}',
   'fin.todo.origin.edited': '{day} · changed by hand',
   'fin.todo.origin.bank_fee': '{day} · bank costs',
-  'fin.todo.origin.own_transfer': '{day} · own transfer',
+  'fin.todo.origin.own_transfer': '{day} · between my own accounts',
   'fin.todo.origin.fallback': '{day} · needs an account',
   'fin.todo.origin.answer': '{day} · chosen by you',
   'fin.todo.origin.manualPerson': '{day} · made by you',
@@ -1358,7 +1358,7 @@ export const EN_FINANCE = {
   },
   'fin.strip.goStrip': 'Confirm above',
   'fin.strip.goSettings': 'Confirm in Settings',
-  'fin.todo.ownTransfer': 'Own transfer',
+  'fin.todo.ownTransfer': 'Between my own accounts',
   'fin.look.vat_unconfirmed':
     'Confirm how this business files VAT first, or book it yourself. Your assistant can set it too.',
   'fin.look.vat_no_returns': 'This business doesn’t file VAT returns: check this VAT with your accountant.',
@@ -1369,7 +1369,7 @@ export const EN_FINANCE = {
     'This business uses the cash scheme (kasstelsel): check this VAT payment against your accountant’s return.',
   'fin.look.transfer_already_booked': 'This transfer seems already booked from {account} (entry {entry}).',
   'fin.look.transfer_other_leg_booked':
-    'The other side of this transfer is booked already: use Own transfer.',
+    'The other side of this transfer is booked already: choose Between my own accounts.',
   'fin.lineNote.own_account_transfer': 'Transfer with your own {account} account.',
   'fin.lineNote.transfer_already_booked':
     'This transfer seems already booked from {account} (entry {entry}).',

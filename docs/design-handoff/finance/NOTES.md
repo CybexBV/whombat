@@ -256,7 +256,7 @@ answers for money in.
 | Last time: {answer} | Vorige keer: {answer} |
 | Probably a {name} invoice | Waarschijnlijk een factuur van {name} |
 | No invoice from {name} for this payment yet | Nog geen factuur van {name} voor deze betaling |
-| Add the invoice (main) · There is no invoice · For my accountant (under ⋯) | Factuur toevoegen · Er is geen factuur · Voor mijn accountant |
+| Add the invoice (main) · There is no invoice · To sort out with my accountant (under ⋯) | Factuur toevoegen · Er is geen factuur · Uitzoeken met mijn accountant |
 | Your rule says {answer}, but this one is much larger | Je regel zegt {answer}, maar deze is veel hoger |
 | Your rules booked {n} payments since {day} · See them | Je regels boekten {n} betalingen sinds {day} · Bekijken |
 | {n} payments wait for their invoice | {n} betalingen wachten op hun factuur |

@@ -18,7 +18,7 @@ export const EN_FINANCE_SUPPLIER_CHOICE = {
   'fin.sup.c.travel': 'Travel',
   'fin.sup.c.insurance': 'Insurance',
   'fin.sup.c.other': 'Something else…',
-  'fin.sup.c.for_accountant': 'Let my accountant decide',
+  'fin.sup.c.for_accountant': 'To sort out with my accountant',
   'fin.sup.gets': { one: '1 invoice goes under {category}.', other: '{n} invoices go under {category}.' },
   'fin.sup.getsNew': {
     one: '1 invoice goes under {category}, new in your categories.',

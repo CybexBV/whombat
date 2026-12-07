@@ -564,7 +564,11 @@ export function BankAnswerModal({
           onClick={() => setSelected(isExpanded ? null : 'current_account')}
         >
           <span className={css.itemHead}>
-            <b>{t('fin.ans.current_account')}</b>
+            <b>
+              {t('fin.ans.current_account', {
+                business: data?.administrationName ?? t('fin.ans.myBusiness'),
+              })}
+            </b>
           </span>
           <span className={roleHint ? css.warn : css.sub}>
             {roleHint ??

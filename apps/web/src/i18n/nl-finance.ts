@@ -105,9 +105,9 @@ export const NL_FINANCE = {
   'fin.err.role_not_for_form': 'Deze rol hoort niet bij deze rechtsvorm.',
   'fin.err.other_business_account': 'Deze bankrekening hoort bij een ander bedrijf op deze Whombat.',
   'fin.err.own_account_line':
-    'Deze betaling is tussen eigen rekeningen van dit bedrijf. Wijs dit voorstel af, en kies daarna Eigen overboeking of Niet in de boeken.',
+    'Deze betaling is tussen eigen rekeningen van dit bedrijf. Wijs dit voorstel af, en kies daarna Tussen mijn eigen rekeningen of Niet in de boeken.',
   'fin.err.own_account_line_answer':
-    'Deze betaling is tussen eigen rekeningen van dit bedrijf. Kies Eigen overboeking of Niet in de boeken.',
+    'Deze betaling is tussen eigen rekeningen van dit bedrijf. Kies Tussen mijn eigen rekeningen of Niet in de boeken.',
   'fin.err.missing_transit_role':
     'Geef eerst een rekening de rol “Kruisposten” bij Instellingen → Financiën → Grootboekrekeningen.',
   'fin.err.invoice_not_booked':
@@ -1263,9 +1263,9 @@ export const NL_FINANCE = {
   'fin.look.invoice_not_booked':
     'Boek eerst de factuur: deze creditnota krijgt de koers waartegen die factuur geboekt is.',
   'fin.look.own_account_line':
-    'Deze betaling gaat naar je eigen rekening {account}: wijs dit voorstel af, en kies daarna Eigen overboeking of Niet in de boeken.',
+    'Deze betaling gaat naar je eigen rekening {account}: wijs dit voorstel af, en kies daarna Tussen mijn eigen rekeningen of Niet in de boeken.',
   'fin.look.own_account_line.fixIban':
-    'Deze betaling gaat naar je eigen rekening {account}: wijs dit voorstel af, en kies daarna Eigen overboeking of Niet in de boeken, of pas de IBAN aan bij Instellingen.',
+    'Deze betaling gaat naar je eigen rekening {account}: wijs dit voorstel af, en kies daarna Tussen mijn eigen rekeningen of Niet in de boeken, of pas de IBAN aan bij Instellingen.',
   'fin.look.another_draft_first': 'Een ander voorstel neemt dit bedrag eerst.',
   'fin.look.two_documents': 'Twee documenten delen dit nummer: kijk welke deze betaalt.',
   'fin.look.many_documents': '{count} documenten delen dit nummer: kijk welke deze betaalt.',
@@ -1314,14 +1314,14 @@ export const NL_FINANCE = {
   'fin.bank.origin.match': 'Betaalt factuur {number}',
   'fin.bank.origin.matchNoNumber': 'Gekoppeld aan een openstaande factuur',
   'fin.bank.origin.bank_fee': 'Bankkosten',
-  'fin.bank.origin.own_transfer': 'Eigen overboeking',
+  'fin.bank.origin.own_transfer': 'Tussen mijn eigen rekeningen',
   'fin.bank.origin.fallback': 'Heeft een rekening nodig',
   'fin.bank.origin.answer': 'Door jou gekozen',
   'fin.bank.origin.manualPerson': 'Door jou gemaakt',
   'fin.bank.origin.manualAssistant': 'Door {assistant} gemaakt',
   'fin.todo.origin.edited': '{day} · met de hand aangepast',
   'fin.todo.origin.bank_fee': '{day} · bankkosten',
-  'fin.todo.origin.own_transfer': '{day} · eigen overboeking',
+  'fin.todo.origin.own_transfer': '{day} · tussen mijn eigen rekeningen',
   'fin.todo.origin.fallback': '{day} · heeft een rekening nodig',
   'fin.todo.origin.answer': '{day} · door jou gekozen',
   'fin.todo.origin.manualPerson': '{day} · door jou gemaakt',
@@ -1394,7 +1394,7 @@ export const NL_FINANCE = {
   },
   'fin.strip.goStrip': 'Bevestig hierboven',
   'fin.strip.goSettings': 'Bevestig bij Instellingen',
-  'fin.todo.ownTransfer': 'Eigen overboeking',
+  'fin.todo.ownTransfer': 'Tussen mijn eigen rekeningen',
   'fin.look.vat_unconfirmed':
     'Bevestig eerst hoe dit bedrijf btw-aangifte doet, of boek het zelf. Je assistent kan dit ook instellen.',
   'fin.look.vat_no_returns': 'Dit bedrijf doet geen btw-aangifte: controleer deze btw met je accountant.',
@@ -1405,7 +1405,7 @@ export const NL_FINANCE = {
     'Dit bedrijf gebruikt het kasstelsel: controleer deze btw-betaling met de aangifte van je accountant.',
   'fin.look.transfer_already_booked': 'Deze overboeking lijkt al geboekt vanaf {account} (boeking {entry}).',
   'fin.look.transfer_other_leg_booked':
-    'De andere kant van deze overboeking is al geboekt: gebruik Eigen overboeking.',
+    'De andere kant van deze overboeking is al geboekt: kies Tussen mijn eigen rekeningen.',
   'fin.lineNote.own_account_transfer': 'Overboeking met je eigen rekening {account}.',
   'fin.lineNote.transfer_already_booked':
     'Deze overboeking lijkt al geboekt vanaf {account} (boeking {entry}).',

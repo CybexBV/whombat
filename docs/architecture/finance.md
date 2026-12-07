@@ -1812,7 +1812,7 @@ listeners run as background work, one burrow at a time.
   the line when the party is placed in the Netherlands (a sale's buyer also when nothing places it), so the account is
   the only question; any other VAT there is `review`, chosen with the account. A difference between the totals too big
   for rounding goes to suspense marked the same way;
-- a supplier whose card in To do was answered *Let my accountant decide* (its `supplier_choice` record in that business,
+- a supplier whose card in To do was answered *To sort out with my accountant* (its `supplier_choice` record in that business,
   and no fitting account learned since) has its purchase invoices and credit notes drafted on the suspense account on
   purpose (`fallbackAccountCode`): no placeholder, with the invoice's own VAT or the reverse charge the choice took;
 - a credit note with a negative amount gets no draft: booking turns a credit note's amounts round itself;
@@ -2060,7 +2060,7 @@ many in the last 30 days still stand, counted in the database whatever their num
 only, idempotent) reverses the booking's entry on its own day while that month is open, and the payment is back in To
 do, where its rule leaves it to the owner (`earlier`). **`finance.missingInvoices`** (`reports/missing-invoices.ts`)
 lists, for a business and span, the payments to suppliers that send invoices that have none: past their two weeks,
-answered *There is no invoice* (a cost answer), or set aside on suspense with *For my accountant* (or *Decide later*
+answered *There is no invoice* (a cost answer), or set aside on suspense with *To sort out with my accountant* (or *Decide later*
 where the owner keeps the books), both `for_accountant`. The accountant's period package writes it as `accountant/missing-invoices.csv` (`readPackageMissingInvoices`).
 **Money in** (`booking/answers-money-in.ts`, from minor 107): money in that isn't from an own account, another business
 on the box or the tax office, and that nobody paid for another, gets two answers first in the menu, offered only while
@@ -2068,7 +2068,7 @@ the release the box would go back to recorded migration `0119` (`financeMoneyInR
 with a note that they come with the next update. *A customer paid (the invoice isn't in Whombat)* (`customer_paid`)
 asks the VAT on it: at 21 %, 9 % or 0 % it is split (`customerPaidSplit`) into turnover, on the account this customer's
 sales usually go to or else the turnover account of that rate, and the VAT due on the VAT payable account, so the
-return counts both; *I don't know* parks it on suspense for the accountant, as *For my accountant* does. *A refund from
+return counts both; *I don't know* parks it on suspense for the accountant, as *To sort out with my accountant* does. *A refund from
 a supplier* (`supplier_refund`) books the payment back on the cost category the owner picks (this party's usual first),
 without VAT, its origin saying it was a refund: once posted, *For your accountant* lists it as a `cost_answer` with
 `answer: 'supplier_refund'` (only for an app from minor 107), so the accountant checks the VAT on its credit note. An
@@ -2076,7 +2076,7 @@ app below 107 reads a payment parked with *I don't know* on that list without it
 the draft without its origin. Neither is ever a sure answer or a group's one-press answer.
 **The cost answers** *Receipt lost* and *No receipt for this kind* (`receipt_lost`, `no_receipt_kind`,
 `booking/answers-cost.ts`, from `FINANCE_COST_ANSWERS_MINOR` 68) are offered on money out, never to the tax office, an
-own account or another business on the box, right before *For my accountant* / *Decide later*, and only while the release gate allows them
+own account or another business on the box, right before *To sort out with my accountant* / *Decide later*, and only while the release gate allows them
 (`financeCostAnswersReady`: the release the box would go back to recorded `FINANCE_COST_CHECK_SCHEMA`, the double
 check's migration). Each lists every cost account open on the line's day (an expense account without a role or with
 `bank_costs`; never a balance account) and starts at the account the line's party usually books on (the one
@@ -2170,7 +2170,7 @@ normalises its words, end-to-end id and IBAN once, and one pass compares them wi
 20,000 waiting lines and 30 references). Under the lock the command runs the same search again, so a line restored or
 added in between still contests, and locks only the lines both searches found (`for update`). A line is drafted only
 when all of these hold: it is
-`new`, or its only draft is Finance's unedited *For my accountant* or *Decide later* answer; it is in the books'
+`new`, or its only draft is Finance's unedited *To sort out with my accountant* or *Decide later* answer; it is in the books'
 currency, not a batch (`transactionCount`), in an open month on or after the first day, not to an own account and
 without an open question; it is dated on or after the item's document; it takes no more than is open after pending
 drafts; the matcher's standout for it is that item, strong, by the invoice number or payment reference (A1's rules for
@@ -2946,7 +2946,7 @@ one in the EU reverse charge at 21% (`eu_services`, goods `eu_goods`), one outsi
 and fuel, Rent or Food and drinks from abroad (their rule is `local`: taxed where it happens, never reverse charged). An account picked with *Something else…* takes the
 rule of the plain choice it stands for (`choiceOfAccount`), else that of a service (goods for an asset). The account, the code and the rate go where a booking
 teaches them; a choice that teaches no code leaves each invoice's VAT question open rather than the account's default
-answering it; *Let my accountant decide* teaches no account and takes back what an earlier choice on the card taught,
+answering it; *To sort out with my accountant* teaches no account and takes back what an earlier choice on the card taught,
 and its drafts leave out an account learned from the party's sales and the VAT learned with it (`dossierDraft`), keeping
 the choice's own VAT. The card's record (`supplier_choice`) keeps the choice, account, VAT, rate and when; a choice newer than minor 108
 is kept as `other` on its account with `plain` naming it (`storedSupplierChoice`, read back by `recordedChoice`), so a
@@ -3107,7 +3107,7 @@ proposal; else none.
   `incomingWaiting` and `incomingOtherAnswers` (incoming bank lines waiting or answered outside sales invoices, excluding
   own-IBAN transfers), and from minor 108 `vatGuesses`: how many bookings dated in the period still wait on the suspense
   account as of its last day with a VAT code on their suspense line (`vatGuessCount`), VAT taken from the document while
-  the account is the accountant's to choose (*Let my accountant decide*, or Whombat's draft that didn't know it).
+  the account is the accountant's to choose (*To sort out with my accountant*, or Whombat's draft that didn't know it).
 - **For your accountant** (`finance.reportsAccountant`, `reports/accountant.ts` and `accountant-checks.ts`, gated on
   `FINANCE_ANSWERS_MINOR` 40): lists every item in the chosen date range that needs the accountant's attention, in one
   snapshot — uncleared `for_accountant` / `decide_later` suspense payments and unpaired clearing memorials (with
@@ -4056,12 +4056,12 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   one still waiting, while the other one is live: *Open*, to correct the number);
   fields to confirm; a payment not booked yet, whose line asks what it was for while no invoice fits it — offering *Pays
   an invoice* first from session minor 37 when `canPaysItem` is true, sending `expectedDraft: null` on *Make a booking*
-  from minor 36, or *Own transfer* via `finance.bankAnswer` from minor 39, ordered first on `own_account_transfer`,
+  from minor 36, or *Between my own accounts* via `finance.bankAnswer` from minor 39, ordered first on `own_account_transfer`,
   after *Not to book* on `transfer_already_booked`, and hidden on `other_business_account` or `missing_transit_role`,
   or *Not to book*, showing any `settled_reference`, `batch_line` or own-transfer note, plus *Quick answer…* (opening
-  `BankAnswerModal.tsx`) and direct *For my accountant* / *Decide later* from minor 40) and *Needs a look* (*Open*, plus
+  `BankAnswerModal.tsx`) and direct *To sort out with my accountant* / *Decide later* from minor 40) and *Needs a look* (*Open*, plus
   *Pays an invoice* first on a replaceable fallback draft from minor 37, *Book* for non-refusal `look` drafts, *Quick
-  answer…* / *Own transfer* on unedited `fallback` drafts, *For my accountant* / *Decide later* on `paid_by_other`
+  answer…* / *Between my own accounts* on unedited `fallback` drafts, *To sort out with my accountant* / *Decide later* on `paid_by_other`
   questions, *Not an invoice* before *Open* on a document's `check_fields` or `unreadable` question, a link to the strip or Settings on `vat_unconfirmed` rows,
   `overpayment_suspense` words on overpayment drafts, *Not to book* for `before_start` lines, unpaid sales invoices past
   their due date (`overdue_invoice`, linking to the document or Open invoices), and tax, KVK and handover reminders
@@ -4092,7 +4092,7 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   (the invoice changed since) shows in its place; *No* only closes it. A newer answer in another row replaces it.
   From minor 100 a bank row's `sureAnswer` is its main button, named by its tax and short period (“VAT · Q2 2026”,
   “Payroll tax · Oct 2026”, “VAT refund · Q1 2026”), with *Quick answer…* under ⋯ (a dividend tax answer for the
-  accountant takes the plain *For my accountant*'s place), and an answer from the row or from *Quick answer…* that comes
+  accountant takes the plain *To sort out with my accountant*'s place), and an answer from the row or from *Quick answer…* that comes
   back with `sameWay` asks in the row's place “Answer the other 4 from {party} the same way?” with *Yes, all 4* and *No*
   (`SameWayOffer.tsx`): *Yes* sends the offer back once to `finance.bankAnswerSame`, asks again with the box's `next`
   offer, and when some couldn't be answered says how many and why (the first refusal's words) until *Close*.
@@ -4113,7 +4113,7 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   adds what Whombat knows (`paymentRowWords`): the card's shop, place and moment, the last answer or why its rule
   waits, and “Probably a {supplier} invoice”; from its two weeks “No invoice from {supplier} for this payment yet” with
   *Add the invoice* as its main button and, under ⋯, *There is no invoice* (the answer dialog with the cost answer
-  first) and *For my accountant*. The group's hint, the booked list and the rules list name a category as every owner
+  first) and *To sort out with my accountant*. The group's hint, the booked list and the rules list name a category as every owner
   screen does (`useAccountLabel`). The
   Bank tab names a card payment by its shop with its moment below and shows the same hints. In the answer dialog *A
   customer paid (the invoice isn't in Whombat)* opens a VAT pick, 21 %, 9 %, 0 % or *I don't know* (`MoneyInPick.tsx`),
@@ -4149,7 +4149,7 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   `supplierCards` (beside *Only what Q4 needs*, those the box sends for that period): the
   supplier, how many invoices, “What is this for?”, the plain choices as toggle buttons, *Something else…* (an account
   picker of the chart's cost and asset accounts without a role, by name, open from the card's `firstDay` to its
-  `lastDay`, core's `supplierAccountOpen`) and *Let my accountant decide*, with the suggestion selected and where it
+  `lastDay`, core's `supplierAccountOpen`) and *To sort out with my accountant*, with the suggestion selected and where it
   comes from; under them what the choice does in categories (“24 invoices go under Software.”, never an account code)
   and *Use this*, which sends the choice with the one the card showed as `expected`; the toast says how many are ready
   to book and how many need a look, or “Choice saved.” when none were drafted again (another choice on the same

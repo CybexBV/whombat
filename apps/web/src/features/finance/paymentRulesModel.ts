@@ -50,13 +50,15 @@ export function paymentWords(fmt: FinanceFormat, accountName?: AccountLabel): Pa
 
 /**
  * An answer by its plain name: a cost by its category as every owner screen names it (“Phone and internet”, never the
- * chart's own “Telefoon en internet”; `label` follows *Show account numbers*), else the answer's own words.
+ * chart's own “Telefoon en internet”; `label` follows *Show account numbers*), else the answer's own words, the same as
+ * the phone's (“Money between me and {business}”, “my business” where the screen doesn't know which).
  */
 export function answerName(
   answer: FinanceSameWayAnswer,
   accountName: string | null,
   t: Words,
   label?: AccountLabel,
+  business?: string | null,
 ): string {
   const category =
     accountName !== null && (answer.answer === 'receipt_lost' || answer.answer === 'no_receipt_kind')
@@ -65,7 +67,11 @@ export function answerName(
           name: accountName,
         })
       : null;
-  return sharedAnswerName(answer, category, (key) => t(`fin.ans.${key}`));
+  return sharedAnswerName(answer, category, (key) =>
+    key === 'current_account'
+      ? t('fin.ans.current_account', { business: business || t('fin.ans.myBusiness') })
+      : t(`fin.ans.${key}`),
+  );
 }
 
 /** A card payment's shop, place and moment: “Voorbeeld Print, Utrecht · card · 4 Nov 10:42”; null for other words. */
@@ -105,19 +111,20 @@ export function paymentHintWords(
   hint: FinancePaymentHint | null | undefined,
   today: string,
   w: Pick<PaymentWords, 't' | 'accountName'>,
+  business?: string | null,
 ): string[] {
   if (!hint) return [];
   const out: string[] = [];
   if (hint.rule) {
     out.push(
       w.t(`fin.pr.ruleWaits.${hint.rule.waits}`, {
-        answer: answerName(hint.rule.answer, hint.rule.accountName, w.t, w.accountName),
+        answer: answerName(hint.rule.answer, hint.rule.accountName, w.t, w.accountName, business),
       }),
     );
   } else if (hint.last) {
     out.push(
       w.t('fin.pr.last', {
-        answer: answerName(hint.last.answer, hint.last.accountName, w.t, w.accountName),
+        answer: answerName(hint.last.answer, hint.last.accountName, w.t, w.accountName, business),
       }),
     );
   }
@@ -157,10 +164,11 @@ export function paymentRowWords(
   hint: FinancePaymentHint | undefined,
   today: string,
   w: Pick<PaymentWords, 't' | 'dayShort' | 'accountName'>,
+  business?: string | null,
 ): string[] {
   if (!hint) return [];
   const card = cardShopWords(line.description, w);
-  return [...(card ? [card] : []), ...paymentHintWords(hint, today, w)];
+  return [...(card ? [card] : []), ...paymentHintWords(hint, today, w, business)];
 }
 
 /** The browser's day, `YYYY-MM-DD`. */

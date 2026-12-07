@@ -272,11 +272,22 @@ export function draftOriginSubtitle(
     accountName?: string | null;
     paymentReference?: string | null;
     period?: (key: string) => string;
+    /** The draft's business by name, for an answer that names it (“Money between me and {business}”). */
+    business?: string | null | undefined;
     t: FinanceTranslate;
   },
 ): string | null {
   if (proposal.origin === undefined) return null;
-  const { place, day = '', assistant = '', accountName, paymentReference, period: fmtPeriod, t } = ctx;
+  const {
+    place,
+    day = '',
+    assistant = '',
+    accountName,
+    paymentReference,
+    period: fmtPeriod,
+    business,
+    t,
+  } = ctx;
   const unedited = !proposal.edited && proposal.version === 1;
   if (!unedited) {
     return place === 'todo' ? t('fin.todo.origin.edited', { day }) : t('fin.bank.origin.edited');
@@ -356,7 +367,12 @@ export function draftOriginSubtitle(
           return wrap(withRef(label));
         }
         case 'current_account': {
-          const label = [t('fin.ans.current_account'), accountName].filter(Boolean).join(' · ');
+          const label = [
+            t('fin.ans.current_account', { business: business || t('fin.ans.myBusiness') }),
+            accountName,
+          ]
+            .filter(Boolean)
+            .join(' · ');
           return wrap(label);
         }
         case 'receipt_lost':

@@ -22,6 +22,7 @@ import type {
 import { FINANCE_FORMS_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import type { AppServices } from '../../app/services';
+import { EN_FINANCE } from '../../i18n/en-finance';
 import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, type RecordedCall, recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
@@ -851,21 +852,22 @@ describe('Own transfer button order & rules in TodoTab', () => {
     if (!row0 || !row1 || !row2 || !row3) throw new Error('expected 4 rows');
 
     // Row 0 (own_account_transfer): Own transfer is the main button!
-    expect((await answersOf(user, row0))[0]).toBe('Own transfer');
+    const own = EN_FINANCE['fin.todo.ownTransfer'];
+    expect((await answersOf(user, row0))[0]).toBe(own);
 
     // Row 1 (transfer_already_booked): Not to book is the main button, Own transfer second!
-    expect((await answersOf(user, row1)).slice(0, 2)).toEqual(['Leave out of the books', 'Own transfer']);
+    expect((await answersOf(user, row1)).slice(0, 2)).toEqual(['Leave out of the books', own]);
 
     // Row 2 (other_business_account): Own transfer hidden, names the other business!
-    expect(await answersOf(user, row2)).not.toContain('Own transfer');
+    expect(await answersOf(user, row2)).not.toContain(own);
     expect(row2.textContent).toContain('Trading');
 
     // Row 3 (missing_transit_role): Own transfer hidden, note names transit role!
-    expect(await answersOf(user, row3)).not.toContain('Own transfer');
+    expect(await answersOf(user, row3)).not.toContain(own);
     expect(row3.textContent).toContain('Transfers between own accounts');
 
     // Clicking Own transfer on Row 0 posts finance.bankAnswer!
-    await user.click(within(row0).getByRole('button', { name: 'Own transfer' }));
+    await user.click(within(row0).getByRole('button', { name: own }));
     await waitFor(() =>
       expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/bank/lines/fbn_own1/answer'))).toBe(
         true,

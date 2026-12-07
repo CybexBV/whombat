@@ -23,6 +23,7 @@ import { FINANCE_ANSWERS_MINOR, FINANCE_FORMS_MINOR } from '@whombat/protocol/se
 import { describe, expect, it, vi } from 'vitest';
 import { createWebFixtureFetch } from '../../app/fixtureFetch';
 import type { AppServices } from '../../app/services';
+import { EN_FINANCE } from '../../i18n/en-finance';
 import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, type RecordedCall } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
@@ -263,7 +264,7 @@ describe('Quick answers on To do and BankAnswerModal', () => {
     expect(within(rowEl).queryByRole('button', { name: 'Make a booking' })).toBeNull();
     // The quick answer is the row's main button; For my accountant waits under ⋯.
     const more = await openMore(user, rowEl);
-    expect(within(more).getByRole('menuitem', { name: 'For my accountant' })).toBeTruthy();
+    expect(within(more).getByRole('menuitem', { name: EN_FINANCE['fin.ans.for_accountant'] })).toBeTruthy();
     expect(within(more).queryByRole('menuitem', { name: 'Make a booking' })).toBeNull();
     await user.keyboard('{Escape}');
 
@@ -279,7 +280,7 @@ describe('Quick answers on To do and BankAnswerModal', () => {
     expect(screen.getAllByText(/more than the payroll still owes/i).length).toBeGreaterThan(0);
 
     // Expand Current account to verify balance preview, limit warning & statutory confirmation.
-    await user.click(screen.getByRole('button', { name: /Money between you and your business/i }));
+    await user.click(document.querySelector('[data-answer-pick="current_account"]') as HTMLElement);
     expect(document.querySelector('[data-current-account-preview]')).not.toBeNull();
     expect(document.querySelector('[data-current-account-limit]')).not.toBeNull();
     expect(document.querySelector('[data-current-account-confirm]')?.textContent).toContain(
@@ -369,7 +370,9 @@ describe('Quick answers on To do and BankAnswerModal', () => {
     });
 
     expect(
-      await screen.findByRole('button', { name: /For my accountant \(Voorbeeld Holding\)/ }),
+      await screen.findByRole('button', {
+        name: EN_FINANCE['fin.ans.for_accountant.inBiz'].replace('{business}', 'Voorbeeld Holding'),
+      }),
     ).toBeTruthy();
   });
 });
