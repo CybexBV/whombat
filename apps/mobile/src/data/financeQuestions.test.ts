@@ -37,6 +37,7 @@ import {
   sameSupplierChanged,
   sameWayCard,
   sureAnswerBody,
+  sureAnswerLabel,
   suspenseAnswer,
   withQuickAnswers,
 } from './financeQuestions';
@@ -573,6 +574,17 @@ describe('the phone’s Finance questions', () => {
       answer: 'decide_later',
       expectedDraft: null,
     });
+  });
+
+  it('names payroll tax for the accountant by its tax and month, not as dividend tax', () => {
+    const payroll = { answer: 'for_accountant', tax: 'payroll_tax', period: '2026-06' } as const;
+    const en = sureAnswerLabel(payroll, 'en');
+    expect(en).toContain('Payroll tax');
+    expect(en).toContain('2026');
+    expect(en).not.toBe(sureAnswerLabel({ ...payroll, tax: 'dividend_tax' }, 'en'));
+    expect(en).not.toBe(sureAnswerLabel({ ...payroll, answer: 'decide_later' }, 'en'));
+    expect(sureAnswerLabel(payroll, 'nl')).toContain('Loonheffing');
+    expect(sureAnswerBody(payroll)).toEqual({ answer: 'for_accountant', expectedDraft: null });
   });
 
   it('offers the same answer for the rest, with No sending nothing', () => {

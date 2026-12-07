@@ -47,6 +47,7 @@ import {
   FINANCE_ONE_PAYMENT_ROW_MINOR,
   FINANCE_PAYMENT_PAIRS_MINOR,
   FINANCE_PAYMENT_RULES_MINOR,
+  FINANCE_PAYROLL_TAX_SURE_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
   FINANCE_RATES_BEFORE_START_MINOR,
   FINANCE_RECEIPTS_MINOR,
@@ -189,6 +190,13 @@ export const readsFinancePaymentRules = (minor: number | undefined): boolean =>
  */
 export const readsFinanceSameWay = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_SAME_WAY_MINOR;
+
+/**
+ * Whether the caller reads payroll tax for the accountant as a bank line's sure answer (`sureAnswer` with
+ * `tax: 'payroll_tax'`); an older app reads only dividend tax there, so such a line gets none.
+ */
+export const readsFinancePayrollTaxSure = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_PAYROLL_TAX_SURE_MINOR;
 
 /**
  * Whether the caller reads To do's supplier cards (`supplierCards`) and may answer one (`finance.supplierChoice`): only

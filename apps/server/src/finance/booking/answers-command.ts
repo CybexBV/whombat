@@ -26,7 +26,7 @@ import {
   isTaxOfficeIban,
   normalizeIban,
   proposalLine,
-  readDividendTaxMonth,
+  suspenseTaxDescription,
   vatPaymentFor,
 } from '@whombat/core/finance';
 import { and, eq, inArray, ne } from 'drizzle-orm';
@@ -441,12 +441,10 @@ export async function applyBankLineAnswer(
           'Set the suspense role on one open asset or liability account first.',
         );
       }
-      // A dividend tax return's number holds the RSIN: the draft names the tax and its month instead.
-      const dividend = readDividendTaxMonth(
-        [line.description, line.endToEndId ?? ''].join(' '),
-        line.bookingDate,
-      );
-      if (dividend) description = `Dividend tax · ${dividend}`;
+      // A dividend tax return's number and a payroll tax reference hold the RSIN: the draft names the tax and its
+      // period instead.
+      const tax = suspenseTaxDescription(line);
+      if (tax) description = tax;
       if (!description) {
         description = input.body.answer === 'for_accountant' ? 'For my accountant' : 'Decide later';
       }

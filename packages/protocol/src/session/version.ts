@@ -221,6 +221,9 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * do, many of To do's answers on one card and a file from the owner's Chat into Finance; the web offers *Ask
  * {assistant} to help* on To do only from it.
  *
+ * Minor 115 (`FINANCE_PAYROLL_TAX_SURE_MINOR`) is payroll tax for the accountant as a sure answer: To do's `sureAnswer`
+ * `for_accountant` / `decide_later` with `tax: 'payroll_tax'` and its period, for payroll tax no payroll run covers.
+ *
  * Retired: minors 42, 46 to 51, 53, 55 to 60, 63, 64, 69 and 76 to 85 were Whombat House's, whose Beta trial ended. Its
  * ops, events and fields are gone and an app that asks for one gets `unknown_op`; the numbers stay used, so the major
  * stays 5 and no new feature takes them. Only Beta boxes and the apps talking to them ever spoke them.
@@ -252,8 +255,9 @@ export const BOX_WEBPUSH_MINOR = 89;
 // Minor 108 adds Finance's documents with good first guesses (`FINANCE_DOCUMENT_GUESSES_MINOR`).
 // Minor 109 adds Finance's money picture, complete-up-to, period readiness, foreign bank balances and rough tax estimate.
 // Minor 111 adds the assistant's help with To do (`FINANCE_ASSISTANT_HELP_MINOR`).
+// Minor 115 adds payroll tax for the accountant as a sure answer (`FINANCE_PAYROLL_TAX_SURE_MINOR`).
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 111 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 115 };
 
 /**
  * Session protocol minor (major 5) for Finance's money picture, trust signals and simpler Reports: Overview's
@@ -632,6 +636,13 @@ export const FINANCE_SAME_WAY_MINOR = 100;
  * from this minor: an older box's assistant can't answer To do's questions.
  */
 export const FINANCE_ASSISTANT_HELP_MINOR = 111;
+
+/**
+ * Session protocol minor (major 5) whose apps read payroll tax for the accountant as a sure answer: To do's `sureAnswer`
+ * `for_accountant` / `decide_later` with `tax: 'payroll_tax'` and its period, for a payroll tax payment that no payroll
+ * run in Whombat covers. Below it such a line gets no sure answer: an older app reads only dividend tax there.
+ */
+export const FINANCE_PAYROLL_TAX_SURE_MINOR = 115;
 
 /**
  * Session protocol minor (major 5) for documents with good first guesses: the supplier choices from car and fuel to

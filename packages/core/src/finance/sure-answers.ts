@@ -5,7 +5,8 @@
  *   (`readTaxPaymentReference`), a VAT refund's text (“TERUGGAAF NR. … OB.2EKWART26”), a dividend tax return's number
  *   (“…DIB26011001”) and a salary's month (“Salaris mei 2026”). Never the amount, and never a guess from a name.
  * - `sureAnswerReading` turns that into the answer it is (VAT of a quarter, payroll tax of a month, …) for To do's
- *   first button; the server fills it in only when the business can draft it now. The owner presses it.
+ *   first button; the server fills it in only when the business can draft it now, and gives dividend tax, and payroll
+ *   tax no payroll run covers, to the accountant. The owner presses it.
  * - The rules of “Answer the other {n} the same way?”: the party a line is from (its account, else its name, never a
  *   payment provider's), and each other line's own answer with its own period.
  *
@@ -181,7 +182,7 @@ export function readSalaryMonth(text: string, day: FinanceDate): string | null {
 /**
  * What a tax office line's own words say, read strictly enough to answer it: the tax, and its period when the answer
  * takes one. `period` is a VAT period (one of the business's own, ended before the payment), a payroll-tax return period
- * (a month ended before the payment, or four weeks), a year (`2026`) for corporate tax, income tax and Zvw, or the
+ * (a month started by the payment day, or four weeks), a year (`2026`) for corporate tax, income tax and Zvw, or the
  * month of a dividend; null when it can't be read surely. Null for a line that isn't the tax office's or whose words
  * don't read.
  */
@@ -219,9 +220,13 @@ export function readBankLineTax(
     }
     case 'payroll_tax': {
       if (line.amount >= 0) return null;
-      const period = payrollPeriodFromReference(reading, line.bookingDate);
-      const ended = period !== null && (/-P/.test(period) || lastDay(period) < line.bookingDate);
-      return { tax: 'payroll_tax', period: ended ? period : null, refund: false };
+      // A month counts once it has started: a small business often pays the month's payroll tax with its salaries,
+      // before the month ends. The reading never names a month that starts after the payment.
+      return {
+        tax: 'payroll_tax',
+        period: payrollPeriodFromReference(reading, line.bookingDate),
+        refund: false,
+      };
     }
     default:
       return {
@@ -281,6 +286,7 @@ export interface SureAnswerCan {
   vat: boolean;
   /** Corporate tax: a BV with a calendar fiscal year and the role set. */
   vpb: boolean;
+  /** The payroll answer's payroll tax: a run booked that still owes the payment. Else the suspense answer takes it. */
   payrollTax: boolean;
   netSalary: boolean;
   /** The suspense answer and whether its account is set. */
@@ -289,7 +295,11 @@ export interface SureAnswerCan {
   fiscalYearStartMonth: number;
 }
 
-/** The first button's answer, filled in, when the reading's answer can be drafted now; else null. */
+/**
+ * The first button's answer, filled in, when the reading's answer can be drafted now; else null. Payroll tax the
+ * payroll answer can't take (no run in Whombat covers it) and dividend tax go to the suspense answer with their tax and
+ * period.
+ */
 export function sureAnswerFor(reading: SureReading | null, can: SureAnswerCan): FinanceSureAnswer | null {
   if (!reading) return null;
   switch (reading.answer) {
@@ -297,7 +307,12 @@ export function sureAnswerFor(reading: SureReading | null, can: SureAnswerCan): 
       return can.vat ? { answer: 'vat', vatPeriod: reading.vatPeriod, refund: reading.refund } : null;
     case 'payroll': {
       const ok = reading.part === 'payroll_tax' ? can.payrollTax : can.netSalary;
-      return ok ? { answer: 'payroll', part: reading.part, period: reading.period } : null;
+      if (ok) return { answer: 'payroll', part: reading.part, period: reading.period };
+      // Payroll tax the books can't pay off (no payroll run in Whombat covers it) is still payroll tax of that period:
+      // the accountant books it, as dividend tax. A salary without its run stays a question.
+      return reading.part === 'payroll_tax' && can.suspense
+        ? { answer: suspenseAnswerFor(can.officialFiler), tax: 'payroll_tax', period: reading.period }
+        : null;
     }
     case 'vpb':
       return can.vpb && can.fiscalYearStartMonth === 1
@@ -308,6 +323,22 @@ export function sureAnswerFor(reading: SureReading | null, can: SureAnswerCan): 
         ? { answer: suspenseAnswerFor(can.officialFiler), tax: 'dividend_tax', period: reading.period }
         : null;
   }
+}
+
+/**
+ * What a payment answered for the accountant is drafted as when its own words name dividend tax or payroll tax with
+ * its period (“Dividend tax · 2026-05”, “Payroll tax · 2026-06”): never its payment reference, which holds the RSIN.
+ * Null when they don't.
+ */
+export function suspenseTaxDescription(line: SureAnswerLine): string | null {
+  const dividend = readDividendTaxMonth(
+    [line.description, line.endToEndId ?? ''].join(' '),
+    line.bookingDate,
+  );
+  if (dividend) return `Dividend tax · ${dividend}`;
+  // Only the payroll tax reading is used: VAT's period needs the business's own periods, which this doesn't know.
+  const tax = readBankLineTax(line, () => false);
+  return tax?.tax === 'payroll_tax' && tax.period ? `Payroll tax · ${tax.period}` : null;
 }
 
 /** The body `finance.bankAnswer` takes for a sure answer, on a line with no draft. */

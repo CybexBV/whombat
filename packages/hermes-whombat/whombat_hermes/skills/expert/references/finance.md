@@ -101,6 +101,9 @@ books and never pays, files or writes anywhere else.
 - “Why is this payment still in To do?” → `finance_bank_lines`, then its draft. Usual causes: no invoice in the books
   fits it yet (book the document first, then pay it here); it needs an answer (what it was for, own transfer, for the
   accountant); or a receipt is missing. Lines waiting more than two weeks show in the Inbox.
+- “Why does my payroll tax payment say ‘for my accountant’?” → its reference names payroll tax and the month, but no
+  payroll run in Whombat covers that month, so nothing owed in the books is there to pay off: the accountant books it
+  with the wages (*Decide later* when the owner keeps the books). Paid during its own month counts for that month.
 - “Why is my bank balance off?” → `finance_overview`: a statement may be missing, or the bank link needs them (it
   stops when Ponto refuses its sign-in). Import the missing statement under Import.
 - “Why doesn’t the VAT match my accountant’s?” → `finance_report`, the comparison and the VAT return for the period. Usual causes:

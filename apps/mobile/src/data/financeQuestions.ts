@@ -68,7 +68,7 @@ import type {
   FinanceSameWayBody,
   FinanceSupplierChoiceBody,
 } from '@whombat/core/contracts';
-import { readCardShop } from '@whombat/core/finance';
+import { readCardShop, sureAnswerBody } from '@whombat/core/finance';
 import { mobileTranslator } from '../i18n/translate';
 import { financeDate, financeDay, financeMoney, financeMonth, financePeriod } from './financeFormat';
 import type { PhoneBusiness } from './financePhone';
@@ -238,19 +238,8 @@ export function suspenseAnswer(filer: OfficialFiler | undefined): 'for_accountan
   return (filer ?? 'accountant') === 'accountant' ? 'for_accountant' : 'decide_later';
 }
 
-/** What `finance.bankAnswer` takes for a sure answer, on a payment with no suggestion yet. */
-export function sureAnswerBody(sure: FinanceSureAnswer): FinanceBankAnswerBody {
-  switch (sure.answer) {
-    case 'vat':
-      return { answer: 'vat', vatPeriod: sure.vatPeriod, expectedDraft: null };
-    case 'payroll':
-      return { answer: 'payroll', part: sure.part, period: sure.period, expectedDraft: null };
-    case 'vpb':
-      return { answer: 'vpb', fiscalYear: sure.fiscalYear, expectedDraft: null };
-    default:
-      return { answer: sure.answer, expectedDraft: null };
-  }
-}
+/** What `finance.bankAnswer` takes for a sure answer, as the web sends it: core's own. */
+export { sureAnswerBody };
 
 /** A sure answer's button: the tax or part and its period (`VAT · Q2 2026`). */
 export function sureAnswerLabel(sure: FinanceSureAnswer, locale?: string | null): string {
@@ -274,7 +263,10 @@ export function sureAnswerLabel(sure: FinanceSureAnswer, locale?: string | null)
       return t('finance.sure.vpb', { period: sure.fiscalYear.from.slice(0, 4) });
     case 'for_accountant':
     case 'decide_later':
-      return t(`finance.sure.dividend.${sure.answer}`, { period: period(sure.period) });
+      // A tax the accountant books: dividend tax, or payroll tax no payroll run covers.
+      return t(`finance.sure.${sure.tax === 'payroll_tax' ? 'payrollTax' : 'dividend'}.${sure.answer}`, {
+        period: period(sure.period),
+      });
   }
 }
 

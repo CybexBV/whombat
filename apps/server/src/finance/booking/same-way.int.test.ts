@@ -1,6 +1,8 @@
 /**
  * The obvious bank answer first and the same answer for the rest, end to end through the commit pipeline:
  * - To do's `sureAnswer` on a waiting bank line (a VAT payment's and a refund's period), omitted below session minor 100;
+ * - payroll tax no payroll run covers goes to the accountant with its own month, also paid during that month, and the
+ *   press drafts it by its tax and month; omitted below minor 115;
  * - the answer's reply offers the party's other waiting lines (`sameWay`): the same tax with each line's own period,
  *   the same account, never the other direction, an unreadable line or one a document fits; omitted below minor 100;
  * - the owner's yes (`finance.bankAnswerSame`) drafts the listed lines, leaves the rest for the next offer, and is
@@ -10,7 +12,7 @@
  * Needs Postgres: bank lines, drafts, entries and the write lock all run against real rows and the commit pipeline.
  */
 import { betalingskenmerkCheckDigit, DUTCH_TAX_OFFICE_IBANS } from '@whombat/core/finance';
-import { FINANCE_SAME_WAY_MINOR } from '@whombat/protocol/session';
+import { FINANCE_PAYROLL_TAX_SURE_MINOR, FINANCE_SAME_WAY_MINOR } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { financeBankLines, financeProposals } from '../../db/schema/index';
@@ -104,7 +106,8 @@ describe('the obvious answer first', () => {
       counterpartyIban: TAX,
       description: 'TERUGGAAF NR. 000000000 OB.1EKWART26 (VOORBEELD)',
     });
-    // Payroll tax with no payroll run booked: no sure answer, as the payroll answer isn't offered yet.
+    // Payroll tax with no payroll run booked: an app at this minor reads no sure answer for it (from minor 115 it is
+    // the accountant's).
     const payroll = await kit.seedBankLine({
       adminId,
       bankAccountId: bank,
@@ -134,6 +137,59 @@ describe('the obvious answer first', () => {
     const older = await apiCall('finance.todo', { query: { administrationId: adminId } }, MINOR - 1);
     expect(rowOf(older.items, paid)).toBeDefined();
     expect(rowOf(older.items, paid)).not.toHaveProperty('sureAnswer');
+  });
+});
+
+describe('payroll tax without a payroll run', () => {
+  it('goes to the accountant with its own month, paid during that month too, from minor 115', async () => {
+    const adminId = await business('Payroll Tax Biz');
+    const bank = await bankAccount(adminId, 'NL22INGB0007770009', 'Checking');
+    const tax = (bookingDate: string, description: string) =>
+      kit.seedBankLine({
+        adminId,
+        bankAccountId: bank,
+        amount: -186_420,
+        bookingDate,
+        counterpartyName: 'Belastingdienst',
+        counterpartyIban: TAX,
+        description,
+      });
+    // June's paid with the salaries on 22 June, before the month ended; May's paid on 9 June.
+    const june = await tax('2026-06-22', payrollReference(6, '06'));
+    const may = await tax('2026-06-09', payrollReference(6, '05'));
+    type Item = { bankLine?: { id: string } | null; sureAnswer?: { answer: string } };
+    const rowOf = (items: Item[], id: string) => items.find((i) => i.bankLine?.id === id);
+    const query = { query: { administrationId: adminId } };
+
+    const todo = await apiCall('finance.todo', query, FINANCE_PAYROLL_TAX_SURE_MINOR);
+    expect(rowOf(todo.items, june)?.sureAnswer).toEqual({
+      answer: 'for_accountant',
+      tax: 'payroll_tax',
+      period: '2026-06',
+    });
+    expect(rowOf(todo.items, may)?.sureAnswer).toEqual({
+      answer: 'for_accountant',
+      tax: 'payroll_tax',
+      period: '2026-05',
+    });
+
+    // An older app reads only dividend tax there: no sure answer rather than one it can't read.
+    const older = await apiCall('finance.todo', query, FINANCE_PAYROLL_TAX_SURE_MINOR - 1);
+    expect(rowOf(older.items, june)).toBeDefined();
+    expect(rowOf(older.items, june)).not.toHaveProperty('sureAnswer');
+
+    // The press drafts it for the accountant by its tax and month, never with the reference.
+    const pressed = await apiCall(
+      'finance.bankAnswer',
+      { params: { bankLineId: june }, body: { answer: 'for_accountant', expectedDraft: null } },
+      FINANCE_PAYROLL_TAX_SURE_MINOR,
+    );
+    const draft = await draftOf(june);
+    expect(draft?.origin).toMatchObject({ kind: 'answer', answer: 'for_accountant' });
+    expect(draft?.description).toContain('2026-06');
+    expect(draft?.description).not.toContain(payrollReference(6, '06'));
+    // May's payroll tax waits with the same tax and is offered the same answer.
+    expect(pressed.sameWay).toMatchObject({ tax: 'payroll_tax', bankLineIds: [may], waiting: 1 });
   });
 });
 

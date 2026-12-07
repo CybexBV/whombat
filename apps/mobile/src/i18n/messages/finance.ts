@@ -206,6 +206,8 @@ export const FINANCE_EN = {
   'finance.sure.vpb': 'Corporate tax · {period}',
   'finance.sure.dividend.for_accountant': 'Dividend tax for my accountant · {period}',
   'finance.sure.dividend.decide_later': 'Dividend tax, decide later · {period}',
+  'finance.sure.payrollTax.for_accountant': 'Payroll tax for {period} · for my accountant to book',
+  'finance.sure.payrollTax.decide_later': 'Payroll tax for {period} · decide later',
   'finance.sure.fourWeeks': 'Period {n} {year}',
 
   'finance.same.wayAsk': {
@@ -448,6 +450,8 @@ export const FINANCE_NL: Record<keyof typeof FINANCE_EN, MessageValue> = {
   'finance.sure.vpb': 'Vennootschapsbelasting · {period}',
   'finance.sure.dividend.for_accountant': 'Dividendbelasting voor mijn accountant · {period}',
   'finance.sure.dividend.decide_later': 'Dividendbelasting, later beslissen · {period}',
+  'finance.sure.payrollTax.for_accountant': 'Loonheffing over {period} · boekt mijn accountant',
+  'finance.sure.payrollTax.decide_later': 'Loonheffing over {period} · later beslissen',
   'finance.sure.fourWeeks': 'Periode {n} {year}',
 
   'finance.same.wayAsk': {
