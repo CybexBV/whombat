@@ -83,6 +83,15 @@ export function seedGuesses(world: World, suppliers: FixtureSupplierCards, now: 
       suggestedAccountCode: null,
       suggestedFrom: from,
       ...(word ? { suggestedWord: word } : {}),
+      // *Private* sends back the invoices the card listed, as shown.
+      ...(suggested === 'private'
+        ? {
+            dossiers: Array.from({ length: documents }, (_, i) => ({
+              id: `fds_${counterpartyId.slice(4)}${i + 1}`,
+              version: 1,
+            })),
+          }
+        : {}),
       options: fixtureSupplierOptions(world.accounts.filter((a) => a.administrationId === administrationId)),
     });
   // The telecom supplier's suggestion is what the owner chose for it in Holding.

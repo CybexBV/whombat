@@ -417,8 +417,8 @@ function supplierButtons(card: FinanceSupplierCard, locale?: string | null): Ans
           administrationId: card.administrationId,
           choice: o.choice,
           expected: null,
-          // *Private* takes out only the invoices the card listed, never one that came after it was shown.
-          ...(o.choice === 'private' && card.dossierIds ? { dossierIds: card.dossierIds } : {}),
+          // *Private* takes out only the invoices the card listed as shown, never one that came or changed after.
+          ...(o.choice === 'private' && card.dossiers ? { dossiers: card.dossiers } : {}),
         },
       },
       main: false,
@@ -470,7 +470,7 @@ function supplierCard(
                 administrationId: card.administrationId,
                 choice: card.suggested,
                 expected: null,
-                ...(card.suggested === 'private' && card.dossierIds ? { dossierIds: card.dossierIds } : {}),
+                ...(card.suggested === 'private' && card.dossiers ? { dossiers: card.dossiers } : {}),
               },
             },
             main: true,
@@ -482,6 +482,14 @@ function supplierCard(
     card.payments ? tp('finance.supplier.payments', card.payments) : null,
     several && business ? business.name : null,
   ].filter((f): f is string => !!f);
+  // *Private* also leaves the supplier's later mail alone: offered only where its note shows under the buttons (its own
+  // suggestion, or every choice at once), never folded under *More* without it.
+  const privateShown = !suggestion || card.suggested === 'private';
+  const offered = privateShown ? plain : plain.filter((p) => p.id !== 'supplier:private');
+  const privateNote =
+    privateShown && plain.some((p) => p.id === 'supplier:private')
+      ? [tp('finance.supplier.privateNote', card.dossiers?.length ?? card.documents)]
+      : [];
   return {
     key: supplierEntryKey(card),
     kind: 'supplier',
@@ -497,8 +505,9 @@ function supplierCard(
     amount: null,
     facts,
     question: t('finance.supplier.ask'),
-    answers: suggestion ? [suggestion] : plain,
-    more: suggestion ? plain.filter((p) => p.id !== `supplier:${card.suggested}`) : [],
+    answers: suggestion ? [suggestion] : offered,
+    more: suggestion ? offered.filter((p) => p.id !== `supplier:${card.suggested}`) : [],
+    ...(privateNote.length ? { notes: privateNote } : {}),
     web: `/finance/todo?admin=${enc(card.administrationId)}`,
     native: true,
   };
@@ -560,6 +569,8 @@ function groupCard(group: FinanceBusinessGroup, input: QuestionInput): QuestionC
         main: false,
       },
     ],
+    // A supplier's whole lot said private also leaves its later mail alone, as the web's card says.
+    ...(group.by === 'supplier' ? { notes: [t('finance.group.privateNote', { name })] } : {}),
     more: [],
     web: '/finance/todo',
     native: true,

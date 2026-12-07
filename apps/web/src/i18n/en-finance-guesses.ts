@@ -12,7 +12,7 @@ export const EN_FINANCE_GUESSES = {
   'fin.sup.c.training': 'Training and books',
   'fin.sup.c.freelancers': 'Freelancers and contractors',
   'fin.sup.c.bank_costs': 'Bank costs',
-  'fin.sup.c.private': 'Private',
+  'fin.sup.c.private': 'Private, not for a business',
   'fin.sup.guess': '{category}?',
   'fin.sup.from.other_business': 'What you chose for it in another business',
   'fin.sup.from.known_supplier': 'A supplier Whombat knows',

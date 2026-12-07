@@ -20,7 +20,14 @@ const supplier = (choice: SupplierChoiceKey): Answer => ({
     administrationId: BIZ,
     choice,
     ...(choice === 'other' ? { accountCode: '4300' } : {}),
-    ...(choice === 'private' ? { dossierIds: ['dos_1', 'dos_2'] } : {}),
+    ...(choice === 'private'
+      ? {
+          dossiers: [
+            { id: 'dos_1', version: 1 },
+            { id: 'dos_2', version: 3 },
+          ],
+        }
+      : {}),
     expected: null,
   },
   shown: { ...SHOWN, date: null, amount: null, currency: null },

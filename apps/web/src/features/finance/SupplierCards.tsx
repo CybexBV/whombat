@@ -7,8 +7,9 @@
  * From session minor 108 a card with a suggestion folds to one line (“KPN · 12 invoices · Phone and internet?” with
  * *Use* and *Something else*), saying where the suggestion comes from; the section's line counts them and *Check and use
  * all* lists them, using every one left ticked in one press (`finance.supplierChoices`, each checked as its own card's
- * choice; one that refuses is named). After a choice the card folds to a quiet line with *Change* until something is
- * booked with it.
+ * choice; one that refuses is named). A *Private* suggestion never folds and is never in that list: *Private* also
+ * leaves the supplier's later mail alone, so it is used only on its own open card, which says so before the press.
+ * After a choice the card folds to a quiet line with *Change* until something is booked with it.
  */
 
 import { useFinanceChange, useFinanceChart } from '@whombat/client/finance/react';
@@ -55,18 +56,24 @@ export function withSupplierCards(
 
 /**
  * The cards whose suggestion can be used in one press: waiting for their first choice, with a suggestion that is one of
- * the categories (a suggested *Something else…* needs its category picked on the card).
+ * the categories (a suggested *Something else…* needs its category picked on the card). Never *Private*: it also leaves
+ * the supplier's later mail alone, which only its own open card says before the press.
  */
 export function readySuggestions(cards: readonly FinanceSupplierCard[]): FinanceSupplierCard[] {
-  return cards.filter((c) => c.chosen === null && c.suggested !== null && c.suggested !== 'other');
+  return cards.filter(
+    (c) => c.chosen === null && c.suggested !== null && c.suggested !== 'other' && c.suggested !== 'private',
+  );
 }
 
 const cardKey = (c: Pick<FinanceSupplierCard, 'administrationId' | 'counterpartyId'>) =>
   `${c.administrationId}|${c.counterpartyId}`;
 
-/** *Private* sends back the documents the card listed: only those leave the business, never one that came after. */
+/**
+ * *Private* sends back the documents the card listed, at the versions it showed: only those leave the business, never
+ * one that came after or changed since.
+ */
 const shownDocuments = (c: FinanceSupplierCard, choice: SupplierChoiceKey) =>
-  choice === 'private' && c.dossierIds ? { dossierIds: c.dossierIds } : {};
+  choice === 'private' && c.dossiers ? { dossiers: c.dossiers } : {};
 
 /** What a choice did, in a few words: invoices taken out as private, else ready and to look at, else saved. */
 function doneWords(
@@ -195,7 +202,6 @@ function UseAll({
             administrationId: c.administrationId,
             choice: c.suggested as SupplierChoiceKey,
             expected: null,
-            ...shownDocuments(c, c.suggested as SupplierChoiceKey),
           })),
         },
       },
@@ -209,7 +215,6 @@ function UseAll({
           if (done.done === 0) return;
           const look = done.redrafted - done.ready;
           const counts = [
-            done.private > 0 ? tp('fin.sup.privateDone', done.private) : null,
             done.ready > 0 ? tp('fin.sup.readyN', done.ready) : null,
             look > 0 ? tp('fin.sup.lookN', look) : null,
           ]
@@ -320,9 +325,10 @@ export function SupplierCard({
   const category = (choice: SupplierChoiceKey) => t(`fin.sup.c.${choice}` as never);
 
   // What the choice does, by the category's name: account numbers stay out of the owner's sight. *Private* takes out
-  // the documents the card lists, which are all of them unless there are more than a card lists.
+  // the documents the card lists, which are all of them unless there are more than a card lists, and says that the
+  // supplier's later invoices are left alone too, as the document's own *Private* says.
   const n = card.documents;
-  const listed = card.dossierIds?.length ?? n;
+  const listed = card.dossiers?.length ?? n;
   const effect =
     selected === 'other'
       ? otherAccount
@@ -331,7 +337,7 @@ export function SupplierCard({
       : selected === 'for_accountant'
         ? tp('fin.sup.forAccountant', n)
         : selected === 'private'
-          ? tp('fin.sup.private', listed)
+          ? `${tp('fin.sup.private', listed)} ${t('fin.dos.privateLine')}`
           : option && selected
             ? tp(option.accountCode ? 'fin.sup.gets' : 'fin.sup.getsNew', n, { category: category(selected) })
             : null;

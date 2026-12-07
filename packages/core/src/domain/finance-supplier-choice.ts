@@ -97,15 +97,18 @@ export type FinanceSupplierOption = z.infer<typeof FinanceSupplierOption>;
 /** The most supplier cards one To do carries. */
 export const FINANCE_SUPPLIER_CARDS_MAX = 200;
 
-/** The most documents one card lists (`dossierIds`): *Private* takes out these and never more. */
+/** The most documents one card lists (`dossiers`): *Private* takes out these and never more. */
 export const FINANCE_SUPPLIER_CARD_DOCUMENTS_MAX = 500;
 
-/** The documents a card listed, oldest first: what *Private* takes out of the business, and only those. */
+/**
+ * The documents a card listed, oldest first, each with the version it was shown at: what *Private* takes out of the
+ * business, and only those, as they were shown.
+ */
 export const FinanceSupplierCardDocuments = z
-  .array(FinanceDossierId)
+  .array(z.strictObject({ id: FinanceDossierId, version: z.number().int().min(1) }))
   .min(1)
   .max(FINANCE_SUPPLIER_CARD_DOCUMENTS_MAX)
-  .refine((ids) => new Set(ids).size === ids.length, 'Each document once.');
+  .refine((docs) => new Set(docs.map((d) => d.id)).size === docs.length, 'Each document once.');
 
 /**
  * A supplier whose waiting invoices in one business follow one choice: while they wait on the suspense account for the
@@ -119,10 +122,11 @@ export const FinanceSupplierCard = z.object({
   /** How many of its invoices and credit notes the choice drafts again (Whombat's own drafts nobody changed). */
   documents: z.number().int().min(1),
   /**
-   * Those documents, oldest first, at most `FINANCE_SUPPLIER_CARD_DOCUMENTS_MAX` (from session minor 108): *Private*
-   * sends them back and takes out only these, so an invoice that arrived after the card was shown stays in To do.
+   * Those documents with their versions, oldest first, at most `FINANCE_SUPPLIER_CARD_DOCUMENTS_MAX` (from session minor
+   * 108): *Private* sends them back and takes out only these, so an invoice that arrived after the card was shown stays
+   * in To do, and one read again or changed since refuses it.
    */
-  dossierIds: FinanceSupplierCardDocuments.optional(),
+  dossiers: FinanceSupplierCardDocuments.optional(),
   /**
    * How many payments wait under the card: bank lines that only wait for one of the invoices it stands for, off To do's
    * list until the choice is made (from FINANCE_ONE_PAYMENT_ROW_MINOR; omitted when none).

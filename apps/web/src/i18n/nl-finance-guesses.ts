@@ -16,7 +16,7 @@ export const NL_FINANCE_GUESSES = {
   'fin.sup.c.training': 'Opleiding en boeken',
   'fin.sup.c.freelancers': 'Freelancers en inhuur',
   'fin.sup.c.bank_costs': 'Bankkosten',
-  'fin.sup.c.private': 'Privé',
+  'fin.sup.c.private': 'Privé, niet voor een bedrijf',
   'fin.sup.guess': '{category}?',
   'fin.sup.from.other_business': 'Wat je er in een ander bedrijf voor koos',
   'fin.sup.from.known_supplier': 'Een leverancier die Whombat kent',

@@ -8,7 +8,8 @@
  * - a newer choice is stored as the release before it reads it (*Something else…* on its account), and read back as
  *   itself;
  * - *Private* takes the invoices the card listed out of the business and marks the supplier; one that came after the
- *   card was shown stays, and one listed that changed since refuses the choice;
+ *   card was shown stays, and one listed that changed since (gone from the card, or read again and still on it)
+ *   refuses the choice; *Use all suggestions* never takes *Private*;
  * - *Let my accountant decide* books with the invoice's VAT, and the VAT return and the accountant's list count it as
  *   a guess to check, on screen and in their files.
  * Needs Postgres: the cards read the waiting drafts, the parties and the charts in one snapshot, and the choices
@@ -133,13 +134,18 @@ async function choose(
   );
 }
 
-/** *Private* on the card as shown: the documents it listed. */
-function choosePrivate(adminId: string, counterpartyId: string, dossierIds: readonly string[]) {
+type Shown = NonNullable<FinanceSupplierCard['dossiers']>;
+
+/** *Private* on the card as shown: the documents it listed, at the versions it showed. */
+function choosePrivate(adminId: string, counterpartyId: string, dossiers: Shown) {
   return t.commit(IDS.mara, financeSupplierChoice, {
     counterpartyId,
-    body: { administrationId: adminId, choice: 'private', expected: null, dossierIds: [...dossierIds] },
+    body: { administrationId: adminId, choice: 'private', expected: null, dossiers: [...dossiers] },
   });
 }
+
+/** The ids of the documents a card lists. */
+const idsOf = (docs: Shown | undefined) => (docs ?? []).map((d) => d.id);
 
 /** The supplier's stored choice in a business, as the database holds it. */
 async function storedChoice(counterpartyId: string, adminId: string) {
@@ -283,21 +289,19 @@ describe('the newer choices', () => {
     const d1 = await invoice(admin, shop, 'Albert Heijn B.V.', 1);
     const d2 = await invoice(admin, shop, 'Albert Heijn B.V.', 2);
     const shown = cardOf(await cards(admin), shop);
-    expect(shown).toMatchObject({
-      suggested: 'private',
-      suggestedFrom: 'known_supplier',
-      dossierIds: [d1, d2],
-    });
+    expect(shown).toMatchObject({ suggested: 'private', suggestedFrom: 'known_supplier' });
+    expect(idsOf(shown?.dossiers)).toEqual([d1, d2]);
     // An older app never gets the list (nor Private).
-    expect(cardOf(await cards(admin, OLDER), shop)).not.toHaveProperty('dossierIds');
+    expect(cardOf(await cards(admin, OLDER), shop)).not.toHaveProperty('dossiers');
     // Private names what it takes out.
     await expect(choose(admin, shop, 'private')).rejects.toThrow();
 
     // Another invoice comes in while the card is open: it isn't one the owner saw.
     const d3 = await invoice(admin, shop, 'Albert Heijn B.V.', 3);
-    const done = okOf(await choosePrivate(admin, shop, shown?.dossierIds ?? []));
+    const done = okOf(await choosePrivate(admin, shop, shown?.dossiers ?? []));
     expect(done).toMatchObject({ privateCount: 2 });
-    expect(done.card).toMatchObject({ documents: 1, dossierIds: [d3], chosen: null });
+    expect(done.card).toMatchObject({ documents: 1, chosen: null });
+    expect(idsOf(done.card?.dossiers)).toEqual([d3]);
     const rows = await db()
       .select({
         id: financeDossiers.id,
@@ -318,13 +322,78 @@ describe('the newer choices', () => {
       .where(eq(financeCounterparties.id, shop));
     expect(party?.privateAt).toBeInstanceOf(Date);
     expect(party?.choice[admin]).toBeUndefined();
-    expect(cardOf(await cards(admin), shop)?.dossierIds).toEqual([d3]);
+    const left = cardOf(await cards(admin), shop)?.dossiers;
+    expect(idsOf(left)).toEqual([d3]);
 
     // A listed invoice that no longer waits on the card (set aside already) refuses the choice; nothing changes.
-    await expect(choosePrivate(admin, shop, [d1, d3])).rejects.toMatchObject({
+    const listed = [...(shown?.dossiers ?? []).slice(0, 1), ...(left ?? [])];
+    await expect(choosePrivate(admin, shop, listed)).rejects.toMatchObject({
       extra: { details: { code: 'stale' } },
     });
     expect(await pendingDraftOf(d3)).not.toBeNull();
+  });
+
+  it('Private refuses an invoice read again since, even when it still waits on the card', async () => {
+    const admin = await business('GuessF');
+    const shop = await seedParty(admin, 'Albert Heijn B.V.');
+    const d1 = await invoice(admin, shop, 'Albert Heijn B.V.', 1);
+    const d2 = await invoice(admin, shop, 'Albert Heijn B.V.', 2);
+    const shown = cardOf(await cards(admin), shop)?.dossiers ?? [];
+    expect(idsOf(shown)).toEqual([d1, d2]);
+    const was = shown[1]?.version ?? 0;
+    // Read again after the card was shown: the same supplier and business, so it stays on the card, but it is another
+    // version of the invoice than the one the owner saw.
+    await db()
+      .update(financeDossiers)
+      .set({ version: was + 1 })
+      .where(eq(financeDossiers.id, d2));
+    expect(cardOf(await cards(admin), shop)?.dossiers).toEqual([shown[0], { id: d2, version: was + 1 }]);
+
+    await expect(choosePrivate(admin, shop, shown)).rejects.toMatchObject({
+      extra: { details: { code: 'stale' } },
+    });
+    // Nothing was taken out, and the supplier isn't marked.
+    expect(await pendingDraftOf(d1)).not.toBeNull();
+    expect(await pendingDraftOf(d2)).not.toBeNull();
+    const [party] = await db()
+      .select({ privateAt: financeCounterparties.privateAt })
+      .from(financeCounterparties)
+      .where(eq(financeCounterparties.id, shop));
+    expect(party?.privateAt).toBeNull();
+
+    // The card as it is now takes both out.
+    const again = cardOf(await cards(admin), shop)?.dossiers ?? [];
+    expect(okOf(await choosePrivate(admin, shop, again))).toMatchObject({ privateCount: 2 });
+  });
+
+  it('Use all suggestions never takes Private', async () => {
+    const admin = await business('GuessG');
+    const shop = await seedParty(admin, 'Albert Heijn B.V.');
+    const kpn = await seedParty(admin, 'KPN B.V.');
+    await invoice(admin, shop, 'Albert Heijn B.V.', 1);
+    await invoice(admin, kpn, 'KPN B.V.', 2);
+    const shown = await cards(admin);
+    expect(cardOf(shown, shop)?.suggested).toBe('private');
+    const use = t.commit(IDS.mara, financeSupplierChoices, {
+      choices: [
+        { administrationId: admin, counterpartyId: kpn, choice: 'phone_internet', expected: null },
+        {
+          administrationId: admin,
+          counterpartyId: shop,
+          choice: 'private',
+          expected: null,
+          dossiers: cardOf(shown, shop)?.dossiers ?? [],
+        },
+      ],
+    });
+    await expect(use).rejects.toThrow();
+    // Nothing was used: the supplier keeps its card and isn't marked.
+    expect(cardOf(await cards(admin), kpn)?.chosen).toBeNull();
+    const [party] = await db()
+      .select({ privateAt: financeCounterparties.privateAt })
+      .from(financeCounterparties)
+      .where(eq(financeCounterparties.id, shop));
+    expect(party?.privateAt).toBeNull();
   });
 });
 

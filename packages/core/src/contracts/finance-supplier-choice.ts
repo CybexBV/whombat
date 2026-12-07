@@ -38,10 +38,11 @@ const ChoiceFields = {
     })
     .nullable(),
   /**
-   * With `private` (session minor 108), and only there: the documents the card listed (`FinanceSupplierCard.dossierIds`).
-   * Only these leave the business; one of them changed since refuses as `stale`, and one that came after stays.
+   * With `private` (session minor 108), and only there: the documents the card listed, each at the version it showed
+   * (`FinanceSupplierCard.dossiers`). Only these leave the business; one of them changed since (gone from the card, or
+   * read again or edited) refuses as `stale`, and one that came after stays.
    */
-  dossierIds: FinanceSupplierCardDocuments.optional(),
+  dossiers: FinanceSupplierCardDocuments.optional(),
 };
 const accountWithOther = (b: { choice: SupplierChoiceKey; accountCode?: string | undefined }) =>
   (b.choice === 'other') === (b.accountCode !== undefined);
@@ -49,11 +50,17 @@ const ACCOUNT_WITH_OTHER = {
   message: 'An account goes with Something else, and only there.',
   path: ['accountCode'],
 };
-const documentsWithPrivate = (b: { choice: SupplierChoiceKey; dossierIds?: string[] | undefined }) =>
-  (b.choice === 'private') === (b.dossierIds !== undefined);
+const documentsWithPrivate = (b: { choice: SupplierChoiceKey; dossiers?: unknown[] | undefined }) =>
+  (b.choice === 'private') === (b.dossiers !== undefined);
 const DOCUMENTS_WITH_PRIVATE = {
   message: 'The card’s documents go with Private, and only there.',
-  path: ['dossierIds'],
+  path: ['dossiers'],
+};
+/** *Private* also leaves the supplier's later mail alone: only its own card, whose words say so, makes it. */
+const notPrivate = (b: { choice: SupplierChoiceKey }) => b.choice !== 'private';
+const NOT_PRIVATE = {
+  message: 'Private is chosen on its own card, never with Use all suggestions.',
+  path: ['choice'],
 };
 
 export const FinanceSupplierChoiceBody = z
@@ -74,13 +81,17 @@ export const FinanceSupplierChoiceDone = z.object({
 });
 export type FinanceSupplierChoiceDone = z.infer<typeof FinanceSupplierChoiceDone>;
 
-/** *Use all suggestions* (from session minor 108): the cards' choices the owner left ticked, each against its card. */
+/**
+ * *Use all suggestions* (from session minor 108): the cards' choices the owner left ticked, each against its card. Never
+ * *Private*, which is made on its own card only.
+ */
 export const FinanceSupplierChoicesBody = z.strictObject({
   choices: z
     .array(
       z
         .strictObject({ counterpartyId: FinanceCounterpartyId, ...ChoiceFields })
         .refine(accountWithOther, ACCOUNT_WITH_OTHER)
+        .refine(notPrivate, NOT_PRIVATE)
         .refine(documentsWithPrivate, DOCUMENTS_WITH_PRIVATE),
     )
     .min(1)
@@ -107,7 +118,7 @@ export const FinanceSupplierChoicesDone = z.object({
   done: Count,
   redrafted: Count,
   ready: Count,
-  /** Invoices taken out of their business with *Private*. */
+  /** Invoices taken out of their business with *Private*: always 0, as *Private* is never one of them. */
   private: Count,
   refused: z.array(FinanceSupplierChoiceRefusal).max(FINANCE_SUPPLIER_CARDS_MAX),
 });

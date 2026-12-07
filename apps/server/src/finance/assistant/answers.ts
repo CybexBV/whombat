@@ -343,8 +343,9 @@ async function checkSupplier(
         administrationId: p.administrationId,
         choice: p.choice,
         ...(p.choice === 'other' ? { accountCode: p.accountCode } : {}),
-        // *Private* takes out the invoices waiting now, which the card counts, and never one that comes after.
-        ...(p.choice === 'private' && card.dossierIds ? { dossierIds: card.dossierIds } : {}),
+        // *Private* takes out the invoices waiting now as they are now, which the card counts, and never one that comes
+        // after or changes before the yes.
+        ...(p.choice === 'private' && card.dossiers ? { dossiers: card.dossiers } : {}),
         expected: card.chosen ? { choice: card.chosen.choice, accountCode: card.chosen.accountCode } : null,
       },
       shown: { ...NOTHING_SHOWN, party: card.name },
@@ -825,7 +826,7 @@ function place(
         business: names.businesses[a.body.administrationId] ?? '',
         answer,
       };
-      const aside = a.body.dossierIds?.length;
+      const aside = a.body.dossiers?.length;
       return {
         group: `s|${at}`,
         amount: null,
