@@ -171,10 +171,21 @@ function policyOf(net: LocalModelNet, baseUrl: string, deadlineMs: number): Outb
   };
 }
 
+/** How a key may come back in a server's words: as sent, in an address (`%2B`) or escaped in JSON. */
+function keyForms(key: string): string[] {
+  return [...new Set([key, encodeURIComponent(key), JSON.stringify(key).slice(1, -1)])];
+}
+
+/** `text` with every form of `key` taken out. */
+function scrubKey(text: string, key: string): string {
+  return keyForms(key).reduce((t, form) => t.split(form).join('…'), text);
+}
+
 /** What an error answer says: an OpenAI-style `error.message`, else the start of the body. */
-function answerDetail(status: number, body: Buffer): string {
+export function answerDetail(status: number, body: Buffer, key: string | null): string {
   const text = body.toString('utf8');
   let said: string | null = null;
+  let most = Number.POSITIVE_INFINITY;
   try {
     const json = JSON.parse(text) as { error?: unknown; message?: unknown; detail?: unknown };
     const error = json.error as { message?: unknown } | string | undefined;
@@ -189,9 +200,14 @@ function answerDetail(status: number, body: Buffer): string {
               ? json.detail
               : null;
   } catch {
-    said = text.slice(0, 200);
+    // Not JSON: the start of the body.
+    said = text;
+    most = 200;
   }
-  return said ? `HTTP ${status}: ${said}` : `HTTP ${status}`;
+  // A model's error may say back the key it was sent: it is kept and shown, so the key never is (taken out before the
+  // text is cut, so no part of it is left at the cut).
+  if (said && key && key.length >= 4) said = scrubKey(said, key);
+  return said ? `HTTP ${status}: ${said.slice(0, most)}` : `HTTP ${status}`;
 }
 
 /** Tests a model: its list, then one short completion, within `LOCAL_MODEL_TEST_MS` (`testMs` in tests). */
@@ -269,12 +285,37 @@ export async function testLocalModel(services: Services, target: LocalModelTarge
               status: res.status,
               detail: 'The answer to a short question had no reply in it.',
             };
-      } else completion = { kind: 'status', status: res.status, detail: answerDetail(res.status, res.body) };
+      } else
+        completion = {
+          kind: 'status',
+          status: res.status,
+          detail: answerDetail(res.status, res.body, target.apiKey),
+        };
     } catch (err) {
       completion = { kind: 'failed', detail: outboundErrorOf(err).message };
     }
   }
-  return localModelCheckOf(target.model, listing, completion, services.clock().toISOString());
+  return withoutKey(
+    localModelCheckOf(target.model, listing, completion, services.clock().toISOString()),
+    target.apiKey,
+  );
+}
+
+/**
+ * The check with the key nowhere in it: the server's words and its model list may say back the key it was sent, and the
+ * check is kept and shown (to the assistant too, when the person typed the key on its card). A key too short to cut out
+ * of a sentence takes the sentence with it.
+ */
+export function withoutKey(check: LocalModelCheck, key: string | null): LocalModelCheck {
+  if (!key) return check;
+  const holds = (text: string) => keyForms(key).some((form) => text.includes(form));
+  const detail =
+    check.detail && holds(check.detail)
+      ? key.length >= 4
+        ? scrubKey(check.detail, key)
+        : null
+      : check.detail;
+  return { ...check, models: check.models.filter((m) => !holds(m)), detail };
 }
 
 /**

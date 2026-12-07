@@ -4,15 +4,16 @@
  */
 import type { OperationName } from '../operations.js';
 import type { AssistantSetting } from './types.js';
-import { ask, change, check, NONE, never, read } from './types.js';
+import { ask, change, check, guarded, NONE, never, read, typed } from './types.js';
 
 export const BOX_SETTINGS = {
   'appliance.status': read('appliance.overview', 'Read how this Whombat is doing'),
   // Whombat Home pairing and calls stay the person's directly (ephemeral + secret).
   'homeBox.call': NONE,
-  // The own address (4.3): who reaches the box's page, and which account the box belongs to, are the owner's alone.
-  'ownAddress.status': read('appliance.network', 'Read this Whombat’s own address and its certificate'),
-  'ownAddress.reach.set': never(
+  // The own address (4.3): who reaches the box's page changes only on the owner's yes; linking the box to an account
+  // stays on the page, which shows whose account the code is on first.
+  'ownAddress.status': never('appliance.network', 'Read this Whombat’s own address and its certificate'),
+  'ownAddress.reach.set': ask(
     'appliance.network',
     'Turn reaching this Whombat’s page from anywhere on or off',
   ),
@@ -20,20 +21,21 @@ export const BOX_SETTINGS = {
   'ownAddress.check': read('appliance.network', 'Check whether a name is free for this Whombat’s address'),
   'ownAddress.rename': ask('appliance.network', 'Change this Whombat’s address'),
   'account.link.lookup': never('appliance.network', 'Look up whose account a link code is'),
+  // Linking shows whose account the code belongs to before it links: that confirmation is on the page.
   'account.link': never('appliance.network', 'Link this Whombat to your account'),
-  // Reach and Updates (4.4): how the box is reached and where its updates come from are the owner's; the assistant may
-  // say how the box is reached.
+  // Reach and Updates (4.4): how the box is reached and where its updates come from change only on the owner's yes,
+  // every time: turning Whombat Link off can cut their devices off.
   'reach.get': read(
     'appliance.network',
     'Read how this Whombat is reached: Whombat Link, its address and Tailscale',
   ),
-  'link.on': never('appliance.network', 'Turn Whombat Link on'),
-  'link.off': never('appliance.network', 'Turn Whombat Link off'),
+  'link.on': ask('appliance.network', 'Turn Whombat Link on'),
+  'link.off': ask('appliance.network', 'Turn Whombat Link off'),
   'link.whombats': read('appliance.network', 'Read which other Whombats share this Whombat Link account'),
   // Which emails go out through Whombat Link is a privacy choice: the person says yes on a card each time.
   'link.mail.set': ask('you.notifications', 'Choose which emails Whombat Link sends you'),
   'updates.channel.get': read('appliance.about', 'Read which updates this Whombat takes'),
-  'updates.channel.set': never('appliance.about', 'Choose Production or Development updates'),
+  'updates.channel.set': ask('appliance.about', 'Choose Production or Beta updates'),
   // Whether updates wait for the owner, and the owner's yes to one: theirs alone, so nobody acting for them turns it off.
   'appliance.update.ask': never('appliance.about', 'Turn “Ask before updating” on or off'),
   'appliance.update.install': never('appliance.about', 'Install an update that waits for the owner'),
@@ -48,9 +50,17 @@ export const BOX_SETTINGS = {
   'audit.verify': read('advanced.audit', 'Check that the audit log is intact'),
 
   'backup.adopt': never('appliance.backups', 'Join an earlier Whombat’s backups to bring it back'),
-  'backup.configureDestination': never(
+  // Where the box backs up: the assistant fills in the place, the person types its passwords and keys on the card.
+  'backup.configureDestination': typed(
     'appliance.backups',
     'Set where the box backs up (it needs a password)',
+    {
+      restPassword: ['password', 'optional'],
+      adoptPassword: ['backupPassword', 'optional'],
+      s3AccessKeyId: ['accessKeyId', 'optional'],
+      s3SecretAccessKey: ['secretAccessKey', 'optional'],
+      sftpHostKey: ['hostKey', 'optional'],
+    },
   ),
   'backup.forgetPlace': ask('appliance.backups', 'Forget a place that keeps the backups'),
   'backup.check': change('appliance.backups', 'Check that a backup restores'),
@@ -59,16 +69,20 @@ export const BOX_SETTINGS = {
   // The person's own yes at the claim: the assistant acts on it, it never gives it.
   'backup.letAssistantSetUp': never('appliance.backups', 'Say yes to backups at the claim'),
   'backup.overview': read('appliance.backups', 'Read the backups, the places and the options'),
-  // The copy somewhere else: the bucket's key is the person's to type, on the page; the assistant reads how it does.
+  // The copy somewhere else: the assistant fills in the bucket, the person types its key on the card.
   'backup.offsite': read('appliance.backups', 'Read how the copy of the backups somewhere else is doing'),
-  'backup.setOffsite': never(
+  'backup.setOffsite': typed(
     'appliance.backups',
     'Keep a copy of the backups somewhere else (it needs a key)',
+    {
+      accessKeyId: 'accessKeyId',
+      secretAccessKey: 'secretAccessKey',
+    },
   ),
   'backup.removeOffsite': ask('appliance.backups', 'Stop keeping a copy of the backups somewhere else'),
   'backup.copyOffsite': change('appliance.backups', 'Copy the backups somewhere else now'),
   // Only finds the earlier Whombat's locked backup details next to its backups; nothing opens them without a passkey.
-  'backup.findKits': read(
+  'backup.findKits': never(
     'appliance.backups',
     'Look for an earlier Whombat’s locked backup details on the network',
   ),
@@ -120,23 +134,32 @@ export const BOX_SETTINGS = {
   'burrows.clearWebSearch': ask('advanced.ai', 'Turn off web search'),
   'burrows.create': NONE,
   'burrows.get': read('appliance.overview', 'Read this Whombat’s name and time zone'),
-  'burrows.setAgentsReachLan': never(
+  'burrows.setAgentsReachLan': ask(
     'advanced.network',
     'Let the assistant’s commands reach your local network, or not',
   ),
-  'burrows.setPurpose': never('appliance.about', 'Set what this Whombat is for and pick its accent colour'),
+  // The accent colour is a change; what the Whombat is for, and the defaults that come with it, ask.
+  'burrows.setPurpose': guarded(
+    change('appliance.help', 'Set what this Whombat is for and pick its accent colour'),
+    { 'body.purpose': 'ask', 'body.applyDefaults': 'ask' },
+  ),
   'burrows.setAiGateway': ask('advanced.ai', 'Send the AI through the AI gateway, or stop'),
   'burrows.setDiggerAllTurns': change('advanced.ai', 'Use Digger to run the assistant, or switch back'),
-  'burrows.setProjects': never('dev.software', 'Let Whombat run projects through T3 Code, or stop'),
+  'burrows.setProjects': ask('dev.software', 'Let Whombat run projects through T3 Code, or stop'),
   'burrows.setDiggerNewChats': change('advanced.ai', 'Use Digger for new private chats only, or switch off'),
-  'burrows.setLocalModel': never(
+  // A model's or web search's key is typed by the person on the card; the assistant fills in the rest.
+  'burrows.setLocalModel': typed(
     'advanced.ai',
     'Set a custom AI model (https service or network server; may need a key)',
+    { 'body.apiKey': ['apiKey', 'optional'] },
   ),
-  // The person pastes the key there themselves: the assistant points them to the page.
-  'burrows.setWebSearch': never('advanced.ai', 'Turn on web search with a Brave Search key'),
+  'burrows.setWebSearch': typed('advanced.ai', 'Turn on web search with a Brave Search key', {
+    'body.apiKey': 'apiKey',
+  }),
   'burrows.slugCheck': NONE,
-  'burrows.testLocalModel': never('advanced.ai', 'Test the custom AI model'),
+  'burrows.testLocalModel': typed('advanced.ai', 'Try a custom AI model before saving it', {
+    'body.draft.apiKey': ['apiKey', 'optional'],
+  }),
   'burrows.testWebSearch': check('advanced.ai', 'Check the web search key again'),
   'burrows.update': change('appliance.overview', 'Rename this Whombat, set its time zone or link previews'),
 
@@ -163,7 +186,10 @@ export const BOX_SETTINGS = {
   // Someone at the screen asks to unlock it: only the person answers that.
   'desk.answerUnlock': never('appliance.screen', 'Answer a request to unlock the screen'),
   'desk.get': read('appliance.screen', 'Read how the box’s screen is set up'),
-  'desk.pair': never('appliance.screen', 'Pair a screen (it needs a code)'),
+  'desk.pair': typed('appliance.screen', 'Pair a screen (it needs a code)', {
+    code: 'screenCode',
+    pin: 'pin',
+  }),
   'desk.preview': read('appliance.screen', 'Preview what the screen will show'),
   'desk.screen.add': never('appliance.screen', 'Add a screen (it needs a code)'),
   'desk.screen.addPage': change('appliance.screen', 'Make a new page of widgets on a screen'),
@@ -175,7 +201,7 @@ export const BOX_SETTINGS = {
   'desk.screens': read('appliance.screen', 'Read the screens and what they show'),
   'desk.screens.update': change('appliance.screen', 'Show the screens in the app, or stop'),
   'desk.setName': change('appliance.screen', 'Rename the box’s screen'),
-  'desk.setPin': never('appliance.screen', 'Set the screen’s PIN'),
+  'desk.setPin': typed('appliance.screen', 'Set the screen’s PIN', { pin: 'pin' }),
   'desk.setScreen': ask('appliance.screen', 'Switch the box’s screen on or off'),
   'desk.startPairing': NONE,
   'desk.tryOnScreen': change('appliance.screen', 'Try a layout on the box’s screen'),
@@ -209,8 +235,9 @@ export const BOX_SETTINGS = {
   'host.hardware': read('appliance.hardware', 'Read the box’s hardware'),
   'host.info': read('appliance.overview', 'Read whether services can run on the box'),
   'host.mail': read('appliance.network', 'Read the mail server Whombat sends through'),
-  // The box's own mail server is set with its password on the page: removing it stays there too.
+  // The box's own mail server stays on the page (its handlers need the person's device).
   'host.mail.remove': never('appliance.network', 'Stop using your mail server'),
+  // A new server with the saved password left out would send that password there: the mail settings stay on the page.
   'host.mail.set': never('appliance.network', 'Set your mail server (it needs a password)'),
   'host.mail.test': never('appliance.network', 'Test your mail server (it needs a password)'),
   'host.metrics': read('appliance.overview', 'Read how busy the box is'),
@@ -221,12 +248,15 @@ export const BOX_SETTINGS = {
   'host.tailscale.on': ask('appliance.network', 'Turn Tailscale on'),
   'host.tailscale.signIn': ask('appliance.network', 'Sign the box in to Tailscale'),
   'host.wifi.forget': ask('appliance.network', 'Forget a Wi-Fi network'),
-  'host.wifi.join': never('appliance.network', 'Join a Wi-Fi network (it needs a password)'),
+  'host.wifi.join': typed('appliance.network', 'Join a Wi-Fi network (it needs a password)', {
+    passphrase: ['wifiPassword', 'optional'],
+  }),
   'host.wifi.scan': read('appliance.network', 'Look for Wi-Fi networks nearby'),
 
   'licence.refresh': never('appliance.help', 'Check the licence again'),
   'licence.status': never('appliance.help', 'Read the licence'),
 
+  // Remote help is the person's: its ops need their device.
   'remoteHelp.confirmBegin': never('appliance.help', 'Confirm that support may connect'),
   'remoteHelp.get': never('appliance.help', 'Read whether remote help is on'),
   'remoteHelp.start': never('appliance.help', 'Turn remote help on'),

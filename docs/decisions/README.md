@@ -322,7 +322,8 @@ them. How the split was made: `docs.md`.
 
 - `skills-library.md` — *in part*: packs and Whombat's library are gone; some Files-tree and Vault-defuse rows hold.
 - `assistant-guides.md` — guided setup with cards in the Chat (*in part*).
-- `assistant-settings.md` — the assistant finds, reads and changes every setting for the person: the settings map, four tools, the `settings.change` key, the `whombat:settings` skill.
+- `assistant-settings.md` — the assistant finds, reads and changes every setting for the person: the settings map, four tools, the `settings.change` key, the `whombat:settings` skill; secrets typed on a card.
+- `assistant-expert.md` — the `whombat:expert` skill: how Whombat works, what is new, why something didn't happen; `whombat_whats_new` and `notifications_status`.
 - `brief-removed.md` — there is no morning or evening brief: what went with it and what stays for old data.
 - `tidy-dead-code.md` — dead code tidied: tables nothing in the field uses are dropped in an `expand` migration, the
   rest once Production's runtime stops using them; public CI checks the hosts service as it ships, `WHOMBAT_EDITION`

@@ -28,12 +28,14 @@ import { connectionOfAccount } from '../connectors/lookup';
 import { accounts, assistantStates, connections, messages, principals } from '../db/schema/index';
 import { enqueueDispatches } from '../domain/dispatch';
 import { postMessage } from '../domain/messages';
+import { thePerson } from '../domain/the-person';
 import { askedFrom } from '../domain/wake';
 import { ApiError } from '../lib/errors';
 import { iso } from '../lib/time';
 import { loadConversationRow } from '../read/conversations';
 import { loadPrincipalRow, toActor } from '../read/principals';
 import type { Services } from '../services';
+import { answerTypedSetting, type SavedSetting, TYPED_DECLINE, TYPED_FORM } from '../settings/typed';
 import { declineVaultAsk, saveVaultAsk } from '../vault/ask';
 import { parseAppForm } from './app-form';
 import { guideTarget, refusalError } from './commands';
@@ -68,6 +70,8 @@ import { welcomeSteps } from './welcome';
 const HOUR_MS = 3_600_000;
 const REPAIR_SPACING_MS = 24 * HOUR_MS;
 const FIRST_HOURLY_MS = 5 * 60_000;
+/** How long a typed setting's card refuses another press after one ran: well past the commit that locks it. */
+const SETTING_PRESS_HOLD_MS = 2 * 60_000;
 
 /** What `finishGoogle` tells the guides (AG-08). */
 export interface GoogleOutcome {
@@ -332,6 +336,55 @@ export class GuideService {
       throw err;
     }
     return { clientIdHint: clientIdHint(parsed.clientId), redirectListed: parsed.redirectListed };
+  }
+
+  /* A typed setting's card (assistant-settings.md), before the commit -------------------------------- */
+
+  /** The typed settings cards being answered now: a second press of the same card is refused, so the op runs once. */
+  readonly #setting = new Set<string>();
+
+  /**
+   * Answers a typed setting's card when this act is its form or its Not now: checks the card (theirs, open), puts what
+   * they typed into the input and runs the op once, as them (`answerTypedSetting`). What they typed goes nowhere else.
+   * Returns how it ended for the locked card, or undefined for any other card or action.
+   */
+  async answerSettingCard(
+    burrowId: string,
+    personId: string,
+    messageId: string,
+    body: z.output<typeof GuideActBody>,
+  ): Promise<SavedSetting | undefined> {
+    const { card, place } = await guideTarget(this.services.db, burrowId, messageId, personId);
+    if (card.guide !== 'settings' || !card.settingAsk) return undefined;
+    if (body.actionId !== TYPED_FORM && body.actionId !== TYPED_DECLINE) return undefined;
+    // The Whombat's settings are its owner's: whoever else could see the card, only they run it.
+    if ((await thePerson(this.services.db, burrowId))?.id !== personId)
+      throw guideError('not_yours', 'Only the owner can answer this.');
+    if (this.#setting.has(messageId)) throw guideError('guide_closed', 'This was answered already.');
+    this.#setting.add(messageId);
+    let answered: SavedSetting;
+    try {
+      const [account] = await this.services.db
+        .select({ preferences: accounts.preferences })
+        .from(accounts)
+        .where(eq(accounts.id, place.accountId));
+      const locale = (account?.preferences as { locale?: string | null } | null)?.locale ?? null;
+      answered = await answerTypedSetting(
+        this.services,
+        place,
+        card.settingAsk,
+        body.actionId,
+        body.values ?? {},
+        locale,
+      );
+    } catch (err) {
+      // Refused before anything ran (a part missing or wrong): the card stays open for another try.
+      this.#setting.delete(messageId);
+      throw err;
+    }
+    // It ran (or was declined): a second press waits out the commit that locks the card, so the op runs once.
+    setTimeout(() => this.#setting.delete(messageId), SETTING_PRESS_HOLD_MS).unref?.();
+    return answered;
   }
 
   /* A Vault card's form (connect-in-chat.md), before the commit -------------------------------------- */

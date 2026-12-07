@@ -77,6 +77,7 @@ import { branchWriteKey } from '../keys/grants.js';
 import { BLOCKED_GUIDANCE, PENDING_APPROVAL_GUIDANCE } from '../text/outcomes.js';
 import { PAGE_GUIDE } from '../text/page.js';
 import { commitOutcome } from './errors.js';
+import { ABOUT_MCP_TOOLS } from './mcp-about.js';
 import { ATTACHMENT_MCP_TOOLS } from './mcp-attachments.js';
 import { BACKUP_MCP_TOOLS } from './mcp-backup.js';
 import { CHANGE_MCP_TOOLS } from './mcp-changes.js';
@@ -1028,6 +1029,8 @@ export const MCP_TOOLS = {
   // weather-news.md): read-only.
   ...WEATHER_MCP_TOOLS,
   ...NEWS_MCP_TOOLS,
+  // Whombat about itself: What’s new in the release it runs, and the person's notification setup (read-only).
+  ...ABOUT_MCP_TOOLS,
   // Showing what the agent built (CT-198, CT-1234): Hermes's browser does the rest of the web (Whombat HE-42).
   ...PREVIEW_MCP_TOOLS,
   // A folder of pages to look at, as one file on a message (Whombat page-sets.md): listed with the browser's tools.

@@ -13,6 +13,7 @@ import {
   connectCardLine,
   notesMd,
   REPLY_STYLE_LINES,
+  settingCardLine,
   soulMd,
   turnPrompt,
   vaultCardLine,
@@ -278,6 +279,23 @@ describe('what a Vault card’s answer tells the turn it wakes (vault-simplify.m
     // A card from before outcomes: read by its entry.
     expect(vaultCardLine('Mara', card({ vaultEntryId: 'vlt_abc' }))).toContain('vlt_abc');
     expect(vaultCardLine('Mara', card({}))).toContain('said no');
+  });
+});
+
+describe('what a typed setting’s card tells the turn it wakes (assistant-settings.md)', () => {
+  const card = (answer: Record<string, unknown>) =>
+    ({
+      title: 'Turn on web search',
+      answer: { actionId: 'setting', optionIds: null, label: 'x', at: '2026-12-07T10:00:00.000Z', ...answer },
+    }) as never;
+
+  it('says how the change went, with the setting’s own refusal, and is never the stuck-on-a-step line', () => {
+    const lines = (['done', 'started', 'failed', 'declined'] as const).map((settingOutcome) =>
+      settingCardLine('Mara', card({ settingOutcome, settingRefusal: 'key_refused' })),
+    );
+    expect(new Set(lines).size).toBe(4);
+    expect(lines[2]).toContain('key_refused');
+    for (const line of lines) expect(line).not.toContain('stuck');
   });
 });
 

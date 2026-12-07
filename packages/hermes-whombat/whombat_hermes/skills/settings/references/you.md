@@ -14,6 +14,7 @@ Your name, title and photo, and how Chat settles finished threads.
 
 What Whombat tells you about, by push and by email, and your quiet hours.
 
+- Choose how a channel notifies you — `channels.setNotify` · change
 - Choose how a conversation notifies you — `conversations.setNotify` · change
 - Choose which emails Whombat Link sends you — `link.mail.set` · change, always asks
 
@@ -41,8 +42,8 @@ The phones and computers signed in, your passkeys, and signing in a phone.
 
 Who is on this Whombat, what each may do with (your name), invitations, and the channels.
 
-- Make a channel — `channels.create` · theirs: send them there
-- Rename, set up or archive a channel — `channels.update` · theirs: send them there
+- Make a channel — `channels.create` · change, always asks
+- Rename, set up or archive a channel — `channels.update` · change (`body.archived`, `body.visibility`, `body.memberIds` always ask)
 - Invite someone to this Whombat — `members.invite` · theirs: send them there
 - See who is on this Whombat — `members.list` · theirs: send them there
 - Remove someone from this Whombat — `members.remove` · theirs: send them there
@@ -60,3 +61,11 @@ The prompts you keep to use again, offered after / in Chat.
 - Remove a prompt — `prompts.remove` · change, always asks
 - Bring back the prompts Whombat shipped, as shipped — `prompts.restore` · change, always asks
 - Change a prompt: its title, words, whether it is for a repository, its AI — `prompts.save` · change
+
+## Settings → Shared links (`you.links`)
+
+The pages and files shared by link, and stopping a link.
+
+- Read the pages and files shared by link — `shares.list` · read
+- Stop a shared link — `shares.stop` · change, always asks
+- Stop every shared link — `shares.stopAll` · change, always asks

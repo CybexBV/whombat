@@ -1,13 +1,16 @@
 /**
  * The assistant's settings tools end to end (docs/decisions/assistant-settings.md) on a managed runtime: find and read
  * through the session dispatcher as the person, a check that looks again without a card, a change at Ask me first that
- * a card asks and the person's yes runs once, as them; Go ahead at once, a change that always asks, one that stays the person's, and Just watch. Postgres
+ * a card asks and the person's yes runs once, as them; Go ahead at once, a change that always asks, one that stays the person's,
+ * a change to what the assistant may do, a key the person types on a card, and Just watch. Postgres
  * because a change is a keyed command, a signed event and an approval through the commit pipeline.
  */
+import { type AutomationKey, KEY_IDS, keyLabel } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { createAutomation, setAutomationKeys } from '../automations/commands';
 import { decideApproval } from '../commands/approvals';
-import { accounts, approvals, burrows, events, grants, messages } from '../db/schema/index';
+import { accounts, approvals, automations, burrows, events, grants, messages } from '../db/schema/index';
 import { sessionDispatcherOf } from '../managed/dispatcher-ref';
 import { useUpdateChannel } from '../managed/update-channel';
 import type { DispatchRow } from '../runtime/context';
@@ -16,6 +19,8 @@ import { useManagedRuntime } from '../test/managed';
 import { addPersonalAgent, type PersonalSetup } from '../test/personal';
 import { waitFor } from '../test/runner';
 import { accountOf } from '../test/tokens';
+import { useWebSearchNetForTests } from '../web-search/check';
+import { webSearchKeyOf } from '../web-search/store';
 import { changeSetting } from './command';
 import { settingsChangeTool, settingsFindTool, settingsOpenTool, settingsReadTool } from './tools';
 
@@ -168,7 +173,7 @@ describe('the assistant’s settings tools', () => {
   });
 
   it('leaves the person’s own settings to them, and opens the page', async () => {
-    const out = await settingsChangeTool(ctx(), { op: 'agent.setKeys', input: {} });
+    const out = await settingsChangeTool(ctx(), { op: 'passkey.remove', input: {} });
     expect(out).toMatchObject({ status: 'failed', reason: 'never' });
     const read = await settingsReadTool(ctx(), { op: 'me.updateProfile', input: {} });
     expect(read).toMatchObject({ status: 'failed', reason: 'wrong_tool' });
@@ -255,6 +260,183 @@ describe('the assistant’s settings tools', () => {
     } finally {
       follow('development');
     }
+  });
+
+  it('asks to change what it may do, naming only the key that moves, and keeps every other key', async () => {
+    const held = async () =>
+      new Map(
+        (
+          await m.t.services.db
+            .select({ keyId: grants.keyId, tier: grants.tier })
+            .from(grants)
+            .where(eq(grants.agentId, mine.agentId))
+        ).map((g) => [g.keyId, g.tier] as const),
+      );
+    const before = await held();
+    const now = before.get('web.browse') === 'can' ? 'ask' : 'can';
+    const out = await settingsChangeTool(ctx(), {
+      op: 'agent.setKeys',
+      input: { body: { grants: [{ keyId: 'web.browse', tier: now }] } },
+    });
+    // Asked on a card even at Go ahead: it widens or narrows what the assistant may do.
+    expect(out.status).toBe('pending_approval');
+    const [approval] = await m.t.services.db
+      .select()
+      .from(approvals)
+      .where(eq(approvals.id, out.status === 'pending_approval' ? out.approvalId : ''));
+    // In the person's words: one line for the one key, from its tier to the new one.
+    expect(approval?.whatHappens).toHaveLength(2);
+    expect(approval?.whatHappens[1]).toContain(keyLabel('web.browse'));
+    expect(approval?.whatHappens[1]).toContain('→');
+    const res = await m.t.services.pipeline.commit(
+      decideApproval,
+      { number: approval?.number as number, decision: 'approve' },
+      { burrowId: TEST_BURROW_ID, actorId: IDS.mara },
+    );
+    expect(res.status).toBe('ok');
+    await waitFor(async () => ((await held()).get('web.browse') === now ? true : null), 15_000, 'the key');
+    expect(await held()).toEqual(new Map([...before, ['web.browse', now]]));
+    // No card for a change that changes nothing, nor for more keys than one card shows.
+    const same = await settingsChangeTool(ctx(), {
+      op: 'agent.setKeys',
+      input: { body: { grants: [{ keyId: 'web.browse', tier: now }] } },
+    });
+    expect(same).toMatchObject({ status: 'failed', reason: 'invalid' });
+    const current = await held();
+    const seven = KEY_IDS.slice(0, 7).map((keyId) => ({
+      keyId,
+      tier: current.get(keyId) === 'can' ? 'ask' : 'can',
+    }));
+    const many = await settingsChangeTool(ctx(), { op: 'agent.setKeys', input: { body: { grants: seven } } });
+    expect(many).toMatchObject({ status: 'failed', reason: 'invalid' });
+    // Nor for a key named twice: the card would show one of them.
+    const twice = await settingsChangeTool(ctx(), {
+      op: 'agent.setKeys',
+      input: { body: { grants: [seven[0], { ...seven[0], tier: 'cannot' }] } },
+    });
+    expect(twice).toMatchObject({ status: 'failed', reason: 'invalid' });
+  });
+
+  it('asks to change what an automation may do, and keeps a key the person changed while the card waited', async () => {
+    const as = { burrowId: TEST_BURROW_ID, actorId: IDS.mara };
+    const made = await m.t.services.pipeline.commit(
+      createAutomation,
+      {
+        source: {
+          kind: 'recipe',
+          recipe: {
+            when: { kind: 'manual' },
+            job: 'custom',
+            instructions: 'Say hello.',
+            conversationId: IDS.incidents,
+          },
+        },
+        publish: false,
+      },
+      as,
+    );
+    const automationId = made.status === 'ok' ? made.result.automationId : '';
+    const [row] = await m.t.services.db.select().from(automations).where(eq(automations.id, automationId));
+    const keysOf = async () =>
+      new Map(
+        (
+          await m.t.services.db
+            .select({ keyId: grants.keyId, tier: grants.tier })
+            .from(grants)
+            .where(eq(grants.agentId, row?.principalId ?? ''))
+        ).map((g) => [g.keyId, g.tier] as const),
+      );
+    const setKeys = (list: { keyId: AutomationKey; tier: 'can' | 'ask' | 'cannot' }[]) =>
+      m.t.services.pipeline.commit(setAutomationKeys, { automationId, grants: list }, as);
+    // Merging into main held at Just watch keeps the wider merge key from reaching main.
+    const noMain = { keyId: 'merge.main', tier: 'cannot' } as const;
+    await setKeys([{ keyId: 'pr.open', tier: 'ask' }, { keyId: 'pr.comment', tier: 'can' }, noMain]);
+    const out = await settingsChangeTool(ctx(), {
+      op: 'automations.setKeys',
+      input: {
+        params: { id: automationId },
+        body: {
+          grants: [
+            { keyId: 'pr.open', tier: 'can' },
+            { keyId: 'pr.comment', tier: 'can' },
+          ],
+        },
+      },
+    });
+    expect(out.status).toBe('pending_approval');
+    const [approval] = await m.t.services.db
+      .select()
+      .from(approvals)
+      .where(eq(approvals.id, out.status === 'pending_approval' ? out.approvalId : ''));
+    // Where, the automation, and the one key that moves.
+    expect(approval?.whatHappens).toHaveLength(3);
+    expect(approval?.whatHappens[2]).toContain(keyLabel('pr.open'));
+    // The person takes a key away on the page while the card waits: the yes doesn't give it back.
+    await setKeys([{ keyId: 'pr.open', tier: 'ask' }, noMain]);
+    const res = await m.t.services.pipeline.commit(
+      decideApproval,
+      { number: approval?.number as number, decision: 'approve' },
+      as,
+    );
+    expect(res.status).toBe('ok');
+    await waitFor(async () => ((await keysOf()).get('pr.open') === 'can' ? true : null), 15_000, 'the key');
+    expect((await keysOf()).has('pr.comment')).toBe(false);
+    // The Just watch the card never named stays stored.
+    expect((await keysOf()).get('merge.main')).toBe('cannot');
+  });
+
+  it('lets the person type a key on its card: the assistant never holds it, and their press runs it once', async () => {
+    const KEY = 'BSA-typed-on-the-card';
+    useWebSearchNetForTests(m.t.services, {
+      request: async (_url, headers) =>
+        headers['X-Subscription-Token'] === KEY
+          ? { status: 200, body: Buffer.from(JSON.stringify({ type: 'search', web: { results: [] } })) }
+          : {
+              status: 422,
+              body: Buffer.from(JSON.stringify({ error: { code: 'SUBSCRIPTION_TOKEN_INVALID' } })),
+            },
+    });
+    // The assistant may not fill in what the person types.
+    const filled = await settingsChangeTool(ctx(), {
+      op: 'burrows.setWebSearch',
+      input: { body: { apiKey: KEY } },
+    });
+    expect(filled).toMatchObject({ status: 'failed', reason: 'invalid' });
+    const out = await settingsChangeTool(ctx(), { op: 'burrows.setWebSearch', input: {} });
+    expect(out.status).toBe('pending_card');
+    const messageId = out.status === 'pending_card' ? out.messageId : '';
+    const cardOf = async () =>
+      (await m.t.services.db.select().from(messages).where(eq(messages.id, messageId)))[0]?.card;
+    const card = await cardOf();
+    expect(card).toMatchObject({ kind: 'guide', state: 'open', settingAsk: { op: 'burrows.setWebSearch' } });
+    // Nor run it another way: the op runs only from the person's card.
+    const [account] = await m.t.services.db.select().from(accounts).where(eq(accounts.id, accountId));
+    const around = await sessionDispatcherOf(m.t.services)?.runForAssistant(
+      account as NonNullable<typeof account>,
+      mine.agentId,
+      'burrows.setWebSearch',
+      { params: { burrow: 'burrow-hq' }, body: { apiKey: KEY } },
+    );
+    expect(around).toMatchObject({ type: 'error', code: 'forbidden' });
+
+    const mara = await m.client(await m.enroll(IDS.mara));
+    const press = (value: string) =>
+      mara.request('guides.act', {
+        params: { burrow: 'burrow-hq', messageId },
+        body: { actionId: 'setting', values: { f1: value } },
+      });
+    // A key Brave turns away: the card stays open with the field marked, to type it again.
+    const wrong = await press('BSA-not-a-key');
+    expect(wrong).toMatchObject({ t: 'error' });
+    expect(JSON.stringify(wrong)).toContain('values.f1');
+    expect(await cardOf()).toMatchObject({ state: 'open' });
+    expect(await press(` ${KEY} `)).toMatchObject({ t: 'result' });
+    const [row] = await m.t.services.db.select().from(burrows).where(eq(burrows.id, TEST_BURROW_ID));
+    expect(row && webSearchKeyOf(m.t.services.custody, row)).toBe(KEY);
+    expect(await cardOf()).not.toMatchObject({ state: 'open' });
+    // What they typed went to the op only: no message of the chat holds it.
+    const dm = await m.t.services.db.select().from(messages).where(eq(messages.conversationId, mine.dmId));
+    expect(JSON.stringify(dm)).not.toContain(KEY);
   });
 
   it('is refused at Just watch, with where to go', async () => {

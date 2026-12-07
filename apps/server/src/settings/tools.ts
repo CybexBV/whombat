@@ -28,11 +28,11 @@ import {
   type SettingsPageId,
   settingsOps,
 } from '@whombat/protocol/session';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { ChangedWhileAskedError, changedWhileAskedText } from '../connections/call-target';
+import { ChangedWhileAskedError, callTarget, changedWhileAskedText } from '../connections/call-target';
 import type { Db } from '../db/client';
-import { accounts, burrows } from '../db/schema/index';
+import { accounts, burrows, catalogConnections } from '../db/schema/index';
 import { postAskCard } from '../guides/ask';
 import { makeCard } from '../guides/flows';
 import { tServer } from '../i18n/catalog';
@@ -40,9 +40,12 @@ import type { RequestAnswer } from '../managed/dispatcher';
 import { sessionDispatcherOf } from '../managed/dispatcher-ref';
 import type { ToolContext } from '../mcp/tools';
 import { shortName } from '../read/principals';
+import { askedByMember } from '../runtime/asker';
 import { askThingAction } from '../things/actions';
 import { ownTurn } from '../vault/self-serve';
-import { changeSetting, runBound, thingCardWords } from './command';
+import { changeSetting, PREVIEW_LINES, preview, runBound, thingCardWords, VALUE_WHOLE } from './command';
+import { permissionChange } from './permission';
+import { askTypedSetting, inputFits, typedCard, typedFor, typedPartsGiven, withValueAt } from './typed';
 
 type FindIn = z.output<typeof SettingsFindInput>;
 type ReadIn = z.output<typeof SettingsReadInput>;
@@ -63,7 +66,31 @@ export const SETTINGS_TOOL_TEXT = {
   blocked: (where: string) =>
     `The person set changing settings to Just watch. Tell them where it is: ${where} (settings_open).`,
   unknownPage: (page: string) => `There is no page ${page}. The pages: ${SETTINGS_PAGE_IDS.join(', ')}.`,
+  useTool: (tool: string) => `Use ${tool} for this: it puts the right card in the thread.`,
+  typedGiven: (parts: readonly string[]) =>
+    `Leave out ${parts.join(', ')}: the person types ${parts.length === 1 ? 'it' : 'them'} on the card. Nothing ran.`,
+  typedPosted:
+    'A card asks the person to type what only they may type and press the button. Stop and wait: you are woken with how it went.',
+  tooLong: 'That input is too long to put on a card.',
+  noConnection: 'There is no such connection here. Read connections.list for its id.',
+  tooManyParts: `That sets more parts than one card shows (${PREVIEW_LINES}). Set the ones that matter most now, and the rest in a second change. Nothing ran and nobody was asked.`,
+  valueTooLong: `A card shows an address, a name or an id whole, and one here is longer than a card holds (${VALUE_WHOLE} characters). Nothing ran and nobody was asked: offer the page instead.`,
+  nothingTyped:
+    'With that input there is nothing for the person to type (give the part it goes in, such as a new model’s draft). Nothing ran.',
+  typedInChannel:
+    'Others can see this conversation, so no card to type a secret goes here. Ask the person to ask you in their own Chat.',
 } as const;
+
+/** What is typed in place of a secret while the rest of a typed setting's input is checked; never sent anywhere. */
+const TYPED_STAND_IN = 'stand-in-0000000000000000';
+
+/** An input's first few problems, in one line for the assistant. */
+function issuesText(issues: readonly { path: readonly PropertyKey[]; message: string }[]): string {
+  return issues
+    .slice(0, 5)
+    .map((i) => `${i.path.map(String).join('.') || 'input'}: ${i.message}`)
+    .join('; ');
+}
 
 /** Longest op answer handed back as JSON; a longer one is cut and marked. */
 export const VALUE_MAX = 12_000;
@@ -74,7 +101,15 @@ const FIND_WITH_INPUT = 5;
 const SCHEMA_MAX = 6000;
 
 const failed = (
-  reason: 'not_here' | 'unknown' | 'never' | 'wrong_tool' | 'invalid' | 'refused' | 'unavailable',
+  reason:
+    | 'not_here'
+    | 'unknown'
+    | 'never'
+    | 'wrong_tool'
+    | 'invalid'
+    | 'refused'
+    | 'unavailable'
+    | 'use_tool',
   message: string,
 ) => ({ status: 'failed' as const, reason, message });
 
@@ -175,6 +210,8 @@ async function accountOf(db: Db, accountId: string) {
 
 /** The turn's person, their account and the Whombat's slug; null outside a turn for the person. */
 async function personOf(ctx: ToolContext) {
+  // A turn a member asked for runs as the owner, but the owner's settings stay theirs (members-channels.md).
+  if (await askedByMember(ctx.services.db, ctx.dispatch)) return null;
   const turn = await ownTurn(ctx.services.db, ctx);
   if (!turn?.person.accountId) return null;
   const [account, slug] = await Promise.all([
@@ -230,6 +267,8 @@ export async function settingsFindTool(ctx: ToolContext, input: FindIn): Promise
       page: place.page,
       access,
       ...(schema ? { input: schema } : {}),
+      ...(e.typed ? { typed: Object.keys(e.typed) } : {}),
+      ...(e.via ? { use: e.via } : {}),
     };
   });
   return {
@@ -255,6 +294,7 @@ export async function settingsReadTool(ctx: ToolContext, input: ReadIn): Promise
   const e = assistantSetting(input.op);
   const spec = specOf(input.op);
   if (e.access === 'none' || !spec) return failed('unknown', SETTINGS_TOOL_TEXT.unknown(input.op));
+  if (e.via && e.access !== 'read') return failed('use_tool', SETTINGS_TOOL_TEXT.useTool(e.via));
   if (e.access === 'never')
     return failed('never', SETTINGS_TOOL_TEXT.never(whereOf(e, who.agent, who.locale).where));
   if (e.access !== 'read') return failed('wrong_tool', SETTINGS_TOOL_TEXT.notARead(input.op));
@@ -292,6 +332,8 @@ export async function settingsChangeTool(ctx: ToolContext, input: ChangeIn): Pro
   const spec = specOf(input.op);
   if (e.access === 'none' || !spec) return failed('unknown', SETTINGS_TOOL_TEXT.unknown(input.op));
   const place = whereOf(e, who.agent, who.locale);
+  // Connecting a service or saving a secret has a card of its own, made by its own tool.
+  if (e.via) return failed('use_tool', SETTINGS_TOOL_TEXT.useTool(e.via));
   if (e.access === 'never') return failed('never', SETTINGS_TOOL_TEXT.never(place.where));
   // A check asked for as a change (an older skill said so): it only looks again, so it runs as a read does.
   if (e.looksAgain) {
@@ -299,37 +341,46 @@ export async function settingsChangeTool(ctx: ToolContext, input: ChangeIn): Pro
     return answer.status === 'failed' ? answer : { ...answer, status: 'done' };
   }
   if (e.access === 'read') return failed('wrong_tool', SETTINGS_TOOL_TEXT.notAChange(input.op));
-  const full = withBurrow(spec, input.input, who.slug);
+  let full = withBurrow(spec, input.input, who.slug) as Record<string, unknown>;
   // A guarded part of the input (a connection's address or access) stays the person's though the rest is a change.
   if (assistantAccessFor(input.op, full) === 'never')
     return failed('never', SETTINGS_TOOL_TEXT.neverPart(place.where));
   const dispatcher = sessionDispatcherOf(ctx.services);
   if (!dispatcher) return failed('unavailable', SETTINGS_TOOL_TEXT.unavailable);
+  if (e.typed) return askTyped(ctx, who, input.op, e, full);
   // Asked with an input the op refuses: say so now, before a card asks the person about something that can't run.
   const parsed = spec.input.safeParse(full);
-  if (!parsed.success)
-    return failed(
-      'invalid',
-      parsed.error.issues
-        .slice(0, 5)
-        .map((i) => `${i.path.join('.') || 'input'}: ${i.message}`)
-        .join('; '),
-    );
+  if (!parsed.success) return failed('invalid', issuesText(parsed.error.issues));
+  // What the assistant may do: only the keys it names change, and the card says each one's from → to.
+  const permission = await permissionChange(ctx.services.db, {
+    burrowId: ctx.burrowId,
+    agentId: ctx.agentId,
+    op: input.op,
+    input: full,
+    locale: who.locale,
+  });
+  if (permission && 'refused' in permission) return failed('invalid', permission.refused);
+  if (permission) full = permission.input;
   // A service's declared setting or a page action, from one read of its connection: the card says what changes in
   // Whombat's words (SST-04), read from where its yes is bound to; the change runs only while it still goes there.
   const ask = await askThingAction(ctx.services, ctx.burrowId, input.op, full);
   const { targets, changed } = ask;
   if (changed) return failed('refused', changedWhileAskedText(changed));
   if (ask.said?.refused) return failed('invalid', `${ask.said.refused} Nothing ran and nobody was asked.`);
+  // A card shows every part it would run: one with more parts than it shows is asked for in two changes.
+  const shown = preview(full);
+  if (!permission && !thingCardWords(ask, input.op).lines && !shown.fits)
+    return failed('invalid', shown.long ? SETTINGS_TOOL_TEXT.valueTooLong : SETTINGS_TOOL_TEXT.tooManyParts);
   let res: Awaited<ReturnType<typeof ctx.services.pipeline.commit<typeof changeSetting.schema, unknown>>>;
   try {
     res = await ctx.services.pipeline.commit(
       changeSetting,
       {
         op: input.op,
-        input: full as Record<string, unknown>,
+        input: full,
         conversationId: ctx.dispatch.conversationId,
         ...thingCardWords(ask, input.op),
+        ...(permission ? { lines: permission.lines } : {}),
         ...(Object.keys(targets).length ? { targets } : {}),
       },
       { burrowId: ctx.burrowId, actorId: ctx.agentId, onBehalfOf: ctx.onBehalfOf },
@@ -349,6 +400,79 @@ export async function settingsChangeTool(ctx: ToolContext, input: ChangeIn): Pro
   if (answer.type === 'error') return refusalOf(answer);
   if (answer.type === 'redacted') return { status: 'done', op: input.op, value: null, truncated: false };
   return { status: 'done', op: input.op, ...clipValue(answer.output) };
+}
+
+/**
+ * A setting that needs what only the person may type: the input without those parts, checked as far as it goes, then a
+ * card where they type them (`typed.ts`). The `settings.change` key decides whether the card is posted.
+ */
+async function askTyped(
+  ctx: ToolContext,
+  who: NonNullable<Awaited<ReturnType<typeof personOf>>>,
+  op: string,
+  e: AssistantSetting,
+  full: Record<string, unknown>,
+): Promise<SettingsChangeOutput> {
+  const typed = e.typed ?? {};
+  // The card is seen by whoever is in the conversation: one to type a secret goes only where the person alone is.
+  if (who.turn.conversation.kind === 'channel') return failed('not_here', SETTINGS_TOOL_TEXT.typedInChannel);
+  const given = typedPartsGiven(typed, full);
+  if (given.length) return failed('invalid', SETTINGS_TOOL_TEXT.typedGiven(given));
+  if (!inputFits(full)) return failed('invalid', SETTINGS_TOOL_TEXT.tooLong);
+  const shown = preview(full, true);
+  if (!shown.fits)
+    return failed('invalid', shown.long ? SETTINGS_TOOL_TEXT.valueTooLong : SETTINGS_TOOL_TEXT.tooManyParts);
+  const spec = specOf(op);
+  // Everything but the parts the person types must already fit the op: checked with a stand-in in each part they must
+  // type or the card offers, so only what is said about those parts themselves is left out.
+  const parts = typedFor(op, typed, full);
+  let probe = full;
+  for (const [path, part] of Object.entries(typed))
+    if (!part.optional || Object.hasOwn(parts, path)) probe = withValueAt(probe, path, TYPED_STAND_IN);
+  const parsed = spec?.input.safeParse(probe);
+  const issues = (parsed?.success ? [] : (parsed?.error.issues ?? [])).filter(
+    (i) => !Object.hasOwn(typed, i.path.join('.')),
+  );
+  if (issues.length) return failed('invalid', issuesText(issues));
+  // A change to a connection names it and its address on the card, and goes there only while it still is.
+  const connectionId = (full.params as { connectionId?: unknown } | undefined)?.connectionId;
+  let named: { lines: string[]; bound: Record<string, string> } | null = null;
+  if (typeof connectionId === 'string') {
+    const [row] = await ctx.services.db
+      .select()
+      .from(catalogConnections)
+      .where(and(eq(catalogConnections.id, connectionId), eq(catalogConnections.burrowId, ctx.burrowId)));
+    if (!row) return failed('invalid', SETTINGS_TOOL_TEXT.noConnection);
+    named = {
+      lines: [row.baseUrl ? `${row.label} · ${row.baseUrl}` : row.label],
+      bound: { [row.id]: callTarget(row) },
+    };
+  }
+  if (!Object.keys(parts).length) return failed('invalid', SETTINGS_TOOL_TEXT.nothingTyped);
+  const card = typedCard({
+    op,
+    input: full,
+    typed: parts,
+    agent: who.agent,
+    locale: who.locale,
+    ...(named ?? {}),
+  });
+  const res = await ctx.services.pipeline.commit(
+    askTypedSetting,
+    {
+      op,
+      conversationId: ctx.dispatch.conversationId,
+      threadRootId: ctx.dispatch.threadRootId ?? null,
+      card,
+    },
+    { burrowId: ctx.burrowId, actorId: ctx.agentId, onBehalfOf: ctx.onBehalfOf },
+  );
+  const place = whereOf(e, who.agent, who.locale);
+  if (res.status === 'blocked')
+    return { status: 'blocked', message: SETTINGS_TOOL_TEXT.blocked(place.where), where: place.where };
+  if (res.status === 'pending_approval')
+    return { status: 'pending_approval', approvalId: res.approvalId, message: res.message };
+  return { status: 'pending_card', messageId: res.result.messageId, message: SETTINGS_TOOL_TEXT.typedPosted };
 }
 
 /* settings_open ---------------------------------------------------------------------------------------------- */

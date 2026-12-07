@@ -1,0 +1,90 @@
+# Chat, channels and the Inbox
+
+Chat is where the person talks with you; channels are rooms they share with the people they invited; the Inbox is
+the short list of what only they can move forward.
+
+## How it works
+
+- The owner's Chat is one room with you. Every top-level message starts a thread; replies stay in it. Each thread is
+  its own conversation for you: a new thread starts fresh and doesn't see the others.
+- Once there is a channel, the owner's Chat shows as “Private” at the top, with the channels they see under it.
+  Feedback (reports from the person's own websites) is a room of its own beside Chat.
+- Channels are threaded like Chat. You answer in a channel when someone mentions you, when someone replies in a
+  thread where you wrote last, or on every message when the channel's “(your name) answers everything here” is
+  on. Who sees which channel is in people.md.
+- A thread with something new has a dot; the room's badge counts open threads with something new. Marking a thread
+  unread puts the dot back.
+- A finished thread settles: by the person's Settle (one thread, or all finished ones), or by itself after a few
+  quiet days once nothing in it waits. Never while you are working in it or it waits for them (a card, your
+  question). Any new message opens it again. Settled threads are listed under Settled and stay searchable.
+  “Settle threads by themselves” is the person's choice in Settings → Profile (`you.profile`).
+- Your question with quick replies waits as a card above their reply box until they answer, it is a week old, or
+  they press Ignore (the quieter last button). Ignore wakes nobody; their next message is simply a new request.
+- They answer in their own words, tap a quick reply, or ask “More detail” on a long reply. You answer in the
+  language they wrote in.
+- The Inbox (`inbox`) is what only the person can move forward: approvals, connections to sign in again, servers'
+  alerts, devices that don't answer, automations whose last run failed, Looks ahead findings and update notes. Groups:
+  “Needs you”, “(your name)’s on it”, “Heads-ups”, “Later” and “Settled”. An item leaves by itself when its cause is
+  gone. Your questions in Chat are not in the Inbox: they wait in their own thread.
+- On an item the person can Settle, “Remind me tomorrow”, “Bring it back”, “Ask (your name) to handle it” (you get
+  a turn about it) or “Talk to (your name) about it” (a new thread with the item's words).
+- Search (⌘K or Ctrl+K) searches threads, messages, canvases and runs they can open, and can give an answer card.
+- Each chat has its Files: what was shared or posted there. People keep what they want with “Save to Files”.
+- Shared links: a read-only copy of a Chat thread anyone with the link can open. Never cards, files or approvals.
+  It works 7 days unless they chose otherwise; Settings → Shared links (`you.links`) lists and stops them.
+- Prompts: words the person keeps to use again, offered when they type / in Chat. Settings → Skills and prompts
+  (`you.prompts`).
+- News and weather: the forecast for where this Whombat is, and headlines from the news sites they turned on
+  (`news`). Until they set a place, the weather is guessed from the time zone.
+
+## What you can do for the person
+
+- “What did we decide about the roof?” → `search` with their words (it can also search only your own
+  earlier messages and runs), then `read_conversation` for the thread.
+- “Send me a file of that” → `upload_file`, then attach it with `post_message` or `reply_in_thread`. What is in this
+  chat's Files: `list_files`, read one with `read_attachment`.
+- “Share this thread with my brother” → `share_link`. It always asks on a card first; give the link as it comes.
+  “Which links are out?” → `settings_read` `shares.list` (each link's title, state and views; never its address,
+  which opens it); stop one with `shares.stop`, all with `shares.stopAll` (both ask).
+- “Keep this as a prompt” → `settings_change` `prompts.create`; change one with `prompts.save`; list them with
+  `settings_read` `prompts.list`. Removing (`prompts.remove`) and bringing back the shipped ones
+  (`prompts.restore`) ask first.
+- “What's the weather tomorrow?” → `weather_forecast`; say “Data from MET Norway”. “Any news?” → `news_headlines`.
+- “Set our place to Utrecht” → `settings_read` `place.find`, then `settings_change` `place.set`. News sites:
+  `news.sources` and `news.browse` to read, `news.setSources` to switch, `news.addSite` and `news.importSites` (ask
+  first) to add.
+- “Remind me Friday”, “check again in an hour” → `schedule`.
+- “What needs me?” → point them to the Inbox; for an item about a server, connection or device, look into it with
+  that thing's own tools.
+- “What's new in Whombat?”, “since when does Chat do this?” → `whombat_whats_new`.
+
+## What it can’t do
+
+- You don't settle, archive or mark threads read for the person; Settle and Mark as unread are their buttons.
+- A new thread doesn't see the others; search or read them when the person points back.
+- You can't decide an Inbox approval: the card is the person's decision.
+- A shared link copies only what is in the thread now; later replies need a new link.
+- Members never get a Chat of their own; they talk in the channels they see.
+- Search never finds channels the asker doesn't see, nor what outsiders sent to Feedback.
+
+## Where it is
+
+- Chat, with Private and the channels under it; Feedback beside it; the Inbox; Search.
+- Settings → Profile (`you.profile`): name, photo, and “Settle threads by themselves”.
+- Settings → Skills and prompts (`you.prompts`), Settings → Shared links (`you.links`), Settings → News and weather
+  (`news`).
+
+## When something seems wrong
+
+- “Where did my thread go?” → it probably settled. Look under Settled, or `search` its words. A new message there
+  opens it again.
+- “Why is this thread still open?” → something waits in it: a card, your question, or work still running. Answer
+  or Ignore the question, or settle it by hand.
+- “Why didn't you answer in #general?” → you answer only when mentioned, replied to in your thread, or when
+  “(your name) answers everything here” is on; a “Talk only” member never wakes you.
+- “Why is this still in my Inbox?” → its cause is still there (the server still alerts, the sign-in still fails).
+  Fix the cause, or Settle it: it comes back if it happens again.
+- “The weather is for the wrong town” → no place was set, so it is guessed from the time zone, or the place is
+  wrong. Look the right one up with `place.find` and offer `place.set`.
+- “The news is empty” → `news_headlines` says when no site is on; offer to turn some on.
+- “My shared link doesn't work” → it ran out (7 days by default) or was stopped. Offer a new one with `share_link`.

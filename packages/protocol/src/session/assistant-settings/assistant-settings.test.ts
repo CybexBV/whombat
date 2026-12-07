@@ -1,3 +1,4 @@
+import { MCP_TOOL_NAMES } from '@whombat/core/contracts';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createOperationAllowlist } from '../operations.js';
@@ -6,9 +7,11 @@ import {
   type AssistantSetting,
   assistantAccessFor,
   assistantSetting,
+  DEVICE_ONLY_OPS,
   peopleOnlyOp,
   SETTINGS_PAGES,
   settingsOps,
+  TYPED_FIELDS,
 } from './index.js';
 
 const allowlist = createOperationAllowlist();
@@ -109,19 +112,52 @@ describe('the assistant settings map', () => {
     for (const op of allowlist.ops) {
       const spec = allowlist.get(op);
       if (!spec) continue;
-      const out =
-        spec.secret ||
-        spec.ephemeral ||
-        spec.exportOp ||
-        spec.transfer === 'export' ||
-        spec.channel !== 'app';
+      const out = spec.ephemeral || spec.exportOp || spec.transfer === 'export' || spec.channel !== 'app';
       if (out) expect(['none', 'never'], op).toContain(table[op]?.access);
+      // A secret goes only from the person's card into the op (typed), never through the assistant.
+      if (spec.secret && !table[op]?.typed) expect(['none', 'never'], op).toContain(table[op]?.access);
     }
+  });
+
+  it('lets the person type every secret part of a typed setting, and asks every time', () => {
+    const SECRET = /secret|token|password|passphrase|apikey|privatekey|credential|^pin$|^code$/i;
+    const typed = Object.entries(table).filter(([, e]) => e.typed);
+    expect(typed.length).toBeGreaterThan(0);
+    for (const [op, e] of typed) {
+      expect(e.access, op).toBe('ask');
+      expect(e.guard, op).toBeUndefined();
+      const paths = inputPaths(op);
+      for (const [path, part] of Object.entries(e.typed ?? {})) {
+        expect(paths, `${op}: ${path}`).toContain(path);
+        expect(Object.keys(TYPED_FIELDS), `${op}: ${path}`).toContain(part.field);
+      }
+      // Every part named like a secret is one the person types, never one the assistant fills in.
+      for (const path of paths) {
+        const name = path.split('.').at(-1) ?? path;
+        if (SECRET.test(name)) expect(Object.keys(e.typed ?? {}), `${op}: ${path}`).toContain(path);
+      }
+    }
+  });
+
+  it('sends the assistant to its own tool only where that tool exists', () => {
+    const tools: readonly string[] = MCP_TOOL_NAMES;
+    for (const [op, e] of Object.entries(table))
+      if (e.via) {
+        expect(tools, op).toContain(e.via);
+        expect(e.access, op).not.toBe('none');
+      }
   });
 
   it('keeps the people-only places the person’s', () => {
     for (const op of allowlist.ops)
       if (peopleOnlyOp(op)) expect(['none', 'never'], op).toContain(table[op]?.access);
+  });
+
+  it('keeps what needs the person’s own device theirs', () => {
+    for (const op of DEVICE_ONLY_OPS) {
+      expect(allowlist.ops, op).toContain(op);
+      expect(['none', 'never'], op).toContain(table[op]?.access);
+    }
   });
 
   it('never lets the assistant move an address, an access level or a secret on its own', () => {

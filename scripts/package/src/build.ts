@@ -125,7 +125,7 @@ export const APP_FILES = {
 } as const;
 
 /**
- * Folders a bundle reads beside itself, shipped as they are in `app/`: Whombat's four own skills for Digger, which
+ * Folders a bundle reads beside itself, shipped as they are in `app/`: Whombat's own skills for Digger, which
  * looks for them beside `digger.mjs` (the Hermes plugin ships its own copy to Hermes).
  */
 export const APP_DIRS = {
