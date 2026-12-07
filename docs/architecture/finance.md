@@ -4160,8 +4160,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   From minor 100 a bank row's `sureAnswer` is its main button, named by its tax and short period (“VAT · Q2 2026”,
   “Payroll tax · Oct 2026”, “VAT refund · Q1 2026”), with *Quick answer…* under ⋯ (a dividend tax answer for the
   accountant, and from minor 115 payroll tax no payroll run covers, “Payroll tax for Jun 2026 · for my accountant to
-  book” or “… · decide later”, takes the plain *To sort out with my accountant*'s place; the phone's card names it the
-  same), and an answer from the row or from *Quick answer…* that comes
+  book” or “… · decide later”, takes the plain *To sort out with my accountant*'s place and wraps its words inside the
+  action column with ⋯ beside it; the phone's card names it the same), and an answer from the row or from *Quick answer…* that comes
   back with `sameWay` asks in the row's place “Answer the other 4 from {party} the same way?” with *Yes, all 4* and *No*
   (`SameWayOffer.tsx`): *Yes* sends the offer back once to `finance.bankAnswerSame`, asks again with the box's `next`
   offer, and when some couldn't be answered says how many and why (the first refusal's words) until *Close*.
