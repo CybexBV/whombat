@@ -1,10 +1,11 @@
 /**
  * A change to what the assistant may do, as its card shows it (docs/decisions/assistant-settings.md): the person reads
  * exactly which permission moves from what to what, in the words of What the assistant may do (“Send email for you: Ask
- * me first → Go ahead”), never the op's JSON. Its keys are a whole set in the op, so the assistant names only those
- * that change and Whombat keeps every other one as it is.
+ * me first → Go ahead”), never the op's JSON. The op takes its keys as a whole set, so the assistant names only those
+ * that change: the card keeps just those, and they are put onto the keys it holds when the change runs, so a key the
+ * person changed while the card waited stays as they set it.
  */
-import { type Grant, isKeyId, keyLabel, type Tier, tierLabel } from '@whombat/core';
+import { type Grant, isKeyId, type KeyScope, keyLabel, type Tier, tierLabel } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { catalogConnections } from '../db/schema/index';
@@ -22,25 +23,55 @@ const TOOL_TIER: Record<string, Record<'en' | 'nl', string>> = {
 
 const dutch = (locale?: string | null) => (locale ?? '').toLowerCase().startsWith('nl');
 
-type GrantIn = { keyId: string; tier: Tier; scope?: unknown };
+type GrantIn = { keyId: string; tier: Tier; scope?: KeyScope | undefined };
+type Held = { tier: Tier; scope?: KeyScope | undefined };
 
 function grantsOf(input: Record<string, unknown>): GrantIn[] | null {
   const body = input.body as { grants?: unknown } | undefined;
   return Array.isArray(body?.grants) ? (body.grants as GrantIn[]) : null;
 }
 
-/** Lines for the keys whose tier differs, capped, with “and N more” when there are more. */
+/** A scope in a stable form, to tell whether two are the same. */
+function scopeKey(scope: KeyScope | undefined): string {
+  if (!scope) return '';
+  return JSON.stringify(
+    Object.entries(scope)
+      .filter(([, v]) => Array.isArray(v) && v.length)
+      .map(([k, v]) => [k, [...(v as string[])].sort()])
+      .sort(),
+  );
+}
+
+/** “ (only web, docs)”: where a key holds, in the line's words; nothing when it holds everywhere. */
+function scopeWords(scope: KeyScope | undefined, locale?: string | null): string {
+  if (!scope) return '';
+  const named = [...(scope.repos ?? []), ...(scope.branches ?? []), ...(scope.environments ?? [])];
+  const links = scope.connections?.length ?? 0;
+  const parts = [...named.slice(0, 3), ...(named.length > 3 ? ['…'] : [])];
+  if (links)
+    parts.push(
+      dutch(locale)
+        ? `${links} koppeling${links === 1 ? '' : 'en'}`
+        : `${links} connection${links === 1 ? '' : 's'}`,
+    );
+  if (!parts.length) return '';
+  return dutch(locale) ? ` (alleen ${parts.join(', ')})` : ` (only ${parts.join(', ')})`;
+}
+
+/** Lines for the keys whose tier or scope differs, capped, with “and N more” when there are more. */
 function diffLines(
-  before: ReadonlyMap<string, Tier>,
-  after: ReadonlyMap<string, Tier>,
+  before: ReadonlyMap<string, Held>,
+  after: ReadonlyMap<string, Held>,
   locale?: string | null,
 ): string[] {
   const lines: string[] = [];
   for (const keyId of new Set([...before.keys(), ...after.keys()])) {
-    const was = before.get(keyId) ?? 'cannot';
-    const now = after.get(keyId) ?? 'cannot';
-    if (was === now || !isKeyId(keyId)) continue;
-    lines.push(`${keyLabel(keyId, locale)}: ${tierLabel(was, locale)} → ${tierLabel(now, locale)}`);
+    const was = before.get(keyId) ?? { tier: 'cannot' as const };
+    const now = after.get(keyId) ?? { tier: 'cannot' as const };
+    if ((was.tier === now.tier && scopeKey(was.scope) === scopeKey(now.scope)) || !isKeyId(keyId)) continue;
+    lines.push(
+      `${keyLabel(keyId, locale)}: ${tierLabel(was.tier, locale)}${scopeWords(was.scope, locale)} → ${tierLabel(now.tier, locale)}${scopeWords(now.scope, locale)}`,
+    );
   }
   if (lines.length === 0) return [dutch(locale) ? 'Er verandert niets.' : 'Nothing changes.'];
   if (lines.length <= LINES_MAX) return lines;
@@ -48,9 +79,37 @@ function diffLines(
   return [...lines.slice(0, LINES_MAX - 1), dutch(locale) ? `en nog ${more}` : `and ${more} more`];
 }
 
+/** The assistant's keys as they are now, with the ones `given` names put on top: what the op is sent. */
+async function mergedOntoHeld(
+  db: Db,
+  agentId: string,
+  given: readonly GrantIn[],
+): Promise<{ held: Grant[]; merged: GrantIn[] }> {
+  const held: Grant[] = await loadGrants(db, agentId, { asStored: true });
+  const merged = new Map<string, GrantIn>(
+    held.map((g) => [g.keyId, { keyId: g.keyId, tier: g.tier, ...(g.scope ? { scope: g.scope } : {}) }]),
+  );
+  for (const g of given) merged.set(g.keyId, { ...merged.get(g.keyId), ...g });
+  return { held, merged: [...merged.values()] };
+}
+
 /**
- * What the settings tool sends and shows for a change to what the assistant may do: its own keys merged onto the ones
- * it holds (only the named keys change), and the card's lines in the person's words. Null for every other change.
+ * `agent.setKeys` as it runs for the assistant: the keys its card named, put onto the keys the assistant holds at that
+ * moment, so every other key stays as it is now. Any other op is returned as it is.
+ */
+export async function inputWhenRun(db: Db, agentId: string, op: string, input: unknown): Promise<unknown> {
+  if (op !== 'agent.setKeys' || !input || typeof input !== 'object') return input;
+  const given = grantsOf(input as Record<string, unknown>);
+  if (!given) return input;
+  const { merged } = await mergedOntoHeld(db, agentId, given);
+  const body = { ...((input as { body?: Record<string, unknown> }).body ?? {}), grants: merged };
+  return { ...(input as Record<string, unknown>), body };
+}
+
+/**
+ * What the settings tool sends and shows for a change to what the assistant may do: the keys it names, and the card's
+ * lines in the person's words (each key that moves, from its tier and scope now to the new ones). Null for every other
+ * change.
  */
 export async function permissionChange(
   db: Db,
@@ -66,13 +125,10 @@ export async function permissionChange(
   if (op === 'agent.setKeys') {
     const given = grantsOf(input);
     if (!given) return null;
-    const held: Grant[] = await loadGrants(db, args.agentId, { asStored: true });
-    const merged = new Map<string, GrantIn>(held.map((g) => [g.keyId, g]));
-    for (const g of given) merged.set(g.keyId, { ...merged.get(g.keyId), ...g });
-    const before = new Map(held.map((g) => [g.keyId, g.tier] as const));
-    const after = new Map([...merged.values()].map((g) => [g.keyId, g.tier] as const));
-    const body = { ...(input.body as Record<string, unknown>), grants: [...merged.values()] };
-    return { input: { ...input, body }, lines: diffLines(before, after, locale) };
+    const { held, merged } = await mergedOntoHeld(db, args.agentId, given);
+    const before = new Map<string, Held>(held.map((g) => [g.keyId, g]));
+    const after = new Map<string, Held>(merged.map((g) => [g.keyId, g]));
+    return { input, lines: diffLines(before, after, locale) };
   }
   if (op === 'automations.setKeys') {
     // An automation's few keys are its whole list: the card shows the list it will have.
@@ -80,7 +136,10 @@ export async function permissionChange(
     if (!given) return null;
     const lines = given
       .filter((g) => isKeyId(g.keyId))
-      .map((g) => `${keyLabel(g.keyId as never, locale)}: ${tierLabel(g.tier, locale)}`);
+      .map(
+        (g) =>
+          `${keyLabel(g.keyId as never, locale)}: ${tierLabel(g.tier, locale)}${scopeWords(g.scope, locale)}`,
+      );
     return { input, lines: lines.length ? lines.slice(0, LINES_MAX) : [dutch(locale) ? 'Geen' : 'None'] };
   }
   if (op === 'connections.setTool') {

@@ -2,8 +2,10 @@ import { assistantSetting } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import type { PersonalPlace } from '../guides/place';
 import type { Services } from '../services';
+import { outputForAssistant } from './redact';
 import {
   answerTypedSetting,
+  howItWent,
   TYPED_DECLINE,
   TYPED_FORM,
   typedCard,
@@ -62,5 +64,26 @@ describe('the person’s press', () => {
     await expect(
       answerTypedSetting({} as Services, place, ask, TYPED_FORM, { f1: '  ' }, 'en'),
     ).rejects.toMatchObject({ extra: { fields: { 'values.f1': expect.any(Array) } } });
+  });
+});
+
+describe('how a typed setting went', () => {
+  it('reads a check that didn’t pass, a wrong key or password, and a network change still going', () => {
+    expect(howItWent({ webSearch: { check: { state: 'ok' } } })).toBe('done');
+    expect(howItWent({ localModel: { check: { state: 'unreachable' } } })).toBe('failed');
+    expect(howItWent({ check: { state: 'invalid_key' } })).toBe('wrong');
+    expect(howItWent({ change: { phase: 'applying' } })).toBe('started');
+    expect(howItWent({ change: { phase: 'failed', failure: 'wrong_password' } })).toBe('wrong');
+    expect(howItWent({ change: { phase: 'reverted', failure: 'no_internet' } })).toBe('failed');
+    expect(howItWent({ change: { phase: 'committed' } })).toBe('done');
+    expect(howItWent(null)).toBe('done');
+  });
+});
+
+describe('what the assistant reads of an answer', () => {
+  it('never holds a shared link’s address, which carries its key', () => {
+    const links = { links: [{ id: 'shr_1', title: 'Plan', url: 'https://example.com/s/1#k=secret' }] };
+    expect(outputForAssistant('shares.list', links)).toEqual({ links: [{ id: 'shr_1', title: 'Plan' }] });
+    expect(outputForAssistant('connections.list', links)).toEqual(links);
   });
 });

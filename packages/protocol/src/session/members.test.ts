@@ -55,7 +55,7 @@ describe('a member’s session (minor 24)', () => {
 });
 
 describe('members and invitations', () => {
-  it('ask on the enrollment channel only to join; inviting stays the person’s, the rest on their yes', () => {
+  it('ask on the enrollment channel only to join, and stay the person’s', () => {
     expect(SESSION_OPERATIONS.get('enroll.invite.check')).toMatchObject({
       channel: 'enroll',
       mutating: false,
@@ -66,11 +66,8 @@ describe('members and invitations', () => {
     expect(SESSION_OPERATIONS.get('members.invite')).toMatchObject({ channel: 'app', secret: true });
     expect(OPERATION_SAFETY['members.remove'].destructive).toBe(true);
     expect(peopleOnlyOp('members.invite')).toBe(true);
-    expect(assistantSetting('members.invite').access).toBe('never');
-    expect(assistantSetting('members.list').access).toBe('read');
-    for (const op of ['members.remove', 'members.setAccess']) {
-      expect(peopleOnlyOp(op), op).toBe(false);
-      expect(assistantSetting(op).access, op).toBe('ask');
-    }
+    // The others need the owner's own device, so they stay theirs too.
+    for (const op of ['members.list', 'members.invite', 'members.remove', 'members.setAccess'])
+      expect(assistantSetting(op).access, op).toBe('never');
   });
 });

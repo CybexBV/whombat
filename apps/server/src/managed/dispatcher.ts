@@ -59,6 +59,8 @@ import { MEMBERS_SESSION_HANDLERS } from '../members/ops';
 import { OutcomeReply, Raw, type RouteDef } from '../routes/define';
 import { ROUTES } from '../routes/index';
 import type { Services } from '../services';
+import { inputWhenRun } from '../settings/permission';
+import { outputForAssistant } from '../settings/redact';
 import { thingAnswerFor } from '../things/older-apps';
 import { buildInfo } from '../version';
 import { VOICE_SESSION_HANDLERS } from '../voice/ops';
@@ -1293,17 +1295,22 @@ export class SessionDispatcher {
         'forbidden',
         typed ? `${op} runs only from the person’s card.` : `${op} isn’t finished on a card.`,
       );
+    // Its own keys: the ones the card named, put onto the ones it holds now (the op takes a whole set).
+    const sent = await inputWhenRun(this.services.db, agentId, op, input);
     let answer: RequestAnswer | null = null;
     // What the op records may say the assistant asked (a changed setting, service-settings.md SST-04).
     await forAssistant(agentId, () =>
       this.handle(
         assistantPrincipal(account, agentId),
-        { id: newId('event'), op, input },
+        { id: newId('event'), op, input: sent },
         { accepted: () => {}, result: (a) => (answer = a) },
         new RequestControl(new Date(this.services.clock().getTime() + deadlineMs)),
       ),
     );
-    return answer ?? errorOf('internal', 'No answer.');
+    // Set by the callback above, which TypeScript can't follow.
+    const done = answer as RequestAnswer | null;
+    if (!done) return errorOf('internal', 'No answer.');
+    return done.type === 'result' ? { ...done, output: outputForAssistant(op, done.output) } : done;
   }
 
   /** `status{id}` for an ambiguous outcome; an enrolled device also finds what it asked before (CS-04). */

@@ -14,15 +14,15 @@ How the box is doing, what needs you there, and what the assistant keeps running
 
 The cable and Wi-Fi, Whombat Link, this Whombat’s own address, Tailscale and the mail server.
 
-- Link this Whombat to your account — `account.link` · change, they type `code` on the card
+- Link this Whombat to your account — `account.link` · theirs: send them there
 - Look up whose account a link code is — `account.link.lookup` · theirs: send them there
 - Use Wi-Fi only or the cable again — `host.cable.set` · change, always asks
 - Read the mail server Whombat sends through — `host.mail` · read
-- Stop using your mail server — `host.mail.remove` · change, always asks
-- Set your mail server (it needs a password) — `host.mail.set` · change, they type `password` on the card
-- Test your mail server (it needs a password) — `host.mail.test` · change, they type `draft.password` on the card
+- Stop using your mail server — `host.mail.remove` · theirs: send them there
+- Set your mail server (it needs a password) — `host.mail.set` · theirs: send them there
+- Test your mail server (it needs a password) — `host.mail.test` · theirs: send them there
 - Read how the box connects to the network — `host.network` · read
-- Read whether Tailscale is on — `host.tailscale` · read
+- Read whether Tailscale is on — `host.tailscale` · theirs: send them there
 - Turn Tailscale off — `host.tailscale.off` · change, always asks
 - Turn Tailscale on — `host.tailscale.on` · change, always asks
 - Sign the box in to Tailscale — `host.tailscale.signIn` · change, always asks
@@ -35,7 +35,7 @@ The cable and Wi-Fi, Whombat Link, this Whombat’s own address, Tailscale and t
 - Check whether a name is free for this Whombat’s address — `ownAddress.check` · read
 - Turn reaching this Whombat’s page from anywhere on or off — `ownAddress.reach.set` · change, always asks
 - Change this Whombat’s address — `ownAddress.rename` · change, always asks
-- Read this Whombat’s own address and its certificate — `ownAddress.status` · read
+- Read this Whombat’s own address and its certificate — `ownAddress.status` · theirs: send them there
 - Read how this Whombat is reached: Whombat Link, its address and Tailscale — `reach.get` · read
 
 ## Settings → Voice and devices (`appliance.hardware`)
@@ -62,14 +62,14 @@ Voice typing and its models, Bluetooth devices, and the machine’s parts.
 Remote help, reporting a problem to the Whombat Team, diagnostics, the version and the licence.
 
 - Set what this Whombat is for and pick its accent colour — `burrows.setPurpose` · change (`body.purpose`, `body.applyDefaults` always ask)
-- Check the licence again — `licence.refresh` · read, checks again now
-- Read the licence — `licence.status` · read
+- Check the licence again — `licence.refresh` · theirs: send them there
+- Read the licence — `licence.status` · theirs: send them there
 - Confirm that support may connect — `remoteHelp.confirmBegin` · theirs: send them there
-- Read whether remote help is on — `remoteHelp.get` · read
+- Read whether remote help is on — `remoteHelp.get` · theirs: send them there
 - Turn remote help on — `remoteHelp.start` · theirs: send them there
-- Turn remote help off — `remoteHelp.stop` · change
+- Turn remote help off — `remoteHelp.stop` · theirs: send them there
 - Download what support did — `remoteHelp.transcript` · theirs: send them there
-- Read the support visits — `remoteHelp.visits` · read
+- Read the support visits — `remoteHelp.visits` · theirs: send them there
 
 ## Settings → Backups (`appliance.backups`)
 
@@ -80,7 +80,7 @@ Where the box backs up, when, and backup files.
 - Read the list of backups — `backup.checkpoints` · read
 - Set where the box backs up (it needs a password) — `backup.configureDestination` · change, they type `restPassword`, `adoptPassword`, `s3AccessKeyId`, `s3SecretAccessKey`, `sftpHostKey` on the card
 - Copy the backups somewhere else now — `backup.copyOffsite` · change
-- Look for an earlier Whombat’s locked backup details on the network — `backup.findKits` · read
+- Look for an earlier Whombat’s locked backup details on the network — `backup.findKits` · theirs: send them there
 - Finish bringing a Whombat back — `backup.finishRestore` · theirs: send them there
 - Forget a place that keeps the backups — `backup.forgetPlace` · change, always asks
 - Say yes to backups at the claim — `backup.letAssistantSetUp` · theirs: send them there
@@ -133,7 +133,7 @@ The box’s screen and other screens: what they show, the lock, night and Talk.
 - Read how the box’s screen is set up — `desk.get` · read
 - Pair a screen (it needs a code) — `desk.pair` · change, they type `code`, `pin` on the card
 - Preview what the screen will show — `desk.preview` · read
-- Add a screen (it needs a code) — `desk.screen.add` · change, they type `code` on the card
+- Add a screen (it needs a code) — `desk.screen.add` · theirs: send them there
 - Make a new page of widgets on a screen — `desk.screen.addPage` · change
 - Read one screen and what it shows — `desk.screen.get` · read
 - Remove a screen — `desk.screen.remove` · change, always asks

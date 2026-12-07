@@ -12,7 +12,7 @@ export const BOX_SETTINGS = {
   'homeBox.call': NONE,
   // The own address (4.3): who reaches the box's page, and which account the box belongs to, change only on the
   // owner's yes; linking the box to an account takes the code they read off the account site, typed on the card.
-  'ownAddress.status': read('appliance.network', 'Read this Whombat’s own address and its certificate'),
+  'ownAddress.status': never('appliance.network', 'Read this Whombat’s own address and its certificate'),
   'ownAddress.reach.set': ask(
     'appliance.network',
     'Turn reaching this Whombat’s page from anywhere on or off',
@@ -21,7 +21,8 @@ export const BOX_SETTINGS = {
   'ownAddress.check': read('appliance.network', 'Check whether a name is free for this Whombat’s address'),
   'ownAddress.rename': ask('appliance.network', 'Change this Whombat’s address'),
   'account.link.lookup': never('appliance.network', 'Look up whose account a link code is'),
-  'account.link': typed('appliance.network', 'Link this Whombat to your account', { code: 'linkCode' }),
+  // Linking shows whose account the code belongs to before it links: that confirmation is on the page.
+  'account.link': never('appliance.network', 'Link this Whombat to your account'),
   // Reach and Updates (4.4): how the box is reached and where its updates come from change only on the owner's yes,
   // every time: turning Whombat Link off can cut their devices off.
   'reach.get': read(
@@ -81,7 +82,7 @@ export const BOX_SETTINGS = {
   'backup.removeOffsite': ask('appliance.backups', 'Stop keeping a copy of the backups somewhere else'),
   'backup.copyOffsite': change('appliance.backups', 'Copy the backups somewhere else now'),
   // Only finds the earlier Whombat's locked backup details next to its backups; nothing opens them without a passkey.
-  'backup.findKits': read(
+  'backup.findKits': never(
     'appliance.backups',
     'Look for an earlier Whombat’s locked backup details on the network',
   ),
@@ -190,7 +191,7 @@ export const BOX_SETTINGS = {
     pin: 'pin',
   }),
   'desk.preview': read('appliance.screen', 'Preview what the screen will show'),
-  'desk.screen.add': typed('appliance.screen', 'Add a screen (it needs a code)', { code: 'screenCode' }),
+  'desk.screen.add': never('appliance.screen', 'Add a screen (it needs a code)'),
   'desk.screen.addPage': change('appliance.screen', 'Make a new page of widgets on a screen'),
   'desk.screen.get': read('appliance.screen', 'Read one screen and what it shows'),
   'desk.screen.remove': ask('appliance.screen', 'Remove a screen'),
@@ -235,17 +236,14 @@ export const BOX_SETTINGS = {
   'host.info': read('appliance.overview', 'Read whether services can run on the box'),
   'host.mail': read('appliance.network', 'Read the mail server Whombat sends through'),
   // The box's own mail server: the assistant fills in the server, the person types its password on the card.
-  'host.mail.remove': ask('appliance.network', 'Stop using your mail server'),
-  'host.mail.set': typed('appliance.network', 'Set your mail server (it needs a password)', {
-    password: ['password', 'optional'],
-  }),
-  'host.mail.test': typed('appliance.network', 'Test your mail server (it needs a password)', {
-    'draft.password': ['password', 'optional'],
-  }),
+  'host.mail.remove': never('appliance.network', 'Stop using your mail server'),
+  // A new server with the saved password left out would send that password there: the mail settings stay on the page.
+  'host.mail.set': never('appliance.network', 'Set your mail server (it needs a password)'),
+  'host.mail.test': never('appliance.network', 'Test your mail server (it needs a password)'),
   'host.metrics': read('appliance.overview', 'Read how busy the box is'),
   'host.network': read('appliance.network', 'Read how the box connects to the network'),
   'host.recheckAgents': check('agent.ai', 'Check again whether Claude and ChatGPT are ready'),
-  'host.tailscale': read('appliance.network', 'Read whether Tailscale is on'),
+  'host.tailscale': never('appliance.network', 'Read whether Tailscale is on'),
   'host.tailscale.off': ask('appliance.network', 'Turn Tailscale off'),
   'host.tailscale.on': ask('appliance.network', 'Turn Tailscale on'),
   'host.tailscale.signIn': ask('appliance.network', 'Sign the box in to Tailscale'),
@@ -255,16 +253,16 @@ export const BOX_SETTINGS = {
   }),
   'host.wifi.scan': read('appliance.network', 'Look for Wi-Fi networks nearby'),
 
-  'licence.refresh': check('appliance.help', 'Check the licence again'),
-  'licence.status': read('appliance.help', 'Read the licence'),
+  'licence.refresh': never('appliance.help', 'Check the licence again'),
+  'licence.status': never('appliance.help', 'Read the licence'),
 
-  // Turning remote help on, and what support did as a file, stay the person's: reading it and turning it off don't.
+  // Remote help is the person's: its ops need their device.
   'remoteHelp.confirmBegin': never('appliance.help', 'Confirm that support may connect'),
-  'remoteHelp.get': read('appliance.help', 'Read whether remote help is on'),
+  'remoteHelp.get': never('appliance.help', 'Read whether remote help is on'),
   'remoteHelp.start': never('appliance.help', 'Turn remote help on'),
-  'remoteHelp.stop': change('appliance.help', 'Turn remote help off'),
+  'remoteHelp.stop': never('appliance.help', 'Turn remote help off'),
   'remoteHelp.transcript': never('appliance.help', 'Download what support did'),
-  'remoteHelp.visits': read('appliance.help', 'Read the support visits'),
+  'remoteHelp.visits': never('appliance.help', 'Read the support visits'),
 
   // A screen elsewhere has its own session; the assistant never speaks for it.
   'screen.image': NONE,

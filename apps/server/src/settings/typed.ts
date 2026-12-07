@@ -18,6 +18,7 @@ import {
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { defineCommand, type KeyRequirement } from '../commit/types';
+import { changedSince } from '../connections/bound-targets';
 import type { Db } from '../db/client';
 import { accounts } from '../db/schema/index';
 import { postMessage } from '../domain/messages';
@@ -97,6 +98,10 @@ export function typedCard(args: {
   typed: Readonly<Record<string, TypedPart>>;
   agent: string;
   locale?: string | null;
+  /** The card's lines in Whombat's words (a connection's name and address), instead of the input's. */
+  lines?: readonly string[];
+  /** The connection the change goes to, and where it was now (`GuideSettingAsk.bound`). */
+  bound?: Readonly<Record<string, string>>;
 }): GuideCard {
   const e = assistantSetting(args.op);
   const where = pageWords((e.page ?? 'you.profile') as SettingsPageId, args.agent, args.locale).where;
@@ -105,8 +110,13 @@ export function typedCard(args: {
     path,
     optional: part.optional === true,
   }));
-  const settingAsk: GuideSettingAsk = { op: args.op, input: args.input, fields };
-  const lines = previewLines(args.input);
+  const settingAsk: GuideSettingAsk = {
+    op: args.op,
+    input: args.input,
+    fields,
+    ...(args.bound && Object.keys(args.bound).length ? { bound: { ...args.bound } } : {}),
+  };
+  const lines = args.lines ?? previewLines(args.input);
   const body = [
     tServer(args.locale, 'settings.typed.body', { name: args.agent }),
     [where, ...lines].join('\n'),
@@ -207,6 +217,25 @@ function scrub(message: string, typed: readonly string[]): string {
   return out.slice(0, 300);
 }
 
+/**
+ * What an answer says beyond “it ran”: a check it made that didn't pass (a model or a search key Whombat couldn't use),
+ * a network change still going (`started`, finished later), one that failed, and a wrong password among them.
+ */
+export function howItWent(output: unknown): 'done' | 'started' | 'failed' | 'wrong' {
+  const o = (output ?? {}) as Record<string, { check?: { state?: unknown } } & Record<string, unknown>>;
+  const checks = [o.check, o.localModel?.check, o.webSearch?.check] as ({ state?: unknown } | undefined)[];
+  const check = checks.find((c) => c && typeof c.state === 'string');
+  if (check && check.state !== 'ok') return check.state === 'invalid_key' ? 'wrong' : 'failed';
+  const change = o.change as { phase?: unknown; failure?: unknown } | undefined;
+  if (change && typeof change.phase === 'string') {
+    if (change.failure === 'wrong_password') return 'wrong';
+    if (change.phase === 'failed' || change.phase === 'reverting' || change.phase === 'reverted')
+      return 'failed';
+    if (change.phase !== 'committed') return 'started';
+  }
+  return 'done';
+}
+
 async function accountOf(db: Db, accountId: string) {
   const [row] = await db.select().from(accounts).where(eq(accounts.id, accountId));
   return row ?? null;
@@ -244,6 +273,14 @@ export async function answerTypedSetting(
       Object.fromEntries(missing.map((f) => [`values.${f.id}`, [text]])),
     );
   }
+  // The connection it goes to moved, or got another sign-in, since the card was made: nothing is sent.
+  const moved = ask.bound ? await changedSince(services, ask.bound) : null;
+  if (moved)
+    return {
+      outcome: 'failed',
+      refusal: tServer(locale, 'settings.typed.moved', { name: moved }),
+      label: tServer(locale, 'settings.typed.failed'),
+    };
   let input = ask.input;
   const typed: string[] = [];
   for (const f of ask.fields) {
@@ -264,7 +301,27 @@ export async function answerTypedSetting(
   const answer = await dispatcher.runForAssistant(account, place.agent.id, ask.op, input, {
     typedByPerson: true,
   });
-  if (answer.type !== 'error') return { outcome: 'done', label: tServer(locale, 'settings.typed.done') };
+  if (answer.type !== 'error') {
+    const went = howItWent(answer.type === 'result' ? answer.output : null);
+    if (went === 'wrong')
+      throw guideError(
+        'invalid_values',
+        tServer(locale, 'settings.typed.wrong'),
+        Object.fromEntries(
+          ask.fields.map((f) => [`values.${f.id}`, [tServer(locale, 'settings.typed.wrong')]]),
+        ),
+      );
+    if (went === 'failed')
+      return {
+        outcome: 'failed',
+        refusal: tServer(locale, 'settings.typed.checkFailed'),
+        label: tServer(locale, 'settings.typed.failed'),
+      };
+    return {
+      outcome: 'done',
+      label: tServer(locale, went === 'started' ? 'settings.typed.started' : 'settings.typed.done'),
+    };
+  }
   // A typed part the op refused (a Wi-Fi password too short, a code that doesn't fit): the person types it again. An op
   // names the field by its whole path or only its last part (`apiKey` for `body.apiKey`).
   const wrong = ask.fields.filter((f) =>

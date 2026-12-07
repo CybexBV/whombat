@@ -84,6 +84,33 @@ export const PEOPLE_ONLY_OPS: readonly (string | RegExp)[] = [
   'host.bluetooth.confirm',
 ];
 
+/**
+ * Ops whose handler needs one of the person's enrolled devices (`requireEnrolled`): the assistant's principal has none,
+ * so they would always refuse it. Each stays `none` or `never` (the test holds it), and the assistant says where it is.
+ */
+export const DEVICE_ONLY_OPS: readonly string[] = [
+  'backup.findKits',
+  'desk.screen.add',
+  'endpoints.list',
+  'endpoints.rename',
+  'endpoints.revoke',
+  'host.mail.remove',
+  'host.mail.set',
+  'host.mail.test',
+  'host.tailscale',
+  'members.list',
+  'members.remove',
+  'members.setAccess',
+  'members.setChannels',
+  'members.setRole',
+  'members.withdrawInvite',
+  'ownAddress.status',
+  'passkeys.list',
+  'remoteHelp.get',
+  'remoteHelp.stop',
+  'remoteHelp.visits',
+];
+
 export function peopleOnlyOp(op: string): boolean {
   return PEOPLE_ONLY_OPS.some((p) => (typeof p === 'string' ? p === op : p.test(op)));
 }

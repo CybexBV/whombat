@@ -99,9 +99,9 @@ export const PEOPLE_SETTINGS = {
   'devices.update': NONE,
   'devices.vapidKey': NONE,
 
-  'endpoints.list': read('you.devices', 'See the devices signed in to this Whombat'),
-  'endpoints.rename': change('you.devices', 'Rename a signed-in device'),
-  'endpoints.revoke': ask('you.devices', 'Sign a device out of this Whombat'),
+  'endpoints.list': never('you.devices', 'See the devices signed in to this Whombat'),
+  'endpoints.rename': never('you.devices', 'Rename a signed-in device'),
+  'endpoints.revoke': never('you.devices', 'Sign a device out of this Whombat'),
 
   // Enrolling a device is a flow the person does on the device.
   'enroll.claim': NONE,
@@ -136,12 +136,12 @@ export const PEOPLE_SETTINGS = {
   // Who is on the Whombat: the assistant reads it and, on the owner's yes, changes a role, access or channels or
   // removes someone. An invitation stays on the page: its link is shown once, to the person who made it.
   'members.invite': never('you.people', 'Invite someone to this Whombat'),
-  'members.list': read('you.people', 'See who is on this Whombat'),
-  'members.remove': ask('you.people', 'Remove someone from this Whombat'),
-  'members.setAccess': ask('you.people', 'Change what someone may do with the assistant'),
-  'members.setRole': ask('you.people', 'Make someone an admin or a member'),
-  'members.setChannels': ask('you.people', 'Change which channels someone sees'),
-  'members.withdrawInvite': change('you.people', 'Withdraw an invitation'),
+  'members.list': never('you.people', 'See who is on this Whombat'),
+  'members.remove': never('you.people', 'Remove someone from this Whombat'),
+  'members.setAccess': never('you.people', 'Change what someone may do with the assistant'),
+  'members.setRole': never('you.people', 'Make someone an admin or a member'),
+  'members.setChannels': never('you.people', 'Change which channels someone sees'),
+  'members.withdrawInvite': never('you.people', 'Withdraw an invitation'),
 
   'me.get': read('you.profile', 'Read your name, title and settings'),
   'me.getPreferences': read('you.profile', 'Read your theme, language and time zone'),
@@ -195,7 +195,7 @@ export const PEOPLE_SETTINGS = {
   'passkey.register.begin': NONE,
   'passkey.link': never('you.devices', 'Use a shared passkey'),
   'passkey.remove': never('you.devices', 'Remove a passkey'),
-  'passkeys.list': read('you.devices', 'See your passkeys'),
+  'passkeys.list': never('you.devices', 'See your passkeys'),
   'passkeys.policy': never('you.devices', 'Change when a passkey is needed'),
 
   'push.handles.clear': NONE,

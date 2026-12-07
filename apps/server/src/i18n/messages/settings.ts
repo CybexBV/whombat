@@ -29,6 +29,11 @@ export const SETTINGS = splitPairs({
   'settings.typed.submit': ['Save', 'Opslaan'],
   'settings.typed.decline': ['Not now', 'Niet nu'],
   'settings.typed.done': ['Done', 'Klaar'],
+  'settings.typed.started': ['Started', 'Gestart'],
+  'settings.typed.checkFailed': [
+    'It ran, but its check didn’t pass. The page says why.',
+    'Het is gedaan, maar de controle lukte niet. Op de pagina staat waarom.',
+  ],
   'settings.typed.failed': ['Didn’t work', 'Lukte niet'],
   'settings.typed.declined': ['Not now', 'Niet nu'],
   'settings.typed.missing': ['Type it first.', 'Typ het eerst.'],
@@ -36,5 +41,9 @@ export const SETTINGS = splitPairs({
   'settings.typed.unavailable': [
     'This Whombat can’t change its settings right now.',
     'Deze Whombat kan zijn instellingen nu niet wijzigen.',
+  ],
+  'settings.typed.moved': [
+    '{name} changed since this card was made (its address or sign-in), so nothing was sent.',
+    '{name} is veranderd sinds deze kaart er staat (het adres of de aanmelding), dus er is niets verstuurd.',
   ],
 });

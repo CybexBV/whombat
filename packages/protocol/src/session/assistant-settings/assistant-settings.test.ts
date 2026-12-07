@@ -7,6 +7,7 @@ import {
   type AssistantSetting,
   assistantAccessFor,
   assistantSetting,
+  DEVICE_ONLY_OPS,
   peopleOnlyOp,
   SETTINGS_PAGES,
   settingsOps,
@@ -150,6 +151,13 @@ describe('the assistant settings map', () => {
   it('keeps the people-only places the person’s', () => {
     for (const op of allowlist.ops)
       if (peopleOnlyOp(op)) expect(['none', 'never'], op).toContain(table[op]?.access);
+  });
+
+  it('keeps what needs the person’s own device theirs', () => {
+    for (const op of DEVICE_ONLY_OPS) {
+      expect(allowlist.ops, op).toContain(op);
+      expect(['none', 'never'], op).toContain(table[op]?.access);
+    }
   });
 
   it('never lets the assistant move an address, an access level or a secret on its own', () => {

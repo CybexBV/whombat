@@ -28,11 +28,11 @@ import {
   type SettingsPageId,
   settingsOps,
 } from '@whombat/protocol/session';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { ChangedWhileAskedError, changedWhileAskedText } from '../connections/call-target';
+import { ChangedWhileAskedError, callTarget, changedWhileAskedText } from '../connections/call-target';
 import type { Db } from '../db/client';
-import { accounts, burrows } from '../db/schema/index';
+import { accounts, burrows, catalogConnections } from '../db/schema/index';
 import { postAskCard } from '../guides/ask';
 import { makeCard } from '../guides/flows';
 import { tServer } from '../i18n/catalog';
@@ -40,6 +40,7 @@ import type { RequestAnswer } from '../managed/dispatcher';
 import { sessionDispatcherOf } from '../managed/dispatcher-ref';
 import type { ToolContext } from '../mcp/tools';
 import { shortName } from '../read/principals';
+import { askedByMember } from '../runtime/asker';
 import { askThingAction } from '../things/actions';
 import { ownTurn } from '../vault/self-serve';
 import { changeSetting, runBound, thingCardWords } from './command';
@@ -71,6 +72,7 @@ export const SETTINGS_TOOL_TEXT = {
   typedPosted:
     'A card asks the person to type what only they may type and press the button. Stop and wait: you are woken with how it went.',
   tooLong: 'That input is too long to put on a card.',
+  noConnection: 'There is no such connection here. Read connections.list for its id.',
 } as const;
 
 /** Longest op answer handed back as JSON; a longer one is cut and marked. */
@@ -191,6 +193,8 @@ async function accountOf(db: Db, accountId: string) {
 
 /** The turn's person, their account and the Whombat's slug; null outside a turn for the person. */
 async function personOf(ctx: ToolContext) {
+  // A turn a member asked for runs as the owner, but the owner's settings stay theirs (members-channels.md).
+  if (await askedByMember(ctx.services.db, ctx.dispatch)) return null;
   const turn = await ownTurn(ctx.services.db, ctx);
   if (!turn?.person.accountId) return null;
   const [account, slug] = await Promise.all([
@@ -414,7 +418,28 @@ async function askTyped(
         .map((i) => `${i.path.join('.') || 'input'}: ${i.message}`)
         .join('; '),
     );
-  const card = typedCard({ op, input: full, typed, agent: who.agent, locale: who.locale });
+  // A change to a connection names it and its address on the card, and goes there only while it still is.
+  const connectionId = (full.params as { connectionId?: unknown } | undefined)?.connectionId;
+  let named: { lines: string[]; bound: Record<string, string> } | null = null;
+  if (typeof connectionId === 'string') {
+    const [row] = await ctx.services.db
+      .select()
+      .from(catalogConnections)
+      .where(and(eq(catalogConnections.id, connectionId), eq(catalogConnections.burrowId, ctx.burrowId)));
+    if (!row) return failed('invalid', SETTINGS_TOOL_TEXT.noConnection);
+    named = {
+      lines: [row.baseUrl ? `${row.label} · ${row.baseUrl}` : row.label],
+      bound: { [row.id]: callTarget(row) },
+    };
+  }
+  const card = typedCard({
+    op,
+    input: full,
+    typed,
+    agent: who.agent,
+    locale: who.locale,
+    ...(named ?? {}),
+  });
   const res = await ctx.services.pipeline.commit(
     askTypedSetting,
     {

@@ -26,7 +26,7 @@ describe('the whombat:expert skill', () => {
     for (const f of references) expect(skill).toContain(`references/${f}`);
   });
 
-  it('names only tools, settings and pages that exist', () => {
+  it('names only tools, settings the assistant can use, and pages that exist', () => {
     const tools = new Set<string>(MCP_TOOL_NAMES);
     const pages = new Set<string>(SETTINGS_PAGE_IDS);
     const ops = ASSISTANT_SETTINGS as Readonly<Record<string, { access: string }>>;
@@ -35,7 +35,9 @@ describe('the whombat:expert skill', () => {
       for (const name of named(text)) {
         if (pages.has(name)) continue;
         if (/^[a-z]+(_[a-z0-9]+)+$/.test(name) && !tools.has(name)) wrong.push(`${file}: tool ${name}`);
-        if (/^[a-z][A-Za-z]*(\.[a-z][A-Za-z]*)+$/.test(name) && (ops[name]?.access ?? 'none') === 'none')
+        // A setting it names is one the assistant can read or change; the person's own ones it names by page.
+        const access = ops[name]?.access ?? 'none';
+        if (/^[a-z][A-Za-z]*(\.[a-z][A-Za-z]*)+$/.test(name) && (access === 'none' || access === 'never'))
           wrong.push(`${file}: setting ${name}`);
       }
     expect(wrong).toEqual([]);

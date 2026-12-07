@@ -558,6 +558,11 @@ export const GuideSettingAsk = z.object({
     .array(z.object({ id: GuideElementId, path: z.string().min(1).max(120), optional: z.boolean() }))
     .min(1)
     .max(6),
+  /**
+   * The connection the change goes to and where it was when the card was made (its sign-in target's digest): what is
+   * typed goes there only while it still is, so an address changed meanwhile sends nothing.
+   */
+  bound: z.record(ConnectionId, z.string().min(1).max(128)).optional(),
 });
 export type GuideSettingAsk = z.infer<typeof GuideSettingAsk>;
 

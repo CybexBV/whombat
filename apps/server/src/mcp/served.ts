@@ -783,8 +783,14 @@ function listedOwnTool(name: McpToolName, sel: ServedSelection): boolean {
     (!sel.finance || sel.automationStep || sel.memberAsked || sel.turn.answer)
   )
     return false;
-  // Settings are the person's to change, when they ask: never from an automation's own step (assistant-settings.md).
-  if ((SETTINGS_TOOL_NAMES as readonly string[]).includes(name) && sel.automationStep) return false;
+  // Settings are the owner's to change, when they ask: never from an automation's own step, and never in a turn a member
+  // asked for, which runs as the owner (assistant-settings.md; members-channels.md). Their notification setup names
+  // their chats, channels a member may not see among them.
+  if (
+    ([...SETTINGS_TOOL_NAMES, 'notifications_status'] as readonly string[]).includes(name) &&
+    (sel.automationStep || sel.memberAsked)
+  )
+    return false;
   // A tracker run's own tools (TA-09, TA-10): the report in its turns, the organization only in a granted one.
   if (name === 'tracker_item' && !sel.tracker?.report) return false;
   if (name === 'tracker_read' && !sel.tracker?.read) return false;
