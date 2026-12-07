@@ -102,6 +102,7 @@ import { DelegationCard } from './DelegationCard';
 import { DeviceSkillCardContainer } from './DeviceSkillCardContainer';
 import { DigestCard } from './DigestCard';
 import { FeatureRequestCardContainer } from './FeatureRequestCardContainer';
+import { FinanceQuestionSlot } from './FinanceQuestionSlot';
 import { GuideCardContainer } from './GuideCardContainer';
 import { AnswerCard, CommitsCard, PillCard } from './ListCards';
 import { LookPlanCardContainer } from './LookPlanCard';
@@ -420,6 +421,9 @@ function MessageCardBody({
       case 'thing_watch':
       case 'findmy_watch':
         return <WatchCardContainer burrow={burrow} card={card} member={member} />;
+      case 'finance_question':
+        // A question from Finance's To do with its documents and To do's own answers, for the owner (finance.md).
+        return <FinanceQuestionSlot burrow={burrow} card={card} />;
       default:
         // A card kind this client doesn't know yet: the message's own text still shows (FB-16).
         return null;

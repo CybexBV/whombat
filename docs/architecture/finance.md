@@ -4390,7 +4390,24 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   *Back to the list*; below, *Back* (the last skipped card) and *Skip*. The lists are read again after each answer
   (`reviewStep`): a card answered elsewhere leaves, a new one joins at the end. At the end “All done for now” lists what
   is left for later (`reviewLater`: skipped cards with *Go through the skipped ones*, unpaid invoices, documents to
-  arrive, documents still being read).
+  arrive, documents still being read). The walk and the Chat card below read To do through one hook (`reviewLists.ts`,
+  `questionTarget` finds a question by its key) and draw a question through one piece (`ReviewQuestion.tsx`).
+- **A question in Chat** (`finance_question` cards, `features/cards/FinanceQuestionSlot.tsx` and
+  `features/finance/ChatQuestionCard.tsx`): under the assistant's words that ask it, for the owner while Finance is on
+  (`useFinanceStatus`; anyone else, or Finance off, sees the words alone). The card, To do's pieces and Finance's words
+  load with the first one a chat shows. It reads To do as the walk does, over every business, and finds the question by
+  the card's `entry`: while To do holds it, “Finance · To do” and *Open To do* over To do's own card and answers (a
+  supplier's card, a group's card, a payment group, receipts or a supplier's invoices asking how they were paid, the
+  documents before the books, a setup fact, or a row as the walk's card), so a press saves the owner's answer as it
+  would in To do, and a row's offer for the others shows in the card. A row not on the rows read so far is read on for
+  page by page until To do ends. Under it, the documents (`card.dossierIds`, each read with `finance.dossiersGet`):
+  who from (to, for a sale), invoice number, day and amount, the first five and *Show all {n}*; a card that lists its
+  own documents (a group, receipts, a supplier's invoices, the documents before the books) shows only its own list. A
+  document opens over Chat (`Original.tsx`) with *Open in Finance* and *Close*; the To do card's own document links do
+  the same in Chat (`DossierOpenContext`), and a modified click still opens the page. Once To do no longer holds the
+  question (after it was read, not while reading), the card is a locked frame: a tick, *Answered*, and the documents,
+  still opening. While reading, a quiet line; a read that failed, one line with *Try again*; a card shown as it was
+  earlier, its documents only.
 - **Documents**: the list with a filter and search, and uploads by drag and drop, for the business the header picks.
   The list comes a page at a time with
   *Show more*; *To do* and the search are the box's, asked once typing rests, and the chips count every page. *Put
