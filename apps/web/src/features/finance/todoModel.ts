@@ -848,7 +848,8 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
           label: a.name,
           suggested: a.id === suggested?.id,
         }));
-      // For none of the businesses: its supplier's next private invoices are left alone too. Or no invoice at all.
+      // For none of the businesses: its supplier's next invoices that name none of them are left alone too. Or no
+      // invoice at all.
       const aside: TodoAction[] = [
         ...(ctx.privateOn
           ? [{ kind: 'private' as const, dossierId: d.id, ...(d.version ? { version: d.version } : {}) }]
