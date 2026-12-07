@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 7 December 2026
 
+- When Finance asks what a payment to a company was for, its cost comes first with Whombat’s guess of what it is, such
+  as hosting and domains for a domain registrar.
 - When Dusty asks you something about your books in Chat, it shows the question as a card with the invoices or
   payments it is about, each opening with one tap, and you answer with the same buttons as in Finance’s To do.
 - When Dusty asks about your invoices in Chat, it says which ones: who they’re from, what for, their dates and amounts,
