@@ -517,7 +517,9 @@ function supplierCard(
             label:
               advice === 'private'
                 ? t('finance.supplier.c.private')
-                : t('finance.supplier.use', { choice: supplierChoiceName(advice, business?.officialFiler, t) }),
+                : t('finance.supplier.use', {
+                    choice: supplierChoiceName(advice, business?.officialFiler, t),
+                  }),
             answer: {
               kind: 'supplier',
               counterpartyId: card.counterpartyId,
@@ -1138,7 +1140,8 @@ export function itemCard(
     // box) the document's page on the web, which explains it, has it.
     const privateAt = d.version;
     const bought = d.kind !== 'sales_invoice' && d.kind !== 'sales_credit_note';
-    const privateNote = privateAt && bought && d.counterpartyName?.trim() ? t('finance.which.privateNote') : null;
+    const privateNote =
+      privateAt && bought && d.counterpartyName?.trim() ? t('finance.which.privateNote') : null;
     return {
       ...base,
       kind: 'which_business',

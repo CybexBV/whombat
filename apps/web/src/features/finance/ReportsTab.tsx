@@ -384,7 +384,9 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
             <PlainSelect
               label={t('fin.rep.period')}
               value={period}
-              onChange={(next) => onSearch({ ...search, period: next, account: undefined, vatYear: undefined })}
+              onChange={(next) =>
+                onSearch({ ...search, period: next, account: undefined, vatYear: undefined })
+              }
               options={
                 choices.some((c) => c.value === period)
                   ? choices

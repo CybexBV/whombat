@@ -234,7 +234,10 @@ export function VatReturn({
       {report.vatGuesses && !filingView.data?.readiness ? (
         <Notice>
           <span data-vat-guesses={report.vatGuesses}>
-            {fmt.tp(admin.officialFiler === 'whombat' ? 'fin.vatGuessesOwn' : 'fin.vatGuesses', report.vatGuesses)}
+            {fmt.tp(
+              admin.officialFiler === 'whombat' ? 'fin.vatGuessesOwn' : 'fin.vatGuesses',
+              report.vatGuesses,
+            )}
           </span>
         </Notice>
       ) : null}

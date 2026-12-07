@@ -153,7 +153,10 @@ describe('a To do row', () => {
     );
     expect(sale.actions.at(-2)).toEqual({ kind: 'private', dossierId: 'fds_1' });
     // Nor does an invoice whose supplier wasn't read: there is no supplier to leave alone.
-    const unread = todoRow({ ...ask, dossier: { ...dossier, counterpartyName: null } }, { ...ctx, privateOn: true });
+    const unread = todoRow(
+      { ...ask, dossier: { ...dossier, counterpartyName: null } },
+      { ...ctx, privateOn: true },
+    );
     expect(unread.actions.at(-2)).toEqual({ kind: 'private', dossierId: 'fds_1' });
   });
 

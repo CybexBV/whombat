@@ -100,7 +100,13 @@ import type { FinanceSearch } from './search';
 import { useSettled } from './settled';
 import { supplierHintLine } from './supplierHintModel';
 import { WhatGetsBooked } from './WhatGetsBooked';
-import { businessesOn, buyerPointers, likelyChoice, privateMarksSupplier, reasonLines } from './whichBusinessModel';
+import {
+  businessesOn,
+  buyerPointers,
+  likelyChoice,
+  privateMarksSupplier,
+  reasonLines,
+} from './whichBusinessModel';
 
 const f = api.finance;
 

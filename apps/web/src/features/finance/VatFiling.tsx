@@ -185,12 +185,11 @@ function NotFiled({
           <p className={fin.shadow} data-vat-accountant-items={view.accountantItems}>
             <Icon icon={Info} size={16} />
             <span>
-              {fmt.tp(admin.officialFiler === 'whombat' ? 'fin.vf.forYou' : 'fin.vf.forAccountant', view.accountantItems)}{' '}
-              <TabLink
-                tab="reports"
-                search={accountantListOf(admin.id, view.period)}
-                className={fin.linkish}
-              >
+              {fmt.tp(
+                admin.officialFiler === 'whombat' ? 'fin.vf.forYou' : 'fin.vf.forAccountant',
+                view.accountantItems,
+              )}{' '}
+              <TabLink tab="reports" search={accountantListOf(admin.id, view.period)} className={fin.linkish}>
                 {t('fin.vf.forAccountantOpen')}
               </TabLink>
             </span>

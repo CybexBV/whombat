@@ -67,7 +67,12 @@ export interface FinanceSearch {
  * the list doesn't read it as the fiscal year of the same number.
  */
 export function accountantListOf(admin: string, period: string): FinanceSearch {
-  return { admin, report: 'accountant', period, ...(/^\d{4}$/.test(period) ? { vatYear: true as const } : {}) };
+  return {
+    admin,
+    report: 'accountant',
+    period,
+    ...(/^\d{4}$/.test(period) ? { vatYear: true as const } : {}),
+  };
 }
 
 /** A business's id or `staging`, as `?admin=` takes it. */

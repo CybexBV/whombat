@@ -231,7 +231,9 @@ describe('An owner who keeps the books', () => {
       };
       // The Overview's footer.
       let app = open(`/finance?admin=${HOLD}`, own).app;
-      await waitFor(() => expect(document.querySelector('[data-overview-shadow]')?.textContent).toMatch(words));
+      await waitFor(() =>
+        expect(document.querySelector('[data-overview-shadow]')?.textContent).toMatch(words),
+      );
       app.unmount();
       // A supplier card's choice left to sort out, as a payment of that business names it, and what it does.
       app = open('/finance/todo', own).app;

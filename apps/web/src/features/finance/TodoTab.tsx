@@ -304,7 +304,13 @@ function SupplierCardsSlot({ burrow, admins, search, first, fmt, folds }: TodoCa
       folds={folds}
       fmt={fmt}
       lead={
-        <SupplierSuggestions burrow={burrow} cards={cards} businessOf={businessOf} filerOf={filerOf} fmt={fmt} />
+        <SupplierSuggestions
+          burrow={burrow}
+          cards={cards}
+          businessOf={businessOf}
+          filerOf={filerOf}
+          fmt={fmt}
+        />
       }
       render={(shown) =>
         shown.map((card) => (

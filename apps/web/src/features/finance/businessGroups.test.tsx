@@ -211,7 +211,9 @@ describe('the document’s business card', () => {
     open('/finance/documents/fds_fxenergy', { answer });
     await user.click(await screen.findByRole('button', { name: 'Choose another' }));
     let ask = await askCard();
-    let choice = within(ask).getByRole('radio', { name: /Private, not for a business/ }).closest('label');
+    let choice = within(ask)
+      .getByRole('radio', { name: /Private, not for a business/ })
+      .closest('label');
     expect(choice?.querySelector('[data-private-leaves]')).not.toBeNull();
     expect(choice?.querySelector('[data-private-later]')).not.toBeNull();
     cleanup();
@@ -219,7 +221,9 @@ describe('the document’s business card', () => {
     open('/finance/documents/fds_fxenergy', { answer });
     await user.click(await screen.findByRole('button', { name: 'Choose another' }));
     ask = await askCard();
-    choice = within(ask).getByRole('radio', { name: /Private, not for a business/ }).closest('label');
+    choice = within(ask)
+      .getByRole('radio', { name: /Private, not for a business/ })
+      .closest('label');
     expect(choice?.querySelector('[data-private-leaves]')).not.toBeNull();
     expect(choice?.querySelector('[data-private-later]')).toBeNull();
   });

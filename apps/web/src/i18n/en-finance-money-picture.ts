@@ -189,5 +189,6 @@ export const EN_FINANCE_MONEY_PICTURE = {
   'fin.vf.previewSummary':
     'Once you mark it filed, Whombat suggests the booking of the VAT you pay or get back, on {day}.',
   // The Overview's footer where the owner files every business shown from these books.
-  'fin.ov.shadowOwn': 'Whombat keeps these books for you. It sends nothing to your bank, the tax office or anyone else.',
+  'fin.ov.shadowOwn':
+    'Whombat keeps these books for you. It sends nothing to your bank, the tax office or anyone else.',
 } as const;

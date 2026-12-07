@@ -77,7 +77,8 @@ export function Overview({
   const summaries = status.administrations.filter((s) => !only || s.id === only);
   const figuresOf = new Map((overview.data?.businesses ?? []).map((b) => [b.administrationId, b]));
   // Where the owner files every business shown from these books, there is no accountant's to keep them next to.
-  const ownBooks = summaries.length > 0 && summaries.every((s) => byId.get(s.id)?.officialFiler === 'whombat');
+  const ownBooks =
+    summaries.length > 0 && summaries.every((s) => byId.get(s.id)?.officialFiler === 'whombat');
   return (
     <div className={fin.body} data-finance-overview="">
       {figures && counts ? <WaitBar counts={counts} search={only ? { admin: only } : {}} fmt={fmt} /> : null}

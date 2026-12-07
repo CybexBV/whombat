@@ -23,7 +23,7 @@ import type {
   SupplierChoiceKey,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { fitsSupplierAccount, suspenseAnswerFor, supplierAccountOpen } from '@whombat/core/finance';
+import { fitsSupplierAccount, supplierAccountOpen, suspenseAnswerFor } from '@whombat/core/finance';
 import {
   FINANCE_DOCUMENT_GUESSES_MINOR,
   FINANCE_SUPPLIER_CHOICE_MINOR,

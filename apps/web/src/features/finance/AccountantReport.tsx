@@ -406,7 +406,10 @@ export function AccountantReport({
           {report.vatGuesses ? (
             <Notice>
               <span data-acct-vat-guesses={report.vatGuesses}>
-                {fmt.tp(admin.officialFiler === 'whombat' ? 'fin.vatGuessesOwn' : 'fin.vatGuesses', report.vatGuesses)}
+                {fmt.tp(
+                  admin.officialFiler === 'whombat' ? 'fin.vatGuessesOwn' : 'fin.vatGuesses',
+                  report.vatGuesses,
+                )}
               </span>
             </Notice>
           ) : null}
