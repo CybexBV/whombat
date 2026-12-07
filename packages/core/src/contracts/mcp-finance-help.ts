@@ -30,7 +30,7 @@ import { FINANCE_ANSWERS_MAX } from '../finance/answer-batch.js';
 import { AttachmentId, MessageId } from '../ids.js';
 import { commitOutcome } from './errors.js';
 import { FinanceSameSupplierAnswer } from './finance-same-supplier.js';
-import { FinanceBusinessGroupBy } from './finance-which-business.js';
+import { FinanceBusinessGroupBy, FinanceBusinessReasons } from './finance-which-business.js';
 import type { McpTool } from './mcp.js';
 
 /** How amounts travel and how to say them (as Finance's other tools). */
@@ -40,6 +40,12 @@ const NO_MEMORY = 'Finance’s figures, names and numbers never go into memory n
 /** How to talk about the books to someone who is no bookkeeper. */
 const PLAIN =
   'Talk like a colleague in one to three short sentences, in plain words: no account numbers, ids, codes or bookkeeping words (say “category”, not “ledger account”; “to sort out with your accountant”, not “suspense”).';
+/**
+ * How to ask about To do: the owner sees no document in Chat, so a question names what it is about, and a reply button
+ * answers one question only (a button that answered three at once left the owner unable to say which was which).
+ */
+const ONE_QUESTION =
+  'ask about one thing at a time and say what it is about: who the documents are from, what for, how many, their dates and amounts, and why Whombat thinks so (“9 bills sent to you at home: 5 from an energy company and 4 from an internet provider, all paid from your own account. Are they private?”), never only a count or a name. Show each question about documents or payments as its own card with finance_show_question, so the owner sees them and answers with a tap. Reply buttons (REPLIES:) each answer one question, never several.';
 
 /* finance_money_summary -------------------------------------------------------------------------------------------- */
 
@@ -79,6 +85,14 @@ export type FinanceTodoDigestInput = z.infer<typeof FinanceTodoDigestInput>;
 export const FINANCE_DIGEST_GROUPS_MAX = 30;
 /** The most bank lines a payment group lists by id. */
 export const FINANCE_DIGEST_GROUP_LINES_MAX = 60;
+/** The most documents a “Which business?” group names; `waiting` counts them all. */
+export const FINANCE_DIGEST_GROUP_DOCUMENTS_MAX = 8;
+/** The most suppliers a “Which business?” group names, with how many of its documents each sent. */
+export const FINANCE_DIGEST_GROUP_SUPPLIERS_MAX = 10;
+/** The most invoices a supplier card names. */
+export const FINANCE_DIGEST_CARD_SAMPLES_MAX = 5;
+/** The longest `about`: a few words of what a document is for. */
+export const FINANCE_DIGEST_ABOUT_MAX = 80;
 
 const Name = z.string().max(200);
 const Count = z.number().int().min(0);
@@ -139,6 +153,32 @@ export const FinanceDigestDocument = z.object({
 });
 export type FinanceDigestDocument = z.infer<typeof FinanceDigestDocument>;
 
+/**
+ * A few words of what a document is for, as Finance read them on it (the first of its lines' descriptions that says
+ * something), so a question can say what the owner is asked about; null when nothing was read.
+ */
+const About = z.string().max(FINANCE_DIGEST_ABOUT_MAX).nullable();
+const InvoiceNumber = z.string().max(80).nullable();
+
+/** A document of a “Which business?” group, as the digest names it. */
+export const FinanceDigestGroupDocument = FinanceDigestDocument.extend({
+  invoiceNumber: InvoiceNumber,
+  /** The business whose account paid it, when To do knows its one payment; null when unknown. Evidence only. */
+  paidFrom: FinanceAdministrationId.nullable(),
+  about: About.optional(),
+});
+export type FinanceDigestGroupDocument = z.infer<typeof FinanceDigestGroupDocument>;
+
+/** One of a supplier card's invoices, as the digest names it. */
+export const FinanceDigestCardSample = z.object({
+  dossierId: FinanceDossierId,
+  date: FinanceDate.nullable(),
+  total: MinorAmount.nullable(),
+  currency: CurrencyCode.nullable(),
+  invoiceNumber: InvoiceNumber,
+});
+export type FinanceDigestCardSample = z.infer<typeof FinanceDigestCardSample>;
+
 export const FinanceTodoDigestOutput = z.object({
   /** How many items wait in each of To do's sections (and documents still being read). */
   counts: FinanceTodoCounts,
@@ -169,6 +209,13 @@ export const FinanceTodoDigestOutput = z.object({
           ownBooks: z.literal(true).optional(),
           /** Null once a choice is made: the card no longer asks. */
           card: Card,
+          /** A few of its invoices, the newest, oldest first. */
+          samples: z.array(FinanceDigestCardSample).max(FINANCE_DIGEST_CARD_SAMPLES_MAX).optional(),
+          /** The first and last day of its invoices. */
+          first: FinanceDate.optional(),
+          last: FinanceDate.optional(),
+          /** What its invoices are for, as Finance read them (the newest that says). */
+          about: About.optional(),
         }),
       )
       .max(FINANCE_DIGEST_GROUPS_MAX),
@@ -184,6 +231,18 @@ export const FinanceTodoDigestOutput = z.object({
           name: Name.nullable(),
           waiting: z.number().int().min(1),
           card: Card,
+          /** Its first documents, oldest first. */
+          documents: z.array(FinanceDigestGroupDocument).max(FINANCE_DIGEST_GROUP_DOCUMENTS_MAX).optional(),
+          /** Who its documents are from, each with how many, most first. */
+          suppliers: z
+            .array(z.object({ name: Name.nullable(), count: z.number().int().min(1) }))
+            .max(FINANCE_DIGEST_GROUP_SUPPLIERS_MAX)
+            .optional(),
+          /**
+           * Whombat's reasons, as To do shows them: for each, the business it speaks for (null: private), what it rests
+           * on and how many documents; and the answer they point to.
+           */
+          why: FinanceBusinessReasons.optional(),
         }),
       )
       .max(FINANCE_DIGEST_GROUPS_MAX),
@@ -193,6 +252,8 @@ export const FinanceTodoDigestOutput = z.object({
           /** The business the evidence leans to: a hint only. */
           leansTo: FinanceAdministrationId.nullable(),
           card: Card,
+          invoiceNumber: InvoiceNumber.optional(),
+          about: About.optional(),
         }),
       )
       .max(FINANCE_DIGEST_GROUPS_MAX),
@@ -410,14 +471,14 @@ export const FINANCE_HELP_MCP_TOOLS = {
   finance_todo_digest: read({
     name: 'finance_todo_digest',
     title: 'What waits in To do',
-    description: `What waits for the owner in To do, by kind, with counts and a few examples each: ready to book, payments asking what they were for (grouped by who was paid, with every payment's id), suppliers whose invoices need one choice, documents asking which business, receipts asking how they were paid, what is missing to finish the books, and the next VAT returns. A supplier card with ownBooks is a business whose owner keeps the books: there for_accountant is “decide later”, never an accountant. Read it before going through To do with the owner, then ask about one group at a time in words they use (“23 card payments at petrol stations and supermarkets: is Shell the company car and Albert Heijn private?”) and save what they answer with finance_propose_answers. Show a question about documents or payments as its card with finance_show_question. ${PLAIN} ${MONEY} ${NO_MEMORY}`,
+    description: `What waits for the owner in To do, by kind, with counts and examples: ready to book, payments asking what they were for (grouped by who was paid, with every payment's id), suppliers whose invoices need one choice (with a few invoices and what they are for), documents asking which business (each group with its first documents, who they are from and Whombat's reasons), receipts asking how they were paid, what is missing to finish the books, and the next VAT returns. A supplier card with ownBooks is a business whose owner keeps the books: there for_accountant is “decide later”, never an accountant. Read it before going through To do with the owner, then ${ONE_QUESTION} Save what they answer with finance_propose_answers. ${PLAIN} ${MONEY} ${NO_MEMORY}`,
     input: FinanceTodoDigestInput,
     output: FinanceTodoDigestOutput,
   }),
   finance_propose_answers: write({
     name: 'finance_propose_answers',
     title: 'Save the owner’s answers to To do’s questions',
-    description: `Saves To do's answers the owner just gave you in their own message, as their own taps in To do would: a payment's answer (a quick answer, or a cost category with receipt_lost or no_receipt_kind and its accountCode), a supplier's category, a document's or a group's business (or private), how a receipt was paid (own_money, cash, later), or *Later* for a setup question. Only what the owner said or agreed to in the message you answer now, never your own guess: ask first, then save what they answer. No card: their message is their yes, so never ask them to confirm again. Ask about documents or payments with finance_show_question instead: its buttons save the owner's tap themselves. Each item once; up to 200. Each runs the owner's own command with its checks: one that changed meanwhile is left as it was and named in refused. A refused call saves nothing and names each answer that can't be saved and why: fix or drop those and call again. Remembering an answer for new payments, booking, and anything else stay the owner's own in Finance. Then say in one short sentence what you saved (none of its ids or counts of calls) and ask your next few questions in the same message.`,
+    description: `Saves To do's answers the owner just gave you in their own message, as their own taps in To do would: a payment's answer (a quick answer, or a cost category with receipt_lost or no_receipt_kind and its accountCode), a supplier's category, a document's or a group's business (or private), how a receipt was paid (own_money, cash, later), or *Later* for a setup question. Only what the owner said or agreed to in the message you answer now, never your own guess: ask first, then save what they answer. No card: their message is their yes, so never ask them to confirm again. Ask about documents or payments with finance_show_question instead: its buttons save the owner's tap themselves. Each item once; up to 200. Each runs the owner's own command with its checks: one that changed meanwhile is left as it was and named in refused. A refused call saves nothing and names each answer that can't be saved and why: fix or drop those and call again. Remembering an answer for new payments, booking, and anything else stay the owner's own in Finance. Then say in one short sentence what you saved (none of its ids or counts of calls) and ask your next question in the same message, naming what it is about as finance_todo_digest says.`,
     input: FinanceProposeAnswersInput,
     output: commitOutcome({ answers: FinanceAnswersDone }),
   }),

@@ -11,7 +11,7 @@ export const NL_FINANCE_ASSISTANT = {
   'fin.assist.line': 'Een paar tegelijk, in je Chat. Wat je antwoordt, wordt meteen bewaard.',
   'fin.assist.button': 'Vraag {agent} om hulp',
   'fin.assist.first':
-    'Wil je met me door Te doen in Financiën gaan? Vraag me steeds een paar dingen tegelijk.',
+    'Wil je met me door Te doen in Financiën gaan? Laat me bij elke vraag zien waar die over gaat.',
   'fin.assist.failed': 'Dat lukte niet. Probeer het nog eens.',
   'fin.chatq.eyebrow': 'Financiën · Te doen',
   'fin.chatq.answered': 'Beantwoord',

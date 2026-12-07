@@ -155,6 +155,7 @@ export function GuideCardView({ card, onAct, web }: GuideCardViewProps) {
       // biome-ignore lint/suspicious/noArrayIndexKey: a card's blocks are positional and never reorder
       key={`${block.type}-${i}`}
       block={block}
+      guide={card.guide}
       locked={locked}
       chosen={view.chosen}
       act={act}
@@ -218,6 +219,7 @@ export function GuideCardView({ card, onAct, web }: GuideCardViewProps) {
 
 function GuideBlockView({
   block,
+  guide,
   locked,
   chosen,
   act,
@@ -227,6 +229,7 @@ function GuideBlockView({
   connectOAuth,
 }: {
   block: GuideBlock;
+  guide: GuideCard['guide'];
   locked: boolean;
   chosen: readonly string[];
   act: (input: GuideActInput) => Promise<GuideActOutcome>;
@@ -239,7 +242,16 @@ function GuideBlockView({
 }) {
   switch (block.type) {
     case 'choices':
-      return <ChoicesBlock block={block} locked={locked} chosen={chosen} act={act} busy={busy} />;
+      return (
+        <ChoicesBlock
+          block={block}
+          lightThumb={guide === 'picnic'}
+          locked={locked}
+          chosen={chosen}
+          act={act}
+          busy={busy}
+        />
+      );
     case 'actions':
       return locked ? null : (
         <ActionsBlock block={block} act={act} busy={busy} web={web} connectOAuth={connectOAuth} />
@@ -281,12 +293,14 @@ function OptionIcon({ icon }: { icon: GuideIcon | null }) {
 
 function ChoicesBlock({
   block,
+  lightThumb = false,
   locked,
   chosen,
   act,
   busy,
 }: {
   block: GuideChoicesBlock;
+  lightThumb?: boolean;
   locked: boolean;
   chosen: readonly string[];
   act: (input: GuideActInput) => Promise<GuideActOutcome>;
@@ -310,6 +324,7 @@ function ChoicesBlock({
         <OptionTile
           key={option.id}
           option={option}
+          lightThumb={lightThumb}
           multi={multi}
           locked={locked}
           selected={selected.includes(option.id)}
@@ -344,6 +359,7 @@ function ChoicesBlock({
 
 function OptionTile({
   option,
+  lightThumb = false,
   multi,
   locked,
   selected,
@@ -351,6 +367,7 @@ function OptionTile({
   onPress,
 }: {
   option: GuideOption;
+  lightThumb?: boolean;
   multi: boolean;
   locked: boolean;
   selected: boolean;
@@ -373,6 +390,7 @@ function OptionTile({
           radius={10}
           letterSize={18}
           fit="contain"
+          lightSurface={lightThumb}
         />
       ) : (
         <OptionIcon icon={option.icon} />

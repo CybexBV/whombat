@@ -250,7 +250,14 @@ function ChoicesBlock({ burrow, block, card, open, busy, onAct }: BlockProps & {
               data-multi={multi || undefined}
               data-selected={chosen || undefined}
             >
-              <OptionFace burrow={burrow} option={o} multi={multi} locked selected={chosen} />
+              <OptionFace
+                burrow={burrow}
+                option={o}
+                lightThumb={card.guide === 'picnic'}
+                multi={multi}
+                locked
+                selected={chosen}
+              />
               {chosen ? <span className={styles.srOnly}> (your choice)</span> : null}
             </li>
           );
@@ -293,6 +300,7 @@ function ChoicesBlock({ burrow, block, card, open, busy, onAct }: BlockProps & {
               <OptionFace
                 burrow={burrow}
                 option={o}
+                lightThumb={card.guide === 'picnic'}
                 multi={multi}
                 locked={false}
                 selected={selected}
@@ -331,6 +339,7 @@ function ChoicesBlock({ burrow, block, card, open, busy, onAct }: BlockProps & {
 function OptionFace({
   burrow,
   option,
+  lightThumb = false,
   multi,
   locked,
   selected,
@@ -338,6 +347,7 @@ function OptionFace({
 }: {
   burrow: string;
   option: GuideChoicesBlock['options'][number];
+  lightThumb?: boolean;
   multi: boolean;
   locked: boolean;
   selected: boolean;
@@ -346,7 +356,10 @@ function OptionFace({
   return (
     <>
       {option.image ? (
-        <span className={guide.optionThumb}>
+        <span
+          className={cx(guide.optionThumb, lightThumb && guide.optionThumbLight)}
+          data-theme={lightThumb ? 'light' : undefined}
+        >
           <Picture
             burrow={burrow}
             thing={option.image.thing}

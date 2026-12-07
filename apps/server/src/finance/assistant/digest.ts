@@ -2,14 +2,20 @@
  * `finance_todo_digest` (docs/architecture/finance.md, “The assistant”): what waits in To do, by kind, as counts with a
  * few examples, so the assistant can say “23 card payments at petrol stations and supermarkets wait” and ask about one
  * group at a time. Read from To do itself (`../todo.ts`), as the owner's newest app reads it, so the assistant and the
- * screen never disagree on what waits. Reads only.
+ * screen never disagree on what waits. A question about documents names them: a “Which business?” group comes with its
+ * first documents, who they are from and Whombat's reasons, a supplier card with a few invoices and what they are for,
+ * as the owner sees none of them in Chat. Reads only.
  */
 import type {
+  FinanceBusinessGroup,
+  FinanceDigestCardSample,
   FinanceDigestDocument,
+  FinanceDigestGroupDocument,
   FinanceDigestPayment,
   FinanceDigestPaymentGroup,
   FinanceDossierSummary,
   FinancePaymentGroup,
+  FinanceSupplierCard,
   FinanceSureAnswer,
   FinanceTodoDigestInput,
   FinanceTodoDigestOutput,
@@ -17,7 +23,14 @@ import type {
   FinanceTodoList,
   QuestionReason,
 } from '@whombat/core';
-import { FINANCE_DIGEST_GROUP_LINES_MAX, FINANCE_DIGEST_GROUPS_MAX } from '@whombat/core';
+import {
+  FINANCE_DIGEST_ABOUT_MAX,
+  FINANCE_DIGEST_CARD_SAMPLES_MAX,
+  FINANCE_DIGEST_GROUP_DOCUMENTS_MAX,
+  FINANCE_DIGEST_GROUP_LINES_MAX,
+  FINANCE_DIGEST_GROUP_SUPPLIERS_MAX,
+  FINANCE_DIGEST_GROUPS_MAX,
+} from '@whombat/core';
 import {
   groupEntryKey,
   invoiceGroupEntryKey,
@@ -30,8 +43,9 @@ import {
   suspenseAnswerFor,
 } from '@whombat/core/finance';
 import { SESSION_PROTOCOL } from '@whombat/protocol/session';
-import { eq } from 'drizzle-orm';
-import { financeAdministrations } from '../../db/schema/index';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import type { Db } from '../../db/client';
+import { financeAdministrations, financeDossiers } from '../../db/schema/index';
 import type { Services } from '../../services';
 import { financeTodo } from '../todo';
 
@@ -222,6 +236,146 @@ export function fromPaymentGroup(g: FinancePaymentGroup): FinanceDigestPaymentGr
   };
 }
 
+/* The documents a question is about ------------------------------------------------------------------------------ */
+
+/** What Finance read on a document: its invoice's facts, and the descriptions of its first lines. */
+export interface DossierRead {
+  date: string | null;
+  total: number | null;
+  currency: string | null;
+  invoiceNumber: string | null;
+  lines: readonly unknown[];
+}
+
+/** How many of a document's lines `about` looks at: the first that says something is usually what it is for. */
+const ABOUT_LINES = 3;
+
+/** A few words of what a document is for: the first of its lines' descriptions that says something, at most 80. */
+export function aboutOf(lines: readonly unknown[]): string | null {
+  for (const line of lines) {
+    if (typeof line !== 'string') continue;
+    const words = line.replace(/\s+/g, ' ').trim();
+    if (!/[\p{L}\p{N}]/u.test(words)) continue;
+    return words.length <= FINANCE_DIGEST_ABOUT_MAX
+      ? words
+      : `${words.slice(0, FINANCE_DIGEST_ABOUT_MAX - 1).trimEnd()}…`;
+  }
+  return null;
+}
+
+/** A total as stored (minor units as a JSON number), or null when it isn't one. */
+function minorAmount(value: string | null): number | null {
+  if (value === null || !/^-?\d+$/.test(value)) return null;
+  const n = Number(value);
+  return Number.isSafeInteger(n) ? n : null;
+}
+
+/**
+ * What Finance read on these documents, in one query: only the few facts a question names, never a whole document's
+ * fields, so the read stays small however long the invoices are.
+ */
+export async function dossierReads(
+  db: Pick<Db, 'select'>,
+  burrowId: string,
+  ids: readonly string[],
+): Promise<Map<string, DossierRead>> {
+  if (ids.length === 0) return new Map();
+  const f = financeDossiers.fields;
+  const rows = await db
+    .select({
+      id: financeDossiers.id,
+      date: sql<string | null>`${f}->>'issueDate'`,
+      total: sql<string | null>`coalesce(${f}->>'totalGross', ${f}->>'amountDue')`,
+      currency: sql<string | null>`${f}->>'currency'`,
+      invoiceNumber: sql<string | null>`${f}->>'invoiceNumber'`,
+      lines: sql<
+        unknown[] | null
+      >`jsonb_path_query_array(${f}, ${`$.lines[0 to ${ABOUT_LINES - 1}].description`}::jsonpath)`,
+    })
+    .from(financeDossiers)
+    .where(and(eq(financeDossiers.burrowId, burrowId), inArray(financeDossiers.id, [...new Set(ids)])));
+  return new Map(
+    rows.map((r) => [
+      r.id,
+      {
+        date: r.date && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : null,
+        total: minorAmount(r.total),
+        currency: r.currency && /^[A-Z]{3}$/.test(r.currency) ? r.currency : null,
+        invoiceNumber: r.invoiceNumber?.slice(0, 80) || null,
+        lines: Array.isArray(r.lines) ? r.lines : [],
+      },
+    ]),
+  );
+}
+
+/** The documents of a group the digest names: its first ones, as To do lists them (oldest first). */
+export const groupDocumentIds = (g: FinanceBusinessGroup) =>
+  g.dossiers.slice(0, FINANCE_DIGEST_GROUP_DOCUMENTS_MAX).map((d) => d.id);
+
+/** The invoices of a supplier card the digest names: its newest ones, oldest first. */
+export const cardSampleIds = (c: FinanceSupplierCard) =>
+  (c.dossiers ?? []).slice(-FINANCE_DIGEST_CARD_SAMPLES_MAX).map((d) => d.id);
+
+/** Who a group's documents are from, each name with how many, most first (then by name). */
+export function suppliersOf(g: FinanceBusinessGroup): { name: string | null; count: number }[] {
+  const counts = new Map<string | null, number>();
+  for (const d of g.dossiers) counts.set(d.supplierName, (counts.get(d.supplierName) ?? 0) + 1);
+  return [...counts]
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count || (a.name ?? '\uffff').localeCompare(b.name ?? '\uffff'))
+    .slice(0, FINANCE_DIGEST_GROUP_SUPPLIERS_MAX);
+}
+
+/** A “Which business?” group as the digest names it: its first documents, who they are from and Whombat's reasons. */
+export function digestGroup(
+  g: FinanceBusinessGroup,
+  reads: ReadonlyMap<string, DossierRead>,
+): FinanceTodoDigestOutput['whichBusiness']['groups'][number] {
+  const documents = g.dossiers.slice(0, FINANCE_DIGEST_GROUP_DOCUMENTS_MAX).map(
+    (d): FinanceDigestGroupDocument => ({
+      dossierId: d.id,
+      // A document in a group waits for its business: it is in none yet.
+      administrationId: null,
+      party: d.supplierName,
+      date: d.issueDate,
+      total: d.totalGross,
+      currency: d.currency,
+      invoiceNumber: d.invoiceNumber,
+      paidFrom: d.paidFromAdministrationId,
+      about: aboutOf(reads.get(d.id)?.lines ?? []),
+    }),
+  );
+  return {
+    by: g.by,
+    key: g.key,
+    name: g.name,
+    waiting: g.waiting,
+    documents,
+    suppliers: suppliersOf(g),
+    ...(g.why ? { why: g.why } : {}),
+    card: groupEntryKey(g),
+  };
+}
+
+/** A supplier card's invoices as the digest names them, and what they are for (the newest that says). */
+export function cardDocuments(
+  c: FinanceSupplierCard,
+  reads: ReadonlyMap<string, DossierRead>,
+): { samples: FinanceDigestCardSample[]; first: string; last: string; about: string | null } {
+  const samples = cardSampleIds(c).flatMap((id): FinanceDigestCardSample[] => {
+    const read = reads.get(id);
+    if (!read) return [];
+    const { date, total, currency, invoiceNumber } = read;
+    return [{ dossierId: id, date, total, currency, invoiceNumber }];
+  });
+  let about: string | null = null;
+  for (const s of [...samples].reverse()) {
+    about = aboutOf(reads.get(s.dossierId)?.lines ?? []);
+    if (about) break;
+  }
+  return { samples, first: c.firstDay, last: c.lastDay, about };
+}
+
 /** What waits in To do, by kind, for the assistant. */
 export async function todoDigest(
   r: TodoReader,
@@ -260,8 +414,17 @@ export async function todoDigest(
     })),
   ];
   const which = items.filter(whichBusinessItem);
-  const groups = first.businessGroups ?? [];
+  const allGroups = first.businessGroups ?? [];
+  const groups = allGroups.slice(0, FINANCE_DIGEST_GROUPS_MAX);
   const cards = first.supplierCards ?? [];
+  const shownCards = cards.slice(0, FINANCE_DIGEST_GROUPS_MAX);
+  const singles = which.slice(0, FINANCE_DIGEST_GROUPS_MAX);
+  // Only the documents the digest names are read: at most 8 per group, 5 per card and one per single question.
+  const reads = await dossierReads(r.services.db, r.burrowId, [
+    ...groups.flatMap(groupDocumentIds),
+    ...shownCards.flatMap(cardSampleIds),
+    ...singles.flatMap((item) => (item.dossier ? [item.dossier.id] : [])),
+  ]);
   const reasons = new Map<QuestionReason | 'other', number>();
   for (const item of look.items) {
     const reason = item.question?.reason ?? 'other';
@@ -281,7 +444,7 @@ export async function todoDigest(
     },
     suppliers: {
       waiting: cards.filter((c) => c.chosen === null).length,
-      cards: cards.slice(0, FINANCE_DIGEST_GROUPS_MAX).map((c) => ({
+      cards: shownCards.map((c) => ({
         administrationId: c.administrationId,
         counterpartyId: c.counterpartyId,
         name: c.name,
@@ -290,23 +453,23 @@ export async function todoDigest(
         suggested: c.suggested,
         choices: [...c.options.map((o) => o.choice), 'other' as const],
         ...(ownBooks.has(c.administrationId) ? { ownBooks: true as const } : {}),
+        ...cardDocuments(c, reads),
         card: c.chosen === null ? supplierEntryKey(c) : null,
       })),
     },
     whichBusiness: {
-      waiting: which.length + groups.reduce((n, g) => n + g.waiting, 0),
-      groups: groups.slice(0, FINANCE_DIGEST_GROUPS_MAX).map((g) => ({
-        by: g.by,
-        key: g.key,
-        name: g.name,
-        waiting: g.waiting,
-        card: groupEntryKey(g),
-      })),
-      documents: which.slice(0, FINANCE_DIGEST_GROUPS_MAX).map((item) => ({
-        ...documentOf(item.dossier as FinanceDossierSummary),
-        leansTo: item.suggestedAdministrationId,
-        card: item.key,
-      })),
+      waiting: which.length + allGroups.reduce((n, g) => n + g.waiting, 0),
+      groups: groups.map((g) => digestGroup(g, reads)),
+      documents: singles.map((item) => {
+        const d = item.dossier as FinanceDossierSummary;
+        return {
+          ...documentOf(d),
+          leansTo: item.suggestedAdministrationId,
+          invoiceNumber: d.invoiceNumber,
+          about: aboutOf(reads.get(d.id)?.lines ?? []),
+          card: item.key,
+        };
+      }),
     },
     receipts: {
       waiting: receipts.length + itemGroups.reduce((n, g) => n + g.asks.length, 0),

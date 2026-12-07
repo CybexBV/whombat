@@ -46,6 +46,8 @@ export interface ImageRefPayload {
   p: string;
   w?: 0;
   l?: 1;
+  /** White-background square compositing version marker (busts pre-white client caches). */
+  b?: 'w';
   e: number;
 }
 
@@ -56,6 +58,7 @@ const Payload = z
     p: z.string().min(1).max(IMAGE_PATH_MAX),
     w: z.literal(0).optional(),
     l: z.literal(1).optional(),
+    b: z.literal('w').optional(),
     e: z.number().int().positive(),
   })
   .strict();
@@ -127,6 +130,7 @@ export function imageRef(
     p: path,
     ...(snapshot ? { w: 0 as const } : {}),
     ...(large && !snapshot ? { l: 1 as const } : {}),
+    ...(source === 'p' ? { b: 'w' as const } : {}),
     e: refExpiry(ctx.now, snapshot),
   });
 }
