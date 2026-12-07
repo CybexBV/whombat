@@ -81,8 +81,8 @@ books and never pays, files or writes anywhere else.
 - Reports: Profit and loss, VAT return, Open invoices, Balances, All bookings, With your accountant, For your
   accountant (with the year-end checklist and the period package).
 - Settings → Finance (owner only): the switch, the businesses and their form, accounts, bank accounts, Bank link (only where
-  linking a bank is open on this Whombat), Mail (“Add a mailbox”), Months, deadlines per business, and “Reading photos and scans with AI”. It has no page id
-  for `settings_open`: say where it is in words.
+  linking a bank is open on this Whombat), Mail (“Add a mailbox”), Months, deadlines per business, and “Reading photos and scans with AI”. `settings_open`
+  `finance` opens it.
 - A mail folder whose mailbox needs signing in again is fixed under Settings → Connections (`connections`).
 
 ## When something seems wrong
