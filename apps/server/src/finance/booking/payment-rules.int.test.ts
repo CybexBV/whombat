@@ -15,6 +15,7 @@
  *   allows them, and an older app never sees their origin, on a draft or on the accountant's list.
  * Needs Postgres: bank lines, drafts, entries, reversals and the write lock run against real rows and the pipeline.
  */
+import { FINANCE_SAME_WAY_MAX } from '@whombat/core';
 import { addDays } from '@whombat/core/finance';
 import { FINANCE_PAYMENT_RULES_MINOR } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
@@ -206,6 +207,32 @@ describe('payment groups', () => {
     expect(
       rowOf((await apiCall('finance.todo', { query: { administrationId: adminId } }, MINOR - 1)).items, b),
     ).not.toHaveProperty('paymentHint');
+  });
+
+  it('counts only the payments its answer reaches; one past the bound keeps its own row', async () => {
+    const { adminId, pay } = await business('Bound Biz');
+    const ids: string[] = [];
+    for (let i = 0; i <= FINANCE_SAME_WAY_MAX; i++) ids.push(await pay(-100 - i, addDays('2026-01-01', i)));
+    const [oldest, ...listed] = ids as [string, ...string[]];
+
+    const todo = await apiCall('finance.todo', { query: { administrationId: adminId, limit: 100 } }, MINOR);
+    const [group] = todo.paymentGroups;
+    expect(group.lines.map((l: { id: string }) => l.id)).toEqual(listed);
+    // The card's count, total and days are those of the payments it lists, which its one answer sends.
+    expect(group).toMatchObject({
+      waiting: FINANCE_SAME_WAY_MAX,
+      total: listed.reduce((sum, _, i) => sum - 101 - i, 0),
+      from: '2026-01-02',
+    });
+    expect(rowOf(todo.items, oldest)).toBeDefined();
+    for (const id of listed.slice(0, 5)) expect(rowOf(todo.items, id)).toBeUndefined();
+    // The group is one choice, the oldest a row of its own.
+    const older = await apiCall(
+      'finance.todo',
+      { query: { administrationId: adminId, limit: 1 } },
+      MINOR - 1,
+    );
+    expect(todo.counts.choice).toBe(older.counts.choice - FINANCE_SAME_WAY_MAX + 1);
   });
 });
 

@@ -70,7 +70,7 @@ export const FinancePaymentGroup = z.object({
   name: z.string().max(200).nullable(),
   direction: PaymentDirection,
   currency: CurrencyCode,
-  /** How many wait in all: more than `lines` holds past the bound. */
+  /** How many it holds (`lines`): its one answer reaches each; older ones past the bound wait as rows of their own. */
   waiting: Count,
   /** Their amounts summed, signed as the bank wrote them. */
   total: MinorAmount,
@@ -78,7 +78,7 @@ export const FinancePaymentGroup = z.object({
   to: FinanceDate,
   /** The newest of them: the answers are read from it, and it is answered first. */
   line: FinanceBankLine,
-  /** Oldest first, at most `FINANCE_SAME_WAY_MAX`. */
+  /** Oldest first, the newest `FINANCE_SAME_WAY_MAX` at most. */
   lines: z.array(FinancePaymentGroupLine).min(1).max(FINANCE_SAME_WAY_MAX),
   /** What Whombat knows of the party: its last answer, a rule's, whether it sends invoices. */
   hint: FinancePaymentHint,

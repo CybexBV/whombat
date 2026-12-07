@@ -23,8 +23,10 @@ import {
   type FinanceSameWayRefusal,
 } from '@whombat/core';
 import {
+  type GroupableLine,
   invoiceAsksOn,
   isTaxOfficeLine,
+  type PaymentGroupOf,
   paymentGroupKey,
   paymentGroups,
   ruleAnswerAllowed,
@@ -215,10 +217,9 @@ export async function todoPayments(
     return sender !== null && waitsForInvoice(r.bookingDate, today);
   });
   const waitIds = new Set(waits.map((r) => r.id));
-  const groups = paymentGroups(free.filter((r) => !waitIds.has(r.id)).map(withRow)).slice(
-    0,
-    FINANCE_PAYMENT_GROUPS_MAX,
-  );
+  const groups = paymentGroups(free.filter((r) => !waitIds.has(r.id)).map(withRow))
+    .slice(0, FINANCE_PAYMENT_GROUPS_MAX)
+    .map(reachable);
   const newest = groups.map((g) => g.lines[g.lines.length - 1]?.row as BankLineRow);
   const hints = await paymentHints(db, burrowId, newest, facts);
   const standIn = new Set([...waitIds, ...groups.flatMap((g) => g.lines.map((l) => l.id))]);
@@ -245,6 +246,16 @@ export async function todoPayments(
 
 const withRow = (row: BankLineRow) => ({ ...groupable(row), row });
 
+/**
+ * A group as its one answer reaches it: its newest `FINANCE_SAME_WAY_MAX` payments, their count, total and days. Older
+ * ones stay rows of their own, so every waiting payment has somewhere to be answered, once.
+ */
+function reachable<L extends GroupableLine>(g: PaymentGroupOf<L>): PaymentGroupOf<L> {
+  if (g.lines.length <= FINANCE_SAME_WAY_MAX) return g;
+  const lines = g.lines.slice(-FINANCE_SAME_WAY_MAX);
+  return { ...g, lines, total: lines.reduce((sum, l) => sum + l.amount, 0) };
+}
+
 function toPaymentGroup(
   g: ReturnType<typeof paymentGroups<ReturnType<typeof withRow>>>[number],
   hints: ReadonlyMap<string, FinancePaymentGroup['hint']>,
@@ -266,7 +277,7 @@ function toPaymentGroup(
       canAnswer: true,
       paidByOtherAnswer: false,
     }),
-    lines: g.lines.slice(-FINANCE_SAME_WAY_MAX).map((l) => ({
+    lines: g.lines.map((l) => ({
       id: l.id,
       bookingDate: l.bookingDate,
       amount: l.amount,
