@@ -1,19 +1,30 @@
 /**
  * Fixture-only showcase (`whombat:fixture-finance-ready-counts`): Voorbeeld Holding has payments set aside for its
  * accountant and documents still asking “Which business?”, so *Complete up to* and *Ready for your accountant* show how
- * they name them. Off by default.
+ * they name them. `own` makes its owner keep the books (*Me*), so the payments wait until they decide. Off by default.
  */
 import type { FinanceCompleteUpTo, FinancePeriodReadiness } from '@whombat/core';
-import { HOLD } from './financeFixtureWorld';
+import { HOLD, type World } from './financeFixtureWorld';
 
 const SWITCH = 'whombat:fixture-finance-ready-counts';
 
-function on(): boolean {
+function mode(): string | null {
   try {
-    return typeof localStorage !== 'undefined' && localStorage.getItem(SWITCH) === '1';
+    return typeof localStorage !== 'undefined' ? localStorage.getItem(SWITCH) : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+function on(): boolean {
+  const m = mode();
+  return m === '1' || m === 'own';
+}
+
+/** Voorbeeld Holding's owner keeps its books, when the switch says `own`. */
+export function applyReadyCountsFiler(world: World): void {
+  if (mode() !== 'own') return;
+  for (const a of world.admins) if (a.id === HOLD) a.officialFiler = 'whombat';
 }
 
 /** The checklist with two payments set aside and three documents asking which business, when the switch is on. */
