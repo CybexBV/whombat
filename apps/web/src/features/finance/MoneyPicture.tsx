@@ -197,8 +197,11 @@ function SpendableSub({
   // bills). One way to add statements, at the end, serves an old balance too.
   const left = combined.notCounted;
   const accounts = combined.accountsNotCounted;
+  // Statements are asked for only where an account lacks them: a business without a bank account, or with only
+  // foreign ones, has none to add.
+  const leftWithout = left.filter((b) => b.bankStatus === 'no_statements');
   // Straight to the one business left out, unless the link also serves accounts of the businesses counted.
-  const onlyLeft = left.length === 1 && accounts === 0 ? left[0] : undefined;
+  const onlyLeft = leftWithout.length === 1 && accounts === 0 ? leftWithout[0] : undefined;
   const addSearch = onlyLeft ? { admin: onlyLeft.administrationId, kind: 'camt053' as const } : importSearch;
   const add = (
     <TabLink tab="import" search={addSearch} className={fin.linkish}>
@@ -222,7 +225,7 @@ function SpendableSub({
       {accounts > 0 ? (
         <span className={cx(css.sub, css.subWarn)} data-money-accounts-not-counted={accounts}>
           {fmt.tp('fin.mp.accountsNotCounted', accounts)}
-          {left.length === 0 ? <> · {add}</> : null}
+          {leftWithout.length === 0 ? <> · {add}</> : null}
         </span>
       ) : null}
       {left.length > 0 ? (
@@ -230,7 +233,8 @@ function SpendableSub({
           className={cx(css.sub, css.subWarn)}
           data-money-not-counted={left.map((b) => b.administrationId).join(' ')}
         >
-          {t('fin.mp.notCounted', { names: left.map((b) => b.name ?? '').join(', ') })} · {add}
+          {t('fin.mp.notCounted', { names: left.map((b) => b.name ?? '').join(', ') })}
+          {leftWithout.length > 0 ? <> · {add}</> : null}
         </span>
       ) : null}
     </>
@@ -319,23 +323,24 @@ function caveatLine(
 function WhyBreakdown({ combined, fmt }: { combined: CombinedMoneyPicture; fmt: FinanceFormat }) {
   const { t } = fmt;
   const cur = combined.currency;
-  // The sum is of the businesses whose bank is known; with none, it shows what would come off.
+  // The sum is of the businesses whose bank is known, and only they are described beside it (a business left out only
+  // by why it is); with none, it shows what would come off.
   const parts = combined.spendable !== null ? combined.spendableFrom : combined;
   const partsOf = combined.spendable !== null ? combined.spendableFrom.businesses : combined.businesses;
   const minus = (cents: number) => (cents === 0 ? fmt.money(0, cur) : `−${fmt.money(cents, cur)}`);
   const notes: { key: string; kind?: MoneyCaveat['kind']; text: string; warn: boolean }[] = [];
 
-  if (combined.vatRefund > 0) {
+  if (parts.vatRefund > 0) {
     notes.push({
       key: 'vat-refund',
-      text: t('fin.mp.vatRefundNote', { amount: fmt.money(combined.vatRefund, cur) }),
+      text: t('fin.mp.vatRefundNote', { amount: fmt.money(parts.vatRefund, cur) }),
       warn: false,
     });
   }
-  if (combined.billsLater > 0) {
+  if (parts.billsLater > 0) {
     notes.push({
       key: 'bills-later',
-      text: t('fin.mp.whyBillsLater', { amount: fmt.money(combined.billsLater, cur) }),
+      text: t('fin.mp.whyBillsLater', { amount: fmt.money(parts.billsLater, cur) }),
       warn: false,
     });
   }
@@ -364,7 +369,7 @@ function WhyBreakdown({ combined, fmt }: { combined: CombinedMoneyPicture; fmt: 
       warn: false,
     });
   }
-  combined.caveats.forEach((c, idx) => {
+  parts.caveats.forEach((c, idx) => {
     const line = caveatLine(c, cur, fmt);
     if (line) notes.push({ key: `cav-${idx}`, kind: c.kind, ...line });
   });
@@ -415,7 +420,7 @@ function WhyBreakdown({ combined, fmt }: { combined: CombinedMoneyPicture; fmt: 
       <ul className={css.notes}>
         <li>{t('fin.mp.whyNeverCounted')}</li>
         {notes.map((n) => (
-          <li key={n.key} className={n.warn ? css.noteWarn : undefined} data-money-why-note={n.kind}>
+          <li key={n.key} className={n.warn ? css.noteWarn : undefined} data-money-why-note={n.kind ?? n.key}>
             {n.text}
           </li>
         ))}

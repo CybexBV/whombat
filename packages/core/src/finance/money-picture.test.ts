@@ -385,6 +385,69 @@ describe('combinedMoneyPicture', () => {
     expect(neither.notCounted).toHaveLength(1);
   });
 
+  it('describes only the businesses in Yours to spend: a left-out business’s refund, later bills and waits stay out', () => {
+    const hold = businessMoneyPicture(
+      baseFigures({
+        administrationId: HOLD,
+        setAside: { amount: 0, vat: 0, vatRefund: 5_000, assessments: [] },
+      }),
+      { today: '2026-12-06', name: 'Holding' },
+    );
+    // No statements yet, with a VAT refund, bills due after 30 days and payments still to explain.
+    const trade = businessMoneyPicture(
+      baseFigures({
+        administrationId: TRADE,
+        bank: { amount: 0, at: null, accounts: 1, unexplained: null, withoutStatements: 1 },
+        setAside: { amount: 0, vat: 0, vatRefund: 21_400, assessments: [] },
+        payable: { amount: 400_000, invoices: 3, counterparties: 1 },
+        payableDueSoon: { amount: 100_000, invoices: 1, counterparties: 1 },
+        result: { ...baseFigures().result, waitingPayments: 2 },
+      }),
+      { today: '2026-12-06', name: 'Trading' },
+    );
+    const combined = combinedMoneyPicture([hold, trade]);
+    expect(combined.vatRefund).toBe(26_400);
+    expect(combined.billsLater).toBe(60_000 + 300_000);
+    // Only Holding's refund and later bills describe the sum.
+    expect(combined.spendableFrom.vatRefund).toBe(5_000);
+    expect(combined.spendableFrom.billsLater).toBe(60_000);
+    // Trading is named as left out, without its own waits.
+    const kinds = combined.spendableFrom.caveats.map((c) => `${c.businessName}:${c.kind}`);
+    expect(kinds).toContain('Trading:no_statements');
+    expect(kinds).not.toContain('Trading:waiting_payments');
+  });
+
+  it('says there is no euro balance when one business has no bank account and the other only foreign ones', () => {
+    const noBank = businessMoneyPicture(baseFigures({ administrationId: HOLD, bank: null }), {
+      today: '2026-12-06',
+      name: 'Holding',
+    });
+    const foreign = businessMoneyPicture(
+      baseFigures({
+        administrationId: TRADE,
+        bank: {
+          amount: 0,
+          at: null,
+          accounts: 0,
+          unexplained: null,
+          withoutStatements: 0,
+          otherCurrencies: [
+            { currency: 'USD', amount: 125_000, at: '2026-12-01', accounts: 1, withoutStatements: 0 },
+          ],
+        },
+      }),
+      { today: '2026-12-06', name: 'Trading' },
+    );
+    expect(noBank.bankStatus).toBe('no_bank');
+    const combined = combinedMoneyPicture([noBank, foreign]);
+    expect(combined.spendable).toBeNull();
+    expect(combined.foreignOnly).toBe(true);
+    expect(combined.noBankAccounts).toBe(false);
+    // Neither has an account to add statements for: no business asks for them.
+    expect(combinedMoneyPicture([noBank]).foreignOnly).toBe(false);
+    expect(combinedMoneyPicture([noBank]).noBankAccounts).toBe(true);
+  });
+
   it('counts the accounts left out of the bank balance for missing statements', () => {
     const hold = businessMoneyPicture(
       baseFigures({
