@@ -31,6 +31,8 @@ import {
   financeRouteDossierOffering,
   financeSameSupplier,
   readsSameSupplier,
+  sameSupplierDoneFor,
+  sameSupplierFor,
 } from '../documents/same-supplier';
 import { supplierHintOn } from '../documents/supplier-hint';
 import { dossierForMinor, dossierWithoutSupplyDate, toFinanceDossier } from '../documents/views';
@@ -93,7 +95,9 @@ async function answerForBusiness<S extends z.ZodType>(
     made.sameSupplier = answered.sameSupplier;
     return answered.dossier;
   });
-  return made.sameSupplier ? { ...answer, sameSupplier: made.sameSupplier } : answer;
+  return made.sameSupplier
+    ? { ...answer, sameSupplier: sameSupplierFor(made.sameSupplier, ctx.protocolMinor) }
+    : answer;
 }
 
 /**
@@ -261,8 +265,11 @@ export const financeDocumentRoutes: RouteDef[] = [
       : dossierChange(ctx.protocolMinor, () => commitAs(ctx, financeActOnDossier, input));
   }),
 
-  financeRoute(F.dossiersSameSupplier, (ctx) =>
-    commitAs(ctx, financeSameSupplier, { dossierId: ctx.params.dossierId, ...ctx.body }),
+  financeRoute(F.dossiersSameSupplier, async (ctx) =>
+    sameSupplierDoneFor(
+      await commitAs(ctx, financeSameSupplier, { dossierId: ctx.params.dossierId, ...ctx.body }),
+      ctx.protocolMinor,
+    ),
   ),
 
   financeRoute(F.dossiersAnswerGroup, (ctx) => commitAs(ctx, financeAnswerGroup, ctx.body)),

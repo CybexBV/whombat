@@ -6,7 +6,9 @@
  * already, answered before, filled in by the assistant or naming another business stay as they are; one placed since
  * the offer is left alone and one arrived since waits for its own yes; a yes to an invoice whose answer or supplier
  * changed since is refused; past the bound the answer says how many are left; an older app and a sale hear of none. A
- * yes after the answer was taken back (set aside, a copy, another's choice, read as a sale) is refused too. Needs
+ * yes after the answer was taken back (set aside, a copy, another's choice, read as a sale) is refused too. From minor
+ * 108 the offer carries each invoice's version and the yes sends them back: one read again since is left as it is and
+ * offered again as it is now. Needs
  * Postgres: what waits is dossiers and questions read together under the write lock, and each answer goes through the
  * commit pipeline.
  */
@@ -18,7 +20,7 @@ import {
   newId,
 } from '@whombat/core';
 import { emptyInvoiceFields } from '@whombat/core/finance';
-import { FINANCE_SAME_SUPPLIER_MINOR } from '@whombat/protocol/session';
+import { FINANCE_DOCUMENT_GUESSES_MINOR, FINANCE_SAME_SUPPLIER_MINOR } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { financeCounterparties, financeDossiers, financeQuestions } from '../../db/schema/index';
@@ -374,6 +376,58 @@ describe('the same answer for a supplier’s other invoices', () => {
     expect(done).toMatchObject({ done: 2, left: 1, next: { dossierIds: [late], waiting: 1 } });
     for (const id of listed) expect((await dossier(id)).adminId).toBe(trading);
     expect((await dossier(late)).adminId).toBeNull();
+  });
+
+  it('leaves an invoice read again since the offer as it is, and offers it again as it is now', async () => {
+    const supplier = await party('Voorbeeld Boekhandel B.V.');
+    const first = await seed(supplier);
+    const kept = await seed(supplier);
+    const readAgain = await seed(supplier);
+    const newer = FINANCE_DOCUMENT_GUESSES_MINOR;
+    const answered = await apiCall(
+      'finance.dossiersAct',
+      { params: { dossierId: first }, body: { action: 'private', expectedVersion: (await dossier(first)).version } },
+      newer,
+    );
+    const offer = answered.sameSupplier as FinanceSameSupplier;
+    expect(offer.dossierIds).toEqual([kept, readAgain]);
+    expect(offer.versions).toEqual([(await dossier(kept)).version, (await dossier(readAgain)).version]);
+
+    // On the web one is read again while the offer waits: still from this supplier, still asking, naming no business.
+    await db()
+      .update(financeDossiers)
+      .set({ version: (await dossier(readAgain)).version + 1 })
+      .where(eq(financeDossiers.id, readAgain));
+    const done = await apiCall<FinanceSameSupplierDone>(
+      'finance.dossiersSameSupplier',
+      {
+        params: { dossierId: first },
+        body: {
+          counterpartyId: offer.counterpartyId,
+          answer: offer.answer,
+          dossierIds: offer.dossierIds,
+          versions: offer.versions,
+        },
+      },
+      newer,
+    );
+    // The one as shown is set aside; the one read again stays and is offered again at the version it has now.
+    expect(done).toMatchObject({
+      done: 1,
+      left: 1,
+      next: { dossierIds: [readAgain], versions: [(await dossier(readAgain)).version] },
+    });
+    expect((await dossier(kept)).privateAt).not.toBeNull();
+    expect(await dossier(readAgain)).toMatchObject({ privateAt: null, setAsideAt: null, adminId: null });
+
+    // An app from before the versions hears of none, in the offer or in what is left.
+    const older = await route(readAgain, holding, newer - 1);
+    expect(older).not.toHaveProperty('sameSupplier.versions');
+    const last = await seed(supplier);
+    const another = await seed(supplier);
+    const olderOffer = (await route(last, trading, newer - 1)).sameSupplier as FinanceSameSupplier;
+    expect(olderOffer.dossierIds).toEqual([another]);
+    expect(olderOffer).not.toHaveProperty('versions');
   });
 
   it('refuses a yes when the answered invoice’s answer or supplier changed since the offer', async () => {

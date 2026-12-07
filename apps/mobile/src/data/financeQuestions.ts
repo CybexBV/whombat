@@ -1358,13 +1358,18 @@ export function sameWayCard(offer: FinanceSameWay, locale?: string | null): Ques
   };
 }
 
-/** The offer after “Which business?” for something bought: the supplier's other documents that still wait for it. */
+/**
+ * The offer after “Which business?” for something bought: the supplier's other documents that still wait for it. Its yes
+ * sends back the version of each document the box listed; *Private* only with them (a box from minor 108), so a
+ * document read again since the offer is never set aside unseen.
+ */
 export function sameSupplierCard(
   dossierId: string,
   offer: FinanceSameSupplier,
   locale?: string | null,
 ): QuestionCard | null {
   if (!offer.dossierIds.length) return null;
+  if (offer.answer.to === 'private' && !offer.versions) return null;
   const { t, tp } = mobileTranslator(locale);
   const n = offer.dossierIds.length;
   return {
@@ -1385,7 +1390,12 @@ export function sameSupplierCard(
         answer: {
           kind: 'same_supplier',
           dossierId,
-          body: { counterpartyId: offer.counterpartyId, answer: offer.answer, dossierIds: offer.dossierIds },
+          body: {
+            counterpartyId: offer.counterpartyId,
+            answer: offer.answer,
+            dossierIds: offer.dossierIds,
+            ...(offer.versions ? { versions: offer.versions } : {}),
+          },
         },
         main: true,
       },

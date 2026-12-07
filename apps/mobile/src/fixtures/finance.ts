@@ -993,6 +993,7 @@ export function createFinancePhoneFixtures(options: { now: () => Date }): Financ
                     name: 'Voorbeeld Telecom B.V.',
                     answer,
                     dossierIds: ['fds_demotelecom2'],
+                    versions: [1],
                     waiting: 1,
                   },
                 }
