@@ -478,6 +478,7 @@ export function addConnectionText(locale?: string) {
     all: t('connections.addConnectionText.all'),
     connected: t('connections.addConnectionText.connected'),
     setUp: t('connections.addConnectionText.setUp'),
+    beta: t('connections.addConnectionText.beta'),
     footer: t('connections.addConnectionText.footer'),
     connect: t('connections.addConnectionText.connect'),
     mcp: t('connections.addConnectionText.mcp'),
@@ -506,6 +507,8 @@ export interface AvailableRow {
   note: string | null;
   /** “Connected” (ok) when you have a connection of it, else “Set up” when it must be set up first, else null. */
   tag: { text: string; tone: Tone } | null;
+  /** Marked Beta in the catalog (unofficial API or early integration). */
+  beta: boolean;
   logo: ConnectionLogoKind;
   webPath: string;
   /** Its Connect {Name} or its own screen (AP-2902); null when the phone has none. */
@@ -589,13 +592,14 @@ export function addConnectionRows(
         description: entry.description,
         note,
         tag,
+        beta: Boolean(entry.beta),
         logo: connectionLogo(entry.id, entry.name),
         webPath: connectionsWebPath(slug, entry.id),
         // Find My without a Mac opens Add a server; you add the Mac there first.
         opens: address === 'needs_mac' && !has.has(entry.id) ? { screen: 'AddServer' } : entryOpens(entry.id),
         // The description's own full stop goes: the parts are joined with “. ”.
         accessibilityLabel: [
-          tag ? `${entry.name}, ${tag.text}` : entry.name,
+          [entry.name, entry.beta ? text.beta : null, tag?.text ?? null].filter(Boolean).join(', '),
           entry.description.replace(/\.$/, ''),
           note,
         ]

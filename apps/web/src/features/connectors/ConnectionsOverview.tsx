@@ -203,6 +203,8 @@ export interface CatalogTile {
   note: string | null;
   /** It opens Add a server instead of its page (Find My without a Mac). */
   addServer?: boolean;
+  /** Marked Beta in the catalog (unofficial API or early integration). */
+  beta?: boolean;
 }
 
 /**
@@ -752,6 +754,11 @@ function PickTile({ tile }: { tile: Tile }) {
         <span className={c.pickText}>
           <span className={c.pickName}>
             <span className={c.pickTitle}>{name}</span>
+            {tile.beta ? (
+              <Tag tone="warn" className={c.pickTag}>
+                {t('connections.beta')}
+              </Tag>
+            ) : null}
             {tile.connected ? (
               <Tag tone="ok" className={c.pickTag}>
                 {t('connections.connected')}

@@ -1,5 +1,7 @@
 /** The server adapters by catalog id (docs/decisions/connections-catalog.md CX-34): which typed tools run where. */
 
+import { PICNIC_ADAPTER } from '../../picnic/adapter';
+import { PICNIC_CALL_WORDS } from '../../picnic/words';
 import { EVCS_ADAPTER, VICTRON_ADAPTER } from '../../victron/adapter';
 import { EVCS_CALL_WORDS, VICTRON_CALL_WORDS } from '../../victron/words';
 import { DROPBOX_FILES } from './files-dropbox';
@@ -14,6 +16,7 @@ import { UPTIME_ADAPTER } from './uptime';
 const ADAPTERS: Readonly<Record<string, Adapter>> = {
   dropbox: DROPBOX_FILES,
   nextcloud: NEXTCLOUD_FILES,
+  picnic: PICNIC_ADAPTER,
   ps5: PS5_ADAPTER,
   todoist: TODOIST_TASKS,
   victron: VICTRON_ADAPTER,
@@ -70,6 +73,7 @@ export function callWordsFor(catalogId: string): CallWords | null {
   return callWords.get(catalogId) ?? null;
 }
 
+registerCallWords('picnic', PICNIC_CALL_WORDS);
 registerCallWords('ps5', PS5_CALL_WORDS);
 registerCallWords('victron', VICTRON_CALL_WORDS);
 registerCallWords('victron_evcs', EVCS_CALL_WORDS);

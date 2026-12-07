@@ -91,7 +91,7 @@ import {
   submitLabel,
   waitsHere,
 } from '../data/connectForm';
-import { connectionLogo, connectionsWebPath } from '../data/connections';
+import { addConnectionText, connectionLogo, connectionsWebPath } from '../data/connections';
 import { useAgentWords } from '../data/useAgent';
 import { useWebUrl } from '../data/useWebUrl';
 import { useI18n, useMobileT } from '../i18n';
@@ -109,6 +109,7 @@ import { BackBar, Screen } from '../ui/headers';
 import { KeyboardAvoidingView } from '../ui/keyboard';
 import { Button, ErrorState, SkeletonRows } from '../ui/primitives';
 import { RadioCards } from '../ui/radioCards';
+import { StatusPill } from '../ui/StatusPill';
 import { AppSetup } from './connect/AppSetup';
 import {
   Busy,
@@ -264,17 +265,36 @@ export function ConnectScreen({ route, navigation }: Props) {
 function Header({ entry }: { entry: CatalogEntry }) {
   const { rawLocale } = useI18n();
   const connectScreenTextHere = connectScreenText(rawLocale);
+  const betaText = addConnectionText(rawLocale).beta;
 
   const theme = useTheme();
   return (
     <View style={{ gap: 6 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <ConnectionLogo logo={connectionLogo(entry.id, entry.name)} />
-        <Title>{connectScreenTextHere.title(entry.name)}</Title>
+        <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          <Title>{connectScreenTextHere.title(entry.name)}</Title>
+          {entry.beta ? <StatusPill text={betaText} tone="warn" /> : null}
+        </View>
       </View>
       <Text size={14} lh={1.45} color={theme.colors.ink2}>
         {entry.description}
       </Text>
+      {entry.beta && entry.betaNote ? (
+        <View
+          style={{
+            padding: 12,
+            borderRadius: 12,
+            borderWidth: 1,
+            borderColor: theme.colors.line,
+            backgroundColor: theme.colors.sf,
+          }}
+        >
+          <Text size={13} lh={1.45} color={theme.colors.ink2}>
+            {entry.betaNote}
+          </Text>
+        </View>
+      ) : null}
       {entry.docsUrl ? (
         <TextLink
           label={connectScreenTextHere.documentation}

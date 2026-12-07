@@ -116,11 +116,17 @@ export const UpdateConnectionBody = z
 export type UpdateConnectionBody = z.input<typeof UpdateConnectionBody>;
 
 /**
- * “Replace token” (CX-72): write-only, checked before it replaces the old one. A secret op. `code` (0.111, CT-733;
- * SG-09): a two-step code for a session sign-in with `twoStep` (“Replace the password and enter a code”); the server
- * answers `second_factor_needed` without one when the service asks.
+ * “Replace token” (CX-72) or “Sign in again” for a stored-only token created by a password provisioner: write-only,
+ * checked before it replaces the old one. A secret op. `code`: a two-step code (Synology session or Picnic SMS 2FA);
+ * `account` and `challenge`: used when re-running a password+2FA provisioner (Picnic) so the user never extracts a raw
+ * token by hand.
  */
-export const SetConnectionSecretBody = z.object({ secret: ConnectionSecret, code: TwoStepCode.optional() });
+export const SetConnectionSecretBody = z.object({
+  secret: ConnectionSecret,
+  code: TwoStepCode.optional(),
+  account: z.string().trim().max(200).optional(),
+  challenge: ConnectionChallenge.optional(),
+});
 export type SetConnectionSecretBody = z.input<typeof SetConnectionSecretBody>;
 
 /** A tool's tier on the connection (CX-72): Allowed, Asks, Off. Clears its “New” mark. */

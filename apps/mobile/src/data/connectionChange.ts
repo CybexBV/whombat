@@ -75,6 +75,8 @@ export interface SignInView {
         help: string;
         steps: readonly CatalogStep[];
         needs: boolean;
+        account?: { label: string; placeholder: string; help: string; fixed?: string } | null;
+        secondFactor?: 'never' | 'optional' | 'asked';
       }
     /** `primary`: something waits on it (an agent's ask for more, below). */
     | { kind: 'reconnect'; label: string; primary: boolean }
@@ -114,6 +116,8 @@ export function signInView(
         help: code.words.help,
         steps: code.words.steps,
         needs: code.needs,
+        account: code.account,
+        secondFactor: code.secondFactor,
       },
       again: null,
     };
@@ -209,8 +213,10 @@ export function removeAsk(
 /** The secret's own problem before it is sent (a code with spaces only is none). */
 export function replaceProblem(view: SignInView, secret: string, locale?: string): string | null {
   const { t } = mobileTranslator(locale);
-  if (view.action?.kind === 'code')
-    return secret.trim() ? null : t('data.connectionChange.needed', { label: view.action.secretLabel });
+  if (view.action?.kind === 'code') {
+    const ok = view.action.account ? Boolean(secret) : Boolean(secret.trim());
+    return ok ? null : t('data.connectionChange.needed', { label: view.action.secretLabel });
+  }
   if (secret) return null;
   return t('data.connectionChange.needed', {
     label: view.action?.kind === 'replace' ? view.action.secretLabel : t('data.connectionChange.theToken'),

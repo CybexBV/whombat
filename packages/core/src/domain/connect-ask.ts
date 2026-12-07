@@ -56,6 +56,7 @@ export const CONNECT_MANAGE_FIRST: readonly string[] = [
   'qbittorrent',
   'nzbhydra',
   'todoist',
+  'picnic',
   't3code',
 ];
 

@@ -1,6 +1,8 @@
 import { Link } from '@tanstack/react-router';
 import type { CatalogEntry } from '@whombat/core/domain';
 import type { ReactNode } from 'react';
+import { Tag } from '../../components/Tag';
+import { useWebI18n } from '../../i18n/provider';
 import { ExternalLink } from './CatalogParts';
 import { ProviderLogo } from './ConnectionsOverview';
 import c from './Connectors.module.css';
@@ -29,6 +31,7 @@ export function CatalogHeader({
   aside?: ReactNode;
 }) {
   const home = useConnectionsBack();
+  const { t } = useWebI18n();
   return (
     <>
       <Link
@@ -41,7 +44,14 @@ export function CatalogHeader({
       <div className={c.providerHead}>
         <ProviderLogo provider={entry.id} size={48} />
         <span className={c.main}>
-          <h2 className={c.providerTitle}>{title ?? entry.name}</h2>
+          <span className={c.providerTitleRow}>
+            <h2 className={c.providerTitle}>{title ?? entry.name}</h2>
+            {entry.beta ? (
+              <Tag tone="warn" className={c.pickTag}>
+                {t('connections.beta')}
+              </Tag>
+            ) : null}
+          </span>
           <span className={c.meta}>
             {line ?? entry.description}
             {entry.docsUrl && line === undefined ? (

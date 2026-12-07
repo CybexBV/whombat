@@ -1393,6 +1393,7 @@ export const NL = {
   'connections.onYourNetwork': 'Op je netwerk',
   'connections.connected': 'Verbonden',
   'connections.setUp': 'Instellen',
+  'connections.beta': 'Bèta',
   'connections.yourAccount': 'JE ACCOUNT',
   'connections.accountsOff': 'Accounts koppelen staat uit op deze Whombat.',
   'connections.usedByAutomations': 'Gebruikt door automatiseringen',

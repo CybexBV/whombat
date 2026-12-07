@@ -18,7 +18,6 @@ import {
   choiceSavedText,
   choiceSettings,
   codeProblem,
-  codeSignInOf,
   connectFormText,
   connectionWords,
   connectProblem,
@@ -26,6 +25,7 @@ import {
   guidedSteps,
   reconnectServiceLoginBody,
   setSecretBody,
+  signInAgainOf,
   signInAgainText,
   usedByAgents,
   usedByVaultSync,
@@ -43,7 +43,7 @@ import { api } from '@whombat/core/contracts';
 import type { OnePasswordDisconnectChoice } from '@whombat/core/vault';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, View } from 'react-native';
-import { elsewhereWay, opensItself, type PendingLogin } from '../../data/connectForm';
+import { elsewhereWay, keptChallenge, opensItself, type PendingLogin } from '../../data/connectForm';
 import {
   connectionChangeText,
   raisedNote,
@@ -443,9 +443,12 @@ export function SignInBlock({
   const startService = useConnectionWrite(api.connections.startServiceLogin, slug);
   const disconnect = useConnectionWrite(api.connections.disconnect, slug);
   const [replacing, setReplacing] = useState(false);
+  const [account, setAccount] = useState(() => conn.detail ?? '');
+  const [accountError, setAccountError] = useState<string | null>(null);
   const [secret, setSecretValue] = useState('');
-  /** A session's two-step code (SG-09): asked by the service (its words), typed, refused. */
+  /** A session's or provisioner's two-step code (SG-09, Picnic SMS): asked by the service (its words), typed, refused. */
   const [codeAsked, setCodeAsked] = useState<string | null>(null);
+  const [challenge, setChallenge] = useState<string | null>(null);
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -455,9 +458,11 @@ export function SignInBlock({
   const [vaultEntries, setVaultEntries] = useState<OnePasswordDisconnectChoice>('keep');
   const view = signInView(entry, conn, true, agent.Name, rawLocale);
   const method = catalogSignIn(entry, conn.signIn);
-  // Made with a code (T3 Code's pairing code): a refusal is in that sign-in's words.
+  // Made with a code or stored-only account sign-in (T3 Code, Picnic): a refusal is in that sign-in's words.
   const withCode = view.action?.kind === 'code';
-  const tried = (withCode ? codeSignInOf(entry) : method) ?? undefined;
+  const codeAccount = view.action?.kind === 'code' ? (view.action.account ?? null) : null;
+  const asksAccount = Boolean(codeAccount && !codeAccount.fixed);
+  const tried = (withCode ? signInAgainOf(entry) : method) ?? undefined;
   const showPending = useRef(false);
   const busy =
     setSecret.isPending ||
@@ -492,25 +497,44 @@ export function SignInBlock({
 
   function stopReplacing() {
     setReplacing(false);
+    setAccount(conn.detail ?? '');
+    setAccountError(null);
     setSecretValue('');
     setCodeAsked(null);
+    setChallenge(null);
     setCode('');
     setCodeError(null);
     setProblem(null);
   }
 
   async function replace() {
+    if (asksAccount && codeAccount && !account.trim()) {
+      return setAccountError(tMobile('data.connectionChange.needed', { label: codeAccount.label }));
+    }
     const refused = replaceProblem(view, secret, rawLocale);
     if (refused) return setProblem(refused);
     const codeRefused = codeProblem(code, codeAsked !== null, rawLocale);
     if (codeRefused) return setCodeError(codeRefused);
+    setAccountError(null);
     setProblem(null);
     setCodeError(null);
+    const acceptsCode = view.action?.kind === 'code' && view.action.secondFactor !== 'never';
     try {
       const result = await setSecret.mutateAsync({
         params: { burrow: slug, connectionId: conn.id },
-        // A code is sent as typed but for spaces around it; the server signs in with it again.
-        body: setSecretBody(method, withCode ? secret.trim() : secret, code),
+        // A code is sent as typed but for spaces around it; an account password stays verbatim; the server signs in again.
+        body: setSecretBody(
+          method,
+          withCode && !codeAccount ? secret.trim() : secret,
+          code,
+          codeAccount || acceptsCode
+            ? {
+                account: codeAccount ? (codeAccount.fixed ?? account) : null,
+                challenge,
+                acceptsCode,
+              }
+            : undefined,
+        ),
       });
       if (result.status === 'ok') {
         stopReplacing();
@@ -519,9 +543,18 @@ export function SignInBlock({
     } catch (err) {
       // A session's password keeps the server's words for a refusal (AP-3805).
       const p = connectProblem(err, undefined, tried, rawLocale);
-      // The service asks for its two-step code (Synology, SG-09): the password stays typed, the code goes with it next.
-      if (p.secondFactor) return setCodeAsked(p.secondFactor);
-      if (p.fields.code) return setCodeError(p.fields.code);
+      // The service asks for its two-step code (Synology, Picnic): password stays typed, code + challenge go next.
+      if (p.secondFactor) {
+        setCodeAsked(p.secondFactor);
+        setChallenge((prev) => keptChallenge(p, prev));
+        setCode('');
+        return;
+      }
+      if (p.fields.code) {
+        setChallenge((prev) => keptChallenge(p, prev));
+        return setCodeError(p.fields.code);
+      }
+      if (p.fields.account) return setAccountError(p.fields.account);
       setProblem(p.fields.secret ?? p.fields.password ?? p.message);
     } finally {
       // The secret went with the request: the mutation forgets its input too.
@@ -643,21 +676,63 @@ export function SignInBlock({
                   label={connectFormTextHere.making(view.action.secretLabel)}
                   steps={guidedSteps(entry, view.action, conn.fields)}
                 />
+                {asksAccount && codeAccount ? (
+                  <FormField
+                    label={codeAccount.label}
+                    value={account}
+                    onChangeText={(v) => {
+                      setAccount(v);
+                      setAccountError(null);
+                      setChallenge(null);
+                      setProblem(null);
+                    }}
+                    placeholder={codeAccount.placeholder}
+                    hint={codeAccount.help}
+                    error={accountError}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    keyboardType="email-address"
+                    autoFocus={!account.trim()}
+                    maxLength={256}
+                    returnKeyType="next"
+                  />
+                ) : null}
                 <FormField
                   label={view.action.secretLabel}
                   value={secret}
                   onChangeText={(v) => {
                     setSecretValue(v);
+                    setChallenge(null);
                     setProblem(null);
                   }}
                   placeholder={view.action.placeholder}
                   hint={view.action.help}
                   secret
-                  autoFocus
+                  autoFocus={(!asksAccount || Boolean(account.trim())) && codeAsked === null}
                   maxLength={1024}
                   returnKeyType="go"
                   onSubmitEditing={() => void replace()}
                 />
+                {codeAsked !== null ? (
+                  <FormField
+                    label={connectFormTextHere.code}
+                    value={code}
+                    onChangeText={(v) => {
+                      setCode(v);
+                      setCodeError(null);
+                    }}
+                    placeholder={connectFormTextHere.codePlaceholder}
+                    hint={codeAsked}
+                    error={codeError}
+                    autoFocus
+                    keyboardType="number-pad"
+                    autoComplete="one-time-code"
+                    textContentType="oneTimeCode"
+                    maxLength={12}
+                    returnKeyType="go"
+                    onSubmitEditing={() => void replace()}
+                  />
+                ) : null}
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   <Button
                     label={signInAgainTextHere.submit}
