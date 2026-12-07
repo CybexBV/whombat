@@ -12,10 +12,13 @@
  * - `reviewLater`: what is left that only a later statement or document can settle.
  * - `itemAnswerChoices`: the answers a receipt's or invoice's “How was it paid?” offers, in their order.
  * - `receiptGroupItems`: what a receipts' card's answer sends for the receipts it lists.
+ * - `invoiceGroupItems`, `invoiceGroupAnswers`, `invoiceGroupFacts`: a supplier's invoices' card: what its answer sends,
+ *   which answers it offers, and what it says of them.
  * - `supplierAdvice`: the suggestion a supplier's card starts at, which is never a guessed *Private*.
  */
 import type {
   FinanceBusinessGroup,
+  FinanceInvoiceGroup,
   FinanceItemAsk,
   FinancePaymentGroup,
   FinanceReceiptGroup,
@@ -36,7 +39,14 @@ export type TodoCountParts = Pick<FinanceTodoList, 'counts'> &
   Partial<
     Pick<
       FinanceTodoList,
-      'supplierCards' | 'businessGroups' | 'beforeStart' | 'setup' | 'bankLinks' | 'yearEnd' | 'receiptGroups'
+      | 'supplierCards'
+      | 'businessGroups'
+      | 'beforeStart'
+      | 'setup'
+      | 'bankLinks'
+      | 'yearEnd'
+      | 'receiptGroups'
+      | 'invoiceGroups'
     >
   >;
 
@@ -51,12 +61,14 @@ export interface TodoCountsOn {
   yearEnd?: boolean;
   /** Receipts asking how they were paid, one card per business (the box leaves them out of its rows). */
   receiptGroups?: boolean;
+  /** A supplier's invoices asking how they were paid, one card per supplier and business (left out of the rows too). */
+  invoiceGroups?: boolean;
 }
 
 /**
  * To do's counts as the owner sees them: the box's rows, plus each card once where the box leaves what it stands for
  * out of its rows. Choices: a supplier's card still waiting for its first choice, a “Which business?” group, a
- * receipts' card, a setup fact. Looks: the documents from before a business's books (one per business), a bank link
+ * receipts' card, a supplier's invoices' card, a setup fact. Looks: the documents from before a business's books (one per business), a bank link
  * that needs the owner, a year end still open. Other parts' cards add theirs with `extra`. The VAT return's lines add
  * nothing: they count rows already counted.
  */
@@ -75,7 +87,8 @@ export function todoCountsShown(
   const links = on.bankLinks ? (list.bankLinks?.length ?? 0) : 0;
   const yearEnd = on.yearEnd ? (list.yearEnd?.length ?? 0) : 0;
   const receipts = on.receiptGroups ? (list.receiptGroups?.length ?? 0) : 0;
-  const choice = waitingCards + groups + receipts + setup + (extra.choice ?? 0);
+  const invoices = on.invoiceGroups ? (list.invoiceGroups?.length ?? 0) : 0;
+  const choice = waitingCards + groups + receipts + invoices + setup + (extra.choice ?? 0);
   const look = beforeStart + links + yearEnd + (extra.look ?? 0);
   if (choice === 0 && look === 0) return list.counts;
   return { ...list.counts, choice: list.counts.choice + choice, look: list.counts.look + look };
@@ -118,6 +131,7 @@ export type ReviewKind =
   | 'business_group'
   | 'payment_group'
   | 'receipt_group'
+  | 'invoice_group'
   | 'before_start'
   | 'setup'
   | 'row'
@@ -144,6 +158,7 @@ const SECONDS: Record<string, number> = {
   business_group: 40,
   payment_group: 40,
   receipt_group: 30,
+  invoice_group: 30,
   before_start: 30,
   setup: 30,
   ready: 10,
@@ -178,6 +193,8 @@ export const groupEntryKey = (g: Pick<FinanceBusinessGroup, 'key'>) => `business
 export const paymentGroupEntryKey = (g: Pick<FinancePaymentGroup, 'key'>) => `payment_group:${g.key}`;
 export const receiptGroupEntryKey = (g: Pick<FinanceReceiptGroup, 'administrationId'>) =>
   `receipt_group:${g.administrationId}`;
+export const invoiceGroupEntryKey = (g: Pick<FinanceInvoiceGroup, 'administrationId' | 'counterpartyId'>) =>
+  `invoice_group:${g.administrationId}|${g.counterpartyId}`;
 export const beforeStartEntryKey = (g: Pick<FinanceTodoBeforeStart, 'administrationId'>) =>
   `before_start:${g.administrationId}`;
 export const setupEntryKey = (f: Pick<FinanceSetupFact, 'administrationId' | 'key'>) =>
@@ -202,6 +219,7 @@ export interface ReviewInput {
   businessGroups?: readonly FinanceBusinessGroup[];
   paymentGroups?: readonly FinancePaymentGroup[];
   receiptGroups?: readonly FinanceReceiptGroup[];
+  invoiceGroups?: readonly FinanceInvoiceGroup[];
   beforeStart?: readonly FinanceTodoBeforeStart[];
   setup?: readonly FinanceSetupFact[];
   /** Other parts' cards, as entries of their own kinds. */
@@ -260,6 +278,16 @@ export function reviewEntries(input: ReviewInput): ReviewEntry[] {
       kind: 'receipt_group',
       clears: g.count,
       date: oldest(g.receipts.map((r) => r.documentDate)),
+      group: null,
+      administrationId: g.administrationId,
+    });
+  }
+  for (const g of input.invoiceGroups ?? []) {
+    out.push({
+      key: invoiceGroupEntryKey(g),
+      kind: 'invoice_group',
+      clears: g.count,
+      date: oldest(g.invoices.map((r) => r.documentDate)),
       group: null,
       administrationId: g.administrationId,
     });
@@ -535,12 +563,62 @@ export function receiptGroupItems(
   group: Pick<FinanceReceiptGroup, 'administrationId' | 'receipts'>,
   leftOut: ReadonlySet<string> = new Set(),
 ) {
-  return group.receipts
+  return itemsOf(group.administrationId, group.receipts, leftOut);
+}
+
+/** What a group card's answer sends for the documents it lists, but those left out, as the card showed them. */
+function itemsOf(administrationId: string, asks: readonly FinanceItemAsk[], leftOut: ReadonlySet<string>) {
+  return asks
     .filter((r) => !leftOut.has(r.dossierId))
-    .map((r) => ({
-      administrationId: group.administrationId,
-      dossierId: r.dossierId,
-      itemRef: r.itemRef,
-      open: r.open,
-    }));
+    .map((r) => ({ administrationId, dossierId: r.dossierId, itemRef: r.itemRef, open: r.open }));
+}
+
+/**
+ * What a supplier's invoices' card's answer sends (`finance.itemAnswers`): each invoice it lists but those left out,
+ * with its item and the open amount the card showed, so an invoice that changed since is refused and keeps its row.
+ */
+export function invoiceGroupItems(
+  group: Pick<FinanceInvoiceGroup, 'administrationId' | 'invoices'>,
+  leftOut: ReadonlySet<string> = new Set(),
+) {
+  return itemsOf(group.administrationId, group.invoices, leftOut);
+}
+
+/** One answer a supplier's invoices' card offers; `disabled` while one of the ticked invoices can't take it yet. */
+export interface InvoiceGroupAnswer {
+  answer: 'own_money' | 'cash' | 'later';
+  disabled?: true;
+}
+
+/**
+ * The answers a supplier's invoices' card offers, in the order an invoice's own question offers them: *Paid with my own
+ * money* (shown but off while one of the ticked invoices' business can't take it yet), the business's cash only where
+ * the business has a cash account (one press never adds a cash box for many invoices), and *Later*.
+ */
+export function invoiceGroupAnswers(
+  ticked: readonly Pick<FinanceItemAsk, 'ownMoney' | 'cashAccount'>[],
+): InvoiceGroupAnswer[] {
+  const blocked = ticked.length === 0 || ticked.some((i) => i.ownMoney === null);
+  const cash = ticked.length > 0 && ticked.every((i) => i.cashAccount !== null);
+  return [
+    { answer: 'own_money', ...(blocked ? { disabled: true as const } : {}) },
+    ...(cash ? [{ answer: 'cash' as const }] : []),
+    { answer: 'later' },
+  ];
+}
+
+/** What a supplier's invoices' card says of them: their open amounts together, and the first and last invoice's days. */
+export function invoiceGroupFacts(group: Pick<FinanceInvoiceGroup, 'invoices'>): {
+  total: number;
+  currency: string;
+  from: string | null;
+  to: string | null;
+} {
+  const days = group.invoices.flatMap((i) => (i.documentDate ? [i.documentDate] : [])).sort();
+  return {
+    total: group.invoices.reduce((n, i) => n + i.open, 0),
+    currency: group.invoices[0]?.currency ?? 'EUR',
+    from: days[0] ?? null,
+    to: days[days.length - 1] ?? null,
+  };
 }
