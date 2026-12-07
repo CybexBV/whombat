@@ -145,6 +145,7 @@ import {
   readsFinanceSetupLater,
   readsFinanceSupplierChoice,
   readsFinanceSupplierHint,
+  readsFinanceSurePairs,
   readsFinanceTodoSetup,
   readsFinanceVatFiled,
   readsFinanceYearEnd,
@@ -976,13 +977,17 @@ export async function financeTodo(
         ? setupList(snapshot, burrowId, loadedDeadlines, returns.next, returns.filed, todayDay)
         : undefined,
     ]);
-    // What the owner's rules booked lately rides on the first page, as a quiet line.
+    // What Whombat booked by itself lately (the owner's rules, and the pairs it was sure of for an app that knows them)
+    // rides on the first page, as a quiet line.
     const ruleBooked =
       paymentsOn && !query.cursor
-        ? await ruleBookedSummary(snapshot, burrowId, query.administrationId, {
-            today: todayDay,
-            timeZone: await burrowTimeZone(snapshot, burrowId),
-          })
+        ? await ruleBookedSummary(
+            snapshot,
+            burrowId,
+            query.administrationId,
+            { today: todayDay, timeZone: await burrowTimeZone(snapshot, burrowId) },
+            readsFinanceSurePairs(protocolMinor),
+          )
         : null;
     // The bank link's needs ride on the first page, for the business asked about (an app from before the link has no
     // place for them).

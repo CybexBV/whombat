@@ -3,7 +3,8 @@
  * `localStorage['whombat:fixture-finance-payment-rules']`, so the seeded world's other screens stay as they are):
  * Example Trading's monthly phone bill, a printer's card payments and a customer's payments wait as groups, a hosting
  * company that sends invoices has one payment waiting for its invoice and one asking for it, and the owner's rule for the
- * energy company booked three payments and left a much larger one to the owner. Trading's months stay open for them.
+ * energy company booked three payments and left a much larger one to the owner, and Whombat paired a server company's
+ * card payment with its booked invoice by itself. Trading's months stay open for them.
  * Every name and account is made up (the accounts with fitting check digits). Without the switch the rules' endpoints
  * answer with nothing kept.
  */
@@ -59,6 +60,8 @@ const ENERGY = { name: 'Voorbeeld Energie B.V.', iban: 'NL61RABO0300123456' };
 const HOSTING = { name: 'Voorbeeld Hosting B.V.', iban: 'NL63TRIO0212345678' };
 const CUSTOMER = { name: 'Voorbeeld Klant B.V.', iban: 'NL16BUNQ2034567890' };
 const PARKING = { name: 'Voorbeeld Parkeren B.V.', iban: null };
+/** The server company whose card payment Whombat paired with its booked invoice by itself. */
+const SERVERS = { name: 'Voorbeeld Servers B.V.', invoice: 'VS-2026-118' };
 
 /** A card payment's words as the bank writes them, the shop's name and place in their own columns. */
 const cardWords = (day: string, time: string, ref: string) =>
@@ -168,6 +171,14 @@ export function createPaymentRulesFixture(world: World, seeded: boolean, now: nu
     const booked = [-25, -14, -3].map((n, i) =>
       add(`nrg${i}`, shiftDay(today, n), -11_200, ENERGY, 'Termijn energie'),
     );
+    const pairDay = shiftDay(today, -8);
+    const paired = add(
+      'pair0',
+      pairDay,
+      -12_100,
+      { name: null, iban: null },
+      cardWords(pairDay, '11:20', 'I90').replace('VOORBEELD PRINT  ', 'VOORBEELD SERVERS'),
+    );
     const documentId = addDocument(world, 'statement-payrules.xml', 'application/xml', 'upload', null);
     world.statements.push({
       id: statementId,
@@ -258,6 +269,33 @@ export function createPaymentRulesFixture(world: World, seeded: boolean, now: nu
         canUndo: true,
       });
     }
+    // The card payment Whombat paired with the server company's booked invoice, as To do's one press books it.
+    const p = addProposal(world, TRADE, 'bank', paired.bookingDate, `${SERVERS.name} · ${SERVERS.invoice}`, [
+      { ...line(bank.accountCode, paired.amount, 'none'), bankLineId: paired.id },
+      { ...line('1600', -paired.amount, 'none'), itemRef: `fcp_fxservers:${SERVERS.invoice}` },
+    ]);
+    p.bankLineId = paired.id;
+    p.madeBy = 'rule';
+    p.origin = { kind: 'pays_item', pairedBy: 'whombat' };
+    p.invoiceNumber = SERVERS.invoice;
+    const entry = addEntry(world, TRADE, paired.bookingDate, 'bank', p.description, p.lines);
+    entry.proposalId = p.id;
+    p.status = 'posted';
+    p.entryId = entry.id;
+    p.approvedAt = STAMP(pairDay);
+    paired.status = 'booked';
+    paired.proposalId = p.id;
+    bookings.unshift({
+      proposalId: p.id,
+      entryId: entry.id,
+      bankLine: { ...paired },
+      paired: { invoiceNumber: SERVERS.invoice },
+      accountName: null,
+      bookedAt: STAMP(pairDay),
+      undone: false,
+      canUndo: true,
+    });
+    bookings.sort((a, b) => b.bookedAt.localeCompare(a.bookedAt));
   }
 
   /** The party's active rule for a payment, matched on its account, else its name. */
@@ -376,6 +414,7 @@ export function createPaymentRulesFixture(world: World, seeded: boolean, now: nu
                   ruleBooked: {
                     count: recent.length,
                     since: recent.map((b) => b.bookedAt.slice(0, 10)).sort()[0] as string,
+                    paired: recent.filter((b) => b.paired).length,
                   },
                 }
               : {}),

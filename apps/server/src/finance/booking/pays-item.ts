@@ -17,7 +17,8 @@
  * - Tap (`payBankLineItem`): owner-only command inside the write lock that re-checks eligibility, any replaced draft,
  *   the open item, its dossier, remaining open amount and applied amount (refusing as `stale` if anything moved),
  *   drafts today's payment (`buildPaymentProposal`) with origin `pays_item`, `madeBy: 'person'`, `linesBy: 'rule'`,
- *   supersedes any replaced draft in the same transaction, and marks the line `proposed`.
+ *   supersedes any replaced draft in the same transaction, and marks the line `proposed`. A pair Whombat books by
+ *   itself (`sure-pairs.ts`) drafts it the same way, `madeBy: 'rule'` and origin `pairedBy: 'whombat'`.
  */
 import type {
   AccountRole,
@@ -80,6 +81,11 @@ import {
 export { evaluatePaysItemChoice, otherCounterpartyForName, type PaysItemEvalInput } from './match';
 
 type Reader = Db | Tx;
+
+/** Who drafts the payment: the owner's press, or Whombat itself for a pair it is sure of (`sure-pairs.ts`). */
+export interface PaysItemBy {
+  pairedBy?: 'whombat';
+}
 
 /** Maximum rows returned by the *Pays an invoice* picker. */
 export const PAYS_ITEM_PICKER_LIMIT = 20;
@@ -795,6 +801,7 @@ export async function storeLinePayment(
   line: BankLineRow,
   built: Extract<ReturnType<typeof buildPaymentProposal>, { ok: true }>,
   ownerId: string,
+  by: PaysItemBy = {},
 ): Promise<{ line: BankLineRow; proposal: ProposalRow }> {
   // Stores the new draft and supersedes any replaced draft in the same transaction.
   const proposal = await storeDraftProposal(
@@ -806,8 +813,8 @@ export async function storeLinePayment(
       entryDate: line.bookingDate,
       description: built.description,
       lines: built.lines,
-      madeBy: 'person',
-      origin: { kind: 'pays_item' },
+      madeBy: by.pairedBy ? 'rule' : 'person',
+      origin: by.pairedBy ? { kind: 'pays_item', pairedBy: by.pairedBy } : { kind: 'pays_item' },
       linesBy: 'rule',
       bankLineId: line.id,
       counterpartyId: built.counterpartyId,
@@ -854,6 +861,7 @@ export async function payBankLineItem(
   ctx: ApplyContext,
   input: FinanceBankPayItemBody & { bankLineId: string },
   ownerId: string,
+  by: PaysItemBy = {},
 ): Promise<{ line: BankLineRow; proposal: ProposalRow }> {
   const { line, chart, bankAccountCode } = await lockPaysItemLine(
     tx,
@@ -902,5 +910,5 @@ export async function payBankLineItem(
     throw financeError('stale', 'What is open on that invoice changed. Look again, then choose.');
   }
 
-  return storeLinePayment(tx, ctx, line, built, ownerId);
+  return storeLinePayment(tx, ctx, line, built, ownerId, by);
 }

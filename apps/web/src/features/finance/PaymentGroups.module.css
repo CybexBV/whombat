@@ -50,6 +50,16 @@
   font-size: 13px;
 }
 
+/* What Whombat booked by itself: a pair names its invoice too, so its words wrap rather than lose the number. */
+.booked .itemText {
+  padding: 6px 0;
+  white-space: normal;
+}
+
+.booked .itemText small {
+  white-space: nowrap;
+}
+
 .tick {
   display: flex;
   flex: 1;

@@ -382,4 +382,15 @@ describe('what the owner’s rules booked, on the phone', () => {
     expect(ruleBookedWords({ count: 0, since: '2026-11-11' }, true, 'en')).toBeNull();
     expect(ruleBookedWords(undefined, true, 'en')).toBeNull();
   });
+
+  it('says Whombat booked them by itself when it paired a payment with its invoice', () => {
+    const { tp } = mobileTranslator('en');
+    const day = financeDay('2026-11-11', 'en');
+    expect(ruleBookedWords({ count: 4, since: '2026-11-11', paired: 1 }, true, 'en')?.line).toBe(
+      tp('finance.pg.selfBooked', 4, { day }),
+    );
+    expect(ruleBookedWords({ count: 4, since: '2026-11-11', paired: 0 }, true, 'en')?.line).toBe(
+      tp('finance.pg.ruleBooked', 4, { day }),
+    );
+  });
 });

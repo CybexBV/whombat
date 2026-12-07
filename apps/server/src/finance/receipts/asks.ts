@@ -318,6 +318,58 @@ function receiptOf(dossier: {
 }
 
 /**
+ * How the owner said an item was paid: *Business card* on its question (or *Later*, which says nothing), else what its
+ * receipt's form says.
+ */
+function ownerSaid(
+  wait: { paidBy: 'card' | null } | undefined,
+  dossier: { kind: string; receipt: FinanceReceiptFacts | null } | undefined,
+): ReceiptPaidWith | null {
+  if (wait) return wait.paidBy === 'card' ? 'card' : null;
+  return (dossier && receiptOf(dossier)?.paidWith) ?? null;
+}
+
+/**
+ * The booked receipts among `items` the owner said the business's card paid, as `<business>\0<item>`: their card
+ * payment pairs with them as an invoice's does (`todo-pairs.ts`), never one paid with own money, cash or not said.
+ */
+export async function cardPaidReceipts(
+  db: Reader,
+  items: readonly Pick<OpenItemRow, 'administrationId' | 'itemRef' | 'dossierId' | 'documentKind'>[],
+): Promise<Set<string>> {
+  const receipts = items.filter((i) => i.documentKind === 'receipt' && i.dossierId !== null);
+  if (receipts.length === 0) return new Set();
+  const [waits, dossiers] = await Promise.all([
+    db
+      .select({
+        adminId: financeItemWaits.adminId,
+        itemRef: financeItemWaits.itemRef,
+        paidBy: financeItemWaits.paidBy,
+      })
+      .from(financeItemWaits)
+      .where(inArray(financeItemWaits.adminId, [...new Set(receipts.map((i) => i.administrationId))])),
+    db
+      .select({
+        id: financeDossiers.id,
+        kind: financeDossiers.kind,
+        status: financeDossiers.status,
+        receipt: financeDossiers.receipt,
+      })
+      .from(financeDossiers)
+      .where(inArray(financeDossiers.id, [...new Set(receipts.map((i) => i.dossierId as string))])),
+  ]);
+  const waitOf = new Map(waits.map((w) => [`${w.adminId}\0${w.itemRef}`, w]));
+  const dossierOf = new Map(dossiers.map((d) => [d.id, d]));
+  const out = new Set<string>();
+  for (const item of receipts) {
+    const key = `${item.administrationId}\0${item.itemRef}`;
+    const dossier = dossierOf.get(item.dossierId as string);
+    if (dossier?.status === 'booked' && ownerSaid(waitOf.get(key), dossier) === 'card') out.add(key);
+  }
+  return out;
+}
+
+/**
  * The open receipts and purchase invoices that ask now (see the header), in every business of the box (To do scopes
  * them) or as `filter` says.
  */
@@ -416,8 +468,7 @@ export async function loadItemAsks(db: Reader, burrowId: string, filter: AskFilt
     const documentDate = item.documentDate ?? item.entryDate;
     const coverage = statementsCover(cover.get(item.administrationId) ?? [], documentDate);
     const wait = waitOf.get(`${item.administrationId}\0${item.itemRef}`);
-    const typedWith = dossier ? receiptOf(dossier)?.paidWith : undefined;
-    const said: ReceiptPaidWith | null = wait?.paidBy === 'card' ? 'card' : wait ? null : (typedWith ?? null);
+    const said = ownerSaid(wait, dossier);
     // A card payment is waited for until the day *Business card* set, or the card day a receipt typed with it has.
     const cardUntil =
       said !== 'card'

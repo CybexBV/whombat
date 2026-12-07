@@ -707,13 +707,21 @@ export type PayrollPeriod = z.infer<typeof PayrollPeriod>;
  * Why Finance built a bank-line draft, set by the server when it stores the draft and never changed after. Drafts of
  * documents, payroll runs, opening imports and the assistant's memorials, and drafts from before it, have none.
  * `match`: matched to an open item (the import, the catch-up or *Make a booking*); `pays_item`: the owner's *Pays an
- * invoice*; `bank_fee`: a bank's own fee; `own_transfer`: paired with the other leg of a transfer between the
- * business's own accounts; `answer`: a quick answer, with the period the owner picked; `fallback`: a suspense
- * placeholder because nothing matched; `manual`: a draft made by hand.
+ * invoice* or a pair booked in one press (or by Whombat itself, `pairedBy`); `bank_fee`: a bank's own fee;
+ * `own_transfer`: paired with the other leg of a transfer between the business's own accounts; `answer`: a quick
+ * answer, with the period the owner picked; `fallback`: a suspense placeholder because nothing matched; `manual`: a
+ * draft made by hand.
  */
 export const DraftOrigin = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('match') }),
-  z.object({ kind: z.literal('pays_item') }),
+  z.object({
+    kind: z.literal('pays_item'),
+    /**
+     * Paired by Whombat by itself (from FINANCE_SURE_PAIRS_MINOR): the payment and a booked invoice's open amount were a
+     * sure pair (the exact amount, the same party, each the only fit for the other), so it was booked without a press.
+     */
+    pairedBy: z.literal('whombat').optional(),
+  }),
   z.object({ kind: z.literal('bank_fee') }),
   z.object({ kind: z.literal('own_transfer') }),
   z.object({ kind: z.literal('fallback') }),

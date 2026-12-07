@@ -57,6 +57,10 @@ export const EN_FINANCE_PAYMENT_RULES = {
     one: 'Your rules booked 1 payment since {day}',
     other: 'Your rules booked {n} payments since {day}',
   },
+  'fin.pr.selfBooked': {
+    one: 'Whombat booked 1 payment by itself since {day}',
+    other: 'Whombat booked {n} payments by itself since {day}',
+  },
   'fin.pr.seeThem': { one: 'See it', other: 'See them' },
   'fin.pr.waits': { one: '1 payment waits for its invoice', other: '{n} payments wait for their invoice' },
   'fin.pr.waitsLine': 'Whombat waits two weeks for an invoice before it asks you.',
@@ -64,10 +68,12 @@ export const EN_FINANCE_PAYMENT_RULES = {
   'fin.pr.hide': 'Hide',
 
   // What the rules booked
-  'fin.pr.bookedTitle': 'Booked by your rules',
+  'fin.pr.bookedTitle': 'What Whombat booked by itself',
   'fin.pr.bookedLine':
-    'Everything your rules booked, newest first. Undo puts a payment back in To do. Your rule stays.',
-  'fin.pr.bookedEmpty': 'Your rules haven’t booked anything yet.',
+    'Everything Whombat booked by itself, newest first: what your rules answered, and payments it paired with their invoice. Undo puts a payment back in To do. Your rules stay.',
+  'fin.pr.bookedEmpty': 'Whombat hasn’t booked anything by itself yet.',
+  'fin.pr.paired': 'Paired with invoice {number}',
+  'fin.pr.pairedNoNumber': 'Paired with its invoice',
   'fin.pr.undo': 'Undo',
   'fin.pr.undone': 'Taken back',
   'fin.pr.closedMonth': 'Its month is closed',
@@ -76,7 +82,7 @@ export const EN_FINANCE_PAYMENT_RULES = {
   // Settings → Finance → What Whombat does by itself
   'fin.pr.setTitle': 'What Whombat does by itself',
   'fin.pr.setLine':
-    'Payments Whombat books by itself, because you asked it to. Stopping a rule keeps what it booked.',
+    'Payments Whombat books by itself: the ones your rules answer, and a payment that surely pays a booked invoice (the exact amount, from that supplier, and nothing else fits). Stopping a rule keeps what it booked.',
   'fin.pr.setEmpty':
     'Nothing yet. When you answer a payment, tick “Also for new payments from …” and Whombat books that party’s new payments for you.',
   'fin.pr.out': 'Money out',
@@ -87,7 +93,7 @@ export const EN_FINANCE_PAYMENT_RULES = {
   'fin.pr.stop': 'Stop',
   'fin.pr.stopDone': 'Stopped. New payments from {name} ask you again.',
   'fin.pr.unknownParty': 'this party',
-  'fin.pr.seeBooked': 'See what your rules booked',
+  'fin.pr.seeBooked': 'See what Whombat booked by itself',
 
   // Money in
   'fin.ans.customer_paid': 'A customer paid (the invoice isn’t in Whombat)',

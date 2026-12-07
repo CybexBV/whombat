@@ -911,8 +911,8 @@ export function createFinancePhoneFixtures(options: { now: () => Date }): Financ
             businessGroups,
             receiptGroups,
             paymentGroups,
-            // What the owner's rules booked by themselves in the last 30 days.
-            ruleBooked: { count: 3, since: shift(today, -24) },
+            // What Whombat booked by itself in the last 30 days: the rules' three and a payment paired with its invoice.
+            ruleBooked: { count: 4, since: shift(today, -24), paired: 1 },
           });
         }
         case 'finance.bankAnswers': {

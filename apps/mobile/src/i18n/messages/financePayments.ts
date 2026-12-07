@@ -54,6 +54,10 @@ export const FINANCE_PAYMENTS_EN = {
     one: 'Your rules booked 1 payment since {day}',
     other: 'Your rules booked {count} payments since {day}',
   },
+  'finance.pg.selfBooked': {
+    one: 'Whombat booked 1 payment by itself since {day}',
+    other: 'Whombat booked {count} payments by itself since {day}',
+  },
   'finance.pg.seeOnWeb': { one: 'See it on the web', other: 'See them on the web' },
 
   'finance.ans.receipt_lost': 'Receipt lost',
@@ -112,6 +116,10 @@ export const FINANCE_PAYMENTS_NL: Record<keyof typeof FINANCE_PAYMENTS_EN, Messa
   'finance.pg.ruleBooked': {
     one: 'Je regels hebben sinds {day} 1 betaling geboekt',
     other: 'Je regels hebben sinds {day} {count} betalingen geboekt',
+  },
+  'finance.pg.selfBooked': {
+    one: 'Whombat heeft sinds {day} 1 betaling zelf geboekt',
+    other: 'Whombat heeft sinds {day} {count} betalingen zelf geboekt',
   },
   'finance.pg.seeOnWeb': { one: 'Bekijk hem op het web', other: 'Bekijk ze op het web' },
 

@@ -1281,6 +1281,8 @@ export const EN_FINANCE = {
   'fin.bank.origin.edited': 'Changed by hand',
   'fin.bank.origin.match': 'Pays invoice {number}',
   'fin.bank.origin.matchNoNumber': 'Matched to an open invoice',
+  'fin.bank.origin.paired': 'Paired with invoice {number} by Whombat',
+  'fin.bank.origin.pairedNoNumber': 'Paired with its invoice by Whombat',
   'fin.bank.origin.bank_fee': 'Bank costs',
   'fin.bank.origin.own_transfer': 'Between my own accounts',
   'fin.bank.origin.fallback': 'Needs an account',

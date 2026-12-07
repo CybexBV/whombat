@@ -45,7 +45,7 @@ const AttemptKey = z.string().regex(/^[A-Za-z0-9_-]{16,64}$/);
 export const FINANCE_PAYMENT_GROUPS_MAX = 50;
 /** The most payments To do lists as waiting for their invoice; `waiting` counts them all. */
 export const FINANCE_INVOICE_WAITS_MAX = 50;
-/** The most bookings of the rules one list gives, newest first. */
+/** The most bookings Whombat made by itself one list gives, newest first. */
 export const FINANCE_RULE_BOOKED_MAX = 200;
 
 /** One payment of a group, as the group's list shows it. */
@@ -131,13 +131,18 @@ export const FinanceBankRulesQuery = z.object({ administrationId: FinanceAdminis
 export const FinanceBankRules = z.object({ rules: z.array(FinanceBankRule).max(FINANCE_BANK_RULES_MAX) });
 export type FinanceBankRules = z.infer<typeof FinanceBankRules>;
 
-/** One payment a rule booked by itself. */
+/**
+ * One payment Whombat booked by itself: by the owner's rule (`ruleId`, `answer`), or (from FINANCE_SURE_PAIRS_MINOR,
+ * only then) paired with its invoice because it surely pays it (`paired`, with neither of those).
+ */
 export const FinanceRuleBooking = z.object({
   proposalId: FinanceProposalId,
   entryId: FinanceEntryId,
-  ruleId: FinanceBankRuleId,
+  ruleId: FinanceBankRuleId.optional(),
   bankLine: FinanceBankLine,
-  answer: FinanceSameWayAnswer,
+  answer: FinanceSameWayAnswer.optional(),
+  /** Paired with its invoice: the invoice's number when it has one. */
+  paired: z.object({ invoiceNumber: z.string().max(140).nullable() }).optional(),
   accountName: z.string().max(200).nullable(),
   bookedAt: Timestamp,
   /** Taken back since (a reversal), and whether *Undo* can still (its month open). */
@@ -219,7 +224,7 @@ export const financePaymentRuleEndpoints = {
     method: 'GET',
     path: `${P}/bank/rules/booked`,
     summary:
-      'The payments the owner’s rules booked by themselves since a day, newest first, a page at a time (session minor 107).',
+      'The payments the owner’s rules booked by themselves since a day, newest first, a page at a time (session minor 107), and from session minor 112 the payments Whombat paired with their invoice by itself.',
     params: B,
     query: FinanceRuleBookedQuery,
     response: FinanceRuleBookedList,
@@ -229,7 +234,7 @@ export const financePaymentRuleEndpoints = {
     method: 'POST',
     path: `${P}/bank/rules/booked/:proposalId/undo`,
     summary:
-      'Take back a payment a rule booked: its booking reversed while its month is open, the payment back in To do (owner only, session minor 107).',
+      'Take back a payment a rule booked, or one Whombat paired with its invoice by itself: its booking reversed while its month is open, the payment back in To do, never booked by itself again (owner only, session minor 107).',
     params: B.extend({ proposalId: FinanceProposalId }),
     body: FinanceBankRuleUndoBody,
     response: z.object({ bankLine: FinanceBankLine }),
