@@ -11,7 +11,7 @@ The AI programs, Digger (on Beta), the AI gateway and a custom AI model (an Open
 - Use Digger for new private chats only, or switch off — `burrows.setDiggerNewChats` · change
 - Set a custom AI model (https service or network server; may need a key) — `burrows.setLocalModel` · change, they type `body.apiKey` on the card
 - Turn on web search with a Brave Search key — `burrows.setWebSearch` · change, they type `body.apiKey` on the card
-- Test the custom AI model — `burrows.testLocalModel` · change, they type `body.draft.apiKey` on the card
+- Try a custom AI model before saving it — `burrows.testLocalModel` · change, they type `body.draft.apiKey` on the card
 - Check the web search key again — `burrows.testWebSearch` · read, checks again now
 - Install an AI program on this Whombat — `clients.install` · change, always asks
 - Read which AI programs are installed — `clients.list` · read

@@ -22,7 +22,7 @@ What (your name) can sign in to: passwords, keys and servers.
 - Set or remove the authenticator key of a login — `vault.setTotp` · theirs: send them there
 - Stop the assistant using a Vault entry — `vault.takeKey` · change, always asks
 - Trust a server’s key in the Vault — `vault.trustSshHostKey` · theirs: send them there
-- Change a Vault entry’s name or address — `vault.update` · change (`body.url`, `body.auth` theirs)
+- Rename a Vault entry or change its description — `vault.update` · change (`body.url`, `body.auth` theirs)
 - Change a server in the Vault — `vault.updateSshServer` · change, always asks
 - See when a Vault entry was used — `vault.uses` · read
 

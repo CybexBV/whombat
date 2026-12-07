@@ -157,7 +157,7 @@ export const BOX_SETTINGS = {
     'body.apiKey': 'apiKey',
   }),
   'burrows.slugCheck': NONE,
-  'burrows.testLocalModel': typed('advanced.ai', 'Test the custom AI model', {
+  'burrows.testLocalModel': typed('advanced.ai', 'Try a custom AI model before saving it', {
     'body.draft.apiKey': ['apiKey', 'optional'],
   }),
   'burrows.testWebSearch': check('advanced.ai', 'Check the web search key again'),
@@ -235,7 +235,7 @@ export const BOX_SETTINGS = {
   'host.hardware': read('appliance.hardware', 'Read the box’s hardware'),
   'host.info': read('appliance.overview', 'Read whether services can run on the box'),
   'host.mail': read('appliance.network', 'Read the mail server Whombat sends through'),
-  // The box's own mail server: the assistant fills in the server, the person types its password on the card.
+  // The box's own mail server stays on the page (its handlers need the person's device).
   'host.mail.remove': never('appliance.network', 'Stop using your mail server'),
   // A new server with the saved password left out would send that password there: the mail settings stay on the page.
   'host.mail.set': never('appliance.network', 'Set your mail server (it needs a password)'),

@@ -256,7 +256,7 @@ export const PEOPLE_SETTINGS = {
   // The Vault: the assistant reads what is in it (never a secret: no op answers one), and changes what its entries
   // reach or let it use only on the person's yes. A secret goes in only through `vault_ask`'s card, typed by the person;
   // trusting a server's key and an authenticator key stay theirs.
-  'vault.addSshServer': via(ask('vault', 'Add a server to a Vault key'), 'vault_add_server'),
+  'vault.addSshServer': via(never('vault', 'Add a server to a Vault key'), 'vault_add_server'),
   // A first check turns an entry's tools on, or trusts a server's key on first contact: the person's.
   'vault.check': never('vault', 'Check a Vault connection'),
   'vault.checkSshServer': never('vault', 'Check a server in the Vault'),
@@ -276,7 +276,7 @@ export const PEOPLE_SETTINGS = {
   'vault.takeKey': ask('vault', 'Stop the assistant using a Vault entry'),
   'vault.trustSshHostKey': never('vault', 'Trust a server’s key in the Vault'),
   // Its address and sign-in stay the person's: the entry's secret is sent to a new address.
-  'vault.update': guarded(change('vault', 'Change a Vault entry’s name or address'), {
+  'vault.update': guarded(change('vault', 'Rename a Vault entry or change its description'), {
     'body.url': 'never',
     'body.auth': 'never',
   }),

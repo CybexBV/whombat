@@ -54,7 +54,7 @@ import {
   removeSyncedEntries,
 } from '../vault/onepassword/commands';
 import { ONEPASSWORD_CONNECTION_EXISTS, onePasswordConnectionOf } from '../vault/onepassword/store';
-import { requireBoundTo } from './bound-targets';
+import { boundToSaved, requireBoundTo } from './bound-targets';
 import { connectionError } from './errors';
 import { automaticLabel } from './labels';
 import { emitConnectionLifecycle } from './lifecycle';
@@ -269,6 +269,7 @@ export const changeConnection = defineCommand({
       .where(eq(catalogConnections.id, before.id))
       .returning();
     if (!row) throw notFound('Connection');
+    boundToSaved(row);
     const what = input.what;
     const text = input.text
       ? input.text

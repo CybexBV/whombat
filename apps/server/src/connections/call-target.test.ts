@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { boundTarget, boundToSaved, requireBoundTo, signingOnlyAs } from './bound-targets';
 import {
   type CallTargetRow,
   ConnectionChangedError,
@@ -47,5 +48,22 @@ describe('where a connection’s calls go and as whom', () => {
     for (const other of others)
       expect(undoGoesWhereChangeWent({ ...row, ...other }, callTarget(row))).toBe(false);
     expect(undoGoesWhereChangeWent({ ...row, secretEnc: 'sealed-2' }, undefined)).toBe(true);
+  });
+});
+
+describe('work bound to a connection that saves a change to it itself', () => {
+  it('goes on signing as what it saved, and refuses what someone else changed', async () => {
+    const saved = { ...row, secretEnc: 'sealed-2', credentialVersion: 2 };
+    const { value } = await signingOnlyAs({ [row.id]: callTarget(row) }, async () => {
+      expect(() => requireBoundTo(saved)).toThrow(ConnectionChangedError);
+      requireBoundTo(row);
+      boundToSaved(saved);
+      requireBoundTo(saved);
+      return boundTarget(row.id);
+    });
+    expect(value).toBe(callTarget(saved));
+    // Outside bound work there is nothing to keep.
+    boundToSaved(saved);
+    expect(boundTarget(row.id)).toBeUndefined();
   });
 });

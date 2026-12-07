@@ -1288,7 +1288,8 @@ export class SessionDispatcher {
   ): Promise<RequestAnswer> {
     const deadlineMs = options.deadlineMs ?? 60_000;
     const access = assistantAccessFor(op, input);
-    if (access !== 'read' && access !== 'change' && access !== 'ask')
+    // One done with another of its tools (`via`) runs only through that tool's own card.
+    if ((access !== 'read' && access !== 'change' && access !== 'ask') || assistantSetting(op).via)
       return errorOf('forbidden', `${op} isn’t the assistant’s to run.`);
     // A setting that takes what only the person may type runs only from their press on its card, with what they typed;
     // and that press runs nothing else.

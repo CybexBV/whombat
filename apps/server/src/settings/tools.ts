@@ -424,10 +424,11 @@ async function askTyped(
     return failed('invalid', shown.long ? SETTINGS_TOOL_TEXT.valueTooLong : SETTINGS_TOOL_TEXT.tooManyParts);
   const spec = specOf(op);
   // Everything but the parts the person types must already fit the op: checked with a stand-in in each part they must
-  // type, so only what is said about those parts themselves is left out.
+  // type or the card offers, so only what is said about those parts themselves is left out.
+  const parts = typedFor(op, typed, full);
   let probe = full;
   for (const [path, part] of Object.entries(typed))
-    if (!part.optional) probe = withValueAt(probe, path, TYPED_STAND_IN);
+    if (!part.optional || Object.hasOwn(parts, path)) probe = withValueAt(probe, path, TYPED_STAND_IN);
   const parsed = spec?.input.safeParse(probe);
   const issues = (parsed?.success ? [] : (parsed?.error.issues ?? [])).filter(
     (i) => !Object.hasOwn(typed, i.path.join('.')),
@@ -447,7 +448,6 @@ async function askTyped(
       bound: { [row.id]: callTarget(row) },
     };
   }
-  const parts = typedFor(op, typed, full);
   if (!Object.keys(parts).length) return failed('invalid', SETTINGS_TOOL_TEXT.nothingTyped);
   const card = typedCard({
     op,

@@ -121,10 +121,15 @@ export function typedFor(
   return Object.fromEntries(Object.entries(typed).filter(([p, part]) => !part.optional || placeOf(input, p)));
 }
 
-/** Whether the object a path's last part goes in is in the input already. */
+/**
+ * Whether the object a path's last part goes in is in the input already: the op's own body, params or query always
+ * is (what is typed makes it), a part inside them (a draft) only when the assistant gave it.
+ */
 function placeOf(input: Record<string, unknown>, path: string): boolean {
+  const parents = path.split('.').slice(0, -1);
+  if (parents.length === 1 && ['body', 'params', 'query'].includes(parents[0] as string)) return true;
   let at: unknown = input;
-  for (const key of path.split('.').slice(0, -1)) {
+  for (const key of parents) {
     if (!at || typeof at !== 'object' || Array.isArray(at)) return false;
     at = (at as Record<string, unknown>)[key];
   }

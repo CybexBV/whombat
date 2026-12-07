@@ -166,8 +166,8 @@ card. Turning Finance on or off stays theirs: \`settings_open\` \`finance\`.
 ### What you may do
 1. \`settings_read\` \`agent.get\` for the keys you hold now.
 2. \`settings_change\` \`agent.setKeys\` with \`{body: {grants: [{keyId, tier}]}}\` naming only the keys they asked about
-   (\`can\` Go ahead, \`ask\` Ask me first, \`cannot\` Just watch). It always asks on a card that says each key's
-   from → to.
+   (\`can\` Go ahead, \`ask\` Ask me first, \`cannot\` Just watch). A key keeps where it holds unless you give
+   \`scope\` (\`{repos: [...]}\` only there, \`{}\` everywhere). It always asks on a card that says each key's from → to.
 3. A connection's tool: \`settings_change\` \`connections.setTool\` (\`tier\` \`can\`, \`ask\` or \`off\`). The approval
    cards waiting for them are theirs to answer: never answer one yourself.
 

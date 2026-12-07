@@ -7,6 +7,7 @@
  */
 import {
   clampGrants,
+  clampTier,
   type Grant,
   isKeyId,
   type KeyId,
@@ -131,7 +132,12 @@ async function mergedOntoHeld(
   const merged = new Map<string, GrantIn>(
     held.map((g) => [g.keyId, { keyId: g.keyId, tier: g.tier, ...(g.scope ? { scope: g.scope } : {}) }]),
   );
-  for (const g of given) merged.set(g.keyId, inherit ? { ...merged.get(g.keyId), ...g } : g);
+  for (const g of given) {
+    // Named by its tier alone, a key keeps where it holds now (an empty scope holds everywhere); at Just watch it
+    // holds nowhere.
+    const scope = g.scope ?? (inherit && g.tier !== 'cannot' ? merged.get(g.keyId)?.scope : undefined);
+    merged.set(g.keyId, { keyId: g.keyId, tier: g.tier, ...(scope ? { scope } : {}) });
+  }
   return { held, merged: [...merged.values()] };
 }
 
@@ -254,10 +260,14 @@ export async function permissionChange(
     if (!row) return { refused: PERMISSION_TEXT.noAutomation };
     const held: Grant[] = await loadGrants(db, row.principalId, { asStored: true });
     const before = new Map<string, Held>(held.map((g) => [g.keyId, g]));
+    // As they are stored: a key that can't go above Ask me first shows Ask me first.
     const after = new Map<string, Held>(
       given.map((g) => [
         g.keyId,
-        { tier: g.tier, scope: { repos: g.repos, connections: g.connections } as KeyScope },
+        {
+          tier: isKeyId(g.keyId) ? clampTier(g.keyId, g.tier) : g.tier,
+          scope: { repos: g.repos, connections: g.connections } as KeyScope,
+        },
       ]),
     );
     const lines = diffLines(
@@ -280,7 +290,8 @@ export async function permissionChange(
       const was = before.get(keyId) ?? unset;
       const now = after.get(keyId) ?? unset;
       if (!isKeyId(keyId) || (was.tier === now.tier && scopeKey(was.scope) === scopeKey(now.scope))) continue;
-      moved.push(byKey.get(keyId) ?? { keyId, tier: 'cannot' });
+      const asked = byKey.get(keyId);
+      moved.push(asked ? { ...asked, tier: now.tier } : { keyId, tier: 'cannot' });
     }
     return {
       input: { ...input, body: { ...(input.body as Record<string, unknown>), grants: moved } },

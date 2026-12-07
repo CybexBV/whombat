@@ -76,6 +76,11 @@ describe('a typed setting’s card', () => {
     expect(Object.keys(typedFor('burrows.testLocalModel', test, { body: { draft: {} } }))).toEqual([
       'body.draft.apiKey',
     ]);
+    // A part of the op's own body is offered when the assistant gave no body: a password's one-time code.
+    const secret = assistantSetting('connections.setSecret').typed ?? {};
+    expect(
+      Object.keys(typedFor('connections.setSecret', secret, { params: { connectionId: 'con_1' } })),
+    ).toEqual(['body.secret', 'body.code']);
   });
 
   it('has a form with one hidden field per typed part, Not now, and the op to run', () => {

@@ -58,8 +58,9 @@ run on, and what you remember.
   `looksAhead.update`, `looksAhead.checkNow`.
 - “Turn on web search” → `settings_change` `burrows.setWebSearch`: a card where they paste their Brave key
   themselves. Check it again: `burrows.testWebSearch`. Off: `burrows.clearWebSearch` (asks).
-- “Use my OpenRouter model” → `burrows.setLocalModel` (a card for the key), `burrows.testLocalModel`;
-  remove with `burrows.clearLocalModel`. AI gateway: `burrows.setAiGateway` (asks). Digger: `burrows.setDiggerAllTurns`.
+- “Use my OpenRouter model” → `burrows.setLocalModel` (a card for the key; saving it tests it), or first try one
+  without saving it with `burrows.testLocalModel` and a `draft`; testing the saved one again is on the page. Remove
+  with `burrows.clearLocalModel`. AI gateway: `burrows.setAiGateway` (asks). Digger: `burrows.setDiggerAllTurns`.
 - “Sign out of Claude” → `signins.logout` on a card. Signing in again happens on the page: `settings_open`
   `agent.ai`.
 - “What are you running?” → `settings_read` `services.list`.

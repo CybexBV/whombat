@@ -25,7 +25,7 @@ Whombat Team.
   answers in a Dutch voice instead of an English one; turning it on means agreeing to its licence, which only the
   person can do.
 - Remote help lets the Whombat Team look inside for a while: Look (logs, status, hardware; no chats, files or Vault) or
-  Look and fix (also restart parts and run commands), for 1 hour, 1 day, 1 week or Forever. The person turns it on
+  Look and fix (also restart parts and run commands), for 1 hour, 1 day or 1 week. The person turns it on
   with their passkey and reads support the help code. Every step lands in “What support did”. It needs Whombat Link.
 - There is no licence on this Whombat: what is paid for is Whombat Link.
 
