@@ -1350,12 +1350,12 @@ describe('synchronizing T3 Code’s council automatically', () => {
     ]);
     expect((await press('stop', started1.councilId)).statusCode).toBe(200);
 
-    // The sync scratch thread ran with approval-required + outputSchema and was settled immediately.
+    // The sync scratch thread ran with full-access + outputSchema and was settled immediately.
     const syncLaunchesAfter1 = t3.calls.filter(
       (c) => c.name === 't3_thread_launch' && c.args.title === COUNCIL_SYNC_TITLE,
     );
     expect(syncLaunchesAfter1).toHaveLength(beforeSyncLaunches + 1);
-    expect(syncLaunchesAfter1.at(-1)?.args.runtimeMode).toBe('approval-required');
+    expect(syncLaunchesAfter1.at(-1)?.args.runtimeMode).toBe('full-access');
     expect(syncLaunchesAfter1.at(-1)?.args.outputSchema).toBeTruthy();
     const syncThread = [...t3.threads.values()].findLast((th) => th.title === COUNCIL_SYNC_TITLE);
     expect(syncThread?.settled).toBe(true);
