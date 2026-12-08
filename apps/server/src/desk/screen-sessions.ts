@@ -32,6 +32,8 @@ import {
   type ScreenControlOutput,
   type ScreenImage,
   type ScreenLock,
+  type ScreenSceneInput,
+  type ScreenSceneOutput,
   type ScreenStateOutput,
 } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
@@ -295,6 +297,23 @@ export class ScreenSessions {
     }
     if (!this.deps.api.control) return { ok: false, error: { code: 'not_linked' } };
     return this.deps.api.control(screen, input, locked);
+  }
+
+  /**
+   * `screen.scene {scene, request}`: applies a room's scene pressed on its Scenes widget as this screen with its real
+   * lock state. Its buttons work locked or not, as a room's lights do, so it counts as activity like a control; locked
+   * in *Only the time* (no widgets shown) nothing is pressed.
+   */
+  async scene(screen: ScreenRecord, input: ScreenSceneInput): Promise<ScreenSceneOutput> {
+    const now = this.deps.clock();
+    const settings = await this.deps.lockSettings();
+    const l = this.#lockOf(screen.id);
+    const unlocked = this.#unlocked(l, settings, now);
+    if (unlocked) l.until = Math.min(now + SCREEN_UNLOCK_IDLE_MS, l.unlockedAt + SCREEN_UNLOCK_MAX_MS);
+    const locked = !unlocked;
+    if (locked && settings.view === 'time') return { ok: false, error: { code: 'not_found', what: 'scene' } };
+    if (!this.deps.api.scene) return { ok: false, error: { code: 'not_linked' } };
+    return this.deps.api.scene(screen, input, locked);
   }
 }
 

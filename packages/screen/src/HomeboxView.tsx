@@ -7,7 +7,7 @@
  * row has room (opened big, always), a room's or the climate's set point minus and plus, and a door or gate its Open
  * once the screen is unlocked; while control is paused they show greyed.
  */
-import { type CSSProperties, useState } from 'react';
+import { type CSSProperties, useState, useSyncExternalStore } from 'react';
 import { fitFont, rowsThatFit } from './forms';
 import {
   ControlLine,
@@ -21,10 +21,12 @@ import {
 } from './HomeboxControls';
 import hb from './homebox.module.css';
 import type { HomeControlShown, HomeControlTarget, HomeControlValue } from './homeControl';
-import { cx, Header, IconTile, keyed, useScreenWords } from './parts';
+import { scenesThatFit } from './homeScenes';
+import { cx, Glyph, Header, IconTile, keyed, useEnv, useScreenWords } from './parts';
 import type {
   DeskHomeboxFigure,
   DeskHomeboxRow,
+  DeskHomeboxScene,
   DeskHomeboxShare,
   DeskHomeboxSign,
   DeskHomeboxView,
@@ -32,24 +34,114 @@ import type {
 import s from './widgets.module.css';
 import { fillWords } from './words';
 
-/** The header: Home's sign (a door's own for a door), the widget's title, and what it says beside it. */
+/**
+ * The header: Home's sign (a door's own for a door, the scenes' for a room's scenes), the widget's title (“Scenes” for a
+ * room's scenes, whose room stands beside it), and what it says beside it.
+ */
 export function HomeboxHeader({ v }: { v: DeskHomeboxView }) {
   const words = useScreenWords().home;
-  const { drawn } = useHomeControls(v.paused);
+  const env = useEnv();
+  const scenes = v.part === 'scenes';
+  const drawn = scenes ? !!env.scenes || env.editing : !!env.home || env.editing;
   // Paused: said where the widget's own words stand, so everyone at the screen sees why nothing reacts.
   const paused = v.paused && drawn && hasControls(v) && !v.asOf;
   return (
     <Header
-      mark={<IconTile name={v.show === 'door' ? 'door' : 'home'} />}
-      name={v.title}
-      right={paused ? <span className={hb.pausedTag}>{words.paused}</span> : (v.asOf ?? v.side)}
+      mark={<IconTile name={scenes ? 'sparkles' : v.show === 'door' ? 'door' : 'home'} />}
+      name={scenes ? words.scenes : v.title}
+      right={paused ? <span className={hb.pausedTag}>{words.pausedTag}</span> : (v.asOf ?? v.side)}
     />
   );
 }
 
-/** The view carries a control: a row's, the set point's or a door's. */
+/** The view carries a control: a row's, the set point's, a door's or a scene's button. */
 const hasControls = (v: DeskHomeboxView) =>
-  !!v.setpoint || !!v.door || (v.rows ?? []).some((r) => r.device && r.controls);
+  !!v.setpoint ||
+  !!v.door ||
+  (v.rows ?? []).some((r) => r.device && r.controls) ||
+  (v.part === 'scenes' && (v.scenes?.length ?? 0) > 0);
+
+const noSubscribe = () => () => {};
+
+/**
+ * A scene's button: its name, and for a few seconds after a press how it went (a spinner until the answer, then a tick,
+ * or a warning when something didn't report back). Greyed while control is paused or the Home box doesn't answer; in
+ * the editor drawn as it will look, but nothing there reacts.
+ */
+function SceneButton({ scene, live }: { scene: DeskHomeboxScene; live: boolean }) {
+  const env = useEnv();
+  const words = useScreenWords().home;
+  const store = env.scenes;
+  const m = useSyncExternalStore(
+    store?.subscribe ?? noSubscribe,
+    () => store?.moment(scene.scene),
+    () => undefined,
+  );
+  const said =
+    m?.phase === 'done'
+      ? fillWords(words.sceneSet, { scene: scene.name })
+      : m?.phase === 'partly'
+        ? fillWords(words.scenePartly, { scene: scene.name })
+        : '';
+  return (
+    <button
+      type="button"
+      className={cx(hb.press, hb.scene)}
+      data-scene={scene.scene}
+      data-phase={m?.phase}
+      aria-disabled={live || env.editing ? undefined : true}
+      aria-busy={m?.phase === 'sent' || undefined}
+      tabIndex={env.editing ? -1 : undefined}
+      onClick={() => {
+        if (live) store?.press(scene.scene);
+      }}
+    >
+      {m?.phase === 'sent' ? (
+        <i className={hb.spin} aria-hidden="true" />
+      ) : m?.phase === 'done' ? (
+        <Glyph name="check" size={18} />
+      ) : m?.phase === 'partly' ? (
+        <Glyph name="alert" size={18} />
+      ) : null}
+      <span className={hb.sceneName}>{scene.name}</span>
+      <span className={hb.said} aria-live="polite">
+        {said}
+      </span>
+    </button>
+  );
+}
+
+/**
+ * A room's scenes as buttons (its Room widget drawn as them): as many as fit the widget's size, two to a row, four in a
+ * wide one; opened big, every one of the room's scenes. A button applies its scene; anywhere else opens it big.
+ */
+function ScenesBody({ v, w, h, big }: { v: DeskHomeboxView; w: number; h: number; big: boolean }) {
+  const env = useEnv();
+  const all = v.scenes ?? [];
+  const fit = scenesThatFit(w, h);
+  const shown = big ? all : all.slice(0, fit.count);
+  const columns = big ? (all.length > 8 ? 4 : all.length > 4 && w >= 5 ? 4 : 2) : fit.columns;
+  const live = !!env.scenes && !env.editing && !v.paused && !v.asOf;
+  return (
+    <>
+      <HomeboxHeader v={v} />
+      {shown.length > 0 ? (
+        <div className={s.fill}>
+          <div
+            className={hb.scenes}
+            style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } as CSSProperties}
+          >
+            {shown.map((scene) => (
+              <SceneButton key={scene.scene} scene={scene} live={live} />
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className={s.empty}>{v.empty ?? ''}</div>
+      )}
+    </>
+  );
+}
 
 /** The big value: “21.8 °C” with “49 %” after it; a word (“Connected”) a little smaller than a figure. */
 function Big({ v, width, small }: { v: DeskHomeboxView; width: number; small: boolean }) {
@@ -321,6 +413,26 @@ function Share({ share }: { share: DeskHomeboxShare }) {
 }
 
 export function HomeboxBody({
+  v,
+  w,
+  h,
+  pw,
+  ph,
+  big = false,
+}: {
+  v: DeskHomeboxView;
+  w: number;
+  h: number;
+  pw: number;
+  ph: number;
+  /** Opened big: a room's scenes show every one. */
+  big?: boolean | undefined;
+}) {
+  if (v.part === 'scenes') return <ScenesBody v={v} w={w} h={h} big={big} />;
+  return <HomeboxParts v={v} w={w} h={h} pw={pw} ph={ph} />;
+}
+
+function HomeboxParts({
   v,
   w,
   h,

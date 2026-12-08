@@ -6,12 +6,13 @@
  * device's, and for owners Bring in from Home Assistant and Set up Compare. From Home API 1.2, while the Home box
  * switches, a room's rows, a device's page and Energy carry controls (docs/design-handoff/home-controls/), and while an
  * owner has paused control every page starts with a card that says so. A Home box at 1.1 only watches: no controls and
- * the old words. Every answer is the Home request's (`homeBox.call`), kept only in memory; the live message
+ * the old words. A shared Home box at Home API 2.1 runs automations and scenes by itself: an Automations tab, an
+ * automation's page, the switch-over from Home Assistant and scene buttons (docs/design-handoff/home-automations/). Every answer is the Home request's (`homeBox.call`), kept only in memory; the live message
  * (`homeBox.message`) changes a value on screen the moment it arrives, and unpairing takes the place and all it read
  * away.
  */
 
-import { Link, useNavigate } from '@tanstack/react-router';
+import { Link, Navigate, useNavigate } from '@tanstack/react-router';
 import {
   type HomeTab,
   type HomeViewOptions,
@@ -42,6 +43,7 @@ import { CompareSetupPage } from './HomeCompareSetup';
 import { DevicePageView, DevicesTab } from './HomeDevices';
 import { EnergyTab } from './HomeEnergy';
 import { RoomPageView, RoomsTab } from './HomeRooms';
+import { AutomationsTab, HomeRulesProvider, RulePage, SwitchOverPage, useHomeRulesSpoken } from './HomeRules';
 import styles from './HomeSection.module.css';
 import { HomeControlsProvider, PauseCard } from './homeControls';
 import {
@@ -114,6 +116,7 @@ export function HomeSectionScreen({
   } else {
     page = (
       <Paired
+        burrow={burrow}
         box={box}
         view={view}
         owner={owner}
@@ -169,6 +172,7 @@ function NotPaired({ w, owner }: { w: Words; owner: boolean }) {
 }
 
 function Paired({
+  burrow,
   box,
   view,
   owner,
@@ -181,6 +185,7 @@ function Paired({
   compareDay,
   onCompareDay,
 }: {
+  burrow: string;
   box: PairedBox;
   view: HomeView;
   owner: boolean;
@@ -198,7 +203,9 @@ function Paired({
   // control is paused, which every page shows.
   const overview = useHomeOverview(homeBox);
   const pause = box.mode === 'switching' ? overview.data?.pause : null;
-  const pauseCard = homePauseCardView(pause, { me, owner: mayPause }, o);
+  // A shared Home box at Home API 2.1 runs automations and scenes; a Whombat's own Home never does.
+  const spoken = useHomeRulesSpoken();
+  const pauseCard = homePauseCardView(pause, { me, owner: mayPause, rules: spoken }, o);
   const unreachable =
     box.link.state === 'connected' ? null : (
       <section className={styles.card} data-home-unreachable="">
@@ -223,11 +230,15 @@ function Paired({
   else if (view.kind === 'bringIn') page = <BringInPage owner={owner} o={o} w={w} banner={banner} />;
   else if (view.kind === 'compareSetup')
     page = <CompareSetupPage owner={owner} o={o} w={w} banner={banner} />;
+  else if (view.kind === 'rule')
+    page = spoken ? <RulePage rule={view.rule} w={w} banner={banner} /> : <NoAutomations />;
+  else if (view.kind === 'switchOver')
+    page = spoken ? <SwitchOverPage w={w} banner={banner} /> : <NoAutomations />;
   else {
     const tab = view.tab;
     page = (
       <>
-        <HomeHead box={box} tab={tab} owner={owner} o={o} w={w} overview={overview.data} />
+        <HomeHead box={box} tab={tab} owner={owner} o={o} w={w} overview={overview.data} rules={spoken} />
         <div className={styles.body}>
           {banner}
           {tab === 'rooms' ? (
@@ -250,6 +261,12 @@ function Paired({
             />
           ) : tab === 'energy' ? (
             <EnergyTab o={o} w={w} />
+          ) : tab === 'automations' ? (
+            spoken ? (
+              <AutomationsTab w={w} />
+            ) : (
+              <NoAutomations />
+            )
           ) : (
             <CompareTab o={o} w={w} owner={owner} day={compareDay} onDay={onCompareDay} />
           )}
@@ -259,9 +276,22 @@ function Paired({
   }
   return (
     <HomeControlsProvider box={box} pause={pause} me={me}>
-      {page}
+      <HomeRulesProvider burrow={burrow} overview={overview.data} o={o}>
+        {page}
+      </HomeRulesProvider>
     </HomeControlsProvider>
   );
+}
+
+/**
+ * An automations address on a Home box that has none: waits while its session first opens (the Home API it speaks
+ * isn't known yet), then goes to the home's Rooms.
+ */
+function NoAutomations() {
+  const here = useHomeBoxHere();
+  const base = useHomeBase();
+  if (!here || here.version === null) return null;
+  return <Navigate to={base as never} replace />;
 }
 
 /* Header ------------------------------------------------------------------------------------------------------- */
@@ -273,6 +303,7 @@ function HomeHead({
   o,
   w,
   overview,
+  rules,
 }: {
   box: PairedBox;
   tab: HomeTab;
@@ -280,13 +311,15 @@ function HomeHead({
   o: HomeViewOptions;
   w: Words;
   overview: Overview | undefined;
+  /** The Home box runs automations: Automations is a tab, between Energy and Compare. */
+  rules: boolean;
 }) {
   const navigate = useNavigate();
   const menu = useRowMenu();
   const base = useHomeBase();
   const setup = useLocaleWords(homeSetupWords);
   const head = homeHeaderView(box, overview, o);
-  const tabs = homeTabsView(overview, o);
+  const tabs = homeTabsView(overview, { ...o, rules });
   return (
     <>
       <div className={styles.top}>

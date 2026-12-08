@@ -5,7 +5,7 @@
  * recovery code, and for the owner first the Control switch that pauses all control, then the switch for the Home box's
  * own Link. Everything goes through the person's own sealed session (`useHomeApi`).
  */
-import { homeBoxSettingsRows, homeBoxWords } from '@whombat/client/home-box';
+import { homeBoxSettingsRows, homeBoxWords, homeRulesSpoken } from '@whombat/client/home-box';
 import { useHomeBoxSettings } from '@whombat/client/home-box/react';
 import {
   fillWords,
@@ -79,7 +79,11 @@ function Settings({ here }: { here: HomeBoxHere }) {
           <dl className={hb.rows}>
             {/* The owner's Control switch pauses all control on the Home box at once, first as on a Whombat's own. */}
             {powers.decide && here.state.phase === 'open' ? (
-              <ControlRow api={here.api} me={here.state.you?.name ?? null} />
+              <ControlRow
+                api={here.api}
+                me={here.state.you?.name ?? null}
+                rules={homeRulesSpoken(here.state.api)}
+              />
             ) : null}
             {role && roleView ? (
               <div className={hb.row} data-home-box-row="you">

@@ -148,10 +148,13 @@ export function HomeCard({ children }: { children: ReactNode }) {
 export function HomeIconTile({
   icon: Icon,
   lit = false,
+  warn = false,
   size = 36,
 }: {
   icon: LucideIcon;
   lit?: boolean;
+  /** Something needs a look: the warning's wash and text colour. */
+  warn?: boolean;
   size?: number;
 }) {
   const theme = useTheme();
@@ -166,10 +169,18 @@ export function HomeIconTile({
         borderRadius: size >= 36 ? 10 : 9,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: lit ? tint(lightColor, 0.13) : theme.colors.sf2,
+        backgroundColor: lit
+          ? tint(lightColor, 0.13)
+          : warn
+            ? tint(theme.colors.warn, 0.09)
+            : theme.colors.sf2,
       }}
     >
-      <Icon size={18} color={lit ? lightColor : theme.colors.ink2} strokeWidth={1.75} />
+      <Icon
+        size={18}
+        color={lit ? lightColor : warn ? theme.colors.warnText : theme.colors.ink2}
+        strokeWidth={1.75}
+      />
     </View>
   );
 }
@@ -178,12 +189,14 @@ export function HomeIconTile({
 export function HomeCardHead({
   icon,
   lit = false,
+  warn = false,
   title,
   sub,
   right,
 }: {
   icon?: LucideIcon;
   lit?: boolean;
+  warn?: boolean;
   title: string;
   /** The small line under the title; a node when part of it is in mono. */
   sub?: ReactNode;
@@ -201,7 +214,7 @@ export function HomeCardHead({
         paddingBottom: 10,
       }}
     >
-      {icon ? <HomeIconTile icon={icon} lit={lit} /> : null}
+      {icon ? <HomeIconTile icon={icon} lit={lit} warn={warn} /> : null}
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text size={16.5} weight={700} tracking={-0.01} accessibilityRole="header">
           {title}

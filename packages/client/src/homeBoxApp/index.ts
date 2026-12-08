@@ -35,5 +35,6 @@ export * from './own';
 export * from './ownLink';
 export * from './people';
 export * from './routes';
+export * from './rulesCache';
 export * from './status';
 export * from './words';

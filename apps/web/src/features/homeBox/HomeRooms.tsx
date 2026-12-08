@@ -1,4 +1,8 @@
-/** Home's Rooms tab and a room's page (docs/decisions/home.md): tiles, each floor's rooms as cards, a room's devices. */
+/**
+ * Home's Rooms tab and a room's page (docs/decisions/home.md): tiles, each floor's rooms as cards, a room's devices. On
+ * a shared Home box at Home API 2.1 also the scenes (the whole home's on Rooms, a room's on its page) and, closing a
+ * room's page, its automations.
+ */
 
 import {
   type HomeDeviceRowView,
@@ -32,6 +36,13 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useHomeApi } from '../homeBoxApp/context';
 import c from './HomeControls.module.css';
+import {
+  HomeScenesCard,
+  RoomRules,
+  ScenesCard,
+  useHomeRulesHere,
+  useHomeSectionNoteRules,
+} from './HomeRules';
 import styles from './HomeSection.module.css';
 import {
   ControlLineText,
@@ -75,9 +86,11 @@ export function RoomsTab({
   const floors = homeFloorsView(overview, o);
   const noRoom = homeNoRoomView(overview, o);
   const { ctx } = useHomeControls();
+  const note = homeSectionNote(ctx.switching, { ...o, rules: useHomeSectionNoteRules() });
   return (
     <>
       <Tiles tiles={overviewTiles(overview, o)} />
+      <HomeScenesCard />
       {floors.map((f) => (
         <section key={f.id} className={styles.stack} aria-labelledby={`home-floor-${f.id}`}>
           <div className={styles.floor}>
@@ -137,7 +150,7 @@ export function RoomsTab({
           </HomeLink>
         </>
       ) : null}
-      <ShadowLine text={homeSectionNote(ctx.switching, o)} icon={ctx.switching ? Info : undefined} />
+      {note ? <ShadowLine text={note} icon={ctx.switching ? Info : undefined} /> : null}
     </>
   );
 }
@@ -223,6 +236,8 @@ export function RoomPageView({
   const q = useHomeRoom(homeBox, room);
   const { ctx } = useHomeControls();
   const view = q.data ? homeRoomPageView(q.data, o, ctx) : null;
+  const rules = useHomeRulesHere();
+  const note = homeSectionNote(ctx.switching, { ...o, rules: useHomeSectionNoteRules() });
   return (
     <>
       <BackLink target={{ kind: 'tab', tab: 'rooms' }} label={w.section.backToRooms} />
@@ -245,6 +260,9 @@ export function RoomPageView({
         ) : view ? (
           <>
             {view.tiles.length ? <Tiles tiles={view.tiles} /> : null}
+            {rules && q.data ? (
+              <ScenesCard room={room} roomName={view.name} scenes={q.data.scenes ?? []} />
+            ) : null}
             <div className={view.columns[1].length ? styles.two : styles.stack}>
               {view.columns.map((column, c) =>
                 column.length ? (
@@ -268,7 +286,8 @@ export function RoomPageView({
                 ) : null,
               )}
             </div>
-            <ShadowLine text={homeSectionNote(ctx.switching, o)} icon={ctx.switching ? Info : undefined} />
+            <RoomRules room={room} />
+            {note ? <ShadowLine text={note} icon={ctx.switching ? Info : undefined} /> : null}
           </>
         ) : null}
       </div>

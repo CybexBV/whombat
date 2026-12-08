@@ -22,10 +22,13 @@ export function validateHomeSearch(raw: Record<string, unknown>): HomeSearch {
   return out;
 }
 
-/** `/home/<tab>`: Devices, Energy or Compare; `/home/rooms` is `/home`, anything else isn't a page of Home. */
+/**
+ * `/home/<tab>`: Devices, Energy or Compare; `/home/rooms` is `/home`, anything else isn't a page of Home. A
+ * Whombat's own Home box speaks Home API 1, which has no automations, so its Home has no Automations tab.
+ */
 export function guardHomeTab(tab: string): void {
   if (tab === 'rooms') throw redirect({ to: '/home' as never, replace: true });
-  if (!(HOME_TABS as readonly string[]).includes(tab)) throw notFound();
+  if (tab === 'automations' || !(HOME_TABS as readonly string[]).includes(tab)) throw notFound();
 }
 
 export function homeTabOf(tab: string): HomeTab {

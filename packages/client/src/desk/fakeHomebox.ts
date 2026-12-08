@@ -1,7 +1,9 @@
 /**
  * A paired Home box's widgets in the fake world (Whombat home.md): *Home* in Add a widget, each widget's view with
  * device ids and controls as the runtime words them, and stateful `screen.control` handling (using `screenMayControl`
- * so any room on the screen's dashboard can be controlled while doors and gates require unlocking).
+ * so any room on the screen's dashboard can be controlled while doors and gates require unlocking). From Home API 2.1
+ * its rooms have scenes: a Room widget drawn as its scene buttons (`part: scenes`) and `screen.scene`, which applies a
+ * scene only on a screen that shows its room's Room widget (`screenMayApplyScene`).
  */
 import {
   type ControlTarget,
@@ -9,18 +11,22 @@ import {
   HOME_WIDGET_VIEWS,
   type HomeWidgetViewName,
   parseHomeWidgetRef,
+  screenMayApplyScene,
   screenMayControl,
   type ValueRange,
   wantedReading,
 } from '@whombat/home-api';
-import type {
-  DeskCatalogGroup,
-  DeskCatalogItem,
-  DeskHomeboxRow,
-  DeskHomeboxSetpoint,
-  DeskWidgetView,
-  ScreenControlInput,
-  ScreenControlOutput,
+import {
+  type DeskCatalogGroup,
+  type DeskCatalogItem,
+  type DeskHomeboxRow,
+  type DeskHomeboxSetpoint,
+  type DeskWidgetView,
+  deskHomeboxPart,
+  type ScreenControlInput,
+  type ScreenControlOutput,
+  type ScreenSceneInput,
+  type ScreenSceneOutput,
 } from './contract';
 
 const AT = '2026-12-12T13:32:00Z';
@@ -58,9 +64,28 @@ const item = (view: HomeWidgetViewName, ref = START[view]): DeskCatalogItem => (
   view: 'homebox',
 });
 
-/** *Home*: one row in Add a widget, each of its views starting where the runtime starts it. */
-export function fakeHomeboxGroup(): DeskCatalogGroup {
-  return { key: 'homebox', label: 'Home', items: HOME_WIDGET_VIEWS.map((view) => item(view)) };
+/** Scenes in Add a widget: the kitchen's Room widget drawn as its scene buttons. */
+const SCENES_ITEM: DeskCatalogItem = {
+  type: 'panel',
+  ref: START.room,
+  opts: { part: 'scenes' },
+  name: 'Scenes',
+  line: 'A room’s scenes as buttons',
+  view: 'homebox',
+};
+
+/**
+ * *Home*: one row in Add a widget, each of its views starting where the runtime starts it, and Scenes after Room while
+ * the Home box speaks 2.1 (`scenes`).
+ */
+export function fakeHomeboxGroup(scenes = true): DeskCatalogGroup {
+  return {
+    key: 'homebox',
+    label: 'Home',
+    items: HOME_WIDGET_VIEWS.flatMap((view) =>
+      view === 'room' && scenes ? [item(view), SCENES_ITEM] : [item(view)],
+    ),
+  };
 }
 
 const light = (
@@ -123,6 +148,20 @@ interface FakeThermostatDevice {
   heating: number;
 }
 
+/** One value a scene sets: a light's `on` or `brightness`, a blind's `closed`. */
+interface FakeSceneSet {
+  device: string;
+  control: string;
+  value: boolean | number;
+}
+
+interface FakeScene {
+  scene: string;
+  room: string;
+  name: string;
+  sets: FakeSceneSet[];
+}
+
 interface FakeDoorDevice {
   device: string;
   room: string;
@@ -142,7 +181,70 @@ export interface FakeHomeboxScreenState {
   blinds: FakeBlindDevice[];
   thermostats: FakeThermostatDevice[];
   doors: FakeDoorDevice[];
+  /** The rooms' scenes, in the Home box's order (Home API 2.1). */
+  scenes: FakeScene[];
   seen: Map<string, ScreenControlOutput>;
+  sceneSeen: Map<string, ScreenSceneOutput>;
+}
+
+/** The design's kitchen scenes and two of the living room's, with ids as the Home box makes them. */
+function fakeScenes(): FakeScene[] {
+  const set = (device: string, control: string, value: boolean | number): FakeSceneSet => ({
+    device,
+    control,
+    value,
+  });
+  return [
+    {
+      scene: 'hs_kitchendinneraaa',
+      room: 'kitchen',
+      name: 'Dinner',
+      sets: [
+        set('kitchen-ceiling', 'on', false),
+        set('kitchen-dining-table', 'on', true),
+        set('kitchen-cupboards', 'brightness', 30),
+      ],
+    },
+    {
+      scene: 'hs_kitchencookingaa',
+      room: 'kitchen',
+      name: 'Cooking',
+      sets: [
+        set('kitchen-ceiling', 'brightness', 100),
+        set('kitchen-island', 'on', true),
+        set('kitchen-cupboards', 'brightness', 80),
+      ],
+    },
+    {
+      scene: 'hs_kitchenbreakfast',
+      room: 'kitchen',
+      name: 'Breakfast',
+      sets: [set('kitchen-ceiling', 'brightness', 60), set('kitchen-blind-garden', 'closed', 0)],
+    },
+    {
+      scene: 'hs_kitcheneverythin',
+      room: 'kitchen',
+      name: 'Everything off',
+      sets: [
+        set('kitchen-ceiling', 'on', false),
+        set('kitchen-island', 'on', false),
+        set('kitchen-cupboards', 'on', false),
+        set('kitchen-dining-table', 'on', false),
+      ],
+    },
+    {
+      scene: 'hs_livingmovieaaaaa',
+      room: 'living-room',
+      name: 'Movie',
+      sets: [set('living-room-reading', 'on', false), set('living-room-blind-left', 'closed', 100)],
+    },
+    {
+      scene: 'hs_livingreadingaaa',
+      room: 'living-room',
+      name: 'Reading',
+      sets: [set('living-room-reading', 'brightness', 80)],
+    },
+  ];
 }
 
 export function createFakeHomeboxScreenState(): FakeHomeboxScreenState {
@@ -312,8 +414,64 @@ export function createFakeHomeboxScreenState(): FakeHomeboxScreenState {
         since: '13:05',
       },
     ],
+    scenes: fakeScenes(),
     seen: new Map(),
+    sceneSeen: new Map(),
   };
+}
+
+/**
+ * Handles `screen.scene` against the fake Home box: only a scene of a room whose Room widget the screen shows, nothing
+ * while paused, each value set as a control sets it; the same request id again answers as before.
+ */
+export function fakeHomeboxScene(
+  state: FakeHomeboxScreenState,
+  shows: readonly string[],
+  input: ScreenSceneInput,
+  nowIso: string,
+): ScreenSceneOutput {
+  const prev = state.sceneSeen.get(input.request);
+  if (prev) return prev.ok ? { ...prev, again: true } : prev;
+  const scene = state.scenes.find((sc) => sc.scene === input.scene);
+  if (!scene || !screenMayApplyScene(shows, scene.room))
+    return { ok: false, error: { code: 'not_found', what: 'scene' } };
+  if (state.paused)
+    return { ok: false, error: { code: 'paused', since: state.pausedSince ?? nowIso, by: state.pausedBy } };
+  let blinds = false;
+  const values = scene.sets.map((x) => {
+    const light = state.lights.find((l) => l.device === x.device);
+    const blind = state.blinds.find((b) => b.device === x.device);
+    if (light && x.control === 'on') {
+      light.on = x.value as boolean;
+      if (light.dimmable) light.level = light.on ? Math.max(10, light.level || 80) : 0;
+    } else if (light && x.control === 'brightness') {
+      light.level = x.value as number;
+      light.on = light.level > 0;
+    } else if (blind && x.control === 'closed') {
+      blind.closed = x.value as number;
+      blinds = true;
+    }
+    const reading =
+      typeof x.value === 'boolean'
+        ? { kind: 'on' as const, on: x.value }
+        : { kind: 'number' as const, value: x.value, unit: '%' as const };
+    return {
+      value: `${x.device}.${x.control}`,
+      outcome: blind ? ('on_its_way' as const) : ('confirmed' as const),
+      reading: blind ? null : reading,
+    };
+  });
+  const out: ScreenSceneOutput = {
+    ok: true,
+    scene: scene.scene,
+    request: input.request,
+    outcome: blinds ? 'on_its_way' : 'confirmed',
+    values,
+    at: nowIso,
+    again: false,
+  };
+  state.sceneSeen.set(input.request, out);
+  return out;
 }
 
 /** Handles `screen.control` against the mutable fake Home box state, enforcing `screenMayControl` and ranges. */
@@ -423,12 +581,16 @@ const setpointView = (t: FakeThermostatDevice): DeskHomeboxSetpoint => ({
   unit: '°C',
 });
 
-/** A Home widget's view in the fake world; one it doesn't know, or none paired, says why. */
+/**
+ * A Home widget's view in the fake world (`opts.part: scenes`: a Room widget drawn as its room's scene buttons); one it
+ * doesn't know, or none paired, says why.
+ */
 export function fakeHomeboxView(
   id: string,
   ref: string,
   paired: boolean,
   state: FakeHomeboxScreenState = createFakeHomeboxScreenState(),
+  opts?: Readonly<Record<string, string>>,
 ): DeskWidgetView {
   const target = parseHomeWidgetRef(ref);
   const show = target?.view ?? 'room';
@@ -447,6 +609,20 @@ export function fakeHomeboxView(
       problem: { text: paired ? 'This isn’t on the Home box any more.' : 'No Home box is paired.' },
     };
   const place = nameOf(target.id);
+  if (target.view === 'room' && deskHomeboxPart(opts) === 'scenes') {
+    const room = place ?? 'Room';
+    const scenes = state.scenes
+      .filter((sc) => sc.room === (target.id ?? 'kitchen'))
+      .map((sc) => ({ scene: sc.scene, name: sc.name }));
+    return {
+      ...base,
+      part: 'scenes',
+      title: `${room} scenes`,
+      side: room,
+      scenes,
+      ...(scenes.length === 0 ? { empty: 'No scenes here yet.' } : {}),
+    };
+  }
   switch (target.view) {
     case 'room': {
       const roomId = target.id ?? 'kitchen';

@@ -111,6 +111,14 @@ const both = {
     (x: Core.DeskHomeboxDoorControl): Mine.DeskHomeboxDoorControl => x,
     (x: Mine.DeskHomeboxDoorControl): Core.DeskHomeboxDoorControl => x,
   ],
+  homeboxScene: [
+    (x: Core.DeskHomeboxScene): Mine.DeskHomeboxScene => x,
+    (x: Mine.DeskHomeboxScene): Core.DeskHomeboxScene => x,
+  ],
+  homeboxPart: [
+    (x: Core.DeskHomeboxPart): Mine.DeskHomeboxPart => x,
+    (x: Mine.DeskHomeboxPart): Core.DeskHomeboxPart => x,
+  ],
   /** The calm glance as the widgets read it: core's whole glance is one. */
   calm: [(x: Core.DeskCalm): Mine.ScreenCalm => x],
 };

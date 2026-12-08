@@ -18,20 +18,27 @@ export const DEMO_WHOMBAT = 'demo-whombat';
 let app: FakeHomeApp | null = null;
 let device: HomeDevice | null = null;
 
-/** The made-up Home box, one for the app's life. */
-export function demoHomeApp(whombatName = 'Home Whombat'): FakeHomeApp {
-  app ??= createFakeHomeApp({ as: 'owner', via: { device: DEMO_WHOMBAT, name: whombatName } });
+/**
+ * The made-up Home box, one for the app's life. `now` is the demo's clock, so its times (an automation's last run, a
+ * value's since) read as the rest of the demo world does.
+ */
+export function demoHomeApp(whombatName = 'Home Whombat', now?: () => Date): FakeHomeApp {
+  app ??= createFakeHomeApp({
+    as: 'owner',
+    via: { device: DEMO_WHOMBAT, name: whombatName },
+    ...(now && { now }),
+  });
   return app;
 }
 
 /** The demo phone's part of Whombat Home. */
-export function demoHomeDevice(whombatName = 'Home Whombat'): HomeDevice {
+export function demoHomeDevice(whombatName = 'Home Whombat', now?: () => Date): HomeDevice {
   device ??= {
     own: memoryOwnHomeBoxStore(),
     identity: memoryHomeIdentityStore(),
     appVersion: 'demo',
     phoneName: () => 'Phone',
-    demo: { app: demoHomeApp(whombatName), whombat: { device: DEMO_WHOMBAT, name: whombatName } },
+    demo: { app: demoHomeApp(whombatName, now), whombat: { device: DEMO_WHOMBAT, name: whombatName } },
   };
   return device;
 }

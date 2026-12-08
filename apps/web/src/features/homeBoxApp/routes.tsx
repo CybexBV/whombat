@@ -1,6 +1,7 @@
 /**
  * A shared Home box's addresses (docs/decisions/home.md): `/homebox/<key>` (Rooms), `/homebox/<key>/<tab>`, a room's
- * and a device's page, Bring in, Set up Compare, People and its settings. They sit beside the Whombat's pages, not in
+ * and a device's page, an automation's page (`automations/<rule>`) and the switch-over from Home Assistant
+ * (`automations/switch-over`), Bring in, Set up Compare, People and its settings. They sit beside the Whombat's pages, not in
  * them: a Home box has a frame and a menu of its own, and anyone on it may open it, whatever their role on the Whombat
  * that carries the session. The Home pages are Whombat Home's own screens, reading the Home box through its session.
  */
@@ -129,5 +130,34 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     }),
   });
 
-  return shell.addChildren([rooms, people, settings, bringIn, compareSetup, tab, room, device]);
+  // The static path wins over `automations/$rule`, and a rule's id (`hr_…`) is never `switch-over`.
+  const switchOver = createRoute({
+    getParentRoute: () => shell,
+    path: 'automations/switch-over',
+    component: withScreens([HomeSectionScreen], function HomeBoxSwitchOverRoute() {
+      return <HomeBoxPage view={{ kind: 'switchOver' }} />;
+    }),
+  });
+
+  const rule = createRoute({
+    getParentRoute: () => shell,
+    path: 'automations/$rule',
+    component: withScreens([HomeSectionScreen], function HomeBoxRuleRoute() {
+      const { rule: id } = rule.useParams() as { rule: string };
+      return <HomeBoxPage key={id} view={{ kind: 'rule', rule: id }} />;
+    }),
+  });
+
+  return shell.addChildren([
+    rooms,
+    people,
+    settings,
+    bringIn,
+    compareSetup,
+    tab,
+    room,
+    device,
+    switchOver,
+    rule,
+  ]);
 }

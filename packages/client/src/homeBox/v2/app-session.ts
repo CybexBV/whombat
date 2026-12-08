@@ -234,6 +234,8 @@ export async function openHomeAppSessionOverPipe(
             you: reply.you,
             way: reply.way,
             route: reply.route,
+            // readAppReady passed, so this is the Home box's `app_ready`.
+            api: ready.t === 'app_ready' ? ready.api : ownApi,
           });
 
           const activeChannel = channel;

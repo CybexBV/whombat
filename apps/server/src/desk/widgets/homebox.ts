@@ -5,7 +5,9 @@
  * in a line and its lights by name; the lights or blinds of a floor or the whole home a row per room; Energy now's four
  * figures and where the power comes from; the car charger, the ventilation and a door in a word and a line. Drawn light
  * and blind rows carry their device id and controls; rooms and climate carry their setpoint; doors carry their open
- * control (requiring an unlocked screen). A Home widget names no person, so a locked screen shows it as it is.
+ * control (requiring an unlocked screen). A Room widget may also be drawn as the room's scene buttons (`part: scenes`,
+ * from Home API 2.1), whose presses go to the Home box as the screen (`scenes.apply`). A Home widget names no person,
+ * so a locked screen shows it as it is.
  */
 import {
   DESK_HOMEBOX_ROWS_MAX,
@@ -13,12 +15,14 @@ import {
   type DeskCatalogItem,
   type DeskHomeboxDoorControl,
   type DeskHomeboxFigure,
+  type DeskHomeboxPart,
   type DeskHomeboxRow,
   type DeskHomeboxSetpoint,
   type DeskHomeboxShare,
   type DeskHomeboxShow,
   type DeskLayout,
   type DeskWidgetView,
+  deskHomeboxPart,
   deskLayoutWidgets,
 } from '@whombat/core';
 import { formatLocaleOf } from '@whombat/core/i18n';
@@ -35,7 +39,7 @@ import {
   Overview,
   parseHomeWidgetRef,
 } from '@whombat/home-api';
-import type { HomeError as HomeErrorV2 } from '@whombat/home-api/v2';
+import { HOME_RULES_MINOR, type HomeCallOutput, type HomeError as HomeErrorV2 } from '@whombat/home-api/v2';
 import type { ScreenControlInput, ScreenControlOutput } from '@whombat/protocol/session';
 
 export type HomeboxError = HomeErrorV1 | HomeErrorV2;
@@ -55,8 +59,19 @@ export interface ScreenHomeboxAsker {
   readonly shows?: readonly string[];
 }
 
-/** What the Home box answered for one widget: its view now, or why it has none. */
-export type HomeboxAnswer = { ok: true; view: HomeWidgetView } | { ok: false; error: HomeboxError };
+/**
+ * What the Home box answered for one widget: its view now, with the Home API minor it answered at (a room's scenes come
+ * only from 2.1), or why it has none.
+ */
+export type HomeboxAnswer =
+  | { ok: true; view: HomeWidgetView; minor?: number }
+  | { ok: false; error: HomeboxError };
+
+/** How the Home box applied a scene: each value's outcome, and the whole press's. */
+type SceneApplyOutput = HomeCallOutput<'scenes.apply'>;
+
+/** What the Home box answered for a screen's scene press: how it went, or a Home error. */
+export type HomeboxSceneAnswer = { ok: true; result: SceneApplyOutput } | { ok: false; error: HomeboxError };
 
 /** What the Home box answered for one screen control: confirmed / on its way, or a Home error. */
 export type HomeboxControlAnswer = { ok: true; result: ControlOutput } | { ok: false; error: HomeboxError };
@@ -68,6 +83,14 @@ export interface HomeboxPort {
   screenWidget(ref: string, lang: Lang, asker: ScreenHomeboxAsker): Promise<HomeboxAnswer>;
   /** A device control asked by a screen, carrying its real id, name, lock state and shown widgets. */
   screenControl?(input: ControlInput, lang: Lang, asker: ScreenHomeboxAsker): Promise<HomeboxControlAnswer>;
+  /** A scene pressed on a screen (`scenes.apply`), carrying the screen's id, name, lock state and shown widgets. */
+  screenScene?(
+    input: { scene: string; request: string },
+    lang: Lang,
+    asker: ScreenHomeboxAsker,
+  ): Promise<HomeboxSceneAnswer>;
+  /** The Home API minor the linked Home box speaks with screens, null before it answered; Scenes needs 2.1. */
+  screenMinor?(): number | null;
   /** Home API 2 assistant read over a link with the `agents` job, for Add a widget's rooms and doors. */
   agentAsk?(
     call: 'overview' | 'devices',
@@ -145,11 +168,18 @@ export function withoutHomeboxWidgets(layout: DeskLayout): DeskLayout | null {
   return found ? { ...layout, pages } : null;
 }
 
-/** A widget's last view and, when the last ask failed, why: a view kept from before shows with when it was read. */
+/**
+ * A widget's last view and, when the last ask failed, why: a view kept from before shows with when it was read. `minor`
+ * is the Home API minor the view was answered at, when known.
+ */
 export interface HomeboxKept {
   view: HomeWidgetView | null;
   error: HomeboxError | null;
+  minor?: number | undefined;
 }
+
+/** The Home API minor from which a Home box has scenes, and a screen may press them. */
+export const HOMEBOX_SCENES_MINOR = HOME_RULES_MINOR;
 
 /** A Home widget's view is read again after this, or at once when the Home box says something changed. */
 export const HOMEBOX_KEEP_MS = 5_000;
@@ -204,6 +234,42 @@ export async function homeboxScreenControl(
     locked,
     shows,
   });
+  if (!answer.ok) return { ok: false, error: answer.error };
+  return { ok: true, ...answer.result };
+}
+
+/** What `homeboxScreenScene` takes: the Home box's scene id and the press's request id. */
+export interface ScreenSceneRequest {
+  readonly scene: string;
+  readonly request: string;
+}
+
+/** How a screen's scene press went, or why it didn't go (the Home box's own words for it). */
+export type ScreenSceneResult = ({ ok: true } & SceneApplyOutput) | { ok: false; error: HomeboxError };
+
+/**
+ * Sends one scene pressed on `record` to the linked Home box (`scenes.apply`), naming the screen and the Home widgets it
+ * shows: the Home box applies only the scenes of a room whose Room widget the screen shows. A screen showing none
+ * sends nothing.
+ */
+export async function homeboxScreenScene(
+  homeBox: HomeboxPort | null | undefined,
+  record: Pick<ScreenRecord, 'id' | 'name'>,
+  layout: DeskLayout,
+  input: ScreenSceneRequest,
+  locked: boolean,
+  locale?: string | null,
+): Promise<ScreenSceneResult> {
+  if (!homeBox?.screenScene || !homeBox.isPaired()) return { ok: false, error: { code: 'not_linked' } };
+  const shows = homeboxShownRefs(layout);
+  if (!shows.some((ref) => parseHomeWidgetRef(ref)?.view === 'room')) {
+    return { ok: false, error: { code: 'not_found', what: 'scene' } };
+  }
+  const answer = await homeBox.screenScene(
+    { scene: input.scene, request: input.request },
+    homeboxLang(locale),
+    { screen: record.id, name: record.name, locked, shows },
+  );
   if (!answer.ok) return { ok: false, error: answer.error };
   return { ok: true, ...answer.result };
 }
@@ -436,10 +502,53 @@ export interface HomeboxWords {
   now: Date;
 }
 
-/** What the Home box said a widget shows, in the screen's words. */
-export function homeboxView(id: string, v: HomeWidgetView, w: HomeboxWords): DeskWidgetView {
+/**
+ * A room's scenes as buttons: its Room widget's view drawn as them, titled “Kitchen scenes” with the room beside it. A
+ * Home box below 2.1 has no scenes, so the widget says it needs an update.
+ */
+function scenesView(
+  base: { kind: 'homebox'; id: string; at: string; paused?: true },
+  v: Extract<HomeWidgetView, { view: 'room' }>,
+  w: HomeboxWords,
+  minor: number | undefined,
+): DeskWidgetView {
   const { locale } = w;
-  const base = { kind: 'homebox' as const, id, at: v.at, ...(v.paused ? { paused: true } : {}) };
+  const title = t60(say(locale, 'scenesTitle', { room: v.roomName }));
+  if (minor !== undefined && minor < HOMEBOX_SCENES_MINOR)
+    return {
+      ...base,
+      show: 'room',
+      part: 'scenes',
+      title,
+      tone: 'off',
+      problem: { text: say(locale, 'update') },
+    };
+  const scenes = (v.scenes ?? []).map((sc) => ({ scene: sc.scene, name: t60(sc.name) }));
+  return {
+    ...base,
+    show: 'room',
+    part: 'scenes',
+    title,
+    side: t40(v.roomName),
+    scenes,
+    ...(scenes.length === 0 ? { empty: say(locale, 'noScenes') } : {}),
+  };
+}
+
+/**
+ * What the Home box said a widget shows, in the screen's words; `part` the part of it the widget draws (a Room
+ * widget's scenes), `minor` the Home API minor the Home box answered at, when known.
+ */
+export function homeboxView(
+  id: string,
+  v: HomeWidgetView,
+  w: HomeboxWords,
+  part: DeskHomeboxPart | null = null,
+  minor?: number,
+): DeskWidgetView {
+  const { locale } = w;
+  const base = { kind: 'homebox' as const, id, at: v.at, ...(v.paused ? { paused: true as const } : {}) };
+  if (part === 'scenes' && v.view === 'room') return scenesView(base, v, w, minor);
   switch (v.view) {
     case 'room': {
       const big = roomBig(v.temperature, v.humidity, locale);
@@ -597,10 +706,17 @@ function homeboxProblem(error: HomeboxError, locale?: string | null): string {
  * A Home widget as the screen draws it: the Home box's view now; one kept from before while the Home box doesn't
  * answer, with when it was read; else why there is none.
  */
-export function homeboxResolved(id: string, ref: string, kept: HomeboxKept, w: HomeboxWords): Resolved {
+export function homeboxResolved(
+  id: string,
+  ref: string,
+  kept: HomeboxKept,
+  w: HomeboxWords,
+  opts?: Readonly<Record<string, string>>,
+): Resolved {
   const refreshS = HOMEBOX_KEEP_MS / 1000;
+  const part = parseHomeWidgetRef(ref)?.view === 'room' ? deskHomeboxPart(opts) : null;
   if (kept.view) {
-    const view = homeboxView(id, kept.view, w);
+    const view = homeboxView(id, kept.view, w, part, kept.minor);
     const stale = kept.error !== null && view.kind === 'homebox';
     if (stale) {
       // Stale views keep their last reading with "As of …" and strip all controls while the Home box is unreachable.
@@ -632,7 +748,8 @@ export function homeboxResolved(id: string, ref: string, kept: HomeboxKept, w: H
       kind: 'homebox',
       id,
       show,
-      title: homeboxViewName(show, w.locale),
+      ...(part ? { part } : {}),
+      title: part ? say(w.locale, 'views.scenes') : homeboxViewName(show, w.locale),
       tone: 'off',
       problem: { text },
     },
@@ -664,10 +781,26 @@ export function homeboxStartRefs(targets: { room: string | null; door: string | 
   });
 }
 
-/** Add a widget's item for a Home widget's ref; null for a ref that isn't one. */
-export function homeboxItem(ref: string, locale?: string | null): DeskCatalogItem | null {
+/**
+ * Add a widget's item for a Home widget's ref (with `part`, the part of a Room widget it draws: its scenes); null for a
+ * ref that isn't one.
+ */
+export function homeboxItem(
+  ref: string,
+  locale?: string | null,
+  part: DeskHomeboxPart | null = null,
+): DeskCatalogItem | null {
   const target = parseHomeWidgetRef(ref);
   if (!target) return null;
+  if (part === 'scenes' && target.view === 'room')
+    return {
+      type: 'panel',
+      ref,
+      opts: { part },
+      name: say(locale, 'views.scenes'),
+      line: say(locale, 'lines.scenes'),
+      view: 'homebox',
+    };
   return {
     type: 'panel',
     ref,
@@ -680,22 +813,31 @@ export function homeboxItem(ref: string, locale?: string | null): DeskCatalogIte
 
 /**
  * *Home* in Add a widget (one row, as every service is): a widget for each of its views, Room and Climate in the home's
- * first room, Lights and Blinds for the whole home, Door for its first door when one is known. The editor picks another
- * room, floor or door for it.
+ * first room, Lights and Blinds for the whole home, Door for its first door when one is known; and once the Home box
+ * speaks 2.1 (`scenes`), Scenes after Room, the first room's Room widget drawn as its scene buttons. The editor picks
+ * another room, floor or door for it.
  */
 export function homeboxGroup(
   targets: { room: string | null; door: string | null },
   locale?: string | null,
+  has: { scenes?: boolean } = {},
 ): DeskCatalogGroup {
   return {
     key: 'homebox',
     label: say(locale, 'group'),
     items: homeboxStartRefs(targets).flatMap((ref) => {
       const item = homeboxItem(ref, locale);
-      return item ? [item] : [];
+      if (!item) return [];
+      const scenes =
+        has.scenes && parseHomeWidgetRef(ref)?.view === 'room' ? homeboxItem(ref, locale, 'scenes') : null;
+      return scenes ? [item, scenes] : [item];
     }),
   };
 }
+
+/** Whether the linked Home box has scenes for screens (Home API 2.1); unknown until it answered, then no. */
+export const homeboxHasScenes = (port: HomeboxPort | null | undefined): boolean =>
+  (port?.screenMinor?.() ?? -1) >= HOMEBOX_SCENES_MINOR;
 
 /** The group for refs asked by name (the assistant's new page): each Home widget asked, as it is. */
 export function homeboxGroupFor(refs: readonly string[], locale?: string | null): DeskCatalogGroup | null {

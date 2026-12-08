@@ -221,6 +221,9 @@ describe('the editor', () => {
       lock: 'show',
     });
     expect(chosenOpts({ panel: 'a', lock: 'show' }, { opts: { panel: 'b' } })).toEqual({ panel: 'b' });
+    // A room's scenes become its Room widget, and back.
+    expect(chosenOpts({ part: 'scenes' }, { opts: {} })).toEqual({});
+    expect(chosenOpts({}, { opts: { part: 'scenes' } })).toEqual({ part: 'scenes' });
   });
 
   it('chooses another view on every shape the widget has', () => {

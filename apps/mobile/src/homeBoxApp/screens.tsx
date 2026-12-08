@@ -1,8 +1,8 @@
 /**
  * A Home box's pages in the phone's navigator (docs/decisions/home.md): its Home page (today's Home screens, inside the
- * Home box's scope), a room, a device, Bring in and Set up Compare opened from there (each with `homeBox`, so they stay
- * that Home box's), its settings and People, and Add a Whombat Home. Each page holds the Home box's one session while
- * it shows (`held.ts`).
+ * Home box's scope), a room, a device, an automation and the switch-over, Bring in and Set up Compare opened from there
+ * (each with `homeBox`, so they stay that Home box's), its settings and People, and Add a Whombat Home. Each page holds
+ * the Home box's one session while it shows (`held.ts`).
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { ComponentProps, ComponentType } from 'react';
@@ -12,7 +12,9 @@ import { HomeBringInScreen as BringIn } from '../screens/homeBox/HomeBringInScre
 import { HomeDeviceScreen as Device } from '../screens/homeBox/HomeDeviceScreen';
 import { HomeMappingScreen as Mapping } from '../screens/homeBox/HomeMappingScreen';
 import { HomeRoomScreen as Room } from '../screens/homeBox/HomeRoomScreen';
+import { HomeRuleScreen as Rule } from '../screens/homeBox/HomeRuleScreen';
 import { HomeScreen } from '../screens/homeBox/HomeScreen';
+import { HomeSwitchOverScreen as SwitchOver } from '../screens/homeBox/HomeSwitchOverScreen';
 import { HomeBoxAddPage } from './AddPage';
 import { HomeBoxPeoplePage } from './PeoplePage';
 import { HomeBoxSettingsPage } from './SettingsPage';
@@ -76,3 +78,5 @@ export const HomeRoomScreen = inHomeBox(Room);
 export const HomeDeviceScreen = inHomeBox(Device);
 export const HomeBringInScreen = inHomeBox(BringIn);
 export const HomeMappingScreen = inHomeBox(Mapping);
+export const HomeRuleScreen = inHomeBox(Rule);
+export const HomeSwitchOverScreen = inHomeBox(SwitchOver);

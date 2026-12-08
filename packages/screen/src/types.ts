@@ -542,6 +542,15 @@ export interface DeskHomeboxDoorControl {
   isOpen?: boolean | undefined;
 }
 
+/** A part of a Home widget drawn on its own (`opts.part`): a room's scenes as buttons. */
+export type DeskHomeboxPart = 'scenes';
+
+/** A room's scene as a button: the Home box's scene id and its name. */
+export interface DeskHomeboxScene {
+  scene: string;
+  name: string;
+}
+
 export interface DeskHomeboxFigure {
   sign: DeskHomeboxSign;
   label: string;
@@ -567,6 +576,8 @@ export interface DeskHomeboxView extends DeskViewBase {
   paused?: boolean | undefined;
   setpoint?: DeskHomeboxSetpoint | undefined;
   door?: DeskHomeboxDoorControl | undefined;
+  part?: DeskHomeboxPart | undefined;
+  scenes?: DeskHomeboxScene[] | undefined;
 }
 
 export type DeskWidgetView =

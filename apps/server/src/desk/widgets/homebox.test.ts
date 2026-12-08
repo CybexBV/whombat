@@ -9,8 +9,10 @@ import {
   type HomeboxAnswer,
   type HomeboxPort,
   homeboxGroup,
+  homeboxHasScenes,
   homeboxItem,
   homeboxScreenControl,
+  homeboxScreenScene,
   homeboxShownRefs,
   homeboxStartRefs,
   homeboxView,
@@ -236,6 +238,124 @@ describe('Home in Add a widget', () => {
     ]);
     expect(group.items.every((i) => i.type === 'panel' && i.view === 'homebox' && !i.private)).toBe(true);
     expect(homeboxItem('homebox:room', null)).toBeNull();
+  });
+
+  it('offers Scenes after Room only once the Home box speaks 2.1, as the room’s Room widget drawn as its scenes', () => {
+    const targets = { room: 'kitchen', door: null };
+    expect(homeboxGroup(targets, 'en').items.some((i) => i.opts.part)).toBe(false);
+    const items = homeboxGroup(targets, 'en', { scenes: true }).items;
+    expect(items.slice(0, 2).map((i) => [i.ref, i.opts])).toEqual([
+      ['homebox:room:kitchen', {}],
+      ['homebox:room:kitchen', { part: 'scenes' }],
+    ]);
+    const port = (minor: number | null): HomeboxPort => ({
+      isPaired: () => true,
+      screenWidget: async () => ({ ok: false, error: { code: 'not_paired' } }),
+      screenMinor: () => minor,
+    });
+    expect(homeboxHasScenes(port(1))).toBe(true);
+    expect(homeboxHasScenes(port(0))).toBe(false);
+    expect(homeboxHasScenes(port(null))).toBe(false);
+    expect(homeboxHasScenes(null)).toBe(false);
+  });
+});
+
+describe('a room’s scenes on a screen', () => {
+  const scenes = [
+    { scene: 'hs_kitchendinneraaa', name: 'Dinner' },
+    { scene: 'hs_kitchencookingaa', name: 'Cooking' },
+  ];
+  const room = { ...example('room'), roomName: 'Kitchen', scenes };
+
+  it('draws a Room widget with `part: scenes` as its scenes, and a Room widget itself without them', () => {
+    const v = homeboxView('w_1', room, words(), 'scenes', 1) as DeskHomeboxView;
+    expect(DeskWidgetView.safeParse(v).success).toBe(true);
+    expect(v).toMatchObject({ part: 'scenes', side: 'Kitchen', scenes });
+    expect(v.title).toContain('Kitchen');
+    const plain = homeboxView('w_1', room, words()) as DeskHomeboxView;
+    expect(plain.part).toBeUndefined();
+    expect(plain.scenes).toBeUndefined();
+    // A room without scenes says so; a Home box before 2.1 says what needs an update.
+    expect(
+      (homeboxView('w_1', { ...room, scenes: [] }, words(), 'scenes', 1) as DeskHomeboxView).empty,
+    ).toBeTruthy();
+    const older = homeboxView('w_1', room, words(), 'scenes', 0) as DeskHomeboxView;
+    expect(older.problem?.text).toBeTruthy();
+    expect(older.scenes).toBeUndefined();
+  });
+
+  const layout = (refs: readonly string[]): DeskLayout => ({
+    pages: [
+      {
+        id: 'p_1',
+        name: 'Main',
+        layouts: {
+          '8x5': refs.map((ref, i) => ({
+            id: `w_${i}`,
+            type: 'panel',
+            ref,
+            opts: {},
+            x: i * 3,
+            y: 0,
+            w: 3,
+            h: 2,
+          })),
+        },
+        last: '8x5',
+      },
+    ],
+    turn: 'touch',
+    size: 'normal',
+  });
+  const screen = { id: 'scr_kitchenwall', name: 'Kitchen wall' };
+  const press = { scene: 'hs_kitchendinneraaa', request: 'req_000001' };
+
+  it('sends a press as the screen, with what it shows, and nothing from a screen without a Room widget', async () => {
+    const seen: { input: unknown; lang: string; asker: ScreenHomeboxAsker }[] = [];
+    const port: HomeboxPort = {
+      isPaired: () => true,
+      screenWidget: async () => ({ ok: false, error: { code: 'not_paired' } }),
+      screenScene: async (input, lang, asker) => {
+        seen.push({ input, lang, asker });
+        return {
+          ok: true,
+          result: {
+            ...input,
+            outcome: 'confirmed',
+            values: [
+              { value: 'kitchen-ceiling.on', outcome: 'confirmed', reading: { kind: 'on', on: true } },
+            ],
+            at: '2026-12-12T14:32:00+01:00',
+            again: false,
+          },
+        };
+      },
+    };
+    const shown = layout(['homebox:room:kitchen', 'homebox:lights']);
+    const res = await homeboxScreenScene(port, screen, shown, press, true, 'nl-NL');
+    expect(res).toMatchObject({ ok: true, scene: press.scene, request: press.request, outcome: 'confirmed' });
+    expect(seen).toEqual([
+      {
+        input: press,
+        lang: 'nl',
+        asker: {
+          screen: 'scr_kitchenwall',
+          name: 'Kitchen wall',
+          locked: true,
+          shows: ['homebox:room:kitchen', 'homebox:lights'],
+        },
+      },
+    ]);
+
+    expect(await homeboxScreenScene(port, screen, layout(['homebox:lights']), press, true)).toEqual({
+      ok: false,
+      error: { code: 'not_found', what: 'scene' },
+    });
+    expect(await homeboxScreenScene(null, screen, shown, press, true)).toEqual({
+      ok: false,
+      error: { code: 'not_linked' },
+    });
+    expect(seen).toHaveLength(1);
   });
 });
 

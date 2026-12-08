@@ -2,8 +2,8 @@
  * Home's controls on a screen, end to end on the simulator (docs/decisions/home.md): the fixture world's kitchen wall
  * (`/use-as-screen?as=kitchenwall`, a Shelly Wall Display XL at 1280 × 752, the 8 × 5 grid) drawn by the web app's
  * screen page against the fake box and its Home box. It switches a light in the living room, another room than the
- * screen's own; moves a living room blind; finds the gate's Open behind the unlock until the PIN is typed; and sees
- * everything grey while an owner pauses control. Each step is a picture: attached to the test, and written as PNG files
+ * screen's own; moves a living room blind; finds the gate's Open behind the unlock until the PIN is typed; sets the
+ * kitchen's Dinner scene from its scene buttons; and sees everything grey while an owner pauses control. Each step is a picture: attached to the test, and written as PNG files
  * when `SCREEN_HOME_SHOTS` names a folder. No baselines: what it checks is what the screen says. The clock runs (the
  * pacing of what a screen sends counts real time), so the pictures' clock shows when they were taken.
  */
@@ -16,11 +16,15 @@ const SHOTS = process.env.SCREEN_HOME_SHOTS;
 /** The fixture box's PIN (`deskSeed('pinned')`). */
 const PIN = '246810';
 
-/** The kitchen wall's widgets (`fakeKitchenWallLayout`): the kitchen, the living room's blinds and lights, the gate. */
+/**
+ * The kitchen wall's widgets (`fakeKitchenWallLayout`): the kitchen, the living room's blinds and lights, the gate, the
+ * kitchen's scenes.
+ */
 const KITCHEN = '[data-widget="w_wall0"]';
 const BLINDS = '[data-widget="w_wall1"]';
 const GATE = '[data-widget="w_wall5"]';
 const LIGHTS = '[data-widget="w_wall6"]';
+const SCENES = '[data-widget="w_wall7"]';
 
 async function openWall(page: Page) {
   await page.setViewportSize({ width: 1280, height: 752 });
@@ -49,8 +53,8 @@ test.describe('Home’s controls on the kitchen wall', () => {
   test('the 8 × 5 kitchen page draws its Home widgets with their controls', async ({ page }, info) => {
     await openWall(page);
     const screen = page.locator('[data-screen-mode="screen"] [data-screen]');
-    // The kitchen page's nine widgets on the wall's grid.
-    await expect(screen.locator('[data-widget^="w_wall"]')).toHaveCount(9);
+    // The kitchen page's eight widgets on the wall's grid.
+    await expect(screen.locator('[data-widget^="w_wall"]')).toHaveCount(8);
     await expect(page.locator(KITCHEN).getByRole('switch', { name: 'Ceiling' })).toBeVisible();
     await expect(page.locator(KITCHEN).getByRole('button', { name: 'Raise set point' })).toBeVisible();
     await expect(page.locator(LIGHTS).getByRole('switch')).toHaveCount(4);
@@ -101,6 +105,25 @@ test.describe('Home’s controls on the kitchen wall', () => {
     await shot(page, info, 'Kitchen wall · light switched and blind moved');
   });
 
+  test('sets the kitchen’s Dinner scene from its buttons, locked as it is', async ({ page }, info) => {
+    await openWall(page);
+    const scenes = page.locator(SCENES);
+    await expect(scenes.locator('[data-scene]')).toHaveCount(4);
+    const dinner = scenes.getByRole('button', { name: 'Dinner' });
+    await dinner.click();
+    // A tick for a few seconds, and the kitchen's lights as the scene set them.
+    await expect(dinner).toHaveAttribute('data-phase', 'done');
+    await expect(page.locator('[data-home-row="kitchen-dining-table"]')).toContainText(/On/);
+    await shot(page, info, 'Kitchen wall · Dinner scene set');
+    await expect(dinner).not.toHaveAttribute('data-phase', 'done', { timeout: 5000 });
+
+    // Anywhere else opens every scene big, with Back.
+    await scenes.getByRole('button', { name: 'Kitchen scenes' }).first().click();
+    const big = page.locator(`${SCENES}[data-widget]`).last();
+    await expect(big.locator('[data-scene]')).toHaveCount(4);
+    await shot(page, info, 'Kitchen wall · scenes opened big');
+  });
+
   test('the gate stays shut until the screen is unlocked', async ({ page }, info) => {
     await openWall(page);
     const gate = page.locator(GATE);
@@ -132,7 +155,11 @@ test.describe('Home’s controls on the kitchen wall', () => {
     );
     const ceiling = page.locator(LIGHTS).getByRole('switch', { name: 'Ceiling' });
     await expect(ceiling).toHaveAttribute('aria-disabled', 'true');
-    await expect(page.locator(LIGHTS)).toContainText('Control is paused');
+    await expect(page.locator(LIGHTS)).toContainText('Paused');
+    await expect(page.locator(SCENES).getByRole('button', { name: 'Dinner' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     // A touch on it sends nothing: it stays off.
     await ceiling.click({ force: true });
     await page.waitForTimeout(800);

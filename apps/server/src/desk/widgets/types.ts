@@ -18,7 +18,12 @@ import type {
   DeskWidgetSpec,
   DeskWidgetView,
 } from '@whombat/core';
-import type { ScreenControlInput, ScreenControlOutput } from '@whombat/protocol/session';
+import type {
+  ScreenControlInput,
+  ScreenControlOutput,
+  ScreenSceneInput,
+  ScreenSceneOutput,
+} from '@whombat/protocol/session';
 import type { ConnectionViewer } from '../../connections/store';
 import type { Services } from '../../services';
 
@@ -111,6 +116,8 @@ export interface ScreensApi {
   ): Promise<{ calm: DeskCalm; grid: DeskGrid }>;
   /** Sends a Home box control as this screen with its real id, name, lock state and shown widgets. */
   control?(screen: ScreenRecord, input: ScreenControlInput, locked: boolean): Promise<ScreenControlOutput>;
+  /** Applies a room's scene pressed on this screen, with its real id, name, lock state and shown widgets. */
+  scene?(screen: ScreenRecord, input: ScreenSceneInput, locked: boolean): Promise<ScreenSceneOutput>;
   /** The time zone of the person the screen is drawn for (their own, else the Whombat's); null without one. */
   timeZone?(screen: ScreenRecord): Promise<string | null>;
   /** A picture one of the screen's widgets names, if it may show it now; null otherwise (always the same refusal). */

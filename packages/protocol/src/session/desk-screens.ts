@@ -38,6 +38,9 @@
  * - `screen.image {thing, ref}` → `ScreenImage`: a picture one of its views names.
  * - `screen.control {device, control, value, request}` → `ScreenControlOutput`: sends a Home box control as this
  *   screen (real screen id, name, lock state and the Home widgets its dashboard shows). Doors and gates need unlocking.
+ * - `screen.scene {scene, request}` → `ScreenSceneOutput`: applies a room's scene pressed on its Scenes widget as this
+ *   screen, the same way (Home API 2.1's `scenes.apply`); the Home box applies only the scenes of a room whose Room
+ *   widget the screen shows, locked or not.
  *
  * Every change answers `desk.changed` (topic `me`), as the other `desk.*` ops.
  */
@@ -289,3 +292,40 @@ export const ScreenControlOutput = z.discriminatedUnion('ok', [
   }),
 ]);
 export type ScreenControlOutput = z.infer<typeof ScreenControlOutput>;
+
+/** A scene pressed on a screen (`screen.scene`): the Home box's scene id and the press's request id. */
+export const ScreenSceneInput = z.strictObject({
+  scene: z.string().regex(/^hs_[a-z2-7]{16}$/),
+  request: HomeRequestId,
+});
+export type ScreenSceneInput = z.infer<typeof ScreenSceneInput>;
+
+/**
+ * What the Home box answered for `screen.scene`: everything set, some of it on its way, or partly set, with what each
+ * value did; or a structured Home error (`paused` while an owner paused control).
+ */
+export const ScreenSceneOutput = z.discriminatedUnion('ok', [
+  z.object({
+    ok: z.literal(true),
+    scene: ScreenSceneInput.shape.scene,
+    request: HomeRequestId,
+    outcome: z.enum(['confirmed', 'on_its_way', 'partly']),
+    values: z
+      .array(
+        z.object({
+          value: HomeValueId,
+          outcome: z.enum(['confirmed', 'on_its_way', 'not_confirmed', 'refused']),
+          reading: HomeReadingShape.nullable(),
+        }),
+      )
+      .min(1)
+      .max(32),
+    at: HomeTimestamp,
+    again: z.boolean(),
+  }),
+  z.object({
+    ok: z.literal(false),
+    error: HomeErrorShape,
+  }),
+]);
+export type ScreenSceneOutput = z.infer<typeof ScreenSceneOutput>;
