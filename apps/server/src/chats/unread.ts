@@ -139,6 +139,36 @@ export async function unreadInThread(
   return row?.unread ?? 0;
 }
 
+/**
+ * A message posted in a thread that is no news (`postMessage`'s `settled`: a quiet automation step's request,
+ * docs/decisions/quiet-runs.md): whoever had nothing new in the thread before it still has nothing new, so their marker
+ * moves past it. Those who read the thread, or the room past its first message; the same counts as `unreadThreadRows`.
+ */
+export async function keepThreadRead(
+  tx: Tx,
+  conversationId: string,
+  rootId: string,
+  ord: number,
+  now: Date,
+): Promise<void> {
+  await tx.execute(sql`
+    insert into thread_reads (root_id, principal_id, last_read_ord, updated_at)
+    select ${rootId}, p.id, ${ord}, ${now.toISOString()}::timestamptz
+      from (select principal_id as id from read_states where conversation_id = ${conversationId}
+            union select principal_id from thread_reads where root_id = ${rootId}) p
+      left join read_states rs on rs.conversation_id = ${conversationId} and rs.principal_id = p.id
+      left join thread_reads tr on tr.root_id = ${rootId} and tr.principal_id = p.id
+     where not exists (
+       select 1 from messages m
+        where (m.id = ${rootId} or m.thread_root_id = ${rootId})
+          and m.deleted_at is null and m.author_id <> p.id and m.ord < ${ord}
+          and m.ord > coalesce(tr.last_read_ord, -1)
+          and (m.thread_root_id is not null or m.ord > coalesce(rs.last_read_ord, -1)))
+    on conflict (root_id, principal_id) do update
+      set last_read_ord = excluded.last_read_ord, updated_at = excluded.updated_at
+      where thread_reads.last_read_ord < excluded.last_read_ord`);
+}
+
 /** Moves the viewer's marker in a thread to `ord`, never backwards. */
 export async function moveThreadReadMark(
   tx: Tx,

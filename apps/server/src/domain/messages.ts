@@ -24,7 +24,7 @@ import { ranOnForPost } from '../chats/ran-on';
 import { isChannel, threadedRoom } from '../chats/rooms';
 import { threadOpenedByMessage } from '../chats/settle';
 import { recordNewChatThreadEngine } from '../chats/thread-engine';
-import { moveThreadReadMark } from '../chats/unread';
+import { keepThreadRead, moveThreadReadMark } from '../chats/unread';
 import { settleAgentStatus } from '../commands/agent-status';
 import { answerRun, runsAwaitingAnswer } from '../commands/run-answers';
 import type { ApplyContext } from '../commit/types';
@@ -82,7 +82,8 @@ export interface PostMessageArgs {
   notify?: boolean;
   /**
    * The message is no news, so it opens no thread: one it starts starts settled, this way, and a settled one it is
-   * posted in stays settled; either is off the room's open list and its badge until a later message opens it. A quiet
+   * posted in stays settled; either is off the room's open list and its badge until a later message opens it. In an
+   * open thread, whoever had read it all still has (`keepThreadRead`). A quiet
    * automation step's request, which only matters once its agent answers (docs/decisions/quiet-runs.md).
    */
   settled?: ThreadSettledHow;
@@ -322,6 +323,11 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
   }
 
   if (rootId && reopened) await threadOpenedByMessage(ctx, conv, rootId);
+  // No news in a thread: who had read it still has.
+  if (rootId && args.settled) {
+    const [mine] = rows.filter((r) => r.id === id);
+    if (mine) await keepThreadRead(tx, conv.id, rootId, mine.ord, ctx.now);
+  }
 
   // In the person's Chat and Feedback rooms, writing in a thread means they read it up to there
   // (docs/decisions/thread-unread.md).

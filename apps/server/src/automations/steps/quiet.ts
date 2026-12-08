@@ -63,10 +63,12 @@ export async function removeQuietRequest(
     },
   });
   await removeLoneMessage(ctx, request, event.id);
-  // The run's thread was this request: a later step or notice of the run starts a new one.
-  if (run.threadRootId === request.id) {
-    await tx.update(automationRuns).set({ threadRootId: null }).where(eq(automationRuns.id, run.id));
-    run.threadRootId = null;
-  }
+  // Runs whose thread was this request (this one, or a later run about the same item that goes on in it): a later step
+  // or notice of theirs starts a new one.
+  await tx
+    .update(automationRuns)
+    .set({ threadRootId: null })
+    .where(and(eq(automationRuns.burrowId, run.burrowId), eq(automationRuns.threadRootId, request.id)));
+  if (run.threadRootId === request.id) run.threadRootId = null;
   return true;
 }

@@ -9,7 +9,15 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { listThreads } from '../chats/read';
 import { unreadRootIds } from '../chats/unread';
-import { automationRunSteps, dispatches, messages, notifications } from '../db/schema/index';
+import {
+  automationRunSteps,
+  automationRuns,
+  dispatches,
+  messages,
+  notifications,
+  readStates,
+  threadReads,
+} from '../db/schema/index';
 import { loadMessageRow } from '../read/messages';
 import { IDS, useAutomationWorld } from '../test/automations';
 import { controlAutomationRun, runAutomationNow } from './commands';
@@ -296,6 +304,86 @@ describe('a quiet request in a thread the run already had', () => {
     expect(await replies()).toEqual([]);
     expect((await loadMessageRow(w.services.db, root))?.replyCount).toBe(0);
     expect(await chatThreadIds()).toContain(root);
+  });
+});
+
+describe('a quiet request in a thread the person had read', () => {
+  it.each(['thread', 'room'] as const)(
+    'adds nothing new to it while the agent works (read in the %s), and the answer is new',
+    async (how) => {
+      const id = await w.publish(
+        {
+          ...checking(true),
+          steps: [
+            { id: 'hello', kind: 'post_message', text: 'Checking the help desk.' },
+            { id: 'pause', kind: 'wait', minutes: 1 },
+            ...checking(true).steps,
+          ],
+        },
+        { name: `Helpdesk tickets, read in the ${how}` },
+      );
+      const { runId: asked } = await w.ok(IDS.mara, runAutomationNow, { automationId: id, test: false });
+      const runId = asked as string;
+      await w.settle();
+      const root = (await w.run(runId)).threadRootId as string;
+      const ord = (await loadMessageRow(w.services.db, root))?.ord as number;
+      // Mara reads what the run posted: in the thread, or the room past it.
+      if (how === 'thread')
+        await w.services.db
+          .insert(threadReads)
+          .values({ rootId: root, principalId: IDS.mara, lastReadOrd: ord, updatedAt: w.now() })
+          .onConflictDoUpdate({
+            target: [threadReads.rootId, threadReads.principalId],
+            set: { lastReadOrd: ord },
+          });
+      else
+        await w.services.db
+          .insert(readStates)
+          .values({
+            conversationId: IDS.dmDusty,
+            principalId: IDS.mara,
+            lastReadOrd: ord,
+            updatedAt: w.now(),
+          })
+          .onConflictDoUpdate({
+            target: [readStates.conversationId, readStates.principalId],
+            set: { lastReadOrd: ord },
+          });
+      expect((await chatNow()).unread).not.toContain(root);
+      w.advance(2 * 60_000);
+      await w.settle();
+      await w.services.background.settle();
+      const dispatchId = (await w.run(runId)).steps[2]?.dispatchId as string;
+      expect(dispatchId).toBeTruthy();
+      expect((await chatNow()).unread).not.toContain(root);
+      await w.fakeAgentReply(dispatchId, 'An urgent ticket came in.');
+      await finished(runId);
+      expect((await chatNow()).unread).toContain(root);
+    },
+  );
+});
+
+describe('a quiet request another run goes on in', () => {
+  it('leaves that run a thread of its own when it is removed', async () => {
+    const id = await w.publish(checking(true), { name: 'Helpdesk tickets, one ticket twice' });
+    const { runId, dispatchId, requestId } = await started(id);
+    // A second event about the same ticket queues a run that goes on in the first run's thread.
+    const { runId: next } = await w.ok(IDS.mara, runAutomationNow, { automationId: id, test: false });
+    const nextId = next as string;
+    await w.services.db
+      .update(automationRuns)
+      .set({ threadRootId: requestId })
+      .where(eq(automationRuns.id, nextId));
+    await w.fakeAgentReply(dispatchId, []);
+    expect((await finished(runId)).steps[0]?.output.quietRemoved).toBe(true);
+    await w.settle();
+    await w.services.background.settle();
+    const second = await w.run(nextId);
+    expect(second.status).toBe('waiting');
+    expect(second.threadRootId).toBeTruthy();
+    expect(second.threadRootId).not.toBe(requestId);
+    await w.fakeAgentReply(second.steps[0]?.dispatchId as string, []);
+    expect((await finished(nextId)).status).toBe('succeeded');
   });
 });
 
