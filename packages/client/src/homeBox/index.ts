@@ -34,6 +34,7 @@ import {
   PAIR_LETTERS_LENGTH,
   type PairedBox,
   type PairLetters,
+  type PauseState,
   type Reading,
   type RoomCard,
   type RoomFact,
@@ -65,7 +66,8 @@ export type {
   ShadowWeek,
   SourceSettings,
 } from '@whombat/home-api';
-export { formatLetters, MAKERS, PAIR_LETTERS_LENGTH } from '@whombat/home-api';
+export { formatLetters, MAKERS, PAIR_LETTERS_LENGTH, snapToRange } from '@whombat/home-api';
+export * from './control';
 export {
   formatCompareState,
   formatHomeBytes,
@@ -103,6 +105,7 @@ export type {
   Overview,
   PairedBox,
   PairLetters,
+  PauseState,
   Reading,
   RoomCard,
   RoomFact,

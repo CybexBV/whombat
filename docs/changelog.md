@@ -3,6 +3,11 @@
 New things and fixes you can notice, newest first. Every Whombat on Beta gets them within the hour; Production gets
 them once they have been tried on Beta.
 
+## 8 December 2026
+
+- Whombat Home: switch lights, dim them, move blinds and set the heating from Home on the web and the phone. Changes
+  show once the device confirms them, and owners can pause all control in Settings → Whombat Home.
+
 ## 7 December 2026
 
 - A Whombat Home shows once in your list of boxes and in All Whombats, and its own pages show your name and role

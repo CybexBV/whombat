@@ -275,7 +275,8 @@ describe('Home place visibility and formatting', () => {
 
 describe('made-up Home box answers all read-only Home section calls and emits live updates', () => {
   it('answers overview, room, devices, device, history, energy, compare, homeIsRight, settings, and streams live changes', async () => {
-    const box = createFakeHomeBox({ world: 'paired', owner: 'Mara Okafor', now: () => NOW });
+    // A Home box at 1.1, which only watches.
+    const box = createFakeHomeBox({ world: 'paired', owner: 'Mara Okafor', now: () => NOW, minor: 1 });
     const api = fakeHomeBoxApi(box);
 
     const overview = await api.call('overview', {});

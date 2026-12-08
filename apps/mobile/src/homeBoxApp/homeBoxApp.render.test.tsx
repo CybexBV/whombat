@@ -2,25 +2,30 @@
  * Whombat Home as boxes of their own on the phone, drawn over the made-up shared Home box: the switcher lists a Home box
  * once under YOUR HOMES however many of the person's Whombats link it, and a join still waiting doesn't open; People
  * puts its sections in the mock's order, shows the owner others' ways in by kind only and their decisions, and a member
- * none of that but Leave; joining waits with the Home box's code on screen; Settings → Whombat Home on a Whombat lists
- * what it links.
+ * none of that but Leave; Settings gives its owner the Control switch; joining waits with the Home box's code on screen;
+ * Settings → Whombat Home on a Whombat lists what it links.
  */
-import { homeSince } from '@whombat/client/home-box';
+import { homeBoxWords, homeSince } from '@whombat/client/home-box';
 import {
   fillWords,
   type HomeSwitchRow,
   homeAppApi,
   homeBoxAppWords,
   homeBoxName,
+  homeBoxStatus,
   homeConnectionView,
   homePowers,
+  homeSessionApi,
   homeSwitchRows,
   memoryOwnHomeBoxStore,
 } from '@whombat/client/home-box-app';
 import { createFakeHomeApp, type FakeHomePerson } from '@whombat/client/home-box-app/fake';
+import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import type { ReactNode } from 'react';
 import { act } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
+import { BurrowProvider } from '../data/BurrowProvider';
+import { FIXTURE_BURROW } from '../data/config';
 import { demoWhombatHomeApi } from '../fixtures/homeBoxApp';
 import { useI18n } from '../i18n';
 import { renderOnPhone } from '../test/render';
@@ -30,6 +35,7 @@ import { useHomeBoxes } from './entries';
 import { type HomeBoxHere, HomeBoxHereProvider } from './here';
 import type { HomeJoinDeps } from './joinDeps';
 import { HomeBoxPeoplePage } from './PeoplePage';
+import { HomeBoxSettingsPage } from './SettingsPage';
 import { HomeBoxSwitchRows } from './SwitchRows';
 import { memoryHomeIdentityStore } from './stores';
 import { WhombatHomeV2Page } from './WhombatHomePage';
@@ -65,6 +71,8 @@ vi.mock('../managed/ui', async () => {
     ErrorLine: ({ text }: { text?: string | null }) => (text ? createElement(Text, null, text) : null),
     Note: ({ text }: { text?: string | null }) => (text ? createElement(Text, null, text) : null),
     IconTile: () => null,
+    LinkRow: ({ title }: { title: string }) => createElement(Text, null, title),
+    Row: ({ title }: { title: string }) => createElement(Text, null, title),
     Field: ({
       label,
       value,
@@ -95,6 +103,15 @@ function phoneDevice(as: FakeHomePerson = 'owner'): HomeDevice {
 }
 
 /** The switcher's Home box rows, from the phone's own list of them. */
+/** The person's Whombat around the page, as in the app (its clock and time zone). */
+function InWhombat({ children }: { children: ReactNode }) {
+  return (
+    <BurrowProvider slug={FIXTURE_BURROW} mode="fixtures" clock={() => new Date()} renderState={() => null}>
+      {children}
+    </BurrowProvider>
+  );
+}
+
 function Rows({ onOpen }: { onOpen: (box: string) => void }) {
   const { rawLocale } = useI18n();
   const homes = useHomeBoxes();
@@ -106,6 +123,7 @@ function hereFor(as: FakeHomePerson): HomeBoxHere {
   const entry = fake.entry();
   const state = fake.connection.state();
   const name = homeBoxName(entry);
+  const app = homeAppApi(() => fake.session);
   return {
     box: fake.box,
     entry,
@@ -118,8 +136,11 @@ function hereFor(as: FakeHomePerson): HomeBoxHere {
       { home: name, viaName: () => HOME_WHOMBAT.name, hadOpen: true, ways: 1 },
       'en',
     ),
-    app: homeAppApi(() => fake.session),
-    api: { call: async () => Promise.reject(new Error('not on this page')) } as never,
+    app,
+    api: homeSessionApi({
+      app,
+      status: () => homeBoxStatus(entry, fake.connection.state(), { openedAt: null }),
+    }),
     role: as,
     powers: homePowers(as),
     viaName: () => HOME_WHOMBAT.name,
@@ -240,6 +261,36 @@ describe('Whombat Home on the phone', () => {
     expect(memberLabels).toContain(W.people.leave);
     expect(member.texts()).toContain(W.people.othersHidden);
     expect(member.texts()).not.toContain(W.people.waiting.toUpperCase());
+  });
+
+  it('gives a Home box’s owner its Control switch in Settings, and a member none', async () => {
+    const control = homeBoxWords('en').control.setting;
+    const switches = (screen: Awaited<ReturnType<typeof renderOnPhone>>) =>
+      screen.all('Switch').filter((n) => n.props.accessibilityLabel === control);
+
+    const owner = await renderOnPhone(
+      <InWhombat>
+        <HomeBoxHereProvider value={hereFor('owner')}>
+          <HomeBoxSettingsPage />
+        </HomeBoxHereProvider>
+      </InWhombat>,
+      { inner: createFixtureFetch() },
+    );
+    await owner.settle();
+    expect(switches(owner)).toHaveLength(1);
+    expect(switches(owner)[0]?.props.value).toBe(true);
+    await owner.unmount();
+
+    const member = await renderOnPhone(
+      <InWhombat>
+        <HomeBoxHereProvider value={hereFor('member')}>
+          <HomeBoxSettingsPage />
+        </HomeBoxHereProvider>
+      </InWhombat>,
+      { inner: createFixtureFetch() },
+    );
+    await member.settle();
+    expect(switches(member)).toHaveLength(0);
   });
 
   it('joins through the person’s Whombat and waits with the Home box’s code on screen', async () => {

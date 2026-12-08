@@ -22,7 +22,7 @@ import {
   type ImportFrom,
   type ImportPreview,
 } from '@whombat/client/home-box';
-import { useHomeBoxSettings, useHomeBringIn } from '@whombat/client/home-box/react';
+import { useHomeBoxSettings, useHomeBoxStatus, useHomeBringIn } from '@whombat/client/home-box/react';
 import { Info, Layers, ShieldCheck, X } from 'lucide-react';
 import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -75,6 +75,8 @@ function BringIn({ o }: { o: HomeViewOptions }) {
   const toast = useToast();
   const navigate = useNavigate();
   const settings = useHomeBoxSettings(homeBox);
+  const status = useHomeBoxStatus(homeBox).data;
+  const switching = status?.paired === true && status.mode === 'switching';
   const shared = useHomeBoxHere() !== null;
   const base = useHomeBase();
   const { upload, preview, commit } = useHomeBringIn(homeBox, useHomeBurrow());
@@ -147,7 +149,7 @@ function BringIn({ o }: { o: HomeViewOptions }) {
   ) : null;
 
   if (preview.data && readFrom) {
-    const view = homeImportPreviewView(preview.data, readFrom, o);
+    const view = homeImportPreviewView(preview.data, readFrom, { ...o, switching });
     const previewId = preview.data.preview;
     return (
       <>

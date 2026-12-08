@@ -2,7 +2,9 @@
  * A device of Whombat Home on the phone (Whombat Home's design reference, device at phone width): its name with its
  * room and kind, its maker and the Home box's state; its values as tiles (or, for the ventilation, in groups); today's
  * chart (Home's line solid, Home Assistant's dashed under it while Compare runs); where Home reads it (the KNX group
- * addresses, or the Modbus or Shelly address and how often); and how it compares with Home Assistant. Read only.
+ * addresses, or the Modbus or Shelly address and how often); and how it compares with Home Assistant. While the Home
+ * box switches (1.2), a card Set it here under the tiles carries what can be set, with its range and who set it last,
+ * and while an owner paused control the page starts with the pause card.
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
@@ -16,15 +18,17 @@ import {
 import { useHomeDevice, useHomeHistory } from '@whombat/client/home-box/react';
 import { RefreshControl, ScrollView, View } from 'react-native';
 import { homeChartPlan, homeDeviceLines, homeFill } from '../../data/homeSection';
+import { useHomeBoxScope } from '../../homeBoxApp/here';
 import { useI18n, useMobileT } from '../../i18n';
 import { useHomeHere, useHomeLive } from '../../managed/useHomeBox';
 import type { RootStackParamList } from '../../navigation/routes';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { BackBar, Screen } from '../../ui/headers';
-import { Cable, GitCompare } from '../../ui/icons';
+import { Cable, GitCompare, SlidersHorizontal } from '../../ui/icons';
 import { PlacesButton } from '../../ui/places';
 import { useBottomRoom } from '../../ui/screenBottom';
+import { HomePauseCard, HomeValueControlRow, useHomeControls } from './controls';
 import { HomeDayChart, HomeLegend, homeDayOf } from './HomeChart';
 import {
   HOME_SIDE,
@@ -52,10 +56,12 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
   const bottomRoom = useBottomRoom();
   const o = useHomeOptions();
   const here = useHomeHere();
+  const inBox = useHomeBoxScope();
   useHomeLive(here);
   const box = here.box;
   const device = useHomeDevice(here.api, route.params.device, box !== null);
-  const view = box && device.data ? homeDevicePageView(device.data, o) : null;
+  const { ctx, controls, card } = useHomeControls(here, o);
+  const view = box && device.data ? homeDevicePageView(device.data, o, ctx) : null;
   const history = useHomeHistory(
     here.api,
     view?.chart.length ? { values: view.chart.slice(0, 4).map((c) => c.id), day: homeDay(o) } : null,
@@ -126,8 +132,28 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
                 header={homeHeaderView(box, null, o)}
               />
             </View>
+            <HomePauseCard
+              card={card}
+              onSettings={() =>
+                inBox
+                  ? navigation.push('HomeBoxSettings', { box: inBox.box, back: inBox.name })
+                  : navigation.navigate('SettingsHomeBox')
+              }
+            />
             <HomeUnreachableLine box={box} o={o} />
             {view.tiles.length ? <HomeTiles tiles={view.tiles} /> : null}
+            {view.setItHere ? (
+              <HomeCard>
+                <HomeCardHead
+                  icon={SlidersHorizontal}
+                  title={view.setItHere.title}
+                  sub={view.setItHere.sub}
+                />
+                {view.setItHere.rows.map((row, i) => (
+                  <HomeValueControlRow key={row.id} first={i === 0} row={row} controls={controls} />
+                ))}
+              </HomeCard>
+            ) : null}
             {view.columns.flat().map((group) => (
               <HomeCard key={group.group}>
                 <HomeCardHead
@@ -251,7 +277,14 @@ function SourceCard({ view }: { view: HomeDevicePageView }) {
             <View
               key={`${g.address}-${g.value}`}
               accessible
-              accessibilityLabel={`${g.value}, ${w.colGroupAddress} ${g.address}, ${g.now}`}
+              accessibilityLabel={[
+                g.value,
+                `${w.colGroupAddress} ${g.address}`,
+                g.sends ? source.sendsWord : null,
+                g.now,
+              ]
+                .filter(Boolean)
+                .join(', ')}
               style={{
                 flexDirection: 'row',
                 alignItems: 'center',
@@ -268,6 +301,11 @@ function SourceCard({ view }: { view: HomeDevicePageView }) {
               </Text>
               <Text size={13} mono color={theme.colors.mut} style={{ flex: 1.2 }}>
                 {g.address}
+                {g.sends ? (
+                  <Text size={11} weight={500} mono color={theme.colors.ink2}>
+                    {` ${source.sendsWord}`}
+                  </Text>
+                ) : null}
               </Text>
               <Text size={13} mono style={{ flex: 1, textAlign: 'right' }}>
                 {g.now}

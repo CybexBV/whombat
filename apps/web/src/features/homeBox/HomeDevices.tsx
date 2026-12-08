@@ -12,12 +12,13 @@ import {
   type PairedBox,
 } from '@whombat/client/home-box';
 import { useHomeDevice, useHomeDevices, useHomeHistory } from '@whombat/client/home-box/react';
-import { Cable, GitCompareArrows, Search } from 'lucide-react';
+import { Cable, GitCompareArrows, Search, SlidersHorizontal } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useHomeApi } from '../homeBoxApp/context';
 import styles from './HomeSection.module.css';
+import { useHomeControls, ValueControlRow } from './homeControls';
 import {
   BackLink,
   beside,
@@ -208,7 +209,8 @@ export function DevicePageView({
 }) {
   const homeBox = useHomeApi();
   const q = useHomeDevice(homeBox, device);
-  const view = q.data ? homeDevicePageView(q.data, o) : null;
+  const { ctx } = useHomeControls();
+  const view = q.data ? homeDevicePageView(q.data, o, ctx) : null;
   const room = q.data?.device.room ?? null;
   const roomName = q.data?.device.roomName ?? null;
   const back: { target: HomeTarget; label: string } =
@@ -264,6 +266,22 @@ export function DevicePageView({
                       {t.figure.unit ? ` ${t.figure.unit}` : ''}
                     </div>
                   </div>
+                ))}
+              </section>
+            ) : null}
+            {view.setItHere?.rows.length ? (
+              <section className={styles.card} data-home-set-it-here="">
+                <div className={styles.ch}>
+                  <span className={styles.ic} aria-hidden="true">
+                    <Icon icon={SlidersHorizontal} size={18} />
+                  </span>
+                  <div className={styles.chText}>
+                    <h3>{view.setItHere.title}</h3>
+                    <small>{view.setItHere.sub}</small>
+                  </div>
+                </div>
+                {view.setItHere.rows.map((r, i) => (
+                  <ValueControlRow key={r.id} row={r} first={i === 0} />
                 ))}
               </section>
             ) : null}
@@ -359,7 +377,10 @@ export function DevicePageView({
                       <tbody>
                         {view.source.groups.map((g) => (
                           <tr key={`${g.address}-${g.value}`}>
-                            <td>{g.value}</td>
+                            <td>
+                              {g.value}
+                              {g.sends ? <span className={styles.sends}>{view.source.sendsWord}</span> : null}
+                            </td>
                             <td className={styles.srcc}>{g.address}</td>
                             <td className={cx(styles.srcc, styles.hidePhone)}>{g.type}</td>
                             <td className={styles.num}>{g.now}</td>

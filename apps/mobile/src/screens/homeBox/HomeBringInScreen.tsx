@@ -154,7 +154,9 @@ export function HomeBringInScreen({ navigation, route }: Props) {
   };
 
   const view =
-    preview.data && readFrom.current ? homeImportPreviewView(preview.data, readFrom.current, o) : null;
+    preview.data && readFrom.current
+      ? homeImportPreviewView(preview.data, readFrom.current, { ...o, switching: box?.mode === 'switching' })
+      : null;
   const expired = commit.isError && homeBoxErrorCode(commit.error) === 'expired';
 
   return (

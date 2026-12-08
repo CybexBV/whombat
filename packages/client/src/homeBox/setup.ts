@@ -449,7 +449,8 @@ export interface HomeImportPreviewView {
 export function homeImportPreviewView(
   p: ImportPreview,
   from: ImportFrom,
-  o: HomeViewOptions = {},
+  /** `switching`: the Home box switches (1.2), so Home Assistant's automations keep running beside it. */
+  o: HomeViewOptions & { switching?: boolean } = {},
 ): HomeImportPreviewView {
   const w = words(o).bringIn;
   const kinds = boxWords(o).kindNouns;
@@ -523,7 +524,11 @@ export function homeImportPreviewView(
     count('automations') ? w.automations(count('automations')) : null,
     count('scenes') ? w.scenes(count('scenes')) : null,
   ].filter((x): x is string => x !== null);
-  if (autos.length) leftOut.push({ title: autos.join(', '), line: w.automationsLine });
+  if (autos.length)
+    leftOut.push({
+      title: autos.join(', '),
+      line: o.switching ? w.automationsLineSwitching : w.automationsLine,
+    });
   if (count('other')) leftOut.push({ title: w.other(count('other')), line: null });
   return {
     title: fill(w.previewTitle, {

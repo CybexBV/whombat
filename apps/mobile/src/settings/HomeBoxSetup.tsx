@@ -31,6 +31,7 @@ import {
   useHomeBackupDelete,
   useHomeBackupRestore,
   useHomeBackups,
+  useHomeBoxStatus,
   useHomeRecoveryWritten,
   useHomeSources,
   useHomeSourcesSave,
@@ -244,6 +245,9 @@ function HomeSourcesSheet({
   const theme = useTheme();
   const w = homeSetupWords(o.locale).sources;
   const save = useHomeSourcesSave(api);
+  // Once the Home box switches (1.2), what it may send comes from Bring in, not from here: the lead says so.
+  const status = useHomeBoxStatus(api);
+  const switching = status.data?.paired === true && status.data.mode === 'switching';
   const [draft, setDraft] = useState<HomeSourcesDraft>(() => homeSourcesDraft(settings));
   const [tried, setTried] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -330,7 +334,7 @@ function HomeSourcesSheet({
             {w.title}
           </Text>
           <Text size={14.5} lh={1.5} color={theme.colors.ink2}>
-            {w.lead}
+            {switching ? w.leadSwitching : w.lead}
           </Text>
         </View>
         <SourceBlock

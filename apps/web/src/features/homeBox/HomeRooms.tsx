@@ -8,6 +8,7 @@ import {
   homeFloorsView,
   homeNoRoomView,
   homeRoomPageView,
+  homeSectionNote,
   overviewTiles,
   type PairedBox,
 } from '@whombat/client/home-box';
@@ -19,6 +20,7 @@ import {
   DoorOpen,
   Droplet,
   Gauge,
+  Info,
   Layers,
   Lightbulb,
   type LucideIcon,
@@ -29,7 +31,17 @@ import type { ReactNode } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useHomeApi } from '../homeBoxApp/context';
+import c from './HomeControls.module.css';
 import styles from './HomeSection.module.css';
+import {
+  ControlLineText,
+  ControlNoteText,
+  ControlSlider,
+  ControlStepper,
+  ControlStop,
+  ControlSwitch,
+  useHomeControls,
+} from './homeControls';
 import {
   BackLink,
   HomeLink,
@@ -56,14 +68,13 @@ export const FACT_ICONS: Record<HomeFactIcon, LucideIcon> = {
 export function RoomsTab({
   overview,
   o,
-  w,
 }: {
   overview: NonNullable<ReturnType<typeof useHomeOverview>['data']>;
   o: HomeViewOptions;
-  w: Words;
 }) {
   const floors = homeFloorsView(overview, o);
   const noRoom = homeNoRoomView(overview, o);
+  const { ctx } = useHomeControls();
   return (
     <>
       <Tiles tiles={overviewTiles(overview, o)} />
@@ -126,7 +137,7 @@ export function RoomsTab({
           </HomeLink>
         </>
       ) : null}
-      <ShadowLine text={w.section.shadowNote} />
+      <ShadowLine text={homeSectionNote(ctx.switching, o)} icon={ctx.switching ? Info : undefined} />
     </>
   );
 }
@@ -141,30 +152,56 @@ export const GROUP_ICONS: Record<string, LucideIcon> = {
   power: Plug,
 };
 
+/**
+ * A room's device rows. The name and its where-from line open the device; the value and its control sit beside it, so
+ * a tap on a switch, a slider or Stop never opens the device.
+ */
 export function DeviceRows({ rows, o }: { rows: readonly HomeDeviceRowView[]; o: HomeViewOptions }) {
   const w = homeBoxWords(o.locale);
   return (
     <>
-      {rows.map((row, i) => (
-        <HomeLink
-          key={row.id}
-          target={{ kind: 'device', device: row.id }}
-          className={cx(styles.lr, i === 0 && styles.first)}
-        >
-          <div className={styles.tx}>
-            <b>{row.name}</b>
-            <small className={styles.where}>{row.where}</small>
-          </div>
-          <div className={cx(styles.val, row.off && styles.off)} data-home-value={row.id}>
-            {row.value}
-            {row.differs ? (
-              <small className={styles.warnText}>{w.compareStates.differs}</small>
-            ) : row.sub ? (
-              <small>{row.sub}</small>
+      {rows.map((row, i) => {
+        const ctl = row.controls;
+        return (
+          <div key={row.id} className={cx(styles.lr, c.dev, i === 0 && styles.first)} data-home-row={row.id}>
+            <HomeLink target={{ kind: 'device', device: row.id }} className={c.name}>
+              <b>{row.name}</b>
+              <small>{row.where}</small>
+            </HomeLink>
+            <div className={cx(styles.val, c.val, row.off && styles.off)} data-home-value={row.id}>
+              {row.value}
+              {ctl ? (
+                <ControlLineText
+                  line={ctl.line}
+                  fallback={
+                    row.differs ? <span className={styles.warnText}>{w.compareStates.differs}</span> : row.sub
+                  }
+                />
+              ) : row.differs ? (
+                <small className={styles.warnText}>{w.compareStates.differs}</small>
+              ) : row.sub ? (
+                <small>{row.sub}</small>
+              ) : null}
+            </div>
+            {ctl?.slot ? (
+              <div className={cx(c.slot, ctl.slot.kind === 'stepper' && c.inline)}>
+                {ctl.slot.kind === 'slider' ? (
+                  <ControlSlider view={ctl.slot} />
+                ) : (
+                  <ControlStepper view={ctl.slot} />
+                )}
+              </div>
             ) : null}
+            {ctl?.toggle || ctl?.stop ? (
+              <div className={c.tg}>
+                {ctl.toggle ? <ControlSwitch view={ctl.toggle} /> : null}
+                {ctl.stop ? <ControlStop view={ctl.stop} /> : null}
+              </div>
+            ) : null}
+            {ctl?.note ? <ControlNoteText note={ctl.note} /> : null}
           </div>
-        </HomeLink>
-      ))}
+        );
+      })}
     </>
   );
 }
@@ -184,7 +221,8 @@ export function RoomPageView({
 }) {
   const homeBox = useHomeApi();
   const q = useHomeRoom(homeBox, room);
-  const view = q.data ? homeRoomPageView(q.data, o) : null;
+  const { ctx } = useHomeControls();
+  const view = q.data ? homeRoomPageView(q.data, o, ctx) : null;
   return (
     <>
       <BackLink target={{ kind: 'tab', tab: 'rooms' }} label={w.section.backToRooms} />
@@ -230,7 +268,7 @@ export function RoomPageView({
                 ) : null,
               )}
             </div>
-            <ShadowLine text={w.section.shadowNote} />
+            <ShadowLine text={homeSectionNote(ctx.switching, o)} icon={ctx.switching ? Info : undefined} />
           </>
         ) : null}
       </div>
