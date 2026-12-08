@@ -1,7 +1,8 @@
 /**
  * The agent's project tools (docs/decisions/projects.md): `project_start`, `project_brief`, `project_roadmap` and
- * `project_read`, served while projects are on and T3 Code manages. Starting, briefing and drafting are the person's
- * own turns' (the interview); approving is never a tool. Each refusal says in a line what to do instead.
+ * `project_read`, served while projects are on and T3 Code manages. Briefing and drafting are the person's own turns'
+ * (the interview); starting is too, or the wrap-up of a council the person asked for (`start-gate.ts`); approving is
+ * never a tool. Each refusal says in a line what to do instead.
  */
 import {
   isValidSensitivePath,
@@ -28,6 +29,7 @@ import { projectContext, projectOfChatThread } from './context';
 import { answerQuestion, askPerson, logDecision } from './questions';
 import { loadProject } from './record';
 import { missingOf } from './roadmap';
+import { councilOriginOf, mayStartProject } from './start-gate';
 
 type Refusal = Extract<ProjectStartOutput, { status: 'refused' }>;
 const refuse = (reason: Refusal['reason'], message: string): Refusal => ({
@@ -60,6 +62,19 @@ async function personsTurn(ctx: ToolContext) {
   return turn;
 }
 
+/**
+ * A turn that may start a project, for the person the Whombat is for: their own turn, or the wake of a council they
+ * started themselves, which carries on what they asked (“one round, then start the interview”). Null otherwise.
+ */
+async function startersTurn(ctx: ToolContext) {
+  const origin =
+    ctx.dispatch.trigger === 'council' ? await councilOriginOf(ctx.services.db, ctx.dispatch) : null;
+  if (!mayStartProject(ctx.dispatch, origin)) return null;
+  const turn = await ownTurn(ctx.services.db, ctx);
+  if (!turn || !(await isThePerson(ctx.services.db, ctx.burrowId, turn.person.id))) return null;
+  return turn;
+}
+
 const missingText = (missing: readonly string[]) =>
   missing.length ? `Still missing: ${missing.join(', ')}.` : 'The brief is complete: draft the roadmap.';
 
@@ -74,8 +89,11 @@ async function projectFor(ctx: ToolContext, projectId?: string) {
 }
 
 const projectStart: ToolHandler<'project_start'> = async (ctx, input): Promise<ProjectStartOutput> => {
-  if (!(await personsTurn(ctx)))
-    return refuse('not_now', 'A project is started only in the person’s own turn, when they ask for one.');
+  if (!(await startersTurn(ctx)))
+    return refuse(
+      'not_now',
+      'A project starts only in the person’s own turn, or when a council they asked for wraps up. It didn’t start: don’t say it did; tell the person it starts as soon as they reply.',
+    );
   const connection = await councilConnection(ctx.services.db, ctx.burrowId);
   if (!connection)
     return refuse('no_t3', 'A project needs T3 Code connected at Manage: its work runs there.');
@@ -99,7 +117,7 @@ const projectStart: ToolHandler<'project_start'> = async (ctx, input): Promise<P
     status: 'started',
     projectId: res.result.projectId,
     missing,
-    message: `Interview the person: a few questions at a time, each with a suggested answer. ${missingText(missing)}`,
+    message: `Interview the person: every open choice at once in one short numbered list, each with your suggestion, and the quick reply “Take all suggestions”. ${missingText(missing)}`,
   };
 };
 

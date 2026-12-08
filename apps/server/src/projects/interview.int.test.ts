@@ -5,7 +5,7 @@
  * it (a launch not started is cancelled, a lead at work is told to stop), and each kind of turn in the project's thread
  * gets its short summary while an outsiders' turn gets none. Postgres because each step is a commit.
  */
-import { api, buildPath, PROJECT_SUMMARY_MAX } from '@whombat/core';
+import { api, buildPath, newId, PROJECT_SUMMARY_MAX } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setProjects } from '../commands/burrows';
@@ -14,6 +14,9 @@ import { startPlanStep, updatePlanStep } from '../commands/plans';
 import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub';
 import {
   burrows,
+  catalogConnections,
+  councilMembers,
+  councils,
   dispatches,
   messages,
   plans,
@@ -224,6 +227,99 @@ describe('interview and roadmap', () => {
       expect(ctx.project?.summary).not.toContain('Still missing');
     } finally {
       await x.close();
+    }
+  });
+});
+
+describe('starting from a council’s wrap-up', () => {
+  /**
+   * A new thread of Mara's with a council in it, started by a turn of `startedBy`, and the council's wake there: a
+   * member's end links the wake, the council's card the turn that started it.
+   */
+  async function councilWake(startedBy: 'dm' | 'project') {
+    const posted = await t.commit(IDS.mara, sendMessage, {
+      conversationId: IDS.dmDusty,
+      text: 'Do one round, then start a project interview with me.',
+    });
+    if (posted.status !== 'ok') throw new Error('not posted');
+    const root = (posted.result as { id: string }).id;
+    const origin = await turn({ trigger: startedBy, threadRootId: root });
+    await origin.close();
+    const card = await t.commit(IDS.mara, sendMessage, {
+      conversationId: IDS.dmDusty,
+      threadRootId: root,
+      text: 'The council’s card.',
+    });
+    if (card.status !== 'ok') throw new Error('not posted');
+    const cardId = (card.result as { id: string }).id;
+    await db().update(messages).set({ dispatchId: origin.id }).where(eq(messages.id, cardId));
+    const [connection] = await db()
+      .select({ id: catalogConnections.id })
+      .from(catalogConnections)
+      .where(eq(catalogConnections.catalogId, 't3code'));
+    const now = t.services.clock();
+    const councilId = newId('council');
+    await db()
+      .insert(councils)
+      .values({
+        id: councilId,
+        burrowId: t.burrowId,
+        conversationId: IDS.dmDusty,
+        threadRootId: root,
+        agentId: IDS.dusty,
+        personId: IDS.mara,
+        connectionId: connection?.id as string,
+        kind: 'research',
+        seats: [],
+        title: 'One round',
+        question: 'Is the approach right?',
+        stage: 'research',
+        roundsMax: 1,
+        liveMessageId: cardId,
+        createdAt: now,
+        updatedAt: now,
+      });
+    const wake = await turn({ trigger: 'council', threadRootId: root });
+    await db()
+      .insert(councilMembers)
+      .values({
+        id: newId('councilMember'),
+        councilId,
+        burrowId: t.burrowId,
+        role: 'builder',
+        stage: 'build',
+        round: 1,
+        position: 0,
+        provider: 'claude',
+        providerName: 'Claude',
+        model: 'opus',
+        label: 'Claude Opus',
+        options: [],
+        state: 'done',
+        dispatchId: wake.id,
+        startedAt: now,
+        deadline: now,
+      });
+    return wake;
+  }
+
+  it('starts the interview the person asked for, but not from a council a project’s wake started', async () => {
+    const asked = await councilWake('dm');
+    try {
+      expect(await asked.call('project_start', { title: 'Shared Home' })).toMatchObject({
+        status: 'started',
+      });
+    } finally {
+      await asked.close();
+    }
+    const fromProject = await councilWake('project');
+    try {
+      expect(await fromProject.call('project_start', { title: 'Not asked' })).toMatchObject({
+        status: 'refused',
+        reason: 'not_now',
+      });
+    } finally {
+      await fromProject.close();
     }
   });
 });
