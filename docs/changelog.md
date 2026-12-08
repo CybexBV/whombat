@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 8 December 2026
 
+- An automation started by a new help desk ticket or an email now hands the ticket or the email to its agent, also when
+  its instructions don’t mention it.
 - An automation that checks something often can be quiet: its runs show in your Chat only when the assistant has
   something to tell you, and every run is still on the automation's page.
 - A project's interview questions stay in the project's thread, so answering them always reaches the project.
