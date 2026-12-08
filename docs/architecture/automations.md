@@ -59,7 +59,8 @@ published automation details read their definition and publisher from one versio
   `hasAttachment`, `attachmentTypes`), skipping gone messages immediately and unreadable or commit-invalid messages
   after three failed attempts with a plain-English problem so a mailbox never stalls; attachment metadata is capped at
   100 per email (recording how many were left out) and attachments that cannot be handed over (too large, unknown type,
-  download failed, too many) are marked on the run scope so both the prompt and the run page say they didn't come along. High-water marks (`mail_cursors`) and deduplicated matched items (`mail_trigger_items`, whose
+  download failed, too many) are marked on the run scope so both the prompt and the run page say they didn't come along. High-water marks (`mail_cursors`) and deduplicated matched items (`mail_trigger_items`, which keep the provider's
+  link to the email when it gives one (`web_url`, Outlook's; a Gmail run's link is built from the mailbox and thread), and whose
   cached body and snippet are cleared when the trigger cursor consumes the event, with a mail poll sweep for old consumed rows, rows skipped by the cursor and the rows of a mailbox no live rule watches any more, and whose rows are pruned after 30 days) commit through the
   pipeline with content-free signed `mail.received` events. Mail-triggered runs execute as outsiders' turns (queued for
   nobody, never reading the person's mailbox or connections directly, with messages from mail and tracker outsiders'
@@ -206,7 +207,10 @@ published automation details read their definition and publisher from one versio
   new tickets and answers commit a cycle, each mirrored once into `helpdesk_items` with a content-free signed
   `helpdesk.ticket_created` or `helpdesk.requester_replied`; a ticket whose group's name can't be read yet waits. Runs
   execute as outsiders' turns like mail runs: the ticket's words reach the agent only inside `[[ticket …]] …
-  [[/ticket]]` fences and leave the run's scope as mail text does, and the help desks' only listed action is a private
+  [[/ticket]]` fences and leave the run's scope as mail text does; an agent step whose prompt names nothing of the
+  trigger gets the ticket's title, link and fenced text at its end (and a mail run's step the email's id, mailbox, link and
+  fenced text: `automations/trigger-handover.ts`), in the room the step's own instructions leave, and counts as reading the trigger until it rendered (`readsTriggerIn`). The
+  help desks' only listed action is a private
   note on a ticket; actions that only upload a file aren't offered to such a run. A box runs such automations only from
   `0061_helpdesk_triggers` (`release-gate.ts`), and an app below session minor 28 sees them as ones it can't read
   (`older-apps.ts`).

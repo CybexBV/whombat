@@ -59,6 +59,8 @@ talking to you; there is no editor.
 - Nothing from outside the box can start one: an automation’s web address doesn’t work on a Whombat. Use a schedule,
   a mail, an event or Run now.
 - It can’t change settings, approve its own steps, or reach the Vault, memory or mail in a customer report’s turns.
+- A run an email or a help desk ticket started stays apart: no mailbox, help desk, files or memory of the person.
+  Its agent gets the email or the ticket with its instructions, as words from outside.
 - Locks, alarms, doors, gates, deleting and unlocking always need the person: they are never a step that runs alone.
 - A member’s message or reaction starts nothing, and a member can’t change automations.
 - Events from before it was turned on (issues already open, older reports or mail) never start it.

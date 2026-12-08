@@ -592,6 +592,65 @@ describe('mail-arrives automations', () => {
     await pollAndSettle();
   });
 
+  it('hands an agent step whose prompt names nothing of the email the email, its id and the link its provider gave', async () => {
+    const link = 'https://outlook.office365.com/owa/?ItemID=AAMkADlink&exvsurl=1&viewmodel=ReadMessageItem';
+    // The provider's read with its link, as Microsoft Graph gives one (`webLink`); the poller keeps it whatever the
+    // provider.
+    const read = fake.mailRead.bind(fake);
+    const spy = vi
+      .spyOn(fake, 'mailRead')
+      .mockImplementation(async (token, input) =>
+        (await read(token, input)).map((m) => (m.id === 'msg_with_link' ? { ...m, webUrl: link } : m)),
+      );
+    const autoId = await w.publish(
+      {
+        version: 1,
+        conversationId: maraChat.dmId,
+        triggers: [{ kind: 'mail', connectionId, subjectContains: ['linked-invoice'] }],
+        steps: [{ id: 'ask', kind: 'dispatch_agent', prompt: 'File the invoice.' }],
+        limits: { runTimeoutMinutes: 180, maxConcurrentRuns: 2, maxRunsPerDay: 50 },
+      },
+      { name: 'File invoices' },
+    );
+    try {
+      await pollAndSettle();
+      w.advance(10_000);
+      fake.deliverMail(FAKE_ACCESS_TOKEN, {
+        id: 'msg_with_link',
+        from: 'Billing <billing@example.com>',
+        to: ['you@example.com'],
+        subject: 'linked-invoice 7',
+        body: 'LINKED_INVOICE_BODY please pay.',
+        date: w.now(),
+        labelIds: ['INBOX', 'UNREAD'],
+        attachments: [],
+      });
+      expect(await pollAndSettle()).toBe(1);
+      const [item] = await w.services.db
+        .select({ webUrl: mailTriggerItems.webUrl })
+        .from(mailTriggerItems)
+        .where(eq(mailTriggerItems.externalId, 'msg_with_link'));
+      expect(item?.webUrl).toBe(link);
+      const [runRow] = await runsOf(autoId);
+      const run = await w.run(runRow?.id as string);
+      const [dispatch] = await w.services.db
+        .select()
+        .from(dispatches)
+        .where(eq(dispatches.id, run.steps[0]?.dispatchId as string));
+      const ctx = await buildDispatchContext(w.services, dispatch as NonNullable<typeof dispatch>);
+      expect(ctx.outside).toBe(true);
+      const text = ctx.trigger?.text ?? '';
+      expect(text).toContain('File the invoice.');
+      expect(text).toContain('msg_with_link');
+      expect(text).toContain(link);
+      expect(text).toContain('LINKED_INVOICE_BODY');
+    } finally {
+      spy.mockRestore();
+      await w.ok(IDS.mara, deleteAutomation, { automationId: autoId });
+      await pollAndSettle();
+    }
+  });
+
   it('backfills mail delivered before the first poll, drops old moved mail, deduplicates by Message-ID, respects re-enable time, and resyncs expired cursors', async () => {
     // 1. Pre-existing old mail delivered before the automation exists must never fire.
     fake.deliverMail(FAKE_ACCESS_TOKEN, {

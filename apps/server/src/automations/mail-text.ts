@@ -8,7 +8,7 @@
  * session only after Whombat ended it, or after it was queued again, has its session forgotten then
  * (`forgetLateMailSession`).
  */
-import { type JsonObject, type JsonValue, stepReads, withoutFencedMail } from '@whombat/core';
+import { type JsonObject, type JsonValue, withoutFencedMail } from '@whombat/core';
 import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import type { TxSession } from '../commit/types';
 import { automationRunSteps, automationRuns, dispatches } from '../db/schema/index';
@@ -17,6 +17,7 @@ import { homeOf } from '../hermes-home/housekeeping';
 import { stripMailScopeContent } from '../mail-triggers/index';
 import { dropSessions, finishedAutomationSessions, sessionDropKey } from '../runtime/sessions';
 import { type AutomationRunRow, loadRunRow, loadStepRows } from './store';
+import { readsTriggerIn } from './trigger-handover';
 
 const ENDED: readonly string[] = ['succeeded', 'failed', 'cancelled', 'skipped'];
 /** A step in these states renders nothing again in this run. */
@@ -63,7 +64,7 @@ export async function forgetMailText(session: TxSession, run: AutomationRunRow):
   const needed =
     !ended &&
     run.definition.steps.some(
-      (s, i) => stepReads(s).trigger && !SETTLED.includes(steps[i]?.state ?? 'pending'),
+      (s, i) => readsTriggerIn(s, run.trigger.kind) && !SETTLED.includes(steps[i]?.state ?? 'pending'),
     );
   let changed = false;
   if (!needed) {

@@ -16,6 +16,7 @@ import {
 import type { z } from 'zod';
 import type { CommandDef, CommitOptions } from '../commit/types';
 import { ApiError } from '../lib/errors';
+import { gmailConversationUrl } from '../mail-triggers/items';
 import { type ToolImage, withImage } from '../mcp/image';
 import type { ToolContext, ToolHandler } from '../mcp/tools';
 import { toOutcome } from '../mcp/tools';
@@ -78,7 +79,7 @@ export function mailWebUrl(
   threadId: string,
 ): string | undefined {
   if (access.provider !== 'google') return undefined;
-  return `https://mail.google.com/mail/?authuser=${encodeURIComponent(access.connection.email)}#all/${encodeURIComponent(threadId)}`;
+  return gmailConversationUrl(access.connection.email, threadId);
 }
 
 function withWebUrls<M extends MailSummary>(access: PersonalAccess, messages: M[]): M[] {

@@ -56,6 +56,8 @@ export const mailTriggerItems = pgTable(
     /** Normalized RFC 5322 Message-ID when the provider reports one (deduplicates moves across folders/UIDs). */
     messageId: text('message_id'),
     threadId: text('thread_id').notNull(),
+    /** The email in the provider's web app, when the provider gave one (Outlook's `webLink`); Gmail's is built. */
+    webUrl: text('web_url'),
     fromHeader: text('from_header').notNull(),
     fromAddress: text('from_address').notNull(),
     subject: text('subject').notNull(),

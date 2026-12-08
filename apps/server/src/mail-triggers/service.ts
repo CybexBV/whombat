@@ -528,6 +528,11 @@ export class MailTriggerService {
       const externalId = (full.id || header.id).slice(0, 200);
       const threadId = (full.threadId || externalId).slice(0, 200);
       const body = full.body.slice(0, MAIL_BODY_CAP);
+      // The provider's link to the email (Outlook's), only a plain https one: a strange link never stops the email.
+      const webUrl =
+        full.webUrl && full.webUrl.length <= 2048 && /^https:\/\//.test(full.webUrl)
+          ? full.webUrl
+          : undefined;
       const bodyTruncated = full.bodyTruncated || full.body.length > MAIL_BODY_CAP;
       let committed = false;
       try {
@@ -540,6 +545,7 @@ export class MailTriggerService {
             externalId,
             messageId: normalizeRfcMessageId(header.messageId),
             threadId,
+            ...(webUrl ? { webUrl } : {}),
             fromHeader: fromHeader.slice(0, 500),
             fromAddress: fromAddress.slice(0, 320),
             subject: full.subject.slice(0, 1000),

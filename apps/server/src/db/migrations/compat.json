@@ -741,6 +741,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Quiet automation runs (docs/decisions/quiet-runs.md): messages.quiet, false by default, marks a quiet agent step's request, which is never unread and makes no thread of its own in Chat's lists. The release before it reads and writes past it; a quiet request left then shows as an ordinary settled thread. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0122_mail_item_web_url": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Mail runs name their email (docs/decisions/freshworks.md FW-23): nullable mail_trigger_items.web_url, the link the provider gave the email (Outlook's). The release before it reads and writes past it; an email it mirrors has no link, and a run of it names the email by id alone. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

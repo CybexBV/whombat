@@ -210,6 +210,36 @@ describe('help desk automations', () => {
     }
   });
 
+  it('hand the agent the ticket when its step’s prompt doesn’t name it', async () => {
+    const autoId = await w.publish(
+      definition([{ id: 'handle', kind: 'dispatch_agent', prompt: 'Handle the new ticket in Support.' }]),
+      { name: 'Handle tickets' },
+    );
+    try {
+      await pass();
+      w.advance(5_000);
+      const id = ++ticket;
+      desk.open(id, w.now(), { subject: 'Printer', description: 'The printer on floor 3 is on fire.' });
+      await pass();
+      const [runRow] = await runsOf(autoId);
+      const run = await w.run(runRow?.id as string);
+      const [dispatch] = await w.services.db
+        .select()
+        .from(dispatches)
+        .where(eq(dispatches.id, run.steps[0]?.dispatchId as string));
+      const ctx = await buildDispatchContext(w.services, dispatch as NonNullable<typeof dispatch>);
+      expect(ctx.outside).toBe(true);
+      const text = ctx.trigger?.text ?? '';
+      expect(text).toContain('Handle the new ticket in Support.');
+      expect(text).toContain(`https://acme.freshdesk.com/a/tickets/${id}`);
+      expect(text).toContain(`[[ticket · Freshdesk ticket #${id} · from outside`);
+      expect(text).toContain('The printer on floor 3 is on fire.');
+    } finally {
+      await w.ok(IDS.mara, deleteAutomation, { automationId: autoId });
+      await pass();
+    }
+  });
+
   it('tell about each customer’s answer, never an agent’s, in one thread per ticket', async () => {
     const id = ++ticket;
     desk.open(id, w.now());
