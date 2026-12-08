@@ -31,6 +31,8 @@ import {
 } from './controls';
 import { GX_UNIT, victronKind } from './devices';
 import { type EvcsChange, readEvcs, setEvcs } from './evcs';
+import { connectionZone, readEvcsSessions, sessionMonths } from './evcs-sessions';
+import { readEvcsWeb } from './evcs-web';
 import { serviceRegisters, VICTRON_SERVICES } from './map';
 import { overviewForAgent, readOverview } from './overview';
 import { readValues } from './read';
@@ -339,7 +341,16 @@ function evcsWords(c: EvcsChange): Record<string, unknown> {
 export const EVCS_ADAPTER: Adapter = {
   evcs_status: async (ctx, args) => {
     parse(VictronNoArgs, args, 'evcs_status');
-    const r = await modbusOf(ctx).session(false, (link) => readEvcs(link), STATION);
+    const m = modbusOf(ctx);
+    const now = new Date();
+    const [r, web, sessions, timeZone] = await Promise.all([
+      m.session(false, (link) => readEvcs(link), STATION),
+      readEvcsWeb(m.services, ctx.baseUrl),
+      readEvcsSessions(m.services.db, m.connectionId, new Date(now.getTime() - 366 * 86_400_000)).catch(
+        () => [],
+      ),
+      connectionZone(m.services.db, m.connectionId).catch(() => 'UTC'),
+    ]);
     return output({
       model: r.model,
       serial: r.serial || null,
@@ -361,6 +372,29 @@ export const EVCS_ADAPTER: Adapter = {
       total_kwh: r.totalEnergy,
       autostart: r.autostart,
       position: r.position,
+      // From its own web page, without a sign-in: newer firmware it found online is installed there by the person.
+      ...(web
+        ? {
+            firmware_available: web.updating ? null : web.available,
+            updating: web.updating,
+            wifi_dbm: web.wifiDbm,
+            running_since:
+              web.uptimeS === null ? null : new Date(now.getTime() - web.uptimeS * 1000).toISOString(),
+          }
+        : {}),
+      // The sessions Whombat saw (every 5 minutes), newest first, and the kWh per month over the last year.
+      sessions: sessions
+        .filter((s) => s.energyKwh >= 0.01)
+        .slice(0, 10)
+        .map((s) => ({
+          started: s.startedAt.toISOString(),
+          ended: s.endedAt?.toISOString() ?? null,
+          charged_s: s.chargingS,
+          energy_kwh: s.energyKwh,
+        })),
+      months: sessionMonths(sessions, now, timeZone)
+        .filter((mo) => mo.sessions > 0)
+        .map((mo) => ({ month: mo.key, energy_kwh: mo.kwh, sessions: mo.sessions })),
     });
   },
 

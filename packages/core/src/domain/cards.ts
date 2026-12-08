@@ -21,6 +21,7 @@ import { ReportCard, StoredReportCard } from './feedback-card.js';
 import { FinanceQuestionCard } from './finance-question-card.js';
 import { FindMyWatchCard, StoredFindMyWatchCard } from './findmy-watch.js';
 import { GuideCard } from './guides.js';
+import { HomeBoxDraftCard } from './homebox-draft.js';
 import { LinkRef } from './links.js';
 import { LookPlanCard, StoredLookPlanCard } from './look-research.js';
 import { Plan } from './plan.js';
@@ -258,6 +259,11 @@ export const MessageCard = z.discriminatedUnion('kind', [
    * “The assistant”); server-made (`finance_show_question`), the same shape stored.
    */
   FinanceQuestionCard,
+  /**
+   * A Whombat Home rule or scene drafted by the assistant, showing the Home box's own plain sentence; server-made
+   * (`homebox_draft_rule` / `homebox_draft_scene`), saved only by the person in their own sealed Home box session.
+   */
+  HomeBoxDraftCard,
 ]);
 export type MessageCard = z.infer<typeof MessageCard>;
 export const CARD_KINDS = [
@@ -286,6 +292,7 @@ export const CARD_KINDS = [
   'findmy_watch',
   'thing_watch',
   'finance_question',
+  'homebox_draft',
 ] as const;
 
 export type PlanCard = z.infer<typeof PlanCard>;
@@ -325,6 +332,7 @@ export const StoredCard = z.discriminatedUnion('kind', [
   StoredFindMyWatchCard,
   StoredThingWatchCard,
   FinanceQuestionCard,
+  HomeBoxDraftCard,
 ]);
 export type StoredCard = z.infer<typeof StoredCard>;
 
@@ -378,6 +386,7 @@ const CARD_KIND_NAMES: Readonly<Record<(typeof CARD_KINDS)[number], string>> = {
   findmy_watch: 'A watch',
   thing_watch: 'A watch',
   finance_question: 'A question about your books',
+  homebox_draft: 'A home automation',
 };
 
 /** The first non-empty line of a string field, or null. */

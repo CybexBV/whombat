@@ -1,5 +1,5 @@
 {
-  "id": "ae07c626-1ab2-4bed-9ff5-9b01d43aaf5a",
+  "id": "7ceeb18f-ecdd-4d7d-8799-4f27d49f450a",
   "prevId": "243af92f-a0b9-4538-97ec-11d891163b92",
   "version": "7",
   "dialect": "postgresql",
@@ -34166,83 +34166,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.prompt_parts": {
-      "name": "prompt_parts",
-      "schema": "",
-      "columns": {
-        "burrow_id": {
-          "name": "burrow_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "project_id": {
-          "name": "project_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "parts": {
-          "name": "parts",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "looked_at": {
-          "name": "looked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "looking_since": {
-          "name": "looking_since",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "failed_at": {
-          "name": "failed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "prompt_parts_burrow_id_burrows_id_fk": {
-          "name": "prompt_parts_burrow_id_burrows_id_fk",
-          "tableFrom": "prompt_parts",
-          "tableTo": "burrows",
-          "columnsFrom": [
-            "burrow_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "prompt_parts_burrow_id_project_id_pk": {
-          "name": "prompt_parts_burrow_id_project_id_pk",
-          "columns": [
-            "burrow_id",
-            "project_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.prompts": {
       "name": "prompts",
       "schema": "",
@@ -40291,6 +40214,77 @@
         }
       },
       "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.evcs_sessions": {
+      "name": "evcs_sessions",
+      "schema": "",
+      "columns": {
+        "connection_id": {
+          "name": "connection_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seen_at": {
+          "name": "seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ended_at": {
+          "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "energy_kwh": {
+          "name": "energy_kwh",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "charging_s": {
+          "name": "charging_s",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "evcs_sessions_connection_id_catalog_connections_id_fk": {
+          "name": "evcs_sessions_connection_id_catalog_connections_id_fk",
+          "tableFrom": "evcs_sessions",
+          "tableTo": "catalog_connections",
+          "columnsFrom": [
+            "connection_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "evcs_sessions_pk": {
+          "name": "evcs_sessions_pk",
+          "columns": [
+            "connection_id",
+            "started_at"
+          ]
+        }
+      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},

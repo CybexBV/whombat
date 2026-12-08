@@ -255,6 +255,7 @@ export const WORK_SETTINGS = {
   'messages.jobAnswers': NONE,
   'messages.more': NONE,
   'messages.ignore': NONE,
+  'messages.decideHomeBoxDraft': NONE,
   'messages.pin': NONE,
   'messages.react': NONE,
   'messages.send': NONE,

@@ -31,8 +31,12 @@ from their own phone, browser or Whombat.
   whole home, several rooms and room, with its switch (owners and admins), when it last ran and why, and where it
   stands with Home Assistant. Switching one on switches Home Assistant's own version off at the same moment; switching
   it off hands it back. Deleting one (its page, the only thing that asks first) hands it back too. Owners and admins
-  change one only through their assistant (Edit with …, on a Whombat whose way into the home has the Assistant job);
-  nothing changes until they save it. The switch-over page (the card's Open) shows what Home Assistant still runs.
+  create or change one by describing it in plain words to their assistant (or pressing Edit with … on a Whombat whose
+  way into the home has the Assistant job): the assistant reads the home’s rooms, devices, rules and scenes with
+  `homebox_read` and posts a draft card (`homebox_draft_rule` or `homebox_draft_scene`) showing the Home box’s plain
+  sentence. Only the person’s Save on the card saves it on the Home box (new rules start switched off; changes keep
+  their switch); the assistant can never save, switch on, delete or apply a rule or scene. The switch-over page (the
+  card's Open) shows what Home Assistant still runs.
 - Scenes: buttons on a room's page and, for the whole home, on Rooms; pressing one sets its devices, not while control
   is paused. A value an automation set says so (“The automation “…” set …”); the Home box's own doing says “Home”.
 - Its own Link (the owner's, in the Home box's Settings under Control): on, the Home box connects to Whombat's relay

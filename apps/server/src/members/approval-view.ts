@@ -201,12 +201,15 @@ function cardForMember<C extends MessageCard | null | undefined>(card: C): C {
           url: null,
         })),
       } as C;
+    // A Whombat Home draft belongs only to the person the link is for (docs/decisions/home.md HOM-108).
+    case 'homebox_draft':
+      return null as C;
     default:
       return card;
   }
 }
 
-const MEMBER_CARDS = new Set<string>(['approval', 'delegation', 'council']);
+const MEMBER_CARDS = new Set<string>(['approval', 'delegation', 'council', 'homebox_draft']);
 
 /**
  * What a T3 Code thread's wake tells a turn a member asked for: what came of the job, without T3 Code's question, what

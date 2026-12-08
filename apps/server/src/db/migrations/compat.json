@@ -748,7 +748,13 @@
       "writers": "0000_baseline",
       "note": "Mail runs name their email (docs/decisions/freshworks.md FW-23): nullable mail_trigger_items.web_url, the link the provider gave the email (Outlook's). The release before it reads and writes past it; an email it mirrors has no link, and a run of it names the email by id alone. Floors stay at the baseline: a rollback stays read-write."
     },
-    "0123_prompt_parts": {
+    "0123_evcs_sessions": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "A charging station's sessions (docs/decisions/victron.md VIC-20): a new table evcs_sessions the health pass fills from what it reads every 5 minutes. The release before it never reads or writes it; sessions seen meanwhile stay for when it is back. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0124_prompt_parts": {
       "class": "expand",
       "readers": "0000_baseline",
       "writers": "0000_baseline",

@@ -316,7 +316,11 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   only to the owner's `me:` topic. What a linked Home box asks Whombat over its link (`box_ask`, at most eight at once,
   bytes as `chunk` frames) is answered in `HomeBoxService.answerBoxAsk` according to the link's allowed jobs: the time
   and `notify` always, its backups per Home box at the box's backup app unread (`home-box/backups.ts`, `backups` job),
-  and its updates from `WHOMBAT_HOME_RELEASES_URL` (`updates.ts`, `updates` job).
+  and its updates from `WHOMBAT_HOME_RELEASES_URL` (`updates.ts`, `updates` job). When a linked Home box grants the
+  `agents` job, the owner's own interactive turns receive `homebox_read`, `homebox_draft_rule` and `homebox_draft_scene`
+  (`home-box/agent-tools.ts`, `home-box/drafts.ts`): drafts post a server-made `homebox_draft` card in Chat and only
+  the person saves them on the Home box (in their sealed app session), recording the card outcome through
+  `messages.decideHomeBoxDraft`.
   The *Software* widget (`desk/widgets/software.ts`, [software-page.md](../decisions/software-page.md)) draws software
   being made as live flows, one page on its own: the makers' output from Fusebox's request log and from its usage
   ledger's collected records (Antigravity, Claude Code and Codex transcripts, read a few pages at a time and said a

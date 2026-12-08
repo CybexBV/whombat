@@ -3,8 +3,12 @@
  * its controls — charging on or off, its mode, the current and autostart. One read is one Modbus TCP session to the
  * station; a button is a write session of its own that checks the value against the station's limits, writes it and
  * reads it back. A fault at the station (an earth leakage, welded contacts, too hot) is worth a look from the start.
+ *
+ * Its own web page adds, without a sign-in (VIC-20): the firmware it found online, its Wi-Fi signal and how long it has
+ * run. The health pass keeps the signal and the charging power as points and the sessions it saw (`evcs-sessions.ts`);
+ * the page shows them over time and per month. A firmware update, a weak signal and a restart start off.
  */
-import type { ThingControl } from '@whombat/core';
+import type { ThingControl, ThingPagePanel, ThingPageRow } from '@whombat/core';
 import type { CatalogConnectionRow } from '../../../connections/types';
 import { badRequest } from '../../../lib/errors';
 import type { Services } from '../../../services';
@@ -23,14 +27,23 @@ import {
   setEvcs,
   stationNow,
 } from '../../../victron/evcs';
+import {
+  keepEvcsSession,
+  readEvcsSessions,
+  type StoredSession,
+  sessionMonths,
+} from '../../../victron/evcs-sessions';
+import { type EvcsWeb, evcsPageUrl, readEvcsWeb } from '../../../victron/evcs-web';
 import { type SessionOptions, VictronError, withModbus } from '../../../victron/session';
 import { evcsPhrase, pastTense } from '../../../victron/words';
+import { readPoints } from '../../points';
 import type { KindCheck, KindNotice } from '../../quiet/types';
-import { cap, clip, line, span, thousands } from '../../words';
+import { drawable, lastValue, onRange, type PageRange, RANGE_MS, type RawPoint } from '../../series';
+import { cap, clip, clock, dayMonth, line, plural, span, thousands, when } from '../../words';
 import { cachedRead, forgetConnectionReads, latestRead } from '../read';
 import type { KindAction, KindActionInput, KindActionWords, KindModule } from '../registry';
 import { countLine, inventory, liveControls, slotPanels } from '../slots';
-import type { KindView } from '../types';
+import type { ChartPanel, KindView } from '../types';
 import { type ButtonCtx, button, type ThingPageButton } from './shapes';
 import { victronApiError, watts } from './victron-controls';
 
@@ -43,7 +56,32 @@ export const EVCS_CHECKS: readonly KindCheck[] = [
     perItem: false,
     startsOn: true,
   },
+  // Information: the person installs it on the station's own page.
+  {
+    check: 'victron_evcs.firmware',
+    name: 'Firmware updates',
+    nature: 'fyi',
+    perItem: false,
+    startsOn: false,
+  },
+  // A weak signal can be why it stops answering; not answering is `conn.answers`, which starts on.
+  { check: 'victron_evcs.wifi', name: 'A weak Wi-Fi signal', nature: 'fyi', perItem: false, startsOn: false },
+  // A power cut, an update or a hang it came out of: worth knowing when it keeps happening.
+  { check: 'victron_evcs.restart', name: 'Restarts', nature: 'fyi', perItem: false, startsOn: false },
 ];
+
+/** The checks that read the station's web page: a pass without it didn't see them. */
+const WEB_CHECKS = ['victron_evcs.firmware', 'victron_evcs.wifi', 'victron_evcs.restart'];
+
+/** The points the health pass keeps. */
+export const EVCS_POINTS = { power: 'ev_w', session: 'session_kwh', wifi: 'wifi_dbm' } as const;
+
+/** At or below this the signal is weak: Wi-Fi drops out there. */
+export const WEAK_WIFI_DBM = -80;
+/** A restart is worth a line for this long. */
+const RESTART_SHOWN_MS = 24 * 3600_000;
+/** How far back the page lists sessions: a year of months. */
+const SESSIONS_SHOWN_MS = 366 * 86_400_000;
 
 const SET = 'set';
 const WHAT = 'the charging station';
@@ -54,14 +92,17 @@ const keyOf = (row: Pick<CatalogConnectionRow, 'id'>) => `victron-evcs:${row.id}
 
 export interface EvcsRead {
   reading: EvcsReading;
+  /** What its web page said; null when it didn't answer there (absent: not asked). */
+  web?: EvcsWeb | null;
   readAt: Date;
 }
 
-export function loadEvcs(services: Services, row: CatalogConnectionRow, now: Date): Promise<EvcsRead> {
-  return withModbus(services, row, { ...SESSION, effect: 'things.read', writes: false }, async (link) => ({
-    reading: await readEvcs(link),
-    readAt: now,
-  }));
+export async function loadEvcs(services: Services, row: CatalogConnectionRow, now: Date): Promise<EvcsRead> {
+  const [reading, web] = await Promise.all([
+    withModbus(services, row, { ...SESSION, effect: 'things.read', writes: false }, (link) => readEvcs(link)),
+    readEvcsWeb(services, row.baseUrl),
+  ]);
+  return { reading, web, readAt: now };
 }
 
 const MODE_WORDS: Readonly<Record<string, string>> = {
@@ -112,6 +153,241 @@ export function evcsNotices(r: EvcsReading): KindNotice[] {
       ignore: { lifts: 'fixed', words: 'Until it’s healthy again.' },
       episode: String(r.status),
       ...(title.length > 40 ? { badge: 'A fault at the station' } : {}),
+    },
+  ];
+}
+
+/** When the station last started, from how long it has run (null: it didn't say). */
+export function evcsBootAt(web: EvcsWeb | null | undefined, readAt: Date): Date | null {
+  return web?.uptimeS == null ? null : new Date(readAt.getTime() - web.uptimeS * 1000);
+}
+
+/**
+ * What its web page tells (VIC-20): firmware ready to install, a weak Wi-Fi signal, a restart in the last day. Each
+ * check starts off. None while it updates: it restarts and its signal drops as part of that.
+ */
+export function evcsWebNotices(
+  r: Pick<EvcsReading, 'firmware'>,
+  web: EvcsWeb | null | undefined,
+  ctx: { readAt: Date; now: Date; timeZone: string; pageUrl: string | null },
+): KindNotice[] {
+  if (!web || web.updating) return [];
+  const out: KindNotice[] = [];
+  if (web.available)
+    out.push({
+      id: 'firmware',
+      tone: 'info',
+      icon: 'update',
+      title: clip(`Firmware ${web.available} is ready for the charging station`, 120),
+      detail: clip(
+        `It runs ${web.firmware ?? r.firmware}. To install it, open the station’s page, sign in and press Update. It doesn’t charge while it updates.`,
+        200,
+      ),
+      ...(ctx.pageUrl ? { link: { kind: 'url' as const, label: 'Open its page', url: ctx.pageUrl } } : {}),
+      nature: 'fyi',
+      check: 'victron_evcs.firmware',
+      ignore: { lifts: 'newer', words: 'Until there’s newer firmware.' },
+      episode: web.available,
+      badge: 'Firmware update ready',
+    });
+  if (web.wifiDbm !== null && web.wifiDbm <= WEAK_WIFI_DBM)
+    out.push({
+      id: 'wifi',
+      tone: 'info',
+      icon: 'network',
+      title: 'The charging station’s Wi-Fi signal is weak',
+      detail: `Its signal is ${web.wifiDbm} dBm. A weak signal can make it stop answering: move the access point closer or connect it with a cable.`,
+      nature: 'fyi',
+      check: 'victron_evcs.wifi',
+      ignore: { lifts: 'fixed', words: 'Until the signal is better.' },
+      confirm: 2,
+      badge: 'Weak Wi-Fi signal',
+    });
+  const boot = evcsBootAt(web, ctx.readAt);
+  if (boot && ctx.now.getTime() - boot.getTime() < RESTART_SHOWN_MS)
+    out.push({
+      id: 'restart',
+      tone: 'info',
+      icon: 'power',
+      title: 'The charging station started again',
+      detail: `Running again since ${clock(boot, ctx.timeZone)} on ${dayMonth(boot, ctx.timeZone)}. A power cut, an update or a hang can cause it; if it keeps happening, check its power and Wi-Fi.`,
+      nature: 'fyi',
+      check: 'victron_evcs.restart',
+      ignore: { lifts: 'newer', words: 'Until it restarts again.' },
+      // The start is worked out from the uptime, so it moves by a few seconds from read to read.
+      episode: new Date(Math.round(boot.getTime() / 600_000) * 600_000).toISOString(),
+    });
+  return out;
+}
+
+/** The signal in a word: what people call good, fair or weak. */
+export function wifiWord(dbm: number): string {
+  if (dbm > -67) return 'Good';
+  if (dbm > WEAK_WIFI_DBM) return 'Fair';
+  return 'Weak';
+}
+
+/** The station itself: its firmware, Wi-Fi, how long it has run and its serial. */
+export function stationPanel(read: EvcsRead, now: Date, timeZone: string): ThingPagePanel {
+  const r = read.reading;
+  const web = read.web;
+  const boot = evcsBootAt(web, read.readAt);
+  const firmware = web?.updating
+    ? `${r.firmware} · Updating now`
+    : web?.available
+      ? `${r.firmware} · ${web.available} is ready`
+      : r.firmware;
+  return {
+    kind: 'facts',
+    id: 'station',
+    place: 'side',
+    title: 'The station',
+    items: [
+      ...(r.model ? [{ label: 'Model', value: clip(r.model, 200) }] : []),
+      { label: 'Firmware', value: clip(firmware, 200) },
+      ...(web?.wifiDbm != null
+        ? [{ label: 'Wi-Fi', value: `${wifiWord(web.wifiDbm)} · ${web.wifiDbm} dBm` }]
+        : []),
+      ...(boot ? [{ label: 'Running since', value: clip(when(boot, now, timeZone), 200) }] : []),
+      // Its page didn't answer (port 80 not allowed, or an older firmware): firmware ready and Wi-Fi aren't known.
+      ...(web === null ? [{ label: 'Its web page', value: 'Not answering' }] : []),
+      ...(r.serial ? [{ label: 'Serial', value: clip(r.serial, 200), mono: true }] : []),
+    ],
+  };
+}
+
+/** The charging power and the Wi-Fi signal over the page's range, from the health pass's points. */
+export function evcsCharts(
+  points: ReadonlyMap<string, RawPoint[]>,
+  range: PageRange,
+  now: Date,
+): ChartPanel[] {
+  const out: ChartPanel[] = [];
+  const power = onRange([points.get(EVCS_POINTS.power) ?? []], range, now);
+  const watts0 = power.values[0] ?? [];
+  if (drawable(watts0)) {
+    const last = lastValue(watts0);
+    out.push({
+      kind: 'chart',
+      id: 'power',
+      place: 'main',
+      title: 'Charging power',
+      timestamps: power.timestamps,
+      series: [
+        {
+          key: 'power',
+          label: 'Power',
+          unit: 'W',
+          values: watts0,
+          color: 'orange',
+          fill: true,
+          ...(last !== null ? { latest: watts(last) } : {}),
+        },
+      ],
+      axis: { min: 0, unit: 'W' },
+    });
+  }
+  const wifi = onRange([points.get(EVCS_POINTS.wifi) ?? []], range, now);
+  const dbm = wifi.values[0] ?? [];
+  if (drawable(dbm)) {
+    const last = lastValue(dbm);
+    const rounded = last === null ? null : Math.round(last);
+    out.push({
+      kind: 'chart',
+      id: 'wifi',
+      place: 'main',
+      title: 'Wi-Fi signal',
+      meta: 'Higher is better; below −80 dBm it drops out',
+      timestamps: wifi.timestamps,
+      series: [
+        {
+          key: 'wifi',
+          label: 'Signal',
+          unit: 'dBm',
+          values: dbm,
+          color: 'blue',
+          ...(rounded !== null ? { latest: `${rounded} dBm` } : {}),
+        },
+      ],
+      ...(rounded !== null ? { figure: { value: `${rounded} dBm`, rest: wifiWord(rounded) } } : {}),
+      line: { value: WEAK_WIFI_DBM, label: 'Weak' },
+      axis: { unit: 'dBm' },
+    });
+  }
+  return out;
+}
+
+/** When a session started, as a person reads it: “Today 17:05”, “8 Dec, 17:05”. */
+function startedWords(at: Date, now: Date, timeZone: string): string {
+  const w = when(at, now, timeZone);
+  return /^\d/.test(w) ? `${w}, ${clock(at, timeZone)}` : w;
+}
+
+/** The charging time, short: “2 h 10 min”, “45 min”. */
+export function chargedFor(s: number): string {
+  const min = Math.round(s / 60);
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  const rest = min % 60;
+  return rest ? `${h} h ${rest} min` : `${h} h`;
+}
+
+/** The kWh per month over the last year and the last sessions (VIC-20); none until a session was seen. */
+export function sessionPanels(
+  sessions: readonly StoredSession[],
+  now: Date,
+  timeZone: string,
+): ThingPagePanel[] {
+  // A session the station counted nothing in (a car plugged in and out) isn't one to list.
+  const real = sessions.filter((s) => s.energyKwh >= 0.01);
+  if (!real.length) return [];
+  const months = sessionMonths(real, now, timeZone);
+  const thisMonth = months[months.length - 1];
+  const rows: ThingPageRow[] = real.slice(0, 20).map((s) => ({
+    id: s.startedAt.toISOString(),
+    cells: {
+      started: { text: clip(startedWords(s.startedAt, now, timeZone), 200) },
+      charged: { text: chargedFor(s.chargingS) },
+      energy: { text: kwh(s.energyKwh) },
+      state: s.endedAt ? { text: 'Done', dot: 'off' } : { text: 'Going on', dot: 'ok' },
+    },
+  }));
+  return [
+    {
+      kind: 'chart',
+      id: 'months',
+      place: 'main',
+      title: 'Charged per month',
+      meta: 'From the sessions Whombat saw',
+      timestamps: months.map((m) => m.at.toISOString()),
+      labels: months.map((m) => m.label),
+      style: 'bars',
+      series: [
+        { key: 'kwh', label: 'Energy', unit: 'kWh', values: months.map((m) => m.kwh), color: 'green' },
+      ],
+      ...(thisMonth
+        ? {
+            figure: {
+              value: kwh(thisMonth.kwh),
+              rest: `this month · ${plural(thisMonth.sessions, 'session')}`,
+            },
+          }
+        : {}),
+      axis: { min: 0, unit: 'kWh' },
+    },
+    {
+      kind: 'table',
+      id: 'sessions',
+      place: 'main',
+      title: 'Charging sessions',
+      meta: real.length > 20 ? 'The last 20' : plural(real.length, 'session'),
+      columns: [
+        { key: 'started', label: 'Started' },
+        { key: 'charged', label: 'Charged for', numeric: true },
+        { key: 'energy', label: 'Energy', numeric: true },
+        { key: 'state', label: 'State' },
+      ],
+      rows,
     },
   ];
 }
@@ -205,9 +481,28 @@ export function evcsControls(r: EvcsReading, buttons: ButtonCtx): ThingControl[]
   }));
 }
 
-export function evcsView(read: EvcsRead, buttons: ButtonCtx): KindView {
+/** What a view needs besides the read: the reader's clock and zone, the charts over the range and the sessions. */
+export interface EvcsViewCtx {
+  now: Date;
+  timeZone: string;
+  charts?: ChartPanel[];
+  sessions?: readonly StoredSession[];
+  pageUrl?: string | null;
+}
+
+export function evcsView(read: EvcsRead, buttons: ButtonCtx, ctx?: EvcsViewCtx): KindView {
   const r = read.reading;
-  const notices = evcsNotices(r);
+  const notices = [
+    ...evcsNotices(r),
+    ...(ctx
+      ? evcsWebNotices(r, read.web, {
+          readAt: read.readAt,
+          now: ctx.now,
+          timeZone: ctx.timeZone,
+          pageUrl: ctx.pageUrl ?? null,
+        })
+      : []),
+  ];
   const name = r.name || r.model || 'Charging station';
   return {
     ...slotPanels({
@@ -245,12 +540,22 @@ export function evcsView(read: EvcsRead, buttons: ButtonCtx): KindView {
           }),
         ],
       }),
+      more: ctx
+        ? [
+            ...(ctx.charts ?? []),
+            ...sessionPanels(ctx.sessions ?? [], ctx.now, ctx.timeZone),
+            stationPanel(read, ctx.now, ctx.timeZone),
+          ]
+        : [],
     }),
     notices,
     tabs: [],
     facts: [
       ...(r.model ? [line(`${clip(r.model, 40)} **${clip(r.firmware, 20)}**`)] : []),
       line(`**${clip(r.statusText, 60)}**`),
+      ...(read.web?.available && !read.web.updating
+        ? [line(`Firmware ${clip(read.web.available, 20)} is ready`)]
+        : []),
     ],
     // Its state is the badge, a fault too: with the fault check off the page doesn't say “Running fine” over it.
     status: { status: 'ok' as const, badge: clip(r.statusText, 40) },
@@ -416,21 +721,49 @@ export function describeEvcs(input: KindActionInput): KindActionWords | null {
 const problemText = (err: unknown) =>
   err instanceof VictronError ? err.message : 'Whombat couldn’t reach the charging station just now.';
 
+const POINT_KEYS = Object.values(EVCS_POINTS);
+
+/** The station's firmware for the change log, by the name people know it by. */
+export function evcsTracked(r: EvcsReading) {
+  return { firmware: { [clip(r.name || r.model || 'Charging station', 160)]: r.firmware } };
+}
+
 export const EVCS_KIND: KindModule = {
   checks: EVCS_CHECKS,
   asksFirst: 'every change asks first',
   actions: { [SET]: evcsSet },
   describe: async (_ctx, action, input) => (action === SET ? describeEvcs(input) : null),
   prefetch: (services, row, now) => latestRead(services, keyOf(row), row, () => loadEvcs(services, row, now)),
-  page: async ({ services, row, now }) => {
-    const read = await latestRead(services, keyOf(row), row, () => loadEvcs(services, row, now), {
-      ttlMs: PAGE_TTL_MS,
-    });
-    if (!read.ok) return { ...evcsUnavailableView(problemText(read.error)), refreshing: read.refreshing };
-    return { ...evcsView(read.value, { row }), refreshing: read.refreshing };
+  page: async ({ services, row, now, range, timeZone }) => {
+    const [read, points, sessions] = await Promise.all([
+      latestRead(services, keyOf(row), row, () => loadEvcs(services, row, now), { ttlMs: PAGE_TTL_MS }),
+      readPoints(services.db, row.id, POINT_KEYS, now, RANGE_MS[range]).catch(() => null),
+      readEvcsSessions(services.db, row.id, new Date(now.getTime() - SESSIONS_SHOWN_MS)).catch(() => []),
+    ]);
+    const pageUrl = evcsPageUrl(row.baseUrl);
+    const open = pageUrl ? { open: { label: 'Open its page', url: pageUrl } } : {};
+    if (!read.ok)
+      return { ...evcsUnavailableView(problemText(read.error)), refreshing: read.refreshing, ...open };
+    return {
+      ...evcsView(
+        read.value,
+        { row },
+        {
+          now,
+          timeZone,
+          charts: points ? evcsCharts(points, range, now) : [],
+          sessions,
+          pageUrl,
+        },
+      ),
+      refreshing: read.refreshing,
+      ...open,
+    };
   },
-  seen: async (services, row, now) => {
-    const { reading: r } = await cachedRead(services, keyOf(row), row, () => loadEvcs(services, row, now));
+  seen: async (services, row, now, timeZone) => {
+    const read = await cachedRead(services, keyOf(row), row, () => loadEvcs(services, row, now));
+    const r = read.reading;
+    const web = read.web ?? null;
     return {
       glance: {
         facts: [
@@ -440,8 +773,20 @@ export const EVCS_KIND: KindModule = {
         ],
         line: clip(r.statusText, 120),
       },
-      points: { ev_w: r.power, session_kwh: r.sessionEnergy },
-      notices: evcsNotices(r),
+      points: {
+        [EVCS_POINTS.power]: r.power,
+        [EVCS_POINTS.session]: r.sessionEnergy,
+        // Only while it says one: a gap, not a line at 0, when its page didn't answer.
+        ...(web?.wifiDbm != null ? { [EVCS_POINTS.wifi]: web.wifiDbm } : {}),
+      },
+      notices: [
+        ...evcsNotices(r),
+        ...evcsWebNotices(r, web, { readAt: read.readAt, now, timeZone, pageUrl: evcsPageUrl(row.baseUrl) }),
+      ],
+      // Its page didn't answer: what it said before stands, and an Ignore of those lines doesn't end.
+      ...(web ? {} : { skipped: WEB_CHECKS }),
+      tracked: evcsTracked(r),
+      keep: (tx) => keepEvcsSession(tx, row.id, r, read.readAt),
     };
   },
   unanswered: async () => 'Check that the charging station is on and its Modbus TCP server is turned on.',

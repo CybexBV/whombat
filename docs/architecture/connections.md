@@ -199,7 +199,10 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   write's own answer makes the Undo from what the GX showed before and after (`CallOutput.change`), which runs only on
   the same GX while the change is still there. External control is never set, and relay 1 is left to the GX (Modbus
   doesn't say what it does).
-  One Modbus session per GX at a time ([victron.md](../decisions/victron.md)).
+  One Modbus session per GX at a time. The station's connection also reads its own web page without a sign-in
+  (`victron/evcs-web.ts`: firmware ready to install, Wi-Fi, uptime), and the health pass keeps its sessions in
+  `evcs_sessions` through the kind's `KindSeen.keep` (`victron/evcs-sessions.ts`); it never installs or restarts
+  ([victron.md](../decisions/victron.md)).
 - **PlayStation 5** (`connections/adapters/ps5.ts`, `things/kinds/ps5.ts`): the catalog connection reads Payload Manager
   and optional ShadowMountPlus on the same console through the connection's destination policy. Adding it and checking
   it again use Payload Manager's `GET /list_payloads` without a credential or an MCP server. One Sony discovery search

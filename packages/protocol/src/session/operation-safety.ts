@@ -140,6 +140,7 @@ const TABLE = {
   'messages.react': RECEIPT,
   'messages.more': RECEIPT,
   'messages.ignore': RECEIPT,
+  'messages.decideHomeBoxDraft': DESTRUCTIVE,
   'messages.edit': RECEIPT,
   'messages.delete': DESTRUCTIVE,
   'messages.pin': RECEIPT,

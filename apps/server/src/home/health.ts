@@ -311,6 +311,8 @@ export async function checkConnectionHealth(
   let tracked: TrackedFacts | undefined;
   // Where the service's own backups keep its data, when its kind read it this pass (What's protected).
   let protection: StoredProtection | undefined;
+  // What the kind keeps of this read besides its points (a charging station's sessions).
+  let keep: KindSeen['keep'];
   const answered = (outcome: 'offline' | 'error') =>
     genericNotices(
       {
@@ -402,6 +404,7 @@ export async function checkConnectionHealth(
       } else {
         Object.assign(points, seen?.points ?? {});
         protection = seen?.protection;
+        keep = seen?.keep;
         glance = {
           status: 'ok',
           ...(seen?.glance.line ? { line: seen.glance.line } : {}),
@@ -547,6 +550,7 @@ export async function checkConnectionHealth(
           ),
         );
     await recordPoints(session.tx, row.id, now, { ...points, [UP_KEY]: up });
+    if (keep) await keep(session.tx);
     await writePass(session.tx, burrowId, thing, result);
     if (!changed) return;
     publishHomeChanged(session, audience ?? (await homeAudience(session, row.burrowId)), ['things', 'watch']);

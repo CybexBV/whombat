@@ -12,6 +12,7 @@ import { HostPower } from '../desk/power';
 import type { DeskService } from '../desk/service';
 import { type DropTimings, FeedbackDropService } from '../feedback/drop/index';
 import { createOwnAddressLinkConnector } from '../home-box/own-link';
+import { setHomeBoxFor } from '../home-box/ref';
 import { HomeBoxService, type HomeBoxServiceOptions } from '../home-box/service';
 import { onLocaleChange } from '../i18n/locale';
 import type { Services } from '../services';
@@ -265,6 +266,7 @@ export class ManagedRuntime {
       ...options.homeBox,
     });
     this.dispatcher.homeBox = this.homeBox;
+    setHomeBoxFor(services, this.homeBox);
     this.events = new SessionEventLog(services, {
       maxAgeMs: options.events?.maxAgeMs ?? config.WHOMBAT_SESSION_EVENTS_MAX_AGE_HOURS * 3600_000,
       maxCount: options.events?.maxCount ?? config.WHOMBAT_SESSION_EVENTS_MAX_COUNT,

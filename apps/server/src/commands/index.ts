@@ -26,6 +26,7 @@ import { GUIDE_ASK_COMMANDS } from '../guides/ask';
 import { GUIDE_COMMANDS } from '../guides/commands';
 import { HELPDESK_COMMANDS } from '../helpdesk-triggers/commands';
 import { ONE_WHOMBAT_COMMANDS } from '../home/commands';
+import { HOMEBOX_DRAFT_COMMANDS } from '../home-box/drafts';
 import { HOSTS_COMMANDS } from '../hosts/commands';
 import { FIND_MY_COMMANDS } from '../hosts/findmy-places';
 import { FIND_MY_TIMELINE_COMMANDS } from '../hosts/findmy-timeline';
@@ -176,6 +177,8 @@ export const COMMANDS: CommandDef[] = [
   // Supervised automations — bp-automations.md.
   ...AUTOMATION_COMMANDS,
   ...PLAN_COMMANDS,
+  // Whombat Home rule and scene draft cards (docs/decisions/home.md HOM-108).
+  ...HOMEBOX_DRAFT_COMMANDS,
   // Backup files (docs/decisions/backup-file.md): the person's only.
   ...BACKUP_COMMANDS,
   automationStep,
