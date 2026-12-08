@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 8 December 2026
 
+- When a coding job stops with a plan for your go-ahead, the assistant asks with concrete one-tap choices (like
+  implementing everything with its suggestions) that stay pinned above the reply box instead of disappearing.
 - An automation started by a new help desk ticket or an email now hands the ticket or the email to its agent, also when
   its instructions don’t mention it.
 - An automation that checks something often can be quiet: its runs show in your Chat only when the assistant has
