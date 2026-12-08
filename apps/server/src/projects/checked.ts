@@ -79,7 +79,7 @@ export const stageChecked = defineCommand({
           ...found,
           state: 'running',
           approvedCommit: null,
-          handoffs: { ...found.handoffs, ready: null, landTold: null },
+          handoffs: { ...found.handoffs, ready: null, landTold: null, landingChecks: null },
         }
       : found;
     const numbers = {
@@ -103,9 +103,33 @@ export const stageChecked = defineCommand({
         ...numbers,
         [stageKey(input.stage, 'Checked')]: commit,
         [stageKey(input.stage, 'Provisional')]: input.provisional ? commit : null,
+        ...(gate ? { landingChecks: null } : {}),
       },
     });
     return { next: 'passed' };
+  },
+});
+
+/**
+ * The read before an order to land waits on a check that started since (or on GitHub's answer): kept, so the step shows
+ * its checks running and the six-hour stall sends it back to its builder, rather than waiting at the gate for ever.
+ */
+export const landingChecksWait = defineCommand({
+  name: 'project.landing_checks_wait',
+  schema: z.object({ projectId: Id, stepId: Id, stage: Stage, commit: Commit }),
+  async apply(tx, ctx, input): Promise<{ noted: boolean }> {
+    asWhombat(ctx);
+    const project = await lockProject(tx, ctx, input.projectId);
+    const m = milestoneOf(project, input.stepId);
+    const commit = input.commit.toLowerCase();
+    if (
+      project.state !== 'running' ||
+      !beforeLanding(m, input.stage, commit) ||
+      m.handoffs.landingChecks === commit
+    )
+      return { noted: false };
+    await saveOne(tx, ctx, project, { ...m, handoffs: { ...m.handoffs, landingChecks: commit } });
+    return { noted: true };
   },
 });
 
@@ -149,7 +173,8 @@ export const checksRerun = defineCommand({
 
 /**
  * GitHub refused to run checks Whombat asked for once more: kept on their ask, so they count as refused (the builder is
- * told so once a review under way gave its verdict) rather than as waiting for a run that never comes.
+ * told so once a review under way gave its verdict) rather than as waiting for a run that never comes. When GitHub
+ * didn't answer the ask (`forget`), the ask is forgotten instead, so the next pass asks again.
  */
 export const checksRefused = defineCommand({
   name: 'project.checks_refused',
@@ -159,6 +184,7 @@ export const checksRefused = defineCommand({
     stage: Stage,
     commit: Commit,
     names: z.array(z.string().min(1).max(500)).min(1).max(100),
+    forget: z.boolean().optional(),
   }),
   async apply(tx, ctx, input): Promise<{ noted: boolean }> {
     asWhombat(ctx);
@@ -171,7 +197,9 @@ export const checksRefused = defineCommand({
     const kept = rerunsOf(m, input.stage, commit);
     const names = input.names.filter((n) => kept[n] && !kept[n].refused);
     if (!names.length) return { noted: false };
-    const runs = { ...kept, ...Object.fromEntries(names.map((n) => [n, { ...kept[n], refused: true }])) };
+    const runs = input.forget
+      ? Object.fromEntries(Object.entries(kept).filter(([n]) => !names.includes(n)))
+      : { ...kept, ...Object.fromEntries(names.map((n) => [n, { ...kept[n], refused: true }])) };
     await saveOne(tx, ctx, project, {
       ...m,
       handoffs: {

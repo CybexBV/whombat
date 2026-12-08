@@ -95,12 +95,16 @@ function github(
   return adapter && repo ? { adapter, repo } : null;
 }
 
-/** The gate: reads the branch's files and lets the record decide; tells the lead to land when it may. */
+/**
+ * The gate: reads the branch's files and lets the record decide; tells the lead to land when it may and `holds` (the
+ * checks read again) lets the order go out. The gate's reads take a moment: a check that started meanwhile counts too.
+ */
 export async function runGate(
   services: Services,
   connection: CatalogConnectionRow,
   project: ProjectRow,
   m: ProjectMilestone,
+  holds: (project: ProjectRow, m: ProjectMilestone) => Promise<boolean>,
 ): Promise<void> {
   const gh = github(services, project, m);
   const commit = m.handoffs.ready;
@@ -127,7 +131,10 @@ export async function runGate(
       projectCommit(project),
     );
   });
-  if (decided.status === 'ok' && decided.result.next === 'land')
+  if (decided.status !== 'ok' || decided.result.next !== 'land') return;
+  const now = await loadProject(services.db, project.burrowId, project.id);
+  const landing = now && milestoneOf(now, m.stepId);
+  if (now && landing && (await holds(now, landing)))
     await tellLand(services, connection, project, m.stepId, commit.toLowerCase());
 }
 

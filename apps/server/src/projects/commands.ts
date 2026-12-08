@@ -42,6 +42,7 @@ import {
   DAY_CAPS,
   dayOf,
   hardTriesOf,
+  landingWaitsOnChecks,
   MAX_TRIES,
   milestoneOf,
   milestoneRepo,
@@ -164,6 +165,11 @@ export const launchSent = defineCommand({
     // Projects switched off is the pause of them all.
     if (project.state === 'paused' || isEnded(project) || !projectsOn(ctx.burrow))
       return { status: 'paused', requestId };
+    // A step waiting its turn on its repository starts nothing, a launch sent before it went on again included: that
+    // goes out again once its turn came.
+    const m = milestoneOf(project, input.milestoneId);
+    if (m && AT_WORK.includes(m.state) && typeof m.handoffs.waitingForProject === 'string')
+      return { status: 'paused', requestId };
     if (!project.connectionId) throw conflict('This project has no T3 Code connection.');
     const [connection] = await tx
       .select({ status: catalogConnections.status, credentialVersion: catalogConnections.credentialVersion })
@@ -185,7 +191,6 @@ export const launchSent = defineCommand({
     }
     // A new launch only for a milestone at work of a running, approved project: a pass that read the project before
     // the person withdrew it starts nothing after. A redraft waiting for Go ahead doesn't stop the milestone at work.
-    const m = milestoneOf(project, input.milestoneId);
     if (project.state !== 'running' || !workGoesOn(project, m) || m?.state !== 'running')
       return { status: 'paused', requestId };
     if (input.kind === 'lead') {
@@ -603,9 +608,17 @@ export const stageStalled = defineCommand({
     const m = milestoneOf(project, input.stepId);
     if (!m || project.state !== 'running' || m.handoffs.eventAt !== input.since)
       return { next: 'seen', stop: [] };
-    if (m.state !== 'running' && m.state !== 'landing') return { next: 'seen', stop: [] };
+    // At the gate or before its order to land, a pass the half hour gave that is read again waits on the checks too.
+    const beforeLanding = landingWaitsOnChecks(m);
+    if (m.state !== 'running' && m.state !== 'landing' && !beforeLanding) return { next: 'seen', stop: [] };
     // A pass the half hour gave that is read again waits on the checks: one still running six hours on counts.
-    const waits = m.state !== 'running' ? 'work' : checksReadAgain(m) ? 'checks' : stageWaits(m);
+    const waits = beforeLanding
+      ? 'checks'
+      : m.state !== 'running'
+        ? 'work'
+        : checksReadAgain(m)
+          ? 'checks'
+          : stageWaits(m);
     if (waits === 'passed') return { next: 'seen', stop: [] };
     const leads = await liveLaunches(tx, project.id, m.stepId, 'lead');
     const reviews = await liveLaunches(tx, project.id, m.stepId, 'review');
@@ -643,13 +656,22 @@ export const stageStalled = defineCommand({
     }
     if (waits === 'review')
       return { next: await reviewAgain(tx, ctx, project, counted, true), stop: reviews };
+    // Back to its builder from the gate or an order not sent yet, keeping its review, as a red check would.
+    const toFix: ProjectMilestone = beforeLanding
+      ? {
+          ...counted,
+          state: 'running',
+          approvedCommit: null,
+          handoffs: { ...counted.handoffs, ready: null, landTold: null, landingChecks: null },
+        }
+      : counted;
     if (waits === 'checks')
       return {
         next: await failStage(
           tx,
           ctx,
           project,
-          counted,
+          toFix,
           'ci',
           'The repository’s checks didn’t finish within six hours.',
         ),

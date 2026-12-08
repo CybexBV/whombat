@@ -291,8 +291,12 @@ export const projectShots = pgTable(
     burrowId: text('burrow_id')
       .notNull()
       .references(() => burrows.id, { onDelete: 'cascade' }),
+    /**
+     * The screen's name; a stage after the milestone's first keeps its screens under its own name for them
+     * (`screenKey` in projects/shots.ts), so each stage has its own screens under this key.
+     */
     view: text('view').notNull(),
-    /** The stage that sent it (a design's mockups, a frontend's screens): each stage has its own screens. */
+    /** The stage that sent it (a design's mockups, a frontend's screens). */
     stage: text('stage').$type<ProjectStage>().notNull(),
     /** Its place among the milestone's screens: the order they first came in. */
     position: integer('position').notNull(),
@@ -310,7 +314,7 @@ export const projectShots = pgTable(
     updatedAt: ts('updated_at').notNull(),
   },
   (t) => [
-    primaryKey({ name: 'project_shots_pk', columns: [t.projectId, t.milestoneId, t.stage, t.view] }),
+    primaryKey({ name: 'project_shots_pk', columns: [t.projectId, t.milestoneId, t.view] }),
     index('project_shots_project_idx').on(t.projectId),
   ],
 );

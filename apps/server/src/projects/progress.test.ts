@@ -247,6 +247,16 @@ describe('a project’s progress', () => {
     expect(shown?.stateLabel).toBe('Backend · Checks running');
     // A pass that stands is the moment before it moves on.
     expect(phaseOf(ms('b', { state: 'running', stage: 'backend', handoffs: passed }))).toBe('building');
+    // Read again before its order to land, a check that started since holds it as its checks, not the gate or landing.
+    const gate = ms('c', {
+      state: 'gate',
+      stage: 'backend',
+      handoffs: { ...passed, backendProvisional: c, ready: c, landingChecks: c },
+    });
+    expect(phaseOf(gate)).toBe('checks');
+    const landing = { ...gate, state: 'landing' as const, approvedCommit: c };
+    expect(phaseOf(landing)).toBe('checks');
+    expect(phaseOf({ ...landing, handoffs: { ...landing.handoffs, landTold: c } })).toBe('landing');
   });
 
   it('shows a step at work that waits its turn on its repository', () => {
