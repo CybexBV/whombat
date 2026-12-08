@@ -53,6 +53,7 @@ import {
 } from '../workspace';
 import { CONTINUE_STEP, requestStepApproval } from './approval';
 import { triggerFileCopies } from './post-message';
+import { removeQuietRequest } from './quiet';
 import { block, updateStep } from './state';
 import { placeFor } from './thread';
 import type { StepExecution } from './types';
@@ -92,6 +93,10 @@ export async function executeDispatchAgent({
   step,
 }: StepExecution<'dispatch_agent'>): Promise<void> {
   const tx = ctx.tx;
+  // A quiet step tried again: an earlier attempt's request with nothing after it goes first, so no empty thread stays
+  // behind and this attempt's request starts its own, settled, instead of opening that one (quiet-runs.md).
+  const tried = step.quiet ? steps.find((s) => s.idx === idx) : undefined;
+  if (tried?.promptMessageId) await removeQuietRequest(ctx, run, tried);
   const place = await placeFor(ctx, run, step);
   // The agent runs every step for the automation's person (one-agent.md OA-15).
   const agent = await automationAgent(tx, run.burrowId);
@@ -234,8 +239,9 @@ export async function executeDispatchAgent({
     mentions: [agent.id],
     dispatch: false,
     outsidersRun: outsidersRun(run.trigger),
-    // A quiet step's request tells nobody: only what the agent posts is news (docs/decisions/quiet-runs.md).
-    ...(step.quiet ? { notify: false } : {}),
+    // A quiet step's request tells nobody and starts its thread settled, out of Chat's list and badge: only what the
+    // agent posts is news, and its answer opens the thread (docs/decisions/quiet-runs.md).
+    ...(step.quiet ? { notify: false, settled: 'quiet' as const } : {}),
     ...(files.length ? { attachmentIds: files.map((f) => f.id) } : {}),
   });
   if (files.length) await linkAttachments(tx, ctx, posted.id, files);

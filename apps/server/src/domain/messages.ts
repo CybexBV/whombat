@@ -16,6 +16,7 @@ import {
   newId,
   resolveMentions,
   type StoredCard,
+  type ThreadSettledHow,
   topics,
 } from '@whombat/core';
 import { and, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
@@ -79,6 +80,12 @@ export interface PostMessageArgs {
    * checklist's card, which shows in the thread as new without an inbox row or a push (docs/decisions/council.md).
    */
   notify?: boolean;
+  /**
+   * A thread this message starts starts settled, this way: off the room's open list and its badge until a reply opens
+   * it. A quiet automation step's request, which only matters once its agent answers (docs/decisions/quiet-runs.md).
+   * Ignored for a reply.
+   */
+  settled?: ThreadSettledHow;
   /**
    * Notify the people it mentions (default true). A handoff's lane root doesn't: its person owner gets one needs-you
    * row with the brief instead (docs/decisions/archive/delegation.md DG-03).
@@ -251,6 +258,7 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
       ? { subjectKind: args.subject.kind, subjectId: args.subject.id, subjectName: args.subject.name }
       : {}),
     ...(ran ? { ranOn: ran } : {}),
+    ...(args.settled && !rootId ? { settledAt: createdAt, settledHow: args.settled } : {}),
     ...(actor.kind === 'agent' && scope?.agentId === actor.id && scope.dispatchId
       ? { dispatchId: scope.dispatchId }
       : {}),

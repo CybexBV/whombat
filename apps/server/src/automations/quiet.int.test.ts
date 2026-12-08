@@ -8,7 +8,8 @@ import type { AutomationDefinitionInput } from '@whombat/core';
 import { and, eq, inArray } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { listThreads } from '../chats/read';
-import { messages, notifications } from '../db/schema/index';
+import { unreadRootIds } from '../chats/unread';
+import { dispatches, messages, notifications } from '../db/schema/index';
 import { loadMessageRow } from '../read/messages';
 import { IDS, useAutomationWorld } from '../test/automations';
 import { controlAutomationRun, runAutomationNow } from './commands';
@@ -65,13 +66,24 @@ const chatThreadIds = async () =>
     (t) => t.rootId,
   );
 
+/** The open threads of Mara's Chat and those with something new in them: what her list and badge show. */
+const chatNow = async () => ({
+  open: (
+    await listThreads(w.services.db, { id: IDS.mara, burrowId: w.burrowId }, { room: 'chat', state: 'open' })
+  ).threads.map((t) => t.rootId),
+  unread: [...(await unreadRootIds(w.services.db, IDS.mara, IDS.dmDusty))],
+});
+
 describe('a quiet agent step', () => {
   it('leaves no thread and no notification in Chat when its agent answers NO_REPLY, and stays in the run list', async () => {
     const id = await w.publish(checking(true), { name: 'Helpdesk tickets' });
     const { runId, dispatchId, requestId } = await started(id);
     expect(requestId).toBeTruthy();
-    // Its request tells nobody, even while the turn works.
+    // Its request tells nobody, even while the turn works: no Inbox row, no open thread, no badge in Chat.
     expect(await inboxRowsAbout([requestId])).toEqual([]);
+    const during = await chatNow();
+    expect(during.open).not.toContain(requestId);
+    expect(during.unread).not.toContain(requestId);
 
     await w.fakeAgentReply(dispatchId, []);
     const run = await finished(runId);
@@ -89,12 +101,16 @@ describe('a quiet agent step', () => {
   it('keeps the thread and tells the person when its agent does post', async () => {
     const id = await w.publish(checking(true), { name: 'Helpdesk tickets, urgent' });
     const { runId, dispatchId, requestId } = await started(id);
+    expect((await chatNow()).open).not.toContain(requestId);
     await w.fakeAgentReply(dispatchId, 'An urgent ticket came in: the shop’s checkout is down.');
     const run = await finished(runId);
     expect(run.status).toBe('succeeded');
     expect(run.steps[0]?.output.quietRemoved).toBeUndefined();
     expect(run.threadRootId).toBe(requestId);
-    expect(await chatThreadIds()).toContain(requestId);
+    // The answer opens the thread in Chat, with something new in it.
+    const after = await chatNow();
+    expect(after.open).toContain(requestId);
+    expect(after.unread).toContain(requestId);
     const [answer] = await w.services.db
       .select()
       .from(messages)
@@ -121,6 +137,50 @@ describe('a quiet agent step', () => {
     const notice = await loadMessageRow(w.services.db, stopped.threadRootId as string);
     expect(notice?.text).toContain('automation-runs');
     expect(await chatThreadIds()).toContain(stopped.threadRootId);
+  });
+});
+
+describe('a quiet agent step tried again', () => {
+  it('leaves nothing in Chat from either attempt when the first was stopped and the second ends with NO_REPLY', async () => {
+    const id = await w.publish(
+      {
+        ...checking(true),
+        steps: [{ ...checking(true).steps[0], retries: 1 } as AutomationDefinitionInput['steps'][number]],
+      },
+      { name: 'Helpdesk tickets, tried again' },
+    );
+    const { runId, dispatchId: firstTurn, requestId: firstRequest } = await started(id);
+    // The first turn is stopped before it said anything, so the step tries again after its pause.
+    await w.services.db
+      .update(dispatches)
+      .set({ state: 'cancelled', cancelReason: 'cancelled', finishedAt: w.now() })
+      .where(eq(dispatches.id, firstTurn));
+    await w.settle();
+    w.advance(10 * 60_000);
+    await w.settle();
+    await w.services.background.settle();
+    const again = await w.run(runId);
+    // Attempts count from 0: this is the second.
+    expect(again.steps[0]?.attempt).toBe(1);
+    expect(again.steps[0]?.state).toBe('waiting');
+    const secondTurn = again.steps[0]?.dispatchId as string;
+    expect(secondTurn).not.toBe(firstTurn);
+    // The first attempt's request, with nothing after it, went before the second asked: that one starts afresh.
+    expect(await loadMessageRow(w.services.db, firstRequest)).toBeUndefined();
+    const secondRequest = again.threadRootId as string;
+    expect(secondRequest).toBeTruthy();
+    expect(secondRequest).not.toBe(firstRequest);
+    // While the second turn works, Chat shows no request.
+    const during = await chatNow();
+    expect(during.open).not.toContain(secondRequest);
+    expect(during.unread).not.toContain(secondRequest);
+
+    await w.fakeAgentReply(secondTurn, []);
+    const run = await finished(runId);
+    expect(run.status).toBe('succeeded');
+    expect(run.threadRootId).toBeNull();
+    expect(await loadMessageRow(w.services.db, secondRequest)).toBeUndefined();
+    expect(await chatThreadIds()).not.toContain(secondRequest);
   });
 });
 
