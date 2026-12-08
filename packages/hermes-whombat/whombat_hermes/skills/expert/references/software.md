@@ -91,8 +91,10 @@ and feedback from the person’s websites.
   and offer to carry on.
 - “Why is my project waiting?” → `project_read`: another project’s step works on the same repository (it takes its
   turn after; a paused one holds it for a day at most), the review is starting, checks still run (one GitHub cancelled
-  or timed out runs once more by itself), or tomorrow’s limit. A required check that never starts holds a step for half
-  an hour at most: the landing checks it, and a check that starts later must still pass before the step goes on.
+  or timed out runs once more by itself, once the rest of its run ended), or tomorrow’s limit. A required check that
+  never starts holds a step for half an hour at most: the landing checks it, and a check that starts later must still
+  pass before the step goes on or lands. When GitHub can’t say for an hour whether the work merges, or its rules can’t
+  be read, the builder is told and looks.
 - “A task on the card says not done” → the lead said so, or said nothing about it; offer to retry it.
 - “A repository is missing” → it isn’t theirs, is archived, or the list hasn’t refreshed: `repos.sync`.
 - “GitHub stopped working” → `github.status`: the sign-in ended; they sign in again in Settings → Connections →

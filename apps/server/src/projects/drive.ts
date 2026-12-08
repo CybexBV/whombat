@@ -601,7 +601,9 @@ async function driveOne(services: Services, start: ProjectRow): Promise<void> {
       if (!workGoesOn(project, m)) continue;
       if (m.state === 'running')
         await driveStage(services, connection, project, m, titles.get(m.stepId) ?? project.title);
-      // A Go ahead asked at the gate on a record from before doesn't hold it: the gate withdraws that ask.
+      // A Go ahead asked at the gate on a record from before doesn't hold it: the gate withdraws that ask. A pass the
+      // half hour gave is read again before every order to land: at the gate, and when T3 Code missed the order and it
+      // goes out again.
       else if (
         m.state === 'gate' &&
         typeof m.handoffs.ready === 'string' &&
@@ -609,7 +611,8 @@ async function driveOne(services: Services, start: ProjectRow): Promise<void> {
         (await checksHoldForLanding(services, project, m))
       )
         await runGate(services, connection, project, m);
-      else if (m.state === 'landing') await followLanding(services, connection, project, m);
+      else if (m.state === 'landing' && (await checksHoldForLanding(services, project, m)))
+        await followLanding(services, connection, project, m);
     }
     project = await reload();
     if (project?.state !== 'running') return;

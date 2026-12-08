@@ -23,7 +23,7 @@ import { readLastAnswer } from '../t3code/answer';
 import { mergeSteps, shownSteps } from '../t3code/handoff';
 import { launchTitle, needsOf, stateArgs, threadStateOf } from '../t3code/threads';
 import { callT3 } from '../things/kinds/business/t3code';
-import { checksRerun, stageChecked } from './checked';
+import { checksRefused, checksRerun, stageChecked } from './checked';
 import {
   launchRefused,
   leadActive,
@@ -38,6 +38,7 @@ import { answerQuestions, launchProjectThread, projectCommit, stillWorking } fro
 import { stageSetup } from './models';
 import {
   checkNumber,
+  handedAtOf,
   hasVerdict,
   loadProject,
   milestoneOf,
@@ -74,6 +75,43 @@ const CONFLICT_RECHECK_MS = 2 * 60_000;
 
 /** Shorter retry while GitHub is still computing `mergeableState` (`unknown`). */
 const CONFLICT_UNKNOWN_MS = 30_000;
+
+/**
+ * How long after a hand-on a check that GitHub stopped before it is left alone: the builder may have started it again
+ * itself (as it is told to), and its new run takes a moment to show.
+ */
+export const RERUN_SHOWS_MS = 5 * 60_000;
+
+/**
+ * Since when a read about a stage's commit kept getting no answer from GitHub (its branch rules, whether its pull request
+ * merges), per server, by repository, commit, hand-on and read; forgotten once GitHub answers. A restart only makes the
+ * wait longer.
+ */
+const unansweredReads = new WeakMap<Services, Map<string, number>>();
+
+function unansweredSince(services: Services, key: string, failing: boolean): number | null {
+  let seen = unansweredReads.get(services);
+  if (!seen) {
+    seen = new Map();
+    unansweredReads.set(services, seen);
+  }
+  if (!failing) {
+    seen.delete(key);
+    return null;
+  }
+  const since = seen.get(key) ?? services.clock().getTime();
+  if (!seen.has(key) && seen.size >= 500) seen.clear();
+  seen.set(key, since);
+  return since;
+}
+
+/** What the builder is told when GitHub kept not answering for an hour after the hand-on. */
+const UNANSWERED = {
+  rules:
+    'Whombat couldn’t read the branch rules on GitHub for an hour, and no checks started on your commit: make sure its pull request is open and its checks run, then hand it on again.',
+  merge:
+    'GitHub couldn’t tell for an hour whether your pull request merges with its base branch: merge the base branch into your branch, push, and hand on the new commit.',
+} as const;
 
 /** Per-server cooldown per `(repo, commit)` so waiting on checks doesn't hammer GitHub every watcher pass. */
 const prMergeCache = new WeakMap<Services, Map<string, { until: number; said: PrMerge }>>();
@@ -600,7 +638,14 @@ async function prMergeOf(
   }
   const key = `${repo.toLowerCase()}@${commit.toLowerCase()}`;
   const hit = cache.get(key);
-  if (!force && hit && now < hit.until && hit.until - now <= CONFLICT_RECHECK_MS) return hit.said;
+  // Forced before a decision, a fresh answer is read; GitHub still working it out is asked again only after a moment.
+  if (
+    hit &&
+    (!force || hit.said.kind === 'unknown') &&
+    now < hit.until &&
+    hit.until - now <= CONFLICT_RECHECK_MS
+  )
+    return hit.said;
   if (cache.size >= 200) {
     for (const [k, t] of cache) if (t.until <= now) cache.delete(k);
     if (cache.size >= 500) cache.clear();
@@ -712,7 +757,9 @@ export function stoppedDetail(lost: readonly LostCheck[]): string {
 /**
  * Checks GitHub's side stopped on a stage's commit (cancelled, timed out, never started) say nothing about the code:
  * each runs once more as soon as it ended, asked once per hand-on of the commit and check, kept on the record so a
- * restart doesn't ask again. Returns the checks that still count against the commit: stopped again, never shown again
+ * restart doesn't ask again. GitHub runs a workflow run's failed jobs again only once none of its jobs still runs, so
+ * the ask waits for that. One that stopped before the latest hand-on is left a few minutes first: the builder may have
+ * started it again itself. Returns the checks that still count against the commit: stopped again, never shown again
  * half an hour after the ask, ones GitHub wouldn't run again, and ones that aren't GitHub Actions checks.
  */
 async function runStoppedAgain(
@@ -723,22 +770,35 @@ async function runStoppedAgain(
   s: ProjectStage,
   commit: string,
   stopped: readonly GhCheckRun[],
+  runs: readonly GhCheckRun[],
 ): Promise<LostCheck[]> {
   const repo = milestoneRepo(project, m) as string;
   const asked = rerunsOf(m, s, commit);
   const now = services.clock().getTime();
+  const handedAt = Date.parse(handedAtOf(m, s) ?? '') || 0;
   const lost: LostCheck[] = [];
   const ask: GhCheckRun[] = [];
   const lose = (r: GhCheckRun, why: LostCheck['why']) =>
     lost.push({ name: r.name, conclusion: r.conclusion ?? 'stopped', why });
+  // The workflow runs that still have a job going.
+  const running = new Set<number>();
+  for (const r of runs) {
+    const run = actionsRunOf(r.url, repo);
+    if (run !== null && !finished(r)) running.add(run);
+  }
   for (const r of stopped) {
     const was = asked[r.name];
     if (!was) {
-      if (actionsRunOf(r.url, repo) === null) lose(r, 'elsewhere');
-      else ask.push(r);
+      const ended = Date.parse(r.completedAt ?? '');
+      if (ended <= handedAt && now - handedAt < RERUN_SHOWS_MS) continue;
+      const run = actionsRunOf(r.url, repo);
+      if (run === null) lose(r, 'elsewhere');
+      else if (!running.has(run)) ask.push(r);
     }
-    // A newer run of it ended the same way, or the old one is still the newest long after asking.
+    // A newer run of it ended the same way, GitHub wouldn't run it again, or the old one is still the newest long after
+    // asking.
     else if (was.id !== r.id) lose(r, 'again');
+    else if (was.refused) lose(r, 'refused');
     else if (now - Date.parse(was.at) >= NO_CHECKS_MS) lose(r, 'no_run');
   }
   if (!ask.length) return lost;
@@ -760,14 +820,25 @@ async function runStoppedAgain(
     const id = actionsRunOf(r.url, repo);
     if (mine.has(r.name) && id !== null) workflows.set(id, [...(workflows.get(id) ?? []), r]);
   }
-  for (const [id, runs] of workflows)
+  const refused: string[] = [];
+  for (const [id, jobs] of workflows)
     await adapter.rerunFailedJobs(repo, id).catch((err: unknown) => {
       services.log.warn(
         { projectId: project.id, err: err instanceof Error ? err.name : 'error' },
         'project: GitHub would not run stopped checks again',
       );
-      for (const r of runs) lose(r, 'refused');
+      for (const r of jobs) {
+        lose(r, 'refused');
+        refused.push(r.name);
+      }
     });
+  // Kept, so a review still under way doesn't turn it into a wait for a run that never comes.
+  if (refused.length)
+    await services.pipeline.commit(
+      checksRefused,
+      { projectId: project.id, stepId: m.stepId, stage: s, commit, names: refused },
+      projectCommit(project),
+    );
   return lost;
 }
 
@@ -814,8 +885,16 @@ async function checks(
     const statuses = await adapter.commitStatuses(repo, commit).catch(() => null);
     if (!all || !statuses) return 'wait';
     const v = checkVerdict(all, statuses);
+    const now = services.clock().getTime();
     const handedAt = Date.parse(String(m.handoffs[stageKey(s, 'At')] ?? '')) || 0;
-    const late = services.clock().getTime() - handedAt >= NO_CHECKS_MS;
+    const late = now - handedAt >= NO_CHECKS_MS;
+    // A read GitHub keeps not answering waits one more half hour after the stage's own; then the builder is told.
+    const gaveUp = { rules: false, merge: false };
+    const answered = (what: keyof typeof gaveUp, failing: boolean) => {
+      const key = `${repo.toLowerCase()}@${commit.toLowerCase()}@${handedAt}#${what}`;
+      const since = unansweredSince(services, key, failing);
+      gaveUp[what] = since !== null && now - Math.max(since, handedAt + NO_CHECKS_MS) >= NO_CHECKS_MS;
+    };
     const ok = async (
       more: { before?: number | null; after?: number | null; base?: string } = {},
       provisional = false,
@@ -833,14 +912,21 @@ async function checks(
       if (stageWaits(m) !== 'review') await noteCheckWaiting(services, project, m, note.slice(0, 200));
       return 'wait';
     };
-    const merge = (force: boolean) => prMergeOf(services, adapter, repo, commit, force);
+    const merge = async (force: boolean) => {
+      const pr = await prMergeOf(services, adapter, repo, commit, force);
+      answered('merge', pr.kind === 'unknown');
+      return pr;
+    };
     const conflict = (pr: Extract<PrMerge, { kind: 'dirty' }>) =>
       failed('conflict', { detail: `PR #${pr.number} has merge conflicts with ${pr.baseRef}` });
-    const requiredChecks = () =>
-      adapter
+    const requiredChecks = async () => {
+      const required = await adapter
         .getRepo(repo)
         .then((r) => adapter.requiredStatusChecks(repo, r.defaultBranch))
         .catch(() => null);
+      answered('rules', required === null);
+      return required;
+    };
     const named = s === 'optimisation' ? m.check : null;
     const namedRun = named ? v.runs.find((r) => r.name === named.name) : undefined;
     const afterOf = (r: GhCheckRun | undefined) =>
@@ -851,7 +937,7 @@ async function checks(
         ...(named ? { after: afterOf(namedRun) ?? null } : {}),
       });
     if (v.stopped.length) {
-      const lost = await runStoppedAgain(services, adapter, project, m, s, commit, v.stopped);
+      const lost = await runStoppedAgain(services, adapter, project, m, s, commit, v.stopped, v.runs);
       // A review still under way isn't thrown away for it: the stage fails once its verdict is in.
       if (lost.length && stageWaits(m) !== 'review')
         return failed('stopped', { detail: stoppedDetail(lost) });
@@ -861,7 +947,9 @@ async function checks(
         [
           ...(v.pending.length ? [`Waiting for checks still running: ${v.pending.join(', ')}`] : []),
           ...(v.stopped.length
-            ? [`Running again the checks GitHub stopped: ${v.stopped.map((r) => r.name).join(', ')}`]
+            ? [
+                `Waiting for the checks GitHub stopped to run again: ${v.stopped.map((r) => r.name).join(', ')}`,
+              ]
             : []),
         ].join('; '),
       );
@@ -879,6 +967,7 @@ async function checks(
       const pr = await merge(late);
       if (pr.kind === 'dirty') return conflict(pr);
       if (late && pr.kind !== 'unknown') return ok(more, true);
+      if (gaveUp.merge) return failed('ci', { detail: UNANSWERED.merge, ...more });
       return waiting(
         late
           ? `Waiting for GitHub to say whether the pull request can merge (${others})`
@@ -892,6 +981,7 @@ async function checks(
       if (!namedRun) {
         const pr = await merge(late);
         if (pr.kind === 'dirty') return conflict(pr);
+        if (gaveUp.merge) return failed('ci', { detail: UNANSWERED.merge });
         return late && pr.kind !== 'unknown' ? failed('no_check', { detail: named.name }) : 'wait';
       }
       const after = afterOf(namedRun) ?? null;
@@ -927,6 +1017,8 @@ async function checks(
     if (pr.kind === 'dirty') return conflict(pr);
     if (!late) return waiting('Waiting for the repository’s checks to start');
     const required = await requiredChecks();
+    if (!required && gaveUp.rules) return failed('ci', { detail: UNANSWERED.rules });
+    if (pr.kind === 'unknown' && gaveUp.merge) return failed('ci', { detail: UNANSWERED.merge });
     if (!required || pr.kind === 'unknown')
       return waiting('Waiting to read the repository’s required checks and pull request from GitHub');
     if (!required.length) return ok({}, true);
@@ -941,9 +1033,9 @@ async function checks(
 }
 
 /**
- * Before the order to land: when the last stage's checks passed only on the half hour, they are read once more, so a
- * check that started since must pass (still running: it waits; red: the stage goes back to its builder). True when it
- * may go on to land.
+ * Before every order to land, the first at the gate and one sent again because T3 Code missed it: when the last stage's
+ * checks passed only on the half hour, they are read once more, so a check that started since must pass (still
+ * running: it waits; red: the stage goes back to its builder). True when the order may go out, and once it went out.
  */
 export async function checksHoldForLanding(
   services: Services,
@@ -951,8 +1043,13 @@ export async function checksHoldForLanding(
   m: ProjectMilestone,
 ): Promise<boolean> {
   const s = m.stage;
-  const commit = m.handoffs.ready;
-  if (m.state !== 'gate' || !s || typeof commit !== 'string' || !needsChecks(s)) return true;
+  const commit =
+    m.state === 'gate'
+      ? m.handoffs.ready
+      : m.state === 'landing' && m.handoffs.landTold !== m.approvedCommit
+        ? m.approvedCommit
+        : null;
+  if (!s || typeof commit !== 'string' || !needsChecks(s)) return true;
   if (!provisionalPass(m, s, commit)) return true;
   return (await checks(services, project, m, s, commit)) === 'passed';
 }

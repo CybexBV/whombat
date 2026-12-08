@@ -26,9 +26,19 @@ export function current(
   );
 }
 
-/** Whether a result is for the last stage's commit waiting at the gate, read once more before it may land. */
-function atGate(m: ProjectMilestone | null, stage: ProjectStage, commit: string): m is ProjectMilestone {
-  return m?.state === 'gate' && m.stage === stage && m.handoffs.ready === commit.toLowerCase();
+/**
+ * Whether a result is for the last stage's commit waiting to land and not told to yet: at the gate, or approved with
+ * its order to land still to go out (T3 Code missed it). It is read once more before every order.
+ */
+function beforeLanding(
+  m: ProjectMilestone | null,
+  stage: ProjectStage,
+  commit: string,
+): m is ProjectMilestone {
+  const c = commit.toLowerCase();
+  if (m?.stage !== stage) return false;
+  if (m.state === 'gate') return m.handoffs.ready === c;
+  return m.state === 'landing' && m.approvedCommit === c && m.handoffs.landTold !== c;
 }
 
 /**
@@ -61,11 +71,16 @@ export const stageChecked = defineCommand({
     const project = await lockProject(tx, ctx, input.projectId);
     const found = milestoneOf(project, input.stepId);
     if (project.state !== 'running') return { next: 'stale' };
-    // At the gate the last stage's commit waits for its landing: a failure sends it back to its builder.
-    const gate = atGate(found, input.stage, input.commit);
+    // Before its order to land the last stage's commit waits for it: a failure sends it back to its builder.
+    const gate = beforeLanding(found, input.stage, input.commit);
     if (!found || (!gate && !current(found, input.stage, input.commit))) return { next: 'stale' };
     const m: ProjectMilestone = gate
-      ? { ...found, state: 'running', handoffs: { ...found.handoffs, ready: null } }
+      ? {
+          ...found,
+          state: 'running',
+          approvedCommit: null,
+          handoffs: { ...found.handoffs, ready: null, landTold: null },
+        }
       : found;
     const numbers = {
       ...(input.after !== undefined
@@ -116,7 +131,8 @@ export const checksRerun = defineCommand({
     const project = await lockProject(tx, ctx, input.projectId);
     const m = milestoneOf(project, input.stepId);
     if (project.state !== 'running') return { ask: [] };
-    if (!current(m, input.stage, input.commit) && !atGate(m, input.stage, input.commit)) return { ask: [] };
+    if (!current(m, input.stage, input.commit) && !beforeLanding(m, input.stage, input.commit))
+      return { ask: [] };
     const commit = input.commit.toLowerCase();
     const kept = rerunsOf(m, input.stage, commit);
     const fresh = input.runs.filter((r) => !kept[r.name]);
@@ -128,5 +144,41 @@ export const checksRerun = defineCommand({
       handoffs: { ...m.handoffs, checkReruns: JSON.stringify({ commit, handedAt, runs }) },
     });
     return { ask: fresh.map((r) => r.name) };
+  },
+});
+
+/**
+ * GitHub refused to run checks Whombat asked for once more: kept on their ask, so they count as refused (the builder is
+ * told so once a review under way gave its verdict) rather than as waiting for a run that never comes.
+ */
+export const checksRefused = defineCommand({
+  name: 'project.checks_refused',
+  schema: z.object({
+    projectId: Id,
+    stepId: Id,
+    stage: Stage,
+    commit: Commit,
+    names: z.array(z.string().min(1).max(500)).min(1).max(100),
+  }),
+  async apply(tx, ctx, input): Promise<{ noted: boolean }> {
+    asWhombat(ctx);
+    const project = await lockProject(tx, ctx, input.projectId);
+    const m = milestoneOf(project, input.stepId);
+    if (project.state !== 'running') return { noted: false };
+    if (!current(m, input.stage, input.commit) && !beforeLanding(m, input.stage, input.commit))
+      return { noted: false };
+    const commit = input.commit.toLowerCase();
+    const kept = rerunsOf(m, input.stage, commit);
+    const names = input.names.filter((n) => kept[n] && !kept[n].refused);
+    if (!names.length) return { noted: false };
+    const runs = { ...kept, ...Object.fromEntries(names.map((n) => [n, { ...kept[n], refused: true }])) };
+    await saveOne(tx, ctx, project, {
+      ...m,
+      handoffs: {
+        ...m.handoffs,
+        checkReruns: JSON.stringify({ commit, handedAt: handedAtOf(m, input.stage), runs }),
+      },
+    });
+    return { noted: true };
   },
 });

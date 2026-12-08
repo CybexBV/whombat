@@ -37,6 +37,7 @@ import { sameBuilder, stageModelsOf } from './models';
 import {
   AT_WORK,
   attemptOf,
+  checksReadAgain,
   clearStage,
   DAY_CAPS,
   dayOf,
@@ -603,7 +604,8 @@ export const stageStalled = defineCommand({
     if (!m || project.state !== 'running' || m.handoffs.eventAt !== input.since)
       return { next: 'seen', stop: [] };
     if (m.state !== 'running' && m.state !== 'landing') return { next: 'seen', stop: [] };
-    const waits = m.state === 'running' ? stageWaits(m) : 'work';
+    // A pass the half hour gave that is read again waits on the checks: one still running six hours on counts.
+    const waits = m.state !== 'running' ? 'work' : checksReadAgain(m) ? 'checks' : stageWaits(m);
     if (waits === 'passed') return { next: 'seen', stop: [] };
     const leads = await liveLaunches(tx, project.id, m.stepId, 'lead');
     const reviews = await liveLaunches(tx, project.id, m.stepId, 'review');
