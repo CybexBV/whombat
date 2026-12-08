@@ -13,9 +13,11 @@
  * screens (`screens`) or its assistant (`agents`), when the owner allowed it that job.
  *
  * A call changes nothing (it may be asked again after a lost answer), the Home box's own records, a device (`control`,
- * as 1.2: everyone on the Home box may control, and a Whombat's screen what it shows), its people (people, roles, ways
- * in, invites, joins, links' jobs), the backups a Whombat keeps, a Whombat's links, or a tunnel. No call changes Home
- * Assistant.
+ * as 1.2: everyone on the Home box may control, and a Whombat's screen what it shows; from 2.1 `scenes.apply` too), its
+ * people (people, roles, ways in, invites, joins, links' jobs), from 2.1 the rules and scenes it runs (`rules`), the
+ * backups a Whombat keeps, a Whombat's links, or a tunnel. Only a rule's calls change Home Assistant: switching a rule
+ * on switches the automations and energy manager switches it takes over off there, and switching it off or deleting it
+ * switches them on again (`rules.ts`).
  *
  * The Home box reads Home Assistant itself, through a connection an admin gives it (`homeAssistant.set`), for Bring in
  * and Compare; no Whombat reads it for the Home box, so a home without one works the same. A zip of Home Assistant's
@@ -46,6 +48,8 @@ import {
   Name,
   PreviewId,
   RoomId,
+  RuleId,
+  SceneId,
   Timestamp,
   Version,
 } from '../common.js';
@@ -87,6 +91,28 @@ import {
   WayInId,
   You,
 } from './people.js';
+import {
+  HOME_RULES_MINOR,
+  RuleDeleteOutput,
+  RuleDetail,
+  RuleDraft,
+  RuleDraftInput,
+  RuleRow,
+  RuleRuns,
+  RuleRunsInput,
+  RuleSaveInput,
+  RuleSwitchInput,
+  RulesInput,
+  RulesList,
+  SceneApplyInput,
+  SceneApplyOutput,
+  SceneDeleteOutput,
+  SceneDraft,
+  SceneDraftInput,
+  SceneRow,
+  ScenesInput,
+  ScenesList,
+} from './rules.js';
 import { HomeRoute, OwnLinkHost, SealedData, SealedSeq, TunnelId } from './tunnel.js';
 
 const Nothing = z.object({});
@@ -243,7 +269,15 @@ export interface HomeCallSpec {
   readonly screens: boolean;
   /** A linked Whombat's assistant may ask it over the link for the link's person, with the `agents` job. */
   readonly agents: boolean;
-  readonly changes: 'nothing' | 'home_records' | 'devices' | 'people' | 'home_backups' | 'links' | 'tunnel';
+  readonly changes:
+    | 'nothing'
+    | 'home_records'
+    | 'devices'
+    | 'people'
+    | 'rules'
+    | 'home_backups'
+    | 'links'
+    | 'tunnel';
   /** The minor of major 2 that brought it. */
   readonly since: number;
 }
@@ -279,6 +313,7 @@ const home = <I extends z.ZodType, O extends z.ZodType>(input: I, output: O) => 
   agents: true,
 });
 const admin = { need: 'admin' as const };
+const RULES = HOME_RULES_MINOR;
 const owner = { need: 'owner' as const };
 
 export const HOME_CALLS = {
@@ -425,6 +460,39 @@ export const HOME_CALLS = {
   'pause.set': { ...read(PauseSetInput, PauseState), ...owner, changes: 'home_records' },
   ownLink: { ...read(Nothing, OwnLink), ...owner },
   'ownLink.set': { ...read(z.object({ on: z.boolean() }), OwnLink), ...owner, changes: 'home_records' },
+
+  /*
+   * From 2.1, rules and scenes. Everyone reads them and applies scenes (a screen its rooms' scenes); admins and the
+   * owner draft, save, switch and delete. The assistant reads and drafts, as its person and never more than their
+   * role, and never saves, switches, deletes or applies: a person confirms in their own session.
+   */
+  rules: { ...home(RulesInput, RulesList), since: RULES },
+  rule: { ...home(z.object({ rule: RuleId }), RuleDetail), since: RULES },
+  'rules.runs': { ...home(RuleRunsInput, RuleRuns), since: RULES },
+  'rules.draft': { ...home(RuleDraftInput, RuleDraft), ...admin, changes: 'home_records', since: RULES },
+  'rules.save': { ...read(RuleSaveInput, RuleDetail), ...admin, changes: 'rules', since: RULES },
+  'rules.switch': { ...read(RuleSwitchInput, RuleRow), ...admin, changes: 'rules', since: RULES },
+  'rules.delete': {
+    ...read(z.strictObject({ rule: RuleId }), RuleDeleteOutput),
+    ...admin,
+    changes: 'rules',
+    since: RULES,
+  },
+  scenes: { ...home(ScenesInput, ScenesList), since: RULES },
+  'scenes.draft': { ...home(SceneDraftInput, SceneDraft), ...admin, changes: 'home_records', since: RULES },
+  'scenes.save': { ...read(RuleSaveInput, SceneRow), ...admin, changes: 'rules', since: RULES },
+  'scenes.delete': {
+    ...read(z.strictObject({ scene: SceneId }), SceneDeleteOutput),
+    ...admin,
+    changes: 'rules',
+    since: RULES,
+  },
+  'scenes.apply': {
+    ...read(SceneApplyInput, SceneApplyOutput),
+    screens: true,
+    changes: 'devices',
+    since: RULES,
+  },
 } as const satisfies Record<string, HomeCallSpec>;
 
 export type HomeCallName = keyof typeof HOME_CALLS;

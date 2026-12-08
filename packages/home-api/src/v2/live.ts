@@ -8,10 +8,11 @@
  * (`homebox:<tunnel>`), which only the session that opened it follows. An app skips a kind it doesn't know.
  */
 import { z } from 'zod';
-import { Timestamp } from '../common.js';
+import { RuleId, Timestamp } from '../common.js';
 import { HomeLiveMessage as HomeLive1 } from '../live.js';
 import { PeerIdString } from '../pairing.js';
 import { JoinId } from './people.js';
+import { RunSummary } from './rules.js';
 import { SealedData, SealedSeq, TunnelClosedWhy, TunnelId } from './tunnel.js';
 
 export {
@@ -29,6 +30,20 @@ function fromV1<K extends 'values' | 'compare' | 'box' | 'control'>(kind: K) {
   if (!option) throw new Error(`no 1.x live message ${kind}`);
   return option as Extract<Live1Option, { shape: { kind: z.ZodLiteral<K> } }>;
 }
+
+/** What a `changed` message may name; `rules` and `scenes` from 2.1. */
+export const CHANGED_WHAT = [
+  'rooms',
+  'devices',
+  'settings',
+  'people',
+  'invites',
+  'joins',
+  'you',
+  'rules',
+  'scenes',
+] as const;
+const ChangedWhat = z.enum(CHANGED_WHAT);
 
 export const HomeLiveMessage = z.discriminatedUnion('kind', [
   /** From Whombat: the Home boxes it links for its person changed (joined, removed, jobs): read `boxes` again. */
@@ -49,14 +64,16 @@ export const HomeLiveMessage = z.discriminatedUnion('kind', [
   fromV1('compare'),
   fromV1('box'),
   fromV1('control'),
-  /** From the Home box: something an app shows changed shape; read it again. `you`: this person's role or ways in. */
+  /**
+   * From the Home box: something an app shows changed shape; read it again. `you`: this person's role or ways in. From
+   * 2.1 `rules` and `scenes` too: one was saved, switched or deleted.
+   */
   z.object({
     kind: z.literal('changed'),
-    what: z
-      .array(z.enum(['rooms', 'devices', 'settings', 'people', 'invites', 'joins', 'you']))
-      .min(1)
-      .max(7),
+    what: z.array(ChangedWhat).min(1).max(CHANGED_WHAT.length),
   }),
+  /** From the Home box, from 2.1: a rule ran (or didn't, and why); the Automations tab shows it as its last run. */
+  z.object({ kind: z.literal('rule_ran'), rule: RuleId, run: RunSummary }),
   /** From the Home box, to the owner: someone proved the letters and waits for a yes. */
   z.object({ kind: z.literal('join_waiting'), join: JoinId, name: z.string().trim().min(1).max(80) }),
 ]);
@@ -78,6 +95,7 @@ export const HOME_LIVE_ROUTE: Record<HomeLiveKind, 'me' | 'tunnel' | 'sealed'> =
   control: 'sealed',
   changed: 'sealed',
   join_waiting: 'sealed',
+  rule_ran: 'sealed',
 };
 
 /** A carried message as an app reads it: null for a kind it doesn't know; throws for a known kind that doesn't fit. */

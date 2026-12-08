@@ -31,7 +31,7 @@ import {
 
 describe('Home API 2 and 1.x refuse each other cleanly', () => {
   it('is a new major', () => {
-    expect(HOME_API).toEqual({ major: 2, minor: 0 });
+    expect(HOME_API).toEqual({ major: 2, minor: 1 });
     expect(HOME_API_1.major).toBe(1);
     expect(homeApiAgreement(HOME_API_1, HOME_API)).toEqual({ ok: false, whoMustUpdate: 'whombat' });
     expect(homeApiAgreement(HOME_API, HOME_API_1)).toEqual({ ok: false, whoMustUpdate: 'home_box' });
@@ -80,7 +80,7 @@ describe('Home API 2 and 1.x refuse each other cleanly', () => {
     expect(LinkFrame1.safeParse(refused).success).toBe(true);
     expect(LinkFrame.parse(refused)).toEqual(refused);
     // 2.x's own answer to a 2.x hello goes on.
-    expect(answerHello(hello, HOME_API)).toEqual({ ok: true, minor: 0 });
+    expect(answerHello(hello, HOME_API)).toEqual({ ok: true, minor: HOME_API.minor });
   });
 
   it('a 1.x Whombat reads a 2.x Home box’s first letters frame and stops: Whombat must update', () => {

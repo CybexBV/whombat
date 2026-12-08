@@ -19,6 +19,7 @@ export {
 /**
  * This definition's version. Major 2 is the shared Home box: people with roles and ways in, invites, joining by the
  * letters with the owner's yes, the sealed app session and the jobs a linked Whombat may do. It keeps all of 1.2:
- * the home's pages, setting it up, its backups and control with the owner's pause.
+ * the home's pages, setting it up, its backups and control with the owner's pause. 2.1 adds rules and scenes the Home
+ * box runs by itself (`rules.ts`), with the Home box as a doer of its own (`system`).
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 0 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 1 };

@@ -318,7 +318,8 @@ decision gets a row in the section it belongs to.
 | # | Decision |
 |---|---|
 | HOM-01 | Whombat Home runs on a Home box of its own, from its own ISO on Whombat's appliance base. (`home.md`) |
-| HOM-06…HOM-08, HOM-11, HOM-16 | The apps reach Home through one session request (`homeBox.call`) and one realtime event (`homeBox.message`), versioned on their own as `@whombat/home-api`. (`home.md`) |
+| HOM-06…HOM-08, HOM-16 | The apps reach Home through one session request (`homeBox.call`) and one realtime event (`homeBox.message`), versioned on their own as `@whombat/home-api`. (`home.md`) |
+| HOM-11 | Calls change Home's records or devices; from 2.1 the Home box switches Home Assistant automations and energy manager switches by name, only for rules, audited. (`home.md`) |
 | HOM-13 | Home's backups and updates pass through a linked Whombat unread, as jobs the owner allows. (`home.md`) |
 | HOM-17, HOM-18 | Home's widgets show on Screens, and doors and gates open from a screen only once it is unlocked. (`home.md`) |
 | HOM-19 | Whombat Home is the one exception to the House removal: Whombat carries its request and its message, and nothing of House comes back. (`home.md`, `house-removed.md`) |
@@ -332,7 +333,8 @@ decision gets a row in the section it belongs to.
 | HOM-52, HOM-53 | Home API 2: a Home box shared by several people, each with a role and several ways in, kept on the Home box alone; 1.x and 2 refuse each other cleanly. (`home.md`) |
 | HOM-54, HOM-57, HOM-58 | The Home box checks every person itself in a sealed app session; a Whombat or the relay only carries it, unread. (`home.md`) |
 | HOM-55, HOM-56 | Joining is by the letters at home with the owner's yes (the first claims it); invites add a way in for someone already on it, from anywhere. (`home.md`) |
-| HOM-59, HOM-60 | A link is one person's Whombat and does only the jobs the owner allows; removing a person or a link touches nobody else. (`home.md`) |
+| HOM-59 | A link is one person's Whombat and does only the jobs the owner allows; its assistant drafts rules, a person confirms, a new rule starts off. (`home.md`) |
+| HOM-60 | Removing a person or a link touches nobody else. (`home.md`) |
 | HOM-61…HOM-63 | The Home box's own Link is on only when the owner says so; Whombat holds each link as a file; the apps show a Home box as its own `homebox` entry. (`home.md`) |
 | HOM-64…HOM-66 | The person's app joins and names its Whombat as a link; each channel has its own port; 1.x pairings are claimed again. (`home.md`) |
 | HOM-67 | The Home box reads Home Assistant itself with a token an admin gives it, for Bring in (its connection or a zip from the app) and Compare. (`home.md`) |
@@ -348,6 +350,11 @@ decision gets a row in the section it belongs to.
 | HOM-93 | Apps and remote Whombats reach a Home box directly via its own address or Whombat's relay with the `whombat-home/2` preface, verified by the three-box harness scenario. (`home.md`) |
 | HOM-94 | The owner switches a Home box's own Link in its Settings; the apps keep its own address and open the person's session straight there when no Whombat carries it. (`home.md`) |
 | HOM-95 | An invite link carries the Home box's own address, so an app or a Whombat elsewhere uses it from anywhere, straight at that address. (`home.md`) |
+| HOM-96, HOM-97 | Home API 2.1: the Home box runs rules (steps or its own programs, never YAML) and scenes by itself, named rules and scenes, never automations. (`home.md`) |
+| HOM-98 | The assistant drafts rules and scenes, a person confirms; admins and the owner make and switch them, everyone applies scenes. (`home.md`) |
+| HOM-99 | Switching a rule on switches its Home Assistant counterparts off first; switching it off or deleting it switches them on again. (`home.md`) |
+| HOM-100, HOM-101 | Rules go through control's path with the Home box as doer `system`, and each shows its last run and why. (`home.md`) |
+| HOM-102 | An asker at Home API 2.0 hears nothing of rules and scenes. (`home.md`) |
 
 ## Conversations and behaviour
 

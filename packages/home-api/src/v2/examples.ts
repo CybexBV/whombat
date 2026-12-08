@@ -20,8 +20,10 @@ import {
 import type { HomeCallName } from './calls.js';
 import type { HomeErrorCode } from './errors.js';
 import type { HomeLiveKind } from './live.js';
+import { RULE_CALL_EXAMPLES, RULE_LIVE_EXAMPLES, RULE_REFUSED } from './rules-examples.js';
 
 export { HA_SUMMARY_EXAMPLE, RECOVERY_CODE, WIDGET_EXAMPLES } from '../examples.js';
+export { OVERRIDDEN_RULE, RULE_IDS, SCENE_IDS, SET_BY_RULE } from './rules-examples.js';
 
 const AT = '2026-12-12T14:32:00+01:00';
 const API = { major: 2, minor: 0 } as const;
@@ -232,14 +234,12 @@ export const CALL_EXAMPLES = {
   },
 
   overview: CALLS_1.overview,
-  room: CALLS_1.room,
   devices: CALLS_1.devices,
   device: CALLS_1.device,
   history: CALLS_1.history,
   energy: CALLS_1.energy,
   compare: CALLS_1.compare,
   'shadow.week': CALLS_1['shadow.week'],
-  widget: CALLS_1.widget,
   'compare.homeIsRight': CALLS_1['compare.homeIsRight'],
   'import.preview': CALLS_1['import.preview'],
   'import.commit': CALLS_1['import.commit'],
@@ -338,6 +338,7 @@ export const CALL_EXAMPLES = {
     output: { on: true, state: 'connected', since: '2026-12-11T08:00:00+01:00', host: 'linden.whombat.app' },
   },
   'ownLink.set': { input: { on: false }, output: { on: false, state: 'off', since: null } },
+  ...RULE_CALL_EXAMPLES,
 } as const satisfies { [N in HomeCallName]: { input: unknown; output: unknown } };
 
 /** One of every reason a call gets no answer. */
@@ -401,6 +402,7 @@ export const LIVE_EXAMPLES = {
   control: { kind: 'control', paused: true, since: '2026-12-12T14:02:00+01:00', by: PEOPLE.mara.name },
   changed: { kind: 'changed', what: ['people', 'joins'] },
   join_waiting: { kind: 'join_waiting', join: JOIN_ID, name: PEOPLE.teo.name },
+  ...RULE_LIVE_EXAMPLES,
 } as const satisfies { [K in HomeLiveKind]: { kind: K; [field: string]: unknown } };
 
 /** One frame of each kind on the link, from Teo's Whombat at home. */
@@ -889,6 +891,7 @@ export const REFUSED = [
     why: 'a linked Home box by its key',
   },
   { call: 'tunnel.open', input: { box: HOME_BOX.key }, why: 'a tunnel says where it goes' },
+  ...RULE_REFUSED,
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];
 
 /** 1.x's link `hello`, `ask` from a person and pairing start, which a 2.x side refuses. */

@@ -95,26 +95,39 @@ describe('people and roles', () => {
     }
   });
 
-  it('lets a Whombat’s screen only read and control widgets, and only with the screens job', () => {
-    for (const name of ['widget', 'control'] as const) {
+  it('lets a Whombat’s screen only read and control widgets and apply scenes, and only with the screens job', () => {
+    const screenCalls: HomeCallName[] = ['widget', 'control', 'scenes.apply'];
+    for (const name of screenCalls) {
       expect(askerRefusal(name, { who: 'screen', jobs: ['screens'] })).toBeNull();
       expect(askerRefusal(name, { who: 'screen', jobs: [] })).toEqual({ code: 'job_off', job: 'screens' });
     }
-    for (const name of homeBoxCalls.filter((n) => n !== 'widget' && n !== 'control'))
+    for (const name of homeBoxCalls.filter((n) => !screenCalls.includes(n)))
       expect(askerRefusal(name, { who: 'screen', jobs: LINK_JOBS })?.code, name).toBe('not_allowed');
   });
 
-  it('lets a Whombat’s assistant only read the home, as its person and with the agents job', () => {
+  it('lets a Whombat’s assistant only read the home and draft rules and scenes, as its person, with the agents job', () => {
     const agents = homeBoxCalls.filter((n) => HOME_CALLS[n].agents);
+    const drafts: HomeCallName[] = ['rules.draft', 'scenes.draft'];
     for (const name of agents) {
-      expect(HOME_CALLS[name].changes, name).toBe('nothing');
-      expect(HOME_CALLS[name].need, name).toBe('member');
-      expect(askerRefusal(name, { who: 'agent', role: 'member', jobs: ['agents'] })).toBeNull();
+      if (drafts.includes(name)) {
+        // A draft runs nothing; a person confirms it.
+        expect(HOME_CALLS[name].changes, name).toBe('home_records');
+        expect(HOME_CALLS[name].need, name).toBe('admin');
+        expect(askerRefusal(name, { who: 'agent', role: 'member', jobs: ['agents'] })?.code).toBe(
+          'not_allowed',
+        );
+        expect(askerRefusal(name, { who: 'agent', role: 'admin', jobs: ['agents'] })).toBeNull();
+      } else {
+        expect(HOME_CALLS[name].changes, name).toBe('nothing');
+        expect(HOME_CALLS[name].need, name).toBe('member');
+        expect(askerRefusal(name, { who: 'agent', role: 'member', jobs: ['agents'] })).toBeNull();
+      }
       expect(askerRefusal(name, { who: 'agent', role: 'owner', jobs: [] })).toEqual({
         code: 'job_off',
         job: 'agents',
       });
     }
+    expect(agents.filter((n) => drafts.includes(n)).sort()).toEqual([...drafts].sort());
     for (const name of [
       'me',
       'people',
@@ -122,6 +135,12 @@ describe('people and roles', () => {
       'sources.set',
       'settings',
       'control',
+      'rules.save',
+      'rules.switch',
+      'rules.delete',
+      'scenes.save',
+      'scenes.delete',
+      'scenes.apply',
     ] as HomeCallName[])
       expect(askerRefusal(name, { who: 'agent', role: 'owner', jobs: LINK_JOBS })?.code, name).toBe(
         'not_allowed',

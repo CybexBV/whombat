@@ -4,7 +4,8 @@
  * where Whombat can't read them. The apps say each in plain words from their catalogs.
  *
  * The codes 1.x and 2 share keep 1.x's shape, so a 2.0 answer refusing a 1.x app (`unsupported_version`) reads in
- * 1.x too.
+ * 1.x too. The words 2.1 adds come only from 2.1's calls, so an asker at 2.0 never hears them; Whombat's session
+ * request carries them for a screen's `scenes.apply`, and its error shape (`@whombat/protocol`) has them too.
  */
 import { z } from 'zod';
 import { DeviceId, Name, Timestamp, ValueId } from '../common.js';
@@ -73,6 +74,10 @@ export const HomeError = z.discriminatedUnion('code', [
       'join',
       'box',
       'tunnel',
+      /* From 2.1. */
+      'rule',
+      'scene',
+      'draft',
     ]),
   }),
   /** The input doesn't fit the call; the paths of what doesn't fit, for logs. */
@@ -102,7 +107,10 @@ export const HomeError = z.discriminatedUnion('code', [
    * The Home box has as many people, ways in, invites or waiting joins as it keeps; or (`boxes`, Whombat's answer to
    * `boxes.add`) this Whombat links as many Home boxes as it may.
    */
-  z.object({ code: z.literal('full'), what: z.enum(['people', 'ways', 'invites', 'joins', 'boxes']) }),
+  z.object({
+    code: z.literal('full'),
+    what: z.enum(['people', 'ways', 'invites', 'joins', 'boxes', /* From 2.1. */ 'rules', 'scenes']),
+  }),
   /** The owner can't leave, be removed or lose their role: there is always one owner. */
   z.object({ code: z.literal('only_owner') }),
   /** A sealed tunnel closed, or this Whombat carries as many as it may. */
@@ -111,10 +119,20 @@ export const HomeError = z.discriminatedUnion('code', [
   z.object({ code: z.literal('expired') }),
   /** The Home box is doing this already (bringing in); try again at `until`. */
   z.object({ code: z.literal('busy'), until: Timestamp }),
-  /** Bring in or Compare: Home Assistant couldn't be read (1.1's problems). */
+  /**
+   * Bring in or Compare: Home Assistant couldn't be read (1.1's problems). From 2.1 also switching a rule on: a
+   * counterpart couldn't be switched off there (`not_found`: Home Assistant has no such entity), so the rule stays off.
+   */
   z.object({
     code: z.literal('home_assistant'),
-    problem: z.enum(['not_connected', 'unreachable', 'refused', 'not_admin', 'no_knx']),
+    problem: z.enum([
+      'not_connected',
+      'unreachable',
+      'refused',
+      'not_admin',
+      'no_knx',
+      /* From 2.1. */ 'not_found',
+    ]),
   }),
   /** The answer would be bigger than `HOME_MESSAGE_MAX_BYTES` even cut short; the Home box logs it as its own fault. */
   z.object({ code: z.literal('too_big') }),
