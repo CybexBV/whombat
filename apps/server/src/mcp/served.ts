@@ -18,6 +18,7 @@ import {
   FEEDBACK_ONLY_TOOL_NAMES,
   FINANCE_READ_TOOL_NAMES,
   FINANCE_TOOL_NAMES,
+  HOMEBOX_TOOL_NAMES,
   inputJsonSchema,
   MCP_TOOL_NAMES,
   MCP_TOOLS,
@@ -684,6 +685,11 @@ export interface ServedSelection {
    * Finance tools. Absent: no.
    */
   finance?: boolean;
+  /**
+   * This Whombat has a linked Home box with the `agents` job (docs/decisions/home.md HOM-59, HOM-108): serves
+   * `homebox_read`, `homebox_draft_rule` and `homebox_draft_scene` in the owner's own turns only. Absent: no.
+   */
+  homeBox?: boolean;
 }
 
 /** Reports to the Whombat Team (team-reports.md): the person's own turns, where they can send reports or have some. */
@@ -781,6 +787,12 @@ function listedOwnTool(name: McpToolName, sel: ServedSelection): boolean {
   if (
     (FINANCE_TOOL_NAMES as readonly string[]).includes(name) &&
     (!sel.finance || sel.automationStep || sel.memberAsked || sel.turn.answer)
+  )
+    return false;
+  // Whombat Home rules and scenes: only in the owner's own turn while a linked Home box allows the `agents` job.
+  if (
+    (HOMEBOX_TOOL_NAMES as readonly string[]).includes(name) &&
+    (!sel.homeBox || sel.automationStep || sel.memberAsked || sel.turn.answer)
   )
     return false;
   // Settings are the owner's to change, when they ask: never from an automation's own step, and never in a turn a member

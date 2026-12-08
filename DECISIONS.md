@@ -360,6 +360,7 @@ decision gets a row in the section it belongs to.
 | HOM-105 | Edit with Dusty starts a new chat on the person's Whombat with the Assistant job, naming the automation and home. (`home.md`) |
 | HOM-106 | A screen presses a scene with its own session op, `screen.scene`; the Home box decides as for that screen. (`home.md`) |
 | HOM-107 | The Automations tab reads every page of rules; switches and runs patch the cached list. (`home.md`) |
+| HOM-108 | Dusty reads and drafts Home rules and scenes via `homebox_read`, `homebox_draft_rule` and `homebox_draft_scene`; a `homebox_draft` card saves only on the person's yes. (`home.md`) |
 
 ## Conversations and behaviour
 

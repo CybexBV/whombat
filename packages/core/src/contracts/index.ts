@@ -150,6 +150,7 @@ export * from './mcp-feedback.js';
 export * from './mcp-finance.js';
 export * from './mcp-finance-help.js';
 export * from './mcp-guides.js';
+export * from './mcp-homebox.js';
 export * from './mcp-news.js';
 export * from './mcp-one.js';
 export * from './mcp-pages.js';

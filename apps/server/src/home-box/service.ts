@@ -32,6 +32,7 @@ import {
   HOME_BOX_PORTS,
   HOME_CALLS,
   HOME_LINK_FILES_MAX,
+  HOME_RULES_MINOR,
   type HomeAnswer,
   type HomeApiVersion,
   type HomeCall,
@@ -39,6 +40,7 @@ import {
   type HomeError,
   type HomeLinkFile,
   type HomeLinkReach,
+  type HomeRole,
   HomeWidgetView,
   homeApiAgreement,
   type Lang,
@@ -156,6 +158,16 @@ export interface HomeBoxServiceOptions {
 interface ManagedLink {
   file: HomeLinkFile;
   link: HomeBoxLink | null;
+}
+
+/** One linked Home box that allows this Whombat's assistant (`agents` job). */
+export interface AgentHomeBox {
+  readonly box: PeerIdString;
+  readonly name: string;
+  readonly role: HomeRole;
+  readonly api: HomeApiVersion | null;
+  readonly connected: boolean;
+  readonly rulesSupported: boolean;
 }
 
 function answerOk(api: HomeApiVersion, output: unknown): HomeAnswer {
@@ -399,7 +411,33 @@ export class HomeBoxService {
     return api?.major === HOME_API.major ? Math.min(api.minor, HOME_API.minor) : null;
   }
 
-  /** Asks a linked Home box with the `agents` job on behalf of the Whombat's assistant (read-only home calls). */
+  /** Whether this Whombat has any linked Home box that allows the `agents` job. */
+  hasAgentLink(): boolean {
+    return this.firstAgentLink() !== null;
+  }
+
+  /** Linked Home boxes that allow this Whombat's assistant (`agents` job), connected ones first. */
+  agentBoxes(): AgentHomeBox[] {
+    const out: AgentHomeBox[] = [];
+    for (const entry of this.links.values()) {
+      if (entry.file.link.state !== 'linked' || !entry.file.link.jobs.includes('agents') || !entry.link) {
+        continue;
+      }
+      const status = entry.link.status();
+      const api = status.api ?? entry.file.api;
+      out.push({
+        box: entry.file.box,
+        name: entry.file.link.name,
+        role: entry.file.link.you.role,
+        api,
+        connected: entry.link.isConnected(),
+        rulesSupported: api !== null && api.major === HOME_API.major && api.minor >= HOME_RULES_MINOR,
+      });
+    }
+    return out.sort((a, b) => Number(b.connected) - Number(a.connected));
+  }
+
+  /** Asks a linked Home box with the `agents` job on behalf of the Whombat's assistant (reads and drafts only). */
   async agentAsk(
     call: HomeCallName,
     input: unknown,

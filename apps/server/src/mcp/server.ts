@@ -58,6 +58,7 @@ import { FINANCE_READ_TOOL_REFUSED, NOT_A_FINANCE_READ } from '../finance/ai-rea
 import { financeExisted, financeServedIn } from '../finance/module';
 import { beforeTool } from '../github/visibility';
 import { NOT_PERSONAL_GUIDE_TEXT } from '../guides/commands';
+import { homeBoxOf } from '../home-box/ref';
 import { ApiError, zodFields } from '../lib/errors';
 import { NOT_A_LOOK, researchOfTurn } from '../looks/research';
 import { aheadDocSources } from '../looks-ahead/docs';
@@ -327,6 +328,11 @@ function turnFacts(
       return (
         !!row && !!agentRow && row.agentId === agentId && (await financeServedIn(db, agentRow.burrowId, row))
       );
+    }),
+    homeBox: once(async () => {
+      const row = await dispatch();
+      if (!row || row.agentId !== agentId) return false;
+      return homeBoxOf(services)?.hasAgentLink() ?? false;
     }),
     unlandedFix: once(async () => {
       const row = await dispatch();
