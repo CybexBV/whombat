@@ -35,8 +35,10 @@ import { setConnectionKeys } from '../test/connections';
 import { useTestServer } from '../test/harness';
 import { mcpClient } from '../test/mcp';
 import { accountOf, agentTokenFor, sessionFor } from '../test/tokens';
+import { forgetConnectionReads } from '../things/kinds/read';
 import { useVaultNetForTests } from '../vault/net';
 import { councilTiming } from './run';
+import { COUNCIL_SYNC_TITLE, councilSyncTiming, forgetT3CouncilSync, syncAllT3Councils } from './sync';
 
 const t = useTestServer({ seed: true, listen: true });
 
@@ -186,6 +188,17 @@ beforeAll(async () => {
   expect(res.statusCode).toBe(201);
   // A reviewer's answer is read as soon as it ended, unless a test says otherwise.
   councilTiming.answerSettleMs = 0;
+  // Seed T3 Code's council skill with the stub's three providers for the lifecycle tests below.
+  t3.knobs.councilSkill = JSON.stringify({
+    seats: [
+      { provider: 'codex', model: 'gpt-6.1-sol', effort: 'xhigh' },
+      { provider: 'claudeAgent', model: 'claude-opus-5-5', effort: 'xhigh' },
+      { provider: 'muse', model: 'muse-wonder-full-1.0', effort: null },
+    ],
+    rounds: 4,
+    target: null,
+  });
+  await syncAllT3Councils(t.services);
 });
 
 afterAll(async () => {
@@ -1022,6 +1035,11 @@ describe('T3 Code’s own council', () => {
   }
   const codex = STUB_PROVIDERS[0] as { models: { id: string; options: unknown[] }[] };
   const astra = { id: 'gpt-6-astra', options: [{ id: 'reasoningEffort', values: ['high', 'xhigh'] }] };
+  beforeAll(async () => {
+    // Exercise the no-skill fallback path where Whombat learns from the last T3 Code council's reviewers.
+    t3.knobs.councilSkill = undefined;
+    await syncAllT3Councils(t.services);
+  });
   afterAll(() => {
     codex.models = codex.models.filter((m) => m.id !== astra.id);
   });
@@ -1169,6 +1187,428 @@ describe('a review whose lead sits other reviewers than Whombat guessed', () => 
       .update(dispatches)
       .set({ state: 'done' })
       .where(and(eq(dispatches.agentId, IDS.dusty), eq(dispatches.state, 'queued')));
+  });
+});
+
+describe('synchronizing T3 Code’s council automatically', () => {
+  const DRAGON_PROVIDERS = [
+    {
+      providerInstanceId: 'codex',
+      displayName: 'Codex',
+      models: [
+        {
+          id: 'gpt-6.2-sol',
+          label: 'GPT 6.2 Sol',
+          options: [{ id: 'reasoningEffort', values: ['low', 'medium', 'high', 'xhigh'] }],
+        },
+      ],
+      constraints: [],
+    },
+    {
+      providerInstanceId: 'claudeAgent',
+      displayName: 'Claude',
+      models: [
+        {
+          id: 'claude-opus-5-5',
+          label: 'Claude Opus 5.5',
+          options: [{ id: 'effort', values: ['low', 'medium', 'high', 'xhigh'] }],
+        },
+        {
+          id: 'claude-haiku-5-5',
+          label: 'Claude Haiku 5.5',
+          options: [{ id: 'effort', values: ['low', 'medium', 'high'] }],
+        },
+      ],
+      constraints: [],
+    },
+    {
+      providerInstanceId: 'antigravity',
+      displayName: 'Antigravity',
+      models: [
+        {
+          id: 'gemini-4-neon',
+          label: 'Gemini 4 Neon',
+          options: [{ id: 'thought_level', values: ['low', 'medium', 'high', 'xhigh'] }],
+        },
+      ],
+      constraints: [],
+    },
+  ];
+
+  async function getSetup() {
+    const ep = api.councils.setup;
+    const res = await t.api.inject({
+      method: ep.method,
+      url: `${ep.base}${buildPath(ep.path, { burrow: 'burrow-hq' })}`,
+      headers: { cookie },
+    });
+    expect(res.statusCode).toBe(200);
+    return res.json() as Json;
+  }
+
+  async function getSoftware() {
+    const ep = api.software.get;
+    const res = await t.api.inject({
+      method: ep.method,
+      url: `${ep.base}${buildPath(ep.path, { burrow: 'burrow-hq' })}`,
+      headers: { cookie },
+    });
+    expect(res.statusCode).toBe(200);
+    return res.json() as Json;
+  }
+
+  afterAll(() => {
+    t3.knobs.providers = undefined;
+    t3.knobs.capabilitiesCouncil = undefined;
+    t3.knobs.councilSkill = undefined;
+    forgetT3CouncilSync(t.services);
+  });
+
+  it('syncs from T3 Code’s council skill across Council settings, Software settings and council_start, and picks up changes automatically', async () => {
+    const [conn] = await db()
+      .select()
+      .from(catalogConnections)
+      .where(eq(catalogConnections.catalogId, 't3code'));
+    if (!conn) throw new Error('missing t3code connection');
+
+    // Replicate stale local data: a saved council_setups row with 3 members including GPT 6.2 Sol.
+    await db().delete(councilSetups).where(eq(councilSetups.burrowId, t.burrowId));
+    await db()
+      .insert(councilSetups)
+      .values({
+        id: 'cst_stale_three',
+        burrowId: t.burrowId,
+        name: 'Council',
+        seats: [
+          { provider: 'codex', model: 'gpt-6.2-sol', effort: 'xhigh' },
+          { provider: 'claudeAgent', model: 'claude-opus-5-5', effort: 'xhigh' },
+          { provider: 'antigravity', model: 'gemini-4-neon', effort: 'xhigh' },
+        ],
+        builder: 0,
+        rounds: 3,
+        target: 8,
+        isDefault: true,
+        position: 0,
+        createdAt: new Date('2026-11-10T00:00:00Z'),
+        updatedAt: new Date('2026-11-10T00:00:00Z'),
+      });
+
+    t3.knobs.providers = DRAGON_PROVIDERS;
+    t3.knobs.councilSkill = JSON.stringify({
+      seats: [
+        { provider: 'claudeAgent', model: 'claude-opus-5-5', effort: 'xhigh' },
+        { provider: 'antigravity', model: 'gemini-4-neon', effort: 'xhigh' },
+      ],
+      rounds: 4,
+      target: null,
+    });
+    forgetConnectionReads(t.services, conn.id);
+    forgetT3CouncilSync(t.services, conn.id);
+
+    const beforeSyncLaunches = t3.calls.filter(
+      (c) => c.name === 't3_thread_launch' && c.args.title === COUNCIL_SYNC_TITLE,
+    ).length;
+
+    // Both settings reads show only the two current members from T3 Code's skill (no GPT 6.2 Sol).
+    const setup1 = await getSetup();
+    const expectedTwo = [
+      {
+        provider: 'claudeAgent',
+        model: 'claude-opus-5-5',
+        effort: 'xhigh',
+        providerName: 'Claude',
+        modelLabel: 'Claude Opus 5.5',
+      },
+      {
+        provider: 'antigravity',
+        model: 'gemini-4-neon',
+        effort: 'xhigh',
+        providerName: 'Antigravity',
+        modelLabel: 'Gemini 4 Neon',
+      },
+    ];
+    expect(setup1.automatic).toEqual(expectedTwo);
+    expect(setup1.setup.seats).toEqual(expectedTwo);
+
+    const sw1 = await getSoftware();
+    expect(sw1.council).toEqual(expectedTwo);
+
+    // council_start seats those exact two members too.
+    const a = await turn();
+    const started1 = await a.call('council_start', {
+      kind: 'review',
+      title: 'Synced two-member council',
+      question: 'Check it.',
+      intro: 'Asked the council.',
+      project: 'Demo site',
+    });
+    await a.end();
+    expect(started1).toMatchObject({ status: 'started' });
+    expect(started1.members.map((m: Json) => [m.name, m.effort])).toEqual([
+      ['Claude Opus 5.5', 'xhigh'],
+      ['Gemini 4 Neon', 'xhigh'],
+    ]);
+    expect((await press('stop', started1.councilId)).statusCode).toBe(200);
+
+    // The sync scratch thread ran with approval-required + outputSchema and was settled immediately.
+    const syncLaunchesAfter1 = t3.calls.filter(
+      (c) => c.name === 't3_thread_launch' && c.args.title === COUNCIL_SYNC_TITLE,
+    );
+    expect(syncLaunchesAfter1).toHaveLength(beforeSyncLaunches + 1);
+    expect(syncLaunchesAfter1.at(-1)?.args.runtimeMode).toBe('approval-required');
+    expect(syncLaunchesAfter1.at(-1)?.args.outputSchema).toBeTruthy();
+    const syncThread = [...t3.threads.values()].findLast((th) => th.title === COUNCIL_SYNC_TITLE);
+    expect(syncThread?.settled).toBe(true);
+
+    // Simulating a server restart (empty in-memory cache): sync finds the existing scratch thread by title and
+    // reuses it via t3_thread_send instead of launching a second scratch folder.
+    forgetT3CouncilSync(t.services, conn.id);
+    t3.knobs.councilSkill = JSON.stringify({
+      seats: [
+        { provider: 'antigravity', model: 'gemini-4-neon', effort: 'high' },
+        { provider: 'codex', model: 'gpt-6.2-sol', effort: 'xhigh' },
+      ],
+      rounds: 3,
+      target: null,
+    });
+    const sendsBefore = t3.calls.filter(
+      (c) => c.name === 't3_thread_send' && c.args.threadId === syncThread?.id,
+    ).length;
+    await syncAllT3Councils(t.services);
+
+    // Reused the existing scratch thread across the restart instead of launching another, and settled it again.
+    expect(
+      t3.calls.filter((c) => c.name === 't3_thread_launch' && c.args.title === COUNCIL_SYNC_TITLE),
+    ).toHaveLength(beforeSyncLaunches + 1);
+    const syncSends = t3.calls.filter(
+      (c) => c.name === 't3_thread_send' && c.args.threadId === syncThread?.id,
+    );
+    expect(syncSends).toHaveLength(sendsBefore + 1);
+    expect(syncSends.at(-1)?.args.freshContext).toBe(true);
+    expect(syncThread?.settled).toBe(true);
+
+    const expectedUpdated = [
+      {
+        provider: 'antigravity',
+        model: 'gemini-4-neon',
+        effort: 'high',
+        providerName: 'Antigravity',
+        modelLabel: 'Gemini 4 Neon',
+      },
+      {
+        provider: 'codex',
+        model: 'gpt-6.2-sol',
+        effort: 'xhigh',
+        providerName: 'Codex',
+        modelLabel: 'GPT 6.2 Sol',
+      },
+    ];
+    expect((await getSetup()).automatic).toEqual(expectedUpdated);
+    expect((await getSetup()).setup.seats).toEqual(expectedUpdated);
+    expect((await getSoftware()).council).toEqual(expectedUpdated);
+
+    // Changing T3 Code's council skill again is also picked up automatically on a stale settings read.
+    t3.knobs.councilSkill = JSON.stringify({
+      seats: [
+        { provider: 'claudeAgent', model: 'claude-opus-5-5', effort: 'xhigh' },
+        { provider: 'antigravity', model: 'gemini-4-neon', effort: 'xhigh' },
+      ],
+      rounds: 4,
+      target: null,
+    });
+    const prevStaleMs = councilSyncTiming.readStaleMs;
+    councilSyncTiming.readStaleMs = 0;
+    try {
+      const refreshed = await getSetup();
+      expect(refreshed.automatic).toEqual(expectedTwo);
+      expect(refreshed.setup.seats).toEqual(expectedTwo);
+      expect((await getSoftware()).council).toEqual(expectedTwo);
+    } finally {
+      councilSyncTiming.readStaleMs = prevStaleMs;
+    }
+
+    // Direct `council` field in `orchestrator_capabilities` is picked up without any scratch thread call.
+    const sendsBeforeDirect = t3.calls.filter((c) => c.name === 't3_thread_send').length;
+    t3.knobs.capabilitiesCouncil = {
+      members: [
+        { providerInstanceId: 'claudeAgent', model: 'claude-opus-5-5', options: { effort: 'high' } },
+        { providerInstanceId: 'antigravity', model: 'gemini-4-neon', options: { thought_level: 'high' } },
+      ],
+      rounds: 2,
+      target: null,
+    };
+    forgetConnectionReads(t.services, conn.id);
+    const direct = await getSetup();
+    expect(direct.automatic.map((s: Json) => [s.provider, s.model, s.effort])).toEqual([
+      ['claudeAgent', 'claude-opus-5-5', 'high'],
+      ['antigravity', 'gemini-4-neon', 'high'],
+    ]);
+    expect(t3.calls.filter((c) => c.name === 't3_thread_send')).toHaveLength(sendsBeforeDirect);
+
+    // Clean up the test's council_setups row.
+    await db().delete(councilSetups).where(eq(councilSetups.burrowId, t.burrowId));
+  });
+
+  it('never resurfaces stale 3-seat historical councils while a sync is still running or failed', async () => {
+    const [conn] = await db()
+      .select()
+      .from(catalogConnections)
+      .where(eq(catalogConnections.catalogId, 't3code'));
+    if (!conn) throw new Error('missing t3code connection');
+
+    // Seed an old completed 3-seat T3 Code council (with GPT 6.2 Sol) in `councils` / `council_members`.
+    const oldAt = new Date('2026-11-15T12:00:00Z');
+    const oldCouncilId = 'cnl_stale_three_seats';
+    await db()
+      .insert(councils)
+      .values({
+        id: oldCouncilId,
+        burrowId: t.burrowId,
+        conversationId: IDS.dmDusty,
+        threadRootId: ROOT,
+        agentId: IDS.dusty,
+        personId: IDS.mara,
+        connectionId: conn.id,
+        kind: 'review',
+        seats: [
+          {
+            provider: 'codex',
+            providerName: 'Codex',
+            model: 'gpt-6.2-sol',
+            label: 'GPT 6.2 Sol',
+            options: [{ id: 'reasoningEffort', value: 'xhigh' }],
+          },
+          {
+            provider: 'claudeAgent',
+            providerName: 'Claude',
+            model: 'claude-opus-5-5',
+            label: 'Claude Opus 5.5',
+            options: [{ id: 'effort', value: 'xhigh' }],
+          },
+          {
+            provider: 'antigravity',
+            providerName: 'Antigravity',
+            model: 'gemini-4-neon',
+            label: 'Gemini 4 Neon',
+            options: [{ id: 'thought_level', value: 'xhigh' }],
+          },
+        ],
+        builderSeat: 0,
+        setupName: 'T3 Code',
+        title: 'Old 3-seat council',
+        question: 'Old review.',
+        stage: 'done',
+        round: 1,
+        roundsMax: 10,
+        target: null,
+        goAllTheWay: false,
+        state: 'done',
+        createdAt: oldAt,
+        updatedAt: oldAt,
+        endedAt: oldAt,
+      });
+    await db()
+      .insert(councilMembers)
+      .values([
+        {
+          id: 'cnm_stale_sol',
+          councilId: oldCouncilId,
+          burrowId: t.burrowId,
+          role: 'member',
+          stage: 'research',
+          round: 1,
+          position: 0,
+          provider: 'codex',
+          providerName: 'Codex',
+          model: 'gpt-6.2-sol',
+          label: 'GPT 6.2 Sol',
+          options: [{ id: 'reasoningEffort', value: 'xhigh' }],
+          threadId: 'thread:old-sol',
+          state: 'done',
+          startedAt: oldAt,
+          endedAt: oldAt,
+          deadline: oldAt,
+        },
+        {
+          id: 'cnm_stale_opus',
+          councilId: oldCouncilId,
+          burrowId: t.burrowId,
+          role: 'member',
+          stage: 'research',
+          round: 1,
+          position: 1,
+          provider: 'claudeAgent',
+          providerName: 'Claude',
+          model: 'claude-opus-5-5',
+          label: 'Claude Opus 5.5',
+          options: [{ id: 'effort', value: 'xhigh' }],
+          threadId: 'thread:old-opus',
+          state: 'done',
+          startedAt: oldAt,
+          endedAt: oldAt,
+          deadline: oldAt,
+        },
+        {
+          id: 'cnm_stale_neon',
+          councilId: oldCouncilId,
+          burrowId: t.burrowId,
+          role: 'member',
+          stage: 'research',
+          round: 1,
+          position: 2,
+          provider: 'antigravity',
+          providerName: 'Antigravity',
+          model: 'gemini-4-neon',
+          label: 'Gemini 4 Neon',
+          options: [{ id: 'thought_level', value: 'xhigh' }],
+          threadId: 'thread:old-neon',
+          state: 'done',
+          startedAt: oldAt,
+          endedAt: oldAt,
+          deadline: oldAt,
+        },
+      ]);
+
+    // Simulate a restart where the sync thread is still running / slow (`councilSkill = null`).
+    t3.knobs.providers = DRAGON_PROVIDERS;
+    t3.knobs.capabilitiesCouncil = null;
+    t3.knobs.councilSkill = null;
+    forgetConnectionReads(t.services, conn.id);
+    forgetT3CouncilSync(t.services, conn.id);
+
+    const prev = { ...councilSyncTiming };
+    councilSyncTiming.readWaitMs = 20;
+    councilSyncTiming.holdMs = 20;
+    councilSyncTiming.maxMs = 60;
+    try {
+      const setup = await getSetup();
+      expect(setup.automatic.map((s: Json) => [s.provider, s.model])).toEqual([
+        ['claudeAgent', 'claude-opus-5-5'],
+        ['antigravity', 'gemini-4-neon'],
+      ]);
+      const sw = await getSoftware();
+      expect(sw.council.map((s: Json) => [s.provider, s.model])).toEqual([
+        ['claudeAgent', 'claude-opus-5-5'],
+        ['antigravity', 'gemini-4-neon'],
+      ]);
+      // council_start also uses the two-seat default, never the stale 3-seat row.
+      const a = await turn();
+      const started = await a.call('council_start', {
+        kind: 'review',
+        title: 'Fresh default while syncing',
+        question: 'Look.',
+        intro: 'Asked the council.',
+        project: 'Demo site',
+      });
+      await a.end();
+      expect(started).toMatchObject({ status: 'started' });
+      expect(started.members.map((m: Json) => m.name)).toEqual(['Claude Opus 5.5', 'Gemini 4 Neon']);
+      expect((await press('stop', started.councilId)).statusCode).toBe(200);
+      await t.services.background.settle();
+    } finally {
+      Object.assign(councilSyncTiming, prev);
+      await db().delete(councils).where(eq(councils.id, oldCouncilId));
+    }
   });
 });
 

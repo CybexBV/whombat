@@ -292,11 +292,18 @@ Setup and operation: `docs/github.md`.
 - **The council** (`apps/server/src/council/`, [council.md](../decisions/council.md)): with T3 Code at Manage, the agent
   can put a question or a goal to several AI models of different providers at once (`council_start`, `council_tell`,
   `council_note`, `council_finish`, `council_read`, and the plugin's `whombat:council` skill). Whombat always seats
-  T3 Code's own council, unless the person names members for one council: its lead sits the members T3 Code's council
-  skill names, and Whombat starts it on the reviewers T3 Code's last council sat (else one member per provider T3 Code
-  can run, at most three, the skill's companies first, `orchestrator_capabilities`) and moves a seat to the model that
-  came (`placeChild`, `councils.setup_name` “T3 Code”). How it runs is the skill's too: how many rounds, when it stops
-  and whether there is a score to reach; Settings → the assistant → Council only shows who sits. It starts one lead
+  T3 Code's own council, unless the person names members for one council (or Software development picks seats): its lead
+  sits the members T3 Code's council skill names, and Whombat keeps those seats in sync from T3 Code automatically
+  (`council/sync.ts`: directly from `orchestrator_capabilities.council` when present, else via one reused read-only
+  scratch thread at `approval-required` with `outputSchema` on a fast low-effort model, found by title across restarts
+  and settled after each read; refreshed on startup, hourly by housekeeping, on stale settings reads, and at most once
+  per council when a T3 Code council observes different reviewers). Both `councils.setup` and `software.get` read
+  T3 Code's council through `resolveT3Council` (`council/setups.ts`), and `council_start` seats those synced members
+  (falling back to two providers, Claude and Antigravity first, while a sync is pending or failed, and to the last T3
+  Code council only when T3 Code explicitly reports no council skill installed)
+  and moves a seat to the model that came (`placeChild`, `councils.setup_name` “T3 Code”). How it runs is the skill's
+  too: how many rounds, when it stops and whether there is a score to reach; Settings → the assistant → Council only
+  shows who sits. It starts one lead
   thread in T3 Code on the AI the chat runs on (`chatSeat`; the first seat only for a company T3 Code can't run), with the council's brief (`council/briefs.ts`): what was asked as the agent wrote it,
   the seats as `delegate_task` takes them, and rounds or a score only when the person asked for them for this council.
   The lead runs the council there by T3 Code's own council skill (the brief's steps and three rounds only for a lead
