@@ -42,6 +42,7 @@ import {
   DAY_CAPS,
   dayOf,
   hardTriesOf,
+  landingWaitsOnChecks,
   MAX_TRIES,
   milestoneOf,
   milestoneRepo,
@@ -603,9 +604,17 @@ export const stageStalled = defineCommand({
     const m = milestoneOf(project, input.stepId);
     if (!m || project.state !== 'running' || m.handoffs.eventAt !== input.since)
       return { next: 'seen', stop: [] };
-    if (m.state !== 'running' && m.state !== 'landing') return { next: 'seen', stop: [] };
+    // At the gate or before its order to land, a pass the half hour gave that is read again waits on the checks too.
+    const beforeLanding = landingWaitsOnChecks(m);
+    if (m.state !== 'running' && m.state !== 'landing' && !beforeLanding) return { next: 'seen', stop: [] };
     // A pass the half hour gave that is read again waits on the checks: one still running six hours on counts.
-    const waits = m.state !== 'running' ? 'work' : checksReadAgain(m) ? 'checks' : stageWaits(m);
+    const waits = beforeLanding
+      ? 'checks'
+      : m.state !== 'running'
+        ? 'work'
+        : checksReadAgain(m)
+          ? 'checks'
+          : stageWaits(m);
     if (waits === 'passed') return { next: 'seen', stop: [] };
     const leads = await liveLaunches(tx, project.id, m.stepId, 'lead');
     const reviews = await liveLaunches(tx, project.id, m.stepId, 'review');
@@ -643,13 +652,22 @@ export const stageStalled = defineCommand({
     }
     if (waits === 'review')
       return { next: await reviewAgain(tx, ctx, project, counted, true), stop: reviews };
+    // Back to its builder from the gate or an order not sent yet, keeping its review, as a red check would.
+    const toFix: ProjectMilestone = beforeLanding
+      ? {
+          ...counted,
+          state: 'running',
+          approvedCommit: null,
+          handoffs: { ...counted.handoffs, ready: null, landTold: null, landingChecks: null },
+        }
+      : counted;
     if (waits === 'checks')
       return {
         next: await failStage(
           tx,
           ctx,
           project,
-          counted,
+          toFix,
           'ci',
           'The repository’s checks didn’t finish within six hours.',
         ),

@@ -391,10 +391,11 @@ export type MilestonePhase =
   | 'beta';
 
 export function phaseOf(
-  m: Pick<ProjectMilestone, 'state' | 'stage' | 'stages' | 'handoffs' | 'fails'>,
+  m: Pick<ProjectMilestone, 'state' | 'stage' | 'stages' | 'handoffs' | 'fails' | 'approvedCommit'>,
   day: string | null = null,
 ): MilestonePhase | null {
   if (AT_WORK.includes(m.state) && typeof m.handoffs.waitingForProject === 'string') return 'repo';
+  if (landingWaitsOnChecks(m)) return 'checks';
   if (m.state === 'landing') return 'landing';
   if (m.state === 'gate') return 'gate';
   if (m.state === 'landed') return 'beta';
@@ -433,6 +434,26 @@ export function checksReadAgain(m: Pick<ProjectMilestone, 'stage' | 'handoffs'>)
   const s = m.stage;
   const commit = s ? handoff(m, stageKey(s, 'Commit')) : null;
   return !!s && !!commit && stageWaits(m) === 'passed' && provisionalPass(m, s, commit);
+}
+
+/**
+ * The last stage's commit while its order to land is still to go out: at the gate, or approved and not told yet. A pass
+ * the half hour gave is read once more before that order. Pure.
+ */
+export function landingCommit(m: Pick<ProjectMilestone, 'state' | 'handoffs' | 'approvedCommit'>): string | null {
+  if (m.state === 'gate') return typeof m.handoffs.ready === 'string' ? m.handoffs.ready : null;
+  if (m.state === 'landing' && m.approvedCommit && m.handoffs.landTold !== m.approvedCommit)
+    return m.approvedCommit;
+  return null;
+}
+
+/**
+ * Whether that read before the order to land waits on a check that started since (or on GitHub's answer): the step
+ * waits on its checks then, for the plan card and the six-hour stall, rather than deciding or landing. Pure.
+ */
+export function landingWaitsOnChecks(m: Pick<ProjectMilestone, 'state' | 'handoffs' | 'approvedCommit'>): boolean {
+  const commit = landingCommit(m);
+  return !!commit && m.handoffs.landingChecks === commit;
 }
 
 /**

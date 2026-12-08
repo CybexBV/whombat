@@ -169,7 +169,7 @@ const PHASE_WORDS: Record<MilestonePhase, string> = {
 
 /** Where a milestone stands in plain words: its stage, the phase and the round it is in. Pure. */
 export function phaseWords(
-  m: Pick<ProjectMilestone, 'state' | 'stage' | 'stages' | 'handoffs' | 'fails'>,
+  m: Pick<ProjectMilestone, 'state' | 'stage' | 'stages' | 'handoffs' | 'fails' | 'approvedCommit'>,
   day: string | null = null,
 ): string {
   const phase = phaseOf(m, day);

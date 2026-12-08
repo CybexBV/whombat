@@ -947,6 +947,73 @@ describe('the checks', () => {
     }
   });
 
+  it('waits at the gate as checks running on a check that started since, and sends it back after six hours', async () => {
+    fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['ci/required'] });
+    try {
+      const { projectId, planId } = await aProject({ stages: ['backend'] });
+      await projectsPass(t.services);
+      const lead = await thread(projectId, 'lead');
+      const b1 = await push();
+      await hand(projectId, 'backend', b1);
+      await reviewed(projectId, b1);
+      await handedAgo(projectId, 31);
+      await projectsPass(t.services);
+      await fake().simulateCheckRun({ repo: REPO, sha: b1, name: 'e2e', status: 'in_progress' });
+      await projectsPass(t.services);
+      let { m } = await milestone(projectId);
+      expect(m).toMatchObject({ state: 'gate', handoffs: { ready: b1, landingChecks: b1 } });
+      const [plan] = await db().select().from(plans).where(eq(plans.id, planId));
+      expect(plan?.steps[0]?.stateLabel).toContain('Checks running');
+      // Six hours on, it still runs: back to its builder as its checks, its review kept.
+      await handedAgo(projectId, 6 * 60 + 1);
+      await projectsPass(t.services);
+      ({ m } = await milestone(projectId));
+      expect(m).toMatchObject({
+        state: 'running',
+        approvedCommit: null,
+        fails: { backend: 1 },
+        handoffs: { ready: null, fixWhy: 'ci', backendReviewed: b1 },
+      });
+      expect(sends(lead).some((x) => x.includes('Land exactly'))).toBe(false);
+    } finally {
+      fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: [] });
+    }
+  });
+
+  it('reads a half-hour pass again right before the first order to land, for a check that started during the gate', async () => {
+    fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['ci/required'] });
+    const real = fake().compareStatus.bind(fake());
+    try {
+      const { projectId } = await aProject({ stages: ['backend'] });
+      await projectsPass(t.services);
+      const lead = await thread(projectId, 'lead');
+      const b1 = await push();
+      await hand(projectId, 'backend', b1);
+      await reviewed(projectId, b1);
+      await handedAgo(projectId, 31);
+      await projectsPass(t.services);
+      // A check starts while the gate reads the branch.
+      const started = vi.spyOn(fake(), 'compareStatus').mockImplementation(async (repo, base, head) => {
+        await fake().simulateCheckRun({ repo: REPO, sha: b1, name: 'e2e', status: 'in_progress' });
+        return real(repo, base, head);
+      });
+      await projectsPass(t.services);
+      started.mockRestore();
+      let { m } = await milestone(projectId);
+      expect(m).toMatchObject({ state: 'landing', approvedCommit: b1, handoffs: { landingChecks: b1 } });
+      expect(m.handoffs.landTold ?? null).toBeNull();
+      expect(sends(lead).some((x) => x.includes('Land exactly'))).toBe(false);
+      await fake().simulateCheckRun({ repo: REPO, sha: b1, name: 'e2e', conclusion: 'success' });
+      await projectsPass(t.services);
+      ({ m } = await milestone(projectId));
+      expect(m.handoffs.landTold).toBe(b1);
+      expect(sends(lead).some((x) => x.includes('Land exactly'))).toBe(true);
+    } finally {
+      vi.restoreAllMocks();
+      fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: [] });
+    }
+  });
+
   it('tells the builder once GitHub didn’t answer for its branch rules for an hour, with no checks on its commit', async () => {
     const rules = vi.spyOn(fake(), 'requiredStatusChecks').mockRejectedValue(new Error('GitHub is down'));
     try {

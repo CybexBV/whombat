@@ -23,7 +23,7 @@ import { readLastAnswer } from '../t3code/answer';
 import { mergeSteps, shownSteps } from '../t3code/handoff';
 import { launchTitle, needsOf, stateArgs, threadStateOf } from '../t3code/threads';
 import { callT3 } from '../things/kinds/business/t3code';
-import { checksRefused, checksRerun, stageChecked } from './checked';
+import { checksRefused, checksRerun, landingChecksWait, stageChecked } from './checked';
 import {
   launchRefused,
   leadActive,
@@ -40,6 +40,7 @@ import {
   checkNumber,
   handedAtOf,
   hasVerdict,
+  landingCommit,
   loadProject,
   milestoneOf,
   milestoneRepo,
@@ -1033,9 +1034,10 @@ async function checks(
 }
 
 /**
- * Before every order to land, the first at the gate and one sent again because T3 Code missed it: when the last stage's
- * checks passed only on the half hour, they are read once more, so a check that started since must pass (still
- * running: it waits; red: the stage goes back to its builder). True when the order may go out, and once it went out.
+ * Before every order to land, at the gate, right before the first goes out and before one sent again because T3 Code
+ * missed it: when the last stage's checks passed only on the half hour, they are read once more, so a check that
+ * started since must pass (still running: it waits, as the step's checks, for the card and the six-hour stall; red: the
+ * stage goes back to its builder). True when the order may go out, and once it went out.
  */
 export async function checksHoldForLanding(
   services: Services,
@@ -1043,15 +1045,17 @@ export async function checksHoldForLanding(
   m: ProjectMilestone,
 ): Promise<boolean> {
   const s = m.stage;
-  const commit =
-    m.state === 'gate'
-      ? m.handoffs.ready
-      : m.state === 'landing' && m.handoffs.landTold !== m.approvedCommit
-        ? m.approvedCommit
-        : null;
-  if (!s || typeof commit !== 'string' || !needsChecks(s)) return true;
+  const commit = landingCommit(m);
+  if (!s || !commit || !needsChecks(s)) return true;
   if (!provisionalPass(m, s, commit)) return true;
-  return (await checks(services, project, m, s, commit)) === 'passed';
+  const read = await checks(services, project, m, s, commit);
+  if (read === 'wait' && m.handoffs.landingChecks !== commit)
+    await services.pipeline.commit(
+      landingChecksWait,
+      { projectId: project.id, stepId: m.stepId, stage: s, commit },
+      projectCommit(project),
+    );
+  return read === 'passed';
 }
 
 /** Sends the lead what the record has for it, once. */
