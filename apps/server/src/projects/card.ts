@@ -314,7 +314,8 @@ const sentCards = new WeakMap<Services, Map<string, SentCard>>();
 /**
  * Sends the hand-overs again of each conversation whose project card changed since the last pass (its step, phase,
  * activity, pause or thread) or whose project no longer shows one (it ended, or projects were switched off), so the
- * card at the thread's end follows the work without a reload. `on`: the burrows with projects switched on.
+ * card at the thread's end follows the work without a reload. A conversation whose cards couldn't be sent counts as
+ * not sent: the next pass tries again. `on`: the burrows with projects switched on.
  */
 export async function publishProjectCards(services: Services, on: ReadonlySet<string>): Promise<void> {
   const before = sentCards.get(services) ?? new Map<string, SentCard>();
@@ -334,5 +335,12 @@ export async function publishProjectCards(services: Services, on: ReadonlySet<st
   }
   for (const [id, sent] of before) if (!now.has(id)) due.set(sent.conversationId, sent.burrowId);
   sentCards.set(services, now);
-  for (const [conversationId, burrowId] of due) await publishHandoffs(services, burrowId, conversationId);
+  for (const [conversationId, burrowId] of due) {
+    if (await publishHandoffs(services, burrowId, conversationId)) continue;
+    // Not sent: no card of it matches what the apps were told, and one that ended stays to be taken away.
+    for (const [id, sent] of before)
+      if (sent.conversationId === conversationId && !now.has(id)) now.set(id, { ...sent, key: '' });
+    for (const [id, sent] of now)
+      if (sent.conversationId === conversationId) now.set(id, { ...sent, key: '' });
+  }
 }

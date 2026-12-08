@@ -140,14 +140,14 @@ export async function t3HandoffsOf(
 }
 
 /**
- * The projects at work from the conversation, each one's live card (projects/card.ts). A card that can't be read leaves
- * the hand-overs as they are: the next pass sends it.
+ * The projects at work from the conversation, each one's live card (projects/card.ts); undefined when they can't be read
+ * now. An unread list is never an empty one: that would take the cards away until the next change.
  */
 async function projectsOf(
   services: Services,
   burrowId: string,
   conversationId: string,
-): Promise<ProjectWork[]> {
+): Promise<ProjectWork[] | undefined> {
   try {
     return await conversationProjects(services, burrowId, conversationId);
   } catch (err) {
@@ -155,44 +155,54 @@ async function projectsOf(
       { err: err instanceof Error ? err.message : String(err) },
       'project cards could not be read',
     );
-    return [];
+    return undefined;
   }
 }
 
-/** `conversations.handoffs`: the conversation's hand-overs and the projects at work from it. */
+/**
+ * `conversations.handoffs`: the conversation's hand-overs and the projects at work from it; without `projects` when they
+ * couldn't be read.
+ */
 export async function conversationWork(
   services: Services,
   burrowId: string,
   conversationId: string,
 ): Promise<ConversationHandoffs> {
+  const projects = await projectsOf(services, burrowId, conversationId);
   return {
     conversationId,
     handoffs: await conversationHandoffs(services.db, burrowId, conversationId, services.clock()),
-    projects: await projectsOf(services, burrowId, conversationId),
+    ...(projects ? { projects } : {}),
   };
 }
 
-/** Sends the conversation's hand-overs to whoever has it open. Never throws: the next read shows them anyway. */
+/**
+ * Sends the conversation's hand-overs to whoever has it open. Never throws: the next read shows them anyway. When its
+ * projects' cards can't be read, the frame goes without them, so the apps keep the cards they show; false then, and when
+ * nothing was sent, so the project pass sends them again.
+ */
 export async function publishHandoffs(
   services: Services,
   burrowId: string,
   conversationId: string,
-): Promise<void> {
+): Promise<boolean> {
   try {
     const now = services.clock();
     const handoffs = await conversationHandoffs(services.db, burrowId, conversationId, now);
     const projects = await projectsOf(services, burrowId, conversationId);
     services.bus.publish({
       topic: topics.conversation(conversationId),
-      event: { type: 'conversation.handoffs', conversationId, handoffs, projects },
+      event: { type: 'conversation.handoffs', conversationId, handoffs, ...(projects ? { projects } : {}) },
       eventId: null,
       at: iso(now),
       outboxId: null,
     });
+    return projects !== undefined;
   } catch (err) {
     services.log.warn(
       { err: err instanceof Error ? err.message : String(err) },
       't3 hand-overs could not be sent',
     );
+    return false;
   }
 }

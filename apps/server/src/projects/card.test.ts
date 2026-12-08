@@ -1,9 +1,13 @@
 import { ProjectWork } from '@whombat/core';
-import { describe, expect, it } from 'vitest';
-import type { ProjectMilestone } from '../db/schema/index';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { type ProjectMilestone, projects } from '../db/schema/index';
 import type { StoredStep } from '../domain/plans';
-import { type CardLaunch, type CardProject, cardLaunch, projectWorkOf } from './card';
+import type { Services } from '../services';
+import { publishHandoffs } from '../t3code/handoffs';
+import { type CardLaunch, type CardProject, cardLaunch, projectWorkOf, publishProjectCards } from './card';
 import { newMilestone } from './record';
+
+vi.mock('../t3code/handoffs', () => ({ publishHandoffs: vi.fn() }));
 
 const step = (id: string, title: string): StoredStep =>
   ({ id, title, state: 'queued', stateLabel: null, note: null }) as unknown as StoredStep;
@@ -126,5 +130,42 @@ describe('a project’s live card', () => {
       project({ state: 'withdrawn' }),
     ])
       expect(projectWorkOf(p, STEPS, null, null)).toBeNull();
+  });
+});
+
+describe('sending the cards again', () => {
+  /** A database that answers every read of `projects` with `rows` and every other read with nothing. */
+  const servicesOver = (rows: () => readonly CardProject[]) => {
+    const chain = (out: () => readonly unknown[]): unknown =>
+      new Proxy(() => {}, {
+        get: (_, key) =>
+          key === 'then'
+            ? (ok: (v: unknown) => unknown, no: (e: unknown) => unknown) =>
+                Promise.resolve(out()).then(ok, no)
+            : () => chain(out),
+      });
+    const db = { select: () => ({ from: (table: unknown) => chain(table === projects ? rows : () => []) }) };
+    return { db, log: { warn: vi.fn(), info: vi.fn() } } as unknown as Services;
+  };
+  const sent = vi.mocked(publishHandoffs);
+  beforeEach(() => sent.mockReset());
+
+  it('sends a card again at the next pass when it couldn’t be sent, also once its project ended', async () => {
+    let open: CardProject[] = [project()];
+    const services = servicesOver(() => open);
+    const on = new Set(['burrow-hq']);
+    sent.mockResolvedValueOnce(false).mockResolvedValue(true);
+    await publishProjectCards(services, on);
+    // Nothing changed, but the apps weren't told: it goes again, and then rests.
+    await publishProjectCards(services, on);
+    await publishProjectCards(services, on);
+    expect(sent).toHaveBeenCalledTimes(2);
+    open = [];
+    sent.mockResolvedValueOnce(false);
+    await publishProjectCards(services, on);
+    await publishProjectCards(services, on);
+    await publishProjectCards(services, on);
+    expect(sent).toHaveBeenCalledTimes(4);
+    expect(sent).toHaveBeenLastCalledWith(services, 'burrow-hq', 'cnv_1');
   });
 });
