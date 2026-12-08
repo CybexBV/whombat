@@ -387,10 +387,22 @@ type KitCredentialsDeclareResponse struct {
 	Declared int64 `json:"declared"`
 }
 
+// BoxKind is one of "whombat", "homebox".
+type BoxKind string
+
+const (
+	BoxKindWhombat BoxKind = "whombat"
+	BoxKindHomebox BoxKind = "homebox"
+)
+
+// BoxKindValues lists every BoxKind.
+var BoxKindValues = []BoxKind{BoxKindWhombat, BoxKindHomebox}
+
 type LinkBeginRequest struct {
 	Registration DeviceRegistration `json:"registration"`
 	Name         *string            `json:"name,omitempty"`
 	OwnNames     *bool              `json:"ownNames,omitempty"` // always true
+	Kind         *BoxKind           `json:"kind,omitempty"`
 }
 
 type LinkBeginResponse struct {

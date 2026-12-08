@@ -344,6 +344,7 @@ decision gets a row in the section it belongs to.
 | HOM-89 | A shared Home box switches: its pages carry the controls, and its owner pauses control in its own Settings. (`home.md`) |
 | HOM-90 | A screen's Home widgets switch, dim, move blinds and set heating as Home does; summary rows don't, and a door shows “Unlock to open” until unlocked. (`home.md`) |
 | HOM-91 | Whombat and the Home box share the relay client, door, own-address certificate checks and passkey checks in `@whombat/box-link`, with no backup-key derivation path. (`home.md`) |
+| HOM-92 | Control learns a box's kind (`whombat` or `homebox`) from `link.begin`, beside the signed registration, and shows it only in the account's box list and link page. (`home.md`) |
 
 ## Conversations and behaviour
 

@@ -37,6 +37,15 @@ export const HeartbeatUpdates = z.strictObject({
 });
 export type HeartbeatUpdates = z.infer<typeof HeartbeatUpdates>;
 
+/**
+ * What kind of box a device is, as control knows it (4.23): a Whombat (`whombat`) or a Whombat Home box (`homebox`).
+ * The box says it in `link.begin`; one that says nothing is a Whombat, as every box before 4.23 was. Control keeps it
+ * per device and shows it in the account's box list, so a Home-only person's account holds their Home box. It is not
+ * part of the box's signed registration, so the registration's bytes and proofs are the same for both kinds.
+ */
+export const BoxKind = z.enum(['whombat', 'homebox']);
+export type BoxKind = z.infer<typeof BoxKind>;
+
 /** The code the box shows while Link starts, and where the person types it (`https://app.whombat.com/link`). */
 export const LinkPending = z.object({
   code: LinkCode,
@@ -172,12 +181,19 @@ export const LINK_DEVICE_OPS = {
    * against the registration's management key. `name` is the box's name, when it has one, for the confirm page. A box
    * already `on` (or in `grace`) gets its state without a new code. Refuses a retired device (`device_revoked`) and
    * more than 10 an hour per device or address (`rate_limited`). Audited as `link.begun`.
+   *
+   * `kind` (4.23): what kind of box asks, beside the registration and never inside it, so the signed registration
+   * bytes stay as they are. Absent is `whombat`. A Home box always sends `homebox`; a Whombat may leave it out. Control
+   * records it with the first `link.begin` it accepts for the device and keeps it: a later one with another kind is
+   * refused (`device_exists`). A control before 4.23 refuses the member (strict body), so only a Home box sends it, and
+   * only to a control on 4.23. A Home box's Link costs and counts as a Whombat's.
    */
   'link.begin': {
     body: z.strictObject({
       registration: DeviceRegistration,
       name: hostTextSchema(64).optional(),
       ownNames: OwnNamesFlag,
+      kind: BoxKind.optional(),
     }),
     response: z.object({ link: DeviceLinkStatus }),
   },
@@ -214,7 +230,9 @@ export const LINK_DEVICE_OPS = {
   /**
    * The other Whombats linked to the same account as this box (4.14), for the menu under the box's name: an answer only
    * while this box's Link runs (`on`, `grace`, or `starting` once confirmed); otherwise, and for a box in no account,
-   * an empty list. Never this box itself, never another account's. Reads only; its own budget of 120 an hour.
+   * an empty list. Never this box itself, never another account's, and never a Home box (kind `homebox`, 4.23): the
+   * apps learn a person's Home boxes from the box and the account's list (`LinkedBox.kind`), and a box before 4.23
+   * would show one as a Whombat. Reads only; its own budget of 120 an hour.
    */
   'link.whombats': {
     body: z.strictObject({}),

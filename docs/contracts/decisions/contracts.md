@@ -12608,3 +12608,15 @@ Whombat House is removed (Whombat house-removed.md HRM-01…HRM-21). Taking its 
   page transport strictly when the credential's `rpId` is `app.whombat.com` and the page origin is the hosted app
   (`https://app.whombat.com` or configured dev `WHOMBAT_APP_URL`), still enforcing `joinsAllowed` and refusing
   `whombat.app` passkeys on browser pages.
+
+## CT-1820…CT-1821 A box's kind at control — contracts 4.23.0 (2026-12-08)
+
+The first release with Home API 2 (`@whombat/home-api`, `./v2`; Whombat home.md HOM-52…HOM-91) and session minor 121.
+
+- **CT-1820** `link.begin` takes an optional `kind`, `BoxKind` (`whombat` | `homebox`, Go `device.BoxKind`), beside
+  `registration` and never inside it: `registrationSigningBytes`, `DeviceRegistration` and the `registrations` vectors
+  are unchanged, and a registration carrying `kind` is refused (strict). Absent is `whombat`. A control before 4.23
+  refuses the member (strict body), so only a Home box sends it (Whombat home.md HOM-92).
+- **CT-1821** The account site's `LinkedBox` and `LinkLookup` carry an optional `kind` (absent from an older control: a
+  Whombat). `link.whombats` lists no Home box, so a box before 4.23 never shows one as a Whombat. Additions only: no
+  new major, and the session protocol is untouched.

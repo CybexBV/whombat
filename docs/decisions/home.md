@@ -183,6 +183,12 @@ They land on John's yes.
 |---|---|---|
 | HOM-91 | **Whombat and the Home box share the relay client, door, own-address certificate checks and WebAuthn passkey verification in `@whombat/box-link` (`packages/box-link/`).** Its subpaths (`./outage`, `./relay`, `./door`, `./own-address`, `./passkeys`) have no database or backup-key derivation dependency: Whombat's server wires Postgres, A3 claim handling and backup-key envelopes around them, while the Home box runs its own Link, own-address door and passkey verification (`app.whombat.com` and `whombat.app` over `homePasskeyChallenge`) directly without PRF backup-key derivation. | One implementation of the relay lease, door TLS termination with per-host session-ticket isolation, CT watch and WebAuthn checks for both boxes; Home box backups open with the recovery code (HOM-34), not a passkey PRF key. |
 
+## The box's kind at control (step 8)
+
+| # | Decision | Why |
+|---|---|---|
+| HOM-92 | **Control learns a box's kind from its `link.begin`, for the account's list only.** `kind` is `whombat` or `homebox` (`BoxKind`), sent beside the signed registration and never inside it, so the registration's bytes and proofs stay as they are; absent is `whombat`, as from every box before contracts 4.23. Control keeps the kind of the first `link.begin` it accepts for a device and refuses another later (`device_exists`). The account's boxes and the link page say it (`LinkedBox.kind`, `LinkLookup.kind`); `link.whombats` lists no Home box. A Home box's Link counts and costs as a Whombat's. The apps still take a box's kind from the box when they open it (`app_ready`, HOM-57). | A Home-only person's account must show their Home box as a home, and the link page must say what it adds; changing the signed bytes would break every box's proofs, and an older Whombat would list a Home box as a Whombat. |
+
 ## The House removal
 
 | # | Decision | Why |

@@ -17,6 +17,7 @@ import { z } from 'zod';
 import { BillingRedirect, PlanInterval, SubscriptionTerms } from './billing.js';
 import { DeviceId } from './common.js';
 import { AddressLeaving } from './device/address.js';
+import { BoxKind } from './device/link.js';
 import { TermsVersion } from './directory.js';
 import { controlEndpoint } from './endpoint.js';
 
@@ -43,6 +44,11 @@ export const LinkLookup = z.object({
    * left this year. Absent or false: the account site offers no choice and the box gets a random name.
    */
   chooseName: z.boolean().optional(),
+  /**
+   * What kind of box the code belongs to (4.23), as it said in `link.begin`, so the page asks about a Whombat or a
+   * Whombat Home. Absent from an older control: a Whombat.
+   */
+  kind: BoxKind.optional(),
 });
 export type LinkLookup = z.infer<typeof LinkLookup>;
 
@@ -229,6 +235,12 @@ export const LinkedBox = z.object({
    * control or box: open `https://<host>/`, which asks for the six letters too.
    */
   claimUrl: OwnAddressClaimUrl.optional(),
+  /**
+   * What kind of box it is (4.23), as it said in `link.begin`: a Whombat or a Whombat Home box, which the apps show with
+   * a house and list under the person's homes. An account may hold any mix of both, and each counts once in the
+   * subscription's quantity. Absent from an older control: a Whombat.
+   */
+  kind: BoxKind.optional(),
 });
 export type LinkedBox = z.infer<typeof LinkedBox>;
 

@@ -73,6 +73,13 @@
     "ownNames": {
       "type": "boolean",
       "const": true
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "whombat",
+        "homebox"
+      ]
     }
   },
   "required": [
