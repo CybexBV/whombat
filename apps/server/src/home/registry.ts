@@ -22,7 +22,7 @@
  * Pure registration and small reads; no route, no realtime of its own.
  */
 import { newId } from '@whombat/core';
-import { and, desc, eq, gte, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, isNull } from 'drizzle-orm';
 import type { ApplyContext } from '../commit/types';
 import type { Db, Tx } from '../db/client';
 import { changes } from '../db/schema/index';
@@ -468,8 +468,6 @@ export async function recordOrMergeChange(
           eq(changes.actorId, input.actorId),
           eq(changes.kind, input.kind.slice(0, 80)),
           eq(changes.mergeKey, merge.key.slice(0, 300)),
-          sql`${changes.conversationId} is not distinct from ${conversationId}`,
-          sql`${changes.threadRootId} is not distinct from ${threadRootId}`,
           isNull(changes.undoneAt),
           isNull(changes.undoAskedAt),
           gte(changes.createdAt, new Date(at.getTime() - CHANGE_MERGE_WINDOW_MS)),
@@ -479,8 +477,14 @@ export async function recordOrMergeChange(
       .limit(1)
       .for('update');
     const opened = earlier?.undoEnc ? openChange(writer.services.custody, earlier) : null;
-    // Both with an Undo (that still opens) or both without one: else each keeps its own.
-    const fits = earlier && (input.undo ? opened !== null : earlier.undoEnc === null);
+    // Both with an Undo (that still opens) or both without one: else each keeps its own. Only into the thing's last
+    // change, and only when that was made in the same conversation and thread: one from before another thread's save
+    // would undo that save too.
+    const fits =
+      earlier &&
+      earlier.conversationId === conversationId &&
+      earlier.threadRootId === threadRootId &&
+      (input.undo ? opened !== null : earlier.undoEnc === null);
     if (earlier && fits) {
       const fields = mergedFields(earlier.mergeFields ?? [], merge.fields).slice(0, 50);
       const payload = input.undo && opened ? merge.undo(opened.undo.payload, input.undo.payload) : null;

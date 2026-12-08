@@ -34,6 +34,9 @@ const NOT_CHANGES = [
 
 const HOUR = 60 * 60_000;
 
+/** Any character but what JavaScript's `\s` takes for a space, so a title the list would drop never takes a place. */
+const NOT_ONLY_SPACE = '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]';
+
 /**
  * Only the owner's own turns in their Chat with this agent get it, in a thread: not a channel or Feedback (others read
  * there, or outsiders' words start the turn), not a turn a member asked for, not a Finance turn, a search answer or a
@@ -107,7 +110,7 @@ export async function changedElsewhereOf(
         notInArray(changes.kind, NOT_CHANGES),
         notLike(changes.kind, `${EVERYDAY_CHANGE_PREFIX}%`),
         // A change without words has nothing to tell (and the runner refuses an empty title in the claim).
-        sql`${changes.title} ~ '[^[:space:]]'`,
+        sql`${changes.title} ~ ${NOT_ONLY_SPACE}`,
         gt(changes.createdAt, from),
         lte(changes.createdAt, now),
         // Handing work to T3 Code changes no thing, and its words can come from an outsiders' report: a connection's

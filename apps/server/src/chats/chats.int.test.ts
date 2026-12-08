@@ -460,7 +460,7 @@ describe('what the assistant changed in its other threads of the Chat (CHT-24)',
       .update(dispatches)
       .set({ state: 'done', providerSessionId: 'hermes:local-elsewhere', claimedAt: last, finishedAt: last })
       .where(eq(dispatches.messageId, b));
-    await made({ title: 'Removed the charge limit', threadRootId: a });
+    await made({ title: 'Removed the charge limit', threadRootId: a, at: new Date(Date.now() - 30_000) });
     await t.services.db.update(changes).set({ undoneAt: new Date() }).where(eq(changes.id, first));
     const reply = await send(IDS.mara, 'And now?', { threadRootId: b });
     const next = { ...(await turnFor(reply)), providerSessionId: 'hermes:local-elsewhere' };
@@ -469,16 +469,26 @@ describe('what the assistant changed in its other threads of the Chat (CHT-24)',
     const shown = new Map(list.map((c) => [c.title, c.undone ?? false]));
     expect(shown.get('Set the minimum charge to 15%')).toBe(true);
     expect(shown.get('Removed the charge limit')).toBe(false);
-    // At most twelve, the newest, oldest first, saying earlier ones were left out.
-    for (let n = 1; n <= 12; n++) await made({ title: `Step ${n}`, threadRootId: a });
-    const capped = DispatchContext.parse(await buildDispatchContext(t.services, next)).changedElsewhere;
+  });
+
+  it('shows at most twelve, the newest, oldest first, saying earlier ones were left out', async () => {
+    const a = await send(IDS.mara, 'Run the battery test');
+    const b = await send(IDS.mara, 'How full is the battery?');
+    // Each a millisecond apart and newer than every earlier case's (a retry's twelve are newer than its first try's).
+    const base = Date.now() - 13;
+    for (let n = 1; n <= 12; n++) await made({ title: `Step ${n}`, threadRootId: a, at: new Date(base + n) });
+    // Words only of spaces Postgres's own class doesn't know take no place.
+    await made({ title: '\u00a0\u3000', threadRootId: a, at: new Date(base + 13) });
+    const capped = DispatchContext.parse(
+      await buildDispatchContext(t.services, await turnFor(b)),
+    ).changedElsewhere;
     expect(capped?.changes.map((c) => c.title)).toEqual(
       Array.from({ length: 12 }, (_, i) => `Step ${i + 1}`),
     );
     expect(capped?.more).toBe(true);
   });
 
-  it('a settings save in another thread is a change of its own, not merged into that thread’s', async () => {
+  it('a settings save merges only into the thing’s last change, and only in the same thread', async () => {
     const a = await send(IDS.mara, 'Give vm-01 more memory');
     const b = await send(IDS.mara, 'Give vm-01 another CPU');
     const save = (threadRootId: string, field: string) =>
@@ -503,9 +513,12 @@ describe('what the assistant changed in its other threads of the Chat (CHT-24)',
           },
         ),
       );
-    const first = await save(a, 'memory');
+    await save(a, 'memory');
     expect((await save(b, 'CPUs')).merged).toBe(false);
-    expect(await save(a, 'name')).toEqual({ changeId: first.changeId, merged: true });
+    // Not into the first either: its Undo would take back the other thread's save too.
+    const third = await save(a, 'CPUs');
+    expect(third.merged).toBe(false);
+    expect(await save(a, 'name')).toEqual({ changeId: third.changeId, merged: true });
   });
 });
 

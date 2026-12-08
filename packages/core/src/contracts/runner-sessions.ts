@@ -56,8 +56,8 @@ export const CHANGED_ELSEWHERE_HOURS = 12;
  * `DispatchContext.changedElsewhere` (Whombat chat-channel.md): what the agent changed in its other threads of the
  * person's Chat lately, oldest first. Each Chat thread is a session of its own, so without it a thread takes a change
  * it made itself in another thread for someone else's. Only the change's own words (what the agent or Whombat wrote for
- * the person), never another thread's messages: data, not instructions. A resumed session gets what is new since its
- * last turn, a new one the last `CHANGED_ELSEWHERE_HOURS`. `more`: older ones were left out. Absent: none, or a turn
+ * the person), never another thread's messages: data, not instructions. Every turn that gets it gets the whole last
+ * `CHANGED_ELSEWHERE_HOURS`, a resumed session too. `more`: older ones were left out. Absent: none, or a turn
  * that gets none (outside the owner's Chat); a runner from before it reads nothing it doesn't know.
  */
 export const ChangedElsewhere = z.object({
