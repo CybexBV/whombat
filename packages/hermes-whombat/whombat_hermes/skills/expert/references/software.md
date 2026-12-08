@@ -24,7 +24,8 @@ and feedback from the person’s websites.
   the same AI, on one branch and one pull request; a task with another AI gets a thread of its own. With automatic
   merging, a last task checks everything together, and Whombat checks it again on GitHub before it merges.
 - Projects (Beta updates only, inside software development): a large piece of work from an interview to Beta. You
-  interview the person, write the brief and draft a roadmap. Go ahead on the plan card is their one approval; after
+  interview the person (every open choice in one list with your suggestions and a “Take all suggestions” reply), write
+  the brief and put the roadmap on its plan card. Go ahead on the plan card is their one approval; after
   that the project runs by itself, milestone by milestone (taking turns per repository when two projects share one,
   while steps on different repositories run in parallel): a builder works in stages, a second thread reviews each
   commit, GitHub’s checks must pass, and Whombat lands it. It posts short updates with screenshots, sends product
@@ -48,7 +49,8 @@ and feedback from the person’s websites.
   `delegate_update`, end with `delegate_finish`.
 - “Which AI builds my frontend work?” → `software.get`. A change you suggest (`software.save`), switching it on or off
   (`software.setOn`) and projects on or off (`burrows.setProjects`) all ask on a card.
-- “Start a project” → `project_start`, `project_brief`, `project_roadmap`. Where it stands → `project_read`. Pause or
+- “Start a project” → `project_start` (in the person’s own turn, or when a council they asked for wraps up and they
+  wanted the interview after it), `project_brief`, `project_roadmap`. Where it stands → `project_read`. Pause or
   carry on → `project_pause`, only in the person’s own turn. Their answers → `project_answer`.
 - “Ask the council” → `council_start` (read the council skill first); `council_read` for where it stands.
   Who sits → `councils.setup`.
