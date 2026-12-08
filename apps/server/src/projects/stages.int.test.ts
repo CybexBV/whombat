@@ -40,6 +40,7 @@ import { useVaultNetForTests } from '../vault/net';
 import { createProject, pauseProject, resumeProject } from './commands';
 import { MAX_FIX_TRIES, MAX_STAGE_FIXES, newMilestone } from './record';
 import { PROJECT_SHOTS_MAX } from './shots';
+import { RERUN_SHOWS_MS } from './stages';
 import { projectsPass } from './sweep';
 import { picturePath, projectShotUploads } from './upload';
 
@@ -679,6 +680,17 @@ describe('the checks', () => {
   /** A GitHub Actions job's page in workflow run `run`. */
   const jobPage = (run: number, job: number) => `https://github.com/${REPO}/actions/runs/${run}/job/${job}`;
 
+  /** Runs `fn` with the box's clock `ms` ahead. */
+  async function ahead<T>(ms: number, fn: () => Promise<T>): Promise<T> {
+    const real = t.services.clock;
+    t.services.clock = () => new Date(real().getTime() + ms);
+    try {
+      return await fn();
+    } finally {
+      t.services.clock = real;
+    }
+  }
+
   /** The check run of that name on the commit, as GitHub has it now. */
   async function runOf(sha: string, name: string) {
     const res = await fake().checkRuns(REPO, sha, null);
@@ -1053,13 +1065,117 @@ describe('the checks', () => {
     let { m } = await milestone(projectId);
     expect(m).toMatchObject({ fails: { backend: 1 }, handoffs: { fixWhy: 'stopped' } });
     await projectsPass(t.services);
-    // The builder hands on the same commit without running the check itself: Whombat runs it once more.
+    // The builder hands on the same commit without running the check itself: once its own run had a few minutes to
+    // show, Whombat runs it once more.
     const asked = fake().reruns.length;
     t3.runAgain(lead);
     await hand(projectId, 'backend', b1);
+    expect(fake().reruns.length).toBe(asked);
+    await ahead(RERUN_SHOWS_MS, () => projectsPass(t.services));
     ({ m } = await milestone(projectId));
     expect(m.fails).toEqual({ backend: 1 });
     expect(fake().reruns.slice(asked)).toEqual([{ repo: REPO, runId: 9600 }]);
+  });
+
+  it('asks GitHub to run a stopped job again only once the other jobs of its workflow run ended', async () => {
+    const { projectId } = await aProject({ stages: ['backend'] });
+    await projectsPass(t.services);
+    const b1 = await push();
+    await hand(projectId, 'backend', b1);
+    await fake().simulateCheckRun({
+      repo: REPO,
+      sha: b1,
+      name: 'public-ci',
+      conclusion: 'cancelled',
+      url: jobPage(9700, 9701),
+    });
+    await fake().simulateCheckRun({
+      repo: REPO,
+      sha: b1,
+      name: 'e2e',
+      status: 'in_progress',
+      url: jobPage(9700, 9702),
+    });
+    t3.finish(await thread(projectId, 'review'), 'Fine.\n[whombat: review passed]');
+    const asked = fake().reruns.length;
+    await projectsPass(t.services);
+    let { m } = await milestone(projectId);
+    expect(m.fails).toEqual({});
+    expect(fake().reruns.length).toBe(asked);
+    await fake().simulateCheckRun({
+      repo: REPO,
+      sha: b1,
+      name: 'e2e',
+      conclusion: 'success',
+      url: jobPage(9700, 9702),
+    });
+    await projectsPass(t.services);
+    ({ m } = await milestone(projectId));
+    expect(m.fails).toEqual({});
+    expect(fake().reruns.slice(asked)).toEqual([{ repo: REPO, runId: 9700 }]);
+  });
+
+  it('remembers a re-run GitHub refused while the review ran, and says so once its verdict is in', async () => {
+    const { projectId } = await aProject({ stages: ['backend'] });
+    await projectsPass(t.services);
+    const b1 = await push();
+    await hand(projectId, 'backend', b1);
+    await fake().simulateCheckRun({
+      repo: REPO,
+      sha: b1,
+      name: 'public-ci',
+      conclusion: 'cancelled',
+      url: jobPage(9800, 9801),
+    });
+    fake().failNextRerun = new Error('refused');
+    await projectsPass(t.services);
+    let { m } = await milestone(projectId);
+    expect(m.fails).toEqual({});
+    t3.finish(await thread(projectId, 'review'), 'Fine.\n[whombat: review passed]');
+    await projectsPass(t.services);
+    ({ m } = await milestone(projectId));
+    expect(m).toMatchObject({ fails: { backend: 1 }, handoffs: { fixWhy: 'stopped', backendReviewed: b1 } });
+    expect(m.handoffs.fixDetail).toContain('wouldn’t let Whombat');
+  });
+
+  it('leaves checks that stopped before the hand-on a few minutes, for the runs the builder started itself', async () => {
+    const { projectId } = await aProject({ stages: ['backend'] });
+    await projectsPass(t.services);
+    const b1 = await push();
+    await fake().simulateCheckRun({
+      repo: REPO,
+      sha: b1,
+      name: 'public-ci',
+      conclusion: 'timed_out',
+      url: jobPage(9900, 9901),
+    });
+    await fake().simulateCheckRun({
+      repo: REPO,
+      sha: b1,
+      name: 'buildkite',
+      conclusion: 'cancelled',
+      url: 'https://buildkite.example.com/builds/2',
+    });
+    const asked = fake().reruns.length;
+    await hand(projectId, 'backend', b1);
+    t3.finish(await thread(projectId, 'review'), 'Fine.\n[whombat: review passed]');
+    await projectsPass(t.services);
+    let { m } = await milestone(projectId);
+    expect(m.fails).toEqual({});
+    expect(fake().reruns.length).toBe(asked);
+    // The builder's own runs show up and pass: nothing was asked for them.
+    await fake().simulateCheckRun({
+      repo: REPO,
+      sha: b1,
+      name: 'public-ci',
+      conclusion: 'success',
+      url: jobPage(9900, 9902),
+    });
+    await fake().simulateCheckRun({ repo: REPO, sha: b1, name: 'buildkite', conclusion: 'success' });
+    await ahead(RERUN_SHOWS_MS, () => projectsPass(t.services));
+    ({ m } = await milestone(projectId));
+    expect(m).toMatchObject({ state: 'gate', fails: {}, handoffs: { backendChecked: b1 } });
+    expect(fake().reruns.length).toBe(asked);
   });
 
   it('keeps a running review when a check Whombat can’t run again stopped, and fails the stage after its verdict', async () => {

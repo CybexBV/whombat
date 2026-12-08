@@ -442,6 +442,7 @@ export function checksReadAgain(m: Pick<ProjectMilestone, 'stage' | 'handoffs'>)
 export interface CheckRerun {
   id: number;
   at: string;
+  refused?: boolean;
 }
 
 /**
