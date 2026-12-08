@@ -6,7 +6,7 @@
  * on GitHub with the head the checks passed on (outside any transaction), and records it in its own commit, which says
  * in the person's thread, in one line, that it merged or why it left the pull request for them.
  */
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { MERGE_WORDS, mergeHistory, mergeReadiness } from '../automations/merge';
 import { mergeTarget, recordMerge } from '../commands/prs';
@@ -54,10 +54,18 @@ export async function promptMergeStep(db: Db, watch: T3WatchRow, now: Date): Pro
   // A finish line's later news (`finish`) comes after the end, so it counts as the end too.
   const told = watch.told?.event;
   if (watch.state !== 'idle' || (told !== 'finished' && told !== 'finish') || !ended) return { kind: 'wait' };
+  // A job stopped with a plan waiting for the person's go-ahead hasn't built anything yet: keep merge wanted.
+  if (watch.goAheadSince || watch.told?.plan) return { kind: 'wait' };
   if (watch.status && UNFINISHED.has(watch.status)) return { kind: 'left', text: null };
   const pr = progressOf(watch.progress).pullRequest;
   const late = now.getTime() > ended.getTime() + PROMPT_MERGE_GRACE_MS;
-  if (!pr) return late ? { kind: 'left', text: PROMPT_MERGE_WORDS.nothing } : { kind: 'wait' };
+  if (!pr) {
+    if (!late) return { kind: 'wait' };
+    // A job whose finish line lands on main itself (`landed` / `beta`) normally opens no pull request and is checked
+    // by `finish.ts`: close the prompt merge quietly instead of posting “nothing to merge”.
+    if (watch.finishLine === 'landed' || watch.finishLine === 'beta') return { kind: 'left', text: null };
+    return { kind: 'left', text: PROMPT_MERGE_WORDS.nothing };
+  }
   const target = await mergeTarget(db, watch.burrowId, pr.number, pr.repo);
   if (!target && !late) return { kind: 'wait' };
   const history = target
@@ -131,7 +139,13 @@ export async function mergePromptJobs(services: Services): Promise<void> {
   const rows = await db
     .select(t3WatchColumns)
     .from(t3Watches)
-    .where(and(eq(t3Watches.state, 'idle'), sql`${t3Watches.merge}->>'state' = 'wanted'`))
+    .where(
+      and(
+        eq(t3Watches.state, 'idle'),
+        isNull(t3Watches.goAheadSince),
+        sql`${t3Watches.merge}->>'state' = 'wanted'`,
+      ),
+    )
     .orderBy(t3Watches.runEndedAt)
     .limit(PER_PASS);
   for (const watch of rows) {

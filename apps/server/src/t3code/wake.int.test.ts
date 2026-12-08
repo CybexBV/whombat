@@ -16,7 +16,7 @@ import { IDS } from '../seed/test-world';
 import { setConnectionKeys } from '../test/connections';
 import { useTestServer } from '../test/harness';
 import { mcpClient } from '../test/mcp';
-import { accountOf, agentTokenFor, sessionFor } from '../test/tokens';
+import { accountOf, agentTokenFor, sessionFor, tokenForDispatch } from '../test/tokens';
 import { useVaultNetForTests } from '../vault/net';
 import { FINISH_BRIEF_MARK, GO_AHEAD_REFUSAL, PLAN_WAIT_MARKER } from './brief';
 import { OWNERS_QUESTION } from './open-question';
@@ -1196,6 +1196,34 @@ describe('the plan stop and its go-ahead guard', () => {
     const [resultMsg] = await resultsOf(threadId);
     expect(resultMsg?.text).toContain('Add the new field.');
     expect(resultMsg?.text).not.toContain(PLAN_WAIT_MARKER);
+
+    // Replying in the waiting-plan wake defaults asks to true even without a trailing question mark, and respects false.
+    const wakeDispatchId = waiting?.dispatchId;
+    if (!wakeDispatchId) throw new Error('expected waiting plan wake dispatch');
+    await db().update(dispatches).set({ state: 'running' }).where(eq(dispatches.id, wakeDispatchId));
+    const wakeToken = await tokenForDispatch(t.services, wakeDispatchId);
+    const wakeMcp = await mcpClient(t.baseUrl, wakeToken.token);
+    try {
+      const asked = await wakeMcp.client.callTool({
+        name: 'reply_in_thread',
+        arguments: {
+          messageId: ROOT,
+          text: 'The plan adds the field and updates the server.\nREPLIES: Implement everything, use your suggestions | Cancel',
+        },
+      });
+      expect(asked.structuredContent).toMatchObject({
+        status: 'ok',
+        asks: true,
+        suggestions: ['Implement everything, use your suggestions', 'Cancel'],
+      });
+      const explicitNo = await wakeMcp.client.callTool({
+        name: 'reply_in_thread',
+        arguments: { messageId: ROOT, text: 'Noted.', asks: false },
+      });
+      expect(explicitNo.structuredContent).toMatchObject({ status: 'ok', asks: false });
+    } finally {
+      await wakeMcp.close();
+    }
     for (const w of await wakes()) await done(w.id);
 
     // Another pass and a quiet pass keep the plan waiting, never re-wake and never settle; the watch goes quiet.
