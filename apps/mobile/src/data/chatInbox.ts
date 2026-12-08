@@ -146,8 +146,20 @@ export function threadReadUpTo(
 
 /** The message box's least height cap: about five lines, as it always had. */
 export const COMPOSER_MIN_CAP = 120;
+/** Never squash the text field under a single line, even on a very cramped screen. */
+export const COMPOSER_MIN_HEIGHT = 46;
+/** Room left for the conversation above a growing message box while the box still gets at least five lines. */
+export const COMPOSER_MESSAGES_MIN = 56;
 /** Share of the screen's height a long message may grow the box to before it scrolls inside. */
 export const COMPOSER_SCREEN_SHARE = 0.4;
+
+/** Space inside the keyboard-avoiding container shared between the message box and everything else above the keyboard. */
+export interface ComposerRoom {
+  /** Height inside the keyboard-avoiding container above the keyboard. */
+  available: number;
+  /** Height taken by other views sharing that container with the text field (cards, chips, bar padding, note). */
+  occupied: number;
+}
 
 /** The “+” line that opens the saved prompts, and the line that opens `/code` when T3 Code is connected. */
 export const PROMPTS_ADD = 'prompts';
@@ -168,9 +180,52 @@ export function plusLabel(ids: readonly string[], locale?: string): string {
   return prompts ? promptWords(locale).title : t('data.chatInbox.attach');
 }
 
-/** How tall the message box's text may grow on a screen `height` tall: 40 % of it, never under 120. */
-export function composerMaxHeight(height: number): number {
-  return Math.max(COMPOSER_MIN_CAP, Math.round(height * COMPOSER_SCREEN_SHARE));
+/**
+ * How tall the message box's text may grow on a screen `height` tall: up to 40 % of the screen (never under 120),
+ * bounded by the room actually left above the keyboard (`room`) so a long message scrolls inside the box instead of
+ * growing behind the keyboard. Keeps a strip of the conversation visible when the box still has at least five lines.
+ */
+export function composerMaxHeight(height: number, room?: ComposerRoom | null): number {
+  const screenCap = Math.max(COMPOSER_MIN_CAP, Math.round(height * COMPOSER_SCREEN_SHARE));
+  if (!room) return screenCap;
+  const hardCap = Math.floor(room.available - room.occupied);
+  const withConversation = Math.max(COMPOSER_MIN_CAP, hardCap - COMPOSER_MESSAGES_MIN);
+  const fit = Math.max(COMPOSER_MIN_HEIGHT, Math.min(hardCap, withConversation));
+  return Math.min(screenCap, fit);
+}
+
+/**
+ * How tall a suggestion list above the message box (slash commands, `@` mentions) may grow before scrolling inside,
+ * so it never pushes the pill behind the keyboard.
+ */
+export function composerAboveMaxHeight(room?: ComposerRoom | null, cap = 232): number {
+  if (!room) return cap;
+  const fit = Math.floor(room.available - room.occupied - COMPOSER_MIN_HEIGHT - 8);
+  return Math.max(88, Math.min(cap, fit));
+}
+
+/**
+ * Whether a waiting question card above the reply box folds its quick-reply chips while keeping the question line:
+ * while the keyboard is up and the person has typed a reply of their own, or when the full card would leave the
+ * reply box under a single line above the keyboard.
+ */
+export function questionCardCompact({
+  keyboardOpen,
+  hasDraft,
+  available,
+  fullCardHeight,
+  otherOccupied,
+}: {
+  keyboardOpen: boolean;
+  hasDraft: boolean;
+  available: number | null;
+  fullCardHeight: number;
+  otherOccupied: number;
+}): boolean {
+  if (!keyboardOpen) return false;
+  if (hasDraft) return true;
+  if (available === null || fullCardHeight <= 0) return false;
+  return available - fullCardHeight - otherOccupied < COMPOSER_MIN_HEIGHT;
 }
 
 /* A thread's root from the inbox --------------------------------------------------------------------------------- */

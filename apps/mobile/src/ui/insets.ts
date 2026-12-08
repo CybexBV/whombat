@@ -80,3 +80,17 @@ export function keyboardOverlap(keyboard: number, windowHeight: number, viewBott
   'worklet';
   return Math.max(0, keyboard - Math.max(0, windowHeight - viewBottom));
 }
+
+/**
+ * The height inside a keyboard-avoiding view that stays clear of the keyboard: its own height less the part the
+ * keyboard covers, never below zero. Runs on the UI thread.
+ */
+export function keyboardRoom(
+  containerHeight: number,
+  keyboard: number,
+  windowHeight: number,
+  viewBottom: number,
+): number {
+  'worklet';
+  return Math.max(0, containerHeight - keyboardOverlap(keyboard, windowHeight, viewBottom));
+}

@@ -58,6 +58,7 @@ const FILES = [
   // + the folded line of a card as it was and its “Newest” link, 44dp each (card-moves.md CM-10). − the live run card,
   // in ui/liveRunCard.tsx. − quick replies, in ui/quickReplies.tsx. − the composer's “+”, in ui/composerButtons.tsx.
   'src/ui/chat.tsx',
+  'src/ui/composer.tsx',
   // The composer's “+”: a 32dp round padded with hitSlopFor(32).
   'src/ui/composerButtons.tsx',
   // Quick replies under the agent's newest message, 36dp chips padded to 44, and the question's quieter Ignore after

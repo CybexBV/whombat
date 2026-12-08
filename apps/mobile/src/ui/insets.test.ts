@@ -4,6 +4,7 @@ import {
   composerBottomPadding,
   keyboardOverlap,
   keyboardPadding,
+  keyboardRoom,
   screenBottomRoom,
   TAB_BAR_SYSTEM_GAP,
   tabBarBottomPadding,
@@ -54,5 +55,17 @@ describe('the part of a screen the keyboard covers', () => {
     expect(keyboardOverlap(300, 800, 720)).toBe(220);
     expect(keyboardOverlap(0, 800, 720)).toBe(0);
     expect(keyboardOverlap(50, 800, 720)).toBe(0);
+  });
+});
+
+describe('the height inside a keyboard-avoiding view above the keyboard', () => {
+  it('subtracts only the part of the view covered by the keyboard and never goes below zero', () => {
+    // 751dp phone, 600dp below header + update banner, 332dp keyboard at window bottom.
+    expect(keyboardRoom(600, 332, 751, 751)).toBe(268);
+    expect(keyboardRoom(600, 0, 751, 751)).toBe(600);
+    // Above an 80dp tab bar: the tab bar absorbs 80dp of the keyboard first.
+    expect(keyboardRoom(600, 332, 751, 671)).toBe(348);
+    // Keyboard taller than the container clamps at zero.
+    expect(keyboardRoom(200, 332, 751, 751)).toBe(0);
   });
 });
