@@ -5,10 +5,10 @@
  * found nothing leaves nothing behind. The run keeps the step, its output and its turn: the automation's run list shows
  * it like any other run.
  */
-import { and, desc, eq, gt, inArray, isNull, or } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { removeLoneMessage } from '../../commands/message-edits';
 import type { ApplyContext } from '../../commit/types';
-import { automationRuns, dispatches, messages } from '../../db/schema/index';
+import { automationRunSteps, automationRuns, dispatches, messages } from '../../db/schema/index';
 import type { MessageRow } from '../../read/messages';
 import { type AutomationRunRow, type AutomationStepRow, publishRun } from '../store';
 
@@ -30,14 +30,15 @@ export async function removeQuietRequest(
   ctx: ApplyContext,
   run: AutomationRunRow,
   row: Pick<AutomationStepRow, 'idx' | 'promptMessageId'>,
-  o: { retry?: boolean } = {},
+  /** `retry`: this step asks again and keeps the files; `runEnded`: the run is done with them. */
+  o: { retry?: boolean; runEnded?: boolean } = {},
 ): Promise<boolean> {
   const id = row.promptMessageId;
   if (!id) return false;
   const tx = ctx.tx;
   const [request] = await tx.select().from(messages).where(eq(messages.id, id)).for('update');
   if (!request || request.deletedAt || !request.quiet || request.burrowId !== run.burrowId) return false;
-  const filesDone = !o.retry && row.idx === run.definition.steps.length - 1;
+  const filesDone = o.runEnded === true || (!o.retry && row.idx === run.definition.steps.length - 1);
   if (request.attachmentIds.length > 0 && !filesDone) return false;
   if (!request.threadRootId) return sweepQuietThread(ctx, run, request.id, request.id);
   const [said] = await tx
@@ -138,4 +139,27 @@ async function removeQuietly(ctx: ApplyContext, run: AutomationRunRow, m: Messag
     },
   });
   await removeLoneMessage(ctx, m, event.id);
+}
+
+/**
+ * When a run ended done: its quiet steps' requests still there (kept for the files a later step might use) go the same
+ * way, now that nothing of the run needs them.
+ */
+export async function removeQuietRequestsAtEnd(ctx: ApplyContext, run: AutomationRunRow): Promise<void> {
+  const quiet = new Set(
+    run.definition.steps.flatMap((s, idx) => (s.kind === 'dispatch_agent' && s.quiet ? [idx] : [])),
+  );
+  if (!quiet.size) return;
+  const rows = await ctx.tx
+    .select({ idx: automationRunSteps.idx, promptMessageId: automationRunSteps.promptMessageId })
+    .from(automationRunSteps)
+    .where(and(eq(automationRunSteps.runId, run.id), eq(automationRunSteps.state, 'succeeded')));
+  for (const row of rows) {
+    if (!quiet.has(row.idx) || !row.promptMessageId) continue;
+    if (!(await removeQuietRequest(ctx, run, row, { runEnded: true }))) continue;
+    await ctx.tx
+      .update(automationRunSteps)
+      .set({ output: sql`${automationRunSteps.output} || '{"quietRemoved": true}'::jsonb` })
+      .where(and(eq(automationRunSteps.runId, run.id), eq(automationRunSteps.idx, row.idx)));
+  }
 }

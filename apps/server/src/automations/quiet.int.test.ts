@@ -17,9 +17,11 @@ import {
   messages,
   notifications,
   readStates,
+  searchDocuments,
   threadReads,
 } from '../db/schema/index';
 import { loadMessageRow } from '../read/messages';
+import { messagePage, threadView } from '../read/views';
 import { IDS, useAutomationWorld } from '../test/automations';
 import { controlAutomationRun, runAutomationNow } from './commands';
 import { settleUntilQuiet } from './testing/settle';
@@ -93,6 +95,17 @@ const chatNow = async () => ({
   unread: [...(await unreadRootIds(w.services.db, IDS.mara, IDS.dmDusty))],
 });
 
+/** What Mara's apps read of a thread and of the room's messages, and what Search finds. */
+const asRead = {
+  thread: (rootId: string) => threadView(w.services.db, IDS.mara, rootId, {}, { hideQuiet: true }),
+  room: async () =>
+    (await messagePage(w.services.db, IDS.mara, IDS.dmDusty, { limit: 100, hideQuiet: true })).messages.map(
+      (m) => m.id,
+    ),
+  searchable: async (id: string) =>
+    (await w.services.db.select().from(searchDocuments).where(eq(searchDocuments.id, id))).length > 0,
+};
+
 describe('a quiet agent step', () => {
   it('leaves no thread and no notification in Chat when its agent answers NO_REPLY, and stays in the run list', async () => {
     const id = await w.publish(checking(true), { name: 'Helpdesk tickets' });
@@ -106,6 +119,10 @@ describe('a quiet agent step', () => {
     expect(during.unread).not.toContain(requestId);
     expect(during.settled).not.toContain(requestId);
     expect(during.settledCount).toBe(before.settledCount);
+    // Nor in what the apps read or Search finds.
+    expect(await asRead.room()).not.toContain(requestId);
+    await expect(asRead.thread(requestId)).rejects.toThrow();
+    expect(await asRead.searchable(requestId)).toBe(false);
 
     await w.fakeAgentReply(dispatchId, []);
     const run = await finished(runId);
@@ -133,6 +150,9 @@ describe('a quiet agent step', () => {
     const after = await chatNow();
     expect(after.open).toContain(requestId);
     expect(after.unread).toContain(requestId);
+    // The request reads as the start of the agent's answer.
+    expect((await asRead.thread(requestId)).root.id).toBe(requestId);
+    expect(await asRead.room()).toContain(requestId);
     const [answer] = await w.services.db
       .select()
       .from(messages)
@@ -372,6 +392,9 @@ describe('a quiet request in a thread the run already had', () => {
     expect(row?.replyCount).toBe(0);
     expect(row?.last).toBeUndefined();
     expect(row?.lastAt).toBe(first?.createdAt.toISOString());
+    const [request] = await replies();
+    expect((await asRead.thread(root)).replies.map((m) => m.id)).not.toContain(request?.id);
+    expect(await asRead.searchable(request?.id as string)).toBe(false);
     await w.fakeAgentReply(dispatchId, []);
     const run = await finished(runId);
     expect(run.steps[1]?.output.quietRemoved).toBe(true);
@@ -519,6 +542,10 @@ describe('a quiet request with the files of what started the run', () => {
     expect(run.status).toBe('succeeded');
     const now = await chatNow();
     expect([...now.open, ...now.settled, ...now.unread]).not.toContain(requestId);
+    // Once the run is done with them, the request and its copies go: the run keeps no link to a thread.
+    expect(run.threadRootId).toBeNull();
+    expect(await loadMessageRow(w.services.db, requestId)).toBeUndefined();
+    expect(await w.services.db.select().from(attachments).where(eq(attachments.id, fileId))).toEqual([]);
   });
 });
 

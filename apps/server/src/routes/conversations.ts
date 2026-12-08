@@ -196,6 +196,7 @@ export const conversationRoutes = [
       limit: query.limit,
       // A cleared Chat shows what came after (chat-clear.md CHC-03); its threads stay in Threads.
       clearedAt: row.roomClearedAt,
+      hideQuiet: true,
     });
   }),
 
@@ -222,7 +223,7 @@ export const conversationRoutes = [
   route(api.messages.thread, async ({ access, params, query, services, protocolMinor }) => {
     const row = await readableMessage(services.db, access.burrow.id, params.messageId);
     await hideChannelMessageFrom(services, protocolMinor, row, 'Message');
-    return threadView(services.db, access.principal.id, params.messageId, query);
+    return threadView(services.db, access.principal.id, params.messageId, query, { hideQuiet: true });
   }),
 
   route(api.messages.react, async (ctx) => ({
