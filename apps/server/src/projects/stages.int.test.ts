@@ -29,6 +29,7 @@ import {
   projects,
   vaultNetworks,
 } from '../db/schema/index';
+import { GitHubError } from '../github/adapter';
 import { homeOverview, workingTask } from '../home/overview';
 import { loadPrincipalRow } from '../read/principals';
 import { IDS } from '../seed/test-world';
@@ -781,7 +782,7 @@ describe('the checks', () => {
       url: jobPage(9300, 9301),
     });
     t3.finish(await thread(projectId, 'review'), 'Fine.\n[whombat: review passed]');
-    fake().failNextRerun = new Error('refused');
+    fake().failNextRerun = new GitHubError('Forbidden', 403);
     await projectsPass(t.services);
     const { m } = await milestone(projectId);
     expect(m).toMatchObject({ fails: { backend: 1 }, handoffs: { fixWhy: 'stopped' } });
@@ -1066,6 +1067,53 @@ describe('the checks', () => {
     }
   });
 
+  it('tells the builder in words of their own when GitHub’s pull requests couldn’t be read for half an hour', async () => {
+    fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['public-ci'] });
+    const unread = vi.spyOn(fake(), 'openPullRequests').mockRejectedValue(new Error('GitHub is down'));
+    try {
+      const { projectId } = await aProject({ stages: ['backend'] });
+      await projectsPass(t.services);
+      const b1 = await push();
+      await hand(projectId, 'backend', b1);
+      await reviewed(projectId, b1);
+      await handedAgo(projectId, 61);
+      await ahead(-31 * 60_000, () => projectsPass(t.services));
+      let { m } = await milestone(projectId);
+      expect(m.fails).toEqual({});
+      await projectsPass(t.services);
+      ({ m } = await milestone(projectId));
+      expect(m).toMatchObject({ fails: { backend: 1 }, handoffs: { fixWhy: 'ci', backendReviewed: b1 } });
+      expect(m.handoffs.fixDetail).toContain('couldn’t read GitHub’s pull requests for half an hour');
+    } finally {
+      unread.mockRestore();
+      fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: [] });
+    }
+  });
+
+  it('reads the pull request from GitHub’s last answer while its branch rules can’t be read', async () => {
+    const rules = vi.spyOn(fake(), 'requiredStatusChecks').mockRejectedValue(new Error('GitHub is down'));
+    const pulls = vi.spyOn(fake(), 'openPullRequests');
+    try {
+      const { projectId } = await aProject({ stages: ['backend'] });
+      await projectsPass(t.services);
+      const b1 = await push();
+      await hand(projectId, 'backend', b1);
+      t3.finish(await thread(projectId, 'review'), 'Fine.\n[whombat: review passed]');
+      await projectsPass(t.services);
+      await handedAgo(projectId, 31);
+      await projectsPass(t.services);
+      const reads = pulls.mock.calls.length;
+      await projectsPass(t.services);
+      await projectsPass(t.services);
+      expect(pulls.mock.calls.length).toBe(reads);
+      const { m } = await milestone(projectId);
+      expect(m.fails).toEqual({});
+    } finally {
+      rules.mockRestore();
+      pulls.mockRestore();
+    }
+  });
+
   it('never takes a pull request GitHub didn’t answer for, or hasn’t judged yet, as one that can merge', async () => {
     fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['public-ci'] });
     const real = fake().getPullRequest.bind(fake());
@@ -1239,6 +1287,71 @@ describe('the checks', () => {
     expect(fake().reruns.slice(asked)).toEqual([{ repo: REPO, runId: 9700 }]);
   });
 
+  it('waits for a job of the stopped check’s workflow run that still runs beside a newer job of its name', async () => {
+    const { projectId } = await aProject({ stages: ['backend'] });
+    await projectsPass(t.services);
+    const b1 = await push();
+    await hand(projectId, 'backend', b1);
+    await fake().simulateCheckRun({
+      repo: REPO,
+      sha: b1,
+      name: 'public-ci',
+      conclusion: 'cancelled',
+      url: jobPage(9900, 9901),
+    });
+    await fake().simulateCheckRun({
+      repo: REPO,
+      sha: b1,
+      name: 'build',
+      conclusion: 'success',
+      url: jobPage(9950, 9951),
+    });
+    // The stopped check's own workflow run has a job named like another workflow's newer one, still running.
+    const real = fake().checkRuns.bind(fake());
+    vi.spyOn(fake(), 'checkRuns').mockImplementation(async (repo, sha, etag) => {
+      const res = await real(repo, sha, etag);
+      const newer = res.modified ? res.data.find((r) => r.name === 'build') : undefined;
+      if (!res.modified || sha !== b1 || !newer) return res;
+      const older = { ...newer, id: 1, status: 'in_progress', conclusion: null, url: jobPage(9900, 9902) };
+      return { ...res, data: [...res.data, older] };
+    });
+    try {
+      t3.finish(await thread(projectId, 'review'), 'Fine.\n[whombat: review passed]');
+      const asked = fake().reruns.length;
+      await projectsPass(t.services);
+      const { m } = await milestone(projectId);
+      expect(m.fails).toEqual({});
+      expect(fake().reruns.length).toBe(asked);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('asks again next pass when GitHub didn’t answer a re-run, rather than taking it as a refusal', async () => {
+    const { projectId } = await aProject({ stages: ['backend'] });
+    await projectsPass(t.services);
+    const b1 = await push();
+    await hand(projectId, 'backend', b1);
+    await fake().simulateCheckRun({
+      repo: REPO,
+      sha: b1,
+      name: 'public-ci',
+      conclusion: 'cancelled',
+      url: jobPage(9960, 9961),
+    });
+    t3.finish(await thread(projectId, 'review'), 'Fine.\n[whombat: review passed]');
+    fake().failNextRerun = new GitHubError('Bad Gateway', 502);
+    const asked = fake().reruns.length;
+    await projectsPass(t.services);
+    let { m } = await milestone(projectId);
+    expect(m.fails).toEqual({});
+    expect(fake().reruns.length).toBe(asked);
+    await projectsPass(t.services);
+    ({ m } = await milestone(projectId));
+    expect(m.fails).toEqual({});
+    expect(fake().reruns.slice(asked)).toEqual([{ repo: REPO, runId: 9960 }]);
+  });
+
   it('remembers a re-run GitHub refused while the review ran, and says so once its verdict is in', async () => {
     const { projectId } = await aProject({ stages: ['backend'] });
     await projectsPass(t.services);
@@ -1251,7 +1364,7 @@ describe('the checks', () => {
       conclusion: 'cancelled',
       url: jobPage(9800, 9801),
     });
-    fake().failNextRerun = new Error('refused');
+    fake().failNextRerun = new GitHubError('Forbidden', 403);
     await projectsPass(t.services);
     let { m } = await milestone(projectId);
     expect(m.fails).toEqual({});
