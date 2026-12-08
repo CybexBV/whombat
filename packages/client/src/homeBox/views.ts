@@ -32,6 +32,7 @@ import {
 } from '@whombat/home-api';
 import { clientTree } from '../i18n/catalog';
 import { HOME_BOX_WORDS } from '../i18n/messages/homeBox';
+import { HOME_RULES_WORDS } from '../i18n/messages/homeBoxRules';
 import {
   type HomeControlContext,
   type HomeRowControlsView,
@@ -126,7 +127,7 @@ export function homeHeaderView(
   };
 }
 
-export const HOME_TABS = ['rooms', 'devices', 'energy', 'compare'] as const;
+export const HOME_TABS = ['rooms', 'devices', 'energy', 'automations', 'compare'] as const;
 export type HomeTab = (typeof HOME_TABS)[number];
 
 export interface HomeTabView {
@@ -138,19 +139,23 @@ export interface HomeTabView {
   countLabel: string | null;
 }
 
-/** Rooms · Devices · Energy · Compare; Compare only while the check runs (its count once the overview is read). */
+/**
+ * Rooms · Devices · Energy · Automations · Compare; Automations only from a Home box that runs them (Home API 2.1,
+ * `rules`), Compare only while the check runs (its count once the overview is read).
+ */
 export function homeTabsView(
   overview: Pick<Overview, 'compare'> | null | undefined,
-  o: HomeViewOptions = {},
+  o: HomeViewOptions & { rules?: boolean } = {},
 ) {
   const w = words(o).tabs;
   const tabs: HomeTabView[] = [];
   for (const id of HOME_TABS) {
     if (id === 'compare' && overview && overview.compare === null) continue;
+    if (id === 'automations' && !o.rules) continue;
     const count = id === 'compare' ? (overview?.compare?.toExplain ?? 0) : 0;
     tabs.push({
       id,
-      label: w[id],
+      label: id === 'automations' ? clientTree(o.locale, HOME_RULES_WORDS).tab.label : w[id],
       count: count > 0 ? count : null,
       countLabel: count > 0 ? w.toExplain(count) : null,
     });
@@ -517,10 +522,18 @@ export function homeDeviceRowView(
   };
 }
 
-/** The line under Rooms and a room: what Home does with the devices. */
-export function homeSectionNote(switching: boolean, o: HomeViewOptions = {}): string {
+/**
+ * The line under Rooms and a room: what Home does with the devices. A Home box that runs automations says Home
+ * Assistant still runs those it hasn't taken over (`rules.stillInHa`), and nothing once it runs none of them.
+ */
+export function homeSectionNote(
+  switching: boolean,
+  o: HomeViewOptions & { rules?: { stillInHa: boolean } | null } = {},
+): string | null {
   const w = words(o);
-  return switching ? w.control.switchNote : w.section.shadowNote;
+  if (!switching) return w.section.shadowNote;
+  if (!o.rules) return w.control.switchNote;
+  return o.rules.stillInHa ? clientTree(o.locale, HOME_RULES_WORDS).control21.switchNote : null;
 }
 
 /* A room ------------------------------------------------------------------------------------------------------- */

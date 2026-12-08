@@ -15,6 +15,7 @@ import type {
   AppRefused,
   HomeCallInput,
   HomeCallName,
+  HomeApiVersion,
   HomeCallOutput,
   HomeLiveMessage,
   HomeRole,
@@ -44,6 +45,8 @@ export type HomeSessionState =
       you: { person: string; name: string; role: HomeRole };
       way: string;
       route: HomeRoute;
+      /** The Home API the Home box speaks, as it said when the session opened: what its screens may ask of it. */
+      api: HomeApiVersion;
     }
   /** The Home box said no (`app_refused`); a passkey may let a new device in (`unknown_key`). */
   | { state: 'refused'; refusal: AppRefused }

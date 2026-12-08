@@ -1,0 +1,945 @@
+/**
+ * Whombat Home's automations and scenes as the apps show them (Home API 2.1; the design in
+ * `docs/design-handoff/home-automations/`): a rule's row with its sentence, its last run and why, where it stands with
+ * Home Assistant and what keeps it from working; the Automations tab's groups and counts; the switch-over page; a
+ * rule's page; and the line under a room's scene buttons. Pure: the web, the phone and the screens read the same
+ * words. Inside, an automation is a rule; people only read “automation”.
+ */
+import { formatLocaleList, formatLocaleOf } from '@whombat/core/i18n';
+import type { DeviceRow, Reading, RoomCard, SetBy } from '@whombat/home-api';
+import {
+  HOME_RULES_MINOR,
+  type HomeApiVersion,
+  type HomeRole,
+  type OwnWayIn,
+  type RuleDetail,
+  type RuleRow,
+  type RuleRun,
+  type RunSummary,
+  type You,
+} from '@whombat/home-api/v2';
+import { clientTree } from '../i18n/catalog';
+import { HOME_BOX_WORDS } from '../i18n/messages/homeBox';
+import { HOME_RULES_WORDS } from '../i18n/messages/homeBoxRules';
+import { formatHomeNumber, formatHomeReading } from './format';
+import { type HomeViewOptions, homeClock, homeDayKey } from './when';
+
+/** The automations' words, in the page's language. */
+export function homeRulesWords(locale?: string | null) {
+  return clientTree(locale, HOME_RULES_WORDS);
+}
+export type HomeRulesWords = ReturnType<typeof homeRulesWords>;
+
+const fill = (text: string, vars: Record<string, string>) =>
+  text.replace(/\{(\w+)\}/g, (all, key: string) => vars[key] ?? all);
+
+/** Whether a Home box speaks rules and scenes: Home API 2 from the minor that brought them. */
+export function homeRulesSpoken(api: Pick<HomeApiVersion, 'major' | 'minor'> | null | undefined): boolean {
+  return !!api && api.major === 2 && api.minor >= HOME_RULES_MINOR;
+}
+
+/** Whether this role switches, deletes and switches over automations (and drafts them with an assistant). */
+export function homeRulesMayChange(role: HomeRole | null | undefined): boolean {
+  return role === 'owner' || role === 'admin';
+}
+
+/* Names ---------------------------------------------------------------------------------------------------------- */
+
+/** How a rule's lines name what they read: each device, value and room by the names the Home box gives them. */
+export interface HomeRuleNames {
+  device(id: string): string | null;
+  /** A value's own name (“Humidity”) and its device's (“Presence”). */
+  value(id: string): { name: string; device: string | null; unit: string | null } | null;
+  room(id: string): string | null;
+  /** The room a device is in. */
+  roomOf(device: string): string | null;
+}
+
+/** The names a rule's lines use, from the devices list and the rooms (what the tab reads anyway). */
+export function homeRuleNames(
+  devices: readonly Pick<DeviceRow, 'id' | 'name' | 'room' | 'roomName' | 'main' | 'more'>[],
+  rooms: readonly Pick<RoomCard, 'id' | 'name'>[] = [],
+): HomeRuleNames {
+  const deviceNames = new Map<string, string>();
+  const deviceRooms = new Map<string, string>();
+  const values = new Map<string, { name: string; device: string | null; unit: string | null }>();
+  const roomNames = new Map<string, string>();
+  for (const r of rooms) roomNames.set(r.id, r.name);
+  for (const d of devices) {
+    deviceNames.set(d.id, d.name);
+    if (d.room) {
+      deviceRooms.set(d.id, d.room);
+      if (d.roomName && !roomNames.has(d.room)) roomNames.set(d.room, d.roomName);
+    }
+    for (const v of [d.main, ...(d.more ?? [])]) {
+      if (!v) continue;
+      const unit = v.reading?.kind === 'number' ? v.reading.unit : null;
+      values.set(v.id, { name: v.name, device: d.name, unit });
+    }
+  }
+  return {
+    device: (id) => deviceNames.get(id) ?? null,
+    value: (id) => values.get(id) ?? null,
+    room: (id) => roomNames.get(id) ?? null,
+    roomOf: (device) => deviceRooms.get(device) ?? null,
+  };
+}
+
+/** No names known: every line falls back to its general words. */
+export const NO_RULE_NAMES: HomeRuleNames = {
+  device: () => null,
+  value: () => null,
+  room: () => null,
+  roomOf: () => null,
+};
+
+export interface HomeRulesOptions extends HomeViewOptions {
+  names?: HomeRuleNames;
+  /** The assistant who changes automations for this person (“Dusty”); null when they have none here. */
+  agent?: string | null;
+}
+
+/** A name inside a sentence: its first letter small, unless the name starts with a short capital word (“KNX”). */
+function inline(name: string): string {
+  if (name.length > 1 && name[1] === name[1]?.toUpperCase() && /[A-Z]/.test(name[1] ?? '')) return name;
+  return name.charAt(0).toLocaleLowerCase() + name.slice(1);
+}
+
+const deviceOfValue = (value: string) => value.slice(0, value.lastIndexOf('.'));
+
+/* Times ---------------------------------------------------------------------------------------------------------- */
+
+/** When a run was, as a run line says it: “at 13:05”, “yesterday at 16:24”, “Thursday at 16:42”, “on 2 December at …”. */
+export function homeRunWhen(iso: string, o: HomeViewOptions = {}): string {
+  const w = homeRulesWords(o.locale).run;
+  const at = new Date(iso);
+  const now = o.now ?? new Date();
+  const time = homeClock(at, o);
+  const tz = o.timeZone ? { timeZone: o.timeZone } : {};
+  if (homeDayKey(at, o) === homeDayKey(now, o)) return fill(w.today, { time });
+  const yesterday = new Date(now.getTime() - 86_400_000);
+  if (homeDayKey(at, o) === homeDayKey(yesterday, o)) return fill(w.yesterday, { time });
+  const days = (now.getTime() - at.getTime()) / 86_400_000;
+  const locale = formatLocaleOf(o.locale);
+  if (days > 0 && days < 6.5) {
+    const day = new Intl.DateTimeFormat(locale, { weekday: 'long', ...tz }).format(at);
+    return fill(w.weekday, { day, time });
+  }
+  const date = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', ...tz }).format(at);
+  return fill(w.onDay, { date, time });
+}
+
+/** A day as the Home Assistant line says it: “9 December”. */
+function dayText(iso: string, o: HomeViewOptions): string {
+  return new Intl.DateTimeFormat(formatLocaleOf(o.locale), {
+    day: 'numeric',
+    month: 'long',
+    ...(o.timeZone ? { timeZone: o.timeZone } : {}),
+  }).format(new Date(iso));
+}
+
+/* The run line --------------------------------------------------------------------------------------------------- */
+
+/** How a run went, as the mark beside its line shows it (never colour alone). */
+export type HomeRunMark = 'done' | 'not_met' | 'partly' | 'failed' | 'paused' | 'never';
+
+export interface HomeRunLineView {
+  mark: HomeRunMark;
+  text: string;
+  /** Partly and didn't work take the amber words. */
+  warn: boolean;
+}
+
+type RunReadingLike = RunSummary['because'] extends infer B
+  ? B extends { reading: infer R }
+    ? R
+    : never
+  : never;
+
+function readingText(reading: RunReadingLike | Reading | null | undefined, o: HomeViewOptions): string | null {
+  if (!reading) return null;
+  if (reading.kind === 'sun') return `${Math.round(reading.degrees)}°`;
+  return formatHomeReading(reading as Reading, o.locale);
+}
+
+/** A threshold as a person would say it: `15 °C`, `75 %`, `12.5 m/s`, without decimals it doesn't have. */
+function thanText(than: number, unit: string | null, o: HomeViewOptions): string {
+  if (unit === 'W' || unit === 'kWh') return formatHomeReading({ kind: 'number', value: than, unit } as Reading, o.locale);
+  const number = formatHomeNumber(than, Number.isInteger(than) ? 0 : 1, o.locale);
+  return unit ? `${number} ${unit}` : number;
+}
+
+/** Why a `when` started it, in a few words (“the sun came round to 201°”); null when there are none to say. */
+function whyOfWhen(
+  because: Extract<RunSummary['because'], { by: 'when' }>,
+  o: HomeRulesOptions,
+): { why: string } | { event: string } | null {
+  const w = homeRulesWords(o.locale);
+  const names = o.names ?? NO_RULE_NAMES;
+  const when = because.when;
+  switch (when.on) {
+    case 'time':
+      return { event: w.run.atTime };
+    case 'every':
+      return { event: w.run.every(when.minutes) };
+    case 'start':
+      return { event: w.run.atStart };
+    case 'sun': {
+      const off = when.offset;
+      if (off === 0) return { event: when.event === 'sunset' ? w.run.atSunset : w.run.atSunrise };
+      const n = Math.abs(off);
+      if (when.event === 'sunset') return { event: off > 0 ? w.run.afterSunset(n) : w.run.beforeSunset(n) };
+      return { event: off > 0 ? w.run.afterSunrise(n) : w.run.beforeSunrise(n) };
+    }
+    case 'value':
+      break;
+  }
+  const test = when.test;
+  const reading = because.reading;
+  const sunDeg = reading?.kind === 'sun' ? `${Math.round(reading.degrees)}` : null;
+  const forMinutes = (why: string) =>
+    when.for && when.for >= 60 && test.is !== 'present' ? w.why.forMinutes(Math.round(when.for / 60), { why }) : why;
+  if (when.value === 'sun.azimuth' && (test.is === 'above' || test.is === 'below')) {
+    const degrees = sunDeg ?? `${Math.round(test.than)}`;
+    return { why: fill(because.part === 'until' ? w.why.sunPast : w.why.sunRound, { degrees }) };
+  }
+  if (when.value === 'sun.elevation' && (test.is === 'above' || test.is === 'below')) {
+    const degrees = `${Math.round(test.than)}`;
+    return { why: fill(test.is === 'above' ? w.why.sunUp : w.why.sunDown, { degrees }) };
+  }
+  const value = names.value(when.value);
+  const device = names.device(deviceOfValue(when.value)) ?? value?.device ?? null;
+  const room = names.room(names.roomOf(deviceOfValue(when.value)) ?? '');
+  switch (test.is) {
+    case 'above':
+    case 'below': {
+      if (!value) return { why: w.why.aValue };
+      const r = readingText(reading, o);
+      const than = thanText(test.than, value.unit, o);
+      const text = fill(test.is === 'above' ? w.why.above : w.why.below, {
+        value: inline(value.name),
+        than,
+        reading: r ?? than,
+      });
+      return { why: forMinutes(r ? text : text.replace(/\s*\([^)]*\)$/, '')) };
+    }
+    case 'present': {
+      if (test.present) return { why: room ? fill(w.why.someone, { room: inline(room) }) : w.why.someoneThere };
+      const minutes = Math.max(1, Math.round((when.for ?? 60) / 60));
+      return { why: room ? w.why.nobody(minutes, { room: inline(room) }) : w.why.nobodyThere };
+    }
+    case 'on':
+      if (!device) return { why: w.why.aValue };
+      return { why: forMinutes(fill(test.on ? w.why.wentOn : w.why.wentOff, { device: inline(device) })) };
+    case 'open':
+      if (!device) return { why: w.why.aValue };
+      return { why: forMinutes(fill(test.open ? w.why.opened : w.why.closed, { device: inline(device) })) };
+    case 'state': {
+      if (!value) return { why: w.why.aValue };
+      const state = readingText(reading, o) ?? test.states.join(', ');
+      return { why: forMinutes(fill(w.why.became, { value: inline(value.name), state: inline(state) })) };
+    }
+  }
+}
+
+/** Why a program acted (“sun to spare, 4.2 kW from the sun with the battery at 96 %”); null for a reason it can't say. */
+function whyOfProgram(
+  because: Extract<RunSummary['because'], { by: 'program' }>,
+  o: HomeRulesOptions,
+): string | null {
+  const w = homeRulesWords(o.locale).program;
+  const names = o.names ?? NO_RULE_NAMES;
+  const figure = (test: (unit: string | null) => boolean) =>
+    because.figures.find((f) => test(f.reading.kind === 'number' ? f.reading.unit : null));
+  switch (because.reason) {
+    case 'sun_to_spare': {
+      const sun = figure((u) => u === 'W');
+      const battery = figure((u) => u === '%');
+      if (!sun || !battery) return w.sun_to_spare_short;
+      return fill(w.sun_to_spare, {
+        sun: readingText(sun.reading, o) ?? '',
+        battery: readingText(battery.reading, o) ?? '',
+      });
+    }
+    case 'cheap_hour': {
+      const price = because.figures[0];
+      const text = price ? readingText(price.reading, o) : null;
+      return text ? fill(w.cheap_hour, { price: text }) : w.cheap_hour_short;
+    }
+    case 'rooms_ask_heat': {
+      const rooms = [
+        ...new Set(
+          because.figures
+            .map((f) => names.roomOf(deviceOfValue(f.value)))
+            .map((r) => (r ? names.room(r) : null))
+            .filter((r): r is string => !!r),
+        ),
+      ];
+      if (rooms.length === 0) return w.rooms_ask_heat_short;
+      const list = formatLocaleList(
+        rooms.map((room) => fill(w.theRoom, { room })),
+        o.locale,
+      );
+      return fill(w.rooms_ask_heat, { rooms: list });
+    }
+    default:
+      return null;
+  }
+}
+
+/** What didn't hold when it didn't act (“the garden door was open”). */
+function whyNotMet(run: RunSummary, o: HomeRulesOptions): string {
+  const w = homeRulesWords(o.locale).notMet;
+  const names = o.names ?? NO_RULE_NAMES;
+  const notMet = run.notMet;
+  if (!notMet) return w.something;
+  const cond = notMet.onlyIf;
+  const reading = notMet.reading;
+  switch (cond.if) {
+    case 'any':
+      return w.none;
+    case 'sun':
+      return cond.is === 'up' ? w.sunDown : w.sunUp;
+    case 'time': {
+      if (cond.days) {
+        const day = new Intl.DateTimeFormat(formatLocaleOf(o.locale), {
+          weekday: 'long',
+          ...(o.timeZone ? { timeZone: o.timeZone } : {}),
+        }).format(new Date(run.at));
+        const key = new Intl.DateTimeFormat('en', {
+          weekday: 'short',
+          ...(o.timeZone ? { timeZone: o.timeZone } : {}),
+        })
+          .format(new Date(run.at))
+          .toLowerCase()
+          .slice(0, 3);
+        if (!cond.days.includes(key as (typeof cond.days)[number])) return fill(w.day, { day });
+      }
+      return fill(w.outsideTimes, { from: cond.from, to: cond.to });
+    }
+    case 'value':
+      break;
+  }
+  const test = cond.test;
+  const than = test.is === 'above' || test.is === 'below' ? `${Math.round(test.than)}` : '';
+  if (cond.value === 'sun.elevation' && (test.is === 'above' || test.is === 'below'))
+    return fill(test.is === 'above' ? w.sunLow : w.sunHigh, { than });
+  if (cond.value === 'sun.azimuth' && (test.is === 'above' || test.is === 'below'))
+    return fill(test.is === 'below' ? w.sunPast : w.sunNotYet, { than });
+  const value = names.value(cond.value);
+  const device = names.device(deviceOfValue(cond.value)) ?? value?.device ?? null;
+  switch (test.is) {
+    case 'above':
+    case 'below': {
+      if (!value) return w.something;
+      const r = readingText(reading, o);
+      return fill(test.is === 'above' ? w.wasAbove : w.wasBelow, {
+        value: inline(value.name),
+        reading: r ?? '',
+        than: thanText(test.than, value.unit, o),
+      });
+    }
+    case 'open': {
+      if (!device) return w.something;
+      const open = reading?.kind === 'open' ? reading.open : !test.open;
+      return fill(open ? w.wasOpen : w.wasClosed, { device: inline(device) });
+    }
+    case 'on': {
+      if (!device) return w.something;
+      const on = reading?.kind === 'on' ? reading.on : !test.on;
+      return fill(on ? w.wasOn : w.wasOff, { device: inline(device) });
+    }
+    case 'present': {
+      const present = reading?.kind === 'presence' ? reading.present : !test.present;
+      return present ? w.someone : w.nobody;
+    }
+    case 'state': {
+      if (!value) return w.something;
+      return fill(w.wasState, { value: inline(value.name), reading: inline(readingText(reading, o) ?? '') });
+    }
+  }
+}
+
+/** The devices a run sent to that didn't arrive, named (“the right blind”); empty without what it sent. */
+function notArrived(run: RunSummary | RuleRun, o: HomeRulesOptions): string[] {
+  if (!('sent' in run)) return [];
+  const w = homeRulesWords(o.locale).run;
+  const names = o.names ?? NO_RULE_NAMES;
+  const missing = run.sent.filter((s) => s.state === 'not_confirmed' || s.state === 'refused');
+  return [...new Set(missing.map((s) => names.device(s.device)).filter((n): n is string => !!n))].map((device) =>
+    fill(w.theDevice, { device: inline(device) }),
+  );
+}
+
+/** A rule's run in one line: what started it and what it read, or what didn't hold; how it went as its mark. */
+export function homeRunLine(run: RunSummary | RuleRun | null, o: HomeRulesOptions = {}): HomeRunLineView {
+  const w = homeRulesWords(o.locale).run;
+  if (!run) return { mark: 'never', text: w.never, warn: false };
+  const when = homeRunWhen(run.at, o);
+  switch (run.outcome) {
+    case 'paused':
+      return { mark: 'paused', text: fill(w.paused, { when }), warn: false };
+    case 'not_met':
+      return { mark: 'not_met', text: fill(w.notMet, { when, why: whyNotMet(run, o) }), warn: false };
+    case 'partly': {
+      const devices = notArrived(run, o);
+      const text = devices.length
+        ? fill(w.partly, { when, why: fill(w.notReported, { devices: formatLocaleList(devices, o.locale) }) })
+        : fill(w.partlyNoWhy, { when });
+      return { mark: 'partly', text, warn: true };
+    }
+    case 'failed': {
+      const devices = notArrived(run, o);
+      const first = devices[0];
+      const text = first
+        ? fill(w.failed, { when, why: fill(w.notAnswered, { device: first.replace(/^the /, '') }) })
+        : fill(w.failedNoWhy, { when });
+      return { mark: 'failed', text, warn: true };
+    }
+    case 'done':
+      break;
+  }
+  const because = run.because;
+  const undo = because.by === 'when' && because.part === 'until';
+  if (because.by === 'program') {
+    const why = whyOfProgram(because, o);
+    return { mark: 'done', text: why ? fill(w.ran, { when, why }) : fill(w.ranNoWhy, { when }), warn: false };
+  }
+  const said = whyOfWhen(because, o);
+  let text: string;
+  if (!said) text = fill(undo ? w.undidNoWhy : w.ranNoWhy, { when });
+  else if ('event' in said) text = fill(undo ? w.undidAt : w.ranAt, { when, event: said.event });
+  else text = fill(undo ? w.undid : w.ran, { when, why: said.why });
+  return { mark: 'done', text, warn: false };
+}
+
+/* Home Assistant ------------------------------------------------------------------------------------------------- */
+
+/** How long “just now” lasts after Home switched Home Assistant's version off. */
+const JUST_NOW_MS = 2 * 60_000;
+
+/** Where a rule stands with Home Assistant, in one line; null when it takes nothing over. */
+export function homeRuleHaLine(
+  row: Pick<RuleRow, 'on' | 'takesOver'>,
+  o: HomeRulesOptions & { switching?: 'on' | 'off' | null } = {},
+): string | null {
+  const w = homeRulesWords(o.locale).ha;
+  if (o.switching === 'on') return w.switchingOff;
+  if (o.switching === 'off') return w.switchingOn;
+  const takes = row.takesOver;
+  if (takes.length === 0) return null;
+  if (takes.some((c) => c.state === 'unknown')) return w.unknown;
+  if (row.on) {
+    if (takes.some((c) => c.state === 'on')) return w.stillRuns;
+    const at = takes
+      .map((c) => c.switched?.at)
+      .filter((x): x is string => !!x)
+      .sort()
+      .at(-1);
+    const now = o.now ?? new Date();
+    if (at && now.getTime() - new Date(at).getTime() < JUST_NOW_MS) return w.tookNow;
+    const day = at ? dayText(at, o) : null;
+    if (!day) return w.tookNow;
+    return takes.length > 1 ? fill(w.tookMany, { count: String(takes.length), day }) : fill(w.took, { day });
+  }
+  if (takes.every((c) => c.state === 'off')) return w.offBoth;
+  return w.stillRuns;
+}
+
+/* Problems ------------------------------------------------------------------------------------------------------- */
+
+/** What keeps a rule from doing what it says, with what to do; null when nothing does. */
+export function homeRuleProblemNote(
+  row: Pick<RuleRow, 'problem' | 'takesOver'>,
+  o: HomeRulesOptions = {},
+): string | null {
+  const w = homeRulesWords(o.locale).note;
+  const problem = row.problem;
+  if (!problem) return null;
+  const agent = o.agent ?? w.yourAssistant;
+  switch (problem.problem) {
+    case 'needs_place':
+      return w.needsPlace;
+    case 'device_gone':
+      return fill(w.deviceGone, { agent });
+    case 'not_controllable': {
+      const value = (o.names ?? NO_RULE_NAMES).value(problem.value);
+      const name = value ? (value.device ? `${value.device} ${inline(value.name)}` : value.name) : null;
+      return fill(w.notControllable, { agent, value: name ?? problem.value });
+    }
+    case 'scene_gone':
+      return fill(w.sceneGone, { agent });
+    case 'counterpart': {
+      const name = row.takesOver.find((c) => c.entity === problem.entity)?.name ?? problem.entity;
+      return fill(w.counterpart[problem.why], { name });
+    }
+  }
+}
+
+/** Whether a rule needs a look on the switch-over: Home handed it back and Home Assistant hasn't taken it yet. */
+export function homeRuleNeedsLook(row: Pick<RuleRow, 'problem'>): boolean {
+  return row.problem?.problem === 'counterpart';
+}
+
+/* A row ---------------------------------------------------------------------------------------------------------- */
+
+export interface HomeRuleRowView {
+  rule: string;
+  name: string;
+  says: string;
+  on: boolean;
+  /** The rooms under the name when it acts in several. */
+  where: string | null;
+  run: HomeRunLineView;
+  ha: string | null;
+  note: string | null;
+  /** The switch's accessible name: the automation's. */
+  switchLabel: string;
+}
+
+export function homeRuleRowView(
+  row: RuleRow,
+  o: HomeRulesOptions & { switching?: 'on' | 'off' | null; failed?: boolean } = {},
+): HomeRuleRowView {
+  const w = homeRulesWords(o.locale);
+  const names = o.names ?? NO_RULE_NAMES;
+  const rooms = row.rooms.map((r) => names.room(r)).filter((n): n is string => !!n);
+  return {
+    rule: row.rule,
+    name: row.name,
+    says: row.says,
+    on: row.on,
+    where: row.rooms.length > 1 && rooms.length ? formatLocaleList(rooms, o.locale) : null,
+    run: homeRunLine(row.lastRun, o),
+    ha: homeRuleHaLine(row, o),
+    note: o.failed ? w.note.notTaken : homeRuleProblemNote(row, o),
+    switchLabel: row.name,
+  };
+}
+
+/* The tab -------------------------------------------------------------------------------------------------------- */
+
+export type HomeRulesShow = 'all' | 'on' | 'off';
+
+export interface HomeRulesGroup {
+  /** `home`, `several`, or the room's id. */
+  key: string;
+  title: string;
+  rules: RuleRow[];
+}
+
+export interface HomeRulesTabView {
+  counts: { all: number; on: number; off: number };
+  groups: HomeRulesGroup[];
+  /** Nothing matches the search or the chosen switch. */
+  empty: boolean;
+}
+
+/** Whether a rule matches a search: its name or its sentence. */
+function matches(row: RuleRow, find: string, locale?: string | null): boolean {
+  const q = find.trim().toLocaleLowerCase(formatLocaleOf(locale));
+  if (!q) return true;
+  return `${row.name} ${row.says}`.toLocaleLowerCase(formatLocaleOf(locale)).includes(q);
+}
+
+/**
+ * The tab's groups: Whole home (no rooms), Several rooms (two or more), then each room in Rooms' order, by name inside
+ * a group. The counts are the search's, before the switch filter, so All · On · Off always add up.
+ */
+export function homeRulesTabView(
+  rules: readonly RuleRow[],
+  options: HomeRulesOptions & { show?: HomeRulesShow; find?: string; roomOrder?: readonly string[] } = {},
+): HomeRulesTabView {
+  const w = homeRulesWords(options.locale).tab;
+  const names = options.names ?? NO_RULE_NAMES;
+  const found = rules.filter((r) => matches(r, options.find ?? '', options.locale));
+  const counts = {
+    all: found.length,
+    on: found.filter((r) => r.on).length,
+    off: found.filter((r) => !r.on).length,
+  };
+  const show = options.show ?? 'all';
+  const shown = found.filter((r) => show === 'all' || (show === 'on' ? r.on : !r.on));
+  const order = options.roomOrder ?? [];
+  const byName = (a: RuleRow, b: RuleRow) => a.name.localeCompare(b.name, formatLocaleOf(options.locale));
+  const groups: HomeRulesGroup[] = [];
+  const home = shown.filter((r) => r.rooms.length === 0).sort(byName);
+  if (home.length) groups.push({ key: 'home', title: w.wholeHome, rules: home });
+  const several = shown.filter((r) => r.rooms.length > 1).sort(byName);
+  if (several.length) groups.push({ key: 'several', title: w.severalRooms, rules: several });
+  const single = shown.filter((r) => r.rooms.length === 1);
+  const roomIds = [...new Set(single.map((r) => r.rooms[0] as string))].sort((a, b) => {
+    const ia = order.indexOf(a);
+    const ib = order.indexOf(b);
+    return (ia < 0 ? 1e6 : ia) - (ib < 0 ? 1e6 : ib) || a.localeCompare(b);
+  });
+  for (const room of roomIds)
+    groups.push({
+      key: room,
+      title: names.room(room) ?? room,
+      rules: single.filter((r) => r.rooms[0] === room).sort(byName),
+    });
+  return { counts, groups, empty: shown.length === 0 };
+}
+
+/** The tab's closing line, by who reads it and whether they have an assistant here. */
+export function homeRulesClosing(
+  role: HomeRole | null | undefined,
+  agent: string | null,
+  home: string,
+  o: HomeViewOptions = {},
+): string {
+  const w = homeRulesWords(o.locale).tab;
+  if (!homeRulesMayChange(role)) return `${w.closing} ${w.closingMember}`;
+  if (agent) return `${w.closing} ${fill(w.closingAgent, { agent })}`;
+  return `${w.closing} ${fill(w.closingNoAgent, { home })}`;
+}
+
+/* The switch-over ------------------------------------------------------------------------------------------------ */
+
+export type HomeSwitchOverSection = 'look' | 'still' | 'taken' | 'both';
+
+export interface HomeSwitchOverRow {
+  /** One per Home Assistant counterpart. */
+  entity: string;
+  name: string;
+  /** Where it stands there, in a few words. */
+  state: string;
+  section: HomeSwitchOverSection;
+  rule: RuleRow;
+  /** What its button does: switch the automation on (Switch over, Switch on) or off (Hand back); none in Needs a look. */
+  action: { label: string; on: boolean } | null;
+}
+
+export interface HomeSwitchOverView {
+  /** How many counterparts Home brought in, and how many Home runs. */
+  total: number;
+  counts: Record<HomeSwitchOverSection, number>;
+  sections: { section: HomeSwitchOverSection; title: string; sub: string; rows: HomeSwitchOverRow[] }[];
+  /** The bar's figures as its label. */
+  barLabel: string;
+}
+
+function sectionOf(row: RuleRow, state: 'on' | 'off' | 'unknown'): HomeSwitchOverSection {
+  if (homeRuleNeedsLook(row)) return 'look';
+  if (row.on) return state === 'on' ? 'still' : 'taken';
+  return state === 'off' ? 'both' : 'still';
+}
+
+/** The switch-over page, from the rules list alone: one row per Home Assistant automation Home brought in. */
+export function homeSwitchOverView(
+  rules: readonly RuleRow[],
+  o: HomeRulesOptions & { role?: HomeRole | null } = {},
+): HomeSwitchOverView {
+  const w = homeRulesWords(o.locale).switchOver;
+  const may = homeRulesMayChange(o.role);
+  const rows: HomeSwitchOverRow[] = [];
+  for (const rule of rules)
+    for (const c of rule.takesOver) {
+      const section = sectionOf(rule, c.state);
+      const state =
+        c.state === 'unknown'
+          ? w.unknownThere
+          : c.state === 'on'
+            ? w.onThere
+            : section === 'both'
+              ? w.offToo
+              : c.switched?.to === 'off'
+                ? fill(w.offSince, { day: dayText(c.switched.at, o), name: whoName(c.switched.by, o) })
+                : w.offThere;
+      const action: HomeSwitchOverRow['action'] =
+        !may || section === 'look'
+          ? null
+          : section === 'still'
+            ? rule.on
+              ? null
+              : { label: w.switchOver, on: true }
+            : section === 'taken'
+              ? { label: w.handBack, on: false }
+              : { label: w.switchOn, on: true };
+      rows.push({ entity: c.entity, name: c.name, state, section, rule, action });
+    }
+  const counts = { look: 0, still: 0, taken: 0, both: 0 } as Record<HomeSwitchOverSection, number>;
+  for (const r of rows) counts[r.section] += 1;
+  const byName = (a: HomeSwitchOverRow, b: HomeSwitchOverRow) =>
+    a.name.localeCompare(b.name, formatLocaleOf(o.locale));
+  const titles: Record<HomeSwitchOverSection, [string, string]> = {
+    look: [w.look, w.lookSub],
+    still: [w.still, may ? w.stillSub : w.stillSubMember],
+    taken: [w.taken, w.takenSub],
+    both: [w.both, w.bothSub],
+  };
+  const sections = (['look', 'still', 'taken', 'both'] as const)
+    .map((section) => ({
+      section,
+      title: titles[section][0],
+      sub: titles[section][1],
+      rows: rows.filter((r) => r.section === section).sort(byName),
+    }))
+    .filter((s) => s.rows.length > 0);
+  return {
+    total: rows.length,
+    counts,
+    sections,
+    barLabel: fill(w.barLabel, {
+      taken: String(counts.taken),
+      look: String(counts.look),
+      still: String(counts.still),
+      both: String(counts.both),
+    }),
+  };
+}
+
+export interface HomeSwitchOverCardView {
+  line: string;
+  /** “1 needs a look.”; null when none does. */
+  look: string | null;
+}
+
+/** The tab's card while Home Assistant still runs something Home brought in, or one needs a look; null once neither. */
+export function homeSwitchOverCard(rules: readonly RuleRow[], o: HomeViewOptions = {}): HomeSwitchOverCardView | null {
+  const view = homeSwitchOverView(rules, { ...o, role: 'owner' });
+  if (view.total === 0 || (view.counts.still === 0 && view.counts.look === 0)) return null;
+  const w = homeRulesWords(o.locale).card;
+  return {
+    line: w.line(view.total, { taken: String(view.counts.taken), still: String(view.counts.still) }),
+    look: view.counts.look ? w.look(view.counts.look) : null,
+  };
+}
+
+/* Who set it ----------------------------------------------------------------------------------------------------- */
+
+/** Who did something, as a person reads it: a person or screen by name, an automation by its own, or Home. */
+export function whoName(by: SetBy, o: HomeViewOptions = {}): string {
+  if (by.who === 'person') return by.name;
+  if (by.who === 'screen') return by.name ?? clientTree(o.locale, HOME_BOX_WORDS).control.aScreen;
+  const w = homeRulesWords(o.locale).who;
+  return by.rule ? fill(w.rule, { name: by.name }) : w.home;
+}
+
+/* An automation's page ------------------------------------------------------------------------------------------- */
+
+export interface HomeRuleSentView {
+  text: string;
+  state: string;
+  warn: boolean;
+}
+
+export interface HomeRulePageRunView extends HomeRunLineView {
+  run: string;
+  sent: HomeRuleSentView[];
+}
+
+export interface HomeRulePageView {
+  where: string;
+  made: string;
+  runs: HomeRulePageRunView[];
+  takesOver: { entity: string; name: string; state: string }[];
+  sets: { value: string; device: string; text: string }[];
+  settings: { word: string; name: string; value: string; range: string }[];
+  settingsSub: string;
+  /** What Delete asks. */
+  deleteAsk: string;
+  deleteNote: string;
+}
+
+function controlValueText(value: unknown, o: HomeViewOptions): string {
+  if (typeof value === 'boolean') return formatHomeReading({ kind: 'on', on: value }, o.locale);
+  if (typeof value === 'number') return formatHomeReading({ kind: 'number', value, unit: '%' }, o.locale).replace(/\s*%$/, '');
+  return String(value);
+}
+
+export function homeRulePageView(
+  detail: RuleDetail,
+  o: HomeRulesOptions & { runs?: readonly (RunSummary | RuleRun)[] } = {},
+): HomeRulePageView {
+  const w = homeRulesWords(o.locale);
+  const names = o.names ?? NO_RULE_NAMES;
+  const rooms = detail.rooms.map((r) => names.room(r) ?? r);
+  const runs = (o.runs ?? detail.runs).slice(0, 5);
+  const sentOf = (run: RunSummary | RuleRun): HomeRuleSentView[] =>
+    'sent' in run
+      ? run.sent.map((s) => {
+          const value = names.value(s.value);
+          const state =
+            s.state === 'refused' ? w.page.sentState.refused : (w.page.sentState[s.state] ?? s.state);
+          return {
+            text: fill(w.page.sent, {
+              device: names.device(s.device) ?? s.device,
+              value: value ? inline(value.name) : s.value,
+              wanted: formatHomeReading(s.wanted, o.locale),
+            }),
+            state,
+            warn: s.state === 'refused' || s.state === 'not_confirmed',
+          };
+        })
+      : [];
+  const program = detail.body.kind === 'program' ? detail.body.program : null;
+  const counterparts = detail.takesOver;
+  const first = counterparts[0];
+  return {
+    where: rooms.length ? formatLocaleList(rooms, o.locale) : w.page.wholeHome,
+    made: fill(w.page.made, { name: detail.made.by, day: dayText(detail.made.at, o) }),
+    runs: runs.map((run) => ({ ...homeRunLine(run, o), run: run.run, sent: sentOf(run) })),
+    takesOver: counterparts.map((c) => ({
+      entity: c.entity,
+      name: c.name,
+      state:
+        c.state === 'unknown'
+          ? w.page.unknownThere
+          : c.state === 'on'
+            ? w.page.onThere
+            : c.switched?.to === 'off'
+              ? fill(w.page.offSince, { day: dayText(c.switched.at, o), name: whoName(c.switched.by, o) })
+              : w.page.offThere,
+    })),
+    sets: detail.sets.map((v) => {
+      const value = names.value(v);
+      const device = deviceOfValue(v);
+      const deviceName = names.device(device) ?? value?.device ?? device;
+      return { value: v, device, text: value ? `${deviceName} · ${value.name}` : deviceName };
+    }),
+    settings: detail.settings.map((s) => {
+      const range = s.range;
+      let text: string;
+      let value = controlValueText(s.value, o);
+      if (range.kind === 'number') {
+        const n = (v: number) => formatHomeReading({ kind: 'number', value: v, unit: range.unit }, o.locale);
+        text = fill(w.page.range, { min: n(range.min), max: n(range.max), step: n(range.step) });
+        if (typeof s.value === 'number') value = n(s.value);
+      } else if (range.kind === 'on' || range.kind === 'open') text = w.page.onOrOff;
+      else text = range.states.join(', ');
+      return { word: s.word, name: s.name, value, range: text };
+    }),
+    settingsSub: program === 'floor_heating_demand' ? w.page.settingsSubHeat : w.page.settingsSub,
+    deleteAsk:
+      counterparts.length === 0
+        ? fill(w.page.deleteAskNone, { name: detail.name })
+        : counterparts.length === 1 && first
+          ? fill(w.page.deleteAsk, { name: detail.name, counterpart: first.name })
+          : fill(w.page.deleteAskMany, { name: detail.name, count: String(counterparts.length) }),
+    deleteNote: counterparts.length ? w.page.deleteNote : w.page.deleteNoteNone,
+  };
+}
+
+/** The line under a program's settings, by who reads it. */
+export function homeRuleSettingsLine(
+  role: HomeRole | null | undefined,
+  agent: string | null,
+  home: string,
+  o: HomeViewOptions = {},
+): string {
+  const w = homeRulesWords(o.locale).page;
+  if (!homeRulesMayChange(role)) return w.settingsMember;
+  return agent ? fill(w.settingsAgent, { agent }) : fill(w.settingsNoAgent, { home });
+}
+
+/* Scenes --------------------------------------------------------------------------------------------------------- */
+
+export interface HomeSceneOutcome {
+  outcome: 'confirmed' | 'on_its_way' | 'partly';
+  values: { value: string; outcome: 'confirmed' | 'on_its_way' | 'not_confirmed' | 'refused' }[];
+}
+
+export interface HomeSceneLineView {
+  text: string;
+  warn: boolean;
+  /** How long it stays, in ms; null until the next press. */
+  clearAfterMs: number | null;
+}
+
+/** How long “Dinner is set.” stays under the buttons. */
+export const HOME_SCENE_SET_MS = 5_000;
+
+/** The line under a room's scene buttons after a press. */
+export function homeSceneLine(
+  scene: string,
+  result: HomeSceneOutcome | { paused: true } | { failed: true },
+  o: HomeRulesOptions = {},
+): HomeSceneLineView {
+  const w = homeRulesWords(o.locale).scenes;
+  if ('paused' in result) return { text: w.paused, warn: false, clearAfterMs: HOME_SCENE_SET_MS };
+  if ('failed' in result) return { text: fill(w.failed, { scene }), warn: true, clearAfterMs: null };
+  const names = o.names ?? NO_RULE_NAMES;
+  if (result.outcome === 'confirmed') return { text: fill(w.set, { scene }), warn: false, clearAfterMs: HOME_SCENE_SET_MS };
+  if (result.outcome === 'on_its_way') {
+    const moving = result.values.filter((v) => v.outcome === 'on_its_way');
+    const blinds = moving.every((v) => /blind|position|closed/i.test(v.value));
+    return {
+      text: fill(blinds ? w.onItsWay : w.onItsWayOther, { scene }),
+      warn: false,
+      clearAfterMs: HOME_SCENE_SET_MS,
+    };
+  }
+  const missing = [
+    ...new Set(
+      result.values
+        .filter((v) => v.outcome === 'not_confirmed' || v.outcome === 'refused')
+        .map((v) => names.device(deviceOfValue(v.value)))
+        .filter((n): n is string => !!n),
+    ),
+  ];
+  const run = homeRulesWords(o.locale).run;
+  return {
+    text: missing.length
+      ? fill(w.partly, {
+          scene,
+          devices: formatLocaleList(
+            missing.map((device) => fill(run.theDevice, { device: inline(device) })),
+            o.locale,
+          ),
+        })
+      : fill(w.partlyNoNames, { scene }),
+    warn: true,
+    clearAfterMs: null,
+  };
+}
+
+/* A room's automations ------------------------------------------------------------------------------------------- */
+
+/** “3 automations · 2 on”. */
+export function homeRoomRulesCount(rules: readonly Pick<RuleRow, 'on'>[], o: HomeViewOptions = {}): string {
+  const w = homeRulesWords(o.locale).room;
+  return w.count(rules.length, { on: String(rules.filter((r) => r.on).length) });
+}
+
+/** One of the person's own ways in that has a key: a Whombat, a phone or a browser. */
+export type HomeWayWithKey = Extract<OwnWayIn, { key: string }>;
+
+/* Edit with the assistant ---------------------------------------------------------------------------------------- */
+
+/**
+ * The person's Whombat whose assistant changes this home's automations: one of their own ways in that is a Whombat
+ * with the Assistant job. The one carrying the session comes first when it has the job. Null for a member (a draft
+ * needs an admin) or when none of their Whombats has the job.
+ */
+export function homeRulesAssistantWay(
+  me: Pick<You, 'role' | 'ways'> | null | undefined,
+  carrying?: string | null,
+): HomeWayWithKey | null {
+  if (!me || !homeRulesMayChange(me.role)) return null;
+  const whombats = me.ways.filter(
+    (w): w is HomeWayWithKey => w.kind === 'whombat' && w.jobs.includes('agents'),
+  );
+  return whombats.find((w) => w.key === carrying) ?? whombats[0] ?? null;
+}
+
+/** The first message of a chat that Edit with the assistant starts: which automation, scenes or new one, on which home. */
+export function homeRulesAssistantAsk(
+  about:
+    | { kind: 'rule'; name: string }
+    | { kind: 'new' }
+    | { kind: 'scenes'; room: string | null },
+  home: string,
+  o: HomeViewOptions = {},
+): string {
+  const w = homeRulesWords(o.locale).agent;
+  switch (about.kind) {
+    case 'rule':
+      return fill(w.editRule, { name: about.name, home });
+    case 'new':
+      return fill(w.newRule, { home });
+    case 'scenes':
+      return about.room ? fill(w.roomScenes, { room: about.room, home }) : fill(w.homeScenes, { home });
+  }
+}

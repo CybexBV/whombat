@@ -1,0 +1,352 @@
+import { QueryClient } from '@tanstack/query-core';
+import { RoomPage } from '@whombat/home-api';
+import {
+  HOME_CALLS,
+  type RuleDetail,
+  type RuleRow,
+  type RuleRun,
+  type RunSummary,
+} from '@whombat/home-api/v2';
+import { PEOPLE } from '@whombat/home-api/v2/examples';
+import { describe, expect, it } from 'vitest';
+import { homeAppApi, homeAppError } from '../homeBoxApp/api';
+import { createFakeHomeApp } from '../homeBoxApp/fake';
+import { applyHomeLiveMessage } from '../homeBoxApp/live';
+import type { HomeRulesAll } from '../homeBoxApp/rulesCache';
+import { QUERY_ROOT } from '../query/keys';
+import { homeLastSetText, homePauseCardView } from './control';
+import {
+  homeRuleHaLine,
+  homeRuleNames,
+  homeRulePageView,
+  homeRuleProblemNote,
+  homeRuleRowView,
+  homeRulesAssistantAsk,
+  homeRulesAssistantWay,
+  homeRulesClosing,
+  homeRulesSpoken,
+  homeRulesTabView,
+  homeRunLine,
+  homeRunWhen,
+  homeSceneLine,
+  homeSwitchOverCard,
+  homeSwitchOverView,
+  homeRulesWords,
+} from './rules';
+import { homeSectionNote, homeTabsView } from './views';
+
+const NOW = new Date('2026-12-12T14:32:00+01:00');
+const now = () => NOW;
+const o = { locale: 'en', now: NOW, timeZone: 'Europe/Amsterdam' };
+
+async function world(as: 'owner' | 'admin' | 'member' = 'owner') {
+  const app = createFakeHomeApp({ as, now });
+  const api = homeAppApi(() => app.session, now);
+  const devices = (await api.call('devices', { limit: 200 })).rows;
+  const overview = await api.call('overview', {});
+  const rooms = overview.floors.flatMap((f) => f.rooms);
+  const names = homeRuleNames(devices, rooms);
+  const rules = (await api.call('rules', { limit: 100 })).rules as RuleRow[];
+  return { app, api, names, rules, rooms };
+}
+
+const byName = (rules: readonly RuleRow[], name: string) => {
+  const r = rules.find((x) => x.name === name);
+  if (!r) throw new Error(`no rule ${name}`);
+  return r;
+};
+
+describe('which Home boxes speak of automations', () => {
+  it('only Home API 2 from the minor that brought rules', () => {
+    expect(homeRulesSpoken({ major: 2, minor: 1 })).toBe(true);
+    expect(homeRulesSpoken({ major: 2, minor: 0 })).toBe(false);
+    expect(homeRulesSpoken({ major: 1, minor: 2 })).toBe(false);
+    expect(homeRulesSpoken(null)).toBe(false);
+  });
+
+  it('shows the Automations tab after Energy only for those', () => {
+    const ids = (rules: boolean) => homeTabsView({ compare: null }, { ...o, rules }).map((t) => t.id);
+    expect(ids(true)).toEqual(['rooms', 'devices', 'energy', 'automations']);
+    expect(ids(false)).toEqual(['rooms', 'devices', 'energy']);
+    expect(homeTabsView({ compare: null }, { locale: 'nl', rules: true })[3]?.label).toBe(
+      homeRulesWords('nl').tab.label,
+    );
+  });
+});
+
+describe('the made-up Home box’s automations', () => {
+  it('answers every rules and scenes call in Home API 2.1’s own shapes', async () => {
+    const { api, rules } = await world();
+    expect(rules.length).toBeGreaterThan(8);
+    for (const rule of rules.slice(0, 4)) {
+      HOME_CALLS.rule.output.parse(await api.call('rule', { rule: rule.rule }));
+      HOME_CALLS['rules.runs'].output.parse(await api.call('rules.runs', { rule: rule.rule }));
+    }
+    HOME_CALLS.rules.output.parse(await api.call('rules', {}));
+    HOME_CALLS.scenes.output.parse(await api.call('scenes', {}));
+    const kitchen = RoomPage.parse(await api.call('room', { room: 'kitchen' }));
+    expect(kitchen.scenes?.map((s) => s.name)).toContain('Dinner');
+  });
+
+  it('reads every page of the list', async () => {
+    const { api, rules } = await world();
+    const first = await api.call('rules', { limit: 5 });
+    expect(first.rules).toHaveLength(5);
+    expect(first.total).toBe(rules.length);
+    const second = await api.call('rules', { limit: 5, after: first.next ?? undefined });
+    expect(second.rules[0]?.rule).not.toBe(first.rules[0]?.rule);
+  });
+
+  it('switches Home Assistant’s version off with the automation, and back when it goes off', async () => {
+    const { api, rules } = await world();
+    const night = byName(rules, 'Good night');
+    expect(night.on).toBe(false);
+    const on = HOME_CALLS['rules.switch'].output.parse(await api.call('rules.switch', { rule: night.rule, on: true }));
+    expect(on.on).toBe(true);
+    expect(on.takesOver.every((c) => c.state === 'off')).toBe(true);
+    const off = await api.call('rules.switch', { rule: night.rule, on: false });
+    expect(off.takesOver.every((c) => c.state === 'on')).toBe(true);
+  });
+
+  it('keeps an automation off when Home Assistant doesn’t answer', async () => {
+    const { app, api, rules } = await world();
+    app.rules.setHaAnswers(false);
+    const night = byName(rules, 'Good night');
+    const error = await api.call('rules.switch', { rule: night.rule, on: true }).then(() => null, (e) => homeAppError(e));
+    expect(error?.code).toBe('home_assistant');
+    expect((await api.call('rule', { rule: night.rule })).on).toBe(false);
+  });
+
+  it('lets a member read but not switch or delete', async () => {
+    const { api, rules } = await world('member');
+    const rule = rules[0] as RuleRow;
+    const error = await api.call('rules.switch', { rule: rule.rule, on: !rule.on }).then(() => null, (e) => homeAppError(e));
+    expect(error).toMatchObject({ code: 'not_allowed', need: 'admin' });
+  });
+
+  it('applies a scene through control, once per request, and not while paused', async () => {
+    const { api } = await world();
+    const dinner = (await api.call('scenes', { room: 'kitchen' })).scenes.find((s) => s.name === 'Dinner');
+    if (!dinner) throw new Error('no Dinner');
+    const out = HOME_CALLS['scenes.apply'].output.parse(
+      await api.call('scenes.apply', { scene: dinner.scene, request: 'press-0001' }),
+    );
+    expect(out.values.map((v) => v.value)).toContain('kitchen-dining-table.on');
+    expect((await api.call('scenes.apply', { scene: dinner.scene, request: 'press-0001' })).again).toBe(true);
+    await api.call('pause.set', { paused: true });
+    const error = await api
+      .call('scenes.apply', { scene: dinner.scene, request: 'press-0002' })
+      .then(() => null, (e) => homeAppError(e));
+    expect(error?.code).toBe('paused');
+  });
+});
+
+describe('an automation’s run line', () => {
+  it('says when, as “at”, “yesterday at”, the weekday or the date', () => {
+    expect(homeRunWhen('2026-12-12T13:05:00+01:00', o)).toBe('at 13:05');
+    expect(homeRunWhen('2026-12-11T16:24:00+01:00', o)).toContain('yesterday');
+    expect(homeRunWhen('2026-12-10T16:42:00+01:00', o)).toContain('Thursday');
+    expect(homeRunWhen('2026-12-02T16:42:00+01:00', o)).toContain('2 December');
+  });
+
+  it('names what started it and what it read', async () => {
+    const { rules, names } = await world();
+    const sun = homeRunLine(byName(rules, 'Afternoon sun').lastRun, { ...o, names });
+    expect(sun).toMatchObject({ mark: 'done', warn: false });
+    expect(sun.text).toContain('201°');
+    const energy = homeRunLine(byName(rules, 'Energy manager').lastRun, { ...o, names });
+    expect(energy.text).toContain('4.2 kW');
+    expect(energy.text).toContain('96 %');
+    const heat = homeRunLine(byName(rules, 'Floor heating on demand').lastRun, { ...o, names });
+    expect(heat.text).toContain('Kitchen');
+    const cupboard = homeRunLine(byName(rules, 'Cupboard lights on movement').lastRun, { ...o, names });
+    expect(cupboard.text).toContain('kitchen');
+    const desk = homeRunLine(byName(rules, 'Desk lamp at dusk').lastRun, { ...o, names });
+    expect(desk.text).toContain(homeRulesWords('en').run.atSunset);
+  });
+
+  it('says what didn’t hold, and marks partly and failed runs in amber', async () => {
+    const { rules, names } = await world();
+    const morning = homeRunLine(byName(rules, 'Morning sun on the garden blind').lastRun, { ...o, names });
+    expect(morning).toMatchObject({ mark: 'not_met', warn: false });
+    expect(morning.text).toContain('4.2 °C');
+    expect(morning.text).toContain('15 °C');
+    const charger = homeRunLine(byName(rules, 'Charger off at night').lastRun, { ...o, names });
+    expect(charger).toMatchObject({ mark: 'partly', warn: true });
+    expect(homeRunLine(null, o)).toMatchObject({ mark: 'never', text: homeRulesWords('en').run.never });
+    const paused = { ...(byName(rules, 'Afternoon sun').lastRun as RunSummary), outcome: 'paused' as const };
+    expect(homeRunLine(paused, o).mark).toBe('paused');
+  });
+
+  it('names the device that didn’t report back when it has what the run sent', async () => {
+    const { api, rules, names } = await world();
+    const charger = byName(rules, 'Charger off at night');
+    const runs = (await api.call('rules.runs', { rule: charger.rule })).runs as RuleRun[];
+    expect(homeRunLine(runs[0] as RuleRun, { ...o, names }).text).toContain('car charger');
+  });
+});
+
+describe('where an automation stands with Home Assistant', () => {
+  it('took over, still runs there, off in both, unknown', async () => {
+    const { rules } = await world();
+    const w = homeRulesWords('en').ha;
+    expect(homeRuleHaLine(byName(rules, 'Afternoon sun'), o)).toContain('9 December');
+    expect(homeRuleHaLine(byName(rules, 'Good night'), o)).toBe(w.stillRuns);
+    expect(homeRuleHaLine(byName(rules, 'Wake-up light'), o)).toBe(w.offBoth);
+    expect(homeRuleHaLine(byName(rules, 'Cupboard lights on movement'), o)).toBeNull();
+    const unknown = byName(rules, 'Afternoon sun');
+    expect(
+      homeRuleHaLine({ ...unknown, takesOver: unknown.takesOver.map((c) => ({ ...c, state: 'unknown' })) }, o),
+    ).toBe(w.unknown);
+    expect(homeRuleHaLine(unknown, { ...o, switching: 'on' })).toBe(w.switchingOff);
+  });
+
+  it('says what keeps one from working, with the assistant’s name', async () => {
+    const { rules } = await world();
+    const charger = byName(rules, 'Charger off at night');
+    expect(homeRuleProblemNote(charger, o)).toContain('Garage: charger off at night');
+    const place = { ...charger, problem: { problem: 'needs_place' } as const };
+    expect(homeRuleProblemNote(place, o)).toBe(homeRulesWords('en').note.needsPlace);
+    const gone = { ...charger, problem: { problem: 'device_gone', device: 'car-charger' } as const };
+    expect(homeRuleProblemNote(gone, { ...o, agent: 'Dusty' })).toContain('Dusty');
+    expect(homeRuleRowView(charger, { ...o, failed: true }).note).toBe(homeRulesWords('en').note.notTaken);
+  });
+});
+
+describe('the Automations tab', () => {
+  it('groups the whole home, several rooms, then each room in Rooms’ order', async () => {
+    const { rules, names, rooms } = await world();
+    const view = homeRulesTabView(rules, { ...o, names, roomOrder: rooms.map((r) => r.id) });
+    expect(view.groups.map((g) => g.key).slice(0, 4)).toEqual(['home', 'several', 'kitchen', 'living-room']);
+    expect(view.counts.all).toBe(rules.length);
+    expect(view.counts.on + view.counts.off).toBe(view.counts.all);
+    const on = homeRulesTabView(rules, { ...o, names, show: 'on' });
+    expect(on.groups.flatMap((g) => g.rules).every((r) => r.on)).toBe(true);
+    const found = homeRulesTabView(rules, { ...o, names, find: 'garden blind' });
+    expect(found.counts.all).toBe(1);
+    expect(homeRulesTabView(rules, { ...o, find: 'nothing like it' }).empty).toBe(true);
+  });
+
+  it('closes with what each person can do', () => {
+    const w = homeRulesWords('en').tab;
+    expect(homeRulesClosing('member', null, 'Linden Lane', o)).toContain(w.closingMember);
+    expect(homeRulesClosing('owner', 'Dusty', 'Linden Lane', o)).toContain('Dusty');
+    expect(homeRulesClosing('admin', null, 'Linden Lane', o)).toContain('Linden Lane');
+  });
+
+  it('keeps the switch-over card while Home Assistant still runs one or one needs a look', async () => {
+    const { rules } = await world();
+    const card = homeSwitchOverCard(rules, o);
+    expect(card?.look).not.toBeNull();
+    const done = rules.map((r) => ({
+      ...r,
+      on: true,
+      problem: null,
+      takesOver: r.takesOver.map((c) => ({ ...c, state: 'off' as const })),
+    }));
+    expect(homeSwitchOverCard(done, o)).toBeNull();
+  });
+});
+
+describe('the switch-over page', () => {
+  it('puts each Home Assistant automation in one section, with a button only for owners and admins', async () => {
+    const { rules } = await world();
+    const view = homeSwitchOverView(rules, { ...o, role: 'owner' });
+    const total = rules.reduce((n, r) => n + r.takesOver.length, 0);
+    expect(view.total).toBe(total);
+    expect(Object.values(view.counts).reduce((a, b) => a + b, 0)).toBe(total);
+    expect(view.sections.map((s) => s.section)).toEqual(['look', 'still', 'taken', 'both']);
+    const still = view.sections.find((s) => s.section === 'still');
+    expect(still?.rows.every((r) => r.action?.on === true)).toBe(true);
+    const taken = view.sections.find((s) => s.section === 'taken');
+    expect(taken?.rows.every((r) => r.action?.on === false)).toBe(true);
+    expect(view.barLabel).toContain(String(view.counts.taken));
+    const member = homeSwitchOverView(rules, { ...o, role: 'member' });
+    expect(member.sections.flatMap((s) => s.rows).every((r) => r.action === null)).toBe(true);
+  });
+});
+
+describe('an automation’s page', () => {
+  it('says what it sets, what it takes over, its settings and what Delete hands back', async () => {
+    const { api, rules, names } = await world();
+    const energy = (await api.call('rule', { rule: byName(rules, 'Energy manager').rule })) as RuleDetail;
+    const runs = (await api.call('rules.runs', { rule: energy.rule, limit: 5 })).runs as RuleRun[];
+    const page = homeRulePageView(energy, { ...o, names, runs });
+    expect(page.runs[0]?.sent[0]?.text).toContain('Car charger');
+    expect(page.takesOver[0]?.name).toBe('Energy manager: control');
+    expect(page.settings[0]?.range).toContain('100 %');
+    expect(page.deleteAsk).toContain('Energy manager: control');
+    const cupboard = (await api.call('rule', { rule: byName(rules, 'Cupboard lights on movement').rule })) as RuleDetail;
+    expect(homeRulePageView(cupboard, { ...o, names }).deleteAsk).toContain(homeRulesWords('en').page.deleteAskNone.slice(-15));
+  });
+});
+
+describe('scenes', () => {
+  it('says set, on its way, partly with names, and paused', () => {
+    const names = homeRuleNames([
+      { id: 'kitchen-cupboards', name: 'Cupboard lights', room: 'kitchen', roomName: 'Kitchen', main: null, more: [] },
+    ] as never);
+    const w = homeRulesWords('en').scenes;
+    expect(homeSceneLine('Dinner', { outcome: 'confirmed', values: [] }, o).clearAfterMs).toBe(5_000);
+    expect(
+      homeSceneLine('Dinner', { outcome: 'on_its_way', values: [{ value: 'kitchen-blind.position', outcome: 'on_its_way' }] }, o)
+        .text,
+    ).toContain('blinds');
+    const partly = homeSceneLine(
+      'Dinner',
+      { outcome: 'partly', values: [{ value: 'kitchen-cupboards.level', outcome: 'not_confirmed' }] },
+      { ...o, names },
+    );
+    expect(partly).toMatchObject({ warn: true, clearAfterMs: null });
+    expect(partly.text).toContain('cupboard lights');
+    expect(homeSceneLine('Dinner', { paused: true }, o).text).toBe(w.paused);
+  });
+});
+
+describe('Edit with the assistant', () => {
+  it('uses a Whombat of the person’s with the Assistant job, the one carrying the session first', async () => {
+    const { api } = await world('owner');
+    const me = await api.call('me', {});
+    const way = homeRulesAssistantWay(me);
+    expect(way?.kind).toBe('whombat');
+    expect(way?.jobs).toContain('agents');
+    expect(homeRulesAssistantWay({ ...me, role: 'member' })).toBeNull();
+    expect(homeRulesAssistantWay({ ...me, ways: me.ways.filter((w) => w.kind !== 'whombat') })).toBeNull();
+    expect(homeRulesAssistantAsk({ kind: 'rule', name: 'Afternoon sun' }, 'Linden Lane', o)).toContain('Afternoon sun');
+  });
+});
+
+describe('automations in the rest of Home', () => {
+  it('says the Home box’s own doing as Home, and an automation by its name', () => {
+    const set = {
+      by: { who: 'system' as const, rule: 'hr_livingsunaaaaaaa', name: 'Afternoon sun' },
+      at: '2026-12-12T13:05:00+01:00',
+    };
+    expect(homeLastSetText(set as never, { me: PEOPLE.mara.name }, o)).toContain('Afternoon sun');
+    const home = { ...set, by: { who: 'system' as const, rule: null, name: 'Home' } };
+    expect(homeLastSetText(home as never, {}, o)).toContain(homeRulesWords('en').who.homeObject);
+  });
+
+  it('says automations don’t act while paused, and drops the Home Assistant line once it runs none', () => {
+    const pause = { paused: true, since: '2026-12-12T13:50:00+01:00', by: PEOPLE.mara.name };
+    const line = homePauseCardView(pause, { owner: true, rules: true }, o)?.line ?? '';
+    expect(line).not.toBe(homePauseCardView(pause, { owner: true }, o)?.line);
+    expect(homeSectionNote(true, { ...o, rules: { stillInHa: false } })).toBeNull();
+    expect(homeSectionNote(true, { ...o, rules: { stillInHa: true } })).toBe(
+      homeRulesWords('en').control21.switchNote,
+    );
+  });
+
+  it('keeps the list current when an automation runs or is switched', async () => {
+    const { rules } = await world();
+    const qc = new QueryClient();
+    const key = [QUERY_ROOT, 'homeBox', { call: 'rules' }, { all: true }];
+    qc.setQueryData<HomeRulesAll>(key, { rules, total: rules.length });
+    const rule = rules[0] as RuleRow;
+    const run = { ...(rules.find((r) => r.lastRun)?.lastRun as RunSummary), run: 'hn_newrunaaaaaaaaaa' };
+    applyHomeLiveMessage(qc, { kind: 'rule_ran', rule: rule.rule, run });
+    expect(qc.getQueryData<HomeRulesAll>(key)?.rules[0]?.lastRun?.run).toBe('hn_newrunaaaaaaaaaa');
+    applyHomeLiveMessage(qc, { kind: 'changed', what: ['rules'] });
+    expect(qc.getQueryState(key)?.isInvalidated).toBe(true);
+  });
+});

@@ -83,6 +83,7 @@ export {
   homeHeaderLine,
 } from './format';
 export * from './setup';
+export * from './rules';
 export * from './views';
 export type {
   BoxHandle,

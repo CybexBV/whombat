@@ -53,6 +53,7 @@ import {
   memoryByteStreamPair,
   type SecureConnection,
 } from '@whombat/secure-channel';
+import { createFakeHomeRules } from '../homeBox/fakeRules';
 import { createFakeHomeBox } from '../homeBox/fake';
 import { deriveHomeJoinConfirmTags, joinHomeBoxOverPipe } from '../homeBox/v2/join';
 import type { HomeSealedPipe } from '../homeBox/v2/session';
@@ -327,6 +328,19 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
       message.kind === 'control'
     )
       live(() => true, message as unknown as HomeLiveMessage);
+  });
+
+  // Its automations and scenes (Home API 2.1), on the made-up home's devices.
+  const rules = createFakeHomeRules({
+    now,
+    owner: home.people.find((p) => p.role === 'owner')?.name ?? 'Owner',
+    emit: (message) => live(() => true, message),
+    control: async (input) => {
+      const { body } = await made.call({ api: HOME_API_1, lang: 'en', call: 'control', input });
+      const res = body as { ok: boolean; output?: unknown; error?: HomeError };
+      if (!res.ok) throw { error: res.error };
+      return res.output as never;
+    },
   });
 
   /* Joins ------------------------------------------------------------------------------------------------------ */
@@ -798,10 +812,16 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
       case 'me.passkey.add':
         return { ok: false, error: { code: 'unknown_call', call } };
       default: {
+        const ruled = rules.answer(call, input, { role: person.role, name: person.name });
+        if (ruled) return ruled;
         // The home itself: the made-up home of 1.2, whose shapes 2 keeps.
         const { body } = await made.call({ api: HOME_API_1, lang: 'en', call, input });
         const res = body as { ok: boolean; output?: unknown; error?: HomeError };
-        return res.ok ? { ok: true, output: res.output } : { ok: false, error: res.error as HomeError };
+        if (!res.ok) return { ok: false, error: res.error as HomeError };
+        // From 2.1 a room's page carries its scene buttons.
+        if (call === 'room')
+          return { ok: true, output: { ...(res.output as object), scenes: rules.roomScenes(String(input.room)) } };
+        return { ok: true, output: res.output };
       }
     }
   };
