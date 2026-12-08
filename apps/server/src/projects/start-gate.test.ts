@@ -95,7 +95,14 @@ describe('mayDraftFromLook', () => {
     conversationId: 'cnv_one',
     threadRootId: 'msg_root',
     messageId: 'msg_answer',
-    handedAt: new Date('2026-12-07T11:47:00Z'),
+    handedAt: new Date('2026-12-07T11:40:00Z'),
+    told: {
+      event: 'finished',
+      answer: 'The export lives in Finance.',
+      plan: false,
+      at: '2026-12-07T11:47:00Z',
+    },
+    job: false,
     ...extra,
   });
 
@@ -128,5 +135,21 @@ describe('mayDraftFromLook', () => {
     expect(mayDraftFromLook(wake(), project, [look({ handedAt: new Date('2026-12-07T10:00:00Z') })])).toBe(
       false,
     );
+  });
+
+  it('refuses a wake that doesn’t bring the look’s answer back', () => {
+    const told = look().told as NonNullable<LookOrigin['told']>;
+    // The look asks a question or for a permission: the person answers it first.
+    for (const event of ['asks', 'approval', 'finish'] as const)
+      expect(mayDraftFromLook(wake(), project, [look({ told: { ...told, event } })])).toBe(false);
+    expect(mayDraftFromLook(wake(), project, [look({ told: { ...told, answer: null } })])).toBe(false);
+    expect(mayDraftFromLook(wake(), project, [look({ told: { ...told, plan: true } })])).toBe(false);
+    expect(mayDraftFromLook(wake(), project, [look({ told: null })])).toBe(false);
+    // An end from before this hand-over was handed.
+    expect(mayDraftFromLook(wake(), project, [look({ told: { ...told, at: '2026-12-07T11:30:00Z' } })])).toBe(
+      false,
+    );
+    // Another hand-over of the interview: a job with a finish line, a council's or a checklist's thread.
+    expect(mayDraftFromLook(wake(), project, [look({ job: true })])).toBe(false);
   });
 });

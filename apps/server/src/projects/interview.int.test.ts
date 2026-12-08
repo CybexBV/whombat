@@ -362,7 +362,7 @@ describe('the roadmap from the look at the code', () => {
     return queued.id;
   }
 
-  it('is drafted in the wake that brings the read-only look back, which the interview turn handed over', async () => {
+  it('is drafted in the wake that brings the read-only look’s answer back, which the interview turn handed over', async () => {
     const posted = await t.commit(IDS.mara, sendMessage, {
       conversationId: IDS.dmDusty,
       text: 'Let’s make the invoice export a project.',
@@ -392,6 +392,21 @@ describe('the roadmap from the look at the code', () => {
       await x.close();
       await db().update(dispatches).set({ state: 'done' }).where(eq(dispatches.id, x.id));
     }
+
+    // The look asks a question first: its wake answers that, and doesn't draft the roadmap.
+    t3.ask(look, 'req-1', 'Which export do you mean?', ['Invoices', 'Receipts']);
+    await new T3Watcher(t.services).pass();
+    const askedId = await runTurnIn(root, 't3_thread');
+    const asked = await turn({ dispatchId: askedId });
+    try {
+      expect(await asked.call('project_roadmap', { projectId: id, milestones: MILESTONES })).toMatchObject({
+        status: 'refused',
+      });
+    } finally {
+      await asked.close();
+      await db().update(dispatches).set({ state: 'done' }).where(eq(dispatches.id, asked.id));
+    }
+    expect(await projectRow(id)).toMatchObject({ state: 'interview' });
 
     // The look answers; the watcher wakes the agent with a `t3_thread` turn in the project's thread.
     t3.finish(look, 'The export lives in the Finance screens.');

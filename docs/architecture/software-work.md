@@ -126,7 +126,8 @@ thread (also from the wake of a council the person started themselves, once that
 for the interview after it; never in a capped turn: `projects/start-gate.ts`), the interview asks every open choice at
 once with Whombat's suggestions and a “Take all suggestions” reply in the person's language, `project_brief` fills the
 brief and picks the T3 Code project and its repository, and `project_roadmap` (also in the `t3_thread` wake that brings
-back the read-only look the person's interview turn handed to T3 Code, while the project is in its interview with a
+back the answer of the read-only look the person's interview turn handed to T3 Code, read from what that wake tells of
+the thread (`t3_watches.told`), while the project is in its interview with a
 complete brief; refused while anything is missing, a `sensitive` entry isn't a repo-relative path, or an optimisation stage has no
 named check) drafts the plan, one step per milestone kept by its title (with optional per-milestone T3 Code project and
 repository overrides), moves a buried plan card to the end of the thread on redraft (`movePlanToEnd`), and fingerprints

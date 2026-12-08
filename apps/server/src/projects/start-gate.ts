@@ -8,10 +8,13 @@
  * automation's step, a project's own wake, a council's wake before its end, or a council that one of those started.
  *
  * Drafting: the roadmap is grounded in a read-only look at the repository, a T3 Code hand-over whose answer comes back
- * in a `t3_thread` wake, not in the person's turn. That wake may draft it when the person's own interview turn handed
- * the look over, the project is still in its interview with a complete brief, and the wake is in the project's thread.
- * A draft is only offered: Go ahead on its plan card is the approval.
+ * in a `t3_thread` wake, not in the person's turn. That wake may draft it when it reports the look's run ending with its
+ * answer (not a question or permission the look asks, nor another hand-over's end), the person's own interview turn
+ * handed the look over, the project is still in its interview with a complete brief, and the wake is in the project's
+ * thread. A draft is only offered: Go ahead on its plan card is the approval.
  */
+
+import { T3ThreadUpdate } from '@whombat/core';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import {
@@ -98,6 +101,21 @@ export interface LookOrigin extends StartTurn {
   messageId: string | null;
   /** When it handed the thread that work. */
   handedAt: Date;
+  /**
+   * What the wake tells of the thread (null: nothing readable). A look is a question to T3 Code: it ends with an answer
+   * and has no finish line, and it is neither a council's nor a checklist's thread (`job`: one of those, or a finish
+   * line).
+   */
+  told: Pick<T3ThreadUpdate, 'event' | 'answer' | 'plan' | 'at'> | null;
+  job: boolean;
+}
+
+/** Whether `look`'s wake tells the end of the run it was handed, with an answer: the look is back. */
+function lookIsBack(look: LookOrigin): boolean {
+  const told = look.told;
+  if (look.job || !told || told.event !== 'finished' || told.plan || !told.answer?.trim()) return false;
+  // An end from before this hand-over is an earlier run's.
+  return Date.parse(told.at) >= look.handedAt.getTime();
 }
 
 /** What the look's gate reads of the wake. */
@@ -109,7 +127,7 @@ export interface LookWake extends StartTurn {
 /**
  * Whether a `t3_thread` wake may draft `project`'s roadmap: the wake is for the person, nobody else asked for it, the
  * project is in its interview with nothing missing, and one of the threads it tells of was handed its work by the
- * person's own turn in the project's thread after the project started (`looks`).
+ * person's own turn in the project's thread after the project started and ended that work with its answer (`looks`).
  */
 export function mayDraftFromLook(
   wake: LookWake,
@@ -126,6 +144,7 @@ export function mayDraftFromLook(
   return looks.some((look) => {
     const thread = look.threadRootId ?? look.messageId;
     return (
+      lookIsBack(look) &&
       ownTurnOf(look) &&
       look.onBehalfOfAccountId === wake.onBehalfOfAccountId &&
       look.conversationId === project.conversationId &&
@@ -137,9 +156,9 @@ export function mayDraftFromLook(
   });
 }
 
-/** The turns that handed work to the threads a `t3_thread` wake tells of. */
+/** The turns that handed work to the threads a `t3_thread` wake tells of, with what the wake tells of each. */
 export async function lookOriginsOf(db: Db | Tx, wakeId: string): Promise<LookOrigin[]> {
-  return db
+  const rows = await db
     .select({
       trigger: dispatches.trigger,
       askedById: dispatches.askedById,
@@ -149,8 +168,20 @@ export async function lookOriginsOf(db: Db | Tx, wakeId: string): Promise<LookOr
       threadRootId: dispatches.threadRootId,
       messageId: dispatches.messageId,
       handedAt: t3Watches.armedAt,
+      told: t3Watches.told,
+      finishLine: t3Watches.finishLine,
+      councilId: t3Watches.councilId,
+      delegationTaskId: t3Watches.delegationTaskId,
     })
     .from(t3Watches)
     .innerJoin(dispatches, eq(dispatches.id, t3Watches.originDispatchId))
     .where(and(eq(t3Watches.dispatchId, wakeId), isNotNull(t3Watches.originDispatchId)));
+  return rows.map(({ told, finishLine, councilId, delegationTaskId, ...look }) => {
+    const update = T3ThreadUpdate.safeParse(told);
+    return {
+      ...look,
+      told: update.success ? update.data : null,
+      job: finishLine !== null || councilId !== null || delegationTaskId !== null,
+    };
+  });
 }
