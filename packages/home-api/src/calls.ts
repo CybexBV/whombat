@@ -24,7 +24,9 @@ import {
   Percent,
   PreviewId,
   Reading,
+  ROOM_SCENES_MAX,
   RoomId,
+  SceneButton,
   Seconds,
   StateWord,
   Timestamp,
@@ -138,6 +140,8 @@ export const RoomPage = z.object({
     power: z.object({ watts: Watts, from: z.array(Name).max(4) }).nullable(),
   }),
   groups: z.array(z.object({ group: RoomGroup, devices: z.array(DeviceRow).min(1).max(64) })).max(5),
+  /** From Home API 2.1: the room's scenes, as buttons. Left out for an older asker. */
+  scenes: z.array(SceneButton).max(ROOM_SCENES_MAX).optional(),
 });
 export type RoomPage = z.infer<typeof RoomPage>;
 

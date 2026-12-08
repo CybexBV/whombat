@@ -15,7 +15,9 @@ import {
   KilowattHours,
   Name,
   Percent,
+  ROOM_SCENES_MAX,
   RoomId,
+  SceneButton,
   StateWord,
   Timestamp,
   Watts,
@@ -157,6 +159,8 @@ export const HomeWidgetView = z.discriminatedUnion('view', [
     someoneHere: z.boolean(),
     lights: z.object({ on: Count, of: Count, rows: z.array(WidgetLight).max(12) }),
     setpoint: WidgetSetpoint.nullable().optional(),
+    /** From Home API 2.1: the room's scenes, as buttons the screen may press (`screenMayApplyScene`). */
+    scenes: z.array(SceneButton).max(ROOM_SCENES_MAX).optional(),
   }),
   /** Lights: in a room by name, on a floor or in the whole home a row per room. */
   z.object({
@@ -302,4 +306,17 @@ export function screenMayControl(
     answer = 'unlock_first';
   }
   return answer;
+}
+
+/**
+ * From Home API 2.1: whether a screen may apply a scene. A scene belongs to a room (or to the whole home), and a screen
+ * applies a room's scenes when it shows that room's Room widget, where they are its buttons; a whole home's scenes
+ * aren't a screen's.
+ */
+export function screenMayApplyScene(shows: readonly string[], sceneRoom: string | null): boolean {
+  if (sceneRoom === null) return false;
+  return shows.some((ref) => {
+    const shown = parseHomeWidgetRef(ref);
+    return shown?.view === 'room' && shown.id === sceneRoom;
+  });
 }

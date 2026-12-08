@@ -125,6 +125,21 @@ export type CompareState = z.infer<typeof CompareState>;
 /** A Home Assistant entity id, only ever read (`climate.kitchen`). */
 export const HaEntityId = z.string().regex(/^[a-z_]{1,40}\.[a-z0-9_]{1,120}$/);
 
+/**
+ * From Home API 2.1: a rule the Home box runs by itself and a scene it sets in one go, by ids the Home box makes once
+ * and keeps (the user-facing tab says Automations; inside, Whombat's own workflow automations keep that word).
+ */
+export const RuleId = z.string().regex(/^hr_[a-z2-7]{16}$/);
+export type RuleId = z.infer<typeof RuleId>;
+export const SceneId = z.string().regex(/^hs_[a-z2-7]{16}$/);
+export type SceneId = z.infer<typeof SceneId>;
+
+/** A scene as a button on a room page or a screen's Room widget: tapping it applies the scene (`scenes.apply`). */
+export const SceneButton = z.object({ scene: SceneId, name: Name });
+export type SceneButton = z.infer<typeof SceneButton>;
+/** The most scene buttons a room shows. */
+export const ROOM_SCENES_MAX = 12;
+
 /** A backup's file name at the backup place: the moment it was made, in UTC. */
 export const HomeBackupName = z.string().regex(/^home-\d{8}T\d{6}Z\.backup$/);
 export const HomeReleaseChannel = z.enum(['stable', 'beta']);

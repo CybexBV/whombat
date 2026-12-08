@@ -114,6 +114,19 @@ describe('Home API 2 round trips', () => {
     expect(readCall('whombat', 'pair.prove', {}, 0, 0).ok).toBe(false);
   });
 
+  it('keeps Whombat’s session request able to carry 2.1’s error words, which a screen’s scene can hear', () => {
+    for (const error of [
+      { code: 'not_found', what: 'scene' },
+      { code: 'not_found', what: 'rule' },
+      { code: 'not_found', what: 'draft' },
+      { code: 'full', what: 'rules' },
+      { code: 'home_assistant', problem: 'not_found' },
+    ]) {
+      roundTrips(HomeError, error);
+      roundTrips(HomeBoxCallOutput, { ok: false, api: HOME_API, error });
+    }
+  });
+
   it('keeps Whombat’s session request and realtime event able to carry every 2.x call, answer, error and message', () => {
     for (const [call, { input, output }] of Object.entries(CALL_EXAMPLES)) {
       roundTrips(HomeBoxCallInput, { api: HOME_API, lang: 'en', call, input });

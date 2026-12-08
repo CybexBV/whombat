@@ -11,7 +11,7 @@
  * value Whombat set, the live message says so (`overridden`), and the value's page shows it.
  */
 import { z } from 'zod';
-import { DeviceId, Name, Reading, StateWord, Timestamp, Unit, ValueId } from './common.js';
+import { DeviceId, Name, Reading, RuleId, StateWord, Timestamp, Unit, ValueId } from './common.js';
 
 /** The minor that brought control. An asker below it never sees a word of it. */
 export const HOME_CONTROL_MINOR = 2;
@@ -177,12 +177,23 @@ export const PauseSetInput = z.strictObject({ paused: z.boolean() });
 
 /* Who set a value, and how it went ------------------------------------------------------------------------------- */
 
-/** Who set a value from Whombat: a person by their name on the Whombat, or a screen by its name. */
+/**
+ * Who set a value from Whombat: a person by their name on the Whombat, a screen by its name, or, from Home API 2.1, the
+ * Home box itself (`system`): one of its rules by its id and name, or with no rule (`rule: null`) the Home box's own
+ * doing, such as a rule's program letting a device go. The Home box writes every command and pause down with one of
+ * these doers (`DOERS`), so a room's history can say a rule did it. An asker at 2.0 never hears `system`
+ * (`answerForMinor` in `v2/for-minor.ts`).
+ */
 export const SetBy = z.discriminatedUnion('who', [
   z.object({ who: z.literal('person'), name: Name }),
   z.object({ who: z.literal('screen'), name: Name.nullable() }),
+  z.object({ who: z.literal('system'), rule: RuleId.nullable(), name: Name }),
 ]);
 export type SetBy = z.infer<typeof SetBy>;
+
+/** Every doer a command or a pause is written down with on the Home box. */
+export const DOERS = ['person', 'screen', 'system'] as const satisfies readonly SetBy['who'][];
+export type Doer = (typeof DOERS)[number];
 
 /**
  * The last time Whombat set a value, and how it went: still `waiting` for the device, `on_its_way`, `confirmed`,
