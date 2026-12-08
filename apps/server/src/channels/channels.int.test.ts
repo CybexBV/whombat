@@ -17,7 +17,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { liveDispatch, RUNNER, runnerCall } from '../agent-commands/testing';
 import { sendMessage } from '../commands/messages';
-import { approvals, dispatches, events, notifications, principals, runs } from '../db/schema/index';
+import { approvals, dispatches, events, messages, notifications, principals, runs } from '../db/schema/index';
 import { onBehalfOf } from '../mcp/tools';
 import { eventForMember } from '../members/approval-view';
 import { personUnreadCounts } from '../read/conversations';
@@ -519,6 +519,17 @@ describe('when the assistant answers in a channel', () => {
     await ok(call(IDS.mara, 'PATCH', `/channels/${id}`, { assistantListens: 'all' }));
     const plain = await post(ask, id, 'Is the backup done?');
     expect((await turns(id)).map((d) => d.threadRootId)).toContain(plain);
+  });
+
+  it('wakes for a reply after its own message when only a quiet automation request came between', async () => {
+    const id = await newChannel('quiet between');
+    const root = await post(work, id, 'Plan for today');
+    await post(IDS.dusty, id, 'Here is the plan.', root);
+    // An automation's quiet request: nobody sees it, so the reply still follows the assistant's message.
+    const between = await post(talk, id, 'Checking the help desk.', root);
+    await t.services.db.update(messages).set({ quiet: true }).where(eq(messages.id, between));
+    await post(work, id, 'Thanks, go ahead', root);
+    expect((await turns(id)).map((d) => [d.threadRootId, d.askedById])).toEqual([[root, work]]);
   });
 
   it('acts for a member with the owner’s standing and names the member as who asked', async () => {

@@ -7,8 +7,9 @@
 import type { AutomationDefinitionInput, RealtimeEvent } from '@whombat/core';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import { listThreads } from '../chats/read';
-import { unreadRootIds } from '../chats/unread';
+import { markThreadUnread } from '../chats/mark-unread';
+import { listChats, listThreads } from '../chats/read';
+import { unreadInThread, unreadRootIds } from '../chats/unread';
 import {
   attachments,
   automationRunSteps,
@@ -49,6 +50,11 @@ const checking = (
   limits: { runTimeoutMinutes: 600, maxConcurrentRuns: 1, maxRunsPerDay: 50 },
 });
 
+/** The thread the run goes on in, as the server keeps it (its page shows it only once Chat does). */
+const threadOf = async (runId: string) =>
+  (await w.services.db.select().from(automationRuns).where(eq(automationRuns.id, runId)))[0]?.threadRootId ??
+  null;
+
 /** Runs it once and hands back the run, the agent's turn and its request, with Inbox rows written. */
 async function started(automationId: string) {
   const { runId } = await w.ok(IDS.mara, runAutomationNow, { automationId, test: false });
@@ -57,7 +63,11 @@ async function started(automationId: string) {
   const run = await w.run(runId as string);
   const step = run.steps[0];
   expect(step?.state).toBe('waiting');
-  return { runId: run.id, dispatchId: step?.dispatchId as string, requestId: run.threadRootId as string };
+  return {
+    runId: run.id,
+    dispatchId: step?.dispatchId as string,
+    requestId: (await threadOf(run.id)) as string,
+  };
 }
 
 async function finished(runId: string) {
@@ -95,6 +105,11 @@ const chatNow = async () => ({
   unread: [...(await unreadRootIds(w.services.db, IDS.mara, IDS.dmDusty))],
 });
 
+/** The preview of Mara's Chat in the list of her chats. */
+const chatPreview = async () =>
+  (await listChats(w.services.db, { id: IDS.mara, burrowId: w.burrowId })).find((c) => c.id === IDS.dmDusty)
+    ?.lastText;
+
 /** What Mara's apps read of a thread and of the room's messages, and what Search finds. */
 const asRead = {
   thread: (rootId: string) => threadView(w.services.db, IDS.mara, rootId, {}, { hideQuiet: true }),
@@ -110,6 +125,7 @@ describe('a quiet agent step', () => {
   it('leaves no thread and no notification in Chat when its agent answers NO_REPLY, and stays in the run list', async () => {
     const id = await w.publish(checking(true), { name: 'Helpdesk tickets' });
     const before = await shelf();
+    const previewBefore = await chatPreview();
     const { runId, dispatchId, requestId } = await started(id);
     expect(requestId).toBeTruthy();
     // Its request tells nobody, even while the turn works: no Inbox row, no thread open or settled, no badge in Chat.
@@ -123,6 +139,10 @@ describe('a quiet agent step', () => {
     expect(await asRead.room()).not.toContain(requestId);
     await expect(asRead.thread(requestId)).rejects.toThrow();
     expect(await asRead.searchable(requestId)).toBe(false);
+    // Nor as the preview of her Chat.
+    expect(await chatPreview()).toBe(previewBefore);
+    // The run's page offers no thread to open while Chat has none.
+    expect((await w.run(runId)).threadRootId).toBeNull();
 
     await w.fakeAgentReply(dispatchId, []);
     const run = await finished(runId);
@@ -141,6 +161,7 @@ describe('a quiet agent step', () => {
     const id = await w.publish(checking(true), { name: 'Helpdesk tickets, urgent' });
     const { runId, dispatchId, requestId } = await started(id);
     expect((await chatNow()).open).not.toContain(requestId);
+    expect((await w.run(runId)).threadRootId).toBeNull();
     await w.fakeAgentReply(dispatchId, 'An urgent ticket came in: the shop’s checkout is down.');
     const run = await finished(runId);
     expect(run.status).toBe('succeeded');
@@ -209,7 +230,7 @@ describe('a quiet agent step tried again', () => {
     expect(secondTurn).not.toBe(firstTurn);
     // The first attempt's request, with nothing after it, went before the second asked: that one starts afresh.
     expect(await loadMessageRow(w.services.db, firstRequest)).toBeUndefined();
-    const secondRequest = again.threadRootId as string;
+    const secondRequest = (await threadOf(runId)) as string;
     expect(secondRequest).toBeTruthy();
     expect(secondRequest).not.toBe(firstRequest);
     // While the second turn works, Chat shows no request.
@@ -462,6 +483,39 @@ describe('a quiet request in a thread the person had read', () => {
   );
 });
 
+describe('a quiet request after what the person last saw in a thread', () => {
+  it('leaves Mark as unread to what was said before it', async () => {
+    const id = await w.publish(
+      {
+        ...checking(true),
+        steps: [
+          { id: 'hello', kind: 'post_message', text: 'Checking the help desk.' },
+          { id: 'pause', kind: 'wait', minutes: 1 },
+          ...checking(true).steps,
+        ],
+      },
+      { name: 'Helpdesk tickets, marked unread' },
+    );
+    const { runId: asked } = await w.ok(IDS.mara, runAutomationNow, { automationId: id, test: false });
+    const runId = asked as string;
+    await w.settle();
+    const root = (await w.run(runId)).threadRootId as string;
+    const first = await loadMessageRow(w.services.db, root);
+    await w.services.db
+      .insert(threadReads)
+      .values({ rootId: root, principalId: IDS.mara, lastReadOrd: first?.ord as number, updatedAt: w.now() });
+    w.advance(2 * 60_000);
+    await w.settle();
+    await w.services.background.settle();
+    const [request] = await w.services.db.select().from(messages).where(eq(messages.threadRootId, root));
+    expect(request?.quiet).toBe(true);
+    expect(request?.authorId).not.toBe(IDS.mara);
+    // What the run posted is new again, as if the request weren't there.
+    await w.ok(IDS.mara, markThreadUnread, { rootId: root });
+    expect(await unreadInThread(w.services.db, IDS.mara, IDS.dmDusty, root)).toBe(1);
+  });
+});
+
 describe('a quiet request another run goes on in', () => {
   it('leaves that run a thread of its own when it is removed', async () => {
     const id = await w.publish(checking(true), { name: 'Helpdesk tickets, one ticket twice' });
@@ -479,8 +533,9 @@ describe('a quiet request another run goes on in', () => {
     await w.services.background.settle();
     const second = await w.run(nextId);
     expect(second.status).toBe('waiting');
-    expect(second.threadRootId).toBeTruthy();
-    expect(second.threadRootId).not.toBe(requestId);
+    const own = await threadOf(nextId);
+    expect(own).toBeTruthy();
+    expect(own).not.toBe(requestId);
     await w.fakeAgentReply(second.steps[0]?.dispatchId as string, []);
     expect((await finished(nextId)).status).toBe('succeeded');
   });
@@ -579,7 +634,7 @@ describe('quiet runs about the same item in one thread', () => {
       await w.settle();
       await w.services.background.settle();
       const run = await w.run(next as string);
-      expect(run.threadRootId).toBe(root);
+      expect(await threadOf(run.id)).toBe(root);
       runs.push({ runId: run.id, turn: run.steps[0]?.dispatchId as string });
     }
     const nowhere = async () => {

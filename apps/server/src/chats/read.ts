@@ -183,7 +183,10 @@ export async function listChats(
   });
 }
 
-/** The newest top-level message text of each conversation (one lateral query). */
+/**
+ * The newest top-level message text of each conversation (one lateral query), leaving out a quiet automation request
+ * Chat doesn't show (docs/decisions/quiet-runs.md).
+ */
 async function lastTexts(db: Db, ids: readonly string[]): Promise<Map<string, string>> {
   const rows = await db.execute<{ conversation_id: string; text: string | null }>(sql`
     select c.id as conversation_id, ${previewSource(sql`m.text`)} as text
@@ -194,6 +197,8 @@ async function lastTexts(db: Db, ids: readonly string[]): Promise<Map<string, st
       left join lateral (
         select text from messages
          where conversation_id = c.id and thread_root_id is null and deleted_at is null
+           and not (quiet and not exists (select 1 from messages said where said.thread_root_id = messages.id
+                    and said.deleted_at is null and not said.quiet))
          order by ord desc limit 1) m on true`);
   return new Map(rows.filter((r) => r.text).map((r) => [r.conversation_id, r.text as string]));
 }

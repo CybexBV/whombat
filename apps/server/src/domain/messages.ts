@@ -502,6 +502,8 @@ async function channelWakes(
         or(eq(messages.id, message.rootId), eq(messages.threadRootId, message.rootId)),
         ne(messages.id, message.id),
         isNull(messages.deletedAt),
+        // A quiet automation request nobody sees doesn't come between the agent's message and the reply to it.
+        eq(messages.quiet, false),
       ),
     )
     .orderBy(desc(messages.ord))

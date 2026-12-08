@@ -180,7 +180,8 @@ export async function readThreadsToEnd(
 
 /**
  * Marks a thread unread for the viewer (`chats.markUnread`, chat-inbox.md CIB-06): their marker moves back to just
- * before the newest message someone else wrote in it, so that message is new again. The one way a marker moves back.
+ * before the newest message someone else wrote in it, so that message is new again (a quiet automation request, which
+ * nobody sees, isn't one). The one way a marker moves back.
  * Nothing from someone else in it: nothing changes.
  */
 export async function moveThreadReadMarkBack(
@@ -195,6 +196,7 @@ export async function moveThreadReadMarkBack(
       from messages m
      where (m.id = ${rootId} or m.thread_root_id = ${rootId})
        and m.deleted_at is null
+       and not m.quiet
        and m.author_id <> ${principalId}
      order by m.ord desc
      limit 1
