@@ -171,3 +171,86 @@ describe('a Home box’s own Link in the browser', () => {
     expect(sockets.urls).toEqual([`wss://${FAKE_HOME_OWN_HOST}/letters`]);
   });
 });
+
+describe('lent session lifecycle in createHomeBoxHub', () => {
+  it('clears lentBoxes and notifies subscribers on release, and re-reads fresh boxes on reconnect', async () => {
+    const sampleBox = {
+      state: 'linked',
+      box: FAKE_HOME_BOX.key,
+      fingerprint: FAKE_HOME_BOX.fingerprint,
+      name: 'First Home',
+      version: '1.0.0',
+      api: { major: 2, minor: 0 },
+      link: { state: 'connected', since: '2026-12-12T03:12:00+01:00' },
+      you: { person: 'hp_maraokaforaaaaaa', name: 'Mara Okafor', role: 'owner' },
+      jobs: [],
+      since: '2026-12-10T19:40:00+01:00',
+    };
+    let boxesAnswer = [sampleBox];
+    let state = {
+      status: 'open',
+      info: { protocol: { major: 5, minor: 122 } },
+    } as unknown as ConnectionState;
+    const stateListeners = new Set<(s: ConnectionState) => void>();
+    const invoke = vi.fn(async () => ({
+      status: 200,
+      body: {
+        api: { major: 2, minor: 0 },
+        ok: true,
+        output: { boxes: boxesAnswer },
+      },
+      requestId: 'req_boxes',
+    }));
+    const session = {
+      state: () => state,
+      onState(listener: (s: ConnectionState) => void) {
+        stateListeners.add(listener);
+        return () => stateListeners.delete(listener);
+      },
+      invoke,
+    } as unknown as ApplianceSession;
+    const setStatus = (status: ConnectionState['status']) => {
+      state = { ...state, status } as ConnectionState;
+      for (const l of [...stateListeners]) l(state);
+    };
+
+    const hub = createHomeBoxHub({
+      whombats: () => [
+        {
+          device: 'dev_home',
+          name: 'Home Whombat',
+          online: true,
+          owner: true,
+          speaksHome: true,
+          key: KEY,
+          boxes: [],
+        },
+      ],
+      subscribeWhombats: () => () => {},
+      session: () => null,
+      identity: { get: async () => ({}) as never },
+      open: () => {},
+      openWhombat: () => {},
+      appVersion: '3.300.0',
+      deviceName: () => 'Test',
+    });
+
+    const notified = vi.fn();
+    hub.subscribe(notified);
+
+    const release = hub.lend('dev_home', session);
+    await vi.waitFor(() => expect(hub.entries().map((e) => e.name)).toEqual(['First Home']));
+
+    // Reconnecting re-reads fresh boxes rather than keeping the stale lentBoxes entry.
+    boxesAnswer = [{ ...sampleBox, name: 'Renamed Home' }];
+    setStatus('closed');
+    setStatus('open');
+    await vi.waitFor(() => expect(hub.entries().map((e) => e.name)).toEqual(['Renamed Home']));
+
+    // Releasing clears lentBoxes, invalidates cache, and notifies subscribers.
+    notified.mockClear();
+    release();
+    expect(notified).toHaveBeenCalled();
+    expect(hub.entries()).toEqual([]);
+  });
+});

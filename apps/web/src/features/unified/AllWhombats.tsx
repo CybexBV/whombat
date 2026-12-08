@@ -51,6 +51,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { isApplePlatform, Kbd } from '../../components/Kbd';
 import { SidePane } from '../../components/SidePane/SidePane';
+import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import { appPlaceWords, CHAT_WORDS, PLACES_WORDS, SEARCH_WORDS } from '../../i18n/shared';
 import { useInboxSplit } from '../chats/inboxNav';
@@ -340,7 +341,8 @@ function AllShell() {
             // A Chat thread is always full width: beside the list on a wide screen, in its place below that.
             <SidePane
               width="full"
-              aria-label="Thread"
+              aria-label={liveT('panes.thread')}
+              data-pane="thread"
               data-focus
               data-beside={beside || undefined}
               takeFocus={!beside}

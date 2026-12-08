@@ -876,7 +876,7 @@
   overflow: hidden;
   border-radius: 4px;
   background: var(--sf);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--shadow-segment-lift);
   color: var(--ink);
 }
 
@@ -908,14 +908,14 @@
 .mark {
   position: absolute;
   border-radius: 3px;
-  background: rgba(84, 145, 196, 0.22);
-  box-shadow: 0 0 0 2px rgba(84, 145, 196, 0.22);
+  background: var(--hi);
+  box-shadow: 0 0 0 2px var(--hi);
   pointer-events: none;
 }
 
 .sheetText mark {
   border-radius: 3px;
-  background: rgba(84, 145, 196, 0.22);
+  background: var(--hi);
   color: inherit;
 }
 

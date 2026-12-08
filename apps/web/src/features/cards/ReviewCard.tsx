@@ -1,7 +1,7 @@
 import { diffLinePrefix, type ReviewCard as ReviewCardData } from '@whombat/core/domain';
 import { formatReviewLabel, segmentInlineCode } from '@whombat/core/text';
 import { cx } from '../../components/cx';
-import { liveText } from '../../i18n/live';
+import { liveT, liveText } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './Card.module.css';
 import review from './ReviewCard.module.css';
@@ -17,7 +17,11 @@ export function ReviewCard({ card }: ReviewCardProps) {
   const { tag: uiLocale } = useWebI18n();
   const where = card.line === null ? card.file : `${card.file}:${card.line}`;
   return (
-    <section className={cx(styles.card, review.card)} aria-label={`Review of ${where}`} data-card="review">
+    <section
+      className={cx(styles.card, review.card)}
+      aria-label={liveT('cards.reviewOf', { where })}
+      data-card="review"
+    >
       <div className={styles.header}>
         <span className={cx(styles.label, styles.toneBad)}>
           {formatReviewLabel(card.changesRequested, uiLocale)}

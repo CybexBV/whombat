@@ -126,4 +126,11 @@ export const EN_ACTIONS = {
   'repoForm.start': 'Start with a letter or a digit.',
   'repoForm.taken': 'This Whombat already has a repository called {name}.',
   'repoForm.tooLong': 'Keep it to {max} characters.',
+  'widget.openConversation': 'Open the conversation about {title}',
+  'widget.noReadingsYet': {
+    one: 'No readings yet. The first come within {n} minute.',
+    other: 'No readings yet. The first come within {n} minutes.',
+  },
+  'widget.none': 'none',
+  'widget.moreFor': 'More for {title}',
 } as const;

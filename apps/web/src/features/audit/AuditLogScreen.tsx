@@ -123,10 +123,12 @@ export function AuditLogScreen({ burrow, actor, kind, who, open, onChange }: Aud
       );
       downloadCsv(csv, fileName);
       toast.show(exportToast(countCsvRows(csv), uiLocale));
+    } catch {
+      toast.show(t('audit.exportFailed'));
     } finally {
       setExporting(false);
     }
-  }, [client, burrow, actor, kind, who, bootstrap, toast, uiLocale]);
+  }, [client, burrow, actor, kind, who, bootstrap, toast, uiLocale, t]);
 
   if (!bootstrap || !ctx) return null;
 
@@ -145,7 +147,7 @@ export function AuditLogScreen({ burrow, actor, kind, who, open, onChange }: Aud
         <div className={styles.filters}>
           <div className={styles.filterRow}>
             <SegmentedControl
-              label="Actor"
+              label={t('audit.actor')}
               value={actor}
               onChange={(value) => onChange({ actor: value })}
               options={AuditActorFilterSchema.options.map((value) => ({
@@ -155,11 +157,11 @@ export function AuditLogScreen({ burrow, actor, kind, who, open, onChange }: Aud
             />
             {whoName && (
               <RemovableChip
-                removeLabel={`Remove filter: Only ${whoName}`}
+                removeLabel={t('audit.removeOnly', { name: whoName })}
                 onClick={() => onChange({ who: undefined })}
               >
                 {/* Two flex items, as in the mock: the chip's 8px gap separates the words. */}
-                <span>Only</span>
+                <span>{t('audit.only')}</span>
                 <span>{whoName}</span>
               </RemovableChip>
             )}

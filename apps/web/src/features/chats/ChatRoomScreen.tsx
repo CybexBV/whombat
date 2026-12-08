@@ -207,7 +207,7 @@ export function ChatRoomScreen({ burrow, room }: ChatRoomScreenProps) {
     (row: Row, event: MouseEvent<HTMLAnchorElement>) => {
       // Enter on the row already open beside the list goes into its thread, to the reply box.
       if (row.rootId === openId && event.detail === 0) {
-        document.querySelector<HTMLElement>('aside[aria-label="Thread"] [data-composer] textarea')?.focus();
+        document.querySelector<HTMLElement>('aside[data-pane="thread"] [data-composer] textarea')?.focus();
         return;
       }
       // A thread that waits opens at what it waits for when it takes the whole screen (the list stays in reach).
@@ -561,7 +561,7 @@ export function ChatRoomScreen({ burrow, room }: ChatRoomScreenProps) {
               <span>{empty.hint}</span>
             </div>
           )}
-          {threads.loadingMore ? <p className={styles.more}>Loading…</p> : null}
+          {threads.loadingMore ? <p className={styles.more}>{t('common.loading')}</p> : null}
         </div>
         {/* After the rows it floats over, so a screen reader and Tab reach it after the list. */}
         <button

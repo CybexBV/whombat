@@ -40,8 +40,8 @@ export const NL_ACTIONS = {
   'actionText.canvas.linkCopied': 'Canvaslink gekopieerd.',
   'actionText.canvas.notAllowed': 'Je kunt op deze Whombat geen canvassen maken.',
   'actionText.clear.chatBody':
-    'De berichten verdwijnen uit {name} en {agent} begint bij je volgende vraag opnieuw. Zoeken vindt nog steeds elke thread.',
-  'actionText.clear.chatDone': '{name} gewist. Zoeken vindt nog steeds elke thread.',
+    'De berichten verdwijnen uit {name} en {agent} begint bij je volgende vraag opnieuw. Zoeken vindt nog steeds elk gesprek.',
+  'actionText.clear.chatDone': '{name} gewist. Zoeken vindt nog steeds elk gesprek.',
   'actionText.clear.chatKicker': 'CHAT WISSEN',
   'actionText.clear.chatMenu': 'Chats wissen',
   'actionText.clear.empty': '{name} is al leeg.',
@@ -136,4 +136,11 @@ export const NL_ACTIONS = {
   'repoForm.start': 'Begin met een letter of een cijfer.',
   'repoForm.taken': 'Deze Whombat heeft al een repository met de naam {name}.',
   'repoForm.tooLong': 'Houd het bij {max} tekens.',
+  'widget.openConversation': 'Het gesprek over {title} openen',
+  'widget.noReadingsYet': {
+    one: 'Nog geen metingen. De eerste komen binnen {n} minuut.',
+    other: 'Nog geen metingen. De eerste komen binnen {n} minuten.',
+  },
+  'widget.none': 'geen',
+  'widget.moreFor': 'Meer voor {title}',
 } as const satisfies Record<keyof typeof EN_ACTIONS, MessageEntry>;

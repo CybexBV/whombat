@@ -59,7 +59,7 @@ export function PlanPane({ burrow, planId, stepId, onClose }: PlanPaneProps) {
     <div className={styles.pane}>
       <div className={styles.paneHeader}>
         <div className={styles.paneHeading}>
-          <h2 className={styles.paneTitle}>Plan</h2>
+          <h2 className={styles.paneTitle}>{t('panes.plan')}</h2>
           {plan && <PlanContext burrow={burrow} plan={plan} />}
         </div>
         <IconButton label={t('plans.close')} onClick={onClose}>

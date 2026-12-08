@@ -104,8 +104,8 @@ export interface ScreenEditor {
   setPageShow(index: number, show: DeskPageShow | null): { ok: boolean; text: string };
   setSize(size: DeskSize): string;
   setTurn(turn: DeskTurn): string;
-  /** After *Save*: what's saved now. */
-  markSaved(layout: DeskLayout): void;
+  /** After *Save*: updates the saved baseline, and replaces the live draft only if it still matches `submitted`. */
+  markSaved(layout: DeskLayout, submitted?: DeskLayout): void;
 }
 
 const leftKey = (layout: DeskLayout, page: number, g: Pick<Grid, 'cols' | 'rows'>) =>
@@ -339,8 +339,10 @@ export function useScreenEditor(
         });
         return turn === 'touch' ? E.turnTouch : fillDeskWords(E.turnAuto, { every: E.every[turn] });
       },
-      markSaved(layout) {
-        set({ ...live.current, saved: layout, draft: layout });
+      markSaved(layout, submitted) {
+        const s = live.current;
+        const unchanged = submitted === undefined || sameLayout(s.draft, submitted);
+        set({ ...s, saved: layout, draft: unchanged ? layout : s.draft });
       },
     };
   }, [state, grid, page, tray, size, set]);

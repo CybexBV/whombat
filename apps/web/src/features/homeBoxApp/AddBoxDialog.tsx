@@ -243,6 +243,9 @@ function Join({
   const [joined, setJoined] = useState<{ box: string; home: string; role: HomeRole } | null>(null);
   const lettersInput = useRef<HTMLInputElement>(null);
 
+  // Cancel any in-flight join or invite request if this step unmounts.
+  useEffect(() => () => abort.current?.abort(), [abort]);
+
   // Look for Home boxes showing letters on the chosen Whombat's network, at once and on Look again.
   const viaDevice = via?.device ?? null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: `look` asks again
@@ -401,35 +404,49 @@ function Join({
         setProblem({ letters: false, text: j.inviteBad });
         return;
       }
+      abort.current?.abort();
+      const stop = new AbortController();
+      abort.current = stop;
       setBusy(true);
       setProblem(null);
-      const host = ownLinkHostOf(read.host);
-      // At home a Whombat that sees the Home box carries the invite; away, it goes straight to the Home box's own
-      // address, and the chosen Whombat (only one the person owns) becomes their link over the Home box's own Link.
-      const through = via
-        ? await findInvited(hub, [via, ...whombats.filter((x) => x !== via)], handle)
-        : null;
-      let out: InviteThroughOutcome;
-      if (through)
-        out = await hub.invite({ device: through, handle: handle as BoxHandle, invite: read as HomeInvite });
-      else if (host)
-        out = await hub.inviteDirect({ invite: read as HomeInvite, device: via?.device ?? null });
-      else {
+      try {
+        const host = ownLinkHostOf(read.host);
+        // At home a Whombat that sees the Home box carries the invite; away, it goes straight to the Home box's own
+        // address, and the chosen Whombat (only one the person owns) becomes their link over the Home box's own Link.
+        const through = via
+          ? await findInvited(hub, [via, ...whombats.filter((x) => x !== via)], handle, stop.signal)
+          : null;
+        if (stop.signal.aborted) return;
+        let out: InviteThroughOutcome;
+        if (through)
+          out = await hub.invite({
+            device: through,
+            handle: handle as BoxHandle,
+            invite: read as HomeInvite,
+          });
+        else if (host)
+          out = await hub.inviteDirect({ invite: read as HomeInvite, device: via?.device ?? null });
+        else {
+          if (!stop.signal.aborted) setProblem({ letters: false, text: j.inviteNoRoute });
+          return;
+        }
+        if (out.ok) {
+          const home = out.linked?.state === 'linked' ? out.linked.name : '';
+          remember(out.box, home, handle, host);
+          hub.refresh();
+          if (stop.signal.aborted) return;
+          toast.show(fillWords(j.inviteDone, { home: home || shortKey(fingerprint(out.box)) }));
+          openHomeBox(out.box);
+          onDone();
+          return;
+        }
+        if (stop.signal.aborted) return;
+        setProblem({ letters: false, text: homeAppErrorText(new HomeBoxV2Error(out.error), o) });
+      } catch (error) {
+        if (!stop.signal.aborted) setProblem({ letters: false, text: homeAppErrorText(error, o) });
+      } finally {
         setBusy(false);
-        setProblem({ letters: false, text: j.inviteNoRoute });
-        return;
       }
-      setBusy(false);
-      if (out.ok) {
-        const home = out.linked?.state === 'linked' ? out.linked.name : '';
-        remember(out.box, home, handle, host);
-        hub.refresh();
-        toast.show(fillWords(j.inviteDone, { home: home || shortKey(fingerprint(out.box)) }));
-        openHomeBox(out.box);
-        onDone();
-        return;
-      }
-      setProblem({ letters: false, text: homeAppErrorText(new HomeBoxV2Error(out.error), o) });
     };
     return (
       <form onSubmit={sendInvite} noValidate className={a.form} data-add-box="invite">
@@ -487,48 +504,54 @@ function Join({
     abort.current = stop;
     setBusy(true);
     setProblem(null);
-    const out = await hub.join({
-      device: via.device,
-      handle: handle as BoxHandle,
-      letters: ready as PairLetters,
-      name: named,
-      signal: stop.signal,
-      onWaiting: (wait) => {
-        if (!stop.signal.aborted) setWaiting(wait);
-      },
-    });
-    // Closed meanwhile: what the Home box said still counts, but nothing here shows it any more.
-    const gone = stop.signal.aborted;
-    setBusy(false);
-    if (out.ok === true) {
-      remember(out.box, out.home, handle);
-      hub.refresh();
+    try {
+      const out = await hub.join({
+        device: via.device,
+        handle: handle as BoxHandle,
+        letters: ready as PairLetters,
+        name: named,
+        signal: stop.signal,
+        onWaiting: (wait) => {
+          if (!stop.signal.aborted) setWaiting(wait);
+        },
+      });
+      // Closed meanwhile: what the Home box said still counts, but nothing here shows it any more.
+      const gone = stop.signal.aborted;
+      if (out.ok === true) {
+        remember(out.box, out.home, handle);
+        hub.refresh();
+        if (gone) return;
+        setJoined({ box: out.box, home: out.home, role: out.role });
+        return;
+      }
+      if (out.ok === 'waiting') {
+        // A Whombat of the person's that they named as their link lists it as waiting by itself; through anyone else's,
+        // this browser keeps it, so it shows up once the owner says yes.
+        if (!(via.owner && via.key)) remember(out.box, out.home, handle);
+        hub.refresh();
+        if (gone) return;
+        const code = await hub.joinCode();
+        if (stop.signal.aborted) return;
+        setWaiting((was) => was ?? { until: out.until, code, home: out.home });
+        return;
+      }
       if (gone) return;
-      setJoined({ box: out.box, home: out.home, role: out.role });
-      return;
+      const code = out.error.code;
+      // New letters on the Home box: the old ones go; a Home box gone from the network is looked for again.
+      if (code === 'wrong_letters' || code === 'too_many_tries') {
+        setLetters('');
+        lettersInput.current?.focus();
+      }
+      if (code === 'no_box_waiting') setLook((n) => n + 1);
+      setProblem({
+        letters: code === 'wrong_letters' || code === 'too_many_tries',
+        text: homeAppErrorText(new HomeBoxV2Error(out.error), o),
+      });
+    } catch (error) {
+      if (!stop.signal.aborted) setProblem({ letters: false, text: homeAppErrorText(error, o) });
+    } finally {
+      setBusy(false);
     }
-    if (out.ok === 'waiting') {
-      // A Whombat of the person's that they named as their link lists it as waiting by itself; through anyone else's,
-      // this browser keeps it, so it shows up once the owner says yes.
-      if (!(via.owner && via.key)) remember(out.box, out.home, handle);
-      hub.refresh();
-      if (gone) return;
-      const code = await hub.joinCode();
-      setWaiting((was) => was ?? { until: out.until, code, home: out.home });
-      return;
-    }
-    if (gone) return;
-    const code = out.error.code;
-    // New letters on the Home box: the old ones go; a Home box gone from the network is looked for again.
-    if (code === 'wrong_letters' || code === 'too_many_tries') {
-      setLetters('');
-      lettersInput.current?.focus();
-    }
-    if (code === 'no_box_waiting') setLook((n) => n + 1);
-    setProblem({
-      letters: code === 'wrong_letters' || code === 'too_many_tries',
-      text: homeAppErrorText(new HomeBoxV2Error(out.error), o),
-    });
   };
 
   return (
@@ -637,9 +660,12 @@ async function findInvited(
   hub: HomeBoxHub,
   whombats: readonly HomeBoxWhombat[],
   handle: string,
+  signal: AbortSignal,
 ): Promise<string | null> {
   for (const whombat of whombats) {
+    if (signal.aborted) return null;
     const boxes = await hub.find(whombat.device).catch(() => [] as FoundHomeBox[]);
+    if (signal.aborted) return null;
     if (boxes.some((b) => b.box === handle)) return whombat.device;
   }
   return null;

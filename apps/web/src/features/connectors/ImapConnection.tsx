@@ -122,6 +122,9 @@ export function ImapConnection({ status }: { status: ConnectorsStatus }) {
 /** What the servers line knows: nothing yet, looking, or the answer for an address. */
 type Found = { email: string; answer: ImapDiscoverResponse | null } | null;
 
+/** Server fields draft, tagged with the lowercase email it was discovered/guessed for (null once explicitly edited). */
+type TaggedDraft = { value: MailServersDraft; forEmail: string | null };
+
 function ImapConnectForm() {
   const IMAP_COPY = useLocaleWords(imapCopy);
   const ids = useId();
@@ -132,7 +135,7 @@ function ImapConnectForm() {
   const [password, setPassword] = useState('');
   const [found, setFound] = useState<Found>(null);
   // The server fields, once they are open (Change, nothing found, or a refusal about the servers).
-  const [draft, setDraft] = useState<MailServersDraft | null>(null);
+  const [draft, setDraft] = useState<TaggedDraft | null>(null);
   const [problem, setProblem] = useState<ImapConnectProblem>({
     message: null,
     fields: {},
@@ -144,8 +147,9 @@ function ImapConnectForm() {
 
   async function look(address: string) {
     const value = address.trim();
-    if (!looksLikeEmail(value) || asked.current === value.toLowerCase()) return;
-    asked.current = value.toLowerCase();
+    const normalized = value.toLowerCase();
+    if (!looksLikeEmail(value) || asked.current === normalized) return;
+    asked.current = normalized;
     let answer: ImapDiscoverResponse | null = null;
     try {
       const result = await discover.mutateAsync({ body: { email: value } });
@@ -153,15 +157,15 @@ function ImapConnectForm() {
     } catch {
       // Not found is the same as nothing found: the fields open with the guess.
     }
-    if (asked.current !== value.toLowerCase()) return;
+    if (asked.current !== normalized) return;
     setFound({ email: value, answer });
     if (edited.current) return;
     // Found: the line with Change. Nothing found (`guess`, or no answer): the fields open, filled with
-    // imap.<domain> and smtp.<domain> (CM-20).
+    // imap.<domain> and smtp.<domain>.
     if (answer?.settings && answer.source !== 'guess') setDraft(null);
     else {
       const settings = answer?.settings ?? imapGuessSettings(value);
-      setDraft(settings ? draftFromSettings(settings) : null);
+      setDraft(settings ? { value: draftFromSettings(settings), forEmail: normalized } : null);
     }
   }
 
@@ -174,17 +178,21 @@ function ImapConnectForm() {
     return () => clearTimeout(timer);
   }, [email]);
 
-  const current = found && found.email.toLowerCase() === email.trim().toLowerCase() ? found : null;
+  const normalizedEmail = email.trim().toLowerCase();
+  const current = found && found.email.toLowerCase() === normalizedEmail ? found : null;
   const settings = current?.answer?.settings ?? null;
+  // Auto-discovered/guessed drafts apply only to the email they were produced for; explicitly edited drafts always apply.
+  const activeDraft =
+    draft && (draft.forEmail === null || draft.forEmail === normalizedEmail) ? draft.value : null;
   const looking = discover.isPending && looksLikeEmail(email);
-  const showFound = !draft && settings && current?.answer?.source !== 'guess';
+  const showFound = !activeDraft && settings && current?.answer?.source !== 'guess';
   const busy = connect.isPending;
 
   function openServers() {
     setDraft((open) => {
-      if (open) return open;
+      if (open && (open.forEmail === null || open.forEmail === normalizedEmail)) return open;
       const from = settings ?? imapGuessSettings(email);
-      return from ? draftFromSettings(from) : null;
+      return from ? { value: draftFromSettings(from), forEmail: normalizedEmail } : null;
     });
   }
 
@@ -193,7 +201,7 @@ function ImapConnectForm() {
     const fields: ImapConnectProblem['fields'] = {};
     if (!looksLikeEmail(email)) fields.email = IMAP_COPY.emailMissing;
     if (!password) fields.password = IMAP_COPY.passwordMissing;
-    const servers = draft ? settingsFromDraft(draft) : null;
+    const servers = activeDraft ? settingsFromDraft(activeDraft) : null;
     if (servers?.errors) Object.assign(fields, servers.errors);
     if (Object.keys(fields).length) return setProblem({ message: null, fields, openServers: false });
     setProblem({ message: null, fields: {}, openServers: false });
@@ -236,7 +244,13 @@ function ImapConnectForm() {
             placeholder="you@example.com"
             value={email}
             onChange={(e) => {
-              setEmail(e.target.value);
+              const nextValue = e.target.value;
+              const nextNormalized = nextValue.trim().toLowerCase();
+              setEmail(nextValue);
+              if (asked.current !== nextNormalized) asked.current = null;
+              setDraft((prev) =>
+                prev && prev.forEmail !== null && prev.forEmail !== nextNormalized ? null : prev,
+              );
               if (problem.fields.email)
                 setProblem({ ...problem, fields: { ...problem.fields, email: undefined } });
             }}
@@ -284,12 +298,12 @@ function ImapConnectForm() {
           </Button>
         </div>
       )}
-      {draft && (
+      {activeDraft && (
         <ServerFields
-          draft={draft}
+          draft={activeDraft}
           onChange={(next) => {
             edited.current = true;
-            setDraft(next);
+            setDraft({ value: next, forEmail: null });
           }}
           email={email}
           guessed={current?.answer?.source === 'guess' || (current !== null && !current.answer?.settings)}

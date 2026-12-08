@@ -405,12 +405,13 @@ function Editor({
   // Where Leave goes: back to the screen's page, or Chat (*Ask {assistant}*).
   const away = useRef(onBack);
   const save = () => {
-    if (draftProblem(draft, viewOf)) return say(DESK_WORDS.errors.bad_layout);
+    const submitted = draft;
+    if (draftProblem(submitted, viewOf)) return say(DESK_WORDS.errors.bad_layout);
     setSaving(true);
     void actions
-      .update({ screen: screen.id, layout: draft })
+      .update({ screen: screen.id, layout: submitted })
       .then((saved) => {
-        ed.markSaved(saved.layout);
+        edRef.current.markSaved(saved.layout, submitted);
         say(E.saved);
       })
       .catch((error) => say(screensErrorText(error, undefined, currentLocale())))

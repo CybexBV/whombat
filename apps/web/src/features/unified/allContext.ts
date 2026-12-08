@@ -68,8 +68,3 @@ export const ALL_SEARCH_PATH = '/all/search';
 export function isAllPath(pathname: string): boolean {
   return pathname === ALL_CHAT_PATH || pathname.startsWith(`${ALL_CHAT_PATH}/`);
 }
-
-/** A Chat thread in All Whombats: `/all?thread=…&box=…`. */
-export function allThreadHref(rootId: string, device: string): string {
-  return `${ALL_CHAT_PATH}?${new URLSearchParams({ thread: rootId, box: device }).toString()}`;
-}

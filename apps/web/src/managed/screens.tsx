@@ -49,7 +49,6 @@ import {
 } from '@whombat/client/managed';
 import { type ApplianceSession, OperationError, sessionOps } from '@whombat/client/session';
 import { unifiedWords } from '@whombat/client/unified';
-import type { SignupMode } from '@whombat/control-contracts';
 import { ArrowRight } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { AuthLayout } from '../app/auth/AuthLayout';
@@ -126,9 +125,6 @@ function passkeyFailureText(error: unknown): string | null {
 export function SignInScreen({
   onSend,
   note,
-  mode = 'open',
-  held = false,
-  onWaitlist,
   passkey,
   onLookAround,
   onAdd,
@@ -137,11 +133,6 @@ export function SignInScreen({
   onSend: (email: string) => Promise<void>;
   /** A line under the form (`/signup` with an invite code: it is kept, AP-125). */
   note?: string | null;
-  /** The signup mode (`GET /v1/signup`): outside `open` only invited addresses get a link (BL-33). */
-  mode?: SignupMode;
-  /** An invite code is held and sent along: no invite-only notice. */
-  held?: boolean;
-  onWaitlist?: () => void;
   /** “Sign in with a passkey” and the email field's passkey autofill; absent where the browser has no WebAuthn. */
   passkey?: PasskeySignIn;
   /** “Look around without a Whombat”: the demo world (docs/app/decisions/look-around.md). */
@@ -153,7 +144,6 @@ export function SignInScreen({
 }) {
   const { locale } = useWebI18n();
   const unifiedSignIn = unifiedWords(locale).signIn;
-  const gated = mode !== 'open';
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -210,7 +200,7 @@ export function SignInScreen({
       <AuthLayout
         kicker={COPY.signIn.kicker}
         title={COPY.signIn.sentTitle}
-        sub={gated ? COPY.signIn.sentGated(sent) : COPY.signIn.sent(sent)}
+        sub={COPY.signIn.sent(sent)}
         tip={COPY.signIn.tip}
       >
         <div className={styles.actions}>
@@ -224,13 +214,7 @@ export function SignInScreen({
     <AuthLayout
       kicker={COPY.signIn.kicker}
       title={COPY.signIn.title}
-      sub={
-        !gated || held
-          ? COPY.signIn.sub
-          : mode === 'invite'
-            ? COPY.signIn.inviteOnlySub
-            : COPY.signIn.waitlistSub
-      }
+      sub={COPY.signIn.sub}
       tip={COPY.signIn.tip}
       figure="welcome"
     >
@@ -263,11 +247,6 @@ export function SignInScreen({
               onClick={() => void withPasskey()}
             >
               {PASSKEY_COPY.signIn}
-            </Button>
-          )}
-          {mode === 'waitlist' && !held && onWaitlist && (
-            <Button variant="link" onClick={onWaitlist}>
-              {COPY.signIn.joinWaitlist}
             </Button>
           )}
         </div>

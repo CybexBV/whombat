@@ -79,6 +79,13 @@ export function TodoReview({
     const keys = live ? live.split('\n') : [];
     setWalk((w) => (w ? reviewStep(w, { type: 'live', keys }) : reviewStart(keys)));
   }, [loaded, live]);
+  // Load the next page of any section that still has one before treating the walk as finished.
+  const loadError = Boolean(lists.error && (!walk || (walk.at === null && !offer && lists.hasMore)));
+  const needsMore = Boolean(loaded && walk && walk.at === null && !offer && lists.hasMore && !lists.error);
+  const nextSection = Object.values(lists.sections).find((s) => s.hasMore);
+  useEffect(() => {
+    if (needsMore && nextSection && !nextSection.busy) nextSection.more();
+  }, [needsMore, nextSection]);
   const step = (event: Parameters<typeof reviewStep>[1]) => setWalk((w) => (w ? reviewStep(w, event) : w));
   // What the box counts that no read page holds yet. The box counts each payment group as one choice, and the walk
   // has the group's card already: it isn't counted twice.
@@ -121,9 +128,18 @@ export function TodoReview({
             <span />
           )}
           {/* The end has its own way back. */}
-          {walk && walk.at === null ? null : toList}
+          {walk && walk.at === null && !needsMore && !loadError ? null : toList}
         </div>
-        {!walk ? (
+        {loadError ? (
+          <section className={calm.reviewCard} role="alert" data-review-error="">
+            <p className={calm.reviewLine}>{t('fin.loadFailed')}</p>
+            <div className={calm.reviewFoot}>
+              <button type="button" className={fin.btn} data-review-retry="" onClick={lists.retry}>
+                {t('common.tryAgain' as never)}
+              </button>
+            </div>
+          </section>
+        ) : !walk || needsMore ? (
           <section className={calm.reviewCard} aria-busy="true">
             <p className={calm.reviewLine}>{t('fin.calm.review.loading')}</p>
           </section>

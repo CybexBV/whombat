@@ -15,6 +15,7 @@ import { Fragment, type ReactNode, useMemo, useState } from 'react';
 import { cx } from '../../components/cx';
 import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
+import { hostOf } from '../../lib/url';
 import { CodeBlock } from './CodeBlock';
 import { HtmlPreviewCard, MermaidPreview } from './HtmlPreview';
 import { ImageLightbox, LightboxImage } from './MessageAttachments';
@@ -46,21 +47,13 @@ function inlines(nodes: readonly Inline[], ctx: Ctx): ReactNode[] {
   return nodes.map((node, i) => inlineNode(node, i, ctx));
 }
 
-function hostOf(src: string): string {
-  try {
-    return new URL(src).host;
-  } catch {
-    return src;
-  }
-}
-
 /** A remote image the page can't load: a link to it, with its alt text and host (AP-101). */
 function ImageChip({ src, alt, inLink }: Picture & { inLink?: boolean }) {
   const host = hostOf(src);
   const content = (
     <>
       <ImageIcon size={14} aria-hidden="true" className={styles.imageChipIcon} />
-      <span className={styles.imageChipAlt}>{alt || 'Image'}</span>
+      <span className={styles.imageChipAlt}>{alt || liveT('messages.image')}</span>
       <span className={styles.imageChipHost}>{host}</span>
     </>
   );
@@ -72,7 +65,7 @@ function ImageChip({ src, alt, inLink }: Picture & { inLink?: boolean }) {
       target="_blank"
       rel="noopener noreferrer nofollow"
       title={src}
-      aria-label={`${alt || 'Image'}, on ${host}`}
+      aria-label={liveT('messages.imageOn', { alt: alt || liveT('messages.image'), host })}
     >
       {content}
     </a>
@@ -187,7 +180,7 @@ function SvgBlock({ text, src, ctx }: { text: string; src: string; ctx: Ctx }) {
         aria-label={t('messages.openDrawing')}
         onClick={() => ctx.open({ src, alt: t('messages.drawing') })}
       >
-        <img className={styles.image} src={src} alt="Drawing" style={{ width }} />
+        <img className={styles.image} src={src} alt={t('messages.drawing')} style={{ width }} />
       </button>
       <figcaption>
         <button
@@ -347,7 +340,7 @@ export function RichText({ text, className }: { text: string; className?: string
         {blocks(parsed, ctx)}
       </div>
       {zoom && (
-        <ImageLightbox open onClose={() => setZoom(null)} title={zoom.alt || 'Image'}>
+        <ImageLightbox open onClose={() => setZoom(null)} title={zoom.alt || liveT('messages.image')}>
           <LightboxImage src={zoom.src} alt={zoom.alt} />
         </ImageLightbox>
       )}

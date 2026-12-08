@@ -239,7 +239,7 @@ function ChoicesBlock({ burrow, block, card, open, busy, onAct }: BlockProps & {
 
   if (!open) {
     return (
-      <ul className={cx(styles.bare, guide.choices)} aria-label="Choices">
+      <ul className={cx(styles.bare, guide.choices)} aria-label={liveT('cards.choices')}>
         {block.options.map((o) => {
           const chosen = answered.includes(o.id);
           return (

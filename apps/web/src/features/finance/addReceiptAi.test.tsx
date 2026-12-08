@@ -21,6 +21,8 @@ const finance = vi.hoisted(() => ({
   uploads: [] as { name: string; options: FinanceUploadOptions }[],
   /** A file whose first upload waits until its promise is resolved. */
   held: new Map<string, Promise<void>>(),
+  /** A file whose first upload rejects before succeeding on retry. */
+  failFirst: new Set<string>(),
 }));
 
 /** Each photo's document, and the seeded dossier that stands in for its receipt. */
@@ -37,7 +39,10 @@ vi.mock('@whombat/client/finance/react', async (original) => {
       upload: async (source: { name: string }, options: FinanceUploadOptions) => {
         const before = finance.uploads.filter((u) => u.name === source.name).length;
         finance.uploads.push({ name: source.name, options });
-        if (before === 0) await finance.held.get(source.name);
+        if (before === 0) {
+          await finance.held.get(source.name);
+          if (finance.failFirst.has(source.name)) throw new Error('temporary upload failure');
+        }
         return {
           // Every upload is its own, also of the same file.
           uploadId: `fup_${source.name.replace(/\.jpg$/, '')}_${before + 1}`,
@@ -61,6 +66,7 @@ vi.mock('@whombat/client/finance/react', async (original) => {
 afterEach(() => {
   finance.uploads.length = 0;
   finance.held.clear();
+  finance.failFirst.clear();
 });
 
 async function aiOn(services: AppServices) {
@@ -246,13 +252,16 @@ describe('Add receipt with AI reading on', () => {
     expect(shop.value).toBe(lineShop);
     expect(document.querySelector('[data-ai-field]')).toBeNull();
 
-    // Saved before B is up: B goes with what the owner typed, nothing of A.
+    // Saved while B's early upload is still in flight: Save awaits it instead of starting a duplicate upload.
     await user.click(screen.getByRole('button', { name: /No deductible VAT/ }));
     await user.selectOptions(
       document.querySelector('[data-receipt-currency-pick]') as HTMLSelectElement,
       'EUR',
     );
     await user.click(document.querySelector('[data-receipt-save]') as HTMLElement);
+    // Still only one upload for B while in flight.
+    expect(finance.uploads.filter((u) => u.name === 'other.jpg')).toHaveLength(1);
+    release();
     await waitFor(() => expect(spy.mock.calls.some(([ep]) => ep.id === f.receiptType.id)).toBe(true));
     const typed = spy.mock.calls.find(([ep]) => ep.id === f.receiptType.id)?.[1] as {
       body: { documentId: string; receipt: { shop: string; bought: string; aiPrefilled?: boolean } };
@@ -260,10 +269,29 @@ describe('Add receipt with AI reading on', () => {
     expect(typed.body.documentId).toBe('fdc_bon_b');
     expect(typed.body.receipt).toMatchObject({ shop: lineShop, bought: 'other' });
     expect(typed.body.receipt.aiPrefilled).toBeFalsy();
-    // B's early upload finishing after the save keeps the saved receipt.
-    release();
-    await waitFor(() => expect(finance.uploads.filter((u) => u.name === 'other.jpg')).toHaveLength(2));
+    expect(finance.uploads.filter((u) => u.name === 'other.jpg')).toHaveLength(1);
     expect(dropsOf(spy)).toEqual(['fdc_bon_a/fup_bon_1']);
+  });
+
+  it('retries uploading on Save when the early upload failed', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    await aiOn(services);
+    finance.failFirst.add('bon.jpg');
+    const spy = readingThenDone(services, { fds_fxenergy: { done: false } });
+    renderApp('/finance/bank', services);
+    await openAddReceipt(user);
+    await user.upload(document.querySelector('[data-receipt-file]') as HTMLInputElement, photo('bon.jpg'));
+    await waitFor(() => expect(finance.uploads.filter((u) => u.name === 'bon.jpg')).toHaveLength(1));
+
+    await user.click(screen.getByRole('button', { name: /No deductible VAT/ }));
+    await user.selectOptions(
+      document.querySelector('[data-receipt-currency-pick]') as HTMLSelectElement,
+      'EUR',
+    );
+    await user.click(document.querySelector('[data-receipt-save]') as HTMLElement);
+    await waitFor(() => expect(spy.mock.calls.some(([ep]) => ep.id === f.receiptType.id)).toBe(true));
+    expect(finance.uploads.filter((u) => u.name === 'bon.jpg')).toHaveLength(2);
   });
 
   it('drops a photo sent up early when the owner cancels, also one still going up', async () => {

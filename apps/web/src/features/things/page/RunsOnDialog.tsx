@@ -4,12 +4,15 @@
  * NAT), says it runs on nothing Whombat watches, or lets Whombat find it again (`connections.setRunsOn`). The servers
  * and their guests come from the hosts service, searchable by name or number (“CT 131”).
  */
+import { type InfiniteData, keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { runsOnChoices } from '@whombat/client';
 import { hostErrorInfo } from '@whombat/client/hosts';
-import { useHostGuests, useHostsFleet } from '@whombat/client/hosts/react';
-import { useSetRunsOn } from '@whombat/client/react';
+import { useHostsFleet } from '@whombat/client/hosts/react';
+import { endpointKey } from '@whombat/client/query';
+import { useSetRunsOn, useWhombat } from '@whombat/client/react';
 import type { ThingPage } from '@whombat/core';
-import type { SetRunsOnBody } from '@whombat/core/contracts';
+import { api, type SetRunsOnBody } from '@whombat/core/contracts';
+import type { HostGuestPage } from '@whombat/core/domain';
 import { Check } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import { Button } from '../../../components/Button';
@@ -33,16 +36,45 @@ export function RunsOnDialog({
   onClose: () => void;
 }) {
   const { t } = useWebI18n();
+  const { client } = useWhombat();
   const toast = useToast();
   const findId = useId();
   const [query, setQuery] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const fleet = useHostsFleet({ params: { burrow }, query: {} });
-  const guests = useHostGuests({ params: { burrow }, query: { limit: 500 } });
+  const q = query.trim().slice(0, 200);
+  const guests = useInfiniteQuery<
+    HostGuestPage,
+    Error,
+    InfiniteData<HostGuestPage, string | undefined>,
+    readonly unknown[],
+    string | undefined
+  >({
+    queryKey: [
+      ...endpointKey(api.hosts.listGuests, {
+        params: { burrow },
+        query: { limit: 500, ...(q ? { q } : {}) },
+      }),
+      'pages',
+    ],
+    initialPageParam: undefined,
+    placeholderData: keepPreviousData,
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    queryFn: async ({ pageParam, signal }) => {
+      const res = await client.request(api.hosts.listGuests, {
+        params: { burrow },
+        query: { limit: 500, ...(q ? { q } : {}), ...(pageParam ? { cursor: pageParam } : {}) },
+        signal,
+      });
+      if (res.status !== 'ok') throw new Error(res.status === 'blocked' ? res.message : res.status);
+      return res.data;
+    },
+  });
   const set = useSetRunsOn(burrow);
+  const guestItems = useMemo(() => guests.data?.pages.flatMap((p) => p.guests) ?? [], [guests.data]);
   const choices = useMemo(
-    () => runsOnChoices(fleet.data?.servers ?? [], guests.data?.guests ?? [], query),
-    [fleet.data, guests.data, query],
+    () => runsOnChoices(fleet.data?.servers ?? [], guestItems, query),
+    [fleet.data, guestItems, query],
   );
   const now = page.runsOn;
   const choose = async (body: SetRunsOnBody, said: (name: string | null) => string) => {
@@ -84,7 +116,7 @@ export function RunsOnDialog({
       </button>
     </li>
   );
-  const loading = (!fleet.data && !fleet.error) || (!guests.data && !guests.error);
+  const loading = (!fleet.data && !fleet.error) || (!guests.data && !guests.error) || guests.isFetching;
   return (
     <Modal open onOpenChange={(o) => !o && onClose()} width="md">
       <ModalTitle className={things.dialogTitle}>{t('things.runsOnTitle', { name: page.name })}</ModalTitle>
@@ -154,6 +186,18 @@ export function RunsOnDialog({
             ),
           ),
         ])}
+        {guests.hasNextPage && !guests.isPlaceholderData ? (
+          <li>
+            <button
+              type="button"
+              className={cx(styles.pickRow, things.cardLink)}
+              disabled={guests.isFetchingNextPage}
+              onClick={() => void guests.fetchNextPage()}
+            >
+              {t('common.showMore')}
+            </button>
+          </li>
+        ) : null}
         {query.trim() && !choices.length && !loading ? (
           <li className={styles.pickNote}>
             {liveT('srv.noServerOrGuestIsCalled')}

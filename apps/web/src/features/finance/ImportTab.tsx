@@ -29,7 +29,7 @@ import {
 import { api, FINANCE_ERROR_CODES } from '@whombat/core/contracts';
 import { isCalendarDate } from '@whombat/core/finance';
 import { ChevronLeft, Copy, FileText, Landmark, Upload } from 'lucide-react';
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import pg from './FinancePages.module.css';
@@ -144,8 +144,23 @@ function ImportPage({
   // Without a choice: the last period that is over, as the accountant last filed it.
   const period =
     chosenPeriod && periods.includes(chosenPeriod) ? chosenPeriod : (periods[1] ?? periods[0] ?? '');
+  // Monotonic generation ids keep superseded uploads and stale previews from overwriting newer selections.
+  const uploadGen = useRef(0);
+  const previewGen = useRef(0);
+  const liveRef = useRef({ kind, target, period });
+  liveRef.current = { kind, target, period };
+
+  useEffect(() => {
+    return () => {
+      uploadGen.current += 1;
+      previewGen.current += 1;
+    };
+  }, []);
 
   const reset = () => {
+    uploadGen.current += 1;
+    previewGen.current += 1;
+    setSending(null);
     setChosen(null);
     setImportId(null);
     setUploadError(null);
@@ -154,13 +169,26 @@ function ImportPage({
   };
 
   /** What the file would do, read again when the person changes where it goes or the period it covers. */
-  const ask = (documentId: string, options: { target: Target; period: string }) => {
+  const ask = (documentId: string, options: { kind?: ImportKind; target: Target; period: string }) => {
+    const gen = ++previewGen.current;
     setImportId(null);
     preview.reset();
     run.reset();
     preview.mutate(
-      { body: previewBody({ administrationId: admin.id, kind, documentId, ...options }) },
-      { onSuccess: (answer) => setImportId(answer.import.id) },
+      {
+        body: previewBody({
+          administrationId: admin.id,
+          kind: options.kind ?? liveRef.current.kind,
+          documentId,
+          target: options.target,
+          period: options.period,
+        }),
+      },
+      {
+        onSuccess: (answer) => {
+          if (previewGen.current === gen) setImportId(answer.import.id);
+        },
+      },
     );
   };
 
@@ -174,17 +202,23 @@ function ImportPage({
       {
         onError: (error) => {
           if (financeRefusal(error)?.code !== 'stale' || !chosen) return;
+          const gen = ++previewGen.current;
+          const live = liveRef.current;
           preview.mutate(
             {
               body: previewBody({
                 administrationId: admin.id,
-                kind,
+                kind: live.kind,
                 documentId: chosen.documentId,
-                target,
-                period,
+                target: live.target,
+                period: live.period,
               }),
             },
-            { onSuccess: (answer) => setImportId(answer.import.id) },
+            {
+              onSuccess: (answer) => {
+                if (previewGen.current === gen) setImportId(answer.import.id);
+              },
+            },
           );
         },
       },
@@ -192,17 +226,20 @@ function ImportPage({
 
   const chooseTarget = (next: Target) => {
     setTarget(next);
-    if (chosen && next !== target) ask(chosen.documentId, { target: next, period });
+    liveRef.current = { ...liveRef.current, target: next };
+    if (chosen && next !== target) ask(chosen.documentId, { target: next, period: liveRef.current.period });
   };
 
   const choosePeriod = (next: string) => {
     setChosenPeriod(next);
-    if (chosen && next !== period) ask(chosen.documentId, { target, period: next });
+    liveRef.current = { ...liveRef.current, period: next };
+    if (chosen && next !== period) ask(chosen.documentId, { target: liveRef.current.target, period: next });
   };
 
   const choose = async (file: File | undefined) => {
     if (!file) return;
     reset();
+    const gen = uploadGen.current;
     if (file.size > FINANCE_DOCUMENT_MAX_BYTES) {
       setUploadError(t('fin.err.too_large'));
       return;
@@ -213,16 +250,22 @@ function ImportPage({
       const done = await upload(await financeFileSource(file), {
         purpose: 'import',
         administrationId: admin.id,
-        onProgress: (p) => setSending(p.total ? Math.round((p.sent / p.total) * 100) : 0),
+        onProgress: (p) => {
+          if (uploadGen.current !== gen) return;
+          setSending(p.total ? Math.round((p.sent / p.total) * 100) : 0);
+        },
       });
+      if (uploadGen.current !== gen) return;
       setSending(null);
       if (!done.documentId) {
         setUploadError(t('fin.err.upload_mismatch'));
         return;
       }
       setChosen({ name: file.name, size: file.size, documentId: done.documentId });
-      ask(done.documentId, { target, period });
+      const live = liveRef.current;
+      ask(done.documentId, { kind: live.kind, target: live.target, period: live.period });
     } catch (error) {
+      if (uploadGen.current !== gen) return;
       setSending(null);
       setUploadError(refusal(error));
     }

@@ -54,7 +54,7 @@ export function PromptsPart({ burrow, now }: { burrow: string; now?: Date }) {
         ) : !list.known ? (
           <div className={cx(styles.row, styles.lastRow)} aria-busy="true">
             <span className={styles.rowMain}>
-              <span className={styles.rowMeta}>Loading…</span>
+              <span className={styles.rowMeta}>{t('common.loading')}</span>
             </span>
           </div>
         ) : prompts.length === 0 ? (

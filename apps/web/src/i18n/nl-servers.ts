@@ -1313,4 +1313,15 @@ export const NL_SERVERS = {
   'srv.nowChosenByPerson': 'Nu {name}, door iemand gekozen.',
   'srv.macPasswordOfUser':
     'Het wachtwoord van een gebruiker die mag inloggen op {name}. Whombat bewaart het alleen op de Mac, om het scherm te openen en te ontgrendelen.',
+  'srv.previousPage': '‹ Vorige',
+  'srv.countGuests': { one: '{n} gast', other: '{n} gasten' },
+  'srv.countServers': { one: '{n} server', other: '{n} servers' },
+  'srv.sortBy.name': 'naam',
+  'srv.sortBy.server': 'server',
+  'srv.sortBy.state': 'status',
+  'srv.sortBy.cpu': 'CPU',
+  'srv.sortBy.memory': 'geheugen',
+  'srv.fleetFoot': '{from}–{to} van {guests} op {servers}, op {by}',
+  'srv.countWarnings': { one: '{n} waarschuwing', other: '{n} waarschuwingen' },
+  'srv.usuallyMin': 'meestal {min} min',
 } as const satisfies Record<keyof typeof EN_SERVERS, MessageEntry>;

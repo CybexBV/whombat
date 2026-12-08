@@ -67,7 +67,8 @@ export function PaneHost({
       return (
         <SidePane
           width="full"
-          aria-label="Thread"
+          aria-label={t('panes.thread')}
+          data-pane="thread"
           data-focus
           data-beside={beside || undefined}
           takeFocus={!beside}
@@ -92,7 +93,8 @@ export function PaneHost({
     return (
       <SidePane
         width={pane.focus ? 'full' : 'thread'}
-        aria-label="Thread"
+        aria-label={t('panes.thread')}
+        data-pane="thread"
         data-focus={pane.focus || undefined}
         data-beside={beside || undefined}
         takeFocus={!beside}
@@ -147,7 +149,7 @@ export function PaneHost({
   }
   if (pane.kind === 'plan') {
     return (
-      <SidePane width="thread" aria-label="Plan">
+      <SidePane width="thread" aria-label={t('panes.plan')}>
         <PlanPane
           key={pane.planId}
           burrow={burrow}
@@ -166,7 +168,7 @@ export function PaneHost({
     );
   }
   return (
-    <SidePane width="thread" aria-label="Plans">
+    <SidePane width="thread" aria-label={t('panes.plans')}>
       <PlansPane burrow={burrow} onClose={() => updateSearch((s) => ({ ...s, plans: undefined }))} />
     </SidePane>
   );

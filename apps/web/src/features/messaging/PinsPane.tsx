@@ -74,7 +74,7 @@ export function PinsPane({ burrow, onClose }: { burrow: string; onClose: () => v
     <div className={styles.pane} data-screen="pins">
       <div className={styles.header}>
         <div className={styles.heading}>
-          <h2 className={styles.title}>Pinned</h2>
+          <h2 className={styles.title}>{t('panes.pinned')}</h2>
           {conversation && <span className={styles.context}>{conversation.title}</span>}
         </div>
         <IconButton label={t('chat.closePins')} onClick={onClose}>
@@ -120,7 +120,7 @@ export function PinsPane({ burrow, onClose }: { burrow: string; onClose: () => v
                         {m.pinnedAt && (
                           <span className={styles.pinnedBy}>
                             <Icon name="pin" size={11} />
-                            {by ? `Pinned by ${by.name}` : 'Pinned'} ·{' '}
+                            {by ? t('chat.message.pinnedBy', { name: by.name }) : t('chat.message.pinned')} ·{' '}
                             {formatRecent(m.pinnedAt, now, timeZone, uiLocale)}
                           </span>
                         )}

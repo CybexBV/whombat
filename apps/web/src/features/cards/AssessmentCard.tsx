@@ -121,7 +121,7 @@ export function AssessmentCard({
         <section
           id={regionId}
           className={assessment.details}
-          aria-label={`Full assessment of ${card.reference}`}
+          aria-label={t('cards.fullAssessmentOf', { reference: card.reference })}
         >
           <dl className={assessment.rows}>
             {assessmentDetailRows(a).map((row) => (

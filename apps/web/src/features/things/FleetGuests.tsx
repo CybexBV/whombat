@@ -8,8 +8,8 @@
 import { useRouterState } from '@tanstack/react-router';
 import {
   type BulkGuest,
-  fleetFootText,
   fleetGuestQuery,
+  GUEST_PAGE_SIZE,
   type GuestSortKey,
   guestRow,
   isSelfGuest,
@@ -101,7 +101,7 @@ function useFleetFilters(): [Filters, (patch: Filters) => void] {
 }
 
 export function FleetGuests({ burrow, servers }: { burrow: string; servers: readonly HostServer[] }) {
-  const { t } = useWebI18n();
+  const { t, tp } = useWebI18n();
   const [f, set] = useFleetFilters();
   const navigate = useNavigateHref();
   // The search box follows typing; the address (and the request) a moment later.
@@ -174,6 +174,17 @@ export function FleetGuests({ burrow, servers }: { burrow: string; servers: read
     );
   };
   const filtered = !!(f.q || f.state || f.server || f.tag);
+  const footText =
+    d && guests.length
+      ? t('srv.fleetFoot', {
+          from: cursors.length * GUEST_PAGE_SIZE + 1,
+          to: cursors.length * GUEST_PAGE_SIZE + guests.length,
+          guests: tp('srv.countGuests', d.total),
+          servers: tp('srv.countServers', new Set(guests.map((g) => g.serverId)).size),
+          by: t(`srv.sortBy.${sort.key}`),
+        })
+      : null;
+  const hasPager = Boolean(cursors.length || d?.nextCursor);
 
   return (
     <Card>
@@ -232,160 +243,168 @@ export function FleetGuests({ burrow, servers }: { burrow: string; servers: read
         <div style={{ padding: '0 20px 20px' }}>
           <Skeleton height={200} />
         </div>
-      ) : !guests.length ? (
-        <Empty>
-          {filtered || page.length ? liveT('srv.nothingMatchesFilters') : liveT('srv.nothingReportedYet')}
-        </Empty>
       ) : (
         <>
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                {selectable.length ? (
-                  <th scope="col" className={cx(wc.wcSel, styles.dropXs)}>
-                    <input
-                      type="checkbox"
-                      aria-label={t('things.selectPage')}
-                      checked={allChosen}
-                      ref={(el) => {
-                        if (el) el.indeterminate = chosen.length > 0 && !allChosen;
-                      }}
-                      onChange={(e) =>
-                        setPicked(e.target.checked ? new Set(selectable.map(keyOf)) : new Set())
-                      }
-                    />
-                  </th>
-                ) : null}
-                {head('name', liveT('srv.name'), styles.cellMain)}
-                {head('server', liveT('srv.server'), styles.dropS)}
-                {head('state', liveT('srv.state'))}
-                {head('cpu', 'CPU')}
-                {head('memory', liveT('srv.memory'), styles.dropM)}
-                <th scope="col" className={styles.dropXl}>
-                  {liveT('srv.up')}
-                </th>
-                <th scope="col">
-                  <span className={styles.srOnly}>{liveT('srv.actions')}</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {guests.map((g) => {
-                const r = guestRow(g);
-                const con = canConsole(g);
-                const off = !online(g);
-                return (
-                  <tr key={keyOf(g)} className={cx(g.state === 'stopped' && wc.wcStopped)}>
-                    {selectable.length ? (
-                      <td className={cx(wc.wcSel, styles.dropXs)}>
-                        {canPower(g) && !isSelfGuest(g) ? (
-                          <input
-                            type="checkbox"
-                            aria-label={liveT('srv.selectNameOnServer', { name: g.name, server: g.serverId })}
-                            checked={picked.has(keyOf(g))}
-                            onChange={(e) =>
-                              setPicked((s) => {
-                                const n = new Set(s);
-                                if (e.target.checked) n.add(keyOf(g));
-                                else n.delete(keyOf(g));
-                                return n;
-                              })
-                            }
-                          />
-                        ) : null}
-                      </td>
-                    ) : null}
-                    <td className={styles.cellMain}>
-                      <GuestName
-                        guest={g}
-                        href={`${serverHref(g.serverId)}?guest=${encodeURIComponent(g.id)}`}
-                        after={
-                          g.tags?.length ? (
-                            <span className={cx(styles.ellipsis, styles.dropL)}>
-                              <Tags tags={g.tags.slice(0, 3)} />
-                            </span>
-                          ) : null
+          {!guests.length ? (
+            <Empty>
+              {filtered || page.length ? liveT('srv.nothingMatchesFilters') : liveT('srv.nothingReportedYet')}
+            </Empty>
+          ) : (
+            <table className={styles.table}>
+              <thead>
+                <tr>
+                  {selectable.length ? (
+                    <th scope="col" className={cx(wc.wcSel, styles.dropXs)}>
+                      <input
+                        type="checkbox"
+                        aria-label={t('things.selectPage')}
+                        checked={allChosen}
+                        ref={(el) => {
+                          if (el) el.indeterminate = chosen.length > 0 && !allChosen;
+                        }}
+                        onChange={(e) =>
+                          setPicked(e.target.checked ? new Set(selectable.map(keyOf)) : new Set())
                         }
                       />
-                      {/* The server column drops in a narrow card: its name goes under the guest's. */}
-                      <span className={cx(styles.cellSub, styles.underIcon, styles.onlyS)}>
-                        {byId.get(g.serverId)?.name ?? g.serverId}
-                      </span>
-                    </td>
-                    <td className={styles.dropS}>
-                      <AppLink
-                        href={serverHref(g.serverId)}
-                        className={cx(wc.wcHost, off && wc.wcOffline)}
-                        title={off ? liveT('srv.offlineLastReport') : undefined}
-                      >
-                        {byId.get(g.serverId)?.name ?? g.serverId}
-                      </AppLink>
-                    </td>
-                    <td>
-                      <StateCell tone={r.stateTone} text={GUEST_STATE_WORDS[g.state]} compact />
-                    </td>
-                    <td className={styles.num}>{r.cpuText}</td>
-                    <td className={cx(styles.num, styles.dropM)}>{r.memoryText}</td>
-                    <td className={cx(styles.num, styles.dropXl)}>{r.uptimeText}</td>
-                    <td className={wc.wcToolsCell}>
-                      <span className={wc.wcTools}>
-                        {con ? (
-                          <button
-                            type="button"
-                            className={cx(styles.iconBtn, styles.dropXxs)}
-                            aria-label={liveT('srv.openConsoleOfOn', { name: g.name, server: g.serverId })}
-                            title={liveT('srv.console')}
-                            onClick={() => go(g, { console: g.id })}
-                          >
-                            <Icon icon={SquareTerminal} size={15} />
-                          </button>
-                        ) : null}
-                        <GuestRowMenu
-                          burrow={burrow}
-                          serverId={g.serverId}
+                    </th>
+                  ) : null}
+                  {head('name', liveT('srv.name'), styles.cellMain)}
+                  {head('server', liveT('srv.server'), styles.dropS)}
+                  {head('state', liveT('srv.state'))}
+                  {head('cpu', 'CPU')}
+                  {head('memory', liveT('srv.memory'), styles.dropM)}
+                  <th scope="col" className={styles.dropXl}>
+                    {liveT('srv.up')}
+                  </th>
+                  <th scope="col">
+                    <span className={styles.srOnly}>{liveT('srv.actions')}</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {guests.map((g) => {
+                  const r = guestRow(g);
+                  const con = canConsole(g);
+                  const off = !online(g);
+                  return (
+                    <tr key={keyOf(g)} className={cx(g.state === 'stopped' && wc.wcStopped)}>
+                      {selectable.length ? (
+                        <td className={cx(wc.wcSel, styles.dropXs)}>
+                          {canPower(g) && !isSelfGuest(g) ? (
+                            <input
+                              type="checkbox"
+                              aria-label={liveT('srv.selectNameOnServer', {
+                                name: g.name,
+                                server: g.serverId,
+                              })}
+                              checked={picked.has(keyOf(g))}
+                              onChange={(e) =>
+                                setPicked((s) => {
+                                  const n = new Set(s);
+                                  if (e.target.checked) n.add(keyOf(g));
+                                  else n.delete(keyOf(g));
+                                  return n;
+                                })
+                              }
+                            />
+                          ) : null}
+                        </td>
+                      ) : null}
+                      <td className={styles.cellMain}>
+                        <GuestName
                           guest={g}
-                          power={canPower(g)}
-                          console={con}
-                          withServer
-                          onGo={(place) => go(g, place)}
+                          href={`${serverHref(g.serverId)}?guest=${encodeURIComponent(g.id)}`}
+                          after={
+                            g.tags?.length ? (
+                              <span className={cx(styles.ellipsis, styles.dropL)}>
+                                <Tags tags={g.tags.slice(0, 3)} />
+                              </span>
+                            ) : null
+                          }
                         />
-                      </span>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                        {/* The server column drops in a narrow card: its name goes under the guest's. */}
+                        <span className={cx(styles.cellSub, styles.underIcon, styles.onlyS)}>
+                          {byId.get(g.serverId)?.name ?? g.serverId}
+                        </span>
+                      </td>
+                      <td className={styles.dropS}>
+                        <AppLink
+                          href={serverHref(g.serverId)}
+                          className={cx(wc.wcHost, off && wc.wcOffline)}
+                          title={off ? liveT('srv.offlineLastReport') : undefined}
+                        >
+                          {byId.get(g.serverId)?.name ?? g.serverId}
+                        </AppLink>
+                      </td>
+                      <td>
+                        <StateCell tone={r.stateTone} text={GUEST_STATE_WORDS[g.state]} compact />
+                      </td>
+                      <td className={styles.num}>{r.cpuText}</td>
+                      <td className={cx(styles.num, styles.dropM)}>{r.memoryText}</td>
+                      <td className={cx(styles.num, styles.dropXl)}>{r.uptimeText}</td>
+                      <td className={wc.wcToolsCell}>
+                        <span className={wc.wcTools}>
+                          {con ? (
+                            <button
+                              type="button"
+                              className={cx(styles.iconBtn, styles.dropXxs)}
+                              aria-label={liveT('srv.openConsoleOfOn', { name: g.name, server: g.serverId })}
+                              title={liveT('srv.console')}
+                              onClick={() => go(g, { console: g.id })}
+                            >
+                              <Icon icon={SquareTerminal} size={15} />
+                            </button>
+                          ) : null}
+                          <GuestRowMenu
+                            burrow={burrow}
+                            serverId={g.serverId}
+                            guest={g}
+                            power={canPower(g)}
+                            console={con}
+                            withServer
+                            onGo={(place) => go(g, place)}
+                          />
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+          {/* Keep the temporary-machine toggle and pager reachable even when a page only holds temporary machines. */}
           <TemporaryRow
             count={showTemporary ? temporary : hidden}
             shown={showTemporary}
             onToggle={() => setShowTemporary((v) => !v)}
           />
-          <div className={wc.wcFoot} aria-live="polite">
-            <span>{fleetFootText(cursors.length, guests, d.total, f.sort)}</span>
-            {cursors.length || d.nextCursor ? (
-              <span className={wc.wcPager}>
-                {cursors.length ? (
-                  <button
-                    type="button"
-                    className={styles.cardLink}
-                    onClick={() => setCursors((c) => c.slice(0, -1))}
-                  >
-                    ‹ Previous
-                  </button>
-                ) : null}
-                {d.nextCursor ? (
-                  <button
-                    type="button"
-                    className={styles.cardLink}
-                    onClick={() => setCursors((c) => [...c, d.nextCursor as string])}
-                  >
-                    {liveT('srv.nextPage')}
-                  </button>
-                ) : null}
-              </span>
-            ) : null}
-          </div>
+          {footText || hasPager ? (
+            <div className={wc.wcFoot} aria-live="polite">
+              <span>{footText}</span>
+              {hasPager ? (
+                <span className={wc.wcPager}>
+                  {cursors.length ? (
+                    <button
+                      type="button"
+                      className={styles.cardLink}
+                      onClick={() => setCursors((c) => c.slice(0, -1))}
+                    >
+                      {liveT('srv.previousPage')}
+                    </button>
+                  ) : null}
+                  {d.nextCursor ? (
+                    <button
+                      type="button"
+                      className={styles.cardLink}
+                      onClick={() => setCursors((c) => [...c, d.nextCursor as string])}
+                    >
+                      {liveT('srv.nextPage')}
+                    </button>
+                  ) : null}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
         </>
       )}
     </Card>

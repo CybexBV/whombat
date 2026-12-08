@@ -9,13 +9,6 @@ import { liveT, liveWords } from './live';
 /** The argument names of `COPY`'s template words, in order. */
 const PARAMS: Readonly<Record<string, readonly string[]>> = {
   'copy.signIn.sent': ['email'],
-  'copy.signIn.sentGated': ['email'],
-  'copy.invite.continueAs': ['email'],
-  'copy.invite.other': ['invited', 'current'],
-  'copy.invite.stayAs': ['email'],
-  'copy.org.codeKept': ['code'],
-  'copy.org.onWeb': ['host'],
-  'copy.waitlist.done': ['email'],
   'copy.billing.chooseSub': ['days'],
   'copy.billing.perWhombat': ['price'],
   'copy.billing.connectors': ['n'],
@@ -35,14 +28,7 @@ const PARAMS: Readonly<Record<string, readonly string[]>> = {
   'copy.claim.severalTitle': ['n'],
   'copy.claim.pickLabel': ['model', 'device'],
   'copy.claim.errors.claim_backoff': ['minutes'],
-  'copy.claim.addNote': ['n'],
   'copy.recover.opened': ['name'],
-  'copy.licence.notConfirmedSince': ['date'],
-  'copy.licence.validUntil': ['date'],
-  'copy.licence.keepWorking': ['date'],
-  'copy.licence.usageOf': ['label', 'used', 'allowed'],
-  'copy.licence.graceBanner': ['date'],
-  'copy.licence.paymentBanner': ['date'],
   'copy.screen.errors.screen_backoff': ['min'],
   'copy.addLink.shareText': ['name'],
 };

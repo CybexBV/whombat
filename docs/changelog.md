@@ -5,6 +5,11 @@ them once they have been tried on Beta.
 
 ## 8 December 2026
 
+- The web app recovers cleanly after an update or unexpected error instead of showing a blank page, updates HTML previews when a message changes, and shows clear errors when exports, deploy pages or downloads fail.
+- Adding, removing or renaming a Whombat no longer reconnects your other open Whombats, and Dutch pages now consistently call chat threads “Gesprekken” and show translated labels across Chat, Canvases, Audit log, Servers and Home.
+- Finance imports, one-at-a-time To do reviews, receipt uploads and PDF previews handle concurrent edits, extra pages, non-euro balances and broken PDFs cleanly without losing downloads or work.
+- Wall screens retry locking after a temporary error, keep edits made during a save, and trap keyboard focus in the PIN pad; Proxmox backups, fleet guest searches and Home device lists now let you load past the first page.
+- IMAP setup no longer keeps the previous email address’s server settings after you change the address, and cancelling a Home box invite stops discovery right away.
 - On the phone, typing a long message keeps the reply box and what you are typing visible above the keyboard, scrolling
   inside the box once it fills the available space and folding a waiting question’s quick-reply buttons while you write.
 - Radarr and Sonarr connections now show their official logos derived directly from the projects’ own files.
