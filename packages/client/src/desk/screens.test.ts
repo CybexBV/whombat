@@ -8,7 +8,13 @@ import { screenGrid, shapeKey, sizeOf } from '@whombat/screen';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_DESK_SETTINGS, deskLayoutProblem, deskLayoutWidgets } from './contract';
 import { createFakeDesk, type FakeDeskPerson, fakeDeskApi, fakeScreenDevice } from './fake';
-import { fakeBoxLayout, fakeKitchenLayout, fakeOfficeLayout, fakeViews } from './fakeScreens';
+import {
+  fakeBoxLayout,
+  fakeKitchenLayout,
+  fakeKitchenWallLayout,
+  fakeOfficeLayout,
+  fakeViews,
+} from './fakeScreens';
 import { defaultFakeDeskWorld } from './fakeWorld';
 
 const MARA: FakeDeskPerson = { personId: 'per_mara', name: 'Mara' };
@@ -32,11 +38,12 @@ describe('the fake screens', () => {
       [fakeBoxLayout(), 1280, 800],
       [fakeOfficeLayout(), 1920, 1080],
       [fakeKitchenLayout(), 820, 1180],
+      [fakeKitchenWallLayout(), 1280, 752],
     ] as const) {
       expect(DeskLayout.safeParse(layout).success).toBe(true);
       expect(deskLayoutProblem(layout)).toBeNull();
       const shape = shapeKey(screenGrid(w, h));
-      const views = fakeViews(defaultFakeDeskWorld(), deskLayoutWidgets(layout));
+      const views = fakeViews({ ...defaultFakeDeskWorld(), home: true }, deskLayoutWidgets(layout));
       for (const page of layout.pages) {
         expect(Object.keys(page.layouts)).toEqual([shape]);
         for (const widget of page.layouts[shape] ?? []) {
@@ -100,5 +107,115 @@ describe('the fake screens', () => {
     await expect(device.screen.state({ size: { width: 820, height: 1180 } })).rejects.toMatchObject({
       code: 'revoked',
     });
+  });
+
+  it('the kitchen wall simulator switches a light in another room, moves a blind, and keeps a door locked until unlocked', async () => {
+    const desk = createFakeDesk({
+      now: () => T0,
+      screens: true,
+      world: { ...defaultFakeDeskWorld(), home: true },
+      initial: {
+        paired: { personId: MARA.personId, name: MARA.name, pairedAt: '2026-10-25T09:00:00Z', pin: '2580' },
+        settings: DEFAULT_DESK_SETTINGS,
+      },
+    });
+    const wall = fakeScreenDevice(desk, 'end_kitchenwall');
+    const size = { width: 1280, height: 752 };
+
+    const initial = ScreenState.parse(await wall.screen.state({ size }));
+    expect(initial.screen.id).toBe('scr_kitchenwall');
+    expect(initial.lock.state).toBe('locked');
+    expect(initial.grid && DeskGrid.safeParse(initial.grid).success).toBe(true);
+    const roomView = initial.grid?.views.find((v) => v.kind === 'homebox' && v.show === 'room');
+    const doorView = initial.grid?.views.find((v) => v.kind === 'homebox' && v.show === 'door');
+    expect(roomView?.kind === 'homebox' && roomView.rows?.[0]).toMatchObject({
+      device: 'kitchen-ceiling',
+      controls: { on: 'on', level: 'brightness' },
+    });
+    expect(roomView?.kind === 'homebox' && roomView.setpoint).toMatchObject({
+      device: 'kitchen-thermostat',
+      control: 'set-to',
+      value: 21.5,
+    });
+    expect(doorView?.kind === 'homebox' && doorView.door).toEqual({
+      device: 'garden-gate',
+      open: 'open',
+      isOpen: false,
+    });
+
+    // While locked: switches a light in another room (the living room's, which the wall shows) and moves its blind.
+    expect(
+      await wall.screen.control?.({
+        device: 'living-room-ceiling',
+        control: 'on',
+        value: true,
+        request: 'req_sim_01',
+      }),
+    ).toMatchObject({ ok: true, outcome: 'confirmed' });
+    expect(
+      await wall.screen.control?.({
+        device: 'living-room-blind-left',
+        control: 'closed',
+        value: 70,
+        request: 'req_sim_02',
+      }),
+    ).toMatchObject({ ok: true, outcome: 'on_its_way' });
+
+    // A blind on a floor this screen does not show is refused.
+    expect(
+      await wall.screen.control?.({
+        device: 'office-blind-main',
+        control: 'closed',
+        value: 20,
+        request: 'req_sim_03',
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'not_controllable', why: 'not_on_this_screen' } });
+
+    // A door stays locked until the screen is unlocked with PIN.
+    expect(
+      await wall.screen.control?.({
+        device: 'garden-gate',
+        control: 'open',
+        value: true,
+        request: 'req_sim_04',
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'not_controllable', why: 'unlock_first' } });
+
+    expect((await wall.screen.unlock('2580')).state).toBe('unlocked');
+    expect(
+      await wall.screen.control?.({
+        device: 'garden-gate',
+        control: 'open',
+        value: true,
+        request: 'req_sim_05',
+      }),
+    ).toMatchObject({ ok: true, outcome: 'confirmed' });
+
+    // A door NOT shown on this screen stays refused even when unlocked.
+    expect(
+      await wall.screen.control?.({
+        device: 'front-door',
+        control: 'open',
+        value: true,
+        request: 'req_sim_06',
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'not_controllable', why: 'not_on_this_screen' } });
+
+    // Next state reflects updated lights, blind average, and open gate.
+    const next = ScreenState.parse(await wall.screen.state({ size }));
+    const nextDoor = next.grid?.views.find((v) => v.kind === 'homebox' && v.show === 'door');
+    expect(nextDoor?.kind === 'homebox' && nextDoor.door?.isOpen).toBe(true);
+    expect(nextDoor?.kind === 'homebox' && nextDoor.big?.value).toBe('Open');
+
+    // Locking re-locks the door.
+    await wall.screen.lock();
+    expect(
+      await wall.screen.control?.({
+        device: 'garden-gate',
+        control: 'open',
+        value: false,
+        request: 'req_sim_07',
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'not_controllable', why: 'unlock_first' } });
   });
 });

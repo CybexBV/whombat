@@ -13,6 +13,7 @@ import {
   newId,
   topics,
 } from '@whombat/core';
+import type { ScreenControlInput, ScreenControlOutput } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -34,7 +35,7 @@ import type { ScreenRecord, ScreensApi } from '../desk/widgets/types';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useManagedRuntime } from '../test/managed';
 import { addPersonalAgent, type PersonalSetup } from '../test/personal';
-import { SCREEN_READS_PER_MINUTE } from './dispatcher';
+import { SCREEN_CONTROL_PER_MINUTE, SCREEN_READS_PER_MINUTE } from './dispatcher';
 import { type TestIdentity, type TestSessionClient, testIdentity } from './testing';
 import { requireEnrolled, type SessionPrincipal } from './trust';
 
@@ -49,6 +50,7 @@ let mara: TestIdentity & { accountId: string; endpointId: string };
  */
 class TestScreens implements ScreensApi {
   draws: DeskCalmView[] = [];
+  controls: { screen: string; input: ScreenControlInput; locked: boolean }[] = [];
   #store: ScreenStore | null = null;
   private get store(): ScreenStore {
     this.#store ??= new ScreenStore(m.t.services);
@@ -84,6 +86,22 @@ class TestScreens implements ScreensApi {
   }
   async picture(_screen: ScreenRecord, _view: DeskCalmView, _thing: string, ref: string) {
     return ref === PICTURE_REF ? { type: 'image/png', bytes: new Uint8Array([137, 80, 78, 71]) } : null;
+  }
+  async control(
+    screen: ScreenRecord,
+    input: ScreenControlInput,
+    locked: boolean,
+  ): Promise<ScreenControlOutput> {
+    this.controls.push({ screen: screen.id, input, locked });
+    return {
+      ok: true,
+      request: input.request,
+      value: `${input.device}.${input.control}`,
+      outcome: 'confirmed',
+      reading: { kind: 'on', on: true },
+      at: '2026-12-12T14:32:00+01:00',
+      again: false,
+    };
   }
 }
 
@@ -331,6 +349,7 @@ describe('a screen sees its own screen and nothing else', () => {
     }
     expect(allowed).toEqual([]);
     expect(m.runtime.dispatcher.allowedOps(screen.connection.principal as never).sort()).toEqual([
+      'screen.control',
       'screen.image',
       'screen.lock',
       'screen.state',
@@ -363,7 +382,7 @@ describe('a screen sees its own screen and nothing else', () => {
     // Nor through the front door: the person's or a stranger's session doesn't see the screen ops.
     const personSession = await m.client(mara);
     const stranger = await m.client(testIdentity());
-    for (const op of ['screen.state', 'screen.unlock', 'screen.lock', 'screen.image']) {
+    for (const op of ['screen.state', 'screen.unlock', 'screen.lock', 'screen.image', 'screen.control']) {
       expect(await personSession.request(op, {}), op).toMatchObject({ t: 'error', code: 'unknown_op' });
       expect(await stranger.request(op, {}), op).toMatchObject({ t: 'error', code: 'unknown_op' });
     }
@@ -458,6 +477,39 @@ describe('a screen sees its own screen and nothing else', () => {
         code: 'rate_limited',
       });
       expect(api.draws.length - drawn).toBe(allowed);
+    } finally {
+      services.clock = clock;
+    }
+  });
+
+  it('screen.control forwards the screen’s real id and lock state under its own rate limit', async () => {
+    const { tablet, screenId } = await addScreen('Controls');
+    const screen = await m.client(tablet);
+    const services = m.t.services;
+    const clock = services.clock;
+    const at = clock();
+    services.clock = () => at;
+    try {
+      const start = api.controls.length;
+      const req = (n: number): ScreenControlInput => ({
+        device: 'living-room-ceiling',
+        control: 'on',
+        value: true,
+        request: `req_${String(n).padStart(6, '0')}`,
+      });
+      for (let i = 0; i < SCREEN_CONTROL_PER_MINUTE; i++)
+        expect(output(await screen.request('screen.control', req(i)))).toMatchObject({
+          ok: true,
+          outcome: 'confirmed',
+        });
+      expect(await screen.request('screen.control', req(999))).toMatchObject({
+        t: 'error',
+        code: 'rate_limited',
+      });
+      expect(api.controls.length - start).toBe(SCREEN_CONTROL_PER_MINUTE);
+      expect(api.controls[start]).toMatchObject({ screen: screenId, locked: true });
+      // Exhausting screen.control does not block screen.state.
+      expect((await screen.request('screen.state', { size: { width: 1180, height: 820 } })).t).toBe('result');
     } finally {
       services.clock = clock;
     }

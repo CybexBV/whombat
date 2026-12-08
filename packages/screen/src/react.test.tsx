@@ -28,6 +28,7 @@ import {
   FIXTURE_VIEWS,
   FIXTURE_WEATHER_NEWS_VIEWS,
 } from './fixtures';
+import { HomeControlStore } from './homeControl';
 import { AttentionModal, EnvProvider, Screen, type ScreenProps, WidgetPreview, WidgetView } from './react';
 import type { DeskFlowsView, DeskGrid, DeskHomeboxView, DeskWidget } from './types';
 import { fillWords, SCREEN_WORDS, screenWords } from './words';
@@ -337,6 +338,169 @@ describe('<WidgetView>', () => {
     expect(home(energy, 2, 2)).toContain('Grid 74 %');
     expect(home(energy, 2, 1)).not.toContain('Now from');
     expect(home(energy, 2, 1)).toContain('1.7 kW');
+  });
+
+  /** A Home widget on a screen whose host sends controls, or not, locked or not, in the editor or not. */
+  const homeWith = (
+    view: DeskHomeboxView,
+    w: number,
+    h: number,
+    env: { controls?: boolean; locked?: boolean; editing?: boolean } = { controls: true },
+  ) =>
+    renderToStaticMarkup(
+      <EnvProvider
+        value={{
+          assistant: FIXTURE_ASSISTANT,
+          editing: env.editing ?? false,
+          locked: env.locked,
+          onUnlock: () => {},
+          home: env.controls
+            ? new HomeControlStore({ send: async () => ({ ok: true, outcome: 'confirmed' }) })
+            : undefined,
+        }}
+      >
+        <WidgetView
+          widget={{ id: view.id, type: 'panel', ref: 'homebox:room:kitchen', opts: {} }}
+          view={view}
+          calm={FIXTURE_CALM}
+          w={w}
+          h={h}
+          pw={w * 144 + (w - 1) * 12}
+          ph={h * 135 + (h - 1) * 12}
+          now={FIXTURE_NOW}
+        />
+      </EnvProvider>,
+    );
+  const kitchen: DeskHomeboxView = {
+    kind: 'homebox',
+    id: 'w_kitchen',
+    show: 'room',
+    title: 'Kitchen',
+    big: { value: '21.8', unit: '°C', rest: '49 %' },
+    line: 'Set to 21.5 °C · heating 12 %',
+    rows: [
+      {
+        title: 'Ceiling',
+        value: 'On · 80 %',
+        lit: true,
+        device: 'kitchen-ceiling',
+        level: 80,
+        controls: { on: 'on', level: 'brightness' },
+      },
+      { title: 'Dining table', value: 'Off', lit: false, device: 'kitchen-dining', controls: { on: 'on' } },
+    ],
+    setpoint: {
+      device: 'kitchen-thermostat',
+      control: 'set-to',
+      value: 21.5,
+      min: 5,
+      max: 30,
+      step: 0.5,
+      unit: '°C',
+    },
+  };
+
+  it('draws a room’s switches and its set point’s minus and plus where its host sends controls', () => {
+    const html = home(kitchen, 3, 3);
+    // A host that doesn't send controls (an older one, the box's own console) draws it as it read.
+    expect(html).not.toContain('role="switch"');
+    const live = homeWith(kitchen, 3, 3);
+    expect(live).toContain('role="switch"');
+    expect(live).toContain('aria-label="Ceiling"');
+    expect(live).toMatch(/aria-checked="true"[^>]*aria-label="Ceiling"/);
+    expect(live).toContain('aria-label="Raise set point"');
+    expect(live).toContain('21.5 °C');
+    expect(live).toContain('data-home-row="kitchen-ceiling"');
+    // Three cells wide a dimmer has no room beside its switch; opened big (or wider) it does.
+    expect(live).not.toContain('role="slider"');
+    expect(homeWith(kitchen, 6, 4)).toContain('aria-label="Ceiling brightness"');
+    // The editor shows how it will look, but nothing there reacts or takes the focus.
+    const editing = homeWith(kitchen, 3, 3, { editing: true });
+    expect(editing).toContain('role="switch"');
+    expect(editing).toMatch(/role="switch"[^>]*tabindex="-1"/);
+  });
+
+  it('gives a blind its slider where the row has room', () => {
+    const blinds: DeskHomeboxView = {
+      kind: 'homebox',
+      id: 'w_blinds',
+      show: 'blinds',
+      title: 'Blinds',
+      side: 'Living room',
+      rows: [
+        {
+          title: 'Left blind',
+          value: '30 % closed',
+          device: 'living-room-blind-left',
+          closed: 30,
+          controls: { closed: 'closed' },
+        },
+      ],
+    };
+    const html = homeWith(blinds, 3, 2);
+    expect(html).toContain('aria-label="Left blind, how far closed"');
+    expect(html).toContain('aria-valuenow="30"');
+    expect(html).toContain('aria-valuetext="30 % closed"');
+  });
+
+  it('greys every control while control is paused, and says so', () => {
+    const html = homeWith({ ...kitchen, paused: true }, 3, 3);
+    expect(html).toContain('Control is paused');
+    expect(html).toMatch(/role="switch"[^>]*aria-disabled="true"/);
+    expect(html).toContain('disabled=""');
+  });
+
+  it('opens a gate only once the screen is unlocked', () => {
+    const gate: DeskHomeboxView = {
+      kind: 'homebox',
+      id: 'w_gate',
+      show: 'door',
+      title: 'Gate',
+      side: 'Garden',
+      big: { value: 'Closed' },
+      line: 'Since 09:14',
+      door: { device: 'garden-gate', open: 'open', isOpen: false },
+    };
+    const locked = homeWith(gate, 2, 1, { controls: true, locked: true });
+    expect(locked).toContain('Unlock to open');
+    expect(locked).not.toContain('Open Gate');
+    const unlocked = homeWith(gate, 2, 1, { controls: true, locked: false });
+    expect(unlocked).toContain('aria-label="Open Gate"');
+    expect(
+      homeWith(
+        { ...gate, door: { device: 'garden-gate', open: 'open', isOpen: true }, big: { value: 'Open' } },
+        2,
+        1,
+        {
+          controls: true,
+          locked: false,
+        },
+      ),
+    ).toContain('aria-label="Close Gate"');
+    // In Dutch too.
+    expect(
+      renderToStaticMarkup(
+        <EnvProvider
+          value={{
+            assistant: FIXTURE_ASSISTANT,
+            editing: false,
+            locale: 'nl',
+            locked: true,
+            home: new HomeControlStore({ send: async () => ({ ok: true, outcome: 'confirmed' }) }),
+          }}
+        >
+          <WidgetView
+            widget={{ id: gate.id, type: 'panel', ref: 'homebox:door:garden-gate', opts: {} }}
+            view={gate}
+            calm={FIXTURE_CALM}
+            w={2}
+            h={1}
+            pw={300}
+            ph={135}
+          />
+        </EnvProvider>,
+      ),
+    ).toContain('Ontgrendel om te openen');
   });
 
   it('draws now playing as a count, a list, posters', () => {

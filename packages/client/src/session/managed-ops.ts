@@ -241,6 +241,8 @@ import {
   RemoteHelpTranscriptInput,
   RemoteHelpVisitsInput,
   RemoteHelpVisitsOutput,
+  ScreenControlInput,
+  ScreenControlOutput,
   ScreenImage,
   ScreenImageInput,
   ScreenLock,
@@ -778,6 +780,9 @@ export const sessionOps = {
       return exportRun(s, 'screen.image', parsed, ScreenImage, SCREEN_IMAGE_JSON_MAX_BYTES, o);
     }
   },
+  /** Sends a Home box control from a screen; structured Home errors come back as `{ ok: false, error }`. */
+  screenControl: (s: ApplianceSession, input: z.input<typeof ScreenControlInput>, o?: CallOptions) =>
+    run(s, 'screen.control', ScreenControlInput.parse(input), ScreenControlOutput, o),
   /**
    * Whombat Home's one request (docs/decisions/home.md): a Home API call in, its answer out, whoever answers it
    * (this Whombat for the pairing, the paired Home box for the rest). A refusal is an answer (`ok: false`), not an

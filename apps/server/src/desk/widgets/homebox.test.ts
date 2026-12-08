@@ -7,10 +7,14 @@ import type { Services } from '../../services';
 import {
   energyShare,
   type HomeboxAnswer,
+  type HomeboxPort,
   homeboxGroup,
   homeboxItem,
+  homeboxScreenControl,
+  homeboxShownRefs,
   homeboxStartRefs,
   homeboxView,
+  type ScreenHomeboxAsker,
   withoutHomeboxWidgets,
 } from './homebox';
 import { screenViews, WidgetResolver } from './resolve';
@@ -107,6 +111,106 @@ describe('a Home widget’s view on a screen', () => {
     expect(gate.line).toContain('09:14');
     expect(drawn(example('door'), 'nl-NL').big?.value).toBe('Dicht');
   });
+  it('carries device ids, numeric levels, controls, setpoint, door and paused, and keeps them intact in Dutch', () => {
+    const controlledRoom: HomeWidgetView = {
+      ...example('room'),
+      paused: true,
+      lights: {
+        on: 3,
+        of: 4,
+        rows: [
+          {
+            row: 'light',
+            device: 'kitchen-ceiling',
+            name: 'Ceiling',
+            on: true,
+            level: 80,
+            controls: { on: 'on', level: 'level' },
+          },
+          {
+            row: 'light',
+            device: 'kitchen-island',
+            name: 'Kitchen island',
+            on: true,
+            level: null,
+            controls: { on: 'on', level: null },
+          },
+        ],
+      },
+      setpoint: {
+        device: 'kitchen-thermostat',
+        control: 'set-to',
+        range: { kind: 'number', min: 5, max: 30, step: 0.5, unit: '°C' },
+      },
+    };
+    const roomView = drawn(controlledRoom);
+    expect(DeskWidgetView.safeParse(roomView).success).toBe(true);
+    expect(roomView.paused).toBe(true);
+    expect(roomView.rows?.[0]).toMatchObject({
+      device: 'kitchen-ceiling',
+      level: 80,
+      controls: { on: 'on', level: 'level' },
+    });
+    expect(roomView.rows?.[1]).toMatchObject({
+      device: 'kitchen-island',
+      controls: { on: 'on' },
+    });
+    expect(roomView.rows?.[1]?.controls?.level).toBeUndefined();
+    expect(roomView.setpoint).toEqual({
+      device: 'kitchen-thermostat',
+      control: 'set-to',
+      value: 21.5,
+      min: 5,
+      max: 30,
+      step: 0.5,
+      unit: '°C',
+    });
+
+    const controlledBlind: HomeWidgetView = {
+      ...example('blinds', 'homebox:blinds:living-room'),
+      rows: [
+        {
+          row: 'blind',
+          device: 'living-room-blind-left',
+          name: 'Blind left',
+          closed: 30,
+          controls: { closed: 'closed' },
+        },
+      ],
+    };
+    const blindView = drawn(controlledBlind);
+    expect(DeskWidgetView.safeParse(blindView).success).toBe(true);
+    expect(blindView.rows?.[0]).toMatchObject({
+      device: 'living-room-blind-left',
+      closed: 30,
+      controls: { closed: 'closed' },
+    });
+
+    const controlledDoor: HomeWidgetView = {
+      ...example('door'),
+      controls: { open: 'open' },
+    };
+    const doorView = drawn(controlledDoor);
+    expect(DeskWidgetView.safeParse(doorView).success).toBe(true);
+    expect(doorView.door).toEqual({ device: 'garden-gate', open: 'open', isOpen: false });
+
+    // Dutch screenViews localization must never rewrite machine ids or control words ('on', 'open').
+    const specs: DeskWidgetSpec[] = [
+      { id: 'w_r', type: 'panel', ref: 'homebox:room:kitchen', opts: {} },
+      { id: 'w_d', type: 'panel', ref: 'homebox:door:garden-gate', opts: {} },
+    ];
+    const resolved = new Map([
+      ['w_r', { view: drawn(controlledRoom, 'nl-NL'), private: false, refreshS: 5 }],
+      ['w_d', { view: drawn(controlledDoor, 'nl-NL'), private: false, refreshS: 5 }],
+    ]);
+    const localized = screenViews(specs, resolved, 'everything', undefined, 'nl-NL') as DeskHomeboxView[];
+    expect(localized[0]?.rows?.[0]).toMatchObject({
+      device: 'kitchen-ceiling',
+      controls: { on: 'on', level: 'level' },
+    });
+    expect(localized[0]?.setpoint).toMatchObject({ device: 'kitchen-thermostat', control: 'set-to' });
+    expect(localized[1]?.door).toEqual({ device: 'garden-gate', open: 'open', isOpen: false });
+  });
 });
 
 describe('Home in Add a widget', () => {
@@ -195,6 +299,192 @@ describe('a Home widget on a screen, kept', () => {
     expect(views[0]?.problem?.text).toBeTruthy();
     expect(views[0]?.locked).toBeUndefined();
     now += 1;
+  });
+  it('passes real per-screen askers, caches per screen and lock state, and strips controls when stale', async () => {
+    const controlledRoom: HomeWidgetView = {
+      ...room,
+      lights: {
+        on: 1,
+        of: 1,
+        rows: [
+          {
+            row: 'light',
+            device: 'kitchen-ceiling',
+            name: 'Ceiling',
+            on: true,
+            level: 80,
+            controls: { on: 'on', level: 'level' },
+          },
+        ],
+      },
+      setpoint: {
+        device: 'kitchen-thermostat',
+        control: 'set-to',
+        range: { kind: 'number', min: 5, max: 30, step: 0.5, unit: '°C' },
+      },
+    };
+    let answer: HomeboxAnswer = { ok: true, view: controlledRoom };
+    const askers: ScreenHomeboxAsker[] = [];
+    const r = new WidgetResolver(
+      services,
+      () => ({ groups: async () => [], resolve: async () => new Map() }),
+      {
+        homebox: async (_ref, _lang, asker) => {
+          askers.push(asker);
+          return answer;
+        },
+      },
+    );
+    const kitchenLocked: WidgetCtx = {
+      ...ctx(),
+      screen: {
+        id: 'scr_kitchenwall',
+        name: 'Kitchen wall',
+        locked: true,
+        shows: ['homebox:room:kitchen', 'homebox:lights:living-room'],
+      },
+    };
+    const kitchenUnlocked: WidgetCtx = {
+      ...ctx(),
+      screen: {
+        id: 'scr_kitchenwall',
+        name: 'Kitchen wall',
+        locked: false,
+        shows: ['homebox:room:kitchen', 'homebox:lights:living-room'],
+      },
+    };
+    const officeLocked: WidgetCtx = {
+      ...ctx(),
+      screen: { id: 'scr_office01', name: 'Office', locked: true, shows: ['homebox:room:kitchen'] },
+    };
+
+    const live = (await r.resolve(kitchenLocked, specs, null, 1_000)).get('w_kitchen')
+      ?.view as DeskHomeboxView;
+    expect(live.rows?.[0]?.controls).toEqual({ on: 'on', level: 'level' });
+    expect(live.setpoint?.device).toBe('kitchen-thermostat');
+    expect(askers[0]).toEqual({
+      screen: 'scr_kitchenwall',
+      name: 'Kitchen wall',
+      locked: true,
+      shows: ['homebox:room:kitchen', 'homebox:lights:living-room'],
+    });
+    expect(askers[0]?.screen).not.toBe('screens');
+
+    // Unlocking the same screen or reading for a different screen asks separately with its real asker.
+    await r.resolve(kitchenUnlocked, specs, null, 1_000);
+    await r.resolve(officeLocked, specs, null, 1_000);
+    expect(askers.map((a) => [a.screen, a.locked])).toEqual([
+      ['scr_kitchenwall', true],
+      ['scr_kitchenwall', false],
+      ['scr_office01', true],
+    ]);
+
+    // When the Home box stops answering, stale views keep the last reading but strip all controls.
+    answer = { ok: false, error: { code: 'unreachable', since: new Date(now).toISOString() } };
+    r.invalidateHomebox('brw_1', 'changed');
+    const stale = (await r.resolve(kitchenLocked, specs, null, 1_000)).get('w_kitchen')
+      ?.view as DeskHomeboxView;
+    expect(stale.asOf).toContain('14:32');
+    expect(stale.rows?.[0]?.device).toBe('kitchen-ceiling');
+    expect(stale.rows?.[0]?.controls).toBeUndefined();
+    expect(stale.setpoint).toBeUndefined();
+    expect(stale.door).toBeUndefined();
+  });
+
+  it('collects shown Home refs across pages and forwards screen control with the real screen asker', async () => {
+    const layout: DeskLayout = {
+      pages: [
+        {
+          id: 'p_1',
+          name: 'Main',
+          layouts: {
+            '8x5': [
+              { id: 'w_1', type: 'panel', ref: 'homebox:room:kitchen', opts: {}, x: 0, y: 0, w: 3, h: 2 },
+              {
+                id: 'w_2',
+                type: 'panel',
+                ref: 'homebox:lights:living-room',
+                opts: {},
+                x: 3,
+                y: 0,
+                w: 3,
+                h: 2,
+              },
+              { id: 'w_3', type: 'clock', opts: {}, x: 6, y: 0, w: 2, h: 1 },
+            ],
+          },
+          last: '8x5',
+        },
+        {
+          id: 'p_2',
+          name: 'Doors',
+          layouts: {
+            '8x5': [
+              { id: 'w_4', type: 'panel', ref: 'homebox:door:garden-gate', opts: {}, x: 0, y: 0, w: 2, h: 2 },
+              { id: 'w_5', type: 'panel', ref: 'homebox:room:kitchen', opts: {}, x: 2, y: 0, w: 3, h: 2 },
+            ],
+          },
+          last: '8x5',
+        },
+      ],
+      turn: 'touch',
+      size: 'normal',
+    };
+    expect(homeboxShownRefs(layout)).toEqual([
+      'homebox:room:kitchen',
+      'homebox:lights:living-room',
+      'homebox:door:garden-gate',
+    ]);
+
+    const seen: { input: unknown; lang: string; asker: ScreenHomeboxAsker }[] = [];
+    const port: HomeboxPort = {
+      isPaired: () => true,
+      screenWidget: async () => ({ ok: false, error: { code: 'not_paired' } }),
+      screenControl: async (input, lang, asker) => {
+        seen.push({ input, lang, asker });
+        return {
+          ok: true,
+          result: {
+            request: input.request,
+            value: 'living-room-ceiling.on',
+            outcome: 'confirmed',
+            reading: { kind: 'on', on: true },
+            at: '2026-12-12T14:32:00+01:00',
+            again: false,
+          },
+        };
+      },
+    };
+    const res = await homeboxScreenControl(
+      port,
+      { id: 'scr_kitchenwall', name: 'Kitchen wall' },
+      layout,
+      { device: 'living-room-ceiling', control: 'on', value: true, request: 'req_000001' },
+      true,
+      'nl-NL',
+    );
+    expect(res).toMatchObject({ ok: true, request: 'req_000001', outcome: 'confirmed' });
+    expect(seen).toEqual([
+      {
+        input: { device: 'living-room-ceiling', control: 'on', value: true, request: 'req_000001' },
+        lang: 'nl',
+        asker: {
+          screen: 'scr_kitchenwall',
+          name: 'Kitchen wall',
+          locked: true,
+          shows: ['homebox:room:kitchen', 'homebox:lights:living-room', 'homebox:door:garden-gate'],
+        },
+      },
+    ]);
+
+    const noBox = await homeboxScreenControl(
+      null,
+      { id: 'scr_kitchenwall', name: 'Kitchen wall' },
+      layout,
+      { device: 'living-room-ceiling', control: 'on', value: true, request: 'req_000002' },
+      true,
+    );
+    expect(noBox).toEqual({ ok: false, error: { code: 'not_linked' } });
   });
 });
 

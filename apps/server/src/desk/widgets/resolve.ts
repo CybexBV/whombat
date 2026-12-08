@@ -50,6 +50,7 @@ import {
   homeboxLang,
   homeboxResolved,
   isHomeboxRef,
+  type ScreenHomeboxAsker,
 } from './homebox';
 import { comingView, doneView, workView } from './own';
 import { SERVER_PARTS_KEEP_MS, serverPartOf, serverPartRange, serverPartView } from './server-parts';
@@ -274,7 +275,7 @@ export class WidgetResolver {
       news?: (burrowId: string) => Promise<NewsRead>;
       software?: (ctx: WidgetCtx, opts: Readonly<Record<string, string>>) => Promise<SoftwareParts>;
       /** A paired Home box's widget now (`HomeBoxService.screenWidget`); without one, no Home box is paired. */
-      homebox?: (ref: string, lang: 'en' | 'nl') => Promise<HomeboxAnswer>;
+      homebox?: (ref: string, lang: 'en' | 'nl', asker: ScreenHomeboxAsker) => Promise<HomeboxAnswer>;
     } = {},
   ) {
     this.#kept = new Kept(() => services.clock().getTime());
@@ -487,13 +488,21 @@ export class WidgetResolver {
   /** Asks the Home box for one widget when it's due, keeping the view it had while the Home box doesn't answer. */
   #startHomebox(ctx: WidgetCtx, ref: string): string {
     const lang = homeboxLang(ctx.locale);
-    const key = homeboxKey(ctx.viewer.burrowId, lang, ref);
+    const asker: ScreenHomeboxAsker = ctx.screen
+      ? {
+          screen: ctx.screen.id,
+          name: ctx.screen.name,
+          locked: ctx.screen.locked,
+          shows: ctx.screen.shows,
+        }
+      : { screen: 'box', locked: true };
+    const key = homeboxKey(ctx.viewer.burrowId, lang, ref, asker.screen, asker.locked);
     if (!this.#kept.due(key)) return key;
     this.#kept.start(
       [key],
       async () => {
         const answer: HomeboxAnswer = this.reads.homebox
-          ? await this.reads.homebox(ref, lang)
+          ? await this.reads.homebox(ref, lang, asker)
           : { ok: false, error: { code: 'not_paired' } };
         const before = this.#kept.peek<HomeboxKept>(key).value;
         const value: HomeboxKept = answer.ok
@@ -501,7 +510,10 @@ export class WidgetResolver {
           : {
               // What it showed stays, with when it was read, while the Home box doesn't answer; not what's gone.
               view:
-                answer.error.code === 'not_found' || answer.error.code === 'not_paired'
+                answer.error.code === 'not_found' ||
+                answer.error.code === 'not_paired' ||
+                answer.error.code === 'not_linked' ||
+                answer.error.code === 'job_off'
                   ? null
                   : (before?.view ?? null),
               error: answer.error,
@@ -599,7 +611,13 @@ export class WidgetResolver {
         if (isAccountRef(spec.ref)) return this.#accounts.now(this.#kept, ctx, spec, viewer);
         if (isHomeboxRef(spec.ref)) {
           const kept = this.#kept.peek<HomeboxKept>(
-            homeboxKey(ctx.viewer.burrowId, homeboxLang(ctx.locale), spec.ref),
+            homeboxKey(
+              ctx.viewer.burrowId,
+              homeboxLang(ctx.locale),
+              spec.ref,
+              ctx.screen?.id ?? 'box',
+              ctx.screen?.locked ?? true,
+            ),
           );
           if (!kept.value) return null;
           return homeboxResolved(spec.id, spec.ref, kept.value, {
@@ -708,6 +726,10 @@ const DESK_VIEW_KEEP = keepFields(
   'news',
   'show',
   'sign',
+  'device',
+  'controls',
+  'setpoint',
+  'door',
 );
 
 /** A picture as `viewPictures` keeps it: what it belongs to and its signed ref. */

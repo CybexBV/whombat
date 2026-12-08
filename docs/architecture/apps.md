@@ -215,7 +215,13 @@ a page pushed from Places, its place and live updates from `managed/useHomeBox.t
 the made-up Home box's live messages go straight into the cache, since there is no socket. Home's widgets on Screens
 are one row in the editor's *Add a widget* (`desk/catalog.ts`: `homeboxChoice` keeps the room or floor when What it
 shows changes); the web's editor picks the room, floor or door from the Home section's reads, and a screen in screen
-mode asks every 3 s while it shows one. With the fixture's Home box paired, the fake screens add the kitchen wall
+mode asks every 3 s while it shows one. A Home widget's rows that carry a device and its controls draw a switch, a
+slider (a blind from 400 px wide, a dimmer from 560 px), the heating's minus and plus or a door's button
+(`@whombat/screen` `HomeboxControls.tsx`); one `HomeControlStore` per screen (`homeControl.ts`) paces what they send,
+keeps each control's request id and what it shows until the device reports it, and hands a refused `unlock_first` to
+the screen's unlock. The screen page sends each control as `screen.control` on the screen's own session and reads the
+screen again at once (`screenMode/ScreenMode.tsx`); in fixture mode `/use-as-screen?as=kitchenwall` is the kitchen wall
+against the made-up Home box ([home.md](../decisions/home.md)). With the fixture's Home box paired, the fake screens add the kitchen wall
 (`desk/fakeHomebox.ts`). Each setting is on one
 page; a page is sections you scroll, with expert options folded under More options and a large editor opened from a chevron row as a detail page
 (Phone app, the audit log, Memory, Looks ahead, Council, AI on this Whombat, Running). What the assistant may do holds

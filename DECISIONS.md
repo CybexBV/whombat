@@ -323,7 +323,7 @@ decision gets a row in the section it belongs to.
 | HOM-17, HOM-18 | Home's widgets show on Screens, and doors and gates open from a screen only once it is unlocked. (`home.md`) |
 | HOM-19 | Whombat Home is the one exception to the House removal: Whombat carries its request and its message, and nothing of House comes back. (`home.md`, `house-removed.md`) |
 | HOM-22…HOM-24, HOM-26 | Home's section: Rooms, Devices, Energy and Compare at `/home`, with controls that show what the device reports, drawn alike on web and phone. (`home.md`) |
-| HOM-27…HOM-29, HOM-31 | Room screens: Home widgets are `homebox:` panels the runtime asks the Home box for as a locked screen, kept seconds. (`home.md`) |
+| HOM-27…HOM-29, HOM-31 | Room screens: Home widgets are `homebox:` panels asked per screen (with real id, lock state and shown widgets), controlled via `screen.control`. (`home.md`) |
 | HOM-32, HOM-34…HOM-37 | A Home box is set up from Whombat; backups open with a recovery code and outlive unlinking. (`home.md`) |
 | HOM-38…HOM-40 | Whombat keeps the Home box's backups unread at its backup place and relays its updates. (`home.md`) |
 | HOM-43 | Support runs Bring in's and Compare's Home Assistant reads on the box through the root socket, read only, never a token. (`home.md`) |
@@ -342,6 +342,7 @@ decision gets a row in the section it belongs to.
 | HOM-87 | Home's controls follow `docs/design-handoff/home-controls/`: a name opens its device, a control waits for the device, and the pause shows on every Home page. (`home.md`) |
 | HOM-88 | A blind's Stop sends its writable `move` value `stop`, shown only when the Home box puts `move` on the blind's row. (`home.md`) |
 | HOM-89 | A shared Home box switches: its pages carry the controls, and its owner pauses control in its own Settings. (`home.md`) |
+| HOM-90 | A screen's Home widgets switch, dim, move blinds and set heating as Home does; summary rows don't, and a door shows “Unlock to open” until unlocked. (`home.md`) |
 
 ## Conversations and behaviour
 

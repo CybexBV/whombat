@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 8 December 2026
 
+- Screens control your home: tap a light on the wall to switch it, slide to dim it or move a blind, and use plus and
+  minus for the heating, in any room the screen shows. Doors and gates open only after you unlock the screen.
 - Whombat Home: switch lights, dim them, move blinds and set the heating from Home on the web and the phone. Changes
   show once the device confirms them, and owners can pause all control in Settings → Whombat Home.
 

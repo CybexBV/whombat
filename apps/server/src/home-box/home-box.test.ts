@@ -613,7 +613,13 @@ describe('Home API 2 store, mDNS, and service', () => {
     expect(impSession.state()).toMatchObject({ state: 'refused', refusal: { reason: 'unknown_key' } });
 
     // 4. Screens job works when enabled, and removing `screens` job triggers `onScreensLost` and `job_off`.
-    expect(await svc.screenWidget('homebox:room:kitchen', 'en')).toMatchObject({ ok: true });
+    const kitchenAsker = {
+      screen: 'scr_kitchenwall',
+      name: 'Kitchen wall',
+      locked: true,
+      shows: ['homebox:room:kitchen', 'homebox:lights:living-room'],
+    };
+    expect(await svc.screenWidget('homebox:room:kitchen', 'en', kitchenAsker)).toMatchObject({ ok: true });
     const screensLostCalls: string[] = [];
     svc.onScreensLost(async (p) => {
       screensLostCalls.push(p);
@@ -622,7 +628,7 @@ describe('Home API 2 store, mDNS, and service', () => {
     await waitFor(() => screensLostCalls.length === 1);
     expect(screensLostCalls).toEqual(['prn_owner']);
     expect(svc.isPaired()).toBe(false);
-    expect(await svc.screenWidget('homebox:room:kitchen', 'en')).toEqual({
+    expect(await svc.screenWidget('homebox:room:kitchen', 'en', kitchenAsker)).toEqual({
       ok: false,
       error: { code: 'not_linked' },
     });

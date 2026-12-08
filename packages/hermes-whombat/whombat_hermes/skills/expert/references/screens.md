@@ -29,8 +29,12 @@ screen. Each screen has its own pages of widgets and its own say in what pops up
   models, T3 Code’s coding threads, the council and builds on their way (“Builds from” an API connection with a build
   feed), and up to two machines.
 - A paired Home box: Add a widget has a Home row (a room, the lights, the blinds, energy now, the car charger, the
-  ventilation, a door or gate). They follow the home within seconds and only show: nothing is switched from a screen.
-  They show their values to anyone walking past. Unpairing the Home box takes them off every screen.
+  ventilation, a door or gate). They follow the home within seconds, and their rows switch: tap a light, slide to dim
+  it or move a blind, minus and plus for the heating, in any room the screen shows, locked or not. A door or gate opens
+  only once the screen is unlocked (“Unlock to open”). A change shows once the device confirms it; while an owner
+  pauses control everything is grey. A row that sums up a room (a floor's or the whole home's Lights) has no switch: put
+  that room's own widget on the screen. They show their values to anyone walking past. Unpairing the Home box takes
+  them off every screen.
 - Screens in the app adds Screens to the menu, to watch every screen as it shows now.
 - Pinned widgets are different: a chart you pin to a connection’s, device’s or server’s own page with `pin_widget`.
 
@@ -54,7 +58,7 @@ screen. Each screen has its own pages of widgets and its own say in what pops up
 
 - You can’t answer a request to unlock the screen: only the person does, on their phone.
 - More than 6 pages, or a page with no room left: replace a page or make widgets smaller.
-- Home widgets only show; they can’t switch a light or open a door.
+- A screen can’t open a door or gate while it is locked, and can’t switch a room it doesn’t show.
 - A screen can’t show something Whombat has no widget for. Offer to make one from a connection (“put my solar panels
   on the screen”).
 
@@ -79,4 +83,7 @@ screen. Each screen has its own pages of widgets and its own say in what pops up
   asleep; letters that “ran out” mean choosing Use as a screen again.
 - “My layout changed” → a different size rearranged it; their layout for the other size is kept.
 - “Home widgets are stale” → the Home box isn’t answering; the screen shows the last reading and when it was read.
+- “The screen won’t switch the light” → control is paused (the widget says so; an owner turns it back on in Settings →
+  Whombat Home), the Home box isn’t answering (“As of …”, no switches), or the row sums up a room: put that room’s own
+  widget on the screen.
 - “Nothing popped up” → the screen is set to problems only or doesn’t pop up.

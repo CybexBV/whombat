@@ -288,8 +288,9 @@ export const BOX_WEBPUSH_MINOR = 89;
 // Minor 118 adds net salaries for the accountant and own transfers as sure answers (`FINANCE_SALARY_TRANSFER_SURE_MINOR`).
 // Minor 119 adds interactive Picnic product cards with product photos in Chat (`PICNIC_CARDS_MINOR`).
 // Minor 120 adds Home API 2 on Whombat: its own Home calls, sealed tunnels and per-person links (`HOME_V2_MINOR`).
+// Minor 121 adds Home control from screens (`screen.control`, per-screen ids/lock state and drawn Homebox controls; `HOME_SCREEN_CONTROL_MINOR`).
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 120 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 121 };
 
 /**
  * Session protocol minor (major 5) for the payments Finance pairs with their invoice by itself: a waiting payment that
@@ -374,6 +375,12 @@ export const HOME_IMPORT_UPLOAD_MINOR = 106;
  * speaks 1.x, which a Home box at 2 refuses, so the apps say that Whombat must update.
  */
 export const HOME_V2_MINOR = 120;
+
+/**
+ * Session protocol minor (major 5) whose box lets screens control Home box devices (`screen.control`, with per-screen
+ * ids, lock state and drawn device controls on `homebox` widget views; docs/decisions/home.md).
+ */
+export const HOME_SCREEN_CONTROL_MINOR = 121;
 
 /**
  * Session protocol minor (major 5) for wire-efficiency additions: `home.shell`, `hosts-metrics:<burrowId>` ephemeral
