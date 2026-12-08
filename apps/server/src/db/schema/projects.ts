@@ -192,6 +192,8 @@ export const projects = pgTable(
     pausedWhy: text('paused_why'),
     /** The state to go back to when the pause is lifted. */
     pausedFrom: text('paused_from').$type<ProjectState>(),
+    /** When it paused: a step at work keeps its repository only for a while of pause (`projects/repo-lock.ts`). */
+    pausedAt: ts('paused_at'),
     brief: jsonb('brief').$type<ProjectBrief>().notNull().default({}),
     /** The roadmap as drafted now (`projects/roadmap.ts`), and the person's approval of one. */
     fingerprint: text('fingerprint'),

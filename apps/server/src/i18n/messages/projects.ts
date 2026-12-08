@@ -89,6 +89,10 @@ export const PROJECTS = splitPairs({
     'Waiting for “{project}” to finish its step in this repository.',
     'Wacht tot “{project}” zijn stap in deze repository heeft afgerond.',
   ],
+  'project.step.waitingRepoPausedNote': [
+    'Waiting for “{project}”, which is paused, to finish its step in this repository.',
+    'Wacht tot “{project}”, dat nu gepauzeerd is, zijn stap in deze repository heeft afgerond.',
+  ],
   'project.step.running': ['In progress', 'Bezig'],
   'project.step.gate': ['Checking', 'Wordt gecontroleerd'],
   'project.step.landing': ['Landing', 'Wordt binnengehaald'],

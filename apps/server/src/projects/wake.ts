@@ -175,7 +175,9 @@ export function phaseWords(
   const phase = phaseOf(m, day);
   if (!phase) return m.state;
   if (phase === 'repo' && typeof m.handoffs.waitingForProject === 'string')
-    return `waiting for its turn: “${m.handoffs.waitingForProject}” works on its repository`;
+    return m.handoffs.waitingForPaused
+      ? `waiting for its turn: “${m.handoffs.waitingForProject}”, which is paused, holds its repository until it goes on or a day has passed`
+      : `waiting for its turn: “${m.handoffs.waitingForProject}” works on its repository`;
   const stage = m.stage && m.state === 'running' ? `${m.stage} stage: ` : '';
   const fixes = m.stage ? stageTriesOf(m, m.stage) : 0;
   const round =

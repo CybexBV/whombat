@@ -244,6 +244,25 @@ describe('a project’s progress', () => {
     expect(phaseWords(waiting)).toContain('Home stage two');
     const [shown] = stepsFromRecord({ state: 'running', milestones: [waiting], ask: null }, [step('a')]);
     expect(shown).toMatchObject({ state: 'queued', stateLabel: 'Waiting for repo' });
+    expect(shown?.note).not.toContain('paused');
+  });
+
+  it('names a project holding the repository while paused as paused, for the person and the agent', () => {
+    const waiting = ms('a', {
+      state: 'running',
+      stage: 'backend',
+      handoffs: {
+        waitingForRepo: 'CybexBV/whombat',
+        waitingForProject: 'Home stage two',
+        waitingForPaused: true,
+      },
+    });
+    expect(phaseWords(waiting)).toContain('paused');
+    const shown = (locale: string | null) =>
+      stepsFromRecord({ state: 'running', milestones: [waiting], ask: null }, [step('a')], locale)[0]?.note;
+    expect(shown(null)).toContain('Home stage two');
+    expect(shown(null)).toContain('paused');
+    expect(shown('nl')).toContain('gepauzeerd');
   });
 
   it('tells the builder what became of each stopped check, saying Whombat ran it again only when it did', () => {

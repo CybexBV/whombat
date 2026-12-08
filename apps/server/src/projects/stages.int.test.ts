@@ -1548,6 +1548,33 @@ describe('per-repository serialization across running projects', () => {
     expect(resumed.m.handoffs.waitingForProject ?? null).toBeNull();
     expect(await leads(b.projectId)).toBe(1);
   });
+
+  it('says the project holding the repository is paused, and frees the repository after a day of pause', async () => {
+    const a = await aProject({ stages: ['backend'] });
+    await projectsPass(t.services);
+    expect((await t.commit(IDS.mara, pauseProject, { projectId: a.projectId, why: 'person' })).status).toBe(
+      'ok',
+    );
+    const b = await aProject({ stages: ['backend'] });
+    await projectsPass(t.services);
+    expect((await milestone(b.projectId)).m).toMatchObject({
+      state: 'queued',
+      handoffs: { waitingForRepo: REPO, waitingForPaused: true },
+    });
+    const [plan] = await db().select().from(plans).where(eq(plans.id, b.planId));
+    expect(plan?.steps[0]?.note).toContain('paused');
+    // A day of pause later the other starts there, and the paused one waits its turn once it goes on.
+    await db()
+      .update(projects)
+      .set({ pausedAt: new Date(t.services.clock().getTime() - 25 * 3600_000) })
+      .where(eq(projects.id, a.projectId));
+    await projectsPass(t.services);
+    expect((await milestone(b.projectId)).m).toMatchObject({ state: 'running' });
+    expect((await t.commit(IDS.mara, resumeProject, { projectId: a.projectId })).status).toBe('ok');
+    const resumed = await milestone(a.projectId);
+    expect(resumed.project).toMatchObject({ state: 'running', pausedAt: null });
+    expect(resumed.m.handoffs).toMatchObject({ waitingForRepo: REPO, waitingForPaused: null });
+  });
 });
 
 describe('pictures', () => {
