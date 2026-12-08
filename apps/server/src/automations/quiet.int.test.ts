@@ -10,6 +10,8 @@ import { describe, expect, it } from 'vitest';
 import { markThreadUnread } from '../chats/mark-unread';
 import { listChats, listThreads } from '../chats/read';
 import { unreadInThread, unreadRootIds } from '../chats/unread';
+import { deleteMessage } from '../commands/message-edits';
+import { sendMessage } from '../commands/messages';
 import {
   attachments,
   automationRunSteps,
@@ -711,6 +713,85 @@ describe('a quiet request in a thread where another run’s step waits for T3 Co
     expect(await loadMessageRow(w.services.db, root)).toBeTruthy();
     expect(await threadOf(nextId)).toBe(root);
     expect((await chatNow()).open).not.toContain(root);
+  });
+});
+
+/** A quiet step that asks under what the run posted first: the run, the request's thread and the step's turn. */
+async function askedUnder(name: string) {
+  const id = await w.publish(
+    {
+      ...checking(true),
+      steps: [
+        { id: 'hello', kind: 'post_message', text: 'Checking the help desk.' },
+        ...checking(true).steps,
+      ],
+    },
+    { name },
+  );
+  const { runId: asked } = await w.ok(IDS.mara, runAutomationNow, { automationId: id, test: false });
+  const runId = asked as string;
+  await w.settle();
+  const waiting = await w.run(runId);
+  const root = waiting.threadRootId as string;
+  const dispatchId = waiting.steps[1]?.dispatchId as string;
+  expect(dispatchId).toBeTruthy();
+  const [request] = await w.services.db.select().from(messages).where(eq(messages.threadRootId, root));
+  expect(request?.quiet).toBe(true);
+  return { runId, root, dispatchId, requestId: request?.id as string };
+}
+
+describe('a quiet request in a thread the person acts in', () => {
+  it('keeps the thread when the person removes its first message while the agent works on the request', async () => {
+    const { runId, root, dispatchId, requestId } = await askedUnder('Helpdesk tickets, thread removed');
+    await expect(w.commit(IDS.mara, deleteMessage, { messageId: root })).rejects.toThrow();
+    expect(await loadMessageRow(w.services.db, root)).toBeTruthy();
+    expect(await loadMessageRow(w.services.db, requestId)).toBeTruthy();
+    await w.fakeAgentReply(dispatchId, 'An urgent ticket came in.');
+    expect((await finished(runId)).status).toBe('succeeded');
+    expect((await asRead.thread(root)).replies.map((m) => m.id)).toContain(requestId);
+  });
+
+  it('removes the request when the agent says nothing, though the person replied there meanwhile', async () => {
+    const { runId, root, dispatchId, requestId } = await askedUnder('Helpdesk tickets, a reply meanwhile');
+    await w.ok(IDS.mara, sendMessage, { conversationId: IDS.dmDusty, threadRootId: root, text: 'Any news?' });
+    // Her reply doesn't show the request, which nobody answered yet.
+    expect((await asRead.thread(root)).replies.map((m) => m.id)).not.toContain(requestId);
+    await w.fakeAgentReply(dispatchId, []);
+    const run = await finished(runId);
+    expect(run.steps[1]?.output.quietRemoved).toBe(true);
+    expect(await loadMessageRow(w.services.db, requestId)).toBeUndefined();
+    const replies = (await asRead.thread(root)).replies;
+    expect(replies.map((m) => m.text)).toContain('Any news?');
+    expect(replies.map((m) => m.id)).not.toContain(requestId);
+  });
+});
+
+describe('a quiet request and other automations', () => {
+  it('starts none that listens for messages', async () => {
+    const listener = await w.publish(
+      {
+        version: 1,
+        conversationId: IDS.dmDusty,
+        triggers: [
+          {
+            kind: 'message_posted',
+            conversationId: IDS.dmDusty,
+            contains: ['tickets'],
+            includeAgents: true,
+            includeReplies: true,
+          },
+        ],
+        steps: [{ id: 'tell', kind: 'post_message', text: 'Seen.' }],
+        limits: { runTimeoutMinutes: 60, maxConcurrentRuns: 2, maxRunsPerDay: 10 },
+      },
+      { name: 'Anything about tickets' },
+    );
+    const id = await w.publish(checking(true), { name: 'Helpdesk tickets, others listen' });
+    const { runId, dispatchId } = await started(id);
+    await w.fakeAgentReply(dispatchId, []);
+    expect((await finished(runId)).status).toBe('succeeded');
+    await w.settle();
+    expect(await w.runs(listener)).toEqual([]);
   });
 });
 

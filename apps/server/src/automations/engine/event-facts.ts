@@ -151,6 +151,9 @@ export async function eventFacts(tx: Db, event: EventRow): Promise<EventFacts | 
     // carries what outsiders wrote onwards, so neither it nor a reaction to it ever starts another automation
     // (docs/decisions/feedback.md, docs/decisions/outsiders-turns.md).
     if (m.provenance || m.outsidersRun) return null;
+    // A quiet agent step's request is Whombat's own line that nobody sees (docs/decisions/quiet-runs.md): it starts
+    // nothing, as no other message would be there.
+    if (m.quiet) return null;
     // A Finance answer or card holds what the owner's books showed: neither it nor a reaction to it starts an
     // automation, whose run would carry its words out of the owner's Chat.
     if (read.finance) return null;

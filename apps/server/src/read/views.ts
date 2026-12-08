@@ -261,13 +261,15 @@ export async function messagePage(
 /**
  * Whether the message in the query is one a person sees: not a quiet automation request (docs/decisions/quiet-runs.md),
  * or one after which something was said in its thread (`root` is that thread's first message), so it reads as the start
- * of what the agent answered.
+ * of what the agent answered. A request under a thread's first message waits for an agent or Whombat to say something:
+ * a person's reply there meanwhile is no answer to it (`removeQuietRequest`).
  */
 function quietShown(root: SQL) {
   return sql`(not ${messages.quiet} or exists (
-    select 1 from messages said
+    select 1 from messages said join principals p on p.id = said.author_id
      where said.thread_root_id = ${root} and said.ord > ${messages.ord}
-       and said.deleted_at is null and not said.quiet))`;
+       and said.deleted_at is null and not said.quiet
+       and (${messages.threadRootId} is null or p.kind <> 'person')))`;
 }
 
 /** Whether anything but quiet automation requests was said in the thread. */

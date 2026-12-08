@@ -8,7 +8,7 @@
 import { and, desc, eq, gt, inArray, isNull, ne, or, type SQL, sql } from 'drizzle-orm';
 import { removeLoneMessage } from '../../commands/message-edits';
 import type { ApplyContext } from '../../commit/types';
-import { automationRunSteps, automationRuns, dispatches, messages } from '../../db/schema/index';
+import { automationRunSteps, automationRuns, dispatches, messages, principals } from '../../db/schema/index';
 import type { MessageRow } from '../../read/messages';
 import { type AutomationRunRow, type AutomationStepRow, publishRun } from '../store';
 
@@ -18,8 +18,9 @@ const AT_WORK = ['queued', 'claimed', 'running'] as const;
  * Removes the step's request once its turn ended and nothing was said after it. True when it went. In the step's
  * settling commit (or a retry's), signed by the automation.
  *
- * - A request in a thread that has more (a reply) goes when no message after it says something and no turn works on
- *   it; then its thread goes too when that is only quiet requests now.
+ * - A request in a thread that has more (a reply) goes when no agent or Whombat said something after it and no turn
+ *   works on it (a person's reply there is no answer to it); then its thread goes too when that is only quiet requests
+ *   now.
  * - A request that starts its thread goes with the whole thread once nothing in it says anything and no turn works in
  *   it: other runs' quiet requests there go along, whichever run ends last.
  * - A request with copies of the files that started the run stays while the run may still use them (in no list): a
@@ -41,15 +42,19 @@ export async function removeQuietRequest(
   const filesDone = o.runEnded === true || (!o.retry && row.idx === run.definition.steps.length - 1);
   if (request.attachmentIds.length > 0 && !filesDone) return false;
   if (!request.threadRootId) return sweepQuietThread(ctx, run, request.id, request.id);
+  // What answers the request is said by an agent or Whombat after it; a person's own reply there meanwhile isn't an answer
+  // to a request they never saw, and stays without it.
   const [said] = await tx
     .select({ id: messages.id })
     .from(messages)
+    .innerJoin(principals, eq(principals.id, messages.authorId))
     .where(
       and(
         eq(messages.threadRootId, request.threadRootId),
         gt(messages.ord, request.ord),
         isNull(messages.deletedAt),
         eq(messages.quiet, false),
+        ne(principals.kind, 'person'),
       ),
     )
     .limit(1);

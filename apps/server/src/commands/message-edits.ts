@@ -358,10 +358,10 @@ export const deleteMessage = defineCommand({
       throw conflict('This message holds work in progress, so it stays.');
 
     const moderation = row.authorId !== ctx.actor.id;
-    const replies =
-      isRoot && row.replyCount > 0
-        ? await tx.select().from(messages).where(eq(messages.threadRootId, row.id)).for('update')
-        : [];
+    // Every reply, also a quiet automation request the count leaves out (its turn may still work on it).
+    const replies = isRoot
+      ? await tx.select().from(messages).where(eq(messages.threadRootId, row.id)).for('update')
+      : [];
     if (replies.length) await assertThreadRemovable(ctx, row, replies);
     const where = conversationLabel(conversation);
     const removed: string[] = [];
