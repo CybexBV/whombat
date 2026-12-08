@@ -18,6 +18,10 @@ type Config struct {
 	DeviceFile     string `json:"deviceFile"`
 	ManagementKey  string `json:"managementKey"`
 	ManagerVersion string `json:"managerVersion"`
+	// Mode selects how the manager runs: "" or "full" (the Whombat appliance) or "link-only" (Whombat Link only:
+	// no updates, no Whombat runtime behind it). Full boxes omit it so older known-good managers can still read
+	// manager.json.
+	Mode string `json:"mode"`
 	// Edition is the image's (Whombat HE-58, MG-136): "commercial" (or absent: every image before it) talks to control;
 	// "community" has none (control.url ""): it takes the newest release of its own TUF repository and reports to nobody.
 	Edition string `json:"edition"`
@@ -35,14 +39,20 @@ type Config struct {
 		CacheDir      string `json:"cacheDir"`
 		MirrorDir     string `json:"mirrorDir"`
 	} `json:"tuf"`
+	// StateDir holds the manager's own state folders (link/, own-address/) in link-only mode. Full mode uses the
+	// parent of journalDir instead.
+	StateDir       string `json:"stateDir"`
 	StagingDir     string `json:"stagingDir"`
 	JournalDir     string `json:"journalDir"`
 	AssignmentPath string `json:"assignmentPath"`
 	KnownGoodDir   string `json:"knownGoodDir"`
 	HelperSocket   string `json:"helperSocket"`
 	APISocket      string `json:"apiSocket"`
-	BackupSocket   string `json:"backupSocket"`
-	Network        struct {
+	// APIUser is the local peer user (name or numeric uid) allowed to call apiSocket in link-only mode; empty uses
+	// the manager's own uid. Full mode uses runtime.user instead.
+	APIUser      string `json:"apiUser"`
+	BackupSocket string `json:"backupSocket"`
+	Network      struct {
 		CandidatesDir string `json:"candidatesDir"`
 		StateDir      string `json:"stateDir"`
 	} `json:"network"`
@@ -155,11 +165,36 @@ const TargetsLayoutGitHub = "github"
 // same file, and that manager refuses every key it doesn't know (DisallowUnknownFields), so it couldn't start.
 const EnvTargetsLayout = "WHOMBAT_TUF_TARGETS_LAYOUT"
 
+// The modes.
+const (
+	ModeFull     = "full"
+	ModeLinkOnly = "link-only"
+)
+
 // The editions (Whombat HE-58).
 const (
 	EditionCommercial = "commercial"
 	EditionCommunity  = "community"
 )
+
+// LinkOnly reports whether the manager runs in Link-only mode (no updates, no Whombat runtime behind it).
+func (c *Config) LinkOnly() bool { return c.Mode == ModeLinkOnly }
+
+// StateRoot is the directory that holds the manager's own state folders (link/, own-address/, tailscale.json).
+func (c *Config) StateRoot() string {
+	if c.StateDir != "" {
+		return filepath.Clean(c.StateDir)
+	}
+	return filepath.Dir(filepath.Clean(c.JournalDir))
+}
+
+// CallerUser is the local peer user allowed to call the manager's local API socket.
+func (c *Config) CallerUser() string {
+	if c.LinkOnly() {
+		return c.APIUser
+	}
+	return c.Runtime.User
+}
 
 // Community reports whether this is a community box: no control, updates from its own repository (MG-136).
 func (c *Config) Community() bool { return c.Edition == EditionCommunity }
@@ -183,12 +218,34 @@ func Load(path string) (*Config, error) {
 	if err := dec.Decode(&c); err != nil {
 		return nil, fmt.Errorf("manager config: %w", err)
 	}
+	switch c.Mode {
+	case "":
+		c.Mode = ModeFull
+	case ModeFull, ModeLinkOnly:
+	default:
+		return nil, fmt.Errorf("manager config: unknown mode %q", c.Mode)
+	}
 	switch c.Edition {
 	case "":
 		c.Edition = EditionCommercial
 	case EditionCommercial, EditionCommunity:
 	default:
 		return nil, fmt.Errorf("manager config: unknown edition %q", c.Edition)
+	}
+	if c.LinkOnly() {
+		if err := validateLinkOnly(&c); err != nil {
+			return nil, err
+		}
+		if c.ManagerVersion == "" {
+			c.ManagerVersion = "0.0.0-dev"
+		}
+		return &c, nil
+	}
+	if c.StateDir != "" {
+		return nil, errors.New("manager config: stateDir is only for link-only mode (full mode uses journalDir)")
+	}
+	if c.APIUser != "" {
+		return nil, errors.New("manager config: apiUser is only for link-only mode (use runtime.user)")
 	}
 	required := map[string]string{
 		"deviceFile": c.DeviceFile, "managementKey": c.ManagementKey,
@@ -260,7 +317,59 @@ func Load(path string) (*Config, error) {
 // TailscaleWantFile is where the manager keeps Tailscale wanted on until its first sign-in (tailscale.Config.WantFile),
 // beside the journal.
 func (c *Config) TailscaleWantFile() string {
-	return filepath.Join(filepath.Dir(filepath.Clean(c.JournalDir)), "tailscale.json")
+	return filepath.Join(c.StateRoot(), "tailscale.json")
+}
+
+func validateLinkOnly(c *Config) error {
+	if c.Community() {
+		return errors.New("manager config: link-only mode needs control (edition cannot be community)")
+	}
+	required := map[string]string{
+		"deviceFile":    c.DeviceFile,
+		"managementKey": c.ManagementKey,
+		"control.url":   c.Control.URL,
+		"stateDir":      c.StateDir,
+		"apiSocket":     c.APISocket,
+	}
+	for name, v := range required {
+		if v == "" {
+			return fmt.Errorf("manager config: %s is required", name)
+		}
+	}
+	if c.TUF.PinnedRoot != "" || c.TUF.MetadataURL != "" || c.TUF.TargetsURL != "" ||
+		c.TUF.TargetsLayout != "" || c.TUF.CacheDir != "" || c.TUF.MirrorDir != "" {
+		return errors.New("manager config: tuf is not used in link-only mode")
+	}
+	if c.Runtime.AdminSocket != "" || c.Runtime.HealthURL != "" || c.Runtime.SessionAddr != "" ||
+		len(c.Runtime.Units) > 0 || c.Runtime.User != "" {
+		return errors.New("manager config: runtime is not used in link-only mode (use apiUser for the local socket caller)")
+	}
+	unused := []struct {
+		name string
+		set  bool
+	}{
+		{"stagingDir", c.StagingDir != ""},
+		{"journalDir", c.JournalDir != ""},
+		{"assignmentPath", c.AssignmentPath != ""},
+		{"knownGoodDir", c.KnownGoodDir != ""},
+		{"helperSocket", c.HelperSocket != ""},
+		{"backupSocket", c.BackupSocket != ""},
+		{"network", c.Network.CandidatesDir != "" || c.Network.StateDir != ""},
+		{"clients", c.Clients.Root != "" || c.Clients.StateDir != "" || c.Clients.ChannelKeys != "" || c.Clients.CheckSec != 0},
+		{"lockUsers", len(c.LockUsers) > 0},
+		{"reregisterRequest", c.ReregisterRequest != ""},
+		{"claimWindowRequired", c.ClaimWindowRequired},
+		{"supportSocket", c.SupportSocket != "" && c.SupportSocket != "-"},
+		{"tailscaleSocket", c.TailscaleSocket != "" && c.TailscaleSocket != "-"},
+	}
+	for _, u := range unused {
+		if u.set {
+			return fmt.Errorf("manager config: %s is not used in link-only mode", u.name)
+		}
+	}
+	c.SupportSocket = ""
+	c.TailscaleSocket = ""
+	return nil
 }
 
 // LoadDevice reads the device identity file.

@@ -84,7 +84,11 @@ func readIdentity(path string) (*identityFile, error) {
 // setupEnvironment resolves where control is and whether this box can have Link. A broken environment leaves the box
 // without Link (logged), never without its manager.
 func (d *Daemon) setupEnvironment() {
-	d.ReachFile = getenvOr(EnvReachFile, reach.File)
+	if d.Cfg.LinkOnly() {
+		d.ReachFile = os.Getenv(EnvReachFile)
+	} else {
+		d.ReachFile = getenvOr(EnvReachFile, reach.File)
+	}
 	d.RegistrationFile = getenvOr(EnvRegistrationFile, filepath.Join(filepath.Dir(d.Cfg.DeviceFile), "registration.json"))
 	dir := getenvOr(EnvEnvironmentDir, environment.RunDir)
 	env, err := environment.Load(dir)
@@ -110,8 +114,8 @@ func (d *Daemon) setupEnvironment() {
 
 // setupLink opens the Link state. Without control in the environment the keeper has none and answers off.
 func (d *Daemon) setupLink(key ed25519.PrivateKey) error {
-	dir := filepath.Join(filepath.Dir(filepath.Clean(d.Cfg.JournalDir)), "link")
-	carried := d.registeredAtControl && d.controlURL != "" && !d.Cfg.Community()
+	dir := filepath.Join(d.Cfg.StateRoot(), "link")
+	carried := !d.Cfg.LinkOnly() && d.registeredAtControl && d.controlURL != "" && !d.Cfg.Community()
 	k, err := link.Open(dir, carried, time.Now())
 	if err != nil {
 		return err
@@ -304,6 +308,10 @@ func (d *Daemon) registerLinkLabel(ctx context.Context) {
 // after it): Link on or off, Tailscale on.
 func (d *Daemon) applyReach(ctx context.Context) {
 	path := d.ReachFile
+	if path == "" {
+		d.resumeTailscale(ctx, nil)
+		return
+	}
 	c, err := reach.Read(path)
 	if err != nil {
 		d.Log.Error("reach: the owner's choice is unreadable; nothing changes", "file", path, "err", err)

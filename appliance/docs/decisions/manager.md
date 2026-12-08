@@ -3119,3 +3119,31 @@ with the management key; control's answer checked against the contract and answe
   the runtime does, because a person waits on the page.
 - Checked: `manager/internal/broker` `TestPasskeyRecordForwarded`, `TestPasskeyRecordSizes`,
   `TestPasskeyRecordControlErrors`, `TestPasskeyRecordNeedsLink`.
+
+## MG-200 Link-only mode: Whombat Link without updates or a Whombat runtime (2026-12-07; Whombat home.md HOM-61)
+
+- A Whombat Home box reuses `whombat-manager` for its own Whombat Link connection (relay admission tickets, Link
+  account pairing and unlinking, push tokens and pushes, optional own address) without running Whombat's update
+  engine, TUF client, update helper, or Whombat runtime behind it.
+- Configuration (`manager/internal/config`): `"mode": "link-only"` (full appliances omit `mode` or use `"full"`,
+  keeping older known-good managers able to read their `manager.json`). Link-only mode requires `deviceFile`,
+  `managementKey`, `control.url`, `stateDir` (holding `link/` and `own-address/` instead of the parent of
+  `journalDir`), and `apiSocket`, with optional `apiUser` (peer UID allowed on `apiSocket`, defaulting to the
+  manager's own UID) and `managerVersion`. Community edition and all update/runtime/appliance-only fields (`tuf`,
+  `runtime`, `helperSocket`, `journalDir`, `stagingDir`, `assignmentPath`, `knownGoodDir`, `backupSocket`, `network`,
+  `clients`, `lockUsers`, `reregisterRequest`, `claimWindowRequired`, `supportSocket`, `tailscaleSocket`) are refused
+  at load time, and `supportSocket`/`tailscaleSocket` do not take appliance defaults.
+- Daemon (`manager/internal/daemon`): in Link-only mode, `New` wires only `Control`, `Link`, `OwnAddress` (controlled
+  by `WHOMBAT_OWN_ADDRESS` as on an appliance) and `Broker`, never starting the update engine, TUF, outbox, runtime
+  sync, assignment polling, status reporting, claim lease, host metrics, network guard, support watch, backup watch, or
+  AI clients. A fresh Link-only box always starts with Link `off` (never carried on) and makes no control calls until
+  turned on. Unreadable Link state fails startup. `Run` binds `apiSocket`, runs only the Link, own-address and systemd
+  watchdog loops, and reports `STATUS=whombat-manager <version> (link-only)`.
+- Broker and CLI: update and maintenance-lock handlers guard against a nil `Engine` (`404 unavailable`), matching how
+  other optional subsystems answer; `--recovery` and the `status`, `check`, `provision` and `tailscale` subcommands
+  are refused in Link-only mode.
+- Checked: `manager/internal/config` `TestLinkOnlyConfig`; `manager/internal/broker` `TestBrokerWithoutUpdateEngine`;
+  `manager/internal/daemon` `TestLinkOnlyStartsReadyAndSilent`, `TestLinkOnlyLifecycleAndRestart`,
+  `TestLinkOnlyOffDeliversLeaveAfterOutage`, `TestLinkOnlyNeverCarried`, `TestLinkOnlyOwnAddressFollowsLink`,
+  `TestLinkOnlyRecoveryWatchdogAndSocketLoss`, `TestLinkOnlyAPIUserEnforced`; `manager/cmd/whombat-manager`
+  `TestLinkOnlyCLIGuards`.
