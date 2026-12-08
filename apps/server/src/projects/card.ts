@@ -6,7 +6,7 @@
  * shows changed (`publishProjectCards`).
  */
 import { PROJECT_WORKS_MAX, type ProjectWork, type ProjectWorkThread, projectsOn } from '@whombat/core';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { threadUrl } from '../council/run';
 import type { Db, Tx } from '../db/client';
 import {
@@ -27,7 +27,7 @@ import { programOf } from '../t3code/handoff';
 import { publishHandoffs } from '../t3code/handoffs';
 import { webUrl } from '../things/kinds/business/common';
 import { rec, str } from '../things/words';
-import { AT_WORK, LANDED, milestoneOf, openProjects } from './record';
+import { AT_WORK, LANDED, milestoneOf, openProjects, phaseOf } from './record';
 import { stepsFromRecord } from './roadmap';
 import { stepNumber } from './tell';
 
@@ -35,6 +35,7 @@ import { stepNumber } from './tell';
 export type CardProject = Pick<
   ProjectRow,
   | 'id'
+  | 'createdAt'
   | 'burrowId'
   | 'conversationId'
   | 'threadRootId'
@@ -71,6 +72,9 @@ const WAITING: Record<string, ServerMessageKey> = {
 /** States of a launch whose thread is at work for the project now. */
 const LIVE_LAUNCH: readonly string[] = ['sent', 'started'];
 
+/** Pauses Whombat lifts by itself at its next pass: they don't wait for the person. */
+const LIFTS_ITSELF: readonly string[] = ['missing_check'];
+
 /** How long a card waits for T3 Code's page of its thread before it says T3 Code's address instead. */
 const URL_WAIT_MS = 1500;
 
@@ -81,19 +85,54 @@ export function showsCard(project: Pick<ProjectRow, 'state' | 'pausedFrom'>): bo
 }
 
 /**
- * The step the card is about: the one at work, else the one waiting for the person's yes, a landed one waiting for
- * Beta, one waiting for its repository, or the one the project stopped at. Pure.
+ * The projects of one conversation whose cards show, at most `PROJECT_WORKS_MAX`: the running ones before the paused
+ * ones, each the newest first, so an old paused project never pushes a running one out. Pure.
+ */
+export function shownProjects<P extends Pick<ProjectRow, 'id' | 'state' | 'pausedFrom' | 'createdAt'>>(
+  rows: readonly P[],
+): P[] {
+  const rank = (p: P) => (p.state === 'running' ? 0 : 1);
+  return rows
+    .filter(showsCard)
+    .sort(
+      (a, b) =>
+        rank(a) - rank(b) ||
+        b.createdAt.getTime() - a.createdAt.getTime() ||
+        (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
+    )
+    .slice(0, PROJECT_WORKS_MAX);
+}
+
+/**
+ * The step the card is about: the one at work, else the one waiting for the person's yes, one waiting for its
+ * repository, the newest landed one waiting for Beta, or the one the project stopped at. A step that waits comes before
+ * one that landed earlier: it is the one that moves next. Pure.
  */
 export function cardMilestone(project: Pick<ProjectRow, 'milestones' | 'ask'>): ProjectMilestone | null {
   const ms = project.milestones;
   return (
     ms.find((m) => AT_WORK.includes(m.state)) ??
     (project.ask ? milestoneOf(project, project.ask.stepId) : null) ??
-    ms.find((m) => m.state === 'landed') ??
     ms.find((m) => m.state === 'queued' && typeof m.handoffs.waitingForProject === 'string') ??
+    ms.findLast((m) => m.state === 'landed') ??
     ms.find((m) => m.state === 'failed' || m.state === 'stopped') ??
     null
   );
+}
+
+/**
+ * Whether a builder or reviewer works on the step now: the project runs, the step is at work and not waiting for its
+ * repository or today's limit, and the card's thread is one of the step's launches still at work. Pure.
+ */
+export function cardLive(
+  project: Pick<ProjectRow, 'state'>,
+  m: ProjectMilestone | null,
+  launch: Pick<CardLaunch, 'milestoneId' | 'state'> | null,
+): boolean {
+  if (project.state !== 'running' || !m || !AT_WORK.includes(m.state)) return false;
+  const phase = phaseOf(m);
+  if (phase === 'repo' || phase === 'capped') return false;
+  return !!launch && launch.milestoneId === m.stepId && LIVE_LAUNCH.includes(launch.state);
 }
 
 /**
@@ -153,8 +192,10 @@ export function projectWorkOf(
   const shown = m && planStep ? stepsFromRecord(project, [planStep], locale)[0] : undefined;
   const why = paused ? WAITING[project.pausedWhy ?? 'person'] : undefined;
   const waiting = why ? tServer(locale, why) : (shown?.note ?? null);
+  const live = cardLive(project, m, launch);
+  // What the builder last did is news only while it works: not while the step waits for its turn or the limit.
   const activity =
-    !paused && m && AT_WORK.includes(m.state) && typeof m.handoffs.activity === 'string'
+    live && m && typeof m.handoffs.activity === 'string'
       ? m.handoffs.activity.replace(/\s+/g, ' ').trim().slice(0, 200) || null
       : null;
   return {
@@ -164,7 +205,13 @@ export function projectWorkOf(
     agentId: project.agentId,
     title: project.title.trim().slice(0, 160) || 'A project',
     state: paused ? 'paused' : 'running',
-    needsYou: (paused && !!project.pausedWhy && project.pausedWhy !== 'person') || !!project.ask,
+    needsYou:
+      (paused &&
+        !!project.pausedWhy &&
+        project.pausedWhy !== 'person' &&
+        !LIFTS_ITSELF.includes(project.pausedWhy)) ||
+      !!project.ask,
+    live,
     steps: project.milestones.length,
     done: project.milestones.filter((x) => LANDED.includes(x.state)).length,
     step: m
@@ -265,7 +312,7 @@ async function pageOf(services: Services, launch: CardLaunch): Promise<string | 
 }
 
 /**
- * The projects at work from a conversation, each one's card, oldest project first: only on a Whombat with projects
+ * The projects at work from a conversation, each one's card, in `shownProjects`' order: only on a Whombat with projects
  * switched on (off, nothing of a project runs).
  */
 export async function conversationProjects(
@@ -288,12 +335,10 @@ export async function conversationProjects(
         isNull(projects.endedAt),
         inArray(projects.state, ['running', 'paused']),
       ),
-    )
-    .orderBy(asc(projects.createdAt), asc(projects.id))
-    .limit(PROJECT_WORKS_MAX * 2);
-  const cards = await cardsOf(services.db, rows, await burrowLocale(services, burrowId));
+    );
+  const cards = await cardsOf(services.db, shownProjects(rows), await burrowLocale(services, burrowId));
   const out: ProjectWork[] = [];
-  for (const card of cards.slice(-PROJECT_WORKS_MAX)) {
+  for (const card of cards) {
     const url = card.launch ? await pageOf(services, card.launch) : null;
     out.push(card.work.thread ? { ...card.work, thread: { ...card.work.thread, url } } : card.work);
   }

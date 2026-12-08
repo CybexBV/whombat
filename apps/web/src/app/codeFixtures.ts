@@ -8,7 +8,7 @@
  * - T3 Code's invoice change in another repository, waiting for the checks on #212;
  * - yesterday's first-start work in a third repository, settled when its pull request merged;
  * - two software projects Neo runs (Whombat projects.md): Whombat Home stage two at step 5 of 8, its frontend with the
- *   second reviewer, and the screens' remote control paused at step 2 because a required check never reported, each
+ *   second reviewer, and the screens' remote control stopped at step 2 because it didn't pass review and checks, each
  *   with its live card at the thread's end.
  *
  * T3 Code's jobs show their stage track and parts in their threads; `jobs` adds a job in every state of that view.
@@ -252,7 +252,10 @@ export function codeWorld({
       'Let me control Whombat Home from the screens in the house.',
       [
         [29 * 60, 'The roadmap has 4 steps. I’ll start once you say Go ahead.'],
-        [3 * 60, 'I paused it at step 2: the required check never reported. I’ll carry on once it does.'],
+        [
+          3 * 60,
+          'I stopped it at step 2: it didn’t pass review and checks after several tries. Tell me how to go on.',
+        ],
       ],
     ),
     ...thread(
@@ -361,6 +364,7 @@ export function codeWorld({
     agentId: bot as ProjectWork['agentId'],
     state: 'running',
     needsYou: false,
+    live: false,
     steps: 8,
     done: 4,
     step: null,
@@ -376,6 +380,7 @@ export function codeWorld({
       id: 'prj_fixturehome2',
       rootId: CODE_PROJECT_THREAD as ProjectWork['rootId'],
       title: 'Whombat Home stage two',
+      live: true,
       step: { n: 5, title: 'Rooms page' },
       label: 'Frontend · Being reviewed',
       activity: 'Reviewer: Running the tests · Checking RoomsPage.tsx',
@@ -398,7 +403,7 @@ export function codeWorld({
       done: 1,
       step: { n: 2, title: 'Remote control' },
       label: 'Backend · Paused',
-      waiting: 'A required check never reported. I carry on once it does.',
+      waiting: 'This step didn’t pass review and checks after several tries.',
       thread: {
         kind: 'lead',
         title: `${ASSISTANT_NAME} - Remote control`,

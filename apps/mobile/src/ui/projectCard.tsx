@@ -33,12 +33,13 @@ export function ProjectPanel({ work }: { work: ProjectWork }) {
   const { rawLocale } = useI18n();
   const theme = useTheme();
   const openUrl = useOpenUrl();
-  const live = work.state === 'running';
-  const now = useClock(live);
+  // Only a builder or reviewer at work makes the card tick: not a step waiting for its repository, the day's limit or
+  // Beta.
+  const now = useClock(work.state === 'running' && work.live);
   const view = projectCard(work, now, rawLocale);
   const warn = view.tone === 'warn';
+  const live = view.tone === 'live';
   const thread = view.thread;
-  const since = live && work.thread ? Date.parse(work.thread.since) : Number.NaN;
   const dotColor = warn ? theme.status.waiting : live ? theme.status.working : theme.colors.mut;
   const labelColor = warn ? theme.colors.warnText : live ? theme.colors.brand : theme.colors.ink2;
   return (
@@ -114,9 +115,9 @@ export function ProjectPanel({ work }: { work: ProjectWork }) {
                 </Text>
               </View>
             ) : null}
-            {Number.isFinite(since) ? (
-              <Text size={11.5} mono color={theme.colors.mut}>
-                {handoffMinutes(since, now)}
+            {view.since !== null ? (
+              <Text size={11.5} mono color={theme.colors.mut} testID="project-clock">
+                {handoffMinutes(view.since, now)}
               </Text>
             ) : null}
           </View>

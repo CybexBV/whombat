@@ -371,6 +371,11 @@ export const ProjectWork = z.object({
   state: z.enum(['running', 'paused']),
   /** It waits for the person: Whombat paused it, or a step waits for their yes. */
   needsYou: z.boolean(),
+  /**
+   * Its builder or reviewer is at work on the step now: only then does the card's dot glow and its clock run. Not while
+   * the step waits for its repository, for today's limit or for Beta, nor once its thread ended.
+   */
+  live: z.boolean(),
   /** How many steps the roadmap has, and how many of them landed. */
   steps: Count,
   done: Count,
@@ -380,7 +385,7 @@ export const ProjectWork = z.object({
   label: z.string().max(160).nullable(),
   /** Why it is paused, in one short sentence; null while it runs or when nothing needs saying. */
   waiting: z.string().max(300).nullable(),
-  /** What its builder or reviewer does now, in a few words, and when Whombat last saw that. */
+  /** What its builder or reviewer does now, in a few words, and when Whombat last saw that; null while it isn't live. */
   activity: z.string().max(200).nullable(),
   activityAt: Timestamp.nullable(),
   /** The T3 Code thread at work on the step (or, paused, the last one that was); null before one started. */
