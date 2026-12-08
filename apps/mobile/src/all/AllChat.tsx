@@ -9,7 +9,7 @@
 import { chatWords, type InboxFilter, type InboxRow, inboxCounts, inboxFiltered } from '@whombat/client';
 import { burrowAccentOf } from '@whombat/core';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { FlatList, Platform, RefreshControl, View } from 'react-native';
+import { FlatList, Platform, View } from 'react-native';
 import { useNow } from '../data/BurrowProvider';
 import { type InboxActionId, inboxActions, inboxSwipe, parseInboxAction } from '../data/chatInbox';
 import type { NativeMenuSpec } from '../data/nativeMenu';
@@ -25,7 +25,7 @@ import { useTheme } from '../theme/theme';
 import { Screen } from '../ui/headers';
 import { hasNativeMenu, MenuSheet } from '../ui/nativeMenu';
 import { NEW_CHAT_BUTTON, NEW_CHAT_BUTTON_EDGE, NewChatButton } from '../ui/newChatButton';
-import { SkeletonRows } from '../ui/primitives';
+import { SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { closeSwipeRows } from '../ui/swipeRow';
 import { TabTop } from '../ui/topRow';
@@ -93,7 +93,6 @@ function AllChatScreen() {
   const { rawLocale } = useI18n();
   const chatWordsHere = chatWords(rawLocale);
   const { t: tMobile } = useMobileT();
-  const theme = useTheme();
   const navigation = useAppNavigation();
   const bottomRoom = useBottomRoom();
   const beside = useBeside();
@@ -230,15 +229,7 @@ function AllChatScreen() {
           onEndReached={() => {
             for (const l of lists) if (l.hasMore) l.loadMore();
           }}
-          refreshControl={
-            <RefreshControl
-              refreshing={pulling}
-              onRefresh={refresh}
-              colors={[theme.colors.ink]}
-              tintColor={theme.colors.mut}
-              progressBackgroundColor={theme.colors.sf}
-            />
-          }
+          refreshControl={<ThemedRefreshControl refreshing={pulling} onRefresh={refresh} />}
           ListEmptyComponent={<View style={{ flex: 1, justifyContent: 'center' }}>{empty}</View>}
         />
         <NewChatButton

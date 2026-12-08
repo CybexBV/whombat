@@ -54,7 +54,6 @@ import { Button } from '../ui/primitives';
 import { Sheet, SheetScrollView } from '../ui/sheet';
 import { switchColors } from '../ui/switchColors';
 import { Touchable } from '../ui/Touchable';
-import { hitSlopFor } from '../ui/touchTarget';
 import { EffortPill, FastRow, ModelRows } from './ChatRuntimeSheet';
 import { showFailure } from './feedback';
 
@@ -1141,7 +1140,7 @@ function Pill({
         accessibilityLabel={label}
         accessibilityState={{ selected: on }}
         // Up and down only: sideways it would reach into the next pill.
-        hitSlop={{ top: hitSlopFor(34).top, bottom: hitSlopFor(34).bottom }}
+        hitSlop={{ top: 5, bottom: 5 }}
         style={{
           minHeight: 34,
           justifyContent: 'center',

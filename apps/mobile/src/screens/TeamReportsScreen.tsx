@@ -18,7 +18,7 @@ import {
 import { teamReportErrorText, useTeamReports } from '@whombat/client/react';
 import type { TeamReportRow } from '@whombat/core';
 import { useState } from 'react';
-import { RefreshControl, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { useBurrowBase, useNow } from '../data/BurrowProvider';
 import { useI18n, useMobileT } from '../i18n';
 import { Card, Note } from '../managed/ui';
@@ -27,7 +27,7 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { BackBar, LargeTitle, Screen } from '../ui/headers';
 import { RowChevron } from '../ui/ListRow';
-import { Button, ErrorState, Loading, SectionLabel } from '../ui/primitives';
+import { Button, ErrorState, Loading, SectionLabel, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { Touchable } from '../ui/Touchable';
 import { KindTile } from './teamReportParts';
@@ -86,15 +86,12 @@ export function TeamReportsScreen({ navigation, route }: Props) {
       <ScrollView
         contentContainerStyle={{ paddingBottom: 40 + bottomRoom }}
         refreshControl={
-          <RefreshControl
+          <ThemedRefreshControl
             refreshing={pulling}
             onRefresh={() => {
               setPulling(true);
               void list.refetch().finally(() => setPulling(false));
             }}
-            colors={[theme.colors.ink]}
-            tintColor={theme.colors.mut}
-            progressBackgroundColor={theme.colors.sf}
           />
         }
       >

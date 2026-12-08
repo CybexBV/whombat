@@ -16,7 +16,7 @@ import {
   homeList,
 } from '@whombat/client/home-box';
 import { useHomeDevice, useHomeHistory } from '@whombat/client/home-box/react';
-import { RefreshControl, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { homeChartPlan, homeDeviceLines, homeFill } from '../../data/homeSection';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
 import { useI18n, useMobileT } from '../../i18n';
@@ -27,6 +27,7 @@ import { useTheme } from '../../theme/theme';
 import { BackBar, Screen } from '../../ui/headers';
 import { Cable, GitCompare, SlidersHorizontal } from '../../ui/icons';
 import { PlacesButton } from '../../ui/places';
+import { ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { HomePauseCard, HomeValueControlRow, useHomeControls } from './controls';
 import { HomeDayChart, HomeLegend, homeDayOf } from './HomeChart';
@@ -101,14 +102,12 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
         }}
         refreshControl={
           box ? (
-            <RefreshControl
+            <ThemedRefreshControl
               refreshing={device.isRefetching}
               onRefresh={() => {
                 void device.refetch();
                 void history.refetch();
               }}
-              colors={[theme.colors.ink]}
-              progressBackgroundColor={theme.colors.sf}
             />
           ) : undefined
         }

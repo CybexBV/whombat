@@ -10,7 +10,7 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { promptWords, settingsPrompts } from '@whombat/client';
 import { useMemo } from 'react';
-import { Alert, RefreshControl, ScrollView, View } from 'react-native';
+import { Alert, ScrollView, View } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { councilActionProblem } from '../data/council';
 import { canRestorePrompts, promptListLine } from '../data/prompts';
@@ -23,7 +23,7 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { haptic } from '../ui/haptics';
 import { BackBar, LargeTitle, Screen } from '../ui/headers';
-import { Button, ErrorState, Loading } from '../ui/primitives';
+import { Button, ErrorState, Loading, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'SettingsPrompts'>;
@@ -84,7 +84,7 @@ export function PromptsScreen({ navigation }: Props) {
       {back}
       <ScrollView
         contentContainerStyle={{ paddingBottom: 40 + bottomRoom }}
-        refreshControl={<RefreshControl refreshing={here.refreshing} onRefresh={here.refetch} />}
+        refreshControl={<ThemedRefreshControl refreshing={here.refreshing} onRefresh={here.refetch} />}
       >
         <LargeTitle title={promptWordsHere.title} />
         <View style={{ paddingHorizontal: 16, gap: 14, paddingTop: 8 }}>

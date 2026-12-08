@@ -9,7 +9,7 @@
 
 import { promptWords, settingsListWords, settingsPageWords } from '@whombat/client';
 import { type ReactNode, useEffect } from 'react';
-import { RefreshControl, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { useBurrow } from '../data/BurrowProvider';
 import { useIsOwner } from '../data/role';
 import { useAgentWords } from '../data/useAgent';
@@ -25,6 +25,7 @@ import { useTheme } from '../theme/theme';
 import { BackBar, Screen } from '../ui/headers';
 import { KeyboardAvoidingView } from '../ui/keyboard';
 import { PlaceCard } from '../ui/place';
+import { ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { ChatSettleSection } from './ChatSettleSection';
 import { LanguageSection } from './LanguageSection';
@@ -88,14 +89,7 @@ export function SettingsPage({
           keyboardShouldPersistTaps="handled"
           scrollEnabled={scrollEnabled}
           refreshControl={
-            onRefresh ? (
-              <RefreshControl
-                refreshing={refreshing}
-                onRefresh={onRefresh}
-                colors={[theme.colors.ink]}
-                progressBackgroundColor={theme.colors.sf}
-              />
-            ) : undefined
+            onRefresh ? <ThemedRefreshControl refreshing={refreshing} onRefresh={onRefresh} /> : undefined
           }
         >
           <View style={{ gap: 6 }}>

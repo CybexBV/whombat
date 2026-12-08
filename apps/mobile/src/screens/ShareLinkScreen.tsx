@@ -125,6 +125,7 @@ export function ShareLinkScreen({ route, navigation }: Props) {
                         onValueChange={setPictures}
                         accessibilityLabel={shareTextHere.pictures}
                         {...switchColors(theme, keepPictures)}
+                        style={{ minHeight: 44 }}
                       />
                     }
                   />

@@ -29,7 +29,7 @@ import { protectedPageWords } from '@whombat/core';
 import { EXPOSURE_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import type { NativeTheme as Theme } from '@whombat/tokens';
 import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
-import { RefreshControl, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { DustyMoment } from '../avatars/DustyMoment';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { listPlaceOfScreen, type PhonePlaceRow } from '../data/places';
@@ -51,7 +51,7 @@ import { Globe, Plus, ShieldCheck } from '../ui/icons';
 import { InlineRename } from '../ui/inlineRename';
 import { hasNativeMenu, MenuSheet, NativeMenu } from '../ui/nativeMenu';
 import { PlacesButton, SHELL_TARGET } from '../ui/places';
-import { Button, SkeletonRows } from '../ui/primitives';
+import { Button, SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { StatusMark } from '../ui/statusMark';
 import { Touchable } from '../ui/Touchable';
@@ -165,7 +165,7 @@ export function PlaceScreen({ navigation, route }: Props) {
       <ScrollView
         contentContainerStyle={{ paddingBottom: bottomRoom + 16 }}
         refreshControl={
-          <RefreshControl
+          <ThemedRefreshControl
             refreshing={refreshing}
             onRefresh={() => {
               setRefreshing(true);

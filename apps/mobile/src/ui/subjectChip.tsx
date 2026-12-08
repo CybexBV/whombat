@@ -56,6 +56,7 @@ export function SubjectChip({ subject, style }: { subject: ChatSubject; style?: 
           alignSelf: 'flex-start',
           gap: 6,
           maxWidth: '100%',
+          minHeight: 22,
           paddingHorizontal: 8,
           paddingVertical: 2,
           borderRadius: 999,

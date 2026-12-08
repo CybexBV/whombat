@@ -6,12 +6,12 @@
  */
 
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { RefreshControl, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { useI18n, useMobileT } from '../i18n';
 import { backWordUnder } from '../navigation/backWord';
 import type { RootStackParamList } from '../navigation/routes';
-import { useTheme } from '../theme/theme';
 import { BackBar, LargeTitle, Screen } from '../ui/headers';
+import { ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { DeploysPanel, useDeploys } from './DeploysPanel';
 
@@ -21,7 +21,6 @@ export function DeploysScreen({ route, navigation }: Props) {
   const { t: tMobile } = useMobileT();
   const { rawLocale } = useI18n();
   const bottomRoom = useBottomRoom();
-  const theme = useTheme();
   const back = route.params?.back ?? backWordUnder(navigation.getState(), route.key, rawLocale);
   const deploys = useDeploys();
   const goBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Tabs'));
@@ -34,13 +33,7 @@ export function DeploysScreen({ route, navigation }: Props) {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 20 + bottomRoom }}
         refreshControl={
-          <RefreshControl
-            refreshing={deploys.environments.isRefetching}
-            onRefresh={deploys.refetch}
-            colors={[theme.colors.ink]}
-            tintColor={theme.colors.mut}
-            progressBackgroundColor={theme.colors.sf}
-          />
+          <ThemedRefreshControl refreshing={deploys.environments.isRefetching} onRefresh={deploys.refetch} />
         }
       >
         <LargeTitle title={tMobile('screens.deploys')} />

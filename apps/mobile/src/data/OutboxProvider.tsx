@@ -34,6 +34,7 @@ import {
 import { AppState } from 'react-native';
 import { useI18n } from '../i18n';
 import { createDraftStore, type DraftStore, draftKey } from './drafts';
+import { watchUnsent } from './leaveUnsent';
 import {
   createOutbox,
   type Outbox,
@@ -175,6 +176,11 @@ export function OutboxProvider({
     void outbox.load();
     return () => outbox.dispose();
   }, [outbox]);
+  // A switch to another Whombat drops this outbox: what still waits in it is asked about first (`leaveUnsent.ts`).
+  useEffect(
+    () => watchUnsent({ count: () => outbox.items().length, locale: () => latest.current.locale }),
+    [outbox],
+  );
   useEffect(
     () =>
       onQueryCacheUpdated(

@@ -2,11 +2,12 @@
  * Listen's player on the phone (desk-display-android.md AP-3426): `useVoicePlayer()` gives the `play` that
  * `useDeskListen` takes and the element to render where the voices are — while a sample plays, a 1dp WebView nobody
  * sees and TalkBack skips, playing the page of `data/voicePlayer.ts`. Removing the WebView stops the sound (another
- * voice, pressing Listen again, leaving the page). A sample that doesn't start within 10 s, or that the WebView
- * can't play, is an error (“The voice couldn’t play. Try again.”).
+ * voice, pressing Listen again, leaving the page), and settles the sample's promise and its timer. A sample that doesn't
+ * start within 10 s, that the WebView can't play, or whose WebView the system ended, is an error (“The voice couldn’t
+ * play. Try again.”).
  */
 import { base64 } from '@whombat/client';
-import { type ReactNode, useCallback, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import {
@@ -26,14 +27,19 @@ export interface VoicePlayer {
 }
 
 export function useVoicePlayer(): VoicePlayer {
-  const [page, setPage] = useState<{ key: number; html: string } | null>(null);
+  // The page's source is made once per sample: a new object on every render would load the WebView again.
+  const [page, setPage] = useState<{ key: number; source: { html: string } } | null>(null);
   const turn = useRef(0);
   const current = useRef<{ key: number; on: (event: VoicePlayerEvent) => void } | null>(null);
+  // Stops the sample playing now (settling its promise): a new sample, or leaving the page, ends it with its timer.
+  const stopCurrent = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopCurrent.current?.(), []);
 
   const play = useCallback(
     (wav: Uint8Array, signal: AbortSignal) =>
       new Promise<void>((resolve, reject) => {
         if (signal.aborted) return resolve();
+        stopCurrent.current?.();
         turn.current += 1;
         const key = turn.current;
         let settled = false;
@@ -43,6 +49,7 @@ export function useVoicePlayer(): VoicePlayer {
           settled = true;
           clearTimeout(timer);
           signal.removeEventListener('abort', stop);
+          if (stopCurrent.current === stop) stopCurrent.current = null;
           if (current.current?.key === key) {
             current.current = null;
             setPage(null);
@@ -51,6 +58,7 @@ export function useVoicePlayer(): VoicePlayer {
           else resolve();
         };
         const stop = () => finish();
+        stopCurrent.current = stop;
         signal.addEventListener('abort', stop, { once: true });
         timer = setTimeout(() => finish(new Error('The sample didn’t start.')), VOICE_PLAYER_START_MS);
         current.current = {
@@ -64,7 +72,7 @@ export function useVoicePlayer(): VoicePlayer {
           },
         };
         try {
-          setPage({ key, html: voicePlayerHtml(base64(wav)) });
+          setPage({ key, source: { html: voicePlayerHtml(base64(wav)) } });
         } catch (error) {
           finish(error as Error);
         }
@@ -72,6 +80,10 @@ export function useVoicePlayer(): VoicePlayer {
     [],
   );
 
+  const shown = page?.key;
+  const failed = () => {
+    if (shown !== undefined && current.current?.key === shown) current.current.on('error');
+  };
   const element = page ? (
     <View
       pointerEvents="none"
@@ -82,14 +94,15 @@ export function useVoicePlayer(): VoicePlayer {
       <WebView
         key={page.key}
         {...VOICE_PLAYER_WEBVIEW_PROPS}
-        source={{ html: page.html }}
+        source={page.source}
         onMessage={(e) => {
           const event = voicePlayerEvent(e.nativeEvent.data);
           if (event && current.current?.key === page.key) current.current.on(event);
         }}
-        onError={() => {
-          if (current.current?.key === page.key) current.current.on('error');
-        }}
+        onError={failed}
+        // The system ended the WebView's process (memory, a crash): the sample can't play any more.
+        onRenderProcessGone={failed}
+        onContentProcessDidTerminate={failed}
         style={{ width: 1, height: 1, backgroundColor: 'transparent' }}
       />
     </View>

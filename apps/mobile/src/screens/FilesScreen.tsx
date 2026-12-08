@@ -14,7 +14,7 @@ import { useFinanceArchive } from '@whombat/client/finance/react';
 import { useFinanceStatus } from '@whombat/client/finance/status';
 import { useConversation, useFilesSummary } from '@whombat/client/react';
 import { useMemo } from 'react';
-import { RefreshControl, ScrollView } from 'react-native';
+import { ScrollView } from 'react-native';
 import { useBurrow, useViewContext } from '../data/BurrowProvider';
 import { filesListRow, filesRowFor } from '../data/files';
 import { filesCopy } from '../data/filesCopy';
@@ -23,11 +23,11 @@ import { useAgentWords } from '../data/useAgent';
 import { useFilesSpace } from '../data/useFiles';
 import { useI18n, useMobileT } from '../i18n';
 import type { RootStackParamList } from '../navigation/routes';
-import { useTheme } from '../theme/theme';
 import { BackBar, Screen } from '../ui/headers';
 import { Folder, ReceiptEuro } from '../ui/icons';
 import { PLACE_SIDE, PlaceCard, PlaceRow, PlaceState, PlaceTitle } from '../ui/place';
 import { PlacesButton } from '../ui/places';
+import { ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { FilesConversationMark } from './FilesParts';
 
@@ -73,7 +73,6 @@ export function FilesScreen({ navigation, route }: Props) {
 
   const { t: tMobile } = useMobileT();
   const bottomRoom = useBottomRoom();
-  const theme = useTheme();
   const { slug, bootstrap } = useBurrow();
   const on = useFilesSpace();
   const words = useAgentWords();
@@ -99,14 +98,12 @@ export function FilesScreen({ navigation, route }: Props) {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingHorizontal: PLACE_SIDE, paddingBottom: 28 + bottomRoom, gap: 18 }}
         refreshControl={
-          <RefreshControl
+          <ThemedRefreshControl
             refreshing={summary.isRefetching}
             onRefresh={() => {
               void summary.refetch();
               if (financeOn) void archive.refetch();
             }}
-            colors={[theme.colors.ink]}
-            progressBackgroundColor={theme.colors.sf}
           />
         }
       >

@@ -32,6 +32,20 @@ export function showHeldBack(text: { title: string; body: string }): void {
   Alert.alert(text.title, text.body);
 }
 
+/**
+ * A change that didn't go through: one held back (a key it needs, a person's OK first) says why in its own alert, any
+ * other outcome or error is a failure with `text`.
+ */
+export function showNotThrough(
+  result: CommitResult<unknown> | null,
+  text: string,
+  locale?: string | null,
+): void {
+  const held = result ? outcomeText(result, locale) : null;
+  if (held) showHeldBack(held);
+  else showFailure(text, locale);
+}
+
 /** A look's step that didn't go through: a refusal or a failure in an alert; one no longer needed is a quiet note. */
 export function showLookFix(outcome: LookFixOutcome, text: string, locale?: string | null): void {
   if (outcome === 'gone') showNotice(text);

@@ -13,7 +13,7 @@ import { queryKeys } from '@whombat/client/query';
 import { useApiMutation, usePullRequest, useSubscription } from '@whombat/client/react';
 import { api, mergeToast, topics } from '@whombat/core';
 import { useState } from 'react';
-import { Alert, RefreshControl, ScrollView, View } from 'react-native';
+import { Alert, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PrincipalAvatar } from '../avatars/Avatars';
 import { useBurrow } from '../data/BurrowProvider';
@@ -27,7 +27,15 @@ import { useTheme } from '../theme/theme';
 import { BackBar, Screen } from '../ui/headers';
 import { bottomPadding } from '../ui/insets';
 import { ListRow } from '../ui/ListRow';
-import { Button, ErrorState, QuietText, Section, SkeletonRows, toneColor } from '../ui/primitives';
+import {
+  Button,
+  ErrorState,
+  QuietText,
+  Section,
+  SkeletonRows,
+  ThemedRefreshControl,
+  toneColor,
+} from '../ui/primitives';
 import { StatusPill } from '../ui/StatusPill';
 import { showNotice } from './feedback';
 
@@ -133,12 +141,7 @@ export function PullRequestScreen({ route, navigation }: Props) {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ gap: 18, paddingTop: 4, paddingBottom: 20 }}
         refreshControl={
-          <RefreshControl
-            refreshing={query.isRefetching}
-            onRefresh={() => void query.refetch()}
-            colors={[theme.colors.ink]}
-            progressBackgroundColor={theme.colors.sf}
-          />
+          <ThemedRefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />
         }
       >
         <View style={{ gap: 8, paddingHorizontal: 22 }}>

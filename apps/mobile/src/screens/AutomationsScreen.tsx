@@ -13,7 +13,7 @@ import { automationListRows, automationOverview, problemText, scheduleText } fro
 import { useAgentSchedules, useAutomations } from '@whombat/client/react';
 import { formatClock, formatDate } from '@whombat/core';
 import { type ReactNode, useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { DustyMoment } from '../avatars/DustyMoment';
 import { automationListText, onlyTellsYouRows } from '../data/automations';
 import { useBurrowBase, useViewContext } from '../data/BurrowProvider';
@@ -28,7 +28,7 @@ import { sendLook } from '../ui/chat';
 import { CardLine } from '../ui/facts';
 import { Screen } from '../ui/headers';
 import { ArrowUp, ChevronDown, ChevronRight, Mic, Paperclip } from '../ui/icons';
-import { Button, ErrorState, SkeletonRows } from '../ui/primitives';
+import { Button, ErrorState, SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { Touchable } from '../ui/Touchable';
 import { TabTop } from '../ui/topRow';
@@ -105,14 +105,12 @@ export function AutomationsScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 16 + bottomRoom }}
         refreshControl={
-          <RefreshControl
+          <ThemedRefreshControl
             refreshing={list.isRefetching}
             onRefresh={() => {
               void list.refetch();
               void schedules.refetch();
             }}
-            colors={[theme.colors.ink]}
-            progressBackgroundColor={theme.colors.sf}
           />
         }
       >

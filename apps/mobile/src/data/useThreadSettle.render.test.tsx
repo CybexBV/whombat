@@ -5,7 +5,7 @@ import { api, type ChatThreadsResponse, type ThreadSettle } from '@whombat/core'
 import { at, msg_dm_dusty_mara_0912, SEED_NOW } from '@whombat/fixtures';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import { useLayoutEffect } from 'react';
-import { Pressable } from 'react-native';
+import { Alert, Pressable } from 'react-native';
 import { act } from 'react-test-renderer';
 import { expect, it, vi } from 'vitest';
 import { deferred } from '../test/deferred';
@@ -43,10 +43,12 @@ it.each([
   const undoReceipt = deferred<Response>();
   const undoComplete = deferred<void>();
   let cache!: QueryClient;
-  const stop = toasts.subscribe(() => {
-    if (refused && toasts.get()?.text.includes('Still working')) complete.resolve();
-    if (undo && toasts.get()?.text.includes('Undo refused')) undoComplete.resolve();
+  // A refusal is an alert the person taps away (never a toast that goes by itself).
+  const alert = vi.spyOn(Alert, 'alert').mockImplementation((_title, body) => {
+    if (refused && body?.includes('Still working')) complete.resolve();
+    if (undo && body?.includes('Undo refused')) undoComplete.resolve();
   });
+  const stop = () => alert.mockRestore();
   function Settle() {
     const qc = useQueryClient();
     const settle = useSettleThread();

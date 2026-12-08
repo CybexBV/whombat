@@ -6,14 +6,14 @@
 
 import type { AgentProfile } from '@whombat/core';
 import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, RefreshControl, ScrollView, View } from 'react-native';
+import { Alert, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { mobileTranslator, useI18n, useMobileT } from '../../i18n';
 import { useAppNavigation } from '../../navigation/hooks';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { bottomPadding } from '../../ui/insets';
-import { Button } from '../../ui/primitives';
+import { Button, ThemedRefreshControl } from '../../ui/primitives';
 
 /** Leaving a part with unsaved changes (the web's save bar). */
 export function leaveText(locale?: string | null) {
@@ -94,7 +94,6 @@ export function PartScroll({
   onRefresh: () => void;
   scrollRef?: Ref<ScrollView>;
 }) {
-  const theme = useTheme();
   return (
     <ScrollView
       ref={scrollRef}
@@ -102,14 +101,7 @@ export function PartScroll({
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ paddingTop: 14, paddingBottom: 28 }}
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={onRefresh}
-          colors={[theme.colors.ink]}
-          progressBackgroundColor={theme.colors.sf}
-        />
-      }
+      refreshControl={<ThemedRefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
     >
       {children}
     </ScrollView>

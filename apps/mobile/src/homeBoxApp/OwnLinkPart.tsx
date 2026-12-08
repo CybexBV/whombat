@@ -79,6 +79,7 @@ export function OwnLinkPart({ here, first = false }: { here: HomeBoxHere; first?
           accessibilityLabel={view.label}
           accessibilityRole="switch"
           {...switchColors(theme, on)}
+          style={{ minHeight: 44 }}
         />
       </View>
       <ErrorLine text={problem} />

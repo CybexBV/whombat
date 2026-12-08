@@ -107,6 +107,7 @@ import { appUrl, type IncomingLink } from './incoming';
 import type { KitPrinter } from './KitWays';
 import { PhoneProgressScreen } from './PhoneSignInScreens';
 import { PASSKEY_NUDGE, PASSKEYS } from './passkeyEnv';
+import { wipeForAnotherAccount } from './phoneParts';
 import { accountPasskeyNext, type OpenPersonalEnroll, phonePasskeySignIn } from './phonePasskeySignIn';
 import {
   type HandoffDeps,
@@ -422,6 +423,8 @@ export function ManagedApp() {
       const nextAccountId = cloud.account.accountId;
       if (prevAccountId.current && prevAccountId.current !== nextAccountId) {
         void clearCloudStatusWidget(WhombatLive);
+        // Another account took this phone without a sign-out first: the last one's Whombats leave nothing behind.
+        void wipeForAnotherAccount();
       }
       prevAccountId.current = nextAccountId;
       void start.kept.set(cloud);

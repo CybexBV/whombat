@@ -25,7 +25,7 @@ import {
   restoreTestWhen,
 } from '@whombat/core';
 import { useState } from 'react';
-import { RefreshControl, ScrollView, Switch, View } from 'react-native';
+import { ScrollView, Switch, View } from 'react-native';
 import { useBurrowBase, useNow } from '../data/BurrowProvider';
 import { startedChatRoute } from '../data/chatRoom';
 import { useAgentWords } from '../data/useAgent';
@@ -39,7 +39,7 @@ import { useTheme } from '../theme/theme';
 import { BackBar, LargeTitle, Screen } from '../ui/headers';
 import { Box, Database, House, Monitor, Server } from '../ui/icons';
 import { RowChevron } from '../ui/ListRow';
-import { Button, ErrorState, SkeletonRows } from '../ui/primitives';
+import { Button, ErrorState, SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { switchColors } from '../ui/switchColors';
 import { Touchable } from '../ui/Touchable';
@@ -93,15 +93,12 @@ export function ProtectedScreen({ navigation, route }: Props) {
       <ScrollView
         contentContainerStyle={{ paddingBottom: 40 + bottomRoom }}
         refreshControl={
-          <RefreshControl
+          <ThemedRefreshControl
             refreshing={pulling}
             onRefresh={() => {
               setPulling(true);
               void view.refetch().finally(() => setPulling(false));
             }}
-            colors={[theme.colors.ink]}
-            tintColor={theme.colors.mut}
-            progressBackgroundColor={theme.colors.sf}
           />
         }
       >

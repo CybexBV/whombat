@@ -20,7 +20,7 @@ import { useHomeOverview } from '@whombat/client/home-box/react';
 import { homeBoxAppWords } from '@whombat/client/home-box-app';
 import { QUERY_ROOT } from '@whombat/client/query';
 import { useEffect, useRef, useState } from 'react';
-import { type LayoutChangeEvent, RefreshControl, ScrollView, View } from 'react-native';
+import { type LayoutChangeEvent, ScrollView, View } from 'react-native';
 import { homeTabOf } from '../../data/homeSection';
 import { HomeConnectionLine } from '../../homeBoxApp/ConnectionLine';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
@@ -32,6 +32,7 @@ import { useTheme } from '../../theme/theme';
 import { BackBar, Screen } from '../../ui/headers';
 import { Settings as SettingsIcon } from '../../ui/icons';
 import { PlacesButton } from '../../ui/places';
+import { ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
 import { AutomationsTab } from './AutomationsTab';
@@ -60,7 +61,6 @@ export function HomeScreen({ navigation, route }: Props) {
   const { rawLocale } = useI18n();
   const w = homeBoxWords(rawLocale);
   const { t } = useMobileT();
-  const theme = useTheme();
   const bottomRoom = useBottomRoom();
   const qc = useQueryClient();
   const o = useHomeOptions();
@@ -129,14 +129,7 @@ export function HomeScreen({ navigation, route }: Props) {
           gap: 14,
         }}
         refreshControl={
-          box ? (
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={() => void refresh()}
-              colors={[theme.colors.ink]}
-              progressBackgroundColor={theme.colors.sf}
-            />
-          ) : undefined
+          box ? <ThemedRefreshControl refreshing={refreshing} onRefresh={() => void refresh()} /> : undefined
         }
       >
         <View>

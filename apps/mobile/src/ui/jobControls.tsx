@@ -17,10 +17,12 @@ import { Platform, TextInput, View } from 'react-native';
 import { showToast } from '../data/toast';
 import { useI18n } from '../i18n';
 import { useOpenUrl } from '../navigation/hooks';
+import { showFailure, showNotThrough } from '../screens/feedback';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Check, ExternalLink, FileText, Pencil, Play, SquareTerminal, Trash, X } from './icons';
 import { Touchable } from './Touchable';
+import { hitSlopFor } from './touchTarget';
 
 /** iOS's 44pt, Android's 48dp. */
 export const JOB_TARGET = Platform.OS === 'android' ? 48 : 44;
@@ -133,6 +135,7 @@ export function HelpersPart({ helpers }: { helpers: JobHelpersView }) {
                 feedback="fade"
                 accessibilityRole="link"
                 accessibilityLabel={h.title}
+                hitSlop={hitSlopFor(32)}
                 style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}
               >
                 <ExternalLink size={13} color={theme.colors.mut} />
@@ -167,9 +170,10 @@ export function PlanWaitPart({
         text: jobWordsHere.planWait.approveText,
         mode: 'steer',
       });
-      showToast(r.status === 'ok' ? jobWordsHere.planWait.approved : jobWordsHere.message.failed);
+      if (r.status === 'ok') showToast(jobWordsHere.planWait.approved);
+      else showNotThrough(r, jobWordsHere.message.failed, rawLocale);
     } catch {
-      showToast(jobWordsHere.message.failed);
+      showFailure(jobWordsHere.message.failed, rawLocale);
     }
   };
   return (
@@ -260,9 +264,9 @@ export function QuestionPart({
             ? jobWordsHere.question.answeredMany
             : jobWordsHere.question.answered(summaryLabel),
         );
-      } else showToast(jobWordsHere.question.failed);
+      } else showNotThrough(r, jobWordsHere.question.failed, rawLocale);
     } catch {
-      showToast(jobWordsHere.question.failed);
+      showFailure(jobWordsHere.question.failed, rawLocale);
     }
   };
 
@@ -472,9 +476,9 @@ export function QueuePart({
               ? jobWordsHere.queue.edited
               : jobWordsHere.queue.cancelled,
         );
-      } else showToast(jobWordsHere.queue.failed);
+      } else showNotThrough(r, jobWordsHere.queue.failed, rawLocale);
     } catch {
-      showToast(jobWordsHere.queue.failed);
+      showFailure(jobWordsHere.queue.failed, rawLocale);
     }
   };
 
@@ -550,7 +554,7 @@ export function QueuePart({
                   feedback="wash"
                   accessibilityRole="button"
                   style={{
-                    minHeight: 36,
+                    minHeight: JOB_TARGET,
                     paddingHorizontal: 10,
                     justifyContent: 'center',
                     borderRadius: 8,
@@ -572,7 +576,12 @@ export function QueuePart({
                   feedback="fade"
                   accessibilityRole="button"
                   accessibilityLabel={jobWordsHere.queue.edit}
-                  style={{ minWidth: 36, minHeight: 36, alignItems: 'center', justifyContent: 'center' }}
+                  style={{
+                    minWidth: JOB_TARGET,
+                    minHeight: JOB_TARGET,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
                 >
                   <Pencil size={14} color={theme.colors.mut} />
                 </Touchable>
@@ -582,7 +591,12 @@ export function QueuePart({
                   feedback="fade"
                   accessibilityRole="button"
                   accessibilityLabel={jobWordsHere.queue.cancel}
-                  style={{ minWidth: 36, minHeight: 36, alignItems: 'center', justifyContent: 'center' }}
+                  style={{
+                    minWidth: JOB_TARGET,
+                    minHeight: JOB_TARGET,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
                 >
                   <Trash size={14} color={theme.colors.mut} />
                 </Touchable>
@@ -696,7 +710,7 @@ export function MessageField({
     try {
       const r = await send.mutateAsync({ handoffId, text: t, mode });
       if (r.status !== 'ok') {
-        showToast(jobWordsHere.message.failed);
+        showNotThrough(r, jobWordsHere.message.failed, rawLocale);
         return;
       }
       showToast(
@@ -709,7 +723,7 @@ export function MessageField({
       setText('');
       onClose();
     } catch {
-      showToast(jobWordsHere.message.failed);
+      showFailure(jobWordsHere.message.failed, rawLocale);
     }
   };
   const hint =

@@ -27,7 +27,7 @@ import { type ApprovalLastingWords, type CommandScope, formatClock } from '@whom
 import { approvalCardWords } from '@whombat/core/approvals';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
-import { Alert, RefreshControl, ScrollView, View } from 'react-native';
+import { Alert, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AutomationAvatar } from '../avatars/Avatars';
 import { DustyCard } from '../avatars/DustyCard';
@@ -47,7 +47,7 @@ import { haptic } from '../ui/haptics';
 import { BackBar, Screen } from '../ui/headers';
 import { bottomPadding } from '../ui/insets';
 import { useLargeText } from '../ui/largeText';
-import { Button, Skeleton, SkeletonRows, toneColor } from '../ui/primitives';
+import { Button, Skeleton, SkeletonRows, ThemedRefreshControl, toneColor } from '../ui/primitives';
 import { ReadNotice, ReadState, readErrorText, TARGET } from '../ui/readState';
 import { Touchable } from '../ui/Touchable';
 import { showNotice, useDecisionFeedback } from './feedback';
@@ -217,12 +217,7 @@ export function ApprovalScreen({ route, navigation }: Props) {
         accessibilityLabel={approvalCopy.contentLabel}
         showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl
-            refreshing={query.isRefetching}
-            onRefresh={() => void query.refetch()}
-            colors={[theme.colors.ink]}
-            progressBackgroundColor={theme.colors.sf}
-          />
+          <ThemedRefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />
         }
         contentContainerStyle={{
           gap: 22,

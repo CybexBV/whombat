@@ -29,7 +29,7 @@ import { useConversation, useFileRemove, useFilesList, useFileUpdate } from '@wh
 import { type Attachment, type FileEntry, filesFolderKey, isPageSet } from '@whombat/core';
 import * as DocumentPicker from 'expo-document-picker';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, BackHandler, RefreshControl, ScrollView, View } from 'react-native';
+import { ActivityIndicator, Alert, BackHandler, ScrollView, View } from 'react-native';
 import { PrincipalAvatar } from '../avatars/Avatars';
 import { fromDocumentAsset, type PickedFile } from '../data/attachments';
 import { useBurrow, useBurrowBase, useViewContext } from '../data/BurrowProvider';
@@ -64,7 +64,14 @@ import { EllipsisVertical, X } from '../ui/icons';
 import { ListRow, RowChevron } from '../ui/ListRow';
 import { hasNativeMenu, NativeMenu } from '../ui/nativeMenu';
 import { PageSetViewer } from '../ui/pageSetViewer';
-import { Button, CardNote, ErrorState, QuietText, SkeletonRows } from '../ui/primitives';
+import {
+  Button,
+  CardNote,
+  ErrorState,
+  QuietText,
+  SkeletonRows,
+  ThemedRefreshControl,
+} from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { Touchable } from '../ui/Touchable';
 import { FileActionSheet, MoveFileSheet, NewFolderSheet, RenameFileSheet } from './FileSheets';
@@ -322,7 +329,6 @@ export function ConversationFilesScreen({ route, navigation }: Props) {
 
   const { t: tMobile } = useMobileT();
   const bottomRoom = useBottomRoom();
-  const theme = useTheme();
   const { slug, bootstrap } = useBurrow();
   const on = useFilesSpace();
   const access = useFileAccess();
@@ -493,12 +499,7 @@ export function ConversationFilesScreen({ route, navigation }: Props) {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingBottom: 28 + bottomRoom }}
         refreshControl={
-          <RefreshControl
-            refreshing={list.isRefetching}
-            onRefresh={() => void list.refetch()}
-            colors={[theme.colors.ink]}
-            progressBackgroundColor={theme.colors.sf}
-          />
+          <ThemedRefreshControl refreshing={list.isRefetching} onRefresh={() => void list.refetch()} />
         }
       >
         <FilesTitle

@@ -11,7 +11,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useAuditLogInfinite } from '@whombat/client/react';
 import { type AuditEvent, type AuditTone, auditSubtitle, groupAuditByDay } from '@whombat/core';
 import { useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { PrincipalAvatar } from '../avatars/Avatars';
 import {
   type AuditFilters,
@@ -33,7 +33,16 @@ import type { RootStackParamList } from '../navigation/routes';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { BackBar, Screen } from '../ui/headers';
-import { Button, Chip, ErrorState, QuietText, SectionLabel, SkeletonRows, toneColor } from '../ui/primitives';
+import {
+  Button,
+  Chip,
+  ErrorState,
+  QuietText,
+  SectionLabel,
+  SkeletonRows,
+  ThemedRefreshControl,
+  toneColor,
+} from '../ui/primitives';
 import { Segmented } from '../ui/Segmented';
 import { useBottomRoom } from '../ui/screenBottom';
 import { Touchable } from '../ui/Touchable';
@@ -166,11 +175,9 @@ export function AuditLogScreen({ route, navigation }: Props) {
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingBottom: 28 + bottomRoom }}
         refreshControl={
-          <RefreshControl
+          <ThemedRefreshControl
             refreshing={query.isRefetching && !query.isFetchingNextPage}
             onRefresh={() => void query.refetch()}
-            colors={[theme.colors.ink]}
-            progressBackgroundColor={theme.colors.sf}
           />
         }
       >

@@ -14,7 +14,7 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { FoundRow } from '@whombat/client/connections';
 import { useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, TextInput, View } from 'react-native';
+import { ScrollView, TextInput, View } from 'react-native';
 import { useBurrow } from '../data/BurrowProvider';
 import {
   type AddCategory,
@@ -38,7 +38,7 @@ import { ConnectionLogo } from '../ui/ConnectionLogo';
 import { BackBar, Screen } from '../ui/headers';
 import { Search, X } from '../ui/icons';
 import { ListRow, RowChevron } from '../ui/ListRow';
-import { CardNote, Chip, Section, SkeletonRows } from '../ui/primitives';
+import { CardNote, Chip, Section, SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
 import { StatusPill } from '../ui/StatusPill';
 import { useBottomRoom } from '../ui/screenBottom';
 import { Touchable } from '../ui/Touchable';
@@ -114,14 +114,7 @@ export function AddConnectionScreen({ navigation, route }: Props) {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingBottom: 28 + bottomRoom }}
-        refreshControl={
-          <RefreshControl
-            refreshing={catalog.isRefetching}
-            onRefresh={refetch}
-            colors={[theme.colors.ink]}
-            progressBackgroundColor={theme.colors.sf}
-          />
-        }
+        refreshControl={<ThemedRefreshControl refreshing={catalog.isRefetching} onRefresh={refetch} />}
       >
         <View style={{ paddingHorizontal: 22, paddingBottom: 12 }}>
           <Text size={25} weight={700} lh={1.15} tracking={-0.02} accessibilityRole="header">

@@ -41,9 +41,9 @@ import {
   toggleWords,
   typeWords,
 } from '../data/jobResult';
-import { showToast } from '../data/toast';
 import { useI18n } from '../i18n';
 import { useOpenUrl } from '../navigation/hooks';
+import { showFailure, showNotThrough } from '../screens/feedback';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { CardDisclosure } from './cardFrame';
@@ -129,7 +129,7 @@ export const JobResultMessage = memo(function JobResultMessage({
     try {
       const r = await send.mutateAsync({ messageId, answers });
       if (r.status !== 'ok') {
-        showToast(jobResultWordsHere.left.failed);
+        showNotThrough(r, jobResultWordsHere.left.failed, rawLocale);
         return;
       }
       // The answer is the message as it is now; the `message.updated` frame follows, but the thread shows it at once.
@@ -140,7 +140,7 @@ export const JobResultMessage = memo(function JobResultMessage({
         jobResultWordsHere.left.sent(answers.length, '').replace(/ · $/, ''),
       );
     } catch {
-      showToast(jobResultWordsHere.left.failed);
+      showFailure(jobResultWordsHere.left.failed, rawLocale);
     }
   };
 

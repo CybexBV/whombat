@@ -114,10 +114,10 @@ export function phoneClient(build: string) {
  * given. A native app has no web origin, and the relay (and the box's direct listener) treat a missing Origin as a
  * native client (MA-05); an empty value is read as missing, so that is what the app sends (AP-28).
  */
-function relaySocket(url: string, protocol: string | string[]): RelaySocket {
+export function nativeSocket(url: string, protocol?: string | string[]): RelaySocket {
   const Ctor = WebSocket as unknown as new (
     url: string,
-    protocols: string | string[],
+    protocols: string | string[] | undefined,
     options: { headers: Record<string, string> },
   ) => RelaySocket;
   return new Ctor(url, protocol, { headers: { origin: '' } });
@@ -159,7 +159,7 @@ export function createMobileEnvironment(
         identity: async () => t.key.identity,
         appliance: { peerId: t.peerId },
         channel: t.channel,
-        socket: relaySocket,
+        socket: nativeSocket,
       });
       const { direct } = t;
       if (t.channel !== 'app' || (!direct && !t.own)) return relay;
@@ -187,7 +187,7 @@ function directConnector(
     secure,
     identity: async () => t.key.identity,
     appliance: { peerId: t.peerId },
-    socket: relaySocket,
+    socket: nativeSocket,
     staggerMs: MOBILE_DIRECT_STAGGER_MS,
     networkKey: netKey,
   });

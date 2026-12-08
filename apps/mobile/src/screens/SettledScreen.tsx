@@ -21,7 +21,7 @@ import {
 import { useChannels, useChannelThreads, useChatRooms, useChatThreads } from '@whombat/client/react';
 import type { ChatThread, ConversationLink } from '@whombat/core';
 import { useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { useBurrow, useNow } from '../data/BurrowProvider';
 import { chatCopy, phoneThreadRows } from '../data/chatRoom';
 import { copiedText, messageLinkPath } from '../data/messageActions';
@@ -40,7 +40,7 @@ import { copyToClipboard } from '../ui/clipboard';
 import { ChatHeader, Screen } from '../ui/headers';
 import { Ellipsis, Undo2 } from '../ui/icons';
 import { hasNativeMenu, MenuSheet, NativeMenu } from '../ui/nativeMenu';
-import { ErrorState, QuietText, SkeletonRows } from '../ui/primitives';
+import { ErrorState, QuietText, SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { closeSwipeRows, type SwipeAction, SwipeRow } from '../ui/swipeRow';
 import { Touchable } from '../ui/Touchable';
@@ -162,15 +162,7 @@ export function SettledScreen({ route, navigation }: Props) {
         onScrollBeginDrag={closeSwipeRows}
         contentContainerStyle={{ paddingTop: 2, paddingBottom: 24 + bottomRoom }}
         showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={false}
-            onRefresh={shelf.refetch}
-            colors={[theme.colors.ink]}
-            tintColor={theme.colors.mut}
-            progressBackgroundColor={theme.colors.sf}
-          />
-        }
+        refreshControl={<ThemedRefreshControl refreshing={false} onRefresh={shelf.refetch} />}
       >
         {shelf.isLoading ? (
           <View style={{ paddingHorizontal: 18, paddingTop: 14 }}>

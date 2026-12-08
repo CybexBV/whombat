@@ -51,6 +51,9 @@ export type SendOutcome =
   | { kind: 'failed'; error: string };
 
 /** After this many sends without an answer while online, it shows as not sent rather than trying for ever. */
+/** Where a Whombat's waiting messages are kept in its storage scope on the device. */
+export const OUTBOX_NAME = 'outbox';
+
 export const MAX_ATTEMPTS = 5;
 
 /** Errors that say nothing was refused: the message is tried again when the connection is back. */
@@ -247,7 +250,7 @@ export function createOutbox(input: {
   const save = (next: OutboxMessage[], started: number, attempts = 0) => {
     // Keep the request id of each send on disk so a restart can ask about the same send.
     const kept = next.map(toWaiting);
-    void (kept.length ? box.save(scope, 'outbox', kept) : box.remove(scope, 'outbox')).catch(() => {
+    void (kept.length ? box.save(scope, OUTBOX_NAME, kept) : box.remove(scope, OUTBOX_NAME)).catch(() => {
       if (started !== generation || items !== next) return;
       saveRetry = setTimeout(() => {
         saveRetry = null;
@@ -275,7 +278,7 @@ export function createOutbox(input: {
 
   const reconcile = (added: OutboxMessage[]) => {
     const removed = new Set(removedBeforeRestore);
-    return box.update<OutboxMessage[]>(scope, 'outbox', (saved) => {
+    return box.update<OutboxMessage[]>(scope, OUTBOX_NAME, (saved) => {
       // Include every startup addition. An earlier append may have failed while a later one got to disk.
       const pending = new Map(added.map((item) => [item.id, item]));
       const earlier: OutboxMessage[] = [];
@@ -338,7 +341,7 @@ export function createOutbox(input: {
         saved =
           added.length || removedBeforeRestore.size
             ? await reconcile(added)
-            : await box.load<OutboxMessage[]>(scope, 'outbox');
+            : await box.load<OutboxMessage[]>(scope, OUTBOX_NAME);
       } catch {
         // Storage can still contain messages or a deletion that didn't take. Retry before using the queue.
         if (started !== generation) return;

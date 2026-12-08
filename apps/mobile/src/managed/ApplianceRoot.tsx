@@ -36,7 +36,7 @@ import {
   readReach,
 } from '@whombat/client/managed';
 import { useOnePasskeySetup } from '@whombat/client/managed/react';
-import { applyLiveQueryDefaults, refetchOwedReads } from '@whombat/client/query';
+import { applyLiveQueryDefaults, parseKey, refetchOwedReads } from '@whombat/client/query';
 import { useMe, useSessionProtocol, useWhombat, WhombatClientProvider } from '@whombat/client/react';
 import {
   type ApplianceSession,
@@ -79,7 +79,6 @@ import { OutboxProvider, useOutboxWaiting } from '../data/OutboxProvider';
 import { createQueryPersister, QUERY_CACHE_NAME, type QueryPersister } from '../data/queryPersist';
 import { RoleContext, type RoleView } from '../data/role';
 import { deviceBox } from '../data/secureBoxNative';
-import { wipeShares } from '../data/shareInbox';
 import { SYNC_LOG_NAME, type SyncEntry, syncLog, watchReads } from '../data/syncLog';
 import { createNoteSender, noteLine } from '../errors/errorNotes';
 import { errorNotes, noteListenerError } from '../errors/nativeErrorNotes';
@@ -92,7 +91,6 @@ import { LiveActivityBridge } from '../live/LiveActivityBridge';
 import { StatusWidgetBridge } from '../live/StatusWidgetBridge';
 import { RootNavigator } from '../navigation/RootNavigator';
 import { prefetchNavigation } from '../navigation/useNavigationPersistence';
-import { phoneNotifications } from '../push/phoneNotifications';
 import { AccountThemeProvider } from '../settings/accountTheme';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -121,10 +119,12 @@ import { managedCopy } from './copy';
 import { type EndpointKey, type ManagedEnvironment, phoneClient, phoneLabel } from './env';
 import { expoFileApi } from './expoFiles';
 import { clearResourceFiles } from './files';
+import { phoneCache } from './leaving';
 import { type RoleGate, withMemberGate } from './memberGate';
 import { checkedNativeSha256 } from './nativeCrypto';
 import { MobilePurposePicker } from './PurposePicker';
 import { PASSKEY_NUDGE, PASSKEYS } from './passkeyEnv';
+import { phoneParts } from './phoneParts';
 import { clearBoxPush } from './push';
 import { readBackCopy } from './readBackCopy';
 import { GateScreen, IdentityStopScreen } from './screens';
@@ -140,6 +140,16 @@ import { usePersonalNudge } from './YourPasskey';
 import type { RefreshAddressResult } from './yourPasskey';
 
 const REAL_CLOCK = () => new Date();
+
+/** The burrows a Whombat's reads name: its live activities are the ones shown for these. */
+function burrowsIn(qc: QueryClient): ReadonlySet<string> {
+  const out = new Set<string>();
+  for (const query of qc.getQueryCache().getAll()) {
+    const burrow = parseKey(query.queryKey)?.params.burrow;
+    if (typeof burrow === 'string') out.add(burrow);
+  }
+  return out;
+}
 
 /** A live activity on screen is fed only through the connection (a managed Whombat sends no live pushes, NT-13). */
 const liveActivityShown = async () => (await WhombatLive.active()).length > 0;
@@ -227,21 +237,20 @@ function createSetup(input: {
   });
   applyLiveQueryDefaults(queryClient);
   const client = createClient({ session: raw });
-  // Everything cached from this appliance (AP-17): queries, decrypted files, shared copies, live notifications, and what
-  // is kept on the device (the last-seen burrow and the outbox, AP-717: every Whombat's, and their key).
+  const storageScope = storageScopeOf(input.orgId, input.appliance.device);
+  // Everything cached from this appliance (AP-17): queries, decrypted files, shared copies, live activities, and what is
+  // kept on the device (the last-seen burrow, drafts and the outbox, AP-717). Switching Whombats drops only this one's;
+  // sign-out, revocation and a permission change drop every Whombat's, their notifications and the key (`leaving.ts`).
+  // The phone's part comes first: it reads this Whombat's burrows from its reads before they are cleared.
   const guard = createScopeGuard([
+    phoneCache(phoneParts, { scope: storageScope, burrows: () => burrowsIn(queryClient) }),
     clearable(queryClient),
     { clear: () => clearResourceFiles(expoFileApi) },
     { clear: () => sharedFiles.clear() },
-    { clear: () => phoneNotifications.endAll() },
     { clear: () => WhombatLive.clearStatusWidget(input.appliance.device) },
-    { clear: () => deviceBox().wipe() },
-    // A share waiting to be sent, and its copies in the cache (MX-07).
-    { clear: () => wipeShares() },
     // This phone's sync log names conversations: it goes with the rest.
     { clear: () => syncLog.clear() },
   ]);
-  const storageScope = storageScopeOf(input.orgId, input.appliance.device);
   const initialLocale = readBoxLocale(secureStore, storageScope);
   const persister = createQueryPersister({
     initialLocale,
@@ -461,7 +470,10 @@ export function ApplianceRoot(props: ApplianceRootProps) {
       }
     });
     const offNet = NetInfo.addEventListener((n) => reach.net(n));
+    // Sign-out runs its tasks before this tree goes: what it leaves behind is then everything, not just this Whombat.
+    let signingOut = false;
     const offSignOut = callbacks.current.addSignOutTask(async () => {
+      signingOut = true;
       // A phone that joined without a cloud account handed its token to the box: the box forgets it (LNK-36).
       if (callbacks.current.community) return clearBoxPush(s.raw.state().status === 'open' ? s.raw : null);
       await clearPush(env.control, pushStore, s.raw.state().status === 'open' ? s.raw : null);
@@ -484,8 +496,9 @@ export function ApplianceRoot(props: ApplianceRootProps) {
       reach.dispose();
       offSignOut();
       s.raw.close();
-      // Leaving this appliance (switch, sign-out): nothing of it stays on the phone.
-      void s.guard.clearAll('signed_out');
+      // Leaving this appliance: nothing of it stays on the phone. Signing out takes every Whombat's with it; a switch
+      // (or forgetting this one) leaves the others' saved copies and notifications where they are.
+      void s.guard.clearAll(signingOut ? 'signed_out' : 'scope_changed');
       setSetup((c) => (c === s ? null : c));
     };
   }, [env, orgId, device, peerId, keyPair]);

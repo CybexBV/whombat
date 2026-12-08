@@ -190,7 +190,7 @@ function SettingRow({
             value={view.on}
             disabled={!view.allowed}
             {...switchColors(theme, view.on)}
-            style={{ opacity: view.allowed ? 1 : 0.45 }}
+            style={{ minHeight: 44, opacity: view.allowed ? 1 : 0.45 }}
           />
         </View>
       </Touchable>
