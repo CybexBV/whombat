@@ -8,7 +8,7 @@
  */
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { financeBankLines, financeProposals } from '../../db/schema/index';
+import { financeBankLines, financeBankRules, financeProposals } from '../../db/schema/index';
 import { IDS } from '../../seed/test-world';
 import { bankLinkWorld, camt, line } from '../../test/bank-link';
 import { useTestServer } from '../../test/harness';
@@ -144,6 +144,12 @@ describe('the owner’s rule on payments as they arrive', () => {
     const [before] = await linesOn(s.bankAccountId, '2026-11-21');
     expect(before?.status).toBe('new');
     await remember(before?.id as string);
+    // The link's lines carry the days this test reads on, the rule the real clock: put the rule between the two reads,
+    // or the later payment counts as from before the rule once the real time passes the second read.
+    await t.services.db
+      .update(financeBankRules)
+      .set({ madeAt: new Date('2026-11-30T10:00:00.000Z') })
+      .where(eq(financeBankRules.adminId, s.adminId));
 
     s.ponto.book(s.account.id, line('tx-after', '2026-12-01', '-42.00', party));
     s.account.balance = '916.00';
