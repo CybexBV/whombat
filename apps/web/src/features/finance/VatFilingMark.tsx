@@ -2,8 +2,9 @@
  * Reports → VAT return → *Mark as filed…*: the day it was filed, who filed it, 5g as filed and the boxes filled in by
  * hand (docs/architecture/finance.md, “VAT return: filed, settled, paid”). The form shows and files one reading of the
  * figures: when the books change while it is open, it says so and shows the new figures before the owner confirms
- * again. A bank account without statements up to the period's end is confirmed here as having had no movement, and a 5g
- * that differs from the books says what it puts on suspense for the accountant. A box at session minor 72.
+ * again. A bank account without statements up to the period's end is confirmed here as having had no movement, a 5g
+ * that differs from the books says what it puts on suspense for the accountant, and the owner ticks which earlier
+ * returns' corrections went into this one. A box at session minor 72.
  */
 import { useFinanceChange } from '@whombat/client/finance/react';
 import type { FinanceAdministration, FinanceVatFilingView, VatFiledBy, VatManualRubric } from '@whombat/core';
@@ -28,6 +29,14 @@ const fiveGText = (view: FinanceVatFilingView) =>
 export function suspenseFor(view: FinanceVatFilingView, typed: number): number | null {
   if (view.fiveGWhole === null || view.preview.kind === 'missing') return null;
   return (view.preview.kind === 'lines' ? view.preview.difference : 0) + (typed - view.fiveGWhole);
+}
+
+/** The earlier returns' corrections a return filed on `filedOn` may hold: those found by then. */
+export function correctionsBy(
+  eligible: NonNullable<FinanceVatFilingView['eligibleCorrections']>,
+  filedOn: string,
+): NonNullable<FinanceVatFilingView['eligibleCorrections']> {
+  return eligible.filter((c) => c.foundOn === null || c.foundOn <= filedOn);
 }
 
 export function MarkFiled({
@@ -57,15 +66,20 @@ export function MarkFiled({
   const [typedOwn, setTypedOwn] = useState(false);
   const [manual, setManual] = useState<Partial<Record<VatManualRubric, string>>>({});
   const [quiet, setQuiet] = useState<string[]>([]);
+  // The earlier returns' corrections the owner says went into this one: none until they tick them.
+  const [taken, setTaken] = useState<string[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
   const quietBlocks = shown.blocks.filter(quietBlock);
   const five = wholeEurosInput(fiveG, fmt.locale);
   const suspense = typeof five === 'number' ? suspenseFor(shown, five) : null;
+  // Only with a 5g, and only a correction found by the day it was filed, can be in this return.
+  const corrections = typeof five === 'number' ? correctionsBy(shown.eligibleCorrections ?? [], filedOn) : [];
 
   const showNew = () => {
     setShown(live);
     if (!typedOwn) setFiveG(fiveGText(live));
     setQuiet((ids) => ids.filter((id) => live.blocks.some((b) => quietBlock(b) && b.bankAccountId === id)));
+    setTaken((periods) => periods.filter((p) => live.eligibleCorrections?.some((c) => c.period === p)));
     setProblem(null);
   };
   const submit = (e: FormEvent) => {
@@ -92,6 +106,10 @@ export function MarkFiled({
           manual: figures as { rubric: VatManualRubric; amount: number }[],
           figuresKey: shown.figuresKey,
           ...(quiet.length > 0 ? { quietAccounts: quiet } : {}),
+          // Said whenever there were some to tick, also when none was: the box then takes in only those.
+          ...(corrections.length > 0
+            ? { includedCorrectionPeriods: taken.filter((p) => corrections.some((c) => c.period === p)) }
+            : {}),
         },
       },
       { onSuccess: onClose },
@@ -208,6 +226,30 @@ export function MarkFiled({
                 </label>
               ))}
               <div className={fin.hint}>{t('fin.vf.quietHint')}</div>
+            </fieldset>
+          ) : null}
+          {corrections.length > 0 ? (
+            <fieldset className={cx(fin.fld, fin.full, fin.plainSet)} data-vat-take-in="">
+              <legend className={fin.fldLabel}>{t('fin.vf.takeInTitle')}</legend>
+              {corrections.map((c) => (
+                <label key={c.period} className={fin.checkLine}>
+                  <input
+                    type="checkbox"
+                    data-vat-take-in-period={c.period}
+                    checked={taken.includes(c.period)}
+                    onChange={(e) =>
+                      setTaken((periods) =>
+                        e.target.checked ? [...periods, c.period] : periods.filter((p) => p !== c.period),
+                      )
+                    }
+                  />
+                  {t(c.vat > 0 ? 'fin.vf.takeInMore' : 'fin.vf.takeInLess', {
+                    period: fmt.period(c.period),
+                    amount: fmt.money(Math.abs(c.vat), admin.baseCurrency),
+                  })}
+                </label>
+              ))}
+              <div className={fin.hint}>{t('fin.vf.takeInHint')}</div>
             </fieldset>
           ) : null}
         </div>

@@ -26,6 +26,7 @@ import { catalogConnections, connectorApps, principals, vaultNetworks } from '..
 import { ApiError } from '../lib/errors';
 import type { Services } from '../services';
 import { networksResponse, writeNetworksFile } from '../vault/networks';
+import { vaultReachChanged } from '../vault/reach-changed';
 import { markNeedsReauth } from './commands';
 import { connectionError } from './errors';
 
@@ -176,6 +177,8 @@ export async function allowConnectionNetwork(
       await writeNetworksFile(services).catch((err: unknown) =>
         services.log.error({ err: String(err) }, 'could not write the Vault home network file'),
       );
+      // What was held back for an address Whombat couldn't reach (the 1Password sync's items) may go there now.
+      vaultReachChanged(services);
     });
   });
   services.log.info({ cidr, port: body.port }, 'home network allowed for a connection');

@@ -58,7 +58,7 @@ describe('the worker’s stderr', () => {
     const call = pool.check(token).catch((err: unknown) => err);
     const [first] = started;
     if (!first) throw new Error('no worker started');
-    first.stderr.write(`trouble with ${token}`);
+    first.stderr.write(`trouble with ${token}\n`);
     await delivered();
     expect(said.some((s) => s.includes('trouble with [hidden]'))).toBe(true);
     first.emit('exit', 3, null);
@@ -67,6 +67,32 @@ describe('the worker’s stderr', () => {
     await delivered();
     expect(said.join('\n')).not.toContain(token);
     expect(said.join('\n')).not.toContain('late words');
+    pool.close();
+  });
+
+  it('takes out a token written in two parts, and says what is left when the worker ends', async () => {
+    const said: string[] = [];
+    const log: Logger = {
+      info: () => {},
+      debug: () => {},
+      error: () => {},
+      warn: (obj, msg) => said.push(`${msg ?? ''} ${JSON.stringify(obj)}`),
+    };
+    const pool = new OnePasswordPool({ log, url: new URL('file:///standin-worker.mjs') });
+    const token = 'plain-token-abcdefghij0123456789';
+    const call = pool.check(token).catch((err: unknown) => err);
+    const child = started.at(-1);
+    if (!child) throw new Error('no worker started');
+    child.stderr.write(`split ${token.slice(0, 12)}`);
+    await delivered();
+    expect(said).toEqual([]);
+    child.stderr.write(`${token.slice(12)} here\nand a last word`);
+    await delivered();
+    expect(said.join('\n')).toContain('split [hidden] here');
+    child.emit('exit', 1, null);
+    await call;
+    expect(said.join('\n')).toContain('and a last word');
+    expect(said.join('\n')).not.toContain(token.slice(0, 12));
     pool.close();
   });
 });

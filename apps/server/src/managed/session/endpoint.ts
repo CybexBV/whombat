@@ -212,13 +212,20 @@ export class SessionEndpoint {
       ...(door ? { doorPeer: peer } : {}),
     });
     if (unenrolled) {
-      if (!door) this.unenrolledPeers.set(peer, (this.unenrolledPeers.get(peer) ?? 0) + 1);
+      let peerReleased = false;
+      const releasePeer = () => {
+        if (peerReleased || door) return;
+        peerReleased = true;
+        const left = (this.unenrolledPeers.get(peer) ?? 1) - 1;
+        if (left > 0) this.unenrolledPeers.set(peer, left);
+        else this.unenrolledPeers.delete(peer);
+      };
+      if (!door) {
+        this.unenrolledPeers.set(peer, (this.unenrolledPeers.get(peer) ?? 0) + 1);
+        this.runtime.sessions.onPromote(session, releasePeer);
+      }
       void session.done.then((reason) => {
-        if (!door) {
-          const left = (this.unenrolledPeers.get(peer) ?? 1) - 1;
-          if (left > 0) this.unenrolledPeers.set(peer, left);
-          else this.unenrolledPeers.delete(peer);
-        }
+        releasePeer();
         if (!session.principal?.endpoint && reason !== 'new_letters')
           (door ? this.ownAddress : this.direct)?.guard.failed(meta.remote);
       });

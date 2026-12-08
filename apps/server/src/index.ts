@@ -74,10 +74,6 @@ if (readOnly)
     'read-only: this Whombat serves reads and refuses writes; no background work runs (docs/decisions/managed-db.md MD-07)',
   );
 else {
-  // Outbox rows older than a day go (server-efficiency.md SV-05): now and hourly on the housekeeping tick.
-  const drained = await services.pipeline.drainOutbox();
-  if (drained.deleted) app.log.info(drained, 'outbox rows older than a day removed');
-  services.housekeeping.add('outbox prune', 3_600_000, () => services.pipeline.drainOutbox());
   services.housekeeping.add('search entries of deleted and edited messages', 3_600_000, () =>
     catchUpMessageEntries(services.db),
   );

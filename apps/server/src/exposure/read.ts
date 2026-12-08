@@ -112,14 +112,16 @@ async function cloudflare(
       ),
     ),
   );
-  const domains: AccessApp[] | null =
-    access.every((d) => d === null) && accounts.length ? null : access.flatMap((d) => d ?? []);
+  // Per account: one account's Access that couldn't be read leaves its tunnels' guard unknown, not unguarded.
+  const accessByAccount = new Map<string, AccessApp[] | null>(accounts.map((a, i) => [a, access[i] ?? null]));
   const blind: Blind[] = [];
   if (accounts.length && access.some((d) => d === null)) blind.push({ code: 'access_unread' });
   const openings: RawOpening[] = [];
   const parts: ReadPart[] = [];
   let complete = !snapshot.tunnelsPartial && snapshot.tunnels.length <= TUNNELS_MAX;
-  if (snapshot.tunnelsPartial) blind.push({ code: 'tunnels_unread' });
+  // Tunnels past what one read takes are left out: as unread as a list that came back partial.
+  if (snapshot.tunnelsPartial || snapshot.tunnels.length > TUNNELS_MAX)
+    blind.push({ code: 'tunnels_unread' });
   await Promise.all(
     tunnels.map(async (tunnel) => {
       // `routes` null: the tunnel is set up on its own server, and its public names aren't in Cloudflare's settings.
@@ -148,7 +150,7 @@ async function cloudflare(
       }
       parts.push({ key: tunnelPart(tunnel.id), whole: true, within: TUNNELS_PART });
       if (!read.routes) blind.push({ code: 'tunnel_local', name: tunnel.name });
-      else openings.push(...tunnelOpenings(tunnel, read.routes, domains));
+      else openings.push(...tunnelOpenings(tunnel, read.routes, accessByAccount.get(tunnel.account) ?? null));
     }),
   );
   // The list of tunnels is whole when every tunnel and its routes were read: a tunnel that comes after it is new.
@@ -201,7 +203,14 @@ async function opnsense(
       },
       mode,
     ),
-    optional(opnsenseReader.cached(services, row, now)),
+    optional(
+      mode === 'pass'
+        ? opnsenseReader.cached(services, row, now)
+        : opnsenseReader.latest(services, row, now).then((r) => {
+            if (!r.ok) throw r.error;
+            return r.value;
+          }),
+    ),
   ]);
   const upnp = opnsenseUpnp(snapshot?.services ?? null);
   const blind: Blind[] = [...forwards.blind];

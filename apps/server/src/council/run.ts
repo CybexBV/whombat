@@ -386,7 +386,24 @@ const ANSWER_ITEM_CHARS = 20_000;
  * item changes where it is when it ends), else after the last item read. Lost on a restart: then it is read from the
  * start once.
  */
+const TIMELINE_FROM_MAX = 500;
 const timelineFrom = new Map<string, { from: number; seats: TimelinePage['seats'] }>();
+
+function setTimelineFrom(key: string, value: { from: number; seats: TimelinePage['seats'] }): void {
+  if (timelineFrom.has(key)) timelineFrom.delete(key);
+  else if (timelineFrom.size >= TIMELINE_FROM_MAX) {
+    const oldest = timelineFrom.keys().next().value;
+    if (oldest !== undefined) timelineFrom.delete(oldest);
+  }
+  timelineFrom.set(key, value);
+}
+
+export function clearTimelineCursor(councilId: string): void {
+  const prefix = `${councilId}\u0000`;
+  for (const key of timelineFrom.keys()) {
+    if (key.startsWith(prefix)) timelineFrom.delete(key);
+  }
+}
 
 /** The lead's reviewers as its own timeline shows them (`subagent` items). */
 async function timelineChildren(
@@ -421,7 +438,7 @@ async function timelineChildren(
     children: [...found.values()],
     // Called once what was read is kept: the next read starts before the first reviewer whose end isn't kept yet.
     keep: (open) => {
-      timelineFrom.set(key, { from: Math.min(last, ...open.map((c) => c.position - 1)), seats });
+      setTimelineFrom(key, { from: Math.min(last, ...open.map((c) => c.position - 1)), seats });
     },
   };
 }
@@ -572,7 +589,8 @@ export async function syncCouncilNow(
     );
     if (res.status !== 'ok') throw new Error(`council.sync was not kept (${res.status})`);
   }
-  if (fromTimeline.ok) fromTimeline.c.keep(timeline.filter((c) => !ended.has(c.threadId)));
+  if (final) clearTimelineCursor(council.id);
+  else if (fromTimeline.ok) fromTimeline.c.keep(timeline.filter((c) => !ended.has(c.threadId)));
 }
 
 /**
@@ -763,6 +781,7 @@ export async function stopThreads(
  * (`t3code/settle.ts`).
  */
 export async function settleLead(services: Services, council: CouncilRow): Promise<void> {
+  clearTimelineCursor(council.id);
   if (!council.builderThreadId) return;
   const connection = await connectionOf(services, council);
   if (!connection) return;
@@ -833,6 +852,7 @@ export async function stopByPerson(
   const res = await services.pipeline.commit(stopCouncil, { councilId }, { burrowId, actorId: personId });
   if (res.status !== 'ok') throw new Error('council stop refused');
   const { working, council } = res.result;
+  clearTimelineCursor(councilId);
   await stopThreads(services, council, working, 'The person stopped the council.');
   return (
     (await services.db.transaction((tx) => loadCouncil(tx, burrowId, councilId), {
@@ -868,10 +888,12 @@ export async function sweepCouncils(services: Services): Promise<void> {
       ),
     )
     .limit(10);
-  for (const c of quiet)
+  for (const c of quiet) {
     await services.pipeline
       .commit(expireCouncil, { councilId: c.id }, opts(c))
       .catch(warnFailed(services, c.id, 'council sweep: expiring a quiet council'));
+    clearTimelineCursor(c.id);
+  }
   const leadless = await services.db
     .select()
     .from(councils)
@@ -889,6 +911,7 @@ export async function sweepCouncils(services: Services): Promise<void> {
       .catch(warnFailed(services, c.id, 'council sweep: ending a council without a lead thread'));
     if (res?.status === 'ok' && res.result)
       await stopThreads(services, c, res.result.working, 'The council stopped.');
+    clearTimelineCursor(c.id);
   }
   // Only a council whose lead is at work can have reviewers at work: one that waits for the go-ahead is left alone.
   const active = await services.db
@@ -938,6 +961,7 @@ export async function sweepCouncils(services: Services): Promise<void> {
       )
       .catch(warnFailed(services, council.id, 'council sweep: ending a late lead'));
     await stopThreads(services, council, [member], 'It ran out of time for the council.');
+    clearTimelineCursor(council.id);
   }
 }
 

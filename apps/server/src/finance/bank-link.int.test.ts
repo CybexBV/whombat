@@ -1049,6 +1049,27 @@ describe('the bank link', () => {
     ]);
   });
 
+  it('leaves an account past the fiftieth Ponto lists where it stood, never gone', async () => {
+    const s = await w.setup('Link many');
+    s.ponto.book(s.account.id, line('tx-1', '2026-11-21', '5.00'));
+    s.account.balance = '1005.00';
+    await w.read(s, '2026-11-30T09:00:00.000Z');
+    // Fifty other accounts listed before it: one read reaches only those.
+    const own = s.ponto.accounts.splice(0, 1);
+    for (let i = 0; i < 50; i++)
+      s.ponto.account({
+        id: `${s.account.id}-other-${i}`,
+        iban: `XX${i}`,
+        balance: '0.00',
+        synchronizedAt: '2026-11-30T07:31:00.000Z',
+      });
+    s.ponto.accounts.push(...own);
+    await w.read(s, '2026-11-30T15:00:00.000Z');
+    const account = await w.accountOf(s, '2026-11-30T15:00:00.000Z');
+    expect(account?.through).toBe('2026-11-25');
+    expect(account?.behind).not.toBe('gone');
+  });
+
   it('takes an account of the same IBAN in another currency for one not in the books', async () => {
     const s = await w.setup('Link currencies');
     s.ponto.account({

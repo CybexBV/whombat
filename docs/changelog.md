@@ -5,6 +5,10 @@ them once they have been tried on Beta.
 
 ## 8 December 2026
 
+- When you mark a VAT return as filed, you now tick which earlier small VAT corrections went into that return, and Whombat no longer counts a correction found after the filing date or a half-imported bank statement as covered.
+- Finance’s Keep aside for tax now stays accurate when you mix monthly and quarterly VAT periods, or when a payroll PDF says a different currency or sign.
+- Turning on remote help with an older hosted passkey now always asks for passkey verification, and removing a household member also cancels their unused invites right away.
+- Server and service alerts no longer repeat across restarts or miss failing checks, and Microsoft mail, calendar and OneDrive connections keep working cleanly through pages and drafts.
 - When a coding job or council stops with a plan for your go-ahead, the assistant briefly summarizes what it will change
   and each open choice so you can pick an option right away.
 - When a coding job stops with a plan for your go-ahead, the assistant asks with concrete one-tap choices (like

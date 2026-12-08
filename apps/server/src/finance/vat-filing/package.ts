@@ -11,11 +11,11 @@ import type { PeriodPackageSection } from '../reports/package';
 import { utf8Source } from '../reports/zip-stream';
 import { datingRules } from './arrival';
 import { byFirstDay } from './cadence';
-import { filedRubricsNow, fiveGWholeOf } from './documents';
+import { outstandingCorrection } from './corrections';
+import { filedRubricsNow } from './documents';
 import { closedMonths, type FilingRow, filingChart, liveFilings, paidOnPeriod } from './facts';
 import { vatCadence } from './movement';
 import { filedSettlementPlan } from './plan';
-import { filingCorrection } from './status';
 import { filingRecord } from './view';
 
 interface FiledReturn {
@@ -33,7 +33,9 @@ async function filedReturns(
   timeZone: string,
 ): Promise<FiledReturn[]> {
   if (admin.baseCurrency !== 'EUR') return [];
-  const filings = [...(await liveFilings(tx, admin.id)).values()].filter((f: FilingRow) => {
+  // Every live filing, also outside the dates: a later return may have taken in an earlier one's correction.
+  const all = await liveFilings(tx, admin.id);
+  const filings = [...all.values()].filter((f: FilingRow) => {
     const span = periodRange(f.periodKey);
     return span.from >= from && span.to <= to;
   });
@@ -53,12 +55,7 @@ async function filedReturns(
   const out: FiledReturn[] = [];
   for (const f of filings.sort((a, b) => byFirstDay(a.periodKey, b.periodKey))) {
     // Only a return a booking changed since it was filed is read again; the others keep their frozen figures.
-    const live =
-      f.changeFoundOn === null
-        ? f.computedFiveG === null
-          ? null
-          : f.computedFiveG / 100
-        : fiveGWholeOf(await filedRubricsNow(tx, admin, dating, f));
+    const now = f.changeFoundOn === null ? f.rubrics : await filedRubricsNow(tx, admin, dating, f);
     const { plan } = await filedSettlementPlan(tx, admin.id, f, chart, cadenceOn, closed);
     out.push({
       period: f.periodKey,
@@ -69,7 +66,7 @@ async function filedReturns(
         paid.get(f.periodKey) ?? 0,
         f.fiveG !== null && plan.kind === 'nothing',
       ),
-      correction: filingCorrection(f, live, today),
+      correction: outstandingCorrection(f, now, today, all.values()),
     });
   }
   return out;

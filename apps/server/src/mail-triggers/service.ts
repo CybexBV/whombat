@@ -215,6 +215,10 @@ export class MailTriggerService {
   /** Polls every mailbox with a live mail automation once, reconciles IDLE watchers, clears unwatched cursors and prunes expired rows. */
   async pollOnce(): Promise<number> {
     if (this.services.schemaAccess === 'read-only') return 0;
+    if (this.services.maintenance?.paused) {
+      this.reconcileIdleStop(new Map());
+      return 0;
+    }
     // Mail automations wait while the release the box would go back to doesn't know them: no mailbox is read, and
     // what they keep (cursors, items) stays for when they go on (automations/release-gate.ts).
     if (!(await this.services.newerAutomations.ready())) {
@@ -254,7 +258,7 @@ export class MailTriggerService {
     this.inFlight.add(connectionId);
     let triggered = 0;
     try {
-      if (!(await this.services.newerAutomations.ready())) {
+      if (this.services.maintenance?.paused || !(await this.services.newerAutomations.ready())) {
         this.stopIdle(connectionId);
         return 0;
       }

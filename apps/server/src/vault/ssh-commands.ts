@@ -455,6 +455,8 @@ export const setVaultKeyServers = defineCommand({
     const servers = await checkedKeyServers(ctx, entry, input.servers);
     if (sameServers(key.servers, servers)) return { entryId: entry.id, eventId: null };
     await tx.update(vaultEntries).set({ agentServers: servers }).where(eq(vaultEntries.id, entry.id));
+    // A connection held for a server the key no longer covers ends with the change.
+    forgetHeldSecretsAfter(ctx, agent.id);
     const event = await ctx.emit({
       type: 'vault.key.changed',
       kind: 'Vault',

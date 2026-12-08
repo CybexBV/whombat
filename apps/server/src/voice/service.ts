@@ -602,7 +602,6 @@ export class VoiceTypingService {
             event: { type: 'voice.changed' },
             eventId: null,
             at,
-            outboxId: null,
           });
       })
       .catch((err) => services.log.warn({ err: String(err) }, 'voice typing: the change wasn’t told'));

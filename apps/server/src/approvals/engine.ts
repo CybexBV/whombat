@@ -617,7 +617,7 @@ export class ApprovalEngine {
           sql`${approvals.execution}->>'state' = 'idle'`,
         ),
       );
-    for (const { burrowId } of waiting) await this.reevaluate(burrowId);
+    for (const { burrowId } of waiting) await this.reevaluate(burrowId, { approvedOnly: true });
     return { settled, reevaluated: waiting.length };
   }
 
@@ -685,17 +685,34 @@ export class ApprovalEngine {
    * Refreshes conditions of open approvals in a burrow (or the given ones) and executes every approved
    * request whose conditions are all met. Safe to call after any commit.
    */
-  async reevaluate(burrowId: string, options: { approvalIds?: string[] } = {}): Promise<void> {
+  async reevaluate(
+    burrowId: string,
+    options: { approvalIds?: string[]; approvedOnly?: boolean } = {},
+  ): Promise<void> {
     const db = this.services.db;
     const where = [eq(approvals.burrowId, burrowId), sql`${approvals.executedAt} is null`];
     if (options.approvalIds?.length) where.push(inArray(approvals.id, options.approvalIds));
+    const states = options.approvedOnly ? (['approved'] as const) : (['pending', 'approved'] as const);
     const rows = await db
       .select()
       .from(approvals)
-      .where(and(...where, inArray(approvals.state, ['pending', 'approved'])));
+      .where(and(...where, inArray(approvals.state, [...states])));
+    const liveCache = new Map<string, ApprovalLiveState>();
     for (const row of rows) {
       let approval = toApproval(row);
-      const live = await this.liveState(approval);
+      const key = liveStateKey(approval);
+      let live: ApprovalLiveState;
+      if (key === null) {
+        live = {};
+      } else {
+        const cached = liveCache.get(key);
+        if (cached) {
+          live = cached;
+        } else {
+          live = await this.liveState(approval);
+          liveCache.set(key, live);
+        }
+      }
       const refreshed = evaluate(approval, live);
       if (JSON.stringify(refreshed.conditions) !== JSON.stringify(approval.conditions)) {
         const res = await this.services.pipeline.commit(
@@ -706,7 +723,7 @@ export class ApprovalEngine {
         if (res.status !== 'ok' || !res.result) continue; // a newer snapshot is in; its own hook goes on
         approval = res.result;
       }
-      // Approve later (one-whombat.md ONE-10): a yes for later waits until its time (the Home jobs' ticker re-evaluates).
+      // Approve later: a yes for later waits until its time (the Home jobs' ticker re-evaluates).
       if (row.executeAt && row.executeAt.getTime() > this.services.clock().getTime()) continue;
       if (readyToExecute(approval)) await this.execute(approval);
     }
@@ -826,4 +843,17 @@ export class ApprovalEngine {
     const byId = new Map(rows.map((r) => [r.id, nameInfo(r)]));
     return (id: string) => byId.get(id);
   }
+}
+
+function liveStateKey(approval: Approval): string | null {
+  const prNumber =
+    approval.conditions.find((c) => c.kind === 'checks_pass' || c.kind === 'review_approved')?.prNumber ??
+    (approval.action.type === 'deploy' ? approval.action.params.prNumber : undefined) ??
+    null;
+  if (!prNumber) return null;
+  const repo =
+    approval.action.type === 'deploy' || approval.action.type === 'merge_pr'
+      ? (approval.action.params.repo ?? '')
+      : '';
+  return `${repo}#${prNumber}`;
 }

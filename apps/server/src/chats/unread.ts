@@ -97,14 +97,34 @@ export async function unreadThreadCounts(
     select c.id from conversations c where c.id = any(${idList(ids)}) and ${threadedRoomSql}`);
   if (rooms.length === 0) return new Map();
   const out = new Map(rooms.map((r) => [r.id, { threads: 0, mentions: 0 }]));
-  const rows = await unreadThreadRows(
-    db,
-    viewerId,
-    rooms.map((r) => r.id),
-  );
+  const roomIds = rooms.map((r) => r.id);
+  const rows = await db.execute<{ conversation_id: string; threads: number; mentions: number }>(sql`
+    select r.conversation_id,
+           count(*)::int as threads,
+           coalesce(sum(x.mentions + case
+             when r.deleted_at is null and not r.quiet and r.author_id <> ${viewerId} and ${viewerId} = any(r.mentions)
+              and r.ord > coalesce(tr.last_read_ord, -1)
+              and r.ord > coalesce(rs.last_read_ord, -1) then 1 else 0 end), 0)::int as mentions
+      from conversations c
+      join messages r on r.conversation_id = c.id and r.thread_root_id is null and r.settled_at is null
+      left join read_states rs on rs.conversation_id = c.id and rs.principal_id = ${viewerId}
+      left join thread_reads tr on tr.root_id = r.id and tr.principal_id = ${viewerId}
+      cross join lateral (
+        select count(*)::int as replies,
+               count(*) filter (where ${viewerId} = any(m.mentions))::int as mentions
+          from messages m
+         where m.thread_root_id = r.id
+           and m.deleted_at is null
+           and not m.quiet
+           and m.author_id <> ${viewerId}
+           and m.ord > coalesce(tr.last_read_ord, -1)) x
+     where c.id = any(${idList(roomIds)})
+       and ${threadedRoomSql}
+       and (x.replies > 0 or (r.deleted_at is null and not r.quiet and r.author_id <> ${viewerId}
+            and r.ord > coalesce(tr.last_read_ord, -1) and r.ord > coalesce(rs.last_read_ord, -1)))
+     group by r.conversation_id`);
   for (const r of rows) {
-    const n = out.get(r.conversation_id) ?? { threads: 0, mentions: 0 };
-    out.set(r.conversation_id, { threads: n.threads + 1, mentions: n.mentions + r.mentions });
+    out.set(r.conversation_id, { threads: r.threads, mentions: r.mentions });
   }
   return out;
 }

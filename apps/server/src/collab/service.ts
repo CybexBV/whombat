@@ -407,18 +407,18 @@ export class CollabService {
     const byAuthor = this.pending.get(documentName);
     if (!canvasId || !byAuthor || byAuthor.size === 0) return;
     this.pending.delete(documentName);
-    const [row] = await this.services.db.select().from(canvases).where(eq(canvases.id, canvasId));
-    if (!row) return;
-    const doc = docFromUpdate(Y.encodeStateAsUpdate(document));
-    const markdown = exportMarkdown(doc, await principalNames(this.services.db, row.burrowId));
-    const planAfter = row.planId ? planStepsFromDoc(doc, row.planId) : null;
-    const planBefore = this.planBaseline.get(canvasId) ?? null;
-    const planEdit =
-      row.planId && planBefore && planAfter && JSON.stringify(planBefore) !== JSON.stringify(planAfter)
-        ? { planId: row.planId, before: planBefore, after: planAfter }
-        : undefined;
-    const authors = [...byAuthor.entries()];
     try {
+      const [row] = await this.services.db.select().from(canvases).where(eq(canvases.id, canvasId));
+      if (!row) return;
+      const doc = docFromUpdate(Y.encodeStateAsUpdate(document));
+      const markdown = exportMarkdown(doc, await principalNames(this.services.db, row.burrowId));
+      const planAfter = row.planId ? planStepsFromDoc(doc, row.planId) : null;
+      const planBefore = this.planBaseline.get(canvasId) ?? null;
+      const planEdit =
+        row.planId && planBefore && planAfter && JSON.stringify(planBefore) !== JSON.stringify(planAfter)
+          ? { planId: row.planId, before: planBefore, after: planAfter }
+          : undefined;
+      const authors = [...byAuthor.entries()];
       for (const [index, [principalId, updates]] of authors.entries()) {
         const merged = updates.length === 1 ? (updates[0] as Uint8Array) : Y.mergeUpdates(updates);
         const last = index === authors.length - 1;

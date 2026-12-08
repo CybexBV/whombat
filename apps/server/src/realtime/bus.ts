@@ -11,8 +11,6 @@ export interface BusFrame {
   /** Signed audit event behind the change, if any. */
   eventId: string | null;
   at: string;
-  /** Legacy outbox row id (null for in-memory frames). */
-  outboxId: number | null;
 }
 
 /** Revoked credentials the hub and collab must apply to live connections immediately. */

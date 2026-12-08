@@ -12,7 +12,7 @@ import {
   type CouncilMemberUpdate,
   type CouncilShotUpdate,
 } from '@whombat/core';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import {
   type CouncilMemberRow,
@@ -237,23 +237,4 @@ export async function councilOfThread(
     .orderBy(desc(councils.createdAt))
     .limit(5);
   return rows.find((r) => r.state === 'active') ?? rows[0] ?? null;
-}
-
-/** The councils still at work in these threads (they don't settle). */
-export async function activeCouncilThreads(
-  db: Db | Tx,
-  conversationId: string,
-  rootIds: readonly string[] | null,
-): Promise<Set<string>> {
-  const rows = await db
-    .select({ root: councils.threadRootId })
-    .from(councils)
-    .where(
-      and(
-        eq(councils.conversationId, conversationId),
-        eq(councils.state, 'active'),
-        ...(rootIds ? [inArray(councils.threadRootId, [...rootIds])] : []),
-      ),
-    );
-  return new Set(rows.flatMap((r) => (r.root ? [r.root] : [])));
 }

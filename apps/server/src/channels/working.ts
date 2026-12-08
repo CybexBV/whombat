@@ -41,7 +41,6 @@ export function watchChannelWorking(services: Services): () => void {
         event: { type: 'channels.changed', conversationId: row.id },
         eventId: null,
         at,
-        outboxId: null,
       });
   };
 

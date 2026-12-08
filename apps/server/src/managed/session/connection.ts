@@ -156,6 +156,7 @@ export class SessionConnection {
    */
   private readonly droppedByUs = new Set<string>();
   private sendChain: Promise<void> = Promise.resolve();
+  private closing = false;
   private closed = false;
   /** Unenrolled sessions: the idle and lifetime timers (MR-28). */
   private idleTimer: NodeJS.Timeout | null = null;
@@ -762,7 +763,8 @@ export class SessionConnection {
    * `authz_changed` for the account's other sessions); shutdown and updates say `goaway`.
    */
   async close(reason: CloseReason, generation?: number): Promise<void> {
-    if (this.closed) return;
+    if (this.closed || this.closing) return;
+    this.closing = true;
     // A command of this very session may have changed its account's authorization (revoking another of its devices):
     // its answer goes out first, then the notice (bounded wait; the result is also in its receipt).
     if (reason === 'authz_changed') {
@@ -772,14 +774,22 @@ export class SessionConnection {
       if (this.closed) return;
     }
     const gen = generation ?? this.principal?.authzGeneration ?? 0;
+    const sendDeadline = Date.now() + 2_000;
+    let sendTimedOut = false;
+    let terminal: Promise<void> | null = null;
     if (reason === 'endpoint_revoked')
-      await this.send({ t: 'revoked', scope: 'endpoint', authzGeneration: gen, clearCache: true }).catch(
+      terminal = this.send({ t: 'revoked', scope: 'endpoint', authzGeneration: gen, clearCache: true }).catch(
         () => {},
       );
     else if (reason === 'authz_changed')
-      await this.send({ t: 'authz_changed', authzGeneration: gen, clearCache: true }).catch(() => {});
+      terminal = this.send({ t: 'authz_changed', authzGeneration: gen, clearCache: true }).catch(() => {});
     else if (reason === 'shutdown' || reason === 'update' || reason === 'rekey')
-      await this.send({ t: 'goaway', reason, retryAfterMs: reason === 'rekey' ? 0 : 5_000 }).catch(() => {});
+      terminal = this.send({ t: 'goaway', reason, retryAfterMs: reason === 'rekey' ? 0 : 5_000 }).catch(
+        () => {},
+      );
+    if (terminal) {
+      sendTimedOut = !(await settledWithin(terminal, Math.max(0, sendDeadline - Date.now())));
+    }
     this.closed = true;
     this.scope.claimBegin = null;
     this.scope.claimProof = null;
@@ -803,8 +813,17 @@ export class SessionConnection {
     this.scope.closed = true;
     if (this.scope.sessionId) this.runtime.homeBox.closeSessionTunnels(this.scope.sessionId);
     if (this.scope.presenceKey) presenceFor(this.runtime.services).disconnectAll(this.scope.presenceKey);
-    await this.sendChain.catch(() => {});
-    await this.channel.close().catch(() => this.channel.abort());
+    if (!sendTimedOut) {
+      sendTimedOut = !(await settledWithin(
+        this.sendChain.catch(() => {}),
+        Math.max(0, sendDeadline - Date.now()),
+      ));
+    }
+    if (sendTimedOut) {
+      this.channel.abort();
+    } else {
+      await this.channel.close().catch(() => this.channel.abort());
+    }
     this.finish(reason);
   }
 
@@ -819,6 +838,7 @@ export class SessionConnection {
   }
 
   private onControl(msg: ClientMessage): void {
+    if (this.closed || this.closing) return;
     switch (msg.t) {
       case 'hello':
         void this.send(
@@ -1383,4 +1403,15 @@ function cursorSeqOf(message: EventMessage | null | undefined): number {
   if (dot < 0) return 0;
   const seq = Number(cursor.slice(dot + 1));
   return Number.isFinite(seq) ? seq : 0;
+}
+
+function settledWithin(promise: Promise<unknown>, ms: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), ms);
+    timer.unref?.();
+    void promise.finally(() => {
+      clearTimeout(timer);
+      resolve(true);
+    });
+  });
 }

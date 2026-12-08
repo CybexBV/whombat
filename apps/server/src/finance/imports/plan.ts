@@ -14,6 +14,7 @@ import type { AdministrationRow } from '../views';
 import { chartOf } from './chart';
 import { uploadProblems } from './document';
 import { ACCOUNT_CODE, itemFigures, itemKeyOf, sortedBalances } from './opening';
+import { oversizedRuns } from './payroll-said';
 import { cutRanges } from './ranges';
 import {
   businessIdentity,
@@ -88,6 +89,8 @@ export async function planImport(
   if (imp.kind === 'payroll_csv') {
     const parsed = parsePayrollCsv(bytes, admin.baseCurrency);
     if (parsed.problems.some((p) => p.blocking)) refuse(parsed.problems);
+    const oversized = oversizedRuns(parsed.runs);
+    if (oversized.length > 0) refuse(oversized);
     // Checked again here: the business's identifiers may have changed since the preview.
     const employer = await payrollCompanyProblems(db, admin, parsed);
     if (employer.length > 0) refuse(employer);

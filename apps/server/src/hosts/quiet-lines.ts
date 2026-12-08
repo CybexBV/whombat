@@ -69,7 +69,7 @@ function subjectOf(c: HostWatchCheck, entity: string | undefined): NoticeSubject
 export function hintGuestNames(detail: string): string[] | null {
   // A list said in a language joins its last name with a word (“web, dns en db”, “web and db”).
   const names = (detail.split(' · ')[0] ?? '')
-    .split(/, | en /)
+    .split(/, | (?:and|en) /)
     .map((n) => n.replace(/\s*\([^)]*\)$/, '').trim())
     .filter(Boolean);
   return names.includes('…') || names.some((n) => n.endsWith('…')) ? null : names;

@@ -195,7 +195,6 @@ export async function publishHandoffs(
       event: { type: 'conversation.handoffs', conversationId, handoffs, ...(projects ? { projects } : {}) },
       eventId: null,
       at: iso(now),
-      outboxId: null,
     });
     return projects !== undefined;
   } catch (err) {

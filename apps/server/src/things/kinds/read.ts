@@ -218,8 +218,9 @@ export async function latestRead<T>(
   { ttlMs = KIND_CACHE_MS, waitMs = PAGE_WAIT_MS }: { ttlMs?: number; waitMs?: number } = {},
 ): Promise<Latest<T>> {
   const now = Date.now();
-  const entry = entryOf(services, key, row, now);
-  const last = entry.last && now - entry.last.at <= KIND_KEEP_MS ? entry.last : null;
+  // A read asked to be kept longer than the usual quarter hour is also kept that long as the fallback.
+  const entry = entryOf(services, key, row, now, ttlMs);
+  const last = entry.last && now - entry.last.at <= Math.max(KIND_KEEP_MS, ttlMs) ? entry.last : null;
   if (last && now - last.at <= ttlMs) return latestOf(last, false);
   const reading = readNow(entry, load, now);
   // The entry's last is the new outcome by the time this runs (`readNow` listens first).

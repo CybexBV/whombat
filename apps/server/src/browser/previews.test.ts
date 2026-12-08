@@ -32,4 +32,19 @@ describe('PreviewBroker', () => {
     broker.fulfil('dsp_1', asked?.id as string, { files: [] });
     expect(await answer).toMatchObject({ error: expect.stringContaining('no files') });
   });
+
+  it('binds requests to the attempt and cancels pending waits when a dispatch ends', async () => {
+    const broker = new PreviewBroker();
+    const pages = broker.requestPages('dsp_1', 'site', { open: 'index.html', title: 'Site' }, 5_000, 1);
+    const [asked] = broker.forRunner('dsp_1', 1);
+    expect(asked?.id).toBeDefined();
+    expect(broker.forRunner('dsp_1', 2)).toEqual([]);
+    expect(broker.waitsForPages('dsp_1', asked?.id as string, 1)).toBe(true);
+    expect(broker.waitsForPages('dsp_1', asked?.id as string, 2)).toBe(false);
+    expect(broker.fulfil('dsp_1', asked?.id as string, { error: 'stale' }, 2)).toBe(false);
+
+    broker.cancelForDispatch('dsp_1');
+    expect(await pages).toMatchObject({ error: expect.any(String) });
+    expect(broker.forRunner('dsp_1', 1)).toEqual([]);
+  });
 });

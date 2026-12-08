@@ -110,6 +110,16 @@ async function relay(services: Services, req: FastifyRequest, reply: FastifyRepl
   // Claude Code's reachability ping: answered here, never relayed (AIG-09).
   if (route === 'hello') return reply.code(200).header('cache-control', 'no-store').send({ ok: true });
 
+  let callerGone = reply.raw.destroyed && !reply.raw.writableFinished;
+  let activeUpstream: ClientRequest | null = null;
+  if (!callerGone) {
+    reply.raw.once('close', () => {
+      if (reply.raw.writableFinished) return;
+      callerGone = true;
+      activeUpstream?.destroy();
+    });
+  }
+
   const key = presentedKey(req);
   const dispatch = key ? await agentTokenDispatch(services, key) : null;
   if (!dispatch)
@@ -148,10 +158,12 @@ async function relay(services: Services, req: FastifyRequest, reply: FastifyRepl
   const path = (rest.split('?')[0] ?? '').replace(/^\/+/, '').replace(/\/+$/, '');
   const target = upstreamUrl(connection.baseUrl, path, search);
   // The gateway couldn't be reached at all: it counts as unreachable now (never fails the answer itself).
-  const unreachableNow = () =>
+  const unreachableNow = () => {
+    if (callerGone) return;
     void noteRelayFailure(services, connection.id, dispatch.burrowId).catch((err: unknown) =>
       services.log.warn({ err: String(err) }, 'ai gateway: couldn’t note that it is unreachable'),
     );
+  };
   let options: ReturnType<typeof outboundConnectOptions>;
   try {
     const policy = await connectionPolicy(services, connection.baseUrl, pinOf(connection));
@@ -168,6 +180,11 @@ async function relay(services: Services, req: FastifyRequest, reply: FastifyRepl
   )
     return refuse(reply, provider, 403, 'This document goes only where its owner agreed to send it.');
 
+  if (callerGone) {
+    reply.hijack();
+    req.raw.resume();
+    return;
+  }
   reply.hijack();
   const transport = options.url.protocol === 'https:' ? https : http;
   let upstream: ClientRequest;
@@ -178,6 +195,7 @@ async function relay(services: Services, req: FastifyRequest, reply: FastifyRepl
       lookup: options.lookup,
       agent: options.agent ?? false,
     });
+    activeUpstream = upstream;
   } catch (err) {
     unreachableNow();
     refuseRaw(reply, provider, 502, `Whombat couldn’t reach ${name}: ${outboundText(err)}`);
@@ -185,8 +203,6 @@ async function relay(services: Services, req: FastifyRequest, reply: FastifyRepl
   }
   let answered = false;
   let done = false;
-  // The CLI hung up first: what the request to the gateway then says (aborted) is not about the gateway.
-  let callerGone = false;
   const fail = (status: number, message: string) => {
     if (done) return;
     done = true;
@@ -239,12 +255,6 @@ async function relay(services: Services, req: FastifyRequest, reply: FastifyRepl
       done = true;
       reply.raw.destroy();
     });
-  });
-  // The CLI went away: so does the request to the gateway.
-  reply.raw.on('close', () => {
-    if (reply.raw.writableFinished) return;
-    callerGone = true;
-    upstream.destroy();
   });
 
   // The body, streamed and counted (64 MiB).

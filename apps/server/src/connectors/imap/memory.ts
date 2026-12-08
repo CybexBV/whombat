@@ -435,4 +435,8 @@ class MemorySession implements ImapSession {
   async close(): Promise<void> {
     this.closed = true;
   }
+
+  forceClose(): void {
+    this.closed = true;
+  }
 }

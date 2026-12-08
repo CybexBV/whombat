@@ -175,5 +175,24 @@ describe('a Whombat tool call is its dispatch’s activity row', () => {
     expect((await finance(live)).isError).not.toBe(true);
     expect(ran).toEqual([live]);
     expect(await rowsOf(live)).toHaveLength(1);
+
+    // A stale token fence refuses Finance and does not mark the turn.
+    const fenced = (await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.billing)).dispatchId;
+    const stale = await withToolActivity(
+      t.services,
+      { dispatchId: fenced },
+      'finance_overview',
+      {},
+      async () => {
+        ran.push(fenced);
+        return { content: [], structuredContent: {} };
+      },
+      { tokenHash: 'wrong-hash', attempt: 1 },
+    );
+    expect(stale.isError).toBe(true);
+    expect(ran).not.toContain(fenced);
+    const [row] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, fenced));
+    expect(row?.finance).toBe(false);
+    expect(await rowsOf(fenced)).toEqual([]);
   });
 });

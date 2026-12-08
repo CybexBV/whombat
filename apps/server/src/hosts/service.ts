@@ -695,7 +695,8 @@ export class HostsService {
       : null;
     const book = rows ? await rows.catch(() => null) : null;
     const zone = burrow?.timeZone ?? 'UTC';
-    const hints = fleetHints(out.hints, agents);
+    const locale = await this.locale();
+    const hints = fleetHints(out.hints, agents, locale);
     // While the hub reconnects to its servers after its own address changed (or most dropped at once, or a planned
     // move), the servers it covers aren't “offline” to anyone: one event, not one per server (network-move.md NM-06).
     const hold = out.servers.some((s) => s.status === 'offline') ? await this.reconnecting() : null;
@@ -703,6 +704,23 @@ export class HostsService {
     const hintRows: MarkedHints['hints'] = [];
     // Servers kept quiet now, by id: their open alerts are held with the window.
     const windows = new Map<string, QuietWindowRow>();
+    const cardOf = (id: string) => obj(arr(raw.servers).find((c) => obj(c).id === id));
+    const heldOf = (s: HostFleet['servers'][number]) => {
+      const card = cardOf(s.id);
+      return (
+        s.status === 'offline' &&
+        holdCovers(hold, { agentConnected: card.agent_connected === true, lastSeen: ts(card.last_seen) }, now)
+      );
+    };
+    // An offline server whose “offline” alert is switched off isn’t a dot: only offline ones are asked, all at once
+    // rather than one after another.
+    const heartbeatOffs = new Map(
+      await Promise.all(
+        out.servers
+          .filter((s) => s.status === 'offline' && !heldOf(s))
+          .map(async (s) => [s.id, await this.#heartbeatOff(s.id)] as const),
+      ),
+    );
     for (const s of out.servers) {
       const quiet = book?.of(serverThingId(s.id)) ?? NO_QUIET;
       const window = activeWindow(quiet.windows, now);
@@ -713,16 +731,8 @@ export class HostsService {
         kept.push(m.hint);
         if (m.row) hintRows.push(m);
       }
-      const card = obj(arr(raw.servers).find((c) => obj(c).id === s.id));
-      const held =
-        s.status === 'offline' &&
-        holdCovers(
-          hold,
-          { agentConnected: card.agent_connected === true, lastSeen: ts(card.last_seen) },
-          now,
-        );
-      // An offline server whose “offline” alert is switched off (HS-196) isn't a dot: only offline ones are asked.
-      const heartbeatOff = held || (s.status === 'offline' ? await this.#heartbeatOff(s.id) : false);
+      const card = cardOf(s.id);
+      const heartbeatOff = heldOf(s) || (heartbeatOffs.get(s.id) ?? false);
       const verdict = serverVerdict({
         card: {
           id: s.id,
@@ -751,7 +761,6 @@ export class HostsService {
       ...hintRows.map((m) => ({ byId: m.row?.byId ?? null })),
       ...windows.values(),
     ]).catch(() => new Map<string, string>());
-    const locale = await this.locale();
     const words = (until: Date) => untilWords(until, now, zone, locale);
     for (const a of out.alerts)
       markAlertQuiet(a, a.serverId ? windows.get(a.serverId) : null, {
@@ -829,11 +838,13 @@ export class HostsService {
         name === 'server.settings_changed' || name === 'server.deleted' ? 'agents' : 'fleet',
       );
       const id = typeof d.id === 'string' ? d.id : null;
+      // A server that went takes what was kept about it along: a new one under its name starts clean.
+      if (id && name === 'server.deleted') this.forget(`guests:${id}`, `watch:${id}`, `watch-dot:${id}`);
       if (id) this.#emit({ kind: 'server', serverId: id, event: name, data: d });
       return;
     }
     if (name === 'guest.state_changed') {
-      this.forget('fleet');
+      this.forget('fleet', ...(typeof d.server === 'string' ? [`guests:${d.server}`] : []));
       if (typeof d.server === 'string' && typeof d.id === 'string')
         this.#emit({
           kind: 'guest',

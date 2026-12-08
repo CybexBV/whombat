@@ -55,7 +55,7 @@ import { type AccountTarget, accountPage, findAccount } from './accounts/index';
 import { devicePage, learningPage } from './devices';
 import { genericSlots } from './generic';
 import { kindFor } from './kinds/index';
-import { SERVICE_SETTINGS_TAB_KEY } from './kinds/settings';
+import { SERVICE_SETTINGS_TAB_KEY, settingsTabStub } from './kinds/settings';
 import { slotProblems } from './kinds/slots';
 import type { KindCtx, KindView } from './kinds/types';
 import {
@@ -242,6 +242,8 @@ export async function connectionPage(
   asked: PageRange = DEFAULT_RANGE,
   /** Gets Worth a look's lines as made, before they are marked (what `things.quiet` finds a line in). */
   linesSink?: (lines: readonly LooseNotice[]) => void,
+  /** The tab the page is opened on: the service's settings, read from the service, only when it is that one. */
+  tab?: string,
 ): Promise<ThingPage> {
   const now = services.clock();
   const entry = catalogEntry(row.catalogId) as CatalogEntry;
@@ -451,9 +453,13 @@ export async function connectionPage(
       suggestions: view?.suggestions ?? genericSuggestions(row),
     }),
   );
+  // Opened on another tab the page has: the settings tab is only named, its cards aren't read.
+  const elsewhere = tab === SUMMARY_TAB.key || (!!tab && !!view?.tabs.some((t) => t.key === tab));
   const settingsTab =
     kind?.settings && view && !bareView(view) && !view.tabs.some((t) => t.key === SERVICE_SETTINGS_TAB_KEY)
-      ? await kind.settings.tab(ctx)
+      ? elsewhere
+        ? settingsTabStub(kind.settings.name)
+        : await kind.settings.tab(ctx)
       : null;
   const extraTabs = [...(settingsTab ? [settingsTab] : []), ...(view?.tabs ?? [])].slice(0, 7);
   const summaryTab: ThingPageTab = {
@@ -622,7 +628,7 @@ export async function thingPage(
   range: PageRange = DEFAULT_RANGE,
   tab?: string,
 ): Promise<ThingPage> {
-  const page = filterPageTab(await thingPageInEnglish(services, viewer, value, timeZone, range), tab);
+  const page = filterPageTab(await thingPageInEnglish(services, viewer, value, timeZone, range, tab), tab);
   // Kinds write their pages in English; the person reads them in their own language.
   return localizeTree(page, await burrowLocale(services, viewer.burrowId));
 }
@@ -637,6 +643,8 @@ export async function thingPageInEnglish(
   value: string,
   timeZone: string,
   range: PageRange = DEFAULT_RANGE,
+  /** The tab it is opened on, when only that one is shown. */
+  tab?: string,
 ): Promise<ThingPage> {
   const target = await findThing(services, viewer, value);
   // Every page but a device still being learned says its week in one line.
@@ -645,7 +653,7 @@ export async function thingPageInEnglish(
     return withPageResearch(
       services,
       viewer,
-      await told(await connectionPage(services, viewer, target.row, timeZone, range)),
+      await told(await connectionPage(services, viewer, target.row, timeZone, range, undefined, tab)),
     );
   if (target.kind === 'device')
     return withPageResearch(

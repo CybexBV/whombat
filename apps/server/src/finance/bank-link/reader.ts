@@ -65,6 +65,8 @@ const TICK_MS = 10 * 60_000;
 const PASSES_MAX = 20;
 /** Problems of an import preview that mean the days overlap a statement the books hold already. */
 const OVERLAP = new Set(['duplicate', 'unclear_repeat']);
+/** The most accounts one read reaches (what the state command takes); a link with more reads the first of them. */
+const LINK_ACCOUNTS_READ = 50;
 /** How old Ponto's last successful fetch from the bank may be before the account is behind (`stale`). */
 export const FETCH_STALE_MS = 2 * 86_400_000;
 
@@ -183,7 +185,6 @@ export class FinanceBankLinkReader {
       event: { type: 'finance.changed', administrationId: null, areas: ['bank'] },
       eventId: null,
       at: this.services.clock().toISOString(),
-      outboxId: null,
     });
   }
 
@@ -365,7 +366,7 @@ export class FinanceBankLinkReader {
           : [],
       ),
     );
-    for (const { account, raw } of accounts.slice(0, 50)) {
+    for (const { account, raw } of accounts.slice(0, LINK_ACCOUNTS_READ)) {
       let invalid = consentRefused(account.sync) || stillEnded(known.get(account.id), account);
       const endsAt = account.consentEndsAt ? new Date(account.consentEndsAt) : null;
       const consentEnded = () => consentAt(current(), endsAt, invalid) === 'ended';
@@ -422,7 +423,15 @@ export class FinanceBankLinkReader {
     done.accounts = states.length;
     const res = await services.pipeline.commit(
       financeBankLinkState,
-      { ...base, problem: null, nextReadAt: next, accounts: states, ...stored() },
+      {
+        ...base,
+        problem: null,
+        nextReadAt: next,
+        accounts: states,
+        // Past the accounts one read reaches, the rest weren't looked at: they keep where they stood, never gone.
+        ...(accounts.length > LINK_ACCOUNTS_READ ? { partial: true } : {}),
+        ...stored(),
+      },
       as,
     );
     if (res.status === 'ok' && res.result.status === 'stale') return { ...done, superseded: true };

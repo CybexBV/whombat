@@ -295,7 +295,6 @@ export class HostInstalls {
       event: { type: 'hosts.install', installId: job.view.id, state: job.view.state },
       eventId: null,
       at: job.view.updatedAt,
-      outboxId: null,
     });
   }
 

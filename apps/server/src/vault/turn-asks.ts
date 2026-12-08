@@ -34,7 +34,7 @@ import type { DispatchRow } from '../runtime/context';
 import { dispatchPerson } from '../runtime/person';
 import type { Services } from '../services';
 import { vaultTurn } from './context';
-import { cardAnswerOrTimeout, takeCode } from './login-asks';
+import { cardAnswerOrTimeout, hasCode, takeCode } from './login-asks';
 import { destinationProblem } from './net';
 import { entryCount } from './store';
 
@@ -81,7 +81,13 @@ async function sameCard(services: Services, dispatch: DispatchRow, kind: 'login'
       if (!ask) return false;
       const same = kind === 'login' ? ask.url === origin : ask.name.toLowerCase() === host;
       if (!same) return false;
-      return card.state === 'open' || (kind === 'code' && card.answer?.vaultOutcome === 'code_given');
+      // A given code counts only while it waits to be taken: once taken (or dropped) a new code needs a new card.
+      return (
+        card.state === 'open' ||
+        (kind === 'code' &&
+          card.answer?.vaultOutcome === 'code_given' &&
+          hasCode(services, r.id, dispatch.id))
+      );
     }) ?? null
   );
 }

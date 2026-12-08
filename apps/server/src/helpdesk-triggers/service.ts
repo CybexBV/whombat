@@ -182,6 +182,7 @@ export class HelpdeskTriggers {
 
   async close(): Promise<void> {
     this.#closed = true;
+    this.#again = false;
     this.#ticker?.();
     this.#ticker = null;
     await this.idle();
@@ -189,9 +190,11 @@ export class HelpdeskTriggers {
 
   /** Waits for the pass and the reads going on now. */
   async idle(): Promise<void> {
-    await this.#ticking?.catch(() => undefined);
+    while (this.#ticking) await this.#ticking.catch(() => undefined);
     await Promise.allSettled([...this.#running.values()]);
   }
+
+  #again = false;
 
   /**
    * Reads what live automations listen to now (an automation was published, switched on or off): a connection that is
@@ -199,6 +202,10 @@ export class HelpdeskTriggers {
    */
   nudge(): void {
     if (this.#closed) return;
+    if (this.#ticking) {
+      this.#again = true;
+      return;
+    }
     void this.tick();
   }
 
@@ -208,7 +215,8 @@ export class HelpdeskTriggers {
 
   /** One pass: cursors nothing listens to go, due connections are read; old items are cleaned up hourly. */
   tick(): Promise<void> {
-    this.#ticking ??= this.#tick()
+    if (this.#ticking) return this.#ticking;
+    this.#ticking = this.#tick()
       .catch((err: unknown) =>
         this.services.log.warn(
           { err: err instanceof Error ? err.name : 'error' },
@@ -217,6 +225,10 @@ export class HelpdeskTriggers {
       )
       .finally(() => {
         this.#ticking = null;
+        if (this.#again && !this.#closed) {
+          this.#again = false;
+          void this.tick();
+        }
       });
     return this.#ticking;
   }

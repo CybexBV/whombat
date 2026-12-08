@@ -344,27 +344,6 @@ export const launchAnswered = defineCommand({
   },
 });
 
-/** The project is done with a launch's thread (its stage moved on): another lead may start. */
-export const launchEnded = defineCommand({
-  name: 'project.launch_ended',
-  schema: z.object({ requestId: z.string().min(1).max(120) }),
-  async apply(tx, ctx, input): Promise<{ ended: boolean }> {
-    asWhombat(ctx);
-    const rows = await tx
-      .update(projectLaunches)
-      .set({ state: 'ended', endedAt: ctx.now })
-      .where(
-        and(
-          eq(projectLaunches.requestId, input.requestId),
-          eq(projectLaunches.burrowId, ctx.burrow.id),
-          eq(projectLaunches.state, 'started'),
-        ),
-      )
-      .returning({ requestId: projectLaunches.requestId });
-    return { ended: rows.length > 0 };
-  },
-});
-
 export const pauseProject = defineCommand({
   name: 'project.pause',
   schema: z.object({

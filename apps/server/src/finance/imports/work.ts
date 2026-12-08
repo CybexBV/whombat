@@ -126,6 +126,9 @@ export const BankLineIn = z.object({
   providerRef: z.string().max(80).nullable().optional(),
 });
 
+/** The most lines one payroll run may have: a run is stored whole in one chunk, so the preview refuses a longer one. */
+export const PAYROLL_RUN_LINES_MAX = 2000;
+
 export const PayrollRunIn = z.object({
   runRef: z.string().min(1).max(80),
   /** The line of the file the run starts on: names the run in a problem when its reference doesn't fit. */
@@ -141,7 +144,7 @@ export const PayrollRunIn = z.object({
         credit: MinorAmount,
       }),
     )
-    .max(2000),
+    .max(PAYROLL_RUN_LINES_MAX),
 });
 
 /** A chunk of bank statements and their lines (a statement file's, or the bank link's days). */

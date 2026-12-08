@@ -217,7 +217,6 @@ export class HomeBoxService {
           event: { type: 'homeBox.message', api: HOME_API, message },
           eventId: null,
           at: this.services.clock().toISOString(),
-          outboxId: null,
         });
       },
     });
@@ -545,7 +544,7 @@ export class HomeBoxService {
     // Start the link and wait for the Home box's first answer before writing any file.
     let committed: ManagedLink | null = null;
     const probe = this.createProbeLink(input.box, reach, {
-      onAfterCommitted: () => committed,
+      onAfterCommitted: () => (committed && this.links.get(input.box) === committed ? committed : null),
     });
     probe.start();
     const first = await probe.waitForFirstOutcome(this.linkOptions.addWaitMs ?? ADD_LINK_WAIT_MS);
@@ -1220,7 +1219,6 @@ export class HomeBoxService {
       event: { type: 'homeBox.message', api: HOME_API, message },
       eventId: null,
       at: this.services.clock().toISOString(),
-      outboxId: null,
     });
   }
 

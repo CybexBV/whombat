@@ -77,6 +77,7 @@ export class SessionRegistry {
   /** Through the own address, by the visitor's address. */
   private readonly unenrolledDoor = new Map<SessionConnection, string>();
   private readonly unenrolledClaimLink = new Set<SessionConnection>();
+  private readonly promoteListeners = new Map<SessionConnection, () => void>();
   private readonly off: () => void;
   readonly limits: SessionLimits;
   /** Told when a page with the claim link opens, and when it is gone after the grace: the screen follows it. */
@@ -237,6 +238,10 @@ export class SessionRegistry {
     return true;
   }
 
+  onPromote(s: SessionConnection, listener: () => void): void {
+    this.promoteListeners.set(s, listener);
+  }
+
   /** An unenrolled session enrolled (claim, invite, recovery, pairing): it now counts as enrolled. */
   promote(s: SessionConnection): void {
     // Each is asked, so a session leaves whichever class held it.
@@ -248,6 +253,11 @@ export class SessionRegistry {
     ];
     if (held.some(Boolean)) this.enrolled.add(s);
     if (held[3]) this.claimLinkMoved();
+    const listener = this.promoteListeners.get(s);
+    if (listener) {
+      this.promoteListeners.delete(s);
+      listener();
+    }
   }
 
   detach(s: SessionConnection): void {
@@ -255,6 +265,7 @@ export class SessionRegistry {
     this.unenrolled.delete(s);
     this.unenrolledDirect.delete(s);
     this.unenrolledDoor.delete(s);
+    this.promoteListeners.delete(s);
     if (this.unenrolledClaimLink.delete(s)) this.claimLinkMoved();
   }
 

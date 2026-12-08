@@ -114,7 +114,13 @@ export async function completeFinanceUpload(
     );
     stored = result.status === 'ok';
     if (result.status !== 'ok') throw conflict('The upload could not be completed.');
-    await startOver(services, uploadId, path);
+    // The document is stored: tidying the partial file and its resume record up can't undo that. One that fails here
+    // is left for the sweeper of expired uploads.
+    try {
+      await startOver(services, uploadId, path);
+    } catch (err) {
+      services.log.warn({ uploadId, err: String(err) }, 'finance upload: could not tidy up after storing it');
+    }
     return {
       uploadId,
       document: toFinanceDocument(result.result.document),

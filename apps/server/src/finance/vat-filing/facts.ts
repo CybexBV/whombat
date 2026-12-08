@@ -4,16 +4,18 @@
  * by hand, the statements, the documents not booked yet, documents that arrived late, the filings themselves and the
  * tax answers that paid them. Reads only; the rules are core's (`vat-filing.ts`).
  */
-import type { AccountType, PeriodKey } from '@whombat/core';
+import type { AccountType, FinanceDate, PeriodKey } from '@whombat/core';
 import { periodRange } from '@whombat/core/finance';
 import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
   financeAccounts,
   financeBankAccounts,
+  financeBankLines,
   financeBankLinkAccounts,
   financeBankStatements,
   financeEntries,
+  financeImports,
   financeLines,
   financePeriods,
   financePostings,
@@ -22,6 +24,7 @@ import {
   financeVatSettledPeriods,
 } from '../../db/schema/index';
 import { type Bounds, rowBounds } from '../bank/order';
+import { statementEnd } from '../bank-link/settle';
 import { linkSpans } from './coverage';
 
 type Reader = Db | Tx;
@@ -178,7 +181,56 @@ export async function lastEntryNumber(db: Reader, adminId: string): Promise<numb
   return Number(row?.n ?? 0);
 }
 
-/** Each bank account with its statements as the Bank tab orders them (`bank/order.ts`). */
+/**
+ * The statements whose lines may not all be in yet, by id: a file whose import is still running or stopped, and no
+ * import of it finished. One the bank link stored went in whole. The same test as the link's opening (`complete`), read
+ * for all of a business's statements at once.
+ */
+async function unfinishedStatements(
+  db: Reader,
+  adminId: string,
+  statements: readonly { id: string; documentId: string }[],
+): Promise<Set<string>> {
+  if (statements.length === 0) return new Set();
+  const imports = await db
+    .select({ documentId: financeImports.documentId, status: financeImports.status })
+    .from(financeImports)
+    .where(
+      and(
+        eq(financeImports.adminId, adminId),
+        inArray(financeImports.documentId, [...new Set(statements.map((s) => s.documentId))]),
+      ),
+    );
+  const done = new Set(imports.filter((i) => i.status === 'done').map((i) => i.documentId));
+  const imported = new Set(imports.map((i) => i.documentId));
+  const pending = statements.filter((s) => imported.has(s.documentId) && !done.has(s.documentId));
+  if (pending.length === 0) return new Set();
+  const linked = await db
+    .selectDistinct({ statementId: financeBankLines.statementId })
+    .from(financeBankLines)
+    .where(
+      and(
+        eq(financeBankLines.adminId, adminId),
+        isNotNull(financeBankLines.providerTxId),
+        inArray(
+          financeBankLines.statementId,
+          pending.map((s) => s.id),
+        ),
+      ),
+    );
+  const whole = new Set(linked.map((l) => l.statementId));
+  return new Set(pending.filter((s) => !whole.has(s.id)).map((s) => s.id));
+}
+
+/** A statement as coverage reads it: `whole` false when it stops partway through its last day. */
+export type CoverageStatement = Bounds & { whole: boolean; row: { fromDate: string; toDate: string } };
+
+/**
+ * Each bank account with its statements as the Bank tab orders them (`bank/order.ts`), only those whose lines are all
+ * in, each up to the last day it covers as its file writes its end (`statementEnd`: an end at midnight belongs to the
+ * day before). Its times stay as stored, so two exports of one day still join by them. `unfinished` holds the days of
+ * its statements whose import didn't finish: those days count as unknown, and nobody may confirm them as quiet.
+ */
 export async function bankStatementSpans(
   db: Reader,
   adminId: string,
@@ -186,7 +238,8 @@ export async function bankStatementSpans(
   {
     id: string;
     name: string;
-    statements: (Bounds & { row: { fromDate: string; toDate: string } })[];
+    statements: CoverageStatement[];
+    unfinished: { fromDate: string; toDate: string }[];
   }[]
 > {
   const [accounts, statements] = await Promise.all([
@@ -202,17 +255,21 @@ export async function bankStatementSpans(
       .where(eq(financeBankAccounts.adminId, adminId)),
     db
       .select({
+        id: financeBankStatements.id,
+        documentId: financeBankStatements.documentId,
         bankAccountId: financeBankStatements.bankAccountId,
         fromDate: financeBankStatements.fromDate,
         toDate: financeBankStatements.toDate,
         fromAt: financeBankStatements.fromAt,
         toAt: financeBankStatements.toAt,
+        toAtLocal: financeBankStatements.toAtLocal,
         openingBalance: financeBankStatements.openingBalance,
         closingBalance: financeBankStatements.closingBalance,
       })
       .from(financeBankStatements)
       .where(eq(financeBankStatements.adminId, adminId)),
   ]);
+  const unfinished = await unfinishedStatements(db, adminId, statements);
   // The bank link's proved days count as an imported statement's (`linkSpans`).
   const proofs =
     accounts.length === 0
@@ -234,14 +291,46 @@ export async function bankStatementSpans(
             ),
           );
   return accounts.map((a) => {
-    const own = statements.filter((s) => s.bankAccountId === a.id).map(rowBounds);
+    const mine = statements.filter((s) => s.bankAccountId === a.id);
+    const own = mine.filter((s) => !unfinished.has(s.id)).map(coverageBounds);
     const linked = proofs
       .filter((p) => p.burrowId === a.burrowId && p.iban === a.iban && p.currency === a.currency)
       .flatMap((p) =>
-        linkSpans(own, p).map((span) => ({ ...span, row: { fromDate: span.fromDate, toDate: span.toDate } })),
+        linkSpans(own, p).map((span) => ({
+          ...span,
+          whole: true,
+          row: { fromDate: span.fromDate, toDate: span.toDate },
+        })),
       );
-    return { id: a.id, name: a.name, statements: [...own, ...linked] };
+    return {
+      id: a.id,
+      name: a.name,
+      statements: [...own, ...linked],
+      unfinished: mine
+        .filter((s) => unfinished.has(s.id))
+        .map((s) => ({ fromDate: s.fromDate, toDate: s.toDate })),
+    };
   });
+}
+
+/** A stored statement up to the last day it covers (`statementEnd`), never before its first. */
+function coverageBounds(s: {
+  fromDate: string;
+  toDate: string;
+  fromAt: Date | null;
+  toAt: Date | null;
+  toAtLocal: boolean | null;
+  openingBalance: number;
+  closingBalance: number;
+}): CoverageStatement {
+  const end = statementEnd({
+    toDate: s.toDate as FinanceDate,
+    toAt: s.toAt?.getTime() ?? null,
+    toLocal: s.toAtLocal,
+  });
+  const inside = end.toDate >= s.fromDate;
+  const toDate = inside ? end.toDate : s.fromDate;
+  return { ...rowBounds({ ...s, toDate }), whole: inside && end.whole };
 }
 
 /**

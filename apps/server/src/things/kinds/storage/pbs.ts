@@ -172,12 +172,12 @@ export function parseUsage(body: unknown, now: Date): PbsStore[] {
       const full = epoch(d['estimated-full-date']);
       const start = num(d['history-start']);
       const delta = num(d['history-delta']);
-      const history: RawPoint[] =
-        start !== null && delta !== null && delta > 0
-          ? list(d.history)
-              .slice(-800)
-              .map((v, i) => ({ at: new Date((start + i * delta) * 1000), value: num(v) }))
-          : [];
+      // The newest 800 readings, each dated by its place in the whole history.
+      const all = list(d.history);
+      const from = Math.max(0, all.length - 800);
+      const at = (i: number) => new Date(((start ?? 0) + (from + i) * (delta ?? 0)) * 1000);
+      const dated = start !== null && delta !== null && delta > 0;
+      const history: RawPoint[] = dated ? all.slice(from).map((v, i) => ({ at: at(i), value: num(v) })) : [];
       const mount = str(d['mount-status']);
       const error = str(d.error) ?? (mount === 'notmounted' ? 'Not mounted' : null);
       const maintenance = str(d['maintenance-mode']) ?? str(rec(d['maintenance-mode']).type);

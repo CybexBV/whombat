@@ -302,6 +302,73 @@ describe('Reports → VAT return: a filed return stays in reach', () => {
   });
 });
 
+describe('Reports → VAT return: what stands in the way and what goes in', () => {
+  it('says a statement still being imported keeps the return open, and offers no confirming it', async () => {
+    open(
+      `/finance/reports?report=vat&admin=${HOLD}&period=2026-Q2`,
+      FINANCE_VAT_FILED_MINOR,
+      patched({
+        '/finance/vat/filings': (body) => ({
+          ...body,
+          blocks: [
+            {
+              kind: 'statements',
+              bankAccountId: 'fbk_fxsavings',
+              bankAccountName: 'Savings',
+              gap: 'between',
+              after: '2026-04-30',
+              before: '2026-06-01',
+              confirmable: false,
+              incompleteImport: true,
+            },
+          ],
+        }),
+      }),
+    );
+    const card = await panel('open');
+    const block = card.querySelector('[data-vat-block-importing]');
+    expect(block?.textContent).toContain('Savings');
+    expect(block?.textContent).toContain(dayShort('2026-05-01', 'en-GB'));
+    expect(block?.textContent).not.toContain(EN_FINANCE_VAT_FILING['fin.vf.block.orConfirm']);
+    expect(card.querySelector('[data-vat-block-quiet]')).toBeNull();
+    expect(card.querySelector<HTMLButtonElement>('[data-vat-mark-filed]')?.disabled).toBe(true);
+  });
+
+  it('asks which earlier corrections went in, none ticked, and sends exactly the ticked ones', async () => {
+    const user = userEvent.setup();
+    const { calls } = open(
+      `/finance/reports?report=vat&admin=${HOLD}&period=2026-Q2`,
+      FINANCE_VAT_FILED_MINOR,
+      patched({
+        '/finance/vat/filings': (body) => ({
+          ...body,
+          eligibleCorrections: [
+            { period: '2026-Q1', vat: 4_200, foundOn: '2026-08-01' },
+            { period: '2025-Q4', vat: -1_000, foundOn: null },
+            // Found after the day the return is filed on: it can't be in it.
+            { period: '2025-Q3', vat: 500, foundOn: '2026-12-01' },
+          ],
+        }),
+      }),
+    );
+    const card = await panel('open');
+    await user.click(card.querySelector('[data-vat-mark-filed]') as HTMLButtonElement);
+    const form = await markForm();
+    const boxes = [...form.querySelectorAll<HTMLInputElement>('[data-vat-take-in-period]')];
+    expect(boxes.map((b) => b.dataset.vatTakeInPeriod)).toEqual(['2026-Q1', '2025-Q4']);
+    expect(boxes.every((b) => !b.checked)).toBe(true);
+    // Without a 5g nothing is taken in, so nothing is asked.
+    const fiveG = within(form).getByLabelText(/5g/i);
+    await user.clear(fiveG);
+    expect(form.querySelector('[data-vat-take-in]')).toBeNull();
+    await user.type(fiveG, '1361');
+    await user.click(form.querySelector('[data-vat-take-in-period="2026-Q1"]') as HTMLInputElement);
+    await user.click(within(form).getByRole('button', { name: /mark as filed/i }));
+    await waitFor(() => expect(filings(calls)).toHaveLength(1));
+    expect(filings(calls)[0]?.body).toMatchObject({ includedCorrectionPeriods: ['2026-Q1'] });
+  });
+});
+
 describe('Overview → keep aside for tax', () => {
   it('shows what to keep aside and sends an assessment in cents', async () => {
     const user = userEvent.setup();

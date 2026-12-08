@@ -649,7 +649,11 @@ export class DirectListener {
     ws.on('message', () => {
       alive = true;
     });
+    let closed = false;
+    let helloTimer: ReturnType<typeof setTimeout> | null = null;
     ws.once('close', () => {
+      closed = true;
+      if (helloTimer) clearTimeout(helloTimer);
       clearInterval(heartbeat);
       this.clients.delete(ws);
     });
@@ -658,10 +662,17 @@ export class DirectListener {
     // and attach the binary byte stream synchronously before the client's first Noise message arrives.
     const v2Class = directClassOfSubprotocol(ws.protocol);
     if (v2Class !== null) {
-      this.admitAndStart(ws, meta, { t: 'hello', v: DIRECT_PROTOCOL_VERSION, class: v2Class }, false);
+      this.admitAndStart(
+        ws,
+        meta,
+        { t: 'hello', v: DIRECT_PROTOCOL_VERSION, class: v2Class },
+        false,
+        () => closed,
+      );
       return;
     }
-    const helloTimer = setTimeout(() => {
+    helloTimer = setTimeout(() => {
+      if (closed) return;
       this.counts.badHellos += 1;
       this.guard.failed(meta.remote);
       ws.close(DIRECT_CLOSE.badHello, 'hello timeout');
@@ -669,7 +680,10 @@ export class DirectListener {
     helloTimer.unref?.();
     const onHello = (raw: WebSocket.RawData, isBinary: boolean) => {
       ws.off('message', onHello);
-      clearTimeout(helloTimer);
+      if (helloTimer) {
+        clearTimeout(helloTimer);
+        helloTimer = null;
+      }
       const parsed = isBinary ? null : parseDirectUpstream(raw.toString());
       if (!parsed?.ok) {
         this.counts.badHellos += 1;
@@ -677,7 +691,7 @@ export class DirectListener {
         ws.close(DIRECT_CLOSE.badHello, isBinary ? 'binary before welcome' : parsed?.error.slice(0, 100));
         return;
       }
-      this.admitAndStart(ws, meta, parsed.value, true);
+      this.admitAndStart(ws, meta, parsed.value, true, () => closed);
     };
     ws.on('message', onHello);
   }
@@ -687,6 +701,7 @@ export class DirectListener {
     meta: Omit<DirectMeta, 'hello'>,
     hello: DirectHello,
     sendWelcome: boolean,
+    isClosed: () => boolean,
   ): void {
     const admit = this.options.admit();
     if (admit === 'full') {
@@ -730,6 +745,7 @@ export class DirectListener {
         this.guard.endHandshake(meta.remote);
         if (outcome === 'session') {
           this.counts.sessions += 1;
+          if (isClosed() || ws.readyState !== ws.OPEN) return;
           this.sessions += 1;
           ws.once('close', () => {
             this.sessions -= 1;

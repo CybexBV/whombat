@@ -27,13 +27,13 @@ import {
   type SignedEvent,
   topics,
 } from '@whombat/core';
-import { eq, lt, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { scrubForAgent } from '../agent-commands/secrets';
 import { createAskApproval } from '../approvals/create';
 import { appendSignedEvent, lockBurrow, toAuditEvent } from '../audit/events';
 import type { Tx } from '../db/client';
-import { approvals, burrows, outbox, principals } from '../db/schema/index';
+import { approvals, burrows, principals } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
 import { forbidden, notFound, validationError } from '../lib/errors';
 import { iso } from '../lib/time';
@@ -201,7 +201,6 @@ class Session implements TxSession {
       event: JSON.parse(JSON.stringify(o.event)) as RealtimeEvent,
       eventId: o.eventId,
       at,
-      outboxId: null,
     }));
   }
 }
@@ -214,8 +213,13 @@ export async function loadBurrowRow(db: Services['db'] | Tx, id: string): Promis
 /** How long one write may wait for the burrow lock, and one of its statements may run. */
 export const WRITE_LIMIT = '60s';
 
+/** Log a warning when waiting on a burrow lock reaches either threshold. */
+const BURROW_LOCK_SLOW_MS = 2_000;
+const BURROW_LOCK_HIGH_WATER = 5;
+
 export class Pipeline {
   private readonly registry = new Map<string, CommandDef>();
+  private readonly waitingByBurrow = new Map<string, number>();
 
   constructor(private readonly services: Services) {}
 
@@ -378,7 +382,25 @@ export class Pipeline {
           await tx.execute(
             sql`select set_config('statement_timeout', ${WRITE_LIMIT}, true), set_config('lock_timeout', ${WRITE_LIMIT}, true)`,
           );
-          if (burrowId) await lockBurrow(tx, burrowId);
+          if (burrowId) {
+            const waiting = (this.waitingByBurrow.get(burrowId) ?? 0) + 1;
+            this.waitingByBurrow.set(burrowId, waiting);
+            const waitStart = Date.now();
+            try {
+              await lockBurrow(tx, burrowId);
+            } finally {
+              const left = (this.waitingByBurrow.get(burrowId) ?? 1) - 1;
+              if (left > 0) this.waitingByBurrow.set(burrowId, left);
+              else this.waitingByBurrow.delete(burrowId);
+            }
+            const waitMs = Date.now() - waitStart;
+            if (waitMs >= BURROW_LOCK_SLOW_MS || waiting >= BURROW_LOCK_HIGH_WATER) {
+              this.services.log.warn(
+                { burrowId, waitMs, waitingCount: waiting },
+                'slow or contended burrow lock acquisition',
+              );
+            }
+          }
           const s = new Session(tx, this.services, burrowId);
           session = s;
           const value = await fn(s);
@@ -430,22 +452,7 @@ export class Pipeline {
       }
     }
   }
-
-  /**
-   * Housekeeping (startup and hourly): prunes any leftover rows in the retired Postgres `outbox` table from
-   * earlier releases. New commits publish directly to the in-process bus after commit.
-   */
-  async drainOutbox(): Promise<{ deleted: number }> {
-    const cutoff = new Date(this.services.clock().getTime() - OUTBOX_KEEP_MS);
-    const deleted = await dbWrite(this.services.db, (w) =>
-      w.delete(outbox).where(lt(outbox.createdAt, cutoff)),
-    );
-    return { deleted: deleted.count };
-  }
 }
-
-/** How long outbox rows are kept (SV-05). */
-export const OUTBOX_KEEP_MS = 24 * 3600_000;
 
 /** The log names who asked: the member when a member asked for the owner's turn. */
 function behalf(onBehalfOf: OnBehalfOf): Partial<EmitFields> {

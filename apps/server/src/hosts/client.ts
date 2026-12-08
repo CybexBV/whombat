@@ -252,10 +252,10 @@ export class HostsClient {
 
   /**
    * A streaming GET (`/api/v1/events`): resolves with the response once its head arrived; the caller reads and destroys
-   * it. A non-2xx answer throws `HostsError`.
+   * it. A non-2xx answer throws `HostsError`; a 401 is tried once more with the token read again.
    */
-  async open(req: HostsRequest): Promise<{ res: IncomingMessage; request: ClientRequest }> {
-    const headers = { ...(await this.headers(req.actor)), ...(req.headers ?? {}) };
+  async open(req: HostsRequest, fresh = false): Promise<{ res: IncomingMessage; request: ClientRequest }> {
+    const headers = { ...(await this.headers(req.actor, fresh)), ...(req.headers ?? {}) };
     let stream: Awaited<ReturnType<typeof openUnixHttp>>;
     try {
       stream = await openUnixHttp({
@@ -272,6 +272,12 @@ export class HostsClient {
     }
     const status = stream.res.statusCode ?? 0;
     if (status >= 200 && status < 300) return stream;
+    // The service wrote a new token since it was read: once more with the token read again, as `send` does.
+    if (status === 401 && !fresh && this.tokenFile) {
+      stream.res.resume();
+      stream.request.destroy();
+      return this.open(req, true);
+    }
     let body: Buffer;
     try {
       body = await readUnixHttpBody(stream.res, 64 * 1024);

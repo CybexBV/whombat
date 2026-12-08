@@ -366,6 +366,13 @@ describe('uploads and downloads', () => {
       chunkSize: CHUNK,
     });
     expect(s.answer).toMatchObject({ t: 'error', code: 'stream_refused' });
+    const homeImport = await c.open({
+      kind: 'upload',
+      target: { type: 'home-import', burrow: 'burrow-hq' },
+      size: 10,
+      chunkSize: CHUNK,
+    });
+    expect(homeImport.answer).toMatchObject({ t: 'error', code: 'stream_refused' });
     expect(
       await c.request('uploads.create', {
         params: { burrow: 'burrow-hq' },

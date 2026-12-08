@@ -84,7 +84,6 @@ describe('changesBurrows', () => {
       event,
       eventId: null,
       at: '',
-      outboxId: 1,
     }) as BusFrame;
   const audit = (type: string) => frame({ type: 'audit.appended', event: { type } });
 

@@ -2680,7 +2680,6 @@ export class DeskService {
         event: { type: 'desk.changed' },
         eventId: null,
         at,
-        outboxId: null,
       });
   }
 }

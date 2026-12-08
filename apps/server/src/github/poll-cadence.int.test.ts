@@ -279,7 +279,6 @@ describe('the schedule (PL-01)', () => {
         event: { type: 'run.updated', run: { ...run, status: 'live' } },
         eventId: null,
         at: new Date(now).toISOString(),
-        outboxId: null,
       });
       expect(plan(p)?.wokenAt).toBe(now);
       expect(await p.pollDue()).toMatchObject({ repos: 1 });

@@ -17,7 +17,6 @@ export async function publishServicesChanged(services: Services): Promise<void> 
       event: { type: 'services.changed' },
       eventId: null,
       at: iso(services.clock()),
-      outboxId: null,
     });
   } catch (err) {
     services.log.warn({ err: String(err) }, 'could not tell that the agent’s services changed');

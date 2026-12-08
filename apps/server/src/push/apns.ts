@@ -146,12 +146,30 @@ export const sendApns: PushTransport = async (config, log, device, payload) => {
       : buildApnsPayload(safe),
   );
   let outcome: PushOutcome;
-  const session = connect(`https://${host}`);
+  let session: ReturnType<typeof connect> | null = null;
+  let timedOut = false;
   try {
+    const jwt = providerToken(APNS_KEY_ID, APNS_TEAM_ID, privateKey);
+    const active = connect(`https://${host}`);
+    session = active;
     outcome = await new Promise<PushOutcome>((resolve, reject) => {
-      session.on('error', reject);
-      const jwt = providerToken(APNS_KEY_ID, APNS_TEAM_ID, privateKey);
-      const req = session.request({
+      let settled = false;
+      const finish = (fn: () => void) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        fn();
+      };
+      const timer = setTimeout(() => {
+        timedOut = true;
+        finish(() => {
+          active.destroy();
+          reject(new Error('APNs request timed out'));
+        });
+      }, 10_000);
+      timer.unref?.();
+      active.on('error', (err) => finish(() => reject(err)));
+      const req = active.request({
         [constants.HTTP2_HEADER_METHOD]: 'POST',
         [constants.HTTP2_HEADER_PATH]: `/3/device/${device.token}`,
         authorization: `bearer ${jwt}`,
@@ -168,19 +186,24 @@ export const sendApns: PushTransport = async (config, log, device, payload) => {
         responseBody += chunk;
       });
       req.on('end', () => {
-        const outcome = apnsOutcome(status, responseBody);
-        if (outcome === 'failed')
-          log.warn({ deviceId: device.id, status, body: responseBody }, 'APNs request rejected');
-        resolve(outcome);
+        finish(() => {
+          const result = apnsOutcome(status, responseBody);
+          if (result === 'failed')
+            log.warn({ deviceId: device.id, status, body: responseBody }, 'APNs request rejected');
+          resolve(result);
+        });
       });
-      req.on('error', reject);
+      req.on('close', () => {
+        finish(() => reject(new Error('APNs stream closed before end')));
+      });
+      req.on('error', (err) => finish(() => reject(err)));
       req.end(body);
     });
   } catch (err) {
     log.warn({ deviceId: device.id, err: String(err) }, 'APNs request failed');
     outcome = 'failed';
   } finally {
-    session.close();
+    if (session && !timedOut && !session.destroyed) session.close();
   }
   return outcome;
 };

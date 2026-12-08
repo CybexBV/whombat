@@ -774,8 +774,11 @@ export class PersonalPasskeyService {
 
   /* The lists, to control ----------------------------------------------------------------------------------------- */
 
+  private stopped = false;
+
   /** Sends what control hasn't taken now (and again later while it can't), outside the request that asked. */
   sendSoon(): void {
+    if (this.stopped) return;
     if (this.retry) clearTimeout(this.retry);
     this.retry = null;
     if (this.sending) {
@@ -785,6 +788,7 @@ export class PersonalPasskeyService {
     this.sending = outsideCommandScope(() =>
       this.send()
         .then((outcome) => {
+          if (this.stopped) return;
           if (outcome === 'done') {
             this.retryMs = SEND_RETRY_MS;
             return;
@@ -796,16 +800,17 @@ export class PersonalPasskeyService {
         .catch((err) => this.services.log.warn({ err: String(err) }, 'your passkey: lists not sent'))
         .finally(() => {
           this.sending = null;
-          if (this.sendAgain) {
-            this.sendAgain = false;
-            this.sendSoon();
-          }
+          if (this.stopped || !this.sendAgain) return;
+          this.sendAgain = false;
+          this.sendSoon();
         }),
     );
   }
 
   /** Stops trying again (the runtime's close). */
   stop(): void {
+    this.stopped = true;
+    this.sendAgain = false;
     if (this.retry) clearTimeout(this.retry);
     this.retry = null;
   }

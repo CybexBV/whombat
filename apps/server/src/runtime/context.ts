@@ -33,7 +33,7 @@ import { browserContextFor, turnLoginsFor } from '../browser/context';
 import { changeWindowOf } from '../care/window';
 import { channelsHiddenInTurn } from '../channels/access';
 import { turnTopic } from '../chats/read';
-import { readsRoom, threadedRoom } from '../chats/rooms';
+import { readsRoomWindow } from '../chats/rooms';
 import { turnRuntimeOf } from '../chats/runtime-rules';
 import { loadBurrowRow } from '../commit/pipeline';
 import { connectionsContextFor } from '../connections/context';
@@ -341,7 +341,7 @@ export async function buildDispatchContext(
   // whatever kind of room that is: what strangers sent mustn't pull the room's other messages into its answer. In the
   // person's Chat and Feedback every thread is a conversation of its own, so a turn there doesn't read the room either:
   // a new thread starts fresh (docs/decisions/chat-channel.md).
-  const roomWindow = person !== null && readsRoom(conversation, person) && !threadedRoom(conversation);
+  const roomWindow = readsRoomWindow(conversation, person, row.trigger);
   let trigger: DispatchContextType['trigger'];
   let window: DispatchContextType['window'];
   let thread: DispatchContextType['thread'];

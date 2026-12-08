@@ -410,7 +410,6 @@ export const markRead = defineCommand({
           event: { type: 'conversation.unread', conversationId: input.conversationId, ...counts },
           eventId: null,
           at: services.clock().toISOString(),
-          outboxId: null,
         });
       },
       unreadKey(input.conversationId),

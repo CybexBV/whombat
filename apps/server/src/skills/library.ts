@@ -22,7 +22,7 @@ import {
   type SkillOrigin,
   skillCategoryTitle,
 } from '@whombat/core';
-import { notFound } from '../lib/errors';
+import { ApiError, notFound } from '../lib/errors';
 import { loadAgentRow, type PrincipalRow } from '../read/principals';
 import type { Services } from '../services';
 import { skillsCall } from './hermes';
@@ -165,12 +165,26 @@ export async function findSkill(services: Services, name: string): Promise<Herme
   return found;
 }
 
+/** Builds the library item for an already-loaded skill summary. */
+export function skillItem(
+  services: Services,
+  viewer: SkillViewer,
+  summary: HermesSkillSummary,
+): SkillLibraryItem | null {
+  return itemOf(summary, libraryFacts(services, viewer));
+}
+
 /** The row of a skill as it is now; null when none is left. */
 export async function itemNow(
   services: Services,
   viewer: SkillViewer,
   name: string,
 ): Promise<SkillLibraryItem | null> {
-  const s = await findSkill(services, name).catch(() => null);
-  return s ? itemOf(s, libraryFacts(services, viewer)) : null;
+  try {
+    const s = await findSkill(services, name);
+    return itemOf(s, libraryFacts(services, viewer));
+  } catch (err) {
+    if (err instanceof ApiError && err.code === 'not_found') return null;
+    throw err;
+  }
 }

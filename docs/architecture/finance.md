@@ -3527,8 +3527,10 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
   filed ones and cleared when they match again; a VAT code corrected on a posted line is read once, after its reversal
   and its copy; a purchase that arrived in a later fiscal year, booked after filing, is left out
   (`documents.ts`'s `laterYearEntries`); without one no deadline is shown. A correction that adds VAT is paid
-  once the additional assessment comes. *Filed* with a 5g takes in the earlier returns' corrections up to €1,000 that
-  no other filing took in yet, in cents (`included_corrections`), so *Keep aside* counts them once.
+  once the additional assessment comes. When marking a return *Filed* with a 5g, the dialog lists earlier returns'
+  untaken corrections up to €1,000 found on or before the filing date (`eligibleCorrections`) so the owner ticks which
+  ones went into this return (`includedCorrectionPeriods`, saved as `included_corrections` in cents), so *Keep aside*
+  counts them once; older apps that omit the field take in every eligible correction found on or before the filing date.
 - Late purchases (`arrival.ts`, `late.ts`, core's `documentArrival`): a purchase invoice or credit note that arrived
   after its invoice-date period ended is booked on the day it arrived, whether or not that period is marked filed (the
   first open month's first day when that month is closed), so its input VAT goes in the return of the period it

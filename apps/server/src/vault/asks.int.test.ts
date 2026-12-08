@@ -484,6 +484,9 @@ describe('Hermes’s own asks and codes (VLT-44, VLT-45)', () => {
     expect((await wait(turn.dispatchId, messageId)).body).toEqual({ status: 'code', code });
     // Once.
     expect((await wait(turn.dispatchId, messageId)).body).toEqual({ status: 'declined' });
+    // A second code for the same site gets a new card: the taken one doesn't answer again.
+    const again = await ask(turn.dispatchId, { kind: 'code', origin: 'https://login.asks.test' });
+    expect(again.body.messageId).not.toBe(messageId);
     expect(await wokenBy(messageId)).toBeNull();
     await nowhere(code, null);
 

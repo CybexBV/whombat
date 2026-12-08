@@ -19,6 +19,7 @@
  * sealed (as `vault_save`'s does, VS-S04) and is opened inside it. Never logged.
  */
 import {
+  GUIDE_ERROR_STATUS,
   GUIDE_VAULT_SERVER_TRIES,
   type GuideCard,
   type GuideVaultAsk,
@@ -221,32 +222,40 @@ export async function saveServerAsk(
 
   // The name the agent gave (or the server's in the Vault), else the server's own short host name, else its address.
   const name = ask.name !== server.host ? ask.name : (found.hostname ?? addressName(server.host));
-  const res = await services.pipeline.commit(
-    askServerSave,
-    {
-      messageId: row.id,
-      entryId,
-      ...(existing
-        ? {}
-        : {
-            create: {
-              sealed: services.custody.seal(vaultSecretAad(entryId), privateKey),
-              auth,
-              name: way === 'own_key' ? name : SERVERS_KEY.name,
-              description: way === 'own_key' ? `Your own key for ${name}.` : SERVERS_KEY.description,
-            },
-          }),
-      name,
-      host: server.host,
-      port: server.port,
-      username: ask.username,
-      hostKey: found.hostKey,
-      ...(way === 'keep_password'
-        ? { password: services.custody.seal(cardTransitAad(row.id), password) }
-        : {}),
-    },
-    { burrowId: place.burrow.id, actorId: person.id },
-  );
+  const res = await services.pipeline
+    .commit(
+      askServerSave,
+      {
+        messageId: row.id,
+        entryId,
+        ...(existing
+          ? {}
+          : {
+              create: {
+                sealed: services.custody.seal(vaultSecretAad(entryId), privateKey),
+                auth,
+                name: way === 'own_key' ? name : SERVERS_KEY.name,
+                description: way === 'own_key' ? `Your own key for ${name}.` : SERVERS_KEY.description,
+              },
+            }),
+        name,
+        host: server.host,
+        port: server.port,
+        username: ask.username,
+        hostKey: found.hostKey,
+        ...(way === 'keep_password'
+          ? { password: services.custody.seal(cardTransitAad(row.id), password) }
+          : {}),
+      },
+      { burrowId: place.burrow.id, actorId: person.id },
+    )
+    .catch((err: unknown) => {
+      // The Vault refused to keep it (full, a key that isn't the person's): said on the field, costing no try. The
+      // card's own refusals pass as they are.
+      if (err instanceof ApiError && err.status < 500 && !isGuideError(err))
+        throw onField(fieldOf(way), err.message);
+      throw err;
+    });
   if (res.status !== 'ok') throw onField(fieldOf(way), 'That can’t be saved now.');
   if (res.result.changed) return tried(services, place, row, ask, way, new Refused('host_key_changed'));
   return { entryId, name: ask.name, outcome: found.outcome, server: res.result.server, wake: true };
@@ -333,6 +342,12 @@ async function signIn(
 /** The field a way's refusals show on. */
 function fieldOf(way: GuideVaultServerWay): string {
   return way === 'own_key' ? VAULT_ASK_FIELDS.privateKey : VAULT_ASK_FIELDS.password;
+}
+
+/** Whether an error is one of the card's own (`guideError`), which the card already shows as it should. */
+function isGuideError(err: ApiError): boolean {
+  const code = (err.extra.details as { code?: unknown } | undefined)?.code;
+  return typeof code === 'string' && code in GUIDE_ERROR_STATUS;
 }
 
 function onField(field: string, message: string) {

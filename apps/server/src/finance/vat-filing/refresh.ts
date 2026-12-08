@@ -148,23 +148,27 @@ export async function afterVatBooksChanged(
   }
 
   // Settlement drafts still waiting, and returns whose settlement by hand may have been reversed.
+  // Read in one query with their lines: this runs under the write lock.
+  const proposalIds = filings.flatMap((f) => (f.settlementProposalId ? [f.settlementProposalId] : []));
   const proposals = new Map<
     string,
     { status: string; entryDate: string; lines: ProposalLine[]; edited: boolean }
-  >();
-  for (const filing of filings) {
-    if (!filing.settlementProposalId) continue;
-    const [p] = await tx
-      .select({
-        status: financeProposals.status,
-        entryDate: financeProposals.entryDate,
-        lines: financeProposals.lines,
-        edited: financeProposals.edited,
-      })
-      .from(financeProposals)
-      .where(eq(financeProposals.id, filing.settlementProposalId));
-    if (p) proposals.set(filing.settlementProposalId, p);
-  }
+  >(
+    proposalIds.length === 0
+      ? []
+      : (
+          await tx
+            .select({
+              id: financeProposals.id,
+              status: financeProposals.status,
+              entryDate: financeProposals.entryDate,
+              lines: financeProposals.lines,
+              edited: financeProposals.edited,
+            })
+            .from(financeProposals)
+            .where(inArray(financeProposals.id, proposalIds))
+        ).map(({ id, ...p }) => [id, p]),
+  );
   const due = filings.filter((f) => {
     if (f.fiveG === null) return false;
     if (f.settlementProposalId === null) return touches(f, vatDueDate(f.periodKey));

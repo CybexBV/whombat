@@ -247,7 +247,6 @@ export class HostRepoints {
       event: { type: 'hosts.repoint', repointId: job.view.id, state: job.view.state },
       eventId: null,
       at: iso(this.services.clock()),
-      outboxId: null,
     });
   }
 

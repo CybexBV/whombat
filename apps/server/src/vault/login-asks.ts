@@ -81,6 +81,11 @@ export function takeCode(services: Services, messageId: string, dispatchId: stri
   return held.code;
 }
 
+/** Whether a code is held for a card and the turn that asked, without taking it. */
+export function hasCode(services: Services, messageId: string, dispatchId: string): boolean {
+  return stateOf(services).codes.get(messageId)?.dispatchId === dispatchId;
+}
+
 /** The turns holding a code (the orphan sweep asks which still run). */
 export function codeDispatches(services: Services): string[] {
   return [...new Set([...stateOf(services).codes.values()].map((h) => h.dispatchId))];

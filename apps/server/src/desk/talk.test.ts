@@ -567,7 +567,6 @@ function publish(bus: RealtimeBus, event: RealtimeEvent): void {
     event,
     eventId: null,
     at: '',
-    outboxId: null,
   });
 }
 

@@ -139,7 +139,10 @@ export interface ImapSession {
   create(path: string): Promise<void>;
   /** Waits in IMAP IDLE on the open folder and calls `onExists` whenever new mail arrives, until aborted or closed. */
   idle?(onExists: () => void, signal: AbortSignal): Promise<void>;
+  /** Signs out, or drops the connection when the server doesn't answer that soon. */
   close(): Promise<void>;
+  /** Drops the connection at once, without signing out (a call past its deadline). */
+  forceClose(): void;
 }
 
 export type OpenImap = (options: ImapConnectOptions) => Promise<ImapSession>;
@@ -232,6 +235,9 @@ function metaOf(
       : {}),
   };
 }
+
+/** How long a sign-out may take before the connection is dropped. */
+export const LOGOUT_WAIT_MS = 1_500;
 
 class ImapflowSession implements ImapSession {
   readonly capabilities: ReadonlySet<string>;
@@ -418,10 +424,27 @@ class ImapflowSession implements ImapSession {
   }
 
   async close(): Promise<void> {
+    // A server that doesn't answer the sign-out mustn't hold the call: the connection is dropped instead.
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<'late'>((resolve) => {
+      timer = setTimeout(() => resolve('late'), LOGOUT_WAIT_MS);
+      timer.unref?.();
+    });
     try {
-      await this.client.logout();
+      const ended = await Promise.race([this.client.logout().then(() => 'out' as const), late]);
+      if (ended === 'late') this.forceClose();
     } catch {
+      this.forceClose();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  forceClose(): void {
+    try {
       this.client.close();
+    } catch {
+      // Already closed.
     }
   }
 }

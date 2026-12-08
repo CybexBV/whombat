@@ -14,6 +14,7 @@ import {
   settingAction,
   settingsPanels,
   settingsTab,
+  settingsTabStub,
   valueWords,
   withCurrent,
 } from './settings';
@@ -144,6 +145,13 @@ describe('settingsTab and declaredSettings', () => {
       'http://192.0.2.10:8080/settings/danger',
     );
     expect(rows.find((r) => r.id === 'same_page')?.elsewhere?.url).toBe('http://192.0.2.10:8080/settings');
+  });
+
+  it('names the tab the same way without its cards, for a page opened on another tab', async () => {
+    const stub = settingsTabStub('Demo');
+    const tab = await declaredSettings(makeDeclared()).tab(fakeCtx());
+    expect(stub).toEqual({ key: tab.key, label: tab.label, panels: [] });
+    expect(ThingPageTab.safeParse(stub).success).toBe(true);
   });
 
   it('shows an unread card when reading fails, using a custom unread message when declared', async () => {

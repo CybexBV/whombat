@@ -43,7 +43,9 @@ export async function postLeftPictures(services: Services, on: ReadonlySet<strin
     .from(projectShots)
     .innerJoin(projects, eq(projects.id, projectShots.projectId))
     .leftJoin(dispatches, eq(dispatches.id, projectShots.offeredTo))
-    .where(and(isNull(projectShots.toldAt), inArray(projectShots.burrowId, [...on])));
+    .where(
+      and(isNull(projectShots.toldAt), isNull(projects.endedAt), inArray(projectShots.burrowId, [...on])),
+    );
   const now = services.clock().getTime();
   const due = new Map<string, (typeof rows)[number]>();
   for (const r of rows) {

@@ -42,7 +42,7 @@ import {
   topics,
   unrunnableReply,
 } from '@whombat/core';
-import { and, asc, eq, gt, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, lte, ne, or } from 'drizzle-orm';
 import type { z } from 'zod';
 import { forgetEndedTurnSecrets, forgetTurnSecrets } from '../agent-commands/secrets';
 import { slidTokenExpiry } from '../auth/agent-tokens';
@@ -54,16 +54,7 @@ import { failDispatchRuns } from '../commands/agent-runs';
 import { settleAgentStatus } from '../commands/agent-status';
 import type { TxSession } from '../commit/types';
 import type { Tx } from '../db/client';
-import {
-  agentSchedules,
-  burrows,
-  chatThreadEngines,
-  dispatches,
-  feedbackAssessments,
-  principals,
-  runs,
-  searchAnswers,
-} from '../db/schema/index';
+import { agentSchedules, dispatches, feedbackAssessments, runs, searchAnswers } from '../db/schema/index';
 import type { CacheJudgement, StoredUsage } from '../domain/cache-result';
 import { followDispatch } from '../domain/plan-follow';
 import { personOfAccountIn } from '../domain/turn-person';
@@ -77,7 +68,6 @@ import { gatewaySwitchesAnywhere } from '../gateway/store';
 import { ApiError, notFound } from '../lib/errors';
 import { DEFAULT_MCP_LIMITS, type McpLimits, McpRateLimiter } from '../mcp/rate-limit';
 import { mcpToolList } from '../mcp/server';
-import { loadMessageRow } from '../read/messages';
 import { toSearchAnswer } from '../read/search';
 import { postWaitingScheduleCards } from '../schedules/commands';
 import type { Services } from '../services';
@@ -88,30 +78,23 @@ import {
   publishDispatches,
   recordActivity,
 } from './activity';
-import { cappedAtClaim, hiddenAtClaim } from './asker';
 import { CacheNotes } from './cache-notes';
+import { claimDispatchInTx } from './claim-tx';
 import { buildDispatchContext, type DispatchRow } from './context';
 import { dispatchScopeOf, runInDispatchScope } from './dispatch-scope';
 import {
   anyBurrowDiggerOn,
-  candidateDiggerEligible,
-  decideClaimEngine,
-  diggerCandidateSql,
   findUnrunnableDispatches,
   resolveClaimRouteAndEngine,
   runnerEnginesOf,
 } from './engine-claim';
-import { failureReportOf, publicRefusal, recordTurnFailure, requeueSuperseded } from './failure';
+import { failureReportOf, publicRefusal, recordTurnFailure } from './failure';
 import { keptError, logFailedTurn } from './kept-failure';
 import { holding, LIVE, lostLease, stillHeld } from './leases';
 import { noteModelFallback } from './model-fallback';
-import { outsidersWrote } from './outsiders-marks';
-
-import { holdsItsPlace, outsidersTurnsInFlight, placeKey } from './places';
 import { attemptsAfterRequeue, waitedForProfile } from './requeue';
 import { afterRunTurn, reconcileLiveRuns } from './run-recovery';
 import {
-  claimedSession,
   forgetAheadSession,
   forgetLateSession,
   resumedCacheResult,
@@ -124,7 +107,6 @@ import {
   usesSessions,
 } from './sessions';
 import { FollowUps } from './steering';
-import { turnProviderSql } from './turn-runtime';
 
 export type ClaimBody = z.output<typeof runnerApi.claim.body>;
 export type ProgressBody = z.output<typeof runnerApi.progress.body>;
@@ -209,7 +191,6 @@ type Unsent = boolean | 'borrowed';
 type FinalizeGuard = { lease?: RunnerLease; expiredBy?: Date; queuedOnly?: boolean; unsent?: Unsent };
 /** How far back the sweep looks for the card of a schedule that already ended, which its ended turn never posted. */
 const ORPHAN_CARDS_WITHIN_MS = 24 * 3_600_000;
-const CLAIM_LOCK = 0x57484e52; // "WHNR": serializes claims so the in-flight invariant cannot race.
 
 export class RunnerRuntime {
   readonly options: RuntimeOptions;
@@ -402,7 +383,11 @@ export class RunnerRuntime {
 
   /* Claim ---------------------------------------------------------------------------------------- */
 
-  async claim(body: ClaimBody, signal?: AbortSignal): Promise<DispatchContext | null> {
+  async claim(
+    body: ClaimBody,
+    signal?: AbortSignal,
+    enrich?: (context: DispatchContext) => Promise<DispatchContext>,
+  ): Promise<DispatchContext | null> {
     const engines = runnerEnginesOf(body.engines);
     this.claimers.add(body.runnerId);
     this.seen(body.runnerId, {
@@ -432,15 +417,14 @@ export class RunnerRuntime {
         }
         const { gateway, gatewayFallback, diggerStage } = outcome;
         await this.settleStatus(row);
+        let context: DispatchContext;
         try {
-          const context = await buildDispatchContext(this.services, row, {
+          context = await buildDispatchContext(this.services, row, {
             gateway,
             gatewayFallback,
             ...(diggerStage ? { diggerStage } : {}),
             borrowedSession: unsent === 'borrowed',
           });
-          if (signal?.aborted) return this.giveBack(row, unsent);
-          return context;
         } catch (err) {
           // A Finance document read whose owner's consent no longer holds: its read says why, and the turn ends without
           // running (no retry: it would only refuse again).
@@ -458,8 +442,8 @@ export class RunnerRuntime {
             await this.finalize(row.id, { outcome: 'done' });
             continue;
           }
-          // Whombat refused an assessment after its start (feedback.md, review-2 F5): the turn fails for good (no
-          // retry: it would only refuse again) and its report is blocked (or paused) with the reason.
+          // Whombat refused an assessment after its start: the turn fails for good (no retry: it would only refuse
+          // again) and its report is blocked (or paused) with the reason.
           if (err instanceof AssessmentRefused) {
             this.services.log.warn(
               { dispatchId: row.id, reason: err.problem.reason },
@@ -480,6 +464,17 @@ export class RunnerRuntime {
           await this.finalize(row.id, { outcome: 'failed', error }, { unsent });
           continue;
         }
+        if (signal?.aborted) return this.giveBack(row, unsent);
+        if (enrich) {
+          try {
+            context = await enrich(context);
+          } catch (err) {
+            await this.giveBack(row, unsent);
+            throw err;
+          }
+          if (signal?.aborted) return this.giveBack(row, unsent);
+        }
+        return context;
       }
       const left = deadline - Date.now();
       if (left <= 0) return null;
@@ -531,174 +526,14 @@ export class RunnerRuntime {
     claimingEngines: readonly AgentEngine[],
     claudeOwnAuthMode: string | null | undefined,
   ): Promise<DispatchRow | null> {
-    const connectedRunners = this.connectedRunners();
-    const picked = await this.services.pipeline.transactAccount(async (tx, txSession) => {
-      await tx.execute(sql`select pg_advisory_xact_lock(${CLAIM_LOCK})`);
-      const now = this.services.clock();
-      const candidates = await tx
-        .select({
-          d: dispatches,
-          provider: turnProviderSql,
-          diggerNewChats: burrows.diggerNewChats,
-          diggerAllTurns: burrows.diggerAllTurns,
-          threadEngine: chatThreadEngines.engine,
-        })
-        .from(dispatches)
-        .innerJoin(principals, eq(principals.id, dispatches.agentId))
-        .innerJoin(burrows, eq(burrows.id, dispatches.burrowId))
-        .leftJoin(chatThreadEngines, eq(chatThreadEngines.rootId, dispatches.threadRootId))
-        .where(
-          and(
-            eq(dispatches.state, 'queued'),
-            or(isNull(dispatches.notBefore), lte(dispatches.notBefore, now)),
-            // The provider the turn runs on: its Chat thread's choice, else its agent's (chat-runtime-server.md CR-S03).
-            inArray(turnProviderSql, [...providers]),
-            ...(claimingEngines.includes('hermes') ? [] : [diggerCandidateSql()]),
-            // One turn in flight per (agent, conversation, thread) (hermes-native.md HN-T01): turns in different threads
-            // of a conversation run side by side. A turn at the top level (no thread) runs alone in the conversation, as
-            // every turn there reads the top level as its window (HN-T02), and two turns of one run never run at once,
-            // whatever their threads (HN-T03). A run's turn isn't held back by the turn that started the run
-            // (`runs.dispatch_id`), which may still be at work after its start_run (health-run-start.md HRS-01).
-            // A turn a person stopped while its runner still holds it (RF-01) counts until the runner reports it ended
-            // (`finalizeIn` clears the lease) or the lease runs out: the next turn resumes what it saw, and never beside it.
-            sql`not exists (select 1 from ${dispatches} as inflight
-                  where inflight.agent_id = ${dispatches.agentId}
-                    and inflight.conversation_id = ${dispatches.conversationId}
-                    and (inflight.thread_root_id is not distinct from ${dispatches.threadRootId}
-                      or inflight.thread_root_id is null
-                      or ${dispatches.threadRootId} is null
-                      or inflight.run_id = ${dispatches.runId})
-                    and ${holdsItsPlace('inflight', now)}
-                    and not exists (select 1 from ${runs} as started
-                      where started.id = ${dispatches.runId} and started.dispatch_id = inflight.id))`,
-            // Outsiders' turns run one at a time on the box: they share Hermes's one outsiders' profile, which one Hermes
-            // holds at a time. The next stays queued until none holds its place, and is then taken oldest first like any
-            // other, instead of waiting for the profile on the runner and failing there after ten minutes. A person's
-            // turn never waits for them.
-            sql`(${dispatches.onBehalfOfAccountId} is not null
-                  or not exists (${outsidersTurnsInFlight(sql`${dispatches.runId}`, now)}))`,
-            // A top-level turn that is due goes before the conversation's later thread turns (HN-T02): it waits only for
-            // the turns in flight when it was queued, never behind a stream of new threads.
-            sql`(${dispatches.threadRootId} is null or not exists (select 1 from ${dispatches} as top
-                  where top.agent_id = ${dispatches.agentId}
-                    and top.conversation_id = ${dispatches.conversationId}
-                    and top.state = 'queued'
-                    and top.thread_root_id is null
-                    and (top.not_before is null or top.not_before <= ${now.toISOString()}::timestamptz)
-                    and (top.created_at, top.id) < (${dispatches.createdAt}, ${dispatches.id})))`,
-          ),
-        )
-        .orderBy(asc(dispatches.createdAt), asc(dispatches.id))
-        .limit(20);
-      // Oldest first within a place (agent, conversation, thread): a pass considers only its oldest candidate.
-      const taken = new Set<string>();
-      for (const { d, provider, diggerNewChats, diggerAllTurns, threadEngine } of candidates) {
-        const pair = placeKey(d);
-        if (taken.has(pair)) continue;
-        taken.add(pair);
-        if (d.runId) {
-          // Run control for a run a person paused, took over or that finished meanwhile: nothing to do.
-          const [run] = await tx.select({ status: runs.status }).from(runs).where(eq(runs.id, d.runId));
-          if (run && run.status !== 'live') {
-            const [cancelled] = await tx
-              .update(dispatches)
-              .set({ state: 'cancelled', finishedAt: now, error: `run_${run.status}` })
-              .where(eq(dispatches.id, d.id))
-              .returning();
-            if (cancelled) publishDispatch(txSession, cancelled);
-            continue;
-          }
-        }
-        // Older builds could queue More detail on an outsiders’ message, the previous release too after an update, on
-        // one it didn't mark. It must never reach the person’s runner.
-        const source =
-          d.messageId && (d.trigger === 'expand' || d.trigger === 'retry')
-            ? await loadMessageRow(tx, d.messageId)
-            : null;
-        if (source && (source.outsidersRun || source.provenance || (await outsidersWrote(tx, source.id)))) {
-          const [cancelled] = await tx
-            .update(dispatches)
-            .set({ state: 'cancelled', finishedAt: now, error: 'outside_message' })
-            .where(and(eq(dispatches.id, d.id), eq(dispatches.state, 'queued')))
-            .returning();
-          if (cancelled) publishDispatch(txSession, cancelled);
-          taken.delete(pair);
-          continue;
-        }
-        // A turn queued again after a usage limit that a newer turn took over: not run.
-        const moot = d.requeuedFor ? await requeueSuperseded(tx, d) : null;
-        if (moot) {
-          const [cancelled] = await tx
-            .update(dispatches)
-            .set({ state: 'cancelled', finishedAt: now, error: moot })
-            .where(and(eq(dispatches.id, d.id), eq(dispatches.state, 'queued')))
-            .returning();
-          if (cancelled) publishDispatch(txSession, cancelled);
-          taken.delete(pair);
-          continue;
-        }
-        const capped = await cappedAtClaim(tx, d, now, (row) => publishDispatch(txSession, row));
-        if (capped === null) {
-          taken.delete(pair);
-          continue;
-        }
-        const hidden = await hiddenAtClaim(tx, d, capped, now, (row) => publishDispatch(txSession, row));
-        if (hidden === null) {
-          taken.delete(pair);
-          continue;
-        }
-        const eligible = await candidateDiggerEligible(tx, {
-          d,
-          capped,
-          provider: provider as AgentProvider,
-          diggerNewChats,
-          diggerAllTurns,
-          threadEngine: threadEngine ?? DEFAULT_AGENT_ENGINE,
-          claudeOwnAuthMode,
-        });
-        const engine = decideClaimEngine({
-          eligible,
-          provider: provider as AgentProvider,
-          claimingEngines,
-          connectedRunners,
-        });
-        if (!engine) continue;
-        // A retry keeps its session and run control resumes the run's, as far as the turn may carry them on. A chat
-        // reply's first claim chooses its thread's session once the claim lock is released (`chooseClaimedSession`).
-        const ctx = { tx, services: this.services, background: txSession.background.bind(txSession), now };
-        const session = await claimedSession(ctx, d, { capped, engine, hidden });
-        const [claimed] = await tx
-          .update(dispatches)
-          .set({
-            state: 'claimed',
-            runnerId,
-            engine,
-            claimedAt: now,
-            heartbeatAt: now,
-            leaseExpiresAt: new Date(now.getTime() + this.options.leaseMs),
-            attempts: d.attempts + 1,
-            cancelReason: null,
-            notBefore: null,
-            providerSessionId: session,
-            capped,
-            hiddenChannels: hidden,
-            contextForgottenAt: null,
-            // An assessment counts only the access its runner reports for this claim (feedback.md, review-2 F4).
-            ...(d.trigger === 'feedback' ? { access: null } : {}),
-          })
-          .where(and(eq(dispatches.id, d.id), eq(dispatches.state, 'queued')))
-          .returning();
-        if (claimed) {
-          publishDispatch(txSession, claimed);
-          return {
-            claimed,
-            queued: d,
-            // A turn that moved off a session it had starts fresh rather than choosing another.
-            choose: session === null && !d.providerSessionId && d.trigger !== 'feedback' && d.attempts === 0,
-          };
-        }
-      }
-      return null;
+    const picked = await claimDispatchInTx({
+      services: this.services,
+      leaseMs: this.options.leaseMs,
+      runnerId,
+      providers,
+      claimingEngines,
+      connectedRunners: this.connectedRunners(),
+      claudeOwnAuthMode,
     });
     if (!picked) return null;
     const claimed = picked.choose
@@ -899,8 +734,8 @@ export class RunnerRuntime {
     // "{name} is thinking" while a reply is being worked out; runs, answers and turns that already posted
     // clear the indicator the dispatch started.
     this.showThinking(row, !reason && body.thinking && row.mode !== 'answer');
-    // Folders a browser_preview of this turn waits for (BT-48).
-    const previews = previewsFor(this.services).forRunner(id);
+    // Folders a browser_preview of this turn waits for.
+    const previews = previewsFor(this.services).forRunner(id, row.attempts);
     // The person's follow-ups: merged when the runner delivered them, offered while they wait (steering.md SX-07). The
     // row as this beat left it: what Finance gave back is offered only to a turn marked as a Finance turn.
     const inject = reason ? [] : await this.followUps.beat(renewed[0] as DispatchRow, body.injected ?? []);
@@ -928,17 +763,17 @@ export class RunnerRuntime {
   /* Complete ------------------------------------------------------------------------------------- */
 
   async complete(id: string, body: CompleteBody): Promise<void> {
-    const result = await this.finalize(id, body, { lease: body });
+    const result = await this.finalizeDetailed(id, body, { lease: body });
     if (result === 'lease_lost')
       throw new ApiError(
         'conflict',
         'This runner no longer holds the dispatch (its lease expired and it was handed out again).',
       );
-    // The turn's last rate-limit reading (UI-R08): a refused turn's `limited` window arrives this way.
+    // Only a fresh completion triggers usage tracking and after-turn work; a replayed complete is a no-op.
+    if (!result.changed) return;
     const limits = body.rateLimits;
     if (limits) this.services.usage.track('turn reading', () => this.services.usage.fromTurn(id, limits));
-    // What Whombat does after a coding turn (run-checkout.md RC-08…RC-11), off the runner's request.
-    if (result === 'done') {
+    if (result.state === 'done') {
       this.afterTurns.add(id);
       this.recovery = afterRunTurn(this.services, id, body)
         .catch((err) => this.services.log.warn({ err: String(err), dispatchId: id }, 'after the run turn'))
@@ -964,6 +799,15 @@ export class RunnerRuntime {
     body: CompleteBody,
     guard: FinalizeGuard = {},
   ): Promise<DispatchRow['state'] | 'lease_lost'> {
+    const out = await this.finalizeDetailed(id, body, guard);
+    return out === 'lease_lost' ? 'lease_lost' : out.state;
+  }
+
+  private async finalizeDetailed(
+    id: string,
+    body: CompleteBody,
+    guard: FinalizeGuard = {},
+  ): Promise<{ state: DispatchRow['state']; changed: boolean } | 'lease_lost'> {
     const now = this.services.clock();
     const result = await this.services.pipeline.transactAccount(async (tx, session) => {
       const outcome = await this.finalizeIn(tx, session, id, body, guard, now);
@@ -987,7 +831,8 @@ export class RunnerRuntime {
     // A late report of an earlier attempt leaves the follow-ups offered to the attempt running now.
     if (result === 'lease_lost') return result;
     this.followUps.forget(id);
-    const { row, state, final } = result;
+    previewsFor(this.services).cancelForDispatch(id);
+    const { row, state, final, changed } = result;
     // A schedule's card that still waits for the turn's reply goes onto it, or out on its own, once the turn ended for
     // good: a retry may still post the reply, and must not find a second message already there.
     if (state !== 'queued') await this.postWaitingCards(row);
@@ -1007,7 +852,7 @@ export class RunnerRuntime {
       setTimeout(() => this.wake(), this.options.retryBackoffMs + 10).unref?.();
     }
     if (final) await this.afterFinal(row, state, body.error, body.refusal, body.failure ?? null);
-    return state;
+    return { state, changed };
   }
 
   /** `finalize`'s transaction body: the new state of the dispatch, or why nothing changed. */

@@ -6,7 +6,7 @@
  * a thread and the agent answers in it. A task chat (any other key, from before Chat) stays flat. The owner's turns read
  * them; an outsiders' turn never does (OP-17).
  */
-import type { ChatRoom } from '@whombat/core';
+import { type ChatRoom, type DispatchTrigger, quietTurn } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { conversations } from '../db/schema/index';
@@ -65,6 +65,23 @@ export function readsRoom(
   if (isChannel(conversation)) return person !== null;
   if (conversation.kind !== 'dm' || !conversation.dmPersonId) return true;
   return person?.id === conversation.dmPersonId;
+}
+
+/**
+ * Whether a turn reads the room's top-level window (messages after `roomClearedAt`): only person turns allowed to read
+ * the room, in non-threaded rooms, and never quiet background turns. Active thread messages are read separately.
+ */
+export function readsRoomWindow(
+  conversation: RoomRow,
+  person: { id: string } | null,
+  trigger?: string | null,
+): boolean {
+  return (
+    person !== null &&
+    readsRoom(conversation, person) &&
+    !threadedRoom(conversation) &&
+    !(trigger && quietTurn(trigger as DispatchTrigger))
+  );
 }
 
 /** The person's Feedback room, if it exists. */

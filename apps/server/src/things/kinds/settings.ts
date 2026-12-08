@@ -479,6 +479,11 @@ function serviceBaseUrl(row: Pick<CatalogConnectionRow, 'fields' | 'baseUrl'>): 
   return (str(row.fields.url) ?? row.baseUrl).replace(/\/+$/, '');
 }
 
+/** The settings tab's key and label without its cards: what a page shows while another tab is open. */
+export function settingsTabStub(name: string): ThingPageTab {
+  return { key: SERVICE_SETTINGS_TAB_KEY, label: clip(`${name} settings`, 30), panels: [] };
+}
+
 /** The service's settings tab: its cards, or why it couldn't be read with a link to the service. */
 export async function settingsTab<S>(ctx: KindCtx, declared: DeclaredSettings<S>): Promise<ThingPageTab> {
   const { services, row, now } = ctx;
@@ -504,7 +509,7 @@ export async function settingsTab<S>(ctx: KindCtx, declared: DeclaredSettings<S>
     settingChanges(services, ctx.burrowId, row.id, now).catch(() => new Map<string, SettingChange>()),
     loadAgentRow(services.db, ctx.burrowId).catch(() => undefined),
   ]);
-  const tab = { key: SERVICE_SETTINGS_TAB_KEY, label: clip(`${declared.name} settings`, 30) };
+  const tab = { key: SERVICE_SETTINGS_TAB_KEY, label: settingsTabStub(declared.name).label };
   if (!current) {
     const body =
       declared.unread?.(readError) ??
