@@ -270,7 +270,8 @@ async function recountThread(tx: Tx, rootId: string) {
   const replies = await tx
     .select({ authorId: messages.authorId, createdAt: messages.createdAt })
     .from(messages)
-    .where(eq(messages.threadRootId, rootId))
+    // A quiet automation request is no reply anyone sees (docs/decisions/quiet-runs.md).
+    .where(and(eq(messages.threadRootId, rootId), eq(messages.quiet, false)))
     .orderBy(messages.createdAt, messages.ord);
   const participants: string[] = [];
   for (const r of replies) {
@@ -438,7 +439,8 @@ export async function removeLoneMessage(
   const tx = ctx.tx;
   const filesChanged = await dropFiles(ctx, [row.id]);
   await removeRow(ctx, row);
-  const root = row.threadRootId ? await recountThread(tx, row.threadRootId) : null;
+  // A quiet automation request never counted in its thread (docs/decisions/quiet-runs.md): the thread stays as it is.
+  const root = row.threadRootId && !row.quiet ? await recountThread(tx, row.threadRootId) : null;
   await dropMessageNotifications(tx, [row.id]);
   ctx.publish(
     topics.conversation(row.conversationId),

@@ -285,8 +285,9 @@ published automation details read their definition and publisher from one versio
   read or carry on an automation.
 - **Telling**: a run tells the person as it posts, like any message in its room; a failed run, an approval and a
   review always notify. A quiet agent step (`dispatch_agent.quiet`, or a recipe's `quiet`) posts its request as no news
-  (`messages.quiet`): it tells nobody, is never unread, and a thread made only of quiet requests is in none of Chat's
-  lists or counts until the agent says something there. When its turn ends done with nothing said after it (the agent
+  (`messages.quiet`): it tells nobody, is not sent to the apps, is never unread, changes nothing in a thread it is
+  posted in, and a thread made only of quiet requests is in none of Chat's lists or counts until the agent says
+  something there. When its turn ends done with nothing said after it (the agent
   answered `NO_REPLY`) the request is removed in the step's settling commit (`steps/quiet.ts`, `removeLoneMessage`),
   with its whole thread once only quiet requests are left there and no turn works in it; a retry that asks again removes
   the earlier attempt's request the same way. The run stays in the run list, has no thread afterwards (nor has another

@@ -225,7 +225,7 @@ export async function executeDispatchAgent({
   // empty thread stays behind and this request starts its own, settled. An attempt that can't start keeps it, for the
   // notice to go under (quiet-runs.md).
   const tried = step.quiet ? steps.find((s) => s.idx === idx) : undefined;
-  if (tried?.promptMessageId && (await removeQuietRequest(ctx, run, tried)))
+  if (tried?.promptMessageId && (await removeQuietRequest(ctx, run, tried, { retry: true })))
     place = await placeFor(ctx, run, step);
   // The run's first agent prompt carries the files of what started the run (OA-S101; the email's, for a mail run), once,
   // whatever step came before it (a posted message may have started the thread). Their ids are kept on the step: only

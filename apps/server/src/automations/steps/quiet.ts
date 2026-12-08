@@ -10,7 +10,7 @@ import { removeLoneMessage } from '../../commands/message-edits';
 import type { ApplyContext } from '../../commit/types';
 import { automationRuns, dispatches, messages } from '../../db/schema/index';
 import type { MessageRow } from '../../read/messages';
-import type { AutomationRunRow, AutomationStepRow } from '../store';
+import { type AutomationRunRow, type AutomationStepRow, publishRun } from '../store';
 
 const AT_WORK = ['queued', 'claimed', 'running'] as const;
 
@@ -22,21 +22,23 @@ const AT_WORK = ['queued', 'claimed', 'running'] as const;
  *   it; then its thread goes too when that is only quiet requests now.
  * - A request that starts its thread goes with the whole thread once nothing in it says anything and no turn works in
  *   it: other runs' quiet requests there go along, whichever run ends last.
- * - A request with copies of the files that started the run stays while a later step of the run may use them (it is in
- *   no list); the email or the message keeps the originals.
+ * - A request with copies of the files that started the run stays while the run may still use them (in no list): a
+ *   later step, or this step tried again (`retry`), which keeps their ids. They go with the request, or with the thread
+ *   it started, when the run's last step ends; the email or the message keeps the originals.
  */
 export async function removeQuietRequest(
   ctx: ApplyContext,
   run: AutomationRunRow,
   row: Pick<AutomationStepRow, 'idx' | 'promptMessageId'>,
+  o: { retry?: boolean } = {},
 ): Promise<boolean> {
   const id = row.promptMessageId;
   if (!id) return false;
   const tx = ctx.tx;
   const [request] = await tx.select().from(messages).where(eq(messages.id, id)).for('update');
   if (!request || request.deletedAt || !request.quiet || request.burrowId !== run.burrowId) return false;
-  const filesStay = request.attachmentIds.length > 0 && row.idx < run.definition.steps.length - 1;
-  if (filesStay) return false;
+  const filesDone = !o.retry && row.idx === run.definition.steps.length - 1;
+  if (request.attachmentIds.length > 0 && !filesDone) return false;
   if (!request.threadRootId) return sweepQuietThread(ctx, run, request.id, request.id);
   const [said] = await tx
     .select({ id: messages.id })
@@ -58,7 +60,9 @@ export async function removeQuietRequest(
     .limit(1);
   if (busy) return false;
   await removeQuietly(ctx, run, request);
-  await sweepQuietThread(ctx, run, request.threadRootId, null);
+  // The thread's first message may be this run's earlier try, kept for its files until now.
+  const ownRoot = filesDone && run.threadRootId === request.threadRootId ? request.threadRootId : null;
+  await sweepQuietThread(ctx, run, request.threadRootId, ownRoot);
   return true;
 }
 
@@ -103,12 +107,14 @@ async function sweepQuietThread(
   if (busy) return false;
   for (const m of all) await removeQuietly(ctx, run, m);
   // Runs whose thread it was (this one, or another about the same item that goes on in it): a later step or notice of
-  // theirs starts a new one.
-  await tx
+  // theirs starts a new one, and their pages lose the link now (this run's goes out with its step).
+  const freed = await tx
     .update(automationRuns)
     .set({ threadRootId: null })
-    .where(and(eq(automationRuns.burrowId, run.burrowId), eq(automationRuns.threadRootId, rootId)));
+    .where(and(eq(automationRuns.burrowId, run.burrowId), eq(automationRuns.threadRootId, rootId)))
+    .returning({ id: automationRuns.id });
   if (run.threadRootId === rootId) run.threadRootId = null;
+  for (const other of freed) if (other.id !== run.id) await publishRun(ctx, other.id);
   return true;
 }
 

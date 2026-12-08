@@ -4,7 +4,7 @@
  * and no notification in Chat, yet stays in the automation's run list; when the agent does post, its answer is told
  * and the thread stays; a run that goes wrong after a quiet step still says so in Chat.
  */
-import type { AutomationDefinitionInput } from '@whombat/core';
+import type { AutomationDefinitionInput, RealtimeEvent } from '@whombat/core';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { listThreads } from '../chats/read';
@@ -287,6 +287,55 @@ describe('a quiet request in a thread the person settled', () => {
   });
 });
 
+describe('a quiet step with the files of what started the run, tried again', () => {
+  it('keeps the files for the next try, and they go with its requests when it ends with NO_REPLY', async () => {
+    const id = await w.publish(
+      {
+        ...checking(true),
+        steps: [{ ...checking(true).steps[0], retries: 1 } as AutomationDefinitionInput['steps'][number]],
+      },
+      { name: 'Helpdesk tickets, with a file, tried again' },
+    );
+    const { runId, dispatchId: firstTurn, requestId: firstRequest } = await started(id);
+    const fileId = 'att_quiet-copy-retried';
+    await w.services.db.insert(attachments).values({
+      id: fileId,
+      burrowId: w.burrowId,
+      messageId: firstRequest,
+      name: 'ticket.pdf',
+      contentType: 'application/pdf',
+      size: 10,
+      state: 'ready',
+      url: `/files/${fileId}`,
+      uploadedById: IDS.mara,
+    });
+    await w.services.db
+      .update(messages)
+      .set({ attachmentIds: [fileId] })
+      .where(eq(messages.id, firstRequest));
+    const file = async () =>
+      (await w.services.db.select().from(attachments).where(eq(attachments.id, fileId)))[0];
+    await w.services.db
+      .update(dispatches)
+      .set({ state: 'cancelled', cancelReason: 'cancelled', finishedAt: w.now() })
+      .where(eq(dispatches.id, firstTurn));
+    await w.settle();
+    w.advance(10 * 60_000);
+    await w.settle();
+    await w.services.background.settle();
+    const again = await w.run(runId);
+    expect(again.steps[0]?.attempt).toBe(1);
+    // The second try may still read the file it was handed.
+    expect(await file()).toBeTruthy();
+    expect((await chatNow()).settled).not.toContain(firstRequest);
+    await w.fakeAgentReply(again.steps[0]?.dispatchId as string, []);
+    const run = await finished(runId);
+    expect(run.status).toBe('succeeded');
+    expect(await file()).toBeUndefined();
+    expect(await loadMessageRow(w.services.db, firstRequest)).toBeUndefined();
+  });
+});
+
 describe('a quiet request in a thread the run already had', () => {
   it('goes from that thread and its counts, which stay for what was posted before', async () => {
     const id = await w.publish(
@@ -306,10 +355,23 @@ describe('a quiet request in a thread the run already had', () => {
     const root = waiting.threadRootId as string;
     const dispatchId = waiting.steps[1]?.dispatchId as string;
     expect(dispatchId).toBeTruthy();
-    // The request is the one reply under what the run posted first.
+    // The request is the one reply under what the run posted first, and moves nothing in Chat: the thread keeps its
+    // place, its reply count and its preview.
     const replies = () => w.services.db.select().from(messages).where(eq(messages.threadRootId, root));
     expect((await replies()).length).toBe(1);
-    expect((await loadMessageRow(w.services.db, root))?.replyCount).toBe(1);
+    const first = await loadMessageRow(w.services.db, root);
+    expect(first?.replyCount).toBe(0);
+    expect(first?.lastReplyAt).toBeNull();
+    const row = (
+      await listThreads(
+        w.services.db,
+        { id: IDS.mara, burrowId: w.burrowId },
+        { room: 'chat', state: 'open' },
+      )
+    ).threads.find((t) => t.rootId === root);
+    expect(row?.replyCount).toBe(0);
+    expect(row?.last).toBeUndefined();
+    expect(row?.lastAt).toBe(first?.createdAt.toISOString());
     await w.fakeAgentReply(dispatchId, []);
     const run = await finished(runId);
     expect(run.steps[1]?.output.quietRemoved).toBe(true);
@@ -415,7 +477,7 @@ describe('a quiet request with the files of what started the run', () => {
       contentType: 'application/pdf',
       size: 10,
       state: 'ready',
-      url: '',
+      url: `/files/${fileId}`,
       uploadedById: IDS.mara,
     });
     await w.services.db
@@ -443,7 +505,7 @@ describe('a quiet request with the files of what started the run', () => {
       contentType: 'application/pdf',
       size: 10,
       state: 'ready',
-      url: '',
+      url: `/files/${fileId}`,
       uploadedById: IDS.mara,
     });
     await w.services.db
@@ -475,6 +537,8 @@ describe('quiet runs about the same item in one thread', () => {
       { name: `Helpdesk tickets, one ticket, ${named}` },
     );
     const before = await shelf();
+    const frames: RealtimeEvent[] = [];
+    const off = w.services.bus.onFrame((f) => frames.push(f.event));
     const first = await started(id);
     const root = first.requestId;
     const runs = [{ runId: first.runId, turn: first.dispatchId }];
@@ -506,6 +570,14 @@ describe('quiet runs about the same item in one thread', () => {
       await nowhere();
     }
     for (const r of runs) expect((await w.run(r.runId)).status).toBe('succeeded');
+    // Every run's page heard that its thread is gone, not only the run that ended last.
+    for (const r of runs) {
+      const last = frames.filter((f) => f.type === 'automation.run.updated' && f.run.id === r.runId).at(-1) as
+        | { run: { threadRootId: string | null } }
+        | undefined;
+      expect(last?.run.threadRootId).toBeNull();
+    }
+    off();
     expect(await loadMessageRow(w.services.db, root)).toBeUndefined();
     expect(await w.services.db.select().from(messages).where(eq(messages.threadRootId, root))).toEqual([]);
   });

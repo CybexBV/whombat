@@ -270,7 +270,7 @@ async function lastReplies(
       )}]::text[]) as r(id)
       join lateral (
         select author_id, text, attachment_ids, created_at, card from messages
-         where thread_root_id = r.id and deleted_at is null
+         where thread_root_id = r.id and deleted_at is null and not quiet
            and (btrim(text) <> '' or cardinality(attachment_ids) > 0)
          order by ord desc limit 1) m on true`);
   const out = new Map<string, { last: LastReply; approvalId: string | null }>();
