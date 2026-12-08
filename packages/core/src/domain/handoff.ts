@@ -332,3 +332,58 @@ export const Handoff = z.object({
   previews: z.array(HandoffPreview).max(HANDOFF_PREVIEWS_MAX).optional(),
 });
 export type Handoff = z.infer<typeof Handoff>;
+
+/* A project at work (Whombat docs/decisions/projects.md) ---------------------------------------------------------------- */
+
+/** At most this many projects of one conversation are listed beside its hand-overs. */
+export const PROJECT_WORKS_MAX = 5;
+
+/** The T3 Code thread at work on a project's step: its builder (`lead`) or its second reviewer (`review`). */
+export const ProjectWorkThread = z.object({
+  kind: z.enum(['lead', 'review']),
+  /** Its title in T3 Code (“Dusty - Rooms page”): the name the person finds it by there. */
+  title: z.string().min(1).max(160),
+  /** Its page in T3 Code; null when the box can't say. */
+  url: z.string().max(2000).nullable(),
+  /** The AI program and model it runs on (“Claude · claude-opus-5-5”); null: T3 Code's own choice. */
+  program: z.string().max(80).nullable(),
+  /** When it started. */
+  since: Timestamp,
+});
+export type ProjectWorkThread = z.infer<typeof ProjectWorkThread>;
+
+/**
+ * A software project Whombat runs from a thread, while it runs or is paused: the thread's live card at its end, which
+ * only shows (its T3 Code threads are Whombat's to drive). Those threads have no hand-over of their own, so a project is
+ * listed beside the hand-overs (`ConversationHandoffs.projects`), where an app that doesn't know it never sees it.
+ */
+export const ProjectWork = z.object({
+  /** The project's id: the key, never shown. */
+  id: z.string().min(1).max(64),
+  conversationId: ConversationId,
+  /** The project's Whombat thread; null: the top of a conversation without threads. */
+  rootId: MessageId.nullable(),
+  /** The agent that runs it. */
+  agentId: PrincipalId,
+  /** The project's title (“Whombat Home stage two”). */
+  title: z.string().min(1).max(160),
+  /** `running`, or `paused` (by the person, or by Whombat itself with `waiting` saying why). */
+  state: z.enum(['running', 'paused']),
+  /** It waits for the person: Whombat paused it, or a step waits for their yes. */
+  needsYou: z.boolean(),
+  /** How many steps the roadmap has, and how many of them landed. */
+  steps: Count,
+  done: Count,
+  /** The step at work, or the one it paused at: its number on the plan and its title; null between steps. */
+  step: z.object({ n: z.number().int().positive(), title: z.string().min(1).max(200) }).nullable(),
+  /** What the plan card says of that step now (“Frontend · Being reviewed”), in the Whombat's language. */
+  label: z.string().max(160).nullable(),
+  /** Why it is paused, in one short sentence; null while it runs or when nothing needs saying. */
+  waiting: z.string().max(300).nullable(),
+  /** What its builder or reviewer does now, in a few words, and when Whombat last saw that. */
+  activity: z.string().max(200).nullable(),
+  activityAt: Timestamp.nullable(),
+  /** The T3 Code thread at work on the step (or, paused, the last one that was); null before one started. */
+  thread: ProjectWorkThread.nullable(),
+});
+export type ProjectWork = z.infer<typeof ProjectWork>;

@@ -51,6 +51,7 @@ import {
   isAutomationPrincipal,
   thingMark,
   threadHandoffs,
+  threadProjects,
   threadWorkLine,
   type WorkLine,
 } from '@whombat/client';
@@ -67,6 +68,7 @@ import {
   useMarkRead,
   useMessagesInfinite,
   usePinMessage,
+  useProjectWorks,
   useReaction,
   useReadInboxAt,
   useRequestMore,
@@ -864,6 +866,7 @@ export function ChatView({
   // Who is at work from each thread and how far along (a council, a checklist, T3 Code), under its replies.
   const roomThreads = roomTop ? (threaded?.threadsById ?? null) : null;
   const handoffsHere = useHandoffs(slug, conversationId, !!roomThreads);
+  const projectsHere = useProjectWorks(slug, conversationId, !!roomThreads);
   const jobShown = useRef(new Map<string, WorkLine | null>());
   const jobLineFor = useMemo(() => {
     if (!roomThreads) return (_rootId: string): WorkLine | null => null;
@@ -875,13 +878,14 @@ export function ChatView({
         threadHandoffs(handoffsHere, rootId, t?.lastAt ?? null, nowMs),
         nowMs,
         rawLocale,
+        threadProjects(projectsHere, rootId),
       );
       // The clock and the words a screen reader hears follow the app's clock in the row: the rest decides a redraw.
       const kept = replaceEqualDeep(jobShown.current.get(rootId) ?? null, line && { ...line, spoken: '' });
       jobShown.current.set(rootId, kept);
       return kept;
     };
-  }, [roomThreads, handoffsHere, rawLocale]);
+  }, [roomThreads, handoffsHere, projectsHere, rawLocale]);
   // A room's thread first message offers Settle thread or Open again; nothing while the agent works on it (the server
   // says so, or something happens in it now), it waits for the person or work handed over from it goes on.
   const roomMenuOptions = useMemo(

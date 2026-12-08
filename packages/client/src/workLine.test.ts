@@ -1,5 +1,6 @@
-import type { ChatThread, Handoff } from '@whombat/core';
+import type { ChatThread, Handoff, ProjectWork } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
+import { projectCard } from './projectWork';
 import { councilStepIndex, councilSteps, threadWorkLine } from './workLine';
 
 const NOW = Date.parse('2026-11-07T10:00:00Z');
@@ -168,5 +169,56 @@ describe('an offered list on the work line', () => {
       since: null,
     });
     expect(line?.progress).toBeNull();
+  });
+});
+
+const project = (over: Partial<ProjectWork> = {}): ProjectWork => ({
+  id: 'prj_1',
+  conversationId: 'conv_1' as never,
+  rootId: 'msg_1' as never,
+  agentId: 'a_1' as never,
+  title: 'Whombat Home stage two',
+  state: 'running',
+  needsYou: false,
+  steps: 11,
+  done: 2,
+  step: { n: 3, title: 'Rooms page' },
+  label: 'Frontend · Being reviewed',
+  waiting: null,
+  activity: 'Reviewer: Running the tests',
+  activityAt: at(3),
+  thread: {
+    kind: 'review',
+    title: 'Review - Rooms page',
+    url: 'https://t3.example.com/env/thr_1',
+    program: 'Claude · claude-opus-5-5',
+    since: at(20),
+  },
+  ...over,
+});
+
+describe('a project at work', () => {
+  it('says its step and phase in the thread’s row, with how far the roadmap is', () => {
+    const line = threadWorkLine(thread(), [handoff()], NOW, null, [project()]);
+    expect(line).toMatchObject({
+      who: 'Project',
+      tone: 'live',
+      progress: { kind: 'steps', done: 2, total: 11 },
+    });
+    expect(line?.text).toContain('3 of 11');
+    expect(line?.text).toContain('Being reviewed');
+    // A paused project that waits for the person reads as such, without a clock.
+    const paused = threadWorkLine(thread(), [], NOW, null, [project({ state: 'paused', needsYou: true })]);
+    expect(paused).toMatchObject({ tone: 'warn', since: null });
+    // T3 Code waiting for the person's OK still comes first.
+    expect(threadWorkLine(thread(), [handoff({ state: 'needs_ok' })], NOW, null, [project()])?.who).toBe(
+      'T3 Code',
+    );
+  });
+
+  it('reads its card: the step, what the reviewer does and how long ago, and the thread at work', () => {
+    const card = projectCard(project(), NOW, 'nl');
+    expect(card).toMatchObject({ stepLine: 'Stap 3 van 11', tone: 'live', ago: '3m geleden' });
+    expect(card.thread).toMatchObject({ title: 'Review - Rooms page', model: 'Opus 5.5', maker: 'claude' });
   });
 });

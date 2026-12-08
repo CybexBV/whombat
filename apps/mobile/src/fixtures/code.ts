@@ -6,7 +6,14 @@
  * threads' `work` (a council's round, a checklist's tasks) and the Chat's hand-overs to T3 Code
  * (`conversations.handoffs`), which the thread's job view draws. Pure TypeScript.
  */
-import { type ChatThreadRepo, HANDOFF_COUNCIL_STEP, type Handoff, type ThreadWork } from '@whombat/core';
+import {
+  type ChatThreadRepo,
+  HANDOFF_COUNCIL_STEP,
+  type Handoff,
+  type ProjectWork,
+  type ProjectWorkThread,
+  type ThreadWork,
+} from '@whombat/core';
 import { type JobFixtureState, jobSteps } from '@whombat/fixtures';
 import { DEMO_REPOS } from './repos';
 
@@ -19,6 +26,7 @@ export const CODE_ROOTS = {
   done: 'msg_chat-code-done',
   reviewing: 'msg_chat-code-reviewing',
   result: 'msg_chat-code-result',
+  project: 'msg_chat-code-project',
 } as const;
 
 /** The result message in `CODE_ROOTS.result`'s thread (job-result.md). */
@@ -58,6 +66,11 @@ export interface CodeThreadSeed {
     job?: JobFixtureState;
     /** Its pull request's number, where the job has one. */
     pr?: number;
+  };
+  /** A software project Neo runs from it (its live card at the thread's end), with times in minutes ago. */
+  project?: Omit<ProjectWork, 'conversationId' | 'rootId' | 'agentId' | 'activityAt' | 'thread'> & {
+    activityAt: number | null;
+    thread: (Omit<ProjectWorkThread, 'since'> & { since: number }) | null;
   };
 }
 
@@ -214,6 +227,33 @@ export function codeThreads(jobs = false): CodeThreadSeed[] {
         ],
         pullRequests: [],
         program: 'Claude · claude-opus-5-5',
+      },
+    },
+    {
+      id: CODE_ROOTS.project,
+      at: 60 * 5,
+      text: 'Build stage two of Whombat Home from the roadmap.',
+      repo: DEMO_REPOS.shop,
+      replies: [['agent', 60 * 5 - 2, 'Starting with step 1. I’ll keep its card here up to date.']],
+      project: {
+        id: 'prj_fixturehome2',
+        title: 'Whombat Home stage two',
+        state: 'running',
+        needsYou: false,
+        steps: 8,
+        done: 4,
+        step: { n: 5, title: 'Rooms page' },
+        label: 'Frontend · Being reviewed',
+        waiting: null,
+        activity: 'Reviewer: Running the tests · Checking RoomsPage.tsx',
+        activityAt: 3,
+        thread: {
+          kind: 'review',
+          title: 'Review - Rooms page',
+          url: 'https://t3.example.com/review-rooms-page',
+          program: 'Claude · claude-opus-5-5',
+          since: 22,
+        },
       },
     },
     {

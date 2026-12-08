@@ -8,6 +8,7 @@ import { projectsOn } from '@whombat/core';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { burrows, dispatches, type ProjectRow, plans, projectShots, projects } from '../db/schema/index';
 import type { Services } from '../services';
+import { publishProjectCards } from './card';
 import { driveProjects } from './drive';
 import { followMilestones } from './follow';
 import { projectCommit, reconcileLaunches } from './launch';
@@ -88,13 +89,23 @@ async function syncPausedPlans(services: Services, open: readonly ProjectRow[]):
   }
 }
 
+/** Each project's live card, sent again where it changed; one that can't be sent waits for the next pass. */
+const sendCards = (services: Services, on: ReadonlySet<string>) =>
+  publishProjectCards(services, on).catch((err: unknown) =>
+    services.log.warn({ err: err instanceof Error ? err.name : 'error' }, 'project: cards not sent'),
+  );
+
 export async function projectsPass(services: Services): Promise<void> {
   const on = new Set(
     (await services.db.select({ id: burrows.id, projects: burrows.projects }).from(burrows))
       .filter((b) => projectsOn(b))
       .map((b) => b.id),
   );
-  if (!on.size) return;
+  if (!on.size) {
+    // Cards shown before projects were switched off go.
+    await sendCards(services, on);
+    return;
+  }
   await reconcileLaunches(services, on);
   const open = (await openProjects(services.db)).filter((p) => on.has(p.burrowId));
   await syncPausedPlans(services, open);
@@ -104,4 +115,6 @@ export async function projectsPass(services: Services): Promise<void> {
   await followMilestones(services, current);
   await postLeftPictures(services, on);
   await settleEndedThreads(services, on);
+  // Last, so each project's live card says what this pass did.
+  await sendCards(services, on);
 }

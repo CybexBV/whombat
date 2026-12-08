@@ -1,0 +1,91 @@
+/*
+ * A project's live card: the live T3 Code card's look (JobView.module.css), with a title that may be long, the
+ * builder's activity with how long ago, why it is paused, and the T3 Code thread at work in the foot. Tokens only.
+ */
+
+.title {
+  overflow: hidden;
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--ink);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.step {
+  flex: none;
+  color: var(--ink2);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* Where the step stands, as the plan card says it: the brand's accent at work, amber when it waits for the person. */
+.label {
+  border-color: color-mix(in srgb, var(--brand) 28%, var(--line));
+  color: var(--brand);
+  font-weight: 500;
+}
+
+.label[data-tone="warn"] {
+  border-color: color-mix(in srgb, var(--warn) 38%, var(--line));
+  background: color-mix(in srgb, var(--warn) 8%, var(--sf));
+  color: var(--warn-text);
+}
+
+.label[data-tone="calm"] {
+  border-color: var(--line);
+  color: var(--ink2);
+}
+
+.activity {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ago {
+  flex: none;
+  color: var(--mut);
+  font: var(--type-mono-meta);
+  white-space: nowrap;
+}
+
+.waiting {
+  margin: 0;
+  color: var(--ink2);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.waiting[data-tone="warn"] {
+  color: var(--warn-text);
+}
+
+.thread {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  margin: 0;
+  padding: 0 4px;
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+.role {
+  flex: none;
+  color: var(--mut);
+  font-weight: 500;
+}
+
+.threadTitle {
+  overflow: hidden;
+  min-width: 0;
+  color: var(--ink2);
+  font: var(--type-mono-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

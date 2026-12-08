@@ -71,6 +71,7 @@ import {
   type LocalModelView,
   type Message,
   type Preferences,
+  type ProjectWork,
   type RealtimeEvent,
   signedReply,
   type TaskCard,
@@ -344,6 +345,8 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
   const works = new Map<string, ThreadWork>();
   /** What Neo handed to T3 Code from Chat's threads. */
   const handoffs: Handoff[] = [];
+  /** The software projects Neo runs from Chat's threads, each one's live card. */
+  const projects: ProjectWork[] = [];
   /** The repository a thread's work is in (software work), for its row's icon. */
   const repos = new Map<string, ChatThreadRepo>();
 
@@ -677,6 +680,15 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
       if (t.work) works.set(t.id, { ...t.work, since: ago(t.work.since) } as ThreadWork);
       if (t.settled !== undefined) settled.set(t.id, { at: ago(t.settled), how: 'person' });
       if (t.repo) repos.set(t.id, t.repo);
+      if (t.project)
+        projects.push({
+          ...t.project,
+          conversationId: chatId,
+          rootId: t.id as ProjectWork['rootId'],
+          agentId: assistantId as ProjectWork['agentId'],
+          activityAt: t.project.activityAt === null ? null : ago(t.project.activityAt),
+          thread: t.project.thread ? { ...t.project.thread, since: ago(t.project.thread.since) } : null,
+        });
       if (t.unread) readCount.set(t.id, 1 + t.replies.length + result.length - t.unread);
       if (t.handoff)
         handoffs.push({
@@ -1276,7 +1288,7 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
         }
         case 'conversations.handoffs': {
           if (params.conversationId !== chatId) return null;
-          return json({ conversationId: chatId, handoffs });
+          return json({ conversationId: chatId, handoffs, projects });
         }
         case 'conversations.handoffActivity': {
           if (params.conversationId !== chatId) return null;
@@ -1389,8 +1401,13 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
               .join(' · ');
             handoffs[at] = { ...was, program: program || was.program };
           }
-          emit(`conv:${chatId}`, { type: 'conversation.handoffs', conversationId: chatId, handoffs });
-          return json({ conversationId: chatId, handoffs });
+          emit(`conv:${chatId}`, {
+            type: 'conversation.handoffs',
+            conversationId: chatId,
+            handoffs,
+            projects,
+          });
+          return json({ conversationId: chatId, handoffs, projects });
         }
         case 'chats.settle': {
           const rootId = params.rootId ?? '';

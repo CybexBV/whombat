@@ -19,7 +19,7 @@ import {
   threadView,
 } from '../read/views';
 import type { Services } from '../services';
-import { conversationHandoffs } from '../t3code/handoffs';
+import { conversationWork } from '../t3code/handoffs';
 import {
   activityJob,
   answerJob,
@@ -103,10 +103,7 @@ export const conversationRoutes = [
   route(api.conversations.handoffs, async ({ access, params, services, protocolMinor }) => {
     const row = await readableConversation(services.db, access.burrow.id, params.conversationId);
     hideChannelFrom(protocolMinor, row, 'Conversation');
-    return {
-      conversationId: row.id,
-      handoffs: await conversationHandoffs(services.db, access.burrow.id, row.id, services.clock()),
-    };
+    return conversationWork(services, access.burrow.id, row.id);
   }),
 
   // The person's live actions on a T3 Code job (answer, message/attach, stop, queue, model switch, activity).
