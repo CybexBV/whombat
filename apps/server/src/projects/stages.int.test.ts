@@ -869,6 +869,43 @@ describe('the checks', () => {
     }
   });
 
+  it('reads a half-hour pass again before an order to land T3 Code missed goes out again', async () => {
+    fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['ci/required'] });
+    try {
+      const { projectId } = await aProject({ stages: ['backend'] });
+      await projectsPass(t.services);
+      const lead = await thread(projectId, 'lead');
+      const b1 = await push();
+      await hand(projectId, 'backend', b1);
+      await reviewed(projectId, b1);
+      await handedAgo(projectId, 31);
+      await projectsPass(t.services);
+      t3.knobs.failSends = 1;
+      await projectsPass(t.services);
+      let { m } = await milestone(projectId);
+      expect(m).toMatchObject({ state: 'landing', approvedCommit: b1 });
+      expect(m.handoffs.landTold ?? null).toBeNull();
+      const sent = sends(lead).length;
+      await fake().simulateCheckRun({ repo: REPO, sha: b1, name: 'e2e', conclusion: 'failure' });
+      await projectsPass(t.services);
+      ({ m } = await milestone(projectId));
+      expect(m).toMatchObject({
+        state: 'running',
+        approvedCommit: null,
+        fails: { backend: 1 },
+        handoffs: { ready: null, fixWhy: 'ci', backendReviewed: b1 },
+      });
+      expect(
+        sends(lead)
+          .slice(sent)
+          .some((x) => x.includes('Land exactly')),
+      ).toBe(false);
+    } finally {
+      t3.knobs.failSends = 0;
+      fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: [] });
+    }
+  });
+
   it('never takes a pull request GitHub didn’t answer for, or hasn’t judged yet, as one that can merge', async () => {
     fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['public-ci'] });
     const real = fake().getPullRequest.bind(fake());

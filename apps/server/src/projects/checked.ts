@@ -26,9 +26,19 @@ export function current(
   );
 }
 
-/** Whether a result is for the last stage's commit waiting at the gate, read once more before it may land. */
-function atGate(m: ProjectMilestone | null, stage: ProjectStage, commit: string): m is ProjectMilestone {
-  return m?.state === 'gate' && m.stage === stage && m.handoffs.ready === commit.toLowerCase();
+/**
+ * Whether a result is for the last stage's commit waiting to land and not told to yet: at the gate, or approved with
+ * its order to land still to go out (T3 Code missed it). It is read once more before every order.
+ */
+function beforeLanding(
+  m: ProjectMilestone | null,
+  stage: ProjectStage,
+  commit: string,
+): m is ProjectMilestone {
+  const c = commit.toLowerCase();
+  if (m?.stage !== stage) return false;
+  if (m.state === 'gate') return m.handoffs.ready === c;
+  return m.state === 'landing' && m.approvedCommit === c && m.handoffs.landTold !== c;
 }
 
 /**
@@ -61,11 +71,16 @@ export const stageChecked = defineCommand({
     const project = await lockProject(tx, ctx, input.projectId);
     const found = milestoneOf(project, input.stepId);
     if (project.state !== 'running') return { next: 'stale' };
-    // At the gate the last stage's commit waits for its landing: a failure sends it back to its builder.
-    const gate = atGate(found, input.stage, input.commit);
+    // Before its order to land the last stage's commit waits for it: a failure sends it back to its builder.
+    const gate = beforeLanding(found, input.stage, input.commit);
     if (!found || (!gate && !current(found, input.stage, input.commit))) return { next: 'stale' };
     const m: ProjectMilestone = gate
-      ? { ...found, state: 'running', handoffs: { ...found.handoffs, ready: null } }
+      ? {
+          ...found,
+          state: 'running',
+          approvedCommit: null,
+          handoffs: { ...found.handoffs, ready: null, landTold: null },
+        }
       : found;
     const numbers = {
       ...(input.after !== undefined
@@ -116,7 +131,8 @@ export const checksRerun = defineCommand({
     const project = await lockProject(tx, ctx, input.projectId);
     const m = milestoneOf(project, input.stepId);
     if (project.state !== 'running') return { ask: [] };
-    if (!current(m, input.stage, input.commit) && !atGate(m, input.stage, input.commit)) return { ask: [] };
+    if (!current(m, input.stage, input.commit) && !beforeLanding(m, input.stage, input.commit))
+      return { ask: [] };
     const commit = input.commit.toLowerCase();
     const kept = rerunsOf(m, input.stage, commit);
     const fresh = input.runs.filter((r) => !kept[r.name]);

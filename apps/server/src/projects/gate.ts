@@ -131,7 +131,10 @@ export async function runGate(
     await tellLand(services, connection, project, m.stepId, commit.toLowerCase());
 }
 
-/** Tells the lead to land the approved commit; a send that fails is tried again next pass. */
+/**
+ * Tells the lead to land the approved commit; a send that fails is tried again next pass. Its caller reads a pass the
+ * half hour gave once more before each send (`checksHoldForLanding`).
+ */
 export async function tellLand(
   services: Services,
   connection: CatalogConnectionRow,

@@ -941,9 +941,9 @@ async function checks(
 }
 
 /**
- * Before the order to land: when the last stage's checks passed only on the half hour, they are read once more, so a
- * check that started since must pass (still running: it waits; red: the stage goes back to its builder). True when it
- * may go on to land.
+ * Before every order to land, the first at the gate and one sent again because T3 Code missed it: when the last stage's
+ * checks passed only on the half hour, they are read once more, so a check that started since must pass (still
+ * running: it waits; red: the stage goes back to its builder). True when the order may go out, and once it went out.
  */
 export async function checksHoldForLanding(
   services: Services,
@@ -951,8 +951,13 @@ export async function checksHoldForLanding(
   m: ProjectMilestone,
 ): Promise<boolean> {
   const s = m.stage;
-  const commit = m.handoffs.ready;
-  if (m.state !== 'gate' || !s || typeof commit !== 'string' || !needsChecks(s)) return true;
+  const commit =
+    m.state === 'gate'
+      ? m.handoffs.ready
+      : m.state === 'landing' && m.handoffs.landTold !== m.approvedCommit
+        ? m.approvedCommit
+        : null;
+  if (!s || typeof commit !== 'string' || !needsChecks(s)) return true;
   if (!provisionalPass(m, s, commit)) return true;
   return (await checks(services, project, m, s, commit)) === 'passed';
 }
