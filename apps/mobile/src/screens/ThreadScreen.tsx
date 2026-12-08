@@ -165,7 +165,8 @@ export function ThreadScreen({ route, navigation }: Props) {
   );
   // A project Whombat runs from here: its live card at the thread's end while it runs or is paused (projects.md).
   const projects = useProjectWorks(slug, room ? conversationId : null);
-  const projectsHere = useMemo(() => threadProjects(projects, messageId), [projects, messageId]);
+  // By the thread's root, as the web does: a thread opened from one of its replies shows its project too.
+  const projectsHere = useMemo(() => threadProjects(projects, rootId), [projects, rootId]);
   const footer = useMemo(
     () =>
       projectsHere.length ? (

@@ -42,8 +42,11 @@ describe('a project’s live card', () => {
       /review-rooms-page$/,
     );
     expect(within(card).getByText('Opus 5.5')).toBeTruthy();
-    // Its reviewer is at work: the clock runs.
+    // Its reviewer is at work: the clock runs. A screen reader hears the card's own words for it.
     expect(card.querySelector('[data-project-clock]')).toBeTruthy();
+    expect(within(card).getByRole('region').getAttribute('aria-label')).toMatch(
+      /Whombat Home stage two.*step 5 of 8.*Being reviewed/,
+    );
     // Whombat drives a project's threads: no stop, message, model or activity controls.
     expect(within(card).queryAllByRole('button')).toHaveLength(0);
     // The thread's head says the same in a few words.

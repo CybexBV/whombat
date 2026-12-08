@@ -1,9 +1,9 @@
 import { threadOfMessage } from '@whombat/client';
-import type { ThreadView } from '@whombat/core';
+import type { ProjectWork, ThreadView } from '@whombat/core';
 import { at, msg_dm_dusty_dusty_0913, msg_dm_dusty_mara_0912, SEED_NOW } from '@whombat/fixtures';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
-import type { ComponentProps } from 'react';
-import { Pressable } from 'react-native';
+import type { ComponentProps, ReactNode } from 'react';
+import { Pressable, View } from 'react-native';
 import { expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../data/BurrowProvider';
 import { FIXTURE_BURROW } from '../data/config';
@@ -12,12 +12,15 @@ import { deferred } from '../test/deferred';
 import { renderOnPhone } from '../test/render';
 import { ThreadScreen } from './ThreadScreen';
 
-vi.mock('./ChatView', () => ({ ChatView: () => null }));
+// The thread's timeline is ChatView's own; here it only draws what the screen puts at the thread's end.
+vi.mock('./ChatView', () => ({ ChatView: ({ footer }: { footer?: ReactNode }) => footer ?? null }));
 vi.mock('../all/host', () => ({ useAllOn: () => false }));
 vi.mock('../managed/context', () => ({ useManaged: () => null }));
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
 vi.mock('../ui/job', () => ({ JobPanel: () => null }));
-vi.mock('../ui/projectCard', () => ({ ProjectPanel: () => null }));
+vi.mock('../ui/projectCard', () => ({
+  ProjectPanel: ({ work }: { work: ProjectWork }) => <View testID={`project-${work.id}`} />,
+}));
 vi.mock('../ui/primitives', () => ({ ErrorState: () => null, SkeletonRows: () => null }));
 vi.mock('../ui/subjectChip', () => ({ SubjectChip: () => null }));
 vi.mock('../ui/whombatButton', () => ({ useWhombatName: () => null }));
@@ -112,3 +115,74 @@ it.each(['Settle', 'Open again'] as const)(
     }
   },
 );
+
+it('shows the project of a thread opened from one of its replies', async () => {
+  const root = msg_dm_dusty_mara_0912;
+  const reply = { ...msg_dm_dusty_dusty_0913, threadRootId: root.id };
+  const { conversationId } = root;
+  const view: ThreadView = { root, conversationId, replies: [reply], where: 'Chat', topic: null, more: null };
+  const project = {
+    id: 'prj_here',
+    conversationId,
+    rootId: root.id,
+    agentId: root.authorId,
+    title: 'Whombat Home stage two',
+    state: 'running',
+    needsYou: false,
+    live: true,
+    steps: 8,
+    done: 4,
+    step: { n: 5, title: 'Rooms page' },
+    label: 'Frontend · Being reviewed',
+    waiting: null,
+    activity: null,
+    activityAt: null,
+    thread: null,
+  } as ProjectWork;
+  const navigation = {
+    canGoBack: () => true,
+    goBack: vi.fn(),
+    setParams: vi.fn(),
+  } as unknown as ComponentProps<typeof ThreadScreen>['navigation'];
+  const phone = await renderOnPhone(
+    <BurrowProvider slug={FIXTURE_BURROW} mode="fixtures" clock={() => SEED_NOW} renderState={() => null}>
+      <ThreadScreen
+        route={{ key: 'thread', name: 'Thread', params: { messageId: reply.id } }}
+        navigation={navigation}
+      />
+    </BurrowProvider>,
+    {
+      inner: createFixtureFetch(),
+      reply(url, answer) {
+        const path = new URL(url).pathname;
+        if (path.endsWith(`/messages/${reply.id}/thread`)) return Response.json(view);
+        if (path.endsWith('/chats'))
+          return Response.json({
+            chats: [
+              {
+                id: conversationId,
+                title: 'Chat',
+                lastAt: root.createdAt,
+                unread: 0,
+                default: true,
+                room: 'chat',
+              },
+            ],
+          });
+        if (path.endsWith('/chats/threads'))
+          return Response.json({ threads: [], next: null, settledCount: 0 });
+        if (path.endsWith(`/conversations/${conversationId}/handoffs`))
+          return Response.json({ conversationId, handoffs: [], projects: [project] });
+        return answer;
+      },
+    },
+  );
+  try {
+    await phone.settle();
+    await vi.waitFor(() =>
+      expect(phone.all('View').some((n) => n.props.testID === 'project-prj_here')).toBe(true),
+    );
+  } finally {
+    await phone.unmount();
+  }
+});

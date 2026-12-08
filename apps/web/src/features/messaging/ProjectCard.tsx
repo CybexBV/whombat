@@ -31,7 +31,11 @@ export function ProjectCard({ work }: { work: ProjectWork }) {
         <span className={styles.markCell}>
           <T3Mark size={26} live={view.tone === 'live'} warn={view.tone === 'warn'} />
         </span>
-        <section className={styles.card} data-tone={view.tone === 'warn' ? 'warn' : undefined}>
+        <section
+          className={styles.card}
+          data-tone={view.tone === 'warn' ? 'warn' : undefined}
+          aria-label={view.spoken}
+        >
           <header className={styles.cardHead}>
             <div className={styles.headMain} role="status">
               <span className={styles.liveDot} data-tone={DOT_TONE[view.tone]} aria-hidden="true" />
