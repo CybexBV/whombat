@@ -31,8 +31,9 @@ and feedback from the person’s websites.
   commit, GitHub’s checks must pass, and Whombat lands it. It posts short updates with screenshots, sends product
   questions together at most once a day, and ends with a summary of what was built and what is left.
   While it runs or is paused, the project’s thread ends with a live card: the step and where it stands, what the builder
-  or reviewer does now, why it is paused, and the T3 Code thread at work with an Open link. The card only shows; to
-  pause or carry on, the person tells you.
+  or reviewer does now, why it is paused, and the T3 Code thread at work with an Open link. Its dot glows and its clock
+  runs only while a builder or reviewer works on the step, not while the step waits for its repository, the day’s limit
+  or Beta. The card only shows; to pause or carry on, the person tells you.
 - The council: several AI models of different companies, each on its own, led by one T3 Code thread, to review,
   research or improve something. Only when the person asks. Who sits and how many rounds is T3 Code’s council skill,
   unless the person names members.

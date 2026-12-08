@@ -176,14 +176,20 @@ its step lands (`leadSaid`).
 While a project runs or is paused, its thread ends with one live card in the T3 Code card's look and place
 (`projects/card.ts`, web `ProjectCard.tsx`, phone `ui/projectCard.tsx`). It is listed beside the conversation's
 hand-overs as `projects` (`ProjectWork` in `@whombat/core`, at most five per conversation) on `conversations.handoffs`
-and the `conversation.handoffs` frame, so an app that doesn't know it never sees it. The card shows the step at work (or
-the one an ask waits on, or the last one it reached), the plan card's own label for it (`stepsFromRecord`), why it is
-paused, the builder's or reviewer's last `activity` with how long ago, and the T3 Code thread at work (the newest live
-launch with a thread, else the newest lead) with its title, page and AI. It has no controls: the person steers a project
-through the assistant. At the end of each pass `publishProjectCards` sends a conversation's list again only when one of
-its cards changed from what it sent last, and once more when a project ended or projects were switched off, so the card
-drops off. A member's frame leaves out the activity and the page, as for a hand-over. The thread's head and the phone's
-thread row say “Project · step n of N · label” (`threadWorkLine`).
+and the `conversation.handoffs` frame, so an app that doesn't know it never sees it; a conversation shows the running
+projects before the paused ones, each the newest first (`shownProjects`). The card shows the step at work (else the one
+an ask waits on, one waiting for its repository, the newest landed one waiting for Beta, or the one it stopped at), the
+plan card's own label for it (`stepsFromRecord`), why it is paused, and the T3 Code thread at work (the newest live
+launch with a thread, else the newest lead) with its title, page and AI. `live` says a builder or reviewer works on the
+step now (the project runs, the step is at work and not waiting for its repository or today's limit, and the card's
+launch is still sent or started): only then does its dot glow, its clock run and the builder's or reviewer's last
+`activity` show with how long ago. It has no controls: the person steers a project through the assistant. At the end of
+each pass `publishProjectCards` sends a conversation's list again only when one of its cards changed from what it sent
+last, and once more when a project ended or projects were switched off, so the card drops off. When the cards can't be
+read, `publishHandoffs` sends the hand-overs without `projects` (the apps keep the cards they show) and the pass counts
+that conversation as not sent, so the next pass tries again. A member's frame leaves out the activity, what it waits for
+(it can name another project) and the page, as for a hand-over. The thread's head and the phone's thread row say
+“Project · step n of N · label” (`threadWorkLine`).
 
 A lead's brief carries a picture link on the box's direct listener (`projects/upload.ts`,
 `/project-shots/<request id>/<key>`, the key Whombat's signature of the launch's request id). The lead sends a
