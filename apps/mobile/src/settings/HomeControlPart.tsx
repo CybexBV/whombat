@@ -26,6 +26,7 @@ export function ControlPart({
   reachable,
   me: boxMe,
   first = false,
+  rules = false,
 }: {
   api: HomeBoxApi | null;
   reachable: boolean;
@@ -33,6 +34,8 @@ export function ControlPart({
   me?: string | null;
   /** First in its card: no line above it. */
   first?: boolean;
+  /** The Home box runs automations (Home API 2.1): the note says Home Assistant runs only those not taken over. */
+  rules?: boolean;
 }) {
   const { rawLocale } = useI18n();
   const { timeZone, clock } = useBurrowBase();
@@ -42,7 +45,7 @@ export function ControlPart({
   const pause = useHomePause(api, reachable);
   const pauseSet = useHomePauseSet(api);
   const [problem, setProblem] = useState<string | null>(null);
-  const view = homeControlSettingView(pause.data, me, { locale: rawLocale, now: clock(), timeZone });
+  const view = homeControlSettingView(pause.data, me, { locale: rawLocale, now: clock(), timeZone, rules });
   // While the change goes, the switch stands where it was put.
   const on = pauseSet.isPending && typeof pauseSet.variables === 'boolean' ? !pauseSet.variables : view.on;
   const set = (value: boolean) => {

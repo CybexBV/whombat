@@ -17,7 +17,12 @@ import {
 } from '@whombat/client/desk';
 import { useDeskClock } from '@whombat/client/desk/react';
 import { formatClock } from '@whombat/core/text';
-import type { ScreenControlAnswer, ScreenControlRequest } from '@whombat/screen';
+import type {
+  ScreenControlAnswer,
+  ScreenControlRequest,
+  ScreenSceneAnswer,
+  ScreenSceneRequest,
+} from '@whombat/screen';
 import { ChipIcon, Screen, ScreenChip } from '@whombat/screen/react';
 import { Lock, LockOpen, Maximize, Minimize } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -276,6 +281,16 @@ function LiveScreen({ deps, onRemoved }: { deps: ScreenModeDeps; onRemoved: () =
       askNow.current();
     }
   }, []);
+  // A room's scene pressed on its Scenes widget, sent as this screen the same way.
+  const scene = useCallback(async (request: ScreenSceneRequest): Promise<ScreenSceneAnswer> => {
+    const api = apiRef.current;
+    if (!api?.scene) return { ok: false, error: { code: 'not_linked' } };
+    try {
+      return await api.scene(request);
+    } finally {
+      askNow.current();
+    }
+  }, []);
 
   const touch = useCallback(() => {
     const first = touchedAt.current === null || Date.now() - touchedAt.current > 3000;
@@ -355,6 +370,7 @@ function LiveScreen({ deps, onRemoved }: { deps: ScreenModeDeps; onRemoved: () =
         onTouch={touch}
         onUnlock={() => setPinPad(true)}
         onControl={control}
+        onScene={scene}
         answerElsewhere
         locked={!unlocked}
       />

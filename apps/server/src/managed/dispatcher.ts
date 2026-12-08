@@ -750,7 +750,7 @@ export class SessionDispatcher {
   private readonly ephemeralLimiter: RateLimiter;
   /** Per screen op of `SCREEN_READS_PER_MINUTE`, per key. */
   private readonly screenLimiters: ReadonlyMap<string, RateLimiter>;
-  /** Dedicated per-screen rate limiter for `screen.control` (`SCREEN_CONTROL_PER_MINUTE`). */
+  /** Dedicated per-screen rate limiter for `screen.control` and `screen.scene` (`SCREEN_CONTROL_PER_MINUTE`). */
   private readonly screenControlLimiter: RateLimiter;
   /** Bounded read memo and conditional ETag cache (invalidated synchronously by bus events). */
   readonly readMemo: ReadMemoCache;
@@ -865,8 +865,8 @@ export class SessionDispatcher {
         return errorOf('rate_limited', 'Too many requests. Wait a minute.');
       return this.run(spec, principal, request.input, control.session);
     }
-    if (spec.op === 'screen.control') {
-      // Ephemeral Home box control from a screen: its own rate limit, never while draining for an update.
+    if (spec.op === 'screen.control' || spec.op === 'screen.scene') {
+      // Ephemeral Home box control or scene from a screen: its own rate limit, never while draining for an update.
       if (!this.screenControlLimiter.take(principal.peerId))
         return errorOf('rate_limited', 'Too many requests. Wait a minute.');
       if (control.cancelled) return errorAnswer(new CancelledBeforeAccept(), this.services);

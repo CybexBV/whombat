@@ -13,7 +13,14 @@ import {
   parseHomeWidgetRef,
 } from '@whombat/home-api';
 import { serverShow, sizeOf } from '@whombat/screen';
-import { DESK_SCREEN_WORDS, type DeskCatalog, type DeskCatalogGroup, type DeskCatalogItem } from './contract';
+import {
+  DESK_SCREEN_WORDS,
+  type DeskCatalog,
+  type DeskCatalogGroup,
+  type DeskCatalogItem,
+  type DeskHomeboxPart,
+  deskHomeboxPart,
+} from './contract';
 import { DESK_SCREENS_TEXT } from './screens';
 
 /**
@@ -48,6 +55,17 @@ export const isHomeboxRef = (ref: string | undefined): ref is string => !!ref &&
 /** Which of Home's views a widget shows; null for one that isn't Home's. */
 export function homeboxShows(ref: string | undefined): HomeWidgetViewName | null {
   return isHomeboxRef(ref) ? (parseHomeWidgetRef(ref)?.view ?? null) : null;
+}
+
+/**
+ * What a Home widget shows, as *What it shows* lists it: its view, or `scenes` for a Room widget drawn as its room's
+ * scene buttons (`opts.part`); null for one that isn't Home's.
+ */
+export function homeboxKind(
+  w: Pick<DeskCatalogItem, 'ref' | 'opts'>,
+): HomeWidgetViewName | DeskHomeboxPart | null {
+  const view = homeboxShows(w.ref);
+  return view === 'room' && deskHomeboxPart(w.opts) === 'scenes' ? 'scenes' : view;
 }
 
 /**
@@ -122,26 +140,30 @@ type Shows = Pick<DeskCatalogItem, 'type' | 'ref' | 'opts'>;
 
 /**
  * Whether `w` shows what *What it shows*' `item` is: the same widget, or for Home the same view wherever it shows it
- * (a Room widget of the office is Room).
+ * (a Room widget of the office is Room; the office's scenes are Scenes).
  */
 export function showsItem(w: Shows, item: Shows): boolean {
-  const home = homeboxShows(item.ref);
-  return home ? homeboxShows(w.ref) === home : sameWidget(w, item);
+  const home = homeboxKind(item);
+  return home ? homeboxKind(w) === home : sameWidget(w, item);
 }
 
-/** Two widgets show the same thing: the same type and ref, the same panel, the same part of a server. */
+/**
+ * Two widgets show the same thing: the same type and ref, the same panel, the same part of a server or of a Home widget
+ * (a room's Room widget and its scenes are two).
+ */
 export function sameWidget(a: Shows, b: Shows): boolean {
   return (
     a.type === b.type &&
     (a.ref ?? '') === (b.ref ?? '') &&
     (a.opts.panel ?? '') === (b.opts.panel ?? '') &&
+    (a.opts.part ?? '') === (b.opts.part ?? '') &&
     (a.type !== 'server' || serverShow(a.opts) === serverShow(b.opts))
   );
 }
 
 /** An item's key in a list: what it shows. */
 export function catalogItemKey(item: Shows): string {
-  const part = item.type === 'server' ? serverShow(item.opts) : '';
+  const part = item.type === 'server' ? serverShow(item.opts) : (item.opts.part ?? '');
   return `${item.type}|${item.ref ?? ''}|${item.opts.panel ?? ''}|${part}`;
 }
 

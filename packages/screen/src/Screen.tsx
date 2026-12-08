@@ -22,6 +22,7 @@ import { edgeTone, MODAL_CLOSED, type ModalState, modalView, pill } from './atte
 import { bigSize, PAGE_NAMES_MIN, type PagesAt, pagesAt, SPOTLIGHT_S, spotAt } from './forms';
 import { BAR, cellRect, GAP, type Grid, PAD, type Placed, pageOn, screenGrid } from './grid';
 import { HomeControlStore, type ScreenControlAnswer, type ScreenControlRequest } from './homeControl';
+import { HomeSceneStore, type ScreenSceneAnswer, type ScreenSceneRequest } from './homeScenes';
 import { screenFormatLocale } from './i18n/catalog';
 import {
   keepPager,
@@ -92,6 +93,11 @@ export interface ScreenProps extends AttentionActions {
    * only read. The host reads the screen again once it answers, so the device's own report shows.
    */
   onControl?: ((request: ScreenControlRequest) => Promise<ScreenControlAnswer>) | undefined;
+  /**
+   * Applies a room's scene from its Scenes widget as this screen (`screen.scene`). Without it the scene buttons only
+   * show. The host reads the screen again once it answers, as for a control.
+   */
+  onScene?: ((request: ScreenSceneRequest) => Promise<ScreenSceneAnswer>) | undefined;
   /** The editor: cells drawn, nothing reacts to touch, no modal, no turning. */
   editing?: boolean | undefined;
   /** The current page's widgets as the editor has them (a draft, mid-drag); else the page's own on this grid. */
@@ -330,6 +336,15 @@ export function Screen(props: ScreenProps) {
       }),
   );
   useEffect(() => () => home.dispose(), [home]);
+  const sceneButtons = !!props.onScene && !editing;
+  const [scenes] = useState(
+    () =>
+      new HomeSceneStore({
+        send: (request) =>
+          latest.current.onScene?.(request) ?? Promise.resolve({ ok: false, error: { code: 'not_linked' } }),
+      }),
+  );
+  useEffect(() => () => scenes.dispose(), [scenes]);
 
   /* The page's widgets */
   const views = useMemo(() => new Map(state.views.map((v) => [v.id, v])), [state.views]);
@@ -377,6 +392,7 @@ export function Screen(props: ScreenProps) {
       onAttention: () => setModal({ pill: true, shown: null }),
       onBig: (id) => setBig(id),
       home: controls ? home : undefined,
+      scenes: sceneButtons ? scenes : undefined,
       locked: props.locked,
     }),
     [
@@ -395,6 +411,8 @@ export function Screen(props: ScreenProps) {
       latest,
       controls,
       home,
+      sceneButtons,
+      scenes,
       props.locked,
     ],
   );

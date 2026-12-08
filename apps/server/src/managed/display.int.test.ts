@@ -13,7 +13,12 @@ import {
   newId,
   topics,
 } from '@whombat/core';
-import type { ScreenControlInput, ScreenControlOutput } from '@whombat/protocol/session';
+import type {
+  ScreenControlInput,
+  ScreenControlOutput,
+  ScreenSceneInput,
+  ScreenSceneOutput,
+} from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -51,6 +56,7 @@ let mara: TestIdentity & { accountId: string; endpointId: string };
 class TestScreens implements ScreensApi {
   draws: DeskCalmView[] = [];
   controls: { screen: string; input: ScreenControlInput; locked: boolean }[] = [];
+  scenes: { screen: string; input: ScreenSceneInput; locked: boolean }[] = [];
   #store: ScreenStore | null = null;
   private get store(): ScreenStore {
     this.#store ??= new ScreenStore(m.t.services);
@@ -99,6 +105,18 @@ class TestScreens implements ScreensApi {
       value: `${input.device}.${input.control}`,
       outcome: 'confirmed',
       reading: { kind: 'on', on: true },
+      at: '2026-12-12T14:32:00+01:00',
+      again: false,
+    };
+  }
+  async scene(screen: ScreenRecord, input: ScreenSceneInput, locked: boolean): Promise<ScreenSceneOutput> {
+    this.scenes.push({ screen: screen.id, input, locked });
+    return {
+      ok: true,
+      scene: input.scene,
+      request: input.request,
+      outcome: 'confirmed',
+      values: [{ value: 'kitchen-ceiling.on', outcome: 'confirmed', reading: { kind: 'on', on: false } }],
       at: '2026-12-12T14:32:00+01:00',
       again: false,
     };
@@ -352,6 +370,7 @@ describe('a screen sees its own screen and nothing else', () => {
       'screen.control',
       'screen.image',
       'screen.lock',
+      'screen.scene',
       'screen.state',
       'screen.unlock',
     ]);
@@ -382,7 +401,14 @@ describe('a screen sees its own screen and nothing else', () => {
     // Nor through the front door: the person's or a stranger's session doesn't see the screen ops.
     const personSession = await m.client(mara);
     const stranger = await m.client(testIdentity());
-    for (const op of ['screen.state', 'screen.unlock', 'screen.lock', 'screen.image', 'screen.control']) {
+    for (const op of [
+      'screen.state',
+      'screen.unlock',
+      'screen.lock',
+      'screen.image',
+      'screen.control',
+      'screen.scene',
+    ]) {
       expect(await personSession.request(op, {}), op).toMatchObject({ t: 'error', code: 'unknown_op' });
       expect(await stranger.request(op, {}), op).toMatchObject({ t: 'error', code: 'unknown_op' });
     }
@@ -508,11 +534,27 @@ describe('a screen sees its own screen and nothing else', () => {
       });
       expect(api.controls.length - start).toBe(SCREEN_CONTROL_PER_MINUTE);
       expect(api.controls[start]).toMatchObject({ screen: screenId, locked: true });
+      // A scene pressed on the screen goes the same way, and counts with its controls.
+      expect(
+        await screen.request('screen.scene', { scene: 'hs_kitchendinneraaa', request: 'req_scene1' }),
+      ).toMatchObject({ t: 'error', code: 'rate_limited' });
       // Exhausting screen.control does not block screen.state.
       expect((await screen.request('screen.state', { size: { width: 1180, height: 820 } })).t).toBe('result');
     } finally {
       services.clock = clock;
     }
+  });
+
+  it('screen.scene forwards the screen’s real id and lock state', async () => {
+    const { tablet, screenId } = await addScreen('Scenes');
+    const screen = await m.client(tablet);
+    const press: ScreenSceneInput = { scene: 'hs_kitchendinneraaa', request: 'req_scene2' };
+    expect(output(await screen.request('screen.scene', press))).toMatchObject({
+      ok: true,
+      scene: press.scene,
+      outcome: 'confirmed',
+    });
+    expect(api.scenes.at(-1)).toEqual({ screen: screenId, input: press, locked: true });
   });
 
   it('never finds the person’s commands by their request ids', async () => {

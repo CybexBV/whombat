@@ -3,7 +3,14 @@
  * way that works (`HomeBoxEntry.reach`), opened again when it drops, and closed when the Home box turns the person
  * away. The screens read its state and its live messages; a new session after the first tells them to read again.
  */
-import type { AppRefused, HomeRoute, Lang, PasskeyAssertion, PeerIdString } from '@whombat/home-api/v2';
+import type {
+  AppRefused,
+  HomeApiVersion,
+  HomeRoute,
+  Lang,
+  PasskeyAssertion,
+  PeerIdString,
+} from '@whombat/home-api/v2';
 import type { Identity, InitiatorOptions } from '@whombat/secure-channel';
 import { openHomeAppSession } from '../homeBox/v2/app-session';
 import type { HomeBoxReach } from '../homeBox/v2/boxes';
@@ -15,6 +22,8 @@ export type HomeConnectionState =
       phase: 'open';
       you: Extract<HomeSessionState, { state: 'open' }>['you'];
       route: HomeRoute;
+      /** The Home API the Home box speaks: Automations and scenes only from 2.1. */
+      api: HomeApiVersion;
       /** The way that opened: through which Whombat, or the home network. */
       reach: HomeBoxReach | null;
     }
@@ -196,7 +205,7 @@ export function createHomeConnection(options: HomeConnectionOptions): HomeConnec
         }
       }),
     ];
-    set({ phase: 'open', you: st.you, route: st.route, reach: lastReach });
+    set({ phase: 'open', you: st.you, route: st.route, api: st.api, reach: lastReach });
     // The screens read again after any session but the first: what changed while it was down never came.
     if (opened > 1) emit({ type: 'read_again', why: 'reopened' });
   };

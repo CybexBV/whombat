@@ -46,9 +46,17 @@ export interface HomeBoxHere {
   api: HomeBoxApi;
   /** The person's role on the Home box, from the session (or as a linking Whombat last heard). */
   role: HomeRole | null;
+  /**
+   * The Home API the Home box spoke in the last session that opened, kept while the session is down so a page that
+   * needs 2.1 (Automations, scenes) doesn't vanish on a short drop; null until a session has opened.
+   */
+  version: HomeApiVersion | null;
   /** Where its pages are (`/homebox/<key>`). */
   base: string;
 }
+
+/** The Home API a Home box speaks, as its session says it. */
+type HomeApiVersion = Extract<HomeConnectionState, { phase: 'open' }>['api'];
 
 const HomeBoxContext = createContext<HomeBoxHere | null>(null);
 
@@ -138,6 +146,9 @@ export function HomeBoxProvider({
   useHomeLive(connection, qc);
   const openedAt = useRef<string | null>(null);
   if (state.phase === 'open' && openedAt.current === null) openedAt.current = new Date().toISOString();
+  const spoke = useRef<HomeApiVersion | null>(null);
+  if (state.phase === 'open') spoke.current = state.api;
+  const version = spoke.current;
   const entryRef = useRef(entry);
   entryRef.current = entry;
 
@@ -164,8 +175,19 @@ export function HomeBoxProvider({
 
   const role = state.phase === 'open' ? state.you.role : (entry.you?.role ?? null);
   const value = useMemo(
-    (): HomeBoxHere => ({ box, entry, hub, connection, state, app, api, role, base: homeBoxPath(box) }),
-    [box, entry, hub, connection, state, app, api, role],
+    (): HomeBoxHere => ({
+      box,
+      entry,
+      hub,
+      connection,
+      state,
+      app,
+      api,
+      role,
+      version,
+      base: homeBoxPath(box),
+    }),
+    [box, entry, hub, connection, state, app, api, role, version],
   );
   return (
     <HomeBoxContext.Provider value={value}>

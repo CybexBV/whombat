@@ -288,6 +288,12 @@ export type RootStackParamList = {
   HomeRoom: { room: string; back?: string; homeBox?: string };
   HomeDevice: { device: string; back?: string; homeBox?: string };
   /**
+   * A Home box's automation (Home API 2.1): its sentence, what it did lately, what it takes over and sets; and the
+   * switch-over from Home Assistant. Only a Home box's own (`homeBox`).
+   */
+  HomeRule: { rule: string; back?: string; homeBox?: string };
+  HomeSwitchOver: { back?: string; homeBox?: string } | undefined;
+  /**
    * Owners' pages of Whombat Home, pushed over Home or Settings: Bring in from Home Assistant, and Set up Compare (which
    * Home Assistant entity each value is checked against); `back` the “‹ …” label.
    */
@@ -639,6 +645,8 @@ export const LINKING_SCREENS = {
   Home: 'home',
   HomeRoom: 'home/room/:room',
   HomeDevice: 'home/device/:device',
+  HomeRule: 'home/automation/:rule',
+  HomeSwitchOver: 'home/switch-over',
   HomeBringIn: 'home/bring-in',
   HomeMapping: 'home/compare/setup',
   // A Home box of the person's, its settings and People (the web's `/homebox/<key>`), and joining one by an invite.

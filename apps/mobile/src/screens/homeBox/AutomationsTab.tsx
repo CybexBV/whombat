@@ -1,0 +1,262 @@
+/**
+ * Home → Automations on the phone, for a Home box that runs them (Home API 2.1; docs/design-handoff/home-automations/
+ * NOTES.md 2–7, `automations-app`): the switch-over card while Home Assistant still runs something Home brought in,
+ * Find, All · On · Off with their counts, New with the assistant for owners and admins who have one here, then the
+ * automations in groups (Whole home, Several rooms, each room in Rooms' order) and the closing line. Every page of the
+ * Home box's automations is read, so the groups and counts are whole; its live messages keep them current.
+ */
+import {
+  type HomeRulesShow,
+  type HomeViewOptions,
+  homeRulesAssistantAsk,
+  homeRulesClosing,
+  homeRulesTabView,
+  homeRulesWords,
+  homeSwitchOverCard,
+  homeSwitchOverView,
+} from '@whombat/client/home-box';
+import { useHomeRules } from '@whombat/client/home-box-app/react';
+import { useState } from 'react';
+import { TextInput, View } from 'react-native';
+import { homeFill } from '../../data/homeSection';
+import { useMobileT } from '../../i18n';
+import { Text } from '../../theme/Text';
+import { useTheme } from '../../theme/theme';
+import { textMetrics } from '../../theme/type';
+import { Info, Search, X } from '../../ui/icons';
+import { Touchable } from '../../ui/Touchable';
+import { hitSlopFor } from '../../ui/touchTarget';
+import { HomeCard, HomeHeading, HomeQuietLine, HomeSmallButton } from './parts';
+import { HomeAssistantButton, HomeRuleNote, HomeRuleRow, HomeSwitchOverCard } from './rules';
+import { type HomeRulesHere, type HomeRulesNavigation, useHomeRulesKit } from './rulesHere';
+import type { RuleRow } from './rulesTypes';
+
+export function AutomationsTab({
+  rules,
+  o,
+  navigation,
+  homeBox,
+}: {
+  rules: HomeRulesHere;
+  o: HomeViewOptions;
+  navigation: HomeRulesNavigation;
+  /** The Home box whose pages these are: an automation's page and the switch-over stay its. */
+  homeBox: string;
+}) {
+  const theme = useTheme();
+  const w = homeRulesWords(o.locale);
+  const all = useHomeRules(rules.app);
+  const [show, setShow] = useState<HomeRulesShow>('all');
+  const [find, setFind] = useState('');
+  const kit = useHomeRulesKit(rules, o);
+  const { names, roomOrder, assistant, words, options, switching, asking } = kit;
+  const back = w.tab.label;
+  const onOpen = (rule: RuleRow) => navigation.push('HomeRule', { rule: rule.rule, back, homeBox });
+  const onSwitchOver = () => navigation.push('HomeSwitchOver', { back, homeBox });
+
+  if (!all.data)
+    return all.isError ? (
+      <View style={{ gap: 10, paddingVertical: 12 }}>
+        <Text size={14} color={theme.colors.mut}>
+          {w.tab.loadError}
+        </Text>
+        <HomeSmallButton label={w.tab.retry} onPress={() => void all.refetch()} />
+      </View>
+    ) : (
+      <View accessible accessibilityLabel={w.tab.label} style={{ minHeight: 120 }} />
+    );
+
+  const list = all.data.rules;
+  const view = homeRulesTabView(list, { ...o, names, show, find, roomOrder });
+  const card = homeSwitchOverCard(list, o);
+  const over = homeSwitchOverView(list, o);
+  const ask = (about: Parameters<typeof homeRulesAssistantAsk>[0]) =>
+    void asking.ask(homeRulesAssistantAsk(about, rules.home, o), back, navigation);
+
+  return (
+    <>
+      {card ? (
+        <HomeSwitchOverCard
+          card={card}
+          counts={over.counts}
+          barLabel={over.barLabel}
+          title={w.card.title}
+          onPress={onSwitchOver}
+        />
+      ) : null}
+      <FindField value={find} onChange={setFind} placeholder={w.tab.find} />
+      <ShowSwitch
+        label={w.tab.show}
+        value={show}
+        onChange={setShow}
+        items={[
+          { id: 'all', label: w.tab.all, count: view.counts.all },
+          { id: 'on', label: w.tab.on, count: view.counts.on },
+          { id: 'off', label: w.tab.off, count: view.counts.off },
+        ]}
+      />
+      {rules.may && assistant && words ? (
+        <HomeAssistantButton
+          primary
+          label={words.new}
+          look={assistant.look}
+          disabled={asking.busy}
+          onPress={() => ask({ kind: 'new' })}
+        />
+      ) : null}
+      {asking.failed ? <HomeRuleNote text={w.agent.failed} /> : null}
+      {switching.error ? <HomeRuleNote text={w.note.failed} /> : null}
+      {view.empty ? (
+        <Text size={14} color={theme.colors.mut} style={{ marginTop: 6 }}>
+          {find.trim() ? homeFill(w.tab.noneFound, { find: find.trim() }) : w.tab.none}
+        </Text>
+      ) : null}
+      {view.groups.map((group) => (
+        <View key={group.key} style={{ gap: 10, marginTop: 10 }}>
+          <HomeHeading title={group.title} count={w.tab.count(group.rules.length)} />
+          <HomeCard>
+            {group.rules.map((rule, i) => (
+              <HomeRuleRow
+                key={rule.rule}
+                row={rule}
+                first={i === 0}
+                options={options}
+                onOpen={() => onOpen(rule)}
+                {...(assistant && { onEdit: () => ask({ kind: 'rule', name: rule.name }) })}
+              />
+            ))}
+          </HomeCard>
+        </View>
+      ))}
+      <HomeQuietLine
+        icon={Info}
+        text={homeRulesClosing(rules.role, assistant?.name ?? null, rules.home, o)}
+      />
+    </>
+  );
+}
+
+/** Find an automation: by its name or its sentence, as typed. */
+function FindField({
+  value,
+  onChange,
+  placeholder,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+}) {
+  const theme = useTheme();
+  const { t } = useMobileT();
+  return (
+    <View
+      accessibilityRole="search"
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        paddingLeft: 12,
+        paddingRight: 4,
+        minHeight: 44,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: theme.colors.line2,
+        backgroundColor: theme.colors.sf,
+      }}
+    >
+      <Search size={16} color={theme.colors.mut} strokeWidth={1.75} />
+      <TextInput
+        value={value}
+        onChangeText={onChange}
+        placeholder={placeholder}
+        placeholderTextColor={theme.colors.mut}
+        accessibilityLabel={placeholder}
+        autoCapitalize="none"
+        autoCorrect={false}
+        returnKeyType="search"
+        maxLength={80}
+        cursorColor={theme.colors.ink}
+        selectionColor={theme.colors.brand}
+        style={{
+          flex: 1,
+          minHeight: 44,
+          color: theme.colors.ink,
+          ...textMetrics({ size: 14 }),
+          includeFontPadding: false,
+        }}
+      />
+      {value ? (
+        <Touchable
+          onPress={() => onChange('')}
+          accessibilityLabel={t('screens.clear-search')}
+          accessibilityRole="button"
+          ringRadius={16}
+          hitSlop={hitSlopFor(34)}
+          style={{ width: 34, height: 34, alignItems: 'center', justifyContent: 'center' }}
+        >
+          <X size={16} color={theme.colors.mut} strokeWidth={2} />
+        </Touchable>
+      ) : null}
+    </View>
+  );
+}
+
+/** All · On · Off with their counts: one chosen, filled in the button colour. */
+function ShowSwitch({
+  label,
+  value,
+  onChange,
+  items,
+}: {
+  label: string;
+  value: HomeRulesShow;
+  onChange: (value: HomeRulesShow) => void;
+  items: { id: HomeRulesShow; label: string; count: number }[];
+}) {
+  const theme = useTheme();
+  return (
+    <View
+      accessibilityRole="radiogroup"
+      accessibilityLabel={label}
+      style={{
+        flexDirection: 'row',
+        padding: 3,
+        gap: 2,
+        borderRadius: 11,
+        borderWidth: 1,
+        borderColor: theme.colors.line2,
+      }}
+    >
+      {items.map((item) => {
+        const on = item.id === value;
+        return (
+          <Touchable
+            key={item.id}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: on }}
+            accessibilityLabel={`${item.label}, ${item.count}`}
+            feedback={on ? 'none' : 'wash'}
+            ringRadius={8}
+            hitSlop={{ top: 3, bottom: 3, left: 0, right: 0 }}
+            onPress={() => onChange(item.id)}
+            style={{
+              flex: 1,
+              minHeight: 38,
+              borderRadius: 8,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: on ? theme.colors.btn : 'transparent',
+            }}
+          >
+            <Text size={13.5} weight={on ? 600 : 500} color={on ? theme.colors.btnfg : theme.colors.ink2}>
+              {item.label}
+              <Text size={11.5} weight={400} mono color={on ? theme.colors.btnfg : theme.colors.mut}>
+                {` ${item.count}`}
+              </Text>
+            </Text>
+          </Touchable>
+        );
+      })}
+    </View>
+  );
+}

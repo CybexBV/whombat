@@ -26,10 +26,12 @@ import {
 } from '@whombat/home-api';
 import { clientTree } from '../i18n/catalog';
 import { HOME_BOX_WORDS } from '../i18n/messages/homeBox';
+import { HOME_RULES_WORDS } from '../i18n/messages/homeBoxRules';
 import { formatHomeNumber, formatHomeReading, formatHomeStateWord, formatHomeWatts } from './format';
 import { formatHomePercent, type HomeViewOptions, homeClock, homeSince } from './when';
 
 const words = (o: HomeViewOptions) => clientTree(o.locale, HOME_BOX_WORDS);
+const homeRulesWordsOf = (o: HomeViewOptions) => clientTree(o.locale, HOME_RULES_WORDS);
 const fill = (text: string, vars: Record<string, string | number>) =>
   text.replace(/\{(\w+)\}/g, (all, key: string) => (key in vars ? String(vars[key]) : all));
 const lowerFirst = (s: string) => (s ? s[0]?.toLocaleLowerCase() + s.slice(1) : s);
@@ -215,6 +217,12 @@ function whoOf(
   o: HomeViewOptions,
 ): HomeWho {
   const w = words(o).control;
+  if (by.who === 'system') {
+    // From Home API 2.1 the Home box sets values itself: an automation by its name, or its own doing as “Home”.
+    const r = homeRulesWordsOf(o).who;
+    if (!by.rule) return { who: r.home, whoObject: r.homeObject };
+    return { who: fill(r.rule, { name: by.name }), whoObject: fill(r.ruleObject, { name: by.name }) };
+  }
   if (by.who === 'screen') {
     if (!by.name) return { who: w.aScreen, whoObject: w.aScreenObject };
     const name = by.name;
@@ -706,15 +714,17 @@ export interface HomePauseCardView {
 /** The card every Home page starts with while control is paused; null while it isn't. */
 export function homePauseCardView(
   pause: PauseState | null | undefined,
-  viewer: { me?: string | null; owner: boolean },
+  viewer: { me?: string | null; owner: boolean; rules?: boolean },
   o: HomeViewOptions = {},
 ): HomePauseCardView | null {
   if (!pause?.paused) return null;
   const w = words(o).control;
   const who = whoOf({ who: 'owner', name: pause.by }, viewer.me, o);
+  // A Home box that runs automations says they don't act while paused either.
+  const line = viewer.rules ? homeRulesWordsOf(o).control21.pausedLine : w.pausedLine;
   return {
     title: w.pausedTitle,
-    line: fill(w.pausedLine, { ...who, time: pause.since ? homeAt(pause.since, o) : '' }),
+    line: fill(line, { ...who, time: pause.since ? homeAt(pause.since, o) : '' }),
     settings: viewer.owner ? w.settings : null,
   };
 }
@@ -733,11 +743,13 @@ export interface HomeControlSettingView {
 export function homeControlSettingView(
   pause: PauseState | null | undefined,
   me: string | null | undefined,
-  o: HomeViewOptions = {},
+  o: HomeViewOptions & { rules?: boolean } = {},
 ): HomeControlSettingView {
   const w = words(o).control;
-  if (!pause?.paused)
-    return { label: w.setting, on: true, lead: w.settingOn, text: w.settingOnText, note: w.settingOnNote };
+  if (!pause?.paused) {
+    const note = o.rules ? homeRulesWordsOf(o).control21.settingOnNote : w.settingOnNote;
+    return { label: w.setting, on: true, lead: w.settingOn, text: w.settingOnText, note };
+  }
   const who = whoOf({ who: 'owner', name: pause.by }, me, o);
   return {
     label: w.setting,

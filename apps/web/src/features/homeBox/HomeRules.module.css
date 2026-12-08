@@ -1,0 +1,730 @@
+/*
+ * A shared Home box's automations and scenes (Home API 2.1), as docs/design-handoff/home-automations/index.html draws
+ * them: the Automations tab's switch-over card, tools and rows; an automation's page; the switch-over page; the scene
+ * buttons in a room and on Rooms. The cards, rows and quiet lines are the Home section's own (HomeSection.module.css);
+ * the switch and the waiting mark are the controls' (HomeControls.module.css). Tokens only.
+ */
+
+/* The assistant's face on Edit with and New with. */
+.face {
+  display: inline-block;
+  flex: none;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--sf2);
+}
+
+.face img {
+  width: 100%;
+  height: 100%;
+}
+
+.withFace {
+  padding-left: 5px;
+}
+
+.edit {
+  color: var(--ink2);
+}
+
+.edit:hover {
+  color: var(--ink);
+}
+
+.pri {
+  border-color: var(--btn);
+  background: var(--btn);
+  color: var(--btnfg);
+}
+
+.pri:hover {
+  background: var(--btn);
+  opacity: 0.92;
+}
+
+.chEnd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* The switch-over card on the tab. */
+.sov {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 20px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.sov:hover {
+  background: var(--sel);
+}
+
+.sovText {
+  flex: 1;
+  min-width: 0;
+}
+
+.sovText b {
+  display: block;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.sovText small {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink2);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.go {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--brand);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* The bar: what Home runs, what needs a look, what Home Assistant still runs, what is off in both. */
+.prog {
+  display: flex;
+  gap: 3px;
+  max-width: 560px;
+  height: 8px;
+  margin-top: 10px;
+}
+
+.prog i {
+  display: block;
+  min-width: 8px;
+  height: 100%;
+  border-radius: var(--radius-pill);
+}
+
+.done {
+  background: var(--ok);
+}
+
+.look {
+  background: var(--warn);
+}
+
+.ha {
+  background: var(--line2);
+}
+
+.both {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--line2);
+}
+
+/* The tab's tools: find, All · On · Off, New with the assistant. */
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.toolsEnd {
+  margin-left: auto;
+}
+
+.search {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 300px;
+  height: 38px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--sf);
+  color: var(--mut);
+}
+
+.search:focus-within {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--ink);
+  font: 400 14px var(--font-sans);
+}
+
+.search input::placeholder {
+  color: var(--mut);
+}
+
+.seg label {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  box-sizing: border-box;
+  padding: 0 11px;
+}
+
+.seg small {
+  margin-left: 3px;
+  font: 400 11.5px var(--font-mono);
+  opacity: 0.8;
+}
+
+/* An automation's row: its name, its sentence, its last run and why, where it stands with Home Assistant; Edit with
+   the assistant and the switch on the right. */
+.rule {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 24px;
+  padding: 14px 20px 15px;
+  border-top: 1px solid var(--line);
+}
+
+.first {
+  border-top: 0;
+}
+
+.rule > * {
+  grid-column: 1;
+}
+
+.name {
+  justify-self: start;
+  border-radius: var(--radius-small);
+  color: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.005em;
+  text-decoration: none;
+}
+
+.name:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--line2);
+  text-underline-offset: 3px;
+}
+
+.where {
+  margin-top: 1px;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.says {
+  max-width: 780px;
+  margin: 3px 0 0;
+  color: var(--ink2);
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 18px;
+  margin-top: 7px;
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.why {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.why svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.why > i {
+  margin-top: 3px;
+}
+
+.ok svg {
+  color: var(--ok);
+}
+
+.warn {
+  color: var(--warn-text);
+}
+
+.warn svg {
+  color: var(--warn-text);
+}
+
+/* Something keeps it from working: a note in amber under the row, with what to do. */
+.note {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 9px 0 0;
+  padding: 8px 11px;
+  border-radius: var(--radius-button);
+  background: color-mix(in srgb, var(--warn) 9%, transparent);
+  color: var(--ink2);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.note svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--warn-text);
+}
+
+.side {
+  display: flex;
+  grid-row: 1 / span 3;
+  grid-column: 2;
+  align-items: center;
+  align-self: start;
+  gap: 14px;
+  padding-top: 1px;
+}
+
+.side > [data-home-rule-word] {
+  min-width: 28px;
+}
+
+/* Scenes: a row of buttons, and the line a press leaves under them. */
+.scenes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.scene {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--sf);
+  color: var(--ink);
+  font: 600 14px var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.scene:hover {
+  background: var(--sel);
+}
+
+.scene:focus-visible,
+.name:focus-visible,
+.sov:focus-visible,
+.hv a:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.sceneBusy {
+  border-color: var(--ink2);
+}
+
+.sceneDone {
+  border-color: var(--ok);
+}
+
+.sceneDone svg {
+  color: var(--ok);
+}
+
+.scenePart {
+  border-color: color-mix(in srgb, var(--warn) 38%, transparent);
+}
+
+.scenePart svg {
+  color: var(--warn-text);
+}
+
+.scene:disabled {
+  background: var(--sf);
+  opacity: 0.4;
+  cursor: default;
+}
+
+.sceneLine {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 10px 0 0;
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.sceneLine svg,
+.sceneLine > i {
+  flex: none;
+  margin-top: 2px;
+}
+
+.sceneNone {
+  margin: 0;
+  color: var(--mut);
+  font-size: 14px;
+}
+
+/* An automation's page. */
+.pageActs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.switchWord {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.sayBig {
+  margin: 0;
+  padding: 18px 22px 20px;
+  font-size: 19px;
+  letter-spacing: -0.005em;
+  line-height: 1.5;
+}
+
+.sayBig small {
+  display: block;
+  margin-top: 8px;
+  color: var(--mut);
+  font-size: 13px;
+  letter-spacing: 0;
+}
+
+.run {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  column-gap: 14px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+}
+
+.run.first {
+  border-top: 0;
+}
+
+.runTime {
+  padding-top: 2px;
+  color: var(--mut);
+  font: 400 12.5px var(--font-mono);
+  white-space: nowrap;
+}
+
+.runLine {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--ink2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.runLine svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--mut);
+}
+
+.runLine.ok svg {
+  color: var(--ok);
+}
+
+.runLine.warn,
+.runLine.warn svg {
+  color: var(--warn-text);
+}
+
+.sent {
+  margin-top: 3px;
+  padding-left: 23px;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.sent .mono {
+  font: 400 12px var(--font-mono);
+}
+
+.foot {
+  align-items: center;
+}
+
+.foot .ghostStart {
+  margin-left: -8px;
+}
+
+.actionBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.actionNote {
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.danger {
+  color: var(--bad);
+}
+
+.dangerConfirm {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+.askTitle {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.askActs {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.figure {
+  margin-left: auto;
+  font: 500 14px var(--font-mono);
+  white-space: nowrap;
+}
+
+/* The switch-over page. */
+.sovTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 28px;
+  padding: 18px 20px;
+}
+
+.sovFigure {
+  font: 500 34px var(--font-mono);
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.sovFigure small {
+  margin-left: 6px;
+  color: var(--mut);
+  font-size: 16px;
+  letter-spacing: 0;
+}
+
+.sovLabel {
+  margin-top: 6px;
+  color: var(--ink2);
+  font-size: 14px;
+}
+
+.bar {
+  flex: 1 1 360px;
+  min-width: 0;
+}
+
+.bar .prog {
+  max-width: none;
+  height: 10px;
+  margin: 0 0 10px;
+}
+
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  color: var(--ink2);
+  font-size: 13px;
+}
+
+.key span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.key i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.icWarn {
+  background: color-mix(in srgb, var(--warn) 9%, transparent);
+  color: var(--warn-text);
+}
+
+.hrow {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  padding: 13px 20px;
+}
+
+.hrow .note {
+  flex-basis: 100%;
+  margin: 4px 0 0;
+}
+
+.hrow small .mono {
+  font: 400 12px var(--font-mono);
+}
+
+.hv {
+  max-width: 820px;
+  margin: 5px 0 0;
+  color: var(--ink2);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.hv a {
+  border-radius: var(--radius-small);
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.hv a:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--line2);
+  text-underline-offset: 3px;
+}
+
+.act {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* At the design's phone width: the switch beside the name, Edit with the assistant under the lines, 44px to touch. */
+@media (max-width: 720px) {
+  .sov {
+    flex-wrap: wrap;
+    padding: 14px 16px;
+  }
+
+  .go {
+    display: none;
+  }
+
+  .tools > * {
+    flex: 1 1 100%;
+    margin: 0;
+  }
+
+  .search {
+    min-width: 0;
+    height: 44px;
+  }
+
+  .seg {
+    width: auto;
+  }
+
+  .seg label {
+    flex: 1;
+    justify-content: center;
+    height: 38px;
+  }
+
+  .rule {
+    column-gap: 14px;
+    padding: 13px 16px 12px;
+  }
+
+  .says {
+    font-size: 14px;
+  }
+
+  .meta {
+    flex-direction: column;
+  }
+
+  .side {
+    display: contents;
+  }
+
+  .side > [role="switch"],
+  .side > [data-home-rule-word] {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+    align-self: start;
+  }
+
+  .side > [data-home-rules-assistant] {
+    grid-column: 1;
+    justify-self: start;
+    height: 44px;
+    margin: 6px 0 0 -8px;
+  }
+
+  .scene {
+    flex: 1 1 calc(50% - 4px);
+    height: 44px;
+  }
+
+  .run {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px 16px;
+  }
+
+  .hrow {
+    padding: 13px 16px;
+  }
+
+  .act {
+    flex-basis: 100%;
+  }
+
+  .act > * {
+    flex: 1;
+  }
+}

@@ -179,6 +179,7 @@ describe('the connection in a line', () => {
         phase: 'open',
         you: { ...PEOPLE.teo, role: 'member' },
         route: 'whombat',
+        api: { major: 2, minor: 1 },
         reach: { route: 'whombat', device: 'd' },
       },
       { home: HOME_BOX.name, viaName: () => 'Office', hadOpen: true, ways: 1 },

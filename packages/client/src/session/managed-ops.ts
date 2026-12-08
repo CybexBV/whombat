@@ -247,6 +247,8 @@ import {
   ScreenImageInput,
   ScreenLock,
   ScreenLockInput,
+  ScreenSceneInput,
+  ScreenSceneOutput,
   ScreenStateInput,
   ScreenStateOutput,
   ScreenUnlockInput,
@@ -783,6 +785,9 @@ export const sessionOps = {
   /** Sends a Home box control from a screen; structured Home errors come back as `{ ok: false, error }`. */
   screenControl: (s: ApplianceSession, input: z.input<typeof ScreenControlInput>, o?: CallOptions) =>
     run(s, 'screen.control', ScreenControlInput.parse(input), ScreenControlOutput, o),
+  /** Applies a room's scene pressed on a screen; structured Home errors come back as `{ ok: false, error }`. */
+  screenScene: (s: ApplianceSession, input: z.input<typeof ScreenSceneInput>, o?: CallOptions) =>
+    run(s, 'screen.scene', ScreenSceneInput.parse(input), ScreenSceneOutput, o),
   /**
    * Whombat Home's one request (docs/decisions/home.md): a Home API call in, its answer out, whoever answers it
    * (this Whombat for the pairing, the paired Home box for the rest). A refusal is an answer (`ok: false`), not an

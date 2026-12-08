@@ -58,7 +58,8 @@ type Place = [
   w: number,
   h: number,
   ref?: string,
-  panel?: string,
+  /** A panel's id, or a widget's own settings (a Room widget drawn as its scenes: `{ part: 'scenes' }`). */
+  panel?: string | Record<string, string>,
 ];
 
 /** A page from its widgets' places; a widget's id is its page's and its place's, unique on the screen. */
@@ -68,7 +69,7 @@ function page(id: string, name: string, shape: string, places: readonly Place[])
       id: `w_${id.slice(2)}${i}`,
       type,
       ...(ref ? { ref } : {}),
-      opts: panel ? { panel } : {},
+      opts: typeof panel === 'string' ? { panel } : (panel ?? {}),
       x,
       y,
       w,
@@ -194,22 +195,22 @@ export function fakeKitchenLayout(): DeskLayout {
 
 /**
  * The kitchen wall (a Shelly Wall Display XL, 1280 × 752: 8 × 5 at Normal), once a Home box is paired: the kitchen as
- * the design's wall screen shows it, with the clock, the weather, Energy now and the gate, and the living room's lights
- * and blinds next door, which it may switch as it shows them (docs/decisions/home.md); then Energy.
+ * the design's wall screen shows it, with its scenes under it (docs/design-handoff/home-automations/), the clock, the
+ * weather, Energy now and the gate, and the living room's lights and blinds next door, which it may switch as it shows
+ * them (docs/decisions/home.md); then Energy.
  */
 export function fakeKitchenWallLayout(): DeskLayout {
   return {
     pages: [
       page('p_wall', 'Kitchen', '8x5', [
         ['panel', 0, 0, 3, 3, 'homebox:room:kitchen'],
-        ['panel', 0, 3, 3, 2, 'homebox:blinds:living-room'],
+        ['panel', 5, 3, 3, 2, 'homebox:blinds:living-room'],
         ['clock', 3, 0, 2, 1],
         ['weather', 3, 1, 2, 1],
         ['panel', 3, 2, 2, 2, 'homebox:energy'],
         ['panel', 3, 4, 2, 1, 'homebox:door:garden-gate'],
         ['panel', 5, 0, 3, 3, 'homebox:lights:living-room'],
-        ['panel', 5, 3, 3, 1, 'homebox:charger'],
-        ['panel', 5, 4, 3, 1, 'homebox:ventilation'],
+        ['panel', 0, 3, 3, 2, 'homebox:room:kitchen', { part: 'scenes' }],
       ]),
       page('p_wenergy', 'Energy', '8x5', [
         ['panel', 0, 0, 4, 3, 'homebox:energy'],
@@ -907,7 +908,7 @@ export function fakeViews(
   });
   for (const w of specs) {
     if (w.type === 'panel' && w.ref?.startsWith('homebox:')) {
-      out.push(fakeHomeboxView(w.id, w.ref, !!world.home, homebox));
+      out.push(fakeHomeboxView(w.id, w.ref, !!world.home, homebox, w.opts));
       continue;
     }
     if ((w.type === 'figures' || w.type === 'panel') && w.ref?.startsWith('account:')) {

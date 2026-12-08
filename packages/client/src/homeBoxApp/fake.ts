@@ -25,6 +25,7 @@ import {
 } from '@whombat/home-api/v2';
 import { CALL_EXAMPLES, HOME_BOX, KEYS, PEOPLE, WAYS } from '@whombat/home-api/v2/examples';
 import { createFakeHomeBox, type FakeHomeBox } from '../homeBox/fake';
+import { createFakeHomeRules, type FakeHomeRules } from '../homeBox/fakeRules';
 import type { HomeBoxEntry } from '../homeBox/v2/boxes';
 import type { HomeAppSession, HomeLiveEvent, HomeSessionState } from '../homeBox/v2/session';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
@@ -58,6 +59,8 @@ export interface FakeHomeApp {
   linked(): LinkedBox;
   /** The made-up home itself, to change a value or drop the link in a test. */
   readonly home: FakeHomeBox;
+  /** Its automations and scenes (Home API 2.1), to make Home Assistant stop answering in a test. */
+  readonly rules: FakeHomeRules;
   /** Takes the Home box out of reach (`false`) or back. */
   setReachable(on: boolean): void;
   /** A Home box message, as the Home box sends it in the session. */
@@ -168,6 +171,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
           you: { person: youPerson, name: you().name, role: role() },
           way: 'hw_fakeway',
           route: 'whombat',
+          api: HOME_API,
         }
       : { state: 'closed', why: 'unreachable' };
   const emit = (message: HomeLiveMessage) => {
@@ -185,6 +189,17 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     else if (message.kind === 'changed') emit({ kind: 'changed', what: message.what });
   });
   const changed = (...what: ('people' | 'invites' | 'joins' | 'you')[]) => emit({ kind: 'changed', what });
+  const rules: FakeHomeRules = createFakeHomeRules({
+    now,
+    owner: PEOPLE.mara.name,
+    emit,
+    control: async (input) => {
+      const { body } = await home.call({ api: HOME_API_1, lang: 'en', call: 'control', input });
+      const answer = body as { ok: boolean; output?: unknown; error?: HomeError };
+      if (!answer.ok) throw { error: answer.error };
+      return answer.output as never;
+    },
+  });
 
   const refuse = (error: HomeError): never => {
     throw new HomeBoxV2Error(error);
@@ -387,9 +402,23 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       if (!parsed.success) refuse({ code: 'invalid_input', paths: [] });
       const own = await answerPeople(call, (parsed.data ?? {}) as Record<string, unknown>);
       if (own !== undefined) return own as HomeCallOutput<N>;
+      const ruled = rules.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
+        role: role(),
+        name: you().name,
+      });
+      if (ruled) {
+        const out = await ruled;
+        if (!out.ok) refuse(out.error);
+        return (out as { output: unknown }).output as HomeCallOutput<N>;
+      }
       const { body } = await home.call({ api: HOME_API_1, lang: 'en', call, input: parsed.data ?? {} });
       const answer = body as { ok: boolean; output?: unknown; error?: HomeError };
       if (!answer.ok) refuse(answer.error as HomeError);
+      // From 2.1 a room's page carries its scene buttons.
+      if (call === 'room') {
+        const room = (parsed.data as { room: string }).room;
+        return { ...(answer.output as object), scenes: rules.roomScenes(room) } as HomeCallOutput<N>;
+      }
       return answer.output as HomeCallOutput<N>;
     },
     onLive(listener) {
@@ -409,6 +438,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         phase: 'open',
         you: st.you,
         route: 'whombat',
+        api: st.api,
         reach: { route: 'whombat', device: via.device },
       };
     if (st.state === 'closed') {
@@ -494,6 +524,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     },
     linked,
     home,
+    rules,
     setReachable(on) {
       if (reachable === on) return;
       reachable = on;

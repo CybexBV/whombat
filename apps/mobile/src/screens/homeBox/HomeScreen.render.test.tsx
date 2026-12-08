@@ -54,6 +54,9 @@ vi.mock('./HomeChart', () => ({
   HomeLegend: () => null,
   homeDayOf: () => ({ points: 1, timeTicks: [], now: -1 }),
 }));
+vi.mock('./TabsFade', () => ({ TabsFade: () => null, TABS_FADE: 22 }));
+// A Whombat's own Home asks no other Whombat; the pool of them stays empty here.
+vi.mock('../../all/host', () => ({ useAllSnapshots: () => [], useAllWhombats: () => null }));
 
 const W = homeBoxWords('en');
 const S = homeSetupWords('en');

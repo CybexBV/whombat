@@ -12,7 +12,14 @@ import type { AskedWidget } from '../screen-pages';
 import { type AccountWidgets, isAccountRef } from './accounts';
 import { deskCatalog, homeWidgetsGroup, ownGroup, serverGroups } from './catalog';
 import { type ScreenHomeWidget, screenHomeWidgets } from './home';
-import { type HomeboxPort, homeboxGroup, homeboxGroupFor, homeboxLang, homeboxTargets } from './homebox';
+import {
+  type HomeboxPort,
+  homeboxGroup,
+  homeboxGroupFor,
+  homeboxHasScenes,
+  homeboxLang,
+  homeboxTargets,
+} from './homebox';
 import type { ThingWidgets, WidgetCtx } from './types';
 
 /** Where the groups come from: the things' and accounts' widgets and the paired Home box, if any. */
@@ -51,7 +58,7 @@ export async function widgetCatalog(
     things,
     accounts,
     widgets,
-    homebox: homebox ? homeboxGroup(homebox, ctx.locale) : null,
+    homebox: homebox ? homeboxGroup(homebox, ctx.locale, { scenes: homeboxHasScenes(homeBox) }) : null,
     locale: ctx.locale ?? null,
   });
 }

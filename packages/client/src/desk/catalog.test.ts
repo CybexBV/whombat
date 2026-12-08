@@ -291,4 +291,22 @@ describe('a paired Home box in Add a widget', () => {
     expect(homeboxTarget('homebox:lights')).toEqual({ view: 'lights', id: null, takes: 'place' });
     expect(homeboxTarget('homebox:room')).toBeNull();
   });
+
+  it('tells a room’s scenes from its Room widget, though both show the same room', () => {
+    const scenes = fakeHomeboxGroup().items.find((i) => i.opts.part === 'scenes') as DeskCatalogItem;
+    expect(scenes.ref).toBe('homebox:room:kitchen');
+    const officeScenes = { ...office, opts: { part: 'scenes' } };
+    expect(showsItem(officeScenes, scenes)).toBe(true);
+    expect(showsItem(officeScenes, item('homebox:room:kitchen'))).toBe(false);
+    expect(showsItem(office, scenes)).toBe(false);
+    expect(catalogFind(home, officeScenes)?.item).toBe(scenes);
+    expect(catalogFind(home, office)?.item.opts.part).toBeUndefined();
+    expect(sameWidget(scenes, item('homebox:room:kitchen'))).toBe(false);
+    expect(catalogItemKey(scenes)).not.toBe(catalogItemKey(item('homebox:room:kitchen')));
+    // Scenes from the office's Room widget keeps the office.
+    expect(homeboxChoice(office.ref, scenes)).toMatchObject({
+      ref: 'homebox:room:office',
+      opts: { part: 'scenes' },
+    });
+  });
 });

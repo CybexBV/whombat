@@ -99,6 +99,8 @@ import {
   SCREEN_TIMES_MINOR,
   type ScreenControlInput,
   type ScreenControlOutput,
+  type ScreenSceneInput,
+  type ScreenSceneOutput,
 } from '@whombat/protocol/session';
 import { screenGrid as gridOfScreen } from '@whombat/screen';
 import { eq } from 'drizzle-orm';
@@ -229,6 +231,7 @@ import {
   clearHomeboxFromScreens,
   type HomeboxPort,
   homeboxScreenControl,
+  homeboxScreenScene,
   homeboxShownRefs,
   subscribeHomeboxEvents,
 } from './widgets/homebox';
@@ -447,6 +450,7 @@ export class DeskService {
       seen: (id, size, at) => this.#store.seen(id, size, at),
       draw: (screen, view, locked) => this.#draw(screen, view, locked),
       control: (screen, input, locked) => this.#control(screen, input, locked),
+      scene: (screen, input, locked) => this.#scene(screen, input, locked),
       timeZone: async (screen) => (await this.#zoneFor(screen)) ?? null,
       picture: (screen, view, thing, ref) => this.#picture(screen, view, thing, ref),
     };
@@ -2213,6 +2217,28 @@ export class DeskService {
     const at = await this.#placeFor(record);
     const layout = this.#tryingOf(record.id, this.#now())?.layout ?? record.layout;
     const out = await homeboxScreenControl(
+      this.options.homeBox,
+      record,
+      layout,
+      input,
+      locked,
+      at?.place.locale,
+    );
+    if (out.ok) {
+      this.#resolver.invalidateHomebox(record.burrowId, 'changed');
+      this.#viewsDirty = true;
+    }
+    return out;
+  }
+
+  /**
+   * `ScreensApi.scene`: applies a room's scene pressed on a screen, with the screen's id, name, lock state and shown
+   * widgets; the Home box applies only the scenes of a room whose Room widget the screen shows.
+   */
+  async #scene(record: ScreenRecord, input: ScreenSceneInput, locked: boolean): Promise<ScreenSceneOutput> {
+    const at = await this.#placeFor(record);
+    const layout = this.#tryingOf(record.id, this.#now())?.layout ?? record.layout;
+    const out = await homeboxScreenScene(
       this.options.homeBox,
       record,
       layout,

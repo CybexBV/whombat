@@ -49,13 +49,19 @@ import {
   type PeerIdString,
   parseHomeWidgetRef,
   readCall,
+  SceneApplyOutput,
   type TunnelClosedWhy,
   type TunnelId,
 } from '@whombat/home-api/v2';
 import { type ByteStream, fingerprint, type Identity } from '@whombat/secure-channel';
 import { and, eq } from 'drizzle-orm';
 import { accounts, burrows, principals } from '../db/schema/index';
-import type { HomeboxAnswer, HomeboxControlAnswer, ScreenHomeboxAsker } from '../desk/widgets/homebox';
+import type {
+  HomeboxAnswer,
+  HomeboxControlAnswer,
+  HomeboxSceneAnswer,
+  ScreenHomeboxAsker,
+} from '../desk/widgets/homebox';
 import { GENERIC_PUSH_TITLE, genericPushText, previewBody, previewTitle } from '../domain/push-preview';
 import { tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
@@ -324,7 +330,7 @@ export class HomeBoxService {
     });
     if (!answer.ok) return { ok: false, error: answer.error };
     const view = HomeWidgetView.safeParse(answer.output);
-    if (view.success) return { ok: true, view: view.data };
+    if (view.success) return { ok: true, view: view.data, minor: Math.min(answer.api.minor, HOME_API.minor) };
     this.services.log.warn({ ref }, 'home-box: a widget’s answer isn’t a widget’s view');
     return { ok: false, error: { code: 'unreachable', since: this.services.clock().toISOString() } };
   }
@@ -357,6 +363,40 @@ export class HomeBoxService {
       'home-box: a control’s answer isn’t a control’s output',
     );
     return { ok: false, error: { code: 'unreachable', since: this.services.clock().toISOString() } };
+  }
+
+  /**
+   * Applies a scene pressed on a screen (the Home box's `scenes.apply`, with `screens` job, from Home API 2.1), carrying
+   * that screen's real id, name, lock state and the Home widgets its dashboard shows, so the Home box applies only the
+   * scenes of a room whose Room widget the screen shows.
+   */
+  async screenScene(
+    input: { scene: string; request: string },
+    lang: Lang,
+    asker: ScreenHomeboxAsker,
+    deadlineMs = SCREEN_CONTROL_MS,
+  ): Promise<HomeboxSceneAnswer> {
+    const entry = this.firstScreenLink();
+    if (!entry?.link) return { ok: false, error: { code: 'not_linked' } };
+    const answer = await entry.link.ask({
+      asker: screenLinkAsker({ ...asker, shows: asker.shows ?? [] }),
+      minor: HOME_API.minor,
+      lang,
+      call: 'scenes.apply',
+      input,
+      deadlineMs,
+    });
+    if (!answer.ok) return { ok: false, error: answer.error };
+    const parsed = SceneApplyOutput.safeParse(answer.output);
+    if (parsed.success) return { ok: true, result: parsed.data };
+    this.services.log.warn({ scene: input.scene }, 'home-box: a scene’s answer isn’t a scene’s output');
+    return { ok: false, error: { code: 'unreachable', since: this.services.clock().toISOString() } };
+  }
+
+  /** The Home API minor the screens' Home box speaks with this Whombat; null before it said (Scenes need 2.1). */
+  screenMinor(): number | null {
+    const api = this.firstScreenLink()?.link?.status().api;
+    return api?.major === HOME_API.major ? Math.min(api.minor, HOME_API.minor) : null;
   }
 
   /** Asks a linked Home box with the `agents` job on behalf of the Whombat's assistant (read-only home calls). */

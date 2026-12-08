@@ -3,6 +3,7 @@
  * Control switch that pauses all control at once and the switch for its own Link, People (who may come in, and how),
  * this Home box (its version and its key, the whole key a tap away) and the person's role here.
  */
+import { homeRulesSpoken } from '@whombat/client/home-box';
 import { fillWords, homeBoxAppWords, homeBoxName, homeRoleView } from '@whombat/client/home-box-app';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -40,7 +41,13 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
       <HomeConnectionLine here={here} />
       {here.powers.decide && here.state.phase === 'open' ? (
         <Card>
-          <ControlPart api={here.api} reachable me={homeBoxMe(here)} first />
+          <ControlPart
+            api={here.api}
+            reachable
+            me={homeBoxMe(here)}
+            first
+            rules={homeRulesSpoken(here.state.api)}
+          />
           <OwnLinkPart here={here} />
         </Card>
       ) : null}

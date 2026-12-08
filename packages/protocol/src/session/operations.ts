@@ -160,6 +160,8 @@ import {
   ScreenImageInput,
   ScreenLock,
   ScreenLockInput,
+  ScreenSceneInput,
+  ScreenSceneOutput,
   ScreenStateInput,
   ScreenStateOutput,
   ScreenUnlockInput,
@@ -957,12 +959,13 @@ const SESSION_SPECS = [
     true,
   ),
   session('enroll.display.status', EnrollDisplayStatusInput, EnrollDisplayStatusOutput, 'enroll', false),
-  // A screen elsewhere (3.6): its own state, its lock, its pictures and Home box controls.
+  // A screen elsewhere (3.6): its own state, its lock, its pictures, Home box controls and a room's scenes.
   session('screen.state', ScreenStateInput, ScreenStateOutput, 'screen', false),
   session('screen.unlock', ScreenUnlockInput, ScreenLock, 'screen', true, true, true),
   session('screen.lock', ScreenLockInput, ScreenLock, 'screen', true, true),
   session('screen.image', ScreenImageInput, ScreenImage, 'screen', false),
   session('screen.control', ScreenControlInput, ScreenControlOutput, 'screen', true, true),
+  session('screen.scene', ScreenSceneInput, ScreenSceneOutput, 'screen', true, true),
   // Voice typing (3.1; Whombat dictation.md) and opt-in Dutch voice: settings are one commit each; recording is an upload.
   session('voice.get', VoiceGetInput, VoiceTyping, 'app', false),
   session('voice.update', VoiceUpdateInput, VoiceTyping, 'app'),

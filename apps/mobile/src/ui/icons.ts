@@ -48,6 +48,7 @@ export { default as CircleArrowUp } from 'lucide-react-native/icons/circle-arrow
 export { default as CircleCheck } from 'lucide-react-native/icons/circle-check';
 export { default as CircleDashed } from 'lucide-react-native/icons/circle-dashed';
 export { default as CircleDot } from 'lucide-react-native/icons/circle-dot';
+export { default as CircleMinus } from 'lucide-react-native/icons/circle-minus';
 export { default as CircleHelp } from 'lucide-react-native/icons/circle-question-mark';
 export { default as CircleUser } from 'lucide-react-native/icons/circle-user';
 export { default as CircuitBoard } from 'lucide-react-native/icons/circuit-board';
@@ -160,6 +161,7 @@ export { default as ShieldQuestionMark } from 'lucide-react-native/icons/shield-
 export { default as ShieldX } from 'lucide-react-native/icons/shield-x';
 export { default as Siren } from 'lucide-react-native/icons/siren';
 export { default as SlidersHorizontal } from 'lucide-react-native/icons/sliders-horizontal';
+export { default as SlidersVertical } from 'lucide-react-native/icons/sliders-vertical';
 export { default as Smartphone } from 'lucide-react-native/icons/smartphone';
 export { default as Sparkles } from 'lucide-react-native/icons/sparkles';
 export { default as Speaker } from 'lucide-react-native/icons/speaker';

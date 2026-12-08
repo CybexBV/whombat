@@ -479,7 +479,8 @@ export function chosenOpts(
   current: Readonly<Record<string, string>>,
   item: Pick<DeskCatalogItem, 'opts' | 'private'>,
 ): Record<string, string> {
-  const { panel: _panel, show: _show, lock, ...kept } = current;
+  // What it showed goes with it: a panel's id, a server's part, a Home widget's part (a room's scenes).
+  const { panel: _panel, show: _show, part: _part, lock, ...kept } = current;
   return { ...kept, ...item.opts, ...(item.private && lock ? { lock } : {}) };
 }
 

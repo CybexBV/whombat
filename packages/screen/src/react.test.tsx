@@ -29,6 +29,7 @@ import {
   FIXTURE_WEATHER_NEWS_VIEWS,
 } from './fixtures';
 import { HomeControlStore } from './homeControl';
+import { HomeSceneStore } from './homeScenes';
 import { AttentionModal, EnvProvider, Screen, type ScreenProps, WidgetPreview, WidgetView } from './react';
 import type { DeskFlowsView, DeskGrid, DeskHomeboxView, DeskWidget } from './types';
 import { fillWords, SCREEN_WORDS, screenWords } from './words';
@@ -501,6 +502,90 @@ describe('<WidgetView>', () => {
         </EnvProvider>,
       ),
     ).toContain('Ontgrendel om te openen');
+  });
+
+  describe('a room’s scenes', () => {
+    const names = [
+      'Dinner',
+      'Cooking',
+      'Breakfast',
+      'Everything off',
+      'Movie',
+      'Reading',
+      'Night',
+      'Away',
+      'Party',
+    ];
+    const scenes: DeskHomeboxView = {
+      kind: 'homebox',
+      id: 'w_scenes',
+      show: 'room',
+      part: 'scenes',
+      title: 'Kitchen scenes',
+      side: 'Kitchen',
+      scenes: names.map((name, i) => ({ scene: `hs_kitchenscene${'abcdefghi'[i]}aaa`, name })),
+    };
+    const draw = (
+      view: DeskHomeboxView,
+      w: number,
+      h: number,
+      env: { pressable?: boolean; big?: boolean; locked?: boolean; editing?: boolean } = { pressable: true },
+    ) =>
+      renderToStaticMarkup(
+        <EnvProvider
+          value={{
+            assistant: FIXTURE_ASSISTANT,
+            editing: env.editing ?? false,
+            locked: env.locked,
+            scenes: env.pressable
+              ? new HomeSceneStore({ send: async () => ({ ok: true, outcome: 'confirmed' }) })
+              : undefined,
+          }}
+        >
+          <WidgetView
+            widget={{ id: view.id, type: 'panel', ref: 'homebox:room:kitchen', opts: { part: 'scenes' } }}
+            view={view}
+            calm={FIXTURE_CALM}
+            w={w}
+            h={h}
+            pw={w * 144 + (w - 1) * 12}
+            ph={h * 135 + (h - 1) * 12}
+            now={FIXTURE_NOW}
+            big={env.big}
+          />
+        </EnvProvider>,
+      );
+    const buttons = (html: string) => html.match(/data-scene="/g)?.length ?? 0;
+
+    it('shows as many buttons as fit its size, and every scene opened big', () => {
+      expect(buttons(draw(scenes, 2, 1))).toBe(2);
+      expect(buttons(draw(scenes, 3, 2))).toBe(4);
+      expect(buttons(draw(scenes, 6, 2))).toBe(8);
+      expect(buttons(draw(scenes, 3, 4))).toBe(8);
+      expect(buttons(draw(scenes, 3, 2, { pressable: true, big: true }))).toBe(names.length);
+      const html = draw(scenes, 3, 2);
+      expect(html).toContain('>Scenes<');
+      expect(html).toContain('Kitchen');
+      expect(html).not.toContain('aria-disabled');
+    });
+
+    it('works on a locked screen, and greys while control is paused', () => {
+      expect(draw(scenes, 3, 2, { pressable: true, locked: true })).not.toContain('aria-disabled');
+      const paused = draw({ ...scenes, paused: true }, 3, 2);
+      expect(paused).toContain('>Paused<');
+      expect(paused.match(/aria-disabled="true"/g)?.length).toBe(4);
+      // A host that doesn't send scenes draws them as they read, greyed.
+      expect(draw(scenes, 3, 2, { pressable: false })).toContain('aria-disabled="true"');
+      // The editor draws them as they will look, out of the focus order.
+      const editing = draw(scenes, 3, 2, { pressable: false, editing: true });
+      expect(editing).not.toContain('aria-disabled');
+      expect(editing).toMatch(/data-scene="[^"]+"[^>]*tabindex="-1"|tabindex="-1"[^>]*data-scene=/);
+    });
+
+    it('leaves a Room widget without scene buttons', () => {
+      const { part: _part, ...room } = scenes;
+      expect(buttons(draw({ ...room, title: 'Kitchen' }, 3, 2))).toBe(0);
+    });
   });
 
   it('draws now playing as a count, a list, posters', () => {

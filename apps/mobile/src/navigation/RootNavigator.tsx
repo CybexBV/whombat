@@ -478,11 +478,11 @@ function AppLinks() {
  */
 function useHomeDeviceHere(): HomeDevice | null {
   const managed = useManaged();
-  const { mode } = useBurrowBase();
+  const { mode, clock } = useBurrowBase();
   const name = useBurrowName();
   if (managed)
     return (require('../homeBoxApp/native') as typeof import('../homeBoxApp/native')).nativeHomeDevice();
-  return mode === 'fixtures' ? demoHomeDevice(name ?? undefined) : null;
+  return mode === 'fixtures' ? demoHomeDevice(name ?? undefined, clock) : null;
 }
 
 export function RootNavigator({ persistScope = null }: { persistScope?: string | null }) {
@@ -711,7 +711,7 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
                 .FinanceFilesScreen
             }
           />
-          {/* Whombat Home's section (home.md): its place, a room and a device of the Home box, and owners' Bring in and Set up Compare. */}
+          {/* Whombat Home's section (home.md): its place, a room and a device of the Home box, a Home box's automation and switch-over, and owners' Bring in and Set up Compare. */}
           <Stack.Screen
             name="Home"
             getComponent={() =>
@@ -729,6 +729,19 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
             name="HomeDevice"
             getComponent={() =>
               (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens')).HomeDeviceScreen
+            }
+          />
+          <Stack.Screen
+            name="HomeRule"
+            getComponent={() =>
+              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens')).HomeRuleScreen
+            }
+          />
+          <Stack.Screen
+            name="HomeSwitchOver"
+            getComponent={() =>
+              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens'))
+                .HomeSwitchOverScreen
             }
           />
           <Stack.Screen

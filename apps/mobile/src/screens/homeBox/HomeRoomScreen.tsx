@@ -3,8 +3,9 @@
  * its devices' count and the Home box's state, four tiles (temperature, humidity, lights, power), then its devices by
  * group (Lights, Blinds, Climate, Sensors, Power), each row opening the device, and the quiet line of what Home does
  * with them. While the Home box switches (1.2), a row's name opens the device and its controls sit beside it
- * (`controls.tsx`), and while an owner paused control the page starts with the pause card. Kept current by the Home
- * box's live messages while open.
+ * (`controls.tsx`), and while an owner paused control the page starts with the pause card. A Home box that runs
+ * automations (2.1) puts the room's scenes under the tiles and closes the page with Automations here. Kept current by
+ * the Home box's live messages while open.
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { homeBoxWords, homeHeaderView, homeRoomPageView, homeSectionNote } from '@whombat/client/home-box';
@@ -35,6 +36,8 @@ import {
   HomeUnreachableLine,
   useHomeOptions,
 } from './parts';
+import { HomeRoomRulesHere, HomeScenesHere } from './RulesInRooms';
+import { useHomeRulesHere, useHomeStillInHa } from './rulesHere';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'HomeRoom'>;
 
@@ -51,6 +54,10 @@ export function HomeRoomScreen({ navigation, route }: Props) {
   const room = useHomeRoom(here.api, route.params.room, box !== null);
   const { ctx, controls, card } = useHomeControls(here, o);
   const view = box && room.data ? homeRoomPageView(room.data, o, ctx) : null;
+  // A Home box that runs automations (2.1): the room's scenes, its automations, and the 2.1 words.
+  const rules = useHomeRulesHere();
+  const stillInHa = useHomeStillInHa(rules);
+  const note = homeSectionNote(ctx.switching, { ...o, rules: stillInHa });
   // Pages opened from a Home box's own pages stay that Home box's.
   const boxParam = route.params.homeBox ? { homeBox: route.params.homeBox } : {};
   const goBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Home'));
@@ -110,6 +117,18 @@ export function HomeRoomScreen({ navigation, route }: Props) {
             />
             <HomeUnreachableLine box={box} o={o} />
             {view.tiles.length ? <HomeTiles tiles={view.tiles} /> : null}
+            {rules ? (
+              <HomeScenesHere
+                rules={rules}
+                room={route.params.room}
+                roomName={view.name}
+                scenes={room.data?.scenes ?? null}
+                paused={ctx.paused}
+                o={o}
+                navigation={navigation}
+                back={view.name}
+              />
+            ) : null}
             {[...view.columns[0], ...view.columns[1]].map((group) => (
               <HomeCard key={group.group}>
                 <HomeCardHead
@@ -150,7 +169,24 @@ export function HomeRoomScreen({ navigation, route }: Props) {
                 )}
               </HomeCard>
             ))}
-            <HomeQuietLine icon={ctx.switching ? Info : Eye} text={homeSectionNote(ctx.switching, o)} />
+            {rules && inBox ? (
+              <HomeRoomRulesHere
+                rules={rules}
+                room={route.params.room}
+                o={o}
+                navigation={navigation}
+                homeBox={inBox.box}
+                back={view.name}
+                onAll={() =>
+                  navigation.navigate({
+                    name: 'HomeBox',
+                    params: { box: inBox.box, tab: 'automations' },
+                    merge: true,
+                  })
+                }
+              />
+            ) : null}
+            {note ? <HomeQuietLine icon={ctx.switching ? Info : Eye} text={note} /> : null}
           </>
         )}
       </ScrollView>

@@ -37,7 +37,10 @@ export type HomeView =
   | { kind: 'room'; room: string }
   | { kind: 'device'; device: string }
   | { kind: 'bringIn' }
-  | { kind: 'compareSetup' };
+  | { kind: 'compareSetup' }
+  /** An automation's own page, and the switch-over from Home Assistant: a shared Home box at Home API 2.1 only. */
+  | { kind: 'rule'; rule: string }
+  | { kind: 'switchOver' };
 
 /** Devices' filters, kept in the address so Back returns to them. */
 export interface HomeDevicesSearch {
@@ -79,6 +82,16 @@ export function homePath(
     case 'device':
       return { to: '/home/devices/$device', params: { device: target.device } };
   }
+}
+
+/** An automation's page under a shared Home box's pages (`base`). */
+export function homeRulePath(base: string, rule: string): string {
+  return `${base}/automations/${encodeURIComponent(rule)}`;
+}
+
+/** The switch-over page under a shared Home box's pages (`base`). */
+export function homeSwitchOverPath(base: string): string {
+  return `${base}/automations/switch-over`;
 }
 
 /** A link to a page of Home. */

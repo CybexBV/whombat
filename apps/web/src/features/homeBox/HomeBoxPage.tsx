@@ -228,15 +228,24 @@ function PairedCard({ box, me, onUnpair }: { box: PairedBox; me: string | null; 
 
 /**
  * The owners' Control switch: on while control works, off pauses all control at once. It acts at once, both ways,
- * without asking: it is the stop for when something goes wrong.
+ * without asking: it is the stop for when something goes wrong. `rules`: the Home box runs automations, which a pause
+ * stops too.
  */
-export function ControlRow({ api, me }: { api: HomeBoxApi; me: string | null }) {
+export function ControlRow({
+  api,
+  me,
+  rules = false,
+}: {
+  api: HomeBoxApi;
+  me: string | null;
+  rules?: boolean;
+}) {
   const pause = useHomePause(api);
   const set = useHomePauseSet(api);
   const toast = useToast();
   const w = useLocaleWords(homeBoxWords);
   const labelId = useId();
-  const view = homeControlSettingView(pause.data, me, { locale: currentLocale() });
+  const view = homeControlSettingView(pause.data, me, { locale: currentLocale(), rules });
   return (
     <div
       className={cx(styles.row, styles.controlRow, !view.on && styles.controlPaused)}

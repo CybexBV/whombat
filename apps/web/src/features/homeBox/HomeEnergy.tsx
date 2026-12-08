@@ -15,6 +15,7 @@ import { useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useHomeApi } from '../homeBoxApp/context';
+import { useHomeSectionNoteRules } from './HomeRules';
 import styles from './HomeSection.module.css';
 import { useHomeControls, ValueControlRow } from './homeControls';
 import {
@@ -36,6 +37,7 @@ export function EnergyTab({ o, w }: { o: HomeViewOptions; w: Words }) {
   const q = useHomeEnergy(homeBox);
   const [allVictron, setAllVictron] = useState(false);
   const { ctx } = useHomeControls();
+  const noteRules = useHomeSectionNoteRules();
   const e = q.data;
   // The rooms the Victron GX and the car charger hang in, from their own pages, as the design writes them.
   const victron = useHomeDevice(homeBox, e?.victron?.device ?? null);
@@ -54,6 +56,8 @@ export function EnergyTab({ o, w }: { o: HomeViewOptions; w: Words }) {
     o,
     ctx,
   );
+  // Once Home runs every automation itself, Home Assistant no longer acts here and the note goes.
+  const switchNote = ctx.switching ? homeSectionNote(true, { ...o, rules: noteRules }) : null;
   // The car charger's controls come from its own page, which says what it may be set to.
   const chargerControls = charger.data ? homeChargerControls(charger.data, ctx, o) : [];
   const victronRows = view.victron ? (allVictron ? view.victron.rows : view.victron.rows.slice(0, 5)) : [];
@@ -251,7 +255,7 @@ export function EnergyTab({ o, w }: { o: HomeViewOptions; w: Words }) {
         </div>
       </div>
       <ShadowLine text={view.readGently} icon={Info} />
-      {ctx.switching ? <ShadowLine text={homeSectionNote(true, o)} icon={Info} /> : null}
+      {switchNote ? <ShadowLine text={switchNote} icon={Info} /> : null}
     </>
   );
 }

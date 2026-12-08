@@ -16,6 +16,7 @@ import {
 } from 'react';
 import { blocksIn } from './forms';
 import type { HomeControlStore } from './homeControl';
+import type { HomeSceneStore } from './homeScenes';
 import type { DeskElderPose, DeskFlowElder, DeskImage, DeskViewTone } from './types';
 import s from './widgets.module.css';
 import { screenNumberText, screenWords } from './words';
@@ -54,6 +55,8 @@ export interface ScreenEnv {
    * widgets only read.
    */
   home?: HomeControlStore | undefined;
+  /** The screen's scene presses, when its host sends them (`onScene`); without it a Scenes widget's buttons only show. */
+  scenes?: HomeSceneStore | undefined;
   /** The screen is locked: a door or gate opens only once it is unlocked. */
   locked?: boolean | undefined;
   editing: boolean;
@@ -150,6 +153,16 @@ const ICONS = {
       <path d="M14.5 12.5h.01" />
     </>
   ),
+  // A room's scenes (the Home section's sign for them).
+  sparkles: (
+    <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
+  ),
+  alert: (
+    <>
+      <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+      <path d="M12 9v4M12 17h.01" />
+    </>
+  ),
 } as const;
 export type IconName = keyof typeof ICONS;
 
@@ -171,6 +184,26 @@ export function IconTile({ name, size = 24 }: { name: IconName; size?: number })
         {ICONS[name]}
       </svg>
     </span>
+  );
+}
+
+/** One of the signs on its own, in the text's colour (a tick in a pressed button). Always decorative. */
+export function Glyph({ name, size = 18 }: { name: IconName; size?: number }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      style={{ flex: 'none' }}
+    >
+      {ICONS[name]}
+    </svg>
   );
 }
 

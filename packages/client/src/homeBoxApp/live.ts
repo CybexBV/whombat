@@ -9,6 +9,7 @@ import type { HomeLiveMessage } from '@whombat/home-api/v2';
 import type { HomeLiveEvent } from '../homeBox/v2/session';
 import { applyHomeBoxMessage } from '../query/homeBox';
 import { QUERY_ROOT } from '../query/keys';
+import { patchHomeRuleRun } from './rulesCache';
 
 /** People's reads, each read again when the Home box says its part changed. */
 const PEOPLE_CALLS = {
@@ -16,6 +17,12 @@ const PEOPLE_CALLS = {
   invites: ['invites'],
   joins: ['joins'],
   you: ['me', 'people'],
+} as const;
+
+/** What a Home box's automations and scenes change, from Home API 2.1: their own reads, and the rooms' scene buttons. */
+const RULE_CALLS = {
+  rules: ['rules', 'rule', 'rules.runs'],
+  scenes: ['scenes', 'room', 'rules', 'rule'],
 } as const;
 
 function readAgain(qc: QueryClient, call: string): void {
@@ -39,9 +46,14 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
       for (const part of message.what) {
         if (part === 'people' || part === 'invites' || part === 'joins' || part === 'you')
           for (const call of PEOPLE_CALLS[part]) readAgain(qc, call);
+        if (part === 'rules' || part === 'scenes') for (const call of RULE_CALLS[part]) readAgain(qc, call);
       }
       return true;
     }
+    case 'rule_ran':
+      // An automation acted (or didn't, and why): its row's last run and its page's runs.
+      patchHomeRuleRun(qc, message.rule, message.run);
+      return true;
     case 'join_waiting':
       readAgain(qc, 'joins');
       return true;

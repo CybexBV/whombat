@@ -121,7 +121,7 @@ export type DeskWidgetRef = z.infer<typeof DeskWidgetRef>;
  * `lock` what it shows on a locked screen (`show`, `hide`), `limits` whether a widget of limits says what is used or
  * what is left (`used`, `left`; used unless chosen), `builds` the API connection a Software widget reads its build
  * feed from (a connection id), `machines` the servers it shows (their ids, a comma between; without it, where the
- * work runs). Unknown keys are kept and ignored.
+ * work runs), `part` the part of a Home widget it draws (`DESK_HOMEBOX_PARTS`). Unknown keys are kept and ignored.
  */
 export const DESK_WIDGET_OPTS_MAX = 8;
 export const DeskWidgetOpts = z
@@ -157,6 +157,21 @@ export type DeskHomeboxShow = z.infer<typeof DeskHomeboxShow>;
 export const DESK_HOMEBOX_REF_RE = new RegExp(
   `^homebox:(${DESK_HOMEBOX_SHOWS.join('|')})(?::[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)?$`,
 );
+
+/**
+ * A part of a Home widget drawn on its own (`opts.part`, Whombat's setting): `scenes` is a room's Room widget drawn as
+ * its scene buttons, keeping its ref, so the Home box's rule (a screen applies only the scenes of a room whose Room
+ * widget it shows) holds and the Home box needs no widget of its own for it.
+ */
+export const DESK_HOMEBOX_PARTS = ['scenes'] as const;
+export const DeskHomeboxPart = z.enum(DESK_HOMEBOX_PARTS);
+export type DeskHomeboxPart = z.infer<typeof DeskHomeboxPart>;
+const HOMEBOX_ROOM_REF_RE = /^homebox:room:[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
+/** The part of its Home widget a widget draws (`opts.part`), null for the whole widget or a part this one doesn't know. */
+export function deskHomeboxPart(opts: Readonly<Record<string, string>> | undefined): DeskHomeboxPart | null {
+  const parsed = DeskHomeboxPart.safeParse(opts?.part);
+  return parsed.success ? parsed.data : null;
+}
 
 /** What a widget is and shows, without its place: the editor asks the runtime for views of these. */
 export const DeskWidgetSpec = z.object({
@@ -197,8 +212,12 @@ export function deskWidgetSpecProblem(w: Pick<DeskWidgetSpec, 'type' | 'ref' | '
         : 'figures name a connection, device or account';
     case 'panel':
       // A Home box's widget says in its ref what it shows (`homebox:room:kitchen`): it has no panel of its own.
-      if (kind === 'homebox')
-        return DESK_HOMEBOX_REF_RE.test(w.ref ?? '') ? null : 'a Home widget names its view';
+      if (kind === 'homebox') {
+        if (!DESK_HOMEBOX_REF_RE.test(w.ref ?? '')) return 'a Home widget names its view';
+        if (w.opts?.part === undefined) return null;
+        if (!deskHomeboxPart(w.opts)) return 'a Home widget’s part is one it has';
+        return HOMEBOX_ROOM_REF_RE.test(w.ref ?? '') ? null : 'a Home widget’s scenes name a room';
+      }
       if (kind !== 'connection' && kind !== 'device' && kind !== 'account' && kind !== 'house')
         return 'a panel names a connection, device or account';
       return w.opts?.panel && /^[a-z][a-z0-9_-]{0,39}$/.test(w.opts.panel) ? null : 'a panel names its panel';
@@ -578,6 +597,14 @@ export const DeskHomeboxDoorControl = z.object({
   isOpen: z.boolean().optional(),
 });
 export type DeskHomeboxDoorControl = z.infer<typeof DeskHomeboxDoorControl>;
+
+/** A room's scene as a button on a screen (Home API 2.1): the Home box's scene id and its name. */
+export const DeskHomeboxScene = z.object({
+  scene: z.string().regex(/^hs_[a-z2-7]{16}$/),
+  name: line(60),
+});
+export type DeskHomeboxScene = z.infer<typeof DeskHomeboxScene>;
+export const DESK_HOMEBOX_SCENES_MAX = 12; // the Home box's own limit
 
 /** What one of Energy now's figures is: the sun, the battery, the grid, what the home uses. */
 export const DESK_HOMEBOX_SIGNS = ['sun', 'battery', 'grid', 'using'] as const;
@@ -1034,7 +1061,8 @@ export type DeskFlowNews = z.infer<typeof DeskFlowNews>;
  *   answer: which view it is (`show`), a few words beside its title (`side`: “Someone here”, “8 on”, “Ground floor”),
  *   one big value (`big`: “21.8” “°C” with “49 %” after it; “Connected”; “Closed”), a line under it, Energy now's
  *   figures and where the power comes from (`share`), and rows (the lights, the blinds, a room each). `asOf` says when
- *   it was read while the Home box can't be reached, its last values kept.
+ *   it was read while the Home box can't be reached, its last values kept. `part: scenes` draws a Room widget as the
+ *   room's scene buttons (`scenes`, Home API 2.1), the room's name beside its title; a Room widget carries none.
  *
  * A screen or an app that doesn't know a kind leaves its widget empty; the runtime sends `photo` and `board` only to
  * sessions at protocol minor 2 or later (DK-161), `weather` only to those at `WEATHER_NEWS_MINOR` or later, `flows`
@@ -1211,6 +1239,8 @@ export const DeskWidgetView = z.discriminatedUnion('kind', [
     paused: z.boolean().optional(),
     setpoint: DeskHomeboxSetpoint.optional(),
     door: DeskHomeboxDoorControl.optional(),
+    part: DeskHomeboxPart.optional(),
+    scenes: z.array(DeskHomeboxScene).max(DESK_HOMEBOX_SCENES_MAX).optional(),
   }),
 ]);
 export type DeskWidgetView = z.infer<typeof DeskWidgetView>;

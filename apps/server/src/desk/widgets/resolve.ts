@@ -506,7 +506,7 @@ export class WidgetResolver {
           : { ok: false, error: { code: 'not_paired' } };
         const before = this.#kept.peek<HomeboxKept>(key).value;
         const value: HomeboxKept = answer.ok
-          ? { view: answer.view, error: null }
+          ? { view: answer.view, error: null, minor: answer.minor }
           : {
               // What it showed stays, with when it was read, while the Home box doesn't answer; not what's gone.
               view:
@@ -517,6 +517,7 @@ export class WidgetResolver {
                   ? null
                   : (before?.view ?? null),
               error: answer.error,
+              minor: before?.minor,
             };
         return new Map([[key, { value, keepMs: answer.ok ? HOMEBOX_KEEP_MS : HOMEBOX_RETRY_MS }]]);
       },
@@ -620,11 +621,13 @@ export class WidgetResolver {
             ),
           );
           if (!kept.value) return null;
-          return homeboxResolved(spec.id, spec.ref, kept.value, {
-            locale: ctx.locale ?? null,
-            timeZone: ctx.timeZone,
-            now: ctx.now,
-          });
+          return homeboxResolved(
+            spec.id,
+            spec.ref,
+            kept.value,
+            { locale: ctx.locale ?? null, timeZone: ctx.timeZone, now: ctx.now },
+            spec.opts,
+          );
         }
         const kept = this.#kept.peek<Resolved>(widgetKey(viewer, spec));
         if (!kept.value) return null;
