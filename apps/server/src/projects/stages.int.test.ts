@@ -881,6 +881,35 @@ describe('the checks', () => {
     }
   });
 
+  it('starts the checks over when a half-hour pass waits six hours on a check that started since', async () => {
+    fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['ci/required'] });
+    try {
+      const { projectId } = await aProject({ stages: ['backend'] });
+      await projectsPass(t.services);
+      const b1 = await push();
+      await hand(projectId, 'backend', b1);
+      await fake().simulateCheckRun({ repo: REPO, sha: b1, name: 'unit', conclusion: 'success' });
+      await handedAgo(projectId, 31);
+      await projectsPass(t.services);
+      await fake().simulateCheckRun({ repo: REPO, sha: b1, name: 'e2e', status: 'in_progress' });
+      t3.finish(await thread(projectId, 'review'), 'Fine.\n[whombat: review passed]');
+      await projectsPass(t.services);
+      let { m } = await milestone(projectId);
+      expect(m.handoffs).toMatchObject({ backendReviewed: b1, backendProvisional: b1 });
+      // Six hours on, the check that started since still runs: the builder hears of it, its review stays.
+      await handedAgo(projectId, 6 * 60 + 1);
+      await projectsPass(t.services);
+      ({ m } = await milestone(projectId));
+      expect(m).toMatchObject({
+        state: 'running',
+        fails: { backend: 1 },
+        handoffs: { fixWhy: 'ci', backendReviewed: b1 },
+      });
+    } finally {
+      fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: [] });
+    }
+  });
+
   it('reads a half-hour pass again before an order to land T3 Code missed goes out again', async () => {
     fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['ci/required'] });
     try {
@@ -918,6 +947,58 @@ describe('the checks', () => {
     }
   });
 
+  it('tells the builder once GitHub didn’t answer for its branch rules for an hour, with no checks on its commit', async () => {
+    const rules = vi.spyOn(fake(), 'requiredStatusChecks').mockRejectedValue(new Error('GitHub is down'));
+    try {
+      const { projectId } = await aProject({ stages: ['backend'] });
+      await projectsPass(t.services);
+      const b1 = await push();
+      await hand(projectId, 'backend', b1);
+      t3.finish(await thread(projectId, 'review'), 'Fine.\n[whombat: review passed]');
+      await projectsPass(t.services);
+      await handedAgo(projectId, 61);
+      // GitHub stopped answering half an hour after the hand-on: the stage waits one more half hour.
+      await ahead(-31 * 60_000, () => projectsPass(t.services));
+      let { m } = await milestone(projectId);
+      expect(m.fails).toEqual({});
+      await projectsPass(t.services);
+      ({ m } = await milestone(projectId));
+      expect(m).toMatchObject({ fails: { backend: 1 }, handoffs: { fixWhy: 'ci', backendReviewed: b1 } });
+      expect(m.handoffs.fixDetail).toContain('branch rules');
+    } finally {
+      rules.mockRestore();
+    }
+  });
+
+  it('tells the builder once GitHub couldn’t say for an hour whether its pull request merges', async () => {
+    fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['public-ci'] });
+    const real = fake().getPullRequest.bind(fake());
+    const unjudged = vi
+      .spyOn(fake(), 'getPullRequest')
+      .mockImplementation(async (repo, n) => ({ ...(await real(repo, n)), mergeableState: 'unknown' }));
+    try {
+      const { projectId } = await aProject({ stages: ['backend'] });
+      await projectsPass(t.services);
+      const branch = `unsure-${Math.random()}`;
+      const [head] = await fake().listCommits(REPO, { limit: 1 });
+      const b1 = await fake().simulateCommitOn({ repo: REPO, branch, parent: head?.sha, files: ['a.ts'] });
+      await fake().createPullRequest({ repo: REPO, head: branch, base: 'main', title: 'A', body: 'Draft' });
+      await hand(projectId, 'backend', b1);
+      await reviewed(projectId, b1);
+      await handedAgo(projectId, 61);
+      await ahead(-31 * 60_000, () => projectsPass(t.services));
+      let { m } = await milestone(projectId);
+      expect(m.fails).toEqual({});
+      await projectsPass(t.services);
+      ({ m } = await milestone(projectId));
+      expect(m).toMatchObject({ fails: { backend: 1 }, handoffs: { fixWhy: 'ci', backendReviewed: b1 } });
+      expect(m.handoffs.fixDetail).toContain('merges');
+    } finally {
+      unjudged.mockRestore();
+      fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: [] });
+    }
+  });
+
   it('never takes a pull request GitHub didn’t answer for, or hasn’t judged yet, as one that can merge', async () => {
     fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['public-ci'] });
     const real = fake().getPullRequest.bind(fake());
@@ -930,35 +1011,6 @@ describe('the checks', () => {
       await fake().createPullRequest({ repo: REPO, head: branch, base: 'main', title: 'A', body: 'Draft' });
       await hand(projectId, 'backend', b1);
       await reviewed(projectId, b1);
-  it('starts the checks over when a half-hour pass waits six hours on a check that started since', async () => {
-    fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['ci/required'] });
-    try {
-      const { projectId } = await aProject({ stages: ['backend'] });
-      await projectsPass(t.services);
-      const b1 = await push();
-      await hand(projectId, 'backend', b1);
-      await fake().simulateCheckRun({ repo: REPO, sha: b1, name: 'unit', conclusion: 'success' });
-      await handedAgo(projectId, 31);
-      await projectsPass(t.services);
-      await fake().simulateCheckRun({ repo: REPO, sha: b1, name: 'e2e', status: 'in_progress' });
-      t3.finish(await thread(projectId, 'review'), 'Fine.\n[whombat: review passed]');
-      await projectsPass(t.services);
-      let { m } = await milestone(projectId);
-      expect(m.handoffs).toMatchObject({ backendReviewed: b1, backendProvisional: b1 });
-      // Six hours on, the check that started since still runs: the builder hears of it, its review stays.
-      await handedAgo(projectId, 6 * 60 + 1);
-      await projectsPass(t.services);
-      ({ m } = await milestone(projectId));
-      expect(m).toMatchObject({
-        state: 'running',
-        fails: { backend: 1 },
-        handoffs: { fixWhy: 'ci', backendReviewed: b1 },
-      });
-    } finally {
-      fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: [] });
-    }
-  });
-
       await handedAgo(projectId, 31);
       const failedRead = vi
         .spyOn(fake(), 'openPullRequests')
@@ -970,14 +1022,19 @@ describe('the checks', () => {
       const unjudged = vi
         .spyOn(fake(), 'getPullRequest')
         .mockImplementation(async (repo, n) => ({ ...(await real(repo, n)), mergeableState: 'unknown' }));
-      await projectsPass(t.services);
+      await ahead(31_000, () => projectsPass(t.services));
+      const reads = unjudged.mock.calls.length;
+      expect(reads).toBeGreaterThan(0);
+      // Still working it out, GitHub is asked again only after a moment, also past the half hour.
+      await ahead(31_000, () => projectsPass(t.services));
+      expect(unjudged.mock.calls.length).toBe(reads);
       unjudged.mockRestore();
       ({ m } = await milestone(projectId));
       expect(m.handoffs.backendChecked ?? null).toBeNull();
       expect(m.handoffs.activity).toContain('can merge');
       expect(m.fails).toEqual({});
       // GitHub says it can merge: the half hour lets it go on.
-      await projectsPass(t.services);
+      await ahead(62_000, () => projectsPass(t.services));
       ({ m } = await milestone(projectId));
       expect(m).toMatchObject({ state: 'gate', handoffs: { backendChecked: b1, backendProvisional: b1 } });
     } finally {

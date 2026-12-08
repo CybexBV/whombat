@@ -82,6 +82,37 @@ const CONFLICT_UNKNOWN_MS = 30_000;
  */
 export const RERUN_SHOWS_MS = 5 * 60_000;
 
+/**
+ * Since when a read about a stage's commit kept getting no answer from GitHub (its branch rules, whether its pull request
+ * merges), per server, by repository, commit, hand-on and read; forgotten once GitHub answers. A restart only makes the
+ * wait longer.
+ */
+const unansweredReads = new WeakMap<Services, Map<string, number>>();
+
+function unansweredSince(services: Services, key: string, failing: boolean): number | null {
+  let seen = unansweredReads.get(services);
+  if (!seen) {
+    seen = new Map();
+    unansweredReads.set(services, seen);
+  }
+  if (!failing) {
+    seen.delete(key);
+    return null;
+  }
+  const since = seen.get(key) ?? services.clock().getTime();
+  if (!seen.has(key) && seen.size >= 500) seen.clear();
+  seen.set(key, since);
+  return since;
+}
+
+/** What the builder is told when GitHub kept not answering for an hour after the hand-on. */
+const UNANSWERED = {
+  rules:
+    'Whombat couldn’t read the branch rules on GitHub for an hour, and no checks started on your commit: make sure its pull request is open and its checks run, then hand it on again.',
+  merge:
+    'GitHub couldn’t tell for an hour whether your pull request merges with its base branch: merge the base branch into your branch, push, and hand on the new commit.',
+} as const;
+
 /** Per-server cooldown per `(repo, commit)` so waiting on checks doesn't hammer GitHub every watcher pass. */
 const prMergeCache = new WeakMap<Services, Map<string, { until: number; said: PrMerge }>>();
 
@@ -607,7 +638,14 @@ async function prMergeOf(
   }
   const key = `${repo.toLowerCase()}@${commit.toLowerCase()}`;
   const hit = cache.get(key);
-  if (!force && hit && now < hit.until && hit.until - now <= CONFLICT_RECHECK_MS) return hit.said;
+  // Forced before a decision, a fresh answer is read; GitHub still working it out is asked again only after a moment.
+  if (
+    hit &&
+    (!force || hit.said.kind === 'unknown') &&
+    now < hit.until &&
+    hit.until - now <= CONFLICT_RECHECK_MS
+  )
+    return hit.said;
   if (cache.size >= 200) {
     for (const [k, t] of cache) if (t.until <= now) cache.delete(k);
     if (cache.size >= 500) cache.clear();
@@ -847,8 +885,16 @@ async function checks(
     const statuses = await adapter.commitStatuses(repo, commit).catch(() => null);
     if (!all || !statuses) return 'wait';
     const v = checkVerdict(all, statuses);
+    const now = services.clock().getTime();
     const handedAt = Date.parse(String(m.handoffs[stageKey(s, 'At')] ?? '')) || 0;
-    const late = services.clock().getTime() - handedAt >= NO_CHECKS_MS;
+    const late = now - handedAt >= NO_CHECKS_MS;
+    // A read GitHub keeps not answering waits one more half hour after the stage's own; then the builder is told.
+    const gaveUp = { rules: false, merge: false };
+    const answered = (what: keyof typeof gaveUp, failing: boolean) => {
+      const key = `${repo.toLowerCase()}@${commit.toLowerCase()}@${handedAt}#${what}`;
+      const since = unansweredSince(services, key, failing);
+      gaveUp[what] = since !== null && now - Math.max(since, handedAt + NO_CHECKS_MS) >= NO_CHECKS_MS;
+    };
     const ok = async (
       more: { before?: number | null; after?: number | null; base?: string } = {},
       provisional = false,
@@ -866,14 +912,21 @@ async function checks(
       if (stageWaits(m) !== 'review') await noteCheckWaiting(services, project, m, note.slice(0, 200));
       return 'wait';
     };
-    const merge = (force: boolean) => prMergeOf(services, adapter, repo, commit, force);
+    const merge = async (force: boolean) => {
+      const pr = await prMergeOf(services, adapter, repo, commit, force);
+      answered('merge', pr.kind === 'unknown');
+      return pr;
+    };
     const conflict = (pr: Extract<PrMerge, { kind: 'dirty' }>) =>
       failed('conflict', { detail: `PR #${pr.number} has merge conflicts with ${pr.baseRef}` });
-    const requiredChecks = () =>
-      adapter
+    const requiredChecks = async () => {
+      const required = await adapter
         .getRepo(repo)
         .then((r) => adapter.requiredStatusChecks(repo, r.defaultBranch))
         .catch(() => null);
+      answered('rules', required === null);
+      return required;
+    };
     const named = s === 'optimisation' ? m.check : null;
     const namedRun = named ? v.runs.find((r) => r.name === named.name) : undefined;
     const afterOf = (r: GhCheckRun | undefined) =>
@@ -914,6 +967,7 @@ async function checks(
       const pr = await merge(late);
       if (pr.kind === 'dirty') return conflict(pr);
       if (late && pr.kind !== 'unknown') return ok(more, true);
+      if (gaveUp.merge) return failed('ci', { detail: UNANSWERED.merge, ...more });
       return waiting(
         late
           ? `Waiting for GitHub to say whether the pull request can merge (${others})`
@@ -927,6 +981,7 @@ async function checks(
       if (!namedRun) {
         const pr = await merge(late);
         if (pr.kind === 'dirty') return conflict(pr);
+        if (gaveUp.merge) return failed('ci', { detail: UNANSWERED.merge });
         return late && pr.kind !== 'unknown' ? failed('no_check', { detail: named.name }) : 'wait';
       }
       const after = afterOf(namedRun) ?? null;
@@ -962,6 +1017,8 @@ async function checks(
     if (pr.kind === 'dirty') return conflict(pr);
     if (!late) return waiting('Waiting for the repository’s checks to start');
     const required = await requiredChecks();
+    if (!required && gaveUp.rules) return failed('ci', { detail: UNANSWERED.rules });
+    if (pr.kind === 'unknown' && gaveUp.merge) return failed('ci', { detail: UNANSWERED.merge });
     if (!required || pr.kind === 'unknown')
       return waiting('Waiting to read the repository’s required checks and pull request from GitHub');
     if (!required.length) return ok({}, true);
