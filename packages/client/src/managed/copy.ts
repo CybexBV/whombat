@@ -22,27 +22,12 @@ export function managedCopyText(locale?: string | null) {
     signIn: {
       ...w.signIn,
       sent: (email: string) => interpolate(w.signIn.sent, { email }),
-      /** Outside `open` signup mode control mails only accounts, invited addresses and code holders (BL-33). */
-      inviteOnlySub: w.signIn.inviteOnlySub,
-      sentGated: (email: string) => interpolate(w.signIn.sentGated, { email }),
       /** A sign-in link opened in the browser: it's used on a tap, not on opening (mail scanners open links too). */
       linkSub: w.signIn.linkSub,
     },
-    /** An emailed invitation's link signs the invited address in. */
-    invite: {
-      ...w.invite,
-      continueAs: (email: string) => interpolate(w.invite.continueAs, { email }),
-      other: (invited: string, current: string) => interpolate(w.invite.other, { invited, current }),
-      stayAs: (email: string) => interpolate(w.invite.stayAs, { email }),
-    },
-    org: {
-      ...w.org,
-      /** `/signup` signed out, with a code from the link (BL-22). */
-      codeKept: (code: string) => interpolate(w.org.codeKept, { code }),
-      /** Android (AP-130): organizations are set up on the web, where the terms, codes and plans are. */
-      onWeb: (host: string) => interpolate(w.org.onWeb, { host }),
-    },
-    waitlist: { ...w.waitlist, done: (email: string) => interpolate(w.waitlist.done, { email }) },
+    /** What control says when it refuses to make an organization or a waitlist entry. */
+    org: w.org,
+    waitlist: w.waitlist,
     billing: {
       ...w.billing,
       chooseSub: (days: number) => interpolate(w.billing.chooseSub, { days }),
@@ -82,7 +67,6 @@ export function managedCopyText(locale?: string | null) {
         claim_backoff: (minutes: number) => interpolate(w.claim.errors.claim_backoff, { minutes }),
         devices_allowed: (n: number) => w.claim.errors.devices_allowed(n),
       },
-      addNote: (n: number) => interpolate(w.claim.addNote, { n }),
     },
     /** Made from Settings · This Whombat, no longer a step of the claim (BX-01). */
     kit: w.kit,
@@ -97,21 +81,6 @@ export function managedCopyText(locale?: string | null) {
       ...w.account,
       deletedItems: [w.account.deletedItems.one, w.account.deletedItems.two, w.account.deletedItems.three],
       keptItems: [w.account.keptItems.one],
-    },
-    licence: {
-      ...w.licence,
-      notConfirmedSince: (date: string) => interpolate(w.licence.notConfirmedSince, { date }),
-      plan: (plan: string) =>
-        interpolate(w.licence.plan, {
-          plan: `${plan.charAt(0).toUpperCase()}${plan.slice(1).replace(/-/g, ' ')}`,
-        }),
-      validUntil: (date: string) => interpolate(w.licence.validUntil, { date }),
-      keepWorking: (date: string) => interpolate(w.licence.keepWorking, { date }),
-      usageOf: (label: string, used: number, allowed: number) =>
-        interpolate(w.licence.usageOf, { label, used, allowed }),
-      graceBanner: (date: string) => interpolate(w.licence.graceBanner, { date }),
-      paymentBanner: (date: string) => interpolate(w.licence.paymentBanner, { date }),
-      limit: (n: number) => w.licence.limit(n),
     },
     identity: w.identity,
     setup: { ...w.setup, ways: [w.setup.ways.one, w.setup.ways.two] },
@@ -161,7 +130,6 @@ export function managedCopyText(locale?: string | null) {
       weakKeyForget: w.connection.weakKeyForget,
     },
     push: w.push,
-    commands: w.commands,
   } as const;
 }
 

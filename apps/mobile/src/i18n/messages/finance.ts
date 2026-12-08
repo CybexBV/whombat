@@ -62,7 +62,6 @@ export const FINANCE_EN = {
   'finance.snap.which': 'Which business is it for?',
   'finance.snap.notSure': 'Not sure',
   'finance.snap.notSureLine': 'Whombat works it out, and asks if it can’t.',
-  'finance.snap.adding': { one: 'Adding the receipt…', other: 'Adding {count} receipts…' },
   'finance.snap.addedTo': { one: 'Added to {business}', other: '{count} added to {business}' },
   'finance.snap.added': { one: 'Added to Finance', other: '{count} added to Finance' },
   'finance.snap.already': {
@@ -310,7 +309,6 @@ export const FINANCE_NL: Record<keyof typeof FINANCE_EN, MessageValue> = {
   'finance.snap.which': 'Voor welk bedrijf is het?',
   'finance.snap.notSure': 'Weet ik niet',
   'finance.snap.notSureLine': 'Whombat zoekt het uit, en vraagt het als dat niet lukt.',
-  'finance.snap.adding': { one: 'Bonnetje toevoegen…', other: '{count} bonnetjes toevoegen…' },
   'finance.snap.addedTo': { one: 'Toegevoegd aan {business}', other: '{count} toegevoegd aan {business}' },
   'finance.snap.added': { one: 'Toegevoegd aan Finance', other: '{count} toegevoegd aan Finance' },
   'finance.snap.already': { one: 'Die stond al in Finance', other: 'Die {count} stonden al in Finance' },

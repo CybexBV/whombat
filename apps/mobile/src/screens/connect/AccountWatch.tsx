@@ -11,6 +11,7 @@ import { quietCopy, quietNote } from '../../data/quiet';
 import { showToast } from '../../data/toast';
 import { useI18n } from '../../i18n';
 import { Section } from '../../ui/primitives';
+import { showFailure } from '../feedback';
 import { WhatWhombatWatches } from '../thing/WhatWhombatWatches';
 
 export function AccountWatch({
@@ -24,7 +25,10 @@ export function AccountWatch({
   const { slug } = useBurrow();
   const { now, timeZone } = useViewContext();
   const watch = useThingWatch({ params: { burrow: slug, thing: thingId } }, { retry: false });
-  const quiet = useQuietActions(slug, thingId, { timeZone, note: quietNote(showToast) });
+  const quiet = useQuietActions(slug, thingId, {
+    timeZone,
+    note: quietNote(showToast, (text) => showFailure(text, rawLocale)),
+  });
   const gone = !!watch.error && 'status' in watch.error && watch.error.status === 404;
   if (gone) return null;
   return (

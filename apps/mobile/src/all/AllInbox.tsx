@@ -10,7 +10,7 @@ import { needsYouWords } from '@whombat/client';
 import { type MergedInboxRow, mergeInboxViews } from '@whombat/client/unified';
 import type { NeedsYouItem } from '@whombat/core';
 import { useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { inboxMoreMenu } from '../data/nativeMenu';
 import { needsYouTab, phoneRowOpens } from '../data/needsYou';
 import { useI18n } from '../i18n';
@@ -23,7 +23,7 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Screen } from '../ui/headers';
 import { hasNativeMenu, MenuSheet } from '../ui/nativeMenu';
-import { Button, SkeletonRows } from '../ui/primitives';
+import { Button, SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
 import { TARGET } from '../ui/readState';
 import { useBottomRoom } from '../ui/screenBottom';
 import { closeSwipeRows } from '../ui/swipeRow';
@@ -165,15 +165,7 @@ function AllInboxScreen() {
         onScrollBeginDrag={closeSwipeRows}
         contentContainerStyle={{ paddingBottom: settled ? 18 : 18 + bottomRoom }}
         showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={pulling}
-            onRefresh={() => refresh()}
-            colors={[theme.colors.ink]}
-            tintColor={theme.colors.mut}
-            progressBackgroundColor={theme.colors.sf}
-          />
-        }
+        refreshControl={<ThemedRefreshControl refreshing={pulling} onRefresh={() => refresh()} />}
       >
         <UnreachableLine text={unreachable} />
         <View style={{ paddingHorizontal: 16, paddingTop: 10, gap: 16 }}>

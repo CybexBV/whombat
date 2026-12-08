@@ -9,7 +9,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useChanges } from '@whombat/client/react';
 import type { ChangeEntry } from '@whombat/core';
 import { useState } from 'react';
-import { RefreshControl, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { doneCopy } from '../data/done';
 import { useAgentWords } from '../data/useAgent';
@@ -20,7 +20,7 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { OneCard } from '../ui/assistant';
 import { BackBar, Screen } from '../ui/headers';
-import { Button, ErrorState, QuietText, SkeletonRows } from '../ui/primitives';
+import { Button, ErrorState, QuietText, SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { DoneItem, useDoneRows, useUndo } from './home/DoneParts';
 
@@ -52,15 +52,12 @@ export function DoneScreen({ navigation, route }: Props) {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 28 + bottomRoom }}
         refreshControl={
-          <RefreshControl
+          <ThemedRefreshControl
             refreshing={first.isRefetching}
             onRefresh={() => {
               setCursors([]);
               void first.refetch();
             }}
-            colors={[theme.colors.ink]}
-            tintColor={theme.colors.mut}
-            progressBackgroundColor={theme.colors.sf}
           />
         }
       >

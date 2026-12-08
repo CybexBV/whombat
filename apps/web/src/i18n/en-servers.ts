@@ -1289,4 +1289,15 @@ export const EN_SERVERS = {
   'srv.nowChosenByPerson': 'Now {name}, chosen by a person.',
   'srv.macPasswordOfUser':
     'The password of a user who may sign in at {name}. Whombat keeps it on the Mac only, to open and unlock its screen.',
+  'srv.previousPage': '‹ Previous',
+  'srv.countGuests': { one: '{n} guest', other: '{n} guests' },
+  'srv.countServers': { one: '{n} server', other: '{n} servers' },
+  'srv.sortBy.name': 'name',
+  'srv.sortBy.server': 'server',
+  'srv.sortBy.state': 'state',
+  'srv.sortBy.cpu': 'CPU',
+  'srv.sortBy.memory': 'memory',
+  'srv.fleetFoot': '{from}–{to} of {guests} on {servers}, by {by}',
+  'srv.countWarnings': { one: '{n} warning', other: '{n} warnings' },
+  'srv.usuallyMin': 'usually {min} min',
 } as const;

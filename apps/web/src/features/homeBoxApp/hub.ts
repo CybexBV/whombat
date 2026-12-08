@@ -340,15 +340,28 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
     openWhombat: (device, path) => options.openWhombat(device, path),
     lend(device, session) {
       lent.set(device, session);
-      askLent(device);
-      // A link opened or closed on this Whombat: read its links again.
+      lentBoxes.delete(device);
+      lentSpeaks.delete(device);
+      changed();
+      let wasOpen = session.state().status === 'open';
+      if (wasOpen) askLent(device);
+      // Re-read links when the session opens or reconnects so stale lent box lists never linger.
       const stop = session.onState?.(() => {
-        if (session.state().status === 'open' && !lentBoxes.has(device)) askLent(device);
+        const open = session.state().status === 'open';
+        if (open && (!wasOpen || !lentBoxes.has(device))) {
+          lentBoxes.delete(device);
+          changed();
+          askLent(device);
+        }
+        wasOpen = open;
       });
       return () => {
         if (lent.get(device) !== session) return;
         lent.delete(device);
+        lentBoxes.delete(device);
+        lentSpeaks.delete(device);
         stop?.();
+        changed();
       };
     },
   };

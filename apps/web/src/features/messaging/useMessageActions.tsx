@@ -4,22 +4,15 @@
  * composer), Pin / Unpin and Delete with its dialog.
  * The caller renders `elements` once and passes the per-message callbacks to its rows.
  */
-import {
-  ApiError,
-  type CommitResult,
-  composerMentionTargets,
-  composerText,
-  OutcomeUnknownError,
-  wentThrough,
-} from '@whombat/client';
-import { licenceRefusalText } from '@whombat/client/managed';
+import { composerMentionTargets, composerText, wentThrough } from '@whombat/client';
 import { useDeleteMessage, useEditMessage, usePinMessage, useReaction } from '@whombat/client/react';
 import type { Message } from '@whombat/core';
 import { type MouseEvent, type ReactNode, useCallback, useMemo, useState } from 'react';
 import { type ContextMenuItem, useRowMenu } from '../../app/shell/ContextMenu';
 import { useToast } from '../../components/Toast';
 import { liveT } from '../../i18n/live';
-import { currentLocale, useWebI18n } from '../../i18n/provider';
+import { useWebI18n } from '../../i18n/provider';
+import { outcomeText, refusalText } from '../conversations/refusal';
 import { DeleteMessageDialog } from './DeleteMessageDialog';
 import { type EmojiAnchor, EmojiPicker } from './emoji/EmojiPicker';
 import { rememberEmoji } from './emoji/recentEmoji';
@@ -327,20 +320,10 @@ function pickerLabel(name: string | undefined): string {
   return name ? liveT('messages.reactTo', { name }) : liveT('messages.react');
 }
 
-function outcomeText(result: Exclude<CommitResult<unknown>, { status: 'ok' }>): string {
-  if (result.status === 'pending_approval') return liveT('messages.needsApprovalAsked');
-  return liveT('messages.blockedKey', { key: result.keyNeeded.label });
-}
-
 function errorText(err: unknown, fallback: string): string {
-  // The connection dropped after the request left: it may have happened (AP-14). Nothing is retried by itself.
-  if (err instanceof OutcomeUnknownError) return liveT('messages.notConfirmed');
-  const licence = licenceRefusalText(err, currentLocale());
-  if (licence) return licence;
-  if (err instanceof ApiError) {
-    if (err.status === 404 || err.status === 501) return liveT('messages.notAvailable');
-    if (err.status === 403) return liveT('messages.cantDoThat');
-    return err.message || fallback;
-  }
-  return fallback;
+  return refusalText(err, fallback, {
+    outcomeUnknown: liveT('messages.notConfirmed'),
+    notFound: liveT('messages.notAvailable'),
+    forbidden: liveT('messages.cantDoThat'),
+  });
 }

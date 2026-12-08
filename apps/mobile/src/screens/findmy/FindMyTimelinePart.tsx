@@ -513,8 +513,10 @@ function Everyone({
                   </Text>
                   <Touchable
                     feedback="none"
+                    accessibilityRole="button"
                     disabled={change.pending}
                     hitSlop={hitSlopFor(20)}
+                    style={{ minHeight: 20, justifyContent: 'center' }}
                     accessibilityLabel={W.keepToo(w.first)}
                     onPress={() =>
                       void change
@@ -1318,6 +1320,7 @@ function Settings({ ctx, picked }: { ctx: Ctx; picked: string | null }) {
                 void assistant.set(on).then((problem) => problem && showFailure(problem, rawLocale))
               }
               {...switchColors(theme, reads)}
+              style={{ minHeight: 44 }}
             />
           </View>
           <View style={{ padding: 12, borderRadius: 10, backgroundColor: theme.colors.sf2 }}>

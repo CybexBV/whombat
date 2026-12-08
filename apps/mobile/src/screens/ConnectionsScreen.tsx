@@ -11,7 +11,7 @@
  */
 
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { RefreshControl, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { DustyMoment } from '../avatars/DustyMoment';
 import {
   type ConnectedRow,
@@ -28,7 +28,16 @@ import { useTheme } from '../theme/theme';
 import { ConnectionLogo } from '../ui/ConnectionLogo';
 import { BackBar, Screen } from '../ui/headers';
 import { ListRow, RowChevron } from '../ui/ListRow';
-import { Button, CardNote, ErrorState, Section, SkeletonRows, StatusDot, toneColor } from '../ui/primitives';
+import {
+  Button,
+  CardNote,
+  ErrorState,
+  Section,
+  SkeletonRows,
+  StatusDot,
+  ThemedRefreshControl,
+  toneColor,
+} from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Connections'>;
@@ -76,14 +85,7 @@ export function ConnectionsScreen({ navigation }: Props) {
         style={{ flex: 1 }}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 28 + bottomRoom }}
-        refreshControl={
-          <RefreshControl
-            refreshing={list.isRefetching}
-            onRefresh={refetch}
-            colors={[theme.colors.ink]}
-            progressBackgroundColor={theme.colors.sf}
-          />
-        }
+        refreshControl={<ThemedRefreshControl refreshing={list.isRefetching} onRefresh={refetch} />}
       >
         <View style={{ paddingHorizontal: 22, paddingBottom: 14, gap: 4 }}>
           <Text size={11} weight={500} mono tracking={0.05} color={theme.colors.mut}>

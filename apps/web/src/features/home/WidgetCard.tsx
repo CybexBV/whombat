@@ -44,6 +44,7 @@ export function WidgetCard({
   /** The clock, so the last point says how old it is (“5 min ago · 14:00”), never “Now”. */
   now?: number;
 }) {
+  const { t, tp } = useWebI18n();
   const clock = useNow(30_000);
   const at = now ?? clock;
   const model = useMemo(() => widgetChart(widget, timeZone, at, currentLocale()), [widget, timeZone, at]);
@@ -73,8 +74,12 @@ export function WidgetCard({
         <h2 id={headId}>{widget.title}</h2>
         {widget.subtitle && <span className={styles.meta}>{widget.subtitle}</span>}
         {chat && (
-          <Link to={chat} className={styles.lnk} aria-label={`Open the conversation about ${widget.title}`}>
-            Open
+          <Link
+            to={chat}
+            className={styles.lnk}
+            aria-label={t('widget.openConversation', { title: widget.title })}
+          >
+            {t('actionText.open')}
           </Link>
         )}
       </header>
@@ -94,12 +99,10 @@ export function WidgetCard({
       {widget.problem && <p className={styles.problem}>{widget.problem}</p>}
       <div className={styles.chart}>
         {model.empty ? (
-          <p className={styles.quiet}>
-            No readings yet. The first come within {Math.ceil(widget.refreshSec / 60)} minutes.
-          </p>
+          <p className={styles.quiet}>{tp('widget.noReadingsYet', Math.ceil(widget.refreshSec / 60))}</p>
         ) : (
           <LineChart
-            label={`${widget.title}: ${model.lines.map((l) => `${l.label} ${l.latest ?? 'none'}${l.unit ? ` ${l.unit}` : ''}`).join(', ')}`}
+            label={`${widget.title}: ${model.lines.map((l) => `${l.label} ${l.latest ?? t('widget.none')}${l.unit ? ` ${l.unit}` : ''}`).join(', ')}`}
             height={HEIGHT}
             series={series}
             min={model.min}
@@ -166,7 +169,7 @@ function WidgetMenu({
       <button
         type="button"
         className={styles.menuButton}
-        aria-label={`More for ${widget.title}`}
+        aria-label={t('widget.moreFor', { title: widget.title })}
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpen((v) => !v)}

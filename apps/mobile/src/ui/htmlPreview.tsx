@@ -146,6 +146,8 @@ function PreviewPage({ page, fit = false, pageKey }: { page: string; fit?: boole
   const [shown, setShown] = useState(page);
   if (shown !== page) {
     setShown(page);
+    // A new page gets a WebView of its own: a death already handled for the old one mustn't hide one of the new.
+    setMount((n) => n + 1);
     setRestarts(0);
     setGone(false);
     setAsleep(false);

@@ -4,6 +4,7 @@ import type { CatalogConnectionRow } from '../../../connections/types';
 import { localizePhrase } from '../../../i18n/phrases';
 import { GENERATOR_REMOTE_OFF_TEXT } from '../../../victron/controls';
 import type { EvcsReading } from '../../../victron/evcs';
+import type { EvcsWeb } from '../../../victron/evcs-web';
 import { slotProblems } from '../slots';
 import {
   describeEvcs,
@@ -11,7 +12,9 @@ import {
   evcsControls,
   evcsNotices,
   evcsResult,
+  evcsTracked,
   evcsView,
+  evcsWebNotices,
   planEvcs,
 } from './victron-evcs';
 
@@ -86,7 +89,12 @@ describe('the charging station’s page', () => {
     const fault = evcsNotices(reading({ status: 11, statusText: 'Earth leakage', charging: false }));
     expect(fault.map((n) => [n.check, n.tone])).toEqual([['victron_evcs.fault', 'bad']]);
     for (const n of fault) ThingPageNotice.parse(n);
-    expect(EVCS_CHECKS.map((c) => [c.check, c.startsOn])).toEqual([['victron_evcs.fault', true]]);
+    expect(EVCS_CHECKS.map((c) => [c.check, c.startsOn])).toEqual([
+      ['victron_evcs.fault', true],
+      ['victron_evcs.firmware', false],
+      ['victron_evcs.wifi', false],
+      ['victron_evcs.restart', false],
+    ]);
     // A Dutch reader gets it in Dutch, the fault's own name too.
     expect(localizePhrase(fault[0]?.title ?? '', 'nl')).toBe('Het laadstation meldt: Aardlek');
     const hot = evcsNotices(reading({ status: 14, statusText: 'Too hot', charging: false }))[0];
@@ -233,5 +241,125 @@ describe('the charging station’s page', () => {
     expect(tile({})).toBe('On');
     expect(tile({ charging: false, power: 2300 })).toBe('Stopping');
     expect(tile({ charging: false, power: 0 })).toBe('Off');
+  });
+});
+
+describe('what the station’s own page adds', () => {
+  const ZONE = 'Europe/Amsterdam';
+  const READ_AT = new Date('2026-12-08T19:25:00Z');
+  const web = (over: Partial<EvcsWeb> = {}): EvcsWeb => ({
+    firmware: '2.05',
+    available: '2.10',
+    updating: false,
+    wifiDbm: -73,
+    // Up since 19:18 UTC, 20:18 in Amsterdam.
+    uptimeS: 7 * 60,
+    ...over,
+  });
+  const ctx = { readAt: READ_AT, now: READ_AT, timeZone: ZONE, pageUrl: 'http://192.168.1.60/' };
+
+  it('says firmware is ready, with the version as what an Ignore waits past and a way to the station’s page', () => {
+    const lines = evcsWebNotices(reading({ firmware: '2.05' }), web(), ctx);
+    for (const n of lines) ThingPageNotice.parse(n);
+    const fw = lines.find((n) => n.check === 'victron_evcs.firmware');
+    expect(fw).toMatchObject({ nature: 'fyi', episode: '2.10', ignore: { lifts: 'newer' } });
+    expect(fw?.title).toContain('2.10');
+    expect(fw?.detail).toContain('2.05');
+    expect(fw?.link).toEqual({ kind: 'url', label: 'Open its page', url: 'http://192.168.1.60/' });
+    expect(localizePhrase(fw?.title ?? '', 'nl')).toContain('2.10');
+    expect(localizePhrase(fw?.title ?? '', 'nl')).not.toBe(fw?.title);
+    // Nothing to install, or an update under way: no line.
+    expect(evcsWebNotices(reading(), web({ available: null }), ctx).map((n) => n.check)).not.toContain(
+      'victron_evcs.firmware',
+    );
+    expect(evcsWebNotices(reading(), web({ updating: true }), ctx)).toEqual([]);
+    expect(evcsWebNotices(reading(), null, ctx)).toEqual([]);
+  });
+
+  it('says a weak signal after two reads, and a restart in the last day with its time', () => {
+    expect(evcsWebNotices(reading(), web(), ctx).map((n) => n.check)).not.toContain('victron_evcs.wifi');
+    const weak = evcsWebNotices(reading(), web({ wifiDbm: -82 }), ctx).find(
+      (n) => n.check === 'victron_evcs.wifi',
+    );
+    expect(weak).toMatchObject({ confirm: 2, ignore: { lifts: 'fixed' } });
+    expect(weak?.detail).toContain('-82 dBm');
+    expect(localizePhrase(weak?.title ?? '', 'nl')).not.toBe(weak?.title);
+    const restart = evcsWebNotices(reading(), web(), ctx).find((n) => n.check === 'victron_evcs.restart');
+    expect(restart?.detail).toContain('20:18');
+    expect(restart?.ignore?.lifts).toBe('newer');
+    // The same start read a few seconds apart is the same restart.
+    const later = evcsWebNotices(reading(), web({ uptimeS: 7 * 60 + 303 }), {
+      ...ctx,
+      readAt: new Date(READ_AT.getTime() + 300_000),
+    }).find((n) => n.check === 'victron_evcs.restart');
+    expect(later?.episode).toBe(restart?.episode);
+    expect(evcsWebNotices(reading(), web({ uptimeS: 2 * 86_400 }), ctx).map((n) => n.check)).not.toContain(
+      'victron_evcs.restart',
+    );
+  });
+
+  it('shows the station, its signal and power over time and the sessions per month on the page', () => {
+    const view = evcsView(
+      { reading: reading({ firmware: '2.05' }), web: web(), readAt: READ_AT },
+      { row: ROW },
+      {
+        now: READ_AT,
+        timeZone: ZONE,
+        sessions: [
+          {
+            startedAt: new Date('2026-12-08T16:00:00Z'),
+            seenAt: READ_AT,
+            endedAt: null,
+            energyKwh: 11.24,
+            chargingS: 5400,
+          },
+          {
+            startedAt: new Date('2026-11-20T07:00:00Z'),
+            seenAt: new Date('2026-11-20T09:00:00Z'),
+            endedAt: new Date('2026-11-20T09:05:00Z'),
+            energyKwh: 20,
+            chargingS: 7500,
+          },
+        ],
+      },
+    );
+    expect(slotProblems(view)).toEqual([]);
+    for (const p of view.panels) ThingPagePanel.parse(p);
+    const station = view.panels.find((p) => p.id === 'station');
+    expect(station?.kind === 'facts' && station.items.map((i) => [i.label, i.value])).toEqual([
+      ['Model', 'EVCS 32A NS V2'],
+      ['Firmware', '2.05 · 2.10 is ready'],
+      ['Wi-Fi', 'Fair · -73 dBm'],
+      ['Running since', 'Today 20:18'],
+      ['Serial', 'HQ0000EXAMPLE'],
+    ]);
+    const months = view.panels.find((p) => p.id === 'months');
+    expect(months?.kind === 'chart' && months.series[0]?.values.slice(-2)).toEqual([20, 11.24]);
+    expect(months?.kind === 'chart' && months.figure?.value).toBe('11.2 kWh');
+    const sessions = view.panels.find((p) => p.id === 'sessions');
+    expect(sessions?.kind === 'table' && sessions.rows.map((r) => r.cells.charged?.text)).toEqual([
+      '1 h 30 min',
+      '2 h 5 min',
+    ]);
+    expect(view.facts.some((f) => f.some((part) => part.text === 'Firmware 2.10 is ready'))).toBe(true);
+    // A Dutch reader gets the station's facts and the sessions in Dutch.
+    expect(localizePhrase('Firmware 2.10 is ready', 'nl')).toBe('Firmware 2.10 staat klaar');
+    expect(localizePhrase('2.05 · 2.10 is ready', 'nl')).toBe('2.05 · 2.10 staat klaar');
+    expect(localizePhrase('Fair · -73 dBm', 'nl')).toBe('Redelijk · -73 dBm');
+    expect(localizePhrase('this month · 1 session', 'nl')).toBe('deze maand · 1 sessie');
+    // Before the first session nothing is shown for them.
+    const none = evcsView(
+      { reading: reading(), web: web(), readAt: READ_AT },
+      { row: ROW },
+      { now: READ_AT, timeZone: ZONE, sessions: [] },
+    );
+    expect(none.panels.map((p) => p.id)).not.toContain('sessions');
+  });
+
+  it('keeps the station’s firmware for What changed by its name', () => {
+    expect(evcsTracked(reading({ firmware: '2.10' }))).toEqual({ firmware: { Driveway: '2.10' } });
+    expect(evcsTracked(reading({ name: '', firmware: '2.10' }))).toEqual({
+      firmware: { 'EVCS 32A NS V2': '2.10' },
+    });
   });
 });

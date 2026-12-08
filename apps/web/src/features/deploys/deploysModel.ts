@@ -23,6 +23,7 @@ export const DEPLOYS_TEXT = liveText({
   emptyFilter: 'deploys.emptyFilter',
   loadFailed: 'deploys.loadFailed',
   loadMore: 'deploys.loadMore',
+  loadMoreFailed: 'deploys.loadMoreFailed',
   all: 'deploys.all',
   open: 'deploys.open',
   noLive: 'deploys.noLive',

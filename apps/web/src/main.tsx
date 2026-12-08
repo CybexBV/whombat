@@ -4,6 +4,12 @@ import { createRoot } from 'react-dom/client';
 // Fonts from this origin in every build (strict CSP, AP-23; no Google Fonts, WE-05).
 import './app/fonts/fonts.css';
 import './app/global.css';
+import { AppBoundary, showBootFailure } from './app/boot/AppBoundary';
+import { reloadOnPreloadError } from './app/boot/reloadOnce';
+
+// A tab still open on an earlier release asks for code files the new release replaced: it reloads once to get the
+// current ones, before any of the imports below can fail.
+reloadOnPreloadError();
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing #root element');
@@ -29,7 +35,9 @@ async function start(target: HTMLElement) {
     const { App } = await import('./app/App');
     createRoot(target).render(
       <StrictMode>
-        <App />
+        <AppBoundary>
+          <App />
+        </AppBoundary>
       </StrictMode>,
     );
     return;
@@ -42,7 +50,9 @@ async function start(target: HTMLElement) {
     const env = await loadEnvironment();
     createRoot(target).render(
       <StrictMode>
-        <ManagedApp env={env} />
+        <AppBoundary>
+          <ManagedApp env={env} />
+        </AppBoundary>
       </StrictMode>,
     );
     return;
@@ -55,11 +65,14 @@ async function start(target: HTMLElement) {
   const env = await loadBoxEnvironment();
   createRoot(target).render(
     <StrictMode>
-      <WebI18nProvider>
-        <BoxRoot env={env} />
-      </WebI18nProvider>
+      <AppBoundary>
+        <WebI18nProvider>
+          <BoxRoot env={env} />
+        </WebI18nProvider>
+      </AppBoundary>
     </StrictMode>,
   );
 }
 
-void start(root);
+// A start that fails (its code or the box's environment couldn't load) shows the error page, never a blank page.
+void start(root).catch((error: unknown) => showBootFailure(root, error));

@@ -57,10 +57,8 @@ export function CanvasesScreen({ burrow }: CanvasesScreenProps) {
       <div className={styles.page}>
         <div className={styles.head}>
           <div className={styles.headRow}>
-            <h1 className={styles.h1}>Canvases</h1>
-            <p className={styles.sub}>
-              {data.canvases.length} canvas{data.canvases.length === 1 ? '' : 'es'} in {burrow}.
-            </p>
+            <h1 className={styles.h1}>{t('canvases.title')}</h1>
+            <p className={styles.sub}>{t('canvases.count', { n: data.canvases.length, burrow })}</p>
           </div>
           <Button variant="primary" size="xl" onClick={() => setCreating(true)}>
             {t('canvas.new')}
@@ -111,7 +109,7 @@ export function CanvasesScreen({ burrow }: CanvasesScreenProps) {
                   ))}
                 </span>
                 <span className={styles.updated}>
-                  updated {formatUpdated(canvas.updatedAt, now, timeZone, uiLocale)}
+                  {t('canvases.updated', { when: formatUpdated(canvas.updatedAt, now, timeZone, uiLocale) })}
                 </span>
               </Link>
             );

@@ -2,7 +2,7 @@ import { WhombatAvatar } from '@whombat/avatars/react';
 import { useDeployEnvironments, useDeployments, useWhombat } from '@whombat/client/react';
 import { DEPLOYMENT_STATUS_PILLS, type Deployment, formatAgo, type Principal } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
 import { Chip } from '../../components/Chip';
 import { cx } from '../../components/cx';
@@ -10,6 +10,7 @@ import { EmptyNote, ErrorNote, SkeletonRows } from '../../components/ListState';
 import { SectionLabel } from '../../components/SectionLabel';
 import { Tag } from '../../components/Tag';
 import { liveT } from '../../i18n/live';
+import { useToastIfAny } from '../../lib/toast';
 import { PersonAvatar } from '../messaging/PersonAvatar';
 import { useBurrowViewer } from '../runs/useBurrowViewer';
 import styles from './Deploys.module.css';
@@ -178,22 +179,32 @@ function History({
   const first = useDeployments({ params: { burrow }, query }, { retry: false });
   const [more, setMore] = useState<{ deployments: Deployment[]; before: string | null } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const toast = useToastIfAny();
+  // Which list the extra pages belong to: a page asked for before the filter changed (or the first page was read
+  // again) arrives for a list that is gone, and is dropped instead of added to the new one.
+  const generation = useRef(0);
   // Another filter, or the first page read again (a new deploy): the extra pages start over.
   // biome-ignore lint/correctness/useExhaustiveDependencies: resets when the first page changes
-  useEffect(() => setMore(null), [first.data, environment]);
+  useEffect(() => {
+    generation.current += 1;
+    setMore(null);
+  }, [first.data, environment]);
   const rows = [...(first.data?.deployments ?? []), ...(more?.deployments ?? [])];
   const before = more ? more.before : (first.data?.before ?? null);
   const loadMore = async () => {
     if (!before) return;
+    const asked = generation.current;
     setLoadingMore(true);
     try {
       const page = await client.request(api.deployments.list, {
         params: { burrow },
         query: { ...query, before },
       });
-      if (page.status !== 'ok') return;
+      if (page.status !== 'ok' || asked !== generation.current) return;
       const { deployments, before: next } = page.data;
       setMore((m) => ({ deployments: [...(m?.deployments ?? []), ...deployments], before: next }));
+    } catch {
+      if (asked === generation.current) toast?.show(DEPLOYS_TEXT.loadMoreFailed);
     } finally {
       setLoadingMore(false);
     }

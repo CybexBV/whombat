@@ -7,7 +7,6 @@
 
 import {
   agentNowFor,
-  autocorrectComposerMention,
   isAutomationPrincipal,
   movedCardWords,
   type ReportLine,
@@ -18,31 +17,17 @@ import {
   threadRowLabel,
   threadStageWord,
   threadStageWords,
-  type UploadItem,
   type WorkLine,
   workingFaceState,
 } from '@whombat/client';
 import type { AgentNowEntry } from '@whombat/client/query';
-import type { DigestCard, DigestItem, MentionTarget, Principal, Receipt } from '@whombat/core';
+import type { DigestCard, DigestItem, Principal, Receipt } from '@whombat/core';
 import { agentLookOf, formatDigestLabel, turnStopLabel, typingLabel } from '@whombat/core';
-import { type ReactNode, useContext, useEffect, useId, useRef, useState } from 'react';
-import {
-  AccessibilityInfo,
-  Animated,
-  Easing,
-  Platform,
-  TextInput,
-  useWindowDimensions,
-  View,
-  type ViewStyle,
-} from 'react-native';
-import Reanimated from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Animated, Easing, Platform, View, type ViewStyle } from 'react-native';
 import { PrincipalAvatar, WhombatAvatar } from '../avatars/Avatars';
 import { ThingPicture } from '../avatars/ThingPicture';
-import { canSend } from '../data/attachments';
 import { useBurrowBase, useNowLabel } from '../data/BurrowProvider';
-import { composerMaxHeight } from '../data/chatInbox';
 import { largeEmojiSize } from '../data/emojiText';
 import {
   type CardSummary,
@@ -56,26 +41,18 @@ import { mobileTranslator, useI18n, useMobileT } from '../i18n';
 import { nextElapsedTick } from '../lib/elapsed';
 import { pulseRange } from '../lib/pulse';
 import { useOpenUrl } from '../navigation/hooks';
-import { ComposerLineContext, GlassBarRoomContext } from '../navigation/panes';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
-import { textMetrics } from '../theme/type';
-import { useComposerVoice, type VoiceSource } from '../voice/useComposerVoice';
-import { MicButton, VoiceBar } from '../voice/VoiceBar';
-import { type AddChoice, UploadChips } from './attachments';
 import { SummaryFrame } from './cardFrame';
-import { PlusButton } from './composerButtons';
 import { HandoffMinutesText, T3Tile } from './handoff';
-import { haptic } from './haptics';
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronUp, GitBranch } from './icons';
-import { ABOVE_KEYBOARD, type BelowComposer, composerBottomPadding } from './insets';
-import { useKeyboardPadding } from './keyboard';
+import { ArrowDown, Check, ChevronDown, ChevronUp, GitBranch } from './icons';
 import { Button, toneColor } from './primitives';
 import { RichText } from './rich';
-import { useBelowScreen } from './screenBottom';
 import { Touchable } from './Touchable';
 import { hitSlopFor } from './touchTarget';
 import { useWorkLineSpoken, WorkLineRow } from './workLine';
+
+export { Composer, keepCaret, sendLook } from './composer';
 
 /**
  * A message's text and what hangs under it (receipts, cards, quick replies): a flat row the width of the list, no
@@ -665,26 +642,6 @@ function runCardMetaLabel(run: RunCardModel | null | undefined): string | null {
   return [run.diff ? `${run.diff.add} ${run.diff.del} ${run.diff.files}` : null, run.pr]
     .filter(Boolean)
     .join(', ');
-}
-
-/**
- * The send button's look, the same in Chat, threads and Automations: with nothing to send an outline in `line2` with a
- * `mut` arrow; with something, filled `btn` with a `btnfg` arrow.
- */
-export function sendLook(
-  theme: ReturnType<typeof useTheme>,
-  ready: boolean,
-): { box: ViewStyle; arrow: string } {
-  return {
-    box: {
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: ready ? theme.colors.btn : 'transparent',
-      borderWidth: ready ? 0 : 1,
-      borderColor: theme.colors.line2,
-    },
-    arrow: ready ? theme.colors.btnfg : theme.colors.mut,
-  };
 }
 
 /** A chat card (plan, run, review, approval…) as a compact card under the message, the message's full width. */
@@ -1850,311 +1807,5 @@ export function EarlierCardView({
         </View>
       ) : null}
     </View>
-  );
-}
-
-const NO_TARGETS: readonly MentionTarget[] = [];
-const NO_ADDS: readonly AddChoice[] = [];
-
-/**
- * After a correction replaced the text (same length), the caret goes back where it was: the field may otherwise move
- * it to the end when the new text arrives.
- */
-export function keepCaret(field: { current: TextInput | null }, caret: number): void {
-  requestAnimationFrame(() => field.current?.setSelection(caret, caret));
-}
-
-/**
- * Pill composer: "Ask Dusty anything", 46dp, radius 23, send button on the right. With `adds`, one “+” on the left opens
- * what can go in (a photo or a file, the saved prompts: iOS's own menu on iPhone, a sheet elsewhere); files' chips sit
- * above the pill, and Send works with files alone once they are up. Return types a new line (lists, code blocks,
- * paragraphs) and the button sends (MX-02). What is typed is handed to `onTextChange` (the kept draft) and `keptDraft`
- * comes back into an empty composer. With `voice`, the mic of voice typing before Send (docs/decisions/dictation.md
- * DT-01): while it records the pill is the recording bar, and the words go in at the cursor, never sent by themselves; a
- * failure shows under the pill for a moment. `above` draws
- * over the pill from the text (the prompts a `/` word matches).
- */
-export function Composer({
-  placeholder,
-  onSend,
-  disabled,
-  adds = NO_ADDS,
-  onAdd,
-  attachments = [],
-  onRemoveAttachment,
-  onRetryAttachment,
-  canRetryAttachment = () => true,
-  fill = null,
-  mentionTargets = NO_TARGETS,
-  keptDraft = '',
-  onTextChange,
-  tool = null,
-  voice: voiceSource = null,
-  voiceKey,
-  note = null,
-  focusKey = 0,
-  above,
-}: {
-  placeholder: string;
-  /**
-   * Over the pill, from what is typed: the person's prompts that match a `/` word (prompts-phone.md); nothing while voice
-   * typing records.
-   */
-  above?: (text: string) => ReactNode;
-  /** Under the reply box, quietly: “A reply opens it again.” in a settled thread (chat-settle.md AP-6154). */
-  note?: string | null;
-  /** A new number puts the cursor in the box (a new chat the person asked for); 0 leaves it where it is. */
-  focusKey?: number;
-  /** Sends the text. */
-  onSend: (text: string) => void;
-  disabled?: boolean;
-  /** What the “+” offers: the photo / file choices (docs/decisions/bp-attachments.md), the saved prompts; none, no “+”. */
-  adds?: readonly AddChoice[];
-  onAdd?: (id: string) => void;
-  attachments?: readonly UploadItem[];
-  onRemoveAttachment?: (localId: string) => void;
-  onRetryAttachment?: (localId: string) => void;
-  /** Whether a failed chip offers Retry (not for a file that can never go up as it is). */
-  canRetryAttachment?: (localId: string) => boolean;
-  /** Puts this text in the composer (a suggestion, AP-231); a new `seq` fills it again. */
-  fill?: { text: string; seq: number } | null;
-  /** Who `@Name` means: `@neo ` is corrected to `@Neo ` as it is typed (AP-607, Whombat MS-C03). */
-  mentionTargets?: readonly MentionTarget[];
-  /** What was typed here and not sent (MX-02): shown when the composer is still empty. */
-  keptDraft?: string;
-  /** Every change of the text, to keep it as the draft. */
-  onTextChange?: (text: string) => void;
-  /** In the pill before the “+”: the Chat's “what answers” icon (chat-runtime-icon.md AP-2962). */
-  tool?: ReactNode;
-  /** Where voice typing's recordings go; null: no mic. */
-  voice?: VoiceSource | null;
-  /** Which draft this is (a conversation, a thread): a recording for another one is dropped. Default `placeholder`. */
-  voiceKey?: string;
-}) {
-  const { tClient } = useI18n();
-  const { t: tMobile } = useMobileT();
-  const theme = useTheme();
-  const [text, setText] = useState(keptDraft);
-  // The latest text, ahead of React's re-render: two quick changes (Enter picking a mention, then another key) must read
-  // the text the first one left, and a send clears it at once.
-  const draft = useRef(keptDraft);
-  const field = useRef<TextInput>(null);
-  useEffect(() => {
-    if (!fill) return;
-    draft.current = fill.text;
-    setText(fill.text);
-    // Words put in are for writing on; an emptied box (a prompt sent for the person) leaves the keyboard as it is.
-    if (fill.text) field.current?.focus();
-  }, [fill]);
-  useEffect(() => {
-    if (focusKey) field.current?.focus();
-  }, [focusKey]);
-  // A draft read from the device after this opened goes in, unless something was typed meanwhile (MX-02).
-  useEffect(() => {
-    if (!keptDraft || draft.current) return;
-    draft.current = keptDraft;
-    setText(keptDraft);
-  }, [keptDraft]);
-  const textChanged = useRef(onTextChange);
-  textChanged.current = onTextChange;
-  useEffect(() => {
-    textChanged.current?.(text);
-  }, [text]);
-  // Where the cursor is, for the words voice typing puts in, and how they go in.
-  const selection = useRef({ start: keptDraft.length, end: keptDraft.length });
-  const commit = (next: string, at: { start: number; end: number }) => {
-    draft.current = next;
-    selection.current = at;
-    setText(next);
-    keepCaret(field, at.start);
-  };
-  const voice = useComposerVoice(voiceSource, {
-    ownerKey: voiceKey ?? placeholder,
-    text,
-    selection: () => selection.current,
-    commit,
-  });
-  const listening = voice.active;
-  const sendable = canSend(text, attachments);
-  const send = () => {
-    const value = draft.current.trim();
-    if (disabled || listening || !canSend(value, attachments)) return;
-    draft.current = '';
-    haptic('send');
-    onSend(value);
-    setText('');
-  };
-  const input = textMetrics({ size: 15.5 });
-  // A long message grows the box up to 40 % of the screen, then scrolls inside it, so it can be read back.
-  const maxHeight = composerMaxHeight(useWindowDimensions().height);
-  const resting = !text && attachments.length === 0 && !listening;
-  const plus = adds.length > 0 && !!onAdd;
-  return (
-    <ComposerBar resting={resting}>
-      {above && !listening ? above(text) : null}
-      {onRemoveAttachment && onRetryAttachment ? (
-        <UploadChips
-          items={attachments}
-          onRemove={onRemoveAttachment}
-          onRetry={onRetryAttachment}
-          canRetry={canRetryAttachment}
-        />
-      ) : null}
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 10,
-          minHeight: 46,
-          paddingLeft: tool || plus ? 7 : 16,
-          paddingRight: 8,
-          borderRadius: 23,
-          borderWidth: 1,
-          borderColor: theme.colors.line2,
-          backgroundColor: theme.colors.sf,
-        }}
-      >
-        {listening ? <VoiceBar voice={voice} /> : null}
-        {(tool || plus) && !listening ? (
-          // The icons sit closer to each other than to the field (the mockup's 4dp).
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-            {tool}
-            {plus ? <PlusButton choices={adds} onPick={onAdd} disabled={disabled} /> : null}
-          </View>
-        ) : null}
-        <TextInput
-          ref={field}
-          value={text}
-          onChangeText={(v) => {
-            const fixed = autocorrectComposerMention({ previous: draft.current, next: v }, mentionTargets);
-            draft.current = fixed?.text ?? v;
-            setText(draft.current);
-            if (fixed) keepCaret(field, fixed.caret);
-          }}
-          onSelectionChange={(e) => {
-            selection.current = e.nativeEvent.selection;
-          }}
-          placeholder={placeholder}
-          placeholderTextColor={theme.colors.mut}
-          // VoiceOver reads the placeholder itself; a label the same would say it twice.
-          accessibilityLabel={Platform.OS === 'ios' ? undefined : placeholder}
-          multiline
-          submitBehavior="newline"
-          editable={!disabled}
-          selectionColor={theme.colors.brand}
-          cursorColor={theme.colors.ink}
-          style={{
-            // Kept while voice typing records (its text and cursor stay), out of sight.
-            display: listening ? 'none' : 'flex',
-            flex: 1,
-            maxHeight,
-            paddingVertical: 11,
-            paddingHorizontal: 0,
-            color: theme.colors.ink,
-            fontFamily: input.fontFamily,
-            fontSize: input.fontSize,
-            lineHeight: input.lineHeight,
-            includeFontPadding: false,
-            textAlignVertical: 'center',
-          }}
-        />
-        {listening ? null : (
-          <>
-            <MicButton voice={voice} disabled={disabled} />
-            <Touchable
-              onPress={send}
-              accessibilityLabel={tClient('reports.send')}
-              accessibilityHint={
-                attachments.some((a) => a.state === 'uploading')
-                  ? tMobile('ui.waits-for-the-upload-to-finish')
-                  : undefined
-              }
-              accessibilityState={{ disabled: !sendable }}
-              ringRadius={16}
-              hitSlop={hitSlopFor(32)}
-              style={{ width: 32, height: 32, borderRadius: 16, ...sendLook(theme, sendable).box }}
-            >
-              <ArrowUp size={18} color={sendLook(theme, sendable).arrow} strokeWidth={2.25} />
-            </Touchable>
-          </>
-        )}
-      </View>
-      {voice.error ? (
-        <Text
-          size={13}
-          lh={1.4}
-          color={theme.colors.bad}
-          accessibilityLiveRegion="polite"
-          style={{ paddingTop: 6 }}
-        >
-          {voice.error}
-        </Text>
-      ) : null}
-      {note ? (
-        <Text size={12} lh={1.4} color={theme.colors.mut} style={{ paddingTop: 6, paddingHorizontal: 8 }}>
-          {note}
-        </Text>
-      ) : null}
-    </ComposerBar>
-  );
-}
-
-/**
- * The bar a reply box sits in: a hairline over it, the room the gesture area or the tab bar needs under it, and on the
- * keyboard while that is up, moving with it. With two pages it is as tall as the tallest bar at rest, so the lines over
- * the boxes meet across the divider; `resting` says whether what is in it is at rest now (nothing typed, attached or
- * recording).
- */
-function ComposerBar({ resting, children }: { resting: boolean; children: ReactNode }) {
-  const theme = useTheme();
-  const insets = useSafeAreaInsets();
-  // Our bottom tab bar keeps the system's area under the box itself; iOS's own bar covers the screen's bottom, so the
-  // box sits on it; elsewhere (a page of its own, a tab beside the side tabs) the screen reaches the window's bottom.
-  const below = useBelowScreen();
-  const glassRoom = useContext(GlassBarRoomContext);
-  const composerBelow: BelowComposer = below === 'edge' ? 'nothing' : below;
-  const line = useContext(ComposerLineContext);
-  const report = line?.report;
-  const id = useId();
-  useEffect(() => (report ? () => report(id, null) : undefined), [report, id]);
-  const rest = composerBottomPadding(insets.bottom, composerBelow, glassRoom);
-  // With the keyboard up the gesture area is under it: the box sits on the keyboard, and travels with it.
-  const padding = useKeyboardPadding(rest, ABOVE_KEYBOARD);
-  const inner = useRef(0);
-  const reportRest = () => {
-    if (report && resting && inner.current) report(id, inner.current + 10 + rest + 1);
-  };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: what is in the bar reports through its own layout
-  useEffect(reportRest, [rest]);
-  return (
-    <Reanimated.View
-      style={[
-        {
-          paddingHorizontal: 14,
-          borderTopWidth: 1,
-          borderTopColor: theme.colors.line,
-          backgroundColor: theme.colors.bg,
-        },
-        padding,
-      ]}
-    >
-      {/* The bars line up at rest; the keyboard takes only the room under the box, so nothing grows over it. */}
-      <View
-        style={{
-          minHeight: line ? line.height - rest - 1 : undefined,
-          justifyContent: 'flex-end',
-          paddingTop: 10,
-        }}
-      >
-        <View
-          onLayout={(e) => {
-            inner.current = e.nativeEvent.layout.height;
-            reportRest();
-          }}
-        >
-          {children}
-        </View>
-      </View>
-    </Reanimated.View>
   );
 }

@@ -480,7 +480,7 @@ function ChannelRoom({
               )}
             </div>
           )}
-          {threads.loadingMore ? <p className={chatStyles.more}>Loading…</p> : null}
+          {threads.loadingMore ? <p className={chatStyles.more}>{t('common.loading')}</p> : null}
         </div>
         {split ? (
           // After the rows it floats over, so a screen reader and Tab reach it after the list.

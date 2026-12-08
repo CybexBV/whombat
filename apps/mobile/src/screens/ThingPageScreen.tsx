@@ -63,7 +63,7 @@ import { FIND_MY_TIMELINE_TAB, isVaultSyncConnection, placeKindOfCatalog } from 
 import { ONEPASSWORD_TAB } from '@whombat/core/vault';
 import { KEEP_QUIET_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Linking, RefreshControl, ScrollView, View } from 'react-native';
+import { Linking, ScrollView, View } from 'react-native';
 import { useBurrowBase, useNow } from '../data/BurrowProvider';
 import { DEFAULT_RANGE, rangeOptions } from '../data/dashboard';
 import {
@@ -116,7 +116,7 @@ import {
 } from '../ui/icons';
 import { hasNativeMenu, MenuSheet, NativeMenu } from '../ui/nativeMenu';
 import { OneSheet } from '../ui/oneSheet';
-import { Button, ErrorState } from '../ui/primitives';
+import { Button, ErrorState, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { LevelPill } from '../ui/statusMark';
 import { Touchable } from '../ui/Touchable';
@@ -212,7 +212,10 @@ export function ThingPageScreen({
   const buttons = useThingButtons(slug, thingId, note);
   // Ignore, Remind me tomorrow, Stop watching and Undo on its lines (quiet-notices-mobile.md AP-4861): on a Whombat
   // with `things.quiet`; the toast says how it went, with Undo.
-  const quiet = useQuietActions(slug, thingId, { timeZone, note: quietNote(showToast) });
+  const quiet = useQuietActions(slug, thingId, {
+    timeZone,
+    note: quietNote(showToast, (text) => showFailure(text, rawLocale)),
+  });
   // Keep quiet for a while and End now: on a Whombat at session minor 9, for who may
   // manage the thing (What Whombat watches says so).
   const keepsQuiet = protocolAtLeast(useSessionProtocol(), KEEP_QUIET_MINOR);
@@ -223,7 +226,7 @@ export function ThingPageScreen({
   const keep = useKeepQuiet(slug, thingId, {
     name: query.data?.name ?? title ?? '',
     timeZone,
-    note: quietNote(showToast),
+    note: quietNote(showToast, (text) => showFailure(text, rawLocale)),
   });
   const [keeping, setKeeping] = useState(false);
   const { guesses, guess, done } = useControlGuesses(query.dataUpdatedAt);
@@ -387,15 +390,7 @@ export function ThingPageScreen({
         onLayout={widePage.onLayout}
         contentContainerStyle={{ paddingHorizontal: INSET, paddingBottom: 24 + bottomRoom, gap: 14 }}
         showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={pulling}
-            onRefresh={refresh}
-            colors={[theme.colors.ink]}
-            tintColor={theme.colors.mut}
-            progressBackgroundColor={theme.colors.sf}
-          />
-        }
+        refreshControl={<ThemedRefreshControl refreshing={pulling} onRefresh={refresh} />}
       >
         {!page || !ctx ? (
           <>

@@ -13,6 +13,7 @@ import {
   myRoleIn,
   PART_NEEDS_NEWER_APP,
   theAgentOf,
+  type WhombatClient,
   withBurrow,
 } from '@whombat/client';
 import {
@@ -78,6 +79,7 @@ import {
   createBoxWebPush,
   createManagedWebPush,
   hasSavedBoxPush,
+  type ManagedWebPush,
   readPushTap,
   readSavedPushSync,
   resolvePushFromDevice,
@@ -202,6 +204,9 @@ export function ApplianceApp({
   current.current = appliance;
   const currentOrgName = useRef(orgName);
   currentOrgName.current = orgName;
+  // Another Whombat can be added while this one stays open: its notification choices read the count when used.
+  const currentHasOthers = useRef(hasOthers);
+  currentHasOthers.current = hasOthers;
   const { device, peerId } = appliance;
 
   // A new session only for another appliance, identity or key (device and peerId stand for the appliance).
@@ -219,7 +224,7 @@ export function ApplianceApp({
       ...(onKit && { onKit: () => callbacks.current.onKit?.() }),
       ...(onBringBack && { onBringBack: (later: boolean) => callbacks.current.onBringBack?.(later) }),
       direct: () => current.current.direct,
-      hasOthers,
+      hasOthers: () => currentHasOthers.current,
       page,
       edition,
       unified,
@@ -627,7 +632,8 @@ function createSetup(input: {
   whombats: ManagedWhombats | undefined;
   /** The box's direct ways as last remembered (read on every connection). */
   direct: () => DirectAddresses | null | undefined;
-  hasOthers: boolean;
+  /** Whether this browser knows other Whombats, read each time it matters. */
+  hasOthers: () => boolean;
   page: ManagedContext['page'];
   edition: Edition | undefined;
   unified?: UnifiedSwitch | undefined;
@@ -681,12 +687,11 @@ function createSetup(input: {
                 pushVapidKey: env.pushVapidKey,
                 session: raw,
                 device: appliance.device,
-                ...((!input.hasOthers || hasSavedBoxPush(appliance.device)) && {
-                  fallback: createBoxWebPush({
-                    client: createClient({ session: raw }),
-                    applianceId: appliance.device,
-                    ...(input.hasOthers && { disableOnly: true }),
-                  }),
+                // With other Whombats and nothing saved, the disable-only box push offers nothing, as no fallback would.
+                fallback: hostedBoxPush({
+                  client: createClient({ session: raw }),
+                  device: appliance.device,
+                  hasOthers: input.hasOthers,
                 }),
               }),
               ...(env.personalPasskeyPut && {
@@ -698,12 +703,14 @@ function createSetup(input: {
             // and keep a disable-only handle if an earlier single-box subscription exists after adding more Whombats.
             (input.page
               ? input.page.secure
-              : window.isSecureContext && (!input.hasOthers || hasSavedBoxPush(appliance.device))) && {
-              push: createBoxWebPush({
-                client: createClient({ session: raw }),
-                ...(!input.page && { applianceId: appliance.device }),
-                ...(!input.page && input.hasOthers && { disableOnly: true }),
-              }),
+              : window.isSecureContext && (!input.hasOthers() || hasSavedBoxPush(appliance.device))) && {
+              push: input.page
+                ? createBoxWebPush({ client: createClient({ session: raw }) })
+                : hostedBoxPush({
+                    client: createClient({ session: raw }),
+                    device: appliance.device,
+                    hasOthers: input.hasOthers,
+                  }),
               ...(env.personalPasskeyPut && {
                 personalPasskeys: { personalPasskeyPut: env.personalPasskeyPut },
               }),
@@ -728,6 +735,33 @@ function createSetup(input: {
     { clear: () => clearSvgCache() },
   ]);
   return { id: ++setups, raw, services, guard };
+}
+
+/**
+ * A box's own browser notifications on app.whombat.com. A browser keeps one notification key per page and each box
+ * has its own, so once other Whombats are here only an earlier subscription can still be seen and turned off. Which of
+ * the two applies is asked each time it is used: a Whombat added while this one stays open must count.
+ */
+export function hostedBoxPush(input: {
+  client: WhombatClient;
+  device: string;
+  hasOthers: () => boolean;
+  store?: Parameters<typeof createBoxWebPush>[0]['store'];
+}): ManagedWebPush {
+  const base = {
+    client: input.client,
+    applianceId: input.device,
+    ...(input.store && { store: input.store }),
+  };
+  const alone = createBoxWebPush(base);
+  const withOthers = createBoxWebPush({ ...base, disableOnly: true });
+  const now = () => (input.hasOthers() ? withOthers : alone);
+  return {
+    vapidKey: () => now().vapidKey(),
+    registered: (endpoint) => now().registered(endpoint),
+    enable: (subscription) => now().enable(subscription),
+    disable: () => now().disable(),
+  };
 }
 
 /** Quiet one-line strip while not connected; nothing when open (and nothing for invisible rekeys). */

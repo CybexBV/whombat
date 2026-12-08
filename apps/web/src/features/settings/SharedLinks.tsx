@@ -39,7 +39,7 @@ export function SharedLinks({ burrow }: { burrow: string }) {
         ) : list.isLoading ? (
           <div className={styles.row} aria-busy="true">
             <span className={styles.rowMain}>
-              <span className={styles.rowMeta}>Loading…</span>
+              <span className={styles.rowMeta}>{t('common.loading')}</span>
             </span>
           </div>
         ) : links.length === 0 ? (

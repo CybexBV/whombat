@@ -6,10 +6,12 @@
  * A session that can't get through gives up with `exchange_failed`, so the screen never waits for ever.
  */
 import { StackActions } from '@react-navigation/native';
+import { connectFormText } from '@whombat/client/connections';
 import { finishGoogleConnection, type GoogleReturn, googleFinishStep } from '@whombat/client/managed';
 import type { ApplianceSession, ConnectionState } from '@whombat/client/session';
 import { catalogEntry } from '@whombat/core';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
+import { useI18n } from '../i18n';
 import {
   connectOutcome,
   failedReturnUrl,
@@ -34,18 +36,29 @@ function open(url: string) {
   openAppUrl(url);
 }
 
-/** Sends the answer once the session is open (only once); gives up when it can't get through. */
-function finish(session: ApplianceSession, item: PendingConnectReturn): () => void {
+/**
+ * Sends the answer once the session is open (only once); gives up when it can't get through. The answer that comes
+ * after this Whombat was left (its stop ran) opens nothing: it would land in another Whombat's screens.
+ */
+function finish(
+  session: ApplianceSession,
+  item: PendingConnectReturn,
+  locale: () => string | null | undefined,
+): () => void {
   let sent = false;
+  let alive = true;
   const done = (returnPath: string) => {
+    if (!alive) return;
     const outcome = connectOutcome(returnPath);
     if (outcome.connected && !outcome.error) {
       const name = catalogEntry(outcome.connected)?.name ?? outcome.connected;
-      showNotice(`${name} connected.`);
+      showNotice(connectFormText(locale()).connected(name));
     }
     open(appUrlForPath(returnPath));
   };
-  const failed = () => open(failedReturnUrl(item.entry));
+  const failed = () => {
+    if (alive) open(failedReturnUrl(item.entry));
+  };
   const step = (state: ConnectionState) => {
     const next = googleFinishStep(state, sent);
     if (next === 'wait') return;
@@ -55,21 +68,29 @@ function finish(session: ApplianceSession, item: PendingConnectReturn): () => vo
     else finishGoogleConnection(session, item.back as GoogleReturn).then(done, failed);
   };
   step(session.state());
-  return session.onState(step);
+  const off = session.onState(step);
+  return () => {
+    alive = false;
+    off();
+  };
 }
 
 export function ConnectReturnBridge() {
   const managed = useManaged();
   const device = managed?.applianceId ?? null;
   const session = managed?.session ?? null;
+  const { rawLocale } = useI18n();
+  const locale = useRef(rawLocale);
+  locale.current = rawLocale;
   useEffect(() => {
     if (!device || !session) return;
     const stops: (() => void)[] = [];
+    const here = () => locale.current;
     const pending = takeConnectReturn(device);
-    if (pending) stops.push(finish(session, pending));
+    if (pending) stops.push(finish(session, pending, here));
     const off = onConnectReturn((item) => {
       if (item.device !== device) return false;
-      stops.push(finish(session, item));
+      stops.push(finish(session, item, here));
       return true;
     });
     return () => {

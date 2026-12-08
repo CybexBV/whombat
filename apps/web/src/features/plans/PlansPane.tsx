@@ -74,7 +74,7 @@ export function PlansPane({ burrow, onClose }: { burrow: string; onClose: () => 
     <div className={styles.pane}>
       <div className={styles.paneHeader}>
         <div className={styles.paneHeading}>
-          <h2 className={styles.paneTitle}>Plans</h2>
+          <h2 className={styles.paneTitle}>{t('panes.plans')}</h2>
           {conversation && <span className={styles.paneContext}>{conversation.title}</span>}
         </div>
         <IconButton label={t('plans.closeList')} onClick={onClose}>

@@ -97,7 +97,7 @@ export function RunLine({
   return (
     <section
       className={cx(styles.line, LINE_TONE[tone])}
-      aria-label={`Run #${r.number}: ${r.title}`}
+      aria-label={t('cards.run', { number: r.number, title: r.title })}
       data-card="run"
       data-variant="line"
       data-status={r.status}

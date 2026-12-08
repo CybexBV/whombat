@@ -9,6 +9,7 @@ import {
   businessMoneyPicture,
   type CombinedMoneyPicture,
   combinedMoneyPicture,
+  currencyExponent,
   type MoneyCaveat,
 } from '@whombat/core/finance';
 import { ChevronDown, ChevronUp } from 'lucide-react';
@@ -20,19 +21,27 @@ import css from './MoneyPicture.module.css';
 import { fin, TabLink, today } from './parts';
 
 /**
- * Whole euros when there are no cents, exact cents otherwise. `rough` (an old bank balance) rounds down to whole euros:
- * cents would claim a precision the figure doesn't have, and rounding down never shows more than there is.
+ * Whole units when there are no fractional minor units in EUR, exact minor units otherwise. `rough` (an old bank
+ * balance) rounds down to whole currency units so minor units never claim precision the figure doesn't have and
+ * rounding down never overstates what is available.
  */
-function heroAmount(cents: number, currency: string, fmt: FinanceFormat, rough = false): string {
-  if (rough) return wholeAmount(Math.floor(cents / 100) * 100, currency, fmt);
-  if (currency === 'EUR' && cents % 100 === 0) return fmt.whole(cents / 100);
-  return fmt.money(cents, currency);
+export function heroAmount(minor: number, currency: string, fmt: FinanceFormat, rough = false): string {
+  const factor = 10 ** currencyExponent(currency);
+  if (rough) return wholeAmount(Math.floor(minor / factor) * factor, currency, fmt);
+  if (currency === 'EUR' && minor % factor === 0) return fmt.whole(minor / factor);
+  return fmt.money(minor, currency);
 }
 
-/** Whole units for rough estimates and short summaries. */
-function wholeAmount(cents: number, currency: string, fmt: FinanceFormat): string {
-  const units = Math.round(cents / 100);
-  return currency === 'EUR' ? fmt.whole(units) : fmt.money(units * 100, currency).replace(/[.,]\d+$/, '');
+/** Whole currency units for rough estimates and short summaries, respecting zero-decimal currencies like JPY. */
+export function wholeAmount(minor: number, currency: string, fmt: FinanceFormat): string {
+  const exponent = currencyExponent(currency);
+  if (exponent === 0) return fmt.money(Math.round(minor), currency);
+  const units = Math.round(minor / 10 ** exponent);
+  if (currency === 'EUR') return fmt.whole(units);
+  const sign = units < 0 ? '−' : '';
+  const formatted = fmt.count(Math.abs(units));
+  if (currency === 'USD') return `${sign}$${formatted}`;
+  return `${sign}${currency}\u00a0${formatted}`;
 }
 
 export function MoneyPicture({

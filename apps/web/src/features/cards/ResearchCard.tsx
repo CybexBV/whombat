@@ -1,6 +1,7 @@
 import { type ResearchCard as ResearchCardData, researchVerdictLabels } from '@whombat/core/domain';
 import { formatResearchLabel, formatResearchMeta } from '@whombat/core/text';
 import { cx } from '../../components/cx';
+import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import styles from './Card.module.css';
@@ -17,7 +18,7 @@ export function ResearchCard({ card }: ResearchCardProps) {
   return (
     <section
       className={cx(styles.card, research.card)}
-      aria-label={`Research: ${card.topic}`}
+      aria-label={liveT('cards.researchOf', { topic: card.topic })}
       data-card="research"
     >
       <div className={cx(styles.header, research.header)}>

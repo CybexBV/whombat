@@ -20,7 +20,7 @@ import { FINANCE_RECEIPTS_MINOR, protocolAtLeast } from '@whombat/protocol/sessi
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, RefreshControl, ScrollView, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, ScrollView, View } from 'react-native';
 import { fromDocumentAsset, type PickedFile } from '../data/attachments';
 import { useBurrow } from '../data/BurrowProvider';
 import {
@@ -34,6 +34,7 @@ import {
   prepareChosenFiles,
 } from '../data/financeFiles';
 import { prepareFinancePhoto, prepareFinancePhotos } from '../data/photoUpload';
+import { releasePrepared } from '../data/uploadCopies';
 import { useFilesSpace } from '../data/useFiles';
 import { useI18n, useMobileT } from '../i18n';
 import { expoFileApi } from '../managed/expoFiles';
@@ -46,7 +47,7 @@ import { AddSheet, type AttachChoice, attachChoices } from '../ui/attachments';
 import { BackBar, Screen } from '../ui/headers';
 import { ExternalLink, FileIcon, FileText, ImageIcon, X } from '../ui/icons';
 import { ListRow } from '../ui/ListRow';
-import { Button, ErrorState, QuietText, SkeletonRows } from '../ui/primitives';
+import { Button, ErrorState, QuietText, SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { useAfterSheet } from '../ui/sheet';
 import { Touchable } from '../ui/Touchable';
@@ -270,7 +271,8 @@ export function FinanceFilesScreen({ route, navigation }: Props) {
     setAdding((list) => list.map((a) => (a.id === id ? { ...a, ...patch } : a)));
 
   const addFiles = (files: readonly PickedFile[], photo = false) => {
-    if (!add) return;
+    // Nowhere to add: the JPEGs made for these photos go at once.
+    if (!add) return releasePrepared(files);
     for (const file of files) {
       const id = `add-${++nextId}`;
       const controller = new AbortController();
@@ -295,6 +297,8 @@ export function FinanceFilesScreen({ route, navigation }: Props) {
         .finally(() => {
           source.close();
           aborts.current.delete(id);
+          // Sent, failed or cancelled: the JPEG made for this photo isn't needed any more.
+          releasePrepared([file]);
         });
     }
   };
@@ -419,14 +423,7 @@ export function FinanceFilesScreen({ route, navigation }: Props) {
         style={{ flex: 1 }}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 28 + bottomRoom }}
-        refreshControl={
-          <RefreshControl
-            refreshing={tree.isRefetching}
-            onRefresh={refresh}
-            colors={[theme.colors.ink]}
-            progressBackgroundColor={theme.colors.sf}
-          />
-        }
+        refreshControl={<ThemedRefreshControl refreshing={tree.isRefetching} onRefresh={refresh} />}
       >
         <FilesTitle kicker={kicker} title={title}>
           {!place.business ? (

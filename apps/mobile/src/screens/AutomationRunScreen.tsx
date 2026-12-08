@@ -15,7 +15,7 @@ import { useApiMutation, useAutomationRun } from '@whombat/client/react';
 import { missingAttachmentsText } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { type ReactNode, useState } from 'react';
-import { Alert, RefreshControl, ScrollView, View } from 'react-native';
+import { Alert, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   automationDeleteText,
@@ -37,7 +37,15 @@ import { BackBar, Screen } from '../ui/headers';
 import { ChevronDown, ChevronUp } from '../ui/icons';
 import { bottomPadding } from '../ui/insets';
 import { ListRow } from '../ui/ListRow';
-import { Button, ErrorState, Section, SkeletonRows, StatusDot, toneColor } from '../ui/primitives';
+import {
+  Button,
+  ErrorState,
+  Section,
+  SkeletonRows,
+  StatusDot,
+  ThemedRefreshControl,
+  toneColor,
+} from '../ui/primitives';
 import { RichText } from '../ui/rich';
 import { Touchable } from '../ui/Touchable';
 import { errorText, outcomeText } from './feedback';
@@ -109,14 +117,12 @@ export function AutomationRunScreen({ route, navigation }: Props) {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: bottomPadding(36, insets.bottom, 16) }}
         refreshControl={
-          <RefreshControl
+          <ThemedRefreshControl
             refreshing={query.isRefetching}
             onRefresh={() => {
               void query.refetch();
               if (reportRun) void report.refetch();
             }}
-            colors={[theme.colors.ink]}
-            progressBackgroundColor={theme.colors.sf}
           />
         }
       >

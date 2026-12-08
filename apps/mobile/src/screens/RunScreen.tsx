@@ -11,7 +11,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { runAttentionLabel } from '@whombat/client';
 import { useRun, useSubscription } from '@whombat/client/react';
 import { topics } from '@whombat/core';
-import { Alert, RefreshControl, ScrollView, View } from 'react-native';
+import { Alert, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WhombatAvatar } from '../avatars/Avatars';
 import { runFaceState } from '../avatars/faceState';
@@ -40,6 +40,7 @@ import {
   SectionLabel,
   Skeleton,
   SkeletonRows,
+  ThemedRefreshControl,
   toneColor,
 } from '../ui/primitives';
 
@@ -206,12 +207,7 @@ export function RunScreen({ route, navigation }: Props) {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ gap: 22, paddingTop: 4, paddingBottom: 20 }}
         refreshControl={
-          <RefreshControl
-            refreshing={query.isRefetching}
-            onRefresh={() => void query.refetch()}
-            colors={[theme.colors.ink]}
-            progressBackgroundColor={theme.colors.sf}
-          />
+          <ThemedRefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />
         }
       >
         <View style={{ alignItems: 'center', gap: 10, paddingHorizontal: 22 }}>

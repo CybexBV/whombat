@@ -1,6 +1,4 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { ApiError, type CommitResult, problemText } from '@whombat/client';
-import { licenceRefusalText } from '@whombat/client/managed';
 import { queryKeys } from '@whombat/client/query';
 import { useApiMutation, useTheAgent } from '@whombat/client/react';
 import { api, type Canvas } from '@whombat/core';
@@ -10,7 +8,8 @@ import { Input } from '../../components/Input';
 import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../components/Modal';
 import { SectionLabel } from '../../components/SectionLabel';
 import { liveT } from '../../i18n/live';
-import { currentLocale, useWebI18n } from '../../i18n/provider';
+import { useWebI18n } from '../../i18n/provider';
+import { outcomeText, refusalText } from '../conversations/refusal';
 import styles from './NewCanvasDialog.module.css';
 
 /** Longest canvas title (`canvases.create`). */
@@ -115,17 +114,10 @@ function NewCanvasForm({
   );
 }
 
-function outcomeText(result: Exclude<CommitResult<unknown>, { status: 'ok' }>): string {
-  if (result.status === 'pending_approval') return liveT('messages.needsApprovalAsked');
-  return liveT('messages.blockedKey', { key: result.keyNeeded.label });
-}
-
 function errorText(err: unknown): string {
-  const licence = licenceRefusalText(err, currentLocale());
-  if (licence) return licence;
-  if (err instanceof ApiError) {
-    if (err.status === 403) return liveT('actionText.canvas.notAllowed');
-    return problemText(err, liveT('actionText.canvas.createFailed'), currentLocale());
-  }
-  return liveT('actionText.canvas.createFailed');
+  return refusalText(err, liveT('actionText.canvas.createFailed'), {
+    notFound: false,
+    forbidden: liveT('actionText.canvas.notAllowed'),
+    problem: true,
+  });
 }

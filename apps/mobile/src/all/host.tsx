@@ -30,7 +30,10 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { AppState } from 'react-native';
+import { leaveChecked } from '../data/leaveUnsent';
 import { withAgentSeen } from '../managed/agentRecord';
+import { pauseInBackground } from '../managed/backgroundPause';
 import { useManaged } from '../managed/context';
 import { secureStore } from '../managed/secureStore';
 import { navigationRef, openAppUrl } from '../navigation/hooks';
@@ -178,8 +181,15 @@ export function AllWhombatsHost({
     instance.focus(latest.current.mounted);
     instance.sync(latest.current.registry.list().filter((a) => a.enrolled));
     setPool(instance);
+    // The other Whombats' sessions rest in the background after the open one's grace, and come back with the app.
+    const stopPause = pauseInBackground({
+      pause: () => instance.setConnectBackground(false),
+      resume: () => instance.setConnectBackground(true),
+      appState: AppState,
+    });
     const kept = scopes.current;
     return () => {
+      stopPause();
       instance.close();
       // Nothing another Whombat sent stays once the mode is off.
       for (const s of kept.values()) s.queryClient.clear();
@@ -231,8 +241,11 @@ export function AllWhombatsHost({
           if (target) runHop(target);
           return;
         }
-        hops.current.put({ device, target, draft });
-        latest.current.open(device);
+        // Messages the open Whombat hasn't sent yet are asked about before another one takes its place.
+        leaveChecked(() => {
+          hops.current.put({ device, target, draft });
+          latest.current.open(device);
+        });
       },
       takeHop: (device) => hops.current.take(device),
       takeDraft: (device) => hops.current.takeDraft(device),

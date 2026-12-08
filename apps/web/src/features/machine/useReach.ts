@@ -23,6 +23,7 @@ export interface Reach {
 export function useReach(session: ApplianceSession | null | undefined): Reach {
   const [reach, setReach] = useState<ReachGetOutput | null | undefined>(undefined);
   const [asked, setAsked] = useState(0);
+  const [settled, setSettled] = useState(0);
   const [busy, setBusy] = useState<'on' | 'off' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -30,23 +31,27 @@ export function useReach(session: ApplianceSession | null | undefined): Reach {
   useEffect(() => {
     if (!session) return;
     let live = true;
-    readReach(session).then(
-      (r) => live && setReach(r),
-      // A blip keeps what was shown; nothing shown yet reads as “can't say”.
-      () => live && setReach((prev) => prev ?? null),
-    );
+    readReach(session)
+      .then(
+        (r) => live && setReach(r),
+        // A blip keeps what was shown; nothing shown yet reads as “can't say”.
+        () => live && setReach((prev) => prev ?? null),
+      )
+      .finally(() => {
+        if (live) setSettled((n) => n + 1);
+      });
     return () => {
       live = false;
     };
   }, [session, asked]);
 
   const poll = linkPollMs(reach?.link);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: each answer asks again after its own wait.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: schedule the next poll after every settled read (including errors) while Link starts.
   useEffect(() => {
     if (!poll) return;
     const t = setTimeout(() => setAsked((n) => n + 1), poll);
     return () => clearTimeout(t);
-  }, [poll, reach]);
+  }, [poll, reach, settled]);
 
   const turn = useCallback(
     async (on: boolean): Promise<boolean> => {

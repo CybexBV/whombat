@@ -5,6 +5,18 @@ them once they have been tried on Beta.
 
 ## 8 December 2026
 
+- Your Victron charging station’s page shows when new firmware is ready, its Wi-Fi signal, when it last restarted,
+  its charging power over time and every charging session with the energy per month. You can connect the station
+  beside your GX for this.
+- In the next phone app update, switching Whombats keeps your other Whombats’ notifications and live activities intact and warns you first if unsent offline messages are still waiting to go out.
+- In the next phone app update, failures always show as alerts instead of disappearing toasts, background connections pause cleanly to save battery, temporary upload photos are deleted right away, and touch targets meet 44dp across every screen.
+- The web app recovers cleanly after an update or unexpected error instead of showing a blank page, updates HTML previews when a message changes, and shows clear errors when exports, deploy pages or downloads fail.
+- Adding, removing or renaming a Whombat no longer reconnects your other open Whombats, and Dutch pages now consistently call chat threads “Gesprekken” and show translated labels across Chat, Canvases, Audit log, Servers and Home.
+- Finance imports, one-at-a-time To do reviews, receipt uploads and PDF previews handle concurrent edits, extra pages, non-euro balances and broken PDFs cleanly without losing downloads or work.
+- Wall screens retry locking after a temporary error, keep edits made during a save, and trap keyboard focus in the PIN pad; Proxmox backups, fleet guest searches and Home device lists now let you load past the first page.
+- IMAP setup no longer keeps the previous email address’s server settings after you change the address, and cancelling a Home box invite stops discovery right away.
+- On the phone, typing a long message keeps the reply box and what you are typing visible above the keyboard, scrolling
+  inside the box once it fills the available space and folding a waiting question’s quick-reply buttons while you write.
 - Radarr and Sonarr connections now show their official logos derived directly from the projects’ own files.
 - Live sessions, Home box connections, pinned messages and Finance updates stay responsive and recover faster after drops, switches and long stretches open on a wall screen.
 - The website feedback widget keeps the exact message you sent even if you keep typing, and stops checking page styles more than once a frame.

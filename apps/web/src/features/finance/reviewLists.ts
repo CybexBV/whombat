@@ -4,6 +4,7 @@
  * this box speaks them, every row as the list draws it, and each question found by To do's own key (`questionTarget`).
  * One read for both: they share its pages, so an answer in either reads To do again for both.
  */
+import { useQueryClient } from '@tanstack/react-query';
 import { paymentGroupsShown } from '@whombat/client/finance/payments';
 import { useFinancePages } from '@whombat/client/finance/react';
 import {
@@ -15,6 +16,7 @@ import {
   setupEntryKey,
   supplierEntryKey,
 } from '@whombat/client/finance/review';
+import { invalidateFinance } from '@whombat/client/query';
 import { useSessionProtocol } from '@whombat/client/react';
 import type {
   FinanceAdministration,
@@ -71,6 +73,7 @@ export function useReviewLists(
   fmt: FinanceFormat,
   enabled = true,
 ) {
+  const qc = useQueryClient();
   const protocol = useSessionProtocol();
   const guardsOn = protocolAtLeast(protocol, FINANCE_GUARDS_MINOR);
   const setupOn = protocolAtLeast(protocol, FINANCE_TODO_SETUP_MINOR);
@@ -93,6 +96,19 @@ export function useReviewLists(
   const lists = Object.values(sections);
   const loaded = lists.every((s) => s.loaded);
   const error = lists.find((s) => s.error)?.error ?? null;
+  const nextSection = lists.find((s) => s.hasMore);
+  const hasMore = nextSection !== undefined;
+  const loadingMore = lists.some((s) => s.busy);
+  const fetchNextPage = () => {
+    if (nextSection && !nextSection.busy) nextSection.more();
+  };
+  const retry = () => {
+    if (loaded && nextSection?.error) {
+      if (!nextSection.busy) nextSection.more();
+      return;
+    }
+    invalidateFinance(qc);
+  };
   const first = lists.flatMap((s) => (s.pages[0] ? [s.pages[0]] : []));
   const items = lists.flatMap((s) => s.pages.flatMap((p) => p.items));
   const counts = first[0]?.counts ?? null;
@@ -129,6 +145,10 @@ export function useReviewLists(
     sections,
     loaded,
     error,
+    hasMore,
+    loadingMore,
+    fetchNextPage,
+    retry,
     first,
     items,
     counts,

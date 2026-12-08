@@ -28,6 +28,7 @@ import { Lock, LockOpen, Maximize, Minimize } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
+import { Modal, ModalTitle } from '../../../components/Modal';
 import { useWebI18n } from '../../../i18n/provider';
 import { COUNCIL_ART, NO_ATTENTION, useScreenModeImages } from '../drawing';
 import { useWakeLock } from '../wakeLock';
@@ -200,6 +201,7 @@ function LiveScreen({ deps, onRemoved }: { deps: ScreenModeDeps; onRemoved: () =
   const [state, setState] = useState<ScreenState | null>(null);
   const [online, setOnline] = useState(true);
   const [pinPad, setPinPad] = useState(false);
+  const [pageContainer, setPageContainer] = useState<HTMLDivElement | null>(null);
   const now = useDeskClock(true, 1000);
   const touchedAt = useRef<number | null>(null);
   const [kick, setKick] = useState(0);
@@ -299,20 +301,46 @@ function LiveScreen({ deps, onRemoved }: { deps: ScreenModeDeps; onRemoved: () =
     if (first) setKick((n) => n + 1);
   }, []);
 
-  // Unlocked, it locks itself two minutes after the last touch (DK-138): the runtime counts every ask as use.
+  // Unlocked, it locks itself two minutes after the last touch: keep unlockedAt until locked is confirmed and retry on failure.
   const unlockedAt = useRef<number | null>(null);
+  const locking = useRef(false);
+  const lockRetryAt = useRef(0);
+  const lockFailures = useRef(0);
   const isUnlocked = state?.lock.state === 'unlocked';
   useEffect(() => {
-    unlockedAt.current = isUnlocked ? (unlockedAt.current ?? Date.now()) : null;
+    if (isUnlocked) {
+      unlockedAt.current = unlockedAt.current ?? Date.now();
+    } else {
+      unlockedAt.current = null;
+      lockRetryAt.current = 0;
+      lockFailures.current = 0;
+    }
   }, [isUnlocked]);
   useEffect(() => {
+    if (!isUnlocked || locking.current) return;
+    if (now < lockRetryAt.current) return;
     if (!relockDue(now, touchedAt.current, unlockedAt.current)) return;
-    unlockedAt.current = null;
-    void apiRef.current
-      ?.lock()
-      .then(() => setKick((n) => n + 1))
-      .catch(() => {});
-  }, [now]);
+    const api = apiRef.current;
+    if (!api) return;
+    locking.current = true;
+    void api
+      .lock()
+      .then(() => {
+        lockFailures.current = 0;
+        // Brief pause while the immediate state poll confirms the locked state; retries if it stays unlocked.
+        lockRetryAt.current = now + 5_000;
+        setKick((n) => n + 1);
+      })
+      .catch(() => {
+        const failures = lockFailures.current + 1;
+        lockFailures.current = failures;
+        const delay = Math.min(30_000, 5_000 * 2 ** (failures - 1));
+        lockRetryAt.current = now + delay;
+      })
+      .finally(() => {
+        locking.current = false;
+      });
+  }, [isUnlocked, now]);
 
   if (!state) return <div data-theme="dark" className={m.screenPage} data-screen-mode="screen" />;
   const lock = state.lock;
@@ -326,7 +354,11 @@ function LiveScreen({ deps, onRemoved }: { deps: ScreenModeDeps; onRemoved: () =
         type="button"
         className={m.chipButton}
         onClick={() => {
-          if (unlocked) void apiRef.current?.lock().then(() => setKick((n) => n + 1));
+          if (unlocked)
+            void apiRef.current
+              ?.lock()
+              .then(() => setKick((n) => n + 1))
+              .catch(() => {});
           else setPinPad(true);
         }}
       >
@@ -349,7 +381,7 @@ function LiveScreen({ deps, onRemoved }: { deps: ScreenModeDeps; onRemoved: () =
     popups: state.screen.popups,
   };
   return (
-    <div data-theme="dark" className={m.screenPage} data-screen-mode="screen">
+    <div ref={setPageContainer} data-theme="dark" className={m.screenPage} data-screen-mode="screen">
       <Screen
         // The clock alone is a screen of its own, so the page shown before comes back with the grid.
         key={state.grid ? 'grid' : 'time'}
@@ -374,22 +406,22 @@ function LiveScreen({ deps, onRemoved }: { deps: ScreenModeDeps; onRemoved: () =
         answerElsewhere
         locked={!unlocked}
       />
-      {pinPad ? (
-        <PinPad
-          lock={lock}
-          onClose={() => setPinPad(false)}
-          onPin={async (pin) => {
-            const api = apiRef.current;
-            if (!api) return null;
-            const next = await api.unlock(pin);
-            if (next.state === 'unlocked') {
-              setPinPad(false);
-              setKick((n) => n + 1);
-            }
-            return next;
-          }}
-        />
-      ) : null}
+      <PinPad
+        open={pinPad}
+        lock={lock}
+        container={pageContainer}
+        onClose={() => setPinPad(false)}
+        onPin={async (pin) => {
+          const api = apiRef.current;
+          if (!api) return null;
+          const next = await api.unlock(pin);
+          if (next.state === 'unlocked') {
+            setPinPad(false);
+            setKick((n) => n + 1);
+          }
+          return next;
+        }}
+      />
     </div>
   );
 }
@@ -418,29 +450,57 @@ function FullscreenChip() {
   );
 }
 
-/** *Unlock* with the PIN (DK-138): a PIN pad, the tries left, the wait after too many. */
+/** *Unlock* with the PIN: a PIN pad inside the shared Modal, staying synced with lock updates and backoff expiry. */
 function PinPad({
+  open,
   lock,
+  container,
   onClose,
   onPin,
 }: {
+  open: boolean;
   lock: ScreenLock;
+  container: HTMLElement | null;
   onClose: () => void;
   onPin: (pin: string) => Promise<ScreenLock | null>;
 }) {
   const [pin, setPin] = useState('');
   const [answer, setAnswer] = useState<ScreenLock>(lock);
   const [busy, setBusy] = useState(false);
+  const [, setNowTick] = useState(0);
+
+  // Sync with updated lock props from state polls and clear entered digits whenever the pad opens or closes.
+  useEffect(() => {
+    setAnswer(lock);
+  }, [lock]);
+  useEffect(() => {
+    if (!open) {
+      setPin('');
+      setAnswer(lock);
+    }
+  }, [open, lock]);
+
+  const retryMs = answer.state === 'backoff' && answer.retryAt ? Date.parse(answer.retryAt) : Number.NaN;
+  const backoffActive = answer.state === 'backoff' && (!Number.isFinite(retryMs) || retryMs > Date.now());
+
+  useEffect(() => {
+    if (!open || !backoffActive || !Number.isFinite(retryMs)) return;
+    const wait = Math.max(0, retryMs - Date.now());
+    const timer = setTimeout(() => setNowTick((n) => n + 1), wait + 1);
+    return () => clearTimeout(timer);
+  }, [open, backoffActive, retryMs]);
+
   const message = useMemo(() => {
     if (!answer.hasPin) return T.noPin;
-    if (answer.state === 'backoff' && answer.retryAt)
+    if (backoffActive && answer.retryAt)
       return fillDeskWords(T.pinWait, {
         time: formatClock(answer.retryAt, Intl.DateTimeFormat().resolvedOptions().timeZone),
       });
     if (answer.triesLeft !== undefined && answer.triesLeft < 5)
       return fillDeskWords(T.pinWrong, { n: answer.triesLeft });
     return null;
-  }, [answer]);
+  }, [answer, backoffActive]);
+
   const send = async (value: string) => {
     setBusy(true);
     try {
@@ -452,57 +512,61 @@ function PinPad({
     }
   };
   const press = (digit: string) => {
-    if (busy || !answer.hasPin || answer.state === 'backoff') return;
+    if (busy || !answer.hasPin || backoffActive) return;
     const next = `${pin}${digit}`.slice(0, 6);
     setPin(next);
   };
   return (
-    <div className={m.overlay}>
-      <div className={m.pinPad} role="dialog" aria-modal="true" aria-labelledby="screen-pin-title">
-        <h2 className={m.pinTitle} id="screen-pin-title">
-          {T.pin}
-        </h2>
-        <p className={m.pinDots}>
-          <span className={m.srOnly} aria-live="polite">{`${pin.length} digits`}</span>
-          {Array.from({ length: Math.max(4, pin.length) }, (_, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: the dots are places
-            <i key={i} className={cx(m.pinDot, i < pin.length && m.pinDotOn)} />
-          ))}
-        </p>
-        {message ? <p className={m.pinMessage}>{message}</p> : null}
-        <div className={m.keys}>
-          {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
-            <button key={d} type="button" className={m.key} onClick={() => press(d)}>
-              {d}
-            </button>
-          ))}
-          <button type="button" className={cx(m.key, m.keyWord)} onClick={onClose}>
-            {T.cancel}
+    <Modal
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+      padded={false}
+      className={m.pinPad}
+      container={container}
+    >
+      <ModalTitle className={m.pinTitle}>{T.pin}</ModalTitle>
+      <p className={m.pinDots}>
+        <span className={m.srOnly} aria-live="polite">{`${pin.length} digits`}</span>
+        {Array.from({ length: Math.max(4, pin.length) }, (_, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the dots are places
+          <i key={i} className={cx(m.pinDot, i < pin.length && m.pinDotOn)} />
+        ))}
+      </p>
+      {message ? <p className={m.pinMessage}>{message}</p> : null}
+      <div className={m.keys}>
+        {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
+          <button key={d} type="button" className={m.key} onClick={() => press(d)}>
+            {d}
           </button>
-          <button type="button" className={m.key} onClick={() => press('0')}>
-            0
+        ))}
+        <button type="button" className={cx(m.key, m.keyWord)} onClick={onClose}>
+          {T.cancel}
+        </button>
+        <button type="button" className={m.key} onClick={() => press('0')}>
+          0
+        </button>
+        {pin.length >= 4 ? (
+          <button
+            type="button"
+            className={cx(m.key, m.keyWord, m.keyGo)}
+            disabled={busy}
+            onClick={() => void send(pin)}
+          >
+            {T.unlock}
           </button>
-          {pin.length >= 4 ? (
-            <button
-              type="button"
-              className={cx(m.key, m.keyWord, m.keyGo)}
-              disabled={busy}
-              onClick={() => void send(pin)}
-            >
-              {T.unlock}
-            </button>
-          ) : (
-            <button
-              type="button"
-              className={cx(m.key, m.keyWord)}
-              disabled={!pin}
-              onClick={() => setPin((p) => p.slice(0, -1))}
-            >
-              {T.delete}
-            </button>
-          )}
-        </div>
+        ) : (
+          <button
+            type="button"
+            className={cx(m.key, m.keyWord)}
+            disabled={!pin}
+            onClick={() => setPin((p) => p.slice(0, -1))}
+          >
+            {T.delete}
+          </button>
+        )}
       </div>
-    </div>
+    </Modal>
   );
 }

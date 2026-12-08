@@ -471,6 +471,8 @@ export function TwoPart<T extends string>({
             accessibilityRole="radio"
             accessibilityState={{ selected: on }}
             accessibilityLabel={o.label}
+            // Up to 44 tall within the strip's own padding: the options sit side by side, so only up and down.
+            hitSlop={{ top: 2, bottom: 2 }}
             style={{
               flex: 1,
               minHeight: 40,

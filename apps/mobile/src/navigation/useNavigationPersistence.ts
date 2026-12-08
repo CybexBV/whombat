@@ -108,7 +108,7 @@ export function useNavigationPersistence(scope: string | null, managed: boolean)
         if (timer) clearTimeout(timer);
         write();
       },
-      // Not written on unmount: a sign-out or a switch of Whombats wipes the box first.
+      // Not written on unmount: a sign-out wipes the box, and a switch of Whombats removes this one's place.
       cancel() {
         if (timer) clearTimeout(timer);
         timer = null;

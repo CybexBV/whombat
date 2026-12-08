@@ -8,10 +8,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useReadChannelThread, useReadThread, useWhombat } from '@whombat/client/react';
 import { api, type ChatUnreadResponse, type ThreadView } from '@whombat/core';
 import { useCallback } from 'react';
-import { errorText } from '../screens/feedback';
+import { errorText, showFailure } from '../screens/feedback';
 import { useBurrowBase } from './BurrowProvider';
 import { threadQuery } from './threadPages';
-import { showToast } from './toast';
 
 export function useMarkRoomRead(
   locale?: string | null,
@@ -51,7 +50,8 @@ export function useMarkRoomRead(
             ),
           ),
         )
-        .catch((error: unknown) => showToast(errorText(error, locale)));
+        // The person asked for it (Mark all as read): a failure is an alert they tap away.
+        .catch((error: unknown) => showFailure(errorText(error, locale), locale));
     },
     [qc, queries, slug, readChat, readChannel, locale],
   );

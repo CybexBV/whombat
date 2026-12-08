@@ -587,12 +587,12 @@ export function ThreadView({
               )}
               {headExtra !== undefined ? (
                 <div className={styles.titleRow}>
-                  <h2 className={styles.title}>Thread</h2>
+                  <h2 className={styles.title}>{t('panes.thread')}</h2>
                   {headExtra}
                 </div>
               ) : (
                 <>
-                  <h2 className={styles.title}>Thread</h2>
+                  <h2 className={styles.title}>{t('panes.thread')}</h2>
                   {focus
                     ? topic && <span className={styles.context}>{topic}</span>
                     : where && <span className={styles.context}>{threadContext(where, topic)}</span>}
@@ -880,7 +880,7 @@ function RoomThreadHead({
         <span>{back.label}</span>
       </a>
       {subject}
-      <h2 className={styles.roomTitle}>{question || 'Thread'}</h2>
+      <h2 className={styles.roomTitle}>{question || liveT('panes.thread')}</h2>
       {replies > 0 || stageWord ? (
         <span className={styles.count}>
           <span aria-hidden="true">

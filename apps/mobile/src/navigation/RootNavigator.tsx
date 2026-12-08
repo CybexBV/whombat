@@ -40,6 +40,7 @@ import { AllDataProvider } from '../all/data';
 import { AllHops, useAllOn } from '../all/host';
 import { tabIn, tabsIn } from '../all/model';
 import { useBurrowBase, useBurrowName } from '../data/BurrowProvider';
+import { leaveChecked } from '../data/leaveUnsent';
 import { tabFor, tabsFor } from '../data/memberApp';
 import { useIsOwner, useRole } from '../data/role';
 import { isShareUrl } from '../data/shareInbox';
@@ -311,16 +312,18 @@ function usePushTaps(navRef: typeof navigationRef) {
   const owner = useIsOwner();
   const homeTab: TabName = owner ? INBOX_TAB : 'ChatRoom';
   const byKind = useCallback(
-    async (tap: PushTap) => {
+    async (tap: PushTap, alive: () => boolean) => {
       if (!owner) {
         navRef.navigate('Tabs', { screen: homeTab });
         return;
       }
       const inbox = await client.notifications.inbox({ params: { burrow: slug }, query: { filter: 'all' } });
+      if (!alive()) return;
       const items = inbox.sections.flatMap((section) => section.items);
       const target = pushTarget(pushKindOf(tap.kind), slug, items);
-      for (let i = 0; i < 50 && !navRef.isReady(); i++) await new Promise((ok) => setTimeout(ok, 100));
-      if (!navRef.isReady()) return;
+      for (let i = 0; i < 50 && alive() && !navRef.isReady(); i++)
+        await new Promise((ok) => setTimeout(ok, 100));
+      if (!alive() || !navRef.isReady()) return;
       if (target.to === 'appliance') {
         navRef.navigate('Whombat');
         return;
@@ -347,8 +350,8 @@ function usePushTaps(navRef: typeof navigationRef) {
   const session = managed?.session;
   const showNote = managed?.showNote;
   const resolve = useCallback(
-    async (tap: PushTap) => {
-      if (!session) return byKind(tap);
+    async (tap: PushTap, alive: () => boolean) => {
+      if (!session) return byKind(tap, alive);
       // Already looked up (the shade check does it for what is on screen): open it without asking the Whombat again.
       const known = knownPushRefs.get(tap.ref);
       const open: PushOpen =
@@ -357,11 +360,13 @@ function usePushTaps(navRef: typeof navigationRef) {
           : known
             ? { to: 'link', ...known }
             : await resolvePushRef(session, tap.ref);
-      if (open.to === 'by_kind') return byKind(tap);
+      if (!alive()) return;
+      if (open.to === 'by_kind') return byKind(tap, alive);
       if (open.to === 'link') knownPushRefs.set(tap.ref, { burrow: open.burrow, link: open.link });
       else if (open.missing) knownPushRefs.set(tap.ref, 'gone');
-      for (let i = 0; i < 50 && !navRef.isReady(); i++) await new Promise((ok) => setTimeout(ok, 100));
-      if (!navRef.isReady()) return;
+      for (let i = 0; i < 50 && alive() && !navRef.isReady(); i++)
+        await new Promise((ok) => setTimeout(ok, 100));
+      if (!alive() || !navRef.isReady()) return;
       // This app shows one burrow; a link of another opens the inbox (Connections).
       const route =
         open.to === 'link' && open.burrow === slug
@@ -410,30 +415,42 @@ function usePushTaps(navRef: typeof navigationRef) {
   const current = managed?.applianceId;
   const taps = managed?.taps;
   const elsewhere = useCallback(
-    async (tap: PushTap): Promise<boolean> => {
+    async (tap: PushTap, alive: () => boolean): Promise<boolean> => {
       if (!tap.from || !whombats || !current || !taps) return false;
       // A tap that started the app can come before notifications registered: the address is the phone's token.
       const address = pushAddress.get() ?? (await expoNativePush.token().catch(() => null));
       const here = codeFor(address, current);
       if (!here || tap.from === here) return false;
       const list = await whombats.list().catch(() => []);
+      // This navigator went meanwhile (another Whombat opened): the tap is the next one's, not to be opened here.
+      if (!alive()) return true;
       const other = list.find((a) => a.device !== current && codeFor(address, a.device) === tap.from);
       if (!other) return false;
-      taps.hold(tap);
-      whombats.open(other);
+      // Messages this Whombat hasn't sent yet are asked about first; staying here drops the tap.
+      leaveChecked(() => {
+        taps.hold(tap);
+        whombats.open(other);
+      });
       return true;
     },
     [whombats, current, taps],
   );
   // Taps from the managed root: one that opened the app (before this appliance's session was up), then each new one.
+  // A tap still being looked up when this navigator goes (another Whombat, another burrow) opens nothing here.
   useEffect(() => {
     if (!taps) return;
+    let alive = true;
+    const still = () => alive;
     const open = async (tap: PushTap) => {
-      if (!(await elsewhere(tap))) await resolve(tap);
+      if (!(await elsewhere(tap, still)) && alive) await resolve(tap, still);
     };
     const pending = taps.take();
     if (pending) void open(pending).catch(() => {});
-    return taps.subscribe((tap) => void open(tap).catch(() => {}));
+    const off = taps.subscribe((tap) => void open(tap).catch(() => {}));
+    return () => {
+      alive = false;
+      off();
+    };
   }, [taps, resolve, elsewhere]);
 }
 

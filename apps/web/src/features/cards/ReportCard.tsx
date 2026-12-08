@@ -93,7 +93,11 @@ export function ReportCard({
         )}
       </div>
       {expanded && details && (
-        <section id={regionId} className={report.details} aria-label={`Details of ${card.reference}`}>
+        <section
+          id={regionId}
+          className={report.details}
+          aria-label={t('cards.detailsOf', { reference: card.reference })}
+        >
           {details}
         </section>
       )}

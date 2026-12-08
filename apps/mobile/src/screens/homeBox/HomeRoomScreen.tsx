@@ -10,15 +10,15 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { homeBoxWords, homeHeaderView, homeRoomPageView, homeSectionNote } from '@whombat/client/home-box';
 import { useHomeRoom } from '@whombat/client/home-box/react';
-import { RefreshControl, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
 import { useI18n } from '../../i18n';
 import { useHomeHere, useHomeLive } from '../../managed/useHomeBox';
 import type { RootStackParamList } from '../../navigation/routes';
-import { useTheme } from '../../theme/theme';
 import { BackBar, Screen } from '../../ui/headers';
 import { Eye, Info } from '../../ui/icons';
 import { PlacesButton } from '../../ui/places';
+import { ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { HomeDeviceRow, HomePauseCard, useHomeControls } from './controls';
 import {
@@ -44,7 +44,6 @@ type Props = NativeStackScreenProps<RootStackParamList, 'HomeRoom'>;
 export function HomeRoomScreen({ navigation, route }: Props) {
   const { rawLocale } = useI18n();
   const w = homeBoxWords(rawLocale);
-  const theme = useTheme();
   const bottomRoom = useBottomRoom();
   const o = useHomeOptions();
   const here = useHomeHere();
@@ -79,12 +78,7 @@ export function HomeRoomScreen({ navigation, route }: Props) {
         }}
         refreshControl={
           box ? (
-            <RefreshControl
-              refreshing={room.isRefetching}
-              onRefresh={() => void room.refetch()}
-              colors={[theme.colors.ink]}
-              progressBackgroundColor={theme.colors.sf}
-            />
+            <ThemedRefreshControl refreshing={room.isRefetching} onRefresh={() => void room.refetch()} />
           ) : undefined
         }
       >

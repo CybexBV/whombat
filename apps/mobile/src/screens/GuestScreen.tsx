@@ -54,7 +54,7 @@ import {
 } from '@whombat/client/hosts/react';
 import { thingHref } from '@whombat/core';
 import { useEffect, useState } from 'react';
-import { RefreshControl, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { useBurrowBase, useNow } from '../data/BurrowProvider';
 import { canPower, verdictDot } from '../data/servers';
 import { useWebUrl } from '../data/useWebUrl';
@@ -65,7 +65,7 @@ import { useTheme } from '../theme/theme';
 import { Dot, ToneBadge } from '../ui/assistant';
 import { GuestKindMark } from '../ui/guestKind';
 import { BackBar, Screen } from '../ui/headers';
-import { Button, ErrorState, QuietText, SkeletonRows } from '../ui/primitives';
+import { Button, ErrorState, QuietText, SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { UnderlineTabs } from '../ui/UnderlineTabs';
 import { useDecisionFeedback } from './feedback';
@@ -237,13 +237,7 @@ export function GuestScreen({ route, navigation }: Props) {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         refreshControl={
-          <RefreshControl
-            refreshing={q.isRefetching && !renamedAt}
-            onRefresh={() => refresh()}
-            colors={[theme.colors.ink]}
-            tintColor={theme.colors.mut}
-            progressBackgroundColor={theme.colors.sf}
-          />
+          <ThemedRefreshControl refreshing={q.isRefetching && !renamedAt} onRefresh={() => refresh()} />
         }
       >
         <View

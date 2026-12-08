@@ -199,4 +199,14 @@ describe('the quiet actions’ note (AP-4864)', () => {
     note(QUIET_TOASTS.ignored, { undo });
     expect(toasts.get()?.action?.label).toBe('Undo');
   });
+
+  it('hands a refusal to the failure alert when there is one, and keeps the toast for the rest', () => {
+    const fail = vi.fn();
+    const note = quietNote(showToast, fail);
+    note('Only owners can do that.', { failed: true });
+    expect(fail).toHaveBeenCalledWith('Only owners can do that.');
+    expect(toasts.get()).toBeNull();
+    note(QUIET_TOASTS.ignored, { undo: vi.fn() });
+    expect(toasts.get()?.text).toBe(QUIET_TOASTS.ignored);
+  });
 });

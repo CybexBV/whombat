@@ -72,11 +72,14 @@ export function memoryHomeIdentityStore(): HomeIdentityStore {
 
 /**
  * The Home boxes this phone joined, over the secure store. Empty until the first read answers; the screens hear it
- * then. A list that can't be read is dropped rather than trusted.
+ * then. A list that can't be read is dropped rather than trusted. A box joined or forgotten before that read answers
+ * is applied on top of the list read, and only then written: writing it at once would replace every saved box with it.
  */
 export function secretOwnHomeBoxStore(store: SecretStore): OwnHomeBoxStore & { ready: Promise<void> } {
   let list: OwnHomeBox[] = [];
-  let changedBeforeRead = false;
+  let loaded = false;
+  // Changes made before the first read answered, in order, to apply to what it reads.
+  const early: ((boxes: OwnHomeBox[]) => OwnHomeBox[])[] = [];
   const listeners = new Set<() => void>();
   const changed = () => {
     for (const listener of [...listeners]) listener();
@@ -91,34 +94,46 @@ export function secretOwnHomeBoxStore(store: SecretStore): OwnHomeBoxStore & { r
     }
     void store.set(HOME_BOXES, text).catch(() => {});
   };
+  const settle = (read: OwnHomeBox[]) => {
+    loaded = true;
+    list = early.reduce((boxes, change) => change(boxes), read);
+    const wrote = early.length > 0;
+    early.length = 0;
+    if (wrote) save();
+    changed();
+  };
+  const parse = (text: string | null): OwnHomeBox[] => {
+    if (!text) return [];
+    try {
+      return readOwnHomeBoxes(JSON.parse(text));
+    } catch {
+      return [];
+    }
+  };
   const ready = store.get(HOME_BOXES).then(
-    (text) => {
-      if (changedBeforeRead || !text) return;
-      try {
-        list = readOwnHomeBoxes(JSON.parse(text));
-      } catch {
-        list = [];
-      }
-      changed();
-    },
-    () => {},
+    (text) => settle(parse(text)),
+    // Unreadable: what was changed here is all there is.
+    () => settle([]),
   );
+  const apply = (change: (boxes: OwnHomeBox[]) => OwnHomeBox[]) => {
+    const next = change(list);
+    if (!loaded) early.push(change);
+    if (next === list) return;
+    list = next;
+    if (loaded) save();
+    changed();
+  };
   return {
     ready,
     list: () => list,
     put(box) {
-      changedBeforeRead = true;
-      list = withOwnHomeBox(list, box);
-      save();
-      changed();
+      apply((boxes) => withOwnHomeBox(boxes, box));
     },
     remove(box) {
-      const next = list.filter((b) => b.box !== box);
-      if (next.length === list.length) return;
-      changedBeforeRead = true;
-      list = next;
-      save();
-      changed();
+      apply((boxes) => {
+        const next = boxes.filter((b) => b.box !== box);
+        return next.length === boxes.length ? boxes : next;
+      });
     },
     subscribe(listener) {
       listeners.add(listener);

@@ -43,7 +43,7 @@ import {
 } from '@whombat/client/react';
 import { api, type ChatRoom, type ChatThread, type ConversationLink, type ThreadView } from '@whombat/core';
 import { memo, type ReactNode, useCallback, useMemo, useState } from 'react';
-import { AccessibilityInfo, FlatList, Platform, RefreshControl, ScrollView, View } from 'react-native';
+import { AccessibilityInfo, FlatList, Platform, ScrollView, View } from 'react-native';
 import { rowOn } from '../all/model';
 import { useBurrowBase, useNow } from '../data/BurrowProvider';
 import {
@@ -62,7 +62,6 @@ import { pullSettled, pullTargets } from '../data/pullRefresh';
 import { useIsOwner, useOwnerName } from '../data/role';
 import { threadQuery } from '../data/threadPages';
 import { settleCopy } from '../data/threadSettle';
-import { showToast } from '../data/toast';
 import { useAgentWords } from '../data/useAgent';
 import { useChannelSettle } from '../data/useChannelSettle';
 import { usePrefetchThread } from '../data/useThreadOpening';
@@ -79,14 +78,14 @@ import { copyToClipboard } from '../ui/clipboard';
 import { Check, ChevronRight, Mail, MailOpen } from '../ui/icons';
 import { hasNativeMenu, MenuSheet, NativeMenu } from '../ui/nativeMenu';
 import { NEW_CHAT_BUTTON, NEW_CHAT_BUTTON_EDGE, NewChatButton } from '../ui/newChatButton';
-import { ErrorState, SkeletonRows } from '../ui/primitives';
+import { ErrorState, SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { closeSwipeRows, type SwipeAction, SwipeRow } from '../ui/swipeRow';
 import { Touchable } from '../ui/Touchable';
 import { THREAD_ICON, ThreadIcon } from '../ui/threadIcon';
 import { hitSlopFor } from '../ui/touchTarget';
 import { ReadStatePill } from '../ui/updatingPill';
-import { errorText } from './feedback';
+import { errorText, showFailure } from './feedback';
 
 /** SF Symbols for a row's menu on iPhone. */
 const ACTION_SYMBOLS: Record<InboxActionId, string> = {
@@ -127,7 +126,6 @@ export function ChatInbox({
   const chatCopyHere = chatCopy(rawLocale);
 
   const { t: tMobile } = useMobileT();
-  const theme = useTheme();
   const navigation = useAppNavigation();
   // The list runs on under iOS's tab bar or to the window's edge; the button and the last row stay clear of that.
   const bottomRoom = useBottomRoom();
@@ -261,15 +259,7 @@ export function ChatInbox({
           onEndReached={() => {
             if (threads.hasMore && !threads.loadingMore) threads.loadMore();
           }}
-          refreshControl={
-            <RefreshControl
-              refreshing={pulling}
-              onRefresh={refresh}
-              colors={[theme.colors.ink]}
-              tintColor={theme.colors.mut}
-              progressBackgroundColor={theme.colors.sf}
-            />
-          }
+          refreshControl={<ThemedRefreshControl refreshing={pulling} onRefresh={refresh} />}
           ListEmptyComponent={<View style={{ flex: 1, justifyContent: 'center' }}>{empty}</View>}
         />
         {/* Over old threads: “Updating…” or “Couldn’t update · Try again”, as over a conversation. A pull has its
@@ -417,7 +407,7 @@ export function useInboxMarks({
           const last = view.replies.at(-1)?.id ?? view.root.id;
           readThread({ conversationId, rootId, messageId: last });
         })
-        .catch((error: unknown) => showToast(errorText(error, rawLocale)));
+        .catch((error: unknown) => showFailure(errorText(error, rawLocale), rawLocale));
     },
     [qc, queries, slug, readThread, conversationId, rawLocale],
   );

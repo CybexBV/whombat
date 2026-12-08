@@ -86,7 +86,7 @@ export function AnswerCard({ card, variant = 'message', onNavigate }: AnswerCard
   return (
     <section
       className={cx(styles.card, styles.list, thread ? list.thread : list.receipts)}
-      aria-label="Receipts"
+      aria-label={t('cards.receipts')}
       data-card="answer"
     >
       {!thread && <span className={cx(styles.label, list.receiptsLabel)}>RECEIPTS</span>}

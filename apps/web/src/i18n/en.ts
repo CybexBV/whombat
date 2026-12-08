@@ -8,6 +8,7 @@
  */
 import type { MessageCatalog } from '@whombat/core/i18n';
 import { EN_ACTIONS } from './en-actions';
+import { EN_CHAT_WORK } from './en-chat-work';
 import type { EN_FINANCE } from './en-finance';
 import { EN_MEMBERS } from './en-members';
 import type { EN_SERVERS } from './en-servers';
@@ -291,13 +292,6 @@ export const EN_BOOT = {
   'copy.signIn.send': 'Email me a link',
   'copy.signIn.sentTitle': 'Check your email',
   'copy.signIn.sent': 'We sent a sign-in link to {email}. Open it on this device.',
-  'copy.signIn.inviteOnlySub':
-    'Whombat is invite-only for now. Sign in with the email address your invitation was sent to.',
-  'copy.signIn.waitlistSub':
-    'Whombat has a waitlist for now. Sign in with the email address your invitation was sent to, or join the waitlist.',
-  'copy.signIn.joinWaitlist': 'Join the waitlist',
-  'copy.signIn.sentGated':
-    'If you’re invited or already have an account, we sent a sign-in link to {email}. Open it on this device.',
   'copy.signIn.again': 'Use another email',
   'copy.signIn.verifying': 'Signing you in…',
   'copy.signIn.linkSub': 'Tap the button to finish signing in.',
@@ -308,34 +302,6 @@ export const EN_BOOT = {
   'copy.signIn.badEmail': 'That email address doesn’t look right. Check it and try again.',
   'copy.signIn.tooMany': 'Too many sign-in links for now. Wait a while, then ask for a new one.',
   'copy.signIn.failed': 'That didn’t work. Try again.',
-  'copy.invite.kicker': 'INVITATION',
-  'copy.invite.title': 'You’re invited to Whombat',
-  'copy.invite.sub': 'Continue to set up your organization.',
-  'copy.invite.continueAs': 'Continue as {email}',
-  'copy.invite.continue': 'Continue',
-  'copy.invite.otherTitle': 'This invitation is for someone else',
-  'copy.invite.other': 'This invitation is for {invited}. You’re signed in as {current}.',
-  'copy.invite.stayAs': 'Stay as {email}',
-  'copy.invite.used':
-    'That invitation link doesn’t work any more. Sign in with the email address it was sent to.',
-  'copy.org.kicker': 'WELCOME',
-  'copy.org.title': 'Name your organization',
-  'copy.org.sub': 'Your Whombats and your plan belong to it.',
-  'copy.org.tip': 'Use your company’s name, or your own. Your Whombat starts with it too.',
-  'copy.org.name': 'Company name',
-  'copy.org.create': 'Continue',
-  'copy.org.creating': 'Setting up…',
-  'copy.org.failed': 'That didn’t work. Try again.',
-  'copy.org.termsAgree': 'I agree to the',
-  'copy.org.termsLink': 'Whombat Subscription Terms',
-  'copy.org.termsLabel': 'I agree to the Whombat Subscription Terms',
-  'copy.org.code': 'Invite code',
-  'copy.org.codePlaceholder': 'XXXX-XXXX',
-  'copy.org.codeHint': 'The 8 characters from your invite, like 7KQ2-M4XD.',
-  'copy.org.inviteOnly': 'Whombat is invite-only for now. Enter your invite code.',
-  'copy.org.haveCode': 'I have an invite code',
-  'copy.org.noCode': 'No invite code? Join the waitlist',
-  'copy.org.codeKept': 'Your invite code {code} is kept for after you sign in.',
   'copy.org.errors.signup_code_required': 'Enter your invite code.',
   'copy.org.errors.signup_code_invalid': 'That invite code doesn’t work. Check it, or ask for a new one.',
   'copy.org.errors.terms_outdated':
@@ -343,29 +309,6 @@ export const EN_BOOT = {
   'copy.org.errors.rate_limited': 'Too many tries. Wait a while, then try again.',
   'copy.org.errors.unavailable': 'Couldn’t reach Whombat. Check your connection and try again.',
   'copy.org.errors.failed': 'That didn’t work. Try again.',
-  'copy.org.onWebTitle': 'Set up your organization on the web',
-  'copy.org.onWeb':
-    'Open {host}/signup in a browser to name your organization, accept the terms and choose a plan. Then come back here.',
-  'copy.org.openWeb': 'Open in the browser',
-  'copy.org.doneOnWeb': 'I’ve done that',
-  'copy.waitlist.kicker': 'WAITLIST',
-  'copy.waitlist.title': 'Join the waitlist',
-  'copy.waitlist.sub':
-    'Whombat is opening up step by step. Leave your details and we’ll email you an invite code when there’s room.',
-  'copy.waitlist.tip': 'Whombat is for businesses. An invite code lets you set up your organization.',
-  'copy.waitlist.email': 'Work email',
-  'copy.waitlist.company': 'Company',
-  'copy.waitlist.note': 'Anything we should know?',
-  'copy.waitlist.optional': 'Optional',
-  'copy.waitlist.join': 'Join the waitlist',
-  'copy.waitlist.joining': 'Joining…',
-  'copy.waitlist.doneTitle': 'You’re on the waitlist',
-  'copy.waitlist.done': 'We’ll email {email} when there’s room. Your invite code comes with that email.',
-  'copy.waitlist.openTitle': 'Whombat is open',
-  'copy.waitlist.open': 'There’s no waitlist right now. Sign in to set up your organization.',
-  'copy.waitlist.inviteTitle': 'Whombat is invite-only for now',
-  'copy.waitlist.invite': 'There’s no waitlist right now. If you have an invite code, sign in to use it.',
-  'copy.waitlist.start': 'Get started',
   'copy.waitlist.errors.waitlist_closed': 'The waitlist is closed right now.',
   'copy.waitlist.errors.badEmail': 'That email address doesn’t look right. Check it and try again.',
   'copy.waitlist.errors.rate_limited': 'Too many tries. Wait a while, then try again.',
@@ -538,15 +481,8 @@ export const EN_BOOT = {
   'copy.claim.errors.trial_used_device':
     'This Whombat already had a free trial. Start your subscription under Billing, on the web, to add it.',
   'copy.claim.trialUsed': 'This Whombat already had a free trial. Start your subscription today to add it.',
-  'copy.claim.startNow': 'Start subscription now',
-  'copy.claim.startingNow': 'Starting…',
-  'copy.claim.addWhombat': 'Add a Whombat',
-  'copy.claim.adding': 'Adding…',
-  'copy.claim.addNote': 'You’ll pay for {n} Whombats from now on. The difference is prorated.',
-  'copy.claim.goToBilling': 'Go to Billing',
   'copy.claim.termsAgree': 'I agree to the',
   'copy.claim.termsLink': 'Whombat Appliance Terms',
-  'copy.claim.termsLabel': 'I agree to the Whombat Appliance Terms',
   'copy.kit.kicker': 'RECOVERY KIT',
   'copy.kit.title': 'Save your recovery kit',
   'copy.kit.sub':
@@ -554,7 +490,6 @@ export const EN_BOOT = {
   'copy.kit.tip':
     'Print it or keep the file somewhere safe and offline. Anyone with the kit can let a device in.',
   'copy.kit.download': 'Download the kit',
-  'copy.kit.saveIt': 'Save it',
   'copy.kit.downloaded': 'Downloaded',
   'copy.kit.confirm': 'I’ve saved the kit',
   'copy.kit.downloadAgain': 'Download again',
@@ -661,35 +596,6 @@ export const EN_BOOT = {
     'Your subscription is still running. Cancel it under Billing first.',
   'copy.account.errors.unavailable': 'Couldn’t reach Whombat. Check your connection and try again.',
   'copy.account.errors.failed': 'That didn’t work. Try again.',
-  'copy.licence.label': 'SUBSCRIPTION',
-  'copy.licence.active': 'Active',
-  'copy.licence.trial': 'Trial',
-  'copy.licence.paymentProblem': 'Payment problem',
-  'copy.licence.notConfirmedSince': 'Not confirmed since {date}',
-  'copy.licence.notConfirmedYet': 'Not confirmed yet',
-  'copy.licence.ended': 'Ended',
-  'copy.licence.validUntil': 'Valid until {date}',
-  'copy.licence.keepWorking': 'Everything keeps working until {date}',
-  'copy.licence.pastDue':
-    'The last payment didn’t go through. Everything keeps working while it’s sorted out.',
-  'copy.licence.endedNote': 'Agents and automations are paused. You can still read and export everything.',
-  'copy.licence.usage.connectors': 'Connectors',
-  'copy.licence.usageOf': '{label} {used} of {allowed}',
-  'copy.licence.checkAgain': 'Check again',
-  'copy.licence.checking': 'Checking…',
-  'copy.licence.checked': 'Checked just now.',
-  'copy.licence.renewFailed': 'Couldn’t reach Whombat’s servers, so nothing changed. Try again in a minute.',
-  'copy.licence.tooSoon': 'You just checked. Try again in a minute.',
-  'copy.licence.failed': 'That didn’t work. Try again.',
-  'copy.licence.graceBanner':
-    'Your Whombat couldn’t confirm its subscription. Everything keeps working until {date}.',
-  'copy.licence.paymentBanner':
-    'There’s a problem with your Whombat’s subscription. Everything keeps working until {date}.',
-  'copy.licence.lapsedBanner':
-    'Your Whombat’s subscription has ended. You can still read and export everything.',
-  'copy.licence.lapsed':
-    'Your Whombat’s subscription has ended, so your agent and automations are paused. You can still read and export everything.',
-  'copy.licence.limitReached': 'Your plan’s limit is reached. Remove one or change your plan.',
   'copy.identity.kicker': 'CHECK YOUR WHOMBAT',
   'copy.identity.changedTitle': 'This Whombat’s identity has changed',
   'copy.identity.changed':
@@ -783,8 +689,6 @@ export const EN_BOOT = {
     'This browser kept an older device key that isn’t safe on this page. Forget it here and set this browser up again with a safer one. Your Whombat and your other devices stay as they are.',
   'copy.connection.weakKeyForget': 'Forget this browser',
   'copy.push.notFound': 'Couldn’t find what that notification was about. Here’s your inbox.',
-  'copy.commands.checkAgain': 'Check again',
-  'copy.commands.sendAgain': 'Send again',
   // Chat, Settings, servers and dates
   'chat.message.actionsOwn': 'Actions for your message',
   'chat.message.actions': 'Actions for {name}’s message',
@@ -3170,6 +3074,7 @@ export const EN_BOOT = {
   ...EN_VAULT,
   ...EN_ACTIONS,
   ...EN_SOFTWARE,
+  ...EN_CHAT_WORK,
 } as const satisfies MessageCatalog;
 
 /** Every key of the web app's words: the page's own and those of its parts. */

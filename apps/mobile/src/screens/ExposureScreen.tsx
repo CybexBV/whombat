@@ -9,7 +9,7 @@ import { exposureAskSubject, exposureText, type StatusLevel } from '@whombat/cli
 import { useExposure, useExposureMeant, useStartChat } from '@whombat/client/react';
 import type { ExposureOpening, ExposureSource, ExposureSourceState } from '@whombat/core';
 import { useMemo, useState } from 'react';
-import { Linking, RefreshControl, ScrollView, View } from 'react-native';
+import { Linking, ScrollView, View } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { startedChatRoute } from '../data/chatRoom';
 import { quietNote } from '../data/quiet';
@@ -24,10 +24,11 @@ import { useTheme } from '../theme/theme';
 import { ToneBadge } from '../ui/assistant';
 import { BackBar, Screen } from '../ui/headers';
 import { ExternalLink, Globe } from '../ui/icons';
-import { Button, ErrorState, QuietText, Section, SkeletonRows } from '../ui/primitives';
+import { Button, ErrorState, QuietText, Section, SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { StatusMark } from '../ui/statusMark';
 import { Touchable } from '../ui/Touchable';
+import { showFailure, showNotThrough } from './feedback';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Internet'>;
 
@@ -49,7 +50,10 @@ export function ExposureScreen({ navigation, route }: Props) {
   const { supported, data, isPending, isError, refetch } = useExposure(slug);
   const meant = useExposureMeant(slug, T, (message, o) => {
     if (!message) return;
-    quietNote((text, options) => showToast(text, { ...options, locale: rawLocale }))(message, o);
+    quietNote(
+      (text, options) => showToast(text, { ...options, locale: rawLocale }),
+      (text) => showFailure(text, rawLocale),
+    )(message, o);
   });
   const start = useStartChat(slug);
   const [refreshing, setRefreshing] = useState(false);
@@ -59,12 +63,12 @@ export function ExposureScreen({ navigation, route }: Props) {
     start
       .mutateAsync({ text: o.ask, subject: exposureAskSubject(o) })
       .then((result) => {
-        if (result.status !== 'ok') return showToast(T.askFailed, { locale: rawLocale });
+        if (result.status !== 'ok') return showNotThrough(result, T.askFailed, rawLocale);
         const to = startedChatRoute(result.data, T.title);
         if (to.name === 'Thread') navigation.navigate('Thread', to.params);
         else navigation.navigate('Chat', to.params);
       })
-      .catch(() => showToast(T.askFailed, { locale: rawLocale }));
+      .catch(() => showFailure(T.askFailed, rawLocale));
   };
 
   return (
@@ -76,7 +80,7 @@ export function ExposureScreen({ navigation, route }: Props) {
       <ScrollView
         contentContainerStyle={{ paddingBottom: bottomRoom + 16 }}
         refreshControl={
-          <RefreshControl
+          <ThemedRefreshControl
             refreshing={refreshing}
             onRefresh={() => {
               setRefreshing(true);

@@ -21,6 +21,7 @@ import { ActivityIndicator, ScrollView, View } from 'react-native';
 import { useAllSnapshots, useAllWhombats } from '../all/host';
 import { type SheetRow, sheetView } from '../all/model';
 import { useBurrowAgent, useBurrowBase, useBurrowName } from '../data/BurrowProvider';
+import { leaveChecked } from '../data/leaveUnsent';
 import { needsYouTabBadge } from '../data/needsYou';
 import { useIsOwner } from '../data/role';
 import { AddBoxChoice } from '../homeBoxApp/AddBoxChoice';
@@ -149,12 +150,16 @@ function SheetBody({ visible, onClose }: { visible: boolean; onClose: () => void
     onClose();
     then();
   };
+  // Leaving this Whombat: messages it hasn't sent yet are asked about first, with the sheet still up (they'd be lost).
+  const leave = (then: () => void) => leaveChecked(() => go(then));
   // A Whombat of its own: All Whombats closes, and another Whombat opens in place of this one.
-  const pick = (r: SheetRow) =>
-    go(() => {
+  const pick = (r: SheetRow) => {
+    if (r.device === current) return go(() => all?.leave());
+    leave(() => {
       all?.leave();
-      if (r.device !== current) whombats.open(r.appliance);
+      whombats.open(r.appliance);
     });
+  };
   const row = sheetRow(theme);
   return (
     <Sheet
@@ -220,9 +225,9 @@ function SheetBody({ visible, onClose }: { visible: boolean; onClose: () => void
           </>
         )}
         <HomeBoxSwitchRows rows={homes.rows} onOpen={homes.openHome} />
-        <AddBoxChoice open={visible} onWhombat={() => go(whombats.claim)} onHome={homes.addHome} />
+        <AddBoxChoice open={visible} onWhombat={() => leave(whombats.claim)} onHome={homes.addHome} />
         <Touchable
-          onPress={() => go(() => managed.switchAppliance())}
+          onPress={() => leave(() => managed.switchAppliance())}
           feedback="wash"
           accessibilityRole="button"
           style={actionRow(theme)}
