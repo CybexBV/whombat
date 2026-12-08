@@ -2,7 +2,7 @@
  * Synchronizes T3 Code's own council from T3 Code (docs/decisions/council.md): T3 Code's council skill is the single
  * source of truth for who sits on the council. Whombat reads it directly from `orchestrator_capabilities` when a T3
  * Code version exposes it, and otherwise asks T3 Code through one reused, read-only scratch thread on a fast model
- * (`approval-required`, `freshContext: true`, settled immediately after each read). The result is cached per
+ * (`full-access`, `freshContext: true`, settled immediately after each read). The result is cached per
  * connection and refreshed on startup, hourly by housekeeping, on stale settings reads, and at most once per council
  * when a T3 Code council observes a reviewer outside the cache.
  */
@@ -88,10 +88,9 @@ export interface SyncedT3Council {
 
 /** What the read-only scratch thread is asked to do: read the council skill and return JSON only. */
 export const COUNCIL_SYNC_BRIEF = [
-  'Read your `council` skill (`SKILL.md` from your available skills, or `~/.agents/skills/council/SKILL.md`, `~/.claude/skills/council/SKILL.md`, or `~/.codex/skills/council/SKILL.md` if present).',
-  'Use your file-reading tool or skill loader; do not run shell commands.',
-  'Change nothing: do not edit, create, or delete files, and do not delegate or start a council.',
-  'Then answer with ONLY a JSON object, nothing before or after it, like this:',
+  'Only read your `council` skill (`SKILL.md` from your available skills, or `~/.agents/skills/council/SKILL.md`, `~/.claude/skills/council/SKILL.md`, or `~/.codex/skills/council/SKILL.md` if present) and return the structured JSON answer.',
+  'Never edit, create, or delete files, never run anything that changes state, and never delegate or start a council.',
+  'Answer with ONLY a JSON object, nothing before or after it, like this:',
   '{"seats":[{"provider":"claudeAgent","model":"claude-opus-5-5","effort":"xhigh"},{"provider":"antigravity","model":"gemini-4-neon","effort":"xhigh"}],"rounds":4,"target":null}',
   'Rules:',
   '- Read the actual council skill file; never guess from memory.',
@@ -598,8 +597,8 @@ async function readSkillFromT3(
       scratch: true,
       title: COUNCIL_SYNC_TITLE,
       message: COUNCIL_SYNC_BRIEF,
-      // Narrowest mode that permits reading the skill while blocking edits or shell commands as pending approvals.
-      runtimeMode: 'approval-required',
+      // Nobody is there to approve tool calls: run full-access and keep it read-only through the prompt.
+      runtimeMode: 'full-access',
       ...(seat ? { modelSelection: seat } : {}),
     });
     const launchedRec = rec(launched.body);

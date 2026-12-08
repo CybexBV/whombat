@@ -295,7 +295,7 @@ Setup and operation: `docs/github.md`.
   T3 Code's own council, unless the person names members for one council (or Software development picks seats): its lead
   sits the members T3 Code's council skill names, and Whombat keeps those seats in sync from T3 Code automatically
   (`council/sync.ts`: directly from `orchestrator_capabilities.council` when present, else via one reused read-only
-  scratch thread at `approval-required` with `outputSchema` on a fast low-effort model, found by title across restarts
+  scratch thread at `full-access` with `outputSchema` on a fast low-effort model, found by title across restarts
   and settled after each read; refreshed on startup, hourly by housekeeping, on stale settings reads, and at most once
   per council when a T3 Code council observes different reviewers). Both `councils.setup` and `software.get` read
   T3 Code's council through `resolveT3Council` (`council/setups.ts`), and `council_start` seats those synced members
