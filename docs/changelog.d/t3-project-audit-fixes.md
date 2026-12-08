@@ -1,4 +1,0 @@
-- When you mark a VAT return as filed, you now tick which earlier small VAT corrections went into that return, and Whombat no longer counts a correction found after the filing date or a half-imported bank statement as covered.
-- Finance’s Keep aside for tax now stays accurate when you mix monthly and quarterly VAT periods, or when a payroll PDF says a different currency or sign.
-- Turning on remote help with an older hosted passkey now always asks for passkey verification, and removing a household member also cancels their unused invites right away.
-- Server and service alerts no longer repeat across restarts or miss failing checks, and Microsoft mail, calendar and OneDrive connections keep working cleanly through pages and drafts.
