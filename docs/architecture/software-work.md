@@ -169,6 +169,18 @@ lead posts a quiet kickoff line; the plan card's step label shows the stage and 
 whenever a stage commit, review or landing transition finishes, and what a lead says it built is kept for the word when
 its step lands (`leadSaid`).
 
+While a project runs or is paused, its thread ends with one live card in the T3 Code card's look and place
+(`projects/card.ts`, web `ProjectCard.tsx`, phone `ui/projectCard.tsx`). It is listed beside the conversation's
+hand-overs as `projects` (`ProjectWork` in `@whombat/core`, at most five per conversation) on `conversations.handoffs`
+and the `conversation.handoffs` frame, so an app that doesn't know it never sees it. The card shows the step at work (or
+the one an ask waits on, or the last one it reached), the plan card's own label for it (`stepsFromRecord`), why it is
+paused, the builder's or reviewer's last `activity` with how long ago, and the T3 Code thread at work (the newest live
+launch with a thread, else the newest lead) with its title, page and AI. It has no controls: the person steers a project
+through the assistant. At the end of each pass `publishProjectCards` sends a conversation's list again only when one of
+its cards changed from what it sent last, and once more when a project ended or projects were switched off, so the card
+drops off. A member's frame leaves out the activity and the page, as for a hand-over. The thread's head and the phone's
+thread row say “Project · step n of N · label” (`threadWorkLine`).
+
 A lead's brief carries a picture link on the box's direct listener (`projects/upload.ts`,
 `/project-shots/<request id>/<key>`, the key Whombat's signature of the launch's request id). The lead sends a
 screenshot of each screen before and after it changes it and a design's mockups; Whombat keeps them (`project_shots`,
