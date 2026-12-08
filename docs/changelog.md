@@ -5,6 +5,10 @@ them once they have been tried on Beta.
 
 ## 8 December 2026
 
+- Emergency recovery now verifies backup disks and older checkpoints from a previous Whombat, checks that export disks use a Linux filesystem while still verifying recovery kits on Windows or Mac USB sticks, and keeps temporary secrets off the export disk.
+- System updates, automatic rollbacks and scheduled backups handle slow disks, full partitions and missed reboots reliably without leaking connections or stalling.
+- AI turns running on Digger no longer lose newer session entries if a Beta Whombat rolls back, and interrupted or overlapping agent tasks clean up their network openings cleanly.
+- Server monitoring no longer mixes metric history if a write fails, and reads server relationships without slowing down live reports.
 - When you mark a VAT return as filed, you now tick which earlier small VAT corrections went into that return, and Whombat no longer counts a correction found after the filing date or a half-imported bank statement as covered.
 - Finance’s Keep aside for tax now stays accurate when you mix monthly and quarterly VAT periods, or when a payroll PDF says a different currency or sign.
 - Turning on remote help with an older hosted passkey now always asks for passkey verification, and removing a household member also cancels their unused invites right away.
