@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 8 December 2026
 
+- Whombat Home: an Automations tab shows each automation as a plain sentence with its switch, when it last ran and
+  why, and Edit with Dusty, and the switch-over page shows what Home Assistant still runs. Rooms and wall screens get
+  scene buttons.
 - Emergency recovery now verifies backup disks and older checkpoints from a previous Whombat, checks that export disks use a Linux filesystem while still verifying recovery kits on Windows or Mac USB sticks, and keeps temporary secrets off the export disk.
 - System updates, automatic rollbacks and scheduled backups handle slow disks, full partitions and missed reboots reliably without leaking connections or stalling.
 - AI turns running on Digger no longer lose newer session entries if a Beta Whombat rolls back, and interrupted or overlapping agent tasks clean up their network openings cleanly.
