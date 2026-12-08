@@ -41,7 +41,7 @@ import { insertConnection } from '../test/connections';
 import { useTestServer } from '../test/harness';
 import { sessionFor } from '../test/tokens';
 import { useVaultNetForTests } from '../vault/net';
-import { askThingAction, runThingAction, thingActionTargets } from './actions';
+import { askThingAction, runThingAction } from './actions';
 import { imageRef } from './images';
 import { actAs } from './kinds/act';
 import { pageButton } from './kinds/buttons';
@@ -407,7 +407,7 @@ describe('a button signs only as the connection it was checked on', () => {
 
   it('runs the assistant’s approved change only where the connection went when it asked', async () => {
     const input = { params: { burrow: 'burrow-hq', thing: thingId('connection', shared) }, body: {} };
-    const targets = await thingActionTargets(t.services, t.burrowId, 'things.action', input);
+    const targets = (await askThingAction(t.services, t.burrowId, 'things.action', input)).targets;
     const [row] = await t.services.db
       .select()
       .from(catalogConnections)
@@ -416,11 +416,13 @@ describe('a button signs only as the connection it was checked on', () => {
     expect(targets).toEqual({ [shared]: callTarget(row) });
     // A session's still-encoded thing id names the same; any other op signs as no connection.
     expect(
-      await thingActionTargets(t.services, t.burrowId, 'things.action', {
-        params: { thing: encodeURIComponent(thingId('connection', shared)) },
-      }),
+      (
+        await askThingAction(t.services, t.burrowId, 'things.action', {
+          params: { thing: encodeURIComponent(thingId('connection', shared)) },
+        })
+      ).targets,
     ).toEqual(targets);
-    expect(await thingActionTargets(t.services, t.burrowId, 'profile.update', input)).toEqual({});
+    expect((await askThingAction(t.services, t.burrowId, 'profile.update', input)).targets).toEqual({});
 
     // The connection is signed in again while the card waits: the yes runs nothing.
     let ran = 0;
@@ -623,7 +625,7 @@ describe('the assistant’s page action, bound from its card to its run', () => 
     const [account] = await t.services.db.select().from(accounts).where(eq(accounts.id, maraAccount));
     if (!account) throw new Error('no account');
     const run = () => dispatcher.runForAssistant(account, IDS.dusty, 'things.action', input('signed'));
-    const targets = await thingActionTargets(t.services, t.burrowId, 'things.action', input('signed'));
+    const targets = (await askThingAction(t.services, t.burrowId, 'things.action', input('signed'))).targets;
     const sent = served.get('/act') ?? 0;
 
     // The token is replaced while the action runs, between its check and its request: nothing is sent.
@@ -722,7 +724,7 @@ describe('a declared setting (service-settings.md SST-03, SST-04)', () => {
     const [person] = await t.services.db.select().from(principals).where(eq(principals.id, IDS.mara));
     if (!person) throw new Error('no Mara');
     // The assistant's page action runs bound to where its yes went (`runBound` does it on the real path).
-    const targets = await thingActionTargets(t.services, t.burrowId, 'things.action', {
+    const { targets } = await askThingAction(t.services, t.burrowId, 'things.action', {
       params: { thing: thingId('connection', shared) },
     });
     const { value: out } = await signingOnlyAs(targets, () =>

@@ -121,7 +121,11 @@ export interface Watched {
  * The reports of a connection the poller watches for the customer's answers (TA-31), newest first. All of them: the
  * poll reads a few pages, and the ones deeper down a few at a time in turn, so none is left out however many there are.
  */
-export async function watchedReports(db: Db, connectionId: string): Promise<Watched[]> {
+export async function watchedReports(
+  db: Db,
+  connectionId: string,
+  now: Date = new Date(),
+): Promise<Watched[]> {
   const rows = await db
     .select()
     .from(trackerItems)
@@ -131,11 +135,18 @@ export async function watchedReports(db: Db, connectionId: string): Promise<Watc
         or(
           isNull(trackerItems.seenStatus),
           notInArray(trackerItems.seenStatus, UNWATCHED_STATUSES),
-          gt(trackerItems.seenUpdatedAt, new Date(Date.now() - FINAL_WATCH_MS)),
+          gt(trackerItems.seenUpdatedAt, new Date(now.getTime() - FINAL_WATCH_MS)),
         ),
-        sql`exists (select 1 from automation_runs ar where ar.burrow_id = ${trackerItems.burrowId}
-          and ar.test = false
-          and ar.item_key = 'tracker:' || ${trackerItems.connectionId} || '#' || ${trackerItems.number}::text)`,
+        sql`exists (
+          select 1
+          from automations a
+          join automation_runs ar on ar.automation_id = a.id
+          where a.burrow_id = ${trackerItems.burrowId}
+            and ar.burrow_id = ${trackerItems.burrowId}
+            and ar.item_key is not null
+            and ar.item_key = 'tracker:' || ${trackerItems.connectionId} || '#' || ${trackerItems.number}::text
+            and ar.test = false
+        )`,
       ),
     )
     .orderBy(desc(trackerItems.number));

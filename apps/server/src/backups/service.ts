@@ -122,7 +122,6 @@ export class BackupService {
       event: { type: 'backups.changed', kind, id },
       eventId: null,
       at: iso(this.services.clock()),
-      outboxId: null,
     });
   }
 

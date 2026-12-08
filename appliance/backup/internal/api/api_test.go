@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/CybexBV/whombat/appliance/backup/internal/state"
 )
@@ -100,5 +101,38 @@ func TestPeekRoutesAccess(t *testing.T) {
 		if code, _ := call(t, other, r[0], r[1], `{"checkpointId":"ck-1"}`); code != 403 {
 			t.Fatalf("%s %s from another uid: %d", r[0], r[1], code)
 		}
+	}
+}
+
+func TestServerClosesIdleKeepAliveConnections(t *testing.T) {
+	c := &state.Config{ApplianceID: "apl-idle", Persist: t.TempDir(), RuntimeUID: os.Getuid(), ManagerUID: -1, BackupUID: -1}
+	c.Defaults()
+	sock := filepath.Join(t.TempDir(), "api.sock")
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{Cfg: c, RuntimeUID: os.Getuid(), ManagerUID: -1, IdleTimeout: 50 * time.Millisecond}
+	go func() { _ = s.Serve(l) }()
+	t.Cleanup(func() { _ = s.Close() })
+
+	conn, err := net.Dial("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := conn.Write([]byte("GET /v1/status HTTP/1.1\r\nHost: backup\r\n\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 4096)
+	_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+	if _, err := conn.Read(buf); err != nil {
+		t.Fatalf("first response: %v", err)
+	}
+	// After IdleTimeout passes, the server closes the idle keep-alive connection.
+	_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+	n, err := conn.Read(buf)
+	if err != io.EOF || n != 0 {
+		t.Fatalf("expected EOF on idle connection, got n=%d err=%v", n, err)
 	}
 }

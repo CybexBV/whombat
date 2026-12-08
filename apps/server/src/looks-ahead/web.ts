@@ -20,6 +20,7 @@ import http from 'node:http';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Duplex } from 'node:stream';
 import { htmlToText } from '../connectors/mime';
 import { isPublicAddress, outboundErrorOf, outboundRequest } from '../lib/outbound';
 import type { Services } from '../services';
@@ -285,7 +286,14 @@ async function startPublicProxy(): Promise<{ port: number; close: () => Promise<
     res.writeHead(403);
     res.end('HTTPS only');
   });
+  // Every tunnel's two ends, so closing the proxy ends the tunnels a finished Chromium left open.
+  const sockets = new Set<Duplex>();
+  const track = (socket: Duplex) => {
+    sockets.add(socket);
+    socket.once('close', () => sockets.delete(socket));
+  };
   server.on('connect', (req, clientSocket, head) => {
+    track(clientSocket);
     const target = req.url ?? '';
     const sep = target.lastIndexOf(':');
     const host = sep > 0 ? target.slice(0, sep) : target;
@@ -296,6 +304,8 @@ async function startPublicProxy(): Promise<{ port: number; close: () => Promise<
       return;
     }
     void resolvePublic(host).then((ip) => {
+      // Chromium may have hung up while the name was looked up: nothing to connect for.
+      if (clientSocket.destroyed) return;
       if (!ip) {
         clientSocket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
         clientSocket.destroy();
@@ -307,9 +317,13 @@ async function startPublicProxy(): Promise<{ port: number; close: () => Promise<
         upstream.pipe(clientSocket);
         clientSocket.pipe(upstream);
       });
+      track(upstream);
       upstream.setTimeout(BROWSER_DEADLINE_MS, () => upstream.destroy());
+      // One end gone ends the other.
       upstream.on('error', () => clientSocket.destroy());
+      upstream.on('close', () => clientSocket.destroy());
       clientSocket.on('error', () => upstream.destroy());
+      clientSocket.on('close', () => upstream.destroy());
     });
   });
   await new Promise<void>((resolve, reject) => {
@@ -320,7 +334,13 @@ async function startPublicProxy(): Promise<{ port: number; close: () => Promise<
   const port = typeof addr === 'object' && addr ? addr.port : 0;
   return {
     port,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        for (const socket of sockets) socket.destroy();
+        sockets.clear();
+        server.closeAllConnections?.();
+      }),
   };
 }
 

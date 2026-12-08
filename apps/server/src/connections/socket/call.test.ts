@@ -63,6 +63,14 @@ describe('the call tool (CM-14)', () => {
     expect(() => normaliseSocketArgs(esphome, { method: 'auth/login' }, 'ESPHome · porch')).toThrow(
       /ESPHome · porch/,
     );
+    // ESPHome takes named arguments only; JSON-RPC a list or named ones.
+    expect(() => normaliseSocketArgs(esphome, { method: 'devices/logs', params: ['porch'] })).toThrow(
+      ConnectionArgumentError,
+    );
+    expect(normaliseSocketArgs(truenas, { method: 'pool.query', params: { id: 1 } })).toEqual({
+      method: 'pool.query',
+      params: { id: 1 },
+    });
   });
 
   it('runs reads at once and writes at the tool’s tier; sensitive methods ask; Look only refuses writes', () => {

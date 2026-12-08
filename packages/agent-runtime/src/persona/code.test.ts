@@ -81,7 +81,8 @@ describe('where code work goes (t3code.md)', () => {
       '"pr"',
       '"landed"',
       '"beta"',
-      'REPLIES: Go ahead | Change something',
+      'REPLIES:',
+      'Implement everything, use your suggestions',
       'council',
     ])
       expect(chat).toContain(fact);
@@ -99,7 +100,7 @@ describe('where code work goes (t3code.md)', () => {
         'Whombat wakes you',
         'what came of it when it is done',
         't3_thread_organize',
-        'REPLIES: Go ahead | Change something',
+        'Implement everything, use your suggestions',
         'asked for a council',
       ])
         expect(line).not.toContain(fact);

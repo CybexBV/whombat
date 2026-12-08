@@ -184,6 +184,97 @@ describe('the commands’ proxy', () => {
     echo.close();
   });
 
+  it('cuts a plain http answer from a production server once its opening is gone', async () => {
+    // A download that keeps streaming until it is cut.
+    const streaming = createServer((_q, s) => {
+      s.writeHead(200);
+      s.write('first chunk');
+      const timer = setInterval(() => s.write('.'), 10);
+      s.on('close', () => clearInterval(timer));
+    });
+    await new Promise<void>((r) => streaming.listen(0, '127.0.0.1', () => r()));
+    const streamPort = (streaming.address() as AddressInfo).port;
+    const production = '93.184.216.37';
+    let wall: WallPolicy = {
+      ...EMPTY_POLICY,
+      production: [production],
+      open: [{ address: production, port: 80 }],
+    };
+    const proxy = await startProxy({
+      path: join(dir, 'http-cut.sock'),
+      policy: () => wall,
+      facts: () => facts,
+      dial: () => ({ host: '127.0.0.1', port: streamPort }),
+      recheckMs: 10,
+    });
+    const ended = await new Promise<'cut' | 'ended'>((resolve, reject) => {
+      const req = request(
+        {
+          socketPath: join(dir, 'http-cut.sock'),
+          path: `http://${production}/`,
+          headers: { host: production },
+        },
+        (res) => {
+          res.once('data', () => {
+            wall = { ...wall, open: [] };
+          });
+          res.on('end', () => resolve('ended'));
+          res.on('error', () => resolve('cut'));
+          res.on('aborted', () => resolve('cut'));
+          res.on('close', () => resolve(res.complete ? 'ended' : 'cut'));
+        },
+      );
+      req.on('error', reject);
+      req.end();
+    });
+    expect(ended).toBe('cut');
+    await proxy.close();
+    streaming.closeAllConnections();
+    streaming.close();
+  });
+
+  it('gives up on a destination that doesn’t answer, for a tunnel and for plain http', async () => {
+    const proxy = await startProxy({
+      path: join(dir, 'slow.sock'),
+      policy: () => EMPTY_POLICY,
+      facts: () => facts,
+      // A documentation address nothing answers on: the connection never completes (or fails at once offline).
+      dial: () => ({ host: '203.0.113.1', port: 9 }),
+      connectTimeoutMs: 100,
+    });
+    const started = Date.now();
+    const s = connect(join(dir, 'slow.sock'));
+    const line = await new Promise<string>((resolve) => {
+      let head = '';
+      s.on('data', (c: Buffer) => {
+        head += c.toString();
+        if (head.includes('\r\n')) resolve(head.split('\r\n')[0] ?? '');
+      });
+      s.on('close', () => resolve(head));
+      s.write('CONNECT 93.184.216.34:443 HTTP/1.1\r\nHost: 93.184.216.34:443\r\n\r\n');
+    });
+    s.destroy();
+    expect(line).toMatch(/ 502 /);
+    const status = await new Promise<number>((resolve, reject) => {
+      const req = request(
+        {
+          socketPath: join(dir, 'slow.sock'),
+          path: 'http://93.184.216.34/',
+          headers: { host: '93.184.216.34' },
+        },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode ?? 0);
+        },
+      );
+      req.on('error', reject);
+      req.end();
+    });
+    expect(status).toBe(502);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    await proxy.close();
+  });
+
   it('decides names on their IPv4 addresses and refuses IPv6', async () => {
     const resolve4 = async (h: string) =>
       h === 'mixed.example' ? ['10.0.0.1', '93.184.216.34'] : ['10.0.0.1'];

@@ -56,7 +56,6 @@ export async function publishReaderUnread(
     },
     eventId: null,
     at: services.clock().toISOString(),
-    outboxId: null,
   });
 }
 

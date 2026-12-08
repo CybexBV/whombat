@@ -79,6 +79,7 @@ async function relayFcm(
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(buildFcmMessage(payload, device.token)),
+      signal: AbortSignal.timeout(10_000),
     });
     return res.ok ? 'sent' : 'failed';
   } catch (err) {
@@ -114,6 +115,7 @@ async function accessTokenFor(account: ServiceAccount): Promise<string> {
       grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
       assertion,
     }),
+    signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) throw new Error(`Google token exchange failed: ${res.status}`);
   const data = (await res.json()) as { access_token: string; expires_in: number };
@@ -143,6 +145,7 @@ export const sendFcm: PushTransport = async (config, log, device, payload) => {
       method: 'POST',
       headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' },
       body: JSON.stringify(buildFcmMessage(payload, device.token)),
+      signal: AbortSignal.timeout(10_000),
     });
     if (res.ok) {
       outcome = 'sent';

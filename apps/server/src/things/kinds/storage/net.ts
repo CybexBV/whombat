@@ -18,7 +18,8 @@ export class StatusProblem extends ReadProblem {
     readonly status: number,
     refused = false,
   ) {
-    super(message, refused);
+    // Its status is the read's too: what reads a `ReadProblem` (a page's “it answered 500”) sees it.
+    super(message, refused, status);
   }
 
   get missing(): boolean {

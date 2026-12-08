@@ -55,6 +55,8 @@ export interface FeedbackInput {
   newCount: number;
   /** How many aren't resolved or closed. */
   openCount: number;
+  /** How many were set resolved in the last 30 days, whenever they were sent. */
+  fixedCount: number;
   /** Reports of the last 30 days (for this week, last week, per day, who reports most). */
   recent: FeedbackRow[];
   now: Date;
@@ -95,10 +97,6 @@ export function feedbackView(input: FeedbackInput): FeedbackView {
   const age = (r: FeedbackRow) => now.getTime() - r.createdAt.getTime();
   const thisWeek = input.recent.filter((r) => age(r) < 7 * DAY).length;
   const lastWeek = input.recent.filter((r) => age(r) >= 7 * DAY && age(r) < 14 * DAY).length;
-  const fixed = input.recent.length
-    ? input.recent.filter((r) => r.status === 'resolved' && now.getTime() - r.updatedAt.getTime() < 30 * DAY)
-        .length
-    : 0;
 
   const live = liveList({
     id: 'new',
@@ -125,7 +123,7 @@ export function feedbackView(input: FeedbackInput): FeedbackView {
         title: 'Fixed',
         icon: 'update',
         detail: 'Last 30 days',
-        value: thousands(fixed),
+        value: thousands(input.fixedCount),
       }),
       countLine({
         id: 'sites',
@@ -198,12 +196,20 @@ export async function feedbackShown(
   services: Services,
   viewer: Pick<ConnectionViewer, 'burrowId' | 'principal'>,
 ): Promise<boolean> {
-  if (services.config.WHOMBAT_FEEDBACK === 'off' || viewer.principal.kind !== 'person') return false;
+  return (await feedbackSites(services, viewer)) > 0;
+}
+
+/** How many sites send reports to the burrow; 0 where the viewer doesn't see Website feedback. */
+async function feedbackSites(
+  services: Services,
+  viewer: Pick<ConnectionViewer, 'burrowId' | 'principal'>,
+): Promise<number> {
+  if (services.config.WHOMBAT_FEEDBACK === 'off' || viewer.principal.kind !== 'person') return 0;
   const [row] = await services.db
     .select({ n: count() })
     .from(feedbackIntegrations)
     .where(eq(feedbackIntegrations.burrowId, viewer.burrowId));
-  return (row?.n ?? 0) > 0;
+  return row?.n ?? 0;
 }
 
 /** What the page reads from the burrow's reports. */
@@ -224,7 +230,7 @@ export async function readFeedback(
     updatedAt: feedbackReports.updatedAt,
   };
   const mine = eq(feedbackReports.burrowId, burrowId);
-  const [integrations, fresh, [news], [open], recent] = await Promise.all([
+  const [integrations, fresh, [news], [open], [fixed], recent] = await Promise.all([
     db
       .select({ id: feedbackIntegrations.id, settings: feedbackIntegrations.settings })
       .from(feedbackIntegrations)
@@ -244,6 +250,17 @@ export async function readFeedback(
       .select({ n: count() })
       .from(feedbackReports)
       .where(and(mine, notInArray(feedbackReports.status, ['resolved', 'closed']))),
+    // Counted on its own: a report sent long ago and fixed this month isn't among the recent ones.
+    db
+      .select({ n: count() })
+      .from(feedbackReports)
+      .where(
+        and(
+          mine,
+          eq(feedbackReports.status, 'resolved'),
+          gte(feedbackReports.updatedAt, new Date(now.getTime() - 30 * DAY)),
+        ),
+      ),
     db
       .select(columns)
       .from(feedbackReports)
@@ -267,6 +284,7 @@ export async function readFeedback(
     fresh: fresh.map(row),
     newCount: news?.n ?? 0,
     openCount: open?.n ?? 0,
+    fixedCount: fixed?.n ?? 0,
     recent: recent.map(row),
   };
 }
@@ -276,19 +294,13 @@ export async function feedbackThing(
   services: Services,
   viewer: Pick<ConnectionViewer, 'burrowId' | 'principal'>,
 ): Promise<ThingSummary | null> {
-  if (!(await feedbackShown(services, viewer))) return null;
-  const [[sites], [news]] = await Promise.all([
-    services.db
-      .select({ n: count() })
-      .from(feedbackIntegrations)
-      .where(eq(feedbackIntegrations.burrowId, viewer.burrowId)),
-    services.db
-      .select({ n: count() })
-      .from(feedbackReports)
-      .where(and(eq(feedbackReports.burrowId, viewer.burrowId), eq(feedbackReports.status, 'new'))),
-  ]);
+  const s = await feedbackSites(services, viewer);
+  if (s === 0) return null;
+  const [news] = await services.db
+    .select({ n: count() })
+    .from(feedbackReports)
+    .where(and(eq(feedbackReports.burrowId, viewer.burrowId), eq(feedbackReports.status, 'new')));
   const n = news?.n ?? 0;
-  const s = sites?.n ?? 0;
   return {
     id: FEEDBACK_THING_ID,
     kind: 'connection',

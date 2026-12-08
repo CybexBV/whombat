@@ -5,6 +5,18 @@ them once they have been tried on Beta.
 
 ## 8 December 2026
 
+- Emergency recovery now verifies backup disks and older checkpoints from a previous Whombat, checks that export disks use a Linux filesystem while still verifying recovery kits on Windows or Mac USB sticks, and keeps temporary secrets off the export disk.
+- System updates, automatic rollbacks and scheduled backups handle slow disks, full partitions and missed reboots reliably without leaking connections or stalling.
+- AI turns running on Digger no longer lose newer session entries if a Beta Whombat rolls back, and interrupted or overlapping agent tasks clean up their network openings cleanly.
+- Server monitoring no longer mixes metric history if a write fails, and reads server relationships without slowing down live reports.
+- When you mark a VAT return as filed, you now tick which earlier small VAT corrections went into that return, and Whombat no longer counts a correction found after the filing date or a half-imported bank statement as covered.
+- Finance’s Keep aside for tax now stays accurate when you mix monthly and quarterly VAT periods, or when a payroll PDF says a different currency or sign.
+- Turning on remote help with an older hosted passkey now always asks for passkey verification, and removing a household member also cancels their unused invites right away.
+- Server and service alerts no longer repeat across restarts or miss failing checks, and Microsoft mail, calendar and OneDrive connections keep working cleanly through pages and drafts.
+- When a coding job or council stops with a plan for your go-ahead, the assistant briefly summarizes what it will change
+  and each open choice so you can pick an option right away.
+- When a coding job stops with a plan for your go-ahead, the assistant asks with concrete one-tap choices (like
+  implementing everything with its suggestions) that stay pinned above the reply box instead of disappearing.
 - An automation started by a new help desk ticket or an email now hands the ticket or the email to its agent, also when
   its instructions don’t mention it.
 - An automation that checks something often can be quiet: its runs show in your Chat only when the assistant has

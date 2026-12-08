@@ -75,7 +75,7 @@ import {
   TRIAGE_ONLY,
 } from '../looks-ahead/turn';
 import { loadPrincipalRow, type PrincipalRow } from '../read/principals';
-import { withToolActivity } from '../runtime/activity-mcp';
+import { type ActivityFence, isFinanceToolName, withToolActivity } from '../runtime/activity-mcp';
 import { askedByMember } from '../runtime/asker';
 import { type DispatchRow, dispatchCheckout } from '../runtime/context';
 import { dispatchScopeOf, runInDispatchScope } from '../runtime/dispatch-scope';
@@ -585,6 +585,7 @@ export async function callTool(
   name: string,
   args: unknown,
   verified?: DispatchRow,
+  options: { recordActivity?: boolean } = {},
 ): Promise<CallToolResult> {
   // What this call reads about its turn, once (the served check and the tool share it).
   const facts = turnFacts(
@@ -600,6 +601,7 @@ export async function callTool(
             finance: dispatches.finance,
             waitsOn: dispatches.waitsOn,
             state: dispatches.state,
+            attempts: dispatches.attempts,
             providerSessionId: dispatches.providerSessionId,
             tokenHash: dispatches.tokenHash,
             tokenExpiresAt: dispatches.tokenExpiresAt,
@@ -609,6 +611,7 @@ export async function callTool(
         if (
           !current ||
           current.tokenHash !== verified.tokenHash ||
+          current.attempts !== verified.attempts ||
           !current.tokenExpiresAt ||
           current.tokenExpiresAt <= services.clock() ||
           (current.state !== 'queued' && current.state !== 'claimed' && current.state !== 'running')
@@ -625,7 +628,21 @@ export async function callTool(
       throw err;
     }
   }
-  const result = await runToolCall(services, auth, name, args, facts);
+  const fence: ActivityFence | undefined = verified
+    ? { tokenHash: verified.tokenHash, attempt: verified.attempts }
+    : undefined;
+  const deferActivity = Boolean(options.recordActivity && isFinanceToolName(name));
+  const result =
+    options.recordActivity && !deferActivity
+      ? await withToolActivity(
+          services,
+          auth,
+          name,
+          args,
+          () => runToolCall(services, auth, name, args, facts),
+          fence,
+        )
+      : await runToolCall(services, auth, name, args, facts, deferActivity ? { fence } : undefined);
   if (!auth.dispatchId || !(await facts.financeTurnAfter())) return result;
   if (verified && !verified.finance) toolLists.get(services)?.delete(verified.id);
   return { ...result, _meta: { ...(result._meta ?? {}), [FINANCE_TURN_META]: true } };
@@ -637,6 +654,7 @@ async function runToolCall(
   name: string,
   args: unknown,
   facts: ReturnType<typeof turnFacts>,
+  activity?: { fence?: ActivityFence },
 ): Promise<CallToolResult> {
   if (!isToolName(name)) return errorResult('not_found', `There is no tool called ${name}.`);
   // A Whombat Feedback assessment calls only its four tools (feedback.md FB-21); nobody else calls the assessor's.
@@ -710,48 +728,51 @@ async function runToolCall(
     dispatch,
     onBehalfOf: await onBehalfOf(services, dispatch),
   };
-  try {
-    const handler = TOOL_HANDLERS[name] as (c: ToolContext, i: unknown) => Promise<Record<string, unknown>>;
-    // What the tool posts or queues is this dispatch's work, for its person (CT-69, `dispatch-scope.ts`).
-    const out = await runInDispatchScope(dispatchScopeOf(dispatch), async () => {
-      await beforeTool(ctx, name, parsed.data);
-      return handler(ctx, parsed.data);
-    });
-    if (services.config.NODE_ENV !== 'production') {
-      const check = def.output.safeParse(out);
-      if (!check.success) {
-        // A Finance turn's: where, not what (an issue may quote the value).
-        const issues = check.error.issues
-          .slice(0, 5)
-          .map((i) => (financeTurn ? { code: i.code, path: i.path } : i));
-        services.log.error({ tool: name, issues }, 'MCP output does not match contract');
-        return errorResult('internal', `The ${name} result does not match the contract.`);
-      }
-    }
-    // The mails a Looks ahead check read may be named as its sources.
-    if (out.status === 'ok') await aheadToolRan(services, dispatch, name, out);
-    // A post waiting for approval or blocked by a key said nothing yet.
-    if (MCP_POSTING_TOOLS.has(name) && out.status === 'ok')
-      await services.runtime.markPosted(auth.dispatchId);
-    if (name === 'browser_preview' || name === 'page_preview' || name === 'show_pages')
-      return browserResult(out);
-    // A connection tool's picture (a Mac's screen), or a mailed picture opened, beside its answer; the call's own status
-    // says how it went.
-    if (name === 'connection_call' || name === 'mail_attachment_open')
-      return withImageContent(okResult(out), out);
-    return okResult(out);
-  } catch (err) {
-    if (err instanceof ApiError) {
-      return errorResult(err.code, err.message, {
-        ...(err.extra.fields ? { fields: err.extra.fields } : {}),
-        ...(err.extra.details !== undefined ? { details: err.extra.details } : {}),
+  const execute = async (): Promise<CallToolResult> => {
+    try {
+      const handler = TOOL_HANDLERS[name] as (c: ToolContext, i: unknown) => Promise<Record<string, unknown>>;
+      // What the tool posts or queues is this dispatch's work, for its person.
+      const out = await runInDispatchScope(dispatchScopeOf(dispatch), async () => {
+        await beforeTool(ctx, name, parsed.data);
+        return handler(ctx, parsed.data);
       });
+      if (services.config.NODE_ENV !== 'production') {
+        const check = def.output.safeParse(out);
+        if (!check.success) {
+          // A Finance turn's: where, not what (an issue may quote the value).
+          const issues = check.error.issues
+            .slice(0, 5)
+            .map((i) => (financeTurn ? { code: i.code, path: i.path } : i));
+          services.log.error({ tool: name, issues }, 'MCP output does not match contract');
+          return errorResult('internal', `The ${name} result does not match the contract.`);
+        }
+      }
+      // The mails a Looks ahead check read may be named as its sources.
+      if (out.status === 'ok') await aheadToolRan(services, dispatch, name, out);
+      // A post waiting for approval or blocked by a key said nothing yet.
+      if (MCP_POSTING_TOOLS.has(name) && out.status === 'ok')
+        await services.runtime.markPosted(auth.dispatchId);
+      if (name === 'browser_preview' || name === 'page_preview' || name === 'show_pages')
+        return browserResult(out);
+      // A connection tool's picture (a Mac's screen), or a mailed picture opened, beside its answer; the call's own status
+      // says how it went.
+      if (name === 'connection_call' || name === 'mail_attachment_open')
+        return withImageContent(okResult(out), out);
+      return okResult(out);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        return errorResult(err.code, err.message, {
+          ...(err.extra.fields ? { fields: err.extra.fields } : {}),
+          ...(err.extra.details !== undefined ? { details: err.extra.details } : {}),
+        });
+      }
+      // A Vault or Finance call, and any call of a Finance turn, logs only the kind of error: nothing it touched may reach
+      // the log.
+      services.log.error(toolFailureLog(name, err, financeTurn), 'MCP tool failed');
+      return errorResult('internal', 'Something went wrong on our side.');
     }
-    // A Vault or Finance call, and any call of a Finance turn, logs only the kind of error: nothing it touched may reach
-    // the log.
-    services.log.error(toolFailureLog(name, err, financeTurn), 'MCP tool failed');
-    return errorResult('internal', 'Something went wrong on our side.');
-  }
+  };
+  return activity ? withToolActivity(services, auth, name, args, execute, activity.fence) : execute();
 }
 
 function buildServer(services: Services, auth: AgentAuthWithDispatch): Server {
@@ -773,9 +794,7 @@ function buildServer(services: Services, auth: AgentAuthWithDispatch): Server {
   }));
   // The server's own record of the call is its activity row (the runner reports only other tools).
   server.setRequestHandler(CallToolRequestSchema, async (req) =>
-    withToolActivity(services, auth, req.params.name, req.params.arguments, () =>
-      callTool(services, auth, req.params.name, req.params.arguments, auth.dispatch),
-    ),
+    callTool(services, auth, req.params.name, req.params.arguments, auth.dispatch, { recordActivity: true }),
   );
   return server;
 }

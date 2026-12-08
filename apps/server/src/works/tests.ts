@@ -679,11 +679,14 @@ export function testTools(
   now: Date,
   /** Told each step as it starts: where a test that runs out of time was. */
   onStep?: (step: string) => void,
+  /** Set once the test ran out of time: its steps stop instead of sending more requests nobody reads. */
+  signal?: AbortSignal,
 ): TestTools {
   return {
     row,
     now,
     async call(step, req) {
+      if (signal?.aborted) throw new StepFailed(step, 'broken', 'timeout');
       onStep?.(step);
       let answer: TestAnswer;
       try {

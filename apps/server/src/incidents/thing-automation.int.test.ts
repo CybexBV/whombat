@@ -374,6 +374,27 @@ it('tells when a thing down because of its server answers again', async () => {
   expect(thread.find((m) => !m.card)?.text).toContain('Sonarr is back');
 });
 
+it('takes a thing that answers again inside its open outage as up, for a new watch and a “back” one', async () => {
+  const thing = await connection('readarr', 'Readarr');
+  await lines(thing, [NOT_ANSWERING]);
+  const id = await open(thing, 'down');
+  const back = await watch(thing, 'back');
+  expect(back.watch.status).toBe('watching');
+  // It answers again while its outage is still open: a new “goes down” watch waits for the next stop.
+  w.advance(MINUTE);
+  await sign({
+    opened: [],
+    changed: [],
+    stretched: [{ id, down: false, at: w.now().toISOString() }],
+    ended: [],
+  });
+  await lines(thing, []);
+  expect((await watch(thing, 'down')).watch.status).toBe('watching');
+  await watchIncidents(w.services, w.burrowId, null);
+  const [row] = await w.services.db.select().from(thingWatches).where(eq(thingWatches.id, back.watch.id));
+  expect(row?.status).toBe('happened');
+});
+
 it('doesn’t start a delayed “goes down” automation once the thing answers again, with an error', async () => {
   const thing = await connection('jellyfin', 'Jellyfin');
   const id = await w.publish(definition([{ kind: 'thing', event: 'down', thing, forMinutes: 5 }]), {

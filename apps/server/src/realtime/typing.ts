@@ -47,7 +47,6 @@ export class TypingService {
       },
       eventId: null,
       at: now.toISOString(),
-      outboxId: null,
     });
   }
 

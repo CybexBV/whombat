@@ -67,3 +67,48 @@ func TestFailingHostRollbackBacksOff(t *testing.T) {
 	}
 	factoryRunning(t, w)
 }
+
+// A host rollback whose reboot never happened (for example ScheduleReboot failed) does not wait forever:
+// once the rollback deadline passes while still on the same boot, it clears BootID and retries via backoff.
+func TestHostRollbackRebootDeadlineRetries(t *testing.T) {
+	t.Parallel()
+	w := testworld.New(t)
+	fast(w)
+	bad := devtuf.StandardRelease("rt-31-host-bad-reboot", "26.05.5", "1.4.1-bad")
+	bad.RuntimeHealth = "bad"
+	publish(t, w, bad)
+	mustOffer(t, w, bad.ID, update.DecisionStarted)
+	w.Run(600, func(st *update.State) bool { return st.Candidate != nil && st.Candidate.Rollback != nil })
+	// Let host rollback activate the known-good boot entry, but fail ScheduleReboot so no reboot happens.
+	w.Helper.SetFail("reboot", errors.New("systemd busy"))
+	w.Run(200, func(st *update.State) bool {
+		return st.Candidate != nil && st.Candidate.Rollback != nil && st.Candidate.Rollback.BootID != ""
+	})
+	if w.Helper.RebootRequested() {
+		t.Fatal("reboot should have failed to schedule")
+	}
+	// Advance past the reboot deadline: BootID clears and rollbackStepFailed schedules a retry with backoff.
+	var retryDelay time.Duration
+	w.Engine.OnTransition = func(st update.State) {
+		if rb := st.Candidate.Rollback; rb != nil && rb.StepFailures == 1 && retryDelay == 0 {
+			retryDelay = rb.NextStepAt.Sub(w.Clock.Now())
+		}
+	}
+	w.Run(500, func(st *update.State) bool {
+		return st.Candidate != nil && st.Candidate.Rollback != nil && st.Candidate.Rollback.StepFailures >= 1
+	})
+	st := w.State()
+	if st.Candidate.Rollback.BootID != "" {
+		t.Fatalf("BootID was not cleared after deadline: %q", st.Candidate.Rollback.BootID)
+	}
+	if retryDelay <= 0 {
+		t.Fatalf("expected positive retry backoff delay, got %v", retryDelay)
+	}
+	// Allow reboot scheduling again: rollback completes back to known-good.
+	w.Helper.SetFail("reboot", nil)
+	w.Run(600, testworld.PhaseIs(update.RolledBack))
+	if got := w.State().Current.ReleaseID; got != testworld.Factory {
+		t.Fatalf("current %s, want %s", got, testworld.Factory)
+	}
+	factoryRunning(t, w)
+}

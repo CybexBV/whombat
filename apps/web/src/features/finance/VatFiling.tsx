@@ -15,7 +15,7 @@ import type {
   VatSettlementPreviewLine,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { monthOf } from '@whombat/core/finance';
+import { addDays, monthOf } from '@whombat/core/finance';
 import { AlertTriangle, ChevronDown, ChevronUp, Info, Stamp } from 'lucide-react';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
@@ -76,7 +76,7 @@ export function VatFiling({
 /** A block's own key: each bank account's gap, or the kind (one of each). */
 function blockKey(block: VatFilingBlock): string {
   if (block.kind === 'statements')
-    return `statements:${block.bankAccountId}:${block.gap}:${block.after}:${block.before}`;
+    return `statements:${block.bankAccountId}:${block.gap}:${block.after}:${block.before}:${block.incompleteImport ? 'importing' : ''}`;
   return block.kind === 'role' ? `role:${block.role}` : block.kind;
 }
 
@@ -85,6 +85,13 @@ function blockWords(block: VatFilingBlock, fmt: FinanceFormat): string {
   switch (block.kind) {
     case 'statements': {
       const account = block.bankAccountName;
+      // The block names the days around the statement whose import didn't finish; the words name its own days.
+      if (block.incompleteImport && block.after && block.before)
+        return t('fin.vf.block.incompleteImport', {
+          account,
+          from: fmt.dayShort(addDays(block.after, 1)),
+          to: fmt.dayShort(addDays(block.before, -1)),
+        });
       if (block.gap === 'between' && block.after && block.before)
         return t('fin.vf.block.between', {
           account,
@@ -167,6 +174,7 @@ function NotFiled({
               className={css.item}
               data-vat-block={b.kind}
               data-vat-block-quiet={quietBlock(b) ? '' : undefined}
+              data-vat-block-importing={b.kind === 'statements' && b.incompleteImport ? '' : undefined}
             >
               <Icon icon={AlertTriangle} size={16} />
               <span>{blockWords(b, fmt)}</span>

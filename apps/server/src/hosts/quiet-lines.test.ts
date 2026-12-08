@@ -9,6 +9,7 @@ import {
   alertQuiet,
   heldAlertQuiet,
   hintEpisode,
+  hintGuestNames,
   hintLine,
   hubBy,
   keepVerdict,
@@ -432,5 +433,13 @@ describe('what a server comes to (QN-02, QN-23, QN-S51)', () => {
     expect(
       toHostHint({ server: 's', kind: 'disk.space', entity: 'fs:/srv', id: 'disk.space:fs:/srv#2' }).id,
     ).toBe('disk.space:fs:/srv#2');
+  });
+});
+
+describe('hintGuestNames', () => {
+  it('reads the last name of a list joined with “and” as with “en”', () => {
+    expect(hintGuestNames('web, db and cache')).toEqual(['web', 'db', 'cache']);
+    expect(hintGuestNames('web and db · no backup in 30 days either')).toEqual(['web', 'db']);
+    expect(hintGuestNames('web, db en cache')).toEqual(['web', 'db', 'cache']);
   });
 });

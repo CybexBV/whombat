@@ -72,6 +72,15 @@ function runsOf<T extends Bounds>(statements: readonly T[]): Run<T>[] {
   return runs;
 }
 
+/** A statement that stops partway through its last day says `whole: false` (`facts.ts`); without it, it runs to its end. */
+const partial = (s: Bounds) => (s as Bounds & { whole?: boolean }).whole === false;
+
+/** The last day a run covers to its end: its last day, or the day before when every statement of that day stops early. */
+function wholeThrough<T extends Bounds>(run: Run<T>): FinanceDate {
+  const ending = run.items.filter((i) => i.toDate === run.toDate);
+  return ending.every(partial) ? addDays(run.toDate, -1) : run.toDate;
+}
+
 /** Whether `next` opens where `run` closed: the statement ending it last, or any of them when that can't be told. */
 function joins<T extends Bounds>(run: Run<T>, next: Run<T>): boolean {
   const ends = lastOf(run.items.filter((i) => i.toDate === run.toDate));
@@ -115,8 +124,8 @@ export function statementGaps<T extends Bounds>(
   const last = lastOf(lastRun.items.filter((i) => i.toDate === lastRun.toDate));
   // An account left at zero before the period began is taken as closed: nothing is missing from it.
   const closedBefore = last.known && last.item?.closing === 0 && lastRun.toDate < from;
-  if (lastRun.toDate < to && !closedBefore)
-    gaps.push({ kind: 'after', lastDay: lastRun.toDate, confirmable: true });
+  const through = wholeThrough(lastRun);
+  if (through < to && !closedBefore) gaps.push({ kind: 'after', lastDay: through, confirmable: true });
   return gaps;
 }
 
@@ -163,13 +172,14 @@ export function coveredThroughFromStart<T extends Bounds>(
   const lastRun = runs[runs.length - 1] as Run<T>;
   const last = lastOf(lastRun.items.filter((i) => i.toDate === lastRun.toDate));
   const closedBefore = last.known && last.item?.closing === 0 && lastRun.toDate < startDate;
-  if (closedBefore || lastRun.toDate >= horizon) {
+  const through = wholeThrough(lastRun);
+  if (closedBefore || through >= horizon) {
     return { through: horizon, blocker: null, gapDay: null };
   }
-  if (lastRun.toDate < startDate) {
-    return { through: null, blocker: 'after', gapDay: lastRun.toDate };
+  if (through < startDate) {
+    return { through: null, blocker: 'after', gapDay: through };
   }
-  return { through: lastRun.toDate, blocker: 'after', gapDay: lastRun.toDate };
+  return { through, blocker: 'after', gapDay: through };
 }
 
 /**
@@ -177,13 +187,13 @@ export function coveredThroughFromStart<T extends Bounds>(
  * the period is confirmed quiet up to that day), or null without any.
  */
 export function lastCoveredDay(
-  statements: readonly Pick<Bounds, 'toDate'>[],
+  statements: readonly (Pick<Bounds, 'toDate'> & { whole?: boolean })[],
   cap?: FinanceDate,
 ): FinanceDate | null {
-  const last = statements.reduce<FinanceDate | null>(
-    (d, s) => (d === null || s.toDate > d ? s.toDate : d),
-    null,
-  );
+  const last = statements.reduce<FinanceDate | null>((d, s) => {
+    const day = s.whole === false ? addDays(s.toDate, -1) : s.toDate;
+    return d === null || day > d ? day : d;
+  }, null);
   return last !== null && cap !== undefined && last > cap ? cap : last;
 }
 
@@ -228,4 +238,21 @@ export function linkSpans(statements: readonly Bounds[], proof: LinkProof): Boun
   if (last.item && last.known && last.item.toDate < through)
     spans.push(quietSpan(last.item.toDate, through, last.item.closing));
   return spans;
+}
+
+/**
+ * The days of `from`–`to` an account's statements still being imported hold (`facts.ts`, `unfinished`): from the first
+ * such day to the last, or null when none holds any. Its lines may not all be in, so those days are unknown and the
+ * account can't be confirmed as quiet.
+ */
+export function unfinishedIn(
+  unfinished: readonly { fromDate: string; toDate: string }[],
+  from: FinanceDate,
+  to: FinanceDate,
+): { fromDate: FinanceDate; toDate: FinanceDate } | null {
+  const inside = unfinished.filter((s) => s.fromDate <= to && s.toDate >= from);
+  if (inside.length === 0) return null;
+  const first = inside.reduce((d, s) => (s.fromDate < d ? s.fromDate : d), inside[0]?.fromDate as string);
+  const last = inside.reduce((d, s) => (s.toDate > d ? s.toDate : d), inside[0]?.toDate as string);
+  return { fromDate: first < from ? from : first, toDate: last > to ? to : last };
 }

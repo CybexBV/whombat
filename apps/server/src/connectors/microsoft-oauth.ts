@@ -8,7 +8,8 @@ const Token = z.object({
   access_token: z.string().min(1),
   expires_in: z.number().positive(),
   refresh_token: z.string().optional(),
-  scope: z.string(),
+  // A refresh may leave it out: the grant's scopes stay what they were.
+  scope: z.string().optional(),
 });
 
 export class MicrosoftOAuth implements GoogleOAuth {
@@ -39,7 +40,20 @@ export class MicrosoftOAuth implements GoogleOAuth {
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ client_id: app.clientId, client_secret: app.clientSecret, ...params }),
     });
-    const data = JSON.parse((await boundedBytes(response, 256_000)).toString('utf8'));
+    let data: { error?: unknown } & Record<string, unknown>;
+    try {
+      const parsed: unknown = JSON.parse((await boundedBytes(response, 256_000)).toString('utf8'));
+      data = parsed && typeof parsed === 'object' ? (parsed as typeof data) : {};
+    } catch {
+      // A page that isn't JSON (a proxy's, an outage's) is a failed authorization, not a crash.
+      if (response.ok)
+        throw new GoogleOAuthError(
+          'other',
+          'Microsoft answered something that isn’t a sign-in.',
+          response.status,
+        );
+      data = {};
+    }
     if (!response.ok) {
       const code =
         data.error === 'invalid_grant'
@@ -55,12 +69,19 @@ export class MicrosoftOAuth implements GoogleOAuth {
         response.status,
       );
     }
-    const token = Token.parse(data);
+    const parsed = Token.safeParse(data);
+    if (!parsed.success)
+      throw new GoogleOAuthError(
+        'other',
+        'Microsoft answered something that isn’t a sign-in.',
+        response.status,
+      );
+    const token = parsed.data;
     return {
       accessToken: token.access_token,
       refreshToken: token.refresh_token ?? null,
       expiresAt: new Date(this.now().getTime() + token.expires_in * 1000),
-      scopes: token.scope.split(' '),
+      scopes: token.scope ? token.scope.split(' ').filter(Boolean) : [],
     };
   }
   exchangeCode(input: {

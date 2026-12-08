@@ -312,7 +312,6 @@ export class UsageService {
         event: { type: 'usage.updated', usage },
         eventId: null,
         at,
-        outboxId: null,
       });
     }
   }
@@ -489,7 +488,20 @@ export class UsageService {
        where d.state in ('claimed', 'running')
          and d.gateway_provider is null
          and coalesce(d.runtime->>'provider', a.runtime->>'provider') = ${provider}
-         and d.on_behalf_of_account_id = ${accountId}`;
+         and (
+           d.on_behalf_of_account_id = ${accountId}
+           or (
+             d.on_behalf_of_account_id is null
+             and exists (
+               select 1 from principals p
+                where p.burrow_id = d.burrow_id
+                  and p.kind = 'person'
+                  and p.system is null
+                  and p.member_access is null
+                  and p.account_id = ${accountId}
+             )
+           )
+         )`;
     return (rows[0]?.n ?? 0) > 0;
   }
 }

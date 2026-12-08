@@ -208,6 +208,48 @@ function eventBody(input: CalendarEventPatch): Obj {
   return body;
 }
 
+/** Pages of a calendar read for events matching words, at most. */
+const CALENDAR_SEARCH_PAGES = 10;
+
+/** An answer's JSON object; one that isn't JSON is refused with `problem`, not a crash. */
+function jsonOf(bytes: Buffer, problem: string): Obj {
+  try {
+    return obj(JSON.parse(bytes.toString('utf8')));
+  } catch {
+    throw badRequest(problem);
+  }
+}
+
+/** A link Microsoft gave; one that isn't a link is refused with `problem`. */
+function urlOf(text: string | null, problem: string): URL {
+  try {
+    return new URL(text ?? '');
+  } catch {
+    throw badRequest(problem);
+  }
+}
+
+/** At most `limit` of an answer's first bytes, and whether it had more (the rest isn't read). */
+async function firstBytes(response: Response, limit: number): Promise<{ bytes: Buffer; more: boolean }> {
+  if (!response.body) return { bytes: Buffer.alloc(0), more: false };
+  const reader = response.body.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (size <= limit) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      parts.push(chunk.value);
+      size += chunk.value.byteLength;
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+  const all = Buffer.concat(parts);
+  return { bytes: all.subarray(0, limit), more: all.length > limit };
+}
+
 /** Delegated Graph adapter. Tokens go only to graph.microsoft.com; downloaded file redirects receive no token. */
 export class MicrosoftWorkspace implements GoogleWorkspace {
   constructor(private readonly fetchImpl: typeof fetch = (url, init) => fetch(url, init)) {}
@@ -217,6 +259,7 @@ export class MicrosoftWorkspace implements GoogleWorkspace {
     method = 'GET',
     body?: unknown,
     extraPrefer?: string,
+    extraHeaders: Record<string, string> = {},
   ): Promise<Response> {
     if (!path.startsWith('/') || path.startsWith('//')) throw badRequest('Invalid Microsoft resource path.');
     const prefer = [
@@ -231,6 +274,7 @@ export class MicrosoftWorkspace implements GoogleWorkspace {
         authorization: `Bearer ${token}`,
         'content-type': typeof body === 'string' ? 'text/plain; charset=utf-8' : 'application/json',
         prefer,
+        ...extraHeaders,
       },
       ...(body === undefined ? {} : { body: typeof body === 'string' ? body : JSON.stringify(body) }),
       redirect: 'manual',
@@ -266,7 +310,10 @@ export class MicrosoftWorkspace implements GoogleWorkspace {
       await response.body?.cancel();
       return {};
     }
-    return obj(JSON.parse((await boundedBytes(response, 15 * 1024 ** 2)).toString('utf8')));
+    return jsonOf(
+      await boundedBytes(response, 15 * 1024 ** 2),
+      'Microsoft answered something that isn’t JSON.',
+    );
   }
   /** Fully enumerate security-sensitive collections; never approve a truncated attachment list. */
   private async collection(token: string, path: string, cap: number): Promise<Obj[]> {
@@ -409,7 +456,8 @@ export class MicrosoftWorkspace implements GoogleWorkspace {
         to: addresses(m.toRecipients).map((a) => a.slice(0, 500)),
         subject: str(m.subject).slice(0, 1000),
         snippet: str(m.bodyPreview).slice(0, 500),
-        date: Number.isFinite(receivedMs) ? new Date(receivedMs).toISOString() : new Date().toISOString(),
+        // No date is said as none: a made-up “now” would date the message wrongly.
+        date: Number.isFinite(receivedMs) ? new Date(receivedMs).toISOString() : null,
         hasAttachments,
         attachments,
       });
@@ -666,9 +714,14 @@ export class MicrosoftWorkspace implements GoogleWorkspace {
     };
   }
   async mailSendDraft(token: string, draftId: string) {
-    const draft = await this.mailGetDraft(token, draftId);
+    // Only whether it is still a draft and its thread: its attachments aren't downloaded just to send it.
+    const draft = await this.call(
+      token,
+      `/me/messages/${id(draftId)}?${query({ $select: 'isDraft,conversationId' })}`,
+    );
+    if (!draft.isDraft) throw badRequest('This message is no longer a draft. Check Sent before retrying.');
     await this.call(token, `/me/messages/${id(draftId)}/send`, 'POST');
-    return { messageId: draftId, threadId: draft.threadId ?? draftId };
+    return { messageId: draftId, threadId: str(draft.conversationId) || draftId };
   }
   async mailDeleteDraft(token: string, draftId: string) {
     await this.call(token, `/me/messages/${id(draftId)}`, 'DELETE');
@@ -702,17 +755,20 @@ export class MicrosoftWorkspace implements GoogleWorkspace {
   async calendarEvents(token: string, input: Parameters<GoogleWorkspace['calendarEvents']>[1]) {
     const start = input.from ?? new Date().toISOString();
     const end = input.to ?? new Date(Date.parse(start) + 31 * 86_400_000).toISOString();
-    const values = arr(
-      (
-        await this.call(
-          token,
-          `${this.calendar(input.calendarId)}/calendarView?${query({ startDateTime: start, endDateTime: end, $top: String(input.limit), $orderby: 'start/dateTime' })}`,
-        )
-      ).value,
-    );
-    return values
-      .filter((e) => !input.query || str(e.subject).toLowerCase().includes(input.query.toLowerCase()))
-      .map((e) => event(e, input.calendarId));
+    const words = input.query?.toLowerCase() ?? '';
+    const matches = (e: Obj) => !words || str(e.subject).toLowerCase().includes(words);
+    let path: string | null =
+      `${this.calendar(input.calendarId)}/calendarView?${query({ startDateTime: start, endDateTime: end, $top: String(input.limit), $orderby: 'start/dateTime' })}`;
+    const found: Obj[] = [];
+    // Graph can't search a calendar view: with words, later pages are read until enough events match them.
+    for (let page = 0; path && page < (words ? CALENDAR_SEARCH_PAGES : 1); page++) {
+      const result = await this.call(token, path);
+      found.push(...arr(result.value).filter(matches));
+      if (found.length >= input.limit) break;
+      const next = result['@odata.nextLink'];
+      path = typeof next === 'string' && next.startsWith(`${GRAPH}/`) ? next.slice(GRAPH.length) : null;
+    }
+    return found.slice(0, input.limit).map((e) => event(e, input.calendarId));
   }
   async calendarList(token: string) {
     const values = arr((await this.call(token, `/me/calendars?${query({ $top: '100' })}`)).value);
@@ -780,12 +836,25 @@ export class MicrosoftWorkspace implements GoogleWorkspace {
   async filesGet(token: string, fileId: string) {
     return file(await this.call(token, `/me/drive/items/${id(fileId)}`));
   }
-  async filesDownload(token: string, fileId: string) {
-    const metadata = await this.filesGet(token, fileId);
-    if (metadata.kind === 'folder') throw badRequest('Choose a file, not a folder.');
-    let response = await this.request(token, `/me/drive/items/${id(fileId)}/content`);
+  /**
+   * A file's bytes: Graph's `/content`, following its redirect to a signed download (which gets no token). `range`
+   * asks only for its first bytes.
+   */
+  private async content(token: string, fileId: string, range?: string): Promise<Response> {
+    const ranged: Record<string, string> = range ? { range } : {};
+    let response = await this.request(
+      token,
+      `/me/drive/items/${id(fileId)}/content`,
+      'GET',
+      undefined,
+      undefined,
+      ranged,
+    );
     if (response.status === 302) {
-      const target = new URL(response.headers.get('location') ?? '');
+      const target = urlOf(
+        response.headers.get('location'),
+        'Microsoft returned an unexpected download host.',
+      );
       await response.body?.cancel();
       if (
         target.protocol !== 'https:' ||
@@ -796,12 +865,22 @@ export class MicrosoftWorkspace implements GoogleWorkspace {
         )
       )
         throw badRequest('Microsoft returned an unexpected download host.');
-      response = await this.fetchImpl(target, { redirect: 'error', signal: AbortSignal.timeout(30_000) });
+      response = await this.fetchImpl(target, {
+        ...(range ? { headers: ranged } : {}),
+        redirect: 'error',
+        signal: AbortSignal.timeout(30_000),
+      });
       if (!response.ok) {
         await response.body?.cancel();
         throw badRequest(`Microsoft file download failed (HTTP ${response.status}).`);
       }
     }
+    return response;
+  }
+  async filesDownload(token: string, fileId: string) {
+    const metadata = await this.filesGet(token, fileId);
+    if (metadata.kind === 'folder') throw badRequest('Choose a file, not a folder.');
+    const response = await this.content(token, fileId);
     return {
       name: metadata.name,
       mimeType: metadata.mimeType,
@@ -812,13 +891,21 @@ export class MicrosoftWorkspace implements GoogleWorkspace {
     const metadata = await this.filesGet(token, fileId);
     if (!metadata.mimeType.startsWith('text/'))
       return { file: metadata, format: 'none' as const, content: null, truncated: false };
-    const binary = await this.filesDownload(token, fileId);
-    const text = Buffer.from(binary.contentBase64, 'base64').toString('utf8');
+    if (metadata.kind === 'folder') throw badRequest('Choose a file, not a folder.');
+    // Only as many bytes as the text shown can take (a character is at most four), whatever the file's size.
+    const limit = FILE_CONTENT_CAP * 4;
+    const { bytes, more } = await firstBytes(
+      await this.content(token, fileId, `bytes=0-${limit - 1}`),
+      limit,
+    );
+    // A character cut at the end is left out rather than shown broken.
+    const text = new TextDecoder('utf-8').decode(bytes, { stream: true });
     return {
       file: metadata,
       format: 'text' as const,
       content: text.slice(0, FILE_CONTENT_CAP),
-      truncated: text.length > FILE_CONTENT_CAP,
+      // A server that kept to the range sends no more: the file's size says there was.
+      truncated: text.length > FILE_CONTENT_CAP || more || (metadata.size ?? 0) > limit,
     };
   }
   async filesCreate(token: string, input: Parameters<GoogleWorkspace['filesCreate']>[1]) {
@@ -859,7 +946,10 @@ export class MicrosoftWorkspace implements GoogleWorkspace {
         throw badRequest(
           'Microsoft accepted the copy without a status link. Check OneDrive before retrying.',
         );
-      const monitor = new URL(location);
+      const monitor = urlOf(
+        location,
+        'Microsoft accepted the copy with an unexpected status host. Check OneDrive before retrying.',
+      );
       const graph = location.startsWith(`${GRAPH}/`);
       if (
         monitor.protocol !== 'https:' ||
@@ -892,7 +982,9 @@ export class MicrosoftWorkspace implements GoogleWorkspace {
           throw badRequest('Microsoft copy status is unavailable. Check its destination before retrying.');
         }
         const bytes = await boundedBytes(poll, 64 * 1024);
-        const result = bytes.length ? obj(JSON.parse(bytes.toString('utf8'))) : {};
+        const result = bytes.length
+          ? jsonOf(bytes, 'Microsoft copy status is unavailable. Check its destination before retrying.')
+          : {};
         if (result.status === 'completed' && result.resourceId)
           return this.filesGet(token, str(result.resourceId));
         if (result.status === 'failed') throw badRequest('Microsoft could not copy this file.');

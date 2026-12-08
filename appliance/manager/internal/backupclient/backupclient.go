@@ -40,10 +40,15 @@ func (e *Error) Error() string {
 }
 
 func (c Client) http(timeout time.Duration) *http.Client {
-	return &http.Client{Timeout: timeout, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		var d net.Dialer
-		return d.DialContext(ctx, "unix", c.Socket)
-	}}}
+	// Disable keep-alives on the per-request transport so each call closes its Unix socket
+	// and does not leave idle connections or transport goroutines behind.
+	return &http.Client{Timeout: timeout, Transport: &http.Transport{
+		DisableKeepAlives: true,
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "unix", c.Socket)
+		},
+	}}
 }
 
 func (c Client) do(ctx context.Context, method, path string, body any, timeout time.Duration) ([]byte, error) {

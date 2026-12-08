@@ -6,7 +6,7 @@
  * the others. An opening that closed and opens again within 30 days isn't new: switching a host off and on again says
  * nothing. Only fingerprints and times are kept (`exposure_openings`).
  */
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { exposureOpenings } from '../db/schema/index';
 import type { Services } from '../services';
@@ -25,6 +25,8 @@ const isMark = (id: string) => id.startsWith(FIRST_LIST);
 export const FORGET_AFTER_MS = 30 * 86_400_000;
 /** How stale `last_seen` may get before a pass writes it again (fewer writes for what stays open). */
 const SEEN_EVERY_MS = 60 * 60_000;
+/** Rows per insert: a big proxy's first list is a few statements, not one per opening. */
+const WRITE_BATCH = 500;
 
 export interface KeptRow {
   openingId: string;
@@ -153,13 +155,15 @@ export async function recordOpenings(
   return services.pipeline.transactAccount(async (tx) => {
     const stored = (await keptRows(tx, [connectionId])).get(connectionId) ?? [];
     const step = baselineStep(stored, current, parts, complete, now);
-    for (const row of step.write)
+    // One row per opening (an insert can't update the same row twice), written a batch at a time.
+    const rows = [...new Map(step.write.map((row) => [row.openingId, row])).values()];
+    for (let i = 0; i < rows.length; i += WRITE_BATCH)
       await tx
         .insert(exposureOpenings)
-        .values({ connectionId, ...row })
+        .values(rows.slice(i, i + WRITE_BATCH).map((row) => ({ connectionId, ...row })))
         .onConflictDoUpdate({
           target: [exposureOpenings.connectionId, exposureOpenings.openingId],
-          set: { lastSeen: row.lastSeen },
+          set: { lastSeen: sql`excluded.last_seen` },
         });
     if (step.forget.length)
       await tx

@@ -680,7 +680,6 @@ export function createWaitingReminderRefresher(): (services: Services) => Promis
           event: { type: 'home.changed', parts: ['needsYou'] },
           eventId: null,
           at: now.toISOString(),
-          outboxId: null,
         });
       }
       if (screensChanged.length > 0) {
@@ -693,7 +692,6 @@ export function createWaitingReminderRefresher(): (services: Services) => Promis
           },
           eventId: null,
           at: now.toISOString(),
-          outboxId: null,
         });
       }
       if (linksChanged)
@@ -702,7 +700,6 @@ export function createWaitingReminderRefresher(): (services: Services) => Promis
           event: { type: 'finance.changed', administrationId: null, areas: ['bank'] },
           eventId: null,
           at: now.toISOString(),
-          outboxId: null,
         });
     }
   };

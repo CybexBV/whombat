@@ -112,10 +112,19 @@ function newestFirst<R extends RunLike>(runs: readonly R[]): R[] {
   return [...runs].sort((a, b) => b.at.getTime() - a.at.getTime());
 }
 
-/** The last two runs both failed: the test fails now. */
-export function failing(runs: readonly RunLike[]): boolean {
+/** Whether `run` is recent enough at `now` to count towards what the test says now. */
+function recent(run: RunLike, now: Date): boolean {
+  return now.getTime() - run.at.getTime() <= FRESH_MS;
+}
+
+/**
+ * The last two runs both failed, and both are recent: the test fails now. A failure from long ago followed by one new
+ * blip is still a single blip (`now` defaults to the newest run's time).
+ */
+export function failing(runs: readonly RunLike[], now?: Date): boolean {
   const [a, b] = newestFirst(runs);
-  return !!a && !!b && !serviceTestPassed(a.outcome) && !serviceTestPassed(b.outcome);
+  if (!a || !b || serviceTestPassed(a.outcome) || serviceTestPassed(b.outcome)) return false;
+  return recent(b, now ?? a.at);
 }
 
 /**
@@ -128,7 +137,10 @@ export function due(runs: readonly RunLike[], now: Date, changedAt: Date | null 
   if (!last) return true;
   const age = now.getTime() - last.at.getTime();
   if (age >= EVERY_MS) return true;
-  const firstFailure = !serviceTestPassed(last.outcome) && (!before || serviceTestPassed(before.outcome));
+  // A failure long before this one doesn't confirm it: this is still a first failure, run again to confirm.
+  const firstFailure =
+    !serviceTestPassed(last.outcome) &&
+    (!before || serviceTestPassed(before.outcome) || !recent(before, now));
   if (firstFailure && age >= CONFIRM_MS) return true;
   return (
     changedAt !== null &&
@@ -152,8 +164,9 @@ export function worksNotice(
   name: string,
   runs: readonly RunLike[],
   timeZone: string,
+  now?: Date,
 ): KindNotice | null {
-  if (!failing(runs)) return null;
+  if (!failing(runs, now)) return null;
   const [last] = newestFirst(runs);
   if (!last) return null;
   const test = SERVICE_TESTS[kind];

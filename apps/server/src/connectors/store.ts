@@ -4,6 +4,7 @@
  * sealed per row and purpose (`connectors/crypto.ts`) and never leave the server.
  */
 import {
+  CONNECTOR_PROVIDER_LABELS,
   CONNECTOR_SERVICES,
   type Connection,
   type ConnectorProvider,
@@ -209,7 +210,7 @@ export async function checkConnection(services: Services, row: ConnectionRow): P
       row.services.map((service) => ({
         service,
         state: 'error' as const,
-        message: 'Couldn’t reach Google. Try again in a moment.',
+        message: `Couldn’t reach ${CONNECTOR_PROVIDER_LABELS[row.provider]}. Try again in a moment.`,
       })),
     );
   }

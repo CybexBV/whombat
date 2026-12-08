@@ -221,6 +221,12 @@ export function failureCodeOf(result: Pick<CallToolResult, 'structuredContent'>)
   return typeof code === 'string' && /^[a-z_]{1,40}$/.test(code) ? code : null;
 }
 
+/** Token and attempt fence so stale or rotated agent tokens cannot write activity or mark Finance turns. */
+export interface ActivityFence {
+  tokenHash?: string | null;
+  attempt?: number;
+}
+
 /**
  * Writes one report of the call's row; null when the dispatch isn't live (`live`) or is gone. A Finance call's first
  * report marks its turn a Finance turn in the same write (`markFinanceTurn`), before the call runs. A Finance turn's rows
@@ -237,11 +243,20 @@ async function write(
     finance?: boolean;
     code?: string | null;
   },
+  fence?: ActivityFence,
 ): Promise<string | null> {
   return services.pipeline.transactAccount(async (tx, session) => {
     // A share lock: a requeue or an end (which interrupts running rows) waits for this row, or this sees it ended.
     const [dispatch] = await tx.select().from(dispatches).where(eq(dispatches.id, dispatchId)).for('share');
-    if (!dispatch || (row.key === null && !LIVE.has(dispatch.state))) return null;
+    if (!dispatch) return null;
+    if (fence) {
+      if (fence.tokenHash !== undefined && dispatch.tokenHash !== fence.tokenHash) return null;
+      if (fence.attempt !== undefined && dispatch.attempts !== fence.attempt) return null;
+    }
+    if (row.key === null) {
+      if (!LIVE.has(dispatch.state)) return null;
+      if (fence && (!dispatch.tokenExpiresAt || dispatch.tokenExpiresAt <= services.clock())) return null;
+    }
     if (row.finance) await markFinanceTurn(tx, dispatch.id);
     const bare = dispatch.finance || row.finance === true;
     const key = row.key ?? `${Math.max(1, dispatch.attempts)}:mcp-${randomBytes(9).toString('base64url')}`;
@@ -272,6 +287,10 @@ async function write(
 
 const FINANCE_TOOLS: ReadonlySet<string> = new Set(FINANCE_TOOL_NAMES);
 
+export function isFinanceToolName(name: string): boolean {
+  return FINANCE_TOOLS.has(name);
+}
+
 /** What a Finance call answers the agent when its activity row couldn't be written first: it didn't run. */
 export const FINANCE_UNRECORDED =
   'Finance didn’t run: this turn isn’t running now, or the call couldn’t be noted. Try again in a moment.';
@@ -288,6 +307,7 @@ export async function withToolActivity(
   name: string,
   args: unknown,
   run: () => Promise<CallToolResult>,
+  fence?: ActivityFence,
 ): Promise<CallToolResult> {
   const call = mcpActivityCall(name, args);
   const failed = (err: unknown) => {
@@ -299,13 +319,18 @@ export async function withToolActivity(
     return null;
   };
   const finance = FINANCE_TOOLS.has(name);
-  const key = await write(services, auth.dispatchId, {
-    key: null,
-    seq: 1,
-    call,
-    outcome: null,
-    finance,
-  }).catch(failed);
+  const key = await write(
+    services,
+    auth.dispatchId,
+    {
+      key: null,
+      seq: 1,
+      call,
+      outcome: null,
+      finance,
+    },
+    fence,
+  ).catch(failed);
   if (!key && finance)
     return {
       isError: true,
@@ -314,12 +339,17 @@ export async function withToolActivity(
     };
   const result = await run();
   if (key)
-    await write(services, auth.dispatchId, {
-      key,
-      seq: 2,
-      call,
-      outcome: mcpActivityOutcome(call, result),
-      code: failureCodeOf(result),
-    }).catch(failed);
+    await write(
+      services,
+      auth.dispatchId,
+      {
+        key,
+        seq: 2,
+        call,
+        outcome: mcpActivityOutcome(call, result),
+        code: failureCodeOf(result),
+      },
+      fence,
+    ).catch(failed);
   return result;
 }

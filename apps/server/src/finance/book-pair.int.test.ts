@@ -15,7 +15,7 @@
  */
 import { newId } from '@whombat/core';
 import { FINANCE_PAYMENT_PAIRS_MINOR } from '@whombat/protocol/session';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   financeCounterparties,
@@ -29,6 +29,7 @@ import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { financeVatKit } from '../test/finance-vat';
 import { useTestServer } from '../test/harness';
 import { financeApproveProposal, financeBankPayItem, financeBookPair } from './commands/booking';
+import { TODO_SCAN } from './todo';
 
 // The payment's part of a tap fails on demand, after the invoice's booking went through.
 const failPayment = vi.hoisted(() => ({ on: false }));
@@ -783,6 +784,59 @@ describe('payment pairs in To do', () => {
     const items = await todo({ administrationId: adminId });
     expect(row(items, `b:${lineId}`)?.pair).toBeUndefined();
     for (const d of drafts) expect(row(items, `p:${d.id}`)?.pair).toBeUndefined();
+  });
+
+  it('offers a pair by name while the Whombat holds more parties than one read takes', async () => {
+    // Parties none of the waiting payments name: more than To do reads at once, which never stops its pairs.
+    const others = Array.from({ length: TODO_SCAN }, (_, i) => ({
+      id: newId('financeCounterparty'),
+      burrowId: TEST_BURROW_ID,
+      name: `Ander Bedrijf ${i}`,
+      nameNorm: `ander bedrijf ${i}`,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }));
+    for (let i = 0; i < others.length; i += 1_000)
+      await db()
+        .insert(financeCounterparties)
+        .values(others.slice(i, i + 1_000));
+    try {
+      const party = await seedParty(adminId, 'Voorbeeld Schilderwerk B.V.', {
+        accountCode: '4220',
+        vatCode: 'nl_high',
+      });
+      const dossierId = await seedDossier({
+        adminId,
+        counterpartyId: party,
+        issueDate: '2026-07-01',
+        invoiceNumber: '2026-0077',
+        net: 7_000,
+        vat: 1_470,
+        vatRate: '21',
+        supplierName: 'Voorbeeld Schilderwerk B.V.',
+      });
+      const draft = await draftForDossier(dossierId);
+      const lineId = await seedBankLine({
+        adminId,
+        bankAccountId,
+        amount: -8_470,
+        bookingDate: '2026-07-03',
+        counterpartyName: 'Voorbeeld Schilderwerk B.V.',
+        description: 'Factuur 2026-0077',
+      });
+      const items = await todo({ administrationId: adminId });
+      expect(row(items, `b:${lineId}`)?.pair).toMatchObject({ dossier: { id: dossierId } });
+      expect(row(items, `p:${draft.id}`)?.pair).toMatchObject({ bankLine: { id: lineId } });
+    } finally {
+      await db()
+        .delete(financeCounterparties)
+        .where(
+          inArray(
+            financeCounterparties.id,
+            others.map((o) => o.id),
+          ),
+        );
+    }
   });
 
   it('names the business whose account paid an invoice that waits for “Which business?”, and suggests it', async () => {

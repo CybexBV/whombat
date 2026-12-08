@@ -40,6 +40,7 @@ func run(cfgPath, listen string, args []string, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	l.Ops.Log = log
 	h, err := ops.New(l.Ops, l.Activator)
 	if err != nil {
 		return err

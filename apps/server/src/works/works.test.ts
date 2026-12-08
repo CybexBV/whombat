@@ -135,6 +135,23 @@ describe('the tests only read', () => {
     });
   });
 
+  it('a test past its deadline sends no further steps', async () => {
+    const seen: string[] = [];
+    let answerFind: (() => void) | undefined;
+    const fetch: TestFetch = (req) => {
+      seen.push(req.path);
+      if (req.path === '/api/documents/')
+        return new Promise((resolve) => {
+          answerFind = () => resolve(answer(200, { results: [{ id: 42 }] }));
+        });
+      return Promise.resolve(answer(206, '%PDF'));
+    };
+    expect(await testOnce('paperless', fetch, row, NOW, 20)).toMatchObject({ reason: 'timeout' });
+    answerFind?.();
+    await new Promise((r) => setImmediate(r));
+    expect(seen).toEqual(['/api/documents/']);
+  });
+
   it('Paperless opens the newest document’s first bytes', async () => {
     const { fetch, seen } = service([
       [(r) => r.path === '/api/documents/', () => answer(200, { results: [{ id: 42 }] })],
@@ -464,6 +481,8 @@ describe('when a watched test runs and when it says something', () => {
     expect(due([run(5, 'broken'), run(20, 'ok')], NOW)).toBe(true);
     expect(due([run(2, 'broken'), run(20, 'ok')], NOW)).toBe(false);
     expect(due([run(5, 'broken'), run(10, 'broken')], NOW)).toBe(false);
+    // A failure long before the last doesn't confirm it: the last is still checked again.
+    expect(due([run(5, 'broken'), run(120, 'broken')], NOW)).toBe(true);
     // Something changed on the service since the last run: once it had two minutes to come back.
     const failed = [run(10, 'broken'), run(25, 'broken')];
     expect(due(failed, NOW)).toBe(false);
@@ -477,6 +496,9 @@ describe('when a watched test runs and when it says something', () => {
     expect(failing([run(1, 'broken'), run(16, 'down')])).toBe(true);
     expect(failing([run(1, 'broken'), run(16, 'ok')])).toBe(false);
     expect(failing([run(1, 'empty'), run(16, 'empty')])).toBe(false);
+    // A failure from long ago and one new blip are still one blip.
+    expect(failing([run(1, 'broken'), run(120, 'broken')], NOW)).toBe(false);
+    expect(failing([run(1, 'broken'), run(40, 'broken')], NOW)).toBe(true);
     expect(fresh([run(30, 'ok')], NOW)).toBe(true);
     expect(fresh([run(50, 'ok')], NOW)).toBe(false);
   });

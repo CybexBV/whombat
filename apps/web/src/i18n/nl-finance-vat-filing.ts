@@ -17,6 +17,8 @@ export const NL_FINANCE_VAT_FILING = {
   'fin.vf.block.between': 'Er mist een bankafschrift van {account} tussen {after} en {before}.',
   'fin.vf.block.after': 'De bankafschriften van {account} houden op op {day}.',
   'fin.vf.block.orConfirm': 'Importeer er een, of bevestig bij Aangifte gedaan dat er niets op gebeurde.',
+  'fin.vf.block.incompleteImport':
+    'Een bankafschrift van {account} ({from} t/m {to}) is nog niet helemaal geïmporteerd. Laat de import eerst afronden.',
   'fin.vf.block.documents': {
     one: '1 document van deze periode is nog niet geboekt.',
     other: '{n} documenten van deze periode zijn nog niet geboekt.',
@@ -135,6 +137,11 @@ export const NL_FINANCE_VAT_FILING = {
   'fin.vf.quiet': 'Niets gebeurd op {account} na {day}',
   'fin.vf.quietNone': 'Niets gebeurd op {account} in deze periode',
   'fin.vf.quietHint': 'Whombat bewaart dit bij de aangifte, voor je accountant.',
+  'fin.vf.takeInTitle': 'Correcties van eerdere aangiftes',
+  'fin.vf.takeInMore': '{period}: {amount} te weinig betaald',
+  'fin.vf.takeInLess': '{period}: {amount} te veel betaald',
+  'fin.vf.takeInHint':
+    'Vink aan wat je in deze aangifte hebt meegenomen. Whombat telt het dan hier, en niet nog eens apart.',
   'fin.vf.quietMissing': 'Bevestig elke bankrekening, of importeer eerst de afschriften.',
   'fin.vf.changed':
     'Je boeken zijn veranderd terwijl dit openstond. Bekijk de nieuwe cijfers en zet de aangifte dan op gedaan.',

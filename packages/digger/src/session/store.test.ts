@@ -1,4 +1,4 @@
-import { access, appendFile, mkdtemp } from 'node:fs/promises';
+import { access, appendFile, mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DIGGER_SESSION_PREFIX, isDiggerSessionId } from '@whombat/core';
@@ -8,6 +8,7 @@ import {
   createDiggerSessionId,
   SessionCorruptError,
   SessionStore,
+  SessionVersionError,
   sessionFilePath,
   stripDiggerSessionPrefix,
 } from './index.js';
@@ -164,5 +165,124 @@ describe('SessionStore', () => {
     stop();
     await store.create();
     expect(evicted).toEqual([a.id]);
+  });
+});
+
+describe('SessionStore across versions', () => {
+  /** A session with two messages on disk, and a cold store to read it with. */
+  async function written() {
+    const profile = await makeProfile();
+    const store = new SessionStore(profile);
+    const session = await store.create();
+    await session.appendMany([
+      { role: 'user', content: 'one' },
+      { role: 'assistant', content: 'two' },
+    ]);
+    const path = store.pathFor(session.id);
+    return { id: session.id, path, cold: () => new SessionStore(profile) };
+  }
+  const torn = '{"v":1,"type":"message","seq":3,"atMs":1,"message":{"role":"user","content":"torn-ta';
+  const newerType = JSON.stringify({ v: 1, type: 'bookmark', seq: 3, atMs: 1 });
+  const newerTask = JSON.stringify({
+    v: 1,
+    type: 'aux_usage',
+    task: 'background_tidy',
+    model: 'm',
+    usage: { inputTokens: 1, outputTokens: 1 },
+    atMs: 1,
+  });
+
+  it('cuts away a torn JSON line at the end', async () => {
+    const { id, path, cold } = await written();
+    await appendFile(path, torn, 'utf8');
+    const resumed = await cold().resume(id);
+    expect(resumed?.resumeInfo.recoveredTornLine).toBe(true);
+    expect(resumed?.messages).toHaveLength(2);
+    expect(await readFile(path, 'utf8')).not.toContain('torn-ta');
+  });
+
+  it('skips a newer version’s entry type at the end and keeps it on disk', async () => {
+    const { id, path, cold } = await written();
+    await appendFile(path, `${newerType}\n`, 'utf8');
+    const resumed = await cold().resume(id);
+    expect(resumed?.resumeInfo.recoveredTornLine).toBe(false);
+    expect(resumed?.messages).toHaveLength(2);
+    expect(await readFile(path, 'utf8')).toContain(newerType);
+    // Its sequence number isn't given out again.
+    expect((await resumed?.append({ role: 'user', content: 'three' }))?.seq).toBe(4);
+    expect(await readFile(path, 'utf8')).toContain(newerType);
+  });
+
+  it('skips a newer version’s background task at the end without a newline, and keeps it', async () => {
+    const { id, path, cold } = await written();
+    await appendFile(path, newerTask, 'utf8');
+    const resumed = await cold().resume(id);
+    expect(resumed?.resumeInfo.recoveredTornLine).toBe(false);
+    expect(resumed?.messages).toHaveLength(2);
+    await resumed?.append({ role: 'user', content: 'three' });
+    const again = await cold().resume(id);
+    expect(again?.messages.map((m) => m.content)).toEqual(['one', 'two', 'three']);
+    expect(await readFile(path, 'utf8')).toContain(`${newerTask}\n`);
+  });
+
+  it('cuts only the torn line after a newer version’s entry', async () => {
+    const { id, path, cold } = await written();
+    await appendFile(path, `${newerType}\n${torn}`, 'utf8');
+    const resumed = await cold().resume(id);
+    expect(resumed?.resumeInfo.recoveredTornLine).toBe(true);
+    const text = await readFile(path, 'utf8');
+    expect(text.endsWith(`${newerType}\n`)).toBe(true);
+  });
+
+  it('refuses a newer format version at the end and leaves the file as it is', async () => {
+    const { id, path, cold } = await written();
+    const newer = JSON.stringify({
+      v: 2,
+      type: 'message',
+      seq: 3,
+      atMs: 1,
+      message: { role: 'user', content: 'x' },
+    });
+    await appendFile(path, `${newer}\n`, 'utf8');
+    const before = await readFile(path, 'utf8');
+    await expect(cold().resume(id)).rejects.toBeInstanceOf(SessionVersionError);
+    expect(await readFile(path, 'utf8')).toBe(before);
+  });
+
+  it('refuses a known entry with bad fields at the end and leaves the file as it is', async () => {
+    const { id, path, cold } = await written();
+    await appendFile(path, `${JSON.stringify({ v: 1, type: 'message', seq: 'x', atMs: 1 })}\n`, 'utf8');
+    const before = await readFile(path, 'utf8');
+    await expect(cold().resume(id)).rejects.toBeInstanceOf(SessionCorruptError);
+    expect(await readFile(path, 'utf8')).toBe(before);
+  });
+
+  it('counts the same revision warm and cold after batches and a compaction', async () => {
+    const profile = await makeProfile();
+    const store = new SessionStore(profile);
+    const session = await store.create();
+    await session.appendMany([
+      { role: 'user', content: 'one' },
+      { role: 'assistant', content: 'two' },
+      { role: 'user', content: 'three' },
+    ]);
+    await session.append({ role: 'assistant', content: 'four' });
+    expect(await session.replaceCompacted([{ role: 'user', content: 'summary' }])).toBe(true);
+    await session.appendMany([
+      { role: 'assistant', content: 'five' },
+      { role: 'user', content: 'six' },
+    ]);
+    const cold = await new SessionStore(profile).resume(session.id);
+    expect(session.revision).toBe(7);
+    expect(cold?.revision).toBe(session.revision);
+  });
+
+  it('remembers only the newest thousand forgotten sessions', async () => {
+    const store = new SessionStore(await makeProfile());
+    const ids = Array.from({ length: 1001 }, () => createDiggerSessionId());
+    for (const id of ids) await store.forget(id);
+    expect(store.isForgotten(ids[0] as string)).toBe(false);
+    expect(store.isForgotten(ids[1] as string)).toBe(true);
+    expect(store.isForgotten(ids[1000] as string)).toBe(true);
   });
 });

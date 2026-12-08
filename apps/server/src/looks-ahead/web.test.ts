@@ -6,7 +6,16 @@ import { AHEAD_PAGES_MAX, AHEAD_SEARCHES_MAX } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import type { Services } from '../services';
 import { findingWords } from './commands';
-import { forgetSeen, sawLink, sawLinks, sawSource, sawSourceOf, seenOf, takePage, takeSearch } from './seen';
+import {
+  forgetSeen,
+  sawLink,
+  sawLinks,
+  sawSource,
+  sawSourceKind,
+  seenOf,
+  takePage,
+  takeSearch,
+} from './seen';
 import { senderName } from './turn';
 import {
   braveSearch,
@@ -61,9 +70,9 @@ describe('what a check has seen', () => {
     expect(sawLink(seen, 'https://example.org/news')).toBe(true);
     expect(sawLink(seen, 'https://example.org/news?who=john')).toBe(false);
     // A link it only saw is no source; a page it read is.
-    expect(sawSourceOf(seen, 'https://example.org/news')).toBe(false);
+    expect(sawSourceKind(seen, 'https://example.org/news')).toBeNull();
     sawSource(seen, 'https://example.org/news');
-    expect(sawSourceOf(seen, 'https://example.org/news/')).toBe(true);
+    expect(sawSourceKind(seen, 'https://example.org/news/')).toBe('page');
     forgetSeen(services, 'dsp_1');
     expect(sawLink(seenOf(services, 'dsp_1'), 'https://example.org/news')).toBe(false);
   });

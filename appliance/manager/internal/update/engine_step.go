@@ -233,7 +233,7 @@ func (e *Engine) assigned(ctx context.Context, st *State) (time.Duration, error)
 	if channelPaused(st, c) {
 		return e.Policy.IdleInterval, nil
 	}
-	arts, _, err := e.plan(ctx, c)
+	arts, _, _, err := e.plan(ctx, c)
 	if err != nil {
 		if failed, ferr := e.planFailure(st, Assigned, err); failed {
 			return 0, ferr
@@ -255,7 +255,7 @@ func (e *Engine) downloading(ctx context.Context, st *State) (time.Duration, err
 	if channelPaused(st, c) {
 		return e.Policy.IdleInterval, nil
 	}
-	arts, plans, err := e.plan(ctx, c)
+	arts, plans, present, err := e.plan(ctx, c)
 	if err != nil {
 		if failed, ferr := e.planFailure(st, Downloading, err); failed {
 			return 0, ferr
@@ -263,8 +263,11 @@ func (e *Engine) downloading(ctx context.Context, st *State) (time.Duration, err
 		return e.backoff(1), nil
 	}
 	e.logPlan(c, plans)
+	// Reuse the presence results from plan() and verified downloads within this pass so already-staged
+	// blobs are hashed once instead of three times; the helper independently verifies every file before import.
 	for _, a := range arts {
-		if e.Staging.Present(a) {
+		sha := a.SHA256()
+		if present[sha] {
 			continue
 		}
 		if err := e.Staging.Download(ctx, a); err != nil {
@@ -279,13 +282,9 @@ func (e *Engine) downloading(ctx context.Context, st *State) (time.Duration, err
 				return e.backoff(1), nil
 			}
 		}
-		if err := e.effect("download:" + a.SHA256()[:12]); err != nil {
+		present[sha] = true
+		if err := e.effect("download:" + sha[:12]); err != nil {
 			return 0, err
-		}
-	}
-	for _, a := range arts {
-		if !e.Staging.Present(a) {
-			return 0, e.fail(st, &Failure{Stage: Downloading, Code: "download_corrupt", Message: a.Target + " failed verification", CountsAttempt: true})
 		}
 	}
 	return 0, e.persist(st, Verified, "")

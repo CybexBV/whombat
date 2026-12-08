@@ -68,7 +68,8 @@ export async function upstreamConsole(services: Services, ticket: ConsoleTicket)
   if (!client) return null;
   let headers: Record<string, string>;
   try {
-    headers = await client.headers(ticket.actor);
+    // Read fresh: a console is opened rarely, and a token the service just rotated would refuse it.
+    headers = await client.headers(ticket.actor, true);
     delete headers['Accept-Encoding'];
   } catch {
     return null;

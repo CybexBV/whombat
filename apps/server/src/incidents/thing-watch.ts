@@ -21,7 +21,7 @@ import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, or } from 'drizzle-
 import { z } from 'zod';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Db } from '../db/client';
-import { events, incidents, thingWatches } from '../db/schema/index';
+import { events, type IncidentRow, incidents, thingWatches } from '../db/schema/index';
 import { postMessage } from '../domain/messages';
 import { badRequest, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
@@ -44,6 +44,16 @@ export async function runningThingWatches(db: Db, burrowId: string, agentId?: st
       ),
     )
     .orderBy(desc(thingWatches.startedAt));
+}
+
+/**
+ * Whether an open incident's thing is down at this moment: an outage whose last stretch hasn't closed. One that
+ * answers again while its incident is still open, or a problem that isn't an outage, says nothing about down.
+ */
+function downNow(open: Pick<IncidentRow, 'nature' | 'downStretches'>): boolean {
+  if (open.nature !== 'down') return false;
+  const last = open.downStretches.at(-1);
+  return !last || last.to === null;
 }
 
 /** Claim a matching watch in the same transaction as the signed event. A later sweep can still deliver its reply. */
@@ -136,7 +146,7 @@ export const startThingWatch = defineCommand({
       .limit(1);
     const open = latest && !latest.endedAt ? latest : null;
     const justEnded = latest?.endedAt && latest.endedAt.getTime() >= Date.parse(input.observedAt);
-    const current = open ? (open.nature === 'down' ? 'down' : 'unknown') : justEnded ? 'up' : input.observed;
+    const current = open && downNow(open) ? 'down' : !open && justEnded ? 'up' : input.observed;
     const already =
       current === (input.event === 'down' ? 'down' : 'up') &&
       !open?.causeThing &&
@@ -246,7 +256,7 @@ export const seenThingWatch = defineCommand({
     if (ctx.actor.id !== row.agentId) throw forbidden('Only the assistant that started a watch ends it.');
     if (row.status !== 'watching' || row.eventId || row.event !== 'back' || row.endsAt <= ctx.now) return;
     const [own] = await tx
-      .select({ id: incidents.id })
+      .select({ nature: incidents.nature, downStretches: incidents.downStretches })
       .from(incidents)
       .where(
         and(
@@ -257,7 +267,7 @@ export const seenThingWatch = defineCommand({
         ),
       )
       .limit(1);
-    if (own || (await holdsIncident(tx, ctx.burrow.id, row.thing, ctx.now))) return;
+    if ((own && downNow(own)) || (await holdsIncident(tx, ctx.burrow.id, row.thing, ctx.now))) return;
     await settleWatch(ctx, row, 'happened');
     const conversation = await loadConversationRow(tx, row.conversationId);
     if (!conversation) return;

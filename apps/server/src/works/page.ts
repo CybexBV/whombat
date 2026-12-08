@@ -106,7 +106,7 @@ export async function worksOnPage(
   const watched = checkWatched(quiet, SERVICE_TEST_CHECK);
   const line =
     watched && fresh(runs, now)
-      ? worksNotice(row.catalogId, clip(displayName(row), 80), runs, timeZone)
+      ? worksNotice(row.catalogId, clip(displayName(row), 80), runs, timeZone, now)
       : null;
   return { panel: worksCard(row, runs, watched), line };
 }

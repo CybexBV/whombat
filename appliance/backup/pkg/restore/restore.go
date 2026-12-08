@@ -30,12 +30,25 @@ import (
 	"github.com/CybexBV/whombat/appliance/backup/pkg/restic"
 )
 
+// Signer is a trusted manifest signing key with an optional cut-off predicate.
+// When Trusted is nil, every checkpoint signed by Key is accepted; when non-nil
+// (an adopted earlier appliance's key), only checkpoints whose manifest SHA-256
+// Trusted accepts are authentic.
+type Signer struct {
+	Key     ed25519.PublicKey
+	Trusted func(manifestSHA256 string) bool
+}
+
 // Options for one restore + verification.
 type Options struct {
 	Repo        restic.Repo
 	Snapshot    string // snapshot id, or "" / "latest" for the newest checkpoint
 	ManifestKey ed25519.PublicKey
-	Root        string // empty directory to restore into
+	// Signers, when non-empty, lists all trusted signing keys (the appliance's own key first,
+	// followed by any adopted earlier-appliance keys and their cut-offs). When empty, ManifestKey
+	// and Trusted are used as a single signer.
+	Signers []Signer
+	Root    string // empty directory to restore into
 	// CheckData is how much restic check reads before the restore is trusted: CheckStructure, CheckWeekly,
 	// CheckAll, or another --read-data-subset ("10%", "1/5").
 	CheckData string
@@ -263,6 +276,24 @@ type Checkpoint struct {
 	Snapshot restic.Snapshot
 	Manifest *manifest.Manifest
 	SHA256   string
+	Signer   ed25519.PublicKey
+}
+
+type memCacheEntry struct {
+	manifest []byte
+	sig      []byte
+}
+
+// memManifestCache avoids re-reading a snapshot's manifest from restic while trying multiple signers.
+type memManifestCache map[string]memCacheEntry
+
+func (m memManifestCache) Get(sha string) ([]byte, []byte, bool) {
+	e, ok := m[sha]
+	return e.manifest, e.sig, ok
+}
+
+func (m memManifestCache) Put(sha string, raw, sig []byte) {
+	m[sha] = memCacheEntry{manifest: raw, sig: sig}
 }
 
 // List authenticates every checkpoint-tagged snapshot and reports the chain.
@@ -272,9 +303,18 @@ func List(ctx context.Context, repo restic.Repo, key ed25519.PublicKey, now time
 
 // ListCached is List reading manifests through cache.
 func ListCached(ctx context.Context, repo restic.Repo, key ed25519.PublicKey, now time.Time, cache ManifestCache) ([]Checkpoint, ChainReport, error) {
+	return ListSigners(ctx, repo, []Signer{{Key: key}}, now, cache)
+}
+
+// ListSigners authenticates every checkpoint-tagged snapshot against one or more trusted signers
+// (for example an appliance's own key plus adopted earlier-appliance keys with their cut-offs).
+func ListSigners(ctx context.Context, repo restic.Repo, signers []Signer, now time.Time, cache ManifestCache) ([]Checkpoint, ChainReport, error) {
 	all, err := repo.Snapshots(ctx, "")
 	if err != nil {
 		return nil, ChainReport{}, err
+	}
+	if cache == nil && len(signers) > 1 {
+		cache = memManifestCache{}
 	}
 	var cr ChainReport
 	var cps []Checkpoint
@@ -283,17 +323,43 @@ func ListCached(ctx context.Context, repo restic.Repo, key ed25519.PublicKey, no
 			cr.ForeignTagged = append(cr.ForeignTagged, s.ShortID)
 			continue
 		}
-		m, sum, err := AuthenticateCached(ctx, repo, s, key, cache)
-		if err != nil {
+		var (
+			matched   bool
+			m         *manifest.Manifest
+			sum       string
+			signerKey ed25519.PublicKey
+		)
+		for _, sg := range signers {
+			if len(sg.Key) == 0 {
+				continue
+			}
+			mm, ss, err := AuthenticateCached(ctx, repo, s, sg.Key, cache)
+			if err == nil {
+				if sg.Trusted != nil && !sg.Trusted(ss) {
+					// Signed by an adopted key past its cut-off: treat as unauthentic.
+					break
+				}
+				m, sum, signerKey, matched = mm, ss, sg.Key, true
+				break
+			}
+			if errors.Is(err, ErrUnreadable) {
+				break
+			}
+		}
+		if !matched {
 			cr.Unauthentic = append(cr.Unauthentic, s.ShortID)
 			continue
 		}
 		if s.Time.After(now.Add(10 * time.Minute)) {
 			cr.FutureDated = append(cr.FutureDated, s.ShortID)
 		}
-		cps = append(cps, Checkpoint{Snapshot: s, Manifest: m, SHA256: sum})
+		cps = append(cps, Checkpoint{Snapshot: s, Manifest: m, SHA256: sum, Signer: signerKey})
 	}
-	sortCheckpoints(cps)
+	if len(signers) > 1 {
+		sortCheckpointsMulti(cps)
+	} else {
+		sortCheckpoints(cps)
+	}
 	cr.Checkpoints = len(cps)
 	byID := map[string]Checkpoint{}
 	for _, c := range cps {
@@ -376,6 +442,23 @@ func sortCheckpoints(cps []Checkpoint) {
 	})
 }
 
+// sortCheckpointsMulti orders checkpoints from multiple appliances chronologically so a replacement
+// appliance's lower sequence numbers sort after an earlier adopted appliance's older checkpoints.
+func sortCheckpointsMulti(cps []Checkpoint) {
+	sort.SliceStable(cps, func(i, j int) bool {
+		a, b := cps[i], cps[j]
+		switch {
+		case !a.Manifest.CreatedAt.Equal(b.Manifest.CreatedAt):
+			return a.Manifest.CreatedAt.Before(b.Manifest.CreatedAt)
+		case a.Manifest.Seq != b.Manifest.Seq:
+			return a.Manifest.Seq < b.Manifest.Seq
+		case !a.Snapshot.Time.Equal(b.Snapshot.Time):
+			return a.Snapshot.Time.Before(b.Snapshot.Time)
+		}
+		return a.Snapshot.ID < b.Snapshot.ID
+	})
+}
+
 func hasTag(s restic.Snapshot, t string) bool {
 	for _, x := range s.Tags {
 		if x == t {
@@ -420,10 +503,11 @@ func Run(ctx context.Context, o Options) (*Report, error) {
 		})
 	}
 
-	cps, chain, err := ListCached(ctx, o.Repo, o.ManifestKey, now(), o.Manifests)
-	if err == nil && o.Trusted != nil {
-		cps, chain = trustedOnly(cps, chain, o.Trusted)
+	signers := o.Signers
+	if len(signers) == 0 {
+		signers = []Signer{{Key: o.ManifestKey, Trusted: o.Trusted}}
 	}
+	cps, chain, err := ListSigners(ctx, o.Repo, signers, now(), o.Manifests)
 	rep.Chain = chain
 	if err != nil {
 		x.step("manifest", func() (string, error) { return "", err })

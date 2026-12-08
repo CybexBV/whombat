@@ -14,6 +14,8 @@ export const EN_FINANCE_VAT_FILING = {
   'fin.vf.block.between': 'A bank statement for {account} is missing between {after} and {before}.',
   'fin.vf.block.after': 'Bank statements for {account} stop on {day}.',
   'fin.vf.block.orConfirm': 'Import one, or confirm it had no movement when you mark the return filed.',
+  'fin.vf.block.incompleteImport':
+    'A bank statement for {account} ({from} to {to}) isn’t fully imported yet. Let its import finish first.',
   'fin.vf.block.documents': {
     one: '1 document of this period isn’t booked yet.',
     other: '{n} documents of this period aren’t booked yet.',
@@ -129,6 +131,11 @@ export const EN_FINANCE_VAT_FILING = {
   'fin.vf.quiet': 'No movement on {account} after {day}',
   'fin.vf.quietNone': 'No movement on {account} in this period',
   'fin.vf.quietHint': 'Whombat keeps this with the filing, for your accountant.',
+  'fin.vf.takeInTitle': 'Corrections of earlier returns',
+  'fin.vf.takeInMore': '{period}: {amount} paid too little',
+  'fin.vf.takeInLess': '{period}: {amount} paid too much',
+  'fin.vf.takeInHint':
+    'Tick the ones you put in this return. Whombat then counts them here, not again on their own.',
   'fin.vf.quietMissing': 'Confirm each bank account, or import its statements first.',
   'fin.vf.changed': 'Your books changed while this was open. Look at the new figures, then mark it filed.',
   'fin.vf.showNew': 'Show the new figures',

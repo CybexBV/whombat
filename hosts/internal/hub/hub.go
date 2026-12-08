@@ -43,6 +43,12 @@ type Hub struct {
 
 	mu      sync.RWMutex
 	servers map[string]*srvState
+	// parents caches detectParentsLocked's result, which walks every guest of
+	// every server and would otherwise run on each state read. Writers that
+	// change what it depends on clear it under h.mu (parentsChangedLocked);
+	// readers holding only the read lock fill it, which is safe because no
+	// writer can run until they let go. The map is never changed once stored.
+	parents atomic.Pointer[map[string]string]
 
 	// selfMACs are the hub machine's own MACs (selfguest.go).
 	selfMACs atomic.Pointer[map[string]bool]
@@ -252,6 +258,7 @@ func (h *Hub) load(ctx context.Context) error {
 		ss.offline = ss.lastFrame.IsZero() || h.now().Sub(ss.lastFrame) >= h.cfg.HeartbeatTimeout
 		h.servers[s.ID] = ss
 	}
+	h.parentsChangedLocked()
 	open, err := h.store.ListAlerts(ctx, rules.AlertOpen, 0)
 	if err != nil {
 		return err
@@ -587,11 +594,30 @@ func (h *Hub) stateOf(s *srvState, parents map[string]string) *model.ServerState
 	return st
 }
 
-// detectParentsLocked finds, for each server, the enrolled host it runs on:
+// detectParentsLocked returns, for each server, the enrolled host it runs on,
+// from the cache when nothing it depends on changed. Callers must not modify
+// the returned map. Caller holds h.mu (read or write).
+func (h *Hub) detectParentsLocked() map[string]string {
+	if p := h.parents.Load(); p != nil {
+		return *p
+	}
+	out := h.computeParentsLocked()
+	h.parents.Store(&out)
+	return out
+}
+
+// parentsChangedLocked drops the cached parents. Call it, holding h.mu for
+// writing, whenever a server is added or removed or its report, address or
+// host name changes.
+func (h *Hub) parentsChangedLocked() {
+	h.parents.Store(nil)
+}
+
+// computeParentsLocked finds, for each server, the enrolled host it runs on:
 // another server with a guest whose name is the server's host name (short
 // form, case-insensitive) or whose addresses include the server's address.
 // Caller holds h.mu.
-func (h *Hub) detectParentsLocked() map[string]string {
+func (h *Hub) computeParentsLocked() map[string]string {
 	out := map[string]string{}
 	if len(h.servers) < 2 {
 		return out

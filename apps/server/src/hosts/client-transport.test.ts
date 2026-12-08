@@ -52,7 +52,7 @@ describe('hosts socket transport policy', () => {
     expect(tokens).toEqual(['Bearer old-token', 'Bearer new-token']);
   });
 
-  it('stops after a second 401, and does not refresh or retry streaming open', async () => {
+  it('stops after a second 401, for a call and a streaming open alike', async () => {
     let calls = 0;
     const { client } = await service((_req, res) => {
       calls++;
@@ -61,7 +61,25 @@ describe('hosts socket transport policy', () => {
     await expect(client.json({ path: '/' })).rejects.toMatchObject({ status: 401, code: 'invalid_token' });
     expect(calls).toBe(2);
     await expect(client.open({ path: '/' })).rejects.toMatchObject({ status: 401, code: 'invalid_token' });
-    expect(calls).toBe(3);
+    expect(calls).toBe(4);
+  });
+
+  it('opens a stream with the token read again after a 401', async () => {
+    const tokens: (string | undefined)[] = [];
+    const { client, tokenFile } = await service((req, res) => {
+      tokens.push(req.headers.authorization);
+      if (tokens.length === 1) {
+        const st = statSync(tokenFile);
+        writeFileSync(tokenFile, 'new-token');
+        utimesSync(tokenFile, st.atime, st.mtime);
+        res.writeHead(401).end('{}');
+      } else res.end('stream');
+    });
+    await client.token();
+    const { res, request } = await client.open({ path: '/events' });
+    expect(res.statusCode).toBe(200);
+    request.destroy();
+    expect(tokens).toEqual(['Bearer old-token', 'Bearer new-token']);
   });
 
   it('returns any raw status, maps JSON problems, and never retries a service refusal of a write', async () => {

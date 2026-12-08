@@ -8,7 +8,8 @@
  * counts and versions only. Needs Postgres: the journal's guards are triggers and constraints, every change goes
  * through the commit pipeline, and documents, uploads and postings are rows.
  */
-import { writeFile } from 'node:fs/promises';
+import { chmod, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { api, newId } from '@whombat/core';
 import { emptyInvoiceFields } from '@whombat/core/finance';
 import { and, count, eq, like } from 'drizzle-orm';
@@ -726,6 +727,37 @@ describe('the archive', () => {
     const back: Buffer[] = [];
     for await (const chunk of readable ?? []) back.push(chunk as Buffer);
     expect(Buffer.concat(back)).toEqual(bytes);
+  });
+});
+
+describe('an upload stored', () => {
+  it('answers that it is stored though tidying its partial file up fails afterwards', async () => {
+    const bytes = Buffer.from('%PDF-1.7\nVoorbeeld B.V. invoice 2027-002\n%%EOF\n');
+    const [burrow] = await t.services.db.select().from(burrows).where(eq(burrows.id, TEST_BURROW_ID));
+    const [person] = await t.services.db.select().from(principals).where(eq(principals.id, IDS.mara));
+    if (!burrow || !person) throw new Error('seed');
+    const reserved = await call('POST', '/document-uploads', { name: 'tidy.pdf', size: bytes.length });
+    const target = await financeUploadTarget(
+      t.services,
+      { burrow, principal: person },
+      reserved.json().upload.id,
+      { size: bytes.length },
+    );
+    await writeFile(target.path, bytes);
+    // A folder nobody may remove from: the partial file can't go once the document is stored.
+    const dir = dirname(target.path);
+    await chmod(dir, 0o500);
+    try {
+      const stored = await target.complete(undefined);
+      expect(stored.document.id).toMatch(/^fdc_/);
+      const [row] = await t.services.db
+        .select({ id: financeDocuments.id })
+        .from(financeDocuments)
+        .where(eq(financeDocuments.id, stored.document.id));
+      expect(row).toBeDefined();
+    } finally {
+      await chmod(dir, 0o700);
+    }
   });
 });
 

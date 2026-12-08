@@ -27,7 +27,7 @@ import {
   newId,
   topics,
 } from '@whombat/core';
-import { and, asc, eq, inArray, isNull, lte } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Db, Tx } from '../db/client';
@@ -358,19 +358,14 @@ export class FindMyWatcher {
   async sweep(now: Date, macGone: (connectionId: string) => boolean = () => false): Promise<void> {
     const services = this.services;
     if (services.schemaAccess === 'read-only') return;
-    const due = await services.db
-      .select()
-      .from(findMyWatches)
-      .where(and(eq(findMyWatches.status, 'watching'), lte(findMyWatches.endsAt, now)));
-    const orphaned = await services.db
-      .select()
-      .from(findMyWatches)
-      .where(and(eq(findMyWatches.status, 'watching'), isNull(findMyWatches.connectionId)));
+    // One read of what is watching, sorted here: an ended day, a removed connection, a Mac that went.
     const running = await services.db
       .select()
       .from(findMyWatches)
       .where(eq(findMyWatches.status, 'watching'));
+    const orphaned = running.filter((w) => w.connectionId === null);
     const gone = running.filter((w) => w.connectionId !== null && macGone(w.connectionId));
+    const due = running.filter((w) => w.endsAt.getTime() <= now.getTime());
     const done = new Set<string>();
     for (const [rows, status] of [
       [orphaned, 'stopped'],

@@ -4,7 +4,7 @@
  * the inbox row and the push follow in the background, and `background.settle()` (shutdown, tests) waits for them.
  */
 import type { PushPayload, RealtimeEvent } from '@whombat/core';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { sendMessage } from '../commands/messages';
 import { notifications, outbox } from '../db/schema/index';
@@ -80,7 +80,7 @@ describe('post-commit work in the background (SV-02)', () => {
     }
   });
 
-  it('publishes committed frames directly without writing outbox rows, and drainOutbox still prunes legacy rows', async () => {
+  it('publishes committed frames directly without writing outbox rows', async () => {
     const beforeOutbox = await t.services.db.select({ id: outbox.id }).from(outbox);
     const seen: BusFrame[] = [];
     const off = t.services.bus.onFrame((f) => {
@@ -96,30 +96,7 @@ describe('post-commit work in the background (SV-02)', () => {
       off();
     }
     expect(seen.length).toBeGreaterThan(0);
-    for (const frame of seen) {
-      expect(frame.outboxId).toBeNull();
-    }
     const afterOutbox = await t.services.db.select({ id: outbox.id }).from(outbox);
     expect(afterOutbox.length).toBe(beforeOutbox.length);
-
-    // Legacy rows from before direct bus fan-out are still pruned once older than a day.
-    const [legacy] = await t.services.db
-      .insert(outbox)
-      .values({
-        topic: 'burrow:legacy',
-        event: { type: 'home.changed' },
-        eventId: 'evt_legacy_outbox_prune',
-        createdAt: new Date(Date.now() - 25 * 60 * 60_000),
-      })
-      .returning({ id: outbox.id });
-    expect(legacy).toBeDefined();
-    if (!legacy) return;
-    const pruned = await t.services.pipeline.drainOutbox();
-    expect(pruned.deleted).toBeGreaterThanOrEqual(1);
-    const left = await t.services.db
-      .select({ id: outbox.id })
-      .from(outbox)
-      .where(inArray(outbox.id, [legacy.id]));
-    expect(left).toEqual([]);
   });
 });

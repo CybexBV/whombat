@@ -150,8 +150,11 @@ func (StatfsSpace) Free(dir string) (int64, error) {
 // Downloader stages artifacts as <StagingDir>/<sha256>.
 type Downloader struct {
 	StagingDir string
-	Source     Source
-	Space      Space
+	// StoreDir is a path on the Nix store's filesystem, used to check space for unpacked closures
+	// and the helper's temporary verified copy. Empty uses StagingDir (same filesystem).
+	StoreDir string
+	Source   Source
+	Space    Space
 	// ReserveBytes is kept free for the running installation, logs and the database.
 	ReserveBytes int64
 }
@@ -173,38 +176,107 @@ func (d *Downloader) Present(a trust.Artifact) bool {
 	return trust.VerifyFile(d.final(a), a) == nil
 }
 
-// Required returns bytes needed to stage and import the artifacts that are not staged yet:
-// the download itself, the helper's private verified copy, and the unpacked closure.
-func (d *Downloader) Required(arts []trust.Artifact) int64 {
-	var need, maxLen int64
+func (d *Downloader) requiredParts(arts []trust.Artifact) (downloadNeed, importNeed, maxImportLen int64) {
+	seen := map[string]bool{}
 	for _, a := range arts {
-		if d.Present(a) {
+		sha := a.SHA256()
+		if seen[sha] {
 			continue
 		}
-		need += a.Length + a.Meta.ClosureSize
-		if a.Length > maxLen {
-			maxLen = a.Length
+		seen[sha] = true
+		if !d.Present(a) {
+			downloadNeed += a.Length
+		}
+		if a.Meta.ClosureSize > 0 {
+			importNeed += a.Meta.ClosureSize
+			if a.Length > maxImportLen {
+				maxImportLen = a.Length
+			}
 		}
 	}
-	if need == 0 {
-		return 0
-	}
-	return need + maxLen + d.ReserveBytes
+	return downloadNeed, importNeed, maxImportLen
 }
 
-// EnsureSpace garbage-collects staged files not in keep (sha256 set) until the candidate fits.
+// sameFilesystem reports whether StagingDir and StoreDir share one filesystem for capacity checks.
+func (d *Downloader) sameFilesystem() bool {
+	if d.StoreDir == "" || filepath.Clean(d.StoreDir) == filepath.Clean(d.StagingDir) {
+		return true
+	}
+	if _, ok := d.Space.(StatfsSpace); !ok {
+		return false
+	}
+	a, errA := os.Stat(d.StagingDir)
+	b, errB := os.Stat(d.StoreDir)
+	if errA != nil || errB != nil {
+		return false
+	}
+	sa, okA := a.Sys().(*syscall.Stat_t)
+	sb, okB := b.Sys().(*syscall.Stat_t)
+	return okA && okB && sa.Dev == sb.Dev
+}
+
+// RequiredSpace returns bytes needed on StagingDir's filesystem (downloads of artifacts not staged yet)
+// and on StoreDir's filesystem (unpacked closures for all missing store paths, staged or not, plus the
+// helper's temporary verified copy). Each side includes ReserveBytes when non-zero.
+func (d *Downloader) RequiredSpace(arts []trust.Artifact) (staging, store int64) {
+	downloadNeed, importNeed, maxImportLen := d.requiredParts(arts)
+	if downloadNeed > 0 {
+		staging = downloadNeed + d.ReserveBytes
+	}
+	if importNeed > 0 {
+		store = importNeed + maxImportLen + d.ReserveBytes
+	}
+	return staging, store
+}
+
+// Required returns combined bytes needed to stage un-staged downloads and import all missing store
+// paths (unpacked closures plus the helper's temporary verified copy) on a single filesystem.
+func (d *Downloader) Required(arts []trust.Artifact) int64 {
+	downloadNeed, importNeed, maxImportLen := d.requiredParts(arts)
+	total := downloadNeed + importNeed + maxImportLen
+	if total == 0 {
+		return 0
+	}
+	return total + d.ReserveBytes
+}
+
+// EnsureSpace garbage-collects staged files not in keep (sha256 set) until StagingDir fits the
+// downloads, and checks that StoreDir has room for the unpacked closures and helper copy.
 // It never removes files in keep (current, known-good and candidate artifacts).
 func (d *Downloader) EnsureSpace(arts []trust.Artifact, keep map[string]bool) error {
 	if err := os.MkdirAll(d.StagingDir, 0o755); err != nil {
 		return err
 	}
-	need := d.Required(arts)
-	if need == 0 {
+	var stagingNeed, storeNeed int64
+	if d.sameFilesystem() {
+		stagingNeed = d.Required(arts)
+	} else {
+		stagingNeed, storeNeed = d.RequiredSpace(arts)
+	}
+	if stagingNeed == 0 && storeNeed == 0 {
 		return nil
 	}
 	for _, a := range arts {
 		keep[a.SHA256()] = true
 	}
+	if stagingNeed > 0 {
+		if err := d.ensureStagingSpace(stagingNeed, keep); err != nil {
+			return err
+		}
+	}
+	if storeNeed > 0 {
+		free, err := d.Space.Free(d.StoreDir)
+		if err != nil {
+			return err
+		}
+		if free < storeNeed {
+			return fmt.Errorf("%w: store needs %d bytes, %d free", ErrNoSpace, storeNeed, free)
+		}
+	}
+	return nil
+}
+
+func (d *Downloader) ensureStagingSpace(need int64, keep map[string]bool) error {
 	free, err := d.Space.Free(d.StagingDir)
 	if err != nil {
 		return err

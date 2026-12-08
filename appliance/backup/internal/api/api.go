@@ -50,7 +50,9 @@ type Server struct {
 	ManagerUID int
 	// Peeks opens backups for reading (peeks.go); made on first use when nil.
 	Peeks *peek.Manager
-	srv   *http.Server
+	// IdleTimeout bounds how long an idle keep-alive connection stays open (default 60s).
+	IdleTimeout time.Duration
+	srv         *http.Server
 }
 
 type connKey struct{}
@@ -66,7 +68,11 @@ func (s *Server) Serve(l net.Listener) error {
 	s.routesOptions(mux)
 	s.routesPeeks(mux)
 	s.routesOffsite(mux)
-	s.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second,
+	idleTimeout := s.IdleTimeout
+	if idleTimeout <= 0 {
+		idleTimeout = 60 * time.Second
+	}
+	s.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: idleTimeout,
 		ConnContext: func(ctx context.Context, c net.Conn) context.Context { return context.WithValue(ctx, connKey{}, c) }}
 	return s.srv.Serve(l)
 }

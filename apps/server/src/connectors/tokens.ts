@@ -12,7 +12,12 @@
  * the connection is active, and the IMAP adapter opens the password itself. A refused password marks it
  * `needs_reauth` (`password_refused`) there.
  */
-import type { ConnectorProvider, GoogleUserType, ReauthReason } from '@whombat/core';
+import {
+  CONNECTOR_PROVIDER_LABELS,
+  type ConnectorProvider,
+  type GoogleUserType,
+  type ReauthReason,
+} from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { outsideCommandScope } from '../commit/scope';
 import { connections } from '../db/schema/index';
@@ -65,7 +70,11 @@ export class StoredConnectionTokens implements ConnectionTokens {
     options: { forceRefresh?: boolean } = {},
   ): Promise<string> {
     const row = await connectionOfAccount(this.services.db, accountId, provider);
-    if (!row) throw new ConnectionUnavailableError('not_connected', 'This account hasn’t connected Google.');
+    if (!row)
+      throw new ConnectionUnavailableError(
+        'not_connected',
+        `This account hasn’t connected ${CONNECTOR_PROVIDER_LABELS[provider]}.`,
+      );
     if (provider === 'imap') {
       if (row.status !== 'active')
         throw new ConnectionUnavailableError('needs_reauth', 'This mail account needs a new password.');
@@ -83,7 +92,7 @@ export class StoredConnectionTokens implements ConnectionTokens {
     if (row.status !== 'active')
       throw new ConnectionUnavailableError(
         'needs_reauth',
-        'This Google connection needs you to sign in again.',
+        `This ${CONNECTOR_PROVIDER_LABELS[row.provider]} connection needs you to sign in again.`,
       );
     const fresh = force ? null : this.freshAccess(row);
     if (fresh) {
@@ -128,18 +137,20 @@ export class StoredConnectionTokens implements ConnectionTokens {
     const { services } = this;
     // Read again: the row may have changed (reauth, another refresh) since the caller read it.
     const [row] = await services.db.select().from(connections).where(eq(connections.id, id));
+    // The provider of a row that is gone isn't known: Google, as it always said.
     if (!row) throw new ConnectionUnavailableError('not_connected', 'This account hasn’t connected Google.');
+    const label = CONNECTOR_PROVIDER_LABELS[row.provider];
     if (row.status !== 'active')
       throw new ConnectionUnavailableError(
         'needs_reauth',
-        'This Google connection needs you to sign in again.',
+        `This ${label} connection needs you to sign in again.`,
       );
     const fresh = force ? null : this.freshAccess(row);
     if (fresh) return fresh;
 
     const app = await googleAppCredentials(services, row.provider);
     if (!app && providerMode(services, row.provider) === 'real')
-      throw new ConnectionUnavailableError('no_app', 'Google isn’t set up on this Whombat.');
+      throw new ConnectionUnavailableError('no_app', `${label} isn’t set up on this Whombat.`);
     const refreshToken = openConnectionToken(services.custody, row.id, 'refresh', row.refreshTokenEnc);
     let tokens: Awaited<ReturnType<typeof services.google.oauth.refresh>>;
     try {
@@ -158,7 +169,7 @@ export class StoredConnectionTokens implements ConnectionTokens {
         if (!marked && !again) return this.refresh(id, false, true);
         throw new ConnectionUnavailableError(
           'needs_reauth',
-          'Google signed this connection out. Connect it again.',
+          `${label} signed this connection out. Connect it again.`,
         );
       }
       throw err;
@@ -190,7 +201,7 @@ export class StoredConnectionTokens implements ConnectionTokens {
     if (stored.length === 0) {
       // Reconnected (maybe to another Google account) while Google answered: this token is the old grant's.
       if (!again) return this.refresh(id, false, true);
-      throw new ConnectionUnavailableError('needs_reauth', 'This Google connection changed. Try again.');
+      throw new ConnectionUnavailableError('needs_reauth', `This ${label} connection changed. Try again.`);
     }
     return tokens.accessToken;
   }

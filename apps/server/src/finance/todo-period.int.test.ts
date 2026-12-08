@@ -17,6 +17,7 @@ import { SESSION_PROTOCOL } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
+  financeBankLines,
   financeCounterparties,
   financeDossiers,
   financeProposals,
@@ -25,7 +26,7 @@ import {
 import { TEST_BURROW_ID } from '../seed/test-world';
 import { financeVatKit } from '../test/finance-vat';
 import { useTestServer } from '../test/harness';
-import { financeTodo } from './todo';
+import { financeTodo, TODO_SCAN } from './todo';
 
 const t = useTestServer({ seed: true });
 const kit = financeVatKit(t);
@@ -286,6 +287,29 @@ describe('a question about one business’s payment of another’s invoice', () 
       expect(keys(await todo(billed, { ...query, period: '2026-Q2' }))).toContain(key);
       expect(keys(await todo(billed, { ...query, period: '2026-Q1' }))).not.toContain(key);
     }
+  });
+});
+
+describe('a payment beside the period filter past the oldest lines To do reads', () => {
+  it('still shows in its own period', async () => {
+    const adminId = await business('ManyLines');
+    const bankAccountId = await bankAccount(adminId, 'NL44RABO0123456789');
+    const first = await seedBankLine({ adminId, bankAccountId, amount: -100, bookingDate: '2026-01-02' });
+    const [held] = await db().select().from(financeBankLines).where(eq(financeBankLines.id, first));
+    // More older waiting lines than one read of To do takes.
+    const older = Array.from({ length: TODO_SCAN }, (_, i) => ({
+      ...(held as typeof financeBankLines.$inferSelect),
+      id: newId('financeBankLine'),
+      bookingDate: '2026-01-05',
+      description: `Older ${i}`,
+      lineHash: `older-${adminId}-${i}`,
+    }));
+    for (let i = 0; i < older.length; i += 1_000)
+      await db()
+        .insert(financeBankLines)
+        .values(older.slice(i, i + 1_000));
+    const late = await seedBankLine({ adminId, bankAccountId, amount: -250, bookingDate: '2026-11-10' });
+    expect(keys(await todo(adminId, { period: '2026-Q4' }))).toContain(`b:${late}`);
   });
 });
 

@@ -108,6 +108,25 @@ describe('reading Proxmox Backup Server (SD-50)', () => {
     expect(storeFull({ ...(stores[0] as PbsStore), fullAt: null }, now)).not.toBeNull();
   });
 
+  it('an error answer keeps its status as the read’s', () => {
+    expect(new StatusProblem('Proxmox Backup Server answered 500.', 500)).toMatchObject({
+      status: 500,
+      httpStatus: 500,
+      missing: false,
+    });
+  });
+
+  it('keeps the newest 800 readings of a long history, each at its own time', () => {
+    const history = Array.from({ length: 1000 }, (_, i) => i);
+    const [store] = parseUsage(
+      { data: [{ store: 'tank', 'history-start': 1_000, 'history-delta': 60, history }] },
+      now,
+    );
+    expect(store?.history).toHaveLength(800);
+    expect(store?.history[0]).toEqual({ at: new Date((1_000 + 200 * 60) * 1000), value: 200 });
+    expect(store?.history.at(-1)).toEqual({ at: new Date((1_000 + 999 * 60) * 1000), value: 999 });
+  });
+
   it('reads namespaces, groups, snapshots, jobs and failed tasks', () => {
     expect(parseNamespaces(fixture('pbs-namespaces.json'))).toEqual(['', 'lab']);
     const groups = parseGroups(fixture('pbs-groups-tank.json'), 'tank', '');

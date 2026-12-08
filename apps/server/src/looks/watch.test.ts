@@ -201,8 +201,11 @@ describe('the watcher (look-research.md LR-01…LR-03)', () => {
     expect(planPass(pass({ looks: [ha], live: [fixing] })).unreported).toEqual([fixing.id]);
     const running = row('connection:ha', { state: 'looking', turnEnded: false });
     expect(planPass(pass({ looks: [ha], live: [running] })).unreported).toEqual([]);
-    const stale = { ...running, startedAt: new Date(now.getTime() - LOOKING_MAX_MS) };
+    const stale = { ...running, stateAt: new Date(now.getTime() - LOOKING_MAX_MS) };
     expect(planPass(pass({ looks: [ha], live: [stale] })).unreported).toEqual([stale.id]);
+    // A retry that started looking again just now isn't stale, though its first start was long ago.
+    const retried = { ...running, startedAt: new Date(now.getTime() - 2 * LOOKING_MAX_MS) };
+    expect(planPass(pass({ looks: [ha], live: [retried] })).unreported).toEqual([]);
     // A stale one no longer holds the next look back.
     const nas = look('connection:nas');
     expect(

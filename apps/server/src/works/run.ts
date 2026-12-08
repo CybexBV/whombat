@@ -59,6 +59,7 @@ export async function testOnce(
   deadlineMs = TEST_DEADLINE_MS,
 ): Promise<TestResult> {
   let step: string | undefined;
+  const stop = new AbortController();
   const tools = testTools(
     (req) => fetch(req),
     row,
@@ -66,17 +67,21 @@ export async function testOnce(
     (s) => {
       step = s;
     },
+    stop.signal,
   );
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<TestResult>((resolve) => {
-    timer = setTimeout(
-      () => resolve({ outcome: 'broken', ...(step ? { step } : {}), reason: 'timeout', facts: {} }),
-      deadlineMs,
-    );
+    timer = setTimeout(() => {
+      stop.abort();
+      resolve({ outcome: 'broken', ...(step ? { step } : {}), reason: 'timeout', facts: {} });
+    }, deadlineMs);
     timer.unref?.();
   });
+  const steps = runSteps(SERVICE_TESTS[kind], tools);
+  // Past the deadline nobody waits for the steps any more: what they end with later must not go unhandled.
+  steps.catch(() => undefined);
   try {
-    return await Promise.race([runSteps(SERVICE_TESTS[kind], tools), late]);
+    return await Promise.race([steps, late]);
   } catch (err) {
     // A test that broke on something it didn't expect counts as an answer it couldn't read, at the step it was at.
     const failed =
@@ -131,6 +136,6 @@ export async function worksPass(
     if (made) runs = [made, ...runs];
   }
   if (!fresh(runs, now)) return { lines: [], skipped: true };
-  const line = worksNotice(row.catalogId, displayName(row), runs, timeZone);
+  const line = worksNotice(row.catalogId, displayName(row), runs, timeZone, now);
   return { lines: line ? [line] : [], skipped: false };
 }

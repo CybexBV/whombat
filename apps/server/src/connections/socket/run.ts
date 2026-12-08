@@ -58,11 +58,9 @@ async function signIn(target: SocketTarget, session: SocketSession, deadlineAt: 
   const login = target.spec.login;
   if (!login) return [];
   if (login.when === 'asked' && !session.hello.asksSignIn) return [];
-  if (!target.login) {
-    // Nothing to sign in with: fine unless the server asks (a Builder that has a password now).
-    if (login.when === 'asked') throw new SocketSignInRefused('needed');
-    return [];
-  }
+  // Signing in is due here (always, or the server asked) and there is nothing to sign in with: say so rather than call
+  // without, which the server would refuse anyway.
+  if (!target.login) throw new SocketSignInRefused('needed');
   const params = fillLoginParams(login.params, target.login);
   if (params === null) throw new SocketSignInRefused('needed');
   return session.signIn(login.method, params, deadlineAt);

@@ -613,6 +613,10 @@ describe('one cause with the real hosts service', () => {
     if (!keptCause) throw new Error('Missing the previous cause');
     await keepCauses(t.services, t.burrowId, new Map([[keptCause.thingId, keptCause]]), answered);
     expect(await cause()).toBeUndefined();
+    // A cause still kept from before goes in the same pass once the thing answered.
+    await t.services.db.insert(thingCauses).values(keptCause);
+    await keepCauses(t.services, t.burrowId, new Map([[keptCause.thingId, keptCause]]), answered);
+    expect(await cause()).toBeUndefined();
     await passCauses(t.services, answered);
     expect(await cause()).toBeUndefined();
     const shop = (await things(t.services, await viewer(), answered)).find(

@@ -11,7 +11,7 @@ import { commitAs } from '../routes/burrows';
 import { type RouteDef, route } from '../routes/define';
 import { recordSkillChange } from './commands';
 import { refuseUnlessAllowed, skillsCall } from './hermes';
-import { findSkill, itemNow, libraryView, viewerOf } from './library';
+import { findSkill, itemNow, libraryView, skillItem, viewerOf } from './library';
 import { bodyOf, originalOf, withBody } from './text';
 
 /** A file of a skill as text (`bad_request` for one that isn't). */
@@ -32,7 +32,7 @@ export const libraryRoutes: RouteDef[] = [
     const viewer = viewerOf(access.principal);
     const s = await findSkill(services, query.name);
     const read = await skillsCall(services, 'skills.read', { path: s.path });
-    const item = await itemNow(services, viewer, query.name);
+    const item = skillItem(services, viewer, s);
     if (!item) throw notFound('Skill');
     return {
       item,

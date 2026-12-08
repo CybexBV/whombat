@@ -536,7 +536,6 @@ export async function publishUnread(
       },
       eventId: null,
       at,
-      outboxId: null,
     });
   }
 }

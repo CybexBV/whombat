@@ -6,6 +6,7 @@
  * carries the link and is sent again as it was after a restart) needs no secret kept beside it. It works while that
  * lead's launch is live, or ended within the last half hour, and its project is open.
  */
+import { timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { ARTIFACT_MAX_BYTES, projectsOn } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
@@ -62,8 +63,14 @@ interface Owner {
   conversationId: string;
 }
 
+function keysEqual(a: string, b: string): boolean {
+  const ab = Buffer.from(a);
+  const bb = Buffer.from(b);
+  return ab.length === bb.length && timingSafeEqual(ab, bb);
+}
+
 async function ownerOf(services: Services, requestId: string, key: string): Promise<Owner | null> {
-  if (key !== pictureKey(services, requestId)) return null;
+  if (!keysEqual(key, pictureKey(services, requestId))) return null;
   const [launch] = await services.db
     .select()
     .from(projectLaunches)

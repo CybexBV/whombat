@@ -1034,11 +1034,6 @@ export const TRAFFIC_STEP_S = 3600;
 /** Kept an hour per server: a day's bar changes slowly. */
 export const TRAFFIC_CACHE_MS = 3600_000;
 
-/** What a server sent (bytes/s) per hour from Hetzner's `network` metrics answer. */
-export function sentPoints(raw: unknown): RawPoint[] {
-  return seriesPoints(rec(rec(rec(raw).metrics).time_series), 'network.0.bandwidth.out', (v) => v);
-}
-
 /** One server's hourly CPU (% of all vCPUs) and inbound/outbound network (bytes/s) from Hetzner's `cpu,network` answer. */
 export function activityPoints(
   raw: unknown,

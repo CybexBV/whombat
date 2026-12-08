@@ -175,8 +175,12 @@ async function quietAlerts(
       : untilWords(end as Date, now, w.timeZone);
   await sign(services, w, { ...base, kind: `quiet.${how}`, title: quietTitle(how, line.title, words) });
   if (!after) return null;
-  const names = await quietNames(services.db, [{ byId: w.person.id }]);
-  return alertQuiet(after, { now, names, untilWords: (d) => untilWords(d, now, w.timeZone) }) ?? null;
+  const [names, locale] = await Promise.all([
+    quietNames(services.db, [{ byId: w.person.id }]),
+    w.hosts.locale(),
+  ]);
+  const sayUntil = (d: Date) => untilWords(d, now, w.timeZone, locale);
+  return alertQuiet(after, { now, names, untilWords: sayUntil, locale }) ?? null;
 }
 
 /**
@@ -348,7 +352,7 @@ async function quietHint(
   // The server's row goes out again when its dot changed (realtime `hosts.server`).
   w.hosts.touched(serverId);
   if (!row) return null;
-  return quietOf(row, await quietNames(services.db, [row]), now, w.timeZone);
+  return quietOf(row, await quietNames(services.db, [row]), now, w.timeZone, await w.hosts.locale());
 }
 
 /* What Whombat watches --------------------------------------------------------------------------------------------- */
@@ -374,10 +378,11 @@ export async function serverWatch(
 
 async function watchOf(services: Services, w: Who, serverId: string): Promise<ThingWatch> {
   const now = services.clock();
-  const [{ rules: offs, limits }, fleet, quiet] = await Promise.all([
+  const [{ rules: offs, limits }, fleet, quiet, locale] = await Promise.all([
     hubSettings(w, serverId),
     hostsCall(() => w.hosts.fleet()),
     thingQuiet(services.db, w.burrowId, serverThingId(serverId)),
+    w.hosts.locale(),
   ]);
   const acked = fleet.alerts.filter((a) => a.serverId === serverId && a.state === 'open' && a.acknowledged);
   const hubPeople = [...offs.map((o) => o.by), ...acked.map((a) => a.acknowledged?.by)]
@@ -455,8 +460,9 @@ async function watchOf(services: Services, w: Who, serverId: string): Promise<Th
     });
   }
   for (const a of acked) {
-    const line = alertLine(a);
-    const q = alertQuiet(a, { now, names, untilWords: (d) => untilWords(d, now, w.timeZone) });
+    const line = alertLine(a, locale);
+    const words = (d: Date) => untilWords(d, now, w.timeZone, locale);
+    const q = alertQuiet(a, { now, names, untilWords: words, locale });
     if (!q) continue;
     at(line.check, line.title).exceptions.push({
       ...(line.subject ? { subject: line.subject } : {}),
@@ -672,7 +678,7 @@ export async function quietServerPass(services: Services): Promise<number> {
     quietBook(services.db, [burrow.id]),
   ]);
   const cards = new Map(arr(fleet.servers).map((c) => [String(obj(c).id), obj(c)] as const));
-  const hints = fleetHints(arr(fleet.hints).map(toHostHint), agents);
+  const hints = fleetHints(arr(fleet.hints).map(toHostHint), agents, await hosts.locale());
   const things = await serverThings(services, burrow.id);
   let ended = 0;
   for (const thing of things) {

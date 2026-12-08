@@ -261,7 +261,6 @@ export async function notify(services: Services, all: readonly NotificationDraft
       event: { type: 'notification.created', item: inboxItem(row, approval) },
       eventId: null,
       at: iso(row.createdAt),
-      outboxId: null,
     });
     const push = prepare(draft, row);
     if (push) pushes.push(push);

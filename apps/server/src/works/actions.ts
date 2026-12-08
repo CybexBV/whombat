@@ -51,6 +51,8 @@ export async function worksAction(
   fetch?: TestFetch,
 ): Promise<{ message: string; refresh: true }> {
   if (viewer.principal.kind !== 'person') throw forbidden('Only you can use a page’s actions.');
+  // A service Whombat has no test for has no test card: its switch mustn't be set either.
+  if (!hasServiceTest(row.catalogId)) throw badRequest('This has no such action.');
   const said = async (words: string) => ({
     message: clip(localizePhrase(words, await burrowLocale(services, viewer.burrowId)), 200),
     refresh: true as const,

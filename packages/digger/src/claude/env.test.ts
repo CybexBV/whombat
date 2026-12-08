@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   utimesSync,
@@ -10,10 +11,11 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   applyTrafficPolicy,
   bundledClaudeBinary,
+  claudeBinaryVersion,
   cliEnv,
   GatewayConfigError,
   processWorkdir,
@@ -156,7 +158,7 @@ describe('Claude environment, traffic policy, gateway validation, and workdir', 
     expect(existsSync(lock)).toBe(false);
   });
 
-  it('resolves explicit commands and falls back to install prefixes for a missing or outdated PATH CLI', () => {
+  it('resolves explicit commands and falls back to install prefixes for a missing or outdated PATH CLI', async () => {
     const dir = makeTemp('digger-bin-');
     const oldBinDir = join(dir, 'old-path');
     const homeDir = join(dir, 'home');
@@ -173,19 +175,51 @@ describe('Claude environment, traffic policy, gateway validation, and workdir', 
     chmodSync(newClaude, 0o755);
 
     // Explicit command is never second-guessed.
-    expect(resolveClaudeBinary(oldClaude, { PATH: oldBinDir, HOME: homeDir })).toEqual([oldClaude]);
+    expect(await resolveClaudeBinary(oldClaude, { PATH: oldBinDir, HOME: homeDir })).toEqual([oldClaude]);
 
     // A bare `claude` missing from PATH is found in the usual install directories.
     const emptyBinDir = join(dir, 'empty-path');
     mkdirSync(emptyBinDir);
-    expect(resolveClaudeBinary('claude', { PATH: emptyBinDir, HOME: homeDir })).toEqual([newClaude]);
+    expect(await resolveClaudeBinary('claude', { PATH: emptyBinDir, HOME: homeDir })).toEqual([newClaude]);
 
     // WHOMBAT_CLAUDE_PATH wins over default resolution.
-    expect(resolveClaudeBinary(undefined, { WHOMBAT_CLAUDE_PATH: newClaude })).toEqual([newClaude]);
+    expect(await resolveClaudeBinary(undefined, { WHOMBAT_CLAUDE_PATH: newClaude })).toEqual([newClaude]);
 
     // With no bundled binary, an outdated `claude` on PATH gives way to a current one in an install directory.
     if (bundledClaudeBinary() === null) {
-      expect(resolveClaudeBinary(undefined, { PATH: oldBinDir, HOME: homeDir })).toEqual([newClaude]);
+      expect(await resolveClaudeBinary(undefined, { PATH: oldBinDir, HOME: homeDir })).toEqual([newClaude]);
+    }
+  });
+
+  it('asks the CLI its version without holding up the engine, and waits a while before asking a failing one again', async () => {
+    const dir = makeTemp('digger-ver-');
+    const slow = join(dir, 'slow-claude');
+    writeFileSync(slow, '#!/bin/sh\nsleep 0.3\necho "2.1.302 (Claude Code)"\n');
+    chmodSync(slow, 0o755);
+    let ticked = false;
+    const timer = setTimeout(() => {
+      ticked = true;
+    }, 20);
+    expect(await claudeBinaryVersion(slow, { PATH: '/usr/bin:/bin' })).toEqual([2, 1, 302]);
+    clearTimeout(timer);
+    expect(ticked).toBe(true);
+
+    const runs = join(dir, 'runs');
+    const failing = join(dir, 'failing-claude');
+    writeFileSync(failing, `#!/bin/sh\necho run >> '${runs}'\nexit 1\n`);
+    chmodSync(failing, 0o755);
+    const count = () =>
+      existsSync(runs) ? readFileSync(runs, 'utf8').split('\n').filter(Boolean).length : 0;
+    expect(await claudeBinaryVersion(failing, { PATH: '/usr/bin:/bin' })).toBeNull();
+    expect(await claudeBinaryVersion(failing, { PATH: '/usr/bin:/bin' })).toBeNull();
+    expect(count()).toBe(1);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + 31_000);
+      expect(await claudeBinaryVersion(failing, { PATH: '/usr/bin:/bin' })).toBeNull();
+      expect(count()).toBe(2);
+    } finally {
+      vi.useRealTimers();
     }
   });
 

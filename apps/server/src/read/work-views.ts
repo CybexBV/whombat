@@ -334,19 +334,17 @@ export async function inbox(
   const paginated = options.limit !== undefined || options.before !== undefined;
   const limit = Math.min(200, Math.max(1, options.limit ?? 200));
   const cursor = parseInboxCursor(options.before);
-  const truncAt = sql`date_trunc('milliseconds', ${notifications.createdAt})`;
   const where = [eq(notifications.principalId, principalId)];
   if (filter !== 'all') {
     where.push(inArray(notifications.kind, [...FILTER_KINDS[filter]]));
   }
   if (cursor) {
-    const cursorIso = cursor.at.toISOString();
     const cond = cursor.id
       ? or(
-          sql`${truncAt} < ${cursorIso}::timestamptz`,
-          and(sql`${truncAt} = ${cursorIso}::timestamptz`, lt(notifications.id, cursor.id)),
+          lt(notifications.createdAt, cursor.at),
+          and(eq(notifications.createdAt, cursor.at), lt(notifications.id, cursor.id)),
         )
-      : sql`${truncAt} < ${cursorIso}::timestamptz`;
+      : lt(notifications.createdAt, cursor.at);
     if (cond) where.push(cond);
   }
   const queryCounts = () =>
@@ -364,7 +362,7 @@ export async function inbox(
       .select()
       .from(notifications)
       .where(and(...where))
-      .orderBy(desc(truncAt), desc(notifications.id))
+      .orderBy(desc(notifications.createdAt), desc(notifications.id))
       .limit(paginated ? limit + 1 : limit),
     paginated || filter !== 'all' ? queryCounts() : Promise.resolve(null),
   ]);

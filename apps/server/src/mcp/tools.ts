@@ -110,6 +110,7 @@ import { scheduleTool } from '../schedules/tool';
 import type { Services } from '../services';
 import { SETTINGS_TOOL_HANDLERS } from '../settings/tools';
 import { shareLinkTool } from '../shares/tool';
+import { dispatchWaitsOnPlan } from '../t3code/follow';
 import { reportToWhombatTeamTool, whombatTeamReportsTool } from '../team-reports/tool';
 import { watchChecksTool } from '../things/quiet/agent';
 import { quietUntilTool } from '../things/quiet/window-service';
@@ -390,6 +391,25 @@ function storedOffer(r: { asks?: boolean; suggestions?: string[]; more?: string 
   return { asks: r.asks ?? false, suggestions: r.suggestions ?? [], more: r.more ?? null };
 }
 
+/**
+ * A turn woken for a T3 Code plan waiting on go-ahead is asking the person for their decision: default `asks` to true
+ * in that thread even when the model omits a trailing question mark, unless the caller explicitly sets `asks`.
+ */
+async function defaultPlanAsks(
+  ctx: ToolContext,
+  asks: boolean | undefined,
+  conversationId: string,
+  threadRootId: string | null,
+): Promise<boolean | undefined> {
+  if (asks !== undefined) return asks;
+  if (
+    conversationId !== ctx.dispatch.conversationId ||
+    (threadRootId ?? null) !== (ctx.dispatch.threadRootId ?? null)
+  )
+    return undefined;
+  return (await dispatchWaitsOnPlan(ctx.services.db, ctx.dispatch)) ? true : undefined;
+}
+
 export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
   post_message: async (ctx, input) => {
     keepInTurn(ctx, input.conversationId);
@@ -397,6 +417,7 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
     await keepToAsker(ctx, input.conversationId, 'Conversation');
     // In a project's thread a post goes in that thread, where the person's answer reaches the project.
     const projectThread = await projectThreadForPost(ctx.services.db, ctx.dispatch, input.conversationId);
+    const asks = await defaultPlanAsks(ctx, input.asks, input.conversationId, projectThread ?? null);
     return run(
       ctx,
       sendMessage,
@@ -405,7 +426,7 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
         ...postedWords(input),
         ...(projectThread ? { threadRootId: projectThread } : {}),
         ...(input.attachmentIds?.length ? { attachmentIds: input.attachmentIds } : {}),
-        ...(input.asks !== undefined ? { asks: input.asks } : {}),
+        ...(asks !== undefined ? { asks } : {}),
       },
       (r) => ({ messageId: r.id, ...storedOffer(r) }),
     );
@@ -424,27 +445,29 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
         root?.threadRootId ?? root?.id ?? null,
       );
     if (!root || root.burrowId !== ctx.burrowId) throw notFound('Message');
-    keepInTurn(ctx, root.conversationId, root.threadRootId ?? root.id);
+    const threadRootId = root.threadRootId ?? root.id;
+    keepInTurn(ctx, root.conversationId, threadRootId);
     await keepToAsker(ctx, root.conversationId, 'Message');
     // A member who may only ask hears the answer where they asked: the turn writes in its own thread and nowhere else.
     if (
       ctx.dispatch.capped &&
       (root.conversationId !== ctx.dispatch.conversationId ||
-        (root.threadRootId ?? root.id) !== (ctx.dispatch.threadRootId ?? ctx.dispatch.messageId))
+        threadRootId !== (ctx.dispatch.threadRootId ?? ctx.dispatch.messageId))
     )
       throw forbidden('This turn answers where it was asked: reply in its own thread.');
     // It can't upload, so a file it names could only be one it didn't make here.
     if (input.attachmentIds?.length && outsidersTurn(ctx.dispatch))
       throw forbidden('This work came from outside: reply in words, without files.');
+    const asks = await defaultPlanAsks(ctx, input.asks, root.conversationId, threadRootId);
     return run(
       ctx,
       sendMessage,
       {
         conversationId: root.conversationId,
         ...postedWords(input),
-        threadRootId: root.threadRootId ?? root.id,
+        threadRootId,
         ...(input.attachmentIds?.length ? { attachmentIds: input.attachmentIds } : {}),
-        ...(input.asks !== undefined ? { asks: input.asks } : {}),
+        ...(asks !== undefined ? { asks } : {}),
       },
       (r) => ({ messageId: r.id, ...storedOffer(r) }),
     );

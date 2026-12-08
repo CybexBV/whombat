@@ -373,7 +373,7 @@ describe('a member’s session', () => {
     );
     const at = new Date().toISOString();
     const publish = (topic: string, event: unknown) =>
-      m.t.services.bus.publish({ topic, event: event as never, eventId: null, at, outboxId: null });
+      m.t.services.bus.publish({ topic, event: event as never, eventId: null, at });
     const me = topics.me(noor.principalId);
     publish(me, { type: 'conversation.unread', conversationId: IDS.dmDusty, unread: 1, mentions: 0 });
     publish(me, { type: 'vault.updated', entryId: null });
@@ -835,7 +835,7 @@ describe('an owner’s app from before channels', () => {
     await older.waitFor((x) => x.t === 'subscribed');
     const at = new Date().toISOString();
     const publish = (topic: string, event: unknown) =>
-      m.t.services.bus.publish({ topic, event: event as never, eventId: null, at, outboxId: null });
+      m.t.services.bus.publish({ topic, event: event as never, eventId: null, at });
     publish(topics.me(IDS.mara), {
       type: 'conversation.unread',
       conversationId: channelId,
@@ -886,5 +886,72 @@ describe('an owner’s app from before channels', () => {
         details: expect.objectContaining({ code: 'client_below_security_floor' }),
       }),
     );
+  });
+
+  it('removing a member withdraws their open invitations and rejects invitations from removed creators', async () => {
+    const adminInvite = (await owner.request('members.invite', {
+      name: 'Remi',
+      access: 'ask',
+      role: 'admin',
+    })) as unknown as Ok;
+    expect(adminInvite, JSON.stringify(adminInvite)).toMatchObject({ t: 'result' });
+    const adminClient = await m.client(testIdentity());
+    const joined = (await adminClient.request('enroll.invite.accept', {
+      secret: adminInvite.output.secret as string,
+      name: 'Remi',
+      endpoint: { label: 'Remi’s laptop', platform: 'web' },
+    })) as unknown as Ok;
+    expect(joined).toMatchObject({ t: 'result' });
+    const [remi] = await m.t.services.db
+      .select()
+      .from(principals)
+      .where(eq(principals.accountId, joined.output.accountId as string));
+    expect(remi).toBeDefined();
+
+    // Admin creates an open invitation, then owner removes the admin.
+    const madeByAdmin = (await adminClient.request('members.invite', {
+      name: 'Sander',
+      access: 'talk',
+    })) as unknown as Ok;
+    expect(madeByAdmin).toMatchObject({ t: 'result' });
+    const inviteId = (madeByAdmin.output.invite as { id: string }).id;
+    const secret = madeByAdmin.output.secret as string;
+
+    const removed = (await owner.request('members.remove', {
+      principalId: remi?.id as string,
+    })) as unknown as Ok;
+    expect(removed).toMatchObject({ t: 'result', output: { removed: true } });
+
+    const [inviteRow] = await m.t.services.db
+      .select()
+      .from(memberInvites)
+      .where(eq(memberInvites.id, inviteId));
+    expect(inviteRow?.withdrawnAt).not.toBeNull();
+    const revokedEvent = await lastEvent('invite.revoked');
+    expect((revokedEvent?.payload as { inviteId?: string })?.inviteId).toBe(inviteId);
+
+    const guest = await m.client(testIdentity());
+    expect(await guest.request('enroll.invite.check', { secret })).toMatchObject({ t: 'error' });
+
+    // Even if an invitation row were still open in the DB, check and accept reject a removed creator.
+    await m.t.services.db
+      .update(memberInvites)
+      .set({ withdrawnAt: null })
+      .where(eq(memberInvites.id, inviteId));
+    expect(await guest.request('enroll.invite.check', { secret })).toMatchObject({
+      t: 'error',
+      details: expect.objectContaining({ code: 'invite_invalid' }),
+    });
+    expect(
+      await guest.request('enroll.invite.accept', {
+        secret,
+        name: 'Sander',
+        endpoint: { label: 'Sander’s phone', platform: 'web' },
+      }),
+    ).toMatchObject({
+      t: 'error',
+      details: expect.objectContaining({ code: 'invite_invalid' }),
+    });
+    guest.close();
   });
 });

@@ -32,32 +32,40 @@ type unitPlan struct {
 }
 
 // plan returns the files the candidate needs in staging: per component its index and the blobs of the paths the store
-// lacks. It downloads the (small) indexes it needs to read. Transient failures (network,
-// helper unreachable) are returned as they are; a corrupt index as *planError.
-func (e *Engine) plan(ctx context.Context, c *Candidate) ([]trust.Artifact, []unitPlan, error) {
+// lacks, plus the set of artifact SHA-256 digests already verified present in staging during this pass. It downloads
+// the (small) indexes it needs to read. Transient failures (network, helper unreachable) are returned as they are; a
+// corrupt index as *planError.
+func (e *Engine) plan(ctx context.Context, c *Candidate) ([]trust.Artifact, []unitPlan, map[string]bool, error) {
 	var arts []trust.Artifact
 	var plans []unitPlan
+	present := map[string]bool{}
+	checked := map[string]bool{}
 	for _, ia := range c.Release.Indexes(c.Class == ClassHost) {
 		arts = append(arts, ia)
-		if !e.Staging.Present(ia) {
-			if err := e.Staging.Download(ctx, ia); err != nil {
-				if errors.Is(err, trust.ErrArtifact) {
-					return nil, nil, &planError{code: "download_corrupt", err: err}
+		iaSHA := ia.SHA256()
+		if !present[iaSHA] {
+			if !e.Staging.Present(ia) {
+				if err := e.Staging.Download(ctx, ia); err != nil {
+					if errors.Is(err, trust.ErrArtifact) {
+						return nil, nil, nil, &planError{code: "download_corrupt", err: err}
+					}
+					return nil, nil, nil, err
 				}
-				return nil, nil, err
 			}
+			present[iaSHA] = true
+			checked[iaSHA] = true
 		}
 		b, err := e.Staging.ReadStaged(ia)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		ci, err := trust.ParseClosureIndex(b, ia)
 		if err != nil {
-			return nil, nil, &planError{code: "download_corrupt", err: err}
+			return nil, nil, nil, &planError{code: "download_corrupt", err: err}
 		}
 		res, err := e.Helper.Do(ctx, proto.Request{V: proto.Version, Op: proto.OpMissingPaths, StorePaths: ci.StorePaths()})
 		if err != nil {
-			return nil, nil, fmt.Errorf("missing-paths: %w", err)
+			return nil, nil, nil, fmt.Errorf("missing-paths: %w", err)
 		}
 		missing := make(map[string]bool, len(res.Missing))
 		for _, p := range res.Missing {
@@ -71,13 +79,20 @@ func (e *Engine) plan(ctx context.Context, c *Candidate) ([]trust.Artifact, []un
 			up.missing++
 			blob := ci.Blob(i)
 			arts = append(arts, blob)
-			if !e.Staging.Present(blob) {
+			sha := blob.SHA256()
+			if !checked[sha] {
+				checked[sha] = true
+				if e.Staging.Present(blob) {
+					present[sha] = true
+				}
+			}
+			if !present[sha] {
 				up.bytes += blob.Length
 			}
 		}
 		plans = append(plans, up)
 	}
-	return arts, plans, nil
+	return arts, plans, present, nil
 }
 
 // logPlan writes one line per component: what is left to download.

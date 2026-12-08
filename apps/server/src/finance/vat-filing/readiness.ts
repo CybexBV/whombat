@@ -27,7 +27,7 @@ import { compareFigures, comparisonView, storedDifferences } from '../reports/co
 import { vatReturnWhole } from '../reports/vat';
 import type { AdministrationRow } from '../views';
 import { datingRules } from './arrival';
-import { coveredThroughFromStart, statementDays, statementGaps } from './coverage';
+import { coveredThroughFromStart, statementDays, statementGaps, unfinishedIn } from './coverage';
 import { type DatingContext, unbookedDocumentCount } from './documents';
 import { bankStatementSpans, closedMonths } from './facts';
 import { type CadenceOn, vatCadence } from './movement';
@@ -167,8 +167,11 @@ export async function periodReadinessOf(
   const noBankAccounts = spans.length === 0;
   let statementGapsCount = 0;
   for (const account of spans) {
+    // A statement still being imported counts as a gap of its own, and no quiet confirmation covers it.
+    const importing = unfinishedIn(account.unfinished, days.from, days.to) !== null;
+    if (importing) statementGapsCount += 1;
     for (const gap of statementGaps(account.statements, days.from, days.to)) {
-      if (filed && gap.confirmable && quietIds.has(account.id)) continue;
+      if (filed && gap.confirmable && !importing && quietIds.has(account.id)) continue;
       statementGapsCount += 1;
     }
   }

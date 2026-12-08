@@ -65,6 +65,7 @@ interface Look {
   categories: BackupLookCategoryCount[] | null;
   bring: BackupLookBringResult | null;
   bringing: Promise<void> | null;
+  refreshing: Promise<void> | null;
 }
 
 /** Who looks: the person, their account's email (their own things in the backup) and the Whombat. */
@@ -103,6 +104,7 @@ export function bringSay(bring: BackupLookBringResult | null): string {
 export class BackupLooks {
   #look: Look | null = null;
   #stopIdle: (() => void) | null = null;
+  #opening: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly services: Services) {}
 
@@ -176,7 +178,21 @@ export class BackupLooks {
   }
 
   /** Opens a backup for reading (the same one again answers the same look; another closes the one open first). */
-  async open(
+  open(
+    port: BackupPort,
+    who: Looker,
+    checkpointId: string,
+    madeAt: () => Promise<Date | null>,
+  ): Promise<BackupLook> {
+    const run = this.#opening.then(
+      () => this.#open(port, who, checkpointId, madeAt),
+      () => this.#open(port, who, checkpointId, madeAt),
+    );
+    this.#opening = run.catch(() => {});
+    return run;
+  }
+
+  async #open(
     port: BackupPort,
     who: Looker,
     checkpointId: string,
@@ -214,7 +230,16 @@ export class BackupLooks {
   }
 
   /** Follows an opening peek to ready (its pool connected), and notices one that closed. */
-  private async refresh(look: Look): Promise<void> {
+  private refresh(look: Look): Promise<void> {
+    if (look.refreshing) return look.refreshing;
+    const task = this.#refresh(look).finally(() => {
+      if (look.refreshing === task) look.refreshing = null;
+    });
+    look.refreshing = task;
+    return task;
+  }
+
+  async #refresh(look: Look): Promise<void> {
     if (!look.peekId || (look.state !== 'opening' && look.state !== 'ready')) return;
     if (look.state === 'ready' && look.expiresAt && Date.parse(look.expiresAt) > Date.now()) return;
     let peek: Awaited<ReturnType<typeof readPeek>>;
@@ -224,6 +249,7 @@ export class BackupLooks {
       // The service didn't answer this time: the look stays as it is.
       return;
     }
+    if (look.state !== 'opening' && look.state !== 'ready') return;
     look.expiresAt = peek?.expiresAt ?? null;
     if (!peek || peek.state === 'closed') {
       await this.shut(look, 'closed');
@@ -235,7 +261,7 @@ export class BackupLooks {
       look.problem = { code: 'failed', message: LOOK_TEXT.failed };
       return;
     }
-    if (peek.state !== 'ready' || look.state === 'ready') return;
+    if (peek.state !== 'ready' || look.state !== 'opening') return;
     const database = peek.database ?? '';
     const root = peek.root ?? '';
     if (!PEEK_DATABASE.test(database) || !isAbsolute(root)) {
@@ -255,6 +281,10 @@ export class BackupLooks {
       await pool.sql.end({ timeout: 2 }).catch(() => {});
       await this.shut(look, 'failed');
       look.problem = { code: 'failed', message: LOOK_TEXT.failed };
+      return;
+    }
+    if (look.state !== 'opening' || look.pool !== null) {
+      await pool.sql.end({ timeout: 2 }).catch(() => {});
       return;
     }
     look.pool = pool;
@@ -441,6 +471,7 @@ function newLook(port: BackupPort, who: Looker, checkpointId: string, madeAt: Da
     categories: null,
     bring: null,
     bringing: null,
+    refreshing: null,
   };
 }
 

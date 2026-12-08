@@ -46,6 +46,7 @@ function input(over: Partial<FeedbackInput> = {}): FeedbackInput {
     fresh,
     newCount: 2,
     openCount: 5,
+    fixedCount: 1,
     recent: [
       ...fresh,
       report({ id: 'r3', status: 'resolved', reporterName: 'Jamie Ortega', createdAt: ago(2 * DAY) }),
@@ -99,7 +100,7 @@ describe('Website feedback’s page', () => {
   });
 
   it('says so when nothing is new', () => {
-    const view = feedbackView(input({ fresh: [], newCount: 0, openCount: 0, recent: [] }));
+    const view = feedbackView(input({ fresh: [], newCount: 0, openCount: 0, fixedCount: 0, recent: [] }));
     expect(slotProblems(view)).toEqual([]);
     expect(view.panels.map((p) => p.id)).toEqual(['new', 'reports']);
     expect(view.verdict).toBe('No new reports.');

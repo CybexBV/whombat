@@ -352,7 +352,7 @@ export class TrackerService {
       }
       const after = cursor.after;
       // The reports an automation ran for that are still open: read as far down as the lowest (TA-31).
-      const watched = await watchedReports(this.services.db, row.id);
+      const watched = await watchedReports(this.services.db, row.id, now);
       const read = await driver.poll({ after, watch: watched.map((w) => w.number) });
       // Never past a report it didn't read: when even a catch-up doesn't reach the cursor, nothing moves and the
       // connection says so (TA-59).

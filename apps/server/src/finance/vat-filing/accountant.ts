@@ -21,10 +21,11 @@ import { exactCents } from '../reports/balances';
 import type { AdministrationRow } from '../views';
 import { datingRules } from './arrival';
 import { byFirstDay } from './cadence';
-import { type DatingContext, filedRubricsNow, fiveGWholeOf, lateDocuments } from './documents';
+import { outstandingCorrection } from './corrections';
+import { type DatingContext, filedRubricsNow, lateDocuments } from './documents';
 import { closedMonths, filingChart, liveFilings, REVERSED_SQL } from './facts';
 import { periodOn, periodVatMovement, vatCadence, vatOpeningBalance } from './movement';
-import { filingCorrection, settlementPart, toLateDocument } from './status';
+import { settlementPart, toLateDocument } from './status';
 
 type Reader = Db | Tx;
 
@@ -88,8 +89,8 @@ export async function vatAccountantItems(
   // return a booking changed since it was filed is read again; the others keep the figures frozen with them.
   for (const filing of ordered) {
     if (periodRange(filing.periodKey).from > to || filing.changeFoundOn === null) continue;
-    const live = fiveGWholeOf(await filedRubricsNow(db, admin, await datingOf(), filing));
-    const correction = filingCorrection(filing, live, today);
+    const now = await filedRubricsNow(db, admin, await datingOf(), filing);
+    const correction = outstandingCorrection(filing, now, today, filings.values());
     if (!correction) continue;
     const foundIn = correction.foundOn !== null && correction.foundOn >= from && correction.foundOn <= to;
     if (!foundIn && !overlaps(filing.periodKey, from, to)) continue;

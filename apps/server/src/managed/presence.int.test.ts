@@ -67,7 +67,6 @@ describe('a managed session’s presence', () => {
         event: { type: 'pr.updated', pr: { id: 'pr_big', body: 'x'.repeat(100_000) } } as never,
         eventId: null,
         at: new Date().toISOString(),
-        outboxId: null,
       });
       const snap = (await session.waitFor((x) => x.t === 'snapshot_required')) as { cursor: string };
       const before = session.received.length;

@@ -233,11 +233,15 @@ func New(cfg *config.Config, recovery bool, log *slog.Logger) (*Daemon, error) {
 		units = health.SystemdUnits{Systemctl: cfg.Systemctl, Units: cfg.Runtime.Units}
 	}
 	helper := helperclient.Client{Socket: cfg.HelperSocket}
+	storeDir := "/nix/store"
+	if _, err := os.Stat(storeDir); err != nil {
+		storeDir = "/"
+	}
 	d.Engine = &update.Engine{
 		J: j, Helper: helper, Runtime: d.Runtime,
 		Health:         &health.Checker{Units: units, Runtime: d.Runtime, SessionAddr: cfg.Runtime.SessionAddr},
 		Host:           hostinfo.Host{BootIDPath: cfg.Host.BootIDPath, CurrentSystemLink: cfg.Host.CurrentSystem},
-		Staging:        &tufclient.Downloader{StagingDir: cfg.StagingDir, Source: tufclient.HTTPSource{BaseURL: cfg.TUF.TargetsURL, Client: &http.Client{Timeout: 2 * time.Hour}, Layout: cfg.TUF.TargetsLayout}, Space: tufclient.StatfsSpace{}, ReserveBytes: cfg.ReserveBytes},
+		Staging:        &tufclient.Downloader{StagingDir: cfg.StagingDir, StoreDir: storeDir, Source: tufclient.HTTPSource{BaseURL: cfg.TUF.TargetsURL, Client: &http.Client{Timeout: 2 * time.Hour}, Layout: cfg.TUF.TargetsLayout}, Space: tufclient.StatfsSpace{}, ReserveBytes: cfg.ReserveBytes},
 		AssignmentPath: cfg.AssignmentPath, Policy: update.DefaultPolicy(), RecoveryMode: recovery, Log: log,
 		Refresh:      func(ctx context.Context) error { _, err := d.refreshTUF(ctx); return err },
 		OnTransition: func(st update.State) { d.onTransition(st) },

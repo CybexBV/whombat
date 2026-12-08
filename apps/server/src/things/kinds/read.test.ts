@@ -150,6 +150,24 @@ describe('cachedRead kept long', () => {
     expect(await cachedRead(services, 'airtable:1', row, hourly.load, 3_600_000)).toBe('bases');
     expect(hourly.calls).toBe(1);
   });
+
+  it('keeps a page’s read asked for an hour past the usual 15 minutes too', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-23T12:00:00Z'));
+    const services = {} as Services;
+    const hourly = loader(['bases']);
+    const other = loader(['a', 'b']);
+    expect(await latestRead(services, 'airtable:1', row, hourly.load, { ttlMs: 3_600_000 })).toMatchObject({
+      value: 'bases',
+    });
+    vi.setSystemTime(Date.now() + 20 * 60_000);
+    await cachedRead(services, 'other:1', row, other.load);
+    expect(await latestRead(services, 'airtable:1', row, hourly.load, { ttlMs: 3_600_000 })).toMatchObject({
+      value: 'bases',
+      refreshing: false,
+    });
+    expect(hourly.calls).toBe(1);
+  });
 });
 
 describe('forgetConnectionReads (SD-S10)', () => {

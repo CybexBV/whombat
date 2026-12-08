@@ -261,6 +261,7 @@ func (h *Hub) approveAs(ctx context.Context, e store.Enrollment, id, group, by s
 	}
 	h.mu.Lock()
 	h.servers[id] = &srvState{meta: srv, guestStates: map[string]string{}, offline: true}
+	h.parentsChangedLocked()
 	h.mu.Unlock()
 	h.bus.PublishMinRank(store.RoleRank(store.RoleAdmin), "enrollment.approved",
 		map[string]string{"id": e.ID, "server_id": id, "hostname": e.Hostname})
@@ -562,6 +563,7 @@ func (h *Hub) apiDeleteServer(w http.ResponseWriter, r *http.Request, p *princip
 	h.mu.Lock()
 	s, ok := h.servers[id]
 	delete(h.servers, id)
+	h.parentsChangedLocked()
 	h.mu.Unlock()
 	if !ok {
 		return apiErr(http.StatusNotFound, "server_not_found", "No such server.")

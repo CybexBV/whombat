@@ -1,14 +1,16 @@
 import type { ImportProblem } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
+import { parsePayrollCsv } from '../formats/payroll-csv';
 import {
   changedRunProblem,
   earlierWordsAmbiguous,
+  oversizedRuns,
   runAt,
   runProblem,
   saidRuns,
   shownRuns,
 } from './payroll-said';
-import { shownProblems } from './work';
+import { PAYROLL_RUN_LINES_MAX, shownProblems } from './work';
 
 /** Two references of the most a run's reference holds, alike in their first 76 characters. */
 const LONG_A = `${'LR2026/'.padEnd(76, 'X')}0001`;
@@ -102,5 +104,18 @@ describe('which changed runs a preview said', () => {
     expect([...saidRuns({ payrollChanged: ['LR0'] }, [{ ...earlierWords('LR0'), blocking: true }])]).toEqual(
       [],
     );
+  });
+});
+
+describe('a payroll run too long for one chunk', () => {
+  it('is refused by name before anything is stored, and a run at the limit is not', () => {
+    const rows = (run: string, n: number) =>
+      Array.from({ length: n }, (_, i) => `${run};2027-01;4000;Loon ${i};1,00;;`).join('\n');
+    const csv = `Run;Periode;Rekening;Omschrijving;Debet;Credit;Werknemer\n${rows('LR-BIG', PAYROLL_RUN_LINES_MAX + 1)}\n${rows('LR-OK', PAYROLL_RUN_LINES_MAX)}\n`;
+    const parsed = parsePayrollCsv(Buffer.from(csv), 'EUR');
+    expect(parsed.runs.map((r) => r.runRef).sort()).toEqual(['LR-BIG', 'LR-OK']);
+    expect(oversizedRuns(parsed.runs)).toEqual([
+      { code: 'too_large', at: 'run LR-BIG', line: 2, blocking: true },
+    ]);
   });
 });

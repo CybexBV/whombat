@@ -1074,14 +1074,9 @@ export const hostsRoutes: RouteDef[] = [
     const g = await guard(ctx);
     const { serverId } = ctx.params;
     const now = ctx.services.clock();
-    const [raw, alerts, agent, offline] = await Promise.all([
+    const [raw, alerts, agent, offline, locale] = await Promise.all([
       hostsCall(
-        () =>
-          g.hosts.call<unknown>({
-            path: S(serverId),
-            query: { range: ctx.query.range },
-            actor: g.actor,
-          }),
+        () => g.hosts.call<unknown>({ path: S(serverId), query: { range: ctx.query.range }, actor: g.actor }),
         { server: serverId },
       ),
       g.hosts.openAlertsRaw().catch(() => []),
@@ -1093,9 +1088,10 @@ export const hostsRoutes: RouteDef[] = [
         since: new Date(now.getTime() - UPTIME_WEEK_MS),
         limit: 200,
       }),
+      g.hosts.locale(),
     ]);
     // What is quiet (QN-14, QN-23): alerts and hints marked, hints nobody watches left out, the head from the rest.
-    const detail = await g.hosts.quietDetail(toHostServerDetail(raw, alerts, agent, now));
+    const detail = await g.hosts.quietDetail(toHostServerDetail(raw, alerts, agent, now, locale));
     const week = await serverUptime(
       ctx.services,
       ctx.access.burrow.id,
@@ -1290,6 +1286,7 @@ export const hostsRoutes: RouteDef[] = [
       {
         server: serverId,
         op: 'agent.update',
+        locale: await g.hosts.locale(),
         ...(before?.reasonCode ? { agentReason: before.reasonCode } : {}),
       },
       () =>

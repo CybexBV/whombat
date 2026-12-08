@@ -342,8 +342,6 @@ func driver(cfg *state.Config) snap.Driver {
 	switch cfg.Driver {
 	case "btrfs":
 		return snap.Btrfs{}
-	case "zfs":
-		return snap.ZFS{Datasets: cfg.SnapDatasets, Tag: "whombat-backup"}
 	default:
 		return snap.Copy{Reserve: cfg.ReserveBytes}
 	}

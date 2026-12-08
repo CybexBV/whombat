@@ -113,11 +113,6 @@ export function sawSourceKind(seen: CheckSeen, url: string): 'page' | 'search' |
   return null;
 }
 
-/** Whether the check may name this page as a source (full page or blocked-fetch search fallback). */
-export function sawSourceOf(seen: CheckSeen, url: string): boolean {
-  return sawSourceKind(seen, url) !== null;
-}
-
 /** One more search, or false when the check used its searches. */
 export function takeSearch(seen: CheckSeen): boolean {
   if (seen.searches >= AHEAD_SEARCHES_MAX) return false;

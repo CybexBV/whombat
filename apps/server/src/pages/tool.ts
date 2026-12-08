@@ -35,7 +35,13 @@ const showPages: ToolHandler<'show_pages'> = async (ctx, input): Promise<Answer>
   if (input.replaces && !(await replaceableSet(ctx.services.db, where, input.replaces)))
     return refused(NOT_YOUR_SET);
   const files = ctx.services.files;
-  const upload = await previewsFor(ctx.services).requestPages(ctx.dispatch.id, input.folder, { open, title });
+  const upload = await previewsFor(ctx.services).requestPages(
+    ctx.dispatch.id,
+    input.folder,
+    { open, title },
+    undefined,
+    ctx.dispatch.attempts,
+  );
   if ('error' in upload) return refused(upload.error);
   if (!('pages' in upload)) return { status: 'failed', reason: 'The runner sent something else.' };
   const { staged, manifest } = upload.pages;

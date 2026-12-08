@@ -286,19 +286,10 @@ url=$base/$name
 say "$id's installer is $version: $url"
 printf '%s  %s\n' "$sha" "$name" >"$work/$name.sha256"
 sum_md5=$(md5_of "$work/$name.sha256")
-# A run again keeps the time it was first published, so its latest.json is the same file.
-at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-if $same && [ -n "$prev_at" ]; then at=$prev_at; fi
-jq -n --arg ver "$version" --arg id "$id" --arg f "$name" --argjson n "$size" --arg s "$sha" --arg u "$url" --arg at "$at" \
-  '{v: 2, version: $ver, releaseId: $id, file: $f, size: $n, sha256: $s, url: $u, sha256Url: ($u + ".sha256"), publishedAt: $at}' \
-  >"$work/latest.json"
-latest_md5=$(md5_of "$work/latest.json")
 
 # The installer's two files, both checked before either is sent (a dry run asks too: the site is public).
 send_iso=$(needed "$iso_md5" "$name")
 send_sha=$(needed "$sum_md5" "$name.sha256")
-send_latest=yes
-[ "$(served_etag installer/latest.json)" != "$latest_md5" ] || send_latest=no
 if [ "$send_iso" = yes ]; then
   # The same ISO under the name before (a release without an ISO of its own, or the layout before ENV-22): the
   # bucket copies it.
@@ -324,12 +315,26 @@ if ! $dry; then
   served_sum=$(curl -sf --max-time 30 "$base/$name.sha256?verify=$nonce" | cut -d' ' -f1)
   [ "$served_sum" = "$sha" ] || die "$base/$name.sha256 names ${served_sum:-nothing}, not the ISO's $sha: latest.json is left as it was"
 fi
+
+# Generate latest.json after the ISO and checksum are uploaded and verified so publishedAt reflects
+# publication time rather than upload start. A re-run keeps its first publishedAt so latest.json stays identical.
+at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+if $same && [ -n "$prev_at" ]; then at=$prev_at; fi
+jq -n --arg ver "$version" --arg id "$id" --arg f "$name" --argjson n "$size" --arg s "$sha" --arg u "$url" --arg at "$at" \
+  '{v: 2, version: $ver, releaseId: $id, file: $f, size: $n, sha256: $s, url: $u, sha256Url: ($u + ".sha256"), publishedAt: $at}' \
+  >"$work/latest.json"
+latest_md5=$(md5_of "$work/latest.json")
+send_latest=yes
+[ "$(served_etag installer/latest.json)" != "$latest_md5" ] || send_latest=no
 if [ "$send_latest" = yes ]; then
   again "the upload of installer/latest.json" put "$work/latest.json" installer/latest.json application/json "max-age=300" ||
     die "installer/latest.json couldn't be put on the site: it still names the installer before; run this again"
   verify "$latest_md5" installer/latest.json
+  # Anchor the cache-settle wait to when latest.json finished uploading so a slow ISO upload never eats the grace window.
+  published=$(date -u +%s)
 else
   say "installer/latest.json names $version already"
+  published=$(date -u -d "$at" +%s 2>/dev/null || date -u +%s)
 fi
 
 # Every older installer goes (ENV-22), once no cache can name it any more.
@@ -347,7 +352,6 @@ else
     fi
   done <<<"$list"
   if [ ${#old[@]} -gt 0 ]; then
-    published=$(date -u -d "$at" +%s 2>/dev/null || date -u +%s)
     wait_s=$((published + settle - $(date -u +%s)))
     if [ "$wait_s" -gt 0 ]; then
       say "waiting $wait_s s, until no cache names the installer before, then removing ${#old[@]} older files"

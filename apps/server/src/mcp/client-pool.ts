@@ -261,7 +261,11 @@ export class McpClientPool<T extends McpPoolTarget = McpPoolTarget> {
           timeout: Math.max(1, deadlineAt - Date.now()) + 1000,
         }),
         deadlineAt,
-        () => void this.evict(target.key),
+        () => {
+          if (this.#connections.get(target.key) === pending) this.#connections.delete(target.key);
+          if (conn.idle) clearTimeout(conn.idle);
+          void conn.client.close().catch(() => {});
+        },
       ).catch(async (err: unknown) => {
         if (err instanceof StreamableHTTPError && err.code === 404 && conn.transport.sessionId) {
           // Only this session goes: another call may have opened the next one already.

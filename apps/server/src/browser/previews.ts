@@ -33,6 +33,7 @@ export type PreviewUpload =
 interface Pending {
   id: string;
   dispatchId: string;
+  attempt?: number;
   /** A folder (`browser_preview`), a page (`page_preview`) or a folder as a page set (`show_pages`). */
   dir?: string;
   page?: PreviewPage;
@@ -65,8 +66,9 @@ export class PreviewBroker {
     dir: string,
     render?: PreviewRequest['render'],
     waitMs = PREVIEW_WAIT_MS,
+    attempt?: number,
   ): Promise<PreviewUpload> {
-    return this.#wait({ dispatchId, dir, render }, waitMs);
+    return this.#wait({ dispatchId, ...(attempt !== undefined ? { attempt } : {}), dir, render }, waitMs);
   }
 
   /**
@@ -78,26 +80,51 @@ export class PreviewBroker {
     dir: string,
     pages: NonNullable<PreviewRequest['pages']>,
     waitMs = PAGES_WAIT_MS,
+    attempt?: number,
   ): Promise<PreviewUpload> {
     return this.#wait(
-      { dispatchId, dir, pages, render: { path: encodeURI(`/${pages.open}`), find: null, online: false } },
+      {
+        dispatchId,
+        ...(attempt !== undefined ? { attempt } : {}),
+        dir,
+        pages,
+        render: { path: encodeURI(`/${pages.open}`), find: null, online: false },
+      },
       waitMs,
     );
   }
 
   /** Whether a page set of this dispatch with this id is still waited for (before its bytes are read). */
-  waitsForPages(dispatchId: string, id: string): boolean {
+  waitsForPages(dispatchId: string, id: string, attempt?: number): boolean {
     const p = this.#pending.get(id);
-    return !!p && p.dispatchId === dispatchId && !!p.pages;
+    return (
+      !!p &&
+      p.dispatchId === dispatchId &&
+      !!p.pages &&
+      (attempt === undefined || p.attempt === undefined || p.attempt === attempt)
+    );
   }
 
   /** Asks the turn's runner to draw `page` in the agent's Chromium (`page_preview`) and waits for its screenshot. */
-  requestPage(dispatchId: string, page: PreviewPage, waitMs = PREVIEW_WAIT_MS): Promise<PreviewUpload> {
-    return this.#wait({ dispatchId, page, render: { path: '/', find: null, online: false } }, waitMs);
+  requestPage(
+    dispatchId: string,
+    page: PreviewPage,
+    waitMs = PREVIEW_WAIT_MS,
+    attempt?: number,
+  ): Promise<PreviewUpload> {
+    return this.#wait(
+      {
+        dispatchId,
+        ...(attempt !== undefined ? { attempt } : {}),
+        page,
+        render: { path: '/', find: null, online: false },
+      },
+      waitMs,
+    );
   }
 
   #wait(
-    want: Pick<Pending, 'dispatchId' | 'dir' | 'page' | 'pages' | 'render'>,
+    want: Pick<Pending, 'dispatchId' | 'attempt' | 'dir' | 'page' | 'pages' | 'render'>,
     waitMs: number,
   ): Promise<PreviewUpload> {
     const id = `pvw_${randomBytes(12).toString('base64url')}`;
@@ -112,9 +139,13 @@ export class PreviewBroker {
   }
 
   /** What the dispatch's runner should upload, on its beat (again on every beat until it has). */
-  forRunner(dispatchId: string): PreviewRequest[] {
+  forRunner(dispatchId: string, attempt?: number): PreviewRequest[] {
     return [...this.#pending.values()]
-      .filter((p) => p.dispatchId === dispatchId)
+      .filter(
+        (p) =>
+          p.dispatchId === dispatchId &&
+          (attempt === undefined || p.attempt === undefined || p.attempt === attempt),
+      )
       .slice(0, 4)
       .map((p) => ({
         id: p.id,
@@ -125,14 +156,25 @@ export class PreviewBroker {
       }));
   }
 
-  /** The runner's upload. False when nothing waits for it (too late, another dispatch's id). */
-  fulfil(dispatchId: string, id: string, upload: PreviewUpload): boolean {
+  /** The runner's upload. False when nothing waits for it (too late, another dispatch's id or attempt). */
+  fulfil(dispatchId: string, id: string, upload: PreviewUpload, attempt?: number): boolean {
     const p = this.#pending.get(id);
     if (!p || p.dispatchId !== dispatchId) return false;
+    if (attempt !== undefined && p.attempt !== undefined && p.attempt !== attempt) return false;
     this.#pending.delete(id);
     clearTimeout(p.timer);
     p.resolve(p.pages ? checkPages(upload) : p.page ? checkPage(upload) : checkUpload(upload));
     return true;
+  }
+
+  /** Cancels any pending preview requests belonging to a dispatch that ended or requeued. */
+  cancelForDispatch(dispatchId: string, reason = 'This turn ended before the upload finished.'): void {
+    for (const [id, p] of this.#pending) {
+      if (p.dispatchId !== dispatchId) continue;
+      this.#pending.delete(id);
+      clearTimeout(p.timer);
+      p.resolve({ error: reason });
+    }
   }
 }
 
