@@ -355,6 +355,7 @@ decision gets a row in the section it belongs to.
 | HOM-99 | Switching a rule on switches its Home Assistant counterparts off first; switching it off or deleting it switches them on again. (`home.md`) |
 | HOM-100, HOM-101 | Rules go through control's path with the Home box as doer `system`, and each shows its last run and why. (`home.md`) |
 | HOM-102 | An asker at Home API 2.0 hears nothing of rules and scenes. (`home.md`) |
+| HOM-103 | Home’s automations and scenes follow `docs/design-handoff/home-automations/`: a rule is a sentence with a switch, and Dusty’s card saves changes. (`home.md`) |
 
 ## Conversations and behaviour
 

@@ -1,0 +1,1298 @@
+<!doctype html>
+<html lang="en" class="standalone" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home automations</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* The mock's own chrome (outside the app frame). */
+  :root { --page: #e9e3d9; --page-ink: #221d18; --page-mut: #6e655c; --page-line: rgba(34,29,24,.14); --page-card: #fbf9f5; }
+  :root[data-theme="dark"] { --page: #100e0c; --page-ink: #f1ebe3; --page-mut: #a0958a; --page-line: rgba(255,255,255,.14); --page-card: #1c1815; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--page); color: var(--page-ink); padding: 0 16px; font-family: 'Bricolage Grotesque', system-ui, sans-serif; font-size: 15px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+  .mockbar { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; padding: 12px 0; max-width: 1440px; margin: 0 auto; }
+  .mockbar h1 { font-size: 15px; font-weight: 600; margin: 0 auto 0 0; }
+  .mockbar h1 span { color: var(--page-mut); font-weight: 400; }
+  .seg { display: inline-flex; align-items: center; gap: 8px; font: 500 11px 'DM Mono', monospace; letter-spacing: .06em; text-transform: uppercase; color: var(--page-mut); }
+  .seg > div { display: inline-flex; flex-wrap: wrap; padding: 3px; border-radius: 11px; background: var(--page-line); }
+  .seg button { font: 500 13px 'Bricolage Grotesque', system-ui, sans-serif; color: var(--page-mut); border: 0; background: none; padding: 5px 10px; border-radius: 8px; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--page-card); color: var(--page-ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+  .seg button[disabled] { opacity: .35; cursor: default; }
+  .screens-row { max-width: 1440px; margin: 0 auto 12px; display: flex; flex-wrap: wrap; gap: 10px 22px; }
+  .notes { max-width: 1120px; margin: 8px auto 40px; }
+  .notes h2 { font-size: 21px; letter-spacing: -.01em; margin: 28px 0 12px; }
+  .notes > p { color: var(--page-mut); margin: -4px 0 14px; max-width: 820px; }
+  .notes ol { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; counter-reset: n; }
+  .notes li { counter-increment: n; background: var(--page-card); border: 1px solid var(--page-line); border-radius: 14px; padding: 14px 16px 15px; }
+  .notes li b { display: block; margin-bottom: 3px; }
+  .notes li b::before { content: counter(n) '  '; font: 500 12px 'DM Mono', monospace; color: var(--page-mut); white-space: pre; }
+  .notes li span { color: var(--page-mut); }
+  button:focus-visible, a:focus-visible, input:focus-visible, [role="slider"]:focus-visible { outline: 2px solid var(--brand, #7d6353); outline-offset: 2px; }
+  body.shot { padding: 0; }
+  body.shot .mockbar, body.shot .notes, body.shot .screens-row { display: none; }
+  body.shot .app { border: 0; border-radius: 0; box-shadow: none; margin: 0; }
+  /* Pictures show a screen whole: the frame grows past 900 (844) px when the screen is longer. */
+  body.shot .app { height: auto; min-height: 900px; }
+  body.shot .app[data-phone] { min-height: 844px; }
+  body.shot .app .shell { min-height: inherit; }
+  body.shot .app .work { height: auto; }
+  body.shot .app .main { overflow: visible; }
+
+  /* The app: Whombat's tokens, light and dark (@whombat/tokens). */
+  .app {
+    --bg: #fbf9f5; --side: #f3eee6; --sf: #fffdf9; --sf2: #f1ece4; --ink: #221d18; --ink2: #3d352e; --mut: #6e655c;
+    --line: rgba(34,29,24,.09); --line2: rgba(34,29,24,.18); --brand: #7d6353; --btn: #221d18; --btnfg: #f5f2ed;
+    --ok: #3e7b58; --warn: #8d6d2d; --bad: #9f5540; --sel: rgba(34,29,24,.06); --warn-text: #765b27; --ok-text: #36694a;
+    --hi: rgba(84,145,196,.10); --chart1: #3a78bd; --chart2: #d9762f; --chart3: #1e9a72; --wash: .1; --ov: rgba(34,29,24,.32);
+    --lit: #d9762f; --lit-bg: rgba(217,118,47,.13); --knob: #fffdf9; --warn-bg: rgba(141,109,45,.09); --warn-line: rgba(141,109,45,.38);
+    --sans: 'Bricolage Grotesque', system-ui, sans-serif; --mono: 'DM Mono', ui-monospace, monospace;
+  }
+  .app[data-theme="dark"] {
+    --bg: #1c1815; --side: #171411; --sf: #24201c; --sf2: #2e2925; --ink: #f1ebe3; --ink2: #d8cfc4; --mut: #a0958a;
+    --line: rgba(255,255,255,.08); --line2: rgba(255,255,255,.16); --brand: #d2b49a; --btn: #f1ebe3; --btnfg: #1c1815;
+    --ok: #6fcf97; --warn: #e0b75e; --bad: #e59a85; --sel: rgba(255,255,255,.07); --warn-text: #e0b75e; --ok-text: #6fcf97;
+    --hi: rgba(84,145,196,.16); --chart1: #4a8ad0; --chart2: #d06a28; --chart3: #1f9a70; --wash: .16; --ov: rgba(0,0,0,.55);
+    --lit: #e39a5c; --lit-bg: rgba(208,106,40,.2); --knob: #f1ebe3; --warn-bg: rgba(224,183,94,.09); --warn-line: rgba(224,183,94,.4);
+  }
+  .app { position: relative; max-width: 1440px; height: 900px; margin: 0 auto; background: var(--bg); color: var(--ink); font-family: var(--sans); border-radius: 14px; overflow: hidden; border: 1px solid var(--page-line); box-shadow: 0 30px 80px -40px rgba(0,0,0,.45); }
+  .app[data-phone] { max-width: 390px; height: 844px; }
+  .app a { color: inherit; text-decoration: none; }
+  .app button { font-family: var(--sans); color: inherit; }
+  .app svg { flex: none; }
+  .shell { display: grid; grid-template-columns: 256px minmax(0, 1fr); height: 100%; }
+  .app[data-phone] .shell { display: flex; flex-direction: column; }
+  .work { min-width: 0; min-height: 0; display: flex; flex-direction: column; height: 100%; }
+  .main { flex: 1; min-height: 0; overflow: auto; }
+
+  /* Sidebar. */
+  .side { background: var(--side); border-right: 1px solid var(--line); padding: 20px 12px 16px; display: flex; flex-direction: column; min-height: 0; overflow: auto; }
+  .app[data-phone] .side { display: none; }
+  .burrow { display: flex; align-items: center; gap: 12px; min-height: 48px; margin: 0 10px 18px; font-size: 20px; font-weight: 700; }
+  .nav a { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 12px; border-radius: 10px; font-size: 15px; color: var(--ink2); }
+  .nav a:hover { background: var(--sel); }
+  .nav a[aria-current] { background: var(--sel); color: var(--ink); font-weight: 600; }
+  .badge { margin-left: auto; min-width: 21px; padding: 2px 6px; border-radius: 999px; text-align: center; font: 500 11px/16px var(--mono); }
+  .badge.bad { background: var(--bad); color: var(--btnfg); }
+  .badge.ink { background: var(--ink); color: var(--btnfg); }
+  .me { margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 20px 10px 0; font-size: 14px; color: var(--ink2); }
+  .me i { width: 32px; height: 32px; border-radius: 50%; background: #d9c3a9; color: #221d18; display: grid; place-items: center; font: 600 11px var(--sans); font-style: normal; }
+
+  /* Phone-width web bar. */
+  .phonebar { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--bg); flex: none; }
+  .phonebar button, .phonebar a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px; border: 0; background: none; font-size: 14px; border-radius: 10px; cursor: pointer; }
+  .phonebar .srch { color: var(--brand); }
+  .phonebar .cue { margin-left: auto; color: var(--bad); font-size: 13px; white-space: nowrap; }
+  .phonebar .cue b { font: 500 12px var(--mono); }
+
+  /* The phone app (iOS drawing). */
+  .os { height: 44px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 26px 0 30px; font: 600 15px var(--sans); }
+  .os span { display: inline-flex; gap: 6px; align-items: center; }
+  .navrow { height: 48px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px; }
+  .navrow a, .navrow button { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; padding: 0 8px; border: 0; background: none; font-size: 16px; color: var(--brand); cursor: pointer; }
+  .navrow .r { margin-left: auto; }
+  .app[data-width="native"] .page > .back { display: none; }
+
+  /* Status marks. */
+  .st { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .st.ok { background: var(--ok); }
+  .st.warn { background: var(--warn); }
+
+  /* Page frame. */
+  .page { max-width: 1120px; padding: 28px 40px 48px; }
+  .app[data-phone] .page { padding: 18px 16px 32px; }
+  .back { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; color: var(--mut); margin: 0 0 10px; cursor: pointer; background: none; border: 0; padding: 0; min-height: 28px; }
+  .app[data-phone] .back { min-height: 44px; margin: -8px 0 2px; }
+  .ptop { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .ptop h1 { margin: 0; font-size: 36px; font-weight: 700; letter-spacing: -.02em; line-height: 1.15; }
+  .ptop h1.sm { font-size: 28px; }
+  .app[data-phone] .ptop h1 { font-size: 28px; }
+  .app[data-phone] .ptop h1.sm { font-size: 24px; }
+  .sub { margin: 6px 0 0; font-size: 15px; color: var(--mut); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+  .sub .live { display: inline-flex; align-items: center; gap: 7px; }
+  .acts { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn { height: 38px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line2); background: none; font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; cursor: pointer; white-space: nowrap; }
+  .btn:hover { background: var(--sel); }
+  .btn.sm { height: 32px; padding: 0 11px; font-size: 13.5px; border-radius: 9px; }
+  .btn.ghost { border-color: transparent; color: var(--brand); padding: 0 8px; }
+  .btn.danger { color: var(--bad); }
+  .btn.icon { width: 38px; padding: 0; }
+  .app[data-phone] .btn, .app[data-phone] .btn.sm { height: 44px; }
+  .tabs { display: flex; gap: 22px; margin: 20px 0 0; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+  .tabs a { padding: 10px 0 11px; font-size: 14.5px; color: var(--ink2); border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; cursor: pointer; }
+  .tabs a[aria-current] { color: var(--ink); font-weight: 600; border-color: var(--ink); }
+  .tabs a small { font: 400 11px var(--mono); color: var(--mut); margin-left: 4px; }
+  .tabs a small.warn { color: var(--warn-text); }
+  .ptabs { display: none; }
+  .app[data-phone] .tabs.home { display: none; }
+  .app[data-phone] .ptabs { display: flex; gap: 4px; background: var(--sf2); border-radius: 12px; padding: 3px; margin-top: 14px; }
+  .ptabs a { flex: 1; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 5px; border-radius: 9px; font-size: 14px; color: var(--ink2); cursor: pointer; white-space: nowrap; }
+  .ptabs a[aria-current] { background: var(--sf); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+  .ptabs a small { font: 500 11px var(--mono); color: var(--warn-text); }
+  .body { display: grid; gap: 16px; margin-top: 20px; }
+  .label { font: 500 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--mut); }
+  .mono { font-family: var(--mono); }
+  .shadow { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; color: var(--mut); line-height: 1.5; margin: 4px 0 0; }
+  .shadow svg { margin-top: 1px; color: var(--mut); }
+
+  /* Cards. */
+  .card { background: var(--sf); border: 1px solid var(--line); border-radius: 16px; min-width: 0; }
+  .ch { display: flex; align-items: center; gap: 12px; padding: 16px 20px 12px; }
+  .ch h3 { margin: 0; font-size: 16.5px; font-weight: 700; letter-spacing: -.01em; }
+  .ch small { display: block; font-size: 13px; color: var(--mut); margin-top: 1px; }
+  .ch .r { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .ic { width: 36px; height: 36px; border-radius: 10px; background: var(--sf2); display: grid; place-items: center; flex: none; color: var(--ink2); }
+  .ic.lit { background: var(--lit-bg); color: var(--lit); }
+  .ic.warn { background: var(--warn-bg); color: var(--warn-text); }
+  .two { display: grid; gap: 16px; grid-template-columns: 1fr 1fr; align-items: start; }
+  .col { display: grid; gap: 16px; }
+  .app[data-phone] .two { grid-template-columns: minmax(0, 1fr); }
+  .pad { padding: 0 20px 18px; }
+  .txt { font-size: 14.5px; color: var(--ink2); line-height: 1.55; margin: 0; }
+  .muted { color: var(--mut); }
+  .warn-text { color: var(--warn-text); }
+  .faded { opacity: .55; }
+
+  /* Rows inside cards. */
+  .lr { display: flex; align-items: center; gap: 12px; padding: 10px 20px; border-top: 1px solid var(--line); min-height: 56px; }
+  .lr.first { border-top: 0; }
+  .lr .tx { min-width: 0; flex: 1; }
+  .lr .tx b { display: block; font-size: 14.5px; font-weight: 600; }
+  .lr .tx small { display: block; font-size: 13px; color: var(--mut); margin-top: 1px; }
+  .lr .tx small .mono { font-size: 12px; }
+  .app[data-phone] .lr { padding: 10px 16px; }
+  .val { font: 500 14px var(--mono); white-space: nowrap; font-variant-numeric: tabular-nums; text-align: right; }
+  .val small { display: flex; justify-content: flex-end; align-items: center; gap: 5px; font: 400 12px var(--sans); color: var(--mut); margin-top: 2px; }
+  .val small.warn { color: var(--warn-text); font-weight: 500; }
+  .val.off { color: var(--mut); font-weight: 400; }
+
+  /* Tiles. */
+  .tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); background: var(--sf); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+  .tiles.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .tile { display: block; padding: 14px 18px 15px; border-left: 1px solid var(--line); min-width: 0; }
+  .tile:first-child { border-left: 0; }
+  .tile .v { font: 500 22px var(--mono); letter-spacing: -.02em; margin: 5px 0 2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tile .v small { font-size: 14px; color: var(--mut); margin-left: 2px; letter-spacing: 0; }
+  .tile .s { display: block; font-size: 12.5px; color: var(--mut); line-height: 1.45; }
+  .app[data-phone] .tiles, .app[data-phone] .tiles.four { grid-template-columns: 1fr 1fr; }
+  .app[data-phone] .tile { border-left: 0; border-top: 1px solid var(--line); padding: 12px 14px 13px; }
+  .app[data-phone] .tile:nth-child(even) { border-left: 1px solid var(--line); }
+  .app[data-phone] .tile:nth-child(-n+2) { border-top: 0; }
+  .app[data-phone] .tiles:not(.four) .tile:last-child { grid-column: 1 / -1; border-left: 0; }
+  .app[data-phone] .tile .v { font-size: 19px; }
+
+  /* Rooms. */
+  .floor { display: flex; align-items: baseline; gap: 10px; margin: 14px 2px -4px; }
+  .floor h2 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -.01em; }
+  .floor span { color: var(--mut); font-size: 13.5px; }
+  .rooms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .app[data-phone] .rooms { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .room { display: grid; gap: 10px; padding: 15px 18px 16px; cursor: pointer; text-align: left; }
+  .room:hover { background: var(--sel); }
+  .room .top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .room h3 { margin: 0; font-size: 16.5px; font-weight: 700; letter-spacing: -.01em; }
+  .room .temp { font: 500 21px var(--mono); letter-spacing: -.02em; white-space: nowrap; }
+  .facts { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--mut); }
+  .facts span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .facts span.on { color: var(--ink2); }
+  .facts span.on svg { color: var(--lit); }
+  .facts span.em { color: var(--ink2); }
+
+  /* ---------------------------------------------------------------------------------------------------------------
+     Controls (Home API 1.2). A device row is no longer one link: its name opens the device, and its value and control
+     sit beside it. On a phone a slider takes a line of its own under the name.
+     --------------------------------------------------------------------------------------------------------------- */
+  .dev { flex-wrap: wrap; column-gap: 14px; row-gap: 6px; }
+  .dev .name { min-width: 0; flex: 1 1 0; display: block; padding: 4px 0; margin: -4px 0; border-radius: 8px; }
+  .dev .name b { display: inline; font-size: 14.5px; font-weight: 600; }
+  .dev .name:hover b { text-decoration: underline; text-decoration-color: var(--line2); text-underline-offset: 3px; }
+  .dev .name small { display: block; font-size: 13px; color: var(--mut); margin-top: 1px; }
+  .dev .name small .mono { font-size: 12px; }
+  .dev .val { order: 2; }
+  .dev .slot { order: 3; display: flex; align-items: center; }
+  .dev .tg { order: 4; display: flex; align-items: center; }
+  .dev .rnote { order: 6; flex-basis: 100%; }
+  .app[data-phone] .dev .slot { order: 5; flex-basis: 100%; }
+  .app[data-phone] .dev .slot.inline { order: 3; flex-basis: auto; }
+
+  /* Toggle: lit orange for a light, ok green for anything else (the app's Toggle). */
+  .toggle { width: 40px; height: 24px; border-radius: 999px; background: var(--line2); position: relative; flex: none; border: 0; cursor: pointer; padding: 0; }
+  .toggle::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--knob); box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .15s; }
+  .toggle[aria-checked="true"] { background: var(--ok); }
+  .toggle.lit[aria-checked="true"] { background: var(--lit); }
+  .toggle[aria-checked="true"]::after { transform: translateX(16px); }
+  /* Waiting for the device: the knob is where it was asked to go, hollow, the track only outlined until the device says so. */
+  .toggle::after { box-sizing: border-box; }
+  .toggle.pend[aria-checked] { background: var(--lit-bg); box-shadow: inset 0 0 0 1.5px var(--lit); }
+  .toggle.pend[aria-checked]::after { background: var(--bg); border: 2px solid var(--lit); box-shadow: none; }
+  .toggle.pend.ok[aria-checked] { background: var(--sel); box-shadow: inset 0 0 0 1.5px var(--ok); }
+  .toggle.pend.ok[aria-checked]::after { border-color: var(--ok); }
+  .toggle[disabled], .sl[aria-disabled="true"], .step[aria-disabled="true"], .stopb[disabled], .seg2[aria-disabled="true"] { opacity: .4; cursor: default; }
+  .app[data-phone] .toggle { width: 48px; height: 30px; }
+  .app[data-phone] .toggle::after { width: 24px; height: 24px; }
+  .app[data-phone] .toggle[aria-checked="true"]::after { transform: translateX(18px); }
+
+  /* Slider: the fill is what the device reports, the knob what was asked. A hollow, dashed knob waits for the device. */
+  .sl { position: relative; width: 150px; height: 32px; display: flex; align-items: center; cursor: pointer; touch-action: none; flex: none; }
+  .sl .tr { position: relative; width: 100%; height: 6px; border-radius: 999px; background: var(--line2); }
+  .sl .tr i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: var(--ink2); }
+  .sl.lit .tr i { background: var(--lit); }
+  .sl .kn { position: absolute; top: 50%; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; background: var(--sf); border: 2px solid var(--ink2); box-shadow: 0 1px 3px rgba(0,0,0,.18); }
+  .sl.lit .kn { border-color: var(--lit); }
+  .sl .kn.pend { border-style: dashed; background: var(--bg); box-shadow: none; }
+  .sl .bub { position: absolute; bottom: calc(50% + 16px); transform: translateX(-50%); font: 500 12px var(--mono); background: var(--ink); color: var(--btnfg); padding: 2px 7px; border-radius: 6px; white-space: nowrap; }
+  .sl .kn.drag { width: 24px; height: 24px; margin: -12px 0 0 -12px; box-shadow: 0 0 0 6px var(--sel); }
+  .app[data-phone] .sl { width: 100%; height: 44px; }
+  .app[data-phone] .sl .kn { width: 26px; height: 26px; margin: -13px 0 0 -13px; }
+  .app[data-phone] .sl .tr { height: 8px; }
+
+  /* Stop for a blind. */
+  .stopb { width: 34px; height: 32px; border-radius: 9px; border: 1px solid var(--line2); background: none; display: grid; place-items: center; cursor: pointer; flex: none; }
+  .stopb.moving { border-color: var(--ink2); background: var(--sel); }
+  .app[data-phone] .stopb { width: 44px; height: 44px; }
+
+  /* Stepper for a set point: minus, the set point, plus. */
+  .step { display: inline-flex; align-items: center; border: 1px solid var(--line2); border-radius: 10px; flex: none; }
+  .step button { width: 36px; height: 34px; border: 0; background: none; font-size: 18px; cursor: pointer; display: grid; place-items: center; }
+  .step button[disabled] { opacity: .35; cursor: default; }
+  .step span { font: 500 14px var(--mono); min-width: 76px; text-align: center; display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+  .step span.pend { color: var(--mut); }
+  .app[data-phone] .step button { width: 44px; height: 44px; }
+  .app[data-phone] .step span { min-width: 72px; }
+
+  /* A few states (the Victron's inverter). */
+  .seg2 { display: inline-flex; padding: 3px; border-radius: 11px; border: 1px solid var(--line2); gap: 2px; flex-wrap: wrap; }
+  .seg2 button { border: 0; background: none; height: 30px; padding: 0 11px; border-radius: 8px; font-size: 13.5px; font-weight: 500; cursor: pointer; color: var(--ink2); white-space: nowrap; }
+  .seg2 button[aria-checked="true"] { background: var(--btn); color: var(--btnfg); font-weight: 600; }
+  .app[data-phone] .seg2 button { height: 38px; }
+
+  /* Waiting mark. */
+  .spin { width: 12px; height: 12px; border-radius: 50%; border: 1.75px solid var(--line2); border-top-color: var(--ink2); display: inline-block; flex: none; animation: spin 1s linear infinite; }
+  body.shot .spin { animation: none; transform: rotate(40deg); }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* A note under a row: something else changed what Whombat set, or the device didn't report back. */
+  .rnote { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; line-height: 1.45; color: var(--ink2); background: var(--sf2); border-radius: 10px; padding: 8px 11px; margin: 2px 0 4px; }
+  .rnote svg { color: var(--mut); margin-top: 1px; }
+  .rnote.warn { background: var(--warn-bg); }
+  .rnote.warn svg { color: var(--warn-text); }
+
+  /* The pause, for everyone: one card at the top of every Home page. */
+  .pausebar { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-color: var(--warn-line); background: var(--warn-bg); }
+  .pausebar .tx { flex: 1; min-width: 0; }
+  .pausebar b { display: block; font-size: 15px; font-weight: 700; }
+  .pausebar small { display: block; font-size: 13.5px; color: var(--ink2); margin-top: 2px; line-height: 1.45; }
+  .app[data-phone] .pausebar { flex-wrap: wrap; padding: 13px 14px; }
+  .app[data-phone] .pausebar .btn { flex: 1 1 100%; }
+
+  /* Tables, charts, chips. */
+  .tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .tbl th { text-align: left; font: 500 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--mut); padding: 10px 14px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .tbl th:first-child, .tbl td:first-child { padding-left: 20px; }
+  .tbl th:last-child, .tbl td:last-child { padding-right: 20px; }
+  .tbl td { padding: 10px 14px; border-top: 1px solid var(--line); vertical-align: middle; }
+  .tbl tbody tr:first-child td { border-top: 0; }
+  .tbl td.num, .tbl th.num { text-align: right; }
+  .tbl td.num { font: 400 13.5px var(--mono); white-space: nowrap; }
+  .tbl .srcc { font: 400 12.5px var(--mono); color: var(--mut); white-space: nowrap; }
+  .tbl .sends { font: 500 11px var(--mono); color: var(--ink2); background: var(--sf2); border-radius: 5px; padding: 1px 6px; margin-left: 6px; letter-spacing: .03em; }
+  .tfoot { padding: 12px 20px 14px; font-size: 13px; color: var(--mut); border-top: 1px solid var(--line); display: flex; justify-content: space-between; gap: 10px; }
+  .chip-st { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px 0 8px; border-radius: 999px; background: var(--sf2); font-size: 12.5px; font-weight: 600; white-space: nowrap; color: var(--ink2); }
+  .chip-st.ok { color: var(--ok-text); }
+  .chip-st.plain { padding: 0 10px; font-weight: 500; }
+  .chart { position: relative; padding: 0 12px 10px 8px; }
+  .chart svg { display: block; width: 100%; height: auto; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--ink2); }
+  .legend span { display: inline-flex; align-items: center; gap: 7px; }
+  .legend i { width: 16px; height: 0; border-top: 2px solid; display: inline-block; }
+  .legend i.dash { border-top-style: dashed; }
+  .app[data-phone] .ch { flex-wrap: wrap; padding: 14px 16px 10px; }
+  .app[data-phone] .ch > div:not(.r) { flex: 1 1 0; min-width: 0; }
+  .app[data-phone] .ch .r.legend { margin-left: 0; width: 100%; }
+  .app[data-phone] .hide-phone { display: none; }
+
+  /* Settings. */
+  .sgroup { margin-top: 26px; }
+  .sgroup > h2 { margin: 0 0 10px; font-size: 19px; font-weight: 700; letter-spacing: -.01em; }
+  .sgroup > p { margin: -4px 0 12px; font-size: 13.5px; color: var(--mut); }
+  .srow { display: grid; grid-template-columns: 180px minmax(0, 1fr) auto; gap: 16px; align-items: start; padding: 14px 20px; border-top: 1px solid var(--line); }
+  .srow.first { border-top: 0; }
+  .srow > b { font-size: 14px; font-weight: 600; padding-top: 1px; }
+  .srow .t { font-size: 14px; color: var(--ink2); line-height: 1.5; }
+  .srow .t small { display: block; font-size: 13px; color: var(--mut); margin-top: 2px; }
+  .srow .t b { font-weight: 600; color: var(--ink); }
+  .srow.ctlrow { align-items: center; background: var(--sel); }
+  .srow.ctlrow.paused { background: var(--warn-bg); }
+  .app[data-phone] .srow { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 13px 16px; }
+  .app[data-phone] .srow > b { grid-column: 1 / -1; }
+  .key { font: 500 13px var(--mono); letter-spacing: .06em; background: var(--sf2); border-radius: 6px; padding: 2px 8px; color: var(--ink2); white-space: nowrap; }
+  .actionbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 14px 20px; border-top: 1px solid var(--line); }
+  .actionbar .note { font-size: 13px; color: var(--mut); margin-left: auto; }
+  .app[data-phone] .actionbar .btn { flex: 1 1 100%; }
+  .app[data-phone] .actionbar .note { margin-left: 0; }
+
+  /* The states, one by one: what each control looks like in each moment. */
+  .sheet { display: grid; grid-template-columns: 230px minmax(0, 1fr); border-top: 1px solid var(--line); }
+  .sheet.first { border-top: 0; }
+  .sheet > .cap { padding: 13px 0 12px 20px; font-size: 13px; color: var(--mut); line-height: 1.4; }
+  .sheet > .cap b { display: block; font-size: 13.5px; color: var(--ink); font-weight: 600; margin-bottom: 1px; }
+  .sheet > .lr { border-top: 0; }
+  .app[data-phone] .sheet { grid-template-columns: minmax(0, 1fr); }
+  .app[data-phone] .sheet > .cap { padding: 12px 16px 0; }
+
+  /* ---------------------------------------------------------------------------------------------------------------
+     Stage three (Home API 2.1): automations and scenes. The controls' language holds: cards of rows, the app's green
+     switch, quiet words in --mut, waiting and needing-a-look words in --warn-text, nothing red that isn't broken.
+     --------------------------------------------------------------------------------------------------------------- */
+  /* The phone's tab row scrolls sideways once its tabs don't fit; the chosen one is scrolled into view. */
+  .app[data-phone] .ptabs { position: relative; overflow-x: auto; scrollbar-width: none; }
+  .app[data-phone] .ptabs[data-fade="r"] { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); }
+  .app[data-phone] .ptabs[data-fade="l"] { -webkit-mask-image: linear-gradient(90deg, transparent, #000 22px); mask-image: linear-gradient(90deg, transparent, #000 22px); }
+  .app[data-phone] .ptabs[data-fade="lr"] { -webkit-mask-image: linear-gradient(90deg, transparent, #000 22px, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(90deg, transparent, #000 22px, #000 calc(100% - 22px), transparent); }
+  .ptabs a { flex: 1 0 auto; padding: 0 12px; }
+  .ptabs::-webkit-scrollbar { display: none; }
+
+  /* Dusty's face, on the buttons that open a chat with Dusty and in the chat. */
+  .face { display: inline-block; flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--sf2) url('../dusty/approved/avatar/small.webp') center / cover no-repeat; }
+  .btn .face { margin-left: -3px; }
+  .btn.pri { background: var(--btn); border-color: var(--btn); color: var(--btnfg); }
+  .btn.pri:hover { background: var(--btn); opacity: .92; }
+  .btn.ghost.edit { color: var(--ink2); }
+  .btn.ghost.edit:hover { color: var(--ink); }
+
+  /* The switch-over card on the Automations tab. */
+  .sov { display: flex; align-items: center; gap: 14px; padding: 16px 20px; cursor: pointer; }
+  .sov:hover { background: var(--sel); }
+  .sov .tx { flex: 1; min-width: 0; }
+  .sov .tx b { display: block; font-size: 15px; font-weight: 700; }
+  .sov .tx small { display: block; font-size: 13.5px; color: var(--ink2); margin-top: 2px; line-height: 1.45; }
+  .sov .go { display: inline-flex; align-items: center; gap: 2px; font-size: 14px; font-weight: 600; color: var(--brand); white-space: nowrap; }
+  .prog { display: flex; gap: 3px; height: 8px; margin-top: 10px; max-width: 560px; }
+  .prog i { display: block; height: 100%; border-radius: 999px; min-width: 8px; }
+  .prog i.done { background: var(--ok); }
+  .prog i.look { background: var(--warn); }
+  .prog i.ha { background: var(--line2); }
+  .prog i.both { background: transparent; box-shadow: inset 0 0 0 1.5px var(--line2); }
+  .app[data-phone] .sov { flex-wrap: wrap; padding: 14px 16px; }
+  .app[data-phone] .sov .go { display: none; }
+
+  /* The tab's tools: find, the on/off filter, a new one with Dusty. */
+  .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .tools .r { margin-left: auto; }
+  .search { display: inline-flex; align-items: center; gap: 8px; height: 38px; min-width: 300px; padding: 0 12px; border: 1px solid var(--line2); border-radius: 10px; background: var(--sf); color: var(--mut); font-size: 14px; }
+  .seg2 button small { font: 400 11.5px var(--mono); margin-left: 3px; opacity: .8; }
+  .app[data-phone] .tools > * { flex: 1 1 100%; margin: 0; }
+  .app[data-phone] .search { min-width: 0; height: 44px; }
+  .app[data-phone] .tools .seg2 { display: flex; }
+  .app[data-phone] .tools .seg2 button { flex: 1; }
+  .app[data-phone] .tools .btn { height: 44px; }
+
+  /* An automation's row: its name, its sentence, its last run and why, where it stands with Home Assistant; the
+     switch and Edit with Dusty on the right (on a phone the switch beside the name, Edit under the lines). */
+  .rule { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 24px; padding: 14px 20px 15px; border-top: 1px solid var(--line); }
+  .rule.first { border-top: 0; }
+  .rule > * { grid-column: 1; }
+  .rule .nm { justify-self: start; font-size: 15px; font-weight: 700; letter-spacing: -.005em; cursor: pointer; }
+  .rule .nm:hover { text-decoration: underline; text-decoration-color: var(--line2); text-underline-offset: 3px; }
+  .rule .where { font-size: 13px; color: var(--mut); margin-top: 1px; }
+  .rule .says { margin: 3px 0 0; font-size: 14.5px; color: var(--ink2); line-height: 1.5; max-width: 780px; }
+  .rule .meta { display: flex; flex-wrap: wrap; gap: 3px 18px; margin-top: 7px; font-size: 13px; color: var(--mut); line-height: 1.45; }
+  .rule .meta > span { display: inline-flex; align-items: flex-start; gap: 6px; }
+  .rule .meta svg { margin-top: 2px; }
+  .rule .meta .spin { margin-top: 3px; }
+  .why.ok svg { color: var(--ok); }
+  .why.warn { color: var(--warn-text); }
+  .rule .rnote { grid-column: 1 / -1; margin: 9px 0 0; }
+  .rule .rside { grid-column: 2; grid-row: 1 / span 3; align-self: start; display: flex; align-items: center; gap: 14px; padding-top: 1px; }
+  .rule .rside .val { min-width: 28px; }
+  .rule .edit { grid-column: 1; justify-self: start; margin: 6px 0 0 -8px; }
+  .app[data-phone] .rule { column-gap: 14px; padding: 13px 16px 12px; }
+  .app[data-phone] .rule .rside { grid-row: 1 / span 2; }
+  .app[data-phone] .rule .says { font-size: 14px; }
+  .app[data-phone] .rule .meta { flex-direction: column; }
+  .app[data-phone] .rule .edit { height: 44px; }
+
+  /* Scenes: a row of buttons in a room, on Rooms for the whole home, and on screens. */
+  .scn { display: flex; flex-wrap: wrap; gap: 8px; }
+  .scb { height: 40px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--line2); background: var(--sf); font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; white-space: nowrap; }
+  .scb:hover { background: var(--sel); }
+  .scb.busy { border-color: var(--ink2); }
+  .scb.done { border-color: var(--ok); }
+  .scb.done svg { color: var(--ok); }
+  .scb.part { border-color: var(--warn-line); }
+  .scb.part svg { color: var(--warn-text); }
+  .scb[disabled] { opacity: .4; cursor: default; background: var(--sf); }
+  .app[data-phone] .scb { height: 44px; flex: 1 1 calc(50% - 4px); }
+  .scline { display: flex; align-items: flex-start; gap: 7px; margin: 10px 0 0; font-size: 13px; line-height: 1.45; color: var(--mut); }
+  .scline svg, .scline .spin { margin-top: 2px; }
+  .scline.ok svg { color: var(--ok); }
+  .scline.warn { color: var(--warn-text); }
+
+  /* An automation's page. */
+  .swl { display: inline-flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; }
+  .saybig { margin: 0; padding: 18px 22px 20px; font-size: 19px; line-height: 1.5; letter-spacing: -.005em; }
+  .saybig small { display: block; margin-top: 8px; font-size: 13px; color: var(--mut); letter-spacing: 0; }
+  .run { display: grid; grid-template-columns: 112px minmax(0, 1fr); column-gap: 14px; padding: 12px 20px; border-top: 1px solid var(--line); }
+  .run.first { border-top: 0; }
+  .run .t { font: 400 12.5px var(--mono); color: var(--mut); padding-top: 2px; white-space: nowrap; }
+  .run .w { display: flex; align-items: flex-start; gap: 8px; font-size: 14px; color: var(--ink2); line-height: 1.5; }
+  .run .w svg { margin-top: 3px; color: var(--mut); }
+  .run .w.ok svg { color: var(--ok); }
+  .run .w.warn { color: var(--warn-text); }
+  .run .w.warn svg { color: var(--warn-text); }
+  .run .sent { grid-column: 2; margin-top: 3px; padding-left: 23px; font-size: 13px; color: var(--mut); }
+  .run .sent .mono { font-size: 12px; }
+  .app[data-phone] .run { grid-template-columns: minmax(0, 1fr); padding: 12px 16px; }
+  .app[data-phone] .run .sent { grid-column: 1; }
+
+  /* The switch-over page. */
+  .sovtop { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 28px; padding: 18px 20px 18px; }
+  .sovtop .v { font: 500 34px var(--mono); letter-spacing: -.02em; line-height: 1; }
+  .sovtop .v small { font-size: 16px; color: var(--mut); margin-left: 6px; letter-spacing: 0; }
+  .sovtop .l { font-size: 14px; color: var(--ink2); margin-top: 6px; }
+  .sovtop .bar { flex: 1 1 360px; min-width: 0; }
+  .sovtop .prog { max-width: none; height: 10px; margin: 0 0 10px; }
+  .key2 { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--ink2); }
+  .key2 span { display: inline-flex; align-items: center; gap: 7px; }
+  .key2 i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+  .key2 i.done { background: var(--ok); }
+  .key2 i.look { background: var(--warn); }
+  .key2 i.ha { background: var(--line2); }
+  .key2 i.both { box-shadow: inset 0 0 0 1.5px var(--line2); }
+  .hrow { align-items: flex-start; padding: 13px 20px; flex-wrap: wrap; }
+  .hrow .tx small .mono { font-size: 12px; }
+  .hrow .hv { margin: 5px 0 0; font-size: 13.5px; color: var(--ink2); line-height: 1.5; max-width: 820px; }
+  .hrow .hv a { font-weight: 600; color: var(--ink); cursor: pointer; }
+  .hrow .act { display: flex; align-items: center; gap: 8px; padding-top: 2px; }
+  .hrow .rnote { flex-basis: 100%; margin: 4px 0 0; }
+  .app[data-phone] .hrow { padding: 13px 16px; }
+  .app[data-phone] .hrow .act { flex-basis: 100%; }
+  .app[data-phone] .hrow .act .btn { flex: 1; }
+
+  /* A chat with Dusty about an automation, and Dusty's draft waiting for a person's yes. */
+  .chathead { display: flex; align-items: center; gap: 14px; min-height: 88px; padding: 0 40px; border-bottom: 1px solid var(--line); }
+  .chathead .back { margin: 0; font-size: 15px; }
+  .chathead h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -.01em; }
+  .chathead .r { margin-left: auto; }
+  .app[data-phone] .chathead { display: none; }
+  .thread { max-width: 760px; margin: 0 auto; padding: 26px 0 28px; display: grid; gap: 18px; }
+  .app[data-phone] .thread { padding: 6px 16px 20px; gap: 16px; }
+  .ptitle { display: none; }
+  .app[data-phone] .ptitle { display: block; margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -.01em; }
+  .about { justify-self: center; display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 6px 13px 6px 10px; border-radius: 999px; background: var(--sf2); font-size: 13px; color: var(--ink2); cursor: pointer; }
+  .about b { font-weight: 600; color: var(--ink); }
+  .me-msg { justify-self: end; max-width: 78%; padding: 10px 14px; border-radius: 18px 18px 6px 18px; background: var(--sf2); font-size: 15px; line-height: 1.5; }
+  .dmsg .who { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600; color: var(--ink2); }
+  .dmsg p { margin: 6px 0 0; font-size: 15px; line-height: 1.55; }
+  .dcard { display: grid; gap: 10px; padding: 18px; background: var(--sf); border: 1px solid var(--line); border-radius: 16px; }
+  .dcard.still { border-style: dashed; background: transparent; }
+  .dst { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink2); }
+  .dst .tm { margin-left: auto; font: 400 12px var(--mono); color: var(--mut); }
+  .mk { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+  .mk.wait { background: var(--warn); }
+  .mk.ok { background: var(--ok); }
+  .mk.stop { border-radius: 2px; background: var(--mut); }
+  .dst .w.warn { color: var(--warn-text); font-weight: 600; }
+  .dcard h3 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -.01em; }
+  .dcard h3 small { display: block; font-size: 13px; font-weight: 500; color: var(--mut); letter-spacing: 0; margin-bottom: 2px; }
+  .dcard .hl { margin: 0; font-size: 15px; line-height: 1.55; }
+  .dcard .before { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--sf2); font-size: 13.5px; color: var(--mut); line-height: 1.5; }
+  .dcard .before b { display: block; font: 500 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; margin-bottom: 2px; }
+  .dcard .nt { margin: 0; font-size: 13.5px; color: var(--ink2); line-height: 1.5; }
+  .dcard .acts { margin: 2px 0 0; display: flex; gap: 8px; flex-wrap: wrap; }
+  .dcard .acts .btn { height: 40px; padding: 0 18px; }
+  .app[data-phone] .dcard .acts .btn { flex: 1; height: 44px; }
+  .fold { display: inline-flex; align-items: center; gap: 4px; justify-self: start; border: 0; background: none; padding: 4px 0; font-size: 13px; color: var(--mut); cursor: pointer; }
+  .dl { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 6px 14px; margin: 0; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13.5px; }
+  .dl dt { font: 500 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--mut); padding-top: 3px; }
+  .dl dd { margin: 0; color: var(--ink2); }
+  .composer { position: sticky; bottom: 0; padding: 12px 0 20px; background: linear-gradient(transparent, var(--bg) 30%); }
+  .composer > div { max-width: 896px; margin: 0 auto; display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 6px 8px 6px 16px; border: 1px solid var(--line2); border-radius: 16px; background: var(--sf); color: var(--mut); font-size: 15px; }
+  .composer .gap { flex: 1; }
+  .composer button { border: 0; background: none; display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 8px; font-size: 14px; color: var(--ink2); }
+  .composer .send { width: 44px; height: 44px; justify-content: center; border-radius: 50%; border: 1px solid var(--line2); }
+  .app[data-phone] .composer { padding: 10px 12px 14px; }
+
+  /* A wall screen: always dark, as Whombat's screens are. */
+  .app[data-wall] { max-width: 1280px; height: 752px; }
+  body.shot .app[data-wall] { min-height: 752px; height: 752px; }
+  .wall { --bg: #12100e; --sf: #201c19; --sf2: #2b2622; --ink: #f1ebe3; --ink2: #d8cfc4; --mut: #a0958a; --line: rgba(255,255,255,.08); --line2: rgba(255,255,255,.16); --ok: #6fcf97; --warn: #e0b75e; --warn-text: #e0b75e; --lit: #e39a5c; --lit-bg: rgba(208,106,40,.2); --chart1: #4a8ad0; --chart2: #d06a28; --knob: #f1ebe3; --btn: #f1ebe3; --btnfg: #1c1815;
+    width: 1280px; height: 752px; padding: 0 18px 18px; display: flex; flex-direction: column; background: var(--bg); color: var(--ink); font-family: var(--sans); }
+  .wtop { flex: none; height: 56px; display: flex; align-items: center; gap: 16px; }
+  .wtop b { font-size: 18px; font-weight: 700; flex: 1; }
+  .wtop .pages { display: flex; gap: 22px; font-size: 14px; color: var(--mut); }
+  .wtop .pages span { padding: 6px 0; }
+  .wtop .pages span[aria-current] { color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px var(--ink); }
+  .wtop .right { flex: 1; display: flex; justify-content: flex-end; align-items: center; gap: 18px; font-size: 13.5px; color: var(--mut); }
+  .wtop .right span { display: inline-flex; align-items: center; gap: 7px; }
+  .wgrid { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .wc { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 14px 16px 16px; background: var(--sf); border: 1px solid var(--line); border-radius: 14px; }
+  .wc.sel { box-shadow: 0 0 0 2px #d2b49a; }
+  .wh { display: flex; align-items: center; gap: 9px; font-size: 14.5px; font-weight: 600; }
+  .wh .r { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--mut); }
+  .wh .ti { width: 22px; height: 22px; border-radius: 6px; background: #d9c3a9; color: #221d18; display: grid; place-items: center; }
+  .wbig { margin-top: 12px; font-size: 34px; font-weight: 650; letter-spacing: -.02em; line-height: 1.08; white-space: nowrap; }
+  .wbig small { margin-left: 6px; font-size: 18px; font-weight: 500; color: var(--mut); letter-spacing: 0; }
+  .wbig.word { font-size: 25px; margin-top: 10px; }
+  .wline { margin-top: 6px; font-size: 13.5px; color: var(--mut); }
+  .wrows { margin-top: auto; }
+  .wrow { display: flex; align-items: center; gap: 10px; min-height: 38px; border-top: 1px solid var(--line); font-size: 15px; }
+  .wrow:first-child { border-top: 0; }
+  .wrow .v { margin-left: auto; font: 500 14px var(--mono); white-space: nowrap; }
+  .wrow .v.off { color: var(--mut); font-weight: 400; }
+  .wl { flex: none; width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid rgba(241,235,227,.35); }
+  .wl.on { border-color: var(--chart2); background: var(--chart2); box-shadow: 0 0 0 4px rgba(208,106,40,.22); }
+  .wstep { margin: 14px 0 0; display: flex; align-items: center; justify-content: space-between; font-size: 13.5px; color: var(--mut); }
+  .wstep .step span { min-width: 70px; font-size: 13.5px; }
+  .wstep .step button { width: 32px; height: 32px; color: var(--ink); }
+  .wsc { flex: 1; min-height: 0; margin-top: 14px; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(0, 1fr); gap: 10px; }
+  .wsc button { min-height: 56px; padding: 0 10px; text-align: center; border-radius: 12px; border: 1px solid var(--line2); background: none; color: var(--ink); font: 600 17px var(--sans); display: flex; align-items: center; justify-content: center; gap: 9px; }
+  .wsc button.done { border-color: var(--ok); }
+  .wsc button.done svg { color: var(--ok); }
+  .wsc button.busy { border-color: var(--ink2); }
+  .wsc button[disabled] { opacity: .4; }
+  .wfig { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 12px; margin-top: 12px; }
+  .wfig span { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--mut); }
+  .wfig b { display: block; margin-top: 3px; font: 500 20px var(--mono); color: var(--ink); }
+  .wshare { margin-top: auto; font-size: 13px; color: var(--mut); }
+  .wshare .bar { display: flex; gap: 3px; height: 9px; margin: 7px 0 5px; }
+  .wshare .bar i { display: block; border-radius: 3px; }
+  .wshare .bar + div { display: flex; justify-content: space-between; color: var(--ink2); }
+  .wbtn { margin-top: auto; height: 44px; border-radius: 11px; border: 1px solid var(--line2); display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 15px; font-weight: 600; }
+  .clock { font-size: 64px; font-weight: 700; letter-spacing: -.04em; line-height: 1; margin-top: 18px; }
+
+  /* The Screens editor: adding the Scenes widget. */
+  .ed { min-height: 100%; display: flex; flex-direction: column; }
+  .edtop { display: flex; align-items: center; gap: 14px; padding: 14px 20px; border-bottom: 1px solid var(--line); }
+  .edtop .back { margin: 0; font-size: 14.5px; color: var(--ink2); }
+  .edtop .tt b { display: block; font-size: 19px; font-weight: 700; }
+  .edtop .tt small { font-size: 13px; color: var(--mut); }
+  .edtop .acts { align-items: center; }
+  .edtop .acts .muted { font-size: 14.5px; padding: 0 10px; }
+  .edtabs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 14px 20px 0; }
+  .edtabs .pg { height: 38px; padding: 0 14px; border-radius: 10px; display: inline-flex; align-items: center; font-size: 14.5px; color: var(--ink2); }
+  .edtabs .pg[aria-current] { background: var(--sf2); color: var(--ink); font-weight: 600; }
+  .edtabs .sp { margin-left: auto; }
+  .edbody { display: grid; grid-template-columns: minmax(0, 1fr) 350px; gap: 18px; padding: 14px 20px 22px; align-items: start; }
+  .pv { background: #0b0a09; border-radius: 18px; padding: 10px; }
+  .pv .fit { width: 1012px; height: 595px; overflow: hidden; border-radius: 10px; }
+  .pv .wall { transform: scale(.790625); transform-origin: 0 0; }
+  .wpanel { padding: 16px 18px 18px; }
+  .wpanel .back { margin: 0 0 8px; color: var(--ink2); }
+  .wpanel h3 { margin: 0; font-size: 17px; font-weight: 700; }
+  .wpanel .lbl { margin: 16px 0 7px; font-size: 14px; font-weight: 600; }
+  .wpanel .pick { display: flex; align-items: center; justify-content: space-between; height: 40px; padding: 0 12px; border: 1px solid var(--line2); border-radius: 10px; font-size: 14px; }
+  .opt { display: block; padding: 8px 12px; margin-top: 7px; border: 1px solid var(--line2); border-radius: 10px; }
+  .opt b { display: block; font-size: 14px; font-weight: 600; }
+  .opt small { display: block; font-size: 12.5px; color: var(--mut); }
+  .opt[aria-checked="true"] { border: 2px solid var(--ink); padding: 7px 11px; }
+  .sizes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
+  .size { display: grid; justify-items: center; gap: 4px; padding: 10px 4px 8px; border: 1px solid var(--line2); border-radius: 10px; font-size: 12.5px; color: var(--ink2); }
+  .size small { font: 400 11.5px var(--mono); color: var(--mut); }
+  .size i { display: grid; gap: 2px; }
+  .size i em { display: block; width: 7px; height: 7px; border-radius: 2px; background: var(--line2); }
+  .size[aria-checked="true"] { border: 2px solid var(--ink); padding: 9px 3px 7px; }
+  .size[aria-checked="true"] i em { background: var(--ink); }
+  .wpanel p { margin: 4px 0 0; font-size: 13.5px; color: var(--ink2); line-height: 1.5; }
+  .wpanel .rm { margin-top: 16px; font-size: 13.5px; color: var(--bad); }
+
+  /* The states sheet: rows of their own, side by side with their caption. */
+  .sheet > .rule { border-top: 0; }
+  .sheet > .pad2 { padding: 12px 20px; }
+  .sheet > .dwrap { padding: 12px 20px 14px; }
+</style>
+</head>
+<body>
+<div class="mockbar">
+  <h1>Whombat Home · automations and scenes <span>· mockup, 8 December 2026</span></h1>
+  <div class="seg">Theme <div id="seg-theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></div></div>
+  <div class="seg">Width <div id="seg-width"><button data-v="desktop">1440</button><button data-v="phone">390</button><button data-v="native">iPhone app</button></div></div>
+</div>
+<div class="screens-row">
+  <div class="seg">Screen <div id="seg-screen">
+    <button data-v="automations">Automations</button><button data-v="automation">An automation</button><button data-v="switchover">Switch-over</button><button data-v="chat">Edit with Dusty</button><button data-v="room">A room</button><button data-v="rooms">Rooms</button><button data-v="editor">Screens editor</button><button data-v="wall">Wall screen</button><button data-v="states">Each state</button>
+  </div></div>
+  <div class="seg">Automation <div id="seg-rule"><button data-v="sun">Afternoon sun</button><button data-v="energy">Energy manager</button></div></div>
+  <div class="seg">Control <div id="seg-paused"><button data-v="no">On</button><button data-v="yes">Paused</button></div></div>
+  <div class="seg">Who looks <div id="seg-who"><button data-v="owner">An owner</button><button data-v="member">A member</button></div></div>
+</div>
+<div class="app" id="app"></div>
+
+<div class="notes">
+  <h2>What this shows</h2>
+  <p>Home API 2.1 lets the Home box run the house by itself: automations it takes over from Home Assistant one at a time, and scenes. These screens add the Automations tab to the Home section on the web and the phone, an automation’s own page, the switch-over from Home Assistant, the chat with Dusty that changes an automation, scene buttons in rooms and on Rooms, and the Scenes widget on Whombat’s screens. The made-up home of Burrow HQ (Mara Okafor, an owner; Theo Brandt, a member): “today” is Saturday 12 December 2026, 14:32. Names, entity ids and figures are stand-ins. NOTES.md next to this file holds the decisions and the words.</p>
+  <ol>
+    <li><b>An automation is a sentence</b><span>Its name, the sentence the Home box writes, when it last ran and why, and where it stands with Home Assistant. No steps, no editor.</span></li>
+    <li><b>A switch and Edit with Dusty</b><span>Owners and admins switch it on and off at once, and change it by telling Dusty. Members read it.</span></li>
+    <li><b>Why, in plain words</b><span>“Ran at 13:05: the sun came round to 201°.” “Didn’t act at 10:20: the garden door was open.” The question people ask is answered on the row.</span></li>
+    <li><b>One at a time</b><span>Switching Home’s version on switches Home Assistant’s off at the same moment; switching it off hands it back. The switch-over page lists what Home Assistant still runs.</span></li>
+    <li><b>Dusty drafts, you save</b><span>Edit with Dusty opens a chat about that automation. Dusty’s new version waits in a card for your Save; a new automation starts off.</span></li>
+    <li><b>Scenes are buttons</b><span>In each room, on Rooms for the whole home, and on wall screens in a Scenes widget. Everyone can press them, locked screens too.</span></li>
+  </ol>
+</div>
+
+<script>
+/* Lucide line icons, 1.75 stroke. */
+const I = {
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>',
+  zap: '<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>',
+  home: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  usage: '<path d="M5 20v-6M12 20V4M19 20v-10"/>',
+  gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  right: '<path d="m9 18 6-6-6-6"/>',
+  back: '<path d="m15 18-6-6 6-6"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+  info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
+  alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/>',
+  pause: '<rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/>',
+  swap: '<path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/>',
+  bulb: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>',
+  blinds: '<path d="M3 3h18"/><path d="M20 7H8"/><path d="M20 11H8"/><path d="M10 19h10"/><path d="M8 15h12"/><path d="M4 3v14"/><circle cx="4" cy="19" r="2"/>',
+  thermo: '<path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/>',
+  drop: '<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>',
+  battery: '<rect x="2" y="7" width="16" height="10" rx="2"/><path d="M22 11v2"/><path d="M6 11v2M10 11v2"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+  plug: '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
+  car: '<path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/>',
+  fan: '<path d="M10.827 16.379a6.082 6.082 0 0 1-8.618-7.002l5.412 1.45a6.082 6.082 0 0 1 7.002-8.618l-1.45 5.412a6.082 6.082 0 0 1 8.618 7.002l-5.412-1.45a6.082 6.082 0 0 1-7.002 8.618l1.45-5.412Z"/><path d="M12 12v.01"/>',
+  door: '<path d="M18 20V6a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v14"/><path d="M2 20h20"/><path d="M14 12v.01"/>',
+  gate: '<path d="M4 3 2 5v15c0 .6.4 1 1 1h2c.6 0 1-.4 1-1V5Z"/><path d="M6 8h4"/><path d="M6 18h4"/><path d="m12 3-2 2v15c0 .6.4 1 1 1h2c.6 0 1-.4 1-1V5Z"/><path d="M14 8h4"/><path d="M14 18h4"/><path d="m20 3-2 2v15c0 .6.4 1 1 1h2c.6 0 1-.4 1-1V5Z"/>',
+  window: '<rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M12 3v18M4 12h16"/>',
+  motion: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+  cable: '<path d="M17 21v-2a1 1 0 0 1-1-1v-1a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1a1 1 0 0 1-1 1"/><path d="M19 15V6.5a1 1 0 0 0-7 0v11a1 1 0 0 1-7 0V9"/><path d="M21 21v-2h-4"/><path d="M3 5h4V3"/><path d="M7 5a1 1 0 0 1 1 1v1a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a1 1 0 0 1 1-1V3"/>',
+  compare: '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M11 18H8a2 2 0 0 1-2-2V9"/>',
+  sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+  layers: '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
+  wifi: '<path d="M12 20h.01"/><path d="M2 8.82a15 15 0 0 1 20 0"/><path d="M5 12.86a10 10 0 0 1 14 0"/><path d="M8.5 16.43a5 5 0 0 1 7 0"/>',
+  logo: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+};
+const icon = (n, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
+const st = (l) => `<i class="st ${l}" aria-hidden="true"></i>`;
+const chip = (l, words) => `<span class="chip-st ${l}">${l === 'plain' ? '' : st(l)}${words}</span>`;
+const spin = '<i class="spin" aria-hidden="true"></i>';
+const BURROW = 'Burrow HQ';
+const ME = 'Mara Okafor';
+
+/* ----- Figures: °C to one decimal, W below 1 kW, kW with one decimal above; minus is “−”. ----- */
+const deg = (t) => `${t < 0 ? '−' : ''}${Math.abs(t).toFixed(1)} °C`;
+const watt = (w) => Math.abs(w) >= 1000 ? `${w < 0 ? '−' : ''}${(Math.abs(w) / 1000).toFixed(1)} kW` : `${w < 0 ? '−' : ''}${Math.abs(w)} W`;
+
+/* ----- The controls ----- */
+// A slider: `now` is what the device reports (the fill), `want` what was asked (the knob, hollow until it reports).
+// While a finger holds it, fill and knob follow the finger and a bubble says the figure.
+function slider({ now, want = null, lit = false, drag = false, label, text, min = 0, max = 100, off = false }) {
+  const pos = (v) => ((v - min) / (max - min)) * 100;
+  const k = want ?? now;
+  const dis = off || PAUSED();
+  return `<span class="sl ${lit ? 'lit' : ''}" role="slider" tabindex="${dis ? -1 : 0}" aria-label="${label}" aria-valuemin="${min}" aria-valuemax="${max}" aria-valuenow="${now}" aria-valuetext="${text}" ${dis ? 'aria-disabled="true"' : ''}>
+    <span class="tr"><i style="width:${pos(drag ? k : now)}%"></i></span>
+    ${drag ? `<span class="bub" style="left:${pos(k)}%">${drag}</span>` : ''}
+    <span class="kn ${want != null && !drag ? 'pend' : ''} ${drag ? 'drag' : ''}" style="left:${pos(k)}%"></span></span>`;
+}
+function toggle({ on, want = null, lit = false, label, off = false }) {
+  const shown = want ?? on;
+  return `<button class="toggle ${lit ? 'lit' : ''} ${want != null ? 'pend' : ''} ${want != null && !lit ? 'ok' : ''}" role="switch" aria-checked="${shown}" aria-label="${label}" ${want != null ? 'aria-busy="true"' : ''} ${off || PAUSED() ? 'disabled' : ''}></button>`;
+}
+function stepper({ now, want = null, min, max, label, off = false }) {
+  const v = want ?? now;
+  const dis = off || PAUSED();
+  return `<span class="step" role="group" aria-label="${label}" ${dis ? 'aria-disabled="true"' : ''}><button aria-label="Lower ${label.toLowerCase()}" ${dis || v <= min ? 'disabled' : ''}>−</button><span class="${want != null ? 'pend' : ''}" aria-live="polite">${deg(v)}${want != null ? spin : ''}</span><button aria-label="Raise ${label.toLowerCase()}" ${dis || v >= max ? 'disabled' : ''}>+</button></span>`;
+}
+const stopb = ({ moving = false, label }) => `<button class="stopb ${moving ? 'moving' : ''}" aria-label="Stop ${label}" ${PAUSED() ? 'disabled' : ''}>${icon('stop', 14)}</button>`;
+
+/* Who set it, in plain words: you, another person by name, or a screen. */
+const whoSet = (by) => by === 'you' ? 'You' : by.startsWith('screen:') ? `The ${by.slice(7)} screen` : by.startsWith('rule:') ? `The automation “${by.slice(5)}”` : by;
+const SOMETHING = { knx: 'Home Assistant or a switch on the wall', shelly: 'Home Assistant or its own button', energy: 'the energy manager in Home Assistant', menerga: 'Home Assistant or the unit’s own panel' };
+const overNote = (o, kind) => `<p class="rnote">${icon('swap', 15)}<span>${whoSet(o.by)} set ${o.set} at ${o.at}. Something else changed it since, such as ${SOMETHING[kind]}.</span></p>`;
+const NOTCONF = { light: 'The light didn’t report back, so it may not have switched.', blind: 'The blind didn’t report back, so it may not have moved.', valve: 'The valve didn’t report back, so it may not have moved.', thermo: 'The thermostat didn’t report back, so the set point may not have changed.' };
+
+/* Under the value: waiting, on its way, not confirmed, refused. */
+function stateLine(d) {
+  switch (d.st) {
+    case 'waiting': return `<small>${spin}Waiting…</small>`;
+    case 'onway': return `<small>${spin}On its way to ${d.wantText}</small>`;
+    case 'notconf': return '<small class="warn">Not confirmed</small>';
+    case 'refused': return '<small>Paused: nothing was sent</small>';
+    case 'noanswer': return '<small class="warn">Doesn’t answer</small>';
+    default: return d.sub ? `<small>${d.sub}</small>` : '';
+  }
+}
+
+const blindText = (v) => v === 0 ? 'Open' : v === 100 ? 'Closed' : `${v} % closed`;
+const valveText = (v) => v === 0 ? 'Shut' : v === 100 ? 'Fully open' : `${v} % open`;
+
+/* One device row. Kinds: dim (switch and brightness), switch, blind, valve, thermo, read. */
+function devRow(d, i, maker = 'knx') {
+  const name = `<a class="name" href="#" data-go="room"><b>${d.name}</b><small><span class="mono">${d.src}</span></small></a>`;
+  let val = '', slot = '', tg = '', note = '';
+  const off = d.off ?? false;
+  if (d.kind === 'dim' || d.kind === 'switch') {
+    const on = d.on;
+    val = `<div class="val ${on ? '' : 'off'}">${on ? `On${d.kind === 'dim' && d.level < 100 ? ` · ${d.level} %` : ''}` : 'Off'}${stateLine(d)}</div>`;
+    if (d.kind === 'dim') {
+      const now = on ? d.level : 0;
+      const want = d.want?.level ?? null;
+      slot = `<div class="slot">${slider({ now, want: d.drag ? d.drag : want, lit: true, drag: d.drag ? `${d.drag} %` : false, label: `${d.name} brightness`, text: on ? `${now} %` : 'Off', off })}</div>`;
+    }
+    tg = `<div class="tg">${toggle({ on, want: d.want ? d.want.on : null, lit: true, label: d.name, off })}</div>`;
+    if (d.st === 'notconf') note = `<p class="rnote warn">${icon('alert', 15)}<span>${NOTCONF.light}</span></p>`;
+  } else if (d.kind === 'blind') {
+    d.wantText = d.want != null ? `${d.want} %` : '';
+    val = `<div class="val">${blindText(d.now)}${stateLine(d)}</div>`;
+    slot = `<div class="slot">${slider({ now: d.now, want: d.drag ?? d.want, drag: d.drag != null ? blindText(d.drag) : false, label: `${d.name}, how far closed`, text: blindText(d.now), off })}</div>`;
+    tg = `<div class="tg">${stopb({ moving: d.st === 'onway', label: d.name })}</div>`;
+    if (d.st === 'notconf') note = `<p class="rnote warn">${icon('alert', 15)}<span>${NOTCONF.blind}</span></p>`;
+  } else if (d.kind === 'valve') {
+    d.wantText = d.want != null ? `${d.want} %` : '';
+    val = `<div class="val">${valveText(d.now)}${stateLine(d)}</div>`;
+    slot = `<div class="slot">${slider({ now: d.now, want: d.want, label: `${d.name}, how far open`, text: valveText(d.now), off })}</div>`;
+  } else if (d.kind === 'thermo') {
+    val = `<div class="val">${deg(d.now)}${stateLine({ ...d, sub: d.sub ?? 'heating 12 %' })}</div>`;
+    slot = `<div class="slot inline">${stepper({ now: d.set, want: d.want, min: 5, max: 30, label: 'Set point', off })}</div>`;
+    if (d.st === 'notconf') note = `<p class="rnote warn">${icon('alert', 15)}<span>${NOTCONF.thermo}</span></p>`;
+  } else {
+    val = `<div class="val">${d.v}${d.sub ? `<small>${d.sub}</small>` : ''}</div>`;
+  }
+  if (d.over) note = overNote(d.over, maker);
+  return `<div class="lr dev ${i === 0 ? 'first' : ''}">${name}${val}${slot}${tg}${note}</div>`;
+}
+
+/* ----- The made-up home ----- */
+const FLOORS = [
+  ['Ground floor', ['living', 'kitchen', 'hall', 'office', 'utility']],
+  ['First floor', ['bedroom', 'bath', 'bed2', 'bed3', 'landing']],
+];
+const ROOMS = {
+  living: { name: 'Living room', t: 21.4, h: 44, l: [2, 8], blinds: 30 },
+  kitchen: { name: 'Kitchen', t: 21.8, h: 49, l: [2, 6], blinds: 0, w: 412, here: true },
+  hall: { name: 'Hall', t: 19.6, h: 47, l: [1, 3], extra: ['door', 'Front door closed'] },
+  office: { name: 'Office', t: 20.9, h: 41, l: [1, 4], blinds: 60, w: 64 },
+  utility: { name: 'Utility room', t: 18.7, h: 55, l: [0, 2], extra: ['plug', 'Heat pump 820 W'] },
+  bedroom: { name: 'Main bedroom', t: 18.2, h: 50, l: [0, 5], blinds: 100 },
+  bath: { name: 'Bathroom', t: 22.6, h: 68, l: [0, 3], extra: ['window', 'Window open', 'em'] },
+  bed2: { name: 'Bedroom 2', t: 19.0, h: 48, l: [0, 3], blinds: 40 },
+  bed3: { name: 'Bedroom 3', t: 18.8, h: 49, l: [0, 3], blinds: 40 },
+  landing: { name: 'Landing', t: 19.4, l: [0, 2], extra: ['motion', 'Nobody for 6 min'] },
+};
+const blindsWords = (b) => b === 0 ? 'Blinds open' : b === 100 ? 'Blinds closed' : `Blinds ${b} % closed`;
+
+/* ----- Stage three: more icons, Dusty's face ----- */
+Object.assign(I, {
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  dash: '<circle cx="12" cy="12" r="10"/><path d="M8 12h8"/>',
+  sparkles: '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  clip: '<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
+  mic: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/>',
+  up: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>',
+  arrow: '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+});
+const face = (s = 18) => `<i class="face" style="width:${s}px;height:${s}px" aria-hidden="true"></i>`;
+const editBtn = (cls = '') => `<button class="btn sm ghost edit ${cls}" data-go="chat">${face(18)}Edit with Dusty</button>`;
+
+/* ----- The made-up home's automations: 17 on the Home box, 16 of them brought in from Home Assistant ----- */
+// run: [tone, words] (ok: it acted; mut: it didn't need to, or hasn't yet; warn: it acted only partly or not at all).
+// ha: the Home Assistant automation it takes over, `state` there now and the day Home switched it.
+const MADE = 'Mara Okafor';
+const RULES = [
+  { id: 'energy', group: 'home', name: 'Energy manager', on: true, says: 'Whombat charges the car with the sun to spare and keeps the battery above 20 %, as the energy manager did.', run: ['ok', 'Ran at 14:30: sun to spare, 4.2 kW from the sun with the battery at 96 %.'], ha: { name: 'Energy manager: control', entity: 'switch.energie_manager_control', state: 'off', day: '10 December' } },
+  { id: 'heat', group: 'home', name: 'Floor heating on demand', on: true, says: 'The heat pump heats the floors only while a room’s valve asks for heat, and rests when none does.', run: ['ok', 'Ran at 14:15: the Kitchen and the Office asked for heat.'], ha: { name: 'Floor heating: demand control', entity: 'automation.floor_heating_demand', state: 'off', day: '10 December' } },
+  { id: 'night', group: 'home', name: 'Good night', on: false, says: 'At 23:30 every light downstairs goes off and the living room blinds close.', run: null, ha: { name: 'Good night', entity: 'automation.good_night', state: 'on' } },
+  { id: 'bednight', group: 'several', where: 'Bedroom 2 and Bedroom 3', name: 'Blinds closed at night', on: false, says: 'Half an hour after sunset, the blinds in Bedroom 2 and Bedroom 3 close.', run: null, ha: { name: 'Bedrooms: blinds at night', entity: 'automation.bedrooms_blinds_night', state: 'on' } },
+  { id: 'sun', group: 'living', name: 'Afternoon sun', on: true, says: 'When the sun comes round to the living room and it’s bright, the left blind closes to 80 %, unless it’s windy; it opens again once the sun has gone round.', run: ['ok', 'Ran at 13:05: the sun came round to 201°.'], ha: { name: 'Living room blinds: afternoon sun', entity: 'automation.living_room_blinds_afternoon_sun', state: 'off', day: '9 December' } },
+  { id: 'wind', group: 'living', name: 'Blinds up in wind', on: true, says: 'When the wind is above 12 m/s for a minute, the living room blinds go all the way up, so the wind can’t catch them.', run: ['ok', 'Ran Thursday at 16:42: the wind reached 13.1 m/s for a minute.'], ha: { name: 'Living room blinds: wind', entity: 'automation.living_room_blinds_wind', state: 'off', day: '9 December' } },
+  { id: 'sunset', group: 'living', name: 'Blinds down at sunset', on: false, says: '15 minutes after sunset, the living room blinds close.', run: null, ha: { name: 'Living room blinds: sunset', entity: 'automation.living_room_blinds_sunset', state: 'on' } },
+  { id: 'cupboard', group: 'kitchen', name: 'Cupboard lights on movement', on: true, says: 'When someone moves in the kitchen after sunset, the cupboard lights go on at 30 %, and off again after ten minutes without movement.', run: ['ok', 'Ran at 07:12: someone moved in the kitchen.'], ha: null },
+  { id: 'dinner', group: 'kitchen', name: 'Dinner at half past six', on: false, says: 'At 18:30 on weekdays, the kitchen goes to Dinner.', run: null, ha: { name: 'Kitchen: dinner time', entity: 'automation.kitchen_dinner_time', state: 'on' } },
+  { id: 'morning', group: 'kitchen', name: 'Morning sun on the garden door', on: true, says: 'When the sun comes round to the kitchen in the morning, the garden door blind closes to 60 %, unless the door is open or it’s windy.', run: ['mut', 'Didn’t act at 10:20: the garden door was open.'], ha: { name: 'Kitchen blind: morning sun', entity: 'automation.kitchen_blind_morning_sun', state: 'off', day: '11 December' } },
+  { id: 'hall', group: 'hall', name: 'Hall light on movement', on: false, says: 'When someone moves in the hall after sunset, the hall light goes on, and off again after five minutes without movement.', run: null, ha: { name: 'Hall: light on motion', entity: 'automation.hall_motion_light', state: 'on' } },
+  { id: 'front', group: 'hall', name: 'Front door light at dusk', on: true, says: 'At sunset the front door light goes on, and off again at 23:00.', run: ['ok', 'Ran yesterday at 16:24, at sunset.'], ha: { name: 'Front door light', entity: 'automation.front_door_light', state: 'off', day: '10 December' } },
+  { id: 'glare', group: 'office', name: 'Glare on the screens', on: true, says: 'When the sun shines into the office on a weekday, both blinds close to 70 %; they open again at 17:00.', run: ['warn', 'Partly done at 11:50: the right blind didn’t report back.'], ha: { name: 'Office blinds: glare', entity: 'automation.office_blinds_glare', state: 'off', day: '11 December' } },
+  { id: 'wake', group: 'bedroom', name: 'Wake-up light', on: false, says: 'At 06:45 on weekdays, the bedside lights go on at 20 %, and to 60 % ten minutes later.', run: null, ha: { name: 'Bedroom: wake-up light', entity: 'automation.bedroom_wake_up', state: 'off' } },
+  { id: 'fan', group: 'bath', name: 'Fan after a shower', on: true, says: 'When the bathroom’s humidity goes above 75 %, the ventilation runs on high until it’s below 65 % again.', run: ['ok', 'Ran at 07:48: the humidity went above 75 % (81 %).'], ha: { name: 'Bathroom: fan on humidity', entity: 'automation.bathroom_humidity_fan', state: 'off', day: '10 December' } },
+  { id: 'garden', group: 'garden', name: 'Garden lights at dusk', on: false, says: 'At sunset the garden lights go on, and off again at 22:30.', run: ['ok', 'Ran yesterday at 16:24, at sunset.'], ha: { name: 'Garden lights at dusk', entity: 'automation.garden_lights_dusk', state: 'off', look: true },
+    problem: 'Home Assistant’s “Garden lights at dusk” should be on again, but Home Assistant didn’t answer. Home keeps trying.' },
+  { id: 'barn', group: 'barn', name: 'Barn light off', on: false, says: 'When the barn light has been on for 30 minutes and nobody moved there, it goes off.', run: null, ha: { name: 'Barn: light off after 30 min', entity: 'automation.barn_light_off', state: 'on' } },
+];
+const GROUPS = [['home', 'Whole home'], ['several', 'Several rooms'], ['living', 'Living room'], ['kitchen', 'Kitchen'], ['hall', 'Hall'], ['office', 'Office'], ['bedroom', 'Main bedroom'], ['bath', 'Bathroom'], ['garden', 'Garden'], ['barn', 'Barn']];
+const RULE = (id) => RULES.find((r) => r.id === id);
+const byName = (a, b) => a.name.localeCompare(b.name);
+// Where each automation brought in from Home Assistant stands: Home runs it, Home Assistant still does, neither, or one
+// needs a look (Home handed it back and Home Assistant didn't take it yet).
+const sovKind = (r) => !r.ha ? null : r.ha.look ? 'look' : r.on ? 'taken' : r.ha.state === 'on' ? 'still' : 'both';
+const SOV = { taken: [], still: [], both: [], look: [] };
+for (const r of RULES) if (sovKind(r)) SOV[sovKind(r)].push(r);
+const BROUGHT = RULES.filter((r) => r.ha).length;
+
+/* ----- State of the mock ----- */
+const state = { screen: 'automations', theme: 'light', width: 'desktop', paused: 'no', who: 'owner', rule: 'sun' };
+const P = () => state.width !== 'desktop';
+const N = () => state.width === 'native';
+const PAUSED = () => state.paused === 'yes';
+const OWNER = () => state.who === 'owner';
+
+/* ----- Shell ----- */
+const NAV = [
+  ['search', 'Search'], ['chat', 'Chat', '<span class="badge ink" aria-hidden="true">1</span>', 'chat'], ['inbox', 'Inbox', '<span class="badge bad" aria-hidden="true">2</span>'],
+  ['grid', 'Overview'], ['zap', 'Automations'], ['home', 'Home', '', 'rooms'], ['folder', 'Files'], ['lock', 'Vault'], ['usage', 'Usage'], ['gear', 'Settings', '', 'settings'],
+];
+const placeOf = (s) => (s === 'chat' ? 'chat' : s === 'editor' ? 'settings' : 'rooms');
+const navHtml = () => NAV.map(([ic, label, extra = '', go]) => `<a href="#" ${go ? `data-go="${go}"` : ''} ${go && go === placeOf(state.screen) ? 'aria-current="page"' : ''}>${icon(ic)}<span>${label}</span>${extra}</a>`).join('');
+const BACK = { rooms: 'Overview', automations: 'Overview', room: 'Home', automation: 'Automations', switchover: 'Automations', chat: 'Chat', states: 'Home' };
+function shell() {
+  if (state.screen === 'editor') return editor();
+  const os = `<div class="os"><b>9:41</b><span>${icon('wifi', 16)}${icon('battery', 18)}</span></div>`;
+  const right = state.screen === 'chat' ? `<button class="r" aria-label="More">${icon('more', 22)}</button>` : '<button class="r">Places</button>';
+  const top = state.width === 'phone'
+    ? `<div class="phonebar"><button aria-haspopup="dialog">${icon('menu')}Places</button><a href="#" class="srch">${icon('search')}Search</a><a href="#" class="cue"><b>2</b> need you ›</a></div>`
+    : N() ? `${os}<div class="navrow"><a href="#" aria-label="Back to ${BACK[state.screen]}">${icon('back', 22)}${BACK[state.screen]}</a>${right}</div>` : '';
+  return `<div class="shell">
+    <aside class="side" aria-label="Places"><div class="burrow">${icon('logo', 27)}${BURROW}</div><nav class="nav" aria-label="Whombat">${navHtml()}</nav><div class="me"><i aria-hidden="true">${OWNER() ? 'MO' : 'TB'}</i>${OWNER() ? ME : 'Theo Brandt'}</div></aside>
+    <div class="work">${top}<main class="main" id="main" tabindex="-1">${SCREENS[state.screen]()}</main></div>
+  </div>`;
+}
+
+/* ----- The Home section's header (Automations after Energy, before Compare), the pause and the closing line ----- */
+const TABS = [['rooms', 'Rooms'], ['devices', 'Devices'], ['energy', 'Energy'], ['automations', 'Automations'], ['compare', 'Compare', 3]];
+const tabGo = (id) => (id === 'rooms' || id === 'automations' ? id : 'rooms');
+function homeHead(tab) {
+  const links = (cls) => TABS.map(([id, l, n]) => `<a data-go="${tabGo(id)}" ${id === tab ? 'aria-current="page"' : ''}>${l}${n ? `<small class="warn">${n}</small>` : ''}</a>`).join('');
+  return `<div class="ptop"><h1>Home</h1>${P() || !OWNER() ? '' : `<div class="acts"><button class="btn icon" aria-label="More">${icon('more', 18)}</button></div>`}</div>
+    <p class="sub"><span class="live">${st('ok')}Home box connected</span><span>Live</span>${P() ? '' : '<span>145 devices · 312 values</span>'}</p>
+    <nav class="tabs home" aria-label="Home">${links()}</nav>
+    <nav class="ptabs" aria-label="Home">${links()}</nav>`;
+}
+const backLink = (to, label) => `<button class="back" data-go="${to}">${icon('back', 16)}${label}</button>`;
+function pauseBar() {
+  if (!PAUSED()) return '';
+  return `<section class="card pausebar" role="status" aria-live="polite"><span class="ic warn">${icon('pause', 18)}</span><div class="tx"><b>Control is paused</b><small>${OWNER() ? 'You' : ME} paused it at 14:02. Nothing is sent to your devices, and automations don’t act, until an owner turns control back on.</small></div>${OWNER() ? '<button class="btn sm">Settings</button>' : ''}</section>`;
+}
+// From 2.1, while Home Assistant still runs some of what Home brought in; gone once it runs none.
+const switchLine = () => `<p class="shadow">${icon('info', 18)}<span>Home sends your changes straight to the devices. Home Assistant still runs the automations Home hasn’t taken over yet, so those may change something back.</span></p>`;
+
+/* ----- An automation's row ----- */
+// The run line: what started it and how it went, in words; its mark by how it went, never colour alone.
+function why(run, o = {}) {
+  if (o.st === 'switching') return `<span class="why">${spin}Switching Home Assistant’s version off…</span>`;
+  if (o.st === 'handing') return `<span class="why">${spin}Switching Home Assistant’s version back on…</span>`;
+  if (!run) return `<span class="why">${icon('clock', 14)}Hasn’t run yet.</span>`;
+  const [tone, words] = run;
+  return `<span class="why ${tone}">${icon(tone === 'ok' ? 'check' : tone === 'warn' ? 'alert' : run[2] === 'paused' ? 'pause' : 'dash', 14)}${words}</span>`;
+}
+// Where it stands with Home Assistant: took over, still runs there, off in both. Nothing for one made with Dusty alone.
+function haLine(r, o = {}) {
+  if (!r.ha || r.problem || o.st === 'switching' || o.st === 'handing') return '';
+  if (o.st === 'justnow') return `<span class="why">${icon('swap', 14)}Took over from Home Assistant just now.</span>`;
+  const text = r.on ? `Took over from Home Assistant on ${r.ha.day}.` : r.ha.state === 'on' ? 'Home Assistant still runs its own version.' : 'Off here and in Home Assistant.';
+  return `<span class="why">${icon('swap', 14)}${text}</span>`;
+}
+// The switch: the app's green, at once both ways. Waiting while Home switches Home Assistant's version.
+function ruleSwitch(r, o = {}) {
+  const want = o.st === 'switching' ? true : o.st === 'handing' ? false : null;
+  const on = o.st === 'nottaken' ? false : r.on;
+  return `<button class="toggle ${want != null ? 'pend ok' : ''}" role="switch" aria-checked="${want ?? on}" aria-label="${r.name}" ${want != null ? 'aria-busy="true"' : ''}></button>`;
+}
+function ruleRow(r, i = 1, o = {}) {
+  const can = OWNER() && !o.member;
+  const sw = can ? ruleSwitch(r, o) : `<span class="val ${r.on ? '' : 'off'}">${r.on ? 'On' : 'Off'}</span>`;
+  let note = r.problem ? `<p class="rnote warn">${icon('alert', 15)}<span>${r.problem}</span></p>` : '';
+  if (o.st === 'nottaken') note = `<p class="rnote warn">${icon('alert', 15)}<span>Home Assistant’s version couldn’t be switched off, so this stays off. Try again when Home Assistant answers.</span></p>`;
+  if (o.note) note = `<p class="rnote warn">${icon('alert', 15)}<span>${o.note}</span></p>`;
+  const meta = `<div class="meta">${why(o.run !== undefined ? o.run : r.run, o)}${haLine(r, o)}</div>`;
+  const where = r.where ? `<div class="where">${r.where}</div>` : '';
+  return `<div class="rule ${i === 0 ? 'first' : ''}"><a class="nm" data-go="automation">${r.name}</a>${where}<p class="says">${r.says}</p>${meta}${can && P() ? editBtn() : ''}${note}<div class="rside">${can && !P() ? editBtn() : ''}${sw}</div></div>`;
+}
+
+/* ----- Scenes: buttons, and the line a press leaves ----- */
+const scb = (name, st = '') => `<button class="scb ${st}" ${PAUSED() ? 'disabled' : ''} ${st === 'busy' ? 'aria-busy="true"' : ''}>${st === 'busy' ? spin : st === 'done' ? icon('check', 16) : st === 'part' ? icon('alert', 16) : ''}${name}</button>`;
+const SCLINE = {
+  done: (n) => `<p class="scline ok" role="status">${icon('check', 15)}<span>${n} is set.</span></p>`,
+  onway: (n) => `<p class="scline" role="status">${spin}<span>${n} is set; the blinds are on their way.</span></p>`,
+  part: (n) => `<p class="scline warn" role="status">${icon('alert', 15)}<span>${n} is partly set: the cupboard lights didn’t report back.</span></p>`,
+  refused: () => '<p class="scline" role="status"><span>Paused: nothing was sent.</span></p>',
+};
+function scenesCard({ sub, names, pressed = null, line = null }) {
+  const btns = names.map((n) => scb(n, pressed && pressed[0] === n ? pressed[1] : '')).join('');
+  return `<section class="card"><div class="ch"><span class="ic">${icon('sparkles', 18)}</span><div><h3>Scenes</h3><small>${sub}</small></div>${OWNER() ? `<div class="r">${editBtn()}</div>` : ''}</div>
+    <div class="pad"><div class="scn" role="group" aria-label="Scenes">${btns}</div>${line ? SCLINE[line[1]](line[0]) : ''}</div></section>`;
+}
+
+/* 1. Rooms: the whole home's scenes under the tiles. */
+function rooms() {
+  const t = (label, v, s, unit = '') => `<div class="tile"><span class="label">${label}</span><div class="v">${v}${unit ? `<small>${unit}</small>` : ''}</div><span class="s">${s}</span></div>`;
+  const card = (id) => {
+    const r = ROOMS[id], f = [];
+    f.push(`<span class="${r.l[0] ? 'on' : ''}">${icon('bulb', 15)}${r.l[0] ? `${r.l[0]} of ${r.l[1]} on` : 'Lights off'}</span>`);
+    if (r.blinds != null) f.push(`<span>${icon('blinds', 15)}${blindsWords(r.blinds)}</span>`);
+    if (r.h) f.push(`<span>${icon('drop', 15)}${r.h} %</span>`);
+    if (r.here) f.push(`<span>${icon('motion', 15)}Someone here</span>`);
+    if (r.extra) f.push(`<span class="${r.extra[2] || ''}">${icon(r.extra[0], 15)}${r.extra[1]}</span>`);
+    if (r.w && !r.extra) f.push(`<span>${icon('plug', 15)}${watt(r.w)}</span>`);
+    return `<a class="card room" data-go="room"><div class="top"><h3>${r.name}</h3><span class="temp">${deg(r.t)}</span></div><div class="facts">${f.join('')}</div></a>`;
+  };
+  return `<div class="page">${homeHead('rooms')}
+    <div class="body">${pauseBar()}
+      <div class="tiles">${t('Lights on', '7', 'of 60 · 5 rooms')}${t('Open', '1', 'Bathroom window')}${t('Using now', '1.9', '0.6 kW from the sun', 'kW')}${t('Battery', '64', 'Charging · 0.4 kW', '%')}${t('Outside', '4.2', 'Garden · 89 % humidity', '°C')}</div>
+      ${scenesCard({ sub: 'For the whole home', names: ['Away', 'Good night', 'Holiday'] })}
+      ${FLOORS.map(([name, ids]) => `<div class="floor"><h2>${name}</h2><span>${ids.length} rooms</span></div><div class="rooms">${ids.map(card).join('')}</div>`).join('')}
+      ${switchLine()}
+    </div></div>`;
+}
+
+/* 2. A room (the Kitchen): its scenes under the tiles, its automations after the cards. */
+const KITCHEN = {
+  lights: [
+    { name: 'Ceiling', src: 'KNX 1/1/4', kind: 'dim', on: true, level: 80 },
+    { name: 'Kitchen island', src: 'KNX 1/1/5', kind: 'dim', on: true, level: 100 },
+    { name: 'Under the cupboards', src: 'KNX 1/1/6', kind: 'dim', on: false, level: 0 },
+    { name: 'Dining table', src: 'KNX 1/1/7', kind: 'dim', on: false, level: 0 },
+    { name: 'Pantry', src: 'Shelly Plus 1', kind: 'switch', on: false },
+    { name: 'Cooker hood light', src: 'KNX 1/1/8', kind: 'switch', on: false },
+  ],
+  blinds: [
+    { name: 'Window over the sink', src: 'KNX 2/1/4', kind: 'blind', now: 0 },
+    // An automation set it; someone opened it at the wall since. Control's note, with the automation as who set it.
+    { name: 'Garden door', src: 'KNX 2/1/5', kind: 'blind', now: 0, over: { by: 'rule:Morning sun on the garden door', set: '60 % closed', at: '09:40' } },
+  ],
+  climate: [
+    { name: 'Thermostat', src: 'KNX 3/1/2', kind: 'thermo', now: 21.8, set: 21.5 },
+    { name: 'Floor heating', src: 'KNX 3/3/7', kind: 'valve', now: 35 },
+  ],
+  sensors: [
+    { name: 'Motion', src: 'KNX 5/1/4', kind: 'read', v: 'Someone here', sub: 'since 14:21' },
+    { name: 'Garden door', src: 'KNX 4/1/6', kind: 'read', v: 'Open', sub: 'since 10:12' },
+    { name: 'Window over the sink', src: 'KNX 4/1/7', kind: 'read', v: 'Closed', sub: 'since Thursday' },
+  ],
+  power: [
+    { name: 'Dishwasher', src: 'Shelly Plug S', kind: 'read', v: '348 W', sub: 'today 0.9 kWh' },
+    { name: 'Fridge', src: 'Shelly Plug S', kind: 'read', v: '64 W', sub: 'today 1.1 kWh' },
+  ],
+};
+function room() {
+  const sec = (h, ic, sub, rows, maker) => `<section class="card"><div class="ch"><span class="ic ${h === 'Lights' && !PAUSED() ? 'lit' : ''}">${icon(ic, 18)}</span><div><h3>${h}</h3>${sub ? `<small>${sub}</small>` : ''}</div></div>${rows.map((d, i) => devRow(d, i, typeof maker === 'function' ? maker(d) : maker)).join('')}</section>`;
+  const shellyOr = (d) => (d.src.startsWith('Shelly') ? 'shelly' : 'knx');
+  const here = RULES.filter((r) => r.group === 'kitchen').sort(byName);
+  return `<div class="page">${backLink('rooms', 'Rooms')}
+    <div class="ptop"><h1 class="sm">Kitchen</h1></div>
+    <p class="sub"><span>Ground floor</span><span>14 devices</span><span class="live">${st('ok')}Live</span></p>
+    <div class="body">${pauseBar()}
+      <div class="tiles four">
+        <div class="tile"><span class="label">Temperature</span><div class="v">21.8<small>°C</small></div><span class="s">Set to 21.5 °C</span></div>
+        <div class="tile"><span class="label">Humidity</span><div class="v">49<small>%</small></div><span class="s">Normal</span></div>
+        <div class="tile"><span class="label">Lights</span><div class="v">2<small>of 6 on</small></div><span class="s">Since 13:58</span></div>
+        <div class="tile"><span class="label">Power</span><div class="v">412<small>W</small></div><span class="s">Dishwasher and fridge</span></div>
+      </div>
+      ${scenesCard({ sub: 'Set a few things in one go', names: ['Dinner', 'Cooking', 'Breakfast', 'Everything off'] })}
+      <div class="two">
+        <div class="col">${sec('Lights', 'bulb', '2 of 6 on', KITCHEN.lights, shellyOr)}${sec('Blinds', 'blinds', 'Both open', KITCHEN.blinds, 'knx')}</div>
+        <div class="col">${sec('Climate', 'thermo', 'Heating', KITCHEN.climate, 'knx')}${sec('Sensors', 'motion', '', KITCHEN.sensors, 'knx')}${sec('Power', 'plug', 'Measured by Shelly plugs', KITCHEN.power, 'shelly')}</div>
+      </div>
+      <section class="card"><div class="ch"><span class="ic">${icon('zap', 18)}</span><div><h3>Automations here</h3><small>${here.length} automations · ${here.filter((r) => r.on).length} on</small></div><div class="r"><button class="btn sm ghost" data-go="automations">All automations</button></div></div>
+        ${here.map((r, i) => ruleRow(r, i)).join('')}</section>
+      ${switchLine()}
+    </div></div>`;
+}
+
+/* 3. The Automations tab. */
+function sovCard() {
+  const s = SOV;
+  return `<a class="card sov" data-go="switchover"><span class="ic">${icon('swap', 18)}</span><div class="tx"><b>Switch-over from Home Assistant</b><small>Home runs ${s.taken.length} of the ${BROUGHT} automations it brought in. Home Assistant still runs ${s.still.length}.${s.look.length ? ` <span class="warn-text">${s.look.length} needs a look.</span>` : ''}</small>${prog()}</div><span class="go">Open${icon('right', 16)}</span></a>`;
+}
+const prog = () => `<div class="prog" role="img" aria-label="${SOV.taken.length} taken over, ${SOV.look.length} needs a look, ${SOV.still.length} still in Home Assistant, ${SOV.both.length} off in both">${[['done', SOV.taken], ['look', SOV.look], ['ha', SOV.still], ['both', SOV.both]].map(([c, l]) => (l.length ? `<i class="${c}" style="flex:${l.length}"></i>` : '')).join('')}</div>`;
+function automations() {
+  const on = RULES.filter((r) => r.on).length;
+  const group = ([key, label]) => {
+    const rs = RULES.filter((r) => r.group === key).sort(byName);
+    if (!rs.length) return '';
+    return `<div class="floor"><h2>${label}</h2><span>${rs.length === 1 ? '1 automation' : `${rs.length} automations`}</span></div><section class="card">${rs.map((r, i) => ruleRow(r, i)).join('')}</section>`;
+  };
+  const filter = [['All', RULES.length], ['On', on], ['Off', RULES.length - on]];
+  return `<div class="page">${homeHead('automations')}
+    <div class="body">${pauseBar()}
+      ${sovCard()}
+      <div class="tools"><span class="search" role="search">${icon('search', 16)}Find an automation</span>
+        <span class="seg2" role="radiogroup" aria-label="Show">${filter.map(([l, n], i) => `<button role="radio" aria-checked="${i === 0}">${l}<small>${n}</small></button>`).join('')}</span>
+        ${OWNER() ? `<button class="btn pri r" data-go="chat">${face(20)}New with Dusty</button>` : ''}</div>
+      ${GROUPS.map(group).join('')}
+      <p class="shadow">${icon('info', 18)}<span>${OWNER()
+        ? 'Automations run on the Home box, so they keep working when Whombat or the internet is away. To change one, tell Dusty: nothing changes until you save it.'
+        : 'Automations run on the Home box, so they keep working when Whombat or the internet is away. Owners and admins switch them and change them with Dusty.'}</span></p>
+    </div></div>`;
+}
+
+/* 4. An automation's page: its sentence, what it did lately and why, what it takes over and sets. */
+const RUNS = {
+  sun: [
+    ['13:05', 'ok', 'Ran: the sun came round to 201°.', 'Blind left: <span class="mono">80 % closed</span> · confirmed'],
+    ['Yesterday 16:41', 'ok', 'Undid it: the sun went round past 290°.', 'Blind left: <span class="mono">open</span> · confirmed'],
+    ['Yesterday 14:10', 'mut', 'Didn’t act: the wind was 14.2 m/s; it acts only below 12 m/s.'],
+    ['Thursday 16:38', 'ok', 'Undid it: the sun went round past 290°.', 'Blind left: <span class="mono">open</span> · confirmed'],
+    ['Thursday 12:51', 'ok', 'Ran: bright outside for 5 minutes (34,800 lx).', 'Blind left: <span class="mono">80 % closed</span> · confirmed'],
+  ],
+  energy: [
+    ['14:30', 'ok', 'Ran: sun to spare, 4.2 kW from the sun with the battery at 96 %.', 'Car charger, current: <span class="mono">10 A</span> · confirmed'],
+    ['13:55', 'ok', 'Ran: sun to spare, 2.9 kW from the sun with the battery at 91 %.', 'Car charger, charging: <span class="mono">on</span> · confirmed'],
+    ['09:10', 'warn', 'Partly done: the battery was at 19 %, and the Victron GX didn’t report back.', 'Victron GX, keep the battery at least: <span class="mono">20 %</span> · not confirmed'],
+    ['Yesterday 22:00', 'ok', 'Ran: a cheap hour, €0.11 per kWh.', 'Car charger, charging: <span class="mono">on</span> · confirmed'],
+    ['Yesterday 18:12', 'mut', 'Didn’t act: control was paused.'],
+  ],
+};
+function automation() {
+  const r = RULE(state.rule === 'energy' ? 'energy' : 'sun');
+  const runs = RUNS[r.id];
+  const can = OWNER();
+  const room = r.group === 'home' ? 'Whole home' : 'Living room';
+  const made = r.id === 'energy' ? '10 December' : '9 December';
+  const runRow = ([t, tone, w, sent], i) => `<div class="run ${i ? '' : 'first'}"><span class="t">${t}</span><div><div class="w ${tone}">${icon(tone === 'ok' ? 'check' : tone === 'warn' ? 'alert' : w.includes('paused') ? 'pause' : 'dash', 15)}<span>${w}</span></div>${sent ? `<div class="sent">${sent}</div>` : ''}</div></div>`;
+  const ha = r.ha;
+  const sets = r.id === 'energy'
+    ? [['Car charger', 'Charging, on or off'], ['Car charger', 'Current, 6 to 32 A'], ['Victron GX', 'Keep the battery at least, 0 to 100 %']]
+    : [['Blind left', 'How far closed, 0 to 100 %']];
+  const settings = r.id === 'energy'
+    ? `<section class="card"><div class="ch"><span class="ic">${icon('gear', 18)}</span><div><h3>Settings</h3><small>The energy manager’s own</small></div></div>
+        <div class="lr first"><div class="tx"><b style="font-weight:500">Keep the battery above</b><small>From 10 to 80 %, in steps of 5 %</small></div><div class="val">20 %</div></div>
+        <div class="lr"><div class="tx"><b style="font-weight:500">Charge the car with sun to spare</b><small>On or off</small></div><div class="val">On</div></div>
+        <div class="tfoot"><span>${can ? 'To change these, tell Dusty.' : 'Owners and admins change these with Dusty.'}</span></div></section>`
+    : '';
+  const head = `<div class="ptop"><h1 class="sm">${r.name}</h1>${can ? `<div class="acts">${P() ? '' : editBtn()}<span class="swl">${r.on ? 'On' : 'Off'}${ruleSwitch(r)}</span></div>` : `<div class="acts">${chip(r.on ? 'ok' : 'plain', r.on ? 'On' : 'Off')}</div>`}</div>`;
+  return `<div class="page">${backLink('automations', 'Automations')}${head}
+    <p class="sub"><span>${room}</span><span>Made by ${MADE} on ${made}</span></p>
+    <div class="body">${pauseBar()}
+      <section class="card"><p class="saybig">${r.says}<small>The Home box writes this sentence from the automation itself, so it always says what runs.</small></p>${can && P() ? `<div class="actionbar">${editBtn()}</div>` : ''}</section>
+      <div class="two">
+        <section class="card"><div class="ch"><span class="ic">${icon('clock', 18)}</span><div><h3>What it did lately</h3><small>And why, each time</small></div></div>
+          ${runs.map(runRow).join('')}
+          <div class="tfoot"><button class="btn sm ghost" style="margin-left:-8px">Show all runs</button><span>Runs are kept 90 days</span></div></section>
+        <div class="col">
+          <section class="card"><div class="ch"><span class="ic">${icon('swap', 18)}</span><div><h3>Takes over from Home Assistant</h3><small>Off there while this is on</small></div></div>
+            <div class="lr first hrow"><div class="tx"><b>${ha.name}</b><small><span class="mono">${ha.entity}</span></small><p class="hv">Off in Home Assistant since ${ha.day}, switched for ${MADE}.</p></div></div>
+            <div class="tfoot"><span>Switch this off and Home Assistant’s comes back on.</span></div></section>
+          <section class="card"><div class="ch"><span class="ic">${icon('sliders', 18)}</span><div><h3>What it sets</h3><small>Always within each device’s range</small></div></div>
+            ${sets.map(([d, v], i) => `<div class="lr ${i ? '' : 'first'}"><div class="tx"><b style="font-weight:500">${d}</b><small>${v}</small></div>${icon('right', 16)}</div>`).join('')}</section>
+          ${settings}
+        </div>
+      </div>
+      ${can ? `<div class="actionbar" style="padding-left:0;border:0"><button class="btn danger">Delete this automation</button><span class="note" style="margin-left:0">Home Assistant’s version goes back on.</span></div>` : ''}
+    </div></div>`;
+}
+
+/* 5. The switch-over page: what Home runs, what Home Assistant still runs, one at a time. */
+function switchover() {
+  const can = OWNER();
+  const hv = (r) => `<p class="hv">Home’s version: <a data-go="automation">${r.name}</a>. ${r.says}</p>`;
+  const row = (r, kind, i) => {
+    const c = r.ha;
+    const line = { still: 'On in Home Assistant', taken: `Off in Home Assistant since ${c.day}, switched for ${MADE}`, both: 'Off in Home Assistant too', look: 'Off in Home Assistant' }[kind];
+    const act = !can ? '' : kind === 'still' ? '<button class="btn sm">Switch over</button>' : kind === 'taken' ? '<button class="btn sm ghost">Hand back</button>' : kind === 'both' ? '<button class="btn sm">Switch on</button>' : '';
+    const note = kind === 'look' ? `<p class="rnote warn">${icon('alert', 15)}<span>${r.problem}</span></p>` : '';
+    return `<div class="lr hrow ${i ? '' : 'first'}"><div class="tx"><b>${c.name}</b><small><span class="mono">${c.entity}</span> · ${line}</small>${hv(r)}</div>${act ? `<div class="act">${act}</div>` : ''}${note}</div>`;
+  };
+  const sec = (kind, title, sub, ic) => {
+    const rs = SOV[kind].slice().sort((a, b) => a.ha.name.localeCompare(b.ha.name));
+    if (!rs.length) return '';
+    return `<section class="card"><div class="ch"><span class="ic ${kind === 'look' ? 'warn' : ''}">${icon(ic, 18)}</span><div><h3>${title} · ${rs.length}</h3><small>${sub}</small></div></div>${rs.map((r, i) => row(r, kind, i)).join('')}</section>`;
+  };
+  return `<div class="page">${backLink('automations', 'Automations')}
+    <div class="ptop"><h1 class="sm">Switch-over from Home Assistant</h1></div>
+    <p class="sub"><span>One automation at a time</span><span class="live">${st('ok')}Home Assistant answers</span></p>
+    <div class="body">${pauseBar()}
+      <section class="card"><div class="sovtop"><div><div class="v">${SOV.taken.length}<small>of ${BROUGHT}</small></div><div class="l">run by Home now</div></div>
+        <div class="bar">${prog()}<div class="key2"><span><i class="done"></i>Home runs ${SOV.taken.length}</span><span><i class="look"></i>Needs a look ${SOV.look.length}</span><span><i class="ha"></i>Home Assistant still runs ${SOV.still.length}</span><span><i class="both"></i>Off in both ${SOV.both.length}</span></div></div></div></section>
+      <p class="shadow">${icon('info', 18)}<span>Switch Home’s version on and Home Assistant’s goes off at the same moment, so the two never both run. Switch it off again and Home Assistant’s comes back on.</span></p>
+      ${sec('look', 'Needs a look', 'Home handed it back, and Home Assistant hasn’t taken it yet', 'alert')}
+      ${sec('still', 'Home Assistant still runs these', can ? 'Switch one over when you’re ready' : 'Owners and admins switch them over', 'cloud')}
+      ${sec('taken', 'Home runs these', 'Off in Home Assistant', 'check')}
+      ${sec('both', 'Off in both', 'Neither runs it', 'dash')}
+      <p class="shadow">${icon('info', 18)}<span>Automations for devices Home doesn’t control, such as Zigbee lights, weren’t brought in. Home Assistant keeps running them.</span></p>
+    </div></div>`;
+}
+
+/* 6. Edit with Dusty: a chat about the automation, and the new version waiting for Save. */
+const SUN_NEW = 'When the sun comes round to the living room and it’s bright, the left blind closes to 70 %, as long as it’s warmer than 22 °C inside and not windy; it opens again once the sun has gone round.';
+function draftCard(kind = 'waiting') {
+  const r = RULE('sun');
+  if (kind === 'new' || kind === 'newSaved') {
+    const h = RULE('hall');
+    return `<section class="dcard"><div class="dst">${kind === 'new' ? '<i class="mk wait"></i><span class="w warn">Waiting for your yes</span>' : '<i class="mk ok"></i><span class="w">Saved</span>'}<span class="tm">14:36</span></div>
+      <h3><small>New automation</small>${h.name}</h3><p class="hl">${h.says}</p>
+      ${kind === 'new'
+        ? `<p class="nt">It starts off. Switching it on turns Home Assistant’s “${h.ha.name}” off at the same moment.</p><div class="acts"><button class="btn pri">Save</button><button class="btn">Not now</button></div>`
+        : `<p class="nt">Saved by you at 14:37. It’s off until you switch it on, and then Home Assistant’s “${h.ha.name}” goes off.</p><div class="acts"><button class="btn pri">Switch it on</button><button class="btn" data-go="automation">Open</button></div>`}</section>`;
+  }
+  if (kind === 'saved') return `<section class="dcard"><div class="dst"><i class="mk ok"></i><span class="w">Saved</span><span class="tm">14:34</span></div><h3>${r.name}</h3><p class="hl">${SUN_NEW}</p><p class="nt">Saved by you at 14:34. It’s on, and works this way from now.</p><div class="acts"><button class="btn" data-go="automation">Open</button></div></section>`;
+  if (kind === 'notnow') return `<section class="dcard still"><div class="dst"><i class="mk stop"></i><span class="w">Left as it was</span><span class="tm">14:34</span></div><h3>${r.name}</h3><p class="nt">You chose Not now, so nothing changed.</p></section>`;
+  if (kind === 'dropped') return `<section class="dcard still"><div class="dst"><i class="mk stop"></i><span class="w">No longer waiting</span><span class="tm">Yesterday 14:33</span></div><h3>${r.name}</h3><p class="nt">This new version waited a day and was dropped, so nothing changed. Ask Dusty again if you still want it.</p></section>`;
+  return `<section class="dcard"><div class="dst"><i class="mk wait"></i><span class="w warn">Waiting for your yes</span><span class="tm">14:33</span></div>
+    <h3>${r.name}</h3><p class="hl">${SUN_NEW}</p>
+    <p class="before"><b>Before</b>${r.says}</p>
+    <p class="nt">It stays on: once you save it, it works this way at once.</p>
+    <div class="acts"><button class="btn pri">Save</button><button class="btn">Not now</button></div>
+    ${kind === 'open'
+      ? `<button class="fold">${icon('down', 14)}Details</button><dl class="dl"><dt>Sets</dt><dd>Living room · Blind left, how far closed</dd><dt>Takes over</dt><dd>Home Assistant’s “${r.ha.name}”, off there since ${r.ha.day}</dd><dt>Waits until</dt><dd>Tomorrow at 14:33</dd></dl>`
+      : `<button class="fold">${icon('right', 14)}Details</button>`}</section>`;
+}
+function chat() {
+  return `${P() ? '' : `<div class="chathead">${backLink('automations', 'Chat')}<h1>Afternoon sun</h1><button class="btn icon r" aria-label="More">${icon('more', 18)}</button></div>`}
+    <div class="thread">
+      <h1 class="ptitle">Afternoon sun</h1>
+      <a class="about" data-go="automation">${icon('zap', 14)}<span>About the automation <b>Afternoon sun</b> · Living room</span></a>
+      <div class="me-msg">Make it close to 70 % instead, and only when it’s warmer than 22 degrees inside.</div>
+      <div class="dmsg"><div class="who">${face(24)}Dusty</div><p>Here’s the new version: 70 % instead of 80 %, and only when it’s warmer than 22 °C inside. Save it and it works that way at once.</p></div>
+      ${draftCard('waiting')}
+    </div>
+    <div class="composer"><div>Reply to Dusty…<span class="gap"></span>${P() ? '' : `<button>${icon('clip', 18)}File</button>`}<button aria-label="Speak">${icon('mic', 18)}</button><button class="send" aria-label="Send">${icon('up', 18)}</button></div></div>`;
+}
+
+/* 7. A wall screen: the Kitchen with its Scenes widget. Always dark, as Whombat's screens are. */
+function wall({ sel = false, pressed = 'Cooking' } = {}) {
+  const ti = (n) => `<span class="ti">${icon(n, 14)}</span>`;
+  const light = (n, on, v) => `<div class="wrow"><i class="wl ${on ? 'on' : ''}"></i>${n}<span class="v ${on ? '' : 'off'}">${v}</span>${toggle({ on, lit: true, label: n })}</div>`;
+  const sc = (n) => `<button class="${n === pressed ? 'done' : ''}" ${PAUSED() ? 'disabled' : ''}>${n === pressed ? icon('check', 18) : ''}${n}</button>`;
+  const lightsRoom = (n, v, on) => `<div class="wrow"><i class="wl ${on ? 'on' : ''}"></i>${n}<span class="v ${on ? '' : 'off'}">${v}</span>${toggle({ on, lit: true, label: n })}</div>`;
+  return `<div class="wall">
+    <div class="wtop"><b>${BURROW}</b><div class="pages"><span aria-current="page">Kitchen</span><span>Energy</span></div><div class="right"><span>${st('ok')}Online</span><span>${icon('lock', 15)}Locked · lights, blinds and scenes work</span></div></div>
+    <div class="wgrid">
+      <div class="wc" style="grid-column:1 / span 3;grid-row:1 / span 2"><div class="wh">${ti('home')}Kitchen<span class="r">Someone here</span></div><div class="wbig">21.8 °C<small>49 %</small></div>
+        <div class="wstep"><span>Heating</span><span class="step"><button>−</button><span>21.5 °C</span><button>+</button></span></div>
+        <div class="wrows">${light('Ceiling', true, 'On')}${light('Kitchen island', true, 'On')}${light('Under the cupboards', true, 'On · 60 %')}${light('Dining table', false, 'Off')}</div></div>
+      <div class="wc ${sel ? 'sel' : ''}" style="grid-column:1 / span 3;grid-row:3 / span 2"><div class="wh">${ti('sparkles')}Scenes<span class="r">${PAUSED() ? '<span style="color:var(--warn-text)">Paused</span>' : 'Kitchen'}</span></div><div class="wsc">${['Dinner', 'Cooking', 'Breakfast', 'Everything off'].map(sc).join('')}</div></div>
+      <div class="wc" style="grid-column:4 / span 2;grid-row:1"><div class="clock">14:32</div><div class="wline" style="font-size:15px">Saturday 12 December</div></div>
+      <div class="wc" style="grid-column:4 / span 2;grid-row:2"><div class="wh">${icon('cloud', 18)}Weather<span class="r">MET Norway</span></div><div class="wbig">4 °C<small>cloudy</small></div><div class="wline">Rain from 17:00 · tonight 1 °C</div></div>
+      <div class="wc" style="grid-column:4 / span 2;grid-row:3"><div class="wh">${ti('home')}Car charger</div><div class="wbig word">Connected</div><div class="wline">Charging 10 A · from the sun</div></div>
+      <div class="wc" style="grid-column:4 / span 2;grid-row:4"><div class="wh">${icon('gate', 18)}Gate<span class="r">Garden</span></div><div class="wbig word">Closed</div><div class="wline">Since 09:14</div></div>
+      <div class="wc" style="grid-column:6 / span 2;grid-row:1 / span 2"><div class="wh">${ti('home')}Energy now</div>
+        <div class="wfig"><div><span>${icon('sun', 14)}Sun</span><b>4.2 kW</b></div><div><span>${icon('battery', 14)}Battery</span><b>96 %</b></div><div><span>${icon('plug', 14)}Grid</span><b>0.1 kW</b></div><div><span>${icon('home', 14)}Using</span><b>1.9 kW</b></div></div>
+        <div class="wshare">Now from<div class="bar"><i style="flex:94;background:var(--chart2)"></i><i style="flex:6;background:var(--mut)"></i></div><div><span>Sun 94 %</span><span>Grid 6 %</span></div></div></div>
+      <div class="wc" style="grid-column:6 / span 2;grid-row:3"><div class="wh">${ti('home')}Ventilation</div><div class="wbig word">Normal</div><div class="wline">21.2 °C · exhaust filter: change soon</div></div>
+      <div class="wc" style="grid-column:6 / span 2;grid-row:4"><div class="wh">${icon('door', 18)}Front door<span class="r">Hall</span></div><div class="wbig word">Closed</div><div class="wline">Since 13:05</div></div>
+      <div class="wc" style="grid-column:8 / span 2;grid-row:1 / span 4"><div class="wh">${ti('home')}Lights<span class="r">9 on</span></div><div style="margin-top:8px">
+        ${lightsRoom('Living room', '2 on', true)}${lightsRoom('Kitchen', '3 on', true)}${lightsRoom('Hall', 'On', true)}${lightsRoom('Office', 'On', true)}${lightsRoom('Utility room', 'Off', false)}${lightsRoom('Garden', 'Off', false)}${lightsRoom('Driveway', 'On', true)}${lightsRoom('Barn', 'Off', false)}</div></div>
+    </div></div>`;
+}
+
+/* 8. The Screens editor: the Scenes widget added to the Kitchen screen. */
+function editor() {
+  const opt = (b, s, on) => `<div class="opt" role="radio" aria-checked="${!!on}"><b>${b}</b><small>${s}</small></div>`;
+  const size = (b, s, cols, rows, on) => `<div class="size" role="radio" aria-checked="${!!on}"><i style="grid-template-columns:repeat(${cols},7px)">${'<em></em>'.repeat(cols * rows)}</i>${b}<small>${s}</small></div>`;
+  return `<div class="ed">
+    <div class="edtop">${backLink('editor', 'Screens')}<div class="tt"><b>Kitchen</b><small>Shelly Wall Display XL · 10.1″ · 9 × 4 · 2 pages</small></div><div class="acts"><span class="muted">Undo</span><button class="btn">Try on the screen</button><button class="btn pri">Save</button></div></div>
+    <div class="edtabs"><span class="pg" aria-current="page">Kitchen</span><span class="pg">Energy</span><span class="pg">+ Page</span><span class="pg">Ask Dusty</span><span class="sp"></span><span class="muted" style="font-size:14px">Size</span><span class="seg2"><button role="radio" aria-checked="false">Smaller</button><button role="radio" aria-checked="true">Normal</button><button role="radio" aria-checked="false">Larger</button></span></div>
+    <div class="edbody">
+      <div><div class="pv"><div class="fit">${wall({ sel: true, pressed: null })}</div></div></div>
+      <section class="card wpanel">
+        <button class="back">${icon('back', 14)}Add a widget</button>
+        <div style="display:flex;align-items:center;gap:12px;margin-top:6px"><span class="ic">${icon('sparkles', 18)}</span><div><h3>Kitchen scenes</h3><small class="muted" style="font-size:13px">Home · Scenes</small></div></div>
+        <div class="lbl">Room</div><div class="pick">Kitchen · Ground floor${icon('down', 16)}</div>
+        <div class="lbl">What it shows</div>
+        ${opt('Room', 'Temperature, lights and blinds of one room')}${opt('Scenes', 'A room’s scenes as buttons', true)}${opt('Lights', 'Every light of a floor or a room')}${opt('Blinds', 'Every blind of a floor or a room')}${opt('Climate', 'Temperatures and heating, room by room')}${opt('Energy now', 'Sun, battery, grid and use')}
+        <div class="lbl">Size</div>
+        <div class="sizes" role="radiogroup" aria-label="Size">${size('Small', '2 × 1', 2, 1)}${size('Normal', '3 × 2', 3, 2, true)}${size('Wide', '6 × 2', 6, 2)}${size('Tall', '3 × 4', 3, 4)}</div>
+        <div class="lbl">On a locked screen</div><p>Its buttons work without unlocking, as lights and blinds do. A scene sets only the Kitchen’s own devices.</p>
+        <div class="lbl">Touching it</div><p>A button sets its scene. Touching its title opens the Kitchen in Home, full screen.</p>
+        <div class="rm">Remove from this page</div>
+      </section>
+    </div></div>`;
+}
+
+/* 9. Each state, one by one: a sheet for building, not a page of the app. */
+function states() {
+  const cap = (t, s) => `<div class="cap"><b>${t}</b>${s}</div>`;
+  const pair = (t, s, html, first) => `<div class="sheet ${first ? 'first' : ''}">${cap(t, s)}${html}</div>`;
+  const keep = { paused: state.paused, who: state.who };
+  state.paused = 'no'; state.who = 'owner';
+  const sun = RULE('sun'), hall = RULE('hall'), heat = RULE('heat');
+  const card = (scenes, line) => `<div class="pad2"><div class="scn">${scenes}</div>${line || ''}</div>`;
+  const pausedScenes = () => { state.paused = 'yes'; const h = card(['Dinner', 'Cooking'].map((n) => scb(n)).join(''), SCLINE.refused()); state.paused = 'no'; return h; };
+  const out = `<div class="page">${backLink('automations', 'Automations')}
+    <div class="ptop"><h1 class="sm">Each state, one by one</h1></div>
+    <p class="sub"><span>What an automation’s row, a scene button and Dusty’s card look like in each moment. Not a page of the app: a sheet for building it.</span></p>
+    <div class="body">
+      <section class="card"><div class="ch"><span class="ic">${icon('zap', 18)}</span><div><h3>An automation’s row</h3><small>Its last run and why; where it stands with Home Assistant</small></div></div>
+        ${pair('On, it ran', 'What started it and what it read then.', ruleRow(sun, 0), true)}
+        ${pair('On, it didn’t act', 'The first condition that didn’t hold, and what it read.', ruleRow(sun, 0, { run: ['mut', 'Didn’t act at 14:10: the wind was 14.2 m/s; it acts only below 12 m/s.'] }))}
+        ${pair('Partly done', 'Some of what it sent didn’t arrive.', ruleRow(RULE('glare'), 0))}
+        ${pair('Didn’t work', 'Nothing it sent was taken.', ruleRow(sun, 0, { run: ['warn', 'Didn’t work at 13:05: the blind didn’t answer.'] }))}
+        ${pair('While paused', 'An owner paused control; nothing was sent.', ruleRow(sun, 0, { run: ['mut', 'Didn’t act at 13:05: control was paused.', 'paused'] }))}
+        ${pair('A program', 'The energy manager’s reason, with its figures.', ruleRow(heat, 0))}
+        ${pair('Off, Home Assistant runs it', 'Brought in and waiting; Home Assistant’s own version still runs.', ruleRow(hall, 0))}
+        ${pair('Switching on', 'Home switches Home Assistant’s version off first; the switch waits.', ruleRow(hall, 0, { st: 'switching' }))}
+        ${pair('Just taken over', 'Home Assistant’s version is off.', ruleRow({ ...hall, on: true }, 0, { st: 'justnow' }))}
+        ${pair('Couldn’t take over', 'Home Assistant’s version couldn’t be switched off, so this stayed off.', ruleRow(hall, 0, { st: 'nottaken' }))}
+        ${pair('Switching off', 'Home switches Home Assistant’s version back on.', ruleRow({ ...sun, on: false }, 0, { st: 'handing' }))}
+        ${pair('Handed back, not taken yet', 'Home keeps trying until Home Assistant takes it.', ruleRow(RULE('garden'), 0))}
+        ${pair('Needs the home’s place', 'Without it the Home box can’t tell where the sun is.', ruleRow({ ...sun, on: true }, 0, { run: null, note: 'Home doesn’t know where your home is yet, so it can’t tell where the sun is. Add your home’s place in Whombat Home’s settings.' }))}
+        ${pair('A device is gone', 'Something it uses was removed.', ruleRow(RULE('cupboard'), 0, { note: 'A light it switches is gone, so it can’t do all it says. Ask Dusty to change it.' }))}
+        ${pair('As a member sees it', 'No switch and no Edit: on or off in a word.', ruleRow(sun, 0, { member: true }))}
+      </section>
+      <section class="card"><div class="ch"><span class="ic">${icon('sparkles', 18)}</span><div><h3>A scene button</h3><small>The line under the buttons says how a press went, then goes</small></div></div>
+        ${pair('Ready', 'Anyone can press it.', card(['Dinner', 'Cooking'].map((n) => scb(n)).join('')), true)}
+        ${pair('Pressed', 'Sent; waiting for the devices.', card(scb('Dinner', 'busy') + scb('Cooking')))}
+        ${pair('Set', 'Every device reports what the scene wanted.', card(scb('Dinner', 'done') + scb('Cooking'), SCLINE.done('Dinner')))}
+        ${pair('On its way', 'Blinds take a while.', card(scb('Dinner', 'done') + scb('Cooking'), SCLINE.onway('Dinner')))}
+        ${pair('Partly set', 'One or more devices didn’t report back.', card(scb('Dinner', 'part') + scb('Cooking'), SCLINE.part('Dinner')))}
+        ${pair('Paused', 'Greyed; the pause card says why.', pausedScenes())}
+      </section>
+      <section class="card"><div class="ch"><span class="ic">${face(22)}</span><div><h3>Dusty’s card</h3><small>A new version waits a day for a person’s Save</small></div></div>
+        ${pair('A change, waiting', 'Before and after; it keeps its switch.', `<div class="dwrap">${draftCard('waiting')}</div>`, true)}
+        ${pair('Details open', 'What it sets and takes over, and how long it waits.', `<div class="dwrap">${draftCard('open')}</div>`)}
+        ${pair('Saved', 'Works at once.', `<div class="dwrap">${draftCard('saved')}</div>`)}
+        ${pair('A new one, waiting', 'It starts off.', `<div class="dwrap">${draftCard('new')}</div>`)}
+        ${pair('A new one, saved', 'Switch it on from the card.', `<div class="dwrap">${draftCard('newSaved')}</div>`)}
+        ${pair('Not now', 'A record, dashed.', `<div class="dwrap">${draftCard('notnow')}</div>`)}
+        ${pair('Dropped after a day', 'Nothing changed.', `<div class="dwrap">${draftCard('dropped')}</div>`)}
+      </section>
+    </div></div>`;
+  Object.assign(state, keep);
+  return out;
+}
+
+const SCREENS = { rooms, room, automations, automation, switchover, chat, states };
+function render() {
+  const app = document.getElementById('app');
+  document.documentElement.dataset.theme = state.theme;
+  app.dataset.theme = state.screen === 'wall' ? 'dark' : state.theme;
+  app.dataset.width = state.width;
+  const phone = state.width !== 'desktop' && state.screen !== 'wall' && state.screen !== 'editor';
+  if (phone) app.setAttribute('data-phone', ''); else app.removeAttribute('data-phone');
+  if (state.screen === 'wall') app.setAttribute('data-wall', ''); else app.removeAttribute('data-wall');
+  app.innerHTML = state.screen === 'wall' ? wall() : shell();
+  // The phone's tab row keeps the chosen tab in view.
+  const cur = app.querySelector('.ptabs a[aria-current]');
+  if (cur && phone) {
+    const row = cur.parentElement, max = row.scrollWidth - row.clientWidth;
+    row.scrollLeft = Math.max(0, cur.offsetLeft + cur.offsetWidth - row.clientWidth + 28);
+    row.dataset.fade = max <= 0 ? '' : row.scrollLeft <= 0 ? 'r' : row.scrollLeft >= max - 1 ? 'l' : 'lr';
+  }
+  for (const [id, key] of [['seg-screen', 'screen'], ['seg-theme', 'theme'], ['seg-width', 'width'], ['seg-paused', 'paused'], ['seg-who', 'who'], ['seg-rule', 'rule']])
+    for (const b of document.querySelectorAll(`#${id} button`)) b.setAttribute('aria-pressed', String(b.dataset.v === state[key]));
+}
+function go(screen) { state.screen = screen; const m = document.getElementById('main'); if (m) m.scrollTop = 0; render(); }
+
+document.addEventListener('click', (e) => {
+  const seg = e.target.closest('.seg button');
+  if (seg) { const key = seg.parentElement.id.slice(4); state[key] = seg.dataset.v; render(); return; }
+  const g = e.target.closest('[data-go]');
+  if (g) { e.preventDefault(); go(g.dataset.go); return; }
+  if (e.target.closest('.app a')) e.preventDefault();
+});
+
+/* Address: ?screen=…&theme=…&width=desktop|phone|native&paused=yes&who=member&rule=energy&shot=1 opens a state directly. */
+const q = new URLSearchParams(location.search);
+for (const k of ['screen', 'theme', 'width', 'paused', 'who', 'rule']) if (q.get(k)) state[k] = q.get(k);
+if (q.get('shot')) document.body.classList.add('shot');
+render();
+</script>
+</body>
+</html>
