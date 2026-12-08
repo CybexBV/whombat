@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 8 December 2026
 
+- In the next phone app update, switching Whombats keeps your other Whombats’ notifications and live activities intact and warns you first if unsent offline messages are still waiting to go out.
+- In the next phone app update, failures always show as alerts instead of disappearing toasts, background connections pause cleanly to save battery, temporary upload photos are deleted right away, and touch targets meet 44dp across every screen.
 - The web app recovers cleanly after an update or unexpected error instead of showing a blank page, updates HTML previews when a message changes, and shows clear errors when exports, deploy pages or downloads fail.
 - Adding, removing or renaming a Whombat no longer reconnects your other open Whombats, and Dutch pages now consistently call chat threads “Gesprekken” and show translated labels across Chat, Canvases, Audit log, Servers and Home.
 - Finance imports, one-at-a-time To do reviews, receipt uploads and PDF previews handle concurrent edits, extra pages, non-euro balances and broken PDFs cleanly without losing downloads or work.
