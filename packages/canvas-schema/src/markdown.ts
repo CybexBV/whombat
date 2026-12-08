@@ -5,7 +5,7 @@
  *   # Title                      the article title (first line of a document only; `#` elsewhere is an h2)
  *   ## Section / ### Sub         headings
  *   - item / 1. item             bullet and ordered lists (indent two spaces to nest)
- *   **bold** _italic_ (or *italic*) `code`
+ *   **bold** _italic_ (or *italic*) `code` (``a `tick` inside`` with a longer fence, as CommonMark)
  *   ==text==                     highlight by the writer; `==text=={author=prn_dusty}` names the author
  *   :::plan{id=pln_invoice-pdf}  a plan block bound to a Plan; the steps come from the Plan, and the lines
  *   - [x] Pick a PDF library …   up to the closing `:::` are only a readable listing
@@ -256,13 +256,18 @@ function parseInline(text: string, marks: MarkJSON[], opts: ParseOptions): DocJS
       continue;
     }
     if (ch === '`') {
-      const end = text.indexOf('`', i + 1);
-      if (end > i + 1) {
+      const span = codeSpanAt(text, i);
+      if (span) {
         flush();
-        out.push(textNode(text.slice(i + 1, end), withMark(marks, { type: MARKS.code })));
-        i = end + 1;
+        if (span.code) out.push(textNode(span.code, withMark(marks, { type: MARKS.code })));
+        i = span.end;
         continue;
       }
+      // An opening run with no closing run of the same length is literal backticks.
+      const run = backtickRun(text, i);
+      buf += text.slice(i, i + run);
+      i += run;
+      continue;
     }
     if (text.startsWith('**', i)) {
       const end = findClose(text, '**', i + 2);
@@ -307,6 +312,37 @@ function parseInline(text: string, marks: MarkJSON[], opts: ParseOptions): DocJS
   return out;
 }
 
+/** Length of the run of backticks starting at `at`. */
+function backtickRun(text: string, at: number): number {
+  let n = 0;
+  while (text[at + n] === '`') n++;
+  return n;
+}
+
+/**
+ * The code span opening at `at`, as CommonMark reads it: a run of n backticks closes at the next run of exactly
+ * n, so code can hold shorter runs; one space is stripped from each end when both ends have one and the code is
+ * not only spaces. Null when no run of the same length follows.
+ */
+function codeSpanAt(text: string, at: number): { code: string; end: number } | null {
+  const n = backtickRun(text, at);
+  let i = at + n;
+  while (i < text.length) {
+    const close = text.indexOf('`', i);
+    if (close < 0) return null;
+    const m = backtickRun(text, close);
+    if (m === n) {
+      let code = text.slice(at + n, close);
+      if (code.length >= 2 && code.startsWith(' ') && code.endsWith(' ') && code.trim() !== '') {
+        code = code.slice(1, -1);
+      }
+      return { code, end: close + m };
+    }
+    i = close + m;
+  }
+  return null;
+}
+
 /** Index of the closing delimiter at or after `from`, skipping escapes and code spans; -1 if none. */
 function findClose(text: string, delim: string, from: number): number {
   let i = from;
@@ -316,11 +352,9 @@ function findClose(text: string, delim: string, from: number): number {
       continue;
     }
     if (text[i] === '`') {
-      const end = text.indexOf('`', i + 1);
-      if (end > 0) {
-        i = end + 1;
-        continue;
-      }
+      const span = codeSpanAt(text, i);
+      i = span ? span.end : i + backtickRun(text, i);
+      continue;
     }
     if (text.startsWith(delim, i)) {
       // A single `*` must not be half of a `**`.
@@ -420,7 +454,7 @@ function markOpen(mark: Mark): string {
     case MARKS.italic:
       return '_';
     case MARKS.code:
-      return '`';
+      return '`'; // `inlineToMarkdown` picks the code span's real fence from its text
     case MARKS.authorHighlight:
       return '==';
     default:
@@ -438,28 +472,77 @@ function markClose(mark: Mark): string {
 
 const SERIALIZED_MARKS: readonly string[] = [MARKS.bold, MARKS.italic, MARKS.code, MARKS.authorHighlight];
 
+/**
+ * The fences around inline code, as CommonMark reads them back: one backtick more than the longest run inside,
+ * and a space inside each fence when the code starts or ends with a backtick (which would join the fence) or
+ * with spaces at both ends (which the reader strips once).
+ */
+function codeFences(code: string): { open: string; close: string } {
+  let longest = 0;
+  for (const run of code.match(/`+/g) ?? []) longest = Math.max(longest, run.length);
+  const fence = '`'.repeat(longest + 1);
+  const pad =
+    code.startsWith('`') ||
+    code.endsWith('`') ||
+    (code.startsWith(' ') && code.endsWith(' ') && code.trim() !== '');
+  return pad ? { open: `${fence} `, close: ` ${fence}` } : { open: fence, close: fence };
+}
+
+const serializedMarks = (node: PMNode) => node.marks.filter((m) => SERIALIZED_MARKS.includes(m.type.name));
+
 /** Inline content of a textblock as Markdown. */
 export function inlineToMarkdown(block: PMNode): string {
+  const children: PMNode[] = [];
+  block.forEach((child) => {
+    children.push(child);
+  });
   let out = '';
   let active: Mark[] = [];
+  // The closing fence of the open code span, chosen when it opened.
+  let codeClose = '`';
   const closeTo = (keep: number) => {
-    for (let k = active.length - 1; k >= keep; k--) out += markClose(active[k] as Mark);
+    for (let k = active.length - 1; k >= keep; k--) {
+      const mark = active[k] as Mark;
+      out += mark.type.name === MARKS.code ? codeClose : markClose(mark);
+    }
     active = active.slice(0, keep);
   };
-  block.forEach((child) => {
+  // The text of the code span that opens at child `from`: it runs on while the following text keeps the same
+  // marks up to and including the code mark, as `closeTo` would keep it open.
+  const codeRunText = (from: number, prefix: readonly Mark[]): string => {
+    let text = '';
+    for (let j = from; j < children.length; j++) {
+      const child = children[j] as PMNode;
+      if (!child.isText) {
+        if (child.type.name === NODES.hardBreak) break;
+        continue;
+      }
+      const marks = serializedMarks(child);
+      if (marks.length < prefix.length || prefix.some((m, k) => !m.eq(marks[k] as Mark))) break;
+      text += child.text ?? '';
+    }
+    return text;
+  };
+  children.forEach((child, index) => {
     if (child.type.name === NODES.hardBreak) {
       closeTo(0);
       out += '\\\n';
       return;
     }
     if (!child.isText) return;
-    const marks = child.marks.filter((m) => SERIALIZED_MARKS.includes(m.type.name));
+    const marks = serializedMarks(child);
     let keep = 0;
     while (keep < active.length && keep < marks.length && (active[keep] as Mark).eq(marks[keep] as Mark))
       keep++;
     closeTo(keep);
     for (const m of marks.slice(keep)) {
-      out += markOpen(m);
+      if (m.type.name === MARKS.code) {
+        const fences = codeFences(codeRunText(index, [...active, m]));
+        out += fences.open;
+        codeClose = fences.close;
+      } else {
+        out += markOpen(m);
+      }
       active.push(m);
     }
     const isCode = marks.some((m) => m.type.name === MARKS.code);

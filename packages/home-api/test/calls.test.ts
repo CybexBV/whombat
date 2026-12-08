@@ -301,6 +301,17 @@ describe('control (1.2)', () => {
     expect(errorForMinor(ERROR_EXAMPLES.paused, 1)).toEqual(ERROR_EXAMPLES.paused);
   });
 
+  it('tells an asker below 1.1 Home Assistant’s admin and KNX problems as refused', () => {
+    for (const problem of ['not_admin', 'no_knx'] as const) {
+      const error = HomeError.parse({ code: 'home_assistant', problem });
+      expect(errorForMinor(error, 0)).toEqual({ code: 'home_assistant', problem: 'refused' });
+      expect(errorForMinor(error, 1)).toEqual(error);
+      expect(errorForMinor(error, 2)).toEqual(error);
+    }
+    const unreachable = HomeError.parse({ code: 'home_assistant', problem: 'unreachable' });
+    expect(errorForMinor(unreachable, 0)).toEqual(unreachable);
+  });
+
   it('says what a control may set, in the error that refuses it', () => {
     const error = HomeError.parse(ERROR_EXAMPLES.out_of_range);
     expect(error.code === 'out_of_range' && error.range).toMatchObject({
@@ -358,6 +369,19 @@ describe('control (1.2)', () => {
         expect(controlValueFits(range, snapToRange(range, x)), `${min}..${max} by ${step}: ${x}`).toBe(true);
       }
     }
+    // Steps JavaScript writes in exponent form keep their decimals.
+    const tiny = NumberRange.parse({ kind: 'number', min: 0, max: 1e-5, step: 1e-7, unit: '%' });
+    expect(snapToRange(tiny, 3.3e-7)).toBe(3e-7);
+    expect(snapToRange(tiny, 2.5e-8)).toBe(0);
+    expect(controlValueFits(tiny, snapToRange(tiny, 4.4e-6))).toBe(true);
+    const tinier = NumberRange.parse({ kind: 'number', min: 0, max: 1e-10, step: 2.5e-12, unit: '%' });
+    expect(snapToRange(tinier, 5.1e-12)).toBe(5e-12);
+    // On a range of very many steps, a value halfway between two is still off the steps.
+    const many = NumberRange.parse({ kind: 'number', min: 0, max: 2e9, step: 1, unit: '%' });
+    expect(controlValueFits(many, 5e8)).toBe(true);
+    expect(controlValueFits(many, 5e8 + 0.5)).toBe(false);
+    expect(controlValueFits(many, 1.5e9 + 0.5)).toBe(false);
+    expect(snapToRange(many, 5e8 + 0.4)).toBe(5e8);
     const on = ValueRange.parse({ kind: 'on' });
     expect(controlValueFits(on, true)).toBe(true);
     expect(controlValueFits(on, 1)).toBe(false);

@@ -1,11 +1,11 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../http/client';
 import { createFakeAppliance } from './fake';
 import { readExportFile } from './resources';
 import { createSecureSession } from './secure';
-import { type ResourceStream, StreamError } from './types';
+import { DeadlineExceededError, type ResourceStream, StreamError } from './types';
 
 const sha = (b: Uint8Array) => bytesToHex(sha256(b));
 
@@ -91,5 +91,29 @@ describe('exports and large answers over the session (parity G-03)', () => {
     await expect(
       readExportFile(streamOf(bytes, { size: 5000, sha256: sha(bytes) }), 4000),
     ).rejects.toMatchObject({ code: 'too_large' });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('bounds exportRead calls with a deadline so a hanging export stream does not hang forever', async () => {
+    vi.useFakeTimers();
+    const appliance = createFakeAppliance({
+      handle: async (op) => {
+        if (op === 'skills.library') return await new Promise(() => {});
+        return { status: 200, body: {} };
+      },
+    });
+    const session = createSecureSession({ connector: appliance.connector, deadlineMs: 1000 });
+    try {
+      const client = createClient({ session, validateResponses: false });
+      const pending = client.skills.library({ params: { burrow: 'b' }, query: {} });
+      const settled = expect(pending).rejects.toBeInstanceOf(DeadlineExceededError);
+      await vi.advanceTimersByTimeAsync(60_000);
+      await settled;
+    } finally {
+      session.close();
+    }
   });
 });

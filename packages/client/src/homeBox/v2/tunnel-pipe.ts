@@ -110,6 +110,7 @@ export async function openWhombatTunnelPipe(options: OpenWhombatTunnelOptions): 
   const earlyData: Uint8Array[] = [];
   let subscription: SessionSubscription | null = null;
   let offSessionState: (() => void) | null = null;
+  let settleReady: ((err?: Error) => void) | null = null;
 
   const wakeSenders = () => {
     while (sendWaiters.length > 0 && (closed || inFlight < HOME_TUNNEL_PIECES_IN_FLIGHT)) {
@@ -126,6 +127,9 @@ export async function openWhombatTunnelPipe(options: OpenWhombatTunnelOptions): 
     offSessionState?.();
     offSessionState = null;
     wakeSenders();
+    const pendingReady = settleReady;
+    settleReady = null;
+    pendingReady?.(new HomeBoxV2Error({ code: 'tunnel', problem: 'closed' }));
     if (tellWhombat && session.state().status === 'open') {
       void api.call('tunnel.close', { tunnel }).catch(() => {});
     }
@@ -160,10 +164,12 @@ export async function openWhombatTunnelPipe(options: OpenWhombatTunnelOptions): 
     const settle = (err?: Error) => {
       if (settled) return;
       settled = true;
+      settleReady = null;
       clearTimeout(timer);
       if (err) reject(err);
       else resolve();
     };
+    settleReady = settle;
 
     const timer = setTimeout(() => {
       finishClose('unreachable', true);

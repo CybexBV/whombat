@@ -45,6 +45,8 @@ type Answer = { status: number; body?: unknown };
 
 let calls: Call[];
 let routes: Record<string, Answer[]>;
+/** Routes whose next answer waits until the test lets it go (`hold`). */
+let held: Record<string, Promise<void>[]>;
 let posted: FrameMessage[];
 let app: FrameApp;
 
@@ -60,6 +62,8 @@ const fetchMock: FetchLike = async (url, init) => {
   const headers = { ...(init.headers as Record<string, string>) };
   calls.push({ method, url, headers, body: init.body ? JSON.parse(String(init.body)) : undefined });
   const key = `${method} ${url.slice(API.length)}`;
+  const wait = held[key]?.shift();
+  if (wait) await wait;
   const queued = routes[key]?.shift();
   if (queued) return json(queued);
   if (key === 'POST /reporter/code') return json({ status: 202, body: { ok: true } });
@@ -104,6 +108,15 @@ function type(sel: string, value: string) {
   const el = $<HTMLInputElement | HTMLTextAreaElement>(sel);
   el.value = value;
   el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+/** Holds the next answer of a route until the returned function is called. */
+function hold(key: string): () => void {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  held[key] = [...(held[key] ?? []), gate];
+  return release;
 }
 async function flush() {
   for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
@@ -160,6 +173,7 @@ it('renders the Dutch sign-in, keeps the email intact and localizes the report l
 beforeEach(() => {
   calls = [];
   routes = {};
+  held = {};
   posted = [];
   localStorage.clear();
   URL.createObjectURL = vi.fn(() => `blob:${Math.random()}`);
@@ -498,5 +512,102 @@ describe('tabs and sign-in (CT-162)', () => {
     app.handle({ type: 'open', payload: { type: 'feature', context: CTX } });
     expect(app.view).toBe('form');
     expect(app.values.type).toBe('feature');
+  });
+});
+
+describe('answers that arrive after the visitor moved on', () => {
+  it('remembers the report as it was at Send, not what was typed while it was sending', async () => {
+    await start();
+    await signIn();
+    type('#wb-description', 'The invoice total is wrong');
+    const release = hold('POST /reports');
+    const sending = app.submit();
+    await flush();
+    type('#wb-description', 'Typed after Send');
+    release();
+    await sending;
+    expect(app.view).toBe('receipt');
+    const stored = JSON.parse(localStorage.getItem(reporterKey(SITE)) ?? '');
+    expect(stored.sent[0]).toMatchObject({
+      reference: 'FB-7K3Q-9M2X',
+      summary: 'The invoice total is wrong',
+    });
+    const report = calls.find((c) => c.url.endsWith('/reports'))?.body as SubmissionBody;
+    expect(report.description).toBe('The invoice total is wrong');
+  });
+
+  it('a report received while “Your reports” is open stays off that view; “New report” starts afresh', async () => {
+    await start();
+    await signIn();
+    type('#wb-description', 'Sent while away');
+    const release = hold('POST /reports');
+    const sending = app.submit();
+    await flush();
+    button('Your reports').click();
+    await flush();
+    expect(app.view).toBe('reports');
+    release();
+    await sending;
+    expect(app.view).toBe('reports');
+    expect(posted).toContainEqual({ type: 'submitted', payload: { reference: 'FB-7K3Q-9M2X' } });
+    expect(JSON.parse(localStorage.getItem(reporterKey(SITE)) ?? '').sent[0].summary).toBe('Sent while away');
+    button('New report').click();
+    expect(app.view).toBe('form');
+    expect($<HTMLTextAreaElement>('#wb-description').value).toBe('');
+  });
+
+  it('a failed send while “Your reports” is open shows no alert there and keeps the draft', async () => {
+    await start();
+    await signIn();
+    type('#wb-description', 'Kept draft');
+    routes['POST /reports'] = [{ status: 500, body: {} }];
+    const release = hold('POST /reports');
+    const sending = app.submit();
+    await flush();
+    button('Your reports').click();
+    await flush();
+    release();
+    await sending;
+    expect(app.view).toBe('reports');
+    expect($('.alert').hidden).toBe(true);
+    button('New report').click();
+    expect($<HTMLTextAreaElement>('#wb-description').value).toBe('Kept draft');
+  });
+
+  it('a code request answered after the visitor went back and chose another address is dropped', async () => {
+    await start();
+    button('Sign in to follow your reports').click();
+    type('#wb-signin-email', 'first@example.com');
+    const release = hold('POST /reporter/code');
+    $<HTMLFormElement>('#wb-signin').requestSubmit();
+    await flush();
+    button('Back').click();
+    button('Sign in to follow your reports').click();
+    type('#wb-signin-email', 'second@example.com');
+    await submitForm('wb-signin');
+    expect(app.signinStep).toBe('code');
+    expect(app.signinEmail).toBe('second@example.com');
+    release();
+    await flush();
+    expect(app.signinEmail).toBe('second@example.com');
+    expect($('.lead').textContent).toContain('second@example.com');
+  });
+
+  it('a sign-in answered after the visitor left for another sign-in view is dropped', async () => {
+    await start();
+    button('Sign in to follow your reports').click();
+    type('#wb-signin-email', 'ann@example.com');
+    await submitForm('wb-signin');
+    const release = hold('POST /reporter/session');
+    type('#wb-signin-code', '123456');
+    $<HTMLFormElement>('#wb-signin').requestSubmit();
+    await flush();
+    button('Use a different email').click();
+    expect(app.signinStep).toBe('email');
+    release();
+    await flush();
+    expect(app.session).toBeNull();
+    expect(app.view).toBe('signin');
+    expect(app.signinStep).toBe('email');
   });
 });

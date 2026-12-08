@@ -107,12 +107,15 @@ export function paymentGroups<L extends GroupableLine>(
   for (const line of lines) {
     const key = paymentGroupKey(line);
     if (!key) continue;
-    byKey.set(key, [...(byKey.get(key) ?? []), line]);
+    const bucket = byKey.get(key);
+    if (bucket) bucket.push(line);
+    else byKey.set(key, [line]);
   }
   const groups: PaymentGroupOf<L>[] = [];
   for (const [key, members] of byKey) {
     if (members.length < min) continue;
-    const sorted = [...members].sort(
+    // The buckets are this function's own arrays, so they can be sorted in place.
+    const sorted = members.sort(
       (a, b) => a.bookingDate.localeCompare(b.bookingDate) || a.id.localeCompare(b.id),
     );
     const first = sorted[0] as L;

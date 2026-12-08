@@ -5,8 +5,10 @@
  * stopped answering at removed and the set declared again, older apps that can't read the new hosts, and Cloudflare's
  * certificates for `*.whombat.app`. Postgres holds the passkeys, their removal, the certificates and the declared set.
  */
+import { execFileSync } from 'node:child_process';
 import { randomBytes, X509Certificate } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { OWN_ADDRESS_ZONE_CERTIFICATES } from '@whombat/protocol/own-address';
 import { assistantAccessFor, passkeyEnrollChallengeBase64url } from '@whombat/protocol/session';
@@ -29,21 +31,47 @@ const MOVED = `${LABEL}.whombat.app`;
 /** The name the owner chose after the move. */
 const HOME = 'home.whombat.app';
 
-const pem = readFileSync(
-  join(import.meta.dirname, 'own-address', '__fixtures__', 'own-address-pair.pem'),
-  'utf8',
-);
-const certPem = pem.slice(pem.indexOf('-----BEGIN CERTIFICATE-----'));
-const keyPem = pem.slice(0, pem.indexOf('-----BEGIN CERTIFICATE-----'));
-const x509 = new X509Certificate(certPem);
-const META = {
-  serial: x509.serialNumber.toLowerCase(),
-  spkiSha256: spkiSha256(certPem),
-  notBefore: new Date(x509.validFrom).toISOString(),
-  notAfter: new Date(x509.validTo).toISOString(),
-};
-/** The same key and certificate for every host: the runtime checks the pair's host and key, the browser isn't here. */
-const pair = (host: string) => ({ v: 1 as const, host, certPem, keyPem, ...META });
+const certDir = mkdtempSync(join(tmpdir(), 'wb-own-names-'));
+/** Self-signed certificate naming `host` in its SAN so host verification accepts it. */
+function makeCert(host: string) {
+  const keyPath = join(certDir, `${host}.key.pem`);
+  const certPath = join(certDir, `${host}.cert.pem`);
+  execFileSync(
+    'openssl',
+    [
+      'req',
+      '-x509',
+      '-newkey',
+      'ec',
+      '-pkeyopt',
+      'ec_paramgen_curve:prime256v1',
+      '-nodes',
+      '-keyout',
+      keyPath,
+      '-out',
+      certPath,
+      '-days',
+      '90',
+      '-subj',
+      `/CN=${host}`,
+      '-addext',
+      `subjectAltName=DNS:${host}`,
+    ],
+    { stdio: 'ignore' },
+  );
+  const certPem = readFileSync(certPath, 'utf8');
+  const keyPem = readFileSync(keyPath, 'utf8');
+  const x509 = new X509Certificate(certPem);
+  const meta = {
+    serial: x509.serialNumber.toLowerCase(),
+    spkiSha256: spkiSha256(certPem),
+    notBefore: x509.validFromDate.toISOString(),
+    notAfter: x509.validToDate.toISOString(),
+  };
+  return { meta, pair: { v: 1 as const, host, certPem, keyPem, ...meta } };
+}
+const OLD_CERT = makeCert(OLD);
+const MOVED_CERT = makeCert(MOVED);
 const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
 
 const door = (host: string): SessionTransport => ({
@@ -69,9 +97,9 @@ m.manager.ownAddress = {
   label: LABEL,
   host: OLD,
   acme: { state: 'valid' },
-  cert: META,
+  cert: OLD_CERT.meta,
 };
-m.manager.ownAddressPair = pair(OLD);
+m.manager.ownAddressPair = OLD_CERT.pair;
 
 type Answer = { t: string; output?: Record<string, unknown>; details?: { code?: string; host?: string } };
 const out = <T = Record<string, unknown>>(r: unknown) => (r as { output: T }).output;
@@ -181,8 +209,8 @@ describe('the move to whombat.app', () => {
     // The screen names only the current host, and only once it answers there.
     expect(m.runtime.trust.ceremony.consoleState()?.url).not.toContain(OLD);
 
-    m.manager.ownAddress = { ...m.manager.ownAddress, acme: { state: 'valid' }, cert: META };
-    m.manager.ownAddressPair = pair(MOVED);
+    m.manager.ownAddress = { ...m.manager.ownAddress, acme: { state: 'valid' }, cert: MOVED_CERT.meta };
+    m.manager.ownAddressPair = MOVED_CERT.pair;
     await own().poll();
     expect(own().webHosts()).toEqual([MOVED, OLD]);
     expect(own().contextFor(OLD)).not.toBeNull();

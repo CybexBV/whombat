@@ -5,11 +5,17 @@
  * next page asked for meanwhile waits for it rather than cancelling it.
  */
 import type { QueryClient } from '@tanstack/query-core';
+import { type CalmRefetches, invalidatePredicateCalmly } from './calm';
 import { parseKey } from './keys';
 
-/** Every Finance read (`finance.*`), for `finance.changed`. */
-export function invalidateFinance(qc: QueryClient): void {
-  void qc.invalidateQueries({
-    predicate: (q) => parseKey(q.queryKey)?.endpointId.startsWith('finance.') === true,
-  });
+const isFinanceQuery = (q: { queryKey: readonly unknown[] }) =>
+  parseKey(q.queryKey)?.endpointId.startsWith('finance.') === true;
+
+/** Every Finance read (`finance.*`), coalesced through `calm` when driven by realtime bursts. */
+export function invalidateFinance(qc: QueryClient, calm?: CalmRefetches): void {
+  if (calm) {
+    invalidatePredicateCalmly(qc, calm, 'finance.*', isFinanceQuery);
+    return;
+  }
+  void qc.invalidateQueries({ predicate: isFinanceQuery });
 }

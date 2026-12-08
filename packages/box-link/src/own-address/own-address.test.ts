@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { X509Certificate } from 'node:crypto';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,7 +24,11 @@ import {
   verifyOwnAddressCert,
 } from './index';
 
-function generateTestCert(host: string): { keyPem: string; certPem: string; spki: string } {
+/** A self-signed certificate valid from now for 90 days, naming `sanHost` (default `host`) as its only DNS name. */
+function generateTestCert(
+  host: string,
+  sanHost = host,
+): { keyPem: string; certPem: string; spki: string; validFrom: Date } {
   const dir = mkdtempSync(join(tmpdir(), 'wb-own-cert-'));
   const keyPath = join(dir, 'key.pem');
   const certPath = join(dir, 'cert.pem');
@@ -46,13 +51,18 @@ function generateTestCert(host: string): { keyPem: string; certPem: string; spki
       '-subj',
       `/CN=${host}`,
       '-addext',
-      `subjectAltName=DNS:${host}`,
+      `subjectAltName=DNS:${sanHost}`,
     ],
     { stdio: 'ignore' },
   );
   const keyPem = readFileSync(keyPath, 'utf8');
   const certPem = readFileSync(certPath, 'utf8');
-  return { keyPem, certPem, spki: spkiSha256(certPem) };
+  return {
+    keyPem,
+    certPem,
+    spki: spkiSha256(certPem),
+    validFrom: new X509Certificate(certPem).validFromDate,
+  };
 }
 
 const HOST = 'maple-otter-river.dev.whombat.app';
@@ -117,8 +127,38 @@ describe('certificate verification and poll pacing', () => {
     const served = verifyOwnAddressCert(pair, HOST);
     expect(served.host).toBe(HOST);
     expect(served.spkiSha256).toBe(spki);
+    // The window comes from the certificate, not from the dates the manager names.
+    const x509 = new X509Certificate(certPem);
+    expect(served.notBefore).toEqual(x509.validFromDate);
+    expect(served.notAfter).toEqual(x509.validToDate);
     expect(() => verifyOwnAddressCert(pair, OLD_HOST)).toThrow(/another host/);
     expect(() => verifyOwnAddressCert({ ...pair, spkiSha256: '0'.repeat(64) }, HOST)).toThrow(/key/);
+    // Host names match case-insensitively, as a browser matches them.
+    const upper = HOST.toUpperCase();
+    expect(verifyOwnAddressCert({ ...pair, host: upper }, upper).host).toBe(upper);
+  });
+
+  it('rejects a certificate whose names don’t include the host, even when the manager says it does', () => {
+    const other = generateTestCert(HOST, OLD_HOST);
+    const pair: OwnAddressCertResponse = {
+      v: 1,
+      host: HOST,
+      serial: 'ser-2',
+      spkiSha256: other.spki,
+      notBefore: '2026-11-01T00:00:00Z',
+      notAfter: '2027-02-01T00:00:00Z',
+      certPem: other.certPem,
+      keyPem: other.keyPem,
+    };
+    expect(() => verifyOwnAddressCert(pair, HOST)).toThrow(/doesn’t name this host/);
+    // Only the subject alternative names count: a common name for the host is not enough.
+    const cnOnly = generateTestCert(HOST, `www.${HOST}`);
+    expect(() =>
+      verifyOwnAddressCert(
+        { ...pair, spkiSha256: cnOnly.spki, certPem: cnOnly.certPem, keyPem: cnOnly.keyPem },
+        HOST,
+      ),
+    ).toThrow(/doesn’t name this host/);
   });
 
   it('paces polls quickly during initial wait, slower while renewing, and validates failure summaries', () => {
@@ -152,7 +192,9 @@ describe('OwnAddressCertManager', () => {
   it('loads current and leaving certificates, updates accepts(), and flags foreign CT certificates', async () => {
     const current = generateTestCert(HOST);
     const leaving = generateTestCert(OLD_HOST);
-    let now = new Date('2026-12-01T00:00:00Z');
+    // The generated certificates are valid from now: the fake clock starts just after.
+    const start = Date.now() + 60_000;
+    let now = new Date(start);
     const state: OwnAddressStateResponse = {
       v: 1,
       enabled: true,
@@ -167,7 +209,7 @@ describe('OwnAddressCertManager', () => {
       leaving: {
         label: 'cedar-fox-lake',
         host: OLD_HOST,
-        until: '2026-12-15T00:00:00Z',
+        until: new Date(start + 14 * 86_400_000).toISOString(),
       },
       acme: { state: 'idle' },
     };
@@ -175,7 +217,7 @@ describe('OwnAddressCertManager', () => {
       v: 1,
       source: 'certspotter',
       checkingSince: '2026-11-01T00:00:00Z',
-      lastFreshAt: '2026-12-01T00:00:00Z',
+      lastFreshAt: new Date(start).toISOString(),
       missed: [],
       ordered: [],
       certs: [ctCert(current.spki, [HOST]), ctCert('f'.repeat(64), [HOST], '2027-03-01T00:00:00Z')],
@@ -230,11 +272,16 @@ describe('OwnAddressCertManager', () => {
     expect(mgr.summary()?.state).toBe('ready');
 
     // Past the leaving host's deadline, only the current host remains served.
-    now = new Date('2026-12-20T00:00:00Z');
+    now = new Date(start + 19 * 86_400_000);
     mgr.checkHosts();
     expect(mgr.webHosts()).toEqual([HOST]);
     expect(mgr.contextFor(OLD_HOST)).toBeNull();
     expect(hostChanges).toBe(1);
+    expect(mgr.contextFor(HOST)).not.toBeNull();
+
+    // A certificate before its own start date isn't served: a browser would refuse it.
+    now = new Date(current.validFrom.getTime() - 3_600_000);
+    expect(mgr.contextFor(HOST)).toBeNull();
     mgr.stop();
   });
 });

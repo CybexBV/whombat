@@ -274,7 +274,8 @@ describe('invites, passkeys and tunnels', () => {
   });
 
   it('keeps a whole sealed piece inside one link frame, one session request and one live message', () => {
-    const data = 'A'.repeat(Math.ceil(HOME_SEALED_PIECE_BYTES / 3) * 4);
+    const data = Buffer.alloc(HOME_SEALED_PIECE_BYTES).toString('base64');
+    expect(data).toHaveLength(Math.ceil(HOME_SEALED_PIECE_BYTES / 3) * 4);
     const tunnel = CALL_EXAMPLES['tunnel.open'].output.tunnel;
     const frame = { t: 'sealed', tunnel, seq: 0xffff_ffff, data };
     expect(LinkFrame.safeParse(frame).success).toBe(true);

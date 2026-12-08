@@ -1226,9 +1226,14 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
       // Bulk follows the interactive connection: no point dialing while the appliance is unreachable. The warm dial
       // goes beside it instead (`warmBulk`).
       if (!early) await waitOpen(controller.signal);
+      if (!wanted || controller.signal.aborted) throw new ConnectError('closed');
       // A bulk connection that already ended after its welcome is never installed; dial once more.
       for (let tries = 0; ; tries++) {
         const c = await openRaced('bulk', controller.signal);
+        if (!wanted || controller.signal.aborted) {
+          closeConn(c, 'closed');
+          throw new ConnectError('closed');
+        }
         if (!c.closed) {
           bulkConn = c;
           return c;
@@ -1251,7 +1256,7 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
 
   function waitOpen(signal?: AbortSignal): Promise<void> {
     if (signal?.aborted) return Promise.reject(abortError());
-    if (conn) return Promise.resolve();
+    if (conn && !conn.draining) return Promise.resolve();
     if (!wanted) connectNow();
     return new Promise<void>((resolve, reject) => {
       const cleanup = () => {
@@ -1263,7 +1268,7 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
         reject(abortError());
       };
       const off = onStateChange((s) => {
-        if (s.status === 'open') {
+        if (s.status === 'open' && conn && !conn.draining) {
           cleanup();
           resolve();
         } else if (s.status === 'closed') {

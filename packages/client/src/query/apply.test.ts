@@ -58,8 +58,10 @@ import {
   t,
   workOverview,
 } from '../test/fixtures';
-import { applyRealtimeEvent, createCacheSyncState } from './apply';
+import { applyRealtimeEvent, createCacheSyncState, removeMessageEverywhere } from './apply';
 import { endpointKey, infiniteEndpointKey, QUERY_ROOT, queryKeys } from './keys';
+import { applyReactionToggle } from './optimistic';
+import { applyPlan } from './supervision';
 
 const NOW = Date.parse(t(30));
 const B = { burrow: BURROW };
@@ -2259,5 +2261,86 @@ describe('the needs-you count reads alone (web-efficiency.md WE-07)', () => {
     );
     expect(qc.getQueryState(needsYouKey)?.isInvalidated).toBe(true);
     expect(qc.getQueryState(bootKey)?.isInvalidated).toBe(false);
+  });
+});
+
+describe('sync-state FIFO caps, pins patching and reply-keyed thread removal', () => {
+  it('caps versions, applied and tombstones with FIFO insertion-order eviction', () => {
+    const qc = new QueryClient();
+    const state = createCacheSyncState(() => NOW, undefined, 3);
+    for (let i = 1; i <= 5; i++) {
+      applyRealtimeEvent(qc, { type: 'run.updated', run: run({ id: `run_${i}` }) }, { at: t(i) }, state);
+      applyRealtimeEvent(
+        qc,
+        { type: 'notification.created', item: inboxItem(`ntf_${i}`) },
+        { at: t(i) },
+        state,
+      );
+      applyRealtimeEvent(
+        qc,
+        { type: 'message.deleted', conversationId: 'cnv_chat', messageId: `msg_${i}` },
+        { at: t(i) },
+        state,
+      );
+    }
+    expect([...state.versions.keys()]).toEqual(['run:run_3', 'run:run_4', 'run:run_5']);
+    expect([...state.applied]).toEqual(['notification:ntf_3', 'notification:ntf_4', 'notification:ntf_5']);
+    expect([...state.tombstones]).toEqual(['msg_3', 'msg_4', 'msg_5']);
+  });
+
+  it('patches reactions and cards inside cached conversations.pins', () => {
+    const qc = new QueryClient();
+    const pinsKey = queryKeys.conversations.pins({ params: { ...B, conversationId: 'cnv_chat' } });
+    const p = plan({ id: 'pln_pin', updatedAt: t(1) });
+    const pinnedMsg = message('msg_pin', {
+      pinnedAt: t(1),
+      pinnedById: 'prn_mara',
+      card: { kind: 'plan', plan: p },
+    });
+    qc.setQueryData(pinsKey, { messages: [pinnedMsg] });
+
+    // Reaction toggle patches conversations.pins.
+    applyReactionToggle(qc, 'msg_pin', '👍', true, 'prn_mara');
+    expect(get<{ messages: Message[] }>(qc, pinsKey).messages[0]?.reactions).toEqual([
+      { value: '👍', count: 1, mine: true, principalIds: ['prn_mara'] },
+    ]);
+
+    // applyPlan patches plan cards inside conversations.pins.
+    const nextPlan = plan({
+      id: 'pln_pin',
+      updatedAt: t(2),
+      title: 'Updated plan title',
+    });
+    applyPlan(qc, nextPlan);
+    const updatedCard = get<{ messages: Message[] }>(qc, pinsKey).messages[0]?.card;
+    expect(updatedCard?.kind === 'plan' ? updatedCard.plan.title : null).toBe('Updated plan title');
+  });
+
+  it('drops a messages.thread query opened by a reply ID when its root message is deleted', () => {
+    const qc = new QueryClient();
+    const root = message('msg_root');
+    const reply = message('msg_reply', { threadRootId: 'msg_root' });
+    const replyKey = queryKeys.messages.thread({ params: { ...B, messageId: 'msg_reply' } });
+    const otherKey = queryKeys.messages.thread({ params: { ...B, messageId: 'msg_other' } });
+    qc.setQueryData(replyKey, {
+      root,
+      replies: [reply],
+      more: null,
+      conversationId: 'cnv_chat',
+      where: 'Chat',
+      topic: null,
+    });
+    qc.setQueryData(otherKey, {
+      root: message('msg_other'),
+      replies: [],
+      more: null,
+      conversationId: 'cnv_chat',
+      where: 'Chat',
+      topic: null,
+    });
+
+    removeMessageEverywhere(qc, 'cnv_chat', 'msg_root');
+    expect(qc.getQueryData(replyKey)).toBeUndefined();
+    expect(qc.getQueryData(otherKey)).toBeDefined();
   });
 });

@@ -72,7 +72,7 @@ export function applyPlan(qc: QueryClient, plan: Plan): void {
     return plans === d.plans ? d : { ...d, plans };
   });
   const patch = cardPatchers.plan(plan);
-  for (const id of ['messages.list', 'messages.thread', 'messages.get']) {
+  for (const id of ['messages.list', 'messages.thread', 'messages.get', 'conversations.pins']) {
     patchEndpoint<unknown>(qc, id, (d) =>
       mapMessagesIn(d, (m) => {
         const card = m.card;

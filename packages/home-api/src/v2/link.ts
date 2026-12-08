@@ -20,6 +20,7 @@
  * `chunk`s of at most `HOME_LINK_CHUNK_BYTES`.
  */
 import { z } from 'zod';
+import { base64Data } from '../base64.js';
 import { Bytes, HomeBackupName, HomeReleaseChannel, Lang, Name, Timestamp, Version } from '../common.js';
 import { HomeMode } from '../control.js';
 import { HomeCallNameText } from '../envelope.js';
@@ -52,10 +53,7 @@ export const LinkAsker = z.discriminatedUnion('who', [
 ]);
 export type LinkAsker = z.infer<typeof LinkAsker>;
 
-const ChunkData = z
-  .string()
-  .max(Math.ceil(32_768 / 3) * 4)
-  .regex(/^[A-Za-z0-9+/]*={0,2}$/);
+const ChunkData = base64Data(32_768);
 const Sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
 
 /** What the Home box asks Whombat, the job each needs (null: any link), and what each answer holds. */

@@ -38,6 +38,7 @@ export function connectRealtimeToQueryClient(
   return () => {
     offEvent();
     offResync();
+    state.calm.dispose();
   };
 }
 
@@ -149,42 +150,7 @@ export const TOPIC_ENDPOINTS: Record<TopicKind, readonly string[]> = {
     // `channels.changed` and a channel's `conversation.unread` travel on `me` (Whombat members-channels.md).
     'channels.list',
     'channels.unread',
-    // `finance.changed` travels on the owner's `me` (Whombat finance.md): the Finance place's reads.
-    'finance.status',
-    'finance.administrationsList',
-    'finance.administrationsGet',
-    'finance.accountsList',
-    'finance.bankAccountsList',
-    'finance.periodsList',
-    'finance.documentsGet',
-    'finance.dossiersList',
-    'finance.dossiersGet',
-    'finance.questionsList',
-    'finance.proposalsList',
-    'finance.proposalsGet',
-    'finance.entriesList',
-    'finance.entriesGet',
-    'finance.bankStatements',
-    'finance.bankLines',
-    'finance.bankPayItems',
-    'finance.bankAnswers',
-    'finance.todo',
-    'finance.overview',
-    'finance.importsList',
-    'finance.importsGet',
-    'finance.payrollRuns',
-    'finance.reportsTrialBalance',
-    'finance.reportsLedger',
-    'finance.reportsOpenItems',
-    'finance.reportsVat',
-    'finance.reportsIcp',
-    'finance.reportsThresholds',
-    'finance.reportsComparison',
-    'finance.reportsAccountant',
-    'finance.yearEnd',
-    'finance.mailSourcesList',
-    'finance.deadlinesList',
-    'finance.bankLinks',
+    // `finance.changed` travels on `me`: all `finance.*` endpoints are matched by prefix in `invalidateForResync`.
   ],
   // The burrow's server events (contracts 0.80, CT-339): `hosts.server`, `hosts.guest`, `hosts.alert`, `hosts.task`,
   // `hosts.enrollment`, `hosts.resync`.
@@ -244,21 +210,24 @@ const CONVERSATION_READS: ReadonlySet<string> = new Set(['messages.list', 'conve
 export function invalidateForResync(qc: QueryClient, signal: ResyncSignal): void {
   const ids = new Set<string>();
   const conversations = new Set<string>();
+  let includeFinance = false;
   for (const topic of signal.topics) {
     const t = parseTopic(topic);
     if (!t) continue;
+    if (t.kind === 'me') includeFinance = true;
     for (const id of TOPIC_ENDPOINTS[t.kind]) ids.add(id);
     if (t.kind === 'conv') {
       conversations.add(t.id);
       qc.removeQueries({ queryKey: queryKeys.typing(t.id) });
     }
   }
-  if (!ids.size && !conversations.size) return;
+  if (!ids.size && !conversations.size && !includeFinance) return;
   const affected = qc.getQueryCache().findAll({
     predicate: (q) => {
       const key = parseKey(q.queryKey);
       if (!key) return false;
       if (ids.has(key.endpointId)) return true;
+      if (includeFinance && key.endpointId.startsWith('finance.')) return true;
       const conversation = key.params.conversationId;
       return (
         CONVERSATION_READS.has(key.endpointId) &&

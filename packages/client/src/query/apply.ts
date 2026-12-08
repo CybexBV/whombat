@@ -74,7 +74,7 @@ import {
   putQueryData,
   sameBurrow,
 } from './cache';
-import { type CalmRefetches, createCalmRefetches, invalidateCalmly } from './calm';
+import { invalidateCalmly } from './calm';
 import {
   applyChannelConversation,
   applyChannelThreadSettle,
@@ -143,9 +143,18 @@ import {
   withoutSearchResult,
 } from './reducers';
 import { applyActivity, applyPlan, invalidateWork } from './supervision';
+import {
+  addBounded,
+  type CacheSyncState,
+  cacheSyncState,
+  createCacheSyncState,
+  SYNC_STATE_CAP,
+  setBounded,
+} from './syncState';
 import { changesWaiting, invalidateWaiting } from './waiting';
 
 export { applyThreadSettle, type ThreadSettleChange } from './chatThreads';
+export { type CacheSyncState, cacheSyncState, createCacheSyncState, SYNC_STATE_CAP };
 
 export interface EventMeta {
   /** Server time of the change (`at` of the frame). Versions entities; defaults to now. */
@@ -154,35 +163,6 @@ export interface EventMeta {
   seq?: number;
   /** Burrow of the socket the event came from (from `hello`). Scopes inserts into lists. */
   burrowId?: string | null;
-}
-
-/** Ordering state shared by every event applied to one QueryClient. */
-export interface CacheSyncState {
-  versions: Map<string, number>;
-  tombstones: Set<string>;
-  applied: Set<string>;
-  now: () => number;
-  /** Reads refetched at most once a window, however many frames ask (`calm.ts`); on the wall clock. */
-  calm: CalmRefetches;
-}
-
-export function createCacheSyncState(
-  now: () => number = Date.now,
-  calm: CalmRefetches = createCalmRefetches(),
-): CacheSyncState {
-  return { versions: new Map(), tombstones: new Set(), applied: new Set(), now, calm };
-}
-
-const states = new WeakMap<QueryClient, CacheSyncState>();
-
-/** The sync state used for a QueryClient when none is passed explicitly. */
-export function cacheSyncState(qc: QueryClient): CacheSyncState {
-  let s = states.get(qc);
-  if (!s) {
-    s = createCacheSyncState();
-    states.set(qc, s);
-  }
-  return s;
 }
 
 interface Ctx {
@@ -197,7 +177,7 @@ interface Ctx {
 function fresh(ctx: Ctx, entity: string): boolean {
   const prev = ctx.state.versions.get(entity);
   if (prev !== undefined && ctx.at < prev) return false;
-  ctx.state.versions.set(entity, ctx.at);
+  setBounded(ctx.state.versions, entity, ctx.at, ctx.state.cap ?? SYNC_STATE_CAP);
   return true;
 }
 
@@ -211,7 +191,7 @@ function dropAutomation(d: { automations: Automation[] }, id: string): { automat
 /** True the first time an append event is seen. */
 function once(ctx: Ctx, id: string): boolean {
   if (ctx.state.applied.has(id)) return false;
-  ctx.state.applied.add(id);
+  addBounded(ctx.state.applied, id, ctx.state.cap ?? SYNC_STATE_CAP);
   return true;
 }
 
@@ -652,7 +632,7 @@ const handlers: Handlers = {
   // so. The tombstone keeps a late `automation.updated` from bringing it back.
   'automation.deleted': (ctx, { automationId }) => {
     const { qc, state, atIso } = ctx;
-    state.tombstones.add(`automation:${automationId}`);
+    addBounded(state.tombstones, `automation:${automationId}`, state.cap ?? SYNC_STATE_CAP);
     patchEndpoint<{ automations: Automation[] }>(qc, 'automations.list', (d) =>
       dropAutomation(d, automationId),
     );
@@ -906,7 +886,7 @@ const handlers: Handlers = {
   },
   // Something in the owner's books changed (topic `me`): see `finance.ts`.
   'finance.changed': (ctx) => {
-    invalidateFinance(ctx.qc);
+    invalidateFinance(ctx.qc, ctx.state.calm);
     return true;
   },
   // A channel's thread settled or opened again for everyone (topic `conv`), as `chat.settled` does for Chat.
@@ -1170,7 +1150,7 @@ export function upsertMessageEverywhere(
       const version = messageEditTime(message);
       const key = `message-edit:${message.id}`;
       if (Number.isFinite(version) && version > (state.versions.get(key) ?? Number.NEGATIVE_INFINITY))
-        state.versions.set(key, version);
+        setBounded(state.versions, key, version, state.cap ?? SYNC_STATE_CAP);
       const title = before ? rootText(before) : false;
       const patch = { title, previewOnly: true };
       patchChatThreads(qc, message, patch, options.beforeTitles);
@@ -1229,7 +1209,7 @@ function writeMessageToCache(
   const m =
     source === 'updated' ? reconcileLiveMessage(qc, incoming, cacheSyncState(qc).tombstones) : incoming;
   if (Number.isFinite(edited) && (newestEdit === undefined || newestEdit < edited))
-    state.versions.set(editKey, edited);
+    setBounded(state.versions, editKey, edited, state.cap ?? SYNC_STATE_CAP);
   const fromRealtime = source !== 'receipt';
   const patch = m.id.startsWith('msg_local-') ? patchEndpoint : patchLiveEndpoint;
   patchMessageReads(qc, m, { live: patch === patchLiveEndpoint });
@@ -1263,10 +1243,11 @@ export function removeMessageEverywhere(
   messageId: string,
   state = cacheSyncState(qc),
 ): boolean {
-  const deleted = cacheSyncState(qc).tombstones;
+  const qcState = cacheSyncState(qc);
+  const deleted = qcState.tombstones;
   const first = !deleted.has(messageId) && !state.tombstones.has(messageId);
-  deleted.add(messageId);
-  state.tombstones.add(messageId);
+  addBounded(deleted, messageId, qcState.cap ?? SYNC_STATE_CAP);
+  if (state !== qcState) addBounded(state.tombstones, messageId, state.cap ?? SYNC_STATE_CAP);
   if (first) {
     const reads = [
       ...endpointQueries(qc, 'messages.list', { conversationId }),
@@ -1304,6 +1285,11 @@ export function removeMessageEverywhere(
   removeSearchResultEverywhere(qc, messageId);
   qc.removeQueries({ queryKey: queryKeys.scope('messages.get', { messageId }) });
   qc.removeQueries({ queryKey: queryKeys.scope('messages.thread', { messageId }) });
+  // A thread opened by a reply ID resolves to its root; drop that cached thread too when its root is deleted.
+  qc.removeQueries({
+    queryKey: queryKeys.scope('messages.thread'),
+    predicate: (q) => (q.state.data as ThreadView | undefined)?.root?.id === messageId,
+  });
   return first;
 }
 
@@ -1361,9 +1347,9 @@ export function removeOptimisticMessage(
   });
 }
 
-/** Map every cached message (lists, threads, single messages). */
+/** Map every cached message (lists, threads, single messages, pins). */
 export function patchMessages(ctx: { qc: QueryClient }, fn: (m: Message) => Message): void {
-  for (const id of ['messages.list', 'messages.thread', 'messages.get']) {
+  for (const id of ['messages.list', 'messages.thread', 'messages.get', 'conversations.pins']) {
     patchEndpoint<unknown>(ctx.qc, id, (d) => mapMessagesIn(d, fn));
   }
 }

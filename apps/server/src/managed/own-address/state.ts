@@ -527,11 +527,12 @@ export class OwnAddressService {
     return this.hosts().includes(host);
   }
 
-  /** The certificate for `host` while the box answers there and one is served and still valid. */
+  /** The certificate for `host` while the box answers there and one is served and valid now. */
   contextFor(host: string): SecureContext | null {
     if (!this.servesHost(host)) return null;
     const served = this.served.get(host);
-    return served && served.notAfter > this.now() ? served.context : null;
+    const now = this.now();
+    return served && served.notBefore <= now && served.notAfter > now ? served.context : null;
   }
 
   /** The certificate for the current host while one is served and still valid. */

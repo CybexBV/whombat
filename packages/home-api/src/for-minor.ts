@@ -12,6 +12,9 @@ import type { HomeError } from './errors.js';
 import type { DeviceRow, Source, Value } from './model.js';
 import type { HomeWidgetView } from './widgets.js';
 
+/** The minor that brought Home Assistant's `not_admin` and `no_knx` problems. */
+const HOME_KNX_PROBLEMS_MINOR = 1;
+
 /** A value without what 1.2 added. */
 function value11(v: Value): Value {
   const { writable: _w, range: _r, lastSet: _l, ...rest } = v;
@@ -132,8 +135,19 @@ export function answerForMinor<N extends HomeCallName>(
   return down ? down(output, minor) : output;
 }
 
-/** An error as an asker at `minor` may hear it: below 1.2, an `unreachable` names no device. */
+/**
+ * An error as an asker at `minor` may hear it: below 1.2, an `unreachable` names no device; below 1.1, Home
+ * Assistant's `not_admin` and `no_knx` are `refused`, the problems such an asker knows.
+ */
 export function errorForMinor(error: HomeError, minor: number): HomeError {
-  if (minor >= HOME_CONTROL_MINOR || error.code !== 'unreachable') return error;
-  return { code: 'unreachable', since: error.since };
+  if (minor >= HOME_CONTROL_MINOR) return error;
+  if (error.code === 'unreachable') return { code: 'unreachable', since: error.since };
+  if (
+    minor < HOME_KNX_PROBLEMS_MINOR &&
+    error.code === 'home_assistant' &&
+    (error.problem === 'not_admin' || error.problem === 'no_knx')
+  ) {
+    return { code: 'home_assistant', problem: 'refused' };
+  }
+  return error;
 }

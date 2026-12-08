@@ -90,7 +90,6 @@ export function createHomeConnection(options: HomeConnectionOptions): HomeConnec
   let opened = 0;
   let closed = false;
   let generation = 0;
-  let lastReach: HomeBoxReach | null = null;
 
   const set = (next: HomeConnectionState) => {
     state = next;
@@ -147,12 +146,13 @@ export function createHomeConnection(options: HomeConnectionOptions): HomeConnec
       if (mine === generation) schedule('unreachable');
       return;
     }
+    let attemptReach: HomeBoxReach | null = null;
     const session = await openHomeAppSession({
       box: options.box,
       reach,
       openRoute: async (box, way) => {
         const pipe = await options.openRoute(box, way);
-        lastReach = way;
+        attemptReach = way;
         return pipe;
       },
       identity,
@@ -205,7 +205,7 @@ export function createHomeConnection(options: HomeConnectionOptions): HomeConnec
         }
       }),
     ];
-    set({ phase: 'open', you: st.you, route: st.route, api: st.api, reach: lastReach });
+    set({ phase: 'open', you: st.you, route: st.route, api: st.api, reach: attemptReach });
     // The screens read again after any session but the first: what changed while it was down never came.
     if (opened > 1) emit({ type: 'read_again', why: 'reopened' });
   };

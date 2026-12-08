@@ -7,7 +7,7 @@ export-marks`; `src/files.test.ts` fails when a file is stale. Edit the geometry
 Simple Icons marks are from simple-icons 16.34.0 (the connections' and guest platforms' first ones, Synology and QNAP)
 and 16.35.0 (the operating systems', Gmail, MCP, and the connections of Whombat connections-more.md CM-28); the licence
 column is Simple Icons' record for the mark. The TrueNAS connection draws `truenas.svg`, the operating system's. A
-connection always shows its maker's own logo: GPL artwork (SABnzbd, NZBHydra2) is carried under Whombat's AGPL-3.0, and a
+connection always shows its maker's own logo: GPL artwork (SABnzbd, NZBHydra2, Sonarr, Radarr) is carried under Whombat's AGPL-3.0, and a
 Lucide icon stands only where nobody makes the thing (an AI gateway, an API, a website) or its maker doesn't allow its
 logo there (Apple's for a Mac and Find My, Windows' for a PC). Pterodactyl's and QNAP's navy vanished on the dark theme,
 so they are drawn in `currentColor` like CentOS's; Synology publishes its
@@ -114,14 +114,14 @@ implies no endorsement.
 | `qemu.svg` | QEMU | Simple Icons `qemu` (<https://wiki.qemu.org/Logo>) | CC0-1.0 |
 | `qnap.svg` | QNAP | Simple Icons `qnap` (<https://marketing.qnap.com/resource/qnap-logo-k100>) | CC0-1.0 |
 | `qubesos.svg` | Qubes OS | Simple Icons `qubesos` (<https://github.com/QubesOS/qubes-attachment/blob/ed7e552eb8a5fca4e099361d137793d3551b3968/icons/qubes-logo-home.svg>) | CC0-1.0 |
-| `radarr.svg` | Radarr | Radarr's logo (<https://github.com/Radarr/Radarr>, a GPL-3.0 project) as 24-unit path data; not from Simple Icons, which has no Radarr, and where the path data came from isn't recorded | unverified |
+| `radarr.svg` | Radarr | Radarr's `Logo/Radarr.svg` (<https://github.com/Radarr/Radarr/blob/b40c63dcfe0e51e1e2796d41a0e129bf04ff5908/Logo/Radarr.svg>, commit b40c63dcfe0e): its three paths on the 1024-unit artboard, the group offsets baked in; the near-black frame (#24292E) in `currentColor`, the triangle in its yellow; Simple Icons has no Radarr | GPL-3.0 (Radarr) |
 | `raspberrypi.svg` | Raspberry Pi | Simple Icons `raspberrypi` (<https://www.raspberrypi.org/trademark-rules>) | CC0-1.0 |
 | `redhat.svg` | Red Hat | Simple Icons `redhat` (<https://www.redhat.com/en/about/brand/new-brand/details>) | CC0-1.0 |
 | `rockylinux.svg` | Rocky Linux | Simple Icons `rockylinux` (<https://github.com/rocky-linux/branding/blob/94e97dd30b87d909cc4f6a6838a2926f77f9ac47/logo/src/icon-black.svg>) | CC-BY-SA-4.0 |
 | `sabnzbd.svg` | SABnzbd | SABnzbd's `icons/logo-arrow.svg` (<https://github.com/sabnzbd/sabnzbd>, commit b9210a280193): the arrow and its outline | GPL-2.0-or-later (the SABnzbd team) |
 | `slackware.svg` | Slackware | Simple Icons `slackware` (<https://en.wikipedia.org/wiki/Slackware>) | CC0-1.0 |
 | `solus.svg` | Solus | Simple Icons `solus` (<https://getsol.us/branding/>) | CC0-1.0 |
-| `sonarr.svg` | Sonarr | Sonarr's logo (<https://github.com/Sonarr/Sonarr>, a GPL-3.0 project) as 24-unit path data; not from Simple Icons, which has no Sonarr, and where the path data came from isn't recorded | unverified |
+| `sonarr.svg` | Sonarr | Sonarr's `Logo/Sonarr.svg` (<https://github.com/Sonarr/Sonarr/blob/ef70df1db3f66ae99bf4d7054335310b9fa317fa/Logo/Sonarr.svg>, commit ef70df1db3f6; `Logo/sonarr-simple.svg` there is the same drawing): the disc, ring, eye and lines in its own colours, centred on a square box; Simple Icons has no Sonarr | GPL-3.0 (Sonarr) |
 | `suse.svg` | SUSE | Simple Icons `suse` (<https://brand.suse.com>) | CC0-1.0 |
 | `synology.svg` | Synology | Simple Icons `synology` (<https://www.synology.com/en-global/company/branding>) | CC0-1.0 |
 | `t3code.svg` | T3 Code | the “T3” of T3 Code's `assets/prod/logo.svg` (<https://github.com/pingdotgg/t3code>), without its black tile | MIT (T3 Tools Inc.) |

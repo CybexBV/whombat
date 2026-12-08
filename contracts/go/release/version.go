@@ -36,14 +36,15 @@ func compareReleaseIDs(a, b string) (c int, ok bool) {
 // the first "+") is ignored; the core and the pre-release split at the first "-"; each is compared by dotted
 // segments, a missing segment counting as "0": two numeric segments numerically, a numeric one before an
 // alphanumeric one, otherwise by bytes; a pre-release sorts before the release of the same core. Two release ids of
-// the one family (whombat-YYYYMMDD.N, whombat-dev-YYYYMMDD.N) compare by date, then build number, whatever their prefix
-// (4.4): equal date and number is 0.
+// the one family (whombat-YYYYMMDD.N, whombat-dev-YYYYMMDD.N), build metadata cut off first, compare by date, then
+// build number, whatever their prefix (4.4): equal date and number is 0.
 func CompareVersions(a, b string) int {
+	// Build metadata goes first, so a release id with metadata still compares as one of its family.
+	a, _, _ = strings.Cut(a, "+")
+	b, _, _ = strings.Cut(b, "+")
 	if c, ok := compareReleaseIDs(a, b); ok {
 		return c
 	}
-	a, _, _ = strings.Cut(a, "+")
-	b, _, _ = strings.Cut(b, "+")
 	ac, apre, aHasPre := strings.Cut(a, "-")
 	bc, bpre, bHasPre := strings.Cut(b, "-")
 	if c := compareDotted(ac, bc); c != 0 {

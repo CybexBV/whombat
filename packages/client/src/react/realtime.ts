@@ -21,16 +21,17 @@ export function useSubscription(topics: string | readonly string[] | null | unde
   }, [realtime, key]);
 }
 
-const noop = () => () => {};
+const getIdleStatus = (): RealtimeStatus => 'idle';
 
 /** `idle | connecting | open | reconnecting | closed` (idle when there is no realtime client). */
 export function useRealtimeStatus(): RealtimeStatus {
   const { realtime } = useWhombat();
-  return useSyncExternalStore(
-    realtime ? (cb) => realtime.onStatus(cb) : noop,
-    () => realtime?.status() ?? 'idle',
-    () => 'idle',
+  const subscribe = useCallback(
+    (cb: () => void) => (realtime ? realtime.onStatus(cb) : () => {}),
+    [realtime],
   );
+  const getSnapshot = useCallback((): RealtimeStatus => realtime?.status() ?? 'idle', [realtime]);
+  return useSyncExternalStore(subscribe, getSnapshot, getIdleStatus);
 }
 
 /** Run a callback for each realtime event of a type (toasts, sounds, live activities). */

@@ -47,6 +47,17 @@ export const SCENES_MAX = 200;
 export const RULE_DRAFT_HOURS = 24;
 /** How long a rule's runs are kept, as every command is (90 days). */
 export const RULE_RUNS_KEPT_DAYS = 90;
+/** The most steps a rule does when it acts, and again when its `until` comes. */
+export const RULE_STEPS_MAX = 16;
+/** The most values one scene sets. */
+export const SCENE_SETS_MAX = 32;
+/**
+ * The most values one run can send: every step applying a full scene. The lists the Home box answers with are sized
+ * from the inputs it takes, so a rule that was valid to save can always be listed and its runs reported.
+ */
+export const RUN_SENT_MAX = RULE_STEPS_MAX * SCENE_SETS_MAX;
+/** The most values a rule may set: its steps and its `until` steps, each a full scene. */
+export const RULE_SETS_MAX = 2 * RULE_STEPS_MAX * SCENE_SETS_MAX;
 
 export const RuleDraftId = z.string().regex(/^hd_[a-z2-7]{16}$/);
 export type RuleDraftId = z.infer<typeof RuleDraftId>;
@@ -145,7 +156,7 @@ export const RuleDo = z.discriminatedUnion('do', [
 ]);
 export type RuleDo = z.infer<typeof RuleDo>;
 
-const RuleSteps = z.array(RuleDo).min(1).max(16);
+const RuleSteps = z.array(RuleDo).min(1).max(RULE_STEPS_MAX);
 
 /** A rule of its own steps. */
 export const StepsBody = z.strictObject({
@@ -260,7 +271,7 @@ export const RunSent = z.object({
   refused: z.enum(['out_of_range', 'read_only', 'unreachable']).nullable(),
 });
 
-export const RuleRun = RunSummary.extend({ sent: z.array(RunSent).max(64) });
+export const RuleRun = RunSummary.extend({ sent: z.array(RunSent).max(RUN_SENT_MAX) });
 export type RuleRun = z.infer<typeof RuleRun>;
 
 /**
@@ -295,7 +306,7 @@ export const RuleRow = z.object({
   /** The rooms it acts in, for grouping and the room pages; empty for the whole home. */
   rooms: z.array(RoomId).max(16),
   /** Every value it may set. */
-  sets: z.array(ValueId).max(64),
+  sets: z.array(ValueId).max(RULE_SETS_MAX),
   takesOver: z.array(HaCounterpart).max(8),
   /** Its last run, of any outcome; null until it first acts. */
   lastRun: RunSummary.nullable(),
@@ -363,7 +374,7 @@ export const RuleDraft = z.object({
   says: RuleSentence,
   body: RuleBody,
   rooms: z.array(RoomId).max(16),
-  sets: z.array(ValueId).max(64),
+  sets: z.array(ValueId).max(RULE_SETS_MAX),
   takesOver: z.array(HaCounterpart).max(8),
   /** A new rule is saved off; a changed one keeps its switch. */
   willBe: z.enum(['off', 'on']),
@@ -396,7 +407,7 @@ export const SceneSet = z.strictObject({ device: DeviceId, control: ValueWord, v
 export const SceneSets = z
   .array(SceneSet)
   .min(1)
-  .max(32)
+  .max(SCENE_SETS_MAX)
   .refine(
     (all) => new Set(all.map((x) => `${x.device}.${x.control}`)).size === all.length,
     'each value once',
@@ -414,8 +425,8 @@ export const SceneRow = z.object({
   lastApplied: z.object({ at: Timestamp, by: SetBy }).nullable(),
   /** A device it sets is gone or can't be set any more. */
   problem: RuleProblem.nullable(),
-  /** The rules that apply it. */
-  usedBy: z.array(RuleId).max(32),
+  /** The rules that apply it: any of them may, so as many as there can be rules. */
+  usedBy: z.array(RuleId).max(RULES_MAX),
 });
 export type SceneRow = z.infer<typeof SceneRow>;
 
@@ -449,7 +460,10 @@ export const SceneDraft = z.object({
 });
 
 /** Delete a scene; the rules that applied it say so (`scene_gone`) until someone changes them. */
-export const SceneDeleteOutput = z.object({ deleted: z.literal(true), usedBy: z.array(RuleId).max(32) });
+export const SceneDeleteOutput = z.object({
+  deleted: z.literal(true),
+  usedBy: z.array(RuleId).max(RULES_MAX),
+});
 
 /**
  * Apply a scene, as one control per value: a request id per press (the same again after a lost answer sends nothing

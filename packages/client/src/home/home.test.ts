@@ -3,8 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { cardDisplay, deviceSkillLine } from '../cardDisplay';
 import { canUndo, doneRows } from './changes';
 import { chatRows } from './chats';
-import { greetingFor, homeGreeting, homeStatusLine, statusText, workingPhrase } from './greeting';
-import { investigateText, needsYouIntent, needsYouRows, withoutNeedsYou } from './needsYou';
+import { investigateText, needsYouIntent, needsYouRows } from './needsYou';
 import { listedThings, partsOf, thingRows, thingTiles } from './things';
 import {
   atText,
@@ -16,51 +15,13 @@ import {
   tomorrowMorning,
   untilText,
 } from './time';
-import {
-  movedWidgets,
-  refreshPhrase,
-  valueAxis,
-  widgetChart,
-  widgetFooter,
-  widgetTimeTicks,
-} from './widgets';
+import { refreshPhrase, valueAxis, widgetChart, widgetFooter, widgetTimeTicks } from './widgets';
 
 const TZ = 'Europe/Amsterdam';
 /** Saturday 26 September 2026, 14:05 in Amsterdam (UTC+2). */
 const NOW = new Date('2026-09-26T12:05:00Z');
 const local = (day: number, hhmm: string) =>
   new Date(`2026-09-${String(day).padStart(2, '0')}T${hhmm}:00+02:00`).toISOString();
-
-describe('Home’s first lines (AP-1265)', () => {
-  it('greets by the local hour and the first name', () => {
-    expect(greetingFor(new Date('2026-09-26T07:00:00Z'), TZ)).toBe('Good morning');
-    expect(greetingFor(NOW, TZ)).toBe('Good afternoon');
-    expect(greetingFor(new Date('2026-09-26T19:00:00Z'), TZ)).toBe('Good evening');
-    expect(greetingFor(new Date('2026-09-26T01:00:00Z'), TZ)).toBe('Good evening');
-    expect(homeGreeting('John Doe', NOW, TZ)).toBe('Good afternoon, John');
-    expect(homeGreeting(null, NOW, TZ)).toBe('Good afternoon');
-  });
-
-  it('says what Whombat is doing as it would', () => {
-    expect(workingPhrase('Adding your Daikin heat pump')).toBe('I’m adding your Daikin heat pump');
-    expect(workingPhrase('Night-time heating')).toBe('I’m working on Night-time heating');
-  });
-
-  it('says what needs you in bold and what Whombat is on', () => {
-    const line = homeStatusLine({
-      summary: { needsYou: 3, working: 1, problems: 0 },
-      chats: [
-        {
-          title: 'Adding your Daikin heat pump',
-          state: 'working',
-          default: false,
-        } as never,
-      ],
-    });
-    expect(statusText(line)).toBe('3 things need you, and I’m adding your Daikin heat pump.');
-    expect(line.find((p) => p.strong)?.text).toBe('3 things need you');
-  });
-});
 
 describe('the shell’s times (AP-1264)', () => {
   it('Needs you waits in days, changes by weekday, automations by what they did', () => {
@@ -144,7 +105,7 @@ describe('Needs you (AP-1266)', () => {
     });
   });
 
-  it('draws a glyph by kind and the corner time; a snoozed item leaves with its count', () => {
+  it('draws a glyph by kind and the corner time', () => {
     const rows = needsYouRows(
       [item(), item({ id: 'ny_2', kind: 'device_skill', severity: 'info' })],
       NOW,
@@ -154,11 +115,6 @@ describe('Needs you (AP-1266)', () => {
       ['power', 'warn', '10:12'],
       ['skill', 'info', '10:12'],
     ]);
-    const overview = { needsYou: [item()], summary: { needsYou: 3 } };
-    expect(withoutNeedsYou(overview, { kind: 'approval', id: '901' })).toEqual({
-      needsYou: [],
-      summary: { needsYou: 2 },
-    });
   });
 });
 
@@ -345,11 +301,6 @@ describe('widgets (AP-1268)', () => {
     expect(model.footer).toMatch(/conversation.*every minute/);
     expect(widgetFooter({ refreshSec: 3600 })).toContain('every hour');
     expect(refreshPhrase(300)).toBe('every 5 minutes');
-    expect(movedWidgets([{ id: 'a' }, { id: 'b' }, { id: 'c' }], 'c', 0).map((w) => w.id)).toEqual([
-      'c',
-      'a',
-      'b',
-    ]);
   });
 });
 

@@ -309,12 +309,12 @@ export function createChannels(core: ChannelsCore) {
       }
     };
     const live = conn();
-    if (live) attach(live);
+    if (live && !live.draining) attach(live);
     else
       waitOpen().then(
         () => {
           const opened = conn();
-          return opened ? attach(opened) : lost('closed');
+          return opened && !opened.draining ? attach(opened) : lost('closed');
         },
         (err: unknown) => lost(err instanceof SessionClosedError ? err.reason : 'closed'),
       );

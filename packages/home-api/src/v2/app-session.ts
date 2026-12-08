@@ -17,6 +17,7 @@
  * channel message of UTF-8 JSON, at most `HOME_LINK_FRAME_MAX_BYTES`.
  */
 import { z } from 'zod';
+import { base64Data } from '../base64.js';
 import { Lang, Name, Version } from '../common.js';
 import { HomeCallNameText } from '../envelope.js';
 import { HomeLiveCarried } from '../live.js';
@@ -99,10 +100,7 @@ export const PasskeyRegistration = z.object({
 });
 
 const CallId = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
-const ChunkData = z
-  .string()
-  .max(Math.ceil(32_768 / 3) * 4)
-  .regex(/^[A-Za-z0-9+/]*={0,2}$/);
+const ChunkData = base64Data(32_768);
 
 /** The Home box's refusal of an app session, and why. Then it closes. */
 export const AppRefused = z.discriminatedUnion('reason', [

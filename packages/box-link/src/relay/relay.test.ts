@@ -337,4 +337,97 @@ describe('RelayClient', () => {
     await waitFor(() => relay.controls.length > before);
     expect(client.stats.controlStalls).toBeGreaterThanOrEqual(1);
   });
+
+  it('opens no control connection when stopped while its ticket was on its way', async () => {
+    const relay = new MiniRelay();
+    const url = await relay.listen();
+    cleanups.push(() => relay.close());
+    const pending: { hand?: (t: AdmissionTicket) => void } = {};
+    const manager = {
+      ticket: () =>
+        new Promise<AdmissionTicket>((resolve) => {
+          pending.hand = resolve;
+        }),
+    };
+    const client = new RelayClient({
+      manager,
+      log: silentBoxLinkLogger,
+      accept: () => true,
+      onStream: () => {},
+      ticketWarmAheadMs: 0,
+    });
+    cleanups.push(() => client.stop());
+    client.start();
+    await waitFor(() => pending.hand !== undefined);
+    client.stop();
+    pending.hand?.({
+      ticket: fakeJwt({ seq: 1 }),
+      relayUrl: url,
+      worker: 'w1',
+      expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    });
+    await new Promise((r) => setTimeout(r, 150));
+    expect(relay.wss.clients.size).toBe(0);
+    expect(relay.controls).toHaveLength(0);
+    expect(client.status).toBe('stopped');
+  });
+
+  it('dials no data connection and gives the door slot back when stopped while a data ticket was on its way', async () => {
+    const relay = new MiniRelay();
+    const url = await relay.listen();
+    cleanups.push(() => relay.close());
+    let seq = 0;
+    const pending: { hand?: (t: AdmissionTicket) => void } = {};
+    const ticketOf = (expiresInMs: number): AdmissionTicket => {
+      seq += 1;
+      return {
+        ticket: fakeJwt({ seq }),
+        relayUrl: url,
+        worker: 'w1',
+        expiresAt: new Date(Date.now() + expiresInMs).toISOString(),
+      };
+    };
+    const manager = {
+      ticket: (): Promise<AdmissionTicket> =>
+        // The control connection runs on an expired ticket, so a data join has to wait for a fresh one.
+        seq === 0
+          ? Promise.resolve(ticketOf(-1_000))
+          : new Promise<AdmissionTicket>((resolve) => {
+              pending.hand = resolve;
+            }),
+    };
+    let released = 0;
+    const doorStreams: string[] = [];
+    const client = new RelayClient({
+      manager,
+      log: silentBoxLinkLogger,
+      accept: () => true,
+      onStream: () => {},
+      door: {
+        accepts: () => ['web'],
+        admit: () => () => {
+          released += 1;
+        },
+        onStream: (stream, _cls, src) => {
+          doorStreams.push(src);
+          stream.destroy();
+        },
+      },
+      ticketWarmAheadMs: 0,
+    });
+    cleanups.push(() => client.stop());
+    client.start();
+    await waitFor(() => client.status === 'connected');
+    relay.controls
+      .at(-1)
+      ?.send(JSON.stringify({ t: 'incoming', session: 'sess-00000009', class: 'web', src: '203.0.113.9' }));
+    await waitFor(() => pending.hand !== undefined);
+    client.stop();
+    pending.hand?.(ticketOf(600_000));
+    await waitFor(() => released === 1);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(relay.dataHellos).toHaveLength(0);
+    expect(doorStreams).toHaveLength(0);
+    expect(client.status).toBe('stopped');
+  });
 });

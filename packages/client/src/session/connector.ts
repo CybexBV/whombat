@@ -428,18 +428,31 @@ export function secureWire(
   let closed = false;
   let sent = 0;
   let congested = false;
+  let closeCode: number | undefined;
+  const sock = socket();
+  const onSocketClose = (event: { code?: number }) => {
+    if (typeof event?.code === 'number') closeCode = event.code;
+  };
+  sock?.addEventListener('close', onSocketClose);
 
   const end = (reason: DisconnectReason, detail?: string) => {
     if (closed) return;
     closed = true;
+    sock?.removeEventListener('close', onSocketClose);
     for (const l of closeListeners) l({ reason, ...(detail ? { detail } : {}) });
   };
+
+  const recordedCloseCode = () => closeCode ?? socket()?.lastCloseCode;
 
   void (async () => {
     try {
       for (;;) {
         const chunk = await bytes.read();
-        if (chunk === null) return end('lost', 'closed by the appliance');
+        if (chunk === null) {
+          const code = recordedCloseCode();
+          if (code && code !== 1000) return end(closeReason(code));
+          return end('lost', 'closed by the appliance');
+        }
         let frames: Frame[];
         try {
           frames = read(chunk);
@@ -451,7 +464,7 @@ export function secureWire(
       }
     } catch (error) {
       if ((error as { code?: string }).code === 'REKEY_REQUIRED') return end('rekey');
-      const code = socket()?.lastCloseCode;
+      const code = recordedCloseCode();
       end(code ? closeReason(code) : 'lost');
     }
   })();
@@ -468,7 +481,14 @@ export function secureWire(
       try {
         congested = !bytes.write(encoded);
       } catch (error) {
-        end((error as { code?: string }).code === 'REKEY_REQUIRED' ? 'rekey' : 'lost');
+        const code = recordedCloseCode();
+        end(
+          (error as { code?: string }).code === 'REKEY_REQUIRED'
+            ? 'rekey'
+            : code
+              ? closeReason(code)
+              : 'lost',
+        );
         throw error;
       }
     },
@@ -481,6 +501,7 @@ export function secureWire(
     close() {
       if (closed) return;
       closed = true;
+      sock?.removeEventListener('close', onSocketClose);
       void connection.close().catch(() => connection.abort());
     },
     bytesSent: () => sent,

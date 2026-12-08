@@ -344,6 +344,26 @@ describe('decide()', () => {
     expect(decide(nugget, withOverride, 'ci.run').outcome).toBe('allow');
   });
 
+  it('lets a scoped direct grant replace the bundle’s grant for that key, then checks scope fail-closed', () => {
+    const nugget = { id: 'prn_nugget', kind: 'agent' as const };
+    const grants: Grant[] = [
+      { agentId: 'prn_nugget', keyId: 'tests_ci.run', tier: 'can' },
+      { agentId: 'prn_nugget', keyId: 'tests.run', tier: 'can', scope: { repos: ['whombat/web'] } },
+    ];
+    expect(decide(nugget, grants, 'tests.run', { repo: 'whombat/web' })).toMatchObject({
+      outcome: 'allow',
+      grantKeyId: 'tests.run',
+    });
+    // Outside the direct grant's scope the unscoped bundle grant does not take over.
+    expect(decide(nugget, grants, 'tests.run', { repo: 'whombat/billing' })).toMatchObject({
+      outcome: 'deny',
+      reason: 'out_of_scope',
+    });
+    expect(decide(nugget, grants, 'tests.run').reason).toBe('out_of_scope');
+    // The bundle still covers the keys that have no direct grant.
+    expect(decide(nugget, grants, 'ci.run', { repo: 'whombat/billing' }).outcome).toBe('allow');
+  });
+
   it('lets a specific grant override an umbrella, and picks the strictest at one level', () => {
     const nugget = { id: 'prn_nugget', kind: 'agent' as const };
     const grants: Grant[] = [
@@ -713,5 +733,59 @@ describe('actions and branches', () => {
     expect(globMatch('feat/**', 'feat/a/b')).toBe(true);
     expect(globMatch('release-?', 'release-1')).toBe(true);
     expect(globMatch('v1.2', 'v1x2')).toBe(false);
+  });
+
+  it('matches globs like the regular expression it replaced', () => {
+    // The previous matcher, kept here as the reference for `*`, `**` and `?` across slashes.
+    const reference = (pattern: string, value: string) => {
+      let re = '';
+      for (let i = 0; i < pattern.length; i++) {
+        const c = pattern[i] as string;
+        if (c === '*' && pattern[i + 1] === '*') {
+          re += '.*';
+          i++;
+        } else if (c === '*') re += '[^/]*';
+        else if (c === '?') re += '[^/]';
+        else re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+      }
+      return new RegExp(`^${re}$`).test(value);
+    };
+    const words = (alphabet: string, max: number): string[] => {
+      const out = [''];
+      for (let len = 1, prev = ['']; len <= max; len++) {
+        prev = prev.flatMap((w) => [...alphabet].map((c) => w + c));
+        out.push(...prev);
+      }
+      return out;
+    };
+    const values = words('a/', 4);
+    for (const pattern of words('a/*?', 4)) {
+      for (const value of values)
+        expect(globMatch(pattern, value), `${pattern} ~ ${value}`).toBe(reference(pattern, value));
+    }
+    const cases: [string, string, boolean][] = [
+      ['***', 'a/b', true],
+      ['*/**', 'a/b/c', true],
+      ['**/', 'a/b', false],
+      ['a/**/b', 'a//b', true],
+      ['a/*/b', 'a//b', true],
+      ['?', '/', false],
+      ['?', '', false],
+      ['*', '', true],
+      ['**', '', true],
+      ['a*', 'a\nb', true],
+      ['a**', 'a\nb', false],
+      ['v1.(2)+[x]', 'v1.(2)+[x]', true],
+    ];
+    for (const [pattern, value, matches] of cases) expect(globMatch(pattern, value), pattern).toBe(matches);
+  });
+
+  it('matches globs with many wildcards without backtracking', () => {
+    const value = `${'a'.repeat(5_000)}/b`;
+    const started = Date.now();
+    expect(globMatch(`${'*a'.repeat(40)}*c`, value)).toBe(false);
+    expect(globMatch(`${'**a'.repeat(40)}**c`, value)).toBe(false);
+    expect(globMatch(`${'*?'.repeat(40)}/b`, value)).toBe(true);
+    expect(Date.now() - started).toBeLessThan(2_000);
   });
 });

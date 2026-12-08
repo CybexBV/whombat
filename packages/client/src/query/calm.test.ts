@@ -1,6 +1,7 @@
 import { QueryClient, QueryObserver } from '@tanstack/query-core';
 import { api } from '@whombat/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { applyRealtimeEvent, createCacheSyncState } from './apply';
 import { createCalmRefetches, invalidateCalmly } from './calm';
 import { endpointKey } from './keys';
 
@@ -80,6 +81,67 @@ describe('invalidateCalmly', () => {
     invalidateCalmly(qc, calm, 'home.overview');
     await vi.advanceTimersByTimeAsync(0);
     expect(fetches()).toBe(3);
+    off();
+  });
+
+  it('dispose clears pending timers so no refetch fires after teardown', async () => {
+    const { qc, fetches, off } = onScreen();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetches()).toBe(1);
+    const calm = createCalmRefetches(Date.now, 1000);
+    invalidateCalmly(qc, calm, 'home.overview');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetches()).toBe(2);
+    invalidateCalmly(qc, calm, 'home.overview');
+    expect(calm.slots.size).toBe(1);
+    calm.dispose();
+    expect(calm.slots.size).toBe(0);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fetches()).toBe(2);
+    off();
+  });
+
+  it('coalesces rapid finance.changed bursts through calm refetches', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Number.POSITIVE_INFINITY } } });
+    const financeKey = endpointKey(api.finance.status, { params: { burrow: 'acme' } });
+    let fetches = 0;
+    const observer = new QueryObserver(qc, {
+      queryKey: financeKey,
+      queryFn: async () => {
+        fetches += 1;
+        return { n: fetches };
+      },
+    });
+    const off = observer.subscribe(() => {});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetches).toBe(1);
+
+    const calm = createCalmRefetches(Date.now, 1000);
+    const state = createCacheSyncState(Date.now, calm);
+    applyRealtimeEvent(
+      qc,
+      { type: 'finance.changed', administrationId: null, areas: ['entries'] },
+      {},
+      state,
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetches).toBe(2);
+
+    // Rapid burst of 5 more commits within the window produces only one trailing refetch.
+    for (let i = 0; i < 5; i++) {
+      await vi.advanceTimersByTimeAsync(100);
+      applyRealtimeEvent(
+        qc,
+        { type: 'finance.changed', administrationId: null, areas: ['entries'] },
+        {},
+        state,
+      );
+    }
+    expect(fetches).toBe(2);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(fetches).toBe(3);
+
+    calm.dispose();
     off();
   });
 });

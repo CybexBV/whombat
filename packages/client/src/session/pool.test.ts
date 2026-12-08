@@ -813,4 +813,30 @@ describe('createSessionPool', () => {
     await vi.waitFor(() => expect(boxesCalls).toBeGreaterThan(before));
     pool.close();
   });
+
+  it('detaches and rebuilds an existing session when an appliance peerId changes in sync', () => {
+    const created: { peerId: string; fake: ReturnType<typeof makeFakeSession> }[] = [];
+    const pool = createSessionPool({
+      connectBackground: true,
+      createSession: ({ appliance }) => {
+        const fake = makeFakeSession();
+        created.push({ peerId: appliance.peerId, fake });
+        return fake.session;
+      },
+    });
+
+    const initial = makeAppliance('home', 'Home', { peerId: '12D3KooWOldPeer' });
+    pool.sync([initial]);
+    expect(created).toHaveLength(1);
+    expect(created[0]?.peerId).toBe('12D3KooWOldPeer');
+    expect(created[0]?.fake.isClosed()).toBe(false);
+
+    // Syncing with a new peerId must close the old session and open a fresh one for the new peerId.
+    pool.sync([{ ...initial, peerId: '12D3KooWNewPeer' }]);
+    expect(created[0]?.fake.isClosed()).toBe(true);
+    expect(created).toHaveLength(2);
+    expect(created[1]?.peerId).toBe('12D3KooWNewPeer');
+    expect(created[1]?.fake.isClosed()).toBe(false);
+    pool.close();
+  });
 });
