@@ -244,6 +244,42 @@ describe('the preface', () => {
     expect(lines.at(-1)).toContain('More detail');
     const expand = { ...personal, dispatch: { ...personal.dispatch, trigger: 'expand' as const } };
     expect(turnPrompt(expand)).not.toContain('Keep this reply short');
+
+    // A waiting plan needs enough summary to pick an option without opening More detail: no 60-word cap.
+    const planWake: DispatchContext = {
+      ...personal,
+      dispatch: { ...personal.dispatch, trigger: 't3_thread' },
+      t3Threads: [
+        {
+          connection: 't3',
+          threadId: 'mcp:plan-1',
+          title: 'Find what’s broken',
+          event: 'finished',
+          status: 'completed',
+          answer: 'The plan.',
+          requestId: null,
+          questions: [],
+          approval: null,
+          url: null,
+          watching: [],
+          reported: true,
+          personSaid: [],
+          card: false,
+          plan: true,
+          finish: null,
+          at: '2026-12-08T17:21:28.000Z',
+        },
+      ],
+    };
+    const planLast = turnPrompt(planWake).split('\n').at(-1);
+    expect(planLast).not.toContain('under 60 words');
+    expect(planLast).toContain('what it will change');
+    expect(planLast).toContain('open choices');
+    expect(planLast).toContain('REPLIES:');
+    const dutchPlanLast = turnPrompt({ ...planWake, replyLanguage: 'nl' })
+      .split('\n')
+      .at(-1);
+    expect(dutchPlanLast).toContain('je/jouw');
   });
 
   it('says nothing the agent’s keys or handle decide', () => {

@@ -340,6 +340,7 @@ describe('t3ThreadTurnLines (Whombat t3code.md)', () => {
       'NO_REPLY',
     ).join('\n');
     expect(text).toContain('plan waits for the person’s go-ahead');
+    expect(text).toContain('what it will change');
     expect(text).toContain('short question');
     expect(text).toContain('REPLIES:');
     expect(text).toContain('Implement everything, use your suggestions');
