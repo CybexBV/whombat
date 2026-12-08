@@ -41,11 +41,11 @@ import {
   DAY_CAPS,
   dayOf,
   hardTriesOf,
-  LANDED,
   MAX_TRIES,
   milestoneOf,
   milestoneRepo,
   newMilestone,
+  nextMilestone,
   projectRequestId,
   RESERVED_EVENT_WAKES,
   spendDay,
@@ -54,7 +54,9 @@ import {
   stageMayStart,
   stageTriesOf,
   stageWaits,
+  withMilestone,
 } from './record';
+import { clearRepoWait, findRepoBlocker, noteRepoWait } from './repo-lock';
 import {
   checkKey,
   missingOf,
@@ -80,27 +82,11 @@ import { offerPictures } from './shots';
 import { tellLeadStarted, tellProject } from './tell';
 import { failStage, failTry, landingFailed } from './tries';
 
-export { asWhombat, isEnded, lockProject };
+export { asWhombat, isEnded, lockProject, withMilestone };
 
 const Id = z.string().min(1).max(64);
 const ThreadId = z.string().min(1).max(300);
 const Stage = z.enum(PROJECT_STAGES);
-
-/** A milestone changed in place; unknown steps are refused. Pure. */
-export function withMilestone(
-  project: Pick<ProjectRow, 'milestones'>,
-  stepId: string,
-  change: (m: ProjectMilestone) => ProjectMilestone,
-): ProjectMilestone[] {
-  let found = false;
-  const next = project.milestones.map((m) => {
-    if (m.stepId !== stepId) return m;
-    found = true;
-    return change(m);
-  });
-  if (!found) throw notFound('Milestone');
-  return next;
-}
 
 /** Starts a project in a thread of the person's Chat: its interview comes first. */
 export const createProject = defineCommand({
@@ -395,14 +381,16 @@ export { attemptOf };
  */
 export const resumeProject = defineCommand({
   name: 'project.resume',
-  schema: z.object({ projectId: Id }),
+  schema: z.object({ projectId: Id, onlyWhy: z.literal('missing_check').optional() }),
   async apply(tx, ctx, input): Promise<{ resumed: boolean }> {
     const project = await lockProject(tx, ctx, input.projectId);
     if (ctx.actor.kind === 'person' && ctx.actor.id !== project.personId)
       throw forbidden('Only the person the project is for lets it go on.');
     if (project.state !== 'paused') return { resumed: false };
+    if (input.onlyWhy && project.pausedWhy !== input.onlyWhy) return { resumed: false };
     const from: ProjectState = project.pausedFrom ?? 'interview';
     const milestones = project.milestones.map((m): ProjectMilestone => {
+      if (m.state === 'queued') return { ...m, handoffs: clearRepoWait(m.handoffs) };
       if (m.state === 'failed')
         return {
           ...m,
@@ -480,6 +468,10 @@ export const resumeProject = defineCommand({
         .update(projectLaunches)
         .set({ state: 'ended', endedAt: ctx.now })
         .where(and(eq(projectLaunches.projectId, project.id), eq(projectLaunches.state, 'sent')));
+    if (input.onlyWhy === 'missing_check') {
+      const m = fresh.find((x) => x.state === 'running');
+      await tellProject(ctx, project, 'project.resumed.missingCheck', m?.stepId, {}, { notify: false });
+    }
     return { resumed: true };
   },
 });
@@ -955,18 +947,11 @@ async function finishIfDone(tx: Tx, ctx: ApplyContext, project: ProjectRow): Pro
   else await tellProject(ctx, project, 'project.finished');
 }
 
-/** The milestone that may start now: the first queued one whose milestone before it landed. Pure. */
-export function nextMilestone(project: Pick<ProjectRow, 'milestones'>): ProjectMilestone | null {
-  if (project.milestones.some((m) => AT_WORK.includes(m.state))) return null;
-  const m = project.milestones.find((x) => x.state === 'queued');
-  if (!m) return null;
-  const before = m.dependsOn ? milestoneOf(project, m.dependsOn) : null;
-  return !before || LANDED.includes(before.state) ? m : null;
-}
+export { nextMilestone };
 
 /**
  * Starts the next milestone, once the person's approval covers the roadmap as it is, projects are on, the project
- * runs and nothing else of it is at work.
+ * runs, nothing else of it is at work, and no other running project holds or precedes it on the same repository.
  */
 export const startMilestone = defineCommand({
   name: 'project.milestone_start',
@@ -978,12 +963,22 @@ export const startMilestone = defineCommand({
       return { started: false };
     const m = nextMilestone(project);
     if (!m || m.stepId !== input.stepId) return { started: false };
+    const blocker = await findRepoBlocker(tx, project, m);
+    if (blocker) {
+      await noteRepoWait(tx, ctx, project, m, blocker);
+      return { started: false };
+    }
     const next: ProjectMilestone = {
       ...m,
       state: 'running',
       // Back where it stopped: the first stage that hasn't handed on its commit yet.
       stage: m.stages.find((st) => !stageDone(m, st)) ?? m.stages[0] ?? null,
-      handoffs: { ...m.handoffs, attempt: attemptOf(m) + 1, eventAt: ctx.at, progressAt: ctx.at },
+      handoffs: {
+        ...clearRepoWait(m.handoffs),
+        attempt: attemptOf(m) + 1,
+        eventAt: ctx.at,
+        progressAt: ctx.at,
+      },
     };
     await saveMilestones(
       tx,

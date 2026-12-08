@@ -162,6 +162,14 @@ export function stepsFromRecord(
         project.pausedWhy && project.pausedWhy !== 'person' ? 'blocked' : 'queued';
       return { ...step, state, stateLabel, note: null };
     }
+    if (!paused && m.state === 'queued' && typeof m.handoffs.waitingForProject === 'string') {
+      return {
+        ...step,
+        state: 'queued',
+        stateLabel: t('project.step.waitingRepo'),
+        note: t('project.step.waitingRepoNote', { project: m.handoffs.waitingForProject }),
+      };
+    }
     const phase = phaseOf(m);
     const label = t(phase ? PHASE_LABEL[phase] : shown.label, {
       round: m.stage ? Math.max(1, stageTriesOf(m, m.stage)) : 1,

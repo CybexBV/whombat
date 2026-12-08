@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 8 December 2026
 
+- Projects now carry on automatically once a missing required GitHub check reports, fail back to the builder after 30 minutes if no checks start at all, and take turns per repository so two projects never collide on the same codebase.
 - Screens control your home: tap a light on the wall to switch it, slide to dim it or move a blind, and use plus and
   minus for the heating, in any room the screen shows. Doors and gates open only after you unlock the screen.
 - Whombat Home: switch lights, dim them, move blinds and set the heating from Home on the web and the phone. Changes

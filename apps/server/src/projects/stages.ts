@@ -27,6 +27,7 @@ import {
   leadActive,
   leadTold,
   pauseProject,
+  resumeProject,
   reviewReported,
   stageAdvance,
   stageChecked,
@@ -53,6 +54,7 @@ import {
   stageWaits,
   targetMet,
 } from './record';
+import { workGoesOn } from './roadmap';
 import { stepNumber } from './tell';
 import type { StageFail } from './tries';
 
@@ -62,6 +64,9 @@ export const NO_CHECKS_MS = 30 * 60_000;
 /** How long a check the default branch requires may take to report: some run hourly, after a long run. */
 export const REQUIRED_WAIT_MS = 3 * 60 * 60_000;
 
+/** How often a project paused on a missing required check re-checks GitHub so it carries on by itself once it reports. */
+export const MISSING_CHECK_RECHECK_MS = 3 * 60_000;
+
 /** How long to wait before asking GitHub again whether an open pull request for a commit has merge conflicts. */
 const CONFLICT_RECHECK_MS = 2 * 60_000;
 
@@ -70,6 +75,9 @@ const CONFLICT_UNKNOWN_MS = 30_000;
 
 /** Per-server cooldown per `(repo, commit)` so waiting on checks doesn't hammer GitHub every watcher pass. */
 const conflictCheckedUntil = new WeakMap<Services, Map<string, number>>();
+
+/** Per-server cooldown per `(project, commit)` while a `missing_check` pause still waits on GitHub. */
+const missingCheckUntil = new WeakMap<Services, Map<string, number>>();
 
 /** Conclusions that mean a check didn't pass. */
 const RED = ['failure', 'cancelled', 'timed_out', 'action_required', 'stale', 'startup_failure'];
@@ -539,6 +547,102 @@ async function conflictingPr(
   return null;
 }
 
+/** An open pull request whose head is `commit`, if any. */
+async function openPrForCommit(
+  adapter: NonNullable<Services['github']['adapter']>,
+  repo: string,
+  commit: string,
+): Promise<{ number: number; baseRef: string } | null> {
+  const open = await adapter.openPullRequests(repo, []).catch(() => null);
+  if (!open?.modified) return null;
+  const sha = commit.toLowerCase();
+  const match = open.data.find((pr) => pr.headSha.toLowerCase() === sha);
+  return match ? { number: match.number, baseRef: match.baseRef } : null;
+}
+
+/**
+ * Re-checks projects paused on `missing_check` every few minutes and resumes them automatically as soon as the
+ * missing required checks report, any check turns red, or the pull request develops merge conflicts. Returns true
+ * when at least one project resumed so the same pass drives it on immediately.
+ */
+export async function resumeMissingChecks(services: Services, open: readonly ProjectRow[]): Promise<boolean> {
+  const adapter = services.github.adapter;
+  if (!adapter) return false;
+  const now = services.clock().getTime();
+  let cache = missingCheckUntil.get(services);
+  if (!cache) {
+    cache = new Map();
+    missingCheckUntil.set(services, cache);
+  }
+  if (cache.size >= 200) {
+    for (const [k, t] of cache) if (t <= now) cache.delete(k);
+    if (cache.size >= 500) cache.clear();
+  }
+  let any = false;
+  for (const project of open) {
+    if (
+      project.state !== 'paused' ||
+      project.pausedWhy !== 'missing_check' ||
+      project.pausedFrom !== 'running'
+    )
+      continue;
+    const m = project.milestones.find(
+      (x) =>
+        x.state === 'running' &&
+        x.stage !== null &&
+        needsChecks(x.stage) &&
+        typeof x.handoffs[stageKey(x.stage, 'Commit')] === 'string' &&
+        x.handoffs[stageKey(x.stage, 'Checked')] !== x.handoffs[stageKey(x.stage, 'Commit')],
+    );
+    if (!m?.stage || !workGoesOn(project, m)) continue;
+    const commit = m.handoffs[stageKey(m.stage, 'Commit')] as string;
+    const repo = milestoneRepo(project, m);
+    if (!repo) continue;
+    const key = `${project.id}:${commit}`;
+    const until = cache.get(key);
+    if (until !== undefined && now < until && until - now <= MISSING_CHECK_RECHECK_MS) continue;
+    try {
+      const ready = await githubScope.run({ burrowId: project.burrowId }, async () => {
+        const res = await adapter.checkRuns(repo, commit, null).catch(() => null);
+        const all = res?.modified ? res.data : null;
+        const runs = all
+          ? [...new Map([...all].sort((a, b) => a.id - b.id).map((r) => [r.name, r] as const)).values()]
+          : null;
+        const statuses = await adapter.commitStatuses(repo, commit).catch(() => null);
+        if (!runs || !statuses) return false;
+        if (runs.some(isRed) || statuses.some((x) => RED_STATUS.includes(x.state))) return true;
+        const required = await adapter
+          .getRepo(repo)
+          .then((r) => adapter.requiredStatusChecks(repo, r.defaultBranch))
+          .catch(() => null);
+        if (required) {
+          const reported = new Set([...runs.map((r) => r.name), ...statuses.map((x) => x.context)]);
+          if (required.every((name) => reported.has(name))) return true;
+        }
+        return !!(await conflictingPr(services, adapter, repo, commit, true));
+      });
+      if (!ready) {
+        cache.set(key, now + MISSING_CHECK_RECHECK_MS);
+        continue;
+      }
+      cache.delete(key);
+      const res = await services.pipeline.commit(
+        resumeProject,
+        { projectId: project.id, onlyWhy: 'missing_check' },
+        projectCommit(project),
+      );
+      if (res.status === 'ok' && res.result.resumed) any = true;
+    } catch (err) {
+      cache.set(key, now + MISSING_CHECK_RECHECK_MS);
+      services.log.warn(
+        { projectId: project.id, err: err instanceof Error ? err.name : 'error' },
+        'project: missing-check probe failed',
+      );
+    }
+  }
+  return any;
+}
+
 /**
  * The repository's checks on a stage's commit: all of them passed (none after a while: the repository has none), or
  * which failed. The optimisation stage reads its named check's number on the commit and on the version before it.
@@ -611,12 +715,13 @@ async function checks(
       .then((r) => adapter.requiredStatusChecks(repo, r.defaultBranch))
       .catch(() => null);
     if (!required) {
-      if (!runs.length && (await checkConflict(longLate))) return;
+      const zero = !runs.length && !statuses.length;
+      if (!runs.length && (await checkConflict(longLate || (late && zero)))) return;
+      if (late && zero)
+        return fail(services, project, m, s, commit, 'ci', {
+          detail: 'no checks started within 30 minutes and the required checks couldn’t be read',
+        });
       if (longLate) {
-        if (!runs.length && !statuses.length)
-          return fail(services, project, m, s, commit, 'ci', {
-            detail: 'the required checks couldn’t be read',
-          });
         await services.pipeline.commit(
           pauseProject,
           {
@@ -641,10 +746,16 @@ async function checks(
     const reported = new Set([...runs.map((r) => r.name), ...statuses.map((x) => x.context)]);
     const missing = required.filter((name) => !reported.has(name));
     if (missing.length) {
-      if (await checkConflict(longLate)) return;
+      const zero = !runs.length && !statuses.length;
+      if (await checkConflict(longLate || (late && zero))) return;
+      if (late && zero) {
+        const pr = await openPrForCommit(adapter, repo, commit);
+        const detail = pr
+          ? `no checks started on PR #${pr.number} within 30 minutes (required: ${missing.join(', ')})`
+          : `no open pull request or checks found for commit ${commit.slice(0, 10)} within 30 minutes (required: ${missing.join(', ')})`;
+        return fail(services, project, m, s, commit, 'ci', { detail });
+      }
       if (longLate) {
-        if (!runs.length && !statuses.length)
-          return fail(services, project, m, s, commit, 'ci', { detail: `${missing.join(', ')} didn’t run` });
         await services.pipeline.commit(
           pauseProject,
           {

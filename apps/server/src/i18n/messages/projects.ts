@@ -35,8 +35,12 @@ export const PROJECTS = splitPairs({
     'Ik ben met “{title}” gestopt bij stap {step}: twee keer gebeurde er zes uur lang niets. Zeg maar hoe je verder wilt.',
   ],
   'project.paused.missingCheck': [
-    'I paused “{title}” at step {step}: the required check {checks} never reported while other checks ran. Have a look, then tell me to carry on.',
-    'Ik heb “{title}” gepauzeerd bij stap {step}: de verplichte controle {checks} heeft niets gemeld terwijl andere controles wel liepen. Kijk even en zeg dan dat ik verder kan.',
+    'I paused “{title}” at step {step}: the required check {checks} never reported while other checks ran. Have a look — I’ll carry on by myself as soon as it reports, or tell me to carry on.',
+    'Ik heb “{title}” gepauzeerd bij stap {step}: de verplichte controle {checks} heeft niets gemeld terwijl andere controles wel liepen. Kijk even — ik ga vanzelf verder zodra hij iets meldt, of zeg dat ik verder kan.',
+  ],
+  'project.resumed.missingCheck': [
+    'Resumed “{title}” at step {step}: the missing check reported, so I’m carrying on.',
+    '“{title}” is hervat bij stap {step}: de ontbrekende controle heeft gemeld, dus ik ga verder.',
   ],
   'project.paused.model': [
     'I paused “{title}” at step {step}: the AI set to build it can’t run in T3 Code now and has no fallback. Tell me to wait, or pick another in Settings → Software development, then tell me to carry on.',
@@ -83,6 +87,11 @@ export const PROJECTS = splitPairs({
     'Gestart met stap {step} van “{title}”: {stepTitle} ({stage}, met {builder}). Ik houd je hier op de hoogte terwijl het loopt.',
   ],
   'project.step.queued': ['Queued', 'In de wachtrij'],
+  'project.step.waitingRepo': ['Waiting for repo', 'Wacht op repository'],
+  'project.step.waitingRepoNote': [
+    'Waiting for “{project}” to finish its step in this repository.',
+    'Wacht tot “{project}” zijn stap in deze repository heeft afgerond.',
+  ],
   'project.step.running': ['In progress', 'Bezig'],
   'project.step.gate': ['Checking', 'Wordt gecontroleerd'],
   'project.step.landing': ['Landing', 'Wordt binnengehaald'],
