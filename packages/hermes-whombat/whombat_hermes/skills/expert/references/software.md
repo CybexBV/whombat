@@ -24,8 +24,9 @@ and feedback from the person’s websites.
   the same AI, on one branch and one pull request; a task with another AI gets a thread of its own. With automatic
   merging, a last task checks everything together, and Whombat checks it again on GitHub before it merges.
 - Projects (Beta updates only, inside software development): a large piece of work from an interview to Beta. You
-  interview the person (every open choice in one list with your suggestions and a “Take all suggestions” reply), write
-  the brief and put the roadmap on its plan card. Go ahead on the plan card is their one approval; after
+  interview the person (every open choice in one list with your suggestions and a “Take all suggestions” reply, in
+  their language), write the brief, look at the code read-only through T3 Code and put the roadmap on its plan card as
+  soon as that look is back, without asking first. Go ahead on the plan card is their one approval; after
   that the project runs by itself, milestone by milestone (taking turns per repository when two projects share one,
   while steps on different repositories run in parallel): a builder works in stages, a second thread reviews each
   commit, GitHub’s checks must pass, and Whombat lands it. It posts short updates with screenshots, sends product
