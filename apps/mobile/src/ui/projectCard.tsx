@@ -157,7 +157,14 @@ export function ProjectPanel({ work }: { work: ProjectWork }) {
         ) : null}
         {view.activity ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-            <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: theme.status.working }} />
+            <View
+              style={{
+                width: 5,
+                height: 5,
+                borderRadius: 3,
+                backgroundColor: live ? theme.status.working : theme.colors.mut,
+              }}
+            />
             <Text size={12.5} color={theme.colors.mut} numberOfLines={2} style={{ flexShrink: 1 }}>
               {view.ago ? `${view.activity} · ${view.ago}` : view.activity}
             </Text>

@@ -84,7 +84,11 @@ export function ProjectCard({ work }: { work: ProjectWork }) {
               {view.stepTitle && <p className={styles.liveText}>{view.stepTitle}</p>}
               {view.activity && (
                 <p className={styles.liveSubStep}>
-                  <span className={styles.subStepDot} aria-hidden="true" />
+                  <span
+                    className={cx(styles.subStepDot, own.activityDot)}
+                    data-tone={view.tone}
+                    aria-hidden="true"
+                  />
                   <span className={own.activity}>{view.activity}</span>
                   {view.ago && <span className={own.ago}>· {view.ago}</span>}
                 </p>

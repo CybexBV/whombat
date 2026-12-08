@@ -61,7 +61,8 @@ export function roomFor(
   key: string,
 ): boolean {
   const mine = shots.filter((s) => s.stage === stage);
-  return mine.some((s) => s.view === key) || mine.length < PROJECT_SHOTS_MAX;
+  // By the screen's name: a stage under way when the release came kept its pictures under the plain name.
+  return mine.some((s) => screenName(s.view) === screenName(key)) || mine.length < PROJECT_SHOTS_MAX;
 }
 
 /** Where one screen of a stage is kept. */

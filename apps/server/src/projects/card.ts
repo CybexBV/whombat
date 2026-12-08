@@ -21,7 +21,7 @@ import {
   projects,
 } from '../db/schema/index';
 import type { StoredStep } from '../domain/plans';
-import { type ServerMessageKey, tServer } from '../i18n/catalog';
+import { isEnglish, type ServerMessageKey, tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
 import type { Services } from '../services';
 import { programOf } from '../t3code/handoff';
@@ -81,6 +81,28 @@ const LIFTS_ITSELF: readonly string[] = ['missing_check'];
  * goes): every one starts “Waiting for” or “Waiting to”.
  */
 const CHECK_NOTE = /^Waiting (for|to) /;
+
+/** The forms of that note that name checks, with the card's own words for each. */
+const CHECK_NOTE_WORDS: readonly [RegExp, ServerMessageKey][] = [
+  [/^Waiting for checks still running: (.+)$/, 'project.card.checks.running'],
+  [/^Waiting for the checks GitHub stopped to run again: (.+)$/, 'project.card.checks.again'],
+];
+
+/**
+ * Whombat's note of the checks a step waits for in the Whombat's language: as written on an English one, else in its
+ * words, with the checks' names where the note names them. Pure.
+ */
+export function checkNoteIn(note: string, locale: string | null): string {
+  if (isEnglish(locale)) return note;
+  const parts = note.split('; ').map((part) => {
+    for (const [form, key] of CHECK_NOTE_WORDS) {
+      const names = form.exec(part)?.[1];
+      if (names) return tServer(locale, key, { names });
+    }
+    return tServer(locale, 'project.card.checks.other');
+  });
+  return [...new Set(parts)].join('; ');
+}
 
 /** How long a card waits for T3 Code's page of its thread before it says T3 Code's address instead. */
 const URL_WAIT_MS = 1500;
@@ -221,9 +243,10 @@ export function projectWorkOf(
   // What the builder last did is news only while it works: not while the step waits for its turn or the limit. While
   // the checks run, Whombat's own note of the check it waits for shows instead, so the person sees what holds the step.
   const said = m && typeof m.handoffs.activity === 'string' ? m.handoffs.activity : null;
-  const shownActivity =
-    live || (said && project.state === 'running' && m && phaseOf(m) === 'checks' && CHECK_NOTE.test(said))
-      ? said
+  const shownActivity = live
+    ? said
+    : said && project.state === 'running' && m && phaseOf(m) === 'checks' && CHECK_NOTE.test(said)
+      ? checkNoteIn(said, locale)
       : null;
   const activity = shownActivity ? shownActivity.replace(/\s+/g, ' ').trim().slice(0, 200) || null : null;
   return {

@@ -159,9 +159,13 @@ export const checksRerun = defineCommand({
       return { ask: [] };
     const commit = input.commit.toLowerCase();
     const kept = rerunsOf(m, input.stage, commit);
-    const fresh = input.runs.filter((r) => !kept[r.name]);
+    const fresh = input.runs.filter((r) => !kept[r.name] || kept[r.name]?.again);
     if (!fresh.length) return { ask: [] };
-    const runs = { ...kept, ...Object.fromEntries(fresh.map((r) => [r.name, { id: r.id, at: ctx.at }])) };
+    // An ask GitHub didn't answer keeps its first time: the half hour to show a run counts from there.
+    const runs = {
+      ...kept,
+      ...Object.fromEntries(fresh.map((r) => [r.name, { id: r.id, at: kept[r.name]?.at ?? ctx.at }])),
+    };
     const handedAt = handedAtOf(m, input.stage);
     await saveOne(tx, ctx, project, {
       ...m,
@@ -174,7 +178,7 @@ export const checksRerun = defineCommand({
 /**
  * GitHub refused to run checks Whombat asked for once more: kept on their ask, so they count as refused (the builder is
  * told so once a review under way gave its verdict) rather than as waiting for a run that never comes. When GitHub
- * didn't answer the ask (`forget`), the ask is forgotten instead, so the next pass asks again.
+ * didn't answer the ask (`forget`), the next pass asks again, until half an hour after the first ask.
  */
 export const checksRefused = defineCommand({
   name: 'project.checks_refused',
@@ -197,9 +201,11 @@ export const checksRefused = defineCommand({
     const kept = rerunsOf(m, input.stage, commit);
     const names = input.names.filter((n) => kept[n] && !kept[n].refused);
     if (!names.length) return { noted: false };
-    const runs = input.forget
-      ? Object.fromEntries(Object.entries(kept).filter(([n]) => !names.includes(n)))
-      : { ...kept, ...Object.fromEntries(names.map((n) => [n, { ...kept[n], refused: true }])) };
+    const runs = Object.fromEntries(
+      Object.entries(kept).map(([n, r]) =>
+        names.includes(n) ? [n, input.forget ? { ...r, again: true } : { ...r, refused: true }] : [n, r],
+      ),
+    );
     await saveOne(tx, ctx, project, {
       ...m,
       handoffs: {

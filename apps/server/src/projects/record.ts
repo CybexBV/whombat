@@ -461,13 +461,15 @@ export function landingWaitsOnChecks(
 }
 
 /**
- * A check Whombat asked GitHub to run once more on a stage's commit: the run that stopped, when it asked, and whether
- * GitHub refused.
+ * A check Whombat asked GitHub to run once more on a stage's commit: the run that stopped, when it first asked, whether
+ * GitHub refused, and whether GitHub didn't answer the last ask (`again`: asked once more next pass, its first ask's
+ * time kept, so a GitHub that never answers can't keep the step waiting).
  */
 export interface CheckRerun {
   id: number;
   at: string;
   refused?: boolean;
+  again?: boolean;
 }
 
 /**

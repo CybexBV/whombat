@@ -38,6 +38,11 @@
   color: var(--ink2);
 }
 
+/* Working-colored only while someone works: Whombat's own note of the checks it waits for sits quiet. */
+.activityDot:not([data-tone="live"]) {
+  background: var(--mut);
+}
+
 .activity {
   overflow: hidden;
   min-width: 0;

@@ -165,6 +165,18 @@ describe('a project’s live card', () => {
     });
     // The builder's own last words from before the checks aren't news.
     expect(projectWorkOf(at('Pushed the fix'), STEPS, launch({}), null)).toMatchObject({ activity: null });
+    // A Dutch Whombat shows the note in its own words, with the checks' names.
+    expect(projectWorkOf(at(note), STEPS, launch({}), 'nl')).toMatchObject({
+      activity: tServer('nl', 'project.card.checks.running', { names: 'e2e' }),
+    });
+    expect(
+      projectWorkOf(
+        at('Waiting to read the repository’s required checks from GitHub'),
+        STEPS,
+        launch({}),
+        'nl',
+      ),
+    ).toMatchObject({ activity: tServer('nl', 'project.card.checks.other') });
   });
 
   it('is about the step that failed, not one that landed before it', () => {

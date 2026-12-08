@@ -1352,6 +1352,36 @@ describe('the checks', () => {
     expect(fake().reruns.slice(asked)).toEqual([{ repo: REPO, runId: 9960 }]);
   });
 
+  it('sends the builder back once GitHub didn’t answer re-runs for half an hour', async () => {
+    const { projectId } = await aProject({ stages: ['backend'] });
+    await projectsPass(t.services);
+    const b1 = await push();
+    await hand(projectId, 'backend', b1);
+    await fake().simulateCheckRun({
+      repo: REPO,
+      sha: b1,
+      name: 'public-ci',
+      conclusion: 'cancelled',
+      url: jobPage(9970, 9971),
+    });
+    t3.finish(await thread(projectId, 'review'), 'Fine.\n[whombat: review passed]');
+    const rerun = vi.spyOn(fake(), 'rerunFailedJobs').mockRejectedValue(new GitHubError('Bad Gateway', 502));
+    try {
+      await projectsPass(t.services);
+      await ahead(10 * 60_000, () => projectsPass(t.services));
+      let { m } = await milestone(projectId);
+      expect(m.fails).toEqual({});
+      expect(rerun).toHaveBeenCalledTimes(2);
+      await ahead(31 * 60_000, () => projectsPass(t.services));
+      ({ m } = await milestone(projectId));
+      expect(m).toMatchObject({ fails: { backend: 1 }, handoffs: { fixWhy: 'stopped' } });
+      expect(m.handoffs.fixDetail).toContain('public-ci');
+      expect(rerun).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it('remembers a re-run GitHub refused while the review ran, and says so once its verdict is in', async () => {
     const { projectId } = await aProject({ stages: ['backend'] });
     await projectsPass(t.services);

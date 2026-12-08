@@ -168,6 +168,20 @@ export const PROJECTS = splitPairs({
     'Twice there was no news for six hours.',
     'Twee keer gebeurde er zes uur lang niets.',
   ],
+  // Whombat's own note of the checks a step waits for, on a card in another language than English; `{names}` are the
+  // checks' own names.
+  'project.card.checks.running': [
+    'Waiting for checks still running: {names}',
+    'Wacht op controles die nog lopen: {names}',
+  ],
+  'project.card.checks.again': [
+    'Waiting for the checks GitHub stopped to run again: {names}',
+    'Wacht tot GitHub de gestopte controles opnieuw draait: {names}',
+  ],
+  'project.card.checks.other': [
+    'Waiting for the repository’s checks',
+    'Wacht op de controles van de repository',
+  ],
   // Only a project paused on a check that never reported, from before such a check stopped holding a step, shows this:
   // the next project pass sets it going again.
   'project.card.waiting.missingCheck': [

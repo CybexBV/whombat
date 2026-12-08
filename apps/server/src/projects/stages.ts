@@ -798,7 +798,9 @@ async function runStoppedAgain(
   }
   for (const r of stopped) {
     const was = asked[r.name];
-    if (!was) {
+    // GitHub never answered the asks for half an hour: no run is coming.
+    if (was?.again && was.id === r.id && now - Date.parse(was.at) >= NO_CHECKS_MS) lose(r, 'no_run');
+    else if (!was || (was.again && was.id === r.id)) {
       const ended = Date.parse(r.completedAt ?? '');
       if (ended <= handedAt && now - handedAt < RERUN_SHOWS_MS) continue;
       const run = actionsRunOf(r.url, repo);
