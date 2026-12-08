@@ -235,6 +235,26 @@ describe('interview and roadmap', () => {
       await x.close();
     }
   });
+
+  it('keeps a question the project’s turn posts at the top in the project’s thread, where the answer reaches it', async () => {
+    const threadOf = async (id: string) =>
+      (await db().select({ root: messages.threadRootId }).from(messages).where(eq(messages.id, id)))[0]?.root;
+    const inProject = await turn();
+    const outside = await turn({ threadRootId: null });
+    try {
+      const asked = await inProject.call('post_message', {
+        conversationId: IDS.dmDusty,
+        text: '1. A tab. 2. Done when it runs.\nREPLIES: Take all suggestions',
+        asks: true,
+      });
+      expect(await threadOf(asked.messageId)).toBe(ROOT);
+      const elsewhere = await outside.call('post_message', { conversationId: IDS.dmDusty, text: 'Morning.' });
+      expect(await threadOf(elsewhere.messageId)).toBeNull();
+    } finally {
+      await inProject.close();
+      await outside.close();
+    }
+  });
 });
 
 describe('starting from a council’s wrap-up', () => {

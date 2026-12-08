@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 8 December 2026
 
+- A project's interview questions stay in the project's thread, so answering them always reaches the project.
 - In a Chat thread, Dusty now sees what it changed in your other threads in the last 12 hours, and says when it can’t
   tell who changed something instead of blaming someone else.
 - The owner of a Whombat Home can switch on its own Link in the Home box’s Settings: your phones, browsers and

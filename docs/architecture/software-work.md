@@ -124,7 +124,8 @@ Projects are switched on per Whombat (`burrows.projects`, Beta only), and only w
 the person's own turns through the agent's project tools (`projects/tools.ts`): `project_start` opens the record in the
 thread (also from the wake of a council the person started themselves, once that council finished, when they asked
 for the interview after it; never in a capped turn: `projects/start-gate.ts`), the interview asks every open choice at
-once with Whombat's suggestions and a “Take all suggestions” reply in the person's language, `project_brief` fills the
+once with Whombat's suggestions and a “Take all suggestions” reply in the person's language (a post or card a turn in
+the project's thread makes without a thread goes into that thread: `projectThreadForPost`), `project_brief` fills the
 brief and picks the T3 Code project and its repository, and `project_roadmap` (also in the `t3_thread` wake that brings
 back the answer of the read-only look the person's interview turn handed to T3 Code, read from what that wake tells of
 the thread (`t3_watches.told`), when that thread works in the project's own repository through the project's T3 Code
