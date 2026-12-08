@@ -346,8 +346,6 @@ export async function buildDispatchContext(
   let window: DispatchContextType['window'];
   let thread: DispatchContextType['thread'];
   let session: DispatchContextType['session'] = null;
-  // When the turn's resumed session last had a turn that finished: what came before, it was told then.
-  let sessionSawUntil: Date | null = null;
   let runnerRow = row;
   if (assessing) {
     trigger = assessing.trigger;
@@ -403,7 +401,6 @@ export async function buildDispatchContext(
     window = selected.slice(0, selectedWindow.length);
     thread = fullThread ? { root: fullThread.root, replies: selected.slice(selectedWindow.length) } : null;
     session = turnSession(runnerRow, since);
-    sessionSawUntil = since?.ownUntil ? since.before : null;
   }
 
   // An automation's request reads one line in the conversation; the agent gets its step's instructions (CNR-08) —
@@ -687,7 +684,6 @@ export async function buildDispatchContext(
             conversation,
             personId: person.id,
             financeTurn,
-            since: sessionSawUntil,
             now,
           }),
         ),

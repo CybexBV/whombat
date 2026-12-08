@@ -13,7 +13,7 @@ import {
 import { and, desc, eq, gt, isNotNull, lte, ne, notInArray, notLike, sql } from 'drizzle-orm';
 import { chatRoomOf } from '../chats/rooms';
 import type { Db, Tx } from '../db/client';
-import { changes } from '../db/schema/index';
+import { catalogConnections, changes, dispatches } from '../db/schema/index';
 import { EVERYDAY_CHANGE_PREFIX } from '../home/changes';
 import type { ConversationRow } from '../read/conversations';
 import { askedByMember } from './asker';
@@ -36,8 +36,9 @@ const HOUR = 60 * 60_000;
 
 /**
  * Only the owner's own turns in their Chat with this agent get it, in a thread: not a channel or Feedback (others read
- * there, or outsiders' words start the turn), not a turn a member asked for or one from the desk (said in a room, maybe
- * aloud), not a Finance turn, a search answer or a quiet turn.
+ * there, or outsiders' words start the turn), not a turn a member asked for, not a Finance turn, a search answer or a
+ * quiet turn, and nothing in a thread the desk took part in: the desk speaks in a room, maybe aloud, and its turns
+ * carry on the same session as the phone's in that thread.
  */
 async function getsIt(
   db: Db | Tx,
@@ -51,12 +52,25 @@ async function getsIt(
   if (row.fromDesk !== false) return false;
   if (chatRoomOf(conversation) !== 'chat') return false;
   if (conversation.dmPersonId !== personId || conversation.dmAgentId !== row.agentId) return false;
-  return !(await askedByMember(db, row));
+  if (await askedByMember(db, row)) return false;
+  const [desk] = await db
+    .select({ id: dispatches.id })
+    .from(dispatches)
+    .where(
+      and(
+        eq(dispatches.conversationId, conversation.id),
+        eq(dispatches.threadRootId, row.threadRootId),
+        sql`${dispatches.fromDesk} is distinct from false`,
+      ),
+    )
+    .limit(1);
+  return !desk;
 }
 
 /**
- * The changes for a turn, or null. `since`: when the turn's resumed session last had a turn that finished (it saw what
- * came before in that turn's own list); null for a new session. Never more than `CHANGED_ELSEWHERE_HOURS` back.
+ * The changes for a turn, or null: the whole window every turn, not only what is new since the session's last turn.
+ * That turn may not have had the list (a session from before this, a change committed just after its claim), an Undo
+ * since changes how a change reads, and a long session may have compacted its earlier turns away.
  */
 export async function changedElsewhereOf(
   db: Db | Tx,
@@ -65,7 +79,6 @@ export async function changedElsewhereOf(
     conversation: ConversationRow;
     personId: string;
     financeTurn: boolean;
-    since: Date | null;
     now: Date;
   },
 ): Promise<ChangedElsewhere | null> {
@@ -73,8 +86,7 @@ export async function changedElsewhereOf(
   if (!(await getsIt(db, row, conversation, input.personId, input.financeTurn))) return null;
   const threadRootId = row.threadRootId;
   if (!threadRootId) return null;
-  const floor = now.getTime() - CHANGED_ELSEWHERE_HOURS * HOUR;
-  const from = new Date(Math.max(floor, input.since?.getTime() ?? floor));
+  const from = new Date(now.getTime() - CHANGED_ELSEWHERE_HOURS * HOUR);
   const rows = await db
     .select({
       createdAt: changes.createdAt,
@@ -94,27 +106,45 @@ export async function changedElsewhereOf(
         ne(changes.threadRootId, threadRootId),
         notInArray(changes.kind, NOT_CHANGES),
         notLike(changes.kind, `${EVERYDAY_CHANGE_PREFIX}%`),
+        // A change without words has nothing to tell (and the runner refuses an empty title in the claim).
+        sql`${changes.title} ~ '[^[:space:]]'`,
         gt(changes.createdAt, from),
         lte(changes.createdAt, now),
-        // Handing work to T3 Code changes no thing; its words can come from an outsiders' report.
-        sql`not exists (select 1 from catalog_connections cc where ${changes.subjectKind} = 'connection'
-          and cc.id = ${changes.subjectId} and cc.catalog_id = 't3code')`,
+        // Handing work to T3 Code changes no thing, and its words can come from an outsiders' report: a connection's
+        // change counts only while the connection is there and isn't T3 Code (removing it keeps its changes).
+        sql`(${changes.subjectKind} is distinct from 'connection' or exists (select 1 from ${catalogConnections}
+          where ${catalogConnections.id} = ${changes.subjectId} and ${catalogConnections.catalogId} <> 't3code'))`,
         // What a thread with Finance in it changed stays there: its words may carry the owner's books.
-        sql`not exists (select 1 from dispatches d where d.conversation_id = ${changes.conversationId}
-          and d.thread_root_id = ${changes.threadRootId} and d.finance)`,
+        sql`not exists (select 1 from ${dispatches} where ${dispatches.conversationId} = ${changes.conversationId}
+          and ${dispatches.threadRootId} = ${changes.threadRootId} and ${dispatches.finance})`,
       ),
     )
     .orderBy(desc(changes.createdAt), desc(changes.id))
     .limit(CHANGED_ELSEWHERE_MAX + 1);
-  if (!rows.length) return null;
-  const shown = rows.slice(0, CHANGED_ELSEWHERE_MAX).reverse();
-  return {
-    changes: shown.map((c) => ({
-      at: c.createdAt.toISOString(),
-      title: c.title.slice(0, 200),
-      ...(c.subjectName ? { on: c.subjectName.slice(0, 120) } : {}),
-      ...(c.undoneAt ? { undone: true as const } : {}),
-    })),
-    ...(rows.length > CHANGED_ELSEWHERE_MAX ? { more: true as const } : {}),
-  };
+  const shown = rows
+    .slice(0, CHANGED_ELSEWHERE_MAX)
+    .reverse()
+    .flatMap((c) => {
+      const title = oneLine(c.title).slice(0, 200).trim();
+      const on = oneLine(c.subjectName ?? '')
+        .slice(0, 120)
+        .trim();
+      return title
+        ? [
+            {
+              at: c.createdAt.toISOString(),
+              title,
+              ...(on ? { on } : {}),
+              ...(c.undoneAt ? { undone: true as const } : {}),
+            },
+          ]
+        : [];
+    });
+  if (!shown.length) return null;
+  return { changes: shown, ...(rows.length > CHANGED_ELSEWHERE_MAX ? { more: true as const } : {}) };
+}
+
+/** Each change one line: its words are a list entry, and a line break in them would read as another. */
+function oneLine(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
 }

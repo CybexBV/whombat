@@ -14,6 +14,7 @@ import { requestApproval } from '../commands/approvals';
 import { sendMessage } from '../commands/messages';
 import {
   catalogConnections,
+  changes,
   conversations,
   deviceSkills,
   dispatches,
@@ -25,6 +26,7 @@ import { personalDmId } from '../domain/personal-dm';
 import {
   type ChangeInput,
   recordChange,
+  recordOrMergeChange,
   registerSubjectResolver,
   type SubjectResolver,
   subjectResolverFor,
@@ -368,6 +370,27 @@ describe('what the assistant changed in its other threads of the Chat (CHT-24)',
     await made({ title: 'Booked the generator invoice', threadRootId: finance });
     await made({ title: 'Switched the porch light', kind: 'thing.control.switch', threadRootId: a });
     await made({ title: 'Ignored a warning', actorId: IDS.mara, kind: 'thing.update', conversationId: null });
+    // Another conversation's thread is never this Chat's, whoever reads it.
+    await made({ title: 'Changed the channel’s topic', conversationId: IDS.general, threadRootId: a });
+    await made({ title: ' \n ', threadRootId: a });
+    await made({ title: 'Paused the battery', actorId: IDS.mara, threadRootId: a });
+    // What it changed through a connection is listed with the thing's name.
+    await t.services.db.insert(catalogConnections).values({
+      id: 'con_gx_elsewhere',
+      catalogId: 'homeassistant',
+      burrowId: t.burrowId,
+      label: 'Battery',
+      handle: 'battery-elsewhere',
+      transport: 'mcp',
+      signIn: 'token',
+      baseUrl: 'http://10.100.0.6:8123',
+    });
+    await made({
+      title: 'Raised the generator start level\nto 12%',
+      kind: 'connection.call',
+      threadRootId: a,
+      subject: { kind: 'connection', id: 'con_gx_elsewhere', name: 'Battery' },
+    });
     // Work handed to T3 Code changes no thing, and its words can come from an outsiders' report.
     await t.services.db.insert(catalogConnections).values({
       id: 'con_t3_elsewhere',
@@ -388,6 +411,11 @@ describe('what the assistant changed in its other threads of the Chat (CHT-24)',
 
     const seen = await titles(turnB);
     expect(seen).toContain('Turned generator autostart on');
+    const listed = DispatchContext.parse(await buildDispatchContext(t.services, turnB)).changedElsewhere;
+    expect(listed?.changes.at(-1)).toMatchObject({
+      title: 'Raised the generator start level to 12%',
+      on: 'Battery',
+    });
     for (const left of [
       'Ran a command on gen-01',
       'Started the generator',
@@ -396,33 +424,88 @@ describe('what the assistant changed in its other threads of the Chat (CHT-24)',
       'Booked the generator invoice',
       'Switched the porch light',
       'Ignored a warning',
+      'Changed the channel’s topic',
+      '',
+      'Paused the battery',
       'Asked T3 Code to look into the generator',
     ])
       expect(seen).not.toContain(left);
+    // Removing T3 Code keeps its changes: they still aren't listed.
+    await t.services.db.delete(catalogConnections).where(eq(catalogConnections.id, 'con_t3_elsewhere'));
+    expect(await titles(turnB)).not.toContain('Asked T3 Code to look into the generator');
     // Asked at the desk, said in a room, maybe aloud: none.
     expect(await titles({ ...turnB, fromDesk: true })).toEqual([]);
+    // Nor a phone turn in a thread the desk took part in: it carries on the same session.
+    await t.services.db
+      .update(dispatches)
+      .set({ state: 'done', fromDesk: true, finishedAt: new Date() })
+      .where(eq(dispatches.id, turnB.id));
+    const fromPhone = await turnFor(await send(IDS.mara, 'And the battery?', { threadRootId: b }));
+    expect(fromPhone.fromDesk).toBe(false);
+    expect(await titles(fromPhone)).toEqual([]);
   });
 
-  it('a resumed session is told only what came since its last turn', async () => {
+  it('a resumed session is told the whole window again, with what was put back since', async () => {
     const a = await send(IDS.mara, 'Set the minimum charge to 15%');
     const b = await send(IDS.mara, 'Is the battery charging?');
-    await made({
+    const first = await made({
       title: 'Set the minimum charge to 15%',
       threadRootId: a,
       at: new Date(Date.now() - 2 * 60_000),
     });
-    // Thread B's first turn ran a minute ago, after that change, and saw it in its own list.
+    // Thread B's first turn ran a minute ago, after that change: a change made while a turn runs, a session compacted
+    // or one from before the list can't have taken it in, so the list doesn't count on it.
     const last = new Date(Date.now() - 60_000);
     await t.services.db
       .update(dispatches)
       .set({ state: 'done', providerSessionId: 'hermes:local-elsewhere', claimedAt: last, finishedAt: last })
       .where(eq(dispatches.messageId, b));
     await made({ title: 'Removed the charge limit', threadRootId: a });
+    await t.services.db.update(changes).set({ undoneAt: new Date() }).where(eq(changes.id, first));
     const reply = await send(IDS.mara, 'And now?', { threadRootId: b });
     const next = { ...(await turnFor(reply)), providerSessionId: 'hermes:local-elsewhere' };
-    const seen = await titles(next);
-    expect(seen).toContain('Removed the charge limit');
-    expect(seen).not.toContain('Set the minimum charge to 15%');
+    const list =
+      DispatchContext.parse(await buildDispatchContext(t.services, next)).changedElsewhere?.changes ?? [];
+    const shown = new Map(list.map((c) => [c.title, c.undone ?? false]));
+    expect(shown.get('Set the minimum charge to 15%')).toBe(true);
+    expect(shown.get('Removed the charge limit')).toBe(false);
+    // At most twelve, the newest, oldest first, saying earlier ones were left out.
+    for (let n = 1; n <= 12; n++) await made({ title: `Step ${n}`, threadRootId: a });
+    const capped = DispatchContext.parse(await buildDispatchContext(t.services, next)).changedElsewhere;
+    expect(capped?.changes.map((c) => c.title)).toEqual(
+      Array.from({ length: 12 }, (_, i) => `Step ${i + 1}`),
+    );
+    expect(capped?.more).toBe(true);
+  });
+
+  it('a settings save in another thread is a change of its own, not merged into that thread’s', async () => {
+    const a = await send(IDS.mara, 'Give vm-01 more memory');
+    const b = await send(IDS.mara, 'Give vm-01 another CPU');
+    const save = (threadRootId: string, field: string) =>
+      t.services.db.transaction((tx) =>
+        recordOrMergeChange(
+          { tx, services: t.services },
+          {
+            burrowId: t.burrowId,
+            actorId: mine.agentId,
+            agentId: mine.agentId,
+            personId: IDS.mara,
+            kind: 'hosts.server_settings',
+            title: 'Changed vm-01',
+            conversationId: mine.dmId,
+            threadRootId,
+          },
+          {
+            key: 'hosts.server_settings:vm-elsewhere:',
+            fields: [field],
+            title: (fields) => `Changed the ${fields.join(' and ')} of vm-01`,
+            undo: () => null,
+          },
+        ),
+      );
+    const first = await save(a, 'memory');
+    expect((await save(b, 'CPUs')).merged).toBe(false);
+    expect(await save(a, 'name')).toEqual({ changeId: first.changeId, merged: true });
   });
 });
 
