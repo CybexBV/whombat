@@ -24,6 +24,8 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import { CARD_FRAME_WORDS, DELEGATION_AI_WORDS, DELEGATION_WORDS } from '../../i18n/clientWords';
+import { liveT } from '../../i18n/live';
+import { openExternal, safeExternalHref } from '../../lib/url';
 import { ConfirmDialog } from '../conversations/ConfirmDialog';
 import { outcomeText, refusalText } from '../conversations/refusal';
 import { useTicker } from '../messaging/useRoom';
@@ -194,7 +196,7 @@ function Checklist({
         <>
           {view.project && (
             <dl className={frameStyles.facts}>
-              <dt>Project</dt>
+              <dt>{liveT('cards.project')}</dt>
               <dd>{view.project}</dd>
             </dl>
           )}
@@ -455,7 +457,7 @@ function Progress({
         <>
           {view.project && (
             <dl className={frameStyles.facts}>
-              <dt>Project</dt>
+              <dt>{liveT('cards.project')}</dt>
               <dd>{view.project}</dd>
             </dl>
           )}
@@ -597,11 +599,12 @@ function TaskRow({
   const [pictures, setPictures] = useState(false);
   const shots = t.shots.length > 0;
   const items: ContextMenuItem[] = [];
-  const url = t.url;
+  // The thread's address comes from another machine: only a web page is offered.
+  const url = safeExternalHref(t.url);
   if (url)
     items.push({
       label: DELEGATION_WORDS.openThread,
-      onSelect: () => window.open(url, '_blank', 'noopener,noreferrer'),
+      onSelect: () => openExternal(url),
     });
   if (t.stoppable && !busy) items.push({ label: DELEGATION_WORDS.stopTask, onSelect: onStop });
   return (

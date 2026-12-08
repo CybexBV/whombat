@@ -33,6 +33,7 @@ import { Modal, ModalClose, ModalTitle } from '../../components/Modal';
 import { liveT } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
+import { useToastIfAny } from '../../lib/toast';
 import {
   mediaType,
   readTextPreview,
@@ -88,6 +89,7 @@ function DownloadLink({
 }) {
   const FILES_COPY = useLocaleWords(filesCopy);
   const source = useAttachmentSource();
+  const toast = useToastIfAny();
   const [busy, setBusy] = useState(false);
   const className = icon ? styles.iconAction : styles.download;
   const glyph = <Icon name="download" size={icon ? 16 : 14} />;
@@ -96,13 +98,13 @@ function DownloadLink({
       <button
         type="button"
         className={className}
-        aria-label={`Download ${attachment.name}`}
+        aria-label={liveT('messages.downloadName', { name: attachment.name })}
         title={icon ? FILES_COPY.download : undefined}
         aria-busy={busy || undefined}
         onClick={() => {
           setBusy(true);
           void saveAttachment(source, attachment)
-            .catch(() => {})
+            .catch(() => toast?.show(liveT('messages.downloadFailed', { name: attachment.name })))
             .finally(() => setBusy(false));
         }}
       >
@@ -115,7 +117,7 @@ function DownloadLink({
       className={className}
       href={downloadUrl(attachment)}
       download={attachment.name}
-      aria-label={`Download ${attachment.name}`}
+      aria-label={liveT('messages.downloadName', { name: attachment.name })}
       title={icon ? FILES_COPY.download : undefined}
     >
       {glyph}
@@ -309,7 +311,7 @@ function ImageThumb({
         // Narrow places (the thread pane) shrink it, keeping its shape.
         style={tile ? undefined : { width: size.width, aspectRatio: `${size.width} / ${size.height}` }}
         onClick={onOpen}
-        aria-label={`Open ${attachment.name}`}
+        aria-label={liveT('messages.openName', { name: attachment.name })}
       >
         <img
           src={image.src ?? undefined}
@@ -370,7 +372,7 @@ export function ImageLightbox({
             {meta && <span className={styles.chipSize}>{meta}</span>}
             {actions}
             <ModalClose asChild>
-              <button type="button" className={styles.close} aria-label="Close">
+              <button type="button" className={styles.close} aria-label={liveT('common.close')}>
                 <Icon name="close" size={16} />
               </button>
             </ModalClose>
@@ -495,9 +497,12 @@ export function AttachmentViewer({
 /** Downloads an attachment: the session's save on a managed Whombat, the browser's download of its URL otherwise. */
 export function useDownloadAttachment(): (attachment: Attachment) => void {
   const source = useAttachmentSource();
+  const toast = useToastIfAny();
   return (attachment) => {
     if (source.mode === 'session') {
-      void saveAttachment(source, attachment).catch(() => {});
+      void saveAttachment(source, attachment).catch(() =>
+        toast?.show(liveT('messages.downloadFailed', { name: attachment.name })),
+      );
       return;
     }
     const a = document.createElement('a');
@@ -588,7 +593,7 @@ function PageSetTile({ attachment }: { attachment: Attachment }) {
         className={styles.pageSetCover}
         // Open beside it is the keyboard's way in: one stop, not two.
         tabIndex={-1}
-        aria-label={`Open ${title}`}
+        aria-label={liveT('messages.openName', { name: title })}
         onClick={() => setOpen(true)}
       >
         {picture ? (
@@ -733,7 +738,7 @@ export function MessageAttachments({
               gallery && styles.gallery,
               gallery && (images.length === 2 || images.length === 4 ? styles.cols2 : styles.cols3),
             )}
-            aria-label="Images"
+            aria-label={liveT('messages.images')}
           >
             {images.map((a) => (
               <li key={a.id}>
@@ -743,7 +748,7 @@ export function MessageAttachments({
           </ul>
         )}
         {others.length > 0 && (
-          <ul className={styles.files} aria-label="Files">
+          <ul className={styles.files} aria-label={liveT('messages.files')}>
             {others.map((a) => (
               <li key={a.id}>
                 <FileAttachment attachment={a} onOpen={setOpen} />

@@ -97,13 +97,13 @@ export function RunCard({
           <dd>{r.branch}</dd>
           {r.tests && (
             <>
-              <dt>Tests</dt>
+              <dt>{t('cards.tests')}</dt>
               <dd className={cx(run.tests, passing && run.testsPassing)}>
                 {formatTestsPassing(r.tests, currentLocale())}
               </dd>
             </>
           )}
-          <dt>Changes</dt>
+          <dt>{t('cards.changes')}</dt>
           <dd>
             <DiffStatText
               add={formatAdditions(r.diff.add)}

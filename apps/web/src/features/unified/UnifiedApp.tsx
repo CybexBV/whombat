@@ -94,6 +94,9 @@ export interface UnifiedAppProps {
 
 const EMPTY_SNAPSHOTS: readonly WhombatPoolSnapshot[] = [];
 
+/** How long a tab that led keeps its background sessions while it asks to lead the new set of Whombats. */
+const LEAD_HANDOVER_MS = 2_000;
+
 /** How often All Whombats asks again for the sessions a tab that isn't the leader holds only while asked (30 s). */
 const ALL_HOLD_MS = 20_000;
 
@@ -220,6 +223,13 @@ export function UnifiedApp({
 
   const registryRef = useRef(registry);
   registryRef.current = registry;
+  // What outlives a render (the name's menu, All Whombats' services) reads these when used, never a first render's.
+  const envRef = useRef(env);
+  envRef.current = env;
+  const keyPairRef = useRef(keyPair);
+  keyPairRef.current = keyPair;
+  const orgNameRef = useRef(orgName);
+  orgNameRef.current = orgName;
   const appliancesRef = useRef(stableAppliances);
   appliancesRef.current = stableAppliances;
   const selectionRef = useRef(selection);
@@ -245,8 +255,9 @@ export function UnifiedApp({
     return `${accountScope}:${pins}`;
   }, [accountScope, stableAppliances]);
 
-  // StrictMode-safe pool + cross-tab coordinator lifecycle: each effect mount owns a fresh pool and
-  // closes it cleanly on unmount without ever reusing a closed pool instance.
+  // StrictMode-safe pool lifecycle: each effect mount owns a fresh pool and closes it cleanly on unmount without ever
+  // reusing a closed pool instance. Only another environment or key makes a new pool: a Whombat enrolled, removed or
+  // pinned again reaches it through `pool.sync`, so the others keep their sessions.
   const [pool, setPool] = useState<SessionPool | null>(null);
   useEffect(() => {
     const instance = createSessionPool({
@@ -290,29 +301,50 @@ export function UnifiedApp({
       instance.patchSnapshot(pending.device, pending.patch);
       pendingFocusPatchRef.current = null;
     }
-
-    const coord = createTabCoordinator({
-      scope: tabScope,
-      onLeaderChange: (isLeader) => {
-        instance.setConnectBackground(isLeader);
-      },
-      onSnapshots: (shared) => {
-        instance.applySharedSnapshots(shared);
-      },
-      getSnapshots: () => instance.snapshots(),
-    });
-    const unsub = instance.subscribe(() => {
-      coord.publish(instance.snapshots());
-    });
     setPool(instance);
 
     return () => {
-      unsub();
-      coord.close();
       instance.close();
       setPool((cur) => (cur === instance ? null : cur));
     };
-  }, [env, keyPair, tabScope]);
+  }, [env, keyPair]);
+
+  // Which tab holds the background sessions, among the tabs with the same account and Whombats. The set of Whombats
+  // changing makes a new coordinator but keeps the pool. A tab that led keeps its background sessions for a moment, so
+  // winning the new lead (usually at once) doesn't close and reopen them; if another tab wins, this one lets them go.
+  const demoteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (!pool) return;
+    const keepLead = () => {
+      if (demoteTimerRef.current) clearTimeout(demoteTimerRef.current);
+      demoteTimerRef.current = null;
+    };
+    const coord = createTabCoordinator({
+      scope: tabScope,
+      onLeaderChange: (isLeader) => {
+        keepLead();
+        pool.setConnectBackground(isLeader);
+      },
+      onSnapshots: (shared) => {
+        pool.applySharedSnapshots(shared);
+      },
+      getSnapshots: () => pool.snapshots(),
+    });
+    const unsub = pool.subscribe(() => {
+      coord.publish(pool.snapshots());
+    });
+    return () => {
+      unsub();
+      const led = coord.isLeader();
+      coord.close();
+      if (!led) return;
+      keepLead();
+      demoteTimerRef.current = setTimeout(() => {
+        demoteTimerRef.current = null;
+        pool.setConnectBackground(false);
+      }, LEAD_HANDOVER_MS);
+    };
+  }, [pool, tabScope]);
 
   // Keep the pool synced with enrolled appliances.
   useEffect(() => {
@@ -447,20 +479,33 @@ export function UnifiedApp({
 
   // Share local `{ [fromCode]: name }` with the service worker and sequentially propagate Control's active push
   // handle to every connected background Whombat (avoiding localStorage races and retrying refused boxes forever).
+  // Keyed on what the service worker is told and which Whombats are open, so unread counts and other ticks neither
+  // add listeners again nor message the service worker.
+  const pushKey = useMemo(
+    () =>
+      JSON.stringify(
+        displaySnapshots.map((b) => [b.device, b.name, b.assistantLook ?? null, b.status === 'open']),
+      ),
+    [displaySnapshots],
+  );
+  const pushSnapshotsRef = useRef(displaySnapshots);
+  pushSnapshotsRef.current = displaySnapshots;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `pushKey` stands for the snapshots' parts read here.
   useEffect(() => {
-    if (displaySnapshots.length === 0) return;
+    if (pushSnapshotsRef.current.length === 0) return;
     const syncPush = () => {
       const saved = readSavedPushSync();
       if (!saved?.address) return;
+      const boxes = pushSnapshotsRef.current;
       syncPushWhombatNames(
         saved.address,
-        displaySnapshots.map((b) => ({ device: b.device, name: b.name, look: b.assistantLook ?? null })),
+        boxes.map((b) => ({ device: b.device, name: b.name, look: b.assistantLook ?? null })),
       );
       if (!pool || !saved.handle) return;
       const boxLink = !env.control && saved.handle === BOX_LINK_PUSH_HANDLE;
       if (!env.control && !boxLink) return;
       const store = localPushStore();
-      for (const box of displaySnapshots) {
+      for (const box of boxes) {
         const failKey = `${saved.handle}:${box.device}`;
         if (box.status !== 'open' || saved.appliances.includes(box.device)) continue;
         if (pushSyncingRef.current.has(failKey) || pushFailedRef.current.has(failKey)) continue;
@@ -506,7 +551,7 @@ export function UnifiedApp({
       window.removeEventListener('storage', onStorage);
       sw?.removeEventListener?.('controllerchange', syncPush);
     };
-  }, [displaySnapshots, env.control, pool]);
+  }, [pushKey, env.control, pool]);
 
   const selectAndPush = useCallback((next: RailSelection, targetPath?: string) => {
     if (next.kind === 'box') {
@@ -559,12 +604,12 @@ export function UnifiedApp({
             name: a.name,
             connect: () =>
               createSecureSession({
-                connector: env.connector({
+                connector: envRef.current.connector({
                   orgId: a.orgId,
                   device: a.device,
                   peerId: a.peerId,
                   channel: 'app',
-                  key: keyPair,
+                  key: keyPairRef.current,
                   direct: () => registryRef.current.get(a.device)?.direct ?? a.direct,
                   ownAddress: () => registryRef.current.get(a.device)?.ownAddress ?? a.ownAddress,
                 }),
@@ -643,12 +688,16 @@ export function UnifiedApp({
       if (handle && appliance) {
         services = servicesBySession.current.get(handle.session) ?? null;
         if (!services) {
+          const device = appliance.device;
           services = createAppServices({
             session: handle.session,
             homeBoxes,
             managed: {
-              applianceId: appliance.device,
-              applianceName: appliance.name,
+              applianceId: device,
+              // Read when shown: a Whombat renamed while All Whombats is open keeps its session and services.
+              get applianceName() {
+                return appliancesRef.current.find((a) => a.device === device)?.name ?? appliance.name;
+              },
               deviceFingerprint: keyPair.fingerprint,
               appliancePeerId: appliance.peerId,
               applianceFingerprint: fingerprintOf(appliance.peerId),
@@ -657,7 +706,9 @@ export function UnifiedApp({
               switchAppliance: () => actions.current.onSwitchToList(),
               unified,
               orgId: appliance.orgId,
-              orgName,
+              get orgName() {
+                return orgNameRef.current;
+              },
               passkeys: webAuthnExists() ? PASSKEYS : null,
               devicePeerId: keyPair.peerId,
             },
@@ -676,7 +727,7 @@ export function UnifiedApp({
         services,
       };
     });
-  }, [allMode, pool, displaySnapshots, keyPair, unified, orgName, homeBoxes]);
+  }, [allMode, pool, displaySnapshots, keyPair, unified, homeBoxes]);
 
   return (
     <div className={styles.shell}>

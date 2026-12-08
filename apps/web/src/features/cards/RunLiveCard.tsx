@@ -45,13 +45,13 @@ export function RunLiveCard({
   return (
     <section
       className={cx(styles.card, live.card, line.live)}
-      aria-label={`Run #${r.number}: ${r.title}`}
+      aria-label={t('cards.run', { number: r.number, title: r.title })}
       data-card="run"
       data-variant="live"
       data-status={r.status}
     >
       <div className={live.head}>
-        <span className={line.dot} role="img" aria-label="Live" />
+        <span className={line.dot} role="img" aria-label={t('cards.live')} />
         <span className={live.title} title={text.title}>
           {text.title}
         </span>

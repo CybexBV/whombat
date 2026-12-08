@@ -120,18 +120,9 @@
   cursor: pointer;
 }
 
-.overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 10;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: color-mix(in srgb, var(--bg) 70%, transparent);
-}
-
 .pinPad {
   width: min(380px, 100%);
+  max-width: 380px;
   padding: 28px;
   border: 1px solid var(--line);
   border-radius: 24px;

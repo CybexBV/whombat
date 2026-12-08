@@ -2,7 +2,7 @@ import { createMemoryHistory } from '@tanstack/react-router';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { imapCopy } from '@whombat/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../app/App';
 import { LOCALE_OVERRIDE_KEY } from '../../app/theme/noFlash';
 import { WebI18nProvider } from '../../i18n/provider';
@@ -132,5 +132,60 @@ describe('Email (IMAP) (Whombat CM-20…CM-22, CM-29)', () => {
     expect(instead.getAttribute('href')).toContain('connection=google');
     const appPassword = card.getByRole('link', { name: /Make an app password/ });
     expect(appPassword.getAttribute('href')).toContain('myaccount.google.com/apppasswords');
+  });
+
+  it('clears auto-discovered server drafts when the email changes, while keeping explicitly edited servers', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ connectors: 'none' });
+    const submitted: Array<{ email: string; settings?: { imapHost?: string; smtpHost?: string } }> = [];
+    const origCall = services.client.session.call.bind(services.client.session);
+    const spy = vi.spyOn(services.client.session, 'call').mockImplementation(async (ep, input, options) => {
+      if (ep.id === 'connectors.imapConnect') {
+        const body = (
+          input as { body: { email: string; settings?: { imapHost?: string; smtpHost?: string } } }
+        ).body;
+        submitted.push(body);
+      }
+      return origCall(ep, input, options);
+    });
+
+    renderApp(IMAP, services);
+    const card = await account();
+    const emailInput = card.getByLabelText('EMAIL ADDRESS');
+    await user.type(emailInput, 'mara@example.org');
+    await user.tab();
+    // Auto-guessed draft opens for example.org.
+    const smtp = (await card.findByLabelText('Server', { selector: '[id$="smtpHost"]' })) as HTMLInputElement;
+    expect(smtp.value).toBe('smtp.example.org');
+
+    // Change email without editing server fields: stale example.org draft is cleared.
+    await user.clear(emailInput);
+    await user.type(emailInput, 'mara@fastmail.com');
+    expect(card.queryByLabelText('Server', { selector: '[id$="smtpHost"]' })).toBeNull();
+    await user.type(card.getByLabelText('PASSWORD'), 'app-password');
+    await user.click(card.getByRole('button', { name: 'Connect email' }));
+    await waitFor(() => expect(submitted.length).toBeGreaterThanOrEqual(1));
+    expect(submitted[0]?.email).toBe('mara@fastmail.com');
+    expect(submitted[0]?.settings?.imapHost).not.toBe('imap.example.org');
+    expect(submitted[0]?.settings?.smtpHost).not.toBe('smtp.example.org');
+    spy.mockRestore();
+  });
+
+  it('preserves explicitly edited server settings when the email address changes', async () => {
+    const user = userEvent.setup();
+    renderApp(IMAP, fixtureServices({ connectors: 'none' }));
+    const card = await account();
+    const emailInput = card.getByLabelText('EMAIL ADDRESS');
+    await user.type(emailInput, 'mara@example.org');
+    await user.tab();
+    const smtp = (await card.findByLabelText('Server', { selector: '[id$="smtpHost"]' })) as HTMLInputElement;
+    await user.clear(smtp);
+    await user.type(smtp, 'custom.mail.example');
+
+    await user.clear(emailInput);
+    await user.type(emailInput, 'mara@other.example');
+    expect((card.getByLabelText('Server', { selector: '[id$="smtpHost"]' }) as HTMLInputElement).value).toBe(
+      'custom.mail.example',
+    );
   });
 });

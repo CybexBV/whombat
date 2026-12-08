@@ -17,6 +17,7 @@ import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
 import { saveBlob } from '../../lib/saveBlob';
+import { hostOf, openExternal } from '../../lib/url';
 import { type AttachmentSource, useAttachmentSource } from './attachmentSource';
 import htmlStyles from './HtmlPreview.module.css';
 import styles from './PageSetViewer.module.css';
@@ -148,14 +149,6 @@ type Offer =
   | { kind: 'missing' };
 
 type Stage = { state: 'opening' } | { state: 'ready' } | { state: 'missing' } | { state: 'failed' };
-
-function hostOf(url: string): string {
-  try {
-    return new URL(url).host;
-  } catch {
-    return url;
-  }
-}
 
 function ActionButton({
   icon,
@@ -354,11 +347,11 @@ function Viewer({
           {subtitle && <span className={styles.subtitle}>{subtitle}</span>}
         </span>
         <span className={htmlStyles.actions}>
-          <ActionButton icon={Download} label="Download" onClick={download} />
+          <ActionButton icon={Download} label={t('messages.download')} onClick={download} />
           <Dialog.Close asChild>
             <button type="button" className={htmlStyles.action}>
               <Icon icon={X} size={14} />
-              <span className={htmlStyles.actionLabel}>Close</span>
+              <span className={htmlStyles.actionLabel}>{t('common.close')}</span>
             </button>
           </Dialog.Close>
         </span>
@@ -398,20 +391,20 @@ function Viewer({
                 aria-busy={saving || undefined}
                 onClick={() => void saveFile(offer.path)}
               >
-                Download
+                {t('messages.download')}
               </Button>
             </>
           ) : offer.kind === 'external' ? (
             <>
-              <span className={styles.offerText}>This link goes to {offer.host}.</span>
+              <span className={styles.offerText}>{t('messages.linkGoesTo', { host: offer.host })}</span>
               <Button
                 size="sm"
                 onClick={() => {
-                  window.open(offer.url, '_blank', 'noopener,noreferrer');
+                  openExternal(offer.url);
                   setOffer(null);
                 }}
               >
-                Open
+                {t('messages.open')}
               </Button>
             </>
           ) : (

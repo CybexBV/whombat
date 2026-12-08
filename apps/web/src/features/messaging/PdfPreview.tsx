@@ -120,7 +120,7 @@ export function PdfPreview({
       <button
         type="button"
         className={styles.pdfThumb}
-        aria-label={`Open ${attachment.name}`}
+        aria-label={t('messages.openName', { name: attachment.name })}
         disabled={!doc}
         onClick={() => {
           if (!doc) return;

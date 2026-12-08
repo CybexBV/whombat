@@ -1,7 +1,11 @@
 /** Home's Devices tab and a device's page (docs/decisions/home.md): filters, the table, a device's values and day. */
 
+import { keepPreviousData, useQueries } from '@tanstack/react-query';
 import {
+  type DevicesList,
   type History,
+  type HomeBoxApi,
+  HomeBoxError,
   type HomeTarget,
   type HomeViewOptions,
   homeDay,
@@ -11,11 +15,12 @@ import {
   type Maker,
   type PairedBox,
 } from '@whombat/client/home-box';
-import { useHomeDevice, useHomeDevices, useHomeHistory } from '@whombat/client/home-box/react';
+import { homeBoxQueryKey, useHomeDevice, useHomeHistory } from '@whombat/client/home-box/react';
 import { Cable, GitCompareArrows, Search, SlidersHorizontal } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { useWebI18n } from '../../i18n/provider';
 import { useHomeApi } from '../homeBoxApp/context';
 import styles from './HomeSection.module.css';
 import { useHomeControls, ValueControlRow } from './homeControls';
@@ -38,6 +43,20 @@ import {
 
 /* Devices ------------------------------------------------------------------------------------------------------ */
 
+/** Combine loaded device pages into one list: the first page's counts, deduplicated rows, and the last page's next cursor. */
+function mergeDevicePages(pages: readonly (DevicesList | undefined)[]): DevicesList | null {
+  const first = pages[0];
+  if (!first) return null;
+  const read: DevicesList[] = [];
+  for (const page of pages) {
+    if (!page) break;
+    read.push(page);
+  }
+  const seen = new Set<string>();
+  const rows = read.flatMap((p) => p.rows).filter((r) => !seen.has(r.id) && !!seen.add(r.id));
+  return { ...first, rows, next: read[read.length - 1]?.next ?? null };
+}
+
 export function DevicesTab({
   o,
   w,
@@ -51,6 +70,7 @@ export function DevicesTab({
   onSearch: (next: HomeDevicesSearch) => void;
   values: number | null;
 }) {
+  const { t } = useWebI18n();
   const homeBox = useHomeApi();
   const [typed, setTyped] = useState(search.find ?? '');
   // The box is asked once typing pauses, not at every letter.
@@ -59,18 +79,39 @@ export function DevicesTab({
     const timer = setTimeout(() => onSearch({ ...search, find: typed.trim() || undefined }), 250);
     return () => clearTimeout(timer);
   }, [typed, search, onSearch]);
-  const q = useHomeDevices(homeBox, {
+  const baseInput = {
     ...(search.maker ? { maker: search.maker } : {}),
     ...(search.differs ? { differs: true } : {}),
     ...(search.find ? { find: search.find } : {}),
     limit: 200,
+  };
+  // Reset cursor paging whenever the filter or search query changes.
+  const asked = JSON.stringify(baseInput);
+  const [paging, setPaging] = useState<{ asked: string; after: string[] }>({ asked, after: [] });
+  const after = paging.asked === asked ? paging.after : [];
+  const pages = useQueries({
+    queries: [null, ...after].map((cursor) => {
+      const input = { ...baseInput, ...(cursor ? { after: cursor } : {}) };
+      return {
+        queryKey: homeBoxQueryKey('devices', input as Record<string, unknown>),
+        queryFn: () => (homeBox as HomeBoxApi).call('devices', input),
+        enabled: homeBox !== null,
+        placeholderData: keepPreviousData,
+        retry: (count: number, error: unknown) => !(error instanceof HomeBoxError) && count < 1,
+        staleTime: 60_000,
+      };
+    }),
   });
+  const first = pages[0];
+  const list = mergeDevicePages(pages.map((p) => p.data));
   const filter = search.differs
     ? ({ kind: 'differs' } as const)
     : search.maker
       ? ({ kind: 'maker', maker: search.maker } as const)
       : ({ kind: 'all' } as const);
-  const view = q.data ? homeDevicesView(q.data, filter, values, o) : null;
+  const view = list ? homeDevicesView(list, filter, values, o) : null;
+  const more = list?.next ?? null;
+  const loadingMore = pages.some((p) => p.isFetching && !p.data);
   const choose = (next: (typeof filter)['kind'], maker?: Maker) =>
     onSearch({
       ...(search.find ? { find: search.find } : {}),
@@ -105,9 +146,9 @@ export function DevicesTab({
           />
         </label>
       </div>
-      {q.isError ? (
-        <Problem w={w} text={problemText(q.error, w, o)} onRetry={() => void q.refetch()} />
-      ) : view && q.data ? (
+      {first?.isError ? (
+        <Problem w={w} text={problemText(first.error, w, o)} onRetry={() => void first.refetch()} />
+      ) : view && list ? (
         <section className={styles.card}>
           {view.rows.length === 0 ? (
             <div className={styles.notice}>
@@ -186,6 +227,18 @@ export function DevicesTab({
             <span>{view.showing}</span>
             {view.values ? <span>{view.values}</span> : null}
           </div>
+          {more ? (
+            <div className={styles.tfoot}>
+              <button
+                type="button"
+                className={cx(styles.btn, styles.small)}
+                disabled={loadingMore}
+                onClick={() => setPaging({ asked, after: [...after, more] })}
+              >
+                {t('common.showMore')}
+              </button>
+            </div>
+          ) : null}
         </section>
       ) : null}
     </>

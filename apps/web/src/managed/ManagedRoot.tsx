@@ -878,7 +878,6 @@ function SignedIn({
           cloud={cloud}
           found={foundNearby}
           onClaimed={(device, name, peerId, accountId) => {
-            held.claimCard.clear();
             // The claim is the one source that may replace a pin: CPace proved this identity (AP-63, AP-68).
             registry.put(
               {

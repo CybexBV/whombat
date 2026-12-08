@@ -34,7 +34,8 @@ import {
 
 /**
  * One sandboxed frame showing `html`. Its height follows the page (clamped) unless `fill` (full screen). The page goes
- * to the frame whenever the frame page says it's ready: a frame React moves in the document reloads, and asks again.
+ * to the frame whenever the frame page says it's ready: a frame React moves in the document reloads, and asks again;
+ * a changed `html` gets a frame of its own.
  * With `pageCss` the page gets the app's theme as its first style, and a new theme reaches the running page.
  */
 export function SandboxFrame({
@@ -61,6 +62,10 @@ export function SandboxFrame({
   // The newest theme, for a page that (re)starts later; the effect below sends a change to the running page.
   const css = useRef(pageCss);
   css.current = pageCss;
+  // The frame page asks for its document once, when it starts: a new `html` needs a new frame, so the old page can't
+  // stay on screen. A counter, not the html itself, keys it, so a long page isn't kept as a key.
+  const frame = useRef({ html, key: 0 });
+  if (frame.current.html !== html) frame.current = { html, key: frame.current.key + 1 };
 
   // A layout effect: listening before the frame (inserted in this commit) can run its script and say it's ready.
   useLayoutEffect(() => {
@@ -90,6 +95,7 @@ export function SandboxFrame({
 
   return (
     <iframe
+      key={frame.current.key}
       ref={ref}
       className={cx(styles.frame, fill && styles.fill, className)}
       src={SANDBOX_FRAME_URL}
@@ -170,11 +176,16 @@ function PreviewCard({
   const { t } = useWebI18n();
   const [showSource, setShowSource] = useState(false);
   const [full, setFull] = useState(false);
-  const frameTitle = kind === 'html' ? `Page preview: ${title}` : `Diagram: ${title}`;
+  const frameTitle =
+    kind === 'html' ? t('messages.pagePreview', { title }) : t('messages.diagramOf', { title });
   const downloadControl =
     download ??
     (downloadName ? (
-      <ActionButton icon={Download} label="Download" onClick={() => saveHtml(source, downloadName)} />
+      <ActionButton
+        icon={Download}
+        label={t('messages.download')}
+        onClick={() => saveHtml(source, downloadName)}
+      />
     ) : null);
   return (
     <figure className={styles.card} aria-label={title}>
@@ -296,7 +307,7 @@ function diagramTheme(theme: string): DiagramTheme {
 /** A Mermaid diagram (a fenced `mermaid` block or an `.mmd` attachment), drawn in the sandbox (AP-323). */
 export function MermaidPreview({
   source,
-  title = 'Diagram',
+  title,
   meta,
   download,
 }: {
@@ -312,7 +323,7 @@ export function MermaidPreview({
       // A new theme is a new drawing.
       key={theme}
       kind="mermaid"
-      title={title}
+      title={title ?? liveT('messages.diagram')}
       meta={meta}
       source={source}
       lang="mermaid"
@@ -339,12 +350,14 @@ function useMermaidDocument(source: string, theme: string): string {
 
 /** An HTML page filling its container (Files' viewer): the same sandbox and theme as in a message. */
 export function PageFrame({ html, title }: { html: string; title: string }) {
-  return <SandboxFrame html={html} title={`Page preview: ${title}`} pageCss={usePageCss()} fill />;
+  return (
+    <SandboxFrame html={html} title={liveT('messages.pagePreview', { title })} pageCss={usePageCss()} fill />
+  );
 }
 
 /** A Mermaid diagram filling its container (Files' viewer). */
 export function DiagramFrame({ source, title }: { source: string; title: string }) {
   const theme = useDocumentTheme();
   const html = useMermaidDocument(source, theme);
-  return <SandboxFrame key={theme} html={html} title={`Diagram: ${title}`} fill />;
+  return <SandboxFrame key={theme} html={html} title={liveT('messages.diagramOf', { title })} fill />;
 }

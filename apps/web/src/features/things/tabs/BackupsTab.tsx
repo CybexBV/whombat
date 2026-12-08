@@ -7,6 +7,7 @@
 import { DASH, detailGuests, formatGb, formatNum, formatRelativeDay } from '@whombat/client/hosts';
 import { useHostManageRead } from '@whombat/client/hosts/react';
 import type { HostBackupVolume } from '@whombat/core/domain';
+import { useEffect, useState } from 'react';
 import { liveT } from '../../../i18n/live';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { BackupJobsCard } from '../manage/BackupJobs';
@@ -15,8 +16,13 @@ import { Card, Empty, ErrorLine, StateCell } from '../parts';
 import styles from '../Things.module.css';
 import type { TabProps } from './tabProps';
 
+const BACKUPS_PAGE = 60;
+
 export function BackupsTab({ burrow, serverId, detail, timeZone }: TabProps) {
-  const { t, tag: uiLocale } = useWebI18n();
+  const { t, tp, tag: uiLocale } = useWebI18n();
+  const [visibleCount, setVisibleCount] = useState(BACKUPS_PAGE);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset expanded page when switching servers
+  useEffect(() => setVisibleCount(BACKUPS_PAGE), [serverId]);
   const backups = detail.proxmox?.backups ?? null;
   const pve = detail.server.platform === 'proxmox';
   const manage = detail.server.remoteControl.manage === true;
@@ -59,8 +65,8 @@ export function BackupsTab({ burrow, serverId, detail, timeZone }: TabProps) {
             </Fact>
             <Fact
               label={liveT('srv.guests')}
-              value={`${job.guestsOk} of ${job.guestsTotal}`}
-              note={job.warnings ? `${job.warnings} warnings` : liveT('srv.backedUp')}
+              value={liveT('srv.nOfTotal', { n: job.guestsOk, total: job.guestsTotal })}
+              note={job.warnings ? tp('srv.countWarnings', job.warnings) : liveT('srv.backedUp')}
             />
             <Fact
               label={liveT('srv.written')}
@@ -74,7 +80,11 @@ export function BackupsTab({ burrow, serverId, detail, timeZone }: TabProps) {
             <Fact
               label={liveT('srv.took')}
               value={`${job.durationMin} min`}
-              note={job.avgDurationMinWeek != null ? `usually ${job.avgDurationMinWeek} min` : undefined}
+              note={
+                job.avgDurationMinWeek != null
+                  ? liveT('srv.usuallyMin', { min: job.avgDurationMinWeek })
+                  : undefined
+              }
             />
             <Fact
               label={t('jobs.nextRun')}
@@ -99,14 +109,27 @@ export function BackupsTab({ burrow, serverId, detail, timeZone }: TabProps) {
         ) : list.error ? (
           <ErrorLine error={list.error} onRetry={() => void list.refetch()} />
         ) : items.length ? (
-          <BackupTable
-            burrow={burrow}
-            serverId={serverId}
-            items={items.slice(0, 60)}
-            guestOf={guestOf}
-            showGuest
-            timeZone={timeZone}
-          />
+          <>
+            <BackupTable
+              burrow={burrow}
+              serverId={serverId}
+              items={items.slice(0, visibleCount)}
+              guestOf={guestOf}
+              showGuest
+              timeZone={timeZone}
+            />
+            {items.length > visibleCount ? (
+              <div className={styles.tempRow}>
+                <button
+                  type="button"
+                  className={styles.cardLink}
+                  onClick={() => setVisibleCount((n) => n + BACKUPS_PAGE)}
+                >
+                  {t('common.showMore')}
+                </button>
+              </div>
+            ) : null}
+          </>
         ) : (
           <Empty>{list.isLoading ? liveT('srv.looking') : liveT('srv.noBackupsOnThisServersStorages')}</Empty>
         )}

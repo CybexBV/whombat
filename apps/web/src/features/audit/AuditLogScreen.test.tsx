@@ -1,7 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderApp } from '../../test/renderApp';
+import { liveT } from '../../i18n/live';
+import { fixtureServices, renderApp } from '../../test/renderApp';
 
 async function log() {
   return screen.findByRole('heading', { name: 'Audit log' });
@@ -98,5 +99,16 @@ describe('AuditLogScreen (fixture bootstrap)', () => {
     await waitFor(() => expect(clickSpy).toHaveBeenCalled());
     const status = await screen.findByRole('status');
     expect(status.textContent).toMatch(/Exported \d+ signed events as CSV\./);
+  });
+
+  it('says so when the export fails', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices();
+    vi.spyOn(services.client.audit, 'export').mockRejectedValue(new Error('offline'));
+    renderApp('/log', services);
+    await log();
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }));
+    expect((await screen.findByRole('status')).textContent).toBe(liveT('audit.exportFailed'));
+    expect(screen.getByRole('button', { name: 'Export CSV' }).hasAttribute('disabled')).toBe(false);
   });
 });

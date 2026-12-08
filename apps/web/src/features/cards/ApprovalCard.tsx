@@ -20,6 +20,7 @@ import { useMemo } from 'react';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { liveT } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
 import { AskCard, type AskCardEdit } from '../approvals/AskCard';
 import { AskDetails } from '../approvals/AskDetails';
@@ -170,7 +171,7 @@ export function ApprovalCard({
   return (
     <section
       className={cx(styles.card, approvalStyles.card, view.pendingBorder && approvalStyles.pending)}
-      aria-label={`Approval: ${view.title}`}
+      aria-label={liveT('cards.approvalOf', { title: view.title })}
       data-card="approval"
       data-phase={view.phase}
     >
@@ -195,7 +196,7 @@ export function ApprovalCard({
       )}
       {/* A person's yes alone is no checklist: the answers ask it (approval-card.md). */}
       {soleYes ? null : (
-        <ul className={cx(styles.bare, approvalStyles.conditions)} aria-label="Conditions">
+        <ul className={cx(styles.bare, approvalStyles.conditions)} aria-label={liveT('cards.conditions')}>
           {view.conditions.map((c) => (
             <li key={c.id} className={approvalStyles.condition} data-met={c.met}>
               <span className={cx(approvalStyles.check, c.met && approvalStyles.met)}>

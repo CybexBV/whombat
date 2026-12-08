@@ -6,7 +6,6 @@
 
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import {
-  ApiError,
   agentNowFor,
   composerMentionTargets,
   composerText,
@@ -16,7 +15,6 @@ import {
   workingFaceState,
   workingLabel,
 } from '@whombat/client';
-import { licenceRefusalText } from '@whombat/client/managed';
 import { queryKeys, type TypingEntry } from '@whombat/client/query';
 import {
   useAgentNow,
@@ -41,6 +39,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { liveT } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
+import { outcomeText, refusalText } from '../conversations/refusal';
 import type { TypingLine } from './MessageList';
 import {
   historyMessages,
@@ -301,7 +300,7 @@ export function useSend({
           ...(route?.runtime ? { runtime: route.runtime } : {}),
         });
         if (result.status !== 'ok') {
-          setNotice(outcomeNotice(result));
+          setNotice(outcomeText(result));
           return sendWasLost({ result }) ? 'lost' : 'pending';
         }
         onSent?.(result.data.message);
@@ -344,23 +343,11 @@ export function useSend({
   return { submit, notice, clearNotice: () => setNotice(null), sending: send.isPending, resend };
 }
 
-function outcomeNotice(
-  result: { status: 'pending_approval' } | { status: 'blocked'; keyNeeded: { label: string } },
-): string {
-  if (result.status === 'pending_approval') return liveT('messages.needsApprovalAsked');
-  return liveT('messages.blockedKey', { key: result.keyNeeded.label });
-}
-
 function errorNotice(err: unknown, fallback: string): string {
-  // The appliance's subscription ended, or the plan's limit is reached (LC-14).
-  const licence = licenceRefusalText(err, currentLocale());
-  if (licence) return licence;
-  if (err instanceof ApiError) {
-    if (err.status === 404 || err.status === 501) return liveT('messages.notAvailable');
-    if (err.status === 403) return liveT('actionText.notInConversation');
-    return err.message || fallback;
-  }
-  return fallback;
+  return refusalText(err, fallback, {
+    notFound: liveT('messages.notAvailable'),
+    forbidden: liveT('actionText.notInConversation'),
+  });
 }
 
 /** Sets `lastReadMessageId` on every cached detail of the conversation (`conversations.get`, `getChannel`, …). */

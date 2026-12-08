@@ -147,6 +147,11 @@ function LineReceipt({
     uploadId: string;
     documentId: string;
   } | null>(null);
+  // Keep the in-flight early upload promise so Save awaits it instead of uploading the same photo twice.
+  const earlyUpload = useRef<{
+    source: ReturnType<typeof financeFileSource>;
+    promise: Promise<{ uploadId: string; documentId: string } | null>;
+  } | null>(null);
   // What AI read counts only for the photo picked now: a late answer for an earlier one is never shown.
   const photo = early && early.source === file ? early : null;
   const docRead = useFinanceDocument(photo ? { params: { burrow, documentId: photo.documentId } } : null);
@@ -210,6 +215,7 @@ function LineReceipt({
     setFile(null);
     setFileProblem(null);
     picked.current = null;
+    earlyUpload.current = null;
     if (early) {
       dropEarly(early);
       setEarly(null);
@@ -223,28 +229,38 @@ function LineReceipt({
       if (picked.current === source) setFileProblem(t('fin.err.unsupported_photo'));
     });
     setFile(source);
-    if (aiOn) void uploadEarly(source);
+    if (aiOn) uploadEarly(source);
   };
 
-  // The picked photo goes up at once, so its reading starts; saving uploads it again when this didn't work.
-  const uploadEarly = async (source: ReturnType<typeof financeFileSource>) => {
-    const chunks = await source.catch(() => null);
-    if (!chunks || picked.current !== source) return;
-    setError(null);
-    try {
-      await dropping.current;
-      const stored = await upload(chunks, {
-        purpose: 'receipt',
-        administrationId: bankLine.administrationId,
-      });
-      const documentId = stored.documentId;
-      if (!documentId) return;
-      // Picked away from, or the form left, while it went up: it goes too.
-      if (picked.current === source) setEarly({ source, uploadId: stored.uploadId, documentId });
-      else dropEarly({ uploadId: stored.uploadId, documentId });
-    } catch (e) {
-      if (picked.current === source) setError(e);
-    }
+  // The picked photo goes up at once, so its reading starts; saving awaits this upload and only retries if it failed.
+  const uploadEarly = (source: ReturnType<typeof financeFileSource>) => {
+    const promise = (async (): Promise<{ uploadId: string; documentId: string } | null> => {
+      const chunks = await source.catch(() => null);
+      if (!chunks || picked.current !== source) return null;
+      setError(null);
+      try {
+        await dropping.current;
+        if (picked.current !== source) return null;
+        const stored = await upload(chunks, {
+          purpose: 'receipt',
+          administrationId: bankLine.administrationId,
+        });
+        const documentId = stored.documentId;
+        if (!documentId) return null;
+        // Picked away from, or the form left, while it went up: it goes too.
+        if (picked.current === source) {
+          setEarly({ source, uploadId: stored.uploadId, documentId });
+          return { uploadId: stored.uploadId, documentId };
+        }
+        dropEarly({ uploadId: stored.uploadId, documentId });
+        return null;
+      } catch (e) {
+        if (picked.current === source) setError(e);
+        return null;
+      }
+    })();
+    earlyUpload.current = { source, promise };
+    void promise;
   };
 
   const save = async (receipt: Parameters<typeof type.mutateAsync>[0]['body']['receipt']) => {
@@ -254,15 +270,22 @@ function LineReceipt({
     setError(null);
     try {
       await dropping.current;
-      const documentId =
-        early?.source === file
-          ? early.documentId
-          : (
-              await upload(await file, {
-                purpose: 'receipt',
-                administrationId: bankLine.administrationId,
-              })
-            ).documentId;
+      let documentId: string | null = early?.source === file ? early.documentId : null;
+      if (!documentId && earlyUpload.current?.source === file) {
+        const inFlight = await earlyUpload.current.promise;
+        if (inFlight && picked.current === file) documentId = inFlight.documentId;
+      }
+      if (picked.current !== file) return;
+      if (!documentId) {
+        documentId =
+          (
+            await upload(await file, {
+              purpose: 'receipt',
+              administrationId: bankLine.administrationId,
+            })
+          ).documentId ?? null;
+      }
+      if (picked.current !== file) return;
       if (!documentId) throw new Error(t('fin.loadFailed'));
       const done = await type.mutateAsync({
         body: {

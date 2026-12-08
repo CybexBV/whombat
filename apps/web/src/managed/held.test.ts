@@ -1,25 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  CLAIM_CARD_HELD_MS,
-  forgetHeld,
-  forgetHeldFor,
-  heldRecords,
-  heldSignupCode,
-  holdSignupCode,
-  LINK_HELD_MS,
-  SIGNUP_CODE_HELD_MS,
-} from './held';
+import { forgetHeld, forgetHeldFor, heldRecords, LINK_HELD_MS } from './held';
 
 const T0 = Date.UTC(2026, 8, 30, 12);
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const PEER = `12D3KooW${'A'.repeat(44)}`;
-const CLAIM_SECRET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
 const KEYS = {
   addDevice: 'whombat:add-device-link',
-  claimCard: 'whombat:claim-card',
-  signupCode: 'whombat:signup-code',
+} as const;
+/** The `/signup` invite code and a card's claim secret: nothing holds them any more, but a browser may still. */
+const RETIRED = {
+  'whombat:signup-code': { code: '7KQ2-M4XD' },
+  'whombat:claim-card': { device: 'dev_1', secret: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' },
 } as const;
 
 /** The records on a clock the test moves. */
@@ -32,18 +25,14 @@ const stored = (key: string) =>
   JSON.parse(localStorage.getItem(key) ?? 'null') as Record<string, unknown> | null;
 
 /** One valid value per record, and the lifetime it gets (AP-591). */
-const CASES = [
-  { name: 'addDevice', value: { device: 'dev_1', peerId: PEER }, ttl: LINK_HELD_MS },
-  { name: 'claimCard', value: { device: 'dev_1', secret: CLAIM_SECRET }, ttl: CLAIM_CARD_HELD_MS },
-  { name: 'signupCode', value: { code: '7KQ2-M4XD' }, ttl: SIGNUP_CODE_HELD_MS },
-] as const;
+const CASES = [{ name: 'addDevice', value: { device: 'dev_1', peerId: PEER }, ttl: LINK_HELD_MS }] as const;
 
 describe('the held links (AP-591)', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('last 7 days (add a device) and an hour (a card, an invite code); nothing else is held (AP-5674)', () => {
-    expect([LINK_HELD_MS, CLAIM_CARD_HELD_MS, SIGNUP_CODE_HELD_MS]).toEqual([7 * DAY, HOUR, HOUR]);
-    expect(Object.keys(heldRecords()).sort()).toEqual(['addDevice', 'claimCard', 'signupCode']);
+  it('last 7 days (add a device); nothing else is held', () => {
+    expect(LINK_HELD_MS).toBe(7 * DAY);
+    expect(Object.keys(heldRecords())).toEqual(['addDevice']);
   });
 
   for (const c of CASES) {
@@ -105,26 +94,12 @@ describe('the held links (AP-591)', () => {
     const bad: [keyof typeof KEYS, unknown][] = [
       ['addDevice', { device: '', peerId: PEER }],
       ['addDevice', { device: 'dev_1', peerId: 'not-a-peer-id' }],
-      ['claimCard', { device: 'dev 1', secret: CLAIM_SECRET }],
-      ['claimCard', { device: 'dev_1', secret: 'not a claim secret' }],
-      ['signupCode', { code: 42 }],
-      ['signupCode', { code: 'x'.repeat(65) }],
     ];
     for (const [name, value] of bad) {
       put(KEYS[name], { v: 1, heldAt: T0, expiresAt: T0 + HOUR, value });
       expect(records[name].read(), `${name} ${JSON.stringify(value)}`).toBeNull();
       expect(localStorage.getItem(KEYS[name])).toBeNull();
     }
-  });
-
-  it('the invite code’s helpers hold it in localStorage, so the magic link’s new tab still has it', () => {
-    holdSignupCode('7KQ2-M4XD');
-    expect(stored(KEYS.signupCode)).toMatchObject({ value: { code: '7KQ2-M4XD' } });
-    expect(sessionStorage.getItem(KEYS.signupCode)).toBeNull();
-    expect(heldSignupCode()).toBe('7KQ2-M4XD');
-    holdSignupCode(null);
-    expect(localStorage.getItem(KEYS.signupCode)).toBeNull();
-    expect(heldSignupCode()).toBeNull();
   });
 
   it('a new link starts a new hold', () => {
@@ -138,10 +113,13 @@ describe('the held links (AP-591)', () => {
   it('sign-out and account deletion forget every held link, card and code, and nothing else', () => {
     const { records } = at();
     for (const c of CASES) (records[c.name] as { hold(v: unknown): boolean }).hold(c.value);
+    for (const [key, value] of Object.entries(RETIRED))
+      put(key, { v: 1, heldAt: T0, expiresAt: T0 + HOUR, value });
     localStorage.setItem('whombat:appliances:acc_mara', '{"appliances":[]}');
     localStorage.setItem('whombat-theme', 'dark');
     forgetHeld(records);
-    for (const key of Object.values(KEYS)) expect(localStorage.getItem(key)).toBeNull();
+    for (const key of [...Object.values(KEYS), ...Object.keys(RETIRED)])
+      expect(localStorage.getItem(key)).toBeNull();
     expect(localStorage.getItem('whombat:appliances:acc_mara')).toBe('{"appliances":[]}');
     expect(localStorage.getItem('whombat-theme')).toBe('dark');
   });
@@ -153,9 +131,6 @@ describe('the held links (AP-591)', () => {
     for (const key of Object.values(KEYS)) expect(localStorage.getItem(key)).not.toBeNull();
     forgetHeldFor('dev_1', records);
     expect(records.addDevice.read()).toBeNull();
-    // Not about a Whombat this browser knows: kept.
-    expect(records.claimCard.read()).not.toBeNull();
-    expect(records.signupCode.read()).not.toBeNull();
   });
 
   describe('when the browser’s storage throws', () => {
@@ -172,13 +147,13 @@ describe('the held links (AP-591)', () => {
 
     it('a full storage: a new link isn’t held, and the older one doesn’t stand in for it', () => {
       const { records } = at();
-      records.signupCode.hold({ code: 'OLDR-CODE' });
+      records.addDevice.hold({ device: 'dev_old', peerId: PEER });
       vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
         throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
       });
-      expect(records.signupCode.hold({ code: 'NEWR-CODE' })).toBe(false);
-      expect(records.signupCode.read()).toBeNull();
-      expect(localStorage.getItem(KEYS.signupCode)).toBeNull();
+      expect(records.addDevice.hold({ device: 'dev_new', peerId: PEER })).toBe(false);
+      expect(records.addDevice.read()).toBeNull();
+      expect(localStorage.getItem(KEYS.addDevice)).toBeNull();
     });
 
     it('a used link that can’t be removed is never read again on this page', () => {

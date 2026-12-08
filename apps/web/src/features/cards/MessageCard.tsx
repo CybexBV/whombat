@@ -239,7 +239,7 @@ function MessageCardBody({
     return (
       <div className={lineStyles.stack}>
         {run}
-        <ul className={lineStyles.inside} aria-label={`What run #${card.run.number} did`}>
+        <ul className={lineStyles.inside} aria-label={liveT('cards.whatRunDid', { number: card.run.number })}>
           {nested.map(
             (m) =>
               m.card && (
@@ -647,7 +647,7 @@ function DeployLine({
   return (
     <SettledLine
       line={deploySettledLine(card)}
-      label={`Deploy: ${card.service} to ${card.environment}`}
+      label={liveT('cards.deployLine', { service: card.service, environment: card.environment })}
       card="deploy"
       size={size}
       id={id}
@@ -660,7 +660,7 @@ function DeployLine({
               target="_blank"
               rel="noopener noreferrer"
               title={card.url}
-              aria-label={`${host} (opens in a new tab)`}
+              aria-label={liveT('messages.opensInNewTab', { host })}
             >
               {host} ↗
             </a>
