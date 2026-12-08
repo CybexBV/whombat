@@ -178,6 +178,7 @@ import { ReadStatePill } from '../ui/updatingPill';
 import { useVoiceSource } from '../voice/useComposerVoice';
 import { ChatFooter } from './ChatFooter';
 import { ChatRuntimeControl, useChatRuntimeChoice } from './ChatRuntimeSheet';
+import { ChatDock } from './chatDock';
 import { useComposerAbove, useRoomThreadReads } from './chatViewChannel';
 import { EditMessageSheet, type EditTarget } from './EditMessageSheet';
 import { errorText, showNotice, useDecisionFeedback } from './feedback';
@@ -1579,94 +1580,115 @@ export function ChatView({
     // gives up only the part the keyboard covers.
     <KeyboardAvoidingView style={{ flex: 1 }}>
       <RevealInListContext.Provider value={reveal}>{body}</RevealInListContext.Provider>
-      <OutboxRows conversationId={conversationId} threadRootId={threadRoot} />
-      {threadRootId ? (
-        // What the agent handed to T3 Code from this thread, in sight above the reply box (t3code-handoff.md AP-6614).
-        <ThreadHandoffBar
-          slug={slug}
-          conversationId={conversationId}
-          rootId={threadRootId}
-          lastAt={messages.at(-1)?.createdAt ?? null}
-          nameOf={people.name}
-          skipId={skipHandoffId}
-        />
-      ) : null}
-      {question && !outbox.answered.has(question.messageId) && !(inbox && !threadRootId) ? (
-        <QuestionCard
-          question={question}
-          asker={people.name(question.authorId)}
-          onAnswer={(text) => answer(question.messageId, question.authorId, text)}
-          onShow={(id) => setJump((j) => ({ id, tap: (j?.tap ?? 0) + 1, over: anchor }))}
-          disabled={sendBusy}
-        />
-      ) : null}
-      {inbox && !threadRootId ? null : composerTop ? composerTop(() => typed.current) : null}
-      {inbox && !threadRootId ? null : (
-        <Composer
-          placeholder={placeholder}
-          disabled={!conversationId}
-          fill={fill}
-          mentionTargets={mentionTargets}
-          keptDraft={draft.kept}
-          onTextChange={(t) => {
-            typed.current = t;
-            draft.save(t);
-          }}
-          tool={runtimeChoice ? <ChatRuntimeControl choice={runtimeChoice} /> : null}
-          adds={adds}
-          onAdd={(id) => {
-            if (promptsHere?.onAdd(id)) return;
-            const choice = attachChoices(rawLocale).find((c) => c.kind === id);
-            if (choice) attach(choice.kind);
-          }}
-          {...(above ? { above } : {})}
-          voice={voiceSource}
-          voiceKey={`${conversationId ?? ''}:${threadRootId ?? ''}`}
-          note={composerNote}
-          focusKey={focusKey + replyFocus}
-          onSend={(sent) => {
-            jumpToEnd();
-            // Files already on their way with an earlier message stay with it.
-            const attachmentIds = filesToSend(uploads.readyIds, filesOnTheirWay.current);
-            // Take the composer's runtime choice for the new thread.
-            const runtime = threadRootId ? undefined : runtimeChoice?.takeForSend();
-            const chosen = runtime ? { runtime } : {};
-            const text = composerText(sent, mentionTargets);
-            if (!text.trim() && !attachmentIds.length) return;
-            // A new chat shows what it sent by the message's client id (AP-6301).
-            const clientId = fresh ? newClientId() : undefined;
-            if (clientId) setSentHere((ids) => new Set([...ids, clientId]));
-            const variables = {
-              text,
-              ...(attachmentIds.length ? { attachmentIds } : {}),
-              ...chosen,
-              ...(clientId ? { clientId } : {}),
-            };
-            if (outbox.hold(variables)) return uploads.clearSent(attachmentIds);
-            sendWithFollowUp(
-              send.mutateAsync,
-              variables,
-              { ids: attachmentIds, onTheirWay: filesOnTheirWay.current },
-              {
-                done: (result) => {
-                  if (result.status !== 'ok') return giveBack({ result }, text);
-                  uploads.clearSent(attachmentIds);
-                  if (!threadRootId) threadStarted.current?.(result.data.message.id);
-                },
-                failed: (error) => giveBack({ error }, text),
-              },
-            );
-          }}
-          {...(canAttach
+      <ChatDock
+        above={
+          <>
+            <OutboxRows conversationId={conversationId} threadRootId={threadRoot} />
+            {threadRootId ? (
+              // What the agent handed to T3 Code from this thread, in sight above the reply box (t3code-handoff.md AP-6614).
+              <ThreadHandoffBar
+                slug={slug}
+                conversationId={conversationId}
+                rootId={threadRootId}
+                lastAt={messages.at(-1)?.createdAt ?? null}
+                nameOf={people.name}
+                skipId={skipHandoffId}
+              />
+            ) : null}
+          </>
+        }
+        question={
+          question && !outbox.answered.has(question.messageId) && !(inbox && !threadRootId)
             ? {
-                attachments: uploads.items,
-                onRemoveAttachment: uploads.remove,
-                onRetryAttachment: uploads.retry,
-                canRetryAttachment: uploads.canRetry,
+                id: question.messageId,
+                render: (compact) => (
+                  <QuestionCard
+                    question={question}
+                    asker={people.name(question.authorId)}
+                    onAnswer={(text) => answer(question.messageId, question.authorId, text)}
+                    onShow={(id) => setJump((j) => ({ id, tap: (j?.tap ?? 0) + 1, over: anchor }))}
+                    disabled={sendBusy}
+                    compact={compact}
+                  />
+                ),
               }
-            : {})}
-        />
-      )}
+            : null
+        }
+        top={inbox && !threadRootId ? null : composerTop ? composerTop(() => typed.current) : null}
+        initialHasDraft={draft.kept.trim().length > 0}
+      >
+        {inbox && !threadRootId
+          ? null
+          : ({ occupiedAbove, onChromeHeight, onHasDraft }) => (
+              <Composer
+                placeholder={placeholder}
+                disabled={!conversationId}
+                fill={fill}
+                mentionTargets={mentionTargets}
+                keptDraft={draft.kept}
+                occupiedAbove={occupiedAbove}
+                onChromeHeight={onChromeHeight}
+                onTextChange={(t) => {
+                  typed.current = t;
+                  draft.save(t);
+                  onHasDraft(t.trim().length > 0);
+                }}
+                tool={runtimeChoice ? <ChatRuntimeControl choice={runtimeChoice} /> : null}
+                adds={adds}
+                onAdd={(id) => {
+                  if (promptsHere?.onAdd(id)) return;
+                  const choice = attachChoices(rawLocale).find((c) => c.kind === id);
+                  if (choice) attach(choice.kind);
+                }}
+                {...(above ? { above } : {})}
+                voice={voiceSource}
+                voiceKey={`${conversationId ?? ''}:${threadRootId ?? ''}`}
+                note={composerNote}
+                focusKey={focusKey + replyFocus}
+                onSend={(sent) => {
+                  jumpToEnd();
+                  // Files already on their way with an earlier message stay with it.
+                  const attachmentIds = filesToSend(uploads.readyIds, filesOnTheirWay.current);
+                  // Take the composer's runtime choice for the new thread.
+                  const runtime = threadRootId ? undefined : runtimeChoice?.takeForSend();
+                  const chosen = runtime ? { runtime } : {};
+                  const text = composerText(sent, mentionTargets);
+                  if (!text.trim() && !attachmentIds.length) return;
+                  // A new chat shows what it sent by the message's client id (AP-6301).
+                  const clientId = fresh ? newClientId() : undefined;
+                  if (clientId) setSentHere((ids) => new Set([...ids, clientId]));
+                  const variables = {
+                    text,
+                    ...(attachmentIds.length ? { attachmentIds } : {}),
+                    ...chosen,
+                    ...(clientId ? { clientId } : {}),
+                  };
+                  if (outbox.hold(variables)) return uploads.clearSent(attachmentIds);
+                  sendWithFollowUp(
+                    send.mutateAsync,
+                    variables,
+                    { ids: attachmentIds, onTheirWay: filesOnTheirWay.current },
+                    {
+                      done: (result) => {
+                        if (result.status !== 'ok') return giveBack({ result }, text);
+                        uploads.clearSent(attachmentIds);
+                        if (!threadRootId) threadStarted.current?.(result.data.message.id);
+                      },
+                      failed: (error) => giveBack({ error }, text),
+                    },
+                  );
+                }}
+                {...(canAttach
+                  ? {
+                      attachments: uploads.items,
+                      onRemoveAttachment: uploads.remove,
+                      onRetryAttachment: uploads.retry,
+                      canRetryAttachment: uploads.canRetry,
+                    }
+                  : {})}
+              />
+            )}
+      </ChatDock>
       {promptsHere?.sheets}
       <MessageMenuSheet
         visible={menuFor !== null && menuModel !== null}

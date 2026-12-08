@@ -35,6 +35,7 @@ export function QuestionCard({
   onAnswer,
   onShow,
   disabled,
+  compact = false,
 }: {
   question: OpenQuestion;
   /** Who asks (“Dusty”). */
@@ -43,6 +44,8 @@ export function QuestionCard({
   /** Scrolls to the message that asks. */
   onShow: (messageId: string) => void;
   disabled: boolean;
+  /** Hides the quick-reply chips while the person types their own answer with the keyboard up. */
+  compact?: boolean;
 }) {
   const { t } = useMobileT();
   const theme = useTheme();
@@ -53,7 +56,7 @@ export function QuestionCard({
         style={{
           gap: 8,
           paddingHorizontal: 12,
-          paddingVertical: 10,
+          paddingVertical: compact ? 8 : 10,
           borderWidth: 1,
           borderColor: theme.colors.line2,
           borderRadius: 12,
@@ -73,13 +76,15 @@ export function QuestionCard({
             {question.question}
           </Text>
         </Touchable>
-        <QuestionReplies
-          suggestions={question.answers}
-          onPick={onAnswer}
-          disabled={disabled}
-          messageId={question.messageId}
-          asks
-        />
+        {compact ? null : (
+          <QuestionReplies
+            suggestions={question.answers}
+            onPick={onAnswer}
+            disabled={disabled}
+            messageId={question.messageId}
+            asks
+          />
+        )}
       </View>
     </View>
   );

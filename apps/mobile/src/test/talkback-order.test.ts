@@ -20,6 +20,8 @@ const FLOW_FILES = [
   'screens/ChatView.tsx',
   'screens/MessageRow.tsx',
   'ui/chat.tsx',
+  'ui/composer.tsx',
+  'screens/chatDock.tsx',
   // The composer's “+”.
   'ui/composerButtons.tsx',
   'ui/guide.tsx',
