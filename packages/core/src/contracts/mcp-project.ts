@@ -213,7 +213,7 @@ export const PROJECT_MCP_TOOLS = {
     name: 'project_start',
     title: 'Start a project',
     description:
-      'Starts a project in this thread when the person asks for one: a large piece of work Whombat runs through T3 Code from an interview to Beta. Interview first: a few questions at a time, each with a suggested answer, until the brief has every field; then the roadmap.',
+      'Starts a project in this thread when the person asks for one: a large piece of work Whombat runs through T3 Code from an interview to Beta. Works in the person’s own turn, or when a council they asked for wraps up; elsewhere it is refused, and then never say it started. Interview first: every open choice at once, each with your suggestion and one quick reply to take them all; then the roadmap.',
     input: ProjectStartInput,
     output: ProjectStartOutput,
     requiredKey: null,
@@ -235,7 +235,7 @@ export const PROJECT_MCP_TOOLS = {
     name: 'project_roadmap',
     title: 'Draft the project’s roadmap',
     description:
-      'Drafts or redrafts the roadmap as the project’s plan, one milestone per step, once the brief is complete. Ground it in a read-only look at the repository first. Use the `design` stage only for UI/screen mockups (use `contract` or `backend` for architecture decisions and APIs), pass only repo-relative file or folder paths in `sensitive` (never sentences), and set a milestone’s `project` field when it belongs in another T3 Code repository. The person approves it with Go ahead on the plan card; a change after that needs their Go ahead again.',
+      'Drafts or redrafts the roadmap as the project’s plan, one milestone per step, once the brief is complete. Ground it in a read-only look at the repository first. Use the `design` stage only for UI/screen mockups (use `contract` or `backend` for architecture decisions and APIs), pass only repo-relative file or folder paths in `sensitive` (never sentences), and set a milestone’s `project` field when it belongs in another T3 Code repository. Post it as soon as it is drafted, without asking first: the person approves it with Go ahead on the plan card; a change after that needs their Go ahead again.',
     input: ProjectRoadmapInput,
     output: ProjectRoadmapOutput,
     requiredKey: null,

@@ -393,6 +393,14 @@ function councilChecklistLine(c: NonNullable<DispatchContext['council']>): strin
   ];
 }
 
+/**
+ * People ask for a council and then a project in one breath (“one round, then start the interview”): its wrap-up is
+ * where the interview starts, and the tool's refusal is the only word on whether it did.
+ */
+function councilThenProjectLine(noReply: string): string {
+  return `When the person asked to start a project (its interview) once the council is done, start it with project_start right after council_finish and post the interview's questions instead of ending with only ${noReply}. When project_start is refused, say in a line that the interview starts with their next message; never say it started.`;
+}
+
 /** What to do once the council's lead thread is done, by how it ended. */
 function councilEndLines(c: NonNullable<DispatchContext['council']>, noReply: string): string[] {
   const lead = c.members.find((m) => m.role === 'builder');
@@ -412,11 +420,13 @@ function councilEndLines(c: NonNullable<DispatchContext['council']>, noReply: st
     return [
       `The council’s lead thread ${lead.state === 'no_answer' ? 'ran out of time' : lead.state === 'failed' ? 'ran into a problem' : 'was stopped'} before it finished. council_read has each reviewer’s answer so far. When telling the lead to go on can fix it, do that with council_tell and end with only ${noReply}; else finish with council_finish: where it got to, and what is still open.`,
       plain,
+      councilThenProjectLine(noReply),
     ];
   return [
     'The council’s lead thread is done. Finish with council_finish, your conclusion from its answer: what the council found or did, where the reviewers agreed and where not, their scores in words, what is still open and what is the person’s to do next. When the answer shows something important is missing that the lead can still do, send it on with council_tell instead.',
     ...councilChecklistLine(c),
     `${plain} When there is an obvious next step for the person (putting what landed live, trying it), offer it as a quick reply (council_finish next). Then end with only ${noReply}.`,
+    councilThenProjectLine(noReply),
   ];
 }
 
