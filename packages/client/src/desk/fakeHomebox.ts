@@ -206,6 +206,24 @@ export function createFakeHomeboxScreenState(): FakeHomeboxScreenState {
         dimmable: true,
       },
       {
+        device: 'living-room-reading',
+        room: 'living-room',
+        floor: 'ground-floor',
+        name: 'Reading lamp',
+        on: false,
+        level: 0,
+        dimmable: true,
+      },
+      {
+        device: 'living-room-cabinet',
+        room: 'living-room',
+        floor: 'ground-floor',
+        name: 'Cabinet',
+        on: true,
+        level: null,
+        dimmable: false,
+      },
+      {
         device: 'hall-ceiling',
         room: 'hall',
         floor: 'ground-floor',
@@ -354,7 +372,7 @@ export function fakeHomeboxControl(
   if (lightDev) {
     if (input.control === 'on') {
       lightDev.on = input.value as boolean;
-      if (lightDev.dimmable) lightDev.level = lightDev.on ? Math.max(10, lightDev.level ?? 80) : 0;
+      if (lightDev.dimmable) lightDev.level = lightDev.on ? Math.max(10, lightDev.level || 80) : 0;
     } else if (input.control === 'brightness') {
       const level = input.value as number;
       lightDev.level = level;

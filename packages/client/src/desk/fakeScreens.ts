@@ -194,19 +194,20 @@ export function fakeKitchenLayout(): DeskLayout {
 
 /**
  * The kitchen wall (a Shelly Wall Display XL, 1280 × 752: 8 × 5 at Normal), once a Home box is paired: the kitchen as
- * the design's wall screen shows it, with the clock, the weather, Energy now, the lights and the gate; then Energy.
+ * the design's wall screen shows it, with the clock, the weather, Energy now and the gate, and the living room's lights
+ * and blinds next door, which it may switch as it shows them (docs/decisions/home.md); then Energy.
  */
 export function fakeKitchenWallLayout(): DeskLayout {
   return {
     pages: [
       page('p_wall', 'Kitchen', '8x5', [
         ['panel', 0, 0, 3, 3, 'homebox:room:kitchen'],
-        ['panel', 0, 3, 3, 2, 'homebox:blinds:ground-floor'],
+        ['panel', 0, 3, 3, 2, 'homebox:blinds:living-room'],
         ['clock', 3, 0, 2, 1],
         ['weather', 3, 1, 2, 1],
         ['panel', 3, 2, 2, 2, 'homebox:energy'],
         ['panel', 3, 4, 2, 1, 'homebox:door:garden-gate'],
-        ['panel', 5, 0, 3, 3, 'homebox:lights'],
+        ['panel', 5, 0, 3, 3, 'homebox:lights:living-room'],
         ['panel', 5, 3, 3, 1, 'homebox:charger'],
         ['panel', 5, 4, 3, 1, 'homebox:ventilation'],
       ]),

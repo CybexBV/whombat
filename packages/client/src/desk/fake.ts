@@ -165,6 +165,8 @@ export interface FakeDesk {
   displayLetters(endpoint: string): string | null;
   /** Someone rings the doorbell: each screen whose choice is *Show it big* shows it for a minute. */
   ringDoorbell(): void;
+  /** An owner pauses all of the Home box's control (`by` their name), or lets it go on: every Home widget says so. */
+  pauseHomebox(paused: boolean, by?: string): void;
 }
 
 const LETTERS = ['KXQM', 'TRAW', 'HNVB', 'PDGY', 'CJEF'];
@@ -869,6 +871,12 @@ export function createFakeDesk(options: FakeDeskOptions = {}): FakeDesk {
     },
     ringDoorbell() {
       ring = { until: now() + DESK_SPOTLIGHT_S * 1000, n: (ring?.n ?? 0) + 1 };
+      changed();
+    },
+    pauseHomebox(paused, by) {
+      homeboxState.paused = paused;
+      homeboxState.pausedBy = paused ? (by ?? null) : null;
+      homeboxState.pausedSince = paused ? isoNow() : null;
       changed();
     },
   };

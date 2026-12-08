@@ -8,7 +8,13 @@ import { screenGrid, shapeKey, sizeOf } from '@whombat/screen';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_DESK_SETTINGS, deskLayoutProblem, deskLayoutWidgets } from './contract';
 import { createFakeDesk, type FakeDeskPerson, fakeDeskApi, fakeScreenDevice } from './fake';
-import { fakeBoxLayout, fakeKitchenLayout, fakeOfficeLayout, fakeViews } from './fakeScreens';
+import {
+  fakeBoxLayout,
+  fakeKitchenLayout,
+  fakeKitchenWallLayout,
+  fakeOfficeLayout,
+  fakeViews,
+} from './fakeScreens';
 import { defaultFakeDeskWorld } from './fakeWorld';
 
 const MARA: FakeDeskPerson = { personId: 'per_mara', name: 'Mara' };
@@ -32,11 +38,12 @@ describe('the fake screens', () => {
       [fakeBoxLayout(), 1280, 800],
       [fakeOfficeLayout(), 1920, 1080],
       [fakeKitchenLayout(), 820, 1180],
+      [fakeKitchenWallLayout(), 1280, 752],
     ] as const) {
       expect(DeskLayout.safeParse(layout).success).toBe(true);
       expect(deskLayoutProblem(layout)).toBeNull();
       const shape = shapeKey(screenGrid(w, h));
-      const views = fakeViews(defaultFakeDeskWorld(), deskLayoutWidgets(layout));
+      const views = fakeViews({ ...defaultFakeDeskWorld(), home: true }, deskLayoutWidgets(layout));
       for (const page of layout.pages) {
         expect(Object.keys(page.layouts)).toEqual([shape]);
         for (const widget of page.layouts[shape] ?? []) {
@@ -136,7 +143,7 @@ describe('the fake screens', () => {
       isOpen: false,
     });
 
-    // While locked: switches a light in another room (living room) and moves a ground-floor blind.
+    // While locked: switches a light in another room (the living room's, which the wall shows) and moves its blind.
     expect(
       await wall.screen.control?.({
         device: 'living-room-ceiling',
