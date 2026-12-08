@@ -9,16 +9,15 @@ import { CommonActions } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { usePins } from '@whombat/client/react';
 import { formatRecent, type Message, messageDeletedText } from '@whombat/core';
-import { RefreshControl, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { PrincipalAvatar } from '../avatars/Avatars';
 import { useBurrowBase, useViewContext } from '../data/BurrowProvider';
 import { pinnedMessageOpen } from '../data/chatScroll';
 import { mobileTranslator, useI18n, useMobileT } from '../i18n';
 import type { RootStackParamList } from '../navigation/routes';
-import { useTheme } from '../theme/theme';
 import { BackBar, LargeTitle, Screen } from '../ui/headers';
 import { ListRow } from '../ui/ListRow';
-import { ErrorState, QuietText, Section, SkeletonRows } from '../ui/primitives';
+import { ErrorState, QuietText, Section, SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Pins'>;
@@ -39,7 +38,6 @@ export function PinsScreen({ route, navigation }: Props) {
 
   const { t: tMobile } = useMobileT();
   const bottomRoom = useBottomRoom();
-  const theme = useTheme();
   const { slug, people } = useBurrowBase();
   const ctx = useViewContext();
   const { conversationId, title } = route.params;
@@ -71,12 +69,7 @@ export function PinsScreen({ route, navigation }: Props) {
       <ScrollView
         contentContainerStyle={{ paddingBottom: 20 + bottomRoom }}
         refreshControl={
-          <RefreshControl
-            refreshing={pins.isRefetching}
-            onRefresh={() => void pins.refetch()}
-            colors={[theme.colors.ink]}
-            progressBackgroundColor={theme.colors.sf}
-          />
+          <ThemedRefreshControl refreshing={pins.isRefetching} onRefresh={() => void pins.refetch()} />
         }
       >
         <LargeTitle title={tClient('overview.tab.pinned')} />

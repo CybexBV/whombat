@@ -13,7 +13,7 @@ public class WhombatLiveModule: Module {
   /// inside `state.withLock`, a whole check-and-change at a time; tasks are cancelled outside it, and it is
   /// never held across an `await`.
   private let state = NSLock()
-  private var tokenTasks: [String: Task<Void, Never>] = [:]
+  private var tokenTasks: [String: TokenTask] = [:]
   private var activityUpdatesTask: Task<Void, Never>?
   private var pushToStartTask: Task<Void, Never>?
 
@@ -70,7 +70,7 @@ public class WhombatLiveModule: Module {
       } else {
         await activity.end(nil, dismissalPolicy: .immediate)
       }
-      self.state.withLock { self.tokenTasks.removeValue(forKey: key) }?.cancel()
+      self.state.withLock { self.tokenTasks.removeValue(forKey: key) }?.task.cancel()
     }
 
     AsyncFunction("endAll") { () async in
@@ -200,22 +200,39 @@ public class WhombatLiveModule: Module {
   /// Every token task, taken out of the registry: the caller cancels them, outside the lock.
   private func takeTokenTasks() -> [Task<Void, Never>] {
     state.withLock {
-      let tasks = Array(tokenTasks.values)
+      let tasks = tokenTasks.values.map(\.task)
       tokenTasks.removeAll()
       return tasks
     }
   }
 
+  /// A token task and the activity it follows: a newer activity for the same key has a task of its own.
+  private struct TokenTask {
+    let activityId: String
+    let task: Task<Void, Never>
+  }
+
   private func observe(_ activity: Activity<WhombatLiveAttributes>) {
     let key = activity.attributes.key
+    let activityId = activity.id
     // The check and the insert are one step: two callers for one activity start one task.
     state.withLock {
       guard tokenTasks[key] == nil else { return }
-      tokenTasks[key] = Task { [weak self] in
+      tokenTasks[key] = TokenTask(activityId: activityId, task: Task { [weak self] in
+        // The updates end with the activity (or the task is cancelled): its entry goes then, so a finished task
+        // doesn't stay in the registry or keep a newer activity with the same key from being followed.
+        defer { self?.forgetTokenTask(key: key, activityId: activityId) }
         for await token in activity.pushTokenUpdates {
           self?.sendEvent("onActivityPushToken", ["key": key, "token": Self.hex(token)])
         }
-      }
+      })
+    }
+  }
+
+  /// Removes the token task of `key` only while it is still this activity's one.
+  private func forgetTokenTask(key: String, activityId: String) {
+    state.withLock {
+      if tokenTasks[key]?.activityId == activityId { tokenTasks.removeValue(forKey: key) }
     }
   }
 
@@ -234,8 +251,12 @@ public class WhombatLiveModule: Module {
     return trimmed.isEmpty ? nil : trimmed
   }
 
+  /// The activity still showing for `key`. An ended one stays in `activities` while its last state is on the Lock
+  /// Screen (up to 30 minutes): updating it would show nothing, so a new one is started instead.
   private static func activity(for key: String) -> Activity<WhombatLiveAttributes>? {
-    Activity<WhombatLiveAttributes>.activities.first { $0.attributes.key == key }
+    Activity<WhombatLiveAttributes>.activities.first {
+      $0.attributes.key == key && ($0.activityState == .active || $0.activityState == .stale)
+    }
   }
 
   private static func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {

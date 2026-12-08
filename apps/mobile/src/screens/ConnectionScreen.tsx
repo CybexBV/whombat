@@ -30,7 +30,7 @@ import { useConnectionTools, useQuietActions, useSetAiGateway, useThingWatch } f
 import { catalogEntry, thingId as thingIdOf } from '@whombat/core';
 import type { GatewayProvider } from '@whombat/core/domain';
 import { useMemo, useRef, useState } from 'react';
-import { Alert, RefreshControl, ScrollView, View } from 'react-native';
+import { Alert, ScrollView, View } from 'react-native';
 import { useBurrow, useViewContext } from '../data/BurrowProvider';
 import { addConnectionText, connectionDetail, connectionsText } from '../data/connections';
 import { quietCopy, quietNote } from '../data/quiet';
@@ -45,11 +45,19 @@ import { BackBar, Screen } from '../ui/headers';
 import { KeyboardAvoidingView } from '../ui/keyboard';
 import { KeySwitchRow } from '../ui/keyRows';
 import { ListRow } from '../ui/ListRow';
-import { CardNote, ErrorState, Section, SkeletonRows, StatusDot, toneColor } from '../ui/primitives';
+import {
+  CardNote,
+  ErrorState,
+  Section,
+  SkeletonRows,
+  StatusDot,
+  ThemedRefreshControl,
+  toneColor,
+} from '../ui/primitives';
 import { StatusPill } from '../ui/StatusPill';
 import { useBottomRoom } from '../ui/screenBottom';
 import { CheckRow, ChoiceBlocks, LevelBlock, NameBlock, SignInBlock } from './connect/ConnectionChanges';
-import { errorText, outcomeText, showNotice } from './feedback';
+import { errorText, outcomeText, showFailure, showNotice } from './feedback';
 import { WhatWhombatWatches } from './thing/WhatWhombatWatches';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Connection'>;
@@ -82,7 +90,10 @@ export function ConnectionScreen({ route, navigation }: Props) {
       retry: false,
     },
   );
-  const quiet = useQuietActions(slug, watchThing, { timeZone, note: quietNote(showToast) });
+  const quiet = useQuietActions(slug, watchThing, {
+    timeZone,
+    note: quietNote(showToast, (text) => showFailure(text, rawLocale)),
+  });
   const watchGone = !!watch.error && 'status' in watch.error && watch.error.status === 404;
   const model = useMemo(
     () => (query.data ? connectionDetail(query.data, now, timeZone, slug, rawLocale) : null),
@@ -148,14 +159,12 @@ export function ConnectionScreen({ route, navigation }: Props) {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingBottom: 28 + bottomRoom }}
           refreshControl={
-            <RefreshControl
+            <ThemedRefreshControl
               refreshing={query.isRefetching}
               onRefresh={() => {
                 void query.refetch();
                 void watch.refetch();
               }}
-              colors={[theme.colors.ink]}
-              progressBackgroundColor={theme.colors.sf}
             />
           }
         >

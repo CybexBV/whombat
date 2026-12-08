@@ -12,7 +12,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
 import { matchSettingsPages, settingsListWords, settingsPageWords } from '@whombat/client';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshControl, ScrollView, TextInput, View } from 'react-native';
+import { ScrollView, TextInput, View } from 'react-native';
 import { PersonAvatar, WhombatAvatar } from '../avatars/Avatars';
 import { useBurrow } from '../data/BurrowProvider';
 import { searchCopy } from '../data/search';
@@ -31,7 +31,7 @@ import { Screen } from '../ui/headers';
 import { Search, Settings as SettingsIcon, X } from '../ui/icons';
 import { PLACE_SIDE, PlaceCard, PlaceRow, PlaceSection, PlaceState } from '../ui/place';
 import { SHELL_TARGET } from '../ui/places';
-import { Button } from '../ui/primitives';
+import { Button, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { Touchable } from '../ui/Touchable';
 import { TabTop } from '../ui/topRow';
@@ -111,15 +111,7 @@ export function SettingsScreen() {
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => void refresh()}
-            colors={[theme.colors.ink]}
-            tintColor={theme.colors.mut}
-            progressBackgroundColor={theme.colors.sf}
-          />
-        }
+        refreshControl={<ThemedRefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
       >
         <View
           style={{

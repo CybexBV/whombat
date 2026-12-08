@@ -600,6 +600,13 @@ export const DATA_EN = {
   'data.chats.sees.connection': '{name} sees what this connection shows',
   'data.chats.sees.device': '{name} sees this device’s readings',
   'data.splitStack.leftPage': 'Left page {percent}%',
+  'data.leaveUnsent.title': 'Switch Whombat?',
+  'data.leaveUnsent.body': {
+    one: 'A message here hasn’t been sent yet. If you switch now, it’s lost.',
+    other: '{count} messages here haven’t been sent yet. If you switch now, they’re lost.',
+  },
+  'data.leaveUnsent.stay': 'Stay',
+  'data.leaveUnsent.switch': 'Switch anyway',
 } as const satisfies Record<string, MessageValue>;
 
 export const DATA_NL: Record<keyof typeof DATA_EN, MessageValue> = {
@@ -618,7 +625,7 @@ export const DATA_NL: Record<keyof typeof DATA_EN, MessageValue> = {
   'data.messages.task': 'TAAK · {state}',
   'data.messages.notInConversation': 'Je zit niet in dit gesprek.',
   'data.messages.conversationDidntLoad': 'Dit gesprek is niet geladen.',
-  'data.messages.thread': 'Thread',
+  'data.messages.thread': 'Gesprek',
   'data.turns.theAgent': 'De assistent',
   'data.turns.couldntFinish': '{agent} kon het niet afmaken',
   'data.turns.retried': '{agent} gevraagd het opnieuw te proberen.',
@@ -680,7 +687,7 @@ export const DATA_NL: Record<keyof typeof DATA_EN, MessageValue> = {
   'data.automations.assessment': 'Beoordeling: {tags}.',
   'data.automations.opensRequest': 'Opent het verzoek.',
   'data.notify.level.all': 'Elk nieuw bericht',
-  'data.notify.level.mentions': 'Vermeldingen en antwoorden in jouw threads',
+  'data.notify.level.mentions': 'Vermeldingen en antwoorden in jouw gesprekken',
   'data.notify.level.none': 'Alleen wat jou nodig heeft',
   'data.notify.isDefault': '{detail} · standaard',
   'data.notify.off': 'Uit',
@@ -1209,4 +1216,11 @@ export const DATA_NL: Record<keyof typeof DATA_EN, MessageValue> = {
   'data.chats.sees.connection': '{name} ziet wat deze koppeling laat zien',
   'data.chats.sees.device': '{name} ziet de metingen van dit apparaat',
   'data.splitStack.leftPage': 'Linkerpagina {percent}%',
+  'data.leaveUnsent.title': 'Van Whombat wisselen?',
+  'data.leaveUnsent.body': {
+    one: 'Een bericht hier is nog niet verstuurd. Als je nu wisselt, ben je het kwijt.',
+    other: '{count} berichten hier zijn nog niet verstuurd. Als je nu wisselt, ben je ze kwijt.',
+  },
+  'data.leaveUnsent.stay': 'Blijven',
+  'data.leaveUnsent.switch': 'Toch wisselen',
 };

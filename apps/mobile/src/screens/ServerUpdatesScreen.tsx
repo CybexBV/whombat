@@ -27,7 +27,7 @@ import {
 } from '@whombat/client/hosts/react';
 import { api, type HostTask } from '@whombat/core';
 import { useEffect, useState } from 'react';
-import { Alert, RefreshControl, ScrollView, View } from 'react-native';
+import { Alert, ScrollView, View } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { useI18n, useMobileT } from '../i18n';
 import type { RootStackParamList } from '../navigation/routes';
@@ -36,7 +36,7 @@ import { useTheme } from '../theme/theme';
 import { Dot, OneCard, OneRow, ToneBadge, toneOf } from '../ui/assistant';
 import { BackBar, Screen } from '../ui/headers';
 import { OneSheet } from '../ui/oneSheet';
-import { Button, ErrorState, SkeletonRows } from '../ui/primitives';
+import { Button, ErrorState, SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { showNotice } from './feedback';
 import { TaskSheet } from './guest/GuestTasks';
@@ -141,15 +141,12 @@ export function ServerUpdatesScreen({ route, navigation }: Props) {
         contentContainerStyle={{ paddingHorizontal: INSET, paddingBottom: 24 + bottomRoom, gap: 14 }}
         showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl
+          <ThemedRefreshControl
             refreshing={pulling}
             onRefresh={() => {
               setPulling(true);
               void Promise.all([q.refetch(), list.refetch()]).finally(() => setPulling(false));
             }}
-            colors={[theme.colors.ink]}
-            tintColor={theme.colors.mut}
-            progressBackgroundColor={theme.colors.sf}
           />
         }
       >

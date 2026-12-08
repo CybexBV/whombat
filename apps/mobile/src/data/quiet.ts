@@ -65,8 +65,14 @@ export function exceptionText(e: { name: string; words: string }): string {
 
 /**
  * The quiet actions' note (`useQuietActions`' `note`) as the phone says it: the toast with Undo where there is one; a
- * refusal or failure in the server's words, without.
+ * refusal or failure in the server's words goes to `fail` (an alert on the phone), or without Undo to `show`.
  */
-export function quietNote(show: (text: string, options: { undo?: (() => void) | null }) => void): QuietNote {
-  return (message, options) => show(message, { undo: options?.failed ? null : (options?.undo ?? null) });
+export function quietNote(
+  show: (text: string, options: { undo?: (() => void) | null }) => void,
+  fail?: (text: string) => void,
+): QuietNote {
+  return (message, options) => {
+    if (options?.failed && fail) return fail(message);
+    show(message, { undo: options?.failed ? null : (options?.undo ?? null) });
+  };
 }

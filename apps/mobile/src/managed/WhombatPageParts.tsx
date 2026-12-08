@@ -34,7 +34,7 @@ import { useBurrowBase } from '../data/BurrowProvider';
 import { useAgentWords } from '../data/useAgent';
 import { mobileTranslator, useI18n, useMobileT } from '../i18n';
 import { useAppNavigation } from '../navigation/hooks';
-import { showNotice } from '../screens/feedback';
+import { showFailure, showNotice } from '../screens/feedback';
 import { AgentUpdatesSwitchRow, useAgentUpdatesShown } from '../settings/AgentUpdatesSwitch';
 import { MoreOptions } from '../settings/MoreOptions';
 import { useDeskNameSync } from '../settings/useDeskName';
@@ -408,10 +408,13 @@ export function ManagedUpdates() {
       .applianceUpdateCheck(managed.session)
       .then(
         ({ outcome }) => {
-          showNotice(updateCheckNotice(outcome, status?.update?.askFirst, rawLocale));
+          const text = updateCheckNotice(outcome, status?.update?.askFirst, rawLocale);
+          // The box said no: that is a failure the person taps away, not a note that goes by itself.
+          if (outcome === 'refused') showFailure(text, rawLocale);
+          else showNotice(text);
           if (outcome === 'found') setExpectUntil(Date.now() + UPDATE_EXPECT_MS);
         },
-        (e) => showNotice(e instanceof OperationError ? e.message : updateTextHere.failed),
+        (e) => showFailure(e instanceof OperationError ? e.message : updateTextHere.failed, rawLocale),
       )
       .finally(() => {
         setChecking(false);

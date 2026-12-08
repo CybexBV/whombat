@@ -43,6 +43,7 @@ import { showToast } from '../data/toast';
 import { useI18n } from '../i18n';
 import { useOpenUrl } from '../navigation/hooks';
 import { DelegationAiSheet } from '../screens/DelegationAiSheet';
+import { showFailure, showNotThrough } from '../screens/feedback';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { CouncilFaces } from './councilFaces';
@@ -75,6 +76,7 @@ import {
 } from './jobControls';
 import { RichText } from './rich';
 import { Touchable } from './Touchable';
+import { hitSlopFor } from './touchTarget';
 
 const useDelegationModels = queryHook(api.delegations.models);
 
@@ -201,8 +203,12 @@ export function JobPanel({
         onPress: () => {
           void stop
             .mutateAsync({ handoffId: handoff.id })
-            .then((r) => showToast(r.status === 'ok' ? jobWordsHere.stop.done : jobWordsHere.stop.failed))
-            .catch(() => showToast(jobWordsHere.stop.failed));
+            .then((r) =>
+              r.status === 'ok'
+                ? showToast(jobWordsHere.stop.done)
+                : showNotThrough(r, jobWordsHere.stop.failed, rawLocale),
+            )
+            .catch(() => showFailure(jobWordsHere.stop.failed, rawLocale));
         },
       },
     ]);
@@ -384,6 +390,7 @@ export function JobPanel({
                   feedback="fade"
                   accessibilityRole="button"
                   accessibilityState={{ expanded: touchedOpen }}
+                  hitSlop={hitSlopFor(28)}
                   style={{
                     minHeight: 28,
                     flexDirection: 'row',
@@ -663,13 +670,11 @@ export function JobPanel({
           void configure
             .mutateAsync({ handoffId: handoff.id, ai: choice })
             .then((r) =>
-              showToast(
-                r.status === 'ok'
-                  ? jobWordsHere.model.switched(shortModelLabel(choice.model) ?? choice.model)
-                  : jobWordsHere.model.failed,
-              ),
+              r.status === 'ok'
+                ? showToast(jobWordsHere.model.switched(shortModelLabel(choice.model) ?? choice.model))
+                : showNotThrough(r, jobWordsHere.model.failed, rawLocale),
             )
-            .catch(() => showToast(jobWordsHere.model.failed));
+            .catch(() => showFailure(jobWordsHere.model.failed, rawLocale));
         }}
       />
     </View>
@@ -926,7 +931,7 @@ function Checks({ handoff }: { handoff: Handoff }) {
               feedback="fade"
               accessibilityRole={url ? 'link' : 'text'}
               accessibilityLabel={`${c.name}, ${c.word}`}
-              style={{ minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 9 }}
+              style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 9 }}
             >
               <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tone(c.tone) }} />
               <Text size={14} color={theme.colors.ink} numberOfLines={1} style={{ flex: 1 }}>
@@ -991,7 +996,7 @@ function Receipt({ handoff }: { handoff: Handoff }) {
               onPress={() => openUrl(url)}
               feedback="fade"
               accessibilityRole="link"
-              style={{ minHeight: 32, justifyContent: 'center' }}
+              style={{ minHeight: 44, justifyContent: 'center' }}
             >
               <Text size={14} color={color} style={{ textDecorationLine: 'underline' }}>
                 {l.text}

@@ -22,7 +22,7 @@ import {
   useSkillLibraryWrite,
 } from '@whombat/client/skill-library/react';
 import { useMemo } from 'react';
-import { Alert, RefreshControl, ScrollView, Switch, View } from 'react-native';
+import { Alert, ScrollView, Switch, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBurrowBase, useViewContext } from '../data/BurrowProvider';
 import { removeConfirm, restoreConfirm, type SkillConfirm, skillsPhoneText } from '../data/skillLibrary';
@@ -33,7 +33,7 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { BackBar, Screen } from '../ui/headers';
 import { ListRow } from '../ui/ListRow';
-import { Button, ErrorState, QuietText, Section, SkeletonRows } from '../ui/primitives';
+import { Button, ErrorState, QuietText, Section, SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
 import { RichText } from '../ui/rich';
 import { switchColors } from '../ui/switchColors';
 import { errorText, outcomeText, showNotice, useDecisionFeedback } from './feedback';
@@ -155,14 +155,12 @@ export function SkillScreen({ route, navigation }: Props) {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 28 + insets.bottom }}
         refreshControl={
-          <RefreshControl
+          <ThemedRefreshControl
             refreshing={query.isRefetching}
             onRefresh={() => {
               void query.refetch();
               void library.refetch();
             }}
-            colors={[theme.colors.ink]}
-            progressBackgroundColor={theme.colors.sf}
           />
         }
       >

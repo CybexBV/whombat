@@ -1,0 +1,2 @@
+- In the next phone app update, switching Whombats keeps your other Whombats’ notifications and live activities intact and warns you first if unsent offline messages are still waiting to go out.
+- In the next phone app update, failures always show as alerts instead of disappearing toasts, background connections pause cleanly to save battery, temporary upload photos are deleted right away, and touch targets meet 44dp across every screen.

@@ -14,8 +14,8 @@ export interface HomeDevice {
   identity: HomeIdentityStore;
   /** This app's version, which the Home box hears when the session opens. */
   appVersion: string;
-  /** What this phone calls itself to the people on a Home box (“Pixel 9 · Android app”). */
-  phoneName: () => string;
+  /** What this phone calls itself to the people on a Home box (“Pixel 9 · Android app”), in the app's language. */
+  phoneName: (locale?: string | null) => string;
   /** A WebSocket to the Home box on the home network; absent where the phone can't open one (a test). */
   webSocket?: (url: string) => WebSocketLike;
   /** The phone's own AEAD for the sealed session, when it checked out. */

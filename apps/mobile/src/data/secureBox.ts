@@ -6,8 +6,8 @@
  *
  * Each value belongs to a storage scope (`managed:<org>/<Whombat>`, `server:<url>`) and a name. The file name is a hash
  * of both (no ids on disk) and both are the AEAD's associated data, so a file copied to another scope or name doesn't
- * open. `wipe()` deletes every file and the key (sign-out, switching Whombats, revocation): anything left behind can't
- * be read. A file that doesn't open (another key, damaged, an older format) is deleted and reads as nothing.
+ * open. `wipe()` deletes every file and the key (sign-out, revocation, another account): anything left behind can't
+ * be read. Switching Whombats removes only the one being left's values (`managed/leaving.ts`). A file that doesn't open (another key, damaged, an older format) is deleted and reads as nothing.
  *
  * Pure: the cipher, files, keystore and randomness are passed in (`secureBoxNative.ts` on the phone, memory in tests).
  */

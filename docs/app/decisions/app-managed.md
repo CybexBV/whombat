@@ -146,7 +146,10 @@ Everything cached from an appliance belongs to (org, appliance, account, `authzG
 contracts 0.3 (CT-16). `createScopeGuard` clears query data, object URLs, command states, drafts and upload chips
 when the scope changes, on `authz_changed`, on `revoked` (and on the refusal at the next connection when the
 revocation happened while offline), on sign-out and when leaving the appliance. Persisted keys are
-`whombat:<scope>:…`, read only for the current scope, all removed on clear. Copy never promises remote erasure:
+`whombat:<scope>:…`, read only for the current scope, all removed on clear. On mobile, switching Whombats clears
+only the departing Whombat's scope (leaving other Whombats' notifications, live activities and cached files intact,
+while still wiping pending OS shares per MX-07) and asks before switching while unsent offline messages wait in the
+outbox; real sign-out, account change or revocation still wipes everything. Copy never promises remote erasure:
 what someone saved to disk and offline or modified clients are out of reach (the revoked screen says what was cleared
 here).
 

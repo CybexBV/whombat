@@ -26,7 +26,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Platform, RefreshControl, ScrollView, useWindowDimensions, View } from 'react-native';
+import { Platform, ScrollView, useWindowDimensions, View } from 'react-native';
 import { rowOn } from '../all/model';
 import { useBurrowBase, useNow } from '../data/BurrowProvider';
 import { startedChatRoute } from '../data/chatRoom';
@@ -74,7 +74,7 @@ import {
 } from '../ui/icons';
 import { LookSays } from '../ui/LookSays';
 import { hasNativeMenu, MenuSheet, NativeMenu } from '../ui/nativeMenu';
-import { Button, SkeletonRows } from '../ui/primitives';
+import { Button, SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
 import { ReadNotice, ReadState, readErrorText, TARGET } from '../ui/readState';
 import { focusRowSoon, registerRowFocus, rowAfter } from '../ui/rowFocus';
 import { useBottomRoom } from '../ui/screenBottom';
@@ -193,13 +193,7 @@ export function NeedsYouScreen() {
         contentContainerStyle={{ paddingBottom: settled ? 18 : 18 + bottomRoom }}
         showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl
-            refreshing={home.isRefetching}
-            onRefresh={() => void home.refetch()}
-            colors={[theme.colors.ink]}
-            tintColor={theme.colors.mut}
-            progressBackgroundColor={theme.colors.sf}
-          />
+          <ThemedRefreshControl refreshing={home.isRefetching} onRefresh={() => void home.refetch()} />
         }
       >
         <View style={{ paddingHorizontal: 16, paddingTop: 10, gap: 16 }}>

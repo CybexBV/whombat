@@ -34,7 +34,7 @@ import {
 } from '@whombat/core';
 import { useCallback } from 'react';
 import { useI18n } from '../i18n';
-import { errorText, outcomeText } from '../screens/feedback';
+import { errorText, outcomeText, showFailure, showHeldBack } from '../screens/feedback';
 import { haptic } from '../ui/haptics';
 import { useBurrowBase } from './BurrowProvider';
 import {
@@ -143,8 +143,9 @@ export function useSettleThread() {
         .then((result) => {
           if (result.status !== 'ok') {
             settlement.refuse(putBack);
+            // Held back (a key, a person's OK): said in an alert, as every change that didn't go through.
             const said = outcomeText(result, locale);
-            if (said) showToast(said.body);
+            if (said) showHeldBack(said);
             return;
           }
           const { thread } = result.data;
@@ -171,8 +172,8 @@ export function useSettleThread() {
         })
         .catch((error: unknown) => {
           settlement.refuse(putBack);
-          // The refusal in the server's words (“Dusty is still working on this.”).
-          showToast(errorText(error, locale));
+          // The refusal in the server's words (“Dusty is still working on this.”), in an alert.
+          showFailure(errorText(error, locale), locale);
         })
         .finally(() => invalidateAfterFetch(qc, endpointQueries(qc, 'chats.threads')));
     },

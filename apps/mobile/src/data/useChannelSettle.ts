@@ -1,12 +1,12 @@
 /**
  * Settling a channel's thread from the phone (Whombat members-channels.md): for everyone, changed at once in the
- * channel's lists (`useSettleChannelThread`) and put back when refused, whose words show as a toast; settling says
+ * channel's lists (`useSettleChannelThread`) and put back when refused, whose words show in an alert; settling says
  * “Thread settled.” with Undo and the success haptic, as in Chat (`useSettleThread`).
  */
 import { useSettleChannelThread } from '@whombat/client/react';
 import { useCallback, useRef } from 'react';
 import { useI18n } from '../i18n';
-import { errorText, outcomeText } from '../screens/feedback';
+import { errorText, outcomeText, showFailure, showHeldBack } from '../screens/feedback';
 import { haptic } from '../ui/haptics';
 import { settleCopy } from './threadSettle';
 import { showToast } from './toast';
@@ -19,10 +19,11 @@ export function useChannelSettle(
 ): (rootId: string, settled: boolean, options?: { undo?: boolean }) => void {
   const { rawLocale: locale } = useI18n();
   const mutation = useSettleChannelThread(slug, {
+    // A refusal is said in an alert: the server's words for an error, why for a change held back.
     onRefused: (result) => {
-      const said =
-        result instanceof Error ? errorText(result, locale) : outcomeText(result as never, locale)?.body;
-      if (said) showToast(said);
+      if (result instanceof Error) return showFailure(errorText(result, locale), locale);
+      const held = outcomeText(result as never, locale);
+      if (held) showHeldBack(held);
     },
   });
   const mutate = useRef(mutation.mutate);

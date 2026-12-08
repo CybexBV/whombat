@@ -452,6 +452,7 @@ function ToggleRow({
         onValueChange={onChange}
         accessibilityLabel={title}
         {...switchColors(theme, value)}
+        style={{ minHeight: 44 }}
       />
     </View>
   );

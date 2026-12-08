@@ -78,7 +78,7 @@ export function phoneJoinDeps(input: {
         letters: letters as never,
         name,
         identity: await device.identity.get(),
-        joiner: { kind: 'phone', device: device.phoneName() },
+        joiner: { kind: 'phone', device: device.phoneName(locale()) },
         onWaiting,
         lang: locale,
         signal,
@@ -93,7 +93,7 @@ export function phoneJoinDeps(input: {
         handle: handle as never,
         invite,
         identity: await device.identity.get(),
-        joiner: { kind: 'phone', device: device.phoneName() },
+        joiner: { kind: 'phone', device: device.phoneName(locale()) },
         lang: locale,
         ...(device.crypto && { crypto: device.crypto }),
       });
@@ -107,7 +107,7 @@ export function phoneJoinDeps(input: {
         whombat: whombat && session ? joinWhombat(whombat, session) : null,
         invite,
         identity: await device.identity.get(),
-        joiner: { kind: 'phone', device: device.phoneName() },
+        joiner: { kind: 'phone', device: device.phoneName(locale()) },
         lang: locale,
         ...(device.crypto && { crypto: device.crypto }),
       });
