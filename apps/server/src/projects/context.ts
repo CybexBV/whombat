@@ -206,6 +206,32 @@ export async function projectOfChatThread(
   return row ?? null;
 }
 
+/**
+ * The project thread a turn's top-level post into its own conversation belongs in, or null. A project's turn that
+ * posts without a thread would put its question where the person's answer can't reach the project, so the post goes
+ * into the project's thread: an open project's, or the one whose closing word a project wake writes.
+ */
+export async function projectThreadForPost(
+  db: Db,
+  dispatch: { trigger: string; burrowId: string; conversationId: string; threadRootId: string | null },
+  conversationId: string,
+): Promise<string | null> {
+  if (!dispatch.threadRootId || conversationId !== dispatch.conversationId) return null;
+  const [row] = await db
+    .select({ id: projects.id })
+    .from(projects)
+    .where(
+      and(
+        eq(projects.burrowId, dispatch.burrowId),
+        eq(projects.conversationId, conversationId),
+        eq(projects.threadRootId, dispatch.threadRootId),
+        dispatch.trigger === 'project' ? undefined : isNull(projects.endedAt),
+      ),
+    )
+    .limit(1);
+  return row ? dispatch.threadRootId : null;
+}
+
 /** The project a turn works for: its thread's, while projects are on. Outsiders' turns never ask. */
 export async function projectOfTurn(
   db: Db,

@@ -92,6 +92,7 @@ import { messageForMember, turnReadsAsMember } from '../members/approval-view';
 import { newsHeadlinesTool } from '../news/tool';
 import { notificationsStatusTool } from '../notifications/tool';
 import { PAGES_TOOL_HANDLERS } from '../pages/tool';
+import { projectThreadForPost } from '../projects/context';
 import { PROJECT_TOOL_HANDLERS } from '../projects/tools';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
@@ -394,12 +395,15 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
     keepInTurn(ctx, input.conversationId);
     // Nor does it write into one: what it posts there could carry what the asker said to people kept apart from them.
     await keepToAsker(ctx, input.conversationId, 'Conversation');
+    // In a project's thread a post goes in that thread, where the person's answer reaches the project.
+    const projectThread = await projectThreadForPost(ctx.services.db, ctx.dispatch, input.conversationId);
     return run(
       ctx,
       sendMessage,
       {
         conversationId: input.conversationId,
         ...postedWords(input),
+        ...(projectThread ? { threadRootId: projectThread } : {}),
         ...(input.attachmentIds?.length ? { attachmentIds: input.attachmentIds } : {}),
         ...(input.asks !== undefined ? { asks: input.asks } : {}),
       },
@@ -449,8 +453,12 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
   post_card: async (ctx, input) => {
     keepInTurn(ctx, input.conversationId, input.threadRootId ?? null);
     await keepToAsker(ctx, input.conversationId, 'Conversation');
+    const projectThread = input.threadRootId
+      ? null
+      : await projectThreadForPost(ctx.services.db, ctx.dispatch, input.conversationId);
+    const thread = projectThread ? { threadRootId: projectThread } : {};
     // Its words lose their end lines like any post's; the card keeps the message from being empty.
-    return run(ctx, postCard, { ...input, ...postedWords(input) }, (r) => ({
+    return run(ctx, postCard, { ...input, ...thread, ...postedWords(input) }, (r) => ({
       messageId: r.messageId,
       ...storedOffer(r),
     }));
