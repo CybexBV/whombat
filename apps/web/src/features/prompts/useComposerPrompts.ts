@@ -1,5 +1,6 @@
 import { defaultSlashCommands } from '@whombat/client';
-import type { Prompt, PromptAi, PromptProject } from '@whombat/core';
+import { usePromptParts } from '@whombat/client/react';
+import type { Prompt, PromptAi, PromptPart, PromptProject } from '@whombat/core';
 import { useCallback, useMemo, useState } from 'react';
 import { PROMPT_WORDS } from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
@@ -41,6 +42,7 @@ export function useComposerPrompts({ burrow, conversationId, rootId, onPosted }:
   const [codeOpen, setCodeOpen] = useState(false);
   const projects = usePromptProjects(burrow, offered && codeOpen);
   const models = usePromptModels(burrow, offered && codeOpen);
+  const parts = usePromptParts(burrow, offered && codeOpen);
   const { run: runSaved } = useUsePrompt(burrow);
   const { run: runCustomPrompt } = useRunCodePrompt(burrow);
   const [notice, setNotice] = useState<string | null>(null);
@@ -68,6 +70,7 @@ export function useComposerPrompts({ burrow, conversationId, rootId, onPosted }:
       ai: PromptAi | null;
       ownIt: boolean;
       merge: boolean;
+      focus: PromptPart[];
     }) => {
       if (!conversationId) return false;
       setNotice(null);
@@ -103,12 +106,13 @@ export function useComposerPrompts({ burrow, conversationId, rootId, onPosted }:
             list: list.prompts,
             projects,
             models,
+            parts,
             onCodeOpen: setCodeOpen,
             use,
             runCustom,
           }
         : null,
-    [offered, commands, list.prompts, projects, models, use, runCustom],
+    [offered, commands, list.prompts, projects, models, parts, use, runCustom],
   );
 
   const clearNotice = useCallback(() => setNotice(null), []);

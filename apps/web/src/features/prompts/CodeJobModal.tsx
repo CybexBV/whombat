@@ -7,20 +7,26 @@ import {
   type PromptSection,
   promptAiProviders,
   promptAnswerReady,
+  promptFocus,
+  promptLookedWord,
+  promptPartsShown,
   promptPreview,
   promptProjectRows,
   promptRanWord,
   promptSections,
   promptSummary,
+  togglePromptPart,
   withAiModel,
   withAiProvider,
 } from '@whombat/client';
+import type { PromptParts } from '@whombat/client/react';
 import {
   PROMPT_ANSWER_MAX,
   PROMPT_TEXT_MAX,
   type Prompt,
   type PromptAi,
   type PromptBadge,
+  type PromptPart,
   type PromptProject,
   promptBadgesShown,
   promptMayMerge,
@@ -60,6 +66,11 @@ export interface CodeJobModalProps {
   projects: PromptProjectsState;
   /** T3 Code models and efforts (`delegations.models`), fetched while the modal is open. */
   models: PromptModelsState;
+  /**
+   * The chosen project's main parts (`prompts.parts`), for the step after the project; absent, or a Whombat from before
+   * them: no such step, and the run is on the whole project.
+   */
+  parts?: PromptParts;
   /** Runs a saved repository prompt on a T3 Code project with optional per-run overrides and the person's answer. */
   onRunSaved: (prompt: Prompt, project: PromptProject, overrides: UsePromptOverrides) => Promise<boolean>;
   /** Runs a one-off custom prompt on a T3 Code project. */
@@ -69,14 +80,17 @@ export interface CodeJobModalProps {
     ai: PromptAi | null;
     ownIt: boolean;
     merge: boolean;
+    /** The parts the run is pointed at; empty: the whole project. */
+    focus: PromptPart[];
   }) => Promise<boolean>;
   now?: Date;
 }
 
 /**
- * The `/code` launcher modal, in three steps. First the prompt: a saved repository prompt from a grouped, searchable
+ * The `/code` launcher modal, in four steps. First the prompt: a saved repository prompt from a grouped, searchable
  * list with a preview beside it (and its question answered, when it asks one), or custom words. Then the T3 Code
- * project. Then T3 Code's own provider, model and effort (never Whombat's chat models) and the improve-nearby and
+ * project. Then the project's main parts the work is about (the whole project unless some are ticked), from T3 Code's
+ * look at it. Then T3 Code's own provider, model and effort (never Whombat's chat models) and the improve-nearby and
  * merge switches.
  */
 /** Each badge's colour class; Swarm keeps the base tone. */
@@ -100,8 +114,8 @@ interface Row {
   prompt: Prompt;
 }
 
-/** The launcher's steps, in order: the prompt, the project, then the AI and options. */
-const STEPS = ['prompt', 'project', 'model'] as const;
+/** The launcher's steps, in order: the prompt, the project, its parts, then the AI and options. */
+const STEPS = ['prompt', 'project', 'parts', 'model'] as const;
 type Step = (typeof STEPS)[number];
 
 const rowKey = (row: Pick<Row, 'section'> & { id: string }) => `${row.section}:${row.id}`;
@@ -111,6 +125,7 @@ function CodeJobForm({
   prompts,
   projects,
   models,
+  parts,
   onRunSaved,
   onRunCustom,
   now,
@@ -132,6 +147,8 @@ function CodeJobForm({
   const [aiDraft, setAiDraft] = useState<DelegationAiDraft>(() => delegationAiDraft(null));
   const [ownIt, setOwnIt] = useState(false);
   const [merge, setMerge] = useState(false);
+  /** The parts ticked per project, by name; none: the whole project. */
+  const [ticked, setTicked] = useState<Record<string, string[]>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -184,6 +201,26 @@ function CodeJobForm({
     [projects.projects, selectedProjectId],
   );
 
+  // The parts follow the chosen project; choosing one asks T3 Code to look at it when the Whombat has no fresh list.
+  const selectParts = parts?.select;
+  useEffect(() => {
+    selectParts?.(selectedProjectId);
+  }, [selectParts, selectedProjectId]);
+  const steps = STEPS.filter((s) => s !== 'parts' || (parts && parts.supported !== false));
+  const after = (from: Step) => steps.find((s) => STEPS.indexOf(s) > STEPS.indexOf(from)) ?? from;
+  const before = (from: Step) => steps.findLast((s) => STEPS.indexOf(s) < STEPS.indexOf(from)) ?? from;
+  const partsShown = steps.includes('parts');
+  // A Whombat from before the parts said so while that step showed: on to the model.
+  useEffect(() => {
+    if (step === 'parts' && !partsShown) setStep('model');
+  }, [step, partsShown]);
+  const shownParts = promptPartsShown(parts?.projectId === selectedProjectId ? parts?.data : null);
+  const partList = shownParts.kind === 'list' ? shownParts.parts : null;
+  const tickedNames = selectedProjectId ? (ticked[selectedProjectId] ?? []) : [];
+  const setTickedNames = (names: string[]) => {
+    if (selectedProjectId) setTicked((was) => ({ ...was, [selectedProjectId]: names }));
+  };
+
   // The first field of each step gets the keyboard.
   useEffect(() => {
     const box = stepRef.current;
@@ -192,6 +229,8 @@ function CodeJobForm({
         box?.querySelector<HTMLElement>('[data-code-project-search], [data-code-project]') ??
         box?.querySelector<HTMLElement>('[data-code-change]')
       )?.focus();
+    } else if (step === 'parts') {
+      box?.querySelector<HTMLElement>('[data-code-part] input')?.focus();
     } else if (step === 'model') {
       box?.querySelector<HTMLElement>('[data-code-provider] input:checked')?.focus();
     } else if (mode === 'custom') customRef.current?.focus();
@@ -298,6 +337,8 @@ function CodeJobForm({
     setError(null);
     const ai = delegationAiChoice(aiDraft, options ?? []);
     const answer = chosenPrompt?.ask ? answerOf(chosenPrompt).trim() : '';
+    // Only a Whombat that answered with the parts gets them: one from before refuses the field.
+    const focus = partsShown ? promptFocus(partList, tickedNames) : [];
     try {
       const ok =
         mode === 'saved' && chosenPrompt
@@ -306,8 +347,9 @@ function CodeJobForm({
               ownIt,
               merge: mayMerge && merge,
               ...(answer ? { answer } : {}),
+              ...(focus.length ? { focus } : {}),
             })
-          : await onRunCustom({ project: selectedProject, text: customText.trim(), ai, ownIt, merge });
+          : await onRunCustom({ project: selectedProject, text: customText.trim(), ai, ownIt, merge, focus });
       if (ok) onOpenChange(false);
       else setError(PROMPT_WORDS.useFailed);
     } catch {
@@ -320,8 +362,8 @@ function CodeJobForm({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (step === 'prompt') choose();
-    else if (step === 'project') {
-      if (canNext) setStep('model');
+    else if (step === 'project' || step === 'parts') {
+      if (canNext) setStep(after(step));
     } else void start();
   };
 
@@ -664,7 +706,7 @@ function CodeJobForm({
                           setSelectedProjectId(row.id);
                           setError(null);
                         }}
-                        onDoubleClick={() => setStep('model')}
+                        onDoubleClick={() => setStep(after('project'))}
                         data-code-project={row.id}
                       >
                         <span className={styles.check} aria-hidden="true">
@@ -679,6 +721,99 @@ function CodeJobForm({
                     );
                   })}
                 </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
+  const projectTitle = selectedProject ? selectedProject.title || selectedProject.id : '';
+  const lookingNote = (
+    <div className={styles.quiet} role="status" data-code-parts-state="looking">
+      <span className={styles.partsLooking}>{interpolate(w.partsLooking, { project: projectTitle })}</span>
+      <span className={styles.hint}>{w.partsLookingHint}</span>
+    </div>
+  );
+  const lookAgainButton = (
+    <Button
+      type="button"
+      variant="link"
+      size="sm"
+      onClick={() => parts?.lookAgain()}
+      data-code-parts-again=""
+    >
+      {w.partsLookAgain}
+    </Button>
+  );
+
+  const partRow = (
+    key: string,
+    on: boolean,
+    title: string,
+    line: string,
+    paths: string | null,
+    flip: () => void,
+  ) => (
+    <label key={key} className={cx(styles.option, on && styles.optionOn)} data-code-part={key}>
+      <input type="checkbox" className={rt.srOnly} checked={on} onChange={flip} />
+      <span className={styles.check} aria-hidden="true">
+        {on ? '✓' : ''}
+      </span>
+      <span className={styles.rowBody}>
+        <span className={styles.optionTitle}>{title}</span>
+        {line && <span className={styles.partAbout}>{line}</span>}
+        {paths && <span className={styles.folder}>{paths}</span>}
+      </span>
+    </label>
+  );
+
+  const stepParts = (
+    <div className={styles.stepBody} ref={stepRef}>
+      {chosenBox}
+      <div className={styles.section}>
+        <SectionLabel as="span" id={`${ids}-parts`}>
+          {w.partsLabel}
+        </SectionLabel>
+        <span className={styles.hint}>{w.partsHint}</span>
+        <div className={styles.box}>
+          {shownParts.kind === 't3' ? (
+            <p className={styles.quiet} role="status" data-code-parts-state={shownParts.t3}>
+              {PROMPT_WORDS.t3[shownParts.t3]}
+            </p>
+          ) : (
+            <>
+              <fieldset className={styles.partsList} aria-labelledby={`${ids}-parts`}>
+                {partRow('whole', tickedNames.length === 0, w.partsWhole, w.partsWholeHint, null, () =>
+                  setTickedNames([]),
+                )}
+                {partList?.map((p) =>
+                  partRow(
+                    p.name,
+                    tickedNames.includes(p.name),
+                    p.name,
+                    p.about,
+                    p.paths.length ? p.paths.join(' · ') : null,
+                    () => setTickedNames(togglePromptPart(tickedNames, p.name)),
+                  ),
+                )}
+              </fieldset>
+              {shownParts.kind === 'list' ? (
+                <div
+                  className={styles.partsFoot}
+                  data-code-parts-state={shownParts.looking ? 'again' : 'found'}
+                >
+                  <span>{shownParts.lookedAt ? promptLookedWord(shownParts.lookedAt, now, locale) : ''}</span>
+                  {shownParts.looking ? <span role="status">{w.partsLookingAgain}</span> : lookAgainButton}
+                </div>
+              ) : shownParts.kind === 'failed' ? (
+                <div className={styles.partsFoot} role="status" data-code-parts-state="failed">
+                  <span>{w.partsFailed}</span>
+                  {lookAgainButton}
+                </div>
+              ) : (
+                lookingNote
               )}
             </>
           )}
@@ -856,14 +991,19 @@ function CodeJobForm({
     </div>
   );
 
-  const stepWords: Record<Step, string> = { prompt: w.stepPrompt, project: w.stepProject, model: w.stepAi };
+  const stepWords: Record<Step, string> = {
+    prompt: w.stepPrompt,
+    project: w.stepProject,
+    parts: w.stepParts,
+    model: w.stepAi,
+  };
 
   return (
     <form className={styles.form} onSubmit={submit} noValidate data-code-job-modal="" data-code-step={step}>
       <div className={styles.head}>
         <ModalTitle className={styles.title}>{w.title}</ModalTitle>
         <ol className={styles.steps}>
-          {STEPS.map((name, n) => (
+          {steps.map((name, n) => (
             <li
               key={name}
               className={cx(styles.stepItem, step === name && styles.stepOn)}
@@ -875,7 +1015,13 @@ function CodeJobForm({
         </ol>
       </div>
 
-      {step === 'prompt' ? stepOne : step === 'project' ? stepProject : stepModel}
+      {step === 'prompt'
+        ? stepOne
+        : step === 'project'
+          ? stepProject
+          : step === 'parts' && partsShown
+            ? stepParts
+            : stepModel}
 
       {error && (
         <p className={styles.error} role="alert">
@@ -902,13 +1048,13 @@ function CodeJobForm({
               {w.choose}
             </Button>
           </div>
-        ) : step === 'project' ? (
+        ) : step === 'project' || step === 'parts' ? (
           <div className={styles.actions}>
             <Button
               type="button"
               variant="secondary"
               size="lg"
-              onClick={() => setStep('prompt')}
+              onClick={() => setStep(before(step))}
               data-code-back=""
             >
               {w.back}
@@ -920,7 +1066,7 @@ function CodeJobForm({
               variant="primary"
               size="lg"
               disabled={!canNext}
-              onClick={() => setStep('model')}
+              onClick={() => setStep(after(step))}
               iconEnd={<Icon icon={ArrowRight} size={15} />}
               data-code-next=""
             >
@@ -934,7 +1080,7 @@ function CodeJobForm({
               variant="secondary"
               size="lg"
               disabled={busy}
-              onClick={() => setStep('project')}
+              onClick={() => setStep(before('model'))}
               data-code-back=""
             >
               {w.back}

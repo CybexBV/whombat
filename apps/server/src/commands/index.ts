@@ -36,6 +36,7 @@ import { THING_WATCH_COMMANDS } from '../incidents/thing-watch';
 import { MAIL_TRIGGER_COMMANDS } from '../mail-triggers/index';
 import { setAgentNotes } from '../memory/notes';
 import { PROMPT_COMMANDS } from '../prompts/commands';
+import { PARTS_COMMANDS } from '../prompts/parts';
 import { authorizeGit } from '../runtime/git';
 import { SETTINGS_COMMANDS } from '../settings/command';
 import { TYPED_SETTING_COMMANDS } from '../settings/typed';
@@ -189,8 +190,9 @@ export const COMMANDS: CommandDef[] = [
   // Shared links (shares/commands.ts, share-links.md): an approval runs `share_create` again by name.
   ...SHARE_COMMANDS,
   ...TEAM_REPORT_COMMANDS,
-  // The person's prompts (prompts/commands.ts, prompts.md).
+  // The person's prompts (prompts/commands.ts, prompts.md), and the parts of a repository `/code` points one at.
   ...PROMPT_COMMANDS,
+  ...PARTS_COMMANDS,
   // Settings → Skills and Hermes's hub (hermes-engine.md HE-41, hermes-skills.md HSK-06).
   recordSkillChange,
   recordSkillInstall,

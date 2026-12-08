@@ -8,12 +8,14 @@ import {
   MessageId,
   newId,
   PROMPT_ANSWER_MAX,
+  PROMPT_PARTS_MAX,
   PROMPT_TEXT_MAX,
   PROMPT_TITLE_MAX,
   PROMPTS_MAX,
   type Prompt,
   PromptAi,
   PromptId,
+  PromptPart,
   promptLastRun,
   promptLine,
   promptMayMerge,
@@ -263,6 +265,9 @@ const LaunchAi = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('unavailable'), ai: PromptAi }),
 ]);
 
+/** The parts of the repository a run is pointed at (`/code`'s step after the project); none: the whole project. */
+const Focus = z.array(PromptPart).max(PROMPT_PARTS_MAX).default([]);
+
 /** Posts the person's Chat line and briefs the agent to start a new T3 Code thread with `task` unchanged. */
 async function dispatchCodePrompt(
   tx: Tx,
@@ -275,6 +280,8 @@ async function dispatchCodePrompt(
     task: string;
     ai: PromptLaunchAi;
     merge: boolean;
+    /** The parts of the repository the run is pointed at, named after the project in Chat's line. */
+    focus: readonly PromptPart[];
   },
 ): Promise<{ messageId: string; rootId: string }> {
   const conversation = await loadConversationRow(tx, input.conversationId);
@@ -291,7 +298,11 @@ async function dispatchCodePrompt(
   // The person's own message, as if they had typed it: the thread, unread state and the agent's turn as for any other.
   const posted = await sendMessage.apply(tx, ctx, {
     conversationId: conversation.id,
-    text: promptLine(input.title, input.project.title),
+    text: promptLine(
+      input.title,
+      input.project.title,
+      input.focus.map((p) => p.name),
+    ),
     ...(input.rootId ? { threadRootId: input.rootId } : {}),
   });
   await briefAgent(ctx, {
@@ -322,6 +333,7 @@ export const usePrompt = defineCommand({
     ownIt: z.boolean().optional(),
     merge: z.boolean().optional(),
     answer: z.string().trim().min(1).max(PROMPT_ANSWER_MAX).optional(),
+    focus: Focus,
   }),
   async apply(tx, ctx, input): Promise<{ messageId: string; rootId: string }> {
     personOnly(ctx.actor.kind);
@@ -340,7 +352,7 @@ export const usePrompt = defineCommand({
       prompt.ask && input.answer ? { question: prompt.ask.question, answer: input.answer } : null;
     // When it last ran here, read before this run is recorded: the thread can start from what changed since.
     const task = promptTask(
-      { text: prompt.text, ownIt, merge, answer },
+      { text: prompt.text, ownIt, merge, answer, focus: input.focus },
       promptLastRun(prompt, input.project.id),
     );
     const used = await dispatchCodePrompt(tx, ctx, {
@@ -351,6 +363,7 @@ export const usePrompt = defineCommand({
       task,
       ai: input.ai,
       merge,
+      focus: input.focus,
     });
     const run = { projectId: input.project.id, title: input.project.title, at: ctx.at };
     const row =
@@ -376,11 +389,15 @@ export const runCodePrompt = defineCommand({
     ownIt: z.boolean().default(false),
     merge: z.boolean().default(false),
     ai: LaunchAi.default({ kind: 'default' }),
+    focus: Focus,
   }),
   async apply(tx, ctx, input): Promise<{ messageId: string; rootId: string }> {
     personOnly(ctx.actor.kind);
     const title = input.title?.trim() || promptTitleFrom(input.text);
-    const task = promptTask({ text: input.text, ownIt: input.ownIt, merge: input.merge }, null);
+    const task = promptTask(
+      { text: input.text, ownIt: input.ownIt, merge: input.merge, focus: input.focus },
+      null,
+    );
     return dispatchCodePrompt(tx, ctx, {
       conversationId: input.conversationId,
       rootId: input.rootId,
@@ -389,6 +406,7 @@ export const runCodePrompt = defineCommand({
       task,
       ai: input.ai,
       merge: input.merge,
+      focus: input.focus,
     });
   },
 });

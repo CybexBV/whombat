@@ -1,11 +1,11 @@
 /**
- * The `/code` launcher sheet on the phone (Whombat docs/decisions/prompts.md), in three views of one sheet:
- * the list (a search, group chips and the prompts by section: Recent, then each group, with Saved or Custom words), a
- * prompt's own view (what it does, the skills its words name, where it ran, its question and its full words; Use on a
- * project), and the run (the chosen prompt, then a T3 Code Project, T3 Code's own Model and effort from
- * `delegations.models`, never Whombat's chat models, and the Options). Custom words go from their field straight to the
- * run. A prompt that asks a question goes on only with an answer, which `prompts.use` takes with it; a big swing has no
- * merge switch.
+ * The `/code` launcher sheet on the phone (Whombat docs/decisions/prompts.md), in views of one sheet: the list (a
+ * search, group chips and the prompts by section: Recent, then each group, with Saved or Custom words), a prompt's own
+ * view (what it does, the skills its words name, where it ran, its question and its full words; Use on a project), the
+ * chosen prompt with a T3 Code Project, the project's main Parts the work is about (from T3 Code's look at it; the whole
+ * project unless some are ticked), and the run (T3 Code's own Model and effort from `delegations.models`, never
+ * Whombat's chat models, and the Options). Custom words go from their field straight to the project. A prompt that asks
+ * a question goes on only with an answer, which `prompts.use` takes with it; a big swing has no merge switch.
  */
 import {
   codePrompts,
@@ -17,12 +17,15 @@ import {
   problemText,
   promptAiProviders,
   promptAnswerReady,
+  promptFocus,
+  promptPartsShown,
   promptPreview,
   promptSummary,
   promptWords,
   withAiModel,
   withAiProvider,
 } from '@whombat/client';
+import { usePromptParts } from '@whombat/client/react';
 import {
   PROMPT_ANSWER_MAX,
   PROMPT_TEXT_MAX,
@@ -55,6 +58,7 @@ import { Sheet, SheetScrollView } from '../ui/sheet';
 import { switchColors } from '../ui/switchColors';
 import { Touchable } from '../ui/Touchable';
 import { EffortPill, FastRow, ModelRows } from './ChatRuntimeSheet';
+import { CodeJobParts } from './CodeJobParts';
 import { showFailure } from './feedback';
 
 export interface CodeJobSheetProps {
@@ -85,8 +89,8 @@ export function CodeJobSheet(props: CodeJobSheetProps) {
   );
 }
 
-/** The prompt (its list, then its own view or Custom words), then the project, then the AI and the options. */
-type Step = 'list' | 'detail' | 'project' | 'ai';
+/** The prompt (its list, then its own view or Custom words), then the project, its parts, then the AI and the options. */
+type Step = 'list' | 'detail' | 'project' | 'parts' | 'ai';
 
 /** The sheet's height, as a share of the window (`maxHeight` above). */
 const SHEET_SHARE = 0.92;
@@ -115,6 +119,8 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
   const [aiDraft, setAiDraft] = useState<DelegationAiDraft>(() => delegationAiDraft(null));
   const [ownIt, setOwnIt] = useState(false);
   const [merge, setMerge] = useState(false);
+  /** The parts ticked per project, by name; none: the whole project. */
+  const [ticked, setTicked] = useState<Record<string, string[]>>({});
   const answerField = useRef<TextInput>(null);
   const chipRow = useRef<ScrollView>(null);
 
@@ -152,6 +158,24 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
     () => allProjects.find((p) => p.id === selectedProjectId) ?? null,
     [allProjects, selectedProjectId],
   );
+
+  // The parts follow the chosen project; choosing one asks T3 Code to look at it when the Whombat has no fresh list.
+  const parts = usePromptParts(slug, visible && view !== 'list');
+  const selectParts = parts.select;
+  useEffect(() => {
+    selectParts(selectedProjectId);
+  }, [selectParts, selectedProjectId]);
+  // A Whombat from before the parts has no such step.
+  const partsOn = parts.supported !== false;
+  useEffect(() => {
+    if (view === 'parts' && !partsOn) setView('ai');
+  }, [view, partsOn]);
+  const shownParts = promptPartsShown(parts.projectId === selectedProjectId ? parts.data : null);
+  const partList = shownParts.kind === 'list' ? shownParts.parts : null;
+  const tickedNames = selectedProjectId ? (ticked[selectedProjectId] ?? []) : [];
+  const setTickedNames = (names: string[]) => {
+    if (selectedProjectId) setTicked((was) => ({ ...was, [selectedProjectId]: names }));
+  };
 
   const options = modelsQuery.data?.options ?? null;
   const savedAi = opened ? promptAiShown(opened.ai, options) : null;
@@ -211,6 +235,8 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
   const start = () => {
     if (!canStart || !selectedProject) return;
     const ai = delegationAiChoice(aiDraft, options ?? []);
+    // Only a Whombat that answered with the parts gets them: one from before refuses the field.
+    const focus = partsOn ? promptFocus(partList, tickedNames) : [];
     const where = {
       conversationId,
       ...(threadRootId ? { rootId: threadRootId } : {}),
@@ -218,6 +244,7 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
       ai,
       ownIt,
       merge: mayMerge && merge,
+      ...(focus.length ? { focus } : {}),
     };
     const after = {
       onSuccess: (r: { status: string; data?: UsePromptResponse }) => {
@@ -734,22 +761,60 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
             label={w.code.next}
             size="lg"
             disabled={!selectedProject}
-            onPress={() => selectedProject && setView('ai')}
+            onPress={() => selectedProject && setView(partsOn ? 'parts' : 'ai')}
           />
         </Footer>
       </Frame>
     );
+
+  /* The project's parts ---------------------------------------------------------------------------------------------- */
+  if (view === 'parts') {
+    const projectTitle = selectedProject?.title || selectedProject?.id || w.code.stepProject;
+    return (
+      <Frame key="parts" height={height}>
+        <BackRow
+          label={projectTitle}
+          hint={w.code.back}
+          close={w.code.close}
+          onClose={onClose}
+          onPress={() => setView('project')}
+        />
+        <SheetScrollView contentContainerStyle={{ paddingBottom: 12 }}>
+          <SectionLabel text={w.code.partsLabel} />
+          <Text
+            size={13}
+            lh={1.4}
+            color={theme.colors.mut}
+            style={{ paddingHorizontal: 18, paddingBottom: 10 }}
+          >
+            {w.code.partsHint}
+          </Text>
+          <CodeJobParts
+            shown={shownParts}
+            ticked={tickedNames}
+            onTicked={setTickedNames}
+            projectTitle={projectTitle}
+            onLookAgain={parts.lookAgain}
+            now={clock()}
+          />
+        </SheetScrollView>
+        <Footer>
+          <Button label={w.code.next} size="lg" disabled={!selectedProject} onPress={() => setView('ai')} />
+        </Footer>
+      </Frame>
+    );
+  }
 
   /* The AI and the options ---------------------------------------------------------------------------------------- */
   const ais = options ? promptAiProviders(options, aiDraft) : null;
   return (
     <Frame key="ai" height={height}>
       <BackRow
-        label={selectedProject?.title ?? w.code.stepProject}
+        label={partsOn ? w.code.stepParts : (selectedProject?.title ?? w.code.stepProject)}
         hint={w.code.back}
         close={w.code.close}
         onClose={onClose}
-        onPress={() => setView('project')}
+        onPress={() => setView(partsOn ? 'parts' : 'project')}
       />
       <SheetScrollView keyboardDismissMode="on-drag" contentContainerStyle={{ paddingBottom: 12 }}>
         {/* T3 Code's own providers, models and efforts */}

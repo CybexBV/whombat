@@ -22,6 +22,7 @@ import {
   starterPromptOf,
   type UsePromptBody,
 } from '@whombat/core';
+import { promptPartsFixture } from '@whombat/fixtures';
 
 /** What T3 Code has open on Mara's computer. */
 export const PROMPT_PROJECTS: PromptProject[] = [
@@ -143,6 +144,14 @@ export function createPromptFixtures(options: PromptFixtureOptions): PromptFixtu
             projects: t3 === 'ready' ? PROMPT_PROJECTS : null,
             t3,
           } satisfies PromptProjectsResponse);
+        // Every demo project's parts were looked at two days ago; a look asked for again answers the same list.
+        case 'prompts.parts':
+        case 'prompts.lookAtParts':
+          return json(
+            t3 === 'ready'
+              ? promptPartsFixture(now())
+              : { parts: null, lookedAt: null, looking: false, failed: false, t3 },
+          );
         case 'prompts.create': {
           const b = body(init);
           const prompt: Prompt = {

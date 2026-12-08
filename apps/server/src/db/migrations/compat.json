@@ -747,6 +747,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Mail runs name their email (docs/decisions/freshworks.md FW-23): nullable mail_trigger_items.web_url, the link the provider gave the email (Outlook's). The release before it reads and writes past it; an email it mirrors has no link, and a run of it names the email by id alone. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0123_prompt_parts": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "The parts of a repository for /code (docs/decisions/prompts.md): table prompt_parts, the main parts T3 Code's last look found per project and a look under way. The release before it never reads or writes the table, and /code runs on the whole project as it always did. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

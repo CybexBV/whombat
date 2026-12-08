@@ -645,6 +645,51 @@
   white-space: nowrap;
 }
 
+.partsList {
+  display: flex;
+  max-height: 340px;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 5px;
+  border: 0;
+  overflow-y: auto;
+}
+
+.partsList .option {
+  position: relative;
+  align-items: flex-start;
+  cursor: pointer;
+}
+
+.partsList .option:focus-within {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
+.partAbout {
+  color: var(--ink2);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.partsFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--line);
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+.partsLooking {
+  display: block;
+  color: var(--ink2);
+}
+
 .ran {
   flex: none;
   color: var(--mut);

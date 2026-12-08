@@ -23,6 +23,7 @@ export * from './notifications.js';
 export * from './onboarding.js';
 export * from './pictures.js';
 export * from './principals.js';
+export * from './promptParts.js';
 export * from './search.js';
 export * from './seed.js';
 export * from './servicePages.js';

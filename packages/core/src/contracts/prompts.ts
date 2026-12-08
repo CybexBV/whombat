@@ -5,15 +5,18 @@
  * Whombat without them answers `unknown_op`, and the apps then show no prompts.
  */
 import { z } from 'zod';
+import { Timestamp } from '../domain/common.js';
 import {
   PROMPT_ANSWER_MAX,
   PROMPT_ASK_MAX,
   PROMPT_DESCRIPTION_MAX,
+  PROMPT_PARTS_MAX,
   PROMPT_TEXT_MAX,
   PROMPT_TITLE_MAX,
   Prompt,
   PromptAi,
   PromptId,
+  PromptPart,
 } from '../domain/prompts.js';
 import { ConversationId, MessageId } from '../ids.js';
 import { BurrowParam, endpoint } from './endpoint.js';
@@ -66,6 +69,34 @@ export const PromptProjectsResponse = z.object({
 export type PromptProjectsResponse = z.infer<typeof PromptProjectsResponse>;
 
 /**
+ * The main parts of a project's repository, for `/code`'s step after the project: the list the last look found (null:
+ * none yet), when that was, whether a look is under way now, and whether the last one ended without a list. `t3` says
+ * when T3 Code isn't there to look.
+ */
+export const PromptPartsResponse = z.object({
+  parts: z.array(PromptPart).max(PROMPT_PARTS_MAX).nullable(),
+  lookedAt: Timestamp.nullable(),
+  looking: z.boolean(),
+  failed: z.boolean(),
+  t3: z.enum(['ready', 'not_connected', 'unreachable']),
+});
+export type PromptPartsResponse = z.infer<typeof PromptPartsResponse>;
+
+const ProjectIdField = z.string().min(1).max(200);
+
+export const PromptPartsQuery = z.strictObject({ projectId: ProjectIdField });
+
+/**
+ * Have T3 Code look at a project's repository for its main parts: only when none are known, the list is old or a look
+ * failed a while ago, or with `again` (the person's “Look again”). A look under way is never started twice.
+ */
+export const LookAtPartsBody = z.strictObject({ projectId: ProjectIdField, again: z.boolean().optional() });
+export type LookAtPartsBody = z.infer<typeof LookAtPartsBody>;
+
+/** The parts a run is pointed at, from the project's list; absent or empty: the whole project. */
+const Focus = z.array(PromptPart).max(PROMPT_PARTS_MAX);
+
+/**
  * Use a prompt on a project: in `conversationId` (the person's Chat), as a new thread or, with `rootId`, as a reply in
  * that thread. Optional `ai`, `ownIt` and `merge` override the saved prompt's own settings for this run only (`ai: null`
  * uses T3 Code's default). A prompt with a question (`Prompt.ask`) needs `answer`, which goes to the thread under it.
@@ -78,6 +109,8 @@ export const UsePromptBody = z.strictObject({
   ownIt: z.boolean().optional(),
   merge: z.boolean().optional(),
   answer: z.string().trim().min(1).max(PROMPT_ANSWER_MAX).optional(),
+  /** Sent only to a Whombat that answered `prompts.parts`: an older one refuses the field. */
+  focus: Focus.optional(),
 });
 export type UsePromptBody = z.infer<typeof UsePromptBody>;
 
@@ -94,6 +127,8 @@ export const RunCodePromptBody = z.strictObject({
   ownIt: z.boolean().optional(),
   merge: z.boolean().optional(),
   ai: PromptAi.nullable().optional(),
+  /** Sent only to a Whombat that answered `prompts.parts`: an older one refuses the field. */
+  focus: Focus.optional(),
 });
 export type RunCodePromptBody = z.infer<typeof RunCodePromptBody>;
 
@@ -157,6 +192,26 @@ export const promptEndpoints = {
     summary: 'The projects of T3 Code a prompt can run on, by title.',
     params: B,
     response: PromptProjectsResponse,
+  }),
+  parts: endpoint({
+    id: 'prompts.parts',
+    method: 'GET',
+    path: '/burrows/:burrow/prompts/parts',
+    summary:
+      'The main parts of a T3 Code project’s repository that the last look found, and whether a look is under way.',
+    params: B,
+    query: PromptPartsQuery,
+    response: PromptPartsResponse,
+  }),
+  lookAtParts: endpoint({
+    id: 'prompts.lookAtParts',
+    method: 'POST',
+    path: '/burrows/:burrow/prompts/parts',
+    summary:
+      'Have T3 Code look at a project’s repository for its main parts, when none are known or the list is old, or `again`. Answers what is known now; read `prompts.parts` until the look is done.',
+    params: B,
+    body: LookAtPartsBody,
+    response: PromptPartsResponse,
   }),
   use: endpoint({
     id: 'prompts.use',

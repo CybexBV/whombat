@@ -16,6 +16,10 @@ and feedback from the person’s websites.
 - A running T3 Code job appears as one live card in the thread, showing what it and its helpers are doing, files edited
   so far, queued follow-ups, live activity, plan go-ahead buttons, questions, model switching and Stop; permission
   requests stay in T3 Code.
+- `/code` in Chat starts a job from a prompt in four steps: the prompt, the project, which parts of the project it is
+  about, then the AI. The parts come from a quick read-only look T3 Code takes at the project when it is chosen (a
+  short thread on a small model, tidied away after); the list is kept a week, and Look again looks now. Ticking parts
+  adds a note to the job to work there; none ticked is the whole project. The job's line in Chat names the parts.
 - Software development (Settings) decides, per kind of work (Design, Contract (API), Backend, Frontend, Optimisation,
   Bug fix, Look and research), who builds, who reviews (reviewers only read), whether reviewers must agree, and a
   fallback. Its standing rules: start from the latest code, full access, and each repository’s usual finish line.

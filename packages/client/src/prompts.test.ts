@@ -4,6 +4,8 @@ import {
   codePrompts,
   defaultSlashCommands,
   promptAiProviders,
+  promptFocus,
+  promptPartsShown,
   promptPreview,
   promptProjectRows,
   promptRanWord,
@@ -11,6 +13,7 @@ import {
   promptsFor,
   settingsPrompts,
   slashCommandsFor,
+  togglePromptPart,
   withAiProvider,
 } from './prompts';
 
@@ -141,5 +144,34 @@ describe('the launcher’s provider step', () => {
       effort: null,
     });
     expect(withAiProvider(options, xhigh, null)).toEqual(none);
+  });
+});
+
+describe('a project’s parts in /code', () => {
+  const parts = [
+    { name: 'Server', about: 'The API.', paths: ['apps/server'] },
+    { name: 'Web app', about: 'The screens.', paths: ['apps/web'] },
+    { name: 'Contracts', about: 'Shared shapes.', paths: ['packages/core'] },
+  ];
+  const heard = { parts: null, lookedAt: null, looking: false, failed: false, t3: 'ready' as const };
+
+  it('shows the list while a look runs again, else the look, a failed look or T3 Code’s absence', () => {
+    expect(promptPartsShown(null)).toEqual({ kind: 'waiting' });
+    expect(promptPartsShown({ ...heard, looking: true })).toEqual({ kind: 'looking' });
+    expect(promptPartsShown({ ...heard, failed: true })).toEqual({ kind: 'failed' });
+    expect(promptPartsShown({ ...heard, t3: 'not_connected' })).toEqual({ kind: 't3', t3: 'not_connected' });
+    expect(
+      promptPartsShown({ ...heard, parts, looking: true, lookedAt: '2026-12-01T09:00:00.000Z' }),
+    ).toMatchObject({ kind: 'list', looking: true, lookedAt: '2026-12-01T09:00:00.000Z' });
+  });
+
+  it('sends the ticked parts in the list’s order, and nothing for the whole project', () => {
+    const ticked = togglePromptPart(togglePromptPart([], 'Contracts'), 'Server');
+    expect(promptFocus(parts, ticked).map((p) => p.name)).toEqual(['Server', 'Contracts']);
+    expect(promptFocus(parts, togglePromptPart(ticked, 'Server')).map((p) => p.name)).toEqual(['Contracts']);
+    expect(promptFocus(parts, [])).toEqual([]);
+    // A part the list no longer has is left out.
+    expect(promptFocus(parts.slice(0, 1), ticked).map((p) => p.name)).toEqual(['Server']);
+    expect(promptFocus(null, ticked)).toEqual([]);
   });
 });

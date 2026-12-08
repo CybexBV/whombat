@@ -64,6 +64,25 @@ export const PromptRun = z.object({
 });
 export type PromptRun = z.infer<typeof PromptRun>;
 
+/** How many main parts a project's look finds at most, and how many of them one run can be pointed at. */
+export const PROMPT_PARTS_MAX = 12;
+export const PROMPT_PART_NAME_MAX = 40;
+export const PROMPT_PART_ABOUT_MAX = 160;
+/** The folders (or files) one part names, and each one's length. */
+export const PROMPT_PART_PATHS_MAX = 6;
+export const PROMPT_PART_PATH_MAX = 200;
+
+/**
+ * A main part of a project's repository, as a quick look at it found: what people call it, one line on what it does and
+ * the folders it lives in, relative to the repository's root. `/code` lets the person point a prompt at some of them.
+ */
+export const PromptPart = z.object({
+  name: z.string().trim().min(1).max(PROMPT_PART_NAME_MAX),
+  about: z.string().trim().max(PROMPT_PART_ABOUT_MAX),
+  paths: z.array(z.string().trim().min(1).max(PROMPT_PART_PATH_MAX)).max(PROMPT_PART_PATHS_MAX),
+});
+export type PromptPart = z.infer<typeof PromptPart>;
+
 export const Prompt = z.object({
   id: PromptId,
   title: z.string().min(1).max(PROMPT_TITLE_MAX),
@@ -111,6 +130,25 @@ export type Prompt = z.infer<typeof Prompt>;
  */
 export const PROMPT_OWN_IT_LINE =
   'This codebase is yours: what it’s for and how it’s built are your call, and you’ll keep building on it.';
+
+/**
+ * What follows the parts a run is pointed at. A bug's cause often sits in another part, so the thread may follow it
+ * there; otherwise it starts and stays in the chosen parts.
+ */
+export const PROMPT_FOCUS_LINE =
+  'Start there and keep the work there. Read other parts only where the work leads you, and change them only when the fix belongs there.';
+
+/** The parts a run is pointed at, as the thread is given them: one line each, with its folders and what it does. */
+export function promptFocusLines(parts: readonly PromptPart[]): string {
+  const lines = parts.map((p) => {
+    const where = p.paths.length ? ` (${p.paths.join(', ')})` : '';
+    const about = p.about.trim() ? `: ${p.about.trim()}` : '';
+    return `- ${p.name.trim()}${where}${about}`;
+  });
+  const head =
+    parts.length === 1 ? 'Work on this part of the repository:' : 'Work on these parts of the repository:';
+  return [head, ...lines, PROMPT_FOCUS_LINE].join('\n');
+}
 
 /** What marks a thread's words as asking for Whombat's merge: the server looks for it in the launch and the brief. */
 export const PROMPT_MERGE_MARK = 'Whombat merges this work';
@@ -304,25 +342,43 @@ export interface PromptAnswer {
 
 /**
  * What the T3 Code thread is given: the prompt's words as they are, the person's answer under the prompt's question,
- * then the ownership line and the merge lines when they are on, then when it last ran on this project, so a thread
- * can start from what changed since.
+ * the parts of the repository the person pointed it at, then the ownership line and the merge lines when they are on,
+ * then when it last ran on this project, so a thread can start from what changed since.
  */
 export function promptTask(
-  prompt: Pick<Prompt, 'text' | 'ownIt'> & { merge?: boolean; answer?: PromptAnswer | null },
+  prompt: Pick<Prompt, 'text' | 'ownIt'> & {
+    merge?: boolean;
+    answer?: PromptAnswer | null;
+    focus?: readonly PromptPart[] | null;
+  },
   lastRunAt: string | null | undefined = null,
 ): string {
   const parts = [prompt.text.trim()];
   if (prompt.answer) parts.push(`${prompt.answer.question.trim()}\n${prompt.answer.answer.trim()}`);
+  if (prompt.focus?.length) parts.push(promptFocusLines(prompt.focus));
   if (prompt.ownIt) parts.push(PROMPT_OWN_IT_LINE);
   if (prompt.merge) parts.push(PROMPT_MERGE_LINES);
   if (lastRunAt) parts.push(`(This prompt last ran on this repository on ${day(lastRunAt)}.)`);
   return parts.join('\n\n');
 }
 
-/** The line Chat shows for a prompt sent to a project: “Find what’s broken · Fusebox”. */
-export function promptLine(title: string, projectTitle: string | null | undefined): string {
+/** How many part names Chat's line shows before it counts the rest (“Server, Web app, Contracts +2”). */
+const LINE_PARTS = 3;
+
+/**
+ * The line Chat shows for a prompt sent to a project: “Find what’s broken · Fusebox”, with the parts it was pointed at
+ * after it (“Hunt for bugs · Whombat · Server, Contracts”).
+ */
+export function promptLine(
+  title: string,
+  projectTitle: string | null | undefined,
+  partNames: readonly string[] = [],
+): string {
   const project = projectTitle?.trim();
-  return project ? `${title.trim()} · ${project}` : title.trim();
+  const names = partNames.map((n) => n.trim()).filter(Boolean);
+  const more = names.length > LINE_PARTS ? ` +${names.length - LINE_PARTS}` : '';
+  const shown = names.length ? `${names.slice(0, LINE_PARTS).join(', ')}${more}` : '';
+  return [title.trim(), project, shown].filter(Boolean).join(' · ');
 }
 
 /** When a prompt last ran on a project; null when it never did. */

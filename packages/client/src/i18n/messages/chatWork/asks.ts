@@ -129,6 +129,18 @@ export const ASKS_AREA_WORDS = treeCatalogs(
           'Big swings never merge by themselves. The thread leaves its work on a branch for you to look at.',
         useOnProject: 'Use on a project',
         all: 'All',
+        stepParts: 'Parts',
+        partsLabel: 'Which parts?',
+        partsHint:
+          'Point the work at the parts it’s about. Leave it on the whole project when you’re not sure.',
+        partsWhole: 'Whole project',
+        partsWholeHint: 'It can work anywhere in the repository.',
+        partsLooking: 'Looking at {project} for its main parts…',
+        partsLookingHint:
+          'The first look takes a minute or two. You can go on with the whole project meanwhile.',
+        partsLookingAgain: 'Looking again…',
+        partsFailed: 'Couldn’t find its main parts.',
+        partsLookAgain: 'Look again',
         groups: {
           recent: 'Recent',
           clean: 'Clean up',
@@ -143,6 +155,10 @@ export const ASKS_AREA_WORDS = treeCatalogs(
       ranYesterday: 'Ran yesterday',
       ranDaysAgo: 'Ran {days} days ago',
       ranOn: 'Ran on {date}',
+      lookedToday: 'Looked today',
+      lookedYesterday: 'Looked yesterday',
+      lookedDaysAgo: 'Looked {days} days ago',
+      lookedOn: 'Looked on {date}',
       months: {
         m1: 'Jan',
         m2: 'Feb',
@@ -358,6 +374,18 @@ export const ASKS_AREA_WORDS = treeCatalogs(
           'Grote sprongen voegen nooit zelf samen. De thread laat het werk op een branch staan, zodat jij ernaar kunt kijken.',
         useOnProject: 'Gebruik op een project',
         all: 'Alles',
+        stepParts: 'Onderdelen',
+        partsLabel: 'Welke onderdelen?',
+        partsHint:
+          'Richt het werk op de onderdelen waar het om gaat. Laat het op het hele project staan als je het niet zeker weet.',
+        partsWhole: 'Hele project',
+        partsWholeHint: 'Het mag overal in de repository werken.',
+        partsLooking: 'De belangrijkste onderdelen van {project} zoeken…',
+        partsLookingHint:
+          'De eerste keer duurt dat een minuut of twee. Je kunt intussen verder met het hele project.',
+        partsLookingAgain: 'Opnieuw aan het kijken…',
+        partsFailed: 'De belangrijkste onderdelen zijn niet gevonden.',
+        partsLookAgain: 'Opnieuw kijken',
         groups: {
           recent: 'Laatst gebruikt',
           clean: 'Opruimen',
@@ -372,6 +400,10 @@ export const ASKS_AREA_WORDS = treeCatalogs(
       ranYesterday: 'Gisteren gedraaid',
       ranDaysAgo: '{days} dagen geleden gedraaid',
       ranOn: 'Gedraaid op {date}',
+      lookedToday: 'Vandaag bekeken',
+      lookedYesterday: 'Gisteren bekeken',
+      lookedDaysAgo: '{days} dagen geleden bekeken',
+      lookedOn: 'Bekeken op {date}',
       months: {
         m1: 'jan',
         m2: 'feb',

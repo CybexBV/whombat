@@ -2,11 +2,17 @@
  * REST and session ops for the person's prompts (`api.prompts.*`, docs/decisions/prompts.md). Writes go through the
  * commit pipeline; T3 Code is asked outside any transaction (its projects, and what it runs for a prompt's AI).
  */
-import { api, type PromptAi, type PromptProjectsResponse, type UsePromptResponse } from '@whombat/core';
+import {
+  api,
+  type PromptAi,
+  type PromptPartsResponse,
+  type PromptProjectsResponse,
+  type UsePromptResponse,
+} from '@whombat/core';
 import { chosenAi } from '../council/members';
 import { councilConnection } from '../council/run';
 import { t3Providers } from '../council/setups';
-import { forbidden } from '../lib/errors';
+import { forbidden, notFound } from '../lib/errors';
 import { commitAs } from '../routes/burrows';
 import { type RouteDef, route } from '../routes/define';
 import type { Services } from '../services';
@@ -21,6 +27,7 @@ import {
   savePrompt,
   usePrompt,
 } from './commands';
+import { claimPartsLook, lookAtParts, partsRow, partsView } from './parts';
 
 const personOnly = (kind: string) => {
   if (kind !== 'person') throw forbidden('Only you keep your prompts.');
@@ -92,6 +99,46 @@ export const promptRoutes: RouteDef[] = [
     personOnly(access.principal.kind);
     return promptProjects(services, access.burrow.id);
   }),
+  route(api.prompts.parts, async ({ services, access, query }) => {
+    personOnly(access.principal.kind);
+    const connection = await councilConnection(services.db, access.burrow.id);
+    const row = await partsRow(services.db, access.burrow.id, query.projectId);
+    return partsView(row, services.clock(), connection ? 'ready' : 'not_connected');
+  }),
+  route(api.prompts.lookAtParts, async (ctx): Promise<PromptPartsResponse> => {
+    personOnly(ctx.access.principal.kind);
+    const { services } = ctx;
+    const burrowId = ctx.access.burrow.id;
+    const connection = await councilConnection(services.db, burrowId);
+    if (!connection)
+      return partsView(
+        await partsRow(services.db, burrowId, ctx.body.projectId),
+        services.clock(),
+        'not_connected',
+      );
+    let project: { id: string; title: string } | undefined;
+    try {
+      const found = (await knownProjects(services, connection)).find((p) => p.id === ctx.body.projectId);
+      project = found && { id: found.id, title: found.title };
+    } catch {
+      const row = await partsRow(services.db, burrowId, ctx.body.projectId);
+      return partsView(row, services.clock(), 'unreachable');
+    }
+    if (!project) throw notFound('Project');
+    const claimed = await commitAs(ctx, claimPartsLook, ctx.body);
+    const since = claimed.since;
+    // The look takes a minute or two: the apps read `prompts.parts` until it is done.
+    if (since)
+      void lookAtParts(services, connection, {
+        burrowId,
+        personId: ctx.access.principal.id,
+        project,
+        since,
+      }).catch((err: unknown) =>
+        services.log.warn({ err: String(err) }, 'prompts: recording a look at a project’s parts failed'),
+      );
+    return claimed.view;
+  }),
   route(api.prompts.use, async (ctx) => {
     personOnly(ctx.access.principal.kind);
     const prompt = (await listPrompts(ctx.services.db, ctx.access.burrow.id)).find(
@@ -109,6 +156,7 @@ export const promptRoutes: RouteDef[] = [
       ...(ctx.body.ownIt !== undefined ? { ownIt: ctx.body.ownIt } : {}),
       ...(ctx.body.merge !== undefined ? { merge: ctx.body.merge } : {}),
       ...(ctx.body.answer ? { answer: ctx.body.answer } : {}),
+      ...(ctx.body.focus ? { focus: ctx.body.focus } : {}),
     });
     return used as UsePromptResponse;
   }),
@@ -124,6 +172,7 @@ export const promptRoutes: RouteDef[] = [
       ownIt: ctx.body.ownIt ?? false,
       merge: ctx.body.merge ?? false,
       ai,
+      ...(ctx.body.focus ? { focus: ctx.body.focus } : {}),
     });
     return used as UsePromptResponse;
   }),

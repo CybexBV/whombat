@@ -8,6 +8,7 @@ import {
   api,
   buildPath,
   newId,
+  PROMPT_FOCUS_LINE,
   PROMPT_MERGE_MARK,
   PROMPT_OWN_IT_LINE,
   STARTER_PROMPTS,
@@ -24,6 +25,7 @@ import { useTestServer } from '../test/harness';
 import { sessionFor } from '../test/tokens';
 import { PROMPT_WORDS_BEGIN, PROMPT_WORDS_END } from './brief';
 import { createPrompt } from './commands';
+import { claimPartsLook, PARTS_FRESH_MS, partsLooked } from './parts';
 
 const t = useTestServer({ seed: true });
 let cookie = '';
@@ -36,11 +38,12 @@ async function call(
   op: keyof typeof api.prompts,
   params: Record<string, string> = {},
   payload?: Json,
+  query = '',
 ): Promise<{ status: number; body: Json }> {
   const ep = api.prompts[op];
   const res = await t.api.inject({
     method: ep.method,
-    url: `${ep.base}${buildPath(ep.path, { burrow: 'burrow-hq', ...params })}`,
+    url: `${ep.base}${buildPath(ep.path, { burrow: 'burrow-hq', ...params })}${query}`,
     headers: { cookie },
     ...(payload ? { payload } : {}),
   });
@@ -337,6 +340,69 @@ describe('the person’s prompts', () => {
       expect(brief).toContain(`${question}\nDrop the outbox worker.`);
       expect(brief).not.toContain(PROMPT_MERGE_MARK);
       await db().update(dispatches).set({ state: 'done' });
+    });
+
+    it('points a run at the parts the person chose, in Chat’s line and in the thread’s words', async () => {
+      const focus = [
+        { name: 'Billing', about: 'Plans and invoices.', paths: ['src/billing'] },
+        { name: 'API', about: '', paths: ['src/api'] },
+      ];
+      const res = await call(
+        'use',
+        { promptId: 'starter-audit' },
+        { conversationId: IDS.dmDusty, project: PROJECT, focus },
+      );
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+      const [m] = await db().select().from(messages).where(eq(messages.id, res.body.messageId));
+      expect(m?.text).toBe(`${audit?.title} · Fusebox · Billing, API`);
+      const brief = (await agentBriefOf(db(), t.burrowId, res.body.messageId, IDS.dusty)) ?? '';
+      const words = brief.split(`${PROMPT_WORDS_BEGIN}\n`)[1]?.split(`\n${PROMPT_WORDS_END}`)[0] ?? '';
+      expect(words.startsWith(audit?.text ?? '-')).toBe(true);
+      expect(words).toContain('src/billing');
+      expect(words).toContain(PROMPT_FOCUS_LINE);
+      await db().update(dispatches).set({ state: 'done' });
+    });
+
+    it('keeps a project’s parts: one look at a time, a fresh list kept, and only the look that started ends it', async () => {
+      const projectId = 'proj-parts';
+      const parts = [{ name: 'Server', about: 'The API.', paths: ['apps/server'] }];
+      const look = async (again = false, now?: Date) => {
+        const res = await t.commit(IDS.mara, claimPartsLook, { projectId, again }, now ? { now } : {});
+        if (res.status !== 'ok') throw new Error(res.status);
+        return res.result.since;
+      };
+      const read = async () => (await call('parts', {}, undefined, `?projectId=${projectId}`)).body;
+
+      expect(await read()).toEqual({
+        parts: null,
+        lookedAt: null,
+        looking: false,
+        failed: false,
+        t3: 'ready',
+      });
+      const first = await look();
+      expect(first).not.toBeNull();
+      expect(await look(true)).toBeNull();
+      expect(await read()).toMatchObject({ looking: true });
+
+      // A look that isn't the one under way changes nothing.
+      await t.commit(IDS.mara, partsLooked, { projectId, since: new Date(0).toISOString(), parts });
+      expect(await read()).toMatchObject({ parts: null, looking: true });
+      await t.commit(IDS.mara, partsLooked, { projectId, since: first as string, parts });
+      expect(await read()).toMatchObject({ parts, looking: false, failed: false });
+
+      // A fresh list isn't looked at again unless asked; a week-old one is.
+      expect(await look()).toBeNull();
+      const again = await look(true);
+      expect(again).not.toBeNull();
+      await t.commit(IDS.mara, partsLooked, { projectId, since: again as string, parts: null });
+      expect(await read()).toMatchObject({ parts, failed: true });
+      expect(await look(false, new Date(Date.now() + PARTS_FRESH_MS + 60_000))).not.toBeNull();
+
+      // Only the person asks for a look.
+      await expect(t.commit(IDS.dusty, claimPartsLook, { projectId: 'proj-other' })).rejects.toMatchObject({
+        code: 'forbidden',
+      });
     });
 
     it('refuses a prompt that isn’t for a repository, and another person’s room', async () => {
