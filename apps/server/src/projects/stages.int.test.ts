@@ -10,7 +10,7 @@ import { Readable } from 'node:stream';
 import { api, buildPath, type ProjectStage, type SoftwareKindSetup } from '@whombat/core';
 import { and, eq, isNull } from 'drizzle-orm';
 import { PNG } from 'pngjs';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createPlan, startPlanStep, updatePlanStep } from '../commands/plans';
 import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub';
 import { sweepCouncils } from '../council/run';
@@ -747,8 +747,9 @@ describe('the checks', () => {
     expect(m).toMatchObject({
       state: 'running',
       fails: { backend: 1 },
-      handoffs: { fixWhy: 'stopped', fixDetail: 'public-ci', backendReviewed: b1 },
+      handoffs: { fixWhy: 'stopped', backendReviewed: b1 },
     });
+    expect(m.handoffs.fixDetail).toContain('public-ci');
     await projectsPass(t.services);
     expect(sends(lead).at(-1)).toContain('gh run rerun');
   });
@@ -765,10 +766,13 @@ describe('the checks', () => {
       conclusion: 'startup_failure' as 'cancelled',
       url: jobPage(9300, 9301),
     });
+    t3.finish(await thread(projectId, 'review'), 'Fine.\n[whombat: review passed]');
     fake().failNextRerun = new Error('refused');
     await projectsPass(t.services);
     const { m } = await milestone(projectId);
     expect(m).toMatchObject({ fails: { backend: 1 }, handoffs: { fixWhy: 'stopped' } });
+    expect(m.handoffs.fixDetail).toContain('wouldn’t let Whombat');
+    expect(m.handoffs.fixDetail).toContain('workflow');
   });
 
   it('keeps a passed review when a check fails: the same commit handed on again goes straight to the checks', async () => {
@@ -800,6 +804,222 @@ describe('the checks', () => {
     ({ m } = await milestone(projectId));
     expect(await reviews()).toBe(before);
     expect(m).toMatchObject({ state: 'gate', handoffs: { backendChecked: b1 } });
+  });
+
+  it('reads a half-hour pass again before the stage moves on: a check that started since must pass', async () => {
+    fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['ci/required'] });
+    try {
+      const { projectId } = await aProject({ stages: ['backend'] });
+      await projectsPass(t.services);
+      const b1 = await push();
+      await hand(projectId, 'backend', b1);
+      await fake().simulateCheckRun({ repo: REPO, sha: b1, name: 'unit', conclusion: 'success' });
+      // Half an hour on, the required check never started: the checks pass for now, while the review still runs.
+      await handedAgo(projectId, 31);
+      await projectsPass(t.services);
+      let { m } = await milestone(projectId);
+      expect(m.handoffs).toMatchObject({ backendChecked: b1, backendProvisional: b1 });
+      await fake().simulateCheckRun({ repo: REPO, sha: b1, name: 'e2e', status: 'in_progress' });
+      t3.finish(await thread(projectId, 'review'), 'Fine.\n[whombat: review passed]');
+      await projectsPass(t.services);
+      ({ m } = await milestone(projectId));
+      expect(m).toMatchObject({ state: 'running', handoffs: { backendReviewed: b1 } });
+      expect(m.handoffs.backendDone ?? null).toBeNull();
+      expect(m.handoffs.activity).toContain('e2e');
+      await fake().simulateCheckRun({ repo: REPO, sha: b1, name: 'e2e', conclusion: 'failure' });
+      await projectsPass(t.services);
+      ({ m } = await milestone(projectId));
+      expect(m).toMatchObject({
+        state: 'running',
+        fails: { backend: 1 },
+        handoffs: { fixWhy: 'ci', fixDetail: 'e2e', backendReviewed: b1 },
+      });
+    } finally {
+      fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: [] });
+    }
+  });
+
+  it('reads a half-hour pass again before the order to land, and sends a late red check back to the builder', async () => {
+    fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['ci/required'] });
+    try {
+      const { projectId } = await aProject({ stages: ['backend'] });
+      await projectsPass(t.services);
+      const lead = await thread(projectId, 'lead');
+      const b1 = await push();
+      await hand(projectId, 'backend', b1);
+      await reviewed(projectId, b1);
+      await handedAgo(projectId, 31);
+      await projectsPass(t.services);
+      let { m } = await milestone(projectId);
+      expect(m).toMatchObject({ state: 'gate', handoffs: { ready: b1, backendProvisional: b1 } });
+      await fake().simulateCheckRun({ repo: REPO, sha: b1, name: 'e2e', conclusion: 'failure' });
+      await projectsPass(t.services);
+      ({ m } = await milestone(projectId));
+      expect(m).toMatchObject({
+        state: 'running',
+        approvedCommit: null,
+        fails: { backend: 1 },
+        handoffs: { ready: null, fixWhy: 'ci', backendReviewed: b1 },
+      });
+      expect(sends(lead).some((x) => x.includes('Land exactly'))).toBe(false);
+    } finally {
+      fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: [] });
+    }
+  });
+
+  it('never takes a pull request GitHub didn’t answer for, or hasn’t judged yet, as one that can merge', async () => {
+    fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['public-ci'] });
+    const real = fake().getPullRequest.bind(fake());
+    try {
+      const { projectId } = await aProject({ stages: ['backend'] });
+      await projectsPass(t.services);
+      const branch = `unjudged-${Math.random()}`;
+      const [head] = await fake().listCommits(REPO, { limit: 1 });
+      const b1 = await fake().simulateCommitOn({ repo: REPO, branch, parent: head?.sha, files: ['a.ts'] });
+      await fake().createPullRequest({ repo: REPO, head: branch, base: 'main', title: 'A', body: 'Draft' });
+      await hand(projectId, 'backend', b1);
+      await reviewed(projectId, b1);
+      await handedAgo(projectId, 31);
+      const failedRead = vi
+        .spyOn(fake(), 'openPullRequests')
+        .mockRejectedValueOnce(new Error('GitHub is down'));
+      await projectsPass(t.services);
+      failedRead.mockRestore();
+      let { m } = await milestone(projectId);
+      expect(m.handoffs.backendChecked ?? null).toBeNull();
+      const unjudged = vi
+        .spyOn(fake(), 'getPullRequest')
+        .mockImplementation(async (repo, n) => ({ ...(await real(repo, n)), mergeableState: 'unknown' }));
+      await projectsPass(t.services);
+      unjudged.mockRestore();
+      ({ m } = await milestone(projectId));
+      expect(m.handoffs.backendChecked ?? null).toBeNull();
+      expect(m.handoffs.activity).toContain('can merge');
+      expect(m.fails).toEqual({});
+      // GitHub says it can merge: the half hour lets it go on.
+      await projectsPass(t.services);
+      ({ m } = await milestone(projectId));
+      expect(m).toMatchObject({ state: 'gate', handoffs: { backendChecked: b1, backendProvisional: b1 } });
+    } finally {
+      vi.restoreAllMocks();
+      fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: [] });
+    }
+  });
+
+  it('waits for the next pass when no checks started and GitHub didn’t answer for the branch rules', async () => {
+    try {
+      const { projectId } = await aProject({ stages: ['backend'] });
+      await projectsPass(t.services);
+      const b1 = await push();
+      await hand(projectId, 'backend', b1);
+      t3.finish(await thread(projectId, 'review'), 'Fine.\n[whombat: review passed]');
+      await projectsPass(t.services);
+      await handedAgo(projectId, 31);
+      const rules = vi
+        .spyOn(fake(), 'requiredStatusChecks')
+        .mockRejectedValueOnce(new Error('GitHub is down'));
+      await projectsPass(t.services);
+      rules.mockRestore();
+      let { m } = await milestone(projectId);
+      expect(m.fails).toEqual({});
+      expect(m.handoffs.backendChecked ?? null).toBeNull();
+      // Answered, the repository requires none: nothing to wait for.
+      await projectsPass(t.services);
+      ({ m } = await milestone(projectId));
+      expect(m).toMatchObject({ state: 'gate', handoffs: { backendChecked: b1 } });
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('runs a check GitHub stopped again as soon as it ended, while other checks still run', async () => {
+    const { projectId } = await aProject({ stages: ['backend'] });
+    await projectsPass(t.services);
+    const b1 = await push();
+    await hand(projectId, 'backend', b1);
+    await fake().simulateCheckRun({
+      repo: REPO,
+      sha: b1,
+      name: 'public-ci',
+      conclusion: 'cancelled',
+      url: jobPage(9400, 9401),
+    });
+    await fake().simulateCheckRun({
+      repo: REPO,
+      sha: b1,
+      name: 'e2e',
+      status: 'in_progress',
+      url: jobPage(9500, 9501),
+    });
+    const asked = fake().reruns.length;
+    await projectsPass(t.services);
+    const { m } = await milestone(projectId);
+    expect(m.fails).toEqual({});
+    expect(fake().reruns.slice(asked)).toEqual([{ repo: REPO, runId: 9400 }]);
+  });
+
+  it('runs a stopped check once more for the same commit handed on again, rather than failing it at once', async () => {
+    const { projectId } = await aProject({ stages: ['backend'] });
+    await projectsPass(t.services);
+    const lead = await thread(projectId, 'lead');
+    const b1 = await push();
+    await hand(projectId, 'backend', b1);
+    await fake().simulateCheckRun({
+      repo: REPO,
+      sha: b1,
+      name: 'public-ci',
+      conclusion: 'timed_out',
+      url: jobPage(9600, 9601),
+    });
+    t3.finish(await thread(projectId, 'review'), 'Fine.\n[whombat: review passed]');
+    await projectsPass(t.services);
+    const again = await runOf(b1, 'public-ci');
+    await fake().simulateCheckRun({
+      repo: REPO,
+      sha: b1,
+      name: 'public-ci',
+      conclusion: 'cancelled',
+      url: again?.url,
+    });
+    await projectsPass(t.services);
+    let { m } = await milestone(projectId);
+    expect(m).toMatchObject({ fails: { backend: 1 }, handoffs: { fixWhy: 'stopped' } });
+    await projectsPass(t.services);
+    // The builder hands on the same commit without running the check itself: Whombat runs it once more.
+    const asked = fake().reruns.length;
+    t3.runAgain(lead);
+    await hand(projectId, 'backend', b1);
+    ({ m } = await milestone(projectId));
+    expect(m.fails).toEqual({ backend: 1 });
+    expect(fake().reruns.slice(asked)).toEqual([{ repo: REPO, runId: 9600 }]);
+  });
+
+  it('keeps a running review when a check Whombat can’t run again stopped, and fails the stage after its verdict', async () => {
+    const { projectId } = await aProject({ stages: ['backend'] });
+    await projectsPass(t.services);
+    const lead = await thread(projectId, 'lead');
+    const b1 = await push();
+    await hand(projectId, 'backend', b1);
+    // Not a GitHub Actions check: Whombat can't run it again.
+    await fake().simulateCheckRun({
+      repo: REPO,
+      sha: b1,
+      name: 'buildkite',
+      conclusion: 'cancelled',
+      url: 'https://buildkite.example.com/builds/1',
+    });
+    await projectsPass(t.services);
+    let { m } = await milestone(projectId);
+    expect(m.fails).toEqual({});
+    t3.finish(await thread(projectId, 'review'), 'Fine.\n[whombat: review passed]');
+    await projectsPass(t.services);
+    ({ m } = await milestone(projectId));
+    expect(m).toMatchObject({ fails: { backend: 1 }, handoffs: { fixWhy: 'stopped', backendReviewed: b1 } });
+    await projectsPass(t.services);
+    const told = sends(lead).at(-1) ?? '';
+    expect(told).toContain('buildkite');
+    expect(told).toContain('Actions');
+    expect(told).toContain('straight to the checks');
   });
 
   it('keeps a commit the lead named by its short id as GitHub has it', async () => {

@@ -141,7 +141,8 @@ const FAILED: Record<string, string> = {
   target: 'the check didn’t reach its target; the builder is working on it',
   no_number: 'the check printed no number; the builder is fixing it',
   no_check: 'the named check never ran; the builder is fixing it',
-  stopped: 'GitHub cancelled or timed out a check twice; the builder runs it again',
+  stopped:
+    'a check didn’t finish on GitHub’s side (cancelled, timed out or couldn’t start); the builder runs it again or fixes what stops it',
   unknown: 'GitHub didn’t have the commit; the builder is pushing it',
   base: 'the commit didn’t build on the stage before it; the builder is redoing it on top',
   order: 'the builder reported a stage out of turn; it is back on the right one',

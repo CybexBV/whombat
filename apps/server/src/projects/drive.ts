@@ -60,7 +60,7 @@ import {
 } from './record';
 import { roadmapApproved, workGoesOn } from './roadmap';
 import { PROJECT_SHOTS_MAX } from './shots';
-import { driveStage, noteWaiting, previousDone, stageWork } from './stages';
+import { checksHoldForLanding, driveStage, noteWaiting, previousDone, stageWork } from './stages';
 import { stepNumber } from './tell';
 import { picturePath } from './upload';
 import { isLaunchCapped, STALL_MS, wakeFor } from './wake';
@@ -605,7 +605,8 @@ async function driveOne(services: Services, start: ProjectRow): Promise<void> {
       else if (
         m.state === 'gate' &&
         typeof m.handoffs.ready === 'string' &&
-        !(await councilsPending(services.db, m))
+        !(await councilsPending(services.db, m)) &&
+        (await checksHoldForLanding(services, project, m))
       )
         await runGate(services, connection, project, m);
       else if (m.state === 'landing') await followLanding(services, connection, project, m);
