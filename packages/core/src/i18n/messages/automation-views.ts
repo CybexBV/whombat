@@ -73,6 +73,10 @@ export const AUTOMATION_VIEWS = splitPairs({
     'Zegt wat het is, hoe belangrijk het is en hoe groot een oplossing zou zijn',
   ],
   'plan.fact.verdict': ['Says whether it’s ready', 'Zegt of het klaar is'],
+  'plan.fact.quiet': [
+    'Quiet: only shows up when it has something to say',
+    'Stil: verschijnt alleen als er iets te melden is',
+  ],
   'plan.does.post': ['Posts a message', 'Plaatst een bericht'],
   'plan.does.postIn': ['Posts a message in {room}', 'Plaatst een bericht in {room}'],
   'plan.does.wait': ['Waits {span}', 'Wacht {span}'],
@@ -111,6 +115,10 @@ export const AUTOMATION_VIEWS = splitPairs({
   'plan.thread.eachRun': [
     'A thread in {room} each time it runs',
     'Elke keer dat het draait een thread in {room}',
+  ],
+  'plan.thread.quiet': [
+    'In {room} only when {agent} has something to say: every run is on this automation’s page',
+    'Alleen in {room} als {agent} iets te melden heeft: elke run staat op de pagina van deze automatisering',
   ],
   'plan.thread.none': [
     'Nothing in Chat: each run is on this automation’s page',

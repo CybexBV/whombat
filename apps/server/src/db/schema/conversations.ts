@@ -205,6 +205,11 @@ export const messages = pgTable(
     /** The person opened the thread again by hand: the automatic round leaves it alone until a new message. */
     keptOpenAt: ts('kept_open_at'),
     /**
+     * A quiet automation step's request (docs/decisions/quiet-runs.md): no news. Never unread, and a thread made only of
+     * such requests is in no list of Chat; what the agent says there is.
+     */
+    quiet: boolean('quiet').notNull().default(false),
+    /**
      * The council's or checklist's card that was on this message and moved to the thread's end (`Message.movedCard`,
      * docs/decisions/card-moves.md CM-07): the message keeps only the agent's words. Null otherwise.
      */

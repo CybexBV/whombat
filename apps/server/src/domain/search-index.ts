@@ -131,7 +131,10 @@ const unsearchable = (row: {
   provenance: MessageProvenance | null;
   outsidersRun: boolean;
   finance: boolean;
+  quiet: boolean;
 }) =>
+  // A quiet automation request is Whombat's own line to its agent, never news (docs/decisions/quiet-runs.md).
+  row.quiet ||
   row.outsidersRun ||
   row.finance ||
   (UNSEARCHABLE_PROVENANCE as readonly (MessageProvenance | null)[]).includes(row.provenance);
@@ -154,6 +157,7 @@ const indexedParts = {
   outsidersRun: messages.outsidersRun,
   finance: messages.finance,
   provenance: messages.provenance,
+  quiet: messages.quiet,
 };
 type IndexedParts = Pick<typeof messages.$inferSelect, keyof typeof indexedParts>;
 
@@ -343,6 +347,7 @@ async function cardMessageText(db: Db, messageId: string | null): Promise<string
       provenance: messages.provenance,
       outsidersRun: messages.outsidersRun,
       finance: messages.finance,
+      quiet: messages.quiet,
     })
     .from(messages)
     .where(eq(messages.id, messageId));

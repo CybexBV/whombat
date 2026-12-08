@@ -270,7 +270,8 @@ async function recountThread(tx: Tx, rootId: string) {
   const replies = await tx
     .select({ authorId: messages.authorId, createdAt: messages.createdAt })
     .from(messages)
-    .where(eq(messages.threadRootId, rootId))
+    // A quiet automation request is no reply anyone sees (docs/decisions/quiet-runs.md).
+    .where(and(eq(messages.threadRootId, rootId), eq(messages.quiet, false)))
     .orderBy(messages.createdAt, messages.ord);
   const participants: string[] = [];
   for (const r of replies) {
@@ -357,10 +358,10 @@ export const deleteMessage = defineCommand({
       throw conflict('This message holds work in progress, so it stays.');
 
     const moderation = row.authorId !== ctx.actor.id;
-    const replies =
-      isRoot && row.replyCount > 0
-        ? await tx.select().from(messages).where(eq(messages.threadRootId, row.id)).for('update')
-        : [];
+    // Every reply, also a quiet automation request the count leaves out (its turn may still work on it).
+    const replies = isRoot
+      ? await tx.select().from(messages).where(eq(messages.threadRootId, row.id)).for('update')
+      : [];
     if (replies.length) await assertThreadRemovable(ctx, row, replies);
     const where = conversationLabel(conversation);
     const removed: string[] = [];
@@ -423,6 +424,39 @@ export const deleteMessage = defineCommand({
     return { messageId: row.id, message: null, eventId: event.id as string | null };
   },
 });
+
+/**
+ * Removes one message nothing replies to (a thread's lone first message, or a reply) the way `delete_message` does:
+ * its files, reactions, search document and inbox rows go with it, its thread's counts follow, and clients hear
+ * `message.deleted`. In the caller's commit, after the signed event that records it (`eventId`); the caller checked
+ * that no reply hangs from it.
+ */
+export async function removeLoneMessage(
+  ctx: ApplyContext,
+  row: MessageRow,
+  eventId: string | null,
+): Promise<void> {
+  const tx = ctx.tx;
+  const filesChanged = await dropFiles(ctx, [row.id]);
+  await removeRow(ctx, row);
+  // A quiet automation request never counted in its thread (docs/decisions/quiet-runs.md): the thread stays as it is.
+  const root = row.threadRootId && !row.quiet ? await recountThread(tx, row.threadRootId) : null;
+  await dropMessageNotifications(tx, [row.id]);
+  ctx.publish(
+    topics.conversation(row.conversationId),
+    { type: 'message.deleted', conversationId: row.conversationId, messageId: row.id },
+    { eventId },
+  );
+  if (root) await publishMessage(ctx, root, eventId);
+  if (filesChanged) await publishFilesChanged(ctx, row.conversationId, { eventId });
+  const services = ctx.services;
+  if (root) ctx.after(async () => indexMessage(services.db, root.id));
+  ctx.background(
+    'unread badges',
+    () => publishUnread(services, row.burrowId, row.conversationId, null),
+    unreadKey(row.conversationId),
+  );
+}
 
 /* Clear ----------------------------------------------------------------------------------------- */
 

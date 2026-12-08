@@ -53,11 +53,11 @@ async function unreadThreadRows(
   // Replies through `messages_thread_idx`, one range per open thread; the first message from its own row.
   return db.execute<UnreadThreadRow>(sql`
     select r.conversation_id, r.id as root_id, (x.replies + case
-             when r.deleted_at is null and r.author_id <> ${viewerId}
+             when r.deleted_at is null and not r.quiet and r.author_id <> ${viewerId}
               and r.ord > coalesce(tr.last_read_ord, -1)
               and r.ord > coalesce(rs.last_read_ord, -1) then 1 else 0 end)::int as unread,
            (x.mentions + case
-             when r.deleted_at is null and r.author_id <> ${viewerId} and ${viewerId} = any(r.mentions)
+             when r.deleted_at is null and not r.quiet and r.author_id <> ${viewerId} and ${viewerId} = any(r.mentions)
               and r.ord > coalesce(tr.last_read_ord, -1)
               and r.ord > coalesce(rs.last_read_ord, -1) then 1 else 0 end)::int as mentions
       from conversations c
@@ -70,12 +70,13 @@ async function unreadThreadRows(
           from messages m
          where m.thread_root_id = r.id
            and m.deleted_at is null
+           and not m.quiet
            and m.author_id <> ${viewerId}
            and m.ord > coalesce(tr.last_read_ord, -1)) x
      where c.id = any(${idList([...new Set(conversationIds)])})
        and ${threadedRoomSql}
        ${roots}
-       and (x.replies > 0 or (r.deleted_at is null and r.author_id <> ${viewerId}
+       and (x.replies > 0 or (r.deleted_at is null and not r.quiet and r.author_id <> ${viewerId}
             and r.ord > coalesce(tr.last_read_ord, -1) and r.ord > coalesce(rs.last_read_ord, -1)))
      order by coalesce(r.last_reply_at, r.created_at) desc, r.id desc
      ${limit}`);
@@ -179,7 +180,8 @@ export async function readThreadsToEnd(
 
 /**
  * Marks a thread unread for the viewer (`chats.markUnread`, chat-inbox.md CIB-06): their marker moves back to just
- * before the newest message someone else wrote in it, so that message is new again. The one way a marker moves back.
+ * before the newest message someone else wrote in it, so that message is new again (a quiet automation request, which
+ * nobody sees, isn't one). The one way a marker moves back.
  * Nothing from someone else in it: nothing changes.
  */
 export async function moveThreadReadMarkBack(
@@ -194,6 +196,7 @@ export async function moveThreadReadMarkBack(
       from messages m
      where (m.id = ${rootId} or m.thread_root_id = ${rootId})
        and m.deleted_at is null
+       and not m.quiet
        and m.author_id <> ${principalId}
      order by m.ord desc
      limit 1

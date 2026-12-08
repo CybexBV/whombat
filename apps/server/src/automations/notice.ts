@@ -3,8 +3,11 @@
  * the thread it started from, with a link to the run. Posted by the automation's principal in the transition's own
  * commit, so once per such change and never without it.
  */
+
+import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import { webOrigin } from '../commands/burrows';
 import type { ApplyContext } from '../commit/types';
+import { automationRunSteps, automationRuns } from '../db/schema/index';
 import { postMessage } from '../domain/messages';
 import { loadConversationRow } from '../read/conversations';
 import { shortName } from '../read/principals';
@@ -22,6 +25,33 @@ function clipWords(text: string, max: number): string {
 /** Where people read about a run: its page in the web app. */
 export function automationRunUrl(ctx: Pick<ApplyContext, 'services' | 'burrow'>, number: number): string {
   return `${webOrigin(ctx.services)}/${ctx.burrow.slug}/automation-runs/${number}`;
+}
+
+/**
+ * Whether a quiet step of the run asked its agent: its request may be gone from Chat since (`removeQuietRequest`), with
+ * the run's thread, so the run had one all the same.
+ */
+async function askedQuietly(tx: ApplyContext['tx'], runId: string): Promise<boolean> {
+  const [run] = await tx
+    .select({ definition: automationRuns.definition })
+    .from(automationRuns)
+    .where(eq(automationRuns.id, runId));
+  const quiet = (run?.definition.steps ?? []).flatMap((s, idx) =>
+    s.kind === 'dispatch_agent' && s.quiet ? [idx] : [],
+  );
+  if (!quiet.length) return false;
+  const [asked] = await tx
+    .select({ idx: automationRunSteps.idx })
+    .from(automationRunSteps)
+    .where(
+      and(
+        eq(automationRunSteps.runId, runId),
+        inArray(automationRunSteps.idx, quiet),
+        isNotNull(automationRunSteps.promptMessageId),
+      ),
+    )
+    .limit(1);
+  return !!asked;
 }
 
 /**
@@ -45,7 +75,8 @@ export async function postRunNotice(
   status: 'failed' | 'cancelled' | 'needs_review',
   error: string | null,
 ): Promise<string | null> {
-  if (!run.threadRootId && !run.trigger.messageId) return null;
+  // A run whose quiet step asked had a thread, though its request may be gone: what went wrong starts one (quiet-runs.md).
+  if (!run.threadRootId && !run.trigger.messageId && !(await askedQuietly(ctx.tx, run.id))) return null;
   const who = await publisherCheck(ctx.tx, run.burrowId, run.publishedById);
   if (!who.ok) return null;
   const conversation = await loadConversationRow(ctx.tx, run.conversationId);

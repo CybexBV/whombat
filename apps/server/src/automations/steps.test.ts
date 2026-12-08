@@ -334,3 +334,21 @@ describe('an assessment used again (RN-S2)', () => {
     expect(agoWords(5 * 3_600_000 + 1)).toBe('5 hours ago');
   });
 });
+
+describe('a quiet step’s instructions', () => {
+  const def = (quiet: boolean) =>
+    AutomationDefinition.parse({
+      version: 1,
+      conversationId: 'cnv_web',
+      triggers: [{ kind: 'manual' }],
+      steps: [
+        { id: 'ask', kind: 'dispatch_agent', prompt: 'Look for new tickets.', ...(quiet ? { quiet } : {}) },
+      ],
+    });
+
+  it('tell its agent that NO_REPLY keeps the run out of Chat; other steps’ don’t', () => {
+    expect(stepInstructions(def(true), 0, {})).toContain('Look for new tickets.');
+    expect(stepInstructions(def(true), 0, {})).toContain('NO_REPLY');
+    expect(stepInstructions(def(false), 0, {})).toBe('Look for new tickets.');
+  });
+});

@@ -1,0 +1,1 @@
+ALTER TABLE "messages" ADD COLUMN "quiet" boolean DEFAULT false NOT NULL;

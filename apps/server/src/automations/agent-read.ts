@@ -46,6 +46,7 @@ import {
   FIND_MY_AUTOMATIONS_LATER,
   HELPDESK_AUTOMATIONS_LATER,
   MAIL_AUTOMATIONS_LATER,
+  QUIET_AUTOMATIONS_LATER,
   THING_AUTOMATIONS_LATER,
 } from './release-gate';
 import { loadAutomationRow, toAutomation } from './store';
@@ -226,7 +227,7 @@ async function upsServersOf(ctx: ToolContext): Promise<AgentUpsServer[]> {
  * The guide while automations the release before them can't run wait for the next update (release-gate.ts): what the
  * person is told when they ask for one, before the rest. draft_automation refuses them with the same line.
  */
-const LATER_GUIDE = `Not on this Whombat yet: ${MAIL_AUTOMATIONS_LATER} ${ACTION_AUTOMATIONS_LATER} ${THING_AUTOMATIONS_LATER} ${DIRECT_AUTOMATIONS_LATER} ${HELPDESK_AUTOMATIONS_LATER} Draft none of these until then; when the person asks for one, tell them that line.
+const LATER_GUIDE = `Not on this Whombat yet: ${MAIL_AUTOMATIONS_LATER} ${ACTION_AUTOMATIONS_LATER} ${THING_AUTOMATIONS_LATER} ${DIRECT_AUTOMATIONS_LATER} ${HELPDESK_AUTOMATIONS_LATER} ${QUIET_AUTOMATIONS_LATER} Draft none of these until then; when the person asks for one, tell them that line.
 
 ${AUTOMATION_AUTHORING_GUIDE}`;
 
@@ -294,6 +295,7 @@ async function guideNow(ctx: ToolContext): Promise<string> {
     ...((await gate.thingsReady()) ? [] : [THING_AUTOMATIONS_LATER]),
     ...((await gate.directReady()) ? [] : [DIRECT_AUTOMATIONS_LATER]),
     ...((await gate.helpdeskReady()) ? [] : [HELPDESK_AUTOMATIONS_LATER]),
+    ...((await gate.quietReady()) ? [] : [QUIET_AUTOMATIONS_LATER]),
   ];
   return later.length ? laterGuide(later) : AUTOMATION_AUTHORING_GUIDE;
 }

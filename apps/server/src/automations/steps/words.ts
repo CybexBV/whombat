@@ -186,5 +186,17 @@ export function stepInstructions(
   // What a stranger wrote is cut to fit, never the step's own words.
   const prompt = renderTemplateWithin(template, scope, STEP_INSTRUCTIONS_MAX);
   const owned = ownPullRequestStep(def, idx);
-  return owned ? `${prompt}\n\n${ownPullRequestLine(owned.reviewed)}` : prompt;
+  const lines = [
+    prompt,
+    ...(owned ? [ownPullRequestLine(owned.reviewed)] : []),
+    ...(step.quiet ? [QUIET_LINE] : []),
+  ];
+  return lines.join('\n\n');
 }
+
+/**
+ * What a quiet step's agent hears last: saying nothing keeps the run out of the person's Chat
+ * (docs/decisions/quiet-runs.md).
+ */
+export const QUIET_LINE =
+  'This step is quiet: when you found nothing the person needs to hear about, end your turn with only NO_REPLY and this run leaves nothing in their Chat. Post only what they should know.';

@@ -11,6 +11,7 @@ import { noticeUnlandedFix } from '../../trackers/unlanded';
 import { cancelOpenSteps, cancelRunDispatches } from '../commands';
 import { postRunNotice } from '../notice';
 import { type AutomationRunRow, loadStepRows, publishAutomation } from '../store';
+import { removeQuietRequestsAtEnd } from './quiet';
 
 export async function lockRun(tx: Tx, input: { runId: string; fence: number; owner: string }) {
   const [run] = await tx
@@ -82,6 +83,8 @@ export async function stopRun(
     revokeTrackerAccessAfter(ctx, run);
     // A feature request it still waited on no longer waits (report-trackers.md TA-44).
     await stopRunRequests(ctx, run.id);
+    // Quiet requests kept for the files a later step might use go now that the run is done with them.
+    if (status === 'succeeded') await removeQuietRequestsAtEnd(ctx, run);
   }
   const [automation] = await ctx.tx.select().from(automations).where(eq(automations.id, run.automationId));
   const name = automation?.name ?? 'an automation';

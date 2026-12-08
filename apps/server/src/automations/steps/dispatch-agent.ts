@@ -53,6 +53,7 @@ import {
 } from '../workspace';
 import { CONTINUE_STEP, requestStepApproval } from './approval';
 import { triggerFileCopies } from './post-message';
+import { removeQuietRequest } from './quiet';
 import { block, updateStep } from './state';
 import { placeFor } from './thread';
 import type { StepExecution } from './types';
@@ -92,7 +93,7 @@ export async function executeDispatchAgent({
   step,
 }: StepExecution<'dispatch_agent'>): Promise<void> {
   const tx = ctx.tx;
-  const place = await placeFor(ctx, run, step);
+  let place = await placeFor(ctx, run, step);
   // The agent runs every step for the automation's person (one-agent.md OA-15).
   const agent = await automationAgent(tx, run.burrowId);
   if (!agent) return block(ctx, run, idx, 'That agent can’t be asked by an automation.');
@@ -220,6 +221,12 @@ export async function executeDispatchAgent({
       return;
     }
   }
+  // A quiet step tried again: an earlier attempt's request with nothing after it goes now that this attempt asks, so no
+  // empty thread stays behind and this request starts its own, settled. An attempt that can't start keeps it, for the
+  // notice to go under (quiet-runs.md).
+  const tried = step.quiet ? steps.find((s) => s.idx === idx) : undefined;
+  if (tried?.promptMessageId && (await removeQuietRequest(ctx, run, tried, { retry: true })))
+    place = await placeFor(ctx, run, step);
   // The run's first agent prompt carries the files of what started the run (OA-S101; the email's, for a mail run), once,
   // whatever step came before it (a posted message may have started the thread). Their ids are kept on the step: only
   // those files may be uploaded by what the run proposes. A later turn, or this step tried again, gets none.
@@ -234,6 +241,9 @@ export async function executeDispatchAgent({
     mentions: [agent.id],
     dispatch: false,
     outsidersRun: outsidersRun(run.trigger),
+    // A quiet step's request tells nobody and is no news in Chat: only what the agent posts is, and its answer opens
+    // the thread (docs/decisions/quiet-runs.md).
+    ...(step.quiet ? { notify: false, quiet: true } : {}),
     ...(files.length ? { attachmentIds: files.map((f) => f.id) } : {}),
   });
   if (files.length) await linkAttachments(tx, ctx, posted.id, files);

@@ -80,6 +80,13 @@ export interface PostMessageArgs {
    */
   notify?: boolean;
   /**
+   * The message is no news (`messages.quiet`): a quiet automation step's request, which only matters once its agent
+   * answers (docs/decisions/quiet-runs.md). Never unread, not sent to the apps, and a thread made only of such
+   * messages is in no list. In a thread it changes nothing (place, count, preview, settled); a thread it starts starts
+   * settled, so a later message opens it as any settled one.
+   */
+  quiet?: boolean;
+  /**
    * Notify the people it mentions (default true). A handoff's lane root doesn't: its person owner gets one needs-you
    * row with the brief instead (docs/decisions/archive/delegation.md DG-03).
    */
@@ -251,6 +258,8 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
       ? { subjectKind: args.subject.kind, subjectId: args.subject.id, subjectName: args.subject.name }
       : {}),
     ...(ran ? { ranOn: ran } : {}),
+    ...(args.quiet ? { quiet: true } : {}),
+    ...(args.quiet && !rootId ? { settledAt: createdAt, settledHow: 'quiet' as const } : {}),
     ...(actor.kind === 'agent' && scope?.agentId === actor.id && scope.dispatchId
       ? { dispatchId: scope.dispatchId }
       : {}),
@@ -259,7 +268,7 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
   // A settled thread this message is posted in opens again (docs/decisions/chat-settle.md): new words mean it isn't
   // finished, whoever wrote them. Its “kept open” mark goes too, so it may settle by itself again later.
   let reopened = false;
-  if (rootId) {
+  if (rootId && !args.quiet) {
     // Nothing in this commit changed the root since it was read above, under the burrow lock.
     const root = rootRow ?? (await loadMessageRow(tx, rootId));
     if (!root) throw conflict('Thread root disappeared.');
@@ -274,13 +283,16 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
         ...(root.settledAt || root.keptOpenAt ? { settledAt: null, settledHow: null, keptOpenAt: null } : {}),
       })
       .where(eq(messages.id, rootId));
-  } else {
-    await tx
-      .update(conversations)
-      .set({
-        lastMessageAt: sql`greatest(coalesce(${conversations.lastMessageAt}, ${createdAt.toISOString()}::timestamptz), ${createdAt.toISOString()}::timestamptz)`,
-      })
-      .where(eq(conversations.id, conv.id));
+  } else if (!rootId) {
+    // No news moves nothing in its room (nor, above, in its thread: its place, count, preview, settled): it starts no
+    // thread anyone sees until the agent says something there.
+    if (!args.quiet)
+      await tx
+        .update(conversations)
+        .set({
+          lastMessageAt: sql`greatest(coalesce(${conversations.lastMessageAt}, ${createdAt.toISOString()}::timestamptz), ${createdAt.toISOString()}::timestamptz)`,
+        })
+        .where(eq(conversations.id, conv.id));
     await recordNewChatThreadEngine(ctx, conv, id);
   }
 
@@ -300,7 +312,8 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
     .from(messages)
     .where(rootId ? sql`${messages.id} in (${id}, ${rootId})` : eq(messages.id, id));
   const loaded = await loadMessages(tx, rows, null);
-  for (const m of loaded) {
+  // No news isn't sent to the apps either: they see the thread when the agent says something there.
+  for (const m of args.quiet ? [] : loaded) {
     ctx.publish(
       topics.conversation(conv.id),
       {
@@ -489,6 +502,8 @@ async function channelWakes(
         or(eq(messages.id, message.rootId), eq(messages.threadRootId, message.rootId)),
         ne(messages.id, message.id),
         isNull(messages.deletedAt),
+        // A quiet automation request nobody sees doesn't come between the agent's message and the reply to it.
+        eq(messages.quiet, false),
       ),
     )
     .orderBy(desc(messages.ord))

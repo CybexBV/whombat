@@ -11,7 +11,7 @@ import {
   type ThreadView,
   topics,
 } from '@whombat/core';
-import { and, asc, desc, eq, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, lt, or, type SQL, sql } from 'drizzle-orm';
 import type { AccountRow } from '../auth/service';
 import type { BurrowRow } from '../commit/types';
 import type { Db, Tx } from '../db/client';
@@ -229,9 +229,10 @@ export async function messagePage(
   db: Db,
   viewerId: string,
   conversationId: string,
-  options: { before?: string; limit: number; clearedAt?: Date | null },
+  options: { before?: string; limit: number; clearedAt?: Date | null; hideQuiet?: boolean },
 ): Promise<MessagePage> {
   const where = [eq(messages.conversationId, conversationId), sql`${messages.threadRootId} is null`];
+  if (options.hideQuiet) where.push(quietShown(sql`${messages.id}`));
   const cleared = afterClear(options.clearedAt);
   if (cleared) where.push(cleared);
   const pos = options.before ? decodeCursor(options.before) : null;
@@ -257,6 +258,30 @@ export async function messagePage(
   };
 }
 
+/**
+ * Whether the message in the query is one a person sees: not a quiet automation request (docs/decisions/quiet-runs.md),
+ * or one after which something was said in its thread (`root` is that thread's first message), so it reads as the start
+ * of what the agent answered. A request under a thread's first message waits for an agent or Whombat to say something:
+ * a person's reply there meanwhile is no answer to it (`removeQuietRequest`).
+ */
+function quietShown(root: SQL) {
+  return sql`(not ${messages.quiet} or exists (
+    select 1 from messages said join principals p on p.id = said.author_id
+     where said.thread_root_id = ${root} and said.ord > ${messages.ord}
+       and said.deleted_at is null and not said.quiet
+       and (${messages.threadRootId} is null or p.kind <> 'person')))`;
+}
+
+/** Whether anything but quiet automation requests was said in the thread. */
+async function saidIn(db: Db, rootId: string): Promise<boolean> {
+  const [said] = await db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(and(eq(messages.threadRootId, rootId), isNull(messages.deletedAt), eq(messages.quiet, false)))
+    .limit(1);
+  return !!said;
+}
+
 /** The message, if it is one of the viewer's burrow. */
 export async function readableMessage(db: Db, burrowId: string, messageId: string) {
   const row = await loadMessageRow(db, messageId);
@@ -273,11 +298,15 @@ export async function threadView(
   viewerId: string,
   rootId: string,
   page: { before?: string | undefined; limit?: number | undefined } = {},
+  /** For a person's apps: quiet automation requests nothing was said after are left out (`quietShown`). */
+  o: { hideQuiet?: boolean } = {},
 ): Promise<ThreadView> {
   const root = await loadMessageRow(db, rootId);
   if (!root) throw notFound('Thread');
   const actualRoot = root.threadRootId ? await loadMessageRow(db, root.threadRootId) : root;
   if (!actualRoot) throw notFound('Thread');
+  if (o.hideQuiet && actualRoot.quiet && !(await saidIn(db, actualRoot.id))) throw notFound('Thread');
+  const shown = o.hideQuiet ? quietShown(sql`${actualRoot.id}`) : undefined;
   const inOrder = [asc(messages.createdAt), asc(messages.ord)];
   let replies: (typeof messages.$inferSelect)[];
   let more: ThreadView['more'] = null;
@@ -285,7 +314,7 @@ export async function threadView(
     replies = await db
       .select()
       .from(messages)
-      .where(eq(messages.threadRootId, actualRoot.id))
+      .where(and(eq(messages.threadRootId, actualRoot.id), shown))
       .orderBy(...inOrder);
   } else {
     // Keep the database's full timestamp precision: a JavaScript Date loses microseconds from older imports.
@@ -302,6 +331,7 @@ export async function threadView(
       .where(
         and(
           eq(messages.threadRootId, actualRoot.id),
+          shown,
           before
             ? sql`(${messages.createdAt}, ${messages.ord}) < (${before.at}::timestamptz, ${before.ord})`
             : undefined,

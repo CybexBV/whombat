@@ -32,6 +32,7 @@ import {
   dispatches,
   featureRequests,
   grants,
+  messages,
   principals,
   runs,
 } from '../db/schema/index';
@@ -438,6 +439,26 @@ export async function runTokens(db: Db, runId: string): Promise<number | null> {
  * turns that handed their wait over count too (`output.handedWait.tokens`, docs/decisions/outsiders-turns.md), and its
  * attempts before the run went again (`output.earlierTokens`).
  */
+/**
+ * Of these threads, those Chat doesn't show yet: a quiet agent step's request nothing was said after
+ * (docs/decisions/quiet-runs.md). A run's page links its thread only once it is there to open.
+ */
+async function unseenThreads(db: Db, rootIds: string[]): Promise<Set<string>> {
+  if (!rootIds.length) return new Set();
+  const rows = await db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(
+      and(
+        inArray(messages.id, rootIds),
+        eq(messages.quiet, true),
+        sql`not exists (select 1 from messages said where said.thread_root_id = ${messages.id}
+              and said.deleted_at is null and not said.quiet)`,
+      ),
+    );
+  return new Set(rows.map((r) => r.id));
+}
+
 async function tokensForRuns(db: Db, ids: string[]): Promise<Map<string, number>> {
   // Each step with its current turn (one row a step), so a step's handed tokens count once.
   const rows = await db
@@ -505,7 +526,8 @@ export async function toRuns(
 ): Promise<AutomationRun[]> {
   if (!rows.length) return [];
   const ids = [...new Set(rows.map((row) => row.id))];
-  const [steps, names, tokens] = await Promise.all([
+  const roots = [...new Set(rows.flatMap((row) => (row.threadRootId ? [row.threadRootId] : [])))];
+  const [steps, names, tokens, unseen] = await Promise.all([
     (options.summary
       ? db
           .select(STEP_SUMMARY_COLUMNS)
@@ -522,6 +544,7 @@ export async function toRuns(
       .from(automations)
       .where(inArray(automations.id, [...new Set(rows.map((row) => row.automationId))])),
     tokensForRuns(db, ids),
+    unseenThreads(db, roots),
   ]);
   const dispatchIds = steps.map((s) => s.dispatchId).filter((d): d is string => !!d);
   const approvalIds = steps.map((s) => s.approvalId).filter((a): a is string => !!a);
@@ -563,7 +586,7 @@ export async function toRuns(
       status: row.status,
       trigger: row.trigger,
       conversationId: row.conversationId,
-      threadRootId: row.threadRootId,
+      threadRootId: row.threadRootId && !unseen.has(row.threadRootId) ? row.threadRootId : null,
       causalDepth: row.causalDepth,
       startedById: row.startedById,
       test: row.test,
