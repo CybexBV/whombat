@@ -140,7 +140,7 @@ describe('Save as prompt', () => {
 });
 
 describe('using /code in Chat', () => {
-  it('opens the modal, lets you pick prompt, repository and T3 Code model + effort, and opens its thread', async () => {
+  it('opens the modal, lets you pick prompt, repository, its parts and T3 Code model + effort, and opens its thread', async () => {
     const user = userEvent.setup();
     const { fetch, calls } = recordingWorld();
     const { location } = renderApp('/chat?new=1', mockedServices(fetch));
@@ -156,6 +156,13 @@ describe('using /code in Chat', () => {
     await user.click(within(dialog).getByRole('button', { name: promptWords().code.choose }));
     await user.click(await within(dialog).findByRole('option', { name: /Fusebox/ }));
     await user.click(within(dialog).getByRole('button', { name: promptWords().code.next }));
+    const whole = (await within(dialog).findByRole('checkbox', {
+      name: new RegExp(promptWords().code.partsWhole),
+    })) as HTMLInputElement;
+    expect(whole.checked).toBe(true);
+    await user.click(await within(dialog).findByRole('checkbox', { name: /^Billing/ }));
+    expect(whole.checked).toBe(false);
+    await user.click(within(dialog).getByRole('button', { name: promptWords().code.next }));
     await user.click(await within(dialog).findByRole('radio', { name: 'Codex' }));
     await user.click(await within(dialog).findByRole('radio', { name: /GPT 6\.1 Sol/ }));
     await user.click(within(dialog).getByRole('button', { name: promptWords().code.start }));
@@ -164,6 +171,7 @@ describe('using /code in Chat', () => {
     expect(used?.body).toMatchObject({
       project: { id: 'prj_fusebox', title: 'Fusebox' },
       ai: { provider: 'codex', model: 'gpt-6.1-sol' },
+      focus: [expect.objectContaining({ name: 'Billing' })],
     });
     expect((used?.body as { conversationId?: string } | undefined)?.conversationId).toMatch(/^cnv_/);
   });
@@ -183,10 +191,13 @@ describe('using /code in Chat', () => {
     await user.click(within(dialog).getByRole('button', { name: promptWords().code.choose }));
     await user.click(await within(dialog).findByRole('option', { name: /Fusebox/ }));
     await user.click(within(dialog).getByRole('button', { name: promptWords().code.next }));
+    await within(dialog).findByRole('checkbox', { name: /^Billing/ });
+    await user.click(within(dialog).getByRole('button', { name: promptWords().code.next }));
     await user.click(within(dialog).getByRole('button', { name: promptWords().code.start }));
     await waitFor(() => expect(location()).toContain('thread='));
     const used = calls.find((c) => c.path.endsWith('/prompts/starter-swarm/use'));
     expect(used?.body).toMatchObject({ answer: 'Speed up the sync', project: { id: 'prj_fusebox' } });
+    expect(used?.body).not.toHaveProperty('focus');
     // As the server does, the world refuses it without one.
     const refused = await fetch(`/api/v1/burrows/${burrow.slug}/prompts/starter-swarm/use`, {
       method: 'POST',

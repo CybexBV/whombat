@@ -1,6 +1,7 @@
 /**
  * `/code` on the phone, drawn over the fixture world: the group chips filter the list, a prompt that asks goes on only
- * once answered and sends its answer with `prompts.use`, and a big swing has no merge switch.
+ * once answered and sends its answer with `prompts.use`, the parts ticked go with it as its focus, and a big swing has
+ * no merge switch.
  */
 import { promptWords } from '@whombat/client';
 import { type Prompt, STARTER_PROMPTS, starterPromptId } from '@whombat/core';
@@ -118,7 +119,7 @@ describe('/code on the phone', () => {
     await screen.unmount();
   });
 
-  it('a prompt that asks goes on only once answered; project, then provider and model; start sends the AI and the answer', async () => {
+  it('a prompt that asks goes on only once answered; project, parts, then provider and model; start sends them all', async () => {
     const { screen, uses, onUsed, byId, has, switches, press, button } = await drawSheet();
     const id = starterPromptId('challenge-idea');
     expect(has(`code-prompt-asks-big-${id}`)).toBe(true);
@@ -150,6 +151,17 @@ describe('/code on the phone', () => {
     await button(w.code.next)?.press();
     await screen.settle();
 
+    // The parts: the whole project until one is ticked, and back to it.
+    expect(byId('code-part-whole')?.props.accessibilityState.checked).toBe(true);
+    await press(byId('code-part-Billing'));
+    await press(byId('code-part-API'));
+    expect(byId('code-part-whole')?.props.accessibilityState.checked).toBe(false);
+    expect(byId('code-part-Billing')?.props.accessibilityState.checked).toBe(true);
+    await press(byId('code-part-API'));
+    expect(has('code-parts-found')).toBe(true);
+    await button(w.code.next)?.press();
+    await screen.settle();
+
     // The AI: T3 Code's default first, then a provider, then its models.
     expect(byId('code-provider-default')?.props.accessibilityRole).toBe('button');
     expect(byId('code-provider-default')?.props.accessibilityState.selected).toBe(true);
@@ -175,6 +187,7 @@ describe('/code on the phone', () => {
         answer: 'Sell the shop',
         merge: false,
         project: { id: 'proj-shop', title: 'Shop' },
+        focus: [expect.objectContaining({ name: 'Billing' })],
         ai: expect.objectContaining({ provider: provider.id, model: model.id }),
       }),
     ]);
@@ -192,10 +205,14 @@ describe('/code on the phone', () => {
     await press(byId('code-project-proj-shop'));
     await button(w.code.next)?.press();
     await screen.settle();
+    await button(w.code.next)?.press();
+    await screen.settle();
     expect(switches()).toEqual(['code-own-it', 'code-merge']);
     expect(has('code-merge-note')).toBe(false);
 
-    // Back goes to the project (still chosen), to the prompt with its words folded, then to the list.
+    // Back goes to the parts, the project (still chosen), the prompt with its words folded, then to the list.
+    await press(byId('code-back'));
+    expect(byId('code-part-whole')?.props.accessibilityState.checked).toBe(true);
     await press(byId('code-back'));
     expect(byId('code-project-proj-shop')?.props.accessibilityState.checked).toBe(true);
     await press(byId('code-back'));
@@ -218,10 +235,14 @@ describe('/code on the phone', () => {
     await press(byId('code-project-proj-shop'));
     await button(w.code.next)?.press();
     await screen.settle();
+    await button(w.code.next)?.press();
+    await screen.settle();
     await button(w.code.start)?.press();
     await screen.settle();
     expect(uses).toHaveLength(1);
     expect(uses[0]).not.toHaveProperty('answer');
+    // The whole project: no focus.
+    expect(uses[0]).not.toHaveProperty('focus');
     await screen.unmount();
   });
 });
