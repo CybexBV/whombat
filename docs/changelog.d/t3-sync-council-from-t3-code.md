@@ -1,1 +1,0 @@
-- Whombat now syncs your council members straight from T3 Code’s council skill and refreshes them automatically, so changes in T3 Code appear in Council settings, Software development settings and new councils on their own.
