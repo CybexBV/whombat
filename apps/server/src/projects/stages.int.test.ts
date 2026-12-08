@@ -39,7 +39,7 @@ import { agentTokenFor, sessionFor } from '../test/tokens';
 import { useVaultNetForTests } from '../vault/net';
 import { createProject, pauseProject, resumeProject } from './commands';
 import { MAX_FIX_TRIES, MAX_STAGE_FIXES, newMilestone } from './record';
-import { PROJECT_SHOTS_MAX } from './shots';
+import { PROJECT_SHOTS_MAX, screenName } from './shots';
 import { RERUN_SHOWS_MS } from './stages';
 import { projectsPass } from './sweep';
 import { picturePath, projectShotUploads } from './upload';
@@ -1965,7 +1965,7 @@ describe('pictures', () => {
 
   it('keeps pictures of 12 screens a stage, answers the next one plainly, and leaves the next stage its own room', async () => {
     setShotRunner(t.services, inProcessShots());
-    const { projectId } = await aProject({ stages: ['design', 'frontend'] });
+    const { projectId, stepId } = await aProject({ stages: ['design', 'frontend'] });
     await projectsPass(t.services);
     const [launch] = await db()
       .select()
@@ -1998,9 +1998,26 @@ describe('pictures', () => {
     // A screen name the design used too keeps the design's picture.
     expect((await post(shot('Screen 1'), screen())).status).toBe(200);
     const screens = await db()
-      .select({ stage: projectShots.stage })
+      .select({ stage: projectShots.stage, view: projectShots.view })
       .from(projectShots)
-      .where(and(eq(projectShots.projectId, projectId), eq(projectShots.view, 'Screen 1')));
-    expect(screens.map((x) => x.stage).sort()).toEqual(['design', 'frontend']);
+      .where(eq(projectShots.projectId, projectId));
+    const named = screens.filter((x) => screenName(x.view) === 'Screen 1');
+    expect(named.map((x) => x.stage).sort()).toEqual(['design', 'frontend']);
+    // The release before keeps a screen by its milestone and name: after a rollback it still keeps pictures.
+    await db()
+      .insert(projectShots)
+      .values({
+        projectId,
+        milestoneId: stepId,
+        burrowId: t.burrowId,
+        view: 'Screen 1',
+        stage: 'design',
+        position: 0,
+        updatedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: [projectShots.projectId, projectShots.milestoneId, projectShots.view],
+        set: { updatedAt: new Date() },
+      });
   });
 });

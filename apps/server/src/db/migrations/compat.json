@@ -735,12 +735,6 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Projects (docs/decisions/projects.md): nullable projects.paused_at, when a project paused, so its step at work keeps its repository for a day of pause only. The release before it reads and writes past it and keeps a paused project's repository held, as it always did. Floors stay at the baseline: a rollback stays read-write."
-    },
-    "0121_project_shots_stage": {
-      "class": "expand",
-      "readers": "0000_baseline",
-      "writers": "0000_baseline",
-      "note": "Projects (docs/decisions/projects.md): project_shots' primary key gains the stage (project_id, milestone_id, stage, view), so a screen name used again in the next stage keeps the earlier stage's pictures; existing rows keep their keys. Expand, not contract: the release before it reads every row and writes everything else as before, but can't keep a new project picture (its upsert names the old key; a builder is told pictures never hold a stage up), and may send two stages' pictures of one screen name together. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

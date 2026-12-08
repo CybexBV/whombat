@@ -32,7 +32,7 @@ import type { Services } from '../services';
 import { projectCommit } from './launch';
 import { loadProject, milestoneOf } from './record';
 import { isEnded } from './save';
-import { PROJECT_SHOTS_MAX, projectCompare, projectNotes, projectShot, roomFor } from './shots';
+import { PROJECT_SHOTS_MAX, projectCompare, projectNotes, projectShot, roomFor, screenKey } from './shots';
 
 const PATH = /^\/project-shots\/(wbp-[0-9a-f]{40})\/([A-Za-z0-9_-]{20,100})\/(shot|notes)$/;
 const NOTES_MAX_BYTES = 32 * 1024;
@@ -54,6 +54,8 @@ interface Owner {
    * frontend under the same launch; the launch's own when the milestone has none.
    */
   stage: ProjectStage;
+  /** The milestone's stages: a later stage keeps its screens under names of its own. */
+  stages: ProjectStage[];
   projectId: string;
   burrowId: string;
   agentId: string;
@@ -84,6 +86,7 @@ async function ownerOf(services: Services, requestId: string, key: string): Prom
   return {
     launch,
     stage: milestoneOf(project, launch.milestoneId)?.stage ?? launch.stage,
+    stages: milestoneOf(project, launch.milestoneId)?.stages ?? [],
     projectId: project.id,
     burrowId: project.burrowId,
     agentId: project.agentId,
@@ -123,7 +126,7 @@ async function shot(services: Services, o: Owner, url: URL, req: IncomingMessage
     .select({ stage: projectShots.stage, view: projectShots.view })
     .from(projectShots)
     .where(and(eq(projectShots.projectId, o.projectId), eq(projectShots.milestoneId, o.launch.milestoneId)));
-  if (!roomFor(screens, o.stage, view)) return full();
+  if (!roomFor(screens, o.stage, screenKey(o, o.stage, view))) return full();
   const place = { burrowId: o.burrowId, actorId: o.agentId, conversationId: o.conversationId };
   const name = `${view} · ${when}.${type === 'image/png' ? 'png' : 'jpg'}`;
   const attachmentId = await keepPicture(services, place, name, bytes, type);
@@ -208,8 +211,7 @@ async function notes(services: Services, o: Owner, req: IncomingMessage, res: Se
       and(
         eq(projectShots.projectId, o.projectId),
         eq(projectShots.milestoneId, o.launch.milestoneId),
-        eq(projectShots.stage, o.stage),
-        eq(projectShots.view, view),
+        eq(projectShots.view, screenKey(o, o.stage, view)),
       ),
     );
   if (!screen) return fail(res, 404, 'Send that screen’s pictures first.');
