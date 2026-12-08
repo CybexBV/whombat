@@ -145,7 +145,11 @@ describe('a project’s live card', () => {
   });
 
   it('names the check the step waits for while the checks run, without the live dot', () => {
-    const passed = { frontendCommit: 'abc1234', frontendReviewed: 'abc1234', eventAt: '2026-12-07T16:30:00.000Z' };
+    const passed = {
+      frontendCommit: 'abc1234',
+      frontendReviewed: 'abc1234',
+      eventAt: '2026-12-07T16:30:00.000Z',
+    };
     const at = (activity: string) =>
       project({
         milestones: [
