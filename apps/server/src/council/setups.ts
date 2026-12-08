@@ -14,6 +14,7 @@ import {
 import { and, asc, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { defineCommand } from '../commit/types';
+import type { CatalogConnectionRow } from '../connections/types';
 import type { Db, Tx } from '../db/client';
 import { type CouncilSetupRow, councilMembers, councilSetups, councils } from '../db/schema/index';
 import { ApiError, forbidden } from '../lib/errors';
@@ -21,6 +22,7 @@ import type { Services } from '../services';
 import { rarelyRead } from '../things/kinds/business/common';
 import { callT3 } from '../things/kinds/business/t3code';
 import {
+  automaticSeats,
   isEffortOption,
   providerOptions,
   providersOf,
@@ -31,6 +33,7 @@ import {
   t3CouncilSeats,
 } from './members';
 import { councilConnection } from './run';
+import { cachedT3Council, syncT3CouncilIfStale } from './sync';
 
 /** The name the one council's row carries (the table once held named councils). */
 const COUNCIL_NAME = 'Council';
@@ -180,9 +183,11 @@ export async function t3Providers(
 ): Promise<{
   providers: T3Provider[] | null;
   t3: CouncilSetupResponse['t3'];
+  connection: CatalogConnectionRow | null;
+  body: unknown;
 }> {
   const connection = await councilConnection(services.db, burrowId);
-  if (!connection) return { providers: null, t3: 'not_connected' };
+  if (!connection) return { providers: null, t3: 'not_connected', connection: null, body: null };
   const body = await rarelyRead(
     services,
     `t3code-caps:${connection.id}`,
@@ -190,7 +195,59 @@ export async function t3Providers(
     () => callT3(services, connection, 'orchestrator_capabilities', {}),
     { optional: true },
   );
-  return body ? { providers: providersOf(body), t3: 'ready' } : { providers: null, t3: 'unreachable' };
+  return body
+    ? { providers: providersOf(body), t3: 'ready', connection, body }
+    : { providers: null, t3: 'unreachable', connection, body: null };
+}
+
+function satToSetup(sat: readonly SatSeat[]) {
+  return sat.map((s) => {
+    const effort = s.options.find((o) => isEffortOption(o.id))?.value;
+    return { provider: s.provider, model: s.model, effort: typeof effort === 'string' ? effort : null };
+  });
+}
+
+/**
+ * Resolves T3 Code's own council for Settings → Council and Settings → Software development: syncs from T3 Code's
+ * council skill (cached and refreshed automatically). Before a sync succeeds or after a failure, uses Whombat's
+ * current two-seat default rather than stale historical `councils` rows; falls back to `lastT3Council` only when T3
+ * Code explicitly reports no council skill installed.
+ */
+export async function resolveT3Council(
+  services: Services,
+  burrowId: string,
+): Promise<{
+  providers: T3Provider[] | null;
+  t3: CouncilSetupResponse['t3'];
+  seats: ReturnType<typeof satToSetup>;
+  connection: CatalogConnectionRow | null;
+}> {
+  const t3 = await t3Providers(services, burrowId);
+  if (t3.connection && t3.providers) {
+    const synced = await syncT3CouncilIfStale(services, t3.connection, t3.providers, {
+      capabilitiesBody: t3.body,
+    });
+    if (synced && synced.seats.length >= 2)
+      return { providers: t3.providers, t3: t3.t3, seats: synced.seats, connection: t3.connection };
+    // Only read historical councils when T3 Code confirmed it has no council skill installed; never let stale
+    // rows resurface while a sync is pending, slow or in backoff.
+    const auto =
+      synced && synced.seats.length === 0
+        ? t3CouncilSeats(t3.providers, await lastT3Council(services.db, burrowId))
+        : automaticSeats(t3.providers);
+    return {
+      providers: t3.providers,
+      t3: t3.t3,
+      seats: auto.ok ? auto.seats.map(seatSetupOf) : [],
+      connection: t3.connection,
+    };
+  }
+  const cached = t3.connection ? cachedT3Council(services, t3.connection) : null;
+  if (cached && cached.seats.length >= 2)
+    return { providers: t3.providers, t3: t3.t3, seats: cached.seats, connection: t3.connection };
+  const seats =
+    cached && cached.seats.length === 0 ? satToSetup(await lastT3Council(services.db, burrowId)) : [];
+  return { providers: t3.providers, t3: t3.t3, seats, connection: t3.connection };
 }
 
 /**
@@ -198,24 +255,16 @@ export async function t3Providers(
  * the rounds and score the person chose, and what T3 Code can run.
  */
 export async function councilSetupView(services: Services, burrowId: string): Promise<CouncilSetupResponse> {
-  const [row, t3, sat] = await Promise.all([
+  const [row, resolved] = await Promise.all([
     theCouncil(services.db, burrowId),
-    t3Providers(services, burrowId),
-    lastT3Council(services.db, burrowId),
+    resolveT3Council(services, burrowId),
   ]);
-  const auto = t3.providers ? t3CouncilSeats(t3.providers, sat) : null;
-  // T3 Code out of reach: who its last council sat, as it sat them.
-  const automatic = auto?.ok
-    ? auto.seats.map(seatSetupOf)
-    : sat.map((s) => {
-        const effort = s.options.find((o) => isEffortOption(o.id))?.value;
-        return { provider: s.provider, model: s.model, effort: typeof effort === 'string' ? effort : null };
-      });
+  const automatic = resolved.seats;
   const setup = row ? setupOf(row) : null;
   return {
     setup: setup ? { ...setup, seats: automatic.length >= 2 ? automatic : setup.seats, builder: 0 } : null,
     automatic,
-    options: t3.providers ? providerOptions(t3.providers) : null,
-    t3: t3.t3,
+    options: resolved.providers ? providerOptions(resolved.providers) : null,
+    t3: resolved.t3,
   };
 }

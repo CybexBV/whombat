@@ -228,6 +228,15 @@ export interface T3CodeStub {
       /** The repository its checkout's origin is, as T3 Code tells it (`displayName`: `owner/name`). */
       repositoryIdentity?: { displayName: string };
     }[];
+    /** Override for `orchestrator_capabilities.providers` (default: `STUB_PROVIDERS`). */
+    providers?: Record<string, unknown>[];
+    /** Optional `council` field returned directly inside `orchestrator_capabilities`. */
+    capabilitiesCouncil?: Record<string, unknown> | null;
+    /**
+     * Answer returned by the read-only council skill sync thread (`Whombat - Read council skill`). Undefined defaults
+     * to no council skill (`{"seats":[],"rounds":null,"target":null}`); null leaves the sync thread running.
+     */
+    councilSkill?: string | null;
   };
   /** A new pairing code: full access, or one that can only look (`--scope orchestration:read`). */
   pairingCode(kind?: 'full' | 'read'): string;
@@ -707,6 +716,7 @@ export async function startT3Code(): Promise<T3CodeStub> {
                       : args,
                     access,
                     stub.threads,
+                    stub.knobs,
                   );
         if (name === 't3_thread_launch' && !answer.failed && typeof args.clientRequestId === 'string') {
           const started = (answer.value as { threadId?: string }).threadId;
@@ -971,6 +981,7 @@ function callTool(
   args: Record<string, unknown>,
   access: Access,
   threads: Map<string, T3StubThread>,
+  knobs: T3CodeStub['knobs'],
 ): { failed: boolean; value: Record<string, unknown> } {
   const changes = ![
     't3_environment_read',
@@ -991,6 +1002,9 @@ function callTool(
     case 't3_thread_launch': {
       const id = `mcp:thread-${threads.size + 1}`;
       const t = blankThread(id, String(args.projectId ?? 'mcp:project-1'), String(args.title ?? 'A thread'));
+      const sel = (args.modelSelection ?? null) as Record<string, unknown> | null;
+      if (typeof sel?.model === 'string') t.model = sel.model;
+      if (typeof sel?.instanceId === 'string') t.provider = sel.instanceId;
       const strategy = (args.workspaceStrategy ?? null) as Record<string, unknown> | null;
       if (strategy?.type === 'worktree') {
         t.branch = String(strategy.branch ?? 'work');
@@ -998,6 +1012,16 @@ function callTool(
       } else if (strategy?.type === 'existing_worktree') t.worktreePath = String(strategy.worktreePath);
       threads.set(id, t);
       const runId = newRun(t);
+      if (
+        args.scratch === true &&
+        t.title === 'Whombat - Read council skill' &&
+        knobs.councilSkill !== null
+      ) {
+        t.status = 'completed';
+        t.answer = knobs.councilSkill ?? '{"seats":[],"rounds":null,"target":null}';
+        t.items++;
+        t.completedAt = new Date().toISOString();
+      }
       return {
         failed: false,
         value: {
@@ -1005,7 +1029,7 @@ function callTool(
           link: `[${t.title}](t3-thread://v1/${id})`,
           projectId: t.projectId,
           runId,
-          status: 'preparing',
+          status: t.status === 'completed' ? 'completed' : 'preparing',
         },
       };
     }
@@ -1054,9 +1078,28 @@ function callTool(
       const run = thread.runs.at(-1) ?? null;
       const ended =
         !WAITING.includes(thread.status) && !(args.untilDelegatedWorkSettled && thread.delegating);
+      let output: unknown;
+      if (
+        ended &&
+        args.untilOutput === true &&
+        thread.title === 'Whombat - Read council skill' &&
+        thread.answer
+      ) {
+        try {
+          output = JSON.parse(thread.answer);
+        } catch {
+          output = undefined;
+        }
+      }
       return {
         failed: false,
-        value: { threadId: thread.id, runId: run, status: thread.status, timedOut: !ended },
+        value: {
+          threadId: thread.id,
+          runId: run,
+          status: thread.status,
+          timedOut: !ended,
+          ...(output !== undefined ? { output } : {}),
+        },
       };
     }
     case 't3_thread_send': {
@@ -1070,11 +1113,18 @@ function callTool(
         ];
         return { failed: false, value: { threadId: thread.id, queuedRunId, mode: 'queue' } };
       }
+      const runId = sendTo(thread, String(args.message ?? ''), 'agent');
+      if (thread.title === 'Whombat - Read council skill' && knobs.councilSkill !== null) {
+        thread.status = 'completed';
+        thread.answer = knobs.councilSkill ?? '{"seats":[],"rounds":null,"target":null}';
+        thread.items++;
+        thread.completedAt = new Date().toISOString();
+      }
       return {
         failed: false,
         value: {
           threadId: thread.id,
-          runId: sendTo(thread, String(args.message ?? ''), 'agent'),
+          runId,
           mode: args.mode === 'restart' ? 'restart' : 'auto',
         },
       };
@@ -1193,7 +1243,13 @@ function callTool(
     case 't3_environment_read':
       return { failed: false, value: { ...T3_DESCRIPTOR, preferences: {} } };
     case 'orchestrator_capabilities':
-      return { failed: false, value: { providers: STUB_PROVIDERS } };
+      return {
+        failed: false,
+        value: {
+          providers: knobs.providers ?? STUB_PROVIDERS,
+          ...(knobs.capabilitiesCouncil ? { council: knobs.capabilitiesCouncil } : {}),
+        },
+      };
     case 't3_project_list':
       return {
         failed: false,

@@ -64,6 +64,7 @@ import {
   timelineOf,
 } from './lead';
 import { T3_COUNCIL } from './members';
+import { cachedT3Council, invalidateT3CouncilOnce } from './sync';
 
 /** How long a task's picture link works at most (DLG-27). */
 export const UPLOAD_HOURS = 48;
@@ -588,6 +589,16 @@ export async function syncCouncilNow(
       opts(council),
     );
     if (res.status !== 'ok') throw new Error(`council.sync was not kept (${res.status})`);
+    // If T3 Code's lead started a reviewer outside our cached council skill, mark the cache due for refresh once
+    // for this council (keeping the cached seats in place until the skill re-read finishes).
+    if (council.setupName === T3_COUNCIL && reviewers.length) {
+      const cached = cachedT3Council(services, connection);
+      if (
+        cached &&
+        reviewers.some((r) => !cached.seats.some((s) => s.provider === r.provider && s.model === r.model))
+      )
+        invalidateT3CouncilOnce(services, connection.id, council.id);
+    }
   }
   if (final) clearTimelineCursor(council.id);
   else if (fromTimeline.ok) fromTimeline.c.keep(timeline.filter((c) => !ended.has(c.threadId)));

@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 8 December 2026
 
+- Whombat now syncs your council members straight from T3 Code’s council skill and refreshes them automatically, so changes in T3 Code appear in Council settings, Software development settings and new councils on their own.
 - When you start a job with `/code`, you can now pick which parts of the project it’s about, and the job stays
   there.
 - Your Victron charging station’s page shows when new firmware is ready, its Wi-Fi signal, when it last restarted,

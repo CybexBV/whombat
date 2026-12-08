@@ -102,12 +102,11 @@ describe('who sits on a council', () => {
     expect(pick.ok).toBe(true);
     if (!pick.ok) return;
     expect(pick.seats.map((s) => [s.provider, s.model])).toEqual([
-      ['codex', 'gpt-6.1-sol'],
       ['claudeAgent', 'claude-opus-5-5'],
-      ['muse', 'muse-wonder-full-1.0'],
+      ['codex', 'gpt-6.1-sol'],
     ]);
-    expect(pick.seats[0]?.options).toEqual([{ id: 'reasoningEffort', value: 'xhigh' }]);
-    expect(pick.seats[1]?.label).toBe('Claude Opus 5.5');
+    expect(pick.seats[0]?.label).toBe('Claude Opus 5.5');
+    expect(pick.seats[1]?.options).toEqual([{ id: 'reasoningEffort', value: 'xhigh' }]);
   });
 
   it('seats T3 Code’s own council as it sat last, else Whombat’s guess', () => {
@@ -137,13 +136,13 @@ describe('who sits on a council', () => {
       constraints: [],
     };
     const pick = automaticSeats(providersOf({ providers: [CAPABILITIES.providers[0], claude] }));
-    expect(pick.ok && pick.seats[1]).toMatchObject({
+    expect(pick.ok && pick.seats[0]).toMatchObject({
       model: 'claude-opus-5-5',
       options: [{ id: 'effort', value: 'xhigh' }],
     });
   });
 
-  it('seats the skill’s three: Sol, Opus and Antigravity’s Gemini 4 Neon at its xhigh thought level', () => {
+  it('seats the skill’s two: Opus and Antigravity’s Gemini 4 Neon at its xhigh thought level', () => {
     const antigravity = {
       providerInstanceId: 'antigravity',
       displayName: 'Antigravity',
@@ -159,12 +158,8 @@ describe('who sits on a council', () => {
     };
     const all = providersOf({ providers: [...CAPABILITIES.providers, antigravity] });
     const pick = automaticSeats(all);
-    expect(pick.ok && pick.seats.map((s) => s.model)).toEqual([
-      'gpt-6.1-sol',
-      'claude-opus-5-5',
-      'gemini-4-neon',
-    ]);
-    expect(pick.ok && pick.seats[2]?.options).toEqual([{ id: 'thought_level', value: 'xhigh' }]);
+    expect(pick.ok && pick.seats.map((s) => s.model)).toEqual(['claude-opus-5-5', 'gemini-4-neon']);
+    expect(pick.ok && pick.seats[1]?.options).toEqual([{ id: 'thought_level', value: 'xhigh' }]);
     // Its thought level reads as its thinking in Settings too.
     expect(providerOptions(all).at(-1)?.models[1]).toMatchObject({
       efforts: ['low', 'high', 'xhigh'],
@@ -180,7 +175,7 @@ describe('who sits on a council', () => {
     };
     const withSol62 = { ...codex, models: [...codex.models, sol62] };
     const pick = automaticSeats(providersOf({ providers: [withSol62, CAPABILITIES.providers[1]] }));
-    expect(pick.ok && pick.seats[0]).toMatchObject({
+    expect(pick.ok && pick.seats[1]).toMatchObject({
       model: 'gpt-6.2-sol',
       options: [{ id: 'reasoningEffort', value: 'xhigh' }],
     });
