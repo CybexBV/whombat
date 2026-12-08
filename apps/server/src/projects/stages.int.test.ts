@@ -1857,6 +1857,47 @@ describe('per-repository serialization across running projects', () => {
     expect(await leads(b.projectId)).toBe(1);
   });
 
+  it('sends a launch T3 Code never answered only once the resumed step’s turn on its repository came', async () => {
+    const a = await aProject({ stages: ['backend'] });
+    await projectsPass(t.services);
+    expect((await t.commit(IDS.mara, pauseProject, { projectId: a.projectId, why: 'person' })).status).toBe(
+      'ok',
+    );
+    // Its builder's launch went out, but T3 Code never answered it.
+    const [lead] = await db()
+      .select()
+      .from(projectLaunches)
+      .where(and(eq(projectLaunches.projectId, a.projectId), eq(projectLaunches.kind, 'lead')));
+    const requestId = lead?.requestId as string;
+    await db()
+      .update(projectLaunches)
+      .set({ state: 'sent', threadId: null, endedAt: null })
+      .where(eq(projectLaunches.requestId, requestId));
+    // A day of pause later another project works on the repository.
+    await db()
+      .update(projects)
+      .set({ pausedAt: new Date(t.services.clock().getTime() - 25 * 3600_000) })
+      .where(eq(projects.id, a.projectId));
+    const b = await aProject({ stages: ['backend'] });
+    await projectsPass(t.services);
+    expect((await milestone(b.projectId)).m.state).toBe('running');
+    expect((await t.commit(IDS.mara, resumeProject, { projectId: a.projectId })).status).toBe('ok');
+    const launches = () =>
+      t3.calls.filter((c) => c.name === 't3_thread_launch' && c.args.clientRequestId === requestId).length;
+    const before = launches();
+    await projectsPass(t.services);
+    expect(launches()).toBe(before);
+    expect((await milestone(a.projectId)).m.handoffs.waitingForRepo).toBe(REPO);
+    // Once the other is done with it, the launch goes out again.
+    await db()
+      .update(projects)
+      .set({ state: 'withdrawn', endedAt: t.services.clock() })
+      .where(eq(projects.id, b.projectId));
+    await projectsPass(t.services);
+    await projectsPass(t.services);
+    expect(launches()).toBeGreaterThan(before);
+  });
+
   it('says the project holding the repository is paused, and frees the repository after a day of pause', async () => {
     const a = await aProject({ stages: ['backend'] });
     await projectsPass(t.services);
