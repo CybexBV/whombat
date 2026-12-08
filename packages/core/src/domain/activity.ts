@@ -152,6 +152,9 @@ const WHOMBAT_VERBS: Record<string, readonly [string, string]> = {
   post_answer: ['Answering', 'Answered'],
   set_status: ['Updating status', 'Updated status'],
   draft_automation: ['Drafting an automation', 'Drafted an automation'],
+  homebox_read: ['Reading Whombat Home', 'Read Whombat Home'],
+  homebox_draft_rule: ['Drafting a home automation', 'Drafted a home automation'],
+  homebox_draft_scene: ['Drafting a home scene', 'Drafted a home scene'],
   automation_continue_run: ['Continuing the automation run', 'Continued the automation run'],
   read_attachment: ['Reading a file', 'Read a file'],
   upload_file: ['Uploading a file', 'Uploaded a file'],
@@ -189,6 +192,7 @@ export const ROUTINE_WHOMBAT_TOOLS: ReadonlySet<string> = new Set([
   'report_done',
   // What the assistant found out about a look (look-research.md LR-05): bookkeeping too.
   'look_report',
+  'homebox_read',
 ]);
 
 /** The connector tools in plain words, never what was searched or sent: [running, done, failed]. */

@@ -943,6 +943,7 @@ export class TestSessionClient {
     pred: (m: ApplianceMessage) => boolean;
     resolve: (m: ApplianceMessage) => void;
   }[] = [];
+  private readonly messageListeners = new Set<(m: ApplianceMessage) => void>();
   private streamWaiters: (() => void)[] = [];
   private nextStream = 1;
   readonly closed: Promise<string>;
@@ -994,6 +995,7 @@ export class TestSessionClient {
           const msg = decoded.message;
           if (msg.t === 'accepted' && this.dropAccepted) continue;
           this.received.push(msg);
+          for (const l of [...this.messageListeners]) l(msg);
           for (const w of [...this.waiters])
             if (w.pred(msg)) {
               this.waiters.splice(this.waiters.indexOf(w), 1);
@@ -1027,6 +1029,11 @@ export class TestSessionClient {
 
   send(msg: ClientMessage): void {
     this.frame({ type: 'control', streamId: 0, payload: encodeSessionMessage(msg) });
+  }
+
+  onMessage(listener: (m: ApplianceMessage) => void): () => void {
+    this.messageListeners.add(listener);
+    return () => this.messageListeners.delete(listener);
   }
 
   waitFor(pred: (m: ApplianceMessage) => boolean, timeoutMs = 10_000): Promise<ApplianceMessage> {

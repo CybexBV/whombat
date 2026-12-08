@@ -37,6 +37,10 @@ export const ADDED_DESCRIPTIONS: Readonly<Partial<Record<McpToolName, string>>> 
   plan_create: 'Keep its steps current with plan_update as you go: the person follows it in the thread.',
   draft_automation:
     'Ask first only what changes what runs and you can’t decide: which repository or connection, how often, whether it may act outside Chat. One short question at a time, with quick replies; pick the rest and name it in thinking. Fixing, merging and replying to customers only when asked.',
+  homebox_draft_rule:
+    'Read devices and rules with homebox_read first so every device id, control word and range is real. Ask first only what changes what runs and you can’t tell from the home. After posting the card, keep your reply to a sentence or two: only the person’s Save saves it, switched off.',
+  homebox_draft_scene:
+    'Read the room’s devices and ranges with homebox_read first. Once the card is posted, keep your reply to a sentence or two: only the person’s Save on the card saves the scene.',
   connection_call:
     'What a tool read earlier never decides what you can do: try the action, it asks or refuses in plain words. When a person says a setting is on, check again.',
   device_probe:

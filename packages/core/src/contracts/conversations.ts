@@ -14,6 +14,7 @@ import {
   PROJECT_WORKS_MAX,
   ProjectWork,
 } from '../domain/handoff.js';
+import { HomeBoxTargetId } from '../domain/homebox-draft.js';
 import { JobAnswersBody } from '../domain/job-result.js';
 import { Message, MessageTextInput, PINS_MAX, Reaction, ReactionValue } from '../domain/message.js';
 import { Person, Principal } from '../domain/principal.js';
@@ -510,6 +511,34 @@ const messageIgnoreEndpoint = endpoint({
   response: z.object({ message: Message }),
 });
 
+/**
+ * The owner records the outcome of a `homebox_draft` card in Chat (docs/decisions/home.md HOM-108): `saved` after
+ * their own sealed Home box session saved the draft (`rules.save` / `scenes.save`), or `declined` when they chose
+ * Not now (nothing sent to the Home box).
+ */
+export const DecideHomeBoxDraftBody = z.discriminatedUnion('decision', [
+  z.object({
+    decision: z.literal('saved'),
+    savedId: HomeBoxTargetId,
+    on: z.boolean().nullable().optional(),
+  }),
+  z.object({
+    decision: z.literal('declined'),
+  }),
+]);
+export type DecideHomeBoxDraftBody = z.infer<typeof DecideHomeBoxDraftBody>;
+
+const messageDecideHomeBoxDraftEndpoint = endpoint({
+  id: 'messages.decideHomeBoxDraft',
+  method: 'POST',
+  path: '/burrows/:burrow/messages/:messageId/homebox-draft',
+  summary:
+    'Record that the owner saved a drafted home rule or scene on their home box in their own sealed session, or chose Not now.',
+  params: BM,
+  body: DecideHomeBoxDraftBody,
+  response: z.object({ message: Message }),
+});
+
 const messageEditEndpoint = endpoint({
   id: 'messages.edit',
   method: 'PATCH',
@@ -564,6 +593,7 @@ export interface MessageEndpoints {
   react: typeof messageReactEndpoint;
   more: typeof messageMoreEndpoint;
   ignore: typeof messageIgnoreEndpoint;
+  decideHomeBoxDraft: typeof messageDecideHomeBoxDraftEndpoint;
   edit: typeof messageEditEndpoint;
   jobAnswers: typeof messageJobAnswersEndpoint;
   delete: typeof messageDeleteEndpoint;
@@ -578,6 +608,7 @@ export const messageEndpoints: MessageEndpoints = {
   react: messageReactEndpoint,
   more: messageMoreEndpoint,
   ignore: messageIgnoreEndpoint,
+  decideHomeBoxDraft: messageDecideHomeBoxDraftEndpoint,
   edit: messageEditEndpoint,
   jobAnswers: messageJobAnswersEndpoint,
   delete: messageDeleteEndpoint,

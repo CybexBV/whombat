@@ -63,6 +63,7 @@ export * from './grant.js';
 export * from './guides.js';
 export * from './handoff.js';
 export * from './home.js';
+export * from './homebox-draft.js';
 export * from './host-marks.js';
 export * from './host-watch.js';
 export * from './hosts.js';

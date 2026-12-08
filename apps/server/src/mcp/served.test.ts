@@ -2,6 +2,7 @@
 import {
   CONNECTOR_SERVICES,
   FINANCE_TOOL_NAMES,
+  HOMEBOX_TOOL_NAMES,
   inputJsonSchema,
   MCP_TOOL_NAMES,
   MCP_TOOLS,
@@ -839,5 +840,37 @@ describe('the Finance tools (finance.md “Assistant”)', () => {
       'finance_settings',
     ] as const)
       expect(MCP_TOOLS[name].description, name).toContain('pending_approval');
+  });
+});
+
+describe('the Whombat Home tools (home.md HOM-59, HOM-98, HOM-108)', () => {
+  const owner: ServedSelection = {
+    turn: { personal: true, answer: false, run: false, teamWork: true, code: false },
+    usable: [],
+    browser: 'preview',
+    connections: true,
+  };
+  const served = (sel: ServedSelection) => HOMEBOX_TOOL_NAMES.filter((n) => servedToolNames(sel).includes(n));
+
+  it('are served only in the owner’s own turn when a linked Home box has the agents job', () => {
+    expect(served({ ...owner, homeBox: true })).toEqual(HOMEBOX_TOOL_NAMES);
+    for (const name of HOMEBOX_TOOL_NAMES)
+      expect(servesTool(name, { ...owner, homeBox: true }), name).toBe(true);
+    const elsewhere: ServedSelection[] = [
+      owner,
+      { ...owner, homeBox: true, automationStep: true },
+      { ...owner, homeBox: true, memberAsked: true },
+      { ...owner, homeBox: true, turn: { ...owner.turn, capped: true } },
+      { ...owner, homeBox: true, turn: { ...owner.turn, outside: true } },
+      { ...owner, homeBox: true, turn: { ...owner.turn, ahead: true } },
+      { ...owner, homeBox: true, turn: { ...owner.turn, ahead: true, aheadTriage: true } },
+      { ...owner, homeBox: true, turn: { ...owner.turn, updateNote: true } },
+      { ...owner, homeBox: true, turn: { ...owner.turn, answer: true } },
+      { ...owner, homeBox: true, turn: { ...owner.turn, personal: false } },
+    ];
+    for (const sel of elsewhere) {
+      expect(served(sel)).toEqual([]);
+      for (const name of HOMEBOX_TOOL_NAMES) expect(servesTool(name, sel), name).toBe(false);
+    }
   });
 });
