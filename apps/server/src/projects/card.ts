@@ -12,6 +12,7 @@ import type { Db, Tx } from '../db/client';
 import {
   burrows,
   catalogConnections,
+  type ProjectLaunchKind,
   type ProjectLaunchRow,
   type ProjectMilestone,
   type ProjectRow,
@@ -27,7 +28,7 @@ import { programOf } from '../t3code/handoff';
 import { publishHandoffs } from '../t3code/handoffs';
 import { webUrl } from '../things/kinds/business/common';
 import { rec, str } from '../things/words';
-import { AT_WORK, LANDED, milestoneOf, openProjects, phaseOf } from './record';
+import { AT_WORK, LANDED, type MilestonePhase, milestoneOf, openProjects, phaseOf } from './record';
 import { stepsFromRecord } from './roadmap';
 import { stepNumber } from './tell';
 
@@ -105,8 +106,8 @@ export function shownProjects<P extends Pick<ProjectRow, 'id' | 'state' | 'pause
 
 /**
  * The step the card is about: the one at work, else the one waiting for the person's yes, one waiting for its
- * repository, the newest landed one waiting for Beta, or the one the project stopped at. A step that waits comes before
- * one that landed earlier: it is the one that moves next. Pure.
+ * repository, the one the project stopped at, or the newest landed one waiting for Beta. A step that waits or failed
+ * comes before one that landed earlier: it is the one that moves next, and the one a pause's words are about. Pure.
  */
 export function cardMilestone(project: Pick<ProjectRow, 'milestones' | 'ask'>): ProjectMilestone | null {
   const ms = project.milestones;
@@ -114,25 +115,43 @@ export function cardMilestone(project: Pick<ProjectRow, 'milestones' | 'ask'>): 
     ms.find((m) => AT_WORK.includes(m.state)) ??
     (project.ask ? milestoneOf(project, project.ask.stepId) : null) ??
     ms.find((m) => m.state === 'queued' && typeof m.handoffs.waitingForProject === 'string') ??
-    ms.findLast((m) => m.state === 'landed') ??
     ms.find((m) => m.state === 'failed' || m.state === 'stopped') ??
+    ms.findLast((m) => m.state === 'landed') ??
     null
   );
 }
 
 /**
- * Whether a builder or reviewer works on the step now: the project runs, the step is at work and not waiting for its
- * repository or today's limit, and the card's thread is one of the step's launches still at work. Pure.
+ * Who works on a step in each phase: the builder while it builds, fixes or lands, the reviewer while it reviews. In the
+ * other phases nobody does (the checks, the gate, its repository, today's limit, Beta), though the builder's launch
+ * stays open once it handed its commit on.
+ */
+const WORKS_IN: Partial<Record<MilestonePhase, ProjectLaunchKind>> = {
+  building: 'lead',
+  fixing: 'lead',
+  landing: 'lead',
+  review: 'review',
+};
+
+/**
+ * Whether a builder or reviewer works on the step now: the project runs, the step is in a phase someone works in, and
+ * the card's thread is that one's launch, still at work on the step. Pure.
  */
 export function cardLive(
   project: Pick<ProjectRow, 'state'>,
   m: ProjectMilestone | null,
-  launch: Pick<CardLaunch, 'milestoneId' | 'state'> | null,
+  launch: Pick<CardLaunch, 'milestoneId' | 'state' | 'kind'> | null,
 ): boolean {
   if (project.state !== 'running' || !m || !AT_WORK.includes(m.state)) return false;
   const phase = phaseOf(m);
-  if (phase === 'repo' || phase === 'capped') return false;
-  return !!launch && launch.milestoneId === m.stepId && LIVE_LAUNCH.includes(launch.state);
+  const worker = phase ? WORKS_IN[phase] : undefined;
+  return (
+    !!worker &&
+    !!launch &&
+    launch.kind === worker &&
+    launch.milestoneId === m.stepId &&
+    LIVE_LAUNCH.includes(launch.state)
+  );
 }
 
 /**
