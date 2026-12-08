@@ -241,9 +241,9 @@ export async function executeDispatchAgent({
     mentions: [agent.id],
     dispatch: false,
     outsidersRun: outsidersRun(run.trigger),
-    // A quiet step's request tells nobody and opens no thread (one it starts starts settled), out of Chat's list and
-    // badge: only what the agent posts is news, and its answer opens the thread (docs/decisions/quiet-runs.md).
-    ...(step.quiet ? { notify: false, settled: 'quiet' as const } : {}),
+    // A quiet step's request tells nobody and is no news in Chat: only what the agent posts is, and its answer opens
+    // the thread (docs/decisions/quiet-runs.md).
+    ...(step.quiet ? { notify: false, quiet: true } : {}),
     ...(files.length ? { attachmentIds: files.map((f) => f.id) } : {}),
   });
   if (files.length) await linkAttachments(tx, ctx, posted.id, files);

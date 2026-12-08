@@ -120,6 +120,7 @@ export async function unreadCounts(
          where m.conversation_id = c.id
            and m.thread_root_id is null
            and m.deleted_at is null
+           and not m.quiet
            and m.author_id <> ${viewerId}
            and m.ord > coalesce(rs.last_read_ord, -1)) x`)
     : [];

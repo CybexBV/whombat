@@ -4,10 +4,10 @@
  * commit, so once per such change and never without it.
  */
 
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import { webOrigin } from '../commands/burrows';
 import type { ApplyContext } from '../commit/types';
-import { automationRunSteps } from '../db/schema/index';
+import { automationRunSteps, automationRuns } from '../db/schema/index';
 import { postMessage } from '../domain/messages';
 import { loadConversationRow } from '../read/conversations';
 import { shortName } from '../read/principals';
@@ -27,16 +27,31 @@ export function automationRunUrl(ctx: Pick<ApplyContext, 'services' | 'burrow'>,
   return `${webOrigin(ctx.services)}/${ctx.burrow.slug}/automation-runs/${number}`;
 }
 
-/** Whether a quiet step of the run removed its request from Chat (`removeQuietRequest`). */
-async function quietRequestRemoved(tx: ApplyContext['tx'], runId: string): Promise<boolean> {
-  const [row] = await tx
+/**
+ * Whether a quiet step of the run asked its agent: its request may be gone from Chat since (`removeQuietRequest`), with
+ * the run's thread, so the run had one all the same.
+ */
+async function askedQuietly(tx: ApplyContext['tx'], runId: string): Promise<boolean> {
+  const [run] = await tx
+    .select({ definition: automationRuns.definition })
+    .from(automationRuns)
+    .where(eq(automationRuns.id, runId));
+  const quiet = (run?.definition.steps ?? []).flatMap((s, idx) =>
+    s.kind === 'dispatch_agent' && s.quiet ? [idx] : [],
+  );
+  if (!quiet.length) return false;
+  const [asked] = await tx
     .select({ idx: automationRunSteps.idx })
     .from(automationRunSteps)
     .where(
-      and(eq(automationRunSteps.runId, runId), sql`${automationRunSteps.output} ->> 'quietRemoved' = 'true'`),
+      and(
+        eq(automationRunSteps.runId, runId),
+        inArray(automationRunSteps.idx, quiet),
+        isNotNull(automationRunSteps.promptMessageId),
+      ),
     )
     .limit(1);
-  return !!row;
+  return !!asked;
 }
 
 /**
@@ -60,9 +75,8 @@ export async function postRunNotice(
   status: 'failed' | 'cancelled' | 'needs_review',
   error: string | null,
 ): Promise<string | null> {
-  // A run whose quiet step removed its request had a thread: what went wrong after it starts one (quiet-runs.md).
-  if (!run.threadRootId && !run.trigger.messageId && !(await quietRequestRemoved(ctx.tx, run.id)))
-    return null;
+  // A run whose quiet step asked had a thread, though its request may be gone: what went wrong starts one (quiet-runs.md).
+  if (!run.threadRootId && !run.trigger.messageId && !(await askedQuietly(ctx.tx, run.id))) return null;
   const who = await publisherCheck(ctx.tx, run.burrowId, run.publishedById);
   if (!who.ok) return null;
   const conversation = await loadConversationRow(ctx.tx, run.conversationId);

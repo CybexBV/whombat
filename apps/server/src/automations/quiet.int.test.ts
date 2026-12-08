@@ -428,49 +428,87 @@ describe('a quiet request with the files of what started the run', () => {
     expect(await loadMessageRow(w.services.db, requestId)).toBeUndefined();
     expect((await shelf()).settled).not.toContain(requestId);
   });
+
+  it('stays out of Chat while a later step may still use them, and after', async () => {
+    const id = await w.publish(checking(true, [{ id: 'later', kind: 'wait', minutes: 1 }]), {
+      name: 'Helpdesk tickets, with a file, then wait',
+    });
+    const { runId, dispatchId, requestId } = await started(id);
+    const fileId = 'att_quiet-copy-kept';
+    await w.services.db.insert(attachments).values({
+      id: fileId,
+      burrowId: w.burrowId,
+      messageId: requestId,
+      name: 'ticket.pdf',
+      contentType: 'application/pdf',
+      size: 10,
+      state: 'ready',
+      url: '',
+      uploadedById: IDS.mara,
+    });
+    await w.services.db
+      .update(messages)
+      .set({ attachmentIds: [fileId] })
+      .where(eq(messages.id, requestId));
+    await w.fakeAgentReply(dispatchId, []);
+    await finished(runId);
+    w.advance(2 * 60_000);
+    const run = await finished(runId);
+    expect(run.status).toBe('succeeded');
+    const now = await chatNow();
+    expect([...now.open, ...now.settled, ...now.unread]).not.toContain(requestId);
+  });
 });
 
-describe('two quiet runs about the same item in one thread', () => {
-  it.each(['first', 'second'] as const)(
-    'leave nothing behind when both end with NO_REPLY, the %s one first',
-    async (order) => {
-      const id = await w.publish(
-        {
-          ...checking(true),
-          limits: { runTimeoutMinutes: 600, maxConcurrentRuns: 2, maxRunsPerDay: 50 },
-        },
-        { name: `Helpdesk tickets, twice, ${order} done first` },
-      );
-      const a = await started(id);
-      // A second event about the same ticket starts a run that goes on in the first run's thread.
+describe('quiet runs about the same item in one thread', () => {
+  it.each([
+    ['in the order they started', [0, 1]],
+    ['the later one first', [1, 0]],
+    ['three, in the order they started', [0, 1, 2]],
+    ['three, the middle one last', [0, 2, 1]],
+  ] as const)('leave nothing in Chat at any point when all end with NO_REPLY: %s', async (named, order) => {
+    const id = await w.publish(
+      {
+        ...checking(true),
+        limits: { runTimeoutMinutes: 600, maxConcurrentRuns: 3, maxRunsPerDay: 50 },
+      },
+      { name: `Helpdesk tickets, one ticket, ${named}` },
+    );
+    const before = await shelf();
+    const first = await started(id);
+    const root = first.requestId;
+    const runs = [{ runId: first.runId, turn: first.dispatchId }];
+    // Later events about the same ticket start runs that go on in the first run's thread.
+    for (let n = 1; n < order.length; n++) {
       const { runId: next } = await w.ok(IDS.mara, runAutomationNow, { automationId: id, test: false });
-      const bId = next as string;
       await w.services.db
         .update(automationRuns)
-        .set({ threadRootId: a.requestId })
-        .where(eq(automationRuns.id, bId));
+        .set({ threadRootId: root })
+        .where(eq(automationRuns.id, next as string));
       await w.settle();
       await w.services.background.settle();
-      const b = await w.run(bId);
-      expect(b.threadRootId).toBe(a.requestId);
-      const bTurn = b.steps[0]?.dispatchId as string;
-      expect(bTurn).toBeTruthy();
-      const turns = order === 'first' ? [a.dispatchId, bTurn] : [bTurn, a.dispatchId];
-      for (const turn of turns) {
-        await w.fakeAgentReply(turn, []);
-        await w.settle();
-        await w.services.background.settle();
-      }
-      expect((await w.run(a.runId)).status).toBe('succeeded');
-      expect((await w.run(bId)).status).toBe('succeeded');
-      expect(await loadMessageRow(w.services.db, a.requestId)).toBeUndefined();
-      expect(
-        await w.services.db.select().from(messages).where(eq(messages.threadRootId, a.requestId)),
-      ).toEqual([]);
+      const run = await w.run(next as string);
+      expect(run.threadRootId).toBe(root);
+      runs.push({ runId: run.id, turn: run.steps[0]?.dispatchId as string });
+    }
+    const nowhere = async () => {
       const now = await chatNow();
-      expect([...now.open, ...now.settled]).not.toContain(a.requestId);
-    },
-  );
+      expect([...now.open, ...now.settled, ...now.unread]).not.toContain(root);
+      expect(now.settledCount).toBe(before.settledCount);
+    };
+    await nowhere();
+    for (const n of order) {
+      // Between a turn's end and its step settling too.
+      await w.fakeAgentReply(runs[n]?.turn as string, []);
+      await nowhere();
+      await w.settle();
+      await w.services.background.settle();
+      await nowhere();
+    }
+    for (const r of runs) expect((await w.run(r.runId)).status).toBe('succeeded');
+    expect(await loadMessageRow(w.services.db, root)).toBeUndefined();
+    expect(await w.services.db.select().from(messages).where(eq(messages.threadRootId, root))).toEqual([]);
+  });
 });
 
 describe('an agent step that isn’t quiet', () => {

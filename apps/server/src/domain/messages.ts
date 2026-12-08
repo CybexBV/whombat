@@ -16,7 +16,6 @@ import {
   newId,
   resolveMentions,
   type StoredCard,
-  type ThreadSettledHow,
   topics,
 } from '@whombat/core';
 import { and, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
@@ -24,7 +23,7 @@ import { ranOnForPost } from '../chats/ran-on';
 import { isChannel, threadedRoom } from '../chats/rooms';
 import { threadOpenedByMessage } from '../chats/settle';
 import { recordNewChatThreadEngine } from '../chats/thread-engine';
-import { keepThreadRead, moveThreadReadMark } from '../chats/unread';
+import { moveThreadReadMark } from '../chats/unread';
 import { settleAgentStatus } from '../commands/agent-status';
 import { answerRun, runsAwaitingAnswer } from '../commands/run-answers';
 import type { ApplyContext } from '../commit/types';
@@ -81,12 +80,12 @@ export interface PostMessageArgs {
    */
   notify?: boolean;
   /**
-   * The message is no news, so it opens no thread: one it starts starts settled, this way, and a settled one it is
-   * posted in stays settled; either is off the room's open list and its badge until a later message opens it. In an
-   * open thread, whoever had read it all still has (`keepThreadRead`). A quiet
-   * automation step's request, which only matters once its agent answers (docs/decisions/quiet-runs.md).
+   * The message is no news (`messages.quiet`): a quiet automation step's request, which only matters once its agent
+   * answers (docs/decisions/quiet-runs.md). Never unread, and a thread made only of such messages is in no list. A
+   * thread it starts starts settled, so the apps don't take it for a new one, and a settled thread it is posted in
+   * stays settled; a later message opens either.
    */
-  settled?: ThreadSettledHow;
+  quiet?: boolean;
   /**
    * Notify the people it mentions (default true). A handoff's lane root doesn't: its person owner gets one needs-you
    * row with the brief instead (docs/decisions/archive/delegation.md DG-03).
@@ -259,7 +258,8 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
       ? { subjectKind: args.subject.kind, subjectId: args.subject.id, subjectName: args.subject.name }
       : {}),
     ...(ran ? { ranOn: ran } : {}),
-    ...(args.settled && !rootId ? { settledAt: createdAt, settledHow: args.settled } : {}),
+    ...(args.quiet ? { quiet: true } : {}),
+    ...(args.quiet && !rootId ? { settledAt: createdAt, settledHow: 'quiet' as const } : {}),
     ...(actor.kind === 'agent' && scope?.agentId === actor.id && scope.dispatchId
       ? { dispatchId: scope.dispatchId }
       : {}),
@@ -273,14 +273,14 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
     const root = rootRow ?? (await loadMessageRow(tx, rootId));
     if (!root) throw conflict('Thread root disappeared.');
     const participants = [...root.threadParticipantIds.filter((p) => p !== actor.id), actor.id].slice(-3);
-    reopened = root.settledAt !== null && !args.settled;
+    reopened = root.settledAt !== null && !args.quiet;
     await tx
       .update(messages)
       .set({
         replyCount: sql`${messages.replyCount} + 1`,
         lastReplyAt: createdAt,
         threadParticipantIds: participants,
-        ...((root.settledAt || root.keptOpenAt) && !args.settled
+        ...((root.settledAt || root.keptOpenAt) && !args.quiet
           ? { settledAt: null, settledHow: null, keptOpenAt: null }
           : {}),
       })
@@ -323,11 +323,6 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
   }
 
   if (rootId && reopened) await threadOpenedByMessage(ctx, conv, rootId);
-  // No news in a thread: who had read it still has.
-  if (rootId && args.settled) {
-    const [mine] = rows.filter((r) => r.id === id);
-    if (mine) await keepThreadRead(tx, conv.id, rootId, mine.ord, ctx.now);
-  }
 
   // In the person's Chat and Feedback rooms, writing in a thread means they read it up to there
   // (docs/decisions/thread-unread.md).

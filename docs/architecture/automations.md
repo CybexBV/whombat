@@ -284,14 +284,13 @@ published automation details read their definition and publisher from one versio
   message or reaction starts no automation, and a member's turn in a run's thread is never served the tools that change,
   read or carry on an automation.
 - **Telling**: a run tells the person as it posts, like any message in its room; a failed run, an approval and a
-  review always notify. A quiet agent step (`dispatch_agent.quiet`, or a recipe's `quiet`) posts its request without
-  telling anyone and opens no thread (one it starts starts settled; in an open one, who had read it all still has; the
-  agent's answer opens it), and when its turn ends done with
-  nothing after the request in its thread (the agent answered `NO_REPLY`) the request is removed again in the step's
-  settling commit (`steps/quiet.ts`, `removeLoneMessage`); a retry that asks again removes the earlier attempt's
-  request the same way, and a request that was a reply takes along a finished quiet request it alone kept as its thread's
-  first message. The run stays in the run list, has no thread afterwards (nor has another run that would go on in it), and a later
-  notice starts one of its own
+  review always notify. A quiet agent step (`dispatch_agent.quiet`, or a recipe's `quiet`) posts its request as no news
+  (`messages.quiet`): it tells nobody, is never unread, and a thread made only of quiet requests is in none of Chat's
+  lists or counts until the agent says something there. When its turn ends done with nothing said after it (the agent
+  answered `NO_REPLY`) the request is removed in the step's settling commit (`steps/quiet.ts`, `removeLoneMessage`),
+  with its whole thread once only quiet requests are left there and no turn works in it; a retry that asks again removes
+  the earlier attempt's request the same way. The run stays in the run list, has no thread afterwards (nor has another
+  run that would go on in it), and a later notice starts one of its own
   ([quiet-runs.md](../decisions/quiet-runs.md)). Apps below session minor 122 get no definition that sets `quiet`. A saved definition's `tell` is accepted and ignored
   ([brief-removed.md](../decisions/brief-removed.md)).
 - **Delete** cancels runs in progress and keeps the row for its history.
