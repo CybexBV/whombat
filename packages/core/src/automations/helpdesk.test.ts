@@ -187,6 +187,12 @@ describe('its words', () => {
   it('are in the agent’s guide and automation_read', () => {
     expect(AUTOMATION_AUTHORING_GUIDE).toContain('kind:"helpdesk"');
     expect(AUTOMATION_AUTHORING_GUIDE).toContain('helpdeskConnections');
+    // Switching a trigger to a ticket or an email: the agent step's prompt gets what came in.
+    const switching = AUTOMATION_AUTHORING_GUIDE.split(/(?<=\.) /).find((s) =>
+      s.includes('switch an existing one'),
+    );
+    for (const fact of ['mail', 'helpdesk', '{{trigger.text}}', '{{trigger.title}}', '{{trigger.url}}'])
+      expect(switching, fact).toContain(fact);
     expect(
       MCP_TOOLS.automation_read.output.safeParse({
         helpdeskConnections: [

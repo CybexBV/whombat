@@ -206,7 +206,10 @@ published automation details read their definition and publisher from one versio
   new tickets and answers commit a cycle, each mirrored once into `helpdesk_items` with a content-free signed
   `helpdesk.ticket_created` or `helpdesk.requester_replied`; a ticket whose group's name can't be read yet waits. Runs
   execute as outsiders' turns like mail runs: the ticket's words reach the agent only inside `[[ticket …]] …
-  [[/ticket]]` fences and leave the run's scope as mail text does, and the help desks' only listed action is a private
+  [[/ticket]]` fences and leave the run's scope as mail text does; an agent step whose prompt names nothing of the
+  trigger gets the ticket's title, link and fenced text at its end (and a mail run's step the fenced email:
+  `TRIGGER_HANDOVERS` in `steps/words.ts`), and counts as reading the trigger until it rendered (`readsTriggerIn`). The
+  help desks' only listed action is a private
   note on a ticket; actions that only upload a file aren't offered to such a run. A box runs such automations only from
   `0061_helpdesk_triggers` (`release-gate.ts`), and an app below session minor 28 sees them as ones it can't read
   (`older-apps.ts`).
