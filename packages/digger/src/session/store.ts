@@ -23,6 +23,11 @@ import type {
 } from './types.js';
 
 const DEFAULT_MAX_WARM_SESSIONS = 64;
+/** How many forgotten session ids are remembered (oldest go first), so a long-running engine doesn't grow forever. */
+const MAX_FORGOTTEN_TRACKED = 1000;
+/** The entry types and background tasks this version writes and reads; others come from a newer version. */
+const KNOWN_ENTRY_TYPES = new Set(['meta', 'message', 'compaction', 'aux_usage']);
+const KNOWN_AUX_TASKS = new Set(['background_review', 'background_compression']);
 const SAFE_BARE_SESSION_ID = /^[A-Za-z0-9._-]{1,128}$/;
 
 /** Generates a new Digger session id (`digger:<uuid>`). */
@@ -71,15 +76,44 @@ function isValidModelMessage(value: unknown): value is ModelMessage {
   return false;
 }
 
-function parseSessionLine(raw: string): SessionLogEntry | null {
+/**
+ * One line of a session log, read:
+ * - `ok`: an entry this version knows.
+ * - `unknown`: a well-formed entry of this format a newer version wrote (a type or a background task this one doesn't
+ *   know): skipped and kept on disk, so going back to an older release and forward again loses nothing.
+ * - `version`: an entry of another format version (a newer release's): the session can't be read here, and isn't cut.
+ * - `invalid`: JSON that is no entry (a known type with bad fields, not an object): refused, and isn't cut.
+ * - `syntax_error`: not JSON at all, the torn line a crash leaves mid-write.
+ */
+type ParsedSessionLine =
+  | { kind: 'ok'; entry: SessionLogEntry }
+  | { kind: 'unknown'; seq: number | null }
+  | { kind: 'version' }
+  | { kind: 'invalid' }
+  | { kind: 'syntax_error' };
+
+function parseSessionLine(raw: string): ParsedSessionLine {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    return null;
+    return { kind: 'syntax_error' };
   }
-  if (!isPlainObject(parsed) || parsed.v !== 1) return null;
+  if (!isPlainObject(parsed)) return { kind: 'invalid' };
+  if (parsed.v !== 1) return { kind: 'version' };
+  const unknownType = typeof parsed.type === 'string' && !KNOWN_ENTRY_TYPES.has(parsed.type);
+  const unknownTask =
+    parsed.type === 'aux_usage' && typeof parsed.task === 'string' && !KNOWN_AUX_TASKS.has(parsed.task);
+  if (unknownType || unknownTask) {
+    const seq = typeof parsed.seq === 'number' && Number.isInteger(parsed.seq) ? parsed.seq : null;
+    return { kind: 'unknown', seq };
+  }
+  const entry = knownSessionEntry(parsed);
+  return entry ? { kind: 'ok', entry } : { kind: 'invalid' };
+}
 
+/** A `v: 1` entry of a known type with its fields checked, or null when they don't hold. */
+function knownSessionEntry(parsed: Record<string, unknown>): SessionLogEntry | null {
   if (parsed.type === 'meta') {
     if (
       typeof parsed.sessionId !== 'string' ||
@@ -201,11 +235,22 @@ export class SessionCorruptError extends Error {
   readonly sessionId: string;
   readonly lineNumber: number;
 
-  constructor(sessionId: string, lineNumber: number) {
-    super(`Corrupt session log entry for ${sessionId} at line ${lineNumber}`);
+  constructor(sessionId: string, lineNumber: number, message?: string) {
+    super(message ?? `Corrupt session log entry for ${sessionId} at line ${lineNumber}`);
     this.name = 'SessionCorruptError';
     this.sessionId = sessionId;
     this.lineNumber = lineNumber;
+  }
+}
+
+/**
+ * A session a newer release wrote in a format version this one can't read. Its file is left as it is, so that release
+ * reads it again.
+ */
+export class SessionVersionError extends SessionCorruptError {
+  constructor(sessionId: string, lineNumber: number) {
+    super(sessionId, lineNumber, `Session ${sessionId} was written by a newer version (line ${lineNumber})`);
+    this.name = 'SessionVersionError';
   }
 }
 
@@ -435,18 +480,26 @@ export class SessionStore {
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
       if (!line) continue;
-      const parsed = parseSessionLine(line.text);
-      if (!parsed) {
-        const isLast = i === lines.length - 1;
-        if (isLast) {
+      const read = parseSessionLine(line.text);
+      if (read.kind === 'syntax_error') {
+        // Only a crash's torn last line is cut away: never a line that is whole JSON.
+        if (i === lines.length - 1) {
           recoveredTornLine = true;
           break;
         }
         throw new SessionCorruptError(sessionId, i + 1);
       }
+      if (read.kind === 'version') throw new SessionVersionError(sessionId, i + 1);
+      if (read.kind === 'invalid') throw new SessionCorruptError(sessionId, i + 1);
       sawValidEntry = true;
       lastValidEndByte = line.endByte;
       lastValidHadNewline = line.hadNewline;
+      if (read.kind === 'unknown') {
+        // A newer version's entry stays in the file; its sequence number isn't given out again.
+        if (read.seq !== null && read.seq > maxSeq) maxSeq = read.seq;
+        continue;
+      }
+      const parsed = read.entry;
 
       if (parsed.type === 'meta') {
         createdAtMs = parsed.createdAtMs;
@@ -504,7 +557,15 @@ export class SessionStore {
   async forget(sessionId: string): Promise<void> {
     if (!isDiggerSessionId(sessionId)) return;
     const filePath = this.pathFor(sessionId);
+    this.#forgotten.delete(sessionId);
     this.#forgotten.add(sessionId);
+    // Only the newest are remembered, as the warm store does: a forgotten session's late writes come within moments,
+    // not after a thousand more forgets.
+    while (this.#forgotten.size > MAX_FORGOTTEN_TRACKED) {
+      const oldest = this.#forgotten.values().next().value;
+      if (oldest === undefined) break;
+      this.#forgotten.delete(oldest);
+    }
     this.#warm.delete(sessionId);
 
     await this.#enqueueFileOp(sessionId, async () => {
@@ -584,7 +645,8 @@ export class SessionStore {
       state.entries.push(entry);
       state.messages.push(entry.message);
     }
-    state.revision += 1;
+    // One step per message, as a cold resume counts them, so a revision means the same warm and cold.
+    state.revision += added.length;
     this.#putWarm(state);
     return added;
   }

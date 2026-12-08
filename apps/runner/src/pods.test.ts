@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import {
   attachDiggerLineReader,
   type EgressPolicy,
+  lockHermesProfile,
   podRequest,
   resolveDiggerPodConfig,
   type SandboxSession,
@@ -324,6 +325,99 @@ describe('PodManager', () => {
     await expect(waiting).rejects.toThrow('stopped');
     rmSync(marker);
     await vi.waitFor(() => expect(pods.pods()).toEqual([]));
+  });
+
+  it('waits for a start a stop cut into, so the sandbox and the profile lock it took still go', async () => {
+    let opened!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      opened = resolve;
+    });
+    const sandbox = unwalledSandbox();
+    let opening = false;
+    let spawned = 0;
+    let closed = 0;
+    const pods = manager({
+      sandboxes: {
+        ...sandbox,
+        async open(task: SandboxTask): Promise<SandboxSession> {
+          opening = true;
+          await gate;
+          const session = await sandbox.open(task);
+          return {
+            ...session,
+            spawn: (...args) => {
+              spawned++;
+              return session.spawn(...args);
+            },
+            close: async () => {
+              closed++;
+              await session.close();
+            },
+          };
+        },
+      },
+    });
+    // A turn starts the pod and gives up; a Hermes-home step then stops the pod while its sandbox still opens.
+    const turnStop = new AbortController();
+    const first = pods.admit(shape(root), routes('d1'), turnStop.signal);
+    await vi.waitFor(() => expect(opening).toBe(true));
+    turnStop.abort(new Error('stopped'));
+    await expect(first).rejects.toThrow('stopped');
+    let stepGoes = false;
+    const quiesced = pods.quiesce().then((lift) => {
+      stepGoes = true;
+      return lift;
+    });
+    await vi.waitFor(() => expect(pods.pods()[0]?.state).toBe('stopping'));
+    // The stop waits for the start it cut into before it counts the pod as gone.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(stepGoes).toBe(false);
+    opened();
+    const lift = await quiesced;
+    expect(pods.pods()).toEqual([]);
+    // The sandbox opened after the stop began is closed, no pod-init started in it, and the profile is free again.
+    expect(closed).toBe(1);
+    expect(spawned).toBe(0);
+    const lock = await lockHermesProfile(join(root, 'hermes'), shape(root).profile, {
+      holder: 'step',
+      waitMs: 0,
+    });
+    await lock.release();
+    lift();
+  });
+
+  it('takes an aborted turn’s grants back out of a starting pod’s egress', async () => {
+    const sandbox = unwalledSandbox();
+    const pods = manager({
+      stopMs: 50,
+      sandboxes: {
+        ...sandbox,
+        async open(task: SandboxTask): Promise<SandboxSession> {
+          const session = await sandbox.open(task);
+          return {
+            ...session,
+            setEgress: (p) => egress.push(p),
+            // A pod-init that never says it is ready: the pod stays starting with its sandbox open.
+            spawn: (_command, _args, opts) => {
+              spawned = true;
+              return session.spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], opts);
+            },
+          };
+        },
+      },
+    });
+    let spawned = false;
+    const firstStop = new AbortController();
+    const first = pods.admit(shape(root), routes('d0'), firstStop.signal);
+    await vi.waitFor(() => expect(spawned).toBe(true));
+    const turnStop = new AbortController();
+    const second = pods.admit(shape(root), routes('d1', { egress: { allow: 'public' } }), turnStop.signal);
+    await vi.waitFor(() => expect(egress.at(-1)?.allow).toBe('public'));
+    turnStop.abort(new Error('stopped'));
+    await expect(second).rejects.toThrow('stopped');
+    expect(egress.at(-1)?.allow).toEqual(['api.anthropic.com']);
+    firstStop.abort(new Error('stopped'));
+    await expect(first).rejects.toThrow('stopped');
   });
 
   it('stops an idle pod, and starts a new one after pod-init died', async () => {

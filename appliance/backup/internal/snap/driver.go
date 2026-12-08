@@ -1,8 +1,8 @@
-// Package snap makes the checkpoint's sources readable at a fixed staging location as of one instant
-// (BK-04): btrfs read-only subvolume snapshots, ZFS snapshots (bind-mounted), or — when the layout has no
-// snapshot-capable filesystem — a quiesced copy (writes stay paused for the whole copy and the checkpoint
-// says so). On the appliance the drivers run in whombat-backup-snapd (root, typed operations only); the
-// backup service itself never needs privileges beyond reading the staged snapshot.
+// Package snap makes the checkpoint's sources readable at a fixed staging location as of one instant:
+// btrfs read-only subvolume snapshots, or — when the layout has no snapshot-capable filesystem —
+// a quiesced copy (writes stay paused for the whole copy and the checkpoint says so). On the
+// appliance the drivers run in whombat-backup-snapd (root, typed operations only); the backup
+// service itself never needs privileges beyond reading the staged snapshot.
 package snap
 
 import (
@@ -64,45 +64,6 @@ func (b Btrfs) Release(ctx context.Context, dst string) error {
 		return nil
 	}
 	return runCmd(ctx, b.bin(), "subvolume", "delete", dst)
-}
-
-// ZFS snapshots the dataset mounted at each source and bind-mounts the snapshot read-only at dst.
-type ZFS struct {
-	Bin      string
-	Datasets map[string]string // source path → dataset
-	Tag      string            // snapshot name, e.g. "whombat-backup"
-}
-
-func (z ZFS) bin() string {
-	if z.Bin != "" {
-		return z.Bin
-	}
-	return "zfs"
-}
-func (ZFS) Name() string   { return "zfs" }
-func (ZFS) Method() string { return "snapshot" }
-func (z ZFS) Create(ctx context.Context, src, dst string) error {
-	ds, ok := z.Datasets[src]
-	if !ok {
-		return fmt.Errorf("zfs: no dataset configured for %s", src)
-	}
-	_ = runCmd(ctx, z.bin(), "destroy", ds+"@"+z.Tag) // a leftover from a crashed run
-	if err := runCmd(ctx, z.bin(), "snapshot", ds+"@"+z.Tag); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(dst, 0o755); err != nil {
-		return err
-	}
-	return runCmd(ctx, "mount", "--bind", "-o", "ro", filepath.Join(src, ".zfs", "snapshot", z.Tag), dst)
-}
-func (z ZFS) Release(ctx context.Context, dst string) error {
-	_ = runCmd(ctx, "umount", dst)
-	_ = os.Remove(dst)
-	for src, ds := range z.Datasets {
-		_ = src
-		_ = runCmd(ctx, z.bin(), "destroy", ds+"@"+z.Tag)
-	}
-	return nil
 }
 
 // Copy is the fallback: a full copy of the source, taken while writes stay quiesced. It clones file

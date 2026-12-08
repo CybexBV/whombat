@@ -86,8 +86,7 @@ var HostsStagedFiles = []string{HostsStagedTarFile, HostsStagedFile}
 var HostsBackupFiles = []string{HostsBackupTarFile, HostsBackupFile}
 
 // Source is one filesystem tree a checkpoint snapshots. Name is also its directory in the snapshot
-// (files/<name>) and must be a filesystem snapshot unit (btrfs subvolume / ZFS dataset) on the
-// appliance (BK-04).
+// (files/<name>) and is a btrfs subvolume on the appliance.
 type Source struct {
 	Name string
 	Path string

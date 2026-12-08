@@ -59,3 +59,25 @@ func TestCheckpointLocalErrors(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+func TestClientDisablesKeepAlives(t *testing.T) {
+	var closed []bool
+	sock := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		closed = append(closed, r.Close)
+		json.NewEncoder(w).Encode(local.BackupServiceStatus{})
+	})
+	c := Client{Socket: sock}
+	for range 3 {
+		if _, err := c.Status(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(closed) != 3 {
+		t.Fatalf("got %d requests, want 3", len(closed))
+	}
+	for i, cl := range closed {
+		if !cl {
+			t.Fatalf("request %d left keep-alive open", i)
+		}
+	}
+}

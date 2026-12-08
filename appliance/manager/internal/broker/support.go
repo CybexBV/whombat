@@ -100,7 +100,7 @@ func supportRefusal(err error) (int, string) {
 	return http.StatusBadGateway, "control_refused"
 }
 
-// decodeBytes is decode for a body already read: strict, one JSON value.
+// decodeBytes decodes a single JSON value strictly, rejecting unknown fields and trailing values.
 func decodeBytes(b []byte, v any) error {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()

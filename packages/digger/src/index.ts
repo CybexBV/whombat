@@ -4,7 +4,6 @@
  */
 export * from './claude/index.js';
 export { attachLineReader, type LineReaderHandlers, writeDiggerMessage } from './framing.js';
-export * from './gate/index.js';
 export * from './model/index.js';
 export {
   createTurnStores,
@@ -31,7 +30,8 @@ export {
   type DiggerServerOptions,
   MAX_CONCURRENT_TURNS,
 } from './server.js';
-export { DIGGER_SKELETON_REPLY, SkeletonTurnRunner, type SkeletonTurnRunnerOptions } from './skeleton.js';
+// The stand-in engine's reply, for protocol tests elsewhere; the stand-in runner itself is only for this package's tests.
+export { DIGGER_SKELETON_REPLY } from './skeleton.js';
 export {
   type AdaptBrowserToolOptions,
   type AdaptRegistryOptions,

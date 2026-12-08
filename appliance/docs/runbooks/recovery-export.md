@@ -59,14 +59,17 @@ The recovery UKI contains `whombat-recovery`, `restic`, `git` and PostgreSQL 17.
 
 1. Hold Space at power-on and choose *Whombat recovery*. The environment has no network until the operator
    enables it (menu 6, needs the recovery key).
-2. Attach a disk formatted ext4, exFAT, FAT, btrfs or XFS.
+2. Attach a disk formatted with a Linux file system (ext4, btrfs or XFS) for *Export this appliance's data*
+   (PostgreSQL sockets, ownership and symlinks require a Linux file system). For *Verify a backup*, FAT and
+   exFAT USB drives work as well.
 3. Menu 1 *Export this appliance's data*: type the disk recovery key (not echoed; a wrong key touches nothing),
    pick the attached disk from the list (the appliance's own disk is never offered), choose whether to include
    provider logins and the master key. `/persist` is opened read-only with the key and exported with
    `export-disk` to `whombat-export-<time>/` on that disk (PostgreSQL runs as the unprivileged `whombat-export`
    user on a copy in a work directory on the same disk).
 4. Menu 2 *Verify a backup*: recovery key, then the kit file from the attached disk (listed), verified with
-   `whombat-recovery verify -check-data 10%` (the network must be enabled for a REST destination).
+   `whombat-recovery verify -check-data 10%` (the network must be enabled for a remote destination; a `disk:`
+   kit or backup disk with `whombat/repository/` is verified locally with `-repo-dir`).
 
 The key is checked against the data volume before anything is opened; every action is logged to the kernel log.
 

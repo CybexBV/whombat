@@ -6,7 +6,8 @@
  * the person allowed, production servers only once a person said yes, the agent's own services on 20000–20099). It
  * connects to the address it checked, never to a name, so the check and the connection can't disagree. A tunnel lasts
  * only as long as the wall lets it through: once the opening that let it reach a production server is gone, or its
- * address turns out to be a production server's (a name that resolved later), the tunnel is cut.
+ * address turns out to be a production server's (a name that resolved later), the tunnel is cut. A plain `http://`
+ * request streaming its answer is held to the same, and a destination that doesn't answer is given up after a while.
  */
 import { lookup } from 'node:dns/promises';
 import { chmod, rm } from 'node:fs/promises';
@@ -81,6 +82,8 @@ export interface ProxyOptions {
   dial?: (address: string, port: number) => { host: string; port: number };
   /** How often the open tunnels are checked against the policy now (default a second). */
   recheckMs?: number;
+  /** How long dialling a destination may take before the client gets a 502 (default 15 s). */
+  connectTimeoutMs?: number;
 }
 
 export interface Proxy {
@@ -91,9 +94,22 @@ export interface Proxy {
 }
 
 const RECHECK_MS = 1_000;
+/** A destination that doesn't take the connection by then is given up: the command gets its answer, not a hang. */
+const CONNECT_TIMEOUT_MS = 15_000;
+
+/** Destroys `stream` with an error when `socket` hasn't connected within `ms`. */
+function connectWithin(socket: Socket, ms: number, stream: { destroy(err?: Error): void } = socket): void {
+  if (!socket.connecting) return;
+  const timer = setTimeout(() => stream.destroy(new Error('the destination didn’t answer in time')), ms);
+  timer.unref();
+  const clear = () => clearTimeout(timer);
+  socket.once('connect', clear);
+  socket.once('close', clear);
+}
 
 export async function startProxy(o: ProxyOptions): Promise<Proxy> {
   const dial = o.dial ?? ((host: string, port: number) => ({ host, port }));
+  const connectMs = o.connectTimeoutMs ?? CONNECT_TIMEOUT_MS;
   // Every open tunnel, so closing the proxy can cut them all (a tunnel isn't the http server's connection any more, so
   // closing the server alone would wait on it). Each is rechecked against the policy now, not only those that went to
   // a production server when they opened: the runner may learn only later that an address is a production server's.
@@ -145,6 +161,8 @@ export async function startProxy(o: ProxyOptions): Promise<Proxy> {
       for (const [k, val] of Object.entries(req.headers))
         if (val !== undefined && !HOP_BY_HOP.has(k.toLowerCase())) headers[k] = val;
       headers.host = url.host;
+      // The client went away while the wall was deciding: nothing to dial for.
+      if (res.destroyed) return;
       const upstream = httpRequest(
         {
           host: target.host,
@@ -158,9 +176,26 @@ export async function startProxy(o: ProxyOptions): Promise<Proxy> {
           up.pipe(res);
         },
       );
+      upstream.once('socket', (socket: Socket) => connectWithin(socket, connectMs, upstream));
       upstream.on('error', () => {
         if (!res.headersSent) res.writeHead(502).end();
         else res.destroy();
+      });
+      // Held to the wall like a tunnel while it streams: a long download from a production server whose opening went
+      // is cut too.
+      const exchange = {
+        address: v.address,
+        port,
+        cut: () => {
+          tunnels.delete(exchange);
+          upstream.destroy();
+          res.destroy();
+        },
+      };
+      tunnels.add(exchange);
+      res.once('close', () => {
+        tunnels.delete(exchange);
+        upstream.destroy();
       });
       req.pipe(upstream);
     })();
@@ -182,6 +217,7 @@ export async function startProxy(o: ProxyOptions): Promise<Proxy> {
       }
       const target = dial(v.address, where.port);
       const upstream = netConnect(target.port, target.host);
+      connectWithin(upstream, connectMs);
       upstream.once('connect', () => {
         client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
         if (head.length) upstream.write(head);

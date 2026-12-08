@@ -20,6 +20,7 @@ import {
   CAPPED_COMMAND_LINE,
   COMMAND_TOO_LONG_LINE,
   commandText,
+  EXIT_REFUSED,
   limiter,
   ONCE_GRACE_MS,
   TurnCommands,
@@ -424,6 +425,27 @@ describe('a turn’s commands: the guard, a person’s answer, the keys (AC-40�
     clock += ONCE_GRACE_MS + 1;
     await turn.close();
     expect(policies.at(-1)?.open).toEqual([]);
+    await close();
+  });
+
+  it('opens nothing when the turn ended while the person was asked', async () => {
+    const server = new FakeServer();
+    server.reply = { outcome: 'pending', approvalId: 'apr_aaaaaaaaaaaa', message: 'Waiting', open: [] };
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.authorizeWait = async () => {
+      await answered;
+      return { outcome: 'run', scope: 'task', message: '', open: [{ host: 'web1.example.com', port: 22 }] };
+    };
+    const { turn, net, close } = await opened(server);
+    const d = turn.decide(['bash', '-c', 'ssh deploy@203.0.113.10 ./ship'], () => {}, gone);
+    await vi.waitFor(() => expect(server.authorized).toHaveLength(1));
+    await turn.close();
+    answer();
+    expect(await d).toMatchObject({ outcome: 'refuse', code: EXIT_REFUSED });
+    expect(net.policy().open).toEqual([]);
     await close();
   });
 

@@ -2,17 +2,17 @@
  * Child-process environment isolation, traffic/caller policy, gateway validation, refresh-lock
  * cleanup, and Claude Code executable resolution on Linux.
  */
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import {
   accessSync,
   existsSync,
   constants as fsConstants,
   mkdtempSync,
-  realpathSync,
   rmdirSync,
   rmSync,
   statSync,
 } from 'node:fs';
+import { realpath, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir, userInfo } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
@@ -368,7 +368,15 @@ const HOME_PREFIXES = [
 const SYSTEM_PREFIXES = ['/usr/local/bin'] as const;
 const MIN_CLAUDE_VERSION: readonly [number, number, number] = [2, 1, 280];
 
-const versionCache = new Map<string, readonly [number, number, number] | null>();
+type Version = readonly [number, number, number];
+
+const versionCache = new Map<string, Version | null>();
+/** Probes that failed (a timeout, a crash), by cache key: when they may be tried again. */
+const failedProbes = new Map<string, number>();
+/** Probes running now, so callers at the same moment share one `--version` run. */
+const runningProbes = new Map<string, Promise<Version | null>>();
+/** A failed probe isn't run again for this long: a hanging CLI would otherwise hold up every turn for its timeout. */
+const FAILED_PROBE_TTL_MS = 30_000;
 
 function isExecutable(filePath: string): boolean {
   try {
@@ -388,7 +396,7 @@ function whichInPath(name: string, pathValue: string): string | null {
   return null;
 }
 
-function compareVersions(a: readonly [number, number, number], b: readonly [number, number, number]): number {
+function compareVersions(a: Version, b: Version): number {
   for (let i = 0; i < 3; i++) {
     const diff = (a[i] as number) - (b[i] as number);
     if (diff !== 0) return diff;
@@ -396,43 +404,61 @@ function compareVersions(a: readonly [number, number, number], b: readonly [numb
   return 0;
 }
 
-/** Reads and caches `(major, minor, patch)` from `<exe> --version`, keyed by `(realpath, mtimeMs, size)`. */
-export function claudeBinaryVersion(
+/**
+ * Reads and caches `(major, minor, patch)` from `<exe> --version`, keyed by `(realpath, mtimeMs, size)`. Runs the CLI
+ * without blocking the engine; a probe that failed is remembered for a short while.
+ */
+export async function claudeBinaryVersion(
   exe: string,
   env: Readonly<Record<string, string | undefined>> = process.env,
-): readonly [number, number, number] | null {
-  let info: ReturnType<typeof statSync>;
-  let real: string;
+): Promise<Version | null> {
+  let cacheKey: string;
   try {
-    real = realpathSync(exe);
-    info = statSync(real);
+    const real = await realpath(exe);
+    const info = await stat(real);
+    cacheKey = `${real}|${info.mtimeMs}|${info.size}`;
   } catch {
     return null;
   }
-  const cacheKey = `${real}|${info.mtimeMs}|${info.size}`;
   if (versionCache.has(cacheKey)) return versionCache.get(cacheKey) ?? null;
-  try {
-    const out = execFileSync(exe, ['--version'], {
-      encoding: 'utf8',
-      timeout: 5000,
-      env: env as NodeJS.ProcessEnv,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    });
-    const match = /(\d+)\.(\d+)\.(\d+)/.exec(out);
-    const parsed: readonly [number, number, number] | null = match
-      ? [Number(match[1]), Number(match[2]), Number(match[3])]
-      : null;
-    versionCache.set(cacheKey, parsed);
-    return parsed;
-  } catch {
-    // Transient failure: do not cache.
-    return null;
-  }
+  const retryAt = failedProbes.get(cacheKey);
+  if (retryAt !== undefined && Date.now() < retryAt) return null;
+  const running = runningProbes.get(cacheKey);
+  if (running) return running;
+  const probe = probeVersion(exe, env)
+    .then((out) => {
+      const match = /(\d+)\.(\d+)\.(\d+)/.exec(out);
+      const parsed: Version | null = match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
+      versionCache.set(cacheKey, parsed);
+      failedProbes.delete(cacheKey);
+      return parsed;
+    })
+    .catch(() => {
+      failedProbes.set(cacheKey, Date.now() + FAILED_PROBE_TTL_MS);
+      return null;
+    })
+    .finally(() => runningProbes.delete(cacheKey));
+  runningProbes.set(cacheKey, probe);
+  return probe;
+}
+
+/** `<exe> --version`'s output, within five seconds. */
+function probeVersion(exe: string, env: Readonly<Record<string, string | undefined>>): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      exe,
+      ['--version'],
+      { encoding: 'utf8', timeout: 5000, env: env as NodeJS.ProcessEnv },
+      (err, stdout) => (err ? reject(err) : resolve(stdout)),
+    );
+    child.stdin?.end();
+  });
 }
 
 /** Clears cached CLI version probes (tests only). */
 export function resetClaudeVersionCache(): void {
   versionCache.clear();
+  failedProbes.clear();
 }
 
 /** Locates Whombat's bundled pinned Claude Code binary if installed in the workspace, or null. */
@@ -482,10 +508,10 @@ export const LOGGED_OUT_HINT =
  * `WHOMBAT_CLAUDE_PATH`, `CLAUDE_SUBSCRIPTION_DIRECTSDK_COMMAND`, Whombat's bundled binary,
  * then `PATH` (upgrading past an outdated `< 2.1.280` CLI via install prefixes).
  */
-export function resolveClaudeBinary(
+export async function resolveClaudeBinary(
   command: string | readonly string[] | undefined,
   env: Readonly<Record<string, string | undefined>> = process.env,
-): string[] | null {
+): Promise<string[] | null> {
   const explicit =
     command !== undefined ? (typeof command === 'string' ? [command] : [...command]) : undefined;
 
@@ -524,12 +550,12 @@ export function resolveClaudeBinary(
 
   let exe = whichInPath('claude', env.PATH || '/usr/bin:/bin');
   if (exe) {
-    const found = claudeBinaryVersion(exe, env);
+    const found = await claudeBinaryVersion(exe, env);
     if (found !== null && compareVersions(found, MIN_CLAUDE_VERSION) < 0) {
       for (const prefix of installPrefixes(env)) {
         const candidate = whichInPath('claude', prefix);
         if (candidate && candidate !== exe) {
-          const ver = claudeBinaryVersion(candidate, env);
+          const ver = await claudeBinaryVersion(candidate, env);
           if (ver !== null && compareVersions(ver, MIN_CLAUDE_VERSION) >= 0) {
             exe = candidate;
             break;

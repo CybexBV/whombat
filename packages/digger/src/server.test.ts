@@ -17,7 +17,7 @@ import { bundleForTest } from '../../../scripts/vitest-bundle.js';
 import { attachLineReader, writeDiggerMessage } from './framing';
 import type { TurnContext, TurnResult, TurnRunner } from './runner';
 import { DEFAULT_MAX_CONCURRENT_TURNS, DIGGER_VERSION, DiggerServer, MAX_CONCURRENT_TURNS } from './server';
-import { DIGGER_SKELETON_REPLY } from './skeleton';
+import { DIGGER_SKELETON_REPLY, SkeletonTurnRunner } from './skeleton';
 
 const MAIN_TS = fileURLToPath(new URL('./main.ts', import.meta.url));
 
@@ -132,9 +132,13 @@ describe('DiggerServer over a unix socket', () => {
   });
 
   async function startServer(
-    options: Omit<ConstructorParameters<typeof DiggerServer>[0], 'socketPath'> = {},
+    options: Partial<Omit<ConstructorParameters<typeof DiggerServer>[0], 'socketPath'>> = {},
   ) {
-    const server = new DiggerServer({ socketPath: join(dir, 'digger.sock'), ...options });
+    const server = new DiggerServer({
+      socketPath: join(dir, 'digger.sock'),
+      runner: new SkeletonTurnRunner(),
+      ...options,
+    });
     await server.listen();
     servers.push(server);
     return server;
@@ -436,10 +440,18 @@ describe('DiggerServer over a unix socket', () => {
     expect(def.maxConcurrentTurns).toBe(DEFAULT_MAX_CONCURRENT_TURNS);
     expect(def.maxConcurrentTurns).toBe(1);
 
-    const low = new DiggerServer({ socketPath: join(dir, 'low.sock'), maxConcurrentTurns: 0 });
+    const low = new DiggerServer({
+      socketPath: join(dir, 'low.sock'),
+      runner: new SkeletonTurnRunner(),
+      maxConcurrentTurns: 0,
+    });
     expect(low.maxConcurrentTurns).toBe(1);
 
-    const high = new DiggerServer({ socketPath: join(dir, 'high.sock'), maxConcurrentTurns: 12 });
+    const high = new DiggerServer({
+      socketPath: join(dir, 'high.sock'),
+      runner: new SkeletonTurnRunner(),
+      maxConcurrentTurns: 12,
+    });
     expect(high.maxConcurrentTurns).toBe(MAX_CONCURRENT_TURNS);
     expect(high.maxConcurrentTurns).toBe(4);
   });
@@ -575,6 +587,46 @@ describe('DiggerServer over a unix socket', () => {
       c2.waitFor((m) => m.some((x) => x.type === 'turn.done')),
     ]);
     expect(order).toEqual(['start:dsp_fresh', 'end:dsp_fresh', 'start:dsp_followup', 'end:dsp_followup']);
+  });
+
+  it('stops a turn that lands in a session another running turn has', async () => {
+    let releaseFirst!: () => void;
+    let firstInSession!: () => void;
+    const inSession = new Promise<void>((r) => {
+      firstInSession = r;
+    });
+    let secondAborted = false;
+    const runner: TurnRunner = {
+      async run(start: DiggerTurnStart, ctx: TurnContext): Promise<TurnResult> {
+        ctx.emit({ type: 'session', sessionId: 'digger:shared-1' });
+        if (start.dispatchId === 'dsp_first') {
+          firstInSession();
+          await new Promise<void>((r) => {
+            releaseFirst = r;
+          });
+        } else {
+          secondAborted = ctx.signal.aborted;
+        }
+        ctx.emit({ type: 'final', text: `ok:${start.dispatchId}` });
+        return { stopReason: 'end_turn' };
+      },
+    };
+    const server = await startServer({ runner, maxConcurrentTurns: 2 });
+    const c1 = openClient(server.socketPath);
+    const c2 = openClient(server.socketPath);
+    await Promise.all([c1.handshake(), c2.handshake()]);
+    c1.send(makeStart({ dispatchId: 'dsp_first' }));
+    await inSession;
+    c2.send(makeStart({ dispatchId: 'dsp_second' }));
+    const second = await c2.waitFor((m) => m.some((x) => x.type === 'turn.done'));
+    expect(secondAborted).toBe(true);
+    expect(second.find((x) => x.type === 'turn.done')).toMatchObject({ stopReason: 'error' });
+    // Nothing of what it did after landing there reached its client.
+    expect(second.some((x) => x.type === 'turn.event' && x.event.type === 'final')).toBe(false);
+    releaseFirst();
+    const first = await c1.waitFor((m) => m.some((x) => x.type === 'turn.done'));
+    expect(first.find((x) => x.type === 'turn.done')).toMatchObject({ stopReason: 'end_turn' });
+    expect(server.activeCount).toBe(0);
   });
 
   it('cancelling one concurrent turn leaves the other running and frees its slot', async () => {

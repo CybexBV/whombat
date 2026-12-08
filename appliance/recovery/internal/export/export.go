@@ -26,8 +26,11 @@ import (
 
 // Options for an export from a backup repository.
 type Options struct {
-	Restore        restore.Options // Repo, Snapshot, ManifestKey, CheckData, Bins, Git; Root/DSN are set here
-	Out            string
+	Restore restore.Options // Repo, Snapshot, ManifestKey, CheckData, Bins, Git; Root/DSN are set here
+	Out     string
+	// Work is an optional private scratch directory outside Out for staging the restore before
+	// filtering secrets. Empty creates a temporary directory via os.MkdirTemp.
+	Work           string
 	IncludeSecrets bool // provider credential homes and the master key
 	Log            func(format string, a ...any)
 }
@@ -53,7 +56,26 @@ func FromRepository(ctx context.Context, o Options) (*Result, error) {
 	if err := os.MkdirAll(o.Out, 0o700); err != nil {
 		return nil, err
 	}
-	work := filepath.Join(o.Out, ".restore")
+	// Stage the full restore in a private directory outside Out so secrets never touch the export
+	// disk when IncludeSecrets is false, and remove it on every return path.
+	workParent := o.Work
+	if workParent != "" {
+		absOut, err1 := filepath.Abs(o.Out)
+		absWork, err2 := filepath.Abs(workParent)
+		if err1 == nil && err2 == nil {
+			if rel, err := filepath.Rel(absOut, absWork); err == nil && (rel == "." || (!strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel))) {
+				return nil, fmt.Errorf("work directory %s must be outside output directory %s", workParent, o.Out)
+			}
+		}
+		if err := os.MkdirAll(workParent, 0o700); err != nil {
+			return nil, err
+		}
+	}
+	work, err := os.MkdirTemp(workParent, "whombat-export-restore-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(work)
 	ro := o.Restore
 	ro.Root, ro.DSN, ro.Admin, ro.Log = work, "", nil, o.Log
 	rep, err := restore.Run(ctx, ro)
@@ -124,7 +146,7 @@ func layout(ctx context.Context, o Options, work string, m *manifest.Manifest, r
 	}
 	// Manifest and signature.
 	for src, dst := range map[string]string{manifest.ManifestPath: "manifest.json", manifest.SigPath: "manifest.sig"} {
-		if err := os.Rename(filepath.Join(work, filepath.FromSlash(src)), mk(dst)); err != nil {
+		if err := movePath(filepath.Join(work, filepath.FromSlash(src)), mk(dst)); err != nil {
 			return err
 		}
 	}
@@ -133,7 +155,7 @@ func layout(ctx context.Context, o Options, work string, m *manifest.Manifest, r
 	if mkErr != nil {
 		return mkErr
 	}
-	if err := os.Rename(filepath.Join(work, filepath.FromSlash(manifest.DumpPath)), dump); err != nil {
+	if err := movePath(filepath.Join(work, filepath.FromSlash(manifest.DumpPath)), dump); err != nil {
 		return err
 	}
 	o.logf("database: writing plain SQL")
@@ -201,15 +223,30 @@ func layout(ctx context.Context, o Options, work string, m *manifest.Manifest, r
 		if mkErr != nil {
 			return mkErr
 		}
-		if err := os.Rename(src, target); err != nil {
+		if err := movePath(src, target); err != nil {
 			return err
 		}
 	}
-	// Worktree/alternates metadata now points into .restore: point it at the export.
+	// Worktree/alternates metadata still points into work: point it at the export.
 	maps := []gitinv.Mapping{{Old: filepath.Join(work, manifest.FilesDir, "workspaces"), New: filepath.Join(o.Out, "workspaces")},
 		{Old: filepath.Join(work, manifest.FilesDir, "home"), New: filepath.Join(o.Out, "files", "home")}}
 	_, _, err := gitinv.Relocate(o.Out, maps, o.Out)
 	return err
+}
+
+// movePath renames src to dst when they share a filesystem and falls back to copying across filesystems.
+func movePath(src, dst string) error {
+	err := os.Rename(src, dst)
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, syscall.EXDEV) {
+		return err
+	}
+	if err := copyTree(src, dst); err != nil {
+		return err
+	}
+	return os.RemoveAll(src)
 }
 
 func writeJSON(path string, v any) {
@@ -381,6 +418,7 @@ func FromDisk(ctx context.Context, o DiskOptions) error {
 	if err := pgtool.ToSQL(ctx, o.Bins, dump, filepath.Join(o.Out, "database", "whombat.sql")); err != nil {
 		return err
 	}
+	var copied []string
 	for _, s := range l.Sources() {
 		var dst string
 		switch s.Name {
@@ -400,10 +438,45 @@ func FromDisk(ctx context.Context, o DiskOptions) error {
 		if err := copyTree(s.Path, filepath.Join(o.Out, dst)); err != nil {
 			return err
 		}
+		copied = append(copied, filepath.ToSlash(dst))
 	}
-	_, _, err = gitinv.Relocate(o.Out, []gitinv.Mapping{{Old: l.Workspaces(), New: filepath.Join(o.Out, "workspaces")},
-		{Old: l.Home(), New: filepath.Join(o.Out, "files", "home")}}, o.Out)
-	return err
+	if _, _, err := gitinv.Relocate(o.Out, []gitinv.Mapping{{Old: l.Workspaces(), New: filepath.Join(o.Out, "workspaces")},
+		{Old: l.Home(), New: filepath.Join(o.Out, "files", "home")}}, o.Out); err != nil {
+		return err
+	}
+	return writeDiskReadme(o, copied)
+}
+
+func writeDiskReadme(o DiskOptions, copied []string) error {
+	var b strings.Builder
+	b.WriteString("Whombat disk export\n===================\n\n")
+	fmt.Fprintf(&b, "Exported:         %s\n", time.Now().UTC().Format(time.RFC3339))
+	b.WriteString("Source:           appliance persistent disk (direct export, not a verified backup checkpoint)\n")
+	b.WriteString("Consistency:      best-effort copy of the disk as it was at power-off; the original disk was not modified\n\n")
+	b.WriteString("Contents\n--------\n")
+	b.WriteString("  database/whombat.pgdump       PostgreSQL custom-format dump (pg_restore -d <db> whombat.pgdump)\n")
+	b.WriteString("  database/whombat.sql          the same as plain SQL (psql -f whombat.sql)\n")
+	descriptions := map[string]string{
+		"files/home":          "attachments (files/sha256/..) and other runtime files",
+		"files/hermes":        "the agent's Hermes home: memory, sessions in state.db and skills/",
+		"files/agent":         "the agent's home: its own files and projects",
+		"workspaces":          "working trees as they were on disk, with relocated git metadata",
+		"secrets/credentials": "provider login homes (sign in again; tokens may have rotated)",
+		"secrets/secrets":     "the master key that seals secrets inside the database. KEEP PRIVATE.",
+	}
+	for _, rel := range copied {
+		desc := descriptions[rel]
+		if desc == "" {
+			desc = "copied from the appliance disk"
+		}
+		fmt.Fprintf(&b, "  %-29s %s\n", rel+"/", desc)
+	}
+	if !o.IncludeSecrets {
+		b.WriteString("  (provider logins and the master key were left out; re-run with -include-secrets to include them)\n")
+	}
+	b.WriteString("\nNotes\n-----\n")
+	b.WriteString("  Direct disk exports do not produce manifest.json, verification.json, or git-bundles/.\n")
+	return os.WriteFile(filepath.Join(o.Out, "README.txt"), []byte(b.String()), 0o600)
 }
 
 func copyTree(src, dst string) error {
