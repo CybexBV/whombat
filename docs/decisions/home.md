@@ -177,6 +177,12 @@ They land on John's yes.
 | HOM-85 | **The managed fake world has a Home box that speaks Home API 2 itself, in the page.** Off unless a journey picks a scenario (`fresh`: unclaimed; `shared`: Ines owns it from her phone, Teo is a member through two Whombats). The fake world's Whombats answer their own Home calls from its record, and its people, ways, joins and invites read out in Home API 2's own shapes by the same rules (`@whombat/client/home-box-app/fake-world`); journeys drive it through `__WHOMBAT_FAKE__.homeBox`. | The browser journeys must run the apps' own code (tunnels, the letters' proof, the sealed session), and the fake must never show more than a real Home box would. |
 | HOM-86 | **An organization's name menu lists the person's homes too, and its Add a box adds either kind.** The organization's own menu stays (its Whombats first), with Your homes after them and Add a box in place of Claim a Whombat. | A person who works on an organization's Whombat still owns or shares a home; Home must show once wherever their boxes are listed. |
 
+## Shared box Link stack (step 7)
+
+| # | Decision | Why |
+|---|---|---|
+| HOM-91 | **Whombat and the Home box share the relay client, door, own-address certificate checks and WebAuthn passkey verification in `@whombat/box-link` (`packages/box-link/`).** Its subpaths (`./outage`, `./relay`, `./door`, `./own-address`, `./passkeys`) have no database or backup-key derivation dependency: Whombat's server wires Postgres, A3 claim handling and backup-key envelopes around them, while the Home box runs its own Link, own-address door and passkey verification (`app.whombat.com` and `whombat.app` over `homePasskeyChallenge`) directly without PRF backup-key derivation. | One implementation of the relay lease, door TLS termination with per-host session-ticket isolation, CT watch and WebAuthn checks for both boxes; Home box backups open with the recovery code (HOM-34), not a passkey PRF key. |
+
 ## The House removal
 
 | # | Decision | Why |

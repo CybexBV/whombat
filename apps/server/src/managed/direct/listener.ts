@@ -23,7 +23,6 @@
  * ways it is for (`network.ts`), keep everyone's use of it bounded (`limits.ts`), and refuse Host and Origin values
  * that aren't this box (DNS rebinding, other sites' pages).
  */
-import { randomBytes } from 'node:crypto';
 import {
   createServer as createHttpServer,
   type IncomingMessage,
@@ -40,7 +39,14 @@ import { createServer as createHttpsServer } from 'node:https';
 import { createServer as createNetServer, isIP, type Server as NetServer, type Socket } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import type { Duplex } from 'node:stream';
-import { createSecureContext, type SecureContext, TLSSocket } from 'node:tls';
+import type { SecureContext } from 'node:tls';
+import {
+  type DirectDoor,
+  DOOR_HTTP2,
+  DoorTlsTerminator,
+  doorHostAllowed,
+  parseClientHelloSni,
+} from '@whombat/box-link/door';
 import {
   DIRECT_HEARTBEAT_MS,
   DIRECT_HELLO_TIMEOUT_MS,
@@ -86,31 +92,7 @@ export interface DirectMeta extends DirectArrival {
   hello: DirectHello;
 }
 
-/** The own address's side of a listener made for the relay's door (own-address.md). */
-export interface DirectDoor {
-  /**
-   * The hosts a browser can open now (`<name>.whombat.app`): the box's current host and, for a while after a rename or
-   * a move, the one it is leaving; each only while its certificate is served. Empty: every TLS handshake fails.
-   */
-  hosts(): readonly string[];
-  /** The certificate for one of those hosts, or null while none is served. */
-  context(host: string): SecureContext | null;
-  /** Answers some paths before the page (the well-known files); true when it answered. */
-  routes?(req: IncomingMessage, res: ServerResponse, path: string): boolean;
-  /** The page's Content-Security-Policy as a header, in place of the listener's own. */
-  policy: string;
-}
-
-/** The own address's HTTP/2 limits (own-address.md). */
-export const DOOR_HTTP2 = {
-  maxConcurrentStreams: 100,
-  maxHeaderListSize: 16 * 1024,
-  /** Megabytes per session (Node's unit). */
-  maxSessionMemory: 10,
-  /** A TLS handshake and then the request's headers each within this. */
-  handshakeTimeoutMs: 10_000,
-  idleMs: 5 * 60_000,
-} as const;
+export { type DirectDoor, DOOR_HTTP2, parseClientHelloSni };
 
 /** What became of a connection after its handshake: a session, a key this box refused, or a failed handshake. */
 export type DirectOutcome = 'session' | 'refused' | 'failed';
@@ -174,74 +156,6 @@ export interface DirectListenerStatus {
 }
 
 const SNIFF_TIMEOUT_MS = 10_000;
-/** Maximum TLS plaintext record length peeked for ClientHello SNI before handing straight to TLSSocket. */
-const MAX_CLIENT_HELLO_RECORD = 16_384;
-/** How often the own-address door rotates its TLS session ticket keys (keeps forward secrecy bounded). */
-const DOOR_TICKET_KEY_ROTATE_MS = 12 * 3_600_000;
-
-/**
- * Extracts the normalized SNI hostname from a complete TLS ClientHello record, or null if absent, malformed or split
- * across multiple TLS records. Used only to select the host's own session-ticket context; TLS verification still runs
- * inside OpenSSL.
- */
-export function parseClientHelloSni(buf: Buffer): string | null {
-  if (buf.length < 5 || buf[0] !== 0x16) return null;
-  const recLen = buf.readUInt16BE(3);
-  if (recLen === 0 || recLen > MAX_CLIENT_HELLO_RECORD || buf.length < 5 + recLen) return null;
-  let off = 5;
-  const end = 5 + recLen;
-  if (off + 4 > end || buf[off] !== 0x01) return null;
-  const hsLen = ((buf[off + 1] ?? 0) << 16) | ((buf[off + 2] ?? 0) << 8) | (buf[off + 3] ?? 0);
-  off += 4;
-  const hsEnd = Math.min(end, off + hsLen);
-  if (off + 34 > hsEnd) return null;
-  off += 34;
-  if (off + 1 > hsEnd) return null;
-  off += 1 + (buf[off] ?? 0);
-  if (off + 2 > hsEnd) return null;
-  off += 2 + buf.readUInt16BE(off);
-  if (off + 1 > hsEnd) return null;
-  off += 1 + (buf[off] ?? 0);
-  if (off + 2 > hsEnd) return null;
-  const extLen = buf.readUInt16BE(off);
-  off += 2;
-  const extEnd = Math.min(hsEnd, off + extLen);
-  while (off + 4 <= extEnd) {
-    const type = buf.readUInt16BE(off);
-    const len = buf.readUInt16BE(off + 2);
-    off += 4;
-    if (off + len > extEnd) return null;
-    if (type === 0x0000) {
-      if (len < 2) return null;
-      const listLen = buf.readUInt16BE(off);
-      let p = off + 2;
-      const listEnd = Math.min(off + len, p + listLen);
-      while (p + 3 <= listEnd) {
-        const nameType = buf[p] ?? -1;
-        const nameLen = buf.readUInt16BE(p + 1);
-        p += 3;
-        if (p + nameLen > listEnd) return null;
-        if (nameType === 0 && nameLen > 0) {
-          for (let i = p; i < p + nameLen; i += 1) {
-            const b = buf[i] ?? 0;
-            if (b < 0x21 || b > 0x7e) return null;
-          }
-          return (
-            buf
-              .subarray(p, p + nameLen)
-              .toString('latin1')
-              .toLowerCase()
-              .replace(/\.$/, '') || null
-          );
-        }
-        p += nameLen;
-      }
-      return null;
-    }
-    off += len;
-  }
-  return null;
-}
 /**
  * Sockets are accepted here and handed to the HTTP(S) server by hand, so that server's own no-delay default never
  * reaches them. With Nagle left on, a browser's first byte over HTTPS waited about 40 ms for an ACK the browser holds
@@ -284,9 +198,7 @@ export class DirectListener {
   private readonly http: Server;
   private readonly https: Server | null;
   private readonly h2: Http2SecureServer | null;
-  /** Per-host base SecureContexts (each with its own ticket keys), cleared on rotation or host/cert changes. */
-  private readonly doorBaseContexts = new Map<string, { ctx: SecureContext; certCtx: SecureContext }>();
-  private doorTicketTimer: NodeJS.Timeout | null = null;
+  private readonly doorTls: DoorTlsTerminator | null;
   private readonly wss: WebSocketServer;
   private readonly sockets = new Set<Socket>();
   private readonly clients = new Set<WebSocket>();
@@ -327,12 +239,15 @@ export class DirectListener {
     this.https?.on('upgrade', onUpgrade);
     this.https?.on('tlsClientError', () => {});
     this.h2 = options.door ? this.doorServer(options.door, onRequest, onUpgrade) : null;
-    if (options.door) {
-      this.doorTicketTimer = setInterval(() => {
-        this.doorBaseContexts.clear();
-      }, DOOR_TICKET_KEY_ROTATE_MS);
-      this.doorTicketTimer.unref?.();
-    }
+    this.doorTls =
+      options.door && this.h2
+        ? new DoorTlsTerminator({
+            door: options.door,
+            guard: () => this.guard,
+            server: this.h2,
+            onSecureConnection: (tls) => this.h2?.emit('secureConnection', tls),
+          })
+        : null;
     this.wss = new WebSocketServer({
       noServer: true,
       maxPayload: DIRECT_MAX_MESSAGE_BYTES,
@@ -398,17 +313,11 @@ export class DirectListener {
 
   async close(): Promise<void> {
     this.listening = false;
-    if (this.doorTicketTimer) clearInterval(this.doorTicketTimer);
-    this.doorTicketTimer = null;
-    this.doorBaseContexts.clear();
+    this.doorTls?.close();
     for (const ws of this.clients) ws.terminate();
     this.clients.clear();
     for (const socket of this.sockets) socket.destroy();
     this.sockets.clear();
-    for (const stream of this.doorPeeks) stream.destroy();
-    this.doorPeeks.clear();
-    for (const socket of this.doorSockets) socket.destroy();
-    this.doorSockets.clear();
     await Promise.all(
       this.servers.splice(0).map((s) => new Promise<void>((resolve) => s.close(() => resolve()))),
     );
@@ -454,9 +363,7 @@ export class DirectListener {
    * (its TLS name), or with port 443. The port the browser used is the door's, never this listener's.
    */
   private doorHost(req: IncomingMessage, host: string): boolean {
-    const raw = req.headers[':authority'] ?? req.headers.host;
-    const value = typeof raw === 'string' ? raw.trim().toLowerCase() : null;
-    return Boolean(value && (value === host || value === `${host}:443`));
+    return doorHostAllowed(req, host);
   }
 
   /* The own address ---------------------------------------------------------------------------------------------- */
@@ -510,200 +417,17 @@ export class DirectListener {
     return out;
   }
 
-  /** Per-host session-ticket context: isolated per served host and refreshed if its certificate changes or leaves. */
-  private doorBaseContextFor(door: DirectDoor, host: string): SecureContext | null {
-    const hosts = door.hosts();
-    for (const key of this.doorBaseContexts.keys()) {
-      if (!hosts.includes(key)) this.doorBaseContexts.delete(key);
-    }
-    if (!hosts.includes(host)) return null;
-    const certCtx = door.context(host);
-    if (!certCtx) {
-      this.doorBaseContexts.delete(host);
-      return null;
-    }
-    const existing = this.doorBaseContexts.get(host);
-    if (existing && existing.certCtx === certCtx) return existing.ctx;
-    const ctx = createSecureContext({ minVersion: 'TLSv1.2', ticketKeys: randomBytes(48) });
-    this.doorBaseContexts.set(host, { ctx, certCtx });
-    return ctx;
-  }
-
   /**
-   * One `web` door stream (a visitor's TLS connection, raw): counted against `src`, then TLS with the certificate of
-   * the host it names (the current one or the one the box is leaving; any other name fails the handshake) and the
-   * server. The TLS socket is made here rather than by the server, so it carries `src` as its peer address and the
-   * host it arrived at as its local one; it is handed over as Node's own TLS server does.
+   * One `web` door stream (a visitor's TLS connection, raw): terminated by `DoorTlsTerminator` with per-host isolated
+   * session-ticket keys and handed to the HTTP/2 server.
    */
   acceptDoor(stream: Duplex, src: string): void {
-    const door = this.options.door;
-    if (!door?.hosts().length || !this.h2 || !this.guard.openSocket(src)) {
+    if (!this.doorTls) {
       stream.destroy();
       return;
     }
-    const deadline = Date.now() + DOOR_HTTP2.handshakeTimeoutMs;
-    let open = true;
-    const closed = () => {
-      if (!open) return;
-      open = false;
-      this.doorPeeks.delete(stream);
-      this.guard.closeSocket(src);
-    };
-    let handshake: NodeJS.Timeout | null = setTimeout(() => stream.destroy(), DOOR_HTTP2.handshakeTimeoutMs);
-    handshake.unref?.();
-    const clearHandshake = () => {
-      if (handshake) clearTimeout(handshake);
-      handshake = null;
-    };
-
-    const startTls = (peeked: string | null) => {
-      this.doorPeeks.delete(stream);
-      if (!open || stream.destroyed) {
-        stream.on('error', () => {});
-        clearHandshake();
-        closed();
-        return;
-      }
-      const baseCtx = peeked ? this.doorBaseContextFor(door, peeked) : null;
-      let arrived: string | undefined;
-      const tls = new TLSSocket(stream, {
-        isServer: true,
-        server: this.h2 as never,
-        ...(baseCtx ? { secureContext: baseCtx } : {}),
-        minVersion: 'TLSv1.2',
-        ALPNProtocols: ['h2', 'http/1.1'],
-        SNICallback: (name, cb) => {
-          const host = name.toLowerCase().replace(/\.$/, '');
-          const context =
-            (!baseCtx || host === peeked) && door.hosts().includes(host) ? door.context(host) : null;
-          if (!context) {
-            cb(new Error('no certificate for that name'));
-            return;
-          }
-          arrived = host;
-          cb(null, context);
-        },
-      } as ConstructorParameters<typeof TLSSocket>[1]);
-      Object.defineProperty(tls, 'remoteAddress', { value: src });
-      Object.defineProperty(tls, 'localAddress', { get: () => arrived });
-      const closeTls = () => {
-        clearHandshake();
-        this.doorSockets.delete(tls);
-        closed();
-      };
-      this.doorSockets.add(tls);
-      tls.once('close', closeTls);
-      stream.once('close', () => tls.destroy());
-      tls.on('error', () => tls.destroy());
-      clearHandshake();
-      handshake = setTimeout(() => tls.destroy(), Math.max(1, deadline - Date.now()));
-      handshake.unref?.();
-      tls.once('secure', () => {
-        clearHandshake();
-        if (tls.destroyed) return;
-        // On TLS session resumption OpenSSL skips SNICallback; restore the host from the peeked ClientHello SNI
-        // (verified against the per-host ticket context and, on TLS 1.3, against `tls.servername`) and re-check that
-        // the host is still served before handing the socket to HTTP/2.
-        if (!arrived && tls.isSessionReused() && baseCtx && peeked) {
-          const sni =
-            typeof tls.servername === 'string' && tls.servername.length > 0
-              ? tls.servername.toLowerCase().replace(/\.$/, '')
-              : null;
-          if (sni && sni !== peeked) {
-            tls.destroy();
-            return;
-          }
-          arrived = peeked;
-        }
-        if (!arrived || !door.hosts().includes(arrived)) {
-          tls.destroy();
-          return;
-        }
-        // What Node's TLS server does before it hands a socket on: the HTTP/2 session waits for this flag to clear.
-        (tls as unknown as { _releaseControl?: () => boolean })._releaseControl?.();
-        (tls as unknown as { secureConnecting: boolean }).secureConnecting = false;
-        this.h2?.emit('secureConnection', tls);
-      });
-    };
-
-    // Peek the ClientHello record before creating TLSSocket so each served host keeps isolated ticket keys and
-    // resumed connections (TLS 1.3 and TLS 1.2) preserve `arrived`.
-    const chunks: Buffer[] = [];
-    let total = 0;
-    let expectedLen = 0;
-    let handedOff = false;
-    const finishPeek = (peeked: string | null, assembled?: Buffer) => {
-      if (handedOff) return;
-      handedOff = true;
-      stream.off('data', onData);
-      stream.off('end', onEnd);
-      stream.off('error', onError);
-      stream.off('close', onClose);
-      stream.pause();
-      if (total > 0)
-        stream.unshift(
-          assembled ?? (chunks.length === 1 ? (chunks[0] as Buffer) : Buffer.concat(chunks, total)),
-        );
-      startTls(peeked);
-    };
-    const onData = (chunk: Buffer | string) => {
-      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-      if (buf.length === 0) return;
-      chunks.push(buf);
-      total += buf.length;
-      if ((chunks[0] as Buffer)[0] !== 0x16) {
-        finishPeek(null);
-        return;
-      }
-      if (total < 5) return;
-      if (expectedLen === 0) {
-        let recLen: number;
-        if ((chunks[0] as Buffer).length >= 5) {
-          recLen = (chunks[0] as Buffer).readUInt16BE(3);
-        } else {
-          const header = Buffer.allocUnsafe(5);
-          let copied = 0;
-          for (const part of chunks) {
-            const take = Math.min(5 - copied, part.length);
-            part.copy(header, copied, 0, take);
-            copied += take;
-            if (copied === 5) break;
-          }
-          recLen = header.readUInt16BE(3);
-        }
-        if (recLen === 0 || recLen > MAX_CLIENT_HELLO_RECORD) {
-          finishPeek(null);
-          return;
-        }
-        expectedLen = 5 + recLen;
-      }
-      if (total < expectedLen) return;
-      const full = chunks.length === 1 ? (chunks[0] as Buffer) : Buffer.concat(chunks, total);
-      finishPeek(parseClientHelloSni(full), full);
-    };
-    const onEnd = () => {
-      clearHandshake();
-      stream.destroy();
-      closed();
-    };
-    const onError = () => {
-      clearHandshake();
-      stream.destroy();
-      closed();
-    };
-    const onClose = () => {
-      clearHandshake();
-      closed();
-    };
-    this.doorPeeks.add(stream);
-    stream.on('data', onData);
-    stream.once('end', onEnd);
-    stream.once('error', onError);
-    stream.once('close', onClose);
+    this.doorTls.accept(stream, src);
   }
-
-  private readonly doorPeeks = new Set<Duplex>();
-  private readonly doorSockets = new Set<TLSSocket>();
 
   /* Sockets ------------------------------------------------------------------------------------------------------ */
 

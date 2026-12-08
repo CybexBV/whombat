@@ -23,24 +23,29 @@
  */
 import { randomBytes } from 'node:crypto';
 import {
-  type AuthenticationResponseJSON,
-  type RegistrationResponseJSON,
-  verifyAuthenticationResponse,
-  verifyRegistrationResponse,
-} from '@simplewebauthn/server';
+  allPersonalPasskeyOrigins,
+  isHostedAppOrigin,
+  isPersonalPasskeyLinkTouch,
+  isPersonalPasskeyRecord,
+  PasskeyCheckError,
+  personalPasskeyHostedOrigins,
+  personalPasskeyOriginsFor,
+  personalPasskeyRpIdForSession,
+  type VerifiedPasskeyAssertion,
+  type VerifiedPasskeyRegistration,
+  verifyPersonalPasskeyAssertion,
+  verifyPersonalPasskeyLink,
+  verifyPersonalPasskeyRegistration,
+} from '@whombat/box-link/passkeys';
 import { isMemberAccountEmail } from '@whombat/core/domain';
 import {
-  HOSTED_APP_ORIGIN,
   HOSTED_APP_RP_ID,
   isPersonalPasskeyRpId,
   type OwnerPasskeyRecord,
-  PASSKEY_ANDROID_ORIGINS,
   PASSKEY_REGISTER_BEGIN_TTL_S,
   PASSKEYS_PER_ACCOUNT_MAX,
   type PasskeySummary,
-  PERSONAL_PASSKEY_IOS_ORIGIN,
   PERSONAL_PASSKEY_PLACES_MAX,
-  PERSONAL_PASSKEY_RP_ID,
   PERSONAL_PASSKEY_RP_IDS,
   PERSONAL_PASSKEY_TIMEOUT_MS,
   type PersonalPasskeyBeginOutput,
@@ -51,10 +56,7 @@ import {
   type PersonalPasskeyRecordInput,
   type PersonalPasskeyRecordOutput,
   type PersonalPasskeyRegisterInput,
-  personalPasskeyLinkChallengeBase64url,
   personalPasskeyNonce,
-  personalPasskeyOrigins,
-  personalPasskeyRegisterChallengeBase64url,
   personalPasskeyRpIdFor,
   verifyOwnerPasskey,
   type WebAuthnAuthenticationResponse,
@@ -106,7 +108,7 @@ export class PersonalPasskeyRefused extends Error {}
 
 /** Whether a row is a personal passkey (under `app.whombat.com` or `whombat.app`, not a single box's own host). */
 export function isPersonalPasskey(row: Pick<PasskeyRow, 'rpId'>): boolean {
-  return isPersonalPasskeyRpId(row.rpId);
+  return isPersonalPasskeyRecord(row);
 }
 
 const passkeyLimit = () =>
@@ -210,23 +212,17 @@ export class PersonalPasskeyService {
 
   /** The hosted app origins this box accepts (`https://app.whombat.com` plus configured `WHOMBAT_APP_URL` in dev). */
   hostedOrigins(): string[] {
-    const configured = this.services.config.WHOMBAT_APP_URL
-      ? new URL(this.services.config.WHOMBAT_APP_URL).origin
-      : null;
-    return configured && configured !== HOSTED_APP_ORIGIN
-      ? [HOSTED_APP_ORIGIN, configured]
-      : [HOSTED_APP_ORIGIN];
+    return personalPasskeyHostedOrigins(this.services.config.WHOMBAT_APP_URL);
   }
 
   /** Whether `origin` is the hosted unified app origin (`https://app.whombat.com` or configured dev `WHOMBAT_APP_URL`). */
   isHostedOrigin(origin: string | null | undefined): boolean {
-    return typeof origin === 'string' && this.hostedOrigins().includes(origin);
+    return isHostedAppOrigin(origin, this.hostedOrigins());
   }
 
   /** The origins a touch of your passkey may carry here; none while the box has no own address. */
   origins(): string[] {
-    const hosts = this.hosts();
-    return hosts.length ? personalPasskeyOrigins(hosts, this.hostedOrigins()) : [];
+    return allPersonalPasskeyOrigins(this.hosts(), this.hostedOrigins());
   }
 
   /**
@@ -236,22 +232,13 @@ export class PersonalPasskeyService {
    * When `appsOnly` is true, browser origins are excluded unless `allowHostedAppOrigin` permits the hosted app origin.
    */
   originsFor(rpId: string, appsOnly = false, options: { allowHostedAppOrigin?: boolean } = {}): string[] {
-    if (rpId === HOSTED_APP_RP_ID) {
-      if (appsOnly) {
-        return options.allowHostedAppOrigin
-          ? [...this.hostedOrigins(), ...PASSKEY_ANDROID_ORIGINS]
-          : [...PASSKEY_ANDROID_ORIGINS];
-      }
-      return [...this.hostedOrigins(), ...PASSKEY_ANDROID_ORIGINS];
-    }
-    const hosts = this.hosts();
-    if (!hosts.length) return [];
-    if (rpId === PERSONAL_PASSKEY_RP_ID) {
-      return appsOnly
-        ? [PERSONAL_PASSKEY_IOS_ORIGIN, ...PASSKEY_ANDROID_ORIGINS]
-        : [...hosts.map((h) => `https://${h}`), PERSONAL_PASSKEY_IOS_ORIGIN, ...PASSKEY_ANDROID_ORIGINS];
-    }
-    return [];
+    return personalPasskeyOriginsFor({
+      rpId,
+      hosts: this.hosts(),
+      hostedOrigins: this.hostedOrigins(),
+      appsOnly,
+      allowHostedAppOrigin: options.allowHostedAppOrigin === true,
+    });
   }
 
   /** Your passkey's RP ID where the box has an own address, else null (it can't be used here). */
@@ -266,20 +253,12 @@ export class PersonalPasskeyService {
    * strictly binds each RP ID to its own allowed origins.
    */
   rpIdFor(transport?: SessionTransport, requestedRpId?: string | null): string | null {
-    if (!this.rpIdHere()) return null;
-    if (transport?.via === 'direct') {
-      const origin = transport.page?.origin ?? null;
-      if (this.isHostedOrigin(origin)) {
-        return HOSTED_APP_RP_ID;
-      }
-      if (origin !== null) return PERSONAL_PASSKEY_RP_ID;
-      // Native direct client (`page === null`): honour a valid requested RP ID, else default to `whombat.app`.
-      return requestedRpId && isPersonalPasskeyRpId(requestedRpId) ? requestedRpId : PERSONAL_PASSKEY_RP_ID;
-    }
-    // Relay session (hosted web app or native app): honour a valid requested RP ID so `app.whombat.com` over the
-    // relay creates/links `app.whombat.com` credentials instead of falling back to `whombat.app`.
-    if (requestedRpId && isPersonalPasskeyRpId(requestedRpId)) return requestedRpId;
-    return PERSONAL_PASSKEY_RP_ID;
+    return personalPasskeyRpIdForSession({
+      ownHost: this.trust.ownAddress?.host(),
+      ...(transport ? { transport } : {}),
+      hostedOrigins: this.hostedOrigins(),
+      requestedRpId,
+    });
   }
 
   private async liveIds(accountId: string, tx: Tx | Services['db'] = this.db): Promise<string[]> {
@@ -341,42 +320,36 @@ export class PersonalPasskeyService {
   ): Promise<{ row: PasskeyRow; newCounter: number; synced: boolean }> {
     if (!isPersonalPasskey(row) || row.removedAt || !row.rpId)
       throw new PersonalPasskeyRefused('not your passkey here');
-    const origins = this.originsFor(row.rpId, options.appsOnly === true, {
-      allowHostedAppOrigin: options.allowHostedAppOrigin === true,
-    });
-    if (!origins.length) throw new PersonalPasskeyRefused('no own address');
-    if (response.id !== response.rawId || response.id !== row.id)
-      throw new PersonalPasskeyRefused('id and rawId differ');
-    const handle = response.response.userHandle;
-    if (!handle || !row.userHandle || handle !== row.userHandle || row.ownerHandle !== row.userHandle)
-      throw new PersonalPasskeyRefused('another user handle');
     if (!(await this.trust.passkeys.accountActive(this.db, row.accountId)))
       throw new PersonalPasskeyRefused('account gone, disabled or removed');
-    let info: Awaited<ReturnType<typeof verifyAuthenticationResponse>>['authenticationInfo'];
+    let info: VerifiedPasskeyAssertion;
     try {
-      const result = await verifyAuthenticationResponse({
-        response: response as AuthenticationResponseJSON,
-        expectedChallenge: challenge(),
-        expectedOrigin: origins,
-        expectedRPID: row.rpId,
-        expectedType: 'webauthn.get',
+      info = await verifyPersonalPasskeyAssertion({
+        response,
         credential: {
           id: row.id,
           publicKey: new Uint8Array(row.publicKey),
           counter: row.counter,
           transports: row.transports,
+          backupEligible: row.backupEligible,
+          rpId: row.rpId,
+          userHandle: row.userHandle,
+          ownerHandle: row.ownerHandle,
         },
-        requireUserVerification: true,
+        challenge,
+        hosts: this.hosts(),
+        hostedOrigins: this.hostedOrigins(),
+        appsOnly: options.appsOnly === true,
+        allowHostedAppOrigin: options.allowHostedAppOrigin === true,
       });
-      if (!result.verified) throw new Error('not verified');
-      info = result.authenticationInfo;
     } catch (err) {
-      throw new PersonalPasskeyRefused(`assertion: ${String(err)}`);
+      if (err instanceof PasskeyCheckError) throw new PersonalPasskeyRefused(err.message);
+      throw err;
     }
     return {
       row,
       newCounter: info.newCounter,
-      synced: row.backupEligible || info.credentialDeviceType === 'multiDevice' || info.credentialBackedUp,
+      synced: info.synced,
     };
   }
 
@@ -476,48 +449,28 @@ export class PersonalPasskeyService {
       );
       throw passkeyInvalid();
     }
-    let info: Awaited<ReturnType<typeof verifyRegistrationResponse>>['registrationInfo'];
+    let info: VerifiedPasskeyRegistration;
     let verifiedRpId: string;
+    let record: OwnerPasskeyRecord;
     try {
-      const verified = await verifyRegistrationResponse({
-        response: input.response as RegistrationResponseJSON,
-        expectedChallenge: personalPasskeyRegisterChallengeBase64url({
-          nonce: begin.nonce,
-          appliance: this.trust.appliancePeerId,
-          endpoint: viewer.peerId,
-        }),
-        expectedOrigin: expectedOrigins,
-        expectedRPID: begin.rpId,
-        expectedType: 'webauthn.create',
-        requireUserVerification: true,
+      const verified = await verifyPersonalPasskeyRegistration({
+        response: input.response,
+        record: input.record,
+        nonce: begin.nonce,
+        rpId: begin.rpId,
+        appliancePeerId: this.trust.appliancePeerId,
+        endpointPeerId: viewer.peerId,
+        hosts: this.hosts(),
+        hostedOrigins: this.hostedOrigins(),
       });
-      if (!verified.verified || verified.registrationInfo.credential.id !== input.response.id)
-        throw new Error('not verified');
-      info = verified.registrationInfo;
-      if (!info.rpID || info.rpID !== begin.rpId) throw new Error('missing or mismatched rpId');
-      verifiedRpId = info.rpID;
-      if (!isPersonalPasskeyRpId(verifiedRpId) || !this.originsFor(verifiedRpId).includes(info.origin))
-        throw new Error('origin does not match rpId');
+      info = verified.registration;
+      verifiedRpId = info.rpId;
+      record = verified.record;
     } catch (err) {
       this.services.log.info({ err: String(err) }, 'your passkey: a registration did not verify');
       throw passkeyInvalid();
     }
-    // The list the device signed for it: the owner handle in it is self-certifying (it is the owner's public key).
-    const record = verifyOwnerPasskey(input.record, input.record.userHandle);
-    const listProblem = !record
-      ? 'not signed by its owner handle'
-      : record.credentialId !== info.credential.id
-        ? 'names another credential'
-        : !sameKey(record.publicKey, info.credential.publicKey)
-          ? 'names another public key'
-          : !record.appliances.includes(this.trust.appliancePeerId)
-            ? 'doesn’t name this Whombat'
-            : null;
-    if (!record || listProblem) {
-      this.services.log.info({ reason: listProblem }, 'your passkey: a new one’s list was refused');
-      throw passkeyInvalid();
-    }
-    const backupEligible = info.credentialDeviceType === 'multiDevice';
+    const backupEligible = info.backupEligible;
     const list = { record, places: this.placesFor(record, input.places) };
     const now = this.now();
     const row = await this.services.pipeline.transactAccount(async (tx) => {
@@ -536,15 +489,15 @@ export class PersonalPasskeyService {
       const [inserted] = await tx
         .insert(appliancePasskeys)
         .values({
-          id: info.credential.id,
+          id: info.credentialId,
           accountId: account.id,
           name: input.name,
           ownerHandle: record.userHandle,
-          publicKey: Buffer.from(info.credential.publicKey),
-          counter: info.credential.counter,
-          transports: input.response.response.transports ?? info.credential.transports ?? [],
+          publicKey: Buffer.from(info.publicKey),
+          counter: info.counter,
+          transports: info.transports,
           backupEligible,
-          backedUp: info.credentialBackedUp,
+          backedUp: info.backedUp,
           createdByEndpointId: endpoint.id,
           createdAt: now,
           rpId: verifiedRpId,
@@ -663,19 +616,13 @@ export class PersonalPasskeyService {
     viewer: SessionPrincipal,
     input: { items: readonly PersonalPasskeyLinkItem[]; response: WebAuthnAuthenticationResponse },
   ): boolean {
-    try {
-      if (input.response.id !== input.response.rawId) return false;
-      const client = fromPayload(input.response.response.clientDataJSON) as Record<string, unknown>;
-      return (
-        client.type === 'webauthn.get' &&
-        client.challenge ===
-          personalPasskeyLinkChallengeBase64url({ items: input.items, endpoint: viewer.peerId }) &&
-        typeof client.origin === 'string' &&
-        this.origins().includes(client.origin)
-      );
-    } catch {
-      return false;
-    }
+    return isPersonalPasskeyLinkTouch({
+      items: input.items,
+      endpointPeerId: viewer.peerId,
+      response: input.response,
+      hosts: this.hosts(),
+      hostedOrigins: this.hostedOrigins(),
+    });
   }
 
   /* link ---------------------------------------------------------------------------------------------------------- */
@@ -694,19 +641,7 @@ export class PersonalPasskeyService {
   ): Promise<PasskeySummary> {
     const { account, endpoint } = requireEnrolled(viewer);
     const begin = this.beginOf(session, input.nonce, account.id, endpoint.id, true);
-    const origins = this.origins();
-    const { response } = input;
-    const handle = response.response.userHandle;
-    const record = handle ? verifyOwnerPasskey(input.record, handle) : null;
-    if (
-      !begin ||
-      !origins.length ||
-      !this.itemsNameThisBox(input.items, begin.nonce) ||
-      !record ||
-      response.id !== response.rawId ||
-      record.credentialId !== response.id ||
-      !record.appliances.includes(this.trust.appliancePeerId)
-    ) {
+    if (!begin) {
       this.services.log.info('your passkey: a link was refused before its touch was checked');
       throw passkeyInvalid();
     }
@@ -717,40 +652,34 @@ export class PersonalPasskeyService {
       .from(appliancePasskeys)
       .where(
         and(
-          eq(appliancePasskeys.id, record.credentialId),
+          eq(appliancePasskeys.id, input.response.id),
           eq(appliancePasskeys.accountId, account.id),
           isNull(appliancePasskeys.removedAt),
         ),
       );
-    let info: Awaited<ReturnType<typeof verifyAuthenticationResponse>>['authenticationInfo'];
+    let info: VerifiedPasskeyAssertion;
     let verifiedRpId: string;
+    let record: OwnerPasskeyRecord;
     try {
-      const verified = await verifyAuthenticationResponse({
-        response: response as AuthenticationResponseJSON,
-        expectedChallenge: personalPasskeyLinkChallengeBase64url({
-          items: input.items,
-          endpoint: viewer.peerId,
-        }),
-        expectedOrigin: origins,
-        expectedRPID: [...PERSONAL_PASSKEY_RP_IDS],
-        expectedType: 'webauthn.get',
-        requireUserVerification: true,
-        credential: {
-          id: record.credentialId,
-          publicKey: new Uint8Array(Buffer.from(record.publicKey, 'base64url')),
-          counter: known?.counter ?? 0,
-        },
+      const verified = await verifyPersonalPasskeyLink({
+        response: input.response,
+        record: input.record,
+        items: input.items,
+        nonce: begin.nonce,
+        appliancePeerId: this.trust.appliancePeerId,
+        endpointPeerId: viewer.peerId,
+        knownCounter: known?.counter ?? 0,
+        hosts: this.hosts(),
+        hostedOrigins: this.hostedOrigins(),
       });
-      if (!verified.verified) throw new Error('not verified');
-      info = verified.authenticationInfo;
-      verifiedRpId = info.rpID;
-      if (!isPersonalPasskeyRpId(verifiedRpId) || !this.originsFor(verifiedRpId).includes(info.origin))
-        throw new Error('origin does not match rpId');
+      info = verified.assertion;
+      verifiedRpId = info.rpId;
+      record = verified.record;
     } catch (err) {
       this.services.log.info({ err: String(err) }, 'your passkey: a link’s touch did not verify');
       throw passkeyInvalid();
     }
-    const synced = info.credentialDeviceType === 'multiDevice' || info.credentialBackedUp;
+    const synced = info.backupEligible || info.backedUp;
     const list = { record, places: this.placesFor(record, input.places) };
     const now = this.now();
     const row = await this.services.pipeline.transactAccount(async (tx) => {
@@ -797,7 +726,7 @@ export class PersonalPasskeyService {
         counter: info.newCounter,
         transports: [] as string[],
         backupEligible: synced,
-        backedUp: info.credentialBackedUp,
+        backedUp: info.backedUp,
         createdByEndpointId: endpoint.id,
         createdAt: now,
         lastUsedAt: null,

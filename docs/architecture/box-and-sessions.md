@@ -2,7 +2,13 @@
 
 Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 
-## The box and the encrypted session (`apps/server/src/managed/`)
+## The box and the encrypted session (`apps/server/src/managed/`, `packages/box-link/`)
+
+The relay client, relay stream, door stream/TLS termination, own-address certificate/CT checks and WebAuthn passkey
+verification live in `@whombat/box-link` (`packages/box-link/`: `./outage`, `./relay`, `./door`, `./own-address`,
+`./passkeys`) with no database or backup-key derivation dependency, so Whombat and Whombat Home share them. Whombat's
+`apps/server/src/managed/` wires its Postgres state, A3 claim link, backup-key envelopes and Noise session endpoint
+around them.
 
 `managed/boot.ts` starts the session endpoint: a relay client (tickets from the manager's socket, open only while
 Whombat Link runs; a relay that names a lease in its welcome gets a `renew` with a fresh ticket about 90 s before the lease

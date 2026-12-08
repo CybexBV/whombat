@@ -6,15 +6,18 @@
  */
 import { randomBytes } from 'node:crypto';
 import {
-  type AuthenticationResponseJSON,
-  type RegistrationResponseJSON,
-  verifyAuthenticationResponse,
-  verifyRegistrationResponse,
-} from '@simplewebauthn/server';
+  buildStepUpOptions,
+  PasskeyCheckError,
+  PasskeyFailureWindow,
+  passkeyCounterMoved,
+  type VerifiedPasskeyAssertion,
+  type VerifiedPasskeyRegistration,
+  verifyPasskeyAssertion,
+  verifyPasskeyRegistration,
+} from '@whombat/box-link/passkeys';
 import {
   HOSTED_APP_RP_ID,
   type OwnerPasskeyRecord,
-  PASSKEY_ENROLL_FAILURES_PER_HOUR,
   PASSKEY_REGISTER_BEGIN_TTL_S,
   PASSKEYS_PER_ACCOUNT_MAX,
   type PasskeySummary,
@@ -59,7 +62,6 @@ export interface PasskeyBegin {
 }
 
 export const PASSKEY_REGISTER_BEGIN_TTL_MS = PASSKEY_REGISTER_BEGIN_TTL_S * 1000;
-const FAILURE_WINDOW_MS = 3600_000;
 /** How long the browser or the phone may wait for the person's touch in a step-up (the begin lives 300 s). */
 const STEP_UP_TIMEOUT_MS = 120_000;
 const STATE_ID = 1;
@@ -94,13 +96,15 @@ const passkeysLock = (accountId: string) =>
 class PasskeyRefused extends Error {}
 
 export class PasskeyService {
-  /** Failed `enroll.passkey` attempts per peer (PK-05, PK-D06). In memory: one server per appliance. */
-  private readonly failures = new Map<string, number[]>();
+  /** Failed `enroll.passkey` attempts per peer. In memory: one server per appliance. */
+  private readonly failures: PasskeyFailureWindow;
 
   constructor(
     private readonly services: Services,
     private readonly trust: TrustService,
-  ) {}
+  ) {
+    this.failures = new PasskeyFailureWindow({ now: () => this.now().getTime() });
+  }
 
   private get db() {
     return this.services.db;
@@ -219,10 +223,10 @@ export class PasskeyService {
     )
       throw passkeyInvalid();
     const { rpId, origins } = this.rp();
-    let info: Awaited<ReturnType<typeof verifyRegistrationResponse>>['registrationInfo'];
+    let info: VerifiedPasskeyRegistration;
     try {
-      const verified = await verifyRegistrationResponse({
-        response: input.response as RegistrationResponseJSON,
+      info = await verifyPasskeyRegistration({
+        response: input.response,
         expectedChallenge: passkeyRegisterChallengeBase64url({
           controlNonce: input.controlNonce,
           applianceNonce: begin.nonce,
@@ -230,17 +234,12 @@ export class PasskeyService {
         }),
         expectedOrigin: origins,
         expectedRPID: rpId,
-        expectedType: 'webauthn.create',
-        requireUserVerification: true,
       });
-      if (!verified.verified || verified.registrationInfo.credential.id !== input.response.id)
-        throw new PasskeyRefused('not verified');
-      info = verified.registrationInfo;
     } catch (err) {
       this.services.log.info({ err: String(err) }, 'passkey: a registration did not verify');
       throw passkeyInvalid();
     }
-    const backupEligible = info.credentialDeviceType === 'multiDevice';
+    const backupEligible = info.backupEligible;
     const row = await this.services.pipeline.transactAccount(async (tx) => {
       // One registration per account at a time: the limit is counted under the lock.
       await this.lockForNew(tx, account.id);
@@ -249,15 +248,15 @@ export class PasskeyService {
       const [inserted] = await tx
         .insert(appliancePasskeys)
         .values({
-          id: info.credential.id,
+          id: info.credentialId,
           accountId: account.id,
           name: input.name,
           ownerHandle: begin.ownerHandle ?? null,
-          publicKey: Buffer.from(info.credential.publicKey),
-          counter: info.credential.counter,
-          transports: input.response.response.transports ?? info.credential.transports ?? [],
+          publicKey: Buffer.from(info.publicKey),
+          counter: info.counter,
+          transports: info.transports,
           backupEligible,
-          backedUp: info.credentialBackedUp,
+          backedUp: info.backedUp,
           createdByEndpointId: endpoint.id,
           createdAt: now,
         })
@@ -286,19 +285,8 @@ export class PasskeyService {
 
   /* enroll.passkey (PK-05) --------------------------------------------------------------------- */
 
-  private recentFailures(peerId: string): number[] {
-    const since = this.now().getTime() - FAILURE_WINDOW_MS;
-    const recent = (this.failures.get(peerId) ?? []).filter((at) => at > since);
-    if (recent.length) this.failures.set(peerId, recent);
-    else this.failures.delete(peerId);
-    return recent;
-  }
-
   private recordFailure(peerId: string): void {
-    const recent = this.recentFailures(peerId);
-    recent.push(this.now().getTime());
-    if (this.failures.size > 10_000) this.failures.clear();
-    this.failures.set(peerId, recent);
+    this.failures.record(peerId);
   }
 
   /**
@@ -335,7 +323,7 @@ export class PasskeyService {
     },
     transport?: SessionTransport,
   ) {
-    if (this.recentFailures(identity.peerId).length >= PASSKEY_ENROLL_FAILURES_PER_HOUR)
+    if (this.failures.limited(identity.peerId))
       throw new ApiError(
         'rate_limited',
         'Too many passkey attempts from this device. Wait an hour and try again.',
@@ -365,10 +353,7 @@ export class PasskeyService {
         .where(eq(appliancePasskeys.id, verified.row.id))
         .for('update');
       // Removed, or another enroll moved the counter meanwhile (a replay racing the original).
-      const counterOk =
-        verified.newCounter === 0 && (row?.counter ?? 0) === 0
-          ? true
-          : verified.newCounter > (row?.counter ?? 0);
+      const counterOk = passkeyCounterMoved(row?.counter ?? 0, verified.newCounter);
       if (!row || row.removedAt || !counterOk || !(await this.accountActive(tx, row.accountId))) {
         this.recordFailure(identity.peerId);
         throw passkeyInvalid();
@@ -444,31 +429,28 @@ export class PasskeyService {
     if (!(await this.accountActive(this.db, row.accountId)))
       throw new PasskeyRefused('account gone or disabled');
     const { rpId, origins } = this.rp();
-    let info: Awaited<ReturnType<typeof verifyAuthenticationResponse>>['authenticationInfo'];
+    let info: VerifiedPasskeyAssertion;
     try {
-      const result = await verifyAuthenticationResponse({
-        response: response as AuthenticationResponseJSON,
-        expectedChallenge: challenge(),
+      info = await verifyPasskeyAssertion({
+        response,
+        expectedChallenge: challenge,
         expectedOrigin: origins,
         expectedRPID: rpId,
-        expectedType: 'webauthn.get',
         credential: {
           id: row.id,
           publicKey: new Uint8Array(row.publicKey),
           counter: row.counter,
           transports: row.transports,
+          backupEligible: row.backupEligible,
         },
-        requireUserVerification: true,
       });
-      if (!result.verified) throw new Error('not verified');
-      info = result.authenticationInfo;
     } catch (err) {
-      throw new PasskeyRefused(`assertion: ${String(err)}`);
+      throw new PasskeyRefused(err instanceof PasskeyCheckError ? err.message : `assertion: ${String(err)}`);
     }
     return {
       row,
       newCounter: info.newCounter,
-      synced: row.backupEligible || info.credentialDeviceType === 'multiDevice' || info.credentialBackedUp,
+      synced: info.synced,
     };
   }
 
@@ -538,18 +520,7 @@ export class PasskeyService {
       )
       .orderBy(desc(appliancePasskeys.createdAt))
       .limit(PASSKEYS_PER_ACCOUNT_MAX);
-    if (!rows.length) return null;
-    return {
-      challenge,
-      rpId,
-      allowCredentials: rows.map((r) => ({
-        type: 'public-key' as const,
-        id: r.id,
-        ...(r.transports.length ? { transports: r.transports.slice(0, 8) } : {}),
-      })),
-      userVerification: 'required',
-      timeout: STEP_UP_TIMEOUT_MS,
-    };
+    return buildStepUpOptions({ challenge, rpId, credentials: rows, timeout: STEP_UP_TIMEOUT_MS });
   }
 
   /**
@@ -581,10 +552,7 @@ export class PasskeyService {
         .from(appliancePasskeys)
         .where(eq(appliancePasskeys.id, verified.row.id))
         .for('update');
-      const counterOk =
-        verified.newCounter === 0 && (row?.counter ?? 0) === 0
-          ? true
-          : verified.newCounter > (row?.counter ?? 0);
+      const counterOk = passkeyCounterMoved(row?.counter ?? 0, verified.newCounter);
       if (!row || row.removedAt || row.accountId !== accountId || !counterOk) return false;
       await tx
         .update(appliancePasskeys)
@@ -623,10 +591,10 @@ export class PasskeyService {
     )
       throw passkeyInvalid();
     const { rpId, origins } = this.rp();
-    let info: Awaited<ReturnType<typeof verifyAuthenticationResponse>>['authenticationInfo'];
+    let info: VerifiedPasskeyAssertion;
     try {
-      const verified = await verifyAuthenticationResponse({
-        response: input.response as AuthenticationResponseJSON,
+      info = await verifyPasskeyAssertion({
+        response: input.response,
         expectedChallenge: passkeyLinkChallenge({
           nonce: begin.nonce,
           appliance: this.trust.appliancePeerId,
@@ -635,19 +603,16 @@ export class PasskeyService {
         }),
         expectedOrigin: origins,
         expectedRPID: rpId,
-        requireUserVerification: true,
         credential: {
           id: record.credentialId,
-          publicKey: new Uint8Array(Buffer.from(record.publicKey, 'base64url')),
+          publicKey: record.publicKey,
           counter: 0,
         },
       });
-      if (!verified.verified) throw passkeyInvalid();
-      info = verified.authenticationInfo;
     } catch {
       throw passkeyInvalid();
     }
-    const synced = info.credentialDeviceType === 'multiDevice';
+    const synced = info.backupEligible;
     const row = await this.services.pipeline.transactAccount(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`whombat/passkeys/${account.id}`}))`);
       if (synced && (await this.deviceBoundOnly(tx))) throw passkeyNotAllowed();
@@ -674,7 +639,7 @@ export class PasskeyService {
         counter: info.newCounter,
         transports: [] as string[],
         backupEligible: synced,
-        backedUp: info.credentialBackedUp,
+        backedUp: info.backedUp,
         createdByEndpointId: endpoint.id,
         createdAt: now,
         removedAt: null,

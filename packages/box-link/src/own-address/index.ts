@@ -1,0 +1,28 @@
+export {
+  createMemoryOwnAddressStore,
+  OWN_ADDRESS_SOON_FOR_MS,
+  OWN_ADDRESS_SOON_POLL_MS,
+  OWN_ADDRESS_WAITING_POLL_MS,
+  OwnAddressCertManager,
+  type OwnAddressCertManagerOptions,
+  type OwnAddressCertRecord,
+  type OwnAddressCertStore,
+  type OwnAddressLeavingHost,
+  type OwnAddressManagerPort,
+  ownAddressReadDue,
+  ownAddressStatePollMs,
+  type RecordedForeignCertificate,
+  type ServedOwnAddressCert,
+  spkiSha256,
+  summaryFailure,
+  verifyOwnAddressCert,
+} from './cert';
+export {
+  coversAny,
+  coversHost,
+  type ForeignCertificate,
+  foreignCertificates,
+  knownZoneCertificate,
+  UNCHECKED_AFTER_MS,
+  uncheckedSince,
+} from './ct';

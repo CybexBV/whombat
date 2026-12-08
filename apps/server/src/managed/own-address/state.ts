@@ -19,11 +19,22 @@
  * Whenever what it takes changes, `onChange` tells the relay client, which declares it anew. Everything a person is
  * sent to (the screen, device links, the claim link, HTTPS addresses) names the current host only.
  */
-import { createHash, randomInt, X509Certificate } from 'node:crypto';
-import { createSecureContext, type SecureContext } from 'node:tls';
+import { randomInt } from 'node:crypto';
+import type { SecureContext } from 'node:tls';
+import {
+  OWN_ADDRESS_SOON_FOR_MS,
+  OWN_ADDRESS_SOON_POLL_MS,
+  OWN_ADDRESS_WAITING_POLL_MS,
+  type OwnAddressLeavingHost,
+  ownAddressReadDue,
+  ownAddressStatePollMs,
+  type ServedOwnAddressCert,
+  spkiSha256,
+  summaryFailure,
+  verifyOwnAddressCert,
+} from '@whombat/box-link/own-address';
 import {
   OWN_ADDRESS_CT_POLL_S,
-  OWN_ADDRESS_STATE_POLL_S,
   type OwnAddressCtResponse,
   type OwnAddressStateResponse,
 } from '@whombat/control-contracts/local';
@@ -41,60 +52,22 @@ import { coversAny, type ForeignCertificate, foreignCertificates, knownZoneCerti
 
 const STATE_ID = 1;
 
-/**
- * Why the manager has no certificate yet and when it tries again, for the person's screen: only while it is failing,
- * and only with a reason the contract can carry (an odd code from a newer manager is left out, not sent broken).
- */
-export function summaryFailure(
-  acme: OwnAddressStateResponse['acme'],
-): NonNullable<OwnAddressSummary['failure']> | undefined {
-  if (acme.state !== 'failing' || !acme.error || !/^[a-z0-9_]{1,40}$/.test(acme.error)) return undefined;
-  const at = acme.nextAttemptAt ? Date.parse(acme.nextAttemptAt) : Number.NaN;
-  return { reason: acme.error, retryAt: Number.isFinite(at) ? new Date(at).toISOString() : null };
-}
-/** While the box waits for its first certificate (the manager probes and orders right after registering). */
-export const OWN_ADDRESS_WAITING_POLL_MS = 30_000;
-/**
- * Right after a start or a move of Link, while it waits for its first certificate: the person who just linked the box
- * waits on the account site for its address, and the runtime must read the label soon to declare it to the relay
- * (the manager's probe of the path needs it). Reads of the manager are local and cheap; after the first minutes the
- * 30-second pace returns, so a certificate that fails for hours isn't asked about every few seconds.
- */
-export const OWN_ADDRESS_SOON_POLL_MS = 1_000;
-export const OWN_ADDRESS_SOON_FOR_MS = 10 * 60_000;
+export {
+  OWN_ADDRESS_SOON_FOR_MS,
+  OWN_ADDRESS_SOON_POLL_MS,
+  OWN_ADDRESS_WAITING_POLL_MS,
+  type OwnAddressLeavingHost,
+  ownAddressReadDue,
+  spkiSha256,
+  summaryFailure,
+};
+
 const STEADY_TICK_MS = 60_000;
-
-function statePollMs(at: number, soonUntil: number, waiting: boolean, renewing: boolean): number {
-  if (waiting && at < soonUntil) return OWN_ADDRESS_SOON_POLL_MS;
-  if (waiting || renewing) return OWN_ADDRESS_WAITING_POLL_MS;
-  return OWN_ADDRESS_STATE_POLL_S * 1000;
-}
-
-/** Whether the manager's state is due to be read now (`at` and the others in epoch ms). */
-export function ownAddressReadDue(o: {
-  at: number;
-  lastPollAt: number;
-  soonUntil: number;
-  waiting: boolean;
-  renewing: boolean;
-}): boolean {
-  return o.at - o.lastPollAt >= statePollMs(o.at, o.soonUntil, o.waiting, o.renewing);
-}
 /** Draws of a label in a row that control may call used, then a pause. */
 export const LABEL_DRAWS_MAX = 5;
 export const LABEL_PAUSE_MS = 3_600_000;
 /** A register that couldn't reach control is tried again this soon. */
 const REGISTER_RETRY_MS = 60_000;
-
-/** A certificate the box serves now, for one host. */
-interface Served {
-  host: string;
-  serial: string;
-  spkiSha256: string;
-  notBefore: Date;
-  notAfter: Date;
-  context: SecureContext;
-}
 
 export interface OwnAddressOptions {
   services: Services;
@@ -110,25 +83,12 @@ export interface OwnAddressOptions {
   drawsLabel?: () => boolean;
 }
 
-/** The SHA-256 of a certificate's DER SubjectPublicKeyInfo, lower-case hex (Cert Spotter's `pubkey_sha256`). */
-export function spkiSha256(certPem: string): string {
-  const der = new X509Certificate(certPem).publicKey.export({ type: 'spki', format: 'der' });
-  return createHash('sha256').update(der).digest('hex');
-}
-
-/** The host the box is leaving, while it still answers there. */
-export interface OwnAddressLeavingHost {
-  label: string;
-  host: string;
-  until: Date;
-}
-
 export class OwnAddressService {
   /** The manager's last answer; null before the first, or none (404). */
   private state: OwnAddressStateResponse | null = null;
   private ct: OwnAddressCtResponse | null = null;
   /** The certificates served now, by host: the current host's and the leaving one's. */
-  private readonly served = new Map<string, Served>();
+  private readonly served = new Map<string, ServedOwnAddressCert>();
   /** The hosts last told to `onHosts` (null before the first definite answer). */
   private lastHosts: string[] | null = null;
   private reach = true;
@@ -204,7 +164,8 @@ export class OwnAddressService {
     const now = this.now().getTime();
     const renewal = this.renewalAt();
     const leaving = this.leaving()?.until.getTime() ?? Infinity;
-    const nextPoll = this.lastPollAt + statePollMs(now, this.soonUntil, this.waiting(), now >= renewal);
+    const nextPoll =
+      this.lastPollAt + ownAddressStatePollMs(now, this.soonUntil, this.waiting(), now >= renewal);
     const due = Math.min(now + STEADY_TICK_MS, leaving, renewal > now ? renewal : Infinity, nextPoll);
     this.stateTimer = setTimeout(
       () => {
@@ -416,19 +377,9 @@ export class OwnAddressService {
     if (!fetch) return;
     try {
       const pair = await (leaving ? fetch(host) : fetch());
-      if (pair.host !== host) throw new Error('the certificate is for another host');
-      const spki = spkiSha256(pair.certPem);
-      if (spki !== pair.spkiSha256) throw new Error('the certificate’s key isn’t the one named');
-      const context = createSecureContext({ cert: pair.certPem, key: pair.keyPem, minVersion: 'TLSv1.2' });
+      const verified = verifyOwnAddressCert(pair, host);
       await this.recordOwn([pair]);
-      this.served.set(host, {
-        host,
-        serial: pair.serial,
-        spkiSha256: spki,
-        notBefore: new Date(pair.notBefore),
-        notAfter: new Date(pair.notAfter),
-        context,
-      });
+      this.served.set(host, verified);
       this.services.log.info({ notAfter: pair.notAfter, leaving }, 'own address: serving a new certificate');
       this.onReady?.();
     } catch (err) {
