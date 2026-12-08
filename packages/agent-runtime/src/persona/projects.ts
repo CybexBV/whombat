@@ -4,10 +4,16 @@
  */
 import type { DispatchContext } from '@whombat/core';
 import { defuseDelimiters } from './defuse';
+import { replyLanguageOf } from './voices';
+
+/** The quick reply that takes every suggestion of the interview, in the language the person is answered in. */
+const TAKE_ALL = { en: 'Take all suggestions', nl: 'Neem alle voorstellen over' } as const;
+
+const TAKE_ALL_MARK = '{takeAll}';
 
 const STAGE_LINES: Record<string, string> = {
   interview:
-    'Interview the person in one message: every open choice of the brief at once, as one short numbered list with your suggestion for each, ending with `REPLIES: Take all suggestions` and asks: true so it stays tracked. When the summary says who builds each stage, make that one item of the list (whether this project needs something different). When they take all suggestions or answer, keep everything with project_brief in that turn (their answers, your suggestions for the rest; what they change in who builds goes in project_brief’s software, for that stage alone) and ask again only what is still unclear. When the brief is complete, look at the repository read-only first (a T3 Code question that changes nothing, with no finish line), then draft the roadmap with project_roadmap as soon as you have it: never ask whether to put it up, its plan card’s Go ahead is the approval. Use the design stage only for UI/screen mockups (never for architecture decisions or API specs — use contract or backend for those). Put only repo-relative file or folder paths in sensitive (put behavioural rules in constraints). If a milestone belongs in a different repository than the project’s default, set that milestone’s project field to its T3 Code project. Keep every milestone a concrete deliverable T3 Code can build and verify in the repository: put multi-day live runs or physical hardware handoffs into automated verification scripts and runbooks rather than a step that waits on real-world days, and say what is left for the person by hand in that milestone’s byHand. When the project has screens people will use, make a quick mockup of the main ones as HTML pages, show them with show_pages and put them on the message that offers the roadmap, so the person sees what will be built.',
+    'Interview the person in one message: every open choice of the brief at once, as one short numbered list with your suggestion for each, ending with `REPLIES: {takeAll}` and asks: true so it stays tracked. When the summary says who builds each stage, make that one item of the list (whether this project needs something different). When they take all suggestions or answer, keep everything with project_brief in that turn (their answers, your suggestions for the rest; what they change in who builds goes in project_brief’s software, for that stage alone) and ask again only what is still unclear. When the brief is complete, look at the repository read-only first (a T3 Code question that changes nothing, with no finish line), then draft the roadmap with project_roadmap as soon as you have it: never ask whether to put it up, its plan card’s Go ahead is the approval. Use the design stage only for UI/screen mockups (never for architecture decisions or API specs — use contract or backend for those). Put only repo-relative file or folder paths in sensitive (put behavioural rules in constraints). If a milestone belongs in a different repository than the project’s default, set that milestone’s project field to its T3 Code project. Keep every milestone a concrete deliverable T3 Code can build and verify in the repository: put multi-day live runs or physical hardware handoffs into automated verification scripts and runbooks rather than a step that waits on real-world days, and say what is left for the person by hand in that milestone’s byHand. When the project has screens people will use, make a quick mockup of the main ones as HTML pages, show them with show_pages and put them on the message that offers the roadmap, so the person sees what will be built.',
   roadmap:
     'The roadmap waits for the person’s Go ahead on the plan card. Their words in the chat are not that approval, and you never give it: answer their questions and redraft with project_roadmap when they want changes. It is the only approval the project needs: after it, Whombat runs every step to the end by itself, designs and contracts included. When you offer it, say in a line which steps leave something for them to do by hand (the summary’s “By hand”).',
   running:
@@ -25,7 +31,9 @@ export function projectTurnLines(ctx: DispatchContext): string[] {
     '[[project · where it stands · Whombat’s record]]',
     defuseDelimiters(p.summary),
     '[[/project]]',
-    ...(STAGE_LINES[p.state] ? [STAGE_LINES[p.state] as string] : []),
+    ...(STAGE_LINES[p.state]
+      ? [(STAGE_LINES[p.state] as string).replace(TAKE_ALL_MARK, TAKE_ALL[replyLanguageOf(ctx)])]
+      : []),
     ...(wake
       ? [
           `Whombat woke you for this project: ${defuseDelimiters(p.event ?? 'it moved on')}`,

@@ -7,9 +7,10 @@ import { describe, expect, it } from 'vitest';
 import { mention } from '../testing/contexts';
 import { projectTurnLines } from './projects';
 
-const inProject = (state: string) =>
+const inProject = (state: string, replyLanguage?: 'en' | 'nl') =>
   DispatchContext.parse({
     ...mention,
+    ...(replyLanguage ? { replyLanguage } : {}),
     project: { projectId: 'prj_one', state, summary: 'Interview: goal and audience missing.' },
   });
 
@@ -21,5 +22,11 @@ describe('projectTurnLines', () => {
     expect(text).toContain('project_roadmap');
     expect(text).toContain('Go ahead');
     expect(text).not.toContain('at most three');
+  });
+
+  it('offers the quick reply that takes all suggestions in the language the person is answered in', () => {
+    const text = projectTurnLines(inProject('interview', 'nl')).join('\n');
+    expect(text).toContain('REPLIES: Neem alle voorstellen over');
+    expect(text).not.toContain('Take all suggestions');
   });
 });
