@@ -6,7 +6,10 @@
  * - T3 Code fixing the empty backup page, running the tests, with pull request #48;
  * - the Vault checklist, 2 of 5 tasks done, one needing Mara's OK (its card in the thread);
  * - T3 Code's invoice change in another repository, waiting for the checks on #212;
- * - yesterday's first-start work in a third repository, settled when its pull request merged.
+ * - yesterday's first-start work in a third repository, settled when its pull request merged;
+ * - two software projects Neo runs (Whombat projects.md): Whombat Home stage two at step 5 of 8, its frontend with the
+ *   second reviewer, and the screens' remote control paused at step 2 because a required check never reported, each
+ *   with its live card at the thread's end.
  *
  * T3 Code's jobs show their stage track and parts in their threads; `jobs` adds a job in every state of that view.
  * Times count back from when the world was made.
@@ -19,6 +22,7 @@ import type {
   Handoff,
   Message,
   MessageCard,
+  ProjectWork,
   ThreadSettle,
   ThreadWork,
 } from '@whombat/core';
@@ -39,6 +43,9 @@ export const CODE_HANDOFF_THREAD = 'msg_chat-code-backup';
 export const CODE_TASKS_THREAD = 'msg_chat-code-vault';
 export const CODE_CHECKS_THREAD = 'msg_chat-code-invoice';
 export const CODE_SETTLED_THREAD = 'msg_chat-code-boot';
+/** The threads of the projects Neo runs: one at work, one paused. */
+export const CODE_PROJECT_THREAD = 'msg_chat-code-project';
+export const CODE_PROJECT_PAUSED_THREAD = 'msg_chat-code-project-paused';
 /** The visual suite's switch for the software work (as `whombat:fixture-council`); `jobs` adds a job in every state. */
 export const CODE_FIXTURE_KEY = 'whombat:fixture-code';
 
@@ -96,6 +103,8 @@ export interface CodeWorld {
   /** A council's or checklist's progress, by thread. */
   work: Map<string, ThreadWork>;
   handoffs: Handoff[];
+  /** The projects at work, each one's live card (`conversations.handoffs`' `projects`). */
+  projects: ProjectWork[];
   settled: [string, ThreadSettle][];
   /** The repository a thread's work is in, by thread: its row's icon. */
   repos: Map<string, ChatThreadRepo>;
@@ -238,6 +247,25 @@ export function codeWorld({
 
   const messages = [
     ...thread(
+      CODE_PROJECT_PAUSED_THREAD,
+      30 * 60,
+      'Let me control Whombat Home from the screens in the house.',
+      [
+        [29 * 60, 'The roadmap has 4 steps. I’ll start once you say Go ahead.'],
+        [3 * 60, 'I paused it at step 2: the required check never reported. I’ll carry on once it does.'],
+      ],
+    ),
+    ...thread(
+      CODE_PROJECT_THREAD,
+      28 * 60,
+      'Build stage two of Whombat Home: rooms, scenes and a calmer start page.',
+      [
+        [27 * 60, 'The roadmap has 8 steps. I’ll start once you say Go ahead.'],
+        [3 * 60, 'Step 4 landed: scenes work on the phone and the web. Step 5, the rooms page, is next.'],
+        [25, 'The rooms page is built. A second reviewer is checking it now.'],
+      ],
+    ),
+    ...thread(
       CODE_SETTLED_THREAD,
       26 * 60,
       'The first start of AcmeOS takes almost two minutes. Can it be faster?',
@@ -324,6 +352,60 @@ export function codeWorld({
       since: ago(38),
       steps: [{ text: 'Writing the change', detail: null, done: true }],
       pullRequests: [`${GH}/tracker-web/pull/212`],
+    }),
+  ];
+  const project = (
+    over: Partial<ProjectWork> & Pick<ProjectWork, 'id' | 'rootId' | 'title'>,
+  ): ProjectWork => ({
+    conversationId: conversationId as ProjectWork['conversationId'],
+    agentId: bot as ProjectWork['agentId'],
+    state: 'running',
+    needsYou: false,
+    steps: 8,
+    done: 4,
+    step: null,
+    label: null,
+    waiting: null,
+    activity: null,
+    activityAt: null,
+    thread: null,
+    ...over,
+  });
+  const projects: ProjectWork[] = [
+    project({
+      id: 'prj_fixturehome2',
+      rootId: CODE_PROJECT_THREAD as ProjectWork['rootId'],
+      title: 'Whombat Home stage two',
+      step: { n: 5, title: 'Rooms page' },
+      label: 'Frontend · Being reviewed',
+      activity: 'Reviewer: Running the tests · Checking RoomsPage.tsx',
+      activityAt: ago(3),
+      thread: {
+        kind: 'review',
+        title: 'Review - Rooms page',
+        url: `${T3}/review-rooms-page`,
+        program: 'Claude · claude-opus-5-5',
+        since: ago(22),
+      },
+    }),
+    project({
+      id: 'prj_fixturescreens',
+      rootId: CODE_PROJECT_PAUSED_THREAD as ProjectWork['rootId'],
+      title: 'Whombat Home on the screens',
+      state: 'paused',
+      needsYou: true,
+      steps: 4,
+      done: 1,
+      step: { n: 2, title: 'Remote control' },
+      label: 'Backend · Paused',
+      waiting: 'A required check never reported. I carry on once it does.',
+      thread: {
+        kind: 'lead',
+        title: `${ASSISTANT_NAME} - Remote control`,
+        url: `${T3}/remote-control`,
+        program: 'Codex · gpt-6.1-sol',
+        since: ago(4 * 60),
+      },
     }),
   ];
   // A job in every other state of the job view (`VITE_FIXTURE_CODE=jobs`).
@@ -448,7 +530,7 @@ export function codeWorld({
     [CODE_TASKS_THREAD, { fullName: 'acme/shop', name: 'shop', iconUrl: null }],
     [CODE_CHECKS_THREAD, { fullName: 'acme/desk', name: 'desk', iconUrl: null }],
   ]);
-  return { messages, work, handoffs, settled, repos };
+  return { messages, work, handoffs, projects, settled, repos };
 }
 
 /** A job fixture's pull request as this repository's `#number`. */

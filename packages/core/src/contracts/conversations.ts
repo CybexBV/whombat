@@ -11,6 +11,8 @@ import {
   Handoff,
   HandoffActivityItem,
   HandoffQueuedMessage,
+  PROJECT_WORKS_MAX,
+  ProjectWork,
 } from '../domain/handoff.js';
 import { JobAnswersBody } from '../domain/job-result.js';
 import { Message, MessageTextInput, PINS_MAX, Reaction, ReactionValue } from '../domain/message.js';
@@ -25,10 +27,14 @@ import { OkResponse } from './errors.js';
 const B = z.object({ burrow: BurrowParam });
 const BC = B.extend({ conversationId: ConversationId });
 
-/** `conversations.handoffs` and the `conversation.handoffs` frame: a conversation's hand-overs, oldest first. */
+/**
+ * `conversations.handoffs` and the `conversation.handoffs` frame: a conversation's hand-overs, oldest first, and the
+ * projects at work from it (optional: absent from a Whombat from before them; an app from before them strips it).
+ */
 export const ConversationHandoffs = z.object({
   conversationId: ConversationId,
   handoffs: z.array(Handoff).max(HANDOFFS_MAX),
+  projects: z.array(ProjectWork).max(PROJECT_WORKS_MAX).optional(),
 });
 export type ConversationHandoffs = z.infer<typeof ConversationHandoffs>;
 

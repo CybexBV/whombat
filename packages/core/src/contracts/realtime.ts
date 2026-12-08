@@ -16,7 +16,7 @@ import { ChatRoom, Conversation, NotifyLevel, ThreadPlace, ThreadSettle } from '
 import { Deployment } from '../domain/deployment.js';
 import { FinanceAdministrationId } from '../domain/finance.js';
 import { Grant } from '../domain/grant.js';
-import { HANDOFFS_MAX, Handoff } from '../domain/handoff.js';
+import { HANDOFFS_MAX, Handoff, PROJECT_WORKS_MAX, ProjectWork } from '../domain/handoff.js';
 import { HomePart, HomeSummary } from '../domain/home.js';
 import { HOST_CPU24H_POINTS, HostAlert, HostGuestState, HostServer } from '../domain/hosts.js';
 import { HostInstallState, HostRepointState } from '../domain/hosts-enroll.js';
@@ -329,11 +329,13 @@ export const RealtimeEvent = z.discriminatedUnion('type', [
   /**
    * Work the agent handed over from a conversation moved on (Whombat t3code.md T3-25): started, a new step, a question,
    * a permission it waits for, its end, or the agent's answer after it. Topic `conv`; it carries the conversation's whole
-   * list (`conversations.handoffs`), which replaces the one the client has.
+   * list (`conversations.handoffs`), which replaces the one the client has. `projects` (optional, absent from a Whombat
+   * from before it): the projects at work from the conversation, each one's live card (Whombat projects.md).
    */
   ev('conversation.handoffs', {
     conversationId: ConversationId,
     handoffs: z.array(Handoff).max(HANDOFFS_MAX),
+    projects: z.array(ProjectWork).max(PROJECT_WORKS_MAX).optional(),
   }),
   /**
    * A channel was made, renamed, archived or brought back, or its settings changed, or someone joined or was removed

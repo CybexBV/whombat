@@ -487,7 +487,14 @@ export function createChatChannelFixtures(
   // Software work: its threads, their councils' and checklists' progress, and T3 Code's hand-overs.
   const code = options.code
     ? codeWorld({ made, person, bot, message, conversationId: DEFAULT_CHAT_ID })
-    : { messages: [], work: new Map<string, ThreadWork>(), handoffs: [], settled: [], repos: new Map() };
+    : {
+        messages: [],
+        work: new Map<string, ThreadWork>(),
+        handoffs: [],
+        projects: [],
+        settled: [],
+        repos: new Map(),
+      };
   messages = [...messages, ...code.messages];
 
   /** Mara's bug that Neo handed to T3 Code six minutes ago (AP-6616). */
@@ -1301,7 +1308,7 @@ export function createChatChannelFixtures(
       });
     }
     if (route === `GET /conversations/${conversation.id}/handoffs`)
-      return json({ conversationId: conversation.id, handoffs: handoffs() });
+      return json({ conversationId: conversation.id, handoffs: handoffs(), projects: code.projects });
     // Remote live activity for a handoff (usable away from LAN).
     const actMatch = new RegExp(`^/conversations/${conversation.id}/handoffs/([^/]+)/activity$`).exec(rest);
     if (actMatch && req.method === 'GET') {
@@ -1410,7 +1417,7 @@ export function createChatChannelFixtures(
           .join(' · ');
         code.handoffs[at] = { ...was, program: program || was.program };
       }
-      return json({ conversationId: conversation.id, handoffs: handoffs() });
+      return json({ conversationId: conversation.id, handoffs: handoffs(), projects: code.projects });
     }
     if (route === 'GET /chats/unread') {
       if ((url.searchParams.get('room') ?? 'chat') !== 'chat') return null;

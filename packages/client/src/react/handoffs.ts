@@ -4,7 +4,7 @@
  * phone share it.
  */
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { Handoff, JobAnswersBody, Message } from '@whombat/core';
+import type { Handoff, JobAnswersBody, Message, ProjectWork } from '@whombat/core';
 import {
   api,
   type ConversationHandoffs,
@@ -23,6 +23,7 @@ export const useHandoffsQuery = queryHook(api.conversations.handoffs);
 export const useHandoffActivityQuery = queryHook(api.conversations.handoffActivity);
 
 const NONE: readonly Handoff[] = [];
+const NO_PROJECTS: readonly ProjectWork[] = [];
 
 /**
  * The conversation's hand-overs, oldest first. Empty while they load, when asked for nothing (`conversationId` null or
@@ -38,6 +39,22 @@ export function useHandoffs(
     { retry: false },
   );
   return data?.handoffs ?? NONE;
+}
+
+/**
+ * The projects at work from the conversation, each one's live card (Whombat projects.md), from the same read as its
+ * hand-overs. Empty while it loads and from a Whombat from before them.
+ */
+export function useProjectWorks(
+  burrow: string | null | undefined,
+  conversationId: string | null | undefined,
+  enabled = true,
+): readonly ProjectWork[] {
+  const { data } = useHandoffsQuery(
+    burrow && conversationId && enabled ? { params: { burrow, conversationId } } : null,
+    { retry: false },
+  );
+  return data?.projects ?? NO_PROJECTS;
 }
 
 /**

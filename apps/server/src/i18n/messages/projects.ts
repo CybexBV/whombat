@@ -132,4 +132,42 @@ export const PROJECTS = splitPairs({
     'It changes sensitive files. Go ahead lets it land.',
     'Het verandert gevoelige bestanden. Ga je gang laat het binnenkomen.',
   ],
+  // The live card at the end of a project's thread: why it is paused, in a few words.
+  'project.card.waiting.person': [
+    'You paused it. Tell me when to carry on.',
+    'Je hebt het gepauzeerd. Zeg maar wanneer ik verder kan.',
+  ],
+  'project.card.waiting.signin': [
+    'My sign-in to T3 Code ran out. Sign in again under Connections.',
+    'Mijn aanmelding bij T3 Code is verlopen. Meld je opnieuw aan onder Koppelingen.',
+  ],
+  'project.card.waiting.launchLost': [
+    'T3 Code was signed in again while work started. Have a look there.',
+    'T3 Code werd opnieuw aangemeld terwijl het werk startte. Kijk daar even.',
+  ],
+  'project.card.waiting.tries': ['This step failed three times.', 'Deze stap is drie keer misgegaan.'],
+  'project.card.waiting.stageTries': [
+    'This step didn’t pass review and checks after several tries.',
+    'Deze stap kwam na meerdere pogingen niet door de controle.',
+  ],
+  'project.card.waiting.landedDiffers': [
+    'What landed isn’t what I checked.',
+    'Wat er binnenkwam is niet wat ik heb gecontroleerd.',
+  ],
+  'project.card.waiting.landedEarly': [
+    'Work reached the main branch before I checked it.',
+    'Werk stond al op de hoofdbranch voordat ik het had gecontroleerd.',
+  ],
+  'project.card.waiting.model': [
+    'The AI set to build it can’t run in T3 Code now.',
+    'De AI die het moet bouwen kan nu niet draaien in T3 Code.',
+  ],
+  'project.card.waiting.stalled': [
+    'Twice there was no news for six hours.',
+    'Twee keer gebeurde er zes uur lang niets.',
+  ],
+  'project.card.waiting.missingCheck': [
+    'A required check never reported. I carry on once it does.',
+    'Een verplichte controle heeft niets gemeld. Ik ga verder zodra hij dat doet.',
+  ],
 });

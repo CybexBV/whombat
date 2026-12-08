@@ -8,6 +8,7 @@ import type {
   CouncilKind,
   CouncilStage,
   Handoff,
+  ProjectWork,
   ThreadWork,
   ThreadWorkMember,
 } from '@whombat/core';
@@ -17,6 +18,7 @@ import { clientTree } from './i18n/catalog';
 import { CARDS_AREA_WORDS } from './i18n/messages/chatWork/cards';
 import { WORK_AREA_WORDS } from './i18n/messages/chatWork/work';
 import { jobDoing } from './job';
+import { projectDoing } from './projectWork';
 
 /** The work line's words in a locale (English when none is given). */
 const lineWords = (locale?: string | null) => clientTree(locale, WORK_AREA_WORDS).workLine;
@@ -116,14 +118,15 @@ function spokenOf(who: string, text: string, since: number | null, nowMs: number
 
 /**
  * The work line of a thread's row, or null when nothing goes on from it, in a locale (English when none is given). A
- * council or checklist (`thread.work`) comes before a lone T3 Code hand-over; whatever waits for the person wins.
- * `handoffs`: the thread's own (`threadHandoffs`).
+ * council or checklist (`thread.work`) comes before a project, and a project before a lone T3 Code hand-over; whatever
+ * waits for the person wins. `handoffs`: the thread's own (`threadHandoffs`); `projects`: its own (`threadProjects`).
  */
 export function threadWorkLine(
   thread: Pick<ChatThread, 'work'>,
   handoffs: readonly Handoff[],
   nowMs: number,
   locale?: string | null,
+  projects: readonly ProjectWork[] = [],
 ): WorkLine | null {
   const words = lineWords(locale);
   const w = thread.work ?? null;
@@ -172,6 +175,27 @@ export function threadWorkLine(
       progress: w.total ? { kind: 'steps', done: w.done, working: w.working, total: w.total } : null,
       members: [],
       spoken: spokenOf(words.tasks, text, since, nowMs, words),
+    };
+  }
+  const project = projects[0] ?? null;
+  if (project && handoff?.state !== 'needs_ok') {
+    const { text, tone } = projectDoing(project, words.projectStep, locale);
+    const since = tone === 'live' ? ms(project.thread?.since) : null;
+    return {
+      who: words.project,
+      text,
+      tone,
+      since,
+      progress: project.steps
+        ? {
+            kind: 'steps',
+            done: Math.min(project.done, project.steps),
+            working: tone === 'live' && project.done < project.steps ? 1 : 0,
+            total: project.steps,
+          }
+        : null,
+      members: [],
+      spoken: spokenOf(words.project, text, since, nowMs, words),
     };
   }
   if (handoff) {

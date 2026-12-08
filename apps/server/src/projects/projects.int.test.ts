@@ -22,12 +22,14 @@ import {
 } from '../db/schema/index';
 import { IDS } from '../seed/test-world';
 import { useFinishOverridesForTests } from '../t3code/finish';
+import { conversationWork } from '../t3code/handoffs';
 import { setConnectionKeys } from '../test/connections';
 import { useTestServer } from '../test/harness';
 import { mcpClient } from '../test/mcp';
 import { agentTokenFor, sessionFor } from '../test/tokens';
 import { useVaultNetForTests } from '../vault/net';
-import { createProject, launchEnded, launchSent } from './commands';
+import { publishProjectCards } from './card';
+import { createProject, launchEnded, launchSent, leadActive } from './commands';
 import { followMilestones } from './follow';
 import { followLanding } from './gate';
 import { launchProjectThread, type ProjectLaunch } from './launch';
@@ -415,5 +417,53 @@ describe('logs', () => {
     const text = JSON.stringify(seen);
     expect(text).not.toContain(SECRET_GOAL);
     expect(text).not.toContain('Harbor');
+  });
+});
+
+describe('the live card at the thread’s end', () => {
+  it('lists a running project beside the hand-overs, sends it again when it moves, and drops it once it ended', async () => {
+    const { project, stepIds } = await aProject(2);
+    const started = await launchProjectThread(t.services, project, leadOf(stepIds[0] as string));
+    if (started.status !== 'started') throw new Error('not started');
+    const sent: { projects?: { id: string; activity: string | null }[] }[] = [];
+    const off = t.services.bus.onFrame((f) => {
+      if (f.event.type === 'conversation.handoffs' && f.event.conversationId === IDS.dmDusty)
+        sent.push(f.event);
+    });
+    try {
+      const work = await conversationWork(t.services, t.burrowId, IDS.dmDusty);
+      const card = work.projects?.find((p) => p.id === project.id);
+      expect(card).toMatchObject({
+        state: 'running',
+        steps: 2,
+        step: { n: 1, title: 'Milestone 1' },
+        thread: { kind: 'lead', title: `Dusty - ${SECRET_GOAL}` },
+      });
+      expect(card?.thread?.url).toBeTruthy();
+      const on = new Set([t.burrowId]);
+      await publishProjectCards(t.services, on);
+      const first = sent.length;
+      // Nothing moved: nothing is sent again.
+      await publishProjectCards(t.services, on);
+      expect(sent.length).toBe(first);
+      await t.commit(IDS.dusty, leadActive, {
+        projectId: project.id,
+        stepId: stepIds[0] as string,
+        items: 3,
+        activity: 'Running the tests',
+      });
+      await publishProjectCards(t.services, on);
+      expect(sent.length).toBe(first + 1);
+      expect(sent.at(-1)?.projects?.find((p) => p.id === project.id)?.activity).toBe('Running the tests');
+      await db()
+        .update(projects)
+        .set({ state: 'finished', endedAt: t.services.clock() })
+        .where(eq(projects.id, project.id));
+      await publishProjectCards(t.services, on);
+      expect(sent.length).toBe(first + 2);
+      expect(sent.at(-1)?.projects?.some((p) => p.id === project.id)).toBe(false);
+    } finally {
+      off();
+    }
   });
 });

@@ -1,0 +1,338 @@
+/**
+ * A project's live card at the end of its thread (docs/decisions/projects.md): while it runs or is paused, the step at
+ * work, the plan card's word for where it stands, what its builder or reviewer does now and the T3 Code thread at work.
+ * It only shows: the project's threads in T3 Code are Whombat's to drive, never the person's from the card. Listed
+ * beside the conversation's hand-overs (`conversations.handoffs`), and sent again by the project pass whenever what it
+ * shows changed (`publishProjectCards`).
+ */
+import { PROJECT_WORKS_MAX, type ProjectWork, type ProjectWorkThread, projectsOn } from '@whombat/core';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { threadUrl } from '../council/run';
+import type { Db, Tx } from '../db/client';
+import {
+  burrows,
+  catalogConnections,
+  type ProjectLaunchRow,
+  type ProjectMilestone,
+  type ProjectRow,
+  plans,
+  projectLaunches,
+  projects,
+} from '../db/schema/index';
+import type { StoredStep } from '../domain/plans';
+import { type ServerMessageKey, tServer } from '../i18n/catalog';
+import { burrowLocale } from '../i18n/locale';
+import type { Services } from '../services';
+import { programOf } from '../t3code/handoff';
+import { publishHandoffs } from '../t3code/handoffs';
+import { webUrl } from '../things/kinds/business/common';
+import { rec, str } from '../things/words';
+import { AT_WORK, LANDED, milestoneOf, openProjects } from './record';
+import { stepsFromRecord } from './roadmap';
+import { stepNumber } from './tell';
+
+/** The parts of a project its card is made of. */
+export type CardProject = Pick<
+  ProjectRow,
+  | 'id'
+  | 'burrowId'
+  | 'conversationId'
+  | 'threadRootId'
+  | 'agentId'
+  | 'title'
+  | 'state'
+  | 'pausedWhy'
+  | 'pausedFrom'
+  | 'milestones'
+  | 'ask'
+  | 'planId'
+>;
+
+/** A launch as its card reads it: its call's title and AI only (the call itself carries the whole brief). */
+export type CardLaunch = Pick<
+  ProjectLaunchRow,
+  'projectId' | 'milestoneId' | 'kind' | 'state' | 'threadId' | 'sentAt' | 'answeredAt' | 'connectionId'
+> & { title: string | null; modelSelection: unknown };
+
+/** Why a project is paused, in a few words for its card; a reason not listed here shows the label alone. */
+const WAITING: Record<string, ServerMessageKey> = {
+  person: 'project.card.waiting.person',
+  signin: 'project.card.waiting.signin',
+  launch_lost: 'project.card.waiting.launchLost',
+  tries: 'project.card.waiting.tries',
+  stage_tries: 'project.card.waiting.stageTries',
+  landed_differs: 'project.card.waiting.landedDiffers',
+  landed_early: 'project.card.waiting.landedEarly',
+  model: 'project.card.waiting.model',
+  stalled: 'project.card.waiting.stalled',
+  missing_check: 'project.card.waiting.missingCheck',
+};
+
+/** States of a launch whose thread is at work for the project now. */
+const LIVE_LAUNCH: readonly string[] = ['sent', 'started'];
+
+/** How long a card waits for T3 Code's page of its thread before it says T3 Code's address instead. */
+const URL_WAIT_MS = 1500;
+
+/** Whether a project shows a card: it runs, or it was paused once its roadmap was under way. Pure. */
+export function showsCard(project: Pick<ProjectRow, 'state' | 'pausedFrom'>): boolean {
+  if (project.state === 'running') return true;
+  return project.state === 'paused' && project.pausedFrom !== 'interview' && project.pausedFrom !== 'roadmap';
+}
+
+/**
+ * The step the card is about: the one at work, else the one waiting for the person's yes, a landed one waiting for
+ * Beta, one waiting for its repository, or the one the project stopped at. Pure.
+ */
+export function cardMilestone(project: Pick<ProjectRow, 'milestones' | 'ask'>): ProjectMilestone | null {
+  const ms = project.milestones;
+  return (
+    ms.find((m) => AT_WORK.includes(m.state)) ??
+    (project.ask ? milestoneOf(project, project.ask.stepId) : null) ??
+    ms.find((m) => m.state === 'landed') ??
+    ms.find((m) => m.state === 'queued' && typeof m.handoffs.waitingForProject === 'string') ??
+    ms.find((m) => m.state === 'failed' || m.state === 'stopped') ??
+    null
+  );
+}
+
+/**
+ * The launch whose thread the card names: the newest at work on the step (a reviewer starts after its builder), else
+ * the step's builder, else its newest. Only one T3 Code gave a thread to. Pure.
+ */
+export function cardLaunch<L extends CardLaunch>(launches: readonly L[], stepId: string): L | null {
+  const mine = launches
+    .filter((l) => l.milestoneId === stepId && l.threadId)
+    .sort((a, b) => b.sentAt.getTime() - a.sentAt.getTime());
+  return (
+    mine.find((l) => LIVE_LAUNCH.includes(l.state)) ?? mine.find((l) => l.kind === 'lead') ?? mine[0] ?? null
+  );
+}
+
+/** The thread part of a card; its page (`url`) only the box's T3 Code connection knows. Pure. */
+export function cardThread(launch: CardLaunch, url: string | null = null): ProjectWorkThread {
+  const selection = rec(launch.modelSelection);
+  const instance = str(selection.instanceId);
+  return {
+    kind: launch.kind,
+    title: (launch.title?.trim() || 'A T3 Code thread').slice(0, 160),
+    url,
+    // The AI the launch asked for; none: T3 Code chose.
+    program: instance
+      ? programOf({ thread: { providerInstanceId: instance, model: str(selection.model) } })
+      : null,
+    since: (launch.answeredAt ?? launch.sentAt).toISOString(),
+  };
+}
+
+const isoOf = (v: unknown): string | null => {
+  if (typeof v !== 'string') return null;
+  const t = Date.parse(v);
+  return Number.isFinite(t) ? new Date(t).toISOString() : null;
+};
+
+/**
+ * A project's card, or null when it shows none (it hasn't started, or it ended). `steps`: the plan's steps (their
+ * titles); `launch`: the one `cardLaunch` picked; `locale`: the Whombat's. Pure.
+ */
+export function projectWorkOf(
+  project: CardProject,
+  steps: readonly StoredStep[],
+  launch: CardLaunch | null,
+  locale: string | null,
+  url: string | null = null,
+): ProjectWork | null {
+  if (!showsCard(project)) return null;
+  const paused = project.state === 'paused';
+  const m = cardMilestone(project);
+  const planStep = m
+    ? (steps.find((s) => s.id === m.stepId) ??
+      ({ id: m.stepId, title: '', state: 'queued', stateLabel: null, note: null } as unknown as StoredStep))
+    : null;
+  // The plan card's own words for the step, so the two never disagree.
+  const shown = m && planStep ? stepsFromRecord(project, [planStep], locale)[0] : undefined;
+  const why = paused ? WAITING[project.pausedWhy ?? 'person'] : undefined;
+  const waiting = why ? tServer(locale, why) : (shown?.note ?? null);
+  const activity =
+    !paused && m && AT_WORK.includes(m.state) && typeof m.handoffs.activity === 'string'
+      ? m.handoffs.activity.replace(/\s+/g, ' ').trim().slice(0, 200) || null
+      : null;
+  return {
+    id: project.id,
+    conversationId: project.conversationId,
+    rootId: project.threadRootId,
+    agentId: project.agentId,
+    title: project.title.trim().slice(0, 160) || 'A project',
+    state: paused ? 'paused' : 'running',
+    needsYou: (paused && !!project.pausedWhy && project.pausedWhy !== 'person') || !!project.ask,
+    steps: project.milestones.length,
+    done: project.milestones.filter((x) => LANDED.includes(x.state)).length,
+    step: m
+      ? {
+          n: stepNumber(project, m.stepId),
+          title: (planStep?.title.trim() || project.title.trim() || m.stepId).slice(0, 200),
+        }
+      : null,
+    label: shown?.stateLabel ? shown.stateLabel.slice(0, 160) : null,
+    waiting: waiting ? waiting.slice(0, 300) : null,
+    activity,
+    activityAt: activity && m ? isoOf(m.handoffs.eventAt) : null,
+    thread: launch ? cardThread(launch, url) : null,
+  };
+}
+
+/* Reading the cards ----------------------------------------------------------------------------------------------- */
+
+interface Card {
+  project: CardProject;
+  work: ProjectWork;
+  launch: CardLaunch | null;
+}
+
+/** The cards of these projects, without their threads' pages: their plans' steps and their launches read at once. */
+async function cardsOf(db: Db | Tx, rows: readonly CardProject[], locale: string): Promise<Card[]> {
+  const shown = rows.filter(showsCard);
+  if (!shown.length) return [];
+  const planIds = shown.flatMap((p) => (p.planId ? [p.planId] : []));
+  const planRows = planIds.length
+    ? await db.select({ id: plans.id, steps: plans.steps }).from(plans).where(inArray(plans.id, planIds))
+    : [];
+  const stepIds = shown.flatMap((p) => {
+    const m = cardMilestone(p);
+    return m ? [m.stepId] : [];
+  });
+  const launches: CardLaunch[] = stepIds.length
+    ? await db
+        .select({
+          projectId: projectLaunches.projectId,
+          milestoneId: projectLaunches.milestoneId,
+          kind: projectLaunches.kind,
+          state: projectLaunches.state,
+          threadId: projectLaunches.threadId,
+          sentAt: projectLaunches.sentAt,
+          answeredAt: projectLaunches.answeredAt,
+          connectionId: projectLaunches.connectionId,
+          // Only what the card names: the call itself carries the whole brief.
+          title: sql<string | null>`${projectLaunches.call}->>'title'`,
+          modelSelection: sql<unknown>`${projectLaunches.call}->'modelSelection'`,
+        })
+        .from(projectLaunches)
+        .where(
+          and(
+            inArray(
+              projectLaunches.projectId,
+              shown.map((p) => p.id),
+            ),
+            inArray(projectLaunches.milestoneId, stepIds),
+            isNotNull(projectLaunches.threadId),
+          ),
+        )
+        .orderBy(desc(projectLaunches.sentAt))
+    : [];
+  return shown.flatMap((project) => {
+    const m = cardMilestone(project);
+    const launch = m
+      ? cardLaunch(
+          launches.filter((l) => l.projectId === project.id),
+          m.stepId,
+        )
+      : null;
+    const steps = planRows.find((r) => r.id === project.planId)?.steps ?? [];
+    const work = projectWorkOf(project, steps, launch, locale);
+    return work ? [{ project, work, launch }] : [];
+  });
+}
+
+/** T3 Code's page of a card's thread, not waited for long: a cold read says T3 Code's address and warms the next. */
+async function pageOf(services: Services, launch: CardLaunch): Promise<string | null> {
+  if (!launch.threadId) return null;
+  const [connection] = await services.db
+    .select()
+    .from(catalogConnections)
+    .where(eq(catalogConnections.id, launch.connectionId));
+  if (!connection) return null;
+  const fallback = webUrl(connection.baseUrl);
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<string | null>((resolve) => {
+    timer = setTimeout(() => resolve(fallback), URL_WAIT_MS);
+    timer.unref?.();
+  });
+  try {
+    return await Promise.race([threadUrl(services, connection, launch.threadId).catch(() => fallback), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * The projects at work from a conversation, each one's card, oldest project first: only on a Whombat with projects
+ * switched on (off, nothing of a project runs).
+ */
+export async function conversationProjects(
+  services: Services,
+  burrowId: string,
+  conversationId: string,
+): Promise<ProjectWork[]> {
+  const [burrow] = await services.db
+    .select({ projects: burrows.projects })
+    .from(burrows)
+    .where(eq(burrows.id, burrowId));
+  if (!projectsOn(burrow)) return [];
+  const rows = await services.db
+    .select()
+    .from(projects)
+    .where(
+      and(
+        eq(projects.burrowId, burrowId),
+        eq(projects.conversationId, conversationId),
+        isNull(projects.endedAt),
+        inArray(projects.state, ['running', 'paused']),
+      ),
+    )
+    .orderBy(asc(projects.createdAt), asc(projects.id))
+    .limit(PROJECT_WORKS_MAX * 2);
+  const cards = await cardsOf(services.db, rows, await burrowLocale(services, burrowId));
+  const out: ProjectWork[] = [];
+  for (const card of cards.slice(-PROJECT_WORKS_MAX)) {
+    const url = card.launch ? await pageOf(services, card.launch) : null;
+    out.push(card.work.thread ? { ...card.work, thread: { ...card.work.thread, url } } : card.work);
+  }
+  return out;
+}
+
+/* Sending them again --------------------------------------------------------------------------------------------- */
+
+interface SentCard {
+  burrowId: string;
+  conversationId: string;
+  key: string;
+}
+
+/** What each project's card said when its conversation was last sent, per server (a restart sends each once more). */
+const sentCards = new WeakMap<Services, Map<string, SentCard>>();
+
+/**
+ * Sends the hand-overs again of each conversation whose project card changed since the last pass (its step, phase,
+ * activity, pause or thread) or whose project no longer shows one (it ended, or projects were switched off), so the
+ * card at the thread's end follows the work without a reload. `on`: the burrows with projects switched on.
+ */
+export async function publishProjectCards(services: Services, on: ReadonlySet<string>): Promise<void> {
+  const before = sentCards.get(services) ?? new Map<string, SentCard>();
+  if (!on.size && !before.size) return;
+  const rows = on.size ? (await openProjects(services.db)).filter((p) => on.has(p.burrowId)) : [];
+  const cards = rows.length ? await cardsOf(services.db, rows, await burrowLocale(services)) : [];
+  const now = new Map<string, SentCard>();
+  const due = new Map<string, string>();
+  for (const { project, work } of cards) {
+    const sent = {
+      burrowId: project.burrowId,
+      conversationId: project.conversationId,
+      key: JSON.stringify(work),
+    };
+    now.set(project.id, sent);
+    if (before.get(project.id)?.key !== sent.key) due.set(sent.conversationId, sent.burrowId);
+  }
+  for (const [id, sent] of before) if (!now.has(id)) due.set(sent.conversationId, sent.burrowId);
+  sentCards.set(services, now);
+  for (const [conversationId, burrowId] of due) await publishHandoffs(services, burrowId, conversationId);
+}
