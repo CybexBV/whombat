@@ -217,4 +217,50 @@ describe('a project’s progress', () => {
     expect(msg).toContain('PR #28 has merge conflicts with main');
     expect(msg).toContain('[whombat: stage frontend done');
   });
+
+  it('shows a queued milestone waiting on another project in the same repo on the plan card and summary', () => {
+    const waiting = ms('a', {
+      handoffs: {
+        waitingForRepo: 'CybexBV/whombat',
+        waitingForProject: 'Home stage two',
+        waitingForSince: '2026-12-08T01:00:00Z',
+      },
+    });
+    const en = stepsFromRecord({ state: 'running', milestones: [waiting], ask: null }, [step('a')]);
+    expect(en[0]).toMatchObject({
+      state: 'queued',
+      stateLabel: 'Waiting for repo',
+      note: 'Waiting for “Home stage two” to finish its step in this repository.',
+    });
+    const nl = stepsFromRecord({ state: 'running', milestones: [waiting], ask: null }, [step('a')], 'nl');
+    expect(nl[0]).toMatchObject({
+      state: 'queued',
+      stateLabel: 'Wacht op repository',
+    });
+    const paused = stepsFromRecord(
+      { state: 'paused', pausedWhy: 'person', milestones: [waiting], ask: null },
+      [step('a')],
+    );
+    expect(paused[0]).toMatchObject({ state: 'queued', stateLabel: 'Queued', note: null });
+    const summary = projectSummary(
+      {
+        title: 'Multi-box',
+        state: 'running',
+        pausedWhy: null,
+        brief: { goal: 'Share boxes' },
+        milestones: [waiting],
+        ask: null,
+        approval: { fingerprint: 'fp', at: '2026-12-08', by: 'p1' },
+        fingerprint: 'fp',
+        questions: [],
+        t3ProjectId: 'p',
+        repo: 'CybexBV/whombat',
+        decisions: [],
+      },
+      new Map([['a', 'Extract relay']]),
+    );
+    expect(summary).toContain('Waiting: step 1. Extract relay');
+    expect(summary).toContain('Home stage two');
+    expect(summary).toContain('CybexBV/whombat');
+  });
 });

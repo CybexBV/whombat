@@ -137,16 +137,21 @@ short summary of the record (`projects/context.ts`, `DispatchContext.project`), 
 rounds and last news and finished steps folded, which the persona turns into its project lines.
 
 Once approved, the watcher pass runs the project (`projects/drive.ts`, only with the switch on and the project
-running): it reads the end of each lead's run once and passes its report line to `project.lead_report`, starts the next
-milestone when the one before it landed (`project.milestone_start`) and launches its lead with a brief made from the
-record (with the person's answers and the logged decisions), from the last stage's passed commit when there is one.
+running): it first re-checks projects paused on `missing_check` (`resumeMissingChecks`, at most every three minutes) and
+resumes them automatically as soon as the missing required checks report, any check turns red or the pull request
+conflicts; then it reads the end of each lead's run once and passes its report line to `project.lead_report`, starts the
+next milestone when the one before it landed (`project.milestone_start`, holding it in FIFO order on the plan card and
+summary while another running project has an active milestone on the same repository, `projects/repo-lock.ts`; different
+repositories still run in parallel and paused projects never hold a repository) and launches its lead with a brief made
+from the record (with the person's answers and the logged decisions), from the last stage's passed commit when there is
+one.
 A question a lead or reviewer asks in T3 Code is answered at once with its own first choice, else to decide from the
 brief (`answerQuestions`), and one waiting on its own long command counts as work going on. The lead works through the milestone's stages in order
 and stops after each, naming the commit it pushed (a run that ended while its own helpers still work isn't read yet),
 with a draft pull request so the repository's checks run (`projects/stages.ts`); the commit must hold the stage before's commit and
 mustn't be on the default branch yet (then the project pauses): a second T3 Code thread reviews that commit in a worktree of its own (`project.review_report`),
 the pass reads GitHub's check runs and commit statuses on it (including every check the default branch requires), or for the optimisation stage the named check's number before and after against
-the target (`project.stage_check`): red checks fail the stage immediately even while a required check hasn't reported yet, an open pull request for the commit with merge conflicts (`mergeableState === 'dirty'`) fails the stage immediately (`conflict`) so the builder merges the base branch and pushes instead of waiting for checks GitHub Actions cannot start, once review passed `activity` names running checks or missing required checks (with how many other checks passed) without resetting the stall clock, and if a required check still hasn't reported after three hours while other checks ran the project pauses (`missing_check`) keeping the commit and review until the person resumes (only zero checks at all sends the builder back). Nothing there waits for the person: the roadmap was their approval.
+the target (`project.stage_check`): red checks fail the stage immediately even while a required check hasn't reported yet, an open pull request for the commit with merge conflicts (`mergeableState === 'dirty'`) fails the stage immediately (`conflict`) so the builder merges the base branch and pushes instead of waiting for checks GitHub Actions cannot start, once review passed `activity` names running checks or missing required checks (with how many other checks passed) without resetting the stall clock, zero checks or statuses at all after 30 minutes fails back to the builder (naming whether an open pull request exists), and if a required check still hasn't reported after three hours while other checks ran the project pauses (`missing_check`, keeping commit and review) and auto-resumes as soon as the check arrives. Nothing there waits for the person: the roadmap was their approval.
 `project.stage_advance` then keeps the commit as the stage's (with how many rounds it took and what the last was about)
 and either tells the same lead to go on (`project.lead_told`) or, when the next stage has a different configured
 builder (`sameBuilder`), ends the current lead so the next stage's builder launches from that passed commit. A stage

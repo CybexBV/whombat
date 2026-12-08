@@ -645,7 +645,7 @@ describe('the checks', () => {
     expect(m.fails).toEqual({ backend: 1 });
   });
 
-  it('fails the stage when a required check never runs and no checks ran at all', async () => {
+  it('fails fast after 30 minutes when a required check never runs and no checks ran at all', async () => {
     fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['ci/required'] });
     try {
       const { projectId } = await aProject({ stages: ['backend'] });
@@ -654,9 +654,68 @@ describe('the checks', () => {
       await hand(projectId, 'backend', b1);
       t3.finish(await thread(projectId, 'review'), 'Fine.\n[whombat: review passed]');
       await projectsPass(t.services);
+      await handedAgo(projectId, 31);
+      await projectsPass(t.services);
+      const { project, m } = await milestone(projectId);
+      expect(project.state).toBe('running');
+      expect(m.fails).toEqual({ backend: 1 });
+      expect(m.handoffs.fixDetail).toContain('no open pull request');
+    } finally {
+      fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: [] });
+    }
+  });
+
+  it('auto-resumes a missing_check pause once the missing required check arrives', async () => {
+    fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['ci/required'] });
+    try {
+      const { projectId, planId } = await aProject({ stages: ['backend'] });
+      await projectsPass(t.services);
+      const b1 = await push();
+      await hand(projectId, 'backend', b1);
+      await reviewed(projectId, b1);
       await handedAgo(projectId, 181);
       await projectsPass(t.services);
-      expect((await milestone(projectId)).m.fails).toEqual({ backend: 1 });
+      expect((await milestone(projectId)).project).toMatchObject({
+        state: 'paused',
+        pausedWhy: 'missing_check',
+      });
+
+      // The external check arrives later (e.g. guard after cron): next pass resumes and advances to gate automatically.
+      await fake().simulateCheckRun({ repo: REPO, sha: b1, name: 'ci/required', conclusion: 'success' });
+      await projectsPass(t.services);
+      const after = await milestone(projectId);
+      expect(after.project).toMatchObject({ state: 'running', pausedWhy: null });
+      expect(after.m).toMatchObject({ state: 'gate', handoffs: { backendChecked: b1, backendDone: b1 } });
+      const [planRow] = await db().select().from(plans).where(eq(plans.id, planId));
+      expect(planRow?.steps[0]?.state).toBe('active');
+      const posted = await db().select().from(messages).where(eq(messages.threadRootId, ROOT));
+      expect(posted.some((msg) => msg.text.includes('Resumed'))).toBe(true);
+    } finally {
+      fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: [] });
+    }
+  });
+
+  it('auto-resumes a missing_check pause if another check turns red while waiting', async () => {
+    fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['ci/required'] });
+    try {
+      const { projectId } = await aProject({ stages: ['backend'] });
+      await projectsPass(t.services);
+      const b1 = await push();
+      await hand(projectId, 'backend', b1);
+      await reviewed(projectId, b1);
+      await handedAgo(projectId, 181);
+      await projectsPass(t.services);
+      expect((await milestone(projectId)).project).toMatchObject({
+        state: 'paused',
+        pausedWhy: 'missing_check',
+      });
+
+      await fake().simulateCheckRun({ repo: REPO, sha: b1, name: 'unit', conclusion: 'failure' });
+      await projectsPass(t.services);
+      const after = await milestone(projectId);
+      expect(after.project).toMatchObject({ state: 'running', pausedWhy: null });
+      expect(after.m.fails).toEqual({ backend: 1 });
+      expect(after.m.handoffs.fixDetail).toContain('unit');
     } finally {
       fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: [] });
     }
@@ -1060,5 +1119,98 @@ describe('who builds a stage', () => {
         .set({ software: false, softwareSetup: null })
         .where(eq(burrows.id, t.burrowId));
     }
+  });
+});
+
+describe('per-repository serialization across running projects', () => {
+  it('holds a second project’s milestone on the same repo until the first lands, then yields fairly', async () => {
+    const OTHER_REPO = 'CybexBV/whombat-home';
+    await fake().addRepo({ fullName: OTHER_REPO, defaultBranch: 'main' });
+    await fake().simulateCommitOn({
+      repo: OTHER_REPO,
+      branch: 'main',
+      message: 'Init',
+      files: ['README.md'],
+    });
+
+    // Project A has two milestones on REPO.
+    const madeA = await t.commit(IDS.dusty, createProject, {
+      title: 'Project Alpha',
+      conversationId: IDS.dmDusty,
+      threadRootId: ROOT,
+    });
+    if (madeA.status !== 'ok') throw new Error('no A');
+    const planA = await t.commit(IDS.dusty, createPlan, {
+      conversationId: IDS.dmDusty,
+      title: 'Alpha plan',
+      steps: [{ title: 'Alpha 1' }, { title: 'Alpha 2' }],
+    });
+    if (planA.status !== 'ok') throw new Error('no planA');
+    const [planARow] = await db().select().from(plans).where(eq(plans.id, planA.result.planId));
+    const [a1, a2] = (planARow?.steps ?? []).map((s) => s.id);
+    await db()
+      .update(projects)
+      .set({
+        planId: planA.result.planId,
+        connectionId,
+        t3ProjectId: 'mcp:project-1',
+        repo: REPO,
+        state: 'running',
+        brief: { goal: 'Alpha' },
+        milestones: [
+          newMilestone({ stepId: a1 as string, stages: ['backend'], doneCheck: 'A1' }),
+          newMilestone({
+            stepId: a2 as string,
+            stages: ['backend'],
+            doneCheck: 'A2',
+            dependsOn: a1 as string,
+          }),
+        ],
+        fingerprint: 'fp-a',
+        approval: { fingerprint: 'fp-a', at: t.services.clock().toISOString(), by: IDS.mara },
+      })
+      .where(eq(projects.id, madeA.result.projectId));
+
+    // Start Alpha first so it holds REPO, then add Beta (same repo) and Gamma (different repo).
+    await projectsPass(t.services);
+    const b = await aProject({ stages: ['backend'] });
+    const c = await aProject({ stages: ['backend'], repo: OTHER_REPO });
+
+    await projectsPass(t.services);
+    const alpha = await milestone(madeA.result.projectId);
+    const beta = await milestone(b.projectId);
+    const gamma = await milestone(c.projectId);
+
+    // Alpha holds REPO, Gamma runs in parallel on OTHER_REPO, Beta waits for Alpha on REPO.
+    expect(alpha.m.state).toBe('running');
+    expect(gamma.m.state).toBe('running');
+    expect(beta.m.state).toBe('queued');
+    expect(beta.m.handoffs.waitingForProject).toBe('Project Alpha');
+    expect(beta.m.handoffs.waitingForRepo).toBe(REPO);
+    const [betaPlan] = await db().select().from(plans).where(eq(plans.id, b.planId));
+    expect(betaPlan?.steps[0]).toMatchObject({ state: 'queued', stateLabel: 'Waiting for repo' });
+
+    // Once Alpha's first milestone lands, Alpha's second milestone yields to Beta (which waited first).
+    await db()
+      .update(projects)
+      .set({
+        milestones: alpha.project.milestones.map((x, idx) =>
+          idx === 0 ? { ...x, state: 'landed', landedCommit: 'a'.repeat(40), runtime: false } : x,
+        ),
+      })
+      .where(eq(projects.id, madeA.result.projectId));
+    await db()
+      .update(projectLaunches)
+      .set({ state: 'ended', endedAt: t.services.clock() })
+      .where(eq(projectLaunches.projectId, madeA.result.projectId));
+
+    await projectsPass(t.services);
+    await projectsPass(t.services);
+    const alphaAfter = (await db().select().from(projects).where(eq(projects.id, madeA.result.projectId)))[0];
+    const betaAfter = await milestone(b.projectId);
+    expect(betaAfter.m.state).toBe('running');
+    expect(betaAfter.m.handoffs.waitingForProject ?? null).toBeNull();
+    expect(alphaAfter?.milestones[1]?.state).toBe('queued');
+    expect(alphaAfter?.milestones[1]?.handoffs.waitingForProject).toBe('Invoice export');
   });
 });

@@ -25,7 +25,8 @@ and feedback from the person’s websites.
   merging, a last task checks everything together, and Whombat checks it again on GitHub before it merges.
 - Projects (Beta updates only, inside software development): a large piece of work from an interview to Beta. You
   interview the person, write the brief and draft a roadmap. Go ahead on the plan card is their one approval; after
-  that the project runs by itself, milestone by milestone: a builder works in stages, a second thread reviews each
+  that the project runs by itself, milestone by milestone (taking turns per repository when two projects share one,
+  while steps on different repositories run in parallel): a builder works in stages, a second thread reviews each
   commit, GitHub’s checks must pass, and Whombat lands it. It posts short updates with screenshots, sends product
   questions together at most once a day, and ends with a summary of what was built and what is left.
 - The council: several AI models of different companies, each on its own, led by one T3 Code thread, to review,
@@ -78,9 +79,10 @@ and feedback from the person’s websites.
   waiting for their yes on a card, or Off.
 - “Why didn’t the job start?” → T3 Code not connected at Manage, the computer asleep, or nothing on the person’s
   Software development choices can run now (then ask them which AI).
-- “Why did my project pause?” → `project_read`. Usual causes: a required check never reported after three hours, too
-  many failed tries, work stuck for hours twice, the T3 Code sign-in ended, or the day’s limit was reached (it carries
-  on by itself the next day). Say why in one sentence and offer to carry on.
+- “Why did my project pause?” → `project_read`. Usual causes: a required check never reported after three hours (it
+  carries on by itself as soon as that check reports), too many failed tries, work stuck for hours twice, the T3 Code
+  sign-in ended, or the day’s limit was reached (it carries on by itself the next day). Say why in one sentence and
+  offer to carry on.
 - “A task on the card says not done” → the lead said so, or said nothing about it; offer to retry it.
 - “A repository is missing” → it isn’t theirs, is archived, or the list hasn’t refreshed: `repos.sync`.
 - “GitHub stopped working” → `github.status`: the sign-in ended; they sign in again in Settings → Connections →

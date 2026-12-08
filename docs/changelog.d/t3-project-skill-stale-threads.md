@@ -1,0 +1,1 @@
+- Projects now carry on automatically once a missing required GitHub check reports, fail back to the builder after 30 minutes if no checks start at all, and take turns per repository so two projects never collide on the same codebase.
