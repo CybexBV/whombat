@@ -727,6 +727,8 @@ describe('councilTurnLines (Whombat council.md)', () => {
     expect(short).toContain('council_tell');
     expect(short).toContain('council_read');
     expect(short).toContain('council_finish');
+    // A council that stopped short can't start the project asked for after it: that waits for the person.
+    expect(short).not.toContain('project_start');
   });
 
   it('once the lead is done: the conclusion, with a checklist of what a review found', () => {

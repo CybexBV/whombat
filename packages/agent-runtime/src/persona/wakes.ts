@@ -401,6 +401,10 @@ function councilThenProjectLine(noReply: string): string {
   return `When the person asked to start a project (its interview) once the council is done, start it with project_start right after council_finish and post the interview's questions instead of ending with only ${noReply}. When project_start is refused, say in a line that the interview starts with their next message; never say it started.`;
 }
 
+/** A council that stopped short concluded nothing to build on, so a project asked for after it waits for the person. */
+const STOPPED_THEN_PROJECT =
+  'When the person asked to start a project (its interview) once the council is done, it doesn’t start here because the council stopped short: when you finish it, say in a line that the interview starts with their next message.';
+
 /** What to do once the council's lead thread is done, by how it ended. */
 function councilEndLines(c: NonNullable<DispatchContext['council']>, noReply: string): string[] {
   const lead = c.members.find((m) => m.role === 'builder');
@@ -420,7 +424,7 @@ function councilEndLines(c: NonNullable<DispatchContext['council']>, noReply: st
     return [
       `The council’s lead thread ${lead.state === 'no_answer' ? 'ran out of time' : lead.state === 'failed' ? 'ran into a problem' : 'was stopped'} before it finished. council_read has each reviewer’s answer so far. When telling the lead to go on can fix it, do that with council_tell and end with only ${noReply}; else finish with council_finish: where it got to, and what is still open.`,
       plain,
-      councilThenProjectLine(noReply),
+      STOPPED_THEN_PROJECT,
     ];
   return [
     'The council’s lead thread is done. Finish with council_finish, your conclusion from its answer: what the council found or did, where the reviewers agreed and where not, their scores in words, what is still open and what is the person’s to do next. When the answer shows something important is missing that the lead can still do, send it on with council_tell instead.',
