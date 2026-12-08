@@ -75,15 +75,16 @@ import { outsidersTurn } from '../runtime/person';
 import { trackerConnectionRow } from '../trackers/connection';
 import { driverIdOf, noDriverText, recipeWordsOf } from '../trackers/drivers';
 import { stopRunRequests } from '../trackers/features';
-import { scopeReport, type TrackerRunItem, TrackerRunItemSchema, trackerItemScope } from '../trackers/items';
+import { scopeReport, TrackerRunItemSchema } from '../trackers/items';
 import { nextContinueStepId, unlandedReason } from '../trackers/unlanded';
 import { automationAgent, publisherCheck } from './authority';
-import { GitHubItem, githubItemScope, itemRef, sampleTrigger } from './github-items';
+import { GitHubItem } from './github-items';
 import { postRunNotice } from './notice';
 import { republishPlanCards } from './plan-cards';
 import { createAutomationPrincipal } from './principal';
 import { proposeConnectionActions } from './proposed-actions';
 import { createRun, timeLimitFrom } from './runs';
+import { sampleRun } from './sample-run';
 import {
   ACTIVE_RUN_STATUSES,
   type AutomationRunRow,
@@ -1155,53 +1156,6 @@ export const runAutomationNow = defineCommand({
     return { runId };
   },
 });
-
-/**
- * A test run's sample (automation-recipes.md): only for test runs of an automation that starts from GitHub, with the
- * issue or pull request the route read from the trigger's repo; the scope a real event about it would give.
- */
-function sampleRun(
-  def: AutomationDefinition,
-  input: {
-    test: boolean;
-    sample?: { number: number } | { reportId: string } | undefined;
-    sampleItem?: GitHubItem | undefined;
-    sampleReport?: TrackerRunItem | undefined;
-  },
-): { scope: JsonObject; summary: string; kind: 'github' | 'tracker' } {
-  if (!input.test) throw badRequest('Try it on an issue or pull request with a test run.');
-  if (input.sample && 'reportId' in input.sample) {
-    // A tracker report (report-trackers.md TA-19): the scope a mirrored report would give, read live by the route.
-    const report = input.sampleReport;
-    const trigger = def.triggers.find((t) => t.kind === 'tracker');
-    if (!trigger) throw badRequest('This automation doesn’t start from a tracker’s reports.');
-    if (!report || report.reportId !== input.sample.reportId || report.connectionId !== trigger.connectionId)
-      throw conflict('That report couldn’t be read from its tracker. Try again.');
-    return {
-      scope: trackerItemScope(report),
-      summary: `Tried on ${report.connection} #${report.number}`,
-      kind: 'tracker',
-    };
-  }
-  const item = input.sampleItem;
-  const repo = def.triggers.find((t) => t.kind === 'github')?.repo;
-  if (!repo) throw badRequest('This automation doesn’t start from GitHub.');
-  const number = input.sample && 'number' in input.sample ? input.sample.number : null;
-  if (!item || item.number !== number || item.repo.toLowerCase() !== repo.toLowerCase())
-    throw conflict('That issue or pull request couldn’t be read from GitHub. Try again.');
-  const trigger = sampleTrigger(def, item.item);
-  if (!trigger)
-    throw badRequest(
-      item.item === 'issue'
-        ? `#${item.number} is an issue, and this automation starts from pull requests.`
-        : `#${item.number} is a pull request, and this automation starts from issues.`,
-    );
-  return {
-    scope: githubItemScope(trigger.event, item, { checksState: trigger.checksState ?? null }),
-    summary: `Tried on ${itemRef(item)}`,
-    kind: 'github',
-  };
-}
 
 const RunRef = z.object({ number: NumberParam });
 

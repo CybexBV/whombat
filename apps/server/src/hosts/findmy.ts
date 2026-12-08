@@ -497,6 +497,7 @@ const iso = (ms: number) => new Date(ms).toISOString();
 
 /** Find My on the Macs of this Whombat: what was read, the jobs in line and the pictures, per Mac. */
 export class FindMyStore {
+  /** By lower case id: a Mac's id reads the same whatever case a caller wrote it in. */
   readonly #entries = new Map<string, Entry>();
   readonly #now: () => number;
   readonly #sleep: Sleep;
@@ -528,7 +529,7 @@ export class FindMyStore {
   sweep(): void {
     const now = this.#now();
     for (const [id, e] of this.#entries) {
-      if (e.jobs === 0 && now - e.lookedAt > this.timing.keepMs && !this.#held.has(id.toLowerCase())) {
+      if (e.jobs === 0 && now - e.lookedAt > this.timing.keepMs && !this.#held.has(id)) {
         this.#entries.delete(id);
         continue;
       }
@@ -542,7 +543,7 @@ export class FindMyStore {
   /** `hosts.findMy`: what was read last; a look keeps it another hour. */
   view(serverId: string): HostFindMy {
     this.sweep();
-    const e = this.#entries.get(serverId);
+    const e = this.#entries.get(serverId.toLowerCase());
     if (!e) return { server: serverId, reading: false, readAt: null, problem: null, people: [], exact: null };
     e.lookedAt = this.#now();
     return this.#shown(e);
@@ -551,7 +552,7 @@ export class FindMyStore {
   /** What was read last without counting as a look (the background, the assistant's answer); null: nothing kept. */
   peek(serverId: string): HostFindMy | null {
     this.sweep();
-    const e = this.#entries.get(serverId);
+    const e = this.#entries.get(serverId.toLowerCase());
     return e ? this.#shown(e) : null;
   }
 
@@ -567,7 +568,7 @@ export class FindMyStore {
   }
 
   #entry(serverId: string, look = true): Entry {
-    let e = this.#entries.get(serverId);
+    let e = this.#entries.get(serverId.toLowerCase());
     if (!e) {
       e = {
         serverId,
@@ -583,7 +584,7 @@ export class FindMyStore {
         reading: false,
         exactWaiting: false,
       };
-      this.#entries.set(serverId, e);
+      this.#entries.set(serverId.toLowerCase(), e);
     } else if (look) e.lookedAt = this.#now();
     return e;
   }
@@ -602,7 +603,8 @@ export class FindMyStore {
 
   /** Waits until the Mac's jobs in line are done (tests). */
   async idle(serverId: string): Promise<void> {
-    for (let e = this.#entries.get(serverId); e && e.jobs > 0; e = this.#entries.get(serverId)) await e.tail;
+    const key = serverId.toLowerCase();
+    for (let e = this.#entries.get(key); e && e.jobs > 0; e = this.#entries.get(key)) await e.tail;
   }
 
   /**
@@ -654,7 +656,7 @@ export class FindMyStore {
   /** `hosts.findMyExact`: Find My's own map of one person is taken, after the Mac's other job if one runs. */
   exact(hosts: Hosts, serverId: string, person: string, actor: HostsActor, label: string): HostFindMy {
     this.sweep();
-    const e = this.#entries.get(serverId);
+    const e = this.#entries.get(serverId.toLowerCase());
     if (!e?.people.some((p) => p.id === person))
       throw new ApiError(
         'not_found',
@@ -699,7 +701,7 @@ export class FindMyStore {
   /** `hosts.findMyPicture`: the exact picture of a person, while it is kept. */
   picture(serverId: string, person: string, label: string): HostFindMyPicture {
     this.sweep();
-    const pic = this.#entries.get(serverId)?.pictures.get(person);
+    const pic = this.#entries.get(serverId.toLowerCase())?.pictures.get(person);
     if (!pic)
       throw new ApiError('not_found', `That picture from ${label} is gone. Show it exactly again.`, {
         details: { code: 'find_my_picture' },
@@ -720,7 +722,7 @@ export class FindMyStore {
     label: string,
   ): Promise<HostFindMyMap> {
     this.sweep();
-    const e = this.#entries.get(serverId);
+    const e = this.#entries.get(serverId.toLowerCase());
     const located = (e?.people ?? []).filter((p) => p.location).slice(0, HOST_SCREEN_LIMITS.pins);
     const centred = q.lat !== undefined && q.lon !== undefined && q.spanM !== undefined;
     if (!located.length && !centred)

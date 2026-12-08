@@ -41,6 +41,7 @@ import {
   plans,
   runs,
 } from '../db/schema/index';
+import { DEFAULT_PLAN_TEXT } from '../domain/card-move';
 import { postMessage } from '../domain/messages';
 import { projectSteps } from '../domain/plan-follow';
 import {
@@ -295,7 +296,7 @@ export async function makePlan(
   const posted = await postMessage(ctx, {
     conversation,
     // The mock's words for a plan card (the card itself shows the title and states).
-    text: 'Here’s the plan.',
+    text: DEFAULT_PLAN_TEXT,
     card: { kind: 'plan', planId: id },
     threadRootId,
     mentions: [],

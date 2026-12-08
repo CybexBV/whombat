@@ -43,11 +43,17 @@ const browserPreview: ToolHandler<'browser_preview'> = async (ctx, input): Promi
   // Online only for an agent that may browse without asking (BT-50).
   const online = await mayBrowse(ctx);
   const path = input.path ?? '/';
-  const upload = await previewsFor(ctx.services).request(ctx.dispatch.id, input.dir, {
-    path,
-    find: input.find ?? null,
-    online,
-  });
+  const upload = await previewsFor(ctx.services).request(
+    ctx.dispatch.id,
+    input.dir,
+    {
+      path,
+      find: input.find ?? null,
+      online,
+    },
+    undefined,
+    ctx.dispatch.attempts,
+  );
   if ('error' in upload) return { status: 'refused', reason: upload.error.slice(0, 500) };
   if ('pages' in upload) return { status: 'failed', reason: BROWSER_PREVIEW_NO_SHOT };
   if (!upload.shot) return { status: 'failed', reason: BROWSER_PREVIEW_NO_SHOT };
@@ -94,7 +100,12 @@ async function mayBrowse(ctx: Parameters<ToolHandler<'browser_preview'>>[0]): Pr
 const pagePreview: ToolHandler<'page_preview'> = async (ctx, input) => {
   const theme = input.theme ?? 'light';
   const page = { html: framedPage(input.html, pageThemeCss(theme)), width: input.width ?? PAGE_WIDTH };
-  const upload = await previewsFor(ctx.services).requestPage(ctx.dispatch.id, page);
+  const upload = await previewsFor(ctx.services).requestPage(
+    ctx.dispatch.id,
+    page,
+    undefined,
+    ctx.dispatch.attempts,
+  );
   if ('error' in upload) return { status: 'refused', reason: upload.error.slice(0, 500) };
   const shot = 'pages' in upload ? null : upload.shot;
   if (!shot) return { status: 'failed', reason: PAGE_PREVIEW_NO_SHOT };

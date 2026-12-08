@@ -21,13 +21,14 @@ async function receivePages(services: Services, req: FastifyRequest, reply: Fast
   const params = Params.safeParse(req.params);
   if (!params.success) throw notFound('Page set');
   const lease = RunnerAttachmentQuery.parse(req.query ?? {});
-  const dispatch = await services.runtime.liveDispatch(params.data.dispatchId, {
+  const leaseCheck = {
     ...(lease.runnerId ? { runnerId: lease.runnerId } : {}),
     ...(lease.attempt ? { attempt: lease.attempt } : {}),
-  });
+  };
+  const dispatch = await services.runtime.liveDispatch(params.data.dispatchId, leaseCheck);
   const broker = previewsFor(services);
   const id = params.data.previewId;
-  if (!broker.waitsForPages(dispatch.id, id)) throw notFound('Page set');
+  if (!broker.waitsForPages(dispatch.id, id, dispatch.attempts)) throw notFound('Page set');
   const store = services.files.store;
   const tail = new Tail(UPLOAD_TAIL_BYTES);
   let staged: Awaited<ReturnType<typeof store.stage>>;
@@ -41,18 +42,27 @@ async function receivePages(services: Services, req: FastifyRequest, reply: Fast
       err instanceof TooManyBytes
         ? 'These pages are larger than a file can be here: show a smaller folder.'
         : 'The pages didn’t arrive whole. Try again.';
-    broker.fulfil(dispatch.id, id, { error: words });
+    broker.fulfil(dispatch.id, id, { error: words }, dispatch.attempts);
     if (err instanceof TooManyBytes) throw new ApiError('too_large', words);
+    throw err;
+  }
+  try {
+    await services.runtime.liveDispatch(params.data.dispatchId, {
+      ...leaseCheck,
+      attempt: dispatch.attempts,
+    });
+  } catch (err) {
+    await store.discard(staged).catch(() => {});
     throw err;
   }
   const checked = checkPageSet(tail.bytes(), staged.size);
   if ('error' in checked) {
     await store.discard(staged).catch(() => {});
-    broker.fulfil(dispatch.id, id, { error: checked.error });
+    broker.fulfil(dispatch.id, id, { error: checked.error }, dispatch.attempts);
     return reply.send({ ok: true });
   }
   // Too late (the tool stopped waiting): nobody keeps it.
-  if (!broker.fulfil(dispatch.id, id, { pages: { staged, manifest: checked.manifest } })) {
+  if (!broker.fulfil(dispatch.id, id, { pages: { staged, manifest: checked.manifest } }, dispatch.attempts)) {
     await store.discard(staged).catch(() => {});
     throw notFound('Page set');
   }

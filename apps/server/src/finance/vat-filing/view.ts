@@ -16,6 +16,7 @@ import type {
   VatSchemePeriod,
 } from '@whombat/core';
 import {
+  addDays,
   periodKind,
   periodRange,
   type VatSettlementPlan,
@@ -33,14 +34,9 @@ import { loadAdminVatSchemes } from '../vat-schemes';
 import { type AdministrationRow, readsFinanceMoneyPicture } from '../views';
 import { datingRules } from './arrival';
 import { byFirstDay } from './cadence';
-import { statementDays, statementGaps } from './coverage';
-import {
-  type DatingContext,
-  filedRubricsNow,
-  fiveGWholeOf,
-  lateDocuments,
-  unbookedDocumentCount,
-} from './documents';
+import { correctionsToTakeIn, outstandingCorrection } from './corrections';
+import { statementDays, statementGaps, unfinishedIn } from './coverage';
+import { type DatingContext, filedRubricsNow, lateDocuments, unbookedDocumentCount } from './documents';
 import {
   bankStatementSpans,
   closedMonths,
@@ -62,7 +58,7 @@ import {
 } from './movement';
 import { filedSettlementPlan, settlementPlanOf } from './plan';
 import { periodReadinessOf } from './readiness';
-import { filingCorrection, previewLines, toLateDocument } from './status';
+import { previewLines, toLateDocument } from './status';
 
 type Reader = Db | Tx;
 
@@ -203,16 +199,31 @@ async function filingBlocks(
   const blocks: VatFilingBlock[] = [];
   const days = statementDays(admin, period);
   for (const account of spans) {
-    for (const gap of statementGaps(account.statements, days.from, days.to)) {
-      if (gap.confirmable && quiet.has(account.id)) continue;
+    const bankAccountName = account.name.slice(0, 80);
+    // A statement still being imported leaves its days unknown, and the account can't be confirmed as quiet meanwhile.
+    const importing = unfinishedIn(account.unfinished, days.from, days.to);
+    if (importing)
       blocks.push({
         kind: 'statements',
         bankAccountId: account.id,
-        bankAccountName: account.name.slice(0, 80),
+        bankAccountName,
+        gap: 'between',
+        after: addDays(importing.fromDate, -1),
+        before: addDays(importing.toDate, 1),
+        confirmable: false,
+        incompleteImport: true,
+      });
+    for (const gap of statementGaps(account.statements, days.from, days.to)) {
+      const confirmable = gap.confirmable && !importing;
+      if (confirmable && quiet.has(account.id)) continue;
+      blocks.push({
+        kind: 'statements',
+        bankAccountId: account.id,
+        bankAccountName,
         gap: gap.kind,
         after: gap.kind === 'between' ? gap.after : gap.kind === 'after' ? gap.lastDay : null,
         before: gap.kind === 'between' ? gap.before : gap.kind === 'before' ? gap.firstDay : null,
-        confirmable: gap.confirmable,
+        confirmable,
       });
     }
   }
@@ -496,13 +507,14 @@ async function readFilingView(
         paidBy.get(period) ?? 0,
         filing.fiveG !== null && filed.plan.kind === 'nothing',
       ),
-      correction: filingCorrection(filing, fiveGWholeOf(now), ctx.today),
+      correction: outstandingCorrection(filing, now, ctx.today, filings.values()),
       ...(readiness ? { readiness } : {}),
     };
   }
   const plan = settlementPlanOf(facts, (facts.fiveGWhole ?? 0) * 100);
-  const [blocks, readiness] = await Promise.all([
+  const [blocks, eligible, readiness] = await Promise.all([
     filingBlocks(db, admin, period, facts, plan, ctx.timeZone),
+    correctionsToTakeIn(db, admin, period, filings, ctx.today, dating),
     wantsReadiness
       ? periodReadinessOf(db, ctx.timeZone, admin, period, {
           due,
@@ -525,6 +537,7 @@ async function readFilingView(
             difference: plan.difference,
           }
         : plan,
+    ...(eligible.length > 0 ? { eligibleCorrections: eligible } : {}),
     ...(readiness ? { readiness } : {}),
   };
 }

@@ -218,7 +218,6 @@ describe('live events during a slow replay', () => {
       event: { type: 'conversation.unread', conversationId: room, unread: 1, mentions: 0 },
       eventId: null,
       at: m.t.services.clock().toISOString(),
-      outboxId: null,
     });
     await events.flushed();
     const send = vi.fn();
@@ -248,7 +247,6 @@ describe('live events during a slow replay', () => {
         },
         eventId: null,
         at: m.t.services.clock().toISOString(),
-        outboxId: null,
       });
     await events.flushed();
     expect(overflow).not.toHaveBeenCalled();
@@ -273,7 +271,6 @@ describe('live events during a slow replay', () => {
         event: { type: 'conversation.unread', conversationId: room, unread: 1, mentions: 0 },
         eventId: null,
         at: m.t.services.clock().toISOString(),
-        outboxId: null,
       });
       await events.flushed();
       expect(send).not.toHaveBeenCalled();
@@ -299,7 +296,6 @@ describe('live events during a slow replay', () => {
           event: { type: 'conversation.unread', conversationId: IDS.general, unread: i, mentions: 0 },
           eventId: null,
           at: m.t.services.clock().toISOString(),
-          outboxId: null,
         });
       await events.flushed();
       const send = vi.fn();
@@ -345,7 +341,6 @@ describe('live events during a slow replay', () => {
             },
             eventId: null,
             at: m.t.services.clock().toISOString(),
-            outboxId: null,
           });
           await events.flushed();
         }
@@ -394,7 +389,6 @@ describe('events too large for a session message (box-health.md BH-03, BH-04)', 
       } as never,
       eventId: null,
       at: new Date().toISOString(),
-      outboxId: null,
     });
   const of = (c: TestSessionClient, sub: string, t?: string) =>
     c.received.filter((x) => (x as { sub?: string }).sub === sub && (!t || x.t === t));

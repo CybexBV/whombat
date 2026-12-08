@@ -2541,25 +2541,6 @@ export async function delegationOfThread(
   return rows.find(isLive) ?? rows[0] ?? null;
 }
 
-/** The threads with a delegation still live (they don't settle). */
-export async function liveDelegationThreads(
-  db: Db | Tx,
-  conversationId: string,
-  rootIds: readonly string[] | null,
-): Promise<Set<string>> {
-  const rows = await db
-    .select({ root: delegations.threadRootId })
-    .from(delegations)
-    .where(
-      and(
-        eq(delegations.conversationId, conversationId),
-        inArray(delegations.stage, ['offer', 'working']),
-        ...(rootIds ? [inArray(delegations.threadRootId, [...rootIds])] : []),
-      ),
-    );
-  return new Set(rows.flatMap((r) => (r.root ? [r.root] : [])));
-}
-
 /**
  * Pull requests of ended tasks that got merged another way (the agent, the person, anyone on GitHub, after the task's
  * thread gave up or while it waited its turn) show as merged, as Whombat's copy of the repository says; an ended

@@ -298,21 +298,6 @@ export function namedTitle(title: string, label: string): string {
   return title.toLowerCase().includes(label.toLowerCase()) ? title : `${title} · ${label}`.slice(0, 160);
 }
 
-/**
- * Where a page action the assistant asks for (`settings_change` of `things.action`) goes and as whom, by connection id
- * (`callTarget`): its yes is bound to it, and it runs only while the connection still goes there. Empty for any other
- * op, or a thing that isn't a connection of the burrow.
- */
-export async function thingActionTargets(
-  services: Services,
-  burrowId: string,
-  op: string,
-  input: unknown,
-): Promise<Record<string, string>> {
-  const row = await thingActionRow(services, burrowId, op, input);
-  return row ? { [row.id]: callTarget(row) } : {};
-}
-
 /** What the assistant's approval card for a page action says, and what its yes is bound to (`askThingAction`). */
 export interface ThingActionAsk {
   /** Where the action goes and as whom, by connection id (`callTarget`); empty when it isn't a connection's. */

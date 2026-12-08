@@ -43,6 +43,7 @@ import {
   type DaySpan,
   deadlineTodoKey,
   overdueInvoiceTodoKey,
+  periodRange,
   placeTodo,
   relatedInvoice,
   relatedPayment,
@@ -67,6 +68,7 @@ import {
   lt,
   lte,
   or,
+  type SQL,
   sql,
 } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
@@ -188,153 +190,171 @@ interface DossierFacts extends PairDossier {
 }
 
 /** What waits in scope, each kind bounded, filtered by business/staging in SQL and with pre-start lines counted apart. */
-async function gather(db: Reader, burrowId: string, query: TodoQuery) {
+async function gather(db: Reader, burrowId: string, query: TodoQuery, period: PeriodKey | null = null) {
   const adminId = query.administrationId;
   const staging = Boolean(query.staging);
+  // The waiting lines dated in their business's books, the oldest first, within `days` when given.
+  const currentLines = (...days: SQL[]) =>
+    db
+      .select({ line: financeBankLines })
+      .from(financeBankLines)
+      .innerJoin(financeAdministrations, eq(financeAdministrations.id, financeBankLines.adminId))
+      .where(
+        and(
+          eq(financeBankLines.burrowId, burrowId),
+          ...(adminId ? [eq(financeBankLines.adminId, adminId)] : []),
+          inArray(financeBankLines.status, ['new', 'proposed']),
+          gte(financeBankLines.bookingDate, financeAdministrations.startDate),
+          or(
+            isNull(financeAdministrations.endedOn),
+            lte(financeBankLines.bookingDate, financeAdministrations.endedOn),
+          ),
+          ...days,
+        ),
+      )
+      .orderBy(asc(financeBankLines.bookingDate), asc(financeBankLines.id))
+      .limit(TODO_SCAN);
 
-  const [questions, dossierRows, draftRows, currentLineRows, preStartLineRows, differenceRows] =
-    await Promise.all([
-      db
-        .select({
-          ...getTableColumns(financeQuestions),
-          // The day of the bank line a question is about, which dates it: another business's line isn't read below.
-          bankLineDate: sql<
-            string | null
-          >`(select bl.booking_date::text from ${financeBankLines} bl where bl.id = ${financeQuestions.bankLineId})`,
-        })
-        .from(financeQuestions)
-        .where(
-          and(
-            eq(financeQuestions.burrowId, burrowId),
-            eq(financeQuestions.status, 'open'),
-            // A question about a bank line dated after its business stopped stays out, as the line does.
-            notAboutLineAfterBusinessEnd(financeQuestions.bankLineId),
-            ...(staging
-              ? [isNull(financeQuestions.adminId)]
-              : adminId
+  const [
+    questions,
+    dossierRows,
+    draftRows,
+    currentLineRows,
+    periodLineRows,
+    preStartLineRows,
+    differenceRows,
+  ] = await Promise.all([
+    db
+      .select({
+        ...getTableColumns(financeQuestions),
+        // The day of the bank line a question is about, which dates it: another business's line isn't read below.
+        bankLineDate: sql<
+          string | null
+        >`(select bl.booking_date::text from ${financeBankLines} bl where bl.id = ${financeQuestions.bankLineId})`,
+      })
+      .from(financeQuestions)
+      .where(
+        and(
+          eq(financeQuestions.burrowId, burrowId),
+          eq(financeQuestions.status, 'open'),
+          // A question about a bank line dated after its business stopped stays out, as the line does.
+          notAboutLineAfterBusinessEnd(financeQuestions.bankLineId),
+          ...(staging
+            ? [isNull(financeQuestions.adminId)]
+            : adminId
+              ? [
+                  or(
+                    eq(financeQuestions.adminId, adminId),
+                    // Cross-business `paid_by_other` questions belong to the invoice's business, yet hide the payer's bank line.
+                    and(
+                      eq(financeQuestions.reason, 'paid_by_other'),
+                      sql`exists (select 1 from ${financeBankLines} bl where bl.id = ${financeQuestions.bankLineId} and bl.admin_id = ${adminId})`,
+                    ),
+                  ),
+                ]
+              : []),
+        ),
+      )
+      .orderBy(asc(financeQuestions.createdAt), asc(financeQuestions.id))
+      .limit(TODO_SCAN),
+    // Only what To do and a payment's match need: an invoice's lines and text stay where they are.
+    db
+      .select({
+        ...PAIR_DOSSIER_COLUMNS,
+        checks: financeDossiers.checks,
+        problem: financeDossiers.problem,
+        routing: financeDossiers.routing,
+        duplicateOf: financeDossiers.duplicateOf,
+        arrivedOn: financeDossiers.arrivedOn,
+      })
+      .from(financeDossiers)
+      .leftJoin(financeCounterparties, eq(financeCounterparties.id, financeDossiers.counterpartyId))
+      .where(
+        and(
+          eq(financeDossiers.burrowId, burrowId),
+          ...(staging
+            ? [isNull(financeDossiers.adminId)]
+            : adminId
+              ? [eq(financeDossiers.adminId, adminId)]
+              : []),
+          or(
+            inArray(financeDossiers.status, WAITING_DOSSIERS),
+            // A copy waits only through its question; it is read so the question has its day.
+            sql`exists (select 1 from ${financeQuestions} q where q.dossier_id = ${financeDossiers.id} and q.status = 'open')`,
+          ),
+        ),
+      )
+      .orderBy(asc(financeDossiers.createdAt), asc(financeDossiers.id))
+      .limit(TODO_SCAN),
+    staging
+      ? []
+      : db
+          .select()
+          .from(financeProposals)
+          .where(
+            and(
+              eq(financeProposals.burrowId, burrowId),
+              eq(financeProposals.status, 'draft'),
+              // Bank-line drafts dated after a stopped business's `endedOn` stay out of To do.
+              notAboutLineAfterBusinessEnd(financeProposals.bankLineId),
+              ...(adminId
                 ? [
                     or(
-                      eq(financeQuestions.adminId, adminId),
-                      // Cross-business `paid_by_other` questions belong to the invoice's business, yet hide the payer's bank line.
-                      and(
-                        eq(financeQuestions.reason, 'paid_by_other'),
-                        sql`exists (select 1 from ${financeBankLines} bl where bl.id = ${financeQuestions.bankLineId} and bl.admin_id = ${adminId})`,
-                      ),
+                      eq(financeProposals.adminId, adminId),
+                      // Draft answering a `paid_by_other` question belongs to the paying business, shown on the question's row.
+                      sql`exists (select 1 from ${financeQuestions} q where q.bank_line_id = ${financeProposals.bankLineId} and q.status = 'open' and q.reason = 'paid_by_other' and q.admin_id = ${adminId})`,
                     ),
                   ]
                 : []),
-          ),
-        )
-        .orderBy(asc(financeQuestions.createdAt), asc(financeQuestions.id))
-        .limit(TODO_SCAN),
-      // Only what To do and a payment's match need: an invoice's lines and text stay where they are.
-      db
-        .select({
-          ...PAIR_DOSSIER_COLUMNS,
-          checks: financeDossiers.checks,
-          problem: financeDossiers.problem,
-          routing: financeDossiers.routing,
-          duplicateOf: financeDossiers.duplicateOf,
-          arrivedOn: financeDossiers.arrivedOn,
-        })
-        .from(financeDossiers)
-        .leftJoin(financeCounterparties, eq(financeCounterparties.id, financeDossiers.counterpartyId))
-        .where(
-          and(
-            eq(financeDossiers.burrowId, burrowId),
-            ...(staging
-              ? [isNull(financeDossiers.adminId)]
-              : adminId
-                ? [eq(financeDossiers.adminId, adminId)]
-                : []),
-            or(
-              inArray(financeDossiers.status, WAITING_DOSSIERS),
-              // A copy waits only through its question; it is read so the question has its day.
-              sql`exists (select 1 from ${financeQuestions} q where q.dossier_id = ${financeDossiers.id} and q.status = 'open')`,
             ),
-          ),
-        )
-        .orderBy(asc(financeDossiers.createdAt), asc(financeDossiers.id))
-        .limit(TODO_SCAN),
-      staging
-        ? []
-        : db
-            .select()
-            .from(financeProposals)
-            .where(
-              and(
-                eq(financeProposals.burrowId, burrowId),
-                eq(financeProposals.status, 'draft'),
-                // Bank-line drafts dated after a stopped business's `endedOn` stay out of To do.
-                notAboutLineAfterBusinessEnd(financeProposals.bankLineId),
-                ...(adminId
-                  ? [
-                      or(
-                        eq(financeProposals.adminId, adminId),
-                        // Draft answering a `paid_by_other` question belongs to the paying business, shown on the question's row.
-                        sql`exists (select 1 from ${financeQuestions} q where q.bank_line_id = ${financeProposals.bankLineId} and q.status = 'open' and q.reason = 'paid_by_other' and q.admin_id = ${adminId})`,
-                      ),
-                    ]
-                  : []),
+          )
+          .orderBy(asc(financeProposals.entryDate), asc(financeProposals.id))
+          .limit(TODO_SCAN),
+    staging ? [] : currentLines(),
+    // Beside the filter to a VAT period, that period's own lines too: past the oldest lines' limit they still show,
+    // and the general read above keeps the payments of other periods that wait under this period's invoices.
+    staging || !period
+      ? []
+      : currentLines(
+          gte(financeBankLines.bookingDate, periodRange(period).from),
+          lte(financeBankLines.bookingDate, periodRange(period).to),
+        ),
+    staging
+      ? []
+      : db
+          .select({ line: financeBankLines })
+          .from(financeBankLines)
+          .innerJoin(financeAdministrations, eq(financeAdministrations.id, financeBankLines.adminId))
+          .where(
+            and(
+              eq(financeBankLines.burrowId, burrowId),
+              ...(adminId ? [eq(financeBankLines.adminId, adminId)] : []),
+              inArray(financeBankLines.status, ['new', 'proposed']),
+              lt(financeBankLines.bookingDate, financeAdministrations.startDate),
+              or(
+                isNull(financeAdministrations.endedOn),
+                lte(financeBankLines.bookingDate, financeAdministrations.endedOn),
               ),
-            )
-            .orderBy(asc(financeProposals.entryDate), asc(financeProposals.id))
-            .limit(TODO_SCAN),
-      staging
-        ? []
-        : db
-            .select({ line: financeBankLines })
-            .from(financeBankLines)
-            .innerJoin(financeAdministrations, eq(financeAdministrations.id, financeBankLines.adminId))
-            .where(
-              and(
-                eq(financeBankLines.burrowId, burrowId),
-                ...(adminId ? [eq(financeBankLines.adminId, adminId)] : []),
-                inArray(financeBankLines.status, ['new', 'proposed']),
-                gte(financeBankLines.bookingDate, financeAdministrations.startDate),
-                or(
-                  isNull(financeAdministrations.endedOn),
-                  lte(financeBankLines.bookingDate, financeAdministrations.endedOn),
-                ),
-              ),
-            )
-            .orderBy(asc(financeBankLines.bookingDate), asc(financeBankLines.id))
-            .limit(TODO_SCAN),
-      staging
-        ? []
-        : db
-            .select({ line: financeBankLines })
-            .from(financeBankLines)
-            .innerJoin(financeAdministrations, eq(financeAdministrations.id, financeBankLines.adminId))
-            .where(
-              and(
-                eq(financeBankLines.burrowId, burrowId),
-                ...(adminId ? [eq(financeBankLines.adminId, adminId)] : []),
-                inArray(financeBankLines.status, ['new', 'proposed']),
-                lt(financeBankLines.bookingDate, financeAdministrations.startDate),
-                or(
-                  isNull(financeAdministrations.endedOn),
-                  lte(financeBankLines.bookingDate, financeAdministrations.endedOn),
-                ),
-              ),
-            )
-            .orderBy(asc(financeBankLines.bookingDate), asc(financeBankLines.id))
-            .limit(TODO_SCAN),
-      staging
-        ? []
-        : db
-            .select()
-            .from(financeDifferences)
-            .where(
-              and(
-                eq(financeDifferences.burrowId, burrowId),
-                eq(financeDifferences.status, 'open'),
-                ...(adminId ? [eq(financeDifferences.adminId, adminId)] : []),
-              ),
-            )
-            .orderBy(asc(financeDifferences.periodKey), asc(financeDifferences.id))
-            .limit(TODO_SCAN),
-    ]);
+            ),
+          )
+          .orderBy(asc(financeBankLines.bookingDate), asc(financeBankLines.id))
+          .limit(TODO_SCAN),
+    staging
+      ? []
+      : db
+          .select()
+          .from(financeDifferences)
+          .where(
+            and(
+              eq(financeDifferences.burrowId, burrowId),
+              eq(financeDifferences.status, 'open'),
+              ...(adminId ? [eq(financeDifferences.adminId, adminId)] : []),
+            ),
+          )
+          .orderBy(asc(financeDifferences.periodKey), asc(financeDifferences.id))
+          .limit(TODO_SCAN),
+  ]);
+  const readIds = new Set(currentLineRows.map((r) => r.line.id));
   const dossiers = dossierRows.map(
     (d): DossierFacts => ({
       ...toPairDossier(d),
@@ -349,7 +369,11 @@ async function gather(db: Reader, burrowId: string, query: TodoQuery) {
     questions,
     dossiers,
     draftRows,
-    lineRows: [...currentLineRows.map((r) => r.line), ...preStartLineRows.map((r) => r.line)],
+    lineRows: [
+      ...currentLineRows.map((r) => r.line),
+      ...periodLineRows.flatMap((r) => (readIds.has(r.line.id) ? [] : [r.line])),
+      ...preStartLineRows.map((r) => r.line),
+    ],
     differences: differenceRows,
     /** Whether every read was whole, none cut at the scan's limit: the rows' pairs are offered only then. */
     complete: [questions, dossierRows, draftRows, currentLineRows, preStartLineRows, differenceRows].every(
@@ -545,7 +569,7 @@ export async function financeTodo(
     const topWanted = setupOn && deadlinesOn && !query.staging && !query.cursor;
     const period = setupOn && query.period ? query.period : null;
     const [gathered, loadedDeadlines, adminStartRows] = await Promise.all([
-      gather(snapshot, burrowId, query),
+      gather(snapshot, burrowId, query, period),
       deadlinesOn && !query.staging
         ? loadBusinessDeadlines(snapshot, burrowId, todayDay, query.administrationId, {
             allowMissing: true,

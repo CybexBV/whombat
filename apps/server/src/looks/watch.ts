@@ -174,8 +174,8 @@ export function planPass(input: PassInput): PassPlan {
       }
       kept.push(row);
       if (thing && row.state !== 'fixed' && row.state !== 'failed') caring.add(thing);
-      const stale =
-        row.state === 'looking' && input.now.getTime() - row.startedAt.getTime() >= LOOKING_MAX_MS;
+      // From when it started looking this time, not its first start (a retry keeps that one for the day's budget).
+      const stale = row.state === 'looking' && input.now.getTime() - row.stateAt.getTime() >= LOOKING_MAX_MS;
       if ((row.state === 'looking' || row.state === 'fixing') && (row.turnEnded || stale))
         unreported.push(row.id);
       continue;
@@ -188,7 +188,7 @@ export function planPass(input: PassInput): PassPlan {
       continue;
     }
     kept.push(row);
-    const stale = row.state === 'looking' && input.now.getTime() - row.startedAt.getTime() >= LOOKING_MAX_MS;
+    const stale = row.state === 'looking' && input.now.getTime() - row.stateAt.getTime() >= LOOKING_MAX_MS;
     if ((row.state === 'looking' || row.state === 'fixing') && (row.turnEnded || stale))
       unreported.push(row.id);
   }

@@ -314,7 +314,6 @@ describe('wire efficiency and 5.102 compatibility', () => {
         } as never,
         eventId: 'evt_gdpr_test_1',
         at: new Date().toISOString(),
-        outboxId: null,
       });
 
       m.t.services.bus.erase({
@@ -531,7 +530,6 @@ describe('wire efficiency and 5.102 compatibility', () => {
         event: { type: 'home.changed', parts: ['working'] },
         eventId: null,
         at: new Date().toISOString(),
-        outboxId: null,
       });
       // First coalesced frame carries a summary; second coalesced frame omits summary (must supersede it).
       m.t.services.bus.publish({
@@ -543,14 +541,12 @@ describe('wire efficiency and 5.102 compatibility', () => {
         },
         eventId: null,
         at: new Date().toISOString(),
-        outboxId: null,
       });
       m.t.services.bus.publish({
         topic: topics.me(IDS.mara),
         event: { type: 'home.changed', parts: ['things'] },
         eventId: null,
         at: new Date().toISOString(),
-        outboxId: null,
       });
       // Flush via a lasting event on another topic.
       m.t.services.bus.publish({
@@ -558,7 +554,6 @@ describe('wire efficiency and 5.102 compatibility', () => {
         event: { type: 'conversation.unread', conversationId: IDS.dmDusty, unread: 1, mentions: 0 },
         eventId: null,
         at: new Date().toISOString(),
-        outboxId: null,
       });
       await client.waitFor((x) => x.t === 'event' && !x.ephemeral && x.event.type === 'conversation.unread');
       const homeEvents = client.received.filter(
@@ -620,7 +615,6 @@ describe('wire efficiency and 5.102 compatibility', () => {
         } as never,
         eventId: 'evt_evict_1',
         at: new Date().toISOString(),
-        outboxId: null,
       });
       for (let i = 0; i < 4; i++) {
         m.t.services.bus.publish({
@@ -628,7 +622,6 @@ describe('wire efficiency and 5.102 compatibility', () => {
           event: { type: 'home.changed', parts: ['working'] },
           eventId: null,
           at: new Date().toISOString(),
-          outboxId: null,
         });
       }
       m.t.services.bus.erase({
@@ -670,14 +663,12 @@ describe('wire efficiency and 5.102 compatibility', () => {
         event: { type: 'home.changed', parts: ['working'] },
         eventId: null,
         at: new Date().toISOString(),
-        outboxId: null,
       });
       m.t.services.bus.publish({
         topic: topics.me(IDS.mara),
         event: { type: 'home.changed', parts: ['needsYou'] },
         eventId: null,
         at: new Date().toISOString(),
-        outboxId: null,
       });
       m.t.services.bus.publish({
         topic: topics.conversation(IDS.dmDusty),
@@ -705,7 +696,6 @@ describe('wire efficiency and 5.102 compatibility', () => {
         } as never,
         eventId: 'evt_order_check',
         at: new Date().toISOString(),
-        outboxId: null,
       });
       await client.waitFor((x) => x.t === 'event' && !x.ephemeral && x.event.type === 'message.created');
       const lastingEvents = client.received.filter(

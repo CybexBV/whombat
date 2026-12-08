@@ -827,6 +827,8 @@ export const settleResearch = defineCommand({
         .where(and(mine, eq(lookResearches.lookKey, row.lookKey)));
       if (live) continue;
       await tx.update(lookResearches).set({ goneAt: null }).where(eq(lookResearches.id, row.id));
+      // Its card was shown as ended; live again, it offers its plan again.
+      await republishPlanCard(ctx, row);
       moved += 1;
     }
     await settleEnded(ctx, ended);

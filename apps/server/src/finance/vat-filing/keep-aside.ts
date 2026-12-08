@@ -381,9 +381,9 @@ async function cashSalesVat(
       ),
     )
     .groupBy(financeLines.itemRef, financeLines.entryId, financeEntries.entryDate, financeEntries.number);
-  // An entry billing several items shares its VAT out by what it billed on each.
-  const billedBy = new Map<string, number>();
-  for (const r of rows) if (r.vat !== null) add(billedBy, r.entryId, exactCents(r.moved));
+  // An entry billing several items shares its VAT out by what it billed on each, to the cent: the shares add up to
+  // the entry's VAT exactly.
+  const shareOf = vatShares(rows.flatMap((r) => (r.vat === null ? [] : [r])));
   const byItem = new Map<string, typeof rows>();
   for (const r of rows) byItem.set(r.itemRef, [...(byItem.get(r.itemRef) ?? []), r]);
   for (const events of byItem.values()) {
@@ -396,8 +396,7 @@ async function cashSalesVat(
       const moved = exactCents(e.moved);
       const period = periodOf(e.entryDate);
       if (e.vat !== null) {
-        const total = billedBy.get(e.entryId) ?? 0;
-        const share = total === 0 ? 0 : Math.round((exactCents(e.vat) * moved) / total);
+        const share = shareOf.get(`${e.entryId}\0${e.itemRef}`) ?? 0;
         vat += share;
         billed += moved;
         add(out, period, -share);
@@ -406,6 +405,43 @@ async function cashSalesVat(
       add(out, period, now - due);
       due = now;
     }
+  }
+  return out;
+}
+
+/**
+ * Each item's share of its entry's VAT, by what the entry billed on it, in whole cents that add up to the entry's VAT:
+ * each share rounded down, and the cents left over going one each to the largest remainders (the first item listed
+ * first when they tie). Keyed by `entryId\0itemRef`. Pure.
+ */
+export function vatShares(
+  rows: readonly { entryId: string; itemRef: string; moved: string; vat: string | null }[],
+): Map<string, number> {
+  const out = new Map<string, number>();
+  const byEntry = new Map<string, (typeof rows)[number][]>();
+  for (const r of rows) byEntry.set(r.entryId, [...(byEntry.get(r.entryId) ?? []), r]);
+  for (const [entryId, items] of byEntry) {
+    const vat = exactCents(items[0]?.vat ?? '0');
+    const billed = items.map((r) => exactCents(r.moved));
+    const total = billed.reduce((a, b) => a + b, 0);
+    if (total === 0) {
+      for (const r of items) out.set(`${entryId}\0${r.itemRef}`, 0);
+      continue;
+    }
+    // Shares worked out on the VAT's size, its sign put back after: rounding never leans to one side.
+    const parts = billed.map((b, i) => {
+      const exact = (Math.abs(vat) * b * Math.sign(total)) / Math.abs(total);
+      const down = Math.floor(exact);
+      return { i, down, rest: exact - down };
+    });
+    let left = Math.abs(vat) - parts.reduce((a, p) => a + p.down, 0);
+    for (const p of [...parts].sort((a, b) => b.rest - a.rest || a.i - b.i)) {
+      if (left <= 0) break;
+      p.down += 1;
+      left -= 1;
+    }
+    for (const p of parts)
+      out.set(`${entryId}\0${items[p.i]?.itemRef}`, vat < 0 && p.down !== 0 ? -p.down : p.down);
   }
   return out;
 }

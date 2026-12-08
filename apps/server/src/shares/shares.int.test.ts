@@ -377,4 +377,16 @@ describe('shared links', () => {
     );
     expect(row.createdById).toBe(mine.agentId);
   });
+
+  it('returns null views when control view lookup fails', async () => {
+    const rootId = await thread('Views unavailable');
+    const made = (await req('POST', '/shares', { rootId, pictures: false, expiry: '7d' })).json().share;
+    manager.shareFails = new ManagerCallError('/v1/runtime/shares/views', 503, 'control_unreachable', 'down');
+    try {
+      const list = (await req('GET', '/shares')).json().shares;
+      expect(list.find((s: { id: string }) => s.id === made.id)?.views).toBeNull();
+    } finally {
+      manager.shareFails = null;
+    }
+  });
 });

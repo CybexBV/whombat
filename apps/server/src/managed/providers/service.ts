@@ -73,6 +73,7 @@ interface Attempt {
   error: ProviderLogin['error'];
   verified: ProviderLogin['verified'];
   expiresAt: Date;
+  settling?: boolean;
 }
 
 export interface ProviderLoginOptions {
@@ -147,7 +148,14 @@ export class ProviderLoginService {
       !options.executor && (services.config.WHOMBAT_SIGNIN_EXECUTOR ?? 'runner') === 'runner';
     this.bridge = runnerSide
       ? new RunnerSignInBridge(
-          (done) => void this.deviceDone(done),
+          (done) => {
+            void this.deviceDone(done).catch((err) => {
+              this.services.log.warn(
+                { loginId: done.loginId, err: String(err) },
+                'provider device sign-in completion failed',
+              );
+            });
+          },
           (events) => this.consoles.events(events),
         )
       : null;
@@ -196,7 +204,14 @@ export class ProviderLoginService {
           ...(this.options.fetch ? { fetch: this.options.fetch } : {}),
           now: () => this.now(),
           ...(this.options.codeTimeoutMs ? { codeTimeoutMs: this.options.codeTimeoutMs } : {}),
-          onDeviceDone: (done) => void this.deviceDone(done),
+          onDeviceDone: (done) => {
+            void this.deviceDone(done).catch((err) => {
+              this.services.log.warn(
+                { loginId: done.loginId, err: String(err) },
+                'provider device sign-in completion failed',
+              );
+            });
+          },
         });
     }
     return this.executorInstance;
@@ -388,22 +403,27 @@ export class ProviderLoginService {
 
   private async deviceDone(done: DeviceDone): Promise<void> {
     const a = this.attempts.get(done.loginId);
-    if (a?.state !== 'awaiting_user') return;
-    if (!done.ok) {
-      a.state = done.state;
-      a.error = { code: done.code, message: done.message };
-      return;
+    if (a?.state !== 'awaiting_user' || a.settling) return;
+    a.settling = true;
+    try {
+      if (!done.ok) {
+        a.state = done.state;
+        a.error = { code: done.code, message: done.message };
+        return;
+      }
+      a.verified = 'valid';
+      await this.audit(
+        'provider.signed_in',
+        a.accountId,
+        a.endpointId,
+        this.auditPayload(a, 'valid', null, done.login),
+      );
+      // Connected before the sign-in shows as completed, so a client that connects too finds it done.
+      await this.afterSignedIn(a);
+      if (a.state === 'awaiting_user') a.state = 'completed';
+    } finally {
+      a.settling = false;
     }
-    a.verified = 'valid';
-    await this.audit(
-      'provider.signed_in',
-      a.accountId,
-      a.endpointId,
-      this.auditPayload(a, 'valid', null, done.login),
-    );
-    // Connected before the sign-in shows as completed, so a client that connects too finds it done (RA-DS52).
-    await this.afterSignedIn(a);
-    a.state = 'completed';
   }
 
   /**
@@ -443,7 +463,7 @@ export class ProviderLoginService {
   ): Promise<ProviderLogin> {
     const a = this.own(principal, input.loginId);
     this.view(a);
-    if (a.state !== 'awaiting_secret')
+    if (a.state !== 'awaiting_secret' || a.settling)
       throw loginError('provider.login_not_waiting', 'This sign-in isn’t waiting for a key. Start again.');
     const secret = input.secret.trim();
     if (/\s/.test(secret))
@@ -467,28 +487,33 @@ export class ProviderLoginService {
       const claimed = jwtExpiry(secret);
       expiresAt = (claimed && claimed < entered ? claimed : entered).toISOString();
     }
-    const result = await this.executor.submitSecret({
-      loginId: a.loginId,
-      provider: a.provider,
-      authMode: a.authMode,
-      secret,
-      expiresAt,
-      creatorAttested: input.creatorAttested === true,
-    });
-    if (!result.ok) {
-      this.finish(a, 'failed', { code: result.code, message: result.message });
+    a.settling = true;
+    try {
+      const result = await this.executor.submitSecret({
+        loginId: a.loginId,
+        provider: a.provider,
+        authMode: a.authMode,
+        secret,
+        expiresAt,
+        creatorAttested: input.creatorAttested === true,
+      });
+      if (!result.ok) {
+        this.finish(a, 'failed', { code: result.code, message: result.message });
+        return this.view(a);
+      }
+      a.verified = result.verified;
+      await this.audit(
+        'provider.signed_in',
+        a.accountId,
+        a.endpointId,
+        this.auditPayload(a, result.verified, expiresAt, result.login),
+      );
+      await this.afterSignedIn(a);
+      if (a.state === 'awaiting_secret') a.state = 'completed';
       return this.view(a);
+    } finally {
+      a.settling = false;
     }
-    a.verified = result.verified;
-    await this.audit(
-      'provider.signed_in',
-      a.accountId,
-      a.endpointId,
-      this.auditPayload(a, result.verified, expiresAt, result.login),
-    );
-    await this.afterSignedIn(a);
-    a.state = 'completed';
-    return this.view(a);
   }
 
   status(principal: SignInCaller, input: { loginId: string }): ProviderLogin {

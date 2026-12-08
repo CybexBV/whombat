@@ -305,7 +305,11 @@ export function withAgentUpdateHints(
  * Every server's hints as its page shows them (QN-S51): the hub's, with Whombat's own about each agent from `/agents`
  * (`withAgentUpdateHints`, server by server), so the dot, Watch and the page count the same lines.
  */
-export function fleetHints(hints: readonly HostHint[], rows: readonly unknown[]): HostHint[] {
+export function fleetHints(
+  hints: readonly HostHint[],
+  rows: readonly unknown[],
+  locale?: string | null,
+): HostHint[] {
   const updates = new Map<string, HostAgentUpdate>();
   for (const row of rows) {
     const r = agentRowUpdate(row);
@@ -317,6 +321,7 @@ export function fleetHints(hints: readonly HostHint[], rows: readonly unknown[])
       hints.filter((h) => h.serverId === id),
       id,
       updates.get(id),
+      locale,
     ),
   );
 }

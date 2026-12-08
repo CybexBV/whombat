@@ -105,8 +105,11 @@ export async function publishShare(
   const row = await loadRow(services, burrowId, id);
   if (row.viewerUrl) return linkView(services, row, new Date());
   const commit = { burrowId, actorId };
+  let port: ReturnType<typeof sharePortOf> = null;
+  let putAttempted = false;
+  let putSucceeded = false;
   try {
-    const port = sharePortOf(services);
+    port = sharePortOf(services);
     if (!port) throw new ApiError('unavailable', SHARE_WORDS.noServers);
     const [conv] = await services.db
       .select({ dmPersonId: conversations.dmPersonId })
@@ -124,6 +127,7 @@ export async function publishShare(
     const key = shareFromBase64url(services.custody.open(shareKeyAad(row.id), row.keyEnc));
     if (!key) throw new ApiError('internal', SHARE_WORDS.refused);
     const sealed = sealSnapshot(built.snapshot, row.id, key);
+    putAttempted = true;
     const answer = await port
       .sharePut({
         shareId: row.id,
@@ -133,6 +137,7 @@ export async function publishShare(
       .catch((err: unknown) => {
         throw controlFailure(err);
       });
+    putSucceeded = true;
     const done = await services.pipeline.commit(
       sharePublished,
       { id: row.id, viewerUrl: answer.url, messages: built.snapshot.messages.length, bytes: sealed.length },
@@ -141,7 +146,21 @@ export async function publishShare(
     if (done.status !== 'ok') throw new ApiError('internal', SHARE_WORDS.refused);
     return linkView(services, await loadRow(services, burrowId, id), now);
   } catch (err) {
-    await services.pipeline.commit(shareDiscard, { id: row.id }, commit).catch(() => undefined);
+    let keepForRound = false;
+    if (putAttempted && port) {
+      try {
+        await port.shareDelete({ shareIds: [row.id] });
+      } catch (deleteErr) {
+        services.log.warn(
+          { shareId: row.id, err: deleteErr instanceof Error ? deleteErr.name : 'error' },
+          'could not delete failed shared link copy at control',
+        );
+        if (putSucceeded) keepForRound = true;
+      }
+    }
+    if (!keepForRound) {
+      await services.pipeline.commit(shareDiscard, { id: row.id }, commit).catch(() => undefined);
+    }
     throw controlFailure(err);
   }
 }
@@ -193,19 +212,29 @@ export async function listShares(services: Services, burrowId: string): Promise<
   const live = rows.filter((r) => !r.stoppedAt && !(r.expiresAt && r.expiresAt <= now)).map((r) => r.id);
   const views = new Map<string, number>();
   const port = sharePortOf(services);
+  let viewsLoaded = false;
   if (port && live.length) {
+    let timer: ReturnType<typeof setTimeout> | null = null;
     const ask = async () => {
       for (let i = 0; i < live.length; i += SHARE_IDS_MAX) {
         const answer = await port.shareViews({ shareIds: live.slice(i, i + SHARE_IDS_MAX) });
         for (const v of answer.shares as ShareViews[]) views.set(v.shareId, v.views);
       }
+      viewsLoaded = true;
     };
-    await Promise.race([
-      ask().catch(() => undefined),
-      new Promise((r) => setTimeout(r, VIEWS_WAIT_MS).unref()),
-    ]);
+    try {
+      await Promise.race([
+        ask().catch(() => undefined),
+        new Promise<void>((r) => {
+          timer = setTimeout(r, VIEWS_WAIT_MS);
+          timer.unref?.();
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
-  return rows.map((r) => linkView(services, r, now, views.get(r.id) ?? (port ? 0 : null)));
+  return rows.map((r) => linkView(services, r, now, views.get(r.id) ?? (viewsLoaded ? 0 : null)));
 }
 
 /** Asks control to delete these copies, and records it for those it did. Never throws; false when control didn't. */

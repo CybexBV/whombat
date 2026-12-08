@@ -1076,6 +1076,7 @@ export class SessionDispatcher {
       return this.run(spec, principal, request.input, control.session, control.precheckedAccess);
     }
     let precheckedAccess = control.precheckedAccess;
+    let memberGuarded = false;
     if (canMemo) {
       try {
         checkChannel(spec, principal);
@@ -1083,6 +1084,7 @@ export class SessionDispatcher {
         if (!parsed.success) throw validationError(parsed.error, 'The request input is not valid.');
         if (isMemberSession(principal)) {
           await guardMemberOp(this.services, principal.member, spec, parsed.data);
+          memberGuarded = true;
         }
         if (spec.source === 'api') {
           const params = ((parsed.data as { params?: Record<string, unknown> }).params ?? {}) as Record<
@@ -1131,7 +1133,14 @@ export class SessionDispatcher {
       }
     }
     const busRev = this.services.bus.globalRevision();
-    const answer = await this.run(spec, principal, request.input, control.session, precheckedAccess);
+    const answer = await this.run(
+      spec,
+      principal,
+      request.input,
+      control.session,
+      precheckedAccess,
+      memberGuarded,
+    );
     if (answer.type !== 'result' || answer.kind !== 'ok') return answer;
     const { etag, bytes } = memoKey
       ? this.readMemo.set(memoKey, answer.output, busRev, nowMs)
@@ -1150,6 +1159,7 @@ export class SessionDispatcher {
     rawInput: unknown,
     session: SessionScope | null = null,
     precheckedAccess?: BurrowAccess,
+    memberGuarded = false,
   ): Promise<RequestAnswer> {
     try {
       // Nothing of the input is read for a session on the wrong channel.
@@ -1157,7 +1167,7 @@ export class SessionDispatcher {
       const parsed = spec.input.safeParse(rawInput ?? {});
       if (!parsed.success) throw validationError(parsed.error, 'The request input is not valid.');
       if (spec.source === 'session') {
-        const output = await this.runSession(spec, principal, parsed.data, session);
+        const output = await this.runSession(spec, principal, parsed.data, session, memberGuarded);
         return { type: 'result', kind: 'ok', output, replayed: false };
       }
       const out = await this.runApi(
@@ -1165,6 +1175,7 @@ export class SessionDispatcher {
         principal,
         parsed.data as { params: unknown; query?: unknown; body?: unknown },
         precheckedAccess,
+        memberGuarded,
       );
       return { type: 'result', kind: 'ok', output: out.body, replayed: false };
     } catch (err) {
@@ -1189,9 +1200,11 @@ export class SessionDispatcher {
     principal: SessionPrincipal,
     input: unknown,
     session: SessionScope | null = null,
+    memberGuarded = false,
   ): Promise<unknown> {
     checkChannel(spec, principal);
-    if (isMemberSession(principal)) await guardMemberOp(this.services, principal.member, spec, input);
+    if (!memberGuarded && isMemberSession(principal))
+      await guardMemberOp(this.services, principal.member, spec, input);
     // A screen's reads, as a request or an export stream alike.
     if (this.screenLimiters.get(spec.op)?.take(principal.peerId) === false)
       throw new SessionOpError('rate_limited', 'Too many requests. Wait a minute.');
@@ -1262,9 +1275,11 @@ export class SessionDispatcher {
     principal: SessionPrincipal,
     input: { params: unknown; query?: unknown; body?: unknown },
     precheckedAccess?: BurrowAccess,
+    memberGuarded = false,
   ): Promise<{ body: unknown; raw: Raw | null }> {
     checkChannel(spec, principal);
-    if (isMemberSession(principal)) await guardMemberOp(this.services, principal.member, spec, input);
+    if (!memberGuarded && isMemberSession(principal))
+      await guardMemberOp(this.services, principal.member, spec, input);
     const ep = spec.endpoint;
     const def = ep ? this.routes.get(ep.id) : undefined;
     if (!ep || !def)

@@ -376,7 +376,6 @@ function publishGatewayUsage(services: Services, burrowId: string, connectionId:
     event: { type: 'usage.gateway_updated', connectionId },
     eventId: null,
     at: iso(services.clock()),
-    outboxId: null,
   });
 }
 

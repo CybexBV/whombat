@@ -24,7 +24,6 @@ import {
   metricsServers,
   parseSnapshots,
   sameServer,
-  sentPoints,
   whombatServers,
 } from './hetzner';
 import { slotProblems } from './slots';
@@ -672,9 +671,6 @@ describe('Hetzner Cloud', () => {
     expect(week.series[0]?.color).toBe('orange');
     expect(week.stats?.[0]?.[0]?.text).toBe('+0 %');
     expect(hetznerView(hetznerInput({ sent: null })).panels.some((p) => p.id === 'week')).toBe(false);
-    expect(
-      sentPoints({ metrics: { time_series: { 'network.0.bandwidth.out': { values: [[1, '5']] } } } }),
-    ).toEqual([{ at: new Date(1000), value: 5 }]);
   });
 
   it('reads the snapshots’ count, when the newest were made and their size', () => {

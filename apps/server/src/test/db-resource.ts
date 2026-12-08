@@ -90,6 +90,8 @@ async function openPool(url: string, size: number, deadline: number) {
 /** Migrated templates are `whombat_tpl_<hash>`; one being built is `whombat_tplb_<hash>_<random>` until it is renamed. */
 const TEMPLATE_PREFIX = 'whombat_tpl_';
 const BUILDING_PREFIX = 'whombat_tplb_';
+const TEMPLATE_NAME = /^whombat_tpl_[0-9a-f]{16}$/;
+const BUILDING_NAME = /^whombat_tplb_[0-9a-f]{16}_[0-9a-f]{6}$/;
 /** Session advisory lock on the base database ("WHTP"): one template build at a time across every suite on the server. */
 const TEMPLATE_LOCK = 0x57485450;
 /** Templates of other migrations (other branches, older checkouts) are dropped once built longer ago than this. */
@@ -137,8 +139,9 @@ async function dropStaleTemplates(admin: postgres.Sql, keep: string): Promise<vo
     where datname like ${`${TEMPLATE_PREFIX}%`} or datname like ${`${BUILDING_PREFIX}%`}`;
   for (const { name, note } of rows) {
     if (name === keep) continue;
+    if (!TEMPLATE_NAME.test(name) && !BUILDING_NAME.test(name)) continue;
     const builtAt = Number(/^built (\d+)$/.exec(note ?? '')?.[1] ?? 0);
-    if (name.startsWith(TEMPLATE_PREFIX) && Date.now() - builtAt < STALE_TEMPLATE_MS) continue;
+    if (TEMPLATE_NAME.test(name) && Date.now() - builtAt < STALE_TEMPLATE_MS) continue;
     await admin.unsafe(`drop database if exists "${name}" with (force)`).catch(() => {});
   }
 }

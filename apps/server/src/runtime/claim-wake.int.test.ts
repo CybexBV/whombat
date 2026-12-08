@@ -44,7 +44,6 @@ describe('the claim long-poll is woken, not polled (SV-03)', () => {
         },
         at,
         eventId: null,
-        outboxId: null,
       });
       expect(wake).not.toHaveBeenCalled();
     } finally {

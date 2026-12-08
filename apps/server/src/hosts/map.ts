@@ -806,6 +806,7 @@ export function toHostServerDetail(
   alerts: readonly unknown[],
   agent: unknown,
   now: Date,
+  locale?: string | null,
 ): HostServerDetail {
   const d = obj(raw);
   const server = obj(d.server);
@@ -813,6 +814,7 @@ export function toHostServerDetail(
   const live = d.live ? obj(d.live) : null;
   const banner = d.banner ? obj(d.banner) : null;
   const proxmox = server.detail_view === 'proxmox' || d.cluster !== undefined || d.storages !== undefined;
+  const update = agent && obj(agent).update ? toAgentUpdate(obj(agent).update) : null;
   const out: HostServerDetail = {
     asOf: ts(d.as_of) ?? now.toISOString(),
     server: serverInfo(server, alerts, agent),
@@ -849,11 +851,7 @@ export function toHostServerDetail(
     virtualization: d.virtualization ? (camel(d.virtualization) as HostServerDetail['virtualization']) : null,
     // Whombat's Worth a look about the agent's updates, and the hub's “differs from the hub” only where it still helps
     // (agent-updates-server.md AU-S05).
-    hints: withAgentUpdateHints(
-      arr(d.hints).map(toHostHint),
-      id,
-      agent && obj(agent).update ? toAgentUpdate(obj(agent).update) : null,
-    ),
+    hints: withAgentUpdateHints(arr(d.hints).map(toHostHint), id, update, locale),
     alerts: alerts.filter((a) => obj(a).server === id).map(toHostAlert),
     health: health(d),
   };

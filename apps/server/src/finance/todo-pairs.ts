@@ -582,11 +582,59 @@ async function counterLinesOf(
 }
 
 /**
+ * The parties the waiting lines could name, by the names they carry or the IBAN they come from. Their names are
+ * compared in memory word by word (`counterpartyNamesMatch`); this reads a little more than that compares (one name's
+ * letters inside the other's, spaces left out), so no party a line names is left out, and a Whombat with many parties
+ * still weighs its pairs.
+ */
+async function partiesForLines(
+  db: Reader,
+  burrowId: string,
+  lines: readonly BankLineRow[],
+  scan: number,
+): Promise<{ id: string; name: string; nameNorm: string }[]> {
+  const names = new Set<string>();
+  const ibans = new Set<string>();
+  for (const l of lines) {
+    const own = bankLineName(l);
+    for (const name of [l.counterpartyName, own, own ? payeeName(own) : null]) {
+      const compact = name ? normalizeCounterpartyName(name).replace(/ /g, '') : '';
+      if (compact) names.add(compact);
+    }
+    const iban = normalizeIban(l.counterpartyIban);
+    if (iban) ibans.add(iban);
+  }
+  if (names.size === 0 && ibans.size === 0) return [];
+  const list = (values: Set<string>) =>
+    sql`array[${sql.join(
+      [...values].map((v) => sql`${v}`),
+      sql`, `,
+    )}]::text[]`;
+  const compact = sql`replace(${financeCounterparties.nameNorm}, ' ', '')`;
+  const byName =
+    names.size === 0
+      ? sql`false`
+      : sql`(${compact} <> '' and exists (select 1 from unnest(${list(names)}) as n(v)
+          where strpos(n.v, ${compact}) > 0 or strpos(${compact}, n.v) > 0))`;
+  const byIban =
+    ibans.size === 0 ? sql`false` : sql`jsonb_exists_any(${financeCounterparties.ibans}, ${list(ibans)})`;
+  return db
+    .select({
+      id: financeCounterparties.id,
+      name: financeCounterparties.name,
+      nameNorm: financeCounterparties.nameNorm,
+    })
+    .from(financeCounterparties)
+    .where(and(eq(financeCounterparties.burrowId, burrowId), sql`(${byName} or ${byIban})`))
+    .limit(scan);
+}
+
+/**
  * What a read of pairs weighs, the same for every To do and for the tap: the whole Whombat's waiting payments, its
  * documents not booked yet (receipts too, as their party's bills), every business's open items with what pending
- * drafts take, the bills paid in the last two years, the lines that could undo a payment, and every party with its
- * accounts. Null when there is no waiting payment, or when a read stopped at its limit: what it left out could be the
- * second invoice or payment that makes a pair two-way.
+ * drafts take, the bills paid in the last two years, the lines that could undo a payment, and the parties the lines
+ * could name (`partiesForLines`). Null when there is no waiting payment, or when a read stopped at its limit: what it
+ * left out could be the second invoice or payment that makes a pair two-way.
  */
 async function readPairWorld(db: Reader, burrowId: string, scan: number): Promise<PairWorld | null> {
   const lines = await waitingLines(db, burrowId, scan);
@@ -619,15 +667,7 @@ async function readPairWorld(db: Reader, burrowId: string, scan: number): Promis
         lines.map((l) => l.id),
       ),
       settledItems(db, adminIds, { since: twoYearsBefore(earliest) }),
-      db
-        .select({
-          id: financeCounterparties.id,
-          name: financeCounterparties.name,
-          nameNorm: financeCounterparties.nameNorm,
-        })
-        .from(financeCounterparties)
-        .where(eq(financeCounterparties.burrowId, burrowId))
-        .limit(scan),
+      partiesForLines(db, burrowId, lines, scan),
     ]);
   if (Math.max(dossiers.length, counterLines.length, parties.length) >= scan) return null;
   const nameHolders = new Map<string, string[]>();

@@ -8,7 +8,7 @@
  * a single run. Pure.
  */
 import type { ImportProblem } from '@whombat/core';
-import type { ImportDepends } from './work';
+import { type ImportDepends, PAYROLL_RUN_LINES_MAX } from './work';
 
 /** The most characters a problem's place holds (the contract's). */
 const AT_MAX = 80;
@@ -28,6 +28,15 @@ export function runProblem(
   blocking: boolean,
 ): ImportProblem {
   return { code, at: runAt(run.runRef), ...(run.line == null ? {} : { line: run.line }), blocking };
+}
+
+/** The runs with more lines than one run may have, each named: refused before any chunk is stored. */
+export function oversizedRuns(
+  runs: readonly { runRef: string; line?: number | null; lines: readonly unknown[] }[],
+): ImportProblem[] {
+  return runs
+    .filter((r) => r.lines.length > PAYROLL_RUN_LINES_MAX)
+    .map((r) => runProblem('too_large', r, true));
 }
 
 /** A run that changed since it was imported, as the preview says it and the chunk that refuses it does. */

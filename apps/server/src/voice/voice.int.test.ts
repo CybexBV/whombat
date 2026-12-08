@@ -219,7 +219,6 @@ describe('voice typing’s settings and models', () => {
       event: { type: 'desk.changed' },
       eventId: null,
       at: new Date().toISOString(),
-      outboxId: null,
     });
     await changed;
     const desk = await until(c, (v) => state(v, 'parakeet')?.state === 'ready');

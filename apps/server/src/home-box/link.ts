@@ -756,15 +756,11 @@ export class HomeBoxLink {
             versionRefusal: { homeBox: first.api, whoMustUpdate: first.whoMustUpdate },
           });
           this.onRefused?.(first);
-          this.consecutiveFailures += 1;
-          this.scheduleReconnect();
           return;
         }
         if (first.reason === 'waiting_approval') {
           this.waitingUntilMs = Date.parse(first.until);
           this.onRefused?.(first);
-          this.consecutiveFailures += 1;
-          this.scheduleReconnect();
           return;
         }
         // `not_linked` or `removed`: permanent removal; stop reconnecting and let the service delete the link file.
@@ -796,8 +792,6 @@ export class HomeBoxLink {
         });
         await channel.close().catch(() => {});
         this.onRefused?.(versionRefused);
-        this.consecutiveFailures += 1;
-        this.scheduleReconnect();
         return;
       }
 

@@ -29,7 +29,7 @@ import { mcpClient } from '../test/mcp';
 import { agentTokenFor, sessionFor } from '../test/tokens';
 import { useVaultNetForTests } from '../vault/net';
 import { publishProjectCards } from './card';
-import { createProject, launchEnded, launchSent, leadActive } from './commands';
+import { createProject, landedChecked, launchSent, leadActive } from './commands';
 import { followMilestones } from './follow';
 import { followLanding } from './gate';
 import { launchProjectThread, type ProjectLaunch } from './launch';
@@ -255,8 +255,28 @@ describe('one lead per project', () => {
     expect(first.status).toBe('started');
     expect(await launchProjectThread(t.services, project, leadOf(two))).toEqual({ status: 'second_lead' });
     if (first.status !== 'started') throw new Error('not started');
-    await t.commit(IDS.dusty, launchEnded, { requestId: first.requestId });
-    expect((await launchProjectThread(t.services, project, leadOf(two))).status).toBe('started');
+    const current = await reload(project.id);
+    const landed = 'aaaaaaa';
+    await db()
+      .update(projects)
+      .set({
+        milestones: current.milestones.map((m) =>
+          m.stepId === one
+            ? { ...m, state: 'landing', handoffs: { ...m.handoffs, landedReport: landed } }
+            : m,
+        ),
+      })
+      .where(eq(projects.id, project.id));
+    await t.commit(IDS.dusty, landedChecked, {
+      projectId: project.id,
+      stepId: one,
+      landed,
+      ok: true,
+      runtime: false,
+    });
+    expect((await launchProjectThread(t.services, await reload(project.id), leadOf(two))).status).toBe(
+      'started',
+    );
   });
 });
 

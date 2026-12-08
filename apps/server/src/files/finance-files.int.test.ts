@@ -171,11 +171,15 @@ describe('a file on a Finance answer', () => {
     const own = await turnRow(financeTurn);
     expect((await dispatchReadableAttachment(db(), own, WINDOW_SIZE, financeFile))?.id).toBe(financeFile);
 
-    const other = await turnRow((await dustyTurn('Is the NAS backed up?')).dispatchId);
+    const otherTurn = await dustyTurn('Is the NAS backed up?');
+    const otherPlain = await pictureOn(otherTurn.root, 'nas-status.png');
+    const other = await turnRow(otherTurn.dispatchId);
     expect(await dispatchReadableAttachment(db(), other, WINDOW_SIZE, financeFile)).toBeNull();
-    // Nor among the files of the messages it is shown: a Finance answer at the top of the room is not in its place.
+    // Nor among the files of the messages it is shown: in a threaded room another thread's files stay in their own
+    // thread, and a Finance answer at the top of the room is not in its place.
     const shown = (await dispatchAttachments(db(), other, WINDOW_SIZE)).map((a) => a.id);
-    expect(shown).toContain(plainFile);
+    expect(shown).toContain(otherPlain);
+    expect(shown).not.toContain(plainFile);
     expect(shown).not.toContain(topFile);
     const listed = (await dispatchFiles(db(), other))?.entries.map((e) => e.id) ?? [];
     expect(listed).not.toContain(financeFile);

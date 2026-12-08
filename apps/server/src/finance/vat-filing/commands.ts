@@ -29,15 +29,14 @@ import { financeCommand, financeError, publishFinanceChanged, staleError } from 
 import { loadAdminVatSchemes } from '../vat-schemes';
 import type { AdministrationRow } from '../views';
 import { datingRules, dossierArrivalOf, LATE_DOSSIER_KINDS } from './arrival';
-import { lastCoveredDay, statementDays, statementGaps } from './coverage';
-import { filedRubricsNow } from './documents';
+import { correctionsToTakeIn } from './corrections';
+import { lastCoveredDay, statementDays, statementGaps, unfinishedIn } from './coverage';
 import { bankStatementSpans, type FilingRow, lastEntryNumber, liveFilings, settledPeriods } from './facts';
 import { draftFollowsArrival } from './follow';
 import { vatCadence } from './movement';
 import { settlementPlanOf } from './plan';
 import { draftVatSettlement, storeSettledPeriods } from './refresh';
 import { assessmentKindOf, taxAssessmentsOf } from './set-aside';
-import { filingCorrection } from './status';
 import { filingBlocks, filingFacts, filingUnavailable } from './view';
 
 async function administration(tx: Tx, burrowId: string, id: string): Promise<AdministrationRow> {
@@ -50,35 +49,28 @@ async function administration(tx: Tx, burrowId: string, id: string): Promise<Adm
 }
 
 /**
- * The corrections of earlier returns marked filed that the panel tells the owner to put in the next return (up to
- * €1,000) and that no other return marked filed took in yet, in cents: a return marked filed with a 5g takes them in,
- * so *Keep aside* counts each once.
+ * The corrections of earlier returns this one took in (only with a 5g): those the owner ticked, each still open on the
+ * day it was filed; without their answer (an older app), every one open that day.
  */
-async function correctionsToTakeIn(
+async function includedCorrectionsOf(
   tx: Tx,
   admin: AdministrationRow,
-  period: string,
+  input: Pick<FinanceVatFileBody, 'period' | 'filedOn' | 'includedCorrectionPeriods'>,
   filings: ReadonlyMap<string, FilingRow>,
-  today: string,
   timeZone: string,
 ): Promise<{ period: string; vat: number }[]> {
-  const { from } = periodRange(period);
-  const earlier = [...filings.values()].filter(
-    (f) => f.changeFoundOn !== null && f.computedFiveGCents !== null && periodRange(f.periodKey).to < from,
-  );
-  if (earlier.length === 0) return [];
   const dating = { timeZone, rules: await datingRules(tx, admin) };
-  const out: { period: string; vat: number }[] = [];
-  for (const f of earlier) {
-    const now = await filedRubricsNow(tx, admin, dating, f);
-    const fiveG = now.find((r) => r.rubric === '5g');
-    if (filingCorrection(f, fiveG?.vatWhole ?? null, today)?.rule !== 'next_return') continue;
-    let vat = (fiveG?.vat ?? 0) - (f.computedFiveGCents as number);
-    for (const other of filings.values())
-      for (const c of other.includedCorrections) if (c.period === f.periodKey) vat -= c.vat;
-    if (vat !== 0) out.push({ period: f.periodKey, vat });
+  const eligible = await correctionsToTakeIn(tx, admin, input.period, filings, input.filedOn, dating);
+  const picked = input.includedCorrectionPeriods;
+  if (picked !== undefined) {
+    // A pick the owner saw earlier that no longer holds is refused, never left out without a word.
+    const open = new Set(eligible.map((c) => c.period));
+    if (picked.some((p) => !open.has(p)))
+      throw badRequest('A correction you ticked can’t go in this return any more. Look at the list again.');
   }
-  return out;
+  return eligible
+    .filter((c) => picked === undefined || picked.includes(c.period))
+    .map(({ period, vat }) => ({ period, vat }));
 }
 
 const UNAVAILABLE: Record<VatFilingUnavailable, string> = {
@@ -135,6 +127,7 @@ export const financeVatFile = financeCommand({
     const days = statementDays(admin, input.period);
     const quietAccounts = (await bankStatementSpans(tx, admin.id)).flatMap((account) =>
       quiet.has(account.id) &&
+      unfinishedIn(account.unfinished, days.from, days.to) === null &&
       statementGaps(account.statements, days.from, days.to).some((g) => g.confirmable)
         ? [
             {
@@ -150,9 +143,7 @@ export const financeVatFile = financeCommand({
         ? (await draftVatSettlement(tx, ctx, admin.id, input.period, facts.settlementDay, plan.lines)).id
         : null;
     const includedCorrections =
-      input.fiveG === null
-        ? []
-        : await correctionsToTakeIn(tx, admin, input.period, filings, today, ctx.burrow.timeZone);
+      input.fiveG === null ? [] : await includedCorrectionsOf(tx, admin, input, filings, ctx.burrow.timeZone);
     const id = newId('financeVatFiling');
     await tx.insert(financeVatFilings).values({
       id,

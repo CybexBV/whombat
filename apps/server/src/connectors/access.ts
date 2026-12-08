@@ -43,7 +43,7 @@ export function reauthText(personName: string, provider: ConnectorProvider = 'go
   // A mailbox over IMAP (CM-D03): its server refused the stored password.
   if (provider === 'imap')
     return `${personName}’s mail account needs a new password. They can enter it in Settings → Connections → Email (IMAP).`;
-  const label = provider === 'google' ? 'Google' : 'Microsoft';
+  const label = CONNECTOR_PROVIDER_LABELS[provider];
   return `${personName}’s ${label} account needs you to sign in again. They can sign in again in Settings → Connections.`;
 }
 
@@ -186,7 +186,7 @@ export function connectorError(
     if (err.reason === 'no_app')
       return new ApiError(
         'not_allowed',
-        `${access.provider === 'google' ? 'Google' : 'Microsoft'} isn’t set up on this Whombat yet. ${access.personName} can set it up in Settings → Connections.`,
+        `${CONNECTOR_PROVIDER_LABELS[access.provider]} isn’t set up on this Whombat yet. ${access.personName} can set it up in Settings → Connections.`,
         details('no_app'),
       );
     return new ApiError(

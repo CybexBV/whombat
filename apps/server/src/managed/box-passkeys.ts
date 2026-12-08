@@ -500,7 +500,12 @@ export class BoxPasskeyService {
       return (await this.stepUpRows(accountId, at, PERSONAL_PASSKEY_RP_ID)).rows.length > 0;
     }
     if (personalRpId === PERSONAL_PASSKEY_RP_ID) {
-      return (await this.trust.personalPasskeys.liveRows(accountId, HOSTED_APP_RP_ID)).length > 0;
+      const [row] = await this.db
+        .select({ id: appliancePasskeys.id })
+        .from(appliancePasskeys)
+        .where(and(eq(appliancePasskeys.accountId, accountId), isNull(appliancePasskeys.removedAt)))
+        .limit(1);
+      return row !== undefined;
     }
     return false;
   }
@@ -636,11 +641,14 @@ export class BoxPasskeyService {
     return rows.map((r) => r.id).sort();
   }
 
+  private stopped = false;
+
   /**
    * Declares the set now (and again later while control can't take it). One at a time; a call while one is on its way
    * sends again after it, so a passkey removed meanwhile never stays declared.
    */
   declareSoon(): void {
+    if (this.stopped) return;
     if (this.retry) clearTimeout(this.retry);
     this.retry = null;
     if (this.declaring) {
@@ -649,6 +657,7 @@ export class BoxPasskeyService {
     }
     this.declaring = this.declare()
       .then((outcome) => {
+        if (this.stopped) return;
         if (outcome === 'done') {
           this.retryMs = DECLARE_RETRY_MS;
           return;
@@ -660,7 +669,7 @@ export class BoxPasskeyService {
       .catch((err) => this.services.log.warn({ err: String(err) }, 'box passkeys: not declared'))
       .finally(() => {
         this.declaring = null;
-        if (!this.declareAgain) return;
+        if (this.stopped || !this.declareAgain) return;
         this.declareAgain = false;
         this.declareSoon();
       });
@@ -668,6 +677,8 @@ export class BoxPasskeyService {
 
   /** Stops retrying (the runtime's close). */
   stop(): void {
+    this.stopped = true;
+    this.declareAgain = false;
     if (this.retry) clearTimeout(this.retry);
     this.retry = null;
   }

@@ -8,6 +8,7 @@ import { type AutomationVerdict, parseVerdict, renderTemplate, T3_REVIEW_TITLE }
 import { and, eq, isNull } from 'drizzle-orm';
 import { catalogConnections, t3Watches } from '../../db/schema/index';
 import type { Services } from '../../services';
+import { listPages } from '../../t3code/list-pages';
 import { answerArgs, lastAnswerOf } from '../../t3code/threads';
 import { callT3 } from '../../things/kinds/business/t3code';
 import type { AutomationRunRow } from '../store';
@@ -148,12 +149,17 @@ export async function reviewerVerdict(
   for (const connection of connections.values()) {
     const own = new Set(watched.filter((w) => w.connection.id === connection.id).map((w) => w.threadId));
     try {
-      const listed = await callT3(services, connection, 't3_thread_list', {
-        allProjects: true,
-        includeSubagents: true,
-        titleContains: title,
-        limit: 50,
-      });
+      const listed = await listPages(
+        (args) => callT3(services, connection, 't3_thread_list', args),
+        {
+          allProjects: true,
+          includeSubagents: true,
+          titleContains: title,
+        },
+        50,
+        { partial: true },
+      );
+      if (!listed) continue;
       const review = newestReviewOf(listed, own, title);
       if (!review) continue;
       const answer = lastAnswerOf(

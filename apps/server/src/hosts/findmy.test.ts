@@ -236,6 +236,14 @@ describe('a read', () => {
     expect(warned).toEqual([]);
   });
 
+  it('reads the same Mac whatever case its id is written in', async () => {
+    const { store, read } = setup();
+    await read();
+    expect(store.peek('STUDIO')?.people).toHaveLength(3);
+    // The id it shows is the one it was read under.
+    expect(store.view('Studio').server).toBe('studio');
+  });
+
   it('leaves Find My open and the Mac unlocked when that is how it found them', async () => {
     const { mac, read } = setup();
     mac.running = true;

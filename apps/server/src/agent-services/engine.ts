@@ -16,6 +16,7 @@ const MAX_BODY = 4 * 1024 * 1024;
 const TIMEOUT_MS = 5_000;
 /** How long a stop waits for the container before the engine kills it, seconds. */
 const STOP_GRACE_S = 10;
+const STOP_TIMEOUT_MS = (STOP_GRACE_S + 5) * 1_000;
 
 /** One container of `GET /containers/json` as far as the services need it. */
 export interface EngineContainer {
@@ -68,14 +69,18 @@ export interface ContainerEngine {
 export class SocketEngine implements ContainerEngine {
   constructor(readonly socket: string) {}
 
-  async #call(method: 'GET' | 'POST', path: string): Promise<{ status: number; body: Buffer }> {
+  async #call(
+    method: 'GET' | 'POST',
+    path: string,
+    deadlineMs = TIMEOUT_MS,
+  ): Promise<{ status: number; body: Buffer }> {
     try {
       const res = await requestUnixHttp({
         socketPath: this.socket,
         path: `${ENGINE_API}${path}`,
         method,
         headers: { host: 'containers', accept: 'application/json' },
-        deadlineMs: TIMEOUT_MS,
+        deadlineMs,
         maxResponseBytes: MAX_BODY,
       });
       return { status: res.status, body: res.body };
@@ -98,7 +103,11 @@ export class SocketEngine implements ContainerEngine {
   }
 
   async stop(id: string): Promise<boolean> {
-    const res = await this.#call('POST', `/containers/${encodeURIComponent(id)}/stop?t=${STOP_GRACE_S}`);
+    const res = await this.#call(
+      'POST',
+      `/containers/${encodeURIComponent(id)}/stop?t=${STOP_GRACE_S}`,
+      STOP_TIMEOUT_MS,
+    );
     if (res.status === 204) return true;
     if (res.status === 304) return false;
     throw new EngineError(res.status, engineMessage(res.body, res.status));

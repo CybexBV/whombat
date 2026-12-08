@@ -88,6 +88,11 @@ export const VatFilingBlock = z.discriminatedUnion('kind', [
      * period, or the period's own last day.
      */
     confirmable: z.boolean(),
+    /**
+     * A statement file of this account for some of these days is still being imported, or its import stopped: its
+     * lines may not all be in, so its days don't count as covered and the owner can't confirm them as quiet.
+     */
+    incompleteImport: z.boolean().optional(),
   }),
   /**
    * Documents not booked yet whose booking day falls in the period: by their invoice date, a late purchase by the day
@@ -142,7 +147,10 @@ export const VatFilingCorrection = z.object({
   /** 5g in whole euros as filed (as Whombat computed it then) and as the books give it now, in cents. */
   filedFiveG: MinorAmount,
   liveFiveG: MinorAmount,
-  /** `liveFiveG - filedFiveG`: positive is VAT paid too little, negative too much. */
+  /**
+   * `liveFiveG - filedFiveG`, less what later returns marked filed took in of it (rounded to whole euros): positive is
+   * VAT paid too little, negative too much.
+   */
   difference: MinorAmount,
   /** The day the first booking after filing that changed its figures was made; null when no booking explains it. */
   foundOn: FinanceDate.nullable(),
@@ -263,6 +271,15 @@ export const FinanceVatFilingView = z.object({
   correction: VatFilingCorrection.nullable(),
   /** Short accountant-readiness checklist for this period (omitted below FINANCE_MONEY_PICTURE_MINOR). */
   readiness: FinancePeriodReadiness.optional(),
+  /**
+   * For a return not marked filed yet: the corrections of earlier returns marked filed (up to €1,000 net, in cents)
+   * that no other return took in yet, which this one may take in. `foundOn` is the day the change was found: one found
+   * after the day the return was filed can't be in it.
+   */
+  eligibleCorrections: z
+    .array(z.object({ period: PeriodKey, vat: MinorAmount, foundOn: FinanceDate.nullable() }))
+    .max(40)
+    .optional(),
 });
 export type FinanceVatFilingView = z.infer<typeof FinanceVatFilingView>;
 
@@ -280,6 +297,11 @@ export const FinanceVatFileBody = z.object({
   figuresKey: z.string().min(1).max(128),
   /** Bank accounts whose missing statements the owner confirms as no movement up to the period's end. */
   quietAccounts: z.array(FinanceBankAccountId).max(20).optional(),
+  /**
+   * The periods of `eligibleCorrections` the owner says went into this return. Left out (older apps), every eligible
+   * correction found by the day it was filed counts as taken in.
+   */
+  includedCorrectionPeriods: z.array(PeriodKey).max(40).optional(),
 });
 export type FinanceVatFileBody = z.infer<typeof FinanceVatFileBody>;
 

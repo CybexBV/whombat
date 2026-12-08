@@ -30,6 +30,7 @@ import {
   VAULT_LIMIT_MESSAGES,
   type VaultAskInput,
   type VaultAskOutput,
+  VaultTotpInput,
   vaultAskCard,
 } from '@whombat/core';
 import { eq } from 'drizzle-orm';
@@ -200,13 +201,24 @@ async function saveSecretAsk(
   const options = { burrowId: place.burrow.id, actorId: place.person.id };
   try {
     if (ask.entryId) {
+      // A key that can't be kept is said before anything is saved, so the card's answer is all or nothing.
+      const key = totp === undefined ? null : VaultTotpInput.safeParse(totp);
+      if (key && !key.success)
+        throw refusedOn(VAULT_ASK_FIELDS.totp, key.error.issues[0]?.message ?? 'That can’t be saved.');
       const res = await services.pipeline.commit(
         setVaultSecret,
         { entryId: ask.entryId, value: secret, ...(typedUser ? { username: typedUser } : {}) },
         options,
       );
       if (res.status !== 'ok') throw refusedOn(VAULT_ASK_FIELDS.secret, 'That can’t be saved now.');
-      if (totp) await services.pipeline.commit(setVaultTotp, { entryId: ask.entryId, totp }, options);
+      if (key) {
+        const kept = await services.pipeline.commit(
+          setVaultTotp,
+          { entryId: ask.entryId, totp: key.data },
+          options,
+        );
+        if (kept.status !== 'ok') throw refusedOn(VAULT_ASK_FIELDS.totp, 'That can’t be saved now.');
+      }
       return { entryId: res.result.entryId, name: ask.name };
     }
     if (ask.kind !== 'token' && !username)

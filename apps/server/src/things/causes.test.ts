@@ -122,6 +122,8 @@ describe('onInternet', () => {
     expect(onInternet(row('http://10.100.0.5:8123'), undefined)).toBe(false);
     expect(onInternet(row('http://nas.local:5000'), undefined)).toBe(false);
     expect(onInternet(row('http://homeassistant:8123'), undefined)).toBe(false);
+    expect(onInternet(row('http://router.home.arpa'), undefined)).toBe(false);
+    expect(onInternet(row('https://nas.tail1234.ts.net'), undefined)).toBe(false);
     expect(onInternet(row('https://api.example.com'), { serverId: 'pve-02' })).toBe(false);
   });
 

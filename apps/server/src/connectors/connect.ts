@@ -8,6 +8,7 @@
  *   the browser (`connected=google` or `connect_error=<code>`).
  */
 import {
+  CONNECTOR_PROVIDER_LABELS,
   type ConnectErrorCode,
   type ConnectorProvider,
   type ConnectorService,
@@ -62,11 +63,13 @@ export async function startGoogle(
   )
     throw conflict('Microsoft supports mail, calendar, files and contacts.');
   if (providerMode(services, provider) === 'off')
-    throw conflict('Google is turned off on this Whombat (WHOMBAT_GOOGLE=off).');
+    throw conflict(
+      `${CONNECTOR_PROVIDER_LABELS[provider]} is turned off on this Whombat (WHOMBAT_GOOGLE=off).`,
+    );
   const app = await appFor(services, provider);
   if (!app)
     throw conflict(
-      `${provider === 'google' ? 'Google' : 'Microsoft'} isn’t set up on this Whombat yet. You can set it up in Settings → Connections.`,
+      `${CONNECTOR_PROVIDER_LABELS[provider]} isn’t set up on this Whombat yet. You can set it up in Settings → Connections.`,
     );
   // Where the sign-in comes back to (whombat-link.md LNK-16): a secure page of this box, and for a client set in the
   // image's config only the hosted UI it was registered with. The fake signs in without leaving.
@@ -263,7 +266,8 @@ export async function finishGoogle(
       }),
     );
     // `prompt=consent` makes Google send a refresh token; without one the connection could not last an hour.
-    if (!exchanged.refreshToken) throw new GoogleOAuthError('other', 'Google sent no refresh token.');
+    if (!exchanged.refreshToken)
+      throw new GoogleOAuthError('other', `${CONNECTOR_PROVIDER_LABELS[provider]} sent no refresh token.`);
     tokens = { ...exchanged, refreshToken: exchanged.refreshToken };
     // People can untick services on Google's consent screen; with none of the asked-for ones left there is
     // nothing to connect (an existing connection stays as it was).

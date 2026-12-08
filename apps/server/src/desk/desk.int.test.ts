@@ -2121,7 +2121,6 @@ describe('screens of widgets (DK-126…DK-149)', () => {
         event: { type: 'hosts.resync' },
         at: new Date(now).toISOString(),
         eventId: null,
-        outboxId: null,
       });
       await read();
       expect(place).toHaveBeenCalledTimes(2);

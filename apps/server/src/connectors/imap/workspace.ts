@@ -216,7 +216,8 @@ function withDeadline<T>(
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
-      void session.close();
+      // Past the deadline the server isn't answering: no sign-out to wait for.
+      session.forceClose();
       reject(new MailError('imap', 'timeout', account.imap.host, account.imap.port));
     }, ms);
     timer.unref?.();

@@ -656,6 +656,38 @@ export class MembersService {
         await tx.delete(devices).where(eq(devices.accountId, row.accountId));
       }
       await tx.update(principals).set({ memberRemovedAt: now }).where(eq(principals.id, row.id));
+      const openInvites = await tx
+        .select({ id: memberInvites.id })
+        .from(memberInvites)
+        .where(
+          and(
+            eq(memberInvites.burrowId, person.burrowId),
+            eq(memberInvites.createdById, row.id),
+            isNull(memberInvites.usedAt),
+            isNull(memberInvites.withdrawnAt),
+          ),
+        )
+        .for('update');
+      if (openInvites.length) {
+        await tx
+          .update(memberInvites)
+          .set({ withdrawnAt: now })
+          .where(
+            inArray(
+              memberInvites.id,
+              openInvites.map((invite) => invite.id),
+            ),
+          );
+        for (const invite of openInvites) {
+          await appendApplianceEvent(tx, this.services.custody, {
+            type: 'invite.revoked',
+            actorAccountId: account.id,
+            endpointId: endpoint.id,
+            payload: { inviteId: invite.id },
+            at: now,
+          });
+        }
+      }
       const burrow = await loadBurrowRow(tx, person.burrowId);
       if (burrow)
         await withdrawMemberApprovals(
@@ -745,7 +777,7 @@ export class MembersService {
       .from(burrows)
       .where(eq(burrows.id, row.burrowId));
     const owner = await loadPrincipalRow(db, row.createdById);
-    if (!burrow || !owner) {
+    if (!burrow || !owner || owner.memberRemovedAt !== null) {
       this.failed(identity.peerId);
       throw trustError('forbidden', 'That invitation doesn’t work. Ask for a new one.', 'invite_invalid');
     }
@@ -779,6 +811,11 @@ export class MembersService {
         if (again) return again;
       }
       this.refuseClosed(row, identity.peerId);
+      const creator = await loadPrincipalRow(tx, row.createdById);
+      if (!creator || creator.memberRemovedAt !== null) {
+        this.failed(identity.peerId);
+        throw trustError('forbidden', 'That invitation doesn’t work. Ask for a new one.', 'invite_invalid');
+      }
       // An invitation made before the box went back to an older release waits too (it isn't a failed try).
       if (!(await this.services.newerAutomations.membersReady())) throw membersLater();
       await refuseTakenName(tx, row.burrowId, input.name);

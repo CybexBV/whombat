@@ -16,10 +16,11 @@
  *   `drop_unsupported` warning and the policy's reason, never logged as an error; retried at the backoff's pace.
  * - `WHOMBAT_FEEDBACK=off`: one empty sync withdraws every card; nothing is pulled (FD-25).
  */
+
+import { Outage } from '@whombat/box-link/outage';
 import { FEEDBACK_CARD_REISSUE_S } from '@whombat/core/feedback/drop';
 import { isNotNull } from 'drizzle-orm';
 import { feedbackDropSites } from '../../db/schema/index';
-import { Outage } from '../../lib/outage';
 import { dropUnsupported, type ManagerPort, managerUnreachable } from '../../managed/ports';
 import type { Services } from '../../services';
 import { type SyncOutcome, syncCards, syncDue } from './cards';

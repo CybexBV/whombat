@@ -153,7 +153,7 @@ export function causesFor(
 }
 
 /** Host names that stay inside the house. */
-const LOCAL_NAMES = /(^|\.)(local|lan|home|internal|intranet|localdomain|home\.arp|localhost)$/i;
+const LOCAL_NAMES = /(^|\.)(local|lan|home|internal|intranet|localdomain|home\.arpa|localhost|ts\.net)$/i;
 
 /** Addresses inside the house or a private network: private, shared (a tailnet's), loopback and link-local ranges. */
 const LOCAL_ADDRESSES = new BlockList();
@@ -330,16 +330,21 @@ export async function keepCauses(
         .filter((row) => answeredLast(row.glance as ConnectionGlance | null))
         .map((row) => thingId('connection', row.id)),
     );
+    // A thing that answered isn't down because of anything: a cause it kept from before goes now, not a pass later.
+    const holds = new Map(
+      [...found].filter(([thing, cause]) => !(cause.kind === 'down' && answered.has(thing))),
+    );
     const kept = await tx.select().from(thingCauses).where(eq(thingCauses.ownerId, burrowId));
     const keptBy = new Map(kept.map((k) => [k.thingId, k]));
-    const gone = complete ? kept.filter((k) => !found.has(k.thingId)).map((k) => k.thingId) : [];
+    const gone = kept
+      .filter((k) => (complete || answered.has(k.thingId)) && !holds.has(k.thingId))
+      .map((k) => k.thingId);
     let changed = gone.length > 0;
     if (gone.length)
       await tx
         .delete(thingCauses)
         .where(and(eq(thingCauses.ownerId, burrowId), inArray(thingCauses.thingId, gone)));
-    for (const [thing, cause] of found) {
-      if (cause.kind === 'down' && answered.has(thing)) continue;
+    for (const [thing, cause] of holds) {
       if (!complete && keptBy.has(thing)) continue;
       const was = keptBy.get(thing);
       const same =

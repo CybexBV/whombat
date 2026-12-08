@@ -140,7 +140,11 @@ export class LocalFileStore implements FileStore {
         if (size > options.maxBytes) throw new TooManyBytes(options.maxBytes);
         hash.update(chunk);
         options.observe?.(chunk);
-        await handle.write(chunk);
+        for (let offset = 0; offset < chunk.length; ) {
+          const { bytesWritten } = await handle.write(chunk, offset, chunk.length - offset);
+          if (bytesWritten <= 0) throw new Error('file store short write');
+          offset += bytesWritten;
+        }
       }
       options.signal?.throwIfAborted();
       await handle.sync();

@@ -8,50 +8,48 @@ import { GoogleApiError, type GoogleWorkspace } from './types';
 import { FakeGoogleWorkspace } from './workspace-fake';
 import { RealGoogleWorkspace } from './workspace-real';
 
-const METHODS = [
-  'mailAttachment',
-  'filesDownload',
-  'filesOrganize',
-  'checkService',
-  'mailSearch',
-  'mailRead',
-  'mailDraft',
-  'mailGetDraft',
-  'mailSendDraft',
-  'mailDeleteDraft',
-  'mailOrganize',
-  'mailTrash',
-  'calendarEvents',
-  'calendarList',
-  'calendarGetEvent',
-  'calendarCreateEvent',
-  'calendarUpdateEvent',
-  'calendarDeleteEvent',
-  'filesSearch',
-  'filesGet',
-  'filesRead',
-  'filesCreate',
-  'filesShare',
-  'filesTrash',
-  'docsEdit',
-  'sheetsRead',
-  'sheetsWrite',
-  'contactsSearch',
-  'inboxUnread',
-  'mailBaseline',
-  'mailChanges',
-] as const satisfies readonly (keyof GoogleWorkspace)[];
-
 /** `WHOMBAT_GOOGLE=off`: every method rejects (the tools refuse before calling). */
 export function offGoogleWorkspace(): GoogleWorkspace {
-  return Object.fromEntries(
-    METHODS.map((name) => [
-      name,
-      async () => {
-        throw new GoogleApiError(503, 'Google is turned off on this Whombat.', 'other');
-      },
-    ]),
-  ) as unknown as GoogleWorkspace;
+  const off = async (): Promise<never> => {
+    throw new GoogleApiError(503, 'Google is turned off on this Whombat.', 'other');
+  };
+  // Every method by name: one added to `GoogleWorkspace` and left out here doesn't compile.
+  const methods: Record<keyof GoogleWorkspace, typeof off> = {
+    mailAttachment: off,
+    filesDownload: off,
+    filesOrganize: off,
+    checkService: off,
+    mailSearch: off,
+    mailRead: off,
+    mailDraft: off,
+    mailGetDraft: off,
+    mailSendDraft: off,
+    mailDeleteDraft: off,
+    mailOrganize: off,
+    mailTrash: off,
+    calendarEvents: off,
+    calendarList: off,
+    calendarGetEvent: off,
+    calendarCreateEvent: off,
+    calendarUpdateEvent: off,
+    calendarDeleteEvent: off,
+    filesSearch: off,
+    filesGet: off,
+    filesRead: off,
+    filesCreate: off,
+    filesShare: off,
+    filesTrash: off,
+    filesQuota: off,
+    filesRecent: off,
+    docsEdit: off,
+    sheetsRead: off,
+    sheetsWrite: off,
+    contactsSearch: off,
+    inboxUnread: off,
+    mailBaseline: off,
+    mailChanges: off,
+  };
+  return methods;
 }
 
 /** The `GoogleWorkspace` for a mode. */

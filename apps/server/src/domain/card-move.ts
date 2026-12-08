@@ -177,7 +177,7 @@ export async function placeCard(
 }
 
 /** Default intro line `makePlan` writes when a plan card is first posted. */
-const DEFAULT_PLAN_TEXT = 'Here’s the plan.';
+export const DEFAULT_PLAN_TEXT = 'Here’s the plan.';
 
 /**
  * Moves a project's live plan card to the end of its thread when later messages buried it (so a redrafted roadmap or a

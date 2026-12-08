@@ -20,6 +20,8 @@ export interface HostsNames {
   guest?: string;
   op?: string;
   agentReason?: HostAgentUpdateReasonCode;
+  /** The person's language, for the refusals Whombat words itself (English when left out). */
+  locale?: string | null;
 }
 
 /** The service's sentence as one of ours: capitalised, one line, ending in a full stop. */
@@ -40,7 +42,7 @@ export function refusedBeforeActing(err: unknown): boolean {
 /** The words for a code (the server's or guest's name filled in where it helps; a Check's or Install's in SWU's). */
 export function hostsErrorText(err: HostsError, names: HostsNames = {}): string {
   if (names.op === 'agent.update') {
-    const words = agentUpdateRefusalText(err, names.server ?? 'the server', names.agentReason);
+    const words = agentUpdateRefusalText(err, names.server ?? 'the server', names.agentReason, names.locale);
     if (words) return words;
   }
   if (names.op?.startsWith('packages.')) {

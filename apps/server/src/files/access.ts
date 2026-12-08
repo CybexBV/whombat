@@ -29,11 +29,14 @@ import type { AttachmentRef } from '@whombat/core';
 import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { stepTurnFileIds } from '../automations/handed-files';
 import { memberSeesChannel } from '../channels/access';
+import { readsRoomWindow } from '../chats/rooms';
 import type { Db } from '../db/client';
 import { attachments, events, feedbackReports, messages, principals, repoIcons } from '../db/schema/index';
+import { loadConversationRow } from '../read/conversations';
+import { afterClear } from '../read/messages';
 import { financeFile, financeMessage } from '../runtime/finance-mark';
 import { financeShownTo } from '../runtime/finance-view';
-import { outsidersTurn } from '../runtime/person';
+import { dispatchPerson, outsidersTurn } from '../runtime/person';
 import { isBurrowAvatar } from './avatars';
 import type { AttachmentRow } from './service';
 import { fileRow } from './space';
@@ -175,15 +178,26 @@ async function dispatchMessageIds(db: Db, row: DispatchLike, windowSize: number)
   if (row.trigger === 'feedback') return row.threadRootId ? [row.threadRootId] : [];
   const ids = new Set<string>();
   if (row.messageId) ids.add(row.messageId);
-  // An outsiders' turn gets no window of the room (`runtime/context.ts`), so none of its files either.
-  const window = outsidersTurn(row)
-    ? []
-    : await db
-        .select({ id: messages.id })
-        .from(messages)
-        .where(and(eq(messages.conversationId, row.conversationId), isNull(messages.threadRootId)))
-        .orderBy(desc(messages.createdAt), desc(messages.ord))
-        .limit(windowSize);
+  // Share the room-window predicate with dispatch context building so files and context stay aligned.
+  const [conversation, person] = await Promise.all([
+    loadConversationRow(db, row.conversationId),
+    outsidersTurn(row) ? null : dispatchPerson(db, row),
+  ]);
+  const window =
+    conversation && readsRoomWindow(conversation, person, row.trigger)
+      ? await db
+          .select({ id: messages.id })
+          .from(messages)
+          .where(
+            and(
+              eq(messages.conversationId, row.conversationId),
+              isNull(messages.threadRootId),
+              afterClear(conversation.roomClearedAt),
+            ),
+          )
+          .orderBy(desc(messages.createdAt), desc(messages.ord))
+          .limit(windowSize)
+      : [];
   for (const m of window) ids.add(m.id);
   if (row.threadRootId) {
     const [root] = await db

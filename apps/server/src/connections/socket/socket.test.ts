@@ -92,6 +92,13 @@ describe('TrueNAS over JSON-RPC (CM-05, CM-13)', () => {
     expect(fake.received.map((m) => m.method)).toEqual(['auth.login_with_api_key']);
     await fake.close();
 
+    // Without a key it says the sign-in is needed, and sends nothing.
+    fake = await fakeTrueNas({ apiKey: KEY });
+    const none = await runOnSocket(target(TRUENAS, fake), { method: 'system.info' }).catch((e: unknown) => e);
+    expect((none as SocketSignInRefused).reason).toBe('needed');
+    expect(fake.received).toEqual([]);
+    await fake.close();
+
     fake = await fakeTrueNas({ apiKey: KEY, missing: true });
     const err = await runOnSocket(target(TRUENAS, fake, { login: { secret: KEY, fields: {} } }), {
       method: 'system.info',

@@ -76,16 +76,13 @@ export const runnerRoutes: RouteDef[] = [
     runnerApi.claim,
     async ({ body, req, reply, services }) => {
       requireRunner(services, req);
-      const dispatch = await services.runtime.claim(body, disconnectSignal(reply));
-      // Whose provider sign-in the turn uses (managed-providers.md PV-04; DispatchContext.credential in 0.5.0): always
-      // on a managed appliance; self-hosted only for an agent with a credential source (SUB-22), else the operator's.
-      if (!dispatch) return { dispatch };
-      // A turn through the AI gateway uses no sign-in (ai-gateway.md AIG-07): no credential, no requester refusals.
-      if (dispatch.gateway) return { dispatch };
-      // Nor does one on the scripted Hermes of a server that allows it (HE-46: the dev stack, the demo, tests).
-      if (services.runtime.scriptedRunner(body.runnerId)) return { dispatch };
-      const credential = await dispatchCredential(services, dispatch);
-      return { dispatch: credential ? { ...dispatch, credential } : dispatch };
+      const signal = disconnectSignal(reply);
+      const dispatch = await services.runtime.claim(body, signal, async (ctx) => {
+        if (ctx.gateway || services.runtime.scriptedRunner(body.runnerId)) return ctx;
+        const credential = await dispatchCredential(services, ctx);
+        return credential ? { ...ctx, credential } : ctx;
+      });
+      return { dispatch };
     },
     QUIET,
   ),
@@ -221,7 +218,7 @@ export const runnerRoutes: RouteDef[] = [
         body.files || body.shot
           ? { files: body.files ?? [], ...(body.shot ? { shot: body.shot } : {}) }
           : { error: body.error ?? 'The runner sent nothing.' };
-      previewsFor(services).fulfil(dispatch.id, params.previewId, upload);
+      previewsFor(services).fulfil(dispatch.id, params.previewId, upload, dispatch.attempts);
       return { ok: true as const };
     },
     // The folder as base64 JSON: up to BROWSER_PREVIEW_MAX_BYTES of files.

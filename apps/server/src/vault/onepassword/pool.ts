@@ -30,6 +30,9 @@ import {
 /** How a call to 1Password failed: the worker's kinds, and the pool's own `stopped` (the worker died or hung). */
 export type OnePasswordFailure = OnePasswordErrorKind | 'stopped';
 
+/** The longest stderr line kept waiting for its end. */
+const STDERR_LINE_MAX = 8 * 1024;
+
 export class OnePasswordError extends Error {
   constructor(
     readonly kind: OnePasswordFailure,
@@ -137,6 +140,8 @@ export class OnePasswordPool implements OnePasswordApi {
   readonly #idleMs: number;
   #child: ChildProcess | null = null;
   #buffer = '';
+  /** The worker's stderr since its last full line: a token split over two writes is still taken out whole. */
+  #stderr = '';
   #seq = 0;
   readonly #pending = new Map<number, Pending>();
   /** Tokens this worker was sent: taken out of whatever it writes to stderr. */
@@ -234,6 +239,7 @@ export class OnePasswordPool implements OnePasswordApi {
     this.started++;
     this.#child = child;
     this.#buffer = '';
+    this.#stderr = '';
     // Idle, the worker doesn't keep the server's process alive; a waiting call's timer does.
     child.unref();
     for (const stream of [child.stdin, child.stdout, child.stderr])
@@ -283,7 +289,25 @@ export class OnePasswordPool implements OnePasswordApi {
    */
   #onStderr(child: ChildProcess, chunk: string): void {
     if (child !== this.#child) return;
-    let text = chunk;
+    this.#stderr += chunk;
+    const end = this.#stderr.lastIndexOf('\n');
+    if (end >= 0) {
+      this.#logStderr(this.#stderr.slice(0, end));
+      this.#stderr = this.#stderr.slice(end + 1);
+    }
+    // A line that never ends is said once it is long, so it can't grow without bound.
+    if (this.#stderr.length > STDERR_LINE_MAX) this.#flushStderr();
+  }
+
+  /** What is left of a line, said as it is (the worker ended, or the line is too long to wait for). */
+  #flushStderr(): void {
+    const rest = this.#stderr;
+    this.#stderr = '';
+    this.#logStderr(rest);
+  }
+
+  #logStderr(lines: string): void {
+    let text = lines;
     for (const token of this.#tokens) if (token.length >= 4) text = text.split(token).join('[hidden]');
     text = text.replace(/ops_[A-Za-z0-9+/=_-]{8,}/g, '[hidden]').trim();
     if (text !== '') this.#log.warn({ stderr: text.slice(0, 300) }, 'the 1Password worker said');
@@ -304,6 +328,8 @@ export class OnePasswordPool implements OnePasswordApi {
 
   #stop(err: OnePasswordError): void {
     const child = this.#child;
+    // Said while the tokens it was sent are still known, so they are taken out.
+    this.#flushStderr();
     this.#child = null;
     this.#tokens = new Set();
     if (this.#idle) {

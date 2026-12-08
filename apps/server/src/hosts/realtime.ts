@@ -133,7 +133,6 @@ export class HostsRealtime {
       event,
       eventId: null,
       at: new Date().toISOString(),
-      outboxId: null,
     });
   }
 

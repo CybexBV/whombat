@@ -18,7 +18,7 @@ import { uploadProblems } from './document';
 import { balanceLines, itemFigures, itemLines, sortedBalances } from './opening';
 import { openingDatesRevision } from './opening-dates';
 import { payrollProposal } from './payroll';
-import { changedRunProblem, runProblem, shownRuns } from './payroll-said';
+import { changedRunProblem, oversizedRuns, runProblem, shownRuns } from './payroll-said';
 import { openingRevision, postedBalances, postedItems } from './posted';
 import {
   businessIdentity,
@@ -210,6 +210,7 @@ async function previewPayroll(db: Db, admin: AdministrationRow, bytes: Uint8Arra
   const parsed = parsePayrollCsv(bytes, admin.baseCurrency);
   const problems: ImportProblem[] = [
     ...parsed.problems,
+    ...oversizedRuns(parsed.runs),
     ...(await payrollCompanyProblems(db, admin, parsed)),
   ];
   if (parsed.runs.length === 0 && !problems.some((p) => p.blocking))

@@ -59,9 +59,15 @@ export function normaliseSocketArgs(
     throw new ConnectionArgumentError('method: name one method of the API, like pool.query or devices/list.');
   if (refusedForAgents(entry, method)) throw new ConnectionArgumentError(socketRefusedText(method, label));
   const params = args.params;
-  if (params !== undefined && params !== null && typeof params !== 'object')
+  const esphome = entry.socket?.dialect === 'esphome';
+  // ESPHome's commands take named arguments only; JSON-RPC takes a list or named ones.
+  if (
+    params !== undefined &&
+    params !== null &&
+    (typeof params !== 'object' || (esphome && Array.isArray(params)))
+  )
     throw new ConnectionArgumentError(
-      entry.socket?.dialect === 'esphome'
+      esphome
         ? 'params: an object of the command’s arguments.'
         : 'params: a list of the method’s parameters, like ["tank"].',
     );
