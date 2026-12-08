@@ -44,7 +44,7 @@
 
   /* The app: Whombat's tokens, light and dark (@whombat/tokens). */
   .app {
-    --bg: #fbf9f5; --side: #f3eee6; --sf: #fffdf9; --sf2: #f1ece4; --ink: #221d18; --ink2: #3d352e; --mut: #6e655c;
+    --bg: #fbf9f5; --side: #f3eee6; --room-wall: #b98552; --sf: #fffdf9; --sf2: #f1ece4; --ink: #221d18; --ink2: #3d352e; --mut: #6e655c;
     --line: rgba(34,29,24,.09); --line2: rgba(34,29,24,.18); --brand: #7d6353; --btn: #221d18; --btnfg: #f5f2ed;
     --ok: #3e7b58; --warn: #8d6d2d; --bad: #9f5540; --sel: rgba(34,29,24,.06); --warn-text: #765b27; --ok-text: #36694a;
     --hi: rgba(84,145,196,.10); --chart1: #3a78bd; --chart2: #d9762f; --chart3: #1e9a72; --wash: .1; --ov: rgba(34,29,24,.32);
@@ -52,7 +52,7 @@
     --sans: 'Bricolage Grotesque', system-ui, sans-serif; --mono: 'DM Mono', ui-monospace, monospace;
   }
   .app[data-theme="dark"] {
-    --bg: #1c1815; --side: #171411; --sf: #24201c; --sf2: #2e2925; --ink: #f1ebe3; --ink2: #d8cfc4; --mut: #a0958a;
+    --bg: #1c1815; --side: #171411; --room-wall: #b98552; --sf: #24201c; --sf2: #2e2925; --ink: #f1ebe3; --ink2: #d8cfc4; --mut: #a0958a;
     --line: rgba(255,255,255,.08); --line2: rgba(255,255,255,.16); --brand: #d2b49a; --btn: #f1ebe3; --btnfg: #1c1815;
     --ok: #6fcf97; --warn: #e0b75e; --bad: #e59a85; --sel: rgba(255,255,255,.07); --warn-text: #e0b75e; --ok-text: #6fcf97;
     --hi: rgba(84,145,196,.16); --chart1: #4a8ad0; --chart2: #d06a28; --chart3: #1f9a70; --wash: .16; --ov: rgba(0,0,0,.55);
@@ -79,7 +79,19 @@
   .badge.bad { background: var(--bad); color: var(--btnfg); }
   .badge.ink { background: var(--ink); color: var(--btnfg); }
   .me { margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 20px 10px 0; font-size: 14px; color: var(--ink2); }
-  .me i { width: 32px; height: 32px; border-radius: 50%; background: #d9c3a9; color: #221d18; display: grid; place-items: center; font: 600 11px var(--sans); font-style: normal; }
+  .me i { width: 32px; height: 32px; border-radius: 50%; background: #d9c3a9; color: #221d18; display: grid; place-items: center; font: 600 11px var(--sans); font-style: normal; flex: none; }
+  .me { border-top: 1px solid var(--line); padding: 16px 10px 4px; }
+  .me i.t3 { background: #e3c6cf; } .me i.t4 { background: #c5cfdc; }
+  .me .tx { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+  .me .tx b { font-weight: 600; font-size: 14.5px; color: var(--ink); }
+  .me .tx small { font-size: 13px; color: var(--mut); }
+  .switcher { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; margin: -4px 0 22px; padding: 6px 8px; border: 0; border-radius: 8px; background: none; font: 700 17px var(--sans); color: var(--ink); text-align: left; }
+  .switcher .chev { margin-left: auto; color: var(--mut); display: inline-flex; }
+  .hmark { position: relative; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; flex: none; background: color-mix(in srgb, var(--room-wall) 16%, var(--sf)); color: color-mix(in srgb, var(--room-wall) 72%, var(--ink)); }
+  .hmark .dot { position: absolute; right: -1px; bottom: -1px; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 2px var(--side); }
+  .about .hmark { width: 18px; height: 18px; }
+  .homeline { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; font-size: 13.5px; color: var(--mut); }
+  .navrow .sq { width: 44px; height: 44px; justify-content: center; padding: 0; color: var(--ink2); }
 
   /* Phone-width web bar. */
   .phonebar { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--bg); flex: none; }
@@ -617,13 +629,13 @@
   </div></div>
   <div class="seg">Automation <div id="seg-rule"><button data-v="sun">Afternoon sun</button><button data-v="energy">Energy manager</button></div></div>
   <div class="seg">Control <div id="seg-paused"><button data-v="no">On</button><button data-v="yes">Paused</button></div></div>
-  <div class="seg">Who looks <div id="seg-who"><button data-v="owner">An owner</button><button data-v="member">A member</button></div></div>
+  <div class="seg">Who looks <div id="seg-who"><button data-v="owner">An owner</button><button data-v="admin">An admin, phone only</button><button data-v="member">A member</button></div></div>
 </div>
 <div class="app" id="app"></div>
 
 <div class="notes">
   <h2>What this shows</h2>
-  <p>Home API 2.1 lets the Home box run the house by itself: automations it takes over from Home Assistant one at a time, and scenes. These screens add the Automations tab to the Home section on the web and the phone, an automation’s own page, the switch-over from Home Assistant, the chat with Dusty that changes an automation, scene buttons in rooms and on Rooms, and the Scenes widget on Whombat’s screens. The made-up home of Burrow HQ (Mara Okafor, an owner; Theo Brandt, a member): “today” is Saturday 12 December 2026, 14:32. Names, entity ids and figures are stand-ins. NOTES.md next to this file holds the decisions and the words.</p>
+  <p>Home API 2.1 lets the Home box run the house by itself: automations it takes over from Home Assistant one at a time, and scenes. These screens add the Automations tab to the Home section on the web and the phone, an automation’s own page, the switch-over from Home Assistant, the chat with Dusty that changes an automation, scene buttons in rooms and on Rooms, and the Scenes widget on Whombat’s screens. The made-up home Linden Lane from the Home box mock (Mara Okafor, its owner, through her Whombat Burrow HQ, whose assistant may read it; Ines Rahman, an admin from her phone only; Teo Lindqvist, a member): “today” is Saturday 12 December 2026, 14:32. Names, entity ids and figures are stand-ins. NOTES.md next to this file holds the decisions and the words.</p>
   <ol>
     <li><b>An automation is a sentence</b><span>Its name, the sentence the Home box writes, when it last ran and why, and where it stands with Home Assistant. No steps, no editor.</span></li>
     <li><b>A switch and Edit with Dusty</b><span>Owners and admins switch it on and off at once, and change it by telling Dusty. Members read it.</span></li>
@@ -788,6 +800,8 @@ const blindsWords = (b) => b === 0 ? 'Blinds open' : b === 100 ? 'Blinds closed'
 
 /* ----- Stage three: more icons, Dusty's face ----- */
 Object.assign(I, {
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  server: '<rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   dash: '<circle cx="12" cy="12" r="10"/><path d="M8 12h8"/>',
   sparkles: '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/>',
@@ -806,6 +820,12 @@ const editBtn = (cls = '') => `<button class="btn sm ghost edit ${cls}" data-go=
 // run: [tone, words] (ok: it acted; mut: it didn't need to, or hasn't yet; warn: it acted only partly or not at all).
 // ha: the Home Assistant automation it takes over, `state` there now and the day Home switched it.
 const MADE = 'Mara Okafor';
+const HOME = 'Linden Lane';
+const WHO = {
+  owner: { name: 'Mara Okafor', ini: 'MO', tone: '', role: 'Owner' },
+  admin: { name: 'Ines Rahman', ini: 'IR', tone: 't3', role: 'Admin' },
+  member: { name: 'Teo Lindqvist', ini: 'TL', tone: 't4', role: 'Member' },
+};
 const RULES = [
   { id: 'energy', group: 'home', name: 'Energy manager', on: true, says: 'Whombat charges the car with the sun to spare and keeps the battery above 20 %, as the energy manager did.', run: ['ok', 'Ran at 14:30: sun to spare, 4.2 kW from the sun with the battery at 96 %.'], ha: { name: 'Energy manager: control', entity: 'switch.energie_manager_control', state: 'off', day: '10 December' } },
   { id: 'heat', group: 'home', name: 'Floor heating on demand', on: true, says: 'The heat pump heats the floors only while a room’s valve asks for heat, and rests when none does.', run: ['ok', 'Ran at 14:15: the Kitchen and the Office asked for heat.'], ha: { name: 'Floor heating: demand control', entity: 'automation.floor_heating_demand', state: 'off', day: '10 December' } },
@@ -842,24 +862,40 @@ const P = () => state.width !== 'desktop';
 const N = () => state.width === 'native';
 const PAUSED = () => state.paused === 'yes';
 const OWNER = () => state.who === 'owner';
+// Owners and admins switch, delete and switch over; only someone with a Whombat whose assistant may read this home
+// (the link's Assistant job) has Edit with Dusty. Mara has Burrow HQ; Ines reaches the home from her phone only.
+const CAN = () => state.who !== 'member';
+const DUSTY = () => state.who === 'owner';
 
 /* ----- Shell ----- */
-const NAV = [
-  ['search', 'Search'], ['chat', 'Chat', '<span class="badge ink" aria-hidden="true">1</span>', 'chat'], ['inbox', 'Inbox', '<span class="badge bad" aria-hidden="true">2</span>'],
-  ['grid', 'Overview'], ['zap', 'Automations'], ['home', 'Home', '', 'rooms'], ['folder', 'Files'], ['lock', 'Vault'], ['usage', 'Usage'], ['gear', 'Settings', '', 'settings'],
-];
-const placeOf = (s) => (s === 'chat' ? 'chat' : s === 'editor' ? 'settings' : 'rooms');
-const navHtml = () => NAV.map(([ic, label, extra = '', go]) => `<a href="#" ${go ? `data-go="${go}"` : ''} ${go && go === placeOf(state.screen) ? 'aria-current="page"' : ''}>${icon(ic)}<span>${label}</span>${extra}</a>`).join('');
-const BACK = { rooms: 'Overview', automations: 'Overview', room: 'Home', automation: 'Automations', switchover: 'Automations', chat: 'Chat', states: 'Home' };
+const hmark = () => `<span class="hmark" aria-hidden="true">${icon('home', 13)}<i class="dot"></i></span>`;
+// The Home box's frame (home-box/ mock): its name menu, Home, People and Settings, and the person as it knows them.
+function homeSide() {
+  const w = WHO[state.who];
+  return `<aside class="side" aria-label="Home box"><button class="switcher" aria-haspopup="menu">${hmark()}<span>${HOME}</span><span class="chev">${icon('down', 15)}</span></button>
+    <nav class="nav" aria-label="Home box"><a href="#" data-go="rooms" aria-current="page">${icon('home')}<span>Home</span></a><a href="#">${icon('users')}<span>People</span></a><a href="#">${icon('gear')}<span>Settings</span></a></nav>
+    <div class="me"><i class="${w.tone}" aria-hidden="true">${w.ini}</i><span class="tx"><b>${w.name}</b><small>${w.role}</small></span></div></aside>`;
+}
+// Burrow HQ, Mara's Whombat: its assistant may read Linden Lane, so Edit with Dusty opens a chat there.
+function whombatSide() {
+  const nav = [['chat', 'Chat', true], ['inbox', 'Inbox'], ['server', 'Servers'], ['plug', 'Connections'], ['zap', 'Automations'], ['folder', 'Files'], ['lock', 'Vault']];
+  return `<aside class="side" aria-label="Places"><button class="switcher" aria-haspopup="menu">${icon('logo', 22)}<span>${BURROW}</span><span class="chev">${icon('down', 15)}</span></button>
+    <nav class="nav" aria-label="Whombat">${nav.map(([ic, l, on]) => `<a href="#" ${on ? 'aria-current="page"' : ''}>${icon(ic)}<span>${l}</span></a>`).join('')}</nav>
+    <div class="me"><i aria-hidden="true">MO</i><span class="tx"><b>${ME}</b></span></div></aside>`;
+}
+// The phone app: Back to where it came from; a Home box's first page has its settings at the right (44 square).
+const BACK = { rooms: 'Back', automations: 'Back', room: 'Home', automation: 'Automations', switchover: 'Automations', chat: 'Afternoon sun', states: 'Home' };
 function shell() {
   if (state.screen === 'editor') return editor();
+  const chatting = state.screen === 'chat';
   const os = `<div class="os"><b>9:41</b><span>${icon('wifi', 16)}${icon('battery', 18)}</span></div>`;
-  const right = state.screen === 'chat' ? `<button class="r" aria-label="More">${icon('more', 22)}</button>` : '<button class="r">Places</button>';
+  const right = chatting ? `<button class="r" aria-label="More">${icon('more', 22)}</button>`
+    : state.screen === 'rooms' || state.screen === 'automations' ? `<button class="r sq" aria-label="Home box settings">${icon('gear', 22)}</button>` : '';
   const top = state.width === 'phone'
-    ? `<div class="phonebar"><button aria-haspopup="dialog">${icon('menu')}Places</button><a href="#" class="srch">${icon('search')}Search</a><a href="#" class="cue"><b>2</b> need you ›</a></div>`
+    ? `<div class="phonebar"><button aria-haspopup="dialog">${icon('menu')}Places</button></div>`
     : N() ? `${os}<div class="navrow"><a href="#" aria-label="Back to ${BACK[state.screen]}">${icon('back', 22)}${BACK[state.screen]}</a>${right}</div>` : '';
   return `<div class="shell">
-    <aside class="side" aria-label="Places"><div class="burrow">${icon('logo', 27)}${BURROW}</div><nav class="nav" aria-label="Whombat">${navHtml()}</nav><div class="me"><i aria-hidden="true">${OWNER() ? 'MO' : 'TB'}</i>${OWNER() ? ME : 'Theo Brandt'}</div></aside>
+    ${chatting ? whombatSide() : homeSide()}
     <div class="work">${top}<main class="main" id="main" tabindex="-1">${SCREENS[state.screen]()}</main></div>
   </div>`;
 }
@@ -869,8 +905,11 @@ const TABS = [['rooms', 'Rooms'], ['devices', 'Devices'], ['energy', 'Energy'], 
 const tabGo = (id) => (id === 'rooms' || id === 'automations' ? id : 'rooms');
 function homeHead(tab) {
   const links = (cls) => TABS.map(([id, l, n]) => `<a data-go="${tabGo(id)}" ${id === tab ? 'aria-current="page"' : ''}>${l}${n ? `<small class="warn">${n}</small>` : ''}</a>`).join('');
-  return `<div class="ptop"><h1>Home</h1>${P() || !OWNER() ? '' : `<div class="acts"><button class="btn icon" aria-label="More">${icon('more', 18)}</button></div>`}</div>
-    <p class="sub"><span class="live">${st('ok')}Home box connected</span><span>Live</span>${P() ? '' : '<span>145 devices · 312 values</span>'}</p>
+  const head = N()
+    ? `<div class="ptop"><h1>${HOME}</h1></div><p class="homeline">${st('ok')}Through ${BURROW}</p>`
+    : `<div class="ptop"><h1>Home</h1>${P() || !CAN() ? '' : `<div class="acts"><button class="btn icon" aria-label="More">${icon('more', 18)}</button></div>`}</div>
+    <p class="sub"><span class="live">${st('ok')}Home box connected</span><span>Live</span>${P() ? '' : '<span>145 devices · 312 values</span>'}</p>`;
+  return `${head}
     <nav class="tabs home" aria-label="Home">${links()}</nav>
     <nav class="ptabs" aria-label="Home">${links()}</nav>`;
 }
@@ -905,14 +944,15 @@ function ruleSwitch(r, o = {}) {
   return `<button class="toggle ${want != null ? 'pend ok' : ''}" role="switch" aria-checked="${want ?? on}" aria-label="${r.name}" ${want != null ? 'aria-busy="true"' : ''}></button>`;
 }
 function ruleRow(r, i = 1, o = {}) {
-  const can = OWNER() && !o.member;
+  const can = CAN() && !o.member;
+  const edit = can && DUSTY() && !o.nodusty;
   const sw = can ? ruleSwitch(r, o) : `<span class="val ${r.on ? '' : 'off'}">${r.on ? 'On' : 'Off'}</span>`;
   let note = r.problem ? `<p class="rnote warn">${icon('alert', 15)}<span>${r.problem}</span></p>` : '';
   if (o.st === 'nottaken') note = `<p class="rnote warn">${icon('alert', 15)}<span>Home Assistant’s version couldn’t be switched off, so this stays off. Try again when Home Assistant answers.</span></p>`;
   if (o.note) note = `<p class="rnote warn">${icon('alert', 15)}<span>${o.note}</span></p>`;
   const meta = `<div class="meta">${why(o.run !== undefined ? o.run : r.run, o)}${haLine(r, o)}</div>`;
   const where = r.where ? `<div class="where">${r.where}</div>` : '';
-  return `<div class="rule ${i === 0 ? 'first' : ''}"><a class="nm" data-go="automation">${r.name}</a>${where}<p class="says">${r.says}</p>${meta}${can && P() ? editBtn() : ''}${note}<div class="rside">${can && !P() ? editBtn() : ''}${sw}</div></div>`;
+  return `<div class="rule ${i === 0 ? 'first' : ''}"><a class="nm" data-go="automation">${r.name}</a>${where}<p class="says">${r.says}</p>${meta}${edit && P() ? editBtn() : ''}${note}<div class="rside">${edit && !P() ? editBtn() : ''}${sw}</div></div>`;
 }
 
 /* ----- Scenes: buttons, and the line a press leaves ----- */
@@ -925,7 +965,7 @@ const SCLINE = {
 };
 function scenesCard({ sub, names, pressed = null, line = null }) {
   const btns = names.map((n) => scb(n, pressed && pressed[0] === n ? pressed[1] : '')).join('');
-  return `<section class="card"><div class="ch"><span class="ic">${icon('sparkles', 18)}</span><div><h3>Scenes</h3><small>${sub}</small></div>${OWNER() ? `<div class="r">${editBtn()}</div>` : ''}</div>
+  return `<section class="card"><div class="ch"><span class="ic">${icon('sparkles', 18)}</span><div><h3>Scenes</h3><small>${sub}</small></div>${DUSTY() ? `<div class="r">${editBtn()}</div>` : ''}</div>
     <div class="pad"><div class="scn" role="group" aria-label="Scenes">${btns}</div>${line ? SCLINE[line[1]](line[0]) : ''}</div></section>`;
 }
 
@@ -1024,11 +1064,13 @@ function automations() {
       ${sovCard()}
       <div class="tools"><span class="search" role="search">${icon('search', 16)}Find an automation</span>
         <span class="seg2" role="radiogroup" aria-label="Show">${filter.map(([l, n], i) => `<button role="radio" aria-checked="${i === 0}">${l}<small>${n}</small></button>`).join('')}</span>
-        ${OWNER() ? `<button class="btn pri r" data-go="chat">${face(20)}New with Dusty</button>` : ''}</div>
+        ${DUSTY() ? `<button class="btn pri r" data-go="chat">${face(20)}New with Dusty</button>` : ''}</div>
       ${GROUPS.map(group).join('')}
-      <p class="shadow">${icon('info', 18)}<span>${OWNER()
-        ? 'Automations run on the Home box, so they keep working when Whombat or the internet is away. To change one, tell Dusty: nothing changes until you save it.'
-        : 'Automations run on the Home box, so they keep working when Whombat or the internet is away. Owners and admins switch them and change them with Dusty.'}</span></p>
+      <p class="shadow">${icon('info', 18)}<span>Automations run on the Home box, so they keep working when Whombat or the internet is away. ${DUSTY()
+        ? 'To change one, tell Dusty: nothing changes until you save it.'
+        : CAN()
+          ? `They change by talking to the assistant of a Whombat that may read ${HOME}, and none of yours does. You can switch them on and off here.`
+          : 'Owners and admins switch them, and change them with their assistant.'}</span></p>
     </div></div>`;
 }
 
@@ -1052,7 +1094,7 @@ const RUNS = {
 function automation() {
   const r = RULE(state.rule === 'energy' ? 'energy' : 'sun');
   const runs = RUNS[r.id];
-  const can = OWNER();
+  const can = CAN();
   const room = r.group === 'home' ? 'Whole home' : 'Living room';
   const made = r.id === 'energy' ? '10 December' : '9 December';
   const runRow = ([t, tone, w, sent], i) => `<div class="run ${i ? '' : 'first'}"><span class="t">${t}</span><div><div class="w ${tone}">${icon(tone === 'ok' ? 'check' : tone === 'warn' ? 'alert' : w.includes('paused') ? 'pause' : 'dash', 15)}<span>${w}</span></div>${sent ? `<div class="sent">${sent}</div>` : ''}</div></div>`;
@@ -1064,13 +1106,13 @@ function automation() {
     ? `<section class="card"><div class="ch"><span class="ic">${icon('gear', 18)}</span><div><h3>Settings</h3><small>The energy manager’s own</small></div></div>
         <div class="lr first"><div class="tx"><b style="font-weight:500">Keep the battery above</b><small>From 10 to 80 %, in steps of 5 %</small></div><div class="val">20 %</div></div>
         <div class="lr"><div class="tx"><b style="font-weight:500">Charge the car with sun to spare</b><small>On or off</small></div><div class="val">On</div></div>
-        <div class="tfoot"><span>${can ? 'To change these, tell Dusty.' : 'Owners and admins change these with Dusty.'}</span></div></section>`
+        <div class="tfoot"><span>${DUSTY() ? 'To change these, tell Dusty.' : can ? `They change by talking to the assistant of a Whombat that may read ${HOME}.` : 'Owners and admins change these with their assistant.'}</span></div></section>`
     : '';
-  const head = `<div class="ptop"><h1 class="sm">${r.name}</h1>${can ? `<div class="acts">${P() ? '' : editBtn()}<span class="swl">${r.on ? 'On' : 'Off'}${ruleSwitch(r)}</span></div>` : `<div class="acts">${chip(r.on ? 'ok' : 'plain', r.on ? 'On' : 'Off')}</div>`}</div>`;
+  const head = `<div class="ptop"><h1 class="sm">${r.name}</h1>${can ? `<div class="acts">${P() || !DUSTY() ? '' : editBtn()}<span class="swl">${r.on ? 'On' : 'Off'}${ruleSwitch(r)}</span></div>` : `<div class="acts">${chip(r.on ? 'ok' : 'plain', r.on ? 'On' : 'Off')}</div>`}</div>`;
   return `<div class="page">${backLink('automations', 'Automations')}${head}
     <p class="sub"><span>${room}</span><span>Made by ${MADE} on ${made}</span></p>
     <div class="body">${pauseBar()}
-      <section class="card"><p class="saybig">${r.says}<small>The Home box writes this sentence from the automation itself, so it always says what runs.</small></p>${can && P() ? `<div class="actionbar">${editBtn()}</div>` : ''}</section>
+      <section class="card"><p class="saybig">${r.says}<small>The Home box writes this sentence from the automation itself, so it always says what runs.</small></p>${DUSTY() && P() ? `<div class="actionbar">${editBtn()}</div>` : ''}</section>
       <div class="two">
         <section class="card"><div class="ch"><span class="ic">${icon('clock', 18)}</span><div><h3>What it did lately</h3><small>And why, each time</small></div></div>
           ${runs.map(runRow).join('')}
@@ -1090,7 +1132,7 @@ function automation() {
 
 /* 5. The switch-over page: what Home runs, what Home Assistant still runs, one at a time. */
 function switchover() {
-  const can = OWNER();
+  const can = CAN();
   const hv = (r) => `<p class="hv">Home’s version: <a data-go="automation">${r.name}</a>. ${r.says}</p>`;
   const row = (r, kind, i) => {
     const c = r.ha;
@@ -1106,7 +1148,7 @@ function switchover() {
   };
   return `<div class="page">${backLink('automations', 'Automations')}
     <div class="ptop"><h1 class="sm">Switch-over from Home Assistant</h1></div>
-    <p class="sub"><span>One automation at a time</span><span class="live">${st('ok')}Home Assistant answers</span></p>
+    <p class="sub"><span>One automation at a time</span>${can ? `<span class="live">${st('ok')}Home Assistant answers</span>` : ''}</p>
     <div class="body">${pauseBar()}
       <section class="card"><div class="sovtop"><div><div class="v">${SOV.taken.length}<small>of ${BROUGHT}</small></div><div class="l">run by Home now</div></div>
         <div class="bar">${prog()}<div class="key2"><span><i class="done"></i>Home runs ${SOV.taken.length}</span><span><i class="look"></i>Needs a look ${SOV.look.length}</span><span><i class="ha"></i>Home Assistant still runs ${SOV.still.length}</span><span><i class="both"></i>Off in both ${SOV.both.length}</span></div></div></div></section>
@@ -1121,8 +1163,17 @@ function switchover() {
 
 /* 6. Edit with Dusty: a chat about the automation, and the new version waiting for Save. */
 const SUN_NEW = 'When the sun comes round to the living room and it’s bright, the left blind closes to 70 %, as long as it’s warmer than 22 °C inside and not windy; it opens again once the sun has gone round.';
+const DINNER_OLD = 'In the kitchen, the ceiling and the dining table light go on at 60 %, the island and the cupboard lights at 30 %, and both blinds close.';
+const DINNER_NEW = 'In the kitchen, the dining table light goes on at 70 % and the ceiling at 40 %, the island and the cupboard lights at 30 %, and both blinds close.';
 function draftCard(kind = 'waiting') {
   const r = RULE('sun');
+  if (kind === 'scene' || kind === 'sceneSaved') {
+    return `<section class="dcard"><div class="dst">${kind === 'scene' ? '<i class="mk wait"></i><span class="w warn">Waiting for your yes</span><span class="tm">14:41</span>' : '<i class="mk ok"></i><span class="w">Saved</span><span class="tm">14:42</span>'}</div>
+      <h3><small>Scene · Kitchen</small>Dinner</h3><p class="hl">${DINNER_NEW}</p>
+      ${kind === 'scene'
+        ? `<p class="before"><b>Before</b>${DINNER_OLD}</p><p class="nt">Saving it sets nothing now: Dinner works this way the next time someone presses it.</p><div class="acts"><button class="btn pri">Save</button><button class="btn">Not now</button></div><button class="fold">${icon('right', 14)}Details</button>`
+        : `<p class="nt">Saved by you at 14:42. Dinner works this way from the next press.</p><div class="acts"><button class="btn" data-go="room">Open the Kitchen</button></div>`}</section>`;
+  }
   if (kind === 'new' || kind === 'newSaved') {
     const h = RULE('hall');
     return `<section class="dcard"><div class="dst">${kind === 'new' ? '<i class="mk wait"></i><span class="w warn">Waiting for your yes</span>' : '<i class="mk ok"></i><span class="w">Saved</span>'}<span class="tm">14:36</span></div>
@@ -1147,7 +1198,7 @@ function chat() {
   return `${P() ? '' : `<div class="chathead">${backLink('automations', 'Chat')}<h1>Afternoon sun</h1><button class="btn icon r" aria-label="More">${icon('more', 18)}</button></div>`}
     <div class="thread">
       <h1 class="ptitle">Afternoon sun</h1>
-      <a class="about" data-go="automation">${icon('zap', 14)}<span>About the automation <b>Afternoon sun</b> · Living room</span></a>
+      <a class="about" data-go="automation">${hmark()}<span>About the automation <b>Afternoon sun</b> · ${HOME}</span></a>
       <div class="me-msg">Make it close to 70 % instead, and only when it’s warmer than 22 degrees inside.</div>
       <div class="dmsg"><div class="who">${face(24)}Dusty</div><p>Here’s the new version: 70 % instead of 80 %, and only when it’s warmer than 22 °C inside. Save it and it works that way at once.</p></div>
       ${draftCard('waiting')}
@@ -1157,17 +1208,20 @@ function chat() {
 
 /* 7. A wall screen: the Kitchen with its Scenes widget. Always dark, as Whombat's screens are. */
 function wall({ sel = false, pressed = 'Cooking' } = {}) {
+  if (PAUSED()) pressed = null;
+  const pausedTag = '<span style="color:var(--warn-text)">Paused</span>';
   const ti = (n) => `<span class="ti">${icon(n, 14)}</span>`;
   const light = (n, on, v) => `<div class="wrow"><i class="wl ${on ? 'on' : ''}"></i>${n}<span class="v ${on ? '' : 'off'}">${v}</span>${toggle({ on, lit: true, label: n })}</div>`;
   const sc = (n) => `<button class="${n === pressed ? 'done' : ''}" ${PAUSED() ? 'disabled' : ''}>${n === pressed ? icon('check', 18) : ''}${n}</button>`;
-  const lightsRoom = (n, v, on) => `<div class="wrow"><i class="wl ${on ? 'on' : ''}"></i>${n}<span class="v ${on ? '' : 'off'}">${v}</span>${toggle({ on, lit: true, label: n })}</div>`;
+  // A row that sums up a room has no control: a screen switches another room's lights from that room's widget.
+  const lightsRoom = (n, v, on) => `<div class="wrow"><i class="wl ${on ? 'on' : ''}"></i>${n}<span class="v ${on ? '' : 'off'}" style="margin-right:0">${v}</span></div>`;
   return `<div class="wall">
-    <div class="wtop"><b>${BURROW}</b><div class="pages"><span aria-current="page">Kitchen</span><span>Energy</span></div><div class="right"><span>${st('ok')}Online</span><span>${icon('lock', 15)}Locked · lights, blinds and scenes work</span></div></div>
+    <div class="wtop"><b>${BURROW}</b><div class="pages"><span aria-current="page">Kitchen</span><span>Energy</span></div><div class="right"><span>${st('ok')}Online</span><span>${icon('lock', 15)}Locked</span></div></div>
     <div class="wgrid">
-      <div class="wc" style="grid-column:1 / span 3;grid-row:1 / span 2"><div class="wh">${ti('home')}Kitchen<span class="r">Someone here</span></div><div class="wbig">21.8 °C<small>49 %</small></div>
-        <div class="wstep"><span>Heating</span><span class="step"><button>−</button><span>21.5 °C</span><button>+</button></span></div>
+      <div class="wc" style="grid-column:1 / span 3;grid-row:1 / span 2"><div class="wh">${ti('home')}Kitchen<span class="r">${PAUSED() ? pausedTag : 'Someone here'}</span></div><div class="wbig">21.8 °C<small>49 %</small></div>
+        <div class="wstep"><span>Heating</span><span class="step"><button ${PAUSED() ? 'disabled' : ''} aria-label="Lower the heating">−</button><span>21.5 °C</span><button ${PAUSED() ? 'disabled' : ''} aria-label="Raise the heating">+</button></span></div>
         <div class="wrows">${light('Ceiling', true, 'On')}${light('Kitchen island', true, 'On')}${light('Under the cupboards', true, 'On · 60 %')}${light('Dining table', false, 'Off')}</div></div>
-      <div class="wc ${sel ? 'sel' : ''}" style="grid-column:1 / span 3;grid-row:3 / span 2"><div class="wh">${ti('sparkles')}Scenes<span class="r">${PAUSED() ? '<span style="color:var(--warn-text)">Paused</span>' : 'Kitchen'}</span></div><div class="wsc">${['Dinner', 'Cooking', 'Breakfast', 'Everything off'].map(sc).join('')}</div></div>
+      <div class="wc ${sel ? 'sel' : ''}" style="grid-column:1 / span 3;grid-row:3 / span 2"><div class="wh">${ti('sparkles')}Scenes<span class="r">${PAUSED() ? pausedTag : 'Kitchen'}</span></div><div class="wsc">${['Dinner', 'Cooking', 'Breakfast', 'Everything off'].map(sc).join('')}</div></div>
       <div class="wc" style="grid-column:4 / span 2;grid-row:1"><div class="clock">14:32</div><div class="wline" style="font-size:15px">Saturday 12 December</div></div>
       <div class="wc" style="grid-column:4 / span 2;grid-row:2"><div class="wh">${icon('cloud', 18)}Weather<span class="r">MET Norway</span></div><div class="wbig">4 °C<small>cloudy</small></div><div class="wline">Rain from 17:00 · tonight 1 °C</div></div>
       <div class="wc" style="grid-column:4 / span 2;grid-row:3"><div class="wh">${ti('home')}Car charger</div><div class="wbig word">Connected</div><div class="wline">Charging 10 A · from the sun</div></div>
@@ -1199,8 +1253,8 @@ function editor() {
         ${opt('Room', 'Temperature, lights and blinds of one room')}${opt('Scenes', 'A room’s scenes as buttons', true)}${opt('Lights', 'Every light of a floor or a room')}${opt('Blinds', 'Every blind of a floor or a room')}${opt('Climate', 'Temperatures and heating, room by room')}${opt('Energy now', 'Sun, battery, grid and use')}
         <div class="lbl">Size</div>
         <div class="sizes" role="radiogroup" aria-label="Size">${size('Small', '2 × 1', 2, 1)}${size('Normal', '3 × 2', 3, 2, true)}${size('Wide', '6 × 2', 6, 2)}${size('Tall', '3 × 4', 3, 4)}</div>
-        <div class="lbl">On a locked screen</div><p>Its buttons work without unlocking, as lights and blinds do. A scene sets only the Kitchen’s own devices.</p>
-        <div class="lbl">Touching it</div><p>A button sets its scene. Touching its title opens the Kitchen in Home, full screen.</p>
+        <div class="lbl">On a locked screen</div><p>Its buttons work locked or not, as a room’s lights, blinds and heating do. A scene sets only the Kitchen’s own devices.</p>
+        <div class="lbl">Touching it on the screen</div><p>A button sets its scene. Anywhere else opens it big, with Back, with every scene of the Kitchen.</p>
         <div class="rm">Remove from this page</div>
       </section>
     </div></div>`;
@@ -1212,7 +1266,7 @@ function states() {
   const pair = (t, s, html, first) => `<div class="sheet ${first ? 'first' : ''}">${cap(t, s)}${html}</div>`;
   const keep = { paused: state.paused, who: state.who };
   state.paused = 'no'; state.who = 'owner';
-  const sun = RULE('sun'), hall = RULE('hall'), heat = RULE('heat');
+  const sun = RULE('sun'), hall = RULE('hall'), energy = RULE('energy');
   const card = (scenes, line) => `<div class="pad2"><div class="scn">${scenes}</div>${line || ''}</div>`;
   const pausedScenes = () => { state.paused = 'yes'; const h = card(['Dinner', 'Cooking'].map((n) => scb(n)).join(''), SCLINE.refused()); state.paused = 'no'; return h; };
   const out = `<div class="page">${backLink('automations', 'Automations')}
@@ -1225,7 +1279,7 @@ function states() {
         ${pair('Partly done', 'Some of what it sent didn’t arrive.', ruleRow(RULE('glare'), 0))}
         ${pair('Didn’t work', 'Nothing it sent was taken.', ruleRow(sun, 0, { run: ['warn', 'Didn’t work at 13:05: the blind didn’t answer.'] }))}
         ${pair('While paused', 'An owner paused control; nothing was sent.', ruleRow(sun, 0, { run: ['mut', 'Didn’t act at 13:05: control was paused.', 'paused'] }))}
-        ${pair('A program', 'The energy manager’s reason, with its figures.', ruleRow(heat, 0))}
+        ${pair('A program', 'The energy manager’s reason, with its figures.', ruleRow(energy, 0))}
         ${pair('Off, Home Assistant runs it', 'Brought in and waiting; Home Assistant’s own version still runs.', ruleRow(hall, 0))}
         ${pair('Switching on', 'Home switches Home Assistant’s version off first; the switch waits.', ruleRow(hall, 0, { st: 'switching' }))}
         ${pair('Just taken over', 'Home Assistant’s version is off.', ruleRow({ ...hall, on: true }, 0, { st: 'justnow' }))}
@@ -1234,6 +1288,7 @@ function states() {
         ${pair('Handed back, not taken yet', 'Home keeps trying until Home Assistant takes it.', ruleRow(RULE('garden'), 0))}
         ${pair('Needs the home’s place', 'Without it the Home box can’t tell where the sun is.', ruleRow({ ...sun, on: true }, 0, { run: null, note: 'Home doesn’t know where your home is yet, so it can’t tell where the sun is. Add your home’s place in Whombat Home’s settings.' }))}
         ${pair('A device is gone', 'Something it uses was removed.', ruleRow(RULE('cupboard'), 0, { note: 'A light it switches is gone, so it can’t do all it says. Ask Dusty to change it.' }))}
+        ${pair('No assistant here', 'An owner or admin none of whose Whombats may read the home: the switch, no Edit.', ruleRow(sun, 0, { nodusty: true }))}
         ${pair('As a member sees it', 'No switch and no Edit: on or off in a word.', ruleRow(sun, 0, { member: true }))}
       </section>
       <section class="card"><div class="ch"><span class="ic">${icon('sparkles', 18)}</span><div><h3>A scene button</h3><small>The line under the buttons says how a press went, then goes</small></div></div>
@@ -1252,6 +1307,8 @@ function states() {
         ${pair('A new one, saved', 'Switch it on from the card.', `<div class="dwrap">${draftCard('newSaved')}</div>`)}
         ${pair('Not now', 'A record, dashed.', `<div class="dwrap">${draftCard('notnow')}</div>`)}
         ${pair('Dropped after a day', 'Nothing changed.', `<div class="dwrap">${draftCard('dropped')}</div>`)}
+        ${pair('A scene, waiting', 'A scene has no switch: saving changes what its button sets.', `<div class="dwrap">${draftCard('scene')}</div>`)}
+        ${pair('A scene, saved', 'From the next press.', `<div class="dwrap">${draftCard('sceneSaved')}</div>`)}
       </section>
     </div></div>`;
   Object.assign(state, keep);

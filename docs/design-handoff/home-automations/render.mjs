@@ -15,6 +15,8 @@ const add = (name, screen, theme, width, extra = '') => SHOTS.push({ name, scree
 for (const theme of ['light', 'dark']) {
   add(`automations-desktop-${theme}`, 'automations', theme, 'desktop');
   add(`automations-member-paused-desktop-${theme}`, 'automations', theme, 'desktop', '&paused=yes&who=member');
+  add(`automations-admin-desktop-${theme}`, 'automations', theme, 'desktop', '&who=admin');
+  add(`switchover-member-desktop-${theme}`, 'switchover', theme, 'desktop', '&who=member');
   add(`automation-desktop-${theme}`, 'automation', theme, 'desktop');
   add(`automation-energy-desktop-${theme}`, 'automation', theme, 'desktop', '&rule=energy');
   add(`switchover-desktop-${theme}`, 'switchover', theme, 'desktop');
