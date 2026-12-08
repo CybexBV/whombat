@@ -164,8 +164,10 @@ export const PROJECTS = splitPairs({
     'Twice there was no news for six hours.',
     'Twee keer gebeurde er zes uur lang niets.',
   ],
+  // Only a project paused on a check that never reported, from before such a check stopped holding a step, shows this:
+  // the next project pass sets it going again.
   'project.card.waiting.missingCheck': [
-    'A required check never reported. I carry on once it does.',
-    'Een verplichte controle heeft niets gemeld. Ik ga verder zodra hij dat doet.',
+    'It waited for a check that never reported. I’ll carry on by myself in a moment.',
+    'Het wachtte op een controle die niets meldde. Ik ga zo vanzelf verder.',
   ],
 });

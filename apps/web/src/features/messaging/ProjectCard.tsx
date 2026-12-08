@@ -20,10 +20,10 @@ const DOT_TONE = { live: 'live', warn: 'warn', calm: 'quiet' } as const;
 
 export function ProjectCard({ work }: { work: ProjectWork }) {
   const locale = currentLocale();
-  const live = work.state === 'running';
-  const now = useTicker(live, 30_000);
+  // Only a builder or reviewer at work makes the card tick: not a step waiting for its repository, the day's limit or
+  // Beta.
+  const now = useTicker(work.state === 'running' && work.live, 30_000);
   const view = projectCard(work, now, locale);
-  const since = live && work.thread ? Date.parse(work.thread.since) : Number.NaN;
   const thread = view.thread;
   return (
     <div className={styles.cardWrap} data-project-card={work.state} data-tone={view.tone}>
@@ -31,7 +31,11 @@ export function ProjectCard({ work }: { work: ProjectWork }) {
         <span className={styles.markCell}>
           <T3Mark size={26} live={view.tone === 'live'} warn={view.tone === 'warn'} />
         </span>
-        <section className={styles.card} data-tone={view.tone === 'warn' ? 'warn' : undefined}>
+        <section
+          className={styles.card}
+          data-tone={view.tone === 'warn' ? 'warn' : undefined}
+          aria-label={view.spoken}
+        >
           <header className={styles.cardHead}>
             <div className={styles.headMain} role="status">
               <span className={styles.liveDot} data-tone={DOT_TONE[view.tone]} aria-hidden="true" />
@@ -54,7 +58,11 @@ export function ProjectCard({ work }: { work: ProjectWork }) {
                   {thread.model}
                 </span>
               )}
-              {Number.isFinite(since) && <span className={styles.clock}>{handoffMinutes(since, now)}</span>}
+              {view.since !== null && (
+                <span className={styles.clock} data-project-clock="">
+                  {handoffMinutes(view.since, now)}
+                </span>
+              )}
               {thread?.url && (
                 <a
                   className={styles.openLink}

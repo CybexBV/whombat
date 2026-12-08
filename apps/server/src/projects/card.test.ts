@@ -1,9 +1,21 @@
-import { ProjectWork } from '@whombat/core';
-import { describe, expect, it } from 'vitest';
-import type { ProjectMilestone } from '../db/schema/index';
+import { PROJECT_WORKS_MAX, ProjectWork } from '@whombat/core';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { type ProjectMilestone, projects } from '../db/schema/index';
 import type { StoredStep } from '../domain/plans';
-import { type CardLaunch, type CardProject, cardLaunch, projectWorkOf } from './card';
+import { tServer } from '../i18n/catalog';
+import type { Services } from '../services';
+import { publishHandoffs } from '../t3code/handoffs';
+import {
+  type CardLaunch,
+  type CardProject,
+  cardLaunch,
+  projectWorkOf,
+  publishProjectCards,
+  shownProjects,
+} from './card';
 import { newMilestone } from './record';
+
+vi.mock('../t3code/handoffs', () => ({ publishHandoffs: vi.fn() }));
 
 const step = (id: string, title: string): StoredStep =>
   ({ id, title, state: 'queued', stateLabel: null, note: null }) as unknown as StoredStep;
@@ -13,6 +25,7 @@ const ms = (stepId: string, more: Partial<ProjectMilestone> = {}) =>
 
 const project = (more: Partial<CardProject> = {}): CardProject => ({
   id: 'prj_1',
+  createdAt: new Date('2026-12-07T10:00:00Z'),
   burrowId: 'burrow-hq',
   conversationId: 'cnv_1',
   threadRootId: 'msg_root',
@@ -74,6 +87,7 @@ describe('a project’s live card', () => {
       title: 'Whombat Home stage two',
       state: 'running',
       needsYou: false,
+      live: true,
       steps: 3,
       done: 1,
       step: { n: 2, title: 'Rooms page' },
@@ -96,9 +110,48 @@ describe('a project’s live card', () => {
     expect(cardLaunch([review, lead], 'b')?.kind).toBe('lead');
   });
 
+  it('is live only while the step’s builder or reviewer is at work', () => {
+    const at = (more: Partial<ProjectMilestone>) =>
+      project({ milestones: [ms('a', { state: 'in_beta' }), ms('b', { ...running, ...more })] });
+    const running = project().milestones[1] as ProjectMilestone;
+    const lead = launch({});
+    const card = (p: CardProject, l: CardLaunch | null = lead) => projectWorkOf(p, STEPS, l, null);
+    expect(card(project())).toMatchObject({ live: true, activity: 'Reviewer: Running the tests' });
+    const quiet = [
+      // Waiting for its turn on a repository another project works on.
+      card(at({ handoffs: { ...running.handoffs, waitingForProject: 'Whombat Home' } })),
+      // Today's limit of new threads reached.
+      card(at({ handoffs: { ...running.handoffs, launchCappedDay: '2026-12-07' } })),
+      // Its thread ended.
+      card(project(), launch({ state: 'ended' })),
+      // Landed, waiting for Beta.
+      card(project({ milestones: [ms('a', { state: 'in_beta' }), ms('b', { state: 'landed' })] })),
+      // Paused.
+      card(project({ state: 'paused', pausedWhy: 'person', pausedFrom: 'running' })),
+    ];
+    for (const c of quiet) expect(c).toMatchObject({ live: false, activity: null, activityAt: null });
+  });
+
+  it('is about the step that waits for its repository, not one that landed before it', () => {
+    const card = projectWorkOf(
+      project({
+        milestones: [
+          ms('a', { state: 'landed' }),
+          ms('b', { state: 'queued', handoffs: { waitingForProject: 'Whombat Home' } }),
+          ms('c'),
+        ],
+      }),
+      STEPS,
+      null,
+      null,
+    );
+    expect(card?.step).toEqual({ n: 2, title: 'Rooms page' });
+    expect(card?.waiting).toContain('Whombat Home');
+  });
+
   it('shows a paused project with why, and whether it waits for the person', () => {
     const byWhombat = projectWorkOf(
-      project({ state: 'paused', pausedWhy: 'missing_check', pausedFrom: 'running' }),
+      project({ state: 'paused', pausedWhy: 'stage_tries', pausedFrom: 'running' }),
       STEPS,
       null,
       null,
@@ -115,6 +168,56 @@ describe('a project’s live card', () => {
     expect(byPerson).toMatchObject({ state: 'paused', needsYou: false });
     expect(byPerson?.label).toContain('Gepauzeerd');
     expect(byPerson?.waiting).toBeTruthy();
+    // An old pause on a check that never reported goes on by itself at the next pass: nothing for the person to do.
+    const byCheck = projectWorkOf(
+      project({ state: 'paused', pausedWhy: 'missing_check', pausedFrom: 'running' }),
+      STEPS,
+      null,
+      null,
+    );
+    expect(byCheck).toMatchObject({
+      needsYou: false,
+      waiting: tServer(null, 'project.card.waiting.missingCheck'),
+    });
+  });
+
+  it('shows the running projects before the paused ones, each the newest first, up to the cap', () => {
+    const day = (d: number) => new Date(Date.UTC(2026, 11, d));
+    const rows = [
+      project({
+        id: 'p_old_paused',
+        state: 'paused',
+        pausedWhy: 'person',
+        pausedFrom: 'running',
+        createdAt: day(1),
+      }),
+      project({ id: 'p_run_1', createdAt: day(2) }),
+      project({
+        id: 'p_interview',
+        state: 'paused',
+        pausedWhy: 'person',
+        pausedFrom: 'interview',
+        createdAt: day(9),
+      }),
+      project({
+        id: 'p_new_paused',
+        state: 'paused',
+        pausedWhy: 'tries',
+        pausedFrom: 'running',
+        createdAt: day(8),
+      }),
+      project({ id: 'p_run_2', createdAt: day(3) }),
+      project({ id: 'p_run_3', createdAt: day(4) }),
+      project({ id: 'p_run_4', createdAt: day(5) }),
+    ];
+    expect(PROJECT_WORKS_MAX).toBe(5);
+    expect(shownProjects(rows).map((p) => p.id)).toEqual([
+      'p_run_4',
+      'p_run_3',
+      'p_run_2',
+      'p_run_1',
+      'p_new_paused',
+    ]);
   });
 
   it('shows nothing before the roadmap is under way or once the project ended', () => {
@@ -126,5 +229,42 @@ describe('a project’s live card', () => {
       project({ state: 'withdrawn' }),
     ])
       expect(projectWorkOf(p, STEPS, null, null)).toBeNull();
+  });
+});
+
+describe('sending the cards again', () => {
+  /** A database that answers every read of `projects` with `rows` and every other read with nothing. */
+  const servicesOver = (rows: () => readonly CardProject[]) => {
+    const chain = (out: () => readonly unknown[]): unknown =>
+      new Proxy(() => {}, {
+        get: (_, key) =>
+          key === 'then'
+            ? (ok: (v: unknown) => unknown, no: (e: unknown) => unknown) =>
+                Promise.resolve(out()).then(ok, no)
+            : () => chain(out),
+      });
+    const db = { select: () => ({ from: (table: unknown) => chain(table === projects ? rows : () => []) }) };
+    return { db, log: { warn: vi.fn(), info: vi.fn() } } as unknown as Services;
+  };
+  const sent = vi.mocked(publishHandoffs);
+  beforeEach(() => sent.mockReset());
+
+  it('sends a card again at the next pass when it couldn’t be sent, also once its project ended', async () => {
+    let open: CardProject[] = [project()];
+    const services = servicesOver(() => open);
+    const on = new Set(['burrow-hq']);
+    sent.mockResolvedValueOnce(false).mockResolvedValue(true);
+    await publishProjectCards(services, on);
+    // Nothing changed, but the apps weren't told: it goes again, and then rests.
+    await publishProjectCards(services, on);
+    await publishProjectCards(services, on);
+    expect(sent).toHaveBeenCalledTimes(2);
+    open = [];
+    sent.mockResolvedValueOnce(false);
+    await publishProjectCards(services, on);
+    await publishProjectCards(services, on);
+    await publishProjectCards(services, on);
+    expect(sent).toHaveBeenCalledTimes(4);
+    expect(sent).toHaveBeenLastCalledWith(services, 'burrow-hq', 'cnv_1');
   });
 });

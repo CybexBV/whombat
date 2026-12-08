@@ -240,6 +240,7 @@ export function codeThreads(jobs = false): CodeThreadSeed[] {
         title: 'Whombat Home stage two',
         state: 'running',
         needsYou: false,
+        live: true,
         steps: 8,
         done: 4,
         step: { n: 5, title: 'Rooms page' },

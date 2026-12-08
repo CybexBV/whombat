@@ -379,6 +379,42 @@ describe('what a member’s devices are sent of an approval card', () => {
     });
   });
 
+  it('shows a member where a project stands, never what it waits for, what its builder does or its T3 Code page', () => {
+    const work = {
+      id: 'prj_1',
+      conversationId: 'cnv_1',
+      rootId: 'msg_root',
+      agentId: 'prn_dusty',
+      title: 'Whombat Home stage two',
+      state: 'running',
+      needsYou: false,
+      live: false,
+      steps: 3,
+      done: 1,
+      step: { n: 2, title: 'Rooms page' },
+      label: 'Waiting for repo',
+      waiting: 'Waiting for “Secret client portal” to finish its step in this repository.',
+      activity: 'Running psql -h secret.example.com',
+      activityAt: '2026-12-07T16:20:00.000Z',
+      thread: {
+        kind: 'lead',
+        title: 'Dusty - Rooms page',
+        url: 'http://t3.example.com/secret-thread',
+        program: null,
+        since: '2026-12-07T16:00:00.000Z',
+      },
+    };
+    const event = eventForMember({
+      type: 'conversation.handoffs',
+      conversationId: 'cnv_1',
+      handoffs: [],
+      projects: [work],
+    } as unknown as RealtimeEvent);
+    expect(JSON.stringify(event)).not.toContain('ecret');
+    if (event.type !== 'conversation.handoffs') throw new Error('not a hand-over frame');
+    expect(event.projects?.[0]).toMatchObject({ title: 'Whombat Home stage two', label: 'Waiting for repo' });
+  });
+
   it('shows a member delegated tasks, a council and a job’s result without T3 Code pages, files or its words', () => {
     const task = (step: string, said?: string) => ({
       id: 'dlt_1',

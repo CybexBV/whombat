@@ -180,6 +180,7 @@ const project = (over: Partial<ProjectWork> = {}): ProjectWork => ({
   title: 'Whombat Home stage two',
   state: 'running',
   needsYou: false,
+  live: true,
   steps: 11,
   done: 2,
   step: { n: 3, title: 'Rooms page' },
@@ -219,6 +220,17 @@ describe('a project at work', () => {
   it('reads its card: the step, what the reviewer does and how long ago, and the thread at work', () => {
     const card = projectCard(project(), NOW, 'nl');
     expect(card).toMatchObject({ stepLine: 'Stap 3 van 11', tone: 'live', ago: '3m geleden' });
+    expect(card.since).toBe(Date.parse(at(20)));
     expect(card.thread).toMatchObject({ title: 'Review - Rooms page', model: 'Opus 5.5', maker: 'claude' });
+  });
+
+  it('runs no clock and glows no dot while nobody works on the step (its repository, the limit, Beta)', () => {
+    const waiting = project({ live: false, label: 'Waiting for repo', activity: null, activityAt: null });
+    expect(projectCard(waiting, NOW)).toMatchObject({ tone: 'calm', since: null });
+    expect(threadWorkLine(thread(), [], NOW, null, [waiting])).toMatchObject({
+      tone: 'calm',
+      since: null,
+      progress: { working: 0 },
+    });
   });
 });

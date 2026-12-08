@@ -22,11 +22,14 @@ const ms = (iso: string | null | undefined): number | null => {
 export const threadProjects = (projects: readonly ProjectWork[], rootId: string | null): ProjectWork[] =>
   projects.filter((p) => p.rootId === rootId);
 
-/** How a project's card reads: `live` at work, `warn` waiting for the person, `calm` paused by them. */
+/**
+ * How a project's card reads: `live` while its builder or reviewer works, `warn` waiting for the person, `calm` paused
+ * by them or waiting on something else (its repository, today's limit, Beta).
+ */
 export type ProjectTone = 'live' | 'warn' | 'calm';
 
-export const projectTone = (p: Pick<ProjectWork, 'state' | 'needsYou'>): ProjectTone =>
-  p.needsYou ? 'warn' : p.state === 'paused' ? 'calm' : 'live';
+export const projectTone = (p: Pick<ProjectWork, 'state' | 'needsYou' | 'live'>): ProjectTone =>
+  p.needsYou ? 'warn' : p.state === 'running' && p.live ? 'live' : 'calm';
 
 /** “Step 5 of 8”, or null between steps. */
 export const projectStepLine = (
@@ -62,6 +65,8 @@ export interface ProjectCardView {
   /** How long ago Whombat saw that (“3m ago”). */
   ago: string | null;
   tone: ProjectTone;
+  /** When the thread at work started, for the card's running clock; null while nobody works on the step. */
+  since: number | null;
   thread: ProjectCardThread | null;
   /** Every word a screen reader needs, once. */
   spoken: string;
@@ -93,6 +98,7 @@ export function projectCard(p: ProjectWork, nowMs: number, locale?: string | nul
     activity: p.activity,
     ago: p.activity && at !== null ? interpolate(w.ago, { time: handoffMinutes(at, nowMs) }) : null,
     tone,
+    since: tone === 'live' ? ms(p.thread?.since) : null,
     thread,
     spoken: p.step
       ? interpolate(w.spoken, { title: p.title, n: p.step.n, of: Math.max(p.steps, p.step.n), label })
