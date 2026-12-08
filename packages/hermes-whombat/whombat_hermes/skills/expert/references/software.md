@@ -88,8 +88,9 @@ and feedback from the person’s websites.
   T3 Code sign-in ended, or the day’s limit was reached (it carries on by itself the next day). Say why in one sentence
   and offer to carry on.
 - “Why is my project waiting?” → `project_read`: another project’s step works on the same repository (it takes its
-  turn after), the review is starting, checks still run (one GitHub cancelled or timed out runs once more by itself),
-  or tomorrow’s limit. A required check that never starts holds a step for half an hour at most: the landing checks it.
+  turn after; a paused one holds it for a day at most), the review is starting, checks still run (one GitHub cancelled
+  or timed out runs once more by itself), or tomorrow’s limit. A required check that never starts holds a step for half
+  an hour at most: the landing checks it, and a check that starts later must still pass before the step goes on.
 - “A task on the card says not done” → the lead said so, or said nothing about it; offer to retry it.
 - “A repository is missing” → it isn’t theirs, is archived, or the list hasn’t refreshed: `repos.sync`.
 - “GitHub stopped working” → `github.status`: the sign-in ended; they sign in again in Settings → Connections →
