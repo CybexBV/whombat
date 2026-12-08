@@ -28,6 +28,8 @@ import type {
   ScreenControlOutput,
   ScreenImage,
   ScreenLock,
+  ScreenSceneInput,
+  ScreenSceneOutput,
   ScreenStateOutput,
 } from './contract';
 import { deskSampleWav } from './model';
@@ -134,6 +136,8 @@ export interface ScreenApi {
   ): Promise<{ type: ScreenImage['type']; bytes: Uint8Array }>;
   /** Sends a Home box control as this screen (with its real id, lock state and shown widgets). */
   control?(input: ScreenControlInput): Promise<ScreenControlOutput>;
+  /** Applies a room's scene pressed on its Scenes widget as this screen. */
+  scene?(input: ScreenSceneInput): Promise<ScreenSceneOutput>;
 }
 
 /** The six letters' side over an unenrolled session. */
@@ -152,6 +156,7 @@ export function screenApi(session: ApplianceSession): ScreenApi {
     lock: () => sessionOps.screenLock(session),
     image: async (input, options) => screenImageBytes(await sessionOps.screenImage(session, input, options)),
     control: (input) => sessionOps.screenControl(session, input),
+    scene: (input) => sessionOps.screenScene(session, input),
   };
 }
 

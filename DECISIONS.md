@@ -356,6 +356,10 @@ decision gets a row in the section it belongs to.
 | HOM-100, HOM-101 | Rules go through control's path with the Home box as doer `system`, and each shows its last run and why. (`home.md`) |
 | HOM-102 | An asker at Home API 2.0 hears nothing of rules and scenes. (`home.md`) |
 | HOM-103 | Home’s automations and scenes follow `docs/design-handoff/home-automations/`: a rule is a sentence with a switch, and Dusty’s card saves changes. (`home.md`) |
+| HOM-104 | The apps read a Home box's Home API from its session and show automations and scenes only from 2.1. (`home.md`) |
+| HOM-105 | Edit with Dusty starts a new chat on the person's Whombat with the Assistant job, naming the automation and home. (`home.md`) |
+| HOM-106 | A screen presses a scene with its own session op, `screen.scene`; the Home box decides as for that screen. (`home.md`) |
+| HOM-107 | The Automations tab reads every page of rules; switches and runs patch the cached list. (`home.md`) |
 
 ## Conversations and behaviour
 

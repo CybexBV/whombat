@@ -21,6 +21,7 @@ import {
   type HomeSwitchView,
   type HomeValueControlRowView,
   homePauseCardView,
+  homeRulesSpoken,
   type PairedBox,
 } from '@whombat/client/home-box';
 import { useHomeControl, useHomeControlRefusals, useHomeOverview } from '@whombat/client/home-box/react';
@@ -66,12 +67,14 @@ export function useHomeControls(
     () => ({ switching, paused, reachable, me, refusals }),
     [switching, paused, reachable, me, refusals],
   );
-  const card = switching ? homePauseCardView(pause, { me, owner }, o) : null;
+  // A Home box that runs automations (2.1) says they don't act while paused either.
+  const rules = scope?.state.phase === 'open' && homeRulesSpoken(scope.state.api);
+  const card = switching ? homePauseCardView(pause, { me, owner, rules }, o) : null;
   return { ctx, controls, card, overview };
 }
 
 /** Amber washes of the warning colour: the pause card's ground and edge, a not-confirmed note. */
-function warnWash(theme: ReturnType<typeof useTheme>) {
+export function warnWash(theme: ReturnType<typeof useTheme>) {
   return { bg: tint(theme.colors.warn, 0.09), line: tint(theme.colors.warn, 0.38) };
 }
 
@@ -344,7 +347,7 @@ export function HomeSlider({ view, controls }: { view: HomeSliderView; controls:
 }
 
 /** The small waiting mark before “Waiting…” and on a stepper's figure. Decorative. */
-function WaitMark({ size = 11 }: { size?: number }) {
+export function WaitMark({ size = 11 }: { size?: number }) {
   const theme = useTheme();
   return (
     <View

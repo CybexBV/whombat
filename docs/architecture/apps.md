@@ -222,7 +222,15 @@ keeps each control's request id and what it shows until the device reports it, a
 the screen's unlock. The screen page sends each control as `screen.control` on the screen's own session and reads the
 screen again at once (`screenMode/ScreenMode.tsx`); in fixture mode `/use-as-screen?as=kitchenwall` is the kitchen wall
 against the made-up Home box ([home.md](../decisions/home.md)). With the fixture's Home box paired, the fake screens add the kitchen wall
-(`desk/fakeHomebox.ts`). Each setting is on one
+(`desk/fakeHomebox.ts`). A shared Home box at Home API 2.1 adds Automations (web `features/homeBox/HomeRules.tsx`,
+`/homebox/<key>/automations`, an automation's page and the switch-over page under it; phone `screens/homeBox/
+AutomationsTab.tsx`, `HomeRuleScreen.tsx`, `HomeSwitchOverScreen.tsx`), a room's Scenes card and Automations here, and
+Rooms' whole-home scenes. Which Home API the Home box speaks comes from its session (`api` on the open connection); the
+words and views are `homeBox/rules.ts`, the reads and the switch `homeBoxApp/rulesReact.ts` (every page of `rules`,
+patched by `rule_ran` and a switch's answer in `homeBoxApp/rulesCache.ts`), and the made-up Home box's automations and
+scenes `homeBox/fakeRules.ts`. Edit with Dusty starts a chat on the person's Whombat whose way in has the Assistant job.
+A screen's Scenes widget is a Room widget with `opts.part: scenes`; its buttons send `screen.scene`, which the Whombat
+asks the Home box as `scenes.apply` for that screen (`@whombat/screen` `homeScenes.ts`). Each setting is on one
 page; a page is sections you scroll, with expert options folded under More options and a large editor opened from a chevron row as a detail page
 (Phone app, the audit log, Memory, Looks ahead, Council, AI on this Whombat, Running). What the assistant may do holds
 every permission by thing in the words Just watch · Ask me first · Go ahead, its keys, the commands always allowed

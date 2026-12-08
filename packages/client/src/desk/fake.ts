@@ -64,9 +64,10 @@ import {
   ScreenControlInput,
   ScreenImage,
   type ScreenLock,
+  ScreenSceneInput,
   type ScreenState,
 } from './contract';
-import { createFakeHomeboxScreenState, fakeHomeboxControl } from './fakeHomebox';
+import { createFakeHomeboxScreenState, fakeHomeboxControl, fakeHomeboxScene } from './fakeHomebox';
 import {
   FAKE_DOORBELL_WIDGET,
   type FakeScreen,
@@ -718,6 +719,28 @@ export function createFakeDesk(options: FakeDeskOptions = {}): FakeDesk {
         ];
         return ok(fakeHomeboxControl(homeboxState, shown, locked, parsed.data, isoNow()));
       }
+      case 'screen.scene': {
+        const parsed = ScreenSceneInput.safeParse(raw);
+        if (!parsed.success) return invalid();
+        const unlocked = lockOf(endpoint).state === 'unlocked';
+        if (unlocked) {
+          const u = unlocks.get(endpoint);
+          if (u) u.until = now() + DESK_SCREEN_UNLOCK_IDLE_S * 1000;
+        }
+        // Locked on Only the time, the screen shows no widget, so nothing of it can be pressed.
+        if (!unlocked && settings.lockedView === 'time')
+          return ok({ ok: false, error: { code: 'not_found', what: 'scene' } });
+        if (!world?.home) return ok({ ok: false, error: { code: 'not_linked' } });
+        const t = trying && trying.screen === x.id && trying.until > now() ? trying : null;
+        const shown = [
+          ...new Set(
+            deskLayoutWidgets(t ? t.layout : x.layout)
+              .filter((w) => w.type === 'panel' && w.ref?.startsWith('homebox:'))
+              .map((w) => w.ref as string),
+          ),
+        ];
+        return ok(fakeHomeboxScene(homeboxState, shown, parsed.data, isoNow()));
+      }
       default:
         return err(404, 'unknown_op', `No operation ${op}`);
     }
@@ -947,6 +970,7 @@ export function fakeScreenDevice(
       lock: () => call('screen.lock'),
       image: async (input) => screenImageBytes(ScreenImage.parse(await call('screen.image', input))),
       control: (input) => call('screen.control', input),
+      scene: (input) => call('screen.scene', input),
     },
   };
 }

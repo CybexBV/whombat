@@ -4,7 +4,9 @@ import type { DeskCalmInput } from './desk-calm.js';
 import { DEFAULT_DESK_SHOW } from './desk-glance.js';
 import {
   DeskLayout,
+  DeskWidgetView,
   deskDefaultLayout,
+  deskHomeboxPart,
   deskLayoutProblem,
   deskLayoutWidgets,
   deskWidgetSpecProblem,
@@ -61,6 +63,37 @@ describe('layouts', () => {
     expect(deskWidgetSpecProblem({ type: 'panel', ref: 'connection:con_plex', opts: {} })).not.toBeNull();
     expect(deskWidgetSpecProblem({ type: 'clock', ref: 'server:pve-01', opts: {} })).not.toBeNull();
     expect(deskWidgetSpecProblem({ type: 'widget', ref: 'widget:wid_1', opts: {} })).toBeNull();
+  });
+
+  it('draws a room’s scenes only from that room’s Room widget', () => {
+    const scenes = { part: 'scenes' };
+    expect(deskWidgetSpecProblem({ type: 'panel', ref: 'homebox:room:kitchen', opts: scenes })).toBeNull();
+    expect(
+      deskWidgetSpecProblem({ type: 'panel', ref: 'homebox:lights:kitchen', opts: scenes }),
+    ).not.toBeNull();
+    expect(deskWidgetSpecProblem({ type: 'panel', ref: 'homebox:room', opts: scenes })).not.toBeNull();
+    expect(
+      deskWidgetSpecProblem({ type: 'panel', ref: 'homebox:room:kitchen', opts: { part: 'rows' } }),
+    ).not.toBeNull();
+    expect(deskHomeboxPart(scenes)).toBe('scenes');
+    expect(deskHomeboxPart({})).toBeNull();
+  });
+
+  it('carries a room’s scene buttons on a Home widget’s view', () => {
+    const view = {
+      kind: 'homebox',
+      id: 'w_scenes',
+      title: 'Kitchen scenes',
+      show: 'room',
+      part: 'scenes',
+      side: 'Kitchen',
+      scenes: [{ scene: 'hs_kitchendinneraaa', name: 'Dinner' }],
+    };
+    expect(DeskWidgetView.safeParse(view).success).toBe(true);
+    expect(DeskWidgetView.safeParse({ ...view, part: 'rows' }).success).toBe(false);
+    expect(DeskWidgetView.safeParse({ ...view, scenes: [{ scene: 'dinner', name: 'Dinner' }] }).success).toBe(
+      false,
+    );
   });
 
   it('keeps a page to set times, each day once', () => {

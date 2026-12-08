@@ -27,6 +27,14 @@ from their own phone, browser or Whombat.
   sets thermostats, from a room's rows, a device's Set it here and Energy (the car charger, the Victron). A change shows
   only once the device confirms it (“Waiting…” until then). Home Assistant still runs beside it, so its automations may
   change something back; the row then says who set what and that something else changed it.
+- From Home 2.1 the Home box runs automations itself: Home → Automations lists each as a plain sentence, grouped by
+  whole home, several rooms and room, with its switch (owners and admins), when it last ran and why, and where it
+  stands with Home Assistant. Switching one on switches Home Assistant's own version off at the same moment; switching
+  it off hands it back. Deleting one (its page, the only thing that asks first) hands it back too. Owners and admins
+  change one only through their assistant (Edit with …, on a Whombat whose way into the home has the Assistant job);
+  nothing changes until they save it. The switch-over page (the card's Open) shows what Home Assistant still runs.
+- Scenes: buttons on a room's page and, for the whole home, on Rooms; pressing one sets its devices, not while control
+  is paused. A value an automation set says so (“The automation “…” set …”); the Home box's own doing says “Home”.
 - Its own Link (the owner's, in the Home box's Settings under Control): on, the Home box connects to Whombat's relay
   itself and gets its own address, so the person's phones and browsers and their Whombats elsewhere reach it without a
   Whombat at home. It costs €2.50 a month, paid by the owner. Until it has its address, the Home box's screen shows
@@ -57,6 +65,12 @@ from their own phone, browser or Whombat.
 - “I don't see the Home box in my menu” → the person hasn't joined it from this device or one of their Whombats, or
   their join is still waiting.
 - “Whombat needs an update before it can carry Whombat Home” → that Whombat is older than Home 2; update it.
+- “An automation didn't run” → its row's line says why: what didn't hold (“the window was open”), that control was
+  paused, or that a device didn't answer. A note under it says what keeps it from working (a device gone, Home doesn't
+  know where the home is for the sun, Home Assistant didn't take its version back).
+- “It won't switch on: Home Assistant's version couldn't be switched off” → Home Assistant didn't answer; it stays off
+  until it does. Try again later.
+- “I don't see Automations” → the Home box is older than Home 2.1; update it.
 - “A light won't switch from Home” → control is paused (the card in Home says by whom; the owner turns Control back on
   in the Home box's Settings), the Home box can't be reached, or the row says “Doesn't answer” or “Not confirmed”: the
   device didn't report back.

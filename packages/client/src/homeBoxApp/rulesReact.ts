@@ -5,14 +5,7 @@
  * id. The Home box's live messages (`changed` rules or scenes, `rule_ran`) keep these current (`live.ts`).
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type {
-  HomeCallOutput,
-  HomeError,
-  RuleDetail,
-  RuleRow,
-  RuleRun,
-  SceneRow,
-} from '@whombat/home-api/v2';
+import type { HomeCallOutput, HomeError, RuleDetail, RuleRow, RuleRun, SceneRow } from '@whombat/home-api/v2';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { newControlRequest } from '../homeBox/control';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
@@ -34,7 +27,10 @@ function retryReadOnce(failureCount: number, error: unknown): boolean {
 const unreachable = () => new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() });
 
 /** Every rule the Home box runs, or those of one room, read page after page. */
-export function useHomeRules(api: HomeAppApi | null, options: { room?: string | null; enabled?: boolean } = {}) {
+export function useHomeRules(
+  api: HomeAppApi | null,
+  options: { room?: string | null; enabled?: boolean } = {},
+) {
   const room = options.room ?? undefined;
   return useQuery<HomeRulesAll>({
     queryKey: homeAppQueryKey('rules', room ? { room, all: true } : { all: true }),
@@ -44,7 +40,11 @@ export function useHomeRules(api: HomeAppApi | null, options: { room?: string | 
       let total = 0;
       let after: string | undefined;
       for (let page = 0; page < MOST_PAGES; page++) {
-        const out = await api.call('rules', { ...(room ? { room } : {}), ...(after ? { after } : {}), limit: 100 });
+        const out = await api.call('rules', {
+          ...(room ? { room } : {}),
+          ...(after ? { after } : {}),
+          limit: 100,
+        });
         rules.push(...(out.rules as RuleRow[]));
         total = out.total;
         if (!out.next) break;
@@ -214,12 +214,13 @@ export function useHomeSceneApply(api: HomeAppApi | null) {
   const apiRef = useRef(api);
   apiRef.current = api;
   const mounted = useRef(true);
-  useEffect(
-    () => () => {
+  // Set again on every mount: React's development mode mounts twice, and a press must still say how it went.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
       mounted.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   const apply = useCallback(async (scene: string) => {
     const current = apiRef.current;
     setPress({ scene, state: 'sending' });

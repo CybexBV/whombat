@@ -82,8 +82,8 @@ export {
   formatValueGroup,
   homeHeaderLine,
 } from './format';
-export * from './setup';
 export * from './rules';
+export * from './setup';
 export * from './views';
 export type {
   BoxHandle,

@@ -3,7 +3,9 @@
  * fifth across the card), each floor with its rooms as cards (the name, its temperature in mono, what stands out:
  * lights in the lit orange while on, blinds, humidity, someone here, power, a door or window, a value that differs in
  * amber), the devices in no room as one row that opens Devices, for an owner Bring in from Home Assistant, and the
- * quiet line of what Home does with the devices (it only watches, or from 1.2 it switches them).
+ * quiet line of what Home does with the devices (it only watches, or from 1.2 it switches them). A Home box that runs
+ * automations (2.1) puts the whole home's scenes under the tiles, and its line goes once Home Assistant runs none of
+ * what Home brought in.
  */
 import {
   type HomeFactView,
@@ -17,6 +19,7 @@ import {
   type Overview,
   overviewTiles,
 } from '@whombat/client/home-box';
+import type { ReactNode } from 'react';
 import { View } from 'react-native';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
@@ -37,6 +40,8 @@ export function RoomsTab({
   open,
   onBringIn,
   switching = false,
+  rules = null,
+  scenes = null,
   o,
 }: {
   /** The `overview` read (its data, whether it failed, and reading it again). */
@@ -46,15 +51,21 @@ export function RoomsTab({
   onBringIn?: () => void;
   /** The Home box switches (1.2): the closing line says so. */
   switching?: boolean;
+  /** The Home box runs automations (2.1): whether Home Assistant still runs any Home brought in. */
+  rules?: { stillInHa: boolean } | null;
+  /** The whole home's scenes, under the tiles. */
+  scenes?: ReactNode;
   o: HomeViewOptions;
 }) {
   const data = overview.data;
   if (!data) return <HomeReading failed={overview.isError} onRetry={() => void overview.refetch()} />;
   const floors = homeFloorsView(data, o);
   const noRoom = homeNoRoomView(data, o);
+  const note = homeSectionNote(switching, { ...o, rules });
   return (
     <>
       <HomeTiles tiles={overviewTiles(data, o)} onOpen={(tile) => (tile.to ? open(tile.to) : undefined)} />
+      {scenes}
       {floors.map((floor) => (
         <View key={floor.id} style={{ gap: 10, marginTop: 10 }}>
           <HomeHeading title={floor.name} count={floor.count} />
@@ -79,7 +90,7 @@ export function RoomsTab({
           <HomeLinkRow icon={Download} title={homeSetupWords(o.locale).bringIn.menu} onPress={onBringIn} />
         </View>
       ) : null}
-      <HomeQuietLine icon={switching ? Info : Eye} text={homeSectionNote(switching, o)} />
+      {note ? <HomeQuietLine icon={switching ? Info : Eye} text={note} /> : null}
     </>
   );
 }

@@ -13,9 +13,9 @@
  */
 import type {
   AppRefused,
+  HomeApiVersion,
   HomeCallInput,
   HomeCallName,
-  HomeApiVersion,
   HomeCallOutput,
   HomeLiveMessage,
   HomeRole,

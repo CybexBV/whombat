@@ -35,7 +35,8 @@ export const HOME_RULES_WORDS = treeCatalogs(
       title: 'Switch-over from Home Assistant',
       line: {
         one: 'Home runs {taken} of the 1 automation it brought in. Home Assistant still runs {still}.',
-        other: 'Home runs {taken} of the {count} automations it brought in. Home Assistant still runs {still}.',
+        other:
+          'Home runs {taken} of the {count} automations it brought in. Home Assistant still runs {still}.',
       },
       look: { one: '1 needs a look.', other: '{count} need a look.' },
       open: 'Open',
@@ -81,7 +82,10 @@ export const HOME_RULES_WORDS = treeCatalogs(
       forMinutes: { one: '{why} for a minute', other: '{why} for {count} minutes' },
       someone: 'someone moved in the {room}',
       someoneThere: 'someone came in',
-      nobody: { one: 'nobody moved in the {room} for a minute', other: 'nobody moved in the {room} for {count} minutes' },
+      nobody: {
+        one: 'nobody moved in the {room} for a minute',
+        other: 'nobody moved in the {room} for {count} minutes',
+      },
       nobodyThere: 'nobody was there',
       wentOn: 'the {device} went on',
       wentOff: 'the {device} went off',
@@ -134,10 +138,12 @@ export const HOME_RULES_WORDS = treeCatalogs(
       notTaken:
         'Home Assistant’s version couldn’t be switched off, so this stays off. Try again when Home Assistant answers.',
       counterpart: {
-        unreachable: 'Home Assistant’s “{name}” should be on again, but Home Assistant didn’t answer. Home keeps trying.',
+        unreachable:
+          'Home Assistant’s “{name}” should be on again, but Home Assistant didn’t answer. Home keeps trying.',
         not_connected:
           'Home Assistant’s “{name}” should be on again, but Home Assistant isn’t connected. Home keeps trying.',
-        refused: 'Home Assistant’s “{name}” should be on again, but Home Assistant refused. Home keeps trying.',
+        refused:
+          'Home Assistant’s “{name}” should be on again, but Home Assistant refused. Home keeps trying.',
         not_found: 'Home Assistant’s “{name}” is gone, so there’s nothing to switch back on.',
       },
       needsPlace:
@@ -154,12 +160,19 @@ export const HOME_RULES_WORDS = treeCatalogs(
       off: 'Off',
       wholeHome: 'Whole home',
       made: 'Made by {name} on {day}',
-      sentenceNote: 'The Home box writes this sentence from the automation itself, so it always says what runs.',
+      sentenceNote:
+        'The Home box writes this sentence from the automation itself, so it always says what runs.',
       lately: 'What it did lately',
       latelySub: 'And why, each time',
       showAll: 'Show all runs',
       kept: 'Runs are kept 90 days',
       noRuns: 'It hasn’t run yet.',
+      runTime: {
+        today: '{time}',
+        yesterday: 'Yesterday {time}',
+        weekday: '{day} {time}',
+        onDay: '{date} {time}',
+      },
       sent: '{device}, {value}: {wanted}',
       sentState: {
         confirmed: 'confirmed',
@@ -280,7 +293,8 @@ export const HOME_RULES_WORDS = treeCatalogs(
       title: '{room} scenes',
       locked:
         'Its buttons work locked or not, as a room’s lights, blinds and heating do. A scene sets only the {room}’s own devices.',
-      touch: 'A button sets its scene. Anywhere else opens it big, with Back, with every scene of the {room}.',
+      touch:
+        'A button sets its scene. Anywhere else opens it big, with Back, with every scene of the {room}.',
       paused: 'Paused',
     },
   },
@@ -299,7 +313,8 @@ export const HOME_RULES_WORDS = treeCatalogs(
       count: { one: '1 automatisering', other: '{count} automatiseringen' },
       none: 'Nog geen automatiseringen.',
       noneFound: 'Geen automatisering past bij “{find}”.',
-      closing: 'Automatiseringen draaien op de Home-box, dus ze blijven werken als Whombat of internet weg is.',
+      closing:
+        'Automatiseringen draaien op de Home-box, dus ze blijven werken als Whombat of internet weg is.',
       closingAgent: 'Wil je er een wijzigen, vertel het {agent}: er verandert niets tot je het bewaart.',
       closingNoAgent:
         'Ze veranderen door te praten met de assistent van een Whombat die {home} mag lezen, en geen van de jouwe mag dat. Aan- en uitzetten kan hier.',
@@ -424,7 +439,8 @@ export const HOME_RULES_WORDS = treeCatalogs(
       },
       needsPlace:
         'Thuis weet nog niet waar je huis staat, dus het weet niet waar de zon is. Vul de plek van je huis in bij de instellingen van Whombat Home.',
-      deviceGone: 'Een apparaat dat hij gebruikt is weg, dus hij kan niet alles doen wat hij zegt. Vraag {agent} hem te wijzigen.',
+      deviceGone:
+        'Een apparaat dat hij gebruikt is weg, dus hij kan niet alles doen wat hij zegt. Vraag {agent} hem te wijzigen.',
       notControllable:
         '{value} kan niet meer ingesteld worden, dus hij kan niet alles doen wat hij zegt. Vraag {agent} hem te wijzigen.',
       sceneGone: 'Een scène die hij gebruikt is weg. Vraag {agent} hem te wijzigen.',
@@ -437,12 +453,19 @@ export const HOME_RULES_WORDS = treeCatalogs(
       off: 'Uit',
       wholeHome: 'Hele huis',
       made: 'Gemaakt door {name} op {day}',
-      sentenceNote: 'De Home-box schrijft deze zin uit de automatisering zelf, dus hij zegt altijd wat er draait.',
+      sentenceNote:
+        'De Home-box schrijft deze zin uit de automatisering zelf, dus hij zegt altijd wat er draait.',
       lately: 'Wat hij laatst deed',
       latelySub: 'En waarom, elke keer',
       showAll: 'Toon alle keren',
       kept: 'Hij bewaart ze 90 dagen',
       noRuns: 'Hij is nog niet gelopen.',
+      runTime: {
+        today: '{time}',
+        yesterday: 'Gisteren {time}',
+        weekday: '{day} {time}',
+        onDay: '{date} {time}',
+      },
       sent: '{device}, {value}: {wanted}',
       sentState: {
         confirmed: 'bevestigd',
@@ -492,7 +515,8 @@ export const HOME_RULES_WORDS = treeCatalogs(
       keyLook: 'Aandacht nodig {count}',
       keyStill: 'Home Assistant draait nog {count}',
       keyBoth: 'In beide uit {count}',
-      barLabel: '{taken} overgenomen, {look} aandacht nodig, {still} nog in Home Assistant, {both} in beide uit',
+      barLabel:
+        '{taken} overgenomen, {look} aandacht nodig, {still} nog in Home Assistant, {both} in beide uit',
       explain:
         'Zet je de versie van Thuis aan, dan gaat die van Home Assistant op hetzelfde moment uit, zodat ze nooit allebei draaien. Zet je hem weer uit, dan gaat die van Home Assistant weer aan.',
       look: 'Aandacht nodig',
@@ -563,7 +587,8 @@ export const HOME_RULES_WORDS = treeCatalogs(
       title: 'Scènes {room}',
       locked:
         'De knoppen werken vergrendeld of niet, zoals de lampen, zonwering en verwarming van een ruimte. Een scène stelt alleen de eigen apparaten van de {room} in.',
-      touch: 'Een knop zet zijn scène. Ergens anders opent hem groot, met Terug, met elke scène van de {room}.',
+      touch:
+        'Een knop zet zijn scène. Ergens anders opent hem groot, met Terug, met elke scène van de {room}.',
       paused: 'Gepauzeerd',
     },
   },

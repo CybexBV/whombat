@@ -252,6 +252,8 @@ describe('operation allowlist', () => {
     expect(allow.resolve('screen.control', { enrolled: true, screen: true }).ok).toBe(true);
     expect(allow.resolve('screen.control', { enrolled: true })).toEqual({ ok: false, code: 'unknown_op' });
     expect(allow.resolve('screen.control', { enrolled: false })).toEqual({ ok: false, code: 'unknown_op' });
+    expect(allow.resolve('screen.scene', { enrolled: true, screen: true }).ok).toBe(true);
+    expect(allow.resolve('screen.scene', { enrolled: true })).toEqual({ ok: false, code: 'unknown_op' });
     const screenOnly = [...SESSION_OPERATIONS.values()]
       .filter((s) => s.channel === 'screen')
       .map((s) => s.op);
@@ -259,6 +261,7 @@ describe('operation allowlist', () => {
       'screen.control',
       'screen.image',
       'screen.lock',
+      'screen.scene',
       'screen.state',
       'screen.unlock',
     ]);

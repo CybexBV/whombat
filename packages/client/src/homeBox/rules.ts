@@ -30,8 +30,14 @@ export function homeRulesWords(locale?: string | null) {
 }
 export type HomeRulesWords = ReturnType<typeof homeRulesWords>;
 
+/**
+ * Fills `{holes}`. The English lines put “the” before a device or value name, which reads wrong when the person's name
+ * for it already starts with one or with where it is (“Under the cupboards”): that “the” goes.
+ */
 const fill = (text: string, vars: Record<string, string>) =>
-  text.replace(/\{(\w+)\}/g, (all, key: string) => vars[key] ?? all);
+  text
+    .replace(/\{(\w+)\}/g, (all, key: string) => vars[key] ?? all)
+    .replace(/\bthe (the|a|an|under|above|over|behind|beside|outside|inside|next to|by|on) /g, '$1 ');
 
 /** Whether a Home box speaks rules and scenes: Home API 2 from the minor that brought them. */
 export function homeRulesSpoken(api: Pick<HomeApiVersion, 'major' | 'minor'> | null | undefined): boolean {
@@ -109,9 +115,12 @@ const deviceOfValue = (value: string) => value.slice(0, value.lastIndexOf('.'));
 
 /* Times ---------------------------------------------------------------------------------------------------------- */
 
-/** When a run was, as a run line says it: “at 13:05”, “yesterday at 16:24”, “Thursday at 16:42”, “on 2 December at …”. */
-export function homeRunWhen(iso: string, o: HomeViewOptions = {}): string {
-  const w = homeRulesWords(o.locale).run;
+/** A run's moment in one of two sets of words: today, yesterday, a weekday within a week, else the date. */
+function runWhen(
+  iso: string,
+  w: { today: string; yesterday: string; weekday: string; onDay: string },
+  o: HomeViewOptions,
+): string {
   const at = new Date(iso);
   const now = o.now ?? new Date();
   const time = homeClock(at, o);
@@ -127,6 +136,20 @@ export function homeRunWhen(iso: string, o: HomeViewOptions = {}): string {
   }
   const date = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', ...tz }).format(at);
   return fill(w.onDay, { date, time });
+}
+
+/** When a run was, as a run line says it: “at 13:05”, “yesterday at 16:24”, “Thursday at 16:42”, “on 2 December at …”. */
+export function homeRunWhen(iso: string, o: HomeViewOptions = {}): string {
+  return runWhen(iso, homeRulesWords(o.locale).run, o);
+}
+
+/**
+ * When a run was, as an automation's page lists its runs beside their lines: “13:05”, “Yesterday 16:41”,
+ * “Thursday 16:38”, “2 December 10:00”. It starts a line, so its first letter is a capital in every language.
+ */
+export function homeRunTime(iso: string, o: HomeViewOptions = {}): string {
+  const text = runWhen(iso, homeRulesWords(o.locale).page.runTime, o);
+  return text.charAt(0).toLocaleUpperCase(formatLocaleOf(o.locale)) + text.slice(1);
 }
 
 /** A day as the Home Assistant line says it: “9 December”. */
@@ -156,7 +179,10 @@ type RunReadingLike = RunSummary['because'] extends infer B
     : never
   : never;
 
-function readingText(reading: RunReadingLike | Reading | null | undefined, o: HomeViewOptions): string | null {
+function readingText(
+  reading: RunReadingLike | Reading | null | undefined,
+  o: HomeViewOptions,
+): string | null {
   if (!reading) return null;
   if (reading.kind === 'sun') return `${Math.round(reading.degrees)}°`;
   return formatHomeReading(reading as Reading, o.locale);
@@ -164,7 +190,8 @@ function readingText(reading: RunReadingLike | Reading | null | undefined, o: Ho
 
 /** A threshold as a person would say it: `15 °C`, `75 %`, `12.5 m/s`, without decimals it doesn't have. */
 function thanText(than: number, unit: string | null, o: HomeViewOptions): string {
-  if (unit === 'W' || unit === 'kWh') return formatHomeReading({ kind: 'number', value: than, unit } as Reading, o.locale);
+  if (unit === 'W' || unit === 'kWh')
+    return formatHomeReading({ kind: 'number', value: than, unit } as Reading, o.locale);
   const number = formatHomeNumber(than, Number.isInteger(than) ? 0 : 1, o.locale);
   return unit ? `${number} ${unit}` : number;
 }
@@ -198,7 +225,9 @@ function whyOfWhen(
   const reading = because.reading;
   const sunDeg = reading?.kind === 'sun' ? `${Math.round(reading.degrees)}` : null;
   const forMinutes = (why: string) =>
-    when.for && when.for >= 60 && test.is !== 'present' ? w.why.forMinutes(Math.round(when.for / 60), { why }) : why;
+    when.for && when.for >= 60 && test.is !== 'present'
+      ? w.why.forMinutes(Math.round(when.for / 60), { why })
+      : why;
   if (when.value === 'sun.azimuth' && (test.is === 'above' || test.is === 'below')) {
     const degrees = sunDeg ?? `${Math.round(test.than)}`;
     return { why: fill(because.part === 'until' ? w.why.sunPast : w.why.sunRound, { degrees }) };
@@ -224,7 +253,8 @@ function whyOfWhen(
       return { why: forMinutes(r ? text : text.replace(/\s*\([^)]*\)$/, '')) };
     }
     case 'present': {
-      if (test.present) return { why: room ? fill(w.why.someone, { room: inline(room) }) : w.why.someoneThere };
+      if (test.present)
+        return { why: room ? fill(w.why.someone, { room: inline(room) }) : w.why.someoneThere };
       const minutes = Math.max(1, Math.round((when.for ?? 60) / 60));
       return { why: room ? w.why.nobody(minutes, { room: inline(room) }) : w.why.nobodyThere };
     }
@@ -366,34 +396,45 @@ function notArrived(run: RunSummary | RuleRun, o: HomeRulesOptions): string[] {
   const w = homeRulesWords(o.locale).run;
   const names = o.names ?? NO_RULE_NAMES;
   const missing = run.sent.filter((s) => s.state === 'not_confirmed' || s.state === 'refused');
-  return [...new Set(missing.map((s) => names.device(s.device)).filter((n): n is string => !!n))].map((device) =>
-    fill(w.theDevice, { device: inline(device) }),
+  return [...new Set(missing.map((s) => names.device(s.device)).filter((n): n is string => !!n))].map(
+    (device) => fill(w.theDevice, { device: inline(device) }),
   );
 }
 
 /** A rule's run in one line: what started it and what it read, or what didn't hold; how it went as its mark. */
-export function homeRunLine(run: RunSummary | RuleRun | null, o: HomeRulesOptions = {}): HomeRunLineView {
+export function homeRunLine(
+  run: RunSummary | RuleRun | null,
+  o: HomeRulesOptions & {
+    /** Without its time, for an automation's page, which lists the time beside it: “Ran: the sun came round to 201°.” */
+    bare?: boolean;
+  } = {},
+): HomeRunLineView {
   const w = homeRulesWords(o.locale).run;
   if (!run) return { mark: 'never', text: w.never, warn: false };
-  const when = homeRunWhen(run.at, o);
+  const when = o.bare ? '' : homeRunWhen(run.at, o);
+  // Without its time the words lose the time's place with the space before it: “Ran {when}: …” reads “Ran: …”.
+  const t = (template: string) => (o.bare ? template.replace(/\s*\{when\}/, '') : template);
   switch (run.outcome) {
     case 'paused':
-      return { mark: 'paused', text: fill(w.paused, { when }), warn: false };
+      return { mark: 'paused', text: fill(t(w.paused), { when }), warn: false };
     case 'not_met':
-      return { mark: 'not_met', text: fill(w.notMet, { when, why: whyNotMet(run, o) }), warn: false };
+      return { mark: 'not_met', text: fill(t(w.notMet), { when, why: whyNotMet(run, o) }), warn: false };
     case 'partly': {
       const devices = notArrived(run, o);
       const text = devices.length
-        ? fill(w.partly, { when, why: fill(w.notReported, { devices: formatLocaleList(devices, o.locale) }) })
-        : fill(w.partlyNoWhy, { when });
+        ? fill(t(w.partly), {
+            when,
+            why: fill(w.notReported, { devices: formatLocaleList(devices, o.locale) }),
+          })
+        : fill(t(w.partlyNoWhy), { when });
       return { mark: 'partly', text, warn: true };
     }
     case 'failed': {
       const devices = notArrived(run, o);
       const first = devices[0];
       const text = first
-        ? fill(w.failed, { when, why: fill(w.notAnswered, { device: first.replace(/^the /, '') }) })
-        : fill(w.failedNoWhy, { when });
+        ? fill(t(w.failed), { when, why: fill(w.notAnswered, { device: first.replace(/^the /, '') }) })
+        : fill(t(w.failedNoWhy), { when });
       return { mark: 'failed', text, warn: true };
     }
     case 'done':
@@ -403,13 +444,17 @@ export function homeRunLine(run: RunSummary | RuleRun | null, o: HomeRulesOption
   const undo = because.by === 'when' && because.part === 'until';
   if (because.by === 'program') {
     const why = whyOfProgram(because, o);
-    return { mark: 'done', text: why ? fill(w.ran, { when, why }) : fill(w.ranNoWhy, { when }), warn: false };
+    return {
+      mark: 'done',
+      text: why ? fill(t(w.ran), { when, why }) : fill(t(w.ranNoWhy), { when }),
+      warn: false,
+    };
   }
   const said = whyOfWhen(because, o);
   let text: string;
-  if (!said) text = fill(undo ? w.undidNoWhy : w.ranNoWhy, { when });
-  else if ('event' in said) text = fill(undo ? w.undidAt : w.ranAt, { when, event: said.event });
-  else text = fill(undo ? w.undid : w.ran, { when, why: said.why });
+  if (!said) text = fill(t(undo ? w.undidNoWhy : w.ranNoWhy), { when });
+  else if ('event' in said) text = fill(t(undo ? w.undidAt : w.ranAt), { when, event: said.event });
+  else text = fill(t(undo ? w.undid : w.ran), { when, why: said.why });
   return { mark: 'done', text, warn: false };
 }
 
@@ -697,7 +742,10 @@ export interface HomeSwitchOverCardView {
 }
 
 /** The tab's card while Home Assistant still runs something Home brought in, or one needs a look; null once neither. */
-export function homeSwitchOverCard(rules: readonly RuleRow[], o: HomeViewOptions = {}): HomeSwitchOverCardView | null {
+export function homeSwitchOverCard(
+  rules: readonly RuleRow[],
+  o: HomeViewOptions = {},
+): HomeSwitchOverCardView | null {
   const view = homeSwitchOverView(rules, { ...o, role: 'owner' });
   if (view.total === 0 || (view.counts.still === 0 && view.counts.look === 0)) return null;
   const w = homeRulesWords(o.locale).card;
@@ -721,6 +769,9 @@ export function whoName(by: SetBy, o: HomeViewOptions = {}): string {
 
 export interface HomeRuleSentView {
   text: string;
+  /** The same words with the value it sent left as `{wanted}`, for a page that draws the figure apart (in mono). */
+  lead: string;
+  wanted: string;
   state: string;
   warn: boolean;
 }
@@ -728,6 +779,10 @@ export interface HomeRuleSentView {
 export interface HomeRulePageRunView extends HomeRunLineView {
   run: string;
   sent: HomeRuleSentView[];
+  /** Its time, for the column beside the line: “13:05”, “Yesterday 16:41”. */
+  time: string;
+  /** The line without its time, beside that column: “Ran: the sun came round to 201°.” */
+  said: string;
 }
 
 export interface HomeRulePageView {
@@ -745,7 +800,8 @@ export interface HomeRulePageView {
 
 function controlValueText(value: unknown, o: HomeViewOptions): string {
   if (typeof value === 'boolean') return formatHomeReading({ kind: 'on', on: value }, o.locale);
-  if (typeof value === 'number') return formatHomeReading({ kind: 'number', value, unit: '%' }, o.locale).replace(/\s*%$/, '');
+  if (typeof value === 'number')
+    return formatHomeReading({ kind: 'number', value, unit: '%' }, o.locale).replace(/\s*%$/, '');
   return String(value);
 }
 
@@ -756,19 +812,23 @@ export function homeRulePageView(
   const w = homeRulesWords(o.locale);
   const names = o.names ?? NO_RULE_NAMES;
   const rooms = detail.rooms.map((r) => names.room(r) ?? r);
-  const runs = (o.runs ?? detail.runs).slice(0, 5);
+  // The rule's five newest unless the page read more (Show all runs).
+  const runs = o.runs ?? detail.runs.slice(0, 5);
   const sentOf = (run: RunSummary | RuleRun): HomeRuleSentView[] =>
     'sent' in run
       ? run.sent.map((s) => {
           const value = names.value(s.value);
           const state =
             s.state === 'refused' ? w.page.sentState.refused : (w.page.sentState[s.state] ?? s.state);
+          const lead = fill(w.page.sent, {
+            device: names.device(s.device) ?? s.device,
+            value: value ? inline(value.name) : s.value,
+          });
+          const wanted = formatHomeReading(s.wanted, o.locale);
           return {
-            text: fill(w.page.sent, {
-              device: names.device(s.device) ?? s.device,
-              value: value ? inline(value.name) : s.value,
-              wanted: formatHomeReading(s.wanted, o.locale),
-            }),
+            text: fill(lead, { wanted }),
+            lead,
+            wanted,
             state,
             warn: s.state === 'refused' || s.state === 'not_confirmed',
           };
@@ -780,7 +840,13 @@ export function homeRulePageView(
   return {
     where: rooms.length ? formatLocaleList(rooms, o.locale) : w.page.wholeHome,
     made: fill(w.page.made, { name: detail.made.by, day: dayText(detail.made.at, o) }),
-    runs: runs.map((run) => ({ ...homeRunLine(run, o), run: run.run, sent: sentOf(run) })),
+    runs: runs.map((run) => ({
+      ...homeRunLine(run, o),
+      run: run.run,
+      sent: sentOf(run),
+      time: homeRunTime(run.at, o),
+      said: homeRunLine(run, { ...o, bare: true }).text,
+    })),
     takesOver: counterparts.map((c) => ({
       entity: c.entity,
       name: c.name,
@@ -861,7 +927,8 @@ export function homeSceneLine(
   if ('paused' in result) return { text: w.paused, warn: false, clearAfterMs: HOME_SCENE_SET_MS };
   if ('failed' in result) return { text: fill(w.failed, { scene }), warn: true, clearAfterMs: null };
   const names = o.names ?? NO_RULE_NAMES;
-  if (result.outcome === 'confirmed') return { text: fill(w.set, { scene }), warn: false, clearAfterMs: HOME_SCENE_SET_MS };
+  if (result.outcome === 'confirmed')
+    return { text: fill(w.set, { scene }), warn: false, clearAfterMs: HOME_SCENE_SET_MS };
   if (result.outcome === 'on_its_way') {
     const moving = result.values.filter((v) => v.outcome === 'on_its_way');
     const blinds = moving.every((v) => /blind|position|closed/i.test(v.value));
@@ -926,10 +993,7 @@ export function homeRulesAssistantWay(
 
 /** The first message of a chat that Edit with the assistant starts: which automation, scenes or new one, on which home. */
 export function homeRulesAssistantAsk(
-  about:
-    | { kind: 'rule'; name: string }
-    | { kind: 'new' }
-    | { kind: 'scenes'; room: string | null },
+  about: { kind: 'rule'; name: string } | { kind: 'new' } | { kind: 'scenes'; room: string | null },
   home: string,
   o: HomeViewOptions = {},
 ): string {

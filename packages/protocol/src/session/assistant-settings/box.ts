@@ -266,6 +266,7 @@ export const BOX_SETTINGS = {
 
   // A screen elsewhere has its own session; the assistant never speaks for it.
   'screen.control': NONE,
+  'screen.scene': NONE,
   'screen.image': NONE,
   'screen.lock': NONE,
   'screen.state': NONE,

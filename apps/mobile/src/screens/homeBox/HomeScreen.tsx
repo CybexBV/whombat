@@ -1,7 +1,8 @@
 /**
  * Home (docs/decisions/home.md; Whombat Home's design reference at phone width): the Home section,
  * a place everyone on this Whombat has while a Home box is paired. Its title with the Home box's state, the row of
- * Rooms · Devices · Energy · Compare (Compare's count of today's differences to explain in amber), then the tab's
+ * Rooms · Devices · Energy · Compare (Compare's count of today's differences to explain in amber; a Home box that runs
+ * automations adds Automations after Energy, and the row scrolls sideways once its tabs don't fit), then the tab's
  * content. Everything is read from the Home box through this Whombat and kept current by its live messages while the
  * page is open. While an owner paused control, every tab starts with the pause card. Unpaired while open, the page says
  * so and nothing of Home stays.
@@ -18,8 +19,8 @@ import {
 import { useHomeOverview } from '@whombat/client/home-box/react';
 import { homeBoxAppWords } from '@whombat/client/home-box-app';
 import { QUERY_ROOT } from '@whombat/client/query';
-import { useState } from 'react';
-import { RefreshControl, ScrollView, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { type LayoutChangeEvent, RefreshControl, ScrollView, View } from 'react-native';
 import { homeTabOf } from '../../data/homeSection';
 import { HomeConnectionLine } from '../../homeBoxApp/ConnectionLine';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
@@ -33,6 +34,7 @@ import { Settings as SettingsIcon } from '../../ui/icons';
 import { PlacesButton } from '../../ui/places';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
+import { AutomationsTab } from './AutomationsTab';
 import { CompareTab } from './CompareTab';
 import { HomePauseCard, useHomeControls } from './controls';
 import { DevicesTab } from './DevicesTab';
@@ -47,6 +49,9 @@ import {
   useHomeOptions,
 } from './parts';
 import { RoomsTab } from './RoomsTab';
+import { HomeScenesHere } from './RulesInRooms';
+import { useHomeRulesHere, useHomeStillInHa } from './rulesHere';
+import { TabsFade } from './TabsFade';
 
 /** Home on this Whombat, or a Home box's own Home page (`HomeBox`, inside its `HomeBoxScope`). */
 type Props = NativeStackScreenProps<RootStackParamList, 'Home'>;
@@ -68,7 +73,10 @@ export function HomeScreen({ navigation, route }: Props) {
   const box = here.box;
   const overview = useHomeOverview(here.api, box !== null);
   const { ctx, controls, card } = useHomeControls(here, o);
-  const tabs = homeTabsView(overview.data, o);
+  // A Home box that runs automations (2.1): the Automations tab, scene buttons, and the 2.1 words.
+  const rules = useHomeRulesHere();
+  const stillInHa = useHomeStillInHa(rules);
+  const tabs = homeTabsView(overview.data, { ...o, rules: rules !== null });
   const asked = homeTabOf(route.params?.tab);
   const tab: HomeTab = tabs.some((x) => x.id === asked) ? asked : 'rooms';
   const [refreshing, setRefreshing] = useState(false);
@@ -163,8 +171,24 @@ export function HomeScreen({ navigation, route }: Props) {
                     : undefined
                 }
                 switching={ctx.switching}
+                rules={stillInHa}
+                scenes={
+                  rules ? (
+                    <HomeScenesHere
+                      rules={rules}
+                      room={null}
+                      roomName={null}
+                      paused={ctx.paused}
+                      o={o}
+                      navigation={navigation}
+                      back={rules.home}
+                    />
+                  ) : null
+                }
                 o={o}
               />
+            ) : tab === 'automations' && rules && inBox ? (
+              <AutomationsTab rules={rules} o={o} navigation={navigation} homeBox={inBox.box} />
             ) : tab === 'devices' ? (
               <DevicesTab api={here.api} valuesInAll={overview.data?.values ?? null} open={open} o={o} />
             ) : tab === 'energy' ? (
@@ -191,8 +215,9 @@ export function HomeScreen({ navigation, route }: Props) {
 }
 
 /**
- * Rooms · Devices · Energy · Compare as the design's segmented row: the chosen tab raised on the surface, Compare's
- * count in amber after its name, every tab 44 tall.
+ * Rooms · Devices · Energy · (Automations ·) Compare as the design's segmented row: the chosen tab raised on the
+ * surface, Compare's count in amber after its name, every tab 44 tall. Once the tabs don't fit it scrolls sideways,
+ * each tab as wide as its word, the chosen one kept in view and the edge faded where more tabs are.
  */
 function HomeTabsRow({
   tabs,
@@ -206,57 +231,92 @@ function HomeTabsRow({
   onPick: (tab: HomeTab) => void;
 }) {
   const theme = useTheme();
+  const scroll = useRef<ScrollView>(null);
+  const spots = useRef(new Map<HomeTab, { x: number; width: number }>());
+  const [frame, setFrame] = useState({ view: 0, content: 0, x: 0 });
+  const [laidOut, setLaidOut] = useState(0);
+  // The chosen tab scrolls into view: when it changes, and once the row knows where its tabs are.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `laidOut` says the spots were measured
+  useEffect(() => {
+    const spot = spots.current.get(current);
+    if (!spot || frame.view === 0) return;
+    if (spot.x < frame.x) scroll.current?.scrollTo({ x: Math.max(0, spot.x - 24), animated: true });
+    else if (spot.x + spot.width > frame.x + frame.view)
+      scroll.current?.scrollTo({ x: spot.x + spot.width - frame.view + 24, animated: true });
+  }, [current, frame.view, laidOut]);
+  const fadeLeft = frame.x > 1;
+  const fadeRight = frame.content > 0 && frame.x + frame.view < frame.content - 1;
   return (
     <View
       accessibilityRole="tablist"
       accessibilityLabel={label}
-      style={{
-        flexDirection: 'row',
-        padding: 4,
-        gap: 2,
-        borderRadius: 14,
-        backgroundColor: theme.colors.sf2,
-      }}
+      style={{ borderRadius: 14, backgroundColor: theme.colors.sf2, overflow: 'hidden' }}
     >
-      {tabs.map((tab) => {
-        const on = tab.id === current;
-        return (
-          <Touchable
-            key={tab.id}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: on }}
-            accessibilityLabel={[tab.label, tab.countLabel].filter(Boolean).join(', ')}
-            feedback={on ? 'none' : 'wash'}
-            ringRadius={10}
-            onPress={() => onPick(tab.id)}
-            style={{
-              flex: 1,
-              minHeight: 44,
-              paddingHorizontal: 4,
-              borderRadius: 10,
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 5,
-              backgroundColor: on ? theme.colors.sf : 'transparent',
-            }}
-          >
-            <Text
-              size={14}
-              weight={on ? 600 : 500}
-              color={on ? theme.colors.ink : theme.colors.ink2}
-              numberOfLines={1}
+      <ScrollView
+        ref={scroll}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        scrollEventThrottle={32}
+        onLayout={(e: LayoutChangeEvent) => {
+          const view = e.nativeEvent.layout.width;
+          setFrame((f) => (f.view === view ? f : { ...f, view }));
+        }}
+        onContentSizeChange={(content: number) =>
+          setFrame((f) => (f.content === content ? f : { ...f, content }))
+        }
+        onScroll={(e) => {
+          const x = e.nativeEvent.contentOffset.x;
+          setFrame((f) => (Math.abs(f.x - x) < 1 ? f : { ...f, x }));
+        }}
+        contentContainerStyle={{ flexGrow: 1, padding: 4, gap: 2 }}
+      >
+        {tabs.map((tab) => {
+          const on = tab.id === current;
+          return (
+            <Touchable
+              key={tab.id}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: on }}
+              accessibilityLabel={[tab.label, tab.countLabel].filter(Boolean).join(', ')}
+              feedback={on ? 'none' : 'wash'}
+              ringRadius={10}
+              onPress={() => onPick(tab.id)}
+              onLayout={(e: LayoutChangeEvent) => {
+                const { x, width } = e.nativeEvent.layout;
+                spots.current.set(tab.id, { x, width });
+                setLaidOut((n) => n + 1);
+              }}
+              style={{
+                flexGrow: 1,
+                minHeight: 44,
+                paddingHorizontal: 12,
+                borderRadius: 10,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 5,
+                backgroundColor: on ? theme.colors.sf : 'transparent',
+              }}
             >
-              {tab.label}
-            </Text>
-            {tab.count !== null ? (
-              <Text size={12} weight={600} mono color={theme.colors.warnText}>
-                {String(tab.count)}
+              <Text
+                size={14}
+                weight={on ? 600 : 500}
+                color={on ? theme.colors.ink : theme.colors.ink2}
+                numberOfLines={1}
+              >
+                {tab.label}
               </Text>
-            ) : null}
-          </Touchable>
-        );
-      })}
+              {tab.count !== null ? (
+                <Text size={12} weight={600} mono color={theme.colors.warnText}>
+                  {String(tab.count)}
+                </Text>
+              ) : null}
+            </Touchable>
+          );
+        })}
+      </ScrollView>
+      {fadeLeft ? <TabsFade side="left" color={theme.colors.bg} /> : null}
+      {fadeRight ? <TabsFade side="right" color={theme.colors.bg} /> : null}
     </View>
   );
 }

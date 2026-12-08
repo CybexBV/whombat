@@ -26,12 +26,12 @@ import {
   homeRulesClosing,
   homeRulesSpoken,
   homeRulesTabView,
+  homeRulesWords,
   homeRunLine,
   homeRunWhen,
   homeSceneLine,
   homeSwitchOverCard,
   homeSwitchOverView,
-  homeRulesWords,
 } from './rules';
 import { homeSectionNote, homeTabsView } from './views';
 
@@ -101,7 +101,9 @@ describe('the made-up Home box’s automations', () => {
     const { api, rules } = await world();
     const night = byName(rules, 'Good night');
     expect(night.on).toBe(false);
-    const on = HOME_CALLS['rules.switch'].output.parse(await api.call('rules.switch', { rule: night.rule, on: true }));
+    const on = HOME_CALLS['rules.switch'].output.parse(
+      await api.call('rules.switch', { rule: night.rule, on: true }),
+    );
     expect(on.on).toBe(true);
     expect(on.takesOver.every((c) => c.state === 'off')).toBe(true);
     const off = await api.call('rules.switch', { rule: night.rule, on: false });
@@ -112,7 +114,10 @@ describe('the made-up Home box’s automations', () => {
     const { app, api, rules } = await world();
     app.rules.setHaAnswers(false);
     const night = byName(rules, 'Good night');
-    const error = await api.call('rules.switch', { rule: night.rule, on: true }).then(() => null, (e) => homeAppError(e));
+    const error = await api.call('rules.switch', { rule: night.rule, on: true }).then(
+      () => null,
+      (e) => homeAppError(e),
+    );
     expect(error?.code).toBe('home_assistant');
     expect((await api.call('rule', { rule: night.rule })).on).toBe(false);
   });
@@ -120,7 +125,10 @@ describe('the made-up Home box’s automations', () => {
   it('lets a member read but not switch or delete', async () => {
     const { api, rules } = await world('member');
     const rule = rules[0] as RuleRow;
-    const error = await api.call('rules.switch', { rule: rule.rule, on: !rule.on }).then(() => null, (e) => homeAppError(e));
+    const error = await api.call('rules.switch', { rule: rule.rule, on: !rule.on }).then(
+      () => null,
+      (e) => homeAppError(e),
+    );
     expect(error).toMatchObject({ code: 'not_allowed', need: 'admin' });
   });
 
@@ -134,9 +142,10 @@ describe('the made-up Home box’s automations', () => {
     expect(out.values.map((v) => v.value)).toContain('kitchen-dining-table.on');
     expect((await api.call('scenes.apply', { scene: dinner.scene, request: 'press-0001' })).again).toBe(true);
     await api.call('pause.set', { paused: true });
-    const error = await api
-      .call('scenes.apply', { scene: dinner.scene, request: 'press-0002' })
-      .then(() => null, (e) => homeAppError(e));
+    const error = await api.call('scenes.apply', { scene: dinner.scene, request: 'press-0002' }).then(
+      () => null,
+      (e) => homeAppError(e),
+    );
     expect(error?.code).toBe('paused');
   });
 });
@@ -196,7 +205,10 @@ describe('where an automation stands with Home Assistant', () => {
     expect(homeRuleHaLine(byName(rules, 'Cupboard lights on movement'), o)).toBeNull();
     const unknown = byName(rules, 'Afternoon sun');
     expect(
-      homeRuleHaLine({ ...unknown, takesOver: unknown.takesOver.map((c) => ({ ...c, state: 'unknown' })) }, o),
+      homeRuleHaLine(
+        { ...unknown, takesOver: unknown.takesOver.map((c) => ({ ...c, state: 'unknown' })) },
+        o,
+      ),
     ).toBe(w.unknown);
     expect(homeRuleHaLine(unknown, { ...o, switching: 'on' })).toBe(w.switchingOff);
   });
@@ -276,21 +288,35 @@ describe('an automation’s page', () => {
     expect(page.takesOver[0]?.name).toBe('Energy manager: control');
     expect(page.settings[0]?.range).toContain('100 %');
     expect(page.deleteAsk).toContain('Energy manager: control');
-    const cupboard = (await api.call('rule', { rule: byName(rules, 'Cupboard lights on movement').rule })) as RuleDetail;
-    expect(homeRulePageView(cupboard, { ...o, names }).deleteAsk).toContain(homeRulesWords('en').page.deleteAskNone.slice(-15));
+    const cupboard = (await api.call('rule', {
+      rule: byName(rules, 'Cupboard lights on movement').rule,
+    })) as RuleDetail;
+    expect(homeRulePageView(cupboard, { ...o, names }).deleteAsk).toContain(
+      homeRulesWords('en').page.deleteAskNone.slice(-15),
+    );
   });
 });
 
 describe('scenes', () => {
   it('says set, on its way, partly with names, and paused', () => {
     const names = homeRuleNames([
-      { id: 'kitchen-cupboards', name: 'Cupboard lights', room: 'kitchen', roomName: 'Kitchen', main: null, more: [] },
+      {
+        id: 'kitchen-cupboards',
+        name: 'Cupboard lights',
+        room: 'kitchen',
+        roomName: 'Kitchen',
+        main: null,
+        more: [],
+      },
     ] as never);
     const w = homeRulesWords('en').scenes;
     expect(homeSceneLine('Dinner', { outcome: 'confirmed', values: [] }, o).clearAfterMs).toBe(5_000);
     expect(
-      homeSceneLine('Dinner', { outcome: 'on_its_way', values: [{ value: 'kitchen-blind.position', outcome: 'on_its_way' }] }, o)
-        .text,
+      homeSceneLine(
+        'Dinner',
+        { outcome: 'on_its_way', values: [{ value: 'kitchen-blind.position', outcome: 'on_its_way' }] },
+        o,
+      ).text,
     ).toContain('blinds');
     const partly = homeSceneLine(
       'Dinner',
@@ -312,7 +338,9 @@ describe('Edit with the assistant', () => {
     expect(way?.jobs).toContain('agents');
     expect(homeRulesAssistantWay({ ...me, role: 'member' })).toBeNull();
     expect(homeRulesAssistantWay({ ...me, ways: me.ways.filter((w) => w.kind !== 'whombat') })).toBeNull();
-    expect(homeRulesAssistantAsk({ kind: 'rule', name: 'Afternoon sun' }, 'Linden Lane', o)).toContain('Afternoon sun');
+    expect(homeRulesAssistantAsk({ kind: 'rule', name: 'Afternoon sun' }, 'Linden Lane', o)).toContain(
+      'Afternoon sun',
+    );
   });
 });
 
@@ -348,5 +376,27 @@ describe('automations in the rest of Home', () => {
     expect(qc.getQueryData<HomeRulesAll>(key)?.rules[0]?.lastRun?.run).toBe('hn_newrunaaaaaaaaaa');
     applyHomeLiveMessage(qc, { kind: 'changed', what: ['rules'] });
     expect(qc.getQueryState(key)?.isInvalidated).toBe(true);
+  });
+});
+
+describe('names inside a sentence', () => {
+  it('drops “the” before a name that already says where it is', () => {
+    const names = homeRuleNames([
+      {
+        id: 'kitchen-cupboards',
+        name: 'Under the cupboards',
+        room: 'kitchen',
+        roomName: 'Kitchen',
+        main: null,
+        more: [],
+      },
+    ] as never);
+    const line = homeSceneLine(
+      'Dinner',
+      { outcome: 'partly', values: [{ value: 'kitchen-cupboards.level', outcome: 'not_confirmed' }] },
+      { ...o, names },
+    );
+    expect(line.text).toContain('under the cupboards');
+    expect(line.text).not.toContain('the under');
   });
 });

@@ -106,6 +106,11 @@ export const DESK = splitPairs({
   'desk.homebox.lines.charger': ['Connected, charging, how much', 'Verbonden, laden, hoeveel'],
   'desk.homebox.lines.ventilation': ['How it runs, filters and alarms', 'Hoe hij draait, filters en alarmen'],
   'desk.homebox.lines.door': ['What is open or locked', 'Wat open of op slot is'],
+  // A room's scenes as buttons (Home API 2.1): its Room widget drawn as them.
+  'desk.homebox.views.scenes': ['Scenes', 'Scènes'],
+  'desk.homebox.lines.scenes': ['A room’s scenes as buttons', 'De scènes van een ruimte als knoppen'],
+  'desk.homebox.scenesTitle': ['{room} scenes', 'Scènes {room}'],
+  'desk.homebox.noScenes': ['No scenes here yet.', 'Hier nog geen scènes.'],
   'desk.homebox.wholeHome': ['The whole home', 'Het hele huis'],
   'desk.homebox.someoneHere': ['Someone here', 'Iemand aanwezig'],
   'desk.homebox.setTo': ['Set to {temp}', 'Ingesteld op {temp}'],

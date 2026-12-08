@@ -290,8 +290,9 @@ export const BOX_WEBPUSH_MINOR = 89;
 // Minor 120 adds Home API 2 on Whombat: its own Home calls, sealed tunnels and per-person links (`HOME_V2_MINOR`).
 // Minor 121 adds Home control from screens (`screen.control`, per-screen ids/lock state and drawn Homebox controls; `HOME_SCREEN_CONTROL_MINOR`).
 // Minor 122 adds quiet automation agent steps (`quiet` on `dispatch_agent` and on a recipe; `QUIET_AUTOMATIONS_MINOR`).
+// Minor 123 adds a room's scenes on screens (`screen.scene`, the `scenes` part of a Room widget; `HOME_SCREEN_SCENES_MINOR`).
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 122 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 123 };
 
 /**
  * Session protocol minor (major 5) that accepts `quiet` on an automation's agent step and on its recipe (Whombat
@@ -389,6 +390,12 @@ export const HOME_V2_MINOR = 120;
  * ids, lock state and drawn device controls on `homebox` widget views; docs/decisions/home.md).
  */
 export const HOME_SCREEN_CONTROL_MINOR = 121;
+
+/**
+ * Session protocol minor (major 5) whose box draws a Room widget as the room's scene buttons (`part: scenes` on its
+ * `homebox` view) and lets a screen press them (`screen.scene`, Home API 2.1; docs/decisions/home.md).
+ */
+export const HOME_SCREEN_SCENES_MINOR = 123;
 
 /**
  * Session protocol minor (major 5) for wire-efficiency additions: `home.shell`, `hosts-metrics:<burrowId>` ephemeral

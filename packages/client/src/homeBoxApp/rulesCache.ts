@@ -26,10 +26,14 @@ export function patchHomeRule(qc: QueryClient, row: RuleRow): void {
 /** A rule's newest run, into its row and page, as `rule_ran` says it; what it sent is read again. */
 export function patchHomeRuleRun(qc: QueryClient, rule: string, run: RunSummary): void {
   qc.setQueriesData<HomeRulesAll>({ queryKey: RULES }, (old) =>
-    old?.rules ? { ...old, rules: old.rules.map((r) => (r.rule === rule ? { ...r, lastRun: run } : r)) } : old,
+    old?.rules
+      ? { ...old, rules: old.rules.map((r) => (r.rule === rule ? { ...r, lastRun: run } : r)) }
+      : old,
   );
   qc.setQueriesData<RuleDetail>({ queryKey: ruleKey(rule) }, (old) =>
-    old ? { ...old, lastRun: run, runs: [run, ...old.runs.filter((r) => r.run !== run.run)].slice(0, 5) } : old,
+    old
+      ? { ...old, lastRun: run, runs: [run, ...old.runs.filter((r) => r.run !== run.run)].slice(0, 5) }
+      : old,
   );
   void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call: 'rules.runs' }] });
 }

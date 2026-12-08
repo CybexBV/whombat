@@ -1,0 +1,328 @@
+/**
+ * Whombat Home's automations and scenes on the phone, drawn over the made-up shared Home box (Home API 2.1): the
+ * Automations tab shows only where the Home box runs them, a member reads them without switches, a switch waits for
+ * the Home box's answer before it settles, Delete asks first, a scene press says how it went, and a room shows its
+ * scenes and its automations.
+ */
+import { homeBoxWords, homeRulesWords } from '@whombat/client/home-box';
+import {
+  type HomeAppApi,
+  homeAppApi,
+  homeBoxName,
+  homeBoxStatus,
+  homeConnectionView,
+  homePowers,
+  homeSessionApi,
+} from '@whombat/client/home-box-app';
+import { createFakeHomeApp, type FakeHomePerson } from '@whombat/client/home-box-app/fake';
+import { createFixtureFetch } from '@whombat/fixtures/fetch';
+import type { ComponentProps, ReactNode } from 'react';
+import { Alert } from 'react-native';
+import { act } from 'react-test-renderer';
+import { describe, expect, it, vi } from 'vitest';
+import { BurrowProvider } from '../../data/BurrowProvider';
+import { FIXTURE_BURROW } from '../../data/config';
+import { demoHomeBox } from '../../fixtures/homeBox';
+import { type HomeBoxHere, HomeBoxHereProvider } from '../../homeBoxApp/here';
+import { renderOnPhone } from '../../test/render';
+import { HomeRoomScreen } from './HomeRoomScreen';
+import { HomeRuleScreen } from './HomeRuleScreen';
+import { HomeScreen } from './HomeScreen';
+
+vi.mock('../../ui/haptics', () => ({ haptic: vi.fn() }));
+// The page's frame (its back row, the Places button and the room at the bottom) is every page's; drawn plainly here.
+vi.mock('../../ui/headers', async () => {
+  const { createElement } = await import('react');
+  const { Text: T } = await import('react-native');
+  return {
+    BackBar: ({ label }: { label: string }) => createElement(T, null, label),
+    Screen: ({ children }: { children: ReactNode }) => children,
+  };
+});
+vi.mock('../../ui/places', () => ({ PlacesButton: () => null }));
+vi.mock('../../ui/screenBottom', () => ({ useBottomRoom: () => 0 }));
+// The place states draw the agent's figure, which a test can't load; plain stand-ins with the same words.
+vi.mock('../../ui/place', async () => {
+  const { createElement, Fragment } = await import('react');
+  const { Text: T } = await import('react-native');
+  return {
+    PlaceState: ({ title, line }: { title: string; line?: string | null }) =>
+      createElement(
+        Fragment,
+        null,
+        createElement(T, null, title),
+        line ? createElement(T, null, line) : null,
+      ),
+  };
+});
+// The test's React Native draws no SVG.
+vi.mock('./HomeChart', () => ({
+  HomeDayChart: () => null,
+  HomeLegend: () => null,
+  homeDayOf: () => ({ points: 1, timeTicks: [], now: -1 }),
+}));
+vi.mock('./TabsFade', () => ({ TabsFade: () => null, TABS_FADE: 22 }));
+// The person's other Whombats: none here.
+vi.mock('../../all/host', () => ({ useAllSnapshots: () => [], useAllWhombats: () => null }));
+
+const R = homeRulesWords('en');
+const W = homeBoxWords('en');
+const HOME_WHOMBAT = { device: 'home-whombat', name: 'Home Whombat' };
+
+/**
+ * The made-up shared Home box as its pages see it. `minor` says another Home API 2.x; `hold` keeps the Home box's
+ * answer to a switch back until the test lets it through.
+ */
+function hereFor(as: FakeHomePerson, options: { minor?: number; hold?: boolean } = {}) {
+  const fake = createFakeHomeApp({ as, via: HOME_WHOMBAT });
+  const entry = fake.entry();
+  const opened = fake.connection.state();
+  const state =
+    options.minor !== undefined && opened.phase === 'open'
+      ? { ...opened, api: { ...opened.api, minor: options.minor } }
+      : opened;
+  const name = homeBoxName(entry);
+  const base = homeAppApi(() => fake.session);
+  const held: (() => void)[] = [];
+  const app: HomeAppApi = {
+    call: ((call, input) =>
+      options.hold && call === 'rules.switch'
+        ? new Promise((resolve, reject) => held.push(() => void base.call(call, input).then(resolve, reject)))
+        : base.call(call, input)) as HomeAppApi['call'],
+  };
+  const here: HomeBoxHere = {
+    box: fake.box,
+    entry,
+    linked: null,
+    name,
+    connection: fake.connection,
+    state,
+    view: homeConnectionView(
+      state,
+      { home: name, viaName: () => HOME_WHOMBAT.name, hadOpen: true, ways: 1 },
+      'en',
+    ),
+    app,
+    api: homeSessionApi({
+      app,
+      status: () => homeBoxStatus(entry, fake.connection.state(), { openedAt: null }),
+    }),
+    role: as,
+    powers: homePowers(as),
+    viaName: () => HOME_WHOMBAT.name,
+    forget: () => {},
+  };
+  const release = () => {
+    for (const go of held.splice(0)) go();
+  };
+  const rule = (named: string) => {
+    const row = fake.rules.rows().find((r) => r.name === named);
+    if (!row) throw new Error(`no automation ${named}`);
+    return row.rule;
+  };
+  return { here, fake, release, rule };
+}
+
+function navigationStub() {
+  return {
+    canGoBack: () => true,
+    goBack: vi.fn(),
+    navigate: vi.fn(),
+    push: vi.fn(),
+    setParams: vi.fn(),
+  };
+}
+
+/** The person's Whombat around a Home box's page, as in the app. */
+async function drawIn(here: HomeBoxHere | null, page: ReactNode) {
+  const inWhombat = (
+    <BurrowProvider slug={FIXTURE_BURROW} mode="fixtures" clock={() => new Date()} renderState={() => null}>
+      {page}
+    </BurrowProvider>
+  );
+  const screen = await renderOnPhone(
+    here ? <HomeBoxHereProvider value={here}>{inWhombat}</HomeBoxHereProvider> : inWhombat,
+    { inner: createFixtureFetch() },
+  );
+  await screen.settle();
+  await screen.settle();
+  return screen;
+}
+
+async function drawHome(here: HomeBoxHere | null, tab?: string) {
+  const navigation = navigationStub();
+  const screen = await drawIn(
+    here,
+    <HomeScreen
+      navigation={navigation as unknown as ComponentProps<typeof HomeScreen>['navigation']}
+      route={{ key: 'home', name: 'Home', params: { tab, back: 'Chat' } }}
+    />,
+  );
+  return { screen, navigation };
+}
+
+type Drawn = Awaited<ReturnType<typeof renderOnPhone>>;
+/** The made-up Home box's devices report back after a moment, as real ones do: waits for it, in real time. */
+const until = async (check: () => boolean, ms = 6000) => {
+  for (let waited = 0; waited < ms && !check(); waited += 50)
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+};
+const tabLabels = (screen: Drawn) =>
+  screen
+    .all('Pressable')
+    .filter((n) => n.props.accessibilityRole === 'tab')
+    .map((n) => String(n.props.accessibilityLabel));
+const switches = (screen: Drawn) =>
+  screen.all('Pressable').filter((n) => n.props.accessibilityRole === 'switch');
+
+describe('Home’s automations on the phone', () => {
+  it('has the Automations tab only where the Home box runs automations', async () => {
+    const shared = await drawHome(hereFor('owner').here);
+    expect(tabLabels(shared.screen)).toContain(R.tab.label);
+    // It comes after Energy.
+    const labels = tabLabels(shared.screen);
+    expect(labels.indexOf(R.tab.label)).toBeGreaterThan(labels.findIndex((l) => l.startsWith(W.tabs.energy)));
+    await shared.screen.unmount();
+
+    const older = await drawHome(hereFor('owner', { minor: 0 }).here);
+    expect(tabLabels(older.screen).length).toBeGreaterThan(0);
+    expect(tabLabels(older.screen)).not.toContain(R.tab.label);
+    await older.screen.unmount();
+
+    // A Whombat's own Home runs none.
+    demoHomeBox({ owner: 'Mara' }).reset('paired');
+    const own = await drawHome(null);
+    expect(tabLabels(own.screen).length).toBeGreaterThan(0);
+    expect(tabLabels(own.screen)).not.toContain(R.tab.label);
+    await own.screen.unmount();
+  });
+
+  it('gives a member the automations to read, with On and Off words and no switches', async () => {
+    const member = await drawHome(hereFor('member').here, 'automations');
+    expect(member.screen.texts()).toContain('Afternoon sun');
+    expect(switches(member.screen)).toHaveLength(0);
+    expect(member.screen.texts()).toContain(R.tab.on);
+    expect(member.screen.texts().some((t) => t.includes(R.tab.closingMember))).toBe(true);
+    await member.screen.unmount();
+
+    const owner = await drawHome(hereFor('owner').here, 'automations');
+    expect(switches(owner.screen).length).toBeGreaterThan(0);
+    await owner.screen.unmount();
+  });
+
+  it('keeps a switch busy until the Home box answers, then shows the answer', async () => {
+    const { here, release } = hereFor('owner', { hold: true });
+    const { screen } = await drawHome(here, 'automations');
+    const sun = () =>
+      switches(screen).find((n) => String(n.props.accessibilityLabel).includes('Afternoon sun'));
+    expect(sun()?.props.accessibilityState).toMatchObject({ checked: true, busy: false });
+
+    await act(async () => {
+      sun()?.props.onPress?.({});
+    });
+    expect(sun()?.props.accessibilityState).toMatchObject({ checked: false, busy: true });
+    expect(sun()?.props.disabled).toBe(true);
+    // Switching it off hands Home Assistant its own version back, and the row says so while it waits.
+    expect(screen.texts()).toContain(R.ha.switchingOn);
+
+    release();
+    await screen.settle();
+    await screen.settle();
+    expect(sun()?.props.accessibilityState).toMatchObject({ checked: false, busy: false });
+    expect(screen.texts()).not.toContain(R.ha.switchingOn);
+    await screen.unmount();
+  });
+
+  it('asks before it deletes an automation', async () => {
+    const { here, fake, rule } = hereFor('owner');
+    const id = rule('Afternoon sun');
+    const navigation = navigationStub();
+    const ask = vi.spyOn(Alert, 'alert');
+    const screen = await drawIn(
+      here,
+      <HomeRuleScreen
+        navigation={navigation as unknown as ComponentProps<typeof HomeRuleScreen>['navigation']}
+        route={{ key: 'rule', name: 'HomeRule', params: { rule: id, back: R.tab.label } }}
+      />,
+    );
+    expect(screen.texts()).toContain('Afternoon sun');
+    expect(screen.texts()).toContain(R.page.lately);
+    expect(screen.texts()).toContain(R.page.takesOver);
+    const remove = screen.buttons().find((b) => b.label === R.page.delete);
+    expect(remove).toBeDefined();
+    await remove?.press();
+    // Pressing Delete only asks: the automation is still there until the person says Delete.
+    expect(ask).toHaveBeenCalledTimes(1);
+    const [question, , choices] = ask.mock.calls[0] ?? [];
+    expect(question).toContain('Afternoon sun');
+    expect(fake.rules.rows().some((r) => r.rule === id)).toBe(true);
+    const yes = (choices as { text: string; style?: string; onPress?: () => void }[]).find(
+      (c) => c.style === 'destructive',
+    );
+    expect(yes?.text).toBe(R.page.deleteYes);
+    await act(async () => {
+      yes?.onPress?.();
+    });
+    await screen.settle();
+    expect(fake.rules.rows().some((r) => r.rule === id)).toBe(false);
+    expect(navigation.goBack).toHaveBeenCalled();
+    ask.mockRestore();
+    await screen.unmount();
+  });
+
+  it('shows a room’s scenes and its automations, and says how a scene press went', async () => {
+    const navigation = navigationStub();
+    const screen = await drawIn(
+      hereFor('owner').here,
+      <HomeRoomScreen
+        navigation={navigation as unknown as ComponentProps<typeof HomeRoomScreen>['navigation']}
+        route={{ key: 'room', name: 'HomeRoom', params: { room: 'kitchen' } }}
+      />,
+    );
+    const texts = () => screen.texts();
+    expect(texts()).toContain(R.scenes.title);
+    expect(texts()).toContain(R.room.title);
+    expect(texts()).toContain(R.room.all);
+    // Automations here lists the kitchen's automations, which open on their own page.
+    const automation = screen
+      .all('Pressable')
+      .find(
+        (n) =>
+          n.props.accessibilityRole === 'link' && n.props.accessibilityLabel === 'Dinner at half past six',
+      );
+    expect(automation).toBeDefined();
+    await act(async () => {
+      automation?.props.onPress?.({});
+    });
+    expect(navigation.push).toHaveBeenCalledWith(
+      'HomeRule',
+      expect.objectContaining({ rule: expect.any(String) }),
+    );
+
+    const dinner = screen.buttons().find((b) => b.label === 'Dinner');
+    expect(dinner).toBeDefined();
+    await dinner?.press();
+    // The button spins while the Home box sets the scene; each light takes a moment to report back.
+    expect(screen.buttons().find((b) => b.label === 'Dinner')?.disabled).toBe(true);
+    const said = () =>
+      screen
+        .all('View')
+        .filter((n) => n.props.accessibilityLiveRegion === 'polite' && n.props.accessible === true)
+        .map((n) => String(n.props.accessibilityLabel ?? ''))
+        .find((label) => label.startsWith('Dinner'));
+    await until(() => said() !== undefined);
+    // The line under the buttons says how it went, to a screen reader too.
+    expect(said()).toBeDefined();
+    expect(screen.texts()).toContain(said());
+    await screen.unmount();
+  });
+
+  it('puts the whole home’s scenes under Rooms', async () => {
+    const { screen } = await drawHome(hereFor('owner').here, 'rooms');
+    expect(screen.texts()).toContain(R.scenes.title);
+    expect(screen.texts()).toContain(R.scenes.wholeHome);
+    await screen.unmount();
+  });
+});

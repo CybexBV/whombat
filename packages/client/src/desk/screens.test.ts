@@ -218,4 +218,48 @@ describe('the fake screens', () => {
       }),
     ).toMatchObject({ ok: false, error: { code: 'not_controllable', why: 'unlock_first' } });
   });
+
+  it('the kitchen wall sets its kitchen’s scenes, locked or not, and no scene of a room whose Room widget it lacks', async () => {
+    const desk = createFakeDesk({
+      now: () => T0,
+      screens: true,
+      world: { ...defaultFakeDeskWorld(), home: true },
+      initial: {
+        paired: { personId: MARA.personId, name: MARA.name, pairedAt: '2026-10-25T09:00:00Z', pin: '2580' },
+        settings: DEFAULT_DESK_SETTINGS,
+      },
+    });
+    const wall = fakeScreenDevice(desk, 'end_kitchenwall');
+    const size = { width: 1280, height: 752 };
+    const state = ScreenState.parse(await wall.screen.state({ size }));
+    const scenes = state.grid?.views.find((v) => v.kind === 'homebox' && v.part === 'scenes');
+    expect(scenes?.kind === 'homebox' && scenes.scenes?.map((s) => s.name)).toEqual([
+      'Dinner',
+      'Cooking',
+      'Breakfast',
+      'Everything off',
+    ]);
+    // Its Room widget itself carries no scenes.
+    const room = state.grid?.views.find((v) => v.kind === 'homebox' && v.show === 'room' && !v.part);
+    expect(room?.kind === 'homebox' && room.scenes).toBeUndefined();
+
+    const dinner = { scene: 'hs_kitchendinneraaa', request: 'req_scene_01' };
+    expect(await wall.screen.scene?.(dinner)).toMatchObject({ ok: true, outcome: 'confirmed', again: false });
+    // The same press again is answered as before, not set twice.
+    expect(await wall.screen.scene?.(dinner)).toMatchObject({ ok: true, again: true });
+    // The living room's lights and blinds are on the wall, its Room widget isn't: its scenes aren't the wall's.
+    expect(
+      await wall.screen.scene?.({ scene: 'hs_livingmovieaaaaa', request: 'req_scene_02' }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'not_found', what: 'scene' },
+    });
+    desk.pauseHomebox(true, 'Mara Okafor');
+    expect(
+      await wall.screen.scene?.({ scene: 'hs_kitchencookingaa', request: 'req_scene_03' }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'paused' },
+    });
+  });
 });

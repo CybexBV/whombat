@@ -1582,7 +1582,7 @@ function Body(props: WidgetViewProps) {
     case 'flows':
       return <FlowsView v={v} pw={pw} ph={ph} />;
     case 'homebox':
-      return <HomeboxBody v={v} w={w} h={h} pw={pw} ph={ph} />;
+      return <HomeboxBody v={v} w={w} h={h} pw={pw} ph={ph} big={props.big} />;
   }
 }
 

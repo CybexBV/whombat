@@ -34,7 +34,9 @@ screen. Each screen has its own pages of widgets and its own say in what pops up
   only once the screen is unlocked (“Unlock to open”). A change shows once the device confirms it; while an owner
   pauses control everything is grey. A row that sums up a room (a floor's or the whole home's Lights) has no switch: put
   that room's own widget on the screen. They show their values to anyone walking past. Unpairing the Home box takes
-  them off every screen.
+  them off every screen. From Home 2.1 the Home row also offers Scenes: a room's scenes as buttons (two to eight by
+  size), which work locked or not; a button sets its scene and shows a tick, anywhere else opens every scene of the
+  room. The screen only sets scenes of a room whose widget it shows.
 - Screens in the app adds Screens to the menu, to watch every screen as it shows now.
 - Pinned widgets are different: a chart you pin to a connection’s, device’s or server’s own page with `pin_widget`.
 

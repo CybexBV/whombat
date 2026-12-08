@@ -40,8 +40,8 @@ import {
   fillDeskWords,
   gridText,
   homeboxChoice,
+  homeboxKind,
   homeboxRef,
-  homeboxShows,
   homeboxTarget,
   isAccountGroup,
   isHomeboxRef,
@@ -93,6 +93,7 @@ import {
   Rows3,
   Server,
   Settings,
+  Sparkle,
   Sparkles,
   Thermometer,
   TriangleAlert,
@@ -112,6 +113,7 @@ import { GroupLabel, LevelRow, OptionMark, ServerRows } from '../../desk/ShowsPa
 import { AppLink } from '../../things/parts';
 import { COUNCIL_ART } from '../drawing';
 import e from './Editor.module.css';
+import { ScenesField } from './ScenesField';
 import type { ScreenEditor } from './useScreenEditor';
 
 const E = DESK_SCREENS_TEXT.editor;
@@ -186,19 +188,21 @@ function WidgetMark({
   part,
   icon: own,
   ref,
+  opts,
 }: {
   mark?: string | undefined;
   type: string;
   part?: string | undefined;
   icon?: LucideIcon | undefined;
-  /** A Home widget's ref: Home's own sign, a door's for a door. */
+  /** A Home widget's ref and options: Home's own sign, a door's for a door, sparkles for a room's scenes. */
   ref?: string | undefined;
+  opts?: Readonly<Record<string, string>> | undefined;
 }) {
-  const home = homeboxShows(ref);
+  const home = homeboxKind({ ref, opts: opts ?? {} });
   const partIcon =
     own ??
     (part ? PART_ICONS[part] : undefined) ??
-    (home ? (home === 'door' ? DoorClosed : House) : undefined);
+    (home ? (home === 'door' ? DoorClosed : home === 'scenes' ? Sparkle : House) : undefined);
   if (partIcon) return <Icon icon={partIcon} size={16} />;
   if (mark && isBrandMark(mark)) return <BrandMark mark={mark} size={18} />;
   const icon = OWN_ICONS[type] ?? (type === 'server' ? Server : type === 'widget' ? LayoutGrid : Plug);
@@ -512,7 +516,14 @@ function CatalogRow({
         <Icon icon={GripVertical} size={14} />
       </span>
       <span className={e.tile}>
-        <WidgetMark mark={mark} type={pick.widget.type} part={part} icon={icon} ref={pick.widget.ref} />
+        <WidgetMark
+          mark={mark}
+          type={pick.widget.type}
+          part={part}
+          icon={icon}
+          ref={pick.widget.ref}
+          opts={pick.widget.opts}
+        />
       </span>
       <span className={e.itemText}>
         <span className={e.itemName}>
@@ -720,6 +731,7 @@ function ChosenPanel({
   const kind = viewOf(widget) ?? view?.kind;
   const ownType = ownWidgetName(widget.type, assistant, currentLocale()) !== null;
   const home = isHomeboxRef(widget.ref);
+  const scenes = homeboxKind(widget) === 'scenes';
   // A server's part says what it is; its overview, that it's a server; a Home widget, Home and its view.
   const sub =
     widget.type === 'server'
@@ -748,7 +760,7 @@ function ChosenPanel({
       </button>
       <div className={e.chosenHead}>
         <span className={cx(e.tile, e.tileBig)}>
-          <WidgetMark mark={mark} type={widget.type} ref={widget.ref} />
+          <WidgetMark mark={mark} type={widget.type} ref={widget.ref} opts={widget.opts} />
         </span>
         <div className={e.chosenText}>
           <span className={e.chosenName}>{name}</span>
@@ -839,7 +851,7 @@ function ChosenPanel({
           onChange={(v) => setOpt('lock', v)}
         />
       ) : null}
-      {home ? (
+      {home && !scenes ? (
         <div className={e.field}>
           <span className={e.fieldLabel}>{E.lock}</span>
           <span className={e.fieldHint}>{E.homeLocked}</span>
@@ -851,7 +863,12 @@ function ChosenPanel({
 
       <SizeField widget={widget} grid={ed.grid} limits={limits} ed={ed} say={say} />
 
-      {ownType ? null : (
+      {scenes ? (
+        <>
+          <ScenesField widget={widget} view={view} words="locked" />
+          <ScenesField widget={widget} view={view} words="touch" />
+        </>
+      ) : ownType ? null : (
         <div className={e.field}>
           <span className={e.fieldLabel}>{E.touch}</span>
           <span className={e.fieldHint}>

@@ -53,8 +53,8 @@ import {
   memoryByteStreamPair,
   type SecureConnection,
 } from '@whombat/secure-channel';
-import { createFakeHomeRules } from '../homeBox/fakeRules';
 import { createFakeHomeBox } from '../homeBox/fake';
+import { createFakeHomeRules } from '../homeBox/fakeRules';
 import { deriveHomeJoinConfirmTags, joinHomeBoxOverPipe } from '../homeBox/v2/join';
 import type { HomeSealedPipe } from '../homeBox/v2/session';
 import { decodeBase64, encodeBase64 } from '../homeBox/v2/tunnel-pipe';
@@ -820,7 +820,10 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         if (!res.ok) return { ok: false, error: res.error as HomeError };
         // From 2.1 a room's page carries its scene buttons.
         if (call === 'room')
-          return { ok: true, output: { ...(res.output as object), scenes: rules.roomScenes(String(input.room)) } };
+          return {
+            ok: true,
+            output: { ...(res.output as object), scenes: rules.roomScenes(String(input.room)) },
+          };
         return { ok: true, output: res.output };
       }
     }
