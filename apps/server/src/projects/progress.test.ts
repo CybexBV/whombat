@@ -218,6 +218,46 @@ describe('a project’s progress', () => {
     expect(msg).toContain('[whombat: stage frontend done');
   });
 
+  it('says the review is starting until one was sent, and that it carries on tomorrow when capped', () => {
+    const handed = (handoffs: Record<string, string | number | null>) =>
+      ms('a', { state: 'running', stage: 'frontend', handoffs: { frontendCommit: 'abc1234', ...handoffs } });
+    const label = (m: ProjectMilestone, locale: string | null = null) =>
+      stepsFromRecord({ state: 'running', milestones: [m], ask: null }, [step('a')], locale)[0]?.stateLabel;
+    expect(phaseOf(handed({ frontendReviewSent: null }))).toBe('reviewStart');
+    expect(label(handed({ frontendReviewSent: null }))).toBe('Frontend · Starting the review');
+    expect(label(handed({ frontendReviewSent: null }), 'nl')).toContain('Beoordeling start');
+    expect(phaseOf(handed({ frontendReviewSent: 1 }))).toBe('review');
+    // A review sent for an earlier round isn’t this round’s.
+    expect(phaseOf(handed({ frontendReviewSent: 1, frontendRound: 2 }))).toBe('reviewStart');
+    expect(label(handed({ frontendReviewSent: null, launchCappedDay: '2026-12-08' }))).toBe(
+      'Frontend · Carries on tomorrow',
+    );
+  });
+
+  it('shows a step at work that waits its turn on its repository', () => {
+    const waiting = ms('a', {
+      state: 'running',
+      stage: 'backend',
+      handoffs: { waitingForRepo: 'CybexBV/whombat', waitingForProject: 'Home stage two' },
+    });
+    expect(phaseOf(waiting)).toBe('repo');
+    expect(phaseWords(waiting)).toContain('Home stage two');
+    const [shown] = stepsFromRecord({ state: 'running', milestones: [waiting], ask: null }, [step('a')]);
+    expect(shown).toMatchObject({ state: 'queued', stateLabel: 'Waiting for repo' });
+  });
+
+  it('tells the builder a check GitHub stopped twice is GitHub’s side, to run it again and hand on the same commit', () => {
+    const m = ms('a', {
+      state: 'running',
+      stage: 'backend',
+      handoffs: { fixWhy: 'stopped', fixDetail: 'public-ci' },
+    });
+    const msg = tellMessage(m, 'fix:backend:1');
+    expect(msg).toContain('public-ci');
+    expect(msg).toContain('gh run rerun');
+    expect(msg).toContain('[whombat: stage backend done');
+  });
+
   it('shows a queued milestone waiting on another project in the same repo on the plan card and summary', () => {
     const waiting = ms('a', {
       handoffs: {

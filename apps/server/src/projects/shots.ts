@@ -28,7 +28,7 @@ import { loadAgentRow } from '../read/principals';
 import { asWhombat, isEnded, lockProject } from './save';
 import { stepNumber } from './tell';
 
-/** Most screens one milestone keeps pictures of. */
+/** Most screens one stage of a milestone keeps pictures of: a design's mockups leave the frontend its own room. */
 export const PROJECT_SHOTS_MAX = 12;
 
 const Id = z.string().min(1).max(64);
@@ -67,7 +67,8 @@ export const projectShot = defineCommand({
       .from(projectShots)
       .where(and(eq(projectShots.projectId, project.id), eq(projectShots.milestoneId, input.stepId)));
     const shot = shots.find((s) => s.view === input.view);
-    if (!shot && shots.length >= PROJECT_SHOTS_MAX) throw conflict('too_many_screens');
+    if (!shot && shots.filter((s) => s.stage === input.stage).length >= PROJECT_SHOTS_MAX)
+      throw conflict('too_many_screens');
     const replaced = shot ? (input.when === 'before' ? shot.beforeId : shot.afterId) : null;
     const set = input.when === 'before' ? { beforeId: input.attachmentId } : { afterId: input.attachmentId };
     // A screen sent again after its pictures went out is news again: it waits for the next word to the person.

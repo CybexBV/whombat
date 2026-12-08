@@ -16,7 +16,7 @@ import { LANDED, openProjects } from './record';
 import { syncProjectPlan } from './save';
 import { settleEndedThreads } from './settle';
 import { projectPicturesPosted } from './shots';
-import { resumeMissingChecks } from './stages';
+import { resumeCheckPauses } from './stages';
 
 /** How long pictures of a landed step wait for an agent's word before Whombat posts them itself. */
 const UNTOLD_MS = 15 * 60_000;
@@ -109,7 +109,7 @@ export async function projectsPass(services: Services): Promise<void> {
   await reconcileLaunches(services, on);
   const open = (await openProjects(services.db)).filter((p) => on.has(p.burrowId));
   await syncPausedPlans(services, open);
-  const resumed = await resumeMissingChecks(services, open);
+  const resumed = await resumeCheckPauses(services, open);
   const current = resumed ? (await openProjects(services.db)).filter((p) => on.has(p.burrowId)) : open;
   await driveProjects(services, current);
   await followMilestones(services, current);

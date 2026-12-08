@@ -320,7 +320,8 @@ export const stageKey = (
     | 'ResumeCommit'
     | 'Handover'
     | 'Hard'
-    | 'LastFix',
+    | 'LastFix'
+    | 'ReviewSent',
 ) => `${s}${what}`;
 
 const handoff = (m: Pick<ProjectMilestone, 'handoffs'>, key: string) => {
@@ -359,13 +360,27 @@ export function stageWaits(
 }
 
 /**
- * Where a milestone stands inside its state, for the plan card's label and the agent's summary: the builder building
- * or fixing what a review or check found, the second reviewer, the repository's checks, today's launch limit, the
- * gate, the landing, or a landed step waiting for Beta. Null for a step not at work. Pure.
+ * Whether the second reviewer of the stage at work was started on the commit it waits on (its launch went out). A record
+ * from before this was kept counts as started. Pure.
+ */
+export function reviewStarted(m: Pick<ProjectMilestone, 'stage' | 'handoffs'>): boolean {
+  if (!m.stage) return false;
+  const sent = m.handoffs[stageKey(m.stage, 'ReviewSent')];
+  if (sent === undefined) return true;
+  return sent === Number(m.handoffs[stageKey(m.stage, 'Round')] ?? 1);
+}
+
+/**
+ * Where a milestone stands inside its state, for the plan card's label and the agent's summary: waiting for its turn on
+ * a repository another project works on, the builder building or fixing what a review or check found, the review being
+ * started or under way, the repository's checks, today's launch limit, the gate, the landing, or a landed step waiting
+ * for Beta. Null for a step not at work. Pure.
  */
 export type MilestonePhase =
+  | 'repo'
   | 'building'
   | 'fixing'
+  | 'reviewStart'
   | 'review'
   | 'checks'
   | 'capped'
@@ -377,6 +392,7 @@ export function phaseOf(
   m: Pick<ProjectMilestone, 'state' | 'stage' | 'stages' | 'handoffs' | 'fails'>,
   day: string | null = null,
 ): MilestonePhase | null {
+  if (AT_WORK.includes(m.state) && typeof m.handoffs.waitingForProject === 'string') return 'repo';
   if (m.state === 'landing') return 'landing';
   if (m.state === 'gate') return 'gate';
   if (m.state === 'landed') return 'beta';
@@ -384,7 +400,7 @@ export function phaseOf(
   if (typeof m.handoffs.launchCappedDay === 'string' && (!day || m.handoffs.launchCappedDay === day))
     return 'capped';
   const waits = stageWaits(m);
-  if (waits === 'review') return 'review';
+  if (waits === 'review') return reviewStarted(m) ? 'review' : 'reviewStart';
   if (waits === 'checks') return 'checks';
   const stage = m.stage ?? m.stages[0];
   return stage && stageTriesOf(m, stage) > 0 ? 'fixing' : 'building';
@@ -397,6 +413,25 @@ export function phaseOf(
 export function checkNumber(text: string | null | undefined): number | null {
   const m = /(?<![\w.,])-?\d+(?:[.,]\d+)?/.exec(text ?? '');
   return m ? Number(m[0].replace(',', '.')) : null;
+}
+
+/** A check Whombat asked GitHub to run once more on a stage's commit: the run that stopped, and when it asked. */
+export interface CheckRerun {
+  id: number;
+  at: string;
+}
+
+/** The checks Whombat asked GitHub to run once more on `commit`, by name; kept on the record as one line. Pure. */
+export function rerunsOf(m: Pick<ProjectMilestone, 'handoffs'>, commit: string): Record<string, CheckRerun> {
+  const raw = m.handoffs.checkReruns;
+  if (typeof raw !== 'string') return {};
+  try {
+    const kept = JSON.parse(raw) as { commit?: unknown; runs?: unknown };
+    if (kept.commit !== commit.toLowerCase() || !kept.runs || typeof kept.runs !== 'object') return {};
+    return kept.runs as Record<string, CheckRerun>;
+  } catch {
+    return {};
+  }
 }
 
 /** A launch's try number: every new lead takes the next, so its request id is never one used before. Pure. */

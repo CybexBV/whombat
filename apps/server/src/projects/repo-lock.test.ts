@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectMilestone, ProjectRow } from '../db/schema/index';
 import { newMilestone } from './record';
-import { clearRepoWait, repoBlocker, repoKey } from './repo-lock';
+import { clearRepoWait, repoBlocker, repoHolder, repoKey } from './repo-lock';
 
 type SlimProject = Pick<
   ProjectRow,
@@ -51,14 +51,33 @@ describe('per-repository coordination across projects', () => {
     expect(repoBlocker(b, m, [a])).toBeNull();
   });
 
-  it('ignores paused projects and already-landed milestones', () => {
+  it('counts a paused project’s step at work as holding the repository, not a landed or ended one', () => {
     const paused = proj('prj_p', 'Paused', [ms('s1', { state: 'running', stage: 'backend' })], {
       state: 'paused',
     });
     const landed = proj('prj_l', 'Landed', [ms('s1', { state: 'landed' })]);
+    const ended = proj('prj_e', 'Ended', [ms('s1', { state: 'running', stage: 'backend' })], {
+      state: 'withdrawn',
+    });
     const m = ms('s2');
     const b = proj('prj_b', 'Project B', [m]);
-    expect(repoBlocker(b, m, [paused, landed])).toBeNull();
+    expect(repoBlocker(b, m, [landed, ended])).toBeNull();
+    expect(repoBlocker(b, m, [paused, landed])).toMatchObject({ kind: 'active', projectId: 'prj_p' });
+  });
+
+  it('makes a step that went on again wait for the step holding its repository, never for another waiting one', () => {
+    const atWork = (stepId: string, handoffs = {}) =>
+      ms(stepId, { state: 'running', stage: 'backend', handoffs });
+    const mine = atWork('b1');
+    const b = proj('prj_b', 'Project B', [mine]);
+    const holding = proj('prj_a', 'Project A', [atWork('a1')], { state: 'paused' });
+    expect(repoHolder(b, mine, [holding])).toMatchObject({ projectId: 'prj_a' });
+    // Two that went on again at once: neither holds it for the other, so they never wait for each other.
+    const alsoWaiting = proj('prj_c', 'Project C', [atWork('c1', { waitingForProject: 'Project B' })]);
+    expect(repoHolder(b, mine, [alsoWaiting])).toBeNull();
+    // A new start still waits behind it.
+    const next = ms('d1');
+    expect(repoBlocker(proj('prj_d', 'Project D', [next]), next, [alsoWaiting])?.projectId).toBe('prj_c');
   });
 
   it('yields to an earlier waiting project on the same repo (FIFO fairness)', () => {

@@ -24,8 +24,10 @@ import { AT_WORK, type MilestonePhase, phaseOf, stageTriesOf } from './record';
 
 /** What the plan card says of a milestone at work, live: the phase it is in. */
 const PHASE_LABEL: Record<MilestonePhase, ServerMessageKey> = {
+  repo: 'project.step.waitingRepo',
   building: 'project.phase.building',
   fixing: 'project.phase.fixing',
+  reviewStart: 'project.phase.reviewStart',
   review: 'project.phase.review',
   checks: 'project.phase.checks',
   capped: 'project.phase.capped',
@@ -162,7 +164,12 @@ export function stepsFromRecord(
         project.pausedWhy && project.pausedWhy !== 'person' ? 'blocked' : 'queued';
       return { ...step, state, stateLabel, note: null };
     }
-    if (!paused && m.state === 'queued' && typeof m.handoffs.waitingForProject === 'string') {
+    // Waiting for another project's step on the same repository: a queued step, or one at work that went on again.
+    if (
+      !paused &&
+      (m.state === 'queued' || AT_WORK.includes(m.state)) &&
+      typeof m.handoffs.waitingForProject === 'string'
+    ) {
       return {
         ...step,
         state: 'queued',

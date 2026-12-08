@@ -22,11 +22,12 @@ import {
   tooOften,
   typeOf,
 } from '../delegate/upload';
+import { ApiError } from '../lib/errors';
 import type { Services } from '../services';
 import { projectCommit } from './launch';
 import { loadProject } from './record';
 import { isEnded } from './save';
-import { projectCompare, projectNotes, projectShot } from './shots';
+import { PROJECT_SHOTS_MAX, projectCompare, projectNotes, projectShot } from './shots';
 
 const PATH = /^\/project-shots\/(wbp-[0-9a-f]{40})\/([A-Za-z0-9_-]{20,100})\/(shot|notes)$/;
 const NOTES_MAX_BYTES = 32 * 1024;
@@ -103,18 +104,29 @@ async function shot(services: Services, o: Owner, url: URL, req: IncomingMessage
   const place = { burrowId: o.burrowId, actorId: o.agentId, conversationId: o.conversationId };
   const name = `${view} · ${when}.${type === 'image/png' ? 'png' : 'jpg'}`;
   const attachmentId = await keepPicture(services, place, name, bytes, type);
-  const kept = await services.pipeline.commit(
-    projectShot,
-    {
-      projectId: o.projectId,
-      stepId: o.launch.milestoneId,
-      stage: o.launch.stage,
-      view,
-      when,
-      attachmentId,
-    },
-    commitOpts(o),
-  );
+  const kept = await services.pipeline
+    .commit(
+      projectShot,
+      {
+        projectId: o.projectId,
+        stepId: o.launch.milestoneId,
+        stage: o.launch.stage,
+        view,
+        when,
+        attachmentId,
+      },
+      commitOpts(o),
+    )
+    .catch((err: unknown) => {
+      if (err instanceof ApiError && err.message === 'too_many_screens') return null;
+      throw err;
+    });
+  if (!kept)
+    return fail(
+      res,
+      409,
+      `This stage already has pictures of ${PROJECT_SHOTS_MAX} screens, the most it keeps. Send pictures only of those screens (the same view name) and go on: pictures never hold a stage up.`,
+    );
   if (kept.status !== 'ok') return fail(res, 409, 'The picture wasn’t kept.');
   const { beforeId, afterId } = kept.result;
   if (!beforeId || !afterId) return answer(res, 200, { view, kept: when, areas: [] });

@@ -34,13 +34,10 @@ export const PROJECTS = splitPairs({
     'I stopped “{title}” at step {step}: twice its work had no news for six hours. Tell me how you want to go on.',
     'Ik ben met “{title}” gestopt bij stap {step}: twee keer gebeurde er zes uur lang niets. Zeg maar hoe je verder wilt.',
   ],
-  'project.paused.missingCheck': [
-    'I paused “{title}” at step {step}: the required check {checks} never reported while other checks ran. Have a look — I’ll carry on by myself as soon as it reports, or tell me to carry on.',
-    'Ik heb “{title}” gepauzeerd bij stap {step}: de verplichte controle {checks} heeft niets gemeld terwijl andere controles wel liepen. Kijk even — ik ga vanzelf verder zodra hij iets meldt, of zeg dat ik verder kan.',
-  ],
+  // Only a project paused on a check that never reported, from before such a check stopped holding a step, says this.
   'project.resumed.missingCheck': [
-    'Resumed “{title}” at step {step}: the missing check reported, so I’m carrying on.',
-    '“{title}” is hervat bij stap {step}: de ontbrekende controle heeft gemeld, dus ik ga verder.',
+    'I’m carrying on with “{title}” at step {step}. I no longer wait for that check: the landing checks it.',
+    'Ik ga verder met “{title}” bij stap {step}. Ik wacht niet meer op die controle: bij het binnenhalen wordt die gecontroleerd.',
   ],
   'project.paused.model': [
     'I paused “{title}” at step {step}: the AI set to build it can’t run in T3 Code now and has no fallback. Tell me to wait, or pick another in Settings → Software development, then tell me to carry on.',
@@ -102,6 +99,7 @@ export const PROJECTS = splitPairs({
   'project.step.cancelled': ['Cancelled', 'Geannuleerd'],
   'project.phase.building': ['Building', 'Wordt gebouwd'],
   'project.phase.fixing': ['Fix round {round}', 'Verbeterronde {round}'],
+  'project.phase.reviewStart': ['Starting the review', 'Beoordeling start'],
   'project.phase.review': ['Being reviewed', 'Wordt beoordeeld'],
   'project.phase.checks': ['Checks running', 'Controles lopen'],
   'project.phase.capped': ['Carries on tomorrow', 'Gaat morgen verder'],
