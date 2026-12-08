@@ -7,7 +7,7 @@
   "apps/web/src/app/automationFixtures.ts": 11,
   "apps/web/src/app/catalogFixtures.ts": 12,
   "apps/web/src/app/chatChannelFixtures.ts": 9,
-  "apps/web/src/app/codeFixtures.ts": 4,
+  "apps/web/src/app/codeFixtures.ts": 8,
   "apps/web/src/app/commandFixtures.ts": 1,
   "apps/web/src/app/councilFixtures.ts": 14,
   "apps/web/src/app/councilSetupFixtures.ts": 7,

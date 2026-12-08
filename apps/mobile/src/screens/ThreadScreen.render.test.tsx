@@ -17,6 +17,7 @@ vi.mock('../all/host', () => ({ useAllOn: () => false }));
 vi.mock('../managed/context', () => ({ useManaged: () => null }));
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
 vi.mock('../ui/job', () => ({ JobPanel: () => null }));
+vi.mock('../ui/projectCard', () => ({ ProjectPanel: () => null }));
 vi.mock('../ui/primitives', () => ({ ErrorState: () => null, SkeletonRows: () => null }));
 vi.mock('../ui/subjectChip', () => ({ SubjectChip: () => null }));
 vi.mock('../ui/whombatButton', () => ({ useWhombatName: () => null }));
