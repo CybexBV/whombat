@@ -52186,6 +52186,105 @@
           }
         }
       }
+    },
+    {
+      "schema": "LinkBeginRequest",
+      "name": "a Whombat says its kind",
+      "valid": true,
+      "value": {
+        "registration": {
+          "env": "dev",
+          "hardwareSerial": "SELF-0001",
+          "model": "self-installed",
+          "managementPublicKey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "contentPeerId": "12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH",
+          "contentPublicKey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "provisionedAt": 1790000000,
+          "proof": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "contentProof": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        },
+        "kind": "whombat",
+        "ownNames": true
+      }
+    },
+    {
+      "schema": "LinkBeginRequest",
+      "name": "a Home box says its kind",
+      "valid": true,
+      "value": {
+        "registration": {
+          "env": "dev",
+          "hardwareSerial": "SELF-0001",
+          "model": "self-installed",
+          "managementPublicKey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "contentPeerId": "12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH",
+          "contentPublicKey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "provisionedAt": 1790000000,
+          "proof": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "contentProof": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        },
+        "kind": "homebox",
+        "ownNames": true
+      }
+    },
+    {
+      "schema": "LinkBeginRequest",
+      "name": "an unknown kind",
+      "valid": false,
+      "value": {
+        "registration": {
+          "env": "dev",
+          "hardwareSerial": "SELF-0001",
+          "model": "self-installed",
+          "managementPublicKey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "contentPeerId": "12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH",
+          "contentPublicKey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "provisionedAt": 1790000000,
+          "proof": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "contentProof": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        },
+        "kind": "house",
+        "ownNames": true
+      }
+    },
+    {
+      "schema": "LinkBeginRequest",
+      "name": "a null kind",
+      "valid": false,
+      "value": {
+        "registration": {
+          "env": "dev",
+          "hardwareSerial": "SELF-0001",
+          "model": "self-installed",
+          "managementPublicKey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "contentPeerId": "12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH",
+          "contentPublicKey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "provisionedAt": 1790000000,
+          "proof": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "contentProof": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        },
+        "kind": null,
+        "ownNames": true
+      }
+    },
+    {
+      "schema": "LinkBeginRequest",
+      "name": "the kind inside the registration",
+      "valid": false,
+      "value": {
+        "registration": {
+          "env": "dev",
+          "hardwareSerial": "SELF-0001",
+          "model": "self-installed",
+          "managementPublicKey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "contentPeerId": "12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH",
+          "contentPublicKey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "provisionedAt": 1790000000,
+          "proof": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "contentProof": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "kind": "homebox"
+        }
+      }
     }
   ]
 }

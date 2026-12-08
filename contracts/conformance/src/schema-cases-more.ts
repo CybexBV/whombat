@@ -62,9 +62,42 @@ const BOX_WEBPUSH_CASES: Case[] = [
   },
 ];
 
+/** A box says its kind beside its registration (4.23; Whombat home.md HOM-92), never inside it. */
+const linkRegistration = {
+  env: 'dev',
+  hardwareSerial: 'SELF-0001',
+  model: 'self-installed',
+  managementPublicKey: 'a'.repeat(64),
+  contentPeerId: '12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH',
+  contentPublicKey: 'b'.repeat(64),
+  provisionedAt: 1_790_000_000,
+  proof: 'c'.repeat(128),
+  contentProof: 'd'.repeat(128),
+};
+const BOX_KIND_CASES: Case[] = [
+  ...[
+    ['a Whombat says its kind', 'whombat', true],
+    ['a Home box says its kind', 'homebox', true],
+    ['an unknown kind', 'house', false],
+    ['a null kind', null, false],
+  ].map(([name, kind, valid]) => ({
+    schema: 'LinkBeginRequest',
+    name: String(name),
+    valid: Boolean(valid),
+    value: { registration: linkRegistration, kind, ownNames: true },
+  })),
+  {
+    schema: 'LinkBeginRequest',
+    name: 'the kind inside the registration',
+    valid: false,
+    value: { registration: { ...linkRegistration, kind: 'homebox' } },
+  },
+];
+
 export const SCHEMA_CASES: Case[] = [
   ...BASE_SCHEMA_CASES,
   ...PERSONAL_PASSKEY_CASES,
   ...URGENT_PUSH_CASES,
   ...BOX_WEBPUSH_CASES,
+  ...BOX_KIND_CASES,
 ];
