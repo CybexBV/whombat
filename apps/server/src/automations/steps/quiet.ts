@@ -4,28 +4,30 @@
  * from Chat again, so a check that found nothing leaves no thread. The run keeps the step, its output and its turn:
  * the automation's run list shows it like any other run.
  */
-import { and, eq, gt, inArray, isNull, or } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { removeLoneMessage } from '../../commands/message-edits';
 import type { ApplyContext } from '../../commit/types';
-import { automationRuns, dispatches, messages } from '../../db/schema/index';
-import type { AutomationRunRow, AutomationStepRow } from '../store';
+import { automationRunSteps, automationRuns, dispatches, messages } from '../../db/schema/index';
+import { type AutomationRunRow, type AutomationStepRow, loadRunRow } from '../store';
 
 /**
- * Removes the step's request when nothing came after it in its thread and no turn still works there. True when it was
- * removed. In the step's settling commit, signed by the automation; a request that carries the files of what started
- * the run stays, so the person can still find them.
+ * Removes the step's request when nothing came after it in its thread and no turn still works on it. True when it was
+ * removed. In the step's settling commit, signed by the automation. A request that carries the files of what started
+ * the run (copies: the email or the message keeps its own) goes with them only when no later step of the run may use
+ * them. A request that was a reply takes its thread's first message along when that is another quiet request whose
+ * step is done and only kept for this one (two runs about the same item).
  */
 export async function removeQuietRequest(
   ctx: ApplyContext,
   run: AutomationRunRow,
-  row: Pick<AutomationStepRow, 'promptMessageId'>,
+  row: Pick<AutomationStepRow, 'idx' | 'promptMessageId'>,
 ): Promise<boolean> {
   const id = row.promptMessageId;
   if (!id) return false;
   const tx = ctx.tx;
   const [request] = await tx.select().from(messages).where(eq(messages.id, id)).for('update');
   if (!request || request.deletedAt || request.burrowId !== run.burrowId) return false;
-  if (request.attachmentIds.length) return false;
+  if (request.attachmentIds.length && row.idx < run.definition.steps.length - 1) return false;
   const root = request.threadRootId ?? request.id;
   // Anything after it in its thread — the agent's answer, a card, the person's own words — keeps it.
   const [later] = await tx
@@ -34,13 +36,16 @@ export async function removeQuietRequest(
     .where(and(eq(messages.threadRootId, root), gt(messages.ord, request.ord), isNull(messages.deletedAt)))
     .limit(1);
   if (later) return false;
+  // A turn still at work on it — anywhere in the thread it starts, or on the request itself — keeps it.
   const [busy] = await tx
     .select({ id: dispatches.id })
     .from(dispatches)
     .where(
       and(
         inArray(dispatches.state, ['queued', 'claimed', 'running']),
-        or(eq(dispatches.threadRootId, root), eq(dispatches.messageId, request.id)),
+        request.threadRootId
+          ? eq(dispatches.messageId, request.id)
+          : or(eq(dispatches.threadRootId, root), eq(dispatches.messageId, request.id)),
       ),
     )
     .limit(1);
@@ -70,5 +75,33 @@ export async function removeQuietRequest(
     .set({ threadRootId: null })
     .where(and(eq(automationRuns.burrowId, run.burrowId), eq(automationRuns.threadRootId, request.id)));
   if (run.threadRootId === request.id) run.threadRootId = null;
+  if (request.threadRootId) await removeKeptRoot(ctx, run.burrowId, request.threadRootId);
   return true;
+}
+
+/** The thread's first message, when it is a quiet step's request whose turn ended done: it goes now if it may. */
+async function removeKeptRoot(ctx: ApplyContext, burrowId: string, rootId: string): Promise<void> {
+  const owners = await ctx.tx
+    .select({ runId: automationRunSteps.runId, idx: automationRunSteps.idx })
+    .from(automationRunSteps)
+    .innerJoin(automationRuns, eq(automationRuns.id, automationRunSteps.runId))
+    .where(
+      and(
+        eq(automationRuns.burrowId, burrowId),
+        eq(automationRuns.threadRootId, rootId),
+        eq(automationRunSteps.promptMessageId, rootId),
+        eq(automationRunSteps.state, 'succeeded'),
+      ),
+    );
+  for (const owner of owners) {
+    const run = await loadRunRow(ctx.tx, owner.runId);
+    const step = run.definition.steps[owner.idx];
+    if (step?.kind !== 'dispatch_agent' || !step.quiet) continue;
+    if (!(await removeQuietRequest(ctx, run, { idx: owner.idx, promptMessageId: rootId }))) continue;
+    await ctx.tx
+      .update(automationRunSteps)
+      .set({ output: sql`${automationRunSteps.output} || '{"quietRemoved": true}'::jsonb` })
+      .where(and(eq(automationRunSteps.runId, owner.runId), eq(automationRunSteps.idx, owner.idx)));
+    return;
+  }
 }

@@ -484,6 +484,12 @@ export async function listThreadsIn(
     eq(messages.conversationId, found.id),
     isNull(messages.threadRootId),
     isNull(messages.deletedAt),
+    // A quiet automation request whose turn still works is no thread yet, not even a settled one, until its agent
+    // answers (docs/decisions/quiet-runs.md).
+    sql`not (${messages.settledHow} is not distinct from 'quiet' and ${messages.replyCount} = 0 and exists (
+      select 1 from dispatches d
+       where d.conversation_id = ${messages.conversationId} and d.thread_root_id = ${messages.id}
+         and d.state in ('queued', 'claimed', 'running')))`,
     options.subject ? eq(messages.subjectKind, options.subject.kind) : undefined,
     options.subject?.id ? eq(messages.subjectId, options.subject.id) : undefined,
   );

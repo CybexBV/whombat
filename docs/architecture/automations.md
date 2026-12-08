@@ -289,7 +289,8 @@ published automation details read their definition and publisher from one versio
   agent's answer opens it), and when its turn ends done with
   nothing after the request in its thread (the agent answered `NO_REPLY`) the request is removed again in the step's
   settling commit (`steps/quiet.ts`, `removeLoneMessage`); a retry that asks again removes the earlier attempt's
-  request the same way. The run stays in the run list, has no thread afterwards (nor has another run that would go on in it), and a later
+  request the same way, and a request that was a reply takes along a finished quiet request it alone kept as its thread's
+  first message. The run stays in the run list, has no thread afterwards (nor has another run that would go on in it), and a later
   notice starts one of its own
   ([quiet-runs.md](../decisions/quiet-runs.md)). Apps below session minor 122 get no definition that sets `quiet`. A saved definition's `tell` is accepted and ignored
   ([brief-removed.md](../decisions/brief-removed.md)).
