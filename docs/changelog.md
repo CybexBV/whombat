@@ -5,6 +5,14 @@ them once they have been tried on Beta.
 
 ## 8 December 2026
 
+- Software projects show a live card at the bottom of their thread: which step is at work, what the builder or
+  reviewer is doing right now and a link to its T3 Code job.
+- Software projects no longer sit for hours on a GitHub check that never starts, re-run checks GitHub cancelled
+  instead of sending the builder back, and keep a passed review when only a check needed another go.
+- Software projects tell you how they're doing at least every two hours, notice a builder that hangs, and keep
+  posting screenshots after a step's mockups.
+- Starting a project is quicker: a council can start the interview you asked for, you get all the questions at
+  once with “Take all suggestions”, and the roadmap shows up as soon as it's ready.
 - Projects now carry on automatically once a missing required GitHub check reports, fail back to the builder after 30 minutes if no checks start at all, and take turns per repository so two projects never collide on the same codebase.
 - Screens control your home: tap a light on the wall to switch it, slide to dim it or move a blind, and use plus and
   minus for the heating, in any room the screen shows. Doors and gates open only after you unlock the screen.
