@@ -137,21 +137,22 @@ short summary of the record (`projects/context.ts`, `DispatchContext.project`), 
 rounds and last news and finished steps folded, which the persona turns into its project lines.
 
 Once approved, the watcher pass runs the project (`projects/drive.ts`, only with the switch on and the project
-running): it first re-checks projects paused on `missing_check` (`resumeMissingChecks`, at most every three minutes) and
-resumes them automatically as soon as the missing required checks report, any check turns red or the pull request
-conflicts; then it reads the end of each lead's run once and passes its report line to `project.lead_report`, starts the
+running): it first resumes any project paused with `missing_check` (`resumeCheckPauses`: a required check that never
+reported holds nothing); then it reads the end of each lead's run once and passes its report line to `project.lead_report`, starts the
 next milestone when the one before it landed (`project.milestone_start`, holding it in FIFO order on the plan card and
-summary while another running project has an active milestone on the same repository, `projects/repo-lock.ts`; different
-repositories still run in parallel and paused projects never hold a repository) and launches its lead with a brief made
+summary while another running or paused project has a milestone at work on the same repository, `projects/repo-lock.ts`;
+different repositories still run in parallel) and launches its lead with a brief made
 from the record (with the person's answers and the logged decisions), from the last stage's passed commit when there is
-one.
+one. A milestone at work that goes on again (`project.resume`, by the person or by itself) while another project's
+milestone holds its repository waits its turn the same way, and the pass drives it once the repository is free
+(`project.repo_turn`).
 A question a lead or reviewer asks in T3 Code is answered at once with its own first choice, else to decide from the
-brief (`answerQuestions`), and one waiting on its own long command counts as work going on. The lead works through the milestone's stages in order
+brief (`answerQuestions`), and one waiting on its own long command counts as work going on while its thread showed something new within two hours (`noteWaiting`, `OWN_WAIT_MS`). The lead works through the milestone's stages in order
 and stops after each, naming the commit it pushed (a run that ended while its own helpers still work isn't read yet),
 with a draft pull request so the repository's checks run (`projects/stages.ts`); the commit must hold the stage before's commit and
 mustn't be on the default branch yet (then the project pauses): a second T3 Code thread reviews that commit in a worktree of its own (`project.review_report`),
 the pass reads GitHub's check runs and commit statuses on it (including every check the default branch requires), or for the optimisation stage the named check's number before and after against
-the target (`project.stage_check`): red checks fail the stage immediately even while a required check hasn't reported yet, an open pull request for the commit with merge conflicts (`mergeableState === 'dirty'`) fails the stage immediately (`conflict`) so the builder merges the base branch and pushes instead of waiting for checks GitHub Actions cannot start, once review passed `activity` names running checks or missing required checks (with how many other checks passed) without resetting the stall clock, zero checks or statuses at all after 30 minutes fails back to the builder (naming whether an open pull request exists), and if a required check still hasn't reported after three hours while other checks ran the project pauses (`missing_check`, keeping commit and review) and auto-resumes as soon as the check arrives. Nothing there waits for the person: the roadmap was their approval.
+the target (`project.stage_check`), into one verdict each pass (`checkVerdict`, each check by its newest run): a red check run or status fails the stage at once even while others still run; a check run GitHub stopped (cancelled, timed out, never started, stale) runs once more first (`rerunFailedJobs`, asked once per commit and check, kept in `checkReruns`) and fails the stage (`stopped`, told as GitHub's side) only when it stops again, no new run shows within 30 minutes, or GitHub won't run it; an open pull request for the commit with merge conflicts (`mergeableState === 'dirty'`) fails the stage immediately (`conflict`) so the builder merges the base branch and pushes instead of waiting for checks GitHub Actions cannot start, once review passed `activity` names running checks or missing required checks (with how many other checks passed) without resetting the stall clock. Once at least one check started and every started one passed, the stage passes when every check the default branch requires reported, or 30 minutes after the hand-off: a required check that never started doesn't hold it, as the landing enforces what the default branch requires. Zero checks or statuses at all after 30 minutes fails back to the builder (naming whether an open pull request exists) unless the repository requires none. A failed check keeps the stage's passed review: the same commit handed on again goes straight to the checks. Nothing there waits for the person: the roadmap was their approval.
 `project.stage_advance` then keeps the commit as the stage's (with how many rounds it took and what the last was about)
 and either tells the same lead to go on (`project.lead_told`) or, when the next stage has a different configured
 builder (`sameBuilder`), ends the current lead so the next stage's builder launches from that passed commit. A stage
@@ -165,14 +166,15 @@ commit), a commit GitHub doesn't have to land, and a stall. Work with no news fo
 finished; the second stall stops the milestone (`stalled`). Lead and reviewer briefs also treat physical hardware or
 multi-day live done checks as automated scripts, simulated/VM tests and runbooks in the repo. Only the project's first
 lead posts a quiet kickoff line; the plan card's step label shows the stage and phase live (`stepsFromRecord`,
-`phaseOf`). Active lead/reviewer reads note recent T3 Code steps on the milestone (`project.lead_active`), cleared
+`phaseOf`; Being reviewed only while this round's review launch is sent or started, `<stage>ReviewSent`, else Starting
+the review). Active lead/reviewer reads note recent T3 Code steps on the milestone (`project.lead_active`), cleared
 whenever a stage commit, review or landing transition finishes, and what a lead says it built is kept for the word when
 its step lands (`leadSaid`).
 
 A lead's brief carries a picture link on the box's direct listener (`projects/upload.ts`,
 `/project-shots/<request id>/<key>`, the key Whombat's signature of the launch's request id). The lead sends a
 screenshot of each screen before and after it changes it and a design's mockups; Whombat keeps them (`project_shots`,
-`projects/shots.ts`), draws the numbered changes of a before and after in the picture worker, and keeps the lead's note
+`projects/shots.ts`, at most 12 screens a stage: one more is answered with a 409 telling the lead to go on), draws the numbered changes of a before and after in the picture worker, and keeps the lead's note
 per number. They wait unsent until the step's next word: a wake offers them to the agent's turn, whose update carries
 them, and the pass posts what no update carried once that turn ended, or a while after the step landed
 (`postLeftPictures`).
@@ -204,8 +206,9 @@ The agent keeps the project's decisions with their level and queues product choi
 It wakes the agent with a turn of its own (trigger `project`, `projects/wake.ts`) when a milestone landed (with the
 rounds it took, what the builder said and what is left by hand), a design stage passed before its step lands, a stage
 names a council, a hard try failed or a fresh builder took over (with the reason and detail), a landing didn't go
-through, a stall it couldn't start over, and every two hours while a step works (`PROGRESS_WAKE_MS`, with its phase
-and recent T3 Code activity); review and check rounds are quiet, and only a Go ahead the person owes holds those back.
+through, a stall it couldn't start over, and two hours after the last word in its thread while a step works (`PROGRESS_WAKE_MS`:
+the later of `progressAt`, set when Whombat said a step started or woke the agent, and the last message anyone but
+the person posted there; with its phase and recent T3 Code activity); review and check rounds are quiet, and only a Go ahead the person owes holds those back.
 The event's key on the milestone holds the turn it started, so the same event wakes once, and the turn reads the event
 in `DispatchContext.project.event` (with the step's pictures) so the assistant posts a brief plain-English update. A
 finished project wakes it once more for its closing message (`woke:finished`). In that turn `council_start` takes only a council the

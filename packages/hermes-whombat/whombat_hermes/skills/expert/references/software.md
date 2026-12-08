@@ -79,10 +79,12 @@ and feedback from the person’s websites.
   waiting for their yes on a card, or Off.
 - “Why didn’t the job start?” → T3 Code not connected at Manage, the computer asleep, or nothing on the person’s
   Software development choices can run now (then ask them which AI).
-- “Why did my project pause?” → `project_read`. Usual causes: a required check never reported after three hours (it
-  carries on by itself as soon as that check reports), too many failed tries, work stuck for hours twice, the T3 Code
-  sign-in ended, or the day’s limit was reached (it carries on by itself the next day). Say why in one sentence and
-  offer to carry on.
+- “Why did my project pause?” → `project_read`. Usual causes: too many failed tries, work stuck for hours twice, the
+  T3 Code sign-in ended, or the day’s limit was reached (it carries on by itself the next day). Say why in one sentence
+  and offer to carry on.
+- “Why is my project waiting?” → `project_read`: another project’s step works on the same repository (it takes its
+  turn after), the review is starting, checks still run (one GitHub cancelled or timed out runs once more by itself),
+  or tomorrow’s limit. A required check that never starts holds a step for half an hour at most: the landing checks it.
 - “A task on the card says not done” → the lead said so, or said nothing about it; offer to retry it.
 - “A repository is missing” → it isn’t theirs, is archived, or the list hasn’t refreshed: `repos.sync`.
 - “GitHub stopped working” → `github.status`: the sign-in ended; they sign in again in Settings → Connections →
