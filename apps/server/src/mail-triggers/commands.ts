@@ -225,6 +225,12 @@ export const recordMailReceived = defineCommand({
     externalId: z.string().min(1).max(200),
     messageId: z.string().max(500).nullable().optional(),
     threadId: z.string().min(1).max(200),
+    /** The email in the provider's web app, when the provider gave one (Outlook's). */
+    webUrl: z
+      .url({ protocol: /^https$/ })
+      .max(2048)
+      .nullable()
+      .optional(),
     fromHeader: z.string().max(500),
     fromAddress: z.string().max(320),
     subject: z.string().max(1000),
@@ -260,6 +266,7 @@ export const recordMailReceived = defineCommand({
         externalId: input.externalId,
         messageId,
         threadId: input.threadId,
+        webUrl: input.webUrl ?? null,
         fromHeader: input.fromHeader,
         fromAddress: input.fromAddress,
         subject: input.subject,

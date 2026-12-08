@@ -152,6 +152,7 @@ export async function mirroredMailItem(db: Db | Tx, rowId: string): Promise<Mirr
     mailbox: row.mailbox,
     externalId: row.externalId,
     threadId: row.threadId,
+    webUrl: row.webUrl,
     fromHeader: row.fromHeader,
     fromAddress: row.fromAddress,
     subject: row.subject,

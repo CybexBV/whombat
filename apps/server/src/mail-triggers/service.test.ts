@@ -431,6 +431,31 @@ describe('MailTriggerService.pollOnce', () => {
     expect(String(scope.text)).toContain('75 more');
   });
 
+  it('keeps the link the provider gave the email, for the run to hand on', async () => {
+    const committed: { name: string; input: Record<string, unknown> }[] = [];
+    const link = 'https://outlook.office365.com/owa/?ItemID=AAMkAD1&exvsurl=1&viewmodel=ReadMessageItem';
+    const services = gmailServices({
+      cursor: cursorRow({ kind: 'gmail', historyId: '550' }),
+      clock: () => new Date('2026-10-28T10:05:00.000Z'),
+      commit: (cmd, input) => {
+        committed.push({ name: cmd.name, input: cmd.schema.parse(input) as Record<string, unknown> });
+        return { status: 'ok', result: { created: true, rowId: 'mti_link' } };
+      },
+    });
+    vi.mocked(providerWorkspace).mockReturnValue({
+      mailChanges: vi.fn(async () => ({
+        cursor: { kind: 'gmail', historyId: '551' },
+        headers: [header('m_link')],
+      })),
+      mailRead: vi.fn(async () => [message('m_link', { webUrl: link })]),
+    } as unknown as ReturnType<typeof providerWorkspace>);
+    expect(await new MailTriggerService(services).syncConnection('con_gmail', makeMailbox('con_gmail'))).toBe(
+      1,
+    );
+    const received = committed.find((c) => c.name === recordMailReceived.name)?.input;
+    expect(received?.webUrl).toBe(link);
+  });
+
   it('routes commit validation failures through the 3-attempt bounded skip logic so one bad message never stalls a mailbox', async () => {
     const row = cursorRow({ kind: 'gmail', historyId: '600' });
     const discarded: unknown[] = [];
@@ -574,5 +599,38 @@ describe('MailTriggerService.pollOnce', () => {
       succeededAt: poll2Time.toISOString(),
     });
     await svc.stop();
+  });
+});
+
+describe('a mail run’s link to the email', () => {
+  const item = (over: Partial<Parameters<typeof mailItemScope>[0]>) =>
+    mailItemScope({
+      id: 'mti_1',
+      burrowId: 'bur_test',
+      connectionId: 'con_mail',
+      provider: 'google',
+      mailbox: 'you@example.com',
+      externalId: 'm_1',
+      threadId: '18c2f0a9b7e4d5c1',
+      fromHeader: 'billing@example.com',
+      fromAddress: 'billing@example.com',
+      subject: 'Invoice',
+      snippet: '',
+      body: 'Please pay.',
+      bodyTruncated: false,
+      attachments: [],
+      attachmentIds: [],
+      receivedAt: new Date('2026-10-28T10:05:00.000Z'),
+      ...over,
+    });
+
+  it('is the one the provider gave, else Gmail’s conversation in that account, else none', () => {
+    const outlook = 'https://outlook.office365.com/owa/?ItemID=AAMkAD1&exvsurl=1&viewmodel=ReadMessageItem';
+    expect(item({ provider: 'microsoft', webUrl: outlook }).url).toBe(outlook);
+    const gmail = String(item({}).url);
+    expect(gmail).toMatch(/^https:\/\/mail\.google\.com\//);
+    expect(gmail).toContain(encodeURIComponent('you@example.com'));
+    expect(gmail).toContain('18c2f0a9b7e4d5c1');
+    expect(item({ provider: 'imap' }).url).toBeUndefined();
   });
 });

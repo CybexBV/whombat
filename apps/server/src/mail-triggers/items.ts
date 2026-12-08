@@ -25,6 +25,8 @@ export interface MirroredMailItem {
   mailbox: string;
   externalId: string;
   threadId: string;
+  /** The email in the provider's web app, when the provider gave one (Outlook's). */
+  webUrl?: string | null;
   fromHeader: string;
   fromAddress: string;
   subject: string;
@@ -37,6 +39,20 @@ export interface MirroredMailItem {
   /** Whombat attachment ids handed over by the server for the run's thread prompt. */
   attachmentIds: readonly string[];
   receivedAt: Date;
+}
+
+/**
+ * A Gmail conversation in the web app, opened in that account (`authuser`, so a browser signed in to several Google
+ * accounts picks the right one).
+ */
+export function gmailConversationUrl(email: string, threadId: string): string {
+  return `https://mail.google.com/mail/?authuser=${encodeURIComponent(email)}#all/${encodeURIComponent(threadId)}`;
+}
+
+/** The email's link for its run: the provider's own, else Gmail's conversation; none for a mailbox without one (IMAP). */
+function mailItemUrl(item: MirroredMailItem): string | undefined {
+  if (item.webUrl) return item.webUrl;
+  return item.provider === 'google' ? gmailConversationUrl(item.mailbox, item.threadId) : undefined;
 }
 
 /** One thread per email in the automation's room. */
@@ -110,6 +126,7 @@ export function mailItemScope(item: MirroredMailItem): JsonObject {
   const fromRaw = item.fromHeader || item.fromAddress || '(unknown sender)';
   const omitted = Math.max(0, Math.trunc(item.omittedAttachmentCount ?? 0));
   const missing = missingAttachmentsSummary(item.attachments, omitted);
+  const url = mailItemUrl(item);
   return {
     kind: 'mail',
     connectionId: item.connectionId,
@@ -117,6 +134,7 @@ export function mailItemScope(item: MirroredMailItem): JsonObject {
     mailbox: item.mailbox,
     messageId: item.externalId,
     threadId: item.threadId,
+    ...(url ? { url } : {}),
     receivedAt,
     hasAttachments: item.attachments.length > 0 || omitted > 0,
     attachmentCount: item.attachments.length + omitted,
