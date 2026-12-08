@@ -3,7 +3,6 @@
 package protocol
 
 import (
-	"encoding/json"
 	"fmt"
 
 	"github.com/CybexBV/whombat/contracts/go/internal/schemas"
@@ -1204,13 +1203,11 @@ func ParseRelayUpstreamMessage(data []byte) (RelayUpstreamMessage, error) {
 	if err := schemas.Validate("RelayUpstreamMessage", data); err != nil {
 		return nil, err
 	}
-	var head struct {
-		T string `json:"t"`
+	tag, err := schemas.Discriminator(data, "t")
+	if err != nil {
+		return nil, fmt.Errorf("RelayUpstreamMessage: %w", err)
 	}
-	if err := json.Unmarshal(data, &head); err != nil {
-		return nil, err
-	}
-	switch head.T {
+	switch tag {
 	case "hello":
 		return ParseRelayHello(data)
 	case "refuse":
@@ -1218,7 +1215,7 @@ func ParseRelayUpstreamMessage(data []byte) (RelayUpstreamMessage, error) {
 	case "renew":
 		return ParseRelayRenew(data)
 	}
-	return nil, fmt.Errorf("RelayUpstreamMessage: unknown t %q", head.T)
+	return nil, fmt.Errorf("RelayUpstreamMessage: unknown t %q", tag)
 }
 
 var _ = register("RelayUpstreamMessage", func(data []byte) (any, error) { return ParseRelayUpstreamMessage(data) })
@@ -1228,13 +1225,11 @@ func ParseRelayDownstreamMessage(data []byte) (RelayDownstreamMessage, error) {
 	if err := schemas.Validate("RelayDownstreamMessage", data); err != nil {
 		return nil, err
 	}
-	var head struct {
-		T string `json:"t"`
+	tag, err := schemas.Discriminator(data, "t")
+	if err != nil {
+		return nil, fmt.Errorf("RelayDownstreamMessage: %w", err)
 	}
-	if err := json.Unmarshal(data, &head); err != nil {
-		return nil, err
-	}
-	switch head.T {
+	switch tag {
 	case "welcome":
 		return ParseRelayWelcome(data)
 	case "incoming":
@@ -1248,7 +1243,7 @@ func ParseRelayDownstreamMessage(data []byte) (RelayDownstreamMessage, error) {
 	case "renew_refused":
 		return ParseRelayRenewRefused(data)
 	}
-	return nil, fmt.Errorf("RelayDownstreamMessage: unknown t %q", head.T)
+	return nil, fmt.Errorf("RelayDownstreamMessage: unknown t %q", tag)
 }
 
 var _ = register("RelayDownstreamMessage", func(data []byte) (any, error) { return ParseRelayDownstreamMessage(data) })
@@ -1286,17 +1281,15 @@ func ParseDirectUpstreamMessage(data []byte) (DirectUpstreamMessage, error) {
 	if err := schemas.Validate("DirectUpstreamMessage", data); err != nil {
 		return nil, err
 	}
-	var head struct {
-		T string `json:"t"`
+	tag, err := schemas.Discriminator(data, "t")
+	if err != nil {
+		return nil, fmt.Errorf("DirectUpstreamMessage: %w", err)
 	}
-	if err := json.Unmarshal(data, &head); err != nil {
-		return nil, err
-	}
-	switch head.T {
+	switch tag {
 	case "hello":
 		return ParseDirectHello(data)
 	}
-	return nil, fmt.Errorf("DirectUpstreamMessage: unknown t %q", head.T)
+	return nil, fmt.Errorf("DirectUpstreamMessage: unknown t %q", tag)
 }
 
 var _ = register("DirectUpstreamMessage", func(data []byte) (any, error) { return ParseDirectUpstreamMessage(data) })
@@ -1306,17 +1299,15 @@ func ParseDirectDownstreamMessage(data []byte) (DirectDownstreamMessage, error) 
 	if err := schemas.Validate("DirectDownstreamMessage", data); err != nil {
 		return nil, err
 	}
-	var head struct {
-		T string `json:"t"`
+	tag, err := schemas.Discriminator(data, "t")
+	if err != nil {
+		return nil, fmt.Errorf("DirectDownstreamMessage: %w", err)
 	}
-	if err := json.Unmarshal(data, &head); err != nil {
-		return nil, err
-	}
-	switch head.T {
+	switch tag {
 	case "welcome":
 		return ParseDirectWelcome(data)
 	}
-	return nil, fmt.Errorf("DirectDownstreamMessage: unknown t %q", head.T)
+	return nil, fmt.Errorf("DirectDownstreamMessage: unknown t %q", tag)
 }
 
 var _ = register("DirectDownstreamMessage", func(data []byte) (any, error) { return ParseDirectDownstreamMessage(data) })

@@ -82,9 +82,11 @@ packages/core/src/
   staging/production, "Merge" → "Merge into main", "Write code" → branch keys), `implies` for bundles
   ("Run tests and CI" → "Run tests" + "Run CI"). `KEY_IDS` order is the display order.
 - **decide()**: people-only keys (`agentMaxTier: 'never'`: Merge into main, Approve requests, Hire agents,
-  Invite people, Change burrow settings) deny agents outright. Otherwise walk the key's umbrella chain; the
-  first level with an in-scope grant decides (explicit beats bundle-derived; strictest wins within a level);
-  no grant → deny `no_key`. `can` is clamped to `ask` for deploy keys (`always_asks`).
+  Invite people, Change burrow settings) deny agents outright. Otherwise walk the key's umbrella chain. At
+  each level, first any explicit grant on that key replaces every bundle-derived grant for it, whatever its
+  scope; then scope is checked, fail-closed: when none of the remaining grants covers the request the level
+  is passed over (the bundle's grant doesn't take over) and the walk moves up. The first level with an
+  in-scope grant decides, strictest winning within it; no grant → deny `no_key`. `can` is clamped to `ask` for deploy keys (`always_asks`).
 - **Scopes fail closed**: a grant restricted to channels/branches/repos/environments only matches requests
   that name a value inside it. "Read and write feat/* branches" carries an inherent `feat/*` scope;
   `branchWriteKey()` picks main → Merge into main, `feat/*` → feature key, anything else → shared branches.

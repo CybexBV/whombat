@@ -6,9 +6,13 @@
  * 1. People-only keys (`agentMaxTier: 'never'`, e.g. Push to main, Approve requests) are denied outright. Merge into
  *    main and the deploy keys are ordinary keys since 0.34 (CT-211): `can` merges or deploys, `ask` asks a person.
  * 2. Grants are normalised: other wordings (`sameAs`) map to their canonical key, bundles (`implies`) expand.
- * 3. Walk from the required key up its umbrella chain (Deploy to staging → Deploy). The first level with an
- *    in-scope grant decides; explicit grants beat bundle-derived ones at the same level, and when several
- *    grants apply at one level the most restrictive wins.
+ * 3. Walk from the required key up its umbrella chain (Deploy to staging → Deploy). At each level, in this order:
+ *    a. When the agent holds any explicit (direct) grant on that level's key, those direct grants replace every
+ *       bundle-derived grant for it, whatever their scopes: a bundle never widens what a direct grant says.
+ *    b. Only then is scope checked. When none of the remaining grants covers the request, the level is passed
+ *       over (fail-closed: an out-of-scope direct grant does not fall back to the bundle's grant) and the walk
+ *       moves up the chain.
+ *    c. Otherwise this level decides, and when several in-scope grants apply the most restrictive wins.
  * 4. No grant anywhere → deny ("not one of Banjo’s keys"). `cannot` → deny. `ask` → ask.
  *    `can` is clamped to the key's `agentMaxTier` (sending mail, calendar invites, sharing and trashing files ask).
  *
@@ -84,25 +88,43 @@ function strictest(tiers: readonly Tier[]): Tier {
   return result;
 }
 
-/** Converts a glob (`feat/*`, `release/**`) to a matcher. `*` stays within a path segment. */
+/**
+ * Tests a glob (`feat/*`, `release/**`) against a value. `*` stays within a path segment, `**` crosses
+ * segments and `?` is one character other than `/`; everything else is literal.
+ *
+ * Matched by dynamic programming over the value (pattern length × value length steps) rather than a
+ * regular expression, so a pattern with many wildcards can't make matching take exponential time.
+ */
 export function globMatch(pattern: string, value: string): boolean {
-  let re = '';
+  const n = value.length;
+  // reach[j]: the pattern read so far matches the first j characters of the value.
+  let reach = new Uint8Array(n + 1);
+  reach[0] = 1;
   for (let i = 0; i < pattern.length; i++) {
     const c = pattern[i] as string;
-    if (c === '*') {
-      if (pattern[i + 1] === '*') {
-        re += '.*';
-        i++;
-      } else {
-        re += '[^/]*';
+    const next = new Uint8Array(n + 1);
+    if (c === '*' && pattern[i + 1] === '*') {
+      i++;
+      for (let j = 0; j <= n; j++) {
+        // Like the regular expression `.*` this replaces, `**` does not cross a line break.
+        next[j] = reach[j] || (j > 0 && next[j - 1] && !isLineBreak(value[j - 1] as string)) ? 1 : 0;
+      }
+    } else if (c === '*') {
+      for (let j = 0; j <= n; j++) {
+        next[j] = reach[j] || (j > 0 && next[j - 1] && value[j - 1] !== '/') ? 1 : 0;
       }
     } else if (c === '?') {
-      re += '[^/]';
+      for (let j = 0; j < n; j++) next[j + 1] = reach[j] && value[j] !== '/' ? 1 : 0;
     } else {
-      re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+      for (let j = 0; j < n; j++) next[j + 1] = reach[j] && value[j] === c ? 1 : 0;
     }
+    reach = next;
   }
-  return new RegExp(`^${re}$`).test(value);
+  return reach[n] === 1;
+}
+
+function isLineBreak(c: string): boolean {
+  return c === '\n' || c === '\r' || c === '\u2028' || c === '\u2029';
 }
 
 function dimensionMatches(allowed: readonly string[] | undefined, value: string | undefined, glob: boolean) {

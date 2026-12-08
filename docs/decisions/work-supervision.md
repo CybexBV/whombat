@@ -70,7 +70,8 @@ approval redaction (`approvalForViewer`, `whatHappensOutside`) bind everything b
 - **WS-07 Editing after work started never loses work.** Steps have stable ids; title, owner, due and order edit
   freely. Removing a step is allowed only while it is `queued`, unlinked and was never started; anything else is
   cancelled instead (the API answers 409 `step_started`). The canvas plan block follows the same rule: a started
-  step removed in the canvas is kept (the block is re-synced), a new line in the block is a new queued step.
+  step removed in the canvas is kept (the block is re-synced), a new line in the block is a new queued step, or
+  done when checked (any other state it shows is not taken: it has no run or approval).
 - **WS-08 Plan canvases.** `plans.createCanvas` / `canvas_create {planId}` create a canvas bound to the plan
   (`canvas.write`, as `create_canvas`), with the plan block, and set `plans.canvas_id` / `canvases.plan_id`. One
   canvas per plan.

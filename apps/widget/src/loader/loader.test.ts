@@ -68,6 +68,12 @@ function lastPayloadType(spy: ReturnType<typeof vi.fn>): string | undefined {
   return data?.payload.type;
 }
 
+/** Mutation records arrive in a microtask; the launcher is checked on the next animation frame. */
+async function nextFrame(): Promise<void> {
+  await Promise.resolve();
+  vi.advanceTimersToNextFrame();
+}
+
 beforeEach(() => {
   sessionStorage.clear();
   vi.useFakeTimers();
@@ -171,17 +177,17 @@ describe('the global', () => {
     const floating = h.shadow()?.querySelector<HTMLButtonElement>('.launcher');
     expect(floating?.hidden).toBe(false);
     menu.hidden = false;
-    await Promise.resolve();
+    await nextFrame();
     expect(floating?.hidden).toBe(true);
     button.disabled = true;
-    await Promise.resolve();
+    await nextFrame();
     expect(floating?.hidden).toBe(false);
     button.disabled = false;
     menu.style.display = 'none';
-    await Promise.resolve();
+    await nextFrame();
     expect(floating?.hidden).toBe(false);
     menu.style.display = '';
-    await Promise.resolve();
+    await nextFrame();
     expect(floating?.hidden).toBe(true);
   });
 
@@ -197,21 +203,56 @@ describe('the global', () => {
     button.textContent = 'Feedback';
     document.body.append(button);
     button.setAttribute('data-whombat-feedback', '');
-    await Promise.resolve();
+    await nextFrame();
     expect(floating?.hidden).toBe(true);
     button.removeAttribute('data-whombat-feedback');
-    await Promise.resolve();
+    await nextFrame();
     expect(floating?.hidden).toBe(false);
     button.setAttribute('data-whombat-feedback', '');
-    await Promise.resolve();
+    await nextFrame();
     expect(floating?.hidden).toBe(true);
     button.remove();
-    await Promise.resolve();
+    await nextFrame();
     expect(floating?.hidden).toBe(false);
     h.api.destroy();
     document.body.append(button);
-    await Promise.resolve();
+    await nextFrame();
     expect(h.host()).toBeNull();
+  });
+
+  it('checks the launcher at most once a frame, however often the page mutates, and not after destroy', async () => {
+    const button = document.createElement('button');
+    button.setAttribute('data-whombat-feedback', '');
+    document.body.append(button);
+    const h = load();
+    const floating = h.shadow()?.querySelector<HTMLButtonElement>('.launcher');
+    const styles = vi.spyOn(window, 'getComputedStyle');
+    for (let i = 0; i < 20; i++) button.className = `pulse-${i}`;
+    await Promise.resolve();
+    expect(styles).not.toHaveBeenCalled();
+    vi.advanceTimersToNextFrame();
+    const once = styles.mock.calls.length;
+    expect(once).toBeGreaterThan(0);
+    expect(floating?.hidden).toBe(true);
+    // A burst after that frame schedules one more check, which destroy cancels.
+    button.className = 'idle';
+    await Promise.resolve();
+    h.api.destroy();
+    vi.advanceTimersToNextFrame();
+    expect(styles.mock.calls.length).toBe(once);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a page without triggers never reads computed styles for the launcher', async () => {
+    const h = load();
+    const styles = vi.spyOn(window, 'getComputedStyle');
+    const box = document.createElement('div');
+    document.body.append(box);
+    box.className = 'a';
+    box.style.color = 'red';
+    await nextFrame();
+    expect(styles).not.toHaveBeenCalled();
+    expect(h.shadow()?.querySelector<HTMLButtonElement>('.launcher')?.hidden).toBe(false);
   });
 
   it('reuses a site’s feedback button instead of adding a visible floating launcher', () => {

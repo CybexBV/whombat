@@ -75,6 +75,127 @@ describe('PageSetReader', () => {
     const reader = new PageSetReader(async () => text('nothing to see'), 14);
     await expect(reader.entries()).rejects.toThrow('isn’t a set of pages');
   });
+
+  it('does not drift cache byte accounting when a pending entry is evicted before resolving', async () => {
+    const aBytes = new Uint8Array(60).fill(1);
+    const bBytes = new Uint8Array(90).fill(2);
+    const cBytes = new Uint8Array(40).fill(3);
+    const dBytes = new Uint8Array(40).fill(4);
+    const parts = zipStored([
+      { path: 'a.bin', bytes: aBytes },
+      { path: 'b.bin', bytes: bBytes },
+      { path: 'c.bin', bytes: cBytes },
+      { path: 'd.bin', bytes: dBytes },
+      { path: PAGES_MANIFEST, bytes: text(JSON.stringify(manifest)) },
+    ]);
+    const zip = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of parts) {
+      zip.set(p, at);
+      at += p.length;
+    }
+
+    let releaseA!: () => void;
+    let aBlocked = false;
+    let readCount = 0;
+    const reader = new PageSetReader(
+      async (range) => {
+        readCount += 1;
+        // Delay only the first data read (a.bin); directory tail read happens first.
+        if (readCount === 2 && !aBlocked) {
+          aBlocked = true;
+          await new Promise<void>((r) => {
+            releaseA = r;
+          });
+        }
+        return zip.slice(range.start, range.end);
+      },
+      zip.length,
+      { maxCacheBytes: 100 },
+    );
+
+    await reader.entries();
+    const pendingA = reader.file('a.bin');
+    // Wait until a.bin has entered the range reader.
+    await new Promise((r) => setTimeout(r, 0));
+    // b.bin (90 bytes) + c.bin (40 bytes) = 130 > 100, evicting pending a.bin (and b.bin) while a.bin is still in flight.
+    expect(await reader.file('b.bin')).toEqual(bBytes);
+    expect(await reader.file('c.bin')).toEqual(cBytes);
+
+    // Now a.bin finishes after being evicted: its 60 bytes must not be added to #cached.
+    releaseA();
+    expect(await pendingA).toEqual(aBytes);
+
+    // c.bin (40) + d.bin (40) = 80 <= 100: if a.bin had drifted #cached to 100, adding d.bin would evict c.bin!
+    expect(await reader.file('d.bin')).toEqual(dBytes);
+    const readsBeforeHit = readCount;
+    expect(await reader.file('c.bin')).toEqual(cBytes);
+    expect(readCount).toBe(readsBeforeHit);
+  });
+
+  it('decouples caller abort signals so aborting one caller does not kill a shared in-flight read', async () => {
+    const parts = zipStored([...files, { path: PAGES_MANIFEST, bytes: text(JSON.stringify(manifest)) }]);
+    const zip = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of parts) {
+      zip.set(p, at);
+      at += p.length;
+    }
+    let release!: () => void;
+    let calls = 0;
+    const reader = new PageSetReader(async (range) => {
+      calls += 1;
+      if (calls === 2) {
+        await new Promise<void>((r) => {
+          release = r;
+        });
+      }
+      return zip.slice(range.start, range.end);
+    }, zip.length);
+
+    await reader.entries();
+    const ctrlA = new AbortController();
+    const ctrlB = new AbortController();
+    const callerA = reader.file('about.html', ctrlA.signal);
+    const callerB = reader.file('about.html', ctrlB.signal);
+    ctrlA.abort(new Error('caller A left'));
+    await expect(callerA).rejects.toThrow('caller A left');
+
+    release();
+    expect(await callerB).toEqual(files[1]?.bytes);
+    expect(calls).toBe(2);
+  });
+
+  it('never exceeds maxConcurrency in #ranged even under a burst of queued reads', async () => {
+    const items = Array.from({ length: 8 }, (_, i) => ({
+      path: `f${i}.txt`,
+      bytes: text(`file-${i}`),
+    }));
+    const parts = zipStored([...items, { path: PAGES_MANIFEST, bytes: text(JSON.stringify(manifest)) }]);
+    const zip = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of parts) {
+      zip.set(p, at);
+      at += p.length;
+    }
+    let active = 0;
+    let peak = 0;
+    const reader = new PageSetReader(
+      async (range) => {
+        active += 1;
+        peak = Math.max(peak, active);
+        await new Promise((r) => setTimeout(r, 5));
+        active -= 1;
+        return zip.slice(range.start, range.end);
+      },
+      zip.length,
+      { maxConcurrency: 2 },
+    );
+
+    await reader.entries();
+    await Promise.all(items.map((item) => reader.file(item.path)));
+    expect(peak).toBeLessThanOrEqual(2);
+  });
 });
 
 describe('pageTarget', () => {

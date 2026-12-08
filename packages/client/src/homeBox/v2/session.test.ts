@@ -28,6 +28,7 @@ import { cpaceResponderRespond } from '@whombat/protocol/claim';
 import { HOME_V2_MINOR } from '@whombat/protocol/session';
 import { acceptResponder, generateIdentity, type Identity } from '@whombat/secure-channel';
 import { describe, expect, it } from 'vitest';
+import { createHomeConnection } from '../../homeBoxApp/connection';
 import type {
   ApplianceSession,
   ConnectionState,
@@ -575,5 +576,119 @@ describe('Home API 2 client (sealed pipe, app session, failover, pool mapping)',
       ok: true,
       done: { link: { way: 'hw_maraofficewhomba', key: KEYS.maraWhombat, jobs: [] } },
     });
+  });
+
+  it('rejects openWhombatTunnelPipe immediately when the tunnel closes before becoming ready', async () => {
+    const tunnelId = 'tun_early_close';
+    const subRef: { handlers: SubscriptionHandlers | null } = { handlers: null };
+    const fakeSession = {
+      state: (): ConnectionState => ({ status: 'open', info: {} as never }),
+      onState: () => () => {},
+      async invoke(op: string, rawInput: unknown) {
+        expect(op).toBe('homeBox.call');
+        const input = rawInput as { call: string };
+        if (input.call === 'tunnel.open') {
+          return {
+            status: 200,
+            body: { ok: true, api: HOME_API, output: { tunnel: tunnelId, ttlSeconds: 300 } },
+          };
+        }
+        if (input.call === 'tunnel.close') {
+          return {
+            status: 200,
+            body: { ok: true, api: HOME_API, output: { closed: true } },
+          };
+        }
+        throw new Error(`unexpected call ${input.call}`);
+      },
+      subscribe(_topics: readonly string[], handlers: SubscriptionHandlers) {
+        subRef.handlers = handlers;
+        queueMicrotask(() =>
+          handlers.onSnapshotRequired?.({ topics: [homeTunnelTopic(tunnelId)], reason: 'overflow' }),
+        );
+        return { setTopics: () => {}, close: () => {} };
+      },
+    } as unknown as ApplianceSession;
+
+    const result = await Promise.race([
+      openWhombatTunnelPipe({
+        session: fakeSession,
+        to: { to: 'home_box', box: HOME_BOX.key },
+        timeoutMs: 30_000,
+      }).then(
+        () => 'opened' as const,
+        (err: unknown) => err,
+      ),
+      new Promise<'timed_out'>((r) => setTimeout(() => r('timed_out'), 500)),
+    ]);
+
+    expect(result).not.toBe('timed_out');
+    expect(result).toBeInstanceOf(Error);
+  });
+
+  it('does not let a superseded open attempt overwrite the winning attempt reach in createHomeConnection', async () => {
+    const boxId = await generateIdentity();
+    const appId = await generateIdentity();
+    const reachA = { route: 'whombat' as const, device: 'wb_old' };
+    const reachB = { route: 'whombat' as const, device: 'wb_new' };
+
+    let resolveOldRoute!: (pipe: HomeSealedPipe) => void;
+    let attemptNum = 0;
+
+    const conn = createHomeConnection({
+      box: boxId.peerId as PeerIdString,
+      identity: async () => appId,
+      appKind: 'browser',
+      appVersion: '3.270.0',
+      reach: () => (attemptNum === 0 ? [reachA] : [reachB]),
+      openRoute: async (_box, way) => {
+        if (way === reachA) {
+          return new Promise<HomeSealedPipe>((resolve) => {
+            resolveOldRoute = resolve;
+          });
+        }
+        const [clientPipe, boxPipe] = memoryPipePair();
+        startInMemoryHomeBox({
+          boxIdentity: boxId,
+          pipe: boxPipe,
+          allowAppPeerId: appId.peerId as PeerIdString,
+        });
+        // While attempt #2 is running, let superseded attempt #1's openRoute resolve with reachA.
+        const [staleClient, staleBox] = memoryPipePair();
+        startInMemoryHomeBox({
+          boxIdentity: boxId,
+          pipe: staleBox,
+          allowAppPeerId: appId.peerId as PeerIdString,
+        });
+        resolveOldRoute(staleClient);
+        return clientPipe;
+      },
+    });
+
+    try {
+      // Wait for attempt #1 to enter openRoute(reachA).
+      await new Promise<void>((resolve) => {
+        const tick = () => (typeof resolveOldRoute === 'function' ? resolve() : setTimeout(tick, 2));
+        tick();
+      });
+
+      // Trigger attempt #2 using reachB.
+      attemptNum = 1;
+      conn.retry();
+
+      await new Promise<void>((resolve, reject) => {
+        const deadline = Date.now() + 3000;
+        const tick = () => {
+          if (conn.state().phase === 'open') return resolve();
+          if (Date.now() > deadline) return reject(new Error('timed out waiting for open'));
+          setTimeout(tick, 5);
+        };
+        tick();
+      });
+
+      expect(conn.state()).toMatchObject({ phase: 'open', reach: reachB });
+    } finally {
+      conn.close();
+    }
   });
 });

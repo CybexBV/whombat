@@ -24,10 +24,20 @@ import {
   LastSet,
   liveForMinor,
   Reading,
+  RULE_SETS_MAX,
+  RULE_STEPS_MAX,
+  RULES_MAX,
+  RUN_SENT_MAX,
   RuleBody,
+  RuleDraft,
   RuleDraftInput,
+  RuleRow,
+  RuleRun,
   RunReading,
   readCall,
+  SCENE_SETS_MAX,
+  SceneDeleteOutput,
+  SceneRow,
   SetBy,
   screenMayApplyScene,
   UNITS,
@@ -239,6 +249,33 @@ describe('an asker at 2.0 is unaffected', () => {
     expect(UNITS).not.toContain('°');
     for (const name of HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].since < HOME_RULES_MINOR))
       expect(JSON.stringify(CALL_EXAMPLES[name].output), name).not.toContain('"kind":"sun"');
+  });
+
+  it('sizes its answers from what it takes in, so whatever was saved can be listed', () => {
+    expect(RUN_SENT_MAX).toBe(RULE_STEPS_MAX * SCENE_SETS_MAX);
+    expect(RULE_SETS_MAX).toBe(2 * RUN_SENT_MAX);
+    const { rules, scenes, 'rules.runs': runs, 'rules.draft': draft } = CALL_EXAMPLES;
+    const run = runs.output.runs[0];
+    const sent = run?.sent[0];
+    const row = rules.output.rules[0];
+    const scene = scenes.output.scenes[0];
+    const values = (n: number) => Array.from({ length: n }, (_, i) => `device-${i}.on`);
+    // Distinct rule ids: each number written in binary with a and b for its digits.
+    const ids = (n: number) =>
+      Array.from(
+        { length: n },
+        (_, i) => `hr_${i.toString(2).padStart(16, '0').replaceAll('0', 'a').replaceAll('1', 'b')}`,
+      );
+    expect(RuleRun.safeParse({ ...run, sent: Array(RUN_SENT_MAX).fill(sent) }).success).toBe(true);
+    expect(RuleRun.safeParse({ ...run, sent: Array(RUN_SENT_MAX + 1).fill(sent) }).success).toBe(false);
+    expect(RuleRow.safeParse({ ...row, sets: values(RULE_SETS_MAX) }).success).toBe(true);
+    expect(RuleRow.safeParse({ ...row, sets: values(RULE_SETS_MAX + 1) }).success).toBe(false);
+    expect(RuleDraft.safeParse({ ...draft.output, sets: values(RULE_SETS_MAX) }).success).toBe(true);
+    expect(RuleDraft.safeParse({ ...draft.output, sets: values(RULE_SETS_MAX + 1) }).success).toBe(false);
+    expect(SceneRow.safeParse({ ...scene, usedBy: ids(RULES_MAX) }).success).toBe(true);
+    expect(SceneRow.safeParse({ ...scene, usedBy: ids(RULES_MAX + 1) }).success).toBe(false);
+    expect(SceneDeleteOutput.safeParse({ deleted: true, usedBy: ids(RULES_MAX) }).success).toBe(true);
+    expect(SceneDeleteOutput.safeParse({ deleted: true, usedBy: ids(RULES_MAX + 1) }).success).toBe(false);
   });
 
   it('names the examples’ ids as the Home box makes them', () => {

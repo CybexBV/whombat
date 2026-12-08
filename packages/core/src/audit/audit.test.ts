@@ -111,6 +111,13 @@ describe('canonical JSON (RFC 8785)', () => {
     expect(() => canonicalJson(undefined)).toThrow(CanonicalJsonError);
     expect(() => canonicalJson({ f: () => 1 })).toThrow(/at \.f/);
   });
+
+  it('rejects holes in sparse arrays instead of skipping them', () => {
+    // biome-ignore lint/suspicious/noSparseArray: the hole is what this test is about
+    expect(() => canonicalJson([1, , 2])).toThrow(/undefined in array at \[1\]/);
+    expect(() => canonicalJson(new Array(1))).toThrow(/at \[0\]/);
+    expect(() => canonicalJson({ a: new Array(2) })).toThrow(/at \.a\[0\]/);
+  });
 });
 
 describe('hashing and Ed25519', () => {

@@ -1,7 +1,8 @@
 /** The frame document's script (`assets/frame.<hash>.js`, docs/decisions/feedback.md FB-03). */
 import { widgetTranslator } from '../i18n/catalog';
-import { applyFrameLanguage, applyTheme, FrameApp } from './app';
+import { FrameApp } from './app';
 import { connectBridge, frameLanguage, frameParams } from './bridge';
+import { applyFrameLanguage, applyTheme } from './dom';
 import { ancestorOriginsOf, controlOrigin } from './drop';
 
 const root = document.getElementById('wb-root') ?? document.body;

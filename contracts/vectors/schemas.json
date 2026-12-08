@@ -52285,6 +52285,54 @@
           "kind": "homebox"
         }
       }
+    },
+    {
+      "schema": "RelayDownstreamMessage",
+      "name": "ready with a cased T after t",
+      "valid": true,
+      "value": {
+        "t": "ready",
+        "T": "incoming"
+      },
+      "output": {
+        "t": "ready"
+      }
+    },
+    {
+      "schema": "RelayDownstreamMessage",
+      "name": "ready with a cased T before t",
+      "valid": true,
+      "value": {
+        "T": "renewed",
+        "t": "ready"
+      },
+      "output": {
+        "t": "ready"
+      }
+    },
+    {
+      "schema": "RelayDownstreamMessage",
+      "name": "incoming with a cased T",
+      "valid": true,
+      "value": {
+        "t": "incoming",
+        "session": "ses_12345678",
+        "class": "bulk",
+        "T": "ready"
+      },
+      "output": {
+        "t": "incoming",
+        "session": "ses_12345678",
+        "class": "bulk"
+      }
+    },
+    {
+      "schema": "RelayDownstreamMessage",
+      "name": "only a cased T",
+      "valid": false,
+      "value": {
+        "T": "ready"
+      }
     }
   ]
 }

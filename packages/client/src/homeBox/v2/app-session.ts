@@ -311,6 +311,8 @@ export async function openHomeAppSessionOverPipe(
         }, callTimeoutMs);
         pendingCalls.set(id, { resolve, reject, timer });
       });
+      // Prevent unhandled rejection if closeAll rejects resultPromise while sendFrame is awaiting and throws.
+      resultPromise.catch(() => {});
 
       try {
         await sendFrame({ t: 'call', id, call, input: input ?? {} });

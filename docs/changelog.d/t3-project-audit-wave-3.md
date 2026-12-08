@@ -1,0 +1,4 @@
+- Radarr and Sonarr connections now show their official logos derived directly from the projects’ own files.
+- Live sessions, Home box connections, pinned messages and Finance updates stay responsive and recover faster after drops, switches and long stretches open on a wall screen.
+- The website feedback widget keeps the exact message you sent even if you keep typing, and stops checking page styles more than once a frame.
+- Own-address certificates now verify the box’s real hostname and start date, and Markdown inline code containing backticks keeps its formatting.

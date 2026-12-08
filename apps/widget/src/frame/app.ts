@@ -22,7 +22,7 @@ import type { HostMessage, ReportType, WidgetContext } from '../shared/protocol'
 import { supportedVisitorLanguage } from '../shared/visitor-language';
 import type { FrameBridge, FrameParams } from './bridge';
 import { formatBytes, type PublicConfig, parseConfig } from './config';
-import { focusables, h, ICONS, icon, translatedParts } from './dom';
+import { applyFrameLanguage, focusables, h, ICONS, icon, translatedParts } from './dom';
 import {
   buildSubmission,
   type DraftFile,
@@ -141,6 +141,10 @@ export class FrameApp {
   /** When the last code was asked for (ms). */
   private codeSentAt = 0;
   private reportsSeq = 0;
+  /** Counts sends and new drafts, so an answer about a draft no longer on screen stays off it. */
+  private submissionSeq = 0;
+  /** Counts sign-in views drawn, so an answer for a view the visitor left (another address, maybe) is dropped. */
+  private signinSeq = 0;
   private readonly opts: FrameAppOptions;
   private readonly words: WidgetTranslator;
   private dialog!: HTMLElement;
@@ -1040,8 +1044,10 @@ export class FrameApp {
     }
     this.showErrors({});
     this.showAlert(null);
-    const values = this.values;
+    // What was sent, as it was at Send: the form stays editable meanwhile, and its later edits aren't this report.
+    const values: DraftValues = { ...this.values, files: [...this.values.files] };
     const context = this.context;
+    const seq = ++this.submissionSeq;
     const pending = this.submitter.submit(
       this.dropMode
         ? (submissionId) => this.sealDraft(submissionId, values, context, config, signedInEmail)
@@ -1067,7 +1073,7 @@ export class FrameApp {
     this.setBusy(true);
     const outcome = await pending;
     this.setBusy(false);
-    if (outcome) this.handleOutcome(outcome, config);
+    if (outcome) this.handleOutcome(outcome, config, values, seq);
     return outcome;
   }
 
@@ -1128,14 +1134,20 @@ export class FrameApp {
     void this.submit();
   };
 
-  private handleOutcome(outcome: Outcome, config: PublicConfig): void {
+  private handleOutcome(outcome: Outcome, config: PublicConfig, sent: DraftValues, seq: number): void {
+    // The visitor may have gone to sign-in or “Your reports” while it was sending: keep this answer off that view.
+    const current = seq === this.submissionSeq && this.view === 'form';
+    if (outcome.kind === 'received') {
+      // It arrived either way: remember it, and “New report” starts a fresh draft after it.
+      this.remember(outcome.receipt, sent);
+      this.receipt = outcome.receipt;
+      this.opts.bridge.post({ type: 'submitted', payload: { reference: outcome.receipt.reference } });
+      if (current) this.showReceipt(outcome.receipt);
+      return;
+    }
+    // Not sent: the draft is kept as it is, to send again from the form.
+    if (!current) return;
     switch (outcome.kind) {
-      case 'received':
-        this.remember(outcome.receipt);
-        this.receipt = outcome.receipt;
-        this.opts.bridge.post({ type: 'submitted', payload: { reference: outcome.receipt.reference } });
-        this.showReceipt(outcome.receipt);
-        return;
       case 'invalid': {
         const errors = this.serverFieldErrors(outcome.fields);
         this.showErrors(errors);
@@ -1297,18 +1309,18 @@ export class FrameApp {
   // Reporter sign-in (CT-162)
 
   /** Keeps a report sent while signed in, with its summary, for “Your reports” (control keeps no text). */
-  private remember(receipt: Receipt): void {
+  private remember(receipt: Receipt, values: DraftValues): void {
     const session = this.reportersOn ? this.session : null;
     if (!session) return;
     const sent = session.sent.filter((s) => s.reference !== receipt.reference);
     sent.unshift({
       reference: receipt.reference,
-      type: this.values.type,
-      summary: reporterSummaryOf(this.values.description),
+      type: values.type,
+      summary: reporterSummaryOf(values.description),
       at: receipt.receivedAt,
     });
     session.sent = sent.slice(0, SENT_MAX);
-    if (this.config?.contactFields.name === 'optional') session.name = this.values.name.trim();
+    if (this.config?.contactFields.name === 'optional') session.name = values.name.trim();
     this.persist();
   }
 
@@ -1392,6 +1404,7 @@ export class FrameApp {
    */
   showSignin(ret: 'form' | 'reports', message: string | null = null, step: 'email' | 'code' = 'email'): void {
     if (!this.config || !this.reportersOn) return;
+    this.signinSeq++;
     this.signinReturn = ret;
     this.signinStep = step;
     this.clearForm();
@@ -1543,11 +1556,12 @@ export class FrameApp {
     const label = button.textContent;
     button.disabled = true;
     if (!resend) button.textContent = this.words.t('sending');
+    const seq = this.signinSeq;
     const outcome = await requestCode(this.opts.fetch, this.endpoints, {
       email,
       parent: this.opts.params.parent,
     });
-    if (this.view !== 'signin') return;
+    if (seq !== this.signinSeq || this.view !== 'signin') return;
     button.textContent = label;
     button.disabled = false;
     if (outcome.kind === 'ok') {
@@ -1586,12 +1600,13 @@ export class FrameApp {
     this.showAlert(null);
     button.disabled = true;
     button.textContent = this.words.t('signingIn');
+    const seq = this.signinSeq;
     const outcome = await startSession(this.opts.fetch, this.endpoints, {
       email: this.signinEmail,
       code,
       parent: this.opts.params.parent,
     });
-    if (this.view !== 'signin') return;
+    if (seq !== this.signinSeq || this.view !== 'signin') return;
     button.disabled = false;
     button.textContent = this.words.t('signIn');
     if (outcome.kind === 'ok') {
@@ -1739,6 +1754,7 @@ export class FrameApp {
     if (!this.config) return;
     this.revokeAll();
     this.submitter.newDraft();
+    this.submissionSeq++;
     this.receipt = null;
     this.values = emptyDraft(this.values.type);
     // Signed in, the name is remembered (the email is the session's).
@@ -1767,24 +1783,4 @@ export class FrameApp {
       this.foot.querySelector<HTMLElement>('button')?.focus();
     }
   }
-}
-
-export function applyFrameLanguage(doc: Document, lang: string, words: WidgetTranslator): void {
-  doc.documentElement.lang = lang;
-  doc.title = words.t('frameTitle');
-}
-
-/** Sets `data-theme` on `<html>`: fixed, or following `prefers-color-scheme` for `auto`. */
-export function applyTheme(doc: Document, theme: FrameParams['theme']): void {
-  const html = doc.documentElement;
-  if (theme !== 'auto') {
-    html.dataset.theme = theme;
-    return;
-  }
-  const query = doc.defaultView?.matchMedia?.('(prefers-color-scheme: dark)');
-  const set = () => {
-    html.dataset.theme = query?.matches ? 'dark' : 'light';
-  };
-  set();
-  query?.addEventListener?.('change', set);
 }

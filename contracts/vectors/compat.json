@@ -991,6 +991,18 @@
       "expect": -1
     },
     {
+      "name": "one family: build metadata ignored",
+      "a": "whombat-dev-20261120.1+meta",
+      "b": "whombat-20261120.1",
+      "expect": 0
+    },
+    {
+      "name": "one family: build metadata ignored on both",
+      "a": "whombat-20261120.2+a",
+      "b": "whombat-dev-20261120.10+b",
+      "expect": -1
+    },
+    {
       "name": "outside the family: a suffix keeps the old order",
       "a": "whombat-20261119.1-rc",
       "b": "whombat-dev-20261118.1",

@@ -122,6 +122,11 @@ export interface SecureConnection extends AsyncIterable<Uint8Array> {
   /** True once the rekey policy was reached: `send` throws `RekeyRequiredError`; reconnect. */
   readonly rekeyRequired: boolean;
   /**
+   * The largest message this connection sends or accepts (its `maxMessageBytes`). Optional so other implementations
+   * still fit; a byte stream over one cuts its writes to this size.
+   */
+  readonly maxMessageBytes?: number;
+  /**
    * Send one message (≤ maxMessageBytes). Resolves once it is handed to the transport, waiting for the
    * transport to drain when it is above its high-water mark (backpressure).
    */
@@ -463,6 +468,7 @@ class Connection implements SecureConnection {
   private readonly secured: MessageStream;
   private readonly counters: Counters;
   private readonly maxMessage: number;
+  readonly maxMessageBytes: number;
   private readonly window: number;
   private readonly maxQueuedSend: number;
   private readonly rekey: Required<RekeyPolicy>;
@@ -503,6 +509,7 @@ class Connection implements SecureConnection {
     this.remotePublicKey = hs.remotePublicKey;
     this.counters = hs.counters;
     this.maxMessage = Math.min(limits.maxMessageBytes ?? MAX_MESSAGE_BYTES, MAX_MESSAGE_BYTES);
+    this.maxMessageBytes = this.maxMessage;
     this.window = receiveWindow(limits);
     this.maxQueuedSend = limits.maxQueuedSendBytes ?? 4 * 1024 * 1024;
     this.rekey = {
@@ -686,7 +693,9 @@ class Connection implements SecureConnection {
         this.fail(new ProtocolError(`unknown record type ${type}`), true);
         return;
       }
-      if (len > this.maxMessage) {
+      // The cap is on application messages; close and window records have fixed sizes checked below, so a tiny
+      // `maxMessageBytes` never breaks flow control.
+      if (type === RECORD_DATA && len > this.maxMessage) {
         this.fail(new FrameTooLargeError(len, this.maxMessage, 'message'), true);
         return;
       }
@@ -728,6 +737,9 @@ class Connection implements SecureConnection {
       this.messagesReceived++;
       this.bytesReceived += len;
       this.receivedCost += len + RECORD_COST_OVERHEAD;
+      // After our own close nothing new is delivered: a reader that already saw the end must not see a message after
+      // it. Messages queued before the close still drain.
+      if (this.localClosed) continue;
       this.deliver(msg.slice());
     }
   }
@@ -893,9 +905,11 @@ function established(connection: Connection): Connection {
 function validateLimits(limits: ChannelLimits): void {
   if (
     limits.maxMessageBytes !== undefined &&
-    (limits.maxMessageBytes < 1 || limits.maxMessageBytes > MAX_MESSAGE_BYTES)
+    (!Number.isInteger(limits.maxMessageBytes) ||
+      limits.maxMessageBytes < 1 ||
+      limits.maxMessageBytes > MAX_MESSAGE_BYTES)
   ) {
-    throw new RangeError(`maxMessageBytes must be in 1..${MAX_MESSAGE_BYTES}`);
+    throw new RangeError(`maxMessageBytes must be an integer in 1..${MAX_MESSAGE_BYTES}`);
   }
   const w = limits.receiveWindowBytes;
   if (w !== undefined && (!Number.isInteger(w) || w < INITIAL_WINDOW_BYTES || w > MAX_WINDOW_BYTES)) {

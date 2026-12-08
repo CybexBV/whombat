@@ -18,6 +18,7 @@ import {
   OutcomeUnknownError,
   SessionClosedError,
   type SessionNotice,
+  StreamError,
   wentThrough,
 } from './types';
 import { type Frame, type SessionConnector, STREAM_RESET, type WireConnection } from './wire';
@@ -1979,5 +1980,92 @@ describe('a connection that ends right after its welcome (0.5.1 replayed-record 
     for await (const c of s.chunks) size += c.byteLength;
     expect(size).toBe(1000);
     expect(connector.closed()).toBe(1);
+  });
+
+  it('closes a bulk wire that finishes connecting right as the session terminates', async () => {
+    const appliance = createFakeAppliance({
+      handle: async () => ({ status: 200, body: { ok: true } }),
+    });
+    let releaseBulk!: () => void;
+    let bulkWireClosed = false;
+    const connector: SessionConnector = {
+      async connect(req) {
+        if (req.class === 'interactive') return appliance.connector.connect(req);
+        const wire = await appliance.connector.connect({
+          class: 'bulk',
+          signal: new AbortController().signal,
+        });
+        const wrapped: WireConnection = {
+          ...wire,
+          close(reason) {
+            bulkWireClosed = true;
+            wire.close(reason);
+          },
+        };
+        await new Promise<void>((r) => {
+          releaseBulk = r;
+        });
+        return wrapped;
+      },
+    };
+    const session = createSecureSession({ connector, raceAfterMs: 0 });
+    live.push(session);
+    session.connect();
+    await opened(session);
+    session.warmBulk?.();
+    await until(() => typeof releaseBulk === 'function');
+    session.close();
+    releaseBulk();
+    await until(() => bulkWireClosed);
+    expect(bulkWireClosed).toBe(true);
+  });
+
+  it('fails uploadOnce immediately with lost when sending the open message fails on a closed bulk wire', async () => {
+    const appliance = createFakeAppliance({
+      handle: async () => ({ status: 200, body: { ok: true } }),
+    });
+    const connector: SessionConnector = {
+      async connect(req) {
+        const wire = await appliance.connector.connect(req);
+        if (req.class !== 'bulk') return wire;
+        let helloSent = false;
+        return {
+          ...wire,
+          send(frame) {
+            if (!helloSent) {
+              helloSent = true;
+              wire.send(frame);
+              return;
+            }
+            // Simulate a wire whose send fails without having emitted onClose yet.
+            throw new Error('closed');
+          },
+        };
+      },
+    };
+    const session = createSecureSession({ connector, uploadAttempts: 1, raceAfterMs: 0 });
+    live.push(session);
+    session.connect();
+    await opened(session);
+    const data = new Uint8Array([1, 2, 3, 4]);
+    const result = await Promise.race([
+      session
+        .upload(
+          { type: 'attachment', burrow: 'b', attachmentId: 'att_1' },
+          {
+            name: 'a.bin',
+            type: 'application/octet-stream',
+            size: data.byteLength,
+            read: async (offset, length) => data.subarray(offset, offset + length),
+          },
+        )
+        .then(
+          () => 'ok' as const,
+          (e: unknown) => e,
+        ),
+      new Promise<'hung'>((r) => setTimeout(() => r('hung'), 1000)),
+    ]);
+    expect(result).toBeInstanceOf(StreamError);
+    expect((result as StreamError).code).toBe('lost');
   });
 });

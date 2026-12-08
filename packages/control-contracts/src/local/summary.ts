@@ -4,7 +4,15 @@ import { base64urlEncode } from '@whombat/protocol';
 import type { BackupIncomplete, BackupScope, BackupStatus, UpdateStatus } from '@whombat/protocol/session';
 import type { BackupServiceStatus, UpdateFacts } from './index.js';
 
-const iso = (t: string) => new Date(t).toISOString();
+/**
+ * A time as an ISO timestamp, or null when it can't be a real moment. The facts' times match the RFC 3339 pattern,
+ * but the pattern still lets through impossible ones (`2026-13-99T99:99:99Z`), and `toISOString()` would throw on
+ * those and take the whole summary down with it.
+ */
+const iso = (t: string): string | null => {
+  const at = new Date(t);
+  return Number.isNaN(at.getTime()) ? null : at.toISOString();
+};
 
 /**
  * `appliance.status.backup` from the backup service's status (null → unprotected). Unknown coverage classes of a
@@ -31,12 +39,15 @@ export function summarizeBackup(status: BackupServiceStatus | null, known: reado
     coverage: ids((c) => c.covered),
     unprotected: ids((c) => !c.covered),
     relogin: ids((c) => c.covered && c.relogin === true),
-    lastFailure: status.lastFailure
-      ? { at: iso(status.lastFailure.at), stage: status.lastFailure.stage, reason: status.lastFailure.reason }
-      : null,
+    lastFailure: lastFailureOf(status.lastFailure),
     recoverable: status.recoverability.lastDrill?.ok === true,
     ...incompleteOf(status.lastSuccess?.incomplete),
   };
+}
+
+function lastFailureOf(failure: BackupServiceStatus['lastFailure']): BackupStatus['lastFailure'] {
+  const at = failure ? iso(failure.at) : null;
+  return failure && at ? { at, stage: failure.stage, reason: failure.reason } : null;
 }
 
 /** What the last backup left out, in the summary's bounds (a whole one says nothing). */
@@ -61,6 +72,8 @@ function incompleteOf(gap: BackupIncomplete | undefined): Pick<BackupStatus, 'in
 export function summarizeUpdate(update: UpdateFacts | null): UpdateStatus | null {
   if (!update) return null;
   const { failureDetail, waiting, lastUpdate, paused, ...rest } = update;
+  const lastUpdateAt = lastUpdate ? iso(lastUpdate.at) : null;
+  const until = waiting?.until ? iso(waiting.until) : null;
   return {
     ...rest,
     lastCheckedAt: update.lastCheckedAt ? iso(update.lastCheckedAt) : null,
@@ -68,13 +81,14 @@ export function summarizeUpdate(update: UpdateFacts | null): UpdateStatus | null
     ...(waiting
       ? {
           waiting: {
-            ...waiting,
-            since: iso(waiting.since),
-            ...(waiting.until ? { until: iso(waiting.until) } : {}),
+            ...withoutUntil(waiting),
+            // That an update waits matters more than since when: an impossible time reads as the epoch.
+            since: iso(waiting.since) ?? new Date(0).toISOString(),
+            ...(until ? { until } : {}),
           },
         }
       : {}),
-    ...(lastUpdate ? { lastUpdate: { ...lastUpdate, at: iso(lastUpdate.at) } } : {}),
+    ...(lastUpdate && lastUpdateAt ? { lastUpdate: { ...lastUpdate, at: lastUpdateAt } } : {}),
     ...(paused ? { paused } : {}),
   };
 }
@@ -85,4 +99,9 @@ export function summarizeUpdate(update: UpdateFacts | null): UpdateStatus | null
  */
 export function revocationRef(peerId: string): string {
   return base64urlEncode(sha256Bytes(`whombat-revocation-ref/v1:${peerId}`)).slice(0, 22);
+}
+
+function withoutUntil<W extends { until?: string }>(waiting: W): Omit<W, 'until'> {
+  const { until: _until, ...rest } = waiting;
+  return rest;
 }

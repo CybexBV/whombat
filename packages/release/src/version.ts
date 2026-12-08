@@ -74,20 +74,23 @@ function releaseIdOrder(id: string): { date: string; n: bigint } | null {
  * manager `<appliance semver>-<commit time>.<shortrev>` (dev builds `0.2.0-dev`), host = the release id
  * (`whombat-YYYYMMDD.N`, `whombat-dev-YYYYMMDD.N`; before them `pve-YYYYMMDD.N`, `pve-dev-YYYYMMDD.N`, which compare
  * older: `pve` sorts before `whombat`, CT-550). Two release ids of the one family (`whombat-YYYYMMDD.N`,
- * `whombat-dev-YYYYMMDD.N`) compare by date, then build number, whatever their prefix (4.4): equal date and number is
- * 0. Every `0.1.0-<hex>` version before them is older than any `0.2.0-…`
+ * `whombat-dev-YYYYMMDD.N`), build metadata cut off first, compare by date, then build number, whatever their prefix
+ * (4.4): equal date and number is 0. Every `0.1.0-<hex>` version before them is older than any `0.2.0-…`
  * (UP-A1, UP-A2): their pre-releases are compared as text, so they were never ordered by build.
  */
 export function compareVersions(a: string, b: string): -1 | 0 | 1 {
-  const ra = releaseIdOrder(a);
-  const rb = releaseIdOrder(b);
+  // Build metadata goes first, so a release id with metadata still compares as one of its family.
+  const av = cut(a, '+')[0];
+  const bv = cut(b, '+')[0];
+  const ra = releaseIdOrder(av);
+  const rb = releaseIdOrder(bv);
   if (ra && rb) {
     if (ra.date !== rb.date) return ra.date < rb.date ? -1 : 1;
     if (ra.n !== rb.n) return ra.n < rb.n ? -1 : 1;
     return 0;
   }
-  const [ac, apre, aHasPre] = cut(cut(a, '+')[0], '-');
-  const [bc, bpre, bHasPre] = cut(cut(b, '+')[0], '-');
+  const [ac, apre, aHasPre] = cut(av, '-');
+  const [bc, bpre, bHasPre] = cut(bv, '-');
   const c = compareDotted(ac, bc);
   if (c !== 0) return c;
   if (aHasPre && !bHasPre) return -1;

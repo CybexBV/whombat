@@ -1,7 +1,6 @@
-import type { ChangeEntry, HomeChat, NeedsYouItem, ThingSummary, Widget } from '@whombat/core';
+import type { ChangeEntry, NeedsYouItem, ThingSummary, Widget } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { changeBy, doneRows, UNDO_REQUEST_HOLD_MS, undoOutcome } from './changes';
-import { homeStatusLine, statusText } from './greeting';
 import {
   connectedLine,
   type HomeInput,
@@ -80,27 +79,6 @@ describe('Home’s sections (HR-20, AP-2206, AP-2269)', () => {
       web,
     );
     expect(homeSection(s, 'needsYou')).toMatchObject({ count: 3, rows: [{ id: 'ny_1' }] });
-  });
-});
-
-describe('the status line (HR-21)', () => {
-  it('says what the assistant is on from the working chat, not the default chat’s name', () => {
-    const def: HomeChat = {
-      conversationId: 'cnv_dm' as HomeChat['conversationId'],
-      title: 'Neo',
-      state: 'working',
-      at: local(26, '11:00'),
-      default: true,
-    };
-    const summary = { needsYou: 0, working: 1, problems: 0 };
-    expect(statusText(homeStatusLine({ summary, chats: [def] }))).not.toContain('Neo');
-    const task = {
-      ...def,
-      conversationId: 'cnv_w' as HomeChat['conversationId'],
-      title: 'Tidying Home Assistant',
-      default: undefined,
-    };
-    expect(statusText(homeStatusLine({ summary, chats: [task] }))).toContain('I’m tidying Home Assistant');
   });
 });
 

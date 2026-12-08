@@ -4,13 +4,13 @@
  */
 import { QueryClient } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
-import { spendOverview, spendWeek } from '@whombat/fixtures';
+import { spendOverview } from '@whombat/fixtures';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { BURROW } from '../test/fixtures';
 import { drivenRealtime, fakeClient } from '../test/session';
 import { WhombatClientProvider } from './context';
-import { useAgentSpend, useSpendOverview } from './queries';
+import { useSpendOverview } from './queries';
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -41,16 +41,5 @@ describe('spend hooks', () => {
     const again = renderHook(() => useSpendOverview(input), { wrapper });
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
     expect(again.result.current.data?.totals.month.turns).toBeGreaterThan(0);
-  });
-
-  it('read the agent’s week', async () => {
-    const week = spendWeek();
-    const { wrapper } = setup((url) =>
-      url.endsWith(`/burrows/${BURROW}/spend/week`) ? json(week) : json({}, 404),
-    );
-    const { result } = renderHook(() => useAgentSpend({ params: { burrow: BURROW } }), {
-      wrapper,
-    });
-    await waitFor(() => expect(result.current.data).toEqual(week));
   });
 });

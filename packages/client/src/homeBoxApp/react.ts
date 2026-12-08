@@ -5,7 +5,7 @@
  */
 import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { HomeCallInput, HomeCallName, HomeCallOutput } from '@whombat/home-api/v2';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { QUERY_ROOT } from '../query/keys';
 import type { HomeAppApi } from './api';
@@ -30,26 +30,27 @@ export function makeHomeBoxQueryClient(): QueryClient {
   });
 }
 
-/** One query cache per Home box, made again when the box changes. */
+/** One query cache per Home box, made synchronously when the box changes so new pages never read the old box's cache. */
 export function useHomeBoxQueryClient(box: string): QueryClient {
-  const [held, setHeld] = useState(() => ({ box, client: makeHomeBoxQueryClient() }));
-  const current = held.box === box ? held : null;
-  useEffect(() => {
-    if (!current) setHeld({ box, client: makeHomeBoxQueryClient() });
-  }, [box, current]);
-  useEffect(() => () => held.client.clear(), [held]);
-  return (current ?? held).client;
+  const heldRef = useRef<{ box: string; client: QueryClient } | null>(null);
+  if (!heldRef.current || heldRef.current.box !== box) {
+    heldRef.current = { box, client: makeHomeBoxQueryClient() };
+  }
+  const client = heldRef.current.client;
+  useEffect(() => () => client.clear(), [client]);
+  return client;
 }
 
 const CONNECTING: HomeConnectionState = { phase: 'connecting' };
 
 /** The connection's state, kept current. */
 export function useHomeConnectionState(connection: HomeConnection | null): HomeConnectionState {
-  return useSyncExternalStore(
-    (listener) => connection?.subscribe(listener) ?? (() => {}),
-    () => connection?.state() ?? CONNECTING,
-    () => connection?.state() ?? CONNECTING,
+  const subscribe = useCallback(
+    (listener: () => void) => connection?.subscribe(listener) ?? (() => {}),
+    [connection],
   );
+  const getSnapshot = useCallback(() => connection?.state() ?? CONNECTING, [connection]);
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
 /** What the Home box says in the session, into `qc` (the Home box's own cache), while mounted. */

@@ -463,22 +463,40 @@ export function install(
   /** Only trigger presence is inspected: no site content is read or sent. */
   const syncLauncher = () => {
     if (!launcher) return;
-    const custom = [...doc.querySelectorAll<HTMLElement>(`[${ATTRS.trigger}]`)].some((trigger) => {
-      for (let element: HTMLElement | null = trigger; element; element = element.parentElement) {
-        const style = win.getComputedStyle(element);
-        if (
-          element.matches(':disabled,[hidden],[inert]') ||
-          style.display === 'none' ||
-          style.visibility !== 'visible'
-        )
-          return false;
-      }
-      return true;
-    });
+    const triggers = doc.querySelectorAll<HTMLElement>(`[${ATTRS.trigger}]`);
+    // Most pages have no trigger of their own: skip the computed-style walk entirely.
+    const custom =
+      triggers.length > 0 &&
+      [...triggers].some((trigger) => {
+        for (let element: HTMLElement | null = trigger; element; element = element.parentElement) {
+          const style = win.getComputedStyle(element);
+          if (
+            element.matches(':disabled,[hidden],[inert]') ||
+            style.display === 'none' ||
+            style.visibility !== 'visible'
+          )
+            return false;
+        }
+        return true;
+      });
+    if (launcher.hidden === custom) return;
     launcher.hidden = custom;
     launcher.style.display = custom ? 'none' : '';
   };
-  const launcherObserver = new win.MutationObserver(syncLauncher);
+  /** The frame the next launcher check waits for (none scheduled: undefined). */
+  let launcherFrame: number | undefined;
+  /**
+   * A page that animates classes or styles mutates many times a frame, and each check reads computed styles: check at
+   * most once per frame, after the mutations settle.
+   */
+  const scheduleLauncher = () => {
+    if (launcherFrame !== undefined || destroyed) return;
+    launcherFrame = win.requestAnimationFrame(() => {
+      launcherFrame = undefined;
+      if (!destroyed) syncLauncher();
+    });
+  };
+  const launcherObserver = new win.MutationObserver(scheduleLauncher);
 
   /** The host element with its closed shadow root (launcher only for `floating`). */
   const mount = () => {
@@ -647,6 +665,8 @@ export function install(
       destroyed = true;
       open = false;
       launcherObserver.disconnect();
+      if (launcherFrame !== undefined) win.cancelAnimationFrame(launcherFrame);
+      launcherFrame = undefined;
       watch(false);
       clearTimeout(readyTimer);
       clearTimeout(loadTimer);

@@ -41,8 +41,6 @@ import { queryHook } from './queries';
 
 /** Home for the viewer (`home.overview`): the sidebar's things and Watch count read it too. */
 export const useHomeOverview = queryHook(api.home.overview);
-/** Compact sidebar shell (`home.shell`): counts and thing status dots without full Inbox items. */
-export const useHomeShell = queryHook(api.home.shell);
 /** Everything Whombat changed, newest first (`changes.list`, paged by `before`). */
 export const useChanges = queryHook(api.changes.list);
 /** The viewer's pinned widgets (`widgets.list`). */
@@ -259,7 +257,7 @@ export function useBringBackWatch(burrow: string) {
 /* Done recently ----------------------------------------------------------------------------------- */
 
 /** Put a change's new state wherever it shows (Home's Done recently, the changes list). */
-export function applyChange(qc: QueryClient, change: ChangeEntry): void {
+function applyChange(qc: QueryClient, change: ChangeEntry): void {
   patchEndpoint<HomeOverview>(qc, 'home.overview', (d) =>
     d.doneRecently.some((c) => c.id === change.id)
       ? { ...d, doneRecently: withChange(d.doneRecently, change) }
@@ -499,7 +497,7 @@ export function useAnswerFromInbox(burrow: string) {
 /* Device skills ----------------------------------------------------------------------------------- */
 
 /** Put a device skill card's new state on the message that carries it (every cached list, thread and message). */
-export function applyDeviceSkillCard(qc: QueryClient, card: DeviceSkillCard): void {
+function applyDeviceSkillCard(qc: QueryClient, card: DeviceSkillCard): void {
   patchMessages({ qc }, (m) =>
     m.card?.kind === 'device_skill' && m.card.proposalId === card.proposalId ? { ...m, card } : m,
   );

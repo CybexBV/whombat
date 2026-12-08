@@ -116,7 +116,7 @@ export function invalidateSnapshot(qc: QueryClient, snap: Snapshot): void {
   for (const [key] of snap) void qc.invalidateQueries({ queryKey: key, exact: true });
 }
 
-const MESSAGE_ENDPOINTS = ['messages.list', 'messages.thread', 'messages.get'] as const;
+const MESSAGE_ENDPOINTS = ['messages.list', 'messages.thread', 'messages.get', 'conversations.pins'] as const;
 const APPROVAL_ENDPOINTS = [
   'approvals.get',
   'approvals.list',
@@ -274,7 +274,7 @@ export function applyOptimisticPinChange(
   const before = findCachedMessage(qc, messageId);
   const { tombstones } = cacheSyncState(qc);
   if (!before || tombstones.has(messageId)) return null;
-  const snap = snapshot(qc, [...MESSAGE_ENDPOINTS, 'conversations.pins']);
+  const snap = snapshot(qc, MESSAGE_ENDPOINTS);
   const optimistic = {
     ...before,
     pinnedAt: pinned ? (before.pinnedAt ?? at) : null,

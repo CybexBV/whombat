@@ -32,6 +32,45 @@ const CACHE_BYTES = 48 * 1024 * 1024;
 /** At most this many reads at once. */
 const READS_AT_ONCE = 4;
 
+function abortErrorOf(signal: AbortSignal): unknown {
+  if (signal.reason !== undefined) return signal.reason;
+  const err = new Error('The operation was aborted.');
+  err.name = 'AbortError';
+  return err;
+}
+
+/** Races a shared promise against a single caller's abort signal without cancelling the shared work. */
+function raceSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    promise.catch(() => {});
+    return Promise.reject(abortErrorOf(signal));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const cleanup = () => signal.removeEventListener('abort', onAbort);
+    const onAbort = () => {
+      cleanup();
+      reject(abortErrorOf(signal));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        cleanup();
+        resolve(value);
+      },
+      (err: unknown) => {
+        cleanup();
+        reject(err);
+      },
+    );
+  });
+}
+
+export interface PageSetReaderOptions {
+  maxCacheBytes?: number;
+  maxConcurrency?: number;
+}
+
 /**
  * A page set's files, read when asked for: its directory first (from the end of the file), then each file by its own
  * range, kept a while. `size` is the set's file size (`Attachment.size`).
@@ -39,6 +78,8 @@ const READS_AT_ONCE = 4;
 export class PageSetReader {
   readonly #read: ReadRange;
   readonly #size: number;
+  readonly #maxCacheBytes: number;
+  readonly #maxConcurrency: number;
   #entries: Promise<Map<string, ZipEntry>> | null = null;
   readonly #cache = new Map<string, Promise<Uint8Array>>();
   readonly #sizes = new Map<string, number>();
@@ -46,9 +87,11 @@ export class PageSetReader {
   #running = 0;
   readonly #queue: (() => void)[] = [];
 
-  constructor(read: ReadRange, size: number) {
+  constructor(read: ReadRange, size: number, options?: PageSetReaderOptions) {
     this.#read = read;
     this.#size = size;
+    this.#maxCacheBytes = options?.maxCacheBytes ?? CACHE_BYTES;
+    this.#maxConcurrency = options?.maxConcurrency ?? READS_AT_ONCE;
   }
 
   /** Every file of the set by its path. */
@@ -94,38 +137,48 @@ export class PageSetReader {
 
   /** A file's bytes; null when the set has no such file. */
   async file(path: string, signal?: AbortSignal): Promise<Uint8Array | null> {
-    const entry = (await this.entries()).get(path);
+    if (signal?.aborted) throw abortErrorOf(signal);
+    const entry = (await raceSignal(this.entries(), signal)).get(path);
     if (!entry) return null;
     const held = this.#cache.get(path);
     if (held) {
       // Read lately: to the back of the queue of what is let go first.
       this.#cache.delete(path);
       this.#cache.set(path, held);
-      return held;
+      return raceSignal(held, signal);
     }
-    const reading = this.#readEntry(entry, signal);
+    // Keep the shared read independent of any one caller's signal so aborting one caller never kills another's read.
+    const reading = this.#readEntry(entry);
     this.#cache.set(path, reading);
     reading.then(
-      (bytes) => this.#keep(path, bytes.length),
-      () => this.#cache.delete(path),
+      (bytes) => this.#keep(path, reading, bytes.length),
+      () => {
+        if (this.#cache.get(path) === reading) {
+          this.#cache.delete(path);
+          this.#cached -= this.#sizes.get(path) ?? 0;
+          this.#sizes.delete(path);
+        }
+      },
     );
-    return reading;
+    return raceSignal(reading, signal);
   }
 
-  async #readEntry(entry: ZipEntry, signal?: AbortSignal): Promise<Uint8Array> {
+  async #readEntry(entry: ZipEntry): Promise<Uint8Array> {
     const range = zipEntryRange(entry);
-    const read = await this.#ranged(range, signal);
+    const read = await this.#ranged(range);
     const data = zipEntryData(entry, read);
     if (data instanceof Uint8Array) return data;
     if (data === null) throw new PageSetError('This set of pages is damaged.');
-    return this.#ranged({ start: data.dataAt, end: data.dataAt + entry.size }, signal);
+    return this.#ranged({ start: data.dataAt, end: data.dataAt + entry.size });
   }
 
-  #keep(path: string, bytes: number): void {
+  #keep(path: string, entry: Promise<Uint8Array>, bytes: number): void {
+    // Ignore completions for entries that were already evicted or replaced while in flight.
+    if (this.#cache.get(path) !== entry) return;
     this.#sizes.set(path, bytes);
     this.#cached += bytes;
     for (const [old] of this.#cache) {
-      if (this.#cached <= CACHE_BYTES) break;
+      if (this.#cached <= this.#maxCacheBytes) break;
       if (old === path) continue;
       this.#cache.delete(old);
       this.#cached -= this.#sizes.get(old) ?? 0;
@@ -133,13 +186,15 @@ export class PageSetReader {
     }
   }
 
-  /** One read, at most `READS_AT_ONCE` at a time. */
-  async #ranged(range: { start: number; end: number }, signal?: AbortSignal): Promise<Uint8Array> {
+  /** One read, at most `maxConcurrency` at a time. */
+  async #ranged(range: { start: number; end: number }): Promise<Uint8Array> {
     if (range.end <= range.start) return new Uint8Array(0);
-    if (this.#running >= READS_AT_ONCE) await new Promise<void>((go) => this.#queue.push(go));
+    while (this.#running >= this.#maxConcurrency) {
+      await new Promise<void>((go) => this.#queue.push(go));
+    }
     this.#running += 1;
     try {
-      return await this.#read(range, signal);
+      return await this.#read(range);
     } finally {
       this.#running -= 1;
       this.#queue.shift()?.();

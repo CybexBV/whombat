@@ -396,24 +396,27 @@ export function createStreams(core: StreamsCore) {
     up.signal?.addEventListener('abort', onAbort, { once: true });
     const lost = () => failure ?? new StreamError('lost', 'The connection dropped.');
     try {
-      send(c, {
-        t: 'open',
-        stream,
-        spec: {
-          kind: 'upload',
-          target:
-            target.type === 'backup-file'
-              ? { type: 'backup-file', burrow: target.burrow, stagedBackupId: target.stagedBackupId }
-              : target.type === 'dictation' || target.type === 'home-import'
-                ? { type: target.type, burrow: target.burrow }
-                : target.type === 'finance-document'
-                  ? { type: 'finance-document', burrow: target.burrow, uploadId: target.uploadId }
-                  : { type: 'attachment', burrow: target.burrow, attachmentId: target.attachmentId },
-          size: source.size,
-          ...(whole ? { sha256: whole } : {}),
-          chunkSize,
-        },
-      });
+      if (
+        !send(c, {
+          t: 'open',
+          stream,
+          spec: {
+            kind: 'upload',
+            target:
+              target.type === 'backup-file'
+                ? { type: 'backup-file', burrow: target.burrow, stagedBackupId: target.stagedBackupId }
+                : target.type === 'dictation' || target.type === 'home-import'
+                  ? { type: target.type, burrow: target.burrow }
+                  : target.type === 'finance-document'
+                    ? { type: 'finance-document', burrow: target.burrow, uploadId: target.uploadId }
+                    : { type: 'attachment', burrow: target.burrow, attachmentId: target.attachmentId },
+            size: source.size,
+            ...(whole ? { sha256: whole } : {}),
+            chunkSize,
+          },
+        })
+      )
+        throw lost();
       while (!meta && !failure) await wait();
       if (failure) throw failure;
       const agreed = (meta as unknown as { chunkSize: number }).chunkSize || chunkSize;

@@ -36,7 +36,7 @@ const tree = (locale?: string | null) => clientTree(locale, AUTOMATIONS_AREA_WOR
 const stop = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`);
 
 /** How many runs the page's bars show, newest right. */
-export const ROW_RUN_BARS = 5;
+const ROW_RUN_BARS = 5;
 
 /** One automation's page and the list's words, in a locale (English when none). */
 export function automationPageText(locale?: string | null) {
@@ -98,7 +98,7 @@ export function runStatusLabels(locale?: string | null): Record<AutomationRunSta
  * A run's result in a word, as the list, the page and a run's page say it after “Last run” or “Finished ·”: “worked”,
  * “skipped”, “waiting for you”.
  */
-export function runResultWords(locale?: string | null): Record<AutomationRunStatus, string> {
+function runResultWords(locale?: string | null): Record<AutomationRunStatus, string> {
   const r = tree(locale).result;
   return {
     queued: r.queued,
@@ -130,7 +130,7 @@ export function automationRunLabel(
 }
 
 /** “23 Sep, 11:06”, with the year when it isn't this one's. */
-export function runMoment(iso: string, now: Date, timeZone: string, locale?: string | null): string {
+function runMoment(iso: string, now: Date, timeZone: string, locale?: string | null): string {
   return `${formatDate(iso, timeZone, { now }, locale)}, ${formatClock(iso, timeZone)}`;
 }
 
@@ -141,7 +141,7 @@ export function runMoment(iso: string, now: Date, timeZone: string, locale?: str
  */
 export type RunBarTone = 'ok' | 'bad' | 'warn' | 'brand' | 'quiet';
 
-export const RUN_BAR_TONES: Record<AutomationRunStatus, RunBarTone> = {
+const RUN_BAR_TONES: Record<AutomationRunStatus, RunBarTone> = {
   succeeded: 'ok',
   failed: 'warn',
   waiting: 'warn',
@@ -157,7 +157,7 @@ export const RUN_BAR_TONES: Record<AutomationRunStatus, RunBarTone> = {
  * What the tile is called (a screen reader's words), by what starts the automation (AP-1090). A tracker's tile says the
  * tracker's own name when it is known (`automationTile`); this is its word otherwise.
  */
-export function automationSourceLabels(locale?: string | null): Record<AutomationSource, string> {
+function automationSourceLabels(locale?: string | null): Record<AutomationSource, string> {
   const s = tree(locale).source;
   return {
     github: s.github,
@@ -265,7 +265,7 @@ const SOURCE_OF: Record<AutomationTrigger['kind'], AutomationSource> = {
  * tile is called what the tracker is (“Acme Desk”, the recipe's words), else its connection (“Acme Desk dev”), else
  * “Report tracker”.
  */
-export function automationTile(
+function automationTile(
   a: Automation,
   names?: Pick<PlanNames, 'connectionLabel'>,
   locale?: string | null,
@@ -299,7 +299,7 @@ function definitionOf(a: Automation) {
 }
 
 /** What starts it, in the plan card's words (“A new report in Acme Desk dev”). */
-export function automationStartWords(a: Automation, names: PlanNames, locale?: string | null): string {
+function automationStartWords(a: Automation, names: PlanNames, locale?: string | null): string {
   const d = definitionOf(a);
   const first = d ? automationFlow(d, a.grants, names, locale)[0] : null;
   return first?.kind === 'when'
@@ -332,7 +332,7 @@ export interface AutomationState {
 }
 
 /** Its last run in words: the result and when it finished, or when it started while it hasn't finished. */
-export function lastRunWords(
+function lastRunWords(
   last: Pick<AutomationRunSummary, 'status' | 'startedAt' | 'finishedAt'> | null,
   now: Date,
   timeZone: string,
@@ -411,7 +411,7 @@ function orWords(first: string, second: string, locale?: string | null): string 
 }
 
 /** When it runs next: a known time, the event that starts it, or that it doesn't run. */
-export function nextRunText(
+function nextRunText(
   a: Pick<Automation, 'status' | 'currentVersion' | 'nextRunAt' | 'definition'> &
     Partial<Pick<Automation, 'glance'>>,
   now: Date,
@@ -433,7 +433,7 @@ export function nextRunText(
 }
 
 /** Its state in words: whether it runs, what waits for the person, and its last and next run. */
-export function automationState(
+function automationState(
   a: Automation,
   now: Date,
   timeZone: string,

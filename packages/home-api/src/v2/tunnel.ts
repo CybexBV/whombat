@@ -23,6 +23,7 @@
  * open tunnels through it; the Home box checks who they are.
  */
 import { z } from 'zod';
+import { base64Data } from '../base64.js';
 
 /** A tunnel's id, made by the Whombat that carries it: `tn_` and 16 random bytes, unpadded base64url. */
 export const TunnelId = z.string().regex(/^tn_[A-Za-z0-9_-]{22}$/);
@@ -71,11 +72,7 @@ export type OwnLinkHost = z.infer<typeof OwnLinkHost>;
  * most, so a piece fits one link frame and one session request or live message with room to spare.
  */
 export const HOME_SEALED_PIECE_BYTES = 32_768;
-export const SealedData = z
-  .string()
-  .min(4)
-  .max(Math.ceil(HOME_SEALED_PIECE_BYTES / 3) * 4)
-  .regex(/^[A-Za-z0-9+/]*={0,2}$/);
+export const SealedData = base64Data(HOME_SEALED_PIECE_BYTES, 1);
 
 /** Pieces count up from 0 in each direction of a tunnel; a gap or a repeat closes it. */
 export const SealedSeq = z.number().int().min(0).max(0xffff_ffff);

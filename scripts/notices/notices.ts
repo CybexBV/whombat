@@ -251,6 +251,8 @@ const MARK_LICENCES: Record<string, string> = {
   'GPL-2.0-or-later (the SABnzbd team)':
     'GPL-2.0-or-later, by the SABnzbd team, carried under Whombat’s AGPL-3.0-only',
   'GPL-3.0 (theotherp)': 'GPL-3.0, by theotherp (NZBHydra2), carried under Whombat’s AGPL-3.0-only',
+  'GPL-3.0 (Radarr)': 'GPL-3.0, by the Radarr team, carried under Whombat’s AGPL-3.0-only',
+  'GPL-3.0 (Sonarr)': 'GPL-3.0, by the Sonarr team, carried under Whombat’s AGPL-3.0-only',
   custom: 'its owner’s brand terms',
   'Google brand terms': 'Google’s brand terms',
   'Isabel Group brand': 'Isabel Group’s brand (Ponto), drawn as published',
@@ -261,7 +263,6 @@ const MARK_LICENCES: Record<string, string> = {
   'Victron Energy brand': 'Victron Energy’s brand, drawn as published',
   Unlicense: 'Unlicense',
   own: 'Cybex BV’s own',
-  unverified: 'not verified yet',
 };
 /** What a mark's upstream offers beyond the licence SOURCES.md records (Simple Icons records one). */
 const MARK_NOTES: Record<string, string> = {

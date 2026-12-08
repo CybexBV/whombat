@@ -6,7 +6,7 @@
  * instead of cancelling it and starting over: on a slow connection a steady stream of frames would otherwise never
  * let an answer land.
  */
-import type { QueryClient, QueryKey } from '@tanstack/query-core';
+import type { Query, QueryClient, QueryFilters } from '@tanstack/query-core';
 import { endpointQueries, invalidateAfterFetch } from './cache';
 import { type Params, queryKeys } from './keys';
 
@@ -23,17 +23,32 @@ export interface CalmRefetches {
   slots: Map<string, Slot>;
   now: () => number;
   windowMs: number;
+  dispose: () => void;
 }
 
 export function createCalmRefetches(now: () => number = Date.now, windowMs = CALM_REFETCH_MS): CalmRefetches {
-  return { slots: new Map(), now, windowMs };
+  const slots = new Map<string, Slot>();
+  return {
+    slots,
+    now,
+    windowMs,
+    dispose() {
+      for (const slot of slots.values()) {
+        if (slot.timer) {
+          clearTimeout(slot.timer);
+          slot.timer = null;
+        }
+      }
+      slots.clear();
+    },
+  };
 }
 
 function invalidateSlotCalmly(
   qc: QueryClient,
   calm: CalmRefetches,
   slotKey: string,
-  queryKey: QueryKey,
+  filters: QueryFilters,
   queries: () => ReturnType<typeof endpointQueries>,
 ): void {
   let slot = calm.slots.get(slotKey);
@@ -48,12 +63,12 @@ function invalidateSlotCalmly(
     return;
   }
   // Marked out of date only; the refetch comes at the end of the window.
-  void qc.invalidateQueries({ queryKey, refetchType: 'none' });
+  void qc.invalidateQueries({ ...filters, refetchType: 'none' });
   if (slot.timer) return;
   const s = slot;
   const fire = () => {
     // Still fetching: let that answer land, then read once more.
-    if (qc.isFetching({ queryKey }) > 0) {
+    if (qc.isFetching(filters) > 0) {
       s.timer = setTimeout(fire, calm.windowMs);
       return;
     }
@@ -73,5 +88,16 @@ export function invalidateCalmly(
 ): void {
   const queryKey = queryKeys.scope(endpointId, params);
   const slotKey = params ? `${endpointId}:${JSON.stringify(params)}` : endpointId;
-  invalidateSlotCalmly(qc, calm, slotKey, queryKey, () => endpointQueries(qc, endpointId, params));
+  invalidateSlotCalmly(qc, calm, slotKey, { queryKey }, () => endpointQueries(qc, endpointId, params));
+}
+
+/** Invalidate every cached query matching `predicate`, refetching what is on screen at most once a window. */
+export function invalidatePredicateCalmly(
+  qc: QueryClient,
+  calm: CalmRefetches,
+  slotKey: string,
+  predicate: (query: Query) => boolean,
+): void {
+  const filters: QueryFilters = { predicate };
+  invalidateSlotCalmly(qc, calm, slotKey, filters, () => qc.getQueryCache().findAll(filters));
 }
