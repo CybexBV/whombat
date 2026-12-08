@@ -809,7 +809,7 @@ describe('payment pairs in To do', () => {
         adminId,
         counterpartyId: party,
         issueDate: '2026-07-01',
-        invoiceNumber: 'SW-77',
+        invoiceNumber: '2026-0077',
         net: 7_000,
         vat: 1_470,
         vatRate: '21',
@@ -822,7 +822,7 @@ describe('payment pairs in To do', () => {
         amount: -8_470,
         bookingDate: '2026-07-03',
         counterpartyName: 'Voorbeeld Schilderwerk B.V.',
-        description: 'Factuur SW-77',
+        description: 'Factuur 2026-0077',
       });
       const items = await todo({ administrationId: adminId });
       expect(row(items, `b:${lineId}`)?.pair).toMatchObject({ dossier: { id: dossierId } });
