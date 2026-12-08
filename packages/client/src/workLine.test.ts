@@ -227,6 +227,12 @@ describe('a project at work', () => {
   it('runs no clock and glows no dot while nobody works on the step (its repository, the limit, Beta)', () => {
     const waiting = project({ live: false, label: 'Waiting for repo', activity: null, activityAt: null });
     expect(projectCard(waiting, NOW)).toMatchObject({ tone: 'calm', since: null });
+    // Whombat's note of the checks it waits for has no clock: nothing would move it.
+    const checks = project({ live: false, activity: 'Waiting for checks still running: e2e' });
+    expect(projectCard(checks, NOW)).toMatchObject({
+      activity: 'Waiting for checks still running: e2e',
+      ago: null,
+    });
     expect(threadWorkLine(thread(), [], NOW, null, [waiting])).toMatchObject({
       tone: 'calm',
       since: null,

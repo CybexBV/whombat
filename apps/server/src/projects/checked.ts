@@ -103,7 +103,8 @@ export const stageChecked = defineCommand({
         ...numbers,
         [stageKey(input.stage, 'Checked')]: commit,
         [stageKey(input.stage, 'Provisional')]: input.provisional ? commit : null,
-        ...(gate ? { landingChecks: null } : {}),
+        // The note of the late check it waited for is over: the card shows the landing's own news.
+        ...(gate ? { landingChecks: null, activity: null } : {}),
       },
     });
     return { next: 'passed' };

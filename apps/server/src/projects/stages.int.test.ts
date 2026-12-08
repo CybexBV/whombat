@@ -1003,11 +1003,14 @@ describe('the checks', () => {
       let { m } = await milestone(projectId);
       expect(m).toMatchObject({ state: 'landing', approvedCommit: b1, handoffs: { landingChecks: b1 } });
       expect(m.handoffs.landTold ?? null).toBeNull();
+      expect(m.handoffs.activity).toContain('e2e');
       expect(sends(lead).some((x) => x.includes('Land exactly'))).toBe(false);
       await fake().simulateCheckRun({ repo: REPO, sha: b1, name: 'e2e', conclusion: 'success' });
       await projectsPass(t.services);
       ({ m } = await milestone(projectId));
       expect(m.handoffs.landTold).toBe(b1);
+      // The card's note of that check went with it: the landing shows its own news.
+      expect(m.handoffs.activity ?? null).toBeNull();
       expect(sends(lead).some((x) => x.includes('Land exactly'))).toBe(true);
     } finally {
       vi.restoreAllMocks();

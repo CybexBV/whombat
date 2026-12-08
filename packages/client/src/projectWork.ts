@@ -96,7 +96,11 @@ export function projectCard(p: ProjectWork, nowMs: number, locale?: string | nul
     label,
     waiting: p.waiting,
     activity: p.activity,
-    ago: p.activity && at !== null ? interpolate(w.ago, { time: handoffMinutes(at, nowMs) }) : null,
+    // Only while someone works: the clock that moves it runs only then.
+    ago:
+      tone === 'live' && p.activity && at !== null
+        ? interpolate(w.ago, { time: handoffMinutes(at, nowMs) })
+        : null,
     tone,
     since: tone === 'live' ? ms(p.thread?.since) : null,
     thread,
