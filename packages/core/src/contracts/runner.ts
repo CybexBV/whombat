@@ -151,11 +151,22 @@ import {
   LocalModelDispatchContext,
   WebSearchDispatchContext,
 } from './runner-gateway.js';
-import { DispatchSession, FinanceTurn, MemoryWrites, PastSessions } from './runner-sessions.js';
+import {
+  CHANGED_ELSEWHERE_HOURS,
+  CHANGED_ELSEWHERE_MAX,
+  ChangedElsewhere,
+  DispatchSession,
+  FinanceTurn,
+  MemoryWrites,
+  PastSessions,
+} from './runner-sessions.js';
 import { T3_HANDOFFS_MAX, T3_THREADS_MAX, T3HandoffContext, T3ThreadUpdate } from './runner-t3.js';
 import { VaultDispatchContext } from './vault.js';
 
 export {
+  CHANGED_ELSEWHERE_HOURS,
+  CHANGED_ELSEWHERE_MAX,
+  ChangedElsewhere,
   DispatchSession,
   GatewayDispatchContext,
   GatewayFallbackContext,
@@ -932,6 +943,8 @@ export const DispatchContext = z.object({
    * thread. Null: a turn without one (a search answer).
    */
   session: DispatchSession.nullable().default(null),
+  /** What the agent changed in its other threads of the person's Chat lately (`ChangedElsewhere`); absent: none. */
+  changedElsewhere: ChangedElsewhere.optional(),
   /** Past sessions, memory, skills and Finance's short list in this turn (`PastSessions` …); absent: as before. */
   pastSessions: PastSessions,
   memoryWrites: MemoryWrites,

@@ -401,6 +401,7 @@ decision gets a row in the section it belongs to.
 | FDY-30…FDY-31 | **First screens have one step, no empty sections** (Connections' empty card, no empty SERVICES). (`first-day.md`) |
 | FDY-33…FDY-39, FDY-45…FDY-46 | Setup is one count of four steps from the link page to Chat, with no backups step. (`first-day.md`) |
 | OP-03, CHT-* | **The person's Chat is one threaded room with the agent**, each thread a conversation of its own, with a Feedback room beside it; pull requests have a branch room. (`chat-channel.md`) |
+| CHT-24 | A Chat thread is told what the agent changed in its other Chat threads lately, as data, never their messages. (`chat-channel.md`) |
 | CHS-01…CHS-14 | A finished thread settles, by hand or by itself, and stays searchable. (`chat-settle.md`) |
 | CIB-01…CIB-18 | Chat and Feedback are an inbox: one two-line row per open thread. (`chat-inbox.md`) |
 | TU-01…TU-07 | A read marker per thread says which threads have something new. (`thread-unread.md`) |

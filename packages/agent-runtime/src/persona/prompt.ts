@@ -48,6 +48,7 @@ import { codeLines, unlandedFixLines } from './code';
 import { connectionLines } from './connections';
 import { defuseDelimiters } from './defuse';
 import { deskTurnLines } from './desk';
+import { changedElsewhereLines } from './elsewhere';
 import {
   feedbackHandoffLines,
   feedbackPrompt,
@@ -814,6 +815,8 @@ export function turnPrompt(ctx: DispatchContext, options: TurnPromptOptions = {}
     '',
     ...runLines(ctx),
     ...windowLines(ctx),
+    // What it changed in its other threads of this Chat lately (chat-channel.md).
+    ...changedElsewhereLines(ctx),
     // An approved Feedback handoff: the report and the assessment as data (feedback.md FB-24).
     ...feedbackHandoffLines(ctx, (id) => nameOf(ctx, id)),
     // The plan step this turn is about (work-supervision.md WS-04).

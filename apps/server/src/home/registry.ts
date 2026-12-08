@@ -11,7 +11,8 @@
  *   command's `ApplyContext` or any `TxSession`). An undo recipe's payload is sealed with key custody (AAD
  *   `change:<id>:undo`) because it can hold old values read from a connected service; it is opened only to undo.
  *   Settings saved in a row (`recordOrMergeChange`, docs/decisions/home-redesign.md HR-06): a save by the same actor of
- *   the same thing within `CHANGE_MERGE_WINDOW_MS` of the last one, not undone, updates that change instead.
+ *   the same thing within `CHANGE_MERGE_WINDOW_MS` of the last one, in the same conversation and thread, not undone,
+ *   updates that change instead.
  * - **Undoers** (`registerUndoer`): the inverse for one recipe kind. `changes.undo` runs it inside its own commit (the
  *   `undo_change` command) with the person who pressed Undo as `actor`. An undoer that needs a tool call does not make
  *   it in that transaction: it schedules the inverse as a new call through the pipeline (`ctx.after`), so keys, tiers
@@ -445,7 +446,9 @@ export function mergedFields(earlier: readonly string[], later: readonly string[
  * Records a settings change, or merges it into the actor's last change of the same thing (HR-06): same actor, kind and
  * `merge.key`, made within `CHANGE_MERGE_WINDOW_MS` before this one, not undone and not asked to be undone, and both with
  * an Undo or both without. The merged change names every field so far, its Undo goes back to how it was before the
- * first (`merge.undo`), and its time becomes this save's. An undo's own change never merges.
+ * first (`merge.undo`), and its time becomes this save's. An undo's own change never merges. Nor does a change made in
+ * another conversation or thread: each Chat thread is told what the agent changed in the others
+ * (docs/decisions/chat-channel.md), and a merged row would tell one thread its own change came from another.
  */
 export async function recordOrMergeChange(
   writer: ChangeWriter,
@@ -453,6 +456,8 @@ export async function recordOrMergeChange(
   merge: ChangeMerge,
 ): Promise<{ changeId: string; merged: boolean }> {
   const at = input.at ?? new Date();
+  const conversationId = input.conversationId ?? null;
+  const threadRootId = await changeThread(writer, input);
   if (!input.undoes) {
     const [earlier] = await writer.tx
       .select()
@@ -472,8 +477,14 @@ export async function recordOrMergeChange(
       .limit(1)
       .for('update');
     const opened = earlier?.undoEnc ? openChange(writer.services.custody, earlier) : null;
-    // Both with an Undo (that still opens) or both without one: else each keeps its own.
-    const fits = earlier && (input.undo ? opened !== null : earlier.undoEnc === null);
+    // Both with an Undo (that still opens) or both without one: else each keeps its own. Only into the thing's last
+    // change, and only when that was made in the same conversation and thread: one from before another thread's save
+    // would undo that save too.
+    const fits =
+      earlier &&
+      earlier.conversationId === conversationId &&
+      earlier.threadRootId === threadRootId &&
+      (input.undo ? opened !== null : earlier.undoEnc === null);
     if (earlier && fits) {
       const fields = mergedFields(earlier.mergeFields ?? [], merge.fields).slice(0, 50);
       const payload = input.undo && opened ? merge.undo(opened.undo.payload, input.undo.payload) : null;
@@ -501,6 +512,7 @@ export async function recordOrMergeChange(
   const changeId = await recordChange(writer, {
     ...input,
     at,
+    threadRootId,
     title: merge.title(merge.fields),
     merge: input.undoes ? null : { key: merge.key, fields: merge.fields },
   });
