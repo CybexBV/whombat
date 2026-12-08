@@ -191,7 +191,14 @@ describe('its words', () => {
     const switching = AUTOMATION_AUTHORING_GUIDE.split(/(?<=\.) /).find((s) =>
       s.includes('switch an existing one'),
     );
-    for (const fact of ['mail', 'helpdesk', '{{trigger.text}}', '{{trigger.title}}', '{{trigger.url}}'])
+    for (const fact of [
+      'mail',
+      'helpdesk',
+      '{{trigger.text}}',
+      '{{trigger.title}}',
+      '{{trigger.url}}',
+      '{{trigger.messageId}}',
+    ])
       expect(switching, fact).toContain(fact);
     expect(
       MCP_TOOLS.automation_read.output.safeParse({

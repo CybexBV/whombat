@@ -16,8 +16,8 @@ import { stripHelpdeskScopeContent } from '../helpdesk-triggers/items';
 import { homeOf } from '../hermes-home/housekeeping';
 import { stripMailScopeContent } from '../mail-triggers/index';
 import { dropSessions, finishedAutomationSessions, sessionDropKey } from '../runtime/sessions';
-import { readsTriggerIn } from './steps/words';
 import { type AutomationRunRow, loadRunRow, loadStepRows } from './store';
+import { readsTriggerIn } from './trigger-handover';
 
 const ENDED: readonly string[] = ['succeeded', 'failed', 'cancelled', 'skipped'];
 /** A step in these states renders nothing again in this run. */
