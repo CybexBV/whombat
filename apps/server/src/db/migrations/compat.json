@@ -753,6 +753,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "A charging station's sessions (docs/decisions/victron.md VIC-20): a new table evcs_sessions the health pass fills from what it reads every 5 minutes. The release before it never reads or writes it; sessions seen meanwhile stay for when it is back. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0124_prompt_parts": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "The parts of a repository for /code (docs/decisions/prompts.md): table prompt_parts, the main parts T3 Code's last look found per project and a look under way. The release before it never reads or writes the table, and /code runs on the whole project as it always did. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

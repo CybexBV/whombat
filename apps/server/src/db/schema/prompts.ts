@@ -4,9 +4,9 @@
  * `title` and `text` stay null until the person changes its words, so an unedited one still follows the shipped words.
  * Changed only through the commit pipeline (`prompts/commands.ts`).
  */
-import type { PromptAi, PromptRun } from '@whombat/core';
+import type { PromptAi, PromptPart, PromptRun } from '@whombat/core';
 import { sql } from 'drizzle-orm';
-import { boolean, index, integer, jsonb, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core';
+import { boolean, index, integer, jsonb, pgTable, primaryKey, text, uniqueIndex } from 'drizzle-orm/pg-core';
 import { ts } from './common';
 import { burrows } from './tenancy';
 
@@ -48,3 +48,30 @@ export const prompts = pgTable(
 );
 
 export type PromptRow = typeof prompts.$inferSelect;
+
+/**
+ * The main parts of a T3 Code project's repository for `/code`'s step after the project (docs/decisions/prompts.md):
+ * the list the last look found, and a look under way. One row per project; changed only through the commit pipeline
+ * (`prompts/parts.ts`).
+ */
+export const promptParts = pgTable(
+  'prompt_parts',
+  {
+    burrowId: text('burrow_id')
+      .notNull()
+      .references(() => burrows.id, { onDelete: 'cascade' }),
+    /** T3 Code's id of the project. */
+    projectId: text('project_id').notNull(),
+    /** The last list a look found; null until one did. A look that failed later keeps it. */
+    parts: jsonb('parts').$type<PromptPart[]>(),
+    lookedAt: ts('looked_at'),
+    /** When the look under way started; null while none is. */
+    lookingSince: ts('looking_since'),
+    /** When the last look ended without a list; null once one found a list. */
+    failedAt: ts('failed_at'),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.burrowId, t.projectId] })],
+);
+
+export type PromptPartsRow = typeof promptParts.$inferSelect;

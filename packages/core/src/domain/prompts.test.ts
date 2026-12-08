@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   PROMPT_COUNCIL_LINES,
   PROMPT_DESCRIPTION_MAX,
+  PROMPT_FOCUS_LINE,
   PROMPT_MERGE_MARK,
   PROMPT_OWN_IT_LINE,
   PROMPT_SUBAGENT_LINES,
@@ -12,6 +13,7 @@ import {
   promptBadgesIn,
   promptBadgesShown,
   promptLastRun,
+  promptLine,
   promptMayMerge,
   promptSkillsIn,
   promptTask,
@@ -112,6 +114,33 @@ describe('what a thread is given', () => {
       task.startsWith('Challenge my idea, described below.\n\nWhat’s your idea?\nDrop the worker.\n\n'),
     ).toBe(true);
     expect(task).toContain(PROMPT_OWN_IT_LINE);
+  });
+
+  it('points the thread at the parts the person chose, after the answer and before the switches', () => {
+    const task = promptTask({
+      text: 'Hunt for bugs.',
+      ownIt: true,
+      answer: { question: 'Where?', answer: 'Sign-in.' },
+      focus: [
+        { name: 'Server', about: 'The API.', paths: ['apps/server'] },
+        { name: 'Contracts', about: '', paths: ['packages/core', 'packages/protocol'] },
+      ],
+    });
+    const at = (part: string) => task.indexOf(part);
+    expect(at('Sign-in.')).toBeLessThan(at('apps/server'));
+    expect(at('packages/core, packages/protocol')).toBeLessThan(at(PROMPT_FOCUS_LINE));
+    expect(at(PROMPT_FOCUS_LINE)).toBeLessThan(at(PROMPT_OWN_IT_LINE));
+    expect(promptTask({ text: 'Hunt for bugs.', ownIt: false, focus: [] })).toBe('Hunt for bugs.');
+  });
+
+  it('names the chosen parts in Chat’s line after the project, counting past three', () => {
+    expect(promptLine('Hunt for bugs', 'Whombat')).toBe('Hunt for bugs · Whombat');
+    expect(promptLine('Hunt for bugs', 'Whombat', ['Server', 'Contracts'])).toBe(
+      'Hunt for bugs · Whombat · Server, Contracts',
+    );
+    expect(promptLine('Hunt for bugs', 'Whombat', ['A', 'B', 'C', 'D', 'E'])).toBe(
+      'Hunt for bugs · Whombat · A, B, C +2',
+    );
   });
 
   it('finds when it last ran on a project', () => {

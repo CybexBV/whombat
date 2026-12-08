@@ -577,7 +577,11 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          text: promptLine(title, b.project.title),
+          text: promptLine(
+            title,
+            b.project.title,
+            (b.focus ?? []).map((p) => p.name),
+          ),
           ...(b.rootId ? { threadRootId: b.rootId } : {}),
         }),
       },
@@ -601,7 +605,11 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          text: promptLine(prompt.title, b.project.title),
+          text: promptLine(
+            prompt.title,
+            b.project.title,
+            (b.focus ?? []).map((p) => p.name),
+          ),
           ...(b.rootId ? { threadRootId: b.rootId } : {}),
         }),
       },

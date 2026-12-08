@@ -4,8 +4,9 @@ import {
   type UploadItem,
   uploadStatusText,
 } from '@whombat/client';
+import type { PromptParts } from '@whombat/client/react';
 import type { VoiceTypingView } from '@whombat/client/voice/react';
-import type { Principal, Prompt, PromptAi, PromptProject } from '@whombat/core';
+import type { Principal, Prompt, PromptAi, PromptPart, PromptProject } from '@whombat/core';
 import { ArrowUp, Paperclip, Smile } from 'lucide-react';
 import {
   type ChangeEvent,
@@ -54,6 +55,8 @@ export interface ComposerPrompts {
   list: readonly Prompt[];
   projects: PromptProjectsState;
   models: PromptModelsState;
+  /** The chosen project's main parts for `/code`'s step after the project; absent: no such step. */
+  parts?: PromptParts;
   onCodeOpen: (open: boolean) => void;
   use: (prompt: Prompt, project: PromptProject, overrides?: UsePromptOverrides) => Promise<boolean>;
   runCustom: (input: {
@@ -62,6 +65,7 @@ export interface ComposerPrompts {
     ai: PromptAi | null;
     ownIt: boolean;
     merge: boolean;
+    focus: PromptPart[];
   }) => Promise<boolean>;
 }
 
@@ -789,6 +793,7 @@ function ComposerView({
       prompts={prompts.list}
       projects={prompts.projects}
       models={prompts.models}
+      {...(prompts.parts ? { parts: prompts.parts } : {})}
       onRunSaved={prompts.use}
       onRunCustom={prompts.runCustom}
     />

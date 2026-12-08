@@ -107,6 +107,8 @@ export const WORK_SETTINGS = {
   'prompts.remove': ask('you.prompts', 'Remove a prompt'),
   'prompts.restore': ask('you.prompts', 'Bring back the prompts Whombat shipped, as shipped'),
   'prompts.projects': NONE,
+  'prompts.parts': NONE,
+  'prompts.lookAtParts': NONE,
   'prompts.use': NONE,
   'prompts.run': NONE,
   'councils.goAhead': NONE,

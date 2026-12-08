@@ -8,8 +8,10 @@ import {
   PROMPT_GROUPS,
   type Prompt,
   type PromptGroup,
+  type PromptPart,
   type PromptProject,
 } from '@whombat/core';
+import type { PromptPartsResponse } from '@whombat/core/contracts';
 import { interpolate } from '@whombat/core/i18n';
 import { aiModelKey, type DelegationAiDraft, withAiModel } from './delegationAi';
 import { clientTree } from './i18n/catalog';
@@ -278,15 +280,79 @@ export function promptProjectRows(
 /** “Ran today”, “Ran yesterday”, “Ran 3 days ago”, then “Ran on 10 Nov” (by the viewer's own days). */
 export function promptRanWord(at: string, now: Date = new Date(), locale?: string | null): string {
   const w = clientTree(locale, ASKS_AREA_WORDS).prompts;
-  const months = Object.values(w.months);
+  return dayWord(at, now, locale, {
+    today: w.ranToday,
+    yesterday: w.ranYesterday,
+    daysAgo: w.ranDaysAgo,
+    on: w.ranOn,
+  });
+}
+
+/** When a project's parts were found: “Looked today”, “Looked 3 days ago”, “Looked on 2 Nov”. */
+export function promptLookedWord(at: string, now: Date = new Date(), locale?: string | null): string {
+  const w = clientTree(locale, ASKS_AREA_WORDS).prompts;
+  return dayWord(at, now, locale, {
+    today: w.lookedToday,
+    yesterday: w.lookedYesterday,
+    daysAgo: w.lookedDaysAgo,
+    on: w.lookedOn,
+  });
+}
+
+function dayWord(
+  at: string,
+  now: Date,
+  locale: string | null | undefined,
+  words: { today: string; yesterday: string; daysAgo: string; on: string },
+): string {
+  const months = Object.values(clientTree(locale, ASKS_AREA_WORDS).prompts.months);
   const then = new Date(at);
   const dayOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const days = Math.round((dayOf(now) - dayOf(then)) / 86_400_000);
-  if (days <= 0) return w.ranToday;
-  if (days === 1) return w.ranYesterday;
-  if (days < 14) return interpolate(w.ranDaysAgo, { days });
+  if (days <= 0) return words.today;
+  if (days === 1) return words.yesterday;
+  if (days < 14) return interpolate(words.daysAgo, { days });
   const year = then.getFullYear() === now.getFullYear() ? '' : ` ${then.getFullYear()}`;
-  return interpolate(w.ranOn, { date: `${then.getDate()} ${months[then.getMonth()] ?? ''}${year}` });
+  return interpolate(words.on, { date: `${then.getDate()} ${months[then.getMonth()] ?? ''}${year}` });
+}
+
+/**
+ * What `/code`'s step after the project shows for the project's parts (Whombat docs/decisions/prompts.md): the list
+ * (with whether a look runs again meanwhile), a first look under way, a look that found nothing, T3 Code not there, or
+ * nothing heard yet.
+ */
+export type PromptPartsShown =
+  | { kind: 'list'; parts: readonly PromptPart[]; lookedAt: string | null; looking: boolean }
+  | { kind: 'looking' }
+  | { kind: 'failed' }
+  | { kind: 't3'; t3: 'not_connected' | 'unreachable' }
+  | { kind: 'waiting' };
+
+export function promptPartsShown(data: PromptPartsResponse | null | undefined): PromptPartsShown {
+  if (!data) return { kind: 'waiting' };
+  if (data.parts?.length)
+    return { kind: 'list', parts: data.parts, lookedAt: data.lookedAt, looking: data.looking };
+  if (data.t3 !== 'ready') return { kind: 't3', t3: data.t3 };
+  if (data.looking) return { kind: 'looking' };
+  if (data.failed) return { kind: 'failed' };
+  return { kind: 'waiting' };
+}
+
+/** Ticks a part on or off by its name; the whole project is no part ticked. */
+export function togglePromptPart(chosen: readonly string[], name: string): string[] {
+  return chosen.includes(name) ? chosen.filter((n) => n !== name) : [...chosen, name];
+}
+
+/**
+ * The parts a run is pointed at: those ticked that the list still has, in the list's order. Empty: the whole project,
+ * and nothing is sent (a Whombat from before the parts refuses the field).
+ */
+export function promptFocus(
+  parts: readonly PromptPart[] | null | undefined,
+  chosen: readonly string[],
+): PromptPart[] {
+  if (!parts?.length || !chosen.length) return [];
+  return parts.filter((p) => chosen.includes(p.name));
 }
 
 /** The `/code` launcher's last step: the provider first, then that provider's models (Whombat docs/decisions/prompts.md). */

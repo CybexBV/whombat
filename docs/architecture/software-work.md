@@ -15,16 +15,22 @@ shipped prompt they changed, removed (`hidden`) or ran, whose null title, descri
 shipped ones and whose empty description or question means none (`prompts/view.ts` reads them together). Keeping,
 changing, removing and bringing back the shipped ones are `prompts.create`, `prompts.save`, `prompts.remove` and
 `prompts.restore` through the pipeline, the person's only. Everyday prompts (`onRepository: false`) open through
-`/prompt` and fill the draft. Repository work opens through `/code` in a modal (sheet on mobile) in three steps. The first
+`/prompt` and fill the draft. Repository work opens through `/code` in a modal (sheet on mobile) in four steps. The first
 chooses a saved repository prompt from sections (`promptSections` in `@whombat/client`: the three run most recently,
 then each group), with a preview of its description, skills, runs and words and a field for the answer to its
 question, or custom text; the second chooses a T3 Code project (`prompts.projects`, cached a minute); the third
+chooses which of the project's main parts the work is about (none: the whole project). Choosing a project asks
+`prompts.lookAtParts` (`prompts/parts.ts`): when the project has no list from the last week, the person's commit
+`prompts.lookAtParts` claims a look (one at a time per project, `prompt_parts.looking_since`) and the server starts a
+read-only T3 Code thread in the project's checkout on a quick model at its lowest effort (`quickSeat`), waits for it,
+reads its JSON answer (`partsOf`), settles the thread and records the list or the failure with `prompts.partsLooked`;
+the apps poll `prompts.parts` while it looks and keep the old list meanwhile. The fourth
 chooses one of T3 Code's own providers (`delegations.models`), then its model, effort and Fast (`promptAiProviders`),
 and the improve-nearby and merge options pre-filled from the prompt (no merge for the `big` group, `promptMayMerge`). `prompts.use` (with optional per-run `ai`, `ownIt` and `merge`
-overrides and the `answer`, required when the prompt asks) and `prompts.run` (for custom words), in one commit, post
-the person's line (“<title> · <project>”) in their Chat through `send_message`, so the thread and the agent's turn start
+overrides, the ticked parts as `focus` and the `answer`, required when the prompt asks) and `prompts.run` (for custom words), in one commit, post
+the person's line (“<title> · <project>”, then up to three ticked parts) in their Chat through `send_message`, so the thread and the agent's turn start
 as for a typed message, record a hidden brief for the agent (`domain/agent-brief.ts`) with the prompt's words between
-marker lines (`promptTask`: the words, the answer under its question, the ownership line and the merge lines when on,
+marker lines (`promptTask`: the words, the answer under its question, the focus note on the ticked parts, the ownership line and the merge lines when on,
 when it last ran on that project), the project, the connection's handle and the AI as T3 Code takes it, and record the run on saved prompts. The
 agent's turn reads the line with the brief and starts the T3 Code thread with `t3_thread_launch`; the T3 Code watch and
 wakes take it from there. The shipped prompts that leave open points end with `PROMPT_COUNCIL_LINES`: a council in the

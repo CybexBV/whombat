@@ -558,6 +558,9 @@ const TABLE = {
   'prompts.remove': DESTRUCTIVE,
   'prompts.restore': DESTRUCTIVE,
   'prompts.projects': READ,
+  'prompts.parts': READ,
+  // Starts a look in T3 Code after its commit; one under way isn't started twice, but a lost answer isn't resent.
+  'prompts.lookAtParts': NEVER,
   'prompts.use': NEVER,
   'prompts.run': NEVER,
   'councils.goAhead': RECEIPT,

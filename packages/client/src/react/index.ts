@@ -24,6 +24,7 @@ export * from './looksAhead';
 export * from './members';
 export * from './monitoring';
 export * from './mutations';
+export * from './promptParts';
 export * from './protected';
 export * from './queries';
 export * from './quiet';

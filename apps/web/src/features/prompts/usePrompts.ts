@@ -7,7 +7,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { CommitResult } from '@whombat/client';
 import { queryKeys } from '@whombat/client/query';
 import { queryHook, useApiMutation } from '@whombat/client/react';
-import type { CouncilProviderOption, Prompt, PromptAi } from '@whombat/core';
+import type { CouncilProviderOption, Prompt, PromptAi, PromptPart } from '@whombat/core';
 import {
   api,
   type DelegationModelsResponse,
@@ -147,6 +147,8 @@ export interface UsePromptOverrides {
   merge?: boolean;
   /** The person's answer to the prompt's question (`Prompt.ask`); the server refuses one that asks without it. */
   answer?: string;
+  /** The parts of the repository the run is pointed at; absent or empty: the whole project. */
+  focus?: PromptPart[];
 }
 
 /**
@@ -175,6 +177,7 @@ export function useUsePrompt(burrow: string) {
             ...(overrides?.ownIt !== undefined ? { ownIt: overrides.ownIt } : {}),
             ...(overrides?.merge !== undefined ? { merge: overrides.merge } : {}),
             ...(overrides?.answer?.trim() ? { answer: overrides.answer.trim() } : {}),
+            ...(overrides?.focus?.length ? { focus: overrides.focus } : {}),
           },
         }),
       );
@@ -201,6 +204,7 @@ export function useRunCodePrompt(burrow: string) {
         ai?: PromptAi | null;
         ownIt?: boolean;
         merge?: boolean;
+        focus?: PromptPart[];
       },
     ) => {
       const result = okData(
@@ -215,6 +219,7 @@ export function useRunCodePrompt(burrow: string) {
             ...(input.ownIt !== undefined ? { ownIt: input.ownIt } : {}),
             ...(input.merge !== undefined ? { merge: input.merge } : {}),
             ...(input.ai !== undefined ? { ai: input.ai } : {}),
+            ...(input.focus?.length ? { focus: input.focus } : {}),
           },
         }),
       );

@@ -23,7 +23,7 @@ import type {
   SavePromptBody,
   UsePromptBody,
 } from '@whombat/core/contracts';
-import { burrow } from '@whombat/fixtures';
+import { burrow, promptPartsFixture } from '@whombat/fixtures';
 import { COUNCIL_PROVIDER_OPTIONS } from './councilSetupFixtures';
 
 const B = `/api/v1/burrows/${burrow.slug}`;
@@ -131,6 +131,13 @@ export function createPromptFixtures(options: PromptWorldOptions = {}) {
     if (route === 'GET ') return list();
     if (route === 'GET /projects')
       return json({ projects: t3 === 'ready' ? PROMPT_FIXTURE_PROJECTS : null, t3 });
+    // Every demo project's parts were looked at two days ago; a look asked for again answers the same list.
+    if (route === 'GET /parts' || route === 'POST /parts')
+      return json(
+        t3 === 'ready'
+          ? promptPartsFixture(new Date())
+          : { parts: null, lookedAt: null, looking: false, failed: false, t3 },
+      );
     if (route === 'POST /restore') {
       const own = prompts.filter((p) => !p.starter);
       const kept = new Map(prompts.filter((p) => p.starter).map((p) => [p.id, p]));
@@ -176,7 +183,11 @@ export function createPromptFixtures(options: PromptWorldOptions = {}) {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
-            text: promptLine(title, b.project.title),
+            text: promptLine(
+              title,
+              b.project.title,
+              (b.focus ?? []).map((p) => p.name),
+            ),
             ...(b.rootId ? { threadRootId: b.rootId } : {}),
           }),
         }),
@@ -206,7 +217,11 @@ export function createPromptFixtures(options: PromptWorldOptions = {}) {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
-            text: promptLine(prompt.title, b.project.title),
+            text: promptLine(
+              prompt.title,
+              b.project.title,
+              (b.focus ?? []).map((p) => p.name),
+            ),
             ...(b.rootId ? { threadRootId: b.rootId } : {}),
           }),
         }),
