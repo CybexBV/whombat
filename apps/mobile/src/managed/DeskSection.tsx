@@ -39,7 +39,7 @@ import { Alert, Switch, View } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { useAgentWords } from '../data/useAgent';
 import { useI18n, useMobileT } from '../i18n';
-import { showNotice } from '../screens/feedback';
+import { showFailure, showNotice } from '../screens/feedback';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { ClockField } from '../ui/ClockField';
@@ -423,7 +423,12 @@ function VoicePart({
   const { rawLocale } = useI18n();
   const theme = useTheme();
   const player = useVoicePlayer();
-  const listen = useDeskListen(api, { assistant, play: player.play, onFailed: showNotice });
+  const listen = useDeskListen(api, {
+    assistant,
+    play: player.play,
+    // A voice that couldn't play is a failure: an alert the person taps away.
+    onFailed: (text) => showFailure(text, rawLocale),
+  });
   return (
     <Part>
       <Head title={view.title} meta={view.meta} />

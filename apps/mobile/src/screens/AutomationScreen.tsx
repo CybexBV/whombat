@@ -18,7 +18,7 @@ import { useApiMutation, useAutomation, useAutomationRuns, useAutomations } from
 import type { AutomationFlowItem, AutomationPlanLine } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { type ReactNode, useState } from 'react';
-import { Alert, Platform, RefreshControl, ScrollView, Switch, View } from 'react-native';
+import { Alert, Platform, ScrollView, Switch, View } from 'react-native';
 import { PrincipalAvatar } from '../avatars/Avatars';
 import { automationDeleteText, automationGone, automationListText } from '../data/automations';
 import { useBurrowBase, useViewContext } from '../data/BurrowProvider';
@@ -48,7 +48,7 @@ import {
   Reply,
   Zap,
 } from '../ui/icons';
-import { Button, ErrorState, SectionLabel, SkeletonRows } from '../ui/primitives';
+import { Button, ErrorState, SectionLabel, SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { switchColors } from '../ui/switchColors';
 import { Touchable } from '../ui/Touchable';
@@ -223,12 +223,7 @@ export function AutomationScreen({ navigation, route }: Props) {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 24 + bottomRoom }}
         refreshControl={
-          <RefreshControl
-            refreshing={detail.isRefetching || runs.isRefetching}
-            onRefresh={refresh}
-            colors={[theme.colors.ink]}
-            progressBackgroundColor={theme.colors.sf}
-          />
+          <ThemedRefreshControl refreshing={detail.isRefetching || runs.isRefetching} onRefresh={refresh} />
         }
       >
         <View

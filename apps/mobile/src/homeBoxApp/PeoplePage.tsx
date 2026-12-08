@@ -519,6 +519,7 @@ function WayRow({
                   accessibilityLabel={`${job.label}: ${way.title}`}
                   accessibilityHint={job.line}
                   {...switchColors(theme, on)}
+                  style={{ minHeight: 44 }}
                 />
               </View>
             );

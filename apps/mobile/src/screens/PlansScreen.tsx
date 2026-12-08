@@ -10,7 +10,7 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { usePlans } from '@whombat/client/react';
 import { useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { useBurrow } from '../data/BurrowProvider';
 import { whereOf } from '../data/people';
 import {
@@ -27,7 +27,7 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { BackBar, LargeTitle, Screen } from '../ui/headers';
 import { ListRow } from '../ui/ListRow';
-import { Chip, ErrorState, QuietText, Section, SkeletonRows } from '../ui/primitives';
+import { Chip, ErrorState, QuietText, Section, SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { PlanMarkerView, stateColor } from './PlanScreen';
 
@@ -65,13 +65,7 @@ export function PlansScreen({ route, navigation }: Props) {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 20 + bottomRoom }}
         refreshControl={
-          <RefreshControl
-            refreshing={query.isRefetching}
-            onRefresh={() => void query.refetch()}
-            colors={[theme.colors.ink]}
-            tintColor={theme.colors.mut}
-            progressBackgroundColor={theme.colors.sf}
-          />
+          <ThemedRefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />
         }
       >
         <LargeTitle title={tMobile('screens.plans')} />

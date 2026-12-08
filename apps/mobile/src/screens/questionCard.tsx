@@ -6,6 +6,7 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { CircleHelp } from '../ui/icons';
 import { Touchable } from '../ui/Touchable';
+import { hitSlopFor } from '../ui/touchTarget';
 import { QuestionReplies } from './questionReplies';
 
 /**
@@ -69,6 +70,7 @@ export function QuestionCard({
           accessibilityRole="button"
           accessibilityLabel={question.question}
           accessibilityHint={t('screens2.message.questionShow')}
+          hitSlop={hitSlopFor(24)}
           style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, minHeight: 24 }}
         >
           <CircleHelp size={16} color={theme.colors.warn} strokeWidth={1.75} style={{ marginTop: 2 }} />

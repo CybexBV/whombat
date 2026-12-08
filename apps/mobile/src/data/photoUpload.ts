@@ -1,7 +1,8 @@
 /**
  * A picked or taken photo as it goes up (AP-908): a camera photo longer than 2048px on its longest side is scaled to
  * 2048 and saved as JPEG at 0.8 by expo-image-manipulator (`scalesDown`, `photoResize`), which also leaves its EXIF
- * (location included) behind; anything else, and any photo the phone can't scale, goes as picked.
+ * (location included) behind; anything else, and any photo the phone can't scale, goes as picked. The JPEG made is a
+ * copy in the cache: the caller hands it to `releasePrepared` once its upload is over (`uploadCopies.ts`).
  */
 import { File } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
@@ -16,6 +17,7 @@ import {
   scalesDown,
 } from './attachments';
 import { financeJpeg } from './financeFiles';
+import { uploadCopies } from './uploadCopies';
 
 type PickerAsset = Parameters<typeof fromImageAsset>[0] & { width?: number; height?: number };
 
@@ -39,6 +41,7 @@ export async function preparePhoto(
     const resize = hold(ImageManipulator.manipulate(image).resize(photoResize(image.width, image.height)));
     const scaled = hold(await resize.renderAsync());
     const saved = await scaled.saveAsync({ format: SaveFormat.JPEG, compress: PHOTO_JPEG_QUALITY });
+    uploadCopies.note(saved.uri);
     return scaledPhoto(file, { uri: saved.uri, size: new File(saved.uri).size });
   } catch {
     return file;
@@ -76,6 +79,7 @@ export async function prepareFinancePhoto(
           )
         : image;
     const saved = await scaled.saveAsync({ format: SaveFormat.JPEG, compress: PHOTO_JPEG_QUALITY });
+    uploadCopies.note(saved.uri);
     return financeJpeg(file, { uri: saved.uri, size: new File(saved.uri).size });
   } catch {
     return null;

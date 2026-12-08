@@ -12,6 +12,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { DEMO } from './data/config';
+import { sweepUploadCopies } from './data/uploadCopies';
 import { noteEndingsAfterFirstFrame } from './errors/nativeErrorNotes';
 import { MobileI18nProvider } from './i18n/provider';
 import { sharedFiles } from './lib/sharedCache';
@@ -43,8 +44,10 @@ function Root() {
   const theme = useTheme();
   const fontsReady = useAppFonts();
   // Downloaded copies of shared files go once they are a day old (BP-A21), and at sign-out.
+  // Photos made smaller for an upload that an earlier run didn't finish go as well.
   useEffect(() => {
     sharedFiles.sweep().catch(() => {});
+    sweepUploadCopies();
   }, []);
   // How Android says the earlier runs ended, once the first screen is drawn.
   useEffect(() => noteEndingsAfterFirstFrame(), []);

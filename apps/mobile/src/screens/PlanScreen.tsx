@@ -12,7 +12,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { usePlan, usePlanWrite } from '@whombat/client/react';
 import { api } from '@whombat/core/contracts';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, RefreshControl, ScrollView, View } from 'react-native';
+import { ActivityIndicator, Alert, ScrollView, View } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { plainMenu } from '../data/nativeMenu';
 import {
@@ -33,7 +33,7 @@ import { BackBar, Screen } from '../ui/headers';
 import { EllipsisVertical } from '../ui/icons';
 import { ListRow } from '../ui/ListRow';
 import { hasNativeMenu, MenuSheet, NativeMenu } from '../ui/nativeMenu';
-import { Button, ErrorState, Section, Skeleton, SkeletonRows } from '../ui/primitives';
+import { Button, ErrorState, Section, Skeleton, SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { Touchable } from '../ui/Touchable';
 import { AddStepSheet } from './AddStepSheet';
@@ -361,13 +361,7 @@ export function PlanScreen({ route, navigation }: Props) {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ gap: 22, paddingTop: 4, paddingBottom: 28 + bottomRoom }}
         refreshControl={
-          <RefreshControl
-            refreshing={query.isRefetching}
-            onRefresh={() => void query.refetch()}
-            colors={[theme.colors.ink]}
-            tintColor={theme.colors.mut}
-            progressBackgroundColor={theme.colors.sf}
-          />
+          <ThemedRefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />
         }
       >
         <View style={{ gap: 10, paddingHorizontal: 22 }}>

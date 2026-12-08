@@ -20,6 +20,7 @@ import { useI18n } from '../i18n';
 import { expoFileApi } from '../managed/expoFiles';
 import { fileChunkSource } from '../managed/files';
 import { type PickedFile, uploadRetryable } from './attachments';
+import { releasePrepared } from './uploadCopies';
 
 let counter = 0;
 const localId = () => `upl_${Date.now().toString(36)}_${(counter++).toString(36)}`;
@@ -74,6 +75,8 @@ export function useComposerUploads(burrow: string, conversationId: string | null
             onReserved: (attachmentId) => reserved.current.set(id, attachmentId),
           });
           dispatch({ type: 'ready', localId: id, attachment });
+          // On the Whombat now: a JPEG the phone made for it isn't needed again (a retry is only for a failure).
+          releasePrepared([file]);
         } catch (err) {
           if (err instanceof UploadError && err.cancelled) return;
           markFinal(id, !uploadRetryable(err));
@@ -107,6 +110,8 @@ export function useComposerUploads(burrow: string, conversationId: string | null
     (id: string) => {
       aborts.current.get(id)?.abort();
       discard(id);
+      const file = files.current.get(id);
+      if (file) releasePrepared([file]);
       files.current.delete(id);
       markFinal(id, false);
       dispatch({ type: 'remove', localId: id });
@@ -132,6 +137,8 @@ export function useComposerUploads(burrow: string, conversationId: string | null
     (ids: readonly string[]) => {
       for (const item of items)
         if (item.attachment && ids.includes(item.attachment.id)) {
+          const file = files.current.get(item.localId);
+          if (file) releasePrepared([file]);
           files.current.delete(item.localId);
           reserved.current.delete(item.localId);
           dispatch({ type: 'remove', localId: item.localId });
@@ -147,6 +154,7 @@ export function useComposerUploads(burrow: string, conversationId: string | null
     return () => {
       for (const c of inFlight.values()) c.abort();
       inFlight.clear();
+      releasePrepared([...files.current.values()]);
       files.current.clear();
       reserved.current.clear();
       setFinal(new Set());

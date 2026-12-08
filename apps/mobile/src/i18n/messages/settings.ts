@@ -207,7 +207,7 @@ export const SETTINGS_NL: Record<keyof typeof SETTINGS_EN, MessageValue> = {
     'Koppel eerst het scherm van deze Whombat, op zijn pagina. Dan kun je kiezen wat hier verschijnt.',
   'settings2.settle.chat': 'CHAT',
   'settings2.settle.merged': 'Afhandelen zodra de code is samengevoegd',
-  'settings2.settle.mergedHint': 'Als de pull request waar een thread om vroeg op GitHub is samengevoegd',
+  'settings2.settle.mergedHint': 'Als de pull request waar een gesprek om vroeg op GitHub is samengevoegd',
   'settings2.settle.note':
     'Nooit terwijl {name} er nog aan werkt of op je antwoord wacht. Een nieuw bericht opent een thread weer.',
   'settings2.cancel': 'Annuleren',

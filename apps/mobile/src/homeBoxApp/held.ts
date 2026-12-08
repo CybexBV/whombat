@@ -2,13 +2,17 @@
  * One connection and one query cache per Home box while any of its pages is open (docs/decisions/home.md). Home, a
  * room, a device and People each hold the same one, so they share the person's sealed session and what it read; the
  * Home box's live messages go into that cache once, however many pages show. When the last page of a Home box closes,
- * its session closes and everything it read goes, so nothing of the home stays on the phone.
+ * its session closes and everything it read goes, so nothing of the home stays on the phone. While the app is in the
+ * background the connection rests after a short grace and opens again when the app is back (`pauseInBackground`).
  */
 import type { QueryClient } from '@tanstack/react-query';
 import { HOME_BOX_STATUS_KEY } from '@whombat/client/home-box/react';
 import { applyHomeLiveEvent, type HomeConnection } from '@whombat/client/home-box-app';
 import { makeHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
 import { QUERY_ROOT } from '@whombat/client/query';
+import { AppState } from 'react-native';
+import { type AppStateSource, pauseInBackground } from '../managed/backgroundPause';
+import { pausableHomeConnection } from './pausable';
 
 export interface HeldHomeBox {
   readonly box: string;
@@ -37,10 +41,11 @@ export function holdHomeBox(
   box: string,
   make: () => HomeConnection,
   now: () => Date = () => new Date(),
+  appState: AppStateSource = AppState,
 ): HeldHomeBox {
   let k = kept.get(box);
   if (!k) {
-    const connection = make();
+    const connection = pausableHomeConnection(make);
     const queryClient = makeHomeBoxQueryClient();
     let open = connection.state().phase === 'open';
     const made: Kept = {
@@ -64,7 +69,13 @@ export function holdHomeBox(
       }
       open = isOpen;
     });
+    const stopPause = pauseInBackground({
+      pause: () => connection.pause(),
+      resume: () => connection.resume(),
+      appState,
+    });
     made.stop = () => {
+      stopPause();
       offLive();
       offState();
     };

@@ -9,7 +9,7 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { queryHook } from '@whombat/client/react';
 import { api } from '@whombat/core';
-import { Linking, RefreshControl, ScrollView, View } from 'react-native';
+import { Linking, ScrollView, View } from 'react-native';
 import { useBurrowBase, useViewContext } from '../data/BurrowProvider';
 import { canvasMeta, canvasProblem, canvasReadingMarkdown, canvasText } from '../data/canvas';
 import { useI18n, useMobileT } from '../i18n';
@@ -19,7 +19,7 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { MessageBody } from '../ui/chat';
 import { BackBar, Screen } from '../ui/headers';
-import { Button, ErrorState, QuietText, SkeletonRows } from '../ui/primitives';
+import { Button, ErrorState, QuietText, SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Canvas'>;
@@ -62,12 +62,7 @@ export function CanvasScreen({ route, navigation }: Props) {
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingBottom: 28 + bottomRoom }}
         refreshControl={
-          <RefreshControl
-            refreshing={query.isRefetching}
-            onRefresh={() => void query.refetch()}
-            colors={[theme.colors.ink]}
-            progressBackgroundColor={theme.colors.sf}
-          />
+          <ThemedRefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />
         }
       >
         <View style={{ paddingHorizontal: 22, paddingBottom: 16, gap: 6 }}>

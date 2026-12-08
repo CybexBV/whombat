@@ -18,7 +18,7 @@ import {
 import { type HomeRole, homeAppError } from '@whombat/client/home-box-app';
 import { useHomeRule, useHomeRuleDelete, useHomeRuleRuns } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useState } from 'react';
-import { Alert, RefreshControl, ScrollView, View } from 'react-native';
+import { Alert, ScrollView, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { useHomeHere, useHomeLive } from '../../managed/useHomeBox';
 import type { RootStackParamList } from '../../navigation/routes';
@@ -26,6 +26,7 @@ import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { BackBar, Screen } from '../../ui/headers';
 import { ArrowRightLeft, ChevronRight, Clock, Settings, SlidersVertical } from '../../ui/icons';
+import { ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
 import { HomePauseCard, useHomeControls, WaitMark } from './controls';
@@ -85,14 +86,12 @@ export function HomeRuleScreen({ navigation, route }: Props) {
         }}
         refreshControl={
           rules ? (
-            <RefreshControl
+            <ThemedRefreshControl
               refreshing={detail.isRefetching}
               onRefresh={() => {
                 void detail.refetch();
                 void runs.refetch();
               }}
-              colors={[theme.colors.ink]}
-              progressBackgroundColor={theme.colors.sf}
             />
           ) : undefined
         }

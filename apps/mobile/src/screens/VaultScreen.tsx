@@ -14,7 +14,7 @@ import { vaultEntryTag } from '@whombat/client';
 import { useVault, useVaultNetworks } from '@whombat/client/react';
 import { vaultCopy } from '@whombat/core/vault';
 import { useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { useBurrowBase, useViewContext } from '../data/BurrowProvider';
 import { useAgentWords } from '../data/useAgent';
 import { vaultEntryRows, vaultNetworkRows, vaultSavedIntroFor } from '../data/vault';
@@ -28,7 +28,7 @@ import { Lock } from '../ui/icons';
 import { ListRow } from '../ui/ListRow';
 import { PLACE_SIDE, PlaceCard, PlaceRow, PlaceState, PlaceTitle } from '../ui/place';
 import { PlacesButton } from '../ui/places';
-import { Button, CardNote, Section } from '../ui/primitives';
+import { Button, CardNote, Section, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { AddToVaultSheet } from './AddToVaultSheet';
 
@@ -96,14 +96,12 @@ export function VaultScreen({ navigation, route }: Props) {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingHorizontal: PLACE_SIDE, paddingBottom: 28 + bottomRoom, gap: 18 }}
         refreshControl={
-          <RefreshControl
+          <ThemedRefreshControl
             refreshing={query.isRefetching}
             onRefresh={() => {
               void query.refetch();
               void networks.refetch();
             }}
-            colors={[theme.colors.ink]}
-            progressBackgroundColor={theme.colors.sf}
           />
         }
       >

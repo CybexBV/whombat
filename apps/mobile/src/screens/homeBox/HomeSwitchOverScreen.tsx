@@ -16,7 +16,7 @@ import {
   homeSwitchOverView,
 } from '@whombat/client/home-box';
 import { homeAppQueryKey, useHomeRules } from '@whombat/client/home-box-app/react';
-import { RefreshControl, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { homeFill } from '../../data/homeSection';
 import { useI18n } from '../../i18n';
 import { useHomeHere, useHomeLive } from '../../managed/useHomeBox';
@@ -25,6 +25,7 @@ import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { BackBar, Screen } from '../../ui/headers';
 import { Check, CircleMinus, Cloud, Info, type LucideIcon, TriangleAlert } from '../../ui/icons';
+import { ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
 import { HomePauseCard, useHomeControls, WaitMark } from './controls';
@@ -88,14 +89,12 @@ export function HomeSwitchOverScreen({ navigation, route }: Props) {
         }}
         refreshControl={
           rules ? (
-            <RefreshControl
+            <ThemedRefreshControl
               refreshing={all.isRefetching}
               onRefresh={() => {
                 void all.refetch();
                 if (rules.may) void ha.refetch();
               }}
-              colors={[theme.colors.ink]}
-              progressBackgroundColor={theme.colors.sf}
             />
           ) : undefined
         }

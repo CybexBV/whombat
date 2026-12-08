@@ -87,6 +87,7 @@ export function ControlPart({
           accessibilityLabel={view.label}
           accessibilityRole="switch"
           {...switchColors(theme, on)}
+          style={{ minHeight: 44 }}
         />
       </View>
       <ErrorLine text={problem} />

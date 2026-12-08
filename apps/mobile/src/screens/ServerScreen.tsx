@@ -86,7 +86,7 @@ import {
 } from '@whombat/core';
 import { KEEP_QUIET_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { Linking, RefreshControl, ScrollView, View } from 'react-native';
+import { Linking, ScrollView, View } from 'react-native';
 import { useAppUpdatesOn } from '../data/appUpdates';
 import { useBurrowBase, useNow, useNowLabel } from '../data/BurrowProvider';
 import { rangeOptions } from '../data/dashboard';
@@ -110,11 +110,12 @@ import { BackBar, Screen } from '../ui/headers';
 import { Clock, Ellipsis } from '../ui/icons';
 import { InlineRename } from '../ui/inlineRename';
 import { hasNativeMenu, MenuSheet, NativeMenu } from '../ui/nativeMenu';
-import { Button, ErrorState, QuietText, SkeletonRows } from '../ui/primitives';
+import { Button, ErrorState, QuietText, SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { LevelPill } from '../ui/statusMark';
 import { Touchable } from '../ui/Touchable';
 import { UnderlineTabs } from '../ui/UnderlineTabs';
+import { showFailure } from './feedback';
 import { FindMyPart } from './findmy/FindMyPart';
 import { CardSkeletons, ReadNote } from './home/OverviewParts';
 import { NewChatSheet } from './NewChatSheet';
@@ -177,13 +178,19 @@ export function ServerScreen({
   // and Undo.
   const thing = `server:${serverId}`;
   const watch = useThingWatch({ params: { burrow: slug, thing } }, { retry: false });
-  const quiet = useQuietActions(slug, thing, { timeZone, note: quietNote(showToast) });
+  const quiet = useQuietActions(slug, thing, {
+    timeZone,
+    note: quietNote(showToast, (text) => showFailure(text, rawLocale)),
+  });
   const agent = useAgentWords();
   // Keep quiet for a while and a check's limit: on a Whombat at session minor 9.
   const keepsQuiet = protocolAtLeast(useSessionProtocol(), KEEP_QUIET_MINOR);
   const [keeping, setKeeping] = useState(false);
   const [limitFor, setLimitFor] = useState<LimitView | null>(null);
-  const limits = useSetWatchLimit(slug, thing, { note: quietNote(showToast), assistantName: agent.name });
+  const limits = useSetWatchLimit(slug, thing, {
+    note: quietNote(showToast, (text) => showFailure(text, rawLocale)),
+    assistantName: agent.name,
+  });
   const fleetName = fleet.data?.servers.find((s) => s.id === serverId)?.name;
   // What the assistant found out about the server and the plan it offers (handle-it.md); none on an older Whombat.
   const look = useLookResearch({ params: { burrow: slug }, query: { key: thing } }, { retry: false });
@@ -252,7 +259,11 @@ export function ServerScreen({
   const appsHere = { agentHasApps: agentReportsApps(allGuests), manage: false, locale: rawLocale };
   const appsNote = appsOn ? appUpdatesNote(allGuests, rawLocale) : null;
   const unraidOp = useUnraidOp(serverId, shown);
-  const keep = useKeepQuiet(slug, thing, { name: shown, timeZone, note: quietNote(showToast) });
+  const keep = useKeepQuiet(slug, thing, {
+    name: shown,
+    timeZone,
+    note: quietNote(showToast, (text) => showFailure(text, rawLocale)),
+  });
   const hold = keepsQuiet && d ? holdView(d, rawLocale) : null;
   const canKeepQuiet = keepsQuiet && (!!watch.data?.mayChange || !!d?.keptQuiet?.canEnd);
   const subject: ChatSubject = { kind: 'server', id: serverId, name: shown };
@@ -387,15 +398,7 @@ export function ServerScreen({
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingHorizontal: INSET, paddingBottom: 24 + bottomRoom, gap: 14 }}
         showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={pulling}
-            onRefresh={refresh}
-            colors={[theme.colors.ink]}
-            tintColor={theme.colors.mut}
-            progressBackgroundColor={theme.colors.sf}
-          />
-        }
+        refreshControl={<ThemedRefreshControl refreshing={pulling} onRefresh={refresh} />}
       >
         <ServerHead
           head={dash.head}

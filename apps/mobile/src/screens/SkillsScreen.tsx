@@ -23,7 +23,7 @@ import {
 } from '@whombat/client/skill-library';
 import { useSkillLibrary, useSkillLibraryWrite } from '@whombat/client/skill-library/react';
 import { memo, useCallback, useDeferredValue, useMemo, useState } from 'react';
-import { FlatList, RefreshControl, Switch, TextInput, View } from 'react-native';
+import { FlatList, Switch, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBurrowBase, useViewContext } from '../data/BurrowProvider';
 import { skillRowLabel, skillsPhoneText } from '../data/skillLibrary';
@@ -35,7 +35,15 @@ import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
 import { BackBar, Screen } from '../ui/headers';
 import { ChevronDown, ChevronRight, Search, X } from '../ui/icons';
-import { CardNote, ErrorState, QuietText, Section, SkeletonRows, toneColor } from '../ui/primitives';
+import {
+  CardNote,
+  ErrorState,
+  QuietText,
+  Section,
+  SkeletonRows,
+  ThemedRefreshControl,
+  toneColor,
+} from '../ui/primitives';
 import { switchColors } from '../ui/switchColors';
 import { Touchable } from '../ui/Touchable';
 import { hitSlopFor } from '../ui/touchTarget';
@@ -215,12 +223,7 @@ export function SkillsScreen({ navigation }: Props) {
         windowSize={7}
         contentContainerStyle={{ paddingBottom: 28 + insets.bottom }}
         refreshControl={
-          <RefreshControl
-            refreshing={query.isRefetching}
-            onRefresh={() => void query.refetch()}
-            colors={[theme.colors.ink]}
-            progressBackgroundColor={theme.colors.sf}
-          />
+          <ThemedRefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />
         }
         renderItem={({ item: block }) =>
           block.kind === 'group' ? (

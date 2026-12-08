@@ -1,6 +1,6 @@
 /**
  * Mobile primitives in the mock's language: buttons (44 / 52dp), filter chips, mono section labels,
- * 20dp grouped lists, status lines and quiet states. Colors come from the theme only.
+ * 20dp grouped lists, status lines, quiet states and pull to refresh. Colors come from the theme only.
  */
 
 import type { Tone } from '@whombat/core';
@@ -8,6 +8,8 @@ import type { ReactNode } from 'react';
 import {
   type AccessibilityState,
   ActivityIndicator,
+  RefreshControl,
+  type RefreshControlProps,
   type StyleProp,
   StyleSheet,
   View,
@@ -334,3 +336,19 @@ const useStyles = makeStyles((t) =>
     },
   }),
 );
+
+/**
+ * Pull to refresh in the theme's colours on both systems (Android's spinner on `sf`, iOS's in `mut`). Every other prop
+ * goes to React Native's own, so a ScrollView can hand it its children and style as it does its own.
+ */
+export function ThemedRefreshControl(props: RefreshControlProps) {
+  const theme = useTheme();
+  return (
+    <RefreshControl
+      colors={[theme.colors.ink]}
+      tintColor={theme.colors.mut}
+      progressBackgroundColor={theme.colors.sf}
+      {...props}
+    />
+  );
+}

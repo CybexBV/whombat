@@ -11,7 +11,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { USAGE_WINDOWS, type UsageWindow, usageText, usageView } from '@whombat/client';
 import { useSpendOverview } from '@whombat/client/react';
 import { useState } from 'react';
-import { Platform, RefreshControl, ScrollView, View } from 'react-native';
+import { Platform, ScrollView, View } from 'react-native';
 import { useBurrow } from '../data/BurrowProvider';
 import { useAgentWords } from '../data/useAgent';
 import { useI18n, useMobileT } from '../i18n';
@@ -23,6 +23,7 @@ import { BackBar, Screen } from '../ui/headers';
 import { ChartNoAxesColumn } from '../ui/icons';
 import { PLACE_SIDE, PlaceState, PlaceTitle } from '../ui/place';
 import { PlacesButton } from '../ui/places';
+import { ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { Touchable } from '../ui/Touchable';
 
@@ -57,11 +58,9 @@ export function SpendScreen({ navigation, route }: Props) {
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingHorizontal: PLACE_SIDE, paddingBottom: 28 + bottomRoom, gap: 18 }}
         refreshControl={
-          <RefreshControl
+          <ThemedRefreshControl
             refreshing={overview.isRefetching}
             onRefresh={() => void overview.refetch()}
-            colors={[theme.colors.ink]}
-            progressBackgroundColor={theme.colors.sf}
           />
         }
       >

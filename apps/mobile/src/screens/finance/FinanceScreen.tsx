@@ -14,7 +14,7 @@ import { invalidateFinance } from '@whombat/client/query';
 import { useSessionProtocol } from '@whombat/client/react';
 import { FINANCE_LIST_MAX } from '@whombat/core';
 import { useMemo, useState } from 'react';
-import { Linking, RefreshControl, ScrollView, View } from 'react-native';
+import { Linking, ScrollView, View } from 'react-native';
 import { useBurrowBase } from '../../data/BurrowProvider';
 import {
   financeCardOn,
@@ -39,7 +39,7 @@ import { useTheme } from '../../theme/theme';
 import { BackBar, Screen } from '../../ui/headers';
 import { Camera, ChevronRight, ExternalLink, Folder, ImageIcon, type LucideIcon } from '../../ui/icons';
 import { PlacesButton } from '../../ui/places';
-import { Button, ErrorState, SectionLabel, SkeletonRows } from '../../ui/primitives';
+import { Button, ErrorState, SectionLabel, SkeletonRows, ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
 import { useSnapReceipt } from './snap';
@@ -122,7 +122,7 @@ export function FinanceScreen({ navigation, route }: Props) {
       <ScrollView
         contentContainerStyle={{ paddingBottom: bottomRoom + 24 }}
         refreshControl={
-          <RefreshControl
+          <ThemedRefreshControl
             refreshing={refreshing}
             onRefresh={() => {
               setRefreshing(true);

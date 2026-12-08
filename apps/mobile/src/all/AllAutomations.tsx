@@ -9,7 +9,7 @@ import { type AutomationListRow, automationListRows } from '@whombat/client';
 import { useAgentSchedules, useAutomations } from '@whombat/client/react';
 import { unifiedWords } from '@whombat/client/unified';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { type OnlyTellsYouRow, onlyTellsYouRows } from '../data/automations';
 import { useBurrowBase, useViewContext } from '../data/BurrowProvider';
 import { useAgentWords } from '../data/useAgent';
@@ -22,7 +22,7 @@ import { useScheduleActions } from '../screens/agent/scheduleActions';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Screen } from '../ui/headers';
-import { SkeletonRows } from '../ui/primitives';
+import { SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { TabTop } from '../ui/topRow';
 import { UnreachableLine, useRowWhombats } from './AllChat';
@@ -241,15 +241,7 @@ function AllAutomationsScreen() {
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 18 + bottomRoom }}
-        refreshControl={
-          <RefreshControl
-            refreshing={pulling}
-            onRefresh={refresh}
-            colors={[theme.colors.ink]}
-            tintColor={theme.colors.mut}
-            progressBackgroundColor={theme.colors.sf}
-          />
-        }
+        refreshControl={<ThemedRefreshControl refreshing={pulling} onRefresh={refresh} />}
       >
         <UnreachableLine text={unreachable} />
         <View style={{ paddingHorizontal: 16, paddingTop: 12, gap: 16 }}>

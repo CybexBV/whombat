@@ -502,6 +502,8 @@ export function HomeChoices({ view, controls }: { view: HomeChoicesView; control
                 { text: ask.confirm, style: 'destructive', onPress: go },
               ]);
             }}
+            // Up to 44 tall within the strip's own padding: the options sit side by side, so only up and down.
+            hitSlop={{ top: 3, bottom: 3 }}
             style={{
               minHeight: 38,
               paddingHorizontal: 11,

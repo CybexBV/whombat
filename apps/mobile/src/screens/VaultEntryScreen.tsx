@@ -26,7 +26,7 @@ import {
   vaultTotpProblem,
 } from '@whombat/core/vault';
 import { useEffect, useMemo, useState } from 'react';
-import { AccessibilityInfo, Alert, RefreshControl, ScrollView, Switch, View } from 'react-native';
+import { AccessibilityInfo, Alert, ScrollView, Switch, View } from 'react-native';
 import { PrincipalAvatar } from '../avatars/Avatars';
 import { useBurrowBase, useViewContext } from '../data/BurrowProvider';
 import {
@@ -48,7 +48,16 @@ import { useTheme } from '../theme/theme';
 import { FormField, FormMessage } from '../ui/formField';
 import { BackBar, Screen } from '../ui/headers';
 import { ListRow } from '../ui/ListRow';
-import { Button, CardNote, ErrorState, Section, SkeletonRows, StatusDot, toneColor } from '../ui/primitives';
+import {
+  Button,
+  CardNote,
+  ErrorState,
+  Section,
+  SkeletonRows,
+  StatusDot,
+  ThemedRefreshControl,
+  toneColor,
+} from '../ui/primitives';
 import { Segmented } from '../ui/Segmented';
 import { StatusPill } from '../ui/StatusPill';
 import { useBottomRoom } from '../ui/screenBottom';
@@ -154,12 +163,7 @@ export function VaultEntryScreen({ route, navigation }: Props) {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 28 + bottomRoom }}
         refreshControl={
-          <RefreshControl
-            refreshing={query.isRefetching}
-            onRefresh={() => void query.refetch()}
-            colors={[theme.colors.ink]}
-            progressBackgroundColor={theme.colors.sf}
-          />
+          <ThemedRefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />
         }
       >
         <View style={{ paddingHorizontal: 22, paddingBottom: 14, gap: 4 }}>

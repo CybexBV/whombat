@@ -14,6 +14,7 @@ import type { PickedFile } from '../../data/attachments';
 import { useBurrowBase } from '../../data/BurrowProvider';
 import { type PhoneBusiness, phoneToday, snapChoice, snapDone } from '../../data/financePhone';
 import { prepareFinancePhotos } from '../../data/photoUpload';
+import { releasePrepared } from '../../data/uploadCopies';
 import { usePhoneFinance } from '../../data/usePhoneFinance';
 import { useI18n, useMobileT } from '../../i18n';
 import { expoFileApi } from '../../managed/expoFiles';
@@ -45,6 +46,8 @@ export function useAddToFinance(options: { onDone?: (note: string) => void } = {
   const businesses = useMemo<PhoneBusiness[]>(() => admins.data?.administrations ?? [], [admins.data]);
   const [waiting, setWaiting] = useState<readonly PickedFile[] | null>(null);
   const [busy, setBusy] = useState(false);
+  // One batch at a time: a second tap while one goes up would end the first one's busy state early.
+  const going = useRef(false);
   const after = useAfterSheet();
   const onDone = useRef(options.onDone);
   onDone.current = options.onDone;
@@ -52,6 +55,11 @@ export function useAddToFinance(options: { onDone?: (note: string) => void } = {
   const send = useCallback(
     async (files: readonly PickedFile[], business: PhoneBusiness | null) => {
       if (!files.length) return;
+      if (going.current) {
+        releasePrepared(files);
+        return;
+      }
+      going.current = true;
       setBusy(true);
       let added = 0;
       // Bytes the box already has come back as the document that is there: said as such, not as added.
@@ -74,7 +82,10 @@ export function useAddToFinance(options: { onDone?: (note: string) => void } = {
       } catch {
         showFailure(t('finance.snap.failed'), rawLocale);
       } finally {
+        going.current = false;
         setBusy(false);
+        // Sent or not, the JPEGs made for these photos aren't needed any more.
+        releasePrepared(files);
       }
       if (added > 0 || already > 0) {
         const note = added > 0 ? snapDone(business, added, rawLocale) : tp('finance.snap.already', already);
@@ -88,6 +99,10 @@ export function useAddToFinance(options: { onDone?: (note: string) => void } = {
   const add = useCallback(
     (files: readonly PickedFile[]) => {
       if (!files.length) return;
+      if (going.current) {
+        releasePrepared(files);
+        return;
+      }
       const choice = snapChoice(businesses, phoneToday());
       if (choice.kind === 'pick') setWaiting(files);
       else void send(files, choice.kind === 'one' ? choice.business : null);
@@ -112,7 +127,11 @@ export function useAddToFinance(options: { onDone?: (note: string) => void } = {
   const sheet = (
     <Sheet
       visible={waiting !== null}
-      onClose={() => setWaiting(null)}
+      onClose={() => {
+        // Closed without a business: nothing goes up, and the JPEGs made for it go.
+        if (waiting) releasePrepared(waiting);
+        setWaiting(null);
+      }}
       onDismissed={after.onDismissed}
       label={t('finance.snap.which')}
     >
