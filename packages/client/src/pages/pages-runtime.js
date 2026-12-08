@@ -75,13 +75,27 @@
     return got ? decoder.decode(got.bytes) : null;
   };
 
-  const blobUrls = new Map();
+  let blobUrls = new Map();
+  const revokedBlobMaps = new WeakSet();
+  const revokeBlobs = (map) => {
+    revokedBlobMaps.add(map);
+    for (const url of map.values()) {
+      if (url && typeof URL.revokeObjectURL === 'function') {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {}
+      }
+    }
+    map.clear();
+  };
   /** A `blob:` URL of this frame for a file (pictures and media), or null. */
-  const blobUrl = async (path) => {
-    if (blobUrls.has(path)) return blobUrls.get(path);
+  const blobUrl = async (path, map = blobUrls) => {
+    if (map.has(path)) return map.get(path);
     const got = await file(path);
+    if (revokedBlobMaps.has(map)) return null;
+    if (map.has(path)) return map.get(path);
     const url = got ? URL.createObjectURL(new Blob([got.bytes], { type: got.type || typeFor(path) })) : null;
-    blobUrls.set(path, url);
+    map.set(path, url);
     return url;
   };
 
@@ -180,7 +194,7 @@
   const IMPORT_IN_CSS = /@import\s+(?:url\(\s*)?(['"])([^'"]+)\1\s*\)?([^;]*);/g;
 
   /** CSS with its `url()`s (fonts as `data:`, the rest as `blob:`) and `@import`s (inline) in place. */
-  const rewriteCss = async (css, from, depth = 0) => {
+  const rewriteCss = async (css, from, depth = 0, blobs = blobUrls) => {
     let out = css;
     if (depth < 4) {
       const imports = [];
@@ -193,7 +207,7 @@
         const text = target?.path ? await textOf(target.path) : null;
         let inlined = '';
         if (text !== null && target?.path) {
-          inlined = await rewriteCss(text, target.path, depth + 1);
+          inlined = await rewriteCss(text, target.path, depth + 1, blobs);
           if (imp.media) inlined = `@media ${imp.media}{${inlined}}`;
         }
         out = out.replace(imp.whole, () => inlined);
@@ -208,7 +222,7 @@
     const done = new Map();
     await Promise.all(
       [...refs].map(async ([ref, path]) => {
-        done.set(ref, isFont(path) ? await dataUrl(path) : await blobUrl(path));
+        done.set(ref, isFont(path) ? await dataUrl(path) : await blobUrl(path, blobs));
       }),
     );
     return out.replace(URL_IN_CSS, (whole, _q, ref) => {
@@ -222,7 +236,7 @@
 
   const SRCSET = /\s*([^\s,]+)(\s+[^,]+)?\s*(?:,|$)/g;
 
-  const rewriteSrcset = async (value, from) => {
+  const rewriteSrcset = async (value, from, blobs = blobUrls) => {
     const candidates = [];
     value.replace(SRCSET, (_whole, url, descriptor) => {
       candidates.push({ url, descriptor: descriptor || '' });
@@ -231,7 +245,7 @@
     const out = await Promise.all(
       candidates.map(async (c) => {
         const target = resolve(from, c.url);
-        const url = target?.path ? await blobUrl(target.path) : null;
+        const url = target?.path ? await blobUrl(target.path, blobs) : null;
         return `${url || c.url}${c.descriptor}`;
       }),
     );
@@ -254,7 +268,7 @@
   ];
 
   /** The page at `path` as a document with its files in place. */
-  const rewritePage = async (html, path) => {
+  const rewritePage = async (html, path, blobs = blobUrls) => {
     const doc = new DOMParser().parseFromString(html, 'text/html');
     for (const el of doc.querySelectorAll('base')) el.remove();
     // A page that sends you on to another (`<meta http-equiv="refresh" content="0;url=…">`) opens that one.
@@ -270,14 +284,16 @@
         const target = resolve(path, el.getAttribute(attr));
         if (!target?.path) continue;
         jobs.push(
-          blobUrl(target.path).then((url) => {
+          blobUrl(target.path, blobs).then((url) => {
             if (url) el.setAttribute(attr, url);
           }),
         );
       }
     for (const el of doc.querySelectorAll('img[srcset], source[srcset]'))
       jobs.push(
-        rewriteSrcset(el.getAttribute('srcset'), path).then((value) => el.setAttribute('srcset', value)),
+        rewriteSrcset(el.getAttribute('srcset'), path, blobs).then((value) =>
+          el.setAttribute('srcset', value),
+        ),
       );
     for (const el of doc.querySelectorAll('link[rel~="stylesheet" i][href]')) {
       const target = resolve(path, el.getAttribute('href'));
@@ -289,16 +305,20 @@
           const style = doc.createElement('style');
           const media = el.getAttribute('media');
           if (media) style.setAttribute('media', media);
-          style.textContent = cssText(await rewriteCss(css, cssPath));
+          style.textContent = cssText(await rewriteCss(css, cssPath, 0, blobs));
           el.replaceWith(style);
         }),
       );
     }
     for (const el of doc.querySelectorAll('style'))
-      jobs.push(rewriteCss(el.textContent || '', path).then((css) => (el.textContent = cssText(css))));
+      jobs.push(
+        rewriteCss(el.textContent || '', path, 0, blobs).then((css) => (el.textContent = cssText(css))),
+      );
     for (const el of doc.querySelectorAll('[style]'))
       jobs.push(
-        rewriteCss(el.getAttribute('style') || '', path).then((css) => el.setAttribute('style', css)),
+        rewriteCss(el.getAttribute('style') || '', path, 0, blobs).then((css) =>
+          el.setAttribute('style', css),
+        ),
       );
     for (const el of doc.querySelectorAll('script[src]')) {
       const target = resolve(path, el.getAttribute('src'));
@@ -336,8 +356,8 @@
   };
 
   /** A picture of the set shown as a page of its own. */
-  const imagePage = async (path) => {
-    const url = await blobUrl(path);
+  const imagePage = async (path, blobs = blobUrls) => {
+    const url = await blobUrl(path, blobs);
     if (!url) return null;
     const name = path.split('/').pop() || path;
     const safe = name.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -348,6 +368,8 @@
 
   let current = null;
   let currentQuery = '';
+  let currentHash = '';
+  let showSeq = 0;
 
   /** A file of the set as a `fetch()` answer; null when `input` isn't one of the set's files. */
   const setAnswer = (input) => {
@@ -599,15 +621,27 @@
   };
 
   const show = async (path, hash, query) => {
+    const seq = ++showSeq;
     current = path;
     currentQuery = query;
+    currentHash = hash;
+    const nextBlobs = new Map();
     let html;
-    if (isImage(path)) html = await imagePage(path);
+    if (isImage(path)) html = await imagePage(path, nextBlobs);
     else {
       const text = await textOf(path);
-      if (text !== null && current === path) {
-        const page = await rewritePage(text, path);
+      if (seq !== showSeq) {
+        revokeBlobs(nextBlobs);
+        return;
+      }
+      if (text !== null) {
+        const page = await rewritePage(text, path, nextBlobs);
+        if (seq !== showSeq) {
+          revokeBlobs(nextBlobs);
+          return;
+        }
         if (page.redirect) {
+          revokeBlobs(nextBlobs);
           send({
             type: 'whombat.pages.open',
             path: page.redirect.path || path,
@@ -619,11 +653,17 @@
         html = page.html;
       }
     }
-    if (current !== path) return;
+    if (seq !== showSeq) {
+      revokeBlobs(nextBlobs);
+      return;
+    }
     if (!html) {
+      revokeBlobs(nextBlobs);
       send({ type: 'whombat.pages.failed', path });
       return;
     }
+    const prevBlobs = blobUrls;
+    blobUrls = nextBlobs;
     // The page reads its own address's `?…` as it would on a web server.
     try {
       history.replaceState(null, '', query || location.pathname);
@@ -631,6 +671,7 @@
     document.open();
     document.write(html);
     document.close();
+    revokeBlobs(prevBlobs);
     // document.open() dropped every listener on this window: listen again.
     listen();
     watch();
@@ -641,7 +682,8 @@
         send({ type: 'whombat.pages.escape' });
     });
     const done = () => {
-      scrollTo(hash);
+      if (seq !== showSeq) return;
+      scrollTo(currentHash);
       send({ type: 'whombat.pages.shown', path, title: (document.title || '').slice(0, 300) });
     };
     if (document.readyState === 'complete') done();
@@ -661,9 +703,14 @@
     }
     if (!message || typeof message.type !== 'string') return;
     if (message.type === 'whombat.pages.show' && typeof message.path === 'string') {
+      const hash = typeof message.hash === 'string' ? message.hash : '';
       const query = typeof message.query === 'string' && /^(\?|$)/.test(message.query) ? message.query : '';
-      if (current === message.path && currentQuery === query) return;
-      void show(message.path, typeof message.hash === 'string' ? message.hash : '', query);
+      if (current === message.path && currentQuery === query) {
+        currentHash = hash;
+        scrollTo(hash);
+        return;
+      }
+      void show(message.path, hash, query);
     } else if (message.type === 'whombat.pages.file') {
       const answer = waiting.get(message.id);
       if (!answer) return;

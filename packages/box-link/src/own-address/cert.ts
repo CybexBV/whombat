@@ -4,6 +4,7 @@
  * keeps its own own-cert and foreign-cert records where it stores state (Postgres on Whombat, JSON/SQLite on Home).
  */
 import { createHash, X509Certificate } from 'node:crypto';
+import { isIP } from 'node:net';
 import { createSecureContext, type SecureContext } from 'node:tls';
 import {
   OWN_ADDRESS_CT_POLL_S,
@@ -61,7 +62,11 @@ export function ownAddressReadDue(o: {
 
 /** The SHA-256 of a certificate's DER SubjectPublicKeyInfo, lower-case hex (Cert Spotter's `pubkey_sha256`). */
 export function spkiSha256(certPem: string): string {
-  const der = new X509Certificate(certPem).publicKey.export({ type: 'spki', format: 'der' });
+  return spkiOf(new X509Certificate(certPem));
+}
+
+function spkiOf(cert: X509Certificate): string {
+  const der = cert.publicKey.export({ type: 'spki', format: 'der' });
   return createHash('sha256').update(der).digest('hex');
 }
 
@@ -98,21 +103,31 @@ export interface OwnAddressCertRecord {
 /**
  * Verifies a certificate pair handed out by the manager against `expectedHost` and its declared SPKI SHA-256, and
  * builds a TLS 1.2+ `SecureContext`. Throws if the host or SPKI doesn't match or the key/cert pair is invalid.
+ *
+ * The host and the validity window are read from the certificate itself, not from what the manager says about it:
+ * a browser checks the certificate, so serving one that names another host, or trusting dates it doesn't carry,
+ * would break visitors while the box believed all was well.
  */
 export function verifyOwnAddressCert(
   pair: OwnAddressCertResponse,
   expectedHost: string,
 ): ServedOwnAddressCert {
   if (pair.host !== expectedHost) throw new Error('the certificate is for another host');
-  const spki = spkiSha256(pair.certPem);
+  const cert = new X509Certificate(pair.certPem);
+  // Browsers match only the subject alternative names (never the common name), case-insensitively, with wildcards.
+  const named = isIP(expectedHost)
+    ? cert.checkIP(expectedHost)
+    : cert.checkHost(expectedHost, { subject: 'never' });
+  if (!named) throw new Error('the certificate doesn’t name this host');
+  const spki = spkiOf(cert);
   if (spki !== pair.spkiSha256) throw new Error('the certificate’s key isn’t the one named');
   const context = createSecureContext({ cert: pair.certPem, key: pair.keyPem, minVersion: 'TLSv1.2' });
   return {
     host: expectedHost,
     serial: pair.serial,
     spkiSha256: spki,
-    notBefore: new Date(pair.notBefore),
-    notAfter: new Date(pair.notAfter),
+    notBefore: cert.validFromDate,
+    notAfter: cert.validToDate,
     context,
   };
 }
@@ -430,7 +445,10 @@ export class OwnAddressCertManager {
   contextFor(host: string): SecureContext | null {
     if (!this.servesHost(host)) return null;
     const served = this.served.get(host);
-    return served && served.notAfter > this.now() ? served.context : null;
+    if (!served) return null;
+    // Only inside the certificate's own window: a browser refuses it before its start as much as after its end.
+    const now = this.now();
+    return served.notBefore <= now && served.notAfter > now ? served.context : null;
   }
 
   context(): SecureContext | null {

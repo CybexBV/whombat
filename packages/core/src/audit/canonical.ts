@@ -58,10 +58,15 @@ function serialize(value: unknown, path: string): string {
       return serializeString(value, path);
     case 'object': {
       if (Array.isArray(value)) {
-        const items = value.map((item, i) => {
-          if (item === undefined) throw new CanonicalJsonError('undefined in array', `${path}[${i}]`);
-          return serialize(item, `${path}[${i}]`);
-        });
+        // `map` skips holes in sparse arrays, which would print `[1,,2]` or make `[,]` equal `[]`,
+        // so walk every index and treat a hole like `undefined`.
+        const items: string[] = [];
+        for (let i = 0; i < value.length; i++) {
+          if (!(i in value) || value[i] === undefined) {
+            throw new CanonicalJsonError('undefined in array', `${path}[${i}]`);
+          }
+          items.push(serialize(value[i], `${path}[${i}]`));
+        }
         return `[${items.join(',')}]`;
       }
       if (!isPlainObject(value)) throw new CanonicalJsonError('Only plain objects are allowed', path);

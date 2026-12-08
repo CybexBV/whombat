@@ -497,7 +497,7 @@ export function createRequests(core: RequestsCore) {
     callOptions: CallOptions,
   ): Promise<OperationResponse> {
     try {
-      return await exportCall(op, input, callOptions);
+      return await readTooLarge(op, input, callOptions);
     } catch (error) {
       const details = (error instanceof StreamError ? error.details : undefined) as
         | Record<string, unknown>

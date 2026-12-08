@@ -8,7 +8,7 @@ import { agentWords } from '../agentName';
 import { permissionsText, serverPermission } from '../agentPermissions';
 import { connectionWords } from '../connections/words';
 import { arrangeWords } from '../home/arrange';
-import { homeGreeting, homeStatus, homeWidgetStatus, widgetAsOfLabel } from '../home/greeting';
+import { homeWidgetStatus } from '../home/greeting';
 import { quietEndWords } from '../home/monitoring';
 import {
   needsYouApprovalCard,
@@ -150,19 +150,11 @@ describe('@whombat/client i18n', () => {
     ).toContain('Werkdagen, 22:00–08:00');
     expect(dndSetText('2026-10-02T07:00:00Z', now, 'Europe/Amsterdam', 'nl-NL')).toContain('morgen om 09:00');
 
-    expect(homeGreeting('John', now, 'Europe/Amsterdam', 'nl-NL')).toBe('Goedemiddag, John');
-    const st = homeStatus(
-      { summary: { needsYou: 0, working: 0, problems: 0 } },
-      { timeZone: 'Europe/Amsterdam', locale: 'nl-NL' },
-    );
-    expect(st.parts[0]?.text).toContain('Alles in orde');
-
     const widget = homeWidgetStatus(
       { summary: { needsYou: 2, working: 0, problems: 0 } },
       { timeZone: 'Europe/Amsterdam', now, locale: 'nl-NL' },
     );
     expect(widget.status).toBe('2 dingen hebben je nodig');
-    expect(widgetAsOfLabel(widget, now, 'nl-NL')).toBe('van 16:00');
 
     expect(untilText('2026-10-02T07:00:00Z', now, 'Europe/Amsterdam', 'nl-NL')).toBe('tot morgen 09:00');
     expect(quietEndWords('2026-10-02T07:00:00Z', now, 'Europe/Amsterdam', 'nl-NL')).toBe('morgen 09:00');

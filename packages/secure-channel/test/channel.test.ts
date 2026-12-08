@@ -10,10 +10,12 @@ import {
   FRAME_CEILING,
   fingerprint,
   generateIdentity,
+  INITIAL_WINDOW_BYTES,
   MAX_MESSAGE_BYTES,
   memoryByteStreamPair,
   openInitiator,
   type SecureChannelError,
+  secureByteStream,
 } from '../src/index.js';
 import { ByteStreamMessageStream, silentComponentLogger } from '../src/message-stream.js';
 import { connectPair, dec, enc, identities, settle } from './support.js';
@@ -381,6 +383,61 @@ describe('limits', () => {
     await expect(c.send(enc('after'))).rejects.toMatchObject({ code: 'REKEY_REQUIRED', reason: 'messages' });
     expect(FRAME_CEILING).toBeLessThan(2 ** 32 - 1);
     await c.close();
+  });
+
+  it('keeps window records working under a tiny message cap and refuses a fractional cap', async () => {
+    // Both sides grant more than the initial window at once: a 4-byte WINDOW record a 1-byte cap must not refuse.
+    const limits = { maxMessageBytes: 1, receiveWindowBytes: INITIAL_WINDOW_BYTES * 2 };
+    const { c, a } = await connectPair({ clientLimits: limits, applianceLimits: limits });
+    expect(c.maxMessageBytes).toBe(1);
+    await c.send(enc('x'));
+    expect(dec(await a.receive())).toBe('x');
+    await a.send(enc('y'));
+    expect(dec(await c.receive())).toBe('y');
+    await c.close();
+    expect(await a.closed).toBeUndefined();
+    expect(await c.closed).toBeUndefined();
+    await expect(connectPair({ clientLimits: { maxMessageBytes: 1.5 } })).rejects.toThrow(RangeError);
+  });
+
+  it('cuts byte-stream writes at the connection’s own message cap', async () => {
+    const limits = { maxMessageBytes: 1024 };
+    const { c, a } = await connectPair({ clientLimits: limits, applianceLimits: limits });
+    const out = secureByteStream(c);
+    const data = new Uint8Array(5000).map((_, i) => i % 251);
+    out.write(data);
+    const pieces: Uint8Array[] = [];
+    let total = 0;
+    while (total < data.byteLength) {
+      const piece = await a.receive();
+      if (!piece) break;
+      pieces.push(piece);
+      total += piece.byteLength;
+    }
+    expect(pieces.every((p) => p.byteLength <= 1024)).toBe(true);
+    expect(Buffer.concat(pieces)).toEqual(Buffer.from(data));
+    await out.close();
+    expect(await a.closed).toBeUndefined();
+  });
+
+  it('delivers nothing that arrives after a local close, while earlier messages still drain', async () => {
+    const { c, a } = await connectPair();
+    await a.send(enc('early'));
+    const queue = (c as unknown as { queue: Uint8Array[] }).queue;
+    for (let i = 0; i < 100 && queue.length === 0; i++) await new Promise((r) => setTimeout(r, 5));
+    expect(queue).toHaveLength(1);
+    const closing = c.close();
+    // A DATA record decrypted after the close started, before the transport finished closing.
+    const late = enc('late');
+    const record = new Uint8Array(5 + late.byteLength);
+    new DataView(record.buffer).setUint32(1, late.byteLength, false);
+    record.set(late, 5);
+    (c as unknown as { onData(d: Uint8Array): void }).onData(record);
+    expect(dec(await c.receive())).toBe('early');
+    expect(await c.receive()).toBeNull();
+    await closing;
+    expect(await c.receive()).toBeNull();
+    expect(await c.closed).toBeUndefined();
   });
 
   it('refuses sends after close', async () => {

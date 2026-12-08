@@ -37,7 +37,7 @@ describe('the link between the boxes', () => {
       seq: 0xffff_ffff,
       last: false,
       // Base64: four characters for every three bytes, padded.
-      data: 'A'.repeat(Math.ceil(bytes / 3) * 4),
+      data: Buffer.alloc(bytes).toString('base64'),
     });
     expect(LinkFrame.safeParse(chunk(HOME_LINK_CHUNK_BYTES)).success).toBe(true);
     expect(LinkFrame.safeParse(chunk(HOME_LINK_CHUNK_BYTES + 3)).success).toBe(false);

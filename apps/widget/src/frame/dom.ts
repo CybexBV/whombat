@@ -1,5 +1,7 @@
-/** A tiny DOM builder for the frame. Every string becomes a text node. */
+/** A tiny DOM builder for the frame (every string becomes a text node), and its document’s language and theme. */
 import { splitRichTemplate } from '@whombat/core/i18n';
+import type { WidgetTranslator } from '../i18n/catalog';
+import type { FrameParams } from './bridge';
 
 type Child = Node | string | null | undefined | false;
 type AttrValue = string | number | boolean | null | undefined;
@@ -83,4 +85,24 @@ export function focusables(root: Element): HTMLElement[] {
     const details = el.closest('details');
     return !details || details.open || (el.tagName === 'SUMMARY' && el.parentElement === details);
   });
+}
+
+export function applyFrameLanguage(doc: Document, lang: string, words: WidgetTranslator): void {
+  doc.documentElement.lang = lang;
+  doc.title = words.t('frameTitle');
+}
+
+/** Sets `data-theme` on `<html>`: fixed, or following `prefers-color-scheme` for `auto`. */
+export function applyTheme(doc: Document, theme: FrameParams['theme']): void {
+  const html = doc.documentElement;
+  if (theme !== 'auto') {
+    html.dataset.theme = theme;
+    return;
+  }
+  const query = doc.defaultView?.matchMedia?.('(prefers-color-scheme: dark)');
+  const set = () => {
+    html.dataset.theme = query?.matches ? 'dark' : 'light';
+  };
+  set();
+  query?.addEventListener?.('change', set);
 }

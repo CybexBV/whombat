@@ -213,7 +213,7 @@ export function needsYouResearchActions(
  * The item leaves the person's Needs you for good; the toast offers Undo. Nothing else changes (an approval stays
  * undecided).
  */
-export const NEEDS_YOU_IGNORE = {
+const NEEDS_YOU_IGNORE = {
   label: 'Ignore',
   done: 'Ignored. It won’t show here again.',
   undo: 'Undo',
@@ -228,23 +228,4 @@ export function needsYouIgnoreDone(ref: Pick<HomeRef, 'kind'>): string {
   return ['alert', 'hint', 'connection', 'device'].includes(ref.kind)
     ? QUIET_WORDS.toastIgnored
     : NEEDS_YOU_IGNORE.done;
-}
-
-/** The items left once one is snoozed, ignored or decided (the optimistic Home). */
-export function withoutNeedsYou<
-  T extends { needsYou: NeedsYouItem[]; needsYouList?: NeedsYouItem[]; summary: { needsYou: number } },
->(overview: T, ref: HomeRef): T {
-  const match = (i: NeedsYouItem) => i.ref.kind === ref.kind && i.ref.id === ref.id;
-  const needsYou = overview.needsYou.filter((i) => !match(i));
-  const needsYouList = overview.needsYouList?.filter((i) => !match(i));
-  const goneLegacy = overview.needsYou.length - needsYou.length;
-  const goneList = (overview.needsYouList?.length ?? 0) - (needsYouList?.length ?? 0);
-  const gone = Math.max(goneLegacy, goneList);
-  if (gone === 0) return overview;
-  return {
-    ...overview,
-    needsYou,
-    ...(needsYouList !== undefined ? { needsYouList } : {}),
-    summary: { ...overview.summary, needsYou: Math.max(0, overview.summary.needsYou - gone) },
-  };
 }

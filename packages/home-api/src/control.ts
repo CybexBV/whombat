@@ -84,6 +84,11 @@ export type ControlValue = z.infer<typeof ControlValue>;
 
 /** How far off a number may be from a step and still be on it, for numbers written in decimals. */
 const STEP_SLACK = 1e-9;
+/**
+ * The most that slack may grow to on a range of very many steps. It stays well below half a step, or a value halfway
+ * between two steps would count as on one.
+ */
+const STEP_SLACK_MAX = 0.25;
 
 /** Whether a value fits a range: of its kind, and a number between min and max on a step. */
 export function controlValueFits(range: ValueRange, value: ControlValue): boolean {
@@ -97,14 +102,17 @@ export function controlValueFits(range: ValueRange, value: ControlValue): boolea
       if (typeof value !== 'number' || !Number.isFinite(value)) return false;
       if (value < range.min || value > range.max) return false;
       const steps = (value - range.min) / range.step;
-      return Math.abs(steps - Math.round(steps)) <= STEP_SLACK * Math.max(1, Math.abs(steps));
+      const slack = Math.min(STEP_SLACK_MAX, STEP_SLACK * Math.max(1, Math.abs(steps)));
+      return Math.abs(steps - Math.round(steps)) <= slack;
     }
   }
 }
 
-/** How many decimals a number is written with. */
+/** How many decimals a number is written with, also when JavaScript writes it in exponent form (`1e-7`, `2.5e-8`). */
 function decimalsOf(n: number): number {
-  return (String(n).split('.')[1] ?? '').length;
+  const [digits = '', exponent = '0'] = String(n).toLowerCase().split('e');
+  const fraction = (digits.split('.')[1] ?? '').length;
+  return Math.max(0, fraction - Number(exponent));
 }
 
 /**
@@ -115,10 +123,12 @@ export function snapToRange(range: NumberRange, value: number): number {
   const clamped = Math.min(range.max, Math.max(range.min, value));
   const lastStep = Math.floor((range.max - range.min) / range.step + STEP_SLACK);
   const steps = Math.min(lastStep, Math.round((clamped - range.min) / range.step));
-  const snapped = range.min + steps * range.step;
-  // Round off what decimal steps leave behind (0.1 + 0.2), to the decimals of the step and of min.
-  const decimals = Math.min(10, Math.max(decimalsOf(range.step), decimalsOf(range.min)));
-  return Number(snapped.toFixed(decimals));
+  const snapped = Math.min(range.max, Math.max(range.min, range.min + steps * range.step));
+  // Round off what decimal steps leave behind (0.1 + 0.2), to the decimals of the step and of min. `toFixed` takes at
+  // most 100; should rounding ever leave the steps, the unrounded value is on one.
+  const decimals = Math.min(100, Math.max(decimalsOf(range.step), decimalsOf(range.min)));
+  const rounded = Number(snapped.toFixed(decimals));
+  return controlValueFits(range, rounded) ? rounded : snapped;
 }
 
 /** The reading a control asks for, as the value will read once the device has it. */

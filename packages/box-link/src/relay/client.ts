@@ -21,6 +21,7 @@ import { lookup as dnsLookup, type LookupAddress, type LookupOptions } from 'nod
 import { Agent as HttpsAgent } from 'node:https';
 import { isIP } from 'node:net';
 import type { RuntimeTicketResponse } from '@whombat/control-contracts/local';
+import { RELAY_MAX_MESSAGE_BYTES, RELAY_MAX_TEXT_MESSAGE_BYTES } from '@whombat/protocol';
 import {
   parseRelayDownstream,
   RELAY_CLOSE,
@@ -264,6 +265,11 @@ export class RelayClient {
   private attempt = 0;
   private timer: NodeJS.Timeout | null = null;
   private stopped = true;
+  /**
+   * Counts stops. Work that awaited a ticket, and the sockets it opened, belong to the run they started in: once
+   * `stop()` has run (even with a `start()` after it) they must not open sockets or mark the client connected.
+   */
+  private generation = 0;
   private connectedAt = 0;
   /** What the open control connection declared, and the label/ticket it runs on (the relay routes by worker and label). */
   private declared: readonly RelayDoorClass[] = [];
@@ -337,6 +343,7 @@ export class RelayClient {
 
   stop(): void {
     this.stopped = true;
+    this.generation += 1;
     this.status = 'stopped';
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
@@ -591,19 +598,24 @@ export class RelayClient {
 
   private async connect(): Promise<void> {
     if (this.stopped) return;
+    const generation = this.generation;
+    const stale = () => this.stopped || this.generation !== generation;
     this.status = 'connecting';
     let ticket: AdmissionTicket;
     try {
       ticket = await this.freshTicket();
     } catch (err) {
+      if (stale()) return;
       if (this.managerUnreachable(err)) this.reach.failed(err, { step: 'ticket' });
       else this.options.log.warn({ err: String(err) }, 'relay: no admission ticket from the manager');
       this.schedule();
       return;
     }
+    // Stopped while the ticket was on its way: opening a socket now would bring a stopped client back up.
+    if (stale()) return;
     const url = relayUrl(ticket.relayUrl);
     const ws = new WebSocket(url, RELAY_SUBPROTOCOL, {
-      maxPayload: 8_192,
+      maxPayload: RELAY_MAX_TEXT_MESSAGE_BYTES,
       handshakeTimeout: this.options.dialTimeoutMs ?? 10_000,
       ...this.wsAgentOption(url),
     });
@@ -613,6 +625,10 @@ export class RelayClient {
     this.reopenNow = false;
     let liveness: NodeJS.Timeout | null = null;
     ws.on('open', () => {
+      if (stale()) {
+        ws.close(1000, 'stopping');
+        return;
+      }
       // What this connection declares, read as it says hello: a change after this opens a new one (`refresh`).
       const accepts = [...(this.options.door?.accepts() ?? [])];
       this.declared = accepts;
@@ -630,6 +646,8 @@ export class RelayClient {
       );
     });
     ws.on('message', (raw, isBinary) => {
+      // A message still arriving on a connection the client stopped (it is closing) changes nothing.
+      if (stale()) return;
       if (isBinary) {
         ws.close(RELAY_CLOSE.badHello, 'binary on control');
         return;
@@ -841,11 +859,18 @@ export class RelayClient {
     controlTicket: AdmissionTicket,
     door?: { src: string; release: () => void; door: RelayDoorPort },
   ): Promise<void> {
+    const generation = this.generation;
+    const stale = () => this.stopped || this.generation !== generation;
     let ticket: AdmissionTicket | null;
     try {
       ticket = await this.ticketForWorker(controlTicket);
     } catch {
       ticket = null;
+    }
+    // Stopped while the ticket was on its way: no dial, and the door's slot goes back.
+    if (stale()) {
+      door?.release();
+      return;
     }
     if (!ticket) {
       this.stats.dataFailures += 1;
@@ -863,7 +888,7 @@ export class RelayClient {
     const dial = () => {
       started += 1;
       const ws = new WebSocket(url, RELAY_SUBPROTOCOL, {
-        maxPayload: 262_144,
+        maxPayload: RELAY_MAX_MESSAGE_BYTES,
         handshakeTimeout: this.options.dialTimeoutMs ?? 10_000,
         ...this.wsAgentOption(url),
       });
@@ -880,6 +905,11 @@ export class RelayClient {
           return;
         }
         if (parsed.value.t === 'ready') {
+          // Ready after the client stopped: never hand the stream on; the close releases the door's slot.
+          if (stale()) {
+            ws.close(1001, 'stopping');
+            return;
+          }
           // Synchronously, so no binary message is missed: from here the socket is a byte stream.
           ws.off('message', onMessage);
           joined = true;
@@ -904,6 +934,10 @@ export class RelayClient {
         }
       };
       ws.on('open', () => {
+        if (stale()) {
+          ws.close(1001, 'stopping');
+          return;
+        }
         ws.send(
           JSON.stringify(
             RelayHello.parse({
@@ -921,7 +955,7 @@ export class RelayClient {
         this.data.delete(ws);
         dials.delete(ws);
         // Failed before the session joined, with nothing else dialing: once more right away (the relay waits for it).
-        if (!joined && dials.size === 0 && started < 2 && !this.stopped) {
+        if (!joined && dials.size === 0 && started < 2 && !stale()) {
           if (race) clearTimeout(race);
           dial();
         } else if (!joined && dials.size === 0) door?.release();
@@ -935,7 +969,7 @@ export class RelayClient {
     if (raceAfterMs > 0) {
       race = setTimeout(() => {
         race = null;
-        if (joined || started >= 2 || this.stopped) return;
+        if (joined || started >= 2 || stale()) return;
         this.stats.dataRaces += 1;
         dial();
       }, raceAfterMs);

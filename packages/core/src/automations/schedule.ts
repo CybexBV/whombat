@@ -44,6 +44,9 @@ function parseField(field: string, min: number, max: number, names?: string[]): 
     if (!part) throw new ScheduleError('A cron field has an empty item.');
     const [range, stepRaw] = part.split('/');
     if (range === undefined || part.split('/').length > 2) throw new ScheduleError(`“${part}” is not valid.`);
+    // Plain digits only: `Number` would also take `0x2`, `1e1` or spaces.
+    if (stepRaw !== undefined && !/^\d{1,2}$/.test(stepRaw))
+      throw new ScheduleError(`“${part}” has a bad step.`);
     const step = stepRaw === undefined ? 1 : Number(stepRaw);
     if (!Number.isInteger(step) || step < 1 || step > max)
       throw new ScheduleError(`“${part}” has a bad step.`);
@@ -53,7 +56,9 @@ function parseField(field: string, min: number, max: number, names?: string[]): 
       lo = min;
       hi = max;
     } else if (range.includes('-')) {
-      const [a, b] = range.split('-');
+      const ends = range.split('-');
+      if (ends.length !== 2) throw new ScheduleError(`“${part}” is not valid.`);
+      const [a, b] = ends;
       lo = parseValue(a ?? '', min, names);
       hi = parseValue(b ?? '', min, names);
     } else {

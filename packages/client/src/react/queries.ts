@@ -153,13 +153,6 @@ function freshOnMount<E extends AnyEndpoint>(hook: QueryHook<E>): QueryHook<E> {
   );
 }
 export const useSpendOverview = freshOnMount(queryHook(api.spend.overview));
-/** The agent's week (`spend.week`, was `spend.agent`; Whombat one-agent.md OA-19). */
-export const useAgentSpend = freshOnMount(queryHook(api.spend.week));
-/**
- * Turns and tokens per day, 30 days, today last (`spend.daily`, contracts 0.78 CT-334; Whombat box-status.md BS-07): the
- * Tokens card of Settings → This Whombat → “How it’s doing”. Ask only on a Whombat with `host.metrics`.
- */
-export const useSpendDaily = freshOnMount(queryHook(api.spend.daily));
 
 /*
  * Backup files (contracts 0.79 CT-335; backup-file.md AP-1181…): on a Whombat with `backup.file`. The

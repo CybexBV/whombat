@@ -190,21 +190,10 @@ const CLIENT_EN = {
   'settings.list.back': 'Settings',
   'settings.list.backTo': 'Back to {page}',
   'settings.list.pagesLabel': 'Settings pages',
-  'settings.advanced.model.title': 'Model and effort',
-  'settings.advanced.model.line': 'Which AI model {Name} uses and how hard it thinks.',
-  'settings.advanced.ai.title': 'AI on this Whombat',
-  'settings.advanced.ai.line':
-    'The AI programs installed here, the AI gateway, a custom AI model and web search.',
   'settings.advanced.spend.title': 'Usage',
   'settings.advanced.spend.line': 'What it cost and how much {Name} worked.',
-  'settings.advanced.running.title': 'Running',
-  'settings.advanced.running.line': 'What {Name} keeps running on this Whombat.',
   'settings.advanced.skills.title': 'Skills',
   'settings.advanced.skills.line': 'What {Name} knows how to do, skill by skill.',
-  'settings.advanced.audit.title': 'Audit log and signing keys',
-  'settings.advanced.audit.line': 'Everything signed on this Whombat, your signing key and its fingerprint.',
-  'settings.advanced.diagnostics.title': 'Diagnostics',
-  'settings.advanced.diagnostics.line': 'A file for support when something’s wrong.',
   'settings.agentKeys.title': 'Keys and allowed commands',
   'settings.agentKeys.line': 'Exactly what {Name} may do, key by key, and the commands you always allow.',
 
@@ -477,8 +466,6 @@ const CLIENT_EN = {
   'automations.notFound': 'This automation is gone.',
   'automations.failed': 'This automation didn’t load.',
   'automations.runStatus.waiting': 'Waiting',
-  'automations.runStatus.failed': 'Failed',
-  'automations.runResult.failed': 'failed',
   'automations.source.schedule': 'Schedule',
   'automations.source.message': 'Message',
   'automations.waiting.open': 'Open',
@@ -497,23 +484,12 @@ const CLIENT_EN = {
   'working.isThinking': 'is thinking',
   'working.answeringT3': 'is answering T3 Code',
   'workLine.who.tasks': 'Tasks',
-  'workLine.council.check': 'checking the result',
-  'workLine.step.check': 'Check',
 
   // Home greeting, status & time
-  'home.greeting.morning': 'Good morning',
-  'home.greeting.afternoon': 'Good afternoon',
-  'home.greeting.evening': 'Good evening',
-  'home.workingOn': 'I’m working on {title}',
   'home.allGood': 'All good',
-  'home.nothingNeedsYou': 'Nothing needs you.',
   'home.needsYouCount': {
     one: '{count} thing needs you',
     other: '{count} things need you',
-  },
-  'home.otherNeedsYouCount': {
-    one: '{count} other thing needs you',
-    other: '{count} other things need you',
   },
   'home.offlineCount': {
     one: '{count} thing is offline',
@@ -526,21 +502,6 @@ const CLIENT_EN = {
   'home.keepingAnEye': {
     one: 'keeping an eye on {count} thing',
     other: 'keeping an eye on {count} things',
-  },
-  'home.imKeepingAnEye': 'I’m {phrase}.',
-  'home.lookingIntoIt': ' I’m looking into it.',
-  'home.fixingIt': ' I’m fixing it.',
-  'home.oneOffline': '{name} is offline.',
-  'home.oneBroken': 'Something’s wrong with {name}.',
-  'home.manyBroken': 'Something’s wrong with {count} things.',
-  'home.andDoing': ', and {doing}.',
-  'home.fixedOvernight': {
-    one: 'I fixed {count} thing overnight.',
-    other: 'I fixed {count} things overnight.',
-  },
-  'home.fixedToday': {
-    one: 'I fixed {count} thing today.',
-    other: 'I fixed {count} things today.',
   },
   'home.widget.open': 'Open Whombat',
   'home.widget.tap': 'Tap to see status',
@@ -594,11 +555,7 @@ const CLIENT_EN = {
     other: '{count} need a look',
   },
   'statusLevel.summary.learning': '{count} learning',
-  'overview.tab.servers': 'Servers',
-  'overview.tab.services': 'Connections',
   'overview.tab.pinned': 'Pinned',
-  'overview.tab.spokenBad': 'something isn’t working',
-  'overview.tab.spokenWarn': 'something needs a look',
   'overview.readingHistory': 'See reading history',
   'overview.couldntRefresh': 'Couldn’t refresh {what}.',
   'overview.savedFrom': 'Couldn’t refresh; showing readings from {when}.',
@@ -705,7 +662,6 @@ const CLIENT_EN = {
   'inbox.moreDetail': 'More detail',
   'inbox.openApproval': 'Open approval',
   'inbox.readFailedAsk': 'Please check why I couldn’t read the Inbox.',
-  'inbox.ignore.label': 'Ignore',
   'inbox.ignore.undo': 'Undo',
 
   // Quiet notices, Look plan & Monitoring
@@ -740,7 +696,6 @@ const CLIENT_EN = {
   'lookPlan.looking': '{assistant} is looking into these',
   'lookPlan.onIt': '{assistant} is on it',
   'lookPlan.failed': 'That didn’t work. Try again in a moment.',
-  'lookFix.failed': 'That didn’t work. Try again in a moment.',
   'keepQuiet.menu': 'Keep quiet…',
   'keepQuiet.title': 'Keep {name} quiet',
   'keepQuiet.body':
@@ -911,12 +866,6 @@ const CLIENT_EN = {
   'hosts.overview.unwell': '{count} unwell',
   'hosts.overview.lastSeen': 'Last seen {ago}',
   'hosts.overview.onParent': 'on {parent}',
-  'hosts.dashboard.now': 'Now',
-  'hosts.dashboard.fullAbout': 'Full about {date}',
-  'hosts.dashboard.fullInYear': 'Full in about a year',
-  'hosts.dashboard.fullInMonths': 'Full in about {months} months',
-  'hosts.dashboard.growingDay': 'growing {rate}\u00a0% a day',
-  'hosts.dashboard.growingWeek': 'growing {rate}\u00a0% a week',
 
   // Connections words
   'connections.intro': 'Services {agent} can use for you.',
@@ -974,7 +923,6 @@ const CLIENT_EN = {
   'managed.signIn.email': 'Email',
   'managed.signIn.send': 'Email me a link',
   'managed.signIn.sentTitle': 'Check your email',
-  'managed.signIn.sent': 'We sent a sign-in link to {email}. Open it on this device.',
   'managed.signIn.inviteOnlySub':
     'Whombat is invite-only for now. Sign in with the email address your invitation was sent to.',
   'managed.signIn.waitlistSub':
@@ -1024,7 +972,6 @@ const CLIENT_EN = {
   'managed.connection.busy': 'Whombat is busy. Trying again in a moment.',
   'managed.connection.maintenance': 'Your Whombat is updating. It’ll be back in a moment.',
   'managed.connection.retry': 'Try now',
-  'managed.connection.clientTooOldTitle': 'Update the app',
   'managed.connection.reload': 'Reload',
   'managed.connection.applianceTooOldTitle': 'This Whombat needs an update',
   'managed.connection.revokedTitle': 'This device was removed',
@@ -1040,9 +987,6 @@ const CLIENT_EN = {
   'managed.billing.connectors': 'Up to {n} connectors',
   'managed.billing.unlimitedConnectors': 'Unlimited connectors',
   'managed.billing.total': 'Total {price} a month',
-  'managed.billing.trialEnds': 'Trial · ends {day}',
-  'managed.billing.renews': 'Active · renews {day}',
-  'managed.billing.ends': 'Active · ends {day}',
   'managed.billing.trial': 'Trial',
   'managed.billing.active': 'Active',
   'managed.billing.paymentProblem': 'Payment problem',
@@ -1057,12 +1001,6 @@ const CLIENT_EN = {
   'managed.licence.endedNote': 'Agents and automations are paused. You can still read and export everything.',
   'managed.licence.connectors': 'Connectors',
   'managed.licence.usageOf': '{label} {used} of {allowed}',
-  'managed.licence.graceBanner':
-    'Your Whombat couldn’t confirm its subscription. Everything keeps working until {date}.',
-  'managed.licence.paymentBanner':
-    'There’s a problem with your Whombat’s subscription. Everything keeps working until {date}.',
-  'managed.licence.lapsedBanner':
-    'Your Whombat’s subscription has ended. You can still read and export everything.',
   'managed.licence.lapsed':
     'Your Whombat’s subscription has ended, so your agent and automations are paused. You can still read and export everything.',
   'managed.licence.limit': {
@@ -1070,32 +1008,9 @@ const CLIENT_EN = {
     other: 'Your plan allows {count} connectors. Remove one or change your plan.',
   },
   'managed.licence.limitReached': 'Your plan’s limit is reached. Remove one or change your plan.',
-  'managed.licence.renewFailed':
-    'Couldn’t reach Whombat’s servers, so nothing changed. Try again in a minute.',
-  'managed.licence.tooSoon': 'You just checked. Try again in a minute.',
-  'managed.licence.failed': 'That didn’t work. Try again.',
 
   // Status copy (This Whombat / Backups / Updates / Devices)
-  'managed.status.connection': 'CONNECTION',
-  'managed.status.connected': 'Connected · end-to-end encrypted',
-  'managed.status.fingerprint': 'Fingerprint {fp}',
   'managed.status.version': 'Software {v}',
-  'managed.status.kit': 'RECOVERY KIT',
-  'managed.status.kitSaved': 'Recovery kit saved',
-  'managed.status.kitSavedMeta': 'Keep it somewhere safe and offline.',
-  'managed.status.kitMissing': 'No recovery kit',
-  'managed.status.kitMissingMeta':
-    'Not needed to get in: your Whombat’s screen lets a device in. A kit helps if it has no screen.',
-  'managed.status.kitMake': 'Make a kit',
-  'managed.status.backups': 'BACKUPS',
-  'managed.status.backup.unprotected': 'Unprotected',
-  'managed.status.backup.pending': 'Waiting for the first backup',
-  'managed.status.backup.protected': 'Protected',
-  'managed.status.backup.stale': 'Backups are behind',
-  'managed.status.backup.failing': 'Backups are failing',
-  'managed.status.backup.last': 'Last backup {ago}',
-  'managed.status.backup.none': 'No backup has finished yet',
-  'managed.status.updates': 'UPDATES',
   'managed.status.update.Healthy': 'Up to date',
   'managed.status.update.Assigned': 'An update is on its way',
   'managed.status.update.Downloading': 'Downloading an update',
@@ -1108,13 +1023,6 @@ const CLIENT_EN = {
   'managed.status.update.RolledBack': 'The last update was undone · still on the previous version',
   'managed.status.update.Quarantined': 'An update was held back',
   'managed.status.update.ForwardRepairRequired': 'Updated · can’t go back to the previous version',
-  'managed.status.devices': 'THIS DEVICE',
-  'managed.status.otherDevices': 'OTHER DEVICES',
-  'managed.status.thisBrowser': 'This browser',
-  'managed.status.seen': 'Last seen {ago}',
-  'managed.status.remove': 'Remove',
-  'managed.status.loadError': 'Couldn’t load this. Check the connection and try again.',
-  'managed.status.retry': 'Try again',
   'managed.scope.database': 'Conversations and settings',
   'managed.scope.memory': 'Agent memory',
   'managed.scope.attachments': 'Files',
@@ -1132,7 +1040,6 @@ const CLIENT_EN = {
   'managed.scope.caches': 'Caches',
 
   // Desk display settings
-  'desk.errors.failed': 'That didn’t work. Try again.',
   'arrange.couldntRead': 'Couldn’t read what it can show. Try again in a moment.',
   'arrange.reading': 'Reading what it can show…',
   'arrange.shows': 'What it shows',
@@ -1418,21 +1325,10 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'settings.list.back': 'Instellingen',
   'settings.list.backTo': 'Terug naar {page}',
   'settings.list.pagesLabel': 'Pagina’s van Instellingen',
-  'settings.advanced.model.title': 'Model en inzet',
-  'settings.advanced.model.line': 'Welk AI-model {Name} gebruikt en hoe lang die nadenkt.',
-  'settings.advanced.ai.title': 'AI op deze Whombat',
-  'settings.advanced.ai.line':
-    'De AI-programma’s die hier staan, de AI-gateway, een eigen AI-model en zoeken op het web.',
   'settings.advanced.spend.title': 'Verbruik',
   'settings.advanced.spend.line': 'Wat het kostte en hoe vaak {Name} werkte.',
-  'settings.advanced.running.title': 'Actief',
-  'settings.advanced.running.line': 'Wat {Name} laat draaien op deze Whombat.',
   'settings.advanced.skills.title': 'Vaardigheden',
   'settings.advanced.skills.line': 'Wat {Name} kan, vaardigheid voor vaardigheid.',
-  'settings.advanced.audit.title': 'Logboek en ondertekeningssleutels',
-  'settings.advanced.audit.line': 'Alles wat op deze Whombat is ondertekend, je sleutel en de vingerafdruk.',
-  'settings.advanced.diagnostics.title': 'Diagnose',
-  'settings.advanced.diagnostics.line': 'Een bestand voor ondersteuning als er iets mis is.',
   'settings.agentKeys.title': 'Sleutels en toegestane opdrachten',
   'settings.agentKeys.line':
     'Precies wat {Name} mag doen, sleutel voor sleutel, en de opdrachten die je altijd toestaat.',
@@ -1710,8 +1606,6 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'automations.notFound': 'Deze automatisering bestaat niet meer.',
   'automations.failed': 'Deze automatisering kon niet worden geladen.',
   'automations.runStatus.waiting': 'Wacht',
-  'automations.runStatus.failed': 'Mislukt',
-  'automations.runResult.failed': 'mislukt',
   'automations.source.schedule': 'Planning',
   'automations.source.message': 'Bericht',
   'automations.waiting.open': 'Openen',
@@ -1730,23 +1624,12 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'working.isThinking': 'denkt na',
   'working.answeringT3': 'antwoordt T3 Code',
   'workLine.who.tasks': 'Taken',
-  'workLine.council.check': 'controleert het resultaat',
-  'workLine.step.check': 'Controle',
 
   // Home greeting, status & time
-  'home.greeting.morning': 'Goedemorgen',
-  'home.greeting.afternoon': 'Goedemiddag',
-  'home.greeting.evening': 'Goedenavond',
-  'home.workingOn': 'Ik werk aan {title}',
   'home.allGood': 'Alles in orde',
-  'home.nothingNeedsYou': 'Er is niets dat je nodig heeft.',
   'home.needsYouCount': {
     one: '{count} ding heeft je nodig',
     other: '{count} dingen hebben je nodig',
-  },
-  'home.otherNeedsYouCount': {
-    one: 'Nog {count} ander ding heeft je nodig',
-    other: 'Nog {count} andere dingen hebben je nodig',
   },
   'home.offlineCount': {
     one: '{count} ding is offline',
@@ -1759,21 +1642,6 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'home.keepingAnEye': {
     one: 'houdt {count} ding in de gaten',
     other: 'houdt {count} dingen in de gaten',
-  },
-  'home.imKeepingAnEye': 'Ik {phrase}.',
-  'home.lookingIntoIt': ' Ik kijk ernaar.',
-  'home.fixingIt': ' Ik los het op.',
-  'home.oneOffline': '{name} is offline.',
-  'home.oneBroken': 'Er is iets mis met {name}.',
-  'home.manyBroken': 'Er is iets mis met {count} dingen.',
-  'home.andDoing': ', en {doing}.',
-  'home.fixedOvernight': {
-    one: 'Ik heb vannacht {count} ding opgelost.',
-    other: 'Ik heb vannacht {count} dingen opgelost.',
-  },
-  'home.fixedToday': {
-    one: 'Ik heb vandaag {count} ding opgelost.',
-    other: 'Ik heb vandaag {count} dingen opgelost.',
   },
   'home.widget.open': 'Open Whombat',
   'home.widget.tap': 'Tik om de status te zien',
@@ -1827,11 +1695,7 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
     other: '{count} vragen aandacht',
   },
   'statusLevel.summary.learning': '{count} aan het leren',
-  'overview.tab.servers': 'Servers',
-  'overview.tab.services': 'Koppelingen',
   'overview.tab.pinned': 'Vastgezet',
-  'overview.tab.spokenBad': 'er werkt iets niet',
-  'overview.tab.spokenWarn': 'er vraagt iets aandacht',
   'overview.readingHistory': 'Bekijk meetgeschiedenis',
   'overview.couldntRefresh': 'Kon {what} niet vernieuwen.',
   'overview.savedFrom': 'Kon niet vernieuwen; metingen van {when} worden getoond.',
@@ -1941,7 +1805,6 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'inbox.moreDetail': 'Meer details',
   'inbox.openApproval': 'Goedkeuring openen',
   'inbox.readFailedAsk': 'Wil je nakijken waarom ik de Inbox niet kon laden?',
-  'inbox.ignore.label': 'Negeren',
   'inbox.ignore.undo': 'Ongedaan maken',
 
   // Quiet notices, Look plan & Monitoring
@@ -1976,7 +1839,6 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'lookPlan.looking': '{assistant} kijkt hiernaar',
   'lookPlan.onIt': '{assistant} is ermee bezig',
   'lookPlan.failed': 'Dat lukte niet. Probeer het zo opnieuw.',
-  'lookFix.failed': 'Dat lukte niet. Probeer het zo opnieuw.',
   'keepQuiet.menu': 'Stilhouden…',
   'keepQuiet.title': 'Houd {name} stil',
   'keepQuiet.body':
@@ -2147,12 +2009,6 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'hosts.overview.unwell': '{count} niet in orde',
   'hosts.overview.lastSeen': 'Laatst gezien {ago}',
   'hosts.overview.onParent': 'op {parent}',
-  'hosts.dashboard.now': 'Nu',
-  'hosts.dashboard.fullAbout': 'Vol rond {date}',
-  'hosts.dashboard.fullInYear': 'Vol over ongeveer een jaar',
-  'hosts.dashboard.fullInMonths': 'Vol over ongeveer {months} maanden',
-  'hosts.dashboard.growingDay': 'groeit {rate}\u00a0% per dag',
-  'hosts.dashboard.growingWeek': 'groeit {rate}\u00a0% per week',
 
   // Connections words
   'connections.intro': 'Diensten die {agent} voor je kan gebruiken.',
@@ -2210,7 +2066,6 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'managed.signIn.email': 'E-mailadres',
   'managed.signIn.send': 'Mail mij een link',
   'managed.signIn.sentTitle': 'Controleer je e-mail',
-  'managed.signIn.sent': 'We hebben een inloglink gestuurd naar {email}. Open die op dit apparaat.',
   'managed.signIn.inviteOnlySub':
     'Whombat werkt voorlopig op uitnodiging. Log in met het e-mailadres waarop je bent uitgenodigd.',
   'managed.signIn.waitlistSub':
@@ -2260,7 +2115,6 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'managed.connection.busy': 'Whombat is druk. We proberen het zo opnieuw.',
   'managed.connection.maintenance': 'Je Whombat wordt bijgewerkt. Hij is zo terug.',
   'managed.connection.retry': 'Nu proberen',
-  'managed.connection.clientTooOldTitle': 'Update de app',
   'managed.connection.reload': 'Herladen',
   'managed.connection.applianceTooOldTitle': 'Deze Whombat heeft een update nodig',
   'managed.connection.revokedTitle': 'Dit apparaat is verwijderd',
@@ -2276,9 +2130,6 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'managed.billing.connectors': 'Tot {n} koppelingen',
   'managed.billing.unlimitedConnectors': 'Onbeperkt koppelingen',
   'managed.billing.total': 'Totaal {price} per maand',
-  'managed.billing.trialEnds': 'Proefperiode · eindigt op {day}',
-  'managed.billing.renews': 'Actief · verlengt op {day}',
-  'managed.billing.ends': 'Actief · eindigt op {day}',
   'managed.billing.trial': 'Proefperiode',
   'managed.billing.active': 'Actief',
   'managed.billing.paymentProblem': 'Betalingsprobleem',
@@ -2294,12 +2145,6 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
     'Assistenten en automatiseringen zijn gepauzeerd. Je kunt alles nog lezen en exporteren.',
   'managed.licence.connectors': 'Koppelingen',
   'managed.licence.usageOf': '{label} {used} van {allowed}',
-  'managed.licence.graceBanner':
-    'Je Whombat kon het abonnement niet bevestigen. Alles blijft werken tot {date}.',
-  'managed.licence.paymentBanner':
-    'Er is een probleem met het abonnement van je Whombat. Alles blijft werken tot {date}.',
-  'managed.licence.lapsedBanner':
-    'Het abonnement van je Whombat is afgelopen. Je kunt alles nog lezen en exporteren.',
   'managed.licence.lapsed':
     'Het abonnement van je Whombat is afgelopen, dus je assistent en automatiseringen zijn gepauzeerd. Je kunt alles nog lezen en exporteren.',
   'managed.licence.limit': {
@@ -2308,32 +2153,9 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   },
   'managed.licence.limitReached':
     'De limiet van je abonnement is bereikt. Verwijder er een of pas je abonnement aan.',
-  'managed.licence.renewFailed':
-    'Kon de servers van Whombat niet bereiken, dus er is niets gewijzigd. Probeer het over een minuut opnieuw.',
-  'managed.licence.tooSoon': 'Je hebt net al gecontroleerd. Probeer het over een minuut opnieuw.',
-  'managed.licence.failed': 'Dat lukte niet. Probeer opnieuw.',
 
   // Status copy
-  'managed.status.connection': 'VERBINDING',
-  'managed.status.connected': 'Verbonden · end-to-end versleuteld',
-  'managed.status.fingerprint': 'Vingerafdruk {fp}',
   'managed.status.version': 'Software {v}',
-  'managed.status.kit': 'HERSTELPAKKET',
-  'managed.status.kitSaved': 'Herstelpakket opgeslagen',
-  'managed.status.kitSavedMeta': 'Bewaar het op een veilige plek offline.',
-  'managed.status.kitMissing': 'Geen herstelpakket',
-  'managed.status.kitMissingMeta':
-    'Niet nodig om in te loggen: het scherm van je Whombat laat een apparaat toe. Een herstelpakket helpt als hij geen scherm heeft.',
-  'managed.status.kitMake': 'Maak een pakket',
-  'managed.status.backups': 'BACK-UPS',
-  'managed.status.backup.unprotected': 'Onbeschermd',
-  'managed.status.backup.pending': 'Wachten op de eerste back-up',
-  'managed.status.backup.protected': 'Beschermd',
-  'managed.status.backup.stale': 'Back-ups lopen achter',
-  'managed.status.backup.failing': 'Back-ups mislukken',
-  'managed.status.backup.last': 'Laatste back-up {ago}',
-  'managed.status.backup.none': 'Er is nog geen back-up gelukt',
-  'managed.status.updates': 'UPDATES',
   'managed.status.update.Healthy': 'Up-to-date',
   'managed.status.update.Assigned': 'Er is een update onderweg',
   'managed.status.update.Downloading': 'Update downloaden',
@@ -2346,13 +2168,6 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'managed.status.update.RolledBack': 'De laatste update is teruggedraaid · nog op de vorige versie',
   'managed.status.update.Quarantined': 'Een update is tegengehouden',
   'managed.status.update.ForwardRepairRequired': 'Bijgewerkt · terug naar de vorige versie kan niet meer',
-  'managed.status.devices': 'DIT APPARAAT',
-  'managed.status.otherDevices': 'ANDERE APPARATEN',
-  'managed.status.thisBrowser': 'Deze browser',
-  'managed.status.seen': 'Laatst gezien {ago}',
-  'managed.status.remove': 'Verwijderen',
-  'managed.status.loadError': 'Kon dit niet laden. Controleer de verbinding en probeer opnieuw.',
-  'managed.status.retry': 'Opnieuw proberen',
   'managed.scope.database': 'Gesprekken en instellingen',
   'managed.scope.memory': 'Geheugen van de assistent',
   'managed.scope.attachments': 'Bestanden',
@@ -2370,7 +2185,6 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'managed.scope.caches': 'Caches',
 
   // Desk display settings
-  'desk.errors.failed': 'Dat lukte niet. Probeer opnieuw.',
   'arrange.couldntRead': 'Laden is niet gelukt. Probeer het zo nog eens.',
   'arrange.reading': 'Laden wat je hier kunt tonen…',
   'arrange.shows': 'Wat je ziet',

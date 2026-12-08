@@ -4,6 +4,7 @@
  * event (as `ArrayBuffer`s), credit as back-pressure both ways, refusals in the appliance's words, and closing from
  * either side or a dropped connection.
  */
+import { api } from '@whombat/core/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CONSOLE_CLOSE, type ConsoleSocket, type ConsoleSocketCloseEvent } from './console';
 import { createFakeAppliance, type FakeApplianceOptions, type FakeConsoleIo } from './fake';
@@ -217,5 +218,55 @@ describe('consoles through the session', () => {
     const { session } = world({ capabilities: ['events', 'stream.collab'] });
     await connected(session);
     expect(session.openConsole(target)).toBeNull();
+  });
+
+  it('waits for the replacement connection instead of attaching to a draining connection', async () => {
+    let releaseRequest!: () => void;
+    let requestSeen = false;
+    const { session, consoles, appliance } = world({
+      handle: async (op) => {
+        if (op === 'health.get') {
+          requestSeen = true;
+          await new Promise<void>((r) => {
+            releaseRequest = r;
+          });
+        }
+        return { status: 200, body: { ok: true } };
+      },
+    });
+    await connected(session);
+    expect(appliance.stats().connects).toBe(1);
+
+    // Keep an interactive request in flight so goaway leaves connection #1 draining while still open.
+    const inFlight = session.call(api.health.get, { params: {}, query: {}, body: undefined });
+    await until(() => requestSeen);
+    const sawMaintenance = new Promise<void>((resolve) => {
+      const off = session.onNotice((n) => {
+        if (n.kind === 'maintenance') {
+          off();
+          resolve();
+        }
+      });
+    });
+    appliance.faults.goaway('update', 50);
+    await sawMaintenance;
+    // Connection #1 is still open (draining), not yet replaced.
+    expect(session.state().status).toBe('open');
+    expect(appliance.stats().connects).toBe(1);
+
+    const socket = session.openConsole(target) as ConsoleSocket;
+    const r = record(socket);
+    // Must not attach to the draining connection #1.
+    await new Promise((res) => setTimeout(res, 10));
+    expect(consoles).toHaveLength(0);
+    expect(socket.readyState).toBe(socket.CONNECTING);
+
+    // Once connection #1 closes and #2 opens, openConsole attaches to the replacement connection.
+    releaseRequest();
+    await inFlight.catch(() => {});
+    await until(() => socket.readyState === socket.OPEN);
+    expect(appliance.stats().connects).toBe(2);
+    expect(consoles).toHaveLength(1);
+    expect(r.events[0]).toBe('open');
   });
 });

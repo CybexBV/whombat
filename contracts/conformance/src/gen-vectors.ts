@@ -2705,6 +2705,8 @@ function versionVectors() {
     ],
     ['one family: same day and build, the prefix ignored', 'whombat-dev-20261118.4', 'whombat-20261118.4'],
     ['one family: production build 10 after build 9', 'whombat-20261118.9', 'whombat-20261118.10'],
+    ['one family: build metadata ignored', 'whombat-dev-20261120.1+meta', 'whombat-20261120.1'],
+    ['one family: build metadata ignored on both', 'whombat-20261120.2+a', 'whombat-dev-20261120.10+b'],
     ['outside the family: a suffix keeps the old order', 'whombat-20261119.1-rc', 'whombat-dev-20261118.1'],
     ['the trap: hex compared as text', '0.1.0-e847497', '0.1.0-195421a'],
     ['the trap: a patched bundle as text', '0.1.0-a2abeeb.p26a328c', '0.1.0-843d1ba'],

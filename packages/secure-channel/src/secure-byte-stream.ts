@@ -10,7 +10,7 @@ export interface SecureByteStreamOptions {
 /**
  * View a `SecureConnection` as a `ByteStream`, for protocols that frame themselves — the session protocol's
  * `[u32 len][u8 type][u32 stream][payload]` frames (CT-05) of any size up to its own limit. Writes are cut into
- * records of at most `MAX_MESSAGE_BYTES` (65514); a record is delivered only once all of its bytes are
+ * records of at most the connection's `maxMessageBytes` (`MAX_MESSAGE_BYTES`, 65514, when it names none); a record is delivered only once all of its bytes are
  * authenticated (records may share or span Noise frames when writes queue). Reads return record payloads in
  * order (chunk boundaries carry no meaning). An authenticated close reads as end of stream.
  *
@@ -24,6 +24,8 @@ export function secureByteStream(
   options: SecureByteStreamOptions = {},
 ): ByteStream {
   const high = options.highWaterBytes ?? 1024 * 1024;
+  // A connection with a smaller cap rejects larger records, so pieces follow its own limit.
+  const pieceBytes = connection.maxMessageBytes ?? MAX_MESSAGE_BYTES;
   const queue: Uint8Array[] = [];
   let queued = 0;
   let pumping = false;
@@ -74,8 +76,8 @@ export function secureByteStream(
     write(chunk: Uint8Array): boolean {
       if (failure !== undefined) throw failure;
       if (closing) throw new ClosedError('write after close');
-      for (let i = 0; i < chunk.byteLength; i += MAX_MESSAGE_BYTES) {
-        const piece = chunk.slice(i, Math.min(i + MAX_MESSAGE_BYTES, chunk.byteLength));
+      for (let i = 0; i < chunk.byteLength; i += pieceBytes) {
+        const piece = chunk.slice(i, Math.min(i + pieceBytes, chunk.byteLength));
         queue.push(piece);
         queued += piece.byteLength;
       }

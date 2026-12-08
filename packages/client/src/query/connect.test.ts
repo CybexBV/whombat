@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { DESK_QUERY_KEY } from '../desk/react';
 import { HOME_BOX_STATUS_KEY } from '../homeBox/react';
 import { BURROW } from '../test/fixtures';
-import { invalidateForResync, TOPIC_ENDPOINTS } from './connect';
+import { createCacheSyncState } from './apply';
+import { connectRealtimeToQueryClient, invalidateForResync, TOPIC_ENDPOINTS } from './connect';
 import { endpointScope } from './keys';
 
 const B = { burrow: BURROW };
@@ -169,5 +170,54 @@ describe('resync of Chat’s reads', () => {
     const qc = seeded('chats.threads', 'chats.list', 'conversations.pins', 'vault.list');
     invalidateForResync(qc, { reason: 'gap', topics: ['conv:cnv_a'] });
     expect(invalidated(qc)).toEqual(['chats.list', 'chats.threads', 'conversations.pins']);
+  });
+
+  it('a me resync invalidates every finance.* endpoint, not just a hardcoded subset', () => {
+    const qc = seeded(
+      'finance.archiveTree',
+      'finance.archiveList',
+      'finance.bankRules',
+      'finance.missingInvoices',
+      'finance.taxAssessments',
+      'finance.vatFiling',
+      'finance.dossierArrival',
+      'finance.mailSourcesFolders',
+      'finance.aiReadingModels',
+      'vault.list',
+    );
+    invalidateForResync(qc, { reason: 'reconnect', topics: ['me:prs_mara'] });
+    expect(invalidated(qc)).toEqual([
+      'finance.aiReadingModels',
+      'finance.archiveList',
+      'finance.archiveTree',
+      'finance.bankRules',
+      'finance.dossierArrival',
+      'finance.mailSourcesFolders',
+      'finance.missingInvoices',
+      'finance.taxAssessments',
+      'finance.vatFiling',
+    ]);
+  });
+
+  it('disposes calm refetch timers on connectRealtimeToQueryClient teardown without clearing sync state on resync', () => {
+    const qc = new QueryClient();
+    const state = createCacheSyncState();
+    state.tombstones.add('msg_deleted');
+    const disposeSpy = vi.spyOn(state.calm, 'dispose');
+    const resyncHook: { fn: ((s: { reason: 'reconnect'; topics: string[] }) => void) | null } = { fn: null };
+    const fakeRealtime = {
+      onEvent: () => () => {},
+      onResync: (cb: (s: { reason: 'reconnect'; topics: string[] }) => void) => {
+        resyncHook.fn = cb;
+        return () => {};
+      },
+      session: () => null,
+    };
+    const disconnect = connectRealtimeToQueryClient(fakeRealtime as never, qc, { state });
+    resyncHook.fn?.({ reason: 'reconnect', topics: ['me:prs_mara'] });
+    // Per-topic resync must never clear tombstones.
+    expect(state.tombstones.has('msg_deleted')).toBe(true);
+    disconnect();
+    expect(disposeSpy).toHaveBeenCalledTimes(1);
   });
 });

@@ -832,7 +832,7 @@ export const MANAGED_COPY_WORDS = treeCatalogs(
         recovery_rotation_invalid:
           'Dat is niet de herstelsleutel van je huidige pakket. Kijk nog eens in het bewaarde bestand.',
         terms_required:
-          'De Whombat-apparaatvoorwaarden zijn gewijzigd. Update de app en probeer het opnieuw.',
+          'De Whombat-apparaatvoorwaarden zijn gewijzigd. Werk de app bij en probeer het opnieuw.',
         self_install_not_allowed:
           'Deze Whombat is met de hand geïnstalleerd, en zelf geïnstalleerde Whombats vallen niet onder je abonnement.',
         devices_allowed_reached: 'Je abonnement dekt geen extra Whombat.',
@@ -1095,9 +1095,9 @@ export const MANAGED_COPY_WORDS = treeCatalogs(
       busy: 'Whombat is druk. We proberen het zo opnieuw.',
       maintenance: 'Je Whombat wordt bijgewerkt. Hij is zo terug.',
       retry: 'Nu proberen',
-      clientTooOldTitle: 'Update de app',
+      clientTooOldTitle: 'Werk de app bij',
       reload: 'Herladen',
-      belowFloorTitle: 'Update de app',
+      belowFloorTitle: 'Werk de app bij',
       belowFloor:
         'Voor je veiligheid laat je Whombat deze versie van de app niet meer binnen. Herlaad om de nieuwste te krijgen.',
       applianceTooOldTitle: 'Deze Whombat heeft een update nodig',

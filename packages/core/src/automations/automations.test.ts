@@ -42,6 +42,15 @@ describe('cron parsing', () => {
     expect(() => parseCron('0 9 * * x')).toThrow(ScheduleError);
     expect(() => parseCron('0 9 */0 * *')).toThrow(/bad step/);
   });
+  it('takes only plain digits as a step and exactly two ends in a range', () => {
+    expect([...parseCron('*/20 * * * *').minutes]).toEqual([0, 20, 40]);
+    expect([...parseCron('1-5/2 * * * *').minutes]).toEqual([1, 3, 5]);
+    for (const step of ['0x2', '1e1', '+2', '2.0', '0b1', '', '100']) {
+      expect(() => parseCron(`*/${step} * * * *`), step).toThrow(/bad step/);
+    }
+    expect(() => parseCron('1-3-5 * * * *')).toThrow(ScheduleError);
+    expect(() => parseCron('0 9 * * mon-wed-fri')).toThrow(ScheduleError);
+  });
 });
 
 describe('schedules in a time zone', () => {

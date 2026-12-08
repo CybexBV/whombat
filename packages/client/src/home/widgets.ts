@@ -45,7 +45,7 @@ function decimalsOf(values: readonly (number | null)[]): 0 | 1 {
 }
 
 /** A value as the widget shows it, with `decimals` (0 or 1). */
-export function formatWidgetValue(value: number, decimals: 0 | 1): string {
+function formatWidgetValue(value: number, decimals: 0 | 1): string {
   return decimals ? value.toFixed(1) : String(Math.round(value));
 }
 
@@ -95,12 +95,7 @@ export function widgetFooter(
  * The last point's own time: “5 min ago · 14:00”, “just now · 14:00”, or the clock alone without `now`. Never “Now”:
  * a point read five minutes ago isn't now, and after a failed refresh it gets older.
  */
-export function lastPointLabel(
-  t: number,
-  timeZone: string,
-  now?: Date | number,
-  locale?: string | null,
-): string {
+function lastPointLabel(t: number, timeZone: string, now?: Date | number, locale?: string | null): string {
   const clock = formatClock(t, timeZone);
   if (now === undefined) return clock;
   if (!locale) return `${formatAgo(t, now, timeZone)} · ${clock}`;
@@ -201,17 +196,4 @@ export function widgetChart(
 function lastValue(values: readonly (number | null)[]): number | null {
   for (let i = values.length - 1; i >= 0; i--) if (values[i] !== null) return values[i] as number;
   return null;
-}
-
-/** The widgets after moving `id` to `position` (0 = first): what `widgets.move` answers, applied at once. */
-export function movedWidgets<W extends { id: string }>(
-  widgets: readonly W[],
-  id: string,
-  position: number,
-): W[] {
-  const from = widgets.findIndex((w) => w.id === id);
-  if (from < 0) return [...widgets];
-  const next = widgets.filter((w) => w.id !== id);
-  next.splice(Math.max(0, Math.min(next.length, position)), 0, widgets[from] as W);
-  return next;
 }

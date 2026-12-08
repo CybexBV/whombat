@@ -920,21 +920,6 @@ export function tokenizeCodeLine(
 }
 
 /**
- * Every line's tokens, in order (what one line leaves open carries to the next). Null without a language (plain
- * text); past `CODE_TOKEN_LINES_MAX` the remaining lines are plain.
- */
-export function tokenizeCode(lines: readonly string[], language: CodeLanguage | null): CodeToken[][] | null {
-  if (!language) return null;
-  let state: CodeTokenState = null;
-  return lines.map((text, n) => {
-    if (n >= CODE_TOKEN_LINES_MAX) return [{ text, kind: null }];
-    const [tokens, next] = tokenizeCodeLine(text, language, state);
-    state = next;
-    return tokens;
-  });
-}
-
-/**
  * A file's lines as the pull request file view shows them (old and new interleaved, `del` lines from the old file):
  * tokens for the lines of the new file (context and added lines, read in order so a comment or string opened on one
  * carries to the next), null for removed lines and for a file in a language this doesn't know. Changed lines keep

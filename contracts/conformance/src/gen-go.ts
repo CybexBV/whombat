@@ -167,7 +167,8 @@ export function generateGo(modulePath: string): Record<GoPackage, string> {
         };
         return { name: named.name, tag: tag.values[0] as string };
       });
-      o.imports.add('encoding/json');
+      // The tag is read by its exact key: encoding/json matches struct tags case-insensitively, so a tolerated
+      // extra `T` beside `t` could otherwise pick the variant.
       o.imports.add('fmt');
       o.decls.push(
         `// ${e.name} is one of ${options.map((x) => `*${x.name}`).join(', ')} (discriminated by "${disc}").\ntype ${e.name} interface{ is${e.name}() }\n\n${options
@@ -175,9 +176,9 @@ export function generateGo(modulePath: string): Record<GoPackage, string> {
           .join('\n')}`,
       );
       o.parse.push(
-        `// Parse${e.name} validates data against the ${e.name} JSON Schema and decodes the matching variant.\nfunc Parse${e.name}(data []byte) (${e.name}, error) {\n\tif err := schemas.Validate("${e.name}", data); err != nil {\n\t\treturn nil, err\n\t}\n\tvar head struct {\n\t\tT string \`json:"${disc}"\`\n\t}\n\tif err := json.Unmarshal(data, &head); err != nil {\n\t\treturn nil, err\n\t}\n\tswitch head.T {\n${options
+        `// Parse${e.name} validates data against the ${e.name} JSON Schema and decodes the matching variant.\nfunc Parse${e.name}(data []byte) (${e.name}, error) {\n\tif err := schemas.Validate("${e.name}", data); err != nil {\n\t\treturn nil, err\n\t}\n\ttag, err := schemas.Discriminator(data, "${disc}")\n\tif err != nil {\n\t\treturn nil, fmt.Errorf("${e.name}: %w", err)\n\t}\n\tswitch tag {\n${options
           .map((x) => `\tcase ${JSON.stringify(x.tag)}:\n\t\treturn Parse${x.name}(data)`)
-          .join('\n')}\n\t}\n\treturn nil, fmt.Errorf("${e.name}: unknown ${disc} %q", head.T)\n}`,
+          .join('\n')}\n\t}\n\treturn nil, fmt.Errorf("${e.name}: unknown ${disc} %q", tag)\n}`,
       );
       o.parse.push(
         `var _ = register("${e.name}", func(data []byte) (any, error) { return Parse${e.name}(data) })`,

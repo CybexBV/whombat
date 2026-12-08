@@ -1,12 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
   CODE_TOKEN_LINE_MAX,
+  type CodeLanguage,
   type CodeToken,
+  type CodeTokenState,
   codeLanguageOf,
-  tokenizeCode,
   tokenizeCodeLine,
   tokenizeFileLines,
 } from './codeTokens';
+
+/** Tokenizes multiple lines sequentially via `tokenizeCodeLine` for lexer coverage tests. */
+function tokenizeLines(lines: readonly string[], language: CodeLanguage): CodeToken[][] {
+  let state: CodeTokenState = null;
+  return lines.map((text) => {
+    const [tokens, next] = tokenizeCodeLine(text, language, state);
+    state = next;
+    return tokens;
+  });
+}
 
 /** `[text, kind]` pairs of the coloured tokens of a line (plain text left out). */
 const coloured = (tokens: readonly CodeToken[]) =>
@@ -51,7 +62,7 @@ describe('code tokens (MX-06)', () => {
   });
 
   it('carries a block comment and a template literal over to the next lines', () => {
-    const lines = tokenizeCode(['const a = 1; /* one', 'two', 'three */ const b = `x', 'y` + 2;'], 'js');
+    const lines = tokenizeLines(['const a = 1; /* one', 'two', 'three */ const b = `x', 'y` + 2;'], 'js');
     expect(lines?.map(coloured)).toEqual([
       [
         ['const', 'keyword'],
@@ -82,7 +93,7 @@ describe('code tokens (MX-06)', () => {
   });
 
   it('reads Python decorators, definitions and triple-quoted strings', () => {
-    const lines = tokenizeCode(
+    const lines = tokenizeLines(
       ['@app.route("/")', 'def index():', '    """Home', '    page."""', '    return None'],
       'python',
     );
@@ -106,7 +117,7 @@ describe('code tokens (MX-06)', () => {
 
   it('reads shell: comments only after a space, variables, keywords', () => {
     // biome-ignore lint/suspicious/noTemplateCurlyInString: shell's own `${…}`, not a template
-    const [tokens] = tokenizeCode(['if [ -n "$HOME" ]; then echo ${USER} $# # done; fi'], 'shell') ?? [[]];
+    const [tokens] = tokenizeLines(['if [ -n "$HOME" ]; then echo ${USER} $# # done; fi'], 'shell');
     expect(coloured(tokens ?? [])).toEqual([
       ['if', 'keyword'],
       ['"$HOME"', 'string'],
@@ -141,7 +152,7 @@ describe('code tokens (MX-06)', () => {
   });
 
   it('reads YAML keys, list items, values and comments', () => {
-    const lines = tokenizeCode(
+    const lines = tokenizeLines(
       ['---', 'jobs:', '  - name: "build" # first', '    retries: 3', '    url: https://x.y'],
       'yaml',
     );
@@ -163,7 +174,7 @@ describe('code tokens (MX-06)', () => {
   });
 
   it('reads TOML/INI sections, keys and values', () => {
-    const lines = tokenizeCode(['[package]', 'name = "app" # the name', 'export PORT=4400'], 'ini');
+    const lines = tokenizeLines(['[package]', 'name = "app" # the name', 'export PORT=4400'], 'ini');
     expect(lines?.map(coloured)).toEqual([
       [['[package]', 'title']],
       [
@@ -180,7 +191,7 @@ describe('code tokens (MX-06)', () => {
   });
 
   it('reads CSS selectors, at-rules, properties and colours', () => {
-    const lines = tokenizeCode(
+    const lines = tokenizeLines(
       ['@media (max-width: 600px) {', '.card:hover, a {', '  color: #fff;', '  margin: 0 4px; }'],
       'css',
     );
@@ -206,7 +217,7 @@ describe('code tokens (MX-06)', () => {
   });
 
   it('reads markup: tags, attributes over several lines, comments, doctype', () => {
-    const lines = tokenizeCode(
+    const lines = tokenizeLines(
       ['<!DOCTYPE html>', '<a href="/x"', "   class='b'>Go &amp; see</a> <!-- note", '-->'],
       'markup',
     );
@@ -246,7 +257,7 @@ describe('code tokens (MX-06)', () => {
   });
 
   it('reads Markdown headings, lists, quotes, inline code and fences', () => {
-    const lines = tokenizeCode(
+    const lines = tokenizeLines(
       ['# Title', '- [x] run `pnpm check`', '> quoted', '```ts', 'const a = 1;', '```'],
       'markdown',
     );
@@ -274,7 +285,7 @@ describe('code tokens (MX-06)', () => {
   it('leaves very long lines and unknown languages plain', () => {
     const long = 'a'.repeat(CODE_TOKEN_LINE_MAX + 1);
     expect(tokenizeCodeLine(long, 'js')[0]).toEqual([{ text: long, kind: null }]);
-    expect(tokenizeCode(['x'], null)).toBeNull();
+    expect(tokenizeFileLines([{ kind: 'context', text: 'x' }], 'LICENSE')).toEqual([null]);
   });
 
   it('gives the file view tokens for the new file’s lines only, in their order', () => {

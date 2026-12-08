@@ -5,6 +5,10 @@ them once they have been tried on Beta.
 
 ## 8 December 2026
 
+- Radarr and Sonarr connections now show their official logos derived directly from the projects’ own files.
+- Live sessions, Home box connections, pinned messages and Finance updates stay responsive and recover faster after drops, switches and long stretches open on a wall screen.
+- The website feedback widget keeps the exact message you sent even if you keep typing, and stops checking page styles more than once a frame.
+- Own-address certificates now verify the box’s real hostname and start date, and Markdown inline code containing backticks keeps its formatting.
 - Whombat Home: an Automations tab shows each automation as a plain sentence with its switch, when it last ran and
   why, and Edit with Dusty, and the switch-over page shows what Home Assistant still runs. Rooms and wall screens get
   scene buttons.

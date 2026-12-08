@@ -316,4 +316,55 @@ describe('managed connector: attempts that get stuck or are given up (open-speed
     await expect(pending).rejects.toMatchObject({ reason: 'closed' });
     expect(ws.readyState).toBe(3);
   });
+
+  it('maps post-handshake relay close codes from the socket close event instead of degrading to lost', async () => {
+    const cases: [number, string][] = [
+      [4403, 'ticket_denied'],
+      [4429, 'busy'],
+      [4503, 'busy'],
+      [4404, 'appliance_offline'],
+    ];
+    for (const [code, expected] of cases) {
+      let rejectRead: ((err: Error) => void) | null = null;
+      const plain: ByteStreamLike = {
+        read: () =>
+          new Promise((_, reject) => {
+            rejectRead = reject;
+          }),
+        write: () => true,
+        drained: async () => {},
+        close: async () => {},
+        abort: () => {},
+      };
+      const secure: SecureChannelPort<string> = {
+        byteStream: (socket) => {
+          socket.addEventListener('close', () => rejectRead?.(new Error('socket closed')));
+          return plain;
+        },
+        openInitiator: async () => ({
+          remotePeerId: '12D3KooWappliance',
+          rekeyRequired: false,
+          close: async () => {},
+          abort: () => {},
+        }),
+        secureByteStream: () => plain,
+      };
+      const c = createManagedConnector({
+        tickets: async () => ({ ticket: 'eyJ.ticket.sig', relayUrl: 'wss://relay.test/v1/connect' }),
+        secure,
+        identity: async () => 'endpoint-key',
+        appliance: { peerId: '12D3KooWappliance' },
+        channel: 'app',
+        socket: (url, protocol) => new FakeRelaySocket(url, protocol),
+        dialTimeoutMs: 500,
+        handshakeTimeoutMs: 50,
+      });
+      const pending = c.connect({ class: 'interactive', signal: new AbortController().signal });
+      const ws = await relayHandshake();
+      const wire = await pending;
+      const closed = new Promise<{ reason: string }>((resolve) => wire.onClose(resolve));
+      ws.closeWith(code);
+      expect((await closed).reason).toBe(expected);
+    }
+  });
 });

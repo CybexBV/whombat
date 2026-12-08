@@ -137,7 +137,8 @@ export interface MergePlanOptions {
  * - a title or state changed in the block → that field on the step
  * - a step removed from the block → removed from the Plan, only while it never started (`planStepRemovable`,
  *   work-supervision WS-07); a started step is kept and the caller re-syncs the block
- * - a line typed into the block (no step id) → a new queued step, placed after its neighbour
+ * - a line typed into the block (no step id) → a new step, placed after its neighbour: done when its box is
+ *   checked (`- [x]`), otherwise queued, since any other state means a run or approval the new step can't have
  * - steps moved in the block → the Plan's order follows
  */
 export function mergePlanEdits(
@@ -194,7 +195,9 @@ export function mergePlanEdits(
       continue;
     }
     if (!s.title) continue;
-    const state = isState(s.state) ? s.state : 'queued';
+    // Only a checked box carries over: active, gate, blocked and the like would claim a run or approval that a
+    // step typed just now doesn't have.
+    const state = s.state === 'done' ? 'done' : 'queued';
     const step: PlanStep = {
       id: opts.newStepId(),
       title: s.title.slice(0, 160),

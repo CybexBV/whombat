@@ -671,6 +671,9 @@ export function createSessionPool(options: SessionPoolOptions): SessionPool {
         } else {
           const prev = existing.appliance;
           existing.appliance = appliance;
+          if (appliance.peerId !== prev.peerId) {
+            detachSession(existing);
+          }
           const registryPurposeChanged = appliance.purpose !== prev.purpose;
           const registryAccentChanged = appliance.accent !== prev.accent;
           const purpose =

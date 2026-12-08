@@ -3,9 +3,10 @@
  * (`clearing`, `failedAttempts`, `lastSuccess.incomplete`) are read, never refused, and what a backup left out reaches
  * the summary in plain words.
  */
-import { BackupScope, BackupServiceStatus, BackupStatus } from '@whombat/protocol/session';
+import { BackupScope, BackupServiceStatus, BackupStatus, UpdateStatus } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
-import { summarizeBackup } from './summary.js';
+import { UpdateFacts } from './index.js';
+import { summarizeBackup, summarizeUpdate } from './summary.js';
 
 const status = {
   kind: 'whombat.backup-status/1',
@@ -79,5 +80,40 @@ describe('the backup summary (Whombat backup-options.md)', () => {
       summarizeBackup(BackupServiceStatus.parse({ ...status, lastSuccess: whole }), BackupScope.options)
         .incomplete,
     ).toBeUndefined();
+  });
+});
+
+describe('impossible times in the facts', () => {
+  // The RFC 3339 pattern admits these, but no clock can show them.
+  const impossible = '2026-13-99T99:99:99Z';
+
+  it('leaves an impossible backup time out instead of throwing', () => {
+    const facts = BackupServiceStatus.parse({
+      ...status,
+      lastSuccess: { ...status.lastSuccess, at: impossible },
+      lastFailure: { id: 'f1', at: impossible, stage: 'upload', reason: 'The upload stopped.' },
+    });
+    const summary = summarizeBackup(facts, BackupScope.options);
+    expect(summary.lastSuccessAt).toBeNull();
+    expect(summary.lastFailure).toBeNull();
+    expect(BackupStatus.parse(summary)).toEqual(summary);
+  });
+
+  it('keeps an update’s wait but drops its impossible times', () => {
+    const facts = UpdateFacts.parse({
+      state: 'Verified',
+      current: 'whombat-20261120.1',
+      candidate: 'whombat-20261121.1',
+      lastCheckedAt: impossible,
+      deferredReason: null,
+      failure: null,
+      waiting: { reason: 'window', since: impossible, blockers: [], until: impossible },
+      lastUpdate: { release: 'whombat-20261120.1', from: null, at: impossible },
+    });
+    const summary = summarizeUpdate(facts);
+    expect(summary?.lastCheckedAt).toBeNull();
+    expect(summary?.waiting).toEqual({ reason: 'window', since: '1970-01-01T00:00:00.000Z', blockers: [] });
+    expect(summary?.lastUpdate).toBeUndefined();
+    expect(UpdateStatus.parse(summary)).toEqual(summary);
   });
 });

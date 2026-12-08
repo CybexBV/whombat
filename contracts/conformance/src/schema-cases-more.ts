@@ -94,10 +94,31 @@ const BOX_KIND_CASES: Case[] = [
   },
 ];
 
+/**
+ * A union's tag is its key exactly: a differently cased `T` beside `t` is only an unknown member, before or after
+ * it (Go's JSON matches struct tags ignoring case, so its parsers read the tag by exact key).
+ */
+const incoming = { t: 'incoming', session: 'ses_12345678', class: 'bulk' };
+const CASED_TAG_CASES: Case[] = (
+  [
+    ['ready with a cased T after t', { t: 'ready', T: 'incoming' }, true, { t: 'ready' }],
+    ['ready with a cased T before t', { T: 'renewed', t: 'ready' }, true, { t: 'ready' }],
+    ['incoming with a cased T', { ...incoming, T: 'ready' }, true, incoming],
+    ['only a cased T', { T: 'ready' }, false, undefined],
+  ] as const
+).map(([name, value, valid, output]) => ({
+  schema: 'RelayDownstreamMessage',
+  name,
+  valid,
+  value,
+  ...(output ? { output } : {}),
+}));
+
 export const SCHEMA_CASES: Case[] = [
   ...BASE_SCHEMA_CASES,
   ...PERSONAL_PASSKEY_CASES,
   ...URGENT_PUSH_CASES,
   ...BOX_WEBPUSH_CASES,
   ...BOX_KIND_CASES,
+  ...CASED_TAG_CASES,
 ];

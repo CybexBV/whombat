@@ -6,10 +6,12 @@
  * reading.
  */
 import { Duplex } from 'node:stream';
+import { RELAY_MAX_MESSAGE_BYTES } from '@whombat/protocol';
 import WebSocket from 'ws';
 
-/** The relay's largest binary message (relay protocol v1). */
-export const RELAY_MAX_MESSAGE_BYTES = 262_144;
+/** The relay's largest binary message (relay protocol v1), kept here for the relay's own importers. */
+export { RELAY_MAX_MESSAGE_BYTES };
+
 /** Writing waits for the socket only while more than this is queued in it. */
 const HIGH_WATER_BYTES = 1 << 20;
 

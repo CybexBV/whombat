@@ -119,6 +119,56 @@ describe('canvas Markdown', () => {
     expect(docToPlainText(doc)).toBe('T\nUse a*b and bold both and 2 * 3.');
   });
 
+  it('round-trips inline code that holds backticks, with fences as CommonMark reads them', () => {
+    const withCode = (code: string) =>
+      docFromJSON({
+        type: 'doc',
+        content: [
+          { type: 'title', content: [{ type: 'text', text: 'T' }] },
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'text', text: 'Run ' },
+              { type: 'text', text: code, marks: [{ type: 'code' }] },
+              { type: 'text', text: ' now.' },
+            ],
+          },
+        ],
+      });
+    const fenced: [string, string][] = [
+      ['plain', '`plain`'],
+      ['a`b', '``a`b``'],
+      ['a``b`c', '```a``b`c```'],
+      ['`tick', '`` `tick ``'],
+      ['tick`', '`` tick` ``'],
+      ['`', '`` ` ``'],
+      [' padded ', '`  padded  `'],
+      ['  ', '`  `'],
+      [' lead', '` lead`'],
+    ];
+    for (const [code, md] of fenced) {
+      const doc = withCode(code);
+      const out = docToMarkdown(doc);
+      expect(out, code).toContain(`Run ${md} now.`);
+      expect(docFromJSON(markdownToDoc(out)).eq(doc), code).toBe(true);
+    }
+  });
+
+  it('reads code spans by fence length, and an unclosed fence as literal backticks', () => {
+    const para = (md: string) =>
+      docFromJSON(markdownToDoc(`# T\n\n${md}`))
+        .child(1)
+        .toJSON().content;
+    expect(para('``a ` b``')).toEqual([{ type: 'text', text: 'a ` b', marks: [{ type: 'code' }] }]);
+    expect(para('` `` `')).toEqual([{ type: 'text', text: '``', marks: [{ type: 'code' }] }]);
+    expect(para('``open` only')).toEqual([{ type: 'text', text: '``open` only' }]);
+    expect(para('**x `*` y**')).toEqual([
+      { type: 'text', text: 'x ', marks: [{ type: 'bold' }] },
+      { type: 'text', text: '*', marks: [{ type: 'code' }] },
+      { type: 'text', text: ' y', marks: [{ type: 'bold' }] },
+    ]);
+  });
+
   it('always yields a valid document', () => {
     expect(() => docFromJSON(markdownToDoc(''))).not.toThrow();
     expect(docFromJSON(markdownToDoc('just text', { fallbackTitle: 'Notes' })).firstChild?.textContent).toBe(
@@ -243,6 +293,39 @@ describe('plan block', () => {
       { newStepId: () => 'x' },
     );
     expect(removed?.map((s) => s.id)).toEqual(['stp_pdf-1', 'stp_pdf-2', 'stp_pdf-4']);
+  });
+
+  it('makes a typed line a queued step, or done when its box is checked, and never a started one', () => {
+    const current = PLAN.steps.map((s) => ({ ...s, runId: null, approvalId: null })) as PlanStep[];
+    const before = planStepsFromDoc(docFromJSON(parse()), PLAN.id) ?? [];
+    const typed = [
+      'done',
+      'queued',
+      'active',
+      'gate',
+      'blocked',
+      'failed',
+      'skipped',
+      'cancelled',
+      'nonsense',
+    ];
+    const after = [...before, ...typed.map((state) => ({ stepId: null, title: `Typed ${state}`, state }))];
+    let n = 0;
+    const merged = mergePlanEdits(current, before, after, { newStepId: () => `stp_typed-${n++}` });
+    const added = merged?.filter((s) => s.title.startsWith('Typed ')) ?? [];
+    expect(added.map((s) => [s.title, s.state, s.stateLabel])).toEqual(
+      typed.map((state) =>
+        state === 'done' ? [`Typed ${state}`, 'done', 'Done'] : [`Typed ${state}`, 'queued', 'Queued'],
+      ),
+    );
+    // The same from canvas Markdown the Plan doesn't know yet: `- [x]` imports as done.
+    const md = '# T\n\n:::plan{id=pln_new}\n- [x] Agreed on the layout\n- [ ] Check the Dutch copy\n:::';
+    const fromMarkdown = planStepsFromDoc(docFromJSON(markdownToDoc(md)), 'pln_new') ?? [];
+    const imported = mergePlanEdits([], [], fromMarkdown, { newStepId: () => `stp_md-${n++}` });
+    expect(imported?.map((s) => [s.title, s.state])).toEqual([
+      ['Agreed on the layout', 'done'],
+      ['Check the Dutch copy', 'queued'],
+    ]);
   });
 
   it('gives a typed step the id the Plan assigned at its place', () => {
