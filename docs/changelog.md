@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 8 December 2026
 
+- When a coding job or council stops with a plan for your go-ahead, the assistant briefly summarizes what it will change
+  and each open choice so you can pick an option right away.
 - When a coding job stops with a plan for your go-ahead, the assistant asks with concrete one-tap choices (like
   implementing everything with its suggestions) that stay pinned above the reply box instead of disappearing.
 - An automation started by a new help desk ticket or an email now hands the ticket or the email to its agent, also when
