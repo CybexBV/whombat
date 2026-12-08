@@ -1,1 +1,0 @@
-- A project's interview questions stay in the project's thread, so answering them always reaches the project.
