@@ -342,6 +342,7 @@ decision gets a row in the section it belongs to.
 | HOM-87 | Home's controls follow `docs/design-handoff/home-controls/`: a name opens its device, a control waits for the device, and the pause shows on every Home page. (`home.md`) |
 | HOM-88 | A blind's Stop sends its writable `move` value `stop`, shown only when the Home box puts `move` on the blind's row. (`home.md`) |
 | HOM-89 | A shared Home box switches: its pages carry the controls, and its owner pauses control in its own Settings. (`home.md`) |
+| HOM-90 | Whombat and the Home box share the relay client, door, own-address certificate checks and passkey checks in `@whombat/box-link`, with no backup-key derivation path. (`home.md`) |
 
 ## Conversations and behaviour
 

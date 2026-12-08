@@ -173,6 +173,7 @@ let
   # doesn't rebuild the web app.
   runtimeOnly = [
     "packages/agent-runtime"
+    "packages/box-link"
     "packages/commands"
     "packages/digger"
     "packages/hermes-whombat"

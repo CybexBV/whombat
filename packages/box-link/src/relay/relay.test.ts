@@ -1,0 +1,340 @@
+import { createServer, type Server } from 'node:http';
+import type { Socket } from 'node:net';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import WebSocket, { WebSocketServer } from 'ws';
+import { silentBoxLinkLogger } from '../types';
+import {
+  type AdmissionTicket,
+  backoffDelay,
+  createRelayDnsCache,
+  followLinkWithRelay,
+  RELAY_MAX_MESSAGE_BYTES,
+  RelayClient,
+  RelayDuplex,
+  relayUnreachable,
+  relayUrl,
+  ticketLabel,
+} from './index';
+
+function fakeJwt(claims: Record<string, unknown>): string {
+  const head = Buffer.from(JSON.stringify({ alg: 'EdDSA' })).toString('base64url');
+  const body = Buffer.from(JSON.stringify(claims)).toString('base64url');
+  return `${head}.${body}.sig`;
+}
+
+class MiniRelay {
+  server: Server = createServer();
+  wss = new WebSocketServer({ server: this.server, path: '/v1/connect' });
+  controls: WebSocket[] = [];
+  dataHellos: string[] = [];
+  dataClasses: string[] = [];
+  refused: string[] = [];
+  renews: string[] = [];
+  lease: number | null = null;
+  ignoreData = 0;
+  private readonly hellos = new Map<WebSocket, Record<string, unknown>>();
+  private readonly sockets = new Map<WebSocket, Socket>();
+  private readonly dataSockets = new Map<string, WebSocket>();
+
+  constructor() {
+    this.wss.on('connection', (ws, req) => {
+      this.sockets.set(ws, req.socket);
+      ws.once('message', (raw) => {
+        const hello = JSON.parse(raw.toString()) as Record<string, unknown>;
+        this.hellos.set(ws, hello);
+        if (typeof hello.session === 'string') {
+          this.dataHellos.push(hello.session);
+          this.dataClasses.push(String(hello.class));
+          this.dataSockets.set(hello.session, ws);
+          if (this.ignoreData > 0) {
+            this.ignoreData -= 1;
+            return;
+          }
+          ws.send(
+            JSON.stringify({ t: 'welcome', v: 1, conn: 'conn-data', heartbeatMs: 20000, maxMessage: 262144 }),
+          );
+          ws.send(JSON.stringify({ t: 'ready' }));
+          return;
+        }
+        this.controls.push(ws);
+        ws.on('message', (m) => {
+          const msg = JSON.parse(m.toString()) as { t?: string; session?: string; ticket?: string };
+          if (msg.t === 'refuse' && msg.session) this.refused.push(msg.session);
+          if (msg.t === 'renew' && msg.ticket) {
+            this.renews.push(msg.ticket);
+            ws.send(JSON.stringify({ t: 'renewed', lease: { renewWithinS: this.lease ?? 300 } }));
+          }
+        });
+        ws.send(
+          JSON.stringify({
+            t: 'welcome',
+            v: 1,
+            conn: 'conn-ctl',
+            heartbeatMs: 20000,
+            maxMessage: 262144,
+            ...(this.lease === null ? {} : { lease: { renewWithinS: this.lease } }),
+          }),
+        );
+      });
+    });
+  }
+
+  async listen(): Promise<string> {
+    await new Promise<void>((resolve) => this.server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = this.server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    return `ws://127.0.0.1:${port}/v1/connect`;
+  }
+
+  helloOf(ws: WebSocket) {
+    return this.hellos.get(ws);
+  }
+
+  dataOf(session: string) {
+    return this.dataSockets.get(session);
+  }
+
+  stallControl(): void {
+    this.sockets.get(this.controls.at(-1) as WebSocket)?.pause();
+  }
+
+  async close(): Promise<void> {
+    for (const ws of this.wss.clients) ws.terminate();
+    await new Promise<void>((resolve) => this.wss.close(() => resolve()));
+    await new Promise<void>((resolve) => this.server.close(() => resolve()));
+  }
+}
+
+async function waitFor(check: () => boolean, timeoutMs = 4_000): Promise<void> {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    if (check()) return;
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  throw new Error('timed out waiting');
+}
+
+describe('relay helpers', () => {
+  it('normalizes relay URLs, reads ticket labels, detects transient outages and computes jitter backoff', () => {
+    expect(relayUrl('wss://relay.example.com')).toBe('wss://relay.example.com/v1/connect');
+    expect(relayUrl('wss://relay.example.com/custom')).toBe('wss://relay.example.com/custom');
+
+    expect(ticketLabel(fakeJwt({ lbl: 'sunny-cedar-fox' }))).toBe('sunny-cedar-fox');
+    expect(ticketLabel(fakeJwt({ wrk: 'w1' }))).toBeNull();
+    expect(ticketLabel('not-a-jwt')).toBeNull();
+
+    expect(relayUnreachable(new Error('Unexpected server response: 502'))).toBe(true);
+    expect(relayUnreachable(Object.assign(new Error('down'), { code: 'ECONNREFUSED' }))).toBe(true);
+    expect(relayUnreachable(new Error('Unexpected server response: 403'))).toBe(false);
+
+    expect(backoffDelay(0, 500, 30_000, () => 0.5)).toBe(250);
+    expect(backoffDelay(10, 500, 30_000, () => 0.99)).toBe(29_700);
+  });
+
+  it('caches DNS lookups until invalidated', async () => {
+    let calls = 0;
+    const cache = createRelayDnsCache(60_000, ((
+      _host: string,
+      _opts: unknown,
+      cb: (e: null, a: string, f: number) => void,
+    ) => {
+      calls += 1;
+      cb(null, '203.0.113.10', 4);
+    }) as never);
+    const lookup = () =>
+      new Promise<string>((resolve, reject) =>
+        cache.lookup('relay.example.com', {}, (err, addr) => (err ? reject(err) : resolve(String(addr)))),
+      );
+    expect(await lookup()).toBe('203.0.113.10');
+    expect(await lookup()).toBe('203.0.113.10');
+    expect(calls).toBe(1);
+    cache.invalidate('relay.example.com');
+    expect(await lookup()).toBe('203.0.113.10');
+    expect(calls).toBe(2);
+  });
+});
+
+describe('followLinkWithRelay', () => {
+  it('starts immediately while active and waits delayMs before closing after turning off', () => {
+    vi.useFakeTimers();
+    try {
+      let active = false;
+      let starts = 0;
+      let closes = 0;
+      const follower = followLinkWithRelay({
+        active: () => active,
+        start: () => {
+          starts += 1;
+        },
+        close: () => {
+          closes += 1;
+        },
+        delayMs: 3_000,
+      });
+
+      // Inactive from the start closes right away.
+      follower.follow();
+      expect(closes).toBe(1);
+
+      active = true;
+      follower.follow();
+      expect(starts).toBe(1);
+
+      active = false;
+      follower.follow();
+      expect(closes).toBe(1);
+      vi.advanceTimersByTime(2_999);
+      expect(closes).toBe(1);
+      vi.advanceTimersByTime(1);
+      expect(closes).toBe(2);
+      follower.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('RelayDuplex', () => {
+  const servers: WebSocketServer[] = [];
+  afterEach(async () => {
+    for (const s of servers.splice(0)) {
+      for (const c of s.clients) c.terminate();
+      await new Promise<void>((r) => s.close(() => r()));
+    }
+  });
+
+  it('chunks large writes at RELAY_MAX_MESSAGE_BYTES and coalesces small _writev chunks', async () => {
+    const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+    servers.push(wss);
+    await new Promise<void>((r) => wss.once('listening', r));
+    const port = (wss.address() as { port: number }).port;
+    const received: Buffer[] = [];
+    wss.on('connection', (ws) => {
+      ws.on('message', (data, isBinary) => {
+        if (isBinary) received.push(Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer));
+      });
+    });
+
+    const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+    await new Promise<void>((r) => ws.once('open', r));
+    const duplex = new RelayDuplex(ws, { remote: '203.0.113.7', local: 'door' });
+
+    const big = Buffer.alloc(RELAY_MAX_MESSAGE_BYTES + 123, 0x41);
+    duplex.write(big);
+    await waitFor(() => received.length === 2);
+    expect(received[0]?.length).toBe(RELAY_MAX_MESSAGE_BYTES);
+    expect(received[1]?.length).toBe(123);
+
+    received.length = 0;
+    duplex.cork();
+    duplex.write(Buffer.from('hello '));
+    duplex.write(Buffer.from('world'));
+    duplex.uncork();
+    await waitFor(() => received.length === 1);
+    expect(received[0]?.toString('utf8')).toBe('hello world');
+
+    duplex.destroy();
+  });
+});
+
+describe('RelayClient', () => {
+  const cleanups: (() => Promise<void> | void)[] = [];
+  afterEach(async () => {
+    while (cleanups.length) await cleanups.pop()?.();
+  });
+
+  it('connects, splices data streams, handles door admission, lease renewal, and control stalls', async () => {
+    const relay = new MiniRelay();
+    relay.lease = 1;
+    const url = await relay.listen();
+    cleanups.push(() => relay.close());
+
+    let ticketSeq = 0;
+    let label = 'cedar-fox-lake';
+    const manager = {
+      async ticket(): Promise<AdmissionTicket> {
+        ticketSeq += 1;
+        return {
+          ticket: fakeJwt({ lbl: label, seq: ticketSeq }),
+          relayUrl: url,
+          worker: 'w1',
+          expiresAt: new Date(Date.now() + 600_000 + ticketSeq * 60_000).toISOString(),
+        };
+      },
+    };
+
+    let acceptSessions = true;
+    let doorClasses: ('web' | 'acme')[] = ['web', 'acme'];
+    const appStreams: number[] = [];
+    const doorStreams: { cls: string; src: string }[] = [];
+
+    const client = new RelayClient({
+      manager,
+      log: silentBoxLinkLogger,
+      accept: () => acceptSessions,
+      onStream: (s) => {
+        appStreams.push(1);
+        void s.close();
+      },
+      door: {
+        accepts: () => doorClasses,
+        admit: () => () => {},
+        onStream: (stream, cls, src) => {
+          doorStreams.push({ cls, src });
+          stream.destroy();
+        },
+      },
+      backoff: { baseMs: 20, maxMs: 50 },
+      livenessMs: 60,
+      pongWaitMs: 80,
+      renewAheadMs: 900,
+      renewRetryMs: 30,
+      ticketWarmAheadMs: 0,
+    });
+    cleanups.push(() => client.stop());
+
+    client.start();
+    await waitFor(() => client.status === 'connected');
+    expect(relay.helloOf(relay.controls[0] as WebSocket)).toMatchObject({
+      t: 'hello',
+      accepts: ['web', 'acme'],
+    });
+
+    // Lease renewal fires in-band.
+    await waitFor(() => client.stats.renewed >= 1);
+    expect(relay.renews.length).toBeGreaterThanOrEqual(1);
+
+    // Incoming app session splices.
+    relay.controls
+      .at(-1)
+      ?.send(JSON.stringify({ t: 'incoming', session: 'sess-00000001', class: 'interactive' }));
+    await waitFor(() => appStreams.length === 1);
+
+    // Refused when at capacity.
+    acceptSessions = false;
+    relay.controls
+      .at(-1)
+      ?.send(JSON.stringify({ t: 'incoming', session: 'sess-00000002', class: 'interactive' }));
+    await waitFor(() => relay.refused.includes('sess-00000002'));
+
+    // Incoming web door stream with valid IP src joins.
+    relay.controls
+      .at(-1)
+      ?.send(JSON.stringify({ t: 'incoming', session: 'sess-00000003', class: 'web', src: '203.0.113.9' }));
+    await waitFor(() => doorStreams.length === 1);
+    expect(doorStreams[0]).toEqual({ cls: 'web', src: '203.0.113.9' });
+
+    // Redeclare when door classes change.
+    doorClasses = ['acme'];
+    label = 'birch-river-owl';
+    await client.refresh(true);
+    await waitFor(() => relay.controls.length >= 2);
+    expect(relay.helloOf(relay.controls[1] as WebSocket)).toMatchObject({ accepts: ['acme'] });
+
+    // Stalled control connection is replaced.
+    const before = relay.controls.length;
+    relay.stallControl();
+    await waitFor(() => relay.controls.length > before);
+    expect(client.stats.controlStalls).toBeGreaterThanOrEqual(1);
+  });
+});

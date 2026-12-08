@@ -27,19 +27,21 @@
  */
 import { randomBytes } from 'node:crypto';
 import {
-  type AuthenticationResponseJSON,
-  type RegistrationResponseJSON,
-  verifyAuthenticationResponse,
-  verifyRegistrationResponse,
-} from '@simplewebauthn/server';
-import { ownAddressOrigin } from '@whombat/protocol/own-address';
+  boxPasskeyOrigins,
+  buildStepUpOptions,
+  PasskeyCheckError,
+  PasskeyFailureWindow,
+  passkeyCounterMoved,
+  type VerifiedPasskeyAssertion,
+  type VerifiedPasskeyRegistration,
+  verifyPasskeyAssertion,
+  verifyPasskeyRegistration,
+} from '@whombat/box-link/passkeys';
 import {
   BOX_PASSKEY_TIMEOUT_MS,
   type BoxPasskeyFailedInput,
   boxPasskeyRegisterChallengeBase64url,
   HOSTED_APP_RP_ID,
-  PASSKEY_ANDROID_ORIGINS,
-  PASSKEY_ENROLL_FAILURES_PER_HOUR,
   PASSKEYS_PER_ACCOUNT_MAX,
   type PasskeySummary,
   PERSONAL_PASSKEY_RP_ID,
@@ -70,7 +72,6 @@ import type { TrustService } from './trust-service';
 
 const STATE_ID = 1;
 const BEGIN_TTL_MS = 300_000;
-const FAILURE_WINDOW_MS = 3_600_000;
 /** A declaration control didn't take is tried again after this, doubling up to `DECLARE_RETRY_MAX_MS`. */
 const DECLARE_RETRY_MS = 60_000;
 const DECLARE_RETRY_MAX_MS = 30 * 60_000;
@@ -107,7 +108,7 @@ const passkeyNotAllowed = () =>
   );
 
 export class BoxPasskeyService {
-  private readonly failures = new Map<string, number[]>();
+  private readonly failures: PasskeyFailureWindow;
   private declaring: Promise<void> | null = null;
   /** The set may have changed while a declaration was on its way: one more goes once it is done. */
   private declareAgain = false;
@@ -118,7 +119,9 @@ export class BoxPasskeyService {
     private readonly services: Services,
     private readonly trust: TrustService,
     private readonly manager: ManagerPort,
-  ) {}
+  ) {
+    this.failures = new PasskeyFailureWindow({ now: () => this.now().getTime() });
+  }
 
   private get db() {
     return this.services.db;
@@ -143,7 +146,7 @@ export class BoxPasskeyService {
 
   /** The origins a box passkey of `rpId` may carry: that host's page and the Android release app. */
   private originsOf(rpId: string): string[] {
-    return [ownAddressOrigin(rpId), ...PASSKEY_ANDROID_ORIGINS];
+    return boxPasskeyOrigins(rpId);
   }
 
   /** The account's box user handle (32 random bytes, base64url), made the first time. */
@@ -229,10 +232,10 @@ export class BoxPasskeyService {
     const { rpId, current } = this.rp(session?.transport);
     if (rpId !== begin.rpId || rpId !== current) throw passkeyInvalid();
     const origins = this.originsOf(rpId);
-    let info: Awaited<ReturnType<typeof verifyRegistrationResponse>>['registrationInfo'];
+    let info: VerifiedPasskeyRegistration;
     try {
-      const verified = await verifyRegistrationResponse({
-        response: input.response as RegistrationResponseJSON,
+      info = await verifyPasskeyRegistration({
+        response: input.response,
         expectedChallenge: boxPasskeyRegisterChallengeBase64url({
           nonce: begin.nonce,
           appliance: this.trust.appliancePeerId,
@@ -240,17 +243,12 @@ export class BoxPasskeyService {
         }),
         expectedOrigin: origins,
         expectedRPID: rpId,
-        expectedType: 'webauthn.create',
-        requireUserVerification: true,
       });
-      if (!verified.verified || verified.registrationInfo.credential.id !== input.response.id)
-        throw new Refused('not verified');
-      info = verified.registrationInfo;
     } catch (err) {
       this.services.log.info({ err: String(err) }, 'box passkey: a registration did not verify');
       throw passkeyInvalid();
     }
-    const backupEligible = info.credentialDeviceType === 'multiDevice';
+    const backupEligible = info.backupEligible;
     const handle = await this.userHandle(account.id);
     const row = await this.services.pipeline.transactAccount(async (tx) => {
       await this.trust.passkeys.lockForNew(tx, account.id);
@@ -263,15 +261,15 @@ export class BoxPasskeyService {
       const [inserted] = await tx
         .insert(appliancePasskeys)
         .values({
-          id: info.credential.id,
+          id: info.credentialId,
           accountId: account.id,
           name: input.name,
           ownerHandle: null,
-          publicKey: Buffer.from(info.credential.publicKey),
-          counter: info.credential.counter,
-          transports: input.response.response.transports ?? info.credential.transports ?? [],
+          publicKey: Buffer.from(info.publicKey),
+          counter: info.counter,
+          transports: info.transports,
           backupEligible,
-          backedUp: info.credentialBackedUp,
+          backedUp: info.backedUp,
           createdByEndpointId: endpoint.id,
           createdAt: now,
           rpId,
@@ -316,19 +314,8 @@ export class BoxPasskeyService {
     return { nonce, rpId, timeoutMs: BOX_PASSKEY_TIMEOUT_MS, ...(personalRpId ? { personalRpId } : {}) };
   }
 
-  private recentFailures(peerId: string): number[] {
-    const since = this.now().getTime() - FAILURE_WINDOW_MS;
-    const recent = (this.failures.get(peerId) ?? []).filter((at) => at > since);
-    if (recent.length) this.failures.set(peerId, recent);
-    else this.failures.delete(peerId);
-    return recent;
-  }
-
   private recordFailure(peerId: string): void {
-    const recent = this.recentFailures(peerId);
-    recent.push(this.now().getTime());
-    if (this.failures.size > 10_000) this.failures.clear();
-    this.failures.set(peerId, recent);
+    this.failures.record(peerId);
   }
 
   /**
@@ -346,7 +333,7 @@ export class BoxPasskeyService {
       endpoint: { label: string; platform: EndpointPlatform };
     },
   ) {
-    if (this.recentFailures(identity.peerId).length >= PASSKEY_ENROLL_FAILURES_PER_HOUR)
+    if (this.failures.limited(identity.peerId))
       throw new ApiError(
         'rate_limited',
         'Too many passkey attempts from this device. Wait an hour and try again.',
@@ -375,10 +362,7 @@ export class BoxPasskeyService {
         .from(appliancePasskeys)
         .where(eq(appliancePasskeys.id, verified.row.id))
         .for('update');
-      const counterOk =
-        verified.newCounter === 0 && (row?.counter ?? 0) === 0
-          ? true
-          : verified.newCounter > (row?.counter ?? 0);
+      const counterOk = passkeyCounterMoved(row?.counter ?? 0, verified.newCounter);
       if (
         !row ||
         row.removedAt ||
@@ -433,31 +417,28 @@ export class BoxPasskeyService {
       throw new Refused('not a box passkey of this host');
     if (!(await this.trust.passkeys.accountActive(this.db, row.accountId)))
       throw new Refused('account gone or disabled');
-    let info: Awaited<ReturnType<typeof verifyAuthenticationResponse>>['authenticationInfo'];
+    let info: VerifiedPasskeyAssertion;
     try {
-      const result = await verifyAuthenticationResponse({
-        response: response as AuthenticationResponseJSON,
-        expectedChallenge: challenge(),
+      info = await verifyPasskeyAssertion({
+        response,
+        expectedChallenge: challenge,
         expectedOrigin: this.originsOf(rpId),
         expectedRPID: rpId,
-        expectedType: 'webauthn.get',
         credential: {
           id: row.id,
           publicKey: new Uint8Array(row.publicKey),
           counter: row.counter,
           transports: row.transports,
+          backupEligible: row.backupEligible,
         },
-        requireUserVerification: true,
       });
-      if (!result.verified) throw new Error('not verified');
-      info = result.authenticationInfo;
     } catch (err) {
-      throw new Refused(`assertion: ${String(err)}`);
+      throw new Refused(err instanceof PasskeyCheckError ? err.message : `assertion: ${String(err)}`);
     }
     return {
       row,
       newCounter: info.newCounter,
-      synced: row.backupEligible || info.credentialDeviceType === 'multiDevice' || info.credentialBackedUp,
+      synced: info.synced,
     };
   }
 
@@ -532,18 +513,8 @@ export class BoxPasskeyService {
     personalRpId?: string,
   ): Promise<WebAuthnRequestOptions | null> {
     const { rpId, rows } = await this.stepUpRows(accountId, at, personalRpId);
-    if (!rpId || !rows.length) return null;
-    return {
-      challenge,
-      rpId,
-      allowCredentials: rows.map((r) => ({
-        type: 'public-key' as const,
-        id: r.id,
-        ...(r.transports.length ? { transports: r.transports.slice(0, 8) } : {}),
-      })),
-      userVerification: 'required',
-      timeout: BOX_PASSKEY_TIMEOUT_MS,
-    };
+    if (!rpId) return null;
+    return buildStepUpOptions({ challenge, rpId, credentials: rows, timeout: BOX_PASSKEY_TIMEOUT_MS });
   }
 
   /**
@@ -577,10 +548,7 @@ export class BoxPasskeyService {
         .from(appliancePasskeys)
         .where(eq(appliancePasskeys.id, verified.row.id))
         .for('update');
-      const counterOk =
-        verified.newCounter === 0 && (row?.counter ?? 0) === 0
-          ? true
-          : verified.newCounter > (row?.counter ?? 0);
+      const counterOk = passkeyCounterMoved(row?.counter ?? 0, verified.newCounter);
       if (!row || row.removedAt || row.accountId !== accountId || !counterOk) return false;
       await tx
         .update(appliancePasskeys)
