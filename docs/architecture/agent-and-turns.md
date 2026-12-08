@@ -188,7 +188,7 @@ Automations. Code finds it by kind
   them (`mayCarryOn`, which a retry's kept session and a run's session pass too). In the person's Chat and Feedback a turn never reads the room's other threads: a new
   thread starts fresh. The owner's turn in a Chat thread is told only what the agent changed in its other Chat threads
   lately, from Whombat's record of changes (`changedElsewhere`, `runtime/changed-elsewhere.ts`): the last 12 hours in every
-  turn, not in a thread the desk took part in; every reply turn for the person also says never to guess who changed something. Edits, deletes and
+  turn, from the desk too; every reply turn for the person also says never to guess who changed something. Edits, deletes and
   Clear chats forget the sessions that saw them, and a session a turn at work (or stopped, its runner not yet let go)
   names only after an edit (`dispatches.context_forgotten_at`); sessions no turn names are pruned after a week idle.
 - **The answer**: a short answer is the agent's final message, posted by the runner in the thread. Hermes's memory and

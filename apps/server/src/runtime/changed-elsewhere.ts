@@ -40,8 +40,8 @@ const NOT_ONLY_SPACE = '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f
 /**
  * Only the owner's own turns in their Chat with this agent get it, in a thread: not a channel or Feedback (others read
  * there, or outsiders' words start the turn), not a turn a member asked for, not a Finance turn, a search answer or a
- * quiet turn, and nothing in a thread the desk took part in: the desk speaks in a room, maybe aloud, and its turns
- * carry on the same session as the phone's in that thread.
+ * quiet turn. A turn from the desk gets it too: the desk keeps only Finance out (its Done today shows what the agent
+ * did in each thread), and the list never holds a Finance thread's changes.
  */
 async function getsIt(
   db: Db | Tx,
@@ -51,23 +51,9 @@ async function getsIt(
   financeTurn: boolean,
 ): Promise<boolean> {
   if (!row.threadRootId || row.search || financeTurn || quietTurn(row.trigger)) return false;
-  // Stored as from the desk when its origin couldn't be told: only a turn known not to be gets it.
-  if (row.fromDesk !== false) return false;
   if (chatRoomOf(conversation) !== 'chat') return false;
   if (conversation.dmPersonId !== personId || conversation.dmAgentId !== row.agentId) return false;
-  if (await askedByMember(db, row)) return false;
-  const [desk] = await db
-    .select({ id: dispatches.id })
-    .from(dispatches)
-    .where(
-      and(
-        eq(dispatches.conversationId, conversation.id),
-        eq(dispatches.threadRootId, row.threadRootId),
-        sql`${dispatches.fromDesk} is distinct from false`,
-      ),
-    )
-    .limit(1);
-  return !desk;
+  return !(await askedByMember(db, row));
 }
 
 /**

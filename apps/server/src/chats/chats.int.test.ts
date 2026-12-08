@@ -433,16 +433,8 @@ describe('what the assistant changed in its other threads of the Chat (CHT-24)',
     // Removing T3 Code keeps its changes: they still aren't listed.
     await t.services.db.delete(catalogConnections).where(eq(catalogConnections.id, 'con_t3_elsewhere'));
     expect(await titles(turnB)).not.toContain('Asked T3 Code to look into the generator');
-    // Asked at the desk, said in a room, maybe aloud: none.
-    expect(await titles({ ...turnB, fromDesk: true })).toEqual([]);
-    // Nor a phone turn in a thread the desk took part in: it carries on the same session.
-    await t.services.db
-      .update(dispatches)
-      .set({ state: 'done', fromDesk: true, finishedAt: new Date() })
-      .where(eq(dispatches.id, turnB.id));
-    const fromPhone = await turnFor(await send(IDS.mara, 'And the battery?', { threadRootId: b }));
-    expect(fromPhone.fromDesk).toBe(false);
-    expect(await titles(fromPhone)).toEqual([]);
+    // Asked at the desk too: the desk keeps only Finance out, and the list holds none of it.
+    expect(await titles({ ...turnB, fromDesk: true })).toContain('Turned generator autostart on');
   });
 
   it('a resumed session is told the whole window again, with what was put back since', async () => {
@@ -474,11 +466,12 @@ describe('what the assistant changed in its other threads of the Chat (CHT-24)',
   it('shows at most twelve, the newest, oldest first, saying earlier ones were left out', async () => {
     const a = await send(IDS.mara, 'Run the battery test');
     const b = await send(IDS.mara, 'How full is the battery?');
-    // Each a millisecond apart and newer than every earlier case's (a retry's twelve are newer than its first try's).
-    const base = Date.now() - 13;
-    for (let n = 1; n <= 12; n++) await made({ title: `Step ${n}`, threadRootId: a, at: new Date(base + n) });
+    // Each a millisecond apart and newer than every earlier case's (a retry's are newer than its first try's).
+    const base = Date.now() - 14;
+    for (let n = 0; n <= 12; n++)
+      await made({ title: `Step ${n}`, threadRootId: a, at: new Date(base + n + 1) });
     // Words only of spaces Postgres's own class doesn't know take no place.
-    await made({ title: '\u00a0\u3000', threadRootId: a, at: new Date(base + 13) });
+    await made({ title: '\u00a0\u3000', threadRootId: a, at: new Date(base + 14) });
     const capped = DispatchContext.parse(
       await buildDispatchContext(t.services, await turnFor(b)),
     ).changedElsewhere;
@@ -491,6 +484,9 @@ describe('what the assistant changed in its other threads of the Chat (CHT-24)',
   it('a settings save merges only into the thing’s last change, and only in the same thread', async () => {
     const a = await send(IDS.mara, 'Give vm-01 more memory');
     const b = await send(IDS.mara, 'Give vm-01 another CPU');
+    // A millisecond apart, so the thing's last change is never a tie.
+    const base = Date.now() - 4;
+    let n = 0;
     const save = (threadRootId: string, field: string) =>
       t.services.db.transaction((tx) =>
         recordOrMergeChange(
@@ -504,6 +500,7 @@ describe('what the assistant changed in its other threads of the Chat (CHT-24)',
             title: 'Changed vm-01',
             conversationId: mine.dmId,
             threadRootId,
+            at: new Date(base + ++n),
           },
           {
             key: 'hosts.server_settings:vm-elsewhere:',
