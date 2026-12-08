@@ -18,8 +18,17 @@ import type {
   DeskWidgetSpec,
   DeskWidgetView,
 } from '@whombat/core';
+import type { ScreenControlInput, ScreenControlOutput } from '@whombat/protocol/session';
 import type { ConnectionViewer } from '../../connections/store';
 import type { Services } from '../../services';
+
+/** Real identity and lock state of the screen being drawn, passed to Home box widget asks. */
+export interface WidgetScreenCtx {
+  readonly id: string;
+  readonly name: string;
+  readonly locked: boolean;
+  readonly shows: readonly string[];
+}
 
 /** Whose screen and when its widgets are read. */
 export interface WidgetCtx {
@@ -32,6 +41,8 @@ export interface WidgetCtx {
   locale?: string;
   /** The assistant's name, for Whombat's own widgets' words. */
   assistant: string;
+  /** The screen being drawn and its real lock state, for Home box widget reads. */
+  screen?: WidgetScreenCtx;
 }
 
 /** A widget resolved: its view, whether it shows what a locked screen leaves out (DK-138), when to read it again. */
@@ -93,7 +104,13 @@ export interface ScreensApi {
   /** It said its size now (kept at most once a minute unless it changed). */
   seen(id: string, size: DeskScreenSize, at: Date): Promise<void>;
   /** What the screen draws now for what the lock lets show: the calm glance and its grid. */
-  draw(screen: ScreenRecord, view: DeskCalmView): Promise<{ calm: DeskCalm; grid: DeskGrid }>;
+  draw(
+    screen: ScreenRecord,
+    view: DeskCalmView,
+    locked?: boolean,
+  ): Promise<{ calm: DeskCalm; grid: DeskGrid }>;
+  /** Sends a Home box control as this screen with its real id, name, lock state and shown widgets. */
+  control?(screen: ScreenRecord, input: ScreenControlInput, locked: boolean): Promise<ScreenControlOutput>;
   /** The time zone of the person the screen is drawn for (their own, else the Whombat's); null without one. */
   timeZone?(screen: ScreenRecord): Promise<string | null>;
   /** A picture one of the screen's widgets names, if it may show it now; null otherwise (always the same refusal). */

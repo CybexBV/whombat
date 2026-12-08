@@ -249,10 +249,19 @@ describe('operation allowlist', () => {
     expect(allow.resolve('screen.state', { enrolled: true })).toEqual({ ok: false, code: 'unknown_op' });
     expect(allow.resolve('screen.state', { enrolled: false })).toEqual({ ok: false, code: 'unknown_op' });
     expect(allow.resolve('enroll.display.request', { enrolled: false }).ok).toBe(true);
+    expect(allow.resolve('screen.control', { enrolled: true, screen: true }).ok).toBe(true);
+    expect(allow.resolve('screen.control', { enrolled: true })).toEqual({ ok: false, code: 'unknown_op' });
+    expect(allow.resolve('screen.control', { enrolled: false })).toEqual({ ok: false, code: 'unknown_op' });
     const screenOnly = [...SESSION_OPERATIONS.values()]
       .filter((s) => s.channel === 'screen')
       .map((s) => s.op);
-    expect(screenOnly.sort()).toEqual(['screen.image', 'screen.lock', 'screen.state', 'screen.unlock']);
+    expect(screenOnly.sort()).toEqual([
+      'screen.control',
+      'screen.image',
+      'screen.lock',
+      'screen.state',
+      'screen.unlock',
+    ]);
   });
 
   it('narrows with only/exclude and refuses unknown names', () => {

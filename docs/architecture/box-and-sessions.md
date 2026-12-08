@@ -298,11 +298,15 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   minor 78 doesn't see it (`desk/widgets/older-apps.ts`; [house-removed.md](../decisions/house-removed.md)).
   A linked Home box's widgets are `panel`s with a `homebox:<view>[:<id>]` ref (`desk/widgets/homebox.ts`,
   [home.md](../decisions/home.md)): when a linked Home box grants this Whombat the `screens` job, the runtime asks it
-  `widget` (`HomeBoxService.screenWidget`), keeps the answer five seconds per burrow, language and ref, and expires it
-  when the link delivers a `live` change (`HomeBoxService.onScreenLive` -> `Kept.expire`). It words the answer into the
-  `homebox` view in the screen's language; while the Home box doesn't answer, the last view shows with when it was read.
-  Losing the last link with the `screens` job (unlinked or job turned off) takes the widgets off every screen
-  (`forgetHomeboxWidgets`, told by `HomeBoxService.onScreensLost`), and an app below session minor 105 doesn't see them.
+  `widget` (`HomeBoxService.screenWidget`) with each screen's real id, name, lock state and shown Home widgets, keeps
+  the answer five seconds per burrow, screen, lock state, language and ref, and expires it when the link delivers a
+  `live` change (`HomeBoxService.onScreenLive` -> `Kept.expire`). It words the answer into the `homebox` view in the
+  screen's language with device ids and control descriptors; while the Home box doesn't answer, the last view shows with
+  when it was read and no controls. Screens send controls through `screen.control` (under its own rate limit in
+  `managed/dispatcher.ts`), forwarded by `HomeBoxService.screenControl` with the screen's real id, lock state and shown
+  widgets so the Home box enforces dashboard scope and door unlock. Losing the last link with the `screens` job
+  (unlinked or job turned off) takes the widgets off every screen (`forgetHomeboxWidgets`, told by
+  `HomeBoxService.onScreensLost`), and an app below session minor 105 doesn't see them.
   Whombat speaks Home API 2 (`home-box/service.ts`, `home-box/link.ts`, `home-box/tunnels.ts`): it keeps up to eight
   linked Home boxes under `$WHOMBAT_HOME/home-links/` using its own content identity, answers its nine `homeBox.call`
   operations (owner-only links and per-box backups, plus `join.find` and sealed `tunnel.*` for any enrolled session),

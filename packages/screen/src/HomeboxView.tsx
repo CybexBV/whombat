@@ -2,12 +2,26 @@
  * A paired Home box's widget on a screen (Whombat home.md HOM-17; the design's kitchen wall screen): its view as the
  * runtime worded it, drawn in the form its cells have room for. One row high it is its big value and a line; higher
  * it adds the rows (a room's lights, the blinds, a room each) and Energy now's figures with where the power comes
- * from. A light that is on is lit in the chart's orange, never a status colour. It only reads: nothing here switches.
+ * from. A light that is on is lit in the chart's orange, never a status colour. Where the view carries a device's
+ * controls and the screen's host sends them, a light gets its switch, a dimmer and a blind a slider where the
+ * row has room (opened big, always), a room's or the climate's set point minus and plus, and a door or gate its Open
+ * once the screen is unlocked; while control is paused they show greyed.
  */
-import type { CSSProperties } from 'react';
+import { type CSSProperties, useState } from 'react';
 import { fitFont, rowsThatFit } from './forms';
+import {
+  ControlLine,
+  HomeDoorButton,
+  HomeSlider,
+  HomeStepper,
+  HomeSwitch,
+  percentTarget,
+  useControl,
+  useHomeControls,
+} from './HomeboxControls';
 import hb from './homebox.module.css';
-import { cx, Header, IconTile, keyed } from './parts';
+import type { HomeControlShown, HomeControlTarget, HomeControlValue } from './homeControl';
+import { cx, Header, IconTile, keyed, useScreenWords } from './parts';
 import type {
   DeskHomeboxFigure,
   DeskHomeboxRow,
@@ -16,17 +30,26 @@ import type {
   DeskHomeboxView,
 } from './types';
 import s from './widgets.module.css';
+import { fillWords } from './words';
 
 /** The header: Home's sign (a door's own for a door), the widget's title, and what it says beside it. */
 export function HomeboxHeader({ v }: { v: DeskHomeboxView }) {
+  const words = useScreenWords().home;
+  const { drawn } = useHomeControls(v.paused);
+  // Paused: said where the widget's own words stand, so everyone at the screen sees why nothing reacts.
+  const paused = v.paused && drawn && hasControls(v) && !v.asOf;
   return (
     <Header
       mark={<IconTile name={v.show === 'door' ? 'door' : 'home'} />}
       name={v.title}
-      right={v.asOf ?? v.side}
+      right={paused ? <span className={hb.pausedTag}>{words.paused}</span> : (v.asOf ?? v.side)}
     />
   );
 }
+
+/** The view carries a control: a row's, the set point's or a door's. */
+const hasControls = (v: DeskHomeboxView) =>
+  !!v.setpoint || !!v.door || (v.rows ?? []).some((r) => r.device && r.controls);
 
 /** The big value: “21.8 °C” with “49 %” after it; a word (“Connected”) a little smaller than a figure. */
 function Big({ v, width, small }: { v: DeskHomeboxView; width: number; small: boolean }) {
@@ -34,7 +57,7 @@ function Big({ v, width, small }: { v: DeskHomeboxView; width: number; small: bo
   if (!big) return null;
   const value = big.unit ? `${big.value} ${big.unit}` : big.value;
   const max = big.unit ? (small ? 30 : 34) : small ? 24 : 28;
-  const room = big.rest ? width - 70 : width;
+  const room = Math.max(60, big.rest ? width - 70 : width);
   return (
     <div className={hb.bigRow}>
       <span className={hb.big} style={{ fontSize: fitFont(value, room, max) }}>
@@ -45,7 +68,10 @@ function Big({ v, width, small }: { v: DeskHomeboxView; width: number; small: bo
   );
 }
 
-function Row({ r }: { r: DeskHomeboxRow }) {
+function Row({ r, paused, wide }: { r: DeskHomeboxRow; paused: boolean | undefined; wide: number }) {
+  const { drawn } = useHomeControls(paused);
+  if (drawn && r.device && r.controls)
+    return <ControlRow r={r} device={r.device} paused={paused} wide={wide} />;
   return (
     <div className={s.rw}>
       {r.lit !== undefined ? <span className={hb.light} data-on={r.lit || undefined} /> : null}
@@ -53,6 +79,176 @@ function Row({ r }: { r: DeskHomeboxRow }) {
       <span className={hb.value} data-on={r.lit === true || undefined}>
         {r.value}
       </span>
+    </div>
+  );
+}
+
+/** Wider than this, a light's row has room for its dimmer beside its switch; a blind's for its slider. */
+const DIMMER_ROW_MIN = 560;
+const BLIND_ROW_MIN = 400;
+
+/**
+ * A light or a blind with its controls: its value as the device reports it, the word under it while a control waits,
+ * a slider where the row has room, and a light's switch.
+ */
+function ControlRow({
+  r,
+  device,
+  paused,
+  wide,
+}: {
+  r: DeskHomeboxRow;
+  device: string;
+  paused: boolean | undefined;
+  wide: number;
+}) {
+  const words = useScreenWords().home;
+  const { live } = useHomeControls(paused);
+  const [drag, setDrag] = useState<number | null>(null);
+  const sw: HomeControlTarget | null = r.controls?.on
+    ? { device, control: r.controls.on, kind: 'switch', min: 0, max: 1, step: 1 }
+    : null;
+  const dim = r.controls?.level ? percentTarget(device, r.controls.level, 'dimmer') : null;
+  const blind = r.controls?.closed ? percentTarget(device, r.controls.closed, 'blind') : null;
+  const swShown = useControl(sw, r.lit ?? null);
+  const dimShown = useControl(dim, r.level ?? null);
+  const blindShown = useControl(blind, r.closed ?? null);
+  const pct = (v: number) => `${Math.round(v)} %`;
+  const blindText = (v: number) =>
+    v <= 0 ? words.open : v >= 100 ? words.closed : fillWords(words.closedPct, { pct: pct(v) });
+  const on = typeof swShown?.value === 'boolean' ? swShown.value : r.lit === true;
+  const level = typeof dimShown?.value === 'number' ? dimShown.value : (r.level ?? null);
+  const lightText = () =>
+    !on ? words.off : level !== null ? fillWords(words.onLevel, { pct: pct(level) }) : words.on;
+  // The finger's value while dragging; what the device reported in an answer, before the next read has it; else the
+  // runtime's own words.
+  const value =
+    drag !== null
+      ? blind
+        ? blindText(drag)
+        : pct(drag)
+      : blind && typeof blindShown?.value === 'number'
+        ? blindText(blindShown.value)
+        : !blind && (swShown?.value != null || dimShown?.value != null)
+          ? lightText()
+          : r.value;
+  const lines: [HomeControlShown | null, (v: HomeControlValue) => string][] = [
+    [blindShown, (v) => (typeof v === 'number' ? blindText(v) : String(v))],
+    [dimShown, (v) => (typeof v === 'number' ? pct(v) : String(v))],
+    [swShown, (v) => (v === true ? words.on : words.off)],
+  ];
+  const [shown, valueText] = lines.find(([x]) => x?.line) ?? [null, String];
+  const slider = blind ? wide >= BLIND_ROW_MIN : dim ? wide >= DIMMER_ROW_MIN : false;
+  return (
+    <div className={cx(s.rw, hb.ctlRow)} data-home-row={device}>
+      {r.lit !== undefined ? <span className={hb.light} data-on={on || undefined} /> : null}
+      <span className={cx(s.rwL, hb.rowTitle)}>{r.title}</span>
+      <span className={hb.valueCol}>
+        <span className={hb.value} data-on={(r.lit !== undefined && on) || undefined}>
+          {value}
+        </span>
+        <ControlLine shown={shown} valueText={valueText} />
+      </span>
+      {slider && dim ? (
+        <HomeSlider
+          target={dim}
+          reported={r.level ?? null}
+          shown={dimShown}
+          label={fillWords(words.brightness, { name: r.title })}
+          valueText={pct}
+          live={live}
+          lit
+          onDrag={setDrag}
+        />
+      ) : null}
+      {slider && blind ? (
+        <HomeSlider
+          target={blind}
+          reported={r.closed ?? null}
+          shown={blindShown}
+          label={fillWords(words.howFarClosed, { name: r.title })}
+          valueText={blindText}
+          live={live}
+          lit={false}
+          onDrag={setDrag}
+        />
+      ) : null}
+      {sw ? (
+        <HomeSwitch
+          target={sw}
+          on={r.lit === true}
+          shown={swShown}
+          name={r.title}
+          live={live}
+          paused={paused}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/** Minus and plus take about this much beside the big value; a door's Open about this. */
+const STEPPER_W = 180;
+const DOOR_W = 170;
+
+/** The big value with its control beside it: a room's or the climate's set point, a door's or gate's Open. */
+function BigWithControl({
+  v,
+  width,
+  small,
+  room,
+}: {
+  v: DeskHomeboxView;
+  width: number;
+  small: boolean;
+  /** Whether a set point's minus and plus have room beside the big value. */
+  room: boolean;
+}) {
+  const { drawn, live } = useHomeControls(v.paused);
+  const sp = v.setpoint;
+  const setpoint: HomeControlTarget | null =
+    drawn && room && sp
+      ? { device: sp.device, control: sp.control, kind: 'setpoint', min: sp.min, max: sp.max, step: sp.step }
+      : null;
+  const door: HomeControlTarget | null =
+    drawn && v.door
+      ? { device: v.door.device, control: v.door.open, kind: 'door', min: 0, max: 1, step: 1 }
+      : null;
+  const spShown = useControl(setpoint, sp?.value ?? null);
+  const doorShown = useControl(door, v.door?.isOpen ?? null);
+  if (!setpoint && !door) return <Big v={v} width={width} small={small} />;
+  const decimals = sp && sp.step < 1 ? 1 : 0;
+  const temp = (n: number) => `${n.toFixed(decimals)} ${sp?.unit ?? ''}`.trim();
+  return (
+    <div className={hb.bigCtl}>
+      <Big v={v} width={width - (setpoint ? STEPPER_W : DOOR_W)} small={small} />
+      {setpoint ? (
+        <span className={hb.valueCol}>
+          <HomeStepper
+            target={setpoint}
+            reported={sp?.value ?? null}
+            shown={spShown}
+            valueText={temp}
+            live={live}
+          />
+          {spShown?.line && spShown.line.word !== 'waiting' ? (
+            <ControlLine shown={spShown} valueText={(x) => (typeof x === 'number' ? temp(x) : String(x))} />
+          ) : null}
+        </span>
+      ) : door && v.door ? (
+        <span className={hb.valueCol}>
+          <HomeDoorButton
+            target={door}
+            open={v.door.isOpen ?? null}
+            shown={doorShown}
+            name={v.title}
+            live={live}
+          />
+          {doorShown?.line && doorShown.line.word !== 'waiting' ? (
+            <ControlLine shown={doorShown} valueText={String} />
+          ) : null}
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -139,6 +335,7 @@ export function HomeboxBody({
 }) {
   const rows = v.rows ?? [];
   const width = pw - 36;
+  const controls = useHomeControls(v.paused);
   // One row high: the big value and its line, Energy now's first figures, or how many are on and which.
   if (h <= 1) {
     if (v.figures?.length)
@@ -152,17 +349,19 @@ export function HomeboxBody({
     const line = v.big
       ? v.line
       : (lit.length > 0 ? lit : rows.map((r) => `${r.title} ${r.value}`)).join(', ');
+    // A door's Open takes its line's place when the card has no room for both.
+    const doorRow = controls.drawn && !!v.door && ph < 150;
     return (
       <>
         <HomeboxHeader v={v} />
         {v.big ? (
-          <Big v={v} width={width} small />
+          <BigWithControl v={v} width={width} small room={width >= 400} />
         ) : (
           <div className={hb.big} style={{ fontSize: 24, marginTop: 8 }}>
             {v.side ?? v.empty ?? ''}
           </div>
         )}
-        {line ? <div className={s.d}>{line}</div> : null}
+        {line && !doorRow ? <div className={s.d}>{line}</div> : null}
       </>
     );
   }
@@ -174,18 +373,20 @@ export function HomeboxBody({
         {v.share && ph >= 260 ? <Share share={v.share} /> : null}
       </>
     );
-  // The header, the big value and its line take this much; the rows have the rest.
-  const used = 54 + (v.big ? 50 : 0) + (v.line ? 26 : 0);
-  const max = rowsThatFit(ph, used, 38);
+  // The header, the big value and its line take this much; the rows have the rest (a finger high with a control).
+  const controlRows = controls.drawn && rows.some((r) => r.device && r.controls);
+  const bigCtl = controls.drawn && !!v.big && (!!v.setpoint || !!v.door);
+  const used = 54 + (v.big ? (bigCtl ? 58 : 50) : 0) + (v.line ? 26 : 0);
+  const max = rowsThatFit(ph, used, controlRows ? 48 : 38);
   return (
     <>
       <HomeboxHeader v={v} />
-      <Big v={v} width={width} small={false} />
+      <BigWithControl v={v} width={width} small={false} room />
       {v.line ? <div className={cx(s.d, hb.line)}>{v.line}</div> : null}
       {rows.length > 0 ? (
         <div className={cx(s.rows, v.big && hb.rowsLow)}>
-          {keyed(rows.slice(0, max), (r) => r.title).map(([key, r]) => (
-            <Row key={key} r={r} />
+          {keyed(rows.slice(0, max), (r) => r.device ?? r.title).map(([key, r]) => (
+            <Row key={key} r={r} paused={v.paused} wide={width} />
           ))}
         </div>
       ) : !v.big ? (

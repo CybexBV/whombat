@@ -946,6 +946,8 @@ const TABLE = {
   // What the person has on screen: memory of the session only, sent again after a reconnect.
   'viewing.set': NEVER,
   'screen.image': READ,
+  // Ephemeral: forwards a screen's control straight to the Home box (deduplicated by `request` id there).
+  'screen.control': NEVER,
 
   // Voice typing (3.1). Settings are one commit each; a download asked twice is one download; removing a model deletes
   // its file (downloaded again on *Download*), which a person decides.

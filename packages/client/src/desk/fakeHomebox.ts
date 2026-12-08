@@ -1,10 +1,27 @@
 /**
- * A paired Home box's widgets in the fake world (Whombat home.md): *Home* in Add a widget and each widget's view as the
- * runtime words them, after the Home design's kitchen wall screen, so fixture mode, the phone's demo and tests show
- * the kitchen wall as the design draws it. Pure data.
+ * A paired Home box's widgets in the fake world (Whombat home.md): *Home* in Add a widget, each widget's view with
+ * device ids and controls as the runtime words them, and stateful `screen.control` handling (using `screenMayControl`
+ * so any room on the screen's dashboard can be controlled while doors and gates require unlocking).
  */
-import { HOME_WIDGET_VIEWS, type HomeWidgetViewName, parseHomeWidgetRef } from '@whombat/home-api';
-import type { DeskCatalogGroup, DeskCatalogItem, DeskHomeboxRow, DeskWidgetView } from './contract';
+import {
+  type ControlTarget,
+  controlValueFits,
+  HOME_WIDGET_VIEWS,
+  type HomeWidgetViewName,
+  parseHomeWidgetRef,
+  screenMayControl,
+  type ValueRange,
+  wantedReading,
+} from '@whombat/home-api';
+import type {
+  DeskCatalogGroup,
+  DeskCatalogItem,
+  DeskHomeboxRow,
+  DeskHomeboxSetpoint,
+  DeskWidgetView,
+  ScreenControlInput,
+  ScreenControlOutput,
+} from './contract';
 
 const AT = '2026-12-12T13:32:00Z';
 
@@ -46,7 +63,341 @@ export function fakeHomeboxGroup(): DeskCatalogGroup {
   return { key: 'homebox', label: 'Home', items: HOME_WIDGET_VIEWS.map((view) => item(view)) };
 }
 
-const light = (title: string, value: string, lit: boolean): DeskHomeboxRow => ({ title, value, lit });
+const light = (
+  device: string,
+  title: string,
+  on: boolean,
+  level: number | null,
+  dimmable = level !== null,
+): DeskHomeboxRow => ({
+  title,
+  value: !on ? 'Off' : level !== null ? `On · ${Math.round(level)} %` : 'On',
+  lit: on,
+  device,
+  ...(level !== null ? { level } : {}),
+  controls: { on: 'on', ...(dimmable ? { level: 'brightness' } : {}) },
+});
+
+const blind = (device: string, title: string, closed: number): DeskHomeboxRow => ({
+  title,
+  value: closed <= 0 ? 'Open' : closed >= 100 ? 'Closed' : `${Math.round(closed)} % closed`,
+  device,
+  closed,
+  controls: { closed: 'closed' },
+});
+
+const roomLightSummary = (title: string, on: number, of: number): DeskHomeboxRow => ({
+  title,
+  value: on === 0 ? 'Off' : of === 1 ? 'On' : `${on} on`,
+  lit: on > 0,
+});
+
+const SETPOINT_RANGE: ValueRange = { kind: 'number', min: 5, max: 30, step: 0.5, unit: '°C' };
+const PERCENT_RANGE: ValueRange = { kind: 'number', min: 0, max: 100, step: 1, unit: '%' };
+
+interface FakeLightDevice {
+  device: string;
+  room: string;
+  floor: string;
+  name: string;
+  on: boolean;
+  level: number | null;
+  dimmable: boolean;
+}
+
+interface FakeBlindDevice {
+  device: string;
+  room: string;
+  floor: string;
+  name: string;
+  closed: number;
+}
+
+interface FakeThermostatDevice {
+  device: string;
+  room: string;
+  floor: string;
+  temperature: number;
+  humidity: number;
+  setTo: number;
+  heating: number;
+}
+
+interface FakeDoorDevice {
+  device: string;
+  room: string;
+  roomName: string;
+  floor: string;
+  name: string;
+  open: boolean;
+  since: string;
+}
+
+/** Mutable Home box state backing screen views and `screen.control` in fixture/simulator mode. */
+export interface FakeHomeboxScreenState {
+  paused: boolean;
+  pausedBy: string | null;
+  pausedSince: string | null;
+  lights: FakeLightDevice[];
+  blinds: FakeBlindDevice[];
+  thermostats: FakeThermostatDevice[];
+  doors: FakeDoorDevice[];
+  seen: Map<string, ScreenControlOutput>;
+}
+
+export function createFakeHomeboxScreenState(): FakeHomeboxScreenState {
+  return {
+    paused: false,
+    pausedBy: null,
+    pausedSince: null,
+    lights: [
+      {
+        device: 'kitchen-ceiling',
+        room: 'kitchen',
+        floor: 'ground-floor',
+        name: 'Ceiling',
+        on: true,
+        level: 80,
+        dimmable: true,
+      },
+      {
+        device: 'kitchen-island',
+        room: 'kitchen',
+        floor: 'ground-floor',
+        name: 'Kitchen island',
+        on: true,
+        level: null,
+        dimmable: false,
+      },
+      {
+        device: 'kitchen-cupboards',
+        room: 'kitchen',
+        floor: 'ground-floor',
+        name: 'Under the cupboards',
+        on: true,
+        level: 60,
+        dimmable: true,
+      },
+      {
+        device: 'kitchen-dining-table',
+        room: 'kitchen',
+        floor: 'ground-floor',
+        name: 'Dining table',
+        on: false,
+        level: null,
+        dimmable: false,
+      },
+      {
+        device: 'living-room-ceiling',
+        room: 'living-room',
+        floor: 'ground-floor',
+        name: 'Ceiling',
+        on: false,
+        level: 0,
+        dimmable: true,
+      },
+      {
+        device: 'living-room-floor-lamp',
+        room: 'living-room',
+        floor: 'ground-floor',
+        name: 'Floor lamp',
+        on: true,
+        level: 40,
+        dimmable: true,
+      },
+      {
+        device: 'living-room-reading',
+        room: 'living-room',
+        floor: 'ground-floor',
+        name: 'Reading lamp',
+        on: false,
+        level: 0,
+        dimmable: true,
+      },
+      {
+        device: 'living-room-cabinet',
+        room: 'living-room',
+        floor: 'ground-floor',
+        name: 'Cabinet',
+        on: true,
+        level: null,
+        dimmable: false,
+      },
+      {
+        device: 'hall-ceiling',
+        room: 'hall',
+        floor: 'ground-floor',
+        name: 'Hall',
+        on: true,
+        level: null,
+        dimmable: false,
+      },
+      {
+        device: 'office-desk',
+        room: 'office',
+        floor: 'first-floor',
+        name: 'Desk lamp',
+        on: true,
+        level: null,
+        dimmable: false,
+      },
+    ],
+    blinds: [
+      {
+        device: 'living-room-blind-left',
+        room: 'living-room',
+        floor: 'ground-floor',
+        name: 'Left blind',
+        closed: 30,
+      },
+      {
+        device: 'living-room-blind-right',
+        room: 'living-room',
+        floor: 'ground-floor',
+        name: 'Right blind',
+        closed: 30,
+      },
+      {
+        device: 'kitchen-blind-garden',
+        room: 'kitchen',
+        floor: 'ground-floor',
+        name: 'Garden window',
+        closed: 0,
+      },
+      {
+        device: 'office-blind-main',
+        room: 'office',
+        floor: 'first-floor',
+        name: 'Office window',
+        closed: 60,
+      },
+    ],
+    thermostats: [
+      {
+        device: 'kitchen-thermostat',
+        room: 'kitchen',
+        floor: 'ground-floor',
+        temperature: 21.8,
+        humidity: 49,
+        setTo: 21.5,
+        heating: 12,
+      },
+      {
+        device: 'living-room-thermostat',
+        room: 'living-room',
+        floor: 'ground-floor',
+        temperature: 20.4,
+        humidity: 52,
+        setTo: 20.0,
+        heating: 0,
+      },
+    ],
+    doors: [
+      {
+        device: 'garden-gate',
+        room: 'garden',
+        roomName: 'Garden',
+        floor: 'outside',
+        name: 'Gate',
+        open: false,
+        since: '09:14',
+      },
+      {
+        device: 'front-door',
+        room: 'hall',
+        roomName: 'Hall',
+        floor: 'ground-floor',
+        name: 'Front door',
+        open: false,
+        since: '13:05',
+      },
+    ],
+    seen: new Map(),
+  };
+}
+
+/** Handles `screen.control` against the mutable fake Home box state, enforcing `screenMayControl` and ranges. */
+export function fakeHomeboxControl(
+  state: FakeHomeboxScreenState,
+  shows: readonly string[],
+  locked: boolean,
+  input: ScreenControlInput,
+  nowIso: string,
+): ScreenControlOutput {
+  const prev = state.seen.get(input.request);
+  if (prev) return prev.ok ? { ...prev, again: true } : prev;
+  const valueId = `${input.device}.${input.control}`;
+  if (state.paused) {
+    return {
+      ok: false,
+      error: { code: 'paused', since: state.pausedSince ?? nowIso, by: state.pausedBy },
+    };
+  }
+  const lightDev = state.lights.find((l) => l.device === input.device);
+  const blindDev = state.blinds.find((b) => b.device === input.device);
+  const climateDev = state.thermostats.find((t) => t.device === input.device);
+  const doorDev = state.doors.find((d) => d.device === input.device);
+  let target: ControlTarget | null = null;
+  let range: ValueRange | null = null;
+  if (lightDev) {
+    target = { device: lightDev.device, kind: 'light', room: lightDev.room, floor: lightDev.floor };
+    if (input.control === 'on') range = { kind: 'on' };
+    else if (input.control === 'brightness' && lightDev.dimmable) range = PERCENT_RANGE;
+  } else if (blindDev) {
+    target = { device: blindDev.device, kind: 'blind', room: blindDev.room, floor: blindDev.floor };
+    if (input.control === 'closed') range = PERCENT_RANGE;
+  } else if (climateDev) {
+    target = { device: climateDev.device, kind: 'climate', room: climateDev.room, floor: climateDev.floor };
+    if (input.control === 'set-to') range = SETPOINT_RANGE;
+  } else if (doorDev) {
+    target = { device: doorDev.device, kind: 'contact', room: doorDev.room, floor: doorDev.floor };
+    if (input.control === 'open') range = { kind: 'open' };
+  }
+  if (!target) return { ok: false, error: { code: 'not_found', what: 'device' } };
+  const perm = screenMayControl(shows, target, locked);
+  if (perm === 'unlock_first') {
+    return { ok: false, error: { code: 'not_controllable', value: valueId, why: 'unlock_first' } };
+  }
+  if (perm === 'no') {
+    return { ok: false, error: { code: 'not_controllable', value: valueId, why: 'not_on_this_screen' } };
+  }
+  if (!range) {
+    return { ok: false, error: { code: 'not_controllable', value: valueId, why: 'read_only' } };
+  }
+  if (!controlValueFits(range, input.value)) {
+    return { ok: false, error: { code: 'out_of_range', value: valueId, range } };
+  }
+  const reading = wantedReading(range, input.value);
+  let outcome: 'confirmed' | 'on_its_way' = 'confirmed';
+  if (lightDev) {
+    if (input.control === 'on') {
+      lightDev.on = input.value as boolean;
+      if (lightDev.dimmable) lightDev.level = lightDev.on ? Math.max(10, lightDev.level || 80) : 0;
+    } else if (input.control === 'brightness') {
+      const level = input.value as number;
+      lightDev.level = level;
+      lightDev.on = level > 0;
+    }
+  } else if (blindDev) {
+    blindDev.closed = input.value as number;
+    outcome = 'on_its_way';
+  } else if (climateDev) {
+    climateDev.setTo = input.value as number;
+  } else if (doorDev) {
+    doorDev.open = input.value as boolean;
+  }
+  const out: ScreenControlOutput = {
+    ok: true,
+    request: input.request,
+    value: valueId,
+    outcome,
+    reading,
+    at: nowIso,
+    again: false,
+  };
+  state.seen.set(input.request, out);
+  return out;
+}
 
 /** The made-up home's rooms by id (their names). */
 const ROOMS: Record<string, string> = {
@@ -59,33 +410,35 @@ const ROOMS: Record<string, string> = {
   'ground-floor': 'Ground floor',
 };
 
-/** The rooms of the home with how many of their lights are on, as the wall screen's Lights lists them. */
-const HOME_LIGHTS: DeskHomeboxRow[] = [
-  light('Living room', '2 on', true),
-  light('Kitchen', '3 on', true),
-  light('Hall', 'On', true),
-  light('Office', 'On', true),
-  light('Utility room', 'Off', false),
-  light('Garden', 'Off', false),
-  light('Driveway', 'On', true),
-  light('Barn', 'Off', false),
-];
-
-const KITCHEN_LIGHTS: DeskHomeboxRow[] = [
-  light('Ceiling', 'On · 80 %', true),
-  light('Kitchen island', 'On', true),
-  light('Under the cupboards', 'On · 60 %', true),
-  light('Dining table', 'Off', false),
-];
-
 const nameOf = (id: string | null) =>
   id ? (ROOMS[id] ?? id.charAt(0).toUpperCase() + id.slice(1).replaceAll('-', ' ')) : null;
 
+const setpointView = (t: FakeThermostatDevice): DeskHomeboxSetpoint => ({
+  device: t.device,
+  control: 'set-to',
+  value: t.setTo,
+  min: 5,
+  max: 30,
+  step: 0.5,
+  unit: '°C',
+});
+
 /** A Home widget's view in the fake world; one it doesn't know, or none paired, says why. */
-export function fakeHomeboxView(id: string, ref: string, paired: boolean): DeskWidgetView {
+export function fakeHomeboxView(
+  id: string,
+  ref: string,
+  paired: boolean,
+  state: FakeHomeboxScreenState = createFakeHomeboxScreenState(),
+): DeskWidgetView {
   const target = parseHomeWidgetRef(ref);
   const show = target?.view ?? 'room';
-  const base = { kind: 'homebox' as const, id, show, at: AT };
+  const base = {
+    kind: 'homebox' as const,
+    id,
+    show,
+    at: AT,
+    ...(state.paused ? { paused: true } : {}),
+  };
   if (!paired || !target)
     return {
       ...base,
@@ -95,48 +448,122 @@ export function fakeHomeboxView(id: string, ref: string, paired: boolean): DeskW
     };
   const place = nameOf(target.id);
   switch (target.view) {
-    case 'room':
-      return target.id === 'kitchen'
-        ? {
-            ...base,
-            title: 'Kitchen',
-            side: 'Someone here',
-            big: { value: '21.8', unit: '°C', rest: '49 %' },
-            line: 'Set to 21.5 °C · heating 12 %',
-            rows: KITCHEN_LIGHTS,
-          }
-        : {
-            ...base,
-            title: place ?? 'Room',
-            big: { value: '20.4', unit: '°C', rest: '52 %' },
-            line: 'Set to 20.0 °C',
-            rows: [light('Ceiling', 'Off', false), light('Floor lamp', 'On · 40 %', true)],
-          };
-    case 'climate':
+    case 'room': {
+      const roomId = target.id ?? 'kitchen';
+      const thermo = state.thermostats.find((t) => t.room === roomId);
+      const roomLights = state.lights.filter((l) => l.room === roomId);
+      const rows =
+        roomLights.length > 0
+          ? roomLights.map((l) => light(l.device, l.name, l.on, l.level, l.dimmable))
+          : [light(`${roomId}-ceiling`, 'Ceiling', false, null, false)];
+      const t = thermo ?? {
+        device: `${roomId}-thermostat`,
+        room: roomId,
+        floor: 'ground-floor',
+        temperature: 20.4,
+        humidity: 52,
+        setTo: 20.0,
+        heating: 0,
+      };
+      const line =
+        t.heating > 0
+          ? `Set to ${t.setTo.toFixed(1)} °C · heating ${t.heating} %`
+          : `Set to ${t.setTo.toFixed(1)} °C`;
+      return {
+        ...base,
+        title: place ?? 'Room',
+        ...(roomId === 'kitchen' ? { side: 'Someone here' } : {}),
+        big: { value: t.temperature.toFixed(1), unit: '°C', rest: `${t.humidity} %` },
+        line,
+        rows,
+        setpoint: setpointView(t),
+      };
+    }
+    case 'climate': {
+      const roomId = target.id ?? 'kitchen';
+      const t = state.thermostats.find((x) => x.room === roomId) ??
+        state.thermostats[0] ?? {
+          device: 'kitchen-thermostat',
+          room: 'kitchen',
+          floor: 'ground-floor',
+          temperature: 21.8,
+          humidity: 49,
+          setTo: 21.5,
+          heating: 12,
+        };
+      const line =
+        t.heating > 0
+          ? `Set to ${t.setTo.toFixed(1)} °C · heating ${t.heating} %`
+          : `Set to ${t.setTo.toFixed(1)} °C`;
       return {
         ...base,
         title: place ?? 'Climate',
         side: 'Climate',
-        big: { value: '21.8', unit: '°C', rest: '49 %' },
-        line: 'Set to 21.5 °C · heating 12 %',
+        big: { value: t.temperature.toFixed(1), unit: '°C', rest: `${t.humidity} %` },
+        line,
+        setpoint: setpointView(t),
       };
-    case 'lights':
-      return target.id === null
-        ? { ...base, title: 'Lights', side: '8 on', rows: HOME_LIGHTS }
-        : target.id === 'kitchen'
-          ? { ...base, title: 'Lights', side: 'Kitchen · 3 on', rows: KITCHEN_LIGHTS }
-          : { ...base, title: 'Lights', side: `${place} · 5 on`, rows: HOME_LIGHTS.slice(0, 4) };
-    case 'blinds':
+    }
+    case 'lights': {
+      if (target.id && state.lights.some((l) => l.room === target.id)) {
+        const roomLights = state.lights.filter((l) => l.room === target.id);
+        const onCount = roomLights.filter((l) => l.on).length;
+        return {
+          ...base,
+          title: 'Lights',
+          side: `${place} · ${onCount} on`,
+          rows: roomLights.map((l) => light(l.device, l.name, l.on, l.level, l.dimmable)),
+        };
+      }
+      const inScope = target.id ? state.lights.filter((l) => l.floor === target.id) : state.lights;
+      const byRoom = new Map<string, FakeLightDevice[]>();
+      for (const l of inScope) {
+        const list = byRoom.get(l.room) ?? [];
+        list.push(l);
+        byRoom.set(l.room, list);
+      }
+      const rows = [...byRoom.entries()].map(([rid, list]) =>
+        roomLightSummary(nameOf(rid) ?? rid, list.filter((l) => l.on).length, list.length),
+      );
+      const onCount = inScope.filter((l) => l.on).length;
+      return {
+        ...base,
+        title: 'Lights',
+        side: place ? `${place} · ${onCount} on` : `${onCount} on`,
+        rows,
+      };
+    }
+    case 'blinds': {
+      if (target.id && state.blinds.some((b) => b.room === target.id)) {
+        const roomBlinds = state.blinds.filter((b) => b.room === target.id);
+        return {
+          ...base,
+          title: 'Blinds',
+          ...(place ? { side: place } : {}),
+          rows: roomBlinds.map((b) => blind(b.device, b.name, b.closed)),
+        };
+      }
+      const inScope = target.id ? state.blinds.filter((b) => b.floor === target.id) : state.blinds;
+      const byRoom = new Map<string, FakeBlindDevice[]>();
+      for (const b of inScope) {
+        const list = byRoom.get(b.room) ?? [];
+        list.push(b);
+        byRoom.set(b.room, list);
+      }
+      const rows: DeskHomeboxRow[] = [...byRoom.entries()].map(([rid, list]) => {
+        const avg = Math.round(list.reduce((sum, b) => sum + b.closed, 0) / list.length);
+        return {
+          title: nameOf(rid) ?? rid,
+          value: avg <= 0 ? 'Open' : avg >= 100 ? 'Closed' : `${avg} % closed`,
+        };
+      });
       return {
         ...base,
         title: 'Blinds',
         ...(place ? { side: place } : {}),
-        rows: [
-          { title: 'Living room', value: '30 % closed' },
-          { title: 'Kitchen', value: 'Open' },
-          { title: 'Office', value: '60 % closed' },
-        ],
+        rows,
       };
+    }
     case 'energy':
       return {
         ...base,
@@ -169,9 +596,25 @@ export function fakeHomeboxView(id: string, ref: string, paired: boolean): DeskW
         big: { value: 'Normal' },
         line: '21.2 °C · exhaust filter: change soon',
       };
-    case 'door':
-      return target.id === 'garden-gate'
-        ? { ...base, title: 'Gate', side: 'Garden', big: { value: 'Closed' }, line: 'Since 09:14' }
-        : { ...base, title: 'Front door', side: 'Hall', big: { value: 'Closed' }, line: 'Since 13:05' };
+    case 'door': {
+      const door = state.doors.find((d) => d.device === target.id) ??
+        state.doors[0] ?? {
+          device: 'garden-gate',
+          room: 'garden',
+          roomName: 'Garden',
+          floor: 'outside',
+          name: 'Gate',
+          open: false,
+          since: '09:14',
+        };
+      return {
+        ...base,
+        title: door.name,
+        side: door.roomName,
+        big: { value: door.open ? 'Open' : 'Closed' },
+        line: `Since ${door.since}`,
+        door: { device: door.device, open: 'open', isOpen: door.open },
+      };
+    }
   }
 }

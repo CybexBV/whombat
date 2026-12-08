@@ -99,6 +99,18 @@ const both = {
     (x: Core.DeskLockedView): Mine.DeskLockedView => x,
     (x: Mine.DeskLockedView): Core.DeskLockedView => x,
   ],
+  homeboxRow: [
+    (x: Core.DeskHomeboxRow): Mine.DeskHomeboxRow => x,
+    (x: Mine.DeskHomeboxRow): Core.DeskHomeboxRow => x,
+  ],
+  homeboxSetpoint: [
+    (x: Core.DeskHomeboxSetpoint): Mine.DeskHomeboxSetpoint => x,
+    (x: Mine.DeskHomeboxSetpoint): Core.DeskHomeboxSetpoint => x,
+  ],
+  homeboxDoor: [
+    (x: Core.DeskHomeboxDoorControl): Mine.DeskHomeboxDoorControl => x,
+    (x: Mine.DeskHomeboxDoorControl): Core.DeskHomeboxDoorControl => x,
+  ],
   /** The calm glance as the widgets read it: core's whole glance is one. */
   calm: [(x: Core.DeskCalm): Mine.ScreenCalm => x],
 };

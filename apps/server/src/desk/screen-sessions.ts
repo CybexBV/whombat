@@ -28,6 +28,8 @@ import {
 import {
   DESK_ERROR_STATUS,
   type DeskErrorCode,
+  type ScreenControlInput,
+  type ScreenControlOutput,
   type ScreenImage,
   type ScreenLock,
   type ScreenStateOutput,
@@ -191,9 +193,10 @@ export class ScreenSessions {
     if (this.#unlocked(l, settings, now))
       l.until = Math.min(now + SCREEN_UNLOCK_IDLE_MS, l.unlockedAt + SCREEN_UNLOCK_MAX_MS);
     const lock = this.#view(l, settings, now);
-    const view: DeskCalmView = lock.state === 'unlocked' ? 'everything' : settings.view;
+    const locked = lock.state !== 'unlocked';
+    const view: DeskCalmView = locked ? settings.view : 'everything';
     // *Only the time*: nothing is resolved at all, so nothing can leak.
-    const drawn = view === 'time' ? null : await this.deps.api.draw(screen, view);
+    const drawn = view === 'time' ? null : await this.deps.api.draw(screen, view, locked);
     const body = {
       screen: { id: screen.id, name: screen.name, popups: screen.popups },
       whombat: await this.deps.whombatName(screen),
@@ -266,6 +269,32 @@ export class ScreenSessions {
     const data = Buffer.from(picture.bytes).toString('base64');
     if (data.length > PICTURE_BASE64_MAX) throw noPicture();
     return { type: picture.type as ScreenImage['type'], data };
+  }
+
+  /**
+   * `screen.control {device, control, value, request}`: sends a Home box control as this screen with its real lock
+   * state. While unlocked, using a control counts as activity; while locked in *Only the time* (no widgets shown),
+   * every control is refused.
+   */
+  async control(screen: ScreenRecord, input: ScreenControlInput): Promise<ScreenControlOutput> {
+    const now = this.deps.clock();
+    const settings = await this.deps.lockSettings();
+    const l = this.#lockOf(screen.id);
+    const unlocked = this.#unlocked(l, settings, now);
+    if (unlocked) l.until = Math.min(now + SCREEN_UNLOCK_IDLE_MS, l.unlockedAt + SCREEN_UNLOCK_MAX_MS);
+    const locked = !unlocked;
+    if (locked && settings.view === 'time') {
+      return {
+        ok: false,
+        error: {
+          code: 'not_controllable',
+          value: `${input.device}.${input.control}`,
+          why: 'not_on_this_screen',
+        },
+      };
+    }
+    if (!this.deps.api.control) return { ok: false, error: { code: 'not_linked' } };
+    return this.deps.api.control(screen, input, locked);
   }
 }
 

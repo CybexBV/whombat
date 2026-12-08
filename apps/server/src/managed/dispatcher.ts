@@ -429,6 +429,9 @@ export const SCREEN_READS_PER_MINUTE: Readonly<Record<string, number>> = {
   'screen.image': 300,
 };
 
+/** A screen's Home box controls per key and minute: separate from reads and lock/unlock so sliders never starve them. */
+export const SCREEN_CONTROL_PER_MINUTE = 120;
+
 /**
  * The channel a session's principal may use: a screen's endpoint only `screen`, everyone else anything but it. The
  * allowlist decides first (`resolve`); every op runs past this again, so a way in that skipped `resolve` still can't
@@ -747,6 +750,8 @@ export class SessionDispatcher {
   private readonly ephemeralLimiter: RateLimiter;
   /** Per screen op of `SCREEN_READS_PER_MINUTE`, per key. */
   private readonly screenLimiters: ReadonlyMap<string, RateLimiter>;
+  /** Dedicated per-screen rate limiter for `screen.control` (`SCREEN_CONTROL_PER_MINUTE`). */
+  private readonly screenControlLimiter: RateLimiter;
   /** Bounded read memo and conditional ETag cache (invalidated synchronously by bus events). */
   readonly readMemo: ReadMemoCache;
 
@@ -778,6 +783,7 @@ export class SessionDispatcher {
         new RateLimiter(n, () => services.clock().getTime()),
       ]),
     );
+    this.screenControlLimiter = new RateLimiter(SCREEN_CONTROL_PER_MINUTE, () => services.clock().getTime());
   }
 
   /** The op names this principal may call. */
@@ -857,6 +863,17 @@ export class SessionDispatcher {
       // budget.
       if (!this.ephemeralLimiter.take(principal.peerId))
         return errorOf('rate_limited', 'Too many requests. Wait a minute.');
+      return this.run(spec, principal, request.input, control.session);
+    }
+    if (spec.op === 'screen.control') {
+      // Ephemeral Home box control from a screen: its own rate limit, never while draining for an update.
+      if (!this.screenControlLimiter.take(principal.peerId))
+        return errorOf('rate_limited', 'Too many requests. Wait a minute.');
+      if (control.cancelled) return errorAnswer(new CancelledBeforeAccept(), this.services);
+      if (control.deadlineAt && control.deadlineAt <= this.services.clock())
+        return errorAnswer(new DeadlineExceeded(), this.services);
+      if (!(await this.services.maintenance.opened()))
+        return errorOf('unavailable', 'The appliance is getting ready for an update. Try again in a moment.');
       return this.run(spec, principal, request.input, control.session);
     }
     if (spec.op === 'homeBox.call') {

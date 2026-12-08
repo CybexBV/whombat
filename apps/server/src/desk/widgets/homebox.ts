@@ -1,24 +1,30 @@
 /**
  * A paired Home box's widgets on screens (docs/decisions/home.md): the Home box says what a widget shows now (its
- * `widget` call, asked as one of Whombat's screens) and this says it in the screen's words, after the Home design's
- * kitchen wall screen: a room's temperature big with its humidity, its heating in a line and its lights by name; the
- * lights or blinds of a floor or the whole home a row per room; Energy now's four figures and where the power comes
- * from; the car charger, the ventilation and a door in a word and a line. A Home widget names no person, so a locked
- * screen shows it as it is. It only reads: nothing here switches anything.
+ * `widget` call, asked as the screen itself with its real id, lock state and shown widgets) and this says it in the
+ * screen's words, after the Home design's kitchen wall screen: a room's temperature big with its humidity, its heating
+ * in a line and its lights by name; the lights or blinds of a floor or the whole home a row per room; Energy now's four
+ * figures and where the power comes from; the car charger, the ventilation and a door in a word and a line. Drawn light
+ * and blind rows carry their device id and controls; rooms and climate carry their setpoint; doors carry their open
+ * control (requiring an unlocked screen). A Home widget names no person, so a locked screen shows it as it is.
  */
 import {
   DESK_HOMEBOX_ROWS_MAX,
   type DeskCatalogGroup,
   type DeskCatalogItem,
+  type DeskHomeboxDoorControl,
   type DeskHomeboxFigure,
   type DeskHomeboxRow,
+  type DeskHomeboxSetpoint,
   type DeskHomeboxShare,
   type DeskHomeboxShow,
   type DeskLayout,
   type DeskWidgetView,
+  deskLayoutWidgets,
 } from '@whombat/core';
 import { formatLocaleOf } from '@whombat/core/i18n';
 import {
+  type ControlInput,
+  type ControlOutput,
   DevicesList,
   HOME_API,
   HOME_WIDGET_VIEWS,
@@ -30,6 +36,7 @@ import {
   parseHomeWidgetRef,
 } from '@whombat/home-api';
 import type { HomeError as HomeErrorV2 } from '@whombat/home-api/v2';
+import type { ScreenControlInput, ScreenControlOutput } from '@whombat/protocol/session';
 
 export type HomeboxError = HomeErrorV1 | HomeErrorV2;
 
@@ -38,16 +45,29 @@ import { DESK } from '../../i18n/messages/desk';
 import type { SessionPrincipal } from '../../managed/trust';
 import { screenText } from '../glance';
 import { clockIn } from './own';
-import type { Resolved } from './types';
+import type { Resolved, ScreenRecord } from './types';
+
+/** Real identity and state of the screen asking the Home box (never a shared placeholder). */
+export interface ScreenHomeboxAsker {
+  readonly screen: string;
+  readonly locked: boolean;
+  readonly name?: string;
+  readonly shows?: readonly string[];
+}
 
 /** What the Home box answered for one widget: its view now, or why it has none. */
 export type HomeboxAnswer = { ok: true; view: HomeWidgetView } | { ok: false; error: HomeboxError };
 
+/** What the Home box answered for one screen control: confirmed / on its way, or a Home error. */
+export type HomeboxControlAnswer = { ok: true; result: ControlOutput } | { ok: false; error: HomeboxError };
+
 /** The linked Home box as screens use it (`HomeBoxService`). */
 export interface HomeboxPort {
   isPaired(): boolean;
-  /** A widget's view now, asked as one of Whombat's screens. */
-  screenWidget(ref: string, lang: Lang): Promise<HomeboxAnswer>;
+  /** A widget's view now, asked as this screen with its real id and lock state. */
+  screenWidget(ref: string, lang: Lang, asker: ScreenHomeboxAsker): Promise<HomeboxAnswer>;
+  /** A device control asked by a screen, carrying its real id, name, lock state and shown widgets. */
+  screenControl?(input: ControlInput, lang: Lang, asker: ScreenHomeboxAsker): Promise<HomeboxControlAnswer>;
   /** Home API 2 assistant read over a link with the `agents` job, for Add a widget's rooms and doors. */
   agentAsk?(
     call: 'overview' | 'devices',
@@ -67,6 +87,46 @@ export interface HomeboxPort {
   onScreensLost?(listener: (principalId: string) => Promise<void>): () => void;
   /** Home API 2: when a screens-enabled link receives a live message from the Home box. */
   onScreenLive?(listener: (box: string, message: { kind: string }) => void): () => void;
+}
+
+/** Subscribes to Home box unpair, screens-job loss, and live state events; returns one unsubscribe function. */
+export function subscribeHomeboxEvents(
+  homeBox: HomeboxPort | null | undefined,
+  handlers: {
+    onUnpaired(by: SessionPrincipal): Promise<void>;
+    onScreensLost(principalId: string): Promise<void>;
+    onChanged(): void;
+  },
+): () => void {
+  const offUnpaired = homeBox?.onUnpaired?.(handlers.onUnpaired) ?? (() => {});
+  const offScreensLost = homeBox?.onScreensLost?.(handlers.onScreensLost) ?? (() => {});
+  const offScreenLive =
+    homeBox?.onScreenLive?.((_box, msg) => {
+      if (msg.kind !== 'compare') handlers.onChanged();
+    }) ?? (() => {});
+  return () => {
+    offUnpaired();
+    offScreensLost();
+    offScreenLive();
+  };
+}
+
+/** Takes every Home widget off a burrow's screens and any draft being tried with one; true when any screen changed. */
+export async function clearHomeboxFromScreens(
+  screens: readonly Pick<ScreenRecord, 'id' | 'layout'>[],
+  trying: Map<string, { layout: DeskLayout }>,
+  save: (id: string, layout: DeskLayout) => Promise<void>,
+): Promise<boolean> {
+  let changed = false;
+  for (const record of screens) {
+    const layout = withoutHomeboxWidgets(record.layout);
+    const draft = trying.get(record.id);
+    if (draft && withoutHomeboxWidgets(draft.layout)) trying.delete(record.id);
+    if (!layout) continue;
+    await save(record.id, layout);
+    changed = true;
+  }
+  return changed;
 }
 
 /** A layout without its Home widgets (unpairing takes them away); null when it has none. */
@@ -104,9 +164,53 @@ export const isHomeboxRef = (ref: string | undefined): ref is string => !!ref &&
 export const homeboxLang = (locale?: string | null): Lang =>
   locale?.toLowerCase().startsWith('nl') ? 'nl' : 'en';
 
-/** What one Home widget is kept under: the burrow, the language it was said in, and its ref. */
-export const homeboxKey = (burrowId: string, lang: Lang, ref: string) =>
-  `homebox\n${burrowId}\n${lang}\n${ref}`;
+/** Every distinct valid Home widget ref shown across a screen's layout, capped to the link asker's limit. */
+export function homeboxShownRefs(layout: DeskLayout): string[] {
+  const seen = new Set<string>();
+  for (const w of deskLayoutWidgets(layout)) {
+    if (w.type !== 'panel' || !w.ref || parseHomeWidgetRef(w.ref) === null) continue;
+    seen.add(w.ref);
+    if (seen.size >= 64) break;
+  }
+  return [...seen];
+}
+
+/** Sends one `screen.control` request for `record` to the linked Home box, naming the screen and its shown widgets. */
+export async function homeboxScreenControl(
+  homeBox: HomeboxPort | null | undefined,
+  record: Pick<ScreenRecord, 'id' | 'name'>,
+  layout: DeskLayout,
+  input: ScreenControlInput,
+  locked: boolean,
+  locale?: string | null,
+): Promise<ScreenControlOutput> {
+  if (!homeBox?.screenControl || !homeBox.isPaired()) {
+    return { ok: false, error: { code: 'not_linked' } };
+  }
+  const shows = homeboxShownRefs(layout);
+  if (shows.length === 0) {
+    return {
+      ok: false,
+      error: {
+        code: 'not_controllable',
+        value: `${input.device}.${input.control}`,
+        why: 'not_on_this_screen',
+      },
+    };
+  }
+  const answer = await homeBox.screenControl(input, homeboxLang(locale), {
+    screen: record.id,
+    name: record.name,
+    locked,
+    shows,
+  });
+  if (!answer.ok) return { ok: false, error: answer.error };
+  return { ok: true, ...answer.result };
+}
+
+/** What one Home widget is kept under: the burrow, screen, lock state, language and ref. */
+export const homeboxKey = (burrowId: string, lang: Lang, ref: string, screen = 'box', locked = true) =>
+  `homebox\n${burrowId}\n${screen}\n${locked ? 'locked' : 'unlocked'}\n${lang}\n${ref}`;
 
 /* Words ------------------------------------------------------------------------------------------------------------ */
 
@@ -179,14 +283,91 @@ function whenIn(iso: string, now: Date, timeZone: string, locale?: string | null
 const t60 = (text: string) => screenText(text, 60);
 const t40 = (text: string) => screenText(text, 40);
 
-/** A light as a row: lit while it is on, its brightness after it where it dims. */
-function lightRow(name: string, on: boolean, level: number | null, locale?: string | null): DeskHomeboxRow {
-  const value = !on
+/** A light as a row: lit while it is on, its brightness after it where it dims, with its device id and controls. */
+function lightRow(
+  l: {
+    device: string;
+    name: string;
+    on: boolean;
+    level: number | null;
+    controls?: { on: string | null; level: string | null };
+  },
+  locale?: string | null,
+): DeskHomeboxRow {
+  const value = !l.on
     ? say(locale, 'off')
-    : level !== null
-      ? say(locale, 'onLevel', { pct: pct(level) })
+    : l.level !== null
+      ? say(locale, 'onLevel', { pct: pct(l.level) })
       : say(locale, 'on');
-  return { title: t60(name), value: t40(value), lit: on };
+  const controls =
+    l.controls && (l.controls.on || l.controls.level)
+      ? {
+          ...(l.controls.on ? { on: l.controls.on } : {}),
+          ...(l.controls.level ? { level: l.controls.level } : {}),
+        }
+      : undefined;
+  return {
+    title: t60(l.name),
+    value: t40(value),
+    lit: l.on,
+    device: l.device,
+    ...(l.level !== null ? { level: l.level } : {}),
+    ...(controls ? { controls } : {}),
+  };
+}
+
+/** A blind as a row: how far it is closed, with its device id, numeric position and control word. */
+function blindRow(
+  b: {
+    device: string;
+    name: string;
+    closed: number | null;
+    controls?: { closed: string | null };
+  },
+  locale?: string | null,
+): DeskHomeboxRow {
+  const controls = b.controls?.closed ? { closed: b.controls.closed } : undefined;
+  return {
+    title: t60(b.name),
+    value: t40(blindValue(b.closed, locale)),
+    device: b.device,
+    ...(b.closed !== null ? { closed: b.closed } : {}),
+    ...(controls ? { controls } : {}),
+  };
+}
+
+/** A room or climate setpoint control as the screen draws it; undefined when read-only. */
+function setpointOf(
+  setpoint:
+    | { device: string; control: string; range: { min: number; max: number; step: number; unit: string } }
+    | null
+    | undefined,
+  setTo: number | null,
+): DeskHomeboxSetpoint | undefined {
+  if (!setpoint) return undefined;
+  return {
+    device: setpoint.device,
+    control: setpoint.control,
+    ...(setTo !== null ? { value: setTo } : {}),
+    min: setpoint.range.min,
+    max: setpoint.range.max,
+    step: setpoint.range.step,
+    unit: setpoint.range.unit,
+  };
+}
+
+/** A door widget's open control; undefined when read-only. */
+function doorControlOf(
+  device: string,
+  open: boolean | null,
+  controls?: { open: string | null },
+): DeskHomeboxDoorControl | undefined {
+  if (!controls?.open) return undefined;
+  return {
+    device,
+    open: controls.open,
+    ...(open !== null ? { isOpen: open } : {}),
+  };
 }
 
 /** How far a blind is closed: “Open”, “30 % closed”, “Closed”. */
@@ -258,14 +439,13 @@ export interface HomeboxWords {
 /** What the Home box said a widget shows, in the screen's words. */
 export function homeboxView(id: string, v: HomeWidgetView, w: HomeboxWords): DeskWidgetView {
   const { locale } = w;
-  const base = { kind: 'homebox' as const, id, at: v.at };
+  const base = { kind: 'homebox' as const, id, at: v.at, ...(v.paused ? { paused: true } : {}) };
   switch (v.view) {
     case 'room': {
       const big = roomBig(v.temperature, v.humidity, locale);
       const line = heatingLine(v.setTo, v.heating, locale);
-      const rows = v.lights.rows
-        .slice(0, DESK_HOMEBOX_ROWS_MAX)
-        .map((l) => lightRow(l.name, l.on, l.level, locale));
+      const rows = v.lights.rows.slice(0, DESK_HOMEBOX_ROWS_MAX).map((l) => lightRow(l, locale));
+      const setpoint = setpointOf(v.setpoint, v.setTo);
       return {
         ...base,
         show: 'room',
@@ -274,11 +454,13 @@ export function homeboxView(id: string, v: HomeWidgetView, w: HomeboxWords): Des
         ...(big ? { big } : {}),
         ...(line ? { line } : {}),
         rows,
+        ...(setpoint ? { setpoint } : {}),
       };
     }
     case 'climate': {
       const big = roomBig(v.temperature, v.humidity, locale);
       const line = heatingLine(v.setTo, v.heating, locale);
+      const setpoint = setpointOf(v.setpoint, v.setTo);
       return {
         ...base,
         show: 'climate',
@@ -286,13 +468,14 @@ export function homeboxView(id: string, v: HomeWidgetView, w: HomeboxWords): Des
         side: say(locale, 'views.climate'),
         ...(big ? { big } : { empty: say(locale, 'notRead') }),
         ...(line ? { line } : {}),
+        ...(setpoint ? { setpoint } : {}),
       };
     }
     case 'lights': {
       const count = say(locale, 'nOn', { n: v.on });
       const side = v.place.kind === 'home' ? count : `${v.place.name} · ${count}`;
       const rows = v.rows.slice(0, DESK_HOMEBOX_ROWS_MAX).map((r) => {
-        if (r.row === 'light') return lightRow(r.name, r.on, r.level, locale);
+        if (r.row === 'light') return lightRow(r, locale);
         const value =
           r.on === 0 ? say(locale, 'off') : r.of === 1 ? say(locale, 'on') : say(locale, 'nOn', { n: r.on });
         return { title: t60(r.name), value: t40(value), lit: r.on > 0 };
@@ -307,10 +490,13 @@ export function homeboxView(id: string, v: HomeWidgetView, w: HomeboxWords): Des
       };
     }
     case 'blinds': {
-      const rows = v.rows.slice(0, DESK_HOMEBOX_ROWS_MAX).map((r) => ({
-        title: t60(r.name),
-        value: t40(blindValue(r.closed, locale)),
-      }));
+      const rows = v.rows.slice(0, DESK_HOMEBOX_ROWS_MAX).map((r) => {
+        if (r.row === 'blind') return blindRow(r, locale);
+        return {
+          title: t60(r.name),
+          value: t40(blindValue(r.closed, locale)),
+        };
+      });
       return {
         ...base,
         show: 'blinds',
@@ -377,6 +563,7 @@ export function homeboxView(id: string, v: HomeWidgetView, w: HomeboxWords): Des
     case 'door': {
       const state = v.open === null ? say(locale, 'notRead') : say(locale, v.open ? 'open' : 'closed');
       const since = v.since ? whenIn(v.since, w.now, w.timeZone, locale) : '';
+      const door = doorControlOf(v.device, v.open, v.controls);
       return {
         ...base,
         show: 'door',
@@ -384,6 +571,7 @@ export function homeboxView(id: string, v: HomeWidgetView, w: HomeboxWords): Des
         ...(v.roomName ? { side: t40(v.roomName) } : {}),
         big: { value: screenText(state, 24) },
         ...(since ? { line: say(locale, 'since', { when: since }) } : {}),
+        ...(door ? { door } : {}),
       };
     }
   }
@@ -414,13 +602,25 @@ export function homeboxResolved(id: string, ref: string, kept: HomeboxKept, w: H
   if (kept.view) {
     const view = homeboxView(id, kept.view, w);
     const stale = kept.error !== null && view.kind === 'homebox';
+    if (stale) {
+      // Stale views keep their last reading with "As of …" and strip all controls while the Home box is unreachable.
+      const { setpoint: _sp, door: _door, rows, ...rest } = view;
+      return {
+        view: {
+          ...rest,
+          ...(rows
+            ? {
+                rows: rows.map(({ controls: _controls, ...r }) => r),
+              }
+            : {}),
+          asOf: t40(say(w.locale, 'asOf', { when: whenIn(kept.view.at, w.now, w.timeZone, w.locale) })),
+        },
+        private: false,
+        refreshS,
+      };
+    }
     return {
-      view: stale
-        ? {
-            ...view,
-            asOf: t40(say(w.locale, 'asOf', { when: whenIn(kept.view.at, w.now, w.timeZone, w.locale) })),
-          }
-        : view,
+      view,
       private: false,
       refreshS,
     };

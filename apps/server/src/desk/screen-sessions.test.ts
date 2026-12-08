@@ -7,6 +7,7 @@ import {
   deskPinBackoffS,
   deskTriesLeft,
 } from '@whombat/core';
+import type { ScreenControlInput, ScreenControlOutput } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { SessionOpError } from '../managed/session-error';
 import {
@@ -42,6 +43,17 @@ const KITCHEN: ScreenRecord = {
 /** The store as the screen ops see it: what it was asked to draw and keep. */
 class FakeScreens implements ScreensApi {
   draws: DeskCalmView[] = [];
+  drawLocks: boolean[] = [];
+  controls: { screen: string; input: ScreenControlInput; locked: boolean }[] = [];
+  controlResult: ScreenControlOutput = {
+    ok: true,
+    request: 'req_000001',
+    value: 'living-room-ceiling.on',
+    outcome: 'confirmed',
+    reading: { kind: 'on', on: true },
+    at: '2026-12-12T14:32:00+01:00',
+    again: false,
+  };
   pictures: { view: DeskCalmView; thing: string; ref: string }[] = [];
   sizes: { id: string; size: { width: number; height: number } }[] = [];
   headline = 'All fine';
@@ -65,12 +77,21 @@ class FakeScreens implements ScreensApi {
   async seen(id: string, size: { width: number; height: number }) {
     this.sizes.push({ id, size });
   }
-  async draw(screen: ScreenRecord, view: DeskCalmView) {
+  async draw(screen: ScreenRecord, view: DeskCalmView, locked = view !== 'everything') {
     this.draws.push(view);
+    this.drawLocks.push(locked);
     return {
       calm: { headline: { text: this.headline } } as unknown as DeskCalm,
       grid: { screen: screen.id, views: [], view } as unknown as DeskGrid,
     };
+  }
+  async control(
+    screen: ScreenRecord,
+    input: ScreenControlInput,
+    locked: boolean,
+  ): Promise<ScreenControlOutput> {
+    this.controls.push({ screen: screen.id, input, locked });
+    return this.controlResult;
   }
   async picture(_screen: ScreenRecord, view: DeskCalmView, thing: string, ref: string) {
     this.pictures.push({ view, thing, ref });
@@ -310,5 +331,60 @@ describe('a screen elsewhere’s pictures', () => {
     );
     expect((refusals[0] as { code: string }).code).toBe('not_found');
     expect(time.api.pictures).toEqual([]);
+  });
+});
+
+describe('a screen elsewhere’s home controls', () => {
+  const input: ScreenControlInput = {
+    device: 'garden-gate',
+    control: 'open',
+    value: true,
+    request: 'req_000001',
+  };
+
+  it('passes real locked state even when lockedView is everything, and extends unlock while unlocked', async () => {
+    const { api, clock, sessions } = setup({ view: 'everything' });
+
+    // Even with lockedView === 'everything', the screen is still locked!
+    await stateOf(sessions);
+    expect(api.draws).toEqual(['everything']);
+    expect(api.drawLocks).toEqual([true]);
+
+    const whileLocked = await sessions.control(KITCHEN, input);
+    expect(whileLocked.ok).toBe(true);
+    expect(api.controls).toEqual([{ screen: KITCHEN.id, input, locked: true }]);
+
+    // Unlocking flips locked to false and control activity extends the idle unlock window.
+    await sessions.unlock(KITCHEN, PIN);
+    clock.now += 90_000;
+    await sessions.control(KITCHEN, { ...input, request: 'req_000002' });
+    expect(api.controls.at(-1)?.locked).toBe(false);
+    // 90 s later (180 s after unlock, 90 s after control): still unlocked because control extended the idle window.
+    clock.now += 90_000;
+    expect((await stateOf(sessions)).lock.state).toBe('unlocked');
+    expect(api.drawLocks.at(-1)).toBe(false);
+
+    // After locking explicitly, locked is true again.
+    await sessions.lock(KITCHEN);
+    await sessions.control(KITCHEN, { ...input, request: 'req_000003' });
+    expect(api.controls.at(-1)?.locked).toBe(true);
+  });
+
+  it('refuses control on a locked *Only the time* screen without calling the Home box', async () => {
+    const { api, sessions } = setup({ view: 'time' });
+    const res = await sessions.control(KITCHEN, input);
+    expect(res).toEqual({
+      ok: false,
+      error: { code: 'not_controllable', value: 'garden-gate.open', why: 'not_on_this_screen' },
+    });
+    expect(api.controls).toEqual([]);
+
+    // Once unlocked, control is forwarded with locked: false.
+    await sessions.unlock(KITCHEN, PIN);
+    const unlockedRes = await sessions.control(KITCHEN, { ...input, request: 'req_000002' });
+    expect(unlockedRes.ok).toBe(true);
+    expect(api.controls).toEqual([
+      { screen: KITCHEN.id, input: { ...input, request: 'req_000002' }, locked: false },
+    ]);
   });
 });
