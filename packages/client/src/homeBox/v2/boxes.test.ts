@@ -143,4 +143,19 @@ describe('OwnHomeBoxes', () => {
     expect(OwnHomeBoxes.safeParse({ v: 1, boxes: [ownPhone] }).success).toBe(true);
     expect(OwnHomeBoxes.safeParse({ v: 1, boxes: [ownPhone, ownPhone] }).success).toBe(false);
   });
+
+  it('carries optional host and device into own_link reach', () => {
+    const withLink: OwnHomeBox = {
+      ...ownPhone,
+      address: null,
+      ownLink: true,
+      host: 'linden.whombat.app',
+      device: 'wb-home-0001-0002',
+    };
+    expect(OwnHomeBoxes.safeParse({ v: 1, boxes: [withLink] }).success).toBe(true);
+    const [entry] = homeBoxEntries({ whombats: [], own: [withLink], app: 'web' });
+    expect(entry?.reach).toEqual([
+      { route: 'own_link', host: 'linden.whombat.app', device: 'wb-home-0001-0002' },
+    ]);
+  });
 });

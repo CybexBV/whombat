@@ -28,6 +28,7 @@ import {
   HOME_TUNNELS_PER_LINK_MAX,
   type HomeApiVersion,
   type HomeRole,
+  type HomeRoute,
   homeApiAgreement,
   JOIN_START,
   JoinFrame,
@@ -56,11 +57,13 @@ import {
   type Identity,
   type SecureConnection,
 } from '@whombat/secure-channel';
-import { nodeNoiseCrypto } from '@whombat/secure-channel/node';
+import { nodeNoiseCrypto, nodeWebSocketByteStream } from '@whombat/secure-channel/node';
+import { WebSocketServer } from 'ws';
 import { homePairConfirmEqual, respondHomeJoinCpace } from './cpace';
 import type { DiscoveredHomeBox } from './mdns';
 import { socketByteStream } from './socket-stream';
 import { boxHandleFromFingerprint } from './store';
+import { answerFakeHomeBoxCall, routeOwnLinkStream } from './testing-handlers';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -119,6 +122,8 @@ interface FakeInvite {
   readonly person: PersonId;
   readonly kind: 'whombat' | 'app';
   readonly code: string;
+  readonly made: string;
+  readonly until: string;
   used: boolean;
 }
 
@@ -194,6 +199,8 @@ export interface FakeHomeBoxV2Options {
       readonly appKey: PeerIdString;
     },
   ) => Promise<AppCallResult> | AppCallResult;
+  /** Called when the owner switches the Home box's own Link on or off (`ownLink.set`). */
+  readonly onOwnLinkChange?: (on: boolean) => Promise<void> | void;
 }
 
 export interface FakeHomeBoxV2Handle {
@@ -204,6 +211,12 @@ export interface FakeHomeBoxV2Handle {
   readonly host: string;
   readonly lettersPort: number;
   readonly linkPort: number;
+  /** Local WebSocket door port serving `/app`, `/letters`, `/link`, and `/channel` (with HOM-65 preface). */
+  readonly ownAddressPort: number;
+  /** Base WebSocket URL for the local own-address door (`ws://127.0.0.1:<ownAddressPort>`). */
+  readonly ownAddressUrl: string;
+  /** Accepts an incoming spliced relay/channel stream starting with the HOM-65 preface (`whombat-home/2 <channel>\n`). */
+  acceptOwnLinkStream(stream: ByteStream): Promise<void>;
   letters(): PairLetters | null;
   claimed(): boolean;
   discovered(since?: string): DiscoveredHomeBox;
@@ -281,6 +294,11 @@ export async function startFakeHomeBoxV2(options: FakeHomeBoxV2Options = {}): Pr
   let tunnelsOpened = 0;
   let unlinkedByWhombat = 0;
   let closing = false;
+  let ownLinkState: { on: boolean; state: 'off' | 'connected'; since: string | null } = {
+    on: false,
+    state: 'off',
+    since: null,
+  };
 
   const people = new Map<PersonId, FakePerson>();
   const removedKeys = new Set<PeerIdString>();
@@ -406,51 +424,99 @@ export async function startFakeHomeBoxV2(options: FakeHomeBoxV2Options = {}): Pr
     return { person: personId, way: appWay };
   };
 
-  /* Sealed App Session over a tunnel ByteStream --------------------------------------------------------------- */
+  const removeWayInternal = async (personId: PersonId, wayId: WayInId): Promise<boolean> => {
+    const person = people.get(personId);
+    if (!person) return false;
+    const idx = person.ways.findIndex((w) => w.way === wayId);
+    if (idx < 0) return false;
+    const [removed] = person.ways.splice(idx, 1);
+    if (!removed) return false;
+    removedKeys.add(removed.key);
+    if (removed.kind === 'whombat') {
+      const conn = activeLinks.get(removed.key);
+      if (conn) {
+        activeLinks.delete(removed.key);
+        await sendOnLink(conn, { t: 'unlinked', why: 'removed' }).catch(() => {});
+        await conn.channel.close().catch(() => conn.channel.abort(new Error('Removed')));
+      }
+    } else {
+      for (const app of [...activeApps]) {
+        if (app.way === wayId) {
+          await sendOnApp(app, { t: 'bye', reason: 'removed' }).catch(() => {});
+          await app.channel.close().catch(() => app.channel.abort(new Error('Removed')));
+        }
+      }
+    }
+    return true;
+  };
 
-  const runAppSessionOverBridge = async (linkConn: ActiveLinkConn, bridge: TunnelBridge) => {
-    const stream: ByteStream = {
-      read() {
-        const next = bridge.inbound.shift();
-        if (next !== undefined) return Promise.resolve(next);
-        if (bridge.error) return Promise.reject(bridge.error);
-        if (bridge.closed) return Promise.resolve(null);
-        return new Promise((resolve, reject) => {
-          bridge.pendingRead = { resolve, reject };
-        });
-      },
-      write(chunk: Uint8Array) {
-        if (bridge.closed) throw new Error('Tunnel closed');
-        const buf = Buffer.from(chunk);
-        for (let off = 0; off < buf.length; off += HOME_SEALED_PIECE_BYTES) {
-          const piece = buf.subarray(off, Math.min(buf.length, off + HOME_SEALED_PIECE_BYTES));
-          const seq = bridge.nextOutSeq++;
-          const data = piece.toString('base64');
-          linkSealedFrames.push({ tunnel: bridge.id, seq, data });
-          void sendOnLink(linkConn, { t: 'sealed', tunnel: bridge.id, seq, data }).catch(() => {});
+  const removePersonInternal = async (personId: PersonId): Promise<boolean> => {
+    const person = people.get(personId);
+    if (!person) return false;
+    people.delete(personId);
+    for (const w of person.ways) {
+      removedKeys.add(w.key);
+    }
+    // Tell active app sessions `bye: removed` before closing the Whombat links that may be tunnelling them.
+    for (const app of [...activeApps]) {
+      if (app.person === personId) {
+        await sendOnApp(app, { t: 'bye', reason: 'removed' }).catch(() => {});
+        await app.channel.close().catch(() => app.channel.abort(new Error('Removed')));
+      }
+    }
+    for (const w of person.ways) {
+      if (w.kind === 'whombat') {
+        const conn = activeLinks.get(w.key);
+        if (conn) {
+          activeLinks.delete(w.key);
+          await sendOnLink(conn, { t: 'unlinked', why: 'removed' }).catch(() => {});
+          await conn.channel.close().catch(() => conn.channel.abort(new Error('Removed')));
         }
-        return true;
-      },
-      drained: () => linkConn.sendChain,
-      async close() {
-        if (!bridge.closed) {
-          bridge.closed = true;
-          linkConn.tunnels.delete(bridge.id);
-          void sendOnLink(linkConn, { t: 'sealed_close', tunnel: bridge.id, why: 'closed' }).catch(() => {});
-        }
-      },
-      abort(err: Error) {
-        bridge.error = err;
-        if (!bridge.closed) {
-          bridge.closed = true;
-          linkConn.tunnels.delete(bridge.id);
-          void sendOnLink(linkConn, { t: 'sealed_close', tunnel: bridge.id, why: 'closed' }).catch(() => {});
-        }
-        bridge.pendingRead?.reject(err);
-        bridge.pendingRead = null;
-      },
-    };
+      }
+    }
+    return true;
+  };
 
+  const personRowOf = (p: FakePerson, includeWays: boolean) => ({
+    person: p.person,
+    name: p.name,
+    role: p.role,
+    since: p.since,
+    ways: includeWays
+      ? p.ways.map((w) => ({
+          way: w.way,
+          kind: w.kind,
+          since: w.since,
+          lastSeen: null,
+          jobs: [...w.jobs],
+        }))
+      : null,
+  });
+
+  const meOutputOf = (person: FakePerson, currentWay: WayInId) => ({
+    person: person.person,
+    name: person.name,
+    role: person.role,
+    since: person.since,
+    ways: person.ways.map((w) => ({
+      way: w.way,
+      kind: w.kind,
+      name: w.name,
+      key: w.key,
+      since: w.since,
+      lastSeen: null,
+      jobs: [...w.jobs],
+      thisOne: w.way === currentWay,
+    })),
+  });
+
+  /* Sealed App Session over any ByteStream (tunnel, own-address door, or relay) ------------------------------- */
+
+  const runAppSessionOverStream = async (
+    stream: ByteStream,
+    route: HomeRoute,
+    isStreamClosed: () => boolean = () => false,
+  ) => {
     let ch: SecureConnection | null = null;
     let appConn: ActiveAppConn | null = null;
     try {
@@ -526,10 +592,10 @@ export async function startFakeHomeBoxV2(options: FakeHomeBoxV2Options = {}): Pr
         api: { major: api.major, minor: agreement.minor },
         you: { person: found.person.person, name: found.person.name, role: found.person.role },
         way: found.way.way,
-        route: 'whombat',
+        route,
       });
 
-      while (!closing && !bridge.closed) {
+      while (!closing && !isStreamClosed()) {
         const raw = await ch.receive();
         if (raw === null) break;
         const frame = AppFrame.parse(JSON.parse(decoder.decode(raw)));
@@ -557,49 +623,36 @@ export async function startFakeHomeBoxV2(options: FakeHomeBoxV2Options = {}): Pr
                 way: live.way.way,
                 appKey,
               });
-            } else if (parsed.call === 'me') {
-              result = {
-                ok: true,
-                output: {
-                  person: live.person.person,
-                  name: live.person.name,
-                  role: live.person.role,
-                  since: live.person.since,
-                  ways: live.person.ways.map((w) => ({
-                    way: w.way,
-                    kind: w.kind,
-                    name: w.name,
-                    key: w.key,
-                    since: w.since,
-                    lastSeen: null,
-                    jobs: w.jobs,
-                    thisOne: w.way === live.way.way,
-                  })),
-                },
-              };
-            } else if (parsed.call === 'me.rename') {
-              live.person.name = (parsed.input as { name: string }).name;
-              result = {
-                ok: true,
-                output: {
-                  person: live.person.person,
-                  name: live.person.name,
-                  role: live.person.role,
-                  since: live.person.since,
-                  ways: live.person.ways.map((w) => ({
-                    way: w.way,
-                    kind: w.kind,
-                    name: w.name,
-                    key: w.key,
-                    since: w.since,
-                    lastSeen: null,
-                    jobs: w.jobs,
-                    thisOne: w.way === live.way.way,
-                  })),
-                },
-              };
             } else {
-              result = { ok: false, error: { code: 'unknown_call', call: frame.call } };
+              result = await answerFakeHomeBoxCall(
+                {
+                  peerId,
+                  people,
+                  waitingJoins,
+                  invites,
+                  getOwnLink: () => ownLinkState,
+                  setOwnLink: async (next) => {
+                    ownLinkState = next;
+                    await options.onOwnLinkChange?.(next.on);
+                  },
+                  randomId: randomBoxId,
+                  meOutputOf,
+                  personRowOf,
+                  approveJoin: approveJoinInternal,
+                  removePerson: removePersonInternal,
+                  removeWay: removeWayInternal,
+                  updateLinkJobs: async (whombatKey, jobs) => {
+                    const conn = activeLinks.get(whombatKey);
+                    if (conn) {
+                      conn.jobs = [...jobs];
+                      await sendOnLink(conn, { t: 'jobs', jobs: [...jobs] });
+                    }
+                  },
+                },
+                live,
+                parsed.call,
+                parsed.input,
+              );
             }
           }
           await sendOnApp(appConn, { t: 'result', id: frame.id, result });
@@ -609,6 +662,56 @@ export async function startFakeHomeBoxV2(options: FakeHomeBoxV2Options = {}): Pr
       ch?.abort(new Error('App session ended'));
     } finally {
       if (appConn) activeApps.delete(appConn);
+    }
+  };
+
+  /* Sealed App Session over a tunnel ByteStream --------------------------------------------------------------- */
+
+  const runAppSessionOverBridge = async (linkConn: ActiveLinkConn, bridge: TunnelBridge) => {
+    const stream: ByteStream = {
+      read() {
+        const next = bridge.inbound.shift();
+        if (next !== undefined) return Promise.resolve(next);
+        if (bridge.error) return Promise.reject(bridge.error);
+        if (bridge.closed) return Promise.resolve(null);
+        return new Promise((resolve, reject) => {
+          bridge.pendingRead = { resolve, reject };
+        });
+      },
+      write(chunk: Uint8Array) {
+        if (bridge.closed) throw new Error('Tunnel closed');
+        const buf = Buffer.from(chunk);
+        for (let off = 0; off < buf.length; off += HOME_SEALED_PIECE_BYTES) {
+          const piece = buf.subarray(off, Math.min(buf.length, off + HOME_SEALED_PIECE_BYTES));
+          const seq = bridge.nextOutSeq++;
+          const data = piece.toString('base64');
+          linkSealedFrames.push({ tunnel: bridge.id, seq, data });
+          void sendOnLink(linkConn, { t: 'sealed', tunnel: bridge.id, seq, data }).catch(() => {});
+        }
+        return true;
+      },
+      drained: () => linkConn.sendChain,
+      async close() {
+        if (!bridge.closed) {
+          bridge.closed = true;
+          linkConn.tunnels.delete(bridge.id);
+          void sendOnLink(linkConn, { t: 'sealed_close', tunnel: bridge.id, why: 'closed' }).catch(() => {});
+        }
+      },
+      abort(err: Error) {
+        bridge.error = err;
+        if (!bridge.closed) {
+          bridge.closed = true;
+          linkConn.tunnels.delete(bridge.id);
+          void sendOnLink(linkConn, { t: 'sealed_close', tunnel: bridge.id, why: 'closed' }).catch(() => {});
+        }
+        bridge.pendingRead?.reject(err);
+        bridge.pendingRead = null;
+      },
+    };
+    try {
+      await runAppSessionOverStream(stream, 'whombat', () => bridge.closed);
+    } finally {
       if (!bridge.closed) {
         bridge.closed = true;
         linkConn.tunnels.delete(bridge.id);
@@ -617,15 +720,13 @@ export async function startFakeHomeBoxV2(options: FakeHomeBoxV2Options = {}): Pr
     }
   };
 
-  /* Letters TCP Server (port 4790) ---------------------------------------------------------------------------- */
+  /* Letters Channel (TCP port 4790, own-address /letters, or relay preface) ----------------------------------- */
 
-  const handleLettersSocket = async (socket: Socket) => {
-    sockets.add(socket);
-    socket.once('close', () => sockets.delete(socket));
+  const handleLettersStream = async (stream: ByteStream) => {
     let ch: SecureConnection | null = null;
     try {
       ch = await acceptResponder({
-        stream: socketByteStream(socket),
+        stream,
         identity,
         prologue: HOME_LETTERS_PROLOGUE,
         limits: { handshakeTimeoutMs: 5_000, maxMessageBytes: HOME_LINK_FRAME_MAX_BYTES },
@@ -905,21 +1006,27 @@ export async function startFakeHomeBoxV2(options: FakeHomeBoxV2Options = {}): Pr
       await ch.close().catch(() => {});
     } catch {
       ch?.abort(new Error('Letters session ended'));
+    }
+  };
+
+  const handleLettersSocket = async (socket: Socket) => {
+    sockets.add(socket);
+    socket.once('close', () => sockets.delete(socket));
+    try {
+      await handleLettersStream(socketByteStream(socket));
     } finally {
       if (!socket.destroyed) socket.destroy();
     }
   };
 
-  /* Link TCP Server (port 4791) ------------------------------------------------------------------------------- */
+  /* Link Channel (TCP port 4791, own-address /link, or relay preface) ----------------------------------------- */
 
-  const handleLinkSocket = async (socket: Socket) => {
-    sockets.add(socket);
-    socket.once('close', () => sockets.delete(socket));
+  const handleLinkStream = async (stream: ByteStream) => {
     let ch: SecureConnection | null = null;
     let conn: ActiveLinkConn | null = null;
     try {
       ch = await acceptResponder({
-        stream: socketByteStream(socket),
+        stream,
         identity,
         prologue: HOME_LINK_PROLOGUE,
         limits: { handshakeTimeoutMs: 5_000, maxMessageBytes: HOME_LINK_FRAME_MAX_BYTES },
@@ -1096,9 +1203,46 @@ export async function startFakeHomeBoxV2(options: FakeHomeBoxV2Options = {}): Pr
         }
         conn.tunnels.clear();
       }
+    }
+  };
+
+  const handleLinkSocket = async (socket: Socket) => {
+    sockets.add(socket);
+    socket.once('close', () => sockets.delete(socket));
+    try {
+      await handleLinkStream(socketByteStream(socket));
+    } finally {
       if (!socket.destroyed) socket.destroy();
     }
   };
+
+  /* Own Link relay/channel preface routing (`whombat-home/2 <channel>\n`, max 32 bytes) ----------------------- */
+
+  const acceptOwnLinkStream = (stream: ByteStream): Promise<void> =>
+    routeOwnLinkStream(stream, () => closing, {
+      letters: handleLettersStream,
+      link: handleLinkStream,
+      app: (s) => runAppSessionOverStream(s, 'own_link'),
+    });
+
+  /* Own-address WebSocket door (`/app`, `/letters`, `/link`, `/channel`) -------------------------------------- */
+
+  const ownAddressServer = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  ownAddressServer.on('connection', (ws, req) => {
+    const pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
+    const wsStream = nodeWebSocketByteStream(ws as never, { maxMessageBytes: HOME_LINK_FRAME_MAX_BYTES });
+    if (pathname === '/app') {
+      void runAppSessionOverStream(wsStream, 'own_link').finally(() => ws.close());
+    } else if (pathname === '/letters') {
+      void handleLettersStream(wsStream).finally(() => ws.close());
+    } else if (pathname === '/link') {
+      void handleLinkStream(wsStream).finally(() => ws.close());
+    } else if (pathname === '/channel') {
+      void acceptOwnLinkStream(wsStream).finally(() => ws.close());
+    } else {
+      ws.close(1008, 'Unknown channel');
+    }
+  });
 
   const lettersServer: Server = createServer((s) => void handleLettersSocket(s));
   const linkServer: Server = createServer((s) => void handleLinkSocket(s));
@@ -1118,10 +1262,19 @@ export async function startFakeHomeBoxV2(options: FakeHomeBoxV2Options = {}): Pr
         resolve();
       });
     }),
+    new Promise<void>((resolve, reject) => {
+      ownAddressServer.once('error', reject);
+      ownAddressServer.once('listening', () => {
+        ownAddressServer.off('error', reject);
+        resolve();
+      });
+    }),
   ]);
 
   const lettersPort = (lettersServer.address() as AddressInfo).port;
   const linkPort = (linkServer.address() as AddressInfo).port;
+  const ownAddressPort = (ownAddressServer.address() as AddressInfo).port;
+  const ownAddressUrl = `ws://127.0.0.1:${ownAddressPort}`;
 
   return {
     identity,
@@ -1131,6 +1284,9 @@ export async function startFakeHomeBoxV2(options: FakeHomeBoxV2Options = {}): Pr
     host: '127.0.0.1',
     lettersPort,
     linkPort,
+    ownAddressPort,
+    ownAddressUrl,
+    acceptOwnLinkStream,
     letters: () => currentLetters,
     claimed: () => people.size > 0,
     discovered: (since = new Date().toISOString()): DiscoveredHomeBox => ({
@@ -1173,7 +1329,16 @@ export async function startFakeHomeBoxV2(options: FakeHomeBoxV2Options = {}): Pr
     },
     createInvite: (personId, kind) => {
       const code = randomBytes(16).toString('base64url');
-      invites.set(code, { invite: randomBoxId('hi'), person: personId, kind, code, used: false });
+      const nowMs = Date.now();
+      invites.set(code, {
+        invite: randomBoxId('hi'),
+        person: personId,
+        kind,
+        code,
+        made: new Date(nowMs).toISOString(),
+        until: new Date(nowMs + 7 * 86_400_000).toISOString(),
+        used: false,
+      });
       return code;
     },
     async setLinkJobs(whombatKey, jobs) {
@@ -1200,26 +1365,7 @@ export async function startFakeHomeBoxV2(options: FakeHomeBoxV2Options = {}): Pr
       }
     },
     async removePerson(personId) {
-      const person = people.get(personId);
-      if (!person) return;
-      people.delete(personId);
-      for (const w of person.ways) {
-        removedKeys.add(w.key);
-        if (w.kind === 'whombat') {
-          const conn = activeLinks.get(w.key);
-          if (conn) {
-            activeLinks.delete(w.key);
-            await sendOnLink(conn, { t: 'unlinked', why: 'removed' }).catch(() => {});
-            await conn.channel.close().catch(() => conn.channel.abort(new Error('Removed')));
-          }
-        }
-      }
-      for (const app of [...activeApps]) {
-        if (app.person === personId) {
-          await sendOnApp(app, { t: 'bye', reason: 'removed' }).catch(() => {});
-          await app.channel.close().catch(() => app.channel.abort(new Error('Removed')));
-        }
-      }
+      await removePersonInternal(personId);
     },
     async sendLinkLive(whombatKey, message) {
       const conn = activeLinks.get(whombatKey);
@@ -1305,6 +1451,7 @@ export async function startFakeHomeBoxV2(options: FakeHomeBoxV2Options = {}): Pr
       await Promise.all([
         new Promise<void>((r) => lettersServer.close(() => r())),
         new Promise<void>((r) => linkServer.close(() => r())),
+        new Promise<void>((r) => ownAddressServer.close(() => r())),
       ]);
     },
   };

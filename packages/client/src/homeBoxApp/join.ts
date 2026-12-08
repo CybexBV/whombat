@@ -12,16 +12,24 @@ import {
   JOIN_WAIT_SECONDS,
   type JoinRefused,
   type LinkedBox,
+  OwnLinkHost,
   type PairLetters,
   type PeerIdString,
   shortFingerprint,
 } from '@whombat/home-api/v2';
-import { fingerprint, type Identity, type InitiatorOptions } from '@whombat/secure-channel';
+import {
+  fingerprint,
+  type Identity,
+  type InitiatorOptions,
+  type WebSocketLike,
+} from '@whombat/secure-channel';
 import { joinHomeBoxByInviteOverPipe, joinHomeBoxOverPipe } from '../homeBox/v2/join';
 import type { HomeSealedPipe } from '../homeBox/v2/session';
 import { openWhombatTunnelPipe } from '../homeBox/v2/tunnel-pipe';
 import { HomeBoxV2Error, whombatHomeApi } from '../homeBox/v2/whombat';
+import type { RelaySocketFactory } from '../session/connector';
 import type { ApplianceSession } from '../session/types';
+import { type HomeOwnLinkTarget, openHomeOwnLinkPipe } from './routes';
 
 /** The Home boxes showing letters on a Whombat's home network now (`join.find`). */
 export async function findHomeBoxes(
@@ -129,19 +137,22 @@ function unreachableError(error: unknown): HomeError {
 async function addLink(
   whombat: JoinWhombat,
   box: PeerIdString,
-  handle: BoxHandle,
+  via: { route: 'home_network'; handle: BoxHandle } | { route: 'own_link'; host?: string },
   lang?: () => string | null | undefined,
 ): Promise<LinkedBox | null> {
   if (!whombat.link) return null;
   try {
-    return await whombatHomeApi(whombat.session, lang).call('boxes.add', {
-      box,
-      via: { route: 'home_network', handle },
-    });
+    return await whombatHomeApi(whombat.session, lang).call('boxes.add', { box, via });
   } catch {
     // The Whombat tries again by itself once the Home box lets it in; the app's own way in stands either way.
     return null;
   }
+}
+
+function ownLinkHostOf(host: string | null | undefined): string | undefined {
+  if (!host) return undefined;
+  const parsed = OwnLinkHost.safeParse(host.trim().toLowerCase());
+  return parsed.success ? parsed.data : undefined;
 }
 
 function watchAbort(pipe: HomeSealedPipe, signal: AbortSignal | undefined): () => void {
@@ -182,12 +193,22 @@ export async function joinThroughWhombat(input: JoinThroughInput): Promise<JoinT
         waiting = { box: box.homeBoxPeerId, home: box.homeBoxName, until: frame.until };
         input.onWaiting?.({ until: frame.until, code: joinCodeOf(input.identity), home: box.homeBoxName });
         // The Whombat keeps the link waiting and opens it once the owner says yes, also if this dialog closes.
-        void addLink(input.whombat, box.homeBoxPeerId, input.handle, input.lang);
+        void addLink(
+          input.whombat,
+          box.homeBoxPeerId,
+          { route: 'home_network', handle: input.handle },
+          input.lang,
+        );
       },
       ...(input.crypto && { crypto: input.crypto }),
     });
     if (outcome.ok === true) {
-      const linked = await addLink(input.whombat, outcome.homeBoxPeerId, input.handle, input.lang);
+      const linked = await addLink(
+        input.whombat,
+        outcome.homeBoxPeerId,
+        { route: 'home_network', handle: input.handle },
+        input.lang,
+      );
       return {
         ok: true,
         box: outcome.homeBoxPeerId,
@@ -259,7 +280,12 @@ export async function inviteThroughWhombat(input: InviteThroughInput): Promise<I
     });
     if (!outcome.ok) return { ok: false, error: joinRefusalError(outcome.refused) };
     const box = input.invite.box as PeerIdString;
-    const linked = await addLink(input.whombat, box, input.handle, input.lang);
+    const linked = await addLink(
+      input.whombat,
+      box,
+      { route: 'home_network', handle: input.handle },
+      input.lang,
+    );
     return {
       ok: true,
       box,
@@ -271,6 +297,165 @@ export async function inviteThroughWhombat(input: InviteThroughInput): Promise<I
   } catch (error) {
     // Only a key that isn't the invite's means another Home box; a connection that drops is out of reach. The
     // channel's stable code, not the class: an error's class doesn't always survive the phone's JavaScript.
+    if ((error as { code?: unknown } | null)?.code === 'PEER_MISMATCH')
+      return { ok: false, error: { code: 'invite', problem: 'other_box' } };
+    return { ok: false, error: unreachableError(error) };
+  }
+}
+
+export interface DirectLettersTransport {
+  /** Direct own-address host and/or relay ticket to reach the Home box's `letters` channel. */
+  ownLink?: HomeOwnLinkTarget;
+  /** Custom pipe opener (for LAN sockets or tests). Takes precedence over `ownLink` when provided. */
+  openPipe?: () => Promise<HomeSealedPipe>;
+  ownAddressSocket?: (url: string) => WebSocketLike;
+  relaySocket?: RelaySocketFactory;
+  timeoutMs?: number;
+}
+
+async function openDirectLettersPipe(transport: DirectLettersTransport): Promise<HomeSealedPipe> {
+  if (transport.openPipe) return await transport.openPipe();
+  if (transport.ownLink) {
+    return await openHomeOwnLinkPipe(transport.ownLink, {
+      channel: 'letters',
+      ownAddressSocket: transport.ownAddressSocket,
+      relaySocket: transport.relaySocket,
+      timeoutMs: transport.timeoutMs,
+    });
+  }
+  throw new Error('No direct transport configured for Home box letters');
+}
+
+export interface JoinDirectInput {
+  transport: DirectLettersTransport;
+  /** Optional Whombat to add as a link via `own_link` (null/omitted for a Home-only person). */
+  whombat?: JoinWhombat | null;
+  letters: PairLetters;
+  name: string;
+  identity: Identity;
+  joiner: { kind: 'phone' | 'browser'; device: string };
+  as?: 'join' | 'recover';
+  recoveryCode?: string;
+  onWaiting?: (waiting: { until: string; code: string; home: string }) => void;
+  lang?: () => string | null | undefined;
+  signal?: AbortSignal;
+  crypto?: InitiatorOptions['crypto'];
+}
+
+/**
+ * Joins or claims a Home box directly without needing a Whombat to tunnel the letters (Home-only setup, phone on the
+ * home network, or joining via the Home box's own Link).
+ */
+export async function joinDirectly(input: JoinDirectInput): Promise<JoinThroughOutcome> {
+  let pipe: HomeSealedPipe;
+  try {
+    pipe = await openDirectLettersPipe(input.transport);
+  } catch (error) {
+    return { ok: false, error: unreachableError(error) };
+  }
+  const stopWatching = watchAbort(pipe, input.signal);
+  const host = ownLinkHostOf(input.transport.ownLink?.host);
+  const via: { route: 'own_link'; host?: string } = { route: 'own_link', ...(host ? { host } : {}) };
+  let waiting: { box: PeerIdString; home: string; until: string } | null = null;
+  try {
+    const outcome = await joinHomeBoxOverPipe({
+      pipe,
+      appIdentity: input.identity,
+      letters: input.letters,
+      name: input.name,
+      joiner: input.joiner,
+      link: input.whombat?.link ? { key: input.whombat.link.key, device: input.whombat.link.name } : null,
+      ...(input.as && { as: input.as }),
+      ...(input.recoveryCode && { recoveryCode: input.recoveryCode }),
+      waitTimeoutMs: (JOIN_WAIT_SECONDS + 15) * 1000,
+      onWaiting: (frame, box) => {
+        waiting = { box: box.homeBoxPeerId, home: box.homeBoxName, until: frame.until };
+        input.onWaiting?.({ until: frame.until, code: joinCodeOf(input.identity), home: box.homeBoxName });
+        if (input.whombat) void addLink(input.whombat, box.homeBoxPeerId, via, input.lang);
+      },
+      ...(input.crypto && { crypto: input.crypto }),
+    });
+    if (outcome.ok === true) {
+      const linked = input.whombat
+        ? await addLink(input.whombat, outcome.homeBoxPeerId, via, input.lang)
+        : null;
+      return {
+        ok: true,
+        box: outcome.homeBoxPeerId,
+        fingerprint: fingerprint(outcome.homeBoxPeerId),
+        home: outcome.homeBoxName,
+        person: outcome.done.person,
+        you: outcome.done.name,
+        role: outcome.done.role,
+        linked,
+      };
+    }
+    if (outcome.ok === 'waiting') {
+      return {
+        ok: 'waiting',
+        box: outcome.homeBoxPeerId,
+        fingerprint: fingerprint(outcome.homeBoxPeerId),
+        home: outcome.homeBoxName,
+        until: outcome.waiting.until,
+      };
+    }
+    return { ok: false, error: joinRefusalError(outcome.refused) };
+  } catch (error) {
+    const w = waiting as { box: PeerIdString; home: string; until: string } | null;
+    if (w)
+      return { ok: 'waiting', box: w.box, fingerprint: fingerprint(w.box), home: w.home, until: w.until };
+    return { ok: false, error: unreachableError(error) };
+  } finally {
+    stopWatching();
+  }
+}
+
+export interface InviteDirectInput {
+  transport: DirectLettersTransport;
+  /** Optional Whombat elsewhere (office, other house) to add as a link via `own_link`. */
+  whombat?: JoinWhombat | null;
+  invite: HomeInvite;
+  identity: Identity;
+  joiner: { kind: 'phone' | 'browser'; device: string };
+  lang?: () => string | null | undefined;
+  crypto?: InitiatorOptions['crypto'];
+}
+
+/**
+ * Redeems an owner's invite directly over the Home box's own Link (own address or relay) or a direct pipe,
+ * optionally linking a remote Whombat (`boxes.add` with `route: 'own_link'`).
+ */
+export async function inviteDirectly(input: InviteDirectInput): Promise<InviteThroughOutcome> {
+  let pipe: HomeSealedPipe;
+  try {
+    pipe = await openDirectLettersPipe(input.transport);
+  } catch (error) {
+    return { ok: false, error: unreachableError(error) };
+  }
+  const host = ownLinkHostOf(input.transport.ownLink?.host);
+  const via: { route: 'own_link'; host?: string } = { route: 'own_link', ...(host ? { host } : {}) };
+  try {
+    const outcome = await joinHomeBoxByInviteOverPipe({
+      pipe,
+      appIdentity: input.identity,
+      expectedHomeBoxPeerId: input.invite.box as PeerIdString,
+      code: input.invite.code,
+      joiner: input.joiner,
+      link: input.whombat?.link ? { key: input.whombat.link.key, device: input.whombat.link.name } : null,
+      ...(input.crypto && { crypto: input.crypto }),
+    });
+    if (!outcome.ok) return { ok: false, error: joinRefusalError(outcome.refused) };
+    const box = input.invite.box as PeerIdString;
+    const linked = input.whombat ? await addLink(input.whombat, box, via, input.lang) : null;
+    return {
+      ok: true,
+      box,
+      person: outcome.done.person,
+      you: outcome.done.name,
+      role: outcome.done.role,
+      linked,
+    };
+  } catch (error) {
     if ((error as { code?: unknown } | null)?.code === 'PEER_MISMATCH')
       return { ok: false, error: { code: 'invite', problem: 'other_box' } };
     return { ok: false, error: unreachableError(error) };

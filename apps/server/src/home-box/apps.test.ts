@@ -10,11 +10,13 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { HOME_API, HOME_BOX_PORTS, type LinkedBox, type PeerIdString } from '@whombat/home-api/v2';
+import { RELAY_SUBPROTOCOL } from '@whombat/protocol/relay';
 import { HOME_V2_MINOR, SESSION_PROTOCOL } from '@whombat/protocol/session';
 import { generateIdentity, type Identity } from '@whombat/secure-channel';
+import { nodeWebSocketByteStream } from '@whombat/secure-channel/node';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocketServer } from 'ws';
-import type { HomeBoxReach } from '../../../../packages/client/src/homeBox/v2/boxes';
+import { type HomeBoxReach, homeBoxEntries } from '../../../../packages/client/src/homeBox/v2/boxes';
 import type { HomeSealedPipe } from '../../../../packages/client/src/homeBox/v2/session';
 import { openWhombatTunnelPipe } from '../../../../packages/client/src/homeBox/v2/tunnel-pipe';
 import {
@@ -24,11 +26,17 @@ import {
 } from '../../../../packages/client/src/homeBoxApp/connection';
 import {
   findHomeBoxes,
+  inviteDirectly,
   inviteThroughWhombat,
   joinCodeOf,
+  joinDirectly,
   joinThroughWhombat,
 } from '../../../../packages/client/src/homeBoxApp/join';
-import { homeNetworkAppUrl, homeRouteOpener } from '../../../../packages/client/src/homeBoxApp/routes';
+import {
+  type HomeOwnLinkOptions,
+  homeNetworkAppUrl,
+  homeRouteOpener,
+} from '../../../../packages/client/src/homeBoxApp/routes';
 import type {
   ApplianceSession,
   ConnectionState,
@@ -38,6 +46,7 @@ import type {
 import type { SessionPrincipal } from '../managed/trust';
 import { RealtimeBus } from '../realtime/bus';
 import type { Services } from '../services';
+import { createOwnAddressLinkConnector, type OwnLinkConnector } from './own-link';
 import { HomeBoxService } from './service';
 import { type FakeHomeBoxV2Handle, startFakeHomeBoxV2 } from './testing';
 
@@ -62,7 +71,10 @@ interface TestWhombat {
   boxes(): Promise<readonly LinkedBox[]>;
 }
 
-async function startWhombat(boxes: FakeHomeBoxV2Handle[]): Promise<TestWhombat> {
+async function startWhombat(
+  boxes: FakeHomeBoxV2Handle[],
+  options: { connectOwnLink?: OwnLinkConnector } = {},
+): Promise<TestWhombat> {
   const home = mkdtempSync(join(tmpdir(), 'wb-home-apps-'));
   cleanups.push(() => rmSync(home, { recursive: true, force: true }));
   const bus = new RealtimeBus();
@@ -85,6 +97,7 @@ async function startWhombat(boxes: FakeHomeBoxV2Handle[]): Promise<TestWhombat> 
   const svc = new HomeBoxService(services, {
     whombatIdentity: identity,
     discover: async () => boxes.map((b) => b.discovered()),
+    ...(options.connectOwnLink ? { connectOwnLink: options.connectOwnLink } : {}),
     link: { reconnectBaseMs: 40, reconnectMaxMs: 80, addWaitMs: 300 },
   });
   svc.start();
@@ -184,6 +197,7 @@ function connect(input: {
   reach: () => readonly HomeBoxReach[];
   whombat?: (device: string) => ApplianceSession | null;
   webSocket?: (url: string) => WebSocket;
+  ownLink?: HomeOwnLinkOptions;
   appKind?: 'phone' | 'browser';
   retryDelaysMs?: readonly number[];
 }): HomeConnection {
@@ -193,6 +207,7 @@ function connect(input: {
     openRoute: homeRouteOpener({
       whombat: input.whombat ?? (() => null),
       ...(input.webSocket && { webSocket: input.webSocket as never }),
+      ...(input.ownLink && { ownLink: input.ownLink }),
     }),
     identity: async () => input.identity,
     appKind: input.appKind ?? 'browser',
@@ -458,5 +473,239 @@ describe('the person’s connection to a Home box', () => {
     });
     await vi.waitFor(() => expect(phase(browser)).toBe('open'), SOON);
     expect(opened(browser).reach).toMatchObject({ route: 'whombat', device: 'dev_home' });
+  });
+
+  it('reaches a Home box directly via its own address and via a relay, with a Home-only owner, person 1 (1 Whombat) and person 2 (2 Whombats)', async () => {
+    const box = await startBox({ initialLetters: 'HMNWKP' });
+
+    // Minimal in-process relay speaking `whombat-relay.v1` that splices client binary streams into `box.acceptOwnLinkStream`.
+    const relayServer = new WebSocketServer({ host: '127.0.0.1', port: 0, path: '/v1/connect' });
+    await new Promise<void>((resolve) => relayServer.once('listening', () => resolve()));
+    cleanups.push(() => new Promise<void>((resolve) => relayServer.close(() => resolve())));
+    relayServer.on('connection', (ws) => {
+      let spliced = false;
+      ws.on('message', (data, isBinary) => {
+        if (spliced) return;
+        if (isBinary) {
+          ws.close(1002);
+          return;
+        }
+        const hello = JSON.parse(data.toString('utf8')) as { t?: string; ticket?: string };
+        if (hello.t !== 'hello' || hello.ticket !== 'homebox-relay-ticket') {
+          ws.close(4401);
+          return;
+        }
+        ws.send(
+          JSON.stringify({
+            t: 'welcome',
+            v: 1,
+            conn: 'conn_relay_1',
+            maxMessage: 65_536,
+            heartbeatMs: 15_000,
+          }),
+        );
+        ws.send(JSON.stringify({ t: 'ready' }));
+        spliced = true;
+        const stream = nodeWebSocketByteStream(ws as never, { maxMessageBytes: 65_536 });
+        void box.acceptOwnLinkStream(stream).finally(() => ws.close());
+      });
+    });
+    const relayPort = (relayServer.address() as { port: number }).port;
+    const relayUrl = `ws://127.0.0.1:${relayPort}/v1/connect`;
+
+    // 1. Home-only person (Noor) claims the Home box directly over its own-address door (no Whombat at all).
+    const noor = await generateIdentity();
+    const claimed = await joinDirectly({
+      transport: { ownLink: { host: box.ownAddressUrl } },
+      letters: box.letters() as never,
+      name: 'Noor',
+      identity: noor,
+      joiner: PHONE,
+    });
+    expect(claimed).toMatchObject({ ok: true, box: box.peerId, role: 'owner', you: 'Noor', linked: null });
+
+    // Noor opens a session via the relay (`whombat-relay.v1` + `whombat-home/2 app\n`) and switches ownLink on.
+    const noorRelay = connect({
+      box,
+      identity: noor,
+      reach: () => [{ route: 'own_link' }],
+      ownLink: {
+        resolve: () => ({ ticket: async () => ({ ticket: 'homebox-relay-ticket', relayUrl }) }),
+        relaySocket: (url, protocol) => {
+          expect(protocol).toBe(RELAY_SUBPROTOCOL);
+          return new WebSocket(url, protocol) as never;
+        },
+      },
+      appKind: 'phone',
+    });
+    await vi.waitFor(() => expect(phase(noorRelay)).toBe('open'), SOON);
+    expect(opened(noorRelay)).toMatchObject({ route: 'own_link', reach: { route: 'own_link' } });
+    expect(await noorRelay.session()?.call('ownLink.set', { on: true })).toMatchObject({
+      on: true,
+      state: 'connected',
+    });
+
+    // Noor ALSO opens a session directly via the Home box's own-address door (`ws://.../app`).
+    const noorDoor = connect({
+      box,
+      identity: noor,
+      reach: () => [{ route: 'own_link', host: box.ownAddressUrl }],
+      appKind: 'browser',
+    });
+    await vi.waitFor(() => expect(phase(noorDoor)).toBe('open'), SOON);
+    expect(opened(noorDoor)).toMatchObject({ route: 'own_link', reach: { route: 'own_link' } });
+
+    // 2. Person 1 (Mara) joins with 1 Whombat on the home network.
+    const maraWhombat = await startWhombat([box]);
+    const mara = await generateIdentity();
+    const [seenByMara] = await findHomeBoxes(maraWhombat.session);
+    const maraJoining = joinThroughWhombat({
+      whombat: {
+        session: maraWhombat.session,
+        link: { key: maraWhombat.identity.peerId as PeerIdString, name: 'Mara Whombat' },
+      },
+      handle: seenByMara?.box as never,
+      letters: box.letters() as never,
+      name: 'Mara',
+      identity: mara,
+      joiner: BROWSER,
+    });
+    await vi.waitFor(async () => {
+      const joins = await noorRelay.session()?.call('joins', {});
+      expect(joins?.joins).toHaveLength(1);
+    }, SOON);
+    const maraJoin = (await noorRelay.session()?.call('joins', {}))?.joins[0];
+    await noorRelay.session()?.call('joins.approve', { join: maraJoin?.join as never, role: 'admin' });
+    const maraJoined = await maraJoining;
+    expect(maraJoined).toMatchObject({ ok: true, role: 'admin', you: 'Mara' });
+    await vi.waitFor(async () => {
+      expect(await maraWhombat.boxes()).toMatchObject([{ state: 'linked', link: { state: 'connected' } }]);
+    }, SOON);
+
+    // 3. Person 2 (Teo) joins with Whombat B on LAN, then links remote Whombat C over own_link via owner's invite!
+    const teoHomeWhombat = await startWhombat([box]);
+    const teoOfficeWhombat = await startWhombat([], {
+      connectOwnLink: createOwnAddressLinkConnector({
+        urlFor: () => `${box.ownAddressUrl}/channel`,
+      }),
+    });
+    const teo = await generateIdentity();
+    const [seenByTeo] = await findHomeBoxes(teoHomeWhombat.session);
+    const teoJoining = joinThroughWhombat({
+      whombat: {
+        session: teoHomeWhombat.session,
+        link: { key: teoHomeWhombat.identity.peerId as PeerIdString, name: 'Teo Home' },
+      },
+      handle: seenByTeo?.box as never,
+      letters: box.letters() as never,
+      name: 'Teo',
+      identity: teo,
+      joiner: BROWSER,
+    });
+    await vi.waitFor(async () => {
+      const joins = await noorRelay.session()?.call('joins', {});
+      expect(joins?.joins).toHaveLength(1);
+    }, SOON);
+    const teoJoin = (await noorRelay.session()?.call('joins', {}))?.joins[0];
+    const teoApproved = await noorRelay
+      .session()
+      ?.call('joins.approve', { join: teoJoin?.join as never, role: 'member' });
+    expect(await teoJoining).toMatchObject({ ok: true, role: 'member', you: 'Teo' });
+    await vi.waitFor(async () => {
+      expect(await teoHomeWhombat.boxes()).toMatchObject([{ state: 'linked', link: { state: 'connected' } }]);
+    }, SOON);
+
+    // Owner makes an invite for Teo's remote office Whombat; Teo redeems it directly over own_link!
+    const madeInvite = await noorRelay.session()?.call('invites.make', {
+      person: teoApproved?.person as never,
+      kind: 'whombat',
+    });
+    const invited = await inviteDirectly({
+      transport: { ownLink: { host: box.ownAddressUrl } },
+      whombat: {
+        session: teoOfficeWhombat.session,
+        link: { key: teoOfficeWhombat.identity.peerId as PeerIdString, name: 'Teo Office' },
+      },
+      invite: madeInvite?.link as never,
+      identity: teo,
+      joiner: BROWSER,
+    });
+    expect(invited).toMatchObject({ ok: true, box: box.peerId, role: 'member', you: 'Teo' });
+    await vi.waitFor(async () => {
+      expect(await teoOfficeWhombat.boxes()).toMatchObject([
+        { state: 'linked', link: { state: 'connected' } },
+      ]);
+    }, SOON);
+
+    // Each person's box list shows the Home box once with only their own Whombats.
+    const [teoEntry] = homeBoxEntries({
+      whombats: [
+        { device: 'dev_teo_home', name: 'Teo Home', online: true, boxes: await teoHomeWhombat.boxes() },
+        { device: 'dev_teo_office', name: 'Teo Office', online: true, boxes: await teoOfficeWhombat.boxes() },
+      ],
+      own: [],
+      app: 'web',
+    });
+    expect(teoEntry?.via.map((v) => v.device)).toEqual(['dev_teo_home', 'dev_teo_office']);
+
+    // Open Mara's and Teo's sessions through their Whombats.
+    const maraConn = connect({
+      box,
+      identity: mara,
+      reach: () => [{ route: 'whombat', device: 'dev_mara' }],
+      whombat: (d) => (d === 'dev_mara' ? maraWhombat.session : null),
+    });
+    const teoConn = connect({
+      box,
+      identity: teo,
+      reach: () => [
+        { route: 'whombat', device: 'dev_teo_home' },
+        { route: 'whombat', device: 'dev_teo_office' },
+      ],
+      whombat: (d) =>
+        d === 'dev_teo_home'
+          ? teoHomeWhombat.session
+          : d === 'dev_teo_office'
+            ? teoOfficeWhombat.session
+            : null,
+    });
+    await vi.waitFor(() => expect(phase(maraConn)).toBe('open'), SOON);
+    await vi.waitFor(() => expect(phase(teoConn)).toBe('open'), SOON);
+
+    // Privacy: nobody sees another person's Whombat names or keys.
+    const noorPeople = await noorRelay.session()?.call('people', {});
+    expect(JSON.stringify(noorPeople)).not.toContain('Mara Whombat');
+    expect(JSON.stringify(noorPeople)).not.toContain('Teo Home');
+    expect(JSON.stringify(noorPeople)).not.toContain('Teo Office');
+    expect(JSON.stringify(noorPeople)).not.toContain(maraWhombat.identity.peerId);
+    expect(JSON.stringify(noorPeople)).not.toContain(teoHomeWhombat.identity.peerId);
+    expect(JSON.stringify(noorPeople)).not.toContain(teoOfficeWhombat.identity.peerId);
+    const maraPeople = await maraConn.session()?.call('people', {});
+    expect(maraPeople?.people.every((p) => p.ways === null)).toBe(true);
+    const teoPeople = await teoConn.session()?.call('people', {});
+    expect(teoPeople?.people.every((p) => p.ways === null)).toBe(true);
+
+    // Removing Teo's first Whombat leaves Teo connected via his second (remote own_link) Whombat!
+    teoHomeWhombat.drop();
+    await vi.waitFor(
+      () => expect(opened(teoConn).reach).toEqual({ route: 'whombat', device: 'dev_teo_office' }),
+      SOON,
+    );
+    expect(await teoConn.session()?.call('me', {})).toMatchObject({ name: 'Teo', role: 'member' });
+
+    // Removing Teo does not affect Mara or Home-only Noor.
+    await noorRelay.session()?.call('people.remove', { person: teoApproved?.person as never });
+    await vi.waitFor(() => expect(teoConn.state()).toMatchObject({ phase: 'closed', why: 'removed' }), SOON);
+    await vi.waitFor(async () => expect(await teoOfficeWhombat.boxes()).toEqual([]), SOON);
+    expect(await maraConn.session()?.call('me', {})).toMatchObject({ name: 'Mara', role: 'admin' });
+    expect(await noorRelay.session()?.call('me', {})).toMatchObject({ name: 'Noor', role: 'owner' });
+
+    // Removing Mara does not affect Home-only Noor (neither her relay session nor her own-address session).
+    const maraPersonId = maraJoined.ok === true ? maraJoined.person : '';
+    await noorRelay.session()?.call('people.remove', { person: maraPersonId as never });
+    await vi.waitFor(() => expect(maraConn.state()).toMatchObject({ phase: 'closed', why: 'removed' }), SOON);
+    await vi.waitFor(async () => expect(await maraWhombat.boxes()).toEqual([]), SOON);
+    expect(await noorRelay.session()?.call('me', {})).toMatchObject({ name: 'Noor', role: 'owner' });
+    expect(await noorDoor.session()?.call('me', {})).toMatchObject({ name: 'Noor', role: 'owner' });
   });
 });

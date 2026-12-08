@@ -189,6 +189,12 @@ They land on John's yes.
 |---|---|---|
 | HOM-92 | **Control learns a box's kind from its `link.begin`, for the account's list only.** `kind` is `whombat` or `homebox` (`BoxKind`), sent beside the signed registration and never inside it, so the registration's bytes and proofs stay as they are; absent is `whombat`, as from every box before contracts 4.23. Control keeps the kind of the first `link.begin` it accepts for a device and refuses another later (`device_exists`). The account's boxes and the link page say it (`LinkedBox.kind`, `LinkLookup.kind`); `link.whombats` lists no Home box. A Home box's Link counts and costs as a Whombat's. The apps still take a box's kind from the box when they open it (`app_ready`, HOM-57). | A Home-only person's account must show their Home box as a home, and the link page must say what it adds; changing the signed bytes would break every box's proofs, and an older Whombat would list a Home box as a Whombat. |
 
+## Direct reach and three-box verification (step 11)
+
+| # | Decision | Why |
+|---|---|---|
+| HOM-93 | **Apps and remote Whombats reach a Home box directly over its own-address door or Whombat's relay.** On an `own_link` reach (`HomeBoxReach`, `HomeLinkReach`, `BoxesAddInput`), the optional DNS hostname `host` (`OwnLinkHost`) opens the Home box's own-address TLS door (`wss://<host>/<channel>` for `/app`, `/letters`, `/link`, or `/channel` with the `whombat-home/2 <channel>\n` preface), falling back to Whombat's relay (`whombat-relay.v1` + the same preface) when no own address is set or reachable. `homeBoxApp/routes.ts` and `homeBoxApp/join.ts` (`joinDirectly`, `inviteDirectly`) carry both without needing a Whombat, and `apps/server/src/home-box/own-link.ts` gives a remote Whombat the same connectors while serializing per-box `boxes.add`/`unlink`. `appliance/harness/scenarios/t-homebox-multi-box.scenario.ts` verifies a Home-only owner, person 1 with one Whombat and person 2 with two Whombats (one remote over `own_link`) against real control and relay, including privacy and independent removals. | A Home-only person has no Whombat to tunnel through, and an office Whombat has no home LAN to discover the Home box on; trying own address first keeps traffic direct when available and falls back to the relay cleanly. |
+
 ## The House removal
 
 | # | Decision | Why |

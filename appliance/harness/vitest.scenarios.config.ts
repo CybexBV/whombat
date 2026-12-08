@@ -48,6 +48,18 @@ export default defineConfig({
       '@app-client/claim': join(app, 'packages/client/src/managed/claim.ts'),
       // The claim on the box's own page (`runLocalClaim`): CPace over the page's direct connection.
       '@app-client/community': join(app, 'packages/client/src/managed/community.ts'),
+      // Shared Home box (Home API 2) client and server link/tunnel modules for the three-box scenario.
+      '@whombat/home-api/v2': join(app, 'packages/home-api/src/v2/index.ts'),
+      '@whombat/home-api': join(app, 'packages/home-api/src/index.ts'),
+      '@app-client/home-box-v2': join(app, 'packages/client/src/homeBox/v2/index.ts'),
+      '@app-client/home-box-routes': join(app, 'packages/client/src/homeBoxApp/routes.ts'),
+      '@app-client/home-box-connection': join(app, 'packages/client/src/homeBoxApp/connection.ts'),
+      '@app-client/home-box-join': join(app, 'packages/client/src/homeBoxApp/join.ts'),
+      '@runtime-home-box/testing': join(app, 'apps/server/src/home-box/testing.ts'),
+      '@runtime-home-box/link': join(app, 'apps/server/src/home-box/link.ts'),
+      '@runtime-home-box/tunnels': join(app, 'apps/server/src/home-box/tunnels.ts'),
+      '@runtime-home-box/own-link': join(app, 'apps/server/src/home-box/own-link.ts'),
+      '@runtime-home-box/store': join(app, 'apps/server/src/home-box/store.ts'),
     },
   },
   test: {
@@ -61,6 +73,10 @@ export default defineConfig({
     hookTimeout: 120_000,
     fileParallelism: false,
     sequence: { concurrent: false, sequencer: ByName },
-    server: { deps: { inline: [/packages\/client\/src/] } },
+    server: {
+      deps: {
+        inline: [/packages\/client\/src/, /packages\/home-api\/src/, /apps\/server\/src/],
+      },
+    },
   },
 });

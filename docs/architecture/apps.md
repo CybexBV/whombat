@@ -246,7 +246,8 @@ their own label, Your homes, each a house on Home's wood tone (`homeBoxApp/menu.
 Home box is open, the Whombat that carries it says its own state, not “This Whombat”. Each device has its own key for Home, apart from
 its Whombat keys (web `features/homeBoxApp/stores.ts`: WebCrypto in IndexedDB, its own list in the page's storage), and
 opens its own sealed session with each Home box (`homeBoxApp/connection.ts`): over the home network on the phone, else
-through a Whombat whose link is up (`homeBoxApp/routes.ts`), opened again when it drops. On the web the Home boxes
+through a Whombat whose link is up, or directly through the Home box's own Link via its own-address door or Whombat's
+relay (`homeBoxApp/routes.ts`, HOM-93), opened again when it drops. On the web the Home boxes
 service is `AppServices.homeBoxes` (`features/homeBoxApp/hub.ts`: over the pool on app.whombat.com, over the one
 Whombat on a page that holds one, `webHub.ts`). A Home box's pages are at `/homebox/<key>` beside the Whombat's
 (`features/homeBoxApp/routes.tsx`, `HomeBoxShell.tsx`: the name menu, Home, People, Settings, and at the foot the

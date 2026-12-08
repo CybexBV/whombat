@@ -87,7 +87,7 @@ import {
   WayInId,
   You,
 } from './people.js';
-import { HomeRoute, SealedData, SealedSeq, TunnelId } from './tunnel.js';
+import { HomeRoute, OwnLinkHost, SealedData, SealedSeq, TunnelId } from './tunnel.js';
 
 const Nothing = z.object({});
 
@@ -146,7 +146,7 @@ export const BoxesAddInput = z.object({
   box: PeerIdString,
   via: z.discriminatedUnion('route', [
     z.object({ route: z.literal('home_network'), handle: BoxHandle }),
-    z.object({ route: z.literal('own_link') }),
+    z.object({ route: z.literal('own_link'), host: OwnLinkHost.optional() }),
   ]),
 });
 

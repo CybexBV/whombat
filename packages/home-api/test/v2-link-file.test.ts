@@ -2,6 +2,7 @@ import { HomeBoxCallOutput } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { CALL_EXAMPLES, HOME_BOX, LINK_FILE_EXAMPLES } from '../src/v2/examples.js';
 import {
+  BoxesAddInput,
   HOME_API,
   HOME_BOXES_PER_WHOMBAT_MAX,
   HOME_LINK_FILES_MAX,
@@ -11,6 +12,7 @@ import {
   homeLinkFileName,
   LinkedBox,
   linkedBoxOf,
+  OwnLinkHost,
 } from '../src/v2/index.js';
 
 describe('a Whombat’s link file', () => {
@@ -64,5 +66,31 @@ describe('a Whombat’s link file', () => {
     expect(HomeAnswer.parse(full)).toEqual(full);
     expect(HomeBoxCallOutput.parse(full)).toEqual(full);
     expect(HOME_LINK_FILES_MAX).toBe(HOME_BOXES_PER_WHOMBAT_MAX);
+  });
+
+  it('accepts an optional own-address host on own_link reach and rejects invalid hosts', () => {
+    expect(OwnLinkHost.parse('linden.whombat.app')).toBe('linden.whombat.app');
+    expect(OwnLinkHost.parse('linden.box.whombat.app')).toBe('linden.box.whombat.app');
+    for (const bad of [
+      '127.0.0.1',
+      '10.100.0.1',
+      'localhost',
+      'linden.whombat.app:443',
+      'https://a.b',
+      'a/b.com',
+    ]) {
+      expect(OwnLinkHost.safeParse(bad).success, `should reject ${bad}`).toBe(false);
+    }
+    const withHost = HomeLinkFile.parse({
+      ...LINK_FILE_EXAMPLES.teoOffice,
+      reach: { route: 'own_link', host: 'linden.whombat.app' },
+    });
+    expect(withHost.reach).toEqual({ route: 'own_link', host: 'linden.whombat.app' });
+    expect(
+      BoxesAddInput.parse({
+        box: HOME_BOX.key,
+        via: { route: 'own_link', host: 'linden.whombat.app' },
+      }).via,
+    ).toEqual({ route: 'own_link', host: 'linden.whombat.app' });
   });
 });
