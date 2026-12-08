@@ -1,14 +1,16 @@
 /**
  * What wakes a project's agent (docs/decisions/projects.md): a step landed, a stage passed that has something to show
  * before the step lands (a design's mockups) or a council to start, a hard try failed or a fresh builder took over, a
- * check-in every two hours while it works, or a stall Whombat can't start over by itself (no news for six hours). Review
+ * check-in two hours after the last word in its thread while it works, or a stall Whombat can't start over by itself
+ * (no news for six hours). Review
  * and check rounds are quiet: the plan card shows them, and the word when the step lands says how many it took. Each
  * event has a key kept on its milestone, so the same event wakes the agent once whatever runs twice; nothing wakes a
  * paused project, and only a Go ahead the person owes holds failures, stalls and check-ins back (questions sent to them
  * don't stop the work, so they don't silence it either). Whombat starts the leads itself: a wake is for what only the
  * agent does (decisions, questions for the person, updates in plain words).
  */
-import type { ProjectMilestone, ProjectRow, ProjectStage } from '../db/schema/index';
+import { and, desc, eq, isNull, ne } from 'drizzle-orm';
+import { messages, type ProjectMilestone, type ProjectRow, type ProjectStage } from '../db/schema/index';
 import type { Services } from '../services';
 import { wakeProject } from './commands';
 import { projectCommit } from './launch';
@@ -30,7 +32,7 @@ import { stepNumber } from './tell';
 /** No job event this long while a milestone is at work is a stall. */
 export const STALL_MS = 6 * 3600_000;
 
-/** How often the agent posts a calm check-in while a milestone works; the plan card shows the rest live. */
+/** How long after the last word in its thread the agent posts a calm check-in while a step works; the card shows the rest. */
 export const PROGRESS_WAKE_MS = 2 * 3600_000;
 
 /** The longest line a wake turn reads for its event (its pictures come on top). */
@@ -55,13 +57,31 @@ function stageTells(m: ProjectMilestone, st: ProjectStage): boolean {
   return st === 'design' && st !== m.stages.at(-1);
 }
 
-/** The events of a project that haven't woken its agent yet. Pure. */
+/**
+ * The last word in a project's thread the record knows of (`progressAt`: Whombat's own word that a step started, a
+ * check-in's wake), or `said` (the last message posted there) when that is later. Pure.
+ */
+export function lastWordOf(
+  project: Pick<ProjectRow, 'milestones'>,
+  said: string | null = null,
+): string | null {
+  let last = said;
+  for (const m of project.milestones) {
+    const at = m.handoffs.progressAt;
+    if (typeof at === 'string' && (!last || Date.parse(at) > Date.parse(last))) last = at;
+  }
+  return last;
+}
+
+/** The events of a project that haven't woken its agent yet; `said` is when something was last posted in its thread. Pure. */
 export function wakeEvents(
   project: Pick<ProjectRow, 'state' | 'milestones' | 'ask'>,
   now: Date,
+  said: string | null = null,
 ): WakeEvent[] {
   if (project.state !== 'running') return [];
   const events: WakeEvent[] = [];
+  const word = lastWordOf(project, said);
   const add = (m: ProjectMilestone, key: string) => {
     if (!m.handoffs[key]) events.push({ stepId: m.stepId, key });
   };
@@ -94,18 +114,17 @@ export function wakeEvents(
     // Waiting on today's launch limit is never a stall: it carries on automatically tomorrow.
     const stalled = !capped && !!since && now.getTime() - Date.parse(since) >= STALL_MS;
     if (AT_WORK.includes(m.state) && stalled && !held) add(m, `woke:stall:${since}`);
-    // A check-in while it works, when nothing else woke the agent for it now.
-    const progressAt = typeof m.handoffs.progressAt === 'string' ? m.handoffs.progressAt : null;
+    // A check-in two hours after the last word, while it works and nothing else woke the agent for it now.
     if (
       events.length === before &&
       AT_WORK.includes(m.state) &&
       !capped &&
       !stalled &&
       !held &&
-      progressAt &&
-      now.getTime() - Date.parse(progressAt) >= PROGRESS_WAKE_MS
+      word &&
+      now.getTime() - Date.parse(word) >= PROGRESS_WAKE_MS
     )
-      add(m, `woke:progress:${progressAt}`);
+      add(m, `woke:progress:${word}`);
   }
   return events;
 }
@@ -122,6 +141,7 @@ const FAILED: Record<string, string> = {
   target: 'the check didn’t reach its target; the builder is working on it',
   no_number: 'the check printed no number; the builder is fixing it',
   no_check: 'the named check never ran; the builder is fixing it',
+  stopped: 'GitHub cancelled or timed out a check twice; the builder runs it again',
   unknown: 'GitHub didn’t have the commit; the builder is pushing it',
   base: 'the commit didn’t build on the stage before it; the builder is redoing it on top',
   order: 'the builder reported a stage out of turn; it is back on the right one',
@@ -134,8 +154,10 @@ const FAILED: Record<string, string> = {
 
 /** Where a milestone stands, in words for the agent. */
 const PHASE_WORDS: Record<MilestonePhase, string> = {
+  repo: 'waiting for its turn: another project’s step works on its repository',
   building: 'the builder is building',
   fixing: 'the builder is fixing what the review or checks found',
+  reviewStart: 'the second reviewer hasn’t started yet',
   review: 'the second reviewer is checking',
   checks: 'review passed, waiting on the repository’s checks',
   capped: 'waiting for tomorrow’s launch limit (it carries on by itself)',
@@ -151,6 +173,8 @@ export function phaseWords(
 ): string {
   const phase = phaseOf(m, day);
   if (!phase) return m.state;
+  if (phase === 'repo' && typeof m.handoffs.waitingForProject === 'string')
+    return `waiting for its turn: “${m.handoffs.waitingForProject}” works on its repository`;
   const stage = m.stage && m.state === 'running' ? `${m.stage} stage: ` : '';
   const fixes = m.stage ? stageTriesOf(m, m.stage) : 0;
   const round =
@@ -269,9 +293,34 @@ export function eventOfWake(
   return null;
 }
 
+/** When something was last posted in a project's thread by anyone but its person: Whombat's lines and the agent's words. */
+async function lastSaid(services: Services, project: ProjectRow): Promise<string | null> {
+  const [row] = await services.db
+    .select({ at: messages.createdAt })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.conversationId, project.conversationId),
+        project.threadRootId
+          ? eq(messages.threadRootId, project.threadRootId)
+          : isNull(messages.threadRootId),
+        ne(messages.authorId, project.personId),
+        isNull(messages.deletedAt),
+      ),
+    )
+    .orderBy(desc(messages.createdAt))
+    .limit(1);
+  return row?.at.toISOString() ?? null;
+}
+
 /** Each pass: wakes the agent once for each new event of a running project. */
 export async function wakeFor(services: Services, project: ProjectRow): Promise<void> {
-  for (const e of wakeEvents(project, services.clock())) {
+  const now = services.clock();
+  let events = wakeEvents(project, now);
+  // The record says a check-in is due: a word posted in the thread since (an answer to the person) puts it off.
+  if (events.some((e) => e.key.startsWith('woke:progress:')))
+    events = wakeEvents(project, now, await lastSaid(services, project));
+  for (const e of events) {
     const res = await services.pipeline.commit(
       wakeProject,
       { projectId: project.id, stepId: e.stepId, key: e.key },

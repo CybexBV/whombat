@@ -24,7 +24,7 @@ import {
   triesOf,
   WHOMBAT_SENSITIVE,
 } from './record';
-import { reviewBrief } from './stages';
+import { checkVerdict, reviewBrief } from './stages';
 import { isLaunchCapped, PROGRESS_WAKE_MS, STALL_MS, wakeEvents, wakeLine } from './wake';
 
 const SHA = 'ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12';
@@ -103,6 +103,37 @@ describe('stages', () => {
     expect(targetMet({ target: 100, better: 'lower' }, 95)).toBe(true);
     expect(targetMet({ target: 100, better: 'lower' }, 120)).toBe(false);
     expect(targetMet({ target: 90, better: 'higher' }, 92)).toBe(true);
+  });
+
+  it('judge the checks on a commit by each check’s newest run', () => {
+    let id = 0;
+    const run = (name: string, conclusion: string | null) => ({
+      id: ++id,
+      name,
+      headSha: SHA,
+      status: conclusion ? 'completed' : 'in_progress',
+      conclusion,
+      startedAt: null,
+      completedAt: null,
+      url: null,
+      outputTitle: null,
+      outputSummary: null,
+    });
+    // A red one counts at once, whatever still runs beside it.
+    const v = checkVerdict(
+      [run('unit', 'failure'), run('e2e', null), run('lint', 'success')],
+      [{ context: 'legacy', state: 'pending' }],
+    );
+    expect(v).toMatchObject({ red: ['unit'], pending: ['e2e', 'legacy'], passed: 1 });
+    // Cancelled, timed out or never started is GitHub’s side, not red; a run again replaces the run before it.
+    const again = checkVerdict(
+      [run('unit', 'cancelled'), run('build', 'timed_out'), run('unit', 'success')],
+      [{ context: 'guard', state: 'failure' }],
+    );
+    expect(again.red).toEqual(['guard']);
+    expect(again.stopped.map((r) => r.name)).toEqual(['build']);
+    expect(again.passed).toBe(1);
+    expect([...again.reported].sort()).toEqual(['build', 'guard', 'unit']);
   });
 });
 
@@ -206,6 +237,20 @@ describe('milestones', () => {
     const line = wakeLine(project, 's1', `woke:progress:${oldProgress}`);
     expect(line).toContain('Check-in');
     expect(line).toContain('Changing index.html');
+
+    // It comes two hours after the last word in the thread: something said since, or a word for another step, puts it off.
+    expect(wakeEvents(project, now, recentEvent)).toEqual([]);
+    expect(
+      wakeEvents(project, now, new Date(now.getTime() - 3 * PROGRESS_WAKE_MS).toISOString()),
+    ).toHaveLength(1);
+    const other = newMilestone({
+      stepId: 's0',
+      stages: ['design'],
+      doneCheck: 'x',
+      state: 'landed',
+      handoffs: { progressAt: recentEvent, 'woke:landed': 'dsp_1' },
+    });
+    expect(wakeEvents({ ...project, milestones: [other, running] }, now)).toEqual([]);
 
     // Stalled milestones get a stall wake, not a routine periodic check-in.
     const stalledAt = new Date(now.getTime() - STALL_MS - 1000).toISOString();

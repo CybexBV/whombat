@@ -30,6 +30,8 @@ export type StageFail =
   | 'target'
   | 'no_number'
   | 'no_check'
+  /** GitHub's side stopped a check (cancelled, timed out) again after Whombat ran it once more. */
+  | 'stopped'
   | 'unknown'
   | 'base'
   /** Told to land, it didn't. */
@@ -44,7 +46,8 @@ export type StageFail =
 /**
  * A stage that didn't pass (a failed review, red checks, a missed target, a commit GitHub doesn't have, a stage
  * reported out of order): sends the same lead back up to `MAX_FIX_TRIES`, then hands over automatically once to a
- * fresh lead starting from the last pushed commit before ever pausing the project for the person.
+ * fresh lead starting from the last pushed commit before ever pausing the project for the person. A review that passed
+ * stays with its commit: handed on again unchanged (its checks run again), that commit goes straight to the checks.
  */
 export async function failStage(
   tx: Tx,
@@ -79,6 +82,7 @@ export async function failStage(
     state: stopped ? 'failed' : 'running',
     handoffs: {
       ...clearStage(m, s),
+      [stageKey(s, 'Reviewed')]: m.handoffs[stageKey(s, 'Reviewed')] ?? null,
       [stageKey(s, 'ResumeCommit')]: keepCommit,
       ...(handover ? { [stageKey(s, 'Handover')]: handovers + 1, attempt: attemptOf(m) + 1 } : {}),
       tell: stopped || handover ? null : `fix:${s}:${tries}`,
@@ -203,6 +207,7 @@ export async function landingFailed(
           [stageKey(s, 'Commit')]: fixed,
           [stageKey(s, 'Round')]: round,
           [stageKey(s, 'At')]: ctx.at,
+          [stageKey(s, 'ReviewSent')]: null,
           tell: null,
         }
       : { ...handoffs, [stageKey(s, 'Commit')]: null, tell: `fix:${s}:landing-${n}` },

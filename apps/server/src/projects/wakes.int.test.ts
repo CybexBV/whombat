@@ -356,6 +356,11 @@ describe('wakes', () => {
       approvedCommit: 'e'.repeat(40),
       handoffs: { landTold: 'e'.repeat(40), eventAt: recent, progressAt: due, activity: 'Running the tests' },
     });
+    // Nothing was said in the thread since then either.
+    await db()
+      .update(messages)
+      .set({ createdAt: new Date(Date.parse(due) - 60_000) })
+      .where(eq(messages.threadRootId, ROOT));
     const before = (await projectWakes()).length;
     await projectsPass(t.services);
     await projectsPass(t.services);
@@ -369,6 +374,27 @@ describe('wakes', () => {
     const ctx = await buildDispatchContext(t.services, woken);
     expect(ctx.project?.event).toContain('Check-in');
     expect(ctx.project?.event).toContain('Running the tests');
+  });
+
+  it('holds a check-in back while something was said in the thread within two hours', async () => {
+    const recent = new Date(t.services.clock().getTime() - 5 * 60_000).toISOString();
+    const due = new Date(t.services.clock().getTime() - PROGRESS_WAKE_MS - 60_000).toISOString();
+    const { projectId } = await aProject({
+      state: 'landing',
+      approvedCommit: 'f'.repeat(40),
+      handoffs: { landTold: 'f'.repeat(40), eventAt: recent, progressAt: due },
+    });
+    const said = await t.commit(IDS.dusty, sendMessage, {
+      conversationId: IDS.dmDusty,
+      text: 'Still on it.',
+      threadRootId: ROOT,
+    });
+    expect(said.status).toBe('ok');
+    const before = (await projectWakes()).length;
+    await projectsPass(t.services);
+    expect((await projectWakes()).length).toBe(before);
+    const keys = Object.keys((await row(projectId)).milestones[0]?.handoffs ?? {});
+    expect(keys.some((k) => k.startsWith('woke:progress:'))).toBe(false);
   });
 
   it('reserves daily wake quota for real events so periodic check-ins cannot starve them', async () => {

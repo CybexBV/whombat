@@ -5,6 +5,7 @@
  * go on, or what to fix. Nothing here waits for the person: they approved the roadmap.
  */
 import { eq } from 'drizzle-orm';
+import { actionsRunOf } from '../automations/merge';
 import type { CatalogConnectionRow } from '../connections/types';
 import { placeArgs } from '../council/run';
 import {
@@ -13,7 +14,7 @@ import {
   type ProjectStage,
   projectLaunches,
 } from '../db/schema/index';
-import type { GhCheckRun } from '../github/adapter';
+import type { GhCheckRun, GhCommitStatus } from '../github/adapter';
 import { githubScope } from '../managed/providers/github-adapter';
 import type { Services } from '../services';
 import { chooseReviewer, t3Caps } from '../software/choose';
@@ -22,6 +23,7 @@ import { readLastAnswer } from '../t3code/answer';
 import { mergeSteps, shownSteps } from '../t3code/handoff';
 import { launchTitle, needsOf, stateArgs, threadStateOf } from '../t3code/threads';
 import { callT3 } from '../things/kinds/business/t3code';
+import { checksRerun, stageChecked } from './checked';
 import {
   launchRefused,
   leadActive,
@@ -30,7 +32,6 @@ import {
   resumeProject,
   reviewReported,
   stageAdvance,
-  stageChecked,
 } from './commands';
 import { leadThread, sensitiveFor } from './gate';
 import { answerQuestions, launchProjectThread, projectCommit, stillWorking } from './launch';
@@ -46,6 +47,7 @@ import {
   projectRequestId,
   REVIEW_FAILED,
   REVIEW_PASSED,
+  rerunsOf,
   reviewOf,
   sendRequestId,
   stageDone,
@@ -54,18 +56,17 @@ import {
   stageWaits,
   targetMet,
 } from './record';
-import { workGoesOn } from './roadmap';
 import { stepNumber } from './tell';
 import type { StageFail } from './tries';
 
-/** A commit with no checks on it this long after the lead handed it on: the repository has none to wait for. */
+/**
+ * How long after the lead handed a commit on its checks may still turn up: with none by then the repository has none to
+ * wait for (or they never started); with some that passed, a required one that never started no longer holds the stage.
+ */
 export const NO_CHECKS_MS = 30 * 60_000;
 
-/** How long a check the default branch requires may take to report: some run hourly, after a long run. */
-export const REQUIRED_WAIT_MS = 3 * 60 * 60_000;
-
-/** How often a project paused on a missing required check re-checks GitHub so it carries on by itself once it reports. */
-export const MISSING_CHECK_RECHECK_MS = 3 * 60_000;
+/** How long a lead or reviewer waiting on its own long command counts as working while its thread shows nothing new. */
+export const OWN_WAIT_MS = 2 * 3600_000;
 
 /** How long to wait before asking GitHub again whether an open pull request for a commit has merge conflicts. */
 const CONFLICT_RECHECK_MS = 2 * 60_000;
@@ -76,11 +77,11 @@ const CONFLICT_UNKNOWN_MS = 30_000;
 /** Per-server cooldown per `(repo, commit)` so waiting on checks doesn't hammer GitHub every watcher pass. */
 const conflictCheckedUntil = new WeakMap<Services, Map<string, number>>();
 
-/** Per-server cooldown per `(project, commit)` while a `missing_check` pause still waits on GitHub. */
-const missingCheckUntil = new WeakMap<Services, Map<string, number>>();
+/** Conclusions of a check run that GitHub's side ended rather than the code: it runs once more before it counts. */
+const STOPPED = ['cancelled', 'timed_out', 'startup_failure', 'stale'];
 
-/** Conclusions that mean a check didn't pass. */
-const RED = ['failure', 'cancelled', 'timed_out', 'action_required', 'stale', 'startup_failure'];
+/** Conclusions that mean a check failed on the code. */
+const RED = ['failure', 'action_required'];
 
 /** What each stage is for, as the lead and the reviewer read it. Pure. */
 export function stageWork(m: ProjectMilestone, s: ProjectStage): string {
@@ -115,6 +116,7 @@ const FAIL_WORDS: Record<StageFail, string> = {
   target: 'the check didn’t reach its target',
   no_number: 'the check printed no number',
   no_check: 'the named check never ran on your commit',
+  stopped: 'GitHub cancelled or timed out a check on your commit, twice',
   unknown: 'GitHub doesn’t have that commit: push it',
   base: 'your commit doesn’t build on the stage that passed before it: start from that commit',
   landing: 'the landing didn’t go through',
@@ -145,6 +147,14 @@ export function tellMessage(m: ProjectMilestone, tell: string): string | null {
         'Fix what blocked it on the same branch: only that, nothing else changes. When the repository has no landing set up yet (a new repository), set it up the way its other repositories do. If nothing in the branch needs to change, hand on the same commit again.',
         `Then push, stop and end with a line of its own: ${stageLine(stage)}`,
         'Whombat checks that commit and tells you to land again.',
+      ].join('\n');
+    // A check GitHub's runners stopped says nothing about the code: run it again rather than change what passed review.
+    if (m.handoffs.fixWhy === 'stopped')
+      return [
+        `The ${stage} stage’s checks didn’t finish: GitHub cancelled or timed out ${detail || 'a check'} on your commit, also when Whombat ran it again.`,
+        'That is GitHub’s side, not your code. Run the failed jobs again (`gh run rerun <run id> --failed`) and change nothing unless they then fail for real.',
+        `Then hand on the same commit, or your fix, and end with a line of its own: ${stageLine(stage)}`,
+        'The same commit goes straight to the checks: its review stays.',
       ].join('\n');
     return [
       `The ${stage} stage didn’t pass: ${why}.`,
@@ -296,15 +306,24 @@ async function onDefaultBranch(
   });
 }
 
-/** Notes that a lead or reviewer waits on its own long command: work going on, at most every few minutes. */
+/**
+ * Notes that a lead or reviewer waits on its own long command: work going on, at most every few minutes, while its
+ * thread showed something new within `OWN_WAIT_MS`. A command that hangs longer stops counting as work, so the stall
+ * rule can start the work over.
+ */
 export async function noteWaiting(
   services: Services,
   project: ProjectRow,
   m: ProjectMilestone,
   activity: string,
+  thread: { id: string; items: number },
 ): Promise<void> {
+  const now = services.clock().getTime();
   const at = typeof m.handoffs.eventAt === 'string' ? Date.parse(m.handoffs.eventAt) : 0;
-  if (services.clock().getTime() - at < 5 * 60_000) return;
+  if (now - at < 5 * 60_000) return;
+  const ownWait = `${thread.id}#${thread.items}`;
+  const since = m.handoffs.ownWait === ownWait ? Date.parse(String(m.handoffs.ownWaitSince)) : Number.NaN;
+  if (now - since >= OWN_WAIT_MS) return;
   await services.pipeline.commit(
     leadActive,
     {
@@ -313,6 +332,7 @@ export async function noteWaiting(
       items: typeof m.handoffs.items === 'number' ? m.handoffs.items : 0,
       activity,
       moved: true,
+      ownWait,
     },
     projectCommit(project),
   );
@@ -458,7 +478,10 @@ async function review(
   }
   // A reviewer waiting on its own long build is work going on, not a stall.
   if (await stillWorking(services, connection, existing.threadId)) {
-    await noteWaiting(services, project, m, 'Second reviewer waiting on its own long build');
+    await noteWaiting(services, project, m, 'Second reviewer waiting on its own long build', {
+      id: existing.threadId,
+      items: state.items,
+    });
     return;
   }
   const answer = await readLastAnswer(services, connection, existing.threadId, state.items);
@@ -499,12 +522,54 @@ async function fail(
 /** A commit status that failed. */
 const RED_STATUS = ['failure', 'error'];
 
-const isRed = (r: GhCheckRun) => r.status === 'completed' && RED.includes(r.conclusion ?? '');
+const finished = (r: GhCheckRun) => r.status === 'completed';
+const isRed = (r: GhCheckRun) => finished(r) && RED.includes(r.conclusion ?? '');
+const isStopped = (r: GhCheckRun) => finished(r) && STOPPED.includes(r.conclusion ?? '');
+
+/** What the checks on a commit say so far. */
+export interface CheckVerdict {
+  /** Each check run by its newest run of that name. */
+  runs: GhCheckRun[];
+  /** Checks that failed on the code, by name: a finished one counts at once, whatever still runs beside it. */
+  red: string[];
+  /** Finished check runs GitHub's side ended (cancelled, timed out, never started): they run once more first. */
+  stopped: GhCheckRun[];
+  /** Checks still running, by name. */
+  pending: string[];
+  /** How many passed. */
+  passed: number;
+  /** Every check that reported on the commit, by name. */
+  reported: Set<string>;
+}
+
+/** The checks on a commit, one verdict for every reader: a check run again counts by its newest run. Pure. */
+export function checkVerdict(
+  all: readonly GhCheckRun[],
+  statuses: readonly Pick<GhCommitStatus, 'context' | 'state'>[],
+): CheckVerdict {
+  const runs = [...new Map([...all].sort((a, b) => a.id - b.id).map((r) => [r.name, r] as const)).values()];
+  return {
+    runs,
+    red: [
+      ...runs.filter(isRed).map((r) => r.name),
+      ...statuses.filter((x) => RED_STATUS.includes(x.state)).map((x) => x.context),
+    ],
+    stopped: runs.filter(isStopped),
+    pending: [
+      ...runs.filter((r) => !finished(r)).map((r) => r.name),
+      ...statuses.filter((x) => x.state === 'pending').map((x) => x.context),
+    ],
+    passed:
+      runs.filter((r) => finished(r) && !isRed(r) && !isStopped(r)).length +
+      statuses.filter((x) => x.state === 'success').length,
+    reported: new Set([...runs.map((r) => r.name), ...statuses.map((x) => x.context)]),
+  };
+}
 
 /**
  * An open pull request for `commit` whose mergeability is `dirty` (merge conflicts with its base branch). GitHub
- * Actions `pull_request` workflows never start while a pull request conflicts, so waiting for missing checks would
- * otherwise stall until the timeout. Returns null when no conflicting PR matches or GitHub couldn't answer.
+ * Actions `pull_request` workflows never start while a pull request conflicts, so a stage must not pass on the checks
+ * that did run. Returns null when no conflicting PR matches or GitHub couldn't answer.
  */
 async function conflictingPr(
   services: Services,
@@ -561,91 +626,94 @@ async function openPrForCommit(
 }
 
 /**
- * Re-checks projects paused on `missing_check` every few minutes and resumes them automatically as soon as the
- * missing required checks report, any check turns red, or the pull request develops merge conflicts. Returns true
- * when at least one project resumed so the same pass drives it on immediately.
+ * Projects paused because a required check never reported, from before such a check stopped holding a stage: each
+ * carries on by itself, and its checks are read again the way they are now. True when one went on, so the same pass
+ * drives it.
  */
-export async function resumeMissingChecks(services: Services, open: readonly ProjectRow[]): Promise<boolean> {
-  const adapter = services.github.adapter;
-  if (!adapter) return false;
-  const now = services.clock().getTime();
-  let cache = missingCheckUntil.get(services);
-  if (!cache) {
-    cache = new Map();
-    missingCheckUntil.set(services, cache);
-  }
-  if (cache.size >= 200) {
-    for (const [k, t] of cache) if (t <= now) cache.delete(k);
-    if (cache.size >= 500) cache.clear();
-  }
+export async function resumeCheckPauses(services: Services, open: readonly ProjectRow[]): Promise<boolean> {
   let any = false;
   for (const project of open) {
-    if (
-      project.state !== 'paused' ||
-      project.pausedWhy !== 'missing_check' ||
-      project.pausedFrom !== 'running'
-    )
-      continue;
-    const m = project.milestones.find(
-      (x) =>
-        x.state === 'running' &&
-        x.stage !== null &&
-        needsChecks(x.stage) &&
-        typeof x.handoffs[stageKey(x.stage, 'Commit')] === 'string' &&
-        x.handoffs[stageKey(x.stage, 'Checked')] !== x.handoffs[stageKey(x.stage, 'Commit')],
-    );
-    if (!m?.stage || !workGoesOn(project, m)) continue;
-    const commit = m.handoffs[stageKey(m.stage, 'Commit')] as string;
-    const repo = milestoneRepo(project, m);
-    if (!repo) continue;
-    const key = `${project.id}:${commit}`;
-    const until = cache.get(key);
-    if (until !== undefined && now < until && until - now <= MISSING_CHECK_RECHECK_MS) continue;
-    try {
-      const ready = await githubScope.run({ burrowId: project.burrowId }, async () => {
-        const res = await adapter.checkRuns(repo, commit, null).catch(() => null);
-        const all = res?.modified ? res.data : null;
-        const runs = all
-          ? [...new Map([...all].sort((a, b) => a.id - b.id).map((r) => [r.name, r] as const)).values()]
-          : null;
-        const statuses = await adapter.commitStatuses(repo, commit).catch(() => null);
-        if (!runs || !statuses) return false;
-        if (runs.some(isRed) || statuses.some((x) => RED_STATUS.includes(x.state))) return true;
-        const required = await adapter
-          .getRepo(repo)
-          .then((r) => adapter.requiredStatusChecks(repo, r.defaultBranch))
-          .catch(() => null);
-        if (required) {
-          const reported = new Set([...runs.map((r) => r.name), ...statuses.map((x) => x.context)]);
-          if (required.every((name) => reported.has(name))) return true;
-        }
-        return !!(await conflictingPr(services, adapter, repo, commit, true));
+    if (project.state !== 'paused' || project.pausedWhy !== 'missing_check') continue;
+    const res = await services.pipeline
+      .commit(resumeProject, { projectId: project.id, onlyWhy: 'missing_check' }, projectCommit(project))
+      .catch((err: unknown) => {
+        services.log.warn(
+          { projectId: project.id, err: err instanceof Error ? err.name : 'error' },
+          'project: an old check pause did not go on',
+        );
+        return null;
       });
-      if (!ready) {
-        cache.set(key, now + MISSING_CHECK_RECHECK_MS);
-        continue;
-      }
-      cache.delete(key);
-      const res = await services.pipeline.commit(
-        resumeProject,
-        { projectId: project.id, onlyWhy: 'missing_check' },
-        projectCommit(project),
-      );
-      if (res.status === 'ok' && res.result.resumed) any = true;
-    } catch (err) {
-      cache.set(key, now + MISSING_CHECK_RECHECK_MS);
-      services.log.warn(
-        { projectId: project.id, err: err instanceof Error ? err.name : 'error' },
-        'project: missing-check probe failed',
-      );
-    }
+    if (res?.status === 'ok' && res.result.resumed) any = true;
   }
   return any;
 }
 
 /**
- * The repository's checks on a stage's commit: all of them passed (none after a while: the repository has none), or
- * which failed. The optimisation stage reads its named check's number on the commit and on the version before it.
+ * Checks GitHub's side stopped on a stage's commit (cancelled, timed out, never started) say nothing about the code:
+ * each runs once more, asked once per commit and check, kept on the record so a restart doesn't ask again. Null while
+ * that settles; else the checks that still count against the commit: stopped again, never shown again, or ones GitHub
+ * wouldn't run again.
+ */
+async function runStoppedAgain(
+  services: Services,
+  adapter: NonNullable<Services['github']['adapter']>,
+  project: ProjectRow,
+  m: ProjectMilestone,
+  s: ProjectStage,
+  commit: string,
+  stopped: readonly GhCheckRun[],
+): Promise<string[] | null> {
+  const repo = milestoneRepo(project, m) as string;
+  const asked = rerunsOf(m, commit);
+  const now = services.clock().getTime();
+  const lost: string[] = [];
+  const ask: GhCheckRun[] = [];
+  for (const r of stopped) {
+    const was = asked[r.name];
+    if (!was) ask.push(r);
+    // A newer run of it ended the same way, or the old one is still the newest long after asking.
+    else if (was.id !== r.id || now - Date.parse(was.at) >= NO_CHECKS_MS) lost.push(r.name);
+  }
+  if (lost.length) return lost;
+  if (!ask.length) return null;
+  const kept = await services.pipeline.commit(
+    checksRerun,
+    {
+      projectId: project.id,
+      stepId: m.stepId,
+      stage: s,
+      commit,
+      runs: ask.map((r) => ({ name: r.name, id: r.id })),
+    },
+    projectCommit(project),
+  );
+  const mine = new Set(kept.status === 'ok' ? kept.result.ask : []);
+  // One ask per workflow run: its failed jobs all run again together.
+  const workflows = new Map<number, string[]>();
+  for (const r of ask) {
+    if (!mine.has(r.name)) continue;
+    const id = actionsRunOf(r.url, repo);
+    if (id === null) lost.push(r.name);
+    else workflows.set(id, [...(workflows.get(id) ?? []), r.name]);
+  }
+  for (const [id, names] of workflows)
+    await adapter.rerunFailedJobs(repo, id).catch((err: unknown) => {
+      services.log.warn(
+        { projectId: project.id, err: err instanceof Error ? err.name : 'error' },
+        'project: GitHub would not run stopped checks again',
+      );
+      lost.push(...names);
+    });
+  return lost.length ? lost : null;
+}
+
+/**
+ * The repository's checks on a stage's commit, one verdict each pass. A check that failed on the code fails the stage at
+ * once; one GitHub stopped runs once more first. Once the checks that started all passed, the stage passes when every
+ * check the default branch requires reported, or half an hour after it was handed on: a required check that never
+ * started doesn't hold it, as the landing enforces what the default branch requires. With no checks at all after that
+ * half hour, the repository has none (it requires none) or they never started (the builder looks). The optimisation
+ * stage reads its named check's number on the commit and on the version before it.
  */
 async function checks(
   services: Services,
@@ -664,42 +732,25 @@ async function checks(
       const res = await adapter.checkRuns(repo, sha, null).catch(() => null);
       return res?.modified ? res.data : null;
     };
-    // A check run again on the same commit counts by its newest run.
     const all = await runsOf(commit);
-    const runs = all
-      ? [...new Map([...all].sort((a, b) => a.id - b.id).map((r) => [r.name, r] as const)).values()]
-      : null;
     // Statuses are the older way a CI reports on a commit: they count as much as check runs.
     const statuses = await adapter.commitStatuses(repo, commit).catch(() => null);
-    if (!runs || !statuses) return;
+    if (!all || !statuses) return;
+    const v = checkVerdict(all, statuses);
     const handedAt = Date.parse(String(m.handoffs[stageKey(s, 'At')] ?? '')) || 0;
     const late = services.clock().getTime() - handedAt >= NO_CHECKS_MS;
-    // What the default branch requires before a merge must have reported on the commit: a green check beside it isn't
-    // the required one. Some run only on a schedule (hourly) or at the end of a long run, so one not there yet waits
-    // like a check still running, for longer than the half hour; when other checks ran and passed, pause rather than
-    // looping the builder on an external check it can't fix.
-    const longLate = services.clock().getTime() - handedAt >= REQUIRED_WAIT_MS;
     const ok = (more: { before?: number | null; after?: number | null; base?: string } = {}) =>
       services.pipeline.commit(
         stageChecked,
         { projectId: project.id, stepId: m.stepId, stage: s, commit, ok: true, ...more },
         projectCommit(project),
       );
-    /** Whether the checks besides `named` are all in: null while some still run, else the names of the red ones. */
-    const others = (named: string | null) => {
-      const rest = runs.filter((r) => r.name !== named);
-      if (rest.some((r) => r.status !== 'completed') || statuses.some((x) => x.state === 'pending'))
-        return null;
-      return [
-        ...rest.filter(isRed).map((r) => r.name),
-        ...statuses.filter((x) => RED_STATUS.includes(x.state)).map((x) => x.context),
-      ];
+    // Named once the review is done, so the agent tells the person what holds the step rather than guessing; only when
+    // the words change, so checks stuck for hours still count as a stall.
+    const waiting = async (note: string) => {
+      if (stageWaits(m) === 'checks') await noteCheckWaiting(services, project, m, note.slice(0, 200));
     };
-    const pendingNames = () => [
-      ...runs.filter((r) => r.status !== 'completed').map((r) => r.name),
-      ...statuses.filter((x) => x.state === 'pending').map((x) => x.context),
-    ];
-    const checkConflict = async (force = false): Promise<boolean> => {
+    const conflicted = async (force: boolean): Promise<boolean> => {
       const pr = await conflictingPr(services, adapter, repo, commit, force);
       if (!pr) return false;
       await fail(services, project, m, s, commit, 'conflict', {
@@ -707,117 +758,48 @@ async function checks(
       });
       return true;
     };
-    // Fail fast on red checks even when a required external check hasn't reported yet or branch rules can't be read.
-    const allRed = s === 'optimisation' ? null : others(null);
-    if (allRed?.length) return fail(services, project, m, s, commit, 'ci', { detail: allRed.join(', ') });
-    const required = await adapter
-      .getRepo(repo)
-      .then((r) => adapter.requiredStatusChecks(repo, r.defaultBranch))
-      .catch(() => null);
-    if (!required) {
-      const zero = !runs.length && !statuses.length;
-      if (!runs.length && (await checkConflict(longLate || (late && zero)))) return;
-      if (late && zero)
-        return fail(services, project, m, s, commit, 'ci', {
-          detail: 'no checks started within 30 minutes and the required checks couldn’t be read',
-        });
-      if (longLate) {
-        await services.pipeline.commit(
-          pauseProject,
-          {
-            projectId: project.id,
-            why: 'missing_check',
-            stepId: m.stepId,
-            vars: { checks: 'the repository’s required checks' },
-          },
-          projectCommit(project),
-        );
-        return;
-      }
-      if (stageWaits(m) === 'checks')
-        await noteCheckWaiting(
-          services,
-          project,
-          m,
-          'Waiting to read the repository’s required checks from GitHub',
-        );
-      return;
+    const named = s === 'optimisation' ? m.check : null;
+    const namedRun = named ? v.runs.find((r) => r.name === named.name) : undefined;
+    const afterOf = (r: GhCheckRun | undefined) =>
+      r && finished(r) ? (checkNumber(r.outputSummary) ?? checkNumber(r.outputTitle)) : undefined;
+    if (v.red.length)
+      return fail(services, project, m, s, commit, 'ci', {
+        detail: v.red.join(', '),
+        ...(named ? { after: afterOf(namedRun) ?? null } : {}),
+      });
+    if (v.pending.length) return waiting(`Waiting for checks still running: ${v.pending.join(', ')}`);
+    if (v.stopped.length) {
+      const lost = await runStoppedAgain(services, adapter, project, m, s, commit, v.stopped);
+      if (lost) return fail(services, project, m, s, commit, 'stopped', { detail: lost.join(', ') });
+      return waiting(`Running again the checks GitHub stopped: ${v.stopped.map((r) => r.name).join(', ')}`);
     }
-    const reported = new Set([...runs.map((r) => r.name), ...statuses.map((x) => x.context)]);
-    const missing = required.filter((name) => !reported.has(name));
-    if (missing.length) {
-      const zero = !runs.length && !statuses.length;
-      if (await checkConflict(longLate || (late && zero))) return;
-      if (late && zero) {
-        const pr = await openPrForCommit(adapter, repo, commit);
-        const detail = pr
-          ? `no checks started on PR #${pr.number} within 30 minutes (required: ${missing.join(', ')})`
-          : `no open pull request or checks found for commit ${commit.slice(0, 10)} within 30 minutes (required: ${missing.join(', ')})`;
-        return fail(services, project, m, s, commit, 'ci', { detail });
+    /** Passes once every required check reported, or once the half hour is over with no conflicting pull request. */
+    const passWhenDue = async (
+      more: { before?: number | null; after?: number | null; base?: string } = {},
+    ) => {
+      const required = await adapter
+        .getRepo(repo)
+        .then((r) => adapter.requiredStatusChecks(repo, r.defaultBranch))
+        .catch(() => null);
+      const missing = required ? required.filter((name) => !v.reported.has(name)) : null;
+      if (missing && !missing.length) return ok(more);
+      if (await conflicted(late)) return;
+      if (late) return ok(more);
+      const others = `${v.passed} other check${v.passed === 1 ? '' : 's'} passed`;
+      return waiting(
+        missing
+          ? `Waiting for the required check ${missing.join(', ').slice(0, 100)}: it hasn’t reported yet (${others})`
+          : `Waiting to read the repository’s required checks from GitHub (${others})`,
+      );
+    };
+    if (s === 'optimisation') {
+      if (!named) return fail(services, project, m, s, commit, 'no_check', { detail: 'no named check' });
+      if (!namedRun) {
+        if (await conflicted(late)) return;
+        return late ? fail(services, project, m, s, commit, 'no_check', { detail: named.name }) : undefined;
       }
-      if (longLate) {
-        await services.pipeline.commit(
-          pauseProject,
-          {
-            projectId: project.id,
-            why: 'missing_check',
-            stepId: m.stepId,
-            vars: { checks: missing.join(', ').slice(0, 120) },
-          },
-          projectCommit(project),
-        );
-        return;
-      }
-      // Named once the review is done, so the agent tells the person which check holds the step rather than guessing.
-      if (stageWaits(m) !== 'checks') return;
-      const pending = pendingNames();
-      const names = missing.join(', ').slice(0, 100);
-      const passed =
-        runs.filter((r) => r.status === 'completed' && !isRed(r)).length +
-        statuses.filter((x) => x.state === 'success').length;
-      const note = pending.length
-        ? `Waiting for checks still running (${pending.join(', ').slice(0, 80)}) and required check ${names}`
-        : passed > 0
-          ? `Waiting for the required check ${names}: it hasn’t reported yet (${passed} other check${passed === 1 ? '' : 's'} passed)`
-          : `Waiting for the required check ${names}: it hasn’t reported yet`;
-      return noteCheckWaiting(services, project, m, note.slice(0, 200));
-    }
-    if (s === 'optimisation' && !m.check)
-      return fail(services, project, m, s, commit, 'no_check', { detail: 'no named check' });
-    if (s === 'optimisation' && m.check) {
-      const named = m.check.name;
-      const run = runs.find((r) => r.name === named);
-      if (!run) {
-        if (await checkConflict(late)) return;
-        return late ? fail(services, project, m, s, commit, 'no_check', { detail: named }) : undefined;
-      }
-      if (run.status !== 'completed') {
-        if (stageWaits(m) === 'checks')
-          await noteCheckWaiting(
-            services,
-            project,
-            m,
-            `Waiting for checks still running: ${named}`.slice(0, 200),
-          );
-        return;
-      }
-      const after = checkNumber(run.outputSummary) ?? checkNumber(run.outputTitle);
-      if (isRed(run)) return fail(services, project, m, s, commit, 'ci', { detail: named, after });
-      if (after === null) return fail(services, project, m, s, commit, 'no_number', { detail: named });
-      // Faster but broken isn't better: the other checks on the commit must pass too.
-      const broken = others(named);
-      if (!broken) {
-        if (stageWaits(m) === 'checks')
-          await noteCheckWaiting(
-            services,
-            project,
-            m,
-            `Waiting for checks still running: ${pendingNames().join(', ')}`.slice(0, 200),
-          );
-        return;
-      }
-      if (broken.length)
-        return fail(services, project, m, s, commit, 'ci', { detail: broken.join(', '), after });
+      const after = afterOf(namedRun) ?? null;
+      if (after === null) return fail(services, project, m, s, commit, 'no_number', { detail: named.name });
       // Before: the version the stage started from, kept once read so it doesn't move: the stage before it, or where
       // the branch left the default branch.
       const kept = m.handoffs.optimisationBase;
@@ -827,46 +809,40 @@ async function checks(
         previousDone(m, s) ??
         (head ? await adapter.mergeBase(repo, head, commit) : null);
       const beforeRun = base
-        ? (await runsOf(base))?.filter((r) => r.name === named).sort((a, b) => b.id - a.id)[0]
+        ? (await runsOf(base))?.filter((r) => r.name === named.name).sort((a, b) => b.id - a.id)[0]
         : undefined;
-      const before =
-        beforeRun?.status === 'completed'
-          ? (checkNumber(beforeRun.outputSummary) ?? checkNumber(beforeRun.outputTitle))
-          : null;
+      const before = afterOf(beforeRun) ?? null;
       // Without the number before, there is no before and after to show: wait for it a while, then it failed.
       if (before === null || !base)
         return late
-          ? fail(services, project, m, s, commit, 'no_number', { detail: `${named} before`, after })
+          ? fail(services, project, m, s, commit, 'no_number', { detail: `${named.name} before`, after })
           : undefined;
-      if (!targetMet(m.check, after))
+      if (!targetMet(named, after))
         return fail(services, project, m, s, commit, 'target', {
-          detail: `${named}: ${after}, target ${m.check.target}`,
+          detail: `${named.name}: ${after}, target ${named.target}`,
           before,
           after,
           base,
         });
-      return ok({ before, after, base });
+      return passWhenDue({ before, after, base });
     }
-    if (!runs.length && !statuses.length) {
-      if (await checkConflict(late)) return;
-      if (late) return ok();
-      if (stageWaits(m) === 'checks')
-        await noteCheckWaiting(services, project, m, 'Waiting for the repository’s checks to start');
-      return;
-    }
-    const red = allRed ?? others(null);
-    if (!red) {
-      if (stageWaits(m) === 'checks')
-        await noteCheckWaiting(
-          services,
-          project,
-          m,
-          `Waiting for checks still running: ${pendingNames().join(', ')}`.slice(0, 200),
-        );
-      return;
-    }
-    if (red.length) return fail(services, project, m, s, commit, 'ci', { detail: red.join(', ') });
-    return ok();
+    if (v.reported.size) return passWhenDue();
+    // No checks at all: none to wait for once the half hour is over when the repository requires none, else they never
+    // started and the builder looks (a missing draft pull request, a trigger that didn't fire).
+    if (await conflicted(late)) return;
+    if (!late) return waiting('Waiting for the repository’s checks to start');
+    const required = await adapter
+      .getRepo(repo)
+      .then((r) => adapter.requiredStatusChecks(repo, r.defaultBranch))
+      .catch(() => null);
+    if (required && !required.length) return ok();
+    const pr = await openPrForCommit(adapter, repo, commit);
+    const names = required ? ` (required: ${required.join(', ')})` : '';
+    return fail(services, project, m, s, commit, 'ci', {
+      detail: pr
+        ? `no checks started on PR #${pr.number} within 30 minutes${names}`
+        : `no open pull request or checks found for commit ${commit.slice(0, 10)} within 30 minutes${names}`,
+    });
   });
 }
 

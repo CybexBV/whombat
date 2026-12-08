@@ -28,6 +28,7 @@ import { createProject, launchSent, resumeProject } from './commands';
 import { landNow } from './gate';
 import { launchProjectThread } from './launch';
 import { DAY_CAPS, LANDED_MARK, newMilestone } from './record';
+import { OWN_WAIT_MS } from './stages';
 import { projectsPass } from './sweep';
 
 const t = useTestServer({ seed: true, listen: true, env: { WHOMBAT_GITHUB: 'fake' } });
@@ -268,8 +269,21 @@ describe('starting nothing', () => {
   });
 
   it('caps a project’s launches in a day, records the wait once quietly, and counts again the next', async () => {
-    const { projectId, stepIds } = await approvedProject();
+    const { projectId, planId, stepIds } = await approvedProject();
     await firstAtWork(projectId);
+    // The stage was handed on: it waits for its review.
+    const [handed] = await db().select().from(projects).where(eq(projects.id, projectId));
+    await db()
+      .update(projects)
+      .set({
+        milestones: (handed?.milestones ?? []).map((m) => ({
+          ...m,
+          handoffs: { ...m.handoffs, backendCommit: 'b'.repeat(40) },
+        })),
+      })
+      .where(eq(projects.id, projectId));
+    const label = async () =>
+      (await db().select().from(plans).where(eq(plans.id, planId)))[0]?.steps[0]?.stateLabel;
     const today = t.services.clock().toISOString().slice(0, 10);
     await db()
       .update(projects)
@@ -285,12 +299,15 @@ describe('starting nothing', () => {
         call: { title: 'x', message: 'y' },
       });
     expect(await launch(1)).toMatchObject({ result: { status: 'send' } });
+    // The plan card says it is being reviewed only once a review was sent.
+    expect(await label()).toBe('Backend · Being reviewed');
     expect(await launch(2)).toMatchObject({ result: { status: 'send' } });
     const since = t.services.clock();
     expect(await launch(3)).toMatchObject({ result: { status: 'capped' } });
     expect(await launch(3)).toMatchObject({ result: { status: 'capped' } });
-    // Recorded honestly on the milestone, with one quiet notice and no duplicates.
+    // Recorded honestly on the milestone and on the plan card, with one quiet notice and no duplicates.
     expect((await row(projectId)).milestones[0]?.handoffs.launchCappedDay).toBe(today);
+    expect(await label()).toBe('Backend · Carries on tomorrow');
     expect(await notices(since)).toHaveLength(1);
     // The same launch again isn't a new one: it still goes out.
     expect(await launch(1)).toMatchObject({ result: { status: 'send' } });
@@ -721,6 +738,25 @@ describe('outside the prompt', () => {
       await projectsPass(t.services);
       expect((await row(projectId)).milestones[0]?.fails).toEqual({});
       expect(await leads(projectId)).toHaveLength(1);
+      // That wait counts as work going on, for two hours with nothing new in its thread; then the stall rule decides.
+      const ago = (ms: number) => new Date(t.services.clock().getTime() - ms).toISOString();
+      const lastNoted = async (more: Record<string, string> = {}) => {
+        const at = ago(10 * 60_000);
+        const r = await row(projectId);
+        await db()
+          .update(projects)
+          .set({
+            milestones: r.milestones.map((m) => ({
+              ...m,
+              handoffs: { ...m.handoffs, eventAt: at, ...more },
+            })),
+          })
+          .where(eq(projects.id, projectId));
+        await projectsPass(t.services);
+        return (await row(projectId)).milestones[0]?.handoffs.eventAt === at ? 'kept' : 'moved';
+      };
+      expect(await lastNoted()).toBe('moved');
+      expect(await lastNoted({ ownWaitSince: ago(OWN_WAIT_MS + 60_000) })).toBe('kept');
     } finally {
       t3.knobs.holdsWaits = false;
       live.delegating = false;
