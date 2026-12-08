@@ -3,7 +3,9 @@
  * through one of the person's Whombats on the home network: it looks for Home boxes showing letters there, the person
  * types the six letters on the Home box's screen and their name, and either owns it (the first to prove the letters) or
  * waits for the owner's yes, reading out the code the owner sees in People. Someone already on a Home box uses an
- * owner's invite link instead. Closing stops waiting here; the join keeps waiting on the Home box.
+ * owner's invite link instead: through a Whombat that sees the Home box on its network, else, when the invite carries
+ * the Home box's own address, straight there from anywhere, naming the chosen Whombat (at the office, say) as the new
+ * link. Closing stops waiting here; the join keeps waiting on the Home box.
  */
 
 import { WhombatLogo } from '@whombat/brand/logo';
@@ -16,7 +18,9 @@ import {
   type HomeRole,
   homeAppErrorText,
   homeBoxAppWords,
+  type InviteThroughOutcome,
   type OwnHomeBox,
+  ownLinkHostOf,
   type PairLetters,
   readHomeInviteLink,
 } from '@whombat/client/home-box-app';
@@ -267,7 +271,9 @@ function Join({
     };
   }, [hub, viaDevice, invite, look]);
 
-  if (!hub || !via) {
+  // An invite may go straight to the Home box's own address, so it needs no Whombat that sees the Home box; the pages
+  // still open in one of the person's Whombats.
+  if (!hub || (!via && !(invite && hub.whombats().length > 0))) {
     const line = old[0] ? fillWords(j.oldWhombat, { whombat: old[0].name }) : j.needsWhombat;
     return (
       <div data-add-box="home">
@@ -284,8 +290,9 @@ function Join({
     );
   }
 
-  // A Home box added: kept in this browser's list, the Whombats asked again, and opened.
-  const remember = (box: string, home: string, handle: string) => {
+  // A Home box added: kept in this browser's list (with its own address when an invite gave one, to reach it straight
+  // there), the Whombats asked again, and opened.
+  const remember = (box: string, home: string, handle: string, host: string | null = null) => {
     const fp = fingerprint(box);
     const entry: OwnHomeBox = {
       box,
@@ -293,7 +300,8 @@ function Join({
       name: home || shortKey(fp),
       handle,
       address: null,
-      ownLink: false,
+      ownLink: host !== null,
+      host,
       joined: new Date().toISOString(),
     };
     hub.remember(entry);
@@ -357,32 +365,31 @@ function Join({
     );
   }
 
-  const whombatPicker =
-    whombats.length > 1 ? (
-      <div className={cx(hb.field, a.block)}>
-        <label className={a.label} htmlFor={`${id}-via`}>
-          {j.through}
-        </label>
-        <select
-          id={`${id}-via`}
-          className={a.select}
-          value={via.device}
-          onChange={(e) => setDevice(e.target.value)}
-          aria-describedby={`${id}-via-line`}
-        >
-          {whombats.map((x) => (
-            <option key={x.device} value={x.device}>
-              {x.name}
-            </option>
-          ))}
-        </select>
-        <span className={hb.fieldHint} id={`${id}-via-line`}>
-          {fillWords(j.throughLine, { whombat: via.name })}
-        </span>
-      </div>
-    ) : (
-      <p className={hb.dialogNote}>{fillWords(j.throughLine, { whombat: via.name })}</p>
-    );
+  const whombatPicker = !via ? null : whombats.length > 1 ? (
+    <div className={cx(hb.field, a.block)}>
+      <label className={a.label} htmlFor={`${id}-via`}>
+        {j.through}
+      </label>
+      <select
+        id={`${id}-via`}
+        className={a.select}
+        value={via.device}
+        onChange={(e) => setDevice(e.target.value)}
+        aria-describedby={`${id}-via-line`}
+      >
+        {whombats.map((x) => (
+          <option key={x.device} value={x.device}>
+            {x.name}
+          </option>
+        ))}
+      </select>
+      <span className={hb.fieldHint} id={`${id}-via-line`}>
+        {fillWords(j.throughLine, { whombat: via.name })}
+      </span>
+    </div>
+  ) : (
+    <p className={hb.dialogNote}>{fillWords(j.throughLine, { whombat: via.name })}</p>
+  );
 
   if (invite) {
     const sendInvite = async (event: FormEvent) => {
@@ -396,21 +403,26 @@ function Join({
       }
       setBusy(true);
       setProblem(null);
-      const through = await findInvited(hub, [via, ...whombats.filter((x) => x !== via)], handle);
-      if (!through) {
+      const host = ownLinkHostOf(read.host);
+      // At home a Whombat that sees the Home box carries the invite; away, it goes straight to the Home box's own
+      // address, and the chosen Whombat (only one the person owns) becomes their link over the Home box's own Link.
+      const through = via
+        ? await findInvited(hub, [via, ...whombats.filter((x) => x !== via)], handle)
+        : null;
+      let out: InviteThroughOutcome;
+      if (through)
+        out = await hub.invite({ device: through, handle: handle as BoxHandle, invite: read as HomeInvite });
+      else if (host)
+        out = await hub.inviteDirect({ invite: read as HomeInvite, device: via?.device ?? null });
+      else {
         setBusy(false);
         setProblem({ letters: false, text: j.inviteNoRoute });
         return;
       }
-      const out = await hub.invite({
-        device: through,
-        handle: handle as BoxHandle,
-        invite: read as HomeInvite,
-      });
       setBusy(false);
       if (out.ok) {
         const home = out.linked?.state === 'linked' ? out.linked.name : '';
-        remember(out.box, home, handle);
+        remember(out.box, home, handle, host);
         hub.refresh();
         toast.show(fillWords(j.inviteDone, { home: home || shortKey(fingerprint(out.box)) }));
         openHomeBox(out.box);
@@ -459,6 +471,8 @@ function Join({
     );
   }
 
+  // The letters always go through a Whombat on the home network (the gate above keeps one here).
+  if (!via) return null;
   const boxes = found ?? [];
   const handle = chosen ?? (boxes.length === 1 ? (boxes[0]?.box ?? null) : null);
   const ready = homeLettersReady(letters);

@@ -3,10 +3,12 @@
  * link and only its owner's app asks for its links. On a page holding one Whombat that is read from the Whombat; until
  * it answers, and when it can't, the person is no owner.
  */
-import { FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
+import { memoryOwnHomeBoxStore, type OwnHomeBox } from '@whombat/client/home-box-app';
+import { FAKE_HOME_BOX, FAKE_HOME_OWN_HOST } from '@whombat/client/home-box-app/fake';
 import type { ApplianceSession, ConnectionState } from '@whombat/client/session';
+import type { WebSocketLike } from '@whombat/secure-channel';
 import { describe, expect, it, vi } from 'vitest';
-import { joinLinkOf } from './hub';
+import { createHomeBoxHub, joinLinkOf } from './hub';
 import { singleWhombatHomeBoxHub } from './webHub';
 
 // A Whombat's key, as the example world's Home box has one.
@@ -77,5 +79,95 @@ describe('a Whombat’s owner, for its Home boxes', () => {
       expect(ownerOf(hub)).toBe(false);
       expect(joinLinkOf(hub.whombats()[0] as never)).toBeNull();
     }
+  });
+});
+
+/** A WebSocket that never opens: it records where it was asked to go and fails at once. */
+function refusingSockets() {
+  const urls: string[] = [];
+  const make = (url: string): WebSocketLike => {
+    urls.push(url);
+    const listeners = new Map<string, Set<() => void>>();
+    queueMicrotask(() => {
+      for (const fn of listeners.get('error') ?? []) fn();
+    });
+    return {
+      readyState: 0,
+      binaryType: 'arraybuffer',
+      send() {},
+      close() {},
+      addEventListener(type: string, fn: () => void) {
+        const set = listeners.get(type) ?? new Set();
+        set.add(fn);
+        listeners.set(type, set);
+      },
+      removeEventListener(type: string, fn: () => void) {
+        listeners.get(type)?.delete(fn);
+      },
+    } as unknown as WebSocketLike;
+  };
+  return { urls, make };
+}
+
+const ownBox: OwnHomeBox = {
+  box: FAKE_HOME_BOX.key,
+  fingerprint: FAKE_HOME_BOX.fingerprint,
+  name: FAKE_HOME_BOX.name,
+  handle: FAKE_HOME_BOX.fingerprint.replace(/-/g, '').slice(0, 8).toLowerCase(),
+  address: null,
+  ownLink: false,
+  joined: '2026-12-09T10:00:00+01:00',
+};
+
+function browserHub(own: OwnHomeBox[]) {
+  const sockets = refusingSockets();
+  const store = memoryOwnHomeBoxStore(own);
+  const hub = createHomeBoxHub({
+    whombats: () => [],
+    subscribeWhombats: () => () => {},
+    session: () => null,
+    identity: { get: async () => ({}) as never },
+    own: store,
+    open: () => {},
+    openWhombat: () => {},
+    appVersion: '3.300.0',
+    deviceName: () => 'Firefox on a Mac',
+    ownAddressSocket: sockets.make,
+  });
+  return { hub, store, sockets };
+}
+
+describe('a Home box’s own Link in the browser', () => {
+  it('keeps its address once the owner switched it on, and reaches it straight there', async () => {
+    const { hub, store, sockets } = browserHub([ownBox]);
+    expect(hub.entries()[0]?.reach).toEqual([]);
+    hub.heardOwnLink(ownBox.box, { on: true, host: FAKE_HOME_OWN_HOST });
+    expect(store.list()[0]).toMatchObject({ ownLink: true, host: FAKE_HOME_OWN_HOST });
+    expect(hub.entries()[0]?.reach).toEqual([{ route: 'own_link', host: FAKE_HOME_OWN_HOST }]);
+
+    const connection = hub.connection(ownBox.box);
+    await vi.waitFor(() => expect(sockets.urls).toContain(`wss://${FAKE_HOME_OWN_HOST}/app`));
+    connection?.close();
+
+    // Switched off, nothing goes there, and the address stays for when it's on again.
+    hub.heardOwnLink(ownBox.box, { on: false });
+    expect(hub.entries()[0]?.reach).toEqual([]);
+    expect(store.list()[0]?.host).toBe(FAKE_HOME_OWN_HOST);
+  });
+
+  it('uses an invite straight at the address it carries, and needs one to go there', async () => {
+    const { hub, sockets } = browserHub([]);
+    const invite = { box: FAKE_HOME_BOX.key, code: 'qrstuvwxyzABCDEFGHIJKL' } as never;
+    expect(await hub.inviteDirect({ invite, device: null })).toMatchObject({
+      ok: false,
+      error: { code: 'unreachable' },
+    });
+    expect(sockets.urls).toEqual([]);
+    const away = await hub.inviteDirect({
+      invite: { ...(invite as object), host: FAKE_HOME_OWN_HOST } as never,
+      device: null,
+    });
+    expect(away).toMatchObject({ ok: false, error: { code: 'unreachable' } });
+    expect(sockets.urls).toEqual([`wss://${FAKE_HOME_OWN_HOST}/letters`]);
   });
 });

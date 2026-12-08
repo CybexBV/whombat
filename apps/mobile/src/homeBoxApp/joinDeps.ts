@@ -2,16 +2,20 @@
  * How the phone joins a Home box (docs/decisions/home.md): through one of the person's own Whombats, which finds the
  * Home boxes showing letters on its network and carries the sealed join; the letters and an invite's code stay between
  * the phone's own key for Home and the Home box. The phone names that Whombat as the person's link when they own it.
- * In the demo world nothing is joined: the made-up Home box is Mara's already, so the right letters say so.
+ * An invite that carries the Home box's own address also goes straight there, from anywhere, naming the chosen Whombat
+ * (one elsewhere, at the office) as the new link over the Home box's own Link. In the demo world nothing is joined: the
+ * made-up Home box is Mara's already, so the right letters say so.
  */
 
 import { whombatHomeApi } from '@whombat/client/home-box/v2';
 import type { HomeInvite } from '@whombat/client/home-box-app';
 import {
   type InviteThroughOutcome,
+  inviteDirectly,
   inviteThroughWhombat,
   type JoinThroughOutcome,
   joinThroughWhombat,
+  ownLinkHostOf,
 } from '@whombat/client/home-box-app';
 import { FAKE_HOME_LETTERS } from '@whombat/client/home-box-app/fake';
 import type { ApplianceSession } from '@whombat/client/session';
@@ -38,6 +42,8 @@ export interface HomeJoinDeps {
     signal: AbortSignal;
   }): Promise<JoinThroughOutcome>;
   invite(input: { whombat: HomeWhombat; handle: string; invite: HomeInvite }): Promise<InviteThroughOutcome>;
+  /** An invite used straight at the Home box's own address (`invite.host`); `whombat` becomes the new link. */
+  inviteDirect(input: { whombat: HomeWhombat | null; invite: HomeInvite }): Promise<InviteThroughOutcome>;
 }
 
 const unreachable = (): { ok: false; error: { code: 'unreachable'; since: string } } => ({
@@ -92,6 +98,20 @@ export function phoneJoinDeps(input: {
         ...(device.crypto && { crypto: device.crypto }),
       });
     },
+    async inviteDirect({ whombat, invite }) {
+      const host = ownLinkHostOf(invite.host);
+      if (!host) return unreachable();
+      const session = whombat ? sessionOf(whombat.device) : null;
+      return inviteDirectly({
+        transport: { ownLink: { host }, ...(device.webSocket && { ownAddressSocket: device.webSocket }) },
+        whombat: whombat && session ? joinWhombat(whombat, session) : null,
+        invite,
+        identity: await device.identity.get(),
+        joiner: { kind: 'phone', device: device.phoneName() },
+        lang: locale,
+        ...(device.crypto && { crypto: device.crypto }),
+      });
+    },
   };
 }
 
@@ -107,6 +127,9 @@ export function demoJoinDeps(): HomeJoinDeps {
         : { ok: false, error: { code: 'wrong_letters' } };
     },
     async invite() {
+      return { ok: false, error: { code: 'already_joined' } };
+    },
+    async inviteDirect() {
       return { ok: false, error: { code: 'already_joined' } };
     },
   };

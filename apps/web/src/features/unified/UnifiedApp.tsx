@@ -12,7 +12,7 @@
  *   immediately without another box consuming or wiping the query string.
  */
 
-import { homeBoxPath, homeBoxVia } from '@whombat/client/home-box-app';
+import { homeBoxFrame, homeBoxPath } from '@whombat/client/home-box-app';
 import {
   type ApplianceRegistry,
   fingerprintOf,
@@ -602,8 +602,15 @@ export function UnifiedApp({
       open(box, path) {
         const entry = hub.entries().find((e) => e.box === box);
         const open = selectionRef.current.kind === 'box' ? selectionRef.current.device : null;
-        const via = entry ? homeBoxVia(entry, open) : null;
-        if (via) selectAndPush({ kind: 'box', device: via }, homeBoxPath(box, path));
+        // Framed by a Whombat that carries it, else (its own Link reaches it) by the one open now or the first.
+        const frame = entry
+          ? homeBoxFrame(
+              entry,
+              open,
+              displayRef.current.map((w) => w.device),
+            )
+          : null;
+        if (frame) selectAndPush({ kind: 'box', device: frame }, homeBoxPath(box, path));
       },
       openWhombat: (device, path) => selectAndPush({ kind: 'box', device }, path),
       refresh: () => void poolRef.current?.refresh(),

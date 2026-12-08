@@ -7,8 +7,8 @@ import { QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { fillWords, homeBoxAppWords } from '@whombat/client/home-box-app';
-import { FAKE_HOME_LETTERS } from '@whombat/client/home-box-app/fake';
+import { fillWords, homeBoxAppWords, readHomeInviteLink } from '@whombat/client/home-box-app';
+import { FAKE_HOME_LETTERS, FAKE_HOME_OWN_HOST } from '@whombat/client/home-box-app/fake';
 import { useHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
@@ -154,6 +154,56 @@ describe('Control on a shared Home box', () => {
     // Once the Home box has said the role, a member's settings are drawn: no Control row among them.
     await waitFor(() => expect(document.querySelector('[data-home-box-row="you"]')).toBeTruthy());
     expect(controlRow()).toBeNull();
+  });
+});
+
+describe('Its own Link on a shared Home box', () => {
+  const ownLinkRow = () => document.querySelector('[data-home-box-row="own-link"]') as HTMLElement | null;
+
+  it('lets its owner switch it on, shows its address, and puts that address in a new invite', async () => {
+    const user = userEvent.setup();
+    renderIn(
+      services('owner'),
+      <InHomeBox>
+        <HomeBoxSettingsPage />
+        <HomePeoplePage />
+      </InHomeBox>,
+    );
+    const row = await waitFor(() => {
+      const found = ownLinkRow();
+      if (!found) throw new Error('no own Link row yet');
+      return found;
+    });
+    const sw = within(row).getByRole('switch');
+    await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('false'));
+    expect(row.querySelector('[data-home-own-link-state]')).toBeNull();
+    await user.click(sw);
+    await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('true'));
+    await waitFor(() =>
+      expect(row.querySelector('[data-home-own-link-state]')?.textContent).toContain(FAKE_HOME_OWN_HOST),
+    );
+
+    // An invite made now works from anywhere: its link carries the Home box's own address.
+    await user.click(document.querySelector('[data-home-invite-make]') as HTMLElement);
+    const d = await screen.findByRole('dialog');
+    await user.click(within(d).getByRole('button', { name: W.people.makeSubmit }));
+    const link = await waitFor(() => {
+      const found = d.querySelector('[data-home-invite-link]')?.textContent;
+      if (!found) throw new Error('no link yet');
+      return found;
+    });
+    expect(readHomeInviteLink(link)?.host).toBe(FAKE_HOME_OWN_HOST);
+  });
+
+  it('gives a member no own Link switch', async () => {
+    renderIn(
+      services('member'),
+      <InHomeBox>
+        <HomeBoxSettingsPage />
+      </InHomeBox>,
+    );
+    await waitFor(() => expect(document.querySelector('[data-home-box-row="you"]')).toBeTruthy());
+    expect(ownLinkRow()).toBeNull();
   });
 });
 

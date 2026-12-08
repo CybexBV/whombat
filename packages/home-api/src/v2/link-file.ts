@@ -17,7 +17,7 @@ import { BoxHandle, Fingerprint, PeerIdString } from '../pairing.js';
 import { HomeApiVersion } from '../version.js';
 import { HOME_BOXES_PER_WHOMBAT_MAX, type LinkedBox } from './calls.js';
 import { HomeRole, LinkJobs, PersonId } from './people.js';
-import { HOME_BOX_PORTS } from './tunnel.js';
+import { HOME_BOX_PORTS, OwnLinkHost } from './tunnel.js';
 
 /** The folder under Whombat's own home that holds one file per linked Home box. */
 export const HOME_LINKS_DIR = 'home-links';
@@ -39,7 +39,7 @@ export const HomeLinkReach = z.discriminatedUnion('route', [
     address: z.ipv4(),
     port: z.number().int().min(1).max(65_535).default(HOME_BOX_PORTS.link),
   }),
-  z.object({ route: z.literal('own_link') }),
+  z.object({ route: z.literal('own_link'), host: OwnLinkHost.optional() }),
 ]);
 export type HomeLinkReach = z.infer<typeof HomeLinkReach>;
 

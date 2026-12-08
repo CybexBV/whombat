@@ -3,7 +3,7 @@
  * way that works (`HomeBoxEntry.reach`), opened again when it drops, and closed when the Home box turns the person
  * away. The screens read its state and its live messages; a new session after the first tells them to read again.
  */
-import type { AppRefused, HomeRoute, Lang, PeerIdString } from '@whombat/home-api/v2';
+import type { AppRefused, HomeRoute, Lang, PasskeyAssertion, PeerIdString } from '@whombat/home-api/v2';
 import type { Identity, InitiatorOptions } from '@whombat/secure-channel';
 import { openHomeAppSession } from '../homeBox/v2/app-session';
 import type { HomeBoxReach } from '../homeBox/v2/boxes';
@@ -53,6 +53,11 @@ export interface HomeConnectionOptions {
   appKind: 'phone' | 'browser';
   appVersion: string;
   lang?: () => Lang;
+  device?: string;
+  makePasskey?: (ctx: {
+    readonly homeBoxPeerId: PeerIdString;
+    readonly nonce: string;
+  }) => Promise<PasskeyAssertion | undefined> | PasskeyAssertion | undefined;
   /** How long to wait before each try again; the last one repeats. */
   retryDelaysMs?: readonly number[];
   now?: () => Date;
@@ -145,6 +150,8 @@ export function createHomeConnection(options: HomeConnectionOptions): HomeConnec
       appKind: options.appKind,
       appVersion: options.appVersion,
       ...(options.lang && { lang: options.lang() }),
+      ...(options.device && { device: options.device }),
+      ...(options.makePasskey && { makePasskey: options.makePasskey }),
       ...(options.handshakeTimeoutMs !== undefined && { handshakeTimeoutMs: options.handshakeTimeoutMs }),
       ...(options.callTimeoutMs !== undefined && { callTimeoutMs: options.callTimeoutMs }),
       ...(options.crypto && { crypto: options.crypto }),

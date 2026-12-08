@@ -38,6 +38,10 @@ export const OwnHomeBox = z.object({
   address: z.ipv4().nullable(),
   /** Whether the owner had switched the Home box's own Link on, as the device last heard (`ownLink`). */
   ownLink: z.boolean(),
+  /** The Home box's own address (`<label>.whombat.app`), when its own Link has one. */
+  host: z.string().min(1).max(253).nullable().optional(),
+  /** The Home box's control device id (`wb-…`), when linked in this account's Whombat Link. */
+  device: z.string().min(1).max(64).nullable().optional(),
   joined: Timestamp,
 });
 export type OwnHomeBox = z.infer<typeof OwnHomeBox>;
@@ -69,8 +73,8 @@ export type HomeBoxReach =
   | { route: 'home_network'; address: string; handle: string }
   /** A sealed tunnel through one of the person's Whombats whose link is up. */
   | { route: 'whombat'; device: string }
-  /** Through the Home box's own Link to Whombat's relay. */
-  | { route: 'own_link' };
+  /** Through the Home box's own Link (its own address or Whombat's relay). */
+  | { route: 'own_link'; host?: string | null; device?: string | null };
 
 /** One Whombat of the person's that links a Home box, for the Home box's page. */
 export interface HomeBoxVia {
@@ -178,7 +182,15 @@ export function homeBoxEntries(input: {
       entry.reach.push({ route: 'home_network', address: own.address, handle: own.handle });
     for (const via of entry.via)
       if (via.link === 'connected') entry.reach.push({ route: 'whombat', device: via.device });
-    if (own?.ownLink) entry.reach.push({ route: 'own_link' });
+    // The own Link is a way only with somewhere to open it: its own address, or its device for a relay ticket. Until
+    // the Home box has either, the row says it can't be reached rather than promising a way that can't open.
+    if (own?.ownLink && (own.host || own.device)) {
+      entry.reach.push({
+        route: 'own_link',
+        ...(own.host ? { host: own.host } : {}),
+        ...(own.device ? { device: own.device } : {}),
+      });
+    }
   }
   return [...entries.values()];
 }

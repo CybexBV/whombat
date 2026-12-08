@@ -153,8 +153,10 @@ describe('the owner’s rule on payments as they arrive', () => {
 
     s.ponto.book(s.account.id, line('tx-after', '2026-12-01', '-42.00', party));
     s.account.balance = '916.00';
-    s.account.synchronizedAt = '2026-12-08T07:31:00.000Z';
-    expect(await w.read(s, '2026-12-08T09:00:00.000Z')).toMatchObject({ problem: null, lines: 1 });
+    // The link read happens after `remember()` stamped `madeAt` with the wall clock.
+    const laterRead = new Date(Math.max(Date.parse('2026-12-08T09:00:00.000Z'), Date.now() + 60_000));
+    s.account.synchronizedAt = new Date(laterRead.getTime() - 90 * 60_000).toISOString();
+    expect(await w.read(s, laterRead.toISOString())).toMatchObject({ problem: null, lines: 1 });
     await t.services.background.settle();
     const [linked] = await linesOn(s.bankAccountId, '2026-12-01');
     expect(linked?.status).toBe('booked');
@@ -296,8 +298,9 @@ describe('the owner’s rule on payments as they arrive', () => {
 
     s.ponto.book(s.account.id, line('pump-after', '2026-12-01', '-45.00', party));
     s.account.balance = '913.00';
-    s.account.synchronizedAt = '2026-12-08T07:31:00.000Z';
-    expect(await w.read(s, '2026-12-08T09:00:00.000Z')).toMatchObject({ problem: null, lines: 1 });
+    const laterRead = new Date(Math.max(Date.parse('2026-12-08T09:00:00.000Z'), Date.now() + 60_000));
+    s.account.synchronizedAt = new Date(laterRead.getTime() - 90 * 60_000).toISOString();
+    expect(await w.read(s, laterRead.toISOString())).toMatchObject({ problem: null, lines: 1 });
     await t.services.background.settle();
     const [card] = await linesOn(s.bankAccountId, '2026-12-01');
     expect(card?.status).toBe('new');

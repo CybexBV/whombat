@@ -18,6 +18,7 @@
 import { z } from 'zod';
 import { Name, Timestamp } from '../common.js';
 import { PeerIdString } from '../pairing.js';
+import { OwnLinkHost } from './tunnel.js';
 
 const boxId = (prefix: string) => z.string().regex(new RegExp(`^${prefix}_[a-z2-7]{16}$`));
 
@@ -156,28 +157,34 @@ export const INVITE_DAYS_MAX = 14;
 export const INVITE_DAYS_DEFAULT = 7;
 
 /**
- * What the owner hands over: the Home box's key and the code, so the new way in talks only to that Home box. As a link
- * it is `https://app.whombat.com/home/join#<box>.<code>`: the part after `#` never reaches a server.
+ * What the owner hands over: the Home box's key and the code, so the new way in talks only to that Home box, and its own
+ * address when its own Link has one (`host`), so the invite works from anywhere: an app or a Whombat away from home
+ * opens the invite straight at that address. As a link it is `https://app.whombat.com/home/join#<box>.<code>`, with
+ * `.<host>` after the code when there is one: the part after `#` never reaches a server.
  */
-export const HomeInvite = z.object({ box: PeerIdString, code: InviteCode });
+export const HomeInvite = z.object({ box: PeerIdString, code: InviteCode, host: OwnLinkHost.optional() });
 export type HomeInvite = z.infer<typeof HomeInvite>;
 
 export const HOME_INVITE_LINK_BASE = 'https://app.whombat.com/home/join';
 
 export function homeInviteLink(invite: HomeInvite): string {
-  const { box, code } = HomeInvite.parse(invite);
-  return `${HOME_INVITE_LINK_BASE}#${box}.${code}`;
+  const { box, code, host } = HomeInvite.parse(invite);
+  return `${HOME_INVITE_LINK_BASE}#${box}.${code}${host ? `.${host}` : ''}`;
 }
 
-/** An invite link as pasted or opened (the address or just the part after `#`), or null. */
+/**
+ * An invite link as pasted or opened (the address or just the part after `#`), or null. The key and the code hold no
+ * dot, so whatever follows the code's dot is the Home box's own address.
+ */
 export function readHomeInviteLink(text: string): HomeInvite | null {
   const trimmed = text.trim();
   const fragment = trimmed.startsWith(HOME_INVITE_LINK_BASE)
     ? trimmed.slice(HOME_INVITE_LINK_BASE.length).replace(/^#/, '')
     : trimmed;
-  const dot = fragment.indexOf('.');
-  if (dot < 0) return null;
-  const parsed = HomeInvite.safeParse({ box: fragment.slice(0, dot), code: fragment.slice(dot + 1) });
+  const [box, code, ...rest] = fragment.split('.');
+  if (box === undefined || code === undefined) return null;
+  const host = rest.join('.').toLowerCase();
+  const parsed = HomeInvite.safeParse({ box, code, ...(host && { host }) });
   return parsed.success ? parsed.data : null;
 }
 

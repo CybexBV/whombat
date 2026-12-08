@@ -17,10 +17,12 @@ import {
   homeAppErrorText,
   homeBoxAppWords,
   homeBoxName,
+  homeBoxOwnHost,
   homeInviteLink,
   homePowers,
   inviteChoices,
   invitesView,
+  inviteWithHost,
   joinsView,
   type LinkJob,
   type PersonView,
@@ -733,7 +735,12 @@ function MakeInvite({
       { person, kind, days: Number(days) },
       {
         onSuccess: (out) =>
-          setMade({ link: homeInviteLink(out.link), name: out.invite.personName, until: out.invite.until }),
+          setMade({
+            // With the Home box's own address, the invite works from anywhere (its Home box may add it itself).
+            link: homeInviteLink(inviteWithHost(out.link, homeBoxOwnHost(here.entry))),
+            name: out.invite.personName,
+            until: out.invite.until,
+          }),
       },
     );
   };

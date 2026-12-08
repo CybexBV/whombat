@@ -3,7 +3,8 @@
  * Whombats on the home's network (when you have more than one), and the Home boxes showing letters there are listed
  * under ON YOUR HOME NETWORK; type the six letters on its screen (six boxes, three and three) and your name, and join. The first to join claims it as owner; anyone after waits up to ten minutes for the owner's yes,
  * and reads the owner the code on this screen so they know it's them. Once in, the Home box goes in the phone's own
- * list and opens. Someone already on it adds this phone with the owner's invite link instead.
+ * list and opens. Someone already on it adds this phone with the owner's invite link instead: at home through a
+ * Whombat that sees it, else straight at the Home box's own address when the invite carries one.
  */
 import { homeLettersInput, homeLettersReady, homeSince, PAIR_LETTERS_LENGTH } from '@whombat/client/home-box';
 import { HomeBoxV2Error } from '@whombat/client/home-box/v2';
@@ -12,7 +13,9 @@ import {
   homeAppErrorText,
   homeBoxAppWords,
   homeBoxName,
+  type InviteThroughOutcome,
   type JoinThroughOutcome,
+  ownLinkHostOf,
   readHomeInviteLink,
 } from '@whombat/client/home-box-app';
 import { FAKE_HOME_LETTERS } from '@whombat/client/home-box-app/fake';
@@ -122,14 +125,23 @@ export function HomeBoxAddPage({
   const ready = homeLettersReady(letters);
   const typedName = name.trim();
 
-  const keep = (box: string, fingerprint: string, home: string, at: FoundHomeBox | null) => {
+  const keep = (
+    box: string,
+    fingerprint: string,
+    home: string,
+    at: FoundHomeBox | null,
+    host: string | null = null,
+  ) => {
     device?.own.put({
       box,
       fingerprint,
       name: home,
-      handle: at?.box ?? '',
+      // Its handle as it announces itself: the first eight of its fingerprint, as the network list showed it.
+      handle: at?.box ?? fingerprint.replace(/-/g, '').slice(0, 8).toLowerCase(),
       address: at?.address ?? null,
-      ownLink: false,
+      // An invite with the Home box's own address: the phone reaches it straight there from anywhere.
+      ownLink: host !== null,
+      host,
       joined: new Date().toISOString(),
     } as never);
     boxes.refresh();
@@ -184,17 +196,16 @@ export function HomeBoxAddPage({
       setError(w.inviteBad);
       return;
     }
-    if (!deps || !whombat || !found || found.length === 0) {
+    const host = ownLinkHostOf(invite.host);
+    const nearby = whombat && found ? found : [];
+    if (!deps || (nearby.length === 0 && !host)) {
       setError(w.inviteNoRoute);
       return;
     }
     setError(null);
     setStage({ stage: 'joining' });
-    // The invite names the Home box by its key; each one showing letters is tried until its key is the invite's.
-    for (const f of found) {
-      const outcome = await deps.invite({ whombat, handle: f.box, invite }).catch(() => null);
-      if (!outcome) continue;
-      if (!outcome.ok && outcome.error.code === 'invite' && outcome.error.problem === 'other_box') continue;
+    // Done or refused: what the Home box said, kept with its own address when the invite carried one.
+    const settle = (outcome: InviteThroughOutcome, at: FoundHomeBox | null) => {
       if (!outcome.ok) {
         setStage({ stage: 'form' });
         setError(homeAppErrorText(new HomeBoxV2Error(outcome.error), { locale: rawLocale }));
@@ -203,13 +214,26 @@ export function HomeBoxAddPage({
       const fingerprint = fingerprintOf(outcome.box);
       const home =
         outcome.linked?.state === 'linked' ? outcome.linked.name : homeBoxName({ name: null, fingerprint });
-      keep(outcome.box, fingerprint, home, f);
+      keep(outcome.box, fingerprint, home, at, host);
       setStage({
         stage: 'done',
         box: outcome.box,
         text: t('homeBoxApp.inviteDone', { home }),
         home,
       });
+    };
+    // At home: the invite names the Home box by its key; each one showing letters is tried until its key is the invite's.
+    for (const f of nearby) {
+      if (!whombat) break;
+      const outcome = await deps.invite({ whombat, handle: f.box, invite }).catch(() => null);
+      if (!outcome) continue;
+      if (!outcome.ok && outcome.error.code === 'invite' && outcome.error.problem === 'other_box') continue;
+      settle(outcome, f);
+      return;
+    }
+    // Away: straight at the Home box's own address, the chosen Whombat (one the person owns) becoming their link.
+    if (host) {
+      settle(await deps.inviteDirect({ whombat, invite }), null);
       return;
     }
     setStage({ stage: 'form' });
@@ -223,7 +247,8 @@ export function HomeBoxAddPage({
   );
 
   if (!deps) return frame(null);
-  if (candidates.length === 0)
+  // An invite may go straight to the Home box's own address: it needs no Whombat on the home network.
+  if (candidates.length === 0 && !byInvite)
     return frame(
       <Text size={15} lh={1.5} color={theme.colors.ink2}>
         {old ? fillWords(w.oldWhombat, { whombat: old.name }) : w.needsWhombat}
@@ -304,40 +329,42 @@ export function HomeBoxAddPage({
         />
       ) : null}
 
-      <View style={{ gap: 10 }}>
-        <Label>{w.onNetwork}</Label>
-        {looking || found === null ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 }}>
-            <ActivityIndicator color={theme.colors.mut} />
-            <Text size={14} color={theme.colors.mut}>
-              {w.looking}
-            </Text>
-          </View>
-        ) : found.length === 0 ? (
-          <View style={{ gap: 12 }}>
-            <Text size={14.5} lh={1.5} color={theme.colors.ink2}>
-              {fillWords(w.none, { whombat: whombat?.name ?? '' })}
-            </Text>
-            <View style={{ flexDirection: 'row' }}>
-              <PlainButton label={w.lookAgain} onPress={() => void look(whombat)} />
+      {whombat ? (
+        <View style={{ gap: 10 }}>
+          <Label>{w.onNetwork}</Label>
+          {looking || found === null ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 }}>
+              <ActivityIndicator color={theme.colors.mut} />
+              <Text size={14} color={theme.colors.mut}>
+                {w.looking}
+              </Text>
             </View>
-          </View>
-        ) : (
-          <View style={{ gap: 8 }} accessibilityRole={found.length > 1 ? 'radiogroup' : undefined}>
-            {found.length > 1 ? <Hint>{w.which}</Hint> : null}
-            {found.map((f) => (
-              <FoundRow
-                key={f.box}
-                title={fillWords(w.boxAt, { address: f.address })}
-                line={f.claimed ? w.hasOwner : w.isNew}
-                chosen={f.box === handle}
-                choosable={found.length > 1 && !byInvite}
-                onPress={() => setHandle(f.box)}
-              />
-            ))}
-          </View>
-        )}
-      </View>
+          ) : found.length === 0 ? (
+            <View style={{ gap: 12 }}>
+              <Text size={14.5} lh={1.5} color={theme.colors.ink2}>
+                {fillWords(w.none, { whombat: whombat?.name ?? '' })}
+              </Text>
+              <View style={{ flexDirection: 'row' }}>
+                <PlainButton label={w.lookAgain} onPress={() => void look(whombat)} />
+              </View>
+            </View>
+          ) : (
+            <View style={{ gap: 8 }} accessibilityRole={found.length > 1 ? 'radiogroup' : undefined}>
+              {found.length > 1 ? <Hint>{w.which}</Hint> : null}
+              {found.map((f) => (
+                <FoundRow
+                  key={f.box}
+                  title={fillWords(w.boxAt, { address: f.address })}
+                  line={f.claimed ? w.hasOwner : w.isNew}
+                  chosen={f.box === handle}
+                  choosable={found.length > 1 && !byInvite}
+                  onPress={() => setHandle(f.box)}
+                />
+              ))}
+            </View>
+          )}
+        </View>
+      ) : null}
 
       {byInvite ? (
         <View style={{ gap: 14 }}>

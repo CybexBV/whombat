@@ -55,6 +55,18 @@ export const HomeRoute = z.enum(['home_network', 'whombat', 'own_link']);
 export type HomeRoute = z.infer<typeof HomeRoute>;
 
 /**
+ * A Home box's own address hostname (`<label>.whombat.app`), used when reaching its own Link directly via its TLS
+ * door (`wss://<host>/app`, `/letters`, `/link`, or `/channel`). Rejects bare IPs, ports, paths and credentials.
+ */
+export const OwnLinkHost = z
+  .string()
+  .min(3)
+  .max(253)
+  .regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/)
+  .refine((host) => !/^\d+(?:\.\d+)+$/.test(host), 'must be a hostname, not an IP address');
+export type OwnLinkHost = z.infer<typeof OwnLinkHost>;
+
+/**
  * Sealed bytes in one piece: the secure channel's own bytes, cut anywhere. Base64 makes them 43 692 characters at
  * most, so a piece fits one link frame and one session request or live message with room to spare.
  */

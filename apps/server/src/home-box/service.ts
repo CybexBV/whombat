@@ -116,8 +116,11 @@ export interface HomeBoxServiceOptions {
   readonly whombatIdentity?: Identity;
   /** Override mDNS discovery (for unit/integration tests). */
   readonly discover?: HomeBoxDiscoverer;
-  /** Optional connector for reaching a Home box through its own Link (relay). */
-  readonly connectOwnLink?: (box: PeerIdString) => Promise<ByteStream>;
+  /** Optional connector for reaching a Home box through its own Link (own-address door or relay). */
+  readonly connectOwnLink?: (
+    box: PeerIdString,
+    reach: Extract<HomeLinkReach, { route: 'own_link' }>,
+  ) => Promise<ByteStream>;
   /** Tuning overrides for link and tunnel timers (shortened in tests). */
   readonly link?: {
     readonly connectTimeoutMs?: number;
@@ -162,7 +165,10 @@ export class HomeBoxService {
   private readonly linksDir: string;
   private readonly whombatIdentity: Identity | null;
   private readonly discover: HomeBoxDiscoverer;
-  private readonly connectOwnLink?: (box: PeerIdString) => Promise<ByteStream>;
+  private readonly connectOwnLink?: (
+    box: PeerIdString,
+    reach: Extract<HomeLinkReach, { route: 'own_link' }>,
+  ) => Promise<ByteStream>;
   private readonly linkOptions: NonNullable<HomeBoxServiceOptions['link']>;
   private readonly backups: HomeBackupShelf;
   private readonly releases: HomeReleases;
@@ -171,6 +177,7 @@ export class HomeBoxService {
   private readonly tunnels: HomeTunnelManager;
 
   private readonly links = new Map<PeerIdString, ManagedLink>();
+  private readonly boxLocks = new Map<PeerIdString, Promise<void>>();
   private waitingCache: { atMs: number; boxes: Map<BoxHandle, DiscoveredHomeBox> } = {
     atMs: 0,
     boxes: new Map(),
@@ -412,7 +419,7 @@ export class HomeBoxService {
           principal,
           parsed.input as {
             box: PeerIdString;
-            via: { route: 'home_network'; handle: BoxHandle } | { route: 'own_link' };
+            via: { route: 'home_network'; handle: BoxHandle } | { route: 'own_link'; host?: string };
           },
         );
       case 'unlink':
@@ -465,11 +472,41 @@ export class HomeBoxService {
     });
   }
 
-  private async handleBoxesAdd(
+  /** Serializes link mutations (`boxes.add`, `unlink`) per Home box so concurrent calls never leak a probe link. */
+  private async withBoxLock<T>(box: PeerIdString, fn: () => Promise<T>): Promise<T> {
+    const prev = this.boxLocks.get(box) ?? Promise.resolve();
+    let release!: () => void;
+    const current = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tail = prev.then(() => current);
+    this.boxLocks.set(box, tail);
+    await prev;
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (this.boxLocks.get(box) === tail) {
+        this.boxLocks.delete(box);
+      }
+    }
+  }
+
+  private handleBoxesAdd(
     principal: SessionPrincipal,
     input: {
       box: PeerIdString;
-      via: { route: 'home_network'; handle: BoxHandle } | { route: 'own_link' };
+      via: { route: 'home_network'; handle: BoxHandle } | { route: 'own_link'; host?: string };
+    },
+  ): Promise<HomeAnswer> {
+    return this.withBoxLock(input.box, () => this.handleBoxesAddLocked(principal, input));
+  }
+
+  private async handleBoxesAddLocked(
+    principal: SessionPrincipal,
+    input: {
+      box: PeerIdString;
+      via: { route: 'home_network'; handle: BoxHandle } | { route: 'own_link'; host?: string };
     },
   ): Promise<HomeAnswer> {
     if (!this.whombatIdentity) {
@@ -493,7 +530,7 @@ export class HomeBoxService {
         port: target.linkPort ?? HOME_BOX_PORTS.link,
       };
     } else {
-      reach = { route: 'own_link' };
+      reach = { route: 'own_link', ...(input.via.host ? { host: input.via.host } : {}) };
     }
 
     const ownerPrincipal = await this.resolveOwnerPrincipalId(principal);
@@ -577,7 +614,11 @@ export class HomeBoxService {
     return answerErr(HOME_API, { code: 'unreachable', since: first.since });
   }
 
-  private async handleUnlink(box: PeerIdString): Promise<HomeAnswer> {
+  private handleUnlink(box: PeerIdString): Promise<HomeAnswer> {
+    return this.withBoxLock(box, () => this.handleUnlinkLocked(box));
+  }
+
+  private async handleUnlinkLocked(box: PeerIdString): Promise<HomeAnswer> {
     const entry = this.links.get(box);
     if (!entry) {
       return answerErr(HOME_API, { code: 'not_linked' });

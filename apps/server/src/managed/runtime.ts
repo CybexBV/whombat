@@ -11,6 +11,7 @@ import { outsideCommandScope } from '../commit/scope';
 import { HostPower } from '../desk/power';
 import type { DeskService } from '../desk/service';
 import { type DropTimings, FeedbackDropService } from '../feedback/drop/index';
+import { createOwnAddressLinkConnector } from '../home-box/own-link';
 import { HomeBoxService, type HomeBoxServiceOptions } from '../home-box/service';
 import { onLocaleChange } from '../i18n/locale';
 import type { Services } from '../services';
@@ -260,6 +261,7 @@ export class ManagedRuntime {
     this.homeBox = new HomeBoxService(services, {
       ...(options.applianceIdentity ? { whombatIdentity: options.applianceIdentity } : {}),
       ...(options.backup ? { backupPort: options.backup } : {}),
+      connectOwnLink: createOwnAddressLinkConnector(),
       ...options.homeBox,
     });
     this.dispatcher.homeBox = this.homeBox;
