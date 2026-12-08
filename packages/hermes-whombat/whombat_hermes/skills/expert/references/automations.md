@@ -21,6 +21,9 @@ talking to you; there is no editor.
   wait for a yes; a yes is bound to exactly what it approved.
 - A run posts in its own thread in their Chat, or in a channel when they asked. A later run about the same item goes
   on in that thread. A failed run, an approval and a review always notify.
+- A quiet agent step (`quiet` on the step or the recipe) shows a run in Chat only when you post something in it:
+  answer only NO_REPLY when there is nothing to tell, and the run leaves no thread and no notification; it stays on
+  the automation's page. Offer it for checks that run often and usually find nothing (“every 15 minutes, new tickets”).
 - Limits: one run at a time, 50 runs a day, a run may take 7 days (waiting included). An automation started by
   another stops after two hops. One started by Home Assistant or Protect rests 10 minutes after a run.
 - Schedules are cron in a time zone or every N minutes (at least 5), with what to do when a run is still going and

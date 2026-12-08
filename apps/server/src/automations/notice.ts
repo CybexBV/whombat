@@ -3,8 +3,11 @@
  * the thread it started from, with a link to the run. Posted by the automation's principal in the transition's own
  * commit, so once per such change and never without it.
  */
+
+import { and, eq, sql } from 'drizzle-orm';
 import { webOrigin } from '../commands/burrows';
 import type { ApplyContext } from '../commit/types';
+import { automationRunSteps } from '../db/schema/index';
 import { postMessage } from '../domain/messages';
 import { loadConversationRow } from '../read/conversations';
 import { shortName } from '../read/principals';
@@ -22,6 +25,18 @@ function clipWords(text: string, max: number): string {
 /** Where people read about a run: its page in the web app. */
 export function automationRunUrl(ctx: Pick<ApplyContext, 'services' | 'burrow'>, number: number): string {
   return `${webOrigin(ctx.services)}/${ctx.burrow.slug}/automation-runs/${number}`;
+}
+
+/** Whether a quiet step of the run removed its request from Chat (`removeQuietRequest`). */
+async function quietRequestRemoved(tx: ApplyContext['tx'], runId: string): Promise<boolean> {
+  const [row] = await tx
+    .select({ idx: automationRunSteps.idx })
+    .from(automationRunSteps)
+    .where(
+      and(eq(automationRunSteps.runId, runId), sql`${automationRunSteps.output} ->> 'quietRemoved' = 'true'`),
+    )
+    .limit(1);
+  return !!row;
 }
 
 /**
@@ -45,7 +60,9 @@ export async function postRunNotice(
   status: 'failed' | 'cancelled' | 'needs_review',
   error: string | null,
 ): Promise<string | null> {
-  if (!run.threadRootId && !run.trigger.messageId) return null;
+  // A run whose quiet step removed its request had a thread: what went wrong after it starts one (quiet-runs.md).
+  if (!run.threadRootId && !run.trigger.messageId && !(await quietRequestRemoved(ctx.tx, run.id)))
+    return null;
   const who = await publisherCheck(ctx.tx, run.burrowId, run.publishedById);
   if (!who.ok) return null;
   const conversation = await loadConversationRow(ctx.tx, run.conversationId);

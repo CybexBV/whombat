@@ -383,6 +383,8 @@ function normalized(recipe: AutomationRecipe): AutomationRecipe {
     const { maxRounds: _maxRounds, ...t3Review } = rest.t3Review;
     rest.t3Review = t3Review;
   }
+  // Quiet is kept only when it is on: off and absent make the same definition.
+  if (rest.quiet === false) delete rest.quiet;
   if (recipe.when.kind !== 'tracker') {
     const { replyToCustomer: _replyToCustomer, decideFeatures: _decideFeatures, ...other } = rest;
     return other;
@@ -439,6 +441,7 @@ export function recipeDefinition(
       prompt: prompt.slice(0, STEP_PROMPT_MAX),
       ...(assesses(recipe) ? { assessment: true } : {}),
       ...(mailProposes ? { proposeActions: true } : {}),
+      ...(recipe.quiet ? { quiet: true } : {}),
       // T3 Code reads the code (TA-37): no checkout of the agent's own, and time to wait for the thread.
       ...(t3Of(recipe) ? { timeoutMinutes: T3_STEP_MINUTES.look } : {}),
       ...(repo && !t3Of(recipe)

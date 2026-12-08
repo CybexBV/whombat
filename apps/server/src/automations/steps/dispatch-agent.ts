@@ -234,6 +234,8 @@ export async function executeDispatchAgent({
     mentions: [agent.id],
     dispatch: false,
     outsidersRun: outsidersRun(run.trigger),
+    // A quiet step's request tells nobody: only what the agent posts is news (docs/decisions/quiet-runs.md).
+    ...(step.quiet ? { notify: false } : {}),
     ...(files.length ? { attachmentIds: files.map((f) => f.id) } : {}),
   });
   if (files.length) await linkAttachments(tx, ctx, posted.id, files);

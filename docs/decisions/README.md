@@ -200,6 +200,7 @@ them. How the split was made: `docs.md`.
 - `direct-automations.md` — automations that act without AI: the `run_action` step and its short list, Home Assistant
   and UniFi Protect triggers, cooldowns, quiet windows, the UPS power cut and its ready-made automation.
 - `automation-run-review.md` — what run #9 taught us (*in part*).
+- `quiet-runs.md` — quiet agent steps: a run shows in Chat only when its agent posts something.
 - `report-trackers.md` — customers' reports in a report tracker through automations, tracker drivers as plugins,
   and the bridge that moved the first tracker's automations and the database to the next migration chain.
 - `refactor-automation-engine.md`, `refactor-automation-steps.md` — the engine as a coordinator, step handlers.

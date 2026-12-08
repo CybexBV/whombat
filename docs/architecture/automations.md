@@ -284,6 +284,10 @@ published automation details read their definition and publisher from one versio
   message or reaction starts no automation, and a member's turn in a run's thread is never served the tools that change,
   read or carry on an automation.
 - **Telling**: a run tells the person as it posts, like any message in its room; a failed run, an approval and a
-  review always notify. A saved definition's `tell` is accepted and ignored
+  review always notify. A quiet agent step (`dispatch_agent.quiet`, or a recipe's `quiet`) posts its request without
+  telling anyone, and when its turn ends done with nothing after the request in its thread (the agent answered
+  `NO_REPLY`) the request is removed again in the step's settling commit (`steps/quiet.ts`, `removeLoneMessage`): the
+  run stays in the run list, has no thread afterwards, and a later notice starts one of its own
+  ([quiet-runs.md](../decisions/quiet-runs.md)). Apps below session minor 122 get no definition that sets `quiet`. A saved definition's `tell` is accepted and ignored
   ([brief-removed.md](../decisions/brief-removed.md)).
 - **Delete** cancels runs in progress and keeps the row for its history.

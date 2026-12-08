@@ -490,6 +490,7 @@ decision gets a row in the section it belongs to.
 | AR-59, AR-60 | An automation takes Whombat's new wording by itself; words the person changed stay. (`automation-recipes.md`) |
 | AR-77 | A fix's approval card is titled by the change and says first what changes, then what the agent found. (`automation-recipes.md`) |
 | AR-78 | An automation run's time limit counts from its first start, not from when it joined the line for a place. (`automation-recipes.md`) |
+| QS-01…QS-07 | A quiet agent step leaves nothing in Chat when its agent has nothing to say; every run stays in the run list. (`quiet-runs.md`) |
 | AR-61…AR-63, AR-65, AR-67…AR-76, BP-C44 | Automations can start on incoming mail in a connected mailbox. (`automation-recipes.md`, `bp-automations.md`) |
 | TA-* | Customers' reports in a report tracker come in through automations and tracker plugins. (`report-trackers.md`) |
 | DAU-01…DAU-19 | Automations can act without AI through a `run_action` step from a short list. (`direct-automations.md`) |

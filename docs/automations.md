@@ -45,7 +45,9 @@ bound to exactly what it approved (the step, the version, the input and the comm
 it asks again.
 
 A run posts in its own thread in your Chat; a run about an issue, pull request or report goes on in the thread of the
-first run about it. A failed run, an approval and a review always notify you. **Delete** stops runs in progress, switches
+first run about it. A failed run, an approval and a review always notify you. For a check that runs often and usually
+finds nothing, ask the agent to keep it **quiet**: a run then shows in your Chat only when the agent has something to
+say, and every run is still on the automation's page. **Delete** stops runs in progress, switches
 the automation off, removes its keys and takes it off every list; its past runs stay in the audit log.
 
 ## Acting without AI

@@ -264,6 +264,7 @@ function agentFacts(step: Extract<AutomationStep, { kind: 'dispatch_agent' }>, t
   else if (w) facts.push(tr.t('plan.fact.reads', { repo: w.repo }));
   if (step.assessment) facts.push(tr.t('plan.fact.assessment'));
   if (step.verdict) facts.push(tr.t('plan.fact.verdict'));
+  if (step.quiet) facts.push(tr.t('plan.fact.quiet'));
   return facts;
 }
 
@@ -302,6 +303,17 @@ function threadLine(definition: AutomationDefinition, names: PlanNames, tr: Core
   if (definition.steps.every((s) => s.kind === 'run_action' || s.kind === 'wait' || s.kind === 'condition'))
     return tr.t('plan.thread.none');
   const room = names.conversationTitle(definition.conversationId) ?? tr.t('plan.chat');
+  // Only quiet agent steps post: a run shows in Chat only when the agent says something.
+  if (
+    definition.steps.every(
+      (s) =>
+        (s.kind === 'dispatch_agent' && s.quiet) ||
+        s.kind === 'run_action' ||
+        s.kind === 'wait' ||
+        s.kind === 'condition',
+    )
+  )
+    return tr.t('plan.thread.quiet', { room, agent: names.agent });
   const kinds = new Set(definition.triggers.map((t) => t.kind));
   const github = definition.triggers.filter((t) => t.kind === 'github');
   const per = (item: CoreMessageKey) => tr.t('plan.thread.per', { item: tr.t(item), room });

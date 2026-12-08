@@ -545,6 +545,13 @@ export const DispatchAgentStep = z
      * on an approval card before running. Not together with `verdict` or `assessment`.
      */
     proposeActions: z.boolean().optional(),
+    /**
+     * Quiet: its request is posted without telling anyone, and when the agent's turn ends without posting anything in
+     * the run's thread (it answered `NO_REPLY`) the request is removed from Chat again. The run stays in the
+     * automation's run list; an answer the agent does post is told as usual. For checks that run often and usually find
+     * nothing (docs/decisions/quiet-runs.md).
+     */
+    quiet: z.boolean().optional(),
   })
   .strict();
 
@@ -1072,6 +1079,8 @@ export const AutomationRecipe = z
      * `replyToCustomer` and feature requests among the trigger's kinds. Absent: off (`refreshRecipe` turns it on).
      */
     decideFeatures: z.boolean().optional(),
+    /** Its agent step is quiet (`DispatchAgentStep.quiet`): a run shows in Chat only when the agent posts something. */
+    quiet: z.boolean().optional(),
   })
   .strict();
 export type AutomationRecipe = z.infer<typeof AutomationRecipe>;

@@ -14,7 +14,11 @@ import {
   RecipeWhen,
   recipeDefinition,
 } from '@whombat/core';
-import { AUTOMATIONS_WITHOUT_AI_MINOR, decodeTolerant } from '@whombat/protocol/session';
+import {
+  AUTOMATIONS_WITHOUT_AI_MINOR,
+  decodeTolerant,
+  QUIET_AUTOMATIONS_MINOR,
+} from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
@@ -533,6 +537,49 @@ describe('help desk automations, for an app below minor 28', () => {
       expect(runFor(ticket, minor)).toEqual(ticket);
       expect(answerFor('automations.export', { definition: tickets }, minor)).toEqual({
         definition: tickets,
+      });
+    }
+  });
+});
+
+describe('quiet agent steps, for an app below minor 122', () => {
+  const recipe = {
+    when: {
+      kind: 'schedule' as const,
+      schedule: { kind: 'interval' as const, everyMinutes: 15 },
+      timeZone: 'UTC',
+    },
+    job: 'custom' as const,
+    instructions: 'Look for new tickets.',
+    conversationId: 'cnv_chat',
+  };
+  const quietly = AutomationDefinition.parse(recipeDefinition({ ...recipe, quiet: true }));
+  const plain = AutomationDefinition.parse(recipeDefinition(recipe));
+  const checks: Automation = { ...automation, definition: quietly, draft: quietly, glance: null };
+  const loud: Automation = { ...automation, definition: plain, draft: plain, glance: null };
+  const older = QUIET_AUTOMATIONS_MINOR - 1;
+  const get = (a: Automation, minor: number | undefined) =>
+    (answerFor('automations.get', { automation: a }, minor) as { automation: Automation }).automation;
+
+  it('hides a definition with a quiet step from an older app, in answers and live updates alike', () => {
+    for (const minor of [older, HELPDESK_AUTOMATIONS_MINOR - 1, MAIL_AUTOMATIONS_MINOR - 1]) {
+      expect(get(checks, minor)).toMatchObject({ definition: null, draft: null });
+      expect(() => answerFor('automations.export', { definition: quietly }, minor)).toThrow(/Update the app/);
+    }
+    const updated = eventFor({ type: 'automation.updated', automation: checks }, older) as {
+      automation: Automation;
+    };
+    expect(updated.automation).toMatchObject({ definition: null, draft: null });
+    // One without it stays whole for that app, a help desk one too.
+    expect(get(loud, older)).toEqual(loud);
+    expect(get(automation, older)).toEqual(automation);
+  });
+
+  it('gives everything to an app at minor 122 and outside a session', () => {
+    for (const minor of [QUIET_AUTOMATIONS_MINOR, undefined]) {
+      expect(get(checks, minor)).toEqual(checks);
+      expect(answerFor('automations.export', { definition: quietly }, minor)).toEqual({
+        definition: quietly,
       });
     }
   });

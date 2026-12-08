@@ -55,6 +55,7 @@ import {
   useOpenPr,
 } from './steps/open-pull-request';
 import { executePostMessage } from './steps/post-message';
+import { removeQuietRequest } from './steps/quiet';
 import { executeRunAction } from './steps/run-action';
 import { definitionStep, GateFactsInput, retryBackoffMs, stepScope, stepTimeoutMs } from './steps/scope';
 import { block, lockRun, noticeOnStep, revokeTrackerAccessAfter, stopRun, updateStep } from './steps/state';
@@ -379,6 +380,9 @@ export const automationStep = defineCommand({
             if (!assessmentReported(output.assessment)) output.unassessed = true;
             output.assessment = assessmentOutput(output.assessment);
           }
+          // A quiet step whose agent posted nothing leaves nothing in Chat; the run list keeps it.
+          if (step.kind === 'dispatch_agent' && step.quiet && input.state === 'succeeded')
+            if (await removeQuietRequest(ctx, run, row)) output.quietRemoved = true;
           // A pull request step that opened (or found) its pull request says where it is, once (RN-S4).
           let said: string | null = null;
           // A reply that went says so in the thread, quoted as the customer got it (TA-27).

@@ -424,6 +424,38 @@ export const deleteMessage = defineCommand({
   },
 });
 
+/**
+ * Removes one message nothing replies to (a thread's lone first message, or a reply) the way `delete_message` does:
+ * its files, reactions, search document and inbox rows go with it, its thread's counts follow, and clients hear
+ * `message.deleted`. In the caller's commit, after the signed event that records it (`eventId`); the caller checked
+ * that no reply hangs from it.
+ */
+export async function removeLoneMessage(
+  ctx: ApplyContext,
+  row: MessageRow,
+  eventId: string | null,
+): Promise<void> {
+  const tx = ctx.tx;
+  const filesChanged = await dropFiles(ctx, [row.id]);
+  await removeRow(ctx, row);
+  const root = row.threadRootId ? await recountThread(tx, row.threadRootId) : null;
+  await dropMessageNotifications(tx, [row.id]);
+  ctx.publish(
+    topics.conversation(row.conversationId),
+    { type: 'message.deleted', conversationId: row.conversationId, messageId: row.id },
+    { eventId },
+  );
+  if (root) await publishMessage(ctx, root, eventId);
+  if (filesChanged) await publishFilesChanged(ctx, row.conversationId, { eventId });
+  const services = ctx.services;
+  if (root) ctx.after(async () => indexMessage(services.db, root.id));
+  ctx.background(
+    'unread badges',
+    () => publishUnread(services, row.burrowId, row.conversationId, null),
+    unreadKey(row.conversationId),
+  );
+}
+
 /* Clear ----------------------------------------------------------------------------------------- */
 
 /** Run statuses whose work isn't over: the run card keeps its thread when a channel is cleared. */
