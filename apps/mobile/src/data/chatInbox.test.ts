@@ -7,13 +7,17 @@ import { INBOX_WORDS, type InboxRow, inboxRows } from '@whombat/client';
 import type { ChatThread, Message } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
+  COMPOSER_MESSAGES_MIN,
   COMPOSER_MIN_CAP,
+  COMPOSER_MIN_HEIGHT,
+  composerAboveMaxHeight,
   composerMaxHeight,
   inboxActions,
   inboxRowLabel,
   inboxSwipe,
   parseInboxAction,
   plusLabel,
+  questionCardCompact,
   threadPlaceholderFromList,
   threadReadUpTo,
 } from './chatInbox';
@@ -153,10 +157,76 @@ describe('the “New” line in a thread', () => {
 });
 
 describe('the message box', () => {
-  it('grows to 40 % of the screen, never capped under its old 120', () => {
+  it('grows to 40 % of the screen when room is unknown, never capped under its old 120', () => {
     expect(composerMaxHeight(800)).toBe(320);
     expect(composerMaxHeight(932)).toBe(373);
     expect(composerMaxHeight(240)).toBe(COMPOSER_MIN_CAP);
+  });
+
+  it('caps the text field inside the room left above the keyboard and keeps a conversation strip when possible', () => {
+    // 751dp phone, 332dp keyboard, 45dp update banner, 60dp header → 268dp inside KeyboardAvoidingView.
+    // Plain thread (23dp bar chrome): 245dp hard ceiling → leaves 56dp for messages, 189dp for the text field.
+    expect(composerMaxHeight(751, { available: 268, occupied: 23 })).toBe(268 - 23 - COMPOSER_MESSAGES_MIN);
+    // With a compact question card (52dp) + bar chrome (23dp): 193dp hard ceiling → 137dp text field + 56dp messages.
+    expect(composerMaxHeight(751, { available: 268, occupied: 75 })).toBe(137);
+    // With a full question card (155dp) + bar chrome (23dp): only 90dp left → yields the message strip and never overflows.
+    expect(composerMaxHeight(751, { available: 268, occupied: 178 })).toBe(90);
+    // Very cramped (cards + chips + note leave less than one line): floors at a single line.
+    expect(composerMaxHeight(751, { available: 268, occupied: 250 })).toBe(COMPOSER_MIN_HEIGHT);
+    // Keyboard down on an 800dp phone: plenty of room, keeps the 40 % screen ceiling.
+    expect(composerMaxHeight(800, { available: 694, occupied: 47 })).toBe(320);
+  });
+
+  it('keeps popups above the pill short enough to leave the pill above the keyboard', () => {
+    expect(composerAboveMaxHeight(null)).toBe(232);
+    expect(composerAboveMaxHeight({ available: 600, occupied: 23 })).toBe(232);
+    // 268dp above keyboard - 23dp bar chrome - 46dp pill - 8dp gap = 191dp.
+    expect(composerAboveMaxHeight({ available: 268, occupied: 23 })).toBe(191);
+    // Cramped screen floors at 88dp so at least a row scrolls inside.
+    expect(composerAboveMaxHeight({ available: 120, occupied: 50 })).toBe(88);
+  });
+
+  it('folds a waiting question card’s chips while typing with the keyboard up, or when space is too tight for one line', () => {
+    // Keyboard down: always full, even with a draft.
+    expect(
+      questionCardCompact({
+        keyboardOpen: false,
+        hasDraft: true,
+        available: 600,
+        fullCardHeight: 155,
+        otherOccupied: 23,
+      }),
+    ).toBe(false);
+    // Keyboard up, empty draft, room for at least a single line: keep the quick-reply chips.
+    expect(
+      questionCardCompact({
+        keyboardOpen: true,
+        hasDraft: false,
+        available: 268,
+        fullCardHeight: 155,
+        otherOccupied: 23,
+      }),
+    ).toBe(false);
+    // Keyboard up and user started typing: fold the chips so the message box has room.
+    expect(
+      questionCardCompact({
+        keyboardOpen: true,
+        hasDraft: true,
+        available: 268,
+        fullCardHeight: 155,
+        otherOccupied: 23,
+      }),
+    ).toBe(true);
+    // Keyboard up, empty draft, but attachments + card leave less than one line for the pill: fold the chips.
+    expect(
+      questionCardCompact({
+        keyboardOpen: true,
+        hasDraft: false,
+        available: 268,
+        fullCardHeight: 155,
+        otherOccupied: 87,
+      }),
+    ).toBe(true);
   });
 });
 

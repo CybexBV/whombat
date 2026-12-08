@@ -34,7 +34,7 @@ export interface PromptsInChat {
   /** Handles a `+` menu choice if it belongs to prompts or `/code`. */
   onAdd: (id: string) => boolean;
   /** Over the pill: the default `/` commands matching the draft. */
-  above: (text: string) => ReactNode;
+  above: (text: string, maxHeight?: number) => ReactNode;
   /** The sheets: saved everyday prompts, and the `/code` T3 Code launcher. */
   sheets: ReactNode;
 }
@@ -107,9 +107,9 @@ export function usePromptsInChat({
   );
 
   const above = useCallback(
-    (text: string) => {
+    (text: string, maxHeight = 232) => {
       const rows = slashCommandRows(commands, text);
-      return rows ? <SlashList rows={rows} onPick={chooseCommand} /> : null;
+      return rows ? <SlashList rows={rows} maxHeight={maxHeight} onPick={chooseCommand} /> : null;
     },
     [commands, chooseCommand],
   );
@@ -216,7 +216,15 @@ export function usePromptsInChat({
 }
 
 /** Over the pill while the draft is a `/` word: the default commands that match. */
-function SlashList({ rows, onPick }: { rows: readonly SlashCommand[]; onPick: (cmd: SlashCommand) => void }) {
+function SlashList({
+  rows,
+  maxHeight = 232,
+  onPick,
+}: {
+  rows: readonly SlashCommand[];
+  maxHeight?: number;
+  onPick: (cmd: SlashCommand) => void;
+}) {
   const { rawLocale } = useI18n();
   const promptWordsHere = promptWords(rawLocale);
   const theme = useTheme();
@@ -224,7 +232,7 @@ function SlashList({ rows, onPick }: { rows: readonly SlashCommand[]; onPick: (c
     <View
       accessibilityLabel={promptWordsHere.commandsGroup}
       style={{
-        maxHeight: 232,
+        maxHeight,
         marginBottom: 8,
         borderRadius: 16,
         borderWidth: 1,

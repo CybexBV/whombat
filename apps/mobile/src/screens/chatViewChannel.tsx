@@ -38,9 +38,17 @@ export function useComposerAbove(
   channel: boolean,
   viewerId: string,
   fill: (text: string) => void,
-  prompts: ((typed: string) => ReactNode) | undefined,
-): ((typed: string) => ReactNode) | undefined {
+  prompts: ((typed: string, maxHeight?: number) => ReactNode) | undefined,
+): ((typed: string, maxHeight?: number) => ReactNode) | undefined {
   const people = useChannelPeople(channel ? slug : null).data?.people;
   if (prompts || !channel || !people) return prompts;
-  return (typed) => <MentionSuggestions text={typed} people={people} viewerId={viewerId} onPick={fill} />;
+  return (typed, maxHeight) => (
+    <MentionSuggestions
+      text={typed}
+      people={people}
+      viewerId={viewerId}
+      {...(maxHeight !== undefined ? { maxHeight } : {})}
+      onPick={fill}
+    />
+  );
 }

@@ -3,7 +3,7 @@
  * row each over the box, the face and the name, the assistant's with its own face. A tap puts `@Name ` in the box.
  */
 import type { ChannelPerson } from '@whombat/core';
-import { View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { PersonAvatar, WhombatAvatar } from '../avatars/Avatars';
 import { mentionName, mentionQuery, mentionSuggestions, withMention } from '../data/mentions';
 import { Text } from '../theme/Text';
@@ -14,11 +14,13 @@ export function MentionSuggestions({
   text,
   people,
   viewerId,
+  maxHeight = 232,
   onPick,
 }: {
   text: string;
   people: readonly ChannelPerson[];
   viewerId: string | null;
+  maxHeight?: number;
   /** The box's new text, with the name put in. */
   onPick: (next: string) => void;
 }) {
@@ -31,6 +33,7 @@ export function MentionSuggestions({
     <View
       accessibilityRole="list"
       style={{
+        maxHeight,
         marginBottom: 8,
         borderRadius: 14,
         borderWidth: 1,
@@ -39,40 +42,42 @@ export function MentionSuggestions({
         overflow: 'hidden',
       }}
     >
-      {shown.map((p, i) => (
-        <Touchable
-          key={p.id}
-          onPress={() => onPick(withMention(text, at.start, p, people))}
-          feedback="wash"
-          accessibilityRole="button"
-          accessibilityLabel={`@${mentionName(p)}`}
-          style={{
-            minHeight: 44,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 10,
-            paddingHorizontal: 12,
-            borderTopWidth: i === 0 ? 0 : 1,
-            borderTopColor: theme.colors.line,
-          }}
-        >
-          {p.kind === 'agent' ? (
-            // The look the channels' people give it; a Whombat from before looks sends none, and the one on screen's
-            // (its agent) is drawn.
-            <WhombatAvatar size={24} look={p.look} label={p.name} />
-          ) : (
-            <PersonAvatar person={p} size={24} label={p.name} />
-          )}
-          <Text size={15} weight={500} numberOfLines={1} style={{ flexShrink: 1 }}>
-            {p.name}
-          </Text>
-          {p.kind === 'person' && p.shortName !== p.name ? (
-            <Text size={13} color={theme.colors.mut} numberOfLines={1}>
-              {`@${p.shortName}`}
+      <ScrollView keyboardShouldPersistTaps="always">
+        {shown.map((p, i) => (
+          <Touchable
+            key={p.id}
+            onPress={() => onPick(withMention(text, at.start, p, people))}
+            feedback="wash"
+            accessibilityRole="button"
+            accessibilityLabel={`@${mentionName(p)}`}
+            style={{
+              minHeight: 44,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 10,
+              paddingHorizontal: 12,
+              borderTopWidth: i === 0 ? 0 : 1,
+              borderTopColor: theme.colors.line,
+            }}
+          >
+            {p.kind === 'agent' ? (
+              // The look the channels' people give it; a Whombat from before looks sends none, and the one on screen's
+              // (its agent) is drawn.
+              <WhombatAvatar size={24} look={p.look} label={p.name} />
+            ) : (
+              <PersonAvatar person={p} size={24} label={p.name} />
+            )}
+            <Text size={15} weight={500} numberOfLines={1} style={{ flexShrink: 1 }}>
+              {p.name}
             </Text>
-          ) : null}
-        </Touchable>
-      ))}
+            {p.kind === 'person' && p.shortName !== p.name ? (
+              <Text size={13} color={theme.colors.mut} numberOfLines={1}>
+                {`@${p.shortName}`}
+              </Text>
+            ) : null}
+          </Touchable>
+        ))}
+      </ScrollView>
     </View>
   );
 }
