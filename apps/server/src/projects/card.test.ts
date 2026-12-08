@@ -144,6 +144,25 @@ describe('a project’s live card', () => {
     for (const c of quiet) expect(c).toMatchObject({ live: false, activity: null, activityAt: null });
   });
 
+  it('names the check the step waits for while the checks run, without the live dot', () => {
+    const passed = { frontendCommit: 'abc1234', frontendReviewed: 'abc1234', eventAt: '2026-12-07T16:30:00.000Z' };
+    const at = (activity: string) =>
+      project({
+        milestones: [
+          ms('a', { state: 'in_beta' }),
+          ms('b', { state: 'running', stage: 'frontend', handoffs: { ...passed, activity } }),
+        ],
+      });
+    const note = 'Waiting for checks still running: e2e';
+    expect(projectWorkOf(at(note), STEPS, launch({}), null)).toMatchObject({
+      live: false,
+      activity: note,
+      activityAt: '2026-12-07T16:30:00.000Z',
+    });
+    // The builder's own last words from before the checks aren't news.
+    expect(projectWorkOf(at('Pushed the fix'), STEPS, launch({}), null)).toMatchObject({ activity: null });
+  });
+
   it('is about the step that failed, not one that landed before it', () => {
     const card = projectWorkOf(
       project({

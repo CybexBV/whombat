@@ -189,7 +189,8 @@ step now: the project runs, the builder builds, fixes or lands or the reviewer r
 one's, still sent or started (a builder's launch stays open after it handed its commit on, so not while the review
 starts, the checks run, the gate decides, nor while the step waits for its repository, today's limit or Beta). Only
 then does its dot glow, its clock run and the builder's or reviewer's last
-`activity` show with how long ago. It has no controls: the person steers a project through the assistant. At the end of
+`activity` show with how long ago; while the checks run, Whombat's own note of the check it waits for (`CHECK_NOTE`) shows
+instead, without the dot. It has no controls: the person steers a project through the assistant. At the end of
 each pass `publishProjectCards` sends a conversation's list again only when one of its cards changed from what it sent
 last, and once more when a project ended or projects were switched off, so the card drops off. When the cards can't be
 read, `publishHandoffs` sends the hand-overs and `conversations.handoffs` answers without `projects` (the apps keep the

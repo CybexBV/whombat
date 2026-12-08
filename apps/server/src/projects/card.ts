@@ -76,6 +76,12 @@ const LIVE_LAUNCH: readonly string[] = ['sent', 'started'];
 /** Pauses Whombat lifts by itself at its next pass: they don't wait for the person. */
 const LIFTS_ITSELF: readonly string[] = ['missing_check'];
 
+/**
+ * Whombat's own note of the checks a step waits for (the project pass writes it in English where the builder's activity
+ * goes): every one starts “Waiting for” or “Waiting to”.
+ */
+const CHECK_NOTE = /^Waiting (for|to) /;
+
 /** How long a card waits for T3 Code's page of its thread before it says T3 Code's address instead. */
 const URL_WAIT_MS = 1500;
 
@@ -212,11 +218,14 @@ export function projectWorkOf(
   const why = paused ? WAITING[project.pausedWhy ?? 'person'] : undefined;
   const waiting = why ? tServer(locale, why) : (shown?.note ?? null);
   const live = cardLive(project, m, launch);
-  // What the builder last did is news only while it works: not while the step waits for its turn or the limit.
-  const activity =
-    live && m && typeof m.handoffs.activity === 'string'
-      ? m.handoffs.activity.replace(/\s+/g, ' ').trim().slice(0, 200) || null
+  // What the builder last did is news only while it works: not while the step waits for its turn or the limit. While
+  // the checks run, Whombat's own note of the check it waits for shows instead, so the person sees what holds the step.
+  const said = m && typeof m.handoffs.activity === 'string' ? m.handoffs.activity : null;
+  const shownActivity =
+    live || (said && project.state === 'running' && m && phaseOf(m) === 'checks' && CHECK_NOTE.test(said))
+      ? said
       : null;
+  const activity = shownActivity ? shownActivity.replace(/\s+/g, ' ').trim().slice(0, 200) || null : null;
   return {
     id: project.id,
     conversationId: project.conversationId,
