@@ -13,10 +13,12 @@ import {
   fillWords,
   homeAppErrorText,
   homeBoxAppWords,
+  homeBoxOwnHost,
   homeInviteLink,
   type InviteView,
   inviteChoices,
   invitesView,
+  inviteWithHost,
   type JoinView,
   joinsView,
   type PersonView,
@@ -818,7 +820,8 @@ function InviteSheet({
         onSuccess: (out) =>
           setMade({
             name: out.invite.personName,
-            link: homeInviteLink(out.link),
+            // With the Home box's own address, the invite works from anywhere (its Home box may add it itself).
+            link: homeInviteLink(inviteWithHost(out.link, homeBoxOwnHost(here.entry))),
             line: fillWords(w.madeLine, {
               name: out.invite.personName,
               date: homeSince(out.invite.until, { locale: rawLocale }),

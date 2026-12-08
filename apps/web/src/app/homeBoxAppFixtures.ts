@@ -143,6 +143,12 @@ export function fixtureHomeBoxHub(options: FixtureHomeBoxHubOptions): HomeBoxHub
       await wait(options.joinMs ?? 600);
       return { ok: false, error: { code: 'invite', problem: 'used' } };
     },
+    async inviteDirect() {
+      await wait(options.joinMs ?? 600);
+      return { ok: false, error: { code: 'invite', problem: 'used' } };
+    },
+    // The made-up Home box's own Link lives in the fake app; the browser has no list of its own to keep it in.
+    heardOwnLink: () => {},
     joinCode: async () => joinCodeOf(identity as never),
     remember: () => {},
     forget: () => {

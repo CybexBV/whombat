@@ -36,6 +36,8 @@ export type FakeHomePerson = (typeof FAKE_HOME_PEOPLE)[number];
 
 /** The letters the made-up Home box shows, for joining it in the demo. */
 export const FAKE_HOME_LETTERS = 'KXQMTR';
+/** The made-up Home box's own address while its own Link is on. */
+export const FAKE_HOME_OWN_HOST = 'linden.whombat.app';
 
 export interface FakeHomeAppOptions {
   /** Whose app this is. */
@@ -85,6 +87,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     on: false,
     state: 'off' as 'off' | 'connecting' | 'connected' | 'unreachable',
     since: null as string | null,
+    host: null as string | null,
   };
   let haConnection: HomeCallOutput<'homeAssistant'>['connection'] = clone(
     CALL_EXAMPLES.homeAssistant.output.connection,
@@ -293,7 +296,15 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         };
         invites = [...invites, row];
         changed('invites');
-        return { invite: row, link: { box: HOME_BOX.key, code: 'qrstuvwxyzABCDEFGHIJKL' } };
+        // While its own Link has an address, the Home box puts it in the invite: it works from anywhere.
+        return {
+          invite: row,
+          link: {
+            box: HOME_BOX.key,
+            code: 'qrstuvwxyzABCDEFGHIJKL',
+            ...(ownLink.on && ownLink.host ? { host: ownLink.host } : {}),
+          },
+        };
       }
       case 'invites.cancel':
         ownerOnly();
@@ -336,7 +347,9 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       case 'ownLink.set': {
         ownerOnly();
         const on = Boolean(input.on);
-        ownLink = on ? { on, state: 'connected', since: iso(now()) } : { on, state: 'off', since: null };
+        ownLink = on
+          ? { on, state: 'connected', since: iso(now()), host: FAKE_HOME_OWN_HOST }
+          : { on, state: 'off', since: null, host: null };
         return ownLink;
       }
       case 'homeAssistant':

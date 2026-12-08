@@ -9,7 +9,8 @@ from their own phone, browser or Whombat.
   also set it up (what it reads, Compare, Bring in from Home Assistant); only the owner invites, approves joins, changes
   roles and removes people or their ways in. The owner can't leave.
 - Each person's app talks to the Home box over its own sealed connection. A Whombat only carries it and can't read it.
-  At home the phone app goes straight to the Home box; a browser always goes through one of the person's own Whombats.
+  At home the phone app goes straight to the Home box; otherwise the app goes through one of the person's own Whombats,
+  or, once the owner switched on the Home box's own Link, straight to the Home box's own address from anywhere.
 - In the apps the Home box is its own row with a house in the name menu (and in All Whombats), under Your homes, once,
   however many of the person's Whombats reach it. Opening it shows Home (rooms, devices, energy, Compare), People and
   Settings; at the bottom is the person as the Home box knows them, their name and role there, which opens People.
@@ -17,7 +18,8 @@ from their own phone, browser or Whombat.
 - Adding one: the name menu → Add a box → A Whombat Home. One of the person's Whombats on the same home network finds
   the Home box showing six letters; the person types them and their name. The first person to do this becomes the
   owner. Anyone later waits up to ten minutes for the owner's yes and reads a short code to the owner, who sees it in
-  People. An owner's invite link adds a new phone, browser or Whombat for someone already on it.
+  People. An owner's invite link adds a new phone, browser or Whombat for someone already on it. While the Home box's
+  own Link is on, the invite carries its own address and works from anywhere, so a Whombat at the office can be linked.
 - A person's Whombat linked to the Home box can do jobs the owner allows: keep its sealed backups, fetch its updates,
   show its widgets on screens, let you read the home for that person.
 - Removing someone, or one of their ways in, touches nobody else.
@@ -25,6 +27,10 @@ from their own phone, browser or Whombat.
   sets thermostats, from a room's rows, a device's Set it here and Energy (the car charger, the Victron). A change shows
   only once the device confirms it (“Waiting…” until then). Home Assistant still runs beside it, so its automations may
   change something back; the row then says who set what and that something else changed it.
+- Its own Link (the owner's, in the Home box's Settings under Control): on, the Home box connects to Whombat's relay
+  itself and gets its own address, so the person's phones and browsers and their Whombats elsewhere reach it without a
+  Whombat at home. It costs €2.50 a month, paid by the owner. Until it has its address, the Home box's screen shows
+  where to add it to the owner's Whombat account.
 - The owner can pause all control at once: the Control switch, first in the Home box's Settings. While it is off,
   every Home page starts with “Control is paused”, says who paused it, and every control is greyed.
 
@@ -41,8 +47,11 @@ from their own phone, browser or Whombat.
 
 ## When something seems wrong
 
-- “Can't reach the Home box” → none of the person's Whombats has its link up now, or the Home box is off. The page
-  keeps the last values and tries again by itself; Try again tries at once.
+- “Can't reach the Home box” → none of the person's Whombats has its link up now, its own Link is off (or has no
+  address yet), or the Home box is off. The page keeps the last values and tries again by itself; Try again tries at
+  once.
+- “The invite says none of my Whombats sees the Home box” → the invite has no address: the owner switches on the Home
+  box's own Link and makes a new invite, or the person uses it at home.
 - “It says waiting for the owner's yes” → the owner must approve the join in People within ten minutes; after that,
   join again.
 - “I don't see the Home box in my menu” → the person hasn't joined it from this device or one of their Whombats, or

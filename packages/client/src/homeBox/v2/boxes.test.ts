@@ -78,7 +78,7 @@ describe('homeBoxEntries', () => {
   });
 
   it('tries the home network first on the phone, never in the browser, and the Home box’s own Link last', () => {
-    const own = [{ ...ownPhone, ownLink: true }];
+    const own = [{ ...ownPhone, ownLink: true, host: 'linden.whombat.app' }];
     const phone = homeBoxEntries({ whombats: mara, own, app: 'phone' });
     expect(phone[0]?.reach.map((r) => r.route)).toEqual(['home_network', 'whombat', 'own_link']);
     const web = homeBoxEntries({
@@ -87,6 +87,13 @@ describe('homeBoxEntries', () => {
       app: 'web',
     });
     expect(web[0]?.reach.map((r) => r.route)).toEqual(['whombat', 'own_link']);
+    // Switched on but with no address yet, the own Link has nowhere to open: it isn't tried.
+    const noAddress = homeBoxEntries({
+      whombats: [],
+      own: [{ ...ownPhone, address: null, ownLink: true }],
+      app: 'web',
+    });
+    expect(noAddress[0]?.reach).toEqual([]);
   });
 
   it('shows a join waiting for the owner’s yes, with nothing to try', () => {
@@ -142,5 +149,20 @@ describe('OwnHomeBoxes', () => {
   it('keeps each Home box once', () => {
     expect(OwnHomeBoxes.safeParse({ v: 1, boxes: [ownPhone] }).success).toBe(true);
     expect(OwnHomeBoxes.safeParse({ v: 1, boxes: [ownPhone, ownPhone] }).success).toBe(false);
+  });
+
+  it('carries optional host and device into own_link reach', () => {
+    const withLink: OwnHomeBox = {
+      ...ownPhone,
+      address: null,
+      ownLink: true,
+      host: 'linden.whombat.app',
+      device: 'wb-home-0001-0002',
+    };
+    expect(OwnHomeBoxes.safeParse({ v: 1, boxes: [withLink] }).success).toBe(true);
+    const [entry] = homeBoxEntries({ whombats: [], own: [withLink], app: 'web' });
+    expect(entry?.reach).toEqual([
+      { route: 'own_link', host: 'linden.whombat.app', device: 'wb-home-0001-0002' },
+    ]);
   });
 });

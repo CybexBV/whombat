@@ -823,6 +823,12 @@ button.rowAction:focus-visible {
   background: var(--sel);
 }
 
+/* A row with a switch at its end, as the Control row without its tint (a Home box's own Link). */
+.switchRow {
+  grid-template-columns: 180px minmax(0, 1fr) auto;
+  align-items: center;
+}
+
 .controlPaused {
   background: color-mix(in srgb, var(--warn) 9%, transparent);
 }
@@ -839,6 +845,15 @@ button.rowAction:focus-visible {
   }
 
   .controlRow > .rowLabel {
+    grid-column: 1 / -1;
+  }
+
+  .switchRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 12px;
+  }
+
+  .switchRow > .rowLabel {
     grid-column: 1 / -1;
   }
 }

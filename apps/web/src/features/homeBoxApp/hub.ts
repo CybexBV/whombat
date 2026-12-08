@@ -1,8 +1,9 @@
 /**
  * The person's Home boxes in the web app (docs/decisions/home.md): those their Whombats link and those this browser
- * joined, each once, and this browser's own sealed session with each. The browser reaches a Home box only through one
- * of the person's Whombats (it never tries the home network), and only the person's own Whombats: nobody else's are
- * ever asked. One object per app, so the name's menu, the Home box's pages and Add a box read the same list.
+ * joined, each once, and this browser's own sealed session with each. The browser reaches a Home box through one of the
+ * person's Whombats, or straight at the Home box's own address once its own Link has one (it never tries the home
+ * network), and only the person's own Whombats: nobody else's are ever asked. One object per app, so the name's menu,
+ * the Home box's pages and Add a box read the same list.
  */
 
 import {
@@ -23,6 +24,7 @@ import {
   type HomeInvite,
   homeRouteOpener,
   type InviteThroughOutcome,
+  inviteDirectly,
   inviteThroughWhombat,
   type JoinThroughOutcome,
   joinCodeOf,
@@ -31,10 +33,14 @@ import {
   memoryOwnHomeBoxStore,
   type OwnHomeBox,
   type OwnHomeBoxStore,
+  type OwnLinkRead,
+  ownHomeBoxWithLink,
+  ownLinkHostOf,
   type PairLetters,
   type PeerIdString,
 } from '@whombat/client/home-box-app';
 import type { ApplianceSession } from '@whombat/client/session';
+import type { WebSocketLike } from '@whombat/secure-channel';
 
 /** One Whombat of the person's, as Add a box and the Home box's pages need it. */
 export interface HomeBoxWhombat {
@@ -73,6 +79,13 @@ export interface HomeInviteInput {
   invite: HomeInvite;
 }
 
+/** An invite used straight at the Home box's own address (`invite.host`), from anywhere. */
+export interface HomeInviteDirectInput {
+  invite: HomeInvite;
+  /** The Whombat of the person's to name as their new link (only one they own is named); null for this browser alone. */
+  device: string | null;
+}
+
 export interface HomeBoxHub {
   subscribe(listener: () => void): () => void;
   /** The person's Home boxes, each once (stable between changes). */
@@ -90,6 +103,10 @@ export interface HomeBoxHub {
   join(input: HomeJoinInput): Promise<JoinThroughOutcome>;
   /** Use an owner's invite, through a Whombat that sees the Home box. */
   invite(input: HomeInviteInput): Promise<InviteThroughOutcome>;
+  /** Use an owner's invite straight at the Home box's own address, naming a Whombat elsewhere as the new link. */
+  inviteDirect(input: HomeInviteDirectInput): Promise<InviteThroughOutcome>;
+  /** The owner read or switched the Home box's own Link: this browser keeps whether it's on and its address. */
+  heardOwnLink(box: string, link: Pick<OwnLinkRead, 'on' | 'host'>): void;
   /** What the person reads out to the owner while their join waits. */
   joinCode(): Promise<string>;
   /** This browser joined a Home box (or stops listing it). */
@@ -121,6 +138,8 @@ export interface HomeBoxHubOptions {
   appVersion: string;
   /** What the browser calls itself to the others (“Firefox on a Mac”). */
   deviceName: () => string;
+  /** Opens a WebSocket to a Home box's own address (`wss://<host>/<channel>`); the browser's own unless a test's. */
+  ownAddressSocket?: (url: string) => WebSocketLike;
   now?: () => Date;
 }
 
@@ -218,7 +237,12 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
       const made = createHomeConnection({
         box: box as PeerIdString,
         reach: () => read().entries.find((e) => e.box === box)?.reach ?? [],
-        openRoute: homeRouteOpener({ whombat: sessionOf, lang: options.lang }),
+        // A Link Whombat's page opens it at its own address only, and so does a Home box's: no relay ticket here.
+        openRoute: homeRouteOpener({
+          whombat: sessionOf,
+          lang: options.lang,
+          ...(options.ownAddressSocket && { ownLink: { ownAddressSocket: options.ownAddressSocket } }),
+        }),
         identity: () => options.identity.get(),
         appKind: 'browser',
         appVersion: options.appVersion,
@@ -268,6 +292,35 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
         joiner: { kind: 'browser', device: options.deviceName() },
         ...(options.lang && { lang: options.lang }),
       });
+    },
+    async inviteDirect(input) {
+      const host = ownLinkHostOf(input.invite.host);
+      if (!host) return { ok: false, error: { code: 'unreachable', since: new Date().toISOString() } };
+      const whombat = input.device ? read().whombats.find((w) => w.device === input.device) : undefined;
+      const session = input.device ? sessionOf(input.device) : null;
+      return inviteDirectly({
+        transport: {
+          ownLink: { host },
+          ...(options.ownAddressSocket && { ownAddressSocket: options.ownAddressSocket }),
+        },
+        // A Whombat elsewhere (the office) becomes the person's link over the Home box's own Link, when they own it.
+        whombat: whombat && session ? { session, link: joinLinkOf(whombat) } : null,
+        invite: input.invite,
+        identity: await options.identity.get(),
+        joiner: { kind: 'browser', device: options.deviceName() },
+        ...(options.lang && { lang: options.lang }),
+      });
+    },
+    heardOwnLink(box, link) {
+      const entry = read().entries.find((e) => e.box === box);
+      if (!entry) return;
+      const next = ownHomeBoxWithLink(
+        own.list().find((b) => b.box === box),
+        entry,
+        link,
+        options.now?.() ?? new Date(),
+      );
+      if (next) own.put(next);
     },
     async joinCode() {
       return joinCodeOf(await options.identity.get());

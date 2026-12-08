@@ -216,8 +216,11 @@ export interface HomeBoxLinkOptions {
   readonly pongTimeoutMs?: number;
   readonly reconnectBaseMs?: number;
   readonly reconnectMaxMs?: number;
-  /** Optional hook to open a byte stream to a Home box via its own Link (relay). */
-  readonly connectOwnLink?: (box: PeerIdString) => Promise<ByteStream>;
+  /** Optional hook to open a byte stream to a Home box via its own Link (own-address door or relay). */
+  readonly connectOwnLink?: (
+    box: PeerIdString,
+    reach: Extract<HomeLinkReach, { route: 'own_link' }>,
+  ) => Promise<ByteStream>;
   /** Optional hook to look up an updated LAN address when reconnects keep failing (key pin still rules). */
   readonly resolveAddress?: () => Promise<{ address: string; port: number } | null>;
   readonly onAddressConfirmed?: (address: string, port: number) => void;
@@ -252,7 +255,10 @@ export class HomeBoxLink {
   private readonly pongTimeoutMs: number;
   private readonly reconnectBaseMs: number;
   private readonly reconnectMaxMs: number;
-  private readonly connectOwnLink?: (box: PeerIdString) => Promise<ByteStream>;
+  private readonly connectOwnLink?: (
+    box: PeerIdString,
+    reach: Extract<HomeLinkReach, { route: 'own_link' }>,
+  ) => Promise<ByteStream>;
   private readonly resolveAddress?: () => Promise<{ address: string; port: number } | null>;
   private readonly onAddressConfirmed?: (address: string, port: number) => void;
   private readonly onWelcome?: (info: LinkWelcomeInfo) => void;
@@ -641,7 +647,7 @@ export class HomeBoxLink {
       if (!this.connectOwnLink) {
         throw new Error('Own Link connector is not configured');
       }
-      const stream = await this.connectOwnLink(this.box);
+      const stream = await this.connectOwnLink(this.box, this.reach);
       await stream.write(encoder.encode(homeRelayPreface('link')));
       return { stream };
     }

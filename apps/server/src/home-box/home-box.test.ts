@@ -965,6 +965,7 @@ describe('Home API 2 store, mDNS, and service', () => {
     expect(svc.activeTunnelCount()).toBe(0);
 
     // 7. Per-link limit (16 across 4 sessions): 17th open hears `tunnel: too_many`.
+    await svc.close();
     const svc2 = new HomeBoxService(services, {
       whombatIdentity: whombatId,
       linksDir: homeLinksDir(home),

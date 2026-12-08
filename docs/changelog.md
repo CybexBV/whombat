@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 8 December 2026
 
+- The owner of a Whombat Home can switch on its own Link in the Home box’s Settings: your phones, browsers and
+  Whombats elsewhere then reach the house without a Whombat at home.
+- An invite to a Whombat Home works from anywhere while its own Link is on, so you can link your Whombat at the office.
 - Software projects show a live card at the bottom of their thread: which step is at work, what the builder or
   reviewer is doing right now and a link to its T3 Code job.
 - Software projects no longer sit for hours on a GitHub check that never starts, re-run checks GitHub cancelled

@@ -337,7 +337,7 @@ decision gets a row in the section it belongs to.
 | HOM-64…HOM-66 | The person's app joins and names its Whombat as a link; each channel has its own port; 1.x pairings are claimed again. (`home.md`) |
 | HOM-67 | The Home box reads Home Assistant itself with a token an admin gives it, for Bring in (its connection or a zip from the app) and Compare. (`home.md`) |
 | HOM-68…HOM-72 | Whombat speaks Home 2 from session minor 120: a file per link under its own key, tunnels tied to their session, one `homebox` entry per Home box. (`home.md`) |
-| HOM-73…HOM-79 | The apps open a Home box at its own address over the person’s sealed session, with People, Add a box and the Whombat’s linked Home boxes. (`home.md`) |
+| HOM-73…HOM-78 | The apps open a Home box at its own address over the person’s sealed session, with People, Add a box and the Whombat’s linked Home boxes. (`home.md`) |
 | HOM-80…HOM-86 | The Home box’s screens follow `design-handoff/home-box`, a home’s row reads alike on web and phone (an organization’s menu too), and the fake world has a real Home box. (`home.md`) |
 | HOM-87 | Home's controls follow `docs/design-handoff/home-controls/`: a name opens its device, a control waits for the device, and the pause shows on every Home page. (`home.md`) |
 | HOM-88 | A blind's Stop sends its writable `move` value `stop`, shown only when the Home box puts `move` on the blind's row. (`home.md`) |
@@ -345,6 +345,9 @@ decision gets a row in the section it belongs to.
 | HOM-90 | A screen's Home widgets switch, dim, move blinds and set heating as Home does; summary rows don't, and a door shows “Unlock to open” until unlocked. (`home.md`) |
 | HOM-91 | Whombat and the Home box share the relay client, door, own-address certificate checks and passkey checks in `@whombat/box-link`, with no backup-key derivation path. (`home.md`) |
 | HOM-92 | Control learns a box's kind (`whombat` or `homebox`) from `link.begin`, beside the signed registration, and shows it only in the account's box list and link page. (`home.md`) |
+| HOM-93 | Apps and remote Whombats reach a Home box directly via its own address or Whombat's relay with the `whombat-home/2` preface, verified by the three-box harness scenario. (`home.md`) |
+| HOM-94 | The owner switches a Home box's own Link in its Settings; the apps keep its own address and open the person's session straight there when no Whombat carries it. (`home.md`) |
+| HOM-95 | An invite link carries the Home box's own address, so an app or a Whombat elsewhere uses it from anywhere, straight at that address. (`home.md`) |
 
 ## Conversations and behaviour
 

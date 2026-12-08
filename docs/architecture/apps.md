@@ -238,7 +238,7 @@ and a connection's own pages live at `/connections?connection=…`. Search's dev
 settling on a merge show only where GitHub or website feedback is connected
 ([settings-groups.md](../decisions/settings-groups.md)).
 
-A shared Home box (Home API 2, [home.md](../decisions/home.md) HOM-73…HOM-79, HOM-89) is a box of its own in the apps
+A shared Home box (Home API 2, [home.md](../decisions/home.md) HOM-73…HOM-78, HOM-89, HOM-94, HOM-95) is a box of its own in the apps
 (`@whombat/client` `homeBoxApp/`, kind `homebox`). The person's Home boxes come from the `boxes` of each Whombat of
 theirs in the pool (`WhombatPoolSnapshot.homeBoxes`) and the device's own list, merged once per key
 (`homeBox/v2/boxes.ts`); the name menu (an organization's too) and All Whombats list them after the Whombats under
@@ -246,7 +246,13 @@ their own label, Your homes, each a house on Home's wood tone (`homeBoxApp/menu.
 Home box is open, the Whombat that carries it says its own state, not “This Whombat”. Each device has its own key for Home, apart from
 its Whombat keys (web `features/homeBoxApp/stores.ts`: WebCrypto in IndexedDB, its own list in the page's storage), and
 opens its own sealed session with each Home box (`homeBoxApp/connection.ts`): over the home network on the phone, else
-through a Whombat whose link is up (`homeBoxApp/routes.ts`), opened again when it drops. On the web the Home boxes
+through a Whombat whose link is up, or directly through the Home box's own Link via its own-address door or Whombat's
+relay (`homeBoxApp/routes.ts`, HOM-93), opened again when it drops. The apps open the own Link at the Home box's own
+address only: its owner switches the Link in the Home box's Settings (“Its own Link”: web `HomeBoxSettingsPage.tsx`,
+phone `homeBoxApp/OwnLinkPart.tsx`, its words from `homeBoxApp/ownLink.ts`), the Home box says the address once it has
+one (`ownLink`'s `host`), and the device keeps both in its own list (`ownHomeBoxWithLink`), which is where an
+`own_link` reach comes from; one with no address isn't tried (HOM-94). On the web a Home box only its own Link reaches
+opens its pages in the Whombat open now, or the person's first (`homeBoxFrame`). On the web the Home boxes
 service is `AppServices.homeBoxes` (`features/homeBoxApp/hub.ts`: over the pool on app.whombat.com, over the one
 Whombat on a page that holds one, `webHub.ts`). A Home box's pages are at `/homebox/<key>` beside the Whombat's
 (`features/homeBoxApp/routes.tsx`, `HomeBoxShell.tsx`: the name menu, Home, People, Settings, and at the foot the
@@ -261,7 +267,10 @@ reads as “You set …” is the person's on that Home box (web `HomeBoxSetting
 with `settings/HomeControlPart.tsx`). People
 (`HomePeoplePage.tsx`, its lines from `homeBoxApp/people.ts`) and Add a box (`AddBoxDialog.tsx`, joining by the
 letters or an invite through one of the person's Whombats, `homeBoxApp/join.ts`, and ending on Joined with Open) use
-Home API 2's calls; on a Whombat at minor 120, Settings → Whombat Home
+Home API 2's calls. An invite link carries the Home box's own address when it has one (`#<box>.<code>.<host>`, the
+owner's app adding the address it keeps when the Home box didn't, `inviteWithHost`), and Add a box uses it straight at
+that address when none of the person's Whombats sees the Home box at home, naming the chosen Whombat as the new link
+over the own Link (`inviteDirectly`, the hub's `inviteDirect`; the phone's `joinDeps.ts`, HOM-95); on a Whombat at minor 120, Settings → Whombat Home
 lists the Home boxes it links (`WhombatHomeLinks.tsx`). Fixture mode adds the made-up Home box Linden Lane with its
 three people when asked (`homeBoxes`, `VITE_FIXTURE_HOMEBOXES`; `app/homeBoxAppFixtures.ts`,
 `homeBoxApp/fake.ts`). The managed fake world's Home box keeps its record, scenarios and reads in

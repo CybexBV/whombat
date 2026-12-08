@@ -232,17 +232,6 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       copied: 'Copied',
       done: 'Done',
       cancelInvite: 'Cancel invite',
-      ownLink: 'Reach it without a Whombat',
-      ownLinkLine:
-        'The Home box connects to Whombat’s relay itself, so your phones and Whombats elsewhere reach it. It costs €2.50 a month.',
-      ownLinkOn: 'On',
-      ownLinkOff: 'Off',
-      ownLinkStates: {
-        off: 'Off',
-        connecting: 'Connecting…',
-        connected: 'Connected',
-        unreachable: 'Can’t reach the relay',
-      },
       loadError: 'Couldn’t read who’s on this home. Try again.',
       retry: 'Try again',
     },
@@ -252,6 +241,22 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       aboutLine: 'Whombat Home {version} · its key {key}',
       aboutNoVersion: 'Whombat Home · its key {key}',
       you: 'You’re {role} here.',
+      ownLink: 'Its own Link',
+      ownLinkOn: 'On.',
+      ownLinkOff: 'Off.',
+      ownLinkOnLine:
+        'The Home box connects to Whombat’s relay itself, so your phones and Whombats elsewhere reach it. It costs €2.50 a month.',
+      ownLinkOffLine:
+        'You reach it at home and through your Whombats. Switched on, the Home box connects to Whombat’s relay itself, for €2.50 a month.',
+      ownLinkStates: {
+        off: 'Off',
+        connecting: 'Connecting…',
+        connected: 'Connected',
+        unreachable: 'Can’t reach the relay',
+      },
+      ownLinkAt: '{state} · {host}',
+      ownLinkFinish: 'Finish on the Home box’s screen: it shows where to add it to your Whombat account.',
+      ownLinkFailed: 'Couldn’t switch its own Link. Try again.',
     },
     whombat: {
       title: 'Whombat Home',
@@ -503,17 +508,6 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       copied: 'Gekopieerd',
       done: 'Klaar',
       cancelInvite: 'Uitnodiging intrekken',
-      ownLink: 'Bereikbaar zonder Whombat',
-      ownLinkLine:
-        'De Home-box maakt zelf verbinding met de relay van Whombat, zodat je telefoons en Whombats ergens anders hem bereiken. Dit kost €2,50 per maand.',
-      ownLinkOn: 'Aan',
-      ownLinkOff: 'Uit',
-      ownLinkStates: {
-        off: 'Uit',
-        connecting: 'Verbinden…',
-        connected: 'Verbonden',
-        unreachable: 'Relay niet bereikbaar',
-      },
       loadError: 'Kon niet lezen wie er in dit huis zit. Probeer het opnieuw.',
       retry: 'Opnieuw proberen',
     },
@@ -523,6 +517,23 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       aboutLine: 'Whombat Home {version} · zijn sleutel {key}',
       aboutNoVersion: 'Whombat Home · zijn sleutel {key}',
       you: 'Je bent hier {role}.',
+      ownLink: 'Eigen Link',
+      ownLinkOn: 'Aan.',
+      ownLinkOff: 'Uit.',
+      ownLinkOnLine:
+        'De Home-box maakt zelf verbinding met de relay van Whombat, zodat je telefoons en Whombats ergens anders hem bereiken. Dit kost €2,50 per maand.',
+      ownLinkOffLine:
+        'Je bereikt hem thuis en via je Whombats. Zet je dit aan, dan maakt de Home-box zelf verbinding met de relay van Whombat, voor €2,50 per maand.',
+      ownLinkStates: {
+        off: 'Uit',
+        connecting: 'Verbinden…',
+        connected: 'Verbonden',
+        unreachable: 'Relay niet bereikbaar',
+      },
+      ownLinkAt: '{state} · {host}',
+      ownLinkFinish:
+        'Maak het af op het scherm van de Home-box: daar staat waar je hem aan je Whombat-account toevoegt.',
+      ownLinkFailed: 'Kon zijn eigen Link niet omzetten. Probeer het opnieuw.',
     },
     whombat: {
       title: 'Whombat Home',
