@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 8 December 2026
 
+- An automation that checks something often can be quiet: its runs show in your Chat only when the assistant has
+  something to tell you, and every run is still on the automation's page.
 - A project's interview questions stay in the project's thread, so answering them always reaches the project.
 - In a Chat thread, Dusty now sees what it changed in your other threads in the last 12 hours, and says when it can’t
   tell who changed something instead of blaming someone else.
