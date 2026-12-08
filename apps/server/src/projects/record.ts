@@ -403,7 +403,7 @@ export function phaseOf(
     return 'capped';
   const waits = stageWaits(m);
   if (waits === 'review') return reviewStarted(m) ? 'review' : 'reviewStart';
-  if (waits === 'checks') return 'checks';
+  if (waits === 'checks' || checksReadAgain(m)) return 'checks';
   const stage = m.stage ?? m.stages[0];
   return stage && stageTriesOf(m, stage) > 0 ? 'fixing' : 'building';
 }
@@ -424,7 +424,21 @@ export function checkNumber(text: string | null | undefined): number | null {
 export const provisionalPass = (m: Pick<ProjectMilestone, 'handoffs'>, s: ProjectStage, commit: string) =>
   m.handoffs[stageKey(s, 'Checked')] === commit && m.handoffs[stageKey(s, 'Provisional')] === commit;
 
-/** A check Whombat asked GitHub to run once more on a stage's commit: the run that stopped, and when it asked. */
+/**
+ * Whether the stage at work passed its review and its checks only on the half hour: it moves on once they are read
+ * again, so while that read waits on a check that started since, it still waits on its checks, for the plan card and
+ * for the six-hour stall alike. Pure.
+ */
+export function checksReadAgain(m: Pick<ProjectMilestone, 'stage' | 'handoffs'>): boolean {
+  const s = m.stage;
+  const commit = s ? handoff(m, stageKey(s, 'Commit')) : null;
+  return !!s && !!commit && stageWaits(m) === 'passed' && provisionalPass(m, s, commit);
+}
+
+/**
+ * A check Whombat asked GitHub to run once more on a stage's commit: the run that stopped, when it asked, and whether
+ * GitHub refused.
+ */
 export interface CheckRerun {
   id: number;
   at: string;

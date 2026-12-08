@@ -881,6 +881,35 @@ describe('the checks', () => {
       await fake().createPullRequest({ repo: REPO, head: branch, base: 'main', title: 'A', body: 'Draft' });
       await hand(projectId, 'backend', b1);
       await reviewed(projectId, b1);
+  it('starts the checks over when a half-hour pass waits six hours on a check that started since', async () => {
+    fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['ci/required'] });
+    try {
+      const { projectId } = await aProject({ stages: ['backend'] });
+      await projectsPass(t.services);
+      const b1 = await push();
+      await hand(projectId, 'backend', b1);
+      await fake().simulateCheckRun({ repo: REPO, sha: b1, name: 'unit', conclusion: 'success' });
+      await handedAgo(projectId, 31);
+      await projectsPass(t.services);
+      await fake().simulateCheckRun({ repo: REPO, sha: b1, name: 'e2e', status: 'in_progress' });
+      t3.finish(await thread(projectId, 'review'), 'Fine.\n[whombat: review passed]');
+      await projectsPass(t.services);
+      let { m } = await milestone(projectId);
+      expect(m.handoffs).toMatchObject({ backendReviewed: b1, backendProvisional: b1 });
+      // Six hours on, the check that started since still runs: the builder hears of it, its review stays.
+      await handedAgo(projectId, 6 * 60 + 1);
+      await projectsPass(t.services);
+      ({ m } = await milestone(projectId));
+      expect(m).toMatchObject({
+        state: 'running',
+        fails: { backend: 1 },
+        handoffs: { fixWhy: 'ci', backendReviewed: b1 },
+      });
+    } finally {
+      fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: [] });
+    }
+  });
+
       await handedAgo(projectId, 31);
       const failedRead = vi
         .spyOn(fake(), 'openPullRequests')

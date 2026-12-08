@@ -234,6 +234,21 @@ describe('a project’s progress', () => {
     );
   });
 
+  it('shows a step whose half-hour pass is read again as waiting on its checks, not as building', () => {
+    const c = 'abc1234';
+    const passed = { backendCommit: c, backendReviewed: c, backendChecked: c };
+    const again = ms('a', {
+      state: 'running',
+      stage: 'backend',
+      handoffs: { ...passed, backendProvisional: c },
+    });
+    expect(phaseOf(again)).toBe('checks');
+    const [shown] = stepsFromRecord({ state: 'running', milestones: [again], ask: null }, [step('a')]);
+    expect(shown?.stateLabel).toBe('Backend · Checks running');
+    // A pass that stands is the moment before it moves on.
+    expect(phaseOf(ms('b', { state: 'running', stage: 'backend', handoffs: passed }))).toBe('building');
+  });
+
   it('shows a step at work that waits its turn on its repository', () => {
     const waiting = ms('a', {
       state: 'running',
