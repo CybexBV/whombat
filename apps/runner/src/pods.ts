@@ -312,6 +312,10 @@ class Pod {
   exited: Promise<void> | null = null;
   socket = '';
   ready: Promise<void> | null = null;
+  /** The start itself, settled (never rejects): a stop runs the closers only after it, so none is pushed too late. */
+  booted: Promise<void> | null = null;
+  /** Aborted by a stop: a start still running gives up at its next step. */
+  readonly halt = new AbortController();
   stopped: Promise<void> | null = null;
   idleTimer: NodeJS.Timeout | null = null;
   readonly closers: (() => Promise<void>)[] = [];
@@ -537,6 +541,8 @@ export class PodManager {
         await untilAborted(ready, signal);
       } catch (err) {
         target.turns.delete(live);
+        // The grants it opened above go with it.
+        target.session?.setEgress(target.egress(this.#now()));
         this.#changed();
         // Left without a turn by a Stop: once it runs it stops after the idle time, like a pod whose turns ended.
         if (signal?.aborted)
@@ -550,8 +556,10 @@ export class PodManager {
         throw err;
       }
       if (target.state !== 'running') {
-        // It died before this turn could use it: the next one starts.
+        // It died before this turn could use it: the next one starts. Its grants go, and whoever waited looks again.
         target.turns.delete(live);
+        target.session?.setEgress(target.egress(this.#now()));
+        this.#changed();
         continue;
       }
       target.session?.setEgress(target.egress(this.#now()));
@@ -806,7 +814,12 @@ export class PodManager {
     const pod = new Pod(shape);
     this.#pod = pod;
     activePodManagers.add(this);
-    pod.ready = this.#boot(pod, options).then(
+    const boot = this.#boot(pod, options);
+    pod.booted = boot.then(
+      () => {},
+      () => {},
+    );
+    pod.ready = boot.then(
       () => {
         if (pod.state !== 'starting') return;
         pod.state = 'running';
@@ -815,6 +828,9 @@ export class PodManager {
         this.#changed();
       },
       async (err: unknown) => {
+        // Stopped from outside while it started (a step, the runner's close): it gave up on purpose, and the turns
+        // that waited for it see it gone and start the next pod, as after any stop.
+        if (pod.halt.signal.aborted) return this.#stop(pod);
         this.#deps.log(
           'error',
           `pod ${pod.name}: couldn’t start (${String(err)}) ${pod.tail.slice(-3).join(' ')}`,
@@ -832,28 +848,39 @@ export class PodManager {
     const { shape } = pod;
     const started = this.#now();
     const remove: string[] = [];
+    // A stop can come while the pod starts (a Stop, a Hermes-home step, `pod-init` dying): after each step the start
+    // gives up, and the stop, which waits for the start to end, runs every closer pushed so far.
+    const going = () => {
+      if (pod.state !== 'starting') throw new Error('the pod stopped while it started');
+    };
     pod.closers.push(async () => {
       for (const d of remove) await rm(d, { recursive: true, force: true }).catch(() => {});
     });
     await mkdir(deps.stateDir, { recursive: true, mode: 0o700 });
     await chmod(deps.stateDir, 0o700).catch(() => {});
+    going();
     const base = join(realpathSync(deps.stateDir), pod.name);
     await rm(base, { recursive: true, force: true });
     remove.push(base);
     const run = join(base, 'run');
     await mkdir(run, { recursive: true, mode: 0o700 });
     const ctl = await socketDir(join(base, 'ctl'), remove);
+    going();
     // Hermes's rule (one process per profile): the pod holds the profile for its life (HN-W10).
     const lock = await lockHermesProfile(deps.hermesRoot, shape.profile, {
       holder: pod.name,
       waitMs: deps.lockWaitMs ?? 10 * 60_000,
+      signal: pod.halt.signal,
     });
     pod.closers.push(() => lock.release());
+    going();
     // No Hermes runs on the profile now: a review marker left here is a killed one's (HN-08).
     await rm(join(shape.profile, HERMES_REVIEW_DIR), { recursive: true, force: true });
+    going();
     const node = deps.sandboxes.node;
     // The agent's commands and the person's browser (one-person.md OP-07, OP-S113).
     const commands = await this.#commands(pod, base, ctl);
+    going();
     // The routers: Hermes sessions and Digger per-attempt references both route through here.
     const logins = await PodLogins.open(join(ctl, 'logins.sock'), deps.log, (session) => {
       const turn = pod.turnForRoute(session);
@@ -871,6 +898,7 @@ export class PodManager {
       };
     });
     pod.closers.push(() => logins.close());
+    going();
     const forwarder = await GatewayForwarder.open(
       {
         serverUrl: deps.serverUrl,
@@ -881,6 +909,7 @@ export class PodManager {
       pod.name,
     );
     pod.closers.push(() => forwarder.close());
+    going();
     const place = commands.place;
     const digger = deps.digger?.() ?? null;
     const task: SandboxTask = {
@@ -912,9 +941,11 @@ export class PodManager {
       ...(deps.limits ? { limits: deps.limits } : {}),
     };
     pod.credentialStamp = await credentialStamp(shape.credential);
+    going();
     const session = await deps.sandboxes.open(task);
     pod.session = session;
     pod.closers.push(() => session.close());
+    going();
     pod.socket = join(run, 'pod.sock');
     const hermes = deps.hermes();
     const config = {
@@ -968,35 +999,43 @@ export class PodManager {
       }
     });
     init.on('exit', (code, sig) => {
-      if (pod.state === 'stopping' || pod.state === 'stopped') return;
+      // While the pod starts, the wait for its readiness below reports the exit and the start's failure stops it.
+      if (pod.state !== 'running') return;
       deps.log('warn', `pod ${pod.name}: pod-init exited (${code ?? sig}) ${pod.tail.slice(-3).join(' ')}`);
       // Its turns' viewers are gone with it (their connections closed); the next turn starts a new pod.
       void this.#stop(pod);
     });
     await new Promise<void>((resolve, reject) => {
       let buf = '';
+      const halt = pod.halt.signal;
+      const settle = (err: Error | null) => {
+        clearTimeout(timer);
+        init.stdout.off('data', onData);
+        init.off('exit', onExit);
+        halt.removeEventListener('abort', onHalt);
+        init.stdout.resume();
+        if (err) reject(err);
+        else resolve();
+      };
       const timer = setTimeout(
-        () => reject(new Error('the pod didn’t start in time')),
+        () => settle(new Error('the pod didn’t start in time')),
         deps.startMs ?? 60_000,
       );
       timer.unref?.();
       const onData = (d: Buffer) => {
         buf += d.toString();
         if (!buf.includes('\n')) return;
-        clearTimeout(timer);
-        init.stdout.off('data', onData);
-        init.off('exit', onExit);
-        init.stdout.resume();
-        if (buf.startsWith('{"ready":true}')) resolve();
-        else reject(new Error(`the pod said ${buf.slice(0, 200)}`));
+        settle(buf.startsWith('{"ready":true}') ? null : new Error(`the pod said ${buf.slice(0, 200)}`));
       };
-      const onExit = (code: number | null) => {
-        clearTimeout(timer);
-        reject(new Error(`pod-init exited (${code})`));
-      };
+      const onExit = (code: number | null) => settle(new Error(`pod-init exited (${code})`));
+      // A stop while `pod-init` comes up ends the wait at once: the stop then ends it and its sandbox.
+      const onHalt = () => settle(new Error('the pod stopped while it started'));
       init.stdout.on('data', onData);
       init.once('exit', onExit);
+      if (halt.aborted) onHalt();
+      else halt.addEventListener('abort', onHalt, { once: true });
     });
+    going();
     deps.log('info', `pod ${pod.name}: started in ${this.#now() - started} ms`);
   }
 
@@ -1067,8 +1106,11 @@ export class PodManager {
       if (binding.turn.routes.commands) pod.commands?.unbind(binding.ref, binding.turn.routes.commands);
     }
     pod.attemptBindings.clear();
+    pod.halt.abort();
     this.#changed();
     pod.stopped = (async () => {
+      // A start still running gives up at its next step; only once it ended has it pushed every closer it will.
+      await pod.booted;
       // A review of an ended turn runs on in the gateway (HN-W13): it gets its time before the pod goes.
       if (wasRunning) await this.#reviewsEnd(pod);
       // The kept sites with a page open are renewed while their Chromium still runs (kept-sites.md).

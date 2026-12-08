@@ -30,7 +30,11 @@ const REPEAT_MS = 30_000;
 export const OPENING_LEASE_MS = 3 * REPEAT_MS;
 
 interface TurnOpenings {
-  open: Map<string, Opening & { until: number | null }>;
+  /**
+   * By `address:port`. `until`: null while the turn lasts; else when it closes (infinite while a command that opened it
+   * runs). `running`: the commands holding a “once” opening now; it starts closing only when the last of them ended.
+   */
+  open: Map<string, Opening & { until: number | null; running: number }>;
 }
 
 export class AgentNet {
@@ -72,8 +76,16 @@ export class AgentNet {
     this.#homeNetworks = [...new Set(settings.homeNetworks)];
     this.#lan = settings.lan;
     this.#closeAll(settings.production);
-    if (!this.#turns.has(id)) this.#turns.set(id, { open: new Map() });
+    this.register(id);
     await this.push();
+  }
+
+  /**
+   * A turn that may open addresses (`turn` registers one too). Only a registered turn's openings are taken: one asked
+   * for after the turn was dropped would otherwise stay open, renewed with every policy, for as long as the runner runs.
+   */
+  register(id: string): void {
+    if (!this.#turns.has(id)) this.#turns.set(id, { open: new Map() });
   }
 
   /**
@@ -111,17 +123,22 @@ export class AgentNet {
     }
   }
 
-  /** Opens production addresses for a turn's command (`until`: when a “once” opening closes; null: with the turn). */
+  /**
+   * Opens production addresses for a turn's command (`until`: when a “once” opening closes, infinite while its command
+   * runs; null: with the turn). A turn not registered, or dropped already, opens nothing.
+   */
   async open(id: string, openings: readonly Opening[], until: number | null = null): Promise<string[]> {
-    const t = this.#turns.get(id) ?? { open: new Map() };
-    this.#turns.set(id, t);
+    const t = this.#turns.get(id);
+    if (!t) return [];
     const keys: string[] = [];
     for (const o of openings) {
       const key = `${o.address}:${o.port ?? '*'}`;
       const had = t.open.get(key);
       // A wider scope already holds it: leave it.
       if (had && had.until === null) continue;
-      t.open.set(key, { ...o, until });
+      // Each command with a “once” opening holds it: two at once to the same server share it until both ended.
+      const running = until === null ? 0 : (had?.running ?? 0) + 1;
+      t.open.set(key, { ...o, until, running });
       keys.push(key);
     }
     if (keys.length) await this.push();
@@ -137,7 +154,11 @@ export class AgentNet {
     if (!t) return;
     for (const k of keys) {
       const o = t.open.get(k);
-      if (o) t.open.set(k, { ...o, until });
+      // Opened for the rest of the turn meanwhile: it stays with the turn.
+      if (!o || o.until === null) continue;
+      const running = Math.max(0, o.running - 1);
+      // Another command holding it still runs: it closes after that one.
+      t.open.set(k, running > 0 ? { ...o, running } : { ...o, until, running });
     }
     await this.#revoke();
     const timer = setTimeout(() => void this.push(), Math.max(0, until - this.#now()) + 10);

@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/coder/websocket"
 	"github.com/hashicorp/yamux"
@@ -61,7 +62,8 @@ func agentJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// cleanText keeps printable characters of an agent-supplied string.
+// cleanText keeps printable characters of an agent-supplied string, at most
+// n bytes of them.
 func cleanText(s string, n int) string {
 	s = strings.Map(func(r rune) rune {
 		if unicode.IsPrint(r) {
@@ -71,6 +73,11 @@ func cleanText(s string, n int) string {
 	}, s)
 	s = strings.TrimSpace(s)
 	if len(s) > n {
+		// n is a byte limit; back up to the start of a character so the cut
+		// never splits one and the result stays valid UTF-8.
+		for n > 0 && !utf8.RuneStart(s[n]) {
+			n--
+		}
 		s = s[:n]
 	}
 	return s
@@ -529,6 +536,8 @@ func (h *Hub) attach(c *AgentConn, hello proto.Hello) {
 	if c.remote != "" && s.meta.Address == "" {
 		s.meta.Address = c.remote
 	}
+	// The host name and address decide which host this server runs on.
+	h.parentsChangedLocked()
 	machineMismatch := s.meta.MachineID != "" && hello.MachineID != "" && s.meta.MachineID != hello.MachineID
 	wasOffline := s.offline
 	s.offline = false

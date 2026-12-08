@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sync"
@@ -71,6 +72,8 @@ type Config struct {
 	WifiAddr        func(iface string) string
 	WifiAddrWait    time.Duration
 	WifiJoinTimeout time.Duration
+	// Log receives warnings for background post-reply actions such as scheduling a reboot; nil uses slog.Default.
+	Log *slog.Logger
 }
 
 // Helper executes operations one at a time.
@@ -875,8 +878,19 @@ func (h *Helper) activateHost(ctx context.Context, st *State, id string) (*proto
 		}
 		return &proto.Result{ReleaseID: id}, nil, nil
 	}
-	post := func() { _ = h.act.ScheduleReboot(context.Background()) }
+	post := func() {
+		if err := h.act.ScheduleReboot(context.Background()); err != nil {
+			h.log().Error("schedule reboot failed", "releaseId", id, "err", err)
+		}
+	}
 	return &proto.Result{ReleaseID: id, RebootPending: true}, nil, post
+}
+
+func (h *Helper) log() *slog.Logger {
+	if h.cfg.Log != nil {
+		return h.cfg.Log
+	}
+	return slog.Default()
 }
 
 func (h *Helper) blessBoot(ctx context.Context, st *State) (*proto.Result, *proto.Error) {

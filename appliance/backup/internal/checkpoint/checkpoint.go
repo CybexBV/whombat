@@ -6,7 +6,7 @@
 //     (bounded by QuiesceTimeoutMs; on timeout nothing is killed, the drain is released and the reason
 //     recorded);
 //  3. inside the quiesce: export a PostgreSQL snapshot (REPEATABLE READ, pg_export_snapshot) and snapshot
-//     the file sources (btrfs/ZFS snapshot, or the quiesced copy fallback);
+//     the file sources (btrfs snapshot, or the quiesced copy fallback);
 //  4. resume — writes were paused only for step 3;
 //  5. outside: pg_dump from the exported snapshot, row counts and schema version in the same snapshot,
 //     inventory of the snapshotted trees (repositories, caches), signed manifest, restic upload from the
@@ -27,6 +27,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -275,6 +276,11 @@ func (r *Runner) run(ctx context.Context, id string, d *state.Destination, opts 
 		q.Note = "no snapshot-capable filesystem: new turns and work stayed paused for the whole file copy; background writes went on"
 	}
 	var pgSnap *pgtool.Snapshot
+	defer func() {
+		if pgSnap != nil {
+			pgSnap.Close()
+		}
+	}()
 	var taken []snap.Taken
 	var ckTime time.Time
 	if opts.UnderDrain != "" {
@@ -307,11 +313,6 @@ func (r *Runner) run(ctx context.Context, id string, d *state.Destination, opts 
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		if pgSnap != nil {
-			pgSnap.Close()
-		}
-	}()
 
 	// --- 5. dump and inventory from the snapshot (writes already resumed)
 	r.stage(id, "dump")
@@ -532,10 +533,19 @@ func (r *Runner) quiesced(ctx context.Context, id, scope, underDrain string, q *
 		t := time.Now()
 		err = inside()
 		q.HeldMs = time.Since(t).Milliseconds()
-		if h2, herr := r.Runtime.Health(context.Background()); herr == nil && !h2.Draining && err == nil {
+		if err != nil {
+			return err
+		}
+		hctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		h2, herr := r.Runtime.Health(hctx)
+		if herr != nil {
+			return fail("quiesce", herr, "can't confirm the caller's drain %s stayed active: %v", underDrain, herr)
+		}
+		if !h2.Draining {
 			return fail("quiesce", nil, "the caller's drain %s ended while the checkpoint was being taken", underDrain)
 		}
-		return err
+		return nil
 	}
 	if r.Runtime == nil {
 		if !c.AllowNoRuntime {
@@ -565,12 +575,16 @@ func (r *Runner) quiesced(ctx context.Context, id, scope, underDrain string, q *
 	}
 	var last *runtimeadmin.DrainStatus
 	var lastErr error
+	lease := time.Duration(c.LeaseMs) * time.Millisecond
+	var leaseUntil time.Time
 	for {
+		reqAt := time.Now()
 		st, err := r.Runtime.Drain(ctx, req)
 		if err == nil {
 			drained = true
 			last = st
 			if st.Safe {
+				leaseUntil = reqAt.Add(lease)
 				break
 			}
 		} else {
@@ -592,12 +606,16 @@ func (r *Runner) quiesced(ctx context.Context, id, scope, underDrain string, q *
 	}
 	q.WaitMs = time.Since(t0).Milliseconds()
 	safeAt := time.Now()
-	// Renew the lease while inside (a slow copy must not lose the barrier; a crash must).
-	stop := make(chan struct{})
+	// Renew the lease while inside (a slow copy must not lose the barrier; a crash must),
+	// and fail the checkpoint if any renewal errors, reports unsafe, or the lease expires.
+	renewCtx, cancelRenew := context.WithCancel(context.Background())
 	renewed := make(chan struct{})
+	var mu sync.Mutex
+	var renewErr error
+	var barrierLost error
 	go func() {
 		defer close(renewed)
-		every := time.Duration(c.LeaseMs/3) * time.Millisecond
+		every := lease / 3
 		if every < 50*time.Millisecond {
 			every = 50 * time.Millisecond
 		}
@@ -605,23 +623,57 @@ func (r *Runner) quiesced(ctx context.Context, id, scope, underDrain string, q *
 		defer tk.Stop()
 		for {
 			select {
-			case <-stop:
+			case <-renewCtx.Done():
 				return
 			case <-tk.C:
-				rctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				if _, err := r.Runtime.Drain(rctx, req); err != nil {
-					r.logf("renew drain %s: %v", id, err)
-				}
+				attemptAt := time.Now()
+				rctx, cancel := context.WithTimeout(renewCtx, 5*time.Second)
+				st, err := r.Runtime.Drain(rctx, req)
 				cancel()
+				if renewCtx.Err() != nil {
+					return
+				}
+				mu.Lock()
+				switch {
+				case err != nil:
+					r.logf("renew drain %s: %v", id, err)
+					if renewErr == nil {
+						renewErr = err
+					}
+				case !st.Safe || !st.Draining:
+					r.logf("renew drain %s: lost safe barrier (draining=%v safe=%v)", id, st.Draining, st.Safe)
+					if barrierLost == nil {
+						barrierLost = fmt.Errorf("the runtime left the safe barrier while the checkpoint was taken (draining=%v safe=%v)", st.Draining, st.Safe)
+					}
+				default:
+					leaseUntil = attemptAt.Add(lease)
+				}
+				mu.Unlock()
 			}
 		}
 	}()
 	err := inside()
-	close(stop)
+	doneAt := time.Now()
+	cancelRenew()
 	<-renewed
 	resume()
 	q.HeldMs = time.Since(safeAt).Milliseconds()
-	return err
+	if err != nil {
+		return err
+	}
+	mu.Lock()
+	bErr, rErr, until := barrierLost, renewErr, leaseUntil
+	mu.Unlock()
+	if bErr != nil {
+		return fail("quiesce", bErr, "%v", bErr)
+	}
+	if rErr != nil {
+		return fail("quiesce", rErr, "drain renewal failed while the checkpoint was taken: %v", rErr)
+	}
+	if doneAt.After(until) {
+		return fail("quiesce", nil, "the backup drain lease expired before the snapshot finished")
+	}
+	return nil
 }
 
 func timeoutReason(timeout time.Duration, st *runtimeadmin.DrainStatus, err error) string {

@@ -25,10 +25,11 @@ import {
   type TurnRunner,
   WarmSessionStore,
 } from './runner';
-import { SkeletonTurnRunner } from './skeleton';
+import { diggerVersion } from './version';
 import { fitTurnEvent } from './wire-bounds';
 
-export const DIGGER_VERSION = '0.0.0';
+/** The runtime's version this engine was built from, reported in `ready.version`. */
+export const DIGGER_VERSION = diggerVersion();
 /** Pilot default per-engine turn concurrency (one turn at a time until raised). */
 export const DEFAULT_MAX_CONCURRENT_TURNS = 1;
 /** Maximum supported concurrent turns per Digger engine (matches Hermes's 4-thread pod cap). */
@@ -37,8 +38,8 @@ export const MAX_CONCURRENT_TURNS = 4;
 export interface DiggerServerOptions {
   /** Unix socket path to listen on. */
   socketPath: string;
-  /** Turn execution seam (default: Phase 0 `SkeletonTurnRunner`). */
-  runner?: TurnRunner;
+  /** What runs the turns: a server without one would answer every turn with a stand-in, so it must be given. */
+  runner: TurnRunner;
   /** Warm in-memory session store (default: new `WarmSessionStore`). */
   sessions?: WarmSessionStore;
   /** Reported in `ready.version` (default `DIGGER_VERSION`). */
@@ -103,7 +104,7 @@ export class DiggerServer {
   constructor(options: DiggerServerOptions) {
     this.socketPath = options.socketPath;
     this.sessions = options.sessions ?? new WarmSessionStore();
-    this.#runner = options.runner ?? new SkeletonTurnRunner();
+    this.#runner = options.runner;
     this.#version = options.version ?? DIGGER_VERSION;
     this.#maxLineBytes = options.maxLineBytes ?? DIGGER_LINE_MAX;
     this.#maxConcurrentTurns = normalizeMaxConcurrentTurns(options.maxConcurrentTurns);
@@ -388,22 +389,30 @@ export class DiggerServer {
   async #execute(turn: ManagedTurn): Promise<void> {
     const dispatchId = turn.start.dispatchId;
     let emittedSessionKey: string | null = null;
+    /** Why the turn was stopped for landing in a session another running turn has: it says nothing more after. */
+    let collided: string | null = null;
     const isTurnSessionForgotten = (): boolean =>
       emittedSessionKey !== null && this.sessions.isForgotten(emittedSessionKey);
     const ctx: TurnContext = {
       sessions: this.sessions,
       signal: turn.controller.signal,
       emit: (event) => {
-        if (turn.state !== 'running' || turn.conn.closed) return;
+        if (turn.state !== 'running' || turn.conn.closed || collided) return;
         if (event.type === 'session') {
           const key = sessionKeyOf(event.sessionId);
           if (key) {
             emittedSessionKey = key;
             if (this.sessions.isForgotten(key)) return;
-            if (!this.#activeSessions.has(key)) {
-              turn.sessionKeys.add(key);
-              this.#activeSessions.add(key);
+            if (this.#activeSessions.has(key) && !turn.sessionKeys.has(key)) {
+              // Two turns must never write one session at once: this one stops before it adds to it.
+              collided = 'another turn is already running in this conversation';
+              this.#log(`turn ${dispatchId}: its session is in use by another turn, stopping it`);
+              turn.controller.abort(new Error(collided));
+              this.#resolvePendingAsks(turn, collided);
+              return;
             }
+            turn.sessionKeys.add(key);
+            this.#activeSessions.add(key);
           }
         } else if (isTurnSessionForgotten()) {
           return;
@@ -415,7 +424,7 @@ export class DiggerServer {
           this.#send(turn.conn, { type: 'turn.event', dispatchId, event: piece });
       },
       steered: (id) => {
-        if (turn.state !== 'running' || turn.conn.closed || isTurnSessionForgotten()) return;
+        if (turn.state !== 'running' || turn.conn.closed || collided || isTurnSessionForgotten()) return;
         this.#send(turn.conn, { type: 'turn.steered', dispatchId, id });
       },
       onSteer: (listener) => {
@@ -428,7 +437,7 @@ export class DiggerServer {
         };
       },
       ask: (request: DiggerAskRequest) => {
-        if (turn.controller.signal.aborted || turn.conn.closed) {
+        if (turn.controller.signal.aborted || turn.conn.closed || collided) {
           return Promise.resolve({ allow: false, reason: 'cancelled' });
         }
         const askId = randomUUID();
@@ -447,9 +456,18 @@ export class DiggerServer {
       },
     };
 
+    const refuseCollided = (reason: string) => {
+      this.#send(turn.conn, {
+        type: 'turn.event',
+        dispatchId,
+        event: { type: 'error', message: reason, retryable: true },
+      });
+      this.#send(turn.conn, { type: 'turn.done', dispatchId, stopReason: 'error', error: reason });
+    };
     try {
       const result = await this.#runner.run(turn.start, ctx);
       if (turn.conn.closed) return;
+      if (collided) return refuseCollided(collided);
       this.#send(turn.conn, {
         type: 'turn.done',
         dispatchId,
@@ -460,6 +478,7 @@ export class DiggerServer {
       const message = err instanceof Error ? err.message : String(err);
       this.#log(`turn ${dispatchId} failed: ${message}`);
       if (turn.conn.closed) return;
+      if (collided) return refuseCollided(collided);
       this.#send(turn.conn, {
         type: 'turn.event',
         dispatchId,

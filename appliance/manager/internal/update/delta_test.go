@@ -206,3 +206,51 @@ func TestIndexCorruptBlobRefused(t *testing.T) {
 		t.Fatal("corrupt runtime imported")
 	}
 }
+
+type countingStaging struct {
+	update.Staging
+	mu       sync.Mutex
+	presents map[string]int
+}
+
+func (c *countingStaging) Present(a trust.Artifact) bool {
+	c.mu.Lock()
+	c.presents[a.SHA256()]++
+	c.mu.Unlock()
+	return c.Staging.Present(a)
+}
+
+func (c *countingStaging) reset() {
+	c.mu.Lock()
+	c.presents = map[string]int{}
+	c.mu.Unlock()
+}
+
+// An already-staged blob whose store path is still missing is hashed only once during the Downloading pass.
+func TestDownloadingHashesAlreadyStagedBlobOnce(t *testing.T) {
+	t.Parallel()
+	w := testworld.New(t)
+	addRelease(t, w, "rt-36-staged", "26.05.1", "1.26.0")
+	rel := w.Release("rt-36-staged")
+	ci := indexOf(t, w, rel.RuntimeIndex)
+	rtBlob := ci.Blob(len(ci.Paths) - 1)
+	// Pre-stage the runtime blob on disk while its store path is still missing.
+	if err := w.Staging.Download(t.Context(), rtBlob); err != nil {
+		t.Fatal(err)
+	}
+	mustOffer(t, w, "rt-36-staged", update.DecisionStarted)
+	w.Run(50, testworld.PhaseIs(update.Downloading))
+
+	cs := &countingStaging{Staging: w.Staging, presents: map[string]int{}}
+	w.Engine.Staging = cs
+	if _, err := w.Engine.Step(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.State().Phase; got != update.Verified {
+		t.Fatalf("phase %s, want %s", got, update.Verified)
+	}
+	if n := cs.presents[rtBlob.SHA256()]; n != 1 {
+		t.Fatalf("Present called %d times for already-staged blob in Downloading, want 1", n)
+	}
+	w.Run(300, testworld.PhaseIs(update.Healthy))
+}

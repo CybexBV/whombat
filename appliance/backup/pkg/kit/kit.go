@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -98,6 +99,11 @@ type Until struct {
 	ManifestSHA256 string `json:"manifestSha256"`
 	// Known are the manifest sha256s of its backups up to the one brought back, newest first.
 	Known []string `json:"known"`
+}
+
+// Allows reports whether this cut-off trusts the checkpoint whose manifest has this SHA-256.
+func (u Until) Allows(sha string) bool {
+	return sha == u.ManifestSHA256 || slices.Contains(u.Known, sha)
 }
 
 // The material's limits for what it carries of earlier Whombats: it travels sealed with passkeys, beside the backups and

@@ -255,15 +255,6 @@ func writeErr(w http.ResponseWriter, code int, kind, msg string) {
 	writeJSON(w, code, local.LocalError{Error: local.LocalErrorError{Code: kind, Message: runtimeapi.ASCII(msg, 300)}})
 }
 
-func decode(r *http.Request, v any) error {
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil && !errors.Is(err, io.EOF) {
-		return err
-	}
-	return nil
-}
-
 // noControl answers 404 unavailable on a box without control, or without Link starting, on or in grace (link.go):
 // tickets, shares, feedback drops and kit envelope copies are Link features (LNK-05, LNK-07).
 func (s *Server) noControl(w http.ResponseWriter) bool { return s.gate(w, needActive) }

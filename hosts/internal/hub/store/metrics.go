@@ -55,8 +55,16 @@ type Sample struct {
 	Values map[string]float64
 }
 
-func (s *Store) seriesIDTx(ctx context.Context, tx *sql.Tx, server, name string) (int64, error) {
+// seriesIDTx returns the id of a series, creating it inside tx when needed.
+// Ids it looks up go into created, not the shared cache: series.id is a plain
+// rowid, so an id from a transaction that rolls back can be handed to another
+// series later, and caching it early would mix their histories. The caller
+// moves created into the cache with commitSeries once tx has committed.
+func (s *Store) seriesIDTx(ctx context.Context, tx *sql.Tx, server, name string, created map[seriesKey]int64) (int64, error) {
 	k := seriesKey{server, name}
+	if id, ok := created[k]; ok {
+		return id, nil
+	}
 	s.seriesMu.Lock()
 	id, ok := s.seriesID[k]
 	s.seriesMu.Unlock()
@@ -76,10 +84,24 @@ func (s *Store) seriesIDTx(ctx context.Context, tx *sql.Tx, server, name string)
 	if err := tx.QueryRowContext(ctx, `SELECT id FROM series WHERE server_id = ? AND name = ?`, server, name).Scan(&id); err != nil {
 		return 0, err
 	}
-	s.seriesMu.Lock()
-	s.seriesID[k] = id
-	s.seriesMu.Unlock()
+	created[k] = id
 	return id, nil
+}
+
+// commitSeries commits tx and only then caches the series ids it looked up.
+// The cache lock is held across the commit so that a later transaction
+// deleting series (and dropping them from the cache) cannot finish its clean-up
+// before these ids are added, which would leave stale ids behind.
+func (s *Store) commitSeries(tx *sql.Tx, created map[seriesKey]int64) error {
+	s.seriesMu.Lock()
+	defer s.seriesMu.Unlock()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	for k, id := range created {
+		s.seriesID[k] = id
+	}
+	return nil
 }
 
 // MaxSeriesPerServer bounds the series one server can create (an agent
@@ -105,6 +127,7 @@ func (s *Store) InsertSamples(ctx context.Context, server string, samples []Samp
 		return 0, 0, err
 	}
 	defer stmt.Close()
+	created := map[seriesKey]int64{}
 	minTS = math.MaxInt64
 	for _, sm := range samples {
 		if sm.TS < minTS {
@@ -120,7 +143,7 @@ func (s *Store) InsertSamples(ctx context.Context, server string, samples []Samp
 			if math.IsNaN(v) || math.IsInf(v, 0) {
 				continue
 			}
-			id, err := s.seriesIDTx(ctx, tx, server, n)
+			id, err := s.seriesIDTx(ctx, tx, server, n, created)
 			if errors.Is(err, errTooManySeries) {
 				continue
 			}
@@ -136,11 +159,7 @@ func (s *Store) InsertSamples(ctx context.Context, server string, samples []Samp
 			}
 		}
 	}
-	if err := tx.Commit(); err != nil {
-		// The series cache may hold ids of rolled-back inserts.
-		s.seriesMu.Lock()
-		s.seriesID = map[seriesKey]int64{}
-		s.seriesMu.Unlock()
+	if err := s.commitSeries(tx, created); err != nil {
 		return 0, 0, err
 	}
 	return inserted, minTS, nil

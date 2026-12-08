@@ -164,10 +164,10 @@ describe('DiggerProvider against DiggerServer in-process', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  async function startServer(runner?: TurnRunner): Promise<DiggerServer> {
+  async function startServer(runner: TurnRunner): Promise<DiggerServer> {
     const server = new DiggerServer({
       socketPath: join(dir, `digger-${servers.length}.sock`),
-      ...(runner ? { runner } : {}),
+      runner,
     });
     await server.listen();
     servers.push(server);

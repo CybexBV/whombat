@@ -81,6 +81,8 @@ func (h *Hub) ingestReport(ctx context.Context, id string, r *proto.Report) {
 		s.reportGapAt = s.reportAt.Add(h.cfg.HeartbeatTimeout)
 	}
 	s.report, s.reportAt, s.dirty = r, now, true
+	// New guests and addresses can change which host a server runs on.
+	h.parentsChangedLocked()
 	s.pruneMadeGuests(r, now)
 	s.memo.Observe(r, now)
 	s.macHelperOff = model.HelperOffSince(s.macHelperOff, r, now)

@@ -52,6 +52,7 @@ func (s *Store) InsertMany(ctx context.Context, owners map[string][]Sample) (ins
 		return 0, err
 	}
 	defer stmt.Close()
+	created := map[seriesKey]int64{}
 	keys := make([]string, 0, len(owners))
 	for k := range owners {
 		keys = append(keys, k)
@@ -63,7 +64,7 @@ func (s *Store) InsertMany(ctx context.Context, owners map[string][]Sample) (ins
 				if math.IsNaN(v) || math.IsInf(v, 0) {
 					continue
 				}
-				id, err := s.seriesIDTx(ctx, tx, owner, n)
+				id, err := s.seriesIDTx(ctx, tx, owner, n, created)
 				if errors.Is(err, errTooManySeries) {
 					continue
 				}
@@ -80,10 +81,7 @@ func (s *Store) InsertMany(ctx context.Context, owners map[string][]Sample) (ins
 			}
 		}
 	}
-	if err := tx.Commit(); err != nil {
-		s.seriesMu.Lock()
-		s.seriesID = map[seriesKey]int64{}
-		s.seriesMu.Unlock()
+	if err := s.commitSeries(tx, created); err != nil {
 		return 0, err
 	}
 	return inserted, nil

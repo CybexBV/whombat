@@ -83,8 +83,17 @@ func (e *Engine) rollingBack(ctx context.Context, st *State) (time.Duration, err
 			}
 		} else {
 			boot, err := e.Host.BootID()
-			if err != nil || boot == rb.BootID {
+			if err != nil {
 				return e.Policy.HealthInterval, err
+			}
+			if boot == rb.BootID {
+				if now.After(rb.Deadline) {
+					// The scheduled reboot did not happen before the deadline: clear BootID so
+					// the rollback re-runs host activation and reboot scheduling after backoff.
+					rb.BootID = ""
+					return e.rollbackStepFailed(st, "host rollback reboot", fmt.Errorf("box did not reboot back to %s before %s", st.KnownGood.ReleaseID, rb.Deadline.UTC().Format(time.RFC3339)))
+				}
+				return e.Policy.HealthInterval, nil
 			}
 			if _, err := e.Helper.Do(ctx, proto.Request{V: proto.Version, Op: proto.OpBlessBoot}); err != nil {
 				return e.rollbackStepFailed(st, "blessing the known-good boot", err)

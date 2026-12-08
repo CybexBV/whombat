@@ -126,7 +126,6 @@ let
         runtimeUid = config.whombat.ids.whombat;
         managerUid = config.whombat.ids.whombat-manager;
         backupUid = cfg.uid;
-        snapDatasets = cfg.zfsDatasets;
         # A backup opened for reading (NX-505): the runtime's role reads its database, its group its files.
         peek = {
           runtimeRole = "whombat";
@@ -219,14 +218,9 @@ in
     driver = lib.mkOption {
       type = lib.types.enum [
         "btrfs"
-        "zfs"
         "copy"
       ];
       default = "btrfs";
-    };
-    zfsDatasets = lib.mkOption {
-      type = lib.types.attrsOf lib.types.str;
-      default = { };
     };
     # How often the timers ask; the person's policy (policy.json) decides when a backup or check is due.
     schedule = lib.mkOption {
@@ -508,7 +502,7 @@ in
             "-${p}/house"
             "-${p}/house-backup"
           ];
-        # btrfs snapshot/delete and zfs+bind mounts need CAP_SYS_ADMIN; the copy driver needs
+        # btrfs snapshot/delete needs CAP_SYS_ADMIN; the copy driver needs
         # CAP_DAC_READ_SEARCH + CAP_CHOWN/FOWNER to preserve ownership.
         CapabilityBoundingSet = [
           "CAP_SYS_ADMIN"

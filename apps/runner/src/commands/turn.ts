@@ -218,6 +218,7 @@ export class TurnCommands {
         lan: t.context.lan === true,
         production: wall,
       });
+    else deps.net?.register(t.dispatchId);
     return turn;
   }
 
@@ -338,6 +339,8 @@ export class TurnCommands {
     }
     const decision = await this.#authorize(text, say, gone);
     if (decision.outcome === 'stop') return { outcome: 'refuse', code: decision.code, line: decision.line };
+    // The turn may have ended while the person was asked: nothing opens for it any more.
+    if (this.#closing) return { outcome: 'refuse', code: EXIT_REFUSED, line: 'whombat: the turn is over.' };
     let once: string[] = [];
     if (decision.open.length && this.#deps.net) {
       const resolve4 = this.#deps.resolve4 ?? defaultResolve4;
@@ -345,6 +348,7 @@ export class TurnCommands {
       for (const o of decision.open)
         for (const address of await resolve4(o.host).catch(() => [] as string[]))
           openings.push({ address, port: o.port ?? null });
+      if (this.#closing) return { outcome: 'refuse', code: EXIT_REFUSED, line: 'whombat: the turn is over.' };
       const keys = await this.#deps.net.open(
         this.dispatchId,
         openings,

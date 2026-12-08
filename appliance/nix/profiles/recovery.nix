@@ -145,11 +145,29 @@ let
       }
 
       # Lets the operator pick an attached disk (never the appliance's own) and mounts it at /mnt/export.
-      pick_disk() {
+      # Export requires a Linux file system (ext4, btrfs, XFS) for PostgreSQL sockets, chown and symlinks;
+      # verification also accepts FAT and exFAT drives holding a recovery kit.
+      pick_disk() { # mode: export | verify
+        local mode=''${1:-verify}
+        local fstypes='^(ext4|vfat|exfat|btrfs|xfs)$'
+        if [ "$mode" = export ]; then
+          fstypes='^(ext4|btrfs|xfs)$'
+        fi
         appliance=$(lsblk -npo PKNAME "$persist" 2>/dev/null | head -n1)
-        mapfile -t cands < <(lsblk -rnpo NAME,TYPE,FSTYPE,PKNAME | awk -v a="$appliance" \
-          '($2 == "part" || $2 == "disk") && $3 ~ /^(ext4|vfat|exfat|btrfs|xfs)$/ && $1 != a && $4 != a { print $1 }')
+        mapfile -t cands < <(lsblk -rnpo NAME,TYPE,FSTYPE,PKNAME | awk -v a="$appliance" -v re="$fstypes" \
+          '($2 == "part" || $2 == "disk") && $3 ~ re && $1 != a && $4 != a { print $1 }')
         if [ "''${#cands[@]}" -eq 0 ]; then
+          if [ "$mode" = export ]; then
+            mapfile -t fat_cands < <(lsblk -rnpo NAME,TYPE,FSTYPE,PKNAME | awk -v a="$appliance" \
+              '($2 == "part" || $2 == "disk") && $3 ~ /^(vfat|exfat)$/ && $1 != a && $4 != a { print $1 }')
+            if [ "''${#fat_cands[@]}" -gt 0 ]; then
+              echo "Export requires a Linux file system (ext4, btrfs or XFS) for PostgreSQL and file permissions."
+              echo "Only FAT or exFAT disks were found. Format a disk as ext4, btrfs or XFS and try again."
+              return 1
+            fi
+            echo "No attached disk with a Linux file system (ext4, btrfs or XFS) was found. Attach one and try again."
+            return 1
+          fi
           echo "No attached disk with a file system (ext4, exFAT, FAT, btrfs, XFS) was found. Attach one and try again."
           return 1
         fi
@@ -166,12 +184,12 @@ let
         disk=''${cands[$((n - 1))]}
         mkdir -p /mnt/export
         mount -o nosuid,nodev,noexec "$disk" /mnt/export || { echo "Could not mount $disk."; return 1; }
-        log "attached disk $(clean "$disk") mounted for the export"
+        log "attached disk $(clean "$disk") mounted for $mode"
       }
 
       do_export() {
         authorize EXPORT || return 0
-        pick_disk || return 0
+        pick_disk export || return 0
         printf 'Include provider logins and the master key (keep the disk private)? [y/N] '
         IFS= read -r yn || yn=""
         set --
@@ -199,7 +217,7 @@ let
 
       do_verify() {
         authorize VERIFY || return 0
-        pick_disk || return 0
+        pick_disk verify || return 0
         mapfile -t kits < <(find /mnt/export -maxdepth 2 -type f -name '*.json' | sort)
         if [ "''${#kits[@]}" -eq 0 ]; then echo "No recovery kit (.json) on that disk."; close_all; return 0; fi
         i=1
@@ -208,8 +226,13 @@ let
         IFS= read -r n || n=""
         case "$n" in ""|*[!0-9]*) close_all; return 0 ;; esac
         if [ "$n" -lt 1 ] || [ "$n" -gt "''${#kits[@]}" ]; then close_all; return 0; fi
+        kit_file=''${kits[$((n - 1))]}
+        verify_args=()
+        if [ -f /mnt/export/whombat/repository/config ] || grep -Eq '"repository"[[:space:]]*:[[:space:]]*"disk:"' "$kit_file"; then
+          verify_args+=(-repo-dir /mnt/export)
+        fi
         log "backup verification started"
-        whombat-recovery verify -kit "''${kits[$((n - 1))]}" -check-data 10% -pg-bin ${pgRecovery}/bin || true
+        whombat-recovery verify -kit "$kit_file" ''${verify_args[@]+"''${verify_args[@]}"} -check-data 10% -pg-bin ${pgRecovery}/bin || true
         close_all
       }
 

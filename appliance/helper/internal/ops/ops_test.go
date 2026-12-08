@@ -1,8 +1,10 @@
 package ops
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -721,5 +723,26 @@ func TestHostRollbackToARuntimeOnlyReleaseStaysStrict(t *testing.T) {
 	// The booted host itself is an alignment, allowed without an assignment.
 	if _, perr := w.do(proto.OpActivateHostOnReboot, "rt-3"); perr != nil {
 		t.Fatalf("aligning with the booted host refused: %v", perr)
+	}
+}
+
+func TestScheduleRebootErrorIsLogged(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	var logs bytes.Buffer
+	w.h.cfg.Log = slog.New(slog.NewTextHandler(&logs, nil))
+	w.stageFiles("rt-3")
+	if _, perr := w.do(proto.OpStageHost, "rt-3"); perr != nil {
+		t.Fatal(perr)
+	}
+	w.assign("rt-3")
+	w.fake.SetFail("reboot", errors.New("systemd unavailable"))
+	res, perr, post := w.h.Handle(context.Background(), proto.Request{V: proto.Version, Op: proto.OpActivateHostOnReboot, ReleaseID: "rt-3"})
+	if perr != nil || res == nil || !res.RebootPending || post == nil {
+		t.Fatalf("activateHost: res=%+v err=%v post=%v", res, perr, post != nil)
+	}
+	post()
+	if !strings.Contains(logs.String(), "schedule reboot failed") || !strings.Contains(logs.String(), "systemd unavailable") {
+		t.Fatalf("expected reboot scheduling error in log, got:\n%s", logs.String())
 	}
 }

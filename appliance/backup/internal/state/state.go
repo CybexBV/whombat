@@ -31,7 +31,7 @@ type Config struct {
 	RuntimeSocket    string `json:"runtimeSocket"`    // "/run/whombat/admin.sock"; "" = no runtime (refuses checkpoints unless AllowNoRuntime)
 	AllowNoRuntime   bool   `json:"allowNoRuntime"`   // only for a stopped runtime (recovery, tests)
 	SnapSocket       string `json:"snapSocket"`       // whombat-backup-snapd socket; "" = in-process Driver
-	Driver           string `json:"driver"`           // in-process driver: "copy" (default), "btrfs", "zfs"
+	Driver           string `json:"driver"`           // in-process driver: "copy" (default), "btrfs"
 	APISocket        string `json:"apiSocket"`        // "/run/whombat-backup/api.sock"
 	PGDSN            string `json:"pgDsn"`            // "host=/run/postgresql dbname=whombat user=whombat_backup"
 	PGBin            string `json:"pgBin"`            // directory with pg_dump/pg_restore/initdb/pg_ctl ("" = PATH)
@@ -46,8 +46,6 @@ type Config struct {
 	RuntimeUID int `json:"runtimeUid"`
 	ManagerUID int `json:"managerUid"`
 	BackupUID  int `json:"backupUid"` // the only peer whombat-backup-snapd serves
-	// SnapDatasets maps source paths to ZFS datasets (driver "zfs").
-	SnapDatasets map[string]string `json:"snapDatasets,omitempty"`
 	// PasswordFile overrides where the repository password is read (default: SecretPath).
 	PasswordFile string `json:"passwordFile"`
 	// SSH is the ssh binary for SFTP destinations ("" = PATH); ssh-keyscan is looked up next to it.

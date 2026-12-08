@@ -958,7 +958,7 @@ export async function runClaudeGate(options: GateOptions): Promise<GateReport> {
   const runs = Math.max(1, options.runs ?? 3);
   const prewarmWaitMs = Math.max(0, options.prewarmWaitMs ?? 500);
   const env = options.env ?? process.env;
-  const resolvedCmd = resolveClaudeBinary(options.command, env);
+  const resolvedCmd = await resolveClaudeBinary(options.command, env);
 
   if (!resolvedCmd) {
     throw new Error('Claude Code binary not found; install it or pass --claude-bin / WHOMBAT_CLAUDE_PATH.');
