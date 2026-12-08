@@ -141,7 +141,8 @@ const FAILED: Record<string, string> = {
   target: 'the check didn’t reach its target; the builder is working on it',
   no_number: 'the check printed no number; the builder is fixing it',
   no_check: 'the named check never ran; the builder is fixing it',
-  stopped: 'GitHub cancelled or timed out a check twice; the builder runs it again',
+  stopped:
+    'a check didn’t finish on GitHub’s side (cancelled, timed out or couldn’t start); the builder runs it again or fixes what stops it',
   unknown: 'GitHub didn’t have the commit; the builder is pushing it',
   base: 'the commit didn’t build on the stage before it; the builder is redoing it on top',
   order: 'the builder reported a stage out of turn; it is back on the right one',
@@ -174,7 +175,9 @@ export function phaseWords(
   const phase = phaseOf(m, day);
   if (!phase) return m.state;
   if (phase === 'repo' && typeof m.handoffs.waitingForProject === 'string')
-    return `waiting for its turn: “${m.handoffs.waitingForProject}” works on its repository`;
+    return m.handoffs.waitingForPaused
+      ? `waiting for its turn: “${m.handoffs.waitingForProject}”, which is paused, holds its repository until it goes on or a day has passed`
+      : `waiting for its turn: “${m.handoffs.waitingForProject}” works on its repository`;
   const stage = m.stage && m.state === 'running' ? `${m.stage} stage: ` : '';
   const fixes = m.stage ? stageTriesOf(m, m.stage) : 0;
   const round =

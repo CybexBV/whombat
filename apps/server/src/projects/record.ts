@@ -305,7 +305,8 @@ export const needsChecks = (s: ProjectStage) => CHECKED_STAGES.includes(s);
 
 /**
  * A handoff key of one stage: its commit, the review's, the checks', its end. `Approved` is only read from records
- * made while a design or contract still waited for the person.
+ * made while a design or contract still waited for the person. `Provisional` is the commit whose checks passed only
+ * because the half hour was over.
  */
 export const stageKey = (
   s: ProjectStage,
@@ -321,7 +322,8 @@ export const stageKey = (
     | 'Handover'
     | 'Hard'
     | 'LastFix'
-    | 'ReviewSent',
+    | 'ReviewSent'
+    | 'Provisional',
 ) => `${s}${what}`;
 
 const handoff = (m: Pick<ProjectMilestone, 'handoffs'>, key: string) => {
@@ -415,24 +417,46 @@ export function checkNumber(text: string | null | undefined): number | null {
   return m ? Number(m[0].replace(',', '.')) : null;
 }
 
+/**
+ * Whether the checks on a stage's commit passed only because the half hour was over: a check that starts after that must
+ * still pass, so they are read again before the stage moves on and before its landing. Pure.
+ */
+export const provisionalPass = (m: Pick<ProjectMilestone, 'handoffs'>, s: ProjectStage, commit: string) =>
+  m.handoffs[stageKey(s, 'Checked')] === commit && m.handoffs[stageKey(s, 'Provisional')] === commit;
+
 /** A check Whombat asked GitHub to run once more on a stage's commit: the run that stopped, and when it asked. */
 export interface CheckRerun {
   id: number;
   at: string;
 }
 
-/** The checks Whombat asked GitHub to run once more on `commit`, by name; kept on the record as one line. Pure. */
-export function rerunsOf(m: Pick<ProjectMilestone, 'handoffs'>, commit: string): Record<string, CheckRerun> {
+/**
+ * The checks Whombat asked GitHub to run once more on `commit` since its lead last handed it on, by name; kept on the
+ * record as one line. Each hand-on gets its own: the same commit handed on again has its stopped checks run once more,
+ * not counted against it for an ask made before. Pure.
+ */
+export function rerunsOf(
+  m: Pick<ProjectMilestone, 'handoffs'>,
+  s: ProjectStage,
+  commit: string,
+): Record<string, CheckRerun> {
   const raw = m.handoffs.checkReruns;
   if (typeof raw !== 'string') return {};
   try {
-    const kept = JSON.parse(raw) as { commit?: unknown; runs?: unknown };
-    if (kept.commit !== commit.toLowerCase() || !kept.runs || typeof kept.runs !== 'object') return {};
+    const kept = JSON.parse(raw) as { commit?: unknown; handedAt?: unknown; runs?: unknown };
+    if (kept.commit !== commit.toLowerCase() || kept.handedAt !== handedAtOf(m, s)) return {};
+    if (!kept.runs || typeof kept.runs !== 'object') return {};
     return kept.runs as Record<string, CheckRerun>;
   } catch {
     return {};
   }
 }
+
+/** When the lead last handed the stage's commit on, as kept on the record; null before it did. Pure. */
+export const handedAtOf = (m: Pick<ProjectMilestone, 'handoffs'>, s: ProjectStage): string | null => {
+  const at = m.handoffs[stageKey(s, 'At')];
+  return typeof at === 'string' ? at : null;
+};
 
 /** A launch's try number: every new lead takes the next, so its request id is never one used before. Pure. */
 export const attemptOf = (m: Pick<ProjectMilestone, 'handoffs'>) =>

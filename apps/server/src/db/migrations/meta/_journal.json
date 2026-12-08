@@ -841,6 +841,20 @@
       "when": 1796583965019,
       "tag": "0119_finance_bank_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "7",
+      "when": 1796715005339,
+      "tag": "0120_project_paused_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 121,
+      "version": "7",
+      "when": 1796715221931,
+      "tag": "0121_project_shots_stage",
+      "breakpoints": true
     }
   ]
 }

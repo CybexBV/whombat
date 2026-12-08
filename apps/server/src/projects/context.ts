@@ -89,8 +89,9 @@ export function projectSummary(
     project.milestones.forEach((m, i) => {
       if (m.state !== 'queued' || typeof m.handoffs.waitingForProject !== 'string') return;
       const repo = typeof m.handoffs.waitingForRepo === 'string' ? m.handoffs.waitingForRepo : project.repo;
+      const paused = m.handoffs.waitingForPaused ? ', which is paused,' : '';
       lines.push(
-        `Waiting: step ${i + 1}. ${title(m.stepId)} — waiting for “${cut(m.handoffs.waitingForProject, 80)}” to finish on ${repo ?? 'the repository'}`,
+        `Waiting: step ${i + 1}. ${title(m.stepId)} — waiting for “${cut(m.handoffs.waitingForProject, 80)}”${paused} to finish on ${repo ?? 'the repository'}`,
       );
     });
   }

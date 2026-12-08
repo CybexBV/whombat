@@ -50,16 +50,11 @@ export async function pause(
   vars?: Record<string, string>,
 ): Promise<boolean> {
   if (project.state === 'paused' || isEnded(project)) return false;
-  const next: ProjectRow = {
-    ...project,
-    state: 'paused',
-    pausedWhy: why,
-    pausedFrom: project.state,
-    updatedAt: ctx.now,
-  };
+  const paused = { state: 'paused', pausedWhy: why, pausedFrom: project.state, pausedAt: ctx.now } as const;
+  const next: ProjectRow = { ...project, ...paused, updatedAt: ctx.now };
   await tx
     .update(projects)
-    .set({ state: 'paused', pausedWhy: why, pausedFrom: project.state, updatedAt: ctx.now })
+    .set({ ...paused, updatedAt: ctx.now })
     .where(eq(projects.id, project.id));
   const plan = project.planId ? await lockPlanRow(tx, ctx.burrow.id, project.planId) : null;
   if (plan) await syncPlan(ctx, plan, next);

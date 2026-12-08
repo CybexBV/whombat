@@ -16688,6 +16688,7 @@
   "server:project.step.stopped": "f6b5cdbf1ef494a4",
   "server:project.step.waitingRepo": "4e86c7212f4f1d4d",
   "server:project.step.waitingRepoNote": "3f560f5f167c4a5c",
+  "server:project.step.waitingRepoPausedNote": "44ea03ce0da5e99d",
   "server:search.todayAt": "431c18fb2946cf95",
   "server:search.yesterdayAt": "f24f861d6a550730",
   "server:settings.open.it": "3c34ad4c3e5d311c",

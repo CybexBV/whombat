@@ -5,7 +5,7 @@ import { projectSummary } from './context';
 import { decidedLines, leadBrief, leadSummaryOf, pictureLines } from './drive';
 import { newMilestone, phaseOf } from './record';
 import { roadmapFingerprint, stepsFromRecord, workGoesOn } from './roadmap';
-import { tellMessage } from './stages';
+import { type LostCheck, stoppedDetail, tellMessage } from './stages';
 import { phaseWords, wakeLine } from './wake';
 
 const step = (id: string): StoredStep =>
@@ -244,18 +244,58 @@ describe('a project’s progress', () => {
     expect(phaseWords(waiting)).toContain('Home stage two');
     const [shown] = stepsFromRecord({ state: 'running', milestones: [waiting], ask: null }, [step('a')]);
     expect(shown).toMatchObject({ state: 'queued', stateLabel: 'Waiting for repo' });
+    expect(shown?.note).not.toContain('paused');
   });
 
-  it('tells the builder a check GitHub stopped twice is GitHub’s side, to run it again and hand on the same commit', () => {
-    const m = ms('a', {
+  it('names a project holding the repository while paused as paused, for the person and the agent', () => {
+    const waiting = ms('a', {
       state: 'running',
       stage: 'backend',
-      handoffs: { fixWhy: 'stopped', fixDetail: 'public-ci' },
+      handoffs: {
+        waitingForRepo: 'CybexBV/whombat',
+        waitingForProject: 'Home stage two',
+        waitingForPaused: true,
+      },
     });
-    const msg = tellMessage(m, 'fix:backend:1');
-    expect(msg).toContain('public-ci');
-    expect(msg).toContain('gh run rerun');
-    expect(msg).toContain('[whombat: stage backend done');
+    expect(phaseWords(waiting)).toContain('paused');
+    const shown = (locale: string | null) =>
+      stepsFromRecord({ state: 'running', milestones: [waiting], ask: null }, [step('a')], locale)[0]?.note;
+    expect(shown(null)).toContain('Home stage two');
+    expect(shown(null)).toContain('paused');
+    expect(shown('nl')).toContain('gepauzeerd');
+  });
+
+  it('tells the builder what became of each stopped check, saying Whombat ran it again only when it did', () => {
+    const said = (c: Partial<LostCheck>) =>
+      stoppedDetail([{ name: 'public-ci', conclusion: 'cancelled', why: 'again', ...c }]);
+    expect(said({})).toContain('ran it again');
+    expect(said({})).toContain('gh run rerun');
+    expect(said({ conclusion: 'timed_out' })).toContain('hangs');
+    expect(said({ conclusion: 'timed_out', why: 'refused' })).not.toContain('ran it again');
+    expect(said({ conclusion: 'startup_failure', why: 'no_run' })).toContain('workflow');
+    const elsewhere = said({ name: 'buildkite', why: 'elsewhere' });
+    expect(elsewhere).toContain('Actions');
+    expect(elsewhere).not.toContain('ran it again');
+    expect(elsewhere).not.toContain('gh run rerun');
+  });
+
+  it('says a stopped check’s commit goes straight to the checks only when its review passed', () => {
+    const told = (handoffs: Record<string, string | null>) =>
+      tellMessage(
+        ms('a', {
+          state: 'running',
+          stage: 'backend',
+          handoffs: { fixWhy: 'stopped', fixDetail: '“public-ci” was cancelled.', ...handoffs },
+        }),
+        'fix:backend:1',
+      ) ?? '';
+    const reviewed = told({ backendReviewed: 'abc1234', backendResumeCommit: 'abc1234' });
+    expect(reviewed).toContain('public-ci');
+    expect(reviewed).toContain('straight to the checks');
+    expect(reviewed).toContain('[whombat: stage backend done');
+    expect(told({ backendReviewed: null, backendResumeCommit: 'abc1234' })).not.toContain(
+      'straight to the checks',
+    );
   });
 
   it('shows a queued milestone waiting on another project in the same repo on the plan card and summary', () => {

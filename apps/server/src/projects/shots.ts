@@ -6,7 +6,7 @@
  * person: the agent's update carries them (`offerPictures`), else Whombat posts them itself (`postPictures`).
  */
 import { COUNCIL_AREAS_MAX, COUNCIL_SHOT_NOTE_MAX } from '@whombat/core';
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Db, Tx } from '../db/client';
@@ -15,6 +15,7 @@ import {
   PROJECT_STAGES,
   type ProjectRow,
   type ProjectShotRow,
+  type ProjectStage,
   projectShots,
 } from '../db/schema/index';
 import { postMessage } from '../domain/messages';
@@ -33,6 +34,29 @@ export const PROJECT_SHOTS_MAX = 12;
 
 const Id = z.string().min(1).max(64);
 const View = z.string().min(1).max(80);
+const Stage = z.enum(PROJECT_STAGES);
+
+/**
+ * Whether a stage may keep a picture of `view`: a screen it has already, or a new one while it has fewer than
+ * `PROJECT_SHOTS_MAX`. A screen of the same name in another stage is that stage's own. Pure.
+ */
+export function roomFor(
+  shots: readonly Pick<ProjectShotRow, 'stage' | 'view'>[],
+  stage: ProjectStage,
+  view: string,
+): boolean {
+  const mine = shots.filter((s) => s.stage === stage);
+  return mine.some((s) => s.view === view) || mine.length < PROJECT_SHOTS_MAX;
+}
+
+/** Where one screen of a stage is kept. */
+const screenOf = (projectId: string, stepId: string, stage: ProjectStage, view: string) =>
+  and(
+    eq(projectShots.projectId, projectId),
+    eq(projectShots.milestoneId, stepId),
+    eq(projectShots.stage, stage),
+    eq(projectShots.view, view),
+  );
 
 /** The project a picture is for, still open, and its milestone. */
 async function projectFor(tx: Tx, ctx: ApplyContext, projectId: string, stepId: string): Promise<ProjectRow> {
@@ -49,47 +73,54 @@ async function drop(tx: Tx, ids: readonly (string | null | undefined)[]): Promis
     await tx.update(attachments).set({ state: 'deleted' }).where(inArray(attachments.id, gone));
 }
 
+/**
+ * Keeps a before or after picture of one screen of a stage. A stage that has pictures of `PROJECT_SHOTS_MAX` screens
+ * already keeps none of a new one: the picture goes, so a refusal leaves nothing behind.
+ */
 export const projectShot = defineCommand({
   name: 'project.shot',
   schema: z.object({
     projectId: Id,
     stepId: Id,
-    stage: z.enum(PROJECT_STAGES),
+    stage: Stage,
     view: View,
     when: z.enum(['before', 'after']),
     attachmentId: Id,
   }),
-  async apply(tx, ctx, input): Promise<{ beforeId: string | null; afterId: string | null }> {
+  async apply(tx, ctx, input): Promise<{ kept: boolean; beforeId: string | null; afterId: string | null }> {
     asWhombat(ctx);
     const project = await projectFor(tx, ctx, input.projectId, input.stepId);
     const shots = await tx
       .select()
       .from(projectShots)
       .where(and(eq(projectShots.projectId, project.id), eq(projectShots.milestoneId, input.stepId)));
-    const shot = shots.find((s) => s.view === input.view);
-    if (!shot && shots.filter((s) => s.stage === input.stage).length >= PROJECT_SHOTS_MAX)
-      throw conflict('too_many_screens');
+    if (!roomFor(shots, input.stage, input.view)) {
+      await drop(tx, [input.attachmentId]);
+      return { kept: false, beforeId: null, afterId: null };
+    }
+    const shot = shots.find((s) => s.stage === input.stage && s.view === input.view);
     const replaced = shot ? (input.when === 'before' ? shot.beforeId : shot.afterId) : null;
     const set = input.when === 'before' ? { beforeId: input.attachmentId } : { afterId: input.attachmentId };
     // A screen sent again after its pictures went out is news again: it waits for the next word to the person.
-    const fresh = { ...set, stage: input.stage, offeredTo: null, toldAt: null, updatedAt: ctx.now };
+    const fresh = { ...set, offeredTo: null, toldAt: null, updatedAt: ctx.now };
     const [row] = await tx
       .insert(projectShots)
       .values({
         projectId: project.id,
         milestoneId: input.stepId,
         burrowId: project.burrowId,
+        stage: input.stage,
         view: input.view,
         position: shot?.position ?? shots.length,
         ...fresh,
       })
       .onConflictDoUpdate({
-        target: [projectShots.projectId, projectShots.milestoneId, projectShots.view],
+        target: [projectShots.projectId, projectShots.milestoneId, projectShots.stage, projectShots.view],
         set: fresh,
       })
       .returning();
     if (replaced && replaced !== input.attachmentId) await drop(tx, [replaced]);
-    return { beforeId: row?.beforeId ?? null, afterId: row?.afterId ?? null };
+    return { kept: true, beforeId: row?.beforeId ?? null, afterId: row?.afterId ?? null };
   },
 });
 
@@ -98,6 +129,7 @@ export const projectCompare = defineCommand({
   schema: z.object({
     projectId: Id,
     stepId: Id,
+    stage: Stage,
     view: View,
     compareId: Id,
     /** The pictures it was drawn from: a newer one since makes it stale. */
@@ -121,11 +153,7 @@ export const projectCompare = defineCommand({
   async apply(tx, ctx, input): Promise<{ stale: boolean }> {
     asWhombat(ctx);
     const project = await projectFor(tx, ctx, input.projectId, input.stepId);
-    const where = and(
-      eq(projectShots.projectId, project.id),
-      eq(projectShots.milestoneId, input.stepId),
-      eq(projectShots.view, input.view),
-    );
+    const where = screenOf(project.id, input.stepId, input.stage, input.view);
     const [shot] = await tx.select().from(projectShots).where(where).for('update');
     if (!shot) throw notFound('Screen');
     if (shot.beforeId !== input.beforeId || shot.afterId !== input.afterId) {
@@ -156,6 +184,7 @@ export const projectNotes = defineCommand({
   schema: z.object({
     projectId: Id,
     stepId: Id,
+    stage: Stage,
     view: View,
     notes: z
       .array(
@@ -169,11 +198,7 @@ export const projectNotes = defineCommand({
   async apply(tx, ctx, input): Promise<{ kept: number }> {
     asWhombat(ctx);
     const project = await projectFor(tx, ctx, input.projectId, input.stepId);
-    const where = and(
-      eq(projectShots.projectId, project.id),
-      eq(projectShots.milestoneId, input.stepId),
-      eq(projectShots.view, input.view),
-    );
+    const where = screenOf(project.id, input.stepId, input.stage, input.view);
     const [shot] = await tx.select().from(projectShots).where(where).for('update');
     if (!shot) throw notFound('Screen');
     const mine = input.notes.filter((n) => shot.areas.some((a) => a.n === n.n));
@@ -205,6 +230,16 @@ export const projectPicturesPosted = defineCommand({
 /** The picture a screen shows the person: the drawn one with its numbered changes, else the after alone. Pure. */
 export const shownPicture = (s: Pick<ProjectShotRow, 'compareId' | 'afterId'>) => s.compareId ?? s.afterId;
 
+/**
+ * Exactly these screens, each by its stage and name, while not told yet: a screen of the same name in another stage is
+ * that stage's own and waits for its own pictures.
+ */
+const screensIn = (rows: readonly Pick<ProjectShotRow, 'stage' | 'view'>[]) =>
+  and(
+    isNull(projectShots.toldAt),
+    or(...rows.map((r) => and(eq(projectShots.stage, r.stage), eq(projectShots.view, r.view)))),
+  );
+
 /** A milestone's pictures not told yet that have something to show, in the order they came in. */
 async function untold(tx: Db | Tx, projectId: string, stepId: string): Promise<ProjectShotRow[]> {
   const rows = await tx
@@ -233,17 +268,7 @@ export async function offerPictures(
   await tx
     .update(projectShots)
     .set({ offeredTo: dispatchId })
-    .where(
-      and(
-        eq(projectShots.projectId, projectId),
-        eq(projectShots.milestoneId, stepId),
-        isNull(projectShots.toldAt),
-        inArray(
-          projectShots.view,
-          rows.map((r) => r.view),
-        ),
-      ),
-    );
+    .where(and(eq(projectShots.projectId, projectId), eq(projectShots.milestoneId, stepId), screensIn(rows)));
 }
 
 /** The line a wake turn reads for the pictures offered to it, with what to do with them; null without any. */
@@ -312,15 +337,7 @@ export async function postPictures(
     .update(projectShots)
     .set({ toldAt: ctx.now, beforeId: null })
     .where(
-      and(
-        eq(projectShots.projectId, project.id),
-        eq(projectShots.milestoneId, stepId),
-        isNull(projectShots.toldAt),
-        inArray(
-          projectShots.view,
-          rows.map((r) => r.view),
-        ),
-      ),
+      and(eq(projectShots.projectId, project.id), eq(projectShots.milestoneId, stepId), screensIn(rows)),
     );
   return rows.length;
 }

@@ -56,7 +56,7 @@ import {
   stageWaits,
   withMilestone,
 } from './record';
-import { clearRepoWait, findRepoBlocker, findRepoHolder, noteRepoWait } from './repo-lock';
+import { clearRepoWait, findRepoBlocker, findRepoHolder, noteRepoWait, repoWait } from './repo-lock';
 import {
   checkKey,
   missingOf,
@@ -451,29 +451,28 @@ export const resumeProject = defineCommand({
     // The time it was paused isn't a stall: what is at work is measured from now. Its repository may be another
     // project's now: it waits its turn rather than work beside that project.
     const atWork = milestones.find((m) => AT_WORK.includes(m.state));
-    const holder = back === 'running' && atWork ? await findRepoHolder(tx, project, atWork) : null;
+    const holder = back === 'running' && atWork ? await findRepoHolder(tx, ctx, project, atWork) : null;
     const fresh = milestones.map((m) =>
       m === atWork
         ? {
             ...m,
             handoffs: {
-              ...(holder ? m.handoffs : clearRepoWait(m.handoffs)),
+              ...(holder ? { ...m.handoffs, ...repoWait(m, holder, ctx.at) } : clearRepoWait(m.handoffs)),
               eventAt: ctx.at,
-              ...(holder
-                ? {
-                    waitingForRepo: holder.repo,
-                    waitingForProject: holder.title,
-                    waitingForSince:
-                      typeof m.handoffs.waitingForSince === 'string' ? m.handoffs.waitingForSince : ctx.at,
-                  }
-                : {}),
             },
           }
         : m,
     );
     await tx
       .update(projects)
-      .set({ state: back, pausedWhy: null, pausedFrom: null, milestones: fresh, updatedAt: ctx.now })
+      .set({
+        state: back,
+        pausedWhy: null,
+        pausedFrom: null,
+        pausedAt: null,
+        milestones: fresh,
+        updatedAt: ctx.now,
+      })
       .where(eq(projects.id, project.id));
     const plan = project.planId ? await lockPlanRow(tx, ctx.burrow.id, project.planId) : null;
     if (plan)
@@ -979,7 +978,7 @@ export const startMilestone = defineCommand({
       return { started: false };
     const m = nextMilestone(project);
     if (!m || m.stepId !== input.stepId) return { started: false };
-    const blocker = await findRepoBlocker(tx, project, m);
+    const blocker = await findRepoBlocker(tx, ctx, project, m);
     if (blocker) {
       await noteRepoWait(tx, ctx, project, m, blocker);
       return { started: false };
@@ -1019,7 +1018,7 @@ export const repoTurn = defineCommand({
     if (project.state !== 'running') return { waiting: true };
     if (!m || !AT_WORK.includes(m.state) || typeof m.handoffs.waitingForProject !== 'string')
       return { waiting: false };
-    const holder = await findRepoHolder(tx, project, m);
+    const holder = await findRepoHolder(tx, ctx, project, m);
     if (holder) {
       await noteRepoWait(tx, ctx, project, m, holder);
       return { waiting: true };

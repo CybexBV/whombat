@@ -5,7 +5,7 @@
 import { z } from 'zod';
 import { defineCommand } from '../commit/types';
 import { PROJECT_STAGES, type ProjectMilestone, type ProjectStage } from '../db/schema/index';
-import { milestoneOf, rerunsOf, stageKey, stageWaits } from './record';
+import { handedAtOf, milestoneOf, rerunsOf, stageKey, stageWaits } from './record';
 import { asWhombat, lockProject, saveOne } from './save';
 import { failStage } from './tries';
 
@@ -26,9 +26,16 @@ export function current(
   );
 }
 
+/** Whether a result is for the last stage's commit waiting at the gate, read once more before it may land. */
+function atGate(m: ProjectMilestone | null, stage: ProjectStage, commit: string): m is ProjectMilestone {
+  return m?.state === 'gate' && m.stage === stage && m.handoffs.ready === commit.toLowerCase();
+}
+
 /**
- * The repository's checks on a stage's commit, as Whombat read them on GitHub: passed, or why not. An optimisation
- * stage keeps the named check's number before and after.
+ * The repository's checks on a stage's commit, as Whombat read them on GitHub: passed, or why not. A pass that came
+ * only because the half hour was over is kept as provisional, and the checks are read again before the stage moves on
+ * and before it lands: then a red check sends it back to the builder, also from the gate. An optimisation stage keeps
+ * the named check's number before and after.
  */
 export const stageChecked = defineCommand({
   name: 'project.stage_check',
@@ -46,12 +53,20 @@ export const stageChecked = defineCommand({
     after: z.number().nullable().optional(),
     /** The commit the optimisation's number before was read on, kept so a new round reads the same one. */
     base: Commit.optional(),
+    /** It passed only because the half hour was over: read again before it moves on. */
+    provisional: z.boolean().optional(),
   }),
   async apply(tx, ctx, input): Promise<{ next: 'stale' | 'passed' | 'fix' | 'retry' | 'stopped' }> {
     asWhombat(ctx);
     const project = await lockProject(tx, ctx, input.projectId);
-    const m = milestoneOf(project, input.stepId);
-    if (project.state !== 'running' || !current(m, input.stage, input.commit)) return { next: 'stale' };
+    const found = milestoneOf(project, input.stepId);
+    if (project.state !== 'running') return { next: 'stale' };
+    // At the gate the last stage's commit waits for its landing: a failure sends it back to its builder.
+    const gate = atGate(found, input.stage, input.commit);
+    if (!found || (!gate && !current(found, input.stage, input.commit))) return { next: 'stale' };
+    const m: ProjectMilestone = gate
+      ? { ...found, state: 'running', handoffs: { ...found.handoffs, ready: null } }
+      : found;
     const numbers = {
       ...(input.after !== undefined
         ? { [`${input.stage}Before`]: input.before ?? null, [`${input.stage}After`]: input.after ?? null }
@@ -62,11 +77,18 @@ export const stageChecked = defineCommand({
       const kept = { ...m, handoffs: { ...m.handoffs, ...numbers } };
       return { next: await failStage(tx, ctx, project, kept, input.why ?? 'ci', input.detail ?? null) };
     }
-    // The checks may finish before the review does: both are kept on the commit.
-    if (!['review', 'checks'].includes(stageWaits(m))) return { next: 'stale' };
+    // The checks may finish before the review does: both are kept on the commit. Read again, a provisional pass
+    // stands or becomes final.
+    if (!['review', 'checks', 'passed'].includes(stageWaits(m))) return { next: 'stale' };
+    const commit = input.commit.toLowerCase();
     await saveOne(tx, ctx, project, {
-      ...m,
-      handoffs: { ...m.handoffs, ...numbers, [stageKey(input.stage, 'Checked')]: input.commit.toLowerCase() },
+      ...found,
+      handoffs: {
+        ...found.handoffs,
+        ...numbers,
+        [stageKey(input.stage, 'Checked')]: commit,
+        [stageKey(input.stage, 'Provisional')]: input.provisional ? commit : null,
+      },
     });
     return { next: 'passed' };
   },
@@ -74,7 +96,8 @@ export const stageChecked = defineCommand({
 
 /**
  * Whombat asks GitHub to run checks its side stopped (cancelled, timed out) on a stage's commit once more: kept on the
- * record first, once per commit and check, so a restart never asks twice. Returns the checks this call may ask for.
+ * record first, once per hand-on of the commit and check, so a restart never asks twice. Returns the checks this call
+ * may ask for.
  */
 export const checksRerun = defineCommand({
   name: 'project.checks_rerun',
@@ -92,15 +115,17 @@ export const checksRerun = defineCommand({
     asWhombat(ctx);
     const project = await lockProject(tx, ctx, input.projectId);
     const m = milestoneOf(project, input.stepId);
-    if (project.state !== 'running' || !current(m, input.stage, input.commit)) return { ask: [] };
+    if (project.state !== 'running') return { ask: [] };
+    if (!current(m, input.stage, input.commit) && !atGate(m, input.stage, input.commit)) return { ask: [] };
     const commit = input.commit.toLowerCase();
-    const kept = rerunsOf(m, commit);
+    const kept = rerunsOf(m, input.stage, commit);
     const fresh = input.runs.filter((r) => !kept[r.name]);
     if (!fresh.length) return { ask: [] };
     const runs = { ...kept, ...Object.fromEntries(fresh.map((r) => [r.name, { id: r.id, at: ctx.at }])) };
+    const handedAt = handedAtOf(m, input.stage);
     await saveOne(tx, ctx, project, {
       ...m,
-      handoffs: { ...m.handoffs, checkReruns: JSON.stringify({ commit, runs }) },
+      handoffs: { ...m.handoffs, checkReruns: JSON.stringify({ commit, handedAt, runs }) },
     });
     return { ask: fresh.map((r) => r.name) };
   },

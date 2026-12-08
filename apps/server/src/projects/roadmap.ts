@@ -174,7 +174,12 @@ export function stepsFromRecord(
         ...step,
         state: 'queued',
         stateLabel: t('project.step.waitingRepo'),
-        note: t('project.step.waitingRepoNote', { project: m.handoffs.waitingForProject }),
+        note: t(
+          m.handoffs.waitingForPaused ? 'project.step.waitingRepoPausedNote' : 'project.step.waitingRepoNote',
+          {
+            project: m.handoffs.waitingForProject,
+          },
+        ),
       };
     }
     const phase = phaseOf(m);
