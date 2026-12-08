@@ -1118,11 +1118,7 @@ function ShowsField({
               if (!showsItem(widget, item)) onChoose(item);
             }}
           >
-            <span className={e.optName}>
-              {item.name}
-              {/* A door or gate opens from a screen once Home may switch. */}
-              {homeboxShows(item.ref) === 'door' ? <span className={e.tag}>{E.homeLater}</span> : null}
-            </span>
+            <span className={e.optName}>{item.name}</span>
             {item.line ? <small className={e.optLine}>{item.line}</small> : null}
           </button>
         ))}

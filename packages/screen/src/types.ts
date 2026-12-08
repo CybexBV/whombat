@@ -506,11 +506,40 @@ export type DeskHomeboxShow =
   | 'door';
 export type DeskHomeboxSign = 'sun' | 'battery' | 'grid' | 'using';
 
-/** A light, a blind, or a room's lights or blinds: its name, what it is now, and a light's dot. */
+/** The Home box value words a light or blind row may set (`screen.control`'s `control`). */
+export interface DeskHomeboxRowControls {
+  on?: string | undefined;
+  level?: string | undefined;
+  closed?: string | undefined;
+}
+
+/** A light, a blind, or a room's lights or blinds: its name, what it is now, a light's dot, device id and controls. */
 export interface DeskHomeboxRow {
   title: string;
   value: string;
   lit?: boolean | undefined;
+  device?: string | undefined;
+  level?: number | undefined;
+  closed?: number | undefined;
+  controls?: DeskHomeboxRowControls | undefined;
+}
+
+/** A Room or Climate widget's heating set point control. */
+export interface DeskHomeboxSetpoint {
+  device: string;
+  control: string;
+  value?: number | undefined;
+  min: number;
+  max: number;
+  step: number;
+  unit: string;
+}
+
+/** A Door widget's open control (requires an unlocked screen). */
+export interface DeskHomeboxDoorControl {
+  device: string;
+  open: string;
+  isOpen?: boolean | undefined;
 }
 
 export interface DeskHomeboxFigure {
@@ -535,6 +564,9 @@ export interface DeskHomeboxView extends DeskViewBase {
   rows?: DeskHomeboxRow[] | undefined;
   empty?: string | undefined;
   asOf?: string | undefined;
+  paused?: boolean | undefined;
+  setpoint?: DeskHomeboxSetpoint | undefined;
+  door?: DeskHomeboxDoorControl | undefined;
 }
 
 export type DeskWidgetView =

@@ -92,13 +92,13 @@ import {
   topics,
 } from '@whombat/core';
 import {
-  DESK_ERROR_STATUS,
   DESK_VOICE_SAMPLE_WAV_MAX_BYTES,
-  type DeskErrorCode,
   type DeskScreenAddPageInput,
   type DeskScreenAddPageOutput,
   type DeskScreenViews,
   SCREEN_TIMES_MINOR,
+  type ScreenControlInput,
+  type ScreenControlOutput,
 } from '@whombat/protocol/session';
 import { screenGrid as gridOfScreen } from '@whombat/screen';
 import { eq } from 'drizzle-orm';
@@ -122,7 +122,6 @@ import { ApiError, forbidden } from '../lib/errors';
 import { fixLook } from '../looks/research';
 import { type ControlPush, opaqueRef, PUSH_TTL_S, registerPushResolver } from '../managed/push';
 import type { RemoteHelpService } from '../managed/remote-help';
-import { SessionOpError } from '../managed/session-error';
 import type { SessionPrincipal } from '../managed/trust';
 import { loadMessageRow } from '../read/messages';
 import { faceOf, loadPrincipalRow, lookOf } from '../read/principals';
@@ -165,7 +164,7 @@ import { DeskLock, DeskPairing, lockAgainChoices, screenOn, type UnlockRequest }
 import { deskShowOptions } from './options';
 import { atTheDesk } from './origin';
 import { type DeskTarget, deskTarget } from './person';
-import { hashPin, newPinRefusal, PIN_DIGITS_BEFORE, PIN_FREE_TRIES, pinTriesLeft, verifyPin } from './pin';
+import { hashPin, PIN_DIGITS_BEFORE, PIN_FREE_TRIES, pinTriesLeft, verifyPin } from './pin';
 import type { HostPower } from './power';
 import {
   cameraWant,
@@ -226,7 +225,13 @@ import { tellPerson } from './tell';
 import { DeskLookLog, DeskWelcome } from './welcome';
 import { isAccountRef } from './widgets/accounts';
 import { askedCatalog, type CatalogReads, widgetCatalog } from './widgets/catalog-reads';
-import { type HomeboxPort, withoutHomeboxWidgets } from './widgets/homebox';
+import {
+  clearHomeboxFromScreens,
+  type HomeboxPort,
+  homeboxScreenControl,
+  homeboxShownRefs,
+  subscribeHomeboxEvents,
+} from './widgets/homebox';
 import { catalogFor, screenDetailFor, viewsFor, withHiddenWidgets } from './widgets/older-apps';
 import {
   type GlanceFacts,
@@ -239,10 +244,24 @@ import {
 import { createThingWidgets } from './widgets/things';
 import type { Resolved, ScreenRecord, ScreensApi, ThingWidgets, WidgetCtx } from './widgets/types';
 
-/** A `desk.*` refusal (CT-525): the generic code of `DESK_ERROR_STATUS`, the desk's own in `details.code`. */
-function deskError(code: DeskErrorCode, message: string, extra: { triesLeft?: number } = {}): SessionOpError {
-  return new SessionOpError(DESK_ERROR_STATUS[code], message, { code, ...extra });
-}
+export { DeskRefused } from './refusals';
+
+import {
+  checkNewPin,
+  DeskRefused,
+  deskError,
+  hearRefusal,
+  locked,
+  noOwnAssistant,
+  noSuchServer,
+  notPaired,
+  noVoice,
+  realAfter,
+  samePin,
+  serversUnavailable,
+  voicesMember,
+  voiceUnavailable,
+} from './refusals';
 
 /** How old the glance may be before it is read again (DK-S10). */
 export const GLANCE_MAX_AGE_MS = 10_000;
@@ -250,73 +269,10 @@ export const GLANCE_MAX_AGE_MS = 10_000;
 export const SELF_PAIR_EVERY_MS = 10_000;
 /** The minute check (DK-17), for when the console isn't asking. */
 export const SELF_PAIR_TICK_MS = 60_000;
-
-/** A request the screen made that the runtime refuses: the desk socket answers with `status` and `code`. */
-export class DeskRefused extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'DeskRefused';
-  }
-}
-
-const notPaired = () => new DeskRefused(409, 'not_paired', 'Nobody paired this screen.');
-
-/** The same pairing with the same PIN: a PIN checked against `a` may act on `b` (DK-S22). */
-const samePin = (a: DeskRow, b: DeskRow) =>
-  a.personId === b.personId && a.pairedAt.getTime() === b.pairedAt.getTime() && a.pinHash === b.pinHash;
-const locked = () => new DeskRefused(409, 'locked', 'Unlock the screen first.');
-const voiceUnavailable = () => new DeskRefused(503, 'voice_unavailable', DESK_WORDS.voiceUnavailable);
-
-/** Why voice typing refused a recording from Talk's mic, as the desk socket says it. */
-function hearRefusal(err: DictationError): DeskRefused {
-  const w = DESK_WORDS.dictation;
-  switch (err.code) {
-    case 'busy':
-      return new DeskRefused(409, 'busy', w.busy);
-    case 'bad_audio':
-      return new DeskRefused(400, 'bad_audio', w.badAudio);
-    case 'too_long':
-      return new DeskRefused(413, 'too_large', w.tooLong);
-    case 'failed':
-      return new DeskRefused(503, 'unavailable', w.failed);
-    default:
-      // No model can hear it now (still downloading, gone), or voice typing's own switch: Talk's voice isn't possible.
-      return voiceUnavailable();
-  }
-}
-/** The hosts service didn't answer (DK-S82): the page keeps what it showed and says it can't reach them. */
-const serversUnavailable = () => new DeskRefused(503, 'unavailable', 'I can’t reach your servers right now.');
-const noSuchServer = () => new DeskRefused(404, 'not_found', 'There is no such server.');
-/** A voice the box doesn't have now, or a sample it can't make (DK-52). */
-const noVoice = () => deskError('no_voice', DESK_WORDS.errors.no_voice);
-const noOwnAssistant = () => new ApiError('conflict', 'You need your assistant on this Whombat first.');
 /** A screen that never said its size is drawn at the Z13's (the editor's too). */
 const DEFAULT_SCREEN_SIZE = { width: 1280, height: 800 } as const;
 /** How long a screen's time zone is kept before it is read again. */
 const ZONE_KEPT_MS = 60_000;
-
-/** A new PIN (DK-26, DK-27): 4 to 6 digits and not too easy to guess, checked before it is hashed or anything used up. */
-function checkNewPin(pin: string): void {
-  const refusal = newPinRefusal(pin);
-  if (refusal === 'easy_pin') throw deskError('easy_pin', DESK_WORDS.errors.easy_pin);
-  if (refusal === 'shape') throw new ApiError('validation_failed', DESK_WORDS.settings.choosePin);
-}
-
-/** `DeskScreen.voices`, a member only when the box names voices it speaks with (DK-S50). */
-function voicesMember(voices: readonly string[] | null): { voices?: string[] } {
-  return voices ? { voices: [...voices] } : {};
-}
-
-/** The camera's checks on real timers (they don't keep the process up). */
-function realAfter(ms: number, fn: () => void): () => void {
-  const timer = setTimeout(fn, ms);
-  timer.unref?.();
-  return () => clearTimeout(timer);
-}
 
 /** `DeskState.remoteHelp` while remote help is on (RH-S08); nothing otherwise, so older consoles see no change. */
 export function remoteHelpLine(remoteHelp: Pick<RemoteHelpService, 'deskView'> | null | undefined) {
@@ -489,7 +445,8 @@ export class DeskService {
         return record;
       },
       seen: (id, size, at) => this.#store.seen(id, size, at),
-      draw: (screen, view) => this.#draw(screen, view),
+      draw: (screen, view, locked) => this.#draw(screen, view, locked),
+      control: (screen, input, locked) => this.#control(screen, input, locked),
       timeZone: async (screen) => (await this.#zoneFor(screen)) ?? null,
       picture: (screen, view, thing, ref) => this.#picture(screen, view, thing, ref),
     };
@@ -510,21 +467,14 @@ export class DeskService {
       warn: (message, err) => services.log.warn({ err: String(err) }, message),
     });
     // Unlinking the Home box or turning off its `screens` job takes its widgets off every screen.
-    const offUnpaired = options.homeBox?.onUnpaired?.((by) => this.forgetHomeboxWidgets(by)) ?? (() => {});
-    const offScreensLost =
-      options.homeBox?.onScreensLost?.((principalId) => this.forgetHomeboxWidgetsForPrincipal(principalId)) ??
-      (() => {});
-    const offScreenLive =
-      options.homeBox?.onScreenLive?.((_box, msg) => {
-        if (msg.kind === 'compare') return;
+    this.#offUnpaired = subscribeHomeboxEvents(options.homeBox, {
+      onUnpaired: (by) => this.forgetHomeboxWidgets(by),
+      onScreensLost: (principalId) => this.forgetHomeboxWidgetsForPrincipal(principalId),
+      onChanged: () => {
         this.#resolver.invalidateAllHomebox('changed');
         this.#viewsDirty = true;
-      }) ?? (() => {});
-    this.#offUnpaired = () => {
-      offUnpaired();
-      offScreensLost();
-      offScreenLive();
-    };
+      },
+    });
     this.#offFrames = onScreenChanges(services, this.#resolver, (match, homeChanged) => {
       if (!((this.#building && match(this.#building)) || (this.#cache && match(this.#cache)))) return;
       this.#viewsDirty = true;
@@ -2048,13 +1998,20 @@ export class DeskService {
     facts: GlanceFacts | null,
     calm: DeskCalmInput | null,
     waitMs: number,
+    locked = view !== 'everything',
   ): Promise<DeskGrid | null> {
     const trying = this.#tryingOf(record.id, ctx.now.getTime());
     const layout = trying?.layout ?? record.layout;
     const spotlight = this.#spotlights.of(record.id, ctx.now.getTime());
     const specs = withSpotlight(deskLayoutWidgets(layout), spotlight, DESK_SCREEN_VIEWS_MAX);
+    const screenCtx = {
+      ...ctx,
+      screen: { id: record.id, name: record.name, locked, shows: homeboxShownRefs(layout) },
+    };
     const resolved =
-      view === 'time' ? new Map<string, Resolved>() : await this.#resolver.resolve(ctx, specs, facts, waitMs);
+      view === 'time'
+        ? new Map<string, Resolved>()
+        : await this.#resolver.resolve(screenCtx, specs, facts, waitMs);
     const warn = (message: string, detail: unknown) =>
       this.services.log.warn(
         { screen: record.id, detail: String(JSON.stringify(detail) ?? detail) },
@@ -2093,12 +2050,13 @@ export class DeskService {
     const ctx = this.#widgetCtx(place, now);
     const facts = this.#factsOf(cache, place, now);
     const box = list.find((r) => r.kind === 'box') ?? defaultBoxRecord(burrowId, show, place.person.id);
-    const grid = await this.#gridFor({ ...box, show }, view, ctx, facts, cache.calm, 0);
+    const locked = !this.lock.unlocked(now.getTime());
+    const grid = await this.#gridFor({ ...box, show }, view, ctx, facts, cache.calm, 0, locked);
     const outputs: { key: string; name: string | null; grid: DeskGrid }[] = [];
     for (const o of this.#outputs?.list ?? []) {
       const record = !o.main ? list.find((r) => r.id === o.id) : undefined;
       if (!record) continue;
-      const g = await this.#gridFor(record, view, ctx, facts, cache.calm, 0);
+      const g = await this.#gridFor(record, view, ctx, facts, cache.calm, 0, locked);
       if (g) outputs.push({ key: o.key, name: o.name, grid: g });
     }
     return { ...(grid ? { grid } : {}), ...(outputs.length > 0 ? { outputs } : {}) };
@@ -2226,7 +2184,11 @@ export class DeskService {
   }
 
   /** `ScreensApi.draw`: what a screen elsewhere draws now for what its lock lets show. */
-  async #draw(record: ScreenRecord, view: DeskCalmView): Promise<{ calm: DeskCalm; grid: DeskGrid }> {
+  async #draw(
+    record: ScreenRecord,
+    view: DeskCalmView,
+    locked = view !== 'everything',
+  ): Promise<{ calm: DeskCalm; grid: DeskGrid }> {
     const at = await this.#placeFor(record);
     if (!at) throw new ApiError('not_found', 'There’s nobody to show this screen for.');
     const now = this.services.clock();
@@ -2236,10 +2198,33 @@ export class DeskService {
     const ctx = this.#widgetCtx(at.place, now);
     const facts = this.#factsOf(at.cache, at.place, now);
     const grid =
-      (await this.#gridFor(record, view, ctx, facts, input, SCREEN_DRAW_WAIT_MS)) ??
-      (await this.#gridFor(record, 'time', ctx, null, null, 0));
+      (await this.#gridFor(record, view, ctx, facts, input, SCREEN_DRAW_WAIT_MS, locked)) ??
+      (await this.#gridFor(record, 'time', ctx, null, null, 0, locked));
     if (!grid) throw new Error('desk: the screen’s grid isn’t one the screen takes');
     return { calm, grid };
+  }
+
+  /** `ScreensApi.control`: forwards one screen control with the screen's id, name, lock state and shown widgets. */
+  async #control(
+    record: ScreenRecord,
+    input: ScreenControlInput,
+    locked: boolean,
+  ): Promise<ScreenControlOutput> {
+    const at = await this.#placeFor(record);
+    const layout = this.#tryingOf(record.id, this.#now())?.layout ?? record.layout;
+    const out = await homeboxScreenControl(
+      this.options.homeBox,
+      record,
+      layout,
+      input,
+      locked,
+      at?.place.locale,
+    );
+    if (out.ok) {
+      this.#resolver.invalidateHomebox(record.burrowId, 'changed');
+      this.#viewsDirty = true;
+    }
+    return out;
   }
 
   /**
@@ -2520,7 +2505,10 @@ export class DeskService {
       ? deskPreviewInput({ ...real, now }, record.show, input.scenario, deskCalmWords(place.locale ?? null))
       : { ...real, now };
     const specs = input.widgets.slice(0, DESK_SCREEN_VIEWS_MAX);
-    const widgetCtx = this.#widgetCtx(place, now);
+    const widgetCtx = {
+      ...this.#widgetCtx(place, now),
+      screen: { id: record.id, name: record.name, locked: false, shows: homeboxShownRefs(record.layout) },
+    };
     const resolved = await this.#resolver.resolve(
       widgetCtx,
       specs,
@@ -2603,13 +2591,11 @@ export class DeskService {
     return { things: this.#things, accounts: this.#resolver.accounts, homeBox: this.options.homeBox };
   }
 
-  /** The Home box was unpaired by `by`: its widgets leave every screen, and a draft being tried with one ends. */
+  /** The Home box was unpaired by `by`, or its `screens` job went away: its widgets leave every screen. */
   async forgetHomeboxWidgets(by: SessionPrincipal): Promise<void> {
-    const target = await this.#screensTarget(by);
-    await this.#forgetHomeboxWidgetsForTarget(target);
+    await this.#forgetHomeboxWidgetsForTarget(await this.#screensTarget(by));
   }
 
-  /** Home API 2: the Home box link or its `screens` job went away: remove Home widgets on the owner's screens. */
   async forgetHomeboxWidgetsForPrincipal(principalId: string): Promise<void> {
     const [row] = await this.services.db
       .select({ id: principals.id, burrowId: principals.burrowId })
@@ -2617,19 +2603,15 @@ export class DeskService {
       .where(eq(principals.id, principalId));
     if (!row) return;
     this.#resolver.invalidateHomebox(row.burrowId, 'paired');
-    await this.#forgetHomeboxWidgetsForTarget({ id: row.id, burrowId: row.burrowId });
+    await this.#forgetHomeboxWidgetsForTarget(row);
   }
 
   async #forgetHomeboxWidgetsForTarget(target: { id: string; burrowId: string }): Promise<void> {
-    let changed = false;
-    for (const record of await this.#store.list(target.burrowId)) {
-      const layout = withoutHomeboxWidgets(record.layout);
-      const trying = this.#trying.get(record.id);
-      if (trying && withoutHomeboxWidgets(trying.layout)) this.#trying.delete(record.id);
-      if (!layout) continue;
-      await this.#commit(target, updateScreen, { id: record.id, layout });
-      changed = true;
-    }
+    const changed = await clearHomeboxFromScreens(
+      await this.#store.list(target.burrowId),
+      this.#trying,
+      (id, layout) => this.#commit(target, updateScreen, { id, layout }).then(() => undefined),
+    );
     if (changed) await this.#screensChanged(target.burrowId);
   }
 

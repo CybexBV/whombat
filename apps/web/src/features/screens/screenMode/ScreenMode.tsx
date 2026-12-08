@@ -17,6 +17,7 @@ import {
 } from '@whombat/client/desk';
 import { useDeskClock } from '@whombat/client/desk/react';
 import { formatClock } from '@whombat/core/text';
+import type { ScreenControlAnswer, ScreenControlRequest } from '@whombat/screen';
 import { ChipIcon, Screen, ScreenChip } from '@whombat/screen/react';
 import { Lock, LockOpen, Maximize, Minimize } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -206,17 +207,26 @@ function LiveScreen({ deps, onRemoved }: { deps: ScreenModeDeps; onRemoved: () =
   const loadImage = useScreenModeImages(useCallback(() => apiRef.current, []));
 
   // `screen.state` every 10 s, every 3 s for two minutes after a touch or while Home's widgets show; `known` keeps
-  // unchanged answers small.
+  // unchanged answers small. A kick (a touch after a while, unlocking, a Home control's answer) asks at once on the
+  // same session: the session reconnects by itself, and opening a new one would hold up a control sent meanwhile.
+  const askNow = useRef<() => void>(() => {});
   useEffect(() => {
-    void kick;
     const { api, close } = deps.screen();
     apiRef.current = api;
     let live = true;
     let etag: string | undefined;
     let home = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let asking = false;
+    let again = false;
     const ask = async () => {
       if (!live) return;
+      if (asking) {
+        again = true;
+        return;
+      }
+      clearTimeout(timer);
+      asking = true;
       try {
         const r = await api.state({ size: sizeRef.current, ...(etag ? { known: etag } : {}) });
         if (!live) return;
@@ -228,19 +238,44 @@ function LiveScreen({ deps, onRemoved }: { deps: ScreenModeDeps; onRemoved: () =
         }
       } catch (error) {
         if (!live) return;
-        if (screenRemoved(error)) return removed.current();
+        if (screenRemoved(error)) {
+          asking = false;
+          return removed.current();
+        }
         setOnline(false);
+      }
+      asking = false;
+      if (!live) return;
+      if (again) {
+        again = false;
+        void ask();
+        return;
       }
       timer = setTimeout(ask, pollDelay(Date.now(), touchedAt.current, home));
     };
+    askNow.current = () => void ask();
     void ask();
     return () => {
       live = false;
       clearTimeout(timer);
+      askNow.current = () => {};
       apiRef.current = null;
       close();
     };
-  }, [deps, kick]);
+  }, [deps]);
+  useEffect(() => {
+    if (kick > 0) askNow.current();
+  }, [kick]);
+  // A Home widget's control, sent as this screen; its answer reads the screen again at once.
+  const control = useCallback(async (request: ScreenControlRequest): Promise<ScreenControlAnswer> => {
+    const api = apiRef.current;
+    if (!api?.control) return { ok: false, error: { code: 'not_linked' } };
+    try {
+      return await api.control(request);
+    } finally {
+      askNow.current();
+    }
+  }, []);
 
   const touch = useCallback(() => {
     const first = touchedAt.current === null || Date.now() - touchedAt.current > 3000;
@@ -319,6 +354,7 @@ function LiveScreen({ deps, onRemoved }: { deps: ScreenModeDeps; onRemoved: () =
         {...COUNCIL_ART}
         onTouch={touch}
         onUnlock={() => setPinPad(true)}
+        onControl={control}
         answerElsewhere
         locked={!unlocked}
       />

@@ -265,6 +265,7 @@ export const BOX_SETTINGS = {
   'remoteHelp.visits': never('appliance.help', 'Read the support visits'),
 
   // A screen elsewhere has its own session; the assistant never speaks for it.
+  'screen.control': NONE,
   'screen.image': NONE,
   'screen.lock': NONE,
   'screen.state': NONE,

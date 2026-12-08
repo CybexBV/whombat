@@ -26,6 +26,8 @@ import {
   BOX_ASKS,
   type BoxAskName,
   type BoxHandle,
+  type ControlInput,
+  ControlOutput,
   HOME_API,
   HOME_BOX_PORTS,
   HOME_CALLS,
@@ -45,6 +47,7 @@ import {
   type LinkRefused,
   linkedBoxOf,
   type PeerIdString,
+  parseHomeWidgetRef,
   readCall,
   type TunnelClosedWhy,
   type TunnelId,
@@ -52,7 +55,7 @@ import {
 import { type ByteStream, fingerprint, type Identity } from '@whombat/secure-channel';
 import { and, eq } from 'drizzle-orm';
 import { accounts, burrows, principals } from '../db/schema/index';
-import type { HomeboxAnswer } from '../desk/widgets/homebox';
+import type { HomeboxAnswer, HomeboxControlAnswer, ScreenHomeboxAsker } from '../desk/widgets/homebox';
 import { GENERIC_PUSH_TITLE, genericPushText, previewBody, previewTitle } from '../domain/push-preview';
 import { tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
@@ -91,7 +94,20 @@ const ADD_LINK_WAIT_MS = 10_000;
 const UNLINK_TELL_MS = 2_000;
 /** How long a screen's widget ask waits for the Home box. */
 const SCREEN_ASK_MS = 4_000;
-const SCREEN_ASKER: LinkAsker = { who: 'screen', screen: 'screens', locked: true };
+/** How long a screen's control ask waits for the Home box (includes device confirmation wait). */
+const SCREEN_CONTROL_MS = 8_000;
+
+function screenLinkAsker(asker: ScreenHomeboxAsker): LinkAsker {
+  const name = asker.name?.trim().slice(0, 80);
+  const shows = asker.shows?.filter((ref) => parseHomeWidgetRef(ref) !== null).slice(0, 64);
+  return {
+    who: 'screen',
+    screen: asker.screen,
+    locked: asker.locked,
+    ...(name ? { name } : {}),
+    ...(shows !== undefined ? { shows } : {}),
+  };
+}
 
 export interface HomeBoxServiceOptions {
   /** Override folder holding `<box>.json` link files (defaults to `$WHOMBAT_HOME/home-links`). */
@@ -280,14 +296,20 @@ export class HomeBoxService {
   }
 
   /**
-   * What one of a screen's Home widgets shows now (the Home box's `widget` call, with `screens` job), checked against
-   * the contract; no screens-enabled link, unreachable, or an invalid answer says why instead.
+   * What one of a screen's Home widgets shows now (the Home box's `widget` call, with `screens` job), asked with that
+   * screen's real id and lock state, checked against the contract; no screens-enabled link, unreachable, or an invalid
+   * answer says why instead.
    */
-  async screenWidget(ref: string, lang: Lang, deadlineMs = SCREEN_ASK_MS): Promise<HomeboxAnswer> {
+  async screenWidget(
+    ref: string,
+    lang: Lang,
+    asker: ScreenHomeboxAsker,
+    deadlineMs = SCREEN_ASK_MS,
+  ): Promise<HomeboxAnswer> {
     const entry = this.firstScreenLink();
     if (!entry?.link) return { ok: false, error: { code: 'not_linked' } };
     const answer = await entry.link.ask({
-      asker: SCREEN_ASKER,
+      asker: screenLinkAsker(asker),
       minor: HOME_API.minor,
       lang,
       call: 'widget',
@@ -298,6 +320,36 @@ export class HomeBoxService {
     const view = HomeWidgetView.safeParse(answer.output);
     if (view.success) return { ok: true, view: view.data };
     this.services.log.warn({ ref }, 'home-box: a widget’s answer isn’t a widget’s view');
+    return { ok: false, error: { code: 'unreachable', since: this.services.clock().toISOString() } };
+  }
+
+  /**
+   * Sends one device control from a screen (the Home box's `control` call, with `screens` job), carrying that screen's
+   * real id, name, lock state and the Home widgets its dashboard shows so the Home box enforces scope and door unlock.
+   */
+  async screenControl(
+    input: ControlInput,
+    lang: Lang,
+    asker: ScreenHomeboxAsker,
+    deadlineMs = SCREEN_CONTROL_MS,
+  ): Promise<HomeboxControlAnswer> {
+    const entry = this.firstScreenLink();
+    if (!entry?.link) return { ok: false, error: { code: 'not_linked' } };
+    const answer = await entry.link.ask({
+      asker: screenLinkAsker({ ...asker, shows: asker.shows ?? [] }),
+      minor: HOME_API.minor,
+      lang,
+      call: 'control',
+      input,
+      deadlineMs,
+    });
+    if (!answer.ok) return { ok: false, error: answer.error };
+    const parsed = ControlOutput.safeParse(answer.output);
+    if (parsed.success) return { ok: true, result: parsed.data };
+    this.services.log.warn(
+      { device: input.device, control: input.control },
+      'home-box: a control’s answer isn’t a control’s output',
+    );
     return { ok: false, error: { code: 'unreachable', since: this.services.clock().toISOString() } };
   }
 

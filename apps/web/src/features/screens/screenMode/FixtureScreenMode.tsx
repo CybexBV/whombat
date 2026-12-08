@@ -12,6 +12,7 @@ import { type ScreenModeDeps, ScreenModePage, type ScreenRecord } from './Screen
 const SEEDED: Record<string, { endpoint: string; screen: ScreenRecord }> = {
   kitchen: { endpoint: 'end_kitchen', screen: { id: 'scr_kitchen1', name: 'Kitchen tablet' } },
   office: { endpoint: 'end_office', screen: { id: 'scr_office01', name: 'Office monitor' } },
+  kitchenwall: { endpoint: 'end_kitchenwall', screen: { id: 'scr_kitchenwall', name: 'Kitchen wall' } },
 };
 
 export function FixtureScreenMode({ as }: { as?: string | undefined }) {

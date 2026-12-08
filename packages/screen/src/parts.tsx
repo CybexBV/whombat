@@ -15,6 +15,7 @@ import {
   useState,
 } from 'react';
 import { blocksIn } from './forms';
+import type { HomeControlStore } from './homeControl';
 import type { DeskElderPose, DeskFlowElder, DeskImage, DeskViewTone } from './types';
 import s from './widgets.module.css';
 import { screenNumberText, screenWords } from './words';
@@ -48,6 +49,13 @@ export interface ScreenEnv {
   onBig?: ((id: string) => void) | undefined;
   /** A widget hiding words while locked was touched. */
   onUnlock?: (() => void) | undefined;
+  /**
+   * The screen's Home controls (docs/decisions/home.md), when its host sends them (`onControl`); without it the Home
+   * widgets only read.
+   */
+  home?: HomeControlStore | undefined;
+  /** The screen is locked: a door or gate opens only once it is unlocked. */
+  locked?: boolean | undefined;
   editing: boolean;
 }
 

@@ -24,6 +24,8 @@ import type {
   DeskVoice,
   EnrollDisplayRequestOutput,
   EnrollDisplayStatusOutput,
+  ScreenControlInput,
+  ScreenControlOutput,
   ScreenImage,
   ScreenLock,
   ScreenStateOutput,
@@ -130,6 +132,8 @@ export interface ScreenApi {
     input: { thing: string; ref: string },
     options?: { signal?: AbortSignal },
   ): Promise<{ type: ScreenImage['type']; bytes: Uint8Array }>;
+  /** Sends a Home box control as this screen (with its real id, lock state and shown widgets). */
+  control?(input: ScreenControlInput): Promise<ScreenControlOutput>;
 }
 
 /** The six letters' side over an unenrolled session. */
@@ -147,6 +151,7 @@ export function screenApi(session: ApplianceSession): ScreenApi {
     unlock: (pin) => sessionOps.screenUnlock(session, pin),
     lock: () => sessionOps.screenLock(session),
     image: async (input, options) => screenImageBytes(await sessionOps.screenImage(session, input, options)),
+    control: (input) => sessionOps.screenControl(session, input),
   };
 }
 

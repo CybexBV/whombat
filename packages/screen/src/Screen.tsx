@@ -21,6 +21,7 @@ import { type AttentionActions, AttentionModal, LockIcon } from './AttentionModa
 import { edgeTone, MODAL_CLOSED, type ModalState, modalView, pill } from './attention';
 import { bigSize, PAGE_NAMES_MIN, type PagesAt, pagesAt, SPOTLIGHT_S, spotAt } from './forms';
 import { BAR, cellRect, GAP, type Grid, PAD, type Placed, pageOn, screenGrid } from './grid';
+import { HomeControlStore, type ScreenControlAnswer, type ScreenControlRequest } from './homeControl';
 import { screenFormatLocale } from './i18n/catalog';
 import {
   keepPager,
@@ -86,6 +87,11 @@ export interface ScreenProps extends AttentionActions {
   onUnlock?: (() => void) | undefined;
   /** Someone touched the screen (a screen elsewhere asks for its state sooner). */
   onTouch?: (() => void) | undefined;
+  /**
+   * Sends a Home widget's control as this screen (`screen.control`). Without it the Home widgets
+   * only read. The host reads the screen again once it answers, so the device's own report shows.
+   */
+  onControl?: ((request: ScreenControlRequest) => Promise<ScreenControlAnswer>) | undefined;
   /** The editor: cells drawn, nothing reacts to touch, no modal, no turning. */
   editing?: boolean | undefined;
   /** The current page's widgets as the editor has them (a draft, mid-drag); else the page's own on this grid. */
@@ -312,6 +318,19 @@ export function Screen(props: ScreenProps) {
   /* A widget opened big (DK-140) */
   const [big, setBig] = useState<string | null>(null);
 
+  /* Home's controls: one store for the dashboard and a widget opened big, so both show the same moment */
+  const controls = !!props.onControl && !editing;
+  const [home] = useState(
+    () =>
+      new HomeControlStore({
+        send: (request) =>
+          latest.current.onControl?.(request) ??
+          Promise.resolve({ ok: false, error: { code: 'not_linked' } }),
+        onUnlock: () => latest.current.onUnlock?.(),
+      }),
+  );
+  useEffect(() => () => home.dispose(), [home]);
+
   /* The page's widgets */
   const views = useMemo(() => new Map(state.views.map((v) => [v.id, v])), [state.views]);
   const current = pages[page];
@@ -357,6 +376,8 @@ export function Screen(props: ScreenProps) {
       onUnlock: has.unlock ? () => latest.current.onUnlock?.() : undefined,
       onAttention: () => setModal({ pill: true, shown: null }),
       onBig: (id) => setBig(id),
+      home: controls ? home : undefined,
+      locked: props.locked,
     }),
     [
       props.assistant,
@@ -372,6 +393,9 @@ export function Screen(props: ScreenProps) {
       has.done,
       has.unlock,
       latest,
+      controls,
+      home,
+      props.locked,
     ],
   );
 
@@ -435,7 +459,9 @@ export function Screen(props: ScreenProps) {
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const onPointerDown = (e: PointerEvent) => {
     if (editing) return;
-    swipe.current = { x: e.clientX, y: e.clientY };
+    // A slider dragged sideways is a control, not a swipe.
+    const onControl = (e.target as Element | null)?.closest?.('[data-control]');
+    swipe.current = onControl ? null : { x: e.clientX, y: e.clientY };
     if (!controlled) setPager((p) => pagerTouch(p, now));
     latest.current.onTouch?.();
   };

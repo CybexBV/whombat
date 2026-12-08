@@ -36,6 +36,8 @@
  * - `screen.unlock {pin}` (secret) → `ScreenLock`; `screen.lock` → `ScreenLock`. Unlocked it shows what *A summary*
  *   hides; it never answers questions or takes a look's step (on the phone or the box's own screen).
  * - `screen.image {thing, ref}` → `ScreenImage`: a picture one of its views names.
+ * - `screen.control {device, control, value, request}` → `ScreenControlOutput`: sends a Home box control as this
+ *   screen (real screen id, name, lock state and the Home widgets its dashboard shows). Doors and gates need unlocking.
  *
  * Every change answers `desk.changed` (topic `me`), as the other `desk.*` ops.
  */
@@ -68,6 +70,16 @@ import {
 } from '@whombat/core/domain';
 import { z } from 'zod';
 import { EnrolledOutput, NewEndpoint, PairingId } from './enrollment.js';
+import {
+  HomeErrorShape,
+  HomeId,
+  HomeReadingShape,
+  HomeRequestId,
+  HomeStateWordShape,
+  HomeTimestamp,
+  HomeValueId,
+  HomeValueWordShape,
+} from './home-box.js';
 
 const Name = displayLine(40);
 
@@ -247,3 +259,33 @@ export const ScreenImage = z.object({
     .regex(/^[A-Za-z0-9+/]*={0,2}$/),
 });
 export type ScreenImage = z.infer<typeof ScreenImage>;
+
+/**
+ * A screen's Home box control (`screen.control`): strict input carrying the device id, the value's control word, the
+ * wanted value and the tap's request id. Whombat supplies the screen's own id, name, lock state and shown Home widgets.
+ */
+export const ScreenControlInput = z.strictObject({
+  device: HomeId,
+  control: HomeValueWordShape,
+  value: z.union([z.boolean(), z.number().finite(), HomeStateWordShape]),
+  request: HomeRequestId,
+});
+export type ScreenControlInput = z.infer<typeof ScreenControlInput>;
+
+/** What the Home box answered for `screen.control`: confirmed / on its way, or a structured Home error. */
+export const ScreenControlOutput = z.discriminatedUnion('ok', [
+  z.object({
+    ok: z.literal(true),
+    request: HomeRequestId,
+    value: HomeValueId,
+    outcome: z.enum(['confirmed', 'on_its_way']),
+    reading: HomeReadingShape.nullable(),
+    at: HomeTimestamp,
+    again: z.boolean(),
+  }),
+  z.object({
+    ok: z.literal(false),
+    error: HomeErrorShape,
+  }),
+]);
+export type ScreenControlOutput = z.infer<typeof ScreenControlOutput>;

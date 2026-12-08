@@ -8,6 +8,7 @@
 export * from './attention';
 export * from './forms';
 export * from './grid';
+export * from './homeControl';
 export * from './pager';
 export * from './specs';
 export * from './times';

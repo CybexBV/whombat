@@ -192,9 +192,8 @@ export const DESK_SCREENS_WORDS = treeCatalogs(
       homePlace: 'Where',
       homeDoor: 'Door or gate',
       homeWhole: 'The whole home',
-      homeLater: 'Later',
       homeLocked:
-        'Shows its values to anyone who walks past. Once Home may switch, its lights, blinds and heating work without unlocking.',
+        'Shows its values to anyone who walks past. Its lights, blinds and heating work locked or not; a door or gate opens only once the screen is unlocked.',
       limits: 'Limits',
       limitsChoices: { used: 'Used', left: 'Left' },
       limitsHint: 'Used fills up as a subscription is used; left empties.',
@@ -435,9 +434,8 @@ export const DESK_SCREENS_WORDS = treeCatalogs(
       homePlace: 'Waar',
       homeDoor: 'Deur of hek',
       homeWhole: 'Het hele huis',
-      homeLater: 'Later',
       homeLocked:
-        'Toont zijn waarden aan iedereen die langsloopt. Zodra Thuis mag schakelen, werken de lampen, zonwering en verwarming zonder ontgrendelen.',
+        'Toont zijn waarden aan iedereen die langsloopt. De lampen, zonwering en verwarming werken vergrendeld of niet; een deur of hek gaat pas open als het scherm ontgrendeld is.',
       limits: 'Limieten',
       limitsChoices: { used: 'Gebruikt', left: 'Over' },
       limitsHint: 'Gebruikt loopt vol naarmate een abonnement wordt gebruikt; over loopt leeg.',

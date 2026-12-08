@@ -61,10 +61,12 @@ import {
   deskLayoutWidgets,
   deskPinBackoffS,
   deskPinTooEasy,
+  ScreenControlInput,
   ScreenImage,
   type ScreenLock,
   type ScreenState,
 } from './contract';
+import { createFakeHomeboxScreenState, fakeHomeboxControl } from './fakeHomebox';
 import {
   FAKE_DOORBELL_WIDGET,
   type FakeScreen,
@@ -163,6 +165,8 @@ export interface FakeDesk {
   displayLetters(endpoint: string): string | null;
   /** Someone rings the doorbell: each screen whose choice is *Show it big* shows it for a minute. */
   ringDoorbell(): void;
+  /** An owner pauses all of the Home box's control (`by` their name), or lets it go on: every Home widget says so. */
+  pauseHomebox(paused: boolean, by?: string): void;
 }
 
 const LETTERS = ['KXQM', 'TRAW', 'HNVB', 'PDGY', 'CJEF'];
@@ -302,6 +306,7 @@ export function createFakeDesk(options: FakeDeskOptions = {}): FakeDesk {
     string,
     { requestId: string; code: string; label: string; expiresAt: number; screen?: string }
   >();
+  const homeboxState = createFakeHomeboxScreenState();
   const unlocks = new Map<string, { until: number; wrong: number; retryAt: number }>();
   let trying: { screen: string; layout: DeskLayout; until: number } | null = null;
   /** The doorbell rang: until when, and which ring (its moment's id). */
@@ -470,7 +475,7 @@ export function createFakeDesk(options: FakeDeskOptions = {}): FakeDesk {
         return ok({
           name: name ?? w.burrow,
           calm: fakeDeskCalm(w, show, scenario, at),
-          views: fakeViews(w, parsed.data.widgets, scenario),
+          views: fakeViews(w, parsed.data.widgets, scenario, homeboxState),
           attention: deskAttentionFor(fakeDeskCalmInput(w, show, scenario, at), show, 'everything', x.popups),
         });
       }
@@ -576,7 +581,12 @@ export function createFakeDesk(options: FakeDeskOptions = {}): FakeDesk {
     const t = trying && trying.screen === x.id && trying.until > now() ? trying : null;
     const layout = t ? t.layout : x.layout;
     const rang = ring && ring.until > now() && (x.doorbell ?? 'big') === 'big' ? ring : null;
-    const views = fakeViews(w, [...(rang ? [FAKE_DOORBELL_WIDGET] : []), ...deskLayoutWidgets(layout)]);
+    const views = fakeViews(
+      w,
+      [...(rang ? [FAKE_DOORBELL_WIDGET] : []), ...deskLayoutWidgets(layout)],
+      'now',
+      homeboxState,
+    );
     const body: Omit<ScreenState, 'etag' | 'now'> = {
       screen: { id: x.id, name: x.name, popups: x.popups },
       whombat: name ?? w.burrow,
@@ -676,6 +686,38 @@ export function createFakeDesk(options: FakeDeskOptions = {}): FakeDesk {
       case 'screen.image':
         // The fake's views name no pictures.
         return err(404, 'not_found', 'No such picture.');
+      case 'screen.control': {
+        const parsed = ScreenControlInput.safeParse(raw);
+        if (!parsed.success) return invalid();
+        const lock = lockOf(endpoint);
+        const unlocked = lock.state === 'unlocked';
+        if (unlocked) {
+          const u = unlocks.get(endpoint);
+          if (u) u.until = now() + DESK_SCREEN_UNLOCK_IDLE_S * 1000;
+        }
+        const locked = !unlocked;
+        if (locked && settings.lockedView === 'time') {
+          return ok({
+            ok: false,
+            error: {
+              code: 'not_controllable',
+              value: `${parsed.data.device}.${parsed.data.control}`,
+              why: 'not_on_this_screen',
+            },
+          });
+        }
+        if (!world?.home) return ok({ ok: false, error: { code: 'not_linked' } });
+        const t = trying && trying.screen === x.id && trying.until > now() ? trying : null;
+        const layout = t ? t.layout : x.layout;
+        const shown = [
+          ...new Set(
+            deskLayoutWidgets(layout)
+              .filter((w) => w.type === 'panel' && w.ref?.startsWith('homebox:'))
+              .map((w) => w.ref as string),
+          ),
+        ];
+        return ok(fakeHomeboxControl(homeboxState, shown, locked, parsed.data, isoNow()));
+      }
       default:
         return err(404, 'unknown_op', `No operation ${op}`);
     }
@@ -831,6 +873,12 @@ export function createFakeDesk(options: FakeDeskOptions = {}): FakeDesk {
       ring = { until: now() + DESK_SPOTLIGHT_S * 1000, n: (ring?.n ?? 0) + 1 };
       changed();
     },
+    pauseHomebox(paused, by) {
+      homeboxState.paused = paused;
+      homeboxState.pausedBy = paused ? (by ?? null) : null;
+      homeboxState.pausedSince = paused ? isoNow() : null;
+      changed();
+    },
   };
 }
 
@@ -898,6 +946,7 @@ export function fakeScreenDevice(
       unlock: (pin) => call('screen.unlock', { pin }),
       lock: () => call('screen.lock'),
       image: async (input) => screenImageBytes(ScreenImage.parse(await call('screen.image', input))),
+      control: (input) => call('screen.control', input),
     },
   };
 }
