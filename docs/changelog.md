@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 8 December 2026
 
+- Your Victron charging station’s page shows when new firmware is ready, its Wi-Fi signal, when it last restarted,
+  its charging power over time and every charging session with the energy per month. You can connect the station
+  beside your GX for this.
 - In the next phone app update, switching Whombats keeps your other Whombats’ notifications and live activities intact and warns you first if unsent offline messages are still waiting to go out.
 - In the next phone app update, failures always show as alerts instead of disappearing toasts, background connections pause cleanly to save battery, temporary upload photos are deleted right away, and touch targets meet 44dp across every screen.
 - The web app recovers cleanly after an update or unexpected error instead of showing a blank page, updates HTML previews when a message changes, and shows clear errors when exports, deploy pages or downloads fail.
