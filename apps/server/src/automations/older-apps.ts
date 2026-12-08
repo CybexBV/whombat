@@ -19,7 +19,7 @@ import {
   THING_AUTOMATIONS_MINOR,
 } from '@whombat/protocol/session';
 import { ApiError } from '../lib/errors';
-import { newerDefinition, startedByFindMy } from './release-gate';
+import { newerDefinition, setsQuiet, startedByFindMy } from './release-gate';
 
 /** The protocol minor that reads automations started by mail and their `connection_actions` steps. */
 export const MAIL_AUTOMATIONS_MINOR = 3;
@@ -69,13 +69,6 @@ export const readsHelpdeskAutomations = (minor: number | undefined) =>
 export const readsQuietAutomations = (minor: number | undefined) =>
   minor === undefined || minor >= QUIET_AUTOMATIONS_MINOR;
 
-/** Whether a definition (or draft) sets `quiet` on a step or its recipe, on or off. */
-function hasQuiet(definition: unknown): boolean {
-  const d = definition as { steps?: { quiet?: unknown }[]; recipe?: { quiet?: unknown } } | null;
-  if (d?.recipe && d.recipe.quiet !== undefined) return true;
-  return Array.isArray(d?.steps) && d.steps.some((s) => s?.quiet !== undefined);
-}
-
 /** Whether a definition (or draft) has a help desk trigger. */
 function hasHelpdeskTrigger(definition: unknown): boolean {
   const triggers = (definition as { triggers?: { kind?: string }[] } | null)?.triggers;
@@ -92,7 +85,7 @@ function unreadableRounds(definition: unknown, minor: number | undefined): boole
 
 /** Whether an app at `minor` can't read this definition (or draft). */
 function unreadable(definition: unknown, minor: number | undefined): boolean {
-  if (!readsQuietAutomations(minor) && hasQuiet(definition)) return true;
+  if (!readsQuietAutomations(minor) && setsQuiet(definition)) return true;
   if (!readsHelpdeskAutomations(minor) && hasHelpdeskTrigger(definition)) return true;
   if (unreadableRounds(definition, minor)) return true;
   if (!readsDirectAutomations(minor) && hasDirectParts(definition)) return true;

@@ -1,7 +1,7 @@
 /**
  * Automations the release before them can't run (docs/decisions/automation-recipes.md): one started by incoming mail,
  * by Find My or by something going down or coming back, one that acts without AI or starts on Home Assistant or UniFi
- * Protect, one started by a help desk, and one with a step that proposes or makes changes in the person's connected services. That release would
+ * Protect, one started by a help desk, one with a quiet agent step, and one with a step that proposes or makes changes in the person's connected services. That release would
  * run them as the person, read past the outsiders' mark and send them unchanged to older phones, which then refuse the
  * whole Automations list. A box makes, turns on and runs them only when the release it would go back to after a
  * failed update knows them too: that is what this gate tells.
@@ -39,6 +39,9 @@ export const DIRECT_AUTOMATIONS_LATER =
   'Automations that act by themselves or start on Home Assistant or UniFi Protect come with the next update.';
 /** The same about one that starts on a new ticket or a customer's answer in Freshdesk or Freshservice. */
 export const HELPDESK_AUTOMATIONS_LATER = 'Help desk automations come with the next update.';
+/** The same about one whose agent step stays quiet until it has something to say. */
+export const QUIET_AUTOMATIONS_LATER =
+  'Automations that stay quiet until they have something to say come with the next update.';
 
 /**
  * The first schema of a release that runs findmy automations (`runtime_releases.schema`): a release the box would go
@@ -121,6 +124,13 @@ export const FINANCE_BANK_RULES_SCHEMA = '0119_finance_bank_rules';
  */
 export const financeAiReadingSchema = (): string | null => migrationTag('finance_ai_reading');
 
+/**
+ * The first schema of a release that runs quiet agent steps (`quiet` on a step or a recipe, `messages.quiet`): the
+ * release before it can't read such a definition and sends it unchanged to phones that refuse it, and would post every
+ * run. Found by its name in this build's migrations, so it follows the migration if it is renumbered before it lands.
+ */
+export const quietSchema = (): string | null => migrationTag('quiet_requests');
+
 type Json = unknown;
 
 const kindOf = (value: Json): unknown =>
@@ -159,20 +169,28 @@ export function startedByHelpdesk(definition: Json): boolean {
   return listOf(definition, 'triggers').some((t) => kindOf(t) === 'helpdesk');
 }
 
+/** Whether a definition (or a saved draft, valid or not) sets `quiet` on a step or its recipe, on or off. */
+export function setsQuiet(definition: Json): boolean {
+  const recipe =
+    definition && typeof definition === 'object' ? (definition as { recipe?: Json }).recipe : null;
+  if (recipe && typeof recipe === 'object' && (recipe as { quiet?: unknown }).quiet !== undefined)
+    return true;
+  return listOf(definition, 'steps').some(
+    (s) => !!s && typeof s === 'object' && (s as { quiet?: unknown }).quiet !== undefined,
+  );
+}
+
 /** Whether a definition (or a saved draft, valid or not) has anything the release before these automations lacks. */
 export function newerDefinition(definition: Json): boolean {
   if (!definition || typeof definition !== 'object') return false;
   return (
+    setsQuiet(definition) ||
     startedByMail(definition) ||
     startedByFindMy(definition) ||
     startedByThing(definition) ||
     startedByHelpdesk(definition) ||
     hasDirectParts(definition) ||
-    listOf(definition, 'steps').some(
-      (s) =>
-        kindOf(s) === 'connection_actions' ||
-        (kindOf(s) === 'dispatch_agent' && (s as { proposeActions?: unknown }).proposeActions !== undefined),
-    )
+    proposesActions(definition)
   );
 }
 
@@ -197,7 +215,19 @@ export function laterWords(definition: Json): string {
   if (startedByFindMy(definition)) return FIND_MY_AUTOMATIONS_LATER;
   if (startedByHelpdesk(definition)) return HELPDESK_AUTOMATIONS_LATER;
   if (hasDirectParts(definition)) return DIRECT_AUTOMATIONS_LATER;
-  return startedByThing(definition) ? THING_AUTOMATIONS_LATER : ACTION_AUTOMATIONS_LATER;
+  if (startedByThing(definition)) return THING_AUTOMATIONS_LATER;
+  return proposesActions(definition) || !setsQuiet(definition)
+    ? ACTION_AUTOMATIONS_LATER
+    : QUIET_AUTOMATIONS_LATER;
+}
+
+/** A definition with a step that proposes or makes changes in the person's connected services. */
+function proposesActions(definition: Json): boolean {
+  return listOf(definition, 'steps').some(
+    (s) =>
+      kindOf(s) === 'connection_actions' ||
+      (kindOf(s) === 'dispatch_agent' && (s as { proposeActions?: unknown }).proposeActions !== undefined),
+  );
 }
 
 /**
@@ -307,6 +337,12 @@ export const schemaKnowsFinanceCostCheck = (schema: string | null): boolean =>
 export const schemaKnowsFinanceBankRules = (schema: string | null): boolean =>
   schema !== null && schema >= FINANCE_BANK_RULES_SCHEMA;
 
+/** Whether a recorded schema has the migration of quiet agent steps or a later one. */
+export const schemaKnowsQuiet = (schema: string | null): boolean => {
+  const first = quietSchema();
+  return schema !== null && first !== null && schema >= first;
+};
+
 /** Whether a recorded schema has the migration of Finance's AI reading or a later one. */
 export const schemaKnowsFinanceAiReading = (schema: string | null): boolean => {
   const first = financeAiReadingSchema();
@@ -344,6 +380,8 @@ export class NewerAutomationsGate {
   readonly #knowsFinanceBankRules = new Set<string>();
   /** Releases found there with a schema that knows Finance's AI reads. */
   readonly #knowsFinanceAiReading = new Set<string>();
+  /** Releases found there with a schema that runs quiet agent steps. */
+  readonly #knowsQuiet = new Set<string>();
 
   constructor(
     private readonly config: Pick<Config, 'NODE_ENV' | 'WHOMBAT_RELEASE_ID'>,
@@ -470,6 +508,14 @@ export class NewerAutomationsGate {
     return this.#schemaReady(schemaKnowsFinanceAiReading, this.#knowsFinanceAiReading);
   }
 
+  /**
+   * Whether automations with a quiet agent step may be made, turned on and run: as `helpdeskReady`, with the quiet
+   * steps' schema (`quietSchema`).
+   */
+  async quietReady(): Promise<boolean> {
+    return this.#schemaReady(schemaKnowsQuiet, this.#knowsQuiet);
+  }
+
   async #schemaReady(knows: (schema: string | null) => boolean, found: Set<string>): Promise<boolean> {
     if (this.config.NODE_ENV !== 'production') return true;
     const target = rollbackTarget(this.#facts?.() ?? null, this.config.WHOMBAT_RELEASE_ID?.trim() || null);
@@ -482,14 +528,21 @@ export class NewerAutomationsGate {
 
   /** Whether `definition` waits for the next update now: such an automation isn't made, turned on or run. */
   async holds(definition: Json): Promise<boolean> {
-    if (!newerDefinition(definition)) return false;
-    return (
+    return (await this.heldWords(definition)) !== null;
+  }
+
+  /** The line the person is told while `definition` waits for the next update, or null when it doesn't wait. */
+  async heldWords(definition: Json): Promise<string | null> {
+    if (!newerDefinition(definition)) return null;
+    if (
       !(await this.ready()) ||
       (startedByFindMy(definition) && !(await this.findMyReady())) ||
       (startedByThing(definition) && !(await this.thingsReady())) ||
       (hasDirectParts(definition) && !(await this.directReady())) ||
       (startedByHelpdesk(definition) && !(await this.helpdeskReady()))
-    );
+    )
+      return laterWords(definition);
+    return setsQuiet(definition) && !(await this.quietReady()) ? QUIET_AUTOMATIONS_LATER : null;
   }
 
   /** Whether a run waits for the next update now, kept as it is until it may go on. */
@@ -505,13 +558,17 @@ export class NewerAutomationsGate {
       !(await this.helpdeskReady())
     )
       return true;
-    return (
-      (startedByHomeKind(run.trigger.kind) || hasDirectParts(run.definition)) && !(await this.directReady())
-    );
+    if (
+      (startedByHomeKind(run.trigger.kind) || hasDirectParts(run.definition)) &&
+      !(await this.directReady())
+    )
+      return true;
+    return setsQuiet(run.definition) && !(await this.quietReady());
   }
 
   /** Refuses `definition` with the line the person is told, while such automations wait for the next update. */
   async refuse(definition: Json): Promise<void> {
-    if (await this.holds(definition)) throw conflict(laterWords(definition));
+    const words = await this.heldWords(definition);
+    if (words) throw conflict(words);
   }
 }

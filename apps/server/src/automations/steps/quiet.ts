@@ -5,7 +5,7 @@
  * found nothing leaves nothing behind. The run keeps the step, its output and its turn: the automation's run list shows
  * it like any other run.
  */
-import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, ne, or, type SQL, sql } from 'drizzle-orm';
 import { removeLoneMessage } from '../../commands/message-edits';
 import type { ApplyContext } from '../../commit/types';
 import { automationRunSteps, automationRuns, dispatches, messages } from '../../db/schema/index';
@@ -54,12 +54,7 @@ export async function removeQuietRequest(
     )
     .limit(1);
   if (said) return false;
-  const [busy] = await tx
-    .select({ id: dispatches.id })
-    .from(dispatches)
-    .where(and(inArray(dispatches.state, AT_WORK), eq(dispatches.messageId, request.id)))
-    .limit(1);
-  if (busy) return false;
+  if (await turnAhead(ctx, run, eq(dispatches.messageId, request.id))) return false;
   await removeQuietly(ctx, run, request);
   // The thread's first message may be this run's earlier try, kept for its files until now.
   const ownRoot = filesDone && run.threadRootId === request.threadRootId ? request.threadRootId : null;
@@ -89,23 +84,14 @@ async function sweepQuietThread(
     .for('update');
   const all = [...replies, root];
   if (all.some((m) => !m.quiet || (m.attachmentIds.length > 0 && m.id !== mayDropFiles))) return false;
-  const [busy] = await tx
-    .select({ id: dispatches.id })
-    .from(dispatches)
-    .where(
-      and(
-        inArray(dispatches.state, AT_WORK),
-        or(
-          eq(dispatches.threadRootId, rootId),
-          inArray(
-            dispatches.messageId,
-            all.map((m) => m.id),
-          ),
-        ),
-      ),
-    )
-    .limit(1);
-  if (busy) return false;
+  const inThread = or(
+    eq(dispatches.threadRootId, rootId),
+    inArray(
+      dispatches.messageId,
+      all.map((m) => m.id),
+    ),
+  );
+  if (inThread && (await turnAhead(ctx, run, inThread))) return false;
   for (const m of all) await removeQuietly(ctx, run, m);
   // Runs whose thread it was (this one, or another about the same item that goes on in it): a later step or notice of
   // theirs starts a new one, and their pages lose the link now (this run's goes out with its step).
@@ -117,6 +103,29 @@ async function sweepQuietThread(
   if (run.threadRootId === rootId) run.threadRootId = null;
   for (const other of freed) if (other.id !== run.id) await publishRun(ctx, other.id);
   return true;
+}
+
+/**
+ * Whether a turn works there (`where` names the turns), or will again: one at work, or another run's agent step that
+ * still waits on its turn there. A turn that handed its T3 Code wait to Whombat has ended, yet its step goes on in a new
+ * turn in the same thread (docs/decisions/outsiders-turns.md). This run's own step is the one ending or asking again.
+ */
+async function turnAhead(ctx: ApplyContext, run: AutomationRunRow, where: SQL): Promise<boolean> {
+  const [busy] = await ctx.tx
+    .select({ id: dispatches.id })
+    .from(dispatches)
+    .leftJoin(automationRunSteps, eq(automationRunSteps.dispatchId, dispatches.id))
+    .where(
+      and(
+        where,
+        or(
+          inArray(dispatches.state, AT_WORK),
+          and(eq(automationRunSteps.state, 'waiting'), ne(automationRunSteps.runId, run.id)),
+        ),
+      ),
+    )
+    .limit(1);
+  return !!busy;
 }
 
 /** One quiet request removed as `delete_message` removes a message, signed (`message.deleted` with `quiet: true`). */

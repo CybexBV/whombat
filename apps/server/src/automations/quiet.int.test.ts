@@ -24,6 +24,7 @@ import {
 import { loadMessageRow } from '../read/messages';
 import { messagePage, threadView } from '../read/views';
 import { IDS, useAutomationWorld } from '../test/automations';
+import { insertConnection } from '../test/connections';
 import { controlAutomationRun, runAutomationNow } from './commands';
 import { settleUntilQuiet } from './testing/settle';
 
@@ -662,6 +663,54 @@ describe('quiet runs about the same item in one thread', () => {
     off();
     expect(await loadMessageRow(w.services.db, root)).toBeUndefined();
     expect(await w.services.db.select().from(messages).where(eq(messages.threadRootId, root))).toEqual([]);
+  });
+});
+
+describe('a quiet request in a thread where another run’s step waits for T3 Code', () => {
+  it('stays while that step will go on in a new turn there', async () => {
+    const id = await w.publish(
+      { ...checking(true), limits: { runTimeoutMinutes: 600, maxConcurrentRuns: 2, maxRunsPerDay: 50 } },
+      { name: 'Helpdesk tickets, one ticket, handed over' },
+    );
+    const first = await started(id);
+    const root = first.requestId;
+    const { runId: next } = await w.ok(IDS.mara, runAutomationNow, { automationId: id, test: false });
+    const nextId = next as string;
+    await w.services.db
+      .update(automationRuns)
+      .set({ threadRootId: root })
+      .where(eq(automationRuns.id, nextId));
+    await w.settle();
+    await w.services.background.settle();
+    const waiting = await w.run(nextId);
+    const handed = waiting.steps[0]?.dispatchId as string;
+    // A T3 Code connection that doesn't answer: the engine keeps waiting for its thread.
+    const t3 = await insertConnection(w.services, {
+      catalogId: 't3code',
+      burrowId: w.burrowId,
+      label: 'T3 Code',
+      handle: 't3',
+      fields: { url: 'http://t3.example.com:9' },
+      secret: 'not-a-token',
+    });
+    // Its turn handed its wait for a T3 Code thread to Whombat and ended: the step waits on, and a new turn of it will
+    // answer in this thread.
+    await w.services.db
+      .update(dispatches)
+      .set({
+        state: 'done',
+        finishedAt: w.now(),
+        waitsOn: { connectionId: t3, threadId: 'thread-1', settled: false, at: w.now().toISOString() },
+      })
+      .where(eq(dispatches.id, handed));
+    await w.settle();
+    expect((await w.run(nextId)).steps[0]?.state).toBe('waiting');
+    await w.fakeAgentReply(first.dispatchId, []);
+    expect((await finished(first.runId)).status).toBe('succeeded');
+    // The thread the waiting step answers in is still there, out of Chat.
+    expect(await loadMessageRow(w.services.db, root)).toBeTruthy();
+    expect(await threadOf(nextId)).toBe(root);
+    expect((await chatNow()).open).not.toContain(root);
   });
 });
 

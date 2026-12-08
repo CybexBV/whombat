@@ -22,6 +22,8 @@ import {
   NewerAutomationsGate,
   newerDefinition,
   newerRun,
+  QUIET_AUTOMATIONS_LATER,
+  quietSchema,
   rollbackTarget,
   THING_AUTOMATIONS_LATER,
   THING_SCHEMA,
@@ -177,6 +179,10 @@ const desk = {
   triggers: [{ kind: 'helpdesk', connectionId: 'con_desk01', event: 'requester_replied' }],
   steps: [{ id: 'tell', kind: 'post_message', text: 'A customer answered.' }],
 };
+const quiet = {
+  triggers: [{ kind: 'schedule', cron: '*/15 * * * *' }],
+  steps: [{ id: 'check', kind: 'dispatch_agent', prompt: 'Check the help desk.', quiet: true }],
+};
 const empty = { triggers: [], steps: [] };
 
 it('newer definitions and runs are told apart, each refused with the words that fit it', () => {
@@ -196,6 +202,10 @@ it('newer definitions and runs are told apart, each refused with the words that 
     [powerCut, DIRECT_AUTOMATIONS_LATER],
     [doorbell, DIRECT_AUTOMATIONS_LATER],
     [desk, HELPDESK_AUTOMATIONS_LATER],
+    [quiet, QUIET_AUTOMATIONS_LATER],
+    // Any `quiet`, on or off: the release before it can't read the key at all.
+    [{ ...quiet, steps: [{ ...quiet.steps[0], quiet: false }] }, QUIET_AUTOMATIONS_LATER],
+    [{ ...quiet, steps: ask, recipe: { quiet: false } }, QUIET_AUTOMATIONS_LATER],
   ];
   for (const [definition, words] of newer) {
     expect(newerDefinition(definition), JSON.stringify(definition)).toBe(true);
@@ -260,6 +270,22 @@ describe('gates that wait until the release a box would go back to recorded a sc
       desk,
       { trigger: { kind: 'helpdesk' }, definition: desk },
       HELPDESK_AUTOMATIONS_LATER,
+    ],
+    [
+      'quiet',
+      quietSchema() ?? '',
+      (g: NewerAutomationsGate) => g.quietReady(),
+      quiet,
+      { trigger: { kind: 'schedule' }, definition: quiet },
+      QUIET_AUTOMATIONS_LATER,
+    ],
+    [
+      'quiet, started by a help desk',
+      quietSchema() ?? '',
+      (g: NewerAutomationsGate) => g.quietReady(),
+      { ...desk, steps: quiet.steps },
+      { trigger: { kind: 'helpdesk' }, definition: { ...desk, steps: quiet.steps } },
+      QUIET_AUTOMATIONS_LATER,
     ],
   ])(
     '%s automations are refused and their runs held until then',
@@ -330,6 +356,7 @@ describe('gates that wait until the release a box would go back to recorded a sc
       FINANCE_RECEIPTS_SCHEMA,
       FINANCE_COST_CHECK_SCHEMA,
       financeAiReadingSchema(),
+      quietSchema(),
     ])
       expect(tags.has(schema ?? ''), String(schema)).toBe(true);
   });
