@@ -80,6 +80,7 @@ describe('mayDraftFromLook', () => {
     },
     t3ProjectId: 'mcp:project-1',
     repo: 'example/app',
+    connectionId: 'con_t3',
     conversationId: 'cnv_one',
     threadRootId: 'msg_root',
     createdAt: started,
@@ -103,6 +104,8 @@ describe('mayDraftFromLook', () => {
       at: '2026-12-07T11:47:00Z',
     },
     job: false,
+    connectionId: 'con_t3',
+    repo: 'Example/App',
     ...extra,
   });
 
@@ -135,6 +138,11 @@ describe('mayDraftFromLook', () => {
     expect(mayDraftFromLook(wake(), project, [look({ handedAt: new Date('2026-12-07T10:00:00Z') })])).toBe(
       false,
     );
+    // A look at another repository, through another T3 Code, or whose repository isn't known.
+    expect(mayDraftFromLook(wake(), project, [look({ repo: 'example/other' })])).toBe(false);
+    expect(mayDraftFromLook(wake(), project, [look({ connectionId: 'con_other' })])).toBe(false);
+    expect(mayDraftFromLook(wake(), project, [look({ repo: null })])).toBe(false);
+    expect(mayDraftFromLook(wake(), project, [look({ repo: '' })])).toBe(false);
   });
 
   it('refuses a wake that doesn’t bring the look’s answer back', () => {

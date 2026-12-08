@@ -108,6 +108,9 @@ export interface LookOrigin extends StartTurn {
    */
   told: Pick<T3ThreadUpdate, 'event' | 'answer' | 'plan' | 'at'> | null;
   job: boolean;
+  /** The T3 Code connection of the thread, and the repository of the T3 Code project it works in (null: not known). */
+  connectionId: string;
+  repo: string | null;
 }
 
 /** Whether `look`'s wake tells the end of the run it was handed, with an answer: the look is back. */
@@ -127,13 +130,21 @@ export interface LookWake extends StartTurn {
 /**
  * Whether a `t3_thread` wake may draft `project`'s roadmap: the wake is for the person, nobody else asked for it, the
  * project is in its interview with nothing missing, and one of the threads it tells of was handed its work by the
- * person's own turn in the project's thread after the project started and ended that work with its answer (`looks`).
+ * person's own turn in the project's thread after the project started, in the project's own repository, and ended that
+ * work with its answer (`looks`).
  */
 export function mayDraftFromLook(
   wake: LookWake,
   project: Pick<
     ProjectRow,
-    'state' | 'brief' | 't3ProjectId' | 'repo' | 'conversationId' | 'threadRootId' | 'createdAt'
+    | 'state'
+    | 'brief'
+    | 't3ProjectId'
+    | 'repo'
+    | 'connectionId'
+    | 'conversationId'
+    | 'threadRootId'
+    | 'createdAt'
   >,
   looks: readonly LookOrigin[],
 ): boolean {
@@ -151,7 +162,12 @@ export function mayDraftFromLook(
       thread === project.threadRootId &&
       // The wake lands where the hand-over was made.
       wake.threadRootId === look.threadRootId &&
-      look.handedAt.getTime() >= project.createdAt.getTime()
+      look.handedAt.getTime() >= project.createdAt.getTime() &&
+      // A look at the project's own code: a question about another repository doesn't draft its roadmap. The watch
+      // knows the repository of the T3 Code project the thread works in, not that project's id.
+      look.connectionId === project.connectionId &&
+      !!look.repo &&
+      look.repo.toLowerCase() === project.repo?.toLowerCase()
     );
   });
 }
@@ -168,6 +184,8 @@ export async function lookOriginsOf(db: Db | Tx, wakeId: string): Promise<LookOr
       threadRootId: dispatches.threadRootId,
       messageId: dispatches.messageId,
       handedAt: t3Watches.armedAt,
+      connectionId: t3Watches.connectionId,
+      repo: t3Watches.repo,
       told: t3Watches.told,
       finishLine: t3Watches.finishLine,
       councilId: t3Watches.councilId,
