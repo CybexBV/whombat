@@ -186,7 +186,9 @@ Automations. Code finds it by kind
   turn wasn't (`dispatches.served_tools`, recorded at the claim) starts a fresh session too, and so does a turn a member
   asked for when someone else's turn ran in the thread's session, or one of theirs from before a channel was taken from
   them (`mayCarryOn`, which a retry's kept session and a run's session pass too). In the person's Chat and Feedback a turn never reads the room's other threads: a new
-  thread starts fresh. Edits, deletes and
+  thread starts fresh. The owner's turn in a Chat thread is told only what the agent changed in its other Chat threads
+  lately, from Whombat's record of changes (`changedElsewhere`, `runtime/changed-elsewhere.ts`): since its session's last
+  turn, or the last 12 hours for a new one; every turn for the person also says never to guess who changed something. Edits, deletes and
   Clear chats forget the sessions that saw them, and a session a turn at work (or stopped, its runner not yet let go)
   names only after an edit (`dispatches.context_forgotten_at`); sessions no turn names are pruned after a week idle.
 - **The answer**: a short answer is the agent's final message, posted by the runner in the thread. Hermes's memory and

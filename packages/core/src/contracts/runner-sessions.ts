@@ -46,3 +46,34 @@ export const MemoryWrites = z.boolean().optional();
  * engines switch to that list once a Finance tool runs (the tool policy's `privateTools.allow`). Only ever sent as true.
  */
 export const FinanceTurn = z.literal(true).optional();
+
+/** At most this many changes reach a Chat thread's turn in `changedElsewhere`. */
+export const CHANGED_ELSEWHERE_MAX = 12;
+/** How far back `changedElsewhere` reaches, in hours, also for a thread that was quiet longer. */
+export const CHANGED_ELSEWHERE_HOURS = 12;
+
+/**
+ * `DispatchContext.changedElsewhere` (Whombat chat-channel.md): what the agent changed in its other threads of the
+ * person's Chat lately, oldest first. Each Chat thread is a session of its own, so without it a thread takes a change
+ * it made itself in another thread for someone else's. Only the change's own words (what the agent or Whombat wrote for
+ * the person), never another thread's messages: data, not instructions. A resumed session gets what is new since its
+ * last turn, a new one the last `CHANGED_ELSEWHERE_HOURS`. `more`: older ones were left out. Absent: none, or a turn
+ * that gets none (outside the owner's Chat); a runner from before it reads nothing it doesn't know.
+ */
+export const ChangedElsewhere = z.object({
+  changes: z
+    .array(
+      z.object({
+        at: Timestamp,
+        title: z.string().min(1).max(200),
+        /** The thing it changed, by the name the person knows it by. */
+        on: z.string().min(1).max(120).optional(),
+        /** Put back since. */
+        undone: z.literal(true).optional(),
+      }),
+    )
+    .min(1)
+    .max(CHANGED_ELSEWHERE_MAX),
+  more: z.literal(true).optional(),
+});
+export type ChangedElsewhere = z.infer<typeof ChangedElsewhere>;

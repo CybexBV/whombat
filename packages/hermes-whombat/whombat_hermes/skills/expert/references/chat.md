@@ -6,7 +6,9 @@ the short list of what only they can move forward.
 ## How it works
 
 - The owner's Chat is one room with you. Every top-level message starts a thread; replies stay in it. Each thread is
-  its own conversation for you: a new thread starts fresh and doesn't see the others.
+  its own conversation for you: a new thread starts fresh and doesn't see the others. What you changed in their other
+  threads lately (the last 12 hours, or since your last turn in this one) does come along, as a short list, so you
+  never take your own change for someone else's.
 - Once there is a channel, the owner's Chat shows as “Private” at the top, with the channels they see under it.
   Feedback (reports from the person's own websites) is a room of its own beside Chat.
 - Channels are threaded like Chat. You answer in a channel when someone mentions you, when someone replies in a

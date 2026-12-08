@@ -22,7 +22,14 @@ import {
 } from '../db/schema/index';
 import { linkOfConversation } from '../domain/links';
 import { personalDmId } from '../domain/personal-dm';
-import { registerSubjectResolver, type SubjectResolver, subjectResolverFor } from '../home/registry';
+import {
+  type ChangeInput,
+  recordChange,
+  registerSubjectResolver,
+  type SubjectResolver,
+  subjectResolverFor,
+} from '../home/registry';
+import { reportChange } from '../home/reports';
 import { mcpToolList } from '../mcp/server';
 import { buildDispatchContext } from '../runtime/context';
 import { runInDispatchScope } from '../runtime/dispatch-scope';
@@ -298,6 +305,124 @@ describe('a thread in Chat (CHT-02, CHT-06)', () => {
     expect((await mcpToolList(t.services, mine.agentId)).map((tool) => tool.name)).not.toContain(
       'set_chat_title',
     );
+  });
+});
+
+describe('what the assistant changed in its other threads of the Chat (CHT-24)', () => {
+  const HOUR = 60 * 60_000;
+  /** The turn a top-level message queued, as the claim reads it. */
+  async function turnFor(messageId: string) {
+    const [turn] = await t.services.db.select().from(dispatches).where(eq(dispatches.messageId, messageId));
+    if (!turn) throw new Error('no turn');
+    return turn;
+  }
+  /** A change as Whombat records it, made by the assistant in Mara's Chat unless the case says otherwise. */
+  const made = (change: Partial<ChangeInput> & Pick<ChangeInput, 'title'>) =>
+    t.services.db.transaction((tx) =>
+      recordChange(
+        { tx, services: t.services },
+        {
+          burrowId: t.burrowId,
+          actorId: mine.agentId,
+          agentId: mine.agentId,
+          personId: IDS.mara,
+          kind: 'agent.report',
+          conversationId: mine.dmId,
+          ...change,
+        },
+      ),
+    );
+  const titles = async (turn: Awaited<ReturnType<typeof turnFor>>) =>
+    DispatchContext.parse(await buildDispatchContext(t.services, turn)).changedElsewhere?.changes.map(
+      (c) => c.title,
+    ) ?? [];
+
+  it('lists what it reported changing in another thread, never this thread’s, a command it ran or what it can’t place', async () => {
+    const a = await send(IDS.mara, 'Turn the generator autostart back on');
+    const b = await send(IDS.mara, 'Start the generator for an hour');
+    const finance = await send(IDS.mara, 'Book the generator invoice');
+    const turnA = await turnFor(a);
+    const turnB = await turnFor(b);
+    // As the tool reports it in thread A's turn.
+    const reported = await runInDispatchScope(
+      { dispatchId: turnA.id, agentId: mine.agentId, onBehalfOfAccountId: turnA.onBehalfOfAccountId },
+      () =>
+        reportChange(
+          {
+            services: t.services,
+            burrowId: t.burrowId,
+            agentId: mine.agentId,
+            dispatch: turnA,
+            personId: IDS.mara,
+          },
+          { title: 'Turned generator autostart on' },
+        ),
+    );
+    expect(reported.status).toBe('ok');
+    await made({ title: 'Ran a command on gen-01', kind: 'hosts.server_command', threadRootId: a });
+    await made({ title: 'Started the generator', threadRootId: b });
+    // Carried out after a yes on its card: its thread isn't known, so it may be this one's.
+    await made({ title: 'Raised the charge limit', threadRootId: null });
+    await made({ title: 'Lowered the start level', threadRootId: a, at: new Date(Date.now() - 13 * HOUR) });
+    await t.services.db.update(dispatches).set({ finance: true }).where(eq(dispatches.messageId, finance));
+    await made({ title: 'Booked the generator invoice', threadRootId: finance });
+    await made({ title: 'Switched the porch light', kind: 'thing.control.switch', threadRootId: a });
+    await made({ title: 'Ignored a warning', actorId: IDS.mara, kind: 'thing.update', conversationId: null });
+    // Work handed to T3 Code changes no thing, and its words can come from an outsiders' report.
+    await t.services.db.insert(catalogConnections).values({
+      id: 'con_t3_elsewhere',
+      catalogId: 't3code',
+      burrowId: t.burrowId,
+      label: 'T3 Code',
+      handle: 't3-elsewhere',
+      transport: 'mcp',
+      signIn: 'token',
+      baseUrl: 'http://10.100.0.5:3773',
+    });
+    await made({
+      title: 'Asked T3 Code to look into the generator',
+      kind: 'connection.call',
+      threadRootId: a,
+      subject: { kind: 'connection', id: 'con_t3_elsewhere', name: 'T3 Code' },
+    });
+
+    const seen = await titles(turnB);
+    expect(seen).toContain('Turned generator autostart on');
+    for (const left of [
+      'Ran a command on gen-01',
+      'Started the generator',
+      'Raised the charge limit',
+      'Lowered the start level',
+      'Booked the generator invoice',
+      'Switched the porch light',
+      'Ignored a warning',
+      'Asked T3 Code to look into the generator',
+    ])
+      expect(seen).not.toContain(left);
+    // Asked at the desk, said in a room, maybe aloud: none.
+    expect(await titles({ ...turnB, fromDesk: true })).toEqual([]);
+  });
+
+  it('a resumed session is told only what came since its last turn', async () => {
+    const a = await send(IDS.mara, 'Set the minimum charge to 15%');
+    const b = await send(IDS.mara, 'Is the battery charging?');
+    await made({
+      title: 'Set the minimum charge to 15%',
+      threadRootId: a,
+      at: new Date(Date.now() - 2 * 60_000),
+    });
+    // Thread B's first turn ran a minute ago, after that change, and saw it in its own list.
+    const last = new Date(Date.now() - 60_000);
+    await t.services.db
+      .update(dispatches)
+      .set({ state: 'done', providerSessionId: 'hermes:local-elsewhere', claimedAt: last, finishedAt: last })
+      .where(eq(dispatches.messageId, b));
+    await made({ title: 'Removed the charge limit', threadRootId: a });
+    const reply = await send(IDS.mara, 'And now?', { threadRootId: b });
+    const next = { ...(await turnFor(reply)), providerSessionId: 'hermes:local-elsewhere' };
+    const seen = await titles(next);
+    expect(seen).toContain('Removed the charge limit');
+    expect(seen).not.toContain('Set the minimum charge to 15%');
   });
 });
 

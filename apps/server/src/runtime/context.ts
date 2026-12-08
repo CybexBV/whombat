@@ -97,6 +97,7 @@ import { updateNoteContextOf } from '../update-notes/turn';
 import { vaultContextFor } from '../vault/context';
 import { webSearchDispatch } from '../web-search/store';
 import { askedByMember } from './asker';
+import { changedElsewhereOf } from './changed-elsewhere';
 import { contextThreadCandidates, contextWindowCandidates } from './context-selection';
 import { markFinanceTurn } from './finance-mark';
 import { financeInView } from './finance-view';
@@ -345,6 +346,8 @@ export async function buildDispatchContext(
   let window: DispatchContextType['window'];
   let thread: DispatchContextType['thread'];
   let session: DispatchContextType['session'] = null;
+  // When the turn's resumed session last had a turn that finished: what came before, it was told then.
+  let sessionSawUntil: Date | null = null;
   let runnerRow = row;
   if (assessing) {
     trigger = assessing.trigger;
@@ -400,6 +403,7 @@ export async function buildDispatchContext(
     window = selected.slice(0, selectedWindow.length);
     thread = fullThread ? { root: fullThread.root, replies: selected.slice(selectedWindow.length) } : null;
     session = turnSession(runnerRow, since);
+    sessionSawUntil = since?.ownUntil ? since.before : null;
   }
 
   // An automation's request reads one line in the conversation; the agent gets its step's instructions (CNR-08) —
@@ -571,6 +575,7 @@ export async function buildDispatchContext(
     unlandedFix,
     pastSessions,
     memoryWrites,
+    changedElsewhere,
   ] = await Promise.all([
     runPart,
     approvalPart,
@@ -673,6 +678,19 @@ export async function buildDispatchContext(
     // thread, a card it carries on after) or is a Finance turn already: memory goes into every later prompt. An
     // outsiders' turn writes to a profile of its own.
     !financeTurn,
+    // What it changed in its other threads of the person's Chat lately: each thread is a session of its own.
+    outside || assessing || !person
+      ? null
+      : side(() =>
+          changedElsewhereOf(db, {
+            row,
+            conversation,
+            personId: person.id,
+            financeTurn,
+            since: sessionSawUntil,
+            now,
+          }),
+        ),
   ]);
   // What a background job of the agent said, from its post (resourceful-agents.md RA-31).
   const notify = outside ? null : notifyContextOf(row, trigger);
@@ -749,6 +767,7 @@ export async function buildDispatchContext(
     files,
     // The thread's Hermes session (HE-40).
     session,
+    ...(changedElsewhere ? { changedElsewhere } : {}),
     ...(pastSessions === 'closed' ? { pastSessions: false } : {}),
     ...(memoryWrites ? {} : { memoryWrites: false }),
     // Only Finance's short list of tools runs in it (`runner-finance.ts`).
