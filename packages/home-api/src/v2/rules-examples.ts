@@ -436,6 +436,106 @@ export const RULE_REFUSED = [
     input: { rule: RULE_IDS.hallMotion, on: true, takeOver: false },
     why: 'switching on always takes over',
   },
+  {
+    call: 'rules.draft',
+    input: {
+      name: 'Hall',
+      body: {
+        ...hallBody,
+        until: {
+          when: {
+            on: 'value',
+            value: 'hall-motion.present',
+            test: { is: 'present', present: false },
+            seconds: 300,
+          },
+          do: hallBody.until.do,
+        },
+      },
+      takesOver: [],
+    },
+    why: 'a mistyped wait is refused, not dropped',
+  },
+  {
+    call: 'rules.draft',
+    input: {
+      name: 'Hall',
+      body: { ...hallBody, when: [{ on: 'time', at: '07:00', weekdays: ['mon'] }] },
+      takesOver: [],
+    },
+    why: 'a mistyped day list is refused, not dropped',
+  },
+  {
+    call: 'rules.draft',
+    input: {
+      name: 'Hall',
+      body: {
+        ...hallBody,
+        onlyIf: [
+          { if: 'value', value: 'weather-station.wind', test: { is: 'below', than: 12, orEqual: true } },
+        ],
+      },
+      takesOver: [],
+    },
+    why: 'a test says only above or below',
+  },
+  {
+    call: 'rules.draft',
+    input: {
+      name: 'Hall',
+      body: { ...hallBody, onlyIf: [{ if: 'time', from: '18:00', to: '07:00', weekdays: ['sat'] }] },
+      takesOver: [],
+    },
+    why: 'a condition’s fields are refused when misspelt',
+  },
+  {
+    call: 'rules.draft',
+    input: {
+      name: 'Hall',
+      body: {
+        ...hallBody,
+        onlyIf: [
+          {
+            if: 'any',
+            of: [
+              { if: 'sun', is: 'down' },
+              { if: 'sun', is: 'up', offset: 30 },
+            ],
+          },
+        ],
+      },
+      takesOver: [],
+    },
+    why: 'inside any of, too',
+  },
+  {
+    call: 'rules.draft',
+    input: {
+      name: 'Energy',
+      body: {
+        kind: 'program',
+        program: 'energy_manager',
+        settings: [
+          { word: 'battery-floor', value: 20 },
+          { word: 'battery-floor', value: 40 },
+        ],
+      },
+      takesOver: [],
+    },
+    why: 'each setting once',
+  },
+  {
+    call: 'scenes.draft',
+    input: {
+      name: 'Dinner',
+      room: 'kitchen',
+      sets: [
+        { device: 'kitchen-ceiling', control: 'on', value: false },
+        { device: 'kitchen-ceiling', control: 'on', value: true },
+      ],
+    },
+    why: 'each value once in a scene',
+  },
   { call: 'scenes.apply', input: { scene: SCENE_IDS.kitchenDinner }, why: 'a press has its request id' },
   {
     call: 'scenes.draft',

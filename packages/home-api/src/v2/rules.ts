@@ -88,12 +88,12 @@ export const Weekdays = z
 
 /** What a value must read: above or below a number (not equal), on or off, open or closed, someone there, a state. */
 export const ValueTest = z.discriminatedUnion('is', [
-  z.object({ is: z.literal('above'), than: z.number() }),
-  z.object({ is: z.literal('below'), than: z.number() }),
-  z.object({ is: z.literal('on'), on: z.boolean() }),
-  z.object({ is: z.literal('open'), open: z.boolean() }),
-  z.object({ is: z.literal('present'), present: z.boolean() }),
-  z.object({ is: z.literal('state'), states: z.array(StateWord).min(1).max(8) }),
+  z.strictObject({ is: z.literal('above'), than: z.number() }),
+  z.strictObject({ is: z.literal('below'), than: z.number() }),
+  z.strictObject({ is: z.literal('on'), on: z.boolean() }),
+  z.strictObject({ is: z.literal('open'), open: z.boolean() }),
+  z.strictObject({ is: z.literal('present'), present: z.boolean() }),
+  z.strictObject({ is: z.literal('state'), states: z.array(StateWord).min(1).max(8) }),
 ]);
 export type ValueTest = z.infer<typeof ValueTest>;
 
@@ -106,31 +106,31 @@ const DaySeconds = z.number().int().min(0).max(86_400);
  * when the Home box starts (after an update or a power cut, so the house is put right).
  */
 export const RuleWhen = z.discriminatedUnion('on', [
-  z.object({ on: z.literal('value'), value: ValueId, test: ValueTest, for: DaySeconds.optional() }),
-  z.object({ on: z.literal('time'), at: ClockTime, days: Weekdays.optional() }),
-  z.object({
+  z.strictObject({ on: z.literal('value'), value: ValueId, test: ValueTest, for: DaySeconds.optional() }),
+  z.strictObject({ on: z.literal('time'), at: ClockTime, days: Weekdays.optional() }),
+  z.strictObject({
     on: z.literal('sun'),
     event: z.enum(['sunrise', 'sunset']),
     /** Minutes after it (before it when below zero). */
     offset: z.number().int().min(-240).max(240),
     days: Weekdays.optional(),
   }),
-  z.object({ on: z.literal('every'), minutes: z.number().int().min(1).max(1440) }),
-  z.object({ on: z.literal('start') }),
+  z.strictObject({ on: z.literal('every'), minutes: z.number().int().min(1).max(1440) }),
+  z.strictObject({ on: z.literal('start') }),
 ]);
 export type RuleWhen = z.infer<typeof RuleWhen>;
 
 const RuleIfOne = z.discriminatedUnion('if', [
-  z.object({ if: z.literal('value'), value: ValueId, test: ValueTest }),
+  z.strictObject({ if: z.literal('value'), value: ValueId, test: ValueTest }),
   /** Between two times of the day, `to` before `from` going through midnight. */
-  z.object({ if: z.literal('time'), from: ClockTime, to: ClockTime, days: Weekdays.optional() }),
-  z.object({ if: z.literal('sun'), is: z.enum(['up', 'down']) }),
+  z.strictObject({ if: z.literal('time'), from: ClockTime, to: ClockTime, days: Weekdays.optional() }),
+  z.strictObject({ if: z.literal('sun'), is: z.enum(['up', 'down']) }),
 ]);
 
 /** What must hold when it acts: a value passes its test, the time is between two, the sun is up or down; or any of a few. */
 export const RuleIf = z.discriminatedUnion('if', [
   ...RuleIfOne.options,
-  z.object({ if: z.literal('any'), of: z.array(RuleIfOne).min(2).max(8) }),
+  z.strictObject({ if: z.literal('any'), of: z.array(RuleIfOne).min(2).max(8) }),
 ]);
 export type RuleIf = z.infer<typeof RuleIf>;
 
@@ -170,11 +170,16 @@ export type RuleProgramName = z.infer<typeof RuleProgramName>;
 
 /** A program's setting by its word; what it may be the Home box says (`ProgramSettingRow`) and checks. */
 export const ProgramSetting = z.strictObject({ word: ValueWord, value: ControlValue });
+/** A program's settings, each word once: two values for one setting would leave the Home box guessing. */
+export const ProgramSettings = z
+  .array(ProgramSetting)
+  .max(32)
+  .refine((all) => new Set(all.map((x) => x.word)).size === all.length, 'each setting once');
 
 export const ProgramBody = z.strictObject({
   kind: z.literal('program'),
   program: RuleProgramName,
-  settings: z.array(ProgramSetting).max(32),
+  settings: ProgramSettings,
 });
 
 export const RuleBody = z.discriminatedUnion('kind', [StepsBody, ProgramBody]);
@@ -387,6 +392,15 @@ export const RuleDeleteOutput = z.object({
 
 /** A value a scene sets, as `control` names it. */
 export const SceneSet = z.strictObject({ device: DeviceId, control: ValueWord, value: ControlValue });
+/** What a scene sets, each value once: two wanted values for one light would leave it to chance which wins. */
+export const SceneSets = z
+  .array(SceneSet)
+  .min(1)
+  .max(32)
+  .refine(
+    (all) => new Set(all.map((x) => `${x.device}.${x.control}`)).size === all.length,
+    'each value once',
+  );
 
 export const SceneRow = z.object({
   scene: SceneId,
@@ -394,7 +408,7 @@ export const SceneRow = z.object({
   says: RuleSentence,
   /** Its room, where it is a button; null for the whole home. */
   room: RoomId.nullable(),
-  sets: z.array(SceneSet).min(1).max(32),
+  sets: SceneSets,
   /** The Home Assistant scene it was brought in from, if it was. */
   from: HaEntityId.nullable(),
   lastApplied: z.object({ at: Timestamp, by: SetBy }).nullable(),
@@ -420,7 +434,7 @@ export const SceneDraftInput = z.strictObject({
   scene: SceneId.optional(),
   name: Name,
   room: RoomId.nullable(),
-  sets: z.array(SceneSet).min(1).max(32),
+  sets: SceneSets,
 });
 
 export const SceneDraft = z.object({
@@ -429,7 +443,7 @@ export const SceneDraft = z.object({
   name: Name,
   says: RuleSentence,
   room: RoomId.nullable(),
-  sets: z.array(SceneSet).min(1).max(32),
+  sets: SceneSets,
   by: DraftBy,
   until: Timestamp,
 });
