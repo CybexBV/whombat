@@ -682,8 +682,7 @@ async function prMergeOf(
       return keep({ kind: 'dirty', number: full.number, baseRef: full.baseRef });
     if (!full.mergeableState || full.mergeableState === 'unknown') {
       if (said.kind !== 'unknown') said = { kind: 'unknown' };
-    }
-    else if (said.kind === 'none') said = { kind: 'clean', number: full.number };
+    } else if (said.kind === 'none') said = { kind: 'clean', number: full.number };
   }
   return keep(said);
 }

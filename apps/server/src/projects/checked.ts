@@ -122,7 +122,11 @@ export const landingChecksWait = defineCommand({
     const project = await lockProject(tx, ctx, input.projectId);
     const m = milestoneOf(project, input.stepId);
     const commit = input.commit.toLowerCase();
-    if (project.state !== 'running' || !beforeLanding(m, input.stage, commit) || m.handoffs.landingChecks === commit)
+    if (
+      project.state !== 'running' ||
+      !beforeLanding(m, input.stage, commit) ||
+      m.handoffs.landingChecks === commit
+    )
       return { noted: false };
     await saveOne(tx, ctx, project, { ...m, handoffs: { ...m.handoffs, landingChecks: commit } });
     return { noted: true };
