@@ -5,7 +5,7 @@ import {
   renderTemplateWithin,
 } from '@whombat/core';
 import { asQuestion } from '../../approvals/create';
-import { triggerHandover } from '../trigger-handover';
+import { HANDED_TEXT, triggerHandover } from '../trigger-handover';
 import { ownPullRequestLine, ownPullRequestStep, type RunWorkspace } from '../workspace';
 import { definitionStep } from './scope';
 
@@ -161,7 +161,7 @@ export function requestLineWithoutTitle(text: string, title: string): string {
  */
 export const STEP_INSTRUCTIONS_MAX = 8000;
 
-/** The least room worth handing on an email or a ticket in: less would be its words without what it says. */
+/** The least room worth handing on a longer email or ticket in: less would be its name without what it says. */
 const HANDOVER_MIN_TEXT = 200;
 
 const MAIL_OUTSIDER_PREFACE =
@@ -195,12 +195,15 @@ export function stepInstructions(
   // What a stranger wrote is cut to fit, never the step's own words.
   const own = renderTemplateWithin(template, scope, STEP_INSTRUCTIONS_MAX);
   // The email or the ticket a prompt doesn't name comes last, in the room the step's own instructions leave: it never
-  // shortens what the step itself fills in (an earlier step's reply).
+  // shortens what the step itself fills in (an earlier step's reply). Which one and its link stay whole; only what it
+  // says is cut.
   const handover = triggerHandover(step.prompt, scope.trigger);
-  const room = STEP_INSTRUCTIONS_MAX - own.length - 2;
+  const head = handover ? renderTemplate(handover, scope, STEP_INSTRUCTIONS_MAX) : '';
+  const room = STEP_INSTRUCTIONS_MAX - own.length - head.length - 4;
+  const whole = head ? renderTemplate(HANDED_TEXT, scope, STEP_INSTRUCTIONS_MAX).length : 0;
   const handed =
-    handover && room > renderTemplate(handover, {}).length + HANDOVER_MIN_TEXT
-      ? renderTemplateWithin(handover, scope, room)
+    head && room >= Math.min(HANDOVER_MIN_TEXT, whole)
+      ? `${head}\n\n${renderTemplateWithin(HANDED_TEXT, scope, room)}`
       : '';
   const prompt = handed ? `${own}\n\n${handed}` : own;
   const owned = ownPullRequestStep(def, idx);
