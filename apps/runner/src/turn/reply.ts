@@ -106,7 +106,13 @@ async function postFinal(ctx: DispatchContext, finalText: string, mcp: WhombatMc
   // Last `MORE:` and `REPLIES:` lines offer “More detail” and quick replies, only alongside an answer.
   const { text, more, replies } = splitEndLines(finalText);
   if (!text) return deliveryOf(false, undefined);
-  const extra = { ...(more ? { more } : {}), ...(replies.length ? { suggestions: replies } : {}) };
+  // A plan waiting for the person's go-ahead always asks for their decision, even without a trailing question mark.
+  const planWaits = ctx.t3Threads?.some((t) => t.event === 'finished' && t.plan) === true;
+  const extra = {
+    ...(more ? { more } : {}),
+    ...(replies.length ? { suggestions: replies } : {}),
+    ...(planWaits ? { asks: true } : {}),
+  };
   const thread = finalThreadOf(ctx);
   const res = thread
     ? await mcp.call('reply_in_thread', { messageId: thread, text, ...extra })

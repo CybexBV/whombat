@@ -32,9 +32,9 @@ thread decides them, and the person gets only what is theirs to choose. The ones
 `PROMPT_SWARM_LINES`: parallel helpers (the swarm skill when T3 Code has it) each read one part and report, and the
 thread checks each report and makes every change itself. A prompt with “Merge into main when it’s done”
 has its thread open a pull request instead of merging: the watch of a thread started with the merge lines is marked
-(`t3_watches.merge`), and once its job is done each watcher pass (`t3code/merge.ts`) waits for the pull request's checks
+(`t3_watches.merge`), and once its job is done (not while a plan awaits go-ahead) each watcher pass (`t3code/merge.ts`) waits for the pull request's checks
 as an automation's merge step does, merges it on GitHub at the head they passed on, records it and says in the
-person's thread that it merged or why it left it. Reasons: [prompts.md](../decisions/prompts.md).
+person's thread that it merged or why it left it (staying quiet when a `landed` or `beta` finish-line job lands without a pull request). Reasons: [prompts.md](../decisions/prompts.md).
 
 ## The build factory (`apps/server/src/t3code/`)
 
@@ -56,10 +56,11 @@ Whombat with a T3 Code connection does this for its own jobs, over its own sign-
   says so in the brief); in an automation's turn: never a council or a question, and a change to a contract, the
   protocol, a migration, security, keys, the commit pipeline or money ends at a pull request whatever the finish line.
 - **The plan stop** (`watch.ts`, `go-ahead.ts`): a run whose last answer ends with `PLAN_WAIT_MARKER` sets
-  `t3_watches.go_ahead_since`; the agent is woken with `plan`, the result message shows the plan without the marker,
-  and the thread isn't settled. Until the thread is sent on (the arm, or the person's own send from the job), the
-  agent's sends and answers to it are refused unless the turn's trigger is the person's (`PERSONS_TURN`), and so is
-  settling it.
+  `t3_watches.go_ahead_since`; the agent is woken with `plan` to present the plan and offer 2–3 concrete one-tap choices,
+  replies in that turn default `asks: true` so the question card stays pinned above the reply box, the result message
+  shows the plan without the marker, prompt auto-merge waits, and the thread isn't settled. Until the thread is sent on
+  (the arm, or the person's own send from the job), the agent's sends and answers to it are refused unless the turn's
+  trigger is the person's (`PERSONS_TURN`), and so is settling it.
 - **The finish** (`finish.ts`): once the run that did the work ended, Whombat checks the job's finish line itself on
   GitHub and against this Whombat's own build (`buildInfo().gitSha`) and update facts, keeps where it stands on
   `t3_watches.finish`, and wakes the agent once per new state (event `finish`); the `finished` wake already carries the

@@ -51,7 +51,11 @@ async function openPr(branch: string, check: 'success' | 'failure'): Promise<num
 }
 
 /** A prompt's job whose thread ended and was told, with its pull request when it opened one. */
-async function endedJob(threadId: string, pr: number | null) {
+async function endedJob(
+  threadId: string,
+  pr: number | null,
+  over: { plan?: boolean; goAheadSince?: Date | null; finishLine?: 'pr' | 'landed' | 'beta' | null } = {},
+) {
   const at = w.now();
   await w.services.db.insert(t3Watches).values({
     burrowId: w.burrowId,
@@ -67,6 +71,8 @@ async function endedJob(threadId: string, pr: number | null) {
     status: 'completed',
     runStartedAt: at,
     runEndedAt: at,
+    goAheadSince: over.goAheadSince ?? null,
+    finishLine: over.finishLine ?? null,
     told: T3ThreadUpdate.parse({
       connection: 't3',
       threadId,
@@ -80,6 +86,7 @@ async function endedJob(threadId: string, pr: number | null) {
       url: null,
       at: at.toISOString(),
       reported: true,
+      plan: over.plan ?? false,
     }),
     merge: { state: 'wanted' },
     progress: pr
@@ -148,5 +155,25 @@ describe('a prompt’s work merged when it’s done', () => {
     await mergePromptJobs(w.services);
     expect(await mergeOf('mcp:thread-none')).toMatchObject({ state: 'left' });
     expect(await said(PROMPT_MERGE_WORDS.nothing)).toHaveLength(1);
+  });
+
+  it('waits while a job’s plan awaits go-ahead, without posting nothing to merge', async () => {
+    const before = (await said(PROMPT_MERGE_WORDS.nothing)).length;
+    await endedJob('mcp:thread-plan', null, { plan: true, goAheadSince: w.now() });
+    w.advance(PROMPT_MERGE_GRACE_MS + 60_000);
+    await mergePromptJobs(w.services);
+    expect(await mergeOf('mcp:thread-plan')).toMatchObject({ state: 'wanted' });
+    expect(await said(PROMPT_MERGE_WORDS.nothing)).toHaveLength(before);
+  });
+
+  it('closes quietly without posting when a landed or beta finish-line job opens no pull request', async () => {
+    const before = (await said(PROMPT_MERGE_WORDS.nothing)).length;
+    await endedJob('mcp:thread-landed', null, { finishLine: 'landed' });
+    await endedJob('mcp:thread-beta', null, { finishLine: 'beta' });
+    w.advance(PROMPT_MERGE_GRACE_MS + 1_000);
+    await mergePromptJobs(w.services);
+    expect(await mergeOf('mcp:thread-landed')).toMatchObject({ state: 'left' });
+    expect(await mergeOf('mcp:thread-beta')).toMatchObject({ state: 'left' });
+    expect(await said(PROMPT_MERGE_WORDS.nothing)).toHaveLength(before);
   });
 });

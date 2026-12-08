@@ -550,6 +550,23 @@ export async function t3ThreadsOf(
   return told.length ? told : null;
 }
 
+/**
+ * Whether this turn was woken for a T3 Code thread whose plan waits for the person's go-ahead. A reply the agent posts
+ * in that place asks for their decision even when the model leaves off a trailing question mark.
+ */
+export async function dispatchWaitsOnPlan(
+  db: Db,
+  dispatch: Pick<DispatchRow, 'id' | 'trigger'>,
+): Promise<boolean> {
+  if (dispatch.trigger !== 't3_thread') return false;
+  const [row] = await db
+    .select({ threadId: t3Watches.threadId })
+    .from(t3Watches)
+    .where(and(eq(t3Watches.dispatchId, dispatch.id), sql`${t3Watches.told}->>'plan' = 'true'`))
+    .limit(1);
+  return !!row;
+}
+
 /** How many code-writing subagents a thread the agent hands work to may run at once (as a checklist's default). */
 const HANDOVER_SUBAGENTS = 3;
 

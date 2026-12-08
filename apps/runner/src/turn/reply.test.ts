@@ -428,3 +428,60 @@ describe('a Looks ahead check (Whombat looks-ahead.md)', () => {
     expect(reply.needsCompletion).toBe(false);
   });
 });
+
+describe('a T3 Code plan waiting for go-ahead', () => {
+  it('marks the final reply as asking even when the text has no trailing question mark', async () => {
+    const ctx = testContext();
+    const calls: unknown[] = [];
+    const mcp: WhombatMcp = {
+      async call(name, args) {
+        calls.push({ name, args });
+        return { ok: true, isError: false, body: { status: 'ok', asks: true } };
+      },
+      async close() {},
+    };
+    const deps = { serverUrl: 'http://whombat.test', connectMcp: async () => mcp, log: () => {} };
+    const reply = new TurnReply({
+      ...ctx,
+      conversation: { ...ctx.conversation, kind: 'dm' },
+      dispatch: { ...ctx.dispatch, trigger: 't3_thread', threadRootId: root },
+      t3Threads: [
+        {
+          connection: 't3',
+          threadId: 'mcp:plan-1',
+          title: 'Find what’s broken',
+          event: 'finished',
+          status: 'completed',
+          answer: 'The plan.',
+          requestId: null,
+          questions: [],
+          approval: null,
+          url: null,
+          watching: [],
+          reported: true,
+          personSaid: [],
+          card: false,
+          plan: true,
+          finish: null,
+          at: '2026-12-08T17:21:28.000Z',
+        },
+      ],
+    });
+    reply.final({
+      type: 'final',
+      text: 'It recommends fixing the bugs and skipping the cleanups.\nREPLIES: Implement everything, use your suggestions | Confirmed bugs only',
+    });
+    await reply.postFinal(deps);
+    expect(calls).toEqual([
+      {
+        name: 'reply_in_thread',
+        args: {
+          messageId: root,
+          text: 'It recommends fixing the bugs and skipping the cleanups.',
+          suggestions: ['Implement everything, use your suggestions', 'Confirmed bugs only'],
+          asks: true,
+        },
+      },
+    ]);
+  });
+});
