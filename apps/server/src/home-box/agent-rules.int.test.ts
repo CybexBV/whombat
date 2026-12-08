@@ -11,7 +11,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { HomeBoxDraftCard, Message } from '@whombat/core';
+import { type HomeBoxDraftCard, type Message, topics } from '@whombat/core';
 import {
   HOME_API,
   homeTunnelTopic,
@@ -88,37 +88,33 @@ async function openTunnelPipe(
   const closeListeners = new Set<(why: TunnelClosedWhy) => void>();
   const early: Uint8Array[] = [];
 
+  const offMessage = client.onMessage((raw) => {
+    const msg = raw as {
+      t?: string;
+      topic?: string;
+      event?: { type?: string; message?: { kind?: string; data?: string; why?: TunnelClosedWhy } };
+    };
+    if (msg.t !== 'event' || msg.topic !== topic || msg.event?.type !== 'homeBox.message') return;
+    const body = msg.event.message;
+    if (body?.kind === 'sealed' && typeof body.data === 'string') {
+      const bytes = new Uint8Array(Buffer.from(body.data, 'base64'));
+      if (dataListeners.size === 0) early.push(bytes);
+      else for (const l of dataListeners) l(bytes);
+    } else if (body?.kind === 'sealed_closed') {
+      if (!closed) {
+        closed = true;
+        offMessage();
+        for (const l of closeListeners) l(body.why ?? 'closed');
+      }
+    }
+  });
+
   client.send({ t: 'subscribe', sub: subId, topics: [topic] });
   const ack = (await client.waitFor((x) => x.t === 'subscribed' && x.sub === subId)) as {
     t: 'subscribed';
     denied: Array<{ topic: string; reason: string }>;
   };
   expect(ack.denied).toEqual([]);
-
-  let cursor = 0;
-  const pump = setInterval(() => {
-    while (cursor < client.received.length) {
-      const msg = client.received[cursor++] as {
-        t?: string;
-        topic?: string;
-        event?: { type?: string; message?: { kind?: string; data?: string; why?: TunnelClosedWhy } };
-      };
-      if (msg.t !== 'event' || msg.topic !== topic || msg.event?.type !== 'homeBox.message') continue;
-      const body = msg.event.message;
-      if (body?.kind === 'sealed' && typeof body.data === 'string') {
-        const bytes = new Uint8Array(Buffer.from(body.data, 'base64'));
-        if (dataListeners.size === 0) early.push(bytes);
-        else for (const l of dataListeners) l(bytes);
-      } else if (body?.kind === 'sealed_closed') {
-        if (!closed) {
-          closed = true;
-          clearInterval(pump);
-          for (const l of closeListeners) l(body.why ?? 'closed');
-        }
-      }
-    }
-  }, 5);
-  pump.unref?.();
 
   const pipe: TestSealedPipe = {
     async send(bytes) {
@@ -145,7 +141,7 @@ async function openTunnelPipe(
     async close() {
       if (closed) return;
       closed = true;
-      clearInterval(pump);
+      offMessage();
       client.send({ t: 'unsubscribe', sub: subId });
       await client
         .request('homeBox.call', {
@@ -673,8 +669,27 @@ describe('Dusty drafts Whombat Home rules & scenes end-to-end against a locally 
     );
 
     // 8. Turning off the `agents` job on the Home box hides the tools immediately.
+    const jobsUpdated = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        off();
+        reject(new Error('timed out waiting for Home box link jobs update'));
+      }, 5_000);
+      const off = m.t.services.bus.onFrame((f) => {
+        const ev = f.event as { type?: string; message?: { kind?: string } };
+        if (
+          f.topic === topics.me(IDS.mara) &&
+          ev.type === 'homeBox.message' &&
+          ev.message?.kind === 'links' &&
+          !m.runtime.homeBox.hasAgentLink()
+        ) {
+          clearTimeout(timer);
+          off();
+          resolve();
+        }
+      });
+    });
     await fakeBox.setLinkJobs(whombatKey, ['screens']);
-    await new Promise((r) => setTimeout(r, 50));
+    await jobsUpdated;
     const afterJobOff = await createTurn();
     expect(
       (await mcpToolList(m.t.services, IDS.dusty, afterJobOff.dispatchId)).map((t) => t.name),
