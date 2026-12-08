@@ -8,7 +8,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import { api, buildPath, type ProjectStage, type SoftwareKindSetup } from '@whombat/core';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, ne } from 'drizzle-orm';
 import { PNG } from 'pngjs';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createPlan, startPlanStep, updatePlanStep } from '../commands/plans';
@@ -16,6 +16,7 @@ import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub
 import { sweepCouncils } from '../council/run';
 import { inProcessShots, setShotRunner } from '../council/shots-pool';
 import {
+  attachments,
   burrows,
   catalogConnections,
   councilMembers,
@@ -24,6 +25,7 @@ import {
   type ProjectMilestone,
   plans,
   projectLaunches,
+  projectShots,
   projects,
   vaultNetworks,
 } from '../db/schema/index';
@@ -1627,16 +1629,31 @@ describe('pictures', () => {
       `${picturePath(t.services, requestId)}/shot?view=${encodeURIComponent(view)}&when=after`;
     for (let i = 1; i <= PROJECT_SHOTS_MAX; i++)
       expect((await post(shot(`Screen ${i}`), screen())).status).toBe(200);
+    const pictures = async () =>
+      (await db().select({ id: attachments.id }).from(attachments).where(ne(attachments.state, 'deleted')))
+        .length;
+    const before = await pictures();
     const full = await post(shot('One more'), screen());
     expect(full.status).toBe(409);
     expect(full.json.error).toContain(String(PROJECT_SHOTS_MAX));
+    // Refused before it was kept: no picture is left behind.
+    expect(await pictures()).toBe(before);
     // A screen it has already may come again.
     expect((await post(shot('Screen 1'), screen())).status).toBe(200);
-    // The frontend's lead has room of its own.
-    await db()
-      .update(projectLaunches)
-      .set({ stage: 'frontend' })
-      .where(eq(projectLaunches.requestId, requestId));
+    // The design passes and the same builder goes on to the frontend, which has room of its own.
+    await hand(projectId, 'design', await push(['docs/design/export.html']));
+    t3.finish(await thread(projectId, 'review'), 'Fine.\n[whombat: review passed]');
+    await projectsPass(t.services);
+    expect((await milestone(projectId)).m.stage).toBe('frontend');
+    const [still] = await db().select().from(projectLaunches).where(eq(projectLaunches.requestId, requestId));
+    expect(still).toMatchObject({ stage: 'design', state: 'started' });
     expect((await post(shot('One more'), screen())).status).toBe(200);
+    // A screen name the design used too keeps the design's picture.
+    expect((await post(shot('Screen 1'), screen())).status).toBe(200);
+    const screens = await db()
+      .select({ stage: projectShots.stage })
+      .from(projectShots)
+      .where(and(eq(projectShots.projectId, projectId), eq(projectShots.view, 'Screen 1')));
+    expect(screens.map((x) => x.stage).sort()).toEqual(['design', 'frontend']);
   });
 });

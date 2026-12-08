@@ -292,7 +292,7 @@ export const projectShots = pgTable(
       .notNull()
       .references(() => burrows.id, { onDelete: 'cascade' }),
     view: text('view').notNull(),
-    /** The stage that sent it (a design's mockups, a frontend's screens). */
+    /** The stage that sent it (a design's mockups, a frontend's screens): each stage has its own screens. */
     stage: text('stage').$type<ProjectStage>().notNull(),
     /** Its place among the milestone's screens: the order they first came in. */
     position: integer('position').notNull(),
@@ -310,7 +310,7 @@ export const projectShots = pgTable(
     updatedAt: ts('updated_at').notNull(),
   },
   (t) => [
-    primaryKey({ name: 'project_shots_pk', columns: [t.projectId, t.milestoneId, t.view] }),
+    primaryKey({ name: 'project_shots_pk', columns: [t.projectId, t.milestoneId, t.stage, t.view] }),
     index('project_shots_project_idx').on(t.projectId),
   ],
 );
