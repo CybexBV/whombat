@@ -182,15 +182,18 @@ While a project runs or is paused, its thread ends with one live card in the T3 
 hand-overs as `projects` (`ProjectWork` in `@whombat/core`, at most five per conversation) on `conversations.handoffs`
 and the `conversation.handoffs` frame, so an app that doesn't know it never sees it; a conversation shows the running
 projects before the paused ones, each the newest first (`shownProjects`). The card shows the step at work (else the one
-an ask waits on, one waiting for its repository, the newest landed one waiting for Beta, or the one it stopped at), the
+an ask waits on, one waiting for its repository, the one it stopped at, or the newest landed one waiting for Beta), the
 plan card's own label for it (`stepsFromRecord`), why it is paused, and the T3 Code thread at work (the newest live
 launch with a thread, else the newest lead) with its title, page and AI. `live` says a builder or reviewer works on the
-step now (the project runs, the step is at work and not waiting for its repository or today's limit, and the card's
-launch is still sent or started): only then does its dot glow, its clock run and the builder's or reviewer's last
+step now: the project runs, the builder builds, fixes or lands or the reviewer reviews, and the card's launch is that
+one's, still sent or started (a builder's launch stays open after it handed its commit on, so not while the review
+starts, the checks run, the gate decides, nor while the step waits for its repository, today's limit or Beta). Only
+then does its dot glow, its clock run and the builder's or reviewer's last
 `activity` show with how long ago. It has no controls: the person steers a project through the assistant. At the end of
 each pass `publishProjectCards` sends a conversation's list again only when one of its cards changed from what it sent
 last, and once more when a project ended or projects were switched off, so the card drops off. When the cards can't be
-read, `publishHandoffs` sends the hand-overs without `projects` (the apps keep the cards they show) and the pass counts
+read, `publishHandoffs` sends the hand-overs and `conversations.handoffs` answers without `projects` (the apps keep the
+cards they show, from the frame as from a read again: the client's `withKeptProjects`) and the pass counts
 that conversation as not sent, so the next pass tries again. A member's frame leaves out the activity, what it waits for
 (it can name another project) and the page, as for a hand-over. The thread's head and the phone's thread row say
 “Project · step n of N · label” (`threadWorkLine`).

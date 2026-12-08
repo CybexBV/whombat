@@ -111,25 +111,52 @@ describe('a project’s live card', () => {
   });
 
   it('is live only while the step’s builder or reviewer is at work', () => {
+    const running = project().milestones[1] as ProjectMilestone;
     const at = (more: Partial<ProjectMilestone>) =>
       project({ milestones: [ms('a', { state: 'in_beta' }), ms('b', { ...running, ...more })] });
-    const running = project().milestones[1] as ProjectMilestone;
     const lead = launch({});
+    const reviewer = launch({ kind: 'review', threadId: 'thr_review' });
     const card = (p: CardProject, l: CardLaunch | null = lead) => projectWorkOf(p, STEPS, l, null);
-    expect(card(project())).toMatchObject({ live: true, activity: 'Reviewer: Running the tests' });
+    const passed = { frontendCommit: 'abc1234', frontendReviewed: 'abc1234' };
+    // Building before it handed anything on, the review under way, and the landing.
+    expect(card(at({ handoffs: {} }))).toMatchObject({ live: true });
+    expect(card(project(), reviewer)).toMatchObject({ live: true, activity: 'Reviewer: Running the tests' });
+    expect(card(at({ state: 'landing', handoffs: passed }))).toMatchObject({ live: true });
     const quiet = [
+      // The builder handed its commit on: its launch stays open while the review starts and runs.
+      card(project()),
+      card(at({ handoffs: { ...running.handoffs, frontendReviewSent: 0 } })),
+      // The checks run on the commit the review passed.
+      card(at({ handoffs: { ...running.handoffs, ...passed } })),
+      // The gate.
+      card(at({ state: 'gate', handoffs: { ...running.handoffs, ...passed } })),
       // Waiting for its turn on a repository another project works on.
-      card(at({ handoffs: { ...running.handoffs, waitingForProject: 'Whombat Home' } })),
+      card(at({ handoffs: { waitingForProject: 'Whombat Home' } })),
       // Today's limit of new threads reached.
-      card(at({ handoffs: { ...running.handoffs, launchCappedDay: '2026-12-07' } })),
+      card(at({ handoffs: { launchCappedDay: '2026-12-07' } })),
       // Its thread ended.
-      card(project(), launch({ state: 'ended' })),
+      card(at({ handoffs: {} }), launch({ state: 'ended' })),
       // Landed, waiting for Beta.
       card(project({ milestones: [ms('a', { state: 'in_beta' }), ms('b', { state: 'landed' })] })),
       // Paused.
-      card(project({ state: 'paused', pausedWhy: 'person', pausedFrom: 'running' })),
+      card(project({ state: 'paused', pausedWhy: 'person', pausedFrom: 'running' }), reviewer),
     ];
     for (const c of quiet) expect(c).toMatchObject({ live: false, activity: null, activityAt: null });
+  });
+
+  it('is about the step that failed, not one that landed before it', () => {
+    const card = projectWorkOf(
+      project({
+        state: 'paused',
+        pausedWhy: 'stage_tries',
+        pausedFrom: 'running',
+        milestones: [ms('a', { state: 'landed' }), ms('b', { state: 'failed' }), ms('c')],
+      }),
+      STEPS,
+      null,
+      null,
+    );
+    expect(card?.step).toEqual({ n: 2, title: 'Rooms page' });
   });
 
   it('is about the step that waits for its repository, not one that landed before it', () => {

@@ -3,7 +3,7 @@
  * conversation's hand-overs from `conversations.handoffs`, kept current by the `conversation.handoffs` frame. Web and
  * phone share it.
  */
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { replaceEqualDeep, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Handoff, JobAnswersBody, Message, ProjectWork } from '@whombat/core';
 import {
   api,
@@ -26,6 +26,29 @@ const NONE: readonly Handoff[] = [];
 const NO_PROJECTS: readonly ProjectWork[] = [];
 
 /**
+ * The hand-overs as read again, keeping the project cards shown when the answer has none: the box couldn't read them
+ * just then, so a refresh never clears them (the frame does the same). Pure.
+ */
+function withKeptProjects(
+  old: ConversationHandoffs | undefined,
+  next: ConversationHandoffs,
+): ConversationHandoffs {
+  return next.projects === undefined && old?.projects && old.conversationId === next.conversationId
+    ? { ...next, projects: old.projects }
+    : next;
+}
+
+/** One set of options for every reader of the hand-overs, so the query keeps the cards whichever reader fetched. */
+const HANDOFFS_QUERY = {
+  retry: false,
+  structuralSharing: (old: unknown, next: unknown) =>
+    replaceEqualDeep(
+      old,
+      withKeptProjects(old as ConversationHandoffs | undefined, next as ConversationHandoffs),
+    ),
+} as const;
+
+/**
  * The conversation's hand-overs, oldest first. Empty while they load, when asked for nothing (`conversationId` null or
  * `enabled` false), and from a Whombat that doesn't know `conversations.handoffs` yet.
  */
@@ -36,14 +59,15 @@ export function useHandoffs(
 ): readonly Handoff[] {
   const { data } = useHandoffsQuery(
     burrow && conversationId && enabled ? { params: { burrow, conversationId } } : null,
-    { retry: false },
+    HANDOFFS_QUERY,
   );
   return data?.handoffs ?? NONE;
 }
 
 /**
  * The projects at work from the conversation, each one's live card (Whombat projects.md), from the same read as its
- * hand-overs. Empty while it loads and from a Whombat from before them.
+ * hand-overs. Empty while it loads and from a Whombat from before them; a read again that couldn't get them keeps the
+ * cards shown.
  */
 export function useProjectWorks(
   burrow: string | null | undefined,
@@ -52,7 +76,7 @@ export function useProjectWorks(
 ): readonly ProjectWork[] {
   const { data } = useHandoffsQuery(
     burrow && conversationId && enabled ? { params: { burrow, conversationId } } : null,
-    { retry: false },
+    HANDOFFS_QUERY,
   );
   return data?.projects ?? NO_PROJECTS;
 }
@@ -88,9 +112,9 @@ export function useJobActions(burrow: string, conversationId: string) {
   const qc = useQueryClient();
   const keep = (result: CommitResult<ConversationHandoffs>) => {
     if (result.status !== 'ok') return;
-    qc.setQueryData(
+    qc.setQueryData<ConversationHandoffs>(
       queryKeys.endpoint(api.conversations.handoffs, { params: { burrow, conversationId } }),
-      result.data,
+      (old) => withKeptProjects(old, result.data),
     );
   };
   const answer = useMutation<CommitResult<ConversationHandoffs>, Error, HandoffAnswerBody>({
