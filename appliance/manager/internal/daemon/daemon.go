@@ -178,6 +178,9 @@ func DefaultWaits() Waits {
 
 // New builds a daemon from configuration.
 func New(cfg *config.Config, recovery bool, log *slog.Logger) (*Daemon, error) {
+	if cfg.LinkOnly() && recovery {
+		return nil, errors.New("recovery mode is not available in link-only mode")
+	}
 	dev, err := config.LoadDevice(cfg.DeviceFile)
 	if err != nil {
 		return nil, err
@@ -186,20 +189,27 @@ func New(cfg *config.Config, recovery bool, log *slog.Logger) (*Daemon, error) {
 	if err != nil {
 		return nil, fmt.Errorf("management key: %w", err)
 	}
-	j, err := journal.Open(cfg.JournalDir)
-	if err != nil {
-		return nil, err
-	}
 	d := &Daemon{Cfg: cfg, Dev: dev, Log: log, Recovery: recovery, started: time.Now(), wake: make(chan struct{}, 1), statusNow: make(chan struct{}, 1), lastErr: map[string]string{},
 		pollNow: make(chan chan<- checkReply), engineNow: make(chan struct{}, 1), tufNow: make(chan struct{}, 1),
-		Outbox: outbox.Open(filepath.Join(cfg.JournalDir, "progress-outbox-v2.json")),
-		lease:  claimLease{wake: make(chan struct{}, 1)}, Waits: DefaultWaits()}
-	d.loadClaimState()
+		lease: claimLease{wake: make(chan struct{}, 1)}, Waits: DefaultWaits()}
 	d.setupEnvironment()
 	if d.controlURL != "" {
 		// Control is where Link lives; what the box sends there follows its Link state (link.go).
 		d.Control = &controlapi.Client{BaseURL: d.controlURL, Env: dev.Env, DeviceID: dev.DeviceID, Key: key.Private}
 	}
+	if cfg.LinkOnly() {
+		callerUID, err := uidOf(cfg.CallerUser())
+		if err != nil {
+			return nil, err
+		}
+		return d.setupLinkOnly(key.Private, callerUID)
+	}
+	j, err := journal.Open(cfg.JournalDir)
+	if err != nil {
+		return nil, err
+	}
+	d.Outbox = outbox.Open(filepath.Join(cfg.JournalDir, "progress-outbox-v2.json"))
+	d.loadClaimState()
 	floor := func() time.Time {
 		if d.Engine == nil {
 			return time.Time{}
@@ -478,7 +488,9 @@ func (d *Daemon) outboxHealth(err error) {
 
 func (d *Daemon) statusLineLocked() string {
 	mode := "normal"
-	if d.Recovery {
+	if d.Cfg.LinkOnly() {
+		mode = "link-only"
+	} else if d.Recovery {
 		mode = "recovery"
 	}
 	s := "whombat-manager " + d.Cfg.ManagerVersion + " (" + mode + ")"
@@ -543,54 +555,65 @@ func (d *Daemon) clearErr(key string) {
 // DrainTimeout to stop, the socket is closed, and Run returns the failure, so systemd restarts the manager
 // (Restart=on-failure; repeated failures start the recovery manager, OnFailure=).
 func (d *Daemon) Run(ctx context.Context) error {
-	st, err := d.Engine.Load()
-	if err != nil {
-		return fmt.Errorf("journal: %w (provision the appliance first)", err)
+	var st *update.State
+	if !d.Cfg.LinkOnly() {
+		var err error
+		st, err = d.Engine.Load()
+		if err != nil {
+			return fmt.Errorf("journal: %w (provision the appliance first)", err)
+		}
 	}
 	ln, err := d.Broker.Bind(d.Cfg.APISocket)
 	if err != nil {
 		return fmt.Errorf("local API: %w", err)
 	}
-	if err := d.Outbox.LoadErr(); err != nil {
-		d.Log.Warn("update.progress outbox unreadable; the journal's state is reported again (SR-07)", "err", err)
+	if !d.Cfg.LinkOnly() {
+		if err := d.Outbox.LoadErr(); err != nil {
+			d.Log.Warn("update.progress outbox unreadable; the journal's state is reported again (SR-07)", "err", err)
+		}
+		d.recordReport(st, true) // before any loop can persist a newer state
 	}
-	d.recordReport(st, true) // before any loop can persist a newer state
 
 	run, fail := context.WithCancelCause(ctx)
 	defer fail(nil)
 	var wg sync.WaitGroup
-	loops := map[string]func(context.Context){
-		"engine": d.engineLoop, "tuf": d.tufLoop, "progress": d.progressLoop, "runtime-sync": d.runtimeSyncLoop,
-	}
-	if d.Control != nil {
-		// Without control nothing polls, reports or looks up a claim code; with it, each call waits for Link (link.go).
-		// The claim lease only for a box control registered before
-		// Link: every other box is claimed on its own page.
-		loops["control"], loops["status"], loops["link"] = d.controlLoop, d.statusLoop, d.linkLoop
-		if d.registeredAtControl {
-			loops["claim-lease"] = func(ctx context.Context) { d.whileLinkActive(ctx, d.claimLeaseLoop) }
+	var loops map[string]func(context.Context)
+	if d.Cfg.LinkOnly() {
+		loops = d.linkOnlyLoops()
+	} else {
+		loops = map[string]func(context.Context){
+			"engine": d.engineLoop, "tuf": d.tufLoop, "progress": d.progressLoop, "runtime-sync": d.runtimeSyncLoop,
 		}
-	}
-	if d.Host != nil {
-		loops["host-metrics"] = d.Host.Run // MG-63
-	}
-	if d.OwnAddress != nil {
-		// MG-161, only while Link is starting, on or in grace (LNK-05).
-		loops["own-address"] = func(ctx context.Context) { d.whileLinkActive(ctx, d.ownAddressLoop) }
-	}
-	if d.Net != nil {
-		loops["network"] = d.networkLoop
-		loops["cable-backup"] = d.cableBackupLoop
-	}
-	if d.Cfg.SupportSocket != "" {
-		loops["support-watch"] = d.supportWatchLoop // MG-120
-	}
-	if d.Cfg.BackupSocket != "" {
-		loops["backup-watch"] = d.backupWatchLoop // MG-152
-	}
-	if d.Clients != nil && !d.Recovery {
-		// Recovery mode keeps what is installed and changes nothing (MG-16).
-		loops["clients"] = d.Clients.Run
+		if d.Control != nil {
+			// Without control nothing polls, reports or looks up a claim code; with it, each call waits for Link (link.go).
+			// The claim lease only for a box control registered before
+			// Link: every other box is claimed on its own page.
+			loops["control"], loops["status"], loops["link"] = d.controlLoop, d.statusLoop, d.linkLoop
+			if d.registeredAtControl {
+				loops["claim-lease"] = func(ctx context.Context) { d.whileLinkActive(ctx, d.claimLeaseLoop) }
+			}
+		}
+		if d.Host != nil {
+			loops["host-metrics"] = d.Host.Run // MG-63
+		}
+		if d.OwnAddress != nil {
+			// MG-161, only while Link is starting, on or in grace (LNK-05).
+			loops["own-address"] = func(ctx context.Context) { d.whileLinkActive(ctx, d.ownAddressLoop) }
+		}
+		if d.Net != nil {
+			loops["network"] = d.networkLoop
+			loops["cable-backup"] = d.cableBackupLoop
+		}
+		if d.Cfg.SupportSocket != "" {
+			loops["support-watch"] = d.supportWatchLoop // MG-120
+		}
+		if d.Cfg.BackupSocket != "" {
+			loops["backup-watch"] = d.backupWatchLoop // MG-152
+		}
+		if d.Clients != nil && !d.Recovery {
+			// Recovery mode keeps what is installed and changes nothing (MG-16).
+			loops["clients"] = d.Clients.Run
+		}
 	}
 	for name, f := range loops {
 		wg.Add(1)
@@ -913,6 +936,9 @@ type checkReply struct {
 // CheckNow has the control loop poll control now and returns what it answered (`whombat-manager check`, MG-67): an
 // assignment is verified and offered to the engine as at any poll, and the engine takes it at once (MG-68).
 func (d *Daemon) CheckNow(ctx context.Context) (*broker.CheckResult, error) {
+	if d.Cfg.LinkOnly() {
+		return nil, errors.New("update checks are not available in link-only mode")
+	}
 	if d.newestUpdates() {
 		// A community box or channel-tracked box: refresh its repository and apply offer + pause state together.
 		repo, err := d.refreshTUF(ctx)

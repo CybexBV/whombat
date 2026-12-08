@@ -555,7 +555,18 @@ func StatusOf(st *update.State) local.UpdateStatusResponse {
 	return out
 }
 
+func (s *Server) noUpdates(w http.ResponseWriter) bool {
+	if s.Engine == nil {
+		writeErr(w, http.StatusNotFound, "unavailable", "this manager does not manage updates")
+		return true
+	}
+	return false
+}
+
 func (s *Server) status(w http.ResponseWriter, r *http.Request) {
+	if s.noUpdates(w) {
+		return
+	}
 	st, err := s.Engine.Load()
 	if err != nil {
 		writeErr(w, http.StatusServiceUnavailable, "journal", err.Error())
@@ -565,6 +576,9 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) lock(w http.ResponseWriter, r *http.Request) {
+	if s.noUpdates(w) {
+		return
+	}
 	b, ok := readBody(w, r)
 	if !ok {
 		return
@@ -588,6 +602,9 @@ func (s *Server) lock(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) unlock(w http.ResponseWriter, r *http.Request) {
+	if s.noUpdates(w) {
+		return
+	}
 	b, ok := readBody(w, r)
 	if !ok {
 		return
@@ -761,7 +778,9 @@ func (s *Server) Serve(ctx context.Context, l *Listener) error {
 	go func() { served <- srv.Serve(ln) }()
 	wctx, stopWatch := context.WithCancel(ctx)
 	defer stopWatch()
-	go s.watchRestores(wctx)
+	if s.Engine != nil && s.RestoreState != nil {
+		go s.watchRestores(wctx)
+	}
 	tick := time.NewTicker(s.socketCheck())
 	defer tick.Stop()
 	for {

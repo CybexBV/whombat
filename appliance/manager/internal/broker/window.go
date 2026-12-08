@@ -15,6 +15,9 @@ import (
 const windowBodyMax = 1024
 
 func (s *Server) updateWindow(w http.ResponseWriter, r *http.Request) {
+	if s.noUpdates(w) {
+		return
+	}
 	b, ok := readBody(w, r)
 	if !ok {
 		return
