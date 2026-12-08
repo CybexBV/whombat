@@ -5,11 +5,11 @@
  * and the thread stays; a run that goes wrong after a quiet step still says so in Chat.
  */
 import type { AutomationDefinitionInput } from '@whombat/core';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { listThreads } from '../chats/read';
 import { unreadRootIds } from '../chats/unread';
-import { dispatches, messages, notifications } from '../db/schema/index';
+import { automationRunSteps, dispatches, messages, notifications } from '../db/schema/index';
 import { loadMessageRow } from '../read/messages';
 import { IDS, useAutomationWorld } from '../test/automations';
 import { controlAutomationRun, runAutomationNow } from './commands';
@@ -181,6 +181,87 @@ describe('a quiet agent step tried again', () => {
     expect(run.threadRootId).toBeNull();
     expect(await loadMessageRow(w.services.db, secondRequest)).toBeUndefined();
     expect(await chatThreadIds()).not.toContain(secondRequest);
+  });
+});
+
+describe('a quiet agent step tried again', () => {
+  it('keeps the earlier request, and says what went wrong under it, when the second try can’t start', async () => {
+    const id = await w.publish(
+      {
+        ...checking(true),
+        steps: [{ ...checking(true).steps[0], retries: 1 } as AutomationDefinitionInput['steps'][number]],
+        limits: { runTimeoutMinutes: 600, maxConcurrentRuns: 1, maxRunsPerDay: 50, maxTokensPerRun: 1000 },
+      },
+      { name: 'Helpdesk tickets, out of budget' },
+    );
+    const { runId, dispatchId: firstTurn, requestId: firstRequest } = await started(id);
+    await w.services.db
+      .update(dispatches)
+      .set({ state: 'cancelled', cancelReason: 'cancelled', finishedAt: w.now() })
+      .where(eq(dispatches.id, firstTurn));
+    await w.settle();
+    // Its first try used up the run's AI budget, so the second can't start.
+    await w.services.db
+      .update(automationRunSteps)
+      .set({ output: sql`${automationRunSteps.output} || '{"earlierTokens": 5000}'::jsonb` })
+      .where(and(eq(automationRunSteps.runId, runId), eq(automationRunSteps.idx, 0)));
+    w.advance(10 * 60_000);
+    const run = await finished(runId);
+    expect(run.status).toBe('failed');
+    expect(run.threadRootId).toBe(firstRequest);
+    const [notice] = await w.services.db
+      .select()
+      .from(messages)
+      .where(
+        and(
+          eq(messages.threadRootId, firstRequest),
+          eq(messages.authorId, (await loadMessageRow(w.services.db, firstRequest))?.authorId as string),
+        ),
+      );
+    expect(notice?.text).toContain('automation-runs');
+    expect(await chatThreadIds()).toContain(firstRequest);
+  });
+});
+
+describe('a quiet request in a thread the person settled', () => {
+  it('leaves the thread settled while the agent works and after NO_REPLY', async () => {
+    const id = await w.publish(
+      {
+        ...checking(true),
+        steps: [
+          { id: 'hello', kind: 'post_message', text: 'Checking the help desk.' },
+          { id: 'pause', kind: 'wait', minutes: 1 },
+          ...checking(true).steps,
+        ],
+      },
+      { name: 'Helpdesk tickets, after a pause' },
+    );
+    const { runId: asked } = await w.ok(IDS.mara, runAutomationNow, { automationId: id, test: false });
+    const runId = asked as string;
+    await w.settle();
+    const root = (await w.run(runId)).threadRootId as string;
+    expect(root).toBeTruthy();
+    // Mara settles the run's thread while it waits.
+    await w.services.db
+      .update(messages)
+      .set({ settledAt: w.now(), settledHow: 'person' })
+      .where(eq(messages.id, root));
+    w.advance(2 * 60_000);
+    await w.settle();
+    await w.services.background.settle();
+    const asking = await w.run(runId);
+    const dispatchId = asking.steps[2]?.dispatchId as string;
+    expect(dispatchId).toBeTruthy();
+    const settled = async () => (await loadMessageRow(w.services.db, root))?.settledAt ?? null;
+    expect(await settled()).not.toBeNull();
+    expect((await chatNow()).open).not.toContain(root);
+    await w.fakeAgentReply(dispatchId, []);
+    const run = await finished(runId);
+    expect(run.steps[2]?.output.quietRemoved).toBe(true);
+    expect(await settled()).not.toBeNull();
+    const after = await chatNow();
+    expect(after.open).not.toContain(root);
+    expect(after.unread).not.toContain(root);
   });
 });
 

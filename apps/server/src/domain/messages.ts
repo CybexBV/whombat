@@ -81,9 +81,9 @@ export interface PostMessageArgs {
    */
   notify?: boolean;
   /**
-   * A thread this message starts starts settled, this way: off the room's open list and its badge until a reply opens
-   * it. A quiet automation step's request, which only matters once its agent answers (docs/decisions/quiet-runs.md).
-   * Ignored for a reply.
+   * The message is no news, so it opens no thread: one it starts starts settled, this way, and a settled one it is
+   * posted in stays settled; either is off the room's open list and its badge until a later message opens it. A quiet
+   * automation step's request, which only matters once its agent answers (docs/decisions/quiet-runs.md).
    */
   settled?: ThreadSettledHow;
   /**
@@ -272,14 +272,16 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
     const root = rootRow ?? (await loadMessageRow(tx, rootId));
     if (!root) throw conflict('Thread root disappeared.');
     const participants = [...root.threadParticipantIds.filter((p) => p !== actor.id), actor.id].slice(-3);
-    reopened = root.settledAt !== null;
+    reopened = root.settledAt !== null && !args.settled;
     await tx
       .update(messages)
       .set({
         replyCount: sql`${messages.replyCount} + 1`,
         lastReplyAt: createdAt,
         threadParticipantIds: participants,
-        ...(root.settledAt || root.keptOpenAt ? { settledAt: null, settledHow: null, keptOpenAt: null } : {}),
+        ...((root.settledAt || root.keptOpenAt) && !args.settled
+          ? { settledAt: null, settledHow: null, keptOpenAt: null }
+          : {}),
       })
       .where(eq(messages.id, rootId));
   } else {
