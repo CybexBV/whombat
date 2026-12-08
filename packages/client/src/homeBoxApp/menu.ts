@@ -79,6 +79,23 @@ export function homeBoxVia(entry: HomeBoxEntry, prefer?: string | null): string 
   return whombats[0] ?? null;
 }
 
+/**
+ * The Whombat whose pages frame a Home box's on the web: one that carries its session (`homeBoxVia`), else, when the
+ * Home box's own Link reaches it, the Whombat open now or the person's first, as the session goes straight to the Home
+ * box and the frame is only where its pages are. Null when nothing reaches it, or the person has no Whombat here.
+ */
+export function homeBoxFrame(
+  entry: HomeBoxEntry,
+  prefer: string | null | undefined,
+  whombats: readonly string[],
+): string | null {
+  const via = homeBoxVia(entry, prefer);
+  if (via) return via;
+  if (!entry.reach.some((r) => r.route === 'own_link')) return null;
+  if (prefer && whombats.includes(prefer)) return prefer;
+  return whombats[0] ?? null;
+}
+
 /** The menu's rows for the person's Home boxes, in the order `homeBoxEntries` gives. */
 export function homeSwitchRows(
   entries: readonly HomeBoxEntry[],

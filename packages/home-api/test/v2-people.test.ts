@@ -227,6 +227,17 @@ describe('invites, passkeys and tunnels', () => {
     expect(readHomeInviteLink('https://app.whombat.com/home/join#nothing')).toBeNull();
   });
 
+  it('carries the Home box’s own address after the code, so the invite works from anywhere', () => {
+    const invite = { ...CALL_EXAMPLES['invites.make'].output.link, host: 'linden.whombat.app' };
+    const link = homeInviteLink(invite);
+    expect(link.endsWith('.linden.whombat.app')).toBe(true);
+    expect(readHomeInviteLink(link)).toEqual(invite);
+    expect(readHomeInviteLink(link.replace('linden.whombat.app', 'Linden.Whombat.App'))).toEqual(invite);
+    // An address that isn't a hostname makes the link no invite, never a half-read one.
+    expect(readHomeInviteLink(`${link.split('.linden')[0]}.10.0.0.1`)).toBeNull();
+    expect(HOME_CALLS.ownLink.output.parse(CALL_EXAMPLES.ownLink.output).host).toBe('linden.whombat.app');
+  });
+
   it('takes passkeys from the relying parties Whombat’s own passkeys use', () => {
     expect([...HOME_PASSKEY_RP_IDS]).toEqual([...PERSONAL_PASSKEY_RP_IDS]);
   });

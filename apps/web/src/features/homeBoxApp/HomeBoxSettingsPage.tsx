@@ -2,8 +2,8 @@
  * A shared Home box's Settings page (docs/decisions/home.md): the Home box itself (the home's name, its version when it
  * says it, its key), the person's role there, and for those who set the home up the Home box's own rows, as Settings →
  * This Whombat → Whombat Home showed them: what it reads (with Change), its updates, and for the owner its backups and
- * recovery code, and for the owner first the Control switch that pauses all control. Everything goes through the
- * person's own sealed session (`useHomeApi`).
+ * recovery code, and for the owner first the Control switch that pauses all control, then the switch for the Home box's
+ * own Link. Everything goes through the person's own sealed session (`useHomeApi`).
  */
 import { homeBoxSettingsRows, homeBoxWords } from '@whombat/client/home-box';
 import { useHomeBoxSettings } from '@whombat/client/home-box/react';
@@ -11,12 +11,17 @@ import {
   fillWords,
   homeBoxAppWords,
   homeBoxName,
+  homeOwnLinkView,
   homePowers,
   homeRoleView,
 } from '@whombat/client/home-box-app';
+import { useHomeOwnLink, useHomeOwnLinkSet } from '@whombat/client/home-box-app/react';
 import { House } from 'lucide-react';
-import { useId, useMemo } from 'react';
+import { useEffect, useId, useMemo } from 'react';
+import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { useToast } from '../../components/Toast';
+import { Toggle } from '../../components/Toggle';
 import { useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import hb from '../homeBox/HomeBox.module.css';
@@ -85,6 +90,8 @@ function Settings({ here }: { here: HomeBoxHere }) {
                 </dd>
               </div>
             ) : null}
+            {/* Its own Link is the owner's: on, the Home box is reached from anywhere at its own address. */}
+            {powers.decide && here.state.phase === 'open' ? <OwnLinkRow here={here} /> : null}
             {powers.setUp && rows && settings.data ? (
               <>
                 <SourcesRow reads={rows.reads} readsNote={rows.readsNote} />
@@ -101,6 +108,52 @@ function Settings({ here }: { here: HomeBoxHere }) {
           </dl>
         </section>
       </div>
+    </div>
+  );
+}
+
+/**
+ * The owner's switch for the Home box's own Link: on, the Home box connects to Whombat's relay itself and gets its own
+ * address, where the person's apps and their Whombats elsewhere reach it. This browser keeps what the Home box says of
+ * it, so it opens the next session straight there when no Whombat carries one.
+ */
+function OwnLinkRow({ here }: { here: HomeBoxHere }) {
+  const { tag } = useWebI18n();
+  const words = useMemo(() => homeBoxAppWords(tag), [tag]);
+  const toast = useToast();
+  const labelId = useId();
+  const read = useHomeOwnLink(here.app);
+  const set = useHomeOwnLinkSet(here.app);
+  const view = homeOwnLinkView(read.data, tag);
+  const { hub, box } = here;
+  useEffect(() => {
+    if (read.data) hub.heardOwnLink(box, read.data);
+  }, [hub, box, read.data]);
+  // While the change goes, the switch stands where it was put.
+  const on = set.isPending && set.variables ? set.variables.on : view.on;
+  return (
+    <div className={cx(hb.row, hb.switchRow)} data-home-box-row="own-link">
+      <dt id={labelId} className={hb.rowLabel}>
+        {view.label}
+      </dt>
+      <dd className={hb.rowText} aria-live="polite">
+        <b className={hb.rowLead}>{view.lead}</b> {view.text}
+        {view.note ? (
+          <small className={hb.rowSmall} data-home-own-link-state="">
+            {view.note}
+          </small>
+        ) : null}
+        {view.finish ? <small className={hb.rowSmall}>{view.finish}</small> : null}
+      </dd>
+      <Toggle
+        checked={on}
+        disabled={!read.data || set.isPending}
+        aria-labelledby={labelId}
+        onCheckedChange={(next) =>
+          set.mutate({ on: next }, { onError: () => toast.show(words.settings.ownLinkFailed) })
+        }
+        data-home-own-link=""
+      />
     </div>
   );
 }

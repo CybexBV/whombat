@@ -182,7 +182,9 @@ export function homeBoxEntries(input: {
       entry.reach.push({ route: 'home_network', address: own.address, handle: own.handle });
     for (const via of entry.via)
       if (via.link === 'connected') entry.reach.push({ route: 'whombat', device: via.device });
-    if (own?.ownLink) {
+    // The own Link is a way only with somewhere to open it: its own address, or its device for a relay ticket. Until
+    // the Home box has either, the row says it can't be reached rather than promising a way that can't open.
+    if (own?.ownLink && (own.host || own.device)) {
       entry.reach.push({
         route: 'own_link',
         ...(own.host ? { host: own.host } : {}),

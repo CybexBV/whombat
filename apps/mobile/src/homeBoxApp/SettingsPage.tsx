@@ -1,7 +1,7 @@
 /**
  * A Home box's own settings on the phone (docs/decisions/home.md): how the phone reaches it now, for its owner the
- * Control switch that pauses all control at once, People (who may come in, and how), this Home box (its version and
- * its key, the whole key a tap away) and the person's role here.
+ * Control switch that pauses all control at once and the switch for its own Link, People (who may come in, and how),
+ * this Home box (its version and its key, the whole key a tap away) and the person's role here.
  */
 import { fillWords, homeBoxAppWords, homeBoxName, homeRoleView } from '@whombat/client/home-box-app';
 import { useState } from 'react';
@@ -18,6 +18,7 @@ import { Users } from '../ui/icons';
 import { Touchable } from '../ui/Touchable';
 import { HomeConnectionLine } from './ConnectionLine';
 import { useHomeBoxScope } from './here';
+import { OwnLinkPart } from './OwnLinkPart';
 
 export function HomeBoxSettingsPage({ back }: { back?: string }) {
   const here = useHomeBoxScope();
@@ -40,6 +41,7 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
       {here.powers.decide && here.state.phase === 'open' ? (
         <Card>
           <ControlPart api={here.api} reachable me={homeBoxMe(here)} first />
+          <OwnLinkPart here={here} />
         </Card>
       ) : null}
       <Card>

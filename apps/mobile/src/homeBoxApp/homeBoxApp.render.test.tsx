@@ -14,12 +14,17 @@ import {
   homeBoxName,
   homeBoxStatus,
   homeConnectionView,
+  homeInviteLink,
   homePowers,
   homeSessionApi,
   homeSwitchRows,
   memoryOwnHomeBoxStore,
 } from '@whombat/client/home-box-app';
-import { createFakeHomeApp, type FakeHomePerson } from '@whombat/client/home-box-app/fake';
+import {
+  createFakeHomeApp,
+  FAKE_HOME_OWN_HOST,
+  type FakeHomePerson,
+} from '@whombat/client/home-box-app/fake';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import type { ReactNode } from 'react';
 import { act } from 'react-test-renderer';
@@ -293,6 +298,87 @@ describe('Whombat Home on the phone', () => {
     expect(switches(member)).toHaveLength(0);
   });
 
+  it('lets a Home box’s owner switch its own Link on; the phone keeps its address to reach it from away', async () => {
+    const device = phoneDevice();
+    const here = hereFor('owner');
+    const screen = await renderOnPhone(
+      <HomeDeviceContext.Provider value={device}>
+        <InWhombat>
+          <HomeBoxHereProvider value={here}>
+            <HomeBoxSettingsPage />
+          </HomeBoxHereProvider>
+        </InWhombat>
+      </HomeDeviceContext.Provider>,
+      { inner: createFixtureFetch() },
+    );
+    await screen.settle();
+    const ownLink = () => screen.all('Switch').find((n) => n.props.accessibilityLabel === W.settings.ownLink);
+    expect(ownLink()?.props.value).toBe(false);
+    await act(async () => {
+      ownLink()?.props.onValueChange(true);
+    });
+    await screen.settle();
+    expect(ownLink()?.props.value).toBe(true);
+    expect(screen.texts().some((t) => t.includes(FAKE_HOME_OWN_HOST))).toBe(true);
+    expect(device.own.list().find((b) => b.box === here.box)).toMatchObject({
+      ownLink: true,
+      host: FAKE_HOME_OWN_HOST,
+    });
+    await screen.unmount();
+
+    const member = await renderOnPhone(
+      <InWhombat>
+        <HomeBoxHereProvider value={hereFor('member')}>
+          <HomeBoxSettingsPage />
+        </HomeBoxHereProvider>
+      </InWhombat>,
+      { inner: createFixtureFetch() },
+    );
+    await member.settle();
+    expect(member.all('Switch').some((n) => n.props.accessibilityLabel === W.settings.ownLink)).toBe(false);
+  });
+
+  it('uses an invite straight at the Home box’s own address when no Whombat sees it at home', async () => {
+    const device = phoneDevice();
+    const fake = device.demo?.app;
+    if (!fake) throw new Error('no made-up Home box');
+    const direct = vi.fn(async () => ({
+      ok: true as const,
+      box: fake.box as never,
+      person: 'hp_teo',
+      you: 'Teo',
+      role: 'member' as const,
+      linked: null,
+    }));
+    const deps: HomeJoinDeps = {
+      find: async () => [],
+      join: async () => ({ ok: false, error: { code: 'unreachable', since: new Date().toISOString() } }),
+      invite: async () => ({ ok: false, error: { code: 'already_joined' } }),
+      inviteDirect: direct,
+    };
+    const link = homeInviteLink({
+      box: fake.box as never,
+      code: 'qrstuvwxyzABCDEFGHIJKL',
+      host: FAKE_HOME_OWN_HOST,
+    });
+    const screen = await renderOnPhone(
+      <HomeDeviceContext.Provider value={device}>
+        <HomeBoxAddPage deps={deps} invite={link} onOpen={() => {}} />
+      </HomeDeviceContext.Provider>,
+    );
+    await screen.settle();
+    await screen
+      .buttons()
+      .find((b) => b.label === W.join.inviteSubmit)
+      ?.press();
+    await screen.settle();
+    expect(direct).toHaveBeenCalledTimes(1);
+    expect(device.own.list().find((b) => b.box === fake.box)).toMatchObject({
+      ownLink: true,
+      host: FAKE_HOME_OWN_HOST,
+    });
+  });
+
   it('joins through the person’s Whombat and waits with the Home box’s code on screen', async () => {
     const until = new Date(Date.now() + 10 * 60_000).toISOString();
     let stopped: AbortSignal | null = null;
@@ -306,6 +392,7 @@ describe('Whombat Home on the phone', () => {
         return new Promise(() => {});
       },
       invite: async () => ({ ok: false, error: { code: 'already_joined' } }),
+      inviteDirect: async () => ({ ok: false, error: { code: 'already_joined' } }),
     };
     const screen = await renderOnPhone(
       <HomeDeviceContext.Provider value={phoneDevice()}>

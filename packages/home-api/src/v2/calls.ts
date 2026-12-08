@@ -216,11 +216,16 @@ export const InviteMakeInput = z.object({
   days: z.number().int().min(1).max(INVITE_DAYS_MAX).default(INVITE_DAYS_DEFAULT),
 });
 
-/** The Home box's own Link to Whombat's relay: off until the owner switches it on. */
+/**
+ * The Home box's own Link to Whombat's relay: off until the owner switches it on. `host`: its own address
+ * (`<label>.whombat.app`) once its Link has one, which the owner's apps keep to reach it straight and put in invites;
+ * absent while it has none, and from an older Home box.
+ */
 export const OwnLink = z.object({
   on: z.boolean(),
   state: z.enum(['off', 'connecting', 'connected', 'unreachable']),
   since: Timestamp.nullable(),
+  host: OwnLinkHost.nullable().optional(),
 });
 
 /* The table ------------------------------------------------------------------------------------------------------ */

@@ -333,7 +333,10 @@ export const CALL_EXAMPLES = {
   control: CALLS_1.control,
   pause: CALLS_1.pause,
   'pause.set': CALLS_1['pause.set'],
-  ownLink: { input: {}, output: { on: true, state: 'connected', since: '2026-12-11T08:00:00+01:00' } },
+  ownLink: {
+    input: {},
+    output: { on: true, state: 'connected', since: '2026-12-11T08:00:00+01:00', host: 'linden.whombat.app' },
+  },
   'ownLink.set': { input: { on: false }, output: { on: false, state: 'off', since: null } },
 } as const satisfies { [N in HomeCallName]: { input: unknown; output: unknown } };
 

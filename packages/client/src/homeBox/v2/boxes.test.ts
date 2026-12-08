@@ -78,7 +78,7 @@ describe('homeBoxEntries', () => {
   });
 
   it('tries the home network first on the phone, never in the browser, and the Home box’s own Link last', () => {
-    const own = [{ ...ownPhone, ownLink: true }];
+    const own = [{ ...ownPhone, ownLink: true, host: 'linden.whombat.app' }];
     const phone = homeBoxEntries({ whombats: mara, own, app: 'phone' });
     expect(phone[0]?.reach.map((r) => r.route)).toEqual(['home_network', 'whombat', 'own_link']);
     const web = homeBoxEntries({
@@ -87,6 +87,13 @@ describe('homeBoxEntries', () => {
       app: 'web',
     });
     expect(web[0]?.reach.map((r) => r.route)).toEqual(['whombat', 'own_link']);
+    // Switched on but with no address yet, the own Link has nowhere to open: it isn't tried.
+    const noAddress = homeBoxEntries({
+      whombats: [],
+      own: [{ ...ownPhone, address: null, ownLink: true }],
+      app: 'web',
+    });
+    expect(noAddress[0]?.reach).toEqual([]);
   });
 
   it('shows a join waiting for the owner’s yes, with nothing to try', () => {
