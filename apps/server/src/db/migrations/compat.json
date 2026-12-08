@@ -729,6 +729,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Finance (docs/decisions/finance.md): table finance_bank_rules, the owner's rules for a party's payments (\"Also for new payments from {party}\"). The release before it never reads or writes the table, so no rule books anything and every payment asks as before. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0120_project_paused_at": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Projects (docs/decisions/projects.md): nullable projects.paused_at, when a project paused, so its step at work keeps its repository for a day of pause only. The release before it reads and writes past it and keeps a paused project's repository held, as it always did. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

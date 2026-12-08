@@ -192,6 +192,8 @@ export const projects = pgTable(
     pausedWhy: text('paused_why'),
     /** The state to go back to when the pause is lifted. */
     pausedFrom: text('paused_from').$type<ProjectState>(),
+    /** When it paused: a step at work keeps its repository only for a while of pause (`projects/repo-lock.ts`). */
+    pausedAt: ts('paused_at'),
     brief: jsonb('brief').$type<ProjectBrief>().notNull().default({}),
     /** The roadmap as drafted now (`projects/roadmap.ts`), and the person's approval of one. */
     fingerprint: text('fingerprint'),
@@ -289,6 +291,10 @@ export const projectShots = pgTable(
     burrowId: text('burrow_id')
       .notNull()
       .references(() => burrows.id, { onDelete: 'cascade' }),
+    /**
+     * The screen's name; a stage after the milestone's first keeps its screens under its own name for them
+     * (`screenKey` in projects/shots.ts), so each stage has its own screens under this key.
+     */
     view: text('view').notNull(),
     /** The stage that sent it (a design's mockups, a frontend's screens). */
     stage: text('stage').$type<ProjectStage>().notNull(),

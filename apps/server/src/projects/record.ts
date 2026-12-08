@@ -305,7 +305,8 @@ export const needsChecks = (s: ProjectStage) => CHECKED_STAGES.includes(s);
 
 /**
  * A handoff key of one stage: its commit, the review's, the checks', its end. `Approved` is only read from records
- * made while a design or contract still waited for the person.
+ * made while a design or contract still waited for the person. `Provisional` is the commit whose checks passed only
+ * because the half hour was over.
  */
 export const stageKey = (
   s: ProjectStage,
@@ -320,7 +321,9 @@ export const stageKey = (
     | 'ResumeCommit'
     | 'Handover'
     | 'Hard'
-    | 'LastFix',
+    | 'LastFix'
+    | 'ReviewSent'
+    | 'Provisional',
 ) => `${s}${what}`;
 
 const handoff = (m: Pick<ProjectMilestone, 'handoffs'>, key: string) => {
@@ -359,13 +362,27 @@ export function stageWaits(
 }
 
 /**
- * Where a milestone stands inside its state, for the plan card's label and the agent's summary: the builder building
- * or fixing what a review or check found, the second reviewer, the repository's checks, today's launch limit, the
- * gate, the landing, or a landed step waiting for Beta. Null for a step not at work. Pure.
+ * Whether the second reviewer of the stage at work was started on the commit it waits on (its launch went out). A record
+ * from before this was kept counts as started. Pure.
+ */
+export function reviewStarted(m: Pick<ProjectMilestone, 'stage' | 'handoffs'>): boolean {
+  if (!m.stage) return false;
+  const sent = m.handoffs[stageKey(m.stage, 'ReviewSent')];
+  if (sent === undefined) return true;
+  return sent === Number(m.handoffs[stageKey(m.stage, 'Round')] ?? 1);
+}
+
+/**
+ * Where a milestone stands inside its state, for the plan card's label and the agent's summary: waiting for its turn on
+ * a repository another project works on, the builder building or fixing what a review or check found, the review being
+ * started or under way, the repository's checks, today's launch limit, the gate, the landing, or a landed step waiting
+ * for Beta. Null for a step not at work. Pure.
  */
 export type MilestonePhase =
+  | 'repo'
   | 'building'
   | 'fixing'
+  | 'reviewStart'
   | 'review'
   | 'checks'
   | 'capped'
@@ -374,9 +391,11 @@ export type MilestonePhase =
   | 'beta';
 
 export function phaseOf(
-  m: Pick<ProjectMilestone, 'state' | 'stage' | 'stages' | 'handoffs' | 'fails'>,
+  m: Pick<ProjectMilestone, 'state' | 'stage' | 'stages' | 'handoffs' | 'fails' | 'approvedCommit'>,
   day: string | null = null,
 ): MilestonePhase | null {
+  if (AT_WORK.includes(m.state) && typeof m.handoffs.waitingForProject === 'string') return 'repo';
+  if (landingWaitsOnChecks(m)) return 'checks';
   if (m.state === 'landing') return 'landing';
   if (m.state === 'gate') return 'gate';
   if (m.state === 'landed') return 'beta';
@@ -384,8 +403,8 @@ export function phaseOf(
   if (typeof m.handoffs.launchCappedDay === 'string' && (!day || m.handoffs.launchCappedDay === day))
     return 'capped';
   const waits = stageWaits(m);
-  if (waits === 'review') return 'review';
-  if (waits === 'checks') return 'checks';
+  if (waits === 'review') return reviewStarted(m) ? 'review' : 'reviewStart';
+  if (waits === 'checks' || checksReadAgain(m)) return 'checks';
   const stage = m.stage ?? m.stages[0];
   return stage && stageTriesOf(m, stage) > 0 ? 'fixing' : 'building';
 }
@@ -398,6 +417,88 @@ export function checkNumber(text: string | null | undefined): number | null {
   const m = /(?<![\w.,])-?\d+(?:[.,]\d+)?/.exec(text ?? '');
   return m ? Number(m[0].replace(',', '.')) : null;
 }
+
+/**
+ * Whether the checks on a stage's commit passed only because the half hour was over: a check that starts after that must
+ * still pass, so they are read again before the stage moves on and before its landing. Pure.
+ */
+export const provisionalPass = (m: Pick<ProjectMilestone, 'handoffs'>, s: ProjectStage, commit: string) =>
+  m.handoffs[stageKey(s, 'Checked')] === commit && m.handoffs[stageKey(s, 'Provisional')] === commit;
+
+/**
+ * Whether the stage at work passed its review and its checks only on the half hour: it moves on once they are read
+ * again, so while that read waits on a check that started since, it still waits on its checks, for the plan card and
+ * for the six-hour stall alike. Pure.
+ */
+export function checksReadAgain(m: Pick<ProjectMilestone, 'stage' | 'handoffs'>): boolean {
+  const s = m.stage;
+  const commit = s ? handoff(m, stageKey(s, 'Commit')) : null;
+  return !!s && !!commit && stageWaits(m) === 'passed' && provisionalPass(m, s, commit);
+}
+
+/**
+ * The last stage's commit while its order to land is still to go out: at the gate, or approved and not told yet. A pass
+ * the half hour gave is read once more before that order. Pure.
+ */
+export function landingCommit(
+  m: Pick<ProjectMilestone, 'state' | 'handoffs' | 'approvedCommit'>,
+): string | null {
+  if (m.state === 'gate') return typeof m.handoffs.ready === 'string' ? m.handoffs.ready : null;
+  if (m.state === 'landing' && m.approvedCommit && m.handoffs.landTold !== m.approvedCommit)
+    return m.approvedCommit;
+  return null;
+}
+
+/**
+ * Whether that read before the order to land waits on a check that started since (or on GitHub's answer): the step
+ * waits on its checks then, for the plan card and the six-hour stall, rather than deciding or landing. Pure.
+ */
+export function landingWaitsOnChecks(
+  m: Pick<ProjectMilestone, 'state' | 'handoffs' | 'approvedCommit'>,
+): boolean {
+  const commit = landingCommit(m);
+  return !!commit && m.handoffs.landingChecks === commit;
+}
+
+/**
+ * A check Whombat asked GitHub to run once more on a stage's commit: the run that stopped, when it first asked, whether
+ * GitHub refused, and whether GitHub didn't answer the last ask (`again`: asked once more next pass, its first ask's
+ * time kept, so a GitHub that never answers can't keep the step waiting).
+ */
+export interface CheckRerun {
+  id: number;
+  at: string;
+  refused?: boolean;
+  again?: boolean;
+}
+
+/**
+ * The checks Whombat asked GitHub to run once more on `commit` since its lead last handed it on, by name; kept on the
+ * record as one line. Each hand-on gets its own: the same commit handed on again has its stopped checks run once more,
+ * not counted against it for an ask made before. Pure.
+ */
+export function rerunsOf(
+  m: Pick<ProjectMilestone, 'handoffs'>,
+  s: ProjectStage,
+  commit: string,
+): Record<string, CheckRerun> {
+  const raw = m.handoffs.checkReruns;
+  if (typeof raw !== 'string') return {};
+  try {
+    const kept = JSON.parse(raw) as { commit?: unknown; handedAt?: unknown; runs?: unknown };
+    if (kept.commit !== commit.toLowerCase() || kept.handedAt !== handedAtOf(m, s)) return {};
+    if (!kept.runs || typeof kept.runs !== 'object') return {};
+    return kept.runs as Record<string, CheckRerun>;
+  } catch {
+    return {};
+  }
+}
+
+/** When the lead last handed the stage's commit on, as kept on the record; null before it did. Pure. */
+export const handedAtOf = (m: Pick<ProjectMilestone, 'handoffs'>, s: ProjectStage): string | null => {
+  const at = m.handoffs[stageKey(s, 'At')];
+  return typeof at === 'string' ? at : null;
+};
 
 /** A launch's try number: every new lead takes the next, so its request id is never one used before. Pure. */
 export const attemptOf = (m: Pick<ProjectMilestone, 'handoffs'>) =>

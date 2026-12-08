@@ -5,7 +5,7 @@
  * it (a launch not started is cancelled, a lead at work is told to stop), and each kind of turn in the project's thread
  * gets its short summary while an outsiders' turn gets none. Postgres because each step is a commit.
  */
-import { api, buildPath, PROJECT_SUMMARY_MAX } from '@whombat/core';
+import { api, buildPath, newId, PROJECT_SUMMARY_MAX } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setProjects } from '../commands/burrows';
@@ -14,6 +14,9 @@ import { startPlanStep, updatePlanStep } from '../commands/plans';
 import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub';
 import {
   burrows,
+  catalogConnections,
+  councilMembers,
+  councils,
   dispatches,
   messages,
   plans,
@@ -25,10 +28,11 @@ import {
 import { useUpdateChannel } from '../managed/update-channel';
 import { buildDispatchContext } from '../runtime/context';
 import { IDS } from '../seed/test-world';
+import { T3Watcher } from '../t3code/watch';
 import { setConnectionKeys } from '../test/connections';
 import { useTestServer } from '../test/harness';
 import { mcpClient } from '../test/mcp';
-import { agentTokenFor, sessionFor } from '../test/tokens';
+import { agentTokenFor, sessionFor, tokenForDispatch } from '../test/tokens';
 import { useVaultNetForTests } from '../vault/net';
 import { STOP_AT_SAFE_POINT } from './approvals';
 import { createProject, launchSent } from './commands';
@@ -99,12 +103,17 @@ afterAll(async () => {
 });
 
 /** A turn of Dusty for Mara in her Chat's thread (or as `options` say), with its tools. */
-async function turn(options: { trigger?: string; outsider?: boolean; threadRootId?: string | null } = {}) {
-  const d = await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.dmDusty, {
-    threadRootId: options.threadRootId === undefined ? ROOT : options.threadRootId,
-    ...(options.trigger ? { trigger: options.trigger as 'mention' } : {}),
-    ...(options.outsider ? { onBehalfOfAccountId: null } : {}),
-  });
+async function turn(
+  options: { trigger?: string; outsider?: boolean; threadRootId?: string | null; dispatchId?: string } = {},
+) {
+  // A turn Whombat queued itself (a wake) runs as that dispatch.
+  const d = options.dispatchId
+    ? { dispatchId: options.dispatchId, ...(await tokenForDispatch(t.services, options.dispatchId)) }
+    : await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.dmDusty, {
+        threadRootId: options.threadRootId === undefined ? ROOT : options.threadRootId,
+        ...(options.trigger ? { trigger: options.trigger as 'mention' } : {}),
+        ...(options.outsider ? { onBehalfOfAccountId: null } : {}),
+      });
   // Opened on the first call: an outsiders' turn gets no tools at all.
   let mcp: Awaited<ReturnType<typeof mcpClient>> | null = null;
   return {
@@ -225,6 +234,202 @@ describe('interview and roadmap', () => {
     } finally {
       await x.close();
     }
+  });
+});
+
+describe('starting from a council’s wrap-up', () => {
+  /**
+   * A new thread of Mara's with a council in it, started by a turn of `startedBy`, and the council's wake there: a
+   * member's end links the wake, the council's card the turn that started it.
+   */
+  async function councilWake(startedBy: 'dm' | 'project') {
+    const posted = await t.commit(IDS.mara, sendMessage, {
+      conversationId: IDS.dmDusty,
+      text: 'Do one round, then start a project interview with me.',
+    });
+    if (posted.status !== 'ok') throw new Error('not posted');
+    const root = (posted.result as { id: string }).id;
+    const origin = await turn({ trigger: startedBy, threadRootId: root });
+    await origin.close();
+    const card = await t.commit(IDS.mara, sendMessage, {
+      conversationId: IDS.dmDusty,
+      threadRootId: root,
+      text: 'The council’s card.',
+    });
+    if (card.status !== 'ok') throw new Error('not posted');
+    const cardId = (card.result as { id: string }).id;
+    await db().update(messages).set({ dispatchId: origin.id }).where(eq(messages.id, cardId));
+    const [connection] = await db()
+      .select({ id: catalogConnections.id })
+      .from(catalogConnections)
+      .where(eq(catalogConnections.catalogId, 't3code'));
+    const now = t.services.clock();
+    const councilId = newId('council');
+    await db()
+      .insert(councils)
+      .values({
+        id: councilId,
+        burrowId: t.burrowId,
+        conversationId: IDS.dmDusty,
+        threadRootId: root,
+        agentId: IDS.dusty,
+        personId: IDS.mara,
+        connectionId: connection?.id as string,
+        kind: 'research',
+        seats: [],
+        title: 'One round',
+        question: 'Is the approach right?',
+        stage: 'research',
+        roundsMax: 1,
+        liveMessageId: cardId,
+        createdAt: now,
+        updatedAt: now,
+      });
+    const wake = await turn({ trigger: 'council', threadRootId: root });
+    await db()
+      .insert(councilMembers)
+      .values({
+        id: newId('councilMember'),
+        councilId,
+        burrowId: t.burrowId,
+        role: 'builder',
+        stage: 'build',
+        round: 1,
+        position: 0,
+        provider: 'claude',
+        providerName: 'Claude',
+        model: 'opus',
+        label: 'Claude Opus',
+        options: [],
+        state: 'done',
+        dispatchId: wake.id,
+        startedAt: now,
+        deadline: now,
+      });
+    return { ...wake, councilId };
+  }
+
+  it('starts the interview the person asked for once the council finished, never before', async () => {
+    const asked = await councilWake('dm');
+    try {
+      // A wake while the council still works is not its wrap-up.
+      expect(await asked.call('project_start', { title: 'Too early' })).toMatchObject({
+        status: 'refused',
+        reason: 'not_now',
+      });
+      expect(
+        await asked.call('council_finish', { councilId: asked.councilId, summary: 'The approach holds.' }),
+      ).toMatchObject({ status: 'finished' });
+      expect(await asked.call('project_start', { title: 'Shared Home' })).toMatchObject({
+        status: 'started',
+      });
+    } finally {
+      await asked.close();
+    }
+  });
+
+  it('doesn’t start one from a council a project’s wake started, finished or not', async () => {
+    const fromProject = await councilWake('project');
+    try {
+      expect(
+        await fromProject.call('council_finish', { councilId: fromProject.councilId, summary: 'Done.' }),
+      ).toMatchObject({ status: 'finished' });
+      expect(await fromProject.call('project_start', { title: 'Not asked' })).toMatchObject({
+        status: 'refused',
+        reason: 'not_now',
+      });
+    } finally {
+      await fromProject.close();
+    }
+  });
+});
+
+describe('the roadmap from the look at the code', () => {
+  /** The turn of `trigger` Whombat queued for Dusty in the thread of `root`, set running as a runner would. */
+  async function runTurnIn(root: string, trigger: string): Promise<string> {
+    const [queued] = await db()
+      .select({ id: dispatches.id })
+      .from(dispatches)
+      .where(
+        and(
+          eq(dispatches.trigger, trigger as 'dm'),
+          eq(dispatches.threadRootId, root),
+          eq(dispatches.state, 'queued'),
+        ),
+      );
+    if (!queued) throw new Error(`no ${trigger} turn queued`);
+    await db().update(dispatches).set({ state: 'running' }).where(eq(dispatches.id, queued.id));
+    return queued.id;
+  }
+
+  it('is drafted in the wake that brings the read-only look’s answer back, which the interview turn handed over', async () => {
+    const posted = await t.commit(IDS.mara, sendMessage, {
+      conversationId: IDS.dmDusty,
+      text: 'Let’s make the invoice export a project.',
+    });
+    if (posted.status !== 'ok') throw new Error('not posted');
+    const root = (posted.result as { id: string }).id;
+    // The person's own turn: the one their message queued.
+    const ownId = await runTurnIn(root, 'dm');
+    const x = await turn({ dispatchId: ownId });
+    let look = '';
+    let id = '';
+    try {
+      const started = await x.call('project_start', { title: 'Look first' });
+      expect(started).toMatchObject({ status: 'started' });
+      id = started.projectId;
+      expect(
+        (await x.call('project_brief', { projectId: id, ...BRIEF, project: 'Whombat' })).missing,
+      ).toEqual([]);
+      // The read-only look at the repository, handed to T3 Code from the person's own turn.
+      const res = await x.call('connection_call', {
+        connection: 't3',
+        tool: 't3_thread_launch',
+        arguments: { projectId: 'mcp:project-1', title: 'Look at the export code', message: 'Read only.' },
+      });
+      look = JSON.parse(res.content).threadId;
+    } finally {
+      await x.close();
+      await db().update(dispatches).set({ state: 'done' }).where(eq(dispatches.id, x.id));
+    }
+
+    // The look asks a question first: its wake answers that, and doesn't draft the roadmap.
+    t3.ask(look, 'req-1', 'Which export do you mean?', ['Invoices', 'Receipts']);
+    await new T3Watcher(t.services).pass();
+    const askedId = await runTurnIn(root, 't3_thread');
+    const asked = await turn({ dispatchId: askedId });
+    try {
+      expect(await asked.call('project_roadmap', { projectId: id, milestones: MILESTONES })).toMatchObject({
+        status: 'refused',
+      });
+    } finally {
+      await asked.close();
+      await db().update(dispatches).set({ state: 'done' }).where(eq(dispatches.id, asked.id));
+    }
+    expect(await projectRow(id)).toMatchObject({ state: 'interview' });
+
+    // The look answers; the watcher wakes the agent with a `t3_thread` turn in the project's thread.
+    t3.finish(look, 'The export lives in the Finance screens.');
+    await new T3Watcher(t.services).pass();
+    const wakeId = await runTurnIn(root, 't3_thread');
+    // The wake reads the interview's instructions too, so it knows to draft (read before its token: reading the
+    // context issues the turn a token of its own).
+    const [wakeRow] = await db().select().from(dispatches).where(eq(dispatches.id, wakeId));
+    const wakeContext = await buildDispatchContext(t.services, wakeRow as NonNullable<typeof wakeRow>);
+    expect(wakeContext.project).toMatchObject({ projectId: id, state: 'interview' });
+    const back = await turn({ dispatchId: wakeId });
+    try {
+      const drafted = await back.call('project_roadmap', { projectId: id, milestones: MILESTONES });
+      expect(drafted).toMatchObject({ status: 'drafted' });
+    } finally {
+      await back.close();
+      await db().update(dispatches).set({ state: 'done' }).where(eq(dispatches.id, back.id));
+    }
+    expect(await projectRow(id)).toMatchObject({ state: 'roadmap' });
+    await db()
+      .update(projects)
+      .set({ endedAt: t.services.clock(), state: 'withdrawn' })
+      .where(eq(projects.id, id));
   });
 });
 

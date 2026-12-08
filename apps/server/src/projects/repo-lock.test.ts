@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectMilestone, ProjectRow } from '../db/schema/index';
 import { newMilestone } from './record';
-import { clearRepoWait, repoBlocker, repoKey } from './repo-lock';
+import { clearRepoWait, PAUSE_HOLDS_MS, repoBlocker, repoHolder, repoKey, repoWait } from './repo-lock';
 
 type SlimProject = Pick<
   ProjectRow,
-  'id' | 'title' | 'state' | 'repo' | 'approval' | 'fingerprint' | 'milestones'
+  'id' | 'title' | 'state' | 'repo' | 'approval' | 'fingerprint' | 'milestones' | 'pausedAt' | 'updatedAt'
 >;
+
+const NOW = new Date('2026-12-08T12:00:00Z');
+const ago = (ms: number) => new Date(NOW.getTime() - ms);
 
 const ms = (stepId: string, more: Partial<ProjectMilestone> = {}) =>
   newMilestone({ stepId, stages: ['backend'], doneCheck: 'works', ...more });
@@ -24,8 +27,14 @@ const proj = (
   fingerprint: 'fp',
   approval: { fingerprint: 'fp', at: '2026-12-08T00:00:00Z', by: 'usr_1' },
   milestones,
+  pausedAt: null,
+  updatedAt: ago(60_000),
   ...more,
 });
+
+const blocker = (o: SlimProject, m: ProjectMilestone, others: SlimProject[]) =>
+  repoBlocker(o, m, others, NOW);
+const holder = (o: SlimProject, m: ProjectMilestone, others: SlimProject[]) => repoHolder(o, m, others, NOW);
 
 describe('per-repository coordination across projects', () => {
   it('blocks a queued milestone when another running project has active work on the same repo (case-insensitive)', () => {
@@ -34,11 +43,12 @@ describe('per-repository coordination across projects', () => {
     });
     const m = ms('s2');
     const b = proj('prj_b', 'Project B', [m]);
-    expect(repoBlocker(b, m, [a])).toEqual({
+    expect(blocker(b, m, [a])).toEqual({
       kind: 'active',
       projectId: 'prj_a',
       title: 'Project A',
       repo: 'CybexBV/whombat',
+      paused: false,
     });
   });
 
@@ -48,17 +58,36 @@ describe('per-repository coordination across projects', () => {
     });
     const m = ms('s2', { repo: 'CybexBV/whombat-home' });
     const b = proj('prj_b', 'Project B', [m], { repo: 'CybexBV/whombat' });
-    expect(repoBlocker(b, m, [a])).toBeNull();
+    expect(blocker(b, m, [a])).toBeNull();
   });
 
-  it('ignores paused projects and already-landed milestones', () => {
+  it('counts a paused project’s step at work as holding the repository, not a landed or ended one', () => {
     const paused = proj('prj_p', 'Paused', [ms('s1', { state: 'running', stage: 'backend' })], {
       state: 'paused',
     });
     const landed = proj('prj_l', 'Landed', [ms('s1', { state: 'landed' })]);
+    const ended = proj('prj_e', 'Ended', [ms('s1', { state: 'running', stage: 'backend' })], {
+      state: 'withdrawn',
+    });
     const m = ms('s2');
     const b = proj('prj_b', 'Project B', [m]);
-    expect(repoBlocker(b, m, [paused, landed])).toBeNull();
+    expect(blocker(b, m, [landed, ended])).toBeNull();
+    expect(blocker(b, m, [paused, landed])).toMatchObject({ kind: 'active', projectId: 'prj_p' });
+  });
+
+  it('makes a step that went on again wait for the step holding its repository, never for another waiting one', () => {
+    const atWork = (stepId: string, handoffs = {}) =>
+      ms(stepId, { state: 'running', stage: 'backend', handoffs });
+    const mine = atWork('b1');
+    const b = proj('prj_b', 'Project B', [mine]);
+    const holding = proj('prj_a', 'Project A', [atWork('a1')], { state: 'paused' });
+    expect(holder(b, mine, [holding])).toMatchObject({ projectId: 'prj_a' });
+    // Two that went on again at once: neither holds it for the other, so they never wait for each other.
+    const alsoWaiting = proj('prj_c', 'Project C', [atWork('c1', { waitingForProject: 'Project B' })]);
+    expect(holder(b, mine, [alsoWaiting])).toBeNull();
+    // A new start still waits behind it.
+    const next = ms('d1');
+    expect(blocker(proj('prj_d', 'Project D', [next]), next, [alsoWaiting])?.projectId).toBe('prj_c');
   });
 
   it('yields to an earlier waiting project on the same repo (FIFO fairness)', () => {
@@ -67,21 +96,23 @@ describe('per-repository coordination across projects', () => {
     const freshNext = ms('a2');
     const projA = proj('prj_a', 'Project A', [ms('a1', { state: 'landed' }), freshNext]);
     // Project A just finished a1 and has no waitingForSince on a2: it yields to Project B.
-    expect(repoBlocker(projA, freshNext, [projB])).toEqual({
+    expect(blocker(projA, freshNext, [projB])).toEqual({
       kind: 'queued',
       projectId: 'prj_b',
       title: 'Project B',
       repo: 'CybexBV/whombat',
+      paused: false,
     });
     // Project B beats Project A once A is also queued with a later timestamp.
     const laterNext = ms('a2', { handoffs: { waitingForSince: '2026-12-08T02:00:00Z' } });
     const projALater = proj('prj_a', 'Project A', [ms('a1', { state: 'landed' }), laterNext]);
-    expect(repoBlocker(projB, waiting, [projALater])).toBeNull();
-    expect(repoBlocker(projALater, laterNext, [projB])).toEqual({
+    expect(blocker(projB, waiting, [projALater])).toBeNull();
+    expect(blocker(projALater, laterNext, [projB])).toEqual({
       kind: 'queued',
       projectId: 'prj_b',
       title: 'Project B',
       repo: 'CybexBV/whombat',
+      paused: false,
     });
   });
 
@@ -91,8 +122,8 @@ describe('per-repository coordination across projects', () => {
     const mb = ms('b1', { handoffs: { waitingForSince: sameTime } });
     const projA = proj('prj_a', 'Project A', [ma]);
     const projB = proj('prj_b', 'Project B', [mb]);
-    expect(repoBlocker(projA, ma, [projB])).toBeNull();
-    expect(repoBlocker(projB, mb, [projA])?.projectId).toBe('prj_a');
+    expect(blocker(projA, ma, [projB])).toBeNull();
+    expect(blocker(projB, mb, [projA])?.projectId).toBe('prj_a');
 
     const unapproved = proj(
       'prj_0',
@@ -102,7 +133,7 @@ describe('per-repository coordination across projects', () => {
         fingerprint: 'fp-new',
       },
     );
-    expect(repoBlocker(projA, ma, [unapproved])).toBeNull();
+    expect(blocker(projA, ma, [unapproved])).toBeNull();
   });
 
   it('normalizes repo keys and clears wait fields cleanly', () => {
@@ -110,6 +141,61 @@ describe('per-repository coordination across projects', () => {
     expect(repoKey(null)).toBeNull();
     expect(
       clearRepoWait({ waitingForRepo: 'o/r', waitingForProject: 'A', waitingForSince: 't', other: 1 }),
-    ).toEqual({ waitingForRepo: null, waitingForProject: null, waitingForSince: null, other: 1 });
+    ).toEqual({
+      waitingForRepo: null,
+      waitingForProject: null,
+      waitingForSince: null,
+      waitingForPaused: null,
+      other: 1,
+    });
+  });
+
+  it('frees the repository of a paused project whose step only waited for its turn', () => {
+    const onlyWaited = ms('p1', {
+      state: 'running',
+      stage: 'backend',
+      handoffs: { waitingForProject: 'Other' },
+    });
+    const paused = proj('prj_p', 'Paused', [onlyWaited], { state: 'paused', pausedAt: ago(60_000) });
+    const next = ms('b1');
+    expect(blocker(proj('prj_b', 'Project B', [next]), next, [paused])).toBeNull();
+    const mine = ms('b1', { state: 'running', stage: 'backend' });
+    expect(holder(proj('prj_b', 'Project B', [mine]), mine, [paused])).toBeNull();
+  });
+
+  it('lets a paused project hold its repository for a day of pause, then others may start there', () => {
+    const atWork = () => [ms('p1', { state: 'running', stage: 'backend' })];
+    const next = ms('b1');
+    const b = proj('prj_b', 'Project B', [next]);
+    const pausedFor = (span: number) =>
+      proj('prj_p', 'Paused', atWork(), { state: 'paused', pausedAt: ago(span) });
+    expect(blocker(b, next, [pausedFor(PAUSE_HOLDS_MS - 60_000)])).toMatchObject({
+      projectId: 'prj_p',
+      paused: true,
+    });
+    expect(blocker(b, next, [pausedFor(PAUSE_HOLDS_MS + 60_000)])).toBeNull();
+    // Paused before the time was kept: counted from its last change.
+    const old = proj('prj_p', 'Paused', atWork(), {
+      state: 'paused',
+      updatedAt: ago(PAUSE_HOLDS_MS + 60_000),
+    });
+    expect(blocker(b, next, [old])).toBeNull();
+    const mine = ms('b1', { state: 'running', stage: 'backend' });
+    expect(holder(proj('prj_b', 'Project B', [mine]), mine, [pausedFor(PAUSE_HOLDS_MS + 60_000)])).toBeNull();
+  });
+
+  it('keeps that the project it waits for is paused, and since when it waits', () => {
+    const held = { kind: 'active', projectId: 'prj_p', title: 'Paused', repo: 'o/r', paused: true } as const;
+    expect(repoWait(ms('b1'), held, '2026-12-08T12:00:00Z')).toEqual({
+      waitingForRepo: 'o/r',
+      waitingForProject: 'Paused',
+      waitingForSince: '2026-12-08T12:00:00Z',
+      waitingForPaused: true,
+    });
+    const since = ms('b1', { handoffs: { waitingForSince: '2026-12-08T09:00:00Z' } });
+    expect(repoWait(since, { ...held, paused: false }, '2026-12-08T12:00:00Z')).toMatchObject({
+      waitingForSince: '2026-12-08T09:00:00Z',
+      waitingForPaused: null,
+    });
   });
 });

@@ -697,6 +697,8 @@ describe('councilTurnLines (Whombat council.md)', () => {
     // The go-ahead is the person's: this turn asks, and passes nothing on.
     expect(text).toContain('no council_tell in this turn');
     expect(text).not.toContain('council_finish');
+    // Nothing is concluded yet, so no project the person asked for afterwards starts here.
+    expect(text).not.toContain('project_start');
   });
 
   it('when the lead was sent on before the turn ran nothing to conclude; when it stopped short, how and how to go on', () => {
@@ -725,6 +727,8 @@ describe('councilTurnLines (Whombat council.md)', () => {
     expect(short).toContain('council_tell');
     expect(short).toContain('council_read');
     expect(short).toContain('council_finish');
+    // A council that stopped short can't start the project asked for after it: that waits for the person.
+    expect(short).not.toContain('project_start');
   });
 
   it('once the lead is done: the conclusion, with a checklist of what a review found', () => {
@@ -734,6 +738,8 @@ describe('councilTurnLines (Whombat council.md)', () => {
     ).join('\n');
     expect(improve).toContain('council_finish');
     expect(improve).toContain('NO_REPLY');
+    // A project the person asked for once the council is done starts in this wrap-up.
+    expect(improve).toContain('project_start');
     // An improving council built its plan itself: nothing to hand over.
     expect(improve).not.toContain('delegate_offer');
     const review = councilTurnLines(

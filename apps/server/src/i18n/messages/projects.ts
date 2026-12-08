@@ -34,13 +34,10 @@ export const PROJECTS = splitPairs({
     'I stopped “{title}” at step {step}: twice its work had no news for six hours. Tell me how you want to go on.',
     'Ik ben met “{title}” gestopt bij stap {step}: twee keer gebeurde er zes uur lang niets. Zeg maar hoe je verder wilt.',
   ],
-  'project.paused.missingCheck': [
-    'I paused “{title}” at step {step}: the required check {checks} never reported while other checks ran. Have a look — I’ll carry on by myself as soon as it reports, or tell me to carry on.',
-    'Ik heb “{title}” gepauzeerd bij stap {step}: de verplichte controle {checks} heeft niets gemeld terwijl andere controles wel liepen. Kijk even — ik ga vanzelf verder zodra hij iets meldt, of zeg dat ik verder kan.',
-  ],
+  // Only a project paused on a check that never reported, from before such a check stopped holding a step, says this.
   'project.resumed.missingCheck': [
-    'Resumed “{title}” at step {step}: the missing check reported, so I’m carrying on.',
-    '“{title}” is hervat bij stap {step}: de ontbrekende controle heeft gemeld, dus ik ga verder.',
+    'I’m carrying on with “{title}” at step {step}. I no longer wait for that check: the landing checks it.',
+    'Ik ga verder met “{title}” bij stap {step}. Ik wacht niet meer op die controle: bij het binnenhalen wordt die gecontroleerd.',
   ],
   'project.paused.model': [
     'I paused “{title}” at step {step}: the AI set to build it can’t run in T3 Code now and has no fallback. Tell me to wait, or pick another in Settings → Software development, then tell me to carry on.',
@@ -92,6 +89,10 @@ export const PROJECTS = splitPairs({
     'Waiting for “{project}” to finish its step in this repository.',
     'Wacht tot “{project}” zijn stap in deze repository heeft afgerond.',
   ],
+  'project.step.waitingRepoPausedNote': [
+    'Waiting for “{project}”, which is paused, to finish its step in this repository.',
+    'Wacht tot “{project}”, dat nu gepauzeerd is, zijn stap in deze repository heeft afgerond.',
+  ],
   'project.step.running': ['In progress', 'Bezig'],
   'project.step.gate': ['Checking', 'Wordt gecontroleerd'],
   'project.step.landing': ['Landing', 'Wordt binnengehaald'],
@@ -102,6 +103,7 @@ export const PROJECTS = splitPairs({
   'project.step.cancelled': ['Cancelled', 'Geannuleerd'],
   'project.phase.building': ['Building', 'Wordt gebouwd'],
   'project.phase.fixing': ['Fix round {round}', 'Verbeterronde {round}'],
+  'project.phase.reviewStart': ['Starting the review', 'Beoordeling start'],
   'project.phase.review': ['Being reviewed', 'Wordt beoordeeld'],
   'project.phase.checks': ['Checks running', 'Controles lopen'],
   'project.phase.capped': ['Carries on tomorrow', 'Gaat morgen verder'],
@@ -131,5 +133,59 @@ export const PROJECTS = splitPairs({
   'project.ask.sensitive.note': [
     'It changes sensitive files. Go ahead lets it land.',
     'Het verandert gevoelige bestanden. Ga je gang laat het binnenkomen.',
+  ],
+  // The live card at the end of a project's thread: why it is paused, in a few words.
+  'project.card.waiting.person': [
+    'You paused it. Tell me when to carry on.',
+    'Je hebt het gepauzeerd. Zeg maar wanneer ik verder kan.',
+  ],
+  'project.card.waiting.signin': [
+    'My sign-in to T3 Code ran out. Sign in again under Connections.',
+    'Mijn aanmelding bij T3 Code is verlopen. Meld je opnieuw aan onder Koppelingen.',
+  ],
+  'project.card.waiting.launchLost': [
+    'T3 Code was signed in again while work started. Have a look there.',
+    'T3 Code werd opnieuw aangemeld terwijl het werk startte. Kijk daar even.',
+  ],
+  'project.card.waiting.tries': ['This step failed three times.', 'Deze stap is drie keer misgegaan.'],
+  'project.card.waiting.stageTries': [
+    'This step didn’t pass review and checks after several tries.',
+    'Deze stap kwam na meerdere pogingen niet door de controle.',
+  ],
+  'project.card.waiting.landedDiffers': [
+    'What landed isn’t what I checked.',
+    'Wat er binnenkwam is niet wat ik heb gecontroleerd.',
+  ],
+  'project.card.waiting.landedEarly': [
+    'Work reached the main branch before I checked it.',
+    'Werk stond al op de hoofdbranch voordat ik het had gecontroleerd.',
+  ],
+  'project.card.waiting.model': [
+    'The AI set to build it can’t run in T3 Code now.',
+    'De AI die het moet bouwen kan nu niet draaien in T3 Code.',
+  ],
+  'project.card.waiting.stalled': [
+    'Twice there was no news for six hours.',
+    'Twee keer gebeurde er zes uur lang niets.',
+  ],
+  // Whombat's own note of the checks a step waits for, on a card in another language than English; `{names}` are the
+  // checks' own names.
+  'project.card.checks.running': [
+    'Waiting for checks still running: {names}',
+    'Wacht op controles die nog lopen: {names}',
+  ],
+  'project.card.checks.again': [
+    'Waiting for the checks GitHub stopped to run again: {names}',
+    'Wacht tot GitHub de gestopte controles opnieuw draait: {names}',
+  ],
+  'project.card.checks.other': [
+    'Waiting for the repository’s checks',
+    'Wacht op de controles van de repository',
+  ],
+  // Only a project paused on a check that never reported, from before such a check stopped holding a step, shows this:
+  // the next project pass sets it going again.
+  'project.card.waiting.missingCheck': [
+    'It waited for a check that never reported. I’ll carry on by myself in a moment.',
+    'Het wachtte op een controle die niets meldde. Ik ga zo vanzelf verder.',
   ],
 });

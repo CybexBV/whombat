@@ -339,6 +339,19 @@ export function eventForMember(
         ...(h.branch !== undefined ? { branch: null } : {}),
         ...(h.planWaiting !== undefined ? { planWaiting: false } : {}),
       })),
+      // A project's card says where it stands, never what its builder works on, its page in T3 Code (the owner's) or
+      // what it waits for, which can name another of the owner's projects.
+      ...(event.projects !== undefined
+        ? {
+            projects: event.projects.map((p) => ({
+              ...p,
+              waiting: null,
+              activity: null,
+              activityAt: null,
+              thread: p.thread ? { ...p.thread, url: null } : null,
+            })),
+          }
+        : {}),
     };
   return event;
 }

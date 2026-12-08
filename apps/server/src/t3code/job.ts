@@ -50,7 +50,7 @@ import { callT3, requestIdsOf, requestOf, T3Failure, type T3Request } from '../t
 import { buttonRefusal } from '../things/kinds/buttons';
 import { rec, str } from '../things/words';
 import { activityItemsOf, programOf, shownSteps } from './handoff';
-import { conversationHandoffs, publishHandoffs } from './handoffs';
+import { conversationWork, publishHandoffs } from './handoffs';
 import { closeStages, HANDOFF_QUESTION_ID_MAX, progressOf, queuedOf } from './progress';
 import { sendPending } from './result';
 
@@ -762,10 +762,7 @@ async function currentHandoffs(
 ): Promise<ConversationHandoffs> {
   // Whoever else has the conversation open sees it at once (T3-25).
   await publishHandoffs(services, viewer.burrowId, conversationId);
-  return {
-    conversationId,
-    handoffs: await conversationHandoffs(services.db, viewer.burrowId, conversationId, services.clock()),
-  };
+  return conversationWork(services, viewer.burrowId, conversationId);
 }
 
 async function signed(

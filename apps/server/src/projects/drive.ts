@@ -35,6 +35,7 @@ import {
   leadReported,
   nextMilestone,
   pauseProject,
+  repoTurn,
   stageStalled,
   startMilestone,
 } from './commands';
@@ -59,7 +60,7 @@ import {
 } from './record';
 import { roadmapApproved, workGoesOn } from './roadmap';
 import { PROJECT_SHOTS_MAX } from './shots';
-import { driveStage, noteWaiting, previousDone, stageWork } from './stages';
+import { checksHoldForLanding, driveStage, noteWaiting, previousDone, stageWork } from './stages';
 import { stepNumber } from './tell';
 import { picturePath } from './upload';
 import { isLaunchCapped, STALL_MS, wakeFor } from './wake';
@@ -121,13 +122,13 @@ export function pictureLines(link: PictureLink | null): string[] {
   return [
     'Pictures, only when your work is something people see (a screen, a page, a mockup), so the person sees the step in their chat:',
     `- A design stage: take a screenshot of each mockup screen (${SHOT_SIZE}, in light and dark where it has both) and send it as an after picture.`,
-    `- Building or changing screens: before you change anything, take a screenshot of each screen you will change; when you are done, take the same screenshots again (same size, same state). A new screen has only an after picture. At most ${PROJECT_SHOTS_MAX} screens.`,
+    `- Building or changing screens: before you change anything, take a screenshot of each screen you will change; when you are done, take the same screenshots again (same size, same state). A new screen has only an after picture. At most ${PROJECT_SHOTS_MAX} screens a stage.`,
     `- Save them as PNG in ${SHOTS_DIR}/ and add \`.whombat/\` to .git/info/exclude. Name each screen in a few plain words (“Rooms · light”).`,
     `- Send each one to Whombat, trying these addresses in order until one answers: ${link.bases.join(', ')}`,
-    `  curl -sS --fail -X POST -H 'content-type: image/png' --data-binary @<file> '<address>${link.path}/shot?when=<before or after>&view=<screen name, URL-encoded>'`,
+    `  curl -sS --fail-with-body -X POST -H 'content-type: image/png' --data-binary @<file> '<address>${link.path}/shot?when=<before or after>&view=<screen name, URL-encoded>'`,
     '  The answer to an after picture of a screen that has a before lists the numbered areas that changed.',
     '- Then send one short note per number, in plain words for someone who isn’t a developer (“The rooms list is new.”):',
-    `  curl -sS --fail -X POST -H 'content-type: application/json' --data '{"view":"<screen name>","notes":{"1":"…"}}' '${base}${link.path}/notes'`,
+    `  curl -sS --fail-with-body -X POST -H 'content-type: application/json' --data '{"view":"<screen name>","notes":{"1":"…"}}' '${base}${link.path}/notes'`,
     '- When no address answers, say so in your report and go on: pictures never hold a stage up.',
   ];
 }
@@ -281,7 +282,7 @@ async function readLead(
     const at = typeof m.handoffs.eventAt === 'string' ? Date.parse(m.handoffs.eventAt) : 0;
     const activity = activitySummary(raw);
     const moved = state.items !== m.handoffs.items || (activity !== null && activity !== m.handoffs.activity);
-    if ((moved || !m.handoffs.progressAt) && services.clock().getTime() - at >= ACTIVE_NOTE_MS)
+    if (moved && services.clock().getTime() - at >= ACTIVE_NOTE_MS)
       await services.pipeline.commit(
         leadActive,
         { projectId: project.id, stepId: m.stepId, items: state.items, ...(activity ? { activity } : {}) },
@@ -292,9 +293,12 @@ async function readLead(
   const runId = needs.runId ?? '-';
   if (m.handoffs.leadRun === runId) return;
   // A lead waiting on its own tests or helpers hasn't answered yet: its report comes in the run they start. That wait
-  // is work going on, so a long build isn't taken for a stall.
+  // is work going on, so a long build isn't taken for a stall (unless it hangs).
   if (await stillWorking(services, connection, launch.threadId)) {
-    await noteWaiting(services, project, m, 'Builder waiting on its own long command');
+    await noteWaiting(services, project, m, 'Builder waiting on its own long command', {
+      id: launch.threadId,
+      items: state.items,
+    });
     return;
   }
   const answer = await readLastAnswer(services, connection, launch.threadId, state.items);
@@ -540,6 +544,25 @@ async function recoverStalls(services: Services, project: ProjectRow): Promise<v
   }
 }
 
+/**
+ * A step at work that went on again while another project's step held its repository waits its turn: nothing of the
+ * project moves (its threads are read once it goes on), and the wait is no stall. The project to drive, else null.
+ */
+async function waitsItsTurn(services: Services, project: ProjectRow): Promise<ProjectRow | null> {
+  const held = project.milestones.find(
+    (m) => AT_WORK.includes(m.state) && typeof m.handoffs.waitingForProject === 'string',
+  );
+  if (!held) return project;
+  const turn = await services.pipeline.commit(
+    repoTurn,
+    { projectId: project.id, stepId: held.stepId },
+    projectCommit(project),
+  );
+  if (turn.status !== 'ok' || turn.result.waiting) return null;
+  const now = await loadProject(services.db, project.burrowId, project.id);
+  return now?.state === 'running' ? now : null;
+}
+
 /** One pass over one running project. */
 async function driveOne(services: Services, start: ProjectRow): Promise<void> {
   const connection = await connectionOf(services, start.connectionId);
@@ -554,6 +577,8 @@ async function driveOne(services: Services, start: ProjectRow): Promise<void> {
   }
   const reload = () => loadProject(services.db, start.burrowId, start.id);
   try {
+    let project = await waitsItsTurn(services, start);
+    if (!project) return;
     const leads = await services.db
       .select()
       .from(projectLaunches)
@@ -564,8 +589,8 @@ async function driveOne(services: Services, start: ProjectRow): Promise<void> {
           eq(projectLaunches.state, 'started'),
         ),
       );
-    for (const l of leads) await readLead(services, connection, start, l);
-    let project = await reload();
+    for (const l of leads) await readLead(services, connection, project, l);
+    project = await reload();
     // Nothing starts without the roadmap's approval as it stands now; while a redraft waits for it, the milestone at
     // work goes on under the approval it started with.
     if (project?.state !== 'running') return;
@@ -576,14 +601,18 @@ async function driveOne(services: Services, start: ProjectRow): Promise<void> {
       if (!workGoesOn(project, m)) continue;
       if (m.state === 'running')
         await driveStage(services, connection, project, m, titles.get(m.stepId) ?? project.title);
-      // A Go ahead asked at the gate on a record from before doesn't hold it: the gate withdraws that ask.
+      // A Go ahead asked at the gate on a record from before doesn't hold it: the gate withdraws that ask. A pass the
+      // half hour gave is read again before every order to land: at the gate, right before the first goes out, and
+      // when T3 Code missed the order and it goes out again.
       else if (
         m.state === 'gate' &&
         typeof m.handoffs.ready === 'string' &&
-        !(await councilsPending(services.db, m))
+        !(await councilsPending(services.db, m)) &&
+        (await checksHoldForLanding(services, project, m))
       )
-        await runGate(services, connection, project, m);
-      else if (m.state === 'landing') await followLanding(services, connection, project, m);
+        await runGate(services, connection, project, m, (p, x) => checksHoldForLanding(services, p, x));
+      else if (m.state === 'landing' && (await checksHoldForLanding(services, project, m)))
+        await followLanding(services, connection, project, m);
     }
     project = await reload();
     if (project?.state !== 'running') return;

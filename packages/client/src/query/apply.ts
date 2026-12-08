@@ -828,8 +828,12 @@ const handlers: Handlers = {
   'conversation.handoffs': (ctx, e) => {
     // Each frame is the whole list: an older one arriving late never replaces a newer one.
     if (!fresh(ctx, `handoffs:${e.conversationId}`)) return false;
+    // A frame without projects keeps the cards shown: the box couldn't read them just then, or it is from before
+    // projects, whose own list had none.
     patchEndpoint<ConversationHandoffs>(ctx.qc, 'conversations.handoffs', (d) =>
-      d.conversationId === e.conversationId ? { conversationId: e.conversationId, handoffs: e.handoffs } : d,
+      d.conversationId === e.conversationId
+        ? { conversationId: e.conversationId, handoffs: e.handoffs, projects: e.projects ?? d.projects ?? [] }
+        : d,
     );
     return true;
   },

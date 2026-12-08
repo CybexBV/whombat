@@ -3,12 +3,21 @@
  * and sent as the `conversation.handoffs` frame whenever what the person sees of one changed; and the hand-overs of one
  * thread as a turn working there reads them (`t3HandoffsOf`).
  */
-import { type DispatchContext, HANDOFFS_MAX, type Handoff, T3_HANDOFFS_MAX, topics } from '@whombat/core';
+import {
+  type DispatchContext,
+  HANDOFFS_MAX,
+  type Handoff,
+  type ProjectWork,
+  T3_HANDOFFS_MAX,
+  topics,
+} from '@whombat/core';
+import type { ConversationHandoffs } from '@whombat/core/contracts';
 import { and, desc, eq, gt, isNull, ne, or } from 'drizzle-orm';
 import { reportThreads } from '../connections/report-turn';
 import type { Db, Tx } from '../db/client';
 import { catalogConnections, t3WatchColumns, t3Watches } from '../db/schema/index';
 import { iso } from '../lib/time';
+import { conversationProjects } from '../projects/card';
 import type { Services } from '../services';
 import { FINISHED, type T3Status } from '../things/kinds/business/t3code';
 import { HANDOFF_RECEIPT_SHOWN_MS, handoffOf } from './handoff';
@@ -130,26 +139,70 @@ export async function t3HandoffsOf(
   return handoffs.length ? handoffs : null;
 }
 
-/** Sends the conversation's hand-overs to whoever has it open. Never throws: the next read shows them anyway. */
+/**
+ * The projects at work from the conversation, each one's live card (projects/card.ts); undefined when they can't be read
+ * now. An unread list is never an empty one: that would take the cards away until the next change.
+ */
+async function projectsOf(
+  services: Services,
+  burrowId: string,
+  conversationId: string,
+): Promise<ProjectWork[] | undefined> {
+  try {
+    return await conversationProjects(services, burrowId, conversationId);
+  } catch (err) {
+    services.log.warn(
+      { err: err instanceof Error ? err.message : String(err) },
+      'project cards could not be read',
+    );
+    return undefined;
+  }
+}
+
+/**
+ * `conversations.handoffs`: the conversation's hand-overs and the projects at work from it; without `projects` when they
+ * couldn't be read.
+ */
+export async function conversationWork(
+  services: Services,
+  burrowId: string,
+  conversationId: string,
+): Promise<ConversationHandoffs> {
+  const projects = await projectsOf(services, burrowId, conversationId);
+  return {
+    conversationId,
+    handoffs: await conversationHandoffs(services.db, burrowId, conversationId, services.clock()),
+    ...(projects ? { projects } : {}),
+  };
+}
+
+/**
+ * Sends the conversation's hand-overs to whoever has it open. Never throws: the next read shows them anyway. When its
+ * projects' cards can't be read, the frame goes without them, so the apps keep the cards they show; false then, and when
+ * nothing was sent, so the project pass sends them again.
+ */
 export async function publishHandoffs(
   services: Services,
   burrowId: string,
   conversationId: string,
-): Promise<void> {
+): Promise<boolean> {
   try {
     const now = services.clock();
     const handoffs = await conversationHandoffs(services.db, burrowId, conversationId, now);
+    const projects = await projectsOf(services, burrowId, conversationId);
     services.bus.publish({
       topic: topics.conversation(conversationId),
-      event: { type: 'conversation.handoffs', conversationId, handoffs },
+      event: { type: 'conversation.handoffs', conversationId, handoffs, ...(projects ? { projects } : {}) },
       eventId: null,
       at: iso(now),
       outboxId: null,
     });
+    return projects !== undefined;
   } catch (err) {
     services.log.warn(
       { err: err instanceof Error ? err.message : String(err) },
       't3 hand-overs could not be sent',
     );
+    return false;
   }
 }

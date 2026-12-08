@@ -21,7 +21,6 @@ import {
   type ProjectAsk,
   type ProjectMilestone,
   type ProjectRow,
-  type ProjectStage,
   type ProjectState,
   projectLaunches,
   projects,
@@ -33,14 +32,17 @@ import { ApiError, conflict, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 import { loadPrincipalRow } from '../read/principals';
 import { softwareSetupOf } from '../software/setup';
+import { current } from './checked';
 import { sameBuilder, stageModelsOf } from './models';
 import {
   AT_WORK,
   attemptOf,
+  checksReadAgain,
   clearStage,
   DAY_CAPS,
   dayOf,
   hardTriesOf,
+  landingWaitsOnChecks,
   MAX_TRIES,
   milestoneOf,
   milestoneRepo,
@@ -56,7 +58,7 @@ import {
   stageWaits,
   withMilestone,
 } from './record';
-import { clearRepoWait, findRepoBlocker, noteRepoWait } from './repo-lock';
+import { clearRepoWait, findRepoBlocker, findRepoHolder, noteRepoWait, repoWait } from './repo-lock';
 import {
   checkKey,
   missingOf,
@@ -163,6 +165,11 @@ export const launchSent = defineCommand({
     // Projects switched off is the pause of them all.
     if (project.state === 'paused' || isEnded(project) || !projectsOn(ctx.burrow))
       return { status: 'paused', requestId };
+    // A step waiting its turn on its repository starts nothing, a launch sent before it went on again included: that
+    // goes out again once its turn came.
+    const m = milestoneOf(project, input.milestoneId);
+    if (m && AT_WORK.includes(m.state) && typeof m.handoffs.waitingForProject === 'string')
+      return { status: 'paused', requestId };
     if (!project.connectionId) throw conflict('This project has no T3 Code connection.');
     const [connection] = await tx
       .select({ status: catalogConnections.status, credentialVersion: catalogConnections.credentialVersion })
@@ -184,7 +191,6 @@ export const launchSent = defineCommand({
     }
     // A new launch only for a milestone at work of a running, approved project: a pass that read the project before
     // the person withdrew it starts nothing after. A redraft waiting for Go ahead doesn't stop the milestone at work.
-    const m = milestoneOf(project, input.milestoneId);
     if (project.state !== 'running' || !workGoesOn(project, m) || m?.state !== 'running')
       return { status: 'paused', requestId };
     if (input.kind === 'lead') {
@@ -206,30 +212,27 @@ export const launchSent = defineCommand({
     if (!day) {
       const today = ctx.at.slice(0, 10);
       if (m.handoffs.launchCappedDay !== today) {
-        const milestones = project.milestones.map((x) =>
-          x.stepId === m.stepId
-            ? { ...x, handoffs: { ...x.handoffs, launchCappedDay: today, activity: null } }
-            : x,
-        );
-        await tx.update(projects).set({ milestones, updatedAt: ctx.now }).where(eq(projects.id, project.id));
+        // Saved with the plan card, so it says the step carries on tomorrow rather than what it last did.
+        await saveOne(tx, ctx, project, {
+          ...m,
+          handoffs: { ...m.handoffs, launchCappedDay: today, activity: null },
+        });
         await tellProject(ctx, project, 'project.capped.launches', m.stepId, {}, { notify: false });
       }
       return { status: 'capped', requestId };
     }
-    const uncapped = m.handoffs.launchCappedDay
-      ? project.milestones.map((x) =>
-          x.stepId === m.stepId
-            ? {
-                ...x,
-                handoffs: { ...x.handoffs, launchCappedDay: null, eventAt: ctx.at, progressAt: ctx.at },
-              }
-            : x,
-        )
-      : null;
-    await tx
-      .update(projects)
-      .set({ day, ...(uncapped ? { milestones: uncapped, updatedAt: ctx.now } : {}) })
-      .where(eq(projects.id, project.id));
+    // A review going out is what lets the plan card say the step is being reviewed.
+    const reviewing =
+      input.kind === 'review' ? { [stageKey(input.stage, 'ReviewSent')]: input.attempt } : null;
+    if (reviewing || m.handoffs.launchCappedDay)
+      await saveOne(
+        tx,
+        ctx,
+        project,
+        { ...m, handoffs: { ...m.handoffs, launchCappedDay: null, ...reviewing } },
+        { day },
+      );
+    else await tx.update(projects).set({ day }).where(eq(projects.id, project.id));
     const call = { ...input.call, clientRequestId: requestId };
     await tx.insert(projectLaunches).values({
       requestId,
@@ -314,21 +317,28 @@ export const launchAnswered = defineCommand({
       .where(eq(projectLaunches.requestId, row.requestId));
     if (started) {
       const { project, milestone: m } = started;
+      // Only the project's first step says it started: after that, the agent's word that a step landed says what
+      // comes next, and the plan card shows the step at work. What is said is the last word a check-in counts from.
+      const says = project.milestones.every((x) => x.stepId === m.stepId || x.state === 'queued');
       await tx
         .update(projects)
         .set({
           milestones: project.milestones.map((x) =>
             x.stepId === m.stepId
-              ? { ...x, handoffs: { ...x.handoffs, startedTold: row.attempt, progressAt: ctx.at } }
+              ? {
+                  ...x,
+                  handoffs: {
+                    ...x.handoffs,
+                    startedTold: row.attempt,
+                    ...(says ? { progressAt: ctx.at } : {}),
+                  },
+                }
               : x,
           ),
           updatedAt: ctx.now,
         })
         .where(eq(projects.id, project.id));
-      // Only the project's first step says it started: after that, the agent's word that a step landed says what
-      // comes next, and the plan card shows the step at work.
-      if (project.milestones.every((x) => x.stepId === m.stepId || x.state === 'queued'))
-        await tellLeadStarted(ctx, project, m, row.stage);
+      if (says) await tellLeadStarted(ctx, project, m, row.stage);
     }
     return { state };
   },
@@ -377,7 +387,8 @@ export { attemptOf };
  * Lets a paused project go on from where it was, on the person's word. A milestone the tries stopped gets three new
  * tries; one whose landing differed from what was checked counts as landed once it is on the default branch (the
  * person looked at it); after a launch
- * that couldn't be found again, the milestone at work starts its lead and review under new ids, never the lost one.
+ * that couldn't be found again, the milestone at work starts its lead and review under new ids, never the lost one. A
+ * step at work whose repository another project's step holds now waits its turn, as a queued step does.
  */
 export const resumeProject = defineCommand({
   name: 'project.resume',
@@ -423,12 +434,6 @@ export const resumeProject = defineCommand({
           ...m,
           software: stageModelsOf(softwareOn(ctx.burrow) ? softwareSetupOf(ctx.burrow) : null, project.brief),
         };
-      // Paused because a required check never reported: keep commit and review, and give checks a fresh wait window.
-      if (project.pausedWhy === 'missing_check' && m.state === 'running' && m.stage)
-        return {
-          ...m,
-          handoffs: { ...m.handoffs, [stageKey(m.stage, 'At')]: ctx.at, activity: null },
-        };
       if (m.state !== 'running' || project.pausedWhy !== 'launch_lost') return m;
       const round = m.stage ? stageKey(m.stage, 'Round') : null;
       return {
@@ -449,15 +454,31 @@ export const resumeProject = defineCommand({
     if (project.pausedWhy === 'landed_differs')
       for (const m of project.milestones)
         if (m.state === 'landing') await endLeads(tx, ctx, project.id, m.stepId);
-    // The time it was paused isn't a stall: what is at work is measured from now.
+    // The time it was paused isn't a stall: what is at work is measured from now. Its repository may be another
+    // project's now: it waits its turn rather than work beside that project.
+    const atWork = milestones.find((m) => AT_WORK.includes(m.state));
+    const holder = back === 'running' && atWork ? await findRepoHolder(tx, ctx, project, atWork) : null;
     const fresh = milestones.map((m) =>
-      AT_WORK.includes(m.state)
-        ? { ...m, handoffs: { ...m.handoffs, eventAt: ctx.at, progressAt: ctx.at } }
+      m === atWork
+        ? {
+            ...m,
+            handoffs: {
+              ...(holder ? { ...m.handoffs, ...repoWait(m, holder, ctx.at) } : clearRepoWait(m.handoffs)),
+              eventAt: ctx.at,
+            },
+          }
         : m,
     );
     await tx
       .update(projects)
-      .set({ state: back, pausedWhy: null, pausedFrom: null, milestones: fresh, updatedAt: ctx.now })
+      .set({
+        state: back,
+        pausedWhy: null,
+        pausedFrom: null,
+        pausedAt: null,
+        milestones: fresh,
+        updatedAt: ctx.now,
+      })
       .where(eq(projects.id, project.id));
     const plan = project.planId ? await lockPlanRow(tx, ctx.burrow.id, project.planId) : null;
     if (plan)
@@ -587,8 +608,17 @@ export const stageStalled = defineCommand({
     const m = milestoneOf(project, input.stepId);
     if (!m || project.state !== 'running' || m.handoffs.eventAt !== input.since)
       return { next: 'seen', stop: [] };
-    if (m.state !== 'running' && m.state !== 'landing') return { next: 'seen', stop: [] };
-    const waits = m.state === 'running' ? stageWaits(m) : 'work';
+    // At the gate or before its order to land, a pass the half hour gave that is read again waits on the checks too.
+    const beforeLanding = landingWaitsOnChecks(m);
+    if (m.state !== 'running' && m.state !== 'landing' && !beforeLanding) return { next: 'seen', stop: [] };
+    // A pass the half hour gave that is read again waits on the checks: one still running six hours on counts.
+    const waits = beforeLanding
+      ? 'checks'
+      : m.state !== 'running'
+        ? 'work'
+        : checksReadAgain(m)
+          ? 'checks'
+          : stageWaits(m);
     if (waits === 'passed') return { next: 'seen', stop: [] };
     const leads = await liveLaunches(tx, project.id, m.stepId, 'lead');
     const reviews = await liveLaunches(tx, project.id, m.stepId, 'review');
@@ -626,13 +656,22 @@ export const stageStalled = defineCommand({
     }
     if (waits === 'review')
       return { next: await reviewAgain(tx, ctx, project, counted, true), stop: reviews };
+    // Back to its builder from the gate or an order not sent yet, keeping its review, as a red check would.
+    const toFix: ProjectMilestone = beforeLanding
+      ? {
+          ...counted,
+          state: 'running',
+          approvedCommit: null,
+          handoffs: { ...counted.handoffs, ready: null, landTold: null, landingChecks: null },
+        }
+      : counted;
     if (waits === 'checks')
       return {
         next: await failStage(
           tx,
           ctx,
           project,
-          counted,
+          toFix,
           'ci',
           'The repository’s checks didn’t finish within six hours.',
         ),
@@ -963,7 +1002,7 @@ export const startMilestone = defineCommand({
       return { started: false };
     const m = nextMilestone(project);
     if (!m || m.stepId !== input.stepId) return { started: false };
-    const blocker = await findRepoBlocker(tx, project, m);
+    const blocker = await findRepoBlocker(tx, ctx, project, m);
     if (blocker) {
       await noteRepoWait(tx, ctx, project, m, blocker);
       return { started: false };
@@ -977,7 +1016,6 @@ export const startMilestone = defineCommand({
         ...clearRepoWait(m.handoffs),
         attempt: attemptOf(m) + 1,
         eventAt: ctx.at,
-        progressAt: ctx.at,
       },
     };
     await saveMilestones(
@@ -987,6 +1025,31 @@ export const startMilestone = defineCommand({
       project.milestones.map((x) => (x.stepId === m.stepId ? next : x)),
     );
     return { started: true };
+  },
+});
+
+/**
+ * A step at work that went on again while another project's step held its repository: it goes on once no other
+ * project's step works there, and waits its turn meanwhile, as a queued step does. Returns whether it still waits.
+ */
+export const repoTurn = defineCommand({
+  name: 'project.repo_turn',
+  schema: z.object({ projectId: Id, stepId: Id }),
+  async apply(tx, ctx, input): Promise<{ waiting: boolean }> {
+    asWhombat(ctx);
+    const project = await lockProject(tx, ctx, input.projectId);
+    const m = milestoneOf(project, input.stepId);
+    if (project.state !== 'running') return { waiting: true };
+    if (!m || !AT_WORK.includes(m.state) || typeof m.handoffs.waitingForProject !== 'string')
+      return { waiting: false };
+    const holder = await findRepoHolder(tx, ctx, project, m);
+    if (holder) {
+      await noteRepoWait(tx, ctx, project, m, holder);
+      return { waiting: true };
+    }
+    // Its turn: saved as a change, so the stall clock counts from now.
+    await saveOne(tx, ctx, project, { ...m, handoffs: clearRepoWait(m.handoffs) });
+    return { waiting: false };
   },
 });
 
@@ -1050,6 +1113,7 @@ export const leadReported = defineCommand({
           [stageKey(s, 'Commit')]: r.commit.toLowerCase(),
           [stageKey(s, 'Round')]: round,
           [stageKey(s, 'At')]: ctx.at,
+          [stageKey(s, 'ReviewSent')]: null,
           activity: null,
           ...(input.summary ? { leadSaid: input.summary.slice(0, 600) } : {}),
         },
@@ -1077,15 +1141,6 @@ export const leadReported = defineCommand({
     return { next: await failTry(tx, ctx, withSeen, seen, 'unfinished', input.detail ?? null) };
   },
 });
-
-/** Whether a result is for the stage at work, on the commit its lead handed on. */
-function current(m: ProjectMilestone | null, stage: ProjectStage, commit: string): m is ProjectMilestone {
-  return (
-    m?.state === 'running' &&
-    m.stage === stage &&
-    m.handoffs[stageKey(stage, 'Commit')] === commit.toLowerCase()
-  );
-}
 
 /** The second reviewer's verdict on a stage's commit: passed is kept on the record; failed is a failed try. */
 export const reviewReported = defineCommand({
@@ -1115,50 +1170,6 @@ export const reviewReported = defineCommand({
         [`${input.stage}Review`]: 'passed',
         activity: null,
       },
-    });
-    return { next: 'passed' };
-  },
-});
-
-/**
- * The repository's checks on a stage's commit, as Whombat read them on GitHub: passed, or why not. An optimisation
- * stage keeps the named check's number before and after.
- */
-export const stageChecked = defineCommand({
-  name: 'project.stage_check',
-  schema: z.object({
-    projectId: Id,
-    stepId: Id,
-    stage: Stage,
-    commit: Commit,
-    ok: z.boolean(),
-    why: z.enum(['ci', 'conflict', 'target', 'no_number', 'no_check', 'unknown', 'base']).optional(),
-    detail: z.string().max(1000).optional(),
-    before: z.number().nullable().optional(),
-    after: z.number().nullable().optional(),
-    /** The commit the optimisation's number before was read on, kept so a new round reads the same one. */
-    base: Commit.optional(),
-  }),
-  async apply(tx, ctx, input): Promise<{ next: 'stale' | 'passed' | 'fix' | 'retry' | 'stopped' }> {
-    asWhombat(ctx);
-    const project = await lockProject(tx, ctx, input.projectId);
-    const m = milestoneOf(project, input.stepId);
-    if (project.state !== 'running' || !current(m, input.stage, input.commit)) return { next: 'stale' };
-    const numbers = {
-      ...(input.after !== undefined
-        ? { [`${input.stage}Before`]: input.before ?? null, [`${input.stage}After`]: input.after ?? null }
-        : {}),
-      ...(input.base ? { [`${input.stage}Base`]: input.base.toLowerCase() } : {}),
-    };
-    if (!input.ok) {
-      const kept = { ...m, handoffs: { ...m.handoffs, ...numbers } };
-      return { next: await failStage(tx, ctx, project, kept, input.why ?? 'ci', input.detail ?? null) };
-    }
-    // The checks may finish before the review does: both are kept on the commit.
-    if (!['review', 'checks'].includes(stageWaits(m))) return { next: 'stale' };
-    await saveOne(tx, ctx, project, {
-      ...m,
-      handoffs: { ...m.handoffs, ...numbers, [stageKey(input.stage, 'Checked')]: input.commit.toLowerCase() },
     });
     return { next: 'passed' };
   },
@@ -1200,7 +1211,6 @@ export const stageAdvance = defineCommand({
       fixDetail: null,
       activity: null,
       launchCappedDay: null,
-      progressAt: ctx.at,
     };
     if (following && !stageMayStart({ ...m, handoffs: done }, following)) return { next: 'stay' };
     const switchLead = !!following && !sameBuilder(m, s, following);
@@ -1449,6 +1459,8 @@ export const leadActive = defineCommand({
     activity: z.string().max(200).nullable().optional(),
     /** Work went on though the thread shows nothing new (it waits on its own long command): noted all the same. */
     moved: z.boolean().optional(),
+    /** That thread and its item count while it waits on its own command: kept with when the wait began. */
+    ownWait: z.string().max(400).optional(),
   }),
   async apply(tx, ctx, input): Promise<{ noted: boolean }> {
     asWhombat(ctx);
@@ -1456,13 +1468,12 @@ export const leadActive = defineCommand({
     const m = milestoneOf(project, input.stepId);
     if (!m) return { noted: false };
     const activity = input.activity !== undefined ? input.activity : (m.handoffs.activity ?? null);
-    if (
-      !input.moved &&
-      m.handoffs.items === input.items &&
-      m.handoffs.activity === activity &&
-      m.handoffs.progressAt
-    )
+    if (!input.moved && m.handoffs.items === input.items && m.handoffs.activity === activity)
       return { noted: false };
+    const waitSince =
+      input.ownWait && m.handoffs.ownWait === input.ownWait && typeof m.handoffs.ownWaitSince === 'string'
+        ? m.handoffs.ownWaitSince
+        : ctx.at;
     const next = {
       ...m,
       handoffs: {
@@ -1470,7 +1481,7 @@ export const leadActive = defineCommand({
         items: input.items,
         activity,
         eventAt: ctx.at,
-        progressAt: typeof m.handoffs.progressAt === 'string' ? m.handoffs.progressAt : ctx.at,
+        ...(input.ownWait ? { ownWait: input.ownWait, ownWaitSince: waitSince } : {}),
       },
     };
     await tx

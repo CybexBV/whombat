@@ -23,6 +23,7 @@ import {
   jobPartsAfter,
   roomOfConversation,
   rootTitle,
+  threadProjects,
 } from '@whombat/client';
 import {
   useChannels,
@@ -30,6 +31,7 @@ import {
   useChatRooms,
   useChatThreads,
   useHandoffs,
+  useProjectWorks,
   useThread,
   useTyping,
 } from '@whombat/client/react';
@@ -65,6 +67,7 @@ import {
 } from '../ui/headers';
 import { JobPanel } from '../ui/job';
 import { ErrorState, SkeletonRows } from '../ui/primitives';
+import { ProjectPanel } from '../ui/projectCard';
 import { SubjectChip } from '../ui/subjectChip';
 import { SettleButton, SettledThreadLine, ShareThreadButton } from '../ui/threadSettle';
 import { useWhombatName } from '../ui/whombatButton';
@@ -160,6 +163,24 @@ export function ThreadScreen({ route, navigation }: Props) {
       ) : null,
     [jobHandoff, conversationId, slug, agent?.name],
   );
+  // A project Whombat runs from here: its live card at the thread's end while it runs or is paused (projects.md).
+  const projects = useProjectWorks(slug, room ? conversationId : null);
+  // By the thread's root, as the web does: a thread opened from one of its replies shows its project too.
+  const projectsHere = useMemo(() => threadProjects(projects, rootId), [projects, rootId]);
+  const footer = useMemo(
+    () =>
+      projectsHere.length ? (
+        <View style={{ gap: 8 }}>
+          {projectsHere.map((p) => (
+            <ProjectPanel key={p.id} work={p} />
+          ))}
+          {jobPanel}
+        </View>
+      ) : (
+        jobPanel
+      ),
+    [projectsHere, jobPanel],
+  );
   // Once the chat went on after the job ended, its parts stay where it finished (job-view.md AP-8945).
   const jobPanelAfter = useCallback(
     (rows: readonly { id: string; at: string }[]) =>
@@ -250,8 +271,9 @@ export function ThreadScreen({ route, navigation }: Props) {
               : null
         }
         onRootInView={roomLike ? setRootInView : undefined}
-        footer={jobPanel}
-        footerAfter={jobPanelAfter}
+        footer={footer}
+        // A project's card stays at the thread's end, so the footer holding it never moves up with an ended job's parts.
+        footerAfter={projectsHere.length ? undefined : jobPanelAfter}
         skipHandoffId={jobPanel ? (jobHandoff?.id ?? null) : null}
       />
     </Screen>

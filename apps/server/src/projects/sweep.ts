@@ -8,6 +8,7 @@ import { projectsOn } from '@whombat/core';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { burrows, dispatches, type ProjectRow, plans, projectShots, projects } from '../db/schema/index';
 import type { Services } from '../services';
+import { publishProjectCards } from './card';
 import { driveProjects } from './drive';
 import { followMilestones } from './follow';
 import { projectCommit, reconcileLaunches } from './launch';
@@ -15,7 +16,7 @@ import { LANDED, openProjects } from './record';
 import { syncProjectPlan } from './save';
 import { settleEndedThreads } from './settle';
 import { projectPicturesPosted } from './shots';
-import { resumeMissingChecks } from './stages';
+import { resumeCheckPauses } from './stages';
 
 /** How long pictures of a landed step wait for an agent's word before Whombat posts them itself. */
 const UNTOLD_MS = 15 * 60_000;
@@ -88,20 +89,32 @@ async function syncPausedPlans(services: Services, open: readonly ProjectRow[]):
   }
 }
 
+/** Each project's live card, sent again where it changed; one that can't be sent waits for the next pass. */
+const sendCards = (services: Services, on: ReadonlySet<string>) =>
+  publishProjectCards(services, on).catch((err: unknown) =>
+    services.log.warn({ err: err instanceof Error ? err.name : 'error' }, 'project: cards not sent'),
+  );
+
 export async function projectsPass(services: Services): Promise<void> {
   const on = new Set(
     (await services.db.select({ id: burrows.id, projects: burrows.projects }).from(burrows))
       .filter((b) => projectsOn(b))
       .map((b) => b.id),
   );
-  if (!on.size) return;
+  if (!on.size) {
+    // Cards shown before projects were switched off go.
+    await sendCards(services, on);
+    return;
+  }
   await reconcileLaunches(services, on);
   const open = (await openProjects(services.db)).filter((p) => on.has(p.burrowId));
   await syncPausedPlans(services, open);
-  const resumed = await resumeMissingChecks(services, open);
+  const resumed = await resumeCheckPauses(services, open);
   const current = resumed ? (await openProjects(services.db)).filter((p) => on.has(p.burrowId)) : open;
   await driveProjects(services, current);
   await followMilestones(services, current);
   await postLeftPictures(services, on);
   await settleEndedThreads(services, on);
+  // Last, so each project's live card says what this pass did.
+  await sendCards(services, on);
 }

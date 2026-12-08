@@ -10,7 +10,13 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { ARTIFACT_MAX_BYTES, projectsOn } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { ShotJobError, shotRunnerFor } from '../council/shots-pool';
-import { burrows, type ProjectLaunchRow, projectLaunches, projectShots } from '../db/schema/index';
+import {
+  burrows,
+  type ProjectLaunchRow,
+  type ProjectStage,
+  projectLaunches,
+  projectShots,
+} from '../db/schema/index';
 import {
   answer,
   bodyOf,
@@ -24,9 +30,9 @@ import {
 } from '../delegate/upload';
 import type { Services } from '../services';
 import { projectCommit } from './launch';
-import { loadProject } from './record';
+import { loadProject, milestoneOf } from './record';
 import { isEnded } from './save';
-import { projectCompare, projectNotes, projectShot } from './shots';
+import { PROJECT_SHOTS_MAX, projectCompare, projectNotes, projectShot, roomFor, screenKey } from './shots';
 
 const PATH = /^\/project-shots\/(wbp-[0-9a-f]{40})\/([A-Za-z0-9_-]{20,100})\/(shot|notes)$/;
 const NOTES_MAX_BYTES = 32 * 1024;
@@ -43,6 +49,13 @@ export const picturePath = (services: Pick<Services, 'custody'>, requestId: stri
 
 interface Owner {
   launch: ProjectLaunchRow;
+  /**
+   * The stage its pictures are of: the milestone's stage at work, as one builder may go on from the design to the
+   * frontend under the same launch; the launch's own when the milestone has none.
+   */
+  stage: ProjectStage;
+  /** The milestone's stages: a later stage keeps its screens under names of its own. */
+  stages: ProjectStage[];
   projectId: string;
   burrowId: string;
   agentId: string;
@@ -72,6 +85,8 @@ async function ownerOf(services: Services, requestId: string, key: string): Prom
   if (!projectsOn(burrow)) return null;
   return {
     launch,
+    stage: milestoneOf(project, launch.milestoneId)?.stage ?? launch.stage,
+    stages: milestoneOf(project, launch.milestoneId)?.stages ?? [],
     projectId: project.id,
     burrowId: project.burrowId,
     agentId: project.agentId,
@@ -100,22 +115,28 @@ async function shot(services: Services, o: Owner, url: URL, req: IncomingMessage
   } catch (err) {
     return shotRefused(res, err);
   }
+  const full = () =>
+    fail(
+      res,
+      409,
+      `This stage already has pictures of ${PROJECT_SHOTS_MAX} screens, the most it keeps. Send pictures only of those screens (the same view name) and go on: pictures never hold a stage up.`,
+    );
+  // Asked before the picture is kept, so a refusal leaves no picture behind.
+  const screens = await services.db
+    .select({ stage: projectShots.stage, view: projectShots.view })
+    .from(projectShots)
+    .where(and(eq(projectShots.projectId, o.projectId), eq(projectShots.milestoneId, o.launch.milestoneId)));
+  if (!roomFor(screens, o.stage, screenKey(o, o.stage, view))) return full();
   const place = { burrowId: o.burrowId, actorId: o.agentId, conversationId: o.conversationId };
   const name = `${view} · ${when}.${type === 'image/png' ? 'png' : 'jpg'}`;
   const attachmentId = await keepPicture(services, place, name, bytes, type);
   const kept = await services.pipeline.commit(
     projectShot,
-    {
-      projectId: o.projectId,
-      stepId: o.launch.milestoneId,
-      stage: o.launch.stage,
-      view,
-      when,
-      attachmentId,
-    },
+    { projectId: o.projectId, stepId: o.launch.milestoneId, stage: o.stage, view, when, attachmentId },
     commitOpts(o),
   );
   if (kept.status !== 'ok') return fail(res, 409, 'The picture wasn’t kept.');
+  if (!kept.result.kept) return full();
   const { beforeId, afterId } = kept.result;
   if (!beforeId || !afterId) return answer(res, 200, { view, kept: when, areas: [] });
   const other = await bytesOf(services, when === 'before' ? afterId : beforeId);
@@ -135,6 +156,7 @@ async function shot(services: Services, o: Owner, url: URL, req: IncomingMessage
     {
       projectId: o.projectId,
       stepId: o.launch.milestoneId,
+      stage: o.stage,
       view,
       compareId,
       beforeId,
@@ -189,13 +211,13 @@ async function notes(services: Services, o: Owner, req: IncomingMessage, res: Se
       and(
         eq(projectShots.projectId, o.projectId),
         eq(projectShots.milestoneId, o.launch.milestoneId),
-        eq(projectShots.view, view),
+        eq(projectShots.view, screenKey(o, o.stage, view)),
       ),
     );
   if (!screen) return fail(res, 404, 'Send that screen’s pictures first.');
   const kept = await services.pipeline.commit(
     projectNotes,
-    { projectId: o.projectId, stepId: o.launch.milestoneId, view, notes: list },
+    { projectId: o.projectId, stepId: o.launch.milestoneId, stage: o.stage, view, notes: list },
     commitOpts(o),
   );
   return answer(res, 200, { view, kept: kept.status === 'ok' ? kept.result.kept : 0 });

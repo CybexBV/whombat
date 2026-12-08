@@ -6,6 +6,7 @@ import {
   jobPartsAfter,
   settledLine,
   threadHandoffs,
+  threadProjects,
   threadStage,
   threadStageWord,
   threadWorkLine,
@@ -18,6 +19,7 @@ import {
   useHandoffs,
   useIgnoreQuestionOffered,
   useMyRole,
+  useProjectWorks,
   useSettleChannelThread,
   useSubscription,
   useTheAgent,
@@ -66,6 +68,7 @@ import { MoreDetail } from './MoreDetail';
 import { channelMentionables } from './mentionList';
 import { useMessageUrl } from './messageLink';
 import { foldMessages } from './model';
+import { ProjectCard } from './ProjectCard';
 import { usePendingDeletes } from './pendingDeletes';
 import { QuestionCard } from './QuestionCard';
 import { QuickReplies } from './QuickReplies';
@@ -267,6 +270,9 @@ export function ThreadPane({
     [allHandoffs, threadId, lastAt],
   );
   const handedBy = handoffs[0] ? lookup(handoffs[0].agentId) : undefined;
+  // A project Whombat runs from here: its live card at the thread's end while it runs or is paused (projects.md).
+  const allProjects = useProjectWorks(burrow, conversationId, !inChannel);
+  const projectsHere = useMemo(() => threadProjects(allProjects, threadId), [allProjects, threadId]);
   // The latest job handed to T3 Code from here, ended too while the box still lists it (its receipt): its parts at the
   // thread's end.
   // An ended job whose result is a message in the thread draws nothing here: the message says how it went.
@@ -352,7 +358,7 @@ export function ThreadPane({
         settled,
       })
     : null;
-  const workLine = threaded ? threadWorkLine(listed ?? {}, handoffs, now.valueOf(), tag) : null;
+  const workLine = threaded ? threadWorkLine(listed ?? {}, handoffs, now.valueOf(), tag, projectsHere) : null;
   // What answers in a Chat thread (chat-runtime.md CR-01, CR-02; AP-2682, AP-2690): its button in the reply box.
   const replies = useMemo(() => messages.slice(1), [messages]);
   const runtimeTool = useThreadRuntimeTool(burrow, threadId, replies, chatRoom === 'chat');
@@ -580,8 +586,11 @@ export function ThreadPane({
             typing={typing}
             typingAction={typingAction}
             handoffs={
-              extraHandoffs.length || (jobAtEnd && jobHandoff && conversationId) ? (
+              projectsHere.length || extraHandoffs.length || (jobAtEnd && jobHandoff && conversationId) ? (
                 <>
+                  {projectsHere.map((p) => (
+                    <ProjectCard key={p.id} work={p} />
+                  ))}
                   {extraHandoffs.length ? (
                     <HandoffLines
                       handoffs={extraHandoffs}
@@ -599,7 +608,7 @@ export function ThreadPane({
                 </>
               ) : null
             }
-            handoffCount={extraHandoffs.length + (jobAtEnd ? 1 : 0)}
+            handoffCount={projectsHere.length + extraHandoffs.length + (jobAtEnd ? 1 : 0)}
             earlier={
               pages.more ? (
                 <button

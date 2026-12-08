@@ -5,7 +5,7 @@ import { projectSummary } from './context';
 import { decidedLines, leadBrief, leadSummaryOf, pictureLines } from './drive';
 import { newMilestone, phaseOf } from './record';
 import { roadmapFingerprint, stepsFromRecord, workGoesOn } from './roadmap';
-import { tellMessage } from './stages';
+import { type LostCheck, stoppedDetail, tellMessage } from './stages';
 import { phaseWords, wakeLine } from './wake';
 
 const step = (id: string): StoredStep =>
@@ -216,6 +216,111 @@ describe('a project’s progress', () => {
     expect(msg).toContain('merge conflicts');
     expect(msg).toContain('PR #28 has merge conflicts with main');
     expect(msg).toContain('[whombat: stage frontend done');
+  });
+
+  it('says the review is starting until one was sent, and that it carries on tomorrow when capped', () => {
+    const handed = (handoffs: Record<string, string | number | null>) =>
+      ms('a', { state: 'running', stage: 'frontend', handoffs: { frontendCommit: 'abc1234', ...handoffs } });
+    const label = (m: ProjectMilestone, locale: string | null = null) =>
+      stepsFromRecord({ state: 'running', milestones: [m], ask: null }, [step('a')], locale)[0]?.stateLabel;
+    expect(phaseOf(handed({ frontendReviewSent: null }))).toBe('reviewStart');
+    expect(label(handed({ frontendReviewSent: null }))).toBe('Frontend · Starting the review');
+    expect(label(handed({ frontendReviewSent: null }), 'nl')).toContain('Beoordeling start');
+    expect(phaseOf(handed({ frontendReviewSent: 1 }))).toBe('review');
+    // A review sent for an earlier round isn’t this round’s.
+    expect(phaseOf(handed({ frontendReviewSent: 1, frontendRound: 2 }))).toBe('reviewStart');
+    expect(label(handed({ frontendReviewSent: null, launchCappedDay: '2026-12-08' }))).toBe(
+      'Frontend · Carries on tomorrow',
+    );
+  });
+
+  it('shows a step whose half-hour pass is read again as waiting on its checks, not as building', () => {
+    const c = 'abc1234';
+    const passed = { backendCommit: c, backendReviewed: c, backendChecked: c };
+    const again = ms('a', {
+      state: 'running',
+      stage: 'backend',
+      handoffs: { ...passed, backendProvisional: c },
+    });
+    expect(phaseOf(again)).toBe('checks');
+    const [shown] = stepsFromRecord({ state: 'running', milestones: [again], ask: null }, [step('a')]);
+    expect(shown?.stateLabel).toBe('Backend · Checks running');
+    // A pass that stands is the moment before it moves on.
+    expect(phaseOf(ms('b', { state: 'running', stage: 'backend', handoffs: passed }))).toBe('building');
+    // Read again before its order to land, a check that started since holds it as its checks, not the gate or landing.
+    const gate = ms('c', {
+      state: 'gate',
+      stage: 'backend',
+      handoffs: { ...passed, backendProvisional: c, ready: c, landingChecks: c },
+    });
+    expect(phaseOf(gate)).toBe('checks');
+    const landing = { ...gate, state: 'landing' as const, approvedCommit: c };
+    expect(phaseOf(landing)).toBe('checks');
+    expect(phaseOf({ ...landing, handoffs: { ...landing.handoffs, landTold: c } })).toBe('landing');
+  });
+
+  it('shows a step at work that waits its turn on its repository', () => {
+    const waiting = ms('a', {
+      state: 'running',
+      stage: 'backend',
+      handoffs: { waitingForRepo: 'CybexBV/whombat', waitingForProject: 'Home stage two' },
+    });
+    expect(phaseOf(waiting)).toBe('repo');
+    expect(phaseWords(waiting)).toContain('Home stage two');
+    const [shown] = stepsFromRecord({ state: 'running', milestones: [waiting], ask: null }, [step('a')]);
+    expect(shown).toMatchObject({ state: 'queued', stateLabel: 'Waiting for repo' });
+    expect(shown?.note).not.toContain('paused');
+  });
+
+  it('names a project holding the repository while paused as paused, for the person and the agent', () => {
+    const waiting = ms('a', {
+      state: 'running',
+      stage: 'backend',
+      handoffs: {
+        waitingForRepo: 'CybexBV/whombat',
+        waitingForProject: 'Home stage two',
+        waitingForPaused: true,
+      },
+    });
+    expect(phaseWords(waiting)).toContain('paused');
+    const shown = (locale: string | null) =>
+      stepsFromRecord({ state: 'running', milestones: [waiting], ask: null }, [step('a')], locale)[0]?.note;
+    expect(shown(null)).toContain('Home stage two');
+    expect(shown(null)).toContain('paused');
+    expect(shown('nl')).toContain('gepauzeerd');
+  });
+
+  it('tells the builder what became of each stopped check, saying Whombat ran it again only when it did', () => {
+    const said = (c: Partial<LostCheck>) =>
+      stoppedDetail([{ name: 'public-ci', conclusion: 'cancelled', why: 'again', ...c }]);
+    expect(said({})).toContain('ran it again');
+    expect(said({})).toContain('gh run rerun');
+    expect(said({ conclusion: 'timed_out' })).toContain('hangs');
+    expect(said({ conclusion: 'timed_out', why: 'refused' })).not.toContain('ran it again');
+    expect(said({ conclusion: 'startup_failure', why: 'no_run' })).toContain('workflow');
+    const elsewhere = said({ name: 'buildkite', why: 'elsewhere' });
+    expect(elsewhere).toContain('Actions');
+    expect(elsewhere).not.toContain('ran it again');
+    expect(elsewhere).not.toContain('gh run rerun');
+  });
+
+  it('says a stopped check’s commit goes straight to the checks only when its review passed', () => {
+    const told = (handoffs: Record<string, string | null>) =>
+      tellMessage(
+        ms('a', {
+          state: 'running',
+          stage: 'backend',
+          handoffs: { fixWhy: 'stopped', fixDetail: '“public-ci” was cancelled.', ...handoffs },
+        }),
+        'fix:backend:1',
+      ) ?? '';
+    const reviewed = told({ backendReviewed: 'abc1234', backendResumeCommit: 'abc1234' });
+    expect(reviewed).toContain('public-ci');
+    expect(reviewed).toContain('straight to the checks');
+    expect(reviewed).toContain('[whombat: stage backend done');
+    expect(told({ backendReviewed: null, backendResumeCommit: 'abc1234' })).not.toContain(
+      'straight to the checks',
+    );
   });
 
   it('shows a queued milestone waiting on another project in the same repo on the plan card and summary', () => {
