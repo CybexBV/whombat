@@ -29,6 +29,7 @@ export type ProjectNotice =
   | 'project.paused.model'
   | 'project.paused.stalled'
   | 'project.paused.missingCheck'
+  | 'project.resumed.missingCheck'
   | 'project.capped.launches'
   | 'project.model.fellBack'
   | 'project.model.gone'

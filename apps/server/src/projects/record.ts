@@ -3,7 +3,7 @@
  * and plain reads; every write goes through `projects/commands.ts`.
  */
 import { createHash } from 'node:crypto';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import {
   type MilestoneCheck,
@@ -15,6 +15,7 @@ import {
   projectLaunches,
   projects,
 } from '../db/schema/index';
+import { notFound } from '../lib/errors';
 
 /**
  * What is sensitive in Whombat's own repository unless the person widened it: migrations, the protocol and contract
@@ -119,14 +120,15 @@ export async function projectOfThread(
   return row ?? null;
 }
 
-/** The projects of a burrow that haven't ended. */
+/** The projects of a burrow that haven't ended, oldest first. */
 export async function openProjects(db: Db | Tx, burrowId?: string): Promise<ProjectRow[]> {
   return db
     .select()
     .from(projects)
     .where(
       burrowId ? and(isNull(projects.endedAt), eq(projects.burrowId, burrowId)) : isNull(projects.endedAt),
-    );
+    )
+    .orderBy(asc(projects.createdAt), asc(projects.id));
 }
 
 export function milestoneOf(
@@ -134,6 +136,31 @@ export function milestoneOf(
   stepId: string,
 ): ProjectMilestone | null {
   return project.milestones.find((m) => m.stepId === stepId) ?? null;
+}
+
+/** A milestone changed in place; unknown steps are refused. Pure. */
+export function withMilestone(
+  project: Pick<ProjectRow, 'milestones'>,
+  stepId: string,
+  change: (m: ProjectMilestone) => ProjectMilestone,
+): ProjectMilestone[] {
+  let found = false;
+  const next = project.milestones.map((m) => {
+    if (m.stepId !== stepId) return m;
+    found = true;
+    return change(m);
+  });
+  if (!found) throw notFound('Milestone');
+  return next;
+}
+
+/** The milestone that may start now: the first queued one whose milestone before it landed. Pure. */
+export function nextMilestone(project: Pick<ProjectRow, 'milestones'>): ProjectMilestone | null {
+  if (project.milestones.some((m) => AT_WORK.includes(m.state))) return null;
+  const m = project.milestones.find((x) => x.state === 'queued');
+  if (!m) return null;
+  const before = m.dependsOn ? milestoneOf(project, m.dependsOn) : null;
+  return !before || LANDED.includes(before.state) ? m : null;
 }
 
 /** A milestone as it starts: queued, nothing tried. */

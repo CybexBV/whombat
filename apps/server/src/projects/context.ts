@@ -85,6 +85,15 @@ export function projectSummary(
         `   Council “${cut(c.title, 80)}”: ${c.councilId ? 'started' : 'not started (the step lands only after it)'}`,
       );
   });
+  if (project.state === 'running' && !project.milestones.some((m) => AT_WORK.includes(m.state))) {
+    project.milestones.forEach((m, i) => {
+      if (m.state !== 'queued' || typeof m.handoffs.waitingForProject !== 'string') return;
+      const repo = typeof m.handoffs.waitingForRepo === 'string' ? m.handoffs.waitingForRepo : project.repo;
+      lines.push(
+        `Waiting: step ${i + 1}. ${title(m.stepId)} — waiting for “${cut(m.handoffs.waitingForProject, 80)}” to finish on ${repo ?? 'the repository'}`,
+      );
+    });
+  }
   if (project.ask) {
     const n = project.milestones.findIndex((m) => m.stepId === project.ask?.stepId) + 1;
     const goesOn = !!project.approval && project.milestones.some((m) => AT_WORK.includes(m.state));
