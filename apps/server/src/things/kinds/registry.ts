@@ -6,6 +6,7 @@
 import type { ThingPageTab } from '@whombat/core';
 import type { TrackedFacts } from '../../changes/diff';
 import type { CatalogConnectionRow } from '../../connections/types';
+import type { Tx } from '../../db/client';
 import type { StoredProtection } from '../../db/schema/index';
 import type { ConnectionGlance } from '../../home/types';
 import type { Services } from '../../services';
@@ -45,6 +46,11 @@ export interface KindSeen {
    * or none. Absent: the kind doesn't say, or this read didn't, and what was kept stays.
    */
   protection?: StoredProtection;
+  /**
+   * What the kind keeps of this read besides its points, in the health pass's transaction (a charging station's
+   * sessions). Absent: nothing.
+   */
+  keep?: (tx: Tx) => Promise<void>;
 }
 
 /** What a button sends (`things.action`, CT-1006): which row or entity, and the value of a switch or stepper. */

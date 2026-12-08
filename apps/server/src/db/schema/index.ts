@@ -77,5 +77,6 @@ export * from './tracker';
 export * from './update-notes';
 export * from './usage';
 export * from './vault';
+export * from './victron';
 export * from './voice';
 export * from './work';

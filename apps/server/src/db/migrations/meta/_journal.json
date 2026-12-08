@@ -862,6 +862,13 @@
       "when": 1796742172953,
       "tag": "0122_mail_item_web_url",
       "breakpoints": true
+    },
+    {
+      "idx": 123,
+      "version": "7",
+      "when": 1796759785920,
+      "tag": "0123_evcs_sessions",
+      "breakpoints": true
     }
   ]
 }

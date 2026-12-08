@@ -25,6 +25,10 @@ it in their chats, and Whombat watches it and gives it a page.
 - Find My is a connection that reads the Find My app on one of their Macs, which must be one of Whombat’s servers.
 - Devices on the home network that speak Modbus or a local JSON API (a solar inverter, a charger) can become
   connections through a device skill you write from the manual.
+- Victron has two connections: the GX with everything behind it, and the EV Charging Station itself, which can sit
+  beside a GX. The station’s page shows when newer firmware is ready, its Wi-Fi signal, when it last restarted, its
+  charging power, and the sessions Whombat saw with the kWh per month. Firmware ready, a weak signal and a restart
+  are checks that start off.
 - Picnic (marked Beta, using Picnic’s unofficial app API in the Netherlands, Germany and France) signs in once with
   email, password and an SMS code; Whombat keeps only the sign-in token and drops the password. Through
   `connection_call`, you can match weekly offers against favorites and order history in one call, post interactive
@@ -77,6 +81,8 @@ it in their chats, and Whombat watches it and gives it a page.
 - On Picnic, you cannot place or pay for an order: tell the person their cart or delivery slot is ready to confirm in
   the Picnic app.
 - A report tracker connection is for automations only: you get no tools of your own for it.
+- You can’t install a Victron charging station’s firmware or restart it: that needs its own password on its own
+  page. Tell the person the version that is ready and to press Update there; it doesn’t charge while it updates.
 
 ## Where it is
 
