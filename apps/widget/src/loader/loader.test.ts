@@ -324,6 +324,67 @@ describe('open, close and the bridge', () => {
     expect(h.shadow()?.querySelector('.panel')?.hasAttribute('hidden')).toBe(true);
   });
 
+  it('pointing at the launcher loads the frame hidden and tells it nothing until it opens', () => {
+    const h = load();
+    const launcher = h.shadow()?.querySelector('button.launcher') as HTMLButtonElement;
+    const panel = h.shadow()?.querySelector('.panel');
+    launcher.dispatchEvent(new Event('pointerover', { bubbles: true, composed: true }));
+    expect(h.frame()).not.toBeNull();
+    expect(panel?.hasAttribute('hidden')).toBe(true);
+    expect(h.api.isOpen()).toBe(false);
+    expect(launcher.getAttribute('aria-expanded')).toBe('false');
+    const spy = posted(h);
+    fromFrame(h, 'ready');
+    expect(spy).not.toHaveBeenCalled();
+    launcher.dispatchEvent(new Event('pointerover', { bubbles: true, composed: true }));
+    expect(h.shadow()?.querySelectorAll('iframe')).toHaveLength(1);
+    launcher.click();
+    expect(h.api.isOpen()).toBe(true);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0]?.[0]).toMatchObject({ type: 'open' });
+  });
+
+  it('tabbing to the launcher loads the frame too', () => {
+    const h = load();
+    const launcher = h.shadow()?.querySelector('button.launcher') as HTMLButtonElement;
+    launcher.focus();
+    expect(h.frame()).not.toBeNull();
+    expect(h.api.isOpen()).toBe(false);
+  });
+
+  it('pointing at a site’s own feedback control loads the frame too, until the widget is removed', () => {
+    const custom = load({ 'data-launcher': 'custom' });
+    const plain = document.createElement('button');
+    const trigger = document.createElement('a');
+    trigger.setAttribute('data-whombat-feedback', 'bug');
+    const inner = document.createElement('span');
+    trigger.append(inner);
+    document.body.append(plain, trigger);
+    plain.dispatchEvent(new Event('pointerover', { bubbles: true }));
+    expect(custom.frame()).toBeNull();
+    inner.dispatchEvent(new Event('pointerover', { bubbles: true }));
+    expect(custom.frame()).not.toBeNull();
+    expect(custom.shadow()?.querySelector('.panel')?.hasAttribute('hidden')).toBe(true);
+    expect(custom.api.isOpen()).toBe(false);
+    custom.api.destroy();
+    inner.dispatchEvent(new Event('pointerover', { bubbles: true }));
+    expect(document.querySelector('whombat-feedback')).toBeNull();
+  });
+
+  it('retries cleanly on open if an early hover warmup timed out while offline', () => {
+    const h = load();
+    h.host()?.dispatchEvent(new Event('pointerover', { bubbles: true }));
+    const firstFrame = h.frame();
+    expect(firstFrame).not.toBeNull();
+    vi.advanceTimersByTime(11_000);
+    expect(h.shadow()?.querySelector('.panel')?.getAttribute('data-state')).toBe('unavailable');
+    h.api.open();
+    const secondFrame = h.frame();
+    expect(secondFrame).not.toBeNull();
+    expect(secondFrame).not.toBe(firstFrame);
+    expect(h.shadow()?.querySelector('.panel')?.getAttribute('data-state')).toBe('loading');
+  });
+
   it('follows SPA navigation while open, without touching history', () => {
     const pushState = history.pushState;
     const h = load();

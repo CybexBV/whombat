@@ -167,6 +167,11 @@ function escapeAttr(value: string): string {
  * The static frame document of the embed tree: the same for every website, an empty `#wb-root` that the frame's script
  * fills once it has read its site, parent and theme from the URL and checked the parent (`src/frame/bridge.ts`), plus
  * the meta CSP and control's origin (`<meta name="whombat-control">`, which drop mode reads). Nothing inline.
+ *
+ * The frame's first request to control is the site's card, and control is a new origin for the visitor's browser: the
+ * preconnect opens that connection while the frame's script and styles download, so the card costs one round trip
+ * instead of three. `crossorigin` because the card is fetched with CORS and without credentials, which uses a
+ * connection of its own.
  */
 export function embedFrameHtml(manifest: WidgetManifest, control: string): string {
   return `<!doctype html>
@@ -178,6 +183,7 @@ export function embedFrameHtml(manifest: WidgetManifest, control: string): strin
 <meta name="referrer" content="no-referrer">
 <meta name="${CONTROL_META}" content="${escapeAttr(control)}">
 <title>Feedback</title>
+<link rel="preconnect" href="${escapeAttr(control)}" crossorigin>
 <link rel="stylesheet" href="${escapeAttr(manifest.frame.css)}">
 <script src="${escapeAttr(manifest.frame.js)}" defer></script>
 </head>
