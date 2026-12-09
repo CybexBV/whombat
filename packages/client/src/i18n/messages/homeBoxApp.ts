@@ -306,6 +306,18 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
         adding: 'Adding…',
         added: 'Added to your account. Its own Link connects now.',
       },
+      web: {
+        usePhone:
+          'The first time, claim it with the Whombat app on a phone on the same Wi-Fi: Add a box, Whombat Home, then type the six letters on its screen.',
+        getAndroid: 'Get it for Android',
+        getIphone: 'Get it for iPhone',
+        opensHere: 'Once its own Link is on, it opens here too.',
+        notHere:
+          'This browser isn’t one of your ways into this Home box yet. On your phone, make an invite for yourself in its People, then open the link here.',
+        inviteNoRoute:
+          'This invite has no address for the Home box, and none of your Whombats sees it at home. Ask the owner for a new invite once its own Link is on.',
+        pendingOpen: 'Opens your Whombat account with this code.',
+      },
     },
   },
   {
@@ -611,6 +623,18 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
         addToAccount: 'Aan mijn account toevoegen',
         adding: 'Bezig met toevoegen…',
         added: 'Toegevoegd aan je account. Zijn eigen Link maakt nu verbinding.',
+      },
+      web: {
+        usePhone:
+          'Claim hem de eerste keer met de Whombat-app op een telefoon op dezelfde Wi-Fi: Box toevoegen, Whombat Home, en typ dan de zes letters op zijn scherm.',
+        getAndroid: 'Download voor Android',
+        getIphone: 'Download voor iPhone',
+        opensHere: 'Zodra zijn eigen Link aan staat, opent hij ook hier.',
+        notHere:
+          'Deze browser is nog geen manier van je om in deze Home-box te komen. Maak op je telefoon in zijn Mensen een uitnodiging voor jezelf, en open de link dan hier.',
+        inviteNoRoute:
+          'In deze uitnodiging staat geen adres van de Home-box, en geen van je Whombats ziet hem thuis. Vraag de eigenaar om een nieuwe uitnodiging zodra zijn eigen Link aan staat.',
+        pendingOpen: 'Opent je Whombat-account met deze code.',
       },
     },
   },

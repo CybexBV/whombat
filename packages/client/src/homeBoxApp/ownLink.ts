@@ -5,6 +5,7 @@
  */
 import { type HomeCallOutput, type HomeInvite, OwnLinkHost } from '@whombat/home-api/v2';
 import type { HomeBoxEntry, OwnHomeBox } from '../homeBox/v2/boxes';
+import { homeSince } from '../homeBox/when';
 import { homeBoxName } from './menu';
 import { fillWords, homeBoxAppWords } from './words';
 
@@ -42,6 +43,41 @@ export function homeOwnLinkView(link: OwnLinkRead | undefined, locale?: string |
     text: on ? w.ownLinkOnLine : w.ownLinkOffLine,
     note: on && state ? (host ? fillWords(w.ownLinkAt, { state, host }) : state) : null,
     finish: on && !host && link?.state !== 'unreachable' ? w.ownLinkFinish : null,
+  };
+}
+
+/** What the own Link's row says beside the switch about the owner's Whombat account and the Home box's updates. */
+export interface OwnLinkAccountLines {
+  /** The code that adds the Home box to the owner's Whombat account, while its Link waits for that; null otherwise. */
+  pending: { code: string; until: string } | null;
+  /** “Turn on its own Link to get updates.”: its Link is off and none of the person's Whombats carries it. */
+  getUpdates: string | null;
+}
+
+/**
+ * The own Link's lines about the account: the code shows while the Home box waits for it (Home API 2.3), and a Home box
+ * no Whombat of the person's carries gets its updates only through its own Link, so the row says so while it's off.
+ * `carried`: one of the person's Whombats links it.
+ */
+export function ownLinkAccountLines(
+  read: OwnLinkRead | undefined,
+  input: { carried: boolean; locale?: string | null; now?: Date },
+): OwnLinkAccountLines {
+  const w = homeBoxAppWords(input.locale).standalone.phone;
+  const pending = read?.on && read.pending ? read.pending : null;
+  return {
+    pending: pending
+      ? {
+          code: pending.code,
+          until: fillWords(w.pendingUntil, {
+            time: homeSince(pending.expiresAt, {
+              locale: input.locale,
+              ...(input.now && { now: input.now }),
+            }),
+          }),
+        }
+      : null,
+    getUpdates: read && !read.on && !input.carried ? w.getUpdates : null,
   };
 }
 

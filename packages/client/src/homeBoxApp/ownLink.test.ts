@@ -1,15 +1,18 @@
 import { HOME_BOX } from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
 import { type HomeBoxEntry, homeBoxEntries, type OwnHomeBox } from '../homeBox/v2/boxes';
-import { homeBoxFrame } from './menu';
+import { homeSince } from '../homeBox/when';
+import { homeBoxFrame, manageHomeRows } from './menu';
 import {
   homeBoxHandleOf,
   homeBoxOwnHost,
   homeOwnLinkView,
   inviteWithHost,
   ownHomeBoxWithLink,
+  ownLinkAccountLines,
   ownLinkHostOf,
 } from './ownLink';
+import { homeBoxAppWords } from './words';
 
 const NOW = new Date('2026-12-12T19:42:00+01:00');
 const FP = HOME_BOX.fingerprint;
@@ -86,6 +89,41 @@ describe('what the device keeps of the own Link', () => {
   });
 });
 
+describe('the own Link and the owner’s Whombat account', () => {
+  const pending = {
+    code: 'KXQM-TRWA',
+    url: 'https://app.whombat.com/link',
+    expiresAt: '2026-12-12T19:57:00+01:00',
+  };
+  const w = homeBoxAppWords('en').standalone.phone;
+
+  it('shows the code only while the Link is on and waits for the account', () => {
+    const on = ownLinkAccountLines(
+      { on: true, state: 'connecting', since: NOW.toISOString(), pending },
+      { carried: false, locale: 'en', now: NOW },
+    );
+    expect(on.pending?.code).toBe('KXQM-TRWA');
+    expect(on.pending?.until).toContain(homeSince(pending.expiresAt, { locale: 'en', now: NOW }));
+    expect(on.getUpdates).toBeNull();
+    const added = ownLinkAccountLines(
+      { on: true, state: 'connected', since: NOW.toISOString(), pending: null },
+      { carried: false },
+    );
+    expect(added.pending).toBeNull();
+    // A Home box switched off keeps no code, even if an older answer had one.
+    expect(
+      ownLinkAccountLines({ on: false, state: 'off', since: null, pending }, { carried: true }).pending,
+    ).toBeNull();
+  });
+
+  it('asks to turn the Link on for updates only when it is off and no Whombat carries the Home box', () => {
+    const off = { on: false, state: 'off' as const, since: null };
+    expect(ownLinkAccountLines(off, { carried: false }).getUpdates).toBe(w.getUpdates);
+    expect(ownLinkAccountLines(off, { carried: true }).getUpdates).toBeNull();
+    expect(ownLinkAccountLines(undefined, { carried: false }).getUpdates).toBeNull();
+  });
+});
+
 describe('invites and frames', () => {
   it('puts the address the device knows in an invite the Home box made without one', () => {
     const entry = entryOf({ ...known, ownLink: true, host: 'linden.whombat.app' });
@@ -99,9 +137,32 @@ describe('invites and frames', () => {
 
   it('frames a Home box reached only by its own Link in the Whombat open now, else the person’s first', () => {
     const entry = entryOf({ ...known, ownLink: true, host: 'linden.whombat.app' });
-    expect(homeBoxFrame(entry, 'dev_office', ['dev_home', 'dev_office'])).toBe('dev_office');
-    expect(homeBoxFrame(entry, null, ['dev_home', 'dev_office'])).toBe('dev_home');
-    expect(homeBoxFrame(entry, null, [])).toBeNull();
+    expect(homeBoxFrame(entry, 'dev_office', ['dev_home', 'dev_office'])).toEqual({
+      kind: 'whombat',
+      device: 'dev_office',
+    });
+    expect(homeBoxFrame(entry, null, ['dev_home', 'dev_office'])).toEqual({
+      kind: 'whombat',
+      device: 'dev_home',
+    });
     expect(homeBoxFrame(entryOf(known), 'dev_office', ['dev_office'])).toBeNull();
+  });
+
+  it('gives a Home box its own frame when the person has no Whombat, and none when nothing reaches it', () => {
+    const entry = entryOf({ ...known, ownLink: true, host: 'linden.whombat.app' });
+    expect(homeBoxFrame(entry, null, [])).toEqual({ kind: 'home' });
+    expect(homeBoxFrame(entry, 'dev_gone', [])).toEqual({ kind: 'home' });
+    expect(homeBoxFrame(entryOf(known), null, [])).toBeNull();
+    const rows = manageHomeRows({
+      whombats: [],
+      own: [{ ...known, ownLink: true, host: 'linden.whombat.app' }],
+      app: 'web',
+      prefer: null,
+    });
+    expect(rows[0]).toMatchObject({ box: HOME_BOX.key, opens: true, openIn: null, reach: 'own_link' });
+    expect(manageHomeRows({ whombats: [], own: [known], app: 'web', prefer: null })[0]).toMatchObject({
+      opens: false,
+      openIn: null,
+    });
   });
 });
