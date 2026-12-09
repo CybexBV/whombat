@@ -24,14 +24,15 @@ type Server struct {
 	H           *ops.Helper
 	ManagerUID  uint32
 	IdleTimeout time.Duration // 0 = never exit on idle
+	MaxLifetime time.Duration // 0 = default 4h when IdleTimeout > 0 (cleanly recycles under RuntimeMaxSec=6h)
 	ReadTimeout time.Duration
 	Log         *slog.Logger
 	active      atomic.Int64
 	last        atomic.Int64
 }
 
-// Serve accepts connections until ctx ends or the idle timeout passes with no activity
-// (socket activation restarts the helper on the next connection).
+// Serve accepts connections until ctx ends, the idle timeout passes with no activity, or MaxLifetime passes while
+// idle (socket activation restarts the helper on the next connection).
 func (s *Server) Serve(ctx context.Context, ln *net.UnixListener) error {
 	if s.ReadTimeout == 0 {
 		s.ReadTimeout = 10 * time.Second
@@ -39,7 +40,12 @@ func (s *Server) Serve(ctx context.Context, ln *net.UnixListener) error {
 	if s.Log == nil {
 		s.Log = slog.Default()
 	}
-	s.last.Store(time.Now().UnixNano())
+	maxLife := s.MaxLifetime
+	if maxLife == 0 && s.IdleTimeout > 0 {
+		maxLife = 4 * time.Hour
+	}
+	started := time.Now()
+	s.last.Store(started.UnixNano())
 	stop := context.AfterFunc(ctx, func() { _ = ln.SetDeadline(time.Now()) })
 	defer stop()
 	for {
@@ -51,9 +57,14 @@ func (s *Server) Serve(ctx context.Context, ln *net.UnixListener) error {
 		if err != nil {
 			var ne net.Error
 			if errors.As(err, &ne) && ne.Timeout() {
-				idle := time.Since(time.Unix(0, s.last.Load()))
-				if s.IdleTimeout > 0 && s.active.Load() == 0 && idle > s.IdleTimeout {
-					return nil
+				if s.active.Load() == 0 {
+					idle := time.Since(time.Unix(0, s.last.Load()))
+					if s.IdleTimeout > 0 && idle > s.IdleTimeout {
+						return nil
+					}
+					if maxLife > 0 && time.Since(started) > maxLife {
+						return nil
+					}
 				}
 				continue
 			}
@@ -99,7 +110,12 @@ func (s *Server) handle(ctx context.Context, c *net.UnixConn) {
 	}
 	_ = c.SetReadDeadline(time.Time{})
 	// Never the request itself: a Wi-Fi join carries a passphrase.
-	s.Log.Info("helper op", "op", req.Op, "releaseId", req.ReleaseID, "candidateId", req.CandidateID, "changeId", req.ChangeID, "pid", cred.PID)
+	// Read-only network status checks happen on a steady cadence; keep them at Debug so they don't flood the journal.
+	if req.Op == proto.OpWifiStatus || req.Op == proto.OpCableStatus {
+		s.Log.Debug("helper op", "op", req.Op, "pid", cred.PID)
+	} else {
+		s.Log.Info("helper op", "op", req.Op, "releaseId", req.ReleaseID, "candidateId", req.CandidateID, "changeId", req.ChangeID, "pid", cred.PID)
+	}
 	res, perr, post := s.H.Handle(ctx, req)
 	if perr != nil {
 		s.Log.Warn("helper op failed", "op", req.Op, "code", perr.Code, "msg", perr.Message)

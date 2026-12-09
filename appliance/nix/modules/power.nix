@@ -54,6 +54,44 @@ let
       rm -f "$conf"
     fi
   '';
+
+  # Quiet thermal/power defaults where the firmware and CPU driver offer them: keeps always-on desk boxes cool and
+  # quiet while still allowing full CPU boost for bursts (voice, agent commands).
+  powerProfile = pkgs.writeShellScript "whombat-power-profile" ''
+    ${lib.optionalString (cfg.profile != null) ''
+      choices=/sys/firmware/acpi/platform_profile_choices
+      profile=/sys/firmware/acpi/platform_profile
+      if [ -r "$choices" ] && [ -w "$profile" ]; then
+        case " $(cat "$choices" 2>/dev/null) " in
+          *" ${cfg.profile} "*)
+            if echo "${cfg.profile}" > "$profile" 2>/dev/null; then
+              echo "platform_profile: set to $(cat "$profile" 2>/dev/null)"
+            else
+              echo "platform_profile: firmware refused ${cfg.profile}"
+            fi
+            ;;
+        esac
+      fi
+    ''}
+    ${lib.optionalString (cfg.cpuPreference != null) ''
+      applied=0
+      for epp in /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference; do
+        [ -w "$epp" ] || continue
+        avail="''${epp%/*}/energy_performance_available_preferences"
+        [ -r "$avail" ] || continue
+        case " $(cat "$avail" 2>/dev/null) " in
+          *" ${cfg.cpuPreference} "*)
+            if echo "${cfg.cpuPreference}" > "$epp" 2>/dev/null; then
+              applied=$((applied + 1))
+            fi
+            ;;
+        esac
+      done
+      if [ "$applied" -gt 0 ]; then
+        echo "cpufreq: energy_performance_preference set to ${cfg.cpuPreference} on $applied CPUs"
+      fi
+    ''}
+  '';
 in
 {
   options.whombat.power = {
@@ -75,6 +113,35 @@ in
       type = types.ints.between 3 50;
       default = 10;
       description = "On battery, UPower shuts the box down cleanly at this percentage (DK-10).";
+    };
+    profile = mkOption {
+      type = types.nullOr (
+        types.enum [
+          "quiet"
+          "balanced"
+          "performance"
+        ]
+      );
+      default = "quiet";
+      description = ''
+        ACPI platform profile where the firmware offers it (`platform_profile`): keeps desk appliances cool and quiet.
+        null leaves the firmware's own setting.
+      '';
+    };
+    cpuPreference = mkOption {
+      type = types.nullOr (
+        types.enum [
+          "power"
+          "balance_power"
+          "balance_performance"
+          "performance"
+        ]
+      );
+      default = "balance_power";
+      description = ''
+        CPU energy/performance preference where the cpufreq driver offers it (`energy_performance_preference`): lets
+        idle cores drop clocks while keeping full boost for bursts. null leaves the kernel's own setting.
+      '';
     };
   };
 
@@ -141,6 +208,19 @@ in
         services.udev.extraRules = ''
           ACTION=="add", SUBSYSTEM=="power_supply", ATTR{type}=="Battery", TEST=="charge_control_end_threshold", ATTR{charge_control_end_threshold}="${toString cfg.chargeLimit}"
         '';
+      })
+      (lib.mkIf (cfg.profile != null || cfg.cpuPreference != null) {
+        # After udev trigger so platform drivers (asus-wmi, thinkpad_acpi, amd-pstate) have exposed their sysfs knobs.
+        systemd.services.whombat-power-profile = {
+          description = "Set quiet thermal and CPU power defaults where the hardware offers them";
+          wantedBy = [ "multi-user.target" ];
+          after = [ "systemd-udev-trigger.service" ];
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+            ExecStart = powerProfile;
+          };
+        };
       })
     ]
   );
