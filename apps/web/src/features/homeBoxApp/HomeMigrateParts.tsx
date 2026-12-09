@@ -31,14 +31,14 @@ import {
   useHomeMigration,
 } from '@whombat/client/home-box-app/react';
 import { ArrowLeftRight, Check, Ear, Info } from 'lucide-react';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useId, useMemo } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
 import hb from '../homeBox/HomeBox.module.css';
 import sec from '../homeBox/HomeSection.module.css';
 import { ShadowLine } from '../homeBox/homeParts';
-import type { HomeBoxHere } from './context';
+import { type HomeBoxHere, useHomeBoxEntries } from './context';
 import p from './HomeMigrateParts.module.css';
 import type { HomeBoxHub } from './hub';
 
@@ -212,6 +212,7 @@ export function HomeMigrateSettingsRows({ here }: { here: HomeBoxHere }) {
     homeMigrateMayRun(here.role) && homeMigrationSpoken(here.version) && here.state.phase === 'open';
   const migration = useHomeMigration(here.app, can);
   const conn = useHomeAssistantConnection(here.app, can);
+  const waitsId = useId();
   if (!can || !migration.data) return null;
   const o = { locale: tag };
   const home = homeBoxName(here.entry);
@@ -236,16 +237,34 @@ export function HomeMigrateSettingsRows({ here }: { here: HomeBoxHere }) {
               </span>
             </span>
           ) : null}
+          {ha.changeWaits ? (
+            <small className={hb.rowSmall} id={waitsId}>
+              {ha.changeWaits}
+            </small>
+          ) : null}
         </dd>
         <div className={p.rowAct}>
-          <Link
-            to={to as never}
-            search={(ha.text && started ? { pick: true } : {}) as never}
-            className={cx(p.btn, p.sm)}
-            data-home-migrate-ha-change=""
-          >
-            {ha.text ? w.change : w.start}
-          </Link>
+          {ha.changeWaits ? (
+            // Home runs part of the home: Hand back must reach the Home Assistant it took over from.
+            <button
+              type="button"
+              className={cx(p.btn, p.sm)}
+              disabled
+              aria-describedby={waitsId}
+              data-home-migrate-ha-change="waits"
+            >
+              {w.change}
+            </button>
+          ) : (
+            <Link
+              to={to as never}
+              search={(ha.text && started ? { pick: true } : {}) as never}
+              className={cx(p.btn, p.sm)}
+              data-home-migrate-ha-change=""
+            >
+              {ha.text ? w.change : w.start}
+            </Link>
+          )}
         </div>
       </div>
       <div className={cx(hb.row, hb.rowWithAction)} data-home-box-row="migrate">
@@ -270,9 +289,12 @@ export function HomeMigrateSettingsRows({ here }: { here: HomeBoxHere }) {
   );
 }
 
+const NO_VIA: readonly { device: string; name: string }[] = [];
+
 /**
- * Add a box's line when the person joined as an owner or admin and a Whombat of theirs reaches a Home Assistant that
- * works; the dialog's Open then goes into the move. It marks the Home box for its first open either way.
+ * Add a box's line when the person joined as an owner or admin and a Whombat of theirs that links the Home box reaches
+ * a Home Assistant that works (only those may hand it over); the dialog's Open then goes into the move. It marks the
+ * Home box for its first open either way.
  */
 export function useHomeMigrateJoined(
   hub: HomeBoxHub,
@@ -280,8 +302,8 @@ export function useHomeMigrateJoined(
 ): { line: string | null; rest: string } {
   const { tag } = useWebI18n();
   const can = homeMigrateMayRun(joined.role);
-  const whombats = useMemo(() => hub.whombats(), [hub]);
-  const offer = useHomeMigrateOffer(hub, whombats, joined.home, can);
+  const via = useHomeBoxEntries(hub).find((e) => e.box === joined.box)?.via ?? NO_VIA;
+  const offer = useHomeMigrateOffer(hub, via, joined.home, can);
   useEffect(() => {
     if (can) markHomeMigrateFirstOpen(joined.box);
   }, [can, joined.box]);

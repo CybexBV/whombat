@@ -26,6 +26,7 @@ import {
   homeMigrateGuessesView,
   homeMigrateHaAutomations,
   homeMigrateMatchView,
+  homeMigrateMayChangeHa,
   homeMigrateMayRun,
   homeMigratePickView,
   homeMigratePrevStep,
@@ -150,8 +151,9 @@ function Migrate({ here }: { here: HomeBoxHere }) {
   const screen = homeMigrateScreen(data);
   const showTakeOver =
     screen === 'take_over' || (takeOver && (screen === 'shadow' || screen === 'choose') && data.takeOver);
-  // Change in Settings: another Home Assistant, whatever the move's state; then back to where it stands.
-  if (search.pick && screen !== 'home_assistant')
+  // Change in Settings: another Home Assistant, then back to where the move stands; never while Home runs part of
+  // the home, since Hand back must reach the Home Assistant it took over from.
+  if (search.pick && screen !== 'home_assistant' && homeMigrateMayChangeHa(data))
     return (
       <Frame>
         <PickStep ctx={ctx} m={data} onPicked={picked} />

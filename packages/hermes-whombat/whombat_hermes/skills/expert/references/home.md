@@ -69,7 +69,7 @@ from their own phone, browser or Whombat.
 - The Home box's own pages: the name menu → its row; People for invites, joins, roles and removing; Settings for its
   name, key and set-up.
 - The move: Home's Rooms card, or the Home box's Settings (owners and admins): the Home Assistant row (Change picks
-  another) and the Migrate from Home Assistant row (where the move stands, Open goes back in). Home → Automations →
+  another, only while nothing is taken over: hand everything back first) and the Migrate from Home Assistant row (where the move stands, Open goes back in). Home → Automations →
   switch-over shows what Home Assistant still runs, room by room.
 - People: Waiting to join first (check the code, then “Yes, as member”, “Yes, as admin” or “No”), then You (your name,
   Rename, your ways in), Everyone (the owner changes a role from the menu beside a person and opens What it may do

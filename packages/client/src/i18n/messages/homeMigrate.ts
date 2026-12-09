@@ -365,6 +365,7 @@ export const HOME_MIGRATE_WORDS = treeCatalogs(
       haText: '{name} at {address}, through {whombat}. Home reads it with a token of its own.',
       haTextNoThrough: '{name} at {address}. Home reads it with a token of its own.',
       haNone: 'None yet.',
+      haChangeWaits: 'To pick another Home Assistant, hand everything back first.',
       migrate: 'Migrate from Home Assistant',
       rowNone:
         'Bring your home in from Home Assistant, let Home listen for a week, then take over step by step.',
@@ -750,6 +751,7 @@ export const HOME_MIGRATE_WORDS = treeCatalogs(
       haText: '{name} op {address}, via {whombat}. Thuis leest hem met een eigen token.',
       haTextNoThrough: '{name} op {address}. Thuis leest hem met een eigen token.',
       haNone: 'Nog geen.',
+      haChangeWaits: 'Wil je een andere Home Assistant kiezen, geef dan eerst alles terug.',
       migrate: 'Overzetten van Home Assistant',
       rowNone:
         'Haal je huis binnen uit Home Assistant, laat Thuis een week meekijken, en neem het daarna stap voor stap over.',

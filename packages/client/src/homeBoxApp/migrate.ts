@@ -24,6 +24,7 @@ import {
   type RuleRow,
   type ShadowWeek,
   type TakeOverGroup,
+  type TakeOverState,
   WHOLE_HOME_GROUP,
 } from '@whombat/home-api/v2';
 import { formatHomeMaker, formatHomeNumber } from '../homeBox/format';
@@ -1380,11 +1381,29 @@ export interface HomeMigrateHaRow {
   text: HomeMigrateSplit | null;
   none: string | null;
   state: { tone: 'ok' | 'warn'; text: string } | null;
+  /** Why Change waits, while Home runs part of the home; null when another Home Assistant may be picked. */
+  changeWaits: string | null;
+}
+
+const untouched = (state: TakeOverState) => state === 'waiting' || state === 'ready';
+
+/**
+ * Whether another Home Assistant may be picked: only while Home runs nothing of the one it moves from. Hand back
+ * switches automations on again in the Home Assistant the Home box reads, so once anything is taken over the pick
+ * waits until everything is handed back; otherwise Hand back would reach the new one while the old one's stay off.
+ */
+export function homeMigrateMayChangeHa(m: Pick<Migration, 'state' | 'takeOver'>): boolean {
+  if (m.state === 'taking_over' || m.state === 'done') return false;
+  const t = m.takeOver;
+  if (!t) return true;
+  return (
+    untouched(t.control.state) && t.rooms.groups.every((g) => untouched(g.state)) && untouched(t.energy.state)
+  );
 }
 
 /** Settings' Home Assistant row: the one the Home box moves from, how it answered last, or None yet. */
 export function homeMigrateHaRow(
-  m: Pick<Migration, 'homeAssistant'>,
+  m: Pick<Migration, 'homeAssistant' | 'state' | 'takeOver'>,
   conn: HomeCallOutput<'homeAssistant'> | null,
   home: string,
   o: HomeViewOptions = {},
@@ -1394,7 +1413,7 @@ export function homeMigrateHaRow(
   const ha = m.homeAssistant;
   const c = conn?.connection ?? null;
   const url = ha?.url ?? c?.url ?? null;
-  if (!url) return { title: w.ha, text: null, none: w.haNone, state: null };
+  if (!url) return { title: w.ha, text: null, none: w.haNone, state: null, changeWaits: null };
   const address = addressOf(url);
   return {
     title: w.ha,
@@ -1408,6 +1427,7 @@ export function homeMigrateHaRow(
           text: fill(s.haState[c.state], { time: homeClock(c.checked, o) }),
         }
       : null,
+    changeWaits: homeMigrateMayChangeHa(m) ? null : w.haChangeWaits,
   };
 }
 

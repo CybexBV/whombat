@@ -3543,6 +3543,7 @@
   "client:homeMigrate.rooms.suggested": "c238b6748c974f1f",
   "client:homeMigrate.rooms.useIt": "6ffa0adeb19948b9",
   "client:homeMigrate.settings.ha": "329e4ac78aac8a5c",
+  "client:homeMigrate.settings.haChangeWaits": "6c7196b0d4e0cee6",
   "client:homeMigrate.settings.haNone": "51cb0b55053c9835",
   "client:homeMigrate.settings.haText": "e7f2d2e72cc26108",
   "client:homeMigrate.settings.haTextNoThrough": "7fc4ad337b3e22c5",

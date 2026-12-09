@@ -31,10 +31,10 @@ function services(as: 'owner' | 'admin' | 'member', migration: FakeMigrationScen
 
 afterEach(() => localStorage.removeItem(HOME_MIGRATION_FIXTURE_KEY));
 
-function renderIn(app: AppServices, ui: ReactNode) {
+function renderIn(app: AppServices, ui: ReactNode, at = '/') {
   const router = createRouter({
     routeTree: createRootRoute({ component: () => ui }),
-    history: createMemoryHistory({ initialEntries: ['/'] }),
+    history: createMemoryHistory({ initialEntries: [at] }),
     notFoundMode: 'root',
   });
   return render(
@@ -184,6 +184,18 @@ describe('Take over', () => {
     await found('[data-home-migrate-screen="shadow"]');
   });
 
+  it('keeps the Home Assistant it took over from: Change from Settings shows Take over instead', async () => {
+    renderIn(
+      services('owner', 'taking_over'),
+      <InHomeBox>
+        <HomeMigratePage />
+      </InHomeBox>,
+      '/?pick=true',
+    );
+    await found('[data-home-migrate-screen="take_over"]');
+    expect(document.querySelector('[data-home-migrate-step="home_assistant"]')).toBeNull();
+  });
+
   it('leaves taking control to the owner', async () => {
     renderIn(
       services('admin', 'ready'),
@@ -216,6 +228,20 @@ describe('Settings', () => {
         W.settings.paused,
       ),
     );
+  });
+
+  it('holds Change while Home runs part of the home, and says why', async () => {
+    renderIn(
+      services('owner', 'taking_over'),
+      <InHomeBox>
+        <HomeBoxSettingsPage />
+      </InHomeBox>,
+    );
+    const change = (await found('[data-home-migrate-ha-change]')) as HTMLButtonElement;
+    expect(change.getAttribute('data-home-migrate-ha-change')).toBe('waits');
+    expect(change.disabled).toBe(true);
+    const why = document.getElementById(change.getAttribute('aria-describedby') ?? '');
+    expect(why?.textContent).toBe(W.settings.haChangeWaits);
   });
 
   it('gives a member neither row', async () => {

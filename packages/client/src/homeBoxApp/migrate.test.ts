@@ -16,6 +16,7 @@ import {
   homeMigrateGuessesView,
   homeMigrateHandBackRows,
   homeMigrateHaRow,
+  homeMigrateMayChangeHa,
   homeMigrateMayRun,
   homeMigratePausedRow,
   homeMigratePickView,
@@ -308,10 +309,46 @@ describe('Settings', () => {
     expect(row.text?.hole).toBe('10.100.20.10:8123');
     expect(row.text?.before + (row.text?.after ?? '')).toContain('Burrow HQ');
     expect(row.state?.tone).toBe('ok');
-    expect(homeMigrateHaRow({ homeAssistant: null }, null, HOME, o)).toMatchObject({
+    expect(row.changeWaits).toBeNull();
+    expect(
+      homeMigrateHaRow({ homeAssistant: null, state: 'not_started', takeOver: null }, null, HOME, o),
+    ).toMatchObject({
       text: null,
       none: w.settings.haNone,
     });
+  });
+
+  it('lets another Home Assistant be picked only while Home runs nothing of the old one', () => {
+    expect(homeMigrateMayChangeHa(shadow)).toBe(true);
+    expect(homeMigrateMayChangeHa(takingOver)).toBe(false);
+    expect(homeMigrateHaRow(takingOver, null, HOME, o).changeWaits).toBe(w.settings.haChangeWaits);
+    // A room still switching counts, even before the move says it is taking over.
+    const t = takingOver.takeOver;
+    if (!t) throw new Error('the example takes over');
+    const busy = {
+      state: 'shadow',
+      takeOver: {
+        ...t,
+        control: { ...t.control, state: 'ready' },
+        rooms: {
+          ...t.rooms,
+          groups: t.rooms.groups.map((g, i) => ({ ...g, state: i === 0 ? 'switching' : 'ready' })),
+        },
+        energy: { ...t.energy, state: 'waiting' },
+      },
+    } as Migration;
+    expect(homeMigrateMayChangeHa(busy)).toBe(false);
+    expect(
+      homeMigrateMayChangeHa({
+        ...busy,
+        takeOver: {
+          ...t,
+          control: { ...t.control, state: 'ready' },
+          rooms: { ...t.rooms, groups: [] },
+          energy: { ...t.energy, state: 'waiting' },
+        },
+      } as Migration),
+    ).toBe(true);
   });
 
   it('says control is paused for Shadow, and by whom', () => {
