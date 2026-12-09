@@ -37,22 +37,22 @@ decision gets a row in the section it belongs to.
 
 | # | Decision |
 |---|---|
-| HE-01, HE-32 | **Turns run on Hermes Agent** (pinned, over ACP, on its own loop); Digger runs the owner's private Claude chats behind `diggerNewChats`. (`hermes-engine.md`, `digger.md`) |
-| DGR-01, DGR-02, DGR-11, DGR-12 | **Digger** (`@whombat/digger`, TypeScript on Node 24) runs the owner's private Claude chats behind `diggerNewChats`, with no app picker; everything else stays on Hermes. (`digger.md`) |
-| DGR-03…DGR-06 | One warm supervised Digger runs in the person's pod beside Hermes (1 Digger turn in pilot, Hermes started lazily); home steps keep stop-and-lock. (`digger.md`) |
-| DGR-07…DGR-10, DGR-13 | Digger speaks Zod JSON-lines over attempt-bound pod sockets; threads store engine apart from provider with `digger:` ids and fall back to fresh Hermes sessions. (`digger.md`) |
+| HE-01, HE-32 | **Digger runs turns by default; Hermes Agent stays dormant** as an automatic fallback (over ACP, on its own loop) when no Digger runner is connected. (`hermes-engine.md`, `digger.md`) |
+| DGR-01, DGR-02, DGR-11, DGR-12, DGR-71 | **Digger** (`@whombat/digger`, Node 24) is the default engine for all supported turns and silently moves Hermes threads onto Digger; Hermes stays dormant as fallback. (`digger.md`) |
+| DGR-03…DGR-06, DGR-72 | One warm supervised Digger runs in the pod beside dormant Hermes, up to 4 turns by default (max 16) with per-turn browser tab isolation; home steps keep stop-and-lock. (`digger.md`) |
+| DGR-07…DGR-10, DGR-13 | Digger speaks Zod JSON-lines over attempt-bound pod sockets; threads store engine apart from provider with `digger:` ids and fall back to Hermes only without a Digger runner. (`digger.md`) |
 | DGR-14…DGR-16 | Digger logs writes per dispatch and refuses a retry only for a possible outside change, keeps its session on retry, and forgets sessions durably. (`digger.md`) |
 | DGR-17…DGR-20 | Digger shares Hermes's memory files (with `flock` and scan) and read-only skills, sends tools and effort per request, and uses a `pi-agent-core`-style loop. (`digger.md`) |
 | DGR-21…DGR-23 | Digger's Claude client ports DirectSDK for both personal plan (15-minute fail-closed extra-usage check) and AI gateway, with no `pi-ai` dependency. (`digger.md`) |
-| DGR-24…DGR-28 | Digger is judged by owner-felt speed, pod memory and the blind yardstick; parity builds behind `diggerNewChats`, while default switch and Hermes removal wait. (`digger.md`) |
+| DGR-24…DGR-28 | Digger is judged by shared turn timing, pod memory and the yardstick; tests and dev use an in-process fake transport, while full Hermes removal waits on the next step. (`digger.md`) |
 | DGR-29, DGR-32 | Digger's browser talks CDP to the pod's Chromium directly; its built-in tools use the names Whombat's policy already knows (`Read`, `Bash`, `mcp__whombat__…`). (`digger.md`) |
-| DGR-30, DGR-31 | A thread's engine has its own table; `diggerAllTurns`, off by default, widens Digger to every turn it can run, while `diggerNewChats` keeps the pilot. (`digger.md`) |
+| DGR-30, DGR-31 | A thread's engine has its own table (`chat_thread_engines`), recording Digger by default; legacy burrow switch columns stay readable for older apps. (`digger.md`) |
 | DGR-33 | Both engines report the same turn phases (`timing` events, one `turn.timing` line with peak pod memory), so speed is judged by one clock. (`digger.md`) |
-| DGR-34, DGR-35 | The runner claims Digger turns only while Digger reports ready; a development box runs Digger on the scripted model or the machine's own Claude sign-in. (`digger.md`) |
+| DGR-34, DGR-35, DGR-73 | Runner readiness checks Digger files, Node 24+ and storage without requiring Claude Code globally; `WHOMBAT_DIGGER=0` forces dormant Hermes fallback. (`digger.md`) |
 | DGR-36 | Digger's post-answer review and `skill_manage` follow Hermes's cadence, guards and per-skill locks; the skills hub stays in Settings. (`digger.md`) |
-| DGR-37, DGR-38 | An outsider's Digger runs alone in its task sandbox on `_feedback` only; `diggerAllTurns` widens only to turns on explicit lists. (`digger.md`) |
+| DGR-37, DGR-38 | An outsider's Digger runs alone in its task sandbox on `_feedback` only; Digger claims only turns on explicit trigger, mode and provider allowlists. (`digger.md`) |
 | DGR-39 | A Digger session log is only appended to: compactions add checkpoint lines and background model use adds usage lines; old lines are never rewritten. (`digger.md`) |
-| DGR-40, DGR-41 | Beta shows one Digger switch in Settings (on = every turn Digger can run); Digger keeps one prewarmed spare `claude` per pod, from the Claude gate. (`digger.md`) |
+| DGR-40, DGR-41 | The Beta Digger switch is hidden in Settings and assistant settings now that Digger is default; Digger keeps one prewarmed spare `claude` per pod. (`digger.md`) |
 | DGR-42…DGR-47 | Digger runs the plan's default model and reports it, orders its prompt like Hermes, takes the runner's soul, freezes skills per session and names its own tools. (`digger.md`) |
 | DGR-48…DGR-52 | Digger retries model calls, takes 250 calls then sums up, finishes half-done answers, blocks only repeated calls and compacts on overflow before refusing. (`digger.md`) |
 | DGR-53…DGR-55 | Digger's review shares the chat's tools and window budget; summaries keep the person's words and ids, retry, and fall back to one built without the model. (`digger.md`) |

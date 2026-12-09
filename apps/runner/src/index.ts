@@ -167,8 +167,8 @@ const registry = await createRegistry({
     ...(managed.policy.sandbox ? { node: managed.policy.sandbox.node } : {}),
     log: (m) => log('info', m),
   },
-  // Digger runs inside the person's pod; disable claiming Digger turns when no sandbox is available.
-  ...(managed.policy.sandbox ? {} : { digger: false }),
+  // Digger runs inside the person's pod; disable claiming Digger turns without a sandbox or when switched off.
+  ...(managed.policy.sandbox && config.WHOMBAT_DIGGER ? {} : { digger: false }),
   log: (m) => log('info', `provider ${m}`),
   // The models each CLI offers (ME-04), listed with the executable a turn would run: the installed client.
   modelsExecutable: (kind) => clientCommandSync(kind, clientOptions),
@@ -186,7 +186,7 @@ const pods = managed.policy.sandbox
         gateway: registry.hermesScripted?.() ? null : ['gateway', 'run', '--quiet'],
         acp: ['acp'],
       }),
-      digger: () => resolveDiggerPodConfig(process.env),
+      ...(config.WHOMBAT_DIGGER ? { digger: () => resolveDiggerPodConfig(process.env) } : {}),
       stateDir: join(runnerTmpRoot(), 'pods'),
       hermesRoot: hermesRootDir,
       // Where turn folders live: at their own paths in the pod and the commands' holder (OP-07).

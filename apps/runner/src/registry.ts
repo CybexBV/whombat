@@ -418,35 +418,20 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
         : cfg?.bundled
           ? (cfg.engineFiles ?? [cfg.entry])
           : [...new Set([...(cfg ? [cfg.entry] : []), ...defaultDiggerEngineFiles({ env })])];
-      const requireClaude = !diggerOptions.connect && !isScriptedHermes(hermes.version);
+      // Digger runs every provider (ChatGPT, API keys, local models and Claude), so a missing or updating Claude Code
+      // binary must not stop Digger from claiming non-Claude turns; Claude turns are gated separately by `installed`.
       const readiness = await checkDiggerReadiness({
         profileDir: join(root, 'check'),
         engineFiles,
         env,
-        requireClaude,
-        claudeCheck: async () => {
-          const c = clis.get('claude')?.check;
-          if (!c) {
-            return { ok: false, problem: 'claude_missing', reason: 'Claude Code hasn’t been checked yet.' };
-          }
-          if (c.state === 'ready' || c.state === 'logged_out') {
-            return { ok: true, version: c.version };
-          }
-          if (c.state === 'missing') {
-            return {
-              ok: false,
-              problem: 'claude_missing',
-              reason: c.detail ?? 'Claude Code isn’t installed on this Whombat.',
-            };
-          }
-          return {
-            ok: false,
-            problem: 'claude_broken',
-            reason: c.detail ?? 'Claude Code couldn’t start on this Whombat.',
-          };
-        },
+        requireClaude: false,
       });
-      return toDiggerCheck(readiness);
+      const claudeState = clis.get('claude')?.check;
+      const claudeVersion =
+        claudeState && (claudeState.state === 'ready' || claudeState.state === 'logged_out')
+          ? claudeState.version
+          : null;
+      return toDiggerCheck({ ...readiness, claudeVersion });
     })().catch(
       (err: unknown): DiggerCheck => ({
         ready: false,

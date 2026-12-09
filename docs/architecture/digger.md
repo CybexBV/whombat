@@ -2,29 +2,14 @@
 
 Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 
-Digger (`packages/digger`, `@whombat/digger`, TypeScript on Node 24) is Whombat's own agent engine; the apps show
-the same name. It runs beside Hermes Agent for the owner's private Claude chats behind a developer setting, while Hermes continues to run every other turn. Reasons and rules: [digger.md](../decisions/digger.md), [plan](../digger/plan.md).
+Digger (`packages/digger`, `@whombat/digger`, TypeScript on Node 24) is Whombat's default agent engine for all supported turns; the apps show the same name. Hermes Agent stays installed and dormant in the runtime as an automatic fallback when no Digger-capable runner is connected (or when `WHOMBAT_DIGGER=0` disables Digger on a runner). Reasons and rules: [digger.md](../decisions/digger.md).
 
-## The switch, the boundary and thread engines
+## Engine selection, outsider isolation and thread engines
 
-- **Developer settings**: `diggerNewChats` (boolean, default `false`) starts new owner private Chat threads on Digger
-  under the pilot boundary, while `diggerAllTurns` (boolean, default `false`) widens Digger to every explicitly
-  allowlisted turn kind (channels, runs, automations, assessments, Looks ahead, update notes, outsiders' turns and all
-  parity routes). There is no engine picker in the web or phone apps. Turning the settings off stops new Digger claims
-  while keeping existing Digger chats readable and deletable.
-- **Pilot boundary & outsider isolation**: under `diggerNewChats` alone (`stage: 'pilot'`), Digger runs only the
-  owner's private Chat turns on Claude routes. Under `diggerAllTurns` (`stage: 'parity'`), outsiders' turns never enter
-  the person's pod: `DiggerProvider` launches an ephemeral Digger inside the turn's task sandbox with only
-  `profiles/_feedback` mounted, and `DiggerTurnRunner` resolves each turn through `resolveTurnProfile` /
-  `createTurnStores` (`packages/digger/src/profile.ts`), failing closed if an outsider turn points at the owner's
-  profile and turning off memory, user profile, owner skills, session search, post-answer review and Vault.
-- **Engine per thread**: `AgentEngine` (`hermes` | `digger`, default `hermes`, in
-  `packages/core/src/domain/engine.ts`) is stored per thread and carried on dispatches (`Dispatch.engine`) apart from
-  the model provider. Runners advertise the engines they handle (`ClaimBody.engines`), and the server claims by both
-  engine and provider.
-- **Fallback**: a thread keeps the engine it started with. If a Digger thread moves to a route Digger does not support,
-  or `diggerNewChats` turns off, the thread continues on a fresh Hermes session seeded with its conversation window
-  ([hermes-native.md](../decisions/hermes-native.md)).
+- **Default engine and allowlists**: every turn matching Digger's explicit trigger, mode and provider allowlists (`DIGGER_PARITY_TRIGGERS`, `DIGGER_PARITY_MODES`, `DIGGER_PARITY_PROVIDERS` in `apps/server/src/runtime/engine-claim.ts`) runs on Digger in `parity` stage — chats, channels, runs, automations, assessments, Looks ahead, update notes, outsiders' turns, and all supported model routes (Claude, ChatGPT, Anthropic/OpenAI API keys, AI gateway including cross-provider fallback, and local models). There is no engine switch in Settings; legacy `diggerNewChats` and `diggerAllTurns` burrow columns and endpoints remain readable and valid for older apps.
+- **Outsider isolation**: outsiders' turns never enter the person's pod. `DiggerProvider` launches an ephemeral Digger inside the turn's task sandbox with only `profiles/_feedback` mounted, and `DiggerTurnRunner` resolves each turn through `resolveTurnProfile` / `createTurnStores` (`packages/digger/src/profile.ts`), failing closed if an outsider turn points at the owner's profile and turning off memory, user profile, owner skills, session search, post-answer review and Vault.
+- **Engine per thread**: `AgentEngine` (`hermes` | `digger` in `packages/core/src/domain/engine.ts`) is stored per thread in `chat_thread_engines` (recording `'digger'` by default) and carried on dispatches (`Dispatch.engine`) apart from the model provider. Runners advertise the engines they handle (`ClaimBody.engines`), and the server claims by both engine and provider.
+- **Seamless switch and Hermes fallback**: an existing thread whose last session was `hermes:` moves silently onto a fresh `digger:` session seeded with its conversation window. If no connected runner advertises `digger` (e.g., an older runner or `WHOMBAT_DIGGER=0`), turns fall back automatically to a fresh Hermes session seeded with the conversation window ([hermes-native.md](../decisions/hermes-native.md)).
 
 ## Pod shape, process, readiness and wire protocol
 
@@ -34,13 +19,17 @@ the same name. It runs beside Hermes Agent for the owner's private Claude chats 
   delegates turns and `session.forget` to `DiggerTurnRunner` (`packages/digger/src/turn-runner.ts`).
 - **Readiness**: `apps/runner/src/registry.ts` runs `checkDiggerReadiness` (`packages/digger/src/readiness.ts`) at
   startup and on `recheck`, checking engine files (in a release the bundle and Whombat's own skills beside it), Node
-  24+, Claude Code availability (relaxed in scripted development
-  mode) and profile storage writability. The runner advertises `digger` in `ClaimBody.engines` only when ready, logs its
-  status beside Hermes's, and reports it in `RunnerStatus.digger` and `AgentSetupStatus.digger`.
-- **Shared pod with Hermes**: Digger and Hermes share the same person pod and pod shape (`apps/runner/src/pods.ts`), so
-  switching threads between engines never restarts the pod. A pod opened for a Digger turn leaves Hermes's gateway and
-  spare `hermes acp` unstarted until a Hermes turn arrives. `PodManager` caps Digger at one running turn at a time per
-  pod in the pilot (Hermes keeps up to four); a second Digger turn waits for a slot.
+  24+ and profile storage writability (without requiring Claude Code globally, while reporting Claude Code's version
+  when available so ChatGPT, API-key and local-model boxes stay on Digger). The runner advertises `digger` in
+  `ClaimBody.engines` only when ready (and `WHOMBAT_DIGGER` is enabled), logs its status beside Hermes's, and reports
+  it in `RunnerStatus.digger` and `AgentSetupStatus.digger`.
+- **Shared pod with Hermes and concurrency**: Digger and Hermes share the same person pod and pod shape
+  (`apps/runner/src/pods.ts`), so fallback never restarts the pod. A pod opened for a Digger turn leaves Hermes's
+  gateway and spare `hermes acp` unstarted until a Hermes turn arrives. `PodManager` and `DiggerServer` mirror Hermes's
+  pod concurrency: up to `WHOMBAT_POD_TURNS` (default 4, configurable up to 16 via `WHOMBAT_POD_DIGGER_TURNS`) Digger
+  turns run concurrently in one pod. `CdpBrowserDriver` (`packages/digger/src/browser/cdp.ts`) isolates concurrent
+  browser turns inside a pod by serializing target selection per `cdpUrl`, claiming each turn's active tab, skipping
+  other turns' claimed tabs in `focusOrigin`, and closing tabs it created when the turn ends.
 - **Home steps**: profile-level steps from the runner's Hermes-home service (memory edits, session deletes, backups,
   restores) keep the stop-and-lock path — the pod quiesces and stops, the step runs under the profile lock, and Digger
   starts again on the next turn.
@@ -268,12 +257,12 @@ the same name. It runs beside Hermes Agent for the owner's private Claude chats 
     read keys per request from their 0600 key files inside the credential home, never from raw wire fields.
   - **Local / custom OpenAI-compatible models** (`packages/digger/src/routes/chat-completions/`): call Chat Completions
     over `fetch` using the turn's base URL and optional 0600 `local-model.key` file.
-- **Development box and tests**: with `diggerNewChats` on, `pnpm dev` runs Digger turns on the machine's local sign-in
-  when present, or falls back to an in-process scripted fake model transport (`packages/digger/src/scripted.ts`) when
-  explicitly enabled outside production (double-gated against `NODE_ENV=production` and live runners). Digger's Claude
-  client tests run in the signed clients job so a Claude Code release that breaks Digger is caught before shipping.
+- **Development box and tests**: `pnpm dev` runs Digger turns by default on the machine's local sign-in when present,
+  or falls back to an in-process scripted fake model transport (`packages/digger/src/scripted.ts`) when explicitly
+  enabled outside production (double-gated against `NODE_ENV=production` and live runners). Digger's Claude client
+  tests run in the signed clients job so a Claude Code release that breaks Digger is caught before shipping.
 
-## Timing, yardstick and parity
+## Timing and yardstick
 
 - **Turn phase timing**: both Hermes and Digger log the same turn phases (`claim`, `ready`, `first request`, `first
   visible text`, `tools`, `final`) alongside total pod memory, comparing warm and post-idle Send to first visible text
@@ -283,7 +272,3 @@ the same name. It runs beside Hermes Agent for the owner's private Claude chats 
 - **Yardstick**: task quality is tested against a fixed set of public seed-world tasks plus held-back tasks
   ([yardstick.md](../digger/yardstick.md)), scored with pre-written pass/fail checks over repeated runs and blind A/B
   reading by the owner.
-- **Parity**: routes and features beyond the pilot (other providers via thin Whombat adapters without `pi-ai`, browser
-  and Vault fill, attachments, outsiders' turns, post-answer review, skills management, concurrent Digger turns, runs
-  and automations) are built behind `diggerNewChats`; switching Digger to default and removing Hermes wait for the
-  owner's decision.

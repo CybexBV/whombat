@@ -1,7 +1,7 @@
 /**
  * Digger's unix-socket server inside the person's pod: frames and validates JSON lines, negotiates the
  * `hello`/`ready` handshake, runs turns through a `TurnRunner` (up to `maxConcurrentTurns` across
- * distinct sessions, never two turns of the same session at once; pilot default 1), relays steers,
+ * distinct sessions, never two turns of the same session at once; default 4), relays steers,
  * cancels and keyed asks, and handles `session.forget` by evicting the session's warm copy.
  */
 import { randomUUID } from 'node:crypto';
@@ -30,10 +30,10 @@ import { fitTurnEvent } from './wire-bounds';
 
 /** The runtime's version this engine was built from, reported in `ready.version`. */
 export const DIGGER_VERSION = diggerVersion();
-/** Pilot default per-engine turn concurrency (one turn at a time until raised). */
-export const DEFAULT_MAX_CONCURRENT_TURNS = 1;
-/** Maximum supported concurrent turns per Digger engine (matches Hermes's 4-thread pod cap). */
-export const MAX_CONCURRENT_TURNS = 4;
+/** Default per-engine turn concurrency (mirrors Hermes's 4-thread pod cap). */
+export const DEFAULT_MAX_CONCURRENT_TURNS = 4;
+/** Maximum supported concurrent turns per Digger engine (mirrors `WHOMBAT_POD_TURNS`). */
+export const MAX_CONCURRENT_TURNS = 16;
 
 export interface DiggerServerOptions {
   /** Unix socket path to listen on. */
@@ -46,7 +46,7 @@ export interface DiggerServerOptions {
   version?: string;
   /** Maximum JSON line size in bytes (default `DIGGER_LINE_MAX`). */
   maxLineBytes?: number;
-  /** Maximum concurrent turns across distinct sessions (default 1, clamped to 1..4). */
+  /** Maximum concurrent turns across distinct sessions (default 4, clamped to 1..16). */
   maxConcurrentTurns?: number;
   log?: (message: string) => void;
 }
@@ -111,7 +111,7 @@ export class DiggerServer {
     this.#log = options.log ?? (() => {});
   }
 
-  /** Configured maximum concurrent turns across distinct sessions (default 1, up to 4). */
+  /** Configured maximum concurrent turns across distinct sessions (default 4, up to 16). */
   get maxConcurrentTurns(): number {
     return this.#maxConcurrentTurns;
   }

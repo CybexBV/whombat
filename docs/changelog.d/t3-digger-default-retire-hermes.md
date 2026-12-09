@@ -1,0 +1,1 @@
+- Your assistant now runs on Digger by default for faster replies and lower memory use, and handles up to four chats or background tasks at once without waiting in line.

@@ -138,7 +138,7 @@ For how a part of Whombat works, what it can do, or why something didn't happen,
 - `news` Settings → News and weather: where this Whombat is (for the weather and local news), and the news sources it reads: on and off, their order, suggestions by country and topic, adding your own, importing a list
 - `homebox` Settings → Whombat Home: the Home box paired with this Whombat: pairing, the link between them, and its rooms on screens
 
-### Advanced — `references/advanced.md` (64 settings)
+### Advanced — `references/advanced.md` (62 settings)
 - `advanced.model` Settings → AI and model: the main and background models (your name) uses and how hard it thinks
 - `advanced.ai` Settings → AI and model → AI on this Whombat: the AI programs, Digger (on Beta), the AI gateway and a custom AI model (an OpenAI-compatible service over https like OpenRouter or Google Gemini, or a model server on your network)
 - `dev.software` Settings → Software development: software development through T3 Code: on or off, projects, which AI builds and reviews each kind of coding work at which effort, the council when none is named, and the rules every coding job keeps

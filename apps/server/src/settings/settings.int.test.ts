@@ -12,7 +12,6 @@ import { createAutomation, setAutomationKeys } from '../automations/commands';
 import { decideApproval } from '../commands/approvals';
 import { accounts, approvals, automations, burrows, events, grants, messages } from '../db/schema/index';
 import { sessionDispatcherOf } from '../managed/dispatcher-ref';
-import { useUpdateChannel } from '../managed/update-channel';
 import type { DispatchRow } from '../runtime/context';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useManagedRuntime } from '../test/managed';
@@ -218,47 +217,18 @@ describe('the assistant’s settings tools', () => {
     expect(out.status).toBe('pending_approval');
   });
 
-  it('finds, reads and switches each Digger switch on and off at Go ahead', async () => {
-    for (const [op, field] of [
-      ['burrows.setDiggerNewChats', 'diggerNewChats'],
-      ['burrows.setDiggerAllTurns', 'diggerAllTurns'],
+  it('does not expose the retired Digger Beta switches to the assistant', async () => {
+    const found = await settingsFindTool(ctx(), { query: 'digger' });
+    const ops = found.status === 'ok' ? found.settings.map((s) => s.op) : [];
+    expect(ops).not.toContain('burrows.setDiggerNewChats');
+    expect(ops).not.toContain('burrows.setDiggerAllTurns');
+
+    for (const [op, body] of [
+      ['burrows.setDiggerNewChats', { diggerNewChats: true }],
+      ['burrows.setDiggerAllTurns', { diggerAllTurns: true }],
     ] as const) {
-      const found = await settingsFindTool(ctx(), { query: 'digger' });
-      const hit = found.status === 'ok' ? found.settings.find((s) => s.op === op) : null;
-      expect(hit, op).toMatchObject({ access: 'change', page: 'advanced.ai' });
-      expect(hit?.input).toBeTruthy();
-
-      const before = await settingsReadTool(ctx(), { op: 'burrows.get', input: {} });
-      expect(before).toMatchObject({ status: 'ok', value: { burrow: { [field]: false } } });
-
-      for (const value of [true, false]) {
-        const changed = await settingsChangeTool(ctx(), { op, input: { body: { [field]: value } } });
-        expect(changed).toMatchObject({ status: 'done', op, value: { burrow: { [field]: value } } });
-      }
-    }
-  });
-
-  it('keeps Digger off on a Whombat that follows Production, and still lets it be switched off', async () => {
-    const follow = (channel: 'development' | 'production') =>
-      useUpdateChannel(m.t.services, { updateChannel: async () => ({ v: 1, channel }) });
-    follow('production');
-    try {
-      for (const [op, body] of [
-        ['burrows.setDiggerAllTurns', { diggerAllTurns: true }],
-        ['burrows.setDiggerNewChats', { diggerNewChats: true }],
-      ] as const) {
-        const on = await settingsChangeTool(ctx(), { op, input: { body } });
-        expect(on.status).toBe('failed');
-      }
-      const [row] = await m.t.services.db.select().from(burrows).where(eq(burrows.id, TEST_BURROW_ID));
-      expect(row).toMatchObject({ diggerAllTurns: false, diggerNewChats: false });
-      const off = await settingsChangeTool(ctx(), {
-        op: 'burrows.setDiggerAllTurns',
-        input: { body: { diggerAllTurns: false } },
-      });
-      expect(off.status).toBe('done');
-    } finally {
-      follow('development');
+      const out = await settingsChangeTool(ctx(), { op, input: { body } });
+      expect(out).toMatchObject({ status: 'failed', reason: 'unknown' });
     }
   });
 
