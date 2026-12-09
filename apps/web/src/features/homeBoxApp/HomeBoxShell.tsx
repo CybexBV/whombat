@@ -25,6 +25,7 @@ import {
   useHomeConnectionState,
   useHomeJoins,
   useHomeMe,
+  useHomePasskeySignIn,
 } from '@whombat/client/home-box-app/react';
 import { House, RotateCw, Settings, Users } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef } from 'react';
@@ -32,13 +33,16 @@ import { useAppServices } from '../../app/providers';
 import side from '../../app/shell/AssistantSidebar.module.css';
 import { ShellLayout } from '../../app/shell/ShellLayout';
 import { WhombatSwitcher } from '../../app/shell/WhombatSwitcher';
+import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { StatusDot } from '../../components/StatusDot';
 import { useWebI18n } from '../../i18n/provider';
+import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';
 import { HomeBoxProvider, homeBoxOpener, useHomeAppApi, useHomeBoxEntries, useHomeHub } from './context';
 import styles from './HomeBoxShell.module.css';
 import type { HomeBoxHub } from './hub';
+import { pageHomePasskeyRpId } from './passkey';
 
 export function HomeBoxShell() {
   const { box } = useParams({ strict: false }) as { box: string };
@@ -249,6 +253,11 @@ function HomeBoxPage({ entry, hub, w }: { entry: HomeBoxEntry; hub: HomeBoxHub; 
         detail={view.detail}
         onRetry={retry}
         retryLabel={w.session.retry}
+        action={
+          view.notYours && webAuthnExists() ? (
+            <PasskeySignIn connection={connection} home={home} w={w} />
+          ) : null
+        }
       />
     );
   return (
@@ -274,18 +283,63 @@ function HomeBoxPage({ entry, hub, w }: { entry: HomeBoxEntry; hub: HomeBoxHub; 
   );
 }
 
+/**
+ * “Sign in with your passkey” on a Home box that doesn't know this browser yet: the person's own passkey, checked by the
+ * Home box itself over its own challenge. Once it lets the browser in, the connection opens and the pages show.
+ */
+function PasskeySignIn({
+  connection,
+  home,
+  w,
+}: {
+  connection: HomeConnection | null;
+  home: string;
+  w: HomeBoxAppWords;
+}) {
+  const { tag } = useWebI18n();
+  const signIn = useHomePasskeySignIn({
+    connection,
+    platform: PASSKEYS,
+    home,
+    rpIds: [pageHomePasskeyRpId()],
+    locale: tag,
+  });
+  return (
+    <div className={styles.noticePasskey} data-home-passkey-sign-in="">
+      <Button
+        variant="primary"
+        size="lg"
+        iconStart={<Icon name="key" size={15} />}
+        disabled={signIn.busy || !connection}
+        onClick={() => void signIn.run()}
+      >
+        {signIn.busy ? w.passkey.signingIn : w.passkey.signIn}
+      </Button>
+      <p className={styles.noticeDetail}>{fillWords(w.passkey.signInLine, { home })}</p>
+      {signIn.problem ? (
+        <p className={styles.noticeProblem} role="alert">
+          {signIn.problem}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 function Notice({
   tone,
   line,
   detail,
   onRetry,
   retryLabel,
+  action,
 }: {
   tone: 'ok' | 'wait' | 'warn' | 'bad';
   line: string;
   detail?: ReactNode;
   onRetry?: (() => void) | null;
   retryLabel?: string;
+  /** What the person can do about it, under the line. */
+  action?: ReactNode;
 }) {
   return (
     <div className={styles.notice} data-home-connection={tone}>
@@ -295,6 +349,7 @@ function Notice({
         </span>
         <p className={styles.noticeLine}>{line}</p>
         {detail ? <p className={styles.noticeDetail}>{detail}</p> : null}
+        {action}
         {onRetry && retryLabel ? (
           <button type="button" className={styles.noticeButton} onClick={onRetry}>
             {retryLabel}

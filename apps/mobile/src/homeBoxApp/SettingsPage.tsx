@@ -13,6 +13,7 @@ import { useI18n, useMobileT } from '../i18n';
 import { Card, LinkRow, Row } from '../managed/ui';
 import { homeBoxMe } from '../managed/useHomeBox';
 import { useAppNavigation } from '../navigation/hooks';
+import { PlaceSettingsCard } from '../screens/homeBox/HomeManageModals';
 import { ControlPart } from '../settings/HomeControlPart';
 import { SettingsPage } from '../settings/SettingsPages';
 import { Text } from '../theme/Text';
@@ -60,6 +61,7 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
         <HomeMigrateSettingsRows here={here} back={w.title} card />
       ) : null}
       <UpdatesPart here={here} />
+      <PlaceSettingsCard here={here} />
       <Card>
         <LinkRow
           icon={Users}

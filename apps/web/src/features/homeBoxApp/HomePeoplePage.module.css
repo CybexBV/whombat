@@ -195,8 +195,25 @@
 }
 
 .way + .way,
-.jobs + .way {
+.jobs + .way,
+.devices + .way {
   border-top: 1px solid var(--line);
+}
+
+/* The phones and browsers a passkey signed in: under it, indented to its name, the same rows a size quieter. */
+.devices {
+  margin: -4px 0 6px 44px;
+  list-style: none;
+}
+
+.devicesList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wayUnder {
+  padding: 6px 0;
 }
 
 .tile {

@@ -20,6 +20,7 @@ import {
   type HomeError,
   type Lang,
   type PasskeyAssertion,
+  type PasskeyEndpoint,
   type PeerIdString,
   readAppReady,
   readHomeLive,
@@ -54,15 +55,38 @@ export interface OpenHomeAppSessionOverPipeOptions {
   readonly lang?: Lang;
   readonly api?: HomeApiVersion;
   readonly device?: string;
-  /** Optional callback to produce a passkey assertion over `homePasskeyChallenge` for a new device. */
-  readonly makePasskey?: (ctx: {
-    readonly homeBoxPeerId: PeerIdString;
-    readonly nonce: string;
-  }) => Promise<PasskeyAssertion | undefined> | PasskeyAssertion | undefined;
+  /**
+   * Optional callback to produce a passkey touch for a new device: an assertion over `homePasskeyChallenge` (with this
+   * session's nonce, the Home box's key and the app's), or a touch made elsewhere (`HomePasskeyHello`: Whombat's sign-in
+   * challenge with its nonce and the proof of the key it names).
+   */
+  readonly makePasskey?: HomePasskeyMaker;
   readonly handshakeTimeoutMs?: number;
   readonly callTimeoutMs?: number;
   readonly crypto?: InitiatorOptions['crypto'];
 }
+
+/** What a session's hello carries for a passkey: the touch, and with a touch made at the account its nonce and key. */
+export interface HomePasskeyHello {
+  readonly passkey: PasskeyAssertion;
+  readonly passkeyNonce?: string;
+  readonly passkeyEndpoint?: PasskeyEndpoint;
+}
+
+/** What a passkey sign-in in the hello is made from: this session's Home box, the app's Home key and the nonce. */
+export interface HomePasskeyContext {
+  readonly homeBoxPeerId: PeerIdString;
+  readonly appPeerId: string;
+  readonly nonce: string;
+}
+
+export type HomePasskeyMaker = (
+  ctx: HomePasskeyContext,
+) =>
+  | Promise<PasskeyAssertion | HomePasskeyHello | undefined>
+  | PasskeyAssertion
+  | HomePasskeyHello
+  | undefined;
 
 export interface OpenHomeAppSessionOptions extends Omit<OpenHomeAppSessionOverPipeOptions, 'pipe'> {
   readonly reach: readonly HomeBoxReach[];
@@ -102,6 +126,7 @@ export async function openHomeAppSessionOverPipe(
   let sendChain: Promise<void> = Promise.resolve();
   let expectedLiveSeq = 0;
   let closed = false;
+  let passkeyContext: HomePasskeyContext | null = null;
 
   const setState = (next: HomeSessionState) => {
     currentState = next;
@@ -209,16 +234,22 @@ export async function openHomeAppSessionOverPipe(
         });
         await closeAll('closed');
       } else {
-        const passkey = await options.makePasskey?.({
+        passkeyContext = {
           homeBoxPeerId: options.box,
+          appPeerId: options.identity.peerId,
           nonce: check.nonce,
-        });
+        };
+        const made = await options.makePasskey?.(passkeyContext);
+        const hello: HomePasskeyHello | undefined =
+          made && 'passkey' in made ? made : made ? { passkey: made } : undefined;
         await sendFrame({
           t: 'app_hello',
           api: ownApi,
           lang: options.lang ?? 'en',
           app: { kind: options.appKind, version: options.appVersion },
-          ...(passkey ? { passkey } : {}),
+          ...(hello ? { passkey: hello.passkey } : {}),
+          ...(hello?.passkeyNonce ? { passkeyNonce: hello.passkeyNonce } : {}),
+          ...(hello?.passkeyEndpoint ? { passkeyEndpoint: hello.passkeyEndpoint } : {}),
           ...(options.device ? { device: options.device } : {}),
         });
 
@@ -236,6 +267,7 @@ export async function openHomeAppSessionOverPipe(
             route: reply.route,
             // readAppReady passed, so this is the Home box's `app_ready`.
             api: ready.t === 'app_ready' ? ready.api : ownApi,
+            ...(ready.t === 'app_ready' && { home: { name: ready.homeBox.name } }),
           });
 
           const activeChannel = channel;
@@ -336,6 +368,7 @@ export async function openHomeAppSessionOverPipe(
         liveListeners.delete(listener);
       };
     },
+    passkeyContext: () => (currentState.state === 'open' ? passkeyContext : null),
     close: () => closeAll('closed'),
   };
 }

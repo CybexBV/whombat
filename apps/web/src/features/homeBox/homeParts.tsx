@@ -37,6 +37,7 @@ export type HomeView =
   | { kind: 'room'; room: string }
   | { kind: 'device'; device: string }
   | { kind: 'bringIn' }
+  | { kind: 'discover' }
   | { kind: 'compareSetup' }
   /** An automation's own page, and the switch-over from Home Assistant: a shared Home box at Home API 2.1 only. */
   | { kind: 'rule'; rule: string }

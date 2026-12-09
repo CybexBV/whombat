@@ -18,14 +18,16 @@ import {
   homeTabsView,
 } from '@whombat/client/home-box';
 import { useHomeOverview } from '@whombat/client/home-box/react';
-import { type HomeOverview, homeBoxAppWords } from '@whombat/client/home-box-app';
+import { type HomeOverview, homeBoxAppWords, homeDiscoverySpoken } from '@whombat/client/home-box-app';
 import { QUERY_ROOT } from '@whombat/client/query';
 import { useEffect, useRef, useState } from 'react';
 import { type LayoutChangeEvent, ScrollView, View } from 'react-native';
 import { homeTabOf } from '../../data/homeSection';
 import { HomeConnectionLine } from '../../homeBoxApp/ConnectionLine';
+import { useHomeDevice } from '../../homeBoxApp/device';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
 import { HomeMigrateCard, HomeMigrateShadowLine } from '../../homeBoxApp/migrateParts';
+import { HomePasskeySignInPart } from '../../homeBoxApp/PasskeyPart';
 import { useI18n, useMobileT } from '../../i18n';
 import { useHomeHere, useHomeLive, useHomeMaySetUp } from '../../managed/useHomeBox';
 import type { RootStackParamList } from '../../navigation/routes';
@@ -43,6 +45,8 @@ import { CompareTab } from './CompareTab';
 import { HomePauseCard, useHomeControls } from './controls';
 import { DevicesTab } from './DevicesTab';
 import { EnergyTab } from './EnergyTab';
+import { HomeDiscoverySheet } from './HomeDiscoverySheet';
+import { RoomsManageCard } from './HomeManageModals';
 import {
   HOME_SIDE,
   HomeNotPaired,
@@ -69,6 +73,7 @@ export function HomeScreen({ navigation, route }: Props) {
   const o = useHomeOptions();
   const owner = useHomeMaySetUp();
   const inBox = useHomeBoxScope();
+  const homeDevice = useHomeDevice();
   // Pages opened from a Home box's own pages stay that Home box's.
   const boxParam = inBox ? { homeBox: inBox.box } : {};
   const here = useHomeHere();
@@ -89,6 +94,12 @@ export function HomeScreen({ navigation, route }: Props) {
   const move = inBox ? (overview.data as HomeOverview | undefined) : undefined;
   const listening = tab === 'rooms' && move?.migration?.state === 'shadow' && move.pause?.reason === 'shadow';
   const [refreshing, setRefreshing] = useState(false);
+  const [discoverOpen, setDiscoverOpen] = useState(false);
+  const canDiscover =
+    inBox?.powers.setUp && inBox.state.phase === 'open' && homeDiscoverySpoken(inBox.state.api);
+  const overviewFloors = (overview.data?.floors ?? []).map((f) => ({ id: f.id, name: f.name }));
+  const isHomeEmpty =
+    Boolean(overview.data?.floors.every((f) => f.rooms.length === 0)) && overview.data?.noRoom.devices === 0;
 
   const goBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Tabs'));
   // A room or a device opened from here says where it goes back to: the tab it was opened from.
@@ -147,16 +158,20 @@ export function HomeScreen({ navigation, route }: Props) {
         </View>
         {inBox && !notYours ? <HomeConnectionLine here={inBox} /> : null}
         {inBox && notYours ? (
-          <PlaceState
-            kind="empty"
-            icon={House}
-            title={inBox.view.line}
-            line={inBox.view.detail}
-            action={{
-              label: homeBoxAppWords(rawLocale).session.notYoursAdd,
-              onPress: () => navigation.push('HomeBoxAdd', undefined),
-            }}
-          />
+          <View style={{ gap: 16 }}>
+            <PlaceState
+              kind="empty"
+              icon={House}
+              title={inBox.view.line}
+              line={inBox.view.detail}
+              action={{
+                label: homeBoxAppWords(rawLocale).session.notYoursAdd,
+                onPress: () => navigation.push('HomeBoxAdd', undefined),
+              }}
+            />
+            {/* The person's passkey lets this phone in, at home without the internet too. */}
+            <HomePasskeySignInPart here={inBox} device={homeDevice} />
+          </View>
         ) : box ? (
           <>
             <HomeTabsRow
@@ -185,6 +200,16 @@ export function HomeScreen({ navigation, route }: Props) {
                       ? () => navigation.push('HomeBringIn', { back: w.section.backToRooms, ...boxParam })
                       : undefined
                   }
+                  manage={
+                    canDiscover && inBox ? (
+                      <RoomsManageCard
+                        here={inBox}
+                        floors={overviewFloors}
+                        empty={isHomeEmpty}
+                        onDiscover={() => setDiscoverOpen(true)}
+                      />
+                    ) : null
+                  }
                   switching={ctx.switching}
                   rules={stillInHa}
                   scenes={
@@ -207,7 +232,13 @@ export function HomeScreen({ navigation, route }: Props) {
             ) : tab === 'automations' && rules && inBox ? (
               <AutomationsTab rules={rules} o={o} navigation={navigation} homeBox={inBox.box} />
             ) : tab === 'devices' ? (
-              <DevicesTab api={here.api} valuesInAll={overview.data?.values ?? null} open={open} o={o} />
+              <DevicesTab
+                api={here.api}
+                valuesInAll={overview.data?.values ?? null}
+                open={open}
+                onDiscover={canDiscover ? () => setDiscoverOpen(true) : undefined}
+                o={o}
+              />
             ) : tab === 'energy' ? (
               <EnergyTab api={here.api} open={open} ctx={ctx} controls={controls} o={o} />
             ) : (
@@ -227,6 +258,19 @@ export function HomeScreen({ navigation, route }: Props) {
           <HomeNotPaired />
         )}
       </ScrollView>
+      {canDiscover && inBox ? (
+        <HomeDiscoverySheet
+          visible={discoverOpen}
+          onClose={() => setDiscoverOpen(false)}
+          here={inBox}
+          o={o}
+          onBringIn={
+            owner
+              ? () => navigation.push('HomeBringIn', { back: w.section.backToRooms, ...boxParam })
+              : undefined
+          }
+        />
+      ) : null}
     </Screen>
   );
 }

@@ -228,8 +228,13 @@ function People({ here }: { here: HomeBoxHere }) {
                 key={way.way}
                 way={way}
                 w={words}
-                onRemove={() =>
-                  setRemovingWay({ way, person: null, name: you.name, last: you.ways.length === 1 })
+                onRemove={(gone) =>
+                  setRemovingWay({
+                    way: gone,
+                    person: null,
+                    name: you.name,
+                    last: gone === way && you.ways.length === 1,
+                  })
                 }
                 onJobs={powers.decide ? (job, on) => setJobs(way, job, on) : null}
               />
@@ -250,8 +255,8 @@ function People({ here }: { here: HomeBoxHere }) {
               busy={theirs.role.isPending}
               onRole={(next) => theirs.role.mutate({ person: p.person, role: next }, { onError: failed })}
               onRemove={() => setRemovingPerson(p)}
-              onRemoveWay={(way) =>
-                setRemovingWay({ way, person: p, name: p.name, last: (p.ways ?? []).length === 1 })
+              onRemoveWay={(way, top) =>
+                setRemovingWay({ way, person: p, name: p.name, last: top && (p.ways ?? []).length === 1 })
               }
               onJobs={(way, job, on) => setJobs(way, job, on)}
             />
@@ -434,26 +439,36 @@ function WayTile({ kind }: { kind: WayInKind }) {
 
 /**
  * A way in: its kind, its name where the person may see it, its dates, what a Whombat does, and Remove. The owner
- * unfolds a Whombat's jobs under it, each a switch that saves at once.
+ * unfolds a Whombat's jobs under it, each a switch that saves at once. A passkey lists the phones and browsers it
+ * signed in under it, each with its own Remove.
  */
 function WayRow({
   way,
   w,
   onRemove,
   onJobs,
+  under = false,
 }: {
   way: WayRowView;
   w: Words;
-  onRemove: () => void;
+  /** Removes this way, or one of the devices under it. */
+  onRemove: (way: WayRowView) => void;
   /** Switches its jobs (the owner's); null shows them only as a line. */
   onJobs: ((job: LinkJob, on: boolean) => void) | null;
+  /** A phone or browser listed under its passkey. */
+  under?: boolean;
 }) {
   const ids = useId();
   const [open, setOpen] = useState(false);
   const jobs = onJobs ? way.jobs : null;
   return (
     <>
-      <li className={s.way} data-home-way={way.way} data-home-way-kind={way.kind}>
+      <li
+        className={cx(s.way, under && s.wayUnder)}
+        data-home-way={way.way}
+        data-home-way-kind={way.kind}
+        data-home-way-under={under ? '' : undefined}
+      >
         <WayTile kind={way.kind} />
         <span className={s.rowMain}>
           <span className={s.rowTitle} id={`${ids}-name`}>
@@ -464,7 +479,7 @@ function WayRow({
               </span>
             ) : null}
           </span>
-          <span className={s.rowMeta}>{way.meta}</span>
+          <span className={s.rowMeta}>{way.devicesLine ? `${way.meta} · ${way.devicesLine}` : way.meta}</span>
           {way.jobsLine ? <span className={s.rowDoes}>{way.jobsLine}</span> : null}
         </span>
         <span className={s.rowButtons}>
@@ -483,7 +498,12 @@ function WayRow({
             </Button>
           ) : null}
           {way.removable ? (
-            <Button size="sm" aria-describedby={`${ids}-name`} onClick={onRemove} data-home-way-remove="">
+            <Button
+              size="sm"
+              aria-describedby={`${ids}-name`}
+              onClick={() => onRemove(way)}
+              data-home-way-remove=""
+            >
               {w.people.remove}
             </Button>
           ) : null}
@@ -513,6 +533,15 @@ function WayRow({
           </fieldset>
         </li>
       ) : null}
+      {way.devices.length > 0 ? (
+        <li className={s.devices} data-home-way-devices={way.way}>
+          <ul className={s.devicesList} aria-label={`${w.passkey.devices}, ${way.title}`}>
+            {way.devices.map((device) => (
+              <WayRow key={device.way} way={device} w={w} onRemove={onRemove} onJobs={null} under />
+            ))}
+          </ul>
+        </li>
+      ) : null}
     </>
   );
 }
@@ -532,7 +561,8 @@ function PersonRow({
   busy: boolean;
   onRole: (role: 'admin' | 'member') => void;
   onRemove: () => void;
-  onRemoveWay: (way: WayRowView) => void;
+  /** `top`: one of the person's own ways, not a phone or browser listed under their passkey. */
+  onRemoveWay: (way: WayRowView, top: boolean) => void;
   onJobs: (way: WayRowView, job: LinkJob, on: boolean) => void;
 }) {
   const nameId = useId();
@@ -584,7 +614,7 @@ function PersonRow({
               key={way.way}
               way={way}
               w={w}
-              onRemove={() => onRemoveWay(way)}
+              onRemove={(gone) => onRemoveWay(gone, gone === way)}
               onJobs={(job, on) => onJobs(way, job, on)}
             />
           ))}

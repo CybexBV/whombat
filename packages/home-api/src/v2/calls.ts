@@ -58,6 +58,7 @@ import {
 } from '../common.js';
 import { ControlInput, ControlOutput, PauseSetInput, PauseState } from '../control.js';
 import { HomeAssistantAccess } from '../link.js';
+import { DeviceRow } from '../model.js';
 import { BoxHandle, Fingerprint, PeerIdString } from '../pairing.js';
 import {
   HomeBackups,
@@ -73,6 +74,30 @@ import {
 import { HomeApiVersion } from '../version.js';
 import { HomeWidgetRef, HomeWidgetView } from '../widgets.js';
 import { HOME_PASSKEY_RP_IDS, PasskeyRegistration } from './app-session.js';
+import {
+  DeviceDeleteInput,
+  DeviceUpdateInput,
+  DiscoveryAddInput,
+  DiscoveryAddManualInput,
+  DiscoveryAddManualOutput,
+  DiscoveryAddOutput,
+  DiscoveryIgnoreInput,
+  DiscoveryIgnoreOutput,
+  DiscoveryInput,
+  DiscoveryList,
+  DiscoveryScanInput,
+  FloorCreateInput,
+  FloorDeleteInput,
+  FloorRenameInput,
+  FloorSummary,
+  HOME_DISCOVERY_MINOR,
+  HomePlace,
+  PlaceSetInput,
+  RoomCreateInput,
+  RoomDeleteInput,
+  RoomSummary,
+  RoomUpdateInput,
+} from './discovery.js';
 import { JoinApproval } from './join.js';
 import {
   DevicePlaced,
@@ -90,6 +115,16 @@ import {
   MigrationSetInput,
   migrationSetNeed,
 } from './migration.js';
+import {
+  HOME_PASSKEY_MINOR,
+  PersonalPasskeyBeginInput,
+  PersonalPasskeyBeginOutput,
+  PersonalPasskeyLinkInput,
+  PersonalPasskeyRecordInput,
+  PersonalPasskeyRecordOutput,
+  PersonalPasskeyRegisterInput,
+  PersonalPasskeyWay,
+} from './passkeys.js';
 import {
   GivenRole,
   HOME_INVITES_MAX,
@@ -355,6 +390,7 @@ const home = <I extends z.ZodType, O extends z.ZodType>(input: I, output: O) => 
 const admin = { need: 'admin' as const };
 const RULES = HOME_RULES_MINOR;
 const MIGRATION = HOME_MIGRATION_MINOR;
+const DISCOVERY = HOME_DISCOVERY_MINOR;
 const owner = { need: 'owner' as const };
 
 /** The minor of major 2 that lets the owner choose the update channel (`updates.channel.set`). */
@@ -455,6 +491,25 @@ export const HOME_CALLS = {
       z.object({ way: OwnWayIn }),
     ),
     changes: 'people',
+  },
+  /* Your passkey of Whombat's (2.5, `passkeys.ts`): anyone, for themselves. */
+  'personalPasskey.begin': {
+    ...read(PersonalPasskeyBeginInput, PersonalPasskeyBeginOutput),
+    since: HOME_PASSKEY_MINOR,
+  },
+  'personalPasskey.record': {
+    ...read(PersonalPasskeyRecordInput, PersonalPasskeyRecordOutput),
+    since: HOME_PASSKEY_MINOR,
+  },
+  'personalPasskey.link': {
+    ...read(PersonalPasskeyLinkInput, PersonalPasskeyWay),
+    changes: 'people',
+    since: HOME_PASSKEY_MINOR,
+  },
+  'personalPasskey.register': {
+    ...read(PersonalPasskeyRegisterInput, PersonalPasskeyWay),
+    changes: 'people',
+    since: HOME_PASSKEY_MINOR,
   },
   /** Leave the Home box: every way in goes. The owner can't (`only_owner`). */
   'me.leave': { ...read(Nothing, z.object({ left: z.literal(true) })), changes: 'people' },
@@ -592,6 +647,82 @@ export const HOME_CALLS = {
     ...admin,
     changes: 'home_records',
     since: MIGRATION,
+  },
+
+  /*
+   * From 2.5, passive-first network discovery and direct home management (`discovery.ts`): the home's own name,
+   * time zone and coordinates (`place`, `place.set`), floor/room/device management, and spotting/adding devices on the
+   * home network without needing Home Assistant.
+   */
+  place: { ...home(Nothing, HomePlace), since: DISCOVERY },
+  'place.set': { ...read(PlaceSetInput, HomePlace), ...admin, changes: 'home_records', since: DISCOVERY },
+  'floors.create': {
+    ...read(FloorCreateInput, FloorSummary),
+    ...admin,
+    changes: 'home_records',
+    since: DISCOVERY,
+  },
+  'floors.rename': {
+    ...read(FloorRenameInput, FloorSummary),
+    ...admin,
+    changes: 'home_records',
+    since: DISCOVERY,
+  },
+  'floors.delete': {
+    ...read(FloorDeleteInput, z.object({ deleted: z.literal(true) })),
+    ...admin,
+    changes: 'home_records',
+    since: DISCOVERY,
+  },
+  'rooms.create': {
+    ...read(RoomCreateInput, RoomSummary),
+    ...admin,
+    changes: 'home_records',
+    since: DISCOVERY,
+  },
+  'rooms.update': {
+    ...read(RoomUpdateInput, RoomSummary),
+    ...admin,
+    changes: 'home_records',
+    since: DISCOVERY,
+  },
+  'rooms.delete': {
+    ...read(RoomDeleteInput, z.object({ deleted: z.literal(true) })),
+    ...admin,
+    changes: 'home_records',
+    since: DISCOVERY,
+  },
+  'devices.update': {
+    ...read(DeviceUpdateInput, z.object({ device: DeviceRow })),
+    ...admin,
+    changes: 'home_records',
+    since: DISCOVERY,
+  },
+  'devices.delete': {
+    ...read(DeviceDeleteInput, z.object({ deleted: z.literal(true) })),
+    ...admin,
+    changes: 'home_records',
+    since: DISCOVERY,
+  },
+  discovery: { ...read(DiscoveryInput, DiscoveryList), ...admin, since: DISCOVERY },
+  'discovery.scan': { ...read(DiscoveryScanInput, DiscoveryList), ...admin, since: DISCOVERY },
+  'discovery.add': {
+    ...read(DiscoveryAddInput, DiscoveryAddOutput),
+    ...admin,
+    changes: 'home_records',
+    since: DISCOVERY,
+  },
+  'discovery.addManual': {
+    ...read(DiscoveryAddManualInput, DiscoveryAddManualOutput),
+    ...admin,
+    changes: 'home_records',
+    since: DISCOVERY,
+  },
+  'discovery.ignore': {
+    ...read(DiscoveryIgnoreInput, DiscoveryIgnoreOutput),
+    ...admin,
+    changes: 'home_records',
+    since: DISCOVERY,
   },
 } as const satisfies Record<string, HomeCallSpec>;
 

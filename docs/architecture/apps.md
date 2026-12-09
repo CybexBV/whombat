@@ -284,7 +284,13 @@ Whombat on a page that holds one, `webHub.ts`). A Home box's pages are at `/home
 (`features/homeBoxApp/routes.tsx`, `HomeBoxShell.tsx`: the name menu, Home, People, Settings, and at the foot the
 person as that Home box knows them, their name and role there, which opens People). The frame holds the Home box's
 query cache, so the foot and People's red count of joins waiting (the owner's only) read the same answers as the page.
-The Home screens of
+Your passkey opens Home boxes like Whombats (HOM-139…143, `homeBoxApp/passkey.ts`,
+`passkeyReact.ts`): one touch links or signs in Whombats and Home boxes together. The touch names the app's Whombat key
+whenever a Whombat is in the set, and each Home session gets that key's proof (`homePasskeyEndpointMessage`); a set of
+Home boxes alone uses the Home key. A sign-in tells Home boxes from Whombats by control's `homeBoxes`, then the device's
+own Home list, then a Whombat enrol that fails where an address is known; a Home box that lets the device in joins its
+own Home list. Offline, the not-yours notice and Add a box nearby sign in with `homePasskeyChallenge`, only for a
+Home box whose PeerId the device already knows. People lists a passkey's devices under it (`via`). The Home screens of
 `features/homeBox/` read it through `useHomeApi()` (`features/homeBoxApp/context.tsx`), which gives them the session's
 calls in 1.2's shapes (`homeBoxApp/api.ts`), its own query cache and its messages (`homeBoxApp/live.ts`). Its status
 says `switching` (`homeBoxApp/status.ts`), so its Home pages carry the controls; the pause card's Settings opens the Home

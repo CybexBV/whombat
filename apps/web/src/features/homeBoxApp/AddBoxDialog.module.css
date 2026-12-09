@@ -222,3 +222,19 @@
     min-height: 44px;
   }
 }
+
+/* “Use your passkey here” after joining: a short section under the tick, before its own Link. */
+.passkey {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.passkeyTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  color: var(--ink);
+  font: 600 15px var(--font-sans);
+}

@@ -71,6 +71,31 @@ describe('what the Home box reads', () => {
     expect(settings).toEqual(SOURCES.settings);
   });
 
+  it('preserves Home API 2.5 vebusUnit, Shelly hardware id, auth, and Gen 4 across draft round-trips', () => {
+    const with25 = {
+      ...SOURCES.settings,
+      victron: { ...SOURCES.settings.victron, vebusUnit: 229 },
+      shelly: {
+        on: true,
+        devices: [
+          {
+            id: 'a8032abe1234',
+            address: '192.168.20.41',
+            generation: 4 as const,
+            sleeps: false,
+            auth: true,
+            name: 'Boiler',
+          },
+        ],
+      },
+    };
+    const draft = homeSourcesDraft(with25);
+    const { settings, problems } = homeSourcesCheck(draft, EN);
+    expect(problems).toEqual({});
+    expect(settings?.victron.vebusUnit).toBe(229);
+    expect(settings?.shelly.devices[0]).toEqual(with25.shelly.devices[0]);
+  });
+
   it('refuses an address on the internet and a pace faster than the device’s floor', () => {
     const draft = homeSourcesDraft(SOURCES.settings);
     draft.victron.address = '203.0.113.7';

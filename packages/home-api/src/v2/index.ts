@@ -53,12 +53,14 @@ export {
   ShadowCheckName,
   ShadowDay,
   ShadowWeek,
+  ShellyHardwareId,
   SourceSettings,
   SourceState,
 } from '../setup.js';
 export * from '../widgets.js';
 export * from './app-session.js';
 export * from './calls.js';
+export * from './discovery.js';
 export * from './envelope.js';
 export * from './errors.js';
 export * from './for-minor.js';
@@ -67,6 +69,7 @@ export * from './link.js';
 export * from './link-file.js';
 export * from './live.js';
 export * from './migration.js';
+export * from './passkeys.js';
 export * from './people.js';
 export * from './rules.js';
 export * from './tunnel.js';

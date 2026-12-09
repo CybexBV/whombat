@@ -8,9 +8,14 @@
 // The contract's names the apps use with these, so an app needs no dependency of its own on the contract.
 export {
   type BoxHandle,
+  type BrandSlug,
+  type DiscoveredDevice,
+  type DiscoveryList,
+  type DiscoveryNeed,
   type HomeError,
   type HomeInvite,
   type HomeOverview,
+  type HomePlace,
   type HomeRole,
   homeInviteLink,
   type InviteRow,
@@ -18,6 +23,7 @@ export {
   LINK_JOBS,
   type LinkedBox,
   type LinkJob,
+  type ManualProbeProblem,
   type Migration,
   type MigrationStep,
   type OwnWayIn,
@@ -25,18 +31,21 @@ export {
   type PeerIdString,
   type PersonRow,
   readHomeInviteLink,
+  type ShellyGeneration,
   type WayInKind,
   type You,
 } from '@whombat/home-api/v2';
 export type { HomeBoxEntry, OwnHomeBox } from '../homeBox/v2/boxes';
 export * from './api';
 export * from './connection';
+export * from './discovery';
 export * from './join';
 export * from './live';
 export * from './menu';
 export * from './migrate';
 export * from './own';
 export * from './ownLink';
+export * from './passkey';
 export * from './people';
 export * from './routes';
 export * from './rulesCache';

@@ -5,6 +5,7 @@
 export * from './app-session';
 export * from './boxes';
 export * from './join';
+export * from './passkey';
 export type * from './session';
 export * from './tunnel-pipe';
 export * from './whombat';

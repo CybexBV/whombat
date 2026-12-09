@@ -17,8 +17,8 @@ import {
   PinConflictError,
   passkeyErrorOf,
   personalPasskeyNoneHere,
+  personalPasskeyOpenedWords,
   personalPasskeyProblem,
-  personalPasskeyWords,
   type SyncStorage,
   signInWithPersonalPasskey,
 } from '@whombat/client/managed';
@@ -89,15 +89,21 @@ export function signedInRecord(
 
 /**
  * Keeps every Whombat the sign-in opened in `registry` (the phone's joined Whombats) and answers which ones, and the one
- * to open now: the one used last when it is among them, else the list's first.
+ * to open now: the one used last when it is among them, else the list's first. A Home box it opened is no Whombat: the
+ * shared flow keeps it in the phone's own Home list, and it is answered apart (`homes`), to open when no Whombat did.
  */
 export function keepSignedIn(
   registry: ApplianceRegistry,
   result: Pick<PersonalSignIn, 'outcomes'>,
-): { opened: string[]; open: string | null } {
+): { opened: string[]; open: string | null; homes: string[] } {
   const opened: string[] = [];
+  const homes: string[] = [];
   for (const outcome of result.outcomes) {
     if (outcome.kind !== 'open') continue;
+    if (outcome.homeBox) {
+      homes.push(outcome.appliance);
+      continue;
+    }
     try {
       registry.put(signedInRecord(outcome, registry.get(outcome.appliance)));
       opened.push(outcome.appliance);
@@ -107,7 +113,7 @@ export function keepSignedIn(
     }
   }
   const last = registry.lastUsed();
-  return { opened, open: last && opened.includes(last) ? last : (opened[0] ?? null) };
+  return { opened, open: last && opened.includes(last) ? last : (opened[0] ?? null), homes };
 }
 
 export interface RefreshAddressResult {
@@ -150,7 +156,7 @@ export async function refreshPersonalAddresses(input: {
   }
   input.onList?.(result.list);
   for (const outcome of result.outcomes) {
-    if (outcome.kind !== 'open') continue;
+    if (outcome.kind !== 'open' || outcome.homeBox) continue;
     const known =
       input.registry.get(outcome.appliance) ??
       input.registry.list().find((k) => k.enrolled && k.peerId === outcome.appliance);
@@ -218,18 +224,20 @@ export interface PersonalOutcomeRow {
 }
 
 /**
- * One row per Whombat of the list, in its order: its name (the one this phone keeps, else its own address, else “A
- * Whombat”) and what happened there in a few words.
+ * One row per box of the list, in its order: its name (a Home box's as it said it, else the one this phone keeps, else
+ * its own address, else “A Whombat”) and what happened there in a few words.
  */
 export function personalOutcomeRows(
-  outcomes: readonly Pick<PersonalSignInOutcome, 'appliance' | 'host' | 'kind'>[],
+  outcomes: readonly (Pick<PersonalSignInOutcome, 'appliance' | 'host' | 'kind'> & {
+    homeName?: string | null;
+  })[],
   nameOf: (appliance: string) => string | null | undefined,
   locale?: string | null,
 ): PersonalOutcomeRow[] {
   const w = yourPasskeyText(locale);
   return outcomes.map((o) => ({
     appliance: o.appliance,
-    name: nameOf(o.appliance) || o.host || w.unnamed,
+    name: o.homeName || nameOf(o.appliance) || o.host || w.unnamed,
     state: o.kind,
     text: w.state[o.kind],
   }));
@@ -237,13 +245,13 @@ export function personalOutcomeRows(
 
 /** The result screen's title and line: how many opened, and what to do about the rest. */
 export function personalSignInSummary(
-  outcomes: readonly Pick<PersonalSignInOutcome, 'kind'>[],
+  outcomes: readonly Pick<PersonalSignInOutcome, 'kind' | 'homeBox'>[],
   locale?: string | null,
 ): { title: string; text: string | null; opened: number } {
   const w = yourPasskeyText(locale);
   const opened = outcomes.filter((o) => o.kind === 'open').length;
   if (opened === 0) return { title: w.noneTitle, text: w.noneText, opened };
-  return { title: w.doneTitle, text: personalPasskeyWords(locale).done.opened(opened), opened };
+  return { title: w.doneTitle, text: personalPasskeyOpenedWords(outcomes, locale), opened };
 }
 
 /** Whether the result screen is worth showing: something didn't open. All open goes straight in. */

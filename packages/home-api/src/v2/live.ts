@@ -31,7 +31,7 @@ function fromV1<K extends 'values' | 'compare' | 'box' | 'control'>(kind: K) {
   return option as Extract<Live1Option, { shape: { kind: z.ZodLiteral<K> } }>;
 }
 
-/** What a `changed` message may name; `rules` and `scenes` from 2.1, `migration` from 2.4. */
+/** What a `changed` message may name; `rules` and `scenes` from 2.1, `migration` from 2.4, `discovery` from 2.5. */
 export const CHANGED_WHAT = [
   'rooms',
   'devices',
@@ -43,6 +43,7 @@ export const CHANGED_WHAT = [
   'rules',
   'scenes',
   'migration',
+  'discovery',
 ] as const;
 const ChangedWhat = z.enum(CHANGED_WHAT);
 

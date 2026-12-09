@@ -38,6 +38,7 @@ import {
   useHomeSources,
   useHomeSourcesSave,
 } from '@whombat/client/home-box/react';
+import { homeDiscoverySpoken, homeDiscoveryWords, type ShellyGeneration } from '@whombat/client/home-box-app';
 import { Archive, Plus, X } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useId, useState } from 'react';
 import { Button } from '../../components/Button';
@@ -49,8 +50,9 @@ import { useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
 import { useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
-import { useHomeApi, useHomeBase } from '../homeBoxApp/context';
+import { useHomeApi, useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
 import styles from './HomeBox.module.css';
+import { HomeBrandMark } from './HomeBrandMark';
 
 const fill = (text: string, vars: Record<string, string>) =>
   text.replace(/\{(\w+)\}/g, (all, key: string) => vars[key] ?? all);
@@ -67,10 +69,13 @@ function useOptions(): HomeViewOptions {
  */
 export function SourcesRow({ reads, readsNote }: { reads: string; readsNote: string }) {
   const homeBox = useHomeApi();
+  const here = useHomeBoxHere();
   const base = useHomeBase();
   const o = useOptions();
   const b = useLocaleWords(homeBoxWords).box;
   const t = useLocaleWords(homeSetupWords).sources;
+  const dw = homeDiscoveryWords(o.locale);
+  const canDiscover = here?.state.phase === 'open' && homeDiscoverySpoken(here.state.api);
   const sources = useHomeSources(homeBox);
   const [editing, setEditing] = useState(false);
   const view = sources.data ? homeSourcesView(sources.data, o) : null;
@@ -83,7 +88,9 @@ export function SourcesRow({ reads, readsNote }: { reads: string; readsNote: str
           <ul className={styles.sources} data-home-box-sources="">
             {view.rows.map((r) => (
               <li key={r.maker} className={cx(styles.source, !r.on && styles.sourceOff)}>
-                <span className={styles.sourceName}>{r.name}</span>
+                <span className={styles.sourceName}>
+                  <HomeBrandMark brand={r.brand} maker={r.maker} size={15} /> {r.name}
+                </span>
                 <span className={styles.sourceWhere}>
                   {r.address ? <span className={styles.mono}>{r.address}</span> : null}
                   {r.address && (r.pace || r.devices) ? ' · ' : null}
@@ -106,6 +113,15 @@ export function SourcesRow({ reads, readsNote }: { reads: string; readsNote: str
         <small className={styles.rowSmall}>{readsNote}</small>
       </dd>
       <div className={styles.rowActions}>
+        {canDiscover ? (
+          <Link
+            to={`${base}/discover` as never}
+            className={styles.rowAction}
+            data-home-box-sources-discover=""
+          >
+            {dw.addDevices}
+          </Link>
+        ) : null}
         {view ? (
           <button
             type="button"
@@ -330,9 +346,11 @@ function SourcesDialog({
                         id={`${id}-${d.key}-gen`}
                         className={styles.input}
                         value={d.generation}
-                        onChange={(e) => setShelly(i, { generation: Number(e.target.value) as 1 | 2 | 3 })}
+                        onChange={(e) =>
+                          setShelly(i, { generation: Number(e.target.value) as ShellyGeneration })
+                        }
                       >
-                        {([1, 2, 3] as const).map((g) => (
+                        {([1, 2, 3, 4] as const).map((g) => (
                           <option key={g} value={g}>
                             {fill(t.shellyGenerationValue, { generation: String(g) })}
                           </option>

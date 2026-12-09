@@ -118,6 +118,14 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     }),
   });
 
+  const discover = createRoute({
+    getParentRoute: () => shell,
+    path: 'discover',
+    component: withScreens([HomeSectionScreen], function HomeBoxDiscoverRoute() {
+      return <HomeBoxPage view={{ kind: 'discover' }} />;
+    }),
+  });
+
   const compareSetup = createRoute({
     getParentRoute: () => shell,
     path: 'compare/setup',
@@ -184,6 +192,7 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     settings,
     migrate,
     bringIn,
+    discover,
     compareSetup,
     tab,
     room,

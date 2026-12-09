@@ -3,7 +3,11 @@
  * person's Whombats in its pool, and a page that holds one Whombat (the box's own page, a single Whombat) over that
  * one. Both keep this browser's own key and list the same way.
  */
+import { homeV2Lang } from '@whombat/client/home-box/v2';
+import { homePersonalSignIn, homeRouteOpener } from '@whombat/client/home-box-app';
+import type { PersonalHomeSignIn } from '@whombat/client/managed';
 import type { ApplianceSession } from '@whombat/client/session';
+import type { Identity } from '@whombat/secure-channel';
 import { currentLocale } from '../../i18n/provider';
 import { browserLabel } from '../../managed/keys';
 import { createHomeBoxHub, type HomeBoxHub, type HomeBoxHubOptions } from './hub';
@@ -21,6 +25,27 @@ export function webHubBasics(): Pick<
     deviceName: () => browserLabel(),
     lang: currentLocale,
   };
+}
+
+/**
+ * The Home boxes of a passkey sign-in at the account (docs/decisions/home.md, “Your passkey on a Home box”): this
+ * browser's own Home list and key, and each Home box reached straight at its own address (a browser never reaches the
+ * home network). One that lets the browser in joins its own list, which the name's menu reads.
+ */
+export function webHomePersonalSignIn(
+  endpointKey: Pick<Identity, 'peerId' | 'privateKey'>,
+): PersonalHomeSignIn {
+  const basics = webHubBasics();
+  return homePersonalSignIn({
+    own: basics.own ?? webOwnHomeBoxes(),
+    identity: basics.identity,
+    endpointKey,
+    openRoute: homeRouteOpener({ whombat: () => null, lang: currentLocale }),
+    appKind: 'browser',
+    appVersion: basics.appVersion,
+    lang: () => homeV2Lang(currentLocale()),
+    device: () => browserLabel(),
+  });
 }
 
 /**

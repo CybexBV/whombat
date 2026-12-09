@@ -36,6 +36,8 @@ export type JoinId = z.infer<typeof JoinId>;
 
 export const HOME_PEOPLE_MAX = 32;
 export const HOME_WAYS_MAX = 16;
+/** At most this many phones and browsers one person's passkeys let in (2.5), besides their `HOME_WAYS_MAX` ways in. */
+export const HOME_PASSKEY_DEVICES_MAX = 32;
 export const HOME_INVITES_MAX = 16;
 /** Joins waiting for the owner's yes at once; a new one past it is `full`. */
 export const HOME_JOINS_WAITING_MAX = 4;
@@ -100,6 +102,8 @@ export const OwnWayIn = z.discriminatedUnion('kind', [
     jobs: LinkJobs,
     /** The way this session came in. */
     thisOne: z.boolean(),
+    /** From 2.5: the passkey that let this phone or browser in; it doesn't count towards `HOME_WAYS_MAX`. */
+    via: WayInId.optional(),
   }),
   z.object({
     way: WayInId,
@@ -109,6 +113,8 @@ export const OwnWayIn = z.discriminatedUnion('kind', [
     lastSeen: Timestamp.nullable(),
     jobs: z.array(LinkJob).max(0),
     thisOne: z.boolean(),
+    /** From 2.5: your passkey of Whombat's (its RP ID); absent for a passkey made for this Home box alone. */
+    rpId: z.enum(['app.whombat.com', 'whombat.app']).optional(),
   }),
 ]);
 export type OwnWayIn = z.infer<typeof OwnWayIn>;
@@ -120,6 +126,8 @@ export const OtherWayIn = z.object({
   since: Timestamp,
   lastSeen: Timestamp.nullable(),
   jobs: LinkJobs,
+  /** From 2.5: the passkey that let this phone or browser in. */
+  via: WayInId.optional(),
 });
 export type OtherWayIn = z.infer<typeof OtherWayIn>;
 
@@ -129,7 +137,11 @@ export const You = z.object({
   name: Name,
   role: HomeRole,
   since: Timestamp,
-  ways: z.array(OwnWayIn).min(1).max(HOME_WAYS_MAX),
+  /** From 2.5 also the phones and browsers a passkey let in, beyond `HOME_WAYS_MAX` (an older app hears at most that). */
+  ways: z
+    .array(OwnWayIn)
+    .min(1)
+    .max(HOME_WAYS_MAX + HOME_PASSKEY_DEVICES_MAX),
 });
 export type You = z.infer<typeof You>;
 
@@ -139,7 +151,10 @@ export const PersonRow = z.object({
   name: Name,
   role: HomeRole,
   since: Timestamp,
-  ways: z.array(OtherWayIn).max(HOME_WAYS_MAX).nullable(),
+  ways: z
+    .array(OtherWayIn)
+    .max(HOME_WAYS_MAX + HOME_PASSKEY_DEVICES_MAX)
+    .nullable(),
 });
 export type PersonRow = z.infer<typeof PersonRow>;
 

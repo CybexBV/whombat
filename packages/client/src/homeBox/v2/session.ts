@@ -47,6 +47,8 @@ export type HomeSessionState =
       route: HomeRoute;
       /** The Home API the Home box speaks, as it said when the session opened: what its screens may ask of it. */
       api: HomeApiVersion;
+      /** The home's name, as the Home box said it when the session opened. */
+      home?: { name: string };
     }
   /** The Home box said no (`app_refused`); a passkey may let a new device in (`unknown_key`). */
   | { state: 'refused'; refusal: AppRefused }
@@ -72,5 +74,10 @@ export interface HomeAppSession {
    * (a new route or a reconnect, whose `seq` starts at 0). A kind the app doesn't know still counts and is skipped.
    */
   onLive(listener: (live: HomeLiveEvent) => void): () => void;
+  /**
+   * While open: the Home box's key, the app's Home key and this session's nonce, from which a passkey touch made for
+   * another key of the app's is proved here (`homePasskeyEndpointMessage`). Absent on a stand-in session.
+   */
+  passkeyContext?(): { homeBoxPeerId: string; appPeerId: string; nonce: string } | null;
   close(): Promise<void>;
 }
