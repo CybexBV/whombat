@@ -34,7 +34,7 @@ If you want, Link Backup also keeps a copy of your backups with us (section 7).
 - If you add or remove a box, the new price applies from your next payment. Nothing extra is charged and nothing is
   paid back for the month or year you're in.
 - If you subscribed before 9 December 2026 at €2.50 a month or €25 a year for each Whombat, you keep paying that while
-  it is cheaper for you.
+  it is cheaper for you and your subscription carries on.
 - A promotion code, or free time we give you, makes Whombat Link cheaper or free for the time it says. After that the
   normal price applies.
 - **If we change the price**, we email you at least 30 days before it applies, and you can cancel before then. A
