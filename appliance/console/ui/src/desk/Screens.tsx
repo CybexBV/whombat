@@ -204,6 +204,17 @@ export interface GridGlanceProps extends Omit<ChipsProps, 'calm'>, ScreenActions
   found: DeskFound | null;
   appUrl: string;
   onFoundDismiss?: () => void;
+  /** Remembered last page id for the box's own screen across restarts. */
+  savedPageId?: string;
+  /** Persists the chosen page id for the box's screen when the person turns pages manually. */
+  onRememberPage?: (pageId: string) => void;
+}
+
+/** Resolves a remembered page id to its current index in the layout, or undefined if absent. */
+function pageIndexOf(grid: DeskGrid, pageId: string | undefined): number | undefined {
+  if (!pageId) return undefined;
+  const idx = grid.layout.pages.findIndex((p) => p.id === pageId);
+  return idx >= 0 ? idx : undefined;
 }
 
 /** The glance as a screen of widgets: the grid at the stage's size, the console's chips in its top bar. */
@@ -216,6 +227,19 @@ export function GridGlance(props: GridGlanceProps) {
   const bar = props.calmGlance ?? { bar: DEFAULT_BAR, update: null };
   const calm = useMemo(() => screenCalm(props.calmGlance), [props.calmGlance]);
   const renderFace = useCallback((size: number) => <Face size={size} />, []);
+  const initialPage = pageIndexOf(props.grid, props.savedPageId);
+  const lastSaved = useRef<string | undefined>(props.savedPageId);
+  if (props.savedPageId && lastSaved.current === undefined) lastSaved.current = props.savedPageId;
+  const onPage = useCallback(
+    (page: number) => {
+      if (props.grid.layout.turn !== 'touch' || !props.onRememberPage) return;
+      const id = props.grid.layout.pages[page]?.id;
+      if (!id || id === lastSaved.current) return;
+      lastSaved.current = id;
+      props.onRememberPage(id);
+    },
+    [props.grid.layout.pages, props.grid.layout.turn, props.onRememberPage],
+  );
   return (
     <div className={styles.glance}>
       <Screen
@@ -223,6 +247,8 @@ export function GridGlance(props: GridGlanceProps) {
         height={stage.height}
         grid={props.grid}
         keep="box"
+        initialPage={initialPage}
+        onPage={onPage}
         calm={calm}
         name={props.name}
         assistant={props.paired.assistant.name}
@@ -317,6 +343,8 @@ export function MonitorScreens({
   unlocked,
   onlyTime,
   loadImage,
+  savedPages,
+  onRememberPage,
 }: {
   monitors: PlacedOutput[];
   grids: DeskOutputGrid[];
@@ -332,14 +360,19 @@ export function MonitorScreens({
   /** Locked into *Only the time* (DK-138): the clock alone, on every screen. */
   onlyTime: boolean;
   loadImage: (image: DeskImage) => Promise<string>;
+  savedPages?: Record<string, string>;
+  onRememberPage?: (screen: string, pageId: string) => void;
 }) {
   const { locale } = useT();
   const screenCalmOf = useMemo(() => screenCalm(calm), [calm]);
   const renderFace = useCallback((size: number) => (paired ? <Face size={size} /> : null), [paired]);
+  const lastSaved = useRef<Record<string, string>>({});
   return (
     <>
       {monitors.map((o) => {
         const grid = grids.find((x) => x.key === o.key)?.grid ?? null;
+        const savedId = savedPages?.[o.key];
+        if (savedId && lastSaved.current[o.key] === undefined) lastSaved.current[o.key] = savedId;
         return (
           <div
             key={o.key}
@@ -355,6 +388,14 @@ export function MonitorScreens({
                 scale={o.width / o.logical.width}
                 grid={grid}
                 keep={o.key}
+                initialPage={pageIndexOf(grid, savedId)}
+                onPage={(page) => {
+                  if (grid.layout.turn !== 'touch' || !onRememberPage) return;
+                  const id = grid.layout.pages[page]?.id;
+                  if (!id || id === lastSaved.current[o.key]) return;
+                  lastSaved.current[o.key] = id;
+                  onRememberPage(o.key, id);
+                }}
                 calm={screenCalmOf}
                 name={name}
                 assistant={assistant}

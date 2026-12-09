@@ -28,6 +28,7 @@ type Server struct {
 	footer string
 	now    func() time.Time
 	desk   *desk.Client // nil: no desk socket (the installer's tests, a console without --desk-socket)
+	pages  *pageStore   // nil until configured or written
 	wait   screen.WaitWatch
 }
 
@@ -48,6 +49,12 @@ var BodyLimits = map[string]int64{
 // WithDesk gives the server the desk socket's client.
 func (s *Server) WithDesk(c *desk.Client) *Server {
 	s.desk = c
+	return s
+}
+
+// WithPagesFile persists each screen's last shown page id across kiosk restarts and reboots.
+func (s *Server) WithPagesFile(path string) *Server {
+	s.pages = newPageStore(path)
 	return s
 }
 
@@ -80,6 +87,8 @@ type State struct {
 	// Reach is Whombat Link and Tailscale as the text console shows them (contracts 4.4, CG-402, CG-404), left out when
 	// the text console would show nothing of them.
 	Reach *Reach `json:"reach,omitempty"`
+	// Pages is the last shown page id per screen key ("box" or a monitor key), kept across restarts.
+	Pages map[string]string `json:"pages,omitempty"`
 }
 
 // Reach is what the screen says about Whombat Link and Tailscale: only what the text console would show at the same
@@ -241,6 +250,7 @@ func (s *Server) State(ctx context.Context) State {
 		st.Alert = &Alert{Kind: sc.Alert.Kind, Since: sc.Alert.Since.UTC().Format(time.RFC3339)}
 	}
 	st.Reach = reach(sc, now)
+	st.Pages = s.pages.snapshot()
 	if s.desk != nil {
 		// All at once: each has its own cache and timeout, so a slow network or Bluetooth answer doesn't hold up the
 		// desk's.
@@ -520,6 +530,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	s.networkRoutes(mux)
 	s.bluetoothRoutes(mux)
+	s.pageRoutes(mux)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { web.Error(w, http.StatusNotFound, "not found") })
 	return mux
 }

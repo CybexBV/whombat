@@ -72,6 +72,8 @@ export interface ScreenProps extends AttentionActions {
   councilRoom?: string | undefined;
   /** The page shown, when the host decides it (the editor); else the screen turns its own pages. */
   page?: number | undefined;
+  /** The page to start on when the host remembered the last page across restarts (ignored when `keep` already has one). */
+  initialPage?: number | undefined;
   onPage?: ((page: number) => void) | undefined;
   /**
    * The screen's own name with its host (`box`, a monitor's), so the page it shows outlives this drawing: drawn anew, it
@@ -257,7 +259,9 @@ export function Screen(props: ScreenProps) {
     () => (controlled || editing ? everyPage(pages.length) : rotationNow(pages, now, timeZone)),
     [controlled, editing, pages, now, timeZone],
   );
-  const [pager, setPager] = useState<Pager>(() => keptPager(props.keep) ?? pagerStart(now, rotation));
+  const [pager, setPager] = useState<Pager>(
+    () => keptPager(props.keep) ?? pagerStart(now, rotation, props.initialPage),
+  );
   useEffect(() => keepPager(props.keep, pager), [props.keep, pager]);
   const page = Math.min(controlled ? (props.page ?? 0) : pager.page, pages.length - 1);
   useEffect(() => {

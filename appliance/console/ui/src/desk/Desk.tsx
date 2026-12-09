@@ -1300,6 +1300,12 @@ export function Desk({
           found={glance.found ?? null}
           appUrl={props.appUrl}
           onFoundDismiss={props.onFoundDismiss}
+          savedPageId={state.pages?.box}
+          onRememberPage={
+            held
+              ? undefined
+              : (pageId) => void client.post('/api/screen/page', { screen: 'box', pageId }).catch(() => {})
+          }
           name={desk.name ?? burrow ?? ''}
           paired={paired}
           power={desk.power}
@@ -1597,6 +1603,13 @@ export function Desk({
               unlocked={unlocked}
               onlyTime={!unlocked && paired?.lockedView === 'time'}
               loadImage={loadImage}
+              savedPages={state.pages}
+              onRememberPage={
+                held
+                  ? undefined
+                  : (screen, pageId) =>
+                      void client.post('/api/screen/page', { screen, pageId }).catch(() => {})
+              }
             />
           </FaceMood>,
           monitorsHost,
