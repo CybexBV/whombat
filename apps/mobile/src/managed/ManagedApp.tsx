@@ -490,9 +490,9 @@ export function ManagedApp() {
     };
   }, [onUrl]);
 
-  // A Whombat Home's link with no account signed in: in the joined Whombat shown now, else the Home-only pages.
+  // A Whombat Home's link with no account signed in: its own pages, over the joined Whombat shown now, else by themselves.
   const takeLink = useCallback(() => setLinkIn(null), []);
-  useSignedOutHomeLinks(linkIn, links, {
+  useSignedOutHomeLinks(linkIn, {
     showing: community?.name === 'open',
     signedOut: cloud === null,
     taken: takeLink,
@@ -755,7 +755,6 @@ export function ManagedApp() {
         joined={joined}
         onSignIn={() => setCloudSignIn(true)}
         onBack={() => setManageJoined(false)}
-        onHomes={setHomes}
       />
     );
   if (!cloud && !cloudSignIn)
@@ -889,8 +888,6 @@ function SignedIn({
     return known.enrolled ? { name: 'open' } : { name: 'pair', device: known.device };
   });
   const [, bump] = useState(0);
-  const routeNow = useRef(route);
-  routeNow.current = route;
 
   // Why the list opened in place of a Whombat (AP-696): shown until the list is left.
   const [gone, setGone] = useState<{ device: string; reason: GoneReason; name: string | null } | null>(null);
@@ -980,13 +977,12 @@ function SignedIn({
       pushConnectReturn({ device: known.device, back: asStarted(linkIn.back, started), entry: linkIn.entry });
       return setRoute({ name: 'open' });
     }
-    // A Whombat Home's page or invite: in the Whombat used last, as any link, or the Home-only pages without one.
+    // A Whombat Home's page or invite: its own pages, over the Whombat shown now, else by themselves.
     if (linkIn.kind === 'home') {
-      const last = registry.lastUsed();
-      const showing = routeNow.current.name === 'open';
-      return setRoute(
-        signedInHomeLink(linkIn, { lastKnown: last ? registry.get(last) : undefined, showing }, links),
-      );
+      const next = signedInHomeLink(linkIn);
+      // Over the Whombat shown now: it stays where it is.
+      if (next.name === 'homes') setRoute(next);
+      return;
     }
     if (linkIn.kind === 'path') {
       const last = registry.lastUsed();
@@ -1095,7 +1091,6 @@ function SignedIn({
         onClaim={(found) => setRoute(found ? { name: 'claim', found } : { name: 'claim' })}
         onDeleteAccount={() => setRoute({ name: 'deleteAccount' })}
         onSignOut={signOut}
-        onHomes={(start) => setRoute({ name: 'homes', start })}
       />
     );
   if (route.name === 'homes')

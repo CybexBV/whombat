@@ -1,13 +1,15 @@
 /**
- * A Whombat Home without a Whombat on the phone: where the Home-only pages start, the stand-ins they stand on (a
- * Whombat session that never opens, a burrow of the person alone), which homes Your Whombats opens there, what the own
- * Link's part says about the person's account, and how control's link calls become the account's.
+ * A Whombat Home on its own on the phone: where its own pages start, the stand-ins they stand on (a Whombat session
+ * that never opens, a burrow of the person alone), which homes Your Whombats opens there and the Whombats it lends them
+ * for the last way in, what the own Link's part says about the person's account, and how control's link calls become
+ * the account's.
  */
-import type { HomeBoxEntry, OwnHomeBox } from '@whombat/client/home-box/v2';
-import { homeBoxEntries } from '@whombat/client/home-box/v2';
-import { homeBoxAppWords, type ManageHomeRow, manageHomeRows } from '@whombat/client/home-box-app';
+import type { OwnHomeBox } from '@whombat/client/home-box/v2';
+import { homeBoxAppWords, manageHomeRows } from '@whombat/client/home-box-app';
+import type { KnownAppliance } from '@whombat/client/managed';
+import type { ApplianceSession } from '@whombat/client/session';
 import { describe, expect, it, vi } from 'vitest';
-import { standaloneHomeRows } from '../managed/manageWhombats';
+import { manageHomeWhombats, NO_REACH } from '../managed/manageWhombats';
 import { homeAccountOf, ownLinkAccountView } from './account';
 import {
   homeOnlyBurrow,
@@ -76,15 +78,12 @@ describe('the Home-only pages', () => {
   });
 });
 
-describe('Your Whombats with no Whombat', () => {
-  const rows = (list: OwnHomeBox[]) => {
-    const whombats: never[] = [];
-    const made = manageHomeRows({ whombats, own: list, app: 'phone', prefer: null, locale: 'en' });
-    return standaloneHomeRows(made, homeBoxEntries({ whombats, own: list, app: 'phone' }));
-  };
+describe('Your Whombats’ homes', () => {
+  const rows = (list: OwnHomeBox[]) =>
+    manageHomeRows({ whombats: [], own: list, app: 'phone', prefer: null, locale: 'en' });
 
-  it('opens a home the phone reaches on the home network or through its own Link', () => {
-    expect(rows([own()]).map((r) => [r.box, r.opens])).toEqual([[BOX, true]]);
+  it('opens a home the phone reaches on the home network or through its own Link, on its own pages', () => {
+    expect(rows([own()]).map((r) => [r.box, r.opens, r.openIn])).toEqual([[BOX, true, null]]);
     expect(rows([own({ address: null, ownLink: true, host: 'linden.whombat.app' })])[0]?.opens).toBe(true);
   });
 
@@ -92,14 +91,54 @@ describe('Your Whombats with no Whombat', () => {
     expect(rows([own({ address: null, ownLink: false })])[0]?.opens).toBe(false);
   });
 
-  it('leaves a waiting join and a home a Whombat opens as they were', () => {
-    const waiting = { box: 'b2', state: 'waiting', reach: [] } satisfies Pick<
-      HomeBoxEntry,
-      'box' | 'state' | 'reach'
-    >;
-    const opensInWhombat = { box: 'b1', opens: true, openIn: 'dev_home' } as ManageHomeRow;
-    const notYet = { box: 'b2', opens: false, openIn: null } as ManageHomeRow;
-    expect(standaloneHomeRows([opensInWhombat, notYet], [waiting])).toEqual([opensInWhombat, notYet]);
+  it('lends the home’s pages the Whombats it holds: what each links, and its session only while open', () => {
+    const session = {} as ApplianceSession;
+    const known = (device: string, patch: Partial<KnownAppliance> = {}) =>
+      ({
+        device,
+        orgId: 'org',
+        name: null,
+        peerId: `peer-${device}`,
+        enrolled: true,
+        ...patch,
+      }) as KnownAppliance;
+    const linked = [{ box: BOX, state: 'linked' }] as never;
+    const reach = {
+      dev_home: { ...NO_REACH, open: true, owner: true, homes: linked },
+      dev_away: { ...NO_REACH, open: false, owner: true, homes: null },
+    } as Record<string, typeof NO_REACH>;
+    const whombats = manageHomeWhombats({
+      known: [
+        known('dev_home', { name: 'Home Whombat' }),
+        known('dev_away'),
+        known('dev_new', { enrolled: false }),
+      ],
+      reach: (device) => reach[device],
+      session: () => session,
+      fallbackName: 'Your Whombat',
+    });
+    expect(whombats).toEqual([
+      {
+        device: 'dev_home',
+        name: 'Home Whombat',
+        session,
+        peerId: 'peer-dev_home',
+        owner: true,
+        speaks: true,
+        online: true,
+        boxes: linked,
+      },
+      {
+        device: 'dev_away',
+        name: 'Your Whombat',
+        session: null,
+        peerId: 'peer-dev_away',
+        owner: true,
+        speaks: false,
+        online: false,
+        boxes: null,
+      },
+    ]);
   });
 });
 
