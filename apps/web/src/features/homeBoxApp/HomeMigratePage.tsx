@@ -1,0 +1,1038 @@
+/**
+ * The move from Home Assistant on a Home box (`/homebox/<key>/migrate`; docs/decisions/home.md, its design reference
+ * `docs/design-handoff/home-migrate/`): which Home Assistant, Bring in, rooms and devices, then Shadow or Take over;
+ * Shadow as it goes and Take over are in HomeMigrateRun.tsx. Where it stands lives on the Home box, so any owner or admin
+ * leaves it with Later and finds it there again. A member reads why it isn't theirs.
+ */
+
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import type { HomeViewOptions } from '@whombat/client/home-box';
+import {
+  useHomeBringIn,
+  useHomeCompareMap,
+  useHomeDevices,
+  useHomeMapping,
+  useHomeOverview,
+} from '@whombat/client/home-box/react';
+import {
+  fillWords,
+  type HomeMigrateBringInView,
+  type HomeMigrateIcon,
+  type HomeMigratePickRow,
+  type HomeMigrateSplit,
+  type HomeMigrateWords,
+  homeBoxName,
+  homeMigrateBringInView,
+  homeMigrateGuessesView,
+  homeMigrateHaAutomations,
+  homeMigrateMatchView,
+  homeMigrateMayRun,
+  homeMigratePickView,
+  homeMigratePrevStep,
+  homeMigrateProblemText,
+  homeMigrateRoomsView,
+  homeMigrateScreen,
+  homeMigrateStepsView,
+  homeMigrateTokenLine,
+  homeMigrateWords,
+  homeMigrationSpoken,
+  type Migration,
+  type MigrationStep,
+} from '@whombat/client/home-box-app';
+import {
+  HomeHandOverError,
+  type HomeMigrateWhombat,
+  useHomeDevicePlace,
+  useHomeHaCandidates,
+  useHomeHandOver,
+  useHomeImportReview,
+  useHomeMigration,
+  useHomeMigrationSet,
+  useHomeReviewCheck,
+} from '@whombat/client/home-box-app/react';
+import {
+  ArrowLeftRight,
+  BatteryFull,
+  Cable,
+  Check,
+  ChevronLeft,
+  CircleHelp,
+  Droplet,
+  Ear,
+  GitCompareArrows,
+  GitMerge,
+  Home as HomeIcon,
+  Info,
+  KeyRound,
+  Layers,
+  Lightbulb,
+  type LucideIcon,
+  Plug,
+  RefreshCw,
+  Sparkles,
+  Thermometer,
+  TriangleAlert,
+  Zap,
+} from 'lucide-react';
+import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { cx } from '../../components/cx';
+import { Icon } from '../../components/Icon';
+import { useToast } from '../../components/Toast';
+import { useWebI18n } from '../../i18n/provider';
+import { WhombatMark } from '../unified/WhombatMark';
+import { type HomeBoxHere, useHomeBoxHere } from './context';
+import m from './HomeMigrate.module.css';
+import { Chip, type Ctx, HaMark } from './HomeMigrateBits';
+import { ShadowScreen, TakeOverScreen } from './HomeMigrateRun';
+
+const ICONS: Record<HomeMigrateIcon, LucideIcon> = {
+  cable: Cable,
+  plug: Plug,
+  battery: BatteryFull,
+  zap: Zap,
+  drop: Droplet,
+  help: CircleHelp,
+  alert: TriangleAlert,
+  sparkles: Sparkles,
+  swap: ArrowLeftRight,
+  ear: Ear,
+  check: Check,
+};
+
+/** A sentence with one part set apart in mono (an address). */
+function Split({ s }: { s: HomeMigrateSplit }) {
+  return (
+    <>
+      {s.before}
+      {s.hole ? <span className={m.mono}>{s.hole}</span> : null}
+      {s.after}
+    </>
+  );
+}
+
+export function HomeMigratePage() {
+  const here = useHomeBoxHere();
+  if (!here) return null;
+  return <Migrate here={here} />;
+}
+
+function Migrate({ here }: { here: HomeBoxHere }) {
+  const { tag } = useWebI18n();
+  const w = useMemo(() => homeMigrateWords(tag), [tag]);
+  const o = useMemo<HomeViewOptions>(() => ({ locale: tag }), [tag]);
+  const navigate = useNavigate();
+  const search = useSearch({ strict: false }) as { take?: true; pick?: true };
+  const home = homeBoxName(here.entry);
+  const can = homeMigrateMayRun(here.role);
+  const spoken = homeMigrationSpoken(here.version);
+  const migration = useHomeMigration(here.app, can && spoken);
+  // Take over chosen on step 4, now in Shadow, or on Home's card: its steps show before control is Home's.
+  const [takeOver, setTakeOver] = useState(search.take === true);
+  const later = () => void navigate({ to: here.base as never });
+  const ctx: Ctx = { here, home, o, w, later };
+  const picked = () =>
+    void navigate({ to: `${here.base}/migrate` as never, search: {} as never, replace: true });
+
+  if (!can || !spoken)
+    return (
+      <Frame>
+        <p className={m.kick}>
+          <HaMark size={14} />
+          {w.kick}
+        </p>
+        <section className={cx(m.card, m.notice)} data-home-migrate="not-yours">
+          {fillWords(can ? w.older : w.member, { home })}
+        </section>
+      </Frame>
+    );
+  const data = migration.data;
+  if (!data) return <Frame>{null}</Frame>;
+  const screen = homeMigrateScreen(data);
+  const showTakeOver =
+    screen === 'take_over' || (takeOver && (screen === 'shadow' || screen === 'choose') && data.takeOver);
+  // Change in Settings: another Home Assistant, whatever the move's state; then back to where it stands.
+  if (search.pick && screen !== 'home_assistant')
+    return (
+      <Frame>
+        <PickStep ctx={ctx} m={data} onPicked={picked} />
+      </Frame>
+    );
+  return (
+    <Frame>
+      {showTakeOver ? (
+        <TakeOverScreen ctx={ctx} m={data} onHandedBack={() => setTakeOver(false)} />
+      ) : screen === 'shadow' ? (
+        <ShadowScreen ctx={ctx} m={data} onTakeOver={() => setTakeOver(true)} />
+      ) : (
+        <Wizard ctx={ctx} m={data} step={screen} onTakeOver={() => setTakeOver(true)} />
+      )}
+    </Frame>
+  );
+}
+
+function Frame({ children }: { children: ReactNode }) {
+  return (
+    <div className={m.scroll}>
+      <div className={m.page} data-home-migrate-page="">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/* The wizard's four steps --------------------------------------------------------------------------------------- */
+
+function Wizard({
+  ctx,
+  m: mig,
+  step,
+  onTakeOver,
+}: {
+  ctx: Ctx;
+  m: Migration;
+  step: MigrationStep;
+  onTakeOver: () => void;
+}) {
+  switch (step) {
+    case 'home_assistant':
+      return <PickStep ctx={ctx} m={mig} />;
+    case 'bring_in':
+      return <BringInStep ctx={ctx} />;
+    case 'rooms':
+      return <RoomsStep ctx={ctx} />;
+    default:
+      return <ChooseStep ctx={ctx} m={mig} onTakeOver={onTakeOver} />;
+  }
+}
+
+function WizHead({ ctx, step, title, lead }: { ctx: Ctx; step: MigrationStep; title: string; lead: string }) {
+  const v = homeMigrateStepsView(step, ctx.o);
+  return (
+    <>
+      <p className={m.kick}>
+        <HaMark size={14} />
+        {v.kick}
+      </p>
+      <div className={m.top}>
+        <h1 className={m.title}>{title}</h1>
+      </div>
+      <p className={m.lead}>{lead}</p>
+      <ol className={m.stepper} aria-label={v.kick}>
+        {v.steps.map((s) => (
+          <li
+            key={s.step}
+            className={cx(s.state === 'done' && m.stepDone)}
+            aria-current={s.state === 'now' ? 'step' : undefined}
+          >
+            <i aria-hidden="true">{s.state === 'done' ? <Icon icon={Check} size={14} /> : s.n}</i>
+            <span>{s.label}</span>
+          </li>
+        ))}
+      </ol>
+      <div className={m.pstep}>
+        <small>
+          {v.stepOf} · <b>{v.now}</b>
+        </small>
+        <div className={m.bars} aria-hidden="true">
+          {v.steps.map((s) => (
+            <i key={s.step} className={cx(s.state === 'done' && m.barDone, s.state === 'now' && m.barNow)} />
+          ))}
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** The foot of a step: Back, a note, Later and the step's own button; on a phone the button first. */
+function WizFoot({
+  ctx,
+  step,
+  primary,
+  note,
+  busy = false,
+  disabled = false,
+}: {
+  ctx: Ctx;
+  step: MigrationStep;
+  primary: { label: string; onClick: () => void } | null;
+  note?: string | null;
+  busy?: boolean;
+  disabled?: boolean;
+}) {
+  const set = useHomeMigrationSet(ctx.here.app);
+  const toast = useToast();
+  const prev = homeMigratePrevStep(step);
+  const back = prev
+    ? () =>
+        set.mutate(
+          { do: 'step', step: prev },
+          { onError: (e) => toast.show(homeMigrateProblemText(e, ctx.o)) },
+        )
+    : null;
+  const backBtn = (wide: boolean) =>
+    back ? (
+      <button
+        type="button"
+        className={cx(m.btn, wide ? m.lg : m.ghost)}
+        onClick={back}
+        disabled={set.isPending}
+        data-home-migrate-back=""
+      >
+        <Icon icon={ChevronLeft} size={16} />
+        {ctx.w.back}
+      </button>
+    ) : null;
+  const laterBtn = (wide: boolean) => (
+    <button
+      type="button"
+      className={cx(m.btn, m.ghost, wide && m.lg)}
+      onClick={ctx.later}
+      title={ctx.w.laterNote}
+      data-home-migrate-later=""
+    >
+      {ctx.w.later}
+    </button>
+  );
+  return (
+    <div className={m.foot}>
+      <span className={m.footWide}>{backBtn(true)}</span>
+      {note ? <span className={m.footNote}>{note}</span> : null}
+      <span className={cx(m.spacer, m.footWide)} />
+      <span className={m.footWide}>{laterBtn(true)}</span>
+      {primary ? (
+        <button
+          type="button"
+          className={cx(m.btn, m.lg, m.pri)}
+          onClick={primary.onClick}
+          disabled={busy || disabled}
+          aria-busy={busy || undefined}
+          data-home-migrate-continue=""
+        >
+          {primary.label}
+        </button>
+      ) : null}
+      <div className={m.frow}>
+        {backBtn(false)}
+        <span className={m.spacer} />
+        {laterBtn(false)}
+      </div>
+    </div>
+  );
+}
+
+/* Step 1: which Home Assistant ---------------------------------------------------------------------------------- */
+
+function PickStep({ ctx, m: mig, onPicked }: { ctx: Ctx; m: Migration; onPicked?: () => void }) {
+  const { here, home, o, w } = ctx;
+  const toast = useToast();
+  const whombats = useMemo<HomeMigrateWhombat[]>(
+    () =>
+      here.entry.via.flatMap((v) => {
+        const api = here.hub.haApi(v.device);
+        return api ? [{ device: v.device, name: v.name, api }] : [];
+      }),
+    [here.entry.via, here.hub],
+  );
+  const { answers, again, testing } = useHomeHaCandidates(whombats);
+  const view = homeMigratePickView(answers, home, o);
+  const [picked, setPicked] = useState<string | null>(null);
+  const chosen =
+    view.rows.find((r) => r.key === picked && r.state === 'works') ??
+    view.rows.find((r) => r.key === view.first);
+  const handOver = useHomeHandOver(here.app, here.box, whombats);
+  const set = useHomeMigrationSet(here.app);
+  const [problem, setProblem] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const go = () => {
+    if (!chosen) return;
+    setProblem(null);
+    // The Home box already reads this Home Assistant with a token of its own: no second token.
+    if (mig.homeAssistant && (mig.homeAssistant.ha ?? mig.homeAssistant.url) === (chosen.ha ?? chosen.url)) {
+      if (onPicked) return onPicked();
+      set.mutate(
+        { do: 'step', step: 'bring_in' },
+        { onError: (e) => toast.show(homeMigrateProblemText(e, o)) },
+      );
+      return;
+    }
+    const via = chosen.via.find((v) => v.works) ?? chosen.via[0];
+    if (!via) return;
+    handOver.mutate(
+      { via, ha: chosen.ha },
+      {
+        onSuccess: () => onPicked?.(),
+        onError: (e) =>
+          setProblem(
+            e instanceof HomeHandOverError && e.step === 'set'
+              ? w.pick.setFailed
+              : fillWords(w.pick.handOverFailed, { whombat: via.whombat }),
+          ),
+      },
+    );
+  };
+
+  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+    const usable = view.rows.filter((r) => r.state === 'works');
+    if (!usable.length || !chosen) return;
+    e.preventDefault();
+    const at = usable.findIndex((r) => r.key === chosen.key);
+    const step = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1;
+    const next = usable[(at + step + usable.length) % usable.length];
+    if (!next) return;
+    setPicked(next.key);
+    listRef.current?.querySelector<HTMLElement>(`[data-home-migrate-ha="${CSS.escape(next.key)}"]`)?.focus();
+  };
+
+  return (
+    <div data-home-migrate-step="home_assistant">
+      <WizHead ctx={ctx} step="home_assistant" title={view.title} lead={view.lead} />
+      <div className={m.body}>
+        <section className={m.card}>
+          <div className={m.ch}>
+            <div>
+              <h3>{view.list}</h3>
+              {view.tested ? <small>{view.tested}</small> : testing ? <small>{w.pick.testing}</small> : null}
+            </div>
+          </div>
+          <div role="radiogroup" aria-label={view.list} ref={listRef} onKeyDown={onKey}>
+            {view.rows.map((r, i) => (
+              <PickRow
+                key={r.key}
+                r={r}
+                first={i === 0}
+                checked={chosen?.key === r.key}
+                testing={testing && !r.via.length}
+                onPick={() => r.state === 'works' && setPicked(r.key)}
+                w={w}
+              />
+            ))}
+            {view.rows.length === 0 && testing ? (
+              <div className={cx(m.lr, m.lrFirst)}>
+                <Chip tone="plain" busy>
+                  {w.pick.testing}
+                </Chip>
+              </div>
+            ) : null}
+            {view.none ? (
+              <div className={cx(m.lr, m.lrFirst)} data-home-migrate-none="">
+                <span className={m.tx}>{view.none}</span>
+              </div>
+            ) : null}
+          </div>
+          <div className={m.belowlist}>
+            <span>{view.notHere}</span>
+            <button
+              type="button"
+              className={cx(m.btn, m.sm)}
+              onClick={again}
+              disabled={testing}
+              data-home-migrate-test-again=""
+            >
+              <Icon icon={RefreshCw} size={15} />
+              {view.testAgain}
+            </button>
+          </div>
+        </section>
+        {chosen ? (
+          <section className={cx(m.card, m.lkline)}>
+            <span className={m.ic}>
+              <Icon icon={KeyRound} size={18} />
+            </span>
+            <div className={m.tx}>
+              <b>{w.pick.tokenTitle}</b>
+              <p>{homeMigrateTokenLine(chosen, home, o)}</p>
+            </div>
+          </section>
+        ) : null}
+        {problem ? (
+          <p className={m.problem} role="alert">
+            {problem}
+          </p>
+        ) : null}
+      </div>
+      <WizFoot
+        ctx={ctx}
+        step="home_assistant"
+        primary={{ label: handOver.isPending ? w.pick.handingOver : w.continue, onClick: go }}
+        busy={handOver.isPending || set.isPending}
+        disabled={!chosen}
+      />
+    </div>
+  );
+}
+
+function PickRow({
+  r,
+  first,
+  checked,
+  onPick,
+  w,
+}: {
+  r: HomeMigratePickRow;
+  first: boolean;
+  checked: boolean;
+  testing: boolean;
+  onPick: () => void;
+  w: HomeMigrateWords;
+}) {
+  const usable = r.state === 'works';
+  const lead = r.via[0];
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a radio row with its own layout, as the reference draws it
+    <div
+      className={cx(m.pk, first && m.pkFirst)}
+      role="radio"
+      aria-checked={checked}
+      aria-disabled={!usable || undefined}
+      tabIndex={checked ? 0 : -1}
+      onClick={onPick}
+      onKeyDown={(e) => {
+        if (e.key === ' ' || e.key === 'Enter') {
+          e.preventDefault();
+          onPick();
+        }
+      }}
+      data-home-migrate-ha={r.key}
+      data-home-migrate-ha-state={r.state}
+    >
+      <span className={m.rd} aria-hidden="true" />
+      <span className={m.haMark}>
+        <HaMark size={24} />
+      </span>
+      <div className={m.nm}>
+        <b>{r.name}</b>
+        <small>
+          <Split s={r.at} />
+        </small>
+        <span className={m.via}>
+          {lead ? <WhombatMark name={lead.whombat} small /> : null}
+          {r.through}
+        </span>
+      </div>
+      {r.state === 'testing' ? (
+        <div className={m.test}>
+          <Chip tone="plain" busy>
+            {w.pick.testing}
+          </Chip>
+        </div>
+      ) : (
+        <div className={cx(m.test, !usable && m.testWarn)}>
+          <Chip tone={usable ? 'ok' : 'warn'}>{r.chip}</Chip>
+          <span>{r.line}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* Step 2: Bring in ---------------------------------------------------------------------------------------------- */
+
+function BringInStep({ ctx }: { ctx: Ctx }) {
+  const { here, o, w } = ctx;
+  const toast = useToast();
+  const { preview, commit } = useHomeBringIn(here.api, null);
+  const set = useHomeMigrationSet(here.app);
+  const read = preview.mutate;
+  // Opening the step reads Home Assistant at once: reading changes nothing there.
+  useEffect(() => {
+    read({ kind: 'home_assistant' });
+  }, [read]);
+  const view: HomeMigrateBringInView | null = preview.data ? homeMigrateBringInView(preview.data, o) : null;
+  const next = () =>
+    set.mutate({ do: 'step', step: 'rooms' }, { onError: (e) => toast.show(homeMigrateProblemText(e, o)) });
+  const bring = () => {
+    if (!preview.data) return;
+    if (!view?.submit) return next();
+    commit.mutate(preview.data.preview, {
+      onSuccess: next,
+      onError: (e) => toast.show(homeMigrateProblemText(e, o)),
+    });
+  };
+  return (
+    <div data-home-migrate-step="bring_in">
+      <WizHead ctx={ctx} step="bring_in" title={w.bringIn.h1} lead={w.bringIn.lead} />
+      <div className={m.body}>
+        <section className={m.card} aria-busy={preview.isPending || undefined}>
+          {view ? (
+            <>
+              <div className={m.biHead}>
+                <div>
+                  <h2>{view.title}</h2>
+                  <p>{view.read}</p>
+                </div>
+                <button
+                  type="button"
+                  className={cx(m.btn, m.sm)}
+                  onClick={() => read({ kind: 'home_assistant' })}
+                  disabled={preview.isPending || commit.isPending}
+                  data-home-migrate-read-again=""
+                >
+                  <Icon icon={RefreshCw} size={15} />
+                  {w.bringIn.readAgain}
+                </button>
+              </div>
+              {view.groups.map((g) => (
+                <div key={g.key} data-home-migrate-group={g.key}>
+                  <div className={m.grp}>{g.label}</div>
+                  {g.rows.map((r) => (
+                    <div key={r.key} className={cx(m.lr, g.quiet && m.lrQuiet)}>
+                      {r.icon ? (
+                        <span className={cx(m.gl, r.tone === 'warn' && m.glWarn, r.tone === 'ok' && m.glOk)}>
+                          <Icon icon={ICONS[r.icon]} size={16} />
+                        </span>
+                      ) : null}
+                      <div className={m.tx}>
+                        <b>{r.title}</b>
+                        <small>
+                          {r.lines.map((l, i) => (
+                            <span key={l}>
+                              {i > 0 ? <br /> : null}
+                              {l}
+                            </span>
+                          ))}
+                          {r.mono ? (
+                            <>
+                              <br />
+                              <Split s={r.mono} />
+                            </>
+                          ) : null}
+                        </small>
+                      </div>
+                      {r.count ? <span className={m.n}>{r.count}</span> : null}
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </>
+          ) : (
+            <div className={cx(m.lr, m.lrFirst)}>
+              {preview.isError ? (
+                <>
+                  <span className={cx(m.tx, m.problem)}>{w.bringIn.readFailed}</span>
+                  <button
+                    type="button"
+                    className={cx(m.btn, m.sm)}
+                    onClick={() => read({ kind: 'home_assistant' })}
+                  >
+                    <Icon icon={RefreshCw} size={15} />
+                    {w.bringIn.readAgain}
+                  </button>
+                </>
+              ) : (
+                <Chip tone="plain" busy>
+                  {w.bringIn.reading}
+                </Chip>
+              )}
+            </div>
+          )}
+        </section>
+      </div>
+      <WizFoot
+        ctx={ctx}
+        step="bring_in"
+        primary={
+          view
+            ? {
+                label: commit.isPending ? w.bringIn.bringing : (view.submit ?? w.continue),
+                onClick: bring,
+              }
+            : null
+        }
+        note={view ? (view.submit ? view.until : view.nothingNew) : null}
+        busy={commit.isPending || set.isPending}
+      />
+    </div>
+  );
+}
+
+/* Step 3: rooms and devices ------------------------------------------------------------------------------------- */
+
+const GUESS_ICONS = {
+  room: Lightbulb,
+  floor: Layers,
+  merge: GitMerge,
+  sensor: Thermometer,
+  note: Info,
+} as const;
+
+function RoomsStep({ ctx }: { ctx: Ctx }) {
+  const { here, o, w } = ctx;
+  const toast = useToast();
+  const overview = useHomeOverview(here.api);
+  const review = useHomeImportReview(here.app);
+  const devices = useHomeDevices(here.api, { limit: 200 });
+  const mapping = useHomeMapping(here.api, { unmapped: true });
+  const check = useHomeReviewCheck(here.app);
+  const place = useHomeDevicePlace(here.app);
+  const map = useHomeCompareMap(here.api);
+  const set = useHomeMigrationSet(here.app);
+  const [changing, setChanging] = useState<string | null>(null);
+  const you = here.state.phase === 'open' ? (here.state.you?.name ?? null) : null;
+  const rows = useMemo(() => new Map((devices.data?.rows ?? []).map((d) => [d.id, d])), [devices.data]);
+  const roomsView = overview.data ? homeMigrateRoomsView(overview.data, review.data ?? null, o) : null;
+  const roomDevices = useMemo(() => {
+    const out = new Map<string, number>();
+    for (const f of overview.data?.floors ?? []) for (const r of f.rooms) out.set(r.id, r.devices);
+    return out;
+  }, [overview.data]);
+  const guesses = review.data
+    ? homeMigrateGuessesView(review.data, {
+        ...o,
+        you,
+        where: (id) => {
+          const d = rows.get(id);
+          if (!d) return null;
+          return { where: homeWhere(d.maker, d.where), noRoom: d.room === null };
+        },
+        devicesIn: (room) => roomDevices.get(room) ?? null,
+      })
+    : null;
+  const page = mapping.data?.pages[0] ?? null;
+  const match = page ? homeMigrateMatchView(page, page, o) : null;
+  const fail = (e: unknown) => toast.show(homeMigrateProblemText(e, o));
+  const allRooms = (overview.data?.floors ?? []).flatMap((f) =>
+    f.rooms.map((r) => ({ id: r.id, name: r.name, floor: f.name })),
+  );
+
+  return (
+    <div data-home-migrate-step="rooms">
+      <WizHead ctx={ctx} step="rooms" title={w.rooms.h1} lead={w.rooms.lead} />
+      <div className={m.body}>
+        <div className={m.two}>
+          <section className={m.card} data-home-migrate-rooms="">
+            <div className={m.ch}>
+              <span className={m.ic}>
+                <Icon icon={HomeIcon} size={18} />
+              </span>
+              <div>
+                <h3>{w.rooms.rooms}</h3>
+                {roomsView ? <small>{roomsView.sub}</small> : null}
+              </div>
+            </div>
+            {roomsView?.floors.map((f, fi) => (
+              <div key={f.key}>
+                <div className={cx(m.flr, fi === 0 && m.flrFirst)}>
+                  <b>{f.name}</b>
+                  <span>{f.line}</span>
+                </div>
+                {f.rooms.map((r) => (
+                  <div key={r.room} className={m.rmrow}>
+                    <span>{r.name}</span>
+                    {r.guessed ? (
+                      <span className={cx(m.chip, m.chipWarn)}>
+                        <Icon icon={CircleHelp} size={14} />
+                        {r.guessed}
+                      </span>
+                    ) : null}
+                    <span className={m.rmCount}>{r.devices}</span>
+                  </div>
+                ))}
+              </div>
+            ))}
+            <div style={{ height: 8 }} />
+          </section>
+          <div className={m.col}>
+            <section className={m.card} data-home-migrate-guesses="">
+              <div className={m.ch}>
+                <span className={cx(m.ic, m.icWarn)}>
+                  <Icon icon={CircleHelp} size={18} />
+                </span>
+                <div>
+                  <h3>{w.rooms.guesses}</h3>
+                  {guesses ? <small>{guesses.sub}</small> : null}
+                </div>
+              </div>
+              {guesses?.empty ? (
+                <div className={cx(m.lr, m.lrFirst)}>
+                  <span className={m.tx}>
+                    <small>{guesses.empty}</small>
+                  </span>
+                </div>
+              ) : null}
+              {guesses?.rows.map((g, i) => (
+                <div key={g.item} className={cx(m.gs, i === 0 && m.gsFirst)} data-home-migrate-guess={g.item}>
+                  <span className={cx(m.gl, g.checked && m.glOk)}>
+                    <Icon icon={GUESS_ICONS[g.icon]} size={16} />
+                  </span>
+                  <div>
+                    <b>{g.title}</b>
+                    {g.what ? (
+                      <small>
+                        <Split s={g.what} />
+                      </small>
+                    ) : null}
+                    <p className={m.says}>{g.says}</p>
+                  </div>
+                  <div className={m.ga}>
+                    {g.checked ? (
+                      <span className={m.done}>
+                        <Icon icon={Check} size={15} />
+                        {g.checked.text} {g.checked.small ? <small>{g.checked.small}</small> : null}
+                      </span>
+                    ) : g.actions === 'merge' ? (
+                      <>
+                        <button
+                          type="button"
+                          className={cx(m.btn, m.sm)}
+                          disabled={check.isPending}
+                          onClick={() => check.mutate({ item: g.item, answer: 'right' }, { onError: fail })}
+                        >
+                          {w.rooms.keepOne}
+                        </button>
+                        <button
+                          type="button"
+                          className={cx(m.btn, m.sm, m.ghost)}
+                          disabled={check.isPending}
+                          onClick={() =>
+                            check.mutate({ item: g.item, answer: 'keep_apart' }, { onError: fail })
+                          }
+                        >
+                          {w.rooms.keepApart}
+                        </button>
+                      </>
+                    ) : changing === g.item && g.device ? (
+                      <label className={m.via}>
+                        {w.rooms.pickRoom}
+                        <select
+                          className={m.select}
+                          defaultValue={g.room ?? ''}
+                          disabled={place.isPending}
+                          onChange={(e) => {
+                            const room = e.target.value || null;
+                            place.mutate(
+                              { device: g.device as string, room, item: g.item },
+                              { onSuccess: () => setChanging(null), onError: fail },
+                            );
+                          }}
+                          data-home-migrate-room-pick=""
+                        >
+                          <option value="">{w.rooms.noRoom}</option>
+                          {allRooms.map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {r.name} · {r.floor}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className={cx(m.btn, m.sm)}
+                          disabled={check.isPending}
+                          onClick={() => check.mutate({ item: g.item, answer: 'right' }, { onError: fail })}
+                          data-home-migrate-right=""
+                        >
+                          <Icon icon={Check} size={15} />
+                          {w.rooms.right}
+                        </button>
+                        {g.device ? (
+                          <button
+                            type="button"
+                            className={cx(m.btn, m.sm, m.ghost)}
+                            onClick={() => setChanging(g.item)}
+                          >
+                            {w.change}
+                          </button>
+                        ) : null}
+                      </>
+                    )}
+                    {g.checked && g.device ? (
+                      <button
+                        type="button"
+                        className={cx(m.btn, m.sm, m.ghost)}
+                        onClick={() => setChanging(g.item)}
+                      >
+                        {w.change}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              ))}
+            </section>
+            {match ? (
+              <section className={m.card} data-home-migrate-match="">
+                <div className={m.ch}>
+                  <span className={m.ic}>
+                    <Icon icon={GitCompareArrows} size={18} />
+                  </span>
+                  <div>
+                    <h3>{w.rooms.match}</h3>
+                    <small>{w.rooms.matchSub}</small>
+                  </div>
+                </div>
+                <div className={m.mstat}>
+                  <div>
+                    <b>{match.bringIn}</b>
+                    <span>{w.rooms.mBringIn}</span>
+                  </div>
+                  <div className={m.mstatWarn}>
+                    <b>{match.guess}</b>
+                    <span>{w.rooms.mGuess}</span>
+                  </div>
+                  <div>
+                    <b>{match.none}</b>
+                    <span>{w.rooms.mNone}</span>
+                  </div>
+                </div>
+                {match.suggestions.slice(0, 2).map((sg) => (
+                  <div key={sg.value} className={m.lr}>
+                    <div className={m.tx}>
+                      <b>{sg.name}</b>
+                      <small>
+                        {sg.device} · <Split s={splitEntity(w.rooms.suggested, sg.entity)} />
+                      </small>
+                    </div>
+                    <button
+                      type="button"
+                      className={cx(m.btn, m.sm)}
+                      disabled={map.isPending}
+                      onClick={() => map.mutate([{ value: sg.value, entity: sg.entity }], { onError: fail })}
+                    >
+                      {w.rooms.useIt}
+                    </button>
+                  </div>
+                ))}
+                {match.suggestions.length ? (
+                  <div className={m.belowlist}>
+                    <Link
+                      to={`${here.base}/compare/setup` as never}
+                      className={cx(m.btn, m.sm, m.ghost, m.belowLeft)}
+                    >
+                      {w.rooms.oneByOne}
+                    </Link>
+                    {match.allLabel ? (
+                      <button
+                        type="button"
+                        className={cx(m.btn, m.sm)}
+                        disabled={map.isPending}
+                        onClick={() =>
+                          map.mutate(
+                            match.suggestions.map((sg) => ({ value: sg.value, entity: sg.entity })),
+                            { onError: fail },
+                          )
+                        }
+                      >
+                        {match.allLabel}
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </section>
+            ) : null}
+          </div>
+        </div>
+      </div>
+      <WizFoot
+        ctx={ctx}
+        step="rooms"
+        primary={{
+          label: w.continue,
+          onClick: () => set.mutate({ do: 'step', step: 'choose' }, { onError: fail }),
+        }}
+        note={w.rooms.footNote}
+        busy={set.isPending}
+      />
+    </div>
+  );
+}
+
+/** `KNX 1/3/2`, `Shelly Plug S · 10.100.20.64`: where a device is, as Devices says it. */
+function homeWhere(maker: string, where: string): string {
+  const name = maker === 'knx' ? 'KNX' : maker.charAt(0).toUpperCase() + maker.slice(1);
+  if (where.toLowerCase().startsWith(name.toLowerCase())) return where;
+  return `${name} ${where}`;
+}
+
+function splitEntity(text: string, entity: string): HomeMigrateSplit {
+  const at = text.indexOf('{entity}');
+  if (at < 0) return { before: text, hole: '', after: '' };
+  return { before: text.slice(0, at), hole: entity, after: text.slice(at + 8) };
+}
+
+/* Step 4: Shadow or Take over ----------------------------------------------------------------------------------- */
+
+function ChooseStep({ ctx, m: mig, onTakeOver }: { ctx: Ctx; m: Migration; onTakeOver: () => void }) {
+  const { here, o, w } = ctx;
+  const toast = useToast();
+  const set = useHomeMigrationSet(here.app);
+  const automations = homeMigrateHaAutomations(mig);
+  const li = (text: string) => (
+    <li key={text}>
+      <Icon icon={Check} size={16} />
+      <span>{text}</span>
+    </li>
+  );
+  return (
+    <div data-home-migrate-step="choose">
+      <WizHead ctx={ctx} step="choose" title={w.choose.h1} lead={w.choose.lead} />
+      <div className={m.choice}>
+        <section className={cx(m.card, m.opt, m.optRec)} data-home-migrate-option="shadow">
+          <div className={m.oh}>
+            <span className={m.ic}>
+              <Icon icon={Ear} size={18} />
+            </span>
+            <h2>{w.choose.shadow}</h2>
+            <Chip tone="plain">{w.choose.startHere}</Chip>
+          </div>
+          <p>{w.choose.shadowText}</p>
+          <ul>
+            {li(w.choose.s1)}
+            {li(w.choose.s2(automations ?? 0))}
+            {li(w.choose.s3)}
+            {li(w.choose.s4)}
+          </ul>
+          <div className={m.go}>
+            <button
+              type="button"
+              className={cx(m.btn, m.lg, m.pri)}
+              disabled={set.isPending}
+              aria-busy={set.isPending || undefined}
+              onClick={() =>
+                set.mutate({ do: 'shadow' }, { onError: (e) => toast.show(homeMigrateProblemText(e, o)) })
+              }
+              data-home-migrate-start-shadow=""
+            >
+              {w.choose.startShadow}
+            </button>
+          </div>
+        </section>
+        <section className={cx(m.card, m.opt)} data-home-migrate-option="take_over">
+          <div className={m.oh}>
+            <span className={m.ic}>
+              <Icon icon={ArrowLeftRight} size={18} />
+            </span>
+            <h2>{w.choose.take}</h2>
+          </div>
+          <p>{w.choose.takeText}</p>
+          <ul>
+            {[w.choose.t1, w.choose.t2, w.choose.t3].map((t, i) => (
+              <li key={t}>
+                <span className={m.nb}>{i + 1}</span>
+                <span>{t}</span>
+              </li>
+            ))}
+          </ul>
+          <p className={cx(m.rnote, m.rnoteWarn)}>
+            <Icon icon={TriangleAlert} size={15} />
+            <span>{w.choose.takeWarn}</span>
+          </p>
+          <div className={m.go}>
+            <button
+              type="button"
+              className={cx(m.btn, m.lg)}
+              onClick={onTakeOver}
+              disabled={!mig.takeOver}
+              data-home-migrate-choose-take=""
+            >
+              {w.choose.take}
+            </button>
+          </div>
+        </section>
+      </div>
+      <WizFoot ctx={ctx} step="choose" primary={null} note={w.choose.foot} />
+    </div>
+  );
+}

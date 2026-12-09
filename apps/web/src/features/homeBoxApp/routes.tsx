@@ -1,7 +1,8 @@
 /**
  * A shared Home box's addresses (docs/decisions/home.md): `/homebox/<key>` (Rooms), `/homebox/<key>/<tab>`, a room's
  * and a device's page, an automation's page (`automations/<rule>`) and the switch-over from Home Assistant
- * (`automations/switch-over`), Bring in, Set up Compare, People and its settings. They sit beside the Whombat's pages, not in
+ * (`automations/switch-over`), Bring in, Set up Compare, People, its settings and the move from Home Assistant
+ * (`migrate`). They sit beside the Whombat's pages, not in
  * them: a Home box has a frame and a menu of its own, and anyone on it may open it, whatever their role on the Whombat
  * that carries the session. The Home pages are Whombat Home's own screens, reading the Home box through its session.
  */
@@ -11,6 +12,7 @@ import {
   HomeBoxSettingsScreen,
   HomeBoxShellScreen,
   HomeJoinScreen,
+  HomeMigrateScreen,
   HomePeopleScreen,
   HomeSectionScreen,
   withScreens,
@@ -78,7 +80,7 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     }),
   });
 
-  // Static paths win over `$tab`, so `people`, `settings` and `bring-in` are never taken for a tab.
+  // Static paths win over `$tab`, so `people`, `settings`, `bring-in` and `migrate` are never taken for a tab.
   const people = createRoute({
     getParentRoute: () => shell,
     path: 'people',
@@ -92,6 +94,19 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     path: 'settings',
     component: withScreens([HomeBoxSettingsScreen], function HomeBoxSettingsRoute() {
       return <HomeBoxSettingsScreen />;
+    }),
+  });
+
+  const migrate = createRoute({
+    getParentRoute: () => shell,
+    path: 'migrate',
+    // `take`: straight to Take over's steps (Take over on Home's card or in Settings); `pick`: another Home Assistant.
+    validateSearch: (search: Record<string, unknown>): { take?: true; pick?: true } => ({
+      ...(search.take ? { take: true as const } : {}),
+      ...(search.pick ? { pick: true as const } : {}),
+    }),
+    component: withScreens([HomeMigrateScreen], function HomeBoxMigrateRoute() {
+      return <HomeMigrateScreen />;
     }),
   });
 
@@ -167,6 +182,7 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     rooms,
     people,
     settings,
+    migrate,
     bringIn,
     compareSetup,
     tab,

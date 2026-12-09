@@ -13,14 +13,22 @@ import {
   FAKE_HOME_LETTERS,
   type FakeHomeApp,
   type FakeHomePerson,
+  type FakeMigrationScenario,
   fakeWhombatHomeCall,
   FAKE_HOME_BOX as HOME_BOX,
+  isFakeMigrationScenario,
   FAKE_HOME_KEYS as KEYS,
 } from '@whombat/client/home-box-app/fake';
 import type { FoundHomeBox, HomeBoxHub, HomeBoxWhombat } from '../features/homeBoxApp/hub';
 
 /** Where the visual checks and a reviewer pick the shared Home box before the page loads. */
 export const HOME_BOXES_FIXTURE_KEY = 'whombat:fixture-homeboxes';
+
+/**
+ * Where the visual checks and a reviewer pick where the shared Home box's move from Home Assistant stands
+ * (`FAKE_MIGRATION_SCENARIOS`); `not_started` when it names none.
+ */
+export const HOME_MIGRATION_FIXTURE_KEY = 'whombat:fixture-home-migration';
 
 /** The fixture Whombat's device, as the name's menu knows it. */
 export const FIXTURE_WHOMBAT_DEVICE = 'fixture-whombat';
@@ -42,6 +50,17 @@ export function homeBoxesFixturePerson(option?: FakeHomePerson | false): FakeHom
   return stored && (PEOPLE as readonly string[]).includes(stored) ? (stored as FakeHomePerson) : null;
 }
 
+/** Where the shared Home box's move from Home Assistant stands in fixture mode. */
+export function homeMigrationFixtureScenario(): FakeMigrationScenario {
+  let stored: string | null = null;
+  try {
+    stored = typeof localStorage === 'undefined' ? null : localStorage.getItem(HOME_MIGRATION_FIXTURE_KEY);
+  } catch {
+    stored = null;
+  }
+  return isFakeMigrationScenario(stored) ? stored : 'not_started';
+}
+
 export interface FixtureHomeBoxHubOptions {
   as: FakeHomePerson;
   /** The fixture Whombat's name. */
@@ -51,6 +70,8 @@ export interface FixtureHomeBoxHubOptions {
   now?: () => Date;
   /** How long the made-up join takes before it waits for the owner (tests make it short). */
   joinMs?: number;
+  /** Where the move from Home Assistant stands; `HOME_MIGRATION_FIXTURE_KEY` by default. */
+  migration?: FakeMigrationScenario;
 }
 
 /** The shared Home box's hub in fixture mode, with the made-up Home box and the fixture Whombat. */
@@ -60,6 +81,7 @@ export function fixtureHomeBoxHub(options: FixtureHomeBoxHubOptions): HomeBoxHub
     as: options.as,
     now,
     via: { device: FIXTURE_WHOMBAT_DEVICE, name: options.whombatName },
+    migration: options.migration ?? homeMigrationFixtureScenario(),
   });
   const listeners = new Set<() => void>();
   let linked = true;
@@ -120,6 +142,7 @@ export function fixtureHomeBoxHub(options: FixtureHomeBoxHubOptions): HomeBoxHub
     whombatName: (device) => (device === FIXTURE_WHOMBAT_DEVICE ? options.whombatName : null),
     connection: (box) => (linked && box === app.box ? app.connection : null),
     whombatApi: (device) => (device === FIXTURE_WHOMBAT_DEVICE && whombat.owner ? whombatApi : null),
+    haApi: (device) => (device === FIXTURE_WHOMBAT_DEVICE && whombat.owner ? whombatApi : null),
     async find(): Promise<FoundHomeBox[]> {
       const out = fakeWhombatHomeCall(app, 'join.find', {}, { now });
       return out.ok ? (out.output as { waiting: FoundHomeBox[] }).waiting : [];

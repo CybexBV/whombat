@@ -3,8 +3,9 @@
  * says it, its key), the person's role there, and for those who set the home up the Home box's own rows, as Settings →
  * This Whombat → Whombat Home showed them: what it reads (with Change), its updates, and for the owner its backups and
  * recovery code, and for the owner first the Control switch that pauses all control, then the switch for the Home box's
- * own Link, with the code that adds it to their Whombat account while that waits. Everything goes through the person's
- * own sealed session (`useHomeApi`).
+ * own Link, with the code that adds it to their Whombat account while that waits; then, for owners and admins, the Home
+ * Assistant the home moves from and where that move stands (HomeMigrateParts.tsx). Everything goes through the
+ * person's own sealed session (`useHomeApi`).
  */
 import {
   type HomeBoxSettingsRowsView,
@@ -37,6 +38,7 @@ import hb from '../homeBox/HomeBox.module.css';
 import { ControlRow } from '../homeBox/HomeBoxPage';
 import { BackupsRow, SourcesRow } from '../homeBox/HomeBoxSetup';
 import { type HomeBoxHere, useHomeBoxHere } from './context';
+import { HomeMigrateSettingsRows } from './HomeMigrateParts';
 import s from './HomePeoplePage.module.css';
 import { PendingCode, useOwnLinkSwitch } from './OwnLinkParts';
 
@@ -95,6 +97,8 @@ function Settings({ here }: { here: HomeBoxHere }) {
                 rules={homeRulesSpoken(here.state.api)}
               />
             ) : null}
+            {/* The move from Home Assistant, for owners and admins: which one, and where it stands. */}
+            {powers.setUp && here.state.phase === 'open' ? <HomeMigrateSettingsRows here={here} /> : null}
             {role && roleView ? (
               <div className={hb.row} data-home-box-row="you">
                 <dt className={hb.rowLabel}>{words.people.you}</dt>

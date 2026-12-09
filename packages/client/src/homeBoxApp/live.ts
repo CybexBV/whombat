@@ -25,6 +25,9 @@ const RULE_CALLS = {
   scenes: ['scenes', 'room', 'rules', 'rule'],
 } as const;
 
+/** What the move from Home Assistant changes, from Home API 2.4: the move itself, its guesses and the card on Home. */
+const MIGRATION_CALLS = ['migration', 'import.review', 'overview', 'homeAssistant'] as const;
+
 function readAgain(qc: QueryClient, call: string): void {
   void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call }] });
 }
@@ -47,6 +50,7 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
         if (part === 'people' || part === 'invites' || part === 'joins' || part === 'you')
           for (const call of PEOPLE_CALLS[part]) readAgain(qc, call);
         if (part === 'rules' || part === 'scenes') for (const call of RULE_CALLS[part]) readAgain(qc, call);
+        if (part === 'migration') for (const call of MIGRATION_CALLS) readAgain(qc, call);
       }
       return true;
     }

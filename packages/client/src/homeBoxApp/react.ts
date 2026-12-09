@@ -182,4 +182,5 @@ export function useHomeUpdatesChannelSet(api: HomeAppApi | null) {
     },
   });
 }
+export * from './migrateReact';
 export * from './rulesReact';

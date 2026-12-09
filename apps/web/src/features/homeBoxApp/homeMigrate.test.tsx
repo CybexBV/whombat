@@ -1,0 +1,232 @@
+/**
+ * The move from Home Assistant on a shared Home box (docs/decisions/home.md): the wizard's steps, Shadow, Take over and
+ * Hand back, and Settings' two rows, against the fixture world's made-up Home box and Whombat
+ * (`@whombat/client/home-box-app/fake`), as its owner, an admin or a member. Words come from the shared tree.
+ */
+import { QueryClient } from '@tanstack/react-query';
+import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
+import { render, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { homeMigrateWords } from '@whombat/client/home-box-app';
+import type { FakeMigrationScenario } from '@whombat/client/home-box-app/fake';
+import { useHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
+import type { ReactNode } from 'react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { HOME_MIGRATION_FIXTURE_KEY } from '../../app/homeBoxAppFixtures';
+import { Providers } from '../../app/providers';
+import { type AppServices, createAppServices } from '../../app/services';
+import { HomeBoxProvider, useHomeBoxEntries, useHomeHub } from './context';
+import { HomeBoxSettingsPage } from './HomeBoxSettingsPage';
+import { HomeMigratePage } from './HomeMigratePage';
+
+const W = homeMigrateWords('en');
+
+function services(as: 'owner' | 'admin' | 'member', migration: FakeMigrationScenario): AppServices {
+  localStorage.setItem(HOME_MIGRATION_FIXTURE_KEY, migration);
+  return createAppServices({
+    fixtures: { homeBoxes: as, homeJoinMs: 1 },
+    queryClient: new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } }),
+  });
+}
+
+afterEach(() => localStorage.removeItem(HOME_MIGRATION_FIXTURE_KEY));
+
+function renderIn(app: AppServices, ui: ReactNode) {
+  const router = createRouter({
+    routeTree: createRootRoute({ component: () => ui }),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+    notFoundMode: 'root',
+  });
+  return render(
+    <Providers services={app}>
+      <RouterProvider router={router} />
+    </Providers>,
+  );
+}
+
+function InHomeBox({ children }: { children: ReactNode }) {
+  const hub = useHomeHub();
+  const entry = useHomeBoxEntries(hub)[0];
+  const connection = hub && entry ? hub.connection(entry.box) : null;
+  const client = useHomeBoxQueryClient(entry?.box ?? '');
+  if (!hub || !entry || !connection) return null;
+  return (
+    <HomeBoxProvider hub={hub} entry={entry} connection={connection} client={client}>
+      {children}
+    </HomeBoxProvider>
+  );
+}
+
+/** The element once it is there. */
+async function found(selector: string): Promise<HTMLElement> {
+  return waitFor(
+    () => {
+      const el = document.querySelector(selector);
+      if (!el) throw new Error(`no ${selector} yet`);
+      return el as HTMLElement;
+    },
+    { timeout: 5_000 },
+  );
+}
+
+const enabled = async (selector: string) =>
+  waitFor(
+    () => {
+      const el = document.querySelector(selector) as HTMLButtonElement | null;
+      if (!el || el.disabled) throw new Error(`${selector} isn't ready`);
+      return el;
+    },
+    { timeout: 5_000 },
+  );
+
+describe('the wizard', () => {
+  it('picks the Home Assistant that works, brings the home in, checks a guess and starts Shadow', async () => {
+    const user = userEvent.setup();
+    renderIn(
+      services('owner', 'not_started'),
+      <InHomeBox>
+        <HomeMigratePage />
+      </InHomeBox>,
+    );
+    // The one that works is picked by itself; the one that can't be used can't be picked.
+    const works = await found('[data-home-migrate-ha-state="works"]');
+    expect(works.getAttribute('aria-checked')).toBe('true');
+    expect(
+      document.querySelector('[data-home-migrate-ha-state="cant_use"]')?.getAttribute('aria-disabled'),
+    ).toBe('true');
+    await user.click(await enabled('[data-home-migrate-continue]'));
+
+    // Bring in reads Home Assistant at once, then brings it in.
+    await found('[data-home-migrate-step="bring_in"]');
+    await found('[data-home-migrate-group="devices"]');
+    await user.click(await enabled('[data-home-migrate-continue]'));
+
+    // A guess answered Right says it was checked.
+    await found('[data-home-migrate-step="rooms"]');
+    const right = await found('[data-home-migrate-guess] [data-home-migrate-right]');
+    const guess = right.closest('[data-home-migrate-guess]')?.getAttribute('data-home-migrate-guess');
+    await user.click(right);
+    await waitFor(() =>
+      expect(
+        document.querySelector(`[data-home-migrate-guess="${guess}"] [data-home-migrate-right]`),
+      ).toBeNull(),
+    );
+    await user.click(await enabled('[data-home-migrate-continue]'));
+
+    await found('[data-home-migrate-step="choose"]');
+    await user.click(await enabled('[data-home-migrate-start-shadow]'));
+    await found('[data-home-migrate-screen="shadow"]');
+    expect(document.querySelector('[data-home-migrate-tile="sent"]')?.textContent).toContain(
+      W.shadow.nothing,
+    );
+  });
+
+  it('goes back a step, and the move keeps where it is', async () => {
+    const user = userEvent.setup();
+    renderIn(
+      services('admin', 'rooms'),
+      <InHomeBox>
+        <HomeMigratePage />
+      </InHomeBox>,
+    );
+    await found('[data-home-migrate-step="rooms"]');
+    await user.click(await enabled('[data-home-migrate-back]'));
+    await found('[data-home-migrate-step="bring_in"]');
+  });
+
+  it('tells a member the move is an owner’s or admin’s', async () => {
+    renderIn(
+      services('member', 'shadow'),
+      <InHomeBox>
+        <HomeMigratePage />
+      </InHomeBox>,
+    );
+    await found('[data-home-migrate="not-yours"]');
+    expect(document.querySelector('[data-home-migrate-step]')).toBeNull();
+  });
+});
+
+describe('Take over', () => {
+  it('takes a room over and hands it back, then hands everything back to Shadow', async () => {
+    const user = userEvent.setup();
+    renderIn(
+      services('owner', 'taking_over'),
+      <InHomeBox>
+        <HomeMigratePage />
+      </InHomeBox>,
+    );
+    await found('[data-home-migrate-screen="take_over"]');
+    expect(
+      document
+        .querySelector('[data-home-migrate-stage="control"]')
+        ?.getAttribute('data-home-migrate-stage-state'),
+    ).toBe('done');
+    expect(
+      document
+        .querySelector('[data-home-migrate-stage="energy"]')
+        ?.getAttribute('data-home-migrate-stage-state'),
+    ).toBe('wait');
+
+    const take = await enabled('[data-home-migrate-take-group]');
+    const group = take.getAttribute('data-home-migrate-take-group') as string;
+    const row = () => document.querySelector(`[data-home-migrate-group="${group}"]`);
+    await user.click(take);
+    await waitFor(() => expect(row()?.getAttribute('data-home-migrate-group-state')).toBe('taken'), {
+      timeout: 5_000,
+    });
+    await user.click(await enabled(`[data-home-migrate-hand-back-group="${group}"]`));
+    await waitFor(() => expect(row()?.getAttribute('data-home-migrate-group-state')).toBe('ready'), {
+      timeout: 5_000,
+    });
+
+    await user.click(await enabled('[data-home-migrate-everything]'));
+    await user.click(await enabled('[data-home-migrate-everything-yes]'));
+    await found('[data-home-migrate-screen="shadow"]');
+  });
+
+  it('leaves taking control to the owner', async () => {
+    renderIn(
+      services('admin', 'ready'),
+      <InHomeBox>
+        <HomeMigratePage />
+      </InHomeBox>,
+    );
+    const user = userEvent.setup();
+    await user.click(await found('[data-home-migrate-take]'));
+    const control = await found('[data-home-migrate-take="control"]');
+    expect((control as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('Settings', () => {
+  it('shows an owner the Home Assistant it moves from and where the move stands', async () => {
+    renderIn(
+      services('owner', 'shadow'),
+      <InHomeBox>
+        <HomeBoxSettingsPage />
+      </InHomeBox>,
+    );
+    const ha = await found('[data-home-box-row="home-assistant"]');
+    expect(ha.querySelector('[data-home-migrate-ha-change]')).toBeTruthy();
+    const move = await found('[data-home-box-row="migrate"]');
+    expect(move.querySelector('[data-home-migrate-row="shadow"]')).toBeTruthy();
+    // Control paused for Shadow says so.
+    await waitFor(() =>
+      expect(document.querySelector('[data-home-box-row="control"]')?.textContent).toContain(
+        W.settings.paused,
+      ),
+    );
+  });
+
+  it('gives a member neither row', async () => {
+    renderIn(
+      services('member', 'shadow'),
+      <InHomeBox>
+        <HomeBoxSettingsPage />
+      </InHomeBox>,
+    );
+    await found('[data-home-box-row="you"]');
+    expect(document.querySelector('[data-home-box-row="home-assistant"]')).toBeNull();
+    expect(document.querySelector('[data-home-box-row="migrate"]')).toBeNull();
+  });
+});
