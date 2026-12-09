@@ -48,6 +48,7 @@ class Guard {
         kind: conversations.kind,
         chatArchivedAt: conversations.chatArchivedAt,
         channelVisibility: conversations.channelVisibility,
+        channelDeletedAt: conversations.channelDeletedAt,
       })
       .from(conversations)
       .where(eq(conversations.id, id));

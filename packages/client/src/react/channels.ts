@@ -21,7 +21,7 @@ import {
   type UpdateChannelBody,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { protocolAtLeast, VIEWING_MINOR } from '@whombat/protocol/session';
+import { CHANNEL_DELETE_MINOR, protocolAtLeast, VIEWING_MINOR } from '@whombat/protocol/session';
 import { useCallback, useMemo } from 'react';
 import { threadUnreadCounts, withThreadRead } from '../chat/unread';
 import type { CommitResult, ResponseData } from '../http/types';
@@ -385,6 +385,32 @@ export function useUpdateChannel(burrow: string) {
         params: { burrow, conversationId: conversationId as never },
         body,
       }),
+    onSettled: () => invalidateChannels(qc),
+  });
+}
+
+/**
+ * Whether the Whombat deletes channels for good (`channels.delete`, minor 126): an app offers Delete on an archived
+ * channel only then.
+ */
+export function useChannelDelete(): boolean {
+  return protocolAtLeast(useSessionProtocol(), CHANNEL_DELETE_MINOR);
+}
+
+/**
+ * Deletes an archived channel for good (`channels.delete`, the owner's): the lists read again whatever the answer, as
+ * its `channels.changed` frame makes everyone's devices do.
+ */
+export function useDeleteChannel(burrow: string) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  return useMutation<
+    CommitResult<ResponseData<typeof api.channels.delete>>,
+    Error,
+    { conversationId: string }
+  >({
+    mutationFn: ({ conversationId }) =>
+      client.request(api.channels.delete, { params: { burrow, conversationId: conversationId as never } }),
     onSettled: () => invalidateChannels(qc),
   });
 }

@@ -3,7 +3,7 @@
  * same thread machinery as Chat's rooms (`chats/read.ts`, `chats/unread.ts`, `chats/settle.ts`), over a channel row.
  * Everyone on the Whombat lists and reads the channels they see (`./access.ts`; one they don't see is `not_found`) and
  * keeps their own read markers; settling is for everyone who sees it; making and changing one is the owner's and the
- * admins' (`owner_only` for a member). Writes are commands in the commit pipeline.
+ * admins' (`owner_only` for a member), deleting one for good the owner's. Writes are commands in the commit pipeline.
  */
 import { type AnyEndpoint, api } from '@whombat/core';
 import { markThreadUnread } from '../chats/mark-unread';
@@ -17,7 +17,7 @@ import { loadMessageRow } from '../read/messages';
 import { commitAs } from '../routes/burrows';
 import { type Handler, type RouteDef, route } from '../routes/define';
 import { type ChannelViewer, seesEveryChannel } from './access';
-import { createChannel, ownerOnly, updateChannel } from './commands';
+import { createChannel, deleteChannel, ownerOnly, updateChannel } from './commands';
 import { setChannelNotify } from './notify';
 import {
   channelFor,
@@ -65,6 +65,11 @@ export const channelRoutes = [
     await commitAs(ctx, updateChannel, { conversationId: ctx.params.conversationId, ...ctx.body });
     const row = await channelRow(ctx.services.db, ctx.access.burrow.id, ctx.params.conversationId);
     return { channel: await channelFor(ctx.services.db, ctx.access.principal.id, row) };
+  }),
+
+  // Deleting for good is the owner's (the command refuses an admin with words that say so).
+  channelRoute(api.channels.delete, async (ctx) => {
+    return commitAs(ctx, deleteChannel, { conversationId: ctx.params.conversationId });
   }),
 
   // What the caller hears about a channel they see: their own choice (the owner, an admin or a member alike).

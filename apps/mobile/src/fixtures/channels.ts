@@ -1,8 +1,8 @@
 /**
  * The demo world's channels (Whombat members-channels.md; app members-channels.md): Mara's Whombat shares `# general`
  * with everyone, `# shop` (where the assistant is at work) with Sam, whom she invited (Ask), and `# ops` only with
- * Noor, her admin, and herself. The Chat tab shows its rooms with them; making, renaming, archiving, choosing who sees
- * one and what Mara hears about it works in memory. Their threads start empty: what is said in a channel is the live
+ * Noor, her admin, and herself; `# old-shop` is archived. The Chat tab shows its rooms with them; making, renaming,
+ * archiving, bringing back, deleting an archived one, choosing who sees one and what Mara hears about it works in memory. Their threads start empty: what is said in a channel is the live
  * world's.
  */
 import type { Channel, ChannelPerson } from '@whombat/core';
@@ -99,6 +99,7 @@ export function createChannelFixtures(now: () => Date): ChannelFixtures {
       working: true,
     }),
     channel('ops', 'ops', 'Servers, backups and the odd fire', { visibility: 'picked' }),
+    channel('old-shop', 'old-shop', 'The webshop before the move', { archived: true }),
   ];
   const find = (id: string | undefined) => list.find((c) => c.id === id);
   const missing = () => json({ error: { code: 'not_found', message: 'No such channel' } }, 404);
@@ -135,6 +136,23 @@ export function createChannelFixtures(now: () => Date): ChannelFixtures {
           const next = { ...found, ...(body() as Partial<Channel>) };
           list = list.map((c) => (c.id === found.id ? next : c));
           return json({ channel: next });
+        }
+        case 'channels.delete': {
+          const found = find(params.conversationId);
+          if (!found) return missing();
+          if (!found.archived)
+            return json(
+              {
+                error: {
+                  code: 'conflict',
+                  message: 'Archive the channel first',
+                  details: { code: 'channel_not_archived' },
+                },
+              },
+              409,
+            );
+          list = list.filter((c) => c.id !== found.id);
+          return json({ conversationId: found.id, removed: 0 });
         }
         case 'channels.setNotify': {
           const found = find(params.conversationId);

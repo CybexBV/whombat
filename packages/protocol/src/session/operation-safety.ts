@@ -524,6 +524,7 @@ const TABLE = {
   'channels.list': READ,
   'channels.create': RECEIPT,
   'channels.update': RECEIPT,
+  'channels.delete': DESTRUCTIVE,
   'channels.people': READ,
   'channels.threads': READ,
   'channels.unread': READ,

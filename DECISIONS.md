@@ -14,7 +14,7 @@ decision gets a row in the section it belongs to.
 | # | Decision |
 |---|---|
 | OP-01…OP-03 | A Whombat has one owner; others sign in only as members the owner invited, and outsiders only send things in. (`one-person.md`, `members-channels.md`) |
-| MC-01…MC-46 | Invited members and admins share channels with the owner, each seeing the ones open to all or picked for them; the assistant works by what the owner allows. (`members-channels.md`) |
+| MC-01…MC-48 | Invited members and admins share channels with the owner, each seeing the ones open to all or picked for them; the assistant works by what the owner allows. (`members-channels.md`) |
 | OA-01…OA-07 | Exactly one agent, made with the Whombat and never hired or removed; it never wakes itself. (`one-agent.md`) |
 | OA-08, AV-01…AV-13 | The person chooses the agent's name and way of talking. (`one-agent.md`, `agent-voices.md`) |
 | ALK-01…ALK-15 | Each agent has a look, Dusty or one of four friends, and the apps help give each Whombat its own name and look. (`agent-looks.md`) |
@@ -381,6 +381,7 @@ decision gets a row in the section it belongs to.
 | HOM-129 | Bring in's guesses are checked with `import.review` and `import.review.check`; `devices.place` moves a device. (`home.md`) |
 | HOM-130 | Everyone hears the move's card on Home in the overview; only owners and admins hear where the wizard was and the open guesses. (`home.md`) |
 | HOM-131 | “Home is ready to take over” goes once to owners and admins through their Whombat's `notify`, only on links at 2.4. (`home.md`) |
+| HOM-132 | A Home box keeps the home's time in one zone, `whombatHome.timeZone` (default Europe/Amsterdam): screen, rules, backups. (`home.md`) |
 
 ## Conversations and behaviour
 

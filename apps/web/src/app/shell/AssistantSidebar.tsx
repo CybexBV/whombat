@@ -1,8 +1,8 @@
 import { replaceEqualDeep } from '@tanstack/react-query';
 import { Link, useRouter, useRouterState } from '@tanstack/react-router';
 import type { ThemeChoice } from '@whombat/client';
-import { THEME_CHOICES, teamReportWords } from '@whombat/client';
-import { useTeamReportsEntry } from '@whombat/client/react';
+import { channelLabel, membersErrorText, THEME_CHOICES, teamReportWords } from '@whombat/client';
+import { useChannels, useTeamReportsEntry, useUpdateChannel } from '@whombat/client/react';
 import {
   ChevronRight,
   Folder,
@@ -30,7 +30,12 @@ import { Icon } from '../../components/Icon';
 import { isApplePlatform, Kbd } from '../../components/Kbd';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { StatusMark } from '../../components/StatusMark';
-import { NewChannelDialog } from '../../features/channels/ChannelDialogs';
+import { useToast } from '../../components/Toast';
+import {
+  ChannelSettingsDialog,
+  channelRefusal,
+  NewChannelDialog,
+} from '../../features/channels/ChannelDialogs';
 import { useInboxSplit } from '../../features/chats/inboxNav';
 import { useClearChat } from '../../features/chats/useClearChat';
 import { useSettleFinishedThreads } from '../../features/chats/useSettle';
@@ -50,7 +55,7 @@ import {
   type AssistantSidebarModel,
   navMenu,
 } from './assistantSidebarModel';
-import { type ContextMenuItem, useRowMenu } from './ContextMenu';
+import { type ContextMenuItem, type RowMenu, useRowMenu } from './ContextMenu';
 import type { ChannelsSidebarSection } from './channelsSidebar';
 import { WhombatSwitcher } from './WhombatSwitcher';
 
@@ -202,6 +207,7 @@ export const AssistantSidebar = memo(function AssistantSidebar({ model, onSignOu
                     // Private is Chat: it has Chat's right-click menu.
                     privateMenu={onMenu({ id: 'chat', href: '/chat', label: rooms.rows[0]?.label ?? '' })}
                     menuOpen={menu.openKey === 'nav:chat'}
+                    menu={menu}
                     onCreated={(id) => navigate(`/channels/${id}`)}
                   />
                 ) : null}
@@ -271,7 +277,9 @@ export const AssistantSidebar = memo(function AssistantSidebar({ model, onSignOu
 /**
  * The rooms under Chat (members-channels.md), one step in on a quiet rail: Private with its lock, each `# name` with
  * its signs (a pulsing dot while the assistant works there, a lock on a channel only the people picked see, `@n` or the
- * count), and for the owner and admins New channel, which opens its dialog here.
+ * count), and for the owner and admins New channel, which opens its dialog here. For them a channel's right-click
+ * menu has Channel settings and Archive channel, which archives at once and leaves the channel if it is open; a
+ * member's channels have no menu.
  */
 function ChatRooms({
   burrow,
@@ -280,6 +288,7 @@ function ChatRooms({
   onOpenChange: setOpen,
   privateMenu,
   menuOpen,
+  menu,
   onCreated,
 }: {
   burrow: string;
@@ -288,9 +297,45 @@ function ChatRooms({
   onOpenChange: (open: boolean) => void;
   privateMenu: ((event: MouseEvent<HTMLAnchorElement>) => void) | undefined;
   menuOpen: boolean;
+  menu: RowMenu;
   onCreated: (id: string) => void;
 }) {
+  const { t, tag } = useWebI18n();
   const firstChannel = !section.rows.some((r) => r.kind === 'channel');
+  // New channel is the owner's and admins', and so is setting up and archiving one.
+  const manages = section.create !== null;
+  const { data: listed } = useChannels(manages ? burrow : null);
+  const update = useUpdateChannel(burrow);
+  const toast = useToast();
+  const navigate = useNavigateHref();
+  const [settingUpId, setSettingUp] = useState<string | null>(null);
+  const settingUp = listed?.channels.find((c) => c.id === settingUpId && !c.archived) ?? null;
+  // An archived channel that is open leaves for the channels' page, as its own settings do.
+  const leave = (id: string) => {
+    if (section.rows.some((r) => r.id === id && r.selected)) navigate('/channels', { replace: true });
+  };
+  const archive = async (id: string) => {
+    try {
+      const why = channelRefusal(await update.mutateAsync({ conversationId: id, archived: true }), tag);
+      if (why) toast.show(why);
+      else leave(id);
+    } catch (err) {
+      toast.show(membersErrorText(err, tag));
+    }
+  };
+  const channelMenu = (r: ChannelsSidebarSection['rows'][number]) =>
+    manages && r.kind === 'channel'
+      ? (event: MouseEvent<HTMLAnchorElement>) =>
+          menu.open(event, `channel:${r.id}`, channelLabel(r.label, tag), [
+            { label: t('mc.channels.settings'), onSelect: () => setSettingUp(r.id) },
+            {
+              label: t('mc.channels.archive'),
+              danger: true,
+              separated: true,
+              onSelect: () => void archive(r.id),
+            },
+          ])
+      : undefined;
   return (
     <div className={styles.rooms} data-channels="">
       {section.rows.map((r) => (
@@ -302,11 +347,12 @@ function ChatRooms({
             r.selected && styles.channelOn,
             r.fresh && styles.channelNew,
             r.kind === 'private' && menuOpen && styles.menuOpen,
+            menu.openKey === `channel:${r.id}` && styles.menuOpen,
           )}
           aria-current={r.selected ? 'page' : undefined}
           aria-label={r.ariaLabel}
           data-channel={r.id}
-          onContextMenu={r.kind === 'private' ? privateMenu : undefined}
+          onContextMenu={r.kind === 'private' ? privateMenu : channelMenu(r)}
         >
           <span className={styles.channelGlyph} aria-hidden="true">
             {r.kind === 'private' ? <Icon icon={Lock} size={14} /> : '#'}
@@ -352,6 +398,15 @@ function ChatRooms({
             onCreated={(c) => {
               setOpen(false);
               onCreated(c.id);
+            }}
+          />
+          <ChannelSettingsDialog
+            burrow={burrow}
+            channel={settingUp}
+            onClose={() => setSettingUp(null)}
+            onArchived={() => {
+              setSettingUp(null);
+              if (settingUpId) leave(settingUpId);
             }}
           />
         </>

@@ -66,6 +66,7 @@ export const WORK_SETTINGS = {
   // Channels are rooms like Chat: the assistant has its own tools there. It renames one as the owner asks; making one
   // (who sees it: everyone unless it says otherwise) and archiving it ask.
   'channels.create': ask('you.people', 'Make a channel'),
+  'channels.delete': ask('you.people', 'Delete a channel for good'),
   'channels.list': NONE,
   'channels.markUnread': NONE,
   'channels.people': NONE,
