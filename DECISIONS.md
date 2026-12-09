@@ -381,6 +381,7 @@ decision gets a row in the section it belongs to.
 | HOM-129 | Bring in's guesses are checked with `import.review` and `import.review.check`; `devices.place` moves a device. (`home.md`) |
 | HOM-130 | Everyone hears the move's card on Home in the overview; only owners and admins hear where the wizard was and the open guesses. (`home.md`) |
 | HOM-131 | “Home is ready to take over” goes once to owners and admins through their Whombat's `notify`, only on links at 2.4. (`home.md`) |
+| HOM-132 | A Home box keeps the home's time in one zone, `whombatHome.timeZone` (default Europe/Amsterdam): screen, rules, backups. (`home.md`) |
 
 ## Conversations and behaviour
 
