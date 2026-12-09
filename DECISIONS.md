@@ -384,6 +384,10 @@ decision gets a row in the section it belongs to.
 | HOM-132 | A Home box keeps the home's time in one zone, `whombatHome.timeZone` (default Europe/Amsterdam): screen, rules, backups. (`home.md`) |
 | HOM-133 | A Whombat or Home box always works on its own; Whombat Link is the one service it may need. A Whombat is a Home box's last way in. (`home.md`) |
 | HOM-134 | A device the Home box doesn't know sees one notice naming the device and what to do, not Home's tabs, with no Try again. (`home.md`) |
+| HOM-135 | Home API 2.5 discovers LAN gear passively (mDNS, CoIoT, KNX search on port 4786) with zero port scans; firewall opens only on add/test. (`home.md`) |
+| HOM-136 | Home vendor logos live offline as SVGs in `@whombat/brand` keyed by an open `brand` slug, with clean fallbacks for unknown or KNX/Menerga. (`home.md`) |
+| HOM-137 | A fresh Home box edits its name, time zone, coordinates, floors, rooms and devices at runtime; Shellys key by hardware id and support Gen 4. (`home.md`) |
+| HOM-138 | Home Assistant Bring in accepts non-KNX homes, preserves floor language, and keeps Dutch energy manager defaults off until configured. (`home.md`) |
 
 ## Conversations and behaviour
 

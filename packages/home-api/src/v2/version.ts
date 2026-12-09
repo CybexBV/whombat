@@ -24,8 +24,11 @@ export {
  * release channel the Home box takes its updates from, Production or Beta (`updates.channel.set`). 2.3 is the Home box
  * without a Whombat: the letters on its app port on the home network (`ws://<address>:4792/letters`, so the person's
  * phone claims it directly) and the code that adds its own Link to the owner's Whombat account (`OwnLink.pending`). 2.4
- * is the move from Home Assistant (`migration.ts`): a Whombat's own `ha.candidates` and `ha.handOver` for its owner, and
+ * 2.4 is the move from Home Assistant (`migration.ts`): a Whombat's own `ha.candidates` and `ha.handOver` for its owner, and
  * on the Home box `migration`, `migration.set`, `import.review`, `import.review.check`, `devices.place`, the daily match
- * score and why control is paused.
+ * score and why control is paused. 2.5 adds passive-first network discovery (`discovery`, `discovery.scan`,
+ * `discovery.add`, `discovery.addManual`, `discovery.ignore`), vendor `brand` slugs, Shelly Gen 4 + hardware ids,
+ * configurable Victron VE.Bus unit, and direct home management (`place`, `place.set`, `floors.*`, `rooms.*`,
+ * `devices.update`, `devices.delete`).
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 4 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 5 };

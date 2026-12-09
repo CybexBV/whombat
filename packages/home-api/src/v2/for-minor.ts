@@ -10,6 +10,7 @@
  */
 
 import type { HomeCallName, HomeCallOutput } from './calls.js';
+import { HOME_DISCOVERY_MINOR } from './discovery.js';
 import type { HomeLiveMessage } from './live.js';
 import { HOME_MIGRATION_MINOR } from './migration.js';
 import { HOME_RULES_MINOR } from './rules.js';
@@ -73,14 +74,69 @@ function without24(call: HomeCallName, value: Json): Json {
   }
 }
 
-/** An answer's output as an asker at `minor` of major 2 may hear it. Unchanged for an asker at 2.4 or later. */
+/** A copy without what 2.5 added to the answers of calls older than it. */
+function without25(call: HomeCallName, value: Json): Json {
+  if (!isObject(value)) return value;
+  switch (call) {
+    case 'devices':
+      return Array.isArray(value.rows)
+        ? { ...value, rows: value.rows.map((r) => omit(r, ['brand']) as Json) }
+        : value;
+    case 'device':
+      return isObject(value.device) ? { ...value, device: omit(value.device, ['brand']) as Json } : value;
+    case 'room':
+      return Array.isArray(value.groups)
+        ? {
+            ...value,
+            groups: value.groups.map((g) =>
+              isObject(g) && Array.isArray(g.devices)
+                ? { ...g, devices: g.devices.map((d) => omit(d, ['brand']) as Json) }
+                : g,
+            ),
+          }
+        : value;
+    case 'sources':
+    case 'sources.set': {
+      const next: JsonObject = { ...value };
+      if (Array.isArray(value.state)) {
+        next.state = value.state.map((s) => omit(s, ['brand']) as Json);
+      }
+      if (isObject(value.settings)) {
+        const settings: JsonObject = { ...value.settings };
+        if (isObject(settings.victron)) {
+          settings.victron = omit(settings.victron, ['vebusUnit']) as Json;
+        }
+        if (isObject(settings.shelly) && Array.isArray(settings.shelly.devices)) {
+          settings.shelly = {
+            ...settings.shelly,
+            devices: settings.shelly.devices.map((d) => {
+              const stripped = omit(d, ['id', 'auth']);
+              if (isObject(stripped) && stripped.generation === 4) {
+                return { ...stripped, generation: 3 };
+              }
+              return stripped as Json;
+            }),
+          };
+        }
+        next.settings = settings;
+      }
+      return next;
+    }
+    default:
+      return value;
+  }
+}
+
+/** An answer's output as an asker at `minor` of major 2 may hear it. Unchanged for an asker at 2.5 or later. */
 export function answerForMinor<N extends HomeCallName>(
   call: N,
   output: HomeCallOutput<N>,
   minor: number,
 ): HomeCallOutput<N> {
-  if (minor >= HOME_MIGRATION_MINOR) return output;
-  const before24 = without24(call, output as Json);
+  if (minor >= HOME_DISCOVERY_MINOR) return output;
+  const before25 = without25(call, output as Json);
+  if (minor >= HOME_MIGRATION_MINOR) return before25 as HomeCallOutput<N>;
+  const before24 = without24(call, before25);
   if (minor >= HOME_RULES_MINOR) return before24 as HomeCallOutput<N>;
   const scenesHere = call === 'room' || (call === 'widget' && (output as { view?: string }).view === 'room');
   return without21(before24, scenesHere) as HomeCallOutput<N>;
@@ -88,10 +144,19 @@ export function answerForMinor<N extends HomeCallName>(
 
 /** A live message as an asker at `minor` of major 2 may hear it; null when it shouldn't hear it at all. */
 export function liveForMinor(message: HomeLiveMessage, minor: number): HomeLiveMessage | null {
-  if (minor >= HOME_MIGRATION_MINOR) return message;
-  const before24 = without24Live(message);
+  if (minor >= HOME_DISCOVERY_MINOR) return message;
+  const before25 = without25Live(message);
+  if (before25 === null || minor >= HOME_MIGRATION_MINOR) return before25;
+  const before24 = without24Live(before25);
   if (before24 === null || minor >= HOME_RULES_MINOR) return before24;
   return without21Live(before24);
+}
+
+/** A live message without what 2.5 added; null when nothing is left of it. */
+function without25Live(message: HomeLiveMessage): HomeLiveMessage | null {
+  if (message.kind !== 'changed') return message;
+  const what = message.what.filter((w) => w !== 'discovery');
+  return what.length > 0 ? { ...message, what } : null;
 }
 
 /** A live message without what 2.4 added; null when nothing is left of it. */

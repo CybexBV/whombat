@@ -4,6 +4,7 @@
  */
 import { z } from 'zod';
 import {
+  BrandSlug,
   CompareState,
   Count,
   DeviceId,
@@ -58,6 +59,8 @@ export const DeviceRow = z.object({
   roomName: Name.nullable(),
   kind: DeviceKind,
   maker: Maker,
+  /** From Home API 2.5: the device's hardware brand slug for vendor logo rendering; absent for askers below 2.5. */
+  brand: BrandSlug.optional(),
   /** Shown small in mono: the KNX group address of its main value, or the model. */
   where: Label,
   main: Value.nullable(),

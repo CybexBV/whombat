@@ -64,6 +64,23 @@ export const Maker = z.enum(MAKERS);
 export type Maker = z.infer<typeof Maker>;
 
 /**
+ * From Home API 2.5: the hardware vendor's own brand slug (`shelly`, `victron`, `menerga`, `knx`, `home-assistant`,
+ * `philips-hue`, …). Open string so older apps keep working when a newer Home box discovers a brand they don't know.
+ */
+export const BRAND_SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
+export const BrandSlug = z.string().regex(BRAND_SLUG_RE);
+export type BrandSlug = z.infer<typeof BrandSlug>;
+
+/** Shelly hardware generations supported by the Home box (Gen 4 speaks Gen 2+ local RPC). */
+export const ShellyGeneration = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]);
+export type ShellyGeneration = z.infer<typeof ShellyGeneration>;
+
+/** Default brand slug for a known driver maker (`charger` is the Victron EV Charging Station). */
+export function defaultBrandForMaker(maker: Maker): BrandSlug {
+  return maker === 'charger' ? 'victron' : maker;
+}
+
+/**
  * What a device is. A room page shows lights, blinds, climate (with the floor heating's valves), sensors (contacts,
  * sensors, buttons) and power. `valve` came with 1.2: a floor heating valve, how far open from 0 to 100 %, never a
  * blind; an asker below 1.2 hears it as `climate` (`deviceKindFor`).
