@@ -68,6 +68,23 @@ export function linkPriceWords(offer?: LinkOffer | null, locale?: string | null)
   };
 }
 
+/**
+ * The earlier price per box a subscription keeps while it is cheaper (`LinkPlan.earlierPrice`, one box), for the
+ * subscription's interval: “€2.50 a month”, “€25 a year”.
+ */
+export function linkEarlierPrice(
+  earlier: { monthCents: number; yearCents: number },
+  interval: 'month' | 'year' | undefined,
+  offer?: LinkOffer | null,
+  locale?: string | null,
+): string {
+  const { currency } = linkOfferOf(offer);
+  const w = clientTree(locale, LINK_OFFER_WORDS);
+  return interval === 'year'
+    ? interpolate(w.year, { amount: linkAmount(earlier.yearCents, currency, locale) })
+    : interpolate(w.month, { amount: linkAmount(earlier.monthCents, currency, locale) });
+}
+
 /** The one offer sentence: “First month free, then €4 a month for up to 3 Whombats, €1.50 a month for each one more”. */
 export function linkOfferSentence(offer?: LinkOffer | null, locale?: string | null): string {
   return linkPriceWords(offer, locale).offer;

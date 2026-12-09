@@ -20,7 +20,7 @@ import {
   type LinkInterval,
 } from './control';
 import { licenceDay } from './licence';
-import { type LinkOffer, linkPriceWords } from './link-offer';
+import { type LinkOffer, linkEarlierPrice, linkPriceWords } from './link-offer';
 
 /**
  * The words of the `/link` page and of Your Whombats, in a locale (English when none is given). The price lines are
@@ -45,6 +45,8 @@ export function whombatLinkText(locale?: string | null, offer?: LinkOffer | null
     priceMonth: fill(w.priceMonth),
     paidMonth: fill(w.paidMonth),
     paidYear: fill(w.paidYear),
+    /** A subscription that keeps its earlier price per box (one box): what it pays, and why it isn't today's offer. */
+    paidEarlier: (price: string) => fill(w.paidEarlier, { price }),
     trial: w.trial,
     /** Free time from Whombat or a promotion code (`LinkPlan.discount`). */
     freeUntil: (day: string) => fill(w.freeUntil, { day }),
@@ -376,11 +378,11 @@ function intervalPrice(plan: Pick<Plan, 'interval' | 'discount'>, T: WhombatLink
 /**
  * The plan's price line, never as if the full price were charged during free time: free for good, none; free time with
  * a card on file, the price that follows (“From 19 May 2027: €40 a year for up to 3 Whombats, €15 a year for each one
- * more, VAT included.”); free
- * time without a card (it ends unless one is added), what Link costs; paid, what the subscription pays.
+ * more, VAT included.”); free time without a card (it ends unless one is added), what Link costs; paid, what the
+ * subscription pays. A subscription on its earlier price per box (`earlierPrice`) says that price, not today's offer.
  */
 export function linkPriceLine(
-  plan: FreePlan & Pick<Plan, 'interval' | 'cardOnFile'>,
+  plan: FreePlan & Pick<Plan, 'interval' | 'cardOnFile' | 'earlierPrice'>,
   timeZone?: string,
   locale?: string | null,
   offer?: LinkOffer | null,
@@ -388,8 +390,13 @@ export function linkPriceLine(
   const T = whombatLinkText(locale, offer);
   const free = linkFreeTime(plan);
   if (free === 'forever') return null;
-  if (free && plan.cardOnFile) return T.thenFrom(intervalPrice(plan, T), dayIn(free.until, timeZone, locale));
+  const earlier = plan.earlierPrice
+    ? linkEarlierPrice(plan.earlierPrice, plan.interval, offer, locale)
+    : null;
+  if (free && plan.cardOnFile)
+    return T.thenFrom(earlier ?? intervalPrice(plan, T), dayIn(free.until, timeZone, locale));
   if (free || !plan.interval) return linkYearly(plan) ? T.price : T.priceMonth;
+  if (earlier) return T.paidEarlier(earlier);
   return plan.interval === 'year' ? T.paidYear : T.paidMonth;
 }
 

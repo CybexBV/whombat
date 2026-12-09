@@ -207,6 +207,26 @@ describe('the price, the year and free time (one-environment.md)', () => {
       '€50 a year',
     );
   });
+  it('a subscription on its earlier price says what it pays, not today’s offer', () => {
+    const earlierPrice = { monthCents: 250, yearCents: 2_500 };
+    const monthly = linkPriceLine(plan({ state: 'active', interval: 'month', discount: null, earlierPrice }));
+    expect(monthly).toBe(T.paidEarlier('€2.50 a month'));
+    expect(monthly).not.toContain(LINK_PRICE_TEXT);
+    expect(linkPriceLine(plan({ state: 'active', interval: 'year', discount: null, earlierPrice }))).toBe(
+      T.paidEarlier('€25 a year'),
+    );
+    expect(
+      linkPriceLine(plan({ state: 'active', interval: 'month', discount: null, earlierPrice }), TZ, 'nl-NL'),
+    ).toContain('€2,50 per maand');
+    // Free time with a card on file: the earlier price is what follows it.
+    const grant = { percentOff: 100, endsAt: DEC18, code: null };
+    expect(
+      linkPriceLine(
+        plan({ state: 'active', interval: 'month', discount: grant, cardOnFile: true, earlierPrice }),
+        TZ,
+      ),
+    ).toBe(T.thenFrom('€2.50 a month', '18 December 2026'));
+  });
   it('“2 months free” on the year is what twelve months cost more', () => {
     expect((12 * LINK_PRICE_CENTS - LINK_PRICE_YEAR_CENTS) / LINK_PRICE_CENTS).toBe(2);
     expect(T.yearChoice).toContain('2 months free');

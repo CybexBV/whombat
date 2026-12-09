@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LinkBackupAccount } from './control';
-import { linkBackupText, linkBackupView } from './link-backup';
+import { linkBackupLinkRuns, linkBackupText, linkBackupView } from './link-backup';
 
 const NOW = Date.parse('2026-12-09T12:00:00Z');
 const backup = (over: Partial<LinkBackupAccount> = {}): LinkBackupAccount => ({
@@ -61,5 +61,103 @@ describe('Link Backup on the account page', () => {
     expect(v).toMatchObject({ action: 'on', tone: 'warn' });
     expect(v?.line).toContain('9 January');
     expect(linkBackupText('en').offLead).toContain('30');
+  });
+
+  it('without a running Link: no Turn on, only that Link Backup comes with Whombat Link', () => {
+    const off = linkBackupView(backup(), { locale: 'en', linkRuns: false });
+    expect(off?.action).toBeNull();
+    expect(off?.note).toBeTruthy();
+    const readOnly = linkBackupView(backup({ state: 'read_only', deleteAt: NOW / 1000 + 86_400 }), {
+      locale: 'en',
+      linkRuns: false,
+    });
+    expect(readOnly?.action).toBeNull();
+    expect(readOnly?.line).toContain('kept until');
+    // On while Link has just ended: turning it off still works.
+    expect(linkBackupView(backup({ state: 'on' }), { linkRuns: false })?.action).toBe('off');
+    expect(linkBackupView(backup(), { locale: 'en', linkRuns: true })).toMatchObject({
+      action: 'on',
+      note: null,
+    });
+    expect(linkBackupView(backup(), { locale: 'nl', linkRuns: false })?.note).not.toBe(off?.note);
+  });
+
+  it('Link runs with a running plan, or while a box still has Link (comped, or in its last week)', () => {
+    const box = (state: 'on' | 'grace' | 'ended' | 'off') => ({
+      device: 'dev_1',
+      name: 'Home',
+      state,
+      since: 0,
+      graceEndsAt: null,
+      label: null,
+      host: null,
+      lastSeenAt: null,
+    });
+    const plan = (state: 'none' | 'trialing' | 'active' | 'past_due' | 'cancelled' | 'comp') => ({
+      state,
+      trialEndsAt: null,
+      currentPeriodEnd: null,
+      cancelAtPeriodEnd: false,
+      trialAvailable: false,
+      boxes: 0,
+    });
+    for (const state of ['trialing', 'active', 'past_due', 'comp'] as const)
+      expect(linkBackupLinkRuns({ plan: plan(state), boxes: [] })).toBe(true);
+    expect(linkBackupLinkRuns({ plan: plan('none'), boxes: [] })).toBe(false);
+    expect(linkBackupLinkRuns({ plan: plan('cancelled'), boxes: [box('ended')] })).toBe(false);
+    expect(linkBackupLinkRuns({ plan: plan('cancelled'), boxes: [box('grace')] })).toBe(true);
+    expect(linkBackupLinkRuns({ plan: plan('none'), boxes: [box('on')] })).toBe(true);
+  });
+
+  it('a gone Whombat’s copies: the day they are deleted, listed after the others', () => {
+    const v = linkBackupView(
+      backup({
+        state: 'on',
+        usedBytes: 16_000_000_000,
+        spaces: [
+          {
+            id: 'lbs_gone',
+            kind: 'repo',
+            device: 'dev_gone',
+            deviceName: 'Cabin',
+            boxKind: 'whombat',
+            bytes: 12_000_000_000,
+            lastWriteAt: NOW / 1000 - 86_400 * 3,
+            deleteAt: Date.parse('2027-01-09T12:00:00Z') / 1000,
+          },
+          {
+            id: 'lbs_home',
+            kind: 'repo',
+            device: 'dev_home',
+            deviceName: 'Home',
+            boxKind: 'whombat',
+            bytes: 4_000_000_000,
+            lastWriteAt: NOW / 1000 - 3_600,
+          },
+        ],
+      }),
+      { now: NOW, locale: 'en' },
+    );
+    expect(v?.spaces[0]).toMatch(/^Home · /);
+    expect(v?.spaces[1]).toMatch(/^Cabin · 12\sGB · .*9 January$/);
+    expect(v?.spaces[1]).not.toContain('copied');
+    const nl = linkBackupView(
+      backup({
+        spaces: [
+          {
+            id: 'lbs_gone',
+            kind: 'repo',
+            device: 'dev_gone',
+            deviceName: 'Cabin',
+            boxKind: 'whombat',
+            bytes: 1,
+            lastWriteAt: null,
+            deleteAt: Date.parse('2027-01-09T12:00:00Z') / 1000,
+          },
+        ],
+      }),
+      { locale: 'nl' },
+    );
+    expect(nl?.spaces[0]).toContain('9 januari');
   });
 });

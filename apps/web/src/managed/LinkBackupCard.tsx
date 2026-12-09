@@ -1,8 +1,10 @@
 /**
  * Link Backup on the account page (Whombat docs/decisions/link-per-account.md): one card under the Link plan, with the
- * state, the space the account's copies use and each Whombat's share, and turning it on (with the Subscription Terms
- * ticked) or off for every Whombat of the account. Nothing while it loads, when control doesn't know Link Backup (an
- * older one answers 404) or doesn't offer it. A box's own Settings → Backups turns it on the same way.
+ * state, the space the account's copies use and each Whombat's share (a gone Whombat's with the day its copies are
+ * deleted), and turning it on (with the Subscription Terms ticked) or off for every Whombat of the account. Without a
+ * running Link there is no *Turn on*, only the line that it comes with Whombat Link. Nothing while it loads, when
+ * control doesn't know Link Backup (an older one answers 404) or doesn't offer it. A box's own Settings → Backups turns
+ * it on the same way.
  */
 import {
   type LinkBackupAccount,
@@ -22,9 +24,12 @@ import { ErrorLine, TermsCheck } from './screens';
 export function LinkBackupCard({
   load,
   set,
+  linkRuns,
 }: {
   load?: (() => Promise<LinkBackupAccount>) | undefined;
   set?: ((body: LinkBackupSetBody) => Promise<LinkBackupAccount>) | undefined;
+  /** The account's Link runs (`linkBackupLinkRuns`): only then can Link Backup be turned on. */
+  linkRuns: boolean;
 }) {
   const [backup, setBackup] = useState<LinkBackupAccount | null>(null);
   const [step, setStep] = useState<'on' | 'off' | null>(null);
@@ -42,7 +47,7 @@ export function LinkBackupCard({
       live = false;
     };
   }, [load]);
-  const view = backup ? linkBackupView(backup, { locale: currentLocale() }) : null;
+  const view = backup ? linkBackupView(backup, { locale: currentLocale(), linkRuns }) : null;
   if (!view || !set) return null;
   const T = linkBackupText(currentLocale());
   const change = async (on: boolean) => {
@@ -64,11 +69,16 @@ export function LinkBackupCard({
         <li className={`${styles.row} ${styles.rowWrap}`}>
           <div className={styles.rowMain}>
             <span className={styles.rowTitle}>{view.title}</span>
-            <span className={styles.rowMeta}>
+            <span className={`${styles.rowMeta} ${styles.rowMetaDot}`}>
               <StatusDot tone={view.tone} size={8} label={view.line} /> {view.line}
             </span>
+            {view.note ? (
+              <span className={styles.rowMeta} data-row="link-backup-needs-link">
+                {view.note}
+              </span>
+            ) : null}
           </div>
-          {step === null && (
+          {step === null && view.action !== null && (
             <Button
               variant={view.action === 'on' ? 'primary' : 'secondary'}
               size="sm"

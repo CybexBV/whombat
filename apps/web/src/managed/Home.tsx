@@ -31,6 +31,7 @@ import {
   type LinkedBox,
   type LinkInterval,
   linkAccountErrorText,
+  linkBackupLinkRuns,
   linkCheckoutInput,
   linkNotice,
   linkSubscribed,
@@ -1315,7 +1316,11 @@ export function AccountScreen(props: AccountScreenProps) {
         )}
         <PlanCard account={account} onPlan={props.onPlan} openPage={props.openPage ?? null} />
         <p className={styles.about}>{ACCOUNT_TEXT.linkAbout}</p>
-        <LinkBackupCard load={props.linkBackup} set={props.linkBackupSet} />
+        <LinkBackupCard
+          load={props.linkBackup}
+          set={props.linkBackupSet}
+          linkRuns={linkBackupLinkRuns(account)}
+        />
       </>
     );
   }

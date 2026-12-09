@@ -893,6 +893,8 @@ export function PlanCard({
   // The portal said Stripe has no subscription yet (`no_subscription`): the card offers Subscribe instead.
   const [noSubscription, setNoSubscription] = useState(false);
   const { plan } = account;
+  // The prices on this card are control's offer (the built-in one from an older control), in the page's language.
+  const P = whombatLinkText(currentLocale(), account.offer);
   const planAction = linkPlanAction(plan);
   const action = noSubscription && planAction === 'manage' ? 'subscribe' : planAction;
   const line = linkPlanLine(plan, undefined, currentLocale());
@@ -935,7 +937,7 @@ export function PlanCard({
         <li className={`${styles.row} ${styles.rowWrap}`}>
           <div className={styles.rowMain}>
             <span className={styles.rowTitle}>{T.plan}</span>
-            <span className={styles.rowMeta}>
+            <span className={`${styles.rowMeta} ${styles.rowMetaDot}`}>
               <StatusDot tone={linkPlanTone(plan)} size={8} label={line} /> {line}
             </span>
             {discount && (
@@ -975,8 +977,8 @@ export function PlanCard({
               value={payBy}
               onChange={setPayBy}
               options={[
-                { value: 'year', label: T.yearChoice },
-                { value: 'month', label: T.month },
+                { value: 'year', label: P.yearChoice },
+                { value: 'month', label: P.month },
               ]}
             />
             <span className={styles.hint} id={hintId}>
@@ -1007,7 +1009,7 @@ export function PlanCard({
               void go(backTo);
             }}
           >
-            {T.backToPage(backTo === 'year' ? T.year : T.month)}
+            {P.backToPage(backTo === 'year' ? P.year : P.month)}
           </Button>
         </div>
       )}

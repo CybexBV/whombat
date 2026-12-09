@@ -234,6 +234,10 @@ test('Link Backup on the account page: turned on with the terms ticked, then off
   page,
 }) => {
   await signInNew(page);
+  // Without Whombat Link there is nothing to turn on: it says Link Backup comes with it.
+  await page.goto('/account');
+  await expect(page.locator('[data-row="link-backup-needs-link"]')).toBeVisible();
+  await expect(page.getByTestId('link-backup').getByRole('button', { name: 'Turn on' })).toHaveCount(0);
   await page.goto(`/link?code=${await fake<string>(page, 'linkCode', 'Home')}`);
   await agree(page);
   await page.getByRole('button', { name: 'Add it' }).click();
@@ -246,7 +250,8 @@ test('Link Backup on the account page: turned on with the terms ticked, then off
   await expect(turnOn).toBeDisabled();
   await card.getByRole('checkbox', { name: 'I agree to the Whombat Subscription Terms' }).check();
   await turnOn.click();
-  await expect(card).toContainText(/On · .* of 50\sGB used/);
+  // The free month without a card has its own, smaller space.
+  await expect(card).toContainText(/On · .* of 10\sGB used/);
   await card.getByRole('button', { name: 'Turn off' }).click();
   await card.locator('[data-row="link-backup-off"]').getByRole('button', { name: 'Turn off' }).click();
   await expect(card).toContainText(/kept until/);

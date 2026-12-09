@@ -9,8 +9,9 @@ import { LINK_BACKUP_INCLUDED_GB, LINK_BACKUP_KEEP_AFTER_END_DAYS } from '@whomb
 import { clientTree } from '../i18n/catalog';
 import { LINK_ACCOUNT_WORDS } from '../i18n/messages/hostManaged/linkAccount';
 import { offsiteLinkUsage } from './backup-offsite';
-import type { LinkBackupAccount } from './control';
+import type { LinkAccount, LinkBackupAccount } from './control';
 import { agoText } from './copy';
+import { linkPlanRuns } from './link';
 
 /** The row's words: its state line, each box's use, and what its button does. */
 export interface LinkBackupView {
@@ -18,10 +19,15 @@ export interface LinkBackupView {
   /** “On · 12.3 GB of 50 GB used”, “Off · your copies are kept until 9 January, then deleted.” */
   line: string;
   tone: 'ok' | 'warn' | 'mut';
-  /** Each box's space, largest first: “Home · 12.3 GB · copied 2 hours ago”. */
+  /**
+   * Each box's space, largest first, a gone box's after them: “Home · 12.3 GB · copied 2 hours ago”, “Cabin · 4 GB ·
+   * deleted on 9 January”.
+   */
   spaces: string[];
-  /** Turning it on (off or read-only) or off (on). */
-  action: 'on' | 'off';
+  /** Turning it on (off or read-only, while Link runs) or off (on); null while there is no Link to turn it on with. */
+  action: 'on' | 'off' | null;
+  /** Without a running Link: that Link Backup comes with Whombat Link (nothing to turn on before it). */
+  note: string | null;
 }
 
 /** “9 January” / “9 januari”. */
@@ -31,12 +37,24 @@ function dayMonth(epochS: number, locale?: string | null): string {
   );
 }
 
-/** The account's Link Backup as its row shows it; null when Whombat Link doesn't offer it (nothing is shown). */
+/**
+ * Whether the account's Link runs, so Link Backup can be turned on (control refuses it otherwise, `link_off`): the plan
+ * runs (the free month, paid, past due, included), or a box still has Link (comped, or in its last week after Link ended).
+ */
+export function linkBackupLinkRuns(account: Pick<LinkAccount, 'plan' | 'boxes'>): boolean {
+  return linkPlanRuns(account.plan) || account.boxes.some((b) => b.state === 'on' || b.state === 'grace');
+}
+
+/**
+ * The account's Link Backup as its row shows it; null when Whombat Link doesn't offer it (nothing is shown). `linkRuns`
+ * (`linkBackupLinkRuns`): without it there is no *Turn on*, only the line that Link Backup comes with Whombat Link.
+ */
 export function linkBackupView(
   backup: LinkBackupAccount,
-  options: { now?: number; locale?: string | null } = {},
+  options: { now?: number; locale?: string | null; linkRuns?: boolean } = {},
 ): LinkBackupView | null {
   const { locale } = options;
+  const linkRuns = options.linkRuns !== false;
   if (!backup.available && backup.state === 'off') return null;
   const w = clientTree(locale, LINK_ACCOUNT_WORDS).backup;
   const size = (n: number) => formatBytes(n, locale);
@@ -48,10 +66,13 @@ export function linkBackupView(
       : backup.state === 'read_only' && backup.deleteAt !== null
         ? interpolate(w.readOnly, { day: dayMonth(backup.deleteAt, locale) })
         : interpolate(w.off, { quota: size(backup.quotaBytes || LINK_BACKUP_INCLUDED_GB * 1_000_000_000) });
+  // A box that left the account or was retired keeps its copies until their delete date: said, and listed last.
   const spaces = [...backup.spaces]
-    .sort((a, b) => b.bytes - a.bytes)
+    .sort((a, b) => Number(a.deleteAt !== undefined) - Number(b.deleteAt !== undefined) || b.bytes - a.bytes)
     .map((s) => {
       const name = s.deviceName ?? w.unnamed;
+      if (s.deleteAt !== undefined)
+        return interpolate(w.spaceGone, { name, size: size(s.bytes), day: dayMonth(s.deleteAt, locale) });
       return s.lastWriteAt === null
         ? interpolate(w.space, { name, size: size(s.bytes) })
         : interpolate(w.spaceCopied, {
@@ -60,12 +81,15 @@ export function linkBackupView(
             when: agoText(s.lastWriteAt, options.now, locale),
           });
     });
+  // Turning it off works whenever it is on; turning it on needs Link (control refuses it otherwise).
+  const action = backup.state === 'on' ? 'off' : linkRuns ? 'on' : null;
   return {
     title: w.title,
     line,
     tone: backup.state === 'on' ? 'ok' : backup.state === 'read_only' ? 'warn' : 'mut',
     spaces,
-    action: backup.state === 'on' ? 'off' : 'on',
+    action,
+    note: action === null ? w.needsLink : null,
   };
 }
 

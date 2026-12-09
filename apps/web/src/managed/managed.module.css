@@ -89,6 +89,11 @@
   color: var(--mut);
 }
 
+/* A meta line led by a status dot whose words may wrap: the dot stays on the first line, not between the two. */
+.rowMetaDot {
+  align-items: baseline;
+}
+
 /* Lost access and Rename under a Whombat's line (AP-41, AP-3086). */
 .rowLinks {
   display: flex;

@@ -19,7 +19,9 @@ import {
   ownNameText,
   SUBSCRIPTION_TERMS_VERSION,
   WHOMBAT_LINK_TEXT as T,
+  whombatLinkText,
 } from '@whombat/client/managed';
+import { LINK_OFFER_DEFAULT } from '@whombat/control-contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AccountScreen, HomeScreen } from './Home';
 import { LinkCodeFlow, typedLinkCode } from './LinkAccount';
@@ -980,6 +982,47 @@ describe('Your Whombats', () => {
     expect(await screen.findByText(busy)).toBeTruthy();
     await user.click(screen.getByRole('button', { name: T.backToPage(T.year) }));
     expect(onPlan).toHaveBeenLastCalledWith({ via: 'checkout', interval: 'year', country: 'NL' });
+  });
+
+  it('every price on the plan card is control’s offer: the price, the switch and the way back to an open page', async () => {
+    const user = userEvent.setup({ delay: null });
+    const offer = { ...LINK_OFFER_DEFAULT, monthCents: 500, yearCents: 5_000 };
+    const O = whombatLinkText('en', offer);
+    const onPlan = vi.fn(async (_choice: unknown) => {});
+    onPlan.mockRejectedValueOnce(new ControlError('checkout_busy', 'Open until 14:05 UTC.'));
+    render(
+      <AccountScreen
+        {...props}
+        onPlan={onPlan}
+        openPage="year"
+        account={{ ...account({ state: 'none', trialAvailable: false, discount: null }), offer }}
+      />,
+    );
+    expect(screen.getByText(O.price)).toBeTruthy();
+    expect((screen.getByRole('radio', { name: O.yearChoice }) as HTMLInputElement).checked).toBe(true);
+    expect(O.yearChoice).toContain('€50 a year');
+    await user.click(screen.getByRole('radio', { name: O.month }));
+    expect(O.month).toBe('€5 a month');
+    await user.selectOptions(screen.getByRole('combobox', { name: T.country }), 'NL');
+    await user.click(screen.getByRole('button', { name: T.subscribe }));
+    expect(await screen.findByRole('button', { name: O.backToPage(O.year) })).toBeTruthy();
+  });
+
+  it('a subscription on its earlier price says that price, not today’s offer', () => {
+    render(
+      <AccountScreen
+        {...props}
+        account={account({
+          state: 'active',
+          trialEndsAt: null,
+          interval: 'month',
+          discount: null,
+          cardOnFile: true,
+          earlierPrice: { monthCents: 250, yearCents: 2_500 },
+        })}
+      />,
+    );
+    expect(screen.getByTestId('link-price').textContent).toBe(T.paidEarlier('€2.50 a month'));
   });
 
   it('a plan set to end says until when and opens the portal to resume it, with or without a Whombat', async () => {
