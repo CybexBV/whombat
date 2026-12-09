@@ -912,6 +912,8 @@ export function appScreenUrlForPath(path: string): string | null {
   if (place) return place;
   const home = homePageScreenUrl(pathname);
   if (home) return home;
+  const homeBox = homeBoxScreenUrl(pathname);
+  if (homeBox) return homeBox;
   const hash = path.split('#')[1];
   const settingsTab = settingsTabScreenUrl(pathname, search, hash);
   if (settingsTab) return settingsTab;
@@ -1137,6 +1139,15 @@ function homePageScreenUrl(pathname: string): string | null {
   return id && /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/.test(id)
     ? `${APP_SCHEME}://home/${m[2] === 'rooms' ? 'room' : 'device'}/${id}`
     : null;
+}
+
+/** A Home box's pages, the web's `/homebox/<key>` (and its `/settings`, `/people`): the Home box's screens. */
+function homeBoxScreenUrl(pathname: string): string | null {
+  const m = /^\/homebox\/([^/]+)(?:\/(settings|people))?\/?$/.exec(pathname);
+  const box = m ? decoded(m[1] ?? '') : null;
+  // A Home box's key: base58 or the like, never a path or a query.
+  if (!box || !/^[A-Za-z0-9_-]{1,128}$/.test(box)) return null;
+  return `${APP_SCHEME}://homebox/${box}${m?.[2] ? `/${m[2]}` : ''}`;
 }
 
 /** Servers, or what a server address asks of it: Add a server (`?add=1`, filled in) or Point them here (`?repoint=1`). */

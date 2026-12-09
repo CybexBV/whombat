@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 9 December 2026
 
+- Manage your Whombats lists your Whombat Home boxes too, under Your homes, and opens them from there.
 - Whombat runs noticeably cooler and quieter on desk screens, especially on the Software page, while keeping its
   animations just as smooth.
 - Manage your Whombats shows all your Whombats on one page, on the web and in the phone app: open one, rename it, change

@@ -4,6 +4,7 @@
  */
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { homeBoxAppWords, type ManageHomeRow } from '@whombat/client/home-box-app';
 import type { ApplianceSummary, ControlSession, KnownAppliance, LinkAccount } from '@whombat/client/managed';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HOME_TEXT } from '../i18n/clientWords/managed';
@@ -142,7 +143,7 @@ describe('opening, and letting this browser in', () => {
   });
 
   it('says Online only while its own connection is open', () => {
-    const reach = vi.fn((): WhombatReach => ({ open: true, owner: false, burrow: 'bur_home' }));
+    const reach = vi.fn((): WhombatReach => ({ open: true, owner: false, burrow: 'bur_home', homes: null }));
     page({ hosted: [{ ...live, lastSeenAt: null }], known: [known('dev_new')], reach, onOpenBox: vi.fn() });
     expect(within(rowOf('dev_new')).getByText(HOME_TEXT.online)).toBeTruthy();
   });
@@ -154,7 +155,7 @@ describe('⋯ beside a Whombat', () => {
   it('its owner renames it and opens its purpose and colour; forgetting asks first', async () => {
     const user = userEvent.setup({ delay: null });
     const onOpenBox = vi.fn();
-    const reach = (): WhombatReach => ({ open: true, owner: true, burrow: 'bur_home' });
+    const reach = (): WhombatReach => ({ open: true, owner: true, burrow: 'bur_home', homes: null });
     const { onForget } = page({
       hosted: two,
       known: [known('dev_new'), known('dev_two')],
@@ -176,7 +177,7 @@ describe('⋯ beside a Whombat', () => {
 
   it('someone who doesn’t own it: no purpose and colour', async () => {
     const user = userEvent.setup({ delay: null });
-    const reach = (): WhombatReach => ({ open: true, owner: false, burrow: 'bur_home' });
+    const reach = (): WhombatReach => ({ open: true, owner: false, burrow: 'bur_home', homes: null });
     page({ hosted: two, known: [known('dev_new'), known('dev_two')], reach, onOpenBox: vi.fn() });
     const menu = await more(user, 'New Whombat');
     expect(within(menu).queryByRole('button', { name: HOME_TEXT.actions.look })).toBeNull();
@@ -259,5 +260,55 @@ describe('around the list', () => {
     const { onAdd } = page({ hosted: [live, whombat('dev_two', 'Studio', 'claimed')] });
     await user.click(screen.getByRole('button', { name: new RegExp(`^${HOME_TEXT.add}`) }));
     expect(onAdd).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Whombat Home boxes', () => {
+  const home = (box: string, name: string, over: Partial<ManageHomeRow> = {}): ManageHomeRow => ({
+    box,
+    name,
+    state: 'ready',
+    reachable: true,
+    here: false,
+    reach: 'whombat',
+    dot: 'on',
+    opens: true,
+    line: 'Through New Whombat',
+    label: name,
+    via: 'dev_new',
+    openIn: 'dev_new',
+    ...over,
+  });
+
+  it('a section of their own after the Whombats; Open opens one, a join still waiting has no Open', async () => {
+    const user = userEvent.setup({ delay: null });
+    const onOpenHome = vi.fn();
+    page({
+      hosted: [live],
+      onOpenBox: vi.fn(),
+      onOpenHome,
+      homes: [
+        home('hbx_cabin', 'Cabin'),
+        home('hbx_lake', 'Lake House', {
+          state: 'waiting',
+          reach: 'waiting',
+          dot: null,
+          opens: false,
+          via: null,
+          openIn: null,
+        }),
+      ],
+    });
+    const section = screen.getByRole('region', { name: homeBoxAppWords('en').menu.homes });
+    expect(rowOf('dev_new').compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.click(within(section).getByRole('button', { name: HOME_TEXT.openName('Cabin') }));
+    expect(onOpenHome).toHaveBeenCalledWith(expect.objectContaining({ box: 'hbx_cabin', openIn: 'dev_new' }));
+    expect(within(section).getByText('Lake House')).toBeTruthy();
+    expect(within(section).queryByRole('button', { name: HOME_TEXT.openName('Lake House') })).toBeNull();
+  });
+
+  it('none: no section', () => {
+    page({ hosted: [live], homes: [] });
+    expect(screen.queryByRole('region', { name: homeBoxAppWords('en').menu.homes })).toBeNull();
   });
 });

@@ -9,7 +9,7 @@ import { QUERY_ROOT } from '../query/keys';
 import { homeAppApi, homeAppError, homeSessionApi } from './api';
 import { createFakeHomeApp, fakeWhombatHomeCall } from './fake';
 import { applyHomeLiveEvent } from './live';
-import { homeBoxOfPath, homeBoxPath, homeSwitchRows } from './menu';
+import { homeBoxOfPath, homeBoxPath, homeSwitchRows, manageHomeRows } from './menu';
 import { homePowers, inviteChoices, peopleView, youView } from './people';
 import { homeBoxStatus, homeConnectionView } from './status';
 
@@ -320,5 +320,63 @@ describe('a home’s row says how it is reached', () => {
       dot: null,
       opens: false,
     });
+  });
+});
+
+describe('Manage your Whombats lists the homes', () => {
+  const whombats: WhombatLinks[] = [
+    { device: 'dev_home', name: 'Burrow HQ', online: true, boxes: [as(PEOPLE.mara, 'owner')] },
+    { device: 'dev_office', name: 'Office', online: true, boxes: [as(PEOPLE.mara, 'owner')] },
+    { device: 'dev_shed', name: 'Shed', online: false, boxes: null },
+  ];
+
+  it('each home once, opening in the Whombat opened last when that one carries it', () => {
+    const rows = manageHomeRows({ whombats, own: [], app: 'web', prefer: 'dev_office', locale: 'en' });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ box: HOME_BOX.key, opens: true, openIn: 'dev_office' });
+    expect(manageHomeRows({ whombats, own: [], app: 'web', prefer: 'dev_shed' })[0]?.openIn).toBe('dev_home');
+  });
+
+  it('nothing to open while the join waits, or while nothing reaches it on the web', () => {
+    const waiting = manageHomeRows({
+      whombats: [
+        {
+          device: 'dev_home',
+          name: 'Burrow HQ',
+          online: true,
+          boxes: [
+            {
+              state: 'waiting_approval',
+              box: linked.box,
+              fingerprint: linked.fingerprint,
+              until: new Date(NOW.getTime() + 600_000).toISOString(),
+            },
+          ],
+        },
+      ],
+      own: [],
+      app: 'web',
+      prefer: null,
+    });
+    expect(waiting[0]).toMatchObject({ reach: 'waiting', opens: false, openIn: null });
+    const down = manageHomeRows({
+      whombats: [
+        {
+          device: 'dev_home',
+          name: 'Burrow HQ',
+          online: true,
+          boxes: [
+            {
+              ...as(PEOPLE.mara, 'owner'),
+              link: { state: 'unreachable', since: NOW.toISOString() },
+            } as LinkedBox,
+          ],
+        },
+      ],
+      own: [],
+      app: 'web',
+      prefer: null,
+    });
+    expect(down[0]).toMatchObject({ reach: 'unreachable', opens: false, openIn: null });
   });
 });

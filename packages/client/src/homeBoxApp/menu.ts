@@ -4,7 +4,7 @@
  * phone say the same.
  */
 import { shortFingerprint } from '@whombat/home-api/v2';
-import type { HomeBoxEntry } from '../homeBox/v2/boxes';
+import { type HomeBoxEntry, homeBoxEntries, type OwnHomeBox, type WhombatLinks } from '../homeBox/v2/boxes';
 import { fillWords, homeBoxAppWords } from './words';
 
 /** Where a Home box's pages are, in the web app: `/homebox/<its key>`. */
@@ -94,6 +94,41 @@ export function homeBoxFrame(
   if (!entry.reach.some((r) => r.route === 'own_link')) return null;
   if (prefer && whombats.includes(prefer)) return prefer;
   return whombats[0] ?? null;
+}
+
+/** A home on Manage your Whombats: its menu row, and the Whombat it opens in (null: nothing to open now). */
+export interface ManageHomeRow extends HomeSwitchRow {
+  openIn: string | null;
+}
+
+/**
+ * The person's Whombat Home boxes on Manage your Whombats, after the Whombats as the name menu lists them: those their
+ * own Whombats link and those this device joined itself, each once. Each opens in a Whombat that carries it, else
+ * (its own Link reaches it, or the phone finds it on the home network) in the one opened last or the first; a join still
+ * waiting for the owner's yes, or a home nothing reaches, has nothing to open.
+ */
+export function manageHomeRows(input: {
+  /** The Whombats this device is let in to, with what each owned one links (`boxes`). */
+  whombats: readonly WhombatLinks[];
+  own: readonly OwnHomeBox[];
+  app: 'phone' | 'web';
+  /** The Whombat opened last. */
+  prefer: string | null;
+  locale?: string | null;
+}): ManageHomeRow[] {
+  const entries = homeBoxEntries(input);
+  const devices = input.whombats.map((w) => w.device);
+  const fallback = input.prefer && devices.includes(input.prefer) ? input.prefer : (devices[0] ?? null);
+  const rows = homeSwitchRows(entries, null, input.locale, input.prefer);
+  return rows.map((row, i) => {
+    const entry = entries[i];
+    const openIn =
+      entry?.state === 'ready'
+        ? (homeBoxFrame(entry, input.prefer, devices) ??
+          (input.app === 'phone' && entry.reach.length > 0 ? fallback : null))
+        : null;
+    return { ...row, opens: openIn !== null, openIn };
+  });
 }
 
 /** The menu's rows for the person's Home boxes, in the order `homeBoxEntries` gives. */

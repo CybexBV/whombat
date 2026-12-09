@@ -25,6 +25,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BackHandler, Linking } from 'react-native';
 import { WhombatLive } from '../../modules/whombat-live';
+import { nativeHomeDevice } from '../homeBoxApp/native';
 import { useI18n } from '../i18n';
 import { type BoxAddress, COMMUNITY_ORG, readBoxAddress } from './community';
 import { connectJoinedAppliance, connectManagedAppliance } from './connectAppliance';
@@ -223,6 +224,7 @@ export function AccountWhombats({
         }
       }}
       onAdd={() => onClaim(null)}
+      ownHomes={nativeHomeDevice().own}
       you={{
         email: cloud.account.email,
         name: cloud.account.name ?? null,
@@ -283,6 +285,7 @@ export function JoinedWhombats({
       }}
       onAdd={joined.join}
       onSignIn={onSignIn}
+      ownHomes={nativeHomeDevice().own}
     />
   );
 }

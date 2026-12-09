@@ -40,7 +40,8 @@ device is lost, and the person's own profile.
   Each Whombat can have a purpose and a colour, so it stands out.
 - Manage your Whombats (app.whombat.com/whombats, and the same page in the phone app) lists every Whombat of the
   person: Open and Settings on each, and ⋯ for Rename and Purpose and colour (owners), Forget on this browser (or
-  phone), and Remove from Whombat Link. “Add a Whombat” under the list takes the code on the new one's screen.
+  phone), and Remove from Whombat Link. “Add a Whombat” under the list takes the code on the new one's screen. Under
+  it, “Your homes” lists their Whombat Home boxes, each with Open.
 - Profile (`you.profile`): name, title and photo, seen by everyone here. Look and language (`you.look`): theme
   (light, dark or auto) and language (English or Dutch), which the app, you, notifications and emails use. Their time
   zone sets the times they see, else this Whombat's.

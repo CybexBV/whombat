@@ -5,6 +5,7 @@
  * with the logo and the account's menu. The containers talk to control; the screens only show what they are given.
  */
 import { WhombatLogo } from '@whombat/brand/logo';
+import { homeBoxPath, type ManageHomeRow } from '@whombat/client/home-box-app';
 import {
   type ApplianceRegistry,
   type ApplianceSummary,
@@ -89,6 +90,7 @@ import { useManageReach, type WhombatReach } from './manageReach';
 import { webAuthnExists } from './passkeyEnv';
 import { ErrorLine } from './screens';
 import { openAllWithPersonalPasskey, WebPersonalResultScreen } from './WebPersonalSignIn';
+import { useManageHomes, YourHomes } from './YourHomes';
 
 /* The frame: the top bar with the logo and the account's menu, then one column ---------------------------- */
 
@@ -229,6 +231,10 @@ export interface HomeScreenProps extends Omit<AccountFrameProps, 'children' | 'o
   reach?: (device: string) => WhombatReach | undefined;
   /** Opens a Whombat this browser is let in to inside `app.whombat.com` (optionally at a page of it). */
   onOpenBox?: (device: string, path?: string) => void;
+  /** The person's Whombat Home boxes, after the Whombats as the name menu lists them; none: no section. */
+  homes?: readonly ManageHomeRow[];
+  /** Opens a Home box's pages, through a Whombat that reaches it. */
+  onOpenHome?: (home: ManageHomeRow) => void;
   /** One-touch “Open all with your passkey” when Link boxes aren't all open in this browser yet. */
   openAllPasskey?: {
     busy: boolean;
@@ -356,6 +362,7 @@ export function HomeScreen(props: HomeScreenProps) {
           <small>{HOME_TEXT.addHint}</small>
         </span>
       </button>
+      {props.homes?.length ? <YourHomes homes={props.homes} onOpenHome={props.onOpenHome} /> : null}
       {props.session ? (
         <div className={styles.foot}>
           {plan ? (
@@ -1032,6 +1039,10 @@ export function HomeFlow({
   const known = useMemo(() => registry?.list() ?? [], [registry, regEpoch]);
   const enrolledList = useMemo(() => known.filter((a) => a.enrolled), [known]);
   const live = useManageReach({ env, keyPair, registry, known });
+  const homes = useManageHomes({ known, reach: live.reach, prefer: registry?.lastUsed() ?? null });
+  const openHome = (home: ManageHomeRow) => {
+    if (home.openIn) onOpenBox?.(home.openIn, homeBoxPath(home.box));
+  };
 
   useEffect(() => {
     let live = true;
@@ -1153,7 +1164,8 @@ export function HomeFlow({
       {...(hosted !== undefined && { hosted })}
       known={known}
       reach={live.reach}
-      {...(onOpenBox && { onOpenBox })}
+      homes={homes}
+      {...(onOpenBox && { onOpenBox, onOpenHome: openHome })}
       {...(hasUnenrolledLinkBox && {
         openAllPasskey: {
           busy: passkeyBusy,
