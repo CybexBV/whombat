@@ -204,7 +204,11 @@ Automations. Code finds it by kind
   a week old or ignored (`messages.ignore` clears its `asks` and quick replies and wakes nobody). A schedule made in a reply turn puts its card on the reply, or posts it alone when the turn ends without
   one (never on the note saying it failed); the runtime's sweep posts a card a stopped or failed turn left waiting,
   however long ago, while its schedule runs
-  ([dusty-replies.md](../decisions/dusty-replies.md)).
+  ([dusty-replies.md](../decisions/dusty-replies.md)). A recurring report the agent schedules (`schedule`'s `report`,
+  a title) has a thread of its own in the room, which its card starts with the title as Chat's name for it; its runs
+  post there, show their numbers as the same chart each run and go on until someone stops them. A repeating
+  schedule's run that posts a report where it was made moves it there first (`schedule` action `report`,
+  [report-threads.md](../decisions/report-threads.md)).
   The runner logs each answer's shape, never its words (`reply.shape`); `apps/server/scripts/reply-shape.sql` gives
   a box's numbers per day. A direct Chat request ending without an answer after its
   work (a schedule it made counts as one) gets one same-session recovery with tools blocked, no post-answer review and a 45-second deadline. Missing answers and failed final

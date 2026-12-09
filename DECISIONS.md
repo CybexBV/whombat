@@ -425,11 +425,12 @@ decision gets a row in the section it belongs to.
 | RPF-01…RPF-11 | A long agent reply folds to its lead with “Show more”; nothing is cut from the message. (`reply-fold.md`) |
 | PRS-01…PRS-03 | Preview pages use only embedded assets; signing out of the box's page removes its key. (`preview-security.md`) |
 | VR-01…VR-12 | The agent shows what is easier seen than read as a page or a diagram in a message. (`visual-replies.md`) |
+| RPT-01…RPT-08 | A recurring report has a thread of its own in Chat, shows its numbers as the same chart each run and runs until stopped. (`report-threads.md`) |
 | PG-19, PG-20 | **No upload limits but the disk's**: no hourly limit on uploads by default, and files are kept while the disk keeps a reserve free (5 %, at least 5 GiB) unless a fixed quota is set. (`page-sets.md`) |
 | PG-01…PG-12 | A folder of pages is shown as one file on a message (`show_pages`). (`page-sets.md`) |
 | SHL-01…SHL-10 | A thread can be shared by link as a sealed copy that control can't read. (`share-links.md`) |
 | WTR-01…WTR-18 | A Link person reports a problem or an idea to the Whombat Team from inside Whombat. (`team-reports.md`) |
-| PRL-01…PRL-25 | `/` lists default commands; `/code` picks a prompt and its answer, a project, its parts from a quick look, then provider, model and effort; big swings never merge; badges say how. (`prompts.md`) |
+| PRL-01…PRL-26 | `/` lists default commands; `/code` picks a prompt and its answer, a project, its parts, the AI, and whether it goes on with its recommendations; big swings never merge; badges say how. (`prompts.md`) |
 | KS-01…KS-15 | The agent can keep one website signed in between its turns, only when it asks. (`kept-sites.md`) |
 | C-17 | **A person's name and title belong to the account** (`me.updateProfile`, a signed event). |
 | C-10 | The owner's rooms are theirs with the agent; a channel is everyone's or only the picked members' (the owner and admins see all). (`membership.md`, `members-channels.md`) |
@@ -467,7 +468,7 @@ decision gets a row in the section it belongs to.
 | T3-75, T3-76 | Open threads refresh T3 Code jobs every 2.5 s with helpers, edited files, queue and live controls (stop, queue, model switch, attachments, activity). (`t3code.md`) |
 | T3-44…T3-48 | A job's view keeps moving until its merge. (`t3code.md`) |
 | DLR-01…DLR-07 | Delegations recover from GitHub outages without repeating reviews that passed. (`delegation-recovery.md`) |
-| CNL-01…CNL-95, CNL-S01…CNL-S11 | The council: several AI models of different companies on one question, led to one answer in T3 Code. (`council.md`) |
+| CNL-01…CNL-96, CNL-S01…CNL-S11 | The council: several AI models of different companies on one question, led to one answer in T3 Code, with no automatic background council sync. (`council.md`) |
 | DLG-01…DLG-S11 | Tasks go to T3 Code from one checklist card, led by one thread on one branch and pull request. (`delegate.md`) |
 | CODE-01…CODE-45 | One Chat: software work stays in Chat, and there is no separate Code place. (`one-chat.md`) |
 | FT-01…FT-24 | Work is tested with `fast-test`; Repositories and the build servers are gone. (`fast-testing.md`) |

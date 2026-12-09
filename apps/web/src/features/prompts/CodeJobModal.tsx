@@ -71,6 +71,8 @@ export interface CodeJobModalProps {
    * them: no such step, and the run is on the whole project.
    */
   parts?: PromptParts;
+  /** The Whombat takes “Go on with its recommendations” on a run: the last step offers the switch. */
+  goOnOffered?: boolean;
   /** Runs a saved repository prompt on a T3 Code project with optional per-run overrides and the person's answer. */
   onRunSaved: (prompt: Prompt, project: PromptProject, overrides: UsePromptOverrides) => Promise<boolean>;
   /** Runs a one-off custom prompt on a T3 Code project. */
@@ -82,6 +84,8 @@ export interface CodeJobModalProps {
     merge: boolean;
     /** The parts the run is pointed at; empty: the whole project. */
     focus: PromptPart[];
+    /** Go on with its recommendations instead of stopping to ask. */
+    goOn: boolean;
   }) => Promise<boolean>;
   now?: Date;
 }
@@ -90,8 +94,8 @@ export interface CodeJobModalProps {
  * The `/code` launcher modal, in four steps. First the prompt: a saved repository prompt from a grouped, searchable
  * list with a preview beside it (and its question answered, when it asks one), or custom words. Then the T3 Code
  * project. Then the project's main parts the work is about (the whole project unless some are ticked), from T3 Code's
- * look at it. Then T3 Code's own provider, model and effort (never Whombat's chat models) and the improve-nearby and
- * merge switches.
+ * look at it. Then T3 Code's own provider, model and effort (never Whombat's chat models) and the improve-nearby,
+ * go-on and merge switches.
  */
 /** Each badge's colour class; Swarm keeps the base tone. */
 const BADGE_TONE: Record<PromptBadge, 'badgeSubagents' | 'badgeCouncil' | null> = {
@@ -126,6 +130,7 @@ function CodeJobForm({
   projects,
   models,
   parts,
+  goOnOffered = false,
   onRunSaved,
   onRunCustom,
   now,
@@ -147,6 +152,8 @@ function CodeJobForm({
   const [aiDraft, setAiDraft] = useState<DelegationAiDraft>(() => delegationAiDraft(null));
   const [ownIt, setOwnIt] = useState(false);
   const [merge, setMerge] = useState(false);
+  /** Off on each opening: going on without the person is chosen for one run at a time. */
+  const [goOn, setGoOn] = useState(false);
   /** The parts ticked per project, by name; none: the whole project. */
   const [ticked, setTicked] = useState<Record<string, string[]>>({});
   const [busy, setBusy] = useState(false);
@@ -348,8 +355,17 @@ function CodeJobForm({
               merge: mayMerge && merge,
               ...(answer ? { answer } : {}),
               ...(focus.length ? { focus } : {}),
+              ...(goOnOffered && goOn ? { goOn: true } : {}),
             })
-          : await onRunCustom({ project: selectedProject, text: customText.trim(), ai, ownIt, merge, focus });
+          : await onRunCustom({
+              project: selectedProject,
+              text: customText.trim(),
+              ai,
+              ownIt,
+              merge,
+              focus,
+              goOn: goOnOffered && goOn,
+            });
       if (ok) onOpenChange(false);
       else setError(PROMPT_WORDS.useFailed);
     } catch {
@@ -964,6 +980,24 @@ function CodeJobForm({
               onCheckedChange={setOwnIt}
             />
           </div>
+          {goOnOffered ? (
+            <div className={styles.switchRow}>
+              <span className={styles.switchText}>
+                <label htmlFor={`${ids}-go-on`} className={styles.switchTitle}>
+                  {w.goOn}
+                </label>
+                <span id={`${ids}-go-on-hint`} className={styles.hint}>
+                  {w.goOnHint}
+                </span>
+              </span>
+              <Toggle
+                id={`${ids}-go-on`}
+                checked={goOn}
+                aria-describedby={`${ids}-go-on-hint`}
+                onCheckedChange={setGoOn}
+              />
+            </div>
+          ) : null}
           {mayMerge ? (
             <div className={styles.switchRow}>
               <span className={styles.switchText}>

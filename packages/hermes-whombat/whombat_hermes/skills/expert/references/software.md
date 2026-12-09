@@ -20,6 +20,9 @@ and feedback from the person’s websites.
   about, then the AI. The parts come from a quick read-only look T3 Code takes at the project when it is chosen (a
   short thread on a small model, tidied away after); the list is kept a week, and Look again looks now. Ticking parts
   adds a note to the job to work there; none ticked is the whole project. The job's line in Chat names the parts.
+  “Go on with its recommendations” on the last step (off each time) lets the job carry on without stopping for a
+  go-ahead or a choice: it takes what it recommends, and when it still stops you answer it with its recommendation
+  and tell the person what you chose.
 - Software development (Settings) decides, per kind of work (Design, Contract (API), Backend, Frontend, Optimisation,
   Bug fix, Look and research), who builds, who reviews (reviewers only read), whether reviewers must agree, and a
   fallback. Its standing rules: start from the latest code, full access, and each repository’s usual finish line.

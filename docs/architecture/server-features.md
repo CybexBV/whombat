@@ -10,7 +10,8 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   show buttons only where the person is needed (`planStepControls`); Start, Mark done and Cancel are in a step's menu.
 - **Chat and Feedback** (`apps/server/src/chats/`): the person's two threaded rooms with the agent, where every
   top-level message starts a thread; `chats.threads` lists a room's threads, all, open or settled, each with the
-  plain start of its newest reply (`ChatThread.last`, `threadPreview`) and the repository its work is in
+  plain start of its newest reply (`ChatThread.last`, `threadPreview`, without the code of a chart or diagram it draws,
+  `withoutDrawnBlocks`) and the repository its work is in
   (`ChatThread.repo`: its automation runs', else the one repository of the jobs handed over from it: a
   job's pull request, else its T3 Code project's repository, `chats/thread-repo.ts`, `t3code/project-repo.ts`), and the apps show the open ones as an inbox of two-line rows with an icon. A repository's
   icon is the picture its default branch carries (an `apple-touch-icon`, an app icon, a `favicon.png`; PNG, JPEG or

@@ -172,6 +172,11 @@ export const t3Watches = pgTable(
      * the thread on. Null: not waiting.
      */
     goAheadSince: ts('go_ahead_since'),
+    /**
+     * A prompt's “Go on with its recommendations” (prompts.md): the person gave the go-ahead in advance, so the agent
+     * answers the job's plan or question itself with what it recommends. False for every other thread.
+     */
+    goOn: boolean('go_on').notNull().default(false),
   },
   (t) => [
     primaryKey({ name: 't3_watches_pk', columns: [t.connectionId, t.threadId] }),

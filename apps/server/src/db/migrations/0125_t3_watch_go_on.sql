@@ -1,0 +1,1 @@
+ALTER TABLE "t3_watches" ADD COLUMN "go_on" boolean DEFAULT false NOT NULL;

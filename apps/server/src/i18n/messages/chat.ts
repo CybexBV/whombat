@@ -23,6 +23,9 @@ export const CHAT = splitPairs({
   ],
   // A turn the assistant scheduled for itself, on its card when no reply carries it (`schedules/commands.ts`).
   'chat.scheduleCard': ['I’ll come back to this {when}.', 'Ik kom hierop terug: {when}.'],
+  // A recurring report's own thread starts with its card (`schedules/commands.ts`, docs/decisions/report-threads.md):
+  // its first line is the thread's name in Chat's list, {title} the agent's few words for the report.
+  'chat.reportCard': ['**{title}**\nI’ll post this here {when}.', '**{title}**\nDit zet ik hier {when}.'],
   // What a member reads in place of the words an approval card was posted with (`members/approval-view.ts`): {title} is
   // the member's card's title, which never says what it would run.
   'chat.memberApproval': [

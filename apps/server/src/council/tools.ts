@@ -27,16 +27,7 @@ import { ownTurn } from '../vault/self-serve';
 import { listOf } from './card';
 import { finishCouncil, loadCouncil, noteCouncil, startCouncil } from './commands';
 import { councilContext, councilOfThread } from './context';
-import {
-  automaticSeats,
-  chatSeat,
-  isEffortOption,
-  pickSeats,
-  providersOf,
-  satSeatsOf,
-  T3_COUNCIL,
-  t3CouncilSeats,
-} from './members';
+import { chatSeat, isEffortOption, pickSeats, providersOf, T3_COUNCIL, t3CouncilSeats } from './members';
 import {
   councilConnection,
   councilDefaults,
@@ -48,7 +39,6 @@ import {
   tellLead,
 } from './run';
 import { lastT3Council } from './setups';
-import { cachedT3Council, councilFromCapabilities } from './sync';
 
 type Refusal = Extract<CouncilStartOutput, { status: 'refused' }>;
 const refuse = (reason: Refusal['reason'], message: string): Refusal => ({
@@ -144,18 +134,16 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
   const here = await councilOfThread(services.db, ctx.burrowId, ctx.dispatch.conversationId, threadRootId);
   if (here?.state === 'active')
     return refuse('busy', 'A council is already at work in this thread: finish or stop it first.');
-  let capsBody: unknown;
   let providers: ReturnType<typeof providersOf>;
   try {
-    capsBody = await callT3(services, connection, 'orchestrator_capabilities', {});
-    providers = providersOf(capsBody);
+    providers = providersOf(await callT3(services, connection, 'orchestrator_capabilities', {}));
   } catch {
     return refuse('unavailable', 'T3 Code can’t be reached now, so the council can’t start.');
   }
   // Who sits on it: the members the person named for this council alone, else the ones Settings → Software
-  // development names, else T3 Code's own council (synced from T3 Code's council skill, falling back to what its last
-  // council sat and Whombat's default; its lead sits its skill's members and the card follows). How it runs is the
-  // skill's too, unless Settings or the person set rounds or a score.
+  // development names, else T3 Code's own council (what its last council sat, else Whombat's default; its lead sits
+  // its skill's members and the card follows). How it runs is the skill's too, unless Settings or the person set
+  // rounds or a score.
   const software = await softwareFor(services, ctx.burrowId);
   const settingsSeats = !input.members?.length && (software?.council.seats.length ?? 0) >= 2;
   const fromSettings = settingsSeats
@@ -171,16 +159,8 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
   // Settings' members that can't sit now give way to T3 Code's own council, and the card says so.
   const settingsNote = fromSettings && !fromSettings.ok ? [SETTINGS_SEATS_GONE] : [];
   const t3Council = !input.members?.length && !fromSettings?.ok;
-  const synced = t3Council
-    ? (councilFromCapabilities(capsBody, providers, services.clock().getTime()) ??
-      cachedT3Council(services, connection))
-    : null;
   const picked = t3Council
-    ? synced && synced.seats.length >= 2
-      ? t3CouncilSeats(providers, satSeatsOf(synced.seats, providers))
-      : synced && synced.seats.length === 0
-        ? t3CouncilSeats(providers, await lastT3Council(services.db, ctx.burrowId))
-        : automaticSeats(providers)
+    ? t3CouncilSeats(providers, await lastT3Council(services.db, ctx.burrowId))
     : (fromSettings ?? pickSeats(providers, input.members ?? []));
   if (!picked.ok) return refuse(picked.reason, picked.message);
   const seats = { ...picked, notes: [...settingsNote, ...picked.notes] };

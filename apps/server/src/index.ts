@@ -7,7 +7,6 @@ import { startSettleRound } from './chats/settle';
 import { aiClients } from './clients/service';
 import { assertServer, loadConfig, loadDotEnv } from './config';
 import { foundScansFor } from './connections/found-scans';
-import { syncAllT3Councils, T3_COUNCIL_SYNC_EVERY_MS } from './council/sync';
 import { createDb } from './db/client';
 import { migrationAuthority, prepareSchema, type SchemaStartup, StartupRefused } from './db/startup';
 import { startDeviceReader } from './devices/index';
@@ -222,13 +221,6 @@ if (!readOnly) {
   t3WatcherFor(services).start();
   // The repository each T3 Code thread works in, for its Whombat thread's icon, where it isn't known yet.
   services.housekeeping.add('t3 code repositories', T3_WATCH_EVERY_MS, () => fillWatchRepos(services));
-  // T3 Code's own council skill (docs/decisions/council.md): kept in sync with T3 Code automatically.
-  services.housekeeping.add(
-    't3 code council',
-    T3_COUNCIL_SYNC_EVERY_MS,
-    (signal) => syncAllT3Councils(services, signal),
-    { first: 'tick' },
-  );
   // Subscription usage (docs/decisions/ui-improvements.md UI-R10): probes on schedule, snapshots and alerts.
   services.usage.start();
   // Notification email (docs/decisions/essentials-people.md EP-15): with SMTP only (HE-56).

@@ -230,13 +230,6 @@ export interface T3CodeStub {
     }[];
     /** Override for `orchestrator_capabilities.providers` (default: `STUB_PROVIDERS`). */
     providers?: Record<string, unknown>[];
-    /** Optional `council` field returned directly inside `orchestrator_capabilities`. */
-    capabilitiesCouncil?: Record<string, unknown> | null;
-    /**
-     * Answer returned by the read-only council skill sync thread (`Whombat - Read council skill`). Undefined defaults
-     * to no council skill (`{"seats":[],"rounds":null,"target":null}`); null leaves the sync thread running.
-     */
-    councilSkill?: string | null;
   };
   /** A new pairing code: full access, or one that can only look (`--scope orchestration:read`). */
   pairingCode(kind?: 'full' | 'read'): string;
@@ -1011,25 +1004,14 @@ function callTool(
         t.worktreePath = `/srv/demo/.t3/worktrees/${t.branch.replace(/\//g, '-')}`;
       } else if (strategy?.type === 'existing_worktree') t.worktreePath = String(strategy.worktreePath);
       threads.set(id, t);
-      const runId = newRun(t);
-      if (
-        args.scratch === true &&
-        t.title === 'Whombat - Read council skill' &&
-        knobs.councilSkill !== null
-      ) {
-        t.status = 'completed';
-        t.answer = knobs.councilSkill ?? '{"seats":[],"rounds":null,"target":null}';
-        t.items++;
-        t.completedAt = new Date().toISOString();
-      }
+      newRun(t);
       return {
         failed: false,
         value: {
           threadId: id,
           link: `[${t.title}](t3-thread://v1/${id})`,
           projectId: t.projectId,
-          runId,
-          status: t.status === 'completed' ? 'completed' : 'preparing',
+          status: 'preparing',
         },
       };
     }
@@ -1078,19 +1060,6 @@ function callTool(
       const run = thread.runs.at(-1) ?? null;
       const ended =
         !WAITING.includes(thread.status) && !(args.untilDelegatedWorkSettled && thread.delegating);
-      let output: unknown;
-      if (
-        ended &&
-        args.untilOutput === true &&
-        thread.title === 'Whombat - Read council skill' &&
-        thread.answer
-      ) {
-        try {
-          output = JSON.parse(thread.answer);
-        } catch {
-          output = undefined;
-        }
-      }
       return {
         failed: false,
         value: {
@@ -1098,7 +1067,6 @@ function callTool(
           runId: run,
           status: thread.status,
           timedOut: !ended,
-          ...(output !== undefined ? { output } : {}),
         },
       };
     }
@@ -1114,12 +1082,6 @@ function callTool(
         return { failed: false, value: { threadId: thread.id, queuedRunId, mode: 'queue' } };
       }
       const runId = sendTo(thread, String(args.message ?? ''), 'agent');
-      if (thread.title === 'Whombat - Read council skill' && knobs.councilSkill !== null) {
-        thread.status = 'completed';
-        thread.answer = knobs.councilSkill ?? '{"seats":[],"rounds":null,"target":null}';
-        thread.items++;
-        thread.completedAt = new Date().toISOString();
-      }
       return {
         failed: false,
         value: {
@@ -1245,10 +1207,7 @@ function callTool(
     case 'orchestrator_capabilities':
       return {
         failed: false,
-        value: {
-          providers: knobs.providers ?? STUB_PROVIDERS,
-          ...(knobs.capabilitiesCouncil ? { council: knobs.capabilitiesCouncil } : {}),
-        },
+        value: { providers: knobs.providers ?? STUB_PROVIDERS },
       };
     case 't3_project_list':
       return {

@@ -6,7 +6,8 @@
  * An agent makes one with the `schedule` MCP tool in a turn: it runs in that conversation and thread, for the person
  * the creating turn was for (their keys and Vault passes, as any of their turns), as a dispatch with trigger
  * `schedule` (`DispatchContext.schedule`). Active at once; at most `SCHEDULES_ACTIVE_MAX` active per agent; a repeating
- * one ends after `SCHEDULE_REPEAT_DAYS` unless renewed; it ends when that person leaves the burrow. People see an
+ * one ends after `SCHEDULE_REPEAT_DAYS` unless renewed, except a report, which has a thread of its own and runs until
+ * someone stops it (report-threads.md); it ends when that person leaves the burrow. People see an
  * agent's schedules on its page (Pause, Resume, Remove) and a `schedule` card in the room when one is made (Cancel).
  * Automations (BP-C) are unchanged: a person publishes those.
  */
@@ -29,6 +30,28 @@ export const SCHEDULE_EVERY_MIN_MINUTES = 5;
 export const SCHEDULE_EVERY_MAX_MINUTES = 525_600;
 /** How far ahead a one-off may be: a year. */
 export const SCHEDULE_AT_MAX_DAYS = 366;
+/** A report's title, in characters: a few words that name its thread in Chat (report-threads.md). */
+export const SCHEDULE_REPORT_TITLE_MAX = 60;
+
+/**
+ * A report's title as its thread shows it: one line of plain words, without Markdown marks (it is set in bold as the
+ * thread's first line, and that line is the thread's name in Chat's list), clipped to `SCHEDULE_REPORT_TITLE_MAX`.
+ * Empty when nothing is left.
+ */
+export function scheduleReportTitle(raw: string): string {
+  const plain = raw
+    .replace(/[*_`#>[\]|~]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return plain.length > SCHEDULE_REPORT_TITLE_MAX
+    ? `${plain.slice(0, SCHEDULE_REPORT_TITLE_MAX - 1).trimEnd()}…`
+    : plain;
+}
+
+/** Why `when` can't be a report's, or null: a report repeats (report-threads.md). */
+export function scheduleReportProblem(when: ScheduleWhen): string | null {
+  return when.kind === 'at' ? 'A report repeats: give it {kind: "every"} or {kind: "cron"}.' : null;
+}
 
 /**
  * When a schedule runs (RA-30): `at` once (an instant with its offset), `every` N minutes from when it was made, or a

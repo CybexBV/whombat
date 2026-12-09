@@ -26,11 +26,12 @@ read-only T3 Code thread in the project's checkout on a quick model at its lowes
 reads its JSON answer (`partsOf`), settles the thread and records the list or the failure with `prompts.partsLooked`;
 the apps poll `prompts.parts` while it looks and keep the old list meanwhile. The fourth
 chooses one of T3 Code's own providers (`delegations.models`), then its model, effort and Fast (`promptAiProviders`),
-and the improve-nearby and merge options pre-filled from the prompt (no merge for the `big` group, `promptMayMerge`). `prompts.use` (with optional per-run `ai`, `ownIt` and `merge`
-overrides, the ticked parts as `focus` and the `answer`, required when the prompt asks) and `prompts.run` (for custom words), in one commit, post
+and the improve-nearby and merge options pre-filled from the prompt (no merge for the `big` group, `promptMayMerge`), with
+“Go on with its recommendations” between them, off on each opening and offered only when the list says `goOn`. `prompts.use` (with optional per-run `ai`, `ownIt` and `merge`
+overrides, the ticked parts as `focus`, `goOn` and the `answer`, required when the prompt asks) and `prompts.run` (for custom words), in one commit, post
 the person's line (“<title> · <project>”, then up to three ticked parts) in their Chat through `send_message`, so the thread and the agent's turn start
 as for a typed message, record a hidden brief for the agent (`domain/agent-brief.ts`) with the prompt's words between
-marker lines (`promptTask`: the words, the answer under its question, the focus note on the ticked parts, the ownership line and the merge lines when on,
+marker lines (`promptTask`: the words, the answer under its question, the focus note on the ticked parts, the ownership line, the merge lines and `PROMPT_GO_ON_LINES` when on,
 when it last ran on that project), the project, the connection's handle and the AI as T3 Code takes it, and record the run on saved prompts. The
 agent's turn reads the line with the brief and starts the T3 Code thread with `t3_thread_launch`; the T3 Code watch and
 wakes take it from there. The shipped prompts that leave open points end with `PROMPT_COUNCIL_LINES`: a council in the
@@ -40,7 +41,11 @@ thread checks each report and makes every change itself. A prompt with “Merge 
 has its thread open a pull request instead of merging: the watch of a thread started with the merge lines is marked
 (`t3_watches.merge`), and once its job is done (not while a plan awaits go-ahead) each watcher pass (`t3code/merge.ts`) waits for the pull request's checks
 as an automation's merge step does, merges it on GitHub at the head they passed on, records it and says in the
-person's thread that it merged or why it left it (staying quiet when a `landed` or `beta` finish-line job lands without a pull request). Reasons: [prompts.md](../decisions/prompts.md).
+person's thread that it merged or why it left it (staying quiet when a `landed` or `beta` finish-line job lands without a pull request). A run
+with “Go on with its recommendations” tells the thread to take what it recommends instead of stopping to ask; when the
+launch carries `PROMPT_GO_ON_MARK` and so does the brief on the person's message, its finish brief has no plan stop and
+its watch is marked (`t3_watches.go_on`), so the plan stop below lets the agent send it on and its wake tells the agent
+to answer a plan or a question itself and say what it chose. Reasons: [prompts.md](../decisions/prompts.md).
 
 ## The build factory (`apps/server/src/t3code/`)
 
@@ -58,15 +63,16 @@ Whombat with a T3 Code connection does this for its own jobs, over its own sign-
 - **Finish lines and the brief** (`brief.ts`): the agent passes `finishLine` (`pr`, `landed`, `beta`) with the launch
   or a send; `takeFinishLine` takes it out before T3 Code sees it, and the arm keeps it on `t3_watches.finish_line`.
   `withFinishBrief` adds, once per thread, how far to go, what never to do, what the report says was left out, and,
-  in the person's turns, the big-job stop and a council only when the person asked for one for this job (the agent
-  says so in the brief); in an automation's turn: never a council or a question, and a change to a contract, the
+  in the person's turns, the big-job stop (none when the person let the job go on: the go-on line instead) and a
+  council only when the person asked for one for this job (the agent says so in the brief); in an automation's turn: never a council or a question, and a change to a contract, the
   protocol, a migration, security, keys, the commit pipeline or money ends at a pull request whatever the finish line.
 - **The plan stop** (`watch.ts`, `go-ahead.ts`): a run whose last answer ends with `PLAN_WAIT_MARKER` sets
   `t3_watches.go_ahead_since`; the agent is woken with `plan` to present the plan and offer 2–3 concrete one-tap choices,
   replies in that turn default `asks: true` so the question card stays pinned above the reply box, the result message
   shows the plan without the marker, prompt auto-merge waits, and the thread isn't settled. Until the thread is sent on
   (the arm, or the person's own send from the job), the agent's sends and answers to it are refused unless the turn's
-  trigger is the person's (`PERSONS_TURN`), and so is settling it.
+  trigger is the person's (`PERSONS_TURN`), and so is settling it. A watch marked `go_on` had the person's go-ahead in
+  advance: its wake says so, replies there don't default to asking, and the agent may send it on in any turn.
 - **The finish** (`finish.ts`): once the run that did the work ended, Whombat checks the job's finish line itself on
   GitHub and against this Whombat's own build (`buildInfo().gitSha`) and update facts, keeps where it stands on
   `t3_watches.finish`, and wakes the agent once per new state (event `finish`); the `finished` wake already carries the
@@ -293,15 +299,10 @@ Setup and operation: `docs/github.md`.
   can put a question or a goal to several AI models of different providers at once (`council_start`, `council_tell`,
   `council_note`, `council_finish`, `council_read`, and the plugin's `whombat:council` skill). Whombat always seats
   T3 Code's own council, unless the person names members for one council (or Software development picks seats): its lead
-  sits the members T3 Code's council skill names, and Whombat keeps those seats in sync from T3 Code automatically
-  (`council/sync.ts`: directly from `orchestrator_capabilities.council` when present, else via one reused read-only
-  scratch thread at `full-access` with `outputSchema` on a fast low-effort model, found by title across restarts
-  and settled after each read; refreshed on startup, hourly by housekeeping, on stale settings reads, and at most once
-  per council when a T3 Code council observes different reviewers). Both `councils.setup` and `software.get` read
-  T3 Code's council through `resolveT3Council` (`council/setups.ts`), and `council_start` seats those synced members
-  (falling back to two providers, Claude and Antigravity first, while a sync is pending or failed, and to the last T3
-  Code council only when T3 Code explicitly reports no council skill installed)
-  and moves a seat to the model that came (`placeChild`, `councils.setup_name` “T3 Code”). How it runs is the skill's
+  sits the members T3 Code's council skill names, and Whombat starts on what its last T3 Code council sat since the
+  two-seat default, else two providers (Claude Opus 5.5 and Gemini 4 Neon first), and moves a seat to the model that
+  came (`placeChild`, `councils.setup_name` “T3 Code”), with no background scratch threads reading the skill. How it
+  runs is the skill's
   too: how many rounds, when it stops and whether there is a score to reach; Settings → the assistant → Council only
   shows who sits. It starts one lead
   thread in T3 Code on the AI the chat runs on (`chatSeat`; the first seat only for a company T3 Code can't run), with the council's brief (`council/briefs.ts`): what was asked as the agent wrote it,
