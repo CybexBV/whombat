@@ -206,3 +206,34 @@ func TestBluetoothRequests(t *testing.T) {
 		}
 	}
 }
+
+// BluetoothSummary keeps an idle answer for BluetoothSummaryCacheFor (15 s) while scanning or pairing stays at 2 s.
+func TestBluetoothSummaryCache(t *testing.T) {
+	f := desktest.Start(t)
+	c, ck := newClient(t, f)
+	ctx := context.Background()
+
+	if _, err := c.BluetoothSummary(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ck.add(10 * time.Second)
+	if _, err := c.BluetoothSummary(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.CallsTo(desk.PathBluetooth); n != 1 {
+		t.Fatalf("asked %d times within 15 s while idle", n)
+	}
+	// Scanning drops back to 2 s.
+	f.Set(desk.PathBluetooth, desktest.Answer{Body: btAnswer(btState(adapterOn, `[]`, `{"until":"2026-10-20T09:42:00Z","devices":[]}`, `null`), locked)})
+	ck.add(16 * time.Second)
+	if _, err := c.BluetoothSummary(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ck.add(3 * time.Second)
+	if _, err := c.BluetoothSummary(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.CallsTo(desk.PathBluetooth); n != 3 {
+		t.Fatalf("scanning summary did not refresh after 2 s: %d", n)
+	}
+}

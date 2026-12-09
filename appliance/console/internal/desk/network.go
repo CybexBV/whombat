@@ -45,8 +45,11 @@ type (
 )
 
 const (
-	// NetworkCacheFor: the network answer is kept 2 s (§2.6): /api/state's summary and the sheet's polls share it.
+	// NetworkCacheFor: the network answer is kept 2 s (§2.6) for the Wi-Fi sheet and while offline or changing.
 	NetworkCacheFor = 2 * time.Second
+	// NetworkSummaryCacheFor: /api/state's chip keeps a steady online answer longer so the idle box doesn't poll
+	// whombat-update-helper every two seconds all day.
+	NetworkSummaryCacheFor = 15 * time.Second
 	// networkTimeout: the runtime asks the manager (2 s there); /api/state waits for it at most this long.
 	networkTimeout = 2 * time.Second
 	// wifiTimeout: a scan waits up to 10 s for a fresh one at the manager, a join for the manager's 202 (S: 15 s).
@@ -167,11 +170,25 @@ type netCache struct {
 // ErrUnavailable when nobody answers in time, an *Error when the runtime refuses (e.g. 404 on a runtime without the
 // network, 503 `unavailable` when the manager doesn't answer it).
 func (c *Client) Network(ctx context.Context) (*NetworkAnswer, error) {
+	return c.network(ctx, NetworkCacheFor)
+}
+
+// NetworkSummary is the same answer for /api/state's chip: a steady online answer (no Wi-Fi change running) is kept
+// for NetworkSummaryCacheFor; offline, changing or failing states still refresh at NetworkCacheFor.
+func (c *Client) NetworkSummary(ctx context.Context) (*NetworkAnswer, error) {
+	return c.network(ctx, NetworkSummaryCacheFor)
+}
+
+func (c *Client) network(ctx context.Context, steadyAge time.Duration) (*NetworkAnswer, error) {
 	c.netMu.Lock()
 	defer c.netMu.Unlock()
 	now := c.now()
 	n := &c.net
-	if n.fetched && now.Sub(n.at) >= 0 && now.Sub(n.at) < NetworkCacheFor {
+	maxAge := NetworkCacheFor
+	if steadyAge > maxAge && n.err == nil && n.answer != nil && n.answer.Network.Online && n.answer.Network.Change == nil {
+		maxAge = steadyAge
+	}
+	if n.fetched && now.Sub(n.at) >= 0 && now.Sub(n.at) < maxAge {
 		return n.answer, n.err
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.networkTimeout)

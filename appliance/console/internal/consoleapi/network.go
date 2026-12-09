@@ -54,7 +54,7 @@ func (s *Server) networkSummary(ctx context.Context) *NetworkSummary {
 	if s.desk == nil {
 		return nil
 	}
-	a, err := s.desk.Network(ctx)
+	a, err := s.desk.NetworkSummary(ctx)
 	if err != nil {
 		return nil
 	}

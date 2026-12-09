@@ -10,7 +10,7 @@ import {
 } from 'react';
 import type { ServerState } from '../lib/api';
 import type { Client } from '../lib/client';
-import { type Connection, connectionStatus, POLL_MS } from '../lib/connection';
+import { type Connection, connectionStatus, POLL_MS, pollIntervalMs } from '../lib/connection';
 import { clockOffset } from '../lib/console';
 
 export interface Server {
@@ -23,9 +23,10 @@ export interface Server {
 }
 
 /**
- * Polls the server every second, one request at a time. A failed poll keeps the last good state on screen (an
- * unlocked desk in it shows locked meanwhile: `App`, CG-51); `connection` turns `lost` only after the server was away
- * for 10 s (connection.ts).
+ * Polls the server one request at a time (every second while active, every 2 s on a locked desk, reusing unchanged
+ * 304 responses so the page doesn't re-render when nothing changed). A failed poll keeps the last good state on screen
+ * (an unlocked desk in it shows locked meanwhile: `App`, CG-51); `connection` turns `lost` only after the server was
+ * away for 10 s (connection.ts).
  */
 export function useServer(client: Client): Server {
   const [state, setState] = useState<ServerState | null>(null);
@@ -33,24 +34,41 @@ export function useServer(client: Client): Server {
   const [failingSince, setFailingSince] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const wake = useRef<() => void>(() => {});
+  const stateRef = useRef<ServerState | null>(null);
+  const offsetRef = useRef(0);
+  const failingRef = useRef(false);
 
   useEffect(() => {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const poll = async () => {
       clearTimeout(timer);
+      let nextMs = POLL_MS;
       try {
         const s = await client.state();
         if (stopped) return;
-        setState(s);
-        if (s.mode === 'console') setOffset(clockOffset(s.now, Date.now()));
-        setFailingSince(null);
+        const changed = s !== stateRef.current;
+        const wasFailing = failingRef.current;
+        stateRef.current = s;
+        failingRef.current = false;
+        if (changed) setState(s);
+        if (changed && s.mode === 'console') {
+          const nextOffset = clockOffset(s.now, Date.now());
+          if (Math.abs(nextOffset - offsetRef.current) >= 500) {
+            offsetRef.current = nextOffset;
+            setOffset(nextOffset);
+          }
+        }
+        if (wasFailing) setFailingSince(null);
+        nextMs = pollIntervalMs(s, false);
+        if (wasFailing || nextMs === POLL_MS) setNow(Date.now());
       } catch {
         if (stopped) return;
+        failingRef.current = true;
         setFailingSince((f) => f ?? Date.now());
+        setNow(Date.now());
       }
-      setNow(Date.now());
-      if (!stopped) timer = setTimeout(poll, POLL_MS);
+      if (!stopped) timer = setTimeout(poll, nextMs);
     };
     wake.current = () => void poll();
     void poll();

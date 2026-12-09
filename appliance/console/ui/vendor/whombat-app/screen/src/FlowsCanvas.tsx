@@ -277,36 +277,42 @@ function drawWayRibbon(
   if (r.dashed) ctx.setLineDash([]);
 }
 
-/** Pre-bakes settled left ribbons onto an offscreen canvas. */
+/** Pre-bakes settled left ribbons onto an offscreen canvas (reusing `reuse` to avoid churn). */
 function bakeStaticLayer(
   ribbons: readonly Ribbon[],
   activeNodes: ReadonlySet<string> | null,
   palette: Palette,
   glow: boolean,
+  reuse?: HTMLCanvasElement | null,
 ): HTMLCanvasElement {
-  const layer = document.createElement('canvas');
-  layer.width = RIVER_BOX.width * DPR;
-  layer.height = RIVER_BOX.height * DPR;
+  const layer = reuse ?? document.createElement('canvas');
+  sizeBox(layer, RIVER_BOX);
   const ctx = layer.getContext('2d');
-  if (!ctx || ribbons.length === 0) return layer;
+  if (!ctx) return layer;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, layer.width, layer.height);
+  if (ribbons.length === 0) return layer;
 
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   for (const item of ribbons) drawRibbon(ctx, item, activeNodes, palette, glow, 1);
   return layer;
 }
 
-/** Pre-bakes settled right delivery ribbons onto an offscreen canvas. */
+/** Pre-bakes settled right delivery ribbons onto an offscreen canvas (reusing `reuse` to avoid churn). */
 function bakeWayStaticLayer(
   ribbons: readonly WayRibbon[],
   activeNodes: ReadonlySet<string> | null,
   palette: Palette,
   glow: boolean,
+  reuse?: HTMLCanvasElement | null,
 ): HTMLCanvasElement {
-  const layer = document.createElement('canvas');
-  layer.width = WAY_RIVER_BOX.width * DPR;
-  layer.height = WAY_RIVER_BOX.height * DPR;
+  const layer = reuse ?? document.createElement('canvas');
+  sizeBox(layer, WAY_RIVER_BOX);
   const ctx = layer.getContext('2d');
-  if (!ctx || ribbons.length === 0) return layer;
+  if (!ctx) return layer;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, layer.width, layer.height);
+  if (ribbons.length === 0) return layer;
 
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   for (const item of ribbons) drawWayRibbon(ctx, item, activeNodes, palette, glow, 1);
@@ -453,10 +459,16 @@ interface RiverScene {
   activeNodes: ReadonlySet<string> | null;
   spotKey: string;
   staticLayer: HTMLCanvasElement | null;
+  staticLayerValid: boolean;
   wayStaticLayer: HTMLCanvasElement | null;
+  wayStaticLayerValid: boolean;
   /** Tracks whether each canvas has pixels to clear when its stream map empties. */
   leftDirty: boolean;
   rightDirty: boolean;
+  /** Whether the right canvas has a static visual change (rails, bars, spotlight) that needs one repaint. */
+  rightNeedsPaint: boolean;
+  /** Whether a right-column bar was easing on the previous frame (needs frames until settled). */
+  rightEasing: boolean;
   palette: Palette | null;
   /** Starts the shared frame loop again (or paints one frame when quiet) on any view or spotlight change. */
   wake: (() => void) | null;
@@ -496,9 +508,13 @@ export const FlowRiverCanvas = memo(function FlowRiverCanvas({
     activeNodes: null,
     spotKey: '',
     staticLayer: null,
+    staticLayerValid: false,
     wayStaticLayer: null,
+    wayStaticLayerValid: false,
     leftDirty: false,
     rightDirty: false,
+    rightNeedsPaint: true,
+    rightEasing: false,
     palette: null,
     wake: null,
   });
@@ -515,27 +531,32 @@ export const FlowRiverCanvas = memo(function FlowRiverCanvas({
       sc.wayShown.clear();
       sc.liveMoments.length = 0;
       sc.opened = false;
-      sc.staticLayer = null;
-      sc.wayStaticLayer = null;
+      sc.staticLayerValid = false;
+      sc.wayStaticLayerValid = false;
       drawStill(left, streams, activeNodes, sc.palette);
       drawWayStill(right, wayStreams, activeNodes, sc.palette);
       return;
     }
     const spotChanged = sc.spotKey !== spotKey;
+    const nextVisuals = wayVisuals ?? null;
+    const visualsChanged = sc.wayVisuals !== nextVisuals;
     sc.activeNodes = activeNodes;
     sc.spotKey = spotKey;
-    sc.wayVisuals = wayVisuals ?? null;
+    sc.wayVisuals = nextVisuals;
+    let addedMoments = false;
     if (momentBatch && momentBatch.seq > sc.lastMomentSeq) {
       sc.lastMomentSeq = momentBatch.seq;
       for (const moment of momentBatch.items) {
         sc.liveMoments.push({ moment, age: 0, duration: momentDuration(moment) });
+        addedMoments = true;
       }
     }
     const leftChanged = syncMotion(sc.shown, streams, !sc.opened);
     const rightChanged = syncWayMotion(sc.wayShown, wayStreams, !sc.opened);
     sc.opened = true;
-    if (leftChanged || spotChanged) sc.staticLayer = null;
-    if (rightChanged || spotChanged) sc.wayStaticLayer = null;
+    if (leftChanged || spotChanged) sc.staticLayerValid = false;
+    if (rightChanged || spotChanged) sc.wayStaticLayerValid = false;
+    if (rightChanged || visualsChanged || spotChanged || addedMoments) sc.rightNeedsPaint = true;
     sc.wake?.();
   }, [streams, wayStreams, wayVisuals, momentBatch, activeNodes, spotKey, still]);
 
@@ -552,8 +573,9 @@ export const FlowRiverCanvas = memo(function FlowRiverCanvas({
     const sc = sceneRef.current;
     const pal = readPalette(left);
     sc.palette = pal;
-    sc.staticLayer = null;
-    sc.wayStaticLayer = null;
+    sc.staticLayerValid = false;
+    sc.wayStaticLayerValid = false;
+    sc.rightNeedsPaint = true;
     const additive = !pal.light;
     const headCss = additive ? pal.brightCss : '';
 
@@ -566,7 +588,7 @@ export const FlowRiverCanvas = memo(function FlowRiverCanvas({
           lctx.clearRect(0, 0, left.width, left.height);
           sc.leftDirty = false;
         }
-        sc.staticLayer = null;
+        sc.staticLayerValid = false;
         return false;
       }
       sc.leftDirty = true;
@@ -574,12 +596,15 @@ export const FlowRiverCanvas = memo(function FlowRiverCanvas({
       lctx.clearRect(0, 0, left.width, left.height);
 
       if (settled) {
-        if (!sc.staticLayer) sc.staticLayer = bakeStaticLayer([...shown.values()], nodes, pal, true);
+        if (!sc.staticLayerValid || !sc.staticLayer) {
+          sc.staticLayer = bakeStaticLayer([...shown.values()], nodes, pal, true, sc.staticLayer);
+          sc.staticLayerValid = true;
+        }
         lctx.globalCompositeOperation = 'source-over';
         lctx.globalAlpha = 1;
         lctx.drawImage(sc.staticLayer, 0, 0);
       } else {
-        sc.staticLayer = null;
+        sc.staticLayerValid = false;
         lctx.setTransform(DPR, 0, 0, DPR, 0, 0);
         for (const e of shown.values()) drawRibbon(lctx, e, nodes, pal, true, smoothstep(e.alpha));
       }
@@ -635,30 +660,54 @@ export const FlowRiverCanvas = memo(function FlowRiverCanvas({
 
     const drawRight = (nowSec: number, dt: number): boolean => {
       const { wayShown, wayVisuals: visuals, liveMoments, eased, activeNodes: nodes } = sc;
+      const hadWay = wayShown.size > 0;
+      const hadMoments = liveMoments.length > 0;
       const { settled } = advanceWayMotion(wayShown, dt);
       advanceMoments(liveMoments, dt);
+      if ((hadWay && wayShown.size === 0) || (hadMoments && liveMoments.length === 0)) {
+        sc.rightNeedsPaint = true;
+      }
       if (wayShown.size === 0 && !visuals && liveMoments.length === 0) {
         if (sc.rightDirty) {
           rctx.setTransform(1, 0, 0, 1, 0, 0);
           rctx.clearRect(0, 0, right.width, right.height);
           sc.rightDirty = false;
         }
-        sc.wayStaticLayer = null;
+        sc.wayStaticLayerValid = false;
+        sc.rightNeedsPaint = false;
+        sc.rightEasing = false;
+        return false;
+      }
+      // Skip clearing and re-uploading the 956×948 right canvas while the right column is settled and idle:
+      // drawLeft may keep the shared 60 fps loop running, but the right canvas stays completely untouched until
+      // a stream, moment, spotlight or snapshot changes it.
+      const needsAnim =
+        wayShown.size > 0 || wayVisualsNeedFrames(visuals, liveMoments.length, sc.rightEasing);
+      if (!needsAnim && !sc.rightNeedsPaint) {
         return false;
       }
       sc.rightDirty = true;
+      sc.rightNeedsPaint = false;
       rctx.setTransform(1, 0, 0, 1, 0, 0);
       rctx.clearRect(0, 0, right.width, right.height);
 
       if (wayShown.size > 0) {
         if (settled) {
-          if (!sc.wayStaticLayer)
-            sc.wayStaticLayer = bakeWayStaticLayer([...wayShown.values()], nodes, pal, true);
+          if (!sc.wayStaticLayerValid || !sc.wayStaticLayer) {
+            sc.wayStaticLayer = bakeWayStaticLayer(
+              [...wayShown.values()],
+              nodes,
+              pal,
+              true,
+              sc.wayStaticLayer,
+            );
+            sc.wayStaticLayerValid = true;
+          }
           rctx.globalCompositeOperation = 'source-over';
           rctx.globalAlpha = 1;
           rctx.drawImage(sc.wayStaticLayer, 0, 0);
         } else {
-          sc.wayStaticLayer = null;
+          sc.wayStaticLayerValid = false;
           rctx.setTransform(DPR, 0, 0, DPR, 0, 0);
           for (const e of wayShown.values()) drawWayRibbon(rctx, e, nodes, pal, true, smoothstep(e.alpha));
         }
@@ -714,7 +763,7 @@ export const FlowRiverCanvas = memo(function FlowRiverCanvas({
           rctx.drawImage(stamp, p3.x - flareR, p3.y - flareR, flareR * 2, flareR * 2);
         }
       } else {
-        sc.wayStaticLayer = null;
+        sc.wayStaticLayerValid = false;
       }
 
       let easing = false;
@@ -723,6 +772,7 @@ export const FlowRiverCanvas = memo(function FlowRiverCanvas({
         easing = drawWayOverlay(rctx, visuals, eased, liveMoments, nodes, pal, nowSec, dt).easing;
       }
 
+      sc.rightEasing = easing;
       rctx.globalCompositeOperation = 'source-over';
       rctx.globalAlpha = 1;
       return wayShown.size > 0 || wayVisualsNeedFrames(visuals, liveMoments.length, easing);
