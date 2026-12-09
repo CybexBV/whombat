@@ -72,6 +72,7 @@ describe('people and roles', () => {
         'people.role',
         'people.ways.remove',
         'recovery.written',
+        'updates.channel.set',
       ].sort(),
     );
     for (const name of ownerOnly) {
