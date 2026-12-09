@@ -177,9 +177,12 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   daily, 4 weekly and 6 monthly; a full space (507) clears to 3/2/2 once and tries again, then fails as `full`; a space
   that only reads (Link Backup or Link ended) fails as `link`. Both are an Inbox item at the first failure. The runtime
   fills the copy's `link` (quota, use, read-only, deletion day) and the op answer's `link` choice from the manager's
-  Link status (control's `offer` and `backup`). Turning the copy off turns Link Backup off. A box brought back from a
-  Link space reads it as its main place with fresh tokens (`linkSpace`) and writes nothing there.
-  [offsite-copy.md](../decisions/offsite-copy.md) OFS-16…23
+  Link status (control's `offer` and `backup`). Turning the copy off turns Link Backup off. Bringing a Whombat back
+  lists the account's copies at Link as places (`backup.linkCopies`, the backup service's `GET /v1/adopt/link`; the
+  apps' bring-back step beside the kit's own places, `linkCopyRows`), and `backup.adopt`'s `linkSpace` joins the chosen
+  one with the kit. A box brought back from a Link space reads it as its main place with fresh tokens (`linkSpace`)
+  and writes nothing there; its first backup after the restore moves it to its own disk with Link as the copy.
+  [offsite-copy.md](../decisions/offsite-copy.md) OFS-16…25
 - **The `house` source** ([house-removed.md](../decisions/house-removed.md)): a checkpoint's manifest may name the
   source `house`, left by Whombat House on Beta boxes. Such a checkpoint verifies, and a restore skips that source
   because the box has no house service.

@@ -28,7 +28,9 @@ protected across the person’s servers.
   opened backup closes after two hours unused.
 - Bringing a whole Whombat back (a new box, or replacing this one) is the person’s, with their passkey or the paper
   copy. It takes about 5 minutes; what was on the box is set aside, not deleted. They then answer whether the old one
-  is broken or lost or stolen; lost or stolen gives the backups a new password.
+  is broken or lost or stolen; lost or stolen gives the backups a new password. With Link Backup, the account's
+  copies at Whombat Link are listed there too (by the Whombat's name and its last copy), opened with the same passkey
+  or paper copy; a Whombat brought back from Link then backs up to its own disk, with the copy at Whombat Link.
 - A backup file (“Move to another Whombat”) is a file of chosen parts to open on another Whombat. It isn’t a backup.
 - What’s protected lists everything that holds data (this Whombat, servers, Proxmox, Incus and QEMU/KVM machines,
   services such as Home Assistant, Immich, Paperless, Nextcloud, a NAS) as copied to another machine, only on the
