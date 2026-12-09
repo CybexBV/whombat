@@ -21,12 +21,23 @@ import {
 import { type ChatRoom, shortNameOf } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
 import { ArrowLeft, Check, ChevronRight, SquarePen } from 'lucide-react';
-import { type MouseEvent, type UIEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type MouseEvent,
+  type MutableRefObject,
+  memo,
+  type UIEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useOptionalAppServices } from '../../app/providers';
 import { useSearchUpdate } from '../../app/routing/navigation';
 import type { RoomSearch } from '../../app/routing/search';
 import { Icon } from '../../components/Icon';
 import { ErrorNote, SkeletonRows } from '../../components/ListState';
+import { useToast } from '../../components/Toast';
 import { useWebI18n } from '../../i18n/provider';
 import { CHAT_WORDS, INBOX_WORDS, SETTLE_WORDS } from '../../i18n/shared';
 import { NotificationsOffer } from '../../push/NotificationsOffer';
@@ -43,7 +54,7 @@ import { InboxRow } from './InboxRow';
 import { setInboxOrder, useInboxSplit } from './inboxNav';
 import { NewChatGreeting } from './NewChatGreeting';
 import { useTopRuntime } from './runtime/useChatRuntimeTool';
-import { useInboxComposer } from './useInboxComposer';
+import { InboxComposer } from './useInboxComposer';
 import { useSettle } from './useSettle';
 import { useThreadMarks } from './useThreadMarks';
 
@@ -67,6 +78,74 @@ const MORE_WITHIN_PX = 240;
 function newChatTitle(room: ChatRoom): string {
   return room === 'chat' ? CHAT_WORDS.newChat : CHAT_WORDS.newThread;
 }
+
+/**
+ * Isolated new-chat composer and runtime picker so typing or picking a model never re-renders `ChatRoomScreen` or its
+ * thread list.
+ */
+const NewChatComposer = memo(function NewChatComposer({
+  burrow,
+  room,
+  conversationId,
+  where,
+  placeholder,
+  focusKey,
+  onStarted,
+  onOptimisticStart,
+  onConfirmed,
+  onFailed,
+  pickFilesRef,
+  pendingDropRef,
+}: {
+  burrow: string;
+  room: ChatRoom;
+  conversationId: string | null;
+  where: string;
+  placeholder: string;
+  focusKey: number | undefined;
+  onStarted: (rootId: string) => void;
+  onOptimisticStart: (localId: string) => void;
+  onConfirmed: (localId: string, realId: string) => void;
+  onFailed: (localId: string, notice: string | null) => void;
+  pickFilesRef: MutableRefObject<((files: File[]) => void) | null>;
+  pendingDropRef: MutableRefObject<File[]>;
+}) {
+  const top = useTopRuntime(burrow, room === 'chat');
+  const resetRuntime = top.reset;
+  const handleStarted = useCallback(
+    (rootId: string) => {
+      resetRuntime();
+      onStarted(rootId);
+    },
+    [resetRuntime, onStarted],
+  );
+  const handleOptimisticStart = useCallback(
+    (localId: string) => {
+      resetRuntime();
+      onOptimisticStart(localId);
+    },
+    [resetRuntime, onOptimisticStart],
+  );
+  return (
+    <InboxComposer
+      burrow={burrow}
+      room={room}
+      where={where}
+      conversationId={conversationId}
+      prompts={room === 'chat'}
+      placeholder={placeholder}
+      onStarted={handleStarted}
+      onOptimisticStart={handleOptimisticStart}
+      onConfirmed={onConfirmed}
+      onFailed={onFailed}
+      runtimeTool={top.tool}
+      {...(top.runtime ? { runtime: top.runtime } : {})}
+      focusKey={focusKey}
+      pickFilesRef={pickFilesRef}
+      pendingDropRef={pendingDropRef}
+    />
+  );
+});
 
 /**
  * Chat and the Feedback room as an inbox (Whombat chat-inbox.md CIB-01…CIB-11; app chat-inbox-web.md): one row per open
@@ -96,11 +175,9 @@ export function ChatRoomScreen({ burrow, room }: ChatRoomScreenProps) {
   const openId = search.thread ?? null;
   const fresh = !!search.new;
   const { me, lookup, timeZone } = useBurrowContext(burrow);
+  const toast = useToast();
   const now = useNow(60_000);
   const split = useInboxSplit();
-  // What answers the next question (chat-runtime.md CR-01, CR-02): Chat only.
-  const top = useTopRuntime(burrow, room === 'chat');
-  const resetRuntime = top.reset;
   // Feedback opens from Chat's head (it has no sidebar row of its own), with its unread count.
   const feedback = room === 'chat' ? rooms.feedback : null;
   // Work that still goes on from a thread: the assistant's own turn as it happens (before the list says so), a run,
@@ -352,41 +429,67 @@ export function ChatRoomScreen({ burrow, room }: ChatRoomScreenProps) {
       threads.loadMore();
   };
 
-  // A question asked here starts its thread, which opens (on the assistant's default again next time, CR-02) in the new
-  // chat's place: Back from the thread goes to the list, never to an empty new chat.
+  // Remember whether an optimistic new chat replaced `?new=1` so a failed send restores the exact entry point.
+  const optimisticFreshRef = useRef(new Map<string, boolean>());
+  // A question asked here opens its thread immediately with the local root message and swaps to the server id on
+  // confirm (using `replace: true` so Back returns straight to the list).
   const onStarted = useCallback(
     (rootId: string) => {
-      resetRuntime();
       void updateSearch(
         (s) => ({ ...s, thread: rootId, focus: undefined, settled: undefined, new: undefined }),
         { replace: fresh },
       );
     },
-    [resetRuntime, updateSearch, fresh],
+    [updateSearch, fresh],
   );
-  const composer = useInboxComposer({
-    burrow,
-    conversationId,
-    prompts: room === 'chat',
-    placeholder: words.chatPlaceholder,
-    onStarted,
-    runtimeTool: top.tool,
-    ...(top.runtime ? { runtime: top.runtime } : {}),
-    // The cursor goes into the box when the new chat is asked for (the button, N, its address), not when it merely
-    // shows beside the list, where the list keeps the keys.
-    focusKey: fresh ? asked : undefined,
-  });
+  const onOptimisticStart = useCallback(
+    (localId: string) => {
+      optimisticFreshRef.current.set(localId, fresh);
+      void updateSearch(
+        (s) => ({ ...s, thread: localId, focus: undefined, settled: undefined, new: undefined }),
+        { replace: fresh },
+      );
+    },
+    [updateSearch, fresh],
+  );
+  const onConfirmed = useCallback(
+    (localId: string, realId: string) => {
+      optimisticFreshRef.current.delete(localId);
+      void updateSearch(
+        (s) =>
+          s.thread === localId
+            ? { ...s, thread: realId, focus: undefined, settled: undefined, new: undefined }
+            : s,
+        { replace: true },
+      );
+    },
+    [updateSearch],
+  );
+  const onFailed = useCallback(
+    (localId: string, notice: string | null) => {
+      const wasFresh = optimisticFreshRef.current.get(localId) ?? false;
+      optimisticFreshRef.current.delete(localId);
+      if (notice) toast.show(notice);
+      void updateSearch(
+        (s) => (s.thread === localId ? { ...s, thread: undefined, ...(wasFresh ? { new: 1 } : {}) } : s),
+        { replace: true },
+      );
+    },
+    [toast, updateSearch],
+  );
   // Files dropped anywhere on the room go with the next question: the new chat opens with them in its box.
-  const pickFiles = composer.pickFiles;
+  const pickFilesRef = useRef<((files: File[]) => void) | null>(null);
+  const pendingDropRef = useRef<File[]>([]);
   const dropFiles = useMemo(
     () =>
-      pickFiles
+      conversationId
         ? (files: File[]) => {
-            pickFiles(files);
+            if (pickFilesRef.current) pickFilesRef.current(files);
+            else pendingDropRef.current.push(...files);
             startNew();
           }
         : null,
-    [pickFiles, startNew],
+    [conversationId, startNew],
   );
   const drop = useFileDrop(dropFiles);
 
@@ -604,7 +707,24 @@ export function ChatRoomScreen({ burrow, room }: ChatRoomScreenProps) {
               <p>{words.chatEmpty}</p>
             )}
           </div>
-          <div className={styles.ask}>{composer.element}</div>
+          <div className={styles.ask}>
+            <NewChatComposer
+              burrow={burrow}
+              room={room}
+              conversationId={conversationId}
+              where={title}
+              placeholder={words.chatPlaceholder}
+              // The cursor goes into the box when the new chat is asked for (the button, N, its address), not when it
+              // merely shows beside the list, where the list keeps the keys.
+              focusKey={fresh ? asked : undefined}
+              onStarted={onStarted}
+              onOptimisticStart={onOptimisticStart}
+              onConfirmed={onConfirmed}
+              onFailed={onFailed}
+              pickFilesRef={pickFilesRef}
+              pendingDropRef={pendingDropRef}
+            />
+          </div>
         </div>
       ) : null}
     </section>

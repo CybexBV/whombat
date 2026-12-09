@@ -45,6 +45,7 @@ import {
   type DropEnvironment,
   dropPath,
   isTooLarge,
+  type LoadedCard,
   loadCard,
   postDrop,
   reporterCodePath,
@@ -253,13 +254,14 @@ export class FrameApp {
     return this.dropMode && this.bridgeOrigin === null;
   }
 
-  /** Loads the site's configuration (drop mode: its verified card); unavailable on any failure. */
-  async load(): Promise<void> {
+  /** Loads the site's configuration (reusing an in-flight `card` fetch in drop mode when given); unavailable on failure. */
+  async load(card?: Promise<LoadedCard | null>): Promise<void> {
     if (this.dropMode) {
-      const loaded = await loadCard(this.opts.fetch, this.opts.params, {
-        control: this.opts.drop?.control ?? null,
-        ancestorOrigins: this.opts.drop?.ancestorOrigins ?? null,
-      });
+      const loaded = await (card ??
+        loadCard(this.opts.fetch, this.opts.params, {
+          control: this.opts.drop?.control ?? null,
+          ancestorOrigins: this.opts.drop?.ancestorOrigins ?? null,
+        }));
       this.card = loaded?.card ?? null;
       this.ready(loaded?.config ?? null);
       return;

@@ -6,12 +6,13 @@
 import { Link, useNavigate } from '@tanstack/react-router';
 import { type SettingsPageId, settingsListWords } from '@whombat/client';
 import { ChevronRight } from 'lucide-react';
-import { type ReactNode, useCallback, useId, useState } from 'react';
+import { type ReactNode, useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useLocaleWords } from '../../i18n/words';
 import l from './SettingsLayout.module.css';
 import styles from './SettingsScreen.module.css';
+import tw from './ThisWhombat.module.css';
 
 /** A row opening a page or a detail page: its name, one line, and a chevron. */
 export function DetailRow({
@@ -98,5 +99,39 @@ export function useGoToPage(current: SettingsPageId) {
       void navigate({ to: '/settings', search: { tab: page } as never, hash, replace: page === current });
     },
     [navigate, current],
+  );
+}
+
+/**
+ * A page's sections, spaced like the panel. With `empty`, a page whose sections all have nothing to show says so —
+ * after a moment, so sections still loading don't flash it.
+ */
+export function PartBody({ children, empty }: { children: ReactNode; empty?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [nothing, setNothing] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !empty) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      clearTimeout(timer);
+      if (el.childElementCount > 0) setNothing(false);
+      else timer = setTimeout(() => setNothing(el.childElementCount === 0), 1_000);
+    };
+    check();
+    const observer = new MutationObserver(check);
+    observer.observe(el, { childList: true });
+    return () => {
+      observer.disconnect();
+      clearTimeout(timer);
+    };
+  }, [empty]);
+  return (
+    <>
+      <div ref={ref} className={tw.partBody}>
+        {children}
+      </div>
+      {empty && nothing ? <p className={tw.nothing}>{empty}</p> : null}
+    </>
   );
 }

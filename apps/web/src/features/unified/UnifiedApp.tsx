@@ -4,14 +4,15 @@
  * - One Whombat at a time looks and works as on its own; its name at the top of the sidebar opens the menu of All
  *   Whombats and each Whombat (with what waits there), and a red count beside the name says what waits in the others.
  * - All Whombats is the same app with the Chat and Inbox of every Whombat (`AllWhombats`).
- * - Hosts one `SessionPool` (`yieldFocusedSession: true`) + workspace-scoped `TabCoordinator` created inside
- *   `useEffect` (StrictMode-safe) so multiple browser tabs share one set of interactive-only background sockets,
- *   the focused `ApplianceApp` is the sole session owner for the focused box (zero duplicate sockets), bulk closes
- *   immediately on demotion, and background boxes keep `viewing.set(null)`.
+ * - Hosts one `SessionPool` (`yieldFocusedSession: false`, `skipFocusedRefresh: true`) + workspace-scoped
+ *   `TabCoordinator` created inside `useEffect` (StrictMode-safe) so each enrolled Whombat keeps one warm interactive
+ *   Noise session and isolated per-box `QueryClient`/`ScopeGuard` bundle shared cleanly between `ApplianceApp` and
+ *   `AllWhombats` (zero duplicate sockets), bulk closes on demotion, and background boxes keep `viewing.set(null)`.
  * - Resolves desktop Web Push `from` tags synchronously on initial render so the originating Whombat mounts
  *   immediately without another box consuming or wiping the query string.
  */
 
+import { createClient } from '@whombat/client';
 import { homeBoxFrame, homeBoxPath } from '@whombat/client/home-box-app';
 import {
   type ApplianceRegistry,
@@ -23,12 +24,17 @@ import {
 } from '@whombat/client/managed';
 import {
   type ApplianceSession,
+  type CacheScope,
+  clearable,
+  createScopeGuard,
   createSecureSession,
   createSessionPool,
+  type ScopeGuard,
   type SessionPool,
+  scopeFromInfo,
 } from '@whombat/client/session';
 import type { WhombatPoolSnapshot } from '@whombat/client/unified';
-import { createTabCoordinator } from '@whombat/client/web';
+import { bindBrowserLifecycle, createTabCoordinator } from '@whombat/client/web';
 import {
   type BurrowAccent,
   type BurrowPurpose,
@@ -39,7 +45,20 @@ import {
 import { BOX_WEBPUSH_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { type AppServices, createAppServices } from '../../app/services';
-import { ApplianceApp } from '../../managed/ApplianceApp';
+import { currentLocale } from '../../i18n/provider';
+import { ApplianceApp, hostedBoxPush, type PooledApplianceSetup } from '../../managed/ApplianceApp';
+import {
+  browserCacheAvailable,
+  browserStorageScope,
+  clearBoxBrowserCache,
+  createBrowserBlobStore,
+  hydrateBrowserSnapshot,
+  persistedSnapshotCache,
+  readBrowserCachedScope,
+  startBrowserSnapshotPersistence,
+  watchBrowserCacheWipe,
+  withHydrationTimeout,
+} from '../../managed/browserCache';
 import { type DirectEnvironment, WEB_CLIENT } from '../../managed/connect';
 import { findEnrolledForIntent, parseHostedOpenIntent } from '../../managed/HostedDirectEnroll';
 import type { EndpointKey } from '../../managed/keys';
@@ -47,6 +66,9 @@ import { registryAgents } from '../../managed/knownAgents';
 import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';
 import {
   BOX_LINK_PUSH_HANDLE,
+  createBoxLinkWebPush,
+  createManagedWebPush,
+  hasSavedBoxPush,
   localPushStore,
   readPushTap,
   readSavedPushSync,
@@ -56,6 +78,9 @@ import {
 } from '../../managed/webPush';
 import { createHomeBoxHub, type HomeBoxHub } from '../homeBoxApp/hub';
 import { webHubBasics } from '../homeBoxApp/webHub';
+import { clearSvgCache } from '../messaging/attachmentSource';
+import { clearDrafts } from '../messaging/drafts';
+import { resetUploads } from '../messaging/useUploads';
 import { AllWhombats } from './AllWhombats';
 import { type AllBox, isAllPath } from './allContext';
 import styles from './unified.module.css';
@@ -243,6 +268,32 @@ export function UnifiedApp({
   const pushSyncingRef = useRef<Set<string>>(new Set());
   const pushFailedRef = useRef<Set<string>>(new Set());
   const pushQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const cachedScopeByDevice = useRef(new Map<string, CacheScope>());
+  const nextBundleId = useRef(0);
+  const bundlesBySession = useRef(
+    new Map<
+      ApplianceSession,
+      {
+        device: string;
+        bundle: PooledApplianceSetup | null;
+        services: AppServices;
+        dispose: () => void;
+      }
+    >(),
+  );
+  const disposeAllBundles = useCallback(() => {
+    for (const entry of bundlesBySession.current.values()) entry.dispose();
+    bundlesBySession.current.clear();
+  }, []);
+  const disposeDeviceBundle = useCallback((device: string) => {
+    for (const [sess, entry] of bundlesBySession.current) {
+      if (entry.device === device) {
+        entry.dispose();
+        bundlesBySession.current.delete(sess);
+      }
+    }
+    cachedScopeByDevice.current.delete(device);
+  }, []);
 
   // Scope tab coordination to both the account and the enrolled device pins so tabs with different
   // accounts or enrollment sets never share a leader or exchange snapshots.
@@ -262,11 +313,13 @@ export function UnifiedApp({
   useEffect(() => {
     const instance = createSessionPool({
       connectBackground: false,
-      // ApplianceApp owns the single interactive + bulk session for the focused box; background boxes stay
-      // interactive-only in the pool with viewing.set(null).
-      yieldFocusedSession: true,
-      createSession: ({ appliance }) =>
-        createSecureSession({
+      // Keep one warm interactive session per enrolled Whombat in the pool: focus warms bulk, demotion calls
+      // closeBulk() without tearing down the interactive Noise session so switching boxes or All Whombats is instant.
+      yieldFocusedSession: false,
+      skipFocusedRefresh: true,
+      createSession: ({ appliance }) => {
+        const storageScope = browserStorageScope(appliance.orgId, appliance.peerId, keyPair.peerId);
+        const session = createSecureSession({
           connector: env.connector({
             orgId: appliance.orgId,
             device: appliance.device,
@@ -278,7 +331,91 @@ export function UnifiedApp({
           }),
           client: WEB_CLIENT,
           expect: 'app',
-        }),
+          cached: () => {
+            const sc = cachedScopeByDevice.current.get(appliance.device);
+            return sc ? { accountId: sc.accountId, authzGeneration: sc.authzGeneration } : undefined;
+          },
+        });
+        // Keep `cachedScopeByDevice` and encrypted IndexedDB consistent for ALL pooled sessions —
+        // including background boxes without mounted bundles and fast-LAN opens before commit.
+        // Deduplicate only the paired notice+state emitted together by `secure.ts` on one event.
+        let skipNextOpenClear = false;
+        let skipNextNoticeClear = false;
+        const wipeBox = () => {
+          cachedScopeByDevice.current.delete(appliance.device);
+          session.clearEtags?.();
+          if (!bundlesBySession.current.has(session)) void clearBoxBrowserCache(storageScope);
+        };
+        session.onState((st) => {
+          if (st.status === 'open') {
+            const liveScope = scopeFromInfo(appliance.orgId, st.info);
+            const prevScope = cachedScopeByDevice.current.get(appliance.device);
+            const scopeMismatch =
+              Boolean(st.info.clearCache) ||
+              Boolean(
+                prevScope &&
+                  liveScope &&
+                  (prevScope.accountId !== liveScope.accountId ||
+                    prevScope.authzGeneration !== liveScope.authzGeneration),
+              );
+            const skip = skipNextOpenClear;
+            skipNextOpenClear = false;
+            if (scopeMismatch && !skip) {
+              session.clearEtags?.();
+              if (!bundlesBySession.current.has(session)) {
+                skipNextNoticeClear = true;
+                queueMicrotask(() => {
+                  skipNextNoticeClear = false;
+                });
+                void clearBoxBrowserCache(storageScope);
+              }
+            }
+            if (liveScope) cachedScopeByDevice.current.set(appliance.device, liveScope);
+          } else if (st.status === 'closed') {
+            skipNextOpenClear = false;
+            skipNextNoticeClear = false;
+            if (
+              st.reason === 'revoked' ||
+              st.reason === 'not_enrolled' ||
+              st.reason === 'identity_mismatch'
+            ) {
+              wipeBox();
+            }
+          }
+        });
+        session.onNotice((n) => {
+          if (n.kind === 'revoked') {
+            wipeBox();
+            return;
+          }
+          if (n.kind !== 'authz_changed') return;
+          const prevScope = cachedScopeByDevice.current.get(appliance.device);
+          const changed =
+            Boolean(n.clearCache) ||
+            (prevScope !== undefined && prevScope.authzGeneration !== n.authzGeneration);
+          const skip = skipNextNoticeClear;
+          skipNextNoticeClear = false;
+          if (changed) {
+            session.clearEtags?.();
+            if (!bundlesBySession.current.has(session) && !skip) {
+              skipNextOpenClear = true;
+              queueMicrotask(() => {
+                skipNextOpenClear = false;
+              });
+              void clearBoxBrowserCache(storageScope);
+            }
+            if (prevScope) {
+              cachedScopeByDevice.current.set(appliance.device, {
+                ...prevScope,
+                authzGeneration: n.authzGeneration,
+              });
+            } else {
+              cachedScopeByDevice.current.delete(appliance.device);
+            }
+          }
+        });
+        return session;
+      },
       onMetadata: ({ device, name, purpose, accent, assistantName, assistantLook }) => {
         const existing = registryRef.current.get(device);
         if (!existing) return;
@@ -293,21 +430,53 @@ export function UnifiedApp({
           });
       },
     });
-    instance.sync(appliancesRef.current);
-    const curSel = selectionRef.current;
-    instance.focus(curSel.kind === 'box' ? curSel.device : null);
-    const pending = pendingFocusPatchRef.current;
-    if (pending) {
-      instance.patchSnapshot(pending.device, pending.patch);
-      pendingFocusPatchRef.current = null;
+    let cancelled = false;
+    const startPool = () => {
+      if (cancelled) return;
+      instance.sync(appliancesRef.current);
+      const curSel = selectionRef.current;
+      instance.focus(curSel.kind === 'box' ? curSel.device : null);
+      const pending = pendingFocusPatchRef.current;
+      if (pending) {
+        instance.patchSnapshot(pending.device, pending.patch);
+        pendingFocusPatchRef.current = null;
+      }
+      setPool(instance);
+    };
+
+    if (!browserCacheAvailable()) {
+      startPool();
+    } else {
+      // Pre-read stored account/authz scopes (capped at 750 ms) so every pooled session's very first
+      // `hello` carries `cachedAccountId` and `cachedAuthzGeneration` before dialing.
+      const enrolled = appliancesRef.current.filter((a) => a.enrolled);
+      void withHydrationTimeout(
+        Promise.all(
+          enrolled.map(async (a) => {
+            const sc = await readBrowserCachedScope({
+              storageScope: browserStorageScope(a.orgId, a.peerId, keyPair.peerId),
+              expectedOrgId: a.orgId,
+              expectedAccountId: a.accountId,
+            });
+            if (sc && !cancelled && !cachedScopeByDevice.current.has(a.device)) {
+              cachedScopeByDevice.current.set(a.device, sc);
+            }
+          }),
+        ),
+        750,
+      ).finally(startPool);
     }
-    setPool(instance);
 
     return () => {
+      cancelled = true;
+      disposeAllBundles();
       instance.close();
       setPool((cur) => (cur === instance ? null : cur));
     };
-  }, [env, keyPair]);
+  }, [env, keyPair, disposeAllBundles]);
+
+  // Probe all open pooled sessions immediately on tab/window resume, wake from freeze, or network switch.
+  useEffect(() => (pool ? bindBrowserLifecycle(pool) : undefined), [pool]);
 
   // Which tab holds the background sessions, among the tabs with the same account and Whombats. The set of Whombats
   // changing makes a new coordinator but keeps the pool. A tab that led keeps its background sessions for a moment, so
@@ -405,7 +574,7 @@ export function UnifiedApp({
     };
   }, []);
 
-  // Focus tracking: focused box yields to ApplianceApp; background boxes keep `viewing.set(null)`.
+  // Focus tracking: focused box warms bulk; demoted boxes drop bulk and keep `viewing.set(null)`.
   useEffect(() => {
     pool?.focus(selection.kind === 'box' ? selection.device : null);
     if (selection.kind === 'box') {
@@ -561,6 +730,8 @@ export function UnifiedApp({
     } else {
       selectedPeerIdRef.current = null;
     }
+    // Move pool focus before React renders so follower tabs already have their pooled handle on the next render.
+    poolRef.current?.focus(next.kind === 'box' ? next.device : null);
     selectionRef.current = next;
     setSelection(next);
     pushSelectionUrl(next, targetPath);
@@ -579,8 +750,44 @@ export function UnifiedApp({
     displayRef.current = displaySnapshots;
     for (const listener of switchListeners.current) listener();
   }, [displaySnapshots]);
-  const actions = useRef({ onAddWhombat, onAccount, onSwitchToList, onSignOut });
-  actions.current = { onAddWhombat, onAccount, onSwitchToList, onSignOut };
+  const actions = useRef({
+    onAddWhombat,
+    onAccount,
+    onSwitchToList,
+    onSignOut,
+    onKit,
+    onBringBack,
+    onForget,
+    whombats,
+  });
+  actions.current = {
+    onAddWhombat,
+    onAccount,
+    onSwitchToList,
+    onSignOut,
+    onKit,
+    onBringBack,
+    onForget,
+    whombats,
+  };
+  const handleSignOut = useCallback(() => {
+    // Delegate first: direct-door mode asks for confirmation before wiping or tearing down sessions;
+    // confirmed sign-out unmounts UnifiedApp and runs `disposeAllBundles()` cleanly.
+    actions.current.onSignOut();
+  }, []);
+  const handleForget = useCallback(
+    (device: string) => {
+      const target = appliancesRef.current.find((a) => a.device === device);
+      disposeDeviceBundle(device);
+      if (target) {
+        void clearBoxBrowserCache(
+          browserStorageScope(target.orgId, target.peerId, keyPairRef.current.peerId),
+        );
+      }
+      actions.current.onForget(device);
+    },
+    [disposeDeviceBundle],
+  );
   // Made once: whether there is a way to add a Whombat or to the account doesn't change while the app runs.
   // biome-ignore lint/correctness/useExhaustiveDependencies: made once, see above
   const unified = useMemo(
@@ -663,7 +870,9 @@ export function UnifiedApp({
     return hub;
   }, []);
 
-  // All Whombats: every Whombat's data over the pool's session to it, made once per session.
+  // All Whombats and focused Whombat views share one isolated per-session AppServices + ScopeGuard bundle so
+  // switching between Whombats or All Whombats never re-handshakes or drops warm in-memory caches while keeping
+  // strict per-Whombat AP-17 isolation (each box has its own QueryClient, blob cache, and ScopeGuard).
   const allMode = selection.kind === 'all';
   useEffect(() => {
     if (!allMode || !pool) return;
@@ -675,8 +884,338 @@ export function UnifiedApp({
     const timer = setInterval(hold, ALL_HOLD_MS);
     return () => clearInterval(timer);
   }, [allMode, pool]);
-  const servicesBySession = useRef(new WeakMap<ApplianceSession, AppServices>());
+
+  const ensureSessionBundle = useCallback(
+    (appliance: KnownAppliance, session: ApplianceSession) => {
+      const existing = bundlesBySession.current.get(session);
+      if (existing) return existing;
+      const device = appliance.device;
+      const orgId = appliance.orgId;
+      const storageScope = browserStorageScope(orgId, appliance.peerId, keyPair.peerId);
+      const hydratedScopeRef: { current: CacheScope | null } = { current: null };
+      let guardRef: ScopeGuard | null = null;
+      const activeScope = () => guardRef?.scope() ?? hydratedScopeRef.current;
+      const hasOthers = () => appliancesRef.current.length > 1;
+      const isLiveSession = typeof session.onState === 'function';
+      const curEnv = envRef.current;
+      const pushConfig = !isLiveSession
+        ? {}
+        : curEnv.control
+          ? {
+              push: createManagedWebPush({ control: curEnv.control, session, device }),
+              control: curEnv.control,
+              personalPasskeys: curEnv.control,
+            }
+          : curEnv.pushVapidKey && window.isSecureContext
+            ? {
+                push: createBoxLinkWebPush({
+                  pushVapidKey: curEnv.pushVapidKey,
+                  session,
+                  device,
+                  fallback: hostedBoxPush({
+                    client: createClient({ session }),
+                    device,
+                    hasOthers,
+                  }),
+                }),
+                ...(curEnv.personalPasskeyPut && {
+                  personalPasskeys: { personalPasskeyPut: curEnv.personalPasskeyPut },
+                }),
+              }
+            : window.isSecureContext && (!hasOthers() || hasSavedBoxPush(device))
+              ? {
+                  push: hostedBoxPush({
+                    client: createClient({ session }),
+                    device,
+                    hasOthers,
+                  }),
+                  ...(curEnv.personalPasskeyPut && {
+                    personalPasskeys: { personalPasskeyPut: curEnv.personalPasskeyPut },
+                  }),
+                }
+              : {};
+
+      const services = createAppServices({
+        session,
+        resourceStore: createBrowserBlobStore({ storageScope, getScope: activeScope }),
+        homeBoxes,
+        managed: {
+          applianceId: device,
+          // Read when shown: a Whombat renamed while open keeps its session and services.
+          get applianceName() {
+            return appliancesRef.current.find((a) => a.device === device)?.name ?? appliance.name;
+          },
+          deviceFingerprint: keyPair.fingerprint,
+          appliancePeerId: appliance.peerId,
+          applianceFingerprint: fingerprintOf(appliance.peerId),
+          kitPending: false,
+          ...(actions.current.onKit && { onKit: () => actions.current.onKit?.(device) }),
+          ...(actions.current.onBringBack && {
+            onBringBack: (later: boolean) => actions.current.onBringBack?.(device, later),
+          }),
+          signOut: handleSignOut,
+          switchAppliance: () => actions.current.onSwitchToList(),
+          unified,
+          ...(actions.current.whombats && {
+            whombats: {
+              list: () => actions.current.whombats?.list() ?? Promise.resolve([]),
+              known: (d: string) => actions.current.whombats?.known(d),
+              connect: (d: string) => actions.current.whombats?.connect?.(d) ?? null,
+              open: (a) => {
+                actions.current.whombats?.open(a);
+              },
+              claim: () => actions.current.whombats?.claim() ?? Promise.resolve(null),
+            },
+          }),
+          onPurposeChanged: ({ purpose, accent }: { purpose: string | null; accent: string | null }) => {
+            const p = (purpose ?? null) as BurrowPurpose | null;
+            const a = (accent ?? null) as BurrowAccent | null;
+            const cur = registryRef.current.get(device) ?? appliance;
+            registryRef.current.put({ ...cur, purpose: p, accent: a });
+            poolRef.current?.patchSnapshot(device, {
+              purpose: p,
+              accent: burrowAccentOf({ purpose: p, accent: a }),
+              isolationRisk: burrowIsolationRisk({ purpose: p }),
+            });
+          },
+          agents: registryAgents(registryRef.current),
+          ...pushConfig,
+          orgId,
+          get orgName() {
+            return orgNameRef.current;
+          },
+          passkeys: webAuthnExists() ? PASSKEYS : null,
+          devicePeerId: keyPair.peerId,
+        },
+      });
+
+      const hasFullServices =
+        isLiveSession &&
+        Boolean(services.queryClient) &&
+        typeof services.queryClient.getQueryCache === 'function';
+
+      if (!hasFullServices) {
+        const entry = { device, bundle: null, services, dispose: () => {} };
+        bundlesBySession.current.set(session, entry);
+        return entry;
+      }
+
+      const initial = session.state();
+      if (initial.status === 'closed') {
+        if (
+          initial.reason === 'revoked' ||
+          initial.reason === 'not_enrolled' ||
+          initial.reason === 'identity_mismatch'
+        ) {
+          cachedScopeByDevice.current.delete(device);
+          void clearBoxBrowserCache(storageScope);
+        }
+        // Keep a valid inert pooled bundle so ApplianceApp renders its terminal Gate/IdentityStopScreen
+        // directly instead of falling back to an unpooled session that re-hydrates and re-dials.
+        const guard = createScopeGuard([clearable(services.queryClient), clearable(services.commands)]);
+        const bundle: PooledApplianceSetup = {
+          id: ++nextBundleId.current,
+          session,
+          services,
+          guard,
+          hydrated: Promise.resolve(),
+        };
+        const entry = {
+          device,
+          bundle,
+          services,
+          dispose: () => {
+            services.queryClient.clear();
+            services.resources.dispose();
+            services.commands.clear();
+          },
+        };
+        bundlesBySession.current.set(session, entry);
+        return entry;
+      }
+
+      const guard = createScopeGuard([
+        clearable(services.queryClient),
+        services.resources ?? { clear: () => {} },
+        persistedSnapshotCache(storageScope),
+        clearable(services.commands),
+      ]);
+      guardRef = guard;
+      let disposed = false;
+      let wiped = false;
+      const offGuard = guard.watch(session, orgId);
+      if (initial.status === 'open') {
+        const liveScope = scopeFromInfo(orgId, initial.info);
+        guard.enter(liveScope);
+        if (liveScope) cachedScopeByDevice.current.set(device, liveScope);
+      }
+      const stopPersist = startBrowserSnapshotPersistence({
+        storageScope,
+        queryClient: services.queryClient,
+        session,
+        getScope: () => guard.scope(),
+        getLocale: () => currentLocale(),
+      });
+      const offWipe = watchBrowserCacheWipe((msg) => {
+        if (msg.type === 'wipe_all') {
+          // Cross-tab sign-out: tear down locally without re-broadcasting or running confirm / control.signOut.
+          wiped = true;
+          stopPersist();
+          hydratedScopeRef.current = null;
+          cachedScopeByDevice.current.delete(device);
+          session.clearEtags?.();
+          session.close();
+          services.queryClient.clear();
+          services.resources.dispose();
+          services.commands.clear();
+          resetUploads();
+          clearDrafts();
+          clearSvgCache();
+          return;
+        }
+        if (msg.storageScope === storageScope) {
+          hydratedScopeRef.current = null;
+          cachedScopeByDevice.current.delete(device);
+          session.clearEtags?.();
+          services.queryClient.clear();
+          services.resources.dispose();
+          services.commands.clear();
+          if (selectionRef.current.kind === 'box' && selectionRef.current.device === device) {
+            resetUploads();
+            clearDrafts();
+            clearSvgCache();
+          }
+        }
+      });
+      const expectedAccountId = initial.status === 'open' ? initial.info.account?.id : appliance.accountId;
+      const expectedAuthz = initial.status === 'open' ? initial.info.authzGeneration : undefined;
+      const hydrated = browserCacheAvailable()
+        ? withHydrationTimeout(
+            hydrateBrowserSnapshot({
+              storageScope,
+              expectedOrgId: orgId,
+              expectedAccountId,
+              ...(expectedAuthz !== undefined && { expectedAuthzGeneration: expectedAuthz }),
+              validateScope: (scope) => {
+                if (disposed || wiped) return 'skip';
+                const liveState = session.state();
+                if (liveState.status === 'closed') return 'skip';
+                if (liveState.status === 'open') {
+                  if (
+                    liveState.info.clearCache ||
+                    (liveState.info.account?.id && liveState.info.account.id !== scope.accountId) ||
+                    liveState.info.authzGeneration !== scope.authzGeneration
+                  ) {
+                    return 'stale';
+                  }
+                }
+                return 'apply';
+              },
+              queryClient: services.queryClient,
+              session,
+            }),
+            750,
+          )
+            .then((res) => {
+              if (disposed || wiped || !res) return;
+              if (!guard.scope() && session.state().status !== 'open') {
+                hydratedScopeRef.current = res.scope;
+                cachedScopeByDevice.current.set(device, res.scope);
+                guard.enter(res.scope);
+              }
+            })
+            .catch(() => {})
+        : Promise.resolve();
+
+      const dispose = () => {
+        if (disposed) return;
+        disposed = true;
+        offSessionClose();
+        offWipe();
+        stopPersist();
+        offGuard();
+        services.queryClient.clear();
+        services.resources.dispose();
+        services.commands.clear();
+      };
+      const offSessionClose = session.onState((st) => {
+        if (st.status === 'open') {
+          const liveScope = scopeFromInfo(orgId, st.info);
+          if (liveScope) cachedScopeByDevice.current.set(device, liveScope);
+        } else if (st.status === 'closed') {
+          if (st.reason === 'revoked' || st.reason === 'not_enrolled' || st.reason === 'identity_mismatch') {
+            cachedScopeByDevice.current.delete(device);
+            void clearBoxBrowserCache(storageScope);
+          }
+          // Intentional close (forget/unmount/pool replace) removes the bundle; terminal errors keep the
+          // inert bundle attached so ApplianceApp stays mounted on its Gate/IdentityStopScreen without re-dialing.
+          if (st.reason === 'closed') bundlesBySession.current.delete(session);
+          dispose();
+        }
+      });
+
+      const bundle: PooledApplianceSetup = {
+        id: ++nextBundleId.current,
+        session,
+        services,
+        guard,
+        hydrated,
+      };
+      const entry = { device, bundle, services, dispose };
+      bundlesBySession.current.set(session, entry);
+      return entry;
+    },
+    [keyPair, homeBoxes, unified, handleSignOut],
+  );
+
+  // Create pooled per-Whombat bundles outside render so `useMemo` stays pure (no listeners/IDB during render).
+  const [bundleVersion, setBundleVersion] = useState(0);
+  useEffect(() => {
+    if (!pool) return;
+    let created = false;
+    if (selection.kind === 'box' && selectedAppliance?.enrolled) {
+      const handle = pool.handle(selectedAppliance.device);
+      if (handle && !bundlesBySession.current.has(handle.session)) {
+        ensureSessionBundle(selectedAppliance, handle.session);
+        created = true;
+      }
+    }
+    if (allMode) {
+      for (const s of displaySnapshots) {
+        const appliance = appliancesRef.current.find((a) => a.device === s.device);
+        const handle =
+          appliance?.enrolled && s.status !== 'revoked' && s.status !== 'unenrolled'
+            ? pool.handle(s.device)
+            : null;
+        if (handle && appliance && !bundlesBySession.current.has(handle.session)) {
+          ensureSessionBundle(appliance, handle.session);
+          created = true;
+        }
+      }
+    }
+    if (created) setBundleVersion((v) => v + 1);
+  }, [pool, selection, selectedAppliance, allMode, displaySnapshots, ensureSessionBundle]);
+
+  const focusedBundle = useMemo((): PooledApplianceSetup | undefined => {
+    void bundleVersion;
+    void snapshots;
+    if (selection.kind !== 'box' || !selectedAppliance || !pool || !selectedAppliance.enrolled)
+      return undefined;
+    const handle = pool.handle(selectedAppliance.device);
+    if (!handle) return undefined;
+    return bundlesBySession.current.get(handle.session)?.bundle ?? undefined;
+  }, [selection, selectedAppliance, pool, snapshots, bundleVersion]);
+
+  const waitingForPooledHandle = (() => {
+    void bundleVersion;
+    if (selection.kind !== 'box' || !selectedAppliance?.enrolled) return false;
+    if (!pool || typeof pool.probeAll !== 'function') return false;
+    const handle = pool.handle(selectedAppliance.device);
+    return !handle || !bundlesBySession.current.has(handle.session);
+  })();
+
   const allBoxes = useMemo((): AllBox[] => {
+    void bundleVersion;
     if (!allMode || !pool) return [];
     return displaySnapshots.map((s) => {
       const appliance = appliancesRef.current.find((a) => a.device === s.device);
@@ -684,38 +1223,8 @@ export function UnifiedApp({
         appliance?.enrolled && s.status !== 'revoked' && s.status !== 'unenrolled'
           ? pool.handle(s.device)
           : null;
-      let services: AppServices | null = null;
-      if (handle && appliance) {
-        services = servicesBySession.current.get(handle.session) ?? null;
-        if (!services) {
-          const device = appliance.device;
-          services = createAppServices({
-            session: handle.session,
-            homeBoxes,
-            managed: {
-              applianceId: device,
-              // Read when shown: a Whombat renamed while All Whombats is open keeps its session and services.
-              get applianceName() {
-                return appliancesRef.current.find((a) => a.device === device)?.name ?? appliance.name;
-              },
-              deviceFingerprint: keyPair.fingerprint,
-              appliancePeerId: appliance.peerId,
-              applianceFingerprint: fingerprintOf(appliance.peerId),
-              kitPending: false,
-              signOut: () => actions.current.onSignOut(),
-              switchAppliance: () => actions.current.onSwitchToList(),
-              unified,
-              orgId: appliance.orgId,
-              get orgName() {
-                return orgNameRef.current;
-              },
-              passkeys: webAuthnExists() ? PASSKEYS : null,
-              devicePeerId: keyPair.peerId,
-            },
-          });
-          servicesBySession.current.set(handle.session, services);
-        }
-      }
+      const services =
+        handle && appliance ? (bundlesBySession.current.get(handle.session)?.services ?? null) : null;
       return {
         device: s.device,
         name: s.name,
@@ -727,67 +1236,59 @@ export function UnifiedApp({
         services,
       };
     });
-  }, [allMode, pool, displaySnapshots, keyPair, unified, homeBoxes]);
+  }, [allMode, pool, displaySnapshots, bundleVersion]);
 
   return (
     <div className={styles.shell}>
       <div className={styles.main}>
         {selection.kind === 'box' && selectedAppliance ? (
-          <ApplianceApp
-            key={`${selectedAppliance.device}|${keyPair.peerId}`}
-            env={env}
-            orgId={selectedAppliance.orgId}
-            orgName={orgName}
-            appliance={selectedAppliance}
-            keyPair={keyPair}
-            unified={unified}
-            homeBoxes={homeBoxes}
-            onPoolSync={(patch) => {
-              if (pool) {
+          pool && !waitingForPooledHandle ? (
+            <ApplianceApp
+              key={`${selectedAppliance.device}|${keyPair.peerId}`}
+              {...(focusedBundle && { pooled: focusedBundle })}
+              env={env}
+              orgId={selectedAppliance.orgId}
+              orgName={orgName}
+              appliance={selectedAppliance}
+              keyPair={keyPair}
+              unified={unified}
+              homeBoxes={homeBoxes}
+              onPoolSync={(patch) => {
                 pool.patchSnapshot(selectedAppliance.device, patch);
-              } else {
-                const prev =
-                  pendingFocusPatchRef.current?.device === selectedAppliance.device
-                    ? pendingFocusPatchRef.current.patch
-                    : {};
-                pendingFocusPatchRef.current = {
-                  device: selectedAppliance.device,
-                  patch: { ...prev, ...patch },
-                };
-              }
-            }}
-            onPurposeChanged={({ purpose, accent }) => {
-              const p = (purpose ?? null) as BurrowPurpose | null;
-              const a = (accent ?? null) as BurrowAccent | null;
-              const cur = registryRef.current.get(selectedAppliance.device) ?? selectedAppliance;
-              registryRef.current.put({ ...cur, purpose: p, accent: a });
-              pool?.patchSnapshot(selectedAppliance.device, {
-                purpose: p,
-                accent: burrowAccentOf({ purpose: p, accent: a }),
-                isolationRisk: burrowIsolationRisk({ purpose: p }),
-              });
-            }}
-            onSignOut={onSignOut}
-            onSwitch={onSwitchToList}
-            onNotEnrolled={() => onNotEnrolled(selectedAppliance.device)}
-            {...(onKit && { onKit: () => onKit(selectedAppliance.device) })}
-            {...(onBringBack && { onBringBack: (later) => onBringBack(selectedAppliance.device, later) })}
-            onDirect={(direct) => {
-              const cur = registryRef.current.get(selectedAppliance.device) ?? selectedAppliance;
-              registryRef.current.put({ ...cur, direct });
-            }}
-            {...(env.fakePage?.() && { page: env.fakePage() })}
-            onForget={() => onForget(selectedAppliance.device)}
-            onGone={(reason) => onGone(selectedAppliance.device, reason, selectedAppliance.name)}
-            hasOthers={stableAppliances.length > 1}
-            {...(whombats && { whombats })}
-            agents={registryAgents(registry)}
-            onAccount={(accountId) => {
-              const cur = registryRef.current.get(selectedAppliance.device) ?? selectedAppliance;
-              if (cur.accountId !== accountId) registryRef.current.put({ ...cur, accountId });
-            }}
-            onSetUpAgain={(then) => onSetUpAgain(selectedAppliance.device, then)}
-          />
+              }}
+              onPurposeChanged={({ purpose, accent }) => {
+                const p = (purpose ?? null) as BurrowPurpose | null;
+                const a = (accent ?? null) as BurrowAccent | null;
+                const cur = registryRef.current.get(selectedAppliance.device) ?? selectedAppliance;
+                registryRef.current.put({ ...cur, purpose: p, accent: a });
+                pool.patchSnapshot(selectedAppliance.device, {
+                  purpose: p,
+                  accent: burrowAccentOf({ purpose: p, accent: a }),
+                  isolationRisk: burrowIsolationRisk({ purpose: p }),
+                });
+              }}
+              onSignOut={handleSignOut}
+              onSwitch={onSwitchToList}
+              onNotEnrolled={() => onNotEnrolled(selectedAppliance.device)}
+              {...(onKit && { onKit: () => onKit(selectedAppliance.device) })}
+              {...(onBringBack && { onBringBack: (later) => onBringBack(selectedAppliance.device, later) })}
+              onDirect={(direct) => {
+                const cur = registryRef.current.get(selectedAppliance.device) ?? selectedAppliance;
+                registryRef.current.put({ ...cur, direct });
+              }}
+              {...(env.fakePage?.() && { page: env.fakePage() })}
+              onForget={() => handleForget(selectedAppliance.device)}
+              onGone={(reason) => onGone(selectedAppliance.device, reason, selectedAppliance.name)}
+              hasOthers={stableAppliances.length > 1}
+              {...(whombats && { whombats })}
+              agents={registryAgents(registry)}
+              onAccount={(accountId) => {
+                const cur = registryRef.current.get(selectedAppliance.device) ?? selectedAppliance;
+                if (cur.accountId !== accountId) registryRef.current.put({ ...cur, accountId });
+              }}
+              onSetUpAgain={(then) => onSetUpAgain(selectedAppliance.device, then)}
+            />
+          ) : null
         ) : (
           <AllWhombats boxes={allBoxes} unified={unified} lastUsed={registry.lastUsed()} />
         )}

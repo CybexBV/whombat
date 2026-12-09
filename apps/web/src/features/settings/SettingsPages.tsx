@@ -12,7 +12,8 @@
  * - **Finance**: the owner's switch, businesses, accounts, bank accounts, mailboxes and months (Whombat finance.md).
  * - **Whombat Home**: pairing a Home box by its letters, its link and key, and unpairing it (Whombat home.md).
  * - This Whombat's pages (`WhombatPages`).
- * Detail pages (`&part=`) are opened from a row with a chevron and have “Back to” their page.
+ * Detail pages (`&part=`) are opened from a row with a chevron and have “Back to” their page. Every page but Profile and
+ * Look and language comes in a chunk of its own (`settingsChunks`), drawn once it is here.
  */
 import { createLink, useLocation } from '@tanstack/react-router';
 import {
@@ -25,7 +26,7 @@ import {
   THEME_CHOICES,
 } from '@whombat/client';
 import { useBootstrap, useMyRole, useTheAgent } from '@whombat/client/react';
-import { type ReactNode, useId, useMemo } from 'react';
+import { type ComponentType, lazy, type ReactNode, useId, useMemo } from 'react';
 import { useAppServices } from '../../app/providers';
 import { useTheme } from '../../app/theme';
 import { ButtonLink } from '../../components/Button';
@@ -34,45 +35,42 @@ import { SegmentedControl } from '../../components/SegmentedControl';
 import { MANAGED_TEXT } from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
 import { useThemeWords } from '../../i18n/words';
-import { AgentProfilePart, AiSignInPart } from '../agent/settings/AgentTab';
-import { CouncilTab } from '../agent/settings/CouncilTab';
-import { LooksAheadPart } from '../agent/settings/LooksAheadPart';
-import { ModelTab } from '../agent/settings/ModelTab';
-import { PermissionsTab } from '../agent/settings/PermissionsTab';
-import { ProfileTab as AgentProfileTab } from '../agent/settings/ProfileTab';
-import { ServicesTab } from '../agent/settings/ServicesTab';
-import { YourAi } from '../ai/YourAi';
 import { type ScreenPart, validateScreenPart } from '../desk/screenTab';
-import { FinanceSettingsPage } from '../finance/FinanceSettingsPage';
-import { HomeBoxPage } from '../homeBox/HomeBoxPage';
-import { MemorySection } from '../memory/MemorySection';
-import { NotesTab } from '../memory/NotesTab';
-import { PhoneAppPanel } from '../mobile';
-import { PromptsPart } from '../prompts/PromptsPart';
-import { usePrompts } from '../prompts/usePrompts';
-import { SkillsLibraryTab } from '../skills';
-import { SoftwarePage } from '../software/SoftwarePage';
-import { ConnectionsTab } from './ConnectionsTab';
 import { LanguageSection } from './LanguageSection';
-import { ManagedDevices, useApplianceStatus } from './ManagedTabs';
-import { NewsWeatherTab } from './NewsWeatherTab';
-import { NotificationsTab } from './NotificationsTab';
-import { DetailCard, DetailRow, MoreOptions } from './PageParts';
-import { PeoplePage } from './PeoplePage';
+import { DetailCard, DetailRow, MoreOptions, PartBody } from './PageParts';
 import { ProfileTab, SigningKeyRow } from './ProfileTab';
 import l from './SettingsLayout.module.css';
 import styles from './SettingsScreen.module.css';
-import { SharedLinks } from './SharedLinks';
-import {
-  BackupsPage,
-  HardwarePage,
-  HelpPage,
-  NetworkPage,
-  PartBody,
-  ScreensPage,
-  StatusPage,
-  UpdatesPage,
-} from './WhombatPages';
+import { settingsChunks } from './settingsChunks';
+
+/** One export of a page's chunk, drawn once the chunk is here (the page pane waits for it). */
+function lazyPart<M, K extends keyof M>(load: () => Promise<M>, name: K): M[K] {
+  // biome-ignore lint/suspicious/noExplicitAny: React.lazy's own constraint; the result keeps the export's type.
+  return lazy(async () => ({ default: (await load())[name] as ComponentType<any> })) as M[K];
+}
+
+const NotificationsTab = lazyPart(settingsChunks.notifications, 'NotificationsTab');
+const Devices = lazyPart(settingsChunks.devices, 'Devices');
+const PeoplePage = lazyPart(settingsChunks.people, 'PeoplePage');
+const AssistantProfile = lazyPart(settingsChunks.agent, 'AssistantProfile');
+const AiParts = lazyPart(settingsChunks.agent, 'AiParts');
+const MayPart = lazyPart(settingsChunks.agent, 'MayPart');
+const AgentDetail = lazyPart(settingsChunks.agent, 'AgentDetail');
+const SoftwarePage = lazyPart(settingsChunks.software, 'SoftwarePage');
+const SkillsPage = lazyPart(settingsChunks.skills, 'SkillsPage');
+const ConnectionsTab = lazyPart(settingsChunks.connections, 'ConnectionsTab');
+const SharedLinks = lazyPart(settingsChunks.links, 'SharedLinks');
+const StatusPage = lazyPart(settingsChunks.whombat, 'StatusPage');
+const NetworkPage = lazyPart(settingsChunks.whombat, 'NetworkPage');
+const BackupsPage = lazyPart(settingsChunks.whombat, 'BackupsPage');
+const UpdatesPage = lazyPart(settingsChunks.whombat, 'UpdatesPage');
+const ScreensPage = lazyPart(settingsChunks.whombat, 'ScreensPage');
+const HardwarePage = lazyPart(settingsChunks.whombat, 'HardwarePage');
+const HelpPage = lazyPart(settingsChunks.whombat, 'HelpPage');
+const HomeBoxPage = lazyPart(settingsChunks.homebox, 'HomeBoxPage');
+const NewsWeatherTab = lazyPart(settingsChunks.news, 'NewsWeatherTab');
+const FinanceSettingsPage = lazyPart(settingsChunks.finance, 'FinanceSettingsPage');
+const PhoneAppPanel = lazyPart(settingsChunks.phone, 'PhoneAppPanel');
 
 const RouterButtonLink = createLink(ButtonLink);
 
@@ -144,13 +142,7 @@ export function SettingsPageBody(props: SettingsPageBodyProps): ReactNode {
     case 'assistant':
       return (
         <PartBody>
-          <AgentProfilePart
-            burrow={burrow}
-            part="profile"
-            label={settingsGroupText(tag).agent(words.name).profile}
-          >
-            {(p) => <AgentProfileTab {...p} />}
-          </AgentProfilePart>
+          <AssistantProfile burrow={burrow} label={settingsGroupText(tag).agent(words.name).profile} />
           <DetailCard label={words.Name}>
             {row('memory')}
             {row('ahead')}
@@ -165,9 +157,7 @@ export function SettingsPageBody(props: SettingsPageBodyProps): ReactNode {
     case 'may':
       return (
         <PartBody>
-          <AgentProfilePart burrow={burrow} part="may" label={pageWords.may.title}>
-            {(p) => <PermissionsTab {...p} showKey={props.agentKey} />}
-          </AgentProfilePart>
+          <MayPart burrow={burrow} label={pageWords.may.title} showKey={props.agentKey} />
         </PartBody>
       );
     case 'skills':
@@ -226,44 +216,9 @@ function DetailBody({ burrow, detail, label }: { burrow: string; detail: Setting
           <AuditPage burrow={burrow} />
         </PartBody>
       );
-    case 'memory':
-      return (
-        <AgentProfilePart burrow={burrow} part="memory" label={label}>
-          {(p) => (
-            <>
-              {/* What it remembers about you, then the notes it reads in every chat: one place for what it knows. */}
-              <MemorySection burrow={p.burrow} />
-              <NotesTab {...p} />
-            </>
-          )}
-        </AgentProfilePart>
-      );
-    case 'ahead':
-      return <LooksAheadPart burrow={burrow} />;
-    case 'council':
-      return (
-        <AgentProfilePart burrow={burrow} part="council" label={label}>
-          {(p) => <CouncilTab {...p} />}
-        </AgentProfilePart>
-      );
-    case 'machine':
-      return <YourAi burrow={burrow} only="machine" />;
-    case 'running':
-      return (
-        <AgentProfilePart burrow={burrow} part="running" label={label}>
-          {(p) => <ServicesTab {...p} />}
-        </AgentProfilePart>
-      );
+    default:
+      return <AgentDetail burrow={burrow} detail={detail} label={label} />;
   }
-}
-
-/** Your phones and computers and your passkeys: a box's, read with its state. */
-function Devices({ member }: { member: boolean }) {
-  const { managed } = useAppServices();
-  // A member's devices without the box's status (theirs to see is only their own list).
-  const appliance = useApplianceStatus(!member);
-  if (!managed) return null;
-  return <ManagedDevices status={appliance.status} onChanged={appliance.reload} member={member} />;
 }
 
 /**
@@ -320,12 +275,7 @@ function AiPage({ burrow, title, machine }: { burrow: string; title: string; mac
   const pageTitle = title;
   return (
     <PartBody>
-      <AgentProfilePart burrow={burrow} part="ai" label={pageTitle}>
-        {(p) => <AiSignInPart {...p} />}
-      </AgentProfilePart>
-      <AgentProfilePart burrow={burrow} part="model" label={pageTitle}>
-        {(p) => <ModelTab {...p} />}
-      </AgentProfilePart>
+      <AiParts burrow={burrow} label={pageTitle} />
       <DetailCard label={usage.title}>
         <DetailRow
           title={usage.title}
@@ -338,20 +288,6 @@ function AiPage({ burrow, title, machine }: { burrow: string; title: string; mac
           <DetailCard label={pageTitle}>{machine}</DetailCard>
         </MoreOptions>
       ) : null}
-    </PartBody>
-  );
-}
-
-/** Skills and prompts: the skills library, then your prompts where the Whombat has them (`#prompts`). */
-function SkillsPage({ burrow }: { burrow: string }) {
-  const { words } = useTheAgent(burrow);
-  const prompts = usePrompts(burrow);
-  // Prompts show while the list is still being asked, so nothing jumps on a Whombat that has them.
-  const without = prompts.known && !prompts.available;
-  return (
-    <PartBody>
-      <SkillsLibraryTab burrow={burrow} agent={{ name: words.name }} />
-      {without ? null : <PromptsPart burrow={burrow} />}
     </PartBody>
   );
 }

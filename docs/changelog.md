@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 9 December 2026
 
+- The web app opens, switches between Whombats and pages, responds while typing in long chats, recovers after a tab wakes up, and opens the feedback widget noticeably faster.
 - On the Software page, each coding thread now says what it is busy with (reading, editing, testing, fixing, building,
   shipping), which test or build and for how long, and a thin coloured line along its card shows its last half hour.
 - Your assistant now runs on Digger by default for faster replies and lower memory use, and handles up to four chats or background tasks at once without waiting in line.

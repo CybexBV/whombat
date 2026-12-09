@@ -19,6 +19,7 @@ import { useTheAgent } from '@whombat/client/react';
 import { ChevronRight, Search } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import { useAppServices } from '../../app/providers';
+import { intentHandlers } from '../../app/routing/prefetch';
 import { Icon } from '../../components/Icon';
 import { Input } from '../../components/Input';
 import { SectionLabel } from '../../components/SectionLabel';
@@ -28,8 +29,9 @@ import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { useBackupPasskeyTap } from '../../managed/backupPasskey';
 import { useDeskUnlockHere } from '../desk/useDeskHere';
-import { useApplianceStatus } from './ManagedTabs';
+import { useApplianceStatus } from './applianceStatus';
 import l from './SettingsLayout.module.css';
+import { preloadSettingsPage } from './settingsChunks';
 import { SETTINGS_PAGE_ICONS } from './settingsIcons';
 
 /** A place in Settings: a page, and a place on it. */
@@ -182,6 +184,9 @@ function SettingsListView({
                 hash={item.target.hash}
                 className={l.need}
                 data-settings-need={item.key}
+                {...intentHandlers(`settings:${item.target.page}`, () =>
+                  preloadSettingsPage(item.target.page),
+                )}
               >
                 <StatusDot tone={item.dot} size={8} label={null} />
                 <span className={l.needText}>{item.title}</span>
@@ -213,6 +218,8 @@ function SettingsListView({
                     className={l.row}
                     aria-current={id === current ? 'page' : undefined}
                     data-settings-row={id}
+                    // About to be opened: the page's code and words are fetched.
+                    {...intentHandlers(`settings:${id}`, () => preloadSettingsPage(id))}
                   >
                     <span className={l.tile} aria-hidden="true">
                       <Icon icon={SETTINGS_PAGE_ICONS[id]} size={16} />

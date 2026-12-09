@@ -339,6 +339,39 @@ describe('the bulk connection, warmed beside the interactive one (AP-4406)', () 
     await until(() => appliance.stats().abandoned === 2);
     expect(appliance.stats().open).toBe(0);
   });
+
+  it('closeBulk drains an in-flight download and closes the bulk socket as soon as it ends', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const { appliance, session } = setup({
+      resources: async () => {
+        await gate;
+        return {
+          meta: { contentType: 'image/png', size: bytes.byteLength, name: 'a.png', sha256: null },
+          bytes,
+        };
+      },
+    });
+    session.connect();
+    await opened(session);
+    session.warmBulk?.();
+    await until(() => appliance.stats().open === 2);
+
+    const download = session.openResource(photo);
+    await until(() => appliance.stats().open === 2);
+    session.closeBulk?.();
+    expect(appliance.stats().open).toBe(2);
+
+    release();
+    const stream = await download;
+    for await (const _chunk of stream.chunks) {
+      // drain
+    }
+    await until(() => appliance.stats().open === 1);
+    expect(session.state().status).toBe('open');
+  });
 });
 
 describe('checking an open connection when the phone comes back (probe)', () => {
@@ -595,6 +628,69 @@ describe('checking an open connection when the phone comes back (probe)', () => 
     await pass(200);
     await open(session);
     await read;
+    expect(appliance.stats().connects).toBe(3);
+  });
+
+  it('fast probe detects a silently dead socket at the fast floor instead of the full stall wait', async () => {
+    const { appliance, session } = probed({ stallMs: 2500 });
+    await open(session);
+    appliance.faults.stall();
+    session.probe?.({ fast: true });
+    await pass(449);
+    expect(appliance.stats().connects).toBe(1);
+    await pass(1);
+    await open(session);
+    expect(appliance.stats().connects).toBe(2);
+  });
+
+  it('fast probe keeps a healthy connection open when pong arrives within the fast wait', async () => {
+    const { appliance, session } = probed({ stallMs: 2500 });
+    await open(session);
+    appliance.faults.delayPongs(120);
+    session.probe?.({ fast: true });
+    await pass(150);
+    appliance.faults.delayPongs(0);
+    await pass(500);
+    expect(appliance.stats().connects).toBe(1);
+    expect(session.state().status).toBe('open');
+  });
+
+  it('fast probe scales wait to 4x measured RTT on slower links without false reconnects', async () => {
+    const { appliance, session } = probed({ stallMs: 2500 });
+    await open(session);
+    // Warm the RTT estimate with a 300 ms pong sample (wait becomes 4 * 300 = 1200 ms).
+    appliance.faults.delayPongs(300);
+    session.probe?.();
+    await pass(350);
+    expect(appliance.stats().connects).toBe(1);
+    // A 700 ms pong on a subsequent fast probe must NOT trigger a spurious reconnect.
+    appliance.faults.delayPongs(700);
+    session.probe?.({ fast: true });
+    await pass(750);
+    expect(appliance.stats().connects).toBe(1);
+    expect(session.state().status).toBe('open');
+    appliance.faults.delayPongs(0);
+  });
+
+  it('fast probe resumes after a stuck spell expires', async () => {
+    const { appliance, session } = probed({ stallMs: 2500, backoff: { initialMs: 2, maxMs: 2 } });
+    await open(session);
+    // Trigger one genuine stall so the session enters a stuck spell.
+    appliance.faults.stall();
+    const stalledRead = session.call(api.health.get, EMPTY);
+    await pass(5010);
+    await open(session);
+    await stalledRead;
+    expect(appliance.stats().connects).toBe(2);
+
+    // Advance past the 2-minute stuck spell window, then fast probe must again fire at the 450 ms floor.
+    await pass(121_000);
+    appliance.faults.stall();
+    session.probe?.({ fast: true });
+    await pass(449);
+    expect(appliance.stats().connects).toBe(2);
+    await pass(1);
+    await open(session);
     expect(appliance.stats().connects).toBe(3);
   });
 });

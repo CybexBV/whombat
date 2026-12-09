@@ -17,6 +17,7 @@ import { isAllPath } from '../features/unified/allContext';
 import { UnifiedApp } from '../features/unified/UnifiedApp';
 import { COPY } from '../i18n/managed';
 import { useWebI18n } from '../i18n/provider';
+import { wipeAllBrowserCache } from './browserCache';
 import type { DirectEnvironment, ManagedEnvironment } from './connect';
 import { AccountFlow, HomeFlow } from './Home';
 import {
@@ -114,6 +115,7 @@ export function DirectUnifiedEntry({
   hash,
   pendingIntent,
   onClearIntent,
+  directRev,
   onRegistryChanged,
   navigate,
   rekey,
@@ -125,6 +127,7 @@ export function DirectUnifiedEntry({
   hash: string;
   pendingIntent: HostedOpenIntent | null;
   onClearIntent: () => void;
+  directRev: number;
   onRegistryChanged: () => void;
   navigate: (to: string) => void;
   rekey: () => Promise<void>;
@@ -138,8 +141,8 @@ export function DirectUnifiedEntry({
     onRegistryChanged();
   }, [onRegistryChanged]);
   const registry = useMemo(() => createRegistry('direct'), []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `rev` re-reads localStorage registry after mutations.
-  const enrolled = useMemo(() => registry.list().filter((a) => a.enrolled), [registry, rev]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `rev` and `directRev` re-read localStorage registry after mutations or cross-tab sign-out.
+  const enrolled = useMemo(() => registry.list().filter((a) => a.enrolled), [registry, rev, directRev]);
   const urlIntent = useMemo(() => parseHostedOpenIntent(path, search, hash), [path, search, hash]);
   const intent = localIntent ?? pendingIntent ?? urlIntent;
 
@@ -216,6 +219,7 @@ export function DirectUnifiedEntry({
       onSignOut={() => {
         if (!window.confirm(unifiedWords(locale).signIn.signOutConfirm)) return;
         registry.clear();
+        void wipeAllBrowserCache();
         PERSONAL_LIST.clear();
         clearPushWhombatNames();
         setLocalIntent(null);
@@ -577,6 +581,7 @@ export function signedOutDirectGate({
         hash={hash}
         pendingIntent={pendingIntent}
         onClearIntent={() => setPendingIntent(null)}
+        directRev={directRev}
         onRegistryChanged={bumpDirectRev}
         navigate={navigate}
         rekey={rekey}

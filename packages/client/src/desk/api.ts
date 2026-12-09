@@ -32,7 +32,7 @@ import type {
   ScreenSceneOutput,
   ScreenStateOutput,
 } from './contract';
-import { deskSampleWav } from './model';
+import { deskSampleWav } from './wav';
 
 export interface DeskApi {
   get(): Promise<DeskScreen>;

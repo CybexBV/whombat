@@ -33,8 +33,9 @@ export const AuditLogScreen = lazyRouteComponent(
   () => import('../../features/audit/AuditLogScreen'),
   'AuditLogScreen',
 );
+/** Settings draws its list and Profile with its own code; every other page fetches its chunk and words as it opens. */
 export const SettingsScreen = lazyRouteComponent(
-  withCatalogParts(['finance', 'servers'], () => import('../../features/settings/SettingsScreen')),
+  () => import('../../features/settings/SettingsScreen'),
   'SettingsScreen',
 );
 export const ScreenEditorPage = lazyRouteComponent(

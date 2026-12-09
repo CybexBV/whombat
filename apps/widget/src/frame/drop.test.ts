@@ -22,7 +22,7 @@ import { ATTRS, type FrameMessage, SITE_KEY } from '../shared/protocol';
 import { WIDGET_VERSION } from '../version';
 import { FrameApp } from './app';
 import type { FrameParams } from './bridge';
-import { ancestorOriginsOf, cardPath, controlOrigin, dropPath, loadCard } from './drop';
+import { ancestorOriginsOf, cardPath, controlOrigin, dropPath, type LoadedCard, loadCard } from './drop';
 import { CONFIG, CONTEXT } from './fixtures';
 import { IMAGE_MAX_PIXELS, IMAGE_MAX_SIDE } from './images';
 import type { FetchLike } from './submit';
@@ -109,7 +109,12 @@ const fetchMock: FetchLike = async (url, init) => {
 };
 
 async function start(
-  over: { params?: Partial<FrameParams>; ancestors?: string[] | null; control?: string | null } = {},
+  over: {
+    params?: Partial<FrameParams>;
+    ancestors?: string[] | null;
+    control?: string | null;
+    card?: Promise<LoadedCard | null>;
+  } = {},
 ): Promise<FrameApp> {
   const root = document.createElement('div');
   document.body.append(root);
@@ -124,7 +129,7 @@ async function start(
       ancestorOrigins: over.ancestors === undefined ? [PARENT] : over.ancestors,
     },
   });
-  await app.load();
+  await app.load(over.card);
   return app;
 }
 
@@ -247,6 +252,13 @@ describe('the card (FD-28 (1), (2))', () => {
       expect(posted).toContainEqual({ type: 'unavailable', payload: {} });
       expect(drops).toHaveLength(0);
     });
+
+  it('a card load the frame started before building the app is used, not asked for again', async () => {
+    await start({ card: loadCard(fetchMock, params, { control: CONTROL, ancestorOrigins: [PARENT] }) });
+    expect(app.view).toBe('form');
+    expect(app.card?.seq).toBe(17);
+    expect(requests.filter((r) => r.url.endsWith('/card'))).toHaveLength(1);
+  });
 
   it('browsers without ancestorOrigins rely on the card and the bridge', async () => {
     await start({ ancestors: null });

@@ -3,7 +3,7 @@
  * while a Home box is paired. The status is the Home request's `box.status`, kept current by the pairing messages, so
  * the row comes the moment a Home box is paired and goes the moment it is unpaired.
  */
-import { homeBoxSpoken, homePlaceShown } from '@whombat/client/home-box';
+import { homeBoxSpoken, homePlaceShown } from '@whombat/client/home-box/api';
 import { useHomeBoxStatus } from '@whombat/client/home-box/react';
 import { useSessionProtocol } from '@whombat/client/react';
 import { useAppServices } from '../../app/providers';

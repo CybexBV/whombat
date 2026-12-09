@@ -11,6 +11,30 @@ import { precompress } from './precompress';
 import { NO_FLASH_SCRIPT } from './src/app/theme/noFlash';
 import { contractsVersion, versionFile } from './version-file';
 
+/** Warm TCP + TLS to Control on hosted pages while boot JS downloads and parses. */
+function preconnectControl(controlUrl: string): Plugin {
+  let origin: string | null = null;
+  try {
+    origin = new URL(controlUrl).origin;
+  } catch {
+    origin = null;
+  }
+  return {
+    name: 'whombat-preconnect-control',
+    apply: 'build',
+    transformIndexHtml: () =>
+      origin
+        ? [
+            {
+              tag: 'link',
+              attrs: { rel: 'preconnect', href: origin, crossorigin: '' },
+              injectTo: 'head' as const,
+            },
+          ]
+        : [],
+  };
+}
+
 /** Sets `data-theme` before first paint (stored choice, else `prefers-color-scheme`). */
 export function themeNoFlash(): Plugin {
   return {
@@ -42,6 +66,15 @@ export function codeSplitting(isBoot: (id: string) => boolean) {
       },
       { name: 'query', test: NODE_MODULES('@tanstack[\\\\/](?:query-core|react-query)'), priority: 40 },
       { name: 'zod', test: NODE_MODULES('zod'), priority: 40 },
+      // Stable crypto/transport and icon libraries rarely change across releases; keep them separately cached.
+      {
+        name: 'crypto',
+        test: NODE_MODULES(
+          '@noble|@libp2p|@chainsafe|multiformats|uint8arrays|fflate|it-[a-z-]+|cborg|protons-runtime|@scure',
+        ),
+        priority: 38,
+      },
+      { name: 'icons', test: NODE_MODULES('lucide-react'), priority: 38 },
       // The contracts are workspace packages: their sources under packages/.
       { name: 'contracts', test: (id: string) => contracts.test(id) && isBoot(id), priority: 30 },
       { name: 'contracts-more', test: (id: string) => contracts.test(id) && !isBoot(id), priority: 30 },
@@ -269,6 +302,9 @@ export default defineConfig(({ mode, command }) => {
       react(),
       themeNoFlash(),
       preloadFonts(),
+      ...(target === 'hosted'
+        ? [preconnectControl(env.VITE_WHOMBAT_CONTROL_URL || 'https://api.whombat.com')]
+        : []),
       // Fixture mode's burrow app is part of the page itself (`src/main.tsx`).
       bootPreload(env.VITE_FIXTURES ? null : BOOT_MODULES[target]),
       sandboxHeaders(),

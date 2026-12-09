@@ -1,8 +1,9 @@
 /**
  * The loader behind `window.WhombatFeedback` (docs/decisions/feedback.md FB-03 … FB-07). One global, a closed
- * shadow root with an optional launcher, and a cross-origin iframe mounted on first open. It reads nothing from
- * the page but its own `<script>` attributes, the presence of declarative feedback controls and the context
- * listed in FB-07. The controls’ content is never collected or sent.
+ * shadow root with an optional launcher, and a cross-origin iframe mounted on first open, or a moment earlier, hidden,
+ * when the visitor points at or tabs to the launcher or a feedback control. It reads nothing from the page but its own
+ * `<script>` attributes, the presence of declarative feedback controls and the context listed in FB-07. The controls’
+ * content is never collected or sent.
  *
  * The navigation trail (CT-161, AP-427): unless the script says `data-trail="off"`, the loader keeps the last 10 page
  * views of this tab on the site (sanitized URL, title, time) in the tab's `sessionStorage` and sends them with the
@@ -438,17 +439,35 @@ export function install(
     }
   };
 
+  /** The site's own feedback control the event happened in, if any. */
+  const triggerOf = (event: Event) => {
+    const target = event.target;
+    return target instanceof win.Element ? target.closest(`[${ATTRS.trigger}]`) : null;
+  };
+
   const onTrigger = (event: MouseEvent) => {
     if (destroyed || event.defaultPrevented || event.button !== 0) return;
-    const target = event.target;
-    if (!(target instanceof win.Element)) return;
-    const trigger = target.closest(`[${ATTRS.trigger}]`);
+    const trigger = triggerOf(event);
     if (!(trigger instanceof win.HTMLElement)) return;
     event.preventDefault();
     const value = trigger.getAttribute(ATTRS.trigger);
     returnFocus = trigger;
     api.open(value === 'bug' || value === 'feature' ? { type: value } : undefined);
   };
+
+  /**
+   * Pointing at or tabbing to the launcher (its events reach the page as our host element's) or one of the site's own
+   * feedback controls comes just before opening it: start loading the frame then, hidden and told nothing until it
+   * opens, so the form is ready sooner.
+   */
+  const onIntent = (event: Event) => {
+    if (event.target === host || triggerOf(event)) ensureFrame();
+  };
+  const stopIntent = () => {
+    doc.removeEventListener('pointerover', onIntent);
+    doc.removeEventListener('focusin', onIntent);
+  };
+  let everOpened = false;
 
   const sheet = (): CSSStyleSheet | null => {
     try {
@@ -590,6 +609,7 @@ export function install(
   const ensureFrame = () => {
     mount();
     if (iframe || !panel) return;
+    stopIntent();
     iframe = doc.createElement('iframe');
     const key = options.key ? `&key=${encodeURIComponent(options.key)}` : '';
     const lang = options.forwardLang ? `&lang=${encodeURIComponent(options.lang)}` : '';
@@ -632,6 +652,12 @@ export function install(
         if (!returnFocus && active instanceof win.HTMLElement && active !== doc.body && active !== host)
           returnFocus = active;
       }
+      if (!everOpened && frameState === 'unavailable' && iframe) {
+        iframe.remove();
+        iframe = null;
+        frameState = 'none';
+      }
+      everOpened = true;
       ensureFrame();
       if (!panel) return;
       const wasOpen = open;
@@ -672,6 +698,7 @@ export function install(
       clearTimeout(loadTimer);
       win.removeEventListener('message', onMessage);
       doc.removeEventListener('click', onTrigger);
+      stopIntent();
       doc.removeEventListener('DOMContentLoaded', onDomReady);
       host?.remove();
       host = shadow = wrap = launcher = panel = iframe = closeButton = null;
@@ -682,6 +709,8 @@ export function install(
 
   win.addEventListener('message', onMessage);
   doc.addEventListener('click', onTrigger);
+  doc.addEventListener('pointerover', onIntent);
+  doc.addEventListener('focusin', onIntent);
   if (trailOn) {
     record();
     watch(true);

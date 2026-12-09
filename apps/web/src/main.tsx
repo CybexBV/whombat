@@ -14,6 +14,30 @@ reloadOnPreloadError();
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing #root element');
 
+/** Kick off the Dutch catalog chunk in parallel with root boot when this browser expects Dutch. */
+function wantsDutchEarly(): boolean {
+  try {
+    const param = new URLSearchParams(window.location.search).get('lang')?.trim();
+    if (param && param.toLowerCase() !== 'auto') return /^nl\b/i.test(param);
+    const override = window.sessionStorage?.getItem('whombat.locale.override');
+    if (override) return /^nl\b/i.test(override.trim());
+    const stored = window.localStorage?.getItem('whombat.locale');
+    if (stored) return /^nl\b/i.test(stored.trim());
+    const langs = navigator.languages?.length
+      ? navigator.languages
+      : navigator.language
+        ? [navigator.language]
+        : [];
+    for (const tag of langs) {
+      if (/^nl\b/i.test(tag)) return true;
+      if (/^en\b/i.test(tag)) return false;
+    }
+  } catch {
+    // Ignore storage access errors.
+  }
+  return false;
+}
+
 /**
  * Which page this is (hermes-engine-app.md AP-5322): fixture mode's burrow app on the in-memory box; the box's own page
  * (`box`: its direct socket, no control); or the hosted app (`hosted`: the cloud account, then the box directly or
@@ -29,10 +53,17 @@ async function start(target: HTMLElement) {
     await startSharedPage(target, { fixtures: Boolean(import.meta.env.VITE_FIXTURES) });
     return;
   }
+  // Start downloading the Dutch catalog and Chat screen chunk in parallel with the app root.
+  const dutchWarmup = wantsDutchEarly() ? import('./i18n/nl').catch(() => undefined) : null;
+  const p = window.location.pathname;
+  if (p === '/' || p === '/chat' || p === '/feedback') {
+    void import('./features/chats/ChatRoomScreen').catch(() => undefined);
+  }
   if (import.meta.env.VITE_FIXTURES) {
     // Imported here, not at the top: a static import would put the whole app in every page's first chunk, also where
     // fixture mode is compiled out.
     const { App } = await import('./app/App');
+    void dutchWarmup;
     createRoot(target).render(
       <StrictMode>
         <AppBoundary>
@@ -47,6 +78,7 @@ async function start(target: HTMLElement) {
       import('./managed/ManagedRoot'),
       import('./managed/connect'),
     ]);
+    void dutchWarmup;
     const env = await loadEnvironment();
     createRoot(target).render(
       <StrictMode>
@@ -57,11 +89,12 @@ async function start(target: HTMLElement) {
     );
     return;
   }
-  const [{ BoxRoot }, { loadBoxEnvironment }, { WebI18nProvider }] = await Promise.all([
+  const [{ BoxRoot }, { loadBoxEnvironment }, { WebI18nProvider, loadDutch }] = await Promise.all([
     import('./managed/BoxRoot'),
     import('./managed/boxEnv'),
     import('./i18n/provider'),
   ]);
+  if (dutchWarmup) void loadDutch().catch(() => undefined);
   const env = await loadBoxEnvironment();
   createRoot(target).render(
     <StrictMode>

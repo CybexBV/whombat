@@ -42,6 +42,7 @@ import { clearHomeBoxCache, patchHomePause, patchHomeValue } from '../query/home
 import { QUERY_ROOT } from '../query/keys';
 import { useSubscription } from '../react/realtime';
 import type { ChunkSource, UploadStreamOptions } from '../session/types';
+import { type HomeBoxApi, HomeBoxError, homeBoxErrorCode } from './api';
 import {
   HomeControlPacer,
   type HomeControlRefusal,
@@ -49,7 +50,6 @@ import {
   type HomeControlTarget,
   homeStep,
 } from './control';
-import { type HomeBoxApi, HomeBoxError, homeBoxErrorCode } from './index';
 
 /** Endpoint-shaped cache key for any Home call (`['whombat', 'homeBox', { call }, input]`). */
 export function homeBoxQueryKey<N extends HomeCallName>(

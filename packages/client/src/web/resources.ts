@@ -26,6 +26,18 @@ export interface ObjectUrlEntry {
   size: number;
 }
 
+export interface StoredResourceBlob {
+  bytes: Uint8Array;
+  meta: ResourceMeta;
+}
+
+/** Optional encrypted persistent backing store for immutable raster image attachments. */
+export interface ResourceBlobStore {
+  get(key: string): Promise<StoredResourceBlob | null>;
+  put(key: string, value: StoredResourceBlob): Promise<void>;
+  clear(reason: ClearReason): void | Promise<void>;
+}
+
 export interface ObjectUrlCache extends ScopedCache {
   /**
    * An object URL for the resource (shared by every caller; don't revoke it yourself). A caller's `signal` stops its
@@ -36,6 +48,8 @@ export interface ObjectUrlCache extends ScopedCache {
   peek(ref: ResourceRef): ObjectUrlEntry | undefined;
   /** Bytes held now. */
   size(): number;
+  /** Drop in-memory object URLs (e.g. component unmount) without wiping any persistent encrypted store. */
+  dispose(): void;
 }
 
 const NEUTRAL = 'application/octet-stream';
@@ -55,14 +69,29 @@ interface Pending {
 
 export function createObjectUrlCache(
   session: () => ApplianceSession,
-  options: { maxBytes?: number; maxItemBytes?: number } = {},
+  options: {
+    maxBytes?: number;
+    maxItemBytes?: number;
+    store?: ResourceBlobStore;
+    maxStoredItemBytes?: number;
+  } = {},
 ): ObjectUrlCache {
   const maxBytes = options.maxBytes ?? 64 * 1024 * 1024;
   const maxItemBytes = options.maxItemBytes ?? 32 * 1024 * 1024;
+  const store = options.store;
+  const maxStoredItemBytes = options.maxStoredItemBytes ?? 2 * 1024 * 1024;
   const entries = new Map<string, ObjectUrlEntry>();
   const inflight = new Map<string, Pending>();
   let total = 0;
   let generation = 0;
+
+  function dropMemory() {
+    generation += 1;
+    for (const e of entries.values()) URL.revokeObjectURL(e.url);
+    entries.clear();
+    inflight.clear();
+    total = 0;
+  }
 
   function evict() {
     for (const [key, e] of entries) {
@@ -94,6 +123,21 @@ export function createObjectUrlCache(
     limit: number,
   ): Promise<ObjectUrlEntry> {
     const gen = generation;
+    const key = resourceKey(ref);
+    // Only immutable raster image attachments are read from or written to encrypted persistent storage.
+    if (store && ref.kind === 'attachment' && !ref.download) {
+      const stored = await store.get(key).catch(() => null);
+      if (signal?.aborted) throw abortError();
+      if (stored && previewKind(stored.meta.contentType) === 'image' && stored.bytes.byteLength <= limit) {
+        const blob = new Blob([stored.bytes as BlobPart], { type: stored.meta.contentType });
+        const url = URL.createObjectURL(blob);
+        if (gen !== generation) {
+          URL.revokeObjectURL(url);
+          throw new StreamError('cancelled', 'The account or appliance changed.');
+        }
+        return { url, meta: stored.meta, size: stored.bytes.byteLength };
+      }
+    }
     const stream = await session().openResource(ref, signal ? { signal } : {});
     if (stream.meta.size !== null && stream.meta.size > limit) {
       stream.cancel();
@@ -109,7 +153,8 @@ export function createObjectUrlCache(
       }
       parts.push(chunk);
     }
-    const type = previewKind(stream.meta.contentType) === 'image' ? stream.meta.contentType : NEUTRAL;
+    const isImage = previewKind(stream.meta.contentType) === 'image';
+    const type = isImage ? stream.meta.contentType : NEUTRAL;
     const blob = new Blob(parts as BlobPart[], { type });
     const url = URL.createObjectURL(blob);
     if (gen !== generation) {
@@ -117,7 +162,28 @@ export function createObjectUrlCache(
       URL.revokeObjectURL(url);
       throw new StreamError('cancelled', 'The account or appliance changed.');
     }
+    if (
+      store &&
+      isImage &&
+      ref.kind === 'attachment' &&
+      !ref.download &&
+      size > 0 &&
+      size <= maxStoredItemBytes
+    ) {
+      const merged = parts.length === 1 ? (parts[0] as Uint8Array) : concatBytes(parts, size);
+      void store.put(key, { bytes: merged, meta: stream.meta }).catch(() => {});
+    }
     return { url, meta: stream.meta, size };
+  }
+
+  function concatBytes(parts: readonly Uint8Array[], totalLen: number): Uint8Array {
+    const out = new Uint8Array(totalLen);
+    let offset = 0;
+    for (const p of parts) {
+      out.set(p, offset);
+      offset += p.byteLength;
+    }
+    return out;
   }
 
   function leave(key: string, pending: Pending) {
@@ -188,12 +254,12 @@ export function createObjectUrlCache(
     },
     peek: (ref) => entries.get(resourceKey(ref)),
     size: () => total,
-    clear(_reason?: ClearReason) {
-      generation += 1;
-      for (const e of entries.values()) URL.revokeObjectURL(e.url);
-      entries.clear();
-      inflight.clear();
-      total = 0;
+    dispose() {
+      dropMemory();
+    },
+    clear(reason: ClearReason = 'signed_out') {
+      dropMemory();
+      return store?.clear(reason);
     },
   };
 }

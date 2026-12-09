@@ -6,7 +6,7 @@
  * that carries the session. The Home pages are Whombat Home's own screens, reading the Home box through its session.
  */
 import { type AnyRoute, createRoute, notFound, redirect, useSearch } from '@tanstack/react-router';
-import { HOME_TABS } from '@whombat/client/home-box';
+import { HOME_TABS } from '@whombat/client/home-box/api';
 import {
   HomeBoxSettingsScreen,
   HomeBoxShellScreen,

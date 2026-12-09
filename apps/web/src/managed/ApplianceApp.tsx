@@ -34,6 +34,7 @@ import {
 } from '@whombat/client/managed';
 import {
   type ApplianceSession,
+  type CacheScope,
   type ConnectionState,
   clearable,
   countVisibleNeedsYou,
@@ -44,6 +45,7 @@ import {
   scopeFromInfo,
 } from '@whombat/client/session';
 import { healthToneFromThings, type WhombatPoolSnapshot } from '@whombat/client/unified';
+import { bindBrowserLifecycle } from '@whombat/client/web';
 import {
   type AgentLook,
   agentLookOf,
@@ -62,11 +64,22 @@ import { Button } from '../components/Button';
 import type { HomeBoxHub } from '../features/homeBoxApp/hub';
 import { singleWhombatHomeBoxHub } from '../features/homeBoxApp/webHub';
 import { clearSvgCache } from '../features/messaging/attachmentSource';
-import { clearDrafts } from '../features/messaging/ConversationRoom';
+import { clearDrafts } from '../features/messaging/drafts';
 import { resetUploads } from '../features/messaging/useUploads';
 import type { UnifiedSwitch } from '../features/unified/unifiedSwitch';
 import { COPY } from '../i18n/managed';
-import { useWebI18n } from '../i18n/provider';
+import { currentLocale, useWebI18n } from '../i18n/provider';
+import {
+  browserCacheAvailable,
+  browserStorageScope,
+  createBrowserBlobStore,
+  hydrateBrowserSnapshot,
+  persistedSnapshotCache,
+  startBrowserSnapshotPersistence,
+  watchBrowserCacheWipe,
+  wipeAllBrowserCache,
+  withHydrationTimeout,
+} from './browserCache';
 import type { DirectEnvironment } from './connect';
 import type { EndpointKey } from './keys';
 import type { ManagedAgents } from './knownAgents';
@@ -85,9 +98,20 @@ import {
   resolvePushFromDevice,
 } from './webPush';
 
+/** Pool-owned session and warm per-box services passed by `UnifiedApp` for instant Whombat switching. */
+export interface PooledApplianceSetup {
+  id: number;
+  session: ApplianceSession;
+  services: AppServices;
+  guard: ScopeGuard;
+  hydrated: Promise<void>;
+}
+
 export interface ApplianceAppProps {
   /** Claim the connection prepared for this pinned appliance, if it is still available. */
   takePrepared?: (appliance: KnownAppliance) => Opening | undefined;
+  /** Pool-owned session + warm per-box services (hosted multi-Whombat app). */
+  pooled?: PooledApplianceSetup;
   /** Where its connections come from; the box's own page has no control (no push through it, no other Whombats). */
   env: Pick<DirectEnvironment, 'connector' | 'control' | 'pushVapidKey' | 'personalPasskeyPut'>;
   orgId: string;
@@ -152,6 +176,7 @@ export interface ApplianceAppProps {
 
 export function ApplianceApp({
   takePrepared,
+  pooled,
   env,
   orgId,
   orgName,
@@ -209,17 +234,70 @@ export function ApplianceApp({
   currentHasOthers.current = hasOthers;
   const { device, peerId } = appliance;
 
-  // A new session only for another appliance, identity or key (device and peerId stand for the appliance).
+  // A new session only for another appliance, identity, key, or pool-owned session instance.
   // biome-ignore lint/correctness/useExhaustiveDependencies: see above
   useEffect(() => {
+    let disposed = false;
+    // What the last Whombat sent doesn't count for this one.
+    leftOut.reset();
+    if (pooled) {
+      const s: Setup = {
+        id: pooled.id,
+        raw: pooled.session,
+        services: pooled.services,
+        guard: pooled.guard,
+      };
+      const offState = s.raw.onState(setState);
+      setState(s.raw.state());
+      const offGuardClear = s.guard.onClear(() => {
+        resetUploads();
+        clearDrafts();
+        clearSvgCache();
+      });
+      void withHydrationTimeout(pooled.hydrated, 750).finally(() => {
+        if (disposed) return;
+        if (s.raw.state().status !== 'closed') {
+          s.raw.connect();
+          s.raw.warmBulk?.();
+        }
+        setSetup(s);
+      });
+      return () => {
+        disposed = true;
+        offGuardClear();
+        offState();
+        // Global view-local singletons never cross between Whombats; pooled session and isolated per-box
+        // QueryClient stay warm under UnifiedApp's pool + ScopeGuard until revocation, Forget, sign-out or close.
+        resetUploads();
+        clearDrafts();
+        clearSvgCache();
+        setSetup((current) => (current === s ? null : current));
+      };
+    }
+
+    const storageScope = browserStorageScope(orgId, peerId, keyPair.peerId);
+    const hydratedScopeRef: { current: CacheScope | null } = { current: null };
+    let wiped = false;
+    let stopPersist: () => void = () => {};
+    let setupRef: Setup | null = null;
     const s = createSetup({
       opening: takePrepared?.(current.current),
+      storageScope,
+      getHydratedScope: () => hydratedScopeRef.current,
       env,
       orgId,
       orgName: currentOrgName.current,
       appliance: current.current,
       keyPair,
-      onSignOut: () => callbacks.current.onSignOut(),
+      onSignOut: () => {
+        wiped = true;
+        stopPersist();
+        hydratedScopeRef.current = null;
+        setupRef?.raw.clearEtags?.();
+        if (setupRef) void setupRef.guard.clearAll('signed_out');
+        void wipeAllBrowserCache();
+        callbacks.current.onSignOut();
+      },
       onSwitch: () => callbacks.current.onSwitch(),
       ...(onKit && { onKit: () => callbacks.current.onKit?.() }),
       ...(onBringBack && { onBringBack: (later: boolean) => callbacks.current.onBringBack?.(later) }),
@@ -241,34 +319,120 @@ export function ApplianceApp({
         claim: () => callbacks.current.whombats?.claim(),
       },
     });
-    // What the last Whombat sent doesn't count for this one (AP-266).
-    leftOut.reset();
+    setupRef = s;
     const offGuard = s.guard.watch(s.raw, orgId);
     const offState = s.raw.onState(setState);
     // A prepared session may already have welcomed us before the app mounted.
     const initial = s.raw.state();
     if (initial.status === 'open') s.guard.enter(scopeFromInfo(orgId, initial.info));
     setState(initial);
-    s.raw.connect();
-    // The photos' connection beside it, so the first faces don't wait for a second handshake (open-speed.md AP-4406).
-    s.raw.warmBulk?.();
-    const wake = () => {
-      if (document.visibilityState !== 'hidden') s.raw.reconnectNow();
+    const offWipe = watchBrowserCacheWipe((msg) => {
+      if (msg.type === 'wipe_all') {
+        // Cross-tab sign-out: tear down locally without re-broadcasting or calling control.signOut / confirm.
+        wiped = true;
+        stopPersist();
+        hydratedScopeRef.current = null;
+        s.raw.clearEtags?.();
+        s.raw.close();
+        s.services.queryClient.clear();
+        s.services.resources.dispose();
+        s.services.commands.clear();
+        resetUploads();
+        clearDrafts();
+        clearSvgCache();
+        return;
+      }
+      if (msg.storageScope === storageScope) {
+        hydratedScopeRef.current = null;
+        s.raw.clearEtags?.();
+        s.services.queryClient.clear();
+        s.services.resources.dispose();
+        s.services.commands.clear();
+        resetUploads();
+        clearDrafts();
+        clearSvgCache();
+      }
+    });
+    stopPersist = startBrowserSnapshotPersistence({
+      storageScope,
+      queryClient: s.services.queryClient,
+      session: s.raw,
+      getScope: () => s.guard.scope(),
+      getLocale: () => currentLocale(),
+    });
+    const offLifecycle = bindBrowserLifecycle(s.raw);
+
+    // Hydrate encrypted snapshot (~2–5 ms on desktop, capped at 750 ms for slow mobile CPUs) before dialing so
+    // the initial handshake carries the cached account/authz generation and the first paint shows usable content
+    // immediately while live revalidation runs in the background.
+    const expectedAccountId =
+      initial.status === 'open' ? initial.info.account?.id : current.current.accountId;
+    const expectedAuthz = initial.status === 'open' ? initial.info.authzGeneration : undefined;
+    const finishBoot = () => {
+      if (disposed || wiped) return;
+      s.raw.connect();
+      s.raw.warmBulk?.();
+      setSetup(s);
     };
-    window.addEventListener('online', wake);
-    document.addEventListener('visibilitychange', wake);
-    setSetup(s);
+    if (!browserCacheAvailable()) {
+      finishBoot();
+    } else {
+      void withHydrationTimeout(
+        hydrateBrowserSnapshot({
+          storageScope,
+          expectedOrgId: orgId,
+          expectedAccountId,
+          ...(expectedAuthz !== undefined && { expectedAuthzGeneration: expectedAuthz }),
+          validateScope: (scope) => {
+            if (disposed || wiped) return 'skip';
+            const liveState = s.raw.state();
+            if (liveState.status === 'closed') return 'skip';
+            if (liveState.status === 'open') {
+              if (
+                liveState.info.clearCache ||
+                (liveState.info.account?.id && liveState.info.account.id !== scope.accountId) ||
+                liveState.info.authzGeneration !== scope.authzGeneration
+              ) {
+                return 'stale';
+              }
+            }
+            return 'apply';
+          },
+          queryClient: s.services.queryClient,
+          session: s.raw,
+        }),
+        750,
+      )
+        .then((hydrated) => {
+          if (disposed || wiped || !hydrated) return;
+          if (!s.guard.scope() && s.raw.state().status !== 'open') {
+            hydratedScopeRef.current = hydrated.scope;
+            s.guard.enter(hydrated.scope);
+          }
+        })
+        .catch(() => {})
+        .finally(finishBoot);
+    }
+
     return () => {
+      disposed = true;
+      offWipe();
+      stopPersist();
       offGuard();
       offState();
-      window.removeEventListener('online', wake);
-      document.removeEventListener('visibilitychange', wake);
+      offLifecycle();
       s.raw.close();
-      // Leaving this appliance (switch, sign-out): nothing of it stays in memory.
-      void s.guard.clearAll('signed_out');
+      // Drop in-memory caches for this unmounted view without erasing encrypted persistence on normal
+      // reloads or Whombat switches; real sign-out, Forget, revocation and permission changes wipe both.
+      s.services.queryClient.clear();
+      s.services.resources.dispose();
+      s.services.commands.clear();
+      resetUploads();
+      clearDrafts();
+      clearSvgCache();
       setSetup((current) => (current === s ? null : current));
     };
-  }, [env, orgId, device, peerId, keyPair]);
+  }, [env, orgId, device, peerId, keyPair, pooled]);
 
   const poolSyncCb = useRef(onPoolSync);
   poolSyncCb.current = onPoolSync;
@@ -309,12 +473,10 @@ export function ApplianceApp({
         sync({ unreadChatCount: (dmBranchUnread ?? 0) + (channelUnread ?? 0) });
       }
     };
-    return setup.services.queryClient.getQueryCache().subscribe((ev) => {
+    const syncQuery = (key: readonly unknown[], raw: unknown) => {
       const sync = poolSyncCb.current;
-      if (!sync || ev.type !== 'updated' || ev.action.type !== 'success') return;
-      const key = ev.query.queryKey;
-      if (!Array.isArray(key) || key[0] !== 'whombat') return;
-      const data = ev.query.state.data as Record<string, unknown> | undefined;
+      if (!sync || !Array.isArray(key) || key[0] !== 'whombat') return;
+      const data = raw as Record<string, unknown> | undefined;
       if (!data) return;
       if (key[1] === 'home.overview') {
         const needsYou = (data.needsYouList ?? data.needsYou) as readonly NeedsYouItem[] | undefined;
@@ -363,6 +525,15 @@ export function ApplianceApp({
           emitUnread(sync);
         }
       }
+    };
+    const cache = setup.services.queryClient.getQueryCache();
+    // Seed the outer pool immediately from any hydrated or warm queries already in this box's cache.
+    for (const q of cache.getAll()) {
+      if (q.state.data !== undefined) syncQuery(q.queryKey, q.state.data);
+    }
+    return cache.subscribe((ev) => {
+      if (ev.type !== 'updated' || ev.action.type !== 'success') return;
+      syncQuery(ev.query.queryKey, ev.query.state.data);
     });
   }, [setup]);
 
@@ -620,6 +791,8 @@ const tabStorage = () => window.sessionStorage;
 
 function createSetup(input: {
   opening?: Opening;
+  storageScope: string;
+  getHydratedScope: () => CacheScope | null;
   env: ApplianceAppProps['env'];
   orgId: string;
   orgName: string | null;
@@ -641,11 +814,22 @@ function createSetup(input: {
   onPurposeChanged?: ((update: { purpose: string | null; accent: string | null }) => void) | undefined;
   agents?: ManagedAgents | undefined;
 }): Setup {
-  const { env, orgId, appliance, keyPair } = input;
-  const { session: raw, timing } = input.opening ?? createOpening(input);
+  const { env, orgId, appliance, keyPair, storageScope, getHydratedScope } = input;
+  let guardRef: ScopeGuard | null = null;
+  const activeScope = () => guardRef?.scope() ?? getHydratedScope();
+  const { session: raw, timing } =
+    input.opening ??
+    createOpening({
+      ...input,
+      cached: () => {
+        const sc = activeScope();
+        return sc ? { accountId: sc.accountId, authzGeneration: sc.authzGeneration } : undefined;
+      },
+    });
   timing.mark('selected');
   const services = createAppServices({
     session: raw,
+    resourceStore: createBrowserBlobStore({ storageScope, getScope: activeScope }),
     // Over all the person's Whombats on app.whombat.com; over this one on a page that holds only it.
     homeBoxes:
       input.homeBoxes ??
@@ -725,15 +909,17 @@ function createSetup(input: {
     },
   });
   services.openTiming = timing;
-  // Everything cached from this appliance (AP-17): queries, decrypted files and SVGs, command states, drafts, chips.
+  // Everything cached from this appliance: queries, encrypted snapshots/blobs, decrypted files and SVGs, commands, drafts.
   const guard = createScopeGuard([
     clearable(services.queryClient),
     services.resources ?? { clear: () => {} },
+    persistedSnapshotCache(storageScope),
     clearable(services.commands),
     { clear: () => resetUploads() },
     { clear: () => clearDrafts() },
     { clear: () => clearSvgCache() },
   ]);
+  guardRef = guard;
   return { id: ++setups, raw, services, guard };
 }
 

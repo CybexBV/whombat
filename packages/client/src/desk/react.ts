@@ -21,10 +21,10 @@ import type {
   DeskUpdateInput,
   DeskVoice,
 } from './contract';
+import { DESK_QUERY_KEY, DESK_SCREENS_CHANGED, DESK_SCREENS_KEY } from './keys';
 import { type DeskUnlockRequest, deskListenErrorText, deskUnlockRequest } from './model';
 
-/** Where `desk.get` is kept: an endpoint-shaped key, so `queryKeys.scope('desk.get')` finds it. */
-export const DESK_QUERY_KEY = [QUERY_ROOT, 'desk.get', {}, {}] as const;
+export { DESK_QUERY_KEY, DESK_SCREENS_CHANGED, DESK_SCREENS_KEY };
 
 /**
  * The screen (`desk.get`), or no data where there is no desk here (`api` null) or the Whombat doesn't offer it
@@ -57,13 +57,6 @@ export function useDeskPreview(api: DeskApi | null, input: DeskPreviewInput | nu
   });
 }
 
-/** Where `desk.screens` is kept (3.6): `desk.changed` refetches it as it does `desk.get`. */
-export const DESK_SCREENS_KEY = [QUERY_ROOT, 'desk.screens', {}, {}] as const;
-/** What `desk.changed` refetches of Settings → Screens: the list and every screen's own read. */
-export const DESK_SCREENS_CHANGED = [
-  [QUERY_ROOT, 'desk.screens'],
-  [QUERY_ROOT, 'desk.screen.get'],
-] as const;
 /** Where one screen's `desk.screen.get` is kept. */
 export const deskScreenKey = (screen: string) => [QUERY_ROOT, 'desk.screen.get', { screen }, {}] as const;
 

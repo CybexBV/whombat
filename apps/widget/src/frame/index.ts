@@ -3,7 +3,8 @@ import { widgetTranslator } from '../i18n/catalog';
 import { FrameApp } from './app';
 import { connectBridge, frameLanguage, frameParams } from './bridge';
 import { applyFrameLanguage, applyTheme } from './dom';
-import { ancestorOriginsOf, controlOrigin } from './drop';
+import { ancestorOriginsOf, controlOrigin, loadCard } from './drop';
+import type { FetchLike } from './submit';
 
 const root = document.getElementById('wb-root') ?? document.body;
 const lang = frameLanguage(window);
@@ -17,21 +18,25 @@ if ('refused' in params) {
   p.textContent = words.t('unavailable');
   root.replaceChildren(p);
 } else {
+  const fetchImpl: FetchLike = (url, init) => fetch(url, init);
+  // Drop mode (a site key in the URL): control's origin from frame.html, the frame's ancestors.
+  const drop = params.key
+    ? { control: controlOrigin(document), ancestorOrigins: ancestorOriginsOf(location) }
+    : undefined;
+  // The card is the slowest step of opening: ask for it before anything else, so the wait overlaps the set-up below.
+  const card = drop ? loadCard(fetchImpl, params, drop) : undefined;
   applyTheme(document, params.theme);
   let app: FrameApp | null = null;
   const bridge = connectBridge(window, params, (message, origin) => app?.handle(message, origin));
   app = new FrameApp({
     params,
     bridge,
-    fetch: (url, init) => fetch(url, init),
+    fetch: fetchImpl,
     baseUrl: location.href,
     root,
     lang,
-    // Drop mode (a site key in the URL, Whombat FD-27): control's origin from frame.html, the frame's ancestors.
-    ...(params.key
-      ? { drop: { control: controlOrigin(document), ancestorOrigins: ancestorOriginsOf(location) } }
-      : {}),
+    ...(drop ? { drop } : {}),
   });
   bridge.post({ type: 'ready', payload: {} });
-  void app.load();
+  void app.load(card);
 }

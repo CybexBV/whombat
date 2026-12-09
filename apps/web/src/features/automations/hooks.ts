@@ -1,4 +1,6 @@
 /** Query hooks and small shared helpers of the automations screens. */
+import type { QueryClient } from '@tanstack/react-query';
+import type { WhombatQueries } from '@whombat/client/query';
 import {
   queryHook,
   useCatalogConnections,
@@ -60,6 +62,53 @@ export const automationPaths = {
   one: (id: string) => `/automations/${encodeURIComponent(id)}`,
   run: (number: number) => `/automation-runs/${number}`,
 };
+
+/** The list's read as the Automations screen asks it: every automation, summed up. */
+export function automationsListInput(burrow: string) {
+  return { params: { burrow }, query: { view: 'summary' as const } };
+}
+
+/** An automation's page's read. */
+export function automationInput(burrow: string, id: string) {
+  return { params: { burrow, id } };
+}
+
+/** An automation's recent runs as its page lists them: the last ten, summed up. */
+export function automationRunsInput(burrow: string, id: string) {
+  return { params: { burrow }, query: { automation: id, limit: 10, summary: true } };
+}
+
+/**
+ * Automations' first reads before it opens: the automations and the assistant's own schedules, side by side. What is
+ * fresh isn't read again.
+ */
+export function readAutomationsList(qc: QueryClient, queries: WhombatQueries, burrow: string): void {
+  void qc.prefetchQuery({
+    ...queries.endpoint(api.automations.list, automationsListInput(burrow)),
+    retry: false,
+  });
+  void qc.prefetchQuery({ ...queries.endpoint(api.schedules.list, { params: { burrow } }), retry: false });
+}
+
+/**
+ * An automation's page's reads, side by side: the automation and its recent runs. The page asks both as it opens too,
+ * so its runs never wait for the automation to answer first.
+ */
+export function readAutomationPage(
+  qc: QueryClient,
+  queries: WhombatQueries,
+  burrow: string,
+  id: string,
+): void {
+  void qc.prefetchQuery({
+    ...queries.endpoint(api.automations.get, automationInput(burrow, id)),
+    retry: false,
+  });
+  void qc.prefetchQuery({
+    ...queries.endpoint(api.automations.runs, automationRunsInput(burrow, id)),
+    retry: false,
+  });
+}
 
 /**
  * The person's own rooms an automation answers in (Whombat one-agent.md OA-04; app one-agent.md AP-4931): their Chat

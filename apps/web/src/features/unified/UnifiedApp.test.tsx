@@ -2,13 +2,22 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createRegistry, type KnownAppliance } from '@whombat/client/managed';
 import type { SessionPool } from '@whombat/client/session';
 import type { WhombatPoolSnapshot } from '@whombat/client/unified';
+import { generateIdentity } from '@whombat/secure-channel';
 import { useSyncExternalStore } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebI18nProvider } from '../../i18n/provider';
+import { browserStorageScope } from '../../managed/browserCache';
 import type { UnifiedSwitch } from './unifiedSwitch';
 
 /** The name's menu the open Whombat was given, for the tests to choose from. */
-const captured = vi.hoisted(() => ({ unified: null as UnifiedSwitch | null }));
+const captured = vi.hoisted(() => ({
+  unified: null as UnifiedSwitch | null,
+  handles: new Map<string, { session: unknown }>(),
+  probeAll: false,
+  onSignOut: null as (() => void) | null,
+  poolCreateSession: null as ((args: { appliance: KnownAppliance }) => unknown) | null,
+  nextSecureSession: null as ((opts: { cached?: () => unknown }) => unknown) | null,
+}));
 
 const mockSnapshots: WhombatPoolSnapshot[] = [
   {
@@ -78,10 +87,27 @@ const mockSnapshots: WhombatPoolSnapshot[] = [
 
 vi.mock('../../managed/ApplianceApp', () => ({
   // The open Whombat's name menu, as buttons: All Whombats, then each Whombat.
-  ApplianceApp: ({ appliance, unified }: { appliance: KnownAppliance; unified?: UnifiedSwitch }) => {
+  ApplianceApp: ({
+    appliance,
+    unified,
+    pooled,
+    onSignOut,
+  }: {
+    appliance: KnownAppliance;
+    unified?: UnifiedSwitch;
+    pooled?: { session: { state(): { status: string; reason?: string } } };
+    onSignOut?: () => void;
+  }) => {
     captured.unified = unified ?? null;
+    captured.onSignOut = onSignOut ?? null;
+    const st = pooled?.session.state();
     return (
-      <div data-testid="mounted-appliance" data-device={appliance.device}>
+      <div
+        data-testid="mounted-appliance"
+        data-device={appliance.device}
+        data-pooled={pooled ? 'yes' : 'no'}
+        data-pooled-status={st ? `${st.status}:${st.reason ?? ''}` : 'none'}
+      >
         <button type="button" onClick={() => unified?.openAll()}>
           All Whombats
         </button>
@@ -109,7 +135,14 @@ vi.mock('@whombat/client/session', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@whombat/client/session')>();
   return {
     ...actual,
-    createSessionPool: (): SessionPool => {
+    createSecureSession: (opts: Parameters<typeof actual.createSecureSession>[0]) =>
+      captured.nextSecureSession
+        ? (captured.nextSecureSession(opts as never) as never)
+        : actual.createSecureSession(opts),
+    createSessionPool: (opts?: {
+      createSession?: (args: { appliance: KnownAppliance }) => unknown;
+    }): SessionPool => {
+      captured.poolCreateSession = opts?.createSession ?? null;
       const listeners = new Set<() => void>();
       let current = mockSnapshots;
       return {
@@ -123,8 +156,9 @@ vi.mock('@whombat/client/session', async (importOriginal) => {
         },
         refresh: async () => {},
         applySharedSnapshots: () => {},
-        ensureHandle: () => null,
-        handle: () => null,
+        ensureHandle: (device) => (captured.handles.get(device) as never) ?? null,
+        handle: (device) => (captured.handles.get(device) as never) ?? null,
+        ...(captured.probeAll ? { probeAll: () => {} } : {}),
         snapshots: () => current,
         snapshotOf: (device) => current.find((s) => s.device === device) ?? null,
         subscribe: (cb) => {
@@ -156,6 +190,11 @@ function makeAppliance(device: string, name: string): KnownAppliance {
 
 describe('UnifiedApp cross-Whombat navigation', () => {
   afterEach(() => {
+    captured.handles.clear();
+    captured.probeAll = false;
+    captured.onSignOut = null;
+    captured.poolCreateSession = null;
+    captured.nextSecureSession = null;
     localStorage.clear();
     window.history.replaceState(null, '', '/');
   });
@@ -380,5 +419,183 @@ describe('UnifiedApp cross-Whombat navigation', () => {
     );
     await waitFor(() => expect(screen.queryByTestId('mounted-appliance')).toBeNull());
     expect(document.querySelector('[data-all-whombats]')).not.toBeNull();
+  });
+
+  it('keeps a closed terminal pooled session mounted on its pooled bundle instead of falling back to unpooled mode', async () => {
+    window.history.replaceState(null, '', '/?box=home');
+    const registry = createRegistry('test-terminal-pool');
+    const boxId = await generateIdentity();
+    const home: KnownAppliance = { ...makeAppliance('home', 'Home'), peerId: boxId.peerId };
+    registry.put(home);
+
+    const sessionState: { status: string; reason?: string } = {
+      status: 'closed',
+      reason: 'identity_mismatch',
+    };
+    const stateListeners = new Set<(s: typeof sessionState) => void>();
+    const fakeSession = {
+      state: () => sessionState,
+      onState: (fn: (s: typeof sessionState) => void) => {
+        stateListeners.add(fn);
+        return () => stateListeners.delete(fn);
+      },
+      onNotice: () => () => {},
+      subscribe: () => () => {},
+      connect: vi.fn(),
+      close: vi.fn(),
+      reconnectNow: vi.fn(),
+      call: vi.fn(),
+      invoke: vi.fn(),
+      openResource: vi.fn(),
+      upload: vi.fn(),
+      supports: () => false,
+    };
+    captured.probeAll = true;
+    captured.handles.set('home', { session: fakeSession });
+
+    const onSignOut = vi.fn(); // e.g. cancelled confirm dialog: does not unmount UnifiedApp
+    render(
+      <WebI18nProvider>
+        <UnifiedApp
+          env={{ connector: vi.fn() }}
+          registry={registry}
+          appliances={[home]}
+          keyPair={{
+            peerId: '12D3KooWClient',
+            fingerprint: 'fp',
+            createdAt: '2026-12-05T10:00:00Z',
+            identity: {} as never,
+          }}
+          orgId=""
+          orgName={null}
+          accountScope="direct"
+          onSignOut={onSignOut}
+          onSwitchToList={vi.fn()}
+          onNotEnrolled={vi.fn()}
+          onForget={vi.fn()}
+          onGone={vi.fn()}
+          onSetUpAgain={vi.fn(async () => {})}
+        />
+      </WebI18nProvider>,
+    );
+
+    const mounted = await screen.findByTestId('mounted-appliance');
+    expect(mounted.getAttribute('data-pooled')).toBe('yes');
+    expect(mounted.getAttribute('data-pooled-status')).toBe('closed:identity_mismatch');
+
+    // Clicking Sign out and cancelling leaves UnifiedApp mounted and delegates cleanly to parent.
+    captured.onSignOut?.();
+    expect(onSignOut).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('mounted-appliance').getAttribute('data-pooled')).toBe('yes');
+  });
+
+  it('wipes encrypted box cache for background pooled sessions on welcome.clearCache, authz_changed, and revocation', async () => {
+    window.history.replaceState(null, '', '/?box=home');
+    const registry = createRegistry('test-bg-wipe');
+    const home = makeAppliance('home', 'Home');
+    const helpdesk: KnownAppliance = { ...makeAppliance('helpdesk', 'Helpdesk'), orgId: 'org_1' };
+    registry.put(home);
+    registry.put(helpdesk);
+
+    const stateListeners = new Set<(s: unknown) => void>();
+    const noticeListeners = new Set<(n: unknown) => void>();
+    let cachedGetter: (() => unknown) | undefined;
+    const clearEtags = vi.fn();
+    captured.nextSecureSession = (opts) => {
+      cachedGetter = opts.cached;
+      return {
+        state: () => ({ status: 'connecting', attempt: 1 }),
+        onState: (fn: (s: unknown) => void) => {
+          stateListeners.add(fn);
+          return () => stateListeners.delete(fn);
+        },
+        onNotice: (fn: (n: unknown) => void) => {
+          noticeListeners.add(fn);
+          return () => noticeListeners.delete(fn);
+        },
+        clearEtags,
+        close: vi.fn(),
+      };
+    };
+
+    const broadcasts: Array<{ type: string; storageScope?: string }> = [];
+    const rx = new BroadcastChannel('whombat:browser-cache');
+    rx.onmessage = (ev) => {
+      if (ev.data && typeof ev.data.type === 'string') broadcasts.push(ev.data);
+    };
+
+    try {
+      render(
+        <WebI18nProvider>
+          <UnifiedApp
+            env={{ connector: vi.fn() }}
+            registry={registry}
+            appliances={[home, helpdesk]}
+            keyPair={{
+              peerId: '12D3KooWClient',
+              fingerprint: 'fp',
+              createdAt: '2026-12-05T10:00:00Z',
+              identity: {} as never,
+            }}
+            orgId="org_1"
+            orgName={null}
+            accountScope="test-bg-wipe"
+            onSignOut={vi.fn()}
+            onSwitchToList={vi.fn()}
+            onNotEnrolled={vi.fn()}
+            onForget={vi.fn()}
+            onGone={vi.fn()}
+            onSetUpAgain={vi.fn(async () => {})}
+          />
+        </WebI18nProvider>,
+      );
+
+      await waitFor(() => expect(captured.poolCreateSession).not.toBeNull());
+      captured.poolCreateSession?.({ appliance: helpdesk });
+      const expectedScope = browserStorageScope(helpdesk.orgId, helpdesk.peerId, '12D3KooWClient');
+
+      // 1. Background box opens with `clearCache: true` (paired notice + open, as secure.ts emits) → wipes once.
+      const openInfo = {
+        appliance: { id: helpdesk.peerId, name: 'Helpdesk' },
+        account: { id: 'acc_mara', name: 'Mara', principals: [] },
+        endpointId: 'ep_1',
+        authzGeneration: 4,
+        clearCache: true,
+        channel: 'app',
+        direct: null,
+        edition: 'work',
+      };
+      for (const fn of noticeListeners) fn({ kind: 'authz_changed', authzGeneration: 4, clearCache: true });
+      for (const fn of stateListeners) fn({ status: 'open', info: openInfo });
+      await waitFor(() =>
+        expect(
+          broadcasts.filter((m) => m.type === 'clear_box' && m.storageScope === expectedScope),
+        ).toHaveLength(1),
+      );
+      expect(cachedGetter?.()).toEqual({ accountId: 'acc_mara', authzGeneration: 4 });
+      expect(clearEtags).toHaveBeenCalled();
+
+      // 2. Background box receives live `authz_changed` (gen 5) → wipes again and updates cached scope.
+      for (const fn of stateListeners)
+        fn({ status: 'open', info: { ...openInfo, authzGeneration: 5, clearCache: true } });
+      for (const fn of noticeListeners) fn({ kind: 'authz_changed', authzGeneration: 5, clearCache: true });
+      await waitFor(() =>
+        expect(
+          broadcasts.filter((m) => m.type === 'clear_box' && m.storageScope === expectedScope),
+        ).toHaveLength(2),
+      );
+      expect(cachedGetter?.()).toEqual({ accountId: 'acc_mara', authzGeneration: 5 });
+
+      // 3. Background box is revoked → wipes box cache and clears cached scope completely.
+      for (const fn of stateListeners) fn({ status: 'closed', reason: 'revoked' });
+      await waitFor(() =>
+        expect(
+          broadcasts.filter((m) => m.type === 'clear_box' && m.storageScope === expectedScope),
+        ).toHaveLength(3),
+      );
+      expect(cachedGetter?.()).toBeUndefined();
+    } finally {
+      rx.close();
+    }
   });
 });

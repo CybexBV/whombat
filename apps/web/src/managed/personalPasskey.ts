@@ -13,7 +13,7 @@ import {
 import type { ApplianceSession } from '@whombat/client/session';
 import { personalPasskeyRpIdFor } from '@whombat/protocol/session';
 import { useCallback, useState } from 'react';
-import { PERSONAL_PASSKEY_TEXT } from '../i18n/clientWords';
+import { PERSONAL_PASSKEY_TEXT } from '../i18n/clientWords/managed';
 import { currentLocale } from '../i18n/provider';
 import { browserLabel } from './keys';
 import { PASSKEYS, webAuthnExists } from './passkeyEnv';

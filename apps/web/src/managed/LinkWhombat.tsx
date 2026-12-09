@@ -19,7 +19,7 @@ import { useEffect, useState } from 'react';
 import { AuthLayout } from '../app/auth/AuthLayout';
 import { Button } from '../components/Button';
 import { SectionLabel } from '../components/SectionLabel';
-import { OWN_ADDRESS_TEXT } from '../i18n/clientWords';
+import { OWN_ADDRESS_TEXT } from '../i18n/clientWords/managed';
 import { COPY } from '../i18n/managed';
 import { browserLabel } from './keys';
 import styles from './managed.module.css';

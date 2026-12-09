@@ -11,7 +11,7 @@ import { type FormEvent, useEffect, useState } from 'react';
 import { AuthLayout } from '../app/auth/AuthLayout';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
-import { COMMUNITY_TEXT } from '../i18n/clientWords';
+import { COMMUNITY_TEXT } from '../i18n/clientWords/managed';
 import { COPY } from '../i18n/managed';
 import { useWebI18n } from '../i18n/provider';
 import { browserLabel } from './keys';

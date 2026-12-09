@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react';
 import { StatusDot } from '../../components/StatusDot';
 import { useAgentSetupStatus } from '../../features/agent/AiProviderPanel';
 import { useClientsStatus, useSignInsStatus } from '../../features/ai/useAi';
-import { REFUSAL_TEXT, SOURCE_TEXT } from '../../i18n/clientWords';
+import { REFUSAL_TEXT, SOURCE_TEXT } from '../../i18n/clientWords/signins';
 import { useWebI18n } from '../../i18n/provider';
 import { useAppServices } from '../providers';
 import styles from './ShellLayout.module.css';

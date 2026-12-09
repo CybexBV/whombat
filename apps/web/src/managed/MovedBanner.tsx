@@ -12,7 +12,7 @@ import { useAppServices } from '../app/providers';
 import styles from '../app/shell/ShellLayout.module.css';
 import { Button } from '../components/Button';
 import { StatusDot } from '../components/StatusDot';
-import { OWN_NAME_TEXT } from '../i18n/clientWords';
+import { OWN_NAME_TEXT } from '../i18n/clientWords/managed';
 import { currentLocale } from '../i18n/provider';
 import { useOwnAddressChanges } from './ownAddressEvents';
 

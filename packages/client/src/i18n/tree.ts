@@ -98,3 +98,14 @@ export function readTree<T extends WordTreeSource>(
   };
   return read(shape, prefix) as ReadTree<T>;
 }
+
+/**
+ * One of `./messages/`'s word trees read in a locale (English when none is given).
+ * Reads directly from the area's own `en`/`nl` catalogs so bundlers only include word trees that a chunk uses.
+ */
+export function clientTree<T extends WordTreeSource>(
+  locale: string | null | undefined,
+  area: { en: MessageCatalog; nl: MessageCatalog; prefix: string; tree: T },
+): ReadTree<T> {
+  return readTree({ en: area.en, nl: area.nl }, area.prefix, area.tree, locale);
+}

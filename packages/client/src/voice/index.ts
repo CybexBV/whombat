@@ -6,5 +6,6 @@
  */
 export * from './api';
 export * from './controller';
+export * from './keys';
 export * from './model';
 export * from './wav';

@@ -4,7 +4,7 @@ import { andList, backupLabel, backupOptionsText } from '../managed/backup-optio
 import { backupErrorText, backupSetupText, destinationInput, emptyBackupForm } from '../managed/backup-setup';
 import { accountsText, managedText } from '../managed/status-copy';
 import { OperationError } from '../session/managed-ops';
-import { EN } from './catalog';
+import { EN } from './catalogFull';
 import { WORD_TREES } from './messages';
 
 describe('backup screens in Dutch', () => {

@@ -31,8 +31,7 @@ import {
   theAgentOf,
   thingRows,
 } from '@whombat/client';
-import { homeBoxWords } from '@whombat/client/home-box';
-import { addServerHref } from '@whombat/client/hosts';
+import { homePlaceName } from '@whombat/client/home-box/api';
 import {
   type Bootstrap,
   type ChatSummary,
@@ -43,7 +42,6 @@ import {
 } from '@whombat/core';
 import { vaultCopy } from '@whombat/core/vault';
 import { clearChatWords } from '../../features/chats/clearWords';
-import { DESK_SCREENS_TEXT } from '../../i18n/clientWords';
 import { currentLocale, webTranslator } from '../../i18n/provider';
 import { appPlaceWords, PLACES_WORDS, SETTLE_WORDS } from '../../i18n/shared';
 import type { ChannelsSidebarSection } from './channelsSidebar';
@@ -144,7 +142,7 @@ export interface AssistantSidebarInput {
 
 /** Home's row (docs/decisions/home.md): the same for the owner and for a member, who sees Home too. */
 export function homeBoxNavRow(location: ShellLocation): AssistantNavRow {
-  const label = homeBoxWords(currentLocale()).section.placeName;
+  const label = homePlaceName(currentLocale());
   return {
     id: 'homeBox',
     label,
@@ -234,9 +232,17 @@ export function buildAssistantSidebarModel(
           ),
         ]
       : []),
-    // Screens once its switch is on (Settings → Screens): the Whombat's screens as they show now.
+    // Screens once its switch is on (Settings → Screens): the Whombat's screens as they show now. Named as the page
+    // names itself, from the page's own words, so the shell doesn't load the desk's code to read one label.
     ...(input.screens
-      ? [row('screens', DESK_SCREENS_TEXT.title, '/screens', location.kind === 'screens')]
+      ? [
+          row(
+            'screens',
+            webTranslator(currentLocale()).t('screensPage.title'),
+            '/screens',
+            location.kind === 'screens',
+          ),
+        ]
       : []),
     row('files', words.files.label, '/files', location.kind === 'files'),
     row('vault', words.vault.label, '/vault', location.kind === 'vault'),
@@ -265,7 +271,7 @@ export function buildAssistantSidebarModel(
 /** Servers: shown with a server or the hosts service; Add a server (`/servers?add=1`) with the hosts service. */
 function serversSection(input: AssistantSidebarInput, rows: ThingRow[]): AssistantServersSection | null {
   if (!rows.length && !input.hosts?.present) return null;
-  return { addHref: input.hosts?.present ? addServerHref() : null, rows };
+  return { addHref: input.hosts?.present ? '/servers?add=1' : null, rows };
 }
 
 /** Add a connection, the page the Connections list's + opens. */

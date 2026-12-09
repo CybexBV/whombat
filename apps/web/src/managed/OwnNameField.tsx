@@ -5,7 +5,7 @@
  */
 import { type OwnNameCheck, ownNameLine } from '@whombat/client/managed';
 import { Input, type InputSize } from '../components/Input';
-import { OWN_NAME_TEXT } from '../i18n/clientWords';
+import { OWN_NAME_TEXT } from '../i18n/clientWords/managed';
 import { currentLocale } from '../i18n/provider';
 import styles from './OwnNameField.module.css';
 

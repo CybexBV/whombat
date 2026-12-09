@@ -29,7 +29,7 @@ import { useBurrowViewer } from '../runs/useBurrowViewer';
 import { AutomationRow, ScheduleRow } from './AutomationRow';
 import styles from './Automations.module.css';
 import { listedSchedules, overviewWords } from './automationModel';
-import { useAutomationNames, useAutomations } from './hooks';
+import { automationsListInput, useAutomationNames, useAutomations } from './hooks';
 import { useTalk } from './useAutomationActions';
 
 export interface AutomationsScreenProps {
@@ -74,10 +74,9 @@ function savedWhen(at: number, now: Date, timeZone: string): string {
  */
 export function AutomationsScreen({ burrow, asking = false, onAsked }: AutomationsScreenProps) {
   const { tag: uiLocale } = useWebI18n();
-  const { data, error, isPending, refetch, isRefetching, dataUpdatedAt } = useAutomations({
-    params: { burrow },
-    query: { view: 'summary' },
-  });
+  const { data, error, isPending, refetch, isRefetching, dataUpdatedAt } = useAutomations(
+    automationsListInput(burrow),
+  );
   const { words } = useTheAgent(burrow);
   const page = overviewWords(words.name);
   const viewer = useBurrowViewer(burrow);

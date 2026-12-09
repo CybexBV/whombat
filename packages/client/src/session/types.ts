@@ -398,20 +398,34 @@ export interface ApplianceSession {
   suspend?(): boolean;
   /**
    * Check that the open connection still answers: one `ping`, and no `pong` within a short wait (the stall check's,
-   * 2.5 s at first) makes it lost and dialed again at once, its subscriptions resuming from their cursors. A phone back
-   * from the background or on another network may hold a socket that died silently while the session still says it is
-   * open. A check already out is replaced by a fresh ping; `onlyIfChecking`: only then (coming back to the foreground
-   * with a check begun before). A check whose wait ends far later than set (the app's JavaScript was frozen) gets one
-   * more short wait; one over a connection still bringing something in waits again, up to the stall check's longest
-   * wait (a slow link working through a backlog). Nothing while not open. The secure transport only.
+   * 2.5 s at first; or an RTT-scaled fast wait, at least 450 ms on Wi-Fi/wired and 900 ms on cellular/slow links, when
+   * `fast` is set for interactive tab resume / network change while not in a stuck spell) makes it lost and dialed
+   * again at once, its subscriptions resuming from their cursors. A browser or phone back from the background or on
+   * silently while the session still says it is open. A check already out is replaced by a fresh ping;
+   * `onlyIfChecking`: only then (coming back to the foreground with a check begun before). A check whose wait ends far
+   * later than set (the app's JavaScript was frozen) gets one more short wait; one over a connection still bringing
+   * something in waits again, up to the stall check's longest wait (a slow link working through a backlog). Nothing
+   * while not open. The secure transport only.
    */
-  probe?(options?: { onlyIfChecking?: boolean }): void;
+  probe?(options?: { onlyIfChecking?: boolean; fast?: boolean }): void;
   /**
    * Dial the bulk connection now, beside the interactive one, so the first photo doesn't wait for a second handshake
    * after the screen asked for it (AP-4406). Once, while connecting or open; a download that finds it failed waits for
    * the interactive connection as before. The secure transport only.
    */
   warmBulk?(): void;
+  /**
+   * Close the bulk connection without touching the interactive session (used when demoting a focused Whombat back
+   * to background status so the interactive session stays warm for instant switching). If a transfer is active, waits
+   * for it to drain and closes the bulk socket as soon as the last transfer finishes.
+   */
+  closeBulk?(): void;
+  /** Snapshot of conditional read ETags currently held in memory (for encrypted local persistence). */
+  exportEtags?(): readonly PersistedEtagEntry[];
+  /** Restore conditional read ETags into an empty or newly opened session before initial reads fire. */
+  hydrateEtags?(entries: readonly PersistedEtagEntry[]): void;
+  /** Clear all cached conditional read ETags immediately. */
+  clearEtags?(): void;
   /**
    * A new running SHA-256, the one the session hashes its downloads with (the phone's own when it has one), for a caller
    * that hashes a whole file across several streams. Absent: the pure-JS one.
@@ -445,6 +459,13 @@ export interface ApplianceSession {
    * `hosts.createConsole`'s session id and token. Null when the appliance has none (`stream.console`).
    */
   openConsole(target: ConsoleTarget): ConsoleSocket | null;
+}
+
+export interface PersistedEtagEntry {
+  key: string;
+  etag: string;
+  value: unknown;
+  bytes: number;
 }
 
 export type CommandStatus =

@@ -18,9 +18,8 @@ import {
   type Realtime,
   type WhombatClient,
 } from '@whombat/client';
-import { type DeskApi, deskApi } from '@whombat/client/desk';
-import { DESK_QUERY_KEY, DESK_SCREENS_CHANGED } from '@whombat/client/desk/react';
-import { type HomeBoxApi, homeBoxApi } from '@whombat/client/home-box';
+import { DESK_QUERY_KEY, DESK_SCREENS_CHANGED, type DeskApi, deskApi } from '@whombat/client/desk';
+import { type HomeBoxApi, homeBoxApi } from '@whombat/client/home-box/api';
 import type { ControlApi, ManagedWhombats, PasskeyPlatform } from '@whombat/client/managed';
 import {
   applyHomeBoxMessage,
@@ -35,9 +34,8 @@ import {
   createSessionRealtime,
   withMemberBootstrap,
 } from '@whombat/client/session';
-import { type VoiceApi, voiceApi } from '@whombat/client/voice';
-import { VOICE_QUERY_KEY } from '@whombat/client/voice/react';
-import { createObjectUrlCache, type ObjectUrlCache } from '@whombat/client/web';
+import { VOICE_QUERY_KEY, type VoiceApi, voiceApi } from '@whombat/client/voice';
+import { createObjectUrlCache, type ObjectUrlCache, type ResourceBlobStore } from '@whombat/client/web';
 import type { Edition } from '@whombat/protocol/session';
 import type { HomeBoxHub } from '../features/homeBoxApp/hub';
 import type { UnifiedSwitch } from '../features/unified/unifiedSwitch';
@@ -243,6 +241,8 @@ export interface CreateServicesOptions {
   burrowMemory?: BurrowMemory;
   /** The person's shared Home boxes (the hosted app's, over all their Whombats); fixture mode makes its own. */
   homeBoxes?: HomeBoxHub | null;
+  /** Optional encrypted persistent backing store for immutable raster image attachments. */
+  resourceStore?: ResourceBlobStore;
 }
 
 export function fixturesFromEnv(): boolean {
@@ -288,7 +288,10 @@ export function createAppServices(options: CreateServicesOptions = {}): AppServi
   const session = client.session;
   const realtime =
     options.realtime !== undefined ? options.realtime : fixtures ? null : createSessionRealtime(session);
-  const resources = createObjectUrlCache(() => session);
+  const resources = createObjectUrlCache(
+    () => session,
+    options.resourceStore ? { store: options.resourceStore } : {},
+  );
   // Fixture mode sends no events: its screen’s changes refetch `desk.get` as `desk.changed` does (AP-3012).
   const deskHere = fixtures ? fixtures.desk(fixtureOptions) : null;
   const machine = fixtures ? fixtures.machine(fixtureOptions) : null;

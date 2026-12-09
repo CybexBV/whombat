@@ -6,7 +6,9 @@
  * their switch and buttons (`ScheduleRow`).
  */
 
+import { useQueryClient } from '@tanstack/react-query';
 import type { AutomationListRow, AutomationStateTone, AutomationTileView, RunBarTone } from '@whombat/client';
+import { useWhombat } from '@whombat/client/react';
 import {
   type AgentScheduleView,
   describeScheduleWhen,
@@ -14,7 +16,8 @@ import {
   schedulePromptLine,
 } from '@whombat/core';
 import { ChevronRight } from 'lucide-react';
-import { Fragment, type MouseEvent, type ReactNode } from 'react';
+import { Fragment, type MouseEvent, type ReactNode, useMemo } from 'react';
+import { intentHandlers } from '../../app/routing/prefetch';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -23,7 +26,7 @@ import { liveT } from '../../i18n/live';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import styles from './Automations.module.css';
 import { nextRunWords } from './automationModel';
-import { automationPaths } from './hooks';
+import { automationPaths, readAutomationPage } from './hooks';
 import { SourceTile } from './SourceTile';
 
 /** Follows a link inside the app unless the person asked for a new tab or window. */
@@ -81,10 +84,24 @@ export function AutomationRow({
   whombat?: ReactNode;
 }) {
   const href = automationPaths.one(row.id);
+  // About to be opened (rested on, reached by the keyboard, pressed): the page's code, the automation and its runs are
+  // fetched, from the Whombat the row is on.
+  const qc = useQueryClient();
+  const { queries } = useWhombat();
+  const id = row.id;
+  const intent = useMemo(
+    () =>
+      intentHandlers(`automation:${burrow}:${id}`, () => {
+        void import('./AutomationScreen').catch(() => undefined);
+        readAutomationPage(qc, queries, burrow, id);
+      }),
+    [qc, queries, burrow, id],
+  );
   return (
     <a
       className={styles.listRow}
       href={href}
+      {...intent}
       onClick={follow(onOpen, href)}
       aria-label={row.accessibilityLabel}
       data-automation-row={row.id}

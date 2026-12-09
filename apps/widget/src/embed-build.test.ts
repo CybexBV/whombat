@@ -67,6 +67,8 @@ describe('the embed tree', () => {
     expect(csp).toBeLessThan(html.indexOf('<link'));
     expect(html).toContain(`content="${embedCsp(CONTROL, false)}"`);
     expect(embedCsp(CONTROL, false)).not.toContain('frame-ancestors');
+    // The card's connection opens while the frame's own files download.
+    expect(html).toContain(`<link rel="preconnect" href="${CONTROL}" crossorigin>`);
     expect(html).toContain(`<script src="${manifest.frame.js}" defer></script>`);
     expect(html).not.toMatch(/<script>|<style|style=/);
     expect(html).toContain('<div id="wb-root"></div>');

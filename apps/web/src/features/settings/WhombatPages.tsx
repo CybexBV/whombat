@@ -17,7 +17,6 @@
  */
 import { Link } from '@tanstack/react-router';
 import type { SettingsPageId } from '@whombat/client';
-import { useDesk, useDeskScreens } from '@whombat/client/desk/react';
 import {
   updateView,
   type WhombatAction,
@@ -29,7 +28,7 @@ import { useBootstrap, useProtectedSupported, useTheAgent, useVaultNetworks } fr
 import { type ApplianceStatus, sessionOps } from '@whombat/client/session';
 import { agentsReachLanOn, protectedPageWords } from '@whombat/core';
 import { ChevronRight } from 'lucide-react';
-import { type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useState } from 'react';
 import { useAppServices, useCommunity } from '../../app/providers';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
@@ -42,8 +41,8 @@ import { useBackupPasskeyTap } from '../../managed/backupPasskey';
 import { QuietHoursSection } from '../care/QuietHoursSection';
 import { DeskUnlockRow } from '../desk/DeskSection';
 import { ScreenTab } from '../desk/ScreenTab';
-import { type ScreenPart, screenTabShown } from '../desk/screenTab';
-import { useDeskHere, useDeskUnlockHere } from '../desk/useDeskHere';
+import type { ScreenPart } from '../desk/screenTab';
+import { useDeskUnlockHere } from '../desk/useDeskHere';
 import { useDeskNameSync } from '../desk/useDeskNameSync';
 import { AppLink } from '../files/AppLink';
 import { HostStatusSection } from '../host';
@@ -68,7 +67,7 @@ import {
   useApplianceStatus,
   WhatsNewRow,
 } from './ManagedTabs';
-import { DetailCard, DetailRow, useGoToPage } from './PageParts';
+import { DetailCard, DetailRow, PartBody, useGoToPage } from './PageParts';
 import { RemoteHelpSection } from './RemoteHelpSection';
 import { whombatPartPage } from './SettingsList';
 import styles from './SettingsScreen.module.css';
@@ -417,31 +416,6 @@ export function ScreensPage({
   );
 }
 
-/**
- * Whether this Whombat has Screens, and of which kind: where the box has a screen (or one paired), or the runtime
- * answers `desk.screens` (screens of widgets: a tablet can be one). While the screen is still being asked, an address
- * that opens it keeps it.
- */
-export function useScreenPart(
-  burrow: string,
-  asked: boolean,
-  /** False: ask nothing (a member, whose session has no screens). */
-  enabled = true,
-): { shown: boolean; screens: boolean } {
-  const { desk: service } = useAppServices();
-  const here = useDeskHere(burrow);
-  const desk = useDesk(here.api, enabled);
-  const screens = useDeskScreens(here.api, enabled);
-  // No desk to ask is an answer; a desk not asked yet (the bootstrap still on its way) isn't.
-  const known =
-    service === null ||
-    ((desk.isError || desk.data !== undefined) && (screens.isError || screens.data !== undefined));
-  return {
-    shown: screenTabShown(desk.data) || screens.data !== undefined || (asked && !known),
-    screens: screens.data !== undefined,
-  };
-}
-
 /* Voice and devices ------------------------------------------------------------------------------------------- */
 
 export function HardwarePage({ burrow }: { burrow: string }) {
@@ -600,38 +574,4 @@ function VersionRow({
 /** Where a managed Whombat's own state couldn't be read, its line and Try again. */
 function ApplianceSections({ appliance }: { appliance: Appliance }) {
   return appliance.error ? <ApplianceLoadError reload={appliance.reload} /> : null;
-}
-
-/**
- * A page's sections, spaced like the panel. With `empty`, a page whose sections all have nothing to show says so —
- * after a moment, so sections still loading don't flash it.
- */
-export function PartBody({ children, empty }: { children: ReactNode; empty?: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [nothing, setNothing] = useState(false);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el || !empty) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const check = () => {
-      clearTimeout(timer);
-      if (el.childElementCount > 0) setNothing(false);
-      else timer = setTimeout(() => setNothing(el.childElementCount === 0), 1_000);
-    };
-    check();
-    const observer = new MutationObserver(check);
-    observer.observe(el, { childList: true });
-    return () => {
-      observer.disconnect();
-      clearTimeout(timer);
-    };
-  }, [empty]);
-  return (
-    <>
-      <div ref={ref} className={tw.partBody}>
-        {children}
-      </div>
-      {empty && nothing ? <p className={tw.nothing}>{empty}</p> : null}
-    </>
-  );
 }

@@ -20,7 +20,7 @@ import type { ManagedContext } from '../app/services';
 import styles from '../app/shell/ShellLayout.module.css';
 import { cx } from '../components/cx';
 import { StatusDot } from '../components/StatusDot';
-import { PASSKEY_COPY, PERSONAL_PASSKEY_TEXT } from '../i18n/clientWords';
+import { PASSKEY_COPY, PERSONAL_PASSKEY_TEXT } from '../i18n/clientWords/managed';
 import { useBackupPasskeyTap, useDeliverBackupKey } from './backupPasskey';
 import { PASSKEY_NUDGE, PASSKEYS } from './passkeyEnv';
 import { personalPasskeyHere, usePersonalPasskeySetup } from './personalPasskey';

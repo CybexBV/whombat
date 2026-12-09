@@ -10,6 +10,8 @@
  * once asked for (`?ask=1`), with a notice's question ready to send. Live through `hosts:<burrowId>` (AP-1304,
  * AP-1308).
  */
+
+import { useQueryClient } from '@tanstack/react-query';
 import { holdView, limitNow, lineLimit, partsOf, placeWords, readingsMoment } from '@whombat/client';
 import {
   arrayGroups,
@@ -57,7 +59,13 @@ import {
   useHostsLive,
   useServerDashboard,
 } from '@whombat/client/hosts/react';
-import { useHomeOverview, useRenameThing, useTheAgent } from '@whombat/client/react';
+import {
+  useHomeOverview,
+  useRenameThing,
+  useSessionProtocol,
+  useTheAgent,
+  useWhombat,
+} from '@whombat/client/react';
 import { HOST_SERVER_NAME_MAX, thingId } from '@whombat/core';
 import type { HostServerDetail } from '@whombat/core/domain';
 import { Server } from 'lucide-react';
@@ -86,7 +94,7 @@ import { LibvirtPanel } from './libvirt/LibvirtPanel';
 import { MacPanel } from './macos/MacPanel';
 import { type ServerPowerAction, ServerPowerDialog } from './manage/ServerPowerDialog';
 import { AppLink, Skeleton } from './parts';
-import { useThingLinkProps } from './prefetch';
+import { readServerPage, SERVER_PAGE_RANGE, useThingLinkProps } from './prefetch';
 import { useLimitSheet } from './quiet/ChangeLimit';
 import { HoldLine, KeepQuietDialog, useKeepsQuiet, useThingKeepQuiet } from './quiet/KeepQuiet';
 import { useServerQuiet } from './quiet/useQuiet';
@@ -166,8 +174,16 @@ export function ServerPage({ burrow, serverId }: ServerPageProps) {
   useHostsLive(bootstrap?.burrow.id);
   useHostMetricsLive(bootstrap?.burrow.id);
   const [search, set] = useThingSearch();
-  const detail = useHostServer({ params: { burrow, serverId }, query: { range: '24h' } });
+  const detail = useHostServer({ params: { burrow, serverId }, query: { range: SERVER_PAGE_RANGE } });
   const d = detail.data;
+  // The Summary's own reads go out with the server's, not a round trip after it answered.
+  const qc = useQueryClient();
+  const { queries } = useWhombat();
+  const protocol = useSessionProtocol();
+  const summaryAsked = (!search.tab || search.tab === 'summary') && !search.guest && !search.console;
+  useEffect(() => {
+    readServerPage(qc, queries, burrow, serverId, { protocol, summary: summaryAsked });
+  }, [qc, queries, burrow, serverId, protocol, summaryAsked]);
   // An Unraid server has its own tabs (IU-03), so have QEMU/KVM (IU-13), Incus (IU-03) and a Mac (macos-servers.md).
   const kind: ServerKind = !d
     ? 'plain'

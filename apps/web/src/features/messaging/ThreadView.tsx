@@ -11,6 +11,7 @@ import {
   wordsUnderCard,
 } from '@whombat/client';
 import {
+  canAskForMore,
   formatClock,
   formatReplies,
   isDeletedMessage,
@@ -20,7 +21,17 @@ import {
   threadContext,
 } from '@whombat/core';
 import { ArrowDown, ArrowLeft, ChevronDown } from 'lucide-react';
-import { Fragment, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Fragment,
+  type MouseEvent,
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { IconButton } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -48,6 +59,7 @@ import {
 } from './MessageParts';
 import { MessageText } from './MessageRow';
 import rowStyles from './MessageRow.module.css';
+import { MoreDetail } from './MoreDetail';
 import type { SkillCommand } from './model';
 import { foldMessages, groupByDay } from './model';
 import { PrincipalAvatar } from './PrincipalAvatar';
@@ -55,9 +67,100 @@ import { ReplyText } from './ReplyFold';
 import { CARD_BUTTON } from './replyFocus';
 import styles from './ThreadView.module.css';
 import { useFileDrop } from './useFileDrop';
+import { useStableCallback } from './useStableCallback';
 import { SCROLL_WORDS, useThreadScroll } from './useThreadScroll';
 
 const NO_PRINCIPALS: readonly Principal[] = [];
+const NO_STRINGS: readonly string[] = [];
+const NO_TYPING: readonly (string | TypingLine)[] = [];
+const NOOP = () => {};
+const CONTENT_STYLE = {
+  display: 'flex',
+  flexDirection: 'column',
+  flex: 'none',
+  gap: 'inherit',
+  minWidth: 0,
+} as const;
+
+function sameStrings(a: readonly string[], b: readonly string[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+function sameMessages(a: readonly Message[] | undefined, b: readonly Message[] | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/**
+ * Shallow comparator for `ThreadMessageRow` memoization. Covers every `Message` field rendered inside a thread row
+ * (`text`, timestamps, `card`/`earlierCard`/`movedCard`, `more`, `jobResult`, `detail`, `asks`, `vaultSaved`,
+ * `reactions`, `attachments`, `suggestions`, `ranOn`, `conversationId`); update this if a row renders new fields.
+ */
+function sameMessageShallow(a: Message, b: Message): boolean {
+  if (a === b) return true;
+  if (
+    a.id !== b.id ||
+    a.conversationId !== b.conversationId ||
+    a.text !== b.text ||
+    a.editedAt !== b.editedAt ||
+    a.deletedAt !== b.deletedAt ||
+    a.pinnedAt !== b.pinnedAt ||
+    a.pinnedById !== b.pinnedById ||
+    a.createdAt !== b.createdAt ||
+    a.authorId !== b.authorId ||
+    a.replyCount !== b.replyCount ||
+    a.card !== b.card ||
+    a.earlierCard !== b.earlierCard ||
+    a.movedCard !== b.movedCard ||
+    a.more !== b.more ||
+    a.jobResult !== b.jobResult ||
+    a.detail !== b.detail ||
+    a.asks !== b.asks
+  )
+    return false;
+  if (a.vaultSaved !== b.vaultSaved && ((a.vaultSaved?.length ?? 0) > 0 || (b.vaultSaved?.length ?? 0) > 0))
+    return false;
+  if (a.reactions !== b.reactions && (a.reactions.length > 0 || b.reactions.length > 0)) return false;
+  if (a.attachments !== b.attachments && (a.attachments.length > 0 || b.attachments.length > 0)) return false;
+  if (a.suggestions !== b.suggestions && (a.suggestions.length > 0 || b.suggestions.length > 0)) return false;
+  if (a.ranOn !== b.ranOn) {
+    if (!a.ranOn || !b.ranOn) return false;
+    if (
+      a.ranOn.provider !== b.ranOn.provider ||
+      a.ranOn.model !== b.ranOn.model ||
+      a.ranOn.modelLabel !== b.ranOn.modelLabel ||
+      a.ranOn.modelSkipped !== b.ranOn.modelSkipped ||
+      a.ranOn.effort !== b.ranOn.effort ||
+      a.ranOn.fast !== b.ranOn.fast ||
+      a.ranOn.fastSkipped !== b.ranOn.fastSkipped
+    )
+      return false;
+  }
+  return true;
+}
+
+interface MovedLink {
+  label: string;
+  targetId: string;
+}
+
+function sameMovedLink(a: MovedLink | null, b: MovedLink | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.targetId === b.targetId && a.label === b.label;
+}
+
+export interface ThreadTypingCallbacks {
+  /** Updates the active live typing count for scroll anchoring without re-rendering the thread list. */
+  onCountChange: (count: number) => void;
+  /** Updates active thinkers whose typing lines do not draw their own face. */
+  onNonFaceThinkersChange: (principalIds: readonly string[]) => void;
+}
 
 /** The thread pane's expand button (lucide Maximize2) and, in focus mode, its collapse button (Minimize2). */
 export const threadExpandLabel = () => liveT('messages.threadExpand');
@@ -72,16 +175,7 @@ export const threadCollapseLabel = () => liveT('messages.threadCollapse');
  * Under the words a council's or checklist's card left when it moved to the thread's end (card-moves.md CM-07): a quiet
  * link to where the card is now, so “Tick what you want” doesn't point at nothing.
  */
-function MovedCardLink({
-  message,
-  messages,
-  onGo,
-}: {
-  message: Message;
-  messages: readonly Message[];
-  onGo: (id: string) => void;
-}) {
-  const link = movedCardLink(message, messages);
+function MovedCardLink({ link, onGo }: { link: MovedLink | null; onGo: (id: string) => void }) {
   if (!link) return null;
   return (
     <button type="button" className={styles.movedLink} onClick={() => onGo(link.targetId)} data-moved-card="">
@@ -92,24 +186,23 @@ function MovedCardLink({
 }
 
 /**
- * Where the person talked about a council's or Tasks card that has since moved on (card-moves.md): the card as it
- * was here, folded into one line (“Tasks · earlier version · 5 tasks”) that opens it read-only and inert, and the link to
- * the newest. Only the newest card has buttons.
+ * Where the person talked about a council's or Tasks card that has since moved on: the card as it was here, folded
+ * into one line that opens it read-only and inert, and the link to the newest. Only the newest card has buttons.
  */
 function EarlierCard({
   message,
-  messages,
+  line,
+  link,
   onGo,
   renderCard,
 }: {
   message: Message;
-  messages: readonly Message[];
+  line: string | null;
+  link: MovedLink | null;
   onGo: (id: string) => void;
   renderCard?: (message: Message, inside?: readonly Message[]) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const line = earlierCardLine(message, messages);
-  const link = movedCardLink(message, messages);
   if (!line || !message.earlierCard) return null;
   return (
     <div className={styles.earlier} data-earlier-card="">
@@ -154,6 +247,241 @@ function EarlierCard({
   );
 }
 
+interface ThreadMessageRowProps {
+  message: Message;
+  isRoot: boolean;
+  skip: boolean;
+  burrow: string | undefined;
+  author: Principal | undefined;
+  pinnedBy: Principal | undefined;
+  lookup: (id: string) => Principal | undefined;
+  timeZone: string;
+  localeTag: string | undefined;
+  viewerId: string | undefined;
+  plainOwn: boolean;
+  rootCard: boolean;
+  thinking: boolean;
+  ranOnChanged: boolean;
+  menuOpen: boolean;
+  pickerOpen: boolean;
+  inside: readonly Message[] | undefined;
+  editor: ReactNode;
+  after: ReactNode;
+  showMore: boolean;
+  movedLink: MovedLink | null;
+  earlierLine: string | null;
+  onMenu: ((event: MouseEvent<HTMLElement>, message: Message) => void) | undefined;
+  onReact: ((message: Message, value: string) => void) | undefined;
+  onGo: (id: string) => void;
+  onFollow: (href: string, event: MouseEvent<HTMLAnchorElement>) => void;
+  renderCard: ((message: Message, inside?: readonly Message[]) => ReactNode) | undefined;
+}
+
+const ThreadMessageRow = memo(
+  function ThreadMessageRow({
+    message: m,
+    isRoot,
+    skip,
+    burrow,
+    author,
+    pinnedBy,
+    lookup,
+    timeZone,
+    viewerId,
+    plainOwn,
+    rootCard,
+    thinking,
+    ranOnChanged,
+    menuOpen,
+    pickerOpen,
+    inside,
+    editor,
+    after,
+    showMore,
+    movedLink,
+    earlierLine,
+    onMenu,
+    onReact,
+    onGo,
+    onFollow,
+    renderCard,
+  }: ThreadMessageRowProps) {
+    // A job's result is T3 Code's report: its face and name, its parts laid out.
+    const result = !!burrow && isJobResult(m);
+    const name = result ? JOB_RESULT_WORDS.author : (author?.name ?? liveT('chat.message.someone'));
+    // The viewer's own message: their face and the time, no name.
+    const self = plainOwn && !!viewerId && m.authorId === viewerId;
+    const clock = formatClock(m.createdAt, timeZone);
+    const pending = m.id.startsWith('msg_local-');
+    // A deleted root kept for its replies: no author, no actions.
+    const deleted = isDeletedMessage(m);
+    const live = !pending && !deleted;
+    const menu = onMenu && live ? onMenu : undefined;
+    const toolbar = !editor && !!menu;
+    const index = isRoot ? 0 : 1;
+    const cardShown = showsCard(m, index, rootCard);
+
+    const renderReceipt = (r: Receipt) => {
+      const content = (
+        <>
+          <span className={styles.receiptNumber}>{r.n}</span>
+          <span className={styles.receiptText}>
+            <span className={styles.receiptSource}>{r.source}</span>
+            <span className={styles.receiptDetail}>{r.detail}</span>
+          </span>
+        </>
+      );
+      if (!r.link) {
+        return (
+          <div key={r.n} className={styles.receipt}>
+            {content}
+          </div>
+        );
+      }
+      const href = appPath(r.link);
+      const external = r.link.type === 'external';
+      return (
+        <a
+          key={r.n}
+          href={href}
+          className={styles.receipt}
+          onClick={(event) => onFollow(href, event)}
+          {...(external ? { target: '_blank', rel: 'noreferrer' } : {})}
+        >
+          {content}
+        </a>
+      );
+    };
+
+    return (
+      // Off-screen replies skip layout and paint, in the room's slot.
+      <div className={cx(listStyles.slot, skip && listStyles.skip)} data-row-slot="">
+        <article
+          className={cx(styles.row, toolbar && rowStyles.withMenu)}
+          aria-label={
+            deleted ? `Deleted message, ${clock}` : self ? `Your message, ${clock}` : `${name}, ${clock}`
+          }
+          data-message-row=""
+          data-message-id={m.id}
+          data-self={(self && !deleted) || undefined}
+          onContextMenu={
+            menu && !editor
+              ? (event) => {
+                  if ((event.target as HTMLElement).closest('a, input, textarea')) return;
+                  menu(event, m);
+                }
+              : undefined
+          }
+        >
+          {toolbar && (
+            <MessageToolbar
+              name={name}
+              self={self}
+              onMenu={menu ? (event) => menu(event, m) : undefined}
+              menuOpen={menuOpen}
+              pickerOpen={pickerOpen}
+            />
+          )}
+          <div className={styles.avatar}>
+            {deleted ? (
+              <DeletedAvatar size={32} />
+            ) : result ? (
+              <span role="img" aria-label={JOB_RESULT_WORDS.author} className={styles.markFace}>
+                <T3Mark size={32} />
+              </span>
+            ) : (
+              <PrincipalAvatar principal={author} size={32} state={thinking ? 'thinking' : null} />
+            )}
+          </div>
+          <div className={styles.content}>
+            {deleted ? (
+              <DeletedText />
+            ) : (
+              <>
+                <div className={styles.meta} data-message-meta="">
+                  {!self && <span className={styles.name}>{name}</span>}
+                  <time className={styles.time} dateTime={m.createdAt} title={ranOnTitle(m)}>
+                    {clock}
+                  </time>
+                  <RanOnMark message={m} changed={ranOnChanged} />
+                  {m.editedAt && <EditedLabel at={m.editedAt} timeZone={timeZone} />}
+                  {m.pinnedAt && <PinnedMarker by={pinnedBy} />}
+                </div>
+                {editor ??
+                  (result ? (
+                    <JobResultBody burrow={burrow ?? ''} message={m} timeZone={timeZone} />
+                  ) : (
+                    m.text &&
+                    !(cardShown && textFoldsIntoCard(m.text, m.card)) && (
+                      // A long reply shows its lead and “Show more”.
+                      <ReplyText
+                        message={m}
+                        text={m.text}
+                        author={author}
+                        self={!!viewerId && m.authorId === viewerId}
+                        className={styles.body}
+                      />
+                    )
+                  ))}
+                {!editor && <VaultSavedLines message={m} />}
+                {!editor &&
+                  (m.earlierCard ? (
+                    <EarlierCard
+                      message={m}
+                      line={earlierLine}
+                      link={movedLink}
+                      onGo={onGo}
+                      renderCard={renderCard}
+                    />
+                  ) : (
+                    <MovedCardLink link={movedLink} onGo={onGo} />
+                  ))}
+                {m.card?.kind === 'answer' ? (
+                  <div className={styles.receipts}>{m.card.receipts.map(renderReceipt)}</div>
+                ) : cardShown ? (
+                  <div className={styles.cardSlot} data-thread-card="">
+                    {renderCard?.(m, inside)}
+                  </div>
+                ) : null}
+                {/* A council's thoughts and conclusion read as the message's own words, under its card. */}
+                {!editor && cardShown && wordsUnderCard(m.card) && (
+                  <MessageText text={wordsUnderCard(m.card) as string} className={styles.body} />
+                )}
+                <MessageAttachments
+                  attachments={cardShown ? attachmentsBesideCard(m.attachments, m.card) : m.attachments}
+                  conversationId={m.conversationId}
+                />
+                <ReactionPills
+                  reactions={m.reactions}
+                  lookup={lookup}
+                  onToggle={onReact ? (r) => onReact(m, r.value) : undefined}
+                />
+                <RanOnNotes message={m} />
+              </>
+            )}
+            {showMore && burrow && <MoreDetail burrow={burrow} messageId={m.id} />}
+            {after}
+          </div>
+        </article>
+      </div>
+    );
+  },
+  (a, b) => {
+    for (const key of Object.keys(a) as (keyof ThreadMessageRowProps)[]) {
+      if (key === 'message') {
+        if (!sameMessageShallow(a.message, b.message)) return false;
+      } else if (key === 'inside') {
+        if (!sameMessages(a.inside, b.inside)) return false;
+      } else if (key === 'movedLink') {
+        if (!sameMovedLink(a.movedLink, b.movedLink)) return false;
+      } else if (a[key] !== b[key]) {
+        return false;
+      }
+    }
+    return true;
+  },
+);
+
 function showsCard(m: Pick<Message, 'card'>, index: number, rootCard = false): boolean {
   if (!m.card) return false;
   return index > 0 || rootCard || m.card.kind === 'report';
@@ -193,16 +521,27 @@ export interface ThreadViewProps {
   renderCard?: (message: Message, inside?: readonly Message[]) => ReactNode;
   /** Under a message (quick replies). */
   renderAfter?: (message: Message) => ReactNode;
-  /** "Banjo is thinking" lines (or what it does, AP-734). */
+  /** Whether “More detail” may show on eligible agent messages inside memoized rows. */
+  mayAskMore?: boolean;
+  /** The signed-in viewer, used with `mayAskMore` so row memoization does not rebuild elements on every render. */
+  viewer?: Principal;
+  /** "Banjo is thinking" lines (or what it does). */
   typing?: readonly (string | TypingLine)[];
-  /** Before the typing lines: what the agent handed to T3 Code from here (t3code-handoff.md AP-6613). */
+  /**
+   * Isolated typing footer rendered at the end of the scrollable list so live typing ticks never re-render the thread
+   * view or its message rows.
+   */
+  renderTyping?: (callbacks: ThreadTypingCallbacks) => ReactNode;
+  /** Before the typing lines: what the agent handed to T3 Code from here. */
   handoffs?: ReactNode;
   /** How many lines `handoffs` shows: the thread stays at its end as they come and go. */
   handoffCount?: number;
-  /** Reply box: the composer's reply variant (WX-04). `onSend` gets the trimmed text (empty with files only). */
-  draft: string;
-  onDraftChange: (value: string) => void;
-  onSend: (text: string) => void;
+  /** Isolated reply composer rendered inside the reply dock instead of the built-in `<Composer>`. */
+  composer?: ReactNode;
+  /** Reply box: the composer's reply variant. `onSend` gets the trimmed text (empty with files only). */
+  draft?: string;
+  onDraftChange?: (value: string) => void;
+  onSend?: (text: string) => void;
   /** `+ file`, paste and drop in the thread (WX-04); null: uploads unavailable. */
   onPickFiles?: ((files: File[]) => void) | null;
   attachments?: readonly ComposerAttachment[];
@@ -324,10 +663,14 @@ export function ThreadView({
   onClose,
   renderCard,
   renderAfter,
-  typing = [],
+  mayAskMore = false,
+  viewer,
+  typing = NO_TYPING,
+  renderTyping,
   handoffs = null,
   handoffCount = 0,
-  draft,
+  composer,
+  draft = '',
   onDraftChange,
   onSend,
   onPickFiles = null,
@@ -377,6 +720,7 @@ export function ThreadView({
   const focus = layout === 'focus';
   const replies = Math.max(messages[0]?.replyCount ?? 0, messages.length - 1);
   const listRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const count = messages.length;
   // Replies fold into the runs among the replies only.
   const folded = useMemo(() => {
@@ -409,40 +753,70 @@ export function ThreadView({
     );
     return new Map(days.length > 1 ? days.map((day) => [day.messages[0]?.id, day.label] as const) : []);
   }, [messages, folded, now, timeZone]);
+  const [nonFaceThinkers, setNonFaceThinkers] = useState<readonly string[]>(NO_STRINGS);
+  const onNonFaceThinkersChange = useCallback((ids: readonly string[]) => {
+    setNonFaceThinkers((prev) => (sameStrings(prev, ids) ? prev : ids));
+  }, []);
   // While an agent thinks here, the picture beside its newest message thinks too, unless its thinking line shows the
   // agent's own picture.
   const thinkingFace = useMemo(() => {
-    const thinkers = new Set(
-      typing
-        .map(typingLine)
-        .filter((line) => !line.withFace)
-        .map((line) => line.principalId)
-        .filter(Boolean),
-    );
+    const thinkers = renderTyping
+      ? new Set(nonFaceThinkers)
+      : new Set(
+          typing
+            .map(typingLine)
+            .filter((line) => !line.withFace)
+            .map((line) => line.principalId)
+            .filter((id): id is string => !!id),
+        );
     if (!thinkers.size) return null;
     for (let i = messages.length - 1; i >= 0; i--) {
       const m = messages[i];
       if (m && thinkers.has(m.authorId) && !folded.hidden.has(m.id) && !isDeletedMessage(m)) return m.id;
     }
     return null;
-  }, [typing, messages, folded]);
-  // Before a reply that ran on something else than the previous one, a quiet divider (chat-runtime.md CR-07, AP-2696).
+  }, [renderTyping, nonFaceThinkers, typing, messages, folded]);
+  // Before a reply that ran on something else than the previous one, a quiet divider.
   const switches = useMemo(() => ranOnSwitches(messages.slice(1), tag), [messages, tag]);
-  // A long thread lets off-screen replies skip their layout and paint (WX-02).
+  // Precompute moved-card links and earlier-card titles once per message change so rows never depend on `messages`.
+  const movedLinks = useMemo(() => {
+    const map = new Map<string, MovedLink>();
+    for (const m of messages) {
+      if (!m.movedCard) continue;
+      const link = movedCardLink(m, messages);
+      if (link) map.set(m.id, link);
+    }
+    return map;
+  }, [messages]);
+  const earlierLines = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const m of messages) {
+      if (!m.earlierCard) continue;
+      const line = earlierCardLine(m, messages);
+      if (line) map.set(m.id, line);
+    }
+    return map;
+  }, [messages]);
+  // A long thread lets off-screen replies skip their layout and paint.
   const skipRows = messages.length >= SKIP_ROWS_FROM;
-  // Files dropped on the pane attach to the reply (WX-04).
+  // Files dropped on the pane attach to the reply.
   const drop = useFileDrop(onPickFiles);
 
-  // A thread opens at its latest reply (AP-676; the mock opened at the root), or at the reply a link points at (WX-06),
-  // and stays at the end while its replies settle; further up, “Scroll to the end” (thread-scroll.md).
+  // A thread opens at its latest reply, or at the reply a link points at, and stays at the end while its replies
+  // settle; further up, “Scroll to the end”.
   const scroll = useThreadScroll(listRef, {
     rootId: messages[0]?.id ?? null,
     count,
     newest: messages.at(-1)?.id ?? null,
-    typing: typing.length + handoffCount,
+    typing: (renderTyping ? 0 : typing.length) + handoffCount,
     target,
     newestMine: !!viewerId && messages.at(-1)?.authorId === viewerId,
+    contentRef,
   });
+  const typingCallbacks = useMemo<ThreadTypingCallbacks>(
+    () => ({ onCountChange: scroll.notifyTyping, onNonFaceThinkersChange }),
+    [scroll.notifyTyping, onNonFaceThinkersChange],
+  );
 
   // A room thread's head says its question once the first message has scrolled out of view.
   const [titleShown, setTitleShown] = useState(false);
@@ -499,44 +873,18 @@ export function ThreadView({
     return () => window.clearTimeout(timer);
   }, [focusCard, count]);
 
-  const follow = (href: string) => (event: MouseEvent<HTMLAnchorElement>) => {
+  const onFollow = useStableCallback((href: string, event: MouseEvent<HTMLAnchorElement>) => {
     if (!onNavigate || href.startsWith('http') || event.metaKey || event.ctrlKey || event.button !== 0)
       return;
     event.preventDefault();
     onNavigate(href);
-  };
-
-  const receipt = (r: Receipt) => {
-    const content = (
-      <>
-        <span className={styles.receiptNumber}>{r.n}</span>
-        <span className={styles.receiptText}>
-          <span className={styles.receiptSource}>{r.source}</span>
-          <span className={styles.receiptDetail}>{r.detail}</span>
-        </span>
-      </>
-    );
-    if (!r.link) {
-      return (
-        <div key={r.n} className={styles.receipt}>
-          {content}
-        </div>
-      );
-    }
-    const href = appPath(r.link);
-    const external = r.link.type === 'external';
-    return (
-      <a
-        key={r.n}
-        href={href}
-        className={styles.receipt}
-        onClick={follow(href)}
-        {...(external ? { target: '_blank', rel: 'noreferrer' } : {})}
-      >
-        {content}
-      </a>
-    );
-  };
+  });
+  const stableMenu = useStableCallback((event: MouseEvent<HTMLElement>, message: Message) =>
+    onMenu?.(event, message),
+  );
+  const stableReact = useStableCallback((message: Message, value: string) => onReact?.(message, value));
+  const rowMenu = onMenu ? stableMenu : undefined;
+  const rowReact = onReact ? stableReact : undefined;
 
   return (
     <div
@@ -620,189 +968,80 @@ export function ThreadView({
       {stateLine}
       <div className={styles.listArea}>
         <div ref={listRef} className={styles.list} onScroll={scroll.onScroll} data-thread-scroll="">
-          {status ??
-            messages.map((m, i) => {
-              // What a run did shows inside the run (AP-732), not as a reply of its own.
-              if (folded.hidden.has(m.id)) return null;
-              const author = lookup(m.authorId);
-              // A job's result is T3 Code's report: its face and name, its parts laid out (`JobResultBody`).
-              const result = !!burrow && isJobResult(m);
-              const name = result ? JOB_RESULT_WORDS.author : (author?.name ?? liveT('chat.message.someone'));
-              // The viewer's own message: their face and the time, no name (docs/decisions/chat-threads-cards.md).
-              const self = plainOwn && !!viewerId && m.authorId === viewerId;
-              const clock = formatClock(m.createdAt, timeZone);
-              const pending = m.id.startsWith('msg_local-');
-              // A deleted root kept for its replies (CT-173): no author, no actions.
-              const deleted = isDeletedMessage(m);
-              const live = !pending && !deleted;
-              const editor = renderEditor?.(m) ?? null;
-              const menu = onMenu && live ? onMenu : undefined;
-              const toolbar = !editor && !!menu;
-              const row = (
-                // Off-screen replies skip layout and paint (WX-02), in the room's slot.
-                <div
-                  key={m.clientId ? `c-${m.clientId}` : m.id}
-                  className={cx(listStyles.slot, skipRows && listStyles.skip)}
-                  data-row-slot=""
-                >
-                  <article
-                    className={cx(styles.row, toolbar && rowStyles.withMenu)}
-                    aria-label={
-                      deleted
-                        ? `Deleted message, ${clock}`
-                        : self
-                          ? `Your message, ${clock}`
-                          : `${name}, ${clock}`
-                    }
-                    data-message-row=""
-                    data-message-id={m.id}
-                    data-self={(self && !deleted) || undefined}
-                    onContextMenu={
-                      menu && !editor
-                        ? (event) => {
-                            if ((event.target as HTMLElement).closest('a, input, textarea')) return;
-                            menu(event, m);
-                          }
-                        : undefined
-                    }
+          <div ref={contentRef} data-thread-content="" style={CONTENT_STYLE}>
+            {status ??
+              messages.map((m, i) => {
+                // What a run did shows inside the run, not as a reply of its own.
+                if (folded.hidden.has(m.id)) return null;
+                const author = lookup(m.authorId);
+                const key = m.clientId ? `c-${m.clientId}` : m.id;
+                const line =
+                  i === 0 && repliesLine && replies > 0 ? (
+                    <div key="replies-line" className={styles.repliesLine} data-replies-line="">
+                      {formatReplies(replies, currentLocale())}
+                    </div>
+                  ) : null;
+                const change = switches.get(m.id);
+                const needsCard = showsCard(m, i, rootCard) || !!m.earlierCard;
+                // Always the same fragment around the row: a divider or line coming or going beside it would otherwise
+                // build the row again, and its card, pictures and previews start over at their first size.
+                return (
+                  <Fragment key={key}>
+                    {dayStarts.has(m.id) && <DayDivider label={dayStarts.get(m.id) as string} />}
+                    {m.id === newAt && <NewLine />}
+                    {change && <RanOnDivider change={change} />}
+                    <ThreadMessageRow
+                      message={m}
+                      isRoot={i === 0}
+                      skip={skipRows}
+                      burrow={burrow}
+                      author={author}
+                      pinnedBy={m.pinnedById ? lookup(m.pinnedById) : undefined}
+                      lookup={lookup}
+                      timeZone={timeZone}
+                      localeTag={tag}
+                      viewerId={viewerId}
+                      plainOwn={plainOwn}
+                      rootCard={rootCard}
+                      thinking={m.id === thinkingFace}
+                      ranOnChanged={switches.has(m.id)}
+                      menuOpen={menuOpenId === m.id}
+                      pickerOpen={pickerOpenId === m.id}
+                      inside={folded.inside.get(m.id)}
+                      editor={renderEditor?.(m) ?? null}
+                      after={renderAfter?.(m) ?? null}
+                      showMore={mayAskMore && !!burrow && canAskForMore(m, author, viewer)}
+                      movedLink={movedLinks.get(m.id) ?? null}
+                      earlierLine={earlierLines.get(m.id) ?? null}
+                      onMenu={rowMenu}
+                      onReact={rowReact}
+                      onGo={scroll.toMessage}
+                      onFollow={onFollow}
+                      renderCard={needsCard ? renderCard : undefined}
+                    />
+                    {i === 0 && line}
+                    {i === 0 && earlier}
+                  </Fragment>
+                );
+              })}
+            {handoffs && <div className={styles.handoffs}>{handoffs}</div>}
+            {renderTyping
+              ? renderTyping(typingCallbacks)
+              : typing.map(typingLine).map((line) => (
+                  <TypingIndicator
+                    key={line.key}
+                    label={line.label}
+                    spoken={line.spoken}
+                    at={line.at}
+                    withFace={line.withFace}
+                    state={line.state}
+                    look="thread"
+                    className={line.withFace ? undefined : styles.typing}
                   >
-                    {toolbar && (
-                      <MessageToolbar
-                        name={name}
-                        self={self}
-                        onMenu={menu ? (event) => menu(event, m) : undefined}
-                        menuOpen={menuOpenId === m.id}
-                        pickerOpen={pickerOpenId === m.id}
-                      />
-                    )}
-                    <div className={styles.avatar}>
-                      {deleted ? (
-                        <DeletedAvatar size={32} />
-                      ) : result ? (
-                        <span role="img" aria-label={JOB_RESULT_WORDS.author} className={styles.markFace}>
-                          <T3Mark size={32} />
-                        </span>
-                      ) : (
-                        <PrincipalAvatar
-                          principal={author}
-                          size={32}
-                          state={m.id === thinkingFace ? 'thinking' : null}
-                        />
-                      )}
-                    </div>
-                    <div className={styles.content}>
-                      {deleted ? (
-                        <DeletedText />
-                      ) : (
-                        <>
-                          <div className={styles.meta} data-message-meta="">
-                            {!self && <span className={styles.name}>{name}</span>}
-                            <time className={styles.time} dateTime={m.createdAt} title={ranOnTitle(m)}>
-                              {clock}
-                            </time>
-                            <RanOnMark message={m} changed={switches.has(m.id)} />
-                            {m.editedAt && <EditedLabel at={m.editedAt} timeZone={timeZone} />}
-                            {m.pinnedAt && (
-                              <PinnedMarker by={m.pinnedById ? lookup(m.pinnedById) : undefined} />
-                            )}
-                          </div>
-                          {editor ??
-                            (result ? (
-                              <JobResultBody burrow={burrow ?? ''} message={m} timeZone={timeZone} />
-                            ) : (
-                              m.text &&
-                              !(showsCard(m, i, rootCard) && textFoldsIntoCard(m.text, m.card)) && (
-                                // A long reply shows its lead and “Show more” (reply-fold.md).
-                                <ReplyText
-                                  message={m}
-                                  text={m.text}
-                                  author={author}
-                                  self={!!viewerId && m.authorId === viewerId}
-                                  className={styles.body}
-                                />
-                              )
-                            ))}
-                          {!editor && <VaultSavedLines message={m} />}
-                          {!editor &&
-                            (m.earlierCard ? (
-                              <EarlierCard
-                                message={m}
-                                messages={messages}
-                                onGo={scroll.toMessage}
-                                renderCard={renderCard}
-                              />
-                            ) : (
-                              <MovedCardLink message={m} messages={messages} onGo={scroll.toMessage} />
-                            ))}
-                          {m.card?.kind === 'answer' ? (
-                            <div className={styles.receipts}>{m.card.receipts.map(receipt)}</div>
-                          ) : showsCard(m, i, rootCard) ? (
-                            <div className={styles.cardSlot} data-thread-card="">
-                              {renderCard?.(m, folded.inside.get(m.id))}
-                            </div>
-                          ) : null}
-                          {/* A council's thoughts and conclusion read as the message's own words, under its card. */}
-                          {!editor && showsCard(m, i, rootCard) && wordsUnderCard(m.card) && (
-                            <MessageText text={wordsUnderCard(m.card) as string} className={styles.body} />
-                          )}
-                          <MessageAttachments
-                            attachments={
-                              showsCard(m, i, rootCard)
-                                ? attachmentsBesideCard(m.attachments, m.card)
-                                : m.attachments
-                            }
-                            conversationId={m.conversationId}
-                          />
-                          <ReactionPills
-                            reactions={m.reactions}
-                            lookup={lookup}
-                            onToggle={onReact ? (r) => onReact(m, r.value) : undefined}
-                          />
-                          <RanOnNotes message={m} />
-                        </>
-                      )}
-                      {renderAfter?.(m)}
-                    </div>
-                  </article>
-                </div>
-              );
-              // “Load earlier replies” right under the root, where the missing replies go (WX-11); a Chat thread says how
-              // many replies there are on a hairline first (AP-2409).
-              const line =
-                i === 0 && repliesLine && replies > 0 ? (
-                  <div key="replies-line" className={styles.repliesLine} data-replies-line="">
-                    {formatReplies(replies, currentLocale())}
-                  </div>
-                ) : null;
-              const change = switches.get(m.id);
-              // Always the same fragment around the row: a divider or line coming or going beside it would otherwise build
-              // the row again, and its card, pictures and previews start over at their first size.
-              return (
-                <Fragment key={row.key}>
-                  {dayStarts.has(m.id) && <DayDivider label={dayStarts.get(m.id) as string} />}
-                  {m.id === newAt && <NewLine />}
-                  {change && <RanOnDivider change={change} />}
-                  {row}
-                  {i === 0 && line}
-                  {i === 0 && earlier}
-                </Fragment>
-              );
-            })}
-          {handoffs && <div className={styles.handoffs}>{handoffs}</div>}
-          {typing.map(typingLine).map((line) => (
-            <TypingIndicator
-              key={line.key}
-              label={line.label}
-              spoken={line.spoken}
-              at={line.at}
-              withFace={line.withFace}
-              state={line.state}
-              look="thread"
-              className={line.withFace ? undefined : styles.typing}
-            >
-              {typingAction?.(line)}
-            </TypingIndicator>
-          ))}
+                    {typingAction?.(line)}
+                  </TypingIndicator>
+                ))}
+          </div>
         </div>
         {scroll.away && !status && (
           <button type="button" className={styles.toEnd} onClick={scroll.toEnd} data-thread-to-end="">
@@ -813,28 +1052,30 @@ export function ThreadView({
       </div>
       <div className={styles.replyDock}>
         {aboveReply?.(scroll.toMessage)}
-        <Composer
-          variant="reply"
-          placeholder={replyPlaceholder}
-          value={draft}
-          onValueChange={onDraftChange}
-          onSubmit={onSend}
-          mentionables={mentionables}
-          mentionList={mentionList}
-          viewerId={viewerId}
-          onPickFiles={onPickFiles}
-          attachments={attachments}
-          onRemoveAttachment={onRemoveAttachment}
-          onRetryAttachment={onRetryAttachment}
-          notice={notice}
-          focusKey={replyFocusKey}
-          burrow={burrow}
-          voiceKey={`thread:${messages[0]?.id ?? ''}`}
-          skills={skills}
-          prompts={prompts}
-          onEditLast={onEditLast}
-          runtimeTool={runtimeTool}
-        />
+        {composer ?? (
+          <Composer
+            variant="reply"
+            placeholder={replyPlaceholder}
+            value={draft}
+            onValueChange={onDraftChange ?? NOOP}
+            onSubmit={onSend ?? NOOP}
+            mentionables={mentionables}
+            mentionList={mentionList}
+            viewerId={viewerId}
+            onPickFiles={onPickFiles}
+            attachments={attachments}
+            onRemoveAttachment={onRemoveAttachment}
+            onRetryAttachment={onRetryAttachment}
+            notice={notice}
+            focusKey={replyFocusKey}
+            burrow={burrow}
+            voiceKey={`thread:${messages[0]?.id ?? ''}`}
+            skills={skills}
+            prompts={prompts}
+            onEditLast={onEditLast}
+            runtimeTool={runtimeTool}
+          />
+        )}
         {replyHint && <p className={styles.replyHint}>{replyHint}</p>}
       </div>
     </div>
