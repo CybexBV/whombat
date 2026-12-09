@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 9 December 2026
 
+- Whombat no longer starts background T3 Code threads to read your council skill; Council settings, Software development settings and new councils default to Claude Opus 5.5 and Gemini 4 Neon and follow the reviewers T3 Code’s council skill starts when a council runs.
 - A new switch at the end of `/code`, Go on with its recommendations, lets a job carry on with what it recommends
   instead of stopping to ask you, and you’re told what it chose.
 
