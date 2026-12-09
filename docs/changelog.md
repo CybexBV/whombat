@@ -3,6 +3,11 @@
 New things and fixes you can notice, newest first. Every Whombat on Beta gets them within the hour; Production gets
 them once they have been tried on Beta.
 
+## 10 December 2026
+
+- Whombat Home on the phone: move your home over from Home Assistant in the same guided steps as on the web, from
+  Home's card or the Home box's Settings.
+
 ## 9 December 2026
 
 - Whombat Home now spots compatible devices on your home network automatically on first setup, shows bundled offline vendor

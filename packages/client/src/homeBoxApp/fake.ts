@@ -521,7 +521,13 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       // From 2.2 the owner chooses the channel.
       if (call === 'settings') {
         const settings = answer.output as HomeCallOutput<'settings'>;
-        return { ...settings, updates: { ...settings.updates, channel } } as HomeCallOutput<N>;
+        // The Home Assistant it reads is the one the move connected, or none yet.
+        const connection = migration.snapshot().connection;
+        return {
+          ...settings,
+          homeAssistant: connection ? { url: connection.url, reachable: true } : null,
+          updates: { ...settings.updates, channel },
+        } as HomeCallOutput<N>;
       }
       return answer.output as HomeCallOutput<N>;
     },

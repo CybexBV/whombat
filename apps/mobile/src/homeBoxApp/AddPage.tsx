@@ -10,12 +10,14 @@
  * passkey there (skippable), and the Home box goes in the phone's own list and opens. Someone already on it adds this
  * phone with the owner's invite link instead: at home through a Whombat that sees it, else straight at the Home box's
  * own address when the invite carries one. A Home box on the Wi-Fi whose key this phone already knows (your passkey's
- * list, its own Home list) also takes the person's passkey, with no internet needed.
+ * list, its own Home list) also takes the person's passkey, with no internet needed. An owner or admin whose Whombat
+ * reaches a Home Assistant that works reads so on the last screen, and Open goes into the move from it.
  */
 import { homeLettersInput, homeLettersReady, homeSince, PAIR_LETTERS_LENGTH } from '@whombat/client/home-box';
 import { HomeBoxV2Error } from '@whombat/client/home-box/v2';
 import {
   fillWords,
+  type HomeRole,
   homeAppErrorText,
   homeBoxAppWords,
   homeBoxHandleOf,
@@ -59,6 +61,7 @@ import {
   type NearbyPasskeyOutcome,
   phoneJoinDeps,
 } from './joinDeps';
+import { useHomeMigrateJoined } from './migrateParts';
 import { OwnLinkOffer } from './OwnLinkPart';
 import { HomePasskeyOffer } from './PasskeyPart';
 import { FieldLabel, Hint, HomeMark, Label, mixColor, NoteBox, PlainButton } from './parts';
@@ -68,8 +71,11 @@ type Stage =
   | { stage: 'form' }
   | { stage: 'joining' }
   | { stage: 'waiting'; until: string; code: string; home: string }
-  /** In: `owner` when the person claimed it (or joined as its owner), who is offered its own Link. */
-  | { stage: 'done'; box: string; text: string; home: string; owner: boolean };
+  /**
+   * In: `owner` when the person claimed it (or joined as its owner), who is offered its own Link; `role` theirs there,
+   * as an owner or admin may move it over from Home Assistant.
+   */
+  | { stage: 'done'; box: string; text: string; home: string; owner: boolean; role: HomeRole };
 
 export function HomeBoxAddPage({
   invite: givenInvite,
@@ -86,8 +92,8 @@ export function HomeBoxAddPage({
   deps?: HomeJoinDeps;
   /** Whether the phone may sign the person up for Link (never on the iPhone); a test sets it. */
   offerLink?: boolean;
-  /** Opens the Home box once the phone is on it. */
-  onOpen: (box: string) => void;
+  /** Opens the Home box once the phone is on it; `migrate`: on into the move from Home Assistant. */
+  onOpen: (box: string, migrate: boolean) => void;
   back?: string;
 }) {
   const theme = useTheme();
@@ -130,6 +136,9 @@ export function HomeBoxAddPage({
   const [inviteText, setInviteText] = useState(givenInvite ?? '');
   const [byInvite, setByInvite] = useState(Boolean(givenInvite));
   const [stage, setStage] = useState<Stage>({ stage: 'form' });
+  // Once in as an owner or admin: whether a Whombat of theirs reaches a Home Assistant to move the home over from.
+  const done = stage.stage === 'done' ? stage : null;
+  const moveLine = useHomeMigrateJoined(done ? { box: done.box, home: done.home, role: done.role } : null);
   // The own Link's offer after a claim: still asked, turned on, or “Not now”.
   const [offer, setOffer] = useState<'ask' | 'on' | 'later'>('ask');
   // “Use your passkey here” once in: still asked, or answered (what it did, null on “Not now”).
@@ -259,7 +268,7 @@ export function HomeBoxAddPage({
         handle: at.box as never,
       });
       boxes.refresh();
-      onOpen(peer);
+      onOpen(peer, false);
     } finally {
       setPasskeyBusy(false);
     }
@@ -280,6 +289,7 @@ export function HomeBoxAddPage({
         text,
         home: outcome.home,
         owner: offersOwnLink(outcome.role),
+        role: outcome.role,
       });
     } else if (outcome.ok === 'waiting') {
       setStage((cur) =>
@@ -361,6 +371,7 @@ export function HomeBoxAddPage({
         text: t('homeBoxApp.inviteDone', { home }),
         home,
         owner: offersOwnLink(outcome.role),
+        role: outcome.role,
       });
     };
     // At home: the invite names the Home box by its key; each one showing letters is tried until its key is the invite's.
@@ -478,11 +489,16 @@ export function HomeBoxAddPage({
             <Text size={15.5} lh={1.45} color={theme.colors.ink2}>
               {w.findIt}
             </Text>
+            {moveLine ? (
+              <Text size={15.5} lh={1.45} color={theme.colors.ink2} testID="home-add-ha">
+                {moveLine}
+              </Text>
+            ) : null}
             <Button
               label={fillWords(w.open, { home: stage.home })}
               size="lg"
               style={{ marginTop: 8 }}
-              onPress={() => onOpen(stage.box)}
+              onPress={() => onOpen(stage.box, moveLine !== null)}
             />
           </>
         )}

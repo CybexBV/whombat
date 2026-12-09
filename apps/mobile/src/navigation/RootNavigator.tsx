@@ -818,6 +818,13 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
             }
           />
           <Stack.Screen
+            name="HomeBoxMigrate"
+            getComponent={() =>
+              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens'))
+                .HomeBoxMigrateScreen
+            }
+          />
+          <Stack.Screen
             name="HomeBoxAdd"
             getComponent={() =>
               (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens')).HomeBoxAddScreen

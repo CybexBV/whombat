@@ -1,0 +1,138 @@
+/**
+ * The frame every screen of the move from Home Assistant has on the phone (MigratePage.tsx, MigrateRun.tsx): what each is
+ * given, the app's bar with Back and Later, what scrolls, the foot with the step's one button, and the kicker and title.
+ */
+import type { HomeViewOptions } from '@whombat/client/home-box';
+import type { HomeMigrateWords } from '@whombat/client/home-box-app';
+import type { ReactNode } from 'react';
+import { ScrollView, View } from 'react-native';
+import { HOME_SIDE } from '../screens/homeBox/parts';
+import { Text } from '../theme/Text';
+import { useTheme } from '../theme/theme';
+import { BackBar, Screen } from '../ui/headers';
+import { useBottomRoom } from '../ui/screenBottom';
+import { Touchable } from '../ui/Touchable';
+import type { HomeBoxHere } from './here';
+import { HaMark } from './migrateParts';
+
+/** What every step and screen of the move is given. */
+export interface MoveCtx {
+  here: HomeBoxHere;
+  home: string;
+  o: HomeViewOptions;
+  w: HomeMigrateWords;
+  /** What the bar says to leave the page (the page it was opened from). */
+  back: string;
+  /** Leaves the page: Later, or Back on the first step. */
+  leave: () => void;
+}
+
+/**
+ * The move's page: the bar (Back, by the previous step's name or the page it came from, and Later at the right on the
+ * steps), what scrolls, and the foot with the step's note and its one button, full width at the bottom.
+ */
+export function MoveFrame({
+  ctx,
+  backLabel,
+  onBack,
+  later = false,
+  foot,
+  children,
+  testID,
+}: {
+  ctx: MoveCtx;
+  backLabel?: string;
+  onBack: () => void;
+  /** Later at the right of the bar: the four steps. */
+  later?: boolean;
+  foot?: ReactNode;
+  children: ReactNode;
+  testID?: string;
+}) {
+  const theme = useTheme();
+  const bottomRoom = useBottomRoom();
+  return (
+    <Screen>
+      <BackBar
+        label={backLabel ?? ctx.back}
+        onPress={onBack}
+        right={
+          later ? (
+            <Touchable
+              onPress={ctx.leave}
+              feedback="fade"
+              ringRadius={10}
+              accessibilityRole="button"
+              accessibilityLabel={ctx.w.later}
+              accessibilityHint={ctx.w.laterNote}
+              testID="home-migrate-later"
+              style={{ minHeight: 44, minWidth: 44, paddingHorizontal: 4, justifyContent: 'center' }}
+            >
+              <Text size={17} color={theme.colors.brand}>
+                {ctx.w.later}
+              </Text>
+            </Touchable>
+          ) : undefined
+        }
+      />
+      <ScrollView
+        style={{ flex: 1 }}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{
+          paddingHorizontal: HOME_SIDE,
+          paddingTop: 6,
+          paddingBottom: foot ? 20 : 28 + bottomRoom,
+          gap: 14,
+        }}
+        testID={testID}
+      >
+        {children}
+      </ScrollView>
+      {foot ? (
+        <View
+          style={{
+            paddingHorizontal: HOME_SIDE,
+            paddingTop: 12,
+            paddingBottom: 12 + bottomRoom,
+            gap: 10,
+            borderTopWidth: 1,
+            borderTopColor: theme.colors.line,
+            backgroundColor: theme.colors.bg,
+          }}
+        >
+          {foot}
+        </View>
+      ) : null}
+    </Screen>
+  );
+}
+
+/** The small Home Assistant line over every screen's title: its mark and “Migrate from Home Assistant”. */
+export function Kicker({ w }: { w: HomeMigrateWords }) {
+  const theme = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+      <HaMark size={14} />
+      <Text size={11.5} weight={500} mono uppercase tracking={0.08} color={theme.colors.mut}>
+        {w.kick}
+      </Text>
+    </View>
+  );
+}
+
+/** A screen's title and the line under it. */
+export function MoveTitle({ title, lead }: { title: string; lead?: string | null }) {
+  const theme = useTheme();
+  return (
+    <View style={{ gap: 6 }}>
+      <Text size={25} weight={700} lh={1.2} tracking={-0.02} accessibilityRole="header">
+        {title}
+      </Text>
+      {lead ? (
+        <Text size={15} lh={1.5} color={theme.colors.ink2}>
+          {lead}
+        </Text>
+      ) : null}
+    </View>
+  );
+}

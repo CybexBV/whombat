@@ -29,6 +29,7 @@ import { HomeWhombatsContext, type HomeWhombatsSource } from './entries';
 import { type HomeOnlyStart, homeOnlyBurrow, homeOnlyRoutes, noWhombatClient } from './homeOnly';
 import {
   HomeBoxAddScreen,
+  HomeBoxMigrateScreen,
   HomeBoxPeopleScreen,
   HomeBoxScreen,
   HomeBoxSettingsScreen,
@@ -122,6 +123,7 @@ export function HomeOnlyRoot({
                       <Stack.Screen name="HomeBox" component={HomeBoxScreen} />
                       <Stack.Screen name="HomeBoxSettings" component={HomeBoxSettingsScreen} />
                       <Stack.Screen name="HomeBoxPeople" component={HomeBoxPeopleScreen} />
+                      <Stack.Screen name="HomeBoxMigrate" component={HomeBoxMigrateScreen} />
                       <Stack.Screen name="HomeRoom" component={HomeRoomScreen} />
                       <Stack.Screen name="HomeDevice" component={HomeDeviceScreen} />
                       <Stack.Screen name="HomeRule" component={HomeRuleScreen} />

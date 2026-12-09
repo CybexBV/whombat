@@ -2,8 +2,10 @@
  * Bring in from Home Assistant on the phone (Whombat Home's design reference, import; docs/decisions/home.md), owners
  * only: where from (this Whombat's Home Assistant, a GitHub repository, or a zip of the configuration uploaded from the
  * phone), Read it, then what it would bring in before anything changes (the floors, rooms and devices by maker, what
- * needs a look, what is left out for now) and one Bring in N devices. Home Assistant is only read. The words, the
- * rules and the calls are the shared `@whombat/client/home-box`'s; every refusal is said by `homeBoxErrorText`.
+ * needs a look, what is left out for now) and one Bring in N devices. Home Assistant is only read. A shared Home box
+ * reads Home Assistant itself, so there it offers only its own connection (a repository or a zip would have to come
+ * through a Whombat), and while it has none, the move from Home Assistant, which connects one. The words, the rules
+ * and the calls are the shared `@whombat/client/home-box`'s; every refusal is said by `homeBoxErrorText`.
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
@@ -23,11 +25,13 @@ import {
   type ImportFrom,
 } from '@whombat/client/home-box';
 import { useHomeBoxSettings, useHomeBringIn } from '@whombat/client/home-box/react';
+import { homeMigrateWords } from '@whombat/client/home-box-app';
 import * as DocumentPicker from 'expo-document-picker';
 import { useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useBurrowBase } from '../../data/BurrowProvider';
 import { toasts } from '../../data/toast';
+import { useHomeBoxScope } from '../../homeBoxApp/here';
 import { useI18n } from '../../i18n';
 import { expoFileApi } from '../../managed/expoFiles';
 import { fileChunkSource } from '../../managed/files';
@@ -69,6 +73,8 @@ export function HomeBringInScreen({ navigation, route }: Props) {
   const o = useHomeOptions();
   const owner = useHomeMaySetUp();
   const here = useHomeHere();
+  const scope = useHomeBoxScope();
+  const shared = scope !== null;
   const box = here.box;
   const section = homeBoxWords(rawLocale).section;
   const w = homeSetupWords(rawLocale).bringIn;
@@ -273,14 +279,32 @@ export function HomeBringInScreen({ navigation, route }: Props) {
                       {
                         value: 'home_assistant',
                         title: w.fromHa,
-                        line: hasHa ? w.fromHaLine : w.fromHaNone,
+                        line: shared
+                          ? hasHa
+                            ? w.fromHaBoxLine
+                            : w.fromHaBoxNone
+                          : hasHa
+                            ? w.fromHaLine
+                            : w.fromHaNone,
                         disabled: !hasHa,
                       },
-                      { value: 'github', title: w.fromGithub, line: w.fromGithubLine },
-                      { value: 'upload', title: w.fromUpload, line: w.fromUploadLine },
+                      // A shared Home box reads Home Assistant itself; a file or a repository would come through a Whombat.
+                      ...(shared
+                        ? []
+                        : [
+                            { value: 'github' as const, title: w.fromGithub, line: w.fromGithubLine },
+                            { value: 'upload' as const, title: w.fromUpload, line: w.fromUploadLine },
+                          ]),
                     ]}
                   />
                 </View>
+                {scope && settings.data && !hasHa ? (
+                  <Button
+                    label={homeMigrateWords(rawLocale).kick}
+                    variant="secondary"
+                    onPress={() => navigation.navigate('HomeBoxMigrate', { box: scope.box, back: w.title })}
+                  />
+                ) : null}
                 {draft.kind === 'github' ? (
                   <>
                     <FormField
