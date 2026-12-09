@@ -70,6 +70,49 @@ describe('scheduleTurnLines (RA-30)', () => {
   });
 });
 
+describe('a report’s scheduled turn (report-threads.md)', () => {
+  const daily = { kind: 'cron', expr: '5 22 * * *', zone: 'Europe/Amsterdam' } as const;
+
+  it('posts in its own thread, with its numbers as the same chart every run', () => {
+    const ctx = DispatchContext.parse({
+      ...scheduled(daily, 'Work out what the battery saved today.'),
+      schedule: {
+        id: 'sch_battery',
+        prompt: 'Work out what the battery saved today.',
+        when: daily,
+        runs: 6,
+        nextAt: '2026-12-10T21:05:00.000Z',
+        report: 'Battery savings',
+      },
+    });
+    const text = scheduleTurnLines(ctx, 'NO_REPLY').join('\n');
+    expect(text).toContain('“Battery savings”');
+    expect(text).toContain('chart');
+    expect(text).toContain('page_preview');
+    expect(text).not.toContain('action "report"');
+  });
+
+  it('moves a repeating schedule’s report to a thread of its own, but not on its last run or once', () => {
+    const repeating = scheduleTurnLines(
+      scheduled(daily, 'Work out what the battery saved today.'),
+      'NO_REPLY',
+    );
+    const text = repeating.join('\n');
+    expect(text).toContain('action "report", scheduleId sch_deploycheck');
+    expect(text).toContain('reply_in_thread');
+    const once = scheduleTurnLines(
+      scheduled({ kind: 'at', at: '2026-09-23T09:22:00.000Z' }, 'Remind Mara.'),
+      'NO_REPLY',
+    );
+    expect(once.join('\n')).not.toContain('action "report"');
+    const last = DispatchContext.parse({
+      ...scheduled(daily, 'Sum up.'),
+      schedule: { id: 'sch_deploycheck', prompt: 'Sum up.', when: daily, runs: 90, nextAt: null },
+    });
+    expect(scheduleTurnLines(last, 'NO_REPLY').join('\n')).not.toContain('action "report"');
+  });
+});
+
 describe('notifyTurnLines (RA-31)', () => {
   it('shows what the job said as data and says to finish what it was for', () => {
     const ctx = DispatchContext.parse({

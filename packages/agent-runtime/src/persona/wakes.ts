@@ -4,7 +4,8 @@
  * - `scheduleTurnLines` (trigger `schedule`, `DispatchContext.schedule`): a turn it scheduled with the `schedule` tool,
  *   for the person. Such a turn can't wait for answers: it does what it can, posts what it found and asks
  *   once when it needs a person; a check that found nothing new posts nothing (`NO_REPLY`); a repeating schedule whose
- *   purpose is over is cancelled.
+ *   purpose is over is cancelled. A report posts in its own thread, its numbers as the same chart every run; a repeating
+ *   schedule that posts a report where it was made moves it to a thread of its own first (Whombat report-threads.md).
  * - `notifyTurnLines` (trigger `notify`, `DispatchContext.notify`): a background job of its commands said it is done
  *   (`whombat notify`); the agent sees what it did and finishes what it was for.
  * - `taskFinishedTurnLines` (trigger `task_finished`, `DispatchContext.taskFinished`; Whombat task-feedback.md TF-12): a
@@ -73,6 +74,25 @@ export function scheduleTurnLines(ctx: DispatchContext, noReply: string): string
     ...(nextAt
       ? [`When what it was for is over, end it: schedule with action "cancel" and scheduleId ${s.id}.`]
       : []),
+    ...reportLines(s, nextAt !== null),
+  ];
+}
+
+/**
+ * A report (Whombat report-threads.md): it posts in its own thread, and numbers that change from run to run show as the
+ * same chart every time, drawn from what the earlier runs kept. Any other repeating schedule that posts a report in the
+ * thread it was made in moves it to a thread of its own first, so the conversation it came from stays about itself.
+ */
+function reportLines(s: NonNullable<DispatchContext['schedule']>, runsAgain: boolean): string[] {
+  if (s.when.kind === 'at') return [];
+  if (s.report)
+    return [
+      `This is your report “${defuseDelimiters(s.report)}”, in a thread of its own: your answer goes there. When it has numbers that change from run to run, put them in a chart under one or two sentences: keep each run’s numbers in a file of yours and draw the same chart from it every time with one script, so it looks alike each run (check it with page_preview the first time).`,
+    ];
+  // Its last run (its 90 days are up) has nothing left to move.
+  if (!runsAgain) return [];
+  return [
+    `If this schedule posts a report the person asked to get regularly (a daily or weekly roundup), not a check or a job that belongs to this thread’s work, give it a thread of its own first: schedule with action "report", scheduleId ${s.id} and a title of a few words. Then post this run’s report there (reply_in_thread, messageId the threadRootId the answer gives), and end here with one sentence saying it has its own thread in Chat now.`,
   ];
 }
 

@@ -448,6 +448,8 @@ export const ScheduleDispatchContext = z.object({
   when: ScheduleWhen,
   runs: Count,
   nextAt: Timestamp.nullable().optional(),
+  /** A report's title: the schedule posts in a thread of its own (Whombat report-threads.md); absent for any other. */
+  report: z.string().nullable().optional(),
 });
 export type ScheduleDispatchContext = z.infer<typeof ScheduleDispatchContext>;
 

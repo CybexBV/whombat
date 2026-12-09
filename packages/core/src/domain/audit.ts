@@ -205,6 +205,8 @@ export const EVENT_TYPES = {
   'schedule.paused': 'System',
   'schedule.resumed': 'System',
   'schedule.ended': 'System',
+  // A repeating schedule made a report later, which moved it to a thread of its own (Whombat report-threads.md).
+  'schedule.moved': 'System',
   // Contracts 0.48 (Whombat connections-catalog.md CX-22, CX-23; since 3.0 every connection, CT-1550): a connection
   // added, changed (label, address, tool tiers), removed or needing to be connected again, signed in its burrow; a
   // tool's tier changed (Keys: it changes what agents may do); each call and its end (connection, tool, tier, outcome,
