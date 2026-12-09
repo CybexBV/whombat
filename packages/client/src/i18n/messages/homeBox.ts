@@ -356,6 +356,16 @@ export const HOME_BOX_WORDS = treeCatalogs(
       updateAvailable: 'Whombat Home {version} is ready. The Home box installs it by itself.',
       updateInstalling: 'Installing an update.',
       updateWentBack: 'The last update didn’t work, so the Home box went back to the one before.',
+      updatesFromStable: 'Production updates.',
+      updatesFromBeta: 'Beta updates.',
+      channelLabel: 'Update channel',
+      channelStable: 'Production',
+      channelBeta: 'Beta',
+      channelNote:
+        'Moving to Production never installs an older version: Whombat Home stays on the version it has until Production has a newer one.',
+      channelSwitchedStable: 'The Home box takes Production updates.',
+      channelSwitchedBeta: 'The Home box takes Beta updates.',
+      channelFailed: 'That didn’t work. Try again.',
       backups: 'Backups',
       backupsText:
         'Every night through this Whombat to your backup place, locked with the Home box’s own key: Whombat can’t read them.',
@@ -886,6 +896,16 @@ export const HOME_BOX_WORDS = treeCatalogs(
       updateAvailable: 'Whombat Home {version} staat klaar. De Home-box installeert hem zelf.',
       updateInstalling: 'Bezig met een update.',
       updateWentBack: 'De laatste update werkte niet, dus de Home-box ging terug naar de vorige.',
+      updatesFromStable: 'Updates van Productie.',
+      updatesFromBeta: 'Bèta-updates.',
+      channelLabel: 'Updatekanaal',
+      channelStable: 'Productie',
+      channelBeta: 'Bèta',
+      channelNote:
+        'Overstappen naar Productie installeert nooit een oudere versie: Whombat Home blijft op de versie die het heeft tot Productie een nieuwere heeft.',
+      channelSwitchedStable: 'De Home-box krijgt updates van Productie.',
+      channelSwitchedBeta: 'De Home-box krijgt Bèta-updates.',
+      channelFailed: 'Dat lukte niet. Probeer het opnieuw.',
       backups: 'Back-ups',
       backupsText:
         'Elke nacht via deze Whombat naar je back-upplek, op slot met de eigen sleutel van de Home-box: Whombat kan ze niet lezen.',

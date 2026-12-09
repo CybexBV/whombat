@@ -12,6 +12,7 @@ import {
 } from './fakeHome';
 import type { DevicePage, History, Overview, RoomPage } from './index';
 import {
+  homeBoxChannelChoice,
   homeBoxSettingsRows,
   homeChartDay,
   homeChartScale,
@@ -312,6 +313,23 @@ describe('the Home box’s own rows in Settings', () => {
     expect(rows.reads.endsWith('.')).toBe(true);
     expect(rows.backupLast).toBeTruthy();
     expect(rows.updates).toBeTruthy();
+  });
+
+  it('says which channel its updates come from, Production or Beta (HOM-109)', () => {
+    const settings = buildSettings(state(), '0.1.0');
+    const stable = homeBoxSettingsRows(settings, EN);
+    expect(stable.channel).toBe('stable');
+    expect(stable.updates).toBe(`Production updates. ${stable.updatesState}`);
+    const beta = homeBoxSettingsRows({ ...settings, updates: { ...settings.updates, channel: 'beta' } }, NL);
+    expect(beta.channel).toBe('beta');
+    expect(beta.updates.startsWith('Bèta-updates. ')).toBe(true);
+    const choice = homeBoxChannelChoice(EN);
+    expect(choice.options.map((o) => [o.value, o.label])).toEqual([
+      ['stable', 'Production'],
+      ['beta', 'Beta'],
+    ]);
+    expect(choice.note).toContain('never installs an older version');
+    expect(choice.switched('beta')).toBe('The Home box takes Beta updates.');
   });
 });
 
