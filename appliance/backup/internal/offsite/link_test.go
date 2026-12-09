@@ -75,22 +75,22 @@ func stepOf(t *testing.T, err error) string {
 func TestFullSpaceClearsHarderAndTriesOnce(t *testing.T) {
 	now := time.Date(2026, 12, 9, 4, 0, 0, 0, time.UTC)
 	ops := &fakeOps{answers: []error{full()}, clearOK: true}
-	cl, err := copyNewest(context.Background(), ops, "sn-new", now, nil)
+	cl, err := copyNewest(context.Background(), ops, "sn-new", now)
 	if err != nil || ops.copies != 2 || !slices.Equal(ops.clears, []state.PolicyKeep{LinkKeepFull}) ||
 		!slices.Equal(ops.fulls, []bool{true}) || cl == nil || !cl.OK {
 		t.Fatalf("err %v, copies %d, clears %v (full %v), clearing %v", err, ops.copies, ops.clears, ops.fulls, cl)
 	}
 }
 
-// While Link holds new copies (the account's live copies and the removed ones it keeps 30 days fill twice the space),
-// nothing is sent and nothing cleared: a copy that finds the space full asks Link afresh, and when it holds them the run
-// is the step `held`, not a harder clearing that frees nothing and only adds to what Link keeps. Held after the harder
-// clearing too (what it removed joined the kept ones) is `held`. Held from the run's own access: nothing is sent at all.
-func TestHeldSpaceIsNeitherClearedNorCopied(t *testing.T) {
+// While Link holds new copies (the account's live copies and the removed ones it keeps 30 days come near twice the
+// space), nothing is cleared: a copy that finds the space full asks Link afresh, and when it holds them the run is the
+// step `held`, not a harder clearing that frees nothing and only adds to what Link keeps. Held after the harder clearing
+// too (what it removed joined the kept ones) is `held`.
+func TestHeldSpaceIsNotCleared(t *testing.T) {
 	now := time.Date(2026, 12, 9, 4, 0, 0, 0, time.UTC)
 	until := time.Date(2027, 1, 9, 3, 0, 0, 0, time.UTC)
 	ops := &fakeOps{answers: []error{full()}, clearOK: true, helds: []*time.Time{&until}}
-	cl, err := copyNewest(context.Background(), ops, "sn-new", now, nil)
+	cl, err := copyNewest(context.Background(), ops, "sn-new", now)
 	if stepOf(t, err) != StepHeld || ops.copies != 1 || len(ops.clears) != 0 || cl != nil {
 		t.Fatalf("err %v, copies %d, clears %v, clearing %v", err, ops.copies, ops.clears, cl)
 	}
@@ -98,14 +98,9 @@ func TestHeldSpaceIsNeitherClearedNorCopied(t *testing.T) {
 		t.Fatalf("the time it waits for: %v", err)
 	}
 	ops = &fakeOps{answers: []error{full(), full()}, clearOK: true, helds: []*time.Time{nil, &until}}
-	if _, err := copyNewest(context.Background(), ops, "sn-new", now, nil); stepOf(t, err) != StepHeld || ops.copies != 2 ||
+	if _, err := copyNewest(context.Background(), ops, "sn-new", now); stepOf(t, err) != StepHeld || ops.copies != 2 ||
 		len(ops.clears) != 1 || ops.asked != 2 {
 		t.Fatalf("held after clearing: %v, copies %d, clears %v", err, ops.copies, ops.clears)
-	}
-	ops = &fakeOps{clearOK: true}
-	if _, err := copyNewest(context.Background(), ops, "sn-new", now, &until); stepOf(t, err) != StepHeld || ops.copies != 0 ||
-		len(ops.clears) != 0 {
-		t.Fatalf("held by the run's access: %v, copies %d, clears %v", err, ops.copies, ops.clears)
 	}
 	// The daily clearing waits while Link holds new copies; it runs once a day otherwise.
 	last := &Clearing{At: now.Add(-ClearEvery), OK: true}
@@ -124,6 +119,38 @@ func TestHeldSpaceIsNeitherClearedNorCopied(t *testing.T) {
 	}
 	if heldUntil(a, until) != nil || heldUntil(access(false), now) != nil {
 		t.Fatal("held without Link holding")
+	}
+}
+
+// Link says it holds new copies once less than 90 MiB is left under its ceiling, and a day's backup is often a few MB:
+// the copy is tried first, and only a copy Link refuses as full waits. Link is asked afresh then; when it doesn't
+// answer, what this run's access said holds, so a space Link held isn't cleared.
+func TestHeldCopyIsTriedFirst(t *testing.T) {
+	now := time.Date(2026, 12, 9, 4, 0, 0, 0, time.UTC)
+	until := time.Now().Add(30 * 24 * time.Hour).UTC().Truncate(time.Second)
+	ops := &fakeOps{clearOK: true, helds: []*time.Time{&until}}
+	if cl, err := copyNewest(context.Background(), ops, "sn-new", now); err != nil || cl != nil || ops.copies != 1 ||
+		ops.asked != 0 || len(ops.clears) != 0 {
+		t.Fatalf("a copy that fits: %v, copies %d, asked %d, clears %v", err, ops.copies, ops.asked, ops.clears)
+	}
+	c := linkConfig(t)
+	at := until.Unix()
+	fresh := access(false)
+	fresh.HeldUntil = &at
+	withAccess(t, fresh, nil)
+	if h := (resticLinkOps{c: c}).held(context.Background()); h == nil || !h.Equal(until) {
+		t.Fatalf("Link's fresh answer: %v", h)
+	}
+	withAccess(t, access(false), nil)
+	if h := (resticLinkOps{c: c, heldAtStart: &until}).held(context.Background()); h != nil {
+		t.Fatalf("Link no longer holds: %v", h)
+	}
+	withAccess(t, nil, fmt.Errorf("%w (control_unreachable)", linkaccess.ErrUnreachable))
+	if h := (resticLinkOps{c: c, heldAtStart: &until}).held(context.Background()); h == nil || !h.Equal(until) {
+		t.Fatalf("Link out of reach, held at the start: %v", h)
+	}
+	if h := (resticLinkOps{c: c}).held(context.Background()); h != nil {
+		t.Fatalf("Link out of reach, not held at the start: %v", h)
 	}
 }
 
@@ -182,12 +209,12 @@ func TestLinkPruneWritesNothingWhenFull(t *testing.T) {
 func TestStillFullIsTheStepFull(t *testing.T) {
 	now := time.Date(2026, 12, 9, 4, 0, 0, 0, time.UTC)
 	ops := &fakeOps{answers: []error{full(), full()}, clearOK: true}
-	_, err := copyNewest(context.Background(), ops, "sn-new", now, nil)
+	_, err := copyNewest(context.Background(), ops, "sn-new", now)
 	if stepOf(t, err) != StepFull || ops.copies != 2 {
 		t.Fatalf("err %v after %d copies", err, ops.copies)
 	}
 	ops = &fakeOps{answers: []error{full()}, clearOK: false}
-	if _, err := copyNewest(context.Background(), ops, "sn-new", now, nil); stepOf(t, err) != StepFull || ops.copies != 1 {
+	if _, err := copyNewest(context.Background(), ops, "sn-new", now); stepOf(t, err) != StepFull || ops.copies != 1 {
 		t.Fatalf("a clearing that failed: %v after %d copies", err, ops.copies)
 	}
 }
@@ -199,11 +226,11 @@ func TestRefusedIsLinksStep(t *testing.T) {
 	forbidden := &restic.Error{Args: []string{"copy"}, Code: 1, Kind: restic.ErrForbidden,
 		Stderr: "unexpected HTTP response (403): 403 Forbidden"}
 	ops := &fakeOps{answers: []error{forbidden}}
-	if _, err := copyNewest(context.Background(), ops, "sn-new", now, nil); stepOf(t, err) != StepLink || len(ops.clears) != 0 {
+	if _, err := copyNewest(context.Background(), ops, "sn-new", now); stepOf(t, err) != StepLink || len(ops.clears) != 0 {
 		t.Fatalf("err %v, clears %v", err, ops.clears)
 	}
 	ops = &fakeOps{}
-	if cl, err := copyNewest(context.Background(), ops, "sn-new", now, nil); err != nil || cl != nil || len(ops.clears) != 0 {
+	if cl, err := copyNewest(context.Background(), ops, "sn-new", now); err != nil || cl != nil || len(ops.clears) != 0 {
 		t.Fatalf("a copy that worked: %v %v %v", err, cl, ops.clears)
 	}
 }
