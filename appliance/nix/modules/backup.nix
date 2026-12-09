@@ -579,6 +579,8 @@ in
         Type = "oneshot";
         User = "whombat-backup";
         Group = "whombat-backup";
+        # whombat-api: the manager's socket, to read a box's backups at Whombat Link after it was brought back from there.
+        SupplementaryGroups = [ "whombat-api" ];
         ExecStart = "${cfg.package}/bin/whombat-backup -config ${configFile} drill -if-due -check-data ${cfg.drillCheckData}";
         # A weekly check that found a backup running (exit 3) waits for the next hour; a person's request waits for the
         # running backup instead (it is taken only with the run lock held, NX-503).
