@@ -140,7 +140,7 @@ async function tidyDue(services: Services, burrowId: string, now: Date): Promise
     )
     .limit(1);
   if (matter) return true;
-  // A check that ended whose Hermes session is still there.
+  // A check that ended whose session is still there (Hermes or Digger).
   const [ended] = await services.db
     .select({ id: dispatches.id })
     .from(dispatches)
@@ -149,7 +149,7 @@ async function tidyDue(services: Services, burrowId: string, now: Date): Promise
         eq(dispatches.burrowId, burrowId),
         eq(dispatches.trigger, 'ahead'),
         inArray(dispatches.state, ['done', 'failed', 'cancelled']),
-        like(dispatches.providerSessionId, 'hermes:%'),
+        or(like(dispatches.providerSessionId, 'hermes:%'), like(dispatches.providerSessionId, 'digger:%')),
       ),
     )
     .limit(1);

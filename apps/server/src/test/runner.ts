@@ -60,9 +60,11 @@ export async function startTestRunner(
     settleMs: 0,
   };
   // Hermes is checked for real (the scripted one answers `--version` as the pin); the CLIs it would start are taken as
-  // installed, and list no models: a turn without a model runs on the CLI's own default.
+  // installed, and list no models: a turn without a model runs on the CLI's own default. Digger is disabled here
+  // because this test runner runs scripted Hermes pods without a Digger process.
   const registry = await createRegistry({
     hermes,
+    digger: false,
     cliCheck: async () => ({ ok: true, version: 'test' }),
     listModels: async () => null,
   });

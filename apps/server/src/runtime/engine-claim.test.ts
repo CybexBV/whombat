@@ -60,46 +60,29 @@ describe('claudeAuthModeAllowedForDigger', () => {
   });
 });
 
-describe('diggerEligible (pilot boundary)', () => {
-  it('allows the owner’s own private Chat reply turns on Claude while the setting is on', () => {
-    expect(diggerEligible(baseEligible())).toBe(true);
-    expect(diggerEligible(baseEligible({ askedById: 'prn_owner' }))).toBe(true);
-    for (const trigger of DIGGER_PILOT_TRIGGERS) {
-      expect(diggerEligible(baseEligible({ trigger })), trigger).toBe(true);
-    }
-  });
-
-  it('rejects every excluded kind, route, room, setting and actor', () => {
-    expect(diggerEligible(baseEligible({ diggerNewChats: false }))).toBe(false);
-    expect(diggerEligible(baseEligible({ threadEngine: 'hermes' }))).toBe(false);
-    expect(diggerEligible(baseEligible({ mode: 'run' }))).toBe(false);
-    expect(diggerEligible(baseEligible({ mode: 'answer' }))).toBe(false);
-    expect(diggerEligible(baseEligible({ runId: 'run_1' }))).toBe(false);
-    expect(diggerEligible(baseEligible({ search: { query: 'x' } }))).toBe(false);
-    expect(diggerEligible(baseEligible({ scheduleId: 'sch_1' }))).toBe(false);
-    expect(diggerEligible(baseEligible({ capped: true }))).toBe(false);
-    expect(diggerEligible(baseEligible({ provider: 'codex' }))).toBe(false);
-    expect(diggerEligible(baseEligible({ provider: 'local' }))).toBe(false);
-    expect(diggerEligible(baseEligible({ claudeRouteAllowed: false }))).toBe(false);
-    expect(diggerEligible(baseEligible({ onBehalfOfAccountId: null }))).toBe(false);
-    expect(diggerEligible(baseEligible({ onBehalfOfAccountId: 'acc_member' }))).toBe(false);
-    expect(diggerEligible(baseEligible({ askedById: 'prn_member' }))).toBe(false);
-    expect(diggerEligible(baseEligible({ conversationRoom: 'feedback' }))).toBe(false);
-    expect(diggerEligible(baseEligible({ conversationRoom: null }))).toBe(false);
-    expect(diggerEligible(baseEligible({ conversationDmPersonId: 'prn_member' }))).toBe(false);
-
-    const excludedTriggers: DispatchTrigger[] = [
-      'automation',
-      'feedback',
-      'ahead',
-      'update_note',
-      'schedule',
-      'run_control',
-      'search',
-      'look',
-    ];
-    for (const trigger of excludedTriggers) {
-      expect(diggerEligible(baseEligible({ trigger })), trigger).toBe(false);
+describe('diggerEligible (default for everyone, silently switching Hermes threads)', () => {
+  it('allows every supported mode, trigger and provider regardless of legacy switches or prior thread engine', () => {
+    for (const provider of DIGGER_PARITY_PROVIDERS) {
+      for (const trigger of DIGGER_PARITY_TRIGGERS) {
+        expect(
+          diggerEligible(
+            baseEligible({
+              diggerNewChats: false,
+              diggerAllTurns: false,
+              threadEngine: 'hermes',
+              provider,
+              trigger,
+              claudeRouteAllowed: false,
+              capped: true,
+              askedById: 'prn_member',
+              onBehalfOfAccountId: null,
+              conversationRoom: null,
+              conversationDmPersonId: null,
+            }),
+          ),
+          `${provider}:${trigger}`,
+        ).toBe(true);
+      }
     }
   });
 });
@@ -282,13 +265,13 @@ describe('diggerEligible (parity boundary under diggerAllTurns)', () => {
     }
   });
 
-  it('keeps existing Hermes conversational threads on Hermes even when diggerAllTurns is on', () => {
+  it('silently moves existing Hermes conversational threads onto Digger', () => {
     for (const trigger of DIGGER_PILOT_TRIGGERS) {
       expect(
         diggerEligible(
           baseEligible({
             diggerNewChats: false,
-            diggerAllTurns: true,
+            diggerAllTurns: false,
             threadEngine: 'hermes',
             mode: 'reply',
             trigger,
@@ -298,7 +281,7 @@ describe('diggerEligible (parity boundary under diggerAllTurns)', () => {
           }),
         ),
         trigger,
-      ).toBe(false);
+      ).toBe(true);
     }
   });
 

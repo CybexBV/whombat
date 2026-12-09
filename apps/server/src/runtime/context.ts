@@ -8,7 +8,6 @@ import {
   type DiggerRouteStage,
   DispatchContext,
   type DispatchContext as DispatchContextType,
-  diggerAllTurnsOn,
   type GatewayDispatchContext,
   type GatewayFallbackContext,
   type Grant,
@@ -297,9 +296,7 @@ export async function buildDispatchContext(
       gh: null,
       gateway: route.gateway ?? null,
       ...(route.gatewayFallback ? { gatewayFallback: route.gatewayFallback } : {}),
-      ...(row.engine === 'digger'
-        ? { diggerStage: route.diggerStage ?? (diggerAllTurnsOn(burrowRow) ? 'parity' : 'pilot') }
-        : {}),
+      ...(row.engine === 'digger' ? { diggerStage: route.diggerStage ?? ('parity' as const) } : {}),
       localModel,
       webSearch: null,
       browser: null,
@@ -776,9 +773,7 @@ export async function buildDispatchContext(
     // The AI gateway this turn's Claude Code or Codex traffic goes through; null: its own sign-in.
     gateway: route.gateway ?? null,
     ...(route.gatewayFallback ? { gatewayFallback: route.gatewayFallback } : {}),
-    ...(runnerRow.engine === 'digger'
-      ? { diggerStage: route.diggerStage ?? (diggerAllTurnsOn(burrowRow) ? 'parity' : 'pilot') }
-      : {}),
+    ...(runnerRow.engine === 'digger' ? { diggerStage: route.diggerStage ?? ('parity' as const) } : {}),
     localModel,
     // The person's Brave Search key for Hermes's `web_search`: their own turns only, never an assessment's or an
     // outsiders' turn.

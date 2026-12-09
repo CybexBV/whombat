@@ -237,7 +237,7 @@ describe('Digger parity boundary (diggerAllTurns)', () => {
     expect(off.body.eventId).toBeTruthy();
   });
 
-  it('starts new channel threads (including capped member turns) on Digger, keeps old Hermes threads on Hermes, and falls back cleanly when turned off', async () => {
+  it('silently moves existing Hermes threads (private Chat and channels) onto Digger, runs capped turns on Digger, and falls back to Hermes when only a Hermes runner is connected', async () => {
     await clearQueuedDispatches();
     await setSwitches({ diggerNewChats: false, diggerAllTurns: false });
 
@@ -252,31 +252,38 @@ describe('Digger parity boundary (diggerAllTurns)', () => {
       createdAt: t.services.clock(),
     });
 
-    // 1. Pre-existing threads started while diggerAllTurns was off (private Chat + channel).
+    // 1. Pre-existing threads that previously ran on Hermes (simulated via a Hermes-only runner).
+    (t.services.runtime as unknown as { runners: Map<string, unknown> }).runners.clear();
     const oldPrivateRoot = await say(IDS.mara, IDS.dmDusty, 'Old private Hermes thread');
-    const oldPrivateTurn = await mustClaim();
+    const oldPrivateTurn = await mustClaim({ runnerId: 'rnr_hermes_legacy', engines: ['hermes'] });
     expect(oldPrivateTurn.dispatch.engine).toBe('hermes');
     await complete(oldPrivateTurn, { outcome: 'done', providerSessionId: 'hermes:old-priv' });
 
     const oldChanRoot = await say(IDS.mara, chanId, '@Dusty old channel Hermes thread');
-    const oldChanTurn = await mustClaim();
+    const oldChanTurn = await mustClaim({ runnerId: 'rnr_hermes_legacy', engines: ['hermes'] });
     expect(oldChanTurn.dispatch.engine).toBe('hermes');
     await complete(oldChanTurn, { outcome: 'done', providerSessionId: 'hermes:old-chan' });
 
-    // 2. Turn diggerAllTurns ON: old threads stay Hermes, new channel thread starts on Digger.
-    await setSwitches({ diggerNewChats: false, diggerAllTurns: true });
-
+    // 2. Next turn with a Digger-capable runner silently switches both pre-existing Hermes threads onto Digger
+    //    on fresh Digger sessions seeded with the full conversation window (even with legacy switches off).
     await say(IDS.mara, IDS.dmDusty, 'Follow-up in old private thread', oldPrivateRoot);
     const oldPrivReply = await mustClaim();
-    expect(oldPrivReply.dispatch.engine).toBe('hermes');
-    expect(oldPrivReply.dispatch.providerSessionId).toBe('hermes:old-priv');
-    await complete(oldPrivReply, { outcome: 'done', providerSessionId: 'hermes:old-priv' });
+    expect(oldPrivReply.dispatch.engine).toBe('digger');
+    expect(oldPrivReply.diggerStage).toBe('parity');
+    expect(oldPrivReply.dispatch.providerSessionId).toBeNull();
+    expect(oldPrivReply.session).toMatchObject({ resumed: false });
+    expect(shownText(oldPrivReply)).toContain('Old private Hermes thread');
+    expect(shownText(oldPrivReply)).toContain('Follow-up in old private thread');
+    await complete(oldPrivReply, { outcome: 'done', providerSessionId: 'digger:migrated-priv' });
 
     await say(IDS.mara, chanId, '@Dusty follow-up in old channel thread', oldChanRoot);
     const oldChanReply = await mustClaim();
-    expect(oldChanReply.dispatch.engine).toBe('hermes');
-    expect(oldChanReply.dispatch.providerSessionId).toBe('hermes:old-chan');
-    await complete(oldChanReply, { outcome: 'done', providerSessionId: 'hermes:old-chan' });
+    expect(oldChanReply.dispatch.engine).toBe('digger');
+    expect(oldChanReply.diggerStage).toBe('parity');
+    expect(oldChanReply.dispatch.providerSessionId).toBeNull();
+    expect(oldChanReply.session).toMatchObject({ resumed: false });
+    expect(shownText(oldChanReply)).toContain('@Dusty old channel Hermes thread');
+    await complete(oldChanReply, { outcome: 'done', providerSessionId: 'digger:migrated-chan' });
 
     // New channel thread starts on Digger.
     const newChanRoot = await say(IDS.mara, chanId, '@Dusty new channel thread on Digger');
@@ -315,40 +322,25 @@ describe('Digger parity boundary (diggerAllTurns)', () => {
     expect(cappedTurn.dispatch.providerSessionId).toBeNull();
     await complete(cappedTurn, { outcome: 'done', providerSessionId: 'digger:chan-capped-1' });
 
-    // 3. Turning diggerAllTurns OFF while diggerNewChats is ON:
-    // - channel thread falls back to Hermes on a fresh session with the full thread window
-    // - a pilot-eligible Claude private Chat thread continues on Digger with diggerStage:'pilot'
-    const privDiggerRoot = await say(IDS.mara, IDS.dmDusty, 'Private Claude thread started in parity');
-    const privDiggerTurn = await mustClaim();
-    expect(privDiggerTurn.dispatch.engine).toBe('digger');
-    expect(privDiggerTurn.diggerStage).toBe('parity');
-    await complete(privDiggerTurn, { outcome: 'done', providerSessionId: 'digger:priv-carry' });
-
-    await setSwitches({ diggerNewChats: true, diggerAllTurns: false });
-
-    await say(IDS.mara, chanId, '@Dusty channel after parity turned off', newChanRoot);
-    const chanFallback = await mustClaim();
+    // 3. When no Digger runner is connected (e.g. WHOMBAT_DIGGER=0), turns fall back cleanly to dormant Hermes
+    //    on a fresh Hermes session with the full thread window.
+    (t.services.runtime as unknown as { runners: Map<string, unknown> }).runners.clear();
+    await say(IDS.mara, chanId, '@Dusty channel with Hermes-only fallback runner', newChanRoot);
+    const chanFallback = await mustClaim({ runnerId: 'rnr_hermes_fb', engines: ['hermes'] });
     expect(chanFallback.dispatch.engine).toBe('hermes');
     expect(chanFallback.diggerStage).toBeUndefined();
     expect(chanFallback.dispatch.providerSessionId).toBeNull();
     expect(chanFallback.session).toMatchObject({ resumed: false });
     expect(shownText(chanFallback)).toContain('@Dusty new channel thread on Digger');
-    expect(shownText(chanFallback)).toContain('@Dusty channel after parity turned off');
+    expect(shownText(chanFallback)).toContain('@Dusty channel with Hermes-only fallback runner');
     await complete(chanFallback, { outcome: 'done', providerSessionId: 'hermes:chan-fb' });
-
-    await say(IDS.mara, IDS.dmDusty, 'Private Claude thread still eligible in pilot', privDiggerRoot);
-    const privStillPilot = await mustClaim();
-    expect(privStillPilot.dispatch.engine).toBe('digger');
-    expect(privStillPilot.diggerStage).toBe('pilot');
-    expect(privStillPilot.dispatch.providerSessionId).toBe('digger:priv-carry');
-    await complete(privStillPilot, { outcome: 'done', providerSessionId: 'digger:priv-carry' });
   });
 
-  it('runs every widened kind (runs with resume/approvals/stalled wake-up, automations, schedules, Feedback, Looks ahead, update notes, search, Looks) on Digger when diggerAllTurns is on and Hermes when off', async () => {
+  it('runs every widened kind (runs with resume/approvals/stalled wake-up, automations, schedules, Feedback, Looks ahead, update notes, search, Looks) on Digger by default and falls back to Hermes when only Hermes is connected', async () => {
     await clearQueuedDispatches();
-    await setSwitches({ diggerNewChats: false, diggerAllTurns: true });
+    await setSwitches({ diggerNewChats: false, diggerAllTurns: false });
 
-    // --- Runs: start, approval resume, stalled-run wake-up, and mid-run fallback when switched off ---
+    // --- Runs: start, approval resume, stalled-run wake-up, and mid-run Hermes fallback ---
     const runId = newId('run');
     await t.services.db.insert(runs).values({
       id: runId,
@@ -365,7 +357,10 @@ describe('Digger parity boundary (diggerAllTurns)', () => {
       startedAt: t.services.clock(),
     });
 
-    const queueAndClaim = async (values: Partial<typeof dispatches.$inferInsert>) => {
+    const queueAndClaim = async (
+      values: Partial<typeof dispatches.$inferInsert>,
+      claimOpts: { runnerId?: string; engines?: AgentEngine[] } = {},
+    ) => {
       const id = newId('dispatch');
       await t.services.db.insert(dispatches).values({
         id,
@@ -381,7 +376,7 @@ describe('Digger parity boundary (diggerAllTurns)', () => {
         createdAt: t.services.clock(),
         ...values,
       });
-      const ctx = await mustClaim();
+      const ctx = await mustClaim(claimOpts);
       expect(ctx.dispatch.id).toBe(id);
       return ctx;
     };
@@ -409,22 +404,25 @@ describe('Digger parity boundary (diggerAllTurns)', () => {
     expect(runStalled.stalledRun).toBe(true);
     await complete(runStalled, { outcome: 'done', providerSessionId: 'digger:run-sess-1' });
 
-    // Turning diggerAllTurns off mid-run falls back to a fresh Hermes session (never resumes digger:).
-    await setSwitches({ diggerNewChats: true, diggerAllTurns: false });
-    const runOff = await queueAndClaim({ mode: 'run', trigger: 'run_control', runId });
+    // When only a Hermes runner is connected mid-run, it falls back to a fresh Hermes session (never resumes digger:).
+    (t.services.runtime as unknown as { runners: Map<string, unknown> }).runners.clear();
+    const runOff = await queueAndClaim(
+      { mode: 'run', trigger: 'run_control', runId },
+      { runnerId: 'rnr_hermes_fb', engines: ['hermes'] },
+    );
     expect(runOff.dispatch.engine).toBe('hermes');
     expect(runOff.dispatch.providerSessionId).toBeNull();
     await complete(runOff, { outcome: 'done', providerSessionId: 'hermes:run-fallback' });
 
-    // --- Every standalone widened kind: Digger when diggerAllTurns ON, Hermes when OFF ---
+    // --- Every standalone widened kind: Digger by default, Hermes when only a Hermes runner is connected ---
     const checkKind = async (
       label: string,
       values: Partial<typeof dispatches.$inferInsert>,
       viaClaimOne = false,
     ) => {
-      for (const on of [true, false]) {
+      for (const diggerRunner of [true, false]) {
         await clearQueuedDispatches();
-        await setSwitches({ diggerNewChats: true, diggerAllTurns: on });
+        (t.services.runtime as unknown as { runners: Map<string, unknown> }).runners.clear();
         const id = newId('dispatch');
         await t.services.db.insert(dispatches).values({
           id,
@@ -440,20 +438,29 @@ describe('Digger parity boundary (diggerAllTurns)', () => {
           createdAt: t.services.clock(),
           ...values,
         });
-        const expectedEngine = on ? 'digger' : 'hermes';
+        const expectedEngine: AgentEngine = diggerRunner ? 'digger' : 'hermes';
+        const engines: AgentEngine[] = diggerRunner ? ['hermes', 'digger'] : ['hermes'];
         if (viaClaimOne) {
           const claimed = await t.services.runtime.claimOne(
-            'rnr_parity',
+            diggerRunner ? 'rnr_parity' : 'rnr_hermes_fb',
             ['claude', 'codex', 'local'],
-            ['hermes', 'digger'],
+            engines,
           );
-          expect(claimed, `${label} (allTurns=${on})`).toMatchObject({ id, engine: expectedEngine });
+          expect(claimed, `${label} (diggerRunner=${diggerRunner})`).toMatchObject({
+            id,
+            engine: expectedEngine,
+          });
           await t.services.runtime.finalize(id, { outcome: 'done' });
         } else {
-          const ctx = await mustClaim();
-          expect(ctx.dispatch.id, `${label} (allTurns=${on})`).toBe(id);
-          expect(ctx.dispatch.engine, `${label} (allTurns=${on})`).toBe(expectedEngine);
-          expect(ctx.diggerStage, `${label} (allTurns=${on})`).toBe(on ? 'parity' : undefined);
+          const ctx = await mustClaim({
+            runnerId: diggerRunner ? 'rnr_parity' : 'rnr_hermes_fb',
+            engines,
+          });
+          expect(ctx.dispatch.id, `${label} (diggerRunner=${diggerRunner})`).toBe(id);
+          expect(ctx.dispatch.engine, `${label} (diggerRunner=${diggerRunner})`).toBe(expectedEngine);
+          expect(ctx.diggerStage, `${label} (diggerRunner=${diggerRunner})`).toBe(
+            diggerRunner ? 'parity' : undefined,
+          );
           if (values.onBehalfOfAccountId === null) expect(ctx.outside, label).toBe(true);
           await complete(ctx, { outcome: 'done' });
         }

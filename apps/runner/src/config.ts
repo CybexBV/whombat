@@ -113,8 +113,21 @@ const RunnerConfigShape = z.object({
    * their turns run at once in their pod, its memory, and when an idle pod stops.
    */
   WHOMBAT_POD_TURNS: z.coerce.number().int().min(1).max(16).default(4),
-  /** Live Digger turns at once in the person's pod (pilot default 1, up to 4). */
-  WHOMBAT_POD_DIGGER_TURNS: z.coerce.number().int().min(1).max(4).default(1),
+  /** Live Digger turns at once in the person's pod (defaults to `WHOMBAT_POD_TURNS`, up to 16). */
+  WHOMBAT_POD_DIGGER_TURNS: z.coerce.number().int().min(1).max(16).optional(),
+  /** Run turns on Digger when available (default on; set `0`/`false` to fall back to Hermes). */
+  WHOMBAT_DIGGER: z
+    .string()
+    .optional()
+    .refine(
+      (v) =>
+        v === undefined ||
+        ['0', '1', 'false', 'true', 'off', 'on', 'no', 'yes'].includes(v.trim().toLowerCase()),
+      'must be a boolean flag (1, 0, true, false, on, off, yes, no)',
+    )
+    .transform((v) =>
+      v === undefined ? true : !['0', 'false', 'off', 'no'].includes(v.trim().toLowerCase()),
+    ),
   /** Keep one prewarmed credential-free spare `claude` per pod in Digger (default on; set `0`/`false` to disable). */
   WHOMBAT_DIGGER_CLAUDE_SPARE: z
     .string()
@@ -160,6 +173,7 @@ export const RunnerConfigSchema = RunnerConfigShape.refine(
     }),
     WHOMBAT_WORKSPACES: defaultWorkspaceRoot(paths),
     WHOMBAT_CREDENTIALS_ROOT: cfg.WHOMBAT_CREDENTIALS_ROOT ?? join(whombatHome, 'credentials'),
+    WHOMBAT_POD_DIGGER_TURNS: cfg.WHOMBAT_POD_DIGGER_TURNS ?? cfg.WHOMBAT_POD_TURNS,
   };
 });
 

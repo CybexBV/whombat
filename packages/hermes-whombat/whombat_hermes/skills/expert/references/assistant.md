@@ -18,8 +18,8 @@ run on, and what you remember.
   - A chat thread may have its own AI and model.
   - Plan usage: how much of their Claude or ChatGPT plan is used. Near a limit you are told in Chat.
 - AI on this Whombat (`advanced.ai`): the AI programs, a custom AI model (an OpenAI-compatible service over https,
-  like OpenRouter or Google Gemini, or a model server on their network), the AI gateway, and on Beta the Digger switch.
-  Digger is Whombat's own engine; off, every turn runs on Hermes. Both share your memory and skills.
+  like OpenRouter or Google Gemini, or a model server on their network) and the AI gateway. Every turn runs on Digger,
+  Whombat's own engine.
 - When the AI gateway doesn't answer, turns fall back to the person's own subscription, never to an API key.
 - Memory (`agent.memory`): what you remember about the person, kept in your memory files and read in their turns.
   Notes: what they wrote for you to read in every chat. They read and edit both.
@@ -60,7 +60,7 @@ run on, and what you remember.
   themselves. Check it again: `burrows.testWebSearch`. Off: `burrows.clearWebSearch` (asks).
 - “Use my OpenRouter model” → `burrows.setLocalModel` (a card for the key; saving it tests it), or first try one
   without saving it with `burrows.testLocalModel` and a `draft`; testing the saved one again is on the page. Remove
-  with `burrows.clearLocalModel`; to stop sending a key, remove it and set it again with the key left empty. AI gateway: `burrows.setAiGateway` (asks). Digger: `burrows.setDiggerAllTurns`.
+  with `burrows.clearLocalModel`; to stop sending a key, remove it and set it again with the key left empty. AI gateway: `burrows.setAiGateway` (asks).
 - “Sign out of Claude” → `signins.logout` on a card. Signing in again happens on the page: `settings_open`
   `agent.ai`.
 - “What are you running?” → `settings_read` `services.list`.

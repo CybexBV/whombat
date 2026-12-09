@@ -3,10 +3,9 @@
  * shown on Beta (or while Digger is on so Production can turn it off), updates optimistically, rolls back
  * with a toast on failure, and hides for viewers who cannot manage the Whombat.
  */
-import { render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { render, screen, waitFor } from '@testing-library/react';
 import { diggerSwitchText } from '@whombat/client';
-import { OperationError, sessionOps } from '@whombat/client/session';
+import { sessionOps } from '@whombat/client/session';
 import type { Burrow } from '@whombat/core';
 import { burrow } from '@whombat/fixtures';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -113,103 +112,19 @@ function world(options: WorldOptions = {}) {
 afterEach(() => vi.restoreAllMocks());
 
 describe('Digger switch in Settings → AI and model → AI on this Whombat', () => {
-  it('shows off on Beta, switches on optimistically, and calls setDiggerAllTurns(true)', async () => {
+  it('stays hidden on Beta and Production now that Digger is the default for everyone', async () => {
     vi.spyOn(sessionOps, 'updatesChannelGet').mockResolvedValue({ channel: 'development' });
-    let release!: () => void;
-    const holdAllTurns = {
-      promise: new Promise<void>((r) => {
-        release = r;
-      }),
-    };
-    const w = world({ holdAllTurns });
-    const user = userEvent.setup();
-
-    renderApp(AI, w.services);
-    const region = await screen.findByRole('region', { name: W.label });
-    expect(region.textContent).toContain('Neo');
-    const sw = within(region).getByRole('switch', { name: W.label });
-    expect(sw.getAttribute('aria-checked')).toBe('false');
-
-    const clicking = user.click(sw);
-    await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('true'));
-    expect((sw as HTMLButtonElement).disabled).toBe(true);
-    release();
-    await clicking;
-
-    await waitFor(() => expect((sw as HTMLButtonElement).disabled).toBe(false));
-    expect(sw.getAttribute('aria-checked')).toBe('true');
-    expect(w.calls).toEqual([{ endpoint: 'burrows.setDiggerAllTurns', body: { diggerAllTurns: true } }]);
-  });
-
-  it('stays hidden on Production and when the update channel is unknown while off', async () => {
-    vi.spyOn(sessionOps, 'updatesChannelGet').mockResolvedValue({ channel: 'production' });
-    const first = renderApp(AI, world().services);
+    const first = renderApp(AI, world({ diggerAllTurns: false, diggerNewChats: false }).services);
     await screen.findByRole('region', { name: 'CUSTOM AI MODEL' });
-    await waitFor(() => expect(sessionOps.updatesChannelGet).toHaveBeenCalled());
     expect(screen.queryByRole('switch', { name: W.label })).toBeNull();
     first.unmount();
 
-    vi.spyOn(sessionOps, 'updatesChannelGet').mockRejectedValue(
-      new OperationError('updates.channel.get', 404, 'unknown_op', 'Unknown op'),
-    );
-    renderApp(AI, world().services);
+    vi.spyOn(sessionOps, 'updatesChannelGet').mockResolvedValue({ channel: 'production' });
+    const second = renderApp(AI, world({ diggerAllTurns: true, diggerNewChats: true }).services);
     await screen.findByRole('region', { name: 'CUSTOM AI MODEL' });
     expect(screen.queryByRole('switch', { name: W.label })).toBeNull();
-  });
+    second.unmount();
 
-  it('shows on Production while on, turns off both settings, and hides once off', async () => {
-    vi.spyOn(sessionOps, 'updatesChannelGet').mockResolvedValue({ channel: 'production' });
-    const w = world({ diggerAllTurns: true, diggerNewChats: true });
-    const user = userEvent.setup();
-
-    renderApp(AI, w.services);
-    const sw = await screen.findByRole('switch', { name: W.label });
-    expect(sw.getAttribute('aria-checked')).toBe('true');
-
-    await user.click(sw);
-    await waitFor(() => expect(screen.queryByRole('switch', { name: W.label })).toBeNull());
-    expect(w.calls).toEqual([
-      { endpoint: 'burrows.setDiggerAllTurns', body: { diggerAllTurns: false } },
-      { endpoint: 'burrows.setDiggerNewChats', body: { diggerNewChats: false } },
-    ]);
-  });
-
-  it('rolls back and shows an error toast when saving fails', async () => {
-    vi.spyOn(sessionOps, 'updatesChannelGet').mockResolvedValue({ channel: 'development' });
-    const w = world({ failEndpoint: 'setDiggerAllTurns' });
-    const user = userEvent.setup();
-
-    renderApp(AI, w.services);
-    const sw = await screen.findByRole('switch', { name: W.label });
-    expect(sw.getAttribute('aria-checked')).toBe('false');
-
-    await user.click(sw);
-    await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('false'));
-    expect(await screen.findByText('Could not save Digger setting.')).toBeTruthy();
-  });
-
-  it('rolls back to on if clearing diggerNewChats fails during turn-off', async () => {
-    vi.spyOn(sessionOps, 'updatesChannelGet').mockResolvedValue({ channel: 'development' });
-    const w = world({ diggerAllTurns: true, diggerNewChats: true, failEndpoint: 'setDiggerNewChats' });
-    const user = userEvent.setup();
-
-    renderApp(AI, w.services);
-    const sw = await screen.findByRole('switch', { name: W.label });
-    expect(sw.getAttribute('aria-checked')).toBe('true');
-
-    await user.click(sw);
-    expect(await screen.findByText('Could not clear pilot switch.')).toBeTruthy();
-    await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('true'));
-    expect(w.calls).toEqual([
-      { endpoint: 'burrows.setDiggerAllTurns', body: { diggerAllTurns: false } },
-      { endpoint: 'burrows.setDiggerNewChats', body: { diggerNewChats: false } },
-    ]);
-  });
-
-  it('hides for viewers who cannot manage the Whombat', async () => {
-    const channelSpy = vi
-      .spyOn(sessionOps, 'updatesChannelGet')
-      .mockResolvedValue({ channel: 'development' });
     const w = world({ role: 'member' });
     render(
       <Providers services={w.services}>
@@ -218,6 +133,5 @@ describe('Digger switch in Settings → AI and model → AI on this Whombat', ()
     );
     await waitFor(() => expect(w.meReads()).toBeGreaterThan(0));
     expect(screen.queryByRole('switch', { name: W.label })).toBeNull();
-    expect(channelSpy).not.toHaveBeenCalled();
   });
 });

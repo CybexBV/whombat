@@ -24,7 +24,7 @@ them. How the split was made: `docs.md`.
 - `hermes-skills.md` — the agent's skills are Hermes's: built-ins, the hub, learned skills, Settings → Skills (*in part*).
 - `claude-directsdk.md` — Claude subscriptions through Nous's DirectSDK provider on unpatched Hermes (*in part*).
 - `hermes-updates.md` — how new Hermes versions reach a box, and where Settings shows the version.
-- `digger.md` — Digger, Whombat's own TypeScript engine beside Hermes: pod shape, JSON-lines protocol, crash-safe writes, DirectSDK port, timing and yardstick.
+- `digger.md` — Digger, Whombat's default TypeScript engine (with dormant Hermes fallback): pod shape, concurrency, JSON-lines protocol, crash-safe writes, DirectSDK port, timing and yardstick.
 - `managed-runtime.md` — the runtime on the appliance: session endpoint, enrolment, durable commands, events (*in part*).
 - `managed-db.md` — schema compatibility classes and floors, checkpoints, migration authority, the CLI's commands.
 - `write-lock.md` — a write holds the burrow lock briefly: outside calls after the commit, a guard, a one-minute limit.

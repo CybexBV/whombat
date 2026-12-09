@@ -1054,6 +1054,23 @@ describe('Looks ahead (looks-ahead.md)', () => {
     const [forgotten] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, staleTurn));
     expect(forgotten?.providerSessionId).toBeNull();
 
+    // Ended Digger ahead sessions are tidied the same way.
+    await t.services.db
+      .update(dispatches)
+      .set({ providerSessionId: 'digger:ahead-session-2' })
+      .where(eq(dispatches.id, staleTurn));
+    await watchAhead(t.services, TEST_BURROW_ID, ready);
+    const diggerDrops = await t.services.db
+      .select()
+      .from(hermesSessionDrops)
+      .where(eq(hermesSessionDrops.sessionId, 'digger:ahead-session-2'));
+    expect(diggerDrops).toHaveLength(1);
+    const [forgottenDigger] = await t.services.db
+      .select()
+      .from(dispatches)
+      .where(eq(dispatches.id, staleTurn));
+    expect(forgottenDigger?.providerSessionId).toBeNull();
+
     // Nothing begins after 20:30.
     now = new Date('2026-12-13T20:35:00Z');
     expect(await watchAhead(t.services, TEST_BURROW_ID, ready)).toBeNull();
