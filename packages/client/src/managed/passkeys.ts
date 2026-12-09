@@ -534,7 +534,7 @@ export interface PasskeySignInDeps {
    * owner-signed Whombat list instead of a cloud account session.
    */
   openPersonalEnroll?: PersonalSignInDeps['openEnroll'];
-  /** The Home boxes of a personal passkey's list (Whombat home.md HOM-137): left out, each box is asked as a Whombat. */
+  /** The Home boxes of a personal passkey's list: left out, each box is asked as a Whombat. */
   personalHome?: PersonalSignInDeps['home'];
   /** What the screen says while it works. */
   onStep?(step: PasskeySignInStep, appliance?: { name: string | null }): void;

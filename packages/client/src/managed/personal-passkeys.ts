@@ -262,7 +262,7 @@ export interface PersonalPasskeyWhombatTarget {
 }
 
 /**
- * One Home box to link your passkey on (Whombat home.md HOM-135): the person's own sealed session with it. It keeps
+ * One Home box to link your passkey on: the person's own sealed session with it. It keeps
  * the passkey's key and list itself, the same as a Whombat; it has no backup key of a passkey's.
  */
 export interface PersonalPasskeyHomeTarget {
@@ -615,7 +615,7 @@ export async function makePersonalPasskey(
 }
 
 /**
- * Makes your passkey on a Home box (Whombat home.md HOM-135), the same way as on a Whombat: the list names this Home
+ * Makes your passkey on a Home box, the same way as on a Whombat: the list names this Home
  * box, and the touch names the app's Home key, the one its session knows (`personalPasskey.register`). A Home box has
  * no backup key of a passkey's. `PasskeyError('unsupported')` when the session can't say its key (a stand-in).
  */
@@ -715,7 +715,7 @@ function newestList(
 const RECORD_EMPTY_ANSWERS = 3;
 
 /**
- * Links your passkey on one or several Whombats and Home boxes with one touch (OPK-05; Whombat home.md HOM-135):
+ * Links your passkey on one or several Whombats and Home boxes with one touch (OPK-05):
  * begins at each (at most four at a time; one that doesn't answer is reported, never waited on), one assertion over
  * every (box, nonce) pair and one key of this device's, the list (this device's, and control's through one of them with
  * the same touch), the owner key opened with the touch's PRF to add the new boxes (a new signed revision), then
@@ -1009,7 +1009,7 @@ export async function setUpPersonalPasskeyHere(input: {
 }
 
 /**
- * Sets your passkey up on one Home box (Whombat home.md HOM-135), the way a Whombat's setup does: the person's own
+ * Sets your passkey up on one Home box, the way a Whombat's setup does: the person's own
  * passkey first, linked with one touch that names the app's Home key; only when the person picked none, and `make`
  * allows it, a new one. Answers which it was and the list to keep.
  */
@@ -1215,7 +1215,7 @@ export type PersonalHomeTouch =
   | { kind: 'offline' | 'refused' | 'failed'; reason: PasskeyErrorCode };
 
 /**
- * The Home boxes of a sign-in (Whombat home.md HOM-137, HOM-138): which boxes this device knows as Home boxes, and how
+ * The Home boxes of a sign-in: which boxes this device knows as Home boxes, and how
  * it lets itself in at one with the touch made at the account (`homePersonalSignIn` builds both from the app's stores).
  */
 export interface PersonalHomeSignIn {
@@ -1253,7 +1253,7 @@ export interface PersonalSignInDeps {
  * most four at a time): `enroll.passkey` at a Whombat, the Home session's hello at a Home box. Shared by
  * `signInWithPersonalPasskey` and unified `passkeySignIn`.
  *
- * Which boxes are Home boxes (Whombat home.md HOM-138): control's `homeBoxes` when it sends them, else the device's own
+ * Which boxes are Home boxes: control's `homeBoxes` when it sends them, else the device's own
  * Home list; any other box is asked as a Whombat, and only when that fails and its address is known, as a Home box.
  */
 export async function enrollPersonalPasskeyList(input: {
