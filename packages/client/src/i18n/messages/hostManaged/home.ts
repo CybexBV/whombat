@@ -2,7 +2,7 @@ import { treeCatalogs } from '../../tree';
 
 /**
  * The account site's home and account page, the sign-in page's way for someone new, the `/add` page and the menu under
- * a box's name (`managed/home.ts`). The prices are the contracts' (`link.price`, `link.priceYear`).
+ * a box's name (`managed/home.ts`). `{offer}` is the offer sentence with the price (`managed/link-offer.ts`).
  */
 export const HOME_WORDS = treeCatalogs(
   'hostManaged.home',
@@ -85,7 +85,7 @@ export const HOME_WORDS = treeCatalogs(
         code: { t: 'Enter the code', d: 'It changes every 15 minutes.' },
       },
       download: 'Download the installer',
-      offer: 'First month free, then {price} or {priceYear} for each Whombat. No card needed to start.',
+      offer: '{offer}. No card needed to start.',
       menu: {
         label: 'Your account, {email}',
         account: 'Account and billing',
@@ -224,8 +224,7 @@ export const HOME_WORDS = treeCatalogs(
         code: { t: 'Vul de code in', d: 'Die verandert elke 15 minuten.' },
       },
       download: 'Installatieprogramma downloaden',
-      offer:
-        'Eerste maand gratis, daarna {price} of {priceYear} per Whombat. Je hebt geen kaart nodig om te beginnen.',
+      offer: '{offer}. Je hebt geen kaart nodig om te beginnen.',
       menu: {
         label: 'Je account, {email}',
         account: 'Account en betalen',

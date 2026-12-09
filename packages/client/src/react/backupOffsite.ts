@@ -3,16 +3,61 @@
  * summary (`summary.offsite`, read with the Backups page's overview), so this only changes it — set up, removed, copied
  * now — and reads the page again after. A box from before has no `summary.offsite`: the page doesn't offer it.
  */
-import { useMutation } from '@tanstack/react-query';
-import type { BackupOffsiteState, BackupSetOffsiteInput } from '@whombat/protocol/session';
-import { useEffect } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  type BackupOffsiteLinkChoice,
+  type BackupOffsiteState,
+  type BackupSetOffsiteInput,
+  LINK_BACKUP_MINOR,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
+import { useCallback, useEffect } from 'react';
 import type { z } from 'zod';
-import { sessionOps } from '../session/managed-ops';
+import { QUERY_ROOT } from '../query/keys';
+import { OperationError, sessionOps } from '../session/managed-ops';
 import type { ApplianceSession } from '../session/types';
 import { useReloadBackupOptions } from './backupOptions';
+import { useSessionProtocol } from './context';
+
+export const BACKUP_OFFSITE_LINK_QUERY_KEY = [QUERY_ROOT, 'backup', 'offsite', 'link'] as const;
+
+/**
+ * Whether Whombat Link can keep the copy (`backup.offsite`'s `link`, session minor 127): what the owner's choice in the
+ * section shows. Null from an older box, for someone who isn't the owner, and while it isn't known.
+ */
+export function useBackupOffsiteLinkChoice(
+  session: ApplianceSession | null | undefined,
+): BackupOffsiteLinkChoice | null {
+  const knows = protocolAtLeast(useSessionProtocol(), LINK_BACKUP_MINOR);
+  const q = useQuery({
+    queryKey: BACKUP_OFFSITE_LINK_QUERY_KEY,
+    queryFn: async () => {
+      try {
+        return (await sessionOps.backupOffsite(session as ApplianceSession)).link ?? null;
+      } catch (error) {
+        // A box whose backup service can't say, or a member it refuses: no choice to show.
+        if (error instanceof OperationError) return null;
+        throw error;
+      }
+    },
+    enabled: !!session && knows,
+    retry: false,
+    staleTime: 60_000,
+  });
+  return q.data ?? null;
+}
+
+/** Reads Backups and the Whombat Link choice again after a change. */
+function useReloadOffsite(): () => Promise<void> {
+  const reload = useReloadBackupOptions();
+  const qc = useQueryClient();
+  return useCallback(async () => {
+    await Promise.all([reload(), qc.invalidateQueries({ queryKey: BACKUP_OFFSITE_LINK_QUERY_KEY })]);
+  }, [reload, qc]);
+}
 
 export function useBackupOffsiteActions(session: ApplianceSession | null | undefined) {
-  const reload = useReloadBackupOptions();
+  const reload = useReloadOffsite();
   const set = useMutation({
     mutationFn: (input: z.input<typeof BackupSetOffsiteInput>) =>
       sessionOps.backupSetOffsite(session as ApplianceSession, input),

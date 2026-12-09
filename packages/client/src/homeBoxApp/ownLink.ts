@@ -6,6 +6,7 @@
 import { type HomeCallOutput, type HomeInvite, OwnLinkHost } from '@whombat/home-api/v2';
 import type { HomeBoxEntry, OwnHomeBox } from '../homeBox/v2/boxes';
 import { homeSince } from '../homeBox/when';
+import { type LinkOffer, linkPriceWords } from '../managed/link-offer';
 import { homeBoxName } from './menu';
 import { fillWords, homeBoxAppWords } from './words';
 
@@ -31,8 +32,18 @@ export function ownLinkHostOf(host: string | null | undefined): string | null {
   return parsed.success ? parsed.data : null;
 }
 
-export function homeOwnLinkView(link: OwnLinkRead | undefined, locale?: string | null): OwnLinkView {
+/**
+ * `offerLink: false` (the iPhone, LNK-44): the row says what its own Link does, without the price. `offer`: what Link
+ * costs, when the app knows control's offer; else the built-in one.
+ */
+export function homeOwnLinkView(
+  link: OwnLinkRead | undefined,
+  locale?: string | null,
+  options: { offerLink?: boolean; offer?: LinkOffer | null } = {},
+): OwnLinkView {
   const w = homeBoxAppWords(locale).settings;
+  const price = linkPriceWords(options.offer, locale).monthLine;
+  const priced = options.offerLink !== false;
   const on = link?.on === true;
   const host = ownLinkHostOf(link?.host);
   const state = link && link.state !== 'off' ? w.ownLinkStates[link.state] : null;
@@ -40,7 +51,11 @@ export function homeOwnLinkView(link: OwnLinkRead | undefined, locale?: string |
     label: w.ownLink,
     on,
     lead: on ? w.ownLinkOn : w.ownLinkOff,
-    text: on ? w.ownLinkOnLine : w.ownLinkOffLine,
+    text: priced
+      ? fillWords(on ? w.ownLinkOnLine : w.ownLinkOffLine, { price })
+      : on
+        ? w.ownLinkOnLinePlain
+        : w.ownLinkOffLinePlain,
     note: on && state ? (host ? fillWords(w.ownLinkAt, { state, host }) : state) : null,
     finish: on && !host && link?.state !== 'unreachable' ? w.ownLinkFinish : null,
   };

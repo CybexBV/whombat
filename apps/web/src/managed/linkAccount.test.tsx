@@ -752,7 +752,7 @@ describe('Your Whombats', () => {
     expect(within(plan).getByText(/^Free until /)).toBeTruthy();
     expect(within(plan).queryByText(/Free month/)).toBeNull();
     expect(screen.getByTestId('link-discount').textContent).toBe(T.fromCode('FRIENDS'));
-    expect(screen.getByTestId('link-price').textContent).toMatch(/^Then €40 a year for each Whombat from /);
+    expect(screen.getByTestId('link-price').textContent).toMatch(/^From .*: €40 a year for up to 3 Whombats/);
     expect(within(plan).queryByText(T.paidYear)).toBeNull();
     unmount();
 

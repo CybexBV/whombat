@@ -1,12 +1,14 @@
 /**
  * Settings → This Whombat → Backups, A COPY SOMEWHERE ELSE (Whombat offsite-copy.md), in the fixture world: offered
  * while there is none, set up through the form (a refused key says which step failed, in the person's words), shown on
- * the top card under the main place, and a copy that keeps failing says why. Words come from the shared text, so
+ * the top card under the main place, and a copy that keeps failing says why. Whombat Link (Link Backup; Whombat
+ * link-per-account.md) is a choice beside it, turned on with the terms ticked, its space shown, and a copy whose Link
+ * Backup ended says until when it is kept. Words come from the shared text, so
  * rewording doesn't mean editing these.
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { backupOptionsText, offsiteText } from '@whombat/client/managed';
+import { backupOptionsText, offsiteLinkDialogText, offsiteText } from '@whombat/client/managed';
 import { describe, expect, it } from 'vitest';
 import { fixtureServices, renderApp } from '../../test/renderApp';
 
@@ -60,5 +62,55 @@ describe('A copy somewhere else', () => {
     const problem = await within(part).findByRole('alert');
     expect(problem.textContent).toContain(W.steps.keys);
     expect(part.querySelector('[data-backup-offsite-state="failing"]')).not.toBeNull();
+  });
+});
+
+describe('Whombat Link as the place', () => {
+  const D = offsiteLinkDialogText();
+
+  it('is a choice turned on with the terms ticked', async () => {
+    const user = userEvent.setup();
+    renderApp(PATH, fixtureServices({ backupFake: { offsite: null, linkChoice: true } }));
+    const part = await section();
+    const row = await waitFor(() => {
+      const found = part.querySelector<HTMLElement>('[data-backup-offsite-link]');
+      if (!found) throw new Error('no choice yet');
+      return found;
+    });
+    expect(row.textContent).toContain(W.link.name);
+    await user.click(within(row).getByRole('button', { name: W.link.turnOn }));
+    const dialog = await screen.findByRole('dialog');
+    const confirm = within(dialog).getByRole('button', { name: D.confirm });
+    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    await user.click(within(dialog).getByRole('checkbox'));
+    await user.click(confirm);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 5000 });
+    const on = await section();
+    await waitFor(() => expect(on.querySelector('[data-backup-offsite-state]')).not.toBeNull());
+    // The choice is gone once the copy is at Link, and its space is shown.
+    expect(on.querySelector('[data-backup-offsite-link]')).toBeNull();
+    expect(within(on).getByText(/12\.3\sGB/)).toBeTruthy();
+  });
+
+  it('isn’t offered when Whombat Link doesn’t offer it', async () => {
+    renderApp(PATH, fixtureServices({ backupFake: { offsite: null } }));
+    const part = await section();
+    await within(part).findByRole('button', { name: W.setUp });
+    expect(part.querySelector('[data-backup-offsite-link]')).toBeNull();
+  });
+
+  it('says until when a copy whose Link Backup ended is kept, and copies nothing new', async () => {
+    renderApp(PATH, fixtureServices({ backupFake: { offsite: 'linkReadOnly', linkChoice: true } }));
+    const part = await section();
+    const kept = await waitFor(() => {
+      const found = part.querySelector('[data-backup-offsite-kept]');
+      if (!found) throw new Error('no kept line yet');
+      return found;
+    });
+    expect(kept.textContent?.length).toBeGreaterThan(0);
+    // Nothing to copy now: turning it on again carries on with the same copies.
+    expect(within(part).queryByRole('button', { name: W.copyNow })).toBeNull();
+    expect(within(part).getByRole('button', { name: W.link.turnOn })).toBeTruthy();
+    expect(within(part).getByRole('button', { name: W.link.turnOff })).toBeTruthy();
   });
 });

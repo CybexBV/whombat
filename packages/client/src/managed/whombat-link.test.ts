@@ -1,8 +1,10 @@
-import { LINK_OFFER_TEXT, LINK_PRICE_TEXT } from '@whombat/protocol';
+import { LINK_OFFER_DEFAULT } from '@whombat/control-contracts';
+import { LINK_PRICE_TEXT } from '@whombat/protocol';
 import { TAILSCALE_OFF } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { OperationError } from '../session/managed-ops';
 import type { ApplianceSession } from '../session/types';
+import { linkOfferSentence } from './link-offer';
 import type { KnownAppliance } from './registry';
 import {
   addressRowView,
@@ -60,7 +62,10 @@ describe('linkRowView', () => {
   it('offers turning Link on when off, but not on the iPhone', () => {
     const off = linkRowView(link({}), { offerLink: true, now: NOW });
     expect(off).toMatchObject({ tone: 'mut', title: reachText('en').link.off, action: 'on', more: true });
-    expect(off.meta).toBe(LINK_OFFER_TEXT);
+    expect(off.meta).toBe(linkOfferSentence(null, 'en'));
+    // Control's offer, when the box has one, is the price said.
+    const offer = { ...LINK_OFFER_DEFAULT, monthCents: 500 };
+    expect(linkRowView(link({ offer }), { offerLink: true, now: NOW }).meta).toContain('€5 a month');
     const ios = linkRowView(link({}), { offerLink: false, now: NOW });
     expect(ios.action).toBeNull();
     expect(ios.meta).not.toMatch(/app\.whombat\.com|€/);
@@ -193,11 +198,11 @@ describe('linkBannerView', () => {
 describe('words and small parts', () => {
   it('says Easy and Expert as the installer does, the price from the one offer sentence', () => {
     const { easy, expert } = reachChoiceText('en');
-    expect(easy.price).toBe(LINK_OFFER_TEXT);
+    expect(easy.price).toBe(linkOfferSentence(null, 'en'));
     expect(easy.price).toContain(LINK_PRICE_TEXT);
     expect([...easy.points, ...expert.points, expert.line].join(' ')).not.toMatch(/€/);
     // The setup's one-time card is Easy's.
-    expect(reachText('en').offer).toMatchObject({ title: easy.label, tag: easy.tag, price: LINK_OFFER_TEXT });
+    expect(reachText('en').offer).toMatchObject({ title: easy.label, tag: easy.tag, price: easy.price });
   });
   it('reads link errors', () => {
     const e = (code: string) => new OperationError('link.on', 409, 'conflict', 'x', { code });

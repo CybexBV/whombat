@@ -12,6 +12,7 @@
  */
 import { createLink, Link } from '@tanstack/react-router';
 import { isBrandMark, WORDMARKS } from '@whombat/brand';
+import { WhombatLogo } from '@whombat/brand/logo';
 import { BrandMark } from '@whombat/brand/react';
 import { type ConnectionWords, sameNameKeys, settingsConnectionGroups } from '@whombat/client/connections';
 import { useSessionProtocol } from '@whombat/client/react';
@@ -124,6 +125,9 @@ export function ProviderLogo({ provider, size = 40 }: { provider: string; size?:
     <span className={c.logo} data-size={size} aria-hidden="true">
       {provider === 'github' ? (
         <GitHubMark size={glyph} />
+      ) : provider === 'whombat' ? (
+        // Whombat's own services (Whombat Link): Whombat's own logo.
+        <WhombatLogo height={glyph} />
       ) : provider === 'feedback' ? (
         <Icon icon={MessageSquareText} size={glyph} />
       ) : provider === FOUND_SERVER_ID ? (

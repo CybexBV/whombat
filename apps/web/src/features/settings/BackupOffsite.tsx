@@ -3,23 +3,32 @@
  * the backups in a bucket the person owns, away from home. Without one: one line that says why, and *Keep a copy
  * somewhere else*. With one: where it is, when it last copied, how many backups it holds, what went wrong and when
  * Whombat tries again, *Copy now*, *Change* and *Stop keeping a copy*. The form names the storage, its address, the
- * bucket and the key; Whombat checks the bucket before it keeps anything and says which step failed. The words and
- * views are `@whombat/client`'s (`offsiteView`, `offsiteInput`), so the phone says the same. A box from before doesn't
- * name a copy in its summary, and nothing is shown.
+ * bucket and the key; Whombat checks the bucket before it keeps anything and says which step failed. For the owner, while
+ * Whombat Link offers Link Backup (Whombat docs/decisions/link-per-account.md), a second choice: Whombat Link keeps the
+ * copy, turned on with the Subscription Terms ticked; once on, its space used, and until when a copy is kept after
+ * Link Backup ended; *Turn off* turns Link Backup off for the account. The words and views are `@whombat/client`'s
+ * (`offsiteView`, `offsiteInput`, `offsiteLinkChoice`), so the phone says the same. A box from before doesn't name a
+ * copy in its summary, and nothing is shown.
  */
 
 import {
   OFFSITE_PRESETS,
   type OffsiteForm,
+  type OffsiteLinkChoiceView,
   offsiteErrorText,
   offsiteFormFrom,
   offsiteInput,
-  offsitePlace,
+  offsiteLinkChoice,
+  offsiteLinkDialogText,
+  offsiteLinkInput,
   offsiteText,
   offsiteView,
+  SUBSCRIPTION_TERMS_URL,
+  SUBSCRIPTION_TERMS_VERSION,
 } from '@whombat/client/managed';
 import {
   useBackupOffsiteActions,
+  useBackupOffsiteLinkChoice,
   useBackupPlaces,
   useBackupServiceStatus,
   useFollowOffsiteCopy,
@@ -63,11 +72,16 @@ export function BackupOffsiteSection() {
   const actions = useBackupOffsiteActions(session);
   const [editing, setEditing] = useState<'new' | 'change' | null>(null);
   const [removing, setRemoving] = useState(false);
+  const [linking, setLinking] = useState(false);
   const [note, setNote] = useState<{ text: string; error: boolean } | null>(null);
   const offsite = status.data?.summary.offsite;
+  // Whombat Link as the place: for the owner, only while Link offers Link Backup, and not when the copy is there already.
+  const linkChoice = offsiteLinkChoice(useBackupOffsiteLinkChoice(session), currentLocale());
+  const choice = offsite?.provider === 'link' ? null : linkChoice;
   useFollowOffsiteCopy(offsite?.state);
   // A box from before (or one whose backup service isn't answering now) doesn't say: nothing to show or offer.
   if (offsite === undefined) return null;
+  const removeWords = offsite ? offsiteView(offsite, currentLocale()).remove : null;
 
   const copyNow = async () => {
     setNote(null);
@@ -101,6 +115,7 @@ export function BackupOffsiteSection() {
             onCopy={() => void copyNow()}
             onChange={() => setEditing('change')}
             onRemove={() => setRemoving(true)}
+            onTurnOn={() => setLinking(true)}
           />
         ) : (
           <div className={styles.row}>
@@ -122,7 +137,19 @@ export function BackupOffsiteSection() {
             </Button>
           </div>
         )}
+        {choice ? <LinkChoiceRow choice={choice} onTurnOn={() => setLinking(true)} /> : null}
       </div>
+
+      {linking ? (
+        <LinkDialog
+          onClose={() => setLinking(false)}
+          onSave={async (terms) => {
+            await actions.set.mutateAsync(offsiteLinkInput(terms));
+            setLinking(false);
+            setNote(null);
+          }}
+        />
+      ) : null}
 
       {editing ? (
         <OffsiteDialog
@@ -137,15 +164,11 @@ export function BackupOffsiteSection() {
       ) : null}
 
       <Modal open={removing} onOpenChange={(open) => !open && setRemoving(false)} width="md">
-        {removing && offsite ? (
+        {removing && removeWords ? (
           <div className={tw.dialog}>
             <div className={tw.dialogHead}>
-              <ModalTitle className={tw.dialogTitle}>
-                {interpolate(W.removeTitle, { place: offsitePlace(offsite) })}
-              </ModalTitle>
-              <ModalDescription className={tw.dialogLead}>
-                {interpolate(W.removeLead, { place: offsitePlace(offsite) })}
-              </ModalDescription>
+              <ModalTitle className={tw.dialogTitle}>{removeWords.title}</ModalTitle>
+              <ModalDescription className={tw.dialogLead}>{removeWords.lead}</ModalDescription>
             </div>
             <div className={tw.dialogActions}>
               <ModalClose asChild>
@@ -154,7 +177,7 @@ export function BackupOffsiteSection() {
                 </Button>
               </ModalClose>
               <Button variant="primary" size="lg" onClick={() => void remove()}>
-                {W.removeConfirm}
+                {removeWords.confirm}
               </Button>
             </div>
           </div>
@@ -171,11 +194,13 @@ function OffsiteRows({
   onCopy,
   onChange,
   onRemove,
+  onTurnOn,
 }: {
   offsite: BackupOffsite;
   note: { text: string; error: boolean } | null;
   copying: boolean;
   onCopy: () => void;
+  onTurnOn: () => void;
   onChange: () => void;
   onRemove: () => void;
 }) {
@@ -194,15 +219,26 @@ function OffsiteRows({
               {view.problem}
             </span>
           ) : null}
+          {view.kept ? (
+            <span className={styles.rowMeta} data-backup-offsite-kept="">
+              {view.kept}
+            </span>
+          ) : null}
           {note ? (
             <span className={note.error ? bp.error : styles.rowMeta} role={note.error ? 'alert' : 'status'}>
               {note.text}
             </span>
           ) : null}
         </div>
-        <Button variant="secondary" size="sm" disabled={copying || !view.canCopy} onClick={onCopy}>
-          {copying || !view.canCopy ? W.copyingNow : W.copyNow}
-        </Button>
+        {view.readOnly ? (
+          <Button variant="secondary" size="sm" onClick={onTurnOn}>
+            {W.link.turnOn}
+          </Button>
+        ) : (
+          <Button variant="secondary" size="sm" disabled={copying || !view.canCopy} onClick={onCopy}>
+            {copying || !view.canCopy ? W.copyingNow : W.copyNow}
+          </Button>
+        )}
       </div>
       {view.rows.map((row) => (
         <div key={row.label} className={os.detail}>
@@ -212,18 +248,94 @@ function OffsiteRows({
       ))}
       <div className={styles.row}>
         <div className={styles.rowMain}>
-          <span className={styles.rowMeta}>{W.sameRule}</span>
+          <span className={styles.rowMeta}>{view.sameRule}</span>
         </div>
         <div className={os.actions}>
           <Button variant="secondary" size="sm" onClick={onChange}>
             {W.change}
           </Button>
           <Button variant="ghost" size="sm" onClick={onRemove}>
-            {W.remove}
+            {view.remove.label}
           </Button>
         </div>
       </div>
     </>
+  );
+}
+
+/** Whombat Link as the place for the copy: Whombat's own mark, what it gives, and *Turn on*. */
+function LinkChoiceRow({ choice, onTurnOn }: { choice: OffsiteLinkChoiceView; onTurnOn: () => void }) {
+  return (
+    <div className={styles.row} data-backup-offsite-link="">
+      <ProviderLogo provider="whombat" size={32} />
+      <div className={styles.rowMain}>
+        <span className={styles.rowTitle}>{choice.title}</span>
+        <span className={styles.rowMeta}>{choice.meta}</span>
+      </div>
+      <Button variant="secondary" size="sm" onClick={onTurnOn}>
+        {choice.turnOn}
+      </Button>
+    </div>
+  );
+}
+
+/** Turn Link Backup on for this Whombat's copy: what it does in two sentences and the Subscription Terms to tick. */
+function LinkDialog({ onClose, onSave }: { onClose: () => void; onSave: (terms: string) => Promise<void> }) {
+  const D = offsiteLinkDialogText(currentLocale());
+  const [agreed, setAgreed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const id = useId();
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!agreed) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onSave(SUBSCRIPTION_TERMS_VERSION);
+    } catch (err) {
+      setError(offsiteErrorText(err, currentLocale()));
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal open onOpenChange={(open) => !open && !busy && onClose()} width="md">
+      <form className={tw.dialog} onSubmit={(e) => void save(e)} noValidate data-backup-offsite-link-form="">
+        <div className={tw.dialogHead}>
+          <ModalTitle className={tw.dialogTitle}>{D.title}</ModalTitle>
+          <ModalDescription className={tw.dialogLead}>{D.lead}</ModalDescription>
+        </div>
+        <div className={os.check}>
+          <input
+            id={id}
+            type="checkbox"
+            className={os.checkBox}
+            checked={agreed}
+            disabled={busy}
+            onChange={(e) => setAgreed(e.target.checked)}
+          />
+          <label htmlFor={id} className={os.checkLabel}>
+            {D.termsAgree}{' '}
+            <a href={SUBSCRIPTION_TERMS_URL} target="_blank" rel="noopener">
+              {D.termsLink}
+            </a>
+          </label>
+        </div>
+        {error ? (
+          <p className={bd.error} role="alert">
+            {error}
+          </p>
+        ) : null}
+        <div className={tw.dialogActions}>
+          <Button variant="secondary" size="lg" type="button" disabled={busy} onClick={onClose}>
+            {D.cancel}
+          </Button>
+          <Button variant="primary" size="lg" type="submit" disabled={busy || !agreed}>
+            {busy ? D.turningOn : D.confirm}
+          </Button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

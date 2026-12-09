@@ -186,7 +186,7 @@ test('the free month: Checkout by the year, the code on the payment page; busy s
   await page.getByRole('button', { name: 'Add a card' }).click();
   await expect(page.getByText('You’re subscribed to Whombat Link.')).toBeVisible({ timeout: 20_000 });
   // Still the free month; the yearly price is what follows it. After paying, changes are the portal's.
-  await expect(page.getByTestId('link-price')).toContainText('Then €40 a year for each Whombat from');
+  await expect(page.getByTestId('link-price')).toContainText('€40 a year for up to 3 Whombats');
   await expect(page.locator('[data-row="interval"]')).toHaveCount(0);
   // Stripe has no subscription after all: the portal says so and the card offers Subscribe.
   await fake(page, 'linkStripe', false);
@@ -228,4 +228,26 @@ test('a Whombat removed from Link after a confirmation; Link ending says until w
 test('the legal pages stay public', async ({ page }) => {
   await page.goto('/legal/subscription-terms');
   await expect(page.getByRole('heading', { name: 'Whombat Subscription Terms' })).toBeVisible();
+});
+
+test('Link Backup on the account page: turned on with the terms ticked, then off, its copies kept', async ({
+  page,
+}) => {
+  await signInNew(page);
+  await page.goto(`/link?code=${await fake<string>(page, 'linkCode', 'Home')}`);
+  await agree(page);
+  await page.getByRole('button', { name: 'Add it' }).click();
+  await expect(page.getByRole('heading', { name: /is added$/ })).toBeVisible();
+  await page.goto('/account');
+  const card = page.getByTestId('link-backup');
+  await expect(card).toContainText('Link Backup');
+  await card.getByRole('button', { name: 'Turn on' }).click();
+  const turnOn = card.locator('[data-row="link-backup-on"]').getByRole('button', { name: 'Turn on' });
+  await expect(turnOn).toBeDisabled();
+  await card.getByRole('checkbox', { name: 'I agree to the Whombat Subscription Terms' }).check();
+  await turnOn.click();
+  await expect(card).toContainText(/On · .* of 50\sGB used/);
+  await card.getByRole('button', { name: 'Turn off' }).click();
+  await card.locator('[data-row="link-backup-off"]').getByRole('button', { name: 'Turn off' }).click();
+  await expect(card).toContainText(/kept until/);
 });
