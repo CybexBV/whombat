@@ -4,10 +4,11 @@
  * boxes, an older organization's, the ones this phone is let in to) as the name menu draws it: its letter on its colour
  * with a dot for its state, its name, its line and address, its purpose. Under each, its buttons: Settings, Open (or
  * Let this phone in) and ⋯ with the rest (Rename in the row, Purpose and colour, Forget on this phone, Remove from
- * Whombat Link, each asked first where it can't be undone here). Then one way to add a Whombat, the person's Whombat
- * Home boxes under YOUR HOMES as the name menu lists them, the plan and the account; deleting the account sits apart at
- * the very bottom.
+ * Whombat Link, each asked first where it can't be undone here). Then one way to add a Whombat (and, with none yet, a
+ * Whombat Home), the person's Whombat Home boxes under YOUR HOMES as the name menu lists them, the plan and the account;
+ * deleting the account sits apart at the very bottom. A home no Whombat of theirs carries opens in the Home-only pages.
  */
+import { homeBoxEntries } from '@whombat/client/home-box/v2';
 
 import {
   homeBoxAppWords,
@@ -69,6 +70,7 @@ import {
   rowMenuSpec,
   rowPickOf,
   SETTINGS_PATH,
+  standaloneHomeRows,
   type WhombatReach,
 } from './manageWhombats';
 import { ErrorLine } from './ui';
@@ -114,6 +116,10 @@ export interface ManageWhombatsProps {
   onSignIn?: () => void;
   /** The Whombat Home boxes this phone joined itself; none where the phone keeps no list (a test). */
   ownHomes?: OwnHomeBoxStore | null;
+  /** Adds a Whombat Home without a Whombat: offered while there is no Whombat to list. */
+  onAddHome?: () => void;
+  /** Opens a home no Whombat of the person's carries, by its own way (the home network or its own Link). */
+  onOpenHome?: (box: string) => void;
 }
 
 const NO_OWN_HOMES: readonly never[] = [];
@@ -141,10 +147,11 @@ export function ManageWhombatsScreen(props: ManageWhombatsProps) {
       });
   const plan = linked ? homePlanLine(linked, undefined, rawLocale) : null;
   const homes = useManageHomes(props, reach.reach, rawLocale);
-  // A home opens in the Whombat that carries it, at the home's pages.
+  // A home opens in the Whombat that carries it, at the home's pages; one none carries, in the Home-only pages.
   const openHome = (home: ManageHomeRow) => {
     const known = props.known.find((k) => k.enrolled && k.device === home.openIn);
     if (known) props.onOpen({ kind: 'known', known }, homeBoxPath(home.box));
+    else if (home.opens) props.onOpenHome?.(home.box);
   };
   // Asked again: the lists, and the Whombats this page couldn't reach.
   const refresh = () => {
@@ -266,6 +273,7 @@ export function ManageWhombatsScreen(props: ManageWhombatsProps) {
         <Intro title={w.emptyTitle} sub={w.emptySub} />
         {problems}
         {add}
+        {props.onAddHome ? <AddHomeRow onPress={props.onAddHome} /> : null}
         <YourHomes homes={homes} onOpen={openHome} />
         {apart}
       </>,
@@ -369,9 +377,12 @@ export function ManageWhombatsScreen(props: ManageWhombatsProps) {
   );
 }
 
-/** The person's Whombat Home boxes: those their own Whombats link (each says them to its owner) and this phone's own. */
+/**
+ * The person's Whombat Home boxes: those their own Whombats link (each says them to its owner) and this phone's own. A
+ * home that opens in none of their Whombats still opens here when the phone has a way to it and a place to open it.
+ */
 function useManageHomes(
-  props: Pick<ManageWhombatsProps, 'known' | 'lastOpened' | 'ownHomes'>,
+  props: Pick<ManageWhombatsProps, 'known' | 'lastOpened' | 'ownHomes' | 'onOpenHome'>,
   reachOf: (device: string) => WhombatReach | undefined,
   locale: string,
 ): ManageHomeRow[] {
@@ -380,23 +391,31 @@ function useManageHomes(
   const read = () => store?.list() ?? NO_OWN_HOMES;
   const own = useSyncExternalStore(subscribe, read, read);
   const fallbackName = whombatLinkText(locale).yourWhombatTitle;
-  return manageHomeRows({
-    whombats: props.known
-      .filter((k) => k.enrolled)
-      .map((k) => {
-        const reach = reachOf(k.device);
-        return {
-          device: k.device,
-          name: k.name ?? fallbackName,
-          online: reach?.open === true,
-          boxes: reach?.homes ?? null,
-        };
-      }),
-    own,
-    app: 'phone',
-    prefer: props.lastOpened,
-    locale,
-  });
+  const whombats = props.known
+    .filter((k) => k.enrolled)
+    .map((k) => {
+      const reach = reachOf(k.device);
+      return {
+        device: k.device,
+        name: k.name ?? fallbackName,
+        online: reach?.open === true,
+        boxes: reach?.homes ?? null,
+      };
+    });
+  const rows = manageHomeRows({ whombats, own, app: 'phone', prefer: props.lastOpened, locale });
+  if (!props.onOpenHome) return rows;
+  return standaloneHomeRows(rows, homeBoxEntries({ whombats, own, app: 'phone' }));
+}
+
+/** The Home boxes this phone joined itself, under YOUR HOMES, each opening in the Home-only pages (no Whombat here). */
+export function OwnHomes({ store, onOpen }: { store: OwnHomeBoxStore; onOpen: (box: string) => void }) {
+  const { rawLocale } = useI18n();
+  const homes = useManageHomes(
+    { known: [], lastOpened: null, ownHomes: store, onOpenHome: onOpen },
+    () => undefined,
+    rawLocale,
+  );
+  return <YourHomes homes={homes} onOpen={(home) => home.opens && onOpen(home.box)} />;
 }
 
 /**
@@ -958,6 +977,46 @@ function AddRow({ onPress }: { onPress: () => void }) {
         </Text>
         <Text size={13} color={theme.colors.mut}>
           {w.addHint}
+        </Text>
+      </View>
+    </Touchable>
+  );
+}
+
+/** “Add a Whombat Home”: the same dashed row as adding a Whombat, for a person with no Whombat yet. */
+function AddHomeRow({ onPress }: { onPress: () => void }) {
+  const theme = useTheme();
+  const { rawLocale } = useI18n();
+  const s = homeBoxAppWords(rawLocale).standalone.phone;
+  return (
+    <Touchable
+      onPress={onPress}
+      feedback="wash"
+      ringRadius={16}
+      accessibilityRole="button"
+      accessibilityLabel={s.addHome}
+      accessibilityHint={s.addHomeLine}
+      testID="manage-add-home"
+      style={{
+        minHeight: 70,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 14,
+        paddingVertical: 13,
+        paddingHorizontal: 18,
+        borderRadius: 16,
+        borderWidth: 1.5,
+        borderStyle: 'dashed',
+        borderColor: theme.colors.line2,
+      }}
+    >
+      <HomeMark size={44} />
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text size={15} weight={500}>
+          {s.addHome}
+        </Text>
+        <Text size={13} color={theme.colors.mut}>
+          {s.addHomeLine}
         </Text>
       </View>
     </Touchable>
