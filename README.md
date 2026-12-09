@@ -73,7 +73,7 @@ Your data lives on the box, and it works with the Claude or ChatGPT you already 
    | Phone notifications | Yes, on iPhone and Android, even with the app closed | Not while the app is closed |
    | When it goes offline | An email and a notification on your phones | Nothing tells you |
    | Shared links and remote help | Yes | Not available |
-   | Price | First month free, then €2.50 a month or €25 a year (sold in EU countries for now) | Free |
+   | Price | First month free, then €4 a month for up to 3 Whombats, €1.50 a month for each one more (sold in EU countries for now) | Free |
 
 5. **Claim it.** Open the address the screen shows and type in its letters (with Whombat Link, sign in or create an
    account at [app.whombat.com](https://app.whombat.com) first). Now it's yours.
@@ -127,9 +127,10 @@ again.
 
 ## Whombat Link
 
-Whombat is free and open source, and it works on its own. Whombat Link is our optional service, **€2.50 a month or
-€25 a year per Whombat, VAT included, with the first month free** (no card needed to start). It is sold in EU
-countries for now; the Expert way with Tailscale or Headscale works everywhere.
+Whombat is free and open source, and it works on its own. Whombat Link is our optional service, **€4 a month (or €40
+a year) for up to 3 Whombats, and €1.50 a month (€15 a year) for each one more, VAT included, with the first month
+free** (no card needed to start). It is sold in EU countries for now; the Expert way with Tailscale or Headscale works
+everywhere.
 
 | Whombat Link adds | Every Whombat has, free |
 |---|---|

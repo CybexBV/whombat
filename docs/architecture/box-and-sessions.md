@@ -32,7 +32,10 @@ the own address, phone push through control, remote help's switches (on and grac
 envelope copies work; nothing else depends on it. The owner turns Link on (`link.on`: the runtime signs its part of the
 box's registration from `device.json` with the content key, the manager adds its own and sends `link.begin`, with no
 `kind`, which control takes as a Whombat; a Home box sends `homebox`, [home.md](../decisions/home.md)) or off
-(`link.off`), each a signed appliance event; a change control made is recorded as `link.state_changed`. While Link is
+(`link.off`), each a signed appliance event; a change control made is recorded as `link.state_changed`. Link is one
+subscription per account ([link-per-account.md](../decisions/link-per-account.md)); control sends its price as numbers
+(`LinkOffer`) with the Link state, and `reach.get`'s `link.offer` passes them to the apps, which word the price
+themselves (`packages/client` `linkPriceWords`, the built-in prices when control sends none; never on the iPhone). While Link is
 on or in grace the runtime also gives the manager the box's name through `link.on` whenever it is named or renamed, so
 the account site shows it (`LinkService.tellName`; the manager sends only a name control lacks, once control says Link
 still runs). `reach.get`

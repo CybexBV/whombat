@@ -255,9 +255,13 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       ownLinkOn: 'On.',
       ownLinkOff: 'Off.',
       ownLinkOnLine:
-        'The Home box connects to Whombat’s relay itself, so your phones and Whombats elsewhere reach it. It costs €2.50 a month.',
+        'The Home box connects to Whombat’s relay itself, so your phones and Whombats elsewhere reach it. It’s one of the boxes on your Whombat Link: {price}.',
       ownLinkOffLine:
-        'You reach it at home and through your Whombats. Switched on, the Home box connects to Whombat’s relay itself, for €2.50 a month.',
+        'You reach it at home and through your Whombats. Switched on, the Home box connects to Whombat’s relay itself, as one of the boxes on your Whombat Link: {price}.',
+      ownLinkOnLinePlain:
+        'The Home box connects to Whombat’s relay itself, so your phones and Whombats elsewhere reach it.',
+      ownLinkOffLinePlain:
+        'You reach it at home and through your Whombats. Switched on, the Home box connects to Whombat’s relay itself.',
       ownLinkStates: {
         off: 'Off',
         connecting: 'Connecting…',
@@ -581,9 +585,13 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       ownLinkOn: 'Aan.',
       ownLinkOff: 'Uit.',
       ownLinkOnLine:
-        'De Home-box maakt zelf verbinding met de relay van Whombat, zodat je telefoons en Whombats ergens anders hem bereiken. Dit kost €2,50 per maand.',
+        'De Home-box maakt zelf verbinding met de relay van Whombat, zodat je telefoons en Whombats ergens anders hem bereiken. Hij is een van de boxen op je Whombat Link: {price}.',
       ownLinkOffLine:
-        'Je bereikt hem thuis en via je Whombats. Zet je dit aan, dan maakt de Home-box zelf verbinding met de relay van Whombat, voor €2,50 per maand.',
+        'Je bereikt hem thuis en via je Whombats. Zet je dit aan, dan maakt de Home-box zelf verbinding met de relay van Whombat, als een van de boxen op je Whombat Link: {price}.',
+      ownLinkOnLinePlain:
+        'De Home-box maakt zelf verbinding met de relay van Whombat, zodat je telefoons en Whombats ergens anders hem bereiken.',
+      ownLinkOffLinePlain:
+        'Je bereikt hem thuis en via je Whombats. Zet je dit aan, dan maakt de Home-box zelf verbinding met de relay van Whombat.',
       ownLinkStates: {
         off: 'Uit',
         connecting: 'Verbinden…',

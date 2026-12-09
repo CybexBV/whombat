@@ -3,7 +3,7 @@
 John, 2026-11-19. Whombat Link (`whombat-link.md`, LNK-) goes to production, and production is the only environment:
 the Hetzner server runs control, the relay, the door, the account site and admin. The installer asks **Easy** (Whombat
 Link) or **Expert** (Tailscale or Headscale); a Whombat can switch later in Settings. Link costs “First month free, then
-€2.50 a month or €25 a year”. admin.whombat.com gives free time and makes promotion codes. app.whombat.com manages the
+€4 a month for up to 3 Whombats, €1.50 a month for each one more” (link-per-account.md). admin.whombat.com gives free time and makes promotion codes. app.whombat.com manages the
 person's Whombats and opens the one they choose. Inside a Whombat the person chooses **Beta** or **Production** updates.
 DEV is retired once Home has moved. The box's own address is `own-address.md`. Shapes: contracts 4.6.0 (CT-1772…CT-1776).
 
@@ -26,7 +26,7 @@ Whombat `ONE-` is `one-whombat.md`'s prefix, so here they are `ENV-` (decision-i
 
 | ID | Decision | Why |
 | --- | --- | --- |
-| ENV-07 | **Yearly plan**: €25 a year incl. VAT per Whombat beside €2.50 a month; chosen at checkout, switchable in Stripe's portal. One offer sentence everywhere: “First month free, then €2.50 a month or €25 a year” (`LINK_OFFER_TEXT`). | A yearly price people asked for; one sentence so no page says something else. |
+| ENV-07 | *Superseded by link-per-account.md LPA-01 (the price per account) and LPA-04 (control says the offer, the apps word it); the yearly plan, chosen at checkout and switched in Stripe's portal, holds.* **Yearly plan**: €25 a year incl. VAT per Whombat beside €2.50 a month; chosen at checkout, switchable in Stripe's portal. One offer sentence everywhere: “First month free, then €2.50 a month or €25 a year” (`LINK_OFFER_TEXT`). | A yearly price people asked for; one sentence so no page says something else. |
 | ENV-08 | **Promotion codes**: Checkout shows Stripe's code field; admin makes codes (free 3, 6 or 12 months, or a percentage; how many uses; until when). | Launch offers and partners without a code change. |
 | ENV-09 | **Free time** in admin: 3 months, 6 months, 1 year or forever, with a required note; it can be stopped. During the free month it starts when the free month ends, otherwise today. Seven days before it ends, without a card on file, control mails “add a card to keep Link”. Shown on the dashboard and on the account page (“Free until 19 May 2027”). | Friends, testers and support cases, without anyone losing Link by surprise. |
 | ENV-10 | **Admin changes are guarded**: passkey sign-in for panel users (a password alone is not enough in production), allowed networks, CSRF tokens on every form, every change in an audit log (who, what, why, when) shown on the account; changes go through control's normal write path. | Admin can now change what people pay. |

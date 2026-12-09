@@ -7,6 +7,8 @@ import {
   offsiteFormFrom,
   offsiteInput,
   offsiteLine,
+  offsiteLinkChoice,
+  offsiteLinkInput,
   offsiteText,
   offsiteView,
 } from './backup-offsite';
@@ -123,5 +125,58 @@ describe('the form', () => {
       },
     );
     expect(offsiteErrorText(refused, 'nl')).toBe(offsiteText('nl').steps.keys);
+  });
+});
+
+describe('Whombat Link as the place', () => {
+  const atLink = (link: NonNullable<BackupOffsite['link']>) =>
+    copy({ provider: 'link', display: 'Whombat Link', endpoint: '', bucket: '', folder: '', link });
+
+  it('is offered only while Link offers Link Backup, with the account’s space', () => {
+    expect(offsiteLinkChoice(undefined)).toBeNull();
+    expect(offsiteLinkChoice({ available: false, on: false, quotaBytes: null, usedBytes: null })).toBeNull();
+    const fresh = offsiteLinkChoice({ available: true, on: false, quotaBytes: null, usedBytes: null }, 'en');
+    expect(fresh).toMatchObject({ title: 'Whombat Link' });
+    expect(fresh?.meta).toMatch(/50\sGB/);
+    // Another Whombat of the account turned it on already: its use is said.
+    const on = offsiteLinkChoice(
+      { available: true, on: true, quotaBytes: 50_000_000_000, usedBytes: 12_300_000_000 },
+      'en',
+    );
+    expect(on?.meta).toContain('12.3');
+    expect(
+      offsiteLinkChoice({ available: true, on: false, quotaBytes: null, usedBytes: null }, 'nl')?.meta,
+    ).not.toBe(fresh?.meta);
+  });
+
+  it('shows the space used, and Turn off for the account', () => {
+    const view = offsiteView(
+      atLink({ quotaBytes: 50_000_000_000, usedBytes: 12_300_000_000, readOnly: false, deleteAt: null }),
+      'en',
+    );
+    expect(view.rows.map((r) => r.value).join(' ')).toMatch(/12\.3\sGB.*50\sGB/);
+    expect(view.rows[0]?.value).toBe('Whombat Link');
+    expect(view.kept).toBeNull();
+    expect(view.canCopy).toBe(true);
+    expect(view.remove.label).toBe(offsiteText('en').link.turnOff);
+    expect(view.remove.lead).toContain('30');
+  });
+
+  it('says until when a read-only copy is kept, and copies nothing new', () => {
+    const view = offsiteView(
+      atLink({ quotaBytes: 50_000_000_000, usedBytes: 1, readOnly: true, deleteAt: '2027-01-09T12:00:00Z' }),
+      'en',
+    );
+    expect(view.kept).toContain('9 January');
+    expect(view.canCopy).toBe(false);
+    expect(view.readOnly).toBe(true);
+    expect(view.line.dot).toBe('warn');
+    expect(offsiteView(atLink({ quotaBytes: 1, usedBytes: 1, readOnly: true, deleteAt: null })).kept).toBe(
+      offsiteText().link.keptSoon,
+    );
+  });
+
+  it('turns it on with the terms version the owner ticked', () => {
+    expect(offsiteLinkInput('2026-12-09')).toEqual({ provider: 'link', terms: { version: '2026-12-09' } });
   });
 });

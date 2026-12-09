@@ -3,7 +3,7 @@ import { treeCatalogs } from '../../tree';
 /**
  * Reach in This Whombat (Whombat Link, its address, Tailscale), Easy or Expert, the update channel, the Link-ended
  * banner, the setup on the box's page and the boxes this device knows (`managed/whombat-link.ts`). The offer sentence
- * with the price is the contracts' (`linkOfferText`).
+ * with the price is `managed/link-offer.ts`'s, from control's offer.
  */
 export const WHOMBAT_LINK_WORDS = treeCatalogs(
   'hostManaged.whombatLink',

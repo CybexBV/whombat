@@ -5,12 +5,18 @@
  * doesn't name one, and nothing is shown).
  */
 
-import { interpolate } from '@whombat/core/i18n';
+import { SUBSCRIPTION_TERMS_VERSION } from '@whombat/control-contracts';
+import { formatLocaleOf, interpolate } from '@whombat/core/i18n';
+import { formatBytes } from '@whombat/core/text';
+import { LINK_BACKUP_INCLUDED_GB, LINK_BACKUP_KEEP_AFTER_END_DAYS } from '@whombat/protocol';
 import {
   type BackupOffsite,
   type BackupOffsiteBucketProvider,
+  type BackupOffsiteLinkChoice,
+  type BackupOffsiteLinkSpace,
   BackupOffsiteStep,
   type BackupSetOffsiteBucketInput,
+  type BackupSetOffsiteLinkInput,
   offsitePlaceName,
 } from '@whombat/protocol/session';
 import type { z } from 'zod';
@@ -70,20 +76,36 @@ export interface OffsiteRow {
   value: string;
 }
 
+/** How the copy is stopped: “Stop keeping a copy” for a bucket, “Turn off” (Link Backup, for the account) at Link. */
+export interface OffsiteRemoveWords {
+  label: string;
+  title: string;
+  lead: string;
+  confirm: string;
+}
+
 /** The section's view of a copy that is set up. */
 export interface OffsiteView {
   line: OffsiteLine;
-  /** The storage's name and the bucket (and folder) on it. */
+  /** The storage's name and the bucket (and folder) on it; at Whombat Link, the account's space used. */
   rows: OffsiteRow[];
   /** What went wrong, in plain words, and when Whombat tries again; null while it works. */
   problem: string | null;
-  /** “Copy now” is offered (not while a copy runs). */
+  /** At Whombat Link after Link Backup or Link ended: until when the copy is kept (“… kept until 9 January …”). */
+  kept: string | null;
+  /** “Copy now” is offered (not while a copy runs, nor at Link while it is read-only). */
   canCopy: boolean;
+  /** At Whombat Link after Link Backup or Link ended: *Turn on* (the same copies carry on) takes Copy now's place. */
+  readOnly: boolean;
+  /** How the copy's keep rule is said under the rows. */
+  sameRule: string;
+  remove: OffsiteRemoveWords;
 }
 
 export function offsiteView(offsite: BackupOffsite, locale?: string | null): OffsiteView {
   const T = offsiteText(locale);
-  const where = [offsitePlace(offsite), [offsite.bucket, offsite.folder].filter(Boolean).join('/')]
+  const place = offsitePlace(offsite);
+  const where = [place, [offsite.bucket, offsite.folder].filter(Boolean).join('/')]
     .filter((part, i, all) => part && all.indexOf(part) === i)
     .join(' · ');
   const rows: OffsiteRow[] = [
@@ -92,6 +114,8 @@ export function offsiteView(offsite: BackupOffsite, locale?: string | null): Off
   ];
   if (offsite.newestInCopyAt) rows.push({ label: T.rows.newest, value: ago(offsite.newestInCopyAt, locale) });
   if (offsite.backupsInCopy > 0) rows.push({ label: T.rows.count, value: T.count(offsite.backupsInCopy) });
+  const space = offsite.provider === 'link' ? offsite.link : undefined;
+  if (space) rows.push({ label: T.link.space, value: offsiteLinkUsage(space, locale) });
   const failing = offsite.state === 'failing' && offsite.lastFailure;
   const problem = failing
     ? [
@@ -101,7 +125,108 @@ export function offsiteView(offsite: BackupOffsite, locale?: string | null): Off
         .filter(Boolean)
         .join(' ')
     : null;
-  return { line: offsiteLine(offsite, locale), rows, problem, canCopy: offsite.state !== 'copying' };
+  const readOnly = space?.readOnly === true;
+  const atLink = offsite.provider === 'link';
+  const days = LINK_BACKUP_KEEP_AFTER_END_DAYS;
+  return {
+    // Nothing new reaches a read-only copy at Link: its line is amber, whatever its last copy was.
+    line: readOnly ? { ...offsiteLine(offsite, locale), dot: 'warn' } : offsiteLine(offsite, locale),
+    rows,
+    problem: readOnly ? null : problem,
+    kept: readOnly && space ? offsiteLinkKept(space, locale) : null,
+    canCopy: offsite.state !== 'copying' && !readOnly,
+    readOnly,
+    sameRule: atLink ? T.link.sameRule : T.sameRule,
+    remove: atLink
+      ? {
+          label: T.link.turnOff,
+          title: T.link.offTitle,
+          lead: interpolate(T.link.offLead, { days }),
+          confirm: T.link.offConfirm,
+        }
+      : {
+          label: T.remove,
+          title: interpolate(T.removeTitle, { place }),
+          lead: interpolate(T.removeLead, { place }),
+          confirm: T.removeConfirm,
+        },
+  };
+}
+
+/* Whombat Link (Link Backup) --------------------------------------------------------------------------------- */
+
+/** “12.3 GB of 50 GB used” (decimal GB, as the quota is sold). */
+export function offsiteLinkUsage(
+  space: Pick<BackupOffsiteLinkSpace, 'usedBytes' | 'quotaBytes'>,
+  locale?: string | null,
+): string {
+  return interpolate(offsiteText(locale).link.usage, {
+    used: formatBytes(space.usedBytes, locale),
+    quota: formatBytes(space.quotaBytes, locale),
+  });
+}
+
+/** “9 January” / “9 januari”, in the device's time zone. */
+function dayMonth(iso: string, locale?: string | null): string {
+  return new Intl.DateTimeFormat(formatLocaleOf(locale), { day: 'numeric', month: 'long' }).format(
+    new Date(iso),
+  );
+}
+
+/** After Link Backup or Link ended: until when the copy at Link is kept, or that nothing new is copied. */
+export function offsiteLinkKept(
+  space: Pick<BackupOffsiteLinkSpace, 'deleteAt'>,
+  locale?: string | null,
+): string {
+  const T = offsiteText(locale).link;
+  return space.deleteAt ? interpolate(T.kept, { day: dayMonth(space.deleteAt, locale) }) : T.keptSoon;
+}
+
+/** The Whombat Link choice where the copy can go, for the owner: shown only while Link offers Link Backup. */
+export interface OffsiteLinkChoiceView {
+  title: string;
+  meta: string;
+  turnOn: string;
+}
+
+export function offsiteLinkChoice(
+  choice: BackupOffsiteLinkChoice | null | undefined,
+  locale?: string | null,
+): OffsiteLinkChoiceView | null {
+  if (!choice?.available) return null;
+  const T = offsiteText(locale).link;
+  const quotaBytes = choice.quotaBytes ?? LINK_BACKUP_INCLUDED_GB * 1_000_000_000;
+  const meta =
+    choice.on && choice.usedBytes !== null
+      ? interpolate(T.choiceOn, {
+          usage: offsiteLinkUsage({ usedBytes: choice.usedBytes, quotaBytes }, locale),
+        })
+      : interpolate(T.choice, { quota: formatBytes(quotaBytes, locale) });
+  return { title: T.name, meta, turnOn: T.turnOn };
+}
+
+/** The Whombat Link dialog's words: what it does in two sentences, and the terms to tick. */
+export function offsiteLinkDialogText(locale?: string | null) {
+  const T = offsiteText(locale).link;
+  return {
+    title: T.title,
+    lead: interpolate(T.lead, { days: LINK_BACKUP_KEEP_AFTER_END_DAYS }),
+    termsAgree: T.termsAgree,
+    termsLink: T.termsLink,
+    confirm: T.confirm,
+    turningOn: T.turningOn,
+    cancel: offsiteText(locale).form.cancel,
+  };
+}
+
+/** The Subscription Terms the Whombat Link dialog links to: the account site's, wherever the app runs. */
+export const SUBSCRIPTION_TERMS_URL = 'https://app.whombat.com/legal/subscription-terms';
+
+/** `backup.setOffsite` for Whombat Link, with the Subscription Terms the owner ticked. */
+export function offsiteLinkInput(
+  termsVersion: string = SUBSCRIPTION_TERMS_VERSION,
+): BackupSetOffsiteLinkInput {
+  return { provider: 'link', terms: { version: termsVersion } };
 }
 
 /** What the form fills in for each storage: an example address and whether it asks for a region. */

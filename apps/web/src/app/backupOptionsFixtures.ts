@@ -70,8 +70,13 @@ export interface FakeBackupPatch {
   serviceDown?: boolean;
   /** The places that kept backups before the one in use (the overview's `earlierPlaces`). */
   earlierPlaces?: { placeId: string; name: string }[];
-  /** The copy somewhere else: none (offered), copying fine, or failing three times over (null: none). */
-  offsite?: 'ok' | 'failing' | null;
+  /**
+   * The copy somewhere else: none (offered), copying fine, or failing three times over (null: none); `link` a copy at
+   * Whombat Link copying fine, `linkReadOnly` one whose Link Backup ended (kept until it is deleted).
+   */
+  offsite?: 'ok' | 'failing' | 'link' | 'linkReadOnly' | null;
+  /** Whether Whombat Link can be the copy's place (`backup.offsite`'s `link`); off unless a test turns it on. */
+  linkChoice?: boolean;
   /** How long Back up now takes to make the backup (tests make it short). */
   runNowMs?: number;
 }
@@ -218,8 +223,29 @@ export function createFakeBackupOptions(options: FakeBackupOptionsOptions = {}):
   let earlierPlaces: { placeId: string; name: string }[] = [];
   /** The copy somewhere else (offsite-copy.md): its first copy finishes a few seconds after it was set up. */
   let offsite: (BackupOffsite & { setAt: number }) | null = null;
-  const offsiteFixture = (kind: 'ok' | 'failing'): BackupOffsite & { setAt: number } => {
+  /** Whombat Link as a place (Link Backup): the account's 50 GB, 12.3 GB of it used. */
+  let linkChoice = false;
+  const linkSpace = { quotaBytes: 50_000_000_000, usedBytes: 12_300_000_000 };
+  const offsiteFixture = (
+    kind: 'ok' | 'failing' | 'link' | 'linkReadOnly',
+  ): BackupOffsite & { setAt: number } => {
     const copied = new Date(at(now(), 0, 3).getTime() + 10 * 60_000).toISOString();
+    if (kind === 'link' || kind === 'linkReadOnly') {
+      const readOnly = kind === 'linkReadOnly';
+      return {
+        ...offsiteFixture('ok'),
+        provider: 'link',
+        display: 'Whombat Link',
+        endpoint: '',
+        bucket: '',
+        folder: '',
+        link: {
+          ...linkSpace,
+          readOnly,
+          deleteAt: readOnly ? new Date(now() + 30 * 86_400_000).toISOString() : null,
+        },
+      };
+    }
     return {
       provider: 'b2',
       display: 's3.eu-central-003.backblazeb2.com/blackbox-copy/home',
@@ -448,6 +474,7 @@ export function createFakeBackupOptions(options: FakeBackupOptionsOptions = {}):
       if (patch.serviceDown !== undefined) serviceDown = patch.serviceDown;
       if (patch.earlierPlaces) earlierPlaces = patch.earlierPlaces;
       if (patch.offsite !== undefined) offsite = patch.offsite ? offsiteFixture(patch.offsite) : null;
+      if (patch.linkChoice !== undefined) linkChoice = patch.linkChoice;
     },
     follow(state, destination) {
       protectedNow = state !== 'unprotected';
@@ -471,7 +498,35 @@ export function createFakeBackupOptions(options: FakeBackupOptionsOptions = {}):
         return Promise.resolve(ok(restoreState()));
       }
       if (op === 'backup.status') return Promise.resolve(ok(status()));
-      if (op === 'backup.offsite') return Promise.resolve(ok({ offsite: offsiteNow() }));
+      if (op === 'backup.offsite')
+        return Promise.resolve(
+          ok({
+            offsite: offsiteNow(),
+            ...(linkChoice
+              ? { link: { available: true, on: offsite?.provider === 'link', ...linkSpace } }
+              : {}),
+          }),
+        );
+      // Whombat Link as the place: no keys to check, its first copy follows as a bucket's does.
+      if (op === 'backup.setOffsite' && input.provider === 'link') {
+        if (!linkChoice)
+          return Promise.resolve(
+            err(409, 'conflict', 'Whombat Link doesn’t offer Link Backup.', {
+              code: 'backup_offsite_failed',
+              step: 'link',
+            }),
+          );
+        offsite = {
+          ...offsiteFixture('link'),
+          state: 'first',
+          configuredAt: new Date(now()).toISOString(),
+          lastCopyAt: null,
+          newestInCopyAt: null,
+          backupsInCopy: 0,
+          setAt: now(),
+        };
+        return new Promise((resolve) => setTimeout(() => resolve(ok({ offsite: offsiteNow() })), 900));
+      }
       // A bucket named with “wrong-key” refuses the key, so the form's sentence for a failed step can be seen.
       if (op === 'backup.setOffsite') {
         const bucket = String(input.bucket ?? '');

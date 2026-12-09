@@ -35,6 +35,7 @@ import {
   boxSetupSteps,
   createBoxPasskey,
   type KnownAppliance,
+  linkOfferSentence,
   linkRowView,
   localClaimAccountProblem,
   localClaimLettersReady,
@@ -63,7 +64,7 @@ import {
   REACH_TEXT,
 } from '../i18n/clientWords/managed';
 import { claimantLocale } from '../i18n/locale';
-import { useWebI18n, useWebLocaleControl } from '../i18n/provider';
+import { currentLocale, useWebI18n, useWebLocaleControl } from '../i18n/provider';
 import setup from './BoxSetup.module.css';
 import type { BoxEnvironment } from './boxEnv';
 import { WEB_CLIENT } from './connect';
@@ -844,7 +845,7 @@ function LinkOffer({ reach }: { reach: Reach }) {
         <h2 className={setup.offerTitle}>{t.offer.title}</h2>
         <span className={setup.offerTag}>{t.offer.tag}</span>
       </div>
-      <p className={setup.offerPrice}>{t.offer.price}</p>
+      <p className={setup.offerPrice}>{linkOfferSentence(link.offer, currentLocale())}</p>
       <ul className={setup.offerPoints}>
         {t.offer.points.map((point) => (
           <li key={point}>{point}</li>

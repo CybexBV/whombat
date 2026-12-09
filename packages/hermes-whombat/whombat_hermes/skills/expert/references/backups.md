@@ -19,7 +19,11 @@ protected across the person’s servers.
   an optional space limit (the oldest go first, never the last 7 days).
 - “Check a backup every week”: Whombat restores one on the side to prove it works.
 - “A copy somewhere else”: a second copy in a bucket the person owns (Backblaze B2, Cloudflare R2, Hetzner, Amazon S3
-  or other S3), copied after each backup and cleared by the same rule.
+  or other S3), copied after each backup and cleared by the same rule. Or, with Whombat Link, at Whombat Link (Link
+  Backup): nothing to set up, the owner turns it on with the Subscription Terms ticked; the newest backup is copied
+  once a day, locked with the person's own key, keeping 7 days, 4 weeks and 6 months. The account has 50 GB with up to
+  3 boxes, 10 GB more for each one more. Turning it off is for all the account's Whombats: the copies stay 30 days,
+  then they are deleted. It works only while Whombat Link runs.
 - Bringing one thing back opens a backup beside everything else and only adds: nothing is changed or overwritten. An
   opened backup closes after two hours unused.
 - Bringing a whole Whombat back (a new box, or replacing this one) is the person’s, with their passkey or the paper
@@ -43,8 +47,10 @@ protected across the person’s servers.
 - “Back up now” → `backup.runNow`. “Keep backups longer”, “every hour” → `backup.policy`, then `backup.setPolicy`
   (asks).
 - “Does my backup work?” → `backup.check` restores the newest on the side. A place → `backup.placeCheck`.
-- Copy somewhere else → `backup.offsite`; set it with `backup.setOffsite` (the key is typed on the card), copy now with
-  `backup.copyOffsite`, stop with `backup.removeOffsite` (asks).
+- Copy somewhere else → `backup.offsite` (its `link` says whether Whombat Link can keep it, and the space used); set it
+  with `backup.setOffsite` (the key is typed on the card; Whombat Link needs the owner's terms tick on the page), copy
+  now with `backup.copyOffsite`, stop with `backup.removeOffsite` (asks; at Whombat Link it turns Link Backup off for
+  the account).
 - Older backups left on this Whombat → `backup.moveLocal` or `backup.removeLocal` (both ask).
 - “Bring back the chat about the roof from Tuesday” → `backup_bring_back` find (before: the start of the day after),
   say what you found, ask which, then bring; a card asks them.
@@ -78,7 +84,10 @@ protected across the person’s servers.
 - “The last backup left something out” → the servers couldn’t be backed up that time, or files were no longer on the
   box; everything else is in it.
 - “The copy somewhere else isn’t working” → `backup.offsite`: the bucket’s name, region or key is wrong, or the key
-  can’t write, read or delete there.
+  can’t write, read or delete there. At Whombat Link: Whombat Link or Link Backup is off, or the account's space is
+  full even after clearing older copies (more boxes on the subscription give more space).
+- “My copy at Whombat Link will be deleted” → Link Backup or Link ended: the copies are kept 30 days, then deleted.
+  Turning it on again within those days carries on with the same copies.
 - “Old backups aren’t cleared” → the place doesn’t let Whombat delete; they clear them there.
 - “An update waits for a backup” → a backup place is needed first; it goes ahead after the next backup.
 - “The restore test didn’t run” → `whats_protected`: Manage is off, no space, no backup to test, it took over an hour,

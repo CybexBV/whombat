@@ -7,7 +7,7 @@
  */
 
 import { LINK_COUNTRIES, linkSoldIn } from '@whombat/control-contracts';
-import { coreTranslator, interpolate, type MessageVars } from '@whombat/core/i18n';
+import { interpolate, type MessageVars } from '@whombat/core/i18n';
 import { LINK_TRIAL_BOXES_MAX, normalizeLinkCode } from '@whombat/protocol';
 import { clientTree } from '../i18n/catalog';
 import { LINK_ACCOUNT_WORDS } from '../i18n/messages/hostManaged/linkAccount';
@@ -20,17 +20,21 @@ import {
   type LinkInterval,
 } from './control';
 import { licenceDay } from './licence';
+import { type LinkOffer, linkPriceWords } from './link-offer';
 
 /**
- * The words of the `/link` page and of Your Whombats, in a locale (English when none is given). The price lines are the
- * contracts' prices in the same language: both ways to pay, or the one the subscription has.
+ * The words of the `/link` page and of Your Whombats, in a locale (English when none is given). The price lines are
+ * control's offer (the built-in one without it) in the same language: both ways to pay, or the one the subscription has.
  */
-export function whombatLinkText(locale?: string | null) {
+export function whombatLinkText(locale?: string | null, offer?: LinkOffer | null) {
   const w = clientTree(locale, LINK_ACCOUNT_WORDS);
-  const core = coreTranslator(locale);
+  const words = linkPriceWords(offer, locale);
   const prices = {
-    price: core.t('link.price'),
-    priceYear: core.t('link.priceYear'),
+    price: words.month,
+    priceYear: words.year,
+    monthLine: words.monthLine,
+    yearLine: words.yearLine,
+    both: words.both,
     max: LINK_TRIAL_BOXES_MAX,
   };
   const fill = (template: string, vars?: MessageVars) => interpolate(template, { ...prices, ...vars });
@@ -51,8 +55,10 @@ export function whombatLinkText(locale?: string | null) {
     fromCode: (code: string) => fill(w.fromCode, { code }),
     /** During free time with a card on file: what it costs once the free time is over. */
     thenFrom: (price: string, day: string) => fill(w.thenFrom, { price, day }),
-    /** Both ways to pay, where control takes both. */
-    priceEither: fill(w.priceEither),
+    /** The price with the boxes it covers: by the month, by the year, and both ways where control takes both. */
+    monthLine: words.monthLine,
+    yearLine: words.yearLine,
+    priceEither: words.both,
     /**
      * Checkout by the month or the year, chosen here (the year first: it costs the same as ten months); a promotion code
      * goes in the payment page's own field.
@@ -362,22 +368,24 @@ export function linkFreeTime(plan: FreePlan): { until: number; grant: boolean } 
 
 /** The price of the plan's interval (month or year), or both ways where control takes both. */
 function intervalPrice(plan: Pick<Plan, 'interval' | 'discount'>, T: WhombatLinkText): string {
-  if (plan.interval === 'year') return T.year;
-  if (plan.interval === 'month') return T.month;
-  return linkYearly(plan) ? T.priceEither : T.month;
+  if (plan.interval === 'year') return T.yearLine;
+  if (plan.interval === 'month') return T.monthLine;
+  return linkYearly(plan) ? T.priceEither : T.monthLine;
 }
 
 /**
  * The plan's price line, never as if the full price were charged during free time: free for good, none; free time with
- * a card on file, the price that follows (“Then €25 a year for each Whombat from 19 May 2027, VAT included.”); free
+ * a card on file, the price that follows (“From 19 May 2027: €40 a year for up to 3 Whombats, €15 a year for each one
+ * more, VAT included.”); free
  * time without a card (it ends unless one is added), what Link costs; paid, what the subscription pays.
  */
 export function linkPriceLine(
   plan: FreePlan & Pick<Plan, 'interval' | 'cardOnFile'>,
   timeZone?: string,
   locale?: string | null,
+  offer?: LinkOffer | null,
 ): string | null {
-  const T = whombatLinkText(locale);
+  const T = whombatLinkText(locale, offer);
   const free = linkFreeTime(plan);
   if (free === 'forever') return null;
   if (free && plan.cardOnFile) return T.thenFrom(intervalPrice(plan, T), dayIn(free.until, timeZone, locale));

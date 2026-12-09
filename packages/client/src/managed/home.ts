@@ -5,7 +5,7 @@
  * order this device opened them, and each Whombat's line. Pure: the web and the phone draw them.
  */
 
-import { coreTranslator, interpolate } from '@whombat/core/i18n';
+import { interpolate } from '@whombat/core/i18n';
 import { PERSONAL_PASSKEY_RP_ID, personalPasskeyRpIdFor } from '@whombat/protocol/session';
 import { clientTree } from '../i18n/catalog';
 import { HOME_WORDS } from '../i18n/messages/hostManaged/home';
@@ -13,6 +13,7 @@ import type { ApplianceSummary, LinkAccount, LinkedBox } from './control';
 import { agoText, managedCopyText } from './copy';
 import { licenceDay } from './licence';
 import { linkBoxesInOrder, linkPlanLine, linkPlanTone, whombatLinkText } from './link';
+import { type LinkOffer, linkOfferSentence } from './link-offer';
 import type { KnownAppliance } from './registry';
 import { isRetired } from './retired';
 import { SWITCHER_ONLINE_S } from './switcher';
@@ -24,10 +25,14 @@ export const DOWNLOAD_URL = 'https://whombat.com/download';
 /** The account site's page that adds a Whombat by the code on its screen (`/link` still works, the box screens show it). */
 export const ADD_PAGE_PATH = '/add';
 
+/** The offer under the first Whombat's steps: “First month free, then €4 a month for up to 3 Whombats, … No card…”. */
+export function homeOfferText(offer?: LinkOffer | null, locale?: string | null): string {
+  return interpolate(clientTree(locale, HOME_WORDS).home.offer, { offer: linkOfferSentence(offer, locale) });
+}
+
 /** The account site's home, in a locale (English when none is given). */
 export function homeText(locale?: string | null) {
   const w = clientTree(locale, HOME_WORDS).home;
-  const prices = coreTranslator(locale);
   return {
     title: (count: number) => w.title(count),
     sub: (count: number) => w.sub(count),
@@ -79,7 +84,8 @@ export function homeText(locale?: string | null) {
     addHome: w.addHome,
     steps: [w.steps.install, w.steps.easy, w.steps.code],
     download: w.download,
-    offer: interpolate(w.offer, { price: prices.t('link.price'), priceYear: prices.t('link.priceYear') }),
+    /** The offer under the first Whombat's steps, with the built-in price (`homeOfferText` words control's). */
+    offer: homeOfferText(null, locale),
     /** The account menu at the top right. */
     menu: { ...w.menu, label: (email: string) => interpolate(w.menu.label, { email }) },
   } as const;

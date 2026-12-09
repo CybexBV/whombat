@@ -47,6 +47,7 @@ import {
   controlTickets,
   LINK_ORG_NAME,
   type LinkAccount,
+  type LinkBackupAccount,
   type LinkedBox,
   newPhoneHandoffKey,
   type PhoneHandoffView,
@@ -89,7 +90,13 @@ import { basicSnippet, cspAdvice, customLauncherSnippet } from '@whombat/core/fe
 import { siteSigningKeyOf } from '@whombat/core/feedback/drop';
 import { ownAddressNameProblem } from '@whombat/core/own-address';
 import { burrow, FEEDBACK_EMBED_URL, feedbackManagedHealth, mara } from '@whombat/fixtures';
-import { OWN_ADDRESS_ZONES, type OwnAddressNameVerdict } from '@whombat/protocol';
+import {
+  LINK_BACKUP_INCLUDED_GB,
+  LINK_BACKUP_KEEP_AFTER_END_DAYS,
+  LINK_TRIAL_BOXES_MAX,
+  OWN_ADDRESS_ZONES,
+  type OwnAddressNameVerdict,
+} from '@whombat/protocol';
 import {
   type ClaimConfirmTags,
   claimBackoffSeconds,
@@ -592,6 +599,8 @@ interface FakeLink {
   wanted?: Record<string, string>;
   /** A name another account's box takes between the check and the confirm (`label_taken` at confirm). */
   takenMeanwhile?: string | null;
+  /** The account's Link Backup, when a test or fixture sets it; else off, offered, with the included space. */
+  backup?: LinkBackupAccount;
 }
 
 interface WorldState {
@@ -3821,6 +3830,22 @@ export async function createFakeWorld(): Promise<FakeWorld> {
       boxes: l.boxes,
     });
   };
+  /** The account's Link Backup: off and offered until a test or the page turns it on. */
+  const linkBackupNow = (): LinkBackupAccount => {
+    const l = linkNow();
+    l.backup ??= {
+      available: true,
+      state: 'off',
+      since: null,
+      termsVersion: null,
+      quotaBytes: LINK_BACKUP_INCLUDED_GB * 1_000_000_000,
+      usedBytes: 0,
+      trashBytes: 0,
+      deleteAt: null,
+      spaces: [],
+    };
+    return l.backup;
+  };
   const liveCode = (code: string) => {
     const c = linkNow().codes.find((x) => x.code === code);
     if (!c || c.expiresAt <= nowS()) throw new ControlError('link_code_invalid', 'That code isn’t valid.');
@@ -4296,9 +4321,12 @@ export async function createFakeWorld(): Promise<FakeWorld> {
           l.plan.state === 'trialing' &&
           !l.pending &&
           !l.card &&
-          l.boxes.filter((b) => b.state !== 'off').length >= 2
+          l.boxes.filter((b) => b.state !== 'off').length >= LINK_TRIAL_BOXES_MAX
         )
-          throw new ControlError('link_trial_boxes', 'Add a card to link more than two Whombats.');
+          throw new ControlError(
+            'link_trial_boxes',
+            `Add a card to link more than ${LINK_TRIAL_BOXES_MAX} Whombats.`,
+          );
         box = {
           device: c.device,
           name: c.name,
@@ -4322,6 +4350,25 @@ export async function createFakeWorld(): Promise<FakeWorld> {
       if (!state.signedIn) throw new ControlError('signed_out', 'Sign in again.');
       return later(linkAccount());
     },
+    async linkBackup() {
+      guard();
+      if (!state.signedIn) throw new ControlError('signed_out', 'Sign in again.');
+      return later(structuredClone(linkBackupNow()));
+    },
+    async linkBackupSet(body) {
+      guard();
+      if (!state.signedIn) throw new ControlError('signed_out', 'Sign in again.');
+      const l = linkNow();
+      const b = linkBackupNow();
+      if (body.on) {
+        if (!body.terms) throw new ControlError('terms_required', 'Accept the Subscription Terms first.');
+        if (!linkRuns(l)) throw new ControlError('link_off', 'Turn on Whombat Link first.');
+        Object.assign(b, { state: 'on', since: nowS(), termsVersion: body.terms.version, deleteAt: null });
+      } else if (b.state === 'on')
+        Object.assign(b, { state: 'read_only', deleteAt: nowS() + LINK_BACKUP_KEEP_AFTER_END_DAYS * DAY });
+      save();
+      return later(structuredClone(b));
+    },
     async linkRemove(device) {
       guard();
       const l = linkNow();
@@ -4342,11 +4389,11 @@ export async function createFakeWorld(): Promise<FakeWorld> {
       if (l.manual) throw new ControlError('manual_billing', 'Nothing to pay.');
       acceptTerms(l, input.terms);
       if (l.busy) throw new ControlError('checkout_busy', 'Another billing change is running.');
-      // Link is paid for each Whombat linked: no page for none.
+      // Link starts with the first Whombat linked: no page for none.
       if (l.boxes.filter((b) => b.state !== 'off').length === 0)
         throw new ControlError(
           'link_no_boxes',
-          'Link a Whombat first: Whombat Link is paid for each Whombat linked.',
+          'Link a Whombat first: Whombat Link starts with your first Whombat.',
         );
       // Stripe's live subscription comes first: there is nothing to start paying for.
       if (stripeHas(l) || l.pending) throw new ControlError('subscription_exists', 'You already subscribe.');

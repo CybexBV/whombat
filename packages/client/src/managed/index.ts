@@ -23,6 +23,8 @@ export * from './home';
 export * from './kit-passkey';
 export * from './licence';
 export * from './link';
+export * from './link-backup';
+export * from './link-offer';
 export * from './links';
 export * from './magic-link';
 export * from './naming';

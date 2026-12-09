@@ -9,7 +9,7 @@
  * turning it on, the price and the account site are left out.
  */
 import { formatLocaleOf, interpolate } from '@whombat/core/i18n';
-import { type LinkState, linkOfferText } from '@whombat/protocol';
+import type { LinkState } from '@whombat/protocol';
 import type {
   LinkSummary,
   ReachGetOutput,
@@ -21,6 +21,7 @@ import { WHOMBAT_LINK_WORDS } from '../i18n/messages/hostManaged/whombatLink';
 import { OperationError, sessionOps } from '../session/managed-ops';
 import type { ApplianceSession } from '../session/types';
 import type { ApplianceSummary } from './control';
+import { type LinkOffer, linkOfferSentence } from './link-offer';
 import { ownAddressText } from './own-address';
 import type { KnownAppliance } from './registry';
 
@@ -64,7 +65,7 @@ function reasonOf(error: unknown): string | null {
  * Whombat Link with what it gives and its one offer sentence, or Tailscale or Headscale with what to know. Reach in
  * Settings and the setup's Link card say the same; the iPhone leaves out the price and anything to buy.
  */
-export function reachChoiceText(locale?: string | null) {
+export function reachChoiceText(locale?: string | null, offer?: LinkOffer | null) {
   const w = clientTree(locale, WHOMBAT_LINK_WORDS).choice;
   const e = w.easy.points;
   const x = w.expert.points;
@@ -76,7 +77,7 @@ export function reachChoiceText(locale?: string | null) {
       name: w.easy.name,
       label: w.easy.label,
       tag: w.easy.tag,
-      price: linkOfferText(locale),
+      price: linkOfferSentence(offer, locale),
       more: w.easy.more,
       points: [e.one, e.two, e.three, e.four, e.five, e.six],
     },
@@ -92,10 +93,10 @@ export function reachChoiceText(locale?: string | null) {
   } as const;
 }
 
-/** Reach's words, in a locale (English when none is given). */
-export function reachText(locale?: string | null) {
+/** Reach's words, in a locale (English when none is given); the price from control's offer when the box has one. */
+export function reachText(locale?: string | null, offer?: LinkOffer | null) {
   const w = clientTree(locale, WHOMBAT_LINK_WORDS).reach;
-  const choice = reachChoiceText(locale);
+  const choice = reachChoiceText(locale, offer);
   return {
     section: w.section,
     link: {
@@ -249,7 +250,7 @@ export function linkRowView(
         ...base,
         tone: 'mut',
         title: t.off,
-        meta: offerLink ? linkOfferText(locale) : t.offMetaPlain,
+        meta: offerLink ? linkOfferSentence(link.offer, locale) : t.offMetaPlain,
         action: offerLink ? 'on' : null,
         more: true,
       };

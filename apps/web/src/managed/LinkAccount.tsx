@@ -48,6 +48,7 @@ import {
   pollLinkAddress,
   SUBSCRIPTION_TERMS_VERSION,
   signInErrorText,
+  whombatLinkText,
   withPasskeyAsk,
 } from '@whombat/client/managed';
 import { useOwnNameCheck } from '@whombat/client/managed/react';
@@ -174,7 +175,7 @@ export function LinkSignedOutScreen({
 
 export type LinkStep =
   | { kind: 'enter' }
-  | { kind: 'found'; lookup: LinkLookup; plan: LinkAccount['plan'] | null }
+  | { kind: 'found'; lookup: LinkLookup; plan: LinkAccount['plan'] | null; offer?: LinkAccount['offer'] }
   | {
       kind: 'done';
       box: LinkedBox;
@@ -353,9 +354,11 @@ export function LinkCodeScreen(props: LinkCodeScreenProps) {
     );
   }
   if (step.kind === 'found') {
-    const { lookup, plan } = step;
+    const { lookup, plan, offer } = step;
     const runs = plan ? linkPlanRuns(plan) : false;
-    const price = plan ? linkPriceLine(plan, undefined, currentLocale()) : T.priceMonth;
+    const price = plan
+      ? linkPriceLine(plan, undefined, currentLocale(), offer)
+      : whombatLinkText(currentLocale(), offer).priceMonth;
     const after = lookup.trial ? T.trial : runs ? `${T.joins} ${price}` : `${T.needsPlan} ${price}`;
     // A control that asks for the terms names their version; an older one takes none.
     const askTerms = !lookup.linked && lookup.termsVersion !== undefined;
@@ -689,7 +692,7 @@ export function LinkCodeFlow({
         control.linkLookup(normal),
         control.linkAccount?.().catch(() => null) ?? Promise.resolve(null),
       ]);
-      setStep({ kind: 'found', lookup, plan: account?.plan ?? null });
+      setStep({ kind: 'found', lookup, plan: account?.plan ?? null, offer: account?.offer });
     } catch (e) {
       setError(linkAccountErrorText(e, currentLocale()));
     } finally {
@@ -894,7 +897,7 @@ export function PlanCard({
   const action = noSubscription && planAction === 'manage' ? 'subscribe' : planAction;
   const line = linkPlanLine(plan, undefined, currentLocale());
   const discount = linkDiscountLine(plan, undefined, currentLocale());
-  const price = plan.state === 'comp' ? null : linkPriceLine(plan, undefined, currentLocale());
+  const price = plan.state === 'comp' ? null : linkPriceLine(plan, undefined, currentLocale(), account.offer);
   // Nothing to pay for without a linked Whombat: no Subscribe, one line to link one (the free month starts then).
   const needsBox = linkNeedsBox(plan, action);
   // Paying starts on Stripe's page, by the month or the year chosen here, with Stripe's own field for a code; once
