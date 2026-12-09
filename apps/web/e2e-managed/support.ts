@@ -58,29 +58,20 @@ export async function openSignInLink(page: Page, link: string): Promise<void> {
 
 /**
  * Signs in as an account with an organization from before Whombat Link (the hosted list's Whombats; LNK-35 phase 1)
- * and waits on the list. Nothing is on this network while the list looks, so an organization without Whombats stays on
- * the list instead of going straight to the claim (AP-75); then `nearby` (the fresh box by default) is back on the
- * network for the claim.
+ * and waits on the home, Manage your Whombats, with the organization's Whombats loaded. `nearby` (the fresh box by
+ * default) is on this network for a claim.
  */
 export async function signIn(page: Page, { nearby = ['fresh'] }: { nearby?: Box[] } = {}): Promise<void> {
   await page.getByLabel('Email').fill('mara@burrowhq.example');
   await page.getByRole('button', { name: 'Email me a link' }).click();
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
-  await fake(page, 'nearby', []);
+  await fake(page, 'nearby', nearby);
   await fake(page, 'existingOrg');
   const link = await fake<string>(page, 'lastLink');
   expect(link).toMatch(/^\/auth\/verify#token=/);
   await openSignInLink(page, link);
-  const list = page.getByRole('heading', { name: 'Pick a Whombat' });
-  // A sign-in lands on the home; the organization's own list stays at /appliances.
+  // The heading shows once both lists are loaded.
   await expect(page.getByRole('heading', { name: /^(Your Whombats?|Add your Whombat)$/ })).toBeVisible();
-  await page.goto('/appliances');
-  await expect(list).toBeVisible();
-  // The list is shown once the look is done.
-  await expect(
-    page.getByText('No Whombats yet.', { exact: false }).or(page.getByRole('button', { name: /^Open / })),
-  ).toBeVisible();
-  await fake(page, 'nearby', nearby);
 }
 
 export async function cards(page: Page): Promise<Cards> {
@@ -121,13 +112,21 @@ export async function skipConnectAi(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Skip for now' }).click();
 }
 
+/** Goes to `to` inside the app, as its own links do: a page load would drop what the page holds (a test's stubs). */
+export async function goInApp(page: Page, to: string): Promise<void> {
+  await page.evaluate((path) => {
+    window.history.pushState(null, '', path);
+    window.dispatchEvent(new Event('whombat:navigate'));
+  }, to);
+}
+
 /**
  * Claims the fresh appliance the way most people will (CC-09): it is found on this network, so its four letters
  * are enough; Connect your AI skipped; ends in the burrow app (the claim has no kit step any more, BX-01).
  */
 export async function claimFresh(page: Page): Promise<Card> {
   const c = (await cards(page)).fresh;
-  await page.getByRole('button', { name: 'Claim a Whombat' }).click();
+  await goInApp(page, '/appliances/claim');
   await expect(page.getByRole('heading', { name: 'We found a Whombat on your network' })).toBeVisible();
   const screen = (await consoles(page)).fresh as Console;
   await page.getByLabel('Enter the 4 letters from its screen').fill(screen.letters);

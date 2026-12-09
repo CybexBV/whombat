@@ -525,6 +525,18 @@
   height: 8px;
 }
 
+.markLarge {
+  width: 44px;
+  height: 44px;
+  font-size: 19px;
+}
+
+.markLarge .markState {
+  width: 11px;
+  height: 11px;
+  box-shadow: 0 0 0 2.5px var(--sf);
+}
+
 /* With the agent's badge at the lower right, the state takes the upper right. */
 .markWithAgent .markState {
   top: -1px;

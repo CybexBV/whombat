@@ -51,6 +51,7 @@ export function WhombatMark({
   online,
   health,
   small = false,
+  large = false,
   all = false,
   home = false,
   agent = null,
@@ -62,6 +63,8 @@ export function WhombatMark({
   /** Health tone from `home.overview.things` while online; absent or `'ok'` draws green. */
   health?: WhombatHealthTone | null;
   small?: boolean;
+  /** The size of a row on Manage your Whombats (44 px). */
+  large?: boolean;
   all?: boolean;
   /** A shared Home box: a house on Home's wood tone instead of the letter. */
   home?: boolean;
@@ -69,7 +72,7 @@ export function WhombatMark({
   agent?: MarkAgent | null;
 }) {
   const badge = all ? null : agent;
-  const badgeSize = small ? 16 : 18;
+  const badgeSize = small ? 16 : large ? 20 : 18;
   const dotClass = !online
     ? styles.markOff
     : health === 'bad'
@@ -82,15 +85,16 @@ export function WhombatMark({
       className={cx(
         styles.mark,
         small && styles.markSmall,
+        large && styles.markLarge,
         all ? styles.markAll : home ? styles.markHome : accentClassName(accent ?? null),
         badge && styles.markWithAgent,
       )}
       aria-hidden="true"
     >
       {all ? (
-        <Icon icon={Layers} size={small ? 13 : 16} />
+        <Icon icon={Layers} size={small ? 13 : large ? 20 : 16} />
       ) : home ? (
-        <Icon icon={House} size={small ? 13 : 16} />
+        <Icon icon={House} size={small ? 13 : large ? 20 : 16} />
       ) : (
         whombatLetter(name)
       )}

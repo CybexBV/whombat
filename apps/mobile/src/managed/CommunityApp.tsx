@@ -78,6 +78,8 @@ export interface CommunityAppProps {
   start: CommunityRoute;
   /** Back to the first screen (signed out of this box here; it stays known). */
   onLeave: () => void;
+  /** “Manage your Whombats”: Your Whombats, with this box still the one opened last. Absent: the first screen. */
+  onManage?: () => void;
   /** This phone's key was removed there: a new key (the box is joined again with a new link, AP-39). */
   rekey: () => Promise<void>;
   taps: ReturnType<typeof createPushTaps>;
@@ -242,7 +244,14 @@ export function CommunityApp(props: CommunityAppProps) {
         links={props.links}
         addSignOutTask={props.addSignOutTask}
         onSignOut={leave}
-        onSwitch={leave}
+        onSwitch={
+          props.onManage
+            ? () => {
+                void clearDepartingStatusWidget(WhombatLive, active.device);
+                props.onManage?.();
+              }
+            : leave
+        }
         onPurpose={(u) => {
           const k = registry.get(active.device);
           if (k && (k.purpose !== u.purpose || k.accent !== u.accent)) {

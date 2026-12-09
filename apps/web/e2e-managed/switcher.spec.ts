@@ -7,11 +7,10 @@ import { agreeToTerms, type Console, claimFresh, consoles, fake, fresh, signIn, 
 
 const switcher = (page: Page) => page.locator('[data-whombat-switcher]');
 
-/** The spare box, found on this network from the list's Claim; ends in its app. */
+/** The spare box, found on this network by the claim; ends in its app. */
 async function claimSpare(page: Page) {
   await fake(page, 'nearby', ['spare']);
-  await page.goto('/appliances');
-  await page.getByRole('button', { name: 'Claim a Whombat' }).click();
+  await page.goto('/appliances/claim');
   await expect(page.getByRole('heading', { name: 'We found a Whombat on your network' })).toBeVisible();
   const screen = (await consoles(page)).spare as Console;
   await page.getByLabel('Enter the 4 letters from its screen').fill(screen.letters);
@@ -49,7 +48,7 @@ test('the burrow name switches between the organization’s Whombats', async ({ 
   await expect(switcher(page)).toHaveAttribute('aria-expanded', 'false');
   await switcher(page).click();
   await other.click();
-  await expect(page).not.toHaveURL(/\/appliances/);
+  await expect(page).not.toHaveURL(/\/(appliances|whombats)/);
   await switcher(page).click();
   await expect(page.locator(`[data-whombat="${hq.device}"]`)).toHaveAttribute('aria-current', 'true', {
     timeout: 20_000,
@@ -57,18 +56,20 @@ test('the burrow name switches between the organization’s Whombats', async ({ 
 
   // All Whombats: the list.
   await page.getByRole('button', { name: 'All Whombats' }).click();
-  await expect(page.getByRole('heading', { name: 'Pick a Whombat' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your Whombats' })).toBeVisible();
+  await expect(page).toHaveURL(/\/whombats$/);
 
   // You name the spare there (AP-3086); the menu shows that name from then on.
   await page
-    .getByRole('button', { name: /^Rename / })
-    .nth(1)
+    .locator(`[data-whombat="${spare}"]`)
+    .getByRole('button', { name: /^More for / })
     .click();
-  const field = page.getByRole('textbox', { name: `Name for ${spare}` });
+  await page.getByRole('button', { name: 'Rename' }).click();
+  const field = page.getByRole('textbox', { name: /^Name for / });
   await field.fill('Spare room');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(field).toHaveCount(0);
-  await expect(page.getByRole('list', { name: 'Whombats' })).toContainText('Spare room');
+  await expect(page.getByRole('list', { name: 'Your Whombats' })).toContainText('Spare room');
   await page.getByRole('button', { name: 'Open Burrow HQ' }).click();
   await switcher(page).click();
   await expect(page.locator(`[data-whombat="${spare}"]`)).toContainText('Spare room');

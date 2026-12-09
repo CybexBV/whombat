@@ -1,32 +1,25 @@
 /**
- * The managed journeys outside an appliance (AP-22): cloud sign-in, the appliance list, claim (the letters on the
+ * The managed journeys outside an appliance (AP-22): cloud sign-in, claim (the letters on the
  * screen of a Whombat on this network, or its card; AP-47, AP-50), the recovery kit (save → confirm), pairing, the
  * box's own screen (BX-02, signin-at-box-web.md AP-3508) and recovery. Not in the mocks: they
  * follow the sign-in frame (`AuthLayout`, onboarding's language) with settings' bordered-row cards.
  */
 import {
-  type ApplianceSummary,
   accountOf,
-  agoText,
-  appliancesEmptyText,
   type ClaimRequest,
   type ControlApi,
-  type ControlSession,
   confirmationSignature,
   formatScreenLettersInput,
   isKitBackupGap,
-  isRetired,
   type KitBackup,
   type KitBackupGap,
   kitText,
   lettersRequestOf,
-  listedAppliances,
   loadKitBackup,
   lockKitWithPasskey,
   modelLabel,
   type NearbyAppliance,
   newRecoveryKit,
-  ownAddressWords,
   PasskeyCancelled,
   PasskeyError,
   type PasskeyPlatform,
@@ -45,7 +38,6 @@ import {
   screenSignInSubmit,
   setUpOnePasskey,
   signInErrorText,
-  whombatNameError,
 } from '@whombat/client/managed';
 import { type ApplianceSession, OperationError, sessionOps } from '@whombat/client/session';
 import { unifiedWords } from '@whombat/client/unified';
@@ -64,7 +56,6 @@ import {
   KIT_GAP_TEXT,
   PASSKEY_COPY,
   SIGN_IN_NEW_TEXT,
-  WHOMBAT_LINK_TEXT,
 } from '../i18n/clientWords/managed';
 import { COPY, pairingOffText } from '../i18n/managed';
 import { currentLocale, useWebI18n } from '../i18n/provider';
@@ -357,282 +348,6 @@ export function VerifyScreen({
         </div>
       </div>
     </AuthLayout>
-  );
-}
-
-/* Appliance list ------------------------------------------------------------------------------------------ */
-
-export function AppliancesScreen({
-  session,
-  appliances,
-  error,
-  notice = null,
-  onOpen,
-  onPrepare,
-  onClaim,
-  onSignOut,
-  canRecover,
-  onRecover,
-  remembers = () => false,
-  onForget,
-  onDeleteAccount,
-  onBilling,
-  planNeeded = false,
-  onRename,
-  onLinkWhombat,
-  onLinkAccount,
-}: {
-  session: ControlSession;
-  /** The organization's directory (retired Whombats included); null while it loads. */
-  appliances: ApplianceSummary[] | null;
-  error: string | null;
-  /** Why the list opened in place of a Whombat (AP-694): “Burrow HQ was retired. …”. */
-  notice?: string | null;
-  onOpen: (a: ApplianceSummary) => void;
-  /** Prepare a trusted connection when the Open button is pointed at or focused. */
-  onPrepare?: (a: ApplianceSummary) => void;
-  onClaim: () => void;
-  onSignOut: () => void;
-  /** Billing (AP-133): only when control has it. */
-  onBilling?: () => void;
-  /** The organization waits for a plan and this person can choose one (BL-13): that comes before claiming. */
-  planNeeded?: boolean;
-  /** This device isn't (or no longer) let in there: offer the recovery kit (AP-41). */
-  canRecover?: (a: ApplianceSummary) => boolean;
-  onRecover?: (a: ApplianceSummary) => void;
-  /** This device still remembers a retired Whombat (AP-695): it is listed as Retired, to forget. */
-  remembers?: (device: string) => boolean;
-  /** Forget a retired Whombat on this device. */
-  onForget?: (a: ApplianceSummary) => void;
-  /** Delete the cloud account (CT-78, AP-73). */
-  onDeleteAccount?: () => void;
-  /** Name a Whombat in the directory (AP-3086); resolves to why it failed, or null. */
-  onRename?: (a: ApplianceSummary, name: string) => Promise<string | null>;
-  /** “Link a Whombat”: the code its screen shows (Whombat Link, LNK-13). */
-  onLinkWhombat?: () => void;
-  /** “Whombat Link”: Your Whombats with the Link subscription (LNK-35). */
-  onLinkAccount?: () => void;
-}) {
-  const now = Date.now();
-  const rows = appliances ? listedAppliances(appliances, remembers) : [];
-  // No Whombat in use (none, or every one retired): the claim is what's left (AP-75, AP-695).
-  const empty = appliances ? appliancesEmptyText(appliances) : null;
-  const [naming, setNaming] = useState<string | null>(null);
-  return (
-    <AuthLayout
-      kicker={COPY.appliances.kicker}
-      title={COPY.appliances.title}
-      sub={COPY.appliances.sub}
-      tip={COPY.appliances.tip}
-    >
-      {notice && (
-        <div className={styles.notice} role="status" data-testid="appliances-notice">
-          <p>{notice}</p>
-        </div>
-      )}
-      <ErrorLine text={error} />
-      {rows.length > 0 && (
-        <ul className={styles.card} aria-label="Whombats">
-          {rows.map((a) => {
-            const name = a.name ?? a.device;
-            if (isRetired(a))
-              return (
-                <li key={a.device} className={cx(styles.row, styles.rowRetired)} data-state="retired">
-                  <StatusDot tone="mut" size={8} label={COPY.appliances.retired} />
-                  <div className={styles.rowMain}>
-                    <span className={styles.rowTitle}>{name}</span>
-                    <span className={styles.rowMeta}>{COPY.appliances.retired}</span>
-                  </div>
-                  {onForget && (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => onForget(a)}
-                      aria-label={COPY.appliances.forgetLabel(name)}
-                    >
-                      {COPY.appliances.forget}
-                    </Button>
-                  )}
-                </li>
-              );
-            // Set up at its own address: its name only, never its address, and nothing to open here.
-            if (a.ownAddress)
-              return (
-                <li key={a.device} className={styles.row} data-own-address="">
-                  <StatusDot tone="mut" size={8} label={null} />
-                  <div className={styles.rowMain}>
-                    <span className={styles.rowTitle}>{name}</span>
-                    <span className={styles.rowMeta}>
-                      {ownAddressWords(currentLocale()).hosted.addressElsewhere}
-                    </span>
-                  </div>
-                </li>
-              );
-            const online = a.lastSeenAt !== null && now / 1000 - a.lastSeenAt < 120;
-            if (onRename && naming === a.device)
-              return (
-                <li key={a.device} className={styles.row}>
-                  <NameEditor
-                    appliance={a}
-                    onSave={(typed) => onRename(a, typed)}
-                    onDone={() => setNaming(null)}
-                  />
-                </li>
-              );
-            return (
-              <li key={a.device} className={styles.row}>
-                <StatusDot
-                  tone={online ? 'ok' : 'mut'}
-                  size={8}
-                  label={online ? COPY.appliances.online : 'Offline'}
-                />
-                <div className={styles.rowMain}>
-                  <span className={styles.rowTitle}>{name}</span>
-                  <span className={styles.rowMeta}>
-                    {online
-                      ? COPY.appliances.online
-                      : a.lastSeenAt
-                        ? COPY.appliances.offline(agoText(a.lastSeenAt, now, currentLocale()))
-                        : COPY.appliances.neverSeen}
-                    {a.revocationsPending > 0 && (
-                      <span className={styles.warn}>
-                        {' '}
-                        · {COPY.appliances.pendingRevocations(a.revocationsPending)}
-                      </span>
-                    )}
-                  </span>
-                  {((onRecover && canRecover?.(a)) || onRename) && (
-                    <span className={styles.rowLinks}>
-                      {onRecover && canRecover?.(a) && (
-                        <Button
-                          variant="link"
-                          onClick={() => onRecover(a)}
-                          aria-label={`${COPY.recover.lost} · ${name}`}
-                        >
-                          {COPY.recover.lost}
-                        </Button>
-                      )}
-                      {onRename && (
-                        <Button
-                          variant="link"
-                          onClick={() => setNaming(a.device)}
-                          aria-label={COPY.appliances.renameLabel(name)}
-                        >
-                          {COPY.appliances.rename}
-                        </Button>
-                      )}
-                    </span>
-                  )}
-                </div>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onPointerEnter={() => onPrepare?.(a)}
-                  onFocus={() => onPrepare?.(a)}
-                  onClick={() => onOpen(a)}
-                  aria-label={`Open ${name}`}
-                >
-                  {COPY.appliances.open}
-                </Button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {empty && !planNeeded && <p className={styles.status}>{empty}</p>}
-      {planNeeded && <p className={styles.status}>{COPY.billing.setupNeeded}</p>}
-      <div className={styles.actions}>
-        {planNeeded && onBilling ? (
-          <Button variant="primary" size="lg" onClick={onBilling}>
-            {COPY.billing.choosePlan}
-          </Button>
-        ) : (
-          <Button variant="primary" size="lg" onClick={onClaim}>
-            {COPY.appliances.claim}
-          </Button>
-        )}
-        {onLinkWhombat && (
-          <Button variant="link" onClick={onLinkWhombat}>
-            {WHOMBAT_LINK_TEXT.linkEntry}
-          </Button>
-        )}
-        {onLinkAccount && (
-          <Button variant="link" onClick={onLinkAccount}>
-            {WHOMBAT_LINK_TEXT.entry}
-          </Button>
-        )}
-        {onBilling && (
-          <Button variant="link" onClick={onBilling}>
-            {COPY.billing.entry}
-          </Button>
-        )}
-        <Button variant="link" onClick={onSignOut}>
-          {COPY.appliances.signOut}
-        </Button>
-        <span className={styles.hint}>{session.account.email}</span>
-        {onDeleteAccount && (
-          <Button variant="link" onClick={onDeleteAccount}>
-            {COPY.account.deleteEntry}
-          </Button>
-        )}
-      </div>
-    </AuthLayout>
-  );
-}
-
-/** A Whombat's name being typed on the list (AP-3086): Save sends it to the directory, Cancel or Esc leaves it. */
-function NameEditor({
-  appliance,
-  onSave,
-  onDone,
-}: {
-  appliance: ApplianceSummary;
-  onSave: (name: string) => Promise<string | null>;
-  onDone: () => void;
-}) {
-  const [value, setValue] = useState(appliance.name ?? '');
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    const invalid = whombatNameError(value);
-    if (invalid) return setError(invalid);
-    setBusy(true);
-    const failed = await onSave(value.trim());
-    setBusy(false);
-    if (failed) setError(failed);
-    else onDone();
-  };
-  return (
-    <form
-      className={styles.nameForm}
-      onSubmit={submit}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') onDone();
-      }}
-    >
-      <div className={styles.rowMain}>
-        <Input
-          autoFocus
-          aria-label={COPY.appliances.nameLabel(appliance.device)}
-          placeholder={COPY.appliances.namePlaceholder}
-          invalid={error !== null}
-          value={value}
-          onChange={(e) => {
-            setValue(e.target.value);
-            setError(null);
-          }}
-        />
-        <span className={styles.hint}>{appliance.device}</span>
-        <ErrorLine text={error} />
-      </div>
-      <Button variant="primary" size="sm" type="submit" disabled={busy}>
-        {busy ? COPY.appliances.saving : COPY.appliances.save}
-      </Button>
-      <Button variant="link" onClick={onDone}>
-        {COPY.appliances.cancel}
-      </Button>
-    </form>
   );
 }
 

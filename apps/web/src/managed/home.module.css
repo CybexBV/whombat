@@ -195,23 +195,20 @@
   color: var(--bad);
 }
 
+/* An item with a quiet second line (Forget on this browser · Only this browser forgets it). */
+.menuItemText {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.menuItemText small {
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
 /* The Whombats ------------------------------------------------------------------------------------------------ */
-
-.tile {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: var(--radius-button-large);
-  background: var(--sf2);
-}
-
-.tileLarge {
-  width: 60px;
-  height: 60px;
-  border-radius: var(--radius-card);
-}
 
 .meta {
   display: flex;
@@ -226,6 +223,11 @@
   flex: none;
 }
 
+.host {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
 /* The address gives way first on a narrow screen (its start says which Whombat it is). */
 .meta > .host {
   flex: 0 1 auto;
@@ -233,11 +235,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.host {
-  font-family: var(--font-mono);
-  font-size: 12.5px;
 }
 
 .hero {
@@ -276,6 +273,11 @@
   flex: none;
 }
 
+/* ⋯'s menu may reach past the last row: the card doesn't cut it off (its rows have no fill of their own). */
+.list {
+  overflow: visible;
+}
+
 .row {
   display: flex;
   align-items: center;
@@ -305,6 +307,11 @@
   font-weight: 600;
 }
 
+/* Retired: nothing to open there any more, only to forget. */
+.rowRetired .rowTitle {
+  color: var(--mut);
+}
+
 .rowEnd {
   display: flex;
   flex: none;
@@ -322,6 +329,18 @@
 
 .more {
   position: relative;
+}
+
+/* ⋯ is quiet until pointed at or open: the row's own buttons lead. */
+.moreButton {
+  border-color: transparent;
+  color: var(--mut);
+}
+
+.moreButton:hover,
+.moreButton[aria-expanded="true"] {
+  background: var(--sel);
+  color: var(--ink);
 }
 
 .moreMenu {
@@ -371,7 +390,51 @@
   width: 44px;
   height: 44px;
   border: 1px solid var(--line2);
-  border-radius: var(--radius-button-large);
+  border-radius: 50%;
+}
+
+.addText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.addText b {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.addText small {
+  color: var(--mut);
+  font-size: 13px;
+}
+
+/* Renaming in the row's place: the label above the field, Save and Cancel beside it. */
+.nameForm {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.nameLabel {
+  color: var(--mut);
+  font: 500 11px var(--font-mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.nameRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.nameInput {
+  flex: 1;
+  min-width: 160px;
 }
 
 .foot {
@@ -574,6 +637,12 @@
   .rowEnd > button,
   .more > button {
     min-height: 44px;
+  }
+
+  /* A finger needs the whole 44 px, and an edge to aim at. */
+  .moreButton {
+    width: 44px;
+    border-color: var(--line2);
   }
 
   .rowEnd > a {

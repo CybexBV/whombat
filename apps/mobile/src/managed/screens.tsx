@@ -1,6 +1,6 @@
 /**
  * The phone's managed journeys outside an appliance (AP-22, AP-27), mirroring the web's (`apps/web/src/managed/
- * screens.tsx`): cloud sign-in by magic link, the first-run organization, the appliance list, claim (the letters on
+ * screens.tsx`): cloud sign-in by magic link, the first-run organization, claim (the letters on
  * the screen of a Whombat on this network, or its card scanned or typed; AP-47, AP-50), the recovery kit made from This
  * Whombat (save through the share sheet → “I’ve saved the kit”), pairing, signing in at the box's screen (BX-02), and
  * the plain full-page states a session can end in. Not mocked: they follow the sign-in screen.
@@ -8,22 +8,16 @@
 
 import type { FigureName } from '@whombat/avatars/figures';
 import {
-  type ApplianceSummary,
-  agoText,
-  appliancesEmptyText,
   type ClaimCard,
   type ClaimRequest,
   type ControlApi,
-  type ControlSession,
   formatClaimLettersInput,
   isKitBackupGap,
-  isRetired,
   type KitBackup,
   type KitBackupGap,
   kitBackupText,
   type LocalLinkParts,
   lettersRequestOf,
-  listedAppliances,
   loadKitBackup,
   modelLabel,
   type NearbyAppliance,
@@ -40,7 +34,6 @@ import {
   rotationSignature,
   type SavedKit,
   signInErrorText,
-  whombatNameError,
 } from '@whombat/client/managed';
 import { type ApplianceSession, OperationError, sessionOps } from '@whombat/client/session';
 import { normalizeClaimSecret } from '@whombat/protocol/session';
@@ -327,247 +320,6 @@ export function CreateOrgScreen({
       <Button label={t.again} variant="secondary" size="lg" onPress={onDone} />
       <Button label={t.signOut} variant="quiet" onPress={onSignOut} />
     </Frame>
-  );
-}
-
-/* Appliance list ------------------------------------------------------------------------------------------ */
-
-export function AppliancesScreen({
-  session,
-  appliances,
-  error,
-  notice = null,
-  onOpen,
-  onClaim,
-  onSignOut,
-  onRefresh,
-  canRecover,
-  onRecover,
-  remembers = () => false,
-  onForget,
-  onDeleteAccount,
-  onRename,
-}: {
-  session: ControlSession;
-  /** The organization's directory (retired Whombats included); null while it loads. */
-  appliances: ApplianceSummary[] | null;
-  error: string | null;
-  /** Why the list opened in place of a Whombat (AP-696): “Burrow HQ was retired. …”. */
-  notice?: string | null;
-  onOpen: (a: ApplianceSummary) => void;
-  onClaim: () => void;
-  onSignOut: () => void;
-  onRefresh: () => void;
-  /** This phone isn't (or no longer) let in there: offer the recovery kit (AP-41). */
-  canRecover?: (a: ApplianceSummary) => boolean;
-  onRecover?: (a: ApplianceSummary) => void;
-  /** This phone still remembers a retired Whombat (AP-696): it is listed as Retired, to forget. */
-  remembers?: (device: string) => boolean;
-  /** Forget a retired Whombat on this phone. */
-  onForget?: (a: ApplianceSummary) => void;
-  /** Delete the cloud account (CT-78, AP-73). */
-  onDeleteAccount?: () => void;
-  /** Name a Whombat in the directory (AP-3086); resolves to why it failed, or null. */
-  onRename?: (a: ApplianceSummary, name: string) => Promise<string | null>;
-}) {
-  const { rawLocale, tClient } = useI18n();
-  const managedCopyHere = managedCopy(rawLocale);
-
-  const theme = useTheme();
-  const now = Date.now();
-  const rows = appliances ? listedAppliances(appliances, remembers) : [];
-  const [naming, setNaming] = useState<string | null>(null);
-  const named = rows.find((a) => a.device === naming && !isRetired(a));
-  // No Whombat in use (none, or every one retired): the claim is what's left (AP-75, AP-696).
-  const empty = appliances ? appliancesEmptyText(appliances) : null;
-  return (
-    <Frame
-      kicker={managedCopyHere.appliances.kicker}
-      title={managedCopyHere.appliances.title}
-      sub={managedCopyHere.appliances.sub}
-      tip={managedCopyHere.appliances.tip}
-    >
-      {notice ? (
-        <Card>
-          <View style={{ paddingVertical: 14, paddingHorizontal: 16 }}>
-            <Text size={14.5} lh={1.45} accessibilityLiveRegion="polite">
-              {notice}
-            </Text>
-          </View>
-        </Card>
-      ) : null}
-      <ErrorLine text={error} />
-      {error ? <Button label={tClient('settings.retry')} variant="secondary" onPress={onRefresh} /> : null}
-      {rows.length > 0 ? (
-        <Card>
-          {rows.map((a, i) => {
-            const name = a.name ?? a.device;
-            if (isRetired(a))
-              return (
-                <Row
-                  key={a.device}
-                  first={i === 0}
-                  dot="mut"
-                  dotLabel={managedCopyHere.appliances.retired}
-                  title={name}
-                  muted
-                  meta={managedCopyHere.appliances.retired}
-                  action={
-                    onForget ? (
-                      <Button
-                        label={managedCopyHere.appliances.forget}
-                        variant="secondary"
-                        onPress={() => onForget(a)}
-                        accessibilityHint={mobileTranslator(rawLocale).t('managed2.forgetHint', { name })}
-                      />
-                    ) : null
-                  }
-                />
-              );
-            const online = a.lastSeenAt !== null && now / 1000 - a.lastSeenAt < 120;
-            const meta = [
-              online
-                ? managedCopyHere.appliances.online
-                : a.lastSeenAt
-                  ? managedCopyHere.appliances.offline(agoText(a.lastSeenAt, now, rawLocale))
-                  : managedCopyHere.appliances.neverSeen,
-              a.revocationsPending > 0
-                ? managedCopyHere.appliances.pendingRevocations(a.revocationsPending)
-                : null,
-            ]
-              .filter(Boolean)
-              .join(' · ');
-            return (
-              <Row
-                key={a.device}
-                first={i === 0}
-                dot={online ? 'ok' : 'mut'}
-                dotLabel={
-                  online
-                    ? managedCopyHere.appliances.online
-                    : mobileTranslator(rawLocale).t('managed2.offline')
-                }
-                title={name}
-                meta={meta}
-                action={
-                  <Button
-                    label={managedCopyHere.appliances.open}
-                    variant="secondary"
-                    onPress={() => onOpen(a)}
-                    accessibilityHint={mobileTranslator(rawLocale).t('managed2.opensHint', { name })}
-                  />
-                }
-              />
-            );
-          })}
-        </Card>
-      ) : null}
-      {empty ? (
-        <Text size={15} lh={1.5} color={theme.colors.mut}>
-          {empty}
-        </Text>
-      ) : null}
-      {onRecover
-        ? rows
-            .filter((a) => !isRetired(a) && canRecover?.(a))
-            .map((a) => (
-              <Button
-                key={a.device}
-                label={
-                  rows.length > 1
-                    ? `${managedCopyHere.recover.lost} · ${a.name ?? a.device}`
-                    : managedCopyHere.recover.lost
-                }
-                variant="quiet"
-                onPress={() => onRecover(a)}
-              />
-            ))
-        : null}
-      {onRename && named ? (
-        <NameEditor
-          key={named.device}
-          appliance={named}
-          onSave={(typed) => onRename(named, typed)}
-          onDone={() => setNaming(null)}
-        />
-      ) : onRename ? (
-        rows
-          .filter((a) => !isRetired(a))
-          .map((a) => {
-            const name = a.name ?? a.device;
-            return (
-              <Button
-                key={a.device}
-                label={
-                  rows.length > 1
-                    ? `${managedCopyHere.appliances.rename} · ${name}`
-                    : managedCopyHere.appliances.rename
-                }
-                variant="quiet"
-                onPress={() => setNaming(a.device)}
-                accessibilityLabel={managedCopyHere.appliances.renameLabel(name)}
-              />
-            );
-          })
-      ) : null}
-      <Button label={managedCopyHere.appliances.claim} size="lg" onPress={onClaim} />
-      <View style={{ gap: 2 }}>
-        <Button label={managedCopyHere.appliances.signOut} variant="quiet" onPress={onSignOut} />
-        <Text size={12} mono color={theme.colors.mut} style={{ textAlign: 'center' }}>
-          {session.account.email}
-        </Text>
-        {onDeleteAccount ? (
-          <Button label={managedCopyHere.account.deleteEntry} variant="quiet" onPress={onDeleteAccount} />
-        ) : null}
-      </View>
-    </Frame>
-  );
-}
-
-/** A Whombat's name being typed under the list (AP-3086): Save sends it to the directory, Cancel leaves it. */
-function NameEditor({
-  appliance,
-  onSave,
-  onDone,
-}: {
-  appliance: ApplianceSummary;
-  onSave: (name: string) => Promise<string | null>;
-  onDone: () => void;
-}) {
-  const { rawLocale } = useI18n();
-  const managedCopyHere = managedCopy(rawLocale);
-
-  const [value, setValue] = useState(appliance.name ?? '');
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const save = async () => {
-    const invalid = whombatNameError(value);
-    if (invalid) return setError(invalid);
-    setBusy(true);
-    const failed = await onSave(value.trim());
-    setBusy(false);
-    if (failed) setError(failed);
-    else onDone();
-  };
-  return (
-    <View style={{ gap: 12 }}>
-      <Field
-        label={managedCopyHere.appliances.nameLabel(appliance.device)}
-        value={value}
-        onChangeText={(v) => {
-          setValue(v);
-          setError(null);
-        }}
-        placeholder={managedCopyHere.appliances.namePlaceholder}
-        autoCapitalize="words"
-        autoFocus
-        returnKeyType="done"
-        onSubmitEditing={save}
-      />
-      <ErrorLine text={error} />
-      <Button label={managedCopyHere.appliances.save} busy={busy} onPress={save} />
-      <Button label={managedCopyHere.appliances.cancel} variant="quiet" onPress={onDone} />
-    </View>
   );
 }
 

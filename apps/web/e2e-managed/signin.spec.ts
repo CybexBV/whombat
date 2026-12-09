@@ -1,6 +1,6 @@
 /**
  * First sign-in the way control sends it (fragment token): a new account lands on the home (Whombat Link,
- * LNK-35); an account with an organization from before Link on the hosted list.
+ * LNK-35), and so does an account with an organization from before Link (Manage your Whombats lists its Whombats).
  */
 import { expect, test } from '@playwright/test';
 import { fake, fresh, openSignInLink } from './support';
@@ -30,13 +30,14 @@ test('the emailed link (#token=…) signs in, leaves no token in the address, an
   await expect(page.getByRole('heading', { name: 'Add your Whombat' })).toBeVisible();
   await page.goto('/appliances');
   await expect(page.getByRole('heading', { name: 'Add your Whombat' })).toBeVisible();
+  await expect(page).toHaveURL(/\/whombats$/);
   await page.goto('/billing');
   await expect(page.getByRole('heading', { name: 'Account' })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Account' })).toBeVisible();
 });
 
-test('an account with an organization from before Link lands on the home; its list stays at /appliances', async ({
+test('an account with an organization from before Link lands on the home; its old list moved to /whombats', async ({
   page,
 }) => {
   await page.getByLabel('Email').fill('mara@burrowhq.example');
@@ -47,8 +48,7 @@ test('an account with an organization from before Link lands on the home; its li
   await expect(page.getByRole('heading', { name: 'Add your Whombat' })).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
   await page.goto('/appliances');
-  await expect(page.getByRole('heading', { name: 'Pick a Whombat' })).toBeVisible();
-  await page.getByRole('button', { name: 'Whombat Link' }).click();
+  await expect(page).toHaveURL(/\/whombats$/);
   await expect(page.getByRole('heading', { name: 'Add your Whombat' })).toBeVisible();
 });
 
@@ -75,29 +75,30 @@ test('a used or broken link says so instead of looping back to sign-in, with a w
   await expect(page.getByLabel('Email')).toBeVisible();
 });
 
-test('first run in one page: verify → straight to the Whombat found on this network', async ({ page }) => {
+test('first run in one page: verify → the home, and the claim finds the Whombat on this network', async ({
+  page,
+}) => {
   await page.getByLabel('Email').fill('mara@burrowhq.example');
   await page.getByRole('button', { name: 'Email me a link' }).click();
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
   const link = await fake<string>(page, 'lastLink');
   await fake(page, 'existingOrg');
-  // The link opens in this tab (as an email client would), then the organization's list.
+  // The link opens in this tab (as an email client would), then the home.
   await openSignInLink(page, link);
   await expect(page.getByRole('heading', { name: 'Add your Whombat' })).toBeVisible();
+  // No Whombats yet and one on this network: the page shows how to add one and doesn't look on the network by itself
+  // any more (Manage your Whombats replaced the organization's list and its look nearby).
   await page.goto('/appliances');
-  // No Whombats yet and one on this network: its claim, without “Claim a Whombat” (AP-75).
-  await expect(page).toHaveURL(/\/appliances\/claim$/);
-  await expect(page.getByRole('heading', { name: 'We found a Whombat on your network' })).toBeVisible();
-  // Back to the list: it stays there (once per visit).
-  await page.goBack();
-  await expect(page.getByRole('heading', { name: 'Pick a Whombat' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Claim a Whombat' })).toBeVisible();
-  await expect(page).toHaveURL(/\/appliances$/);
-  await page.getByRole('button', { name: 'Claim a Whombat' }).click();
+  await expect(page.getByRole('heading', { name: 'Add your Whombat' })).toBeVisible();
+  await expect(page).toHaveURL(/\/whombats$/);
+  // The older letters claim is still there, and finds it.
+  await page.goto('/appliances/claim');
   await expect(page.getByRole('heading', { name: 'We found a Whombat on your network' })).toBeVisible();
 });
 
-test('first run with several Whombats on this network: straight to picking one', async ({ page }) => {
+test('first run with several Whombats on this network: the claim starts with picking one', async ({
+  page,
+}) => {
   await page.getByLabel('Email').fill('mara@burrowhq.example');
   await page.getByRole('button', { name: 'Email me a link' }).click();
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
@@ -105,7 +106,7 @@ test('first run with several Whombats on this network: straight to picking one',
   await fake(page, 'existingOrg');
   await openSignInLink(page, await fake<string>(page, 'lastLink'));
   await expect(page.getByRole('heading', { name: 'Add your Whombat' })).toBeVisible();
-  await page.goto('/appliances');
+  await page.goto('/appliances/claim');
   await expect(page.getByRole('heading', { name: 'We found 2 Whombats on your network' })).toBeVisible();
 });
 

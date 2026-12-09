@@ -909,7 +909,8 @@ the claim page was about to find anyway.
   confirms.
 - **Organization tip.** “You can change it later” promised a rename control doesn't have; the tip now reads “Most teams
   use their company’s name. Your burrow starts with it too.”
-- **No Whombats yet: straight to the claim.** On the list, an organization with no Whombats asks `claims.nearby` once
+- *Superseded by account-home.md AP-10182 and AP-10188: the organization's list is gone, and an empty list no longer
+  looks nearby.* **No Whombats yet: straight to the claim.** On the list, an organization with no Whombats asks `claims.nearby` once
   per visit (`looksNearbyFirst`: owners and admins only, the roles with control's `claim` right) before it shows the
   empty state. Found one or several: straight to the claim (“We found a Whombat on your network” / “We found {n}
   Whombats…”), and what was found goes with it (`nearbyClaimStep`), so the claim page doesn't ask again until “Look

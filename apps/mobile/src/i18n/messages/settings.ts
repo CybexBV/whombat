@@ -128,8 +128,6 @@ export const SETTINGS_EN = {
   'managed2.ago.days': { one: '{n} day ago', other: '{n} days ago' },
   'managed2.cancel': 'Cancel',
   'managed2.back': 'Back',
-  'managed2.offline': 'Offline',
-  'managed2.forgetHint': 'Forgets {name} on this phone',
   'managed2.onboarding.step': 'STEP {n} OF {total}',
   'managed2.onboarding.nameTaken': 'That name is already taken.',
   'managed2.onboarding.failed': 'That didn’t work. Try again.',
@@ -137,7 +135,6 @@ export const SETTINGS_EN = {
   'managed2.onboarding.tip': 'Hi, I’m {name}. I’ll stick around in case you get stuck.',
   'managed2.copy.downloadingMeta': '{version} · {received} of {total} MB',
   'managed2.removesHint': 'Removes {name}',
-  'managed2.opensHint': 'Opens {name}',
 } as const satisfies Record<string, MessageValue>;
 
 export const SETTINGS_NL: Record<keyof typeof SETTINGS_EN, MessageValue> = {
@@ -273,8 +270,6 @@ export const SETTINGS_NL: Record<keyof typeof SETTINGS_EN, MessageValue> = {
   'managed2.ago.days': { one: '{n} dag geleden', other: '{n} dagen geleden' },
   'managed2.cancel': 'Annuleren',
   'managed2.back': 'Terug',
-  'managed2.offline': 'Offline',
-  'managed2.forgetHint': 'Vergeet {name} op deze telefoon',
   'managed2.onboarding.step': 'STAP {n} VAN {total}',
   'managed2.onboarding.nameTaken': 'Die naam is al bezet.',
   'managed2.onboarding.failed': 'Dat lukte niet. Probeer het opnieuw.',
@@ -282,5 +277,4 @@ export const SETTINGS_NL: Record<keyof typeof SETTINGS_EN, MessageValue> = {
   'managed2.onboarding.tip': 'Hoi, ik ben {name}. Ik blijf in de buurt voor als je vastloopt.',
   'managed2.copy.downloadingMeta': '{version} · {received} van {total} MB',
   'managed2.removesHint': 'Verwijdert {name}',
-  'managed2.opensHint': 'Opent {name}',
 };

@@ -607,7 +607,7 @@ describe('Your Whombats', () => {
     expect(onAdd).toHaveBeenCalledWith('KQXM-TRVW');
   });
 
-  it('an older organization’s Whombat opens on this site; one linked at its own address opens nowhere here', async () => {
+  it('an older organization’s Whombat lets this browser in on this site; one linked at its own address opens nowhere here', async () => {
     const user = userEvent.setup({ delay: null });
     const onOpen = vi.fn();
     const none = account({ state: 'none', boxes: 0 });
@@ -631,7 +631,8 @@ describe('Your Whombats', () => {
     );
     expect(screen.getByText(HOME_TEXT.elsewhere)).toBeTruthy();
     expect(screen.queryByRole('button', { name: HOME_TEXT.openName('Barn') })).toBeNull();
-    await user.click(screen.getByRole('button', { name: HOME_TEXT.openName('Workshop') }));
+    // Not let in here yet: opening it lets this browser in first.
+    await user.click(screen.getByRole('button', { name: HOME_TEXT.device('browser').letInName('Workshop') }));
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ device: 'dev_OLD1' }));
   });
 

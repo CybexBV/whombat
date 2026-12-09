@@ -192,8 +192,14 @@ async function asNewBrowser(page: Page) {
       q.onsuccess = q.onerror = q.onblocked = r;
     });
   });
-  await page.goto('/appliances');
-  await expect(page.getByRole('heading', { name: 'Pick a Whombat' })).toBeVisible();
+  await page.goto('/whombats');
+  await expect(page.getByRole('heading', { name: 'Your Whombat' })).toBeVisible();
+}
+
+/** From the list: letting this browser in asks how, and the recovery kit is one way. */
+async function kitFromTheList(page: Page) {
+  await page.getByRole('button', { name: 'Let this browser in to Burrow HQ' }).click();
+  await page.getByRole('button', { name: 'Use your recovery kit' }).click();
 }
 
 async function useKitFile(page: Page, kitText: string) {
@@ -237,7 +243,7 @@ test('recovery kit: a new browser opens the saved kit file from the list and con
 }) => {
   const c = await setup(page);
   await asNewBrowser(page);
-  await page.getByRole('button', { name: /^Lost access\? Use your recovery kit/ }).click();
+  await kitFromTheList(page);
   await expect(page.getByRole('heading', { name: 'Use your recovery kit' })).toBeVisible();
   await useKitFile(page, c.kitText);
   await expect(page.getByRole('complementary', { name: 'Sidebar' })).toBeVisible({ timeout: 15_000 });
@@ -246,7 +252,7 @@ test('recovery kit: a new browser opens the saved kit file from the list and con
 test('recovery kit: only into the kit’s own account, and only a confirmed kit', async ({ page }) => {
   const c = await setup(page);
   await asNewBrowser(page);
-  await page.getByRole('button', { name: /^Lost access\? Use your recovery kit/ }).click();
+  await kitFromTheList(page);
   // Typed on a browser that never knew this Whombat: it can't tell whose kit it is.
   await page.getByLabel('Recovery key').fill(c.recoveryKey);
   await page.getByRole('button', { name: 'Let this device in' }).click();

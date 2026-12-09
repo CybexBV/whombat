@@ -8,11 +8,10 @@ import { agreeToTerms, type Console, claimFresh, consoles, fake, fresh, signIn, 
 
 const switcher = (page: Page) => page.locator('[data-whombat-switcher]');
 
-/** The spare box, found on this network from the list's Claim; ends in its app. */
+/** The spare box, found on this network by the claim; ends in its app. */
 async function claimSpare(page: Page) {
   await fake(page, 'nearby', ['spare']);
-  await page.goto('/appliances');
-  await page.getByRole('button', { name: 'Claim a Whombat' }).click();
+  await page.goto('/appliances/claim');
   await expect(page.getByRole('heading', { name: 'We found a Whombat on your network' })).toBeVisible();
   const screen = (await consoles(page)).spare as Console;
   await page.getByLabel('Enter the 4 letters from its screen').fill(screen.letters);

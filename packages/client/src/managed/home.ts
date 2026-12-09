@@ -1,7 +1,8 @@
 /**
- * The account site's home (`/` at app.whombat.com, docs/app/decisions/account-home.md) and the menu under a box's name
- * on its own page: one list of the person's Whombats, each opening at its own address, with one way to add another.
- * The words, the rows in the order this device opened them, and each Whombat's line. Pure: the web draws them.
+ * The account site's home and Manage your Whombats (docs/app/decisions/account-home.md) and the menu under a box's name
+ * on its own page: one list of every Whombat the person has (their Whombat Link boxes, an older organization's, and the
+ * ones this device is let in to), with what each row offers and one way to add another. The words, the rows in the
+ * order this device opened them, and each Whombat's line. Pure: the web and the phone draw them.
  */
 
 import { coreTranslator, interpolate } from '@whombat/core/i18n';
@@ -12,6 +13,7 @@ import type { ApplianceSummary, LinkAccount, LinkedBox } from './control';
 import { agoText, managedCopyText } from './copy';
 import { licenceDay } from './licence';
 import { linkBoxesInOrder, linkPlanLine, linkPlanTone, whombatLinkText } from './link';
+import type { KnownAppliance } from './registry';
 import { isRetired } from './retired';
 import { SWITCHER_ONLINE_S } from './switcher';
 
@@ -41,6 +43,31 @@ export function homeText(locale?: string | null) {
     loading: w.loading,
     more: (name: string) => interpolate(w.more, { name }),
     remove: w.remove,
+    /** Under Add a Whombat: how a Whombat is added. */
+    addHint: w.addHint,
+    openAllHint: w.openAllHint,
+    /** This device has it open now: its line says so. */
+    online: w.online,
+    retired: w.retired,
+    forget: w.forget,
+    forgetName: (name: string) => interpolate(w.forgetName, { name }),
+    settingsName: (name: string) => interpolate(w.settingsName, { name }),
+    actions: w.actions,
+    /** What is said about this device: the web says “this browser”, the phone “this phone”. */
+    device: (kind: 'browser' | 'phone') => {
+      const d = w[kind];
+      return {
+        ...d,
+        letInName: (name: string) => interpolate(d.letInName, { name }),
+        forgetConfirm: (name: string) => interpolate(d.forgetConfirm, { name }),
+      };
+    },
+    forgetIt: w.forgetIt,
+    rename: {
+      ...w.rename,
+      labelFor: (name: string) => interpolate(w.rename.labelFor, { name }),
+      away: (name: string) => interpolate(w.rename.away, { name }),
+    },
     /** A Whombat this page doesn't open: one an older organization linked at its own address. */
     elsewhere: w.elsewhere,
     /** Control hasn't heard from it for a while (it asks control about once an hour). */
@@ -177,13 +204,53 @@ export interface HomeRow {
   text: string | null;
   /** The address shown after the line. */
   host: string | null;
-  /** `url`: its own address; `here`: this site opens it (an older organization's Whombat); null: not now. */
-  open: { kind: 'url'; url: string } | { kind: 'here' } | null;
+  /**
+   * `url`: its own address; `here`: this site opens it (an older organization's Whombat); `app`: this device is let in
+   * and opens it in the app (a Whombat it joined); null: not now.
+   */
+  open: { kind: 'url'; url: string } | { kind: 'here' } | { kind: 'app' } | null;
   openedLast: boolean;
   /** Its Link, when it has one: Remove takes it out. */
   link: LinkedBox | null;
   /** An older organization's Whombat, opened on this site. */
   appliance: ApplianceSummary | null;
+  /** What this device keeps for it (let in here, or pinned and waiting to be), when it keeps anything. */
+  known: KnownAppliance | null;
+  /** Retired, and this device still remembers it: it can only be forgotten. */
+  retired: boolean;
+  /** An older organization's Whombat this device isn't let in to: letting it in takes Open's place. */
+  letIn: boolean;
+}
+
+/** The host of an address (`https://maple.whombat.app/` → `maple.whombat.app`), lower case; null for none. */
+export function hostOfAddress(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return (
+      url
+        .trim()
+        .replace(/^https?:\/\//i, '')
+        .replace(/\/.*$/, '')
+        .toLowerCase() || null
+    );
+  }
+}
+
+/**
+ * This device's record of a Whombat: by its id, else by its own address (a Whombat let in through its address before
+ * this device knew its id keeps its peer id as the record's id until the account says the real one).
+ */
+export function knownFor(
+  known: readonly KnownAppliance[],
+  device: string,
+  host: string | null,
+): KnownAppliance | undefined {
+  const byDevice = known.find((k) => k.device === device);
+  if (byDevice) return byDevice;
+  const h = host?.toLowerCase() ?? null;
+  return h ? known.find((k) => hostOfAddress(k.ownAddress) === h) : undefined;
 }
 
 /**
@@ -194,6 +261,11 @@ export function homeRows(input: {
   account: LinkAccount | null;
   /** An older organization's Whombats (this site opens them), when the account has one. */
   hosted?: readonly ApplianceSummary[] | null;
+  /**
+   * What this device keeps: the Whombats it is let in to (one it joined, in neither list above, gets a row of its own)
+   * and retired ones it still remembers.
+   */
+  known?: readonly KnownAppliance[];
   lastOpened: string | null;
   now?: number;
   timeZone?: string;
@@ -203,14 +275,26 @@ export function homeRows(input: {
   const { locale } = input;
   const now = input.now ?? Date.now();
   const copy = managedCopyText(locale);
+  const words = homeText(locale);
+  const known = input.known ?? [];
+  // A name given on a Whombat reaches this device first (the name menu shows it at once); the lists catch up later.
+  const nameOf = (k: KnownAppliance | undefined, listed: string | null | undefined) =>
+    k?.name?.trim() || listed?.trim() || null;
   const boxes = input.account?.boxes ?? [];
   const linked = new Set(boxes.map((b) => b.device));
+  // The records a row took, so a Whombat never shows twice.
+  const used = new Set<KnownAppliance>();
+  const take = (k: KnownAppliance | undefined) => {
+    if (k) used.add(k);
+    return k;
+  };
   const rows: HomeRow[] = boxes.map((box) => {
     const line = linkWhombatLine(box, now, input.timeZone, locale);
     const url = line.opens ? whombatUrl(box.host) : null;
+    const k = take(knownFor(known, box.device, box.host));
     return {
       device: box.device,
-      name: box.name ?? whombatLinkText(locale).yourWhombatTitle,
+      name: nameOf(k, box.name) ?? whombatLinkText(locale).yourWhombatTitle,
       tone: line.tone,
       text: line.text,
       host: box.state === 'ended' || box.state === 'off' ? null : box.host,
@@ -218,32 +302,139 @@ export function homeRows(input: {
       openedLast: false,
       link: box,
       appliance: null,
+      known: k ?? null,
+      retired: false,
+      letIn: false,
     };
   });
+  const retired: HomeRow[] = [];
   for (const a of input.hosted ?? []) {
-    if (isRetired(a) || linked.has(a.device)) continue;
+    if (linked.has(a.device)) continue;
+    const k = take(known.find((x) => x.device === a.device));
+    if (isRetired(a)) {
+      // Listed only while this device remembers it, to forget: it can't be opened again.
+      if (k)
+        retired.push({
+          device: a.device,
+          name: nameOf(undefined, a.name) ?? k.name ?? a.device,
+          tone: 'mut',
+          text: words.retired,
+          host: null,
+          open: null,
+          openedLast: false,
+          link: null,
+          appliance: a,
+          known: k,
+          retired: true,
+          letIn: false,
+        });
+      continue;
+    }
     const online = a.lastSeenAt !== null && now / 1000 - a.lastSeenAt < SWITCHER_ONLINE_S;
+    const seen = a.ownAddress
+      ? words.elsewhere
+      : online
+        ? copy.appliances.online
+        : a.lastSeenAt !== null
+          ? copy.appliances.offline(agoText(a.lastSeenAt, now, locale))
+          : copy.appliances.neverSeen;
+    // Devices removed from it that it hasn't been told about yet: its owners should open it so it hears.
+    const untold = a.revocationsPending > 0 ? copy.appliances.pendingRevocations(a.revocationsPending) : null;
     rows.push({
       device: a.device,
-      name: a.name ?? a.device,
-      tone: a.ownAddress ? 'mut' : online ? 'ok' : 'mut',
-      text: a.ownAddress
-        ? homeText(locale).elsewhere
-        : online
-          ? copy.appliances.online
-          : a.lastSeenAt !== null
-            ? copy.appliances.offline(agoText(a.lastSeenAt, now, locale))
-            : copy.appliances.neverSeen,
+      name: nameOf(k, a.name) ?? a.device,
+      tone: untold ? 'warn' : a.ownAddress ? 'mut' : online ? 'ok' : 'mut',
+      text: untold ? `${seen} · ${untold}` : seen,
       host: null,
       open: a.ownAddress ? null : { kind: 'here' },
       openedLast: false,
       link: null,
       appliance: a,
+      known: k ?? null,
+      retired: false,
+      letIn: !a.ownAddress && !k?.enrolled,
+    });
+  }
+  // A Whombat this device is let in to that neither list has: one it joined, or one let in by its address alone.
+  const listed = new Set(rows.map((r) => r.device));
+  for (const k of known) {
+    if (!k.enrolled || used.has(k) || listed.has(k.device)) continue;
+    const host = hostOfAddress(k.ownAddress);
+    listed.add(k.device);
+    rows.push({
+      device: k.device,
+      name: nameOf(k, null) ?? whombatLinkText(locale).yourWhombatTitle,
+      tone: 'mut',
+      text: null,
+      host,
+      open: { kind: 'app' },
+      openedLast: false,
+      link: null,
+      appliance: null,
+      known: k,
+      retired: false,
+      letIn: false,
     });
   }
   const ordered = linkBoxesInOrder(rows, input.lastOpened);
   if (rows.length > 1 && ordered[0] && ordered[0].device === input.lastOpened) ordered[0].openedLast = true;
-  return ordered;
+  // Retired ones last: nothing to open there.
+  return [...ordered, ...retired];
+}
+
+/**
+ * A row's line once this device has a connection to it: “Online” while the connection is open (it can know that, so
+ * it says so); otherwise what the lists say. `open`: the connection is open now.
+ */
+export function homeRowLine(
+  row: Pick<HomeRow, 'tone' | 'text'>,
+  open: boolean,
+  locale?: string | null,
+): { tone: HomeTone; text: string | null } {
+  if (open) return { tone: 'ok', text: homeText(locale).online };
+  return { tone: row.tone, text: row.text };
+}
+
+/** What a row offers: on the row (Open, Let this device in, Settings, Forget) and behind ⋯ (the rest). */
+export interface HomeRowActions {
+  /** Open it (at its own address, on this site or in the app). */
+  open: boolean;
+  /** Let this device in, in place of Open. */
+  letIn: boolean;
+  /** Its Settings, in the app. */
+  settings: boolean;
+  rename: boolean;
+  /** Its purpose and colour, on its Settings page. */
+  look: boolean;
+  /** Forget it on this device (behind ⋯; a retired one's only action, on the row). */
+  forget: boolean;
+  /** Take it out of Whombat Link. */
+  remove: boolean;
+}
+
+/**
+ * What a row offers, from what this device knows: `owner`, whether the person owns it (null while unknown or not let
+ * in: nothing that only owners may do is offered then); `opensHere`, whether this app can open a Whombat it is let in
+ * to (the account site can; a page without the app can't).
+ */
+export function homeRowActions(
+  row: Pick<HomeRow, 'open' | 'known' | 'link' | 'appliance' | 'retired' | 'letIn'>,
+  input: { owner: boolean | null; opensHere: boolean },
+): HomeRowActions {
+  const forget = row.known !== null;
+  if (row.retired)
+    return { open: false, letIn: false, settings: false, rename: false, look: false, forget, remove: false };
+  const inHere = row.known?.enrolled === true && input.opensHere;
+  return {
+    open: !row.letIn && (inHere || row.open !== null),
+    letIn: row.letIn,
+    settings: inHere,
+    // An older organization's Whombat is named in its directory too, where control says who may.
+    rename: (inHere && input.owner === true) || row.appliance !== null,
+    look: inHere && input.owner === true,
+    forget,
+    remove: row.link !== null,
+  };
 }
 
 /** The plan's line at the foot of the home page, or null while there is nothing to say (no Link, no Whombat). */

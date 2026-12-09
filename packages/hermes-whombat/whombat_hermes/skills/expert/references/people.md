@@ -38,6 +38,9 @@ device is lost, and the person's own profile.
 - Several Whombats: the name at the top of the sidebar opens the name menu. “All Whombats” shows every Whombat's
   Chat and Inbox together; then each Whombat with what waits there; then “Add a Whombat” and “Manage your Whombats”.
   Each Whombat can have a purpose and a colour, so it stands out.
+- Manage your Whombats (app.whombat.com/whombats, and the same page in the phone app) lists every Whombat of the
+  person: Open and Settings on each, and ⋯ for Rename and Purpose and colour (owners), Forget on this browser (or
+  phone), and Remove from Whombat Link. “Add a Whombat” under the list takes the code on the new one's screen.
 - Profile (`you.profile`): name, title and photo, seen by everyone here. Look and language (`you.look`): theme
   (light, dark or auto) and language (English or Dutch), which the app, you, notifications and emails use. Their time
   zone sets the times they see, else this Whombat's.

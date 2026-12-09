@@ -68,13 +68,18 @@ test('open from the list: a directory that names another identity is a hard stop
   const real = await fake<string>(page, 'peerOf', c.device);
   expect(await pinOf(page, c.device)).toMatchObject({ peerId: real, pinSource: 'claim' });
   await fake(page, 'lieAbout', c.device, true);
-  await page.goto('/appliances');
+  await page.goto('/whombats');
+  // The page's own connection to a Whombat this browser is let in to (it says Online) goes to the identity it pinned.
+  await expect(page.locator(`[data-whombat="${c.device}"]`)).toContainText('Online');
+  const listed = await connectsTo(page, c.device);
+  expect(listed.every((x) => x.peerId === real)).toBe(true);
   await page.getByRole('button', { name: 'Open Burrow HQ' }).click();
   await expect(page.getByRole('heading', { name: 'This Whombat’s identity has changed' })).toBeVisible();
   await expect(
     page.getByText('Someone could be trying to intercept your connection.', { exact: false }),
   ).toBeVisible();
-  expect(await connectsTo(page, c.device)).toEqual([]);
+  // Open stops before any connection, and nothing ever connects to the directory's identity.
+  expect((await connectsTo(page, c.device)).slice(listed.length)).toEqual([]);
   // The pin is never updated from the directory.
   expect(await pinOf(page, c.device)).toMatchObject({ peerId: real, pinSource: 'claim' });
 
@@ -86,9 +91,9 @@ test('open from the list: a directory that names another identity is a hard stop
   // Forgetting it on this device is explicit; then it has to be set up again through a trusted path.
   page.once('dialog', (d) => void d.accept());
   await page.getByRole('button', { name: 'Forget this Whombat on this device' }).click();
-  await expect(page.getByRole('heading', { name: 'Pick a Whombat' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your Whombat' })).toBeVisible();
   expect(await pinOf(page, c.device)).toBeUndefined();
-  await page.getByRole('button', { name: 'Open Burrow HQ' }).click();
+  await page.getByRole('button', { name: 'Let this browser in to Burrow HQ' }).click();
   await expect(page.getByRole('heading', { name: 'Set up this device' })).toBeVisible();
   expect(await connectsTo(page, c.device)).toEqual([]);
 });
@@ -111,8 +116,8 @@ test('a browser that never knew the Whombat: set up this device, never a connect
 }) => {
   const c = await setup(page);
   await asNewBrowser(page);
-  await page.goto('/appliances');
-  await page.getByRole('button', { name: 'Open Burrow HQ' }).click();
+  await page.goto('/whombats');
+  await page.getByRole('button', { name: 'Let this browser in to Burrow HQ' }).click();
   await expect(page.getByRole('heading', { name: 'Set up this device' })).toBeVisible();
   await expect(page.getByText('A link from a device that’s already set up', { exact: false })).toBeVisible();
   await page.getByLabel('Paste a link').fill('https://example.com/nothing');
@@ -142,7 +147,7 @@ test('add a device: the link pins the identity and continues into pairing; a lyi
   expect(await connectsTo(page, c.device)).toEqual([]);
 
   await fake(page, 'lieAbout', c.device, false);
-  await page.goto('/appliances');
+  await page.goto('/whombats');
   await page.goto(link);
   await expect(page.getByRole('heading', { name: 'Let this device in' })).toBeVisible({ timeout: 15_000 });
   expect(page.url()).not.toContain('#p=');
@@ -185,8 +190,10 @@ test('recovery kit version 2: a new browser pins the identity from the kit; a ly
   expect(await connectsTo(page, c.device)).toEqual([]);
 
   await fake(page, 'lieAbout', c.device, false);
-  await page.goto('/appliances');
-  await page.getByRole('button', { name: /^Lost access\? Use your recovery kit/ }).click();
+  // From the list: letting this browser in asks how, and the kit is one way.
+  await page.goto('/whombats');
+  await page.getByRole('button', { name: 'Let this browser in to Burrow HQ' }).click();
+  await page.getByRole('button', { name: 'Use your recovery kit' }).click();
   await page.getByLabel('Open the kit file').setInputFiles({
     name: 'kit.txt',
     mimeType: 'text/plain',

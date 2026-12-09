@@ -38,7 +38,7 @@ const lookAgain = (page: Page) => page.getByRole('button', { name: 'Look again' 
 /** Nearby finds these boxes (none with `[]`), then the claim page opens. */
 async function openClaim(page: Page, nearby: Box[] = ['fresh']) {
   await fake(page, 'nearby', nearby);
-  await page.getByRole('button', { name: 'Claim a Whombat' }).click();
+  await page.goto('/appliances/claim');
 }
 
 test('found on this network: its model and id, the four letters in any case claim it, then Protect and straight into the burrow (no kit)', async ({
@@ -65,7 +65,7 @@ test('found on this network: its model and id, the four letters in any case clai
   await expect(page.getByRole('heading', { name: 'Save your recovery kit' })).toHaveCount(0);
   // Claimed: the console has no code any more.
   expect((await consoles(page)).fresh).toBeNull();
-  await page.goto('/appliances');
+  await page.goto('/whombats');
   await expect(page.getByRole('button', { name: 'Open Burrow HQ' })).toBeVisible();
 });
 
@@ -160,9 +160,9 @@ test('“Not this one?” and “None of these?”: we couldn’t find it', asyn
   await page.getByRole('button', { name: 'Not this one?' }).click();
   await expect(noneHeading(page)).toBeVisible();
   await expect(lookAgain(page)).toBeVisible();
-  // Opening the list again, with still no Whombat: straight back to what's on this network (AP-75).
+  // Opening the claim again: what's on this network now.
   await fake(page, 'nearby', ['fresh', 'contested']);
-  await page.goto('/appliances');
+  await page.goto('/appliances/claim');
   await page.getByRole('button', { name: 'None of these?' }).click();
   await expect(noneHeading(page)).toBeVisible();
 });
