@@ -49,7 +49,14 @@ import flow from './AutomationFlow.module.css';
 import { follow, RunBars, StateDot } from './AutomationRow';
 import styles from './Automations.module.css';
 import { DeleteAutomationDialog, type DeleteTarget } from './DeleteAutomationDialog';
-import { automationPaths, useAutomation, useAutomationNames, useAutomationRuns } from './hooks';
+import {
+  automationInput,
+  automationPaths,
+  automationRunsInput,
+  useAutomation,
+  useAutomationNames,
+  useAutomationRuns,
+} from './hooks';
 import { SourceTile } from './SourceTile';
 import { useStartRun, useSwitch, useTalk } from './useAutomationActions';
 
@@ -66,7 +73,9 @@ export interface AutomationScreenProps {
  */
 export function AutomationScreen({ burrow, id }: AutomationScreenProps) {
   const { t } = useWebI18n();
-  const { data, error, isPending, refetch } = useAutomation({ params: { burrow, id } });
+  const { data, error, isPending, refetch } = useAutomation(automationInput(burrow, id));
+  // Its recent runs are asked with it, not once it has answered: the page draws them in the same moment.
+  useAutomationRuns(automationRunsInput(burrow, id));
   const navigate = useNavigateHref();
   if (!data) {
     if (isPending)
@@ -386,10 +395,7 @@ function RecentRuns({
   automationId: string;
   timeZone: string;
 }) {
-  const { data, error, isPending, refetch } = useAutomationRuns({
-    params: { burrow },
-    query: { automation: automationId, limit: 10, summary: true },
-  });
+  const { data, error, isPending, refetch } = useAutomationRuns(automationRunsInput(burrow, automationId));
   const navigate = useNavigateHref();
   const { t, tag } = useWebI18n();
   if (isPending) return <SkeletonRows count={2} lines={1} />;

@@ -19,19 +19,32 @@ import {
   useTheAgent,
 } from '@whombat/client/react';
 import { CHANNEL_ACCESS_MINOR, MEMBERS_MINOR, protocolAtLeast } from '@whombat/protocol/session';
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { lazy, type ReactNode, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useAppServices } from '../../app/providers';
 import { cx } from '../../components/cx';
+import { SkeletonRows } from '../../components/ListState';
 import { useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import type { ScreenPart } from '../desk/screenTab';
-import { PhoneAppSub, usePhoneAppSources } from '../mobile';
-import { UsageScreen } from '../spend';
 import { BackLabel } from './Place';
 import l from './SettingsLayout.module.css';
 import { SettingsList } from './SettingsList';
 import { SettingsPageBody } from './SettingsPages';
-import { useScreenPart } from './WhombatPages';
+import { useScreenPart } from './screenPart';
+import { settingsChunks } from './settingsChunks';
+
+/** Usage, a place of its own at Settings' address: its code only once it is opened. */
+const UsageScreen = lazy(() => settingsChunks.usage().then((m) => ({ default: m.UsageScreen })));
+
+/** Phone app's line under its title: what the app is for (on a phone's own screen, getting it there first). */
+const PhoneAppIntro = lazy(() =>
+  settingsChunks.phone().then(({ PhoneAppSub, usePhoneAppSources }) => ({
+    default: function PhoneAppIntro() {
+      const { signIn } = usePhoneAppSources();
+      return <PhoneAppSub qr={signIn !== null} />;
+    },
+  })),
+);
 
 export interface SettingsScreenProps {
   burrow: string;
@@ -186,7 +199,12 @@ export function SettingsScreen({
       ? (part as SettingsDetail)
       : undefined;
   useAnchorScroll(`${shown}:${detail ?? ''}`);
-  if (usage) return <UsageScreen burrow={burrow} />;
+  if (usage)
+    return (
+      <Suspense fallback={<PageLoading />}>
+        <UsageScreen burrow={burrow} />
+      </Suspense>
+    );
   return (
     <div className={l.split} data-screen="settings" data-settings-page={shown ?? 'list'}>
       {phone && shown ? null : (
@@ -239,7 +257,15 @@ function PagePane({
   const titleId = useId();
   const title = detail ? details[detail].title : pages[page].title;
   const line: ReactNode =
-    detail === 'phone' ? <PhoneAppIntro /> : detail ? details[detail].line : pages[page].line;
+    detail === 'phone' ? (
+      <Suspense fallback={null}>
+        <PhoneAppIntro />
+      </Suspense>
+    ) : detail ? (
+      details[detail].line
+    ) : (
+      pages[page].line
+    );
   const heading = useRef<HTMLHeadingElement>(null);
   const opened = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another page or detail moves the focus, not the first one
@@ -265,14 +291,18 @@ function PagePane({
           </h1>
           {line ? <p className={l.line}>{line}</p> : null}
         </div>
-        {children}
+        {/* A page in a chunk not fetched yet: its title stays, its sections wait under a quiet skeleton. */}
+        <Suspense fallback={<PageLoading />}>{children}</Suspense>
       </div>
     </section>
   );
 }
 
-/** Phone app's line under its title: what the app is for (on a phone's own screen, getting it there first). */
-function PhoneAppIntro() {
-  const { signIn } = usePhoneAppSources();
-  return <PhoneAppSub qr={signIn !== null} />;
+/** A page's sections while its chunk is on its way. */
+function PageLoading() {
+  return (
+    <div aria-busy="true" data-settings-loading="">
+      <SkeletonRows count={4} lines={2} />
+    </div>
+  );
 }

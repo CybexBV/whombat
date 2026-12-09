@@ -1,11 +1,58 @@
+import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { newCountLabel, type InboxRow as Row, rowStatusSpoken, rowStatusWords } from '@whombat/client';
+import type { WhombatQueries } from '@whombat/client/query';
+import { useWhombat } from '@whombat/client/react';
+import { api } from '@whombat/core/contracts';
 import { Check, Mail, MailOpen } from 'lucide-react';
-import { type MouseEvent, memo, type ReactNode } from 'react';
+import { type MouseEvent, memo, type ReactNode, useEffect, useMemo } from 'react';
+import { intentHandlers } from '../../app/routing/prefetch';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { INBOX_WORDS, SETTLE_WORDS } from '../../i18n/shared';
+import { THREAD_PAGE } from '../messaging/useThreadPages';
 import styles from './ChatRoomScreen.module.css';
 import { ThreadIcon } from './ThreadIcon';
+
+/** The thread pane's code: what opening a row waits for the first time. */
+let threadPane: Promise<unknown> | null = null;
+
+function preloadThreadPane(): Promise<unknown> {
+  threadPane ??= import('../messaging/ThreadPane').catch(() => {
+    // Asked again on the next row: a dropped connection mustn't keep the pane from ever being fetched early.
+    threadPane = null;
+  });
+  return threadPane;
+}
+
+/** How long a busy page may keep the idle fetch of the pane's code waiting, or wait without the browser telling. */
+const IDLE_WAIT_MS = 2_000;
+let idlePreload = false;
+
+/**
+ * Once rows are on screen and the browser has nothing else to do, the thread pane's code is fetched, so the first row
+ * opened doesn't wait for it. Only the code: no thread is read until a row is about to be opened.
+ */
+function preloadThreadPaneWhenIdle(): void {
+  if (idlePreload || typeof window === 'undefined') return;
+  idlePreload = true;
+  const preload = () => void preloadThreadPane();
+  if (typeof window.requestIdleCallback === 'function')
+    window.requestIdleCallback(preload, { timeout: IDLE_WAIT_MS });
+  else setTimeout(preload, IDLE_WAIT_MS);
+}
+
+/** A row's thread as its pane reads it first (its newest page), so the pane opens from the cache. */
+function readThread(qc: QueryClient, queries: WhombatQueries, burrow: string, rootId: string): void {
+  void preloadThreadPane();
+  if (rootId.startsWith('msg_local-')) return;
+  void qc.prefetchQuery({
+    ...queries.endpoint(api.messages.thread, {
+      params: { burrow, messageId: rootId },
+      query: { limit: THREAD_PAGE },
+    }),
+    retry: false,
+  });
+}
 
 /**
  * A row's name for screen readers: its title, its repository when the title doesn't say it, how much is new, and where
@@ -78,6 +125,15 @@ export const InboxRow = memo(function InboxRow({
 }: InboxRowProps) {
   const unread = row.unread > 0;
   const lineId = `inbox-line-${row.rootId}`;
+  // About to be opened (rested on, reached by the keyboard, pressed): its pane's code and its thread are fetched.
+  const qc = useQueryClient();
+  const { queries } = useWhombat();
+  const rootId = row.rootId;
+  const intent = useMemo(
+    () => intentHandlers(`thread:${burrow}:${rootId}`, () => readThread(qc, queries, burrow, rootId)),
+    [qc, queries, burrow, rootId],
+  );
+  useEffect(preloadThreadPaneWhenIdle, []);
   const status = row.status;
   // What T3 Code does now (or what it asks the person to approve) stands in for the newest reply.
   const line = status?.line ?? row.line;
@@ -98,6 +154,7 @@ export const InboxRow = memo(function InboxRow({
         aria-current={selected ? 'true' : undefined}
         data-inbox-row=""
         data-selected={selected || undefined}
+        {...intent}
         onClick={(event) => {
           if (
             event.defaultPrevented ||

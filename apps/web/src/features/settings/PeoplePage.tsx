@@ -50,9 +50,9 @@ import { ChannelChecklist, ChoiceCards } from '../channels/AccessParts';
 import { ownerOf } from '../channels/ChannelRoomScreen';
 import { PersonAvatar } from '../messaging/PersonAvatar';
 import { LinkQr } from './LinkQr';
+import { PartBody } from './PageParts';
 import p from './PeoplePage.module.css';
 import styles from './SettingsScreen.module.css';
-import { PartBody } from './WhombatPages';
 
 /** A date as the invitations' line says it: “4 December”. */
 function dayOf(iso: string, locale: string | undefined): string {

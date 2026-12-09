@@ -1,5 +1,5 @@
 import { replaceEqualDeep } from '@tanstack/react-query';
-import { Link, useRouterState } from '@tanstack/react-router';
+import { Link, useRouter, useRouterState } from '@tanstack/react-router';
 import type { ThemeChoice } from '@whombat/client';
 import { THEME_CHOICES, teamReportWords } from '@whombat/client';
 import { useTeamReportsEntry } from '@whombat/client/react';
@@ -40,6 +40,7 @@ import { useWhombatVersions } from '../../features/settings/version';
 import { useWebI18n } from '../../i18n/provider';
 import { useLocaleWords, useSettingsHomeText, useThemeWords } from '../../i18n/words';
 import { useNavigateHref } from '../routing/navigation';
+import { preloadAddress } from '../routing/prefetch';
 import { useTheme } from '../theme';
 import { AccountMenuVersion } from './AccountMenuVersion';
 import styles from './AssistantSidebar.module.css';
@@ -414,9 +415,16 @@ export function Me({
   const member = model.member === true;
   const teamReports = useTeamReportsEntry(member ? null : model.burrowSlug);
   // The versions are read once the pointer or the focus comes to the person's row, so opening a Whombat asks one
-  // thing less and the footer is usually there when the menu opens.
+  // thing less and the footer is usually there when the menu opens. Settings' code is fetched then too: its menu is
+  // where Settings opens from.
   const [near, setNear] = useState(false);
   const versions = useWhombatVersions(!member && (near || open));
+  const router = useRouter();
+  const oneSettings = !settingsChoices?.length;
+  const comeNear = () => {
+    if (!near && oneSettings) preloadAddress(router, '/settings');
+    setNear(true);
+  };
   const close = () => setOpen(false);
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'Escape' && open) {
@@ -523,8 +531,8 @@ export function Me({
         aria-label={`${t('account.label')}, ${me.name}`}
         title={t('account.label')}
         data-me=""
-        onPointerEnter={() => setNear(true)}
-        onFocus={() => setNear(true)}
+        onPointerEnter={comeNear}
+        onFocus={comeNear}
         onClick={() => setOpen((v) => !v)}
       >
         <PersonAvatar avatarUrl={me.avatarUrl} initials={me.initials} tone={me.tone} size={32} />

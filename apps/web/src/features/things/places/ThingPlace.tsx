@@ -10,6 +10,7 @@
  *   over the Servers list, which stays put under them.
  */
 
+import { useQueryClient } from '@tanstack/react-query';
 import { useRouterState } from '@tanstack/react-router';
 import {
   type PlaceRow,
@@ -19,6 +20,7 @@ import {
   serversDown,
   type ThingPlace,
 } from '@whombat/client';
+import { useSessionProtocol, useWhombat } from '@whombat/client/react';
 import { type ReactNode, useEffect } from 'react';
 import { useNavigateHref } from '../../../app/routing/navigation';
 import { PLACE_HREFS } from '../../../app/shell/assistantSidebarModel';
@@ -26,6 +28,7 @@ import { useWebI18n } from '../../../i18n/provider';
 import { useInboxSplit } from '../../chats/inboxNav';
 import { AddServerDialog } from '../AddServer';
 import { isAskOpen } from '../AskPane';
+import { readPlaceOpening } from '../prefetch';
 import { RepointServersDialog } from '../RepointServers';
 import { useThingSearch } from '../search';
 import { keepLastViewed, readLastViewed } from './lastViewed';
@@ -203,6 +206,16 @@ export function PlaceScreen({ burrow, place }: { burrow: string; place: ThingPla
   useEffect(() => {
     if (opening) navigate(`${opening}${carried}`, { replace: true });
   }, [opening, carried, navigate]);
+  // The page a wide window will open is read beside the list's own reads, not after them: the one looked at last
+  // usually opens again, so its answers are in by the time the list says so.
+  const qc = useQueryClient();
+  const { queries } = useWhombat();
+  const protocol = useSessionProtocol();
+  const opensPage = wide && !dialog;
+  useEffect(() => {
+    if (opensPage) readPlaceOpening(qc, queries, burrow, place, protocol);
+  }, [opensPage, qc, queries, burrow, place, protocol]);
+  // On its way to the page: the page's screen draws the list that stays, so this one draws nothing meanwhile.
   if (opening) return null;
   // A wide window still waiting for the rows: the list's column where it will stay (its head, nothing under it yet)
   // and the page's side empty, so nothing jumps when the page opens beside it.
