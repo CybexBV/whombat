@@ -167,6 +167,16 @@ describe('the flow river’s frames', () => {
     expect(pacer.due(10_000, true)).toBe(true);
     expect(pacer.wait(10_000)).toBe(0);
   });
+
+  it('uses requestAnimationFrame directly without timer wakeups on a 60 Hz display', () => {
+    const beat = 1000 / 60;
+    const pacer = framePacer();
+    for (let i = 1; i <= 20; i++) {
+      const ts = i * beat;
+      expect(pacer.due(ts, true)).toBe(true);
+      expect(pacer.wait(ts + 0.5)).toBe(0);
+    }
+  });
 });
 
 describe('the right-hand delivery river in motion', () => {

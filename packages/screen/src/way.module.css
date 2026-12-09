@@ -327,10 +327,10 @@
 
 @keyframes slide {
   from {
-    left: 0;
+    transform: translateX(0);
   }
   to {
-    left: 66%;
+    transform: translateX(194%);
   }
 }
 @keyframes sweep {
@@ -561,21 +561,29 @@
   text-transform: uppercase;
 }
 .chanDot {
+  position: relative;
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--ok);
 }
-.chanPulse {
+.chanPulse::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--ok);
   animation: chan-pulse 2.2s ease-in-out infinite;
 }
 @keyframes chan-pulse {
   0%,
   100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 55%, transparent);
+    transform: scale(1);
+    opacity: 0.55;
   }
   50% {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 0%, transparent);
+    transform: scale(2.33);
+    opacity: 0;
   }
 }
 .ring {
@@ -965,27 +973,40 @@
 :global([data-canvas-live="true"]) .app .relTrack {
   visibility: hidden;
 }
+:global([data-canvas-live="true"]) .seg:where([data-unknown]) > i,
+:global([data-canvas-live="true"]) .seg:where([data-tone="live"]) > i::after,
+:global([data-canvas-live="true"]) .seg:where([data-tone="fix"]) > i::after,
+:global([data-canvas-live="true"]) .relTrack:where([data-tone="live"]) > i::after {
+  animation: none;
+}
 
 :global([data-still]) .seg:where([data-unknown]) > i,
 :global([data-still]) .seg:where([data-tone="live"]) > i::after,
 :global([data-still]) .seg:where([data-tone="fix"]) > i::after,
 :global([data-still]) .relTrack:where([data-tone="live"]) > i::after,
-:global([data-still]) .chanPulse,
+:global([data-still]) .chanPulse::after,
 :global([data-still]) .netStats b[data-pop] {
   animation: none;
+}
+:global([data-still]) .chanPulse::after {
+  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .seg:where([data-unknown]) > i {
     left: 33%;
+    transform: none;
     animation: none;
   }
   .seg:where([data-tone="live"]) > i::after,
   .seg:where([data-tone="fix"]) > i::after,
   .relTrack:where([data-tone="live"]) > i::after,
-  .chanPulse,
+  .chanPulse::after,
   .netStats b[data-pop] {
     animation: none;
+  }
+  .chanPulse::after {
+    display: none;
   }
   .changePort,
   .relPortTop,
