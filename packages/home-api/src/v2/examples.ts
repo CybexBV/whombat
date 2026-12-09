@@ -337,7 +337,20 @@ export const CALL_EXAMPLES = {
     input: {},
     output: { on: true, state: 'connected', since: '2026-12-11T08:00:00+01:00', host: 'linden.whombat.app' },
   },
-  'ownLink.set': { input: { on: false }, output: { on: false, state: 'off', since: null } },
+  'ownLink.set': {
+    input: { on: true },
+    output: {
+      on: true,
+      state: 'connecting',
+      since: '2026-12-11T08:00:00+01:00',
+      host: null,
+      pending: {
+        code: 'KXQM-TRWA',
+        url: 'https://app.whombat.com/link',
+        expiresAt: '2026-12-11T08:15:00+01:00',
+      },
+    },
+  },
   'updates.channel.set': {
     input: { channel: 'beta' },
     output: { channel: 'beta', state: 'up_to_date', available: null, checkedAt: '2026-12-11T08:00:00+01:00' },

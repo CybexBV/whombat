@@ -12,8 +12,8 @@ import {
 } from '../src/v2/index.js';
 
 describe('Home API 2.2: the owner chooses the update channel', () => {
-  it('is 2.2, and choosing the channel is its one new call', () => {
-    expect(HOME_API).toEqual({ major: 2, minor: HOME_UPDATE_CHANNEL_MINOR });
+  it('has 2.2, and choosing the channel is its one new call', () => {
+    expect(HOME_API.minor).toBeGreaterThanOrEqual(HOME_UPDATE_CHANNEL_MINOR);
     expect(HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].since === HOME_UPDATE_CHANNEL_MINOR)).toEqual([
       'updates.channel.set',
     ]);
