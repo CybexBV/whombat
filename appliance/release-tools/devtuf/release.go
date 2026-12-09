@@ -42,9 +42,11 @@ const ReleaseManifestVersion = 2
 
 // ReleaseManifest is release.json.
 type ReleaseManifest struct {
-	V         int                  `json:"v"`
-	ReleaseID string               `json:"releaseId"`
-	Tuple     release.ReleaseTuple `json:"tuple"`
+	V         int    `json:"v"`
+	ReleaseID string `json:"releaseId"`
+	// SourceRevision is the clean 40-hex Git commit of the repository the release was built from, when known.
+	SourceRevision string               `json:"sourceRevision,omitempty"`
+	Tuple          release.ReleaseTuple `json:"tuple"`
 	// Indexes are the closure listings to publish as closure-index targets.
 	Indexes []ReleaseIndex `json:"indexes"`
 }
@@ -57,13 +59,18 @@ type ReleaseIndex struct {
 	Meta   trust.IndexMeta `json:"meta"`
 }
 
-var fileNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$`)
+var (
+	fileNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$`)
+	gitSHARe   = regexp.MustCompile(`^[0-9a-f]{40}$`)
+)
 
 // ExportOptions select what ExportRelease writes.
 type ExportOptions struct {
 	// ReuseHost leaves the host artifact and index out: they must already be published in the repository (same store
 	// path and NAR hash), and the template must carry host.narHash and manager.narHash (a runtime-only release).
 	ReuseHost bool
+	// SourceRevision is the clean 40-hex commit the release was built from (optional; omitted for dirty builds).
+	SourceRevision string
 	// Paths reads the store (NixPaths on a build machine).
 	Paths PathSource
 	// NarCache holds the compressed NARs across releases (DefaultNarCache).
@@ -131,7 +138,10 @@ func ExportRelease(ctx context.Context, out string, template []byte, o ExportOpt
 	if entries, _ := os.ReadDir(out); len(entries) > 0 {
 		return nil, fmt.Errorf("%s is not empty", out)
 	}
-	m := &ReleaseManifest{V: ReleaseManifestVersion, ReleaseID: t.ReleaseID, Indexes: []ReleaseIndex{}}
+	if o.SourceRevision != "" && !gitSHARe.MatchString(o.SourceRevision) {
+		return nil, fmt.Errorf("bad sourceRevision %q (want 40 lowercase hex)", o.SourceRevision)
+	}
+	m := &ReleaseManifest{V: ReleaseManifestVersion, ReleaseID: t.ReleaseID, SourceRevision: o.SourceRevision, Indexes: []ReleaseIndex{}}
 	fill := func(field *string, got, what string) error {
 		if *field != "" && *field != got {
 			return fmt.Errorf("%s: the template says %s, the store has %s", what, *field, got)
@@ -202,6 +212,9 @@ func ReadReleaseManifest(dir string) (*ReleaseManifest, error) {
 	}
 	if m.ReleaseID != m.Tuple.ReleaseID {
 		return nil, fmt.Errorf("%s: releaseId %q but the tuple is %q", ReleaseManifestFile, m.ReleaseID, m.Tuple.ReleaseID)
+	}
+	if m.SourceRevision != "" && !gitSHARe.MatchString(m.SourceRevision) {
+		return nil, fmt.Errorf("%s: bad sourceRevision %q", ReleaseManifestFile, m.SourceRevision)
 	}
 	if err := checkTuple(&m.Tuple); err != nil {
 		return nil, err
@@ -334,7 +347,7 @@ func (r *Repo) PublishRelease(dir string, o PublishOptions) (*PublishResult, err
 			res.Reused = append(res.Reused, p.ix.Target)
 		}
 	}
-	if err := r.AddReleaseAllowingDowngrade(m.Tuple, o.AllowDowngradeFrom...); err != nil {
+	if err := r.addReleaseWithSource(m.Tuple, m.SourceRevision, o.AllowDowngradeFrom...); err != nil {
 		return nil, err
 	}
 	return res, r.Publish()

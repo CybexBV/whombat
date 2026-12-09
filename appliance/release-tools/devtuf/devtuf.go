@@ -283,13 +283,24 @@ func consistentName(targetPath, sha string) string {
 }
 
 func (r *Repo) putTarget(targetPath string, content []byte, custom any) (*metadata.TargetFiles, error) {
+	return r.putTargetWithExtra(targetPath, content, custom, nil)
+}
+
+func (r *Repo) putTargetWithExtra(targetPath string, content []byte, custom any, extra map[string]any) (*metadata.TargetFiles, error) {
 	targetPath = r.destPath(targetPath)
 	tf, err := metadata.TargetFile().FromBytes(targetPath, content, "sha256")
 	if err != nil {
 		return nil, err
 	}
-	if custom != nil {
-		raw, err := json.Marshal(map[string]any{trust.CustomKey: custom})
+	if custom != nil || len(extra) > 0 {
+		envelope := map[string]any{}
+		for k, v := range extra {
+			envelope[k] = v
+		}
+		if custom != nil {
+			envelope[trust.CustomKey] = custom
+		}
+		raw, err := json.Marshal(envelope)
 		if err != nil {
 			return nil, err
 		}
@@ -325,6 +336,13 @@ func (r *Repo) AddRelease(t release.ReleaseTuple) error { return r.AddReleaseAll
 // AddReleaseAllowingDowngrade approves a release tuple that devices on one of the `from` releases may move
 // back to although it is older (custody-signed rollback, trust.CheckForward).
 func (r *Repo) AddReleaseAllowingDowngrade(t release.ReleaseTuple, from ...string) error {
+	return r.addReleaseWithSource(t, "", from...)
+}
+
+// addReleaseWithSource approves a release tuple and, when sourceRevision is a 40-char commit SHA,
+// records it beside `custom.whombat` (ignored by older boxes' strict whombat parser, read by control
+// so channel health does not need api.github.com).
+func (r *Repo) addReleaseWithSource(t release.ReleaseTuple, sourceRevision string, from ...string) error {
 	if err := t.Validate(); err != nil {
 		return err
 	}
@@ -336,7 +354,11 @@ func (r *Repo) AddReleaseAllowingDowngrade(t release.ReleaseTuple, from ...strin
 	if len(from) > 0 {
 		custom["allowDowngradeFrom"] = from
 	}
-	_, err = r.putTarget(trust.ReleaseTarget(t.ReleaseID), canon, custom)
+	var extra map[string]any
+	if sourceRevision != "" {
+		extra = map[string]any{"sourceRevision": sourceRevision}
+	}
+	_, err = r.putTargetWithExtra(trust.ReleaseTarget(t.ReleaseID), canon, custom, extra)
 	return err
 }
 

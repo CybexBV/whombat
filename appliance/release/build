@@ -430,7 +430,11 @@ jq -n \
 # the top-level files; nar/ is checked by tufrepo publish-release, blob by blob.
 mkdir -p "$narCache"
 say "exporting the release"
-"$tufrepo" export-release --out "$out/release" --template "$out/tuple.template.json" --nar-cache "$narCache" "${reuseFlag[@]}" >"$out/tuple.json"
+sourceRevFlag=()
+if ! $dirty; then
+  sourceRevFlag=(--source-revision "$rev")
+fi
+"$tufrepo" export-release --out "$out/release" --template "$out/tuple.template.json" --nar-cache "$narCache" "${reuseFlag[@]}" "${sourceRevFlag[@]}" >"$out/tuple.json"
 [ "$(jqf .releaseId "$out/release/release.json")" = "$id" ] || die "export-release wrote another release id"
 (cd "$out/release" && sha256sum --quiet -c SHA256SUMS) || die "the release directory doesn't match its SHA256SUMS"
 [ "$(jq '.indexes // [] | length' "$out/release/release.json")" -gt 0 ] || die "export-release exported no index"

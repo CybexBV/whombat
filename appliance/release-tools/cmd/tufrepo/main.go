@@ -222,6 +222,7 @@ func run(cmd string, args []string) error {
 	releaseDir := fs.String("release-dir", "", "release directory (export-release output)")
 	template := fs.String("template", "", "export-release: ReleaseTuple template (narHash fields may be empty)")
 	reuseHost := fs.Bool("reuse-host", false, "export-release: leave the host index out (already published)")
+	sourceRevision := fs.String("source-revision", "", "export-release: clean 40-hex commit the release was built from")
 	nixStore := fs.String("nix-store", "nix-store", "export-release: the nix-store program")
 	nixBin := fs.String("nix", "nix", "export-release: the nix program (path-info)")
 	narCache := fs.String("nar-cache", devtuf.DefaultNarCache(), "export-release: the compressed-NAR cache shared by releases")
@@ -392,7 +393,8 @@ func run(cmd string, args []string) error {
 		}
 		start := time.Now()
 		m, err := devtuf.ExportRelease(context.Background(), *out, tb, devtuf.ExportOptions{ReuseHost: *reuseHost,
-			Paths: devtuf.NixPaths{Nix: *nixBin, NixStore: *nixStore}, NarCache: *narCache,
+			SourceRevision: *sourceRevision,
+			Paths:          devtuf.NixPaths{Nix: *nixBin, NixStore: *nixStore}, NarCache: *narCache,
 			Log: func(format string, a ...any) { fmt.Fprintf(os.Stderr, "tufrepo: "+format+"\n", a...) }})
 		if err != nil {
 			return err
