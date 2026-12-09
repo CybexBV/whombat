@@ -571,6 +571,29 @@
   text-transform: uppercase;
 }
 
+/* Or a Whombat Home, on the first screen: claimed with the phone app, then opened here too. */
+.homeAdd {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+}
+
+.homeAddHead {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.homeAddLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 /* A phone ----------------------------------------------------------------------------------------------------- */
 
 @media (max-width: 640px) {

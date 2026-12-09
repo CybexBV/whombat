@@ -32,6 +32,7 @@ import {
   linkDiscountLine,
   linkEnding,
   linkFreeTime,
+  linkHomeOf,
   linkNeedsBox,
   linkNotice,
   linkOpenPageInterval,
@@ -81,6 +82,13 @@ describe('the code a /link address carries', () => {
     expect(linkCodeOf('?code=KXQM%20TRVW')).toBe('KXQM-TRVW');
     expect(linkCodeOf('?code=KXQM-TRV0')).toBeNull();
     expect(linkCodeOf('')).toBeNull();
+  });
+  it('a Home box’s Settings adds its key: the code still reads, and the key comes along', () => {
+    const search = '?code=KXQM-TRVW&home=12D3KooWHome';
+    expect(linkCodeOf(search)).toBe('KXQM-TRVW');
+    expect(linkHomeOf(search)).toBe('12D3KooWHome');
+    expect(linkHomeOf('?code=KXQM-TRVW')).toBeNull();
+    expect(linkHomeOf(`?home=${'x'.repeat(200)}`)).toBeNull();
   });
   it('keeps the code in the sign-in link’s next', () => {
     expect(linkPagePath('KXQM-TRVW')).toBe('/add?code=KXQM-TRVW');

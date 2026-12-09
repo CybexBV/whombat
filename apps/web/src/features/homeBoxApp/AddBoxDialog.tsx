@@ -5,7 +5,9 @@
  * waits for the owner's yes, reading out the code the owner sees in People. Someone already on a Home box uses an
  * owner's invite link instead: through a Whombat that sees the Home box on its network, else, when the invite carries
  * the Home box's own address, straight there from anywhere, naming the chosen Whombat (at the office, say) as the new
- * link. Closing stops waiting here; the join keeps waiting on the Home box.
+ * link. Closing stops waiting here; the join keeps waiting on the Home box. A person with no Whombat here claims their
+ * Home box with the phone app on the home network (a browser can't reach it there), so the dialog says how, and an
+ * invite still works straight at the Home box's own address.
  */
 
 import { WhombatLogo } from '@whombat/brand/logo';
@@ -25,9 +27,9 @@ import {
   readHomeInviteLink,
 } from '@whombat/client/home-box-app';
 import { fingerprint } from '@whombat/secure-channel';
-import { Check, ChevronRight, House } from 'lucide-react';
+import { Check, ChevronRight, Download, House, Smartphone } from 'lucide-react';
 import { type FormEvent, type Ref, type RefObject, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Button } from '../../components/Button';
+import { Button, ButtonLink } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Input } from '../../components/Input';
@@ -35,6 +37,7 @@ import { Modal, ModalTitle } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
 import { useWebI18n } from '../../i18n/provider';
 import hb from '../homeBox/HomeBox.module.css';
+import { MOBILE_TEXT } from '../mobile/copy';
 import { WhombatMark } from '../unified/WhombatMark';
 import a from './AddBoxDialog.module.css';
 import { useHomeBoxEntries, useHomeHub, useOpenHomeBox } from './context';
@@ -76,14 +79,17 @@ export function AddBoxDialog({
   onAddWhombat,
   start = 'choose',
   device,
+  invite: given,
 }: {
   open: boolean;
   onClose: () => void;
   /** Add a Whombat instead; without it, only a Whombat Home is offered. */
   onAddWhombat?: () => void;
-  start?: 'choose' | 'home';
+  start?: Step;
   /** The Whombat to look through first (Settings → This Whombat). */
   device?: string;
+  /** An invite link opened here (`/home/join#…`): the invite step uses it at once. */
+  invite?: string;
 }) {
   const hub = useHomeHub();
   // The Whombats' list changes with the hub.
@@ -135,6 +141,7 @@ export function AddBoxDialog({
           hub={hub}
           w={words}
           invite={step === 'invite'}
+          given={step === 'invite' ? (given ?? null) : null}
           device={device ?? null}
           abort={abort}
           onInvite={() => setStep('invite')}
@@ -199,6 +206,7 @@ function Join({
   hub,
   w,
   invite,
+  given,
   device: preferred,
   abort,
   onInvite,
@@ -208,6 +216,8 @@ function Join({
   hub: HomeBoxHub | null;
   w: Words;
   invite: boolean;
+  /** An invite link to use at once. */
+  given: string | null;
   device: string | null;
   abort: RefObject<AbortController | null>;
   onInvite: () => void;
@@ -236,7 +246,7 @@ function Join({
   const [chosen, setChosen] = useState<string | null>(null);
   const [letters, setLetters] = useState('');
   const [name, setName] = useState('');
-  const [link, setLink] = useState('');
+  const [link, setLink] = useState(given ?? '');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ letters: boolean; text: string } | null>(null);
   const [waiting, setWaiting] = useState<{ until: string; code: string; home: string } | null>(null);
@@ -274,9 +284,11 @@ function Join({
     };
   }, [hub, viaDevice, invite, look]);
 
-  // An invite may go straight to the Home box's own address, so it needs no Whombat that sees the Home box; the pages
-  // still open in one of the person's Whombats.
-  if (!hub || (!via && !(invite && hub.whombats().length > 0))) {
+  // An invite may go straight to the Home box's own address, so it needs no Whombat that sees the Home box.
+  const noWhombat = (hub?.whombats().length ?? 0) === 0;
+  // With no Whombat here, the letters go from the phone app on the home network.
+  if (hub && !via && !invite && noWhombat) return <UsePhone w={w} onInvite={onInvite} onClose={onClose} />;
+  if (!hub || (!via && !invite)) {
     const line = old[0] ? fillWords(j.oldWhombat, { whombat: old[0].name }) : j.needsWhombat;
     return (
       <div data-add-box="home">
@@ -395,8 +407,8 @@ function Join({
   );
 
   if (invite) {
-    const sendInvite = async (event: FormEvent) => {
-      event.preventDefault();
+    const sendInvite = async (event?: FormEvent) => {
+      event?.preventDefault();
       if (busy) return;
       const read = readHomeInviteLink(link);
       const handle = read ? handleOf(read.box) : null;
@@ -427,7 +439,8 @@ function Join({
         else if (host)
           out = await hub.inviteDirect({ invite: read as HomeInvite, device: via?.device ?? null });
         else {
-          if (!stop.signal.aborted) setProblem({ letters: false, text: j.inviteNoRoute });
+          const text = noWhombat ? w.standalone.web.inviteNoRoute : j.inviteNoRoute;
+          if (!stop.signal.aborted) setProblem({ letters: false, text });
           return;
         }
         if (out.ok) {
@@ -450,6 +463,7 @@ function Join({
     };
     return (
       <form onSubmit={sendInvite} noValidate className={a.form} data-add-box="invite">
+        {given ? <SendOnce send={sendInvite} /> : null}
         <ModalTitle className={hb.dialogTitle}>{j.inviteTitle}</ModalTitle>
         <p className={hb.dialogText}>{j.inviteLead}</p>
         <div className={cx(hb.field, a.block)}>
@@ -652,6 +666,60 @@ function Join({
         </Button>
       </div>
     </form>
+  );
+}
+
+/** Uses the invite the page opened with, once, as if the person pressed Use the invite. */
+function SendOnce({ send }: { send: () => Promise<void> }) {
+  const sent = useRef(false);
+  useEffect(() => {
+    if (sent.current) return;
+    sent.current = true;
+    void send();
+  }, [send]);
+  return null;
+}
+
+/**
+ * Adding a Whombat Home with no Whombat here: the first time, the person claims it with the phone app on the same Wi-Fi,
+ * as a browser can't reach the home network; the apps' downloads are right here, and an invite works from anywhere.
+ */
+function UsePhone({ w, onInvite, onClose }: { w: Words; onInvite: () => void; onClose: () => void }) {
+  const s = w.standalone.web;
+  return (
+    <div data-add-box="home" data-add-box-no-whombat="">
+      <ModalTitle className={hb.dialogTitle}>{w.join.title}</ModalTitle>
+      <p className={hb.dialogText}>{s.usePhone}</p>
+      <div className={a.apps}>
+        <ButtonLink
+          size="sm"
+          href="/mobile"
+          iconStart={<Icon icon={Download} size={15} />}
+          data-add-box-app="android"
+        >
+          {s.getAndroid}
+        </ButtonLink>
+        <ButtonLink
+          size="sm"
+          href={MOBILE_TEXT.download.iphoneLink}
+          target="_blank"
+          rel="noopener noreferrer"
+          iconStart={<Icon icon={Smartphone} size={15} />}
+          data-add-box-app="iphone"
+        >
+          {s.getIphone}
+        </ButtonLink>
+      </div>
+      <p className={cx(a.notice, a.note)}>{s.opensHere}</p>
+      <div className={hb.dialogButtons}>
+        <button type="button" className={a.textButton} onClick={onInvite} data-add-box-invite="">
+          {w.join.invite}
+        </button>
+        <Button size="lg" onClick={onClose}>
+          {w.join.close}
+        </Button>
+      </div>
+    </div>
   );
 }
 

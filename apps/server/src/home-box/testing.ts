@@ -37,6 +37,7 @@ import {
   joinStep,
   LinkFrame,
   type LinkJob,
+  type OwnLinkPending,
   PAIR_LETTERS_ALPHABET,
   PAIR_LETTERS_LENGTH,
   PAIR_TRIES_BEFORE_WAIT,
@@ -201,6 +202,12 @@ export interface FakeHomeBoxV2Options {
   ) => Promise<AppCallResult> | AppCallResult;
   /** Called when the owner switches the Home box's own Link on or off (`ownLink.set`). */
   readonly onOwnLinkChange?: (on: boolean) => Promise<void> | void;
+  /**
+   * The code that adds the own Link to the owner's Whombat account while that still waits (`ownLink`'s `pending`).
+   * Read on every answer while the own Link is on, so it follows whatever the test's account service says; none while
+   * off, and none when this is left out or answers null.
+   */
+  readonly ownLinkPending?: () => OwnLinkPending | null | undefined;
   /**
    * Starts with the own Link already switched on, so its own-address door and relay path answer from the start (for
    * tests about something else). Default off, as a new Home box: then only the home network reaches it directly.
@@ -647,7 +654,10 @@ export async function startFakeHomeBoxV2(options: FakeHomeBoxV2Options = {}): Pr
                   people,
                   waitingJoins,
                   invites,
-                  getOwnLink: () => ownLinkState,
+                  getOwnLink: () => {
+                    const pending = ownLinkState.on ? options.ownLinkPending?.() : null;
+                    return pending ? { ...ownLinkState, pending } : ownLinkState;
+                  },
                   setOwnLink: async (next) => {
                     ownLinkState = next;
                     await options.onOwnLinkChange?.(next.on);

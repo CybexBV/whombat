@@ -10,6 +10,7 @@ import { HOME_TABS } from '@whombat/client/home-box/api';
 import {
   HomeBoxSettingsScreen,
   HomeBoxShellScreen,
+  HomeJoinScreen,
   HomePeopleScreen,
   HomeSectionScreen,
   withScreens,
@@ -43,6 +44,20 @@ function HomeBoxPage({ view }: { view: HomeView }) {
       onCompareDay={(day) => updateSearch((prev) => ({ ...prev, day }))}
     />
   );
+}
+
+/**
+ * An invite link opened on the web (`/home/join#<box>.<code>[.<host>]`), beside the Whombat's pages and outside them:
+ * it works with no Whombat open, and a static path wins over Home's own `/home/<tab>`.
+ */
+export function homeJoinRoute<P extends AnyRoute>(parent: () => P) {
+  return createRoute({
+    getParentRoute: parent,
+    path: 'home/join',
+    component: withScreens([HomeJoinScreen], function HomeJoinRoute() {
+      return <HomeJoinScreen />;
+    }),
+  });
 }
 
 /** A shared Home box's routes, beside the Whombat's (under the root). */

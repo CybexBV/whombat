@@ -65,3 +65,21 @@ export function memoryOwnHomeBoxStore(initial: readonly OwnHomeBox[] = []): OwnH
     },
   };
 }
+
+/**
+ * This device's own record of a Home box that the account lists in Whombat Link: by the Home box's control device id
+ * when the device already noted it, else by its own address (only a record that names no device yet). The account's
+ * list carries no Home box key, so this is how the account site finds the Home box's pages for it. Null when this
+ * device never joined it.
+ */
+export function ownHomeBoxOfLinked(
+  own: readonly OwnHomeBox[],
+  linked: { device: string; host: string | null | undefined },
+): OwnHomeBox | null {
+  const byDevice = own.find((b) => b.device === linked.device);
+  if (byDevice) return byDevice;
+  const host = linked.host?.trim().toLowerCase();
+  if (!host) return null;
+  // A record that names another device is another Home box that once had this address.
+  return own.find((b) => !b.device && b.host?.trim().toLowerCase() === host) ?? null;
+}

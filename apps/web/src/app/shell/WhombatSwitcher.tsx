@@ -89,8 +89,11 @@ function HomeBoxesMenu({
   const managed = useManaged();
   const openHomeBox = useOpenHomeBox();
   const navigate = useNavigate();
-  const w = homeBoxAppWords(locale).menu;
+  const words = homeBoxAppWords(locale);
+  const w = words.menu;
   const whombat = managed?.applianceName ?? hub.whombats()[0]?.name ?? burrowName;
+  // No Whombat at all (the Home-only pages): no Whombat row, and the way back to the person's Whombats instead.
+  const homeOnly = !managed && hub.whombats().length === 0;
   // In a Home box the Whombat that carries it isn't the open page: it says its state instead of “This Whombat”.
   const inHome = homeBox !== null;
   const [open, setOpen] = useState(false);
@@ -135,27 +138,29 @@ function HomeBoxesMenu({
       </button>
       {open && (
         <div id={menuId} className={cx(styles.whombats, styles.whombatsWide)}>
-          <h2 className={styles.whombatsKicker}>{SWITCHER_COPY.kicker}</h2>
-          <ul className={styles.whombatsList} aria-label="Whombats">
-            <li>
-              <button
-                type="button"
-                className={cx(styles.whombat, homeBox === null && styles.whombatHere)}
-                aria-current={homeBox === null ? 'true' : undefined}
-                data-whombat={managed?.applianceId ?? 'this'}
-                onClick={choose(() => {
-                  if (homeBox !== null) void navigate({ to: '/' });
-                })}
-              >
-                <WhombatMark name={whombat} online />
-                <span className={styles.whombatText}>
-                  <b>{whombat}</b>
-                  <small>{inHome ? unifiedWords(locale).switcher.online : BOX_MENU_TEXT.here}</small>
-                </span>
-                {homeBox === null ? <Icon icon={Check} size={15} className={styles.whombatTick} /> : null}
-              </button>
-            </li>
-          </ul>
+          {homeOnly ? null : <h2 className={styles.whombatsKicker}>{SWITCHER_COPY.kicker}</h2>}
+          {homeOnly ? null : (
+            <ul className={styles.whombatsList} aria-label="Whombats">
+              <li>
+                <button
+                  type="button"
+                  className={cx(styles.whombat, homeBox === null && styles.whombatHere)}
+                  aria-current={homeBox === null ? 'true' : undefined}
+                  data-whombat={managed?.applianceId ?? 'this'}
+                  onClick={choose(() => {
+                    if (homeBox !== null) void navigate({ to: '/' });
+                  })}
+                >
+                  <WhombatMark name={whombat} online />
+                  <span className={styles.whombatText}>
+                    <b>{whombat}</b>
+                    <small>{inHome ? unifiedWords(locale).switcher.online : BOX_MENU_TEXT.here}</small>
+                  </span>
+                  {homeBox === null ? <Icon icon={Check} size={15} className={styles.whombatTick} /> : null}
+                </button>
+              </li>
+            </ul>
+          )}
           <HomeBoxMenuRows
             current={homeBox}
             prefer={managed?.applianceId ?? null}
@@ -169,6 +174,17 @@ function HomeBoxesMenu({
             <Icon icon={Plus} size={15} />
             {w.add}
           </button>
+          {homeOnly ? (
+            <button
+              type="button"
+              className={styles.whombatAction}
+              onClick={choose(() => void navigate({ to: '/' }))}
+              data-home-only-whombats=""
+            >
+              <Icon icon={LayoutGrid} size={15} />
+              {words.session.openWhombats}
+            </button>
+          ) : null}
         </div>
       )}
       {adding ? (

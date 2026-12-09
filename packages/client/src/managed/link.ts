@@ -212,6 +212,15 @@ export function linkCodeOf(search: string): string | null {
 }
 
 /**
+ * The Home box a code is added for, when its own Settings opened the page (`/add?code=…&home=<its key>`): this device
+ * then notes the Home box's device id in its own list, so the account's row finds the Home box's pages.
+ */
+export function linkHomeOf(search: string): string | null {
+  const raw = new URLSearchParams(search).get('home')?.trim();
+  return raw && raw.length <= 128 ? raw : null;
+}
+
+/**
  * The page that adds a Whombat, keeping a code (the sign-in link's `next`): `/add`. The box's screen still shows `/link`,
  * which opens the same page.
  */

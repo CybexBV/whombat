@@ -862,7 +862,9 @@ export function UnifiedApp({
               displayRef.current.map((w) => w.device),
             )
           : null;
-        if (frame) selectAndPush({ kind: 'box', device: frame }, homeBoxPath(box, path));
+        // The app holds Whombats, so a Home box's pages are always framed by one of them here.
+        if (frame?.kind === 'whombat')
+          selectAndPush({ kind: 'box', device: frame.device }, homeBoxPath(box, path));
       },
       openWhombat: (device, path) => selectAndPush({ kind: 'box', device }, path),
       refresh: () => void poolRef.current?.refresh(),

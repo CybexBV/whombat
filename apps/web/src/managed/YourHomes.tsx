@@ -3,7 +3,13 @@
  * Whombats, as the name menu lists them. Those the Whombats they own link (each says them over the page's own
  * connection) and those this browser joined itself, each once, with its house, how it is reached now, and Open.
  */
-import { homeBoxAppWords, type ManageHomeRow, manageHomeRows } from '@whombat/client/home-box-app';
+import {
+  homeBoxAppWords,
+  type ManageHomeRow,
+  manageHomeRows,
+  type OwnHomeBox,
+  type OwnHomeBoxStore,
+} from '@whombat/client/home-box-app';
 import { type KnownAppliance, whombatLinkText } from '@whombat/client/managed';
 import { ArrowRight } from 'lucide-react';
 import { useMemo, useSyncExternalStore } from 'react';
@@ -17,15 +23,23 @@ import styles from './home.module.css';
 import m from './managed.module.css';
 import type { WhombatReach } from './manageReach';
 
+/** The Home boxes this browser joined itself, kept in step with the store (and the browser's other tabs). */
+export function useOwnHomeBoxes(): { store: OwnHomeBoxStore; list: readonly OwnHomeBox[] } {
+  const store = useMemo(() => webOwnHomeBoxes(), []);
+  const list = useSyncExternalStore(store.subscribe, store.list, store.list);
+  return { store, list };
+}
+
 /** The homes the page lists, from the Whombats this browser is let in to and its own list. */
 export function useManageHomes(input: {
   known: readonly KnownAppliance[];
   reach: (device: string) => WhombatReach | undefined;
   /** The Whombat opened last: a home it carries opens there. */
   prefer: string | null;
+  /** This browser's own Home boxes (`useOwnHomeBoxes`). */
+  own: readonly OwnHomeBox[];
 }): ManageHomeRow[] {
-  const own = useMemo(() => webOwnHomeBoxes(), []);
-  const ownList = useSyncExternalStore(own.subscribe, own.list, own.list);
+  const ownList = input.own;
   const locale = currentLocale();
   return manageHomeRows({
     whombats: input.known

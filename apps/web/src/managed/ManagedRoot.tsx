@@ -82,6 +82,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { clearOpenTimings } from '../app/openTiming';
 import { ThemeProvider } from '../app/theme';
 import { Button } from '../components/Button';
+import { isHomeOnlyPath } from '../features/homeBoxApp/homeOnlyPath';
 import { isAllPath } from '../features/unified/allContext';
 import { PASSKEY_COPY, WHOMBAT_LINK_TEXT } from '../i18n/clientWords/managed';
 import { claimantLocale } from '../i18n/locale';
@@ -107,6 +108,7 @@ import {
   cloudSessionCache,
   DemoWorld,
   HomeFlow,
+  HomeOnlyApp,
   LazyLegalRoute,
   LEGAL_PATHS,
   LinkSignedOutScreen,
@@ -501,6 +503,8 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
       rekey,
     });
     if (directGate) return directGate;
+    // A Whombat Home box's pages and its invites need no account: the browser's own key opens the Home box.
+    if (isHomeOnlyPath(url.pathname)) return <HomeOnlyApp onLeave={() => navigate('/')} />;
     // The demo world: its own chunks, loaded only now.
     if (lookAround)
       return (
