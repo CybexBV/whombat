@@ -1,6 +1,8 @@
 /** Your passkey (one-passkey.md): made, linked on several Whombats with one touch, and signing in on a page and a phone. */
 import { KIT_PRF_SALT_V2_B64, kitKeyFromPrf, sealKitWithKey, toBase64url } from '@whombat/core/backup';
-import { base64urlEncode } from '@whombat/protocol';
+import { homePasskeyEndpointMessage } from '@whombat/home-api/v2';
+import { CALL_EXAMPLES } from '@whombat/home-api/v2/examples';
+import { base64urlDecode, base64urlEncode } from '@whombat/protocol';
 import {
   newPasskeyOwner,
   type OwnerPasskeyRecord,
@@ -13,7 +15,10 @@ import {
   signOwnerPasskey,
   verifyOwnerPasskey,
 } from '@whombat/protocol/session';
+import { generateIdentity } from '@whombat/secure-channel';
 import { describe, expect, it, vi } from 'vitest';
+import type { HomeAppSession } from '../homeBox/v2/session';
+import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { fakePeerId } from '../session/fake';
 import { OperationError } from '../session/managed-ops';
 import { type ApplianceSession, NotDeliveredError } from '../session/types';
@@ -26,7 +31,9 @@ import {
   joinWithPersonalPasskey,
   linkPersonalPasskey,
   makePersonalPasskey,
+  makePersonalPasskeyOnHome,
   missingPersonalPasskey,
+  type PersonalHomeSignIn,
   PersonalPasskeyListMissing,
   personalPasskeyCreationOptions,
   personalPasskeyNoneHere,
@@ -1045,5 +1052,279 @@ describe('the one setup status', () => {
       kind: 'offline',
       noHost: true,
     });
+  });
+});
+
+/* Home boxes (Whombat home.md, your passkey on a Home box) ---------------------------------------------------- */
+
+const LINDEN = fakePeerId('linden');
+const ORCHARD = fakePeerId('orchard');
+/** The app's own Home key, which a Home box knows this device by. */
+const HOME_KEY = fakePeerId('this-browser-home');
+const HOME_WAY = CALL_EXAMPLES['personalPasskey.link'].output.way;
+
+/** A Home box answering your passkey's calls in the person's sealed session. */
+function homeBox(
+  peer: string,
+  host: string | null,
+  answers: Record<string, (input: Record<string, unknown>) => unknown> = {},
+) {
+  const calls: { call: string; input: Record<string, unknown> }[] = [];
+  const all: Record<string, (input: Record<string, unknown>) => unknown> = {
+    'personalPasskey.begin': () => ({
+      nonce: nonce(peer === LINDEN ? 'd' : 'f'),
+      rpId: PERSONAL_PASSKEY_RP_ID,
+      appliance: peer,
+      host,
+      user: { name: 'Mara Okafor' },
+      excludeCredentialIds: [],
+      timeoutMs: 120_000,
+    }),
+    'personalPasskey.record': () => ({ record: null, places: [] }),
+    'personalPasskey.link': () => ({ way: HOME_WAY }),
+    'personalPasskey.register': () => ({ way: HOME_WAY }),
+    ...answers,
+  };
+  const home: Pick<HomeAppSession, 'call' | 'passkeyContext'> = {
+    call: (async (call: string, input: Record<string, unknown>) => {
+      calls.push({ call, input });
+      const answer = all[call];
+      if (!answer) throw new HomeBoxV2Error({ code: 'unknown_call', call } as never);
+      return answer(input);
+    }) as never,
+    passkeyContext: () => ({ homeBoxPeerId: peer, appPeerId: HOME_KEY, nonce: 'EBESExQVFhcYGRobHB0eHw' }),
+  };
+  const of = (call: string) => calls.filter((c) => c.call === call).map((c) => c.input);
+  return { home, of };
+}
+
+describe('your passkey on Home boxes', () => {
+  it('links Whombats and Home boxes with one touch for the Whombat key, proving it on each Home box', async () => {
+    const key = await generateIdentity();
+    const { owner, record } = listOf([HOME]);
+    const whombatHome = whombat(HOME, 'home.whombat.app');
+    // The account's list comes through the Home box's own Link this time.
+    const linden = homeBox(LINDEN, 'linden.whombat.app', {
+      'personalPasskey.record': () => ({ record, places: [] }),
+    });
+    const { platform, seen } = authenticator({ handle: owner.userHandle });
+    const done = await linkPersonalPasskey({
+      targets: [
+        { appliance: HOME, session: whombatHome.session },
+        { kind: 'homebox', appliance: LINDEN, home: linden.home, name: 'Linden Lane' },
+      ],
+      platform,
+      endpoint: key.peerId,
+      endpointKey: key,
+      name: 'Chrome',
+    });
+    expect(seen.get).toHaveLength(1);
+    const items = [
+      { appliance: HOME, nonce: nonce('a') },
+      { appliance: LINDEN, nonce: nonce('d') },
+    ];
+    expect(seen.get[0]).toMatchObject({
+      challenge: personalPasskeyLinkChallengeBase64url({ items, endpoint: key.peerId }),
+    });
+    const sent = linden.of('personalPasskey.link')[0] as {
+      record: OwnerPasskeyRecord;
+      endpoint: { peerId: string; proof: string };
+    };
+    // The Home box is a PeerId of the list like any Whombat.
+    expect(verifyOwnerPasskey(sent.record, owner.userHandle)?.appliances).toEqual([HOME, LINDEN]);
+    expect(sent.endpoint.peerId).toBe(key.peerId);
+    const message = homePasskeyEndpointMessage({
+      homeBoxPeerId: LINDEN,
+      appPeerId: HOME_KEY,
+      nonce: 'EBESExQVFhcYGRobHB0eHw',
+      endpoint: key.peerId,
+    });
+    expect(await key.privateKey.publicKey.verify(message, base64urlDecode(sent.endpoint.proof))).toBe(true);
+    // The same proof came with the ask for the list.
+    expect(linden.of('personalPasskey.record')[0]).toMatchObject({ endpoint: sent.endpoint });
+    expect(done.outcomes).toMatchObject([
+      { appliance: HOME, kind: 'linked' },
+      { appliance: LINDEN, kind: 'linked', homeBox: true, passkey: null, way: HOME_WAY },
+    ]);
+  });
+
+  it('links Home boxes alone with a touch for the app’s Home key, no proof needed', async () => {
+    const { owner, record } = listOf([LINDEN]);
+    const linden = homeBox(LINDEN, null, { 'personalPasskey.record': () => ({ record, places: [] }) });
+    const orchard = homeBox(ORCHARD, 'orchard.whombat.app');
+    const { platform, seen } = authenticator({ handle: owner.userHandle });
+    const done = await linkPersonalPasskey({
+      targets: [
+        { kind: 'homebox', appliance: LINDEN, home: linden.home },
+        { kind: 'homebox', appliance: ORCHARD, home: orchard.home },
+      ],
+      platform,
+      endpoint: null,
+      name: 'Pixel 9',
+    });
+    const items = [
+      { appliance: LINDEN, nonce: nonce('d') },
+      { appliance: ORCHARD, nonce: nonce('f') },
+    ];
+    expect(seen.get[0]).toMatchObject({
+      challenge: personalPasskeyLinkChallengeBase64url({ items, endpoint: HOME_KEY }),
+    });
+    expect(orchard.of('personalPasskey.link')[0]).not.toHaveProperty('endpoint');
+    expect(done.list.record.appliances).toEqual([LINDEN, ORCHARD]);
+    expect(done.list.places).toEqual([{ appliance: ORCHARD, host: 'orchard.whombat.app' }]);
+  });
+
+  it('leaves a Home box out of a touch for the Whombat key it can’t prove, and says a refusal in a passkey’s words', async () => {
+    const { owner, record } = listOf([HOME]);
+    const whombatHome = whombat(HOME, 'home.whombat.app', {
+      'personalPasskey.record': () => ok({ record, places: [] }),
+    });
+    const linden = homeBox(LINDEN, null);
+    const orchard = homeBox(ORCHARD, null, {
+      'personalPasskey.begin': () => {
+        throw new HomeBoxV2Error({ code: 'unreachable', since: '2026-12-09T10:00:00Z' });
+      },
+    });
+    const { platform } = authenticator({ handle: owner.userHandle });
+    const done = await linkPersonalPasskey({
+      targets: [
+        { appliance: HOME, session: whombatHome.session },
+        { kind: 'homebox', appliance: LINDEN, home: linden.home },
+        { kind: 'homebox', appliance: ORCHARD, home: orchard.home },
+      ],
+      platform,
+      endpoint: ME,
+      name: 'Chrome',
+    });
+    expect(done.outcomes).toMatchObject([
+      { kind: 'linked' },
+      { kind: 'failed', reason: 'unsupported', homeBox: true },
+      { kind: 'offline', homeBox: true },
+    ]);
+    expect(linden.of('personalPasskey.link')).toHaveLength(0);
+  });
+
+  it('makes one on a Home box for the app’s Home key, its list naming the Home box', async () => {
+    const linden = homeBox(LINDEN, null);
+    const { platform, seen } = authenticator({ prfAtCreate: true });
+    const made = await makePersonalPasskeyOnHome({
+      home: linden.home,
+      platform,
+      appliance: LINDEN,
+      name: 'Pixel 9',
+    });
+    expect((seen.create[0] as { challenge: string }).challenge).toBe(
+      personalPasskeyRegisterChallengeBase64url({ nonce: nonce('d'), appliance: LINDEN, endpoint: HOME_KEY }),
+    );
+    const sent = linden.of('personalPasskey.register')[0] as {
+      record: OwnerPasskeyRecord;
+      places: unknown[];
+    };
+    expect(verifyOwnerPasskey(sent.record, sent.record.userHandle)?.appliances).toEqual([LINDEN]);
+    expect(sent.places).toEqual([]);
+    expect(made.way).toEqual(HOME_WAY);
+  });
+});
+
+describe('signing in at Home boxes with the touch made at the account', () => {
+  const touch = () => {
+    const { owner, record } = listOf([HOME, LINDEN, ORCHARD]);
+    const { platform } = authenticator({ handle: owner.userHandle });
+    return { owner, record, platform };
+  };
+  const places = [
+    { appliance: HOME, host: 'home.whombat.app' },
+    { appliance: LINDEN, host: 'linden.whombat.app' },
+    { appliance: ORCHARD, host: 'orchard.whombat.app' },
+  ];
+  const run = async (input: {
+    homeBoxes?: string[];
+    known?: string[];
+    enroll: (appliance: string) => Promise<ApplianceSession | null>;
+    homeOpens: (box: string) => boolean;
+    withPlaces?: typeof places;
+  }) => {
+    const { record, platform } = touch();
+    const raw = await platform.get({ challenge: 'x', rpId: 'app.whombat.com' } as never);
+    const response = (await import('./passkeys')).canonicalAssertion(raw);
+    const asked: { whombat: string[]; home: { box: string; host: string | null; nonce: string }[] } = {
+      whombat: [],
+      home: [],
+    };
+    const home: PersonalHomeSignIn = {
+      known: input.known ?? [],
+      open: async (target) => {
+        asked.home.push({ box: target.box, host: target.host, nonce: target.nonce });
+        return input.homeOpens(target.box)
+          ? { kind: 'open', name: 'Linden Lane' }
+          : { kind: 'refused', reason: 'invalid' };
+      },
+    };
+    const done = await enrollPersonalPasskeyList({
+      list: {
+        record,
+        places: input.withPlaces ?? places,
+        ...(input.homeBoxes && { homeBoxes: input.homeBoxes }),
+      },
+      nonce: nonce('e'),
+      response,
+      prf: null,
+      endpoint: { label: 'Pixel 9', platform: 'android' },
+      openEnroll: async ({ appliance }) => {
+        asked.whombat.push(appliance);
+        return input.enroll(appliance);
+      },
+      home,
+    });
+    return { done, asked };
+  };
+  const whombatOpen = async () =>
+    whombat(HOME, 'home.whombat.app', { 'enroll.passkey': () => ok(enrolled) }).session;
+
+  it('goes by control’s word for which boxes are Home boxes, with the same nonce', async () => {
+    const { done, asked } = await run({
+      homeBoxes: [LINDEN, ORCHARD],
+      enroll: whombatOpen,
+      homeOpens: (box) => box === LINDEN,
+    });
+    expect(asked.whombat).toEqual([HOME]);
+    expect(asked.home.map((h) => h.box).sort()).toEqual([LINDEN, ORCHARD].sort());
+    expect(asked.home[0]?.nonce).toBe(nonce('e'));
+    expect(done.outcomes).toMatchObject([
+      { appliance: HOME, kind: 'open' },
+      { appliance: LINDEN, kind: 'open', homeBox: true, homeName: 'Linden Lane', backupKey: null },
+      { appliance: ORCHARD, kind: 'refused', homeBox: true },
+    ]);
+    expect(done.list.homeBoxes).toEqual([LINDEN, ORCHARD]);
+  });
+
+  it('without control’s word, takes the Home boxes this device keeps as in already', async () => {
+    const { done, asked } = await run({ known: [LINDEN], enroll: whombatOpen, homeOpens: () => true });
+    expect(asked.whombat.sort()).toEqual([HOME, ORCHARD].sort());
+    expect(asked.home.map((h) => h.box)).toEqual([]);
+    expect(done.outcomes[1]).toMatchObject({
+      appliance: LINDEN,
+      kind: 'open',
+      homeBox: true,
+      enrolled: null,
+    });
+  });
+
+  it('else asks a box as a Whombat first, and as a Home box only when that fails and its address is known', async () => {
+    const { done, asked } = await run({
+      enroll: async (appliance) =>
+        appliance === HOME ? whombatOpen() : Promise.reject(new Error('not a Whombat')),
+      homeOpens: (box) => box === LINDEN,
+      withPlaces: places.filter((p) => p.appliance !== ORCHARD),
+    });
+    expect(asked.whombat.sort()).toEqual([HOME, LINDEN, ORCHARD].sort());
+    // The Whombat that opened isn't asked again; the one without an address can't be.
+    expect(asked.home.map((h) => h.box)).toEqual([LINDEN]);
+    expect(done.outcomes).toMatchObject([
+      { appliance: HOME, kind: 'open' },
+      { appliance: LINDEN, kind: 'open', homeBox: true },
+      { appliance: ORCHARD, kind: 'offline', noHost: true },
+    ]);
+    expect(done.list.homeBoxes).toEqual([LINDEN]);
   });
 });

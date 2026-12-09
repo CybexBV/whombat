@@ -204,6 +204,30 @@ const passkeyRegistration = {
   authenticatorAttachment: 'platform',
 } as const;
 
+const assertion = {
+  id: 'AbCdEf012345',
+  rawId: 'AbCdEf012345',
+  type: 'public-key',
+  response: {
+    clientDataJSON: 'eyJ0eXBlIjoid2ViYXV0aG4uZ2V0In0',
+    authenticatorData: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ',
+    signature: 'MEUCIQ',
+    userHandle: 'MDEyMzQ1Njc4OWFiY2RlZg',
+  },
+  clientExtensionResults: {},
+} as const;
+
+/** A nonce of Whombat's passkey ceremonies (the Home box's clock, then random). */
+const TOUCH_NONCE = '0000019b2a6f3c80a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718';
+
+/** Mara's list of the boxes her passkey opens, as the Home box carries it (it checks the rest with Whombat's code). */
+const OWNER_RECORD = {
+  kind: 'whombat.owner-passkey/1',
+  credentialId: 'AbCdEf012345',
+  appliances: [HOME_BOX_PEER_ID],
+  revision: 2,
+} as const;
+
 const backups = {
   backups: [{ name: 'home-20261212T021000Z.backup', bytes: 224_395_264, at: '2026-12-12T03:10:00+01:00' }],
   place: true,
@@ -290,6 +314,49 @@ export const CALL_EXAMPLES = {
   },
   'me.passkey.add': {
     input: { name: 'iCloud Keychain', rpId: 'app.whombat.com', registration: passkeyRegistration },
+    output: { way: maraYou.ways[2] },
+  },
+  'personalPasskey.begin': {
+    input: { rpId: 'whombat.app' },
+    output: {
+      nonce: TOUCH_NONCE,
+      rpId: 'whombat.app',
+      appliance: HOME_BOX.key,
+      host: 'linden.whombat.app',
+      user: { name: PEOPLE.mara.name },
+      excludeCredentialIds: [],
+      timeoutMs: 120_000,
+    },
+  },
+  'personalPasskey.record': {
+    input: {
+      nonce: TOUCH_NONCE,
+      items: [{ appliance: HOME_BOX.key, nonce: TOUCH_NONCE }],
+      response: assertion,
+    },
+    output: {
+      record: OWNER_RECORD,
+      places: [{ appliance: HOME_BOX.key, host: 'linden.whombat.app' }],
+      homeBoxes: [HOME_BOX.key],
+    },
+  },
+  'personalPasskey.link': {
+    input: {
+      nonce: TOUCH_NONCE,
+      items: [{ appliance: HOME_BOX.key, nonce: TOUCH_NONCE }],
+      response: assertion,
+      record: OWNER_RECORD,
+      name: 'Mara’s iPhone',
+    },
+    output: { way: maraYou.ways[2] },
+  },
+  'personalPasskey.register': {
+    input: {
+      nonce: TOUCH_NONCE,
+      response: passkeyRegistration,
+      record: OWNER_RECORD,
+      name: 'Mara’s iPhone',
+    },
     output: { way: maraYou.ways[2] },
   },
   'me.leave': { input: {}, output: { left: true } },
@@ -495,19 +562,6 @@ export const LINK_EXAMPLES = [
   { t: 'ping', n: 7 },
   { t: 'pong', n: 7 },
 ] as const;
-
-const assertion = {
-  id: 'AbCdEf012345',
-  rawId: 'AbCdEf012345',
-  type: 'public-key',
-  response: {
-    clientDataJSON: 'eyJ0eXBlIjoid2ViYXV0aG4uZ2V0In0',
-    authenticatorData: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ',
-    signature: 'MEUCIQ',
-    userHandle: 'MDEyMzQ1Njc4OWFiY2RlZg',
-  },
-  clientExtensionResults: {},
-} as const;
 
 /** One frame of each kind in an app session: Teo's new browser, signing in with his passkey through his Whombat. */
 export const APP_EXAMPLES = [

@@ -2,7 +2,8 @@
  * People on a Home box, on the phone (docs/decisions/home.md, the Home box mock's phone People): who may come into the
  * home and how. The 34 title and its lead, then Waiting to join (only while someone waits: the code to check, “Yes, as
  * member” filling the line, “Yes, as admin” and “No” sharing the next), You (your face, name and role, your ways in, each
- * a Whombat saying what it does; the owner unfolds a Whombat's four jobs as switches under it), Everyone on the home
+ * a Whombat saying what it does, a passkey once with the phones and browsers it signed in under it; the owner unfolds a
+ * Whombat's four jobs as switches under it), Everyone on the home
  * (the owner sees each person's ways in by kind and date only, with a role select and Remove; others see names and
  * roles) and the owner's Invites (each open one with Cancel invite, then Make an invite). A member ends with Leave this
  * home, which asks first. What the person sees follows their role on the Home box. Words are the shared
@@ -209,7 +210,7 @@ function People({ here }: { here: HomeBoxHere }) {
               person: null,
               way: way.way,
               name: you.name,
-              last: you.ways.length === 1,
+              last: waysCount(you.ways) === 1,
             })
           }
           onFailed={failed}
@@ -238,7 +239,7 @@ function People({ here }: { here: HomeBoxHere }) {
                     person: p.person,
                     way: way.way,
                     name: p.name,
-                    last: (p.ways?.length ?? 0) === 1,
+                    last: waysCount(p.ways ?? []) === 1,
                   })
                 }
               />
@@ -314,6 +315,11 @@ function EmptyCard({ text }: { text: string }) {
 }
 
 /** A row in a card: 14 × 16 inside, a hairline above all but the first. */
+/** All of a person's ways in, the phones and browsers listed under a passkey too. */
+function waysCount(ways: readonly WayRowView[]): number {
+  return ways.reduce((n, way) => n + 1 + way.devices.length, 0);
+}
+
 function rowStyle(theme: ReturnType<typeof useTheme>, first: boolean) {
   return {
     paddingVertical: 14,
@@ -407,7 +413,7 @@ function YouCard({
               decide={decide}
               jobs={jobs}
               onJob={onJob}
-              onRemove={() => onRemoveWay(way)}
+              onRemove={onRemoveWay}
             />
           ))}
         </View>
@@ -419,6 +425,7 @@ function YouCard({
 /**
  * A way in: its tile, its name (another person's: its kind), its kind and dates, what a Whombat does, the way in use now
  * marked THIS ONE. Under the words, for the owner a Whombat's What it may do, and Remove except on the way in use now.
+ * A passkey lists the phones and browsers it signed in under it, each a way in of its own, indented.
  */
 function WayRow({
   way,
@@ -433,11 +440,12 @@ function WayRow({
   decide: boolean;
   jobs: Jobs;
   onJob: (way: string, jobs: WayRowView['jobs'], job: string, on: boolean) => void;
-  onRemove?: () => void;
+  onRemove?: (way: WayRowView) => void;
 }) {
   const theme = useTheme();
   const { rawLocale } = useI18n();
-  const w = homeBoxAppWords(rawLocale).people;
+  const words = homeBoxAppWords(rawLocale);
+  const w = words.people;
   const [unfolded, setUnfolded] = useState(false);
   const mayChange = decide && way.jobs !== null;
   const mayRemove = way.removable && onRemove !== undefined;
@@ -449,7 +457,7 @@ function WayRow({
         <WayTile kind={way.kind} />
         <RowWords
           title={way.title}
-          meta={way.meta}
+          meta={way.devicesLine ? `${way.meta} · ${way.devicesLine}` : way.meta}
           extra={way.jobsLine}
           beside={way.thisOne ? <ThisOneChip>{w.thisOne}</ThisOneChip> : null}
         />
@@ -468,7 +476,7 @@ function WayRow({
           {mayRemove ? (
             <PlainButton
               label={w.remove}
-              onPress={onRemove}
+              onPress={() => onRemove?.(way)}
               accessibilityLabel={`${w.removeWay}: ${way.title}`}
             />
           ) : null}
@@ -524,6 +532,27 @@ function WayRow({
               </View>
             );
           })}
+        </View>
+      ) : null}
+      {way.devices.length > 0 ? (
+        <View
+          accessibilityLabel={`${words.passkey.devices}: ${way.title}`}
+          style={{ marginTop: 6, marginLeft: 44 }}
+        >
+          <View style={{ paddingTop: 6 }}>
+            <Label>{words.passkey.devices}</Label>
+          </View>
+          {way.devices.map((device, i) => (
+            <WayRow
+              key={device.way}
+              way={device}
+              first={i === 0}
+              decide={decide}
+              jobs={jobs}
+              onJob={onJob}
+              {...(onRemove && { onRemove })}
+            />
+          ))}
         </View>
       ) : null}
     </View>
@@ -605,7 +634,7 @@ function PersonRow({
               decide={decide}
               jobs={jobs}
               onJob={onJob}
-              {...(person.canRemove ? { onRemove: () => onRemoveWay(way) } : {})}
+              {...(person.canRemove ? { onRemove: onRemoveWay } : {})}
             />
           ))}
         </View>

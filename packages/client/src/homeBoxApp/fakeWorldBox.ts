@@ -841,6 +841,53 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
       case 'me.passkey.begin':
       case 'me.passkey.add':
         return { ok: false, error: { code: 'unknown_call', call } };
+      // Your passkey of Whombat's (2.5). The fake checks no signature: the fake world's passkeys sign nothing.
+      case 'personalPasskey.begin':
+        return {
+          ok: true,
+          output: {
+            nonce: [...randomBytes(32)].map((b) => b.toString(16).padStart(2, '0')).join(''),
+            rpId: input.rpId === 'whombat.app' ? 'whombat.app' : 'app.whombat.com',
+            appliance: home.key,
+            host: null,
+            user: { name: person.name },
+            excludeCredentialIds: person.ways.flatMap((w) => (w.kind === 'passkey' ? [w.credential] : [])),
+            timeoutMs: 120_000,
+          },
+        };
+      case 'personalPasskey.record':
+        return { ok: true, output: { record: null, places: [] } };
+      case 'personalPasskey.link':
+      case 'personalPasskey.register': {
+        const credential = String((input.response as { id?: unknown } | undefined)?.id ?? '');
+        const holder = home.people.find((p) =>
+          p.ways.some((w) => w.kind === 'passkey' && w.credential === credential),
+        );
+        if (holder && holder.person !== person.person)
+          return { ok: false, error: { code: 'already_joined' } };
+        let way = person.ways.find((w) => w.kind === 'passkey' && w.credential === credential)?.way;
+        if (!way) {
+          const counted = person.ways.filter((w) => !('via' in w && w.via)).length;
+          if (counted >= HOME_WAYS_MAX) return { ok: false, error: { code: 'full', what: 'ways' } };
+          const made = boxId('hw');
+          way = made;
+          change((h) => {
+            h.people
+              .find((x) => x.person === person.person)
+              ?.ways.push({
+                way: made,
+                kind: 'passkey',
+                name: String(input.name),
+                credential,
+                rpId: 'app.whombat.com',
+                since: iso(),
+                lastSeen: null,
+              });
+          });
+          changed({ people: true, you: [person.person] });
+        }
+        return { ok: true, output: { way: me(who.way).ways.find((w) => w.way === way) } };
+      }
       default: {
         const moved = migration.answer(call, input, {
           role: person.role,
@@ -926,7 +973,37 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         await ch.close().catch(() => {});
         return;
       }
-      const found = fakeWorldHomeWayOf(home, appKey);
+      let found = fakeWorldHomeWayOf(home, appKey);
+      // A new phone or browser signs in with a passkey of the person's (2.5): it becomes a way in under that passkey.
+      // The fake trusts the touch: the fake world's passkeys sign nothing.
+      if (!found && hello.passkey) {
+        const credential = hello.passkey.id;
+        const holder = home.people.find((p) =>
+          p.ways.some((w) => w.kind === 'passkey' && w.credential === credential),
+        );
+        const passkeyWay = holder?.ways.find((w) => w.kind === 'passkey' && w.credential === credential);
+        if (!holder || !passkeyWay) {
+          await sendRaw({ t: 'app_refused', reason: 'passkey' });
+          await ch.close().catch(() => {});
+          return;
+        }
+        const kind = hello.app.kind;
+        change((h) => {
+          h.people
+            .find((x) => x.person === holder.person)
+            ?.ways.push({
+              way: boxId('hw'),
+              kind,
+              name: hello.device ?? (kind === 'phone' ? 'Phone' : 'Browser'),
+              key: appKey as PeerIdString,
+              since: iso(),
+              lastSeen: null,
+              via: passkeyWay.way,
+            });
+        });
+        changed({ people: true, you: [holder.person] });
+        found = fakeWorldHomeWayOf(home, appKey);
+      }
       if (!found || found.way.kind === 'whombat' || found.way.kind === 'passkey') {
         const join = liveJoins().find((j) => j.key === appKey);
         await sendRaw(

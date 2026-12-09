@@ -158,7 +158,8 @@ describe('people and roles', () => {
 
 describe('nobody sees another person’s Whombats', () => {
   it('shows another person’s ways in by kind and date only', () => {
-    expect(Object.keys(OtherWayIn.shape).sort()).toEqual(['jobs', 'kind', 'lastSeen', 'since', 'way']);
+    // `via` is the id of their passkey that let a device in, never its name or key.
+    expect(Object.keys(OtherWayIn.shape).sort()).toEqual(['jobs', 'kind', 'lastSeen', 'since', 'via', 'way']);
     const row = PersonRow.parse({
       ...CALL_EXAMPLES.people.output.people[1],
       ways: [

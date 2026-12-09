@@ -1,7 +1,8 @@
 /**
  * A Whombat Home on its own on the phone: where its own pages start, the stand-ins they stand on (a Whombat session
  * that never opens, a burrow of the person alone), which homes Your Whombats opens there and the Whombats it lends them
- * for the last way in, which way Add a Whombat Home takes first and who is offered the own Link after it, what the own
+ * for the last way in, which way Add a Whombat Home takes first and who is offered the own Link after it, which Home box
+ * on the Wi-Fi the person's passkey may sign in at, what the own
  * Link's part says about the person's account, and how control's link calls become the account's.
  */
 import type { OwnHomeBox } from '@whombat/client/home-box/v2';
@@ -11,7 +12,7 @@ import type { ApplianceSession } from '@whombat/client/session';
 import { describe, expect, it, vi } from 'vitest';
 import { manageHomeWhombats, NO_REACH } from '../managed/manageWhombats';
 import { homeAccountOf, ownLinkAccountView } from './account';
-import { addSourceOf, addSourceOrder, offersOwnLink, PHONE_SOURCE } from './addFlow';
+import { addSourceOf, addSourceOrder, knownNearbyPeer, offersOwnLink, PHONE_SOURCE } from './addFlow';
 import {
   homeOnlyBurrow,
   homeOnlyFirstRoute,
@@ -168,6 +169,19 @@ describe('adding a Whombat Home', () => {
     expect(offersOwnLink('admin')).toBe(false);
     expect(offersOwnLink('member')).toBe(false);
     expect(offersOwnLink(null)).toBe(false);
+  });
+
+  it('offers the passkey only at a Home box on the Wi-Fi whose key this phone already knows', () => {
+    const OTHER = '12D3KooWAbCdEfGhJkLmNpQrStUvWxYz123456789aBcDeFgHiJk';
+    const found = { box: 'nhzrp4zb', address: '192.168.1.40' };
+    expect(knownNearbyPeer(found, [OTHER, BOX])).toBe(BOX);
+    expect(knownNearbyPeer({ ...found, box: 'NHZRP4ZB' }, [BOX])).toBe(BOX);
+    // A key nobody here knows, an address typed in, nothing chosen: no passkey there.
+    expect(knownNearbyPeer(found, [OTHER])).toBeNull();
+    expect(knownNearbyPeer({ ...found, typed: true }, [BOX])).toBeNull();
+    expect(knownNearbyPeer(null, [BOX])).toBeNull();
+    // The same key twice (the list and the phone's own Home list) is one.
+    expect(knownNearbyPeer(found, [BOX, BOX])).toBe(BOX);
   });
 });
 

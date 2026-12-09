@@ -23,7 +23,9 @@ import { useEffect, useRef, useState } from 'react';
 import { type LayoutChangeEvent, ScrollView, View } from 'react-native';
 import { homeTabOf } from '../../data/homeSection';
 import { HomeConnectionLine } from '../../homeBoxApp/ConnectionLine';
+import { useHomeDevice } from '../../homeBoxApp/device';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
+import { HomePasskeySignInPart } from '../../homeBoxApp/PasskeyPart';
 import { useI18n, useMobileT } from '../../i18n';
 import { useHomeHere, useHomeLive, useHomeMaySetUp } from '../../managed/useHomeBox';
 import type { RootStackParamList } from '../../navigation/routes';
@@ -67,6 +69,7 @@ export function HomeScreen({ navigation, route }: Props) {
   const o = useHomeOptions();
   const owner = useHomeMaySetUp();
   const inBox = useHomeBoxScope();
+  const homeDevice = useHomeDevice();
   // Pages opened from a Home box's own pages stay that Home box's.
   const boxParam = inBox ? { homeBox: inBox.box } : {};
   const here = useHomeHere();
@@ -141,16 +144,20 @@ export function HomeScreen({ navigation, route }: Props) {
         </View>
         {inBox && !notYours ? <HomeConnectionLine here={inBox} /> : null}
         {inBox && notYours ? (
-          <PlaceState
-            kind="empty"
-            icon={House}
-            title={inBox.view.line}
-            line={inBox.view.detail}
-            action={{
-              label: homeBoxAppWords(rawLocale).session.notYoursAdd,
-              onPress: () => navigation.push('HomeBoxAdd', undefined),
-            }}
-          />
+          <View style={{ gap: 16 }}>
+            <PlaceState
+              kind="empty"
+              icon={House}
+              title={inBox.view.line}
+              line={inBox.view.detail}
+              action={{
+                label: homeBoxAppWords(rawLocale).session.notYoursAdd,
+                onPress: () => navigation.push('HomeBoxAdd', undefined),
+              }}
+            />
+            {/* The person's passkey lets this phone in, at home without the internet too. */}
+            <HomePasskeySignInPart here={inBox} device={homeDevice} />
+          </View>
         ) : box ? (
           <>
             <HomeTabsRow

@@ -91,6 +91,16 @@ import {
   migrationSetNeed,
 } from './migration.js';
 import {
+  HOME_PASSKEY_MINOR,
+  PersonalPasskeyBeginInput,
+  PersonalPasskeyBeginOutput,
+  PersonalPasskeyLinkInput,
+  PersonalPasskeyRecordInput,
+  PersonalPasskeyRecordOutput,
+  PersonalPasskeyRegisterInput,
+  PersonalPasskeyWay,
+} from './passkeys.js';
+import {
   GivenRole,
   HOME_INVITES_MAX,
   HOME_JOINS_WAITING_MAX,
@@ -455,6 +465,25 @@ export const HOME_CALLS = {
       z.object({ way: OwnWayIn }),
     ),
     changes: 'people',
+  },
+  /* Your passkey of Whombat's (2.5, `passkeys.ts`): anyone, for themselves. */
+  'personalPasskey.begin': {
+    ...read(PersonalPasskeyBeginInput, PersonalPasskeyBeginOutput),
+    since: HOME_PASSKEY_MINOR,
+  },
+  'personalPasskey.record': {
+    ...read(PersonalPasskeyRecordInput, PersonalPasskeyRecordOutput),
+    since: HOME_PASSKEY_MINOR,
+  },
+  'personalPasskey.link': {
+    ...read(PersonalPasskeyLinkInput, PersonalPasskeyWay),
+    changes: 'people',
+    since: HOME_PASSKEY_MINOR,
+  },
+  'personalPasskey.register': {
+    ...read(PersonalPasskeyRegisterInput, PersonalPasskeyWay),
+    changes: 'people',
+    since: HOME_PASSKEY_MINOR,
   },
   /** Leave the Home box: every way in goes. The owner can't (`only_owner`). */
   'me.leave': { ...read(Nothing, z.object({ left: z.literal(true) })), changes: 'people' },

@@ -8,10 +8,11 @@ import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } fr
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { homeBoxChannelChoice } from '@whombat/client/home-box';
+import type { HomeConnection } from '@whombat/client/home-box-app';
 import { fillWords, homeBoxAppWords, readHomeInviteLink } from '@whombat/client/home-box-app';
-import { FAKE_HOME_LETTERS, FAKE_HOME_OWN_HOST } from '@whombat/client/home-box-app/fake';
+import { FAKE_HOME_KEYS, FAKE_HOME_LETTERS, FAKE_HOME_OWN_HOST } from '@whombat/client/home-box-app/fake';
 import { useHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useMemo } from 'react';
 import { describe, expect, it } from 'vitest';
 import { Providers } from '../../app/providers';
 import { type AppServices, createAppServices } from '../../app/services';
@@ -43,11 +44,18 @@ function renderIn(app: AppServices, ui: ReactNode) {
   );
 }
 
-/** The made-up Home box open, as its pages are inside the Home box's frame. */
-function InHomeBox({ children }: { children: ReactNode }) {
+/** The made-up Home box open, as its pages are inside the Home box's frame (`seen` changes what its session answers). */
+function InHomeBox({
+  children,
+  seen,
+}: {
+  children: ReactNode;
+  seen?: (connection: HomeConnection) => HomeConnection;
+}) {
   const hub = useHomeHub();
   const entry = useHomeBoxEntries(hub)[0];
-  const connection = hub && entry ? hub.connection(entry.box) : null;
+  const found = hub && entry ? hub.connection(entry.box) : null;
+  const connection = useMemo(() => (found && seen ? seen(found) : found), [found, seen]);
   const client = useHomeBoxQueryClient(entry?.box ?? '');
   if (!hub || !entry || !connection) return null;
   return (
@@ -103,6 +111,57 @@ describe('People on a shared Home box', () => {
     await user.click(within(join).getByRole('button', { name: W.people.approveMember }));
     await waitFor(() => expect(all('[data-home-person]').length).toBe(people + 1));
     expect(document.querySelector('[data-home-joins]')).toBeNull();
+  });
+
+  it('lists the phone the owner’s passkey signed in under that passkey, with its own Remove', async () => {
+    const passkey = 'hw_marapasskeyaaaaa';
+    const phone = 'hw_maraphoneaaaaaaa';
+    // The Home box says the passkey let a phone in (`via`), as Home API 2.5 does.
+    const withPhone = (connection: HomeConnection): HomeConnection => ({
+      ...connection,
+      session() {
+        const session = connection.session();
+        if (!session) return null;
+        return {
+          ...session,
+          call: (async (name: string, input: never) => {
+            const out = await session.call(name as never, input);
+            if (name !== 'me') return out;
+            const me = out as { ways: unknown[] };
+            const device = {
+              way: phone,
+              kind: 'phone',
+              name: 'Pixel',
+              key: FAKE_HOME_KEYS.maraWhombat,
+              since: '2026-12-09T11:00:00+01:00',
+              lastSeen: null,
+              jobs: [],
+              thisOne: false,
+              via: passkey,
+            };
+            return { ...me, ways: [...me.ways, device] };
+          }) as typeof session.call,
+        };
+      },
+    });
+    renderIn(
+      services('owner'),
+      <InHomeBox seen={withPhone}>
+        <HomePeoplePage />
+      </InHomeBox>,
+    );
+    const devices = await waitFor(() => {
+      const found = document.querySelector(`[data-home-way-devices="${passkey}"]`);
+      if (!found) throw new Error('no devices yet');
+      return found as HTMLElement;
+    });
+    const row = devices.querySelector(`[data-home-way="${phone}"]`) as HTMLElement;
+    expect(row.hasAttribute('data-home-way-under')).toBe(true);
+    expect(row.querySelector('[data-home-way-remove]')).toBeTruthy();
+    // Listed once, under its passkey, and the passkey says how many it signed in.
+    expect(all(`[data-home-way="${phone}"]`).length).toBe(1);
+    const own = document.querySelector(`[data-home-way="${passkey}"]`) as HTMLElement;
+    expect(own.textContent).toContain(W.people.signedIn(1, { count: 1 }));
   });
 
   it('shows a member names and roles only, with nothing to decide', async () => {

@@ -20,6 +20,12 @@ export const HOME_KEY_SLOT = 'home';
 /** Where the Home boxes this browser joined are listed. */
 export const OWN_HOME_BOXES_KEY = 'whombat:home-boxes';
 
+/**
+ * Told on this page when one of its lists changed the stored one: the browser's `storage` event reaches only its other
+ * tabs, and a sign-in at the account keeps a Home box in a list of its own that the name's menu must see at once.
+ */
+const SAME_PAGE_EVENT = 'whombat:home-boxes-changed';
+
 /** This browser's own key for Home, made the first time it is asked for. */
 export function webHomeIdentity(
   load: () => Promise<EndpointKey> = () => loadOrCreateEndpointKey({ slot: HOME_KEY_SLOT }),
@@ -46,6 +52,11 @@ function readStorage(storage: Storage): OwnHomeBox[] {
   }
 }
 
+/** The Home boxes this browser joined, as stored now (one read, nothing kept in step). */
+export function readWebOwnHomeBoxes(storage: Storage | null = pageStorage()): OwnHomeBox[] {
+  return storage ? readStorage(storage) : [];
+}
+
 /** The Home boxes this browser joined, kept in `storage` and in step with its other tabs. */
 export function webOwnHomeBoxes(storage: Storage | null = pageStorage()): OwnHomeBoxStore {
   if (!storage) return memoryOwnHomeBoxStore();
@@ -54,6 +65,7 @@ export function webOwnHomeBoxes(storage: Storage | null = pageStorage()): OwnHom
   const changed = () => {
     for (const l of [...listeners]) l();
   };
+  const self = {};
   const save = (next: OwnHomeBox[]) => {
     list = next;
     try {
@@ -62,13 +74,22 @@ export function webOwnHomeBoxes(storage: Storage | null = pageStorage()): OwnHom
       // A full or blocked storage keeps the list for this page only.
     }
     changed();
+    if (typeof window !== 'undefined')
+      window.dispatchEvent(new CustomEvent(SAME_PAGE_EVENT, { detail: { from: self, storage } }));
   };
-  if (typeof window !== 'undefined')
+  if (typeof window !== 'undefined') {
     window.addEventListener('storage', (event) => {
       if (event.key !== OWN_HOME_BOXES_KEY) return;
       list = readStorage(storage);
       changed();
     });
+    window.addEventListener(SAME_PAGE_EVENT, (event) => {
+      const said = (event as CustomEvent<{ from: object; storage: Storage }>).detail;
+      if (said.from === self || said.storage !== storage) return;
+      list = readStorage(storage);
+      changed();
+    });
+  }
   return {
     list: () => list,
     put: (box) => save(withOwnHomeBox(list, box)),

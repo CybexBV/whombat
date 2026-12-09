@@ -416,6 +416,47 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       case 'me.passkey.begin':
       case 'me.passkey.add':
         return refuse({ code: 'unknown_call', call });
+      // Your passkey of Whombat's (2.5): kept as one of the person's ways in. The fake checks no signature.
+      case 'personalPasskey.begin':
+        return {
+          nonce: `0000019b2a6f3c80${String(++ids).padStart(48, '0')}`,
+          rpId: input.rpId === 'whombat.app' ? 'whombat.app' : 'app.whombat.com',
+          appliance: HOME_BOX.key,
+          host: ownLink.on ? ownLink.host : null,
+          user: { name: you().name },
+          excludeCredentialIds: [],
+          timeoutMs: 120_000,
+        };
+      case 'personalPasskey.record':
+        return { record: null, places: [] };
+      case 'personalPasskey.link':
+      case 'personalPasskey.register': {
+        const way = {
+          way: nextId('hw'),
+          kind: 'passkey',
+          name: String(input.name),
+          since: iso(now()),
+          lastSeen: null,
+          jobs: [],
+          thisOne: false,
+          rpId: 'app.whombat.com',
+        } as OwnWayIn;
+        if (as === 'owner') maraYou.ways = [...maraYou.ways, way] as never;
+        else
+          people = people.map((p) =>
+            p.person === youPerson
+              ? {
+                  ...p,
+                  ways: [
+                    ...(p.ways ?? []),
+                    { way: way.way, kind: 'passkey', since: way.since, lastSeen: null, jobs: [] },
+                  ],
+                }
+              : p,
+          );
+        changed('you', 'people');
+        return { way };
+      }
       default:
         return undefined;
     }
@@ -483,6 +524,10 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         liveListeners.delete(listener);
       };
     },
+    passkeyContext: () =>
+      reachable
+        ? { homeBoxPeerId: HOME_BOX.key, appPeerId: KEYS.maraBrowser, nonce: 'AAAAAAAAAAAAAAAAAAAAAA' }
+        : null,
     async close() {},
   };
 
@@ -528,6 +573,15 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         connectionChanged();
         for (const l of [...liveListeners]) l({ type: 'read_again', why: 'reopened' });
       }
+    },
+    async signInWithPasskey(make) {
+      await make({
+        homeBoxPeerId: HOME_BOX.key,
+        appPeerId: KEYS.maraBrowser,
+        nonce: 'AAAAAAAAAAAAAAAAAAAAAA',
+      });
+      connection.retry();
+      return reachable ? 'open' : 'unreachable';
     },
     close() {},
   };

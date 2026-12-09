@@ -201,7 +201,7 @@ describe('what a sign-in with your passkey keeps', () => {
         { appliance: SHED, host: 'shed.whombat.app', kind: 'offline', reason: 'unreachable' },
       ],
     });
-    expect(kept).toEqual({ opened: [HOME, CABIN], open: CABIN });
+    expect(kept).toEqual({ opened: [HOME, CABIN], open: CABIN, homes: [] });
     expect(registry.get(SHED)).toBeUndefined();
     expect(registry.get(HOME)?.enrolled).toBe(true);
   });
@@ -214,7 +214,7 @@ describe('what a sign-in with your passkey keeps', () => {
       keepSignedIn(none, {
         outcomes: [{ appliance: HOME, host: null, kind: 'refused', reason: 'invalid' }],
       }),
-    ).toEqual({ opened: [], open: null });
+    ).toEqual({ opened: [], open: null, homes: [] });
   });
 
   it('never changes a pin: a record of that id pinned to another identity stays as it was', () => {
@@ -223,8 +223,33 @@ describe('what a sign-in with your passkey keeps', () => {
     expect(keepSignedIn(registry, { outcomes: [open(HOME, 'home.whombat.app')] })).toEqual({
       opened: [],
       open: null,
+      homes: [],
     });
     expect(registry.get(HOME)).toMatchObject({ peerId: CABIN, enrolled: false });
+  });
+
+  it('keeps a Home box it opened out of the Whombats, and answers it apart', () => {
+    const registry = createRegistry('community', memoryStorage());
+    const home: PersonalSignInOutcome = {
+      appliance: SHED,
+      host: 'shed.whombat.app',
+      kind: 'open',
+      enrolled: null,
+      backupKey: null,
+      homeBox: true,
+      homeName: 'Linden Lane',
+    };
+    expect(keepSignedIn(registry, { outcomes: [home, open(HOME, 'home.whombat.app')] })).toEqual({
+      opened: [HOME],
+      open: HOME,
+      homes: [SHED],
+    });
+    expect(registry.get(SHED)).toBeUndefined();
+    expect(keepSignedIn(createRegistry('community', memoryStorage()), { outcomes: [home] })).toEqual({
+      opened: [],
+      open: null,
+      homes: [SHED],
+    });
   });
 });
 
@@ -243,6 +268,15 @@ describe('how it went, per Whombat', () => {
       ['cabin.whombat.app', 'offline', w.state.offline],
       [w.unnamed, 'refused', w.state.refused],
     ]);
+  });
+
+  it('names a Home box as it said its name', () => {
+    const rows = personalOutcomeRows(
+      [{ appliance: SHED, host: null, kind: 'open', homeName: 'Linden Lane' }],
+      () => null,
+      'en',
+    );
+    expect(rows[0]?.name).toBe('Linden Lane');
   });
 
   it('says how many opened; all open goes straight in, anything else shows the rows', () => {
