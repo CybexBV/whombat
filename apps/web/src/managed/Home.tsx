@@ -5,12 +5,7 @@
  * with the logo and the account's menu. The containers talk to control; the screens only show what they are given.
  */
 import { WhombatLogo } from '@whombat/brand/logo';
-import {
-  homeBoxAppWords,
-  homeBoxPath,
-  type ManageHomeRow,
-  manageHomeRows,
-} from '@whombat/client/home-box-app';
+import { homeBoxPath, type ManageHomeRow } from '@whombat/client/home-box-app';
 import {
   type ApplianceRegistry,
   type ApplianceSummary,
@@ -36,7 +31,6 @@ import {
   personalPasskeyProblem,
   pollLinkCheckout,
   WHOMBAT_NAME_MAX,
-  whombatLinkText,
   whombatNameError,
 } from '@whombat/client/managed';
 import { unifiedWords } from '@whombat/client/unified';
@@ -67,15 +61,12 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from 'react';
 import { Button, ButtonLink, IconButton } from '../components/Button';
 import { cx } from '../components/cx';
 import { Icon } from '../components/Icon';
 import { Input } from '../components/Input';
 import { StatusDot } from '../components/StatusDot';
-import { HomeRowMark } from '../features/homeBoxApp/HomeBoxMenuRows';
-import { webOwnHomeBoxes } from '../features/homeBoxApp/stores';
 import unifiedStyles from '../features/unified/unified.module.css';
 import { markAgentOf, WhombatMark, WhombatTag } from '../features/unified/WhombatMark';
 import { ACCOUNT_TEXT, HOME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientWords/managed';
@@ -99,6 +90,7 @@ import { useManageReach, type WhombatReach } from './manageReach';
 import { webAuthnExists } from './passkeyEnv';
 import { ErrorLine } from './screens';
 import { openAllWithPersonalPasskey, WebPersonalResultScreen } from './WebPersonalSignIn';
+import { useManageHomes, YourHomes } from './YourHomes';
 
 /* The frame: the top bar with the logo and the account's menu, then one column ---------------------------- */
 
@@ -912,49 +904,6 @@ function MoreMenu({
   );
 }
 
-/**
- * The person's Whombat Home boxes, in a section of their own after the Whombats, as the name menu lists them: each with
- * its house, how it opens now, and Open; a join still waiting for the owner's yes says so and doesn't open.
- */
-function YourHomes({
-  homes,
-  onOpenHome,
-}: {
-  homes: readonly ManageHomeRow[];
-  onOpenHome?: ((home: ManageHomeRow) => void) | undefined;
-}) {
-  const title = homeBoxAppWords(currentLocale()).menu.homes;
-  return (
-    <section className={styles.section} aria-label={title}>
-      <h2 className={styles.sectionLabel}>{title}</h2>
-      <ul className={m.card}>
-        {homes.map((home) => (
-          <li key={home.box} className={styles.row} data-homebox={home.box} data-reach={home.reach}>
-            <HomeRowMark row={home} large />
-            <div className={styles.rowMain}>
-              <span className={styles.rowTitle}>{home.name}</span>
-              <Line text={home.line} host={null} />
-            </div>
-            {home.opens && onOpenHome ? (
-              <div className={styles.rowEnd}>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  iconEnd={<Icon icon={ArrowRight} size={15} />}
-                  aria-label={HOME_TEXT.openName(home.name)}
-                  onClick={() => onOpenHome(home)}
-                >
-                  {HOME_TEXT.open}
-                </Button>
-              </div>
-            ) : null}
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
 /** No Whombat yet: the three steps, with the code field right here. */
 function FirstWhombat({ onAdd }: { onAdd: (code?: string) => void }) {
   const [code, setCode] = useState('');
@@ -1090,26 +1039,7 @@ export function HomeFlow({
   const known = useMemo(() => registry?.list() ?? [], [registry, regEpoch]);
   const enrolledList = useMemo(() => known.filter((a) => a.enrolled), [known]);
   const live = useManageReach({ env, keyPair, registry, known });
-  // The person's Whombat Home boxes: those the Whombats they own link, and those this browser joined itself.
-  const ownHomes = useMemo(() => webOwnHomeBoxes(), []);
-  const ownHomeList = useSyncExternalStore(ownHomes.subscribe, ownHomes.list, ownHomes.list);
-  const homes = manageHomeRows({
-    whombats: known
-      .filter((k) => k.enrolled)
-      .map((k) => {
-        const reach = live.reach(k.device);
-        return {
-          device: k.device,
-          name: k.name ?? whombatLinkText(currentLocale()).yourWhombatTitle,
-          online: reach?.open === true,
-          boxes: reach?.homes ?? null,
-        };
-      }),
-    own: ownHomeList,
-    app: 'web',
-    prefer: registry?.lastUsed() ?? null,
-    locale: currentLocale(),
-  });
+  const homes = useManageHomes({ known, reach: live.reach, prefer: registry?.lastUsed() ?? null });
   const openHome = (home: ManageHomeRow) => {
     if (home.openIn) onOpenBox?.(home.openIn, homeBoxPath(home.box));
   };
