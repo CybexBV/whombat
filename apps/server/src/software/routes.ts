@@ -4,8 +4,9 @@
  */
 import { api, type SoftwareResponse } from '@whombat/core';
 import { eq } from 'drizzle-orm';
-import { providerOptions } from '../council/members';
-import { resolveT3Council, t3Providers } from '../council/setups';
+import { providerOptions, seatSetupOf, t3CouncilSeats } from '../council/members';
+import { councilConnection } from '../council/run';
+import { lastT3Council, t3Providers } from '../council/setups';
 import { burrows } from '../db/schema/index';
 import { forbidden, notFound } from '../lib/errors';
 import { betaOnlyAllowed, updateChannelOf } from '../managed/update-channel';
@@ -29,19 +30,20 @@ export async function softwareView(services: Services, burrowId: string): Promis
     .where(eq(burrows.id, burrowId))
     .limit(1);
   if (!row) throw notFound('This Whombat is gone.');
-  const [resolved, channel] = await Promise.all([
-    resolveT3Council(services, burrowId),
+  const [t3, sat, connection, channel] = await Promise.all([
+    t3Providers(services, burrowId),
+    lastT3Council(services.db, burrowId),
+    councilConnection(services.db, burrowId),
     updateChannelOf(services),
   ]);
   const setup = softwareSetupOf(row);
-  const options = resolved.providers ? providerOptions(resolved.providers) : null;
+  const options = t3.providers ? providerOptions(t3.providers) : null;
+  const auto = t3.providers ? t3CouncilSeats(t3.providers, sat) : null;
   let repos: string[] = [];
-  if (resolved.connection)
+  if (connection)
     try {
       repos = [
-        ...new Set(
-          (await knownProjects(services, resolved.connection)).flatMap((p) => (p.repo ? [p.repo] : [])),
-        ),
+        ...new Set((await knownProjects(services, connection)).flatMap((p) => (p.repo ? [p.repo] : []))),
       ]
         .sort()
         .slice(0, 100);
@@ -54,9 +56,9 @@ export async function softwareView(services: Services, burrowId: string): Promis
     projectsAllowed: row.projects === true || betaOnlyAllowed(channel, services.config.NODE_ENV),
     setup,
     options,
-    t3: resolved.t3,
+    t3: t3.t3,
     missing: missingModels(setup, options),
-    council: resolved.seats,
+    council: auto?.ok ? auto.seats.map(seatSetupOf) : [],
     repos,
   };
 }
