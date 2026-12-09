@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 9 December 2026
 
+- Your passkey opens your Whombat Home boxes too: link it once, then sign in on a new phone or browser with one touch,
+  or at home without the internet. Each phone or browser it lets in is listed under it and doesn't use up a way in.
 - Whombat Home: move your home over from Home Assistant in one guided flow. Bring it in, let Home listen for a week
   with a score every day, then take over one step at a time and hand any step back.
 - Your Whombat's screen now remembers the last page you switched to across restarts and updates, and runs even cooler
