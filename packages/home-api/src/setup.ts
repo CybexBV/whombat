@@ -45,7 +45,7 @@ const VictronSource = z.strictObject({
   on: z.boolean(),
   address: HomeNetworkAddress.nullable(),
   every: ReadEvery(READ_EVERY_FLOOR.victron),
-  /** From Home API 2.5: optional Modbus unit id for the VE.Bus inverter (defaults to 227; null skips VE.Bus). */
+  /** From Home API 2.6: optional Modbus unit id for the VE.Bus inverter (defaults to 227; null skips VE.Bus). */
   vebusUnit: z.number().int().min(0).max(247).nullable().optional(),
 });
 
@@ -76,9 +76,9 @@ export const SourceSettings = z.strictObject({
           generation: ShellyGeneration,
           sleeps: z.boolean(),
           name: Name.optional(),
-          /** From Home API 2.5: hardware id so DHCP IP updates keep history and rooms intact. */
+          /** From Home API 2.6: hardware id so DHCP IP updates keep history and rooms intact. */
           id: ShellyHardwareId.optional(),
-          /** From Home API 2.5: whether this Shelly uses local password auth (credentials stay off the API). */
+          /** From Home API 2.6: whether this Shelly uses local password auth (credentials stay off the API). */
           auth: z.boolean().optional(),
         }),
       )
@@ -96,7 +96,7 @@ export const HomeSources = z.object({
     .array(
       z.object({
         maker: Maker,
-        /** From Home API 2.5: vendor brand slug for logo rendering; absent for askers below 2.5. */
+        /** From Home API 2.6: vendor brand slug for logo rendering; absent for askers below 2.6. */
         brand: BrandSlug.optional(),
         state: SourceState,
         devices: Count,

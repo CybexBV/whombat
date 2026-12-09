@@ -1,5 +1,5 @@
 /**
- * Home API 2.5: first-run passive network discovery, vendor brand slugs, and direct home management (floors, rooms,
+ * Home API 2.6: first-run passive network discovery, vendor brand slugs, and direct home management (floors, rooms,
  * devices, and the home's name, time zone and location) so a fresh Home box works smoothly with or without Home
  * Assistant.
  *
@@ -23,7 +23,7 @@ import { DeviceRow } from '../model.js';
 import { HomeNetworkAddress } from '../setup.js';
 
 /** The minor of major 2 that brought first-run discovery, vendor brands, and direct home management. */
-export const HOME_DISCOVERY_MINOR = 5;
+export const HOME_DISCOVERY_MINOR = 6;
 
 /* Home place: name, time zone and coordinates -------------------------------------------------------------------- */
 

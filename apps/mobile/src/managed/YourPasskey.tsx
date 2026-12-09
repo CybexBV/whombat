@@ -1,7 +1,7 @@
 /**
  * Your passkey in the phone app (Whombat docs/decisions/one-passkey.md, docs/app/decisions/one-passkey.md): setting it
  * up on the open Whombat (the person's own passkey first, a new one only when they picked none), linking it to every
- * other Whombat this phone is in with one touch, its row in Sign-in and security with Remove (only the caller's own: a
+ * other Whombat this phone is in, and to the person's Home boxes, with one touch, its row in Sign-in and security with Remove (only the caller's own: a
  * member sees theirs), “Use your passkey here too” in the strip, and the screens of a sign-in with it.
  * The steps are the shared client's; the phone's own logic is `yourPasskey.ts`.
  */
@@ -36,12 +36,13 @@ import { HOSTED_APP_RP_ID, protocolAtLeast, UNIFIED_APP_MINOR } from '@whombat/p
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, View } from 'react-native';
 import { useIsOwner } from '../data/role';
+import { useHomeLinkTargets } from '../homeBoxApp/passkeyLink';
 import { mobileTranslator, useI18n } from '../i18n';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Button, Loading } from '../ui/primitives';
 import { useManagedOrThrow } from './context';
-import { phoneLabel } from './env';
+import { loadEndpointKey, phoneLabel } from './env';
 import { PASSKEYS, PERSONAL_LIST, PERSONAL_NUDGE } from './passkeyEnv';
 import { Card, Frame, Row } from './ui';
 import {
@@ -159,10 +160,21 @@ async function ownerThere(session: ApplianceSession): Promise<boolean> {
   }
 }
 
+/** This phone's Whombat key, to prove on a Home box the touch that names it; null when it isn't the session's. */
+async function phoneWhombatKey(endpoint: string) {
+  try {
+    const key = await loadEndpointKey();
+    return key.peerId === endpoint ? key.identity : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * The other Whombats this phone is in without your passkey (by the list it keeps), and one touch that links it on all of
- * them and on this one: each other Whombat over a session of its own, closed afterwards; one that doesn't
- * answer is “not reached yet” while the rest link.
+ * The other Whombats this phone is in without your passkey (by the list it keeps), and the person's Home boxes it
+ * doesn't name yet, and one touch that links it on all of them and on this one: each other Whombat over a session of its
+ * own, closed afterwards, each Home box over the person's own session with it (the touch names this phone's Whombat key,
+ * so each gets that key's proof); one that doesn't answer is “not reached yet” while the rest link.
  */
 function useLinkEverywhere(input: {
   whombats: ManagedWhombats;
@@ -183,6 +195,7 @@ function useLinkEverywhere(input: {
   const [busy, setBusy] = useState(false);
   const [prompt, setPrompt] = useState<string | null>(null);
   const [said, setSaid] = useState<string | null>(null);
+  const homes = useHomeLinkTargets(PERSONAL_LIST, linkedHere && !!PASSKEYS, epoch);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `epoch` reads the kept list again after a link.
   useEffect(() => {
     if (!linkedHere || !PASSKEYS || !whombats.connect) {
@@ -212,11 +225,14 @@ function useLinkEverywhere(input: {
     };
   }, [whombats, appliance, linkedHere, epoch]);
   const run = async () => {
-    if (!PASSKEYS || missing.length === 0) return;
+    if (!PASSKEYS || missing.length + homes.missing.length === 0) return;
     setBusy(true);
     setSaid(null);
     const opened: ApplianceSession[] = [];
+    let releaseHomes = () => {};
     try {
+      const atHome = await homes.open();
+      releaseHomes = atHome.release;
       const others = missing.flatMap((m) => {
         const s = whombats.connect?.(m.known.device) ?? null;
         if (!s) return [];
@@ -236,11 +252,13 @@ function useLinkEverywhere(input: {
             }),
           ),
         )),
+        ...atHome.targets,
       ];
       const linked = await linkPersonalPasskey({
         targets,
         platform: PASSKEYS,
         endpoint,
+        ...(atHome.targets.length > 0 && { endpointKey: await phoneWhombatKey(endpoint) }),
         name: phoneLabel(rawLocale),
         rpId: HOSTED_APP_RP_ID,
         list: PERSONAL_LIST.get(),
@@ -254,11 +272,14 @@ function useLinkEverywhere(input: {
       setSaid(phonePersonalProblem(error, rawLocale));
     } finally {
       for (const s of opened) s.close();
+      releaseHomes();
       setBusy(false);
       setPrompt(null);
     }
   };
-  return { missing, busy, prompt, said, run };
+  // The Whombats first, then the Home boxes, by name.
+  const names = [...missing.map((m) => m.name), ...homes.missing.map((h) => h.name)];
+  return { missing: names, busy, prompt, said, run };
 }
 
 /* Settings → Sign-in and security → PASSKEYS ----------------------------------------------------------------- */
@@ -399,7 +420,7 @@ export function YourPasskeyRows({
           <Row
             first={false}
             title={P.linkAll}
-            body={P.linkAllMeta(everywhere.missing.map((m) => m.name ?? P.unnamed))}
+            body={P.linkAllMeta(everywhere.missing.map((name) => name ?? P.unnamed))}
           >
             <RowNote text={everywhere.prompt ?? everywhere.said} />
             <View style={{ alignItems: 'flex-start', paddingTop: 6 }}>

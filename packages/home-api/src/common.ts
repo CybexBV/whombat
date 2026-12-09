@@ -64,7 +64,7 @@ export const Maker = z.enum(MAKERS);
 export type Maker = z.infer<typeof Maker>;
 
 /**
- * From Home API 2.5: the hardware vendor's own brand slug (`shelly`, `victron`, `menerga`, `knx`, `home-assistant`,
+ * From Home API 2.6: the hardware vendor's own brand slug (`shelly`, `victron`, `menerga`, `knx`, `home-assistant`,
  * `philips-hue`, …). Open string so older apps keep working when a newer Home box discovers a brand they don't know.
  */
 export const BRAND_SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;

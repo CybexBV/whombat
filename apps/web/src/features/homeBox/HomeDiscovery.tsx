@@ -1,5 +1,5 @@
 /**
- * First-run and on-demand network discovery on the web (Home API 2.5, HOM-139): scans the home LAN passively (plus
+ * First-run and on-demand network discovery on the web (Home API 2.6, HOM-144): scans the home LAN passively (plus
  * bounded KNX search), highlights Home Assistant when spotted, groups supported devices by vendor logo with batch
  * "Add all", gives clear guidance for sleeping Shellys/KNX/Victron, and offers a single-IP "Add by IP address" test.
  */

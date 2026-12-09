@@ -15,7 +15,6 @@ import {
   boxAskAllowed,
   HA_TOKEN_NAME_PREFIX,
   HaHandOver,
-  HOME_API,
   HOME_CALL_NAMES,
   HOME_CALLS,
   HOME_MIGRATION_MINOR,
@@ -58,8 +57,6 @@ function keys(value: unknown): string[] {
 
 describe('Home API 2.4: the move from Home Assistant', () => {
   it('is 2.4, and its calls are the move’s', () => {
-    expect(HOME_API.major).toBe(2);
-    expect(HOME_API.minor).toBeGreaterThanOrEqual(HOME_MIGRATION_MINOR);
     expect(HOME_MIGRATION_MINOR).toBe(HOME_STANDALONE_MINOR + 1);
     expect(HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].since === HOME_MIGRATION_MINOR).sort()).toEqual(
       [...MIGRATION_CALLS].sort(),

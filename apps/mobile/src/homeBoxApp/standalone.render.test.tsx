@@ -3,7 +3,9 @@
  * address its screen shows) and joins it straight, this phone first even beside a Whombat, keeping it on the phone with
  * its home-network address; the owner is offered its own Link right after, and only the owner; the own Link's part
  * shows the code that adds the Home box to the person's account and confirms it there, terms first (or says where to
- * enter it), and says to turn the Link on for updates while nothing else brings them.
+ * enter it), and says to turn the Link on for updates while nothing else brings them. With passkeys on the phone, the
+ * person is offered their passkey right after joining (skippable), and a Home box on the Wi-Fi whose key the phone knows
+ * takes the passkey instead of the letters.
  */
 import { homeBoxEntries } from '@whombat/client/home-box/v2';
 import {
@@ -18,7 +20,12 @@ import {
   memoryOwnHomeBoxStore,
 } from '@whombat/client/home-box-app';
 import { createFakeHomeApp } from '@whombat/client/home-box-app/fake';
-import { SUBSCRIPTION_TERMS_VERSION, whombatLinkText } from '@whombat/client/managed';
+import {
+  type PasskeyPlatform,
+  type PersonalPasskeyListStore,
+  SUBSCRIPTION_TERMS_VERSION,
+  whombatLinkText,
+} from '@whombat/client/managed';
 import type { ReactNode } from 'react';
 import { act } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
@@ -88,6 +95,24 @@ function noWhombatPhone(): HomeDevice {
     phoneName: () => 'Phone',
     demo: null,
   };
+}
+
+/** A phone with passkeys, whose kept list names `boxes`. */
+function passkeyPhone(boxes: string[] = []): HomeDevice {
+  const platform = {
+    isAvailable: async () => true,
+    supportsConditional: async () => false,
+    create: vi.fn(),
+    get: vi.fn(),
+    prf: vi.fn(),
+  } as unknown as PasskeyPlatform;
+  const list = {
+    get: () => (boxes.length > 0 ? { record: { appliances: boxes }, places: [] } : null),
+    put: vi.fn(),
+    unlinked: () => [],
+    clear: () => {},
+  } as unknown as PersonalPasskeyListStore;
+  return { ...noWhombatPhone(), passkeys: { platform, list } };
 }
 
 function directDeps(
@@ -266,6 +291,75 @@ describe('adding a Whombat Home with no Whombat', () => {
     expect(screen.buttons().some((b) => b.label === fillWords(W.join.open, { home: 'Linden Lane' }))).toBe(
       true,
     );
+    await screen.unmount();
+  });
+
+  it('offers the person’s passkey right after joining, before the own Link, and skips it on “Not now”', async () => {
+    scope.here = hereWithLink({ on: false, state: 'off', since: null });
+    const { deps } = directDeps({
+      ok: true,
+      boxes: [{ box: 'nhzrp4zb', address: '192.168.1.40', since: '', claimed: false }],
+    });
+    const screen = await renderOnPhone(
+      <HomeDeviceContext.Provider value={passkeyPhone()}>
+        <HomeBoxAddPage deps={deps} defaultName="Noor" onOpen={() => {}} />
+      </HomeDeviceContext.Provider>,
+    );
+    await screen.settle();
+    await typeLetters(screen);
+    await pressLabel(screen, W.join.submit);
+    expect(screen.texts()).toContain(W.passkey.offerTitle);
+    expect(screen.buttons().some((b) => b.label === W.passkey.use)).toBe(true);
+    // Nothing else asks yet, and it doesn't open before the person answers.
+    expect(screen.texts()).not.toContain(S.offerTitle);
+    expect(screen.buttons().some((b) => b.label === fillWords(W.join.open, { home: 'Linden Lane' }))).toBe(
+      false,
+    );
+    await pressLabel(screen, W.passkey.later);
+    expect(screen.texts()).not.toContain(W.passkey.offerTitle);
+    expect(screen.texts()).toContain(S.offerTitle);
+    await screen.unmount();
+  });
+
+  it('lets the passkey in at a Home box on the Wi-Fi whose key the phone knows, and keeps its address', async () => {
+    const device = passkeyPhone([BOX]);
+    const { deps, joinDirect } = directDeps({
+      ok: true,
+      boxes: [{ box: 'nhzrp4zb', address: '192.168.1.40', since: '', claimed: true }],
+    });
+    const signInNearby = vi.fn<NonNullable<HomeJoinDeps['signInNearby']>>(async () => ({
+      ok: true,
+      name: 'Linden Lane',
+    }));
+    const opened: string[] = [];
+    const screen = await renderOnPhone(
+      <HomeDeviceContext.Provider value={device}>
+        <HomeBoxAddPage deps={{ ...deps, signInNearby }} onOpen={(box) => opened.push(box)} />
+      </HomeDeviceContext.Provider>,
+    );
+    await screen.settle();
+    await pressLabel(screen, W.passkey.signIn);
+    expect(signInNearby).toHaveBeenCalledWith({ box: BOX, address: '192.168.1.40', handle: 'nhzrp4zb' });
+    expect(joinDirect).not.toHaveBeenCalled();
+    expect(device.own.list()).toEqual([
+      expect.objectContaining({ box: BOX, name: 'Linden Lane', address: '192.168.1.40', handle: 'nhzrp4zb' }),
+    ]);
+    expect(opened).toEqual([BOX]);
+    await screen.unmount();
+  });
+
+  it('offers no passkey at a Home box on the Wi-Fi whose key the phone doesn’t know', async () => {
+    const { deps } = directDeps({
+      ok: true,
+      boxes: [{ box: 'qqqqqqqq', address: '192.168.1.41', since: '', claimed: true }],
+    });
+    const screen = await renderOnPhone(
+      <HomeDeviceContext.Provider value={passkeyPhone([BOX])}>
+        <HomeBoxAddPage deps={{ ...deps, signInNearby: vi.fn() }} onOpen={() => {}} />
+      </HomeDeviceContext.Provider>,
+    );
+    await screen.settle();
+    expect(screen.buttons().some((b) => b.label === W.passkey.signIn)).toBe(false);
     await screen.unmount();
   });
 

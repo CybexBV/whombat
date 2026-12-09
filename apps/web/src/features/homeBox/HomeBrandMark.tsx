@@ -1,5 +1,5 @@
 /**
- * Vendor logo and fallback mark for Whombat Home on the web (Home API 2.5, HOM-140): draws bundled offline SVGs from
+ * Vendor logo and fallback mark for Whombat Home on the web (Home API 2.6, HOM-145): draws bundled offline SVGs from
  * `@whombat/brand` inside a calm neutral tile on cards or inline on filter chips and device rows, falling back to a
  * device-kind Lucide icon when a brand has no cleared logo (KNX, Menerga, or an unknown future vendor).
  */

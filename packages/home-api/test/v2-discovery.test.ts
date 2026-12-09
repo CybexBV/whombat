@@ -9,7 +9,7 @@ import {
   HOME_CALL_NAMES,
   HOME_CALLS,
   HOME_DISCOVERY_MINOR,
-  HOME_MIGRATION_MINOR,
+  HOME_PASSKEY_MINOR,
   HomeError,
   HomeLiveMessage,
   liveForMinor,
@@ -44,10 +44,10 @@ function keys(value: unknown): string[] {
   return [];
 }
 
-describe('Home API 2.5: discovery, vendor brands, and direct home management', () => {
-  it('is 2.5, and registers all discovery and CRUD calls at minor 5', () => {
+describe('Home API 2.6: discovery, vendor brands, and direct home management', () => {
+  it('is 2.6, and registers all discovery and CRUD calls at minor 6', () => {
     expect(HOME_API).toEqual({ major: 2, minor: HOME_DISCOVERY_MINOR });
-    expect(HOME_DISCOVERY_MINOR).toBe(HOME_MIGRATION_MINOR + 1);
+    expect(HOME_DISCOVERY_MINOR).toBe(HOME_PASSKEY_MINOR + 1);
     expect(HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].since === HOME_DISCOVERY_MINOR).sort()).toEqual(
       [...DISCOVERY_CALLS].sort(),
     );
@@ -64,7 +64,7 @@ describe('Home API 2.5: discovery, vendor brands, and direct home management', (
     }
   });
 
-  it('is unknown to an asker or box below 2.5', () => {
+  it('is unknown to an asker or box below 2.6', () => {
     const older = HOME_DISCOVERY_MINOR - 1;
     for (const name of DISCOVERY_CALLS) {
       const input = CALL_EXAMPLES[name].input;
@@ -101,7 +101,7 @@ describe('Home API 2.5: discovery, vendor brands, and direct home management', (
     expect(HomeError.safeParse({ code: 'not_found', what: 'discovered' }).success).toBe(true);
   });
 
-  it('strips 2.5 additive fields and discovery changed words for askers below 2.5', () => {
+  it('strips 2.6 additive fields and discovery changed words for askers below 2.6', () => {
     for (const [name, { output }] of Object.entries(DISCOVERY_OLDER_CALLS)) {
       expect(answerForMinor(name as never, output as never, HOME_DISCOVERY_MINOR)).toEqual(output);
       const older = answerForMinor(name as never, output as never, HOME_DISCOVERY_MINOR - 1);

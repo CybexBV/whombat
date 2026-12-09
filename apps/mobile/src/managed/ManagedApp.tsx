@@ -32,6 +32,7 @@ import {
   nearbyClaimStep,
   openDecision,
   type PasskeySignInOutcome,
+  type PersonalHomeSignIn,
   type PhoneSignInLink,
   pairingFingerprint,
   passkeyCopy,
@@ -563,7 +564,7 @@ export function ManagedApp() {
   }, []);
 
   const runPasskey = useCallback(
-    async (openPersonalEnroll?: OpenPersonalEnroll) => {
+    async (openPersonalEnroll?: OpenPersonalEnroll, personalHome?: PersonalHomeSignIn) => {
       if (!key || key === 'error') return;
       let outcome: PasskeySignInOutcome;
       try {
@@ -574,6 +575,7 @@ export function ManagedApp() {
           (name) => setPasskeyOpening({ name }),
           rawLocale,
           openPersonalEnroll,
+          personalHome,
         );
       } catch (error) {
         const code = passkeyErrorOf(error);
@@ -623,6 +625,8 @@ export function ManagedApp() {
     registry: communityRegistry,
     fallback: runPasskey,
     onOpen: openCommunity,
+    // A sign-in that let this phone in at Home boxes only opens the first on its own pages.
+    onOpenHome: (box) => setHomes({ screen: 'box', box }),
   });
   const restartSignedIn = (route: Route) => {
     pendingRoute.set(route);

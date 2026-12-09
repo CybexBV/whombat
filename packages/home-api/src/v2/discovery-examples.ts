@@ -1,5 +1,5 @@
 /**
- * Examples of Home API 2.5's passive network discovery, vendor brands, and direct home management, in the made-up
+ * Examples of Home API 2.6's passive network discovery, vendor brands, and direct home management, in the made-up
  * home (Linden Lane, `10.100.20.x`). `examples.ts` merges these with the rest.
  */
 import { defaultBrandForMaker } from '../common.js';
@@ -231,7 +231,7 @@ export const DISCOVERY_CALL_EXAMPLES = {
   },
 } as const;
 
-/** Older calls carrying Home API 2.5's additive fields, stripped by `answerForMinor` below 2.5. */
+/** Older calls carrying Home API 2.6's additive fields, stripped by `answerForMinor` below 2.6. */
 export const DISCOVERY_OLDER_CALLS = {
   devices: {
     output: {

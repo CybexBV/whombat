@@ -1,5 +1,5 @@
 /**
- * Offline vendor brand mark for Whombat Home on mobile (HOM-140): draws bundled SVGs from `@whombat/brand` with zero
+ * Offline vendor brand mark for Whombat Home on mobile (HOM-145): draws bundled SVGs from `@whombat/brand` with zero
  * remote fetches, falling back cleanly to a neutral device-kind icon whenever a brand has no cleared trademark mark
  * (such as KNX or Menerga) or is unknown. Always decorative; vendor name is rendered beside it.
  */

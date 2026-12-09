@@ -3,16 +3,9 @@
  * way that works (`HomeBoxEntry.reach`), opened again when it drops, and closed when the Home box turns the person
  * away. The screens read its state and its live messages; a new session after the first tells them to read again.
  */
-import type {
-  AppRefused,
-  HomeApiVersion,
-  HomeRoute,
-  Lang,
-  PasskeyAssertion,
-  PeerIdString,
-} from '@whombat/home-api/v2';
+import type { AppRefused, HomeApiVersion, HomeRoute, Lang, PeerIdString } from '@whombat/home-api/v2';
 import type { Identity, InitiatorOptions } from '@whombat/secure-channel';
-import { openHomeAppSession } from '../homeBox/v2/app-session';
+import { type HomePasskeyMaker, openHomeAppSession } from '../homeBox/v2/app-session';
 import type { HomeBoxReach } from '../homeBox/v2/boxes';
 import type { HomeAppSession, HomeLiveEvent, HomeRouteOpener, HomeSessionState } from '../homeBox/v2/session';
 
@@ -49,6 +42,12 @@ export interface HomeConnection {
   onLive(listener: (event: HomeLiveEvent) => void): () => void;
   /** Try now (after a refusal, or without waiting for the next try). */
   retry(): void;
+  /**
+   * Try now with a passkey in the hello, once (“Sign in with your passkey” on a Home box that doesn't know this device
+   * yet): `open` when it let this device in, else the Home box's reason (`unknown_key` when no passkey came) or
+   * `unreachable`. Rejects with what `make` threw (a dismissed prompt, say); the connection carries on without it.
+   */
+  signInWithPasskey(make: HomePasskeyMaker): Promise<'open' | AppRefused['reason'] | 'unreachable'>;
   close(): void;
 }
 
@@ -63,10 +62,7 @@ export interface HomeConnectionOptions {
   appVersion: string;
   lang?: () => Lang;
   device?: string;
-  makePasskey?: (ctx: {
-    readonly homeBoxPeerId: PeerIdString;
-    readonly nonce: string;
-  }) => Promise<PasskeyAssertion | undefined> | PasskeyAssertion | undefined;
+  makePasskey?: HomePasskeyMaker;
   /** How long to wait before each try again; the last one repeats. */
   retryDelaysMs?: readonly number[];
   now?: () => Date;
@@ -90,6 +86,8 @@ export function createHomeConnection(options: HomeConnectionOptions): HomeConnec
   let opened = 0;
   let closed = false;
   let generation = 0;
+  /** A passkey for the next try only. */
+  let once: HomePasskeyMaker | null = null;
 
   const set = (next: HomeConnectionState) => {
     state = next;
@@ -147,6 +145,8 @@ export function createHomeConnection(options: HomeConnectionOptions): HomeConnec
       return;
     }
     let attemptReach: HomeBoxReach | null = null;
+    const makePasskey = once ?? options.makePasskey;
+    once = null;
     const session = await openHomeAppSession({
       box: options.box,
       reach,
@@ -160,7 +160,7 @@ export function createHomeConnection(options: HomeConnectionOptions): HomeConnec
       appVersion: options.appVersion,
       ...(options.lang && { lang: options.lang() }),
       ...(options.device && { device: options.device }),
-      ...(options.makePasskey && { makePasskey: options.makePasskey }),
+      ...(makePasskey && { makePasskey }),
       ...(options.handshakeTimeoutMs !== undefined && { handshakeTimeoutMs: options.handshakeTimeoutMs }),
       ...(options.callTimeoutMs !== undefined && { callTimeoutMs: options.callTimeoutMs }),
       ...(options.crypto && { crypto: options.crypto }),
@@ -232,6 +232,24 @@ export function createHomeConnection(options: HomeConnectionOptions): HomeConnec
       if (closed) return;
       attempt = 0;
       void open();
+    },
+    async signInWithPasskey(make) {
+      if (closed) return 'unreachable';
+      attempt = 0;
+      let thrown: { error: unknown } | null = null;
+      once = async (ctx) => {
+        try {
+          return await make(ctx);
+        } catch (error) {
+          thrown = { error };
+          return undefined;
+        }
+      };
+      await open();
+      once = null;
+      if (thrown) throw (thrown as { error: unknown }).error;
+      const now = state as HomeConnectionState;
+      return now.phase === 'open' ? 'open' : now.phase === 'refused' ? now.refusal.reason : 'unreachable';
     },
     close() {
       if (closed) return;

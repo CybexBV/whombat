@@ -75,6 +75,13 @@ export interface WayRowView {
   jobsLine: string | null;
   /** May be removed here: never the way this session came in by. */
   removable: boolean;
+  /**
+   * For a passkey: the phones and browsers it signed in, listed under it rather than beside it (they don't count
+   * towards the ways a person may have). Empty for every other way.
+   */
+  devices: WayRowView[];
+  /** “Signed in 2 phones or browsers”, for a passkey that did; null otherwise. */
+  devicesLine: string | null;
 }
 
 function wayLine(
@@ -116,7 +123,38 @@ function wayRow(way: OwnWayIn | OtherWayIn, o: PeopleViewOptions, yours: boolean
           : words.jobs.none
       : null,
     removable: !thisOne,
+    devices: [],
+    devicesLine: null,
   };
+}
+
+/**
+ * A person's ways in as rows: each passkey once, with the phones and browsers it signed in under it (`via`); a device
+ * whose passkey is gone (removing a passkey keeps its devices) stands on its own.
+ */
+export function wayRows(
+  ways: readonly (OwnWayIn | OtherWayIn)[],
+  o: PeopleViewOptions,
+  yours: boolean,
+): WayRowView[] {
+  const passkeys = new Set(ways.filter((w) => w.kind === 'passkey').map((w) => w.way));
+  const viaOf = (w: OwnWayIn | OtherWayIn): string | null =>
+    'via' in w && w.via && passkeys.has(w.via) ? w.via : null;
+  const w = homeBoxAppWords(o.locale).people;
+  const top: WayRowView[] = [];
+  const under = new Map<string, WayRowView[]>();
+  for (const way of ways) {
+    const row = wayRow(way, o, yours);
+    const via = viaOf(way);
+    if (via) under.set(via, [...(under.get(via) ?? []), row]);
+    else top.push(row);
+  }
+  return top.map((row) => {
+    const devices = under.get(row.way) ?? [];
+    return devices.length > 0
+      ? { ...row, devices, devicesLine: w.signedIn(devices.length, { count: devices.length }) }
+      : row;
+  });
 }
 
 export interface YouView {
@@ -138,7 +176,7 @@ export function youView(you: You, o: PeopleViewOptions = {}): YouView {
     role: you.role,
     roleLabel: role.label,
     roleLine: role.line,
-    ways: you.ways.map((way) => wayRow(way, o, true)),
+    ways: wayRows(you.ways, o, true),
     canLeave: you.role !== 'owner',
   };
 }
@@ -195,7 +233,7 @@ export function peopleView(
             ? fillWords(w.roleSeen, { role: roleLabel, when: homeSince(seen, o) })
             : roleLabel,
         isYou,
-        ways: owner && p.ways ? p.ways.map((way) => wayRow(way, o, isYou)) : null,
+        ways: owner && p.ways ? wayRows(p.ways, o, isYou) : null,
         canChangeRole: decidable,
         canRemove: decidable,
         otherRole: decidable ? (p.role === 'admin' ? 'member' : 'admin') : null,

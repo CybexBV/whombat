@@ -1,20 +1,24 @@
 /**
  * “Sign in with your passkey” on the phone (Whombat docs/decisions/one-passkey.md): one touch through control lets this
- * phone in at every Whombat of the person's list, kept with the Whombats it joined, and opens one; it says per Whombat
- * what didn't open. It signs in to no account. When the person picked none of theirs, or theirs can't sign in here yet,
- * the account's older passkey is asked next.
+ * phone in at every Whombat of the person's list, kept with the Whombats it joined, and at every Home box of it, kept in
+ * the phone's own Home list (docs/decisions/home.md), and opens one; it says per box what didn't open. It signs in to no
+ * account. When the person picked none of theirs, or theirs can't sign in here yet, the account's older passkey is asked
+ * next.
  */
 import {
   type ApplianceRegistry,
   holdBackupKey,
   PasskeyCancelled,
   PasskeyError,
+  type PersonalHomeSignIn,
   type PersonalSignIn,
   personalPasskeyNoneHere,
   signInWithPersonalPasskey,
 } from '@whombat/client/managed';
 import { HOSTED_APP_RP_ID, PERSONAL_PASSKEY_RP_ID } from '@whombat/protocol/session';
 import { type ReactElement, useCallback, useRef, useState } from 'react';
+import { nativeHomeDevice } from '../homeBoxApp/native';
+import { phoneHomeSignIn } from '../homeBoxApp/personalSignIn';
 import { useI18n } from '../i18n';
 import { COMMUNITY_ORG } from './community';
 import { openEnrollSession } from './enrollSession';
@@ -58,6 +62,17 @@ function openPhonePersonalEnroll(
 }
 
 /**
+ * The Home boxes of the sign-in, from the phone's own Home stores (the ones the Home screens read); none when they can't
+ * be read, so the Whombats still open.
+ */
+function phonePersonalHome(
+  keyPair: EndpointKey,
+  locale?: string | null,
+): Promise<PersonalHomeSignIn | undefined> {
+  return phoneHomeSignIn(nativeHomeDevice(), keyPair.identity, locale ?? 'en').catch(() => undefined);
+}
+
+/**
  * The shared flow with this phone's key and label: each Whombat of the signed list is reached at its own address
  * (control's hint, else the one this phone kept) over an enrollment session pinned to the list's PeerId, straight to
  * the box as for a Whombat joined without an account. One this phone is let in at already isn't asked again.
@@ -72,18 +87,25 @@ function phonePersonalSignIn(
   locale?: string | null,
   rpId: MobilePersonalRpId = HOSTED_APP_RP_ID,
 ): Promise<PersonalSignIn> {
-  if (!PASSKEYS) return Promise.reject(new PasskeyError('unsupported'));
-  return signInWithPersonalPasskey(
-    {
-      control: env.control,
-      platform: PASSKEYS,
-      endpoint: { peerId: keyPair.peerId, label: phoneLabel(locale), platform: PHONE_PLATFORM },
-      openEnroll: (target) => openPhonePersonalEnroll(env, keyPair, registry, target),
-      onStep: (step) => onStep(step),
-    },
-    { rpId },
+  const platform = PASSKEYS;
+  if (!platform) return Promise.reject(new PasskeyError('unsupported'));
+  return phonePersonalHome(keyPair, locale).then((home) =>
+    signInWithPersonalPasskey(
+      {
+        control: env.control,
+        platform,
+        endpoint: { peerId: keyPair.peerId, label: phoneLabel(locale), platform: PHONE_PLATFORM },
+        openEnroll: (target) => openPhonePersonalEnroll(env, keyPair, registry, target),
+        ...(home && { home }),
+        onStep: (step) => onStep(step),
+      },
+      { rpId },
+    ),
   );
 }
+
+/** What a sign-in opens next: a Whombat it let this phone in at, else a Home box. */
+type Opening = { device: string; home?: undefined } | { home: string; device?: undefined };
 
 export interface YourPasskeySignIn {
   /** One touch; rejects with the failure, which the button says. */
@@ -106,9 +128,13 @@ export function useYourPasskeySignIn(input: {
       appliance: string;
       host: string | null;
     }) => ReturnType<typeof openPhonePersonalEnroll>,
+    /** The list's Home boxes, from the phone's own Home stores. */
+    personalHome?: PersonalHomeSignIn,
   ) => Promise<PersonalSignIn | undefined>;
   /** Opens a Whombat it let this phone in at. */
   onOpen: (device: string) => void;
+  /** Opens a Home box it let this phone in at, when it let it in at no Whombat. */
+  onOpenHome?: (box: string) => void;
 }): YourPasskeySignIn {
   const { rawLocale } = useI18n();
   const latest = useRef(input);
@@ -116,12 +142,13 @@ export function useYourPasskeySignIn(input: {
   const [step, setStep] = useState<'signing_in' | 'opening' | null>(null);
   const [done, setDone] = useState<{
     result: PersonalSignIn;
-    open: string | null;
+    open: Opening | null;
     rpId: MobilePersonalRpId;
   } | null>(null);
-  const enter = useCallback((device: string | null) => {
+  const enter = useCallback((open: Opening | null) => {
     setDone(null);
-    if (device) latest.current.onOpen(device);
+    if (open?.home) latest.current.onOpenHome?.(open.home);
+    else if (open?.device) latest.current.onOpen(open.device);
   }, []);
   // `again`: Try again on the result screen. The person used their passkey already, so a dismissed prompt keeps
   // them there instead of falling back to another RP.
@@ -139,8 +166,10 @@ export function useYourPasskeySignIn(input: {
           // personal passkey or an older account passkey in one OS prompt), falling back to `whombat.app` for
           // personal passkeys made before the move to `app.whombat.com`.
           try {
-            const hosted = await fallback((target) =>
-              openPhonePersonalEnroll(env, keyPair, registry, target),
+            const home = await phonePersonalHome(keyPair, rawLocale);
+            const hosted = await fallback(
+              (target) => openPhonePersonalEnroll(env, keyPair, registry, target),
+              home,
             );
             if (!hosted) {
               setDone(null);
@@ -166,8 +195,11 @@ export function useYourPasskeySignIn(input: {
       for (const o of result.outcomes)
         if (o.kind === 'open' && o.backupKey && kept.opened.includes(o.appliance))
           holdBackupKey(o.appliance, o.backupKey);
-      if (personalNeedsResult(result.outcomes)) setDone({ result, open: kept.open, rpId: usedRpId });
-      else enter(kept.open);
+      // A Whombat first; a Home box only when no Whombat opened (and the app can open one here).
+      const home = latest.current.onOpenHome ? (kept.homes[0] ?? null) : null;
+      const open: Opening | null = kept.open ? { device: kept.open } : home ? { home } : null;
+      if (personalNeedsResult(result.outcomes)) setDone({ result, open, rpId: usedRpId });
+      else enter(open);
     },
     [rawLocale, enter],
   );
@@ -177,7 +209,11 @@ export function useYourPasskeySignIn(input: {
   if (done) {
     const { result, open } = done;
     const summary = personalSignInSummary(result.outcomes, rawLocale);
-    const nameOf = (appliance: string) => latest.current.registry.get(appliance)?.name;
+    const nameOf = (appliance: string) =>
+      latest.current.registry.get(appliance)?.name ??
+      nativeHomeDevice()
+        .own.list()
+        .find((b) => b.box === appliance)?.name;
     return {
       run,
       screen: (

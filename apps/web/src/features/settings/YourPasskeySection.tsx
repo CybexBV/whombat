@@ -71,7 +71,7 @@ export function YourPasskeyRows({
   onChanged: () => void;
   member?: boolean;
 }) {
-  const { session, managed } = useAppServices();
+  const { session, managed, homeBoxes } = useAppServices();
   const { locale } = useWebI18n();
   const toast = useToast();
   const P = PERSONAL_PASSKEY_TEXT.settings;
@@ -100,7 +100,12 @@ export function YourPasskeyRows({
     owner: !member,
     linkedHere: pageRpId === HOSTED_APP_RP_ID && hasHere,
     control: managed?.control ?? managed?.personalPasskeys ?? null,
+    hub: homeBoxes,
   });
+  const missingNames = [
+    ...everywhere.missing.map((m) => m.name ?? signInWords.unnamedWhombat),
+    ...everywhere.homes.map((h) => h.name),
+  ];
   const remove = async (id: string) => {
     if (!window.confirm(P.removeConfirm)) return;
     try {
@@ -170,16 +175,14 @@ export function YourPasskeyRows({
         </div>
       ))}
       {setupRow}
-      {everywhere.missing.length > 0 ? (
+      {missingNames.length > 0 ? (
         <div className={styles.row} data-row="personal-passkey-all">
           <span className={styles.passkeySet} aria-hidden="true">
             <Icon name="key" size={18} />
           </span>
           <span className={styles.rowMain}>
             <span className={styles.rowTitle}>{signInWords.linkAll}</span>
-            <span className={styles.rowMeta}>
-              {signInWords.linkAllMeta(everywhere.missing.map((m) => m.name ?? signInWords.unnamedWhombat))}
-            </span>
+            <span className={styles.rowMeta}>{signInWords.linkAllMeta(missingNames)}</span>
             {(everywhere.prompt ?? everywhere.said) ? (
               <span className={styles.rowMeta} role="status">
                 {everywhere.prompt ?? everywhere.said}

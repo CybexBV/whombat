@@ -203,10 +203,15 @@ export type PersonalPasskeyPlace = z.infer<typeof PersonalPasskeyPlace>;
 export const PersonalPasskeyPlaces = z.array(PersonalPasskeyPlace).max(PERSONAL_PASSKEY_PLACES_MAX);
 export type PersonalPasskeyPlaces = z.infer<typeof PersonalPasskeyPlaces>;
 
-/** The list and where its Whombats answer, as control keeps them. */
+/**
+ * The list and where its Whombats answer, as control keeps them. `homeBoxes`: which boxes of the list are Whombat Home
+ * boxes (control knows each box's kind from its Link), so the apps open them as Home boxes; absent from an older control,
+ * when the apps go by the Home boxes they know themselves.
+ */
 export const PersonalPasskeyList = z.object({
   record: OwnerPasskeyRecord,
   places: PersonalPasskeyPlaces,
+  homeBoxes: z.array(PeerIdString).max(PERSONAL_PASSKEY_PLACES_MAX).optional(),
 });
 export type PersonalPasskeyList = z.infer<typeof PersonalPasskeyList>;
 
