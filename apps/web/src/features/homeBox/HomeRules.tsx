@@ -871,7 +871,7 @@ export function SwitchOverPage({ w, banner }: { w: Words; banner: ReactNode }) {
   const rw = useLocaleWords(homeRulesWords);
   if (!r) return null;
   const all = r.rules.data?.rules;
-  const view = all ? homeSwitchOverView(all, { ...r.o, role: r.role }) : null;
+  const view = all ? homeSwitchOverView(all, { ...r.o, role: r.role, roomOrder: r.roomOrder }) : null;
   const s = rw.switchOver;
   return (
     <>
@@ -936,50 +936,55 @@ export function SwitchOverPage({ w, banner }: { w: Words; banner: ReactNode }) {
                   sub={sec.sub}
                   warn={sec.section === 'look'}
                 />
-                {sec.rows.map((row, i) => {
-                  const pending = r.switching.pending.get(row.rule.rule) ?? null;
-                  const note = sec.section === 'look' ? homeRuleProblemNote(row.rule, r.o) : null;
-                  return (
-                    <div
-                      key={row.entity}
-                      className={cx(styles.lr, x.hrow, i === 0 && styles.first)}
-                      data-home-switchover-row={row.entity}
-                    >
-                      <div className={styles.tx}>
-                        <b>{row.name}</b>
-                        <small>
-                          <span className={x.mono}>{row.entity}</span> · {row.state}
-                        </small>
-                        <p className={x.hv}>
-                          {s.homesVersion}{' '}
-                          <Link to={homeRulePath(r.base, row.rule.rule) as never}>{row.rule.name}</Link>.{' '}
-                          {row.rule.says}
-                        </p>
-                      </div>
-                      {row.action ? (
-                        <div className={x.act}>
-                          <button
-                            type="button"
-                            className={cx(styles.btn, styles.small, !row.action.on && styles.ghost)}
-                            disabled={pending !== null}
-                            aria-busy={pending !== null || undefined}
-                            onClick={() => void r.switching.set(row.rule.rule, row.action?.on ?? false)}
-                            data-home-switchover-act={row.action.on ? 'on' : 'off'}
-                          >
-                            {pending ? <i className={c.spin} aria-hidden="true" /> : null}
-                            {row.action.label}
-                          </button>
+                {sec.groups.map((g) => (
+                  <div key={g.key} data-home-switchover-room={g.key}>
+                    <div className={x.sovRoom}>{g.title}</div>
+                    {g.rows.map((row) => {
+                      const pending = r.switching.pending.get(row.rule.rule) ?? null;
+                      const note = sec.section === 'look' ? homeRuleProblemNote(row.rule, r.o) : null;
+                      return (
+                        <div
+                          key={row.entity}
+                          className={cx(styles.lr, x.hrow)}
+                          data-home-switchover-row={row.entity}
+                        >
+                          <div className={styles.tx}>
+                            <b>{row.name}</b>
+                            <small>
+                              <span className={x.mono}>{row.entity}</span> · {row.state}
+                            </small>
+                            <p className={x.hv}>
+                              {s.homesVersion}{' '}
+                              <Link to={homeRulePath(r.base, row.rule.rule) as never}>{row.rule.name}</Link>.{' '}
+                              {row.rule.says}
+                            </p>
+                          </div>
+                          {row.action ? (
+                            <div className={x.act}>
+                              <button
+                                type="button"
+                                className={cx(styles.btn, styles.small, !row.action.on && styles.ghost)}
+                                disabled={pending !== null}
+                                aria-busy={pending !== null || undefined}
+                                onClick={() => void r.switching.set(row.rule.rule, row.action?.on ?? false)}
+                                data-home-switchover-act={row.action.on ? 'on' : 'off'}
+                              >
+                                {pending ? <i className={c.spin} aria-hidden="true" /> : null}
+                                {row.action.label}
+                              </button>
+                            </div>
+                          ) : null}
+                          {note ? (
+                            <p className={x.note}>
+                              <Icon icon={TriangleAlert} size={15} />
+                              <span>{note}</span>
+                            </p>
+                          ) : null}
                         </div>
-                      ) : null}
-                      {note ? (
-                        <p className={x.note}>
-                          <Icon icon={TriangleAlert} size={15} />
-                          <span>{note}</span>
-                        </p>
-                      ) : null}
-                    </div>
-                  );
-                })}
+                      );
+                    })}
+                  </div>
+                ))}
               </section>
             ))}
             <ShadowLine text={s.notBrought} icon={Info} />

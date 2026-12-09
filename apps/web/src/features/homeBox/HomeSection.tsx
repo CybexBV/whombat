@@ -27,7 +27,7 @@ import {
   type PairedBox,
 } from '@whombat/client/home-box';
 import { useHomeBoxLive, useHomeBoxStatus, useHomeOverview } from '@whombat/client/home-box/react';
-import { homePowers } from '@whombat/client/home-box-app';
+import { type HomeOverview, homePowers } from '@whombat/client/home-box-app';
 import { useBootstrap, useMyRole, useSessionProtocol } from '@whombat/client/react';
 import { Ellipsis, Home } from 'lucide-react';
 import { type ReactNode, useMemo } from 'react';
@@ -37,6 +37,7 @@ import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { useHomeApi, useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
+import { HomeMigrateCard, HomeMigrateShadowLine } from '../homeBoxApp/HomeMigrateParts';
 import { BringInPage } from './HomeBringIn';
 import { CompareTab } from './HomeCompare';
 import { CompareSetupPage } from './HomeCompareSetup';
@@ -206,7 +207,13 @@ function Paired({
   const pause = box.mode === 'switching' ? overview.data?.pause : null;
   // A shared Home box at Home API 2.1 runs automations and scenes; a Whombat's own Home never does.
   const spoken = useHomeRulesSpoken();
-  const pauseCard = homePauseCardView(pause, { me, owner: mayPause, rules: spoken }, o);
+  const here = useHomeBoxHere();
+  // A shared Home box from 2.4 says where the move from Home Assistant stands: its card leads Rooms, and while Home
+  // listens it stands for the pause there (Shadow is control paused).
+  const move = here ? (overview.data as HomeOverview | undefined) : undefined;
+  const rooms = view.kind === 'tab' && view.tab === 'rooms';
+  const listening = rooms && move?.migration?.state === 'shadow' && overview.data?.pause?.reason === 'shadow';
+  const pauseCard = listening ? null : homePauseCardView(pause, { me, owner: mayPause, rules: spoken }, o);
   const unreachable =
     box.link.state === 'connected' ? null : (
       <section className={styles.card} data-home-unreachable="">
@@ -243,6 +250,7 @@ function Paired({
         <HomeHead box={box} tab={tab} owner={owner} o={o} w={w} overview={overview.data} rules={spoken} />
         <div className={styles.body}>
           {banner}
+          {tab === 'rooms' && here ? <HomeMigrateCard here={here} overview={move} /> : null}
           {tab === 'rooms' ? (
             overview.isError ? (
               <Problem
@@ -251,7 +259,10 @@ function Paired({
                 onRetry={() => void overview.refetch()}
               />
             ) : overview.data ? (
-              <RoomsTab overview={overview.data} o={o} />
+              <>
+                <RoomsTab overview={overview.data} o={o} />
+                <HomeMigrateShadowLine overview={move} />
+              </>
             ) : null
           ) : tab === 'devices' ? (
             <DevicesTab

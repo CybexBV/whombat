@@ -1,5 +1,5 @@
 /**
- * First-run network discovery, offline vendor marks, and direct home management on the web (Home API 2.5, HOM-135–138).
+ * First-run network discovery, offline vendor marks, and direct home management on the web (Home API 2.5, HOM-139–142).
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';

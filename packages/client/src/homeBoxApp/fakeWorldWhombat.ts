@@ -22,6 +22,7 @@ import {
   type TunnelClosedWhy,
 } from '@whombat/home-api/v2';
 import { type ByteStream, memoryByteStreamPair } from '@whombat/secure-channel';
+import { fakeHaCandidates, fakeHaHandOver } from '../homeBox/fakeMigration';
 import { decodeBase64, encodeBase64 } from '../homeBox/v2/tunnel-pipe';
 import { fakeWorldHomeBoxes, fakeWorldHomeFind, fakeWorldHomeWayOf } from './fakeWorld';
 import type { FakeWorldHomeBox } from './fakeWorldBox';
@@ -205,6 +206,18 @@ export function createFakeWorldWhombats(options: FakeWorldWhombatsOptions): Fake
         return { backups: [], place: false };
       case 'backups.delete':
         return { code: 'not_found', what: 'backup' } satisfies HomeError;
+      // The move from Home Assistant: every Whombat that links the Home box reaches the same made-up Home Assistant.
+      case 'ha.candidates': {
+        const linked = box && home && fakeWorldHomeWayOf(home, asker.key)?.way.kind === 'whombat';
+        return linked ? fakeHaCandidates(box.migration.found(), at) : { candidates: [] };
+      }
+      case 'ha.handOver': {
+        const found = home ? fakeWorldHomeWayOf(home, asker.key) : null;
+        if (!box || !home || input.box !== home.key || found?.way.kind !== 'whombat')
+          return { code: 'not_linked' } satisfies HomeError;
+        if (found.person.role === 'member') return { code: 'not_allowed', need: 'admin' } satisfies HomeError;
+        return fakeHaHandOver(String(input.connection), home.name);
+      }
       default:
         return { code: 'unknown_call', call } satisfies HomeError;
     }

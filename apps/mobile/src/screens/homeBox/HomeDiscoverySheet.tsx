@@ -1,5 +1,5 @@
 /**
- * First-run and on-demand network discovery sheet on mobile (Home API 2.5, HOM-135): passively scans the home LAN
+ * First-run and on-demand network discovery sheet on mobile (Home API 2.5, HOM-139): passively scans the home LAN
  * (plus bounded KNX search), shows Home Assistant when spotted, groups supported devices by vendor logo with batch
  * "Add all", gives the sleeping Shelly push URL, and offers a single-IP "Add by IP address" test.
  */

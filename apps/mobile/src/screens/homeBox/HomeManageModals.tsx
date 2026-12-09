@@ -1,5 +1,5 @@
 /**
- * Direct home management controls on mobile (Home API 2.5, HOM-137): home place (name, time zone, solar location)
+ * Direct home management controls on mobile (Home API 2.5, HOM-141): home place (name, time zone, solar location)
  * card in Settings, empty-home onboarding & floor/room creation on Rooms, and device edit/delete on a Device screen.
  */
 import { type DeviceKind, formatHomeKind, homeBoxErrorText } from '@whombat/client/home-box';

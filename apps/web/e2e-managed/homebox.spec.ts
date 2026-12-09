@@ -80,6 +80,10 @@ test('a fresh Home box: claimed through one Whombat, the other linked by invite,
     await joinByLetters(page, hq, 'Mara Okafor');
     const done = page.locator('[data-add-box="done"]');
     await expect(done).toContainText('You’re the owner of Linden Lane.', { timeout: 20_000 });
+    // An owner is offered the Home box's own Link first; Not now leaves it off and shows Open.
+    const notNow = done.getByRole('button', { name: 'Not now' });
+    await expect(done.locator('[data-add-box-open]').or(notNow)).toBeVisible({ timeout: 20_000 });
+    if (await notNow.isVisible()) await notNow.click();
     await done.locator('[data-add-box-open]').click();
     await expect(page).toHaveURL(/\/homebox\/12D3KooW/, { timeout: 20_000 });
     await expect(page.locator('[data-homebox-me]')).toHaveAttribute('data-role', 'owner', {

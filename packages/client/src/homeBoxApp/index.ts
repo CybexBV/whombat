@@ -14,6 +14,7 @@ export {
   type DiscoveryNeed,
   type HomeError,
   type HomeInvite,
+  type HomeOverview,
   type HomePlace,
   type HomeRole,
   homeInviteLink,
@@ -23,6 +24,8 @@ export {
   type LinkedBox,
   type LinkJob,
   type ManualProbeProblem,
+  type Migration,
+  type MigrationStep,
   type OwnWayIn,
   type PairLetters,
   type PeerIdString,
@@ -39,6 +42,7 @@ export * from './discovery';
 export * from './join';
 export * from './live';
 export * from './menu';
+export * from './migrate';
 export * from './own';
 export * from './ownLink';
 export * from './people';

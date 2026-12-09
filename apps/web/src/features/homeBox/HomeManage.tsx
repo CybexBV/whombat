@@ -1,5 +1,5 @@
 /**
- * Direct home management controls on the web (Home API 2.5, HOM-137): home name/time zone/location row in Settings,
+ * Direct home management controls on the web (Home API 2.5, HOM-141): home name/time zone/location row in Settings,
  * floor & room creation on Rooms (including the warm fresh-box onboarding card), and device edit/remove on a Device
  * page so fresh homes work cleanly without Home Assistant.
  */
