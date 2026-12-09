@@ -467,7 +467,7 @@ decision gets a row in the section it belongs to.
 | T3-75, T3-76 | Open threads refresh T3 Code jobs every 2.5 s with helpers, edited files, queue and live controls (stop, queue, model switch, attachments, activity). (`t3code.md`) |
 | T3-44…T3-48 | A job's view keeps moving until its merge. (`t3code.md`) |
 | DLR-01…DLR-07 | Delegations recover from GitHub outages without repeating reviews that passed. (`delegation-recovery.md`) |
-| CNL-01…CNL-95, CNL-S01…CNL-S11 | The council: several AI models of different companies on one question, led to one answer in T3 Code. (`council.md`) |
+| CNL-01…CNL-96, CNL-S01…CNL-S11 | The council: several AI models of different companies on one question, led to one answer in T3 Code, with no automatic background council sync. (`council.md`) |
 | DLG-01…DLG-S11 | Tasks go to T3 Code from one checklist card, led by one thread on one branch and pull request. (`delegate.md`) |
 | CODE-01…CODE-45 | One Chat: software work stays in Chat, and there is no separate Code place. (`one-chat.md`) |
 | FT-01…FT-24 | Work is tested with `fast-test`; Repositories and the build servers are gone. (`fast-testing.md`) |
