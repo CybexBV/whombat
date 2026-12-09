@@ -76,7 +76,8 @@ internal class LanBrowse(
 
   private fun begin() {
     val nsd = nsd ?: return fail("unavailable", "This phone has no network service discovery.")
-    if (wifi == null || !onLocalNetwork()) return fail("unavailable", "The phone isn't on a Wi-Fi network.")
+    val wifi = wifi ?: return fail("unavailable", "The phone isn't on a Wi-Fi network.")
+    if (!onLocalNetwork()) return fail("unavailable", "The phone isn't on a Wi-Fi network.")
     // Many phones drop multicast while the screen's app doesn't hold this lock, and mDNS answers are multicast.
     lock = runCatching {
       wifi.createMulticastLock(LOCK_TAG).apply {
