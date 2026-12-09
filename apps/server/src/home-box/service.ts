@@ -813,6 +813,8 @@ export class HomeBoxService {
         case 'notify': {
           const parsed = BOX_ASKS.notify.input.safeParse(raw);
           if (!parsed.success) return { ok: false, error: { code: 'invalid_input' } };
+          // Home API 2.4's take-over notice is told with the move's backend; until then nobody is told.
+          if (parsed.data.what !== 'join_waiting') return { ok: true, output: { told: false } };
           const told = await this.handleJoinWaitingNotify({
             box,
             principal: principalId,

@@ -66,6 +66,7 @@ export * from './join.js';
 export * from './link.js';
 export * from './link-file.js';
 export * from './live.js';
+export * from './migration.js';
 export * from './people.js';
 export * from './rules.js';
 export * from './tunnel.js';

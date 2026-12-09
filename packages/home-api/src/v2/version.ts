@@ -23,6 +23,9 @@ export {
  * box runs by itself (`rules.ts`), with the Home box as a doer of its own (`system`). 2.2 lets the owner choose the
  * release channel the Home box takes its updates from, Production or Beta (`updates.channel.set`). 2.3 is the Home box
  * without a Whombat: the letters on its app port on the home network (`ws://<address>:4792/letters`, so the person's
- * phone claims it directly) and the code that adds its own Link to the owner's Whombat account (`OwnLink.pending`).
+ * phone claims it directly) and the code that adds its own Link to the owner's Whombat account (`OwnLink.pending`). 2.4
+ * is the move from Home Assistant (`migration.ts`): a Whombat's own `ha.candidates` and `ha.handOver` for its owner, and
+ * on the Home box `migration`, `migration.set`, `import.review`, `import.review.check`, `devices.place`, the daily match
+ * score and why control is paused.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 3 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 4 };

@@ -372,6 +372,15 @@ decision gets a row in the section it belongs to.
 | HOM-120 | An invite opens on the web without a Whombat, and is how a new browser comes onto a Home box until Home passkeys exist. (`home.md`) |
 | HOM-121 | The web's Home box settings show the own Link's code and open the account's Link page for it. (`home.md`) |
 | HOM-122 | The move from Home Assistant follows `docs/design-handoff/home-migrate/`: pick, Bring in, rooms, then Shadow or Take over in steps, each handed back. (`home.md`) |
+| HOM-123 | The move from Home Assistant is Home API 2.4 and session minor 125, additive; an asker at 2.3 hears none of it. (`home.md`) |
+| HOM-124 | Whombat mints the Home box its own Home Assistant token (`ha.handOver`), hands it once to the person's app and keeps nothing. (`home.md`) |
+| HOM-125 | Owners and admins run the move, Shadow and Hand back included; taking control over needs the owner. (`home.md`) |
+| HOM-126 | Each Whombat lists its Home Assistants tested live (`ha.candidates`); the apps show each once, one per Home box. (`home.md`) |
+| HOM-127 | Shadow is control paused with reason `shadow`; the Home box shows a daily match score and that it sent nothing. (`home.md`) |
+| HOM-128 | Take over goes control, rooms, energy manager in order; any step hands back, and everything returns to Shadow. (`home.md`) |
+| HOM-129 | Bring in's guesses are checked with `import.review` and `import.review.check`; `devices.place` moves a device. (`home.md`) |
+| HOM-130 | Everyone hears the move's card on Home in the overview; only owners and admins hear where the wizard was and the open guesses. (`home.md`) |
+| HOM-131 | “Home is ready to take over” goes once to owners and admins through their Whombat's `notify`, only on links at 2.4. (`home.md`) |
 
 ## Conversations and behaviour
 

@@ -5,12 +5,14 @@
  *
  * The codes 1.x and 2 share keep 1.x's shape, so a 2.0 answer refusing a 1.x app (`unsupported_version`) reads in
  * 1.x too. The words 2.1 adds come only from 2.1's calls, so an asker at 2.0 never hears them; Whombat's session
- * request carries them for a screen's `scenes.apply`, and its error shape (`@whombat/protocol`) has them too.
+ * request carries them for a screen's `scenes.apply`, and its error shape (`@whombat/protocol`) has them too. So it is
+ * with 2.4's words, which come only from the move's calls (`migration.ts`).
  */
 import { z } from 'zod';
 import { DeviceId, Name, Timestamp, ValueId } from '../common.js';
 import { RequestId, ValueRange } from '../control.js';
 import { HomeApiVersion, WhoMustUpdate } from '../version.js';
+import { MigrationProblem } from './migration.js';
 import { HomeRole, LinkJob } from './people.js';
 
 export const HOME_ERROR_CODES = [
@@ -43,6 +45,8 @@ export const HOME_ERROR_CODES = [
   'out_of_range',
   'not_controllable',
   'not_confirmed',
+  /* From 2.4. */
+  'migration',
 ] as const;
 
 export const HomeError = z.discriminatedUnion('code', [
@@ -78,6 +82,9 @@ export const HomeError = z.discriminatedUnion('code', [
       'rule',
       'scene',
       'draft',
+      /* From 2.4: a guess to check, a group of rooms to take over. */
+      'review_item',
+      'room_group',
     ]),
   }),
   /** The input doesn't fit the call; the paths of what doesn't fit, for logs. */
@@ -157,6 +164,13 @@ export const HomeError = z.discriminatedUnion('code', [
   }),
   /** It was sent at `sentAt` and the device didn't report it back in time; a live message may still confirm it. */
   z.object({ code: z.literal('not_confirmed'), request: RequestId, value: ValueId, sentAt: Timestamp }),
+  /**
+   * From 2.4, a step of the move from Home Assistant out of its order; nothing changed. Shadow or Take over before
+   * Bring in brought the home in (`not_brought_in`), a room before control is Home's (`control_first`), the energy
+   * manager before every room is (`rooms_first`), Shadow while anything is taken over (`hand_back_first`), or Keep
+   * listening outside Shadow (`not_in_shadow`).
+   */
+  z.object({ code: z.literal('migration'), problem: MigrationProblem }),
 ]);
 export type HomeError = z.infer<typeof HomeError>;
 export type HomeErrorCode = HomeError['code'];
