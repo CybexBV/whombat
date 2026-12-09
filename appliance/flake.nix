@@ -1360,6 +1360,7 @@
               && c.whombat.power.cpuPreference == "balance_power"
               && c.whombat.power.gpuPowerLevel == "low"
               && lib.hasInfix ''TEST=="charge_control_end_threshold", ATTR{charge_control_end_threshold}="80"'' c.services.udev.extraRules
+              && lib.hasInfix ''TEST=="device/power_dpm_force_performance_level", ATTR{device/power_dpm_force_performance_level}="low"'' c.services.udev.extraRules
               && c.systemd.services.whombat-charge-limit.serviceConfig.Type == "oneshot"
               && c.systemd.services.whombat-power-profile.serviceConfig.Type == "oneshot";
             assert

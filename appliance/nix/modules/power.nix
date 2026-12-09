@@ -235,7 +235,7 @@ in
         '';
       })
       (lib.mkIf (cfg.profile != null || cfg.cpuPreference != null || cfg.gpuPowerLevel != null) {
-        # After udev trigger so platform drivers (asus-wmi, thinkpad_acpi, amd-pstate, amdgpu) have exposed their sysfs knobs.
+        # After udev trigger so platform drivers (asus-wmi, thinkpad_acpi, amd-pstate) have exposed their sysfs knobs.
         systemd.services.whombat-power-profile = {
           description = "Set quiet thermal and CPU power defaults where the hardware offers them";
           wantedBy = [ "multi-user.target" ];
@@ -246,6 +246,12 @@ in
             ExecStart = powerProfile;
           };
         };
+      })
+      (lib.mkIf (cfg.gpuPowerLevel != null) {
+        # amdgpu loads firmware asynchronously after systemd-udev-trigger returns, so apply DPM when DRM registers the card.
+        services.udev.extraRules = ''
+          ACTION=="add", SUBSYSTEM=="drm", KERNEL=="card[0-9]*", DRIVERS=="amdgpu", TEST=="device/power_dpm_force_performance_level", ATTR{device/power_dpm_force_performance_level}="${cfg.gpuPowerLevel}"
+        '';
       })
     ]
   );
