@@ -1,6 +1,7 @@
 /**
  * Whombat's own Home API 2 calls over an `ApplianceSession` (docs/decisions/home.md):
- * `boxes`, `boxes.add`, `join.find`, `unlink`, `tunnel.open`, `tunnel.send`, `tunnel.close`, `backups`, `backups.delete`.
+ * `boxes`, `boxes.add`, `join.find`, `unlink`, `tunnel.open`, `tunnel.send`, `tunnel.close`, `backups`, `backups.delete`,
+ * and from session minor 125 the move from Home Assistant's `ha.candidates` and `ha.handOver`.
  *
  * Pure: browser, React Native, and Node safe.
  */
@@ -13,7 +14,12 @@ import {
   homeAnswerOutput,
   type LinkedBox,
 } from '@whombat/home-api/v2';
-import { HOME_V2_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
+import {
+  HOME_HA_HANDOVER_MINOR,
+  HOME_V2_MINOR,
+  type ProtocolVersion,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
 import { sessionOps } from '../../session/managed-ops';
 import type { ApplianceSession, CallOptions } from '../../session/types';
 import type { WhombatPoolSnapshot } from '../../unified/types';
@@ -29,7 +35,9 @@ export type WhombatHomeCallName =
   | 'tunnel.send'
   | 'tunnel.close'
   | 'backups'
-  | 'backups.delete';
+  | 'backups.delete'
+  | 'ha.candidates'
+  | 'ha.handOver';
 
 /** A refusal of a Home API 2 call (`not_linked`, `not_allowed`, `tunnel`, …). */
 export class HomeBoxV2Error extends Error {
@@ -47,6 +55,14 @@ export class HomeBoxV2Error extends Error {
 /** Whether a Whombat at `protocol` speaks Home API 2 (session minor 120). */
 export function whombatSpeaksHomeV2(protocol: ProtocolVersion | null | undefined): boolean {
   return protocolAtLeast(protocol, HOME_V2_MINOR);
+}
+
+/**
+ * Whether a Whombat at `protocol` answers the move from Home Assistant's own calls (`ha.candidates`, `ha.handOver`,
+ * session minor 125): the app asks an older one neither.
+ */
+export function whombatSpeaksHaHandOver(protocol: ProtocolVersion | null | undefined): boolean {
+  return protocolAtLeast(protocol, HOME_HA_HANDOVER_MINOR);
 }
 
 /** Language for Home calls: Dutch for Dutch locales, English otherwise. */

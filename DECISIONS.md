@@ -384,11 +384,15 @@ decision gets a row in the section it belongs to.
 | HOM-132 | A Home box keeps the home's time in one zone, `whombatHome.timeZone` (default Europe/Amsterdam): screen, rules, backups. (`home.md`) |
 | HOM-133 | A Whombat or Home box always works on its own; Whombat Link is the one service it may need. A Whombat is a Home box's last way in. (`home.md`) |
 | HOM-134 | A device the Home box doesn't know sees one notice naming the device and what to do, not Home's tabs, with no Try again. (`home.md`) |
-| HOM-135 | Your one passkey (the Whombats' own) opens your Home boxes too; each Home box keeps its key and list and checks every touch itself. (`home.md`) |
-| HOM-136 | A passkey is one of the 16 ways in; the devices it let in are listed under it, don't count, at most 32 a person. (`home.md`) |
-| HOM-137 | A passkey signs a device in with one touch at the account or at home without the internet; neither needs control. (`home.md`) |
-| HOM-138 | Control's list says which boxes are Home boxes; until it does, devices decide themselves; a Home box sends its list only with Link on. (`home.md`) |
-| HOM-139 | Home API 2.5 only adds: older apps keep working and get at most 16 ways. (`home.md`) |
+| HOM-135 | The move is the Home box's page `/homebox/<key>/migrate` and keeps its step; Change picks another Home Assistant only while nothing is taken over. (`home.md`) |
+| HOM-136 | The move starts by itself once, on the first open after an owner or admin pairs, when a Whombat reaches a working Home Assistant. (`home.md`) |
+| HOM-137 | Each finished Take over step shows Hand back; control's is Hand back everything. An open room shows its pairs. (`home.md`) |
+| HOM-138 | The switch-over page groups each section by room: Whole home, Several rooms, then each room in Rooms' order. (`home.md`) |
+| HOM-139 | Your one passkey (the Whombats' own) opens your Home boxes too; each Home box keeps its key and list and checks every touch itself. (`home.md`) |
+| HOM-140 | A passkey is one of the 16 ways in; the devices it let in are listed under it, don't count, at most 32 a person. (`home.md`) |
+| HOM-141 | A passkey signs a device in with one touch at the account or at home without the internet; neither needs control. (`home.md`) |
+| HOM-142 | Control's list says which boxes are Home boxes; until it does, devices decide themselves; a Home box sends its list only with Link on. (`home.md`) |
+| HOM-143 | Home API 2.5 only adds: older apps keep working and get at most 16 ways. (`home.md`) |
 
 ## Conversations and behaviour
 

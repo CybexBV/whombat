@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 9 December 2026
 
+- Whombat Home: move your home over from Home Assistant in one guided flow. Bring it in, let Home listen for a week
+  with a score every day, then take over one step at a time and hand any step back.
 - Your Whombat's screen now remembers the last page you switched to across restarts and updates, and runs even cooler
   and quieter on AMD graphics.
 - A phone or browser a Whombat Home doesn’t know yet now says so plainly, names itself correctly, and tells you how to

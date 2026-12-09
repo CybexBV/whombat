@@ -284,7 +284,7 @@ Whombat on a page that holds one, `webHub.ts`). A Home box's pages are at `/home
 (`features/homeBoxApp/routes.tsx`, `HomeBoxShell.tsx`: the name menu, Home, People, Settings, and at the foot the
 person as that Home box knows them, their name and role there, which opens People). The frame holds the Home box's
 query cache, so the foot and People's red count of joins waiting (the owner's only) read the same answers as the page.
-Your passkey opens Home boxes like Whombats (HOM-135…139, `homeBoxApp/passkey.ts`,
+Your passkey opens Home boxes like Whombats (HOM-139…143, `homeBoxApp/passkey.ts`,
 `passkeyReact.ts`): one touch links or signs in Whombats and Home boxes together. The touch names the app's Whombat key
 whenever a Whombat is in the set, and each Home session gets that key's proof (`homePasskeyEndpointMessage`); a set of
 Home boxes alone uses the Home key. A sign-in tells Home boxes from Whombats by control's `homeBoxes`, then the device's
@@ -314,6 +314,19 @@ screens (`held.ts`, `scope.tsx`), whose routes are `HomeBox`, `HomeBoxPeople`, `
 (`homebox/:box`, `home/join`); today's Home screens read it through `managed/useHomeBox.ts`, and Settings → Whombat Home
 on a Whombat at minor 120 is `WhombatHomePage.tsx`. The demo's made-up Home box opens from the name button
 (`fixtures/homeBoxApp.ts`).
+
+The move from Home Assistant (Home API 2.4, [home.md](../decisions/home.md) HOM-122…HOM-138) is on the web a page of
+the Home box's own, `/homebox/<key>/migrate` (`features/homeBoxApp/HomeMigratePage.tsx`): the wizard's four steps
+(which Home Assistant, Bring in, rooms and guesses, Shadow or Take over), Shadow, and Take over's three steps, each
+with Hand back, and Hand back everything. Its words and views are `@whombat/client` `homeBoxApp/migrate.ts` (the words
+in `i18n/messages/homeMigrate.ts`), its reads and steps `homeBoxApp/migrateReact.ts`: `migration`, `homeAssistant` and
+`import.review` and their changes on the Home box, and `ha.candidates` and `ha.handOver` on each of the owner's
+Whombats that link it (the hub's `haApi`, from session minor 125), whose new token goes straight to the Home box with
+`homeAssistant.set`. Bring in, Compare's matching, the shadow week and the automations' pairs are Home's own reads.
+Outside the page (`HomeMigrateParts.tsx`) are the card on Rooms (the overview's `migration`), Settings' Home Assistant
+and Migrate rows, Add a box's line, and the first open after pairing, which goes on to the move once (HOM-136); the
+live `changed` naming `migration` reads them again (`homeBoxApp/live.ts`). The made-up Home box's move is
+`homeBox/fakeMigration.ts`; fixture mode picks where it stands with `whombat:fixture-home-migration`.
 
 This Whombat → Backups is one page on the web and the phone, its words and views `@whombat/client/managed`'s
 (`backup-options.ts`): the top card follows where the backups stand (backing up now, the last backup didn't work with

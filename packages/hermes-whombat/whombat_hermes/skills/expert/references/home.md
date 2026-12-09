@@ -58,11 +58,25 @@ from their own phone, browser or Whombat.
   no Whombat it gets neither, and its Settings say “Turn on its own Link to get updates.”
 - The owner can pause all control at once: the Control switch, first in the Home box's Settings. While it is off,
   every Home page starts with “Control is paused”, says who paused it, and every control is greyed.
+- Migrate from Home Assistant (from Home 2.4, owners and admins only): one guided page in four steps. Pick the one
+  Home Assistant the Home box moves from (each Whombat of the person's linked to the Home box offers the ones it
+  reaches, each tested live; one that doesn't work can't be picked), Bring in (rooms, devices, automations and scenes,
+  read at once), Rooms and devices (check each guess, move a device to its room), then Shadow or Take over. Shadow only
+  listens: Home reads every device and sends nothing, control rests, and each day gets a score against what Home
+  Assistant did. After seven good days in a row Home offers Take over; it never takes over by itself. Take over goes in
+  stages: control (the owner's), then automations and scenes room by room (each room shows what goes over), then the
+  energy manager. Each finished step has Hand back, and Hand back everything returns Home Assistant to how it ran and
+  Home to listening. Nothing is ever deleted in Home Assistant. Later keeps the person's place. It starts by itself on
+  the first open after an owner or admin pairs a Home box when a Home Assistant that works is offered; otherwise a card
+  at the top of Home's Rooms offers it. Members only see the card's line.
 
 ## Where it is
 
 - The Home box's own pages: the name menu → its row; People for invites, joins, roles and removing; Settings for its
   name, key and set-up.
+- The move: Home's Rooms card, or the Home box's Settings (owners and admins): the Home Assistant row (Change picks
+  another, only while nothing is taken over: hand everything back first) and the Migrate from Home Assistant row (where the move stands, Open goes back in). Home → Automations →
+  switch-over shows what Home Assistant still runs, room by room.
 - People: Waiting to join first (check the code, then “Yes, as member”, “Yes, as admin” or “No”), then You (your name,
   Rename, your ways in), Everyone (the owner changes a role from the menu beside a person and opens What it may do
   under a Whombat to switch its jobs), then Invites (Make an invite: for whom, a phone or browser or a Whombat, lasting
@@ -94,3 +108,7 @@ from their own phone, browser or Whombat.
 - “A light won't switch from Home” → control is paused (the card in Home says by whom; the owner turns Control back on
   in the Home box's Settings), the Home box can't be reached, or the row says “Doesn't answer” or “Not confirmed”: the
   device didn't report back.
+- “Controls are greyed and it says Paused for Shadow” → Home is listening to Home Assistant. Take over (or the Control
+  switch, its first step) gives control to Home; until then Home Assistant runs the home.
+- “It doesn't offer my Home Assistant” → none of the person's Whombats linked to the Home box has a Home Assistant
+  connection that works now; fix the connection on that Whombat, then Change in the Home box's Settings.
