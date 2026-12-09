@@ -60,8 +60,13 @@ func (r Repo) overTLS() bool {
 
 func (r Repo) hasS3() bool { return r.S3AccessKeyID != "" || r.S3SecretAccessKey != "" }
 
-// fromArgs are the source's flags of a copy or a chunker-parameter init.
+// fromArgs are the source's flags of a copy or a chunker-parameter init. A source whose address carries its secret
+// (Whombat Link's token) is named in restic's environment instead (RESTIC_FROM_REPOSITORY, sourceEnv): never on a
+// command line, which every user of the box can read.
 func (r Repo) fromArgs() []string {
+	if r.From.URLSecret != "" {
+		return []string{"--from-password-file", r.From.PasswordFile}
+	}
 	return []string{"--from-repo", r.From.Repository, "--from-password-file", r.From.PasswordFile}
 }
 
@@ -104,6 +109,9 @@ func (r Repo) sourceEnv() []string {
 		return nil
 	}
 	var e []string
+	if s.URLSecret != "" {
+		e = append(e, "RESTIC_FROM_REPOSITORY="+s.Repository)
+	}
 	if r.RESTUser == "" && s.RESTUser != "" {
 		e = append(e, "RESTIC_REST_USERNAME="+s.RESTUser, "RESTIC_REST_PASSWORD="+s.RESTPassword)
 	}

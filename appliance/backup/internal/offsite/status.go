@@ -25,7 +25,7 @@ type Document struct {
 	Kind       string `json:"kind"`
 	Configured bool   `json:"configured"`
 	State      string `json:"state"`
-	// Provider ("b2", "r2", "hetzner", "aws", "s3"), the place for people (host/bucket/folder), its repository
+	// Provider ("b2", "r2", "hetzner", "aws", "s3", or "link": Whombat Link), the place for people (host/bucket/folder), its repository
 	// address (no credential in it) and region: what the app shows and fills in when the person changes the place.
 	Provider     string     `json:"provider,omitempty"`
 	Display      string     `json:"display,omitempty"`
@@ -58,6 +58,9 @@ func Doc(c *state.Config) *Document {
 	d.Configured, d.Provider, d.Display, d.ConfiguredAt = true, p.Provider, p.Display(), &at
 	if state.KindOf(p.Repository) == state.KindS3 {
 		d.Repository, d.S3Region = p.Repository, p.S3Region
+	}
+	if p.IsLink() {
+		d.Repository = p.Repository // the space's address, never a token
 	}
 	d.Running = Running(c)
 	d.LastCopy, d.LastFailure, d.FailedAttempts, d.BackupsInCopy = st.LastCopy, st.LastFailure, st.FailedAttempts, len(st.Copied)

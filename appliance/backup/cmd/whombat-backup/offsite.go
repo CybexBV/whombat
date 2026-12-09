@@ -15,6 +15,7 @@ import (
 //
 //	offsite status [-json]
 //	offsite set -provider b2|r2|hetzner|aws|s3 -repository s3:https://host/bucket/folder -s3-key-id ID -s3-secret-file F [-s3-region R]
+//	offsite set -provider link          Whombat Link's Link Backup (the manager gives access; Link Backup on first)
 //	offsite remove
 //	offsite copy [-if-due]     the 15-minute timer and the path unit run it with -if-due
 func cmdOffsite(ctx context.Context, cfg *state.Config, args []string) {
@@ -23,7 +24,7 @@ func cmdOffsite(ctx context.Context, cfg *state.Config, args []string) {
 	}
 	fs := flag.NewFlagSet("offsite", flag.ExitOnError)
 	asJSON := fs.Bool("json", false, "JSON")
-	provider := fs.String("provider", "s3", "b2, r2, hetzner, aws or s3")
+	provider := fs.String("provider", "s3", "b2, r2, hetzner, aws, s3 or link")
 	repo := fs.String("repository", "", "s3:https://host/bucket/folder (or a local path: tests)")
 	s3ID := fs.String("s3-key-id", "", "S3 access key ID")
 	s3Secret := fs.String("s3-secret-file", "", "file with the S3 secret access key")
@@ -49,8 +50,12 @@ func cmdOffsite(ctx context.Context, cfg *state.Config, args []string) {
 			fmt.Printf("last failure (%d in a row): %s at %s: %s\n", d.FailedAttempts, f.Step, f.At.Format(time.RFC3339), f.Reason)
 		}
 	case "set":
-		p, err := offsite.Set(ctx, cfg, offsite.Request{Provider: *provider, Repository: *repo, S3AccessKeyID: *s3ID,
-			S3SecretAccessKey: readSecret(*s3Secret), S3Region: *s3Region, AllowLocal: true})
+		req := offsite.Request{Provider: *provider, Repository: *repo, S3AccessKeyID: *s3ID, S3Region: *s3Region,
+			AllowLocal: true}
+		if *provider != offsite.ProviderLink {
+			req.S3SecretAccessKey = readSecret(*s3Secret)
+		}
+		p, err := offsite.Set(ctx, cfg, req)
 		if err != nil {
 			die(1, "%v", err)
 		}

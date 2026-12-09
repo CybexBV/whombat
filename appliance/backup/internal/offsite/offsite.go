@@ -34,12 +34,15 @@ var Providers = map[string]bool{"b2": true, "r2": true, "hetzner": true, "aws": 
 
 // Place is <stateDir>/offsite.json: where the copy is. Never a secret in it (the secret is SecretOffsiteS3Key).
 type Place struct {
-	Provider      string    `json:"provider"`
-	Repository    string    `json:"repository"` // s3:https://host/bucket/folder (a local path in tests)
-	S3AccessKeyID string    `json:"s3AccessKeyId,omitempty"`
-	S3Region      string    `json:"s3Region,omitempty"`
-	RepositoryID  string    `json:"repositoryId"`
-	ConfiguredAt  time.Time `json:"configuredAt"`
+	Provider      string `json:"provider"`
+	Repository    string `json:"repository"` // s3:https://host/bucket/folder (a local path in tests)
+	S3AccessKeyID string `json:"s3AccessKeyId,omitempty"`
+	S3Region      string `json:"s3Region,omitempty"`
+	RepositoryID  string `json:"repositoryId"`
+	// SpaceID is the Link Backup space at Whombat Link (provider link, link.go); its Repository is the space's address
+	// without a token (`rest:https://…/r/<id>/`).
+	SpaceID      string    `json:"spaceId,omitempty"`
+	ConfiguredAt time.Time `json:"configuredAt"`
 	// Generation counts the places set on this box: a new one starts the copy afresh (the status of the old one goes).
 	Generation int `json:"generation"`
 }
@@ -65,6 +68,9 @@ func Load(c *state.Config) (*Place, error) {
 
 // Display is the place for people: the storage's host, the bucket and the folder, never a credential.
 func (p *Place) Display() string {
+	if p.IsLink() {
+		return LinkDisplay
+	}
 	if loc, err := ParseS3(p.Repository); err == nil {
 		d := loc.Host + "/" + loc.Bucket
 		if loc.Prefix != "" {
@@ -172,10 +178,16 @@ var Probing = func(ctx context.Context, loc S3Location, keyID, secret, region st
 	return (&Probe{Loc: loc, KeyID: keyID, Secret: secret, Region: region}).Run(ctx)
 }
 
-// Set checks the place and keeps it: an S3 place is probed (write, read back, delete), its repository opened with
+// Set checks the place and keeps it (Whombat Link: setLink): an S3 place is probed (write, read back, delete), its repository opened with
 // this box's password or made with the main repository's chunker parameters, and only then are the secret and the
 // place saved (a failed attempt leaves the place that worked). The first copy is asked for at once.
 func Set(ctx context.Context, c *state.Config, req Request) (*Place, error) {
+	if req.Provider == ProviderLink {
+		if req.Repository != "" || req.S3AccessKeyID != "" || req.S3SecretAccessKey != "" || req.S3Region != "" {
+			return nil, &InputError{"Whombat Link needs no address or key"}
+		}
+		return setLink(ctx, c)
+	}
 	if err := req.validate(); err != nil {
 		return nil, err
 	}
@@ -362,6 +374,7 @@ func KitSection(c *state.Config) *kit.Offsite {
 		return nil
 	}
 	o := &kit.Offsite{Provider: p.Provider, Repository: p.Repository, RepositoryID: p.RepositoryID}
+	// Whombat Link's copy needs no key: a box of the same account gets its own token to read it.
 	if state.KindOf(p.Repository) == state.KindS3 {
 		secret, err := c.ReadSecret(state.SecretOffsiteS3Key)
 		if err != nil || secret == "" {

@@ -95,6 +95,9 @@ type Server struct {
 	AdminUIDs []uint32
 	// SocketCheck is how often Serve checks that its socket file is still there (SR-02); 0: 5 s.
 	SocketCheck time.Duration
+	// BackupUIDs is the backup service (whombat-backup): it may ask for access to Link Backup before each copy, and
+	// nothing else.
+	BackupUIDs []uint32
 	// SupportUIDs is the support service (root, remote help, MG-118): its ticket, and the reads its Look commands make
 	// (the update status, the network state, the box's measurements and its hardware) beside the runtime's.
 	SupportUIDs []uint32
@@ -205,6 +208,12 @@ func (s *Server) Handler() http.Handler {
 	for path, route := range passkeyRoutes {
 		mux.HandleFunc("POST "+path, s.onlyN(rt, route.requestMax, s.share(route)))
 	}
+	// Link Backup (linkbackup.go): access for the backup service and the runtime, the owner's on and off for the runtime.
+	access := append(append([]uint32{}, rt...), s.BackupUIDs...)
+	mux.HandleFunc("POST "+PathLinkBackupAccess, s.onlyN(access, linkBackupRoutes[PathLinkBackupAccess].requestMax,
+		s.share(linkBackupRoutes[PathLinkBackupAccess])))
+	mux.HandleFunc("POST "+PathLinkBackupSet, s.onlyN(rt, linkBackupRoutes[PathLinkBackupSet].requestMax,
+		s.share(linkBackupRoutes[PathLinkBackupSet])))
 	// The own address (ownaddress.go, MG-166): the runtime's only.
 	mux.HandleFunc("POST "+local.ManagerPathLinkState, s.onlyN(rt, linkBodyMax, s.linkState))
 	mux.HandleFunc("POST "+local.ManagerPathLinkOn, s.onlyN(rt, linkBodyMax, s.linkOn))

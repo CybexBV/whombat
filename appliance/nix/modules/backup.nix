@@ -104,6 +104,8 @@ let
         snapSocket = "/run/whombat-backup/snapd.sock";
         driver = cfg.driver;
         apiSocket = "/run/whombat-backup/api.sock";
+        # Whombat Link's Link Backup: the copy asks the manager for access to its space before each run.
+        managerSocket = "/run/whombat-manager/api.sock";
         pgDsn = "host=/run/postgresql dbname=whombat user=whombat_backup";
         pgBin = "${pg}/bin";
         restic = "${pkgs.restic}/bin/restic";
@@ -539,7 +541,11 @@ in
         Type = "oneshot";
         User = "whombat-backup";
         Group = "whombat-backup";
-        SupplementaryGroups = [ "whombat-admin" ];
+        # whombat-api: the manager's socket, to read a box's backups at Whombat Link after it was brought back from there.
+        SupplementaryGroups = [
+          "whombat-admin"
+          "whombat-api"
+        ];
         ExecStart = "${cfg.package}/bin/whombat-backup -config ${configFile} run -reason scheduled -if-due";
         SuccessExitStatus = [ 2 ]; # unprotected (no destination) is a state, not a failure
         AmbientCapabilities = [ "CAP_DAC_READ_SEARCH" ];
@@ -610,6 +616,9 @@ in
         Type = "oneshot";
         User = "whombat-backup";
         Group = "whombat-backup";
+        # The manager's socket (2750 whombat-manager:whombat-api): a copy to Whombat Link asks it for access to its
+        # space; the manager lets this user call that path and no other.
+        SupplementaryGroups = [ "whombat-api" ];
         ExecStart = "${cfg.package}/bin/whombat-backup -config ${configFile} offsite copy -if-due";
         SuccessExitStatus = [ 3 ]; # a copy running already takes the request
         ReadWritePaths = [ "${p}/backup" ];
@@ -805,7 +814,12 @@ in
       serviceConfig = common // leastPrivilege // {
         User = "whombat-backup";
         Group = "whombat-backup";
-        SupplementaryGroups = [ "whombat-admin" ];
+        # whombat-api: the manager's socket, for Whombat Link's Link Backup (setting the copy up, bringing a box back
+        # from it).
+        SupplementaryGroups = [
+          "whombat-admin"
+          "whombat-api"
+        ];
         ExecStart = "${cfg.package}/bin/whombat-backup -config ${configFile} serve";
         # Pre-migration checkpoints run in the API (inside the manager's drain) and read the staged
         # snapshots of other owners; everything else is hidden (leastPrivilege).

@@ -1,0 +1,379 @@
+package offsite
+
+// Whombat Link as the second place (Link Backup, Whombat link-per-account.md; offsite-copy.md): the copy goes to the
+// account's space at Whombat Link, a restic repository served over restic's REST protocol by control, with no keys to
+// type. Each run asks the manager for access (a token for 24 hours that writes only this box's space), so nothing
+// secret is kept on the box. The space is paid for by the account and has a quota, so the copy is lighter than a
+// bucket's: only the newest backup, at most once a day, and a keep of its own (7 daily, 4 weekly, 6 monthly). When the
+// space is full the copy clears harder (3, 2, 2) and tries once more; it never removes the newest backup there.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"sort"
+	"time"
+
+	"github.com/CybexBV/whombat/appliance/backup/internal/linkaccess"
+	"github.com/CybexBV/whombat/appliance/backup/internal/listing"
+	"github.com/CybexBV/whombat/appliance/backup/internal/state"
+	"github.com/CybexBV/whombat/appliance/backup/pkg/manifest"
+	"github.com/CybexBV/whombat/appliance/backup/pkg/restic"
+)
+
+// ProviderLink is Whombat Link's Link Backup as the second place.
+const ProviderLink = "link"
+
+// LinkDisplay is the place for people.
+const LinkDisplay = "Whombat Link"
+
+// LinkEvery is how often the newest backup is copied to Whombat Link at most (once a day, a little early so a nightly
+// backup that runs a few minutes earlier than yesterday's still goes).
+const LinkEvery = 23 * time.Hour
+
+// LinkKeep is how many backups stay at Whombat Link: one a day for 7 days, one a week for 4 weeks, one a month for 6
+// months. LinkKeepFull is the keep when the space is full.
+var (
+	LinkKeep     = state.PolicyKeep{DailyDays: 7, WeeklyWeeks: 4, MonthlyMonths: 6}
+	LinkKeepFull = state.PolicyKeep{DailyDays: 3, WeeklyWeeks: 2, MonthlyMonths: 2}
+)
+
+// LinkAccess asks the manager for access to this box's space (tests replace it).
+var LinkAccess = func(ctx context.Context, c *state.Config) (*linkaccess.Access, error) {
+	return linkaccess.Client{Socket: c.ManagerSocket}.Get(ctx)
+}
+
+// IsLink: the place is Whombat Link.
+func (p *Place) IsLink() bool { return p != nil && p.Provider == ProviderLink }
+
+// linkTarget is the copy's repository at Whombat Link with this run's token (in restic's environment only).
+func linkTarget(c *state.Config, a *linkaccess.Access) (restic.Repo, error) {
+	repo, err := linkaccess.RepoURL(a, a.Repo.URL)
+	if err != nil {
+		return restic.Repo{}, err
+	}
+	r := restic.Repo{Binary: c.Restic, Repository: repo, URLSecret: a.Token, PasswordFile: c.RepositoryPasswordPath(),
+		CacheDir: c.CacheDir(), RetryLock: c.RetryLock, PackSizeMB: state.RemotePackSizeMB}
+	if c.NoCache {
+		r.CacheDir, r.NoCache = "", true
+	}
+	return r, nil
+}
+
+// linkAccessErr says why access wasn't given, as the step the person reads.
+func linkAccessErr(err error) *Error {
+	if errors.Is(err, linkaccess.ErrUnreachable) {
+		return stepErr(StepReach, err)
+	}
+	return stepErr(StepLink, err)
+}
+
+// accessForWriting asks for access and refuses a space that only reads now (Link Backup or Link ended).
+func accessForWriting(ctx context.Context, c *state.Config) (*linkaccess.Access, error) {
+	a, err := LinkAccess(ctx, c)
+	if err != nil {
+		return nil, linkAccessErr(err)
+	}
+	if a.ReadOnly {
+		return nil, stepErr(StepLink, errors.New("Link Backup ended: the space at Whombat Link only reads now"))
+	}
+	return a, nil
+}
+
+// setLink makes Whombat Link the second place: access first, then the space's repository opened with this box's
+// password or made with the main repository's chunker parameters. The main place must be set (the API gives a box
+// without one its own disk first).
+func setLink(ctx context.Context, c *state.Config) (*Place, error) {
+	main, err := state.LoadDestination(c)
+	if err != nil {
+		return nil, err
+	}
+	if main == nil {
+		return nil, &InputError{"backups aren't set up yet: choose where they go first"}
+	}
+	if c.RepositoryPasswordPath() == "" {
+		return nil, errors.New("the repository password is missing on this appliance")
+	}
+	a, err := accessForWriting(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	place := &Place{Provider: ProviderLink, Repository: linkaccess.Plain(a.Repo.URL), SpaceID: a.Repo.ID,
+		ConfiguredAt: time.Now().UTC(), Generation: 1}
+	if old, _ := Load(c); old != nil {
+		place.Generation = old.Generation + 1
+	}
+	if main.LinkSpace != "" && main.Repository == place.Repository {
+		return nil, stepErr(StepSame, nil)
+	}
+	id, err := openOrInitLink(ctx, c, main, a, "")
+	if err != nil {
+		return nil, err
+	}
+	place.RepositoryID = id
+	// No key of its own: a bucket's that was there goes.
+	_ = c.WriteSecret(state.SecretOffsiteS3Key, "")
+	if err := state.WriteJSON(path(c), place, 0o600); err != nil {
+		return nil, err
+	}
+	_ = os.Remove(statusPath(c))
+	_ = Enqueue(c)
+	return place, nil
+}
+
+// openOrInitLink opens the space's repository with this box's password (checking it isn't the main place's, and is
+// the one set up when want names one), or makes it with the main repository's chunker parameters; answers its id.
+func openOrInitLink(ctx context.Context, c *state.Config, main *state.Destination, a *linkaccess.Access, want string) (string, error) {
+	target, err := linkTarget(c, a)
+	if err != nil {
+		return "", stepErr(StepLink, err)
+	}
+	source := c.Repo(main)
+	unpin, err := c.PinSecrets(&source)
+	if err != nil {
+		return "", err
+	}
+	defer unpin()
+	target.PasswordFile = source.PasswordFile
+	cfg, err := target.Config(ctx)
+	switch {
+	case err == nil:
+		mainID := main.RepositoryID
+		if mainID == "" {
+			mc, err := source.Config(ctx)
+			if err != nil {
+				return "", stepErr(StepMain, err)
+			}
+			mainID = mc.ID
+		}
+		if cfg.ID == mainID {
+			return "", stepErr(StepSame, errors.New("the space at Whombat Link is the main place's repository"))
+		}
+		if want != "" && cfg.ID != want {
+			return "", stepErr(StepRepository, errors.New("the space at Whombat Link holds another repository than the one set up"))
+		}
+		return cfg.ID, nil
+	case errors.Is(err, restic.ErrWrongPassword):
+		return "", stepErr(StepRepository, err)
+	case errors.Is(err, restic.ErrNoRepository):
+		id, err := initCopy(ctx, c, target, source)
+		if err != nil {
+			return "", classifyLink(err, StepWrite)
+		}
+		return id, nil
+	}
+	return "", classifyLink(err, StepReach)
+}
+
+// classifyLink is classify for Whombat Link: a refusal is Link's (read-only, the token taken back), a full space is
+// `full`.
+func classifyLink(err error, fallback string) *Error {
+	var oe *Error
+	if errors.As(err, &oe) {
+		return oe
+	}
+	switch {
+	case errors.Is(err, restic.ErrFull):
+		return stepErr(StepFull, err)
+	case errors.Is(err, restic.ErrForbidden), errors.Is(err, restic.ErrCopyCredentials):
+		return stepErr(StepLink, err)
+	}
+	if e := classify(err, fallback); e.Step != StepKeys && e.Step != StepBucket && e.Step != StepWrite {
+		return e
+	}
+	return stepErr(StepLink, err)
+}
+
+// linkDue: a copy to Whombat Link runs at most once a day for a new backup (asked for, the first and the retries after
+// a failure go as for a bucket).
+func linkDue(st *Status, now time.Time) bool {
+	return st.LastCopy == nil || now.Sub(st.LastCopy.At) >= LinkEvery || now.Before(st.LastCopy.At)
+}
+
+// copyLink is a copy to Whombat Link: the newest of this box's backups at the main place, when the space doesn't hold
+// it yet; then, at most once a day, the space is cleared by LinkKeep.
+func copyLink(ctx context.Context, c *state.Config, p *Place, main *state.Destination, st *Status, now time.Time,
+	logf func(string, ...any)) (*Result, error) {
+	a, err := accessForWriting(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	if a.Repo.ID != p.SpaceID || linkaccess.Plain(a.Repo.URL) != p.Repository {
+		// Link Backup made this box a new space (the old one was deleted after Link Backup ended): it starts afresh.
+		logf("offsite: Whombat Link gave a new space; the copy starts afresh there")
+		p.SpaceID, p.Repository, p.RepositoryID = a.Repo.ID, linkaccess.Plain(a.Repo.URL), ""
+		st.Copied, st.Cleared, st.LastCopy, st.Head, st.Clearing = nil, nil, nil, nil, nil
+	}
+	id, err := openOrInitLink(ctx, c, main, a, p.RepositoryID)
+	if err != nil {
+		return nil, err
+	}
+	if p.RepositoryID != id {
+		p.RepositoryID = id
+		if err := state.WriteJSON(path(c), p, 0o600); err != nil {
+			return nil, err
+		}
+	}
+	source := c.Repo(main)
+	unpin, err := c.PinSecrets(&source)
+	if err != nil {
+		return nil, err
+	}
+	defer unpin()
+	target, err := linkTarget(c, a)
+	if err != nil {
+		return nil, stepErr(StepLink, err)
+	}
+	target.PasswordFile = source.PasswordFile
+	paired, done, err := target.Paired(source, c.StateDir)
+	if err != nil {
+		return nil, classifyLink(err, StepMain)
+	}
+	defer done()
+	all, err := source.Snapshots(ctx, manifest.TagProduct)
+	if err != nil {
+		return nil, stepErr(StepMain, err)
+	}
+	keys, err := listing.LoadKeys(c)
+	if err != nil {
+		return nil, err
+	}
+	snaps, err := listing.Trusted(ctx, c, source, all, keys)
+	if err != nil {
+		return nil, stepErr(StepMain, err)
+	}
+	sort.Slice(snaps, func(i, j int) bool { return snaps[i].Time.Before(snaps[j].Time) })
+	there, err := target.Snapshots(ctx, manifest.TagProduct)
+	if err != nil {
+		return nil, classifyLink(err, StepReach)
+	}
+	inCopy := checkpointIDs(there)
+	st.Head = headOf(c, inCopy)
+	if len(snaps) == 0 {
+		st.Copied, st.Cleared, st.LastCopy = nil, nil, nil
+		return &Result{}, nil
+	}
+	ops := resticLinkOps{c: c, target: target, paired: paired, keys: keys}
+	res := &Result{}
+	newest := snaps[len(snaps)-1]
+	if nid := newest.Tag(manifest.TagIDPrefix); nid != "" && !inCopy[nid] {
+		logf("offsite: copying the newest backup to %s", LinkDisplay)
+		cl, err := copyNewest(ctx, ops, newest.ID, now)
+		if cl != nil {
+			st.Clearing = cl
+		}
+		if err != nil {
+			return nil, err
+		}
+		after, err := target.Snapshots(ctx, manifest.TagProduct)
+		if err != nil {
+			return nil, classifyLink(err, StepReach)
+		}
+		inCopy = checkpointIDs(after)
+		if !inCopy[nid] {
+			return nil, stepErr(StepCopy, errors.New("the newest backup didn't arrive at Whombat Link"))
+		}
+		res.Copied, res.Newest = 1, nid
+	}
+	if st.Clearing == nil || now.Sub(st.Clearing.At) >= ClearEvery || now.Before(st.Clearing.At) {
+		st.Clearing = ops.clear(ctx, LinkKeep, now)
+		if !st.Clearing.OK {
+			logf("offsite: clearing old copies at %s failed: %s", LinkDisplay, st.Clearing.Error)
+		}
+		after, err := target.Snapshots(ctx, manifest.TagProduct)
+		if err != nil {
+			return nil, classifyLink(err, StepReach)
+		}
+		inCopy = checkpointIDs(after)
+	}
+	var newestIn *restic.Snapshot
+	st.Copied, newestIn = confirmed(snaps, inCopy, now)
+	st.Cleared = nil
+	if res.Copied > 0 || st.LastCopy == nil {
+		st.LastCopy = &Copied{At: now, Count: res.Copied}
+	}
+	st.LastCopy.CheckpointID, st.LastCopy.CheckpointAt = "", time.Time{}
+	if newestIn != nil {
+		st.LastCopy.CheckpointID, st.LastCopy.CheckpointAt = newestIn.Tag(manifest.TagIDPrefix), newestIn.Time.UTC()
+	}
+	st.Head = headOf(c, inCopy)
+	return res, nil
+}
+
+// linkOps is what a copy to Whombat Link does at the space (tests fake it).
+type linkOps interface {
+	// copy copies one snapshot of the main place there.
+	copy(ctx context.Context, id string) error
+	// clear removes this box's backups there that keep doesn't keep (never the newest), and prunes.
+	clear(ctx context.Context, keep state.PolicyKeep, now time.Time) *Clearing
+}
+
+// copyNewest copies the newest backup; a full space is cleared harder (LinkKeepFull) and the copy tried once more,
+// and a space still full is the step `full`. The clearing it did, if any, is answered with the result.
+func copyNewest(ctx context.Context, ops linkOps, id string, now time.Time) (*Clearing, error) {
+	err := ops.copy(ctx, id)
+	if err == nil {
+		return nil, nil
+	}
+	if !errors.Is(err, restic.ErrFull) {
+		return nil, classifyLink(err, StepCopy)
+	}
+	cl := ops.clear(ctx, LinkKeepFull, now)
+	if !cl.OK {
+		return cl, stepErr(StepFull, fmt.Errorf("%w; clearing older copies: %s", err, cl.Error))
+	}
+	if err := ops.copy(ctx, id); err != nil {
+		if errors.Is(err, restic.ErrFull) {
+			return cl, stepErr(StepFull, err)
+		}
+		return cl, classifyLink(err, StepCopy)
+	}
+	return cl, nil
+}
+
+type resticLinkOps struct {
+	c      *state.Config
+	target restic.Repo
+	paired restic.Repo
+	keys   listing.Keys
+}
+
+func (o resticLinkOps) copy(ctx context.Context, id string) error { return o.paired.CopyFrom(ctx, id) }
+
+func (o resticLinkOps) clear(ctx context.Context, keep state.PolicyKeep, now time.Time) *Clearing {
+	there, err := o.target.Snapshots(ctx, manifest.TagProduct)
+	if err != nil {
+		return &Clearing{At: now, OK: false, Error: state.OneLine(err.Error(), 300)}
+	}
+	own, err := listing.Trusted(ctx, o.c, o.target, there, o.keys)
+	if err != nil {
+		return &Clearing{At: now, OK: false, Error: state.OneLine(err.Error(), 300)}
+	}
+	ids := linkDrop(own, keep, now)
+	if len(ids) == 0 {
+		return &Clearing{At: now, OK: true}
+	}
+	if _, err := o.target.ForgetSnapshots(ctx, ids); err != nil {
+		return &Clearing{At: now, OK: false, Error: state.OneLine(err.Error(), 300)}
+	}
+	return &Clearing{At: now, OK: true}
+}
+
+// linkDrop are the snapshots (restic ids) keep doesn't keep among this box's own at Whombat Link, never the newest.
+func linkDrop(own []restic.Snapshot, keep state.PolicyKeep, now time.Time) []string {
+	var newest *restic.Snapshot
+	for i := range own {
+		if !own[i].Time.After(now.Add(time.Hour)) && (newest == nil || own[i].Time.After(newest.Time)) {
+			newest = &own[i]
+		}
+	}
+	var ids []string
+	for _, sn := range keep.Expired(own, now) {
+		if newest != nil && sn.ID == newest.ID {
+			continue
+		}
+		ids = append(ids, sn.ID)
+	}
+	return ids
+}

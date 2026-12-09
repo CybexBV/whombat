@@ -117,6 +117,13 @@ type Control struct {
 	PasskeyRevision int64
 	PasskeyRefuse   string
 
+	// Link Backup (4.25): BackupCalls records "<op> <body>" for each op control took; BackupOn is the account's Link
+	// Backup (link.backup.set turns it); BackupRefuse answers both ops with that refusal code instead (unavailable: 503,
+	// others 409), the code in details.code like control.
+	BackupCalls  []string
+	BackupOn     bool
+	BackupRefuse string
+
 	// The own address (4.3): address.register keeps one label per device (Addresses), under Zone (default
 	// dev.whombat.app); a label in Taken is answered 409 label_taken; AddressHost, when set, is answered as the host
 	// whatever the label (a control that disagrees with the box). AddressCalls counts the registrations control saw.
@@ -602,6 +609,8 @@ func (c *Control) serve(w http.ResponseWriter, r *http.Request) {
 		c.teamReports(w, env)
 	case device.DeviceOpNamePasskeyRecordPut, device.DeviceOpNamePasskeyRecordGet:
 		c.passkeyRecord(w, env)
+	case device.DeviceOpNameBackupAccess, device.DeviceOpNameLinkBackupSet:
+		c.linkBackup(w, env)
 	case device.DeviceOpNameAddressRegister:
 		c.addressRegister(w, env)
 	case device.DeviceOpNameAddressCheck:
@@ -842,6 +851,48 @@ func (c *Control) passkeyRecord(w http.ResponseWriter, env *device.DeviceRequest
 		return
 	}
 	_ = json.NewEncoder(w).Encode(device.PasskeyRecordGetResponse{List: &c.PasskeyList})
+}
+
+// linkBackup answers Link Backup's ops as control would: access to the box's space while Link Backup is on (a token
+// that is only a fixed stand-in), the owner's on and off.
+func (c *Control) linkBackup(w http.ResponseWriter, env *device.DeviceRequestEnvelope) {
+	refuse := func(status int, code string) {
+		w.WriteHeader(status)
+		_, _ = fmt.Fprintf(w, `{"error":{"code":"refused","message":"Refused.","details":{"code":%q}}}`, code)
+	}
+	if code := c.BackupRefuse; code != "" {
+		status := http.StatusConflict
+		if code == "unavailable" {
+			status = http.StatusServiceUnavailable
+		}
+		refuse(status, code)
+		return
+	}
+	c.BackupCalls = append(c.BackupCalls, string(env.Op)+" "+string(env.Body))
+	if env.Op == device.DeviceOpNameLinkBackupSet {
+		req, err := device.ParseLinkBackupSetRequest(env.Body)
+		if err != nil {
+			refuse(http.StatusBadRequest, "validation_failed")
+			return
+		}
+		if req.On && req.Terms == nil {
+			refuse(http.StatusBadRequest, "terms_required")
+			return
+		}
+		c.BackupOn = req.On
+		_ = json.NewEncoder(w).Encode(device.LinkBackupSetResponse{Backup: device.DeviceLinkBackup{On: c.BackupOn,
+			QuotaBytes: 50_000_000_000}})
+		return
+	}
+	if !c.BackupOn {
+		refuse(http.StatusConflict, "link_backup_off")
+		return
+	}
+	id := "lb_0123456789abcdef"
+	_ = json.NewEncoder(w).Encode(device.BackupAccessResponse{Repo: device.BackupAccessResponseRepo{ID: id,
+		URL: "https://api.example.com/v1/link-backup/r/" + id + "/"}, User: id,
+		Token: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", ExpiresAt: 1_900_000_000, QuotaBytes: 50_000_000_000,
+		Others: []device.LinkBackupOther{}})
 }
 
 // addressRegister is control's address.register (control CL-165): one label per device, never reused.

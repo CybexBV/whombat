@@ -89,7 +89,11 @@ func Enqueue(c *state.Config) error {
 // the 15-minute timer tries again).
 func AfterBackup(c *state.Config) {
 	p, err := Load(c)
-	if err != nil || p == nil || LoadStatus(c, p).FailedAttempts > 0 {
+	if err != nil || p == nil {
+		return
+	}
+	// Whombat Link takes one backup a day: the timer copies the next one once the day is over.
+	if st := LoadStatus(c, p); st.FailedAttempts > 0 || (p.IsLink() && !linkDue(st, time.Now())) {
 		return
 	}
 	_ = Enqueue(c)
@@ -136,6 +140,9 @@ func Due(c *state.Config, now time.Time) (bool, string) {
 	// The newest backup at the main place (one made at a place used before isn't copied from there).
 	last, _ := state.LastChain(c)
 	if last != nil && last.Repository == main.Repository && !contains(st.Copied, last.ID) {
+		if p.IsLink() && !linkDue(st, now) {
+			return false, "Whombat Link takes one backup a day"
+		}
 		return true, "a new backup"
 	}
 	return false, "up to date"
@@ -223,10 +230,18 @@ func Copy(ctx context.Context, c *state.Config, logf func(string, ...any)) (*Res
 	}
 	st := LoadStatus(c, p)
 	now := time.Now().UTC()
-	res, err := copyOnce(ctx, c, p, main, st, now, logf)
+	copyFn := copyOnce
+	if p.IsLink() {
+		copyFn = copyLink
+	}
+	res, err := copyFn(ctx, c, p, main, st, now, logf)
 	st.LastAttempt = &Attempt{At: now, OK: err == nil}
 	if err != nil {
 		oe := classify(err, StepCopy)
+		if p.IsLink() {
+			oe = classifyLink(err, StepCopy)
+			state.ForgetLinkAccess()
+		}
 		st.FailedAttempts++
 		st.LastFailure = &Failure{At: now, Step: oe.Step, Reason: oe.Reason}
 		logf("offsite: copy failed (%s): %v", oe.Step, err)

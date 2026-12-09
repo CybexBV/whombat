@@ -287,6 +287,13 @@ func New(cfg *config.Config, recovery bool, log *slog.Logger) (*Daemon, error) {
 	// Remote help (MG-118): the support service runs as root, without a User=. Without control (MG-136) the broker's
 	// Control and Support stay nil, never a nil client in an interface.
 	d.Broker.SupportUIDs = []uint32{0}
+	// Link Backup's access for the backup service's copy: its user by name, as the image makes it; an image
+	// without the backup service has none. Root too: a restore from Whombat Link reads the copy as root.
+	if id, err := uidOf("whombat-backup"); err == nil && id != 0 {
+		d.Broker.BackupUIDs = []uint32{id, 0}
+	} else {
+		d.Broker.BackupUIDs = []uint32{0}
+	}
 	if d.Control != nil {
 		d.Broker.Control, d.Broker.Support = d.Control, d.Control
 	}

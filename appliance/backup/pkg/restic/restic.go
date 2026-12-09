@@ -29,6 +29,9 @@ var (
 	ErrWrongPassword = errors.New("wrong repository password (or no key found)")
 	ErrLocked        = errors.New("repository is locked")
 	ErrForbidden     = errors.New("destination refused the operation (forbidden)")
+	// ErrFull: the destination has no room for what restic writes (HTTP 507 Insufficient Storage: Whombat Link's
+	// quota for an account's Link Backup).
+	ErrFull = errors.New("destination is full")
 )
 
 // Repo is one restic repository.
@@ -38,6 +41,10 @@ type Repo struct {
 	PasswordFile string
 	RESTUser     string
 	RESTPassword string
+	// URLSecret is a secret the repository string itself carries (Whombat Link's token as the REST user's password,
+	// `rest:https://user:token@host/path/`, which restic reads before RESTIC_REST_*): only in restic's environment
+	// (RESTIC_REPOSITORY), never on a command line, and redacted from every error.
+	URLSecret string
 	// S3 credentials (s3: repositories), passed in restic's environment only.
 	S3AccessKeyID     string
 	S3SecretAccessKey string
@@ -162,9 +169,9 @@ func detached() *syscall.SysProcAttr { return &syscall.SysProcAttr{Setsid: true}
 // secrets are the values that must never appear in an error message.
 func (r Repo) secrets() []string {
 	var s []string
-	vals := []string{r.RESTPassword, r.S3SecretAccessKey, r.S3AccessKeyID}
+	vals := []string{r.RESTPassword, r.S3SecretAccessKey, r.S3AccessKeyID, r.URLSecret}
 	if r.From != nil {
-		vals = append(vals, r.From.RESTPassword, r.From.S3SecretAccessKey, r.From.S3AccessKeyID)
+		vals = append(vals, r.From.RESTPassword, r.From.S3SecretAccessKey, r.From.S3AccessKeyID, r.From.URLSecret)
 	}
 	for _, v := range vals {
 		if len(v) >= 4 {
@@ -191,6 +198,8 @@ func classify(code int, stderr string) error {
 		return ErrWrongPassword
 	case code == 11 || strings.Contains(stderr, "unable to create lock"):
 		return ErrLocked
+	case strings.Contains(stderr, "(507)") || strings.Contains(stderr, "Insufficient Storage"):
+		return ErrFull
 	case strings.Contains(stderr, "403") || strings.Contains(stderr, "Forbidden"):
 		return ErrForbidden
 	}
@@ -277,7 +286,7 @@ var permanent = []string{
 	"the request signature we calculated does not match", "signaturedoesnotmatch",
 	"the access key id you provided does not exist", "invalidaccesskeyid",
 	"access denied", "accessdenied", "authorizationheadermalformed", "permanentredirect",
-	"unexpected http response (401)", "unexpected http response (403)",
+	"unexpected http response (401)", "unexpected http response (403)", "unexpected http response (507)",
 	"host key verification failed", "permission denied (publickey",
 }
 

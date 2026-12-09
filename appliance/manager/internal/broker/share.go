@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/CybexBV/whombat/appliance/manager/internal/controlapi"
@@ -42,6 +43,11 @@ type shareRoute struct {
 	// need is what the route needs of the Link state: a Link feature (needActive, the zero value) or only that
 	// control knows the box (needKnown).
 	need linkNeed
+	// after takes control's answer once it was checked (nil: nothing to keep).
+	after func(s *Server, answer []byte)
+	// refusals503 are control's details.code values that arrive with HTTP 503 but are control's answer, not an outage
+	// (Link Backup's `unavailable`: control has no storage for it): answered as refused, never as out of reach.
+	refusals503 []string
 }
 
 // The runtime waits 60 s for every share path (its ManagerSocketClient); the manager gives up a little earlier so the
@@ -115,12 +121,19 @@ func (s *Server) share(route shareRoute) http.HandlerFunc {
 		}
 		answer, err := s.Control.Forward(r.Context(), route.op, req, route.answerMax, route.timeout)
 		if err != nil {
+			if _, detail := controlapi.ErrorCodes(err); detail != "" && slices.Contains(route.refusals503, detail) {
+				writeErr(w, http.StatusBadGateway, "control_refused", fmt.Sprintf("%s: control refused %s", detail, route.op))
+				return
+			}
 			shareErr(w, route.op, err)
 			return
 		}
 		if err := route.checkResp(answer); err != nil {
 			writeErr(w, http.StatusBadGateway, "control_refused", "control's answer to "+string(route.op)+" is not the contract's: "+err.Error())
 			return
+		}
+		if route.after != nil {
+			route.after(s, answer)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)

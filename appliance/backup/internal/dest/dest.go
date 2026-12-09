@@ -73,6 +73,9 @@ type Request struct {
 	AdoptEarlier []kit.Adopted
 	// AllowLocal accepts a local path (console and tests; never from the owner's session).
 	AllowLocal bool
+	// LinkSpace: the repository is a Link Backup space at Whombat Link (`rest:https://…/r/<id>/`, a bring back from the
+	// kit's copy there), read with a fresh token from the manager each time; no credentials in the request.
+	LinkSpace bool
 }
 
 // Result is the configured destination and what the owner is shown.
@@ -317,6 +320,17 @@ func Configure(ctx context.Context, c *state.Config, req Request) (*Result, erro
 
 	switch kind {
 	case state.KindREST:
+		if req.LinkSpace {
+			if req.RESTUser != "" || req.RESTPassword != "" || req.CACert != "" {
+				return nil, bad("Whombat Link's place takes no credentials")
+			}
+			r, secret, space, err := c.LinkCredentials(req.Repository)
+			if err != nil {
+				return nil, &DestError{Reason: ReasonLinkSpace, Err: err}
+			}
+			repo.Repository, repo.URLSecret, d.LinkSpace = r, secret, space
+			break
+		}
 		d.RESTUser = req.RESTUser
 		repo.RESTUser, repo.RESTPassword = req.RESTUser, req.RESTPassword
 		if req.RESTUser != "" {
@@ -363,8 +377,10 @@ func Configure(ctx context.Context, c *state.Config, req Request) (*Result, erro
 	default:
 		return nil, Explain(d, err)
 	}
-	d.AppendOnly, err = ProbeAppendOnly(ctx, d, repo)
-	if err != nil {
+	if d.LinkSpace != "" {
+		// Whombat Link never lets a box delete what another box of the account wrote, nor its keys.
+		d.AppendOnly = "verified"
+	} else if d.AppendOnly, err = ProbeAppendOnly(ctx, d, repo); err != nil {
 		d.AppendOnly = "unknown"
 	}
 	d.AppendOnlyChecked = time.Now().UTC()
@@ -406,6 +422,13 @@ func Configure(ctx context.Context, c *state.Config, req Request) (*Result, erro
 	}
 	_, err = state.UpdateStatus(c, func(s *state.Status) { clearPresenceFailure(s) })
 	return res, err
+}
+
+// OwnDisk makes the box's own disk the main place (`local`, its own repository under the state directory): a box with
+// no place that turns Whombat Link's Link Backup on keeps its backups there, with the copy at Link (Whombat
+// link-per-account.md). The repository keeps the box's password; one there already is joined.
+func OwnDisk(ctx context.Context, c *state.Config) (*Result, error) {
+	return Configure(ctx, c, Request{Repository: listing.LocalRepositoryPath(c), AllowInit: true, AllowLocal: true})
 }
 
 // ProbeAppendOnly qualifies the destination's deletion resistance with the appliance's own credential.

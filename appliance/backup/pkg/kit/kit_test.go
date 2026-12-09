@@ -217,3 +217,26 @@ func TestMaterialOffsite(t *testing.T) {
 		}
 	}
 }
+
+// Whombat Link's copy travels without a key (a box of the same account gets its own token to read it): a rest: place,
+// never one with credentials in its address.
+func TestMaterialOffsiteLink(t *testing.T) {
+	m := material()
+	m.Offsite = &Offsite{Provider: "link", Repository: "rest:https://api.example.com/v1/link-backup/r/lb_0123456789abcdef/",
+		RepositoryID: "copy-id"}
+	if err := m.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for name, repo := range map[string]string{
+		"a token in the address": "rest:https://lb_x:tok@api.example.com/v1/link-backup/r/lb_x/",
+		"a bucket":               "s3:https://s3.example.com/b",
+	} {
+		bad := *m
+		o := *m.Offsite
+		o.Repository = repo
+		bad.Offsite = &o
+		if err := bad.Validate(); err == nil {
+			t.Fatalf("%s: accepted", name)
+		}
+	}
+}

@@ -5,18 +5,23 @@ package api
 //	GET    /v1/offsite        runtime, manager   its state (whombat.backup-offsite/1)
 //	PUT    /v1/offsite        runtime            set it {provider, repository, s3AccessKeyId, s3SecretAccessKey, s3Region?}:
 //	                                             checked first (written, read, deleted), then kept → its state; a step
-//	                                             that failed answers 422 {error: {code: offsite_failed, message, step}}
+//	                                             that failed answers 422 {error: {code: offsite_failed, message, step}}.
+//	                                             {provider: "link"}: Whombat Link's Link Backup (no address, no key);
+//	                                             a box with no main place (or only a Link copy it was brought back
+//	                                             from) gets its own disk as the main place first
 //	DELETE /v1/offsite        runtime            forget it (the copies in the bucket stay) → its state
 //	POST   /v1/offsite/copy   runtime            copy now → {queued: true}
 //
 // The runtime authorizes the person; no answer carries the secret, and a failure says only its step and sentence.
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 
+	"github.com/CybexBV/whombat/appliance/backup/internal/dest"
 	"github.com/CybexBV/whombat/appliance/backup/internal/offsite"
 	"github.com/CybexBV/whombat/appliance/backup/internal/state"
 )
@@ -50,6 +55,12 @@ func (s *Server) setOffsite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.AllowLocal = false // the person's session names a bucket, never a path on this box
+	if req.Provider == offsite.ProviderLink {
+		if err := ensureMainForLink(r.Context(), s.Cfg); err != nil {
+			writeErr(w, http.StatusBadGateway, "destination_failed", state.ASCII(err.Error(), 300), "")
+			return
+		}
+	}
 	_, err := offsite.Set(r.Context(), s.Cfg, req)
 	var ie *offsite.InputError
 	var oe *offsite.Error
@@ -65,6 +76,21 @@ func (s *Server) setOffsite(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, http.StatusOK, offsite.Doc(s.Cfg))
 	}
+}
+
+// ensureMainForLink gives a box whose backups go nowhere yet (or only to a Link copy it was brought back from, which it
+// can't write) its own disk as the main place, so Whombat Link's copy has backups to copy (Whombat
+// link-per-account.md: a box without a NAS is covered).
+func ensureMainForLink(ctx context.Context, c *state.Config) error {
+	main, err := state.LoadDestination(c)
+	if err != nil {
+		return err
+	}
+	if main != nil && main.LinkSpace == "" {
+		return nil
+	}
+	_, err = dest.OwnDisk(ctx, c)
+	return err
 }
 
 func (s *Server) removeOffsite(w http.ResponseWriter, _ *http.Request) {

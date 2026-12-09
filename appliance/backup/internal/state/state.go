@@ -25,14 +25,17 @@ import (
 type Config struct {
 	ApplianceID string `json:"applianceId"`
 	// ApplianceIDFile: provisioning's device.json ({"deviceId": ...}); used when ApplianceID is empty.
-	ApplianceIDFile  string `json:"applianceIdFile"`
-	Persist          string `json:"persist"`          // "/persist"
-	StateDir         string `json:"stateDir"`         // "/persist/backup"
-	RuntimeSocket    string `json:"runtimeSocket"`    // "/run/whombat/admin.sock"; "" = no runtime (refuses checkpoints unless AllowNoRuntime)
-	AllowNoRuntime   bool   `json:"allowNoRuntime"`   // only for a stopped runtime (recovery, tests)
-	SnapSocket       string `json:"snapSocket"`       // whombat-backup-snapd socket; "" = in-process Driver
-	Driver           string `json:"driver"`           // in-process driver: "copy" (default), "btrfs"
-	APISocket        string `json:"apiSocket"`        // "/run/whombat-backup/api.sock"
+	ApplianceIDFile string `json:"applianceIdFile"`
+	Persist         string `json:"persist"`        // "/persist"
+	StateDir        string `json:"stateDir"`       // "/persist/backup"
+	RuntimeSocket   string `json:"runtimeSocket"`  // "/run/whombat/admin.sock"; "" = no runtime (refuses checkpoints unless AllowNoRuntime)
+	AllowNoRuntime  bool   `json:"allowNoRuntime"` // only for a stopped runtime (recovery, tests)
+	SnapSocket      string `json:"snapSocket"`     // whombat-backup-snapd socket; "" = in-process Driver
+	Driver          string `json:"driver"`         // in-process driver: "copy" (default), "btrfs"
+	APISocket       string `json:"apiSocket"`      // "/run/whombat-backup/api.sock"
+	// ManagerSocket is the manager's local API, where the backup service asks for access to Whombat Link's Link Backup
+	// ("" = /run/whombat-manager/api.sock).
+	ManagerSocket    string `json:"managerSocket"`
 	PGDSN            string `json:"pgDsn"`            // "host=/run/postgresql dbname=whombat user=whombat_backup"
 	PGBin            string `json:"pgBin"`            // directory with pg_dump/pg_restore/initdb/pg_ctl ("" = PATH)
 	Restic           string `json:"restic"`           // restic binary ("" = PATH)
@@ -395,6 +398,9 @@ type Destination struct {
 	SFTPUser               string `json:"sftpUser,omitempty"`
 	SFTPHostKey            string `json:"sftpHostKey,omitempty"`
 	SFTPHostKeyFingerprint string `json:"sftpHostKeyFingerprint,omitempty"`
+	// LinkSpace: the repository is a Link Backup space at Whombat Link (a Whombat brought back from its copy there),
+	// read with a fresh token from the manager each time and never written: this box's token writes only its own space.
+	LinkSpace string `json:"linkSpace,omitempty"`
 	// AppendOnly is the result of the deletion probe: "verified" (the destination refused a delete with
 	// this appliance's credential), "not-enforced" (it accepted one, or the kind can't refuse one) or
 	// "unknown".
@@ -485,6 +491,12 @@ func (c *Config) Repo(d *Destination) restic.Repo {
 		r.SFTP = c.SFTP(d)
 	case KindDisk:
 		r.Repository = c.DiskRepository()
+	}
+	if d.LinkSpace != "" {
+		r.RESTUser, r.RESTPassword = "", ""
+		if repo, secret, err := c.linkCredentials(d.Repository); err == nil {
+			r.Repository, r.URLSecret = repo, secret
+		}
 	}
 	return r
 }

@@ -57,6 +57,10 @@ type Record struct {
 	AddressLeaving *device.AddressLeaving `json:"addressLeaving,omitempty"`
 	// CheckedAt is when control last told the box its state; nil before it ever did.
 	CheckedAt *time.Time `json:"checkedAt,omitempty"`
+	// Offer is what Link costs and gives now, and Backup the account's Link Backup, as control last said them (contracts
+	// 4.25; nil from an older control).
+	Offer  *device.LinkOffer        `json:"offer,omitempty"`
+	Backup *device.DeviceLinkBackup `json:"backup,omitempty"`
 	// Carried: a box registered at control before Link (Cybex's own boxes, LNK-37, LNK-50) starts `on`, as it worked
 	// before, until control says otherwise.
 	Carried bool `json:"carried,omitempty"`
@@ -248,7 +252,19 @@ func changed(a, b Record) bool {
 	sameAddressLeaving := (la == nil) == (lb == nil) && (la == nil || *la == *lb)
 	return a.State != b.State || a.Leaving != b.Leaving || a.Label != b.Label || !samePending ||
 		a.WaitingForAddress != b.WaitingForAddress || !sameTime(a.GraceEndsAt, b.GraceEndsAt) ||
-		a.Host != b.Host || a.Zone != b.Zone || !sameAddressLeaving
+		a.Host != b.Host || a.Zone != b.Zone || !sameAddressLeaving || backupTurned(a.Backup, b.Backup)
+}
+
+// backupTurned: Link Backup went on or off, or it ended (its copies only read now): what the box's copy acts on. Its use
+// alone isn't a change to tell.
+func backupTurned(a, b *device.DeviceLinkBackup) bool {
+	if (a == nil) != (b == nil) {
+		return true
+	}
+	if a == nil {
+		return false
+	}
+	return a.On != b.On || (a.DeleteAt == nil) != (b.DeleteAt == nil)
 }
 
 func sameTime(a, b *time.Time) bool { return (a == nil) == (b == nil) && (a == nil || a.Equal(*b)) }
@@ -290,6 +306,8 @@ func adopt(r Record, st *device.DeviceLinkStatus, now time.Time) Record {
 			r.AddressLeaving = &l
 		}
 	}
+	// Control says the offer and Link Backup with every status (absent: an older control, or a box in no account).
+	r.Offer, r.Backup = st.Offer, st.Backup
 	t := now.UTC()
 	r.CarriedOff = (r.Carried || r.CarriedOff) && r.State == protocol.LinkStateOff
 	r.CheckedAt, r.Carried = &t, false
@@ -641,7 +659,31 @@ func (r Record) Status() local.LocalLinkStatus {
 		t := true
 		out.WaitingForAddress = &t
 	}
+	if !r.Leaving {
+		out.Offer = r.Offer
+		if b := r.Backup; b != nil {
+			out.Backup = &local.LocalLinkBackup{On: b.On, QuotaBytes: b.QuotaBytes, UsedBytes: b.UsedBytes}
+			if b.DeleteAt != nil {
+				out.Backup.DeleteAt = opt(unixPtr(b.DeleteAt))
+			}
+		}
+	}
 	return out
+}
+
+// SetBackup takes the account's Link Backup as control answered the owner's change (link.backup.set), so the next
+// read of the state says it without waiting for link.status.
+func (k *Keeper) SetBackup(b device.DeviceLinkBackup) {
+	k.mu.Lock()
+	defer k.unlock()
+	if k.rec.Leaving {
+		return
+	}
+	next := k.rec
+	next.Backup = &b
+	if err := k.saveLocked(next); err != nil {
+		k.log().Warn("link: Link Backup's state wasn't kept", "err", err)
+	}
 }
 
 // refusedBody: control refused the body of a link op (a control from before one of its members, with its strict body).

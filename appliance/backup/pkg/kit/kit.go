@@ -71,7 +71,8 @@ type Material struct {
 
 // Offsite is the second place's section of the material: where the copy is and the key that reaches it.
 type Offsite struct {
-	// Provider names the storage the person chose ("b2", "r2", "hetzner", "aws" or "s3").
+	// Provider names the storage the person chose ("b2", "r2", "hetzner", "aws" or "s3"), or "link": Whombat Link's
+	// Link Backup, a rest: repository read with a token a box of the same account gets from Whombat Link.
 	Provider          string `json:"provider"`
 	Repository        string `json:"repository"` // s3:https://host/bucket/folder
 	S3AccessKeyID     string `json:"s3AccessKeyId,omitempty"`
@@ -233,7 +234,9 @@ func (o *Offsite) validate() error {
 		return errors.New("backup material: offsite: a repository without credentials in it")
 	case strings.HasPrefix(o.Repository, "s3:") && (o.S3AccessKeyID == "" || o.S3SecretAccessKey == ""):
 		return errors.New("backup material: offsite: an S3 place needs s3AccessKeyId and s3SecretAccessKey")
-	case !strings.HasPrefix(o.Repository, "s3:") && !filepath.IsAbs(o.Repository):
+	case o.Provider == "link" && !strings.HasPrefix(o.Repository, "rest:"):
+		return errors.New("backup material: offsite: Whombat Link's place is a rest: repository")
+	case o.Provider != "link" && !strings.HasPrefix(o.Repository, "s3:") && !filepath.IsAbs(o.Repository):
 		return errors.New("backup material: offsite: the place is an s3: repository")
 	case o.Head != nil && (o.Head.Seq < 0 || o.Head.Seq > maxSeq || !sha256Hex.MatchString(o.Head.ManifestSHA256)):
 		return errors.New("backup material: offsite: head")

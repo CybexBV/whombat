@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/CybexBV/whombat/appliance/backup/internal/state"
+	"github.com/CybexBV/whombat/appliance/backup/pkg/kit"
 	"github.com/CybexBV/whombat/appliance/backup/pkg/restic"
 	"github.com/CybexBV/whombat/appliance/backup/pkg/sshkey"
 )
@@ -313,4 +314,21 @@ func standInHelper(c *state.Config, ok bool, msg string) error {
 		sleep()
 	}
 	return errors.New("no request")
+}
+
+// A kit whose second place is Whombat Link is brought back from there with this box's own token: the request names
+// the space and carries no credentials, and the main place's credentials don't come along.
+func TestAdoptRequestFromLink(t *testing.T) {
+	m := &kit.Material{Repository: "rest:https://nas.example.com/box/", RESTUser: "box", RESTPassword: "rest-pw",
+		RepositoryPassword: "pw", ManifestKey: "ed25519:k",
+		Offsite: &kit.Offsite{Provider: "link", Repository: "rest:https://api.example.com/v1/link-backup/r/lb_0123456789abcdef/",
+			RepositoryID: "copy-id"}}
+	req := AdoptRequest(m, FromOffsite)
+	if req == nil || !req.LinkSpace || req.Repository != m.Offsite.Repository || req.RESTUser != "" || req.RESTPassword != "" ||
+		req.AdoptPassword != "pw" || req.AdoptManifestKey != "ed25519:k" {
+		t.Fatalf("%+v", req)
+	}
+	if main := AdoptRequest(m, FromMain); main.LinkSpace || main.RESTUser != "box" {
+		t.Fatalf("the main place: %+v", main)
+	}
 }
