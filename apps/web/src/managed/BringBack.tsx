@@ -23,6 +23,7 @@ import {
   capital,
   kitFromScan,
   kitsFromNetwork,
+  linkBringBackDone,
   linkCopyRows,
   longDate,
   offsiteText,
@@ -529,7 +530,7 @@ export function BringBackFlow({
           {[
             B.doneServers(null),
             linkSpace
-              ? offsiteText(currentLocale()).bringBack.doneBackups
+              ? linkBringBackDone(linkCopies?.readOnly === true, currentLocale())
               : B.doneBackups(place ?? state?.newPassword?.place ?? null),
             B.doneVoices,
             ...oldWhombatDoneLines(state, name),

@@ -1014,6 +1014,17 @@ export interface LinkCopyRow {
 }
 
 /**
+ * The done screen's line on the backups after bringing a Whombat back from a copy at Whombat Link (web and phone): they
+ * carry on here with a copy there while Link Backup writes; from a copy that only reads (Link Backup ended) the box backs
+ * up to its own disk with no copy, so the line names no place.
+ */
+export function linkBringBackDone(readOnly: boolean, locale?: string | null): string {
+  return readOnly
+    ? backupOptionsText(locale).bringBack.doneBackups(null)
+    : offsiteText(locale).bringBack.doneBackups;
+}
+
+/**
  * The account's copies at Whombat Link to bring a Whombat back from (offsite-copy.md), named by their Whombat and their
  * last copy, newest first as the box sends them; a copy whose Whombat left the account says the day it is deleted. Web
  * and phone show the same rows.

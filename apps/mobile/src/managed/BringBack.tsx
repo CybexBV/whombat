@@ -23,6 +23,7 @@ import {
   capital,
   kitFromScan,
   kitsFromNetwork,
+  linkBringBackDone,
   linkCopyRows,
   longDate,
   offsiteText,
@@ -615,7 +616,7 @@ export function BringBackFlow(props: BringBackProps) {
           time={time}
           servers={state?.servers ?? null}
           state={state}
-          fromLink={!!linkSpace}
+          fromLink={linkSpace ? (linkCopies?.readOnly ? 'readOnly' : 'copy') : null}
           onOpen={() => props.onDone(name)}
         />
       );
@@ -989,8 +990,8 @@ function Done({
   time: string;
   servers: BackupRestoreState['servers'];
   state: BackupRestoreState | null;
-  /** Brought back from a copy at Whombat Link: backups carry on here, with a copy there. */
-  fromLink: boolean;
+  /** Brought back from a copy at Whombat Link (`readOnly`: one Link Backup no longer writes); null: from elsewhere. */
+  fromLink: 'copy' | 'readOnly' | null;
   onOpen: () => void;
 }) {
   const { rawLocale } = useI18n();
@@ -1017,7 +1018,7 @@ function Done({
   const lines = [
     servers === 'staged' ? B.doneServers(null) : null,
     fromLink
-      ? offsiteText(rawLocale).bringBack.doneBackups
+      ? linkBringBackDone(fromLink === 'readOnly', rawLocale)
       : B.doneBackups(state?.newPassword?.place ?? null),
     B.doneVoices,
     ...oldWhombatDoneLines(state, name, rawLocale),

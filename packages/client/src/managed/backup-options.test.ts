@@ -13,6 +13,7 @@ import {
   estimateBytes,
   keepChoice,
   keepSpan,
+  linkBringBackDone,
   linkCopyRows,
   nextBackupAt,
   reloginNames,
@@ -208,5 +209,14 @@ describe('bringing a Whombat back from Whombat Link', () => {
     expect(en?.meta).toContain('GB');
     expect(linkCopyRows([gone], 'nl')[0]?.meta).toContain('9 januari');
     expect(linkCopyRows([{ ...gone, deleteAt: undefined }], 'en')[0]?.meta).not.toContain('January');
+  });
+
+  it('says the copy carries on at Link only when Link Backup still writes there', () => {
+    for (const locale of ['en', 'nl']) {
+      expect(linkBringBackDone(false, locale)).toContain('Whombat Link');
+      // A copy that only reads: the box backs up to its own disk, with no copy.
+      expect(linkBringBackDone(true, locale)).not.toContain('Whombat Link');
+      expect(linkBringBackDone(true, locale)).toBe(backupOptionsText(locale).bringBack.doneBackups(null));
+    }
   });
 });
