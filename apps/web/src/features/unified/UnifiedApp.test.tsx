@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createRegistry, type KnownAppliance } from '@whombat/client/managed';
 import type { SessionPool } from '@whombat/client/session';
 import type { WhombatPoolSnapshot } from '@whombat/client/unified';
@@ -12,6 +12,8 @@ import type { UnifiedSwitch } from './unifiedSwitch';
 /** The name's menu the open Whombat was given, for the tests to choose from. */
 const captured = vi.hoisted(() => ({
   unified: null as UnifiedSwitch | null,
+  homeBoxes: null as { open(box: string, path?: string): void } | null,
+  homeFrame: null as { unified?: UnifiedSwitch; onLeave: () => void } | null,
   handles: new Map<string, { session: unknown }>(),
   probeAll: false,
   onSignOut: null as (() => void) | null,
@@ -90,15 +92,18 @@ vi.mock('../../managed/ApplianceApp', () => ({
   ApplianceApp: ({
     appliance,
     unified,
+    homeBoxes,
     pooled,
     onSignOut,
   }: {
     appliance: KnownAppliance;
     unified?: UnifiedSwitch;
+    homeBoxes?: { open(box: string, path?: string): void };
     pooled?: { session: { state(): { status: string; reason?: string } } };
     onSignOut?: () => void;
   }) => {
     captured.unified = unified ?? null;
+    captured.homeBoxes = homeBoxes ?? null;
     captured.onSignOut = onSignOut ?? null;
     const st = pooled?.session.state();
     return (
@@ -114,6 +119,14 @@ vi.mock('../../managed/ApplianceApp', () => ({
         {unified && <MenuRows unified={unified} />}
       </div>
     );
+  },
+}));
+
+vi.mock('../homeBoxApp/HomeOnlyApp', () => ({
+  // A Home box's own pages: what they were given, and nothing of a Whombat's.
+  HomeOnlyApp: (props: { unified?: UnifiedSwitch; onLeave: () => void }) => {
+    captured.homeFrame = props;
+    return <div data-testid="home-frame" />;
   },
 }));
 
@@ -187,6 +200,89 @@ function makeAppliance(device: string, name: string): KnownAppliance {
     ownAddress: `https://${device}.whombat.app/`,
   };
 }
+
+const HOME_BOX = '12D3KooWLindenLane';
+
+function renderUnified(scope: string, registry = createRegistry(scope)) {
+  const home = makeAppliance('home', 'Home');
+  const helpdesk = makeAppliance('helpdesk', 'Helpdesk');
+  registry.put(home);
+  registry.put(helpdesk);
+  render(
+    <WebI18nProvider>
+      <UnifiedApp
+        env={{ connector: vi.fn() }}
+        registry={registry}
+        appliances={[home, helpdesk]}
+        keyPair={{
+          peerId: '12D3KooWClient',
+          fingerprint: 'fp',
+          createdAt: '2026-12-05T10:00:00Z',
+          identity: {} as never,
+        }}
+        orgId=""
+        orgName={null}
+        accountScope={scope}
+        onSignOut={vi.fn()}
+        onSwitchToList={vi.fn()}
+        onNotEnrolled={vi.fn()}
+        onForget={vi.fn()}
+        onGone={vi.fn()}
+        onSetUpAgain={vi.fn(async () => {})}
+      />
+    </WebI18nProvider>,
+  );
+  return registry;
+}
+
+describe('a Whombat Home box in the app that holds the person’s Whombats', () => {
+  afterEach(() => {
+    captured.homeBoxes = null;
+    captured.homeFrame = null;
+    localStorage.clear();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('opens at its address on its own pages, with no Whombat around them', async () => {
+    window.history.replaceState(null, '', `/homebox/${HOME_BOX}/people`);
+    const registry = createRegistry('test-home-address');
+    registry.setLastUsed('helpdesk');
+    renderUnified('test-home-address', registry);
+    expect(await screen.findByTestId('home-frame')).toBeTruthy();
+    expect(screen.queryByTestId('mounted-appliance')).toBeNull();
+    // Its menu lists the person's Whombats, the way back to them.
+    expect(captured.homeFrame?.unified?.snapshots().map((s) => s.device)).toEqual(['home', 'helpdesk']);
+  });
+
+  it('opens from a Whombat on its own pages, not in that Whombat’s, and goes back to a Whombat from there', async () => {
+    window.history.replaceState(null, '', '/?box=home');
+    renderUnified('test-home-from-whombat');
+    expect((await screen.findByTestId('mounted-appliance')).getAttribute('data-device')).toBe('home');
+
+    captured.homeBoxes?.open(HOME_BOX, '/settings');
+    expect(await screen.findByTestId('home-frame')).toBeTruthy();
+    expect(screen.queryByTestId('mounted-appliance')).toBeNull();
+    expect(window.location.pathname).toBe(`/homebox/${HOME_BOX}/settings`);
+    expect((window.history.state as { whombatSelection?: unknown }).whombatSelection).toEqual({
+      kind: 'home',
+    });
+
+    captured.homeFrame?.unified?.open('helpdesk');
+    await waitFor(() =>
+      expect(screen.getByTestId('mounted-appliance').getAttribute('data-device')).toBe('helpdesk'),
+    );
+
+    // Back to the Home box's entry: its own pages again.
+    window.history.replaceState({ whombatSelection: { kind: 'home' } }, '', `/homebox/${HOME_BOX}`);
+    window.dispatchEvent(new PopStateEvent('popstate', { state: { whombatSelection: { kind: 'home' } } }));
+    expect(await screen.findByTestId('home-frame')).toBeTruthy();
+
+    // Nothing of the Home box's at its address any more: All Whombats.
+    act(() => captured.homeFrame?.onLeave());
+    await waitFor(() => expect(screen.queryByTestId('home-frame')).toBeNull());
+    expect(window.location.pathname).toBe('/all');
+  });
+});
 
 describe('UnifiedApp cross-Whombat navigation', () => {
   afterEach(() => {

@@ -5,6 +5,17 @@ them once they have been tried on Beta.
 
 ## 9 December 2026
 
+- A phone or browser a Whombat Home doesn’t know yet now says so plainly, names itself correctly, and tells you how to
+  get in, instead of showing empty tabs and a Try again that never helped.
+- A Whombat Home works on its own: your phone claims it straight on your Wi-Fi, offers its own Link right away, and
+  the apps open it on its own pages, going through a Whombat only when nothing else reaches it.
+- Manage your Whombats can remove a Whombat Home from Your homes, also one that is off or gone: open its ⋯ and
+  choose Remove.
+- Archived channels are back in sight: find them under Settings → People, bring one back, or as the owner delete it
+  for good. On the web, right-click a channel to change or archive it.
+- A Whombat Home box works without a Whombat: claim it with the phone app on your home Wi-Fi, turn on its own Link
+  and add it to your account with the code it shows, then open it from anywhere, on your phone or at app.whombat.com.
+- Manage your Whombats lists your Whombat Home boxes too, under Your homes, and opens them from there.
 - Whombat runs noticeably cooler and quieter on desk screens, especially on the Software page, while keeping its
   animations just as smooth.
 - Manage your Whombats shows all your Whombats on one page, on the web and in the phone app: open one, rename it, change

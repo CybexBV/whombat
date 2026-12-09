@@ -66,6 +66,19 @@ export const HOME_WORDS = treeCatalogs(
       },
       emptyTitle: 'Add your Whombat',
       emptySub: 'Your account is ready. Now add the Whombat you installed at home.',
+      homeBox: {
+        kind: 'Whombat Home',
+        name: 'Your Whombat Home',
+      },
+      addHome: {
+        label: 'Or a Whombat Home',
+        title: 'Add a Whombat Home',
+        line: 'Your home’s box. It works without a Whombat.',
+        how: 'The first time, claim it with the Whombat app on a phone on the same Wi-Fi: Add a box → Whombat Home, then type the six letters on its screen.',
+        later: 'Once its own Link is on, it opens here too.',
+        android: 'Get it for Android',
+        iphone: 'Get it for iPhone',
+      },
       steps: {
         install: { t: 'Install it', d: 'Put Whombat on a computer that stays on.' },
         easy: { t: 'Choose Easy', d: 'Its screen then shows a code, like ABCD-EFGH.' },
@@ -113,6 +126,13 @@ export const HOME_WORDS = treeCatalogs(
       confirm: 'Add it',
       confirming: 'Adding…',
       doneTitle: '{name} is added',
+      home: {
+        kicker: 'ADD A WHOMBAT HOME',
+        confirmTitle: 'Add this Whombat Home?',
+        showing: 'It’s the Whombat Home whose screen shows {code}.',
+        name: 'Your Whombat Home',
+        doneNext: 'Its own Link connects in a moment. Then you open it here, from your Whombats.',
+      },
     },
     boxMenu: {
       kicker: 'YOUR WHOMBATS',
@@ -185,6 +205,19 @@ export const HOME_WORDS = treeCatalogs(
       },
       emptyTitle: 'Voeg je Whombat toe',
       emptySub: 'Je account is klaar. Voeg nu de Whombat toe die je thuis hebt geïnstalleerd.',
+      homeBox: {
+        kind: 'Whombat Home',
+        name: 'Je Whombat Home',
+      },
+      addHome: {
+        label: 'Of een Whombat Home',
+        title: 'Whombat Home toevoegen',
+        line: 'De box van je huis. Hij werkt zonder Whombat.',
+        how: 'Claim hem de eerste keer met de Whombat-app op een telefoon op dezelfde Wi-Fi: Box toevoegen → Whombat Home, en typ dan de zes letters op zijn scherm.',
+        later: 'Zodra zijn eigen Link aan staat, open je hem ook hier.',
+        android: 'Download voor Android',
+        iphone: 'Download voor iPhone',
+      },
       steps: {
         install: { t: 'Installeer hem', d: 'Zet Whombat op een computer die aan blijft.' },
         easy: { t: 'Kies Eenvoudig', d: 'Het scherm toont dan een code, zoals ABCD-EFGH.' },
@@ -233,6 +266,13 @@ export const HOME_WORDS = treeCatalogs(
       confirm: 'Toevoegen',
       confirming: 'Toevoegen…',
       doneTitle: '{name} is toegevoegd',
+      home: {
+        kicker: 'WHOMBAT HOME TOEVOEGEN',
+        confirmTitle: 'Deze Whombat Home toevoegen?',
+        showing: 'Het is de Whombat Home waarvan het scherm {code} laat zien.',
+        name: 'Je Whombat Home',
+        doneNext: 'Zijn eigen Link maakt zo verbinding. Daarna open je hem hier, vanuit je Whombats.',
+      },
     },
     boxMenu: {
       kicker: 'JOUW WHOMBATS',

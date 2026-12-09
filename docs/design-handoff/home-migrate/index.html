@@ -1,0 +1,1390 @@
+<!doctype html>
+<html lang="en" class="standalone" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Migrate from Home Assistant</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* The mock's own chrome (outside the app frame). */
+  :root { --page: #e9e3d9; --page-ink: #221d18; --page-mut: #6e655c; --page-line: rgba(34,29,24,.14); --page-card: #fbf9f5; }
+  :root[data-theme="dark"] { --page: #100e0c; --page-ink: #f1ebe3; --page-mut: #a0958a; --page-line: rgba(255,255,255,.14); --page-card: #1c1815; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--page); color: var(--page-ink); padding: 0 16px; font-family: 'Bricolage Grotesque', system-ui, sans-serif; font-size: 15px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+  .mockbar { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; padding: 12px 0; max-width: 1440px; margin: 0 auto; }
+  .mockbar h1 { font-size: 15px; font-weight: 600; margin: 0 auto 0 0; }
+  .mockbar h1 span { color: var(--page-mut); font-weight: 400; }
+  .seg { display: inline-flex; align-items: center; gap: 8px; font: 500 11px 'DM Mono', monospace; letter-spacing: .06em; text-transform: uppercase; color: var(--page-mut); }
+  .seg > div { display: inline-flex; flex-wrap: wrap; padding: 3px; border-radius: 11px; background: var(--page-line); }
+  .seg button { font: 500 13px 'Bricolage Grotesque', system-ui, sans-serif; color: var(--page-mut); border: 0; background: none; padding: 5px 10px; border-radius: 8px; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--page-card); color: var(--page-ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+  .screens-row { max-width: 1440px; margin: 0 auto 12px; display: flex; flex-wrap: wrap; gap: 10px 22px; }
+  .notes { max-width: 1120px; margin: 8px auto 40px; }
+  .notes h2 { font-size: 21px; letter-spacing: -.01em; margin: 28px 0 12px; }
+  .notes > p { color: var(--page-mut); margin: -4px 0 14px; max-width: 820px; }
+  .notes ol { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; counter-reset: n; }
+  .notes li { counter-increment: n; background: var(--page-card); border: 1px solid var(--page-line); border-radius: 14px; padding: 14px 16px 15px; }
+  .notes li b { display: block; margin-bottom: 3px; }
+  .notes li b::before { content: counter(n) '  '; font: 500 12px 'DM Mono', monospace; color: var(--page-mut); white-space: pre; }
+  .notes li span { color: var(--page-mut); }
+  button:focus-visible, a:focus-visible, input:focus-visible, [role="radio"]:focus-visible { outline: 2px solid var(--brand, #7d6353); outline-offset: 2px; }
+  body.shot { padding: 0; }
+  body.shot .mockbar, body.shot .notes, body.shot .screens-row { display: none; }
+  body.shot .app { border: 0; border-radius: 0; box-shadow: none; margin: 0; }
+  /* Pictures show a screen whole: the frame grows past 900 (844) px when the screen is longer. */
+  body.shot .app { height: auto; min-height: 900px; }
+  body.shot .app[data-phone] { min-height: 844px; }
+  body.shot .app .shell { min-height: inherit; }
+  body.shot .app .work { height: auto; }
+  body.shot .app .main { overflow: visible; }
+  body.shot .app[data-dialog] { height: 900px; }
+  body.shot .app[data-dialog][data-phone] { height: 844px; }
+  body.shot .app[data-dialog] .work { height: 100%; }
+  body.shot .app[data-dialog] .main { overflow: hidden; }
+
+  /* The app: Whombat's tokens, light and dark (@whombat/tokens). */
+  .app {
+    --bg: #fbf9f5; --side: #f3eee6; --room-wall: #b98552; --sf: #fffdf9; --sf2: #f1ece4; --ink: #221d18; --ink2: #3d352e; --mut: #6e655c;
+    --line: rgba(34,29,24,.09); --line2: rgba(34,29,24,.18); --brand: #7d6353; --btn: #221d18; --btnfg: #f5f2ed;
+    --ok: #3e7b58; --warn: #8d6d2d; --bad: #9f5540; --sel: rgba(34,29,24,.06); --warn-text: #765b27; --ok-text: #36694a;
+    --chart1: #3a78bd; --chart2: #d9762f; --chart3: #1e9a72; --chart4: #6e3bb4; --ov: rgba(34,29,24,.32);
+    --lit: #d9762f; --lit-bg: rgba(217,118,47,.13); --knob: #fffdf9; --warn-bg: rgba(141,109,45,.09); --warn-line: rgba(141,109,45,.38);
+    --ok-bg: rgba(62,123,88,.08); --ok-line: rgba(62,123,88,.34);
+    --sans: 'Bricolage Grotesque', system-ui, sans-serif; --mono: 'DM Mono', ui-monospace, monospace;
+  }
+  .app[data-theme="dark"] {
+    --bg: #1c1815; --side: #171411; --room-wall: #b98552; --sf: #24201c; --sf2: #2e2925; --ink: #f1ebe3; --ink2: #d8cfc4; --mut: #a0958a;
+    --line: rgba(255,255,255,.08); --line2: rgba(255,255,255,.16); --brand: #d2b49a; --btn: #f1ebe3; --btnfg: #1c1815;
+    --ok: #6fcf97; --warn: #e0b75e; --bad: #e59a85; --sel: rgba(255,255,255,.07); --warn-text: #e0b75e; --ok-text: #6fcf97;
+    --chart1: #4a8ad0; --chart2: #d06a28; --chart3: #1f9a70; --chart4: #8450d4; --ov: rgba(0,0,0,.55);
+    --lit: #e39a5c; --lit-bg: rgba(208,106,40,.2); --knob: #f1ebe3; --warn-bg: rgba(224,183,94,.09); --warn-line: rgba(224,183,94,.4);
+    --ok-bg: rgba(111,207,151,.08); --ok-line: rgba(111,207,151,.32);
+  }
+  .app { position: relative; max-width: 1440px; height: 900px; margin: 0 auto; background: var(--bg); color: var(--ink); font-family: var(--sans); border-radius: 14px; overflow: hidden; border: 1px solid var(--page-line); box-shadow: 0 30px 80px -40px rgba(0,0,0,.45); }
+  .app[data-phone] { max-width: 390px; height: 844px; }
+  .app a { color: inherit; text-decoration: none; }
+  .app button { font-family: var(--sans); color: inherit; }
+  .app svg { flex: none; }
+  .shell { display: grid; grid-template-columns: 256px minmax(0, 1fr); height: 100%; }
+  .app[data-phone] .shell { display: flex; flex-direction: column; }
+  .work { min-width: 0; min-height: 0; display: flex; flex-direction: column; height: 100%; }
+  .main { flex: 1; min-height: 0; overflow: auto; }
+
+  /* The Home box's frame (../home-box/): name menu, Home, People, Settings, the person at the foot. */
+  .side { background: var(--side); border-right: 1px solid var(--line); padding: 20px 12px 16px; display: flex; flex-direction: column; min-height: 0; overflow: auto; }
+  .app[data-phone] .side { display: none; }
+  .nav a { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 12px; border-radius: 10px; font-size: 15px; color: var(--ink2); }
+  .nav a:hover { background: var(--sel); }
+  .nav a[aria-current] { background: var(--sel); color: var(--ink); font-weight: 600; }
+  .me { margin-top: auto; display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--line); padding: 16px 10px 4px; font-size: 14px; color: var(--ink2); }
+  .me i { width: 32px; height: 32px; border-radius: 50%; background: #d9c3a9; color: #221d18; display: grid; place-items: center; font: 600 11px var(--sans); font-style: normal; flex: none; }
+  .me i.t3 { background: #e3c6cf; } .me i.t4 { background: #c5cfdc; }
+  .me .tx { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+  .me .tx b { font-weight: 600; font-size: 14.5px; color: var(--ink); }
+  .me .tx small { font-size: 13px; color: var(--mut); }
+  .switcher { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; margin: -4px 0 22px; padding: 6px 8px; border: 0; border-radius: 8px; background: none; font: 700 17px var(--sans); color: var(--ink); text-align: left; }
+  .switcher .chev { margin-left: auto; color: var(--mut); display: inline-flex; }
+  .hmark { position: relative; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; flex: none; background: color-mix(in srgb, var(--room-wall) 16%, var(--sf)); color: color-mix(in srgb, var(--room-wall) 72%, var(--ink)); }
+  .hmark .dot { position: absolute; right: -1px; bottom: -1px; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 2px var(--side); }
+  .homeline { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; font-size: 13.5px; color: var(--mut); }
+
+  /* Phone-width web bar, and the phone app (iOS drawing). */
+  .phonebar { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--bg); flex: none; }
+  .phonebar button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px; border: 0; background: none; font-size: 14px; border-radius: 10px; cursor: pointer; }
+  .os { height: 44px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 26px 0 30px; font: 600 15px var(--sans); }
+  .os span { display: inline-flex; gap: 6px; align-items: center; }
+  .navrow { height: 48px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px; }
+  .navrow a, .navrow button { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; padding: 0 8px; border: 0; background: none; font-size: 16px; color: var(--brand); cursor: pointer; }
+  .navrow .r { margin-left: auto; }
+  .navrow .sq { width: 44px; height: 44px; justify-content: center; padding: 0; color: var(--ink2); }
+  .app[data-width="native"] .page > .back { display: none; }
+
+  /* Status marks. */
+  .st { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .st.ok { background: var(--ok); }
+  .st.warn { background: var(--warn); }
+  .st.off { background: none; box-shadow: inset 0 0 0 1.5px var(--mut); }
+
+  /* Page frame. */
+  .page { max-width: 1120px; padding: 28px 40px 48px; }
+  .app[data-phone] .page { padding: 18px 16px 32px; }
+  .back { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; color: var(--mut); margin: 0 0 10px; cursor: pointer; background: none; border: 0; padding: 0; min-height: 28px; }
+  .ptop { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .ptop h1 { margin: 0; font-size: 36px; font-weight: 700; letter-spacing: -.02em; line-height: 1.15; }
+  .ptop h1.sm { font-size: 30px; }
+  .app[data-phone] .ptop h1 { font-size: 28px; }
+  .app[data-phone] .ptop h1.sm { font-size: 24px; }
+  .sub { margin: 6px 0 0; font-size: 15px; color: var(--mut); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+  .sub .live { display: inline-flex; align-items: center; gap: 7px; }
+  .acts { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn { height: 38px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line2); background: none; font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; cursor: pointer; white-space: nowrap; color: var(--ink); }
+  .btn:hover { background: var(--sel); }
+  .btn.sm { height: 32px; padding: 0 11px; font-size: 13.5px; border-radius: 9px; }
+  .btn.lg { height: 44px; padding: 0 20px; font-size: 15px; border-radius: 12px; }
+  .btn.ghost { border-color: transparent; color: var(--brand); padding: 0 8px; }
+  .btn.pri { background: var(--btn); border-color: var(--btn); color: var(--btnfg); }
+  .btn.pri:hover { background: var(--btn); opacity: .92; }
+  .btn[disabled] { opacity: .4; cursor: default; }
+  .btn[disabled]:hover { background: none; }
+  .btn.pri[disabled]:hover { background: var(--btn); opacity: .4; }
+  .btn.icon { width: 38px; padding: 0; }
+  .app[data-phone] .btn, .app[data-phone] .btn.sm { height: 44px; }
+  .tabs { display: flex; gap: 22px; margin: 20px 0 0; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+  .tabs a { padding: 10px 0 11px; font-size: 14.5px; color: var(--ink2); border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; cursor: pointer; }
+  .tabs a[aria-current] { color: var(--ink); font-weight: 600; border-color: var(--ink); }
+  .ptabs { display: none; }
+  .app[data-phone] .tabs.home { display: none; }
+  .app[data-phone] .ptabs { display: flex; gap: 4px; background: var(--sf2); border-radius: 12px; padding: 3px; margin-top: 14px; overflow-x: auto; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); }
+  .ptabs a { flex: 1 0 auto; padding: 0 12px; min-height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 9px; font-size: 14px; color: var(--ink2); white-space: nowrap; }
+  .ptabs a[aria-current] { background: var(--sf); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+  .body { display: grid; gap: 16px; margin-top: 20px; }
+  .label { font: 500 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--mut); }
+  .mono { font-family: var(--mono); }
+  .shadow { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; color: var(--mut); line-height: 1.5; margin: 4px 0 0; }
+  .shadow svg { margin-top: 1px; color: var(--mut); }
+
+  /* Cards and rows. */
+  .card { background: var(--sf); border: 1px solid var(--line); border-radius: 16px; min-width: 0; }
+  .ch { display: flex; align-items: center; gap: 12px; padding: 16px 20px 12px; }
+  .ch h3 { margin: 0; font-size: 16.5px; font-weight: 700; letter-spacing: -.01em; }
+  .ch small { display: block; font-size: 13px; color: var(--mut); margin-top: 1px; }
+  .ch .r { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .ic { width: 36px; height: 36px; border-radius: 10px; background: var(--sf2); display: grid; place-items: center; flex: none; color: var(--ink2); }
+  .ic.warn { background: var(--warn-bg); color: var(--warn-text); }
+  .ic.ok { background: var(--ok-bg); color: var(--ok-text); }
+  .two { display: grid; gap: 16px; grid-template-columns: 1fr 1fr; align-items: start; }
+  .col { display: grid; gap: 16px; }
+  .app[data-phone] .two { grid-template-columns: minmax(0, 1fr); }
+  .app[data-phone] .ch { flex-wrap: wrap; padding: 14px 16px 10px; }
+  .app[data-phone] .ch > div:not(.r) { flex: 1 1 0; min-width: 0; }
+  .pad { padding: 0 20px 18px; }
+  .app[data-phone] .pad { padding: 0 16px 16px; }
+  .txt { font-size: 14.5px; color: var(--ink2); line-height: 1.55; margin: 0; }
+  .muted { color: var(--mut); }
+  .warn-text { color: var(--warn-text); }
+  .lr { display: flex; align-items: center; gap: 12px; padding: 10px 20px; border-top: 1px solid var(--line); min-height: 52px; }
+  .lr.first { border-top: 0; }
+  .lr .tx { min-width: 0; flex: 1; }
+  .lr .tx b { display: block; font-size: 14.5px; font-weight: 600; }
+  .lr .tx small { display: block; font-size: 13px; color: var(--mut); margin-top: 1px; line-height: 1.45; }
+  .lr .tx small .mono { font-size: 12px; }
+  .app[data-phone] .lr { padding: 10px 16px; }
+  .val { font: 500 14px var(--mono); white-space: nowrap; font-variant-numeric: tabular-nums; text-align: right; }
+  .val small { display: block; font: 400 12px var(--sans); color: var(--mut); margin-top: 2px; }
+  .chip-st { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px 0 8px; border-radius: 999px; background: var(--sf2); font-size: 12.5px; font-weight: 600; white-space: nowrap; color: var(--ink2); }
+  .chip-st.ok { color: var(--ok-text); background: var(--ok-bg); }
+  .chip-st.warn { color: var(--warn-text); background: var(--warn-bg); }
+  .chip-st.plain { padding: 0 10px; font-weight: 500; }
+  .chip-st svg { margin: 0 -2px 0 -1px; }
+  .rnote { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; line-height: 1.45; color: var(--ink2); background: var(--sf2); border-radius: 10px; padding: 8px 11px; margin: 2px 0 4px; }
+  .rnote svg { color: var(--mut); margin-top: 1px; }
+  .rnote.warn { background: var(--warn-bg); }
+  .rnote.warn svg { color: var(--warn-text); }
+  .spin { width: 12px; height: 12px; border-radius: 50%; border: 1.75px solid var(--line2); border-top-color: var(--ink2); display: inline-block; flex: none; animation: spin 1s linear infinite; }
+  body.shot .spin { animation: none; transform: rotate(40deg); }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .toggle { width: 40px; height: 24px; border-radius: 999px; background: var(--line2); position: relative; flex: none; border: 0; cursor: pointer; padding: 0; }
+  .toggle::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--knob); box-shadow: 0 1px 2px rgba(0,0,0,.25); }
+  .toggle[aria-checked="true"] { background: var(--ok); }
+  .toggle[aria-checked="true"]::after { transform: translateX(16px); }
+  .app[data-phone] .toggle { width: 48px; height: 30px; }
+  .app[data-phone] .toggle::after { width: 24px; height: 24px; }
+  .app[data-phone] .toggle[aria-checked="true"]::after { transform: translateX(18px); }
+
+  /* Tiles and rooms, as the Home section draws them today. */
+  .tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); background: var(--sf); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+  .tiles.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .tiles.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .tile { display: block; padding: 14px 18px 15px; border-left: 1px solid var(--line); min-width: 0; }
+  .tile:first-child { border-left: 0; }
+  .tile .v { font: 500 22px var(--mono); letter-spacing: -.02em; margin: 5px 0 2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tile .v small { font-size: 14px; color: var(--mut); margin-left: 2px; letter-spacing: 0; }
+  .tile .s { display: block; font-size: 12.5px; color: var(--mut); line-height: 1.45; }
+  .app[data-phone] .tiles, .app[data-phone] .tiles.four, .app[data-phone] .tiles.three { grid-template-columns: 1fr 1fr; }
+  .app[data-phone] .tile { border-left: 0; border-top: 1px solid var(--line); padding: 12px 14px 13px; }
+  .app[data-phone] .tile:nth-child(even) { border-left: 1px solid var(--line); }
+  .app[data-phone] .tile:nth-child(-n+2) { border-top: 0; }
+  .app[data-phone] .tiles:not(.four) .tile:last-child:nth-child(odd) { grid-column: 1 / -1; border-left: 0; }
+  .app[data-phone] .tile .v { font-size: 19px; }
+  .floor { display: flex; align-items: baseline; gap: 10px; margin: 14px 2px -4px; }
+  .floor h2 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -.01em; }
+  .floor span { color: var(--mut); font-size: 13.5px; }
+  .rooms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .app[data-phone] .rooms { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .room { display: grid; gap: 10px; padding: 15px 18px 16px; cursor: pointer; text-align: left; }
+  .room .top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .room h3 { margin: 0; font-size: 16.5px; font-weight: 700; letter-spacing: -.01em; }
+  .room .temp { font: 500 21px var(--mono); letter-spacing: -.02em; white-space: nowrap; }
+  .facts { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--mut); }
+  .facts span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .facts span.on { color: var(--ink2); }
+  .facts span.on svg { color: var(--lit); }
+
+  /* Settings (the Home box's own page). */
+  .stitle { margin: 0 0 18px; font-size: 36px; font-weight: 700; letter-spacing: -.02em; }
+  .app[data-phone] .stitle { font-size: 28px; margin-bottom: 14px; }
+  .shead { display: flex; align-items: center; gap: 12px; padding: 16px 20px 14px; }
+  .shead b { display: block; font-size: 16.5px; font-weight: 700; }
+  .shead small { display: block; font-size: 13px; color: var(--mut); }
+  .srow { display: grid; grid-template-columns: 200px minmax(0, 1fr) auto; gap: 16px; align-items: start; padding: 14px 20px; border-top: 1px solid var(--line); }
+  .srow > b { font-size: 14px; font-weight: 600; padding-top: 1px; }
+  .srow .t { font-size: 14px; color: var(--ink2); line-height: 1.5; }
+  .srow .t small { display: block; font-size: 13px; color: var(--mut); margin-top: 2px; }
+  .srow .t b { font-weight: 600; color: var(--ink); }
+  .srow .t .chip-st { margin-top: 6px; }
+  .srow .a { display: flex; gap: 8px; align-items: center; }
+  .srow.ctlrow { align-items: center; }
+  .srow.paused { background: var(--warn-bg); }
+  .srow.new { position: relative; }
+  .app[data-phone] .srow { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 13px 16px; }
+  .app[data-phone] .srow > b { grid-column: 1 / -1; }
+
+  /* ---------------------------------------------------------------------------------------------------------------
+     The migration wizard: a page in the Home box's frame. The Home section's language holds: cards of rows, the app's
+     green for what is done, quiet words in --mut, waiting and needing-a-look words in --warn-text, nothing red.
+     --------------------------------------------------------------------------------------------------------------- */
+  .wz { max-width: 960px; }
+  .kick { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font: 500 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--mut); }
+  .kick svg { color: #18bcf2; }
+  .lead { margin: 8px 0 0; font-size: 15.5px; color: var(--ink2); line-height: 1.55; max-width: 760px; }
+  .app[data-phone] .lead { font-size: 15px; }
+  .stepper { list-style: none; margin: 22px 0 0; padding: 0; display: flex; align-items: center; flex-wrap: wrap; row-gap: 8px; }
+  .stepper li { display: flex; align-items: center; gap: 9px; font-size: 14px; color: var(--mut); white-space: nowrap; }
+  .stepper li + li::before { content: ''; width: 40px; height: 1.5px; background: var(--line2); margin: 0 12px; }
+  .stepper li.done + li::before { background: var(--ok); }
+  .stepper i { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font: 500 12px var(--mono); font-style: normal; box-shadow: inset 0 0 0 1.5px var(--line2); }
+  .stepper li.done { color: var(--ink2); }
+  .stepper li.done i { background: var(--ok); color: var(--btnfg); box-shadow: none; }
+  .stepper li[aria-current] { color: var(--ink); font-weight: 600; }
+  .stepper li[aria-current] i { background: var(--btn); color: var(--btnfg); box-shadow: none; }
+  .pstep { display: none; }
+  .app[data-phone] .stepper { display: none; }
+  .app[data-phone] .pstep { display: block; margin: 14px 0 0; }
+  .pstep small { font-size: 13px; color: var(--mut); }
+  .pstep small b { color: var(--ink); font-weight: 600; }
+  .pstep .bars { display: flex; gap: 4px; margin-top: 7px; }
+  .pstep .bars i { flex: 1; height: 4px; border-radius: 999px; background: var(--line2); }
+  .pstep .bars i.done { background: var(--ok); }
+  .pstep .bars i.cur { background: var(--ink); }
+  .wz-foot { display: flex; align-items: center; gap: 10px; margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--line); }
+  .wz-foot .sp { margin-left: auto; }
+  .wz-foot .note { font-size: 13px; color: var(--mut); }
+  .app[data-phone] .wz-foot { position: sticky; bottom: 0; z-index: 2; flex-direction: column; align-items: stretch; gap: 8px; margin: 20px -16px -32px; padding: 12px 16px 20px; background: var(--bg); }
+  .app[data-phone] .wz-foot > .btn { width: 100%; }
+  .app[data-phone] .wz-foot .note { order: -1; text-align: center; }
+  /* The web at phone width has no bar of its own for Back and Later: they sit under the step's button. */
+  .wz-foot .frow { display: flex; align-items: center; gap: 8px; }
+  .wz-foot .frow .sp { flex: 1; margin: 0; }
+  .phtop { margin-top: 14px; }
+  .phtop .btn { width: 100%; height: 44px; }
+
+  /* Step 1: a Home Assistant to pick, each tested live. */
+  .pk { display: grid; grid-template-columns: 22px 44px minmax(0, 1fr) minmax(0, 300px); gap: 14px 16px; align-items: start; padding: 18px 20px; border-top: 1px solid var(--line); cursor: pointer; }
+  .pk.first { border-top: 0; }
+  .pk:hover { background: var(--sel); }
+  .pk[aria-checked="true"] { background: var(--sel); }
+  .pk[aria-disabled="true"] { cursor: default; }
+  .pk[aria-disabled="true"]:hover { background: none; }
+  .pk[aria-disabled="true"] .nm, .pk[aria-disabled="true"] .halogo { opacity: .6; }
+  .rd { width: 20px; height: 20px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--line2); margin-top: 11px; background: var(--sf); }
+  .pk[aria-checked="true"] .rd { box-shadow: inset 0 0 0 6px var(--ink); }
+  .pk[aria-disabled="true"] .rd { background: var(--sf2); }
+  .halogo { width: 44px; height: 44px; border-radius: 12px; background: var(--sf2); display: grid; place-items: center; }
+  .pk .nm b { display: block; font-size: 16px; font-weight: 700; letter-spacing: -.005em; }
+  .pk .nm small { display: block; font-size: 13px; color: var(--mut); margin-top: 2px; }
+  .pk .nm small .mono { font-size: 12.5px; color: var(--ink2); }
+  .via { display: inline-flex; align-items: center; gap: 7px; margin-top: 8px; font-size: 13.5px; color: var(--ink2); }
+  /* A Whombat's mark, as the name menu draws it (../home-box/): its letter on its colour. */
+  .wmark { width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; flex: none; font: 650 11.5px var(--sans); background: color-mix(in srgb, var(--acc) 16%, var(--sf)); color: var(--acct); }
+  .wmark.purple { --acc: var(--chart4); --acct: color-mix(in srgb, var(--chart4) 72%, var(--ink)); }
+  .wmark.teal { --acc: color-mix(in srgb, var(--chart3) 58%, var(--chart1)); --acct: color-mix(in srgb, var(--chart3) 52%, var(--ink)); }
+  .pk .test { display: grid; justify-items: start; gap: 6px; font-size: 13px; color: var(--mut); line-height: 1.45; }
+  .pk .test.warn { color: var(--warn-text); }
+  .app[data-phone] .pk { grid-template-columns: 22px minmax(0, 1fr); padding: 16px; gap: 10px 12px; }
+  .app[data-phone] .pk .halogo { display: none; }
+  .app[data-phone] .pk .test { grid-column: 2; }
+  .lkline { display: flex; gap: 12px; align-items: flex-start; padding: 16px 20px; }
+  .lkline .tx b { display: block; font-size: 14.5px; font-weight: 600; margin-bottom: 2px; }
+  .lkline .tx p { margin: 0; font-size: 14px; color: var(--ink2); line-height: 1.55; }
+  .app[data-phone] .lkline { padding: 14px 16px; }
+  .belowlist { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 20px 14px; border-top: 1px solid var(--line); font-size: 13.5px; color: var(--mut); }
+  .belowlist .btn { margin-left: auto; }
+  .app[data-phone] .belowlist { padding: 12px 16px 14px; }
+  .app[data-phone] .belowlist .btn { margin-left: 0; width: 100%; }
+
+  /* Step 2: what Bring in brings. */
+  .bi-head { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; padding: 18px 20px 16px; }
+  .bi-head h2 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -.015em; }
+  .bi-head p { margin: 4px 0 0; font-size: 13.5px; color: var(--mut); }
+  .bi-head .btn { margin-left: auto; }
+  .grp { padding: 12px 20px 4px; border-top: 1px solid var(--line); }
+  .grp + .lr { border-top: 0; }
+  .app[data-phone] .grp { padding: 12px 16px 4px; }
+  .lr .n { font: 500 14px var(--mono); white-space: nowrap; color: var(--ink); }
+  .lr.sub2 .tx b { font-weight: 500; }
+  .lr .gl { width: 28px; height: 28px; border-radius: 8px; background: var(--sf2); color: var(--ink2); display: grid; place-items: center; flex: none; align-self: flex-start; margin-top: 2px; }
+  .lr .gl.warn { background: var(--warn-bg); color: var(--warn-text); }
+  .lr .gl.ok { background: var(--ok-bg); color: var(--ok-text); }
+
+  /* Step 3: rooms and guesses. */
+  .rmrow { display: flex; align-items: center; gap: 10px; padding: 9px 20px; border-top: 1px solid var(--line); font-size: 14.5px; min-height: 44px; }
+  .rmrow .c { margin-left: auto; font: 400 13px var(--mono); color: var(--mut); white-space: nowrap; }
+  .rmrow .chip-st { height: 22px; font-size: 12px; }
+  .flr { display: flex; align-items: baseline; justify-content: space-between; padding: 14px 20px 6px; border-top: 1px solid var(--line); }
+  .flr.first { border-top: 0; padding-top: 4px; }
+  .flr b { font-size: 13.5px; font-weight: 700; }
+  .flr span { font-size: 12.5px; color: var(--mut); }
+  .app[data-phone] .rmrow, .app[data-phone] .flr { padding-left: 16px; padding-right: 16px; }
+  .gs { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 4px 12px; padding: 14px 20px; border-top: 1px solid var(--line); }
+  .gs.first { border-top: 0; }
+  .gs .gl { width: 28px; height: 28px; border-radius: 8px; background: var(--sf2); color: var(--ink2); display: grid; place-items: center; grid-row: span 2; }
+  .gs .gl.ok { background: var(--ok-bg); color: var(--ok-text); }
+  .gs .w b { font-size: 14.5px; font-weight: 600; }
+  .gs .w small { display: block; font-size: 12.5px; color: var(--mut); margin-top: 1px; }
+  .gs .w small .mono { font-size: 12px; }
+  .gs .g { margin: 4px 0 0; font-size: 14px; color: var(--ink2); line-height: 1.5; }
+  .gs .ga { grid-column: 2; display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+  .gs .ga .done { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ok-text); font-weight: 600; }
+  .gs .ga .done small { font-weight: 400; color: var(--mut); }
+  .app[data-phone] .gs { padding: 14px 16px; }
+  .app[data-phone] .gs .ga .btn { flex: 1; }
+  .mstat { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin: 0 20px 4px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .mstat div { padding: 10px 14px; border-left: 1px solid var(--line); }
+  .mstat div:first-child { border-left: 0; }
+  .mstat b { display: block; font: 500 19px var(--mono); }
+  .mstat span { display: block; font-size: 12.5px; color: var(--mut); line-height: 1.35; margin-top: 2px; }
+  .mstat .warn b { color: var(--warn-text); }
+  .app[data-phone] .mstat { margin: 0 16px 4px; }
+  .app[data-phone] .mstat div { padding: 9px 10px; }
+  .sugg .tx small .mono { color: var(--ink2); }
+
+  /* Step 4: Shadow or Take over. */
+  .choice { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 24px; align-items: stretch; }
+  .app[data-phone] .choice { grid-template-columns: minmax(0, 1fr); margin-top: 18px; gap: 12px; }
+  .opt { display: flex; flex-direction: column; gap: 12px; padding: 22px 24px 22px; }
+  .opt.rec { border: 2px solid var(--ink); padding: 21px 23px 21px; }
+  .opt .oh { display: flex; align-items: center; gap: 12px; }
+  .opt h2 { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -.015em; }
+  .opt .oh .chip-st { margin-left: auto; }
+  .opt > p { margin: 0; font-size: 15px; color: var(--ink2); line-height: 1.55; }
+  .opt ul { list-style: none; margin: 2px 0 0; padding: 0; display: grid; gap: 9px; }
+  .opt li { display: flex; gap: 10px; align-items: flex-start; font-size: 14.5px; line-height: 1.45; color: var(--ink2); }
+  .opt li svg { margin-top: 1px; color: var(--ok); }
+  .opt li .nb { width: 22px; height: 22px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--line2); display: grid; place-items: center; font: 500 11.5px var(--mono); color: var(--ink); flex: none; }
+  .opt .rnote { margin: 2px 0 0; }
+  .opt .go { margin-top: auto; padding-top: 6px; }
+  .opt .go .btn { width: 100%; }
+  .app[data-phone] .opt { padding: 18px 16px; }
+  .app[data-phone] .opt.rec { padding: 17px 15px; }
+  .app[data-phone] .opt h2 { font-size: 21px; }
+
+  /* Shadow: the day's match score, the week, nothing sent. */
+  .banner { display: flex; align-items: center; gap: 16px; padding: 18px 20px; }
+  .banner.ok { background: var(--ok-bg); border-color: var(--ok-line); }
+  .banner .tx { flex: 1; min-width: 0; }
+  .banner .tx b { display: block; font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
+  .banner .tx small { display: block; font-size: 14px; color: var(--ink2); margin-top: 3px; line-height: 1.5; }
+  .banner .acts { flex-wrap: nowrap; }
+  .app[data-phone] .banner { flex-wrap: wrap; padding: 15px 16px; }
+  .app[data-phone] .banner .acts { width: 100%; margin: 0; flex-direction: column; }
+  .app[data-phone] .banner .acts .btn { width: 100%; }
+  .tile .v.word { font-family: var(--sans); font-weight: 700; font-size: 21px; letter-spacing: -.01em; }
+  .tile .v.ok { color: var(--ok-text); }
+  .tile .s a { color: var(--warn-text); font-weight: 600; }
+  .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; padding: 0 20px 6px; }
+  .week.eight { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+  .day { display: grid; align-content: start; gap: 4px; padding: 11px 12px 12px; border-radius: 12px; background: var(--sf2); cursor: pointer; min-width: 0; }
+  .day .wd { font-size: 12.5px; color: var(--mut); white-space: nowrap; }
+  .day .sc { font: 500 19px var(--mono); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .day .ds { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink2); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .day .ds small { font-weight: 400; color: var(--mut); }
+  .day .ex { font-size: 12px; color: var(--mut); margin-top: -3px; }
+  .day .bar { height: 4px; border-radius: 999px; background: var(--line2); overflow: hidden; margin-top: 2px; }
+  .day .bar i { display: block; height: 100%; background: var(--ok); border-radius: 999px; }
+  .day.today { background: none; box-shadow: inset 0 0 0 1.5px var(--line2); }
+  .day.today .bar i { background: var(--ink2); }
+  .day.warn .ds { color: var(--warn-text); }
+  .day.warn .bar i { background: var(--warn); }
+  .day.good .ds svg { color: var(--ok); }
+  .wkfoot { padding: 10px 20px 16px; font-size: 13px; color: var(--mut); line-height: 1.5; }
+  /* On a phone the week is a list, one day a row: the day, its bar, its score, its state. */
+  .app[data-phone] .week, .app[data-phone] .week.eight { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 0 16px 6px; }
+  .app[data-phone] .day { grid-template-columns: 46px minmax(0, 1fr) 60px 88px; grid-template-areas: "wd bar sc ds" ". . . ex"; align-items: center; column-gap: 10px; row-gap: 0; padding: 10px 12px; }
+  .app[data-phone] .day .wd { grid-area: wd; }
+  .app[data-phone] .day .bar { grid-area: bar; margin: 0; }
+  .app[data-phone] .day .sc { grid-area: sc; font-size: 15px; text-align: right; white-space: nowrap; }
+  .app[data-phone] .day .ds { grid-area: ds; }
+  .app[data-phone] .day .ex { grid-area: ex; margin: 0; }
+  .app[data-phone] .day.today .ds { white-space: normal; line-height: 1.3; }
+  .app[data-phone] .wkfoot { padding: 10px 16px 14px; }
+  .dif { flex-wrap: wrap; }
+  .dif .acts2 { display: flex; gap: 8px; }
+  .app[data-phone] .dif .acts2 { width: 100%; }
+  .app[data-phone] .dif .acts2 .btn { flex: 1; }
+  .halogo.sm { width: 36px; height: 36px; border-radius: 10px; }
+
+  /* Take over: three stages, each with its state and Hand back. */
+  .stages { display: grid; gap: 14px; margin-top: 22px; }
+  .stage { display: grid; grid-template-columns: 64px minmax(0, 1fr); }
+  .stage .nb { padding: 20px 0 0 20px; }
+  .stage .nb i { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font: 500 13px var(--mono); font-style: normal; box-shadow: inset 0 0 0 1.5px var(--line2); color: var(--ink2); }
+  .stage.done .nb i { background: var(--ok); color: var(--btnfg); box-shadow: none; }
+  .stage.now .nb i { background: var(--btn); color: var(--btnfg); box-shadow: none; }
+  .stage .sb { padding: 18px 20px 18px 0; min-width: 0; }
+  .stage .sh { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .stage .sh h3 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -.01em; }
+  .stage .sh .r { margin-left: auto; display: flex; gap: 8px; }
+  .stage .sb > p { margin: 6px 0 0; font-size: 14.5px; color: var(--ink2); line-height: 1.55; max-width: 760px; }
+  .stage.wait .sh h3, .stage.wait .sb > p { color: var(--mut); }
+  .stage .prog { display: flex; gap: 3px; height: 8px; margin: 14px 0 4px; max-width: 560px; }
+  .stage .prog i { display: block; height: 100%; border-radius: 999px; min-width: 8px; }
+  .prog i.done { background: var(--ok); } .prog i.look { background: var(--warn); } .prog i.busy { background: var(--ink2); } .prog i.ready { background: var(--line2); }
+  .tlist { margin: 14px 0 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: center; padding: 12px 16px; border-top: 1px solid var(--line); }
+  .tr.first { border-top: 0; }
+  .tr .tn b { font-size: 14.5px; font-weight: 600; }
+  .tr .tn small { display: flex; align-items: flex-start; gap: 6px; font-size: 13px; color: var(--mut); margin-top: 2px; line-height: 1.45; }
+  .tr .tn small svg, .tr .tn small .spin { margin-top: 2px; }
+  .tr .tn small.ok svg { color: var(--ok); }
+  .tr .tn small.warn { color: var(--warn-text); }
+  .tr .ta { display: flex; gap: 8px; align-items: center; }
+  .tr.open { background: var(--sel); }
+  .tr .pairs { grid-column: 1 / -1; display: grid; gap: 8px; margin: 6px 0 2px; }
+  .pair { display: grid; grid-template-columns: minmax(0, 300px) 18px minmax(0, 1fr); gap: 4px 10px; align-items: start; padding: 10px 12px; border-radius: 10px; background: var(--sf); border: 1px solid var(--line); font-size: 13.5px; }
+  .pair .ha b, .pair .hm b { display: block; font-weight: 600; color: var(--ink); }
+  .pair .ha small { display: block; font-size: 12.5px; color: var(--mut); margin-top: 1px; }
+  .pair .ha small.mono { font: 400 12px var(--mono); overflow-wrap: anywhere; }
+  .pair .ar { color: var(--mut); margin-top: 1px; }
+  .pair .hm span { color: var(--ink2); line-height: 1.5; }
+  .pair.stays { grid-template-columns: minmax(0, 1fr); background: none; border-style: dashed; color: var(--mut); }
+  .tfoot2 { padding: 10px 16px 12px; border-top: 1px solid var(--line); font-size: 13px; color: var(--mut); line-height: 1.5; }
+  .app[data-phone] .stage { grid-template-columns: 48px minmax(0, 1fr); }
+  .app[data-phone] .stage .nb { padding: 17px 0 0 14px; }
+  .app[data-phone] .stage .nb i { width: 26px; height: 26px; font-size: 12px; }
+  .app[data-phone] .stage .sb { padding: 15px 16px 16px 0; }
+  .app[data-phone] .tlist { margin-left: -48px; }
+  .app[data-phone] .tr { padding: 12px 14px; gap: 8px 12px; }
+  .app[data-phone] .tr.look .ta { grid-column: 1 / -1; }
+  .app[data-phone] .tr.look .ta .btn { flex: 1; }
+  .app[data-phone] .pair { grid-template-columns: minmax(0, 1fr); }
+  .app[data-phone] .pair .ar { transform: rotate(90deg); justify-self: start; }
+  .endrow { display: flex; align-items: center; gap: 14px; margin-top: 18px; padding: 16px 20px; flex-wrap: wrap; }
+  .endrow p { margin: 0; font-size: 13.5px; color: var(--mut); flex: 1; min-width: 240px; line-height: 1.5; }
+  .app[data-phone] .endrow { padding: 14px 16px; }
+  .app[data-phone] .endrow .btn { width: 100%; }
+
+  /* A dialog over the page; a sheet from the bottom on a phone. */
+  .scrim { position: absolute; inset: 0; background: var(--ov); display: grid; place-items: center; z-index: 10; }
+  .dlg { width: 540px; max-width: calc(100% - 32px); background: var(--sf); border-radius: 18px; padding: 24px 24px 20px; box-shadow: 0 30px 80px -20px rgba(0,0,0,.45); }
+  .dlg h2 { margin: 0; font-size: 21px; font-weight: 700; letter-spacing: -.01em; }
+  .dlg > p { margin: 8px 0 0; font-size: 14.5px; color: var(--ink2); line-height: 1.55; }
+  .dlg .dl { margin: 14px 0 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .dlg .dl .lr { min-height: 44px; padding: 9px 14px; }
+  .dlg .dacts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+  .app[data-phone] .scrim { place-items: end stretch; }
+  .app[data-phone] .dlg { width: 100%; max-width: none; border-radius: 18px 18px 0 0; padding: 20px 16px 28px; }
+  .app[data-phone] .dlg .dacts { flex-direction: column-reverse; }
+  .app[data-phone] .dlg .dacts .btn { width: 100%; height: 48px; }
+
+  /* The card on Home while the migration runs. */
+  .mig { display: flex; align-items: center; gap: 14px; padding: 15px 18px; }
+  .mig .tx { flex: 1; min-width: 0; }
+  .mig .tx b { display: block; font-size: 15px; font-weight: 700; }
+  .mig .tx small { display: block; font-size: 13.5px; color: var(--ink2); margin-top: 2px; line-height: 1.45; }
+  .mig .dots { display: flex; gap: 4px; margin-top: 8px; }
+  .mig .dots i { width: 22px; height: 6px; border-radius: 999px; background: var(--line2); }
+  .mig .dots i.g { background: var(--ok); }
+  .mig .dots i.t { background: none; box-shadow: inset 0 0 0 1.5px var(--ink2); }
+  .app[data-phone] .mig { flex-wrap: wrap; padding: 13px 14px; }
+  .app[data-phone] .mig .btn { flex: 1 1 100%; }
+
+  /* The states, one by one: a sheet for building, not a page of the app. */
+  .sheet { display: grid; grid-template-columns: 230px minmax(0, 1fr); border-top: 1px solid var(--line); }
+  .sheet.first { border-top: 0; }
+  .sheet > .cap { padding: 14px 0 12px 20px; font-size: 13px; color: var(--mut); line-height: 1.4; }
+  .sheet > .cap b { display: block; font-size: 13.5px; color: var(--ink); font-weight: 600; margin-bottom: 1px; }
+  .sheet > .pk, .sheet > .gs, .sheet > .srow, .sheet > .lr { border-top: 0; }
+  .sheet > .padx { padding: 12px 20px 12px 0; }
+  .sheet .tr { border: 1px solid var(--line); border-radius: 12px; }
+  .sheet .week { display: flex; flex-wrap: wrap; }
+  .sheet .day { width: 150px; }
+  .sheet .stage { border: 1px solid var(--line); border-radius: 14px; background: var(--sf); }
+  .app[data-phone] .sheet { grid-template-columns: minmax(0, 1fr); }
+  .app[data-phone] .sheet > .cap { padding: 12px 16px 0; }
+  .app[data-phone] .sheet > .padx { padding: 10px 16px 12px; }
+  .joined { display: grid; justify-items: start; gap: 8px; max-width: 460px; padding: 20px 22px; border: 1px solid var(--line); border-radius: 16px; background: var(--sf); }
+  .joined .tick { width: 36px; height: 36px; border-radius: 50%; background: var(--ok-bg); color: var(--ok-text); display: grid; place-items: center; }
+  .joined b { font-size: 17px; }
+  .joined p { margin: 0; font-size: 14px; color: var(--ink2); line-height: 1.5; }
+  .joined .acts { margin: 6px 0 0 auto; }
+</style>
+</head>
+<body>
+<div class="mockbar">
+  <h1>Whombat Home · migrate from Home Assistant <span>· mockup, 9 December 2026</span></h1>
+  <div class="seg">Theme <div id="seg-theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></div></div>
+  <div class="seg">Width <div id="seg-width"><button data-v="desktop">1440</button><button data-v="phone">390</button><button data-v="native">iPhone app</button></div></div>
+  <div class="seg">Words <div id="seg-lang"><button data-v="en">English</button><button data-v="nl">Nederlands</button></div></div>
+</div>
+<div class="screens-row">
+  <div class="seg">Screen <div id="seg-screen">
+    <button data-v="pick">1 Home Assistant</button><button data-v="bringin">2 Bring in</button><button data-v="rooms">3 Rooms and devices</button><button data-v="choose">4 Shadow or Take over</button><button data-v="shadow">Shadow</button><button data-v="takeover">Take over</button><button data-v="handback">Hand back everything</button><button data-v="home">Home</button><button data-v="settings">Settings</button><button data-v="states">Each state</button>
+  </div></div>
+  <div class="seg">Shadow <div id="seg-day"><button data-v="running">Day 7 running</button><button data-v="ready">7 good days</button></div></div>
+  <div class="seg">Take over <div id="seg-stage"><button data-v="rooms">Room by room</button><button data-v="done">All done</button></div></div>
+  <div class="seg">Who looks <div id="seg-who"><button data-v="owner">The owner</button><button data-v="admin">An admin</button><button data-v="member">A member</button></div></div>
+</div>
+<div class="app" id="app"></div>
+
+<div class="notes">
+  <h2>What this shows</h2>
+  <p>A Whombat Home that comes into an account whose Whombats already reach Home Assistant offers to move the home over, in one guided flow inside the Home box’s own pages, on the web and the phone. It ties together what exists: Bring in, the rooms and guesses Bring in makes, matching values for Compare, the shadow week, the switch-over one automation at a time and the Control switch. The made-up home Linden Lane (Mara Okafor, its owner, with her Whombats Burrow HQ and Riverside; Ines Rahman, an admin; Teo Lindqvist, a member). Names, addresses, entity ids and figures are stand-ins. NOTES.md next to this file holds the decisions and both languages’ words.</p>
+  <ol>
+    <li><b>Pick the Home Assistant</b><span>Every Home Assistant your Whombats reach, tested live, with the Whombat that reaches it. The one that works is picked; one that can’t be used says why and what to do.</span></li>
+    <li><b>Bring in, then check</b><span>What Bring in brings and what stays in Home Assistant, then the rooms with Home’s guesses to say yes to or change, and the values it compares.</span></li>
+    <li><b>Shadow or Take over</b><span>Shadow: Home Assistant runs the house, Home listens and sends nothing. Take over: three steps, each on your yes, each handed back with one button.</span></li>
+    <li><b>A score every day</b><span>The share of today’s readings that matched Home Assistant, the shadow week’s days, and proof that nothing was sent. After seven good days in a row, Home offers to take over.</span></li>
+    <li><b>Room by room</b><span>Control first, then each room’s automations and scenes, then the energy manager. Each room shows what moves, its state, and Hand back.</span></li>
+    <li><b>Leave and come back</b><span>Later keeps your place. A card on Home and two rows in Settings bring you back, and say where the move stands.</span></li>
+  </ol>
+</div>
+
+<script>
+/* Lucide line icons, 1.75 stroke. */
+const I = {
+  home: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  right: '<path d="m9 18 6-6-6-6"/>',
+  back: '<path d="m15 18-6-6 6-6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+  info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
+  alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  dash: '<circle cx="12" cy="12" r="10"/><path d="M8 12h8"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  swap: '<path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>',
+  key: '<path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
+  ear: '<path d="M6 8.5a6.5 6.5 0 1 1 13 0c0 6-6 6-6 10a3.5 3.5 0 1 1-7 0"/><path d="M15 8.5a2.5 2.5 0 0 0-5 0v1a2 2 0 1 1 0 4"/>',
+  refresh: '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
+  help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+  merge: '<path d="m8 6 4-4 4 4"/><path d="M12 2v10.3a4 4 0 0 1-1.172 2.872L4 22"/><path d="m20 22-5-5"/>',
+  layers: '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
+  zap: '<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>',
+  sparkles: '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/>',
+  compare: '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M11 18H8a2 2 0 0 1-2-2V9"/>',
+  arrow: '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+  bulb: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>',
+  blinds: '<path d="M3 3h18"/><path d="M20 7H8"/><path d="M20 11H8"/><path d="M10 19h10"/><path d="M8 15h12"/><path d="M4 3v14"/><circle cx="4" cy="19" r="2"/>',
+  thermo: '<path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/>',
+  drop: '<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>',
+  motion: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+  plug: '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
+  battery: '<rect x="2" y="7" width="16" height="10" rx="2"/><path d="M22 11v2"/><path d="M6 11v2M10 11v2"/>',
+  wifi: '<path d="M12 20h.01"/><path d="M2 8.82a15 15 0 0 1 20 0"/><path d="M5 12.86a10 10 0 0 1 14 0"/><path d="M8.5 16.43a5 5 0 0 1 7 0"/>',
+  window: '<rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M12 3v18M4 12h16"/>',
+  door: '<path d="M18 20V6a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v14"/><path d="M2 20h20"/><path d="M14 12v.01"/>',
+  cable: '<path d="M4 9a2 2 0 0 1-2-2V5h6v2a2 2 0 0 1-2 2Z"/><path d="M3 5V3"/><path d="M7 5V3"/><path d="M19 15V6.5a3.5 3.5 0 0 0-7 0v11a3.5 3.5 0 0 1-7 0V9"/><path d="M17 21v-2"/><path d="M21 21v-2"/><path d="M22 19h-6v-2a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2Z"/>',
+  logo: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+};
+const icon = (n, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
+// Home Assistant's own mark (Simple Icons, CC0; packages/brand's connection mark), in its own blue.
+const HA_D = 'M22.939 10.627 13.061.749a1.505 1.505 0 0 0-2.121 0l-9.879 9.878C.478 11.21 0 12.363 0 13.187v9c0 .826.675 1.5 1.5 1.5h9.227l-4.063-4.062a2.034 2.034 0 0 1-.664.113c-1.13 0-2.05-.92-2.05-2.05s.92-2.05 2.05-2.05 2.05.92 2.05 2.05c0 .233-.041.456-.113.665l3.163 3.163V9.928a2.05 2.05 0 0 1-1.15-1.84c0-1.13.92-2.05 2.05-2.05s2.05.92 2.05 2.05a2.05 2.05 0 0 1-1.15 1.84v8.127l3.146-3.146A2.051 2.051 0 0 1 18 12.239c1.13 0 2.05.92 2.05 2.05s-.92 2.05-2.05 2.05c-.25 0-.488-.047-.709-.13L12.9 20.602v3.088h9.6c.825 0 1.5-.675 1.5-1.5v-9c0-.825-.477-1.977-1.061-2.561z';
+const haMark = (s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"><path fill="#18BCF2" d="${HA_D}"/></svg>`;
+const wmark = (name) => (name === RIVER ? '<span class="wmark teal" aria-hidden="true">R</span>' : '<span class="wmark purple" aria-hidden="true">B</span>');
+const st = (l) => `<i class="st ${l}" aria-hidden="true"></i>`;
+const spin = '<i class="spin" aria-hidden="true"></i>';
+const chip = (l, words, ic = null) => `<span class="chip-st ${l}">${ic ? icon(ic, 14) : l === 'plain' ? '' : st(l)}${words}</span>`;
+
+/* ----- State of the mock ----- */
+const state = { screen: 'pick', theme: 'light', width: 'desktop', lang: 'en', who: 'owner', day: 'running', stage: 'rooms' };
+const P = () => state.width !== 'desktop';
+const N = () => state.width === 'native';
+const NL = () => state.lang === 'nl';
+const CAN = () => state.who !== 'member';
+const OWNER = () => state.who === 'owner';
+
+/* ----- The words, English and Dutch side by side ([en, nl]); {name} fills in. -----
+   Dutch follows docs/decisions/i18n.md: informal “je”, Home is “Thuis”, the box the “Home-box”, Shadow “meekijken”
+   (as What it reads already says), Take over “overnemen” and Hand back “teruggeven” (as the switch-over page says). */
+const HOME = 'Linden Lane';
+const BURROW = 'Burrow HQ';
+const RIVER = 'Riverside';
+const W = {
+  // The frame.
+  'nav.home': ['Home', 'Thuis'], 'nav.people': ['People', 'Mensen'], 'nav.settings': ['Settings', 'Instellingen'],
+  'role.owner': ['Owner', 'Eigenaar'], 'role.admin': ['Admin', 'Beheerder'], 'role.member': ['Member', 'Lid'],
+  'places': ['Places', 'Plekken'], 'later': ['Later', 'Later'], 'back': ['Back', 'Terug'], 'continue': ['Continue', 'Verder'],
+  'cancel': ['Cancel', 'Annuleren'], 'open': ['Open', 'Openen'], 'change': ['Change', 'Wijzigen'],
+
+  // The wizard's own.
+  'kick': ['Migrate from Home Assistant', 'Overzetten van Home Assistant'],
+  'step1': ['Home Assistant', 'Home Assistant'], 'step2': ['Bring in', 'Binnenhalen'], 'step3': ['Rooms and devices', 'Ruimtes en apparaten'], 'step4': ['Shadow or Take over', 'Meekijken of overnemen'],
+  'stepOf': ['Step {n} of 4', 'Stap {n} van 4'],
+  'laterNote': ['Later keeps your place.', 'Later onthoudt waar je was.'],
+
+  // Step 1.
+  'pick.h1': ['Which Home Assistant runs {home}?', 'Welke Home Assistant regelt {home} nu?'],
+  'pick.lead': ['Your Whombats reach these, and each was tested just now. Pick the one that runs this home.', 'Je Whombats bereiken deze, en ze zijn net allemaal getest. Kies die dit huis regelt.'],
+  'pick.list': ['Home Assistant on your Whombats', 'Home Assistant op je Whombats'],
+  'pick.tested': ['Tested at {time}', 'Getest om {time}'],
+  'pick.at': ['Home Assistant {version} at {address}', 'Home Assistant {version} op {address}'],
+  'pick.through': ['Through {whombat}', 'Via {whombat}'],
+  'pick.throughTwo': ['Through {whombat}, and {other} too', 'Via {whombat}, en ook via {other}'],
+  'pick.works': ['Works', 'Werkt'],
+  'pick.worksLine': ['A Home Assistant administrator’s connection · KNX found · 13 rooms, 145 devices', 'Verbinding van een Home Assistant-beheerder · KNX gevonden · 13 ruimtes, 145 apparaten'],
+  'pick.cant': ['Can’t use it', 'Niet te gebruiken'],
+  'pick.notAdmin': ['Its connection isn’t a Home Assistant administrator’s, and Bring in needs one. Connect it again as an administrator in {whombat}’s Connections.', 'De verbinding is niet van een Home Assistant-beheerder, en Binnenhalen heeft dat nodig. Koppel hem opnieuw als beheerder bij Koppelingen van {whombat}.'],
+  'pick.testing': ['Testing…', 'Testen…'],
+  'pick.noAnswer': ['Doesn’t answer. Check that it’s on and that {whombat} can reach it, then test again.', 'Antwoordt niet. Kijk of hij aanstaat en of {whombat} erbij kan, en test opnieuw.'],
+  'pick.refused': ['Turned the token away. Make a new token in Home Assistant and put it in {whombat}’s connection.', 'Wees het token af. Maak een nieuw token in Home Assistant en zet het in de koppeling van {whombat}.'],
+  'pick.noKnx': ['Runs no KNX, and Home starts from the KNX setup. Set up Home Assistant’s KNX integration first.', 'Draait geen KNX, en Thuis begint bij de KNX-opzet. Zet eerst de KNX-integratie van Home Assistant op.'],
+  'pick.notHere': ['Not in the list? Connect Home Assistant on one of your Whombats, in Connections, then test again.', 'Staat hij er niet bij? Koppel Home Assistant op een van je Whombats, bij Koppelingen, en test opnieuw.'],
+  'pick.testAgain': ['Test again', 'Opnieuw testen'],
+  'pick.tokenTitle': ['What Continue does', 'Wat Verder doet'],
+  'pick.tokenLine': ['{whombat} makes a token in this Home Assistant, named “Whombat Home · {home}”, and gives it to the Home box. From then on Home reads Home Assistant itself. That token is all that’s added there: nothing else in Home Assistant changes until you take over.', '{whombat} maakt in deze Home Assistant een token met de naam “Whombat Home · {home}” en geeft het aan de Home-box. Daarna leest Thuis Home Assistant zelf. Alleen dat token komt erbij: verder verandert er niets in Home Assistant tot je overneemt.'],
+
+  // Step 2.
+  'bi.h1': ['Bring in your home', 'Haal je huis binnen'],
+  'bi.lead': ['Home read your Home Assistant setup. This is what it brings in, and what stays in Home Assistant. Reading it changed nothing there.', 'Thuis las je Home Assistant-opzet. Dit haalt het binnen, en dit blijft in Home Assistant. Het lezen veranderde daar niets.'],
+  'bi.title': ['3 floors, 13 rooms, 145 devices', '3 verdiepingen, 13 ruimtes, 145 apparaten'],
+  'bi.read': ['312 values in all · Read from Home Assistant at {time}', '312 waarden in totaal · Gelezen uit Home Assistant om {time}'],
+  'bi.readAgain': ['Read it again', 'Opnieuw inlezen'],
+  'bi.devices': ['Devices', 'Apparaten'],
+  'bi.knxKinds': ['52 lights, 22 heating valves, 22 blinds, 13 thermostats, 9 sensors', '52 lampen, 22 verwarmingskleppen, 22 zonweringen, 13 thermostaten, 9 sensoren'],
+  'bi.knxThrough': ['Through {address}, on a tunnel of its own', 'Via {address}, op een eigen tunnel'],
+  'bi.shellyKinds': ['14 plugs and meters, 8 switches', '14 stekkers en meters, 8 schakelaars'],
+  'bi.n.devices': ['{n} devices', '{n} apparaten'], 'bi.n.values': ['{n} values', '{n} waarden'],
+  'bi.victron': ['Victron GX', 'Victron GX'], 'bi.charger': ['Car charger', 'Laadpaal'], 'bi.menerga': ['Ventilation (Menerga)', 'Ventilatie (Menerga)'],
+  'bi.modbusLine': ['Modbus, one request at a time', 'Modbus, één vraag tegelijk'],
+  'bi.look': ['Needs a look', 'Even naar kijken'],
+  'bi.noRoom': ['3 devices have no room in Home Assistant', '3 apparaten hebben geen ruimte in Home Assistant'],
+  'bi.noRoomLine': ['Home guesses one; you check it in the next step', 'Thuis gokt er een; die kijk je in de volgende stap na'],
+  'bi.twice': ['2 KNX group addresses are used twice', '2 KNX-groepsadressen worden twee keer gebruikt'],
+  'bi.twiceLine': ['Ceiling, Kitchen island 1/1/4, 1/1/5; Home reads each once', 'Plafond, Keukeneiland 1/1/4, 1/1/5; Thuis leest elk één keer'],
+  'bi.auto': ['Automations and scenes', 'Automatiseringen en scènes'],
+  'bi.autoN': ['31 automations', '31 automatiseringen'],
+  'bi.autoLine': ['Home wrote its own version of 23. They stay off: Home Assistant keeps running all 31 until you take over.', 'Thuis schreef van 23 een eigen versie. Die blijven uit: Home Assistant blijft alle 31 draaien tot je overneemt.'],
+  'bi.scenesN': ['12 scenes', '12 scènes'],
+  'bi.scenesLine': ['Home made 10 of them, as buttons in their rooms.', 'Thuis maakte er 10 na, als knoppen in hun ruimtes.'],
+  'bi.staysN': ['8 automations and 2 scenes stay in Home Assistant', '8 automatiseringen en 2 scènes blijven in Home Assistant'],
+  'bi.staysLine': ['They send messages to phones, play music or use Hue lights, which Home doesn’t do. Home Assistant keeps running them.', 'Ze sturen berichten naar telefoons, spelen muziek af of gebruiken Hue-lampen, en dat doet Thuis niet. Home Assistant blijft ze draaien.'],
+  'bi.leftOut': ['Left out for now', 'Voorlopig weggelaten'],
+  'bi.leftOutLine': ['Home doesn’t do these yet; Home Assistant keeps them', 'Thuis doet dit nog niet; Home Assistant houdt ze'],
+  'bi.zigbee': ['14 Zigbee devices', '14 Zigbee-apparaten'], 'bi.cloud': ['6 cloud services', '6 clouddiensten'], 'bi.cloudLine': ['Weather, music and the like', 'Weer, muziek en dergelijke'],
+  'bi.rest': ['Dashboards, history and add-ons', 'Dashboards, geschiedenis en add-ons'], 'bi.restLine': ['They stay in Home Assistant as they are', 'Die blijven zoals ze zijn in Home Assistant'],
+  'bi.submit': ['Bring in 145 devices', '145 apparaten binnenhalen'],
+  'bi.until': ['Bring this in before {time}, or read it again.', 'Haal dit binnen vóór {time}, of lees het opnieuw in.'],
+
+  // Step 3.
+  'rm.h1': ['Check rooms and devices', 'Kijk ruimtes en apparaten na'],
+  'rm.lead': ['Home put your devices where Home Assistant has them. Where Home Assistant didn’t say, Home guessed: check its guesses. You can change any of it later.', 'Thuis zette je apparaten waar Home Assistant ze heeft. Waar Home Assistant niets zei, deed Thuis een gok: kijk die na. Je kunt alles later nog veranderen.'],
+  'rm.rooms': ['Rooms', 'Ruimtes'], 'rm.roomsSub': ['13 rooms on 3 floors · 145 devices', '13 ruimtes op 3 verdiepingen · 145 apparaten'],
+  'rm.floorRooms': ['{n} rooms · {d} devices', '{n} ruimtes · {d} apparaten'],
+  'rm.guessed': ['1 guessed', '1 gegokt'],
+  'rm.guesses': ['Guesses to check', 'Gokken om na te kijken'],
+  'rm.guessesSub': ['{left} of {all} left · What you leave stays as it is', 'nog {left} van {all} · Wat je laat staan, blijft zo'],
+  'rm.right': ['Right', 'Klopt'], 'rm.checked': ['Checked', 'Nagekeken'], 'rm.byYou': ['by you at {time}', 'door jou om {time}'],
+  'rm.keepOne': ['Keep as one', 'Eén ruimte houden'], 'rm.keepApart': ['Keep apart', 'Apart houden'],
+  'rm.noRoomHa': ['no room in Home Assistant', 'geen ruimte in Home Assistant'],
+  'rm.g.number': ['Put in the {room}: its name starts with {nr}, the {room}’s room number.', 'In {room} gezet: de naam begint met {nr}, het kamernummer van {room}.'],
+  'rm.g.name': ['Put in the {room}: its name says so.', 'In {room} gezet: dat zegt de naam.'],
+  'rm.g.dpt': ['Read as a temperature in °C: Home Assistant doesn’t say what it measures.', 'Gelezen als temperatuur in °C: Home Assistant zegt niet wat hij meet.'],
+  'rm.g.floor': ['Put on the First floor: Home Assistant gives it no floor, and its devices are on the first floor’s KNX line.', 'Op de eerste verdieping gezet: Home Assistant geeft hem geen verdieping, en zijn apparaten zitten op de KNX-lijn van de eerste verdieping.'],
+  'rm.g.merge': ['One room with “{other}”: Home Assistant had both, sharing one thermostat.', 'Eén ruimte met “{other}”: Home Assistant had ze allebei, met één thermostaat.'],
+  'rm.areaLine': ['A room · {n} devices', 'Een ruimte · {n} apparaten'],
+  'rm.match': ['Compared with Home Assistant', 'Vergeleken met Home Assistant'],
+  'rm.matchSub': ['During Shadow, each value is checked against its Home Assistant entity.', 'Tijdens meekijken wordt elke waarde vergeleken met zijn entiteit in Home Assistant.'],
+  'rm.m.bringIn': ['matched by Bring in', 'gekoppeld door Binnenhalen'],
+  'rm.m.guess': ['by a guess, to check', 'door een gok, om na te kijken'],
+  'rm.m.none': ['not compared', 'niet vergeleken'],
+  'rm.suggested': ['Suggested: {entity}', 'Voorstel: {entity}'],
+  'rm.useIt': ['Use it', 'Gebruiken'],
+  'rm.useAll': ['Use 12 suggestions', '12 voorstellen gebruiken'],
+  'rm.oneByOne': ['Check them one by one', 'Een voor een nakijken'],
+  'rm.footNote': ['Guesses you don’t check stay as they are.', 'Gokken die je niet nakijkt, blijven zoals ze zijn.'],
+
+  // Step 4.
+  'ch.h1': ['Shadow first, or take over?', 'Eerst meekijken, of overnemen?'],
+  'ch.lead': ['Either way Home Assistant keeps running, and you can switch from one to the other whenever you like.', 'Hoe je ook kiest, Home Assistant blijft draaien, en je kunt altijd van het een naar het ander.'],
+  'ch.shadow': ['Shadow', 'Meekijken'], 'ch.startHere': ['Start here', 'Begin hier'],
+  'ch.shadowText': ['Home Assistant keeps running your home. Home listens to every device, checks what it reads against Home Assistant each day, and sends nothing.', 'Home Assistant blijft je huis regelen. Thuis luistert naar elk apparaat, vergelijkt elke dag wat het leest met Home Assistant, en stuurt niets.'],
+  'ch.s1': ['Control stays paused: nothing goes to your devices', 'De bediening blijft gepauzeerd: er gaat niets naar je apparaten'],
+  'ch.s2': ['Home Assistant’s 31 automations keep running', 'De 31 automatiseringen van Home Assistant blijven draaien'],
+  'ch.s3': ['Each day, a score for how well the two match', 'Elke dag een score voor hoe goed de twee overeenkomen'],
+  'ch.s4': ['After seven good days in a row, Home offers to take over', 'Na zeven goede dagen op rij biedt Thuis aan om over te nemen'],
+  'ch.startShadow': ['Start Shadow', 'Begin met meekijken'],
+  'ch.take': ['Take over', 'Overnemen'],
+  'ch.takeText': ['Home takes over in three steps, each when you say so. You can hand each step back, and Home Assistant keeps running as a fallback.', 'Thuis neemt het over in drie stappen, elk als jij het zegt. Elke stap kun je teruggeven, en Home Assistant blijft draaien als vangnet.'],
+  'ch.t1': ['Control: Home switches lights, blinds and heating', 'Bediening: Thuis bedient lampen, zonwering en verwarming'],
+  'ch.t2': ['Automations and scenes, one room at a time', 'Automatiseringen en scènes, ruimte voor ruimte'],
+  'ch.t3': ['The energy manager', 'De energiemanager'],
+  'ch.takeWarn': ['Without Shadow, nobody has checked yet that Home reads each device the way Home Assistant does.', 'Zonder meekijken heeft nog niemand nagekeken of Thuis elk apparaat net zo leest als Home Assistant.'],
+  'ch.foot': ['Nothing in Home Assistant is ever deleted. It keeps running until you switch it off yourself.', 'Er wordt nooit iets verwijderd uit Home Assistant. Het blijft draaien tot je het zelf uitzet.'],
+
+  // Shadow.
+  'sh.h1': ['Home is listening', 'Thuis kijkt mee'],
+  'sh.sub': ['Shadow since Saturday 5 December · Home Assistant runs your home', 'Meekijken sinds zaterdag 5 december · Home Assistant regelt je huis'],
+  'sh.takeNow': ['Take over now', 'Nu overnemen'],
+  'sh.matched': ['Matched today', 'Vandaag gelijk'],
+  'sh.matchedSub': ['of {n} readings so far', 'van {n} metingen tot nu toe'],
+  'sh.toExplain1': ['1 to explain', '1 te verklaren'],
+  'sh.good': ['Good days in a row', 'Goede dagen op rij'],
+  'sh.goodV': ['{n} of 7', '{n} van 7'],
+  'sh.goodSub': ['The seventh can be today', 'De zevende kan vandaag zijn'],
+  'sh.goodSubReady': ['6 to 12 December', '6 tot en met 12 december'],
+  'sh.sent': ['Sent to your devices', 'Naar je apparaten gestuurd'],
+  'sh.nothing': ['Nothing', 'Niets'],
+  'sh.sentSub': ['since Saturday 5 December, 10:31', 'sinds zaterdag 5 december, 10:31'],
+  'sh.ha': ['Home Assistant', 'Home Assistant'],
+  'sh.haV': ['31 on', '31 aan'],
+  'sh.haSub': ['automations, and its energy manager · untouched', 'automatiseringen, en zijn energiemanager · niets aangeraakt'],
+  'sh.week': ['The shadow week', 'De schaduwweek'],
+  'sh.weekSub': ['Each day, how many of its readings matched Home Assistant’s', 'Per dag, hoeveel van de metingen overeenkwamen met Home Assistant'],
+  'sh.dGood': ['Good', 'Goed'], 'sh.dExplained': ['1 explained', '1 verklaard'], 'sh.dToday': ['Today, so far', 'Vandaag, tot nu toe'],
+  'sh.weekFoot': ['A day is good when every value matched or each difference was Home being right, with at least 95 % of the day read and no gap longer than 10 minutes. Open a day to read its report.', 'Een dag is goed als elke waarde klopte of elk verschil Thuis was die gelijk had, met minstens 95 % van de dag gelezen en geen gat langer dan 10 minuten. Open een dag om zijn verslag te lezen.'],
+  'sh.explain': ['To explain today', 'Vandaag te verklaren'],
+  'sh.explainSub': ['When Home was right, say so, and the day stays good.', 'Had Thuis gelijk, zeg het, en de dag blijft goed.'],
+  'sh.difName': ['Right blind · Office', 'Rechter zonwering · Kantoor'],
+  'sh.difWhat': ['Home: 70 % closed · Home Assistant: 65 % closed · since 11:50', 'Thuis: 70 % dicht · Home Assistant: 65 % dicht · sinds 11:50'],
+  'sh.homeRight': ['Home is right', 'Thuis heeft gelijk'],
+  'sh.nothingSent': ['Nothing was sent', 'Er is niets verstuurd'],
+  'sh.nothingSentLine': ['Control is paused for Shadow, so the Home box refuses every control. It stopped 3 tries this week: Teo Lindqvist twice from his phone, the Kitchen wall screen once.', 'De bediening is gepauzeerd voor meekijken, dus de Home-box weigert elke bediening. Deze week hield hij 3 pogingen tegen: Teo Lindqvist twee keer vanaf zijn telefoon, het wandscherm in de keuken één keer.'],
+  'sh.haLine': ['Home Assistant runs your home. Home reads it with its own token and changed nothing there.', 'Home Assistant regelt je huis. Thuis leest het met een eigen token en veranderde daar niets.'],
+  'sh.haState': ['Answers · checked {time}', 'Antwoordt · gecontroleerd om {time}'],
+  'sh.foot': ['You can take over now, or wait for the seventh good day: Home offers it then.', 'Je kunt nu overnemen, of wachten op de zevende goede dag: dan biedt Thuis het aan.'],
+  'sh.ready': ['Seven good days in a row', 'Zeven goede dagen op rij'],
+  'sh.readyLine': ['From 6 to 12 December, Home read your home just as Home Assistant did. It can take over now, one step at a time.', 'Van 6 tot en met 12 december las Thuis je huis net zoals Home Assistant. Het kan nu overnemen, stap voor stap.'],
+  'sh.keep': ['Keep listening', 'Blijf meekijken'],
+
+  // Take over.
+  'to.h1': ['Taking over from Home Assistant', 'Overnemen van Home Assistant'],
+  'to.sub': ['Since Monday 14 December · one step at a time · Home Assistant stays as a fallback', 'Sinds maandag 14 december · stap voor stap · Home Assistant blijft als vangnet'],
+  'to.s': ['Step {n}', 'Stap {n}'],
+  'to.done': ['Done', 'Klaar'], 'to.waiting': ['Waiting', 'Wacht'],
+  'to.handBack': ['Hand back', 'Teruggeven'], 'to.take': ['Take over', 'Overnemen'], 'to.tryAgain': ['Try again', 'Opnieuw proberen'],
+  'to.c.title': ['Control', 'Bediening'],
+  'to.c.text': ['Home switches lights, blinds and heating since Monday 14 December, 09:12. Home Assistant’s automations still run wherever Home hasn’t taken over.', 'Thuis bedient lampen, zonwering en verwarming sinds maandag 14 december, 09:12. De automatiseringen van Home Assistant draaien nog overal waar Thuis niet overnam.'],
+  'to.r.title': ['Automations and scenes, room by room', 'Automatiseringen en scènes, ruimte voor ruimte'],
+  'to.r.count': ['{n} of 11 taken over', '{n} van 11 overgenomen'],
+  'to.r.text': ['Taking a room over switches Home Assistant’s automations there off and Home’s on at the same moment, so the two never both run. Handing it back does the opposite.', 'Neem je een ruimte over, dan gaan de automatiseringen van Home Assistant daar uit en die van Thuis aan, op hetzelfde moment, zodat ze nooit allebei draaien. Teruggeven doet het omgekeerde.'],
+  'to.ready': ['{what} ready', '{what} klaar'],
+  'to.runs': ['Home runs {what} · since {when}', 'Thuis draait {what} · sinds {when}'],
+  'to.a1': ['1 automation', '1 automatisering'], 'to.an': ['{n} automations', '{n} automatiseringen'],
+  'to.and1scene': ['{a} and 1 scene', '{a} en 1 scène'], 'to.andScenes': ['{a} and {n} scenes', '{a} en {n} scènes'],
+  'to.keeps': ['Home Assistant keeps 1: it sends a message to phones.', 'Home Assistant houdt er 1: die stuurt een bericht naar telefoons.'],
+  'to.officeLook': ['Home runs 1 of 2. Home Assistant didn’t answer when Home switched “Office blinds: glare” off, so that one stays with Home Assistant for now.', 'Thuis draait 1 van de 2. Home Assistant antwoordde niet toen Thuis “Office blinds: glare” uitzette, dus die blijft voorlopig bij Home Assistant.'],
+  'to.switching': ['Switching Home Assistant’s automation off…', 'Automatisering van Home Assistant uitzetten…'],
+  'to.handing': ['Switching Home Assistant’s automations back on…', 'Automatiseringen van Home Assistant weer aanzetten…'],
+  'to.goesOff': ['goes off in Home Assistant', 'gaat uit in Home Assistant'],
+  'to.stays': ['Stays in Home Assistant: “{name}”, which plays the radio. Home doesn’t do that.', 'Blijft in Home Assistant: “{name}”, die de radio aanzet. Dat doet Thuis niet.'],
+  'to.nothingHere': ['Utility room and Driveway: Home Assistant runs no automations there. 8 automations Home can’t run stay in Home Assistant, which keeps running them.', 'Bijkeuken en Oprit: Home Assistant draait daar geen automatiseringen. 8 automatiseringen die Thuis niet kan draaien blijven in Home Assistant, dat ze blijft draaien.'],
+  'to.e.title': ['The energy manager', 'De energiemanager'],
+  'to.e.text': ['Opens once every room is taken over. Home’s energy manager charges the car with the sun to spare and keeps the battery above 20 %, as Home Assistant’s does; taking it over switches Home Assistant’s off.', 'Gaat open zodra elke ruimte is overgenomen. De energiemanager van Thuis laadt de auto met de zon die over is en houdt de accu boven 20 %, net als die van Home Assistant; overnemen zet die van Home Assistant uit.'],
+  'to.e.textDone': ['Home’s energy manager runs since Friday 18 December, 20:15. Home Assistant’s is off; handing it back switches it on again as it was.', 'De energiemanager van Thuis draait sinds vrijdag 18 december, 20:15. Die van Home Assistant staat uit; teruggeven zet hem weer aan zoals hij was.'],
+  'to.everything': ['Hand back everything', 'Alles teruggeven'],
+  'to.everythingLine': ['Home Assistant runs everything again as it did, and Home goes back to listening.', 'Home Assistant regelt dan alles weer zoals eerst, en Thuis gaat terug naar meekijken.'],
+  'to.allDone': ['Home runs {home}', 'Thuis regelt {home}'],
+  'to.allDoneLine': ['Since Friday 18 December, 20:15. Home Assistant still runs 8 automations Home can’t do, and stays as a fallback until you switch it off yourself. Nothing in it was deleted.', 'Sinds vrijdag 18 december, 20:15. Home Assistant draait nog 8 automatiseringen die Thuis niet kan, en blijft als vangnet tot je het zelf uitzet. Er is niets uit verwijderd.'],
+  'to.subDone': ['Taken over from Monday 14 to Friday 18 December · Home Assistant stays as a fallback', 'Overgenomen van maandag 14 tot en met vrijdag 18 december · Home Assistant blijft als vangnet'],
+  'to.allRooms': ['All 11 taken over: 19 automations and 10 scenes. Each room keeps its Hand back on the switch-over page.', 'Alle 11 overgenomen: 19 automatiseringen en 10 scènes. Elke ruimte houdt zijn Teruggeven op de overstappagina.'],
+  'to.openSwitch': ['Open the switch-over', 'Overstap openen'],
+
+  // Hand back everything.
+  'hb.title': ['Hand everything back to Home Assistant?', 'Alles teruggeven aan Home Assistant?'],
+  'hb.text': ['Home Assistant’s automations go back on as they were, and Home’s go off at the same moment. Then control pauses, and Home goes back to listening.', 'De automatiseringen van Home Assistant gaan weer aan zoals ze waren, en die van Thuis op hetzelfde moment uit. Daarna pauzeert de bediening, en gaat Thuis terug naar meekijken.'],
+  'hb.control': ['Paused again', 'Weer gepauzeerd'],
+
+  // Home and Settings.
+  'tab.rooms': ['Rooms', 'Ruimtes'], 'tab.devices': ['Devices', 'Apparaten'], 'tab.energy': ['Energy', 'Energie'], 'tab.automations': ['Automations', 'Automatiseringen'], 'tab.compare': ['Compare', 'Vergelijken'],
+  'home.connected': ['Home box connected', 'Home-box verbonden'], 'home.live': ['Live', 'Live'], 'home.counts': ['145 devices · 312 values', '145 apparaten · 312 waarden'],
+  'home.card': ['Shadow: Home is listening', 'Meekijken: Thuis kijkt mee'],
+  'home.cardLine': ['Home Assistant runs your home for now. Home reads every device and sends nothing, so the controls rest. 6 of 7 good days · 99.4 % matched today.', 'Home Assistant regelt je huis voorlopig. Thuis leest elk apparaat en stuurt niets, dus de bediening rust. 6 van 7 goede dagen · vandaag 99,4 % gelijk.'],
+  'home.cardMember': ['Home Assistant runs your home for now. Home reads every device and sends nothing, so the controls rest until an owner or admin lets it take over.', 'Home Assistant regelt je huis voorlopig. Thuis leest elk apparaat en stuurt niets, dus de bediening rust tot een eigenaar of beheerder het laat overnemen.'],
+  'home.shadowNote': ['Home only watches for now: it reads your devices and sends nothing to them. Home Assistant still runs your home.', 'Thuis kijkt voorlopig alleen mee: het leest je apparaten en stuurt niets terug. Home Assistant regelt je huis nog.'],
+  'tile.lights': ['Lights on', 'Lampen aan'], 'tile.lightsSub': ['of 52 · 5 rooms', 'van 52 · 5 ruimtes'],
+  'tile.open': ['Open', 'Open'], 'tile.openSub': ['Window · Bathroom', 'Raam · Badkamer'],
+  'tile.using': ['Using now', 'Verbruik nu'], 'tile.usingSub': ['0.6 kW from the sun', '0,6 kW van de zon'],
+  'tile.battery': ['Battery', 'Accu'], 'tile.batterySub': ['Charging · 0.4 kW', 'Laadt · 0,4 kW'],
+  'tile.outside': ['Outside', 'Buiten'], 'tile.outsideSub': ['Garden · 89 % humidity', 'Tuin · 89 % luchtvochtigheid'],
+  'room.lightsOn': ['{on} of {of} on', '{on} van {of} aan'], 'room.lightsOff': ['Lights off', 'Lampen uit'],
+  'room.blindsOpen': ['Blinds open', 'Zonwering open'], 'room.blindsClosed': ['Blinds closed', 'Zonwering dicht'], 'room.blindsPart': ['Blinds {p} % closed', 'Zonwering {p} % dicht'],
+  'room.here': ['Someone here', 'Iemand aanwezig'],
+  'floor.rooms': ['{n} rooms', '{n} ruimtes'],
+  'set.title': ['Settings', 'Instellingen'],
+  'set.about': ['Whombat Home {version} · its key {key}', 'Whombat Home {version} · zijn sleutel {key}'],
+  'set.control': ['Control', 'Bediening'],
+  'set.paused': ['Paused for Shadow', 'Gepauzeerd voor meekijken'],
+  'set.pausedText': ['since Saturday 5 December, 10:31, by you. Home sends nothing while it listens. Turning this on takes control over from Home Assistant: the first step of Take over.', 'sinds zaterdag 5 december, 10:31, door jou. Thuis stuurt niets zolang het meekijkt. Zet je dit aan, dan neem je de bediening over van Home Assistant: de eerste stap van overnemen.'],
+  'set.ha': ['Home Assistant', 'Home Assistant'],
+  'set.haText': ['{name} at {address}, through {whombat}. Home reads it with a token of its own.', '{name} op {address}, via {whombat}. Thuis leest hem met een eigen token.'],
+  'set.haState': ['Answers · checked {time}', 'Antwoordt · gecontroleerd om {time}'],
+  'set.migrate': ['Migrate from Home Assistant', 'Overzetten van Home Assistant'],
+  'set.migShadow': ['Shadow · 6 of 7 good days · 99.4 % matched today', 'Meekijken · 6 van 7 goede dagen · vandaag 99,4 % gelijk'],
+  'set.migShadowNote': ['Home Assistant runs your home; Home listens and sends nothing.', 'Home Assistant regelt je huis; Thuis kijkt mee en stuurt niets.'],
+  'set.you': ['You', 'Jij'], 'set.youText': ['You’re {role} here.', 'Je bent hier {role}.'],
+  'set.youOwner': ['owner', 'eigenaar'], 'set.youAdmin': ['admin', 'beheerder'], 'set.youMember': ['member', 'lid'],
+  'set.youOwnerLine': ['Decides who comes in', 'Bepaalt wie er binnenkomt'], 'set.youAdminLine': ['Sets the home up', 'Richt het huis in'], 'set.youMemberLine': ['Uses the home', 'Gebruikt het huis'],
+  'set.link': ['Its own Link', 'Eigen Link'],
+  'set.linkText': ['Off. You reach it at home and through your Whombats. Switched on, the Home box connects to Whombat’s relay itself, for €2.50 a month.', 'Uit. Je bereikt hem thuis en via je Whombats. Staat hij aan, dan maakt de Home-box zelf verbinding met de relay van Whombat, voor € 2,50 per maand.'],
+  'set.reads': ['What it reads', 'Wat het leest'],
+  'set.readsText': ['KNX (listening only), 22 Shellys, the Victron GX, the car charger and the ventilation', 'KNX (alleen luisteren), 22 Shellys, de Victron GX, de laadpaal en de ventilatie'],
+  'set.readsNote': ['Shadow mode: it sends nothing to them.', 'Alleen meekijken: het stuurt ze niets.'],
+  'set.updates': ['Updates', 'Updates'],
+  'set.updatesText': ['Up to date. Home has its own signed updates, and goes back to the last good one by itself if one fails.', 'Bijgewerkt. Thuis heeft eigen ondertekende updates en gaat vanzelf terug naar de laatste goede als er een mislukt.'],
+  'set.updatesChannel': ['Production updates.', 'Updates van Productie.'],
+  'set.backups': ['Backups', 'Back-ups'],
+  'set.backupsText': ['Every night through Burrow HQ to your backup place, locked with the Home box’s own key: Whombat can’t read them.', 'Elke nacht via Burrow HQ naar je back-upplek, op slot met de eigen sleutel van de Home-box: Whombat kan ze niet lezen.'],
+  'set.backupsLast': ['Last: today 03:12 · 41 MB', 'Laatste: vandaag 03:12 · 41 MB'],
+
+  // States.
+  'stt.pick': ['A Home Assistant to pick', 'Een Home Assistant om te kiezen'],
+  'stt.guess': ['A guess', 'Een gok'],
+  'stt.day': ['A day of the shadow week', 'Een dag van de schaduwweek'],
+  'stt.room': ['A room in Take over', 'Een ruimte bij overnemen'],
+  'stt.stage': ['A step of Take over', 'Een stap van overnemen'],
+  'stt.card': ['The card on Home', 'De kaart op Thuis'],
+  'stt.rows': ['Settings · Migrate from Home Assistant', 'Instellingen · Overzetten van Home Assistant'],
+  'stt.joined': ['Right after joining', 'Meteen na het meedoen'],
+  'x.movedBy': ['Moved to the {room} by you', 'Door jou naar {room} verplaatst'],
+  'x.keptApart': ['Kept apart by you: “Lounge” is a room of its own again', 'Door jou apart gehouden: “Zitkamer” is weer een eigen ruimte'],
+  'x.dayShort': ['Too little read', 'Te weinig gelezen'], 'x.dayGap': ['A gap too long', 'Een te lang gat'], 'x.dayToExplain': ['2 to explain', '2 te verklaren'],
+  'x.dayShortSub': ['91 % read', '91 % gelezen'], 'x.dayGapSub': ['14 min at 03:10', '14 min om 03:10'],
+  'x.handingRow': ['Switching Home Assistant’s 3 automations back on…', 'De 3 automatiseringen van Home Assistant weer aanzetten…'],
+  'x.notTaken': ['Home handed “Living room blinds: sunset” back, but Home Assistant didn’t answer. Home keeps trying.', 'Thuis gaf “Living room blinds: sunset” terug, maar Home Assistant antwoordde niet. Thuis blijft het proberen.'],
+  'x.nothing': ['Home Assistant runs no automations here.', 'Home Assistant draait hier geen automatiseringen.'],
+  'x.stageWait': ['Opens once every room is taken over.', 'Gaat open zodra elke ruimte is overgenomen.'],
+  'x.stageOpen': ['Ready when you are.', 'Klaar wanneer jij het bent.'],
+  'x.stageHanding': ['Handing back…', 'Teruggeven…'],
+  'x.cardStart': ['Migrate from Home Assistant', 'Overzetten van Home Assistant'],
+  'x.cardStartLine': ['Burrow HQ reaches your Home Assistant. Bring your home in from it, let Home listen for a week, then take over step by step.', 'Burrow HQ bereikt je Home Assistant. Haal je huis daaruit binnen, laat Thuis een week meekijken, en neem het daarna stap voor stap over.'],
+  'x.start': ['Start', 'Beginnen'],
+  'x.cardLeft': ['Migrate from Home Assistant: you stopped at Rooms and devices', 'Overzetten van Home Assistant: je stopte bij Ruimtes en apparaten'],
+  'x.cardLeftLine': ['Everything up to there is kept. 4 guesses are left to check.', 'Alles tot daar is bewaard. Er zijn nog 4 gokken om na te kijken.'],
+  'x.goOn': ['Go on', 'Verdergaan'],
+  'x.cardReady': ['Home is ready to take over', 'Thuis is klaar om over te nemen'],
+  'x.cardReadyLine': ['Seven good days in a row. Take over one step at a time, whenever you like.', 'Zeven goede dagen op rij. Neem het stap voor stap over, wanneer je wilt.'],
+  'x.cardTaking': ['Taking over from Home Assistant', 'Overnemen van Home Assistant'],
+  'x.cardTakingLine': ['Control and 3 of 11 rooms so far. Home Assistant still runs the rest.', 'Bediening en tot nu toe 3 van 11 ruimtes. Home Assistant draait de rest nog.'],
+  'x.cardTakingMember': ['Home switches lights, blinds and heating, and runs the automations of 3 rooms so far. Home Assistant still runs the rest.', 'Thuis bedient lampen, zonwering en verwarming, en draait tot nu toe de automatiseringen van 3 ruimtes. Home Assistant draait de rest nog.'],
+  'x.rowNone': ['Bring your home in from Home Assistant, let Home listen for a week, then take over step by step.', 'Haal je huis binnen uit Home Assistant, laat Thuis een week meekijken, en neem het daarna stap voor stap over.'],
+  'x.rowReady': ['Shadow · 7 good days in a row: ready to take over', 'Meekijken · 7 goede dagen op rij: klaar om over te nemen'],
+  'x.rowTaking': ['Taking over · control and 3 of 11 rooms', 'Overnemen · bediening en 3 van 11 ruimtes'],
+  'x.rowTakingNote': ['Home Assistant still runs the rest.', 'Home Assistant draait de rest nog.'],
+  'x.rowDone': ['Done on 18 December: Home runs your home', 'Klaar op 18 december: Thuis regelt je huis'],
+  'x.rowDoneNote': ['Home Assistant still runs 8 automations Home can’t do. Remove it yourself once you don’t need it.', 'Home Assistant draait nog 8 automatiseringen die Thuis niet kan. Haal het zelf weg als je het niet meer nodig hebt.'],
+  'x.haNone': ['None yet.', 'Nog geen.'],
+  'x.joinedOwner': ['You’re the owner of {home}.', 'Je bent de eigenaar van {home}.'],
+  'x.joinedFind': ['You find it in the name menu, under Your homes.', 'Je vindt het in het naammenu, onder Je huizen.'],
+  'x.joinedHa': ['{whombat} reaches a Home Assistant. Open {home} to bring your home in from it.', '{whombat} bereikt een Home Assistant. Open {home} om je huis daaruit binnen te halen.'],
+  'x.close': ['Close', 'Sluiten'], 'x.openHome': ['Open {home}', '{home} openen'],
+};
+// A word in the page's language, with {name} filled in. The home's and Whombats' names are data and never translate.
+function t(key, v = {}) {
+  const pair = W[key];
+  if (!pair) return `[${key}]`;
+  const s = (NL() ? pair[1] : pair[0]) ?? pair[0];
+  return s.replace(/\{(\w+)\}/g, (m, k) => (v[k] ?? { home: HOME, whombat: BURROW }[k] ?? m));
+}
+// Data that a Dutch home would hold in Dutch: rooms, devices. Automation names from Home Assistant stay as they are.
+const D = (en, nl) => (NL() ? nl : en);
+const pct = (n, d = 1) => `${NL() ? n.toFixed(d).replace('.', ',') : n.toFixed(d)} %`;
+const big = (n) => n.toLocaleString(NL() ? 'nl-NL' : 'en-GB');
+
+const WHO = {
+  owner: { name: 'Mara Okafor', ini: 'MO', tone: '', role: 'role.owner' },
+  admin: { name: 'Ines Rahman', ini: 'IR', tone: 't3', role: 'role.admin' },
+  member: { name: 'Teo Lindqvist', ini: 'TL', tone: 't4', role: 'role.member' },
+};
+
+/* ----- The made-up home: 13 rooms on 3 floors, 145 devices. ----- */
+const ROOMS = {
+  living: { en: 'Living room', nl: 'Woonkamer', n: 21, t: 21.4, h: 44, l: [2, 8], blinds: 30 },
+  kitchen: { en: 'Kitchen', nl: 'Keuken', n: 16, t: 21.8, h: 49, l: [2, 6], blinds: 0, here: true },
+  hall: { en: 'Hall', nl: 'Hal', n: 8, t: 19.6, h: 47, l: [1, 3] },
+  office: { en: 'Office', nl: 'Kantoor', n: 11, t: 20.9, h: 41, l: [1, 4], blinds: 60 },
+  utility: { en: 'Utility room', nl: 'Bijkeuken', n: 12, t: 18.7, h: 55, l: [0, 2] },
+  bedroom: { en: 'Main bedroom', nl: 'Slaapkamer', n: 13, t: 18.2, h: 50, l: [0, 5], blinds: 100 },
+  bath: { en: 'Bathroom', nl: 'Badkamer', n: 9, t: 22.6, h: 68, l: [0, 3] },
+  bed2: { en: 'Bedroom 2', nl: 'Slaapkamer 2', n: 10, t: 19.0, h: 48, l: [0, 3], blinds: 40 },
+  bed3: { en: 'Bedroom 3', nl: 'Slaapkamer 3', n: 10, t: 18.8, h: 49, l: [0, 3], blinds: 40 },
+  landing: { en: 'Landing', nl: 'Overloop', n: 5, t: 19.4, l: [0, 2] },
+  garden: { en: 'Garden', nl: 'Tuin', n: 14, t: 4.2, h: 89, l: [0, 8] },
+  barn: { en: 'Barn', nl: 'Schuur', n: 9, t: 6.1, l: [1, 3] },
+  driveway: { en: 'Driveway', nl: 'Oprit', n: 7, t: 4.0, l: [0, 2] },
+};
+const FLOORS = [
+  [['Ground floor', 'Begane grond'], ['living', 'kitchen', 'hall', 'office', 'utility']],
+  [['First floor', 'Eerste verdieping'], ['bedroom', 'bath', 'bed2', 'bed3', 'landing']],
+  [['Outside', 'Buiten'], ['garden', 'barn', 'driveway']],
+];
+const RN = (id) => D(ROOMS[id].en, ROOMS[id].nl);
+const deg = (x) => `${NL() ? x.toFixed(1).replace('.', ',') : x.toFixed(1)} °C`;
+
+/* ----- Shell: the Home box's frame ----- */
+const hmark = () => `<span class="hmark" aria-hidden="true">${icon('home', 13)}<i class="dot"></i></span>`;
+function homeSide(cur) {
+  const w = WHO[state.who];
+  const a = (id, ic, key) => `<a href="#" data-go="${id === 'home' ? 'home' : id === 'settings' ? 'settings' : ''}" ${cur === id ? 'aria-current="page"' : ''}>${icon(ic)}<span>${t(key)}</span></a>`;
+  return `<aside class="side" aria-label="Home box"><button class="switcher" aria-haspopup="menu">${hmark()}<span>${HOME}</span><span class="chev">${icon('down', 15)}</span></button>
+    <nav class="nav" aria-label="Home box">${a('home', 'home', 'nav.home')}${a('people', 'users', 'nav.people')}${a('settings', 'gear', 'nav.settings')}</nav>
+    <div class="me"><i class="${w.tone}" aria-hidden="true">${w.ini}</i><span class="tx"><b>${w.name}</b><small>${t(w.role)}</small></span></div></aside>`;
+}
+// The phone app: Back to where it came from; the wizard's pages have Later at the right.
+const WIZ = ['pick', 'bringin', 'rooms', 'choose'];
+function navBack() {
+  const i = WIZ.indexOf(state.screen);
+  if (i > 0) return t(['step1', 'step2', 'step3'][i - 1]);
+  if (state.screen === 'settings') return t('nav.home');
+  if (state.screen === 'home') return t('back');
+  return t('nav.home');
+}
+function shell(content, cur = 'home') {
+  const os = `<div class="os"><b>9:41</b><span>${icon('wifi', 16)}${icon('battery', 18)}</span></div>`;
+  const right = WIZ.includes(state.screen) ? `<button class="r">${t('later')}</button>`
+    : state.screen === 'home' ? `<button class="r sq" aria-label="Home box settings">${icon('gear', 22)}</button>` : '';
+  const top = state.width === 'phone'
+    ? `<div class="phonebar"><button aria-haspopup="dialog">${icon('menu')}${t('places')}</button></div>`
+    : N() ? `${os}<div class="navrow"><a href="#" aria-label="${t('back')}">${icon('back', 22)}${navBack()}</a>${right}</div>` : '';
+  return `<div class="shell">${homeSide(cur)}<div class="work">${top}<main class="main" id="main" tabindex="-1">${content}</main></div></div>`;
+}
+
+/* ----- The wizard's head and foot ----- */
+function wizHead(step, h1, lead) {
+  const steps = [1, 2, 3, 4].map((n) => {
+    const cls = n < step ? 'done' : '';
+    return `<li class="${cls}" ${n === step ? 'aria-current="step"' : ''}><i>${n < step ? icon('check', 14) : n}</i><span>${t(`step${n}`)}</span></li>`;
+  }).join('');
+  const bars = [1, 2, 3, 4].map((n) => `<i class="${n < step ? 'done' : n === step ? 'cur' : ''}"></i>`).join('');
+  return `<p class="kick">${haMark(14)}${t('kick')}</p>
+    <div class="ptop"><h1 class="sm">${h1}</h1></div>
+    <p class="lead">${lead}</p>
+    <ol class="stepper" aria-label="${t('kick')}">${steps}</ol>
+    <div class="pstep"><small>${t('stepOf', { n: step })} · <b>${t(`step${step}`)}</b></small><div class="bars" aria-hidden="true">${bars}</div></div>`;
+}
+function wizFoot({ back = true, primary, note = '', disabled = false }) {
+  const noteHtml = note ? `<span class="note">${note}</span>` : '';
+  const pri = primary ? `<button class="btn lg pri" ${disabled ? 'disabled' : ''}>${primary}</button>` : '';
+  const backBtn = (cls) => `<button class="btn ${cls}">${icon('back', 16)}${t('back')}</button>`;
+  // The iPhone app has Back and Later in its own bar at the top.
+  if (N()) return `<div class="wz-foot">${noteHtml}${pri}</div>`;
+  // The web at phone width: the step's button, then Back and Later in a row under it.
+  if (P()) return `<div class="wz-foot">${noteHtml}${pri}<div class="frow">${back ? backBtn('ghost') : ''}<span class="sp"></span><button class="btn ghost">${t('later')}</button></div></div>`;
+  return `<div class="wz-foot">${back ? backBtn('lg') : ''}${noteHtml}<span class="sp"></span><button class="btn lg ghost">${t('later')}</button>${pri}</div>`;
+}
+
+/* ===== 1. Which Home Assistant ===== */
+function pkRow({ name, version, address, via, other, ok, line, checked, first, test = null }) {
+  const testHtml = test ?? (ok
+    ? `<div class="test">${chip('ok', t('pick.works'))}<span>${line}</span></div>`
+    : `<div class="test warn">${chip('warn', t('pick.cant'), 'alert')}<span>${line}</span></div>`);
+  return `<div class="pk ${first ? 'first' : ''}" role="radio" tabindex="${checked ? 0 : -1}" aria-checked="${!!checked}" ${ok ? '' : 'aria-disabled="true"'}>
+    <span class="rd" aria-hidden="true"></span><span class="halogo">${haMark(24)}</span>
+    <div class="nm"><b>${name}</b><small>${t('pick.at', { version, address: `<span class="mono">${address}</span>` })}</small>
+      <span class="via">${wmark(via)}${other ? t('pick.throughTwo', { whombat: via, other }) : t('pick.through', { whombat: via })}</span></div>
+    ${testHtml}</div>`;
+}
+function pick() {
+  return `<div class="page wz">${wizHead(1, t('pick.h1'), t('pick.lead'))}
+    <div class="body">
+      <section class="card"><div class="ch"><div><h3>${t('pick.list')}</h3><small>${t('pick.tested', { time: '10:12' })}</small></div></div>
+        <div role="radiogroup" aria-label="${t('pick.list')}">
+          ${pkRow({ name: HOME, version: '2026.12', address: '10.100.20.10:8123', via: BURROW, ok: true, line: t('pick.worksLine'), checked: true, first: true })}
+          ${pkRow({ name: 'Riverside office', version: '2026.11', address: 'ha.riverside.example.com', via: RIVER, ok: false, line: t('pick.notAdmin', { whombat: RIVER }) })}
+        </div>
+        <div class="belowlist"><span>${t('pick.notHere')}</span><button class="btn sm">${icon('refresh', 15)}${t('pick.testAgain')}</button></div>
+      </section>
+      <section class="card lkline"><span class="ic">${icon('key', 18)}</span><div class="tx"><b>${t('pick.tokenTitle')}</b><p>${t('pick.tokenLine')}</p></div></section>
+    </div>
+    ${wizFoot({ back: false, primary: t('continue') })}</div>`;
+}
+
+/* ===== 2. Bring in ===== */
+function bringin() {
+  const row = (gl, b, s, n = '', cls = '') => `<div class="lr ${cls}">${gl ? `<span class="gl ${gl[1] || ''}">${icon(gl[0], 16)}</span>` : ''}<div class="tx"><b>${b}</b>${s ? `<small>${s}</small>` : ''}</div>${n ? `<span class="n">${n}</span>` : ''}</div>`;
+  const grp = (label) => `<div class="grp label">${label}</div>`;
+  return `<div class="page wz">${wizHead(2, t('bi.h1'), t('bi.lead'))}
+    <div class="body">
+      <section class="card">
+        <div class="bi-head"><div><h2>${t('bi.title')}</h2><p>${t('bi.read', { time: '10:13' })}</p></div><button class="btn sm">${icon('refresh', 15)}${t('bi.readAgain')}</button></div>
+        ${grp(t('bi.devices'))}
+        ${row(['cable'], 'KNX', `${t('bi.knxKinds')}<br>${t('bi.knxThrough', { address: '<span class="mono">10.100.20.30</span>' })}`, t('bi.n.devices', { n: 118 }))}
+        ${row(['plug'], 'Shelly', t('bi.shellyKinds'), t('bi.n.devices', { n: 22 }))}
+        ${row(['battery'], t('bi.victron'), t('bi.modbusLine'), t('bi.n.values', { n: 38 }))}
+        ${row(['zap'], t('bi.charger'), t('bi.modbusLine'), t('bi.n.values', { n: 9 }))}
+        ${row(['drop'], t('bi.menerga'), t('bi.modbusLine'), t('bi.n.values', { n: 16 }))}
+        ${grp(t('bi.look'))}
+        ${row(['help', 'warn'], t('bi.noRoom'), t('bi.noRoomLine'))}
+        ${row(['alert', 'warn'], t('bi.twice'), t('bi.twiceLine'))}
+        ${grp(t('bi.auto'))}
+        ${row(['zap', 'ok'], t('bi.autoN'), t('bi.autoLine'))}
+        ${row(['sparkles', 'ok'], t('bi.scenesN'), t('bi.scenesLine'))}
+        ${row(['swap'], t('bi.staysN'), t('bi.staysLine'))}
+        ${grp(t('bi.leftOut'))}
+        ${row(null, t('bi.zigbee'), t('bi.leftOutLine'), '', 'sub2')}
+        ${row(null, t('bi.cloud'), t('bi.cloudLine'), '', 'sub2')}
+        ${row(null, t('bi.rest'), t('bi.restLine'), '', 'sub2')}
+      </section>
+    </div>
+    ${wizFoot({ primary: t('bi.submit'), note: t('bi.until', { time: '10:43' }) })}</div>`;
+}
+
+/* ===== 3. Rooms and devices ===== */
+const GUESSES = [
+  { ic: 'bulb', name: ['0.12 Ceiling', '0.12 Plafond'], src: 'KNX 1/3/2', sentence: () => t('rm.g.number', { room: RN('office'), nr: '0.12' }), done: true, room: 'office' },
+  { ic: 'plug', name: ['Kitchen fridge', 'Keuken koelkast'], src: 'Shelly Plug S · 10.100.20.64', sentence: () => t('rm.g.name', { room: RN('kitchen') }), room: 'kitchen' },
+  { ic: 'bulb', name: ['Driveway light', 'Lamp oprit'], src: 'Shelly Plus 1 · 10.100.20.71', sentence: () => t('rm.g.name', { room: RN('driveway') }), room: 'driveway' },
+  { ic: 'layers', name: [ROOMS.landing.en, ROOMS.landing.nl], area: 5, sentence: () => t('rm.g.floor') },
+  { ic: 'merge', name: [ROOMS.living.en, ROOMS.living.nl], area: 21, sentence: () => t('rm.g.merge', { other: D('Lounge', 'Zitkamer') }), merge: true },
+  { ic: 'thermo', name: ['Barn temperature', 'Temperatuur schuur'], src: 'KNX 5/4/1', sentence: () => t('rm.g.dpt'), room: 'barn' },
+];
+function guessRow(g, i, o = {}) {
+  const what = g.area ? t('rm.areaLine', { n: g.area }) : `<span class="mono">${g.src}</span>${g.ic === 'thermo' ? '' : ` · ${t('rm.noRoomHa')}`}`;
+  let acts = g.merge
+    ? `<button class="btn sm">${t('rm.keepOne')}</button><button class="btn sm ghost">${t('rm.keepApart')}</button>`
+    : `<button class="btn sm">${icon('check', 15)}${t('rm.right')}</button><button class="btn sm ghost">${t('change')}</button>`;
+  if (g.done || o.done) acts = `<span class="done">${icon('check', 15)}${t('rm.checked')} <small>${t('rm.byYou', { time: '10:21' })}</small></span><button class="btn sm ghost">${t('change')}</button>`;
+  if (o.moved) acts = `<span class="done">${icon('check', 15)}${t('x.movedBy', { room: RN('hall') })}</span>`;
+  if (o.apart) acts = `<span class="done">${icon('check', 15)}${t('x.keptApart')}</span>`;
+  return `<div class="gs ${i === 0 ? 'first' : ''}"><span class="gl ${g.done || o.done || o.moved || o.apart ? 'ok' : ''}">${icon(g.ic, 16)}</span>
+    <div class="w"><b>${D(...g.name)}</b><small>${what}</small><p class="g">${g.sentence()}</p></div><div class="ga">${acts}</div></div>`;
+}
+function rooms() {
+  const guessed = new Set(GUESSES.filter((g) => g.room && !g.done).map((g) => g.room));
+  const floors = FLOORS.map(([fn, ids], fi) => {
+    const devs = ids.reduce((s, id) => s + ROOMS[id].n, 0);
+    return `<div class="flr ${fi === 0 ? 'first' : ''}"><b>${D(...fn)}</b><span>${t('rm.floorRooms', { n: ids.length, d: devs })}</span></div>
+      ${ids.map((id) => `<div class="rmrow"><span>${RN(id)}</span>${guessed.has(id) ? chip('warn', t('rm.guessed'), 'help') : ''}<span class="c">${ROOMS[id].n}</span></div>`).join('')}`;
+  }).join('');
+  const sugg = (b, dev, entity) => `<div class="lr sugg"><div class="tx"><b>${b}</b><small>${dev} · ${t('rm.suggested', { entity: `<span class="mono">${entity}</span>` })}</small></div><button class="btn sm">${t('rm.useIt')}</button></div>`;
+  return `<div class="page wz">${wizHead(3, t('rm.h1'), t('rm.lead'))}
+    <div class="body">
+      <div class="two">
+        <section class="card"><div class="ch"><span class="ic">${icon('home', 18)}</span><div><h3>${t('rm.rooms')}</h3><small>${t('rm.roomsSub')}</small></div></div>${floors}<div style="height:8px"></div></section>
+        <div class="col">
+          <section class="card"><div class="ch"><span class="ic warn">${icon('help', 18)}</span><div><h3>${t('rm.guesses')}</h3><small>${t('rm.guessesSub', { left: 5, all: 6 })}</small></div></div>
+            ${GUESSES.map((g, i) => guessRow(g, i)).join('')}</section>
+          <section class="card"><div class="ch"><span class="ic">${icon('compare', 18)}</span><div><h3>${t('rm.match')}</h3><small>${t('rm.matchSub')}</small></div></div>
+            <div class="mstat"><div><b>297</b><span>${t('rm.m.bringIn')}</span></div><div class="warn"><b>12</b><span>${t('rm.m.guess')}</span></div><div><b>3</b><span>${t('rm.m.none')}</span></div></div>
+            <div style="height:10px"></div>
+            ${sugg(D('Battery charge', 'Accu-lading'), 'Victron GX', 'sensor.victron_battery_soc')}
+            ${sugg(D('Charging power', 'Laadvermogen'), t('bi.charger'), 'sensor.wallbox_charging_power')}
+            <div class="belowlist"><button class="btn sm ghost" style="margin-left:0">${t('rm.oneByOne')}</button><button class="btn sm">${t('rm.useAll')}</button></div>
+          </section>
+        </div>
+      </div>
+    </div>
+    ${wizFoot({ primary: t('continue'), note: t('rm.footNote') })}</div>`;
+}
+
+/* ===== 4. Shadow or Take over ===== */
+function choose() {
+  const li = (txt) => `<li>${icon('check', 16)}<span>${txt}</span></li>`;
+  const nb = (n, txt) => `<li><span class="nb">${n}</span><span>${txt}</span></li>`;
+  return `<div class="page wz">${wizHead(4, t('ch.h1'), t('ch.lead'))}
+    <div class="choice">
+      <section class="card opt rec"><div class="oh"><span class="ic">${icon('ear', 18)}</span><h2>${t('ch.shadow')}</h2>${chip('plain', t('ch.startHere'))}</div>
+        <p>${t('ch.shadowText')}</p>
+        <ul>${li(t('ch.s1'))}${li(t('ch.s2'))}${li(t('ch.s3'))}${li(t('ch.s4'))}</ul>
+        <div class="go"><button class="btn lg pri">${t('ch.startShadow')}</button></div></section>
+      <section class="card opt"><div class="oh"><span class="ic">${icon('swap', 18)}</span><h2>${t('ch.take')}</h2></div>
+        <p>${t('ch.takeText')}</p>
+        <ul>${nb(1, t('ch.t1'))}${nb(2, t('ch.t2'))}${nb(3, t('ch.t3'))}</ul>
+        <p class="rnote warn">${icon('alert', 15)}<span>${t('ch.takeWarn')}</span></p>
+        <div class="go"><button class="btn lg">${t('ch.take')}</button></div></section>
+    </div>
+    ${wizFoot({ primary: null, note: t('ch.foot') })}</div>`;
+}
+
+/* ===== Shadow: the day's score, the week, nothing sent ===== */
+const DAYS = [
+  { wd: ['Sun 6', 'zo 6'], s: 99.7 }, { wd: ['Mon 7', 'ma 7'], s: 99.5, ex: true }, { wd: ['Tue 8', 'di 8'], s: 99.8 },
+  { wd: ['Wed 9', 'wo 9'], s: 99.6 }, { wd: ['Thu 10', 'do 10'], s: 99.6 }, { wd: ['Fri 11', 'vr 11'], s: 99.9 },
+];
+// The bar runs from 95 % (a day can't be good below what counts as read) to 100 %, so small differences show.
+const barW = (s) => Math.max(4, Math.min(100, ((s - 95) / 5) * 100));
+function dayCell(d, o = {}) {
+  const state2 = o.today ? 'today' : o.warn ? 'warn' : 'good';
+  const ds = o.today ? `<span class="ds"><small>${t('sh.dToday')}</small></span>`
+    : o.warn ? `<span class="ds">${icon('alert', 13)}${o.warn}${o.sub ? ` <small>${o.sub}</small>` : ''}</span>`
+    : `<span class="ds">${icon('check', 13)}${t('sh.dGood')}</span>${d.ex ? `<span class="ex">${t('sh.dExplained')}</span>` : ''}`;
+  return `<a class="day ${state2}" role="listitem" aria-label="${D(...d.wd)}"><span class="wd">${D(...d.wd)}</span><span class="sc">${pct(d.s)}</span><span class="bar"><i style="width:${barW(d.s)}%"></i></span>${ds}</a>`;
+}
+function shadow() {
+  const ready = state.day === 'ready';
+  const days = ready ? [...DAYS, { wd: ['Sat 12', 'za 12'], s: 99.4 }] : DAYS;
+  const today = ready ? { wd: ['Sun 13', 'zo 13'], s: 99.8 } : { wd: ['Sat 12', 'za 12'], s: 99.4 };
+  const tile = (label, v, s, cls = '') => `<div class="tile"><span class="label">${label}</span><div class="v ${cls}">${v}</div><span class="s">${s}</span></div>`;
+  const banner = ready ? `<section class="card banner ok" role="status"><span class="ic ok">${icon('check', 18)}</span><div class="tx"><b>${t('sh.ready')}</b><small>${t('sh.readyLine')}</small></div><div class="acts"><button class="btn pri">${t('to.take')}</button><button class="btn ghost">${t('sh.keep')}</button></div></section>` : '';
+  return `<div class="page wz">
+    <p class="kick">${haMark(14)}${t('kick')}</p>
+    <div class="ptop"><h1 class="sm">${t('sh.h1')}</h1>${ready || P() ? '' : `<div class="acts"><button class="btn">${icon('swap', 16)}${t('sh.takeNow')}</button></div>`}</div>
+    <p class="sub">${t('sh.sub')}</p>
+    ${!ready && P() ? `<div class="phtop"><button class="btn">${icon('swap', 16)}${t('sh.takeNow')}</button></div>` : ''}
+    <div class="body">${banner}
+      <div class="tiles four">
+        ${tile(t('sh.matched'), pct(today.s), ready ? t('sh.matchedSub', { n: big(612) }) : `${t('sh.matchedSub', { n: big(4812) })} · <a>${t('sh.toExplain1')}</a>`)}
+        ${tile(t('sh.good'), t('sh.goodV', { n: ready ? 7 : 6 }), ready ? t('sh.goodSubReady') : t('sh.goodSub'))}
+        ${tile(t('sh.sent'), t('sh.nothing'), t('sh.sentSub'), 'word ok')}
+        ${tile(t('sh.ha'), t('sh.haV'), t('sh.haSub'))}
+      </div>
+      <section class="card"><div class="ch"><span class="ic">${icon('compare', 18)}</span><div><h3>${t('sh.week')}</h3><small>${t('sh.weekSub')}</small></div></div>
+        <div class="week ${ready ? 'eight' : ''}" role="list">${days.map((d) => dayCell(d)).join('')}${dayCell(today, { today: true })}</div>
+        <p class="wkfoot">${t('sh.weekFoot')}</p></section>
+      ${ready ? '' : `<section class="card"><div class="ch"><span class="ic warn">${icon('alert', 18)}</span><div><h3>${t('sh.explain')}</h3><small>${t('sh.explainSub')}</small></div></div>
+        <div class="lr dif first"><div class="tx"><b>${t('sh.difName')}</b><small>${t('sh.difWhat')}</small></div><div class="acts2"><button class="btn sm">${t('sh.homeRight')}</button><button class="btn sm ghost">${t('open')}</button></div></div><div style="height:6px"></div></section>`}
+      <div class="two">
+        <section class="card lkline"><span class="ic ok">${icon('shield', 18)}</span><div class="tx"><b>${t('sh.nothingSent')}</b><p>${t('sh.nothingSentLine')}</p></div></section>
+        <section class="card lkline"><span class="halogo sm">${haMark(20)}</span><div class="tx"><b>Home Assistant</b><p>${t('sh.haLine')}</p><p style="margin-top:6px">${chip('ok', t('sh.haState', { time: ready ? '08:00' : '14:30' }))}</p></div></section>
+      </div>
+      ${ready ? '' : `<p class="shadow">${icon('info', 18)}<span>${t('sh.foot')}</span></p>`}
+    </div></div>`;
+}
+
+/* ===== Take over: three steps, each with Hand back ===== */
+const A = (n) => (n === 1 ? t('to.a1') : t('to.an', { n }));
+const AS = (n, s) => (s === 0 ? A(n) : s === 1 ? t('to.and1scene', { a: A(n) }) : t('to.andScenes', { a: A(n), n: s }));
+function trRow(r, i) {
+  const line = r.kind === 'taken' ? `<small class="ok">${icon('check', 14)}<span>${t('to.runs', { what: AS(r.a, r.s), when: r.since })}${r.keeps ? `<br>${t('to.keeps')}` : ''}</span></small>`
+    : r.kind === 'look' ? `<small class="warn">${icon('alert', 14)}<span>${t('to.officeLook')}</span></small>`
+    : r.kind === 'switching' ? `<small>${spin}<span>${t('to.switching')}</span></small>`
+    : r.kind === 'handing' ? `<small>${spin}<span>${t('x.handingRow')}</span></small>`
+    : r.kind === 'notTaken' ? `<small class="warn">${icon('alert', 14)}<span>${t('x.notTaken')}</span></small>`
+    : r.kind === 'nothing' ? `<small>${icon('dash', 14)}<span>${t('x.nothing')}</span></small>`
+    : `<small>${icon('clock', 14)}<span>${t('to.ready', { what: AS(r.a, r.s) })}</span></small>`;
+  const act = r.kind === 'taken' ? `<button class="btn sm">${icon('undo', 15)}${t('to.handBack')}</button>`
+    : r.kind === 'look' ? `<button class="btn sm">${icon('refresh', 15)}${t('to.tryAgain')}</button><button class="btn sm ghost">${t('to.handBack')}</button>`
+    : r.kind === 'switching' || r.kind === 'handing' ? `<button class="btn sm" disabled aria-busy="true">${r.kind === 'switching' ? t('to.take') : t('to.handBack')}</button>`
+    : r.kind === 'notTaken' || r.kind === 'nothing' ? ''
+    : `<button class="btn sm ${r.open ? 'pri' : ''}">${t('to.take')}</button>`;
+  const pairs = r.open ? `<div class="pairs">${r.pairs.map((p) => `<div class="pair"><div class="ha"><b>${p.ha}</b><small class="mono">${p.entity}</small><small>${t('to.goesOff')}</small></div><span class="ar">${icon('arrow', 16)}</span><div class="hm"><b>${D(...p.name)}</b><span>${D(...p.says)}</span></div></div>`).join('')}
+      <div class="pair stays">${t('to.stays', { name: 'Bedroom: radio alarm' })}</div></div>` : '';
+  return `<div class="tr ${i === 0 ? 'first' : ''} ${r.open ? 'open' : ''} ${r.kind === 'look' ? 'look' : ''}"><div class="tn"><b>${r.name()}</b>${line}</div><div class="ta">${act}</div>${pairs}</div>`;
+}
+const TRS = [
+  { name: () => D('Whole home', 'Hele huis'), kind: 'ready', a: 2, s: 0 },
+  { name: () => RN('living'), kind: 'taken', a: 3, s: 2, since: D('Tuesday', 'dinsdag') },
+  { name: () => RN('kitchen'), kind: 'taken', a: 2, s: 4, since: D('Tuesday', 'dinsdag'), keeps: true },
+  { name: () => RN('hall'), kind: 'taken', a: 2, s: 0, since: D('today 11:05', 'vandaag 11:05') },
+  { name: () => RN('office'), kind: 'look' },
+  { name: () => RN('bath'), kind: 'switching' },
+  { name: () => RN('bedroom'), kind: 'ready', a: 2, s: 0, open: true, pairs: [
+    { ha: 'Bedroom: wake-up light', entity: 'automation.bedroom_wake_up', name: ['Wake-up light', 'Wekkerlicht'], says: ['At 06:45 on weekdays, the bedside lights go on at 20 %, and to 60 % ten minutes later.', 'Om 06:45 op werkdagen gaan de bedlampjes aan op 20 %, en tien minuten later naar 60 %.'] },
+    { ha: 'Bedroom: blinds at sunrise', entity: 'automation.bedroom_blinds_sunrise', name: ['Blinds up in the morning', 'Zonwering ’s ochtends open'], says: ['Half an hour after sunrise, the bedroom blinds open, but not before 08:00 at the weekend.', 'Een half uur na zonsopgang gaat de zonwering in de slaapkamer open, maar in het weekend niet voor 08:00.'] },
+  ] },
+  { name: () => `${RN('bed2')} ${D('and', 'en')} ${RN('bed3')}`, kind: 'ready', a: 1, s: 0 },
+  { name: () => RN('landing'), kind: 'ready', a: 1, s: 0 },
+  { name: () => RN('garden'), kind: 'ready', a: 1, s: 1 },
+  { name: () => RN('barn'), kind: 'ready', a: 1, s: 0 },
+];
+function stageCard(n, cls, title, chipHtml, text, right, extra = '') {
+  return `<section class="card stage ${cls}"><div class="nb"><i>${cls === 'done' ? icon('check', 16) : n}</i></div><div class="sb">
+    <div class="sh"><span class="label">${t('to.s', { n })}</span></div>
+    <div class="sh" style="margin-top:2px"><h3>${title}</h3>${chipHtml}${right ? `<div class="r">${right}</div>` : ''}</div>
+    <p>${text}</p>${extra}</div></section>`;
+}
+function takeover() {
+  const done = state.stage === 'done';
+  const prog = `<div class="prog" role="img" aria-label="3 taken over, 1 needs a look, 1 switching, 6 ready"><i class="done" style="flex:3"></i><i class="look" style="flex:1"></i><i class="busy" style="flex:1"></i><i class="ready" style="flex:6"></i></div>`;
+  const list = done
+    ? `<div class="tlist"><div class="tr first"><div class="tn"><b>${t('to.r.count', { n: 11 })}</b><small class="ok">${icon('check', 14)}<span>${t('to.allRooms')}</span></small></div><div class="ta"><button class="btn sm ghost">${t('to.openSwitch')}</button></div></div></div>`
+    : `${prog}<div class="tlist">${TRS.map(trRow).join('')}<div class="tfoot2">${t('to.nothingHere')}</div></div>`;
+  const banner = done ? `<section class="card banner ok" role="status"><span class="ic ok">${icon('check', 18)}</span><div class="tx"><b>${t('to.allDone')}</b><small>${t('to.allDoneLine')}</small></div></section>` : '';
+  const handBack = `<button class="btn sm">${icon('undo', 15)}${t('to.handBack')}</button>`;
+  return `<div class="page wz">
+    <p class="kick">${haMark(14)}${t('kick')}</p>
+    <div class="ptop"><h1 class="sm">${t('to.h1')}</h1></div>
+    <p class="sub">${done ? t('to.subDone') : t('to.sub')}</p>
+    <div class="stages">${banner}
+      ${stageCard(1, 'done', t('to.c.title'), chip('ok', t('to.done')), t('to.c.text'), handBack)}
+      ${stageCard(2, done ? 'done' : 'now', t('to.r.title'), done ? chip('ok', t('to.done')) : chip('plain', t('to.r.count', { n: 3 })), t('to.r.text'), done ? handBack : '', list)}
+      ${done ? stageCard(3, 'done', t('to.e.title'), chip('ok', t('to.done')), t('to.e.textDone'), handBack)
+    : stageCard(3, 'wait', t('to.e.title'), chip('plain', t('to.waiting')), t('to.e.text'), `<button class="btn sm" disabled>${t('to.take')}</button>`)}
+    </div>
+    <section class="card endrow"><p>${t('to.everythingLine')}</p><button class="btn">${icon('undo', 16)}${t('to.everything')}</button></section>
+  </div>`;
+}
+function handback() {
+  const row = (b, s, i) => `<div class="lr ${i === 0 ? 'first' : ''}"><div class="tx"><b>${b}</b></div><span class="val" style="font-family:var(--sans);font-size:13.5px;color:var(--mut)">${s}</span></div>`;
+  return `${takeover()}<div class="scrim"><div class="dlg" role="alertdialog" aria-modal="true" aria-labelledby="hbt"><h2 id="hbt">${t('hb.title')}</h2><p>${t('hb.text')}</p>
+    <div class="dl">${row(RN('living'), A(3), 0)}${row(RN('kitchen'), A(2), 1)}${row(RN('hall'), A(2), 2)}${row(RN('office'), A(1), 3)}${row(t('to.c.title'), t('hb.control'), 4)}</div>
+    <div class="dacts"><button class="btn lg">${t('cancel')}</button><button class="btn lg pri">${t('to.everything')}</button></div></div></div>`;
+}
+
+/* ===== Home: Rooms while Home listens ===== */
+function migCard(kind = 'shadow') {
+  const can = CAN();
+  const dots = (g, today) => `<div class="dots" aria-hidden="true">${Array.from({ length: 7 }, (_, i) => `<i class="${i < g ? 'g' : i === g && today ? 't' : ''}"></i>`).join('')}</div>`;
+  const K = {
+    start: ['swap', t('x.cardStart'), t('x.cardStartLine'), t('x.start'), ''],
+    left: ['swap', t('x.cardLeft'), t('x.cardLeftLine'), t('x.goOn'), ''],
+    shadow: ['ear', t('home.card'), can ? t('home.cardLine') : t('home.cardMember'), t('open'), can ? dots(6, true) : ''],
+    ready: ['check', t('x.cardReady'), t('x.cardReadyLine'), t('to.take'), dots(7, false)],
+    taking: ['swap', t('x.cardTaking'), can ? t('x.cardTakingLine') : t('x.cardTakingMember'), t('open'), ''],
+  }[kind];
+  return `<section class="card mig" role="status"><span class="ic ${kind === 'ready' ? 'ok' : ''}">${icon(K[0], 18)}</span><div class="tx"><b>${K[1]}</b><small>${K[2]}</small>${K[4]}</div>${can ? `<button class="btn ${kind === 'ready' || kind === 'start' ? 'pri' : ''}">${K[3]}</button>` : ''}</section>`;
+}
+function home() {
+  const tl = (label, v, s, unit = '') => `<div class="tile"><span class="label">${label}</span><div class="v">${v}${unit ? `<small>${unit}</small>` : ''}</div><span class="s">${s}</span></div>`;
+  const card = (id) => {
+    const r = ROOMS[id], f = [];
+    f.push(`<span class="${r.l[0] ? 'on' : ''}">${icon('bulb', 15)}${r.l[0] ? t('room.lightsOn', { on: r.l[0], of: r.l[1] }) : t('room.lightsOff')}</span>`);
+    if (r.blinds != null) f.push(`<span>${icon('blinds', 15)}${r.blinds === 0 ? t('room.blindsOpen') : r.blinds === 100 ? t('room.blindsClosed') : t('room.blindsPart', { p: r.blinds })}</span>`);
+    if (r.h) f.push(`<span>${icon('drop', 15)}${r.h} %</span>`);
+    if (r.here) f.push(`<span>${icon('motion', 15)}${t('room.here')}</span>`);
+    return `<a class="card room"><div class="top"><h3>${RN(id)}</h3><span class="temp">${deg(r.t)}</span></div><div class="facts">${f.join('')}</div></a>`;
+  };
+  const tabs = ['rooms', 'devices', 'energy', 'automations', 'compare'];
+  const links = tabs.map((id) => `<a ${id === 'rooms' ? 'aria-current="page"' : ''}>${t(`tab.${id}`)}</a>`).join('');
+  const head = N()
+    ? `<div class="ptop"><h1>${HOME}</h1></div><p class="homeline">${st('ok')}${t('pick.through', { whombat: BURROW })}</p>`
+    : `<div class="ptop"><h1>${t('nav.home')}</h1></div><p class="sub"><span class="live">${st('ok')}${t('home.connected')}</span><span>${t('home.live')}</span>${P() ? '' : `<span>${t('home.counts')}</span>`}</p>`;
+  return `<div class="page">${head}<nav class="tabs home" aria-label="Home">${links}</nav><nav class="ptabs" aria-label="Home">${links}</nav>
+    <div class="body">${migCard('shadow')}
+      <div class="tiles">${tl(t('tile.lights'), '7', t('tile.lightsSub'))}${tl(t('tile.open'), '1', t('tile.openSub'))}${tl(t('tile.using'), NL() ? '1,9' : '1.9', t('tile.usingSub'), 'kW')}${tl(t('tile.battery'), '64', t('tile.batterySub'), '%')}${tl(t('tile.outside'), NL() ? '4,2' : '4.2', t('tile.outsideSub'), '°C')}</div>
+      ${FLOORS.map(([fn, ids]) => `<div class="floor"><h2>${D(...fn)}</h2><span>${t('floor.rooms', { n: ids.length })}</span></div><div class="rooms">${ids.map(card).join('')}</div>`).join('')}
+      <p class="shadow">${icon('info', 18)}<span>${t('home.shadowNote')}</span></p>
+    </div></div>`;
+}
+
+/* ===== Settings: the Home box's page with its two new rows ===== */
+function srow(label, text, act = '', cls = '') {
+  return `<div class="srow ${cls}"><b>${label}</b><div class="t">${text}</div><div class="a">${act}</div></div>`;
+}
+function migRow(kind) {
+  const R = {
+    none: [t('x.rowNone'), '', `<button class="btn sm pri">${t('x.start')}</button>`],
+    shadow: [`<b>${t('set.migShadow')}</b>`, t('set.migShadowNote'), `<button class="btn sm">${t('open')}</button>`],
+    ready: [`<b>${t('x.rowReady')}</b>`, t('set.migShadowNote'), `<button class="btn sm pri">${t('to.take')}</button>`],
+    taking: [`<b>${t('x.rowTaking')}</b>`, t('x.rowTakingNote'), `<button class="btn sm">${t('open')}</button>`],
+    done: [`<b>${t('x.rowDone')}</b>`, t('x.rowDoneNote'), `<button class="btn sm ghost">${t('open')}</button>`],
+  }[kind];
+  return srow(t('set.migrate'), `${R[0]}${R[1] ? `<small>${R[1]}</small>` : ''}`, R[2], 'new');
+}
+function settings() {
+  const w = state.who;
+  const you = { owner: ['set.youOwner', 'set.youOwnerLine'], admin: ['set.youAdmin', 'set.youAdminLine'], member: ['set.youMember', 'set.youMemberLine'] }[w];
+  const rows = [];
+  if (OWNER()) rows.push(srow(t('set.control'), `<b>${t('set.paused')}</b> ${t('set.pausedText')}`, `<button class="toggle" role="switch" aria-checked="false" aria-label="${t('set.control')}"></button>`, 'ctlrow paused'));
+  if (CAN()) {
+    rows.push(srow(t('set.ha'), `${t('set.haText', { name: HOME, address: '<span class="mono">10.100.20.10:8123</span>' })}<br>${chip('ok', t('set.haState', { time: '14:30' }))}`, `<button class="btn sm">${t('change')}</button>`, 'new'));
+    rows.push(migRow('shadow'));
+  }
+  rows.push(srow(t('set.you'), `${t('set.youText', { role: t(you[0]) })}<small>${t(you[1])}</small>`));
+  if (OWNER()) rows.push(srow(t('set.link'), t('set.linkText'), `<button class="toggle" role="switch" aria-checked="false" aria-label="${t('set.link')}"></button>`));
+  if (CAN()) {
+    rows.push(srow(t('set.reads'), `${t('set.readsText')}<small>${t('set.readsNote')}</small>`, `<button class="btn sm">${t('change')}</button>`));
+    rows.push(srow(t('set.updates'), `${t('set.updatesText')}<small>${t('set.updatesChannel')}</small>`));
+  }
+  if (OWNER()) rows.push(srow(t('set.backups'), `${t('set.backupsText')}<small>${t('set.backupsLast')}</small>`));
+  return `<div class="page"><h1 class="stitle">${t('set.title')}</h1>
+    <section class="card"><div class="shead"><span class="ic">${icon('home', 18)}</span><span><b>${HOME}</b><small>${t('set.about', { version: '2.3.0', key: '<span class="mono">H4XQ2 7KMRT PLD9W</span>' })}</small></span></div>
+    ${rows.join('')}</section></div>`;
+}
+
+/* ===== Each state, one by one ===== */
+function states() {
+  const sec = (title, inner) => `<div class="floor"><h2>${title}</h2></div><section class="card">${inner}</section>`;
+  const line = (cap, sub, html, first = false) => `<div class="sheet ${first ? 'first' : ''}"><div class="cap"><b>${cap}</b>${sub}</div>${html}</div>`;
+  const test = (cls, chipH, words) => `<div class="test ${cls}">${chipH}<span>${words}</span></div>`;
+  const pk = (o) => pkRow({ name: HOME, version: '2026.12', address: '10.100.20.10:8123', via: BURROW, ok: true, line: t('pick.worksLine'), first: true, ...o });
+  const g0 = GUESSES[1], gM = GUESSES[4];
+  const pad = (h) => `<div class="padx">${h}</div>`;
+  const stage = (cls, chipH, text, right) => pad(`<div class="stage ${cls}"><div class="nb"><i>${cls === 'done' ? icon('check', 16) : 3}</i></div><div class="sb"><div class="sh"><h3>${t('to.e.title')}</h3>${chipH}${right ? `<div class="r">${right}</div>` : ''}</div><p>${text}</p></div></div>`);
+  return `<div class="page" style="max-width:1200px"><div class="ptop"><h1 class="sm">${D('Each state', 'Elke toestand')}</h1></div><p class="sub">${D('A sheet for building, not a page of the app.', 'Een vel om mee te bouwen, geen pagina van de app.')}</p>
+    <div class="body">
+    ${sec(t('stt.pick'), [
+      line(D('Works, picked', 'Werkt, gekozen'), D('Picked by itself when it is the only one that works', 'Vanzelf gekozen als hij de enige is die werkt'), pk({ checked: true }), true),
+      line(D('Testing', 'Testen'), D('Each row tests as the page opens', 'Elke rij test als de pagina opent'), pk({ test: test('', chip('plain', `${spin} ${t('pick.testing')}`), '') })),
+      line(D('Reached by two Whombats', 'Via twee Whombats'), D('One row per Home Assistant', 'Eén rij per Home Assistant'), pk({ other: RIVER, checked: true })),
+      line(D('Doesn’t answer', 'Antwoordt niet'), '', pk({ ok: false, line: t('pick.noAnswer') })),
+      line(D('Token turned away', 'Token afgewezen'), '', pk({ ok: false, line: t('pick.refused') })),
+      line(D('No KNX', 'Geen KNX'), '', pk({ ok: false, line: t('pick.noKnx') })),
+    ].join(''))}
+    ${sec(t('stt.guess'), [
+      line(D('To check', 'Na te kijken'), '', guessRow(g0, 0), true),
+      line(D('Checked', 'Nagekeken'), '', guessRow(g0, 0, { done: true })),
+      line(D('Changed', 'Gewijzigd'), D('Change offers the rooms, by floor', 'Wijzigen biedt de ruimtes, per verdieping'), guessRow(g0, 0, { moved: true })),
+      line(D('Two rooms in one, kept apart', 'Twee ruimtes in één, apart gehouden'), '', guessRow(gM, 0, { apart: true })),
+    ].join(''))}
+    ${sec(t('stt.day'), `<div class="sheet first"><div class="cap"><b>${D('Good, explained, to explain, too little read, a gap, today', 'Goed, verklaard, te verklaren, te weinig gelezen, een gat, vandaag')}</b></div><div class="padx"><div class="week eight" role="list" style="padding:0">
+      ${dayCell(DAYS[0])}${dayCell(DAYS[1])}${dayCell({ wd: ['Tue 8', 'di 8'], s: 98.6 }, { warn: t('x.dayToExplain') })}${dayCell({ wd: ['Wed 9', 'wo 9'], s: 99.2 }, { warn: t('x.dayShort'), sub: '' })}${dayCell({ wd: ['Thu 10', 'do 10'], s: 99.5 }, { warn: t('x.dayGap') })}${dayCell({ wd: ['Sat 12', 'za 12'], s: 99.4 }, { today: true })}
+      </div><p class="wkfoot" style="padding:10px 0 0">${D('Too little read: under 95 % of the day (91 % read). A gap too long: 14 min at 03:10. Each opens its day’s report.', 'Te weinig gelezen: minder dan 95 % van de dag (91 % gelezen). Een te lang gat: 14 min om 03:10. Elk opent het verslag van die dag.')}</p></div></div>`)}
+    ${sec(t('stt.room'), [
+      line(D('Ready', 'Klaar'), D('Opens to show each pair', 'Klapt open met elk paar'), pad(trRow(TRS[8], 0)), true),
+      line(D('Taking over', 'Overnemen'), '', pad(trRow(TRS[5], 0))),
+      line(D('Taken over', 'Overgenomen'), '', pad(trRow(TRS[1], 0))),
+      line(D('Handing back', 'Teruggeven'), '', pad(trRow({ name: () => RN('living'), kind: 'handing' }, 0))),
+      line(D('Needs a look', 'Even naar kijken'), D('Home Assistant didn’t switch one off', 'Home Assistant zette er een niet uit'), pad(trRow(TRS[4], 0))),
+      line(D('Handed back, not taken yet', 'Teruggegeven, nog niet aan'), D('Home keeps trying', 'Thuis blijft proberen'), pad(trRow({ name: () => RN('living'), kind: 'notTaken' }, 0))),
+      line(D('Nothing to take over', 'Niets over te nemen'), '', pad(trRow({ name: () => RN('utility'), kind: 'nothing' }, 0))),
+    ].join(''))}
+    ${sec(t('stt.stage'), [
+      line(D('Waiting', 'Wacht'), '', stage('wait', chip('plain', t('to.waiting')), t('x.stageWait'), `<button class="btn sm" disabled>${t('to.take')}</button>`), true),
+      line(D('Open', 'Open'), '', stage('now', '', t('x.stageOpen'), `<button class="btn sm pri">${t('to.take')}</button>`)),
+      line(D('Handing back', 'Teruggeven'), '', stage('now', chip('plain', `${spin} ${t('x.stageHanding')}`), t('to.e.textDone'), '')),
+      line(D('Done', 'Klaar'), '', stage('done', chip('ok', t('to.done')), t('to.e.textDone'), `<button class="btn sm">${icon('undo', 15)}${t('to.handBack')}</button>`)),
+    ].join(''))}
+    ${sec(t('stt.card'), [
+      line(D('Not started', 'Niet begonnen'), D('Owners and admins, while a Whombat reaches a Home Assistant', 'Eigenaren en beheerders, zolang een Whombat een Home Assistant bereikt'), pad(migCard('start')), true),
+      line(D('Left at a step', 'Gestopt bij een stap'), '', pad(migCard('left'))),
+      line(D('Shadow', 'Meekijken'), D('Everyone sees it; members without Open', 'Iedereen ziet hem; leden zonder Openen'), pad(migCard('shadow'))),
+      line(D('Ready to take over', 'Klaar om over te nemen'), '', pad(migCard('ready'))),
+      line(D('Taking over', 'Overnemen'), '', pad(migCard('taking'))),
+    ].join(''))}
+    ${sec(t('stt.rows'), [
+      line(D('Not started', 'Niet begonnen'), '', migRow('none'), true),
+      line(D('Shadow', 'Meekijken'), '', migRow('shadow')),
+      line(D('Ready', 'Klaar'), '', migRow('ready')),
+      line(D('Taking over', 'Overnemen'), '', migRow('taking')),
+      line(D('Done', 'Klaar'), D('The row stays: it reopens the steps and their Hand back', 'De rij blijft: hij opent de stappen en hun Teruggeven'), migRow('done')),
+      line(D('Home Assistant, none yet', 'Home Assistant, nog geen'), '', srow(t('set.ha'), t('x.haNone'), `<button class="btn sm">${t('x.start')}</button>`)),
+    ].join(''))}
+    ${sec(t('stt.joined'), `<div class="sheet first"><div class="cap"><b>${D('Joined, as the owner', 'Meegedaan, als eigenaar')}</b>${D('Add a box’s last screen (../home-box/), with one line more', 'Het laatste scherm van Een box toevoegen (../home-box/), met één regel erbij')}</div><div class="padx"><div class="joined"><span class="tick">${icon('check', 18)}</span><b>${t('x.joinedOwner')}</b><p>${t('x.joinedFind')}</p><p>${t('x.joinedHa')}</p><div class="acts"><button class="btn">${t('x.close')}</button><button class="btn pri">${t('x.openHome', { home: HOME })}</button></div></div></div></div>`)}
+    </div></div>`;
+}
+
+const SCREENS = { pick, bringin, rooms, choose, shadow, takeover, handback, home, settings, states };
+function render() {
+  const app = document.getElementById('app');
+  document.documentElement.dataset.theme = state.theme;
+  document.documentElement.lang = state.lang;
+  app.dataset.theme = state.theme;
+  app.dataset.width = state.width;
+  if (state.width !== 'desktop') app.setAttribute('data-phone', ''); else app.removeAttribute('data-phone');
+  if (state.screen === 'handback') app.setAttribute('data-dialog', ''); else app.removeAttribute('data-dialog');
+  const cur = state.screen === 'settings' ? 'settings' : 'home';
+  app.innerHTML = shell(SCREENS[state.screen](), cur);
+  if (state.screen === 'handback') {
+    // The dialog sits over the whole frame, as the app's dialogs do.
+    const scrim = app.querySelector('.scrim');
+    app.appendChild(scrim);
+  }
+  for (const [id, key] of [['seg-screen', 'screen'], ['seg-theme', 'theme'], ['seg-width', 'width'], ['seg-lang', 'lang'], ['seg-who', 'who'], ['seg-day', 'day'], ['seg-stage', 'stage']])
+    for (const b of document.querySelectorAll(`#${id} button`)) b.setAttribute('aria-pressed', String(b.dataset.v === state[key]));
+}
+function go(screen) { state.screen = screen; const m = document.getElementById('main'); if (m) m.scrollTop = 0; render(); }
+
+document.addEventListener('click', (e) => {
+  const seg = e.target.closest('.seg button');
+  if (seg) { const key = seg.parentElement.id.slice(4); state[key] = seg.dataset.v; render(); return; }
+  const g = e.target.closest('[data-go]');
+  if (g && g.dataset.go) { e.preventDefault(); go(g.dataset.go); return; }
+  if (e.target.closest('.app a')) e.preventDefault();
+});
+
+/* Address: ?screen=…&theme=…&width=desktop|phone|native&lang=en|nl&who=owner|admin|member&day=ready&stage=done&shot=1 */
+const q = new URLSearchParams(location.search);
+for (const k of ['screen', 'theme', 'width', 'lang', 'who', 'day', 'stage']) if (q.get(k)) state[k] = q.get(k);
+if (q.get('shot')) document.body.classList.add('shot');
+render();
+</script>
+</body>
+</html>

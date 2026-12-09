@@ -2,12 +2,28 @@
  * Manage your Whombats (docs/app/decisions/account-home.md): one page for the Whombat Link boxes, an older
  * organization's Whombats and the ones this browser is let in to, with what each row offers.
  */
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ApplianceSummary, ControlSession, KnownAppliance, LinkAccount } from '@whombat/client/managed';
+import {
+  fillWords,
+  homeBoxAppWords,
+  homeBoxHandleOf,
+  type ManageHomeRow,
+  type OwnHomeBox,
+} from '@whombat/client/home-box-app';
+import { FAKE_HOME_BOX, FAKE_HOME_OWN_HOST } from '@whombat/client/home-box-app/fake';
+import type {
+  ApplianceSummary,
+  ControlApi,
+  ControlSession,
+  KnownAppliance,
+  LinkAccount,
+} from '@whombat/client/managed';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { OWN_HOME_BOXES_KEY } from '../features/homeBoxApp/stores';
+import { MOBILE_TEXT } from '../features/mobile/copy';
 import { HOME_TEXT } from '../i18n/clientWords/managed';
-import { HomeScreen } from './Home';
+import { HomeFlow, HomeScreen } from './Home';
 import type { WhombatReach } from './manageReach';
 
 afterEach(cleanup);
@@ -142,7 +158,7 @@ describe('opening, and letting this browser in', () => {
   });
 
   it('says Online only while its own connection is open', () => {
-    const reach = vi.fn((): WhombatReach => ({ open: true, owner: false, burrow: 'bur_home' }));
+    const reach = vi.fn((): WhombatReach => ({ open: true, owner: false, burrow: 'bur_home', homes: null }));
     page({ hosted: [{ ...live, lastSeenAt: null }], known: [known('dev_new')], reach, onOpenBox: vi.fn() });
     expect(within(rowOf('dev_new')).getByText(HOME_TEXT.online)).toBeTruthy();
   });
@@ -154,7 +170,7 @@ describe('⋯ beside a Whombat', () => {
   it('its owner renames it and opens its purpose and colour; forgetting asks first', async () => {
     const user = userEvent.setup({ delay: null });
     const onOpenBox = vi.fn();
-    const reach = (): WhombatReach => ({ open: true, owner: true, burrow: 'bur_home' });
+    const reach = (): WhombatReach => ({ open: true, owner: true, burrow: 'bur_home', homes: null });
     const { onForget } = page({
       hosted: two,
       known: [known('dev_new'), known('dev_two')],
@@ -176,7 +192,7 @@ describe('⋯ beside a Whombat', () => {
 
   it('someone who doesn’t own it: no purpose and colour', async () => {
     const user = userEvent.setup({ delay: null });
-    const reach = (): WhombatReach => ({ open: true, owner: false, burrow: 'bur_home' });
+    const reach = (): WhombatReach => ({ open: true, owner: false, burrow: 'bur_home', homes: null });
     page({ hosted: two, known: [known('dev_new'), known('dev_two')], reach, onOpenBox: vi.fn() });
     const menu = await more(user, 'New Whombat');
     expect(within(menu).queryByRole('button', { name: HOME_TEXT.actions.look })).toBeNull();
@@ -259,5 +275,188 @@ describe('around the list', () => {
     const { onAdd } = page({ hosted: [live, whombat('dev_two', 'Studio', 'claimed')] });
     await user.click(screen.getByRole('button', { name: new RegExp(`^${HOME_TEXT.add}`) }));
     expect(onAdd).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Whombat Home boxes', () => {
+  const home = (box: string, name: string, over: Partial<ManageHomeRow> = {}): ManageHomeRow => ({
+    box,
+    name,
+    state: 'ready',
+    reachable: true,
+    here: false,
+    reach: 'whombat',
+    dot: 'on',
+    opens: true,
+    line: 'Through New Whombat',
+    label: name,
+    via: 'dev_new',
+    openIn: null,
+    linkedBy: [{ device: 'dev_new', name: 'New Whombat' }],
+    kept: false,
+    ...over,
+  });
+
+  it('a section of their own after the Whombats; Open opens one, a join still waiting has no Open', async () => {
+    const user = userEvent.setup({ delay: null });
+    const onOpenHome = vi.fn();
+    page({
+      hosted: [live],
+      onOpenBox: vi.fn(),
+      onOpenHome,
+      homes: [
+        home('hbx_cabin', 'Cabin'),
+        home('hbx_lake', 'Lake House', {
+          state: 'waiting',
+          reach: 'waiting',
+          dot: null,
+          opens: false,
+          via: null,
+        }),
+      ],
+    });
+    const section = screen.getByRole('region', { name: homeBoxAppWords('en').menu.homes });
+    expect(rowOf('dev_new').compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.click(within(section).getByRole('button', { name: HOME_TEXT.openName('Cabin') }));
+    expect(onOpenHome).toHaveBeenCalledWith(expect.objectContaining({ box: 'hbx_cabin' }));
+    expect(within(section).getByText('Lake House')).toBeTruthy();
+    expect(within(section).queryByRole('button', { name: HOME_TEXT.openName('Lake House') })).toBeNull();
+  });
+
+  it('⋯ Remove asks first, and says which Whombat couldn’t unlink it while that one is offline', async () => {
+    const user = userEvent.setup({ delay: null });
+    const onRemoveHome = vi.fn(async () => ['New Whombat']);
+    const words = homeBoxAppWords('en').manage;
+    page({
+      hosted: [live],
+      onRemoveHome,
+      homes: [home('hbx_cabin', 'Cabin', { reach: 'unreachable', dot: 'off', opens: false, openIn: null })],
+    });
+    const section = screen.getByRole('region', { name: homeBoxAppWords('en').menu.homes });
+    await user.click(within(section).getByRole('button', { name: fillWords(words.more, { home: 'Cabin' }) }));
+    await user.click(within(section).getByRole('button', { name: words.remove }));
+    expect(onRemoveHome).not.toHaveBeenCalled();
+    const ask = within(section).getByRole('dialog');
+    await user.click(within(ask).getByRole('button', { name: words.removeIt }));
+    expect(onRemoveHome).toHaveBeenCalledWith(expect.objectContaining({ box: 'hbx_cabin' }));
+    expect((await within(ask).findByRole('alert')).textContent).toContain('New Whombat');
+  });
+
+  it('none: no section', () => {
+    page({ hosted: [live], homes: [] });
+    expect(screen.queryByRole('region', { name: homeBoxAppWords('en').menu.homes })).toBeNull();
+  });
+});
+
+describe('a Whombat Home without a Whombat', () => {
+  const own = (patch: Partial<OwnHomeBox> = {}): OwnHomeBox => ({
+    box: FAKE_HOME_BOX.key,
+    fingerprint: FAKE_HOME_BOX.fingerprint,
+    name: 'Linden Lane',
+    handle: homeBoxHandleOf(FAKE_HOME_BOX.fingerprint),
+    address: null,
+    ownLink: true,
+    host: FAKE_HOME_OWN_HOST,
+    joined: '2026-12-09T10:00:00+01:00',
+    ...patch,
+  });
+  const keep = (list: OwnHomeBox[]) =>
+    window.localStorage.setItem(OWN_HOME_BOXES_KEY, JSON.stringify({ v: 1, boxes: list }));
+  const kept = (): OwnHomeBox[] =>
+    JSON.parse(window.localStorage.getItem(OWN_HOME_BOXES_KEY) ?? '{}').boxes ?? [];
+  afterEach(() => window.localStorage.removeItem(OWN_HOME_BOXES_KEY));
+  const homesTitle = homeBoxAppWords('en').menu.homes;
+  const flow = (control: Partial<ControlApi> | undefined, onOpenHomePage = vi.fn()) => {
+    render(
+      <HomeFlow
+        session={control ? session : null}
+        {...(control && { control: control as ControlApi })}
+        onAdd={vi.fn()}
+        onAccount={vi.fn()}
+        onPhone={vi.fn()}
+        onSignOut={vi.fn()}
+        onOpenHomePage={onOpenHomePage}
+      />,
+    );
+    return onOpenHomePage;
+  };
+
+  it('no box yet: adding a Whombat, and a Whombat Home claimed with the phone app, with both apps', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { onPhone } = page({ homes: [] });
+    expect(screen.getByRole('heading', { name: HOME_TEXT.emptyTitle })).toBeTruthy();
+    const section = screen.getByRole('region', { name: HOME_TEXT.addHome.label });
+    // The facts of the explanation: a phone with the app, on the same Wi-Fi, the six letters; then it opens here.
+    expect(section.textContent).toMatch(/phone/);
+    expect(section.textContent).toMatch(/Wi-Fi/);
+    expect(section.textContent).toMatch(/six letters/);
+    expect(within(section).getByText(HOME_TEXT.addHome.later)).toBeTruthy();
+    const android = within(section).getByRole('link', { name: HOME_TEXT.addHome.android });
+    expect(android.getAttribute('href')).toBe('/mobile');
+    await user.click(android);
+    expect(onPhone).toHaveBeenCalledTimes(1);
+    expect(within(section).getByRole('link', { name: HOME_TEXT.addHome.iphone }).getAttribute('href')).toBe(
+      MOBILE_TEXT.download.iphoneLink,
+    );
+    expect(screen.queryByRole('region', { name: homesTitle })).toBeNull();
+  });
+
+  it('only a Home box this browser joined: listed with Open to its own pages, both ways to add still there', async () => {
+    const user = userEvent.setup({ delay: null });
+    keep([own()]);
+    const go = flow(undefined);
+    const section = await screen.findByRole('region', { name: homesTitle });
+    await user.click(within(section).getByRole('button', { name: HOME_TEXT.openName('Linden Lane') }));
+    expect(go).toHaveBeenCalledWith(`/homebox/${encodeURIComponent(FAKE_HOME_BOX.key)}`);
+    expect(screen.getByRole('heading', { name: HOME_TEXT.emptyTitle })).toBeTruthy();
+    expect(screen.getByRole('region', { name: HOME_TEXT.addHome.label })).toBeTruthy();
+  });
+
+  it('a Home box in the account: a house of its kind that opens its own pages, listed once, its device noted', async () => {
+    const user = userEvent.setup({ delay: null });
+    keep([own()]);
+    const homeBox: LinkAccount['boxes'][number] = {
+      device: 'wb-linden',
+      name: 'Linden Lane',
+      state: 'on',
+      since: now - 86_400,
+      graceEndsAt: null,
+      label: 'linden',
+      host: FAKE_HOME_OWN_HOST,
+      lastSeenAt: now,
+      kind: 'homebox',
+    };
+    const go = flow({ linkAccount: async () => ({ ...noLink, boxes: [homeBox] }) });
+    const open = await screen.findByRole('link', { name: HOME_TEXT.openName('Linden Lane') });
+    const path = `/homebox/${encodeURIComponent(FAKE_HOME_BOX.key)}`;
+    expect(open.getAttribute('href')).toBe(path);
+    const row = rowOf('wb-linden');
+    expect(row.dataset.kind).toBe('homebox');
+    expect(row.querySelector('.lucide-house')).toBeTruthy();
+    expect(row.textContent).toContain(HOME_TEXT.homeBox.kind);
+    // Its Settings, look and Forget are the Home box's own; only Remove from Whombat Link is here.
+    expect(screen.queryByRole('button', { name: HOME_TEXT.settingsName('Linden Lane') })).toBeNull();
+    await user.click(open);
+    expect(go).toHaveBeenCalledWith(path);
+    // Not listed a second time under Your homes.
+    expect(screen.queryByRole('region', { name: homesTitle })).toBeNull();
+    // Found by its address: its device id is kept from now on.
+    await waitFor(() => expect(kept()[0]?.device).toBe('wb-linden'));
+  });
+
+  it('one nothing reaches any more: Remove takes it off, and this browser forgets it', async () => {
+    const user = userEvent.setup({ delay: null });
+    const words = homeBoxAppWords('en').manage;
+    keep([own({ ownLink: false, host: null })]);
+    flow(undefined);
+    const section = await screen.findByRole('region', { name: homesTitle });
+    expect(within(section).queryByRole('button', { name: HOME_TEXT.openName('Linden Lane') })).toBeNull();
+    await user.click(
+      within(section).getByRole('button', { name: fillWords(words.more, { home: 'Linden Lane' }) }),
+    );
+    await user.click(within(section).getByRole('button', { name: words.remove }));
+    await user.click(within(section).getByRole('button', { name: words.removeIt }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: homesTitle })).toBeNull());
+    expect(kept()).toEqual([]);
   });
 });

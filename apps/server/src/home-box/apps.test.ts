@@ -35,6 +35,7 @@ import {
 import {
   type HomeOwnLinkOptions,
   homeNetworkAppUrl,
+  homeNetworkLettersUrl,
   homeRouteOpener,
 } from '../../../../packages/client/src/homeBoxApp/routes';
 import type {
@@ -222,6 +223,17 @@ const phase = (connection: HomeConnection) => connection.state().phase;
 const opened = (connection: HomeConnection) =>
   connection.state() as Extract<HomeConnectionState, { phase: 'open' }>;
 
+/** The Home box's address on the phone's home network, as its screen shows it. */
+const HOME_ADDRESS = '192.168.1.40';
+
+/** A phone's WebSocket to the Home box's app port at `HOME_ADDRESS`, carried to the fake Home box's app port. */
+function homeNetworkSocket(box: FakeHomeBoxV2Handle, dialed: string[] = []) {
+  return (url: string) => {
+    dialed.push(url);
+    return new WebSocket(url.replace(`${HOME_ADDRESS}:${HOME_BOX_PORTS.app}`, `127.0.0.1:${box.appPort}`));
+  };
+}
+
 describe('joining a Home box from the app, through a Whombat', () => {
   it('claims it by the letters and links it; a second person waits for the owner while their Whombat waits too', async () => {
     const box = await startBox({ initialLetters: 'KXQMTR' });
@@ -334,6 +346,132 @@ describe('joining a Home box from the app, through a Whombat', () => {
     home.onTunnelSend = () => home.drop();
     const dropped = await use({ box: box.peerId, code: box.createInvite(ines.person, 'app') });
     expect(dropped).toMatchObject({ ok: false, error: { code: 'unreachable' } });
+  });
+});
+
+describe('a Home box without any Whombat, on the phone’s home network', () => {
+  it('is claimed over the home network, and its own address opens only once the owner switches its own Link on', async () => {
+    const box = await startBox({ initialLetters: 'KXQMTR' });
+    const noor = await generateIdentity();
+    const dialed: string[] = [];
+    const letters = (typed: string) =>
+      joinDirectly({
+        transport: {
+          homeNetwork: { address: HOME_ADDRESS, webSocket: homeNetworkSocket(box, dialed) as never },
+        },
+        letters: typed as never,
+        name: 'Noor',
+        identity: noor,
+        joiner: PHONE,
+      });
+
+    expect(await letters('TRKXQM')).toEqual({ ok: false, error: { code: 'wrong_letters' } });
+    expect(box.claimed()).toBe(false);
+    // A wrong try shows new letters on its screen.
+    expect(await letters(box.letters() as string)).toMatchObject({
+      ok: true,
+      box: box.peerId,
+      role: 'owner',
+      you: 'Noor',
+      linked: null,
+    });
+    expect(dialed).toEqual([homeNetworkLettersUrl(HOME_ADDRESS), homeNetworkLettersUrl(HOME_ADDRESS)]);
+
+    // Her phone opens her sealed session on the home network; the own Link is off, with nothing waiting.
+    const home = connect({
+      box,
+      identity: noor,
+      reach: () => [{ route: 'home_network', address: HOME_ADDRESS, handle: box.boxHandle }],
+      webSocket: homeNetworkSocket(box) as never,
+      appKind: 'phone',
+    });
+    await vi.waitFor(() => expect(phase(home)).toBe('open'), SOON);
+    expect(opened(home)).toMatchObject({
+      route: 'home_network',
+      you: { name: 'Noor', role: 'owner' },
+      reach: { route: 'home_network', address: HOME_ADDRESS },
+    });
+    expect(await home.session()?.call('me', {})).toMatchObject({ name: 'Noor', role: 'owner' });
+    const off = await home.session()?.call('ownLink', {});
+    expect(off).toMatchObject({ on: false, state: 'off' });
+    expect(off?.pending ?? null).toBeNull();
+
+    // Its own address doesn't exist while the own Link is off.
+    const refused = await new Promise<string>((resolve) => {
+      const socket = new WebSocket(`${box.ownAddressUrl}/app`);
+      socket.addEventListener('open', () => {
+        socket.close();
+        resolve('open');
+      });
+      socket.addEventListener('error', () => resolve('error'));
+    });
+    expect(refused).toBe('error');
+    const door = connect({
+      box,
+      identity: noor,
+      reach: () => [{ route: 'own_link', host: box.ownAddressUrl }],
+    });
+    await vi.waitFor(() => expect(door.state()).toMatchObject({ phase: 'closed', why: 'unreachable' }), SOON);
+
+    // Noor switches it on from her phone at home: the door opens her session on its next try.
+    expect(await home.session()?.call('ownLink.set', { on: true })).toMatchObject({
+      on: true,
+      state: 'connected',
+    });
+    await vi.waitFor(() => expect(phase(door)).toBe('open'), SOON);
+    expect(opened(door)).toMatchObject({ route: 'own_link', you: { name: 'Noor', role: 'owner' } });
+    expect(await door.session()?.call('me', {})).toMatchObject({ name: 'Noor', role: 'owner' });
+  });
+
+  it('shows the code that adds its own Link to the owner’s account while that waits, and not once it is added', async () => {
+    const code = {
+      code: 'KXQM-TRWY',
+      url: 'https://account.example.com/add?code=KXQM-TRWY',
+      expiresAt: '2030-01-01T00:00:00.000Z',
+    };
+    // What the account service answers the Home box's Link: a code once the Link starts, none once it is added.
+    let waiting: typeof code | null = null;
+    const box = await startBox({
+      initialLetters: 'KXQMTR',
+      onOwnLinkChange: (on) => {
+        if (on) waiting = code;
+      },
+      ownLinkPending: () => waiting,
+    });
+    const noor = await generateIdentity();
+    await joinDirectly({
+      transport: { homeNetwork: { address: HOME_ADDRESS, webSocket: homeNetworkSocket(box) as never } },
+      letters: box.letters() as never,
+      name: 'Noor',
+      identity: noor,
+      joiner: PHONE,
+    });
+    const home = connect({
+      box,
+      identity: noor,
+      reach: () => [{ route: 'home_network', address: HOME_ADDRESS, handle: box.boxHandle }],
+      webSocket: homeNetworkSocket(box) as never,
+      appKind: 'phone',
+    });
+    await vi.waitFor(() => expect(phase(home)).toBe('open'), SOON);
+
+    expect(await home.session()?.call('ownLink.set', { on: true })).toMatchObject({
+      on: true,
+      pending: code,
+    });
+    expect(await home.session()?.call('ownLink', {})).toMatchObject({ on: true, pending: code });
+
+    // The owner added it to their account: the code goes away while the Link stays on.
+    waiting = null;
+    const added = await home.session()?.call('ownLink', {});
+    expect(added).toMatchObject({ on: true, state: 'connected' });
+    expect(added?.pending ?? null).toBeNull();
+
+    // Switched off, it shows no code even when the account service still has one.
+    waiting = code;
+    const off = await home.session()?.call('ownLink.set', { on: false });
+    expect(off).toMatchObject({ on: false, state: 'off' });
+    expect(off?.pending ?? null).toBeNull();
   });
 });
 
@@ -513,18 +651,31 @@ describe('the person’s connection to a Home box', () => {
     const relayPort = (relayServer.address() as { port: number }).port;
     const relayUrl = `ws://127.0.0.1:${relayPort}/v1/connect`;
 
-    // 1. Home-only person (Noor) claims the Home box directly over its own-address door (no Whombat at all).
+    // 1. Home-only person (Noor) claims the Home box from her phone on the home network (no Whombat at all), and
+    // switches its own Link on there: only then is it on the relay and at its own address.
     const noor = await generateIdentity();
     const claimed = await joinDirectly({
-      transport: { ownLink: { host: box.ownAddressUrl } },
+      transport: { homeNetwork: { address: HOME_ADDRESS, webSocket: homeNetworkSocket(box) as never } },
       letters: box.letters() as never,
       name: 'Noor',
       identity: noor,
       joiner: PHONE,
     });
     expect(claimed).toMatchObject({ ok: true, box: box.peerId, role: 'owner', you: 'Noor', linked: null });
+    const noorHome = connect({
+      box,
+      identity: noor,
+      reach: () => [{ route: 'home_network', address: HOME_ADDRESS, handle: box.boxHandle }],
+      webSocket: homeNetworkSocket(box) as never,
+      appKind: 'phone',
+    });
+    await vi.waitFor(() => expect(phase(noorHome)).toBe('open'), SOON);
+    expect(await noorHome.session()?.call('ownLink.set', { on: true })).toMatchObject({
+      on: true,
+      state: 'connected',
+    });
 
-    // Noor opens a session via the relay (`whombat-relay.v1` + `whombat-home/2 app\n`) and switches ownLink on.
+    // Noor opens a session via the relay (`whombat-relay.v1` + `whombat-home/2 app\n`), which sees her own Link on.
     const noorRelay = connect({
       box,
       identity: noor,
@@ -540,7 +691,7 @@ describe('the person’s connection to a Home box', () => {
     });
     await vi.waitFor(() => expect(phase(noorRelay)).toBe('open'), SOON);
     expect(opened(noorRelay)).toMatchObject({ route: 'own_link', reach: { route: 'own_link' } });
-    expect(await noorRelay.session()?.call('ownLink.set', { on: true })).toMatchObject({
+    expect(await noorRelay.session()?.call('ownLink', {})).toMatchObject({
       on: true,
       state: 'connected',
     });

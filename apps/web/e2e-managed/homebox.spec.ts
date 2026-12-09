@@ -138,6 +138,18 @@ test('a fresh Home box: claimed through one Whombat, the other linked by invite,
     await expect(page).toHaveURL(new RegExp(`/homebox/${key}`), { timeout: 20_000 });
   });
 
+  await test.step('Manage your Whombats lists it under Your homes, and Open opens it', async () => {
+    await page.goto('/whombats');
+    const homes = page.getByRole('region', { name: 'Your homes' });
+    await expect(homes.locator(`[data-homebox="${key}"]`)).toHaveCount(1, { timeout: 30_000 });
+    await expect(homes).toContainText('Linden Lane');
+    await homes.getByRole('button', { name: 'Open Linden Lane' }).click();
+    await expect(page).toHaveURL(new RegExp(`/homebox/${key}`), { timeout: 20_000 });
+    await expect(page.locator('[data-homebox-me]')).toHaveAttribute('data-role', 'owner', {
+      timeout: 20_000,
+    });
+  });
+
   await test.step('someone else joins and the owner says yes', async () => {
     await page.getByRole('link', { name: /^People/ }).click();
     await expect(page.locator('[data-home-people]')).toBeVisible({ timeout: 20_000 });
@@ -165,6 +177,25 @@ test('a fresh Home box: claimed through one Whombat, the other linked by invite,
     await expect(row(page, key)).toHaveAttribute('data-reach', 'unreachable', { timeout: 20_000 });
     await expect(row(page, key)).toHaveAttribute('data-dot', 'off');
     await expect(row(page, key)).toContainText('Can’t reach it now');
+  });
+
+  await test.step('out of reach, Remove on Manage your Whombats takes it off all the same', async () => {
+    await page.goto('/whombats');
+    const homes = page.getByRole('region', { name: 'Your homes' });
+    await expect(homes.locator(`[data-homebox="${key}"]`)).toHaveAttribute('data-reach', 'unreachable', {
+      timeout: 30_000,
+    });
+    await homes.getByRole('button', { name: 'More for Linden Lane' }).click();
+    await homes.getByRole('button', { name: 'Remove', exact: true }).click();
+    await homes.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Your homes' })).toHaveCount(0, { timeout: 20_000 });
+    // Both Whombats let go of it, not only the page: neither carries it for her any more.
+    await expect
+      .poll(async () => {
+        const state = await homeBox<{ people: { ways: { kind: string }[] }[] }>(page, 'state');
+        return state.people[0]?.ways.filter((w) => w.kind === 'whombat').length;
+      })
+      .toBe(0);
   });
 });
 

@@ -138,7 +138,7 @@ function hereFor(as: FakeHomePerson): HomeBoxHere {
     state,
     view: homeConnectionView(
       state,
-      { home: name, viaName: () => HOME_WHOMBAT.name, hadOpen: true, ways: 1 },
+      { home: name, viaName: () => HOME_WHOMBAT.name, hadOpen: true, ways: 1, app: 'phone' },
       'en',
     ),
     app,

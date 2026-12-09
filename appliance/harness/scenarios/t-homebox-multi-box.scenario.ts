@@ -4,9 +4,13 @@
  * The three-box success test against real control, real relay, real Noise XX channels, real Whombat Home API 2
  * links/tunnels (`HomeBoxLink`, `HomeTunnelManager`, `HomeLinkFile`), and the real client (`homeBoxApp`):
  *
- *   - Home-only person (Noor, zero Whombats) claims the Home box directly, links it to her `app.whombat.com` account
- *     (`kind: 'homebox'`), and reaches it directly through the real relay (`whombat-relay.v1` + `whombat-home/2 app\n`)
- *     and via its own-address door (`/app`);
+ *   - Home-only person (Noor, zero Whombats) takes the stand-alone path: she claims the Home box from her phone on the
+ *     home network (`/letters` on its app port) and switches its own Link on there. The Home box starts its Link on
+ *     real control as a Home box (`link.begin`, `kind: 'homebox'`) and reports control's code as `ownLink.pending`;
+ *     Noor reads it over her home-network session and adds the Home box to her `app.whombat.com` account with it
+ *     (`link.lookup`, `link.confirm` with the Subscription Terms), as her phone does, after which the code is gone.
+ *     From outside the home she then reaches it through the real relay (`whombat-relay.v1` + `whombat-home/2 app\n`)
+ *     and via its own-address door (`/app`), which exist only while its own Link is on;
  *   - Person 1 (Mara, one Whombat) joins by the six letters through her Whombat, is approved by Noor as admin, and
  *     reaches the same Home box over a sealed tunnel through her Whombat;
  *   - Person 2 (Teo, two Whombats) joins by the six letters through his home Whombat, is approved as member, and links
@@ -80,6 +84,8 @@ interface FakeHomeBox {
   boxHandle: string;
   lettersPort: number;
   linkPort: number;
+  /** The fake's stand-in for the Home box's app port on the home network (`/app`, `/letters`). */
+  appPort: number;
   ownAddressUrl: string;
   acceptOwnLinkStream(stream: unknown): Promise<void>;
   letters(): string | null;
@@ -142,20 +148,54 @@ function rawLinkBoxes(token: string): Promise<LinkAccountRaw> {
   return controlApi<LinkAccountRaw>(control(), 'GET', '/v1/link/boxes', { token });
 }
 
+interface LinkLookupRaw {
+  name: string | null;
+  linked: boolean;
+  termsVersion?: string;
+  kind?: string;
+}
+
 /** Control's `/v1/link/lookup` without stripping 4.23 fields like `kind`. */
-function rawLinkLookup(token: string, code: string): Promise<{ name: string | null; kind?: string }> {
-  return controlApi<{ name: string | null; kind?: string }>(control(), 'POST', '/v1/link/lookup', {
+function rawLinkLookup(token: string, code: string): Promise<LinkLookupRaw> {
+  return controlApi<LinkLookupRaw>(control(), 'POST', '/v1/link/lookup', {
     token,
     body: { code },
   });
 }
 
-/** Control's `/v1/link/confirm` without stripping 4.23 fields like `kind`. */
-function rawLinkConfirm(token: string, code: string): Promise<LinkBoxRow> {
+/**
+ * Control's `/v1/link/confirm` without stripping 4.23 fields like `kind`. With `terms`, the Subscription Terms the app
+ * shows are sent, as the apps do when the lookup names a terms version.
+ */
+function rawLinkConfirm(token: string, code: string, terms = true): Promise<LinkBoxRow> {
   return controlApi<LinkBoxRow>(control(), 'POST', '/v1/link/confirm', {
     token,
-    body: { code, terms: { version: SUBSCRIPTION_TERMS_VERSION } },
+    body: { code, ...(terms ? { terms: { version: SUBSCRIPTION_TERMS_VERSION } } : {}) },
   });
+}
+
+/** A box's Link state as control answers `link.begin` and `link.status`, as far as the Home box reads it. */
+interface ControlLinkState {
+  state: string;
+  pending?: { code: string; url: string; expiresAt: number };
+  waitingForAddress?: boolean;
+}
+
+/** The code the Home box reports in `ownLink.pending` (Home API 2.3). */
+interface OwnLinkPendingAnswer {
+  code: string;
+  url: string;
+  expiresAt: string;
+}
+
+/** What the Home box makes of control's answer: control's code while the Link waits for an account, else none. */
+function ownLinkPendingOf(link: ControlLinkState): OwnLinkPendingAnswer | null {
+  if (!link.pending || link.waitingForAddress) return null;
+  return {
+    code: link.pending.code,
+    url: link.pending.url,
+    expiresAt: new Date(link.pending.expiresAt * 1000).toISOString(),
+  };
 }
 
 /**
@@ -485,6 +525,7 @@ describe('t multi-box accounts and a shareable Whombat Home (three-box success t
   let maraAppId: Identity;
   let teoAppId: Identity;
 
+  let noorHomeConn: HomeAppConn;
   let noorRelayConn: HomeAppConn;
   let noorDoorConn: HomeAppConn;
   let maraConn: HomeAppConn;
@@ -493,6 +534,46 @@ describe('t multi-box accounts and a shareable Whombat Home (three-box success t
   let maraPersonId = '';
   let teoPersonId = '';
   let teoHomeWayId = '';
+
+  // What the Home box's own Link last heard from control: the code that adds it to an account, until control says it
+  // is in one. Whether this control knows box kinds, and anything that went wrong as the Link started.
+  let ownLinkPending: OwnLinkPendingAnswer | null = null;
+  let begunKindSupported = true;
+  let ownLinkProblem: unknown = null;
+
+  /**
+   * The Home box's own Link starting, as a real Home box does it: `link.begin` on real control with its registration,
+   * saying it is a Home box. Control's code becomes `ownLink.pending`.
+   */
+  async function beginOwnLink(): Promise<void> {
+    const registration = JSON.parse(
+      readFileSync(join(envPath('probes', `homebox-${run}`), 'identity', 'registration.json'), 'utf8'),
+    );
+    let begun: { link: ControlLinkState };
+    try {
+      begun = (await deviceOp(control(), homeBoxKeys, 'link.begin', {
+        registration,
+        name: 'Linden Lane',
+        kind: 'homebox',
+      })) as { link: ControlLinkState };
+    } catch (err) {
+      // Older control before 4.23 rejects `kind` in strict `link.begin`: fall back cleanly and record it.
+      if (!(err instanceof ControlError && err.status === 400)) throw err;
+      begunKindSupported = false;
+      begun = (await deviceOp(control(), homeBoxKeys, 'link.begin', {
+        registration,
+        name: 'Linden Lane',
+      })) as { link: ControlLinkState };
+    }
+    ownLinkPending = ownLinkPendingOf(begun.link);
+  }
+
+  /** The Home box asking control how its Link is now, as it does from time to time while the Link runs. */
+  async function readOwnLinkStatus(): Promise<ControlLinkState> {
+    const status = (await deviceOp(control(), homeBoxKeys, 'link.status', {})) as { link: ControlLinkState };
+    ownLinkPending = ownLinkPendingOf(status.link);
+    return status.link;
+  }
 
   beforeAll(async () => {
     // Three separate people, each with their own account on real control.
@@ -517,6 +598,18 @@ describe('t multi-box accounts and a shareable Whombat Home (three-box success t
       identity: homeBoxKeys.content,
       name: 'Linden Lane',
       initialLetters: 'HMNWKP',
+      // Its own Link starts on control when the owner switches it on, and its code is gone when it goes off. A failure
+      // is kept for the test to throw, since the owner's call would only see a broken answer.
+      onOwnLinkChange: async (on: boolean) => {
+        if (!on) {
+          ownLinkPending = null;
+          return;
+        }
+        await beginOwnLink().catch((err: unknown) => {
+          ownLinkProblem = err;
+        });
+      },
+      ownLinkPending: () => ownLinkPending,
     })) as FakeHomeBox;
     cleanups.push(() => homeBox.close());
 
@@ -562,9 +655,15 @@ describe('t multi-box accounts and a shareable Whombat Home (three-box success t
   }, 120_000);
 
   it('Home-only person claims the Home box and reaches it directly via real control + real relay and via its own address', async (ctx) => {
-    // 1. Noor claims the Home box directly without any Whombat.
+    // 1. Noor claims the Home box from her phone on the home network, without any Whombat. The phone dials the Home
+    // box's address and app port; here that is carried to the fake's app port.
+    const homeAddress = '192.168.1.40';
+    const homeNetworkSocket = (url: string) =>
+      new globalThis.WebSocket(
+        url.replace(`${homeAddress}:${HOME_BOX_PORTS.app}`, `127.0.0.1:${homeBox.appPort}`),
+      );
     const claimed = await joinDirectly({
-      transport: { ownLink: { host: homeBox.ownAddressUrl } },
+      transport: { homeNetwork: { address: homeAddress, webSocket: homeNetworkSocket } },
       letters: homeBox.letters(),
       name: 'Noor',
       identity: noorAppId,
@@ -578,39 +677,58 @@ describe('t multi-box accounts and a shareable Whombat Home (three-box success t
       linked: null,
     });
 
-    // 2. The Home box registers on real control with `kind: 'homebox'`, and Noor confirms it into her Link account.
-    const hbReg = JSON.parse(
-      readFileSync(join(envPath('probes', `homebox-${run}`), 'identity', 'registration.json'), 'utf8'),
-    );
-    let begunKindSupported = true;
-    let begun: { link: { pending?: { code: string } } };
-    try {
-      begun = (await deviceOp(control(), homeBoxKeys, 'link.begin', {
-        registration: hbReg,
-        name: 'Linden Lane',
-        kind: 'homebox',
-      })) as { link: { pending?: { code: string } } };
-    } catch (err) {
-      // Older control before 4.23 rejects `kind` in strict `link.begin`: fall back cleanly and record it.
-      if (err instanceof ControlError && err.status === 400) {
-        begunKindSupported = false;
-        begun = (await deviceOp(control(), homeBoxKeys, 'link.begin', {
-          registration: hbReg,
-          name: 'Linden Lane',
-        })) as { link: { pending?: { code: string } } };
-      } else {
-        throw err;
-      }
-    }
-    const linkCode = begun.link.pending?.code ?? '';
-    expect(linkCode.length).toBeGreaterThan(0);
+    // Her phone opens her session on the home network and switches the own Link on: only then is the Home box on the
+    // relay and at its own address, and only then does it start its Link on control.
+    noorHomeConn = createHomeConnection({
+      box: homeBox.peerId,
+      reach: () => [{ route: 'home_network', address: homeAddress, handle: homeBox.boxHandle }],
+      openRoute: homeRouteOpener({ whombat: () => null, webSocket: homeNetworkSocket }),
+      identity: async () => noorAppId,
+      appKind: 'phone',
+      appVersion: '3.300.0',
+      retryDelaysMs: [50],
+    }) as HomeAppConn;
+    cleanups.push(() => noorHomeConn.close());
+    await waitUntil(() => noorHomeConn.state().phase === 'open', 'Noor home-network session open');
+    expect(noorHomeConn.state()).toMatchObject({
+      route: 'home_network',
+      you: { name: 'Noor', role: 'owner' },
+    });
+    const switchedOn = await noorHomeConn.session()?.call('ownLink.set', { on: true });
+    if (ownLinkProblem) throw ownLinkProblem;
+    expect(switchedOn).toMatchObject({ on: true, state: 'connected' });
 
-    const lookup = await rawLinkLookup(noorP.session.token, linkCode);
+    // 2. Its Link started on real control as a Home box (`link.begin`, `kind: 'homebox'`), and it reports control's
+    // code while no account has it. Noor's phone reads it over her home-network session.
+    const ownLink = (await noorHomeConn.session()?.call('ownLink', {})) as {
+      pending?: OwnLinkPendingAnswer | null;
+    };
+    expect(switchedOn?.pending).toEqual(ownLink.pending);
+    const pending = ownLink.pending;
+    if (!pending) throw new Error('The Home box reports no code for its own Link');
+    expect(pending.code).toMatch(/^[ABCDEFGHJKMNPQRTVWXY]{4}-[ABCDEFGHJKMNPQRTVWXY]{4}$/);
+    expect(pending.url).toMatch(/^https:\/\//);
+    expect(Date.parse(pending.expiresAt)).toBeGreaterThan(Date.now());
+
+    // Noor adds it to her Whombat account with that code, as her phone does: look it up, then confirm it with the
+    // Subscription Terms when the lookup asks for them.
+    const lookup = await rawLinkLookup(noorP.session.token, pending.code);
+    expect(lookup).toMatchObject({ name: 'Linden Lane', linked: false });
     if (begunKindSupported) expect(lookup.kind).toBe('homebox');
 
-    const confirmed = await rawLinkConfirm(noorP.session.token, linkCode);
+    const confirmed = await rawLinkConfirm(
+      noorP.session.token,
+      pending.code,
+      lookup.termsVersion !== undefined,
+    );
     expect(confirmed).toMatchObject({ device: homeBoxKeys.deviceId, state: 'on' });
     if (begunKindSupported) expect(confirmed.kind).toBe('homebox');
+
+    // The Home box hears from control that it is in an account now, and the code is gone from its own Link.
+    expect(await readOwnLinkStatus()).toMatchObject({ state: 'on' });
+    const added = (await noorHomeConn.session()?.call('ownLink', {})) as Record<string, unknown>;
+    expect(added).toMatchObject({ on: true, state: 'connected' });
+    expect(added.pending ?? null).toBeNull();
 
     const noorLinkOrg = await linkOrgOf(control(), noorP.session.token);
     expect(noorLinkOrg).toBeTruthy();
@@ -621,7 +739,9 @@ describe('t multi-box accounts and a shareable Whombat Home (three-box success t
     expect(noorLinkBoxes.boxes.map((b) => b.device)).toEqual([homeBoxKeys.deviceId]);
     if (begunKindSupported) expect(noorLinkBoxes.boxes[0]?.kind).toBe('homebox');
 
-    // 3. Connect the Home box to the real relay and route spliced streams through HOM-65 preface parsing.
+    // 3. Connect the Home box to the real relay and route spliced streams through HOM-65 preface parsing. From here
+    // Noor is the stand-alone person reaching her Home box from outside the home: through the relay and its own
+    // address, with no Whombat and no home network.
     homeRelayAgent = applianceAgent(control(), homeBoxKeys, (ws: WebSocket) => {
       const stream = nodeWebSocketByteStream(ws as never, { maxMessageBytes: 65_536 });
       void homeBox.acceptOwnLinkStream(stream).finally(() => ws.close());
@@ -652,7 +772,7 @@ describe('t multi-box accounts and a shareable Whombat Home (three-box success t
       route: 'own_link',
       you: { name: 'Noor', role: 'owner' },
     });
-    expect(await noorRelayConn.session()?.call('ownLink.set', { on: true })).toMatchObject({
+    expect(await noorRelayConn.session()?.call('ownLink', {})).toMatchObject({
       on: true,
       state: 'connected',
     });

@@ -20,9 +20,18 @@ import {
 import type { HomeCallName } from './calls.js';
 import type { HomeErrorCode } from './errors.js';
 import type { HomeLiveKind } from './live.js';
+import { MIGRATION_CALL_EXAMPLES, MIGRATION_NOTIFY, MIGRATION_REFUSED } from './migration-examples.js';
 import { RULE_CALL_EXAMPLES, RULE_LIVE_EXAMPLES, RULE_REFUSED } from './rules-examples.js';
 
 export { HA_SUMMARY_EXAMPLE, RECOVERY_CODE, WIDGET_EXAMPLES } from '../examples.js';
+export {
+  HA_CONNECTIONS,
+  MIGRATION_CARDS,
+  MIGRATION_LIVE,
+  MIGRATION_NOTIFY,
+  MIGRATION_OLDER_CALLS,
+  MIGRATION_SHADOW,
+} from './migration-examples.js';
 export { OVERRIDDEN_RULE, RULE_IDS, SCENE_IDS, SET_BY_RULE } from './rules-examples.js';
 
 const AT = '2026-12-12T14:32:00+01:00';
@@ -337,12 +346,26 @@ export const CALL_EXAMPLES = {
     input: {},
     output: { on: true, state: 'connected', since: '2026-12-11T08:00:00+01:00', host: 'linden.whombat.app' },
   },
-  'ownLink.set': { input: { on: false }, output: { on: false, state: 'off', since: null } },
+  'ownLink.set': {
+    input: { on: true },
+    output: {
+      on: true,
+      state: 'connecting',
+      since: '2026-12-11T08:00:00+01:00',
+      host: null,
+      pending: {
+        code: 'KXQM-TRWA',
+        url: 'https://app.whombat.com/link',
+        expiresAt: '2026-12-11T08:15:00+01:00',
+      },
+    },
+  },
   'updates.channel.set': {
     input: { channel: 'beta' },
     output: { channel: 'beta', state: 'up_to_date', available: null, checkedAt: '2026-12-11T08:00:00+01:00' },
   },
   ...RULE_CALL_EXAMPLES,
+  ...MIGRATION_CALL_EXAMPLES,
 } as const satisfies { [N in HomeCallName]: { input: unknown; output: unknown } };
 
 /** One of every reason a call gets no answer. */
@@ -376,6 +399,7 @@ export const ERROR_EXAMPLES = {
   out_of_range: ERRORS_1.out_of_range,
   not_controllable: ERRORS_1.not_controllable,
   not_confirmed: ERRORS_1.not_confirmed,
+  migration: { code: 'migration', problem: 'control_first' },
 } as const satisfies { [C in HomeErrorCode]: { code: C; [field: string]: unknown } };
 
 /** One live message of every kind. */
@@ -461,6 +485,8 @@ export const LINK_EXAMPLES = [
     input: { what: 'join_waiting', join: JOIN_ID, name: PEOPLE.teo.name, until: '2026-12-10T19:41:00+01:00' },
   },
   { t: 'box_answer', id: 'box-00000003', result: { ok: true, output: { told: true } } },
+  MIGRATION_NOTIFY,
+  { t: 'box_answer', id: 'box-00000004', result: { ok: true, output: { told: true } } },
   { t: 'jobs', jobs: ['screens', 'agents'] },
   { t: 'sealed_open', tunnel: TUNNEL },
   { t: 'sealed', tunnel: TUNNEL, seq: 0, data: SEALED },
@@ -896,6 +922,7 @@ export const REFUSED = [
   },
   { call: 'tunnel.open', input: { box: HOME_BOX.key }, why: 'a tunnel says where it goes' },
   ...RULE_REFUSED,
+  ...MIGRATION_REFUSED,
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];
 
 /** 1.x's link `hello`, `ask` from a person and pairing start, which a 2.x side refuses. */

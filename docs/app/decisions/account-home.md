@@ -1,4 +1,4 @@
-# The account site's home and the box's Whombats menu (AP-9774 … AP-9782, AP-10182 … AP-10189)
+# The account site's home and the box's Whombats menu (AP-9774 … AP-9782, AP-10182 … AP-10191)
 
 app.whombat.com was hard to read: an account with an organization from before Whombat Link landed on that
 organization's list ("Pick a Whombat"), empty for someone whose Whombats are all Link boxes, beside "Claim a Whombat",
@@ -70,7 +70,7 @@ the box setup's first step reads “Add your Whombat · To your account”.
 plan, `manageWhombats.test.tsx` Manage your Whombats (AP-10189); the server's `link.test.ts` the runtime's answer; control's `link.int.test.ts` who sees whom. The managed
 journeys (`signin.spec.ts`, `link.spec.ts`) start from the home.
 
-# Manage your Whombats (AP-10182 … AP-10189)
+# Manage your Whombats (AP-10182 … AP-10191)
 
 “Manage your Whombats” in the name menu opened the older organization's list (“Pick a Whombat”) for an account that has
 one: “No Whombats yet” for someone whose Whombats are all Link boxes, beside Claim, Add, Whombat Link, Sign out and
@@ -148,3 +148,26 @@ the Whombats it joined, with Sign in. The words are `HOME_TEXT` (`home.ts`: `act
 what each offers, the phone's `manageWhombats.test.ts` how its rows open and what its ⋯ holds, `manageWhombats.test.tsx`
 the web page (retired, let in, opening, ⋯, rename, the notice, without an account, adding), and the managed journeys
 reach the list at `/whombats`.
+
+## AP-10190 Your homes
+
+John couldn't find his Whombat Home on the page (2026-12-09): the name menu lists homes after the Whombats (HOM-81),
+the page didn't. Under Add a Whombat, **Your homes** (YOUR HOMES on the phone) lists the person's Whombat Home boxes as
+the name menu does (`manageHomeRows`): those their own Whombats link, which each says to its owner over the page's
+connection (`boxes`, Home API 2), and those this device joined itself, each once, with its house, its state dot, its name
+and its line. **Open** (a tap on the phone) opens it in a Whombat that carries it, at its pages (`/homebox/<key>`, which
+the phone's links open too); else, when its own Link reaches it or the phone finds it on the home network, in the
+Whombat opened last or the first. A join still waiting for the owner's yes, or a home nothing reaches, says so and has
+no Open. No homes, no section. `homeBoxApp.test.ts` covers the rows and where each opens, `manageWhombats.test.tsx`
+the section, and the managed journey `homebox.spec.ts` opens a home from the page.
+
+## AP-10191 Remove a home, also one that is gone
+
+John couldn't take an offline Whombat Home off the page (2026-12-09): it said “Can’t reach it now” with nothing to do.
+Each home's ⋯ has **Remove**, asked first in place (a sheet on the phone): every Whombat of the person's that carries
+it, or holds their join to it, unlinks it (`unlink`, Home API 2), and this device forgets its own copy
+(`removeManageHome`). The Whombat drops its link without waiting for the Home box, so a home that is off or gone goes
+too. The person stays on the Home box, and so does everyone else; its backups stay on the Whombat, as Remove on the
+Whombat's own Whombat Home page says. A Whombat that is offline can't unlink it: the page names it and the home stays
+listed through it until it is back. `homeBoxApp.test.ts` covers what Remove does, `manageWhombats.test.tsx` the ask,
+and `homebox.spec.ts` removes a home that is out of reach.

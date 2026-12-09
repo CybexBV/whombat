@@ -6,12 +6,17 @@
  */
 import { WhombatLogo } from '@whombat/brand/logo';
 import {
+  homeBoxPath,
+  type ManageHomeRow,
+  ownHomeBoxOfLinked,
+  removeManageHome,
+} from '@whombat/client/home-box-app';
+import {
   type ApplianceRegistry,
   type ApplianceSummary,
   type ControlApi,
   ControlError,
   type ControlSession,
-  DOWNLOAD_URL,
   type HomeRow,
   type HomeRowActions,
   homePlanLine,
@@ -21,6 +26,7 @@ import {
   type KnownAppliance,
   knownFor,
   type LinkAccount,
+  type LinkedBox,
   type LinkInterval,
   linkAccountErrorText,
   linkCheckoutInput,
@@ -34,12 +40,10 @@ import {
 } from '@whombat/client/managed';
 import { unifiedWords } from '@whombat/client/unified';
 import { burrowAccentOf } from '@whombat/core';
-import { normalizeLinkCode } from '@whombat/protocol';
 import {
   ArrowLeft,
   ArrowRight,
   ChevronDown,
-  Download,
   KeyRound,
   LogOut,
   MoreHorizontal,
@@ -71,6 +75,7 @@ import { markAgentOf, WhombatMark, WhombatTag } from '../features/unified/Whomba
 import { ACCOUNT_TEXT, HOME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientWords/managed';
 import { currentLocale } from '../i18n/provider';
 import type { DirectEnvironment, ManagedEnvironment } from './connect';
+import { AddHomeBox, FirstWhombat } from './FirstWhombat';
 import styles from './home.module.css';
 import type { EndpointKey } from './keys';
 import {
@@ -81,7 +86,6 @@ import {
   readLastOpened,
   readOpenPage,
   toCheckout,
-  typedLinkCode,
   writeLastOpened,
 } from './LinkAccount';
 import m from './managed.module.css';
@@ -89,6 +93,7 @@ import { useManageReach, type WhombatReach } from './manageReach';
 import { webAuthnExists } from './passkeyEnv';
 import { ErrorLine } from './screens';
 import { openAllWithPersonalPasskey, WebPersonalResultScreen } from './WebPersonalSignIn';
+import { useManageHomes, useOwnHomeBoxes, YourHomes } from './YourHomes';
 
 /* The frame: the top bar with the logo and the account's menu, then one column ---------------------------- */
 
@@ -229,6 +234,16 @@ export interface HomeScreenProps extends Omit<AccountFrameProps, 'children' | 'o
   reach?: (device: string) => WhombatReach | undefined;
   /** Opens a Whombat this browser is let in to inside `app.whombat.com` (optionally at a page of it). */
   onOpenBox?: (device: string, path?: string) => void;
+  /** The person's Whombat Home boxes, after the Whombats as the name menu lists them; none: no section. */
+  homes?: readonly ManageHomeRow[];
+  /** Opens a Home box's pages, through a Whombat that reaches it, or in its own pages. */
+  onOpenHome?: (home: ManageHomeRow) => void;
+  /** Takes a home off the list; resolves to the Whombats that couldn't unlink it now. Absent: no Remove. */
+  onRemoveHome?: (home: ManageHomeRow) => Promise<string[]>;
+  /** The key of a Whombat Home box the account lists, from this browser's own list; null when it doesn't know it. */
+  homeKeyOf?: (box: LinkedBox) => string | null;
+  /** Opens a Whombat Home box's own pages (`/homebox/<key>`) in this tab; absent: its link loads the page. */
+  onOpenHomeBox?: (box: string) => void;
   /** One-touch “Open all with your passkey” when Link boxes aren't all open in this browser yet. */
   openAllPasskey?: {
     busy: boolean;
@@ -292,12 +307,22 @@ export function HomeScreen(props: HomeScreenProps) {
     lastOpened,
     ...(now !== undefined && { now }),
     locale: currentLocale(),
+    ...(props.homeKeyOf && { homeKeyOf: props.homeKeyOf }),
   });
+  // A Home box the account lists shows once, as its row there.
+  const listed = new Set(rows.flatMap((r) => (r.open?.kind === 'home' ? [r.open.box] : [])));
+  const homes = (props.homes ?? []).filter((h) => !listed.has(h.box));
+  const yourHomes = homes.length ? (
+    <YourHomes homes={homes} onOpenHome={props.onOpenHome} onRemoveHome={props.onRemoveHome} />
+  ) : null;
   if (rows.length === 0)
     return frame(
       <>
         {noticeBox}
+        {/* Only a Home box so far: it opens from the top, and both ways to add stay under it. */}
+        {yourHomes}
         <FirstWhombat onAdd={onAdd} />
+        <AddHomeBox onPhone={props.onPhone} />
       </>,
     );
   const linkLine = linkNotice(account, undefined, currentLocale());
@@ -356,6 +381,7 @@ export function HomeScreen(props: HomeScreenProps) {
           <small>{HOME_TEXT.addHint}</small>
         </span>
       </button>
+      {yourHomes}
       {props.session ? (
         <div className={styles.foot}>
           {plan ? (
@@ -402,6 +428,8 @@ type RowProps = { row: HomeRow; editing: boolean; onEdit: (on: boolean) => void 
 
 /** The Whombat's letter on its colour (as the name menu draws it), its state at the corner, its agent's head. */
 function RowMark({ row, tone }: { row: HomeRow; tone: HomeRow['tone'] }) {
+  // A Whombat Home box: the house on Home's wood tone, as Your homes and the name menu draw it.
+  if (row.kind === 'homebox') return <WhombatMark large home name={row.name} online={tone !== 'mut'} />;
   const k = row.known;
   const accent =
     k?.purpose || k?.accent ? burrowAccentOf({ purpose: k.purpose ?? null, accent: k.accent ?? null }) : null;
@@ -451,6 +479,7 @@ function OpenButton({
   onOpen,
   onPrepare,
   onOpenBox,
+  onOpenHomeBox,
   className,
 }: {
   row: HomeRow;
@@ -460,9 +489,32 @@ function OpenButton({
   onOpen: (row: HomeRow) => void;
   onPrepare?: ((row: HomeRow) => void) | undefined;
   onOpenBox?: ((device: string, path?: string) => void) | undefined;
+  onOpenHomeBox?: ((box: string) => void) | undefined;
   className?: string;
 }) {
   const end = <Icon icon={ArrowRight} size={size === 'xl' ? 16 : 15} />;
+  if (row.open?.kind === 'home') {
+    const box = row.open.box;
+    return (
+      <ButtonLink
+        variant={variant}
+        size={size}
+        href={homeBoxPath(box)}
+        iconEnd={end}
+        className={className}
+        aria-label={HOME_TEXT.openName(row.name)}
+        onClick={(event) => {
+          onOpen(row);
+          if (!onOpenHomeBox) return;
+          event.preventDefault();
+          onOpenHomeBox(box);
+        }}
+        data-testid="home-open"
+      >
+        {label}
+      </ButtonLink>
+    );
+  }
   // An older organization's Whombat opens through this site's own way (below): it checks the Whombat is still the one
   // the directory names, and uses the connection started while Open was pointed at.
   const known = row.known?.enrolled && row.open?.kind !== 'here' ? row.known : null;
@@ -573,6 +625,7 @@ function OnlyWhombat(props: RowProps) {
       className={styles.hero}
       data-testid="home-only"
       data-whombat={row.device}
+      data-kind={row.kind}
       data-link-state={row.link?.state}
     >
       <div className={styles.heroTop}>
@@ -608,6 +661,7 @@ function OnlyWhombat(props: RowProps) {
           onOpen={onOpen}
           onPrepare={props.onPrepare}
           onOpenBox={onOpenBox}
+          onOpenHomeBox={props.onOpenHomeBox}
           className={styles.heroOpen}
         />
       ) : null}
@@ -622,6 +676,7 @@ function WhombatRow(props: RowProps & { lead: boolean }) {
     <li
       className={cx(styles.row, row.retired && styles.rowRetired)}
       data-whombat={row.device}
+      data-kind={row.kind}
       data-link-state={row.link?.state}
       data-state={row.retired ? 'retired' : undefined}
     >
@@ -670,6 +725,7 @@ function WhombatRow(props: RowProps & { lead: boolean }) {
                     onOpen={onOpen}
                     onPrepare={props.onPrepare}
                     onOpenBox={onOpenBox}
+                    onOpenHomeBox={props.onOpenHomeBox}
                   />
                 ) : null}
                 <MoreMenu {...props} actions={view.actions} />
@@ -897,72 +953,10 @@ function MoreMenu({
   );
 }
 
-/** No Whombat yet: the three steps, with the code field right here. */
-function FirstWhombat({ onAdd }: { onAdd: (code?: string) => void }) {
-  const [code, setCode] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const id = useId();
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    const normal = normalizeLinkCode(code);
-    if (!normal) return setError(T.errors.badCode);
-    onAdd(normal);
-  };
-  return (
-    <>
-      <div className={styles.intro}>
-        <h1 className={styles.title}>{HOME_TEXT.emptyTitle}</h1>
-        <p className={styles.sub}>{HOME_TEXT.emptySub}</p>
-      </div>
-      <ol className={styles.steps}>
-        {HOME_TEXT.steps.map((step, i) => (
-          <li key={step.t} className={cx(styles.step, i === 2 && styles.stepNow)}>
-            <span className={styles.stepDot} aria-hidden="true">
-              {i + 1}
-            </span>
-            <b>{step.t}</b>
-            <span className={styles.stepText}>{step.d}</span>
-            {i === 0 && (
-              <ButtonLink
-                variant="link"
-                href={DOWNLOAD_URL}
-                iconStart={<Icon icon={Download} size={15} />}
-                className={styles.stepLink}
-              >
-                {HOME_TEXT.download}
-              </ButtonLink>
-            )}
-          </li>
-        ))}
-      </ol>
-      <form className={styles.codeForm} onSubmit={submit}>
-        <label htmlFor={id} className={styles.codeLabel}>
-          {T.code}
-        </label>
-        <div className={styles.codeRow}>
-          <Input
-            id={id}
-            size="lg"
-            className={styles.codeInput}
-            autoComplete="off"
-            autoCapitalize="characters"
-            spellCheck={false}
-            placeholder="ABCD-EFGH"
-            value={code}
-            onChange={(e) => {
-              setError(null);
-              setCode(typedLinkCode(e.target.value));
-            }}
-          />
-          <Button variant="primary" size="xl" type="submit" disabled={!code}>
-            {T.find}
-          </Button>
-        </div>
-        <ErrorLine text={error} />
-      </form>
-      <p className={styles.offer}>{HOME_TEXT.offer}</p>
-    </>
-  );
+/** A Home box's own pages in this tab, as the managed app's own links go (it follows `whombat:navigate`). */
+function goToPage(path: string) {
+  window.history.pushState(null, '', path);
+  window.dispatchEvent(new Event('whombat:navigate'));
 }
 
 /**
@@ -990,6 +984,7 @@ export function HomeFlow({
   onAccount,
   onPhone,
   onSignOut,
+  onOpenHomePage = goToPage,
 }: {
   /** Absent without an account. */
   control?: ControlApi;
@@ -1017,6 +1012,8 @@ export function HomeFlow({
   onAccount: () => void;
   onPhone: () => void;
   onSignOut: () => void;
+  /** Goes to a page of this site: a Whombat Home box's own pages (`/homebox/<key>`). Default: this tab, in place. */
+  onOpenHomePage?: (path: string) => void;
 }) {
   const [account, setAccount] = useState<LinkAccount | null | 'error'>(null);
   const [run, setRun] = useState(0);
@@ -1032,6 +1029,18 @@ export function HomeFlow({
   const known = useMemo(() => registry?.list() ?? [], [registry, regEpoch]);
   const enrolledList = useMemo(() => known.filter((a) => a.enrolled), [known]);
   const live = useManageReach({ env, keyPair, registry, known });
+  const own = useOwnHomeBoxes();
+  const homes = useManageHomes({
+    known,
+    reach: live.reach,
+    prefer: registry?.lastUsed() ?? null,
+    own: own.list,
+  });
+  // A Home box opens on its own pages, never inside a Whombat's: it works without one.
+  const openHome = (home: ManageHomeRow) => {
+    if (home.opens) onOpenHomePage(homeBoxPath(home.box));
+  };
+  const homeKeyOf = (box: LinkedBox) => ownHomeBoxOfLinked(own.list, box)?.box ?? null;
 
   useEffect(() => {
     let live = true;
@@ -1052,6 +1061,18 @@ export function HomeFlow({
   }, [control, run]);
 
   const linkBoxes = account && account !== 'error' ? account.boxes : [];
+
+  // A Home box found by its address alone keeps its device id from now on, so it is still found after the address
+  // changes (the account's list names no Home box key).
+  const { list: ownList, store: ownStore } = own;
+  useEffect(() => {
+    if (!account || account === 'error') return;
+    for (const box of account.boxes) {
+      if (box.kind !== 'homebox') continue;
+      const rec = ownHomeBoxOfLinked(ownList, box);
+      if (rec && !rec.device) ownStore.put({ ...rec, device: box.device });
+    }
+  }, [account, ownList, ownStore]);
   const accountEnv = env && control ? { ...env, control } : null;
   const hasUnenrolledLinkBox =
     Boolean(accountEnv && keyPair && registry && webAuthnExists()) &&
@@ -1153,6 +1174,13 @@ export function HomeFlow({
       {...(hosted !== undefined && { hosted })}
       known={known}
       reach={live.reach}
+      homes={homes}
+      onOpenHome={openHome}
+      onRemoveHome={(home) =>
+        removeManageHome(home, { unlink: live.unlinkHome, forget: (box) => own.store.remove(box) })
+      }
+      homeKeyOf={homeKeyOf}
+      onOpenHomeBox={(box) => onOpenHomePage(homeBoxPath(box))}
       {...(onOpenBox && { onOpenBox })}
       {...(hasUnenrolledLinkBox && {
         openAllPasskey: {

@@ -30,7 +30,8 @@ import type { RootStackParamList } from '../../navigation/routes';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { BackBar, Screen } from '../../ui/headers';
-import { Settings as SettingsIcon } from '../../ui/icons';
+import { House, Settings as SettingsIcon } from '../../ui/icons';
+import { PlaceState } from '../../ui/place';
 import { PlacesButton } from '../../ui/places';
 import { ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
@@ -70,7 +71,9 @@ export function HomeScreen({ navigation, route }: Props) {
   const boxParam = inBox ? { homeBox: inBox.box } : {};
   const here = useHomeHere();
   useHomeLive(here);
-  const box = here.box;
+  // The Home box doesn't know this phone yet: nothing here can be read, so the page says why and what to do instead.
+  const notYours = inBox?.view.notYours === true;
+  const box = notYours ? null : here.box;
   const overview = useHomeOverview(here.api, box !== null);
   const { ctx, controls, card } = useHomeControls(here, o);
   // A Home box that runs automations (2.1): the Automations tab, scene buttons, and the 2.1 words.
@@ -136,8 +139,19 @@ export function HomeScreen({ navigation, route }: Props) {
           <HomeTitle title={inBox ? inBox.name : w.section.placeName} />
           {box && !inBox ? <HomeSubLine header={homeHeaderView(box, overview.data, o)} showState /> : null}
         </View>
-        {inBox ? <HomeConnectionLine here={inBox} /> : null}
-        {box ? (
+        {inBox && !notYours ? <HomeConnectionLine here={inBox} /> : null}
+        {inBox && notYours ? (
+          <PlaceState
+            kind="empty"
+            icon={House}
+            title={inBox.view.line}
+            line={inBox.view.detail}
+            action={{
+              label: homeBoxAppWords(rawLocale).session.notYoursAdd,
+              onPress: () => navigation.push('HomeBoxAdd', undefined),
+            }}
+          />
+        ) : box ? (
           <>
             <HomeTabsRow
               tabs={tabs}

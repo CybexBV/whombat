@@ -13,7 +13,7 @@
  */
 
 import { createClient } from '@whombat/client';
-import { homeBoxFrame, homeBoxPath } from '@whombat/client/home-box-app';
+import { homeBoxOfPath, homeBoxPath } from '@whombat/client/home-box-app';
 import {
   type ApplianceRegistry,
   fingerprintOf,
@@ -76,6 +76,7 @@ import {
   resolvePushFromDevice,
   syncPushWhombatNames,
 } from '../../managed/webPush';
+import { HomeOnlyApp } from '../homeBoxApp/HomeOnlyApp';
 import { createHomeBoxHub, type HomeBoxHub } from '../homeBoxApp/hub';
 import { webHubBasics } from '../homeBoxApp/webHub';
 import { clearSvgCache } from '../messaging/attachmentSource';
@@ -87,10 +88,14 @@ import styles from './unified.module.css';
 import type { UnifiedSwitch } from './unifiedSwitch';
 
 /**
- * What the app has open: All Whombats, or one Whombat. `tab` is what history entries of the app before the name's menu
+ * What the app has open: All Whombats, one Whombat, or a Whombat Home box's own pages (`home`, at `/homebox/<key>`: a
+ * Home box works on its own, so no Whombat frames it). `tab` is what history entries of the app before the name's menu
  * kept; it is read and no longer written.
  */
-export type RailSelection = { kind: 'all'; tab?: 'inbox' | 'chat' } | { kind: 'box'; device: string };
+export type RailSelection =
+  | { kind: 'all'; tab?: 'inbox' | 'chat' }
+  | { kind: 'box'; device: string }
+  | { kind: 'home' };
 
 export interface UnifiedAppProps {
   env: DirectEnvironment;
@@ -131,7 +136,7 @@ function isValidSelection(
 ): candidate is RailSelection {
   if (!candidate || typeof candidate !== 'object') return false;
   const sel = candidate as Record<string, unknown>;
-  if (sel.kind === 'all') return true;
+  if (sel.kind === 'all' || sel.kind === 'home') return true;
   if (sel.kind === 'box' && typeof sel.device === 'string') {
     return appliances.some((a) => a.device === sel.device);
   }
@@ -171,8 +176,9 @@ function initialSelectionFromUrl(
       const hit = findEnrolledForIntent(appliances, openIntent);
       if (hit) return { kind: 'box', device: hit.device };
     }
-    // 4. All Whombats' pages.
+    // 4. All Whombats' pages, and a Home box's own pages.
     if (isAllPath(window.location.pathname)) return { kind: 'all' };
+    if (homeBoxOfPath(window.location.pathname)) return { kind: 'home' };
     // 5. History state written by rail switches (preserves selected box across reloads and Back).
     const state = window.history.state as { whombatSelection?: unknown } | null;
     if (isValidSelection(state?.whombatSelection, appliances)) {
@@ -201,6 +207,7 @@ function pushSelectionUrl(next: RailSelection, targetPath?: string): void {
     window.dispatchEvent(new PopStateEvent('popstate', { state }));
     return;
   }
+  if (next.kind === 'home') return;
   if (next.kind === 'all') {
     if (!isAllPath(window.location.pathname)) window.history.pushState(state, '', '/all');
   } else {
@@ -548,7 +555,7 @@ export function UnifiedApp({
     selectionRef.current = next;
     setSelection(next);
     if (typeof window !== 'undefined') {
-      const url = next.kind === 'all' ? '/all' : `/?box=${encodeURIComponent(next.device)}`;
+      const url = next.kind === 'box' ? `/?box=${encodeURIComponent(next.device)}` : '/all';
       window.history.replaceState({ whombatSelection: next }, '', url);
     }
   }, [stableAppliances, selection]);
@@ -611,6 +618,10 @@ export function UnifiedApp({
       }
       if (isAllPath(window.location.pathname)) {
         applyPopSelection({ kind: 'all' });
+        return;
+      }
+      if (homeBoxOfPath(window.location.pathname)) {
+        applyPopSelection({ kind: 'home' });
         return;
       }
       const boxParam = new URLSearchParams(window.location.search).get('box')?.trim();
@@ -736,6 +747,11 @@ export function UnifiedApp({
     setSelection(next);
     pushSelectionUrl(next, targetPath);
   }, []);
+  // The Home box's own pages have nothing at this address (its frame's way out): All Whombats. Back to a Whombat's
+  // page has switched away already, so this does nothing then.
+  const leaveHome = useCallback(() => {
+    if (selectionRef.current.kind === 'home') selectAndPush({ kind: 'all' });
+  }, [selectAndPush]);
 
   const selectedAppliance = useMemo(
     () =>
@@ -851,19 +867,9 @@ export function UnifiedApp({
         return () => switchListeners.current.delete(listener);
       },
       session: (device) => poolRef.current?.handle(device)?.session ?? null,
-      open(box, path) {
-        const entry = hub.entries().find((e) => e.box === box);
-        const open = selectionRef.current.kind === 'box' ? selectionRef.current.device : null;
-        // Framed by a Whombat that carries it, else (its own Link reaches it) by the one open now or the first.
-        const frame = entry
-          ? homeBoxFrame(
-              entry,
-              open,
-              displayRef.current.map((w) => w.device),
-            )
-          : null;
-        if (frame) selectAndPush({ kind: 'box', device: frame }, homeBoxPath(box, path));
-      },
+      // A Home box opens on its own pages, never inside a Whombat's: it works without one, and the person's Whombats
+      // are only its last way in (the pool's sessions, `session` above).
+      open: (box, path) => selectAndPush({ kind: 'home' }, homeBoxPath(box, path)),
       openWhombat: (device, path) => selectAndPush({ kind: 'box', device }, path),
       refresh: () => void poolRef.current?.refresh(),
     });
@@ -884,6 +890,19 @@ export function UnifiedApp({
     const timer = setInterval(hold, ALL_HOLD_MS);
     return () => clearInterval(timer);
   }, [allMode, pool]);
+
+  // On a Home box's own pages a tab that isn't the leader holds the sessions of the Whombats that link a Home box while
+  // they are open: those Whombats are the Home box's last way in, after its own Link.
+  const homeMode = selection.kind === 'home';
+  useEffect(() => {
+    if (!homeMode || !pool) return;
+    const hold = () => {
+      for (const entry of homeBoxes.entries()) for (const via of entry.via) pool.ensureHandle(via.device);
+    };
+    hold();
+    const timer = setInterval(hold, ALL_HOLD_MS);
+    return () => clearInterval(timer);
+  }, [homeMode, pool, homeBoxes]);
 
   const ensureSessionBundle = useCallback(
     (appliance: KnownAppliance, session: ApplianceSession) => {
@@ -1241,7 +1260,9 @@ export function UnifiedApp({
   return (
     <div className={styles.shell}>
       <div className={styles.main}>
-        {selection.kind === 'box' && selectedAppliance ? (
+        {selection.kind === 'home' ? (
+          <HomeOnlyApp hub={homeBoxes} unified={unified} onLeave={leaveHome} />
+        ) : selection.kind === 'box' && selectedAppliance ? (
           pool && !waitingForPooledHandle ? (
             <ApplianceApp
               key={`${selectedAppliance.device}|${keyPair.peerId}`}

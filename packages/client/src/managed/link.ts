@@ -212,11 +212,21 @@ export function linkCodeOf(search: string): string | null {
 }
 
 /**
- * The page that adds a Whombat, keeping a code (the sign-in link's `next`): `/add`. The box's screen still shows `/link`,
- * which opens the same page.
+ * The Home box a code is added for, when its own Settings opened the page (`/add?code=…&home=<its key>`): this device
+ * then notes the Home box's device id in its own list, so the account's row finds the Home box's pages.
  */
-export function linkPagePath(code: string | null): string {
-  return code ? `/add?code=${code}` : '/add';
+export function linkHomeOf(search: string): string | null {
+  const raw = new URLSearchParams(search).get('home')?.trim();
+  return raw && raw.length <= 128 ? raw : null;
+}
+
+/**
+ * The page that adds a Whombat, keeping a code (the sign-in link's `next`): `/add`. The box's screen still shows `/link`,
+ * which opens the same page. `home`: the Home box the code is for (`linkHomeOf`), kept through signing in.
+ */
+export function linkPagePath(code: string | null, home?: string | null): string {
+  if (!code) return '/add';
+  return home ? `/add?code=${code}&home=${encodeURIComponent(home)}` : `/add?code=${code}`;
 }
 
 const dayIn = (s: number, timeZone?: string, locale?: string | null) =>

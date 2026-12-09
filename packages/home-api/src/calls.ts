@@ -347,6 +347,19 @@ export const ImportPreview = z.object({
     .max(8),
   /** The devices this brings in: all of them the first time, only new ones later. */
   adds: Count,
+  /**
+   * From Home API 2.4, Home Assistant's automations and scenes: how many it has, how many Home writes its own version of
+   * (saved off, each naming the automations it takes over), how many scenes become Home's buttons, and how many stay in
+   * Home Assistant because Home doesn't do what they do. Absent for an asker below 2.4.
+   */
+  automations: z
+    .object({
+      inHomeAssistant: z.object({ automations: Count, scenes: Count }),
+      ownVersions: Count,
+      sceneButtons: Count,
+      stay: z.object({ automations: Count, scenes: Count }),
+    })
+    .optional(),
 });
 export type ImportPreview = z.infer<typeof ImportPreview>;
 

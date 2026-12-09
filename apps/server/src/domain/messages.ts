@@ -175,6 +175,8 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
   const conv = args.conversation;
   // Every conversation of the burrow is the person's with the agent: the burrow is the only wall here.
   if (conv.burrowId !== burrow.id) throw notFound('Conversation');
+  // A deleted channel is seen by nobody: nothing is posted there any more.
+  if (conv.channelDeletedAt) throw notFound('Channel');
   // A retired agent's DM stays readable but closed (essentials-people.md EP-05).
   // An agent's links to paths on its own machine lead nowhere for readers: kept as their words (messaging.md MS-L01).
   const typed = actor.kind === 'agent' ? unlinkLocalPaths(args.text.trim()) : args.text.trim();

@@ -63,6 +63,11 @@ export interface FakeHomeApp {
   readonly rules: FakeHomeRules;
   /** Takes the Home box out of reach (`false`) or back. */
   setReachable(on: boolean): void;
+  /**
+   * The code its own Link waits with until the owner adds it to their Whombat account (Home API 2.3), reported while the
+   * Link is on; null: none (added already, or a Home box a Whombat linked).
+   */
+  setOwnLinkPending(pending: { code: string; url: string; expiresAt: string } | null): void;
   /** A Home box message, as the Home box sends it in the session. */
   emit(message: HomeLiveMessage): void;
 }
@@ -92,6 +97,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     since: null as string | null,
     host: null as string | null,
   };
+  let ownLinkPending: { code: string; url: string; expiresAt: string } | null = null;
+  const ownLinkNow = () => (ownLink.on && ownLinkPending ? { ...ownLink, pending: ownLinkPending } : ownLink);
   /** The owner's update channel (2.2, `updates.channel.set`): a Home box starts on Production. */
   let channel: 'stable' | 'beta' = 'stable';
   let haConnection: HomeCallOutput<'homeAssistant'>['connection'] = clone(
@@ -360,14 +367,14 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         return { refused: true };
       case 'ownLink':
         ownerOnly();
-        return ownLink;
+        return ownLinkNow();
       case 'ownLink.set': {
         ownerOnly();
         const on = Boolean(input.on);
         ownLink = on
           ? { on, state: 'connected', since: iso(now()), host: FAKE_HOME_OWN_HOST }
           : { on, state: 'off', since: null, host: null };
-        return ownLink;
+        return ownLinkNow();
       }
       case 'updates.channel.set': {
         ownerOnly();
@@ -545,6 +552,9 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       reachable = on;
       for (const l of [...stateListeners]) l(sessionState());
       if (on) for (const l of [...liveListeners]) l({ type: 'read_again', why: 'reopened' });
+    },
+    setOwnLinkPending(pending) {
+      ownLinkPending = pending;
     },
     emit,
   };

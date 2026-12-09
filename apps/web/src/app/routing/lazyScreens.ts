@@ -182,3 +182,8 @@ export const HomeBoxSettingsScreen = lazyRouteComponent(
   () => import('../../features/homeBoxApp/HomeBoxSettingsPage'),
   'HomeBoxSettingsPage',
 );
+/** An invite link to a Home box opened on the web (`/home/join`). */
+export const HomeJoinScreen = lazyRouteComponent(
+  () => import('../../features/homeBoxApp/HomeJoinPage'),
+  'HomeJoinPage',
+);

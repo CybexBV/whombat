@@ -1,9 +1,10 @@
 /**
  * A shared Home box's frame in the web app (docs/decisions/home.md): the sidebar with the name's menu (the Home box
  * ticked), its places, Home, People and Settings, and at its foot the person as this Home box knows them, and the
- * page. The page reads the Home box over this browser's own
- * sealed session, which goes through one of the person's Whombats; while it isn't open the page says why in one line,
- * and the last values stay where the session was open before.
+ * page. The page reads the Home box over this browser's own sealed session, which goes straight to the Home box's own
+ * address, and through one of the person's Whombats only as the last way in; while it isn't open the page says why in
+ * one line, and the last values stay where the session was open before. On app.whombat.com it is never inside a
+ * Whombat's pages: a Whombat's router that lands here hands the address to the app, which opens the Home box's own.
  */
 import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Link, Outlet, useParams, useRouterState } from '@tanstack/react-router';
@@ -35,7 +36,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { StatusDot } from '../../components/StatusDot';
 import { useWebI18n } from '../../i18n/provider';
-import { HomeBoxProvider, useHomeAppApi, useHomeBoxEntries, useHomeHub } from './context';
+import { HomeBoxProvider, homeBoxOpener, useHomeAppApi, useHomeBoxEntries, useHomeHub } from './context';
 import styles from './HomeBoxShell.module.css';
 import type { HomeBoxHub } from './hub';
 
@@ -48,18 +49,30 @@ export function HomeBoxShell() {
   const { tag } = useWebI18n();
   const w = homeBoxAppWords(tag);
   const device = services.managed?.applianceId ?? null;
+  // Inside a Whombat's pages on app.whombat.com: the app opens the Home box's own pages at this address instead.
+  const handOver = homeBoxOpener(services.managed) === 'app';
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   // The Whombat open now carries the session; the pool holds the others.
   useEffect(() => {
-    if (!hub || !device) return;
+    if (!hub || !device || handOver) return;
     return hub.lend(device, services.session);
-  }, [hub, device, services.session]);
+  }, [hub, device, handOver, services.session]);
+
+  useEffect(() => {
+    if (!handOver) return;
+    const base = homeBoxPath(box);
+    const rest = (pathname.startsWith(base) ? pathname.slice(base.length) : '') + window.location.search;
+    if (hub && services.managed?.unified) hub.open(box, rest);
+    else window.dispatchEvent(new Event('whombat:navigate'));
+  }, [handOver, hub, box, pathname, services.managed]);
 
   const connection = useMemo(() => (hub && entry ? hub.connection(entry.box) : null), [hub, entry]);
   const name = entry ? homeBoxName(entry) : w.nav.home;
   // The Home box's own answers, shared by the page and the frame's foot (the person's name there, joins waiting).
   const client = useHomeBoxQueryClient(box);
 
+  if (handOver) return null;
   return (
     <ShellLayout
       sidebar={
@@ -70,14 +83,18 @@ export function HomeBoxShell() {
           here={entry && connection ? { entry, connection, client } : null}
         />
       }
-      navKey={useRouterState({ select: (s) => s.location.pathname })}
+      navKey={pathname}
     >
       {hub && entry && connection ? (
         <HomeBoxProvider hub={hub} entry={entry} connection={connection} client={client}>
           <HomeBoxPage entry={entry} hub={hub} w={w} />
         </HomeBoxProvider>
       ) : (
-        <Notice tone="bad" line={w.session.notFound} />
+        // With no Whombat here, a Home box this browser doesn't know is one it hasn't come into yet.
+        <Notice
+          tone="bad"
+          line={hub && hub.whombats().length === 0 ? w.standalone.web.notHere : w.session.notFound}
+        />
       )}
     </ShellLayout>
   );
@@ -214,12 +231,26 @@ function HomeBoxPage({ entry, hub, w }: { entry: HomeBoxEntry; hub: HomeBoxHub; 
 
   const view = homeConnectionView(
     state,
-    { home, viaName: (d) => hub.whombatName(d), hadOpen: hadOpen.current, ways: entry.reach.length },
+    {
+      home,
+      viaName: (d) => hub.whombatName(d),
+      hadOpen: hadOpen.current,
+      ways: entry.reach.length,
+      app: 'web',
+    },
     tag,
   );
   const retry = view.retry ? () => connection?.retry() : null;
   if (!view.readable)
-    return <Notice tone={view.tone} line={view.line} onRetry={retry} retryLabel={w.session.retry} />;
+    return (
+      <Notice
+        tone={view.tone}
+        line={view.line}
+        detail={view.detail}
+        onRetry={retry}
+        retryLabel={w.session.retry}
+      />
+    );
   return (
     <>
       {state.phase === 'open' ? null : (

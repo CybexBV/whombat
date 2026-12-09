@@ -57,6 +57,7 @@ import { AllWhombatsHost } from '../all/host';
 import { QUERY_CACHE_NAME } from '../data/queryPersist';
 import { deviceBox } from '../data/secureBoxNative';
 import { LookAround } from '../demo/LookAround';
+import type { HomeOnlyStart } from '../homeBoxApp/homeOnly';
 import { useI18n } from '../i18n';
 import { useClaimLocale } from '../i18n/provider';
 import {
@@ -101,6 +102,8 @@ import {
   replaceEndpointKey,
 } from './env';
 import { documentTextFile } from './expoStores';
+import { HomeOnlyPages } from './HomeOnlyPages';
+import { signedInHomeLink, useSignedOutHomeLinks } from './homeLinkOpen';
 import { appUrl, type IncomingLink } from './incoming';
 import type { KitPrinter } from './KitWays';
 import { AccountWhombats, type JoinedWays, JoinedWhombats } from './ManageWhombats';
@@ -178,6 +181,8 @@ type Route =
   | { name: 'deleteAccount' }
   /** After a scan of the computer's QR code: let this phone in to the Whombat it names (AP-530). */
   | { name: 'phone'; handoff: PhoneHandoff }
+  /** A Whombat Home without a Whombat: adding one, or a home none of the person's Whombats carries. */
+  | { name: 'homes'; start: HomeOnlyStart }
   | { name: 'open' };
 
 /** Where the signed-in tree starts after a new key remounts it (the recovery kit instead of pairing, AP-41). */
@@ -347,6 +352,8 @@ export function ManagedApp() {
   const [manageJoined, setManageJoined] = useState(false);
   // The demo world from the first screen (look-around.md); Leave comes back here.
   const [lookAround, setLookAround] = useState(false);
+  /** The Home-only pages without an account: a Whombat Home this phone adds or joined itself. */
+  const [homes, setHomes] = useState<HomeOnlyStart | null>(null);
   const [verifying, setVerifying] = useState<string | null>(null);
   const [verifyError, setVerifyError] = useState<string | null>(null);
   const taps = useMemo(() => createPushTaps(), []);
@@ -482,6 +489,15 @@ export function ManagedApp() {
       offIos();
     };
   }, [onUrl]);
+
+  // A Whombat Home's link with no account signed in: its own pages, over the joined Whombat shown now, else by themselves.
+  const takeLink = useCallback(() => setLinkIn(null), []);
+  useSignedOutHomeLinks(linkIn, {
+    showing: community?.name === 'open',
+    signedOut: cloud === null,
+    taken: takeLink,
+    openHomes: setHomes,
+  });
 
   // One request per one-use token, however often this runs.
   useEffect(() => {
@@ -725,6 +741,9 @@ export function ManagedApp() {
         text={managedCopyHere.connection.unsupported}
       />
     );
+  // A Whombat Home needs no Whombat and no account: its pages, from the first screen, the joined list or a link.
+  if (!cloud && homes)
+    return <HomeOnlyPages start={homes} control={null} name={null} onBack={() => setHomes(null)} />;
   // A new install starts with “Join a Whombat” (LNK-44): no cloud sign-in is needed to use one. A phone signed in
   // through the cloud kept its session and never sees this; signing in that way stays one tap away.
   if (!cloud && !cloudSignIn && lookAround) return <LookAround onLeave={() => setLookAround(false)} />;
@@ -749,6 +768,7 @@ export function ManagedApp() {
         onAddress={communityEntry.onAddress}
         onSignIn={() => setCloudSignIn(true)}
         onLookAround={() => setLookAround(true)}
+        onHomes={setHomes}
         {...(PASSKEYS && { onYourPasskey: yourPasskey.run })}
       />
     );
@@ -957,6 +977,13 @@ function SignedIn({
       pushConnectReturn({ device: known.device, back: asStarted(linkIn.back, started), entry: linkIn.entry });
       return setRoute({ name: 'open' });
     }
+    // A Whombat Home's page or invite: its own pages, over the Whombat shown now, else by themselves.
+    if (linkIn.kind === 'home') {
+      const next = signedInHomeLink(linkIn);
+      // Over the Whombat shown now: it stays where it is.
+      if (next.name === 'homes') setRoute(next);
+      return;
+    }
     if (linkIn.kind === 'path') {
       const last = registry.lastUsed();
       const lastKnown = last ? registry.get(last) : undefined;
@@ -1064,6 +1091,15 @@ function SignedIn({
         onClaim={(found) => setRoute(found ? { name: 'claim', found } : { name: 'claim' })}
         onDeleteAccount={() => setRoute({ name: 'deleteAccount' })}
         onSignOut={signOut}
+      />
+    );
+  if (route.name === 'homes')
+    return (
+      <HomeOnlyPages
+        start={route.start}
+        control={env.control}
+        name={cloud.account.name ?? null}
+        onBack={toAppliances}
       />
     );
   if (route.name === 'deleteAccount')

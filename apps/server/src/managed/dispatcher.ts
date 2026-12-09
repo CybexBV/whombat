@@ -887,7 +887,11 @@ export class SessionDispatcher {
       if (innerCall !== 'tunnel.send' && !this.ephemeralLimiter.take(principal.peerId))
         return errorOf('rate_limited', 'Too many requests. Wait a minute.');
       if (
-        (innerCall === 'join.find' || innerCall === 'boxes.add' || innerCall === 'unlink') &&
+        (innerCall === 'join.find' ||
+          innerCall === 'boxes.add' ||
+          innerCall === 'unlink' ||
+          innerCall === 'ha.candidates' ||
+          innerCall === 'ha.handOver') &&
         !this.limiter.take(principal.peerId)
       )
         return errorOf('rate_limited', 'Too many requests. Wait a minute.');

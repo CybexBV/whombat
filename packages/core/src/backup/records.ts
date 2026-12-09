@@ -832,6 +832,11 @@ export const BackupConversationRecord = rec('conversation', {
   visibility: ChannelVisibility.default('everyone'),
   /** The members a `picked` channel shows to (schema 8): people in the directory. */
   memberIds: z.array(PrincipalId).max(MEMBERS_MAX).default([]),
+  /**
+   * A channel the owner deleted for good, without messages: it comes back seen by nobody. A reader that doesn't know
+   * the field brings it back as an empty archived channel, so the file keeps its schema.
+   */
+  deletedAt: Timestamp.nullable().default(null),
   createdAt: Timestamp,
 });
 export type BackupConversationRecord = z.infer<typeof BackupConversationRecord>;

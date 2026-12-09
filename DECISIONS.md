@@ -14,7 +14,7 @@ decision gets a row in the section it belongs to.
 | # | Decision |
 |---|---|
 | OP-01…OP-03 | A Whombat has one owner; others sign in only as members the owner invited, and outsiders only send things in. (`one-person.md`, `members-channels.md`) |
-| MC-01…MC-46 | Invited members and admins share channels with the owner, each seeing the ones open to all or picked for them; the assistant works by what the owner allows. (`members-channels.md`) |
+| MC-01…MC-48 | Invited members and admins share channels with the owner, each seeing the ones open to all or picked for them; the assistant works by what the owner allows. (`members-channels.md`) |
 | OA-01…OA-07 | Exactly one agent, made with the Whombat and never hired or removed; it never wakes itself. (`one-agent.md`) |
 | OA-08, AV-01…AV-13 | The person chooses the agent's name and way of talking. (`one-agent.md`, `agent-voices.md`) |
 | ALK-01…ALK-15 | Each agent has a look, Dusty or one of four friends, and the apps help give each Whombat its own name and look. (`agent-looks.md`) |
@@ -361,6 +361,29 @@ decision gets a row in the section it belongs to.
 | HOM-106 | A screen presses a scene with its own session op, `screen.scene`; the Home box decides as for that screen. (`home.md`) |
 | HOM-107 | The Automations tab reads every page of rules; switches and runs patch the cached list. (`home.md`) |
 | HOM-108 | Dusty reads and drafts Home rules and scenes via `homebox_read`, `homebox_draft_rule` and `homebox_draft_scene`; a `homebox_draft` card saves only on the person's yes. (`home.md`) |
+| HOM-112 | The Home box answers the letters on its app port too, `ws://<address>:4792/letters`, so a phone claims it without a Whombat. (`home.md`) |
+| HOM-113 | The own Link's account code reaches the owner in `ownLink.pending` and on the Home box's screen. (`home.md`) |
+| HOM-114 | A Home box takes updates and the time itself only while its own Link is on, before any Whombat. (`home.md`) |
+| HOM-115 | The Home box orders and renews its own address's certificate by ACME TLS-ALPN-01, and names the address only once it serves it. (`home.md`) |
+| HOM-116 | The phone claims a Home box straight on Wi-Fi (“This phone”, its first choice), naming no Whombat, then offers its own Link. (`home.md`) |
+| HOM-117 | The phone opens a Home box on Home-only pages with or without a Whombat; “Add a Whombat Home” first, and “Turn on its own Link to get updates.” (`home.md`) |
+| HOM-118 | The apps show the own Link's code; Android adds it to the account in one press, the iPhone shows the code only. (`home.md`) |
+| HOM-119 | With no Whombat the web opens a Home box at `/homebox/<key>` by its own address, and account rows for a Home box open there. (`home.md`) |
+| HOM-120 | An invite opens on the web without a Whombat, and is how a new browser comes onto a Home box until Home passkeys exist. (`home.md`) |
+| HOM-121 | The web's Home box settings show the own Link's code and open the account's Link page for it. (`home.md`) |
+| HOM-122 | The move from Home Assistant follows `docs/design-handoff/home-migrate/`: pick, Bring in, rooms, then Shadow or Take over in steps, each handed back. (`home.md`) |
+| HOM-123 | The move from Home Assistant is Home API 2.4 and session minor 125, additive; an asker at 2.3 hears none of it. (`home.md`) |
+| HOM-124 | Whombat mints the Home box its own Home Assistant token (`ha.handOver`), hands it once to the person's app and keeps nothing. (`home.md`) |
+| HOM-125 | Owners and admins run the move, Shadow and Hand back included; taking control over needs the owner. (`home.md`) |
+| HOM-126 | Each Whombat lists its Home Assistants tested live (`ha.candidates`); the apps show each once, one per Home box. (`home.md`) |
+| HOM-127 | Shadow is control paused with reason `shadow`; the Home box shows a daily match score and that it sent nothing. (`home.md`) |
+| HOM-128 | Take over goes control, rooms, energy manager in order; any step hands back, and everything returns to Shadow. (`home.md`) |
+| HOM-129 | Bring in's guesses are checked with `import.review` and `import.review.check`; `devices.place` moves a device. (`home.md`) |
+| HOM-130 | Everyone hears the move's card on Home in the overview; only owners and admins hear where the wizard was and the open guesses. (`home.md`) |
+| HOM-131 | “Home is ready to take over” goes once to owners and admins through their Whombat's `notify`, only on links at 2.4. (`home.md`) |
+| HOM-132 | A Home box keeps the home's time in one zone, `whombatHome.timeZone` (default Europe/Amsterdam): screen, rules, backups. (`home.md`) |
+| HOM-133 | A Whombat or Home box always works on its own; Whombat Link is the one service it may need. A Whombat is a Home box's last way in. (`home.md`) |
+| HOM-134 | A device the Home box doesn't know sees one notice naming the device and what to do, not Home's tabs, with no Try again. (`home.md`) |
 
 ## Conversations and behaviour
 
@@ -582,7 +605,7 @@ decision gets a row in the section it belongs to.
 | AP-6960…AP-6964 | Bringing a Whombat back says names and what happened, never a device id. (`docs/app/decisions/backup-v2.md`) |
 | AP-9724…AP-9728 | The demo world opens without a Whombat and says on every screen that it is a demo. (`docs/app/decisions/look-around.md`) | `docs/app/decisions/look-around.md` |
 | AP-9740…AP-9768 | The Android app keeps its connection and saved copy reliable on poor networks. (`docs/app/decisions/android-council.md`) | `docs/app/decisions/android-council.md` |
-| AP-10182…AP-10189 | Manage your Whombats is one page for every account, where each Whombat is opened, renamed, forgotten or removed. (`docs/app/decisions/account-home.md`) | `docs/app/decisions/account-home.md` |
+| AP-10182…AP-10191 | Manage your Whombats is one page for every account, where each Whombat is opened, renamed, forgotten or removed, with Your homes after them. (`docs/app/decisions/account-home.md`) | `docs/app/decisions/account-home.md` |
 | AP-9960…AP-9967 | About says where things go and fits about one screen. (`docs/app/decisions/about-page.md`) | `docs/app/decisions/about-page.md` |
 | A-13, C-02 | Biome for lint and format, Vitest for tests, Playwright for the web app's journeys. | Fast, few tools. |
 | OR-01…OR-05 | One repository for the runtime, the apps and the contracts, one pnpm workspace. (`one-repo.md`) | One commit carries a change across contracts, server and apps (`one-repo.md`). |

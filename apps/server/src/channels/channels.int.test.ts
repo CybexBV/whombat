@@ -560,3 +560,64 @@ describe('when the assistant answers in a channel', () => {
     expect(queued.map((d) => d.capped).sort()).toEqual([false, true]);
   });
 });
+
+describe('deleting a channel', () => {
+  it('deletes only an archived channel, only the owner’s way, and only once nothing in it is going on', async () => {
+    const admin = await addMember('Ada', 'talk');
+    await t.services.db.update(principals).set({ memberRole: 'admin' }).where(eq(principals.id, admin));
+    const id = await newChannel('weg');
+    const root = await post(IDS.mara, id, 'Plans for Friday');
+    await post(talk, id, 'Count me in', root);
+    const remove = (who: string) => call(who, 'DELETE', `/channels/${id}`);
+
+    expect((await remove(ask)).json()).toMatchObject({ error: { details: { code: 'owner_only' } } });
+    const open = await remove(IDS.mara);
+    expect(open.statusCode).toBe(409);
+    expect(open.json()).toMatchObject({ error: { details: { code: 'channel_not_archived' } } });
+
+    await ok(call(admin, 'PATCH', `/channels/${id}`, { archived: true }));
+    // An admin archives and brings back, but deleting everyone's words for good is the owner's.
+    const byAdmin = await remove(admin);
+    expect(byAdmin.statusCode).toBe(403);
+    expect(byAdmin.json()).toMatchObject({ error: { details: { code: 'owner_only' } } });
+
+    // An assistant's turn still waiting there keeps it.
+    await post(IDS.mara, id, '@Dusty sum up the plans', root);
+    const busy = await remove(IDS.mara);
+    expect(busy.statusCode).toBe(409);
+    expect(busy.json()).toMatchObject({ error: { details: { code: 'channel_busy' } } });
+    await t.services.db
+      .update(dispatches)
+      .set({ state: 'done', finishedAt: t.services.clock() })
+      .where(eq(dispatches.conversationId, id));
+
+    frames.length = 0;
+    const done = await ok<{ conversationId: string; removed: number }>(remove(IDS.mara));
+    expect(done).toEqual({ conversationId: id, removed: 3 });
+    expect(await t.services.db.select().from(messages).where(eq(messages.conversationId, id))).toEqual([]);
+    const [signed] = await t.services.db.select().from(events).where(eq(events.type, 'channel.deleted'));
+    expect(signed?.payload).toMatchObject({ conversationId: id, removed: 3 });
+    expect(frames.filter((f) => f.event.type === 'channels.changed').map((f) => f.topic)).toEqual(
+      expect.arrayContaining([`me:${IDS.mara}`, `me:${admin}`]),
+    );
+
+    // Nobody sees it any more, the owner neither, and nothing is posted there.
+    for (const archived of [false, true]) {
+      const listed = await ok<{ channels: { id: string }[] }>(
+        call(IDS.mara, 'GET', `/channels${archived ? '?archived=true' : ''}`),
+      );
+      expect(listed.channels.map((c) => c.id)).not.toContain(id);
+    }
+    expect((await call(IDS.mara, 'GET', `/channels/${id}/threads`)).statusCode).toBe(404);
+    expect((await call(IDS.mara, 'PATCH', `/channels/${id}`, { archived: false })).statusCode).toBe(404);
+    expect((await remove(IDS.mara)).statusCode).toBe(404);
+    await expect(
+      t.commit(IDS.mara, sendMessage, { conversationId: id, text: 'still here?' }),
+    ).rejects.toThrow();
+    // Its name is free again.
+    const again = await ok<{ channel: { slug: string } }>(
+      call(IDS.mara, 'POST', '/channels', { name: 'weg' }),
+    );
+    expect(again.channel.slug).toBe('weg');
+  });
+});

@@ -227,6 +227,10 @@ function suspended<P extends object>(Inner: ComponentType<P>) {
 export const DemoWorld = lazy(() => import('./DemoWorld').then((m) => ({ default: m.DemoWorld })));
 export const BringBackFlow = lazy(() => import('./BringBack').then((m) => ({ default: m.BringBackFlow })));
 export const HomeFlow = suspended(lazy(() => import('./Home').then((m) => ({ default: m.HomeFlow }))));
+/** A Whombat Home box's own pages where this browser has no Whombat (docs/decisions/home.md). */
+export const HomeOnlyApp = suspended(
+  lazy(() => import('../features/homeBoxApp/HomeOnlyApp').then((m) => ({ default: m.HomeOnlyApp }))),
+);
 export const LinkSignedOutScreen = suspended(
   lazy(() => import('./LinkAccount').then((m) => ({ default: m.LinkSignedOutScreen }))),
 );

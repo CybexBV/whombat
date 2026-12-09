@@ -20,6 +20,16 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       spoken: '{name}, Whombat Home, {line}',
       add: 'Add a box',
     },
+    manage: {
+      more: 'More for {home}',
+      remove: 'Remove',
+      removeConfirm:
+        'Remove {home} from your list? Your Whombats stop carrying it and this device forgets it. You stay on {home}, and so does everyone else.',
+      removeIt: 'Remove',
+      removing: 'Removing…',
+      cancel: 'Cancel',
+      removeAway: 'Couldn’t remove it from {whombats} now. Try again when it’s online.',
+    },
     addBox: {
       title: 'Add a box',
       lead: 'What are you adding?',
@@ -110,8 +120,16 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       ownLink: 'Through its own Link',
       unreachable: 'Can’t reach {home} now. Trying again…',
       noRoute: 'None of your Whombats reaches {home} now.',
-      unknownKey:
-        'This browser isn’t one of your ways into {home}. Join it from Add a box, or ask the owner for an invite.',
+      notYours: {
+        phone: 'This phone isn’t one of your ways into {home} yet.',
+        web: 'This browser isn’t one of your ways into {home} yet.',
+      },
+      notYoursDo: {
+        phone:
+          'On a phone or browser that is, make an invite for yourself in its People and open it here. Or, on the same Wi-Fi as {home}, join it with Add a box.',
+        web: 'On a phone or browser that is, make an invite for yourself in its People, then open the link here.',
+      },
+      notYoursAdd: 'Add a box',
       waitingApproval: 'Your join waits for the owner’s yes.',
       removed: 'The owner removed you from {home}.',
       passkey: 'Your passkey didn’t check. Try again.',
@@ -279,6 +297,59 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       loadError: 'Couldn’t read the Home boxes. Try again.',
       retry: 'Try again',
     },
+    standalone: {
+      phone: {
+        addHome: 'Add a Whombat Home',
+        addHomeLine: 'Your home’s box. It works without a Whombat.',
+        thisPhone: 'This phone',
+        thisPhoneLine: 'Looks on the Wi-Fi this phone is on.',
+        none: 'No Home box shows letters on this Wi-Fi. Is it on, and is this phone on the same Wi-Fi?',
+        denied:
+          'Whombat may not look on your Wi-Fi. Allow Local Network for Whombat in your phone’s settings, or type its address.',
+        unavailable: 'This phone can’t look on the Wi-Fi now. Type its address instead.',
+        typeAddress: 'Type its address',
+        address: 'Its address',
+        addressHint: 'The Home box’s screen shows it, like 192.168.1.40.',
+        addressBad:
+          'That isn’t an address on your home network. Type the numbers the Home box’s screen shows.',
+        useAddress: 'Use this address',
+        note: 'The letters go straight from this phone to the Home box.',
+        getUpdates: 'Turn on its own Link to get updates.',
+        pendingTitle: 'Add it to your Whombat account',
+        pendingLine:
+          'Its own Link starts once you add the Home box to your account. Its screen shows this code too.',
+        pendingUntil: 'The code works until {time}.',
+        trial: 'Your first month is free.',
+        addToAccount: 'Add to my account',
+        adding: 'Adding…',
+        added: 'Added to your account. Its own Link connects now.',
+        pendingWhere: 'Enter this code on app.whombat.com, on the Link page.',
+        offerTitle: 'Reach it from anywhere',
+        offerLine: 'Its own Link lets you reach {home} from outside your home and from app.whombat.com.',
+        offerOn: 'Turn on its own Link',
+        offerTurning: 'Turning it on…',
+        offerLater: 'Not now',
+      },
+      web: {
+        usePhone:
+          'The first time, claim it with the Whombat app on a phone on the same Wi-Fi: Add a box → Whombat Home, then type the six letters on its screen.',
+        getAndroid: 'Get it for Android',
+        getIphone: 'Get it for iPhone',
+        opensHere: 'Once its own Link is on, it opens here too.',
+        notHere:
+          'This browser isn’t one of your ways into this Home box yet. On your phone, make an invite for yourself in its People, then open the link here.',
+        inviteNoRoute:
+          'This invite has no address for the Home box, and none of your Whombats sees it at home. Ask the owner for a new invite once its own Link is on.',
+        pendingOpen: 'Opens your Whombat account with this code.',
+        linkOffer:
+          'Turn on its own Link to reach {home} from outside your home and on app.whombat.com. It costs €2.50 a month.',
+        linkOn: 'Turn on its own Link',
+        linkLater: 'Not now',
+        linkTurning: 'Turning it on…',
+        linkReaching: 'Reaching {home}…',
+        linkIsOn: 'Its own Link is on.',
+      },
+    },
   },
   {
     menu: {
@@ -291,6 +362,16 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       unreachable: 'Nu niet bereikbaar',
       spoken: '{name}, Whombat Home, {line}',
       add: 'Box toevoegen',
+    },
+    manage: {
+      more: 'Meer voor {home}',
+      remove: 'Weghalen',
+      removeConfirm:
+        '{home} van je lijst halen? Je Whombats geven hem niet meer door en dit apparaat vergeet hem. Jij blijft op {home}, en iedereen anders ook.',
+      removeIt: 'Weghalen',
+      removing: 'Weghalen…',
+      cancel: 'Annuleren',
+      removeAway: 'Kon hem nu niet van {whombats} halen. Probeer het opnieuw als die online is.',
     },
     addBox: {
       title: 'Box toevoegen',
@@ -384,8 +465,16 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       ownLink: 'Via zijn eigen Link',
       unreachable: '{home} is nu niet bereikbaar. We proberen het opnieuw…',
       noRoute: 'Geen van je Whombats bereikt {home} nu.',
-      unknownKey:
-        'Deze browser is geen toegang van jou tot {home}. Doe mee via Box toevoegen, of vraag de eigenaar om een uitnodiging.',
+      notYours: {
+        phone: 'Deze telefoon is nog geen toegang van jou tot {home}.',
+        web: 'Deze browser is nog geen toegang van jou tot {home}.',
+      },
+      notYoursDo: {
+        phone:
+          'Maak op een telefoon of browser die dat wel is een uitnodiging voor jezelf bij Mensen en open die hier. Of doe mee via Box toevoegen, op dezelfde wifi als {home}.',
+        web: 'Maak op een telefoon of browser die dat wel is een uitnodiging voor jezelf bij Mensen en open de link hier.',
+      },
+      notYoursAdd: 'Box toevoegen',
       waitingApproval: 'Je wacht op het ja van de eigenaar.',
       removed: 'De eigenaar heeft je van {home} gehaald.',
       passkey: 'Je passkey klopte niet. Probeer het opnieuw.',
@@ -556,6 +645,59 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       update: '{whombat} heeft eerst een update nodig voordat hij Whombat Home kan doorgeven.',
       loadError: 'Kon de Home-boxen niet lezen. Probeer het opnieuw.',
       retry: 'Opnieuw proberen',
+    },
+    standalone: {
+      phone: {
+        addHome: 'Een Whombat Home toevoegen',
+        addHomeLine: 'De box van je huis. Hij werkt zonder Whombat.',
+        thisPhone: 'Deze telefoon',
+        thisPhoneLine: 'Zoekt op de Wi-Fi waar deze telefoon op zit.',
+        none: 'Geen Home-box toont letters op deze Wi-Fi. Staat hij aan, en zit deze telefoon op dezelfde Wi-Fi?',
+        denied:
+          'Whombat mag niet zoeken op je Wi-Fi. Sta Lokaal netwerk toe voor Whombat in de instellingen van je telefoon, of typ zijn adres.',
+        unavailable: 'Deze telefoon kan nu niet zoeken op de Wi-Fi. Typ zijn adres.',
+        typeAddress: 'Typ zijn adres',
+        address: 'Zijn adres',
+        addressHint: 'Het scherm van de Home-box toont het, zoals 192.168.1.40.',
+        addressBad:
+          'Dat is geen adres op je thuisnetwerk. Typ de cijfers die het scherm van de Home-box toont.',
+        useAddress: 'Dit adres gebruiken',
+        note: 'De letters gaan rechtstreeks van deze telefoon naar de Home-box.',
+        getUpdates: 'Zet zijn eigen Link aan om updates te krijgen.',
+        pendingTitle: 'Voeg hem toe aan je Whombat-account',
+        pendingLine:
+          'Zijn eigen Link start zodra je de Home-box aan je account toevoegt. Zijn scherm toont deze code ook.',
+        pendingUntil: 'De code werkt tot {time}.',
+        trial: 'Je eerste maand is gratis.',
+        addToAccount: 'Aan mijn account toevoegen',
+        adding: 'Bezig met toevoegen…',
+        added: 'Toegevoegd aan je account. Zijn eigen Link maakt nu verbinding.',
+        pendingWhere: 'Vul deze code in op app.whombat.com, op de pagina Link.',
+        offerTitle: 'Kom er overal bij',
+        offerLine: 'Met zijn eigen Link kom je bij {home} van buiten je huis en via app.whombat.com.',
+        offerOn: 'Zijn eigen Link aanzetten',
+        offerTurning: 'Bezig met aanzetten…',
+        offerLater: 'Niet nu',
+      },
+      web: {
+        usePhone:
+          'Claim hem de eerste keer met de Whombat-app op een telefoon op dezelfde Wi-Fi: Box toevoegen → Whombat Home, en typ dan de zes letters op zijn scherm.',
+        getAndroid: 'Download voor Android',
+        getIphone: 'Download voor iPhone',
+        opensHere: 'Zodra zijn eigen Link aan staat, open je hem ook hier.',
+        notHere:
+          'Deze browser is nog geen manier van je om in deze Home-box te komen. Maak op je telefoon in zijn Mensen een uitnodiging voor jezelf, en open de link dan hier.',
+        inviteNoRoute:
+          'In deze uitnodiging staat geen adres van de Home-box, en geen van je Whombats ziet hem thuis. Vraag de eigenaar om een nieuwe uitnodiging zodra zijn eigen Link aan staat.',
+        pendingOpen: 'Opent je Whombat-account met deze code.',
+        linkOffer:
+          'Zet zijn eigen Link aan om {home} ook buiten je huis en op app.whombat.com te bereiken. Dit kost €2,50 per maand.',
+        linkOn: 'Zet zijn eigen Link aan',
+        linkLater: 'Niet nu',
+        linkTurning: 'Bezig met aanzetten…',
+        linkReaching: 'Verbinding maken met {home}…',
+        linkIsOn: 'Zijn eigen Link staat aan.',
+      },
     },
   },
 );

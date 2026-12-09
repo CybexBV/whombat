@@ -1,0 +1,151 @@
+/**
+ * A Home box's own pages on the phone (docs/decisions/home.md): every way of opening a Home box, or adding one, comes
+ * here, as a Home box works on its own and no Whombat frames it. Add a Whombat Home, the Home box's Home page with its
+ * rooms, devices and automations, its Settings and People, in a navigator of their own. Each opens the Home box by its
+ * own ways first: on the home network, or through its own Link at its own address; one of the person's Whombats is the
+ * last way, when the place that opened the pages holds them (`whombats`). Back from the first page goes to where they
+ * came from (a Whombat, Your Whombats, or the first screen).
+ */
+import {
+  createNavigationContainerRef,
+  DarkTheme,
+  DefaultTheme,
+  NavigationContainer,
+} from '@react-navigation/native';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { WhombatClientProvider } from '@whombat/client/react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { BackHandler } from 'react-native';
+import { BurrowContextsProvider } from '../data/BurrowProvider';
+import { useI18n } from '../i18n';
+import { ManagedContext } from '../managed/context';
+import type { RootStackParamList } from '../navigation/routes';
+import { useTheme } from '../theme/theme';
+import { ToastHost } from '../ui/Toast';
+import { type HomeAccount, HomeAccountContext } from './account';
+import { type HomeDevice, HomeDeviceContext } from './device';
+import { HomeWhombatsContext, type HomeWhombatsSource } from './entries';
+import { type HomeOnlyStart, homeOnlyBurrow, homeOnlyRoutes, noWhombatClient } from './homeOnly';
+import {
+  HomeBoxAddScreen,
+  HomeBoxPeopleScreen,
+  HomeBoxScreen,
+  HomeBoxSettingsScreen,
+  HomeBringInScreen,
+  HomeDeviceScreen,
+  HomeMappingScreen,
+  HomeRoomScreen,
+  HomeRuleScreen,
+  HomeSwitchOverScreen,
+} from './screens';
+
+const Stack = createNativeStackNavigator<RootStackParamList>();
+
+export function HomeOnlyRoot({
+  start,
+  device,
+  account,
+  name,
+  whombats = null,
+  onBack,
+}: {
+  start: HomeOnlyStart;
+  /** This phone's key for Home and its own list of Home boxes. */
+  device: HomeDevice;
+  /** The person's Whombat account, to add a Home box's own Link to it; null on a phone with no account. */
+  account: HomeAccount | null;
+  /** The person's name, the one they give a Home box when they join. */
+  name: string;
+  /** The person's Whombats the place that opened the pages holds, for the last way in; null where it holds none. */
+  whombats?: HomeWhombatsSource | null;
+  /** Leaves the Home-only pages. */
+  onBack: () => void;
+}) {
+  const theme = useTheme();
+  const { rawLocale } = useI18n();
+  const [queryClient] = useState(
+    () => new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 15_000 } } }),
+  );
+  const [client] = useState(noWhombatClient);
+  const [navRef] = useState(() => createNavigationContainerRef<RootStackParamList>());
+  const burrow = useMemo(() => homeOnlyBurrow({ name, locale: rawLocale }), [name, rawLocale]);
+  const [initialState] = useState(() => {
+    const routes = homeOnlyRoutes(start);
+    return { index: routes.length - 1, routes };
+  });
+  const navTheme = useMemo(() => {
+    const base = theme.dark ? DarkTheme : DefaultTheme;
+    return {
+      ...base,
+      dark: theme.dark,
+      colors: {
+        ...base.colors,
+        primary: theme.colors.brand,
+        background: theme.colors.bg,
+        card: theme.colors.bg,
+        text: theme.colors.ink,
+        border: theme.colors.line,
+        notification: theme.colors.btn,
+      },
+    };
+  }, [theme]);
+
+  // Android's back on the first page leaves; on any other page the navigator goes back itself.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (navRef.isReady() && navRef.canGoBack()) return false;
+      onBack();
+      return true;
+    });
+    return () => sub.remove();
+  }, [navRef, onBack]);
+
+  // The pages are the same wherever they open: no Whombat's own context reaches them, only its sessions (`whombats`).
+  return (
+    <ManagedContext.Provider value={null}>
+      <HomeWhombatsContext.Provider value={whombats}>
+        <QueryClientProvider client={queryClient}>
+          <WhombatClientProvider client={client} connect={false}>
+            <BurrowContextsProvider value={burrow}>
+              <HomeDeviceContext.Provider value={device}>
+                <HomeAccountContext.Provider value={account}>
+                  <NavigationContainer ref={navRef} theme={navTheme} initialState={initialState}>
+                    <Stack.Navigator
+                      screenOptions={{
+                        headerShown: false,
+                        contentStyle: { backgroundColor: theme.colors.bg },
+                        animation: 'slide_from_right',
+                      }}
+                    >
+                      <Stack.Screen name="HomeBoxAdd" component={HomeBoxAddScreen} />
+                      <Stack.Screen name="HomeBox" component={HomeBoxScreen} />
+                      <Stack.Screen name="HomeBoxSettings" component={HomeBoxSettingsScreen} />
+                      <Stack.Screen name="HomeBoxPeople" component={HomeBoxPeopleScreen} />
+                      <Stack.Screen name="HomeRoom" component={HomeRoomScreen} />
+                      <Stack.Screen name="HomeDevice" component={HomeDeviceScreen} />
+                      <Stack.Screen name="HomeRule" component={HomeRuleScreen} />
+                      <Stack.Screen name="HomeSwitchOver" component={HomeSwitchOverScreen} />
+                      <Stack.Screen name="HomeBringIn" component={HomeBringInScreen} />
+                      <Stack.Screen name="HomeMapping" component={HomeMappingScreen} />
+                      {/* The pages' way out when nothing is under them (a Whombat's tabs, inside a Whombat). */}
+                      <Stack.Screen name="Tabs">{() => <Leave onBack={onBack} />}</Stack.Screen>
+                    </Stack.Navigator>
+                    {/* What Bring in and Set up Compare say when they're done. */}
+                    <ToastHost />
+                  </NavigationContainer>
+                </HomeAccountContext.Provider>
+              </HomeDeviceContext.Provider>
+            </BurrowContextsProvider>
+          </WhombatClientProvider>
+        </QueryClientProvider>
+      </HomeWhombatsContext.Provider>
+    </ManagedContext.Provider>
+  );
+}
+
+/** Reached when a page goes back with nothing under it: the Home-only pages close. */
+function Leave({ onBack }: { onBack: () => void }): ReactNode {
+  useEffect(() => onBack(), [onBack]);
+  return null;
+}

@@ -77,16 +77,16 @@ describe('homeBoxEntries', () => {
     ]);
   });
 
-  it('tries the home network first on the phone, never in the browser, and the Home box’s own Link last', () => {
+  it('tries the Home box’s own ways first (the home network on the phone, then its own Link) and a Whombat last', () => {
     const own = [{ ...ownPhone, ownLink: true, host: 'linden.whombat.app' }];
     const phone = homeBoxEntries({ whombats: mara, own, app: 'phone' });
-    expect(phone[0]?.reach.map((r) => r.route)).toEqual(['home_network', 'whombat', 'own_link']);
+    expect(phone[0]?.reach.map((r) => r.route)).toEqual(['home_network', 'own_link', 'whombat']);
     const web = homeBoxEntries({
       whombats: mara,
       own: [{ ...own[0], address: null } as OwnHomeBox],
       app: 'web',
     });
-    expect(web[0]?.reach.map((r) => r.route)).toEqual(['whombat', 'own_link']);
+    expect(web[0]?.reach.map((r) => r.route)).toEqual(['own_link', 'whombat']);
     // Switched on but with no address yet, the own Link has nowhere to open: it isn't tried.
     const noAddress = homeBoxEntries({
       whombats: [],

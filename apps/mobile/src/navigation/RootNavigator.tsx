@@ -48,7 +48,10 @@ import { INBOX_TAB, knownTab, type Tab as TabName, tabWords } from '../data/shel
 import { noteRoute } from '../errors/nativeErrorNotes';
 import { demoHomeDevice } from '../fixtures/homeBoxApp';
 import { type HomeDevice, HomeDeviceContext } from '../homeBoxApp/device';
+import type { HomeOnlyStart } from '../homeBoxApp/homeOnly';
+import { HomePagesOver, homePagesOver } from '../homeBoxApp/over';
 import { useI18n } from '../i18n';
+import { UI_ORIGINS } from '../managed/config';
 import { useBurrowSwitch, useManaged } from '../managed/context';
 import { managedCopy } from '../managed/copy';
 import { expoNativePush } from '../managed/usePush';
@@ -66,6 +69,7 @@ import { useScreenShape } from '../ui/screenShape';
 import { ToastHost } from '../ui/Toast';
 import { ConnectReturnBridge } from './ConnectReturnBridge';
 import { createGlassTabNavigator } from './GlassTabs';
+import { homeJoinAppUrl, homeLinkOf, homeOnlyStartOf } from './homeLinks';
 import { APP_ORIGINS, navigationRef, openAppUrl } from './hooks';
 import { PageBoundary } from './PageBoundary';
 import { useLastTab } from './panes';
@@ -242,18 +246,27 @@ function Tabs() {
  * opens nothing here; the managed root resolves it through the session (`usePushTaps`). A screen a link opens has
  * the tabs beneath it (`initialRouteName`, MN-01): back goes to the inbox, not out of the app.
  */
-function useLinking(onOpened: (opened: OpenedNotification) => void): LinkingOptions<RootStackParamList> {
+function useLinking(
+  onOpened: (opened: OpenedNotification) => void,
+  /** A Whombat Home's links open by the managed root, never in this Whombat's pages (a Home box opens on its own). */
+  homeOutside: boolean,
+): LinkingOptions<RootStackParamList> {
   const opened = useRef(onOpened);
   opened.current = onOpened;
+  const outside = useRef(homeOutside);
+  outside.current = homeOutside;
   return useMemo(() => {
     const resolve = (url: string | null): string | null => {
       // The iPhone's share extension opening the app: the share screen opens on its own (ShareIntentBridge).
       if (isShareUrl(url)) return null;
+      // The managed root reads the same links (`appUrl`, the hosted app's own origins), so none opens twice.
+      if (url && outside.current && homeLinkOf(url, UI_ORIGINS)) return null;
       // A managed push opens nothing here: `usePushTaps` asks the Whombat what it is about and opens that, so the
       // person goes straight to the chat or item instead of seeing the inbox first.
       if (parsePushTapUrl(url)) return null;
       const notification = parseNotificationUrl(url);
-      if (!notification) return url;
+      // An owner's invite keeps its part after `#` as `?invite=`: the navigator reads no fragment.
+      if (!notification) return url ? homeJoinAppUrl(url) : url;
       opened.current(notification);
       return notification.url;
     };
@@ -274,7 +287,10 @@ function useLinking(onOpened: (opened: OpenedNotification) => void): LinkingOpti
       subscribe(listener) {
         const forward = (url: string) => {
           const next = resolve(url);
-          if (next) listener(next);
+          if (!next) return;
+          // What the link opens shows: a Home box's pages over this Whombat close.
+          homePagesOver.close();
+          listener(next);
         };
         const sub = Linking.addEventListener('url', ({ url }) => forward(url));
         const offTaps = onNotificationTap(forward);
@@ -446,7 +462,11 @@ function usePushTaps(navRef: typeof navigationRef) {
     };
     const pending = taps.take();
     if (pending) void open(pending).catch(() => {});
-    const off = taps.subscribe((tap) => void open(tap).catch(() => {}));
+    const off = taps.subscribe((tap) => {
+      // What the tap opens shows: a Home box's pages over this Whombat close.
+      homePagesOver.close();
+      void open(tap).catch(() => {});
+    });
     return () => {
       alive = false;
       off();
@@ -469,6 +489,10 @@ function AppLinks() {
   useEffect(() => {
     if (!links) return;
     const open = (path: string) => {
+      // A Whombat Home's page or invite opens on its own, over this Whombat; anything else shows in it.
+      const home = homeLinkOf(`whombat://${path.replace(/^\/+/, '')}`, []);
+      if (home && homePagesOver.open(homeOnlyStartOf(home.home))) return;
+      homePagesOver.close();
       const other = burrowOfPath(path);
       if (other && other !== slug) {
         // The next navigator (the other burrow's) takes the path; this one goes with the switch.
@@ -520,7 +544,7 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
       void client.notifications
         .markRead({ params: { burrow }, body: { ids: [notificationId] } })
         .catch(() => {});
-  });
+  }, managed !== null);
   const navTheme = useMemo(() => {
     const base = theme.dark ? DarkTheme : DefaultTheme;
     return {
@@ -1320,9 +1344,40 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
   );
   // What is on screen, told to this Whombat so it keeps back the push for what the person is reading. The phone's own
   // part of Whombat Home (its key for Home and the Home boxes it joined) is there for every page and the switcher.
+  // A Home box opens on its own pages, over this Whombat (which stays open under them, its sessions the last way in).
   return (
     <HomeDeviceContext.Provider value={homeDevice}>
-      <ViewingProvider>{container}</ViewingProvider>
+      <ViewingProvider>
+        {managed ? (
+          <HomePagesOver app pages={(start, back) => <WhombatHomePages start={start} onBack={back} />}>
+            {container}
+          </HomePagesOver>
+        ) : (
+          container
+        )}
+      </ViewingProvider>
     </HomeDeviceContext.Provider>
+  );
+}
+
+/**
+ * A Home box's own pages opened from this Whombat: the person's account and name, and the Whombats the app holds now
+ * (this one, and All Whombats' pool while it is on) with their sessions, for the last way in.
+ */
+function WhombatHomePages({ start, onBack }: { start: HomeOnlyStart; onBack: () => void }) {
+  const managed = useManaged();
+  const { me } = useBurrowBase();
+  // Loaded when a Home box first opens, as the Home pages are.
+  const { useHomeBoxes } = require('../homeBoxApp/entries') as typeof import('../homeBoxApp/entries');
+  const { HomeOnlyPages } = require('../managed/HomeOnlyPages') as typeof import('../managed/HomeOnlyPages');
+  const whombats = useHomeBoxes();
+  return (
+    <HomeOnlyPages
+      start={start}
+      control={managed?.control ?? null}
+      name={me.name}
+      whombats={whombats}
+      onBack={onBack}
+    />
   );
 }

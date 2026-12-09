@@ -470,6 +470,37 @@
   }
 }
 
+/* Settings: the code that adds the Home box to the owner's Whombat account, large and in mono as its screen shows it. */
+.linkCode {
+  display: block;
+  margin: 10px 0 2px;
+  padding: 12px 14px;
+  border-radius: var(--radius-panel);
+  background: var(--sf2);
+  color: var(--ink);
+  font: 500 22px var(--font-mono);
+  letter-spacing: 0.08em;
+  text-align: center;
+  user-select: all;
+}
+
+.linkCodeAdd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-top: 12px;
+}
+
+.linkCodeAdd > small {
+  margin: 0;
+}
+
+/* Settings: a Home box no Whombat carries gets its updates only through its own Link. */
+.getUpdates {
+  color: var(--ink2);
+}
+
 @media (max-width: 720px), (pointer: coarse) {
   .page :is(button, a[href]):not([role="switch"]),
   .dialog :is(button, a[href]):not([role="switch"]),

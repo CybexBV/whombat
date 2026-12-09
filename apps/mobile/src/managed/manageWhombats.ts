@@ -5,6 +5,8 @@
  * its line says once the page holds a connection to it, how a new name reaches it, and its ⋯ menu. Pure: the screen
  * draws it, the app opens and forgets.
  */
+
+import type { LinkedBox } from '@whombat/client/home-box-app';
 import {
   type ApplianceSummary,
   type HomeRow,
@@ -16,7 +18,9 @@ import {
   type KnownAppliance,
   type LinkAccount,
 } from '@whombat/client/managed';
+import type { ApplianceSession } from '@whombat/client/session';
 import type { NativeMenuItem, NativeMenuSpec } from '../data/nativeMenu';
+import type { HomeWhombat } from '../homeBoxApp/entries';
 
 /**
  * What an account without Whombat Link has (a control from before Link answers no `linkAccount`): no plan and no boxes,
@@ -47,9 +51,11 @@ export interface WhombatReach {
   owner: boolean | null;
   /** Its burrow (a box has one): where a new name goes. */
   burrow: string | null;
+  /** The Whombat Home boxes it links, when the person owns it and it speaks Home API 2; null until it said. */
+  homes: readonly LinkedBox[] | null;
 }
 
-export const NO_REACH: WhombatReach = { open: false, owner: null, burrow: null };
+export const NO_REACH: WhombatReach = { open: false, owner: null, burrow: null, homes: null };
 
 /** `patch` over what is known of `device`; the same object when nothing changed, so nothing draws again. */
 export function mergeReach(
@@ -59,7 +65,13 @@ export function mergeReach(
 ): Readonly<Record<string, WhombatReach>> {
   const was = all[device] ?? NO_REACH;
   const next = { ...was, ...patch };
-  if (was.open === next.open && was.owner === next.owner && was.burrow === next.burrow) return all;
+  if (
+    was.open === next.open &&
+    was.owner === next.owner &&
+    was.burrow === next.burrow &&
+    was.homes === next.homes
+  )
+    return all;
   return { ...all, [device]: next };
 }
 
@@ -251,4 +263,33 @@ export function changedName(typed: string, current: string): string | null {
 export function accountInitial(account: { email: string; name?: string | null }): string {
   const from = account.name?.trim() || account.email.trim();
   return ([...from][0] ?? '?').toLocaleUpperCase();
+}
+
+/**
+ * The person's Whombats as Your Whombats holds them, for a Home box's own pages opened over the page: each let-in one
+ * with what it links (said only to its owner) and its session while that is open, so it can be the last way in.
+ */
+export function manageHomeWhombats(input: {
+  known: readonly KnownAppliance[];
+  reach: (device: string) => WhombatReach | undefined;
+  session: (device: string) => ApplianceSession | null;
+  /** The name of one this phone keeps no name for. */
+  fallbackName: string;
+}): HomeWhombat[] {
+  return input.known
+    .filter((k) => k.enrolled)
+    .map((k) => {
+      const reach = input.reach(k.device) ?? NO_REACH;
+      return {
+        device: k.device,
+        name: k.name ?? input.fallbackName,
+        session: reach.open ? input.session(k.device) : null,
+        peerId: k.peerId ?? null,
+        owner: reach.owner === true,
+        // It is asked what it links only when it speaks Home API 2: an answer says both.
+        speaks: reach.homes !== null,
+        online: reach.open,
+        boxes: reach.homes,
+      };
+    });
 }

@@ -22,9 +22,24 @@ export function useHomeRows(current: string | null, prefer: string | null): Home
 }
 
 /** A home's mark: the house on Home's wood tone, with the state dot while it isn't waiting. */
-export function HomeRowMark({ row, small = false }: { row: HomeSwitchRow; small?: boolean }) {
+export function HomeRowMark({
+  row,
+  small = false,
+  large = false,
+}: {
+  row: HomeSwitchRow;
+  small?: boolean;
+  /** As a row on Manage your Whombats. */
+  large?: boolean;
+}) {
   return (
-    <WhombatMark name={row.name} home small={small} {...(row.dot !== null && { online: row.dot === 'on' })} />
+    <WhombatMark
+      name={row.name}
+      home
+      small={small}
+      large={large}
+      {...(row.dot !== null && { online: row.dot === 'on' })}
+    />
   );
 }
 

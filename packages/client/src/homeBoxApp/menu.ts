@@ -4,7 +4,7 @@
  * phone say the same.
  */
 import { shortFingerprint } from '@whombat/home-api/v2';
-import type { HomeBoxEntry } from '../homeBox/v2/boxes';
+import { type HomeBoxEntry, homeBoxEntries, type OwnHomeBox, type WhombatLinks } from '../homeBox/v2/boxes';
 import { fillWords, homeBoxAppWords } from './words';
 
 /** Where a Home box's pages are, in the web app: `/homebox/<its key>`. */
@@ -80,20 +80,85 @@ export function homeBoxVia(entry: HomeBoxEntry, prefer?: string | null): string 
 }
 
 /**
- * The Whombat whose pages frame a Home box's on the web: one that carries its session (`homeBoxVia`), else, when the
- * Home box's own Link reaches it, the Whombat open now or the person's first, as the session goes straight to the Home
- * box and the frame is only where its pages are. Null when nothing reaches it, or the person has no Whombat here.
+ * Where a Home box's pages are: in a frame of their own (`home`). A Home box works on its own, so it always opens on its
+ * own pages, with or without the person's Whombats; `whombat` stays in the type only for callers that still name it.
+ */
+export type HomeBoxFrame = { kind: 'whombat'; device: string } | { kind: 'home' };
+
+/**
+ * The frame of a Home box's pages: always its own, whenever a way reaches it (the home network, its own Link, or one of
+ * the person's Whombats as the last resort); null when nothing does. The person's Whombats never frame it.
  */
 export function homeBoxFrame(
   entry: HomeBoxEntry,
-  prefer: string | null | undefined,
-  whombats: readonly string[],
-): string | null {
-  const via = homeBoxVia(entry, prefer);
-  if (via) return via;
-  if (!entry.reach.some((r) => r.route === 'own_link')) return null;
-  if (prefer && whombats.includes(prefer)) return prefer;
-  return whombats[0] ?? null;
+  _prefer?: string | null,
+  _whombats?: readonly string[],
+): HomeBoxFrame | null {
+  return entry.state === 'ready' && entry.reach.length > 0 ? { kind: 'home' } : null;
+}
+
+/**
+ * A home on Manage your Whombats: its menu row. It opens on its own pages when `opens`; `openIn` is always null (no
+ * Whombat frames a Home box), kept for callers that read it.
+ */
+export interface ManageHomeRow extends HomeSwitchRow {
+  openIn: string | null;
+  /** The person's Whombats that carry it (or hold their join to it): Remove unlinks it on each. */
+  linkedBy: readonly { device: string; name: string }[];
+  /** This device keeps it in its own list: Remove forgets it here too. */
+  kept: boolean;
+}
+
+/**
+ * The person's Whombat Home boxes on Manage your Whombats, after the Whombats as the name menu lists them: those their
+ * own Whombats link and those this device joined itself, each once. Each opens on its own pages whenever a way reaches
+ * it (the home network, its own Link, else a Whombat that links it); a join still waiting for the owner's yes, or a home
+ * nothing reaches, has nothing to open.
+ */
+export function manageHomeRows(input: {
+  /** The Whombats this device is let in to, with what each owned one links (`boxes`). */
+  whombats: readonly WhombatLinks[];
+  own: readonly OwnHomeBox[];
+  app: 'phone' | 'web';
+  /** The Whombat opened last. */
+  prefer: string | null;
+  locale?: string | null;
+}): ManageHomeRow[] {
+  const entries = homeBoxEntries(input);
+  const rows = homeSwitchRows(entries, null, input.locale, input.prefer);
+  const kept = new Set(input.own.map((o) => o.box));
+  return rows.map((row, i) => {
+    const entry = entries[i];
+    const held = {
+      linkedBy: input.whombats
+        .filter((w) => w.boxes?.some((b) => b.box === row.box))
+        .map((w) => ({ device: w.device, name: w.name })),
+      kept: kept.has(row.box),
+    };
+    if (entry?.state !== 'ready') return { ...row, ...held, opens: false, openIn: null };
+    // A Home box opens on its own pages, never inside a Whombat's.
+    return { ...row, ...held, opens: homeBoxFrame(entry) !== null, openIn: null };
+  });
+}
+
+/**
+ * Remove on Manage your Whombats: each of the person's Whombats that carries the home unlinks it (the Home box needn't
+ * answer, so a dead one goes too), and this device forgets its own copy. The person stays on the Home box, and so does
+ * everyone else. Resolves to the names of the Whombats that couldn't unlink it now (offline); empty when it's gone.
+ */
+export async function removeManageHome(
+  home: Pick<ManageHomeRow, 'box' | 'linkedBy' | 'kept'>,
+  ways: {
+    /** True once the Whombat no longer carries it (also when it already didn't). */
+    unlink(device: string, box: string): Promise<boolean>;
+    forget(box: string): void;
+  },
+): Promise<string[]> {
+  const done = await Promise.all(
+    home.linkedBy.map((w) => ways.unlink(w.device, home.box).catch(() => false)),
+  );
+  if (home.kept) ways.forget(home.box);
+  return home.linkedBy.filter((_, i) => !done[i]).map((w) => w.name);
 }
 
 /** The menu's rows for the person's Home boxes, in the order `homeBoxEntries` gives. */
@@ -144,18 +209,18 @@ export function homeSwitchRows(
 
 /**
  * The row's line: the open Home box first, then a join that waits, then the first way the app tries (the home network
- * on the phone, then the person's Whombats, then the Home box's own Link), else out of reach.
+ * on the phone, then the Home box's own Link, then the person's Whombats), else out of reach.
  */
 export function homeRowReach(
   entry: Pick<HomeBoxEntry, 'state' | 'reach'>,
   here: boolean,
-  via: string | null,
+  _via?: string | null,
 ): HomeRowReach {
   if (entry.state === 'waiting') return 'waiting';
   if (here) return 'here';
   const first = entry.reach[0];
   if (!first) return 'unreachable';
   if (first.route === 'home_network') return 'home_network';
-  if (first.route === 'whombat' || via) return 'whombat';
-  return 'own_link';
+  if (first.route === 'own_link') return 'own_link';
+  return 'whombat';
 }

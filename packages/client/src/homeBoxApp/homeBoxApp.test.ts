@@ -9,7 +9,8 @@ import { QUERY_ROOT } from '../query/keys';
 import { homeAppApi, homeAppError, homeSessionApi } from './api';
 import { createFakeHomeApp, fakeWhombatHomeCall } from './fake';
 import { applyHomeLiveEvent } from './live';
-import { homeBoxOfPath, homeBoxPath, homeSwitchRows } from './menu';
+import { homeBoxOfPath, homeBoxPath, homeSwitchRows, manageHomeRows, removeManageHome } from './menu';
+import { homeBoxHandleOf } from './ownLink';
 import { homePowers, inviteChoices, peopleView, youView } from './people';
 import { homeBoxStatus, homeConnectionView } from './status';
 
@@ -193,7 +194,7 @@ describe('the connection in a line', () => {
         api: { major: 2, minor: 1 },
         reach: { route: 'whombat', device: 'd' },
       },
-      { home: HOME_BOX.name, viaName: () => 'Office', hadOpen: true, ways: 1 },
+      { home: HOME_BOX.name, viaName: () => 'Office', hadOpen: true, ways: 1, app: 'web' },
       'en',
     );
     expect(open).toMatchObject({ tone: 'ok', readable: true });
@@ -201,22 +202,36 @@ describe('the connection in a line', () => {
     const closed = { phase: 'closed', why: 'unreachable', since: NOW.toISOString(), retryAt: null } as const;
     const none = homeConnectionView(
       closed,
-      { home: HOME_BOX.name, viaName: () => null, hadOpen: false, ways: 0 },
+      { home: HOME_BOX.name, viaName: () => null, hadOpen: false, ways: 0, app: 'web' },
       'en',
     );
     const some = homeConnectionView(
       closed,
-      { home: HOME_BOX.name, viaName: () => null, hadOpen: true, ways: 1 },
+      { home: HOME_BOX.name, viaName: () => null, hadOpen: true, ways: 1, app: 'web' },
       'en',
     );
     expect(none.line).not.toBe(some.line);
     expect(some).toMatchObject({ retry: true, readable: true });
     const removed = homeConnectionView(
       { ...closed, why: 'removed' },
-      { home: HOME_BOX.name, viaName: () => null, hadOpen: true, ways: 1 },
+      { home: HOME_BOX.name, viaName: () => null, hadOpen: true, ways: 1, app: 'web' },
       'en',
     );
-    expect(removed).toMatchObject({ tone: 'bad', retry: false, readable: false });
+    expect(removed).toMatchObject({ tone: 'bad', retry: false, readable: false, notYours: false });
+  });
+
+  it('says this device isn’t one of the person’s ways in, naming the device, with nothing to try again', () => {
+    const refused = { phase: 'refused', refusal: { t: 'app_refused', reason: 'unknown_key' } } as const;
+    const input = { home: HOME_BOX.name, viaName: () => null, hadOpen: false, ways: 1 };
+    const phone = homeConnectionView(refused, { ...input, app: 'phone' }, 'en');
+    const web = homeConnectionView(refused, { ...input, app: 'web' }, 'en');
+    expect(phone).toMatchObject({ notYours: true, retry: false, readable: false });
+    expect(phone.line).toContain('phone');
+    expect(phone.line).not.toContain('browser');
+    expect(web.line).toContain('browser');
+    expect(phone.detail).toContain('Add a box');
+    expect(web.detail).not.toContain('Add a box');
+    expect(homeConnectionView(refused, { ...input, app: 'phone' }, 'nl').line).toContain('telefoon');
   });
 
   it('words every refusal in the person’s language', () => {
@@ -320,5 +335,97 @@ describe('a home’s row says how it is reached', () => {
       dot: null,
       opens: false,
     });
+  });
+});
+
+describe('Manage your Whombats lists the homes', () => {
+  const whombats: WhombatLinks[] = [
+    { device: 'dev_home', name: 'Burrow HQ', online: true, boxes: [as(PEOPLE.mara, 'owner')] },
+    { device: 'dev_office', name: 'Office', online: true, boxes: [as(PEOPLE.mara, 'owner')] },
+    { device: 'dev_shed', name: 'Shed', online: false, boxes: null },
+  ];
+
+  it('each home once, opening on its own pages, a Whombat that carries it only its way in', () => {
+    const rows = manageHomeRows({ whombats, own: [], app: 'web', prefer: 'dev_office', locale: 'en' });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ box: HOME_BOX.key, opens: true, openIn: null, reach: 'whombat' });
+  });
+
+  it('nothing to open while the join waits, or while nothing reaches it on the web', () => {
+    const waiting = manageHomeRows({
+      whombats: [
+        {
+          device: 'dev_home',
+          name: 'Burrow HQ',
+          online: true,
+          boxes: [
+            {
+              state: 'waiting_approval',
+              box: linked.box,
+              fingerprint: linked.fingerprint,
+              until: new Date(NOW.getTime() + 600_000).toISOString(),
+            },
+          ],
+        },
+      ],
+      own: [],
+      app: 'web',
+      prefer: null,
+    });
+    expect(waiting[0]).toMatchObject({ reach: 'waiting', opens: false, openIn: null });
+    const down = manageHomeRows({
+      whombats: [
+        {
+          device: 'dev_home',
+          name: 'Burrow HQ',
+          online: true,
+          boxes: [
+            {
+              ...as(PEOPLE.mara, 'owner'),
+              link: { state: 'unreachable', since: NOW.toISOString() },
+            } as LinkedBox,
+          ],
+        },
+      ],
+      own: [],
+      app: 'web',
+      prefer: null,
+    });
+    expect(down[0]).toMatchObject({ reach: 'unreachable', opens: false, openIn: null });
+  });
+
+  it('Remove unlinks it on each Whombat that carries it and forgets this device’s copy, saying which couldn’t', async () => {
+    const own = [
+      {
+        box: HOME_BOX.key,
+        fingerprint: HOME_BOX.fingerprint,
+        name: HOME_BOX.name,
+        handle: homeBoxHandleOf(HOME_BOX.fingerprint),
+        address: null,
+        ownLink: false,
+        joined: NOW.toISOString(),
+      },
+    ];
+    const [row] = manageHomeRows({ whombats, own, app: 'web', prefer: null });
+    expect(row?.kept).toBe(true);
+    expect(row?.linkedBy.map((w) => w.device)).toEqual(['dev_home', 'dev_office']);
+    if (!row) return;
+
+    const forget = vi.fn();
+    const unlink = vi.fn(async (device: string) => device === 'dev_home');
+    expect(await removeManageHome(row, { unlink, forget })).toEqual(['Office']);
+    expect(unlink).toHaveBeenCalledWith('dev_home', HOME_BOX.key);
+    expect(forget).toHaveBeenCalledWith(HOME_BOX.key);
+
+    // A Whombat that throws counts as not done; one this device never kept isn't forgotten.
+    const away = vi.fn(async () => {
+      throw new Error('closed');
+    });
+    const forgetNone = vi.fn();
+    expect(await removeManageHome({ ...row, kept: false }, { unlink: away, forget: forgetNone })).toEqual([
+      'Burrow HQ',
+      'Office',
+    ]);
+    expect(forgetNone).not.toHaveBeenCalled();
   });
 });

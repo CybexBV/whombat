@@ -3,7 +3,8 @@
  * says it, its key), the person's role there, and for those who set the home up the Home box's own rows, as Settings →
  * This Whombat → Whombat Home showed them: what it reads (with Change), its updates, and for the owner its backups and
  * recovery code, and for the owner first the Control switch that pauses all control, then the switch for the Home box's
- * own Link. Everything goes through the person's own sealed session (`useHomeApi`).
+ * own Link, with the code that adds it to their Whombat account while that waits. Everything goes through the person's
+ * own sealed session (`useHomeApi`).
  */
 import {
   type HomeBoxSettingsRowsView,
@@ -18,17 +19,13 @@ import {
   fillWords,
   homeBoxAppWords,
   homeBoxName,
-  homeOwnLinkView,
   homePowers,
   homeRoleView,
+  type OwnLinkView,
 } from '@whombat/client/home-box-app';
-import {
-  useHomeOwnLink,
-  useHomeOwnLinkSet,
-  useHomeUpdatesChannelSet,
-} from '@whombat/client/home-box-app/react';
+import { useHomeUpdatesChannelSet } from '@whombat/client/home-box-app/react';
 import { House } from 'lucide-react';
-import { useEffect, useId, useMemo } from 'react';
+import { useId, useMemo } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { SegmentedControl } from '../../components/SegmentedControl';
@@ -41,6 +38,7 @@ import { ControlRow } from '../homeBox/HomeBoxPage';
 import { BackupsRow, SourcesRow } from '../homeBox/HomeBoxSetup';
 import { type HomeBoxHere, useHomeBoxHere } from './context';
 import s from './HomePeoplePage.module.css';
+import { PendingCode, useOwnLinkSwitch } from './OwnLinkParts';
 
 /** `NHZRP 4ZBFM 2NR2L`: the part of a key's fingerprint people compare. */
 function shortKey(fingerprint: string): string {
@@ -107,7 +105,7 @@ function Settings({ here }: { here: HomeBoxHere }) {
               </div>
             ) : null}
             {/* Its own Link is the owner's: on, the Home box is reached from anywhere at its own address. */}
-            {powers.decide && here.state.phase === 'open' ? <OwnLinkRow here={here} /> : null}
+            {powers.decide && here.state.phase === 'open' ? <OwnLinkRows here={here} /> : null}
             {powers.setUp && rows && settings.data ? (
               <>
                 <SourcesRow reads={rows.reads} readsNote={rows.readsNote} />
@@ -135,23 +133,54 @@ function Settings({ here }: { here: HomeBoxHere }) {
 
 /**
  * The owner's switch for the Home box's own Link: on, the Home box connects to Whombat's relay itself and gets its own
- * address, where the person's apps and their Whombats elsewhere reach it. This browser keeps what the Home box says of
- * it, so it opens the next session straight there when no Whombat carries one.
+ * address, where the person's apps and their Whombats elsewhere reach it. While the Link waits to be added to the
+ * owner's Whombat account, its code shows under it with a way to the account's Link page, which adds it there; a Home
+ * box no Whombat of theirs carries gets its updates only through its own Link, so the row says so while it's off.
  */
-function OwnLinkRow({ here }: { here: HomeBoxHere }) {
+function OwnLinkRows({ here }: { here: HomeBoxHere }) {
   const { tag } = useWebI18n();
   const words = useMemo(() => homeBoxAppWords(tag), [tag]);
   const toast = useToast();
   const labelId = useId();
-  const read = useHomeOwnLink(here.app);
-  const set = useHomeOwnLinkSet(here.app);
-  const view = homeOwnLinkView(read.data, tag);
   const { hub, box } = here;
-  useEffect(() => {
-    if (read.data) hub.heardOwnLink(box, read.data);
-  }, [hub, box, read.data]);
-  // While the change goes, the switch stands where it was put.
-  const on = set.isPending && set.variables ? set.variables.on : view.on;
+  const { read, set, view, lines, on } = useOwnLinkSwitch({
+    app: here.app,
+    hub,
+    box,
+    carried: here.entry.via.length > 0,
+  });
+  return (
+    <>
+      <OwnLinkSwitch
+        labelId={labelId}
+        view={view}
+        on={on}
+        getUpdates={lines.getUpdates}
+        disabled={!read.data || set.isPending}
+        onChange={(next) =>
+          set.mutate({ on: next }, { onError: () => toast.show(words.settings.ownLinkFailed) })
+        }
+      />
+      {lines.pending ? <PendingCode box={box} pending={lines.pending} words={words} /> : null}
+    </>
+  );
+}
+
+function OwnLinkSwitch({
+  labelId,
+  view,
+  on,
+  getUpdates,
+  disabled,
+  onChange,
+}: {
+  labelId: string;
+  view: OwnLinkView;
+  on: boolean;
+  getUpdates: string | null;
+  disabled: boolean;
+  onChange: (next: boolean) => void;
+}) {
   return (
     <div className={cx(hb.row, hb.switchRow)} data-home-box-row="own-link">
       <dt id={labelId} className={hb.rowLabel}>
@@ -165,14 +194,17 @@ function OwnLinkRow({ here }: { here: HomeBoxHere }) {
           </small>
         ) : null}
         {view.finish ? <small className={hb.rowSmall}>{view.finish}</small> : null}
+        {getUpdates ? (
+          <small className={cx(hb.rowSmall, s.getUpdates)} data-home-own-link-updates="">
+            {getUpdates}
+          </small>
+        ) : null}
       </dd>
       <Toggle
         checked={on}
-        disabled={!read.data || set.isPending}
+        disabled={disabled}
         aria-labelledby={labelId}
-        onCheckedChange={(next) =>
-          set.mutate({ on: next }, { onError: () => toast.show(words.settings.ownLinkFailed) })
-        }
+        onCheckedChange={onChange}
         data-home-own-link=""
       />
     </div>

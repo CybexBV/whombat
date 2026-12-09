@@ -10,6 +10,7 @@
  * an app), so a link reaches the app by scanning its QR code or pasting it (AP-5471).
  */
 
+import { homeBoxAppWords } from '@whombat/client/home-box-app';
 import {
   type ApplianceRegistry,
   type ControlApi,
@@ -31,6 +32,8 @@ import { WhombatLive } from '../../modules/whombat-live';
 import { AllWhombatsHost } from '../all/host';
 import { DustyMoment } from '../avatars/DustyMoment';
 import { isInviteLink } from '../data/invite';
+import type { HomeOnlyStart } from '../homeBoxApp/homeOnly';
+import { nativeHomeDevice } from '../homeBoxApp/native';
 import { useI18n } from '../i18n';
 import { clearDepartingStatusWidget, switchActiveAppliance } from '../live/statusWidget';
 import { UpdateRow } from '../settings/UpdateCard';
@@ -54,6 +57,7 @@ import type { createLinkBus, createPushTaps } from './context';
 import { type EndpointKey, type ManagedEnvironment, PHONE_PLATFORM, phoneClient, phoneLabel } from './env';
 import { InviteJoinScreen } from './InviteJoin';
 import { LocalClaim } from './LocalClaim';
+import { OwnHomes } from './ManageWhombatsScreen';
 import { PASSKEYS, PERSONAL_LIST } from './passkeyEnv';
 import { QrScanner } from './QrScanner';
 import { ScreenSignInSteps } from './ScreenSignInScreens';
@@ -606,6 +610,7 @@ export function JoinStartScreen({
   onSignIn,
   onLookAround,
   onYourPasskey,
+  onHomes,
 }: {
   /** Above everything else: a newer build of this app is out (`FirstScreenUpdate`). */
   notice?: ReactNode;
@@ -620,6 +625,8 @@ export function JoinStartScreen({
    * phone has no passkeys. Rejects with the failure.
    */
   onYourPasskey?: () => Promise<void>;
+  /** The Home-only pages: adding a Whombat Home, or one this phone joined (listed under YOUR HOMES). */
+  onHomes?: (start: HomeOnlyStart) => void;
 }) {
   const { rawLocale } = useI18n();
   const P = phoneCommunityText(rawLocale);
@@ -659,6 +666,10 @@ export function JoinStartScreen({
           ))}
         </Card>
       ) : null}
+      {/* The Whombat Home boxes this phone joined itself, each opening in the Home-only pages. */}
+      {onHomes ? (
+        <OwnHomes store={nativeHomeDevice().own} onOpen={(box) => onHomes({ screen: 'box', box })} />
+      ) : null}
       {/* Someone with their passkey is in with one touch; scanning stays right under it for everyone else. */}
       {onYourPasskey ? (
         <>
@@ -694,6 +705,14 @@ export function JoinStartScreen({
       {/* Large text wraps the longer labels rather than cutting them: this is the first screen everyone sees. */}
       <Button label={t.go} variant="secondary" size="lg" disabled={!text.trim()} onPress={go} wrap />
       <Button label={t.signIn} variant="quiet" onPress={onSignIn} wrap />
+      {onHomes ? (
+        <Button
+          label={homeBoxAppWords(rawLocale).standalone.phone.addHome}
+          variant="quiet"
+          onPress={() => onHomes({ screen: 'add' })}
+          wrap
+        />
+      ) : null}
       {onLookAround ? <Button label={t.lookAround} variant="quiet" onPress={onLookAround} wrap /> : null}
       <QrScanner
         visible={scanning}

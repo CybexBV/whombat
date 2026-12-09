@@ -1,10 +1,13 @@
 /**
  * Manage your Whombats' own connections (docs/app/decisions/account-home.md): while the page is open it holds one
  * session to each Whombat this browser is let in to. That is how the page knows a Whombat is online (it only says so
- * when it does), whether the person owns it (renaming and its purpose are the owner's), and how it renames one: the box
- * owns its name and passes it on to its screen and its account. Every session closes when the page goes.
+ * when it does), whether the person owns it (renaming and its purpose are the owner's), how it renames one (the box
+ * owns its name and passes it on to its screen and its account), and which Whombat Home boxes it links for its owner,
+ * as the name menu lists them, unlinking one on Remove. Every session closes when the page goes.
  */
 import { ApiError, createClient, myRoleIn } from '@whombat/client';
+import { unlinkHomeBox, whombatHomeApi, whombatSpeaksHomeV2 } from '@whombat/client/home-box/v2';
+import type { LinkedBox } from '@whombat/client/home-box-app';
 import type { ApplianceRegistry, KnownAppliance } from '@whombat/client/managed';
 import { type ApplianceSession, createSecureSession } from '@whombat/client/session';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -19,6 +22,8 @@ export interface WhombatReach {
   owner: boolean | null;
   /** Its burrow (a box has one): where a new name goes. */
   burrow: string | null;
+  /** The Whombat Home boxes it links for its owner; null while not known (not its owner, or an older Whombat). */
+  homes: readonly LinkedBox[] | null;
 }
 
 /** Why a rename didn't happen: not reachable now, not the owner, or the box refused. */
@@ -28,6 +33,8 @@ export interface ManageReach {
   reach(device: string): WhombatReach | undefined;
   /** Renames it on the box; null once done. */
   rename(device: string, name: string): Promise<RenameRefusal | null>;
+  /** Asks it to stop carrying a Home box; true once it doesn't, false while it can't be reached. */
+  unlinkHome(device: string, box: string): Promise<boolean>;
 }
 
 const NONE: Readonly<Record<string, WhombatReach>> = {};
@@ -47,9 +54,15 @@ export function useManageReach(input: {
   const sessions = useRef(new Map<string, { session: ApplianceSession; stop: () => void }>());
   const set = useCallback((device: string, patch: Partial<WhombatReach>) => {
     setReach((all) => {
-      const was = all[device] ?? { open: false, owner: null, burrow: null };
+      const was = all[device] ?? { open: false, owner: null, burrow: null, homes: null };
       const next = { ...was, ...patch };
-      if (was.open === next.open && was.owner === next.owner && was.burrow === next.burrow) return all;
+      if (
+        was.open === next.open &&
+        was.owner === next.owner &&
+        was.burrow === next.burrow &&
+        was.homes === next.homes
+      )
+        return all;
       return { ...all, [device]: next };
     });
   }, []);
@@ -95,10 +108,17 @@ export function useManageReach(input: {
           .then(
             (me) => {
               const burrow = me.memberships[0]?.burrowSlug ?? null;
-              set(k.device, {
-                burrow,
-                owner: burrow ? myRoleIn(me, burrow).role === 'owner' : false,
-              });
+              const owner = burrow ? myRoleIn(me, burrow).role === 'owner' : false;
+              set(k.device, { burrow, owner });
+              // Its Home boxes, as the name menu asks: only its owner's, and only from a Whombat that speaks Home.
+              const now = session.state();
+              if (!owner || now.status !== 'open' || !whombatSpeaksHomeV2(now.info.protocol)) return;
+              whombatHomeApi(session)
+                .call('boxes', {})
+                .then(
+                  (out) => set(k.device, { homes: out.boxes }),
+                  () => {},
+                );
             },
             () => {
               asked = false;
@@ -146,5 +166,19 @@ export function useManageReach(input: {
     [reach],
   );
 
-  return { reach: (device) => reach[device], rename };
+  const unlinkHome = useCallback(
+    async (device: string, box: string): Promise<boolean> => {
+      const held = sessions.current.get(device);
+      if (held?.session.state().status !== 'open') return false;
+      const done = await unlinkHomeBox(whombatHomeApi(held.session), box);
+      if (done) {
+        const homes = reach[device]?.homes;
+        if (homes) set(device, { homes: homes.filter((b) => b.box !== box) });
+      }
+      return done;
+    },
+    [reach, set],
+  );
+
+  return { reach: (device) => reach[device], rename, unlinkHome };
 }

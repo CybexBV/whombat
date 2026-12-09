@@ -38,6 +38,9 @@ export function homeBoxStatus(
   } as BoxStatus;
 }
 
+/** Every state but a refused device: it belongs, only the way there is in question. */
+const BELONGS = { notYours: false, detail: null } as const;
+
 export interface HomeConnectionView {
   tone: 'ok' | 'wait' | 'warn' | 'bad';
   /** One line for the top of the Home box's pages. */
@@ -46,6 +49,13 @@ export interface HomeConnectionView {
   retry: boolean;
   /** The pages can show what they read (open, or dropped after it was open). */
   readable: boolean;
+  /**
+   * The Home box doesn't know this device: it isn't one of the person's ways in yet. Trying again can't change that,
+   * so the pages show one state saying why and what to do (`detail`) instead of their tabs.
+   */
+  notYours: boolean;
+  /** What to do about it, under the line; null when the line says enough. */
+  detail: string | null;
 }
 
 /**
@@ -60,6 +70,8 @@ export function homeConnectionView(
     hadOpen: boolean;
     /** How many ways the app has to try now: none means none of the person's Whombats reaches it. */
     ways: number;
+    /** The app it runs in, so it names the device: this phone, or this browser. */
+    app: 'phone' | 'web';
   },
   locale?: string | null,
 ): HomeConnectionView {
@@ -67,7 +79,13 @@ export function homeConnectionView(
   const home = input.home;
   switch (state.phase) {
     case 'connecting':
-      return { tone: 'wait', line: fillWords(w.connecting, { home }), retry: false, readable: input.hadOpen };
+      return {
+        tone: 'wait',
+        line: fillWords(w.connecting, { home }),
+        retry: false,
+        readable: input.hadOpen,
+        ...BELONGS,
+      };
     case 'open': {
       const reach = state.reach;
       const line =
@@ -78,34 +96,54 @@ export function homeConnectionView(
             : reach?.route === 'own_link'
               ? w.ownLink
               : '';
-      return { tone: 'ok', line, retry: false, readable: true };
+      return { tone: 'ok', line, retry: false, readable: true, ...BELONGS };
     }
     case 'refused': {
       const r = state.refusal;
+      if (r.reason === 'unknown_key')
+        return {
+          tone: 'bad',
+          line: fillWords(w.notYours[input.app], { home }),
+          retry: false,
+          readable: false,
+          notYours: true,
+          detail: fillWords(w.notYoursDo[input.app], { home }),
+        };
       const line =
-        r.reason === 'unknown_key'
-          ? fillWords(w.unknownKey, { home })
-          : r.reason === 'waiting_approval'
-            ? w.waitingApproval
-            : r.reason === 'removed'
-              ? fillWords(w.removed, { home })
-              : r.reason === 'passkey'
-                ? w.passkey
-                : r.reason === 'full'
-                  ? fillWords(w.full, { home })
-                  : r.whoMustUpdate === 'whombat'
-                    ? homeBoxAppWords(locale).errors.appUpdate
-                    : homeBoxAppWords(locale).errors.homeBoxUpdate;
-      return { tone: r.reason === 'waiting_approval' ? 'wait' : 'bad', line, retry: true, readable: false };
+        r.reason === 'waiting_approval'
+          ? w.waitingApproval
+          : r.reason === 'removed'
+            ? fillWords(w.removed, { home })
+            : r.reason === 'passkey'
+              ? w.passkey
+              : r.reason === 'full'
+                ? fillWords(w.full, { home })
+                : r.whoMustUpdate === 'whombat'
+                  ? homeBoxAppWords(locale).errors.appUpdate
+                  : homeBoxAppWords(locale).errors.homeBoxUpdate;
+      return {
+        tone: r.reason === 'waiting_approval' ? 'wait' : 'bad',
+        line,
+        retry: true,
+        readable: false,
+        ...BELONGS,
+      };
     }
     case 'closed':
       if (state.why === 'removed')
-        return { tone: 'bad', line: fillWords(w.removed, { home }), retry: false, readable: false };
+        return {
+          tone: 'bad',
+          line: fillWords(w.removed, { home }),
+          retry: false,
+          readable: false,
+          ...BELONGS,
+        };
       return {
         tone: 'warn',
         line: fillWords(input.ways > 0 ? w.unreachable : w.noRoute, { home }),
         retry: true,
         readable: input.hadOpen,
+        ...BELONGS,
       };
   }
 }
