@@ -41,9 +41,9 @@ const words = (o: HomeViewOptions) => homeMigrateWords(o.locale);
 const loc = (o: HomeViewOptions) => formatLocaleOf(o.locale);
 const tz = (o: HomeViewOptions) => (o.timeZone ? { timeZone: o.timeZone } : {});
 
-/** `99.4 %`: a score with one decimal and the space the design writes. */
+/** `99.4 %`: a score with one decimal and the space the design writes; a full score is `100 %`, which fits a day. */
 export function formatMigratePercent(value: number, locale?: string | null): string {
-  return `${formatHomeNumber(value, 1, locale)} %`;
+  return `${formatHomeNumber(value, value >= 100 ? 0 : 1, locale)} %`;
 }
 
 /** `Saturday 5 December`. */
@@ -822,7 +822,9 @@ export function homeMigrateShadowView(
   const to = end ? dayMonth(end.toISOString(), o) : null;
   const range = from && to ? fill(w.range, { from, to }) : null;
   const matchedSub = [
-    today?.readings !== undefined ? w.matchedSub(today.readings) : null,
+    today?.readings !== undefined
+      ? w.matchedSub(today.readings, { count: formatHomeCount(today.readings, o.locale) })
+      : null,
     s.today ? null : w.noReading,
   ].filter((x): x is string => x !== null);
   const conn = ha?.connection ?? null;
@@ -1115,7 +1117,13 @@ export function homeMigrateTakeOverView(
         : e.state === 'waiting'
           ? w.energy.text
           : w.energy.open,
-    action: energyDone || e.state === 'needs_look' ? 'hand_back' : e.state === 'ready' ? 'take' : null,
+    // While rooms are still Home Assistant's, Take over shows greyed beside Waiting, as the reference draws it.
+    action:
+      energyDone || e.state === 'needs_look'
+        ? 'hand_back'
+        : e.state === 'ready' || e.state === 'waiting'
+          ? 'take'
+          : null,
     ownerOnly: false,
     busy: e.state === 'switching' || e.state === 'handing_back',
   };
