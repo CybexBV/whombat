@@ -33,6 +33,7 @@ export const VIEW_KINDS = [
   'board',
   'weather',
   'flows',
+  'homebox',
 ] as const;
 export type ViewKind = (typeof VIEW_KINDS)[number];
 
@@ -85,6 +86,9 @@ export const VIEW_SIZES: Readonly<Record<ViewKind, WidgetSize>> = {
   board: size([2, 1], [8, 4], [4, 2]),
   weather: size([1, 1], [8, 4], [2, 2]),
   flows: size([6, 4], [16, 9], [8, 5]),
+  // A Home box's widget (Whombat home.md HOM-17): Small 2 × 1 is its big value, Normal 3 × 2 its rows too, Tall 3 × 4
+  // all of a room's lights.
+  homebox: size([2, 1], [6, 4], [3, 2]),
 };
 
 /**

@@ -1,0 +1,533 @@
+/*
+ * A Home box's widgets (Whombat home.md HOM-17), after the design's kitchen wall screen: figures in mono with their
+ * unit, a light that is on lit in the chart's orange (`--chart2`), never a status colour.
+ */
+
+.bigRow {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 10px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.big {
+  overflow: hidden;
+  font-size: 34px;
+  font-weight: 650;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rest {
+  flex: none;
+  color: var(--mut);
+  font-size: 18px;
+  font-weight: 500;
+}
+
+.line {
+  white-space: nowrap;
+}
+
+/* With a big value over them, the rows sit at the bottom of the card, as the wall screen draws a room. */
+.rowsLow {
+  margin-top: auto;
+}
+
+.rowTitle {
+  font-size: 15px;
+}
+
+.light {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid color-mix(in srgb, var(--ink) 35%, transparent);
+  border-radius: 50%;
+}
+
+.light[data-on] {
+  border-color: var(--chart2);
+  background: var(--chart2);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--chart2) 22%, transparent);
+}
+
+.value {
+  flex: none;
+  color: var(--mut);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.value[data-on] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* Energy now: its figures two by two, the sign and the words over the value. */
+
+.figures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 16px;
+  margin-top: 12px;
+}
+
+.figuresInline {
+  display: flex;
+  gap: 22px;
+  margin-top: 8px;
+}
+
+.figure {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.figureLabel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--mut);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.sign {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.figureValue {
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.figuresInline .figureValue {
+  font-size: 20px;
+}
+
+/* Where the power comes from: one bar in parts. */
+
+.share {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 12px;
+}
+
+.shareLabel,
+.legend {
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.bar {
+  display: flex;
+  gap: 3px;
+  height: 9px;
+}
+
+.part {
+  flex: 1 1 0;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--ink) 55%, var(--sf));
+}
+
+.part[data-sign="sun"] {
+  background: var(--chart2);
+}
+
+.part[data-sign="battery"] {
+  background: var(--chart3);
+}
+
+.legend {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  white-space: nowrap;
+}
+
+/*
+ * The controls (docs/decisions/home.md), after the Home section's (docs/design-handoff/home-controls/): each is a target
+ * of its own over the widget's “open it big”, at least 44 px for a finger on a wall.
+ */
+
+.press {
+  position: relative;
+  z-index: 2;
+}
+
+.press:focus-visible,
+.stepper button:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.press[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* A row with a control: the name, its value with the word under it, a slider where there's room, the switch. */
+.ctlRow {
+  min-height: 48px;
+}
+
+.valueCol {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+}
+
+.ctlLine {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  color: var(--mut);
+  font: 400 12.5px var(--font-sans);
+  white-space: nowrap;
+}
+
+.ctlWarn {
+  color: var(--warn-text);
+  font-weight: 500;
+}
+
+.pausedTag {
+  color: var(--warn-text);
+}
+
+/* The waiting mark. */
+.spin {
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  border: 1.75px solid var(--line2);
+  border-top-color: var(--ink2);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation-duration: 3s;
+  }
+}
+
+/* The switch: 48 × 30 drawn in a 56 × 44 target; orange for a light, green for anything else. */
+.toggle {
+  flex: none;
+  width: 56px;
+  height: 44px;
+  margin-right: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  cursor: pointer;
+}
+
+.toggle::before {
+  content: "";
+  position: absolute;
+  top: 7px;
+  left: 4px;
+  width: 48px;
+  height: 30px;
+  border-radius: var(--radius-pill);
+  background: var(--line2);
+}
+
+.toggle::after {
+  content: "";
+  position: absolute;
+  top: 10px;
+  left: 7px;
+  width: 24px;
+  height: 24px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: var(--knob);
+  box-shadow: var(--shadow-segment-lift);
+  transition: transform var(--duration-toggle);
+}
+
+.toggle[aria-checked="true"]::before {
+  background: var(--ok);
+}
+
+.toggle.lit[aria-checked="true"]::before {
+  background: var(--chart2);
+}
+
+.toggle[aria-checked="true"]::after {
+  transform: translateX(18px);
+}
+
+/* Waiting for the device: the track only outlined, the knob hollow where it was asked to go. */
+.toggle.pend::before {
+  background: color-mix(in srgb, var(--ok) 13%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--ok);
+}
+
+.toggle.pend::after {
+  border: 2px solid var(--ok);
+  background: var(--sf);
+  box-shadow: none;
+}
+
+.toggle.lit.pend::before {
+  background: color-mix(in srgb, var(--chart2) 13%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--chart2);
+}
+
+.toggle.lit.pend::after {
+  border-color: var(--chart2);
+}
+
+/* The slider: the fill is what the device reports, the knob what was asked. */
+.slider {
+  display: flex;
+  flex: 1 1 120px;
+  align-items: center;
+  min-width: 110px;
+  max-width: 280px;
+  height: 44px;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.track {
+  position: relative;
+  width: 100%;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--line2);
+}
+
+.track i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: var(--radius-pill);
+  background: var(--ink2);
+}
+
+.lit .track i {
+  background: var(--chart2);
+}
+
+.knob {
+  position: absolute;
+  top: 50%;
+  width: 26px;
+  height: 26px;
+  box-sizing: border-box;
+  margin: -13px 0 0 -13px;
+  border: 2px solid var(--ink2);
+  border-radius: 50%;
+  background: var(--sf);
+  box-shadow: var(--shadow-segment-lift);
+  pointer-events: none;
+}
+
+.lit .knob {
+  border-color: var(--chart2);
+}
+
+.knobPend {
+  border-style: dashed;
+  background: var(--bg);
+  box-shadow: none;
+}
+
+.knobDrag {
+  width: 30px;
+  height: 30px;
+  margin: -15px 0 0 -15px;
+  box-shadow: 0 0 0 7px var(--sel);
+}
+
+/* Minus, the set point, plus. */
+.stepper {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+}
+
+.stepper button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: none;
+  color: var(--ink);
+  font: 400 22px var(--font-sans);
+  cursor: pointer;
+}
+
+.stepper button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.stepFigure {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 84px;
+  font: 500 16px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.stepFigurePend {
+  color: var(--mut);
+}
+
+/* The big value with a control beside it: the set point's stepper, a door's Open. */
+.bigCtl {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  margin-top: 8px;
+}
+
+.bigCtl > .bigRow {
+  min-width: 0;
+  margin-top: 0;
+}
+
+/* A door's or gate's Open; locked, it says to unlock first. */
+.door {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--sf2);
+  color: var(--ink);
+  font: 600 15px var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.doorLocked {
+  background: none;
+  color: var(--ink2);
+  font-weight: 500;
+}
+
+.doorPend {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--ink2);
+}
+
+.doorIcon {
+  width: 16px;
+  height: 16px;
+}
+
+/*
+ * A room's scenes as buttons (docs/design-handoff/home-automations/ decision 16): they fill the card under its header,
+ * a row per cell high; a pressed one shows a tick in the success colour for a few seconds.
+ */
+.scenes {
+  display: grid;
+  flex: 1 1 0;
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 10px;
+  min-height: 0;
+  margin-top: 14px;
+}
+
+.scene {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button-large);
+  background: none;
+  color: var(--ink);
+  font: 600 17px var(--font-sans);
+  text-align: center;
+  cursor: pointer;
+}
+
+.scene[data-phase="sent"] {
+  border-color: var(--ink2);
+}
+
+.scene[data-phase="done"] {
+  border-color: var(--ok);
+}
+
+.scene[data-phase="done"] svg {
+  color: var(--ok);
+}
+
+.scene[data-phase="partly"] {
+  border-color: var(--warn);
+}
+
+.scene[data-phase="partly"] svg {
+  color: var(--warn-text);
+}
+
+.sceneName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* How a press went, for a screen reader: the tick says it to the eye. */
+.said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

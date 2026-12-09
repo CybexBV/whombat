@@ -7,10 +7,17 @@ import {
   FIXTURE_SOFTWARE_GRID,
 } from '@whombat/screen/fixtures';
 import { describe, expect, it } from 'vitest';
-import { constList, deskScreensSource, deskSocketSource, weatherSource } from './contractsSource';
+import {
+  constList,
+  deskFlowDoingSource,
+  deskScreensSource,
+  deskSocketSource,
+  weatherSource,
+} from './contractsSource';
 import {
   DESK_ATTENTION_MAX,
   DESK_FLOW_CHANGE_STATES,
+  DESK_FLOW_DOINGS,
   DESK_FLOW_ELDERS,
   DESK_FLOW_MACHINE_POINTS,
   DESK_FLOW_MACHINES_MAX,
@@ -25,6 +32,8 @@ import {
   DESK_FLOW_THREAD_ID_RE,
   DESK_FLOW_THREADS_MAX,
   DESK_FLOW_TO,
+  DESK_FLOW_TRAIL_MAX,
+  DESK_FLOW_TRAIL_S,
   DESK_GRID_MAX,
   DESK_OUTPUT_KEY_RE,
   DESK_OUTPUTS_MAX,
@@ -655,6 +664,15 @@ describe('the screen of widgets as the page reads it', () => {
             { from: 'mistral', rate: 4 },
             { from: 'openai', rate: -1 },
           ],
+          doing: 'juggling',
+          doingSince: 'a minute ago',
+          trail: [
+            { s: 1500 },
+            { doing: 'testing', s: 280, failed: true },
+            { doing: 'dreaming', s: 20 },
+            { s: 0 },
+            'x',
+          ],
         },
         { id: 'th_receipts', title: 'The same thread again', who: 'claude', state: 'working' },
         { id: 'th', title: 'An id too short', who: 'claude', state: 'working' },
@@ -782,6 +800,8 @@ describe('the screen of widgets as the page reads it', () => {
           helpers: 2,
           assistant: true,
           inflow: [{ from: 'claude', rate: 255 }, { from: 'gemini' }],
+          // A kind of work this page doesn't know keeps its time, so the trail still ends at now.
+          trail: [{ s: 1500 }, { doing: 'testing', s: 280, failed: true }, { s: 20 }],
         },
         { id: 'th_local', title: 'A local model', who: 'other', state: 'starting' },
       ],
@@ -1142,6 +1162,9 @@ describe('the copies of the contract', () => {
     expect([...DESK_FLOW_SOURCES]).toEqual(constList(deskScreensSource, 'DESK_FLOW_SOURCES'));
     expect([...DESK_FLOW_TO]).toEqual(constList(deskScreensSource, 'DESK_FLOW_TO'));
     expect(DESK_FLOW_THREADS_MAX).toBe(constant(deskScreensSource, 'DESK_FLOW_THREADS_MAX'));
+    expect([...DESK_FLOW_DOINGS]).toEqual(constList(deskFlowDoingSource, 'DESK_FLOW_DOINGS'));
+    expect(DESK_FLOW_TRAIL_S).toBe(constant(deskFlowDoingSource, 'DESK_FLOW_TRAIL_S'));
+    expect(DESK_FLOW_TRAIL_MAX).toBe(constant(deskFlowDoingSource, 'DESK_FLOW_TRAIL_MAX'));
     expect(DESK_FLOW_MINUTES).toBe(constant(deskScreensSource, 'DESK_FLOW_MINUTES'));
     expect(DESK_FLOW_MACHINES_MAX).toBe(constant(deskScreensSource, 'DESK_FLOW_MACHINES_MAX'));
     expect(DESK_FLOW_MACHINE_POINTS).toBe(constant(deskScreensSource, 'DESK_FLOW_MACHINE_POINTS'));
