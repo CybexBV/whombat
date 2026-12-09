@@ -27,7 +27,19 @@ import {
 } from '@whombat/client/react';
 import { type Channel, type ChannelPerson, type ChatThread, shortNameOf } from '@whombat/core';
 import { Check, ChevronRight, Hash, Lock, Plus, Settings, SquarePen, Users } from 'lucide-react';
-import { type MouseEvent, type ReactNode, type UIEvent, useCallback, useMemo, useState } from 'react';
+import {
+  type MouseEvent,
+  type MutableRefObject,
+  memo,
+  type ReactNode,
+  type UIEvent,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useNavigateHref, useSearchUpdate } from '../../app/routing/navigation';
 import type { RoomSearch } from '../../app/routing/search';
 import { Button } from '../../components/Button';
@@ -183,6 +195,51 @@ export function ChannelRoomScreen({ burrow, channelId }: { burrow: string; chann
   );
 }
 
+/** Isolated channel new-thread composer so typing never re-renders the channel's thread list. */
+const ChannelAskComposer = memo(function ChannelAskComposer({
+  burrow,
+  conversationId,
+  placeholder,
+  hint,
+  onStarted,
+  pickFilesRef,
+  pendingDropRef,
+}: {
+  burrow: string;
+  conversationId: string;
+  placeholder: string;
+  hint: string;
+  onStarted: (rootId: string) => void;
+  pickFilesRef: MutableRefObject<((files: File[]) => void) | null>;
+  pendingDropRef: MutableRefObject<File[]>;
+}) {
+  const composer = useChannelComposer({
+    burrow,
+    conversationId,
+    placeholder,
+    onStarted,
+  });
+  useLayoutEffect(() => {
+    pickFilesRef.current = composer.pickFiles;
+    return () => {
+      pickFilesRef.current = null;
+    };
+  }, [pickFilesRef, composer.pickFiles]);
+  useEffect(() => {
+    if (!composer.pickFiles || pendingDropRef.current.length === 0) return;
+    const queued = pendingDropRef.current.splice(0);
+    composer.pickFiles(queued);
+  }, [pendingDropRef, composer.pickFiles]);
+  return (
+    <>
+      {composer.element}
+      <p className={styles.hint} data-channel-hint="">
+        {hint}
+      </p>
+    </>
+  );
+});
+
 function ChannelRoom({
   burrow,
   channel,
@@ -308,25 +365,37 @@ function ChannelRoom({
       threads.loadMore();
   };
 
-  const composer = useChannelComposer({
-    burrow,
-    conversationId,
-    placeholder: t('mc.channels.message', { name: channel.name }),
-    onStarted: (rootId) => openThread(rootId),
-  });
-  const drop = useFileDrop(composer.pickFiles);
+  const pickFilesRef = useRef<((files: File[]) => void) | null>(null);
+  const pendingDropRef = useRef<File[]>([]);
+  const onDropFiles = useCallback(
+    (files: File[]) => {
+      if (pickFilesRef.current) {
+        pickFilesRef.current(files);
+        return;
+      }
+      pendingDropRef.current.push(...files);
+      openThread(null);
+    },
+    [openThread],
+  );
+  const drop = useFileDrop(onDropFiles);
+  const onStarted = useCallback((rootId: string) => openThread(rootId), [openThread]);
   const hint = channelHint(t, assistant, channel.assistantListens, access);
+  const placeholder = t('mc.channels.message', { name: channel.name });
   const faces = present.slice(0, FACES);
   // The new thread shows beside the list while no thread is open, as Chat's new chat does.
   const freshShown = split && !openId;
   const newTitle = chatWords(locale).newThread;
   const ask = (
-    <>
-      {composer.element}
-      <p className={styles.hint} data-channel-hint="">
-        {hint}
-      </p>
-    </>
+    <ChannelAskComposer
+      burrow={burrow}
+      conversationId={conversationId}
+      placeholder={placeholder}
+      hint={hint}
+      onStarted={onStarted}
+      pickFilesRef={pickFilesRef}
+      pendingDropRef={pendingDropRef}
+    />
   );
   const filters: { key: InboxFilter; label: string; n: number; tone?: 'new' }[] = [
     { key: 'all', label: INBOX_WORDS.all, n: 0 },

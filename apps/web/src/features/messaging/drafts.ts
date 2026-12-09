@@ -1,16 +1,26 @@
 /**
- * Unsent drafts (docs/decisions/web-messages.md WX-05): one per burrow, conversation and thread, kept in
- * `localStorage` so a reload, a crash or a closed tab doesn't lose them. Written on every change, removed on send and
- * when emptied; `clearDrafts` forgets them all (sign-out, an account or appliance switch, revocation: AP-17). A draft
- * left alone for 30 days is dropped. Where storage refuses (private mode, a sandboxed frame), drafts live for the tab.
+ * Unsent drafts: one per burrow, conversation and thread, kept in `localStorage` so a reload, a crash or a closed tab
+ * doesn't lose them. Typing updates an in-memory map synchronously and debounces `localStorage` writes (flushing when
+ * the tab hides or unloads), while emptying or `clearDrafts` removes from storage immediately. A draft left alone for
+ * 30 days is dropped. Where storage refuses (private mode, a sandboxed frame), drafts live for the tab.
  */
 import { useCallback, useState } from 'react';
 
 const PREFIX = 'whombat:draft:';
 /** A draft nobody came back to in this long is gone. */
 export const DRAFT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+/** Debounce window for persistence writes during active typing. */
+const PERSIST_DEBOUNCE_MS = 300;
 
-const memory = new Map<string, string>();
+interface DraftEntry {
+  text: string;
+  at: number;
+}
+
+const memory = new Map<string, DraftEntry>();
+const pendingWrites = new Map<string, DraftEntry>();
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
+let flushListenersBound = false;
 
 function storage(): Storage | null {
   try {
@@ -20,6 +30,47 @@ function storage(): Storage | null {
   }
 }
 
+function writeStorage(key: string, entry: DraftEntry | null): void {
+  const store = storage();
+  if (!store) return;
+  try {
+    if (entry?.text) store.setItem(PREFIX + key, JSON.stringify(entry));
+    else store.removeItem(PREFIX + key);
+  } catch {
+    // Full or refused: the tab's in-memory copy still holds it.
+  }
+}
+
+/** Persist any debounced drafts to `localStorage` right away. */
+export function flushDrafts(): void {
+  if (persistTimer !== null) {
+    clearTimeout(persistTimer);
+    persistTimer = null;
+  }
+  if (pendingWrites.size === 0) return;
+  const entries = [...pendingWrites.entries()];
+  pendingWrites.clear();
+  for (const [key, entry] of entries) writeStorage(key, entry);
+}
+
+function bindFlushListeners(): void {
+  if (flushListenersBound || typeof window === 'undefined') return;
+  flushListenersBound = true;
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flushDrafts();
+    });
+  }
+  window.addEventListener('pagehide', flushDrafts);
+}
+
+function schedulePersist(key: string, entry: DraftEntry): void {
+  pendingWrites.set(key, entry);
+  bindFlushListeners();
+  if (persistTimer !== null) clearTimeout(persistTimer);
+  persistTimer = setTimeout(flushDrafts, PERSIST_DEBOUNCE_MS);
+}
+
 /** Where a draft is kept: `<burrow>:<conversation>`, and `:<thread root>` for a thread's reply box. */
 export function draftKey(burrow: string, conversationId: string, threadRootId?: string | null): string {
   return `${burrow}:${conversationId}${threadRootId ? `:${threadRootId}` : ''}`;
@@ -27,11 +78,19 @@ export function draftKey(burrow: string, conversationId: string, threadRootId?: 
 
 /** The draft kept for `key`, or `''`. */
 export function readDraft(key: string, now = Date.now()): string {
+  const cached = memory.get(key);
+  if (cached) {
+    if (now - cached.at <= DRAFT_MAX_AGE_MS) return cached.text;
+    memory.delete(key);
+    pendingWrites.delete(key);
+    writeStorage(key, null);
+    return '';
+  }
   const store = storage();
   if (store) {
     try {
       const raw = store.getItem(PREFIX + key);
-      if (raw === null) return memory.get(key) ?? '';
+      if (raw === null) return '';
       const parsed = JSON.parse(raw) as unknown;
       if (
         parsed &&
@@ -39,33 +98,63 @@ export function readDraft(key: string, now = Date.now()): string {
         typeof (parsed as { text?: unknown }).text === 'string' &&
         typeof (parsed as { at?: unknown }).at === 'number' &&
         now - (parsed as { at: number }).at <= DRAFT_MAX_AGE_MS
-      )
-        return (parsed as { text: string }).text;
+      ) {
+        const entry: DraftEntry = {
+          text: (parsed as { text: string }).text,
+          at: (parsed as { at: number }).at,
+        };
+        if (entry.text) memory.set(key, entry);
+        return entry.text;
+      }
       store.removeItem(PREFIX + key);
       return '';
     } catch {
-      return memory.get(key) ?? '';
+      return '';
     }
   }
-  return memory.get(key) ?? '';
+  return '';
 }
 
-/** Keeps `text` as the draft for `key`; an empty one is removed. */
+/** Keeps `text` as the draft for `key` immediately in memory and `localStorage`; an empty one is removed. */
 export function writeDraft(key: string, text: string, now = Date.now()): void {
-  if (text) memory.set(key, text);
-  else memory.delete(key);
-  const store = storage();
-  if (!store) return;
-  try {
-    if (text) store.setItem(PREFIX + key, JSON.stringify({ text, at: now }));
-    else store.removeItem(PREFIX + key);
-  } catch {
-    // Full or refused: the tab's copy above still holds it.
+  pendingWrites.delete(key);
+  if (text) {
+    const entry: DraftEntry = { text, at: now };
+    memory.set(key, entry);
+    writeStorage(key, entry);
+  } else {
+    memory.delete(key);
+    writeStorage(key, null);
   }
 }
 
-/** Forget every draft (sign-out, account or appliance switch, revocation: AP-17). */
+/**
+ * Updates `key` synchronously in memory (so `readDraft` never sees stale text) and debounces the `localStorage` write
+ * so typing never pays synchronous storage serialization on every keystroke. Clearing (`''`) removes immediately.
+ */
+function writeDraftDebounced(key: string, text: string, now = Date.now()): void {
+  if (text) {
+    const entry: DraftEntry = { text, at: now };
+    memory.set(key, entry);
+    schedulePersist(key, entry);
+  } else {
+    const hadPending = pendingWrites.delete(key);
+    const hadMemory = memory.delete(key);
+    if (pendingWrites.size === 0 && persistTimer !== null) {
+      clearTimeout(persistTimer);
+      persistTimer = null;
+    }
+    if (hadPending || hadMemory) writeStorage(key, null);
+  }
+}
+
+/** Forget every draft (sign-out, account or appliance switch, revocation). */
 export function clearDrafts(): void {
+  if (persistTimer !== null) {
+    clearTimeout(persistTimer);
+    persistTimer = null;
+  }
+  pendingWrites.clear();
   memory.clear();
   const store = storage();
   if (!store) return;
@@ -81,7 +170,7 @@ export function clearDrafts(): void {
   }
 }
 
-/** A draft as state: read once for `key`, written through on every change. */
+/** A draft as state: read once for `key`, written to memory immediately and persisted on a debounce. */
 export function useDraft(key: string): [string, (value: string) => void] {
   const [state, setState] = useState(() => ({ key, text: readDraft(key) }));
   // Another place in the same component (keyed components make this rare): read its draft.
@@ -89,8 +178,8 @@ export function useDraft(key: string): [string, (value: string) => void] {
   if (current !== state) setState(current);
   const set = useCallback(
     (value: string) => {
-      writeDraft(key, value);
-      setState({ key, text: value });
+      writeDraftDebounced(key, value);
+      setState((prev) => (prev.key === key && prev.text === value ? prev : { key, text: value }));
     },
     [key],
   );

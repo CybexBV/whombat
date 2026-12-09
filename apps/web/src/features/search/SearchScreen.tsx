@@ -161,12 +161,22 @@ export function SearchScreen({ burrow, q, type, filters: asked = {}, onChange }:
   // Filters only on a Whombat that has them (`search.filters`); an older one gets the plain query (AP-448).
   const filters: SearchFilterValues = asked;
   const query = { q, type, ...definedOnly(filters) };
-  const searchable = q.trim().length > 0 || hasSearchFilters(filters);
+  const liveTyped = text.trim();
+  const debouncedTyped = q.trim();
+  const searchable = debouncedTyped.length > 0 || hasSearchFilters(filters);
+  const hasQuery = liveTyped.length > 0 || hasSearchFilters(filters);
+  const queryPending = liveTyped !== debouncedTyped;
   // “Load more”: each further page is its own cached query (so realtime edits reach it too), by the `next` cursors; a
-  // short or empty page with a `next` loads on by itself while nothing shows yet (search-pagination.md).
-  const pages = useSearchPages(bootstrap && searchable ? { params: { burrow }, query } : null);
-  const { data, error: searchError, refetch: refetchSearch } = pages.first;
+  // short or empty page with a `next` loads on by itself while nothing shows yet. Keep previous remote results visible
+  // across active query/filter changes so refining a search doesn't flash skeletons.
+  const pages = useSearchPages(bootstrap && searchable ? { params: { burrow }, query } : null, {
+    placeholderData: searchable
+      ? (prev, prevQuery) => (prevQuery?.queryKey[2] === 'waiting' ? undefined : prev)
+      : undefined,
+  });
+  const { data, error: searchError, refetch: refetchSearch, isPlaceholderData } = pages.first;
   const { results, hasMore, loadingMore, moreFailed, searching } = pages;
+  const settledData = !isPlaceholderData && !queryPending ? data : undefined;
   const askMutation = useApiMutation(api.search.ask);
 
   // Who answers: the agent (Whombat one-agent.md OA-07; app one-agent.md AP-4925).
@@ -196,7 +206,9 @@ export function SearchScreen({ burrow, q, type, filters: asked = {}, onChange }:
       }),
     [home?.things, words.name, managed, looksAhead, news, finance, software],
   );
-  const found = useMemo(() => matchCatalog(catalog, q), [catalog, q]);
+  // Match local catalog against live `text` so Things, Settings and Places appear on the first frame without waiting
+  // for the 250 ms remote URL debounce.
+  const found = useMemo(() => matchCatalog(catalog, text), [catalog, text]);
 
   useEffect(() => setText(q), [q]);
 
@@ -220,12 +232,14 @@ export function SearchScreen({ burrow, q, type, filters: asked = {}, onChange }:
     inputRef.current?.focus({ preventScroll: true });
   }, [ready, q]);
 
-  // Debounce URL updates so every keystroke doesn't push a fetch.
+  // Debounce URL updates so fast typing coalesces into one remote query without resetting on parent re-renders.
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
   useEffect(() => {
     if (text === q) return;
-    const timer = setTimeout(() => onChange({ q: text || undefined }), 250);
+    const timer = setTimeout(() => onChangeRef.current({ q: text || undefined }), 120);
     return () => clearTimeout(timer);
-  }, [text, q, onChange]);
+  }, [text, q]);
 
   const principalById = useMemo(() => {
     const map = new Map<string, Principal>();
@@ -240,7 +254,7 @@ export function SearchScreen({ burrow, q, type, filters: asked = {}, onChange }:
   const askFor = (raw: string) => {
     const trimmed = raw.trim();
     if (!bootstrap || !trimmed || asking || askedFor.current === trimmed) return;
-    if (trimmed === q.trim() && data?.answer && data.answer.status !== 'none') return;
+    if (trimmed === q.trim() && settledData?.answer && settledData.answer.status !== 'none') return;
     askedFor.current = trimmed;
     const forQuery = { q: trimmed, type, ...definedOnly(filters) };
     ask(
@@ -288,9 +302,9 @@ export function SearchScreen({ burrow, q, type, filters: asked = {}, onChange }:
       : null;
 
   const answer =
-    data?.answer && data.answer.status !== 'none'
-      ? data.answer
-      : askedAnswer?.q === q.trim() && askedAnswer.answer.status !== 'none'
+    settledData?.answer && settledData.answer.status !== 'none'
+      ? settledData.answer
+      : askedAnswer?.q === liveTyped && askedAnswer.answer.status !== 'none'
         ? askedAnswer.answer
         : pendingAnswer;
   const answerAgent = answer ? (principalById.get(answer.agentId) ?? researcher) : researcher;
@@ -319,19 +333,20 @@ export function SearchScreen({ burrow, q, type, filters: asked = {}, onChange }:
     inputRef.current?.focus();
   };
 
-  const typed = q.trim();
   const refined = hasSearchFilters(filters) || type !== 'all';
-  const chatsLoading = searchable && (!data || searching) && !searchError;
-  const chatsFailed = searchable && !!searchError && !data;
-  const chatCount = data && !searching ? results.length : 0;
+  const chatsFailed = searchable && !queryPending && !!searchError && !settledData;
+  const chatsLoading = hasQuery && !chatsFailed && (queryPending || !settledData || searching);
+  const chatsKeepingPrev = chatsLoading && results.length > 0;
+  const chatCount = settledData && !searching ? results.length : 0;
   const total = found.length + chatCount;
   // “No results” only when nothing else can come: no next page, no answer, no filter to change.
-  const nothing = !!typed && !chatsLoading && !chatsFailed && total === 0 && !hasMore && !answer && !refined;
+  const nothing =
+    !!liveTyped && !chatsLoading && !chatsFailed && total === 0 && !hasMore && !answer && !refined;
   // One state for the whole page while nothing is known yet (the first answer, or a failed one); else the groups, the
   // chats searching again in their own group.
-  const state: 'empty' | 'loading' | 'failed' | 'none' | 'results' = !searchable
+  const state: 'empty' | 'loading' | 'failed' | 'none' | 'results' = !hasQuery
     ? 'empty'
-    : found.length === 0 && !data && !searchError
+    : found.length === 0 && !settledData && !chatsKeepingPrev && !chatsFailed
       ? 'loading'
       : found.length === 0 && chatsFailed
         ? 'failed'
@@ -351,7 +366,7 @@ export function SearchScreen({ burrow, q, type, filters: asked = {}, onChange }:
               ? SEARCH_WORDS.searching
               : '';
   const byGroup = (group: CatalogGroup) => found.filter((e) => e.group === group);
-  const showChats = searchable && (chatsLoading || chatsFailed || results.length > 0 || hasMore || refined);
+  const showChats = hasQuery && (chatsLoading || chatsFailed || results.length > 0 || hasMore || refined);
 
   return (
     <div ref={scrollRef} className={styles.scroll} data-screen="search">
@@ -441,7 +456,7 @@ export function SearchScreen({ burrow, q, type, filters: asked = {}, onChange }:
               data-state="loading"
             >
               <h2 id={`${ids}-state`} className={styles.stateTitle}>
-                {SEARCH_WORDS.loadingTitle(typed)}
+                {SEARCH_WORDS.loadingTitle(liveTyped)}
               </h2>
               <div className={styles.skeleton} aria-hidden="true" />
               <div className={cx(styles.skeleton, styles.skeletonShort)} aria-hidden="true" />
@@ -465,7 +480,7 @@ export function SearchScreen({ burrow, q, type, filters: asked = {}, onChange }:
             <section className={styles.state} aria-labelledby={`${ids}-state`}>
               <DustyMoment pose="searching" />
               <h2 id={`${ids}-state`} className={styles.stateTitle}>
-                {SEARCH_WORDS.noResultsTitle(typed)}
+                {SEARCH_WORDS.noResultsTitle(liveTyped)}
               </h2>
               <p className={styles.stateBody}>{SEARCH_WORDS.noResultsBody}</p>
               <Button
@@ -507,7 +522,7 @@ export function SearchScreen({ burrow, q, type, filters: asked = {}, onChange }:
                   />
                   {chatsFailed ? (
                     <ErrorNote message={SEARCH_WORDS.chatsFailed} onRetry={() => void refetchSearch()} />
-                  ) : chatsLoading ? (
+                  ) : chatsLoading && !chatsKeepingPrev ? (
                     <SkeletonRows count={3} lines={2} />
                   ) : results.length > 0 ? (
                     <div className={styles.list}>
@@ -521,8 +536,8 @@ export function SearchScreen({ burrow, q, type, filters: asked = {}, onChange }:
                         </div>
                       ))}
                     </div>
-                  ) : hasMore ? null : (
-                    <EmptyNote>{SEARCH_WORDS.noChats(typed)}</EmptyNote>
+                  ) : hasMore || chatsLoading ? null : (
+                    <EmptyNote>{SEARCH_WORDS.noChats(liveTyped)}</EmptyNote>
                   )}
                   {moreFailed && (
                     <ErrorNote message={liveT('searchScreen.moreFailed')} onRetry={pages.retryMore} />
@@ -565,7 +580,7 @@ export function SearchScreen({ burrow, q, type, filters: asked = {}, onChange }:
                   </section>
                 );
               })}
-              {!answer && researcher && data && !searching && typed && (
+              {!answer && researcher && settledData && !searching && liveTyped && (
                 <AskCard agentName={researcher.name} look={agentLookOf(researcher)} onAsk={() => askFor(q)} />
               )}
             </>

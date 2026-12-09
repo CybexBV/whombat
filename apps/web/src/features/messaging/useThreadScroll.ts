@@ -49,10 +49,13 @@ export function useThreadScroll(
     typing,
     target,
     newestMine = false,
+    contentRef,
   }: Omit<Seen, 'height'> & {
     target: string | null;
     /** The newest reply is the reader's own (they just sent it): the list goes to the end wherever they were. */
     newestMine?: boolean;
+    /** Single inner content wrapper inside `listRef`: observed directly instead of watching every message row. */
+    contentRef?: RefObject<HTMLDivElement | null>;
   },
 ) {
   // Whether the reader is at the end, so the list follows it. Only the reader's own scrolling changes it: rows settling
@@ -61,18 +64,36 @@ export function useThreadScroll(
   // Until when a scroll is the reader's (Infinity while they hold the scrollbar or a touch).
   const readerUntil = useRef(0);
   const seen = useRef<Seen>({ rootId: null, count: 0, newest: null, typing: 0, height: 0 });
+  // Prop-driven working count (handoffs + non-isolated typing) and isolated live typing count from the footer.
+  const baseTypingRef = useRef(typing);
+  baseTypingRef.current = typing;
+  const liveTypingRef = useRef(0);
   // Until when the list keeps a tall waiting card's top in place after opening (0: it doesn't).
   const pinnedUntil = useRef(0);
   const [away, setAway] = useState(false);
+  const awayRef = useRef(false);
   // A reply came in, or someone started work, below a reader further up: the pill shows until they are at the end again.
   const [newBelow, setNewBelow] = useState(false);
+  const newBelowRef = useRef(false);
 
-  const judge = useCallback(() => {
-    const el = listRef.current;
-    if (!el) return;
-    const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
-    setAway(gap > Math.max(AWAY_FROM_END, el.clientHeight / 2));
-  }, [listRef]);
+  const updateAway = useCallback((next: boolean) => {
+    if (next === awayRef.current) return;
+    awayRef.current = next;
+    setAway(next);
+  }, []);
+
+  const updateNewBelow = useCallback((next: boolean) => {
+    if (next === newBelowRef.current) return;
+    newBelowRef.current = next;
+    setNewBelow(next);
+  }, []);
+
+  const judgeFrom = useCallback(
+    (gap: number, clientHeight: number) => {
+      updateAway(gap > Math.max(AWAY_FROM_END, clientHeight / 2));
+    },
+    [updateAway],
+  );
 
   const toEnd = useCallback(() => {
     const el = listRef.current;
@@ -81,45 +102,49 @@ export function useThreadScroll(
     atEnd.current = true;
     pinnedUntil.current = 0;
     readerUntil.current = 0;
-    setAway(false);
-    setNewBelow(false);
-  }, [listRef]);
+    updateAway(false);
+    updateNewBelow(false);
+  }, [listRef, updateAway, updateNewBelow]);
 
   useLayoutEffect(() => {
     const el = listRef.current;
     const before = seen.current;
-    seen.current = { rootId, count, newest, typing, height: el?.scrollHeight ?? 0 };
+    const totalTyping = typing + liveTypingRef.current;
+    const initialHeight = el?.scrollHeight ?? 0;
+    seen.current = { rootId, count, newest, typing: totalTyping, height: initialHeight };
     if (!el || count === 0) return;
     const opened = before.count === 0 || before.rootId !== rootId;
-    if (opened) setNewBelow(false);
+    if (opened) updateNewBelow(false);
     if (opened && target) {
       const row = el.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(target)}"]`);
       if (row) {
         row.scrollIntoView?.({ block: 'center' });
         row.setAttribute('data-flash', '');
         window.setTimeout(() => row.removeAttribute('data-flash'), 1600);
-        atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END;
-        judge();
+        const clientHeight = el.clientHeight;
+        const gap = el.scrollHeight - el.scrollTop - clientHeight;
+        atEnd.current = gap < NEAR_END;
+        judgeFrom(gap, clientHeight);
         return;
       }
     }
     const grew = count > before.count;
     // A new reply at the end, and someone starting to work (a typing line, a hand-over).
     const arrived = grew && newest !== before.newest;
-    const working = typing > before.typing;
+    const working = totalTyping > before.typing;
     if (!opened && grew && newest === before.newest && before.height) {
-      // Earlier replies loaded above (WX-11): the reader stays where they were.
-      el.scrollTop += el.scrollHeight - before.height;
+      // Earlier replies loaded above: the reader stays where they were.
+      el.scrollTop += initialHeight - before.height;
     } else if (
       opened ||
       (arrived && newestMine) ||
       // Not under a reader's wheel or finger either, as the resize observer below.
       ((arrived || working) && atEnd.current && performance.now() >= readerUntil.current)
     ) {
-      el.scrollTop = el.scrollHeight;
+      el.scrollTop = initialHeight;
       atEnd.current = true;
       pinnedUntil.current = 0;
-      setNewBelow(false);
+      updateNewBelow(false);
       // A tall card at the end that waits for the person opens at its top: what it is before what to press.
       const top = opened ? waitingCardTop(el) : null;
       if (top !== null) {
@@ -130,14 +155,43 @@ export function useThreadScroll(
     } else if (arrived || working) {
       // The reader reads further up: a reply or a work line pulling them down lost their place. They stay; the pill says
       // there is more below.
-      setNewBelow(true);
+      updateNewBelow(true);
     }
-    seen.current.height = el.scrollHeight;
-    judge();
-  }, [listRef, judge, rootId, count, newest, typing, target, newestMine]);
+    const finalHeight = el.scrollHeight;
+    seen.current.height = finalHeight;
+    const clientHeight = el.clientHeight;
+    judgeFrom(finalHeight - el.scrollTop - clientHeight, clientHeight);
+  }, [listRef, judgeFrom, updateNewBelow, rootId, count, newest, typing, target, newestMine]);
 
-  // The rows and the list itself (the reply box grows) change size after they render: at the end, stay there. What the
-  // reader does to scroll marks the scrolls that follow as theirs.
+  /** Called by an isolated typing footer when its active line count changes, without re-rendering the thread list. */
+  const notifyTyping = useCallback(
+    (liveCount: number) => {
+      if (liveCount === liveTypingRef.current) return;
+      const prevTotal = seen.current.typing;
+      liveTypingRef.current = liveCount;
+      const nextTotal = baseTypingRef.current + liveCount;
+      seen.current.typing = nextTotal;
+      const el = listRef.current;
+      if (!el || seen.current.count === 0) return;
+      if (nextTotal > prevTotal) {
+        if (atEnd.current && performance.now() >= readerUntil.current) {
+          el.scrollTop = el.scrollHeight;
+          pinnedUntil.current = 0;
+          updateNewBelow(false);
+        } else {
+          updateNewBelow(true);
+        }
+      }
+      const sh = el.scrollHeight;
+      seen.current.height = sh;
+      const ch = el.clientHeight;
+      judgeFrom(sh - el.scrollTop - ch, ch);
+    },
+    [listRef, judgeFrom, updateNewBelow],
+  );
+
+  // The content wrapper and the list itself (the reply box grows) change size after they render: at the end, stay
+  // there. Observing only the list and its single inner wrapper avoids re-registering every message row on mutations.
   useLayoutEffect(() => {
     const el = listRef.current;
     if (!el) return;
@@ -160,29 +214,26 @@ export function useThreadScroll(
     window.addEventListener('pointercancel', release);
     window.addEventListener('touchend', release);
     let resize: ResizeObserver | null = null;
-    let rows: MutationObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
       const observer = new ResizeObserver(() => {
         // While the reader scrolls their scroll decides: a resize can come before the scroll event that caused it.
         const now = performance.now();
-        if (seen.current.count > 0 && atEnd.current && now >= readerUntil.current)
-          el.scrollTop = el.scrollHeight;
-        else if (now < pinnedUntil.current && now >= readerUntil.current) {
+        let sh = el.scrollHeight;
+        if (seen.current.count > 0 && atEnd.current && now >= readerUntil.current) {
+          el.scrollTop = sh;
+        } else if (now < pinnedUntil.current && now >= readerUntil.current) {
           const top = waitingCardTop(el);
           if (top !== null) el.scrollTop = top;
         }
         // Earlier replies loading keep the reader in place against the height the rows have now.
-        seen.current.height = el.scrollHeight;
-        judge();
+        sh = el.scrollHeight;
+        seen.current.height = sh;
+        const ch = el.clientHeight;
+        judgeFrom(sh - el.scrollTop - ch, ch);
       });
-      const watch = () => {
-        observer.disconnect();
-        observer.observe(el);
-        for (const child of el.children) observer.observe(child);
-      };
-      watch();
-      rows = new MutationObserver(watch);
-      rows.observe(el, { childList: true });
+      observer.observe(el);
+      const content = contentRef?.current ?? el.firstElementChild;
+      if (content) observer.observe(content);
       resize = observer;
     }
     return () => {
@@ -193,25 +244,27 @@ export function useThreadScroll(
       window.removeEventListener('pointerup', release);
       window.removeEventListener('pointercancel', release);
       window.removeEventListener('touchend', release);
-      rows?.disconnect();
       resize?.disconnect();
     };
-  }, [listRef, judge]);
+  }, [listRef, contentRef, judgeFrom]);
 
   const onScroll = useCallback(() => {
     const el = listRef.current;
     if (!el) return;
     const now = performance.now();
+    const sh = el.scrollHeight;
+    const ch = el.clientHeight;
+    const gap = sh - el.scrollTop - ch;
     if (now < readerUntil.current) {
       // The reader moves the list: a tall card's top is no longer kept in place.
       pinnedUntil.current = 0;
       // A flung or smooth scroll keeps going after its last wheel or touch.
       if (readerUntil.current !== Number.POSITIVE_INFINITY) readerUntil.current = now + READER_SCROLL_MS;
-      atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END;
-      if (atEnd.current) setNewBelow(false);
+      atEnd.current = gap < NEAR_END;
+      if (atEnd.current) updateNewBelow(false);
     }
-    judge();
-  }, [listRef, judge]);
+    judgeFrom(gap, ch);
+  }, [listRef, judgeFrom, updateNewBelow]);
 
   /** Scrolls to a reply of the thread and highlights it a moment, as a link to it does (a moved card's link). */
   const toMessage = useCallback(
@@ -230,5 +283,5 @@ export function useThreadScroll(
     [listRef],
   );
 
-  return { away: away || newBelow, onScroll, toEnd, toMessage };
+  return { away: away || newBelow, onScroll, toEnd, toMessage, notifyTyping };
 }

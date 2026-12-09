@@ -223,9 +223,15 @@ function ComposerView({
   const { t } = words;
   const ids = useId();
   const listId = `${ids}-list`;
-  // `@neo ` becomes `@Neo ` as it is typed (AP-607).
+  // `@neo ` becomes `@Neo ` as it is typed.
+  const hasMentionList = !!mentionList?.length;
   const targets = useMemo(() => composerMentionTargets(mentionables, viewerId), [mentionables, viewerId]);
-  const autocorrect = useMentionAutocorrect(inputRef, targets, onValueChange, setCaret);
+  const autocorrect = useMentionAutocorrect(
+    inputRef,
+    targets,
+    onValueChange,
+    hasMentionList ? setCaret : undefined,
+  );
   const hintId = `${ids}-hint`;
   const fileNoteId = `${ids}-file`;
 
@@ -277,6 +283,15 @@ function ComposerView({
   // buttons move under the text, and come back beside it when the box is empty again. Not before: a draft that
   // wrapped beside the buttons could fit on one line without them, and the buttons would jump back and forth.
   const [stacked, setStacked] = useState(false);
+  // Cache computed lineHeight per textarea variant so typing avoids getComputedStyle on every keystroke.
+  const lineHeightRef = useRef<{ one: boolean; value: number } | null>(null);
+  // Remember the last applied height and layout state to avoid collapsing to `height: auto` on ordinary appends.
+  const lastLayoutRef = useRef<{ value: string; stacked: boolean; listening: boolean; height: number }>({
+    value: '',
+    stacked: false,
+    listening: false,
+    height: 0,
+  });
   // Grow with the draft up to about half the window, then scroll inside (CSS `max-height`); a paste grows it at once.
   // Measured again once the buttons moved under it (the text is wider then). Also applies a caret move queued by an
   // insertion.
@@ -284,21 +299,49 @@ function ComposerView({
   useLayoutEffect(() => {
     const el = inputRef.current;
     if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight}px`;
-    if (one) {
-      if (!value) setStacked(false);
-      else if (!stacked) {
-        const line = Number.parseFloat(getComputedStyle(el).lineHeight) || 24;
-        if (value.includes('\n') || el.scrollHeight > line * 1.5) setStacked(true);
+    const prev = lastLayoutRef.current;
+    if (!value) {
+      if (prev.height !== 0 || el.style.height !== '') el.style.height = '';
+      if (one && stacked) setStacked(false);
+      lastLayoutRef.current = { value, stacked: false, listening, height: 0 };
+    } else {
+      let cachedLine = lineHeightRef.current;
+      if (!cachedLine || cachedLine.one !== one) {
+        cachedLine = { one, value: Number.parseFloat(getComputedStyle(el).lineHeight) || 24 };
+        lineHeightRef.current = cachedLine;
       }
+      const line = cachedLine.value;
+      const layoutFlipped = prev.stacked !== stacked || prev.listening !== listening;
+      const mayHaveShrunk =
+        layoutFlipped ||
+        (prev.height > 0 &&
+          (value.length < prev.value.length ||
+            (!value.startsWith(prev.value) && !value.endsWith(prev.value))));
+      if (mayHaveShrunk) el.style.height = 'auto';
+      const sh = el.scrollHeight;
+      const ch = el.clientHeight;
+      let nextHeight = mayHaveShrunk ? 0 : prev.height;
+      if (sh > 0 && (mayHaveShrunk || (prev.height === 0 ? sh > ch : sh > prev.height))) {
+        if (mayHaveShrunk && sh <= line * 1.5 && !value.includes('\n')) {
+          el.style.height = '';
+          nextHeight = 0;
+        } else {
+          el.style.height = `${sh}px`;
+          nextHeight = sh;
+        }
+      } else if (mayHaveShrunk) {
+        el.style.height = '';
+        nextHeight = 0;
+      }
+      if (one && !stacked && (value.includes('\n') || sh > line * 1.5)) setStacked(true);
+      lastLayoutRef.current = { value, stacked, listening, height: nextHeight };
     }
     if (pendingCaret.current !== null) {
       el.setSelectionRange(pendingCaret.current, pendingCaret.current);
-      setCaret(pendingCaret.current);
+      if (hasMentionList) setCaret(pendingCaret.current);
       pendingCaret.current = null;
     }
-  }, [value, stacked]);
+  }, [value, stacked, one, listening]);
 
   useEffect(() => {
     if (focusKey === undefined) return;
@@ -306,8 +349,8 @@ function ComposerView({
     if (!el) return;
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
-    setCaret(el.value.length);
-  }, [focusKey, inputRef]);
+    if (hasMentionList) setCaret(el.value.length);
+  }, [focusKey, inputRef, hasMentionList]);
 
   const update = (next: { text: string; caret: number }) => {
     pendingCaret.current = next.caret;
@@ -488,11 +531,12 @@ function ComposerView({
 
   const onChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
     onValueChange(event.target.value);
-    setCaret(event.target.selectionStart ?? event.target.value.length);
+    if (hasMentionList) setCaret(event.target.selectionStart ?? event.target.value.length);
     autocorrect(event, value);
   };
 
   const syncCaret = () => {
+    if (!hasMentionList) return;
     const el = inputRef.current;
     if (el) setCaret(el.selectionStart ?? el.value.length);
   };
@@ -786,18 +830,22 @@ function ComposerView({
 
   const noteText = tooLong ? tooLongNote() : (voice?.error ?? notice);
 
-  const codeModalEl = prompts ? (
-    <CodeJobModal
-      open={codeOpen}
-      onOpenChange={setCodeOpen}
-      prompts={prompts.list}
-      projects={prompts.projects}
-      models={prompts.models}
-      {...(prompts.parts ? { parts: prompts.parts } : {})}
-      onRunSaved={prompts.use}
-      onRunCustom={prompts.runCustom}
-    />
-  ) : null;
+  const codeModalEl = useMemo(
+    () =>
+      prompts ? (
+        <CodeJobModal
+          open={codeOpen}
+          onOpenChange={setCodeOpen}
+          prompts={prompts.list}
+          projects={prompts.projects}
+          models={prompts.models}
+          {...(prompts.parts ? { parts: prompts.parts } : {})}
+          onRunSaved={prompts.use}
+          onRunCustom={prompts.runCustom}
+        />
+      ) : null,
+    [prompts, codeOpen],
+  );
 
   if (one) {
     // The one composer of Chat, its threads and Automations: the field, “File” with its paperclip, the model's mark and
