@@ -6,7 +6,8 @@ package offsite
 // secret is kept on the box. The space is paid for by the account and has a quota, so the copy is lighter than a
 // bucket's: only the newest backup, at most once a day, and a keep of its own (7 daily, 4 weekly, 6 monthly). When the
 // space is full the copy clears harder (3, 2, 2), with a prune that writes nothing again, and tries once more; it never
-// removes the newest backup there.
+// removes the newest backup there. While Link holds new copies (the account's live copies and the removed ones it keeps
+// 30 days fill twice the space) nothing is copied or cleared: what clearing removes would only join what Link keeps.
 
 import (
 	"context"
@@ -68,6 +69,28 @@ func linkAccessErr(err error) *Error {
 		return stepErr(StepReach, err)
 	}
 	return stepErr(StepLink, err)
+}
+
+// heldUntil is when Whombat Link takes new copies again while it holds them (the account's live copies and the removed
+// ones it keeps 30 days fill twice the space, so every upload is refused); nil when it doesn't.
+func heldUntil(a *linkaccess.Access, now time.Time) *time.Time {
+	if a == nil || a.HeldUntil == nil {
+		return nil
+	}
+	t := time.Unix(*a.HeldUntil, 0).UTC()
+	if !now.Before(t) {
+		return nil
+	}
+	return &t
+}
+
+// heldErr is the step `held`: new copies wait until then.
+func heldErr(until time.Time, err error) *Error {
+	why := fmt.Errorf("Whombat Link holds new copies until %s", until.Format(time.RFC3339))
+	if err != nil {
+		why = fmt.Errorf("%w; %v", err, why)
+	}
+	return stepErr(StepHeld, why)
 }
 
 // accessForWriting asks for access and refuses a space that only reads now (Link Backup or Link ended).
@@ -193,7 +216,7 @@ func linkDue(st *Status, now time.Time) bool {
 }
 
 // copyLink is a copy to Whombat Link: the newest of this box's backups at the main place, when the space doesn't hold
-// it yet; then, at most once a day, the space is cleared by LinkKeep.
+// it yet; then, at most once a day, the space is cleared by LinkKeep. Neither while Link holds new copies.
 func copyLink(ctx context.Context, c *state.Config, p *Place, main *state.Destination, st *Status, now time.Time,
 	logf func(string, ...any)) (*Result, error) {
 	a, err := accessForWriting(ctx, c)
@@ -257,10 +280,11 @@ func copyLink(ctx context.Context, c *state.Config, p *Place, main *state.Destin
 	}
 	ops := resticLinkOps{c: c, target: target, paired: paired, keys: keys, free: max(0, a.QuotaBytes-a.UsedBytes)}
 	res := &Result{}
+	held := heldUntil(a, now)
 	newest := snaps[len(snaps)-1]
 	if nid := newest.Tag(manifest.TagIDPrefix); nid != "" && !inCopy[nid] {
 		logf("offsite: copying the newest backup to %s", LinkDisplay)
-		cl, err := copyNewest(ctx, ops, newest.ID, now)
+		cl, err := copyNewest(ctx, ops, newest.ID, now, held)
 		if cl != nil {
 			st.Clearing = cl
 		}
@@ -277,7 +301,7 @@ func copyLink(ctx context.Context, c *state.Config, p *Place, main *state.Destin
 		}
 		res.Copied, res.Newest = 1, nid
 	}
-	if st.Clearing == nil || now.Sub(st.Clearing.At) >= ClearEvery || now.Before(st.Clearing.At) {
+	if linkClearDue(st.Clearing, now, held) {
 		st.Clearing = ops.clear(ctx, LinkKeep, false, now)
 		if !st.Clearing.OK {
 			logf("offsite: clearing old copies at %s failed: %s", LinkDisplay, st.Clearing.Error)
@@ -302,6 +326,13 @@ func copyLink(ctx context.Context, c *state.Config, p *Place, main *state.Destin
 	return res, nil
 }
 
+// linkClearDue: the space is cleared by LinkKeep at most once every ClearEvery, and never while Link holds new copies:
+// what clearing removes would free nothing then, only join the removed copies Link keeps (and set off its warning to
+// the owner about a box deleting much).
+func linkClearDue(last *Clearing, now time.Time, held *time.Time) bool {
+	return held == nil && (last == nil || now.Sub(last.At) >= ClearEvery || now.Before(last.At))
+}
+
 // linkOps is what a copy to Whombat Link does at the space (tests fake it).
 type linkOps interface {
 	// copy copies one snapshot of the main place there.
@@ -309,11 +340,19 @@ type linkOps interface {
 	// clear removes this box's backups there that keep doesn't keep (never the newest), and prunes. full: the space has
 	// no room left, so the prune writes nothing again and runs even when no backup goes (see pruneLink).
 	clear(ctx context.Context, keep state.PolicyKeep, full bool, now time.Time) *Clearing
+	// held asks Link afresh whether it holds new copies, and until when (nil: it doesn't, or Link didn't answer).
+	held(ctx context.Context) *time.Time
 }
 
 // copyNewest copies the newest backup; a full space is cleared harder (LinkKeepFull) and the copy tried once more,
-// and a space still full is the step `full`. The clearing it did, if any, is answered with the result.
-func copyNewest(ctx context.Context, ops linkOps, id string, now time.Time) (*Clearing, error) {
+// and a space still full is the step `full`. While Link holds new copies (held, from this run's access, or its fresh
+// answer after a full space: removed ones it keeps fill the space) nothing is sent or cleared: every upload is refused,
+// and clearing would free nothing and only add to them; the step is `held`. The clearing it did, if any, is answered
+// with the result.
+func copyNewest(ctx context.Context, ops linkOps, id string, now time.Time, held *time.Time) (*Clearing, error) {
+	if held != nil {
+		return nil, heldErr(*held, nil)
+	}
 	err := ops.copy(ctx, id)
 	if err == nil {
 		return nil, nil
@@ -321,12 +360,19 @@ func copyNewest(ctx context.Context, ops linkOps, id string, now time.Time) (*Cl
 	if !errors.Is(err, restic.ErrFull) {
 		return nil, classifyLink(err, StepCopy)
 	}
+	if until := ops.held(ctx); until != nil {
+		return nil, heldErr(*until, err)
+	}
 	cl := ops.clear(ctx, LinkKeepFull, true, now)
 	if !cl.OK {
 		return cl, stepErr(StepFull, fmt.Errorf("%w; clearing older copies: %s", err, cl.Error))
 	}
 	if err := ops.copy(ctx, id); err != nil {
 		if errors.Is(err, restic.ErrFull) {
+			// What the clearing removed joined what Link keeps: that may be what holds new copies now.
+			if until := ops.held(ctx); until != nil {
+				return cl, heldErr(*until, err)
+			}
 			return cl, stepErr(StepFull, err)
 		}
 		return cl, classifyLink(err, StepCopy)
@@ -344,6 +390,14 @@ type resticLinkOps struct {
 }
 
 func (o resticLinkOps) copy(ctx context.Context, id string) error { return o.paired.CopyFrom(ctx, id) }
+
+func (o resticLinkOps) held(ctx context.Context) *time.Time {
+	a, err := LinkAccess(ctx, o.c)
+	if err != nil {
+		return nil // as before Link said it: the full space's clearing
+	}
+	return heldUntil(a, time.Now())
+}
 
 func (o resticLinkOps) clear(ctx context.Context, keep state.PolicyKeep, full bool, now time.Time) *Clearing {
 	there, err := o.target.Snapshots(ctx, manifest.TagProduct)

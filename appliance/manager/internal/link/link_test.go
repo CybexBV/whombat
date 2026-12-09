@@ -663,6 +663,17 @@ func TestOfferAndLinkBackupInTheState(t *testing.T) {
 	if got := ended.Status().Backup; got == nil || got.DeleteAt == nil || *got.DeleteAt != time.Unix(del, 0).UTC().Format(time.RFC3339) {
 		t.Fatalf("delete time %+v", got)
 	}
+	// While the removed copies Link keeps 30 days fill the account's space, new copies wait until a time: the runtime
+	// reads it with the state (the copy's row says it). Not a change to tell: the box's copy finds it out itself.
+	until := now.Add(20 * 24 * time.Hour).Unix()
+	held := r
+	held.Backup = &device.DeviceLinkBackup{On: true, QuotaBytes: 50_000_000_000, UsedBytes: 50_000_000_000, HeldUntil: &until}
+	if got := held.Status().Backup; got == nil || got.HeldUntil == nil || *got.HeldUntil != time.Unix(until, 0).UTC().Format(time.RFC3339) {
+		t.Fatalf("held until %+v", got)
+	}
+	if st.Backup.HeldUntil != nil || changed(r, held) {
+		t.Fatalf("held: %+v, changed %v", st.Backup, changed(r, held))
+	}
 	// An older control says neither: the state carries none.
 	if old := adopt(r, &device.DeviceLinkStatus{State: protocol.LinkStateOn, Since: now.Unix()}, now).Status(); old.Offer != nil || old.Backup != nil {
 		t.Fatalf("an older control's state %+v", old)

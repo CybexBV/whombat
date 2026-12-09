@@ -666,6 +666,9 @@ func (r Record) Status() local.LocalLinkStatus {
 			if b.DeleteAt != nil {
 				out.Backup.DeleteAt = opt(unixPtr(b.DeleteAt))
 			}
+			if b.HeldUntil != nil {
+				out.Backup.HeldUntil = opt(unixPtr(b.HeldUntil))
+			}
 		}
 	}
 	return out
