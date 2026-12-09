@@ -12,8 +12,8 @@ import {
 } from '@whombat/client/managed';
 import { unifiedWords } from '@whombat/client/unified';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccountMobilePage } from '../features/mobile';
 import { isHomeOnlyPath } from '../features/homeBoxApp/homeOnlyPath';
+import { AccountMobilePage } from '../features/mobile';
 import { isAllPath } from '../features/unified/allContext';
 import { UnifiedApp } from '../features/unified/UnifiedApp';
 import { COPY } from '../i18n/managed';
@@ -31,8 +31,8 @@ import {
 } from './HostedDirectEnroll';
 import { forgetHeld } from './held';
 import type { EndpointKey } from './keys';
-import { HomeOnlyApp } from './lazyManaged';
 import { LinkCodeFlow } from './LinkAccount';
+import { HomeOnlyApp } from './lazyManaged';
 import { PERSONAL_LIST } from './personalPasskey';
 import { reconcileLinkBoxes } from './reconcileLinkBoxes';
 import { DeleteAccountScreen } from './screens';
