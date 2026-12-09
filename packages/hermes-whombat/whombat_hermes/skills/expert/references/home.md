@@ -9,17 +9,18 @@ from their own phone, browser or Whombat.
   also set it up (what it reads, Compare, Bring in from Home Assistant); only the owner invites, approves joins, changes
   roles and removes people or their ways in. The owner can't leave.
 - Each person's app talks to the Home box over its own sealed connection. A Whombat only carries it and can't read it.
-  At home the phone app goes straight to the Home box; otherwise the app goes through one of the person's own Whombats,
-  or, once the owner switched on the Home box's own Link, straight to the Home box's own address from anywhere.
+  A Home box works on its own: at home the phone app goes straight to it; elsewhere the app goes to the Home box's own
+  address once the owner switched on its own Link; only when neither answers does it go through one of the person's own
+  Whombats. It always opens on its own pages, never inside a Whombat's.
 - In the apps the Home box is its own row with a house in the name menu (and in All Whombats), under Your homes, once,
   however many of the person's Whombats reach it. Opening it shows Home (rooms, devices, energy, Compare), People and
   Settings; at the bottom is the person as the Home box knows them, their name and role there, which opens People.
   The owner sees a red count on People while someone waits to join.
-- Adding one: the name menu → Add a box → A Whombat Home. One of the person's Whombats on the same home network finds
-  the Home box showing six letters; the person types them and their name. The first person to do this becomes the
-  owner. Without a Whombat the person uses the phone app on the same Wi-Fi: it finds the Home box itself (or takes the
-  address shown on its screen) and they type the letters there. A browser can't do this first step; the web's first
-  screen says to use the phone. Anyone later waits up to ten minutes for the owner's yes and reads a short code to the owner, who sees it in
+- Adding one: the name menu → Add a box → A Whombat Home. The first choice is “This phone”: the phone app on the same
+  Wi-Fi finds the Home box showing six letters itself (or takes the address shown on its screen), and the person types
+  the letters and their name. The first person to do this becomes the owner. Right after, the phone offers to turn on
+  the Home box's own Link, so it works away from home too. One of the person's Whombats on the same home network can
+  carry the letters instead. A browser can't do this first step; the web's first screen says to use the phone. Anyone later waits up to ten minutes for the owner's yes and reads a short code to the owner, who sees it in
   People. An owner's invite link adds a new phone, browser or Whombat for someone already on it. While the Home box's
   own Link is on, the invite carries its own address and works from anywhere, so a Whombat at the office can be linked.
 - A person's Whombat linked to the Home box can do jobs the owner allows: keep its sealed backups, fetch its updates,
@@ -46,9 +47,9 @@ from their own phone, browser or Whombat.
   Whombat at home. It costs €2.50 a month, paid by the owner. Until it is added to the owner's Whombat account, its
   Settings and the Home box's screen show a code to enter at the account's Link page; on Android “Add to my account”
   does it in one press. Then the Home box gets a certificate for its own address and opens on the phone and at
-  app.whombat.com from anywhere; a new browser comes in with an invite the owner makes. A Home box without a Whombat
-  gets its updates and the time only while its own Link is on; while it's off its Settings say “Turn on its own Link to
-  get updates.”
+  app.whombat.com from anywhere; a new browser comes in with an invite the owner makes. A Home box gets its updates
+  and the time itself only while its own Link is on, before asking any of the person's Whombats; with the Link off and
+  no Whombat it gets neither, and its Settings say “Turn on its own Link to get updates.”
 - The owner can pause all control at once: the Control switch, first in the Home box's Settings. While it is off,
   every Home page starts with “Control is paused”, says who paused it, and every control is greyed.
 

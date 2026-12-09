@@ -259,15 +259,16 @@ theirs in the pool (`WhombatPoolSnapshot.homeBoxes`) and the device's own list, 
 their own label, Your homes, each a house on Home's wood tone (`homeBoxApp/menu.ts`; web `features/homeBoxApp/HomeBoxMenuRows.tsx`). While a
 Home box is open, the Whombat that carries it says its own state, not “This Whombat”. Each device has its own key for Home, apart from
 its Whombat keys (web `features/homeBoxApp/stores.ts`: WebCrypto in IndexedDB, its own list in the page's storage), and
-opens its own sealed session with each Home box (`homeBoxApp/connection.ts`): over the home network on the phone, else
-through a Whombat whose link is up, or directly through the Home box's own Link via its own-address door or Whombat's
-relay (`homeBoxApp/routes.ts`, HOM-93), opened again when it drops. The apps open the own Link at the Home box's own
+opens its own sealed session with each Home box (`homeBoxApp/connection.ts`), trying its ways in order: over the home
+network on the phone, then directly through the Home box's own Link via its own-address door or Whombat's relay, and
+only last through a Whombat whose link is up, which carries the sealed session as a tunnel (`homeBoxApp/routes.ts`,
+HOM-93, HOM-133), opened again when it drops. The apps open the own Link at the Home box's own
 address only: its owner switches the Link in the Home box's Settings (“Its own Link”: web `HomeBoxSettingsPage.tsx`,
 phone `homeBoxApp/OwnLinkPart.tsx`, its words from `homeBoxApp/ownLink.ts`), the Home box says the address once it has
 one (`ownLink`'s `host`), and the device keeps both in its own list (`ownHomeBoxWithLink`), which is where an
-`own_link` reach comes from; one with no address isn't tried (HOM-94). On the web a Home box only its own Link reaches
-opens its pages in the Whombat open now, or the person's first (`homeBoxFrame`); with no Whombat at all, in a frame of its
-own (`features/homeBoxApp/HomeOnlyApp.tsx`, `homeOnly.ts`), reached at its own address only, and the account's rows
+`own_link` reach comes from; one with no address isn't tried (HOM-94). A Home box always opens on its own pages, never
+inside a Whombat's (`homeBoxFrame` is always `home`, HOM-133); on the web in a frame of its own
+(`features/homeBoxApp/HomeOnlyApp.tsx`, `homeOnly.ts`), with the person's Whombats only as its last way in, and the account's rows
 for a Home box (`kind` homebox) open it there (HOM-119). A browser comes onto a Home box by an invite at `/home/join`
 (HOM-120). The phone with no Whombat claims a Home box straight on the home network: `modules/whombat-lan` finds
 `_whombat-homebox._tcp` (or the person types the address on its screen) and `joinDirectly` sends the letters to
