@@ -2,6 +2,8 @@
  * Unified one-touch personal passkey sign-in on `app.whombat.com`: opens every Whombat on the owner-signed list over
  * its direct door, saves opened boxes into this browser's registry (holding each backup key from the touch's PRF),
  * and shows a calm per-Whombat status screen when any box is offline, lacks Whombat Link, or needs an older-box touch.
+ * The list's Home boxes open with the same touch; they are not Whombats, so they go into this browser's own Home list
+ * (the client keeps them there), never into the Whombats' registry.
  */
 import {
   type ApplianceRegistry,
@@ -12,7 +14,7 @@ import {
   type PersonalSignIn,
   type PersonalSignInOutcome,
   PinConflictError,
-  personalPasskeyWords,
+  personalPasskeyOpenedWords,
   signInWithPersonalPasskey,
 } from '@whombat/client/managed';
 import { type ApplianceSession, ConnectError, createSecureSession } from '@whombat/client/session';
@@ -21,6 +23,8 @@ import { HOSTED_APP_RP_ID, PERSONAL_PASSKEY_RP_ID, personalPasskeyRpIdFor } from
 import { AuthLayout } from '../app/auth/AuthLayout';
 import { Button } from '../components/Button';
 import { StatusDot } from '../components/StatusDot';
+import { readWebOwnHomeBoxes } from '../features/homeBoxApp/stores';
+import { webHomePersonalSignIn } from '../features/homeBoxApp/webHub';
 import { COPY } from '../i18n/managed';
 import { useWebI18n } from '../i18n/provider';
 import { type ConnectTarget, type ManagedEnvironment, WEB_CLIENT } from './connect';
@@ -132,17 +136,23 @@ export async function openWebPersonalEnroll(
 
 /**
  * Persists every opened Whombat from a personal-passkey sign-in into `registry`, reconciles Control's device ID when
- * `linkBoxes` are known, saves the signed list in `PERSONAL_LIST`, and holds each Whombat's backup key from PRF.
+ * `linkBoxes` are known, saves the signed list in `PERSONAL_LIST`, and holds each Whombat's backup key from PRF. Home
+ * boxes it opened (`homes`, their PeerIds) are kept in this browser's own Home list already, never in the registry.
  */
 export function keepWebPersonalSignedIn(
   registry: ApplianceRegistry,
   result: PersonalSignIn,
   linkBoxes?: readonly LinkedBox[],
-): { opened: string[]; open: string | null; needsResult: boolean } {
+): { opened: string[]; homes: string[]; open: string | null; needsResult: boolean } {
   PERSONAL_LIST.put(result.list);
   const opened: string[] = [];
+  const homes: string[] = [];
   for (const outcome of result.outcomes) {
     if (outcome.kind !== 'open') continue;
+    if (outcome.homeBox) {
+      homes.push(outcome.appliance);
+      continue;
+    }
     const existing =
       registry.list().find((a) => a.peerId === outcome.appliance) ?? registry.get(outcome.appliance);
     const own = ownAddressUrlOf(outcome.host) ?? existing?.ownAddress ?? null;
@@ -176,7 +186,7 @@ export function keepWebPersonalSignedIn(
   const open = last && opened.includes(last) ? last : (opened[0] ?? null);
   if (open) registry.setLastUsed(open);
   const needsResult = result.outcomes.length === 0 || result.outcomes.some((o) => o.kind !== 'open');
-  return { opened, open, needsResult };
+  return { opened, homes, open, needsResult };
 }
 
 /** Runs `signInWithPersonalPasskey` under `app.whombat.com` from `HomeFlow` to enroll every Whombat on the list. */
@@ -192,6 +202,7 @@ export async function openAllWithPersonalPasskey(input: {
       platform: PASSKEYS,
       endpoint: { peerId: input.keyPair.peerId, label: browserLabel(), platform: 'web' },
       openEnroll: (target) => openWebPersonalEnroll(input.env, input.keyPair, input.registry, target),
+      home: webHomePersonalSignIn(input.keyPair.identity),
     },
     { rpId: HOSTED_APP_RP_ID },
   );
@@ -234,17 +245,28 @@ export function WebPersonalResultScreen({
 }) {
   const { locale } = useWebI18n();
   const w = unifiedWords(locale).signIn;
-  const title = openedCount > 0 ? w.personalDoneTitle : w.personalNoneTitle;
-  const sub = openedCount > 0 ? personalPasskeyWords(locale).done.opened(openedCount) : w.personalNoneText;
+  const opened = result.outcomes.some((o) => o.kind === 'open');
+  const title = openedCount > 0 || opened ? w.personalDoneTitle : w.personalNoneTitle;
+  const sub =
+    openedCount > 0 || opened ? personalPasskeyOpenedWords(result.outcomes, locale) : w.personalNoneText;
   return (
     <AuthLayout kicker={COPY.signIn.kicker} title={title} sub={sub} tip={COPY.signIn.tip}>
       <ul className={styles.card} data-testid="personal-passkey-results">
         {result.outcomes.map((o) => {
-          const name = nameOf(o.appliance) || o.host || w.unnamedWhombat;
+          const name =
+            (o.kind === 'open' && o.homeBox ? o.homeName : null) ||
+            nameOf(o.appliance) ||
+            o.host ||
+            w.unnamedWhombat;
           const text = outcomeStatusText(o, locale);
           const canSignInDirectly = o.kind !== 'open' && o.needsBoxTouch && o.host && onSignInBox;
           return (
-            <li key={o.appliance} className={styles.row} data-outcome={o.kind}>
+            <li
+              key={o.appliance}
+              className={styles.row}
+              data-outcome={o.kind}
+              data-homebox={o.homeBox ? '' : undefined}
+            >
               <div className={styles.rowMain}>
                 <span className={styles.rowTitle}>{name}</span>
                 <span className={styles.rowMeta}>
@@ -287,6 +309,15 @@ export function WebPersonalResultScreen({
   );
 }
 
+/** A box's name as this browser knows it: a Whombat's from the registry, a Home box's from its own Home list. */
+export function nameOfBox(registry: ApplianceRegistry, peer: string): string | null {
+  return (
+    registry.list().find((a) => a.peerId === peer)?.name ??
+    readWebOwnHomeBoxes().find((b) => b.box === peer)?.name ??
+    null
+  );
+}
+
 export function renderPersonalResult({
   registry,
   result,
@@ -308,7 +339,7 @@ export function renderPersonalResult({
     <WebPersonalResultScreen
       result={result}
       openedCount={openedCount}
-      nameOf={(peer) => registry.list().find((a) => a.peerId === peer)?.name}
+      nameOf={(peer) => nameOfBox(registry, peer)}
       onContinue={
         openedCount > 0
           ? () => {

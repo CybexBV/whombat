@@ -6,9 +6,15 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { HomeBoxEntry } from '@whombat/client/home-box/v2';
-import { homeBoxAppWords, homeBoxPath, type InviteThroughOutcome } from '@whombat/client/home-box-app';
-import { FAKE_HOME_BOX, FAKE_HOME_OWN_HOST } from '@whombat/client/home-box-app/fake';
-import { describe, expect, it, vi } from 'vitest';
+import {
+  type HomeConnection,
+  homeBoxAppWords,
+  homeBoxPath,
+  type InviteThroughOutcome,
+} from '@whombat/client/home-box-app';
+import { FAKE_HOME_BOX, FAKE_HOME_KEYS, FAKE_HOME_OWN_HOST } from '@whombat/client/home-box-app/fake';
+import { PasskeyCancelled } from '@whombat/client/managed';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureHomeBoxHub } from '../../app/homeBoxAppFixtures';
 import '../../test/renderApp';
 import { MOBILE_TEXT } from '../mobile/copy';
@@ -18,6 +24,18 @@ import { inviteOfHash } from './HomeJoinPage';
 import { HomeOnlyApp } from './HomeOnlyApp';
 import { isHomeOnlyPath } from './homeOnlyPath';
 import type { HomeBoxHub } from './hub';
+
+// A browser with passkeys only where a test says so; the person's touch is a stand-in.
+const passkeys = vi.hoisted(() => ({ on: false, get: vi.fn() }));
+vi.mock('../../managed/passkeyEnv', async (original) => ({
+  ...(await original<typeof import('../../managed/passkeyEnv')>()),
+  webAuthnExists: () => passkeys.on,
+  PASSKEYS: { get: passkeys.get },
+}));
+afterEach(() => {
+  passkeys.on = false;
+  passkeys.get.mockReset();
+});
 
 const W = homeBoxAppWords('en');
 const BASE = homeBoxPath(FAKE_HOME_BOX.key);
@@ -123,6 +141,7 @@ describe('a Whombat Home box with no Whombat', () => {
       session: () => null,
       onLive: () => () => {},
       retry: () => {},
+      signInWithPasskey: async () => 'unknown_key',
       close: () => {},
     });
     render(<HomeOnlyApp hub={hub} initial={BASE} onLeave={() => {}} />);
@@ -131,6 +150,46 @@ describe('a Whombat Home box with no Whombat', () => {
     expect(screen.getByText(/make an invite for yourself in its People/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: W.session.retry })).toBeNull();
     expect(document.querySelector('[data-home-section="paired"]')).toBeNull();
+    // A browser without passkeys has no passkey to offer.
+    expect(document.querySelector('[data-home-passkey-sign-in]')).toBeNull();
+  });
+
+  it('signs this browser in with the person’s passkey, over the Home box’s own challenge', async () => {
+    const user = userEvent.setup();
+    passkeys.on = true;
+    passkeys.get.mockRejectedValue(new PasskeyCancelled());
+    const refused = { phase: 'refused', refusal: { t: 'app_refused', reason: 'unknown_key' } } as const;
+    const signIn = vi.fn<HomeConnection['signInWithPasskey']>(async (make) => {
+      await make({
+        homeBoxPeerId: FAKE_HOME_BOX.key as never,
+        appPeerId: FAKE_HOME_KEYS.maraBrowser,
+        nonce: 'AAAAAAAAAAAAAAAAAAAAAA',
+      });
+      return 'unknown_key';
+    });
+    const hub = homeOnlyHub();
+    hub.connection = (box) => ({
+      box,
+      state: () => refused,
+      subscribe: () => () => {},
+      session: () => null,
+      onLive: () => () => {},
+      retry: () => {},
+      signInWithPasskey: signIn,
+      close: () => {},
+    });
+    render(<HomeOnlyApp hub={hub} initial={BASE} onLeave={() => {}} />);
+    await user.click(await screen.findByRole('button', { name: W.passkey.signIn }));
+    await waitFor(() => expect(signIn).toHaveBeenCalledTimes(1));
+    // Asked under the hosted app's RP ID, the only one this page may use; dismissed, nothing more is said.
+    expect(passkeys.get.mock.calls[0]?.[0]).toMatchObject({
+      rpId: 'app.whombat.com',
+      userVerification: 'required',
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: W.passkey.signIn }).hasAttribute('disabled')).toBe(false),
+    );
+    expect(document.querySelector('[data-home-passkey-sign-in] [role="alert"]')).toBeNull();
   });
 
   it('asks its owner to turn its own Link on for updates while no Whombat carries it', async () => {

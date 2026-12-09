@@ -14,6 +14,7 @@
  * a pin connects with the directory's PeerId for that exchange only, and pins it once the box's tag proved it (BX-03).
  */
 
+import { homeBoxPath } from '@whombat/client/home-box-app';
 import {
   ADD_DEVICE_PATH,
   APPLIANCE_TERMS_VERSION,
@@ -84,6 +85,7 @@ import { clearOpenTimings } from '../app/openTiming';
 import { ThemeProvider } from '../app/theme';
 import { Button } from '../components/Button';
 import { isHomeBoxPagePath, isHomeOnlyPath } from '../features/homeBoxApp/homeOnlyPath';
+import { webHomePersonalSignIn } from '../features/homeBoxApp/webHub';
 import { isAllPath } from '../features/unified/allContext';
 import { PASSKEY_COPY, WHOMBAT_LINK_TEXT } from '../i18n/clientWords/managed';
 import { claimantLocale } from '../i18n/locale';
@@ -322,6 +324,8 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
             registryFor: (accountId) => createRegistry(accountId),
             openEnroll: (t) => openEnrollSession(env, { ...t, key: endpointKey }),
             openPersonalEnroll: (t) => openWebPersonalEnroll(env, endpointKey, activeReg(), t),
+            // The list's Home boxes open with the same touch, at their own addresses.
+            personalHome: webHomePersonalSignIn(endpointKey.identity),
             // Only once the Whombat is asked: until then the screen that started it says what fails.
             onStep: (step, appliance) => {
               if (step === 'signing_in') picked = true;
@@ -345,11 +349,15 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
       if (outcome.kind === 'personal') {
         const kept = keepWebPersonalSignedIn(activeReg(), outcome.personal);
         setDirectRev((n) => n + 1);
+        const openedCount = kept.opened.length + kept.homes.length;
         if (kept.needsResult) {
-          setPersonalResult({ result: outcome.personal, openedCount: kept.opened.length });
+          setPersonalResult({ result: outcome.personal, openedCount });
           return;
         }
         setPersonalResult(null);
+        // Only Home boxes opened: one opens on its own pages, several are listed with the Whombats.
+        if (kept.opened.length === 0 && kept.homes[0])
+          return navigate(kept.homes.length === 1 ? homeBoxPath(kept.homes[0]) : WHOMBATS);
         return navigate(kept.opened.length >= 2 ? '/all' : '/');
       }
       setPersonalResult(null);
