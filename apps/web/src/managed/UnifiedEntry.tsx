@@ -764,7 +764,8 @@ export function AccountOnly({
       />
     );
   const hasIntent = parseHostedOpenIntent(path, search, hash) !== null;
-  // No Whombat in this browser: a Whombat Home box's pages and its invites open on their own.
+  // A Whombat Home box's pages open on their own: here, with its invites, when this browser has no Whombat; else in the
+  // app below, which holds the person's Whombats as the Home box's last way in.
   if (!hasEnrolled && !hasIntent && isHomeOnlyPath(path))
     return <HomeOnlyApp onLeave={() => navigate('/whombats')} />;
   if (hasEnrolled || hasIntent) {

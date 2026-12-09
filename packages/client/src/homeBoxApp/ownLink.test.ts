@@ -135,16 +135,10 @@ describe('invites and frames', () => {
     expect(inviteWithHost(invite, null)).toEqual(invite);
   });
 
-  it('frames a Home box reached only by its own Link in the Whombat open now, else the person’s first', () => {
+  it('frames a Home box on its own pages even when the person has Whombats, never inside one', () => {
     const entry = entryOf({ ...known, ownLink: true, host: 'linden.whombat.app' });
-    expect(homeBoxFrame(entry, 'dev_office', ['dev_home', 'dev_office'])).toEqual({
-      kind: 'whombat',
-      device: 'dev_office',
-    });
-    expect(homeBoxFrame(entry, null, ['dev_home', 'dev_office'])).toEqual({
-      kind: 'whombat',
-      device: 'dev_home',
-    });
+    expect(homeBoxFrame(entry, 'dev_office', ['dev_home', 'dev_office'])).toEqual({ kind: 'home' });
+    expect(homeBoxFrame(entry, null, ['dev_home', 'dev_office'])).toEqual({ kind: 'home' });
     expect(homeBoxFrame(entryOf(known), 'dev_office', ['dev_office'])).toBeNull();
   });
 

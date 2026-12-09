@@ -28,10 +28,10 @@ import { AddBoxChoice } from '../homeBoxApp/AddBoxChoice';
 import { useHomeDevice } from '../homeBoxApp/device';
 import { useHomeBoxes } from '../homeBoxApp/entries';
 import { useHomeBoxScope } from '../homeBoxApp/here';
+import { useOpenHomePages } from '../homeBoxApp/over';
 import { HomeBoxSwitchRows } from '../homeBoxApp/SwitchRows';
 import { useI18n } from '../i18n';
 import { useManaged } from '../managed/context';
-import { useAppNavigation } from '../navigation/hooks';
 import { useElsewhere } from '../push/useElsewhere';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -66,13 +66,13 @@ export function WhombatsSheet({ visible, onClose }: { visible: boolean; onClose:
 }
 
 /**
- * The person's Home boxes after their Whombats, each once (docs/decisions/home.md): a tap opens one over the page,
- * once the sheet is down. And Add a box, a Whombat or a Whombat Home.
+ * The person's Home boxes after their Whombats, each once (docs/decisions/home.md): a tap opens one on its own pages
+ * over the Whombat, once the sheet is down. And Add a box, a Whombat or a Whombat Home.
  */
 function useHomeRows(onClose: () => void, current: string | null) {
   const { rawLocale } = useI18n();
   const homes = useHomeBoxes();
-  const navigation = useAppNavigation();
+  const openPages = useOpenHomePages();
   const { later, onDismissed } = useAfterSheet();
   const openBox = useHomeBoxScope()?.box ?? null;
   const rows = homeSwitchRows(homes.entries, openBox, rawLocale, current);
@@ -85,8 +85,8 @@ function useHomeRows(onClose: () => void, current: string | null) {
     /** A Home box is open: no Whombat is “This Whombat” then. */
     inHome: openBox !== null,
     onDismissed,
-    openHome: (box: string) => open(() => navigation.navigate('HomeBox', { box })),
-    addHome: () => open(() => navigation.navigate('HomeBoxAdd')),
+    openHome: (box: string) => open(() => openPages({ screen: 'box', box })),
+    addHome: () => open(() => openPages({ screen: 'add' })),
   };
 }
 

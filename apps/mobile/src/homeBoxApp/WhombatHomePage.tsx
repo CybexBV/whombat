@@ -24,7 +24,6 @@ import { demoWhombatHomeApi } from '../fixtures/homeBoxApp';
 import { useI18n } from '../i18n';
 import { useManaged } from '../managed/context';
 import { Card, ErrorLine, IconTile } from '../managed/ui';
-import { useAppNavigation } from '../navigation/hooks';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Archive, House } from '../ui/icons';
@@ -32,6 +31,7 @@ import { Button } from '../ui/primitives';
 import { Sheet } from '../ui/sheet';
 import { useHomeDevice } from './device';
 import type { LinkedHomeBox } from './here';
+import { useOpenHomePages } from './over';
 
 /** The query key of what a Whombat links, for this page and the switcher alike. */
 const linksKey = (whombat: string) => ['homeBoxApp', 'boxes', whombat] as const;
@@ -316,7 +316,7 @@ export function SettingsWhombatHomeV2() {
   const managed = useManaged();
   const device = useHomeDevice();
   const owner = useIsOwner();
-  const navigation = useAppNavigation();
+  const openPages = useOpenHomePages();
   const { rawLocale } = useI18n();
   const burrowName = useBurrowName();
   const locale = useRef(rawLocale);
@@ -335,8 +335,9 @@ export function SettingsWhombatHomeV2() {
       whombat={whombat}
       whombatName={name}
       owner={owner}
-      onOpen={(box) => navigation.navigate('HomeBox', { box })}
-      onAdd={() => navigation.navigate('HomeBoxAdd')}
+      // A Home box it links opens on its own pages, over this Whombat: it works on its own.
+      onOpen={(box) => openPages({ screen: 'box', box })}
+      onAdd={() => openPages({ screen: 'add' })}
     />
   );
 }

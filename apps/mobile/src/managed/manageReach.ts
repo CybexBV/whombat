@@ -30,6 +30,8 @@ export interface ManageReach {
   unlinkHome(device: string, box: string): Promise<boolean>;
   /** Dial again now the ones that aren't open (pull to refresh). */
   retry(): void;
+  /** The page's session to it, while the page holds one: a Home box's pages opened over the page may go through it. */
+  sessionOf(device: string): ApplianceSession | null;
 }
 
 const NONE: Readonly<Record<string, WhombatReach>> = {};
@@ -143,6 +145,7 @@ export function useManageReach(input: {
       if (done && homes) set(device, { homes: homes.filter((b) => b.box !== box) });
       return done;
     },
+    sessionOf: (device) => sessions.current.get(device)?.session ?? null,
     retry: () => {
       for (const [device, s] of sessions.current) {
         if ((reach[device] ?? NO_REACH).open) continue;

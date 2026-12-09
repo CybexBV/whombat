@@ -331,11 +331,10 @@ describe('Manage your Whombats lists the homes', () => {
     { device: 'dev_shed', name: 'Shed', online: false, boxes: null },
   ];
 
-  it('each home once, opening in the Whombat opened last when that one carries it', () => {
+  it('each home once, opening on its own pages, a Whombat that carries it only its way in', () => {
     const rows = manageHomeRows({ whombats, own: [], app: 'web', prefer: 'dev_office', locale: 'en' });
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ box: HOME_BOX.key, opens: true, openIn: 'dev_office' });
-    expect(manageHomeRows({ whombats, own: [], app: 'web', prefer: 'dev_shed' })[0]?.openIn).toBe('dev_home');
+    expect(rows[0]).toMatchObject({ box: HOME_BOX.key, opens: true, openIn: null, reach: 'whombat' });
   });
 
   it('nothing to open while the join waits, or while nothing reaches it on the web', () => {

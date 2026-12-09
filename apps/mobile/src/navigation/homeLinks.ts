@@ -1,9 +1,9 @@
 /**
  * Links to a Whombat Home (docs/decisions/home.md): a Home box's pages (`whombat://homebox/<key>`, and `/settings`,
  * `/people`; the web's `/homebox/<key>`) and an owner's invite (`app.whombat.com/home/join#<box>.<code>[.<host>]`).
- * When the person has a Whombat to open, the link opens there as any other link does (its Home pages reach the phone's
- * own Home boxes too). Without one, the Home-only pages open it: a box by the phone's own ways to it, an invite straight
- * at the Home box's own address or on the home network. Pure, so it is unit-tested.
+ * A Home box works on its own, so a link always opens its own pages, never a Whombat's: over the Whombat shown now when
+ * there is one (it stays open under them, the last way in), else by themselves. A box opens by the phone's own ways to
+ * it first, an invite straight at the Home box's own address or on the home network. Pure, so it is unit-tested.
  */
 import { readHomeInviteLink } from '@whombat/client/home-box-app';
 import type { HomeOnlyStart } from '../homeBoxApp/homeOnly';
@@ -117,20 +117,16 @@ export function homeOnlyStartOf(home: HomeLink): HomeOnlyStart {
 }
 
 export type HomeLinkWay =
-  /**
-   * In the person's Whombat, as any link: `path` for its navigator, or null when that navigator, shown now, hears the
-   * app's own address by itself.
-   */
-  { way: 'whombat'; path: string | null } | { way: 'homeOnly'; start: HomeOnlyStart };
+  /** Opened over the Whombat shown now. */
+  | { way: 'over' }
+  /** The Home box's pages by themselves, at `start`. */
+  | { way: 'homeOnly'; start: HomeOnlyStart };
 
 /**
- * How a Home link opens. `whombat`: the person has a Whombat this phone opens (the one used last, let in); `showing`:
- * it is on screen now.
+ * How a Home link opens: its own pages either way. `over` opens them over the Whombat shown now and says whether one
+ * was; with none, they open by themselves. Neither waits for a Whombat to answer.
  */
-export function homeLinkWay(
-  link: { home: HomeLink; app: boolean },
-  at: { whombat: boolean; showing: boolean },
-): HomeLinkWay {
-  if (!at.whombat) return { way: 'homeOnly', start: homeOnlyStartOf(link.home) };
-  return { way: 'whombat', path: link.app && at.showing ? null : homeLinkPath(link.home) };
+export function homeLinkWay(link: { home: HomeLink }, over: (start: HomeOnlyStart) => boolean): HomeLinkWay {
+  const start = homeOnlyStartOf(link.home);
+  return over(start) ? { way: 'over' } : { way: 'homeOnly', start };
 }

@@ -6,7 +6,7 @@
  * draws it, the app opens and forgets.
  */
 
-import type { LinkedBox, ManageHomeRow } from '@whombat/client/home-box-app';
+import type { LinkedBox } from '@whombat/client/home-box-app';
 import {
   type ApplianceSummary,
   type HomeRow,
@@ -18,7 +18,9 @@ import {
   type KnownAppliance,
   type LinkAccount,
 } from '@whombat/client/managed';
+import type { ApplianceSession } from '@whombat/client/session';
 import type { NativeMenuItem, NativeMenuSpec } from '../data/nativeMenu';
+import type { HomeWhombat } from '../homeBoxApp/entries';
 
 /**
  * What an account without Whombat Link has (a control from before Link answers no `linkAccount`): no plan and no boxes,
@@ -264,16 +266,30 @@ export function accountInitial(account: { email: string; name?: string | null })
 }
 
 /**
- * A home that opens in none of the person's Whombats (they have none, or none carries it) but that the phone reaches by
- * itself, on the home network or through its own Link, opens in the Home-only pages; a join still waiting doesn't.
+ * The person's Whombats as Your Whombats holds them, for a Home box's own pages opened over the page: each let-in one
+ * with what it links (said only to its owner) and its session while that is open, so it can be the last way in.
  */
-export function standaloneHomeRows(
-  rows: readonly ManageHomeRow[],
-  entries: readonly { box: string; state: string; reach: readonly unknown[] }[],
-): ManageHomeRow[] {
-  return rows.map((row) => {
-    if (row.opens) return row;
-    const entry = entries.find((e) => e.box === row.box);
-    return entry?.state === 'ready' && entry.reach.length > 0 ? { ...row, opens: true } : row;
-  });
+export function manageHomeWhombats(input: {
+  known: readonly KnownAppliance[];
+  reach: (device: string) => WhombatReach | undefined;
+  session: (device: string) => ApplianceSession | null;
+  /** The name of one this phone keeps no name for. */
+  fallbackName: string;
+}): HomeWhombat[] {
+  return input.known
+    .filter((k) => k.enrolled)
+    .map((k) => {
+      const reach = input.reach(k.device) ?? NO_REACH;
+      return {
+        device: k.device,
+        name: k.name ?? input.fallbackName,
+        session: reach.open ? input.session(k.device) : null,
+        peerId: k.peerId ?? null,
+        owner: reach.owner === true,
+        // It is asked what it links only when it speaks Home API 2: an answer says both.
+        speaks: reach.homes !== null,
+        online: reach.open,
+        boxes: reach.homes,
+      };
+    });
 }
