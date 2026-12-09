@@ -21,7 +21,7 @@ import { Users } from '../ui/icons';
 import { Touchable } from '../ui/Touchable';
 import { HomeConnectionLine } from './ConnectionLine';
 import { useHomeBoxScope } from './here';
-import { HomeMigrateSettingsRows } from './migrateParts';
+import { HomeMigrateSettingsRows } from './migrateSettings';
 import { OwnLinkPart } from './OwnLinkPart';
 import { UpdatesPart } from './UpdatesPart';
 

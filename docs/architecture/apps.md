@@ -323,7 +323,7 @@ live `changed` naming `migration` reads them again (`homeBoxApp/live.ts`). The m
 `homeBox/fakeMigration.ts`; fixture mode picks where it stands with `whombat:fixture-home-migration`. On the phone the
 same move is the Home box's pushed page `HomeBoxMigrate` (`homebox/:box/migrate`; `apps/mobile/src/homeBoxApp/`
 `MigratePage.tsx` for the four steps, `MigrateRun.tsx` for Shadow and Take over, `migrateParts.tsx` for the card on
-Rooms, Settings' two rows and Add a box's line), from the same words, views and reads; the Whombats' calls go through
+Rooms and Add a box's line, `migrateSettings.tsx` for Settings' two rows), from the same words, views and reads; the Whombats' calls go through
 the phone's own session to each owner's Whombat at minor 125 (`HomeBoxes.sessionOf`), and the first open after pairing
 is kept in memory. The demo world's Home box starts the move from its first step. Bring in on a shared Home box
 (web and phone) offers only Home Assistant, read through the Home box's own connection, and points to the move while

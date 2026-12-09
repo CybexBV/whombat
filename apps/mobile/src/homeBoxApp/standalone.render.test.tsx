@@ -33,6 +33,10 @@ import { OwnLinkOffer, OwnLinkPart } from './OwnLinkPart';
 import { memoryHomeIdentityStore } from './stores';
 
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
+// The move's Home Assistant mark is drawn with react-native-svg, which a test doesn't load.
+vi.mock('../ui/BrandMark', () => ({ BrandMark: () => null }));
+// The move's Settings rows share Home's parts, whose empty states draw Dusty; a test doesn't load his pictures.
+vi.mock('../ui/place', () => ({ PlaceState: () => null }));
 // The Whombat mark is drawn with react-native-svg, which a test doesn't load.
 vi.mock('../ui/WhombatLogo', () => ({ WhombatLogo: () => null }));
 vi.mock('../navigation/hooks', () => ({
