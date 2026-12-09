@@ -44,8 +44,9 @@ take packages/core/src/domain/quiet.ts quiet.ts
 take packages/core/src/domain/look-research.ts look-research.ts
 # The screen of widgets (3.6): its layout, views, what needs the person and the grid the runtime sends.
 take packages/core/src/domain/desk-screens.ts desk-screens.ts
-# The weather view's bounds and symbols, which desk-screens.ts imports.
+# The weather view's bounds and symbols, and what a Software page thread is busy with, which desk-screens.ts imports.
 take packages/core/src/domain/weather.ts weather.ts
+take packages/core/src/domain/desk-flow-doing.ts desk-flow-doing.ts
 # The words desk.ts, desk-screens.ts and remote-help.ts read from core's catalogs (`desk.*`, `remoteHelp.*`), each
 # key's English first: the page's copies are checked against these.
 take packages/core/src/i18n/messages/desk.ts desk-messages.ts

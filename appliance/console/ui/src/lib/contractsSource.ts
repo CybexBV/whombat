@@ -94,6 +94,12 @@ export const domainCatalog = englishWords(
   readFileSync(new URL('../../vendor/whombat-contracts/domain-messages.ts', import.meta.url), 'utf8'),
 );
 
+/** What a Software page thread is busy with (`@whombat/core` domain/desk-flow-doing.ts): its kinds, its trail's bounds. */
+export const deskFlowDoingSource = readFileSync(
+  new URL('../../vendor/whombat-contracts/desk-flow-doing.ts', import.meta.url),
+  'utf8',
+);
+
 /** The weather (`@whombat/core` domain/weather.ts): the forecast's bounds and MET's symbol, for the weather view. */
 export const weatherSource = readFileSync(
   new URL('../../vendor/whombat-contracts/weather.ts', import.meta.url),

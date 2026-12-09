@@ -204,7 +204,7 @@ The mobile app loads its fonts from the `@expo-google-fonts` packages listed und
 ### Service and system marks (`packages/brand`)
 
 The marks of the services people connect and the systems their servers run, listed one by one with their sources in
-`packages/brand/assets/marks/SOURCES.md`. 85 of them are path data from Simple Icons (<https://simpleicons.org>), released under
+`packages/brand/assets/marks/SOURCES.md`. 86 of them are path data from Simple Icons (<https://simpleicons.org>), released under
 CC0 1.0 Universal. The others:
 
 | Mark | From | Licence |
@@ -239,10 +239,10 @@ CC0 1.0 Universal. The others:
 | Windows PC | Lucide `pc-case` (Microsoft’s logo is a trademark and isn’t drawn) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | Pipedrive | pipedrive.com's site mark (the “p” on its green circle) | Pipedrive’s brand, drawn as published |
 | Ponto | myponto.com's site icon, its `rel=icon` (<https://isabel-myponto.s3.amazonaws.com/uploads/group-8.svg>, fetched 3 December 2026): the dark mark on its yellow disc; Simple Icons 16.35.0 has no Ponto or Isabel | Isabel Group’s brand (Ponto), drawn as published |
-| Radarr | Radarr's logo (<https://github.com/Radarr/Radarr>, a GPL-3.0 project) as 24-unit path data; not from Simple Icons, which has no Radarr, and where the path data came from isn't recorded | not verified yet |
+| Radarr | Radarr's `Logo/Radarr.svg` (<https://github.com/Radarr/Radarr/blob/b40c63dcfe0e51e1e2796d41a0e129bf04ff5908/Logo/Radarr.svg>, commit b40c63dcfe0e): its three paths on the 1024-unit artboard, the group offsets baked in; the near-black frame (#24292E) in `currentColor`, the triangle in its yellow; Simple Icons has no Radarr | GPL-3.0, by the Radarr team, carried under Whombat’s AGPL-3.0-only |
 | Rocky Linux | Simple Icons `rockylinux` (<https://github.com/rocky-linux/branding/blob/94e97dd30b87d909cc4f6a6838a2926f77f9ac47/logo/src/icon-black.svg>) | CC BY-SA 4.0 |
 | SABnzbd | SABnzbd's `icons/logo-arrow.svg` (<https://github.com/sabnzbd/sabnzbd>, commit b9210a280193): the arrow and its outline | GPL-2.0-or-later, by the SABnzbd team, carried under Whombat’s AGPL-3.0-only |
-| Sonarr | Sonarr's logo (<https://github.com/Sonarr/Sonarr>, a GPL-3.0 project) as 24-unit path data; not from Simple Icons, which has no Sonarr, and where the path data came from isn't recorded | not verified yet |
+| Sonarr | Sonarr's `Logo/Sonarr.svg` (<https://github.com/Sonarr/Sonarr/blob/ef70df1db3f66ae99bf4d7054335310b9fa317fa/Logo/Sonarr.svg>, commit ef70df1db3f6; `Logo/sonarr-simple.svg` there is the same drawing): the disc, ring, eye and lines in its own colours, centred on a square box; Simple Icons has no Sonarr | GPL-3.0, by the Sonarr team, carried under Whombat’s AGPL-3.0-only |
 | T3 Code | the “T3” of T3 Code's `assets/prod/logo.svg` (<https://github.com/pingdotgg/t3code>), without its black tile | MIT, Copyright (c) 2026 T3 Tools Inc. (the licence text under T3 Code above) |
 | Report tracker | Lucide `inbox` (a tracker connection shows its driver's own logo instead) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | Website or address | Lucide `activity` | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
@@ -405,7 +405,7 @@ Fetched by the Go toolchain; each module's own licence applies.
 
 ### Hermes Agent and agent-browser
 
-`pnpm hermes:install` installs, for development, Hermes Agent 0.23.6 (Nous Research,
+`pnpm hermes:install` installs, for development, Hermes Agent 1.0.0 (Nous Research,
 <https://github.com/NousResearch/hermes-agent>, MIT, below) from its git tag with the Python packages its `uv.lock`
 pins, each under its own licence, and agent-browser 0.26.0 (Vercel, <https://github.com/vercel-labs/agent-browser>,
 Apache-2.0) from the npm registry (`packages/hermes-whombat/agent-browser.json`). The appliance image builds both in
@@ -447,7 +447,7 @@ Every licence below allows distributing Whombat under AGPL-3.0-only (`pnpm notic
 
 | Licence | Packages | Next to the AGPL |
 |---|---|---|
-| MIT | 759 | permissive |
+| MIT | 760 | permissive |
 | ISC | 64 | permissive |
 | Apache-2.0 | 26 | compatible with GPL-3.0 and the AGPL; attribution and NOTICE files required |
 | BSD-3-Clause | 25 | permissive |
@@ -1163,6 +1163,7 @@ Corrected from the package's own files:
 | path-to-regexp | 8.4.2 | MIT | <https://github.com/pillarjs/path-to-regexp#readme> |
 | pdfjs-dist | 5.7.284 | Apache-2.0 | <https://mozilla.github.io/pdf.js/> |
 | peberminta | 0.10.0 | MIT | <https://github.com/mxxii/peberminta> |
+| picnic-api | 5.7.1 | MIT | <https://github.com/MRVDH/picnic-api> |
 | picocolors | 1.1.1 | ISC | <https://github.com/alexeyraspopov/picocolors#readme> |
 | picomatch | 2.3.2, 4.0.7 | MIT | <https://github.com/micromatch/picomatch> |
 | pino | 10.3.1 | MIT | <https://getpino.io> |

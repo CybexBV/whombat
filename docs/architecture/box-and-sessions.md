@@ -332,7 +332,14 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   thread on its branch, reading the branch of each listed thread and keeping it half an hour, links it to the card of
   the thread whose agent checks or lands it (the feed's `t3Thread`, T3 Code's id of that thread, from the run's
   environment; a helper's goes to its lead's card), and calls the tests, the land and the newest event by those names
-  (`software-changes.ts`). Each maker's subscriptions' week is added up into what is left of them all (`week`, 300 % for three
+  (`software-changes.ts`). What each thread at work is busy with comes from its newest items in T3 Code, read only when
+  T3 Code's list says it moved (30 items the first time, 15 after; `software-doing.ts`): a command, tool or edit is
+  reading, editing, testing (which test: the checks, screen, browser, type, lint), building, shipping (joining, a push,
+  a pull request, a release) or another command; a background command or helpers T3 Code holds the thread for, else
+  its action still running in its turn, else its newest of the last three minutes, else thinking, says what it does
+  now; after a failed test everything is fixing until a test runs again; and its last half hour goes in 20-second
+  slices, the heaviest thing in each (`doing`, `doingSince`, `trail`, with the test's, build's or step's words as the
+  card's `step`). Each maker's subscriptions' week is added up into what is left of them all (`week`, 300 % for three
   untouched): Claude's and ChatGPT's from the gateway poller's accounts, Gemini's from the Antigravity accounts in
   Fusebox's list (read once a minute). The runtime shares each maker's coding tokens equally among the work that moved in the last minute
   (threads, their helpers into the lead's card, the council's thinking seats) and puts the rest in two sinks, Whombat
@@ -346,7 +353,9 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   with a top live pulse strip, three AI model cards with smooth sparklines and combined weekly bars on the left, two
   cropped HiDPI `<canvas>` rivers sharing one display-paced frame loop at up to 60 a second (each stream keeps its
   motion between views, `flowsMotion.ts`, so a new view never makes it jump) — model tokens flowing left-to-right into
-  T3 Code threads, a dedicated Whombat card and a split Council Chamber in the middle (reading cached T3 Code reviewer
+  T3 Code threads (each card's pill saying what it is busy with, its step and for how long beside its change's chip,
+  and its last half hour as a thin coloured line along its foot), a dedicated Whombat card and a split Council Chamber
+  in the middle (reading cached T3 Code reviewer
   scores and verdicts, switching across multiple active councils, showing per-seat timers, open-ended round pips,
   wrapping synthesis, last-council resting summaries, and a matching lantern glow with live seat dots on the active
   council's lead thread), and hand-off streams in the colour of their change's state, reverse amber fix loops and vertical release and

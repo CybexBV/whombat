@@ -165,6 +165,18 @@ function screenCatalog(word: Word) {
         starting: word('flows.thread.starting'),
         council: word('flows.thread.council'),
       },
+      /** What a thread at work is busy with now, on its card's pill. */
+      doing: {
+        reading: word('flows.doing.reading'),
+        thinking: word('flows.doing.thinking'),
+        editing: word('flows.doing.editing'),
+        testing: word('flows.doing.testing'),
+        fixing: word('flows.doing.fixing'),
+        building: word('flows.doing.building'),
+        shipping: word('flows.doing.shipping'),
+        helpers: word('flows.doing.helpers'),
+        command: word('flows.doing.command'),
+      },
       council: word('flows.council'),
       round: word('flows.round'),
       roundOnly: word('flows.roundOnly'),

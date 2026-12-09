@@ -21,8 +21,6 @@ import {
   type FlowStream,
   RIVER_BOX,
   WAY_RIVER_BOX,
-  WAY_X0,
-  WAY_XT,
   type WayStream,
   type WayStreamTone,
 } from './flowsLayout';
@@ -45,13 +43,7 @@ import {
   wayLocalQuad,
   waySparkAt,
 } from './flowsMotion';
-import {
-  drawWayOverlay,
-  mixRgb,
-  type WayDrawPalette,
-  type WayVisuals,
-  wayVisualsNeedFrames,
-} from './flowsWayDraw';
+import { drawWayOverlay, type WayDrawPalette, type WayVisuals, wayVisualsNeedFrames } from './flowsWayDraw';
 import type { DeskFlowMakerId } from './types';
 
 export type { WayVisuals } from './flowsWayDraw';
@@ -109,7 +101,6 @@ export function prefersReducedMotion(): boolean {
 interface Palette extends WayDrawPalette {
   makerCss: Record<DeskFlowMakerId, string>;
   wayCss: Record<WayStreamTone, string>;
-  surfaceCss: string;
   brightCss: string;
 }
 
@@ -165,7 +156,6 @@ function readPalette(el: HTMLElement): Palette {
     brand,
     ink,
     surface: sf,
-    surfaceCss: rgbStr(sf),
     bright,
     brightCss: rgbStr(bright),
     light,
@@ -249,7 +239,7 @@ function drawRibbon(
   ctx.stroke();
 }
 
-/** Draws one right-hand delivery stream's ambient glow and filament (maker-to-status gradient when linked). */
+/** Draws one right-hand delivery stream's ambient glow and filament, in its change's colour. */
 function drawWayRibbon(
   ctx: CanvasRenderingContext2D,
   { stream: r, pts: [p0, p1, p2, p3], level }: WayRibbon,
@@ -258,15 +248,7 @@ function drawWayRibbon(
   glow: boolean,
   fade: number,
 ) {
-  let stroke: string | CanvasGradient = palette.wayCss[r.tone];
-  if (r.who && !r.short) {
-    const g = ctx.createLinearGradient(WAY_X0 - WAY_RIVER_BOX.x, 0, WAY_XT - WAY_RIVER_BOX.x, 0);
-    const leftRgb =
-      r.kind === 'fix' ? mixRgb(palette.makers[r.who], palette.way.warn, 0.5) : palette.makers[r.who];
-    g.addColorStop(0, rgbStr(leftRgb));
-    g.addColorStop(1, palette.wayCss[r.tone]);
-    stroke = g;
-  }
+  const stroke = palette.wayCss[r.tone];
   const alphaScale = (wayStreamDimmed(r, activeNodes) ? 0.12 : 1) * fade;
 
   if (glow) {
@@ -293,35 +275,6 @@ function drawWayRibbon(
   if (r.dashed) ctx.setLineDash([4, 5]);
   ctx.stroke();
   if (r.dashed) ctx.setLineDash([]);
-}
-
-/** Small directional return badge (`<`) at the midpoint of an amber fix loop flowing right to left. */
-function drawReverseBadge(
-  ctx: CanvasRenderingContext2D,
-  [p0, p1, p2, p3]: Quad,
-  palette: Palette,
-  alphaScale: number,
-) {
-  const mid = evalCubic(p0, p1, p2, p3, 0.5);
-  ctx.globalCompositeOperation = 'source-over';
-  ctx.globalAlpha = 0.92 * alphaScale;
-  ctx.fillStyle = palette.surfaceCss;
-  ctx.strokeStyle = palette.wayCss.warn;
-  ctx.lineWidth = 1.25;
-  ctx.beginPath();
-  ctx.arc(mid.x, mid.y, 8, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.moveTo(mid.x + 2.2, mid.y - 3);
-  ctx.lineTo(mid.x - 2.2, mid.y);
-  ctx.lineTo(mid.x + 2.2, mid.y + 3);
-  ctx.strokeStyle = palette.brightCss;
-  ctx.lineWidth = 1.55;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.stroke();
 }
 
 /** Pre-bakes settled left ribbons onto an offscreen canvas. */
@@ -471,7 +424,6 @@ function drawWayStill(
     ctx.beginPath();
     ctx.arc(p3.x, p3.y, r.short ? 2.2 : 2.8, 0, Math.PI * 2);
     ctx.fill();
-    if (r.reverseBadge) drawReverseBadge(ctx, pts, pal, alphaScale);
   }
   ctx.globalAlpha = 1;
 }
@@ -726,18 +678,12 @@ export const FlowRiverCanvas = memo(function FlowRiverCanvas({
             const out = c === 0 ? 1 : smoothstep(e.second);
             if (out <= 0.001) continue;
             const t = wayCometAt(e, c);
-            const cometCss =
-              r.who && (r.kind === 'check' || r.kind === 'join')
-                ? rgbStr(mixRgb(pal.makers[r.who], pal.way.ok, smoothstep(t)))
-                : endCss;
-            const cometStamp =
-              r.who && (r.kind === 'check' || r.kind === 'join') && t < 0.45 ? pal.stamps[r.who] : stamp;
-            strokeComet(rctx, pts, t, level, 6, alphaScale * out, headCss || cometCss, cometCss, r.short);
+            strokeComet(rctx, pts, t, level, 6, alphaScale * out, headCss || endCss, endCss, r.short);
             if (t > 0.02 && t < 0.98) {
               const head = evalCubic(p0, p1, p2, p3, t);
               const radius = r.short ? 4.6 + level * 2.4 : 7.5 + level * 4.5;
               rctx.globalAlpha = (pal.light ? 0.56 : r.short ? 0.78 : 0.85) * alphaScale * out;
-              rctx.drawImage(cometStamp, head.x - radius, head.y - radius, radius * 2, radius * 2);
+              rctx.drawImage(stamp, head.x - radius, head.y - radius, radius * 2, radius * 2);
             }
           }
 
@@ -766,8 +712,6 @@ export const FlowRiverCanvas = memo(function FlowRiverCanvas({
           const flareR = r.short ? 5.2 + level * 2.2 : 8.5 + level * 3.8;
           rctx.globalAlpha = (pal.light ? 0.5 : r.short ? 0.68 : 0.75) * pulse * alphaScale;
           rctx.drawImage(stamp, p3.x - flareR, p3.y - flareR, flareR * 2, flareR * 2);
-
-          if (r.reverseBadge) drawReverseBadge(rctx, pts, pal, alphaScale);
         }
       } else {
         sc.wayStaticLayer = null;

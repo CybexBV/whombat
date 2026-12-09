@@ -24,6 +24,7 @@ import type {
   DeskFlowSeat,
   DeskFlowShip,
   DeskFlowThread,
+  DeskFlowTrailPart,
   DeskFlowWeek,
   DeskFlowWhombat,
   DeskGrid,
@@ -79,7 +80,7 @@ export const DESK_GRID_MAX = 39;
 export const DESK_OUTPUTS_MAX = 4;
 export const DESK_SCREEN_ID_RE = /^(box|out_[a-z0-9-]{1,40}|scr_[A-Za-z0-9_-]{8,40})$/;
 export const DESK_WIDGET_REF_RE =
-  /^(server|connection|device|widget|account|house):[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
+  /^(server|connection|device|widget|account|house|homebox):[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
 export const DESK_SHAPE_RE = /^([1-9]|[1-3][0-9])x([1-9]|[1-3][0-9])$/;
 export const DESK_OUTPUT_KEY_RE = /^[a-z0-9-]{1,40}$/;
 /** The forecast's bounds (core weather.ts): hours from now on, and today and the days after it. */
@@ -101,6 +102,20 @@ export const DESK_FLOW_SOURCES = ['models', 'code', 'builds'] as const;
 /** Where a maker's output goes: the coding agents, Whombat itself, another program. */
 export const DESK_FLOW_TO = ['code', 'whombat', 'other'] as const;
 export const DESK_FLOW_THREADS_MAX = 6;
+/** What a coding thread is busy with, and its last half hour in at most this many parts (core's `DeskFlowThread`). */
+export const DESK_FLOW_DOINGS = [
+  'reading',
+  'thinking',
+  'editing',
+  'testing',
+  'fixing',
+  'building',
+  'shipping',
+  'helpers',
+  'command',
+] as const;
+export const DESK_FLOW_TRAIL_S = 1800;
+export const DESK_FLOW_TRAIL_MAX = 90;
 export const DESK_FLOW_COUNCILS_MAX = 4;
 export const DESK_FLOW_MINUTES = 60;
 /** The machines the software is made on, side by side, and their hour of points. */
@@ -464,7 +479,29 @@ function parseFlowThread(v: unknown): DeskFlowThread | null {
     helpers: count(v.helpers),
     assistant: typeof v.assistant === 'boolean' ? v.assistant : undefined,
     inflow: parseInflow(v.inflow),
+    doing: oneOf(v.doing, DESK_FLOW_DOINGS),
+    doingSince: time(v.doingSince),
+    trail: parseTrail(v.trail),
   });
+}
+
+/**
+ * A thread's last half hour, part by part: a part keeps its seconds when what it did is a kind this page doesn't know
+ * (it draws as nothing), so the parts still end at now.
+ */
+function parseTrail(v: unknown): DeskFlowTrailPart[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const parts = some(v, DESK_FLOW_TRAIL_MAX, (x) => {
+    if (!isObj(x)) return null;
+    const s = int(x.s, 1, DESK_FLOW_TRAIL_S);
+    if (s === undefined) return null;
+    return defined({
+      doing: oneOf(x.doing, DESK_FLOW_DOINGS),
+      s,
+      failed: typeof x.failed === 'boolean' ? x.failed : undefined,
+    });
+  });
+  return parts.length > 0 ? parts : undefined;
 }
 
 function parseFlowSeat(v: unknown): DeskFlowSeat | null {
@@ -937,6 +974,9 @@ export function parseView(v: unknown): DeskWidgetView | null {
         missing: flowSources(v.missing),
         down: flowSources(v.down),
       });
+    case 'homebox':
+      // The box's own screen doesn't draw a Home box's widget yet; it leaves the slot empty as for any kind it doesn't know.
+      return null;
   }
 }
 
