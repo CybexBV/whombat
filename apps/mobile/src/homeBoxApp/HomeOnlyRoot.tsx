@@ -23,7 +23,7 @@ import { useTheme } from '../theme/theme';
 import { ToastHost } from '../ui/Toast';
 import { type HomeAccount, HomeAccountContext } from './account';
 import { type HomeDevice, HomeDeviceContext } from './device';
-import { type HomeOnlyStart, homeOnlyBurrow, homeOnlyFirstRoute, noWhombatClient } from './homeOnly';
+import { type HomeOnlyStart, homeOnlyBurrow, homeOnlyRoutes, noWhombatClient } from './homeOnly';
 import {
   HomeBoxAddScreen,
   HomeBoxPeopleScreen,
@@ -64,7 +64,10 @@ export function HomeOnlyRoot({
   const [client] = useState(noWhombatClient);
   const [navRef] = useState(() => createNavigationContainerRef<RootStackParamList>());
   const burrow = useMemo(() => homeOnlyBurrow({ name, locale: rawLocale }), [name, rawLocale]);
-  const first = homeOnlyFirstRoute(start);
+  const [initialState] = useState(() => {
+    const routes = homeOnlyRoutes(start);
+    return { index: routes.length - 1, routes };
+  });
   const navTheme = useMemo(() => {
     const base = theme.dark ? DarkTheme : DefaultTheme;
     return {
@@ -98,25 +101,16 @@ export function HomeOnlyRoot({
         <BurrowContextsProvider value={burrow}>
           <HomeDeviceContext.Provider value={device}>
             <HomeAccountContext.Provider value={account}>
-              <NavigationContainer ref={navRef} theme={navTheme}>
+              <NavigationContainer ref={navRef} theme={navTheme} initialState={initialState}>
                 <Stack.Navigator
-                  initialRouteName={first.name}
                   screenOptions={{
                     headerShown: false,
                     contentStyle: { backgroundColor: theme.colors.bg },
                     animation: 'slide_from_right',
                   }}
                 >
-                  <Stack.Screen
-                    name="HomeBoxAdd"
-                    component={HomeBoxAddScreen}
-                    {...(first.name === 'HomeBoxAdd' && first.params && { initialParams: first.params })}
-                  />
-                  <Stack.Screen
-                    name="HomeBox"
-                    component={HomeBoxScreen}
-                    {...(first.name === 'HomeBox' && { initialParams: first.params })}
-                  />
+                  <Stack.Screen name="HomeBoxAdd" component={HomeBoxAddScreen} />
+                  <Stack.Screen name="HomeBox" component={HomeBoxScreen} />
                   <Stack.Screen name="HomeBoxSettings" component={HomeBoxSettingsScreen} />
                   <Stack.Screen name="HomeBoxPeople" component={HomeBoxPeopleScreen} />
                   <Stack.Screen name="HomeRoom" component={HomeRoomScreen} />

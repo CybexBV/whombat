@@ -9,7 +9,13 @@ import { homeBoxAppWords, type ManageHomeRow, manageHomeRows } from '@whombat/cl
 import { describe, expect, it, vi } from 'vitest';
 import { standaloneHomeRows } from '../managed/manageWhombats';
 import { homeAccountOf, ownLinkAccountView } from './account';
-import { homeOnlyBurrow, homeOnlyFirstRoute, noWhombatClient, noWhombatSession } from './homeOnly';
+import {
+  homeOnlyBurrow,
+  homeOnlyFirstRoute,
+  homeOnlyRoutes,
+  noWhombatClient,
+  noWhombatSession,
+} from './homeOnly';
 
 const S = homeBoxAppWords('en').standalone.phone;
 const BOX = '12D3KooWQ9bS5mVd4yTtKX3hZJvnU6b1mRk8pEwzFq2cN7oAxGhL';
@@ -40,6 +46,14 @@ describe('the Home-only pages', () => {
       name: 'HomeBox',
       params: { box: BOX },
     });
+  });
+
+  it('open a Home box’s Settings or People over its Home page, so back goes there', () => {
+    expect(homeOnlyRoutes({ screen: 'box', box: BOX, page: 'people' })).toEqual([
+      { name: 'HomeBox', params: { box: BOX } },
+      { name: 'HomeBoxPeople', params: { box: BOX } },
+    ]);
+    expect(homeOnlyRoutes({ screen: 'add' })).toEqual([{ name: 'HomeBoxAdd', params: undefined }]);
   });
 
   it('have no Whombat: its session never opens and every call is refused at once', async () => {

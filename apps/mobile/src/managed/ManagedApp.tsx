@@ -103,6 +103,7 @@ import {
 } from './env';
 import { documentTextFile } from './expoStores';
 import { HomeOnlyPages } from './HomeOnlyPages';
+import { signedInHomeLink, useSignedOutHomeLinks } from './homeLinkOpen';
 import { appUrl, type IncomingLink } from './incoming';
 import type { KitPrinter } from './KitWays';
 import { AccountWhombats, type JoinedWays, JoinedWhombats } from './ManageWhombats';
@@ -489,6 +490,15 @@ export function ManagedApp() {
     };
   }, [onUrl]);
 
+  // A Whombat Home's link with no account signed in: in the joined Whombat shown now, else the Home-only pages.
+  const takeLink = useCallback(() => setLinkIn(null), []);
+  useSignedOutHomeLinks(linkIn, links, {
+    showing: community?.name === 'open',
+    signedOut: cloud === null,
+    taken: takeLink,
+    openHomes: setHomes,
+  });
+
   // One request per one-use token, however often this runs.
   useEffect(() => {
     if (!verifying) return;
@@ -731,8 +741,8 @@ export function ManagedApp() {
         text={managedCopyHere.connection.unsupported}
       />
     );
-  // A Whombat Home needs no Whombat and no account: its pages, from the first screen or the joined Whombats' list.
-  if (!cloud && !cloudSignIn && homes)
+  // A Whombat Home needs no Whombat and no account: its pages, from the first screen, the joined list or a link.
+  if (!cloud && homes)
     return <HomeOnlyPages start={homes} control={null} name={null} onBack={() => setHomes(null)} />;
   // A new install starts with “Join a Whombat” (LNK-44): no cloud sign-in is needed to use one. A phone signed in
   // through the cloud kept its session and never sees this; signing in that way stays one tap away.
@@ -879,6 +889,8 @@ function SignedIn({
     return known.enrolled ? { name: 'open' } : { name: 'pair', device: known.device };
   });
   const [, bump] = useState(0);
+  const routeNow = useRef(route);
+  routeNow.current = route;
 
   // Why the list opened in place of a Whombat (AP-696): shown until the list is left.
   const [gone, setGone] = useState<{ device: string; reason: GoneReason; name: string | null } | null>(null);
@@ -967,6 +979,14 @@ function SignedIn({
       switchActiveAppliance(registry, WhombatLive, known.device);
       pushConnectReturn({ device: known.device, back: asStarted(linkIn.back, started), entry: linkIn.entry });
       return setRoute({ name: 'open' });
+    }
+    // A Whombat Home's page or invite: in the Whombat used last, as any link, or the Home-only pages without one.
+    if (linkIn.kind === 'home') {
+      const last = registry.lastUsed();
+      const showing = routeNow.current.name === 'open';
+      return setRoute(
+        signedInHomeLink(linkIn, { lastKnown: last ? registry.get(last) : undefined, showing }, links),
+      );
     }
     if (linkIn.kind === 'path') {
       const last = registry.lastUsed();

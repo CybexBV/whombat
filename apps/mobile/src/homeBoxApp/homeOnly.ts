@@ -12,8 +12,13 @@ import { peopleFrom, viewerOf } from '../data/people';
 import { createNowStore } from '../lib/now';
 import { deviceTimeZone, resolveTimeZone } from '../lib/time';
 
-/** Where the Home-only pages start: adding a Home box (with an invite link), or one Home box's Home page. */
-export type HomeOnlyStart = { screen: 'add'; invite?: string } | { screen: 'box'; box: string };
+/**
+ * Where the Home-only pages start: adding a Home box (with an invite link), or one Home box's Home page (or its Settings
+ * or People, over its Home page).
+ */
+export type HomeOnlyStart =
+  | { screen: 'add'; invite?: string }
+  | { screen: 'box'; box: string; page?: 'settings' | 'people' };
 
 /** The first page of the Home-only pages, as the navigator names it. */
 export function homeOnlyFirstRoute(
@@ -24,6 +29,21 @@ export function homeOnlyFirstRoute(
   return start.screen === 'box'
     ? { name: 'HomeBox', params: { box: start.box } }
     : { name: 'HomeBoxAdd', params: start.invite ? { invite: start.invite } : undefined };
+}
+
+/** The pages the Home-only pages open with, the last on top: a Home box's Settings or People go over its Home page. */
+export function homeOnlyRoutes(
+  start: HomeOnlyStart,
+): (
+  | ReturnType<typeof homeOnlyFirstRoute>
+  | { name: 'HomeBoxSettings' | 'HomeBoxPeople'; params: { box: string } }
+)[] {
+  const first = homeOnlyFirstRoute(start);
+  if (start.screen !== 'box' || !start.page) return [first];
+  return [
+    first,
+    { name: start.page === 'settings' ? 'HomeBoxSettings' : 'HomeBoxPeople', params: { box: start.box } },
+  ];
 }
 
 const CLOSED: ConnectionState = { status: 'closed', reason: 'offline' };

@@ -26,6 +26,8 @@ export function HomeOnlyPages({
     require('../homeBoxApp/HomeOnlyRoot') as typeof import('../homeBoxApp/HomeOnlyRoot');
   return (
     <HomeOnlyRoot
+      // A link to another Home page opens the pages afresh there.
+      key={JSON.stringify(start)}
       start={start}
       device={nativeHomeDevice()}
       account={account}
