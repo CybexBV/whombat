@@ -52,6 +52,18 @@ export function composerBottomPadding(deviceInset: number, below: BelowComposer,
   return bottomPadding(34, deviceInset, 10);
 }
 
+/**
+ * The least room above a screen's first row. A status bar gives more; where nothing of the system's sits above the
+ * window (the iPhone Duo keeps its clock down the side), the top row would otherwise start on the screen's rounded
+ * edge.
+ */
+export const TOP_EDGE_ROOM = 12;
+
+/** The room above a screen's first row: the status bar's inset, or `TOP_EDGE_ROOM` where there is none. */
+export function screenTopRoom(deviceInset: number): number {
+  return Math.max(deviceInset, TOP_EDGE_ROOM);
+}
+
 /** A conversation's side padding (AP-706): messages, cards and pictures take the width between. */
 export const CHAT_GUTTER = 14;
 /** The space between a conversation's messages. */
