@@ -112,3 +112,33 @@ func TestHelperDoesNotImportManager(t *testing.T) {
 		t.Fatalf("no package of %s among the helper's dependencies: is that still the module's path?", module)
 	}
 }
+
+func TestServerExitsCleanlyAtMaxLifetime(t *testing.T) {
+	d := t.TempDir()
+	fake, err := activator.NewFake(filepath.Join(d, "fake"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := ops.New(ops.Config{DeviceID: "d", Env: "dev", PinnedRootPath: filepath.Join(d, "none"), MirrorDir: d,
+		StagingDir: d, AssignmentPath: filepath.Join(d, "a"), NetworkCandidatesDir: d, StateDir: filepath.Join(d, "st")}, fake)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sock := filepath.Join(d, "h.sock")
+	a, _ := net.ResolveUnixAddr("unix", sock)
+	ln, err := net.ListenUnix("unix", a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{H: h, ManagerUID: uint32(os.Getuid()), IdleTimeout: time.Hour, MaxLifetime: 50 * time.Millisecond}
+	done := make(chan error, 1)
+	go func() { done <- s.Serve(context.Background(), ln) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Serve returned error: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Serve did not exit at MaxLifetime")
+	}
+}

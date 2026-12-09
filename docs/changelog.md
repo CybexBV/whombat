@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 9 December 2026
 
+- Whombat runs noticeably cooler and quieter on desk screens, especially on the Software page, while keeping its
+  animations just as smooth.
 - Manage your Whombats shows all your Whombats on one page, on the web and in the phone app: open one, rename it, change
   its purpose and colour, forget it on this device or remove it from Whombat Link, and add a new one.
 - The phone app's top row is tidier: your Whombat shows its assistant's face, the count from your other Whombats sits

@@ -6,7 +6,10 @@ package consoleapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -307,7 +310,16 @@ func (s *Server) Handler() http.Handler {
 		if !web.Method(w, r, http.MethodGet) {
 			return
 		}
-		web.JSON(w, http.StatusOK, s.State(r.Context()))
+		st := s.State(r.Context())
+		if etag := stateETag(st); etag != "" {
+			w.Header().Set("ETag", etag)
+			w.Header().Set("X-Console-Now", st.Now)
+			if r.Header.Get("If-None-Match") == etag {
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
+		}
+		web.JSON(w, http.StatusOK, st)
 	})
 	// The desk (§2.5): thin, checked pass-throughs to the runtime's desk socket. The page sends the fields named here;
 	// the server builds the runtime's request itself, so nothing else reaches the socket.
@@ -547,4 +559,21 @@ func deskError(w http.ResponseWriter, err error) {
 	default:
 		web.Error(w, http.StatusBadGateway, "failed")
 	}
+}
+
+// stateETag hashes a State without its per-second clock fields (`Now`, `Desk.Now`) so unchanged polls answer 304 Not
+// Modified with an empty body instead of transferring and re-parsing the full state every second.
+func stateETag(st State) string {
+	st.Now = ""
+	if st.Desk != nil {
+		d := *st.Desk
+		d.Now = ""
+		st.Desk = &d
+	}
+	b, err := json.Marshal(st)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(b)
+	return fmt.Sprintf(`"%x"`, sum[:12])
 }
