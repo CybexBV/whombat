@@ -19,6 +19,7 @@ type fakeOps struct {
 	answers []error
 	copies  int
 	clears  []state.PolicyKeep
+	fulls   []bool
 	clearOK bool
 }
 
@@ -32,8 +33,9 @@ func (f *fakeOps) copy(context.Context, string) error {
 	return err
 }
 
-func (f *fakeOps) clear(_ context.Context, keep state.PolicyKeep, now time.Time) *Clearing {
+func (f *fakeOps) clear(_ context.Context, keep state.PolicyKeep, full bool, now time.Time) *Clearing {
 	f.clears = append(f.clears, keep)
+	f.fulls = append(f.fulls, full)
 	if !f.clearOK {
 		return &Clearing{At: now, Error: "prune stopped"}
 	}
@@ -54,13 +56,66 @@ func stepOf(t *testing.T, err error) string {
 	return oe.Step
 }
 
-// A full space (507) is cleared harder, once, and the copy tried again: when that works the copy worked.
+// A full space (507) is cleared harder, once, as a full space (a prune that writes nothing), and the copy tried again:
+// when that works the copy worked.
 func TestFullSpaceClearsHarderAndTriesOnce(t *testing.T) {
 	now := time.Date(2026, 12, 9, 4, 0, 0, 0, time.UTC)
 	ops := &fakeOps{answers: []error{full()}, clearOK: true}
 	cl, err := copyNewest(context.Background(), ops, "sn-new", now)
-	if err != nil || ops.copies != 2 || !slices.Equal(ops.clears, []state.PolicyKeep{LinkKeepFull}) || cl == nil || !cl.OK {
-		t.Fatalf("err %v, copies %d, clears %v, clearing %v", err, ops.copies, ops.clears, cl)
+	if err != nil || ops.copies != 2 || !slices.Equal(ops.clears, []state.PolicyKeep{LinkKeepFull}) ||
+		!slices.Equal(ops.fulls, []bool{true}) || cl == nil || !cl.OK {
+		t.Fatalf("err %v, copies %d, clears %v (full %v), clearing %v", err, ops.copies, ops.clears, ops.fulls, cl)
+	}
+}
+
+// fakePruner records restic's forgets and prunes at the space; forgetErr answers the first forget.
+type fakePruner struct {
+	calls     []string
+	forgetErr error
+}
+
+func (f *fakePruner) ForgetSnapshotsRepacking(_ context.Context, ids []string, maxRepack int64) (string, error) {
+	f.calls = append(f.calls, fmt.Sprintf("forget %v repack %d", ids, maxRepack))
+	err := f.forgetErr
+	f.forgetErr = nil
+	return "", err
+}
+
+func (f *fakePruner) Prune(_ context.Context, maxRepack int64) (string, error) {
+	f.calls = append(f.calls, fmt.Sprintf("prune repack %d", maxRepack))
+	return "", nil
+}
+
+// A full space is pruned without writing anything again (restic can't write the repacked packs there), also when no
+// backup goes (an interrupted copy's packs take room); otherwise the prune writes at most what the space has free, and
+// when Link refuses even that it prunes once more writing nothing, so the forgotten backups' packs never stay.
+func TestLinkPruneWritesNothingWhenFull(t *testing.T) {
+	ctx := context.Background()
+	const free = 5_000_000_000
+	for _, tc := range []struct {
+		name      string
+		ids       []string
+		full      bool
+		forgetErr error
+		want      []string
+		fails     bool
+	}{
+		{"full", []string{"a", "b"}, true, nil, []string{"forget [a b] repack 0"}, false},
+		{"full, nothing to forget", nil, true, nil, []string{"prune repack 0"}, false},
+		{"daily", []string{"a"}, false, nil, []string{"forget [a] repack 5000000000"}, false},
+		{"daily, nothing to forget", nil, false, nil, nil, false},
+		{"daily, refused for room", []string{"a"}, false, full(),
+			[]string{"forget [a] repack 5000000000", "prune repack 0"}, false},
+		{"daily, another failure", []string{"a"}, false, errors.New("restic forget: exit 1"),
+			[]string{"forget [a] repack 5000000000"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &fakePruner{forgetErr: tc.forgetErr}
+			err := pruneLink(ctx, p, tc.ids, tc.full, free)
+			if (err != nil) != tc.fails || !slices.Equal(p.calls, tc.want) {
+				t.Fatalf("err %v, calls %q", err, p.calls)
+			}
+		})
 	}
 }
 
@@ -113,6 +168,15 @@ func TestLinkKeepNeverDropsTheNewest(t *testing.T) {
 	harder := linkDrop(own, LinkKeepFull, now)
 	if kept := len(own) - len(harder); kept < 3 || kept > 3+2+2 || len(harder) <= len(drop) {
 		t.Fatalf("harder kept %d", kept)
+	}
+}
+
+// What restic writes to Link fits under control's limit for one object (Cloudflare in front of control refuses bodies
+// over 100 MB): a pack is at most the pack size, restic's largest chunk (8 MiB) and its header.
+func TestLinkPacksFitTheObjectLimit(t *testing.T) {
+	const largestChunk, header = 8 << 20, 1 << 20
+	if pack := state.RemotePackSizeMB<<20 + largestChunk + header; pack > device.LinkBackupObjectMaxBytes {
+		t.Fatalf("a pack of up to %d bytes, Link takes %d", pack, device.LinkBackupObjectMaxBytes)
 	}
 }
 

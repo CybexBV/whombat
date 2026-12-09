@@ -5,7 +5,8 @@ package offsite
 // type. Each run asks the manager for access (a token for 24 hours that writes only this box's space), so nothing
 // secret is kept on the box. The space is paid for by the account and has a quota, so the copy is lighter than a
 // bucket's: only the newest backup, at most once a day, and a keep of its own (7 daily, 4 weekly, 6 monthly). When the
-// space is full the copy clears harder (3, 2, 2) and tries once more; it never removes the newest backup there.
+// space is full the copy clears harder (3, 2, 2), with a prune that writes nothing again, and tries once more; it never
+// removes the newest backup there.
 
 import (
 	"context"
@@ -254,7 +255,7 @@ func copyLink(ctx context.Context, c *state.Config, p *Place, main *state.Destin
 		st.Copied, st.Cleared, st.LastCopy = nil, nil, nil
 		return &Result{}, nil
 	}
-	ops := resticLinkOps{c: c, target: target, paired: paired, keys: keys}
+	ops := resticLinkOps{c: c, target: target, paired: paired, keys: keys, free: max(0, a.QuotaBytes-a.UsedBytes)}
 	res := &Result{}
 	newest := snaps[len(snaps)-1]
 	if nid := newest.Tag(manifest.TagIDPrefix); nid != "" && !inCopy[nid] {
@@ -277,7 +278,7 @@ func copyLink(ctx context.Context, c *state.Config, p *Place, main *state.Destin
 		res.Copied, res.Newest = 1, nid
 	}
 	if st.Clearing == nil || now.Sub(st.Clearing.At) >= ClearEvery || now.Before(st.Clearing.At) {
-		st.Clearing = ops.clear(ctx, LinkKeep, now)
+		st.Clearing = ops.clear(ctx, LinkKeep, false, now)
 		if !st.Clearing.OK {
 			logf("offsite: clearing old copies at %s failed: %s", LinkDisplay, st.Clearing.Error)
 		}
@@ -305,8 +306,9 @@ func copyLink(ctx context.Context, c *state.Config, p *Place, main *state.Destin
 type linkOps interface {
 	// copy copies one snapshot of the main place there.
 	copy(ctx context.Context, id string) error
-	// clear removes this box's backups there that keep doesn't keep (never the newest), and prunes.
-	clear(ctx context.Context, keep state.PolicyKeep, now time.Time) *Clearing
+	// clear removes this box's backups there that keep doesn't keep (never the newest), and prunes. full: the space has
+	// no room left, so the prune writes nothing again and runs even when no backup goes (see pruneLink).
+	clear(ctx context.Context, keep state.PolicyKeep, full bool, now time.Time) *Clearing
 }
 
 // copyNewest copies the newest backup; a full space is cleared harder (LinkKeepFull) and the copy tried once more,
@@ -319,7 +321,7 @@ func copyNewest(ctx context.Context, ops linkOps, id string, now time.Time) (*Cl
 	if !errors.Is(err, restic.ErrFull) {
 		return nil, classifyLink(err, StepCopy)
 	}
-	cl := ops.clear(ctx, LinkKeepFull, now)
+	cl := ops.clear(ctx, LinkKeepFull, true, now)
 	if !cl.OK {
 		return cl, stepErr(StepFull, fmt.Errorf("%w; clearing older copies: %s", err, cl.Error))
 	}
@@ -337,11 +339,13 @@ type resticLinkOps struct {
 	target restic.Repo
 	paired restic.Repo
 	keys   listing.Keys
+	// free is what the account's space had free when Link gave this run access (bytes): how much a prune may write.
+	free int64
 }
 
 func (o resticLinkOps) copy(ctx context.Context, id string) error { return o.paired.CopyFrom(ctx, id) }
 
-func (o resticLinkOps) clear(ctx context.Context, keep state.PolicyKeep, now time.Time) *Clearing {
+func (o resticLinkOps) clear(ctx context.Context, keep state.PolicyKeep, full bool, now time.Time) *Clearing {
 	there, err := o.target.Snapshots(ctx, manifest.TagProduct)
 	if err != nil {
 		return &Clearing{At: now, OK: false, Error: state.OneLine(err.Error(), 300)}
@@ -350,14 +354,42 @@ func (o resticLinkOps) clear(ctx context.Context, keep state.PolicyKeep, now tim
 	if err != nil {
 		return &Clearing{At: now, OK: false, Error: state.OneLine(err.Error(), 300)}
 	}
-	ids := linkDrop(own, keep, now)
-	if len(ids) == 0 {
-		return &Clearing{At: now, OK: true}
-	}
-	if _, err := o.target.ForgetSnapshots(ctx, ids); err != nil {
+	if err := pruneLink(ctx, o.target, linkDrop(own, keep, now), full, o.free); err != nil {
 		return &Clearing{At: now, OK: false, Error: state.OneLine(err.Error(), 300)}
 	}
 	return &Clearing{At: now, OK: true}
+}
+
+// pruner is restic's forget and prune at the space (tests fake it).
+type pruner interface {
+	ForgetSnapshotsRepacking(ctx context.Context, ids []string, maxRepack int64) (string, error)
+	Prune(ctx context.Context, maxRepack int64) (string, error)
+}
+
+// pruneLink removes the snapshots ids at Whombat Link and prunes. A prune frees a pack that is only partly used by
+// writing its used part into a new pack first, and Link refuses new packs past the account's quota: a full space would
+// stop every such prune after its forget took the snapshots, and the space would stay full for good. So when the space
+// is full (full) the prune writes nothing again: it deletes the packs nothing uses any more, and it runs even when no
+// snapshot goes, because the packs a copy or a prune that was stopped left behind take room too. Otherwise the prune
+// writes at most what the space had free (free), and when Link refuses even that (another box or this run's copy took
+// the room meanwhile) it prunes once more writing nothing, so what the forget took never keeps its packs.
+func pruneLink(ctx context.Context, r pruner, ids []string, full bool, free int64) error {
+	if full {
+		if len(ids) > 0 {
+			_, err := r.ForgetSnapshotsRepacking(ctx, ids, restic.RepackNone)
+			return err
+		}
+		_, err := r.Prune(ctx, restic.RepackNone)
+		return err
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	_, err := r.ForgetSnapshotsRepacking(ctx, ids, free)
+	if errors.Is(err, restic.ErrFull) {
+		_, err = r.Prune(ctx, restic.RepackNone)
+	}
+	return err
 }
 
 // linkDrop are the snapshots (restic ids) keep doesn't keep among this box's own at Whombat Link, never the newest.

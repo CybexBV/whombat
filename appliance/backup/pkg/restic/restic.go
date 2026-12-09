@@ -653,10 +653,42 @@ func (r Repo) ForgetHosts(ctx context.Context, tag string, hosts []string, keep 
 // write into too is cleared by the caller's own choice of snapshots, never by a filter that may match theirs. ids must
 // name at least one snapshot.
 func (r Repo) ForgetSnapshots(ctx context.Context, ids []string) (string, error) {
+	return r.ForgetSnapshotsRepacking(ctx, ids, RepackAny)
+}
+
+// How much a prune may write again. restic frees a pack that is only partly used by writing its used part into a new
+// pack first and deleting the old one after, so a prune needs room for those new packs; a destination with none left
+// refuses them and the prune stops, after a forget already took the snapshots. RepackNone writes no data at all: packs
+// nothing uses any more go, so do packs an interrupted run left that no index names, and only the index is written again
+// (restic's own advice for a full repository is `prune --max-repack-size 0`). RepackAny is restic's own choice.
+const (
+	RepackAny  int64 = -1
+	RepackNone int64 = 0
+)
+
+func repackArgs(maxRepack int64) []string {
+	if maxRepack < 0 {
+		return nil
+	}
+	return []string{"--max-repack-size", strconv.FormatInt(maxRepack, 10)}
+}
+
+// ForgetSnapshotsRepacking is ForgetSnapshots whose prune writes at most maxRepack bytes of packs again (RepackAny,
+// RepackNone or a number of bytes).
+func (r Repo) ForgetSnapshotsRepacking(ctx context.Context, ids []string, maxRepack int64) (string, error) {
 	if len(ids) == 0 {
 		return "", errors.New("restic forget: no snapshots named")
 	}
-	args := append([]string{"forget", "--prune"}, ids...)
+	args := append(append([]string{"forget", "--prune"}, repackArgs(maxRepack)...), ids...)
+	var out bytes.Buffer
+	_, err := r.unlocked(ctx, &out, args...)
+	return out.String(), err
+}
+
+// Prune removes what no snapshot names any more (`restic prune`), writing at most maxRepack bytes of packs again
+// (RepackAny, RepackNone or a number of bytes).
+func (r Repo) Prune(ctx context.Context, maxRepack int64) (string, error) {
+	args := append([]string{"prune"}, repackArgs(maxRepack)...)
 	var out bytes.Buffer
 	_, err := r.unlocked(ctx, &out, args...)
 	return out.String(), err
