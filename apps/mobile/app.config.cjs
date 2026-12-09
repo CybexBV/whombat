@@ -173,6 +173,9 @@ module.exports = {
     infoPlist: {
       NSAppTransportSecurity: { NSAllowsArbitraryLoads: allowCleartext, NSAllowsLocalNetworking: true },
       ...permissions,
+      // The Bonjour types the app may browse for: iOS lets an app look only for the types it lists here. A Whombat Home
+      // box announces this one on the Wi-Fi (modules/whombat-lan), so a person without a Whombat can add theirs.
+      NSBonjourServices: ['_whombat-homebox._tcp'],
       CFBundleAllowMixedLocalizations: true,
       ITSAppUsesNonExemptEncryption: false,
     },

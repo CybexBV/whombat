@@ -6,7 +6,7 @@
  * draws it, the app opens and forgets.
  */
 
-import type { LinkedBox } from '@whombat/client/home-box-app';
+import type { LinkedBox, ManageHomeRow } from '@whombat/client/home-box-app';
 import {
   type ApplianceSummary,
   type HomeRow,
@@ -261,4 +261,19 @@ export function changedName(typed: string, current: string): string | null {
 export function accountInitial(account: { email: string; name?: string | null }): string {
   const from = account.name?.trim() || account.email.trim();
   return ([...from][0] ?? '?').toLocaleUpperCase();
+}
+
+/**
+ * A home that opens in none of the person's Whombats (they have none, or none carries it) but that the phone reaches by
+ * itself, on the home network or through its own Link, opens in the Home-only pages; a join still waiting doesn't.
+ */
+export function standaloneHomeRows(
+  rows: readonly ManageHomeRow[],
+  entries: readonly { box: string; state: string; reach: readonly unknown[] }[],
+): ManageHomeRow[] {
+  return rows.map((row) => {
+    if (row.opens) return row;
+    const entry = entries.find((e) => e.box === row.box);
+    return entry?.state === 'ready' && entry.reach.length > 0 ? { ...row, opens: true } : row;
+  });
 }

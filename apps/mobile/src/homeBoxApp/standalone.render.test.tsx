@@ -1,0 +1,303 @@
+/**
+ * A Whombat Home with no Whombat, on the phone: Add a Whombat Home finds the Home box on this phone's Wi-Fi (or takes
+ * the address its screen shows) and joins it straight, keeping it on the phone with its home-network address; the own
+ * Link's part shows the code that adds the Home box to the person's account and confirms it there, terms first, and
+ * says to turn the Link on for updates while nothing else brings them.
+ */
+import { homeBoxEntries } from '@whombat/client/home-box/v2';
+import {
+  fillWords,
+  homeAppApi,
+  homeBoxAppWords,
+  homeBoxName,
+  homeBoxStatus,
+  homeConnectionView,
+  homePowers,
+  homeSessionApi,
+  memoryOwnHomeBoxStore,
+} from '@whombat/client/home-box-app';
+import { createFakeHomeApp } from '@whombat/client/home-box-app/fake';
+import { SUBSCRIPTION_TERMS_VERSION, whombatLinkText } from '@whombat/client/managed';
+import type { ReactNode } from 'react';
+import { act } from 'react-test-renderer';
+import { describe, expect, it, vi } from 'vitest';
+import { renderOnPhone } from '../test/render';
+import { HomeBoxAddPage } from './AddPage';
+import { type HomeAccount, HomeAccountContext } from './account';
+import { type HomeDevice, HomeDeviceContext } from './device';
+import type { HomeBoxHere } from './here';
+import type { HomeJoinDeps } from './joinDeps';
+import { OwnLinkPart } from './OwnLinkPart';
+import { memoryHomeIdentityStore } from './stores';
+
+vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
+// The Whombat mark is drawn with react-native-svg, which a test doesn't load.
+vi.mock('../ui/WhombatLogo', () => ({ WhombatLogo: () => null }));
+vi.mock('../navigation/hooks', () => ({
+  useAppNavigation: () => ({ navigate: () => {}, goBack: () => {}, canGoBack: () => true }),
+}));
+vi.mock('../settings/SettingsPages', async () => {
+  const { createElement } = await import('react');
+  const { Text, View } = await import('react-native');
+  return {
+    SettingsPage: ({ title, children }: { title: string; children: ReactNode }) =>
+      createElement(View, null, createElement(Text, null, title), children),
+  };
+});
+vi.mock('../managed/ui', async () => {
+  const { createElement } = await import('react');
+  const { Text, TextInput } = await import('react-native');
+  return {
+    ErrorLine: ({ text }: { text?: string | null }) => (text ? createElement(Text, null, text) : null),
+    Field: ({
+      label,
+      value,
+      onChangeText,
+    }: {
+      label: string;
+      value: string;
+      onChangeText: (v: string) => void;
+    }) => createElement(TextInput, { accessibilityLabel: label, value, onChangeText }),
+  };
+});
+vi.mock('../all/host', () => ({ useAllSnapshots: () => [], useAllWhombats: () => null }));
+
+const W = homeBoxAppWords('en');
+const S = W.standalone.phone;
+const BOX = '12D3KooWQ9bS5mVd4yTtKX3hZJvnU6b1mRk8pEwzFq2cN7oAxGhL';
+const FINGERPRINT = 'NHZRP-4ZBFM-2NR2L-4L5XF-4M4GB';
+
+/** A real phone's part of Whombat Home with no Whombat: its own list starts empty, and there is no demo world. */
+function noWhombatPhone(): HomeDevice {
+  return {
+    own: memoryOwnHomeBoxStore(),
+    identity: memoryHomeIdentityStore(),
+    appVersion: 'test',
+    phoneName: () => 'Phone',
+    demo: null,
+  };
+}
+
+function directDeps(nearby: Awaited<ReturnType<NonNullable<HomeJoinDeps['findNearby']>>>) {
+  const joinDirect = vi.fn<NonNullable<HomeJoinDeps['joinDirect']>>(async () => ({
+    ok: true,
+    box: BOX as never,
+    fingerprint: FINGERPRINT,
+    home: 'Linden Lane',
+    person: 'hp_noor',
+    you: 'Noor',
+    role: 'owner',
+    linked: null,
+  }));
+  const deps: HomeJoinDeps = {
+    find: vi.fn(async () => []),
+    join: vi.fn(),
+    invite: vi.fn(),
+    inviteDirect: vi.fn(),
+    findNearby: vi.fn(async () => nearby),
+    joinDirect,
+  };
+  return { deps, joinDirect };
+}
+
+async function typeLetters(screen: Awaited<ReturnType<typeof renderOnPhone>>) {
+  const letters = screen.all('TextInput').find((n) => n.props.accessibilityLabel === W.join.letters);
+  if (!letters) throw new Error('no letters field');
+  await act(async () => {
+    letters.props.onChangeText('kxqmtr');
+  });
+}
+
+describe('adding a Whombat Home with no Whombat', () => {
+  it('finds it on this phone’s Wi-Fi, joins it straight and keeps it with its home-network address', async () => {
+    const device = noWhombatPhone();
+    const { deps, joinDirect } = directDeps({
+      ok: true,
+      boxes: [{ box: 'nhzrp4zb', address: '192.168.1.40', since: '', claimed: false }],
+    });
+    const opened: string[] = [];
+    const screen = await renderOnPhone(
+      <HomeDeviceContext.Provider value={device}>
+        <HomeBoxAddPage deps={deps} defaultName="Noor" onOpen={(box) => opened.push(box)} />
+      </HomeDeviceContext.Provider>,
+    );
+    await screen.settle();
+    expect(screen.texts()).not.toContain(W.join.needsWhombat);
+    expect(screen.texts()).toContain(fillWords(W.join.boxAt, { address: '192.168.1.40' }));
+    expect(screen.texts()).toContain(S.note);
+    await typeLetters(screen);
+    await screen
+      .buttons()
+      .find((b) => b.label === W.join.submit)
+      ?.press();
+    await screen.settle();
+
+    expect(joinDirect).toHaveBeenCalledWith(
+      expect.objectContaining({ address: '192.168.1.40', letters: 'KXQMTR', name: 'Noor' }),
+    );
+    expect(deps.join).not.toHaveBeenCalled();
+    expect(device.own.list()).toEqual([
+      expect.objectContaining({ box: BOX, address: '192.168.1.40', handle: 'nhzrp4zb', ownLink: false }),
+    ]);
+    // The phone reaches it on the home network from now on.
+    expect(homeBoxEntries({ whombats: [], own: device.own.list(), app: 'phone' })[0]?.reach).toEqual([
+      { route: 'home_network', address: '192.168.1.40', handle: 'nhzrp4zb' },
+    ]);
+    expect(screen.texts()).toContain(fillWords(W.join.claimed, { home: 'Linden Lane' }));
+    await screen
+      .buttons()
+      .find((b) => b.label === fillWords(W.join.open, { home: 'Linden Lane' }))
+      ?.press();
+    expect(opened).toEqual([BOX]);
+  });
+
+  it('takes the address on the Home box’s screen when the phone may not look, and only one on the home network', async () => {
+    const device = noWhombatPhone();
+    const { deps, joinDirect } = directDeps({ ok: false, reason: 'denied' });
+    const screen = await renderOnPhone(
+      <HomeDeviceContext.Provider value={device}>
+        <HomeBoxAddPage deps={deps} defaultName="Noor" onOpen={() => {}} />
+      </HomeDeviceContext.Provider>,
+    );
+    await screen.settle();
+    expect(screen.texts()).toContain(S.denied);
+    const address = () => screen.all('TextInput').find((n) => n.props.accessibilityLabel === S.address);
+    const use = () => screen.buttons().find((b) => b.label === S.useAddress);
+
+    await act(async () => {
+      address()?.props.onChangeText('203.0.113.9');
+    });
+    await use()?.press();
+    expect(screen.texts()).toContain(S.addressBad);
+    expect(screen.texts()).not.toContain(fillWords(W.join.boxAt, { address: '203.0.113.9' }));
+
+    await act(async () => {
+      address()?.props.onChangeText('192.168.1.40');
+    });
+    await use()?.press();
+    expect(screen.texts()).toContain(fillWords(W.join.boxAt, { address: '192.168.1.40' }));
+    await typeLetters(screen);
+    await screen
+      .buttons()
+      .find((b) => b.label === W.join.submit)
+      ?.press();
+    await screen.settle();
+    expect(joinDirect).toHaveBeenCalledWith(expect.objectContaining({ address: '192.168.1.40' }));
+    // Its handle comes from its key: the phone never heard it announce one.
+    expect(device.own.list()[0]).toMatchObject({ address: '192.168.1.40', handle: 'nhzrp4zb' });
+  });
+
+  it('says so when nothing shows letters on this Wi-Fi', async () => {
+    const { deps } = directDeps({ ok: true, boxes: [] });
+    const screen = await renderOnPhone(
+      <HomeDeviceContext.Provider value={noWhombatPhone()}>
+        <HomeBoxAddPage deps={deps} onOpen={() => {}} />
+      </HomeDeviceContext.Provider>,
+    );
+    await screen.settle();
+    expect(screen.texts()).toContain(S.none);
+    expect(screen.buttons().some((b) => b.label === S.typeAddress)).toBe(true);
+  });
+});
+
+/** The owner on a Home box no Whombat carries, whose own Link reads as given. */
+function hereWithLink(link: unknown, carried = false): HomeBoxHere {
+  const fake = createFakeHomeApp({ as: 'owner', via: { device: 'home-whombat', name: 'Home Whombat' } });
+  const base = homeAppApi(() => fake.session);
+  const entry = { ...fake.entry(), via: carried ? fake.entry().via : [] };
+  const state = fake.connection.state();
+  const name = homeBoxName(entry);
+  const app = {
+    call: ((call: string, input: unknown) =>
+      call === 'ownLink'
+        ? Promise.resolve(link)
+        : base.call(call as never, input as never)) as typeof base.call,
+  };
+  return {
+    box: fake.box,
+    entry,
+    linked: null,
+    name,
+    connection: fake.connection,
+    state,
+    view: homeConnectionView(state, { home: name, viaName: () => null, hadOpen: true, ways: 1 }, 'en'),
+    app,
+    api: homeSessionApi({ app, status: () => homeBoxStatus(entry, state, { openedAt: null }) }),
+    role: 'owner',
+    powers: homePowers('owner'),
+    viaName: () => null,
+    forget: () => {},
+  };
+}
+
+const PENDING = {
+  code: 'KXQM-TRVW',
+  url: 'https://app.whombat.com/link',
+  expiresAt: '2026-12-09T20:00:00+01:00',
+};
+
+describe('the own Link’s account code', () => {
+  it('shows the code and adds it to the person’s account once they agree to the terms', async () => {
+    const lookup = vi.fn<HomeAccount['lookup']>(async (code) => ({
+      code,
+      name: 'Linden Lane',
+      expiresAt: 1_790_000_000,
+      linked: false,
+      trial: true,
+      termsVersion: SUBSCRIPTION_TERMS_VERSION,
+    }));
+    const confirm = vi.fn<HomeAccount['confirm']>(async () => ({}));
+    const here = hereWithLink({ on: true, state: 'connecting', since: null, pending: PENDING });
+    const screen = await renderOnPhone(
+      <HomeAccountContext.Provider value={{ lookup, confirm }}>
+        <OwnLinkPart here={here} offerLink />
+      </HomeAccountContext.Provider>,
+    );
+    await screen.settle();
+    expect(screen.texts()).toContain('KXQM-TRVW');
+    expect(screen.texts()).toContain(S.trial);
+    expect(lookup).toHaveBeenCalledWith('KXQM-TRVW');
+    const add = () => screen.buttons().find((b) => b.label === S.addToAccount);
+    expect(add()?.disabled).toBe(true);
+
+    const T = whombatLinkText('en');
+    const terms = screen.all('Pressable').find((n) => n.props.accessibilityRole === 'checkbox');
+    expect(terms?.props.accessibilityLabel).toContain(T.termsLink);
+    await act(async () => {
+      terms?.props.onPress?.({});
+    });
+    await add()?.press();
+    await screen.settle();
+    expect(confirm).toHaveBeenCalledWith('KXQM-TRVW', { version: SUBSCRIPTION_TERMS_VERSION });
+    expect(screen.texts()).toContain(S.added);
+    await screen.unmount();
+  });
+
+  it('shows the code without a way to sign up on the iPhone', async () => {
+    const lookup = vi.fn<HomeAccount['lookup']>();
+    const here = hereWithLink({ on: true, state: 'connecting', since: null, pending: PENDING });
+    const screen = await renderOnPhone(
+      <HomeAccountContext.Provider value={{ lookup, confirm: vi.fn() }}>
+        <OwnLinkPart here={here} offerLink={false} />
+      </HomeAccountContext.Provider>,
+    );
+    await screen.settle();
+    expect(screen.texts()).toContain('KXQM-TRVW');
+    expect(screen.buttons().some((b) => b.label === S.addToAccount)).toBe(false);
+    expect(lookup).not.toHaveBeenCalled();
+    await screen.unmount();
+  });
+
+  it('says to turn the Link on for updates while it’s off and no Whombat carries the Home box', async () => {
+    const off = { on: false, state: 'off', since: null };
+    const alone = await renderOnPhone(<OwnLinkPart here={hereWithLink(off)} offerLink />);
+    await alone.settle();
+    expect(alone.texts()).toContain(S.getUpdates);
+    await alone.unmount();
+
+    const carried = await renderOnPhone(<OwnLinkPart here={hereWithLink(off, true)} offerLink />);
+    await carried.settle();
+    expect(carried.texts()).not.toContain(S.getUpdates);
+    await carried.unmount();
+  });
+});

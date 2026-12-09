@@ -4,9 +4,10 @@
  * The three-box success test against real control, real relay, real Noise XX channels, real Whombat Home API 2
  * links/tunnels (`HomeBoxLink`, `HomeTunnelManager`, `HomeLinkFile`), and the real client (`homeBoxApp`):
  *
- *   - Home-only person (Noor, zero Whombats) claims the Home box directly, links it to her `app.whombat.com` account
- *     (`kind: 'homebox'`), and reaches it directly through the real relay (`whombat-relay.v1` + `whombat-home/2 app\n`)
- *     and via its own-address door (`/app`);
+ *   - Home-only person (Noor, zero Whombats) claims the Home box from her phone on the home network (`/letters` on its
+ *     app port), switches its own Link on there, links it to her `app.whombat.com` account (`kind: 'homebox'`), and
+ *     reaches it directly through the real relay (`whombat-relay.v1` + `whombat-home/2 app\n`) and via its
+ *     own-address door (`/app`), which exist only while its own Link is on;
  *   - Person 1 (Mara, one Whombat) joins by the six letters through her Whombat, is approved by Noor as admin, and
  *     reaches the same Home box over a sealed tunnel through her Whombat;
  *   - Person 2 (Teo, two Whombats) joins by the six letters through his home Whombat, is approved as member, and links
@@ -80,6 +81,8 @@ interface FakeHomeBox {
   boxHandle: string;
   lettersPort: number;
   linkPort: number;
+  /** The fake's stand-in for the Home box's app port on the home network (`/app`, `/letters`). */
+  appPort: number;
   ownAddressUrl: string;
   acceptOwnLinkStream(stream: unknown): Promise<void>;
   letters(): string | null;
@@ -485,6 +488,7 @@ describe('t multi-box accounts and a shareable Whombat Home (three-box success t
   let maraAppId: Identity;
   let teoAppId: Identity;
 
+  let noorHomeConn: HomeAppConn;
   let noorRelayConn: HomeAppConn;
   let noorDoorConn: HomeAppConn;
   let maraConn: HomeAppConn;
@@ -562,9 +566,15 @@ describe('t multi-box accounts and a shareable Whombat Home (three-box success t
   }, 120_000);
 
   it('Home-only person claims the Home box and reaches it directly via real control + real relay and via its own address', async (ctx) => {
-    // 1. Noor claims the Home box directly without any Whombat.
+    // 1. Noor claims the Home box from her phone on the home network, without any Whombat. The phone dials the Home
+    // box's address and app port; here that is carried to the fake's app port.
+    const homeAddress = '192.168.1.40';
+    const homeNetworkSocket = (url: string) =>
+      new globalThis.WebSocket(
+        url.replace(`${homeAddress}:${HOME_BOX_PORTS.app}`, `127.0.0.1:${homeBox.appPort}`),
+      );
     const claimed = await joinDirectly({
-      transport: { ownLink: { host: homeBox.ownAddressUrl } },
+      transport: { homeNetwork: { address: homeAddress, webSocket: homeNetworkSocket } },
       letters: homeBox.letters(),
       name: 'Noor',
       identity: noorAppId,
@@ -576,6 +586,28 @@ describe('t multi-box accounts and a shareable Whombat Home (three-box success t
       role: 'owner',
       you: 'Noor',
       linked: null,
+    });
+
+    // Her phone opens her session on the home network and switches the own Link on: only then is the Home box on the
+    // relay and at its own address.
+    noorHomeConn = createHomeConnection({
+      box: homeBox.peerId,
+      reach: () => [{ route: 'home_network', address: homeAddress, handle: homeBox.boxHandle }],
+      openRoute: homeRouteOpener({ whombat: () => null, webSocket: homeNetworkSocket }),
+      identity: async () => noorAppId,
+      appKind: 'phone',
+      appVersion: '3.300.0',
+      retryDelaysMs: [50],
+    }) as HomeAppConn;
+    cleanups.push(() => noorHomeConn.close());
+    await waitUntil(() => noorHomeConn.state().phase === 'open', 'Noor home-network session open');
+    expect(noorHomeConn.state()).toMatchObject({
+      route: 'home_network',
+      you: { name: 'Noor', role: 'owner' },
+    });
+    expect(await noorHomeConn.session()?.call('ownLink.set', { on: true })).toMatchObject({
+      on: true,
+      state: 'connected',
     });
 
     // 2. The Home box registers on real control with `kind: 'homebox'`, and Noor confirms it into her Link account.
@@ -652,7 +684,7 @@ describe('t multi-box accounts and a shareable Whombat Home (three-box success t
       route: 'own_link',
       you: { name: 'Noor', role: 'owner' },
     });
-    expect(await noorRelayConn.session()?.call('ownLink.set', { on: true })).toMatchObject({
+    expect(await noorRelayConn.session()?.call('ownLink', {})).toMatchObject({
       on: true,
       state: 'connected',
     });

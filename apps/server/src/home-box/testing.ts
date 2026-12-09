@@ -11,7 +11,7 @@
  *   `app_hello` -> `app_welcome` / `app_refused`, `call` -> `result` (with per-person role checks), `live`, `bye`.
  */
 import { createHash, randomBytes, randomInt } from 'node:crypto';
-import { type AddressInfo, createServer, type Server, type Socket } from 'node:net';
+import type { Socket } from 'node:net';
 import {
   AppFrame,
   answerHello,
@@ -57,12 +57,12 @@ import {
   type Identity,
   type SecureConnection,
 } from '@whombat/secure-channel';
-import { nodeNoiseCrypto, nodeWebSocketByteStream } from '@whombat/secure-channel/node';
-import { WebSocketServer } from 'ws';
+import { nodeNoiseCrypto } from '@whombat/secure-channel/node';
 import { homePairConfirmEqual, respondHomeJoinCpace } from './cpace';
 import type { DiscoveredHomeBox } from './mdns';
 import { socketByteStream } from './socket-stream';
 import { boxHandleFromFingerprint } from './store';
+import { startFakeHomeBoxDoors } from './testing-doors';
 import { answerFakeHomeBoxCall, routeOwnLinkStream } from './testing-handlers';
 
 const encoder = new TextEncoder();
@@ -201,6 +201,11 @@ export interface FakeHomeBoxV2Options {
   ) => Promise<AppCallResult> | AppCallResult;
   /** Called when the owner switches the Home box's own Link on or off (`ownLink.set`). */
   readonly onOwnLinkChange?: (on: boolean) => Promise<void> | void;
+  /**
+   * Starts with the own Link already switched on, so its own-address door and relay path answer from the start (for
+   * tests about something else). Default off, as a new Home box: then only the home network reaches it directly.
+   */
+  readonly ownLink?: boolean;
 }
 
 export interface FakeHomeBoxV2Handle {
@@ -211,11 +216,25 @@ export interface FakeHomeBoxV2Handle {
   readonly host: string;
   readonly lettersPort: number;
   readonly linkPort: number;
-  /** Local WebSocket door port serving `/app`, `/letters`, `/link`, and `/channel` (with HOM-65 preface). */
+  /**
+   * The Home box's app port on the home network (the real box's `HOME_BOX_PORTS.app`), always open: WebSockets `/app`
+   * (the person's sealed app session, route `home_network`) and `/letters` (the sealed letters, so a phone with no
+   * Whombat claims or joins it straight). Any other path is closed with 1008.
+   */
+  readonly appPort: number;
+  /** Base WebSocket URL for the home-network app port (`ws://127.0.0.1:<appPort>`). */
+  readonly appUrl: string;
+  /**
+   * Local WebSocket own-address door port serving `/app`, `/letters`, `/link`, and `/channel` (with HOM-65 preface).
+   * As on the real box, it exists only while the own Link is on: while off, every upgrade is refused with 503.
+   */
   readonly ownAddressPort: number;
   /** Base WebSocket URL for the local own-address door (`ws://127.0.0.1:<ownAddressPort>`). */
   readonly ownAddressUrl: string;
-  /** Accepts an incoming spliced relay/channel stream starting with the HOM-65 preface (`whombat-home/2 <channel>\n`). */
+  /**
+   * Accepts an incoming spliced relay/channel stream starting with the HOM-65 preface (`whombat-home/2 <channel>\n`).
+   * The real box dials Whombat's relay only while its own Link is on, so while off the stream is closed unread.
+   */
   acceptOwnLinkStream(stream: ByteStream): Promise<void>;
   letters(): PairLetters | null;
   claimed(): boolean;
@@ -294,11 +313,9 @@ export async function startFakeHomeBoxV2(options: FakeHomeBoxV2Options = {}): Pr
   let tunnelsOpened = 0;
   let unlinkedByWhombat = 0;
   let closing = false;
-  let ownLinkState: { on: boolean; state: 'off' | 'connected'; since: string | null } = {
-    on: false,
-    state: 'off',
-    since: null,
-  };
+  let ownLinkState: { on: boolean; state: 'off' | 'connected'; since: string | null } = options.ownLink
+    ? { on: true, state: 'connected', since: new Date().toISOString() }
+    : { on: false, state: 'off', since: null };
 
   const people = new Map<PersonId, FakePerson>();
   const removedKeys = new Set<PeerIdString>();
@@ -1218,62 +1235,32 @@ export async function startFakeHomeBoxV2(options: FakeHomeBoxV2Options = {}): Pr
 
   /* Own Link relay/channel preface routing (`whombat-home/2 <channel>\n`, max 32 bytes) ----------------------- */
 
-  const acceptOwnLinkStream = (stream: ByteStream): Promise<void> =>
-    routeOwnLinkStream(stream, () => closing, {
+  const acceptOwnLinkStream = async (stream: ByteStream): Promise<void> => {
+    // With its own Link off the real box isn't on the relay at all: nothing it would answer.
+    if (!ownLinkState.on) {
+      await stream.close().catch(() => {});
+      return;
+    }
+    await routeOwnLinkStream(stream, () => closing, {
       letters: handleLettersStream,
       link: handleLinkStream,
       app: (s) => runAppSessionOverStream(s, 'own_link'),
     });
+  };
 
-  /* Own-address WebSocket door (`/app`, `/letters`, `/link`, `/channel`) -------------------------------------- */
+  /* Listeners: TCP letters + link, the home-network app port, the own-address door (only while the Link is on) */
 
-  const ownAddressServer = new WebSocketServer({ host: '127.0.0.1', port: 0 });
-  ownAddressServer.on('connection', (ws, req) => {
-    const pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
-    const wsStream = nodeWebSocketByteStream(ws as never, { maxMessageBytes: HOME_LINK_FRAME_MAX_BYTES });
-    if (pathname === '/app') {
-      void runAppSessionOverStream(wsStream, 'own_link').finally(() => ws.close());
-    } else if (pathname === '/letters') {
-      void handleLettersStream(wsStream).finally(() => ws.close());
-    } else if (pathname === '/link') {
-      void handleLinkStream(wsStream).finally(() => ws.close());
-    } else if (pathname === '/channel') {
-      void acceptOwnLinkStream(wsStream).finally(() => ws.close());
-    } else {
-      ws.close(1008, 'Unknown channel');
-    }
+  const doors = await startFakeHomeBoxDoors({
+    lettersSocket: handleLettersSocket,
+    linkSocket: handleLinkSocket,
+    app: runAppSessionOverStream,
+    letters: handleLettersStream,
+    link: handleLinkStream,
+    channel: acceptOwnLinkStream,
+    ownLinkOn: () => ownLinkState.on,
   });
-
-  const lettersServer: Server = createServer((s) => void handleLettersSocket(s));
-  const linkServer: Server = createServer((s) => void handleLinkSocket(s));
-
-  await Promise.all([
-    new Promise<void>((resolve, reject) => {
-      lettersServer.once('error', reject);
-      lettersServer.listen(0, '127.0.0.1', () => {
-        lettersServer.off('error', reject);
-        resolve();
-      });
-    }),
-    new Promise<void>((resolve, reject) => {
-      linkServer.once('error', reject);
-      linkServer.listen(0, '127.0.0.1', () => {
-        linkServer.off('error', reject);
-        resolve();
-      });
-    }),
-    new Promise<void>((resolve, reject) => {
-      ownAddressServer.once('error', reject);
-      ownAddressServer.once('listening', () => {
-        ownAddressServer.off('error', reject);
-        resolve();
-      });
-    }),
-  ]);
-
-  const lettersPort = (lettersServer.address() as AddressInfo).port;
-  const linkPort = (linkServer.address() as AddressInfo).port;
-  const ownAddressPort = (ownAddressServer.address() as AddressInfo).port;
+  const { lettersPort, linkPort, appPort, ownAddressPort } = doors;
+  const appUrl = `ws://127.0.0.1:${appPort}`;
   const ownAddressUrl = `ws://127.0.0.1:${ownAddressPort}`;
 
   return {
@@ -1284,6 +1271,8 @@ export async function startFakeHomeBoxV2(options: FakeHomeBoxV2Options = {}): Pr
     host: '127.0.0.1',
     lettersPort,
     linkPort,
+    appPort,
+    appUrl,
     ownAddressPort,
     ownAddressUrl,
     acceptOwnLinkStream,
@@ -1448,11 +1437,7 @@ export async function startFakeHomeBoxV2(options: FakeHomeBoxV2Options = {}): Pr
       activeApps.clear();
       for (const s of sockets) s.destroy();
       sockets.clear();
-      await Promise.all([
-        new Promise<void>((r) => lettersServer.close(() => r())),
-        new Promise<void>((r) => linkServer.close(() => r())),
-        new Promise<void>((r) => ownAddressServer.close(() => r())),
-      ]);
+      await doors.close();
     },
   };
 }

@@ -51,6 +51,12 @@ describe('the shell’s addresses (AP-1351)', () => {
     ['/homebox/12D3KooWExampleKey', 'whombat://homebox/12D3KooWExampleKey'],
     ['/homebox/12D3KooWExampleKey/people', 'whombat://homebox/12D3KooWExampleKey/people'],
     ['/homebox/..%2Fsettings', 'whombat://inbox'],
+    // An owner's invite to a Whombat Home: Add a Whombat Home with it filled in (the navigator reads no fragment).
+    [
+      '/home/join#12D3KooWQ9bS5mVd4yTtKX3hZJvnU6b1mRk8pEwzFq2cN7oAxGhL.qrstuvwxyzABCDEFGHIJKL',
+      'whombat://home/join?invite=12D3KooWQ9bS5mVd4yTtKX3hZJvnU6b1mRk8pEwzFq2cN7oAxGhL.qrstuvwxyzABCDEFGHIJKL',
+    ],
+    ['/home/join#nope', 'whombat://home/join'],
     ['/burrow-hq/dashboard', 'whombat://connected'],
     ['/feedback?thread=msg_rep1#msg_r2', 'whombat://threads/msg_rep1?anchor=msg_r2'],
     ['/dashboard/extra', 'whombat://inbox'],
