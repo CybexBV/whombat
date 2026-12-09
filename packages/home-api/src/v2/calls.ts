@@ -45,6 +45,7 @@ import {
   DeviceId,
   DifferenceId,
   HomeBackupName,
+  HomeReleaseChannel,
   Name,
   PreviewId,
   RoomId,
@@ -316,6 +317,14 @@ const admin = { need: 'admin' as const };
 const RULES = HOME_RULES_MINOR;
 const owner = { need: 'owner' as const };
 
+/** The minor of major 2 that lets the owner choose the update channel (`updates.channel.set`). */
+export const HOME_UPDATE_CHANNEL_MINOR = 2;
+/** What the Home box's settings say of its updates (`settings`' `updates`). */
+export const HomeBoxUpdates = HomeBoxSettings.shape.updates;
+export type HomeBoxUpdates = z.infer<typeof HomeBoxUpdates>;
+export const UpdatesChannelSetInput = z.object({ channel: HomeReleaseChannel });
+export type UpdatesChannelSetInput = z.infer<typeof UpdatesChannelSetInput>;
+
 export const HOME_CALLS = {
   /* A Whombat's own. */
   boxes: whombat(Nothing, Boxes),
@@ -460,6 +469,17 @@ export const HOME_CALLS = {
   'pause.set': { ...read(PauseSetInput, PauseState), ...owner, changes: 'home_records' },
   ownLink: { ...read(Nothing, OwnLink), ...owner },
   'ownLink.set': { ...read(z.object({ on: z.boolean() }), OwnLink), ...owner, changes: 'home_records' },
+  /**
+   * From 2.2: the release channel the Home box takes its updates from, Production (`stable`) or Beta (`beta`). The
+   * Home box keeps the choice and checks that channel from then on. Moving to Production never installs an older
+   * version: the Home box stays on the one it runs until Production has a newer one.
+   */
+  'updates.channel.set': {
+    ...read(UpdatesChannelSetInput, HomeBoxUpdates),
+    ...owner,
+    changes: 'home_records',
+    since: HOME_UPDATE_CHANNEL_MINOR,
+  },
 
   /*
    * From 2.1, rules and scenes. Everyone reads them and applies scenes (a screen its rooms' scenes); admins and the

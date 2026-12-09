@@ -5,7 +5,7 @@
  * none of that but Leave; Settings gives its owner the Control switch; joining waits with the Home box's code on screen;
  * Settings → Whombat Home on a Whombat lists what it links.
  */
-import { homeBoxWords, homeSince } from '@whombat/client/home-box';
+import { homeBoxChannelChoice, homeBoxWords, homeSince } from '@whombat/client/home-box';
 import {
   fillWords,
   type HomeSwitchRow,
@@ -336,6 +336,46 @@ describe('Whombat Home on the phone', () => {
     );
     await member.settle();
     expect(member.all('Switch').some((n) => n.props.accessibilityLabel === W.settings.ownLink)).toBe(false);
+  });
+
+  it('lets a Home box’s owner choose Production or Beta updates; an admin reads which', async () => {
+    const choice = homeBoxChannelChoice({ locale: 'en' });
+    const radios = (screen: Awaited<ReturnType<typeof renderOnPhone>>) =>
+      screen.all('Pressable').filter((n) => n.props.accessibilityRole === 'radio');
+    const owner = await renderOnPhone(
+      <InWhombat>
+        <HomeBoxHereProvider value={hereFor('owner')}>
+          <HomeBoxSettingsPage />
+        </HomeBoxHereProvider>
+      </InWhombat>,
+      { inner: createFixtureFetch() },
+    );
+    await owner.settle();
+    expect(
+      radios(owner).map((n) => [n.props.accessibilityLabel, n.props.accessibilityState.selected]),
+    ).toEqual([
+      ['Production', true],
+      ['Beta', false],
+    ]);
+    expect(owner.texts()).toContain(choice.note);
+    await act(async () => {
+      radios(owner)[1]?.props.onPress?.({});
+    });
+    await owner.settle();
+    expect(radios(owner).map((n) => n.props.accessibilityState.selected)).toEqual([false, true]);
+    await owner.unmount();
+
+    const admin = await renderOnPhone(
+      <InWhombat>
+        <HomeBoxHereProvider value={hereFor('admin')}>
+          <HomeBoxSettingsPage />
+        </HomeBoxHereProvider>
+      </InWhombat>,
+      { inner: createFixtureFetch() },
+    );
+    await admin.settle();
+    expect(radios(admin)).toHaveLength(0);
+    expect(admin.texts().some((t) => t.startsWith('Production updates.'))).toBe(true);
   });
 
   it('uses an invite straight at the Home box’s own address when no Whombat sees it at home', async () => {

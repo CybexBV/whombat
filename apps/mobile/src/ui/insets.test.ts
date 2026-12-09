@@ -6,9 +6,21 @@ import {
   keyboardPadding,
   keyboardRoom,
   screenBottomRoom,
+  screenTopRoom,
   TAB_BAR_SYSTEM_GAP,
+  TOP_EDGE_ROOM,
   tabBarBottomPadding,
 } from './insets';
+
+describe('the room above a screen’s first row', () => {
+  it('is the status bar’s inset, and a room of its own where nothing of the system’s is above the window', () => {
+    // An iPhone's status bar and an Android phone's.
+    expect(screenTopRoom(59)).toBe(59);
+    expect(screenTopRoom(24)).toBe(24);
+    // The iPhone Duo keeps its clock down the side: the top row doesn't start on the screen's edge.
+    expect(screenTopRoom(0)).toBe(TOP_EDGE_ROOM);
+  });
+});
 
 describe('the tab bar’s bottom padding (AP-2750)', () => {
   it('keeps the labels clear of the system’s area, and is the mock’s 14 without one', () => {

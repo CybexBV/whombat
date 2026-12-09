@@ -92,6 +92,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     since: null as string | null,
     host: null as string | null,
   };
+  /** The owner's update channel (2.2, `updates.channel.set`): a Home box starts on Production. */
+  let channel: 'stable' | 'beta' = 'stable';
   let haConnection: HomeCallOutput<'homeAssistant'>['connection'] = clone(
     CALL_EXAMPLES.homeAssistant.output.connection,
   );
@@ -367,6 +369,14 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
           : { on, state: 'off', since: null, host: null };
         return ownLink;
       }
+      case 'updates.channel.set': {
+        ownerOnly();
+        channel = input.channel === 'beta' ? 'beta' : 'stable';
+        const { body } = await home.call({ api: HOME_API_1, lang: 'en', call: 'settings', input: {} });
+        const answer = body as { ok: boolean; output?: HomeCallOutput<'settings'>; error?: HomeError };
+        if (!answer.ok || !answer.output) refuse(answer.error as HomeError);
+        return { ...(answer.output as HomeCallOutput<'settings'>).updates, channel };
+      }
       case 'homeAssistant':
         need('admin');
         return { connection: haConnection };
@@ -418,6 +428,11 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       if (call === 'room') {
         const room = (parsed.data as { room: string }).room;
         return { ...(answer.output as object), scenes: rules.roomScenes(room) } as HomeCallOutput<N>;
+      }
+      // From 2.2 the owner chooses the channel.
+      if (call === 'settings') {
+        const settings = answer.output as HomeCallOutput<'settings'>;
+        return { ...settings, updates: { ...settings.updates, channel } } as HomeCallOutput<N>;
       }
       return answer.output as HomeCallOutput<N>;
     },

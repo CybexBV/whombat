@@ -71,8 +71,9 @@ function strings(value: unknown): string[] {
 }
 
 describe('Home API 2.1: rules and scenes', () => {
-  it('is 2.1, and its rules and scenes are its new calls', () => {
-    expect(HOME_API).toEqual({ major: 2, minor: HOME_RULES_MINOR });
+  it('came with 2.1, and its rules and scenes are its new calls', () => {
+    expect(HOME_API.major).toBe(2);
+    expect(HOME_API.minor).toBeGreaterThanOrEqual(HOME_RULES_MINOR);
     expect(HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].since === HOME_RULES_MINOR).sort()).toEqual(
       [...RULE_CALLS].sort(),
     );

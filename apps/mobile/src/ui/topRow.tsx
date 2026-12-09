@@ -15,7 +15,7 @@ import { useI18n, useMobileT } from '../i18n';
 import { useAppNavigation } from '../navigation/hooks';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
-import { TabRootContext } from './headers';
+import { LinedHeader, TabRootContext } from './headers';
 import { Search } from './icons';
 import { PlacesButton, SHELL_TARGET } from './places';
 import { Touchable } from './Touchable';
@@ -46,19 +46,15 @@ export function TabTop({
   const { rawLocale } = useI18n();
   const { t } = useMobileT();
   const here = tab ? tabWords(rawLocale)[tab] : title;
-  return (
-    <View
-      style={{
-        minHeight: TAB_TOP_HEIGHT,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 2,
-        paddingLeft: tab ? 6 : 16,
-        paddingRight: 6,
-        borderBottomWidth: lined ? 1 : 0,
-        borderBottomColor: theme.colors.line,
-      }}
-    >
+  const row = {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingLeft: tab ? 6 : 16,
+    paddingRight: 6,
+  } as const;
+  const content = (
+    <>
       {tab ? <PlacesButton current={placeOfScreen(tab)} here={here} iconOnly /> : null}
       <Text
         size={24}
@@ -90,6 +86,14 @@ export function TabTop({
           <Search size={22} color={theme.colors.ink2} strokeWidth={1.75} />
         </Touchable>
       ) : null}
-    </View>
+    </>
+  );
+  // With its line it is one of the lined headers, so with two pages its line meets the other page's.
+  return lined ? (
+    <LinedHeader style={row} minHeight={TAB_TOP_HEIGHT}>
+      {content}
+    </LinedHeader>
+  ) : (
+    <View style={[row, { minHeight: TAB_TOP_HEIGHT }]}>{content}</View>
   );
 }

@@ -5,15 +5,16 @@
  * sent, `push/elsewhere.ts`), so it is clear when to switch; All Whombats shows those in its own lists and has none.
  * Where the row is narrow or the text large, the mark alone stands for it. On every Whombat the app opens, joined with
  * an account or without one (a community box lists the Whombats this phone joined); in the demo world its one Whombat,
- * whose sheet lists the made-up Whombat Home box it links. The mark
- * wears the Whombat's agent's small head as a badge, so a person with several Whombats sees whose it is.
+ * whose sheet lists the made-up Whombat Home box it links. The mark is the Whombat's agent's head on a wash of the
+ * Whombat's colour (its letter until the agent is known): the name beside it already says which Whombat it is, and a
+ * letter under a head was hidden by it.
  */
 import type { AvatarLook } from '@whombat/avatars/looks';
 import { agentLookAccent } from '@whombat/client';
 import { unifiedWords } from '@whombat/client/unified';
 import { agentLookOf, type BurrowAccent, burrowAccentOf } from '@whombat/core';
 import type { NativeTheme } from '@whombat/tokens';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { useWindowDimensions, View } from 'react-native';
 import { useAllOn } from '../all/host';
 import { WhombatAvatar } from '../avatars/Avatars';
@@ -44,11 +45,11 @@ export function WhombatButton() {
 
 /** The demo world's Whombat: its name and mark, opening the sheet with the made-up Home box it links. */
 function DemoButton() {
-  const theme = useTheme();
   const { rawLocale } = useI18n();
   const w = unifiedWords(rawLocale).switcher;
   const page = usePageFrame();
   const { fontScale } = useWindowDimensions();
+  const agentHere = useBurrowAgent();
   const [open, setOpen] = useState(false);
   const name = useBurrowName()?.trim() || '';
   const compact = page.right - page.left < NARROW_PAGE || fontScale > LARGE_TEXT;
@@ -62,41 +63,14 @@ function DemoButton() {
         accessibilityLabel={w.label(name)}
         accessibilityState={{ expanded: open }}
         testID="whombat-button"
-        style={{
-          minHeight: SHELL_TARGET,
-          minWidth: SHELL_TARGET,
-          justifyContent: 'center',
-          alignItems: 'center',
-        }}
+        style={TARGET}
       >
-        <View
-          style={{
-            height: 34,
-            borderRadius: 17,
-            paddingLeft: 4,
-            paddingRight: compact ? 4 : 8,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 6,
-            backgroundColor: compact ? undefined : theme.colors.sf2,
-          }}
-        >
-          <Mark name={name} accent={null} agent={null} ring={compact ? theme.colors.bg : theme.colors.sf2} />
-          {compact ? null : (
-            <>
-              <Text
-                size={14}
-                weight={600}
-                numberOfLines={1}
-                maxFontSizeMultiplier={1.3}
-                style={{ maxWidth: 112 }}
-              >
-                {name}
-              </Text>
-              <ChevronDown size={14} color={theme.colors.mut} strokeWidth={2.25} />
-            </>
-          )}
-        </View>
+        <Face
+          mark={<TopMark name={name} accent={null} look={agentHere ? agentLookOf(agentHere) : null} />}
+          name={name}
+          compact={compact}
+          waiting={0}
+        />
       </Touchable>
       <WhombatsSheet visible={open} onClose={() => setOpen(false)} />
     </>
@@ -121,7 +95,6 @@ export function useWhombatName(): string | null {
 
 function Button() {
   const managed = useManaged();
-  const theme = useTheme();
   const { rawLocale } = useI18n();
   const { t } = useMobileT();
   const w = unifiedWords(rawLocale).switcher;
@@ -150,54 +123,108 @@ function Button() {
         accessibilityLabel={waiting > 0 ? `${label} ${w.elsewhere(waiting)}` : label}
         accessibilityState={{ expanded: open }}
         testID="whombat-button"
-        style={{
-          minHeight: SHELL_TARGET,
-          minWidth: SHELL_TARGET,
-          justifyContent: 'center',
-          alignItems: 'center',
-        }}
+        style={TARGET}
       >
-        <View
-          style={{
-            height: 34,
-            borderRadius: 17,
-            paddingLeft: 4,
-            paddingRight: compact ? 4 : 8,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 6,
-            backgroundColor: compact ? undefined : theme.colors.sf2,
-          }}
-        >
-          {all ? (
-            <AllMark />
-          ) : (
-            <Mark
-              name={name}
-              accent={currentAccent}
-              agent={agent}
-              ring={compact ? theme.colors.bg : theme.colors.sf2}
-            />
-          )}
-          {compact ? null : (
-            <>
-              <Text
-                size={14}
-                weight={600}
-                numberOfLines={1}
-                maxFontSizeMultiplier={1.3}
-                style={{ maxWidth: 112 }}
-              >
-                {name}
-              </Text>
-              <ChevronDown size={14} color={theme.colors.mut} strokeWidth={2.25} />
-            </>
-          )}
-          {waiting > 0 ? <Count count={waiting} /> : null}
-        </View>
+        <Face
+          mark={all ? <AllMark /> : <TopMark name={name} accent={currentAccent} look={agent?.look ?? null} />}
+          name={name}
+          compact={compact}
+          waiting={waiting}
+        />
       </Touchable>
       <WhombatsSheet visible={open} onClose={() => setOpen(false)} />
     </>
+  );
+}
+
+/** The button's 44 pt (48 dp) target around its face. */
+const TARGET = {
+  minHeight: SHELL_TARGET,
+  minWidth: SHELL_TARGET,
+  justifyContent: 'center',
+  alignItems: 'center',
+} as const;
+
+/**
+ * What the button shows: on an `sf2` pill the mark, the name, what waits elsewhere and the chevron, each beside the
+ * other so nothing covers the chevron; compact, the mark alone with the count at its top end.
+ */
+function Face({
+  mark,
+  name,
+  compact,
+  waiting,
+}: {
+  mark: ReactNode;
+  name: string;
+  compact: boolean;
+  waiting: number;
+}) {
+  const theme = useTheme();
+  return (
+    <View
+      style={{
+        height: 34,
+        borderRadius: 17,
+        paddingLeft: 4,
+        paddingRight: compact ? 4 : 10,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        backgroundColor: compact ? undefined : theme.colors.sf2,
+      }}
+    >
+      {mark}
+      {compact ? null : (
+        <>
+          <Text
+            size={14}
+            weight={600}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.3}
+            style={{ maxWidth: 112 }}
+          >
+            {name}
+          </Text>
+          {waiting > 0 ? <Count count={waiting} /> : null}
+          <ChevronDown size={14} color={theme.colors.mut} strokeWidth={2.25} />
+        </>
+      )}
+      {compact && waiting > 0 ? <Count count={waiting} floating /> : null}
+    </View>
+  );
+}
+
+/**
+ * The open Whombat's mark in the top row: its agent's head on a wash of the Whombat's colour, or its letter while the
+ * agent isn't known. Decorative: the button's name says both.
+ */
+function TopMark({
+  name,
+  accent,
+  look,
+}: {
+  name: string;
+  accent: BurrowAccent | null;
+  look: AvatarLook | null;
+}) {
+  const theme = useTheme();
+  if (!look) return <Mark name={name} accent={accent} />;
+  const size = 26;
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        overflow: 'hidden',
+        backgroundColor: tint(whombatAccentColor(accent, theme), 0.22),
+      }}
+    >
+      <WhombatAvatar size={size} look={look} />
+    </View>
   );
 }
 
@@ -341,26 +368,27 @@ export function AllMark({ size = 26 }: { size?: number }) {
   );
 }
 
-/** What waits elsewhere, at the button's top end (`bad` with `btnfg`, ringed in the page's colour). Decorative. */
-function Count({ count }: { count: number }) {
+/**
+ * What waits elsewhere: a mono count on an `ink` pill, the colours of Chat's unread count (news, not trouble). On the
+ * pill it sits after the name; `floating`, at the mark's top end, ringed in the page's colour. Decorative.
+ */
+function Count({ count, floating = false }: { count: number; floating?: boolean }) {
   const theme = useTheme();
   return (
     <View
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       style={{
-        position: 'absolute',
-        top: -4,
-        right: -4,
         minWidth: 20,
         height: 20,
         paddingHorizontal: 5,
         borderRadius: 10,
-        borderWidth: 2,
-        borderColor: theme.colors.bg,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: theme.colors.bad,
+        backgroundColor: theme.colors.ink,
+        ...(floating
+          ? { position: 'absolute', top: -4, right: -4, borderWidth: 2, borderColor: theme.colors.bg }
+          : null),
       }}
     >
       <Text size={10.5} weight={700} mono color={theme.colors.btnfg} maxFontSizeMultiplier={1}>

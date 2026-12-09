@@ -91,6 +91,10 @@ describe('the fake world’s Home box', () => {
     const s = await session(box, app);
     expect(s.state()).toMatchObject({ state: 'open', you: { name: 'Mara Okafor', role: 'owner' } });
     expect((await s.call('me', {})).ways).toHaveLength(2);
+    // The owner chooses the update channel (2.2), and the Home box keeps it.
+    expect((await s.call('settings', {})).updates.channel).toBe('stable');
+    expect((await s.call('updates.channel.set', { channel: 'beta' })).channel).toBe('beta');
+    expect((await s.call('settings', {})).updates.channel).toBe('beta');
     await s.close();
   });
 

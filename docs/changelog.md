@@ -5,6 +5,10 @@ them once they have been tried on Beta.
 
 ## 9 December 2026
 
+- The phone app's top row is tidier: your Whombat shows its assistant's face, the count from your other Whombats sits
+  next to the name instead of over it, and on the iPhone Duo the screens leave a little room at the top.
+- If you own a Whombat Home box, you can choose in its Settings whether it takes Production or Beta updates; moving
+  back to Production never installs an older version.
 - The web app opens, switches between Whombats and pages, responds while typing in long chats, recovers after a tab wakes up, and opens the feedback widget noticeably faster.
 - On the Software page, each coding thread now says what it is busy with (reading, editing, testing, fixing, building,
   shipping), which test or build and for how long, and a thin coloured line along its card shows its last half hour.

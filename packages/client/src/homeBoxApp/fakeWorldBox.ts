@@ -248,6 +248,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     since: null,
   };
   let haConnection: { url: string; state: 'ok'; checked: string } | null = null;
+  /** The owner's update channel (2.2, `updates.channel.set`), while this page lives: a Home box starts on Production. */
+  let channel: 'stable' | 'beta' = 'stable';
   const made = createFakeHomeBox({
     world: 'paired',
     now,
@@ -799,6 +801,13 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
           ? { on: true, state: 'connected', since: iso() }
           : { on: false, state: 'off', since: null };
         return { ok: true, output: ownLink };
+      case 'updates.channel.set': {
+        channel = input.channel === 'beta' ? 'beta' : 'stable';
+        const { body } = await made.call({ api: HOME_API_1, lang: 'en', call: 'settings', input: {} });
+        const res = body as { ok: boolean; output?: { updates: object }; error?: HomeError };
+        if (!res.ok || !res.output) return { ok: false, error: res.error as HomeError };
+        return { ok: true, output: { ...res.output.updates, channel } };
+      }
       case 'homeAssistant':
         return { ok: true, output: { connection: haConnection } };
       case 'homeAssistant.set': {
@@ -824,6 +833,11 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
             ok: true,
             output: { ...(res.output as object), scenes: rules.roomScenes(String(input.room)) },
           };
+        // From 2.2 the owner chooses the channel.
+        if (call === 'settings') {
+          const settings = res.output as { updates: object };
+          return { ok: true, output: { ...settings, updates: { ...settings.updates, channel } } };
+        }
         return { ok: true, output: res.output };
       }
     }
