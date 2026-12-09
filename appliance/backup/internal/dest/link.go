@@ -30,13 +30,15 @@ const FromLink = "link"
 
 // LinkCopy is one of the account's copies at Whombat Link that a Whombat can be brought back from: the Whombat's name
 // as its owner gave it (null before it had one, and for this box's own space), how much it holds and when it was last
-// written (both unknown for this box's own space).
+// written (both unknown for this box's own space), and when it is deleted once its Whombat left the account or was
+// retired (absent while it is still in the account).
 type LinkCopy struct {
 	ID         string     `json:"id"`
 	Name       *string    `json:"name"`
 	Own        bool       `json:"own"`
 	Bytes      *int64     `json:"bytes"`
 	LastCopyAt *time.Time `json:"lastCopyAt"`
+	DeleteAt   *time.Time `json:"deleteAt,omitempty"`
 }
 
 // LinkCopies is the account's restic copies at Whombat Link, newest written first, this box's own space among them
@@ -56,6 +58,10 @@ func LinkCopies(ctx context.Context, c *state.Config) ([]LinkCopy, bool, error) 
 		if o.LastWriteAt != nil {
 			t := time.Unix(*o.LastWriteAt, 0).UTC()
 			cp.LastCopyAt = &t
+		}
+		if o.DeleteAt != nil {
+			t := time.Unix(*o.DeleteAt, 0).UTC()
+			cp.DeleteAt = &t
 		}
 		out = append(out, cp)
 	}

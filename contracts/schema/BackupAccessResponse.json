@@ -116,6 +116,11 @@
                 "type": "null"
               }
             ]
+          },
+          "deleteAt": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4102444800
           }
         },
         "required": [

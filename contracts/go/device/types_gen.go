@@ -813,6 +813,7 @@ type LinkBackupOther struct {
 	BoxKind     BoxKind        `json:"boxKind"`
 	Bytes       int64          `json:"bytes"`
 	LastWriteAt *int64         `json:"lastWriteAt"`
+	DeleteAt    *int64         `json:"deleteAt,omitempty"`
 }
 
 type LinkBackupSetRequestTerms struct {

@@ -32,13 +32,14 @@ func linkAccess(readOnly bool) *linkaccess.Access {
 	name := "Home"
 	at := time.Date(2026, 12, 8, 3, 0, 0, 0, time.UTC).Unix()
 	older := at - 86_400*3
+	gone := time.Date(2027, 1, 9, 12, 0, 0, 0, time.UTC).Unix()
 	cabin := "Cabin"
 	return &device.BackupAccessResponse{Repo: device.BackupAccessResponseRepo{ID: ownSpace, URL: spaceURL + ownSpace + "/"},
 		User: ownSpace, Token: "tok_tok_tok_tok_tok_tok_tok_tok_tok_tok_tok", ExpiresAt: time.Now().Add(24 * time.Hour).Unix(),
 		ReadOnly: readOnly, QuotaBytes: 50_000_000_000,
 		Others: []device.LinkBackupOther{
 			{ID: "lbr_zzzzzzzzzzzzzzzzzzzzzzzzzz", URL: spaceURL + "lbr_zzzzzzzzzzzzzzzzzzzzzzzzzz/", Kind: "repo",
-				DeviceName: &cabin, BoxKind: "whombat", Bytes: 5, LastWriteAt: &older},
+				DeviceName: &cabin, BoxKind: "whombat", Bytes: 5, LastWriteAt: &older, DeleteAt: &gone},
 			{ID: homeSpace, URL: "https://api.example.com/v1/link-backup/b/" + homeSpace + "/", Kind: "blobs",
 				BoxKind: "homebox", Bytes: 9, LastWriteAt: &at},
 			{ID: otherSpace, URL: spaceURL + otherSpace + "/", Kind: "repo", DeviceName: &name, BoxKind: "whombat",
@@ -74,6 +75,11 @@ func TestLinkCopies(t *testing.T) {
 	if copies[0].ID != otherSpace || *copies[0].Name != "Home" || *copies[0].Bytes != 12_300_000_000 ||
 		!copies[0].LastCopyAt.Equal(time.Date(2026, 12, 8, 3, 0, 0, 0, time.UTC)) || copies[1].Own {
 		t.Fatalf("%+v", copies)
+	}
+	// A Whombat that left the account: its copy says when it is deleted; one still in the account says nothing.
+	if copies[0].DeleteAt != nil || copies[1].DeleteAt == nil ||
+		!copies[1].DeleteAt.Equal(time.Date(2027, 1, 9, 12, 0, 0, 0, time.UTC)) {
+		t.Fatalf("deleteAt: %+v", copies)
 	}
 	withLinkAccess(t, linkAccess(false), nil, true)
 	copies, _, _ = LinkCopies(context.Background(), c)

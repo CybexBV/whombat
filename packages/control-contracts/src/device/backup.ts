@@ -58,6 +58,11 @@ export const LinkBackupOther = z.object({
   boxKind: BoxKind,
   bytes: ByteCount,
   lastWriteAt: EpochSeconds.nullable(),
+  /**
+   * When the space's copies are deleted: set once its box left the account's Link or was retired (the copies stay
+   * readable until then, so it can be brought back on another box). Absent: the box is still in the account.
+   */
+  deleteAt: EpochSeconds.optional(),
 });
 export type LinkBackupOther = z.infer<typeof LinkBackupOther>;
 

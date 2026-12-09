@@ -311,7 +311,8 @@ export type BackupAdoptOutput = z.infer<typeof BackupAdoptOutput>;
 /**
  * A copy at Whombat Link to bring a Whombat back from: `name` its Whombat's name (null before it had one), `own` this
  * Whombat's own space (it was reset), `bytes` and `lastCopyAt` what it holds and when it was last written (null for
- * this Whombat's own space).
+ * this Whombat's own space). `deleteAt`: its Whombat left the account or was retired, and the copy is deleted then;
+ * absent while its Whombat is still in the account, and from a box from before.
  */
 export const BackupLinkCopy = z.object({
   id: BackupLinkSpaceId,
@@ -319,6 +320,7 @@ export const BackupLinkCopy = z.object({
   own: z.boolean(),
   bytes: count.nullable(),
   lastCopyAt: Rfc3339.nullable(),
+  deleteAt: Rfc3339.optional(),
 });
 export type BackupLinkCopy = z.infer<typeof BackupLinkCopy>;
 
