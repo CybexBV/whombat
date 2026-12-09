@@ -16,6 +16,7 @@ import {
   HOME_LINK_FRAME_MAX_BYTES,
   HOME_SEALED_PIECE_BYTES,
   homeJoinCpaceInputs,
+  homePasskeyEndpointMessage,
   homeTunnelTopic,
   JoinFrame,
   LinkedBox,
@@ -24,6 +25,7 @@ import {
   type TunnelId,
 } from '@whombat/home-api/v2';
 import { CALL_EXAMPLES, HOME_BOX, KEYS, LINK_FILE_EXAMPLES } from '@whombat/home-api/v2/examples';
+import { base64urlDecode } from '@whombat/protocol';
 import { cpaceResponderRespond } from '@whombat/protocol/claim';
 import { HOME_V2_MINOR } from '@whombat/protocol/session';
 import { acceptResponder, generateIdentity, type Identity } from '@whombat/secure-channel';
@@ -40,6 +42,7 @@ import {
   deriveHomeJoinConfirmTags,
   encodeBase64,
   type HomeSealedPipe,
+  homePasskeyEndpointOf,
   joinHomeBoxByInviteOverPipe,
   joinHomeBoxOverPipe,
   openHomeAppSession,
@@ -119,6 +122,8 @@ function startInMemoryHomeBox(params: {
   pipe: HomeSealedPipe;
   allowAppPeerId: PeerIdString;
   onCall?: (call: string, input: unknown) => { ok: true; output: unknown } | { ok: false; error: unknown };
+  /** Sees each hello; true lets an unknown key in (a passkey's sign-in). */
+  onHello?: (hello: Extract<AppFrame, { t: 'app_hello' }>) => boolean;
 }): {
   sendLive: (seq: number, message: Record<string, unknown>) => Promise<void>;
   sendBye: (reason: 'removed' | 'role_changed' | 'restarting') => Promise<void>;
@@ -151,7 +156,8 @@ function startInMemoryHomeBox(params: {
     if (!helloRaw) return;
     const hello = AppFrame.parse(JSON.parse(decoder.decode(helloRaw)));
     if (hello.t !== 'app_hello') return;
-    if (ch.remotePeerId !== params.allowAppPeerId) {
+    const admitted = params.onHello?.(hello) ?? false;
+    if (ch.remotePeerId !== params.allowAppPeerId && !admitted) {
       await ch.send(encoder.encode(JSON.stringify({ t: 'app_refused', reason: 'unknown_key' })));
       await ch.close().catch(() => {});
       return;
@@ -687,6 +693,100 @@ describe('Home API 2 client (sealed pipe, app session, failover, pool mapping)',
       });
 
       expect(conn.state()).toMatchObject({ phase: 'open', reach: reachB });
+    } finally {
+      conn.close();
+    }
+  });
+
+  it('signs a new app in with a touch made at the account: nonce, the Whombat key’s proof over this session', async () => {
+    const boxId = await generateIdentity();
+    const appId = await generateIdentity();
+    const whombatKey = await generateIdentity();
+    const [clientPipe, boxPipe] = memoryPipePair();
+    let seen: Extract<AppFrame, { t: 'app_hello' }> | null = null;
+    startInMemoryHomeBox({
+      boxIdentity: boxId,
+      pipe: boxPipe,
+      allowAppPeerId: KEYS.maraBrowser as PeerIdString,
+      onHello: (hello) => {
+        seen = hello;
+        return Boolean(hello.passkey);
+      },
+    });
+    const response = CALL_EXAMPLES['personalPasskey.record'].input.response;
+    const session = await openHomeAppSessionOverPipe({
+      box: boxId.peerId as PeerIdString,
+      pipe: clientPipe,
+      identity: appId,
+      appKind: 'phone',
+      appVersion: '3.300.0',
+      makePasskey: async (ctx) => ({
+        passkey: response as never,
+        passkeyNonce: 'ab'.repeat(32),
+        passkeyEndpoint: await homePasskeyEndpointOf(ctx, whombatKey),
+      }),
+    });
+    expect(session.state()).toMatchObject({ state: 'open', home: { name: 'Linden Lane' } });
+    const hello = seen as unknown as Extract<AppFrame, { t: 'app_hello' }>;
+    expect(hello.passkeyNonce).toBe('ab'.repeat(32));
+    expect(hello.passkeyEndpoint?.peerId).toBe(whombatKey.peerId);
+    // The proof is the Whombat key's signature over this Home box, the app's Home key and this session's nonce.
+    const ctx = session.passkeyContext?.();
+    expect(ctx).toEqual({
+      homeBoxPeerId: boxId.peerId,
+      appPeerId: appId.peerId,
+      nonce: 'EBESExQVFhcYGRobHB0eHw',
+    });
+    const message = homePasskeyEndpointMessage({
+      ...(ctx as NonNullable<typeof ctx>),
+      endpoint: whombatKey.peerId,
+    });
+    const proof = base64urlDecode(hello.passkeyEndpoint?.proof ?? '');
+    expect(await whombatKey.privateKey.publicKey.verify(message, proof)).toBe(true);
+    await session.close();
+  });
+
+  it('signs in with a passkey once on request, and carries on without one after', async () => {
+    const boxId = await generateIdentity();
+    const appId = await generateIdentity();
+    const hellos: boolean[] = [];
+    const conn = createHomeConnection({
+      box: boxId.peerId as PeerIdString,
+      identity: async () => appId,
+      appKind: 'phone',
+      appVersion: '3.300.0',
+      reach: () => [{ route: 'home_network', address: '10.100.20.40', handle: 'abcdefgh' }],
+      retryDelaysMs: [60_000],
+      openRoute: async () => {
+        const [clientPipe, boxPipe] = memoryPipePair();
+        startInMemoryHomeBox({
+          boxIdentity: boxId,
+          pipe: boxPipe,
+          allowAppPeerId: KEYS.maraBrowser as PeerIdString,
+          onHello: (hello) => {
+            hellos.push(Boolean(hello.passkey));
+            return Boolean(hello.passkey);
+          },
+        });
+        return clientPipe;
+      },
+    });
+    try {
+      const waitFor = async (phase: string) => {
+        const deadline = Date.now() + 3000;
+        while (conn.state().phase !== phase) {
+          if (Date.now() > deadline) throw new Error(`timed out waiting for ${phase}`);
+          await new Promise((r) => setTimeout(r, 5));
+        }
+      };
+      await waitFor('refused');
+      await expect(conn.signInWithPasskey(() => Promise.reject(new Error('dismissed')))).rejects.toThrow(
+        'dismissed',
+      );
+      expect(conn.state().phase).toBe('refused');
+      const touch = CALL_EXAMPLES['personalPasskey.record'].input.response;
+      await expect(conn.signInWithPasskey(() => touch as never)).resolves.toBe('open');
+      expect(hellos).toEqual([false, false, true]);
     } finally {
       conn.close();
     }
