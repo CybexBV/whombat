@@ -62,7 +62,9 @@ from their own phone, browser or Whombat.
   energy manager. Each finished step has Hand back, and Hand back everything returns Home Assistant to how it ran and
   Home to listening. Nothing is ever deleted in Home Assistant. Later keeps the person's place. It starts by itself on
   the first open after an owner or admin pairs a Home box when a Home Assistant that works is offered; otherwise a card
-  at the top of Home's Rooms offers it. Members only see the card's line.
+  at the top of Home's Rooms offers it. Members only see the card's line. The phone app and the web have the same
+  steps, card and Settings rows. On a shared Home box, Bring in reads only Home Assistant, through the Home box's own
+  connection (no GitHub repository or zip); while it reads none, Bring in points to Migrate from Home Assistant.
 
 ## Where it is
 

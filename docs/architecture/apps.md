@@ -320,7 +320,14 @@ Whombats that link it (the hub's `haApi`, from session minor 125), whose new tok
 Outside the page (`HomeMigrateParts.tsx`) are the card on Rooms (the overview's `migration`), Settings' Home Assistant
 and Migrate rows, Add a box's line, and the first open after pairing, which goes on to the move once (HOM-136); the
 live `changed` naming `migration` reads them again (`homeBoxApp/live.ts`). The made-up Home box's move is
-`homeBox/fakeMigration.ts`; fixture mode picks where it stands with `whombat:fixture-home-migration`.
+`homeBox/fakeMigration.ts`; fixture mode picks where it stands with `whombat:fixture-home-migration`. On the phone the
+same move is the Home box's pushed page `HomeBoxMigrate` (`homebox/:box/migrate`; `apps/mobile/src/homeBoxApp/`
+`MigratePage.tsx` for the four steps, `MigrateRun.tsx` for Shadow and Take over, `migrateParts.tsx` for the card on
+Rooms, Settings' two rows and Add a box's line), from the same words, views and reads; the Whombats' calls go through
+the phone's own session to each owner's Whombat at minor 125 (`HomeBoxes.sessionOf`), and the first open after pairing
+is kept in memory. The demo world's Home box starts the move from its first step. Bring in on a shared Home box
+(web and phone) offers only Home Assistant, read through the Home box's own connection, and points to the move while
+it reads none.
 
 This Whombat → Backups is one page on the web and the phone, its words and views `@whombat/client/managed`'s
 (`backup-options.ts`): the top card follows where the backups stand (backing up now, the last backup didn't work with
