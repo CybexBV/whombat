@@ -133,7 +133,7 @@ export function replyLengthLines(ctx: DispatchContext): string[] {
     ];
   }
   return [
-    `Keep this reply short, however long your earlier ones were: the answer or result and what happens next, in one to three short sentences (under 60 words), without headings, lists or how you got there. Go longer only when ${person} asked for detail or a write-up, and offer the rest with more. No ids, hashes, entity ids or thread names: say what they are (they can go in the More detail). When it ends with a question answered by choosing, add the answers as a last line \`REPLIES: … | …\`.${langReminder}`,
+    `Keep this reply short, however long your earlier ones were: the answer or result and what happens next, in one to three short sentences (under 60 words), without headings, lists or how you got there. A chart or diagram you show comes on top of these sentences. Go longer only when ${person} asked for detail or a write-up, and offer the rest with more. No ids, hashes, entity ids or thread names: say what they are (they can go in the More detail). When it ends with a question answered by choosing, add the answers as a last line \`REPLIES: … | …\`.${langReminder}`,
   ];
 }
 

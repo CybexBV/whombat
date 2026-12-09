@@ -184,5 +184,7 @@ export async function scheduleContextOf(
     when: schedule.when,
     runs: schedule.runs,
     nextAt: isoOrNull(schedule.nextAt),
+    // A report's title (report-threads.md); absent for any other schedule.
+    ...(schedule.reportTitle ? { report: schedule.reportTitle } : {}),
   };
 }

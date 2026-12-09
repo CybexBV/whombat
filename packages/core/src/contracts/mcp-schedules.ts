@@ -9,16 +9,24 @@
  * - `list`: the agent's active and paused schedules this turn may see — those in this conversation and those for the
  *   person this turn is for; the rest are only counted (`others`), so one person's reminders never reach another's turn.
  * - `cancel` (`scheduleId`): ends one of the listed ones (`cancelled`).
+ * - `report` on `create`, or action `report` (`scheduleId`, `report`) on a repeating one of the listed ones: a recurring
+ *   report for the person gets a thread of its own in its room, titled `report`, where every run posts, and runs until
+ *   someone stops it (Whombat report-threads.md).
  */
 import { z } from 'zod';
 import { Count, Timestamp } from '../domain/common.js';
-import { SCHEDULE_PROMPT_MAX, ScheduleStatus, ScheduleWhen } from '../domain/schedules.js';
+import {
+  SCHEDULE_PROMPT_MAX,
+  SCHEDULE_REPORT_TITLE_MAX,
+  ScheduleStatus,
+  ScheduleWhen,
+} from '../domain/schedules.js';
 import { AgentScheduleId, ConversationId, MessageId } from '../ids.js';
 import type { McpTool } from './mcp.js';
 
-export const SCHEDULE_TOOL_ACTIONS = ['create', 'list', 'cancel'] as const;
+export const SCHEDULE_TOOL_ACTIONS = ['create', 'list', 'cancel', 'report'] as const;
 
-/** What `schedule` takes: `create` needs `when` and `prompt`, `cancel` needs `scheduleId`. */
+/** What `schedule` takes: `create` needs `when` and `prompt`, `cancel` needs `scheduleId`, `report` both `scheduleId` and `report`. */
 export const ScheduleToolInput = z
   .object({
     action: z.enum(SCHEDULE_TOOL_ACTIONS),
@@ -32,15 +40,24 @@ export const ScheduleToolInput = z
       .max(SCHEDULE_PROMPT_MAX)
       .optional()
       .describe('create: what to do in that turn, written to yourself, with what you need to know then'),
-    scheduleId: AgentScheduleId.optional().describe('cancel: which one (from list)'),
+    scheduleId: AgentScheduleId.optional().describe('cancel or report: which one (from list)'),
+    report: z
+      .string()
+      .trim()
+      .min(1)
+      .max(SCHEDULE_REPORT_TITLE_MAX)
+      .optional()
+      .describe('create or report: a recurring report’s title, a few words (“Battery savings”)'),
   })
   .superRefine((input, ctx) => {
     if (input.action === 'create' && !input.when)
       ctx.addIssue({ code: 'custom', path: ['when'], message: 'Say when.' });
     if (input.action === 'create' && !input.prompt)
       ctx.addIssue({ code: 'custom', path: ['prompt'], message: 'Say what to do then.' });
-    if (input.action === 'cancel' && !input.scheduleId)
+    if ((input.action === 'cancel' || input.action === 'report') && !input.scheduleId)
       ctx.addIssue({ code: 'custom', path: ['scheduleId'], message: 'Say which schedule.' });
+    if (input.action === 'report' && !input.report)
+      ctx.addIssue({ code: 'custom', path: ['report'], message: 'Give the report a title.' });
   });
 export type ScheduleToolInput = z.input<typeof ScheduleToolInput>;
 
@@ -57,6 +74,8 @@ export const ScheduleToolItem = z.object({
   runs: Count,
   conversationId: ConversationId,
   threadRootId: MessageId.nullable(),
+  /** A report's title: its own thread is `threadRootId` (report-threads.md); null for any other schedule. */
+  report: z.string().nullable().optional(),
 });
 export type ScheduleToolItem = z.infer<typeof ScheduleToolItem>;
 
@@ -85,7 +104,7 @@ export const SCHEDULE_MCP_TOOLS = {
     name: 'schedule',
     title: 'Schedule a turn',
     description:
-      'Schedule a turn of your own, here and for the person this turn is for: a reminder, a check later (“see whether the deploy finished in 30 minutes”), a monitor or a weekly summary. action "create" with when ({kind: "at", at} once, {kind: "every", minutes} 5 or more, or {kind: "cron", expr, zone}) and prompt (what to do then, with what you will need to know); it is active at once, and its card with Cancel comes with your reply. action "list" shows yours; "cancel" ends one. A scheduled turn can’t wait for answers: it does what it can, posts what it found and asks once when it needs a person. At most 20 active; a repeating one ends after 90 days.',
+      'Schedule a turn of your own, here and for the person this turn is for: a reminder, a check later (“see whether the deploy finished in 30 minutes”), a monitor or a recurring report. action "create" with when ({kind: "at", at} once, {kind: "every", minutes} 5 or more, or {kind: "cron", expr, zone}) and prompt (what to do then, with what you will need to know); it is active at once, and its card with Cancel comes with your reply. A recurring report the person asked for (a daily or weekly roundup, not a follow-up of this thread’s work) also gets report, its title in a few words: it gets a thread of its own in this room with its card, every run posts there, and it runs until someone stops it; say in your reply that it has its own thread in Chat. action "report" with scheduleId and report makes one of your repeating schedules such a report. "list" shows yours; "cancel" ends one. A scheduled turn can’t wait for answers: it does what it can, posts what it found and asks once when it needs a person. At most 20 active; a repeating one that isn’t a report ends after 90 days.',
     input: ScheduleToolInput,
     output: ScheduleToolOutput,
     requiredKey: null,

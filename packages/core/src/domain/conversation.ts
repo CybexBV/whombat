@@ -212,14 +212,49 @@ export const ChatThreadJob = z.object({
 });
 export type ChatThreadJob = z.infer<typeof ChatThreadJob>;
 
+/** Languages whose fenced block the apps draw (a page, an SVG, a diagram) instead of showing its code. */
+const DRAWN_LANGS = new Set(['html', 'htm', 'xhtml', 'svg', 'mermaid']);
+/** A block without one of those languages that is drawn all the same: a page or an SVG document. */
+const DRAWN_START = /^\s*<(?:!doctype\b|html\b|svg\b|\?xml\b)/i;
+
+/**
+ * The text without the fenced blocks the apps draw rather than show as code (a page, an SVG, a Mermaid diagram), so a
+ * preview reads the words around a chart instead of its markup (Whombat report-threads.md). Other blocks stay. Line by
+ * line, without the Markdown parser: an unclosed block runs to the end, as the parser reads it.
+ */
+export function withoutDrawnBlocks(text: string): string {
+  if (!/```|~~~/.test(text)) return text;
+  const lines = text.split('\n');
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const open = /^\s*(`{3,}|~{3,})\s*([\w-]*)/.exec(lines[i] as string);
+    if (!open) {
+      out.push(lines[i] as string);
+      continue;
+    }
+    const fence = open[1] as string;
+    const close = new RegExp(`^\\s*${fence[0]}{${fence.length},}\\s*$`);
+    let end = i + 1;
+    while (end < lines.length && !close.test(lines[end] as string)) end++;
+    const body = lines.slice(i + 1, end);
+    const lang = (open[2] as string).toLowerCase();
+    const drawn =
+      DRAWN_LANGS.has(lang) || ((lang === '' || lang === 'xml') && DRAWN_START.test(body.join('\n')));
+    if (!drawn) out.push(...lines.slice(i, Math.min(end + 1, lines.length)));
+    i = end;
+  }
+  return out.join('\n');
+}
+
 /**
  * The plain start of a message for a list row's preview (Whombat chat-inbox.md): its lines joined by a space, Markdown
  * marks dropped, a link as its words (`[PR 69](https://…)` reads “PR 69”), a bare address without its scheme, clipped
- * with “…” at `max`. Empty for a message without words. The server makes `ChatThread.last.text` with it and the apps
- * the same for a reply they just saw, so a row reads the same from both.
+ * with “…” at `max`; a page, SVG or diagram block it draws has no words there (`withoutDrawnBlocks`). Empty for a message
+ * without words. The server makes `ChatThread.last.text` with it and the apps the same for a reply they just saw, so a
+ * row reads the same from both.
  */
 export function threadPreview(text: string, max = CHAT_THREAD_TEXT_MAX): string {
-  const plain = text
+  const plain = withoutDrawnBlocks(text)
     // A fenced block's fence lines; its words stay.
     .replace(/^\s*(?:```|~~~).*$/gm, '')
     // An image or a link as its words.

@@ -4,10 +4,11 @@
  * viewer; the ticker (a fake clock) queuing `schedule` turns that carry `DispatchContext.schedule`, collapsing missed
  * runs, ending one-offs and expired ones (both keep the turn they queued last, RA-DS43;
  * a cancel or Remove takes a queued one with it); people's `schedules.*` (list, pause, resume, remove: the person it is
- * for only, one-agent.md OA-S13); and a reminder in a person's Chat.
+ * for only, one-agent.md OA-S13); a reminder in a person's Chat; and a recurring report in a thread of its own
+ * (report-threads.md).
  */
 import { api, buildPath, SCHEDULES_ACTIVE_MAX } from '@whombat/core';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { AgentAuth } from '../auth/agent-tokens';
 import { agentSchedules, dispatches, events, messages } from '../db/schema/index';
@@ -632,5 +633,110 @@ describe('a reminder in a person’s Chat (RA-30, RA-04)', () => {
     const ids = async (who: string) =>
       ((await rest(who, 'GET', path)).body.schedules as { id: string }[]).map((s) => s.id);
     expect(await ids(IDS.mara)).toContain(id);
+  });
+});
+
+describe('a recurring report in a thread of its own (report-threads.md)', () => {
+  const DAILY = { kind: 'cron', expr: '5 22 * * *', zone: 'Europe/Amsterdam' } as const;
+  /** A thread of the billing room the report is asked for in. */
+  async function askedIn(): Promise<string> {
+    const [root] = await t.services.db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.conversationId, IDS.billing), isNull(messages.threadRootId)))
+      .limit(1);
+    if (!root) throw new Error('no thread');
+    return root.id;
+  }
+  const cardsOf = async (scheduleId: string) =>
+    (await t.services.db.select().from(messages).where(eq(messages.conversationId, IDS.billing))).filter(
+      (m) => (m.card as { scheduleId?: string } | null)?.scheduleId === scheduleId,
+    );
+
+  it('starts its thread with its card, posts there and runs until someone stops it', async () => {
+    const asked = await askedIn();
+    const dusty = await turn(IDS.dusty, IDS.billing, IDS.mara, asked);
+    const res = await dusty.schedule({
+      action: 'create',
+      when: DAILY,
+      prompt: 'Work out what the battery saved today and post it with this month’s chart.',
+      report: '**Battery** savings',
+    });
+    expect(res).toMatchObject({ status: 'ok', schedule: { report: 'Battery savings', endsAt: null } });
+    const id = res.schedule?.id as string;
+    const row = await scheduleRow(id);
+    expect(row).toMatchObject({ reportTitle: 'Battery savings', endsAt: null, conversationId: IDS.billing });
+    expect(row.threadRootId).not.toBe(asked);
+    expect(row.messageId).toBe(row.threadRootId);
+    // Its card is the new thread's first message, named by the title, and the turn that made it adds no other.
+    const [root] = await t.services.db
+      .select()
+      .from(messages)
+      .where(eq(messages.id, row.threadRootId as string));
+    expect(root).toMatchObject({
+      authorId: IDS.dusty,
+      threadRootId: null,
+      card: { kind: 'schedule', scheduleId: id },
+      text: expect.stringMatching(/^\*\*Battery savings\*\*\n.*every day at 22:05/),
+    });
+    await t.services.runtime.finalize(dusty.dispatchId, { outcome: 'done' });
+    expect((await cardsOf(id)).map((m) => m.id)).toEqual([row.threadRootId]);
+    // Its run is a turn in its own thread that knows it is the report.
+    await schedulesFor(t.services).tick(new Date((row.nextAt?.getTime() ?? 0) + 1000));
+    const [run] = await turnsOf(id);
+    expect(run).toMatchObject({
+      trigger: 'schedule',
+      conversationId: IDS.billing,
+      threadRootId: row.threadRootId,
+    });
+    const context = await buildDispatchContext(t.services, run as NonNullable<typeof run>);
+    expect(context.schedule?.report).toBe('Battery savings');
+    // A report repeats.
+    const once = await dusty.schedule({
+      action: 'create',
+      when: { kind: 'at', at: new Date(Date.now() + 60 * MIN).toISOString() },
+      prompt: 'Sum up.',
+      report: 'Once',
+    });
+    expect(once.status).toBe('invalid');
+    expect(once.problems?.join(' ')).toContain('repeats');
+    await dusty.schedule({ action: 'cancel', scheduleId: id });
+  });
+
+  it('moves a schedule already posting a report where it was made, which keeps running after a pause', async () => {
+    const asked = await askedIn();
+    const dusty = await turn(IDS.dusty, IDS.billing, IDS.mara, asked);
+    const made = await dusty.schedule({ action: 'create', when: DAILY, prompt: 'Sum up the backups.' });
+    const id = made.schedule?.id as string;
+    expect(await scheduleRow(id)).toMatchObject({ threadRootId: asked, reportTitle: null });
+    // Its next run moves it.
+    const later = await turn(IDS.dusty, IDS.billing, IDS.mara, asked);
+    const moved = await later.schedule({ action: 'report', scheduleId: id, report: 'Backups this week' });
+    expect(moved).toMatchObject({
+      status: 'ok',
+      schedule: { id, report: 'Backups this week', endsAt: null },
+    });
+    const row = await scheduleRow(id);
+    expect(row.threadRootId).not.toBe(asked);
+    expect(row.messageId).toBe(row.threadRootId);
+    const [signed] = await t.services.db
+      .select()
+      .from(events)
+      .where(and(eq(events.type, 'schedule.moved'), eq(events.actorId, IDS.dusty)));
+    expect(signed?.payload).toMatchObject({
+      scheduleId: id,
+      fromThreadRootId: asked,
+      threadRootId: row.threadRootId,
+    });
+    // Asked again, it keeps the thread it has.
+    const again = await later.schedule({ action: 'report', scheduleId: id, report: 'Another name' });
+    expect(again.schedule?.threadRootId).toBe(row.threadRootId);
+    // A pause and a resume give it no 90 days.
+    const path = (verb: 'pause' | 'resume') =>
+      buildPath(api.schedules[verb].path, { burrow: 'burrow-hq', scheduleId: id });
+    expect((await rest(IDS.mara, 'POST', path('pause'))).status).toBe(200);
+    expect((await rest(IDS.mara, 'POST', path('resume'))).status).toBe(200);
+    expect(await scheduleRow(id)).toMatchObject({ status: 'active', endsAt: null });
+    await later.schedule({ action: 'cancel', scheduleId: id });
   });
 });
