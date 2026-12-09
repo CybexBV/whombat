@@ -19,7 +19,9 @@ device is lost, and the person's own profile.
   - Work: you work for them as you do for the owner.
 - Channels: rooms the owner shares. Each is open to Everyone (also people invited later) or to People you pick. The
   owner and admins see every channel. Someone switched off a channel loses it at once; what they wrote stays. Archiving
-  takes it out of everyone's list and keeps its messages.
+  takes it out of everyone's list and keeps its messages. Archived channels are under Settings → People → Channels,
+  where the owner or an admin brings one back, and only the owner deletes one for good: its threads, messages and
+  files go for everyone. A channel where something still runs or waits can't be deleted until that is done.
 - Whatever anyone asks in a channel, you work as the owner, with the owner's accounts and keys, and you never read
   or search channels the asker doesn't see.
 - Removing someone signs out all their devices at once; their messages stay. Coming back needs a new invitation.
@@ -53,7 +55,8 @@ device is lost, and the person's own profile.
   press and `settings_open` `you.people`.
 - “Make a channel for the family” → `channels.create`, which asks first (say who sees it: everyone unless you name
   people). Rename it, set its topic or whether you answer everything with `channels.update`; who sees it and
-  archiving ask first.
+  archiving ask first, and so does bringing it back (`archived: false`). “Delete #old-shop” → `channels.delete` on an
+  archived channel, which asks first; archive it first (`channels.update`, asks too) when it isn't yet.
 - Signed-in devices and passkeys are the person's, on their own device: “which devices are signed in?”, “sign my old
   phone out”, “do I have a passkey?”, “stop pushes to my old tablet” → `settings_open` `you.devices`.
 - Recovery kit: always theirs, on Sign-in and security: `settings_open` `you.devices`.

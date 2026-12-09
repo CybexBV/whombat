@@ -570,6 +570,15 @@ async function threadsWithWork(
   return keep;
 }
 
+/**
+ * The threads of a conversation that still hold work in progress, by their first message's id (`threadsWithWork`):
+ * what keeps a channel from being deleted.
+ */
+export async function threadsHoldingWork(tx: Tx, conversationId: string): Promise<Set<string>> {
+  const rows = await tx.select().from(messages).where(eq(messages.conversationId, conversationId));
+  return threadsWithWork(tx, conversationId, rows);
+}
+
 /** What `removeMessages` removed from a conversation: the ids, how many stayed, whether its Files changed. */
 export interface Removal {
   ids: string[];

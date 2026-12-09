@@ -4,6 +4,7 @@ import type { Channel, ChannelPerson } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { FIXTURE_CHANNEL_PEOPLE as PEOPLE } from '../fixtures/channels';
 import {
+  archivedChannelChoices,
   channelCheckRows,
   channelPeopleCount,
   channelPeopleRows,
@@ -126,5 +127,17 @@ describe('channelTakenAway', () => {
     // Waits for the list, and never is for the owner or an admin.
     expect(channelTakenAway({ manages: false, channels: undefined, conversationId: 'cnv_ops' })).toBe(false);
     expect(channelTakenAway({ manages: true, channels, conversationId: 'cnv_ops' })).toBe(false);
+  });
+});
+
+describe('archivedChannelChoices', () => {
+  it('lets only the owner delete, and only on a box that deletes channels; admins bring back, members nothing', () => {
+    expect(archivedChannelChoices({ owner: true, manages: true, canDelete: true })).toEqual([
+      'restore',
+      'delete',
+    ]);
+    expect(archivedChannelChoices({ owner: true, manages: true, canDelete: false })).toEqual(['restore']);
+    expect(archivedChannelChoices({ owner: false, manages: true, canDelete: true })).toEqual(['restore']);
+    expect(archivedChannelChoices({ owner: false, manages: false, canDelete: true })).toEqual([]);
   });
 });

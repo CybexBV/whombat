@@ -100,6 +100,8 @@ const ERROR_CODES = [
   'endpoint_enrolled',
   'members_later',
   'name_taken',
+  'channel_not_archived',
+  'channel_busy',
 ] as const;
 type MembersErrorCode = (typeof ERROR_CODES)[number];
 

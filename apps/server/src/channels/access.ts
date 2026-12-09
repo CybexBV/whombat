@@ -2,8 +2,9 @@
  * Who sees a channel (docs/decisions/members-channels.md): the one rule every read of a channel asks — the channels
  * list, a channel's routes, a member's session guard, live frames, notifications, unread badges, file downloads and the
  * assistant's reads in a turn a member asked for. The owner and admins see every channel, archived ones too; a member
- * sees the channels open to everyone and those they were picked for (`channel_members`), never an archived one.
- * A channel someone doesn't see answers “not found”, as one that doesn't exist.
+ * sees the channels open to everyone and those they were picked for (`channel_members`), never an archived one. Nobody
+ * sees a deleted channel, the owner neither. A channel someone doesn't see answers “not found”, as one that doesn't
+ * exist.
  */
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
@@ -26,6 +27,7 @@ export type ChannelAccessRow = {
   kind: string;
   chatArchivedAt: Date | null;
   channelVisibility: string | null;
+  channelDeletedAt: Date | null;
 };
 
 /** A viewer from where they stand. */
@@ -53,11 +55,11 @@ export function seesEveryChannel(viewer: Pick<ChannelViewer, 'role'>): boolean {
 
 /** The rule itself, given whether the viewer was picked for the channel. */
 export function seesChannelRow(
-  row: Pick<ChannelAccessRow, 'kind' | 'chatArchivedAt' | 'channelVisibility'>,
+  row: Pick<ChannelAccessRow, 'kind' | 'chatArchivedAt' | 'channelVisibility' | 'channelDeletedAt'>,
   viewer: Pick<ChannelViewer, 'role'>,
   picked: boolean,
 ): boolean {
-  if (row.kind !== 'channel') return false;
+  if (row.kind !== 'channel' || row.channelDeletedAt) return false;
   if (seesEveryChannel(viewer)) return true;
   // An archived channel is the owner's and the admins' to look back on.
   if (row.chatArchivedAt) return false;
@@ -89,10 +91,15 @@ export async function pickedChannelIds(
 export async function seesChannel(
   db: Db | Tx,
   viewer: ChannelViewer,
-  row: Pick<ChannelAccessRow, 'id' | 'kind' | 'chatArchivedAt' | 'channelVisibility'>,
+  row: Pick<ChannelAccessRow, 'id' | 'kind' | 'chatArchivedAt' | 'channelVisibility' | 'channelDeletedAt'>,
 ): Promise<boolean> {
   if (row.kind !== 'channel') return false;
-  if (seesEveryChannel(viewer) || row.chatArchivedAt || row.channelVisibility !== 'picked')
+  if (
+    seesEveryChannel(viewer) ||
+    row.chatArchivedAt ||
+    row.channelDeletedAt ||
+    row.channelVisibility !== 'picked'
+  )
     return seesChannelRow(row, viewer, false);
   return (await pickedChannelIds(db, viewer.principalId, [row.id])).has(row.id);
 }
@@ -113,6 +120,7 @@ export async function memberSeesChannel(
       kind: conversations.kind,
       chatArchivedAt: conversations.chatArchivedAt,
       channelVisibility: conversations.channelVisibility,
+      channelDeletedAt: conversations.channelDeletedAt,
       memberBurrowId: principals.burrowId,
       access: principals.memberAccess,
       removedAt: principals.memberRemovedAt,
@@ -181,6 +189,7 @@ export async function channelsHiddenFrom(
       kind: conversations.kind,
       chatArchivedAt: conversations.chatArchivedAt,
       channelVisibility: conversations.channelVisibility,
+      channelDeletedAt: conversations.channelDeletedAt,
     })
     .from(conversations)
     .where(and(eq(conversations.burrowId, burrowId), eq(conversations.kind, 'channel')));

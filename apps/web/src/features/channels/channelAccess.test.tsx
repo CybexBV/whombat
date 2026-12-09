@@ -4,11 +4,18 @@
  * channel's settings with its people.
  */
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { burrow } from '@whombat/fixtures';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { type ChannelsFixtureKind, GENERAL_ID, MONEY_ID, OPS_ID } from '../../app/channelsFixtures';
+import {
+  type ChannelsFixtureKind,
+  GENERAL_ID,
+  LAUNCH_ID,
+  MONEY_ID,
+  OPS_ID,
+  SALE_ID,
+} from '../../app/channelsFixtures';
 import { Providers } from '../../app/providers';
 import { fixtureServices, renderApp } from '../../test/renderApp';
 import { PeoplePage } from '../settings/PeoplePage';
@@ -45,6 +52,13 @@ const rooms = async () => {
 };
 const roomIds = (el: HTMLElement) =>
   [...el.querySelectorAll('[data-channel]')].map((r) => r.getAttribute('data-channel'));
+/** Settings → People's invitation checklist, once the channels are in. */
+const checklist = async () => {
+  await waitFor(() => expect(document.querySelector('[data-channel-checklist]')).not.toBeNull(), {
+    timeout: 5000,
+  });
+  return document.querySelector('[data-channel-checklist]') as HTMLElement;
+};
 
 describe('the rooms under Chat', () => {
   it('keeps Chat for the owner with Private, every channel and its signs, and New channel under it', async () => {
@@ -84,10 +98,8 @@ describe('the rooms under Chat', () => {
 describe('Settings → People with roles and channels', () => {
   it('lets the owner pick a role and the channels; open channels and an admin’s are fixed', async () => {
     renderPeople('owner');
-    const list = await screen.findByText('# ops', {}, { timeout: 5000 });
-    const checklist = list.closest('[data-channel-checklist]') as HTMLElement;
-    const box = (id: string) =>
-      checklist.querySelector(`[data-check-channel="${id}"] input`) as HTMLInputElement;
+    const list = await checklist();
+    const box = (id: string) => list.querySelector(`[data-check-channel="${id}"] input`) as HTMLInputElement;
     expect(box(GENERAL_ID)).toMatchObject({ checked: true, disabled: true });
     expect(box(OPS_ID)).toMatchObject({ checked: false, disabled: false });
     await userEvent.click(screen.getByRole('radio', { name: /^Admin/ }));
@@ -103,7 +115,7 @@ describe('Settings → People with roles and channels', () => {
 
   it('lets an admin invite members who talk or ask and pick a member’s channels, nothing more', async () => {
     renderPeople('admin');
-    await screen.findByText('# ops', {}, { timeout: 5000 });
+    await checklist();
     expect(screen.queryByRole('radio', { name: /^Admin/ })).toBeNull();
     const access = [...document.querySelectorAll('[data-access]')].map((e) => e.getAttribute('data-access'));
     expect(access).toEqual(['talk', 'ask']);
@@ -112,6 +124,47 @@ describe('Settings → People with roles and channels', () => {
     expect(document.querySelector('[data-member-access]')).toBeNull();
     const sam = document.querySelector('[data-member="prn_sam-rivera"]') as HTMLElement;
     expect(sam.querySelector('[data-member-channels]')).not.toBeNull();
+    // An admin brings an archived channel back; deleting one for good is the owner's.
+    await waitFor(() =>
+      expect(document.querySelector(`[data-archived-channel="${SALE_ID}"]`)).not.toBeNull(),
+    );
+    expect(document.querySelector('[data-channel-bring-back]')).not.toBeNull();
+    expect(document.querySelector('[data-channel-delete]')).toBeNull();
+  });
+
+  it('lists the owner’s channels and deletes an archived one after asking', async () => {
+    renderPeople('owner');
+    await waitFor(() => expect(document.querySelector(`[data-people-channel="${OPS_ID}"]`)).not.toBeNull(), {
+      timeout: 5000,
+    });
+    expect(document.querySelector(`[data-people-channel="${SALE_ID}"]`)).toBeNull();
+    expect(document.querySelector('[data-people-new-channel]')).not.toBeNull();
+    await waitFor(() =>
+      expect(document.querySelector(`[data-archived-channel="${SALE_ID}"]`)).not.toBeNull(),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Delete # spring-sale' }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(dialog.querySelector('[data-delete-channel-confirm]') as HTMLElement);
+    await waitFor(() => expect(document.querySelector('[data-section="archived-channels"]')).toBeNull());
+  });
+});
+
+describe('a channel’s right-click menu in the sidebar', () => {
+  it('lets the owner archive a channel from it', async () => {
+    renderApp('/chat', fixtureServices({ channels: 'owner' }));
+    const el = await rooms();
+    fireEvent.contextMenu(el.querySelector(`[data-channel="${LAUNCH_ID}"]`) as HTMLElement);
+    const menu = await screen.findByRole('menu');
+    expect(within(menu).getByRole('menuitem', { name: 'Channel settings' })).toBeTruthy();
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Archive channel' }));
+    await waitFor(() => expect(roomIds(el)).not.toContain(LAUNCH_ID));
+  });
+
+  it('gives a member’s channels no menu', async () => {
+    renderApp(`/channels/${GENERAL_ID}`, fixtureServices({ channels: 'member' }));
+    const el = await rooms();
+    fireEvent.contextMenu(el.querySelector(`[data-channel="${LAUNCH_ID}"]`) as HTMLElement);
+    expect(screen.queryByRole('menu')).toBeNull();
   });
 });
 

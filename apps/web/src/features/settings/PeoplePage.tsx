@@ -7,7 +7,8 @@
  * they may do, their devices and when they were last seen, their channels, and Remove, which asks first and says their
  * devices are signed out at once. Roles and channels show only on a Whombat that knows them; an older one keeps the
  * page as it was. An admin changes only a member's channels. “N of 20” counts the open invitations too, as the limit
- * does; at the limit, inviting waits and says so.
+ * does; at the limit, inviting waits and says so. Then the channels, each opening its settings, New channel, and the
+ * archived ones to bring back or (the owner's) delete for good (`PeopleChannels`).
  */
 import { accessChoices, membersErrorText, membersWords, sortChannels } from '@whombat/client';
 import { ago } from '@whombat/client/managed';
@@ -51,6 +52,7 @@ import { ownerOf } from '../channels/ChannelRoomScreen';
 import { PersonAvatar } from '../messaging/PersonAvatar';
 import { LinkQr } from './LinkQr';
 import { PartBody } from './PageParts';
+import { PeopleChannels } from './PeopleChannels';
 import p from './PeoplePage.module.css';
 import styles from './SettingsScreen.module.css';
 
@@ -173,6 +175,12 @@ export function PeoplePage({ burrow }: { burrow: string }) {
           {members.length === 0 ? <p className={styles.empty}>{t('mc.people.none')}</p> : null}
         </div>
       </section>
+
+      {/* Until the viewer's role is known, nothing of the channels' (an admin mustn't see the owner's Delete…). */}
+      <PeopleChannels
+        burrow={burrow}
+        viewer={!role.known ? 'member' : admin ? 'admin' : role.role === 'owner' ? 'owner' : 'member'}
+      />
 
       <RemoveDialog member={removing} onClose={() => setRemoving(null)} />
       <ChannelsDialog member={picking} channels={channels} onClose={() => setPicking(null)} />

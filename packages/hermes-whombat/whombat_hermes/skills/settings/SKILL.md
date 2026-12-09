@@ -106,7 +106,7 @@ For how a part of Whombat works, what it can do, or why something didn't happen,
 
 ## Where everything is
 
-### You — `references/you.md` (40 settings)
+### You — `references/you.md` (41 settings)
 - `you.profile` Settings → Profile: your name, title and photo, and how Chat settles finished threads
 - `you.notifications` Settings → Notifications: what Whombat tells you about, by push and by email, and your quiet hours
 - `you.devices` Settings → Sign-in and security: the phones and computers signed in, your passkeys, and signing in a phone

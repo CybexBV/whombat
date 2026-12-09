@@ -107,6 +107,7 @@ export async function collectMessages(scope: CollectScope, out: CategoryOut, all
         // newer schema it refuses (`CollectOut.schemaVersion`).
         visibility: c.kind === 'channel' && c.channelVisibility === 'picked' ? 'picked' : 'everyone',
         memberIds,
+        deletedAt: c.kind === 'channel' && c.channelDeletedAt ? iso(c.channelDeletedAt) : null,
         createdAt: iso(c.createdAt),
       }),
     );

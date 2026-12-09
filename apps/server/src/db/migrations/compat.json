@@ -771,6 +771,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "A recurring report's own thread (docs/decisions/report-threads.md): agent_schedules.report_title, null for every schedule that isn't a report. The release before it reads and writes past it; a report then goes on running in its own thread as an ordinary schedule. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0127_channel_deleted": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "A channel deleted for good (docs/decisions/members-channels.md): conversations.channel_deleted_at, null for every conversation until the owner deletes an archived channel. The release before it reads and writes past it; it shows a deleted channel to the owner and admins as an empty archived one. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 9 December 2026
 
+- Archived channels are back in sight: find them under Settings → People, bring one back, or as the owner delete it
+  for good. On the web, right-click a channel to change or archive it.
 - A Whombat Home box works without a Whombat: claim it with the phone app on your home Wi-Fi, turn on its own Link
   and add it to your account with the code it shows, then open it from anywhere, on your phone or at app.whombat.com.
 - Manage your Whombats lists your Whombat Home boxes too, under Your homes, and opens them from there.

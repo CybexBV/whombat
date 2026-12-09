@@ -92,6 +92,12 @@ export const conversations = pgTable(
      * and admins see every channel either way). A release that doesn't know the column shows the channel to everyone.
      */
     channelVisibility: text('channel_visibility').$type<Exclude<ChannelVisibility, 'everyone'>>(),
+    /**
+     * A channel the owner deleted for good: its messages, files and who-sees-it rows are gone, and nobody sees it any
+     * more, the owner neither. The row stays so the runs, approvals and schedules that name it still find their room.
+     * A release that doesn't know the column shows it to the owner and admins as an empty archived channel.
+     */
+    channelDeletedAt: ts('channel_deleted_at'),
   },
   (t) => [
     uniqueIndex('conversations_slug_idx').on(t.burrowId, t.kind, t.slug).where(sql`${t.taskKey} IS NULL`),

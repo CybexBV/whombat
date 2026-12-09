@@ -134,11 +134,14 @@ async function namedChannels(tx: Tx | Services['db'], burrowId: string, ids: rea
       kind: conversations.kind,
       chatArchivedAt: conversations.chatArchivedAt,
       channelVisibility: conversations.channelVisibility,
+      channelDeletedAt: conversations.channelDeletedAt,
     })
     .from(conversations)
     .where(inArray(conversations.id, wanted));
   const found = new Map(
-    rows.filter((r) => r.burrowId === burrowId && r.kind === 'channel').map((r) => [r.id, r]),
+    rows
+      .filter((r) => r.burrowId === burrowId && r.kind === 'channel' && !r.channelDeletedAt)
+      .map((r) => [r.id, r]),
   );
   if (wanted.some((id) => !found.has(id))) throw notFound('Channel');
   return wanted.flatMap((id) => {
@@ -517,6 +520,7 @@ export class MembersService {
               eq(conversations.burrowId, person.burrowId),
               eq(conversations.kind, 'channel'),
               isNull(conversations.taskKey),
+              isNull(conversations.channelDeletedAt),
             ),
           )
           .orderBy(asc(conversations.createdAt), asc(conversations.id))
@@ -862,6 +866,7 @@ export class MembersService {
               eq(conversations.burrowId, row.burrowId),
               eq(conversations.kind, 'channel'),
               eq(conversations.channelVisibility, 'picked'),
+              isNull(conversations.channelDeletedAt),
             ),
           );
         if (still.length)
