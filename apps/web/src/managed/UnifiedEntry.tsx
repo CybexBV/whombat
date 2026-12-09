@@ -13,6 +13,7 @@ import {
 import { unifiedWords } from '@whombat/client/unified';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccountMobilePage } from '../features/mobile';
+import { isHomeOnlyPath } from '../features/homeBoxApp/homeOnlyPath';
 import { isAllPath } from '../features/unified/allContext';
 import { UnifiedApp } from '../features/unified/UnifiedApp';
 import { COPY } from '../i18n/managed';
@@ -30,6 +31,7 @@ import {
 } from './HostedDirectEnroll';
 import { forgetHeld } from './held';
 import type { EndpointKey } from './keys';
+import { HomeOnlyApp } from './lazyManaged';
 import { LinkCodeFlow } from './LinkAccount';
 import { PERSONAL_LIST } from './personalPasskey';
 import { reconcileLinkBoxes } from './reconcileLinkBoxes';
@@ -762,6 +764,9 @@ export function AccountOnly({
       />
     );
   const hasIntent = parseHostedOpenIntent(path, search, hash) !== null;
+  // No Whombat in this browser: a Whombat Home box's pages and its invites open on their own.
+  if (!hasEnrolled && !hasIntent && isHomeOnlyPath(path))
+    return <HomeOnlyApp onLeave={() => navigate('/whombats')} />;
   if (hasEnrolled || hasIntent) {
     return (
       <LinkUnifiedEntry
