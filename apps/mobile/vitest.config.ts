@@ -60,7 +60,7 @@ export default defineConfig(
         alias: [
           { find: /^react-native$/, replacement: standIn('react-native.ts') },
           {
-            find: /^(expo|expo-image|expo-system-ui|expo-file-system|react-native-safe-area-context)$/,
+            find: /^(expo|expo-clipboard|expo-image|expo-system-ui|expo-file-system|react-native-safe-area-context|react-native-svg)$/,
             replacement: standIn('expo.ts'),
           },
           { find: /^lucide-react-native\/icons\/.+$/, replacement: standIn('expo.ts') },

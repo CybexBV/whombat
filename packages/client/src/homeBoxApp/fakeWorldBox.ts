@@ -58,6 +58,7 @@ import { createFakeHomeRules } from '../homeBox/fakeRules';
 import { deriveHomeJoinConfirmTags, joinHomeBoxOverPipe } from '../homeBox/v2/join';
 import type { HomeSealedPipe } from '../homeBox/v2/session';
 import { decodeBase64, encodeBase64 } from '../homeBox/v2/tunnel-pipe';
+import { createFakeHomeDiscovery } from './fakeDiscovery';
 import {
   FakeWorldHome,
   type FakeWorldHomeSummary,
@@ -254,6 +255,14 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     world: 'paired',
     now,
     owner: home.people.find((p) => p.role === 'owner')?.name ?? 'Owner',
+  });
+  const discovery = createFakeHomeDiscovery({
+    initialName: home.name,
+    onNameChange: (name) => {
+      change((h) => {
+        h.name = name;
+      });
+    },
   });
 
   const commit = (next: FakeWorldHome) => {
@@ -821,6 +830,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
       case 'me.passkey.add':
         return { ok: false, error: { code: 'unknown_call', call } };
       default: {
+        const discovered = discovery.answer(call, input, iso());
+        if (discovered) return discovered;
         const ruled = rules.answer(call, input, { role: person.role, name: person.name });
         if (ruled) return ruled;
         // The home itself: the made-up home of 1.2, whose shapes 2 keeps.

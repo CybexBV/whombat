@@ -41,6 +41,7 @@ import { BringInPage } from './HomeBringIn';
 import { CompareTab } from './HomeCompare';
 import { CompareSetupPage } from './HomeCompareSetup';
 import { DevicePageView, DevicesTab } from './HomeDevices';
+import { DiscoveryPage } from './HomeDiscovery';
 import { EnergyTab } from './HomeEnergy';
 import { RoomPageView, RoomsTab } from './HomeRooms';
 import { AutomationsTab, HomeRulesProvider, RulePage, SwitchOverPage, useHomeRulesSpoken } from './HomeRules';
@@ -228,6 +229,7 @@ function Paired({
   else if (view.kind === 'device')
     page = <DevicePageView device={view.device} box={box} o={o} w={w} banner={banner} />;
   else if (view.kind === 'bringIn') page = <BringInPage owner={owner} o={o} w={w} banner={banner} />;
+  else if (view.kind === 'discover') page = <DiscoveryPage owner={owner} o={o} w={w} banner={banner} />;
   else if (view.kind === 'compareSetup')
     page = <CompareSetupPage owner={owner} o={o} w={w} banner={banner} />;
   else if (view.kind === 'rule')

@@ -36,6 +36,7 @@ import { useLocaleWords } from '../../i18n/words';
 import hb from '../homeBox/HomeBox.module.css';
 import { ControlRow } from '../homeBox/HomeBoxPage';
 import { BackupsRow, SourcesRow } from '../homeBox/HomeBoxSetup';
+import { PlaceSettingsRow } from '../homeBox/HomeManage';
 import { type HomeBoxHere, useHomeBoxHere } from './context';
 import s from './HomePeoplePage.module.css';
 import { PendingCode, useOwnLinkSwitch } from './OwnLinkParts';
@@ -108,6 +109,7 @@ function Settings({ here }: { here: HomeBoxHere }) {
             {powers.decide && here.state.phase === 'open' ? <OwnLinkRows here={here} /> : null}
             {powers.setUp && rows && settings.data ? (
               <>
+                <PlaceSettingsRow here={here} />
                 <SourcesRow reads={rows.reads} readsNote={rows.readsNote} />
                 {/* The owner chooses the channel (2.2); everyone else reads which it is. */}
                 {powers.decide && here.state.phase === 'open' && homeUpdateChannelSpoken(here.state.api) ? (
