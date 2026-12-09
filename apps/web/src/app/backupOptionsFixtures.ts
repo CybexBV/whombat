@@ -72,7 +72,8 @@ export interface FakeBackupPatch {
   earlierPlaces?: { placeId: string; name: string }[];
   /**
    * The copy somewhere else: none (offered), copying fine, or failing three times over (null: none); `link` a copy at
-   * Whombat Link copying fine, `linkReadOnly` one whose Link Backup ended (kept until it is deleted).
+   * Whombat Link copying fine, `linkReadOnly` one whose Link Backup ended (kept until it is deleted). Whether Link
+   * still runs for the box (and a read-only copy can be turned on again) is `linkChoice`.
    */
   offsite?: 'ok' | 'failing' | 'link' | 'linkReadOnly' | null;
   /** Whether Whombat Link can be the copy's place (`backup.offsite`'s `link`); off unless a test turns it on. */
@@ -502,8 +503,15 @@ export function createFakeBackupOptions(options: FakeBackupOptionsOptions = {}):
         return Promise.resolve(
           ok({
             offsite: offsiteNow(),
+            // A read-only copy's Link Backup is off for the account; on again only once it is turned on.
             ...(linkChoice
-              ? { link: { available: true, on: offsite?.provider === 'link', ...linkSpace } }
+              ? {
+                  link: {
+                    available: true,
+                    on: offsite?.provider === 'link' && offsite.link?.readOnly !== true,
+                    ...linkSpace,
+                  },
+                }
               : {}),
           }),
         );

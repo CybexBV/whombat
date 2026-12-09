@@ -73,6 +73,13 @@ export const BACKUP_OFFSITE_WORDS = treeCatalogs(
       offLead:
         'Whombat Link stops keeping copies for all your Whombats. The copies there stay {days} days, then they’re deleted.',
       offConfirm: 'Turn off',
+      stopHere: 'Stop using it here',
+      stopTitle: 'Stop using the copy at Whombat Link?',
+      stopLead:
+        'This Whombat stops using its copy at Whombat Link. The copies there are kept until {day}, then deleted.',
+      stopLeadSoon:
+        'This Whombat stops using its copy at Whombat Link. The copies there stay until they’re deleted.',
+      stopConfirm: 'Stop using it',
       sameRule: 'Whombat Link keeps a copy of each of the last 7 days, 4 weeks and 6 months.',
     },
     form: {
@@ -119,6 +126,7 @@ export const BACKUP_OFFSITE_WORDS = treeCatalogs(
       copyUnnamed: 'A Whombat at Whombat Link',
       copyMeta: 'Last copy {date} · {size}',
       copyMetaNoDate: '{size}',
+      copyGone: '{meta} · deleted on {day}',
       copyOwn: 'Its copy from before it was reset',
       readOnly: 'Link Backup is off: these copies stay until they’re deleted.',
       doneBackups: 'Backups carry on here, with a copy at Whombat Link',
@@ -194,6 +202,13 @@ export const BACKUP_OFFSITE_WORDS = treeCatalogs(
       offLead:
         'Whombat Link bewaart geen kopieën meer voor al je Whombats. De kopieën die er staan blijven nog {days} dagen en worden daarna verwijderd.',
       offConfirm: 'Uitzetten',
+      stopHere: 'Hier niet meer gebruiken',
+      stopTitle: 'De kopie bij Whombat Link niet meer gebruiken?',
+      stopLead:
+        'Deze Whombat gebruikt zijn kopie bij Whombat Link niet meer. De kopieën daar blijven tot {day} bewaard en worden daarna verwijderd.',
+      stopLeadSoon:
+        'Deze Whombat gebruikt zijn kopie bij Whombat Link niet meer. De kopieën daar blijven staan tot ze worden verwijderd.',
+      stopConfirm: 'Niet meer gebruiken',
       sameRule: 'Whombat Link bewaart een kopie van elk van de laatste 7 dagen, 4 weken en 6 maanden.',
     },
     form: {
@@ -240,6 +255,7 @@ export const BACKUP_OFFSITE_WORDS = treeCatalogs(
       copyUnnamed: 'Een Whombat bij Whombat Link',
       copyMeta: 'Laatste kopie {date} · {size}',
       copyMetaNoDate: '{size}',
+      copyGone: '{meta} · wordt verwijderd op {day}',
       copyOwn: 'De kopie van voordat hij werd gereset',
       readOnly: 'Link Backup staat uit: deze kopieën blijven tot ze worden verwijderd.',
       doneBackups: 'Back-ups gaan hier verder, met een kopie bij Whombat Link',

@@ -76,7 +76,10 @@ export interface OffsiteRow {
   value: string;
 }
 
-/** How the copy is stopped: “Stop keeping a copy” for a bucket, “Turn off” (Link Backup, for the account) at Link. */
+/**
+ * How the copy is stopped: “Stop keeping a copy” for a bucket, “Turn off” (Link Backup, for the account) at Link, and
+ * “Stop using it here” for a read-only copy at Link, which only this Whombat lets go of.
+ */
 export interface OffsiteRemoveWords {
   label: string;
   title: string;
@@ -95,14 +98,27 @@ export interface OffsiteView {
   kept: string | null;
   /** “Copy now” is offered (not while a copy runs, nor at Link while it is read-only). */
   canCopy: boolean;
-  /** At Whombat Link after Link Backup or Link ended: *Turn on* (the same copies carry on) takes Copy now's place. */
+  /** At Whombat Link after Link Backup or Link ended: nothing new is copied, and *Copy now* isn't offered. */
   readOnly: boolean;
+  /**
+   * A read-only copy at Link while Whombat Link offers Link Backup to this Whombat again: *Turn on* (the same copies
+   * carry on) takes Copy now's place. Not while Link itself is off: turning on would only be refused.
+   */
+  turnOn: boolean;
   /** How the copy's keep rule is said under the rows. */
   sameRule: string;
   remove: OffsiteRemoveWords;
 }
 
-export function offsiteView(offsite: BackupOffsite, locale?: string | null): OffsiteView {
+/**
+ * `linkAvailable`: Whombat Link offers Link Backup to this Whombat now (`backup.offsite`'s `link.available`: its Link
+ * runs and Link Backup is offered), so a read-only copy there can be turned on again.
+ */
+export function offsiteView(
+  offsite: BackupOffsite,
+  locale?: string | null,
+  options: { linkAvailable?: boolean } = {},
+): OffsiteView {
   const T = offsiteText(locale);
   const place = offsitePlace(offsite);
   const where = [place, [offsite.bucket, offsite.folder].filter(Boolean).join('/')]
@@ -136,20 +152,32 @@ export function offsiteView(offsite: BackupOffsite, locale?: string | null): Off
     kept: readOnly && space ? offsiteLinkKept(space, locale) : null,
     canCopy: offsite.state !== 'copying' && !readOnly,
     readOnly,
+    turnOn: readOnly && options.linkAvailable === true,
     sameRule: atLink ? T.link.sameRule : T.sameRule,
-    remove: atLink
+    // Turn off is Link Backup off for every Whombat of the account; a read-only copy has nothing left to turn off, so
+    // its button only lets this Whombat stop using it (the copies stay until Link deletes them).
+    remove: readOnly
       ? {
-          label: T.link.turnOff,
-          title: T.link.offTitle,
-          lead: interpolate(T.link.offLead, { days }),
-          confirm: T.link.offConfirm,
+          label: T.link.stopHere,
+          title: T.link.stopTitle,
+          lead: space?.deleteAt
+            ? interpolate(T.link.stopLead, { day: offsiteDayMonth(space.deleteAt, locale) })
+            : T.link.stopLeadSoon,
+          confirm: T.link.stopConfirm,
         }
-      : {
-          label: T.remove,
-          title: interpolate(T.removeTitle, { place }),
-          lead: interpolate(T.removeLead, { place }),
-          confirm: T.removeConfirm,
-        },
+      : atLink
+        ? {
+            label: T.link.turnOff,
+            title: T.link.offTitle,
+            lead: interpolate(T.link.offLead, { days }),
+            confirm: T.link.offConfirm,
+          }
+        : {
+            label: T.remove,
+            title: interpolate(T.removeTitle, { place }),
+            lead: interpolate(T.removeLead, { place }),
+            confirm: T.removeConfirm,
+          },
   };
 }
 
@@ -167,7 +195,7 @@ export function offsiteLinkUsage(
 }
 
 /** “9 January” / “9 januari”, in the device's time zone. */
-function dayMonth(iso: string, locale?: string | null): string {
+export function offsiteDayMonth(iso: string, locale?: string | null): string {
   return new Intl.DateTimeFormat(formatLocaleOf(locale), { day: 'numeric', month: 'long' }).format(
     new Date(iso),
   );
@@ -179,7 +207,7 @@ export function offsiteLinkKept(
   locale?: string | null,
 ): string {
   const T = offsiteText(locale).link;
-  return space.deleteAt ? interpolate(T.kept, { day: dayMonth(space.deleteAt, locale) }) : T.keptSoon;
+  return space.deleteAt ? interpolate(T.kept, { day: offsiteDayMonth(space.deleteAt, locale) }) : T.keptSoon;
 }
 
 /** The Whombat Link choice where the copy can go, for the owner: shown only while Link offers Link Backup. */

@@ -23,7 +23,7 @@ import {
 } from '@whombat/protocol/session';
 import { clientTree } from '../i18n/catalog';
 import { BACKUP_OPTIONS_WORDS } from '../i18n/messages/backupOptions';
-import { type OffsiteLine, offsiteLine, offsiteText } from './backup-offsite';
+import { type OffsiteLine, offsiteDayMonth, offsiteLine, offsiteText } from './backup-offsite';
 import { ago } from './status-copy';
 
 /* Words ------------------------------------------------------------------------------------------------------- */
@@ -1009,13 +1009,14 @@ export interface LinkCopyRow {
   id: string;
   /** “Home at Whombat Link”. */
   title: string;
-  /** “Last copy 8 December · 12.3 GB”. */
+  /** “Last copy 8 December · 12.3 GB”, and for a Whombat that left the account “… · deleted on 9 January”. */
   meta: string;
 }
 
 /**
  * The account's copies at Whombat Link to bring a Whombat back from (offsite-copy.md), named by their Whombat and their
- * last copy, newest first as the box sends them. Web and phone show the same rows.
+ * last copy, newest first as the box sends them; a copy whose Whombat left the account says the day it is deleted. Web
+ * and phone show the same rows.
  */
 export function linkCopyRows(copies: readonly BackupLinkCopy[], locale?: string | null): LinkCopyRow[] {
   const T = offsiteText(locale).bringBack;
@@ -1027,6 +1028,10 @@ export function linkCopyRows(copies: readonly BackupLinkCopy[], locale?: string 
       : c.lastCopyAt
         ? interpolate(T.copyMeta, { date: longDate(c.lastCopyAt, locale), size: size ?? '' })
         : interpolate(T.copyMetaNoDate, { size: size ?? '' });
-    return { id: c.id, title, meta };
+    return {
+      id: c.id,
+      title,
+      meta: c.deleteAt ? interpolate(T.copyGone, { meta, day: offsiteDayMonth(c.deleteAt, locale) }) : meta,
+    };
   });
 }

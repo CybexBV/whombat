@@ -5,10 +5,11 @@
  * Whombat tries again, *Copy now*, *Change* and *Stop keeping a copy*. The form names the storage, its address, the
  * bucket and the key; Whombat checks the bucket before it keeps anything and says which step failed. For the owner, while
  * Whombat Link offers Link Backup (Whombat docs/decisions/link-per-account.md), a second choice: Whombat Link keeps the
- * copy, turned on with the Subscription Terms ticked; once on, its space used, and until when a copy is kept after
- * Link Backup ended; *Turn off* turns Link Backup off for the account. The words and views are `@whombat/client`'s
- * (`offsiteView`, `offsiteInput`, `offsiteLinkChoice`), so the phone says the same. A box from before doesn't name a
- * copy in its summary, and nothing is shown.
+ * copy, turned on with the Subscription Terms ticked; once on, its space used, and *Turn off* turns Link Backup off
+ * for the account. After Link Backup or Link ended the copy is read-only: until when it is kept, *Turn on* only while
+ * Link offers Link Backup again, and *Stop using it here*, which lets only this Whombat go of it. The words and views
+ * are `@whombat/client`'s (`offsiteView`, `offsiteInput`, `offsiteLinkChoice`), so the phone says the same. A box from
+ * before doesn't name a copy in its summary, and nothing is shown.
  */
 
 import {
@@ -76,12 +77,14 @@ export function BackupOffsiteSection() {
   const [note, setNote] = useState<{ text: string; error: boolean } | null>(null);
   const offsite = status.data?.summary.offsite;
   // Whombat Link as the place: for the owner, only while Link offers Link Backup, and not when the copy is there already.
-  const linkChoice = offsiteLinkChoice(useBackupOffsiteLinkChoice(session), currentLocale());
+  const linkOffer = useBackupOffsiteLinkChoice(session);
+  const linkAvailable = linkOffer?.available === true;
+  const linkChoice = offsiteLinkChoice(linkOffer, currentLocale());
   const choice = offsite?.provider === 'link' ? null : linkChoice;
   useFollowOffsiteCopy(offsite?.state);
   // A box from before (or one whose backup service isn't answering now) doesn't say: nothing to show or offer.
   if (offsite === undefined) return null;
-  const removeWords = offsite ? offsiteView(offsite, currentLocale()).remove : null;
+  const removeWords = offsite ? offsiteView(offsite, currentLocale(), { linkAvailable }).remove : null;
 
   const copyNow = async () => {
     setNote(null);
@@ -110,6 +113,7 @@ export function BackupOffsiteSection() {
         {offsite ? (
           <OffsiteRows
             offsite={offsite}
+            linkAvailable={linkAvailable}
             note={note}
             copying={actions.copyNow.isPending}
             onCopy={() => void copyNow()}
@@ -189,6 +193,7 @@ export function BackupOffsiteSection() {
 
 function OffsiteRows({
   offsite,
+  linkAvailable,
   note,
   copying,
   onCopy,
@@ -197,6 +202,7 @@ function OffsiteRows({
   onTurnOn,
 }: {
   offsite: BackupOffsite;
+  linkAvailable: boolean;
   note: { text: string; error: boolean } | null;
   copying: boolean;
   onCopy: () => void;
@@ -204,7 +210,7 @@ function OffsiteRows({
   onChange: () => void;
   onRemove: () => void;
 }) {
-  const view = offsiteView(offsite, currentLocale());
+  const view = offsiteView(offsite, currentLocale(), { linkAvailable });
   return (
     <>
       <div className={styles.row} data-backup-offsite-state={offsite.state}>
@@ -230,11 +236,11 @@ function OffsiteRows({
             </span>
           ) : null}
         </div>
-        {view.readOnly ? (
+        {view.turnOn ? (
           <Button variant="secondary" size="sm" onClick={onTurnOn}>
             {W.link.turnOn}
           </Button>
-        ) : (
+        ) : view.readOnly ? null : (
           <Button variant="secondary" size="sm" disabled={copying || !view.canCopy} onClick={onCopy}>
             {copying || !view.canCopy ? W.copyingNow : W.copyNow}
           </Button>

@@ -176,6 +176,44 @@ describe('Whombat Link as the place', () => {
     );
   });
 
+  it('offers Turn on for a read-only copy only while Link offers Link Backup again', () => {
+    const readOnly = atLink({
+      quotaBytes: 1,
+      usedBytes: 1,
+      readOnly: true,
+      deleteAt: '2027-01-09T12:00:00Z',
+    });
+    expect(offsiteView(readOnly, 'en').turnOn).toBe(false);
+    expect(offsiteView(readOnly, 'en', { linkAvailable: false }).turnOn).toBe(false);
+    expect(offsiteView(readOnly, 'en', { linkAvailable: true }).turnOn).toBe(true);
+    // A copy that is copying has Copy now, never Turn on.
+    const on = atLink({ quotaBytes: 1, usedBytes: 1, readOnly: false, deleteAt: null });
+    expect(offsiteView(on, 'en', { linkAvailable: true }).turnOn).toBe(false);
+  });
+
+  it('lets this Whombat stop using a read-only copy, without turning Link Backup off for the account', () => {
+    const T = offsiteText('en').link;
+    const view = offsiteView(
+      atLink({ quotaBytes: 1, usedBytes: 1, readOnly: true, deleteAt: '2027-01-09T12:00:00Z' }),
+      'en',
+      { linkAvailable: true },
+    );
+    expect(view.remove.label).toBe(T.stopHere);
+    expect(view.remove.label).not.toBe(T.turnOff);
+    expect(view.remove.title).not.toBe(T.offTitle);
+    expect(view.remove.lead).toContain('9 January');
+    const nl = offsiteView(
+      atLink({ quotaBytes: 1, usedBytes: 1, readOnly: true, deleteAt: '2027-01-09T12:00:00Z' }),
+      'nl',
+    );
+    expect(nl.remove.label).toBe(offsiteText('nl').link.stopHere);
+    expect(nl.remove.lead).toContain('9 januari');
+    // No delete date known yet: it says the copies stay until they're deleted.
+    expect(
+      offsiteView(atLink({ quotaBytes: 1, usedBytes: 1, readOnly: true, deleteAt: null }), 'en').remove.lead,
+    ).toBe(T.stopLeadSoon);
+  });
+
   it('turns it on with the terms version the owner ticked', () => {
     expect(offsiteLinkInput('2026-12-09')).toEqual({ provider: 'link', terms: { version: '2026-12-09' } });
   });

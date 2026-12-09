@@ -193,4 +193,20 @@ describe('bringing a Whombat back from Whombat Link', () => {
     expect(nl[0]?.meta).toContain('december');
     expect(nl[0]?.title).not.toBe(en[0]?.title);
   });
+
+  it('a copy whose Whombat left the account says the day it is deleted', () => {
+    const gone = {
+      id: 'lbr_abcdefghijklmnop0123456789',
+      name: 'Cabin',
+      own: false,
+      bytes: 4_000_000_000,
+      lastCopyAt: '2026-12-01T03:00:00Z',
+      deleteAt: '2027-01-09T12:00:00Z',
+    };
+    const [en] = linkCopyRows([gone], 'en');
+    expect(en?.meta).toContain('9 January');
+    expect(en?.meta).toContain('GB');
+    expect(linkCopyRows([gone], 'nl')[0]?.meta).toContain('9 januari');
+    expect(linkCopyRows([{ ...gone, deleteAt: undefined }], 'en')[0]?.meta).not.toContain('January');
+  });
 });

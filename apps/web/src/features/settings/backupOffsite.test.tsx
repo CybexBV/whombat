@@ -111,6 +111,23 @@ describe('Whombat Link as the place', () => {
     // Nothing to copy now: turning it on again carries on with the same copies.
     expect(within(part).queryByRole('button', { name: W.copyNow })).toBeNull();
     expect(within(part).getByRole('button', { name: W.link.turnOn })).toBeTruthy();
-    expect(within(part).getByRole('button', { name: W.link.turnOff })).toBeTruthy();
+    // Link Backup is off already: nothing to turn off for the account, only this Whombat stops using it.
+    expect(within(part).queryByRole('button', { name: W.link.turnOff })).toBeNull();
+    expect(within(part).getByRole('button', { name: W.link.stopHere })).toBeTruthy();
+  });
+
+  it('offers no Turn on for a read-only copy while Link itself is off, and stops using it here only', async () => {
+    const user = userEvent.setup();
+    renderApp(PATH, fixtureServices({ backupFake: { offsite: 'linkReadOnly', linkChoice: false } }));
+    const part = await section();
+    await waitFor(() => expect(part.querySelector('[data-backup-offsite-kept]')).not.toBeNull());
+    expect(within(part).queryByRole('button', { name: W.link.turnOn })).toBeNull();
+    expect(within(part).queryByRole('button', { name: W.copyNow })).toBeNull();
+    await user.click(within(part).getByRole('button', { name: W.link.stopHere }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('heading', { name: W.link.stopTitle })).toBeTruthy();
+    expect(within(dialog).queryByText(W.link.offTitle)).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: W.link.stopConfirm }));
+    await within(await section()).findByRole('button', { name: W.setUp }, { timeout: 5000 });
   });
 });

@@ -4,9 +4,10 @@
  * with one, where it is, when it last copied, how many backups it holds, what went wrong and when Whombat tries again,
  * *Copy now*, *Change* and *Stop keeping a copy*. For the owner, while Whombat Link offers Link Backup (Whombat
  * docs/decisions/link-per-account.md), Whombat Link as the place, turned on in the card with the Subscription Terms
- * ticked; once on, its space used, until when a copy is kept after it ended, and *Turn off*. The words and views are
- * `@whombat/client`'s (`offsiteView`, `offsiteInput`, `offsiteLinkChoice`), so the web says the same. A box from before
- * doesn't name a copy in its summary: nothing is shown.
+ * ticked; once on, its space used and *Turn off*. After it ended, until when the copy is kept, *Turn on* only while
+ * Link offers Link Backup again, and *Stop using it here*, which lets only this Whombat go of it. The words and views
+ * are `@whombat/client`'s (`offsiteView`, `offsiteInput`, `offsiteLinkChoice`), so the web says the same. A box from
+ * before doesn't name a copy in its summary: nothing is shown.
  */
 
 import {
@@ -54,7 +55,9 @@ export function BackupOffsiteCard({ session }: { session: ApplianceSession }) {
   const [note, setNote] = useState<{ text: string; error: boolean } | null>(null);
   const offsite = status.data?.summary.offsite;
   // Whombat Link as the place: for the owner, only while Link offers Link Backup, and not when the copy is there already.
-  const linkChoice = offsiteLinkChoice(useBackupOffsiteLinkChoice(session), rawLocale);
+  const linkOffer = useBackupOffsiteLinkChoice(session);
+  const linkAvailable = linkOffer?.available === true;
+  const linkChoice = offsiteLinkChoice(linkOffer, rawLocale);
   const choice = offsite?.provider === 'link' ? null : linkChoice;
   useFollowOffsiteCopy(offsite?.state);
   // A box from before (or one whose backup service isn't answering now) doesn't say: nothing to show or offer.
@@ -72,7 +75,7 @@ export function BackupOffsiteCard({ session }: { session: ApplianceSession }) {
   };
 
   const askRemove = (copy: BackupOffsite) => {
-    const words = offsiteView(copy, rawLocale).remove;
+    const words = offsiteView(copy, rawLocale, { linkAvailable }).remove;
     Alert.alert(words.title, words.lead, [
       { text: W.form.cancel, style: 'cancel' },
       {
@@ -89,7 +92,7 @@ export function BackupOffsiteCard({ session }: { session: ApplianceSession }) {
   };
 
   // Whombat Link as the place: what it gives and *Turn on*, then the terms to tick in the card. A read-only copy at
-  // Link turns on again from its own *Turn on*, with the same form.
+  // Link turns on again from its own *Turn on* (only while Link offers Link Backup), with the same form.
   const linkForm = linking ? (
     <View style={{ padding: 16, borderTopWidth: 1, borderTopColor: theme.colors.line }}>
       <LinkFormView
@@ -141,7 +144,7 @@ export function BackupOffsiteCard({ session }: { session: ApplianceSession }) {
       </Card>
     );
 
-  const view = offsiteView(offsite, rawLocale);
+  const view = offsiteView(offsite, rawLocale, { linkAvailable });
   return (
     <Card label={W.title}>
       <Row first dot={view.line.dot} title={view.line.text} />
@@ -154,9 +157,9 @@ export function BackupOffsiteCard({ session }: { session: ApplianceSession }) {
           {view.kept ? <Note text={view.kept} /> : null}
           {note ? note.error ? <ErrorLine text={note.text} /> : <Note text={note.text} /> : null}
           <Note text={view.sameRule} />
-          {view.readOnly ? (
+          {view.turnOn ? (
             <Button label={W.link.turnOn} variant="secondary" onPress={() => setLinking(true)} />
-          ) : (
+          ) : view.readOnly ? null : (
             <Button
               label={actions.copyNow.isPending || !view.canCopy ? W.copyingNow : W.copyNow}
               variant="secondary"
