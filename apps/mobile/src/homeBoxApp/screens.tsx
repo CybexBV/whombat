@@ -1,8 +1,8 @@
 /**
  * A Home box's pages in the phone's navigator (docs/decisions/home.md): its Home page (today's Home screens, inside the
  * Home box's scope), a room, a device, an automation and the switch-over, Bring in and Set up Compare opened from there
- * (each with `homeBox`, so they stay that Home box's), its settings and People, and Add a Whombat Home. Each page holds
- * the Home box's one session while it shows (`held.ts`).
+ * (each with `homeBox`, so they stay that Home box's), its settings and People, the move from Home Assistant, and Add a
+ * Whombat Home. Each page holds the Home box's one session while it shows (`held.ts`).
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { ComponentProps, ComponentType } from 'react';
@@ -16,6 +16,7 @@ import { HomeRuleScreen as Rule } from '../screens/homeBox/HomeRuleScreen';
 import { HomeScreen } from '../screens/homeBox/HomeScreen';
 import { HomeSwitchOverScreen as SwitchOver } from '../screens/homeBox/HomeSwitchOverScreen';
 import { HomeBoxAddPage } from './AddPage';
+import { HomeBoxMigratePage } from './MigratePage';
 import { HomeBoxPeoplePage } from './PeoplePage';
 import { HomeBoxSettingsPage } from './SettingsPage';
 import { HomeBoxScope } from './scope';
@@ -47,13 +48,32 @@ export function HomeBoxPeopleScreen({ route }: ScreenProps<'HomeBoxPeople'>) {
   );
 }
 
+/** The move from Home Assistant: where it was left, Shadow, or Take over. */
+export function HomeBoxMigrateScreen({ route, navigation }: ScreenProps<'HomeBoxMigrate'>) {
+  const { box, back, take, pick } = route.params;
+  return (
+    <HomeBoxScope box={box}>
+      <HomeBoxMigratePage
+        {...(back !== undefined && { back })}
+        take={take === true}
+        pick={pick === true}
+        onPicked={() => navigation.setParams({ pick: false })}
+      />
+    </HomeBoxScope>
+  );
+}
+
 export function HomeBoxAddScreen({ route, navigation }: ScreenProps<'HomeBoxAdd'>) {
   const { me } = useBurrowBase();
   return (
     <HomeBoxAddPage
       {...(route.params?.invite !== undefined && { invite: route.params.invite })}
       defaultName={me.name}
-      onOpen={(box) => navigation.replace('HomeBox', { box })}
+      onOpen={(box, migrate) => {
+        navigation.replace('HomeBox', { box });
+        // A Whombat of the person's reaches a Home Assistant that works: Open goes on into the move from it.
+        if (migrate) navigation.push('HomeBoxMigrate', { box });
+      }}
     />
   );
 }

@@ -3,7 +3,9 @@
  * (`@whombat/client/home-box-app/fake`), which the demo's own Whombat links for Mara, its owner. It shows in the
  * switcher, opens with today's Home screens and People, and Settings → Whombat Home lists it. The demo's Whombat
  * answers its own Home calls with the made-up ones (`fakeWhombatHomeCall`), so joining shows the letters the made-up
- * Home box shows. Nothing reaches a network; the phone's own list lives in memory.
+ * Home box shows. Its move from Home Assistant hasn't started, and the demo's Whombat reaches the made-up Home
+ * Assistant, so the move runs from its first step to Take over and Hand back. Nothing reaches a network; the phone's own
+ * list lives in memory.
  */
 
 import { parseHomeV2Output, type WhombatHomeApi } from '@whombat/client/home-box/v2';
@@ -26,6 +28,7 @@ export function demoHomeApp(whombatName = 'Home Whombat', now?: () => Date): Fak
   app ??= createFakeHomeApp({
     as: 'owner',
     via: { device: DEMO_WHOMBAT, name: whombatName },
+    migration: 'not_started',
     ...(now && { now }),
   });
   return app;

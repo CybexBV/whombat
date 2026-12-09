@@ -4,8 +4,9 @@
  * Rooms · Devices · Energy · Compare (Compare's count of today's differences to explain in amber; a Home box that runs
  * automations adds Automations after Energy, and the row scrolls sideways once its tabs don't fit), then the tab's
  * content. Everything is read from the Home box through this Whombat and kept current by its live messages while the
- * page is open. While an owner paused control, every tab starts with the pause card. Unpaired while open, the page says
- * so and nothing of Home stays.
+ * page is open. While an owner paused control, every tab starts with the pause card. On a Home box's own page, Rooms
+ * starts with the move from Home Assistant's card while there is one, and while Home listens (Shadow) that card stands
+ * for the pause there. Unpaired while open, the page says so and nothing of Home stays.
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQueryClient } from '@tanstack/react-query';
@@ -17,13 +18,14 @@ import {
   homeTabsView,
 } from '@whombat/client/home-box';
 import { useHomeOverview } from '@whombat/client/home-box/react';
-import { homeBoxAppWords } from '@whombat/client/home-box-app';
+import { type HomeOverview, homeBoxAppWords } from '@whombat/client/home-box-app';
 import { QUERY_ROOT } from '@whombat/client/query';
 import { useEffect, useRef, useState } from 'react';
 import { type LayoutChangeEvent, ScrollView, View } from 'react-native';
 import { homeTabOf } from '../../data/homeSection';
 import { HomeConnectionLine } from '../../homeBoxApp/ConnectionLine';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
+import { HomeMigrateCard, HomeMigrateShadowLine } from '../../homeBoxApp/migrateParts';
 import { useI18n, useMobileT } from '../../i18n';
 import { useHomeHere, useHomeLive, useHomeMaySetUp } from '../../managed/useHomeBox';
 import type { RootStackParamList } from '../../navigation/routes';
@@ -82,6 +84,10 @@ export function HomeScreen({ navigation, route }: Props) {
   const tabs = homeTabsView(overview.data, { ...o, rules: rules !== null });
   const asked = homeTabOf(route.params?.tab);
   const tab: HomeTab = tabs.some((x) => x.id === asked) ? asked : 'rooms';
+  // A Home box from 2.4 says where the move from Home Assistant stands; while Home listens, its card stands for the
+  // pause on Rooms (Shadow is control paused).
+  const move = inBox ? (overview.data as HomeOverview | undefined) : undefined;
+  const listening = tab === 'rooms' && move?.migration?.state === 'shadow' && move.pause?.reason === 'shadow';
   const [refreshing, setRefreshing] = useState(false);
 
   const goBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Tabs'));
@@ -160,7 +166,7 @@ export function HomeScreen({ navigation, route }: Props) {
               onPick={(id) => navigation.setParams({ tab: id })}
             />
             <HomePauseCard
-              card={card}
+              card={listening ? null : card}
               onSettings={() =>
                 inBox
                   ? navigation.push('HomeBoxSettings', { box: inBox.box, back: inBox.name })
@@ -168,32 +174,36 @@ export function HomeScreen({ navigation, route }: Props) {
               }
             />
             {inBox ? null : <HomeUnreachableLine box={box} o={o} />}
+            {tab === 'rooms' && inBox ? <HomeMigrateCard here={inBox} overview={move} /> : null}
             {tab === 'rooms' ? (
-              <RoomsTab
-                overview={overview}
-                open={open}
-                onBringIn={
-                  owner
-                    ? () => navigation.push('HomeBringIn', { back: w.section.backToRooms, ...boxParam })
-                    : undefined
-                }
-                switching={ctx.switching}
-                rules={stillInHa}
-                scenes={
-                  rules ? (
-                    <HomeScenesHere
-                      rules={rules}
-                      room={null}
-                      roomName={null}
-                      paused={ctx.paused}
-                      o={o}
-                      navigation={navigation}
-                      back={rules.home}
-                    />
-                  ) : null
-                }
-                o={o}
-              />
+              <>
+                <RoomsTab
+                  overview={overview}
+                  open={open}
+                  onBringIn={
+                    owner
+                      ? () => navigation.push('HomeBringIn', { back: w.section.backToRooms, ...boxParam })
+                      : undefined
+                  }
+                  switching={ctx.switching}
+                  rules={stillInHa}
+                  scenes={
+                    rules ? (
+                      <HomeScenesHere
+                        rules={rules}
+                        room={null}
+                        roomName={null}
+                        paused={ctx.paused}
+                        o={o}
+                        navigation={navigation}
+                        back={rules.home}
+                      />
+                    ) : null
+                  }
+                  o={o}
+                />
+                {inBox ? <HomeMigrateShadowLine overview={move} /> : null}
+              </>
             ) : tab === 'automations' && rules && inBox ? (
               <AutomationsTab rules={rules} o={o} navigation={navigation} homeBox={inBox.box} />
             ) : tab === 'devices' ? (

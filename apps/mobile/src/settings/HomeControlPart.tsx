@@ -5,6 +5,7 @@
 import type { HomeBoxApi } from '@whombat/client/home-box';
 import { homeBoxErrorText, homeControlSettingView } from '@whombat/client/home-box';
 import { useHomePause, useHomePauseSet } from '@whombat/client/home-box/react';
+import { homeMigratePausedRow } from '@whombat/client/home-box-app';
 import { useState } from 'react';
 import { Switch, View } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
@@ -19,7 +20,8 @@ import { switchColors } from '../ui/switchColors';
 /**
  * The owners' Control row, first in the Home box's card (Home API 1.2): a switch, on while control works and off while
  * it is paused, that acts at once both ways without asking (it is the stop for when something goes wrong), with what
- * that means under it. Paused, the row takes the amber of a warning.
+ * that means under it. Paused, the row takes the amber of a warning. Paused for Shadow (the move from Home Assistant)
+ * says so: turning control on there is the first step of Take over.
  */
 export function ControlPart({
   api,
@@ -46,6 +48,10 @@ export function ControlPart({
   const pauseSet = useHomePauseSet(api);
   const [problem, setProblem] = useState<string | null>(null);
   const view = homeControlSettingView(pause.data, me, { locale: rawLocale, now: clock(), timeZone, rules });
+  const shadow =
+    pause.data?.paused && pause.data.reason === 'shadow'
+      ? homeMigratePausedRow(pause.data, me, { locale: rawLocale, now: clock(), timeZone })
+      : null;
   // While the change goes, the switch stands where it was put.
   const on = pauseSet.isPending && typeof pauseSet.variables === 'boolean' ? !pauseSet.variables : view.on;
   const set = (value: boolean) => {
@@ -72,13 +78,15 @@ export function ControlPart({
         <View style={{ flex: 1, gap: 2 }} accessibilityLiveRegion="polite">
           <Text size={14} lh={1.5} color={theme.colors.ink2}>
             <Text size={14} lh={1.5} weight={600} color={theme.colors.ink}>
-              {view.lead}
+              {shadow ? shadow.strong : view.lead}
             </Text>
-            {` ${view.text}`}
+            {` ${shadow ? shadow.text : view.text}`}
           </Text>
-          <Text size={13} lh={1.4} color={theme.colors.mut}>
-            {view.note}
-          </Text>
+          {shadow ? null : (
+            <Text size={13} lh={1.4} color={theme.colors.mut}>
+              {view.note}
+            </Text>
+          )}
         </View>
         <Switch
           value={on}
