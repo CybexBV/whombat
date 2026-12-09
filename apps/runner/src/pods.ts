@@ -95,10 +95,10 @@ export interface PodCredential {
 
 /** Prefix on every per-connection attempt reference issued to Digger turns in a pod. */
 export const DIGGER_ATTEMPT_REF_PREFIX = 'digger-att-';
-/** Pilot default live Digger turns per pod (kept at 1 until raised via `WHOMBAT_POD_DIGGER_TURNS`). */
-export const DEFAULT_DIGGER_POD_TURNS = 1;
-/** Maximum live Digger turns per pod (matches Hermes's 4-thread pod cap). */
-export const MAX_DIGGER_POD_TURNS = 4;
+/** Default live Digger turns per pod (mirrors Hermes's 4-thread pod cap). */
+export const DEFAULT_DIGGER_POD_TURNS = 4;
+/** Maximum live Digger turns per pod (mirrors `WHOMBAT_POD_TURNS`). */
+export const MAX_DIGGER_POD_TURNS = 16;
 
 /** What a turn brings to the pod: routed by Hermes session or by a Digger connection's attempt reference. */
 export interface PodTurnRoutes {
@@ -425,11 +425,13 @@ export class PodManager {
     return Math.max(1, this.#deps.cap ?? 4);
   }
 
-  /** Maximum live Digger turns per pod (pilot default 1, clamped to `1..min(cap, MAX_DIGGER_POD_TURNS)`). */
+  /** Maximum live Digger turns per pod (defaults to `cap`, clamped to `1..min(cap, MAX_DIGGER_POD_TURNS)`). */
   get diggerCap(): number {
     const raw = this.#deps.diggerCap;
     const configured =
-      typeof raw === 'number' && Number.isFinite(raw) ? Math.floor(raw) : DEFAULT_DIGGER_POD_TURNS;
+      typeof raw === 'number' && Number.isFinite(raw)
+        ? Math.floor(raw)
+        : Math.min(this.cap, MAX_DIGGER_POD_TURNS);
     return Math.min(this.cap, MAX_DIGGER_POD_TURNS, Math.max(1, configured));
   }
 

@@ -141,8 +141,9 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
     return refuse('unavailable', 'T3 Code can’t be reached now, so the council can’t start.');
   }
   // Who sits on it: the members the person named for this council alone, else the ones Settings → Software
-  // development names, else T3 Code's own council (its lead sits its skill's members; Whombat starts with the ones it
-  // sat last time and follows). How it runs is the skill's too, unless Settings or the person set rounds or a score.
+  // development names, else T3 Code's own council (what its last council sat, else Whombat's default; its lead sits
+  // its skill's members and the card follows). How it runs is the skill's too, unless Settings or the person set
+  // rounds or a score.
   const software = await softwareFor(services, ctx.burrowId);
   const settingsSeats = !input.members?.length && (software?.council.seats.length ?? 0) >= 2;
   const fromSettings = settingsSeats

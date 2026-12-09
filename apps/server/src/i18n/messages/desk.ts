@@ -12,6 +12,23 @@ export const DESK = splitPairs({
   'desk.software.permissionPlain': ['Waits for your permission', 'Wacht op je toestemming'],
   'desk.software.council': ['Council · round {round}', 'Raad · ronde {round}'],
   'desk.software.councilPlain': ['Leads a council', 'Leidt een raad'],
+  // Which test, build or step of shipping a thread runs now (`desk/widgets/software-doing.ts`), and the test it fixes.
+  'desk.software.what.checks': ['Checks', 'Controles'],
+  'desk.software.what.screens': ['Screen checks', 'Schermcontroles'],
+  'desk.software.what.browser': ['Browser checks', 'Browsercontroles'],
+  'desk.software.what.types': ['Type check', 'Typecontrole'],
+  'desk.software.what.lint': ['Lint', 'Lint'],
+  'desk.software.what.tests': ['Tests', 'Tests'],
+  'desk.software.what.fullCheck': ['Full check', 'Volledige controle'],
+  'desk.software.what.ci': ['CI', 'CI'],
+  'desk.software.what.build': ['Build', 'Build'],
+  'desk.software.what.install': ['Packages', 'Pakketten'],
+  'desk.software.what.apps': ['Phone apps', 'Telefoonapps'],
+  'desk.software.what.join': ['Joining', 'Samenvoegen'],
+  'desk.software.what.push': ['Push to GitHub', 'Push naar GitHub'],
+  'desk.software.what.pullRequest': ['Pull request', 'Pull request'],
+  'desk.software.what.release': ['Release', 'Release'],
+  'desk.software.failed': ['{what} failed', '{what} mislukt'],
 
   // A connection's or device's widget when it can't show what it shows (`desk/widgets/things.ts`).
   'desk.widget.figures': ['Figures', 'Cijfers'],

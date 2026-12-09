@@ -819,8 +819,8 @@ describe('PodManager', () => {
     await hermesTurn.release();
   }, 30_000);
 
-  it('caps live Digger turns at 1 per pod while still letting a Hermes turn share the pod', async () => {
-    const pods = manager({ cap: 4, digger: () => resolveDiggerPodConfig(engineEnv) });
+  it('caps live Digger turns at diggerCap when set below cap while still letting a Hermes turn share the pod', async () => {
+    const pods = manager({ cap: 4, diggerCap: 1, digger: () => resolveDiggerPodConfig(engineEnv) });
     const first = await pods.admit(shape(root), routes('d1'), undefined, {
       threads: ['c/t1'],
       engine: 'digger',
@@ -1062,9 +1062,10 @@ describe('PodManager', () => {
 
   // Many Digger turns talking to one warm Digger at once are the soak test's (digger-soak.test.ts); here only who is
   // admitted, which needs no Digger started.
-  it('admits up to diggerCap Digger turns at once, clamped to 4 and to the pod cap', async () => {
-    // Default pilot cap is 1; values above 4 or above pod cap are clamped cleanly.
-    expect(manager({ cap: 4 }).diggerCap).toBe(1);
+  it('mirrors pod cap for Digger by default and admits up to diggerCap turns at once', async () => {
+    // Default mirrors the pod cap (Hermes's 4); explicit caps clamp cleanly to 1..min(cap, 16).
+    expect(manager({ cap: 4 }).diggerCap).toBe(4);
+    expect(manager({ cap: 6 }).diggerCap).toBe(6);
     expect(manager({ cap: 4, diggerCap: 10 }).diggerCap).toBe(4);
     expect(manager({ cap: 2, diggerCap: 4 }).diggerCap).toBe(2);
 

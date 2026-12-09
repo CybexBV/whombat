@@ -3,8 +3,21 @@
 New things and fixes you can notice, newest first. Every Whombat on Beta gets them within the hour; Production gets
 them once they have been tried on Beta.
 
+## 9 December 2026
+
+- On the Software page, each coding thread now says what it is busy with (reading, editing, testing, fixing, building,
+  shipping), which test or build and for how long, and a thin coloured line along its card shows its last half hour.
+- Your assistant now runs on Digger by default for faster replies and lower memory use, and handles up to four chats or background tasks at once without waiting in line.
+- A report Dusty sends you regularly, like what your home battery saved today, now gets its own thread in Chat and
+  shows its numbers as a chart, instead of piling up in the conversation you asked it in. It also keeps going until
+  you stop it.
+- Whombat no longer starts background T3 Code threads to read your council skill; Council settings, Software development settings and new councils default to Claude Opus 5.5 and Gemini 4 Neon and follow the reviewers T3 Code’s council skill starts when a council runs.
+- A new switch at the end of `/code`, Go on with its recommendations, lets a job carry on with what it recommends
+  instead of stopping to ask you, and you’re told what it chose.
+
 ## 8 December 2026
 
+- Whombat now syncs your council members straight from T3 Code’s council skill and refreshes them automatically, so changes in T3 Code appear in Council settings, Software development settings and new councils on their own.
 - When you start a job with `/code`, you can now pick which parts of the project it’s about, and the job stays
   there.
 - Your Victron charging station’s page shows when new firmware is ready, its Wi-Fi signal, when it last restarted,

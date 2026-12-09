@@ -16,6 +16,8 @@ import {
   scheduleEndsAt,
   scheduleLimitProblem,
   schedulePromptLine,
+  scheduleReportProblem,
+  scheduleReportTitle,
   scheduleWhenProblem,
 } from './schedules.js';
 
@@ -142,6 +144,25 @@ describe('the schedule card and tab (RA-30)', () => {
   });
 });
 
+describe('a recurring report (report-threads.md)', () => {
+  it('has a title of plain words that names its thread', () => {
+    expect(scheduleReportTitle('  **Battery** savings\n')).toBe('Battery savings');
+    expect(scheduleReportTitle('[Energy](https://example.com) # report')).toBe(
+      'Energy (https://example.com) report',
+    );
+    expect(scheduleReportTitle('**')).toBe('');
+    const long = scheduleReportTitle('word '.repeat(20));
+    expect([...long]).toHaveLength(60);
+    expect(long.endsWith('…')).toBe(true);
+  });
+
+  it('repeats', () => {
+    expect(scheduleReportProblem({ kind: 'at', at: '2026-10-04T07:00:00Z' })).toMatch(/repeats/);
+    expect(scheduleReportProblem({ kind: 'cron', expr: '5 22 * * *', zone: AMS })).toBeNull();
+    expect(scheduleReportProblem({ kind: 'every', minutes: 1440 })).toBeNull();
+  });
+});
+
 describe('the schedule tool and the scheduled turn (RA-30)', () => {
   it('creates, lists and cancels, needs no key and is listed', () => {
     const tool = MCP_TOOLS.schedule;
@@ -163,6 +184,19 @@ describe('the schedule tool and the scheduled turn (RA-30)', () => {
     expect(ok({ action: 'list' })).toBe(true);
     expect(ok({ action: 'cancel' })).toBe(false);
     expect(ok({ action: 'cancel', scheduleId: 'sch_x' })).toBe(true);
+    // A report (report-threads.md): on create, or later with the schedule and its title.
+    expect(
+      ok({
+        action: 'create',
+        when: { kind: 'every', minutes: 1440 },
+        prompt: 'Sum up.',
+        report: 'Battery savings',
+      }),
+    ).toBe(true);
+    expect(ok({ action: 'report', scheduleId: 'sch_x', report: 'Battery savings' })).toBe(true);
+    expect(ok({ action: 'report', scheduleId: 'sch_x' })).toBe(false);
+    expect(ok({ action: 'report', report: 'Battery savings' })).toBe(false);
+    expect(ok({ action: 'report', scheduleId: 'sch_x', report: 'x'.repeat(61) })).toBe(false);
     expect(
       ScheduleToolOutput.safeParse({ status: 'ok', schedule: null, schedules: [], others: 2 }).success,
     ).toBe(true);

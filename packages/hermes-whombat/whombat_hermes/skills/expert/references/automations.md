@@ -33,6 +33,8 @@ talking to you; there is no editor.
 - Automations never change settings. Only the person’s own chats change a setting; an automation’s step can’t, and
   it can’t make, change or schedule automations either.
 - Your own reminders and checks (the `schedule` tool) are listed on the Automations page too, marked Only tells you.
+- A recurring report you send (`schedule` with `report`, a title) has a thread of its own in Chat, named by that
+  title, and runs until someone stops it; any other repeating schedule ends after 90 days.
 
 ## What you can do for the person
 
@@ -40,6 +42,8 @@ talking to you; there is no editor.
   name: mailboxes, Home Assistant, Find My people, UPS servers, channels, and how to write one), then
   `draft_automation`. Ask one question at a time, only what changes what runs. Say nothing more than the card says.
 - A reminder or a check that only tells them here → `schedule` instead; it starts at once.
+- “Tell me every day what …”, a weekly roundup → `schedule` with `report` and a few words of title: it gets its own
+  thread in Chat, and its numbers show as the same chart each time. Say in your reply that it has its own thread.
 - Once, not every time (“tell me when the server is back”) → `thing_watch`.
 - Change one → `automation_read` with its id, then `draft_automation` with the same id; the new card replaces the
   last.

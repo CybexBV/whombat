@@ -114,10 +114,14 @@ describe('runner config', () => {
     expect(() => loadRunnerConfig({ CREDENTIALS_DIRECTORY: creds })).toThrow(/chmod 600/);
   });
 
-  it('takes 1..4 Digger turns a pod (1 by default) and the Claude spare on unless switched off', () => {
-    expect(loadRunnerConfig({}).WHOMBAT_POD_DIGGER_TURNS).toBe(1);
-    expect(loadRunnerConfig({ WHOMBAT_POD_DIGGER_TURNS: '4' }).WHOMBAT_POD_DIGGER_TURNS).toBe(4);
-    expect(() => loadRunnerConfig({ WHOMBAT_POD_DIGGER_TURNS: '5' })).toThrow(/WHOMBAT_POD_DIGGER_TURNS/);
+  it('mirrors WHOMBAT_POD_TURNS for Digger by default, accepts 1..16, and parses Digger flags', () => {
+    expect(loadRunnerConfig({}).WHOMBAT_POD_DIGGER_TURNS).toBe(4);
+    expect(loadRunnerConfig({ WHOMBAT_POD_TURNS: '6' }).WHOMBAT_POD_DIGGER_TURNS).toBe(6);
+    expect(loadRunnerConfig({ WHOMBAT_POD_DIGGER_TURNS: '2' }).WHOMBAT_POD_DIGGER_TURNS).toBe(2);
+    expect(() => loadRunnerConfig({ WHOMBAT_POD_DIGGER_TURNS: '17' })).toThrow(/WHOMBAT_POD_DIGGER_TURNS/);
+    expect(loadRunnerConfig({}).WHOMBAT_DIGGER).toBe(true);
+    expect(loadRunnerConfig({ WHOMBAT_DIGGER: '0' }).WHOMBAT_DIGGER).toBe(false);
+    expect(() => loadRunnerConfig({ WHOMBAT_DIGGER: 'maybe' })).toThrow(/WHOMBAT_DIGGER/);
     expect(loadRunnerConfig({}).WHOMBAT_DIGGER_CLAUDE_SPARE).toBe(true);
     expect(loadRunnerConfig({ WHOMBAT_DIGGER_CLAUDE_SPARE: 'off' }).WHOMBAT_DIGGER_CLAUDE_SPARE).toBe(false);
     expect(() => loadRunnerConfig({ WHOMBAT_DIGGER_CLAUDE_SPARE: 'maybe' })).toThrow(

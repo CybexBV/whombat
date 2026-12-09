@@ -468,24 +468,9 @@ export const setAiGateway = defineCommand({
   },
 });
 
-/** What the person and the assistant hear when Digger is switched on for a box that doesn't follow Beta. */
-export const DIGGER_BETA_ONLY_TEXT =
-  'Digger can only be switched on while this Whombat gets Beta updates (Settings → This Whombat → About → Updates).';
-
 /**
- * Digger is still being built: it may be switched on only on a box that follows Beta, whoever asks (the apps hide the
- * switch elsewhere, but the assistant's settings and the API reach the same command). Switching it off is always
- * allowed, so a box that moved to Production can still turn it off.
- */
-async function refuseDiggerOffBeta(ctx: ApplyContext): Promise<void> {
-  if (betaOnlyAllowed(await updateChannelOf(ctx.services), ctx.services.config.NODE_ENV)) return;
-  throw new ApiError('conflict', DIGGER_BETA_ONLY_TEXT, { details: { code: 'beta_only' } });
-}
-
-/**
- * Developer switch for the Digger pilot: when on, the owner's new private Chat threads start on Digger; turning it
- * off stops new Digger claims while existing Digger chats stay readable and deletable. Nothing changes or is signed
- * when the value already matches.
+ * Legacy compatibility switch (Digger is now the default for everyone): kept valid for older apps and tools.
+ * Nothing changes or is signed when the value already matches.
  */
 export const setDiggerNewChats = defineCommand({
   name: 'set_digger_new_chats',
@@ -494,7 +479,6 @@ export const setDiggerNewChats = defineCommand({
   async apply(tx, ctx, input) {
     if (input.diggerNewChats === diggerNewChatsOn(ctx.burrow))
       return { burrowId: ctx.burrow.id, eventId: null as string | null };
-    if (input.diggerNewChats) await refuseDiggerOffBeta(ctx);
     const [row] = await tx
       .update(burrows)
       .set({ diggerNewChats: input.diggerNewChats })
@@ -518,10 +502,8 @@ export const setDiggerNewChats = defineCommand({
 });
 
 /**
- * Developer switch for Digger parity: when on, every turn Digger can run starts on Digger (new threads in every room,
- * runs, automations, schedules, Feedback assessments, Looks ahead, update notes, search answers, and all providers and
- * routes; existing Hermes threads stay on Hermes). Turning it off falls back to Hermes. Nothing changes or is signed
- * when the value already matches.
+ * Legacy compatibility switch (Digger is now the default for everyone): kept valid for older apps and tools.
+ * Nothing changes or is signed when the value already matches.
  */
 export const setDiggerAllTurns = defineCommand({
   name: 'set_digger_all_turns',
@@ -530,7 +512,6 @@ export const setDiggerAllTurns = defineCommand({
   async apply(tx, ctx, input) {
     if (input.diggerAllTurns === diggerAllTurnsOn(ctx.burrow))
       return { burrowId: ctx.burrow.id, eventId: null as string | null };
-    if (input.diggerAllTurns) await refuseDiggerOffBeta(ctx);
     const [row] = await tx
       .update(burrows)
       .set({ diggerAllTurns: input.diggerAllTurns })

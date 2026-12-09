@@ -5,8 +5,13 @@
 set -euo pipefail
 driver=$1 log=$2
 work=${AGENT_RESOURCE_WORKSPACE:?run-vm-test runs inside agent-resource run}
-# Short paths keep the QEMU control sockets below the Unix socket length limit.
 mkdir -p "$work/runtime" "$work/output"
 chmod 700 "$work/runtime"
-TMPDIR="$work" XDG_RUNTIME_DIR="$work/runtime" timeout --signal=TERM --kill-after=60s 60m \
-  "$driver/bin/nixos-test-driver" -o "$work/output" >"$log" 2>&1 || { tail -n 60 "$log"; exit 1; }
+# The lease's workspace path is long (/var/lib/agent-resources/leases/<id>/workspace), and the driver's sockets go some
+# folders below it (virtiofsd's under vm-state-<node>/tmp.*/): past the Unix socket length limit (108 bytes) QEMU exits
+# before it starts. A short link to the workspace keeps them below it; only the link is outside the workspace.
+short=$(mktemp -u /tmp/vm.XXXXXX)
+ln -s "$work" "$short"
+trap 'rm -f "$short"' EXIT
+TMPDIR="$short" XDG_RUNTIME_DIR="$short/runtime" timeout --signal=TERM --kill-after=60s 60m \
+  "$driver/bin/nixos-test-driver" -o "$short/output" >"$log" 2>&1 || { tail -n 60 "$log"; exit 1; }

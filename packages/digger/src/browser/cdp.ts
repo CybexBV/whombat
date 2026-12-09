@@ -92,10 +92,57 @@ function formatRemoteObject(arg: Record<string, unknown>): string {
   return '';
 }
 
+/**
+ * Page targets currently claimed by live drivers in this process (`${cdpUrl}\0${targetId}`), so concurrent turns in
+ * the same pod never attach to each other's tab.
+ */
+const claimedTargets = new Set<string>();
+const targetPickQueues = new Map<string, Promise<void>>();
+
+function claimKey(cdpUrl: string, targetId: string): string {
+  return `${cdpUrl}\0${targetId}`;
+}
+
+/**
+ * Serializes target selection and creation per `cdpUrl` so concurrent turns never race on `Target.getTargets` /
+ * `Target.createTarget` and attach to the same freshly created blank tab.
+ */
+async function withTargetPickLock<T>(cdpUrl: string, signal: AbortSignal, fn: () => Promise<T>): Promise<T> {
+  const prev = targetPickQueues.get(cdpUrl) ?? Promise.resolve();
+  let release!: () => void;
+  const mine = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const tail = prev.then(() => mine);
+  targetPickQueues.set(cdpUrl, tail);
+  void tail.finally(() => {
+    if (targetPickQueues.get(cdpUrl) === tail) targetPickQueues.delete(cdpUrl);
+  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      if (signal.aborted) {
+        reject(new CdpCancelledError());
+        return;
+      }
+      const onAbort = () => reject(new CdpCancelledError());
+      signal.addEventListener('abort', onAbort, { once: true });
+      void prev.then(() => {
+        signal.removeEventListener('abort', onAbort);
+        resolve();
+      });
+    });
+    return await fn();
+  } finally {
+    release();
+  }
+}
+
 export class CdpBrowserDriver implements BrowserDriver {
   readonly #cdpUrl: string;
   #client: CdpClient | null = null;
   #targetId: string | null = null;
+  #claimedTargetKey: string | null = null;
+  #createdTargetId: string | null = null;
   #sessionId: string | null = null;
   #connecting: Promise<void> | null = null;
   #closed = false;
@@ -194,43 +241,56 @@ export class CdpBrowserDriver implements BrowserDriver {
       throw new Error('The browser session is closed.');
     }
     try {
-      const { targetInfos = [] } = await client.send<{ targetInfos?: TargetInfo[] }>(
-        'Target.getTargets',
-        {},
-        undefined,
-        options,
-      );
-      const pages = targetInfos.filter(
-        (t): t is TargetInfo & { targetId: string } =>
-          t.type === 'page' &&
-          typeof t.targetId === 'string' &&
-          !String(t.url ?? '').startsWith('devtools://') &&
-          !String(t.url ?? '').startsWith('chrome-extension://'),
-      );
-      // A blank page, but never one of the turn's own windows: the watch on new windows holds those for the check
-      // again, or closes one it can't hold. Chromium can list a window that has just loaded with no address yet, so it
-      // looks blank here.
-      let targetId = pages.find(
-        (p) => (!p.url || p.url === 'about:blank') && !this.#ownTargets.has(p.targetId),
-      )?.targetId;
-      if (!targetId) {
-        try {
-          const created = await client.send<{ targetId?: string }>(
-            'Target.createTarget',
-            { url: 'about:blank' },
-            undefined,
-            options,
-          );
-          targetId = created.targetId;
-        } catch {
-          targetId = pages[0]?.targetId;
+      const targetId = await withTargetPickLock(this.#cdpUrl, options.signal, async () => {
+        if (this.#closed) throw new Error('The browser session is closed.');
+        const { targetInfos = [] } = await client.send<{ targetInfos?: TargetInfo[] }>(
+          'Target.getTargets',
+          {},
+          undefined,
+          options,
+        );
+        const pages = targetInfos.filter(
+          (t): t is TargetInfo & { targetId: string } =>
+            t.type === 'page' &&
+            typeof t.targetId === 'string' &&
+            !String(t.url ?? '').startsWith('devtools://') &&
+            !String(t.url ?? '').startsWith('chrome-extension://'),
+        );
+        // A blank page nobody else in this pod holds, and never one of the turn's own windows: the watch on new windows
+        // holds those for the check again, or closes one it can't hold. Chromium can list a window that has just loaded
+        // with no address yet, so it looks blank here.
+        const isFree = (id: string) => !claimedTargets.has(claimKey(this.#cdpUrl, id));
+        let picked = pages.find(
+          (p) =>
+            (!p.url || p.url === 'about:blank') && !this.#ownTargets.has(p.targetId) && isFree(p.targetId),
+        )?.targetId;
+        let createdTarget = false;
+        if (!picked) {
+          try {
+            const created = await client.send<{ targetId?: string }>(
+              'Target.createTarget',
+              { url: 'about:blank' },
+              undefined,
+              options,
+            );
+            picked = created.targetId;
+            if (picked) createdTarget = true;
+          } catch {
+            picked = pages.find((p) => isFree(p.targetId))?.targetId ?? pages[0]?.targetId;
+          }
         }
-      }
-      if (!targetId) throw new Error('No browser page target is available.');
+        if (!picked) throw new Error('No browser page target is available.');
+        const key = claimKey(this.#cdpUrl, picked);
+        claimedTargets.add(key);
+        this.#claimedTargetKey = key;
+        if (createdTarget) this.#createdTargetId = picked;
+        return picked;
+      });
       this.#client = client;
       this.#attachEventListeners(client);
       await this.#attachToTarget(client, targetId, options);
     } catch (err) {
+      this.#releaseClaim();
       client.close();
       if (this.#client === client) this.#client = null;
       throw err;
@@ -253,6 +313,7 @@ export class CdpBrowserDriver implements BrowserDriver {
           if (sessionId === detached) this.#otherPages.delete(targetId);
         }
         if (detached && detached === this.#sessionId) {
+          this.#releaseClaim();
           this.#sessionId = null;
           this.#targetId = null;
           this.#refs.clear();
@@ -988,6 +1049,8 @@ export class CdpBrowserDriver implements BrowserDriver {
     );
     const candidates = targetInfos.filter((t): t is TargetInfo & { targetId: string; url: string } => {
       if (t.type !== 'page' || typeof t.targetId !== 'string' || typeof t.url !== 'string') return false;
+      if (t.targetId !== this.#targetId && claimedTargets.has(claimKey(this.#cdpUrl, t.targetId)))
+        return false;
       const candidateOrigin = normalizeOrigin(t.url);
       if (!candidateOrigin) return false;
       return !origin || candidateOrigin === origin;
@@ -1027,6 +1090,10 @@ export class CdpBrowserDriver implements BrowserDriver {
         }
       }
       await this.#attachToTarget(client, candidate.targetId, options);
+      this.#releaseClaim();
+      const nextKey = claimKey(this.#cdpUrl, candidate.targetId);
+      claimedTargets.add(nextKey);
+      this.#claimedTargetKey = nextKey;
       return candidateOrigin;
     }
     return current && (!origin || current === origin) ? current : null;
@@ -1043,19 +1110,48 @@ export class CdpBrowserDriver implements BrowserDriver {
     this.#ownTargets.clear();
     const client = this.#client;
     const sessionId = this.#sessionId;
+    const createdTargetId = this.#createdTargetId;
+    this.#createdTargetId = null;
+    if (client && !client.closed && createdTargetId) {
+      const cleanupOps: Promise<unknown>[] = [];
+      if (sessionId) {
+        cleanupOps.push(
+          client
+            .send('Target.detachFromTarget', { sessionId }, undefined, { timeoutMs: 1_000 })
+            .catch(() => {}),
+        );
+      }
+      cleanupOps.push(
+        client
+          .send('Target.closeTarget', { targetId: createdTargetId }, undefined, { timeoutMs: 1_000 })
+          .catch(() => {}),
+      );
+      this.#dropConnection({ closeClient: false });
+      void Promise.allSettled(cleanupOps).finally(() => {
+        if (!client.closed) client.close();
+      });
+      return;
+    }
     if (client && !client.closed && sessionId) {
       void client.send('Target.detachFromTarget', { sessionId }).catch(() => {});
     }
     this.#dropConnection();
   }
 
+  #releaseClaim(): void {
+    if (!this.#claimedTargetKey) return;
+    claimedTargets.delete(this.#claimedTargetKey);
+    this.#claimedTargetKey = null;
+  }
+
   /**
    * Lets go of the connection and everything held on it: closing it ends the watch on new windows and every session,
    * so Chromium lets the pages go. The turn's pages stay known by their targets, for the next connection's watch.
    */
-  #dropConnection(): void {
+  #dropConnection(options: { closeClient?: boolean } = {}): void {
     const client = this.#client;
     this.#client = null;
+    this.#releaseClaim();
     this.#detachEvents?.();
     this.#detachEvents = null;
     this.#sessionId = null;
@@ -1066,7 +1162,7 @@ export class CdpBrowserDriver implements BrowserDriver {
     this.#otherPages.clear();
     this.#watchingPagesOf = null;
     this.#sweep = null;
-    if (client && !client.closed) client.close();
+    if (options.closeClient !== false && client && !client.closed) client.close();
   }
 }
 

@@ -215,7 +215,7 @@ describe('DiggerServer over a unix socket', () => {
     expect(freshSession?.event.type === 'session' ? freshSession.event.sessionId : '').not.toBe(sessionId);
   });
 
-  it('runs strictly one turn at a time across connections and supports cancelling a queued turn', async () => {
+  it('runs strictly one turn at a time when maxConcurrentTurns is 1 and supports cancelling a queued turn', async () => {
     const order: string[] = [];
     let activeNow = 0;
     let maxActive = 0;
@@ -244,7 +244,7 @@ describe('DiggerServer over a unix socket', () => {
         return { stopReason: 'end_turn' };
       },
     };
-    const server = await startServer({ runner });
+    const server = await startServer({ runner, maxConcurrentTurns: 1 });
 
     const c1 = openClient(server.socketPath);
     const c2 = openClient(server.socketPath);
@@ -310,7 +310,7 @@ describe('DiggerServer over a unix socket', () => {
         }
       },
     };
-    const server = await startServer({ runner });
+    const server = await startServer({ runner, maxConcurrentTurns: 1 });
 
     // Cancel an active turn.
     const cCancel = openClient(server.socketPath);
@@ -435,10 +435,10 @@ describe('DiggerServer over a unix socket', () => {
     }
   }, 30_000);
 
-  it('defaults maxConcurrentTurns to 1 and clamps configured values to 1..4', async () => {
+  it('defaults maxConcurrentTurns to 4 and clamps configured values to 1..16', async () => {
     const def = await startServer();
     expect(def.maxConcurrentTurns).toBe(DEFAULT_MAX_CONCURRENT_TURNS);
-    expect(def.maxConcurrentTurns).toBe(1);
+    expect(def.maxConcurrentTurns).toBe(4);
 
     const low = new DiggerServer({
       socketPath: join(dir, 'low.sock'),
@@ -450,10 +450,10 @@ describe('DiggerServer over a unix socket', () => {
     const high = new DiggerServer({
       socketPath: join(dir, 'high.sock'),
       runner: new SkeletonTurnRunner(),
-      maxConcurrentTurns: 12,
+      maxConcurrentTurns: 32,
     });
     expect(high.maxConcurrentTurns).toBe(MAX_CONCURRENT_TURNS);
-    expect(high.maxConcurrentTurns).toBe(4);
+    expect(high.maxConcurrentTurns).toBe(16);
   });
 
   it('runs turns of different sessions concurrently up to maxConcurrentTurns while holding same-session turns in order', async () => {
@@ -740,7 +740,7 @@ describe('DiggerServer over a unix socket', () => {
         return { stopReason: 'end_turn' };
       },
     };
-    const server = await startServer({ runner });
+    const server = await startServer({ runner, maxConcurrentTurns: 1 });
     const client = openClient(server.socketPath);
     await client.handshake();
     client.send(makeStart({ dispatchId: 'dsp_big' }));

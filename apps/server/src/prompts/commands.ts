@@ -282,6 +282,8 @@ async function dispatchCodePrompt(
     merge: boolean;
     /** The parts of the repository the run is pointed at, named after the project in Chat's line. */
     focus: readonly PromptPart[];
+    /** “Go on with its recommendations”: the agent answers the thread's stops itself. */
+    goOn: boolean;
   },
 ): Promise<{ messageId: string; rootId: string }> {
   const conversation = await loadConversationRow(tx, input.conversationId);
@@ -316,6 +318,7 @@ async function dispatchCodePrompt(
       task: input.task,
       ai: input.ai,
       merge: input.merge,
+      goOn: input.goOn,
     }),
   });
   const message = await loadMessageRow(tx, posted.id);
@@ -334,6 +337,7 @@ export const usePrompt = defineCommand({
     merge: z.boolean().optional(),
     answer: z.string().trim().min(1).max(PROMPT_ANSWER_MAX).optional(),
     focus: Focus,
+    goOn: z.boolean().default(false),
   }),
   async apply(tx, ctx, input): Promise<{ messageId: string; rootId: string }> {
     personOnly(ctx.actor.kind);
@@ -352,7 +356,7 @@ export const usePrompt = defineCommand({
       prompt.ask && input.answer ? { question: prompt.ask.question, answer: input.answer } : null;
     // When it last ran here, read before this run is recorded: the thread can start from what changed since.
     const task = promptTask(
-      { text: prompt.text, ownIt, merge, answer, focus: input.focus },
+      { text: prompt.text, ownIt, merge, answer, focus: input.focus, goOn: input.goOn },
       promptLastRun(prompt, input.project.id),
     );
     const used = await dispatchCodePrompt(tx, ctx, {
@@ -364,6 +368,7 @@ export const usePrompt = defineCommand({
       ai: input.ai,
       merge,
       focus: input.focus,
+      goOn: input.goOn,
     });
     const run = { projectId: input.project.id, title: input.project.title, at: ctx.at };
     const row =
@@ -390,12 +395,13 @@ export const runCodePrompt = defineCommand({
     merge: z.boolean().default(false),
     ai: LaunchAi.default({ kind: 'default' }),
     focus: Focus,
+    goOn: z.boolean().default(false),
   }),
   async apply(tx, ctx, input): Promise<{ messageId: string; rootId: string }> {
     personOnly(ctx.actor.kind);
     const title = input.title?.trim() || promptTitleFrom(input.text);
     const task = promptTask(
-      { text: input.text, ownIt: input.ownIt, merge: input.merge, focus: input.focus },
+      { text: input.text, ownIt: input.ownIt, merge: input.merge, focus: input.focus, goOn: input.goOn },
       null,
     );
     return dispatchCodePrompt(tx, ctx, {
@@ -407,6 +413,7 @@ export const runCodePrompt = defineCommand({
       ai: input.ai,
       merge: input.merge,
       focus: input.focus,
+      goOn: input.goOn,
     });
   },
 });

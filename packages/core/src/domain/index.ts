@@ -31,6 +31,7 @@ export * from './delegation.js';
 export * from './deployment.js';
 export * from './desk.js';
 export * from './desk-calm.js';
+export * from './desk-flow-doing.js';
 export * from './desk-glance.js';
 export * from './desk-screens.js';
 export * from './devices.js';

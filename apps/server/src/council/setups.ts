@@ -11,7 +11,7 @@ import {
   newId,
   SaveCouncilSetupBody,
 } from '@whombat/core';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, gte } from 'drizzle-orm';
 import { z } from 'zod';
 import { defineCommand } from '../commit/types';
 import type { Db, Tx } from '../db/client';
@@ -34,6 +34,12 @@ import { councilConnection } from './run';
 
 /** The name the one council's row carries (the table once held named councils). */
 const COUNCIL_NAME = 'Council';
+
+/**
+ * Earlier three-seat T3 Code councils (before the two-seat default of Claude Opus 5.5 and Gemini 4 Neon) are ignored
+ * when reading what T3 Code's council sat last, so dropped models don't resurface without a new run.
+ */
+const T3_COUNCIL_SINCE = new Date('2026-12-09T00:00:00Z');
 
 const refused = (message: string, field: string) =>
   new ApiError('validation_failed', message, { fields: { [field]: [message] } });
@@ -70,7 +76,13 @@ export async function lastT3Council(db: Db | Tx, burrowId: string): Promise<SatS
   const recent = await db
     .select({ id: councils.id, seats: councils.seats, state: councils.state })
     .from(councils)
-    .where(and(eq(councils.burrowId, burrowId), eq(councils.setupName, T3_COUNCIL)))
+    .where(
+      and(
+        eq(councils.burrowId, burrowId),
+        eq(councils.setupName, T3_COUNCIL),
+        gte(councils.createdAt, T3_COUNCIL_SINCE),
+      ),
+    )
     .orderBy(desc(councils.createdAt))
     .limit(5);
   for (const council of recent) {
@@ -177,10 +189,7 @@ export const resetCouncilSetup = defineCommand({
 export async function t3Providers(
   services: Services,
   burrowId: string,
-): Promise<{
-  providers: T3Provider[] | null;
-  t3: CouncilSetupResponse['t3'];
-}> {
+): Promise<{ providers: T3Provider[] | null; t3: CouncilSetupResponse['t3'] }> {
   const connection = await councilConnection(services.db, burrowId);
   if (!connection) return { providers: null, t3: 'not_connected' };
   const body = await rarelyRead(

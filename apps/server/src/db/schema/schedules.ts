@@ -22,9 +22,14 @@ export const agentSchedules = pgTable(
     agentId: text('agent_id')
       .notNull()
       .references(() => principals.id),
-    /** Where its turns run and post: the conversation and thread of the turn that made it. */
+    /**
+     * Where its turns run and post: the conversation and thread of the turn that made it, or a report's own thread (its
+     * card is that thread's first message, docs/decisions/report-threads.md).
+     */
     conversationId: text('conversation_id').notNull(),
     threadRootId: text('thread_root_id'),
+    /** A report's title, which names its thread in Chat; null for any other schedule. */
+    reportTitle: text('report_title'),
     /** The person its turns are for (an account): the one the creating turn was for. */
     forAccountId: text('for_account_id').notNull(),
     /** What the agent told itself to do then (never in a signed event, RA-DC12). */
@@ -34,7 +39,7 @@ export const agentSchedules = pgTable(
     endedReason: text('ended_reason').$type<ScheduleEndReason>(),
     /** The next run (the ticker's timer); null while paused or ended. */
     nextAt: ts('next_at'),
-    /** A repeating schedule's end (made or renewed + 90 days); null for a one-off. */
+    /** A repeating schedule's end (made or renewed + 90 days); null for a one-off and a report. */
     endsAt: ts('ends_at'),
     /** When it was made or last resumed: an `every` schedule counts its interval from here. */
     anchorAt: ts('anchor_at').notNull(),

@@ -35,8 +35,8 @@ export interface T3Provider {
   }[];
 }
 
-/** How many seats Whombat's guess has, as many as T3 Code's council skill sits. */
-export const COUNCIL_SEATS_DEFAULT = 3;
+/** How many seats Whombat's default guess has before a T3 Code council has run. */
+export const COUNCIL_SEATS_DEFAULT = 2;
 
 /**
  * Each company's best models, best first: where a provider has one of these, it sits the first it has; any other
@@ -49,8 +49,8 @@ const PREFERRED_MODELS: Record<string, readonly string[]> = {
   muse: ['muse-wonder-full-1.0'],
 };
 
-/** The companies T3 Code's own council skill sits (its defaults on the build server), in its order. */
-const SKILL_COMPANIES: readonly string[] = ['codex', 'claudeAgent', 'antigravity'];
+/** The companies T3 Code's own council skill sits by default, in its order. */
+const SKILL_COMPANIES: readonly string[] = ['claudeAgent', 'antigravity'];
 
 /**
  * The name a council started as T3 Code's own carries (`councils.setup_name`): its seats follow the reviewers its lead
@@ -407,9 +407,9 @@ export interface SatSeat {
 }
 
 /**
- * T3 Code's own council as Whombat expects it: the seats its last council sat, each as T3 Code runs it now (a model
- * it no longer has, or a company it can't run, is left out), else Whombat's guess when they aren't two companies. Its
- * lead sits its council skill's members either way, and the seats follow them.
+ * T3 Code's own council as Whombat expects it: the seats its last council sat, each as T3 Code runs it now (a model it
+ * no longer has, or a company it can't run, is left out), else Whombat's default guess when they aren't two companies.
+ * Its lead sits its council skill's members either way, and the seats follow them.
  */
 export function t3CouncilSeats(providers: readonly T3Provider[], sat: readonly SatSeat[]): SeatPick {
   const seats: CouncilSeat[] = [];

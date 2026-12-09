@@ -23,7 +23,8 @@
 - the ``whombat:expert`` skill: how Whombat works, what is new and where to look when something didn't happen as the
   person expected (``skills/expert``; docs/decisions/assistant-expert.md);
 - a marker while Hermes's memory and skill review runs (``review.py``, HN-08), so the runner waits after an answer only
-  when a review started.
+  when a review started;
+- Hermes's own limit on a call to Whombat's tools, not the gateway's fixed 30 seconds (``editor_mcp.py``).
 
 ChatGPT's sign-in, usage and model list are steps of their own (``codex_auth.py``), not part of the plugin's start.
 """
@@ -83,6 +84,13 @@ def register(ctx: Any) -> None:
     except Exception:
         # Without it the runner can't see a review: it doesn't wait for one, and the review ends with the turn.
         logger.warning("whombat: the review signal could not be installed", exc_info=True)
+    try:
+        from .editor_mcp import install as install_editor_mcp_limit
+
+        install_editor_mcp_limit()
+    except Exception:
+        # Without it a call to Whombat's own tools stops after Hermes's fixed 30 seconds.
+        logger.warning("whombat: the limit of Whombat's own tools couldn't be set", exc_info=True)
     try:
         from .timing import register as register_timing
 

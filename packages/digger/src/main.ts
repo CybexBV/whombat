@@ -1,7 +1,7 @@
 /**
  * Entry point for the warm Digger engine process started inside the person's pod by `pod-init.mjs`.
  *
- *   node digger.mjs --socket /path/to/digger.sock [--profile /path/to/profile] [--max-turns 1..4] [--no-claude-spare]
+ *   node digger.mjs --socket /path/to/digger.sock [--profile /path/to/profile] [--max-turns 1..16] [--no-claude-spare]
  *
  * Prints one JSON readiness line on stdout (`{"ready":true,...}`) once the unix socket is listening; diagnostics go
  * to stderr. Shuts down gracefully on SIGTERM, SIGINT or SIGHUP.

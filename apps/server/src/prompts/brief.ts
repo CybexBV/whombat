@@ -3,7 +3,7 @@
  * (docs/decisions/prompts.md): start a new T3 Code thread there whose task is the prompt's words exactly as they are,
  * between two marker lines, then say in one line that it started. Chat shows only the person's short line.
  */
-import { PROMPT_MERGE_MARK, type PromptAi } from '@whombat/core';
+import { PROMPT_GO_ON_MARK, PROMPT_MERGE_MARK, type PromptAi } from '@whombat/core';
 
 export const PROMPT_WORDS_BEGIN = '----- the prompt’s words begin -----';
 export const PROMPT_WORDS_END = '----- the prompt’s words end -----';
@@ -25,6 +25,8 @@ export interface PromptBriefParts {
   ai: PromptLaunchAi;
   /** “Merge into main when it’s done”: Whombat merges the thread's pull request itself. */
   merge?: boolean;
+  /** “Go on with its recommendations”: the thread doesn't stop for the person, and the agent answers its stops itself. */
+  goOn?: boolean;
 }
 
 export function promptBrief(p: PromptBriefParts): string {
@@ -43,6 +45,11 @@ export function promptBrief(p: PromptBriefParts): string {
     ...(p.merge
       ? [
           `${PROMPT_MERGE_MARK} itself: once the thread is done, Whombat merges its pull request into the default branch when its checks pass, and says so here. Don’t merge it yourself or ask the thread to.`,
+        ]
+      : []),
+    ...(p.goOn
+      ? [
+          `The thread is told “${PROMPT_GO_ON_MARK}”: ${p.person} chose to let it go on with its own recommendations. When it still stops with a plan or a question, Whombat wakes you here: answer it yourself with what it recommends and tell ${p.person} what you chose.`,
         ]
       : []),
     '',

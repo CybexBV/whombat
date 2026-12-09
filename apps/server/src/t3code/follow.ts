@@ -24,6 +24,7 @@ import {
   JOB_REPORT_MARK,
   JOB_REPORT_MAX,
   JobResult,
+  PROMPT_GO_ON_MARK,
   PROMPT_MERGE_MARK,
   T3_THREADS_MAX,
   T3FinishLine,
@@ -112,6 +113,8 @@ export const followT3Thread = defineCommand({
       wakes: z.boolean(),
       /** A prompt's thread whose pull request Whombat merges once it is done (`mergeAsked`); a later arm keeps it. */
       merge: z.boolean().optional(),
+      /** A prompt's thread the person let go on with its recommendations (`goOnAsked`); a later arm keeps it. */
+      goOn: z.boolean().optional(),
       /** A turn on a customer's report hands it work: the thread is that report's, where its turns work. */
       report: z.boolean().optional(),
       /** The turn that hands it work: its asker and cap are the watch's wakes'. */
@@ -241,6 +244,7 @@ export const followT3Thread = defineCommand({
         ...place,
         ...reports,
         ...(input.merge ? { merge: { state: 'wanted' as const } } : {}),
+        ...(input.goOn ? { goOn: true } : {}),
         ...(input.repo !== undefined ? { repo: input.repo } : {}),
         ...(input.finishLine !== undefined ? { finishLine: input.finishLine } : {}),
       })
@@ -251,6 +255,7 @@ export const followT3Thread = defineCommand({
           ...keptReports,
           ...(input.title ? { title: input.title } : {}),
           ...(input.merge ? { merge: { state: 'wanted' as const } } : {}),
+          ...(input.goOn ? { goOn: true } : {}),
           ...(input.repo !== undefined ? { repo: input.repo } : {}),
           // An answer or a message to a job at work, and the go-ahead on its plan, keep its finish line; new work for a
           // thread whose job was over has only the line it was given (a question has none).
@@ -539,12 +544,12 @@ export async function t3ThreadsOf(
 ): Promise<DispatchContext['t3Threads']> {
   if (row.trigger !== 't3_thread') return null;
   const rows = await db
-    .select({ told: t3Watches.told })
+    .select({ told: t3Watches.told, goOn: t3Watches.goOn })
     .from(t3Watches)
     .where(and(eq(t3Watches.dispatchId, row.id), isNotNull(t3Watches.told)));
   const told = rows
-    .map((r) => T3ThreadUpdate.safeParse(r.told))
-    .flatMap((p) => (p.success ? [p.data] : []))
+    .map((r) => ({ parsed: T3ThreadUpdate.safeParse(r.told), goOn: r.goOn }))
+    .flatMap(({ parsed, goOn }) => (parsed.success ? [{ ...parsed.data, goOn }] : []))
     .sort((a, b) => a.at.localeCompare(b.at))
     .slice(0, T3_THREADS_MAX);
   return told.length ? told : null;
@@ -552,7 +557,8 @@ export async function t3ThreadsOf(
 
 /**
  * Whether this turn was woken for a T3 Code thread whose plan waits for the person's go-ahead. A reply the agent posts
- * in that place asks for their decision even when the model leaves off a trailing question mark.
+ * in that place asks for their decision even when the model leaves off a trailing question mark. A job the person let
+ * go on had their go-ahead already: the agent sends it on and asks nothing.
  */
 export async function dispatchWaitsOnPlan(
   db: Db,
@@ -562,7 +568,13 @@ export async function dispatchWaitsOnPlan(
   const [row] = await db
     .select({ threadId: t3Watches.threadId })
     .from(t3Watches)
-    .where(and(eq(t3Watches.dispatchId, dispatch.id), sql`${t3Watches.told}->>'plan' = 'true'`))
+    .where(
+      and(
+        eq(t3Watches.dispatchId, dispatch.id),
+        sql`${t3Watches.told}->>'plan' = 'true'`,
+        eq(t3Watches.goOn, false),
+      ),
+    )
     .limit(1);
   return !!row;
 }
@@ -573,6 +585,8 @@ const HANDOVER_SUBAGENTS = 3;
 /** The turn whose call goes out: its agent, its dispatch and whether it works on a customer's report. */
 export interface T3CallTurn {
   agentId: string;
+  /** The turn's Whombat, to read the brief on the person's message (a prompt's go-on); absent: not read. */
+  burrowId?: string;
   dispatch: Pick<DispatchRow, 'id' | 'trigger' | 'mode' | 'onBehalfOfAccountId' | 'messageId'>;
   reportTurn: boolean;
   /** A person's turn in the thread of a report's fix that didn't land yet (`trackers/unlanded.ts`). */
@@ -706,7 +720,13 @@ export async function t3CallArgs(
     const threadId = launches ? null : typeof clean.threadId === 'string' ? clean.threadId : null;
     const given = threadId !== null && wordsGiven.get(turn.dispatch.id)?.has(threadId) === true;
     if (!given) message = withPersonWords(message, await personWordsFor(db, turn));
-    if (launches) message = withLaunchRules(message as string, turn.dispatch, finishLine);
+    if (launches)
+      message = withLaunchRules(
+        message as string,
+        turn.dispatch,
+        finishLine,
+        await goOnAsked(db, turn, message as string),
+      );
     else if (finishLine) {
       const had = threadId ? await watchFinishLine(db, turn.connectionId, threadId) : null;
       if (!had) message = withFinishBrief(message as string, finishLine, turn.dispatch);
@@ -732,13 +752,14 @@ export function withLaunchRules(
   message: string,
   dispatch: Pick<DispatchRow, 'trigger' | 'mode' | 'onBehalfOfAccountId'>,
   finishLine?: T3FinishLine,
+  goOn = false,
 ): string {
   let out = message;
   if (!out.includes(SUBAGENT_MARK))
     out = `${out.trimEnd()}\n\n${subagentRules(HANDOVER_SUBAGENTS).join('\n')}`;
   if (reportsToPerson(dispatch) && !out.includes(JOB_REPORT_MARK))
     out = `${out.trimEnd()}\n\n${JOB_REPORT_LINES.join('\n')}`;
-  if (finishLine) out = withFinishBrief(out, finishLine, dispatch);
+  if (finishLine) out = withFinishBrief(out, finishLine, dispatch, goOn);
   return out;
 }
 
@@ -761,12 +782,13 @@ function handsOver(dispatch: Pick<DispatchRow, 'trigger' | 'mode' | 'onBehalfOfA
 }
 
 /**
- * Whether a thread the agent starts is a prompt's whose work Whombat merges (prompts.md): the person used a prompt with
- * “Merge into main when it’s done” (the brief Whombat recorded on their message says so) and the thread was given the
- * merge lines. Only the start counts; a later message to the thread keeps what its start said.
+ * Whether a thread the agent starts carries a prompt's option the person chose (prompts.md): the brief Whombat recorded
+ * on their message says so, and the thread was given the option's lines. Only the start counts; a later message to the
+ * thread keeps what its start said.
  */
-async function mergeAsked(
+async function promptOptionAsked(
   db: Db,
+  mark: string,
   call: {
     burrowId: string;
     agentId: string;
@@ -776,9 +798,28 @@ async function mergeAsked(
   },
 ): Promise<boolean> {
   if (call.tool !== 't3_thread_launch' || !call.dispatch.messageId) return false;
-  if (typeof call.args.message !== 'string' || !call.args.message.includes(PROMPT_MERGE_MARK)) return false;
+  if (typeof call.args.message !== 'string' || !call.args.message.includes(mark)) return false;
   const brief = await agentBriefOf(db, call.burrowId, call.dispatch.messageId, call.agentId);
-  return brief?.includes(PROMPT_MERGE_MARK) === true;
+  return brief?.includes(mark) === true;
+}
+
+/** “Merge into main when it’s done”: Whombat merges the thread's pull request itself. */
+const mergeAsked = (db: Db, call: Parameters<typeof promptOptionAsked>[2]) =>
+  promptOptionAsked(db, PROMPT_MERGE_MARK, call);
+
+/**
+ * “Go on with its recommendations”, for a launch as it goes out (its finish brief has no plan stop) and as it is
+ * followed (the agent answers its stops itself).
+ */
+async function goOnAsked(db: Db, turn: T3CallTurn, message: string): Promise<boolean> {
+  if (!turn.burrowId) return false;
+  return promptOptionAsked(db, PROMPT_GO_ON_MARK, {
+    burrowId: turn.burrowId,
+    agentId: turn.agentId,
+    tool: 't3_thread_launch',
+    args: { message },
+    dispatch: turn.dispatch,
+  });
 }
 
 /**
@@ -901,6 +942,7 @@ export async function followT3Call(
         originDispatchId: call.dispatch.id,
         ...(call.reportTurn ? { report: true } : {}),
         ...((await mergeAsked(services.db, call)) ? { merge: true } : {}),
+        ...((await promptOptionAsked(services.db, PROMPT_GO_ON_MARK, call)) ? { goOn: true } : {}),
         ...(call.tool === 't3_thread_launch' ? await launchRepo(services, call, body) : {}),
         ...(call.finishLine ? { finishLine: call.finishLine } : {}),
       };

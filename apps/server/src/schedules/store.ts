@@ -135,6 +135,7 @@ export function toolItem(row: ScheduleRow, timeZone: string, now: Date): z.input
     runs: row.runs,
     conversationId: row.conversationId,
     threadRootId: row.threadRootId,
+    report: row.reportTitle,
   };
 }
 

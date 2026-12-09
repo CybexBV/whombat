@@ -288,6 +288,24 @@ export interface DeskFlowMaker {
   week?: DeskFlowWeek | undefined;
 }
 
+/** What a coding thread is busy with, read from its latest steps. */
+export type DeskFlowDoing =
+  | 'reading'
+  | 'thinking'
+  | 'editing'
+  | 'testing'
+  | 'fixing'
+  | 'building'
+  | 'shipping'
+  | 'helpers'
+  | 'command';
+/** A part of a thread's trail: what it did for `s` seconds (nothing: nothing the page knows of); a test that failed. */
+export interface DeskFlowTrailPart {
+  doing?: DeskFlowDoing | undefined;
+  s: number;
+  failed?: boolean | undefined;
+}
+
 export interface DeskFlowThread {
   id: string;
   title: string;
@@ -301,6 +319,11 @@ export interface DeskFlowThread {
   assistant?: boolean | undefined;
   /** The makers' tokens flowing into it now: its own, and its helpers' makers'. */
   inflow?: DeskFlowInflow[] | undefined;
+  /** What it is busy with now, and since when. */
+  doing?: DeskFlowDoing | undefined;
+  doingSince?: string | undefined;
+  /** What it did over the last half hour, oldest first, ending at the view's time. */
+  trail?: DeskFlowTrailPart[] | undefined;
 }
 
 export interface DeskFlowSeat {
@@ -493,7 +516,95 @@ export interface DeskFlowsView extends DeskViewBase {
   down?: ('models' | 'code' | 'builds')[] | undefined;
 }
 
+/* A Home box's widgets (Whombat home.md HOM-17) ------------------------------------------------------------------ */
+
+export type DeskHomeboxShow =
+  | 'room'
+  | 'lights'
+  | 'blinds'
+  | 'climate'
+  | 'energy'
+  | 'charger'
+  | 'ventilation'
+  | 'door';
+export type DeskHomeboxSign = 'sun' | 'battery' | 'grid' | 'using';
+
+/** The Home box value words a light or blind row may set (`screen.control`'s `control`). */
+export interface DeskHomeboxRowControls {
+  on?: string | undefined;
+  level?: string | undefined;
+  closed?: string | undefined;
+}
+
+/** A light, a blind, or a room's lights or blinds: its name, what it is now, a light's dot, device id and controls. */
+export interface DeskHomeboxRow {
+  title: string;
+  value: string;
+  lit?: boolean | undefined;
+  device?: string | undefined;
+  level?: number | undefined;
+  closed?: number | undefined;
+  controls?: DeskHomeboxRowControls | undefined;
+}
+
+/** A Room or Climate widget's heating set point control. */
+export interface DeskHomeboxSetpoint {
+  device: string;
+  control: string;
+  value?: number | undefined;
+  min: number;
+  max: number;
+  step: number;
+  unit: string;
+}
+
+/** A Door widget's open control (requires an unlocked screen). */
+export interface DeskHomeboxDoorControl {
+  device: string;
+  open: string;
+  isOpen?: boolean | undefined;
+}
+
+/** A part of a Home widget drawn on its own (`opts.part`): a room's scenes as buttons. */
+export type DeskHomeboxPart = 'scenes';
+
+/** A room's scene as a button: the Home box's scene id and its name. */
+export interface DeskHomeboxScene {
+  scene: string;
+  name: string;
+}
+
+export interface DeskHomeboxFigure {
+  sign: DeskHomeboxSign;
+  label: string;
+  value: string;
+}
+
+export interface DeskHomeboxShare {
+  label: string;
+  parts: { sign: DeskHomeboxSign; label: string; pct: number }[];
+}
+
+export interface DeskHomeboxView extends DeskViewBase {
+  kind: 'homebox';
+  show: DeskHomeboxShow;
+  side?: string | undefined;
+  big?: { value: string; unit?: string | undefined; rest?: string | undefined } | undefined;
+  line?: string | undefined;
+  figures?: DeskHomeboxFigure[] | undefined;
+  share?: DeskHomeboxShare | undefined;
+  rows?: DeskHomeboxRow[] | undefined;
+  empty?: string | undefined;
+  asOf?: string | undefined;
+  paused?: boolean | undefined;
+  setpoint?: DeskHomeboxSetpoint | undefined;
+  door?: DeskHomeboxDoorControl | undefined;
+  part?: DeskHomeboxPart | undefined;
+  scenes?: DeskHomeboxScene[] | undefined;
+}
+
 export type DeskWidgetView =
+  | DeskHomeboxView
   | DeskFlowsView
   | DeskFiguresView
   | DeskListView

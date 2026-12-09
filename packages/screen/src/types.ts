@@ -288,6 +288,24 @@ export interface DeskFlowMaker {
   week?: DeskFlowWeek | undefined;
 }
 
+/** What a coding thread is busy with, read from its latest steps. */
+export type DeskFlowDoing =
+  | 'reading'
+  | 'thinking'
+  | 'editing'
+  | 'testing'
+  | 'fixing'
+  | 'building'
+  | 'shipping'
+  | 'helpers'
+  | 'command';
+/** A part of a thread's trail: what it did for `s` seconds (nothing: nothing the page knows of); a test that failed. */
+export interface DeskFlowTrailPart {
+  doing?: DeskFlowDoing | undefined;
+  s: number;
+  failed?: boolean | undefined;
+}
+
 export interface DeskFlowThread {
   id: string;
   title: string;
@@ -301,6 +319,11 @@ export interface DeskFlowThread {
   assistant?: boolean | undefined;
   /** The makers' tokens flowing into it now: its own, and its helpers' makers'. */
   inflow?: DeskFlowInflow[] | undefined;
+  /** What it is busy with now, and since when. */
+  doing?: DeskFlowDoing | undefined;
+  doingSince?: string | undefined;
+  /** What it did over the last half hour, oldest first, ending at the view's time. */
+  trail?: DeskFlowTrailPart[] | undefined;
 }
 
 export interface DeskFlowSeat {

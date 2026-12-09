@@ -2,7 +2,9 @@
  * The agent's own schedules, write side (docs/decisions/resourceful-agents.md RA-30, RA-DC12…RA-DC15; RA-DS34…RA-DS38):
  * the agent makes one (`schedule.create`, the MCP `schedule` tool) or cancels one it may see (`schedule.cancel`); people
  * pause, resume and remove one (`schedules.pause|resume|remove`, only the person it is for, one-agent.md OA-S13);
- * Whombat ends one (`endSchedule`: a one-off ran, a repeating one ran its 90 days, its person left). Every change is one
+ * Whombat ends one (`endSchedule`: a one-off ran, a repeating one ran its 90 days, its person left). A recurring report
+ * gets a thread of its own, made with it (`report` on create) or later (`schedule.report`), and has no 90 days
+ * (docs/decisions/report-threads.md). Every change is one
  * signed `schedule.*` event (System) carrying ids, `when` and status, never the prompt, and republishes the room card. A
  * paused schedule's queued turn is cancelled, and so is a stopped one's (cancelled, removed, its person left); one that
  * ran its course keeps the turn it queued last (RA-DS43).
@@ -14,11 +16,14 @@ import {
   newId,
   nextScheduleRun,
   SCHEDULE_PROMPT_MAX,
+  SCHEDULE_REPORT_TITLE_MAX,
   SCHEDULES_ACTIVE_MAX,
   type ScheduleEndReason,
   ScheduleWhen,
   scheduleEndsAt,
   scheduleLimitProblem,
+  scheduleReportProblem,
+  scheduleReportTitle,
   scheduleWhenProblem,
   topics,
 } from '@whombat/core';
@@ -78,6 +83,71 @@ async function turnCardLocale(ctx: ApplyContext, turn: DispatchRow): Promise<str
       : null) ?? LANGUAGE_DEFAULT_LOCALE.en;
   const language = await dispatchReplyLanguage(ctx.tx, turn, resolveLanguage(setting));
   return language === resolveLanguage(setting) ? setting : LANGUAGE_DEFAULT_LOCALE[language];
+}
+
+/** A report's card words: its title, set in bold as the thread's first line (its name in Chat), then when it posts. */
+export function reportMessageText(
+  title: string,
+  when: z.output<typeof ScheduleWhen>,
+  timeZone: string,
+  now: Date,
+  locale?: string | null,
+): string {
+  const described = describeScheduleWhen(when, timeZone, now, locale);
+  return tServer(locale, 'chat.reportCard', {
+    title,
+    when: `${described.charAt(0).toLowerCase()}${described.slice(1)}`,
+  });
+}
+
+/**
+ * Starts a report's own thread (report-threads.md): its card as the first message of a new thread in the schedule's
+ * room, by the agent, telling nobody (the reply that made it says so), and points the schedule there: its turns run
+ * and post in that thread from now on, and its card is that message.
+ */
+async function startReportThread(
+  ctx: ApplyContext,
+  row: Pick<ScheduleRow, 'id' | 'when'>,
+  title: string,
+  conversation: NonNullable<Awaited<ReturnType<typeof loadConversationRow>>>,
+  locale: string,
+): Promise<ScheduleRow> {
+  const posted = await postMessage(ctx, {
+    conversation,
+    text: reportMessageText(title, row.when, ctx.burrow.timeZone, ctx.now, locale),
+    card: { kind: 'schedule', scheduleId: row.id },
+    threadRootId: null,
+    mentions: [],
+    dispatch: false,
+    notify: false,
+    notifyMentions: false,
+  });
+  const [moved] = await ctx.tx
+    .update(agentSchedules)
+    .set({
+      threadRootId: posted.id,
+      messageId: posted.id,
+      reportTitle: title,
+      endsAt: null,
+      updatedAt: ctx.now,
+    })
+    .where(eq(agentSchedules.id, row.id))
+    .returning();
+  if (!moved) throw conflict('The report wasn’t saved.');
+  return moved;
+}
+
+/** A report's title from the agent's words, or the problems that keep it from being one. */
+function reportOf(
+  raw: string,
+  when: z.output<typeof ScheduleWhen>,
+): { title: string } | { problems: string[] } {
+  const title = scheduleReportTitle(raw);
+  const problems = [
+    ...(title ? [] : ['Give the report a title of a few words.']),
+    ...[scheduleReportProblem(when)].filter((p): p is string => p !== null),
+  ];
+  return problems.length ? { problems } : { title };
 }
 
 /** Posts a schedule's card on its own and records the message on the schedule. */
@@ -203,6 +273,8 @@ export const createSchedule = defineCommand({
     dispatchId: DispatchId,
     when: ScheduleWhen,
     prompt: z.string().trim().min(1).max(SCHEDULE_PROMPT_MAX),
+    /** A recurring report's title: it gets a thread of its own (report-threads.md). */
+    report: z.string().trim().min(1).max(SCHEDULE_REPORT_TITLE_MAX).optional(),
   }),
   // No key: every agent schedules its own turns (RA-30); what a scheduled turn does is decided by its keys then.
   async apply(tx, ctx, input): Promise<CreateOutcome> {
@@ -226,8 +298,11 @@ export const createSchedule = defineCommand({
     if (limit) problems.push(limit);
     const next = whenProblem ? null : nextScheduleRun(input.when, now, { anchor: now });
     if (!whenProblem && !next) problems.push('That schedule never runs. Pick another time.');
+    const report = input.report === undefined ? null : reportOf(input.report, input.when);
+    if (report && 'problems' in report) problems.push(...report.problems);
     if (problems.length || !next) return { status: 'invalid', problems };
-    const ends = scheduleEndsAt(input.when, now);
+    // A report runs until someone stops it (report-threads.md); any other repeating one for 90 days.
+    const ends = report ? null : scheduleEndsAt(input.when, now);
     const id = newId('agentSchedule');
     const [row] = await tx
       .insert(agentSchedules)
@@ -254,6 +329,26 @@ export const createSchedule = defineCommand({
       })
       .returning();
     if (!row) throw conflict('The schedule wasn’t saved.');
+    if (report && 'title' in report) {
+      // A report's card starts its own thread now, whatever turn made it; the reply here says where it went.
+      const moved = await startReportThread(
+        ctx,
+        row,
+        report.title,
+        conversation,
+        await turnCardLocale(ctx, turn),
+      );
+      await ctx.emit({
+        type: 'schedule.created',
+        kind: 'System',
+        text: 'Scheduled a turn',
+        where: `Agent · ${ctx.actor.name}`,
+        aboutId: ctx.actor.id,
+        ref: { type: 'agent' },
+        payload: eventPayload(moved, { nextAt: next, endsAt: null, report: 1 }),
+      });
+      return { status: 'ok', schedule: moved };
+    }
     // The card in the room: server-made, by reference, wakes nobody. A reply turn's card comes with its reply, as one
     // message (dusty-replies.md): the turn's next post here carries it, and when the turn ends a card still waiting
     // goes onto its reply there, or on its own when it has none (`postWaitingScheduleCards`). Scheduled from a run's
@@ -352,6 +447,64 @@ export const cancelScheduleByAgent = defineCommand({
   },
 });
 
+export type ReportOutcome =
+  | { status: 'ok'; schedule: ScheduleRow }
+  | { status: 'invalid'; problems: string[] };
+
+/**
+ * The agent makes one of its repeating schedules a report (report-threads.md): a schedule that already posts a
+ * recurring report in the thread it was made in gets a thread of its own, as `report` on create would have given it,
+ * and its 90 days go. Its earlier card stays where it was and shows the same schedule. One that is a report already
+ * keeps its thread.
+ */
+export const reportSchedule = defineCommand({
+  name: 'schedule.report',
+  schema: z.object({
+    dispatchId: DispatchId,
+    scheduleId: AgentScheduleId,
+    report: z.string().trim().min(1).max(SCHEDULE_REPORT_TITLE_MAX),
+  }),
+  async apply(tx, ctx, input): Promise<ReportOutcome> {
+    if (ctx.actor.kind !== 'agent') throw forbidden('Agents make their own schedules reports.');
+    const turn = await turnOf(ctx, input.dispatchId);
+    if (!turn) throw notFound('Turn');
+    const row = await lockSchedule(tx, input.scheduleId);
+    // Only one of the schedules this turn may see, as cancel (RA-DC15).
+    const visible =
+      row &&
+      row.agentId === ctx.actor.id &&
+      row.status !== 'ended' &&
+      (row.conversationId === turn.conversationId ||
+        (turn.onBehalfOfAccountId !== null && row.forAccountId === turn.onBehalfOfAccountId)) &&
+      !(await channelsHiddenInTurn(tx, turn)).includes(row.conversationId);
+    if (!row || !visible) throw notFound('Schedule');
+    if (row.reportTitle) return { status: 'ok', schedule: row };
+    const report = reportOf(input.report, row.when);
+    if ('problems' in report) return { status: 'invalid', problems: report.problems };
+    const conversation = await loadConversationRow(tx, row.conversationId);
+    if (!conversation || conversation.burrowId !== ctx.burrow.id) throw notFound('Schedule');
+    const moved = await startReportThread(
+      ctx,
+      row,
+      report.title,
+      conversation,
+      await turnCardLocale(ctx, turn),
+    );
+    const event = await ctx.emit({
+      type: 'schedule.moved',
+      kind: 'System',
+      text: 'Gave a report its own thread',
+      where: `Agent · ${ctx.actor.name}`,
+      aboutId: ctx.actor.id,
+      ref: { type: 'agent' },
+      payload: eventPayload(moved, { fromThreadRootId: row.threadRootId, report: 1 }),
+    });
+    // The earlier card shows the schedule as it is now.
+    await republishScheduleCard(ctx, row, event.id);
+    return { status: 'ok', schedule: moved };
+  },
+});
+
 /* People's: pause, resume, remove (the Schedules tab and the card's Cancel) ---------------------- */
 
 const PersonInput = z.object({ scheduleId: AgentScheduleId });
@@ -420,7 +573,14 @@ export const resumeSchedule = defineCommand({
       );
     const next = nextScheduleRun(row.when, now, { anchor: now });
     if (!next) throw conflict('Its time has passed. Ask the agent to schedule it again.');
-    const ends = renew ? scheduleEndsAt(row.when, now) : row.endsAt ? iso(row.endsAt) : null;
+    // A report has no 90 days (report-threads.md); any other repeating one is renewed for 90 more.
+    const ends = row.reportTitle
+      ? null
+      : renew
+        ? scheduleEndsAt(row.when, now)
+        : row.endsAt
+          ? iso(row.endsAt)
+          : null;
     if (ends && Date.parse(next) >= Date.parse(ends))
       throw conflict('It ran its 90 days. Ask the agent to schedule it again.');
     const [resumed] = await tx

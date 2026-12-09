@@ -268,25 +268,26 @@ describe('Digger pilot server behavior', () => {
     expect(off.body.eventId).toBeTruthy();
   });
 
-  it('stores engine per thread apart from model choice; old Hermes threads stay Hermes, new threads start on Digger', async () => {
+  it('stores engine per thread apart from model choice; silently switches old Hermes threads to Digger and starts new threads on Digger by default', async () => {
     await clearQueuedDispatches();
     await setDiggerSwitch(false);
 
-    const oldRoot = await say(IDS.mara, IDS.dmDusty, 'Started while Digger was off');
-    const oldTurn = await mustClaim({ runnerId: 'rnr_both', engines: ['hermes', 'digger'] });
+    // Pre-existing Hermes thread (claimed by a Hermes-only runner before Digger arrived).
+    (t.services.runtime as unknown as { runners: Map<string, unknown> }).runners.clear();
+    const oldRoot = await say(IDS.mara, IDS.dmDusty, 'Started on Hermes before switch');
+    const oldTurn = await mustClaim({ runnerId: 'rnr_hermes_old', engines: ['hermes'] });
     expect(oldTurn.dispatch.engine).toBe('hermes');
     await complete(oldTurn, { outcome: 'done', providerSessionId: 'hermes:old-thread' });
 
-    await setDiggerSwitch(true);
-
-    // Reply in the pre-existing thread stays on Hermes.
+    // Follow-up claimed by a Digger-capable runner silently switches the thread to a fresh Digger session.
     await say(IDS.mara, IDS.dmDusty, 'Follow-up in old thread', oldRoot);
     const oldReply = await mustClaim({ runnerId: 'rnr_both', engines: ['hermes', 'digger'] });
-    expect(oldReply.dispatch.engine).toBe('hermes');
-    expect(oldReply.dispatch.providerSessionId).toBe('hermes:old-thread');
-    await complete(oldReply, { outcome: 'done', providerSessionId: 'hermes:old-thread' });
+    expect(oldReply.dispatch.engine).toBe('digger');
+    expect(oldReply.dispatch.providerSessionId).toBeNull();
+    expect(oldReply.session).toMatchObject({ resumed: false });
+    await complete(oldReply, { outcome: 'done', providerSessionId: 'digger:migrated-old' });
 
-    // New private Chat thread via chats.start starts with engine digger.
+    // New private Chat thread via chats.start starts with engine digger even with legacy switches off.
     const started = await t.commit(IDS.mara, startChat, { text: 'New private chat on Digger' });
     expect(started.status).toBe('ok');
     const diggerRoot = started.status === 'ok' ? (started.result.messageId as string) : '';
@@ -327,24 +328,23 @@ describe('Digger pilot server behavior', () => {
     expect(stillDigger?.engine).toBe('digger');
   });
 
-  it('enforces the pilot boundary on every excluded kind even in a Digger thread or with setting on', async () => {
+  it('runs every supported turn kind, room and provider on Digger by default with full parity stage', async () => {
     await clearQueuedDispatches();
-    await setDiggerSwitch(true);
+    await setDiggerSwitch(false);
 
-    // Open a Digger thread first.
-    const root = await say(IDS.mara, IDS.dmDusty, 'Owner Digger thread for boundary checks');
+    const root = await say(IDS.mara, IDS.dmDusty, 'Owner Digger thread for default-parity checks');
     const first = await mustClaim({ runnerId: 'rnr_both', engines: ['hermes', 'digger'] });
     expect(first.dispatch.engine).toBe('digger');
+    expect(first.diggerStage).toBe('parity');
     await complete(first, { outcome: 'done', providerSessionId: 'digger:boundary-sess' });
 
-    // Create a run started by that Digger turn so we also verify previousSessionForRun skips `digger:`.
     const runId = newId('run');
     await t.services.db.insert(runs).values({
       id: runId,
       burrowId: t.burrowId,
       number: 9901,
       agentId: IDS.dusty,
-      title: 'Boundary run',
+      title: 'Default Digger run',
       branch: 'feat/boundary',
       repoId: 'rep_billing',
       status: 'live',
@@ -354,8 +354,7 @@ describe('Digger pilot server behavior', () => {
       startedAt: t.services.clock(),
     });
 
-    // Helper to insert a queued dispatch directly in the Digger thread and verify it claims as Hermes.
-    const checkHermesOnly = async (label: string, values: Partial<typeof dispatches.$inferInsert>) => {
+    const checkDiggerDefault = async (label: string, values: Partial<typeof dispatches.$inferInsert>) => {
       await clearQueuedDispatches();
       const id = newId('dispatch');
       await t.services.db.insert(dispatches).values({
@@ -373,15 +372,12 @@ describe('Digger pilot server behavior', () => {
       });
       const claimed = await mustClaim({ runnerId: 'rnr_both', engines: ['hermes', 'digger'] });
       expect(claimed.dispatch.id, label).toBe(id);
-      expect(claimed.dispatch.engine, label).toBe('hermes');
-      expect(claimed.dispatch.providerSessionId, `${label} must not resume digger:`).toBeNull();
+      expect(claimed.dispatch.engine, label).toBe('digger');
+      expect(claimed.diggerStage, label).toBe('parity');
       await complete(claimed, { outcome: 'done' });
     };
 
-    await checkHermesOnly('run turn', { mode: 'run', trigger: 'run_control', runId });
-    await checkHermesOnly('automation', { trigger: 'automation' });
-    await checkHermesOnly('schedule', { trigger: 'schedule', scheduleId: 'sch_boundary' });
-    const checkHermesClaimOne = async (label: string, values: Partial<typeof dispatches.$inferInsert>) => {
+    const checkDiggerClaimOne = async (label: string, values: Partial<typeof dispatches.$inferInsert>) => {
       await clearQueuedDispatches();
       const id = newId('dispatch');
       await t.services.db.insert(dispatches).values({
@@ -402,24 +398,27 @@ describe('Digger pilot server behavior', () => {
         ['claude', 'codex', 'local'],
         ['hermes', 'digger'],
       );
-      expect(claimed, label).toMatchObject({ id, engine: 'hermes', providerSessionId: null });
+      expect(claimed, label).toMatchObject({ id, engine: 'digger' });
       await t.services.runtime.finalize(id, { outcome: 'done' });
     };
 
-    await checkHermesOnly('outsiders turn', { onBehalfOfAccountId: null });
-    await checkHermesClaimOne('feedback assessment', { trigger: 'feedback', onBehalfOfAccountId: null });
-    await checkHermesOnly('looks ahead', { trigger: 'ahead' });
-    await checkHermesOnly('update note', { trigger: 'update_note' });
-    await checkHermesClaimOne('search answer', {
+    await checkDiggerDefault('run turn', { mode: 'run', trigger: 'run_control', runId });
+    await checkDiggerDefault('automation', { trigger: 'automation' });
+    await checkDiggerDefault('schedule', { trigger: 'schedule', scheduleId: 'sch_boundary' });
+    await checkDiggerDefault('outsiders turn', { onBehalfOfAccountId: null });
+    await checkDiggerClaimOne('feedback assessment', { trigger: 'feedback', onBehalfOfAccountId: null });
+    await checkDiggerDefault('looks ahead', { trigger: 'ahead' });
+    await checkDiggerDefault('update note', { trigger: 'update_note' });
+    await checkDiggerClaimOne('search answer', {
       mode: 'answer',
       trigger: 'search',
       search: { answerId: 'ans_boundary', query: 'x', scope: 'all' } as never,
     });
-    await checkHermesOnly('capped turn', { capped: true });
-    await checkHermesOnly('codex provider', { runtime: { provider: 'codex' } });
-    await checkHermesOnly('local provider', { runtime: { provider: 'local' } });
+    await checkDiggerDefault('capped turn', { capped: true });
+    await checkDiggerDefault('codex provider', { runtime: { provider: 'codex' } });
+    await checkDiggerDefault('local provider', { runtime: { provider: 'local' } });
 
-    // Channel with members (not private Chat) stays on Hermes.
+    // Channel with members and Feedback room both record and run on Digger by default.
     const chanId = newId('conversation');
     await t.services.db.insert(conversations).values({
       id: chanId,
@@ -434,12 +433,11 @@ describe('Digger pilot server behavior', () => {
       .select()
       .from(chatThreadEngines)
       .where(eq(chatThreadEngines.rootId, chanRoot));
-    expect(chanEngine).toBeUndefined();
+    expect(chanEngine?.engine).toBe('digger');
     const chanTurn = await mustClaim({ runnerId: 'rnr_both', engines: ['hermes', 'digger'] });
-    expect(chanTurn.dispatch.engine).toBe('hermes');
+    expect(chanTurn.dispatch.engine).toBe('digger');
     await complete(chanTurn, { outcome: 'done' });
 
-    // Feedback room stays on Hermes.
     const fbId = newId('conversation');
     await t.services.db.insert(conversations).values({
       id: fbId,
@@ -457,12 +455,12 @@ describe('Digger pilot server behavior', () => {
       .select()
       .from(chatThreadEngines)
       .where(eq(chatThreadEngines.rootId, fbRoot));
-    expect(fbEngine).toBeUndefined();
+    expect(fbEngine?.engine).toBe('digger');
     const fbTurn = await mustClaim({ runnerId: 'rnr_both', engines: ['hermes', 'digger'] });
-    expect(fbTurn.dispatch.engine).toBe('hermes');
+    expect(fbTurn.dispatch.engine).toBe('digger');
     await complete(fbTurn, { outcome: 'done' });
 
-    // Claude own sign-in with api_key (when gateway is off) falls back to Hermes.
+    // Claude own sign-in with api_key also runs on Digger (full parity).
     const logins = providerLogins(t.services);
     const readableSpy = vi.spyOn(logins, 'readable', 'get').mockReturnValue(true);
     const signInsSpy = vi.spyOn(logins, 'personSignIns').mockResolvedValue([
@@ -472,21 +470,20 @@ describe('Digger pilot server behavior', () => {
       } as never,
     ]);
     try {
-      await say(IDS.mara, IDS.dmDusty, 'Should use Hermes for api_key', root);
+      await say(IDS.mara, IDS.dmDusty, 'Uses Digger for api_key too', root);
       const apiKeyTurn = await mustClaim({ runnerId: 'rnr_both', engines: ['hermes', 'digger'] });
-      expect(apiKeyTurn.dispatch.engine).toBe('hermes');
-      expect(apiKeyTurn.dispatch.providerSessionId).toBeNull();
-      expect(apiKeyTurn.session).toMatchObject({ resumed: false });
-      await complete(apiKeyTurn, { outcome: 'done', providerSessionId: 'hermes:apikey-fallback' });
+      expect(apiKeyTurn.dispatch.engine).toBe('digger');
+      expect(apiKeyTurn.diggerStage).toBe('parity');
+      await complete(apiKeyTurn, { outcome: 'done', providerSessionId: 'digger:apikey-ok' });
     } finally {
       readableSpy.mockRestore();
       signInsSpy.mockRestore();
     }
   });
 
-  it('supports Digger on the AI gateway (Fusebox) form and refuses cross-provider fallback to Codex', async () => {
+  it('supports Digger on the AI gateway (Fusebox) form including cross-provider fallback to Codex', async () => {
     await clearQueuedDispatches();
-    await setDiggerSwitch(true);
+    await setDiggerSwitch(false);
 
     // Connect fake Fusebox and switch Claude on through the gateway.
     const created = await apiCall(IDS.mara, 'POST', buildPath(api.connections.create.path, B), {
@@ -505,6 +502,7 @@ describe('Digger pilot server behavior', () => {
     const root = await say(IDS.mara, IDS.dmDusty, 'Digger over Fusebox gateway');
     const gwTurn = await mustClaim({ runnerId: 'rnr_both', engines: ['hermes', 'digger'] });
     expect(gwTurn.dispatch.engine).toBe('digger');
+    expect(gwTurn.diggerStage).toBe('parity');
     expect(gwTurn.gateway).toMatchObject({ provider: 'claude', kind: 'fusebox' });
     await complete(gwTurn, { outcome: 'done', providerSessionId: 'digger:gw-sess-1' });
 
@@ -529,8 +527,8 @@ describe('Digger pilot server behavior', () => {
       expect(gwTurn2.gateway).toMatchObject({ provider: 'claude' });
       await complete(gwTurn2, { outcome: 'done', providerSessionId: 'digger:gw-sess-1' });
 
-      // If Fusebox goes unreachable and only Codex (ChatGPT) is a subscription login, a Digger thread MUST NOT
-      // fall back to Codex: the gateway claim refuses instead.
+      // When Fusebox goes unreachable and only Codex (ChatGPT) is a subscription login, parity Digger
+      // follows the server's cross-provider fallback onto ChatGPT on a fresh Digger session.
       const [conn] = await t.services.db
         .select({ id: burrows.aiGateway })
         .from(burrows)
@@ -540,14 +538,13 @@ describe('Digger pilot server behavior', () => {
         .update(burrows)
         .set({ aiGateway: { connectionId: 'con_missing_gateway', claude: true, codex: false } })
         .where(eq(burrows.id, t.burrowId));
-      await say(IDS.mara, IDS.dmDusty, 'Must not fall back to codex', root);
-      const claimed = await claim({ runnerId: 'rnr_both', engines: ['hermes', 'digger'], waitMs: 50 });
-      expect(claimed).toBeNull();
-      const [failed] = await t.services.db
-        .select()
-        .from(dispatches)
-        .where(and(eq(dispatches.threadRootId, root), eq(dispatches.state, 'failed')));
-      expect(failed?.error).toBe('gateway.missing');
+      await say(IDS.mara, IDS.dmDusty, 'Falls back to codex on Digger', root);
+      const fb = await mustClaim({ runnerId: 'rnr_both', engines: ['hermes', 'digger'] });
+      expect(fb.dispatch.engine).toBe('digger');
+      expect(fb.diggerStage).toBe('parity');
+      expect(fb.dispatch.providerSessionId).toBeNull();
+      expect(fb.gatewayFallback).toMatchObject({ from: 'claude', code: 'gateway.missing' });
+      await complete(fb, { outcome: 'done', providerSessionId: 'digger:gw-codex-fb' });
     } finally {
       readableSpy.mockRestore();
       signInsSpy.mockRestore();
@@ -617,20 +614,21 @@ describe('Digger pilot server behavior', () => {
     expect(afterWrongBeat?.providerSessionId).toBe('digger:sess-root2');
     await complete(resumed, { outcome: 'done', providerSessionId: 'digger:sess-root2' });
 
-    // Turning diggerNewChats off falls back to Hermes with a fresh Hermes session and full thread window.
-    await setDiggerSwitch(false);
-    await say(IDS.mara, IDS.dmDusty, 'After switch turned off', root2);
+    // When only a Hermes-only runner is connected (e.g. WHOMBAT_DIGGER=0), turns fall back to Hermes with a
+    // fresh Hermes session and full thread window.
+    (t.services.runtime as unknown as { runners: Map<string, unknown> }).runners.clear();
+    await say(IDS.mara, IDS.dmDusty, 'After falling back to Hermes-only runner', root2);
     const fbOff = await mustClaim({
-      runnerId: 'rnr_digger_live',
+      runnerId: 'rnr_hermes_only',
       providers: ['claude'],
-      engines: ['hermes', 'digger'],
+      engines: ['hermes'],
     });
     expect(fbOff.dispatch.engine).toBe('hermes');
     expect(fbOff.dispatch.providerSessionId).toBeNull();
     expect(fbOff.session).toMatchObject({ resumed: false });
     expect(shownText(fbOff)).toContain('Second Digger thread');
-    expect(shownText(fbOff)).toContain('After switch turned off');
-    // Digger thread stays readable through the API while the setting is off.
+    expect(shownText(fbOff)).toContain('After falling back to Hermes-only runner');
+    // Digger thread stays readable through the API.
     const threadView = await apiCall(
       IDS.mara,
       'GET',
@@ -639,8 +637,7 @@ describe('Digger pilot server behavior', () => {
     expect(threadView.status).toBe(200);
     await complete(fbOff, { outcome: 'done', providerSessionId: 'hermes:after-off' });
 
-    // Turning diggerNewChats back on does NOT resume the stale pre-Hermes `digger:sess-root2`: starts fresh Digger!
-    await setDiggerSwitch(true);
+    // When a Digger runner returns, it does NOT resume the stale pre-Hermes `digger:sess-root2`: starts fresh Digger!
     await say(IDS.mara, IDS.dmDusty, 'Back on Digger after Hermes turn', root2);
     const backOn = await mustClaim({
       runnerId: 'rnr_digger_live',
@@ -650,11 +647,11 @@ describe('Digger pilot server behavior', () => {
     expect(backOn.dispatch.engine).toBe('digger');
     expect(backOn.dispatch.providerSessionId).toBeNull();
     expect(backOn.session).toMatchObject({ resumed: false });
-    expect(shownText(backOn)).toContain('After switch turned off');
+    expect(shownText(backOn)).toContain('After falling back to Hermes-only runner');
     await complete(backOn, { outcome: 'done', providerSessionId: 'digger:sess-root2-fresh' });
 
-    // Moving the Digger thread onto Codex (e.g. changing the thread's runtime or agent default) continues it on a
-    // fresh Hermes session with its window.
+    // Moving the Digger thread onto Codex (e.g. changing the thread's runtime or agent default) continues on Digger
+    // and resumes the thread's canonical Digger session seamlessly.
     await t.services.db
       .insert(chatThreadRuntimes)
       .values({
@@ -675,11 +672,12 @@ describe('Digger pilot server behavior', () => {
       providers: ['claude', 'codex'],
       engines: ['hermes', 'digger'],
     });
-    expect(onCodex.dispatch.engine).toBe('hermes');
-    expect(onCodex.dispatch.providerSessionId).toBeNull();
-    expect(onCodex.session).toMatchObject({ resumed: false });
-    expect(shownText(onCodex)).toContain('Back on Digger after Hermes turn');
-    await complete(onCodex, { outcome: 'done', providerSessionId: 'hermes:codex-turn' });
+    expect(onCodex.dispatch.engine).toBe('digger');
+    expect(onCodex.dispatch.providerSessionId).toBe('digger:sess-root2-fresh');
+    expect(onCodex.session).toMatchObject({ resumed: true });
+    expect(shownText(onCodex)).not.toContain('Back on Digger after Hermes turn');
+    expect(shownText(onCodex)).toContain('Now answer on Codex');
+    await complete(onCodex, { outcome: 'done', providerSessionId: 'digger:sess-root2-fresh' });
 
     // When NO connected runner runs Digger, a Hermes-only runner falls back and claims a Digger turn on Hermes.
     await t.services.db.delete(chatThreadRuntimes).where(eq(chatThreadRuntimes.rootId, root2));
@@ -836,28 +834,29 @@ describe('Digger pilot server behavior', () => {
     expect(existsSync(restoredFiles.writePaths[0] as string)).toBe(false);
   });
 
-  it('handles Digger-only runners and marks unrunnable Hermes turns in sweepUnrunnable', async () => {
+  it('handles Digger-only runners and marks unrunnable provider turns in sweepUnrunnable', async () => {
     await clearQueuedDispatches();
-    await setDiggerSwitch(true);
+    await setDiggerSwitch(false);
 
-    // Clear all previous runners so ONLY a Digger-only runner is connected.
+    // Clear all previous runners so ONLY a Digger-only Claude runner is connected.
     (t.services.runtime as unknown as { runners: Map<string, unknown> }).runners.clear();
     // Register Digger-only runner and set server startedAt in the past so sweepUnrunnable does not defer.
     await claim({ runnerId: 'rnr_digger_only', providers: ['claude'], engines: ['digger'], waitMs: 0 });
     (t.services.runtime as unknown as { startedAt: number }).startedAt = 0;
 
-    // Queue an older Hermes turn (automation in another room) and a newer Digger turn: Digger-only runner skips
-    // the Hermes turn and claims the Digger turn.
-    const autoId = newId('dispatch');
+    // Queue an older Codex automation turn (unrunnable for a Claude-only runner) and a newer Claude turn:
+    // the Digger-only Claude runner skips the Codex turn and claims the Claude turn.
+    const codexId = newId('dispatch');
     const oldTime = new Date(t.services.clock().getTime() - 60_000);
     await t.services.db.insert(dispatches).values({
-      id: autoId,
+      id: codexId,
       burrowId: t.burrowId,
       agentId: IDS.dusty,
       trigger: 'automation',
       mode: 'reply',
       conversationId: IDS.billing,
       threadRootId: null,
+      runtime: { provider: 'codex' },
       state: 'queued',
       onBehalfOfAccountId: ownerAccountId,
       createdAt: oldTime,
@@ -872,15 +871,13 @@ describe('Digger pilot server behavior', () => {
     expect(claimed.dispatch.engine).toBe('digger');
     await complete(claimed, { outcome: 'done', providerSessionId: 'digger:only-runner' });
 
-    // Digger-only runner cannot claim the Hermes automation turn; sweepUnrunnable answers it as unrunnable:engine. The
-    // runtime runs the same check by itself (a queued turn's timer, the sweep), and on a slow machine it may have
-    // answered first: how the turn ended counts, not which call ended it.
+    // Digger-only Claude runner cannot claim the Codex automation turn; sweepUnrunnable answers it as unrunnable.
     expect(
       await claim({ runnerId: 'rnr_digger_only', providers: ['claude'], engines: ['digger'], waitMs: 0 }),
     ).toBeNull();
     await t.services.runtime.sweepUnrunnable();
-    const [autoRow] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, autoId));
-    expect(autoRow).toMatchObject({ state: 'failed', error: 'unrunnable:engine' });
+    const [codexRow] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, codexId));
+    expect(codexRow).toMatchObject({ state: 'failed', error: 'unrunnable:provider' });
   });
 
   it('handles 529 retry backoff and limits, 429 usage_limit honest failure, and multi-session Clear chats with late-report suppression', async () => {

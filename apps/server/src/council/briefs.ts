@@ -152,7 +152,7 @@ export function leadBrief(input: LeadBriefInput): string {
     ...input.seats.map(seatLine),
     'When T3 Code refuses a seat, go on with the others and say so; never put another model in its place, and never review in a seat’s place yourself.',
     '',
-    'Title every reviewer’s task exactly “Council · <the seat’s name> · <look|plan|check> <round number>”, the seat’s name being its model’s name (“Council · GPT 6.2 Sol · look 1”). Each round has fresh reviewers on the same seats, and no reviewer hears another’s answer or score. Any other task you start must not have “council” or “review” in its title: Whombat reads those as reviewers.',
+    'Title every reviewer’s task exactly “Council · <the seat’s name> · <look|plan|check> <round number>”, the seat’s name being its model’s name (“Council · Claude Opus 5.5 · look 1”). Each round has fresh reviewers on the same seats, and no reviewer hears another’s answer or score. Any other task you start must not have “council” or “review” in its title: Whombat reads those as reviewers.',
     'Tell every reviewer: work on your own; change nothing (reading files, read-only commands and running the app to look at it are fine); run only the few tests or commands you need, never whole test suites or full builds; don’t ask questions, decide and say what you assumed; don’t delegate or start a council. Give each the goal, what to judge this round, this checkout’s path, and the evidence (the diff or pull request, screenshots, the checks you ran).',
     ...endLines(input.kind),
     '',

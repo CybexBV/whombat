@@ -7,8 +7,6 @@ The AI programs, Digger (on Beta), the AI gateway and a custom AI model (an Open
 - Remove the custom AI model — `burrows.clearLocalModel` · change, always asks
 - Turn off web search — `burrows.clearWebSearch` · change, always asks
 - Send the AI through the AI gateway, or stop — `burrows.setAiGateway` · change, always asks
-- Use Digger to run the assistant, or switch back — `burrows.setDiggerAllTurns` · change
-- Use Digger for new private chats only, or switch off — `burrows.setDiggerNewChats` · change
 - Set a custom AI model (https service or network server; may need a key) — `burrows.setLocalModel` · change, they type `body.apiKey` on the card
 - Turn on web search with a Brave Search key — `burrows.setWebSearch` · change, they type `body.apiKey` on the card
 - Try a custom AI model before saving it — `burrows.testLocalModel` · change, they type `body.draft.apiKey` on the card

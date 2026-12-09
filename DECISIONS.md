@@ -37,22 +37,22 @@ decision gets a row in the section it belongs to.
 
 | # | Decision |
 |---|---|
-| HE-01, HE-32 | **Turns run on Hermes Agent** (pinned, over ACP, on its own loop); Digger runs the owner's private Claude chats behind `diggerNewChats`. (`hermes-engine.md`, `digger.md`) |
-| DGR-01, DGR-02, DGR-11, DGR-12 | **Digger** (`@whombat/digger`, TypeScript on Node 24) runs the owner's private Claude chats behind `diggerNewChats`, with no app picker; everything else stays on Hermes. (`digger.md`) |
-| DGR-03…DGR-06 | One warm supervised Digger runs in the person's pod beside Hermes (1 Digger turn in pilot, Hermes started lazily); home steps keep stop-and-lock. (`digger.md`) |
-| DGR-07…DGR-10, DGR-13 | Digger speaks Zod JSON-lines over attempt-bound pod sockets; threads store engine apart from provider with `digger:` ids and fall back to fresh Hermes sessions. (`digger.md`) |
+| HE-01, HE-32 | **Digger runs turns by default; Hermes Agent stays dormant** as an automatic fallback (over ACP, on its own loop) when no Digger runner is connected. (`hermes-engine.md`, `digger.md`) |
+| DGR-01, DGR-02, DGR-11, DGR-12, DGR-71 | **Digger** (`@whombat/digger`, Node 24) is the default engine for all supported turns and silently moves Hermes threads onto Digger; Hermes stays dormant as fallback. (`digger.md`) |
+| DGR-03…DGR-06, DGR-72 | One warm supervised Digger runs in the pod beside dormant Hermes, up to 4 turns by default (max 16) with per-turn browser tab isolation; home steps keep stop-and-lock. (`digger.md`) |
+| DGR-07…DGR-10, DGR-13 | Digger speaks Zod JSON-lines over attempt-bound pod sockets; threads store engine apart from provider with `digger:` ids and fall back to Hermes only without a Digger runner. (`digger.md`) |
 | DGR-14…DGR-16 | Digger logs writes per dispatch and refuses a retry only for a possible outside change, keeps its session on retry, and forgets sessions durably. (`digger.md`) |
 | DGR-17…DGR-20 | Digger shares Hermes's memory files (with `flock` and scan) and read-only skills, sends tools and effort per request, and uses a `pi-agent-core`-style loop. (`digger.md`) |
 | DGR-21…DGR-23 | Digger's Claude client ports DirectSDK for both personal plan (15-minute fail-closed extra-usage check) and AI gateway, with no `pi-ai` dependency. (`digger.md`) |
-| DGR-24…DGR-28 | Digger is judged by owner-felt speed, pod memory and the blind yardstick; parity builds behind `diggerNewChats`, while default switch and Hermes removal wait. (`digger.md`) |
+| DGR-24…DGR-28 | Digger is judged by shared turn timing, pod memory and the yardstick; tests and dev use an in-process fake transport, while full Hermes removal waits on the next step. (`digger.md`) |
 | DGR-29, DGR-32 | Digger's browser talks CDP to the pod's Chromium directly; its built-in tools use the names Whombat's policy already knows (`Read`, `Bash`, `mcp__whombat__…`). (`digger.md`) |
-| DGR-30, DGR-31 | A thread's engine has its own table; `diggerAllTurns`, off by default, widens Digger to every turn it can run, while `diggerNewChats` keeps the pilot. (`digger.md`) |
+| DGR-30, DGR-31 | A thread's engine has its own table (`chat_thread_engines`), recording Digger by default; legacy burrow switch columns stay readable for older apps. (`digger.md`) |
 | DGR-33 | Both engines report the same turn phases (`timing` events, one `turn.timing` line with peak pod memory), so speed is judged by one clock. (`digger.md`) |
-| DGR-34, DGR-35 | The runner claims Digger turns only while Digger reports ready; a development box runs Digger on the scripted model or the machine's own Claude sign-in. (`digger.md`) |
+| DGR-34, DGR-35, DGR-73 | Runner readiness checks Digger files, Node 24+ and storage without requiring Claude Code globally; `WHOMBAT_DIGGER=0` forces dormant Hermes fallback. (`digger.md`) |
 | DGR-36 | Digger's post-answer review and `skill_manage` follow Hermes's cadence, guards and per-skill locks; the skills hub stays in Settings. (`digger.md`) |
-| DGR-37, DGR-38 | An outsider's Digger runs alone in its task sandbox on `_feedback` only; `diggerAllTurns` widens only to turns on explicit lists. (`digger.md`) |
+| DGR-37, DGR-38 | An outsider's Digger runs alone in its task sandbox on `_feedback` only; Digger claims only turns on explicit trigger, mode and provider allowlists. (`digger.md`) |
 | DGR-39 | A Digger session log is only appended to: compactions add checkpoint lines and background model use adds usage lines; old lines are never rewritten. (`digger.md`) |
-| DGR-40, DGR-41 | Beta shows one Digger switch in Settings (on = every turn Digger can run); Digger keeps one prewarmed spare `claude` per pod, from the Claude gate. (`digger.md`) |
+| DGR-40, DGR-41 | The Beta Digger switch is hidden in Settings and assistant settings now that Digger is default; Digger keeps one prewarmed spare `claude` per pod. (`digger.md`) |
 | DGR-42…DGR-47 | Digger runs the plan's default model and reports it, orders its prompt like Hermes, takes the runner's soul, freezes skills per session and names its own tools. (`digger.md`) |
 | DGR-48…DGR-52 | Digger retries model calls, takes 250 calls then sums up, finishes half-done answers, blocks only repeated calls and compacts on overflow before refusing. (`digger.md`) |
 | DGR-53…DGR-55 | Digger's review shares the chat's tools and window budget; summaries keep the person's words and ids, retry, and fall back to one built without the model. (`digger.md`) |
@@ -143,7 +143,7 @@ decision gets a row in the section it belongs to.
 | DK-215 | A screen that turns when touched stays on the chosen page until someone turns it. (`desk-display.md`) |
 | DK-216 | A `house:` widget ref stays valid: nothing makes or draws one, a layout keeps it when saved, and an app below minor 78 doesn't see it. (`desk-display.md`, `house-removed.md`) |
 | DK-217 | Screens in the app is an option, off until turned on: the apps' menu gets Screens, the Whombat's screens drawn live. (`desk-display.md`) |
-| SWP-01…SWP-50 | A GPU-native Software page streams model tokens, checks, fix loops, releases and apps to the agents at work, linking active councils by matching glow and seat dots. (`software-page.md`) |
+| SWP-01…SWP-51 | A GPU-native Software page streams model tokens, checks, fix loops, releases and apps to the agents at work, says what each is busy with, and links councils by glow and seat dots. (`software-page.md`) |
 | DT-01…DT-42 | Voice typing on the box: a mic in every composer, speech models downloaded after install. (`dictation.md`) |
 | DN-01…DN-04 | Done today is what the assistant finished, in its own words (`report_done`). (`done-today.md`) |
 | DK-T22…DK-T26 | A Dutch answer at the desk is spoken in Dutch once the person opts in. (`desk-display-talk.md`) |
@@ -425,11 +425,12 @@ decision gets a row in the section it belongs to.
 | RPF-01…RPF-11 | A long agent reply folds to its lead with “Show more”; nothing is cut from the message. (`reply-fold.md`) |
 | PRS-01…PRS-03 | Preview pages use only embedded assets; signing out of the box's page removes its key. (`preview-security.md`) |
 | VR-01…VR-12 | The agent shows what is easier seen than read as a page or a diagram in a message. (`visual-replies.md`) |
+| RPT-01…RPT-08 | A recurring report has a thread of its own in Chat, shows its numbers as the same chart each run and runs until stopped. (`report-threads.md`) |
 | PG-19, PG-20 | **No upload limits but the disk's**: no hourly limit on uploads by default, and files are kept while the disk keeps a reserve free (5 %, at least 5 GiB) unless a fixed quota is set. (`page-sets.md`) |
 | PG-01…PG-12 | A folder of pages is shown as one file on a message (`show_pages`). (`page-sets.md`) |
 | SHL-01…SHL-10 | A thread can be shared by link as a sealed copy that control can't read. (`share-links.md`) |
 | WTR-01…WTR-18 | A Link person reports a problem or an idea to the Whombat Team from inside Whombat. (`team-reports.md`) |
-| PRL-01…PRL-25 | `/` lists default commands; `/code` picks a prompt and its answer, a project, its parts from a quick look, then provider, model and effort; big swings never merge; badges say how. (`prompts.md`) |
+| PRL-01…PRL-26 | `/` lists default commands; `/code` picks a prompt and its answer, a project, its parts, the AI, and whether it goes on with its recommendations; big swings never merge; badges say how. (`prompts.md`) |
 | KS-01…KS-15 | The agent can keep one website signed in between its turns, only when it asks. (`kept-sites.md`) |
 | C-17 | **A person's name and title belong to the account** (`me.updateProfile`, a signed event). |
 | C-10 | The owner's rooms are theirs with the agent; a channel is everyone's or only the picked members' (the owner and admins see all). (`membership.md`, `members-channels.md`) |
@@ -467,7 +468,7 @@ decision gets a row in the section it belongs to.
 | T3-75, T3-76 | Open threads refresh T3 Code jobs every 2.5 s with helpers, edited files, queue and live controls (stop, queue, model switch, attachments, activity). (`t3code.md`) |
 | T3-44…T3-48 | A job's view keeps moving until its merge. (`t3code.md`) |
 | DLR-01…DLR-07 | Delegations recover from GitHub outages without repeating reviews that passed. (`delegation-recovery.md`) |
-| CNL-01…CNL-94, CNL-S01…CNL-S11 | The council: several AI models of different companies on one question, led to one answer in T3 Code. (`council.md`) |
+| CNL-01…CNL-96, CNL-S01…CNL-S11 | The council: several AI models of different companies on one question, led to one answer in T3 Code, with no automatic background council sync. (`council.md`) |
 | DLG-01…DLG-S11 | Tasks go to T3 Code from one checklist card, led by one thread on one branch and pull request. (`delegate.md`) |
 | CODE-01…CODE-45 | One Chat: software work stays in Chat, and there is no separate Code place. (`one-chat.md`) |
 | FT-01…FT-24 | Work is tested with `fast-test`; Repositories and the build servers are gone. (`fast-testing.md`) |

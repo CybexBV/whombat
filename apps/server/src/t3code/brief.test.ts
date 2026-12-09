@@ -80,6 +80,17 @@ describe('finishBriefLines and withFinishBrief', () => {
     expect(text).not.toContain('council skill');
   });
 
+  it('has no plan stop when the person gave their go-ahead in advance, and keeps the council rule', () => {
+    const text = finishBriefLines('beta', { trigger: 'dm' }, true).join('\n');
+    expect(text).toContain(FINISH_BRIEF_MARK);
+    expect(text).toContain('in advance');
+    expect(text).toContain('council skill');
+    expect(text).not.toContain(PLAN_WAIT_MARKER);
+    expect(withFinishBrief('Fix it.', 'beta', { trigger: 'dm' }, true)).not.toContain(PLAN_WAIT_MARKER);
+    // A scheduled run keeps its own rule.
+    expect(finishBriefLines('beta', { trigger: 'automation' }, true).join('\n')).toContain('scheduled run');
+  });
+
   it('appends once per message via its mark, and updates the line without repeating the brief', () => {
     const first = withFinishBrief('Fix the bug.', 'pr', { trigger: 'dm' });
     expect(first.startsWith('Fix the bug.')).toBe(true);

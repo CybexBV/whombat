@@ -1,6 +1,7 @@
 /**
  * The `schedule` MCP tool (docs/decisions/resourceful-agents.md RA-30, RA-DC14, RA-DC15): `create` (active at once,
- * here and for the person this turn is for), `list` (what this turn may see, the rest only counted) and `cancel`.
+ * here and for the person this turn is for; a report in a thread of its own, report-threads.md), `list` (what this turn
+ * may see, the rest only counted), `cancel` and `report` (one of them becomes a report).
  * Making and cancelling are commit-pipeline commands signed by the agent (`schedules/commands.ts`).
  */
 import type { McpToolOutput, ScheduleToolInput } from '@whombat/core';
@@ -9,7 +10,7 @@ import { channelsHiddenInTurn } from '../channels/access';
 import { loadBurrowRow } from '../commit/pipeline';
 import { ApiError } from '../lib/errors';
 import type { ToolContext } from '../mcp/tools';
-import { cancelScheduleByAgent, createSchedule } from './commands';
+import { cancelScheduleByAgent, createSchedule, reportSchedule } from './commands';
 import { type ScheduleRow, schedulesForTurn, toolItem } from './store';
 
 type Output = McpToolOutput<'schedule'>;
@@ -55,10 +56,26 @@ export async function scheduleTool(
     if (res.status !== 'ok') return { status: 'unavailable', message: res.message };
     return okWith(ctx, res.result.schedule);
   }
+  if (input.action === 'report') {
+    const res = await ctx.services.pipeline.commit(
+      reportSchedule,
+      { dispatchId: ctx.dispatch.id, scheduleId: input.scheduleId as string, report: input.report as string },
+      options(ctx),
+    );
+    if (res.status !== 'ok') return { status: 'unavailable', message: res.message };
+    if (res.result.status === 'invalid')
+      return { status: 'invalid', problems: res.result.problems.slice(0, 10) };
+    return okWith(ctx, res.result.schedule);
+  }
   if (!input.when || !input.prompt) throw new ApiError('validation_failed', 'Say when, and what to do then.');
   const res = await ctx.services.pipeline.commit(
     createSchedule,
-    { dispatchId: ctx.dispatch.id, when: input.when, prompt: input.prompt },
+    {
+      dispatchId: ctx.dispatch.id,
+      when: input.when,
+      prompt: input.prompt,
+      ...(input.report ? { report: input.report } : {}),
+    },
     options(ctx),
   );
   if (res.status !== 'ok') return { status: 'unavailable', message: res.message };

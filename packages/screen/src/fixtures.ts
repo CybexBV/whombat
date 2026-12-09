@@ -6,7 +6,9 @@
  */
 import type {
   DeskAttention,
+  DeskFlowDoing,
   DeskFlowsView,
+  DeskFlowTrailPart,
   DeskGrid,
   DeskImage,
   DeskLayout,
@@ -1290,6 +1292,9 @@ export const FIXTURE_DOORBELL_GRID_LOCKED: DeskGrid = {
 /* The Software page (Whombat software-page.md) ------------------------------------------------------------------- */
 
 const ago = (s: number) => new Date(FIXTURE_NOW - s * 1000).toISOString();
+/** A thread's last half hour: seconds of each thing it did, oldest first (nothing: nothing the page knows of). */
+const trail = (parts: [number, DeskFlowDoing | undefined, true?][]): DeskFlowTrailPart[] =>
+  parts.map(([s, doing, failed]) => ({ s, ...(doing ? { doing } : {}), ...(failed ? { failed } : {}) }));
 /** Tokens a minute over the last hour, wandering between `lo` and `hi` thousand and ending near `end` thousand. */
 function tokenMinutes(seed: number, lo: number, hi: number, end: number): number[] {
   const walk = fixtureSeries(seed, 60, 0, 100, 50).map((v) => lo + ((hi - lo) * v) / 100);
@@ -1363,10 +1368,21 @@ export const FIXTURE_FLOWS_VIEW: DeskFlowsView = {
       who: 'claude',
       model: 'Opus 5.5',
       state: 'working',
-      step: 'fast-test on the-falcon · server tests · step 3 of 5',
+      step: 'Checks',
       since: ago(18 * 60 + 12),
       helpers: 2,
       inflow: [{ from: 'claude', rate: 255 }],
+      doing: 'testing',
+      doingSince: ago(4 * 60 + 10),
+      trail: trail([
+        [600, undefined],
+        [240, 'reading'],
+        [100, 'thinking'],
+        [360, 'editing'],
+        [80, 'testing', true],
+        [160, 'fixing'],
+        [260, 'testing'],
+      ]),
     },
     {
       id: 'th_house6',
@@ -1375,9 +1391,16 @@ export const FIXTURE_FLOWS_VIEW: DeskFlowsView = {
       who: 'claude',
       model: 'Fable 5.2',
       state: 'working',
-      step: '› RoomScreen.tsx: the scene buttons, two rows on a phone',
       since: ago(5 * 60 + 40),
       helpers: 4,
+      doing: 'editing',
+      doingSince: ago(2 * 60),
+      trail: trail([
+        [1460, undefined],
+        [120, 'reading'],
+        [60, 'helpers'],
+        [160, 'editing'],
+      ]),
       assistant: true,
       inflow: [
         { from: 'claude', rate: 255 },
@@ -1404,10 +1427,20 @@ export const FIXTURE_FLOWS_VIEW: DeskFlowsView = {
       who: 'openai',
       model: 'GPT-6.2 Sol',
       state: 'working',
-      step: '› sync.rs: leave watch-only folders out of the load',
+      step: 'Screen checks failed',
       since: ago(40 * 60 + 30),
       helpers: 1,
       inflow: [{ from: 'openai', rate: 85 }],
+      doing: 'fixing',
+      doingSince: ago(3 * 60),
+      trail: trail([
+        [300, 'reading'],
+        [520, 'editing'],
+        [200, 'testing'],
+        [360, 'editing'],
+        [240, 'testing', true],
+        [180, 'fixing'],
+      ]),
     },
     {
       id: 'th_installer',
@@ -1418,6 +1451,12 @@ export const FIXTURE_FLOWS_VIEW: DeskFlowsView = {
       state: 'waiting',
       step: 'Asks you: keep the old image on the download page?',
       since: ago(12 * 60 + 2),
+      trail: trail([
+        [720, 'reading'],
+        [240, 'editing'],
+        [120, 'building'],
+        [720, undefined],
+      ]),
     },
   ],
   more: 3,

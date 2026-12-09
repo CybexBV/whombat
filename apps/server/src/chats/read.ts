@@ -13,6 +13,7 @@ import {
   cardTitle,
   type StoredCard,
   threadPreview,
+  withoutDrawnBlocks,
 } from '@whombat/core';
 import { and, count, desc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
@@ -226,11 +227,12 @@ export interface ThreadListOptions {
 }
 
 /**
- * The plain start of a thread's first message (Markdown marks dropped), or how many files it has, or what its card is
- * called when it is only a card (a guide's “Your email”): a row's title never falls back to a status like “No reply yet”.
+ * The plain start of a thread's first message (Markdown marks dropped, a chart or diagram it draws left out), or how
+ * many files it has, or what its card is called when it is only a card (a guide's “Your email”): a row's title never
+ * falls back to a status like “No reply yet”.
  */
 function threadText(text: string, files: number, card: StoredCard | null): string {
-  const line = previewOf(text.replace(/[*_`#>]/g, ''), CHAT_THREAD_TEXT_MAX);
+  const line = previewOf(withoutDrawnBlocks(text).replace(/[*_`#>]/g, ''), CHAT_THREAD_TEXT_MAX);
   if (line) return line;
   if (files) return files === 1 ? 'A file' : `${files} files`;
   return card ? cardTitle(card).slice(0, CHAT_THREAD_TEXT_MAX) : '';

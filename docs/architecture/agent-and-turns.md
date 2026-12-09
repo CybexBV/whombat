@@ -142,8 +142,9 @@ Automations. Code finds it by kind
   anywhere on the box (they share one Hermes profile). Messages during a turn coalesce into
   the next one; a follow-up of the same person joins the running turn
   ([steering.md](../decisions/steering.md)).
-- **Hermes Agent** runs turns by default: a pinned `hermes acp` driven over ACP by `HermesProvider` (for the owner's
-  private Claude chats behind `diggerNewChats`, see [Digger](digger.md)). Hermes and Whombat's
+- **Digger and Hermes Agent**: [Digger](digger.md) runs turns by default on every Digger-capable runner; Hermes Agent
+  (a pinned `hermes acp` driven over ACP by `HermesProvider`) stays installed and dormant as an automatic fallback when
+  no Digger runner is connected or `WHOMBAT_DIGGER=0` is set. Hermes and Whombat's
   plugin ship in the runtime release, so a new Hermes is a runtime update that the box checks (ACP answers, the plugin
   and its providers load) and goes back from by itself; the appliance's latest-tested job checks for a new Hermes
   release daily, has an agent review it against Whombat's use of Hermes, installs and uses it in a test, and when it
@@ -152,14 +153,17 @@ Automations. Code finds it by kind
   `skills/`, the ChatGPT login); `profiles/_feedback` beside it holds every outsiders' turn. Before a session starts
   the runner writes the profile's `config.yaml`, `SOUL.md` (who the agent is, its way of talking from the stored face,
   and that a reply is short whatever the way) and `whombat.md`; the per-turn preface opens the prompt and a line on how long the reply may
-  be ends it ([concise-replies.md](../decisions/concise-replies.md)). Whombat's MCP tools reach Hermes as a stdio bridge to `<server>/mcp`. Web search is
+  be ends it ([concise-replies.md](../decisions/concise-replies.md)). Whombat's MCP tools reach Hermes as a stdio bridge to `<server>/mcp`, with Hermes's own limit on one call
+  (300 s by default): the plugin takes out the gateway's fixed 30 s, which a backup opened to look inside or a
+  server's snapshot outlasts (`whombat_hermes/editor_mcp.py`). Web search is
   Hermes's `web_search` on the person's Brave Search key: the plugin's `whombat-brave` backend, named in `config.yaml`
   only while the runner wrote the key to `whombat-web-search.key` in the profile; Hermes's keyless search stays off
   ([web-search.md](../decisions/web-search.md)).
 - **The pod** (`apps/runner/src/pods.ts`): one long-lived sandbox hosts the person's turns, sharing one shape between
-  Hermes and Digger. For Hermes turns it runs Hermes's gateway and hands each turn a pre-started `hermes acp` (started
-  lazily if the pod opened for Digger); up to `WHOMBAT_POD_TURNS` (4) Hermes turns run at once, while Digger runs one
-  warm process capped at one turn in the pilot ([Digger](digger.md)). The pod starts with the first turn, stops after
+  Digger and Hermes. For Digger turns it runs one warm supervised Digger process handling up to `WHOMBAT_POD_TURNS`
+  (default 4, configurable up to 16 via `WHOMBAT_POD_DIGGER_TURNS`) concurrent turns ([Digger](digger.md)), leaving
+  Hermes's gateway and spare `hermes acp` unstarted until a Hermes fallback turn arrives (which also runs up to
+  `WHOMBAT_POD_TURNS` turns at once). The pod starts with the first turn, stops after
   15 idle minutes, is quiesced for steps on the person's home and retired by any sign-in change. For Hermes, everything
   that is a turn's own (its commands, logins, MCP token, gateway token, tool policy) is routed by the Hermes session its
   tool calls run in; for Digger, connections bind to one dispatch attempt. An outsiders' turn gets a sandbox and a
@@ -176,8 +180,9 @@ Automations. Code finds it by kind
   Looks, care plans and scheduled automation steps resolve their dispatch runtime to that model of the same provider
   with automatic effort and without fast replies, while chats and person-started work keep the main model or thread
   choice.
-- **Sessions**: one Chat thread is one Hermes or `digger:` session, resumed on its own engine, provider and model (a
-  Digger thread whose route Digger lacks, or when `diggerNewChats` turns off, continues on a fresh Hermes session); a turn sends only what
+- **Sessions**: one Chat thread is one `digger:` or `hermes:` session, resumed on its own engine, provider and model
+  (an existing Hermes thread moves silently onto a fresh Digger session seeded with its conversation window, and falls
+  back to a fresh Hermes session only when no Digger runner is connected); a turn sends only what
   is new since the session's last turn that finished (one that failed or was stopped may never have reached the
   session; a retry is sent only its request when it resumes the session its own earlier attempt ran in, not one its
   claim took from another turn), a new session gets the window (the thread's first message and last 60 replies,
@@ -199,7 +204,11 @@ Automations. Code finds it by kind
   a week old or ignored (`messages.ignore` clears its `asks` and quick replies and wakes nobody). A schedule made in a reply turn puts its card on the reply, or posts it alone when the turn ends without
   one (never on the note saying it failed); the runtime's sweep posts a card a stopped or failed turn left waiting,
   however long ago, while its schedule runs
-  ([dusty-replies.md](../decisions/dusty-replies.md)).
+  ([dusty-replies.md](../decisions/dusty-replies.md)). A recurring report the agent schedules (`schedule`'s `report`,
+  a title) has a thread of its own in the room, which its card starts with the title as Chat's name for it; its runs
+  post there, show their numbers as the same chart each run and go on until someone stops them. A repeating
+  schedule's run that posts a report where it was made moves it there first (`schedule` action `report`,
+  [report-threads.md](../decisions/report-threads.md)).
   The runner logs each answer's shape, never its words (`reply.shape`); `apps/server/scripts/reply-shape.sql` gives
   a box's numbers per day. A direct Chat request ending without an answer after its
   work (a schedule it made counts as one) gets one same-session recovery with tools blocked, no post-answer review and a 45-second deadline. Missing answers and failed final

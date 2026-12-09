@@ -291,6 +291,23 @@ describe('Digger full end-to-end (runner → DiggerProvider → pod → DiggerTu
     expect(registry.status?.().digger).toMatchObject({ ready: true, problem: null, detail: null });
   });
 
+  it('keeps Digger ready for non-Claude providers when Claude Code is missing', async () => {
+    const hermesBin = await scriptedHermesLauncher(join(root, 'bin'), { thinkMs: 0 });
+    const registry = await createRegistry({
+      hermes: { bin: hermesBin, root: join(root, 'hermes'), settleMs: 0 },
+      hermesCheck: async () => ({ ready: true, version: '1.0.0', problem: null, detail: null }),
+      cliCheck: async () => ({ ok: false, kind: 'missing', reason: 'Claude Code isn’t installed.' }),
+      listModels: async () => null,
+    });
+
+    expect(registry.status?.().digger).toMatchObject({ ready: true, claudeVersion: null });
+    expect(registry.engines?.()).toEqual(['hermes', 'digger']);
+    expect(registry.claims()).toEqual(['codex', 'local']);
+    expect(registry.for('claude', { engine: 'digger' })).toBeNull();
+    expect(registry.for('codex', { engine: 'digger' })).not.toBeNull();
+    expect(registry.for('local', { engine: 'digger' })).not.toBeNull();
+  });
+
   it('runs MCP + file edit, timing events, session resume, steer, Stop, parity tools, compaction and review end to end', async () => {
     const hermesRoot = join(root, 'hermes');
     const stateFile = join(hermesRoot, '.e2e-state');

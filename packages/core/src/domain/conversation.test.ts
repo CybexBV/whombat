@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { threadPreview } from './conversation.js';
+import { threadPreview, withoutDrawnBlocks } from './conversation.js';
 
 describe('a list row’s preview of a message', () => {
   it('reads a link as its words and a bare address without its scheme', () => {
@@ -20,6 +20,19 @@ describe('a list row’s preview of a message', () => {
       'Result my_app.py is fixed pnpm check',
     );
     expect(threadPreview('| Name | Size |\n|---|---|\n| a | 1 |')).toBe('Name Size a 1');
+  });
+
+  it('leaves out a chart, an SVG or a diagram it draws, and keeps other code', () => {
+    const chart = '<style>.b{fill:var(--chart-1)}</style>\n<svg viewBox="0 0 10 10"><rect class="b"/></svg>';
+    expect(threadPreview(`Saved **€10.52** today.\n\n\`\`\`html\n${chart}\n\`\`\`\n\nMore tomorrow.`)).toBe(
+      'Saved €10.52 today. More tomorrow.',
+    );
+    expect(threadPreview('A plan:\n~~~mermaid\ngraph TD; A-->B\n~~~')).toBe('A plan:');
+    expect(threadPreview('Logo:\n```\n<svg viewBox="0 0 1 1"></svg>\n```')).toBe('Logo:');
+    // Cut off before its end (the server reads a message's first 2000 characters): the rest is the block's.
+    expect(threadPreview('Today:\n```html\n<div class="chart">')).toBe('Today:');
+    expect(withoutDrawnBlocks('Run it:\n```sh\npnpm check\n```')).toBe('Run it:\n```sh\npnpm check\n```');
+    expect(threadPreview('```html\n<p>only a page</p>\n```')).toBe('');
   });
 
   it('clips at its limit and is empty without words', () => {

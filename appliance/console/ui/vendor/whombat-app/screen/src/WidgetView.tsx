@@ -34,6 +34,7 @@ import {
   weatherCredit,
   weatherForm,
 } from './forms';
+import { HomeboxBody, HomeboxHeader } from './HomeboxView';
 import {
   Bar,
   Blocks,
@@ -1488,6 +1489,7 @@ function OwnOrViewHeader({ type, v }: { type: WidgetType; v: DeskWidgetView }) {
   // The weather is named by where it is for.
   const name = v.kind === 'weather' ? (v.place ?? v.title) : v.title;
   if (sign) return <Header mark={<IconTile name={sign} />} name={name} />;
+  if (v.kind === 'homebox') return <HomeboxHeader v={v} />;
   return <ViewHeader v={v} />;
 }
 
@@ -1579,6 +1581,8 @@ function Body(props: WidgetViewProps) {
       return <WeatherBody v={v} w={w} h={h} pw={pw} ph={ph} />;
     case 'flows':
       return <FlowsView v={v} pw={pw} ph={ph} />;
+    case 'homebox':
+      return <HomeboxBody v={v} w={w} h={h} pw={pw} ph={ph} big={props.big} />;
   }
 }
 

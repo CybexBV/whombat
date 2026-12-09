@@ -125,14 +125,15 @@ export function replyLengthLines(ctx: DispatchContext): string[] {
       : '';
   // A waiting plan needs enough summary to pick an option without opening More detail: drop the 60-word/no-list cap.
   const planWaits =
-    ctx.t3Threads?.some((t) => t.event === 'finished' && t.plan) === true || ctx.council?.event === 'plan';
+    ctx.t3Threads?.some((t) => t.event === 'finished' && t.plan && !t.goOn) === true ||
+    ctx.council?.event === 'plan';
   if (planWaits) {
     return [
       `Keep this reply clear and concise in plain words (no ids, hashes, file paths or how it searched), but give ${person} enough to choose without opening More detail: briefly say what it will change (and where it finishes), list any open choices with the recommended answers (short bullets are fine), and make clear what the options do. End with a short question and 2 or 3 concrete \`REPLIES: … | …\` options, and offer the full technical detail with \`MORE:\`.${langReminder}`,
     ];
   }
   return [
-    `Keep this reply short, however long your earlier ones were: the answer or result and what happens next, in one to three short sentences (under 60 words), without headings, lists or how you got there. Go longer only when ${person} asked for detail or a write-up, and offer the rest with more. No ids, hashes, entity ids or thread names: say what they are (they can go in the More detail). When it ends with a question answered by choosing, add the answers as a last line \`REPLIES: … | …\`.${langReminder}`,
+    `Keep this reply short, however long your earlier ones were: the answer or result and what happens next, in one to three short sentences (under 60 words), without headings, lists or how you got there. A chart or diagram you show comes on top of these sentences. Go longer only when ${person} asked for detail or a write-up, and offer the rest with more. No ids, hashes, entity ids or thread names: say what they are (they can go in the More detail). When it ends with a question answered by choosing, add the answers as a last line \`REPLIES: … | …\`.${langReminder}`,
   ];
 }
 
