@@ -231,12 +231,26 @@ function HomeBoxPage({ entry, hub, w }: { entry: HomeBoxEntry; hub: HomeBoxHub; 
 
   const view = homeConnectionView(
     state,
-    { home, viaName: (d) => hub.whombatName(d), hadOpen: hadOpen.current, ways: entry.reach.length },
+    {
+      home,
+      viaName: (d) => hub.whombatName(d),
+      hadOpen: hadOpen.current,
+      ways: entry.reach.length,
+      app: 'web',
+    },
     tag,
   );
   const retry = view.retry ? () => connection?.retry() : null;
   if (!view.readable)
-    return <Notice tone={view.tone} line={view.line} onRetry={retry} retryLabel={w.session.retry} />;
+    return (
+      <Notice
+        tone={view.tone}
+        line={view.line}
+        detail={view.detail}
+        onRetry={retry}
+        retryLabel={w.session.retry}
+      />
+    );
   return (
     <>
       {state.phase === 'open' ? null : (

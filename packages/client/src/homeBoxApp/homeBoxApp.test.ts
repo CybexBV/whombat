@@ -194,7 +194,7 @@ describe('the connection in a line', () => {
         api: { major: 2, minor: 1 },
         reach: { route: 'whombat', device: 'd' },
       },
-      { home: HOME_BOX.name, viaName: () => 'Office', hadOpen: true, ways: 1 },
+      { home: HOME_BOX.name, viaName: () => 'Office', hadOpen: true, ways: 1, app: 'web' },
       'en',
     );
     expect(open).toMatchObject({ tone: 'ok', readable: true });
@@ -202,22 +202,36 @@ describe('the connection in a line', () => {
     const closed = { phase: 'closed', why: 'unreachable', since: NOW.toISOString(), retryAt: null } as const;
     const none = homeConnectionView(
       closed,
-      { home: HOME_BOX.name, viaName: () => null, hadOpen: false, ways: 0 },
+      { home: HOME_BOX.name, viaName: () => null, hadOpen: false, ways: 0, app: 'web' },
       'en',
     );
     const some = homeConnectionView(
       closed,
-      { home: HOME_BOX.name, viaName: () => null, hadOpen: true, ways: 1 },
+      { home: HOME_BOX.name, viaName: () => null, hadOpen: true, ways: 1, app: 'web' },
       'en',
     );
     expect(none.line).not.toBe(some.line);
     expect(some).toMatchObject({ retry: true, readable: true });
     const removed = homeConnectionView(
       { ...closed, why: 'removed' },
-      { home: HOME_BOX.name, viaName: () => null, hadOpen: true, ways: 1 },
+      { home: HOME_BOX.name, viaName: () => null, hadOpen: true, ways: 1, app: 'web' },
       'en',
     );
-    expect(removed).toMatchObject({ tone: 'bad', retry: false, readable: false });
+    expect(removed).toMatchObject({ tone: 'bad', retry: false, readable: false, notYours: false });
+  });
+
+  it('says this device isn’t one of the person’s ways in, naming the device, with nothing to try again', () => {
+    const refused = { phase: 'refused', refusal: { t: 'app_refused', reason: 'unknown_key' } } as const;
+    const input = { home: HOME_BOX.name, viaName: () => null, hadOpen: false, ways: 1 };
+    const phone = homeConnectionView(refused, { ...input, app: 'phone' }, 'en');
+    const web = homeConnectionView(refused, { ...input, app: 'web' }, 'en');
+    expect(phone).toMatchObject({ notYours: true, retry: false, readable: false });
+    expect(phone.line).toContain('phone');
+    expect(phone.line).not.toContain('browser');
+    expect(web.line).toContain('browser');
+    expect(phone.detail).toContain('Add a box');
+    expect(web.detail).not.toContain('Add a box');
+    expect(homeConnectionView(refused, { ...input, app: 'phone' }, 'nl').line).toContain('telefoon');
   });
 
   it('words every refusal in the person’s language', () => {

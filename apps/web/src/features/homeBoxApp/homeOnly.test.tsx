@@ -112,6 +112,27 @@ describe('a Whombat Home box with no Whombat', () => {
     expect(await screen.findByText(W.standalone.web.notHere)).toBeTruthy();
   });
 
+  it('says once that this browser isn’t one of the person’s ways in, with what to do and nothing to try again', async () => {
+    const refused = { phase: 'refused', refusal: { t: 'app_refused', reason: 'unknown_key' } } as const;
+    const hub = homeOnlyHub();
+    // The Home box answers this browser's key with “unknown”, every time.
+    hub.connection = (box) => ({
+      box,
+      state: () => refused,
+      subscribe: () => () => {},
+      session: () => null,
+      onLive: () => () => {},
+      retry: () => {},
+      close: () => {},
+    });
+    render(<HomeOnlyApp hub={hub} initial={BASE} onLeave={() => {}} />);
+    const line = await screen.findByText(/^This browser isn’t one of your ways into/);
+    expect(line.closest('[role="alert"]')).toBeTruthy();
+    expect(screen.getByText(/make an invite for yourself in its People/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: W.session.retry })).toBeNull();
+    expect(document.querySelector('[data-home-section="paired"]')).toBeNull();
+  });
+
   it('asks its owner to turn its own Link on for updates while no Whombat carries it', async () => {
     render(<HomeOnlyApp hub={homeOnlyHub()} initial={`${BASE}/settings`} onLeave={() => {}} />);
     const updates = await waitForEl('[data-home-own-link-updates]');

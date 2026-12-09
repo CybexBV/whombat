@@ -120,8 +120,16 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       ownLink: 'Through its own Link',
       unreachable: 'Can’t reach {home} now. Trying again…',
       noRoute: 'None of your Whombats reaches {home} now.',
-      unknownKey:
-        'This browser isn’t one of your ways into {home}. Join it from Add a box, or ask the owner for an invite.',
+      notYours: {
+        phone: 'This phone isn’t one of your ways into {home} yet.',
+        web: 'This browser isn’t one of your ways into {home} yet.',
+      },
+      notYoursDo: {
+        phone:
+          'On a phone or browser that is, make an invite for yourself in its People and open it here. Or, on the same Wi-Fi as {home}, join it with Add a box.',
+        web: 'On a phone or browser that is, make an invite for yourself in its People, then open the link here.',
+      },
+      notYoursAdd: 'Add a box',
       waitingApproval: 'Your join waits for the owner’s yes.',
       removed: 'The owner removed you from {home}.',
       passkey: 'Your passkey didn’t check. Try again.',
@@ -457,8 +465,16 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       ownLink: 'Via zijn eigen Link',
       unreachable: '{home} is nu niet bereikbaar. We proberen het opnieuw…',
       noRoute: 'Geen van je Whombats bereikt {home} nu.',
-      unknownKey:
-        'Deze browser is geen toegang van jou tot {home}. Doe mee via Box toevoegen, of vraag de eigenaar om een uitnodiging.',
+      notYours: {
+        phone: 'Deze telefoon is nog geen toegang van jou tot {home}.',
+        web: 'Deze browser is nog geen toegang van jou tot {home}.',
+      },
+      notYoursDo: {
+        phone:
+          'Maak op een telefoon of browser die dat wel is een uitnodiging voor jezelf bij Mensen en open die hier. Of doe mee via Box toevoegen, op dezelfde wifi als {home}.',
+        web: 'Maak op een telefoon of browser die dat wel is een uitnodiging voor jezelf bij Mensen en open de link hier.',
+      },
+      notYoursAdd: 'Box toevoegen',
       waitingApproval: 'Je wacht op het ja van de eigenaar.',
       removed: 'De eigenaar heeft je van {home} gehaald.',
       passkey: 'Je passkey klopte niet. Probeer het opnieuw.',

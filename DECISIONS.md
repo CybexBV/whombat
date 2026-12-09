@@ -383,6 +383,7 @@ decision gets a row in the section it belongs to.
 | HOM-131 | “Home is ready to take over” goes once to owners and admins through their Whombat's `notify`, only on links at 2.4. (`home.md`) |
 | HOM-132 | A Home box keeps the home's time in one zone, `whombatHome.timeZone` (default Europe/Amsterdam): screen, rules, backups. (`home.md`) |
 | HOM-133 | A Whombat or Home box always works on its own; Whombat Link is the one service it may need. A Whombat is a Home box's last way in. (`home.md`) |
+| HOM-134 | A device the Home box doesn't know sees one notice naming the device and what to do, not Home's tabs, with no Try again. (`home.md`) |
 
 ## Conversations and behaviour
 
