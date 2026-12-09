@@ -266,3 +266,42 @@ func TestWifiJoinForget(t *testing.T) {
 		t.Fatalf("formatted: %s", s)
 	}
 }
+
+// NetworkSummary keeps a steady online answer for NetworkSummaryCacheFor (15 s) while offline or changing states still
+// refresh at NetworkCacheFor (2 s).
+func TestNetworkSummaryCache(t *testing.T) {
+	f := desktest.Start(t)
+	c, ck := newClient(t, f)
+	ctx := context.Background()
+
+	if _, err := c.NetworkSummary(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ck.add(10 * time.Second)
+	if _, err := c.NetworkSummary(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.CallsTo(desk.PathNetwork); n != 1 {
+		t.Fatalf("asked %d times within 15 s while steady online", n)
+	}
+	// The Wi-Fi sheet still gets a fresh answer after 2 s.
+	if _, err := c.Network(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.CallsTo(desk.PathNetwork); n != 2 {
+		t.Fatalf("sheet did not refresh after 2 s: %d", n)
+	}
+	// An offline state refreshes at 2 s even through NetworkSummary.
+	f.Set(desk.PathNetwork, desktest.Answer{Body: networkAnswer(`{"online":false,"checkedAt":null,"wired":[],"wifi":null,"change":null}`, locked)})
+	ck.add(16 * time.Second)
+	if _, err := c.NetworkSummary(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ck.add(3 * time.Second)
+	if _, err := c.NetworkSummary(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.CallsTo(desk.PathNetwork); n != 4 {
+		t.Fatalf("offline summary did not refresh after 2 s: %d", n)
+	}
+}

@@ -519,3 +519,45 @@ func TestStartProblem(t *testing.T) {
 		t.Fatalf("a runtime that writes its state has started: %+v", c)
 	}
 }
+
+// GET /api/state answers 304 Not Modified when only the clock moved, and 200 with a new ETag when anything else did.
+func TestStateETag(t *testing.T) {
+	f := newFixture(t)
+	clock := now
+	f.srv = New(func() screen.Screen { return source.Load(f.state) }, nil, func() time.Time { return clock })
+	f.writeState(t, `{"v":1,"state":"claimed","url":"https://app.whombat.com/claim"}`)
+
+	req := func(etag string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, "/api/state", nil)
+		if etag != "" {
+			r.Header.Set("If-None-Match", etag)
+		}
+		w := httptest.NewRecorder()
+		f.srv.Handler().ServeHTTP(w, r)
+		return w
+	}
+
+	w1 := req("")
+	if w1.Code != http.StatusOK {
+		t.Fatalf("first: %d", w1.Code)
+	}
+	etag := w1.Header().Get("ETag")
+	if etag == "" || w1.Header().Get("X-Console-Now") != clock.UTC().Format(time.RFC3339) {
+		t.Fatalf("headers: etag=%q now=%q", etag, w1.Header().Get("X-Console-Now"))
+	}
+
+	clock = clock.Add(time.Second)
+	w2 := req(etag)
+	if w2.Code != http.StatusNotModified || w2.Body.Len() != 0 {
+		t.Fatalf("unchanged: %d len=%d", w2.Code, w2.Body.Len())
+	}
+	if w2.Header().Get("ETag") != etag || w2.Header().Get("X-Console-Now") != clock.UTC().Format(time.RFC3339) {
+		t.Fatalf("304 headers: etag=%q now=%q", w2.Header().Get("ETag"), w2.Header().Get("X-Console-Now"))
+	}
+
+	f.writeState(t, `{"v":1,"state":"waiting","url":"https://app.whombat.com/claim"}`)
+	w3 := req(etag)
+	if w3.Code != http.StatusOK || w3.Header().Get("ETag") == etag {
+		t.Fatalf("changed: %d etag=%q", w3.Code, w3.Header().Get("ETag"))
+	}
+}

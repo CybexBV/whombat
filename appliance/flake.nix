@@ -1354,8 +1354,11 @@
               && c.services.upower.percentageCritical > c.services.upower.percentageAction
               && c.services.upower.percentageLow > c.services.upower.percentageCritical
               && c.whombat.power.chargeLimit == 80
+              && c.whombat.power.profile == "quiet"
+              && c.whombat.power.cpuPreference == "balance_power"
               && lib.hasInfix ''TEST=="charge_control_end_threshold", ATTR{charge_control_end_threshold}="80"'' c.services.udev.extraRules
-              && c.systemd.services.whombat-charge-limit.serviceConfig.Type == "oneshot";
+              && c.systemd.services.whombat-charge-limit.serviceConfig.Type == "oneshot"
+              && c.systemd.services.whombat-power-profile.serviceConfig.Type == "oneshot";
             assert
               c.whombat.kiosk.sleepAfterSec == 600
               && ic.whombat.kiosk.sleepAfterSec == null
@@ -2514,7 +2517,7 @@
                 cfg:
                 cfg.services.resolved.enable
                 && lib.hasInfix "8.8.8.8" cfg.services.resolved.settings.Resolve.FallbackDNS
-                && cfg.systemd.timers.whombat-dns-fallback.timerConfig.OnUnitInactiveSec == "15s"
+                && cfg.systemd.timers.whombat-dns-fallback.timerConfig.OnUnitInactiveSec == "60s"
               )
               [
                 c

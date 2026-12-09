@@ -48,16 +48,28 @@ const SLOW_POSTS: Record<string, number> = {
 
 export function httpClient(token: string | null, base = ''): Client {
   const headers = authHeaders(token);
+  let lastEtag: string | null = null;
+  let lastState: ServerState | null = null;
   return {
     async state() {
+      const reqHeaders = lastEtag && lastState ? { ...headers, 'If-None-Match': lastEtag } : headers;
       const res = await fetch(`${base}/api/state`, {
-        headers,
+        headers: reqHeaders,
         cache: 'no-store',
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
+      if (res.status === 304 && lastState) return lastState;
       if (!res.ok) throw new Error(`state: HTTP ${res.status}`);
       const s = parseState(await res.json());
       if (!s) throw new Error('state: not a state this page understands');
+      const etag = res.headers.get('etag');
+      if (etag) {
+        lastEtag = etag;
+        lastState = s;
+      } else {
+        lastEtag = null;
+        lastState = null;
+      }
       return s;
     },
     async post(path, body, options) {

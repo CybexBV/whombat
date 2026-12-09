@@ -61,9 +61,11 @@ const (
 const bluetoothNameMax = local.BluetoothNameMax
 
 const (
-	// BluetoothCacheFor: the Bluetooth answer is kept 2 s for /api/state's chip (CG-201); the sheet's polls take one
-	// at most BluetoothPollFor old while it looks or pairs.
+	// BluetoothCacheFor: the Bluetooth answer is kept 2 s when busy or failing; the sheet's polls take one at most
+	// BluetoothPollFor old while it looks or pairs.
 	BluetoothCacheFor = 2 * time.Second
+	// BluetoothSummaryCacheFor: /api/state's chip keeps an idle answer longer so it doesn't poll every two seconds.
+	BluetoothSummaryCacheFor = 15 * time.Second
 	// BluetoothPollFor is BLUETOOTH_POLL_MS (§2.1): how fresh the sheet's answer is while a scan or a pairing runs.
 	BluetoothPollFor = time.Second
 	// bluetoothStateTimeout: the runtime asks the Bluetooth service (2 s there).
@@ -170,6 +172,19 @@ type btCache struct {
 	at      time.Time
 	fetched bool
 	failing string
+}
+
+// BluetoothSummary is the same answer for /api/state's chip: an idle answer (no scan or pairing running) is kept for
+// BluetoothSummaryCacheFor; scanning, pairing or failing states still refresh at BluetoothCacheFor.
+func (c *Client) BluetoothSummary(ctx context.Context) (*BluetoothAnswer, error) {
+	c.btMu.Lock()
+	maxAge := BluetoothCacheFor
+	if c.bt.fetched && c.bt.err == nil && c.bt.answer != nil &&
+		c.bt.answer.Bluetooth.Scan == nil && c.bt.answer.Bluetooth.Pairing == nil {
+		maxAge = BluetoothSummaryCacheFor
+	}
+	c.btMu.Unlock()
+	return c.Bluetooth(ctx, maxAge)
 }
 
 // Bluetooth is the box's Bluetooth and whether the screen may change it, from a cache at most maxAge old

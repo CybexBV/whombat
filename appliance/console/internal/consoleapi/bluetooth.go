@@ -58,7 +58,7 @@ func (s *Server) bluetoothSummary(ctx context.Context) *BluetoothSummary {
 	if s.desk == nil {
 		return nil
 	}
-	a, err := s.desk.Bluetooth(ctx, desk.BluetoothCacheFor)
+	a, err := s.desk.BluetoothSummary(ctx)
 	if err != nil {
 		return nil
 	}

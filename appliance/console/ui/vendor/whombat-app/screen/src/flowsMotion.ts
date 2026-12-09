@@ -344,10 +344,11 @@ export function framePacer(fps = MAX_FPS) {
     },
     /**
      * How many milliseconds after `now` to ask for the next frame: a quarter of a display frame after the one before the
-     * frame to draw, so a timer a little late still lands on it; 0 while the beat is being measured.
+     * frame to draw, so a timer a little late still lands on it; 0 while the beat is being measured or when drawing on
+     * every display frame (e.g. a 60 Hz panel).
      */
     wait(now: number): number {
-      if (interval === 0 || drawn === 0) return 0;
+      if (interval === 0 || drawn === 0 || stride <= 1) return 0;
       return Math.max(0, drawn + (stride - 0.75) * interval - now);
     },
     /** Starts again after a pause: the next frame draws, and the display's beat is measured again. */

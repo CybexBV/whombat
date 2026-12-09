@@ -321,7 +321,10 @@ let
 
   # Display setup through cage's wlr-output-management before Chromium opens its window:
   # - Portrait panel turned to landscape (`transform`): `auto` turns each enabled portrait output 90°.
-  # - Adaptive sync (VRR) on GPU displays that support it: stays full refresh when active and drops down when still;
+  # - High-refresh panels (> 60 Hz): pick a native 60 Hz mode at the same resolution when the panel offers one. The
+  #   Software page's animations already pace to 60 fps, so 120/180 Hz only multiplies compositor wakeups and pins GPU
+  #   memory/fabric clocks high.
+  # - Adaptive sync (VRR) on GPU displays that support it: stays 60 Hz when active and drops down when still;
   #   displays without VRR refuse cleanly and stay as they are.
   outputSetup = pkgs.writeShellApplication {
     name = "whombat-kiosk-output";
@@ -357,6 +360,24 @@ let
             done <<<"$names"
           ''
       )}
+      modes=$(jq -r '
+        .[] | select(.enabled)
+        | (([.modes[]? | select(.current)] | first)) as $cur
+        | select($cur != null and (($cur.refresh // 0) > 61))
+        | ([.modes[]?
+            | select(.width == $cur.width and .height == $cur.height
+                     and (.refresh // 0) >= 59 and (.refresh // 0) <= 61)]
+           | sort_by([(if .preferred then 0 else 1 end), ((.refresh - 60) | fabs)])
+           | first) as $m
+        | select($m != null)
+        | "\(.name)\t\($m.width)x\($m.height)@\($m.refresh)Hz"
+      ' <<<"$outputs")
+      while IFS=$'\t' read -r o mode; do
+        [ -n "$o" ] && [ -n "$mode" ] || continue
+        if wlr-randr --output "$o" --mode "$mode" 2>/dev/null; then
+          echo "whombat-kiosk: $o set to $mode" >&2
+        fi
+      done <<<"$modes"
       if [ "''${WHOMBAT_KIOSK_RENDER:-software}" = gpu ]; then
         vrr=$(jq -r '.[] | select(.enabled and (.adaptive_sync != true)) | .name' <<<"$outputs")
         while read -r o; do

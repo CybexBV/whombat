@@ -65,19 +65,32 @@ uptimeS() {
 }
 
 # Chromium's GPU process: 0 drawing with the chip (the driver mapped, no fallback on its command line), 1 not there
-# (starting, started again after a crash, or the console asleep), 2 there without the chip. Sets gpuPid.
+# (starting, started again after a crash, or the console asleep), 2 there without the chip. Sets gpuPid (cached while
+# the process stays the kiosk's GPU process so steady checks don't scan all of /proc).
 gpuPid=""
 gpuProcess() {
-  local cmd
-  local maps
-  gpuPid=$(pgrep -n -u "$user" -f 'type=gpu-process' || true)
-  [ -n "$gpuPid" ] || return 1
-  cmd=$(tr '\0' ' ' <"$proc/$gpuPid/cmdline" 2>/dev/null) || return 1
-  [ -n "$cmd" ] || return 1
+  local cmd=""
+  if [ -n "$gpuPid" ] && [ -r "$proc/$gpuPid/cmdline" ]; then
+    cmd=$(tr '\0' ' ' <"$proc/$gpuPid/cmdline" 2>/dev/null) || cmd=""
+    case " $cmd " in
+      *"type=gpu-process"*)
+        [ "$(stat -c %U "$proc/$gpuPid" 2>/dev/null || true)" = "$user" ] || cmd=""
+        ;;
+      *) cmd="" ;;
+    esac
+  fi
+  if [ -z "$cmd" ]; then
+    gpuPid=$(pgrep -n -u "$user" -f 'type=gpu-process' || true)
+    [ -n "$gpuPid" ] || return 1
+    cmd=$(tr '\0' ' ' <"$proc/$gpuPid/cmdline" 2>/dev/null) || return 1
+    [ -n "$cmd" ] || return 1
+  fi
   # Gone in between: not there, rather than there without the chip.
-  maps=$(cat "$proc/$gpuPid/maps" 2>/dev/null) || return 1
+  [ -r "$proc/$gpuPid/maps" ] || return 1
   case " $cmd " in *swiftshader* | *" --disable-gpu "* | *"--use-gl=disabled"* | *" --disable-gpu-compositing "*) return 2 ;; esac
-  case $maps in *libgallium*) return 0 ;; *) return 2 ;; esac
+  if grep -q libgallium "$proc/$gpuPid/maps" 2>/dev/null; then return 0; fi
+  [ -r "$proc/$gpuPid/maps" ] || return 1
+  return 2
 }
 # How long the GPU process has run, in seconds (its start in clock ticks since boot, /proc/<pid>/stat field 22).
 gpuAge() {
@@ -142,9 +155,10 @@ ok="" without=0 noDraw=0
 last=$(uptimeS)
 next=$last
 while :; do
-  # Not this start's any more (systemd stops this watcher with it; should that come late, the next start has its own).
-  [ "$(invocation)" = "$inv" ] || exit 0
-  if IFS= read -r -t 10 line <&"$klog"; then
+  # Before the chip is proven ok, check every 10 s; once ok, poll every 60 s (kernel hangs still wake read at once).
+  interval=10
+  [ -n "$ok" ] && interval=60
+  if IFS= read -r -t "$interval" line <&"$klog"; then
     ts=${line%% *}
     ts=${ts%.*}
     case $ts in "" | *[!0-9]*) ;; *) since=$ts ;; esac
@@ -158,9 +172,11 @@ while :; do
   fi
   now=$(uptimeS)
   [ "$now" -ge "$next" ] || continue
+  # Not this start's any more (systemd stops this watcher with it; should that come late, the next start has its own).
+  [ "$(invocation)" = "$inv" ] || exit 0
   elapsed=$((now - last))
   last=$now
-  next=$((now + 10))
+  if [ -n "$ok" ]; then next=$((now + 60)); else next=$((now + 10)); fi
   state=0
   gpuProcess || state=$?
   case $state in
