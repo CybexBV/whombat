@@ -7,8 +7,10 @@ package api
 //	                                             checked first (written, read, deleted), then kept → its state; a step
 //	                                             that failed answers 422 {error: {code: offsite_failed, message, step}}.
 //	                                             {provider: "link"}: Whombat Link's Link Backup (no address, no key);
-//	                                             a box with no main place (or only a Link copy it was brought back
-//	                                             from) gets its own disk as the main place first
+//	                                             once Link gave access this box can write with, a box with no main
+//	                                             place (or only a Link copy it was brought back from) gets its own disk
+//	                                             as the main place; 409 {code: restoring} while a restore waits for
+//	                                             the person's answers
 //	DELETE /v1/offsite        runtime            forget it (the copies in the bucket stay) → its state
 //	POST   /v1/offsite/copy   runtime            copy now → {queued: true}
 //
@@ -23,6 +25,7 @@ import (
 
 	"github.com/CybexBV/whombat/appliance/backup/internal/dest"
 	"github.com/CybexBV/whombat/appliance/backup/internal/offsite"
+	"github.com/CybexBV/whombat/appliance/backup/internal/quarantine"
 	"github.com/CybexBV/whombat/appliance/backup/internal/state"
 )
 
@@ -56,15 +59,30 @@ func (s *Server) setOffsite(w http.ResponseWriter, r *http.Request) {
 	}
 	req.AllowLocal = false // the person's session names a bucket, never a path on this box
 	if req.Provider == offsite.ProviderLink {
-		if err := ensureMainForLink(r.Context(), s.Cfg); err != nil {
-			writeErr(w, http.StatusBadGateway, "destination_failed", state.ASCII(err.Error(), 300), "")
+		// The backups a restore came from stay where they are until the person answered (a box brought back from a
+		// Link space reads it as its main place until then).
+		if q, err := quarantine.Load(s.Cfg); err != nil || q != nil {
+			if err != nil {
+				writeErr(w, http.StatusInternalServerError, "internal", state.ASCII(err.Error(), 300), "")
+				return
+			}
+			writeErr(w, http.StatusConflict, "restoring", "a restore waits for its answers: finish bringing this Whombat back first", "")
 			return
+		}
+		req.MainFirst = func(ctx context.Context) error {
+			if err := ensureMainForLink(ctx, s.Cfg); err != nil {
+				return &mainFailed{err}
+			}
+			return nil
 		}
 	}
 	_, err := offsite.Set(r.Context(), s.Cfg, req)
 	var ie *offsite.InputError
 	var oe *offsite.Error
+	var mf *mainFailed
 	switch {
+	case errors.As(err, &mf):
+		writeErr(w, http.StatusBadGateway, "destination_failed", state.ASCII(mf.Error(), 300), "")
 	case errors.As(err, &ie):
 		writeErr(w, http.StatusBadRequest, "bad_request", ie.Msg, "")
 	case errors.As(err, &oe):
@@ -77,6 +95,12 @@ func (s *Server) setOffsite(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, offsite.Doc(s.Cfg))
 	}
 }
+
+// mainFailed is ensureMainForLink's failure inside offsite.Set: the box's own disk couldn't be its main place.
+type mainFailed struct{ err error }
+
+func (e *mainFailed) Error() string { return e.err.Error() }
+func (e *mainFailed) Unwrap() error { return e.err }
 
 // ensureMainForLink gives a box whose backups go nowhere yet (or only to a Link copy it was brought back from, which it
 // can't write) its own disk as the main place, so Whombat Link's copy has backups to copy (Whombat

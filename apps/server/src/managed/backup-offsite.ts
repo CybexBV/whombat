@@ -286,6 +286,10 @@ async function refusal(c: SessionOpContext, res: { status: number; body: unknown
       details: { code: 'backup_unavailable' },
     });
   const err = (res.body as { error?: { code?: unknown; step?: unknown } } | null)?.error;
+  if (res.status === 409 && err?.code === 'restoring')
+    return new ApiError('conflict', tServer(locale, 'managed.offsite.restoring'), {
+      details: { code: 'backup_offsite_failed' },
+    });
   const step = BackupOffsiteStep.safeParse(err?.step);
   if (res.status === 422 && step.success)
     return new ApiError('conflict', offsiteStepText(step.data, locale), {

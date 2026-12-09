@@ -105,6 +105,9 @@ type Request struct {
 	S3Region          string `json:"s3Region"`
 	// AllowLocal accepts a local path (tests and the console; never from the person's session).
 	AllowLocal bool `json:"-"`
+	// MainFirst, for Whombat Link, runs once Link gave access this box can write with, before the main place is read:
+	// the API gives a box with no place for its backups its own disk there, so a refusal of Link changes nothing.
+	MainFirst func(context.Context) error `json:"-"`
 }
 
 // InputError is a request that can never work (the API answers 400).
@@ -186,7 +189,7 @@ func Set(ctx context.Context, c *state.Config, req Request) (*Place, error) {
 		if req.Repository != "" || req.S3AccessKeyID != "" || req.S3SecretAccessKey != "" || req.S3Region != "" {
 			return nil, &InputError{"Whombat Link needs no address or key"}
 		}
-		return setLink(ctx, c)
+		return setLink(ctx, c, req.MainFirst)
 	}
 	if err := req.validate(); err != nil {
 		return nil, err

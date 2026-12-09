@@ -373,6 +373,10 @@ export const MANAGED = splitPairs({
     'Only you can turn on Link Backup, because you agree to its terms. You can do that in Settings → Backups.',
     'Alleen jij kunt Link Backup aanzetten, omdat je zelf akkoord gaat met de voorwaarden. Dat kan in Instellingen → Back-ups.',
   ],
+  'managed.offsite.restoring': [
+    'This Whombat is still being brought back. Finish that first, then choose where the copy goes.',
+    'Deze Whombat wordt nog teruggehaald. Maak dat eerst af en kies dan waar de kopie heen gaat.',
+  ],
   'managed.offsite.notYet': [
     'This Whombat can’t keep a copy somewhere else yet. Update it first.',
     'Deze Whombat kan nog geen kopie op een andere plek bewaren. Werk hem eerst bij.',

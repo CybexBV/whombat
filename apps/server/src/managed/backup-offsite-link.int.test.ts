@@ -12,6 +12,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { accounts } from '../db/schema/index';
 import { boxBackupNeedsYou } from '../home/box-backup';
+import { tServer } from '../i18n/catalog';
 import { IDS } from '../seed/test-world';
 import { useManagedRuntime } from '../test/managed';
 import type { BackupPort } from './backup';
@@ -57,10 +58,13 @@ const linkDoc = () => ({
   failedAttempts: 0,
   backupsInCopy: 0,
 });
+/** The service's refusal of the next PUT, when a test sets one. */
+let refuseSet: { status: number; body: unknown } | null = null;
 const fake: BackupPort = {
   async call(method, path, body) {
     calls.push({ method, path, body });
     if (path !== '/v1/offsite') return { status: 404, body: null };
+    if (method === 'PUT' && refuseSet) return refuseSet;
     if (method === 'PUT') offsite = linkDoc();
     if (method === 'DELETE') offsite = none();
     return { status: 200, body: offsite };
@@ -95,6 +99,7 @@ beforeAll(async () => {
 afterEach(async () => {
   calls.length = 0;
   offsite = none();
+  refuseSet = null;
   backups = protectedHere();
   m.manager.linkBackupSets.length = 0;
   m.manager.linkBackupFails = null;
@@ -191,6 +196,20 @@ describe('Whombat Link as the copy somewhere else', () => {
     ).toMatchObject({ type: 'error', code: 'forbidden' });
     expect(m.manager.linkBackupSets).toEqual([]);
     expect(calls.filter((x) => x.method === 'PUT')).toEqual([]);
+  });
+
+  it('says in the person’s words that a restore waiting for its answers comes first', async () => {
+    await linkOn();
+    refuseSet = {
+      status: 409,
+      body: { error: { code: 'restoring', message: 'a restore waits for its answers' } },
+    };
+    const c = await m.client(owner, { minor: LINK_BACKUP_MINOR });
+    expect(await c.request('backup.setOffsite', { provider: 'link', terms: TERMS })).toMatchObject({
+      t: 'error',
+      message: tServer('en', 'managed.offsite.restoring'),
+      details: { code: 'backup_offsite_failed' },
+    });
   });
 
   it('is refused while Whombat Link offers no Link Backup', async () => {

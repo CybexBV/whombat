@@ -102,23 +102,28 @@ func accessForWriting(ctx context.Context, c *state.Config) (*linkaccess.Access,
 	return a, nil
 }
 
-// setLink makes Whombat Link the second place: access first, then the space's repository opened with this box's
-// password or made with the main repository's chunker parameters. The main place must be set (the API gives a box
-// without one its own disk first).
-func setLink(ctx context.Context, c *state.Config) (*Place, error) {
-	main, err := state.LoadDestination(c)
-	if err != nil {
-		return nil, err
-	}
-	if main == nil {
-		return nil, &InputError{"backups aren't set up yet: choose where they go first"}
-	}
+// setLink makes Whombat Link the second place: access first, then mainFirst (when given), then the space's repository
+// opened with this box's password or made with the main repository's chunker parameters. The main place must be set by
+// then (the API's mainFirst gives a box without one its own disk).
+func setLink(ctx context.Context, c *state.Config, mainFirst func(context.Context) error) (*Place, error) {
 	if c.RepositoryPasswordPath() == "" {
 		return nil, errors.New("the repository password is missing on this appliance")
 	}
 	a, err := accessForWriting(ctx, c)
 	if err != nil {
 		return nil, err
+	}
+	if mainFirst != nil {
+		if err := mainFirst(ctx); err != nil {
+			return nil, err
+		}
+	}
+	main, err := state.LoadDestination(c)
+	if err != nil {
+		return nil, err
+	}
+	if main == nil {
+		return nil, &InputError{"backups aren't set up yet: choose where they go first"}
 	}
 	place := &Place{Provider: ProviderLink, Repository: linkaccess.Plain(a.Repo.URL), SpaceID: a.Repo.ID,
 		ConfiguredAt: time.Now().UTC(), Generation: 1}
