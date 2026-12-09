@@ -1,9 +1,11 @@
 /**
  * Your homes on Manage your Whombats (docs/app/decisions/account-home.md): the person's Whombat Home boxes after the
  * Whombats, as the name menu lists them. Those the Whombats they own link (each says them over the page's own
- * connection) and those this browser joined itself, each once, with its house, how it is reached now, and Open.
+ * connection) and those this browser joined itself, each once, with its house, how it is reached now, Open, and ⋯ with
+ * Remove, which works on a home that is gone or out of reach too: the Whombats unlink it without asking it.
  */
 import {
+  fillWords,
   homeBoxAppWords,
   type ManageHomeRow,
   manageHomeRows,
@@ -11,9 +13,10 @@ import {
   type OwnHomeBoxStore,
 } from '@whombat/client/home-box-app';
 import { type KnownAppliance, whombatLinkText } from '@whombat/client/managed';
-import { ArrowRight } from 'lucide-react';
-import { useMemo, useSyncExternalStore } from 'react';
-import { Button } from '../components/Button';
+import { ArrowRight, MoreHorizontal, Trash2 } from 'lucide-react';
+import { useId, useMemo, useState, useSyncExternalStore } from 'react';
+import { Button, IconButton } from '../components/Button';
+import { cx } from '../components/cx';
 import { Icon } from '../components/Icon';
 import { HomeRowMark } from '../features/homeBoxApp/HomeBoxMenuRows';
 import { webOwnHomeBoxes } from '../features/homeBoxApp/stores';
@@ -22,6 +25,7 @@ import { currentLocale } from '../i18n/provider';
 import styles from './home.module.css';
 import m from './managed.module.css';
 import type { WhombatReach } from './manageReach';
+import { ErrorLine } from './screens';
 
 /** The Home boxes this browser joined itself, kept in step with the store (and the browser's other tabs). */
 export function useOwnHomeBoxes(): { store: OwnHomeBoxStore; list: readonly OwnHomeBox[] } {
@@ -67,15 +71,19 @@ export function useManageHomes(input: {
 export function YourHomes({
   homes,
   onOpenHome,
+  onRemoveHome,
 }: {
   homes: readonly ManageHomeRow[];
   onOpenHome?: ((home: ManageHomeRow) => void) | undefined;
+  /** Resolves to the Whombats that couldn't unlink it now; absent: no ⋯. */
+  onRemoveHome?: ((home: ManageHomeRow) => Promise<string[]>) | undefined;
 }) {
   const title = homeBoxAppWords(currentLocale()).menu.homes;
   return (
     <section className={styles.section} aria-label={title}>
       <h2 className={styles.sectionLabel}>{title}</h2>
-      <ul className={m.card}>
+      {/* The list lets a row's ⋯ menu reach past its edge, as the Whombats' does. */}
+      <ul className={cx(m.card, styles.list)}>
         {homes.map((home) => (
           <li key={home.box} className={styles.row} data-homebox={home.box} data-reach={home.reach}>
             <HomeRowMark row={home} large />
@@ -85,8 +93,8 @@ export function YourHomes({
                 <span>{home.line}</span>
               </span>
             </div>
-            {home.opens && onOpenHome ? (
-              <div className={styles.rowEnd}>
+            <div className={styles.rowEnd}>
+              {home.opens && onOpenHome ? (
                 <Button
                   variant="secondary"
                   size="sm"
@@ -96,11 +104,97 @@ export function YourHomes({
                 >
                   {HOME_TEXT.open}
                 </Button>
-              </div>
-            ) : null}
+              ) : null}
+              {onRemoveHome && (home.kept || home.linkedBy.length > 0) ? (
+                <HomeMore home={home} onRemove={onRemoveHome} />
+              ) : null}
+            </div>
           </li>
         ))}
       </ul>
     </section>
+  );
+}
+
+/** A home's ⋯: Remove, asked first in place, saying which Whombat couldn't unlink it when one is offline. */
+function HomeMore({
+  home,
+  onRemove,
+}: {
+  home: ManageHomeRow;
+  onRemove: (home: ManageHomeRow) => Promise<string[]>;
+}) {
+  const w = homeBoxAppWords(currentLocale()).manage;
+  const [open, setOpen] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const menuId = useId();
+  const remove = async () => {
+    setBusy(true);
+    setError(null);
+    const left = await onRemove(home);
+    setBusy(false);
+    if (left.length > 0) setError(fillWords(w.removeAway, { whombats: left.join(', ') }));
+    else setAsking(false);
+  };
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: closes the menu on Esc from inside it
+    <div
+      className={styles.more}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && (open || asking) && !busy) {
+          event.preventDefault();
+          setOpen(false);
+          setAsking(false);
+        }
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
+      }}
+    >
+      <IconButton
+        className={styles.moreButton}
+        label={fillWords(w.more, { home: home.name })}
+        aria-expanded={open || asking}
+        aria-controls={open || asking ? menuId : undefined}
+        onClick={() => {
+          setError(null);
+          setAsking(false);
+          setOpen((v) => !v);
+        }}
+      >
+        <Icon icon={MoreHorizontal} size={16} />
+      </IconButton>
+      {open && (
+        <div id={menuId} className={cx(styles.menu, styles.moreMenu)}>
+          <button
+            type="button"
+            className={cx(styles.menuItem, styles.menuDanger)}
+            onClick={() => {
+              setOpen(false);
+              setAsking(true);
+            }}
+          >
+            <Icon icon={Trash2} size={15} />
+            {w.remove}
+          </button>
+        </div>
+      )}
+      {asking && (
+        <div id={menuId} className={cx(styles.menu, styles.moreMenu, styles.confirm)} role="dialog">
+          <p className={styles.confirmText}>{fillWords(w.removeConfirm, { home: home.name })}</p>
+          <ErrorLine text={error} />
+          <div className={m.actions}>
+            <Button variant="primary" size="sm" disabled={busy} onClick={() => void remove()}>
+              {busy ? w.removing : w.removeIt}
+            </Button>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => setAsking(false)}>
+              {w.cancel}
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

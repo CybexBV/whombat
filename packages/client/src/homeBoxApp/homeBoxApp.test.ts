@@ -9,7 +9,8 @@ import { QUERY_ROOT } from '../query/keys';
 import { homeAppApi, homeAppError, homeSessionApi } from './api';
 import { createFakeHomeApp, fakeWhombatHomeCall } from './fake';
 import { applyHomeLiveEvent } from './live';
-import { homeBoxOfPath, homeBoxPath, homeSwitchRows, manageHomeRows } from './menu';
+import { homeBoxOfPath, homeBoxPath, homeSwitchRows, manageHomeRows, removeManageHome } from './menu';
+import { homeBoxHandleOf } from './ownLink';
 import { homePowers, inviteChoices, peopleView, youView } from './people';
 import { homeBoxStatus, homeConnectionView } from './status';
 
@@ -378,5 +379,40 @@ describe('Manage your Whombats lists the homes', () => {
       prefer: null,
     });
     expect(down[0]).toMatchObject({ reach: 'unreachable', opens: false, openIn: null });
+  });
+
+  it('Remove unlinks it on each Whombat that carries it and forgets this device’s copy, saying which couldn’t', async () => {
+    const own = [
+      {
+        box: HOME_BOX.key,
+        fingerprint: HOME_BOX.fingerprint,
+        name: HOME_BOX.name,
+        handle: homeBoxHandleOf(HOME_BOX.fingerprint),
+        address: null,
+        ownLink: false,
+        joined: NOW.toISOString(),
+      },
+    ];
+    const [row] = manageHomeRows({ whombats, own, app: 'web', prefer: null });
+    expect(row?.kept).toBe(true);
+    expect(row?.linkedBy.map((w) => w.device)).toEqual(['dev_home', 'dev_office']);
+    if (!row) return;
+
+    const forget = vi.fn();
+    const unlink = vi.fn(async (device: string) => device === 'dev_home');
+    expect(await removeManageHome(row, { unlink, forget })).toEqual(['Office']);
+    expect(unlink).toHaveBeenCalledWith('dev_home', HOME_BOX.key);
+    expect(forget).toHaveBeenCalledWith(HOME_BOX.key);
+
+    // A Whombat that throws counts as not done; one this device never kept isn't forgotten.
+    const away = vi.fn(async () => {
+      throw new Error('closed');
+    });
+    const forgetNone = vi.fn();
+    expect(await removeManageHome({ ...row, kept: false }, { unlink: away, forget: forgetNone })).toEqual([
+      'Burrow HQ',
+      'Office',
+    ]);
+    expect(forgetNone).not.toHaveBeenCalled();
   });
 });

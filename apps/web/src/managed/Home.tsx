@@ -5,7 +5,12 @@
  * with the logo and the account's menu. The containers talk to control; the screens only show what they are given.
  */
 import { WhombatLogo } from '@whombat/brand/logo';
-import { homeBoxPath, type ManageHomeRow, ownHomeBoxOfLinked } from '@whombat/client/home-box-app';
+import {
+  homeBoxPath,
+  type ManageHomeRow,
+  ownHomeBoxOfLinked,
+  removeManageHome,
+} from '@whombat/client/home-box-app';
 import {
   type ApplianceRegistry,
   type ApplianceSummary,
@@ -233,6 +238,8 @@ export interface HomeScreenProps extends Omit<AccountFrameProps, 'children' | 'o
   homes?: readonly ManageHomeRow[];
   /** Opens a Home box's pages, through a Whombat that reaches it, or in its own pages. */
   onOpenHome?: (home: ManageHomeRow) => void;
+  /** Takes a home off the list; resolves to the Whombats that couldn't unlink it now. Absent: no Remove. */
+  onRemoveHome?: (home: ManageHomeRow) => Promise<string[]>;
   /** The key of a Whombat Home box the account lists, from this browser's own list; null when it doesn't know it. */
   homeKeyOf?: (box: LinkedBox) => string | null;
   /** Opens a Whombat Home box's own pages (`/homebox/<key>`) in this tab; absent: its link loads the page. */
@@ -305,7 +312,9 @@ export function HomeScreen(props: HomeScreenProps) {
   // A Home box the account lists shows once, as its row there.
   const listed = new Set(rows.flatMap((r) => (r.open?.kind === 'home' ? [r.open.box] : [])));
   const homes = (props.homes ?? []).filter((h) => !listed.has(h.box));
-  const yourHomes = homes.length ? <YourHomes homes={homes} onOpenHome={props.onOpenHome} /> : null;
+  const yourHomes = homes.length ? (
+    <YourHomes homes={homes} onOpenHome={props.onOpenHome} onRemoveHome={props.onRemoveHome} />
+  ) : null;
   if (rows.length === 0)
     return frame(
       <>
@@ -1168,6 +1177,9 @@ export function HomeFlow({
       reach={live.reach}
       homes={homes}
       onOpenHome={openHome}
+      onRemoveHome={(home) =>
+        removeManageHome(home, { unlink: live.unlinkHome, forget: (box) => own.store.remove(box) })
+      }
       homeKeyOf={homeKeyOf}
       onOpenHomeBox={(box) => onOpenHomePage(homeBoxPath(box))}
       {...(onOpenBox && { onOpenBox })}

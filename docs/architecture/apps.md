@@ -172,9 +172,10 @@ control), the email, the phone app and signing out. Manage your Whombats (`/whom
 that list for every account: the Link boxes, an organization's made before Link and the ones this device is let in to,
 each with Open (in the app when this device is let in), Settings, and ⋯ for Rename, Purpose and colour, Forget on this
 browser and Remove from Whombat Link, then Your homes: the person's Whombat Home boxes as the name menu lists them
-(`manageHomeRows`), each opening in a Whombat that carries it. While it shows it holds a session to each Whombat this
-device is let in to (`manageReach.ts`), which says it is online, whether the person owns it and, to its owner, the Home
-boxes it links; a rename goes to the box, which passes it on ([link-account-site.md](../app/decisions/link-account-site.md), [account-home.md](../app/decisions/account-home.md)).
+(`manageHomeRows`), each opening in a Whombat that carries it, with ⋯ Remove: the Whombats that carry it unlink it and
+the device forgets its copy (`removeManageHome`), also when the Home box is gone. While it shows it holds a session to
+each Whombat this device is let in to (`manageReach.ts`), which says it is online, whether the person owns it and, to
+its owner, the Home boxes it links; a rename goes to the box, which passes it on ([link-account-site.md](../app/decisions/link-account-site.md), [account-home.md](../app/decisions/account-home.md)).
 On a box's own page with Link, the name at the top of the sidebar opens the account's other Whombats (`link.whombats`,
 through the manager and control) and the way back to the account site. Settings → This Whombat changes the address's
 name; for the 30 days the old address still works, its page says where the box moved and opens the new one with a device

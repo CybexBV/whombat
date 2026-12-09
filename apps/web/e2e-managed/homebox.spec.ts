@@ -178,6 +178,25 @@ test('a fresh Home box: claimed through one Whombat, the other linked by invite,
     await expect(row(page, key)).toHaveAttribute('data-dot', 'off');
     await expect(row(page, key)).toContainText('Can’t reach it now');
   });
+
+  await test.step('out of reach, Remove on Manage your Whombats takes it off all the same', async () => {
+    await page.goto('/whombats');
+    const homes = page.getByRole('region', { name: 'Your homes' });
+    await expect(homes.locator(`[data-homebox="${key}"]`)).toHaveAttribute('data-reach', 'unreachable', {
+      timeout: 30_000,
+    });
+    await homes.getByRole('button', { name: 'More for Linden Lane' }).click();
+    await homes.getByRole('button', { name: 'Remove', exact: true }).click();
+    await homes.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Your homes' })).toHaveCount(0, { timeout: 20_000 });
+    // Both Whombats let go of it, not only the page: neither carries it for her any more.
+    await expect
+      .poll(async () => {
+        const state = await homeBox<{ people: { ways: { kind: string }[] }[] }>(page, 'state');
+        return state.people[0]?.ways.filter((w) => w.kind === 'whombat').length;
+      })
+      .toBe(0);
+  });
 });
 
 test('a shared Home box: Mara joins, waits for Ines’s yes, sees names and roles only, and leaves', async ({

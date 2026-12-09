@@ -3,10 +3,10 @@
  * session to each Whombat this browser is let in to. That is how the page knows a Whombat is online (it only says so
  * when it does), whether the person owns it (renaming and its purpose are the owner's), how it renames one (the box
  * owns its name and passes it on to its screen and its account), and which Whombat Home boxes it links for its owner,
- * as the name menu lists them. Every session closes when the page goes.
+ * as the name menu lists them, unlinking one on Remove. Every session closes when the page goes.
  */
 import { ApiError, createClient, myRoleIn } from '@whombat/client';
-import { whombatHomeApi, whombatSpeaksHomeV2 } from '@whombat/client/home-box/v2';
+import { unlinkHomeBox, whombatHomeApi, whombatSpeaksHomeV2 } from '@whombat/client/home-box/v2';
 import type { LinkedBox } from '@whombat/client/home-box-app';
 import type { ApplianceRegistry, KnownAppliance } from '@whombat/client/managed';
 import { type ApplianceSession, createSecureSession } from '@whombat/client/session';
@@ -33,6 +33,8 @@ export interface ManageReach {
   reach(device: string): WhombatReach | undefined;
   /** Renames it on the box; null once done. */
   rename(device: string, name: string): Promise<RenameRefusal | null>;
+  /** Asks it to stop carrying a Home box; true once it doesn't, false while it can't be reached. */
+  unlinkHome(device: string, box: string): Promise<boolean>;
 }
 
 const NONE: Readonly<Record<string, WhombatReach>> = {};
@@ -164,5 +166,19 @@ export function useManageReach(input: {
     [reach],
   );
 
-  return { reach: (device) => reach[device], rename };
+  const unlinkHome = useCallback(
+    async (device: string, box: string): Promise<boolean> => {
+      const held = sessions.current.get(device);
+      if (held?.session.state().status !== 'open') return false;
+      const done = await unlinkHomeBox(whombatHomeApi(held.session), box);
+      if (done) {
+        const homes = reach[device]?.homes;
+        if (homes) set(device, { homes: homes.filter((b) => b.box !== box) });
+      }
+      return done;
+    },
+    [reach, set],
+  );
+
+  return { reach: (device) => reach[device], rename, unlinkHome };
 }
