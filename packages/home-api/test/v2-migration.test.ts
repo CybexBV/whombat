@@ -2,13 +2,17 @@ import { describe, expect, it } from 'vitest';
 import {
   CALL_EXAMPLES,
   ERROR_EXAMPLES,
+  MIGRATION_CARDS,
   MIGRATION_LIVE,
+  MIGRATION_NOTIFY,
   MIGRATION_OLDER_CALLS,
   MIGRATION_SHADOW,
 } from '../src/v2/examples.js';
 import {
   answerForMinor,
   askerRefusal,
+  BOX_ASKS,
+  boxAskAllowed,
   HA_TOKEN_NAME_PREFIX,
   HaHandOver,
   HOME_API,
@@ -19,7 +23,9 @@ import {
   HOME_STANDALONE_MINOR,
   HomeError,
   HomeLiveMessage,
+  HomeOverview,
   ImportPreview,
+  LinkFrame,
   liveForMinor,
   Migration,
   MigrationSetInput,
@@ -171,6 +177,35 @@ describe('Home API 2.4: the move from Home Assistant', () => {
     for (const what of ['review_item', 'room_group'])
       expect(HomeError.safeParse({ code: 'not_found', what }).success).toBe(true);
   });
+
+  it('tells owners and admins through their Whombat when Home is ready to take over, on any link', () => {
+    expect(LinkFrame.parse(MIGRATION_NOTIFY)).toEqual(MIGRATION_NOTIFY);
+    expect(BOX_ASKS.notify.input.parse(MIGRATION_NOTIFY.input)).toEqual(MIGRATION_NOTIFY.input);
+    expect(boxAskAllowed('notify', [])).toBe(true);
+    // A notice says what it is about and carries nothing else of the home.
+    expect(
+      BOX_ASKS.notify.input.safeParse({ what: 'take_over_ready', at: MIGRATION_NOTIFY.input.at }).success,
+    ).toBe(false);
+    expect(
+      BOX_ASKS.notify.input.safeParse({ what: 'take_over', goodDays: 7, at: MIGRATION_NOTIFY.input.at })
+        .success,
+    ).toBe(false);
+  });
+
+  it('shows everyone the move’s card on Home, and a member without where the wizard was', () => {
+    const overview = HomeOverview.parse(MIGRATION_OLDER_CALLS.overview.output);
+    expect(overview.migration?.shadow).toEqual({ goodDays: 6, needs: 7, ready: false });
+    expect(askerRefusal('overview', person('member'))).toBeNull();
+    const member = HomeOverview.parse({
+      ...CALL_EXAMPLES.overview.output,
+      migration: MIGRATION_CARDS.takingOverForMember,
+    });
+    expect(member.migration?.step).toBeNull();
+    expect(member.migration?.guessesOpen).toBeNull();
+    expect(member.migration?.takeOver?.rooms).toEqual({ taken: 3, of: 11 });
+    // An overview without the card still reads: a Home box before 2.4.
+    expect(HomeOverview.parse(CALL_EXAMPLES.overview.output)).toEqual(CALL_EXAMPLES.overview.output);
+  });
 });
 
 describe('an asker at 2.3 hears nothing of the move', () => {
@@ -194,6 +229,7 @@ describe('an asker at 2.3 hears nothing of the move', () => {
         expect(keys(heard), `${name} at ${minor}`).not.toContain('matched');
         expect(keys(heard), `${name} at ${minor}`).not.toContain('readings');
         expect(keys(heard), `${name} at ${minor}`).not.toContain('automations');
+        expect(keys(heard), `${name} at ${minor}`).not.toContain('migration');
         expect(HOME_CALLS[name as keyof typeof MIGRATION_OLDER_CALLS].output.safeParse(heard).success).toBe(
           true,
         );

@@ -12625,6 +12625,8 @@ The first release with Home API 2 (`@whombat/home-api`, `./v2`; Whombat home.md 
 
 - **CT-1822** Home API 2.4 (`@whombat/home-api/v2`, `migration.ts`; Whombat home.md HOM-123…HOM-129) and session minor
   125 (`HOME_HA_HANDOVER_MINOR`): a Whombat answers `ha.candidates` and `ha.handOver` in `homeBox.call` for its owner;
-  the Home box answers `migration`, `migration.set`, `import.review`, `import.review.check` and `devices.place`.
+  the Home box answers `migration`, `migration.set`, `import.review`, `import.review.check` and `devices.place`, its
+  overview carries the move's card for everyone (`HomeOverview.migration`), and a link's `notify` ask takes
+  `take_over_ready`.
   `HomeErrorShape` (`@whombat/protocol`) carries 2.4's `migration` error and `not_found`'s `review_item` and
   `room_group`. Additions only: an asker at 2.3 hears none of it, so no new major.

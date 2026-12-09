@@ -20,13 +20,15 @@ import {
 import type { HomeCallName } from './calls.js';
 import type { HomeErrorCode } from './errors.js';
 import type { HomeLiveKind } from './live.js';
-import { MIGRATION_CALL_EXAMPLES, MIGRATION_REFUSED } from './migration-examples.js';
+import { MIGRATION_CALL_EXAMPLES, MIGRATION_NOTIFY, MIGRATION_REFUSED } from './migration-examples.js';
 import { RULE_CALL_EXAMPLES, RULE_LIVE_EXAMPLES, RULE_REFUSED } from './rules-examples.js';
 
 export { HA_SUMMARY_EXAMPLE, RECOVERY_CODE, WIDGET_EXAMPLES } from '../examples.js';
 export {
   HA_CONNECTIONS,
+  MIGRATION_CARDS,
   MIGRATION_LIVE,
+  MIGRATION_NOTIFY,
   MIGRATION_OLDER_CALLS,
   MIGRATION_SHADOW,
 } from './migration-examples.js';
@@ -483,6 +485,8 @@ export const LINK_EXAMPLES = [
     input: { what: 'join_waiting', join: JOIN_ID, name: PEOPLE.teo.name, until: '2026-12-10T19:41:00+01:00' },
   },
   { t: 'box_answer', id: 'box-00000003', result: { ok: true, output: { told: true } } },
+  MIGRATION_NOTIFY,
+  { t: 'box_answer', id: 'box-00000004', result: { ok: true, output: { told: true } } },
   { t: 'jobs', jobs: ['screens', 'agents'] },
   { t: 'sealed_open', tunnel: TUNNEL },
   { t: 'sealed', tunnel: TUNNEL, seq: 0, data: SEALED },

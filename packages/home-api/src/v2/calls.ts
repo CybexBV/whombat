@@ -86,6 +86,7 @@ import {
   ImportReviewInput,
   ImportReviewItem,
   Migration,
+  MigrationCard,
   MigrationSetInput,
   migrationSetNeed,
 } from './migration.js';
@@ -370,6 +371,10 @@ export type HomeBoxUpdates = z.infer<typeof HomeBoxUpdates>;
 export const UpdatesChannelSetInput = z.object({ channel: HomeReleaseChannel });
 export type UpdatesChannelSetInput = z.infer<typeof UpdatesChannelSetInput>;
 
+/** The overview Home API 2 answers: 1.2's, and from 2.4 the move from Home Assistant's card (`MigrationCard`). */
+export const HomeOverview = Overview.extend({ migration: MigrationCard.optional() });
+export type HomeOverview = z.infer<typeof HomeOverview>;
+
 export const HOME_CALLS = {
   /* A Whombat's own. */
   boxes: whombat(Nothing, Boxes),
@@ -398,7 +403,7 @@ export const HOME_CALLS = {
   ),
 
   /* The home, for everyone on the Home box. */
-  overview: home(Nothing, Overview),
+  overview: home(Nothing, HomeOverview),
   room: home(z.object({ room: RoomId }), RoomPage),
   devices: home(DevicesInput, DevicesList),
   device: home(z.object({ device: DeviceId }), DevicePage),

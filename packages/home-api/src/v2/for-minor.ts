@@ -4,8 +4,8 @@
  * below it. From 2.1 that means an asker at 2.0 hears nothing of rules and scenes: no scene buttons on a room page or a
  * Room widget, no `lastSet` or `overridden` whose doer is the Home box itself (`system`), no `rules` or `scenes` in a
  * `changed` message and no `rule_ran`. Its calls stay `unknown_call` below 2.1 (`readCall`). From 2.4 an asker at 2.3 or
- * below hears nothing of the move from Home Assistant: no pause `reason` (on `pause`, `pause.set`, the overview and the
- * `control` message), no shadow day's `matched` or `readings`, no `automations` on Bring in's preview, and no
+ * below hears nothing of the move from Home Assistant: no `migration` card on the overview, no pause `reason` (on
+ * `pause`, `pause.set`, the overview and the `control` message), no shadow day's `matched` or `readings`, no `automations` on Bring in's preview, and no
  * `migration` in a `changed` message.
  */
 
@@ -58,8 +58,10 @@ function without24(call: HomeCallName, value: Json): Json {
     case 'pause':
     case 'pause.set':
       return omit(value, ['reason']) as Json;
-    case 'overview':
-      return value.pause === undefined ? value : { ...value, pause: omit(value.pause, ['reason']) as Json };
+    case 'overview': {
+      const out = omit(value, ['migration']) as JsonObject;
+      return out.pause === undefined ? out : { ...out, pause: omit(out.pause, ['reason']) as Json };
+    }
     case 'shadow.week':
       return Array.isArray(value.days)
         ? { ...value, days: value.days.map((d) => omit(d, ['matched', 'readings']) as Json) }

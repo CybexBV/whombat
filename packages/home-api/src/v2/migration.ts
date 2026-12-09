@@ -365,6 +365,26 @@ export const Migration = z.object({
 });
 export type Migration = z.infer<typeof Migration>;
 
+/**
+ * The move as the card on Home shows it, in the overview everyone reads (from 2.4), members included: Shadow with its
+ * good days, ready to take over, or taking over with how many rooms Home runs so far. `step` and `guessesOpen` (where
+ * the wizard was left, and the guesses nobody checked) only an owner or admin hears; a member hears them as null, and
+ * the apps show a member no card before Shadow.
+ */
+export const MigrationCard = z.object({
+  state: MigrationState,
+  step: MigrationStep.nullable(),
+  guessesOpen: Count.nullable(),
+  /** While Shadow runs: good days in a row of `needs`, and whether they were reached (the offer to take over). */
+  shadow: z.object({ goodDays: Count, needs: Count, ready: z.boolean() }).nullable(),
+  /**
+   * Once control is Home's: the rooms whose automations Home runs, of those it has something to take over in, and
+   * whether the energy manager is Home's. Null before.
+   */
+  takeOver: z.object({ rooms: z.object({ taken: Count, of: Count }), energy: z.boolean() }).nullable(),
+});
+export type MigrationCard = z.infer<typeof MigrationCard>;
+
 /** What Take over may move: control, one group of rooms, or the energy manager. */
 export const TakeOverWhat = z.discriminatedUnion('stage', [
   z.strictObject({ stage: z.literal('control') }),

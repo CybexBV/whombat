@@ -379,6 +379,8 @@ decision gets a row in the section it belongs to.
 | HOM-127 | Shadow is control paused with reason `shadow`; the Home box shows a daily match score and that it sent nothing. (`home.md`) |
 | HOM-128 | Take over goes control, rooms, energy manager in order; any step hands back, and everything returns to Shadow. (`home.md`) |
 | HOM-129 | Bring in's guesses are checked with `import.review` and `import.review.check`; `devices.place` moves a device. (`home.md`) |
+| HOM-130 | Everyone hears the move's card on Home in the overview; only owners and admins hear where the wizard was and the open guesses. (`home.md`) |
+| HOM-131 | “Home is ready to take over” goes once to owners and admins through their Whombat's `notify`, only on links at 2.4. (`home.md`) |
 
 ## Conversations and behaviour
 

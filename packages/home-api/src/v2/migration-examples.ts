@@ -268,7 +268,36 @@ export const MIGRATION_CALL_EXAMPLES = {
 } as const;
 
 /** What 2.4 adds to older calls' answers, which an asker below 2.4 never hears (`for-minor.ts`). */
+/**
+ * The card on Home: in Shadow on its seventh day as Ines (an admin) hears it, and taking over as Teo (a member) hears
+ * it, without where the wizard was or the guesses.
+ */
+export const MIGRATION_CARDS = {
+  shadowForAdmin: {
+    state: 'shadow',
+    step: null,
+    guessesOpen: 2,
+    shadow: { goodDays: 6, needs: 7, ready: false },
+    takeOver: null,
+  },
+  takingOverForMember: {
+    state: 'taking_over',
+    step: null,
+    guessesOpen: null,
+    shadow: null,
+    takeOver: { rooms: { taken: 3, of: 11 }, energy: false },
+  },
+} as const;
+
 export const MIGRATION_OLDER_CALLS = {
+  overview: {
+    input: {},
+    output: {
+      ...CALLS_1.overview.output,
+      pause: { paused: true, since: SHADOW_SINCE, by: INES, reason: 'shadow' },
+      migration: MIGRATION_CARDS.shadowForAdmin,
+    },
+  },
   'shadow.week': { input: {}, output: shadowWeek },
   pause: { input: {}, output: { paused: true, since: SHADOW_SINCE, by: INES, reason: 'shadow' } },
   'pause.set': { input: { paused: true }, output: { paused: true, since: NOW, by: MARA, reason: 'owner' } },
@@ -290,6 +319,14 @@ export const MIGRATION_OLDER_CALLS = {
 export const MIGRATION_LIVE = {
   control: { kind: 'control', paused: true, since: SHADOW_SINCE, by: INES, reason: 'shadow' },
   changed: { kind: 'changed', what: ['migration', 'settings'] },
+} as const;
+
+/** The notice a Home box asks of each owner's and admin's link once Home is ready to take over. */
+export const MIGRATION_NOTIFY = {
+  t: 'box_ask',
+  id: 'box-00000004',
+  ask: 'notify',
+  input: { what: 'take_over_ready', goodDays: 7, at: '2026-12-13T00:05:00+01:00' },
 } as const;
 
 /** Inputs every Home box at 2.4 refuses with `invalid_input`. */
