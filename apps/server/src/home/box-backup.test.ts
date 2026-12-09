@@ -89,6 +89,24 @@ describe('backups failing or late, and a restore waiting (backup-options.md)', (
     ).toBeNull();
   });
 
+  it('watches the box’s own disk when Whombat Link keeps the copy: failing and late say so', () => {
+    const here = { destination: { configured: true, kind: 'local' } };
+    const withLink = { allowLocal: true };
+    const failing = lateBackupItem(status('failing', here), NOW.getTime() - 50 * 60_000, NOW, null, withLink);
+    expect(failing).toMatchObject({
+      kind: 'alert',
+      severity: 'bad',
+      ref: { id: 'late:2026-11-04T03:00:00Z' },
+    });
+    expect(lateBackupItem(status('stale', here), null, NOW, null, withLink)).toMatchObject({
+      severity: 'warn',
+    });
+    expect(
+      lateBackupItem(status('failing', here), NOW.getTime() - 15 * 60_000, NOW, null, withLink),
+    ).toBeNull();
+    expect(lateBackupItem(status('protected', here), null, NOW, null, withLink)).toBeNull();
+  });
+
   it('one item for backups failing 45 minutes or late, the assistant offered, its curly quotes kept', () => {
     const failing = lateBackupItem(status('failing'), NOW.getTime() - 50 * 60_000, NOW);
     expect(failing && NeedsYouItem.parse(failing)).toEqual(failing);

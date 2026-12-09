@@ -172,15 +172,19 @@ export function lateText(locale?: string | null) {
 /**
  * The failing-or-late item (pure): `failing` once the service has said so for `FAILING_FOR_MS` (`failingSince`, when it
  * was first seen in this episode), `stale` at once; null otherwise. An episode is everything since the last backup that
- * worked, so the item's id changes with it and an Ignore lasts the episode.
+ * worked, so the item's id changes with it and an Ignore lasts the episode. Backups only on the box's own disk are the
+ * proposal's, not this item's, unless `allowLocal`: the box's own disk with the copy at Whombat Link is a place of its
+ * own (link-per-account.md).
  */
 export function lateBackupItem(
   status: Pick<BackupServiceStatus, 'state' | 'destination' | 'lastSuccess' | 'lastFailure' | 'updatedAt'>,
   failingSince: number | null,
   now: Date,
   locale?: string | null,
+  options: { allowLocal?: boolean } = {},
 ): NeedsYouItem | null {
-  if (!status.destination.configured || status.destination.kind === 'local') return null;
+  if (!status.destination.configured) return null;
+  if (status.destination.kind === 'local' && !options.allowLocal) return null;
   const words = lateText(locale);
   const failing =
     status.state === 'failing' && failingSince !== null && now.getTime() - failingSince >= FAILING_FOR_MS;
@@ -301,12 +305,13 @@ export async function boxBackupNeedsYou(ctx: SourceCtx): Promise<NeedsYouItem[]>
   const nothing = !status.destination.configured && status.state === 'unprotected';
   // Backups on the box's own disk with the copy at Whombat Link are this box's way of being covered without a NAS
   // (link-per-account.md): its backups are watched like a place's, and the proposal of a place stays away.
-  const ownDisk =
-    status.destination.configured &&
-    status.destination.kind === 'local' &&
-    (await offsiteNow(services).catch(() => undefined))?.provider !== 'link';
+  const local = status.destination.configured && status.destination.kind === 'local';
+  const withLink = local && (await offsiteNow(services).catch(() => undefined))?.provider === 'link';
+  const ownDisk = local && !withLink;
   if (!nothing && !ownDisk && checkStartsOn('box.backup_late')) {
-    const late = lateBackupItem(status, backupFailingSince(services), ctx.now, locale);
+    const late = lateBackupItem(status, backupFailingSince(services), ctx.now, locale, {
+      allowLocal: withLink,
+    });
     if (late) return [late];
   }
   const stopped = await restoreStoppedNeedsYou(ctx);
