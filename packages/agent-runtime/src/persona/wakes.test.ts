@@ -349,6 +349,24 @@ describe('t3ThreadTurnLines (Whombat t3code.md)', () => {
     expect(text).not.toContain('t3_thread_organize');
   });
 
+  it('has the agent send on a plan the person let go on, and say what it chose without asking', () => {
+    const text = t3ThreadTurnLines(
+      woken([moved({ reported: true, plan: true, goOn: true, answer: 'Plan:\n1. Add column.' })]),
+      'NO_REPLY',
+    ).join('\n');
+    expect(text).toContain('gave in advance');
+    expect(text).toContain('t3_thread_send');
+    expect(text).toContain('what you chose');
+    expect(text).not.toContain('Never send it on');
+    expect(text).not.toContain('Implement everything, use your suggestions');
+    // A question of such a job is answered with its recommendation too.
+    const asks = t3ThreadTurnLines(
+      woken([moved({ event: 'asks', status: 'running', answer: null, requestId: 'request-1', goOn: true })]),
+      'NO_REPLY',
+    ).join('\n');
+    expect(asks).toContain('the option it recommends');
+  });
+
   it('renders every finish-line state on both finished and finish wakes', () => {
     const commit = 'abcdef1234567890abcdef1234567890abcdef12';
     const until = '2026-09-23T10:22:00.000Z';

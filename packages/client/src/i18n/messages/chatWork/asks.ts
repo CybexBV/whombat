@@ -141,6 +141,9 @@ export const ASKS_AREA_WORDS = treeCatalogs(
         partsLookingAgain: 'Looking again…',
         partsFailed: 'Couldn’t find its main parts.',
         partsLookAgain: 'Look again',
+        goOn: 'Go on with its recommendations',
+        goOnHint:
+          'When it would stop for your go-ahead or a choice, it takes what it recommends and goes on. You’re told what it chose.',
         groups: {
           recent: 'Recent',
           clean: 'Clean up',
@@ -386,6 +389,9 @@ export const ASKS_AREA_WORDS = treeCatalogs(
         partsLookingAgain: 'Opnieuw aan het kijken…',
         partsFailed: 'De belangrijkste onderdelen zijn niet gevonden.',
         partsLookAgain: 'Opnieuw kijken',
+        goOn: 'Doorgaan met de aanbevelingen',
+        goOnHint:
+          'Waar het zou stoppen voor je akkoord of een keuze, kiest het wat het aanraadt en gaat het door. Je hoort wat het koos.',
         groups: {
           recent: 'Laatst gebruikt',
           clean: 'Opruimen',

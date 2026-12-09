@@ -46,7 +46,13 @@ import {
   promptAiShown,
   promptPickerView,
 } from '../data/prompts';
-import { usePromptModels, usePromptProjects, useRunCodePrompt, useUsePrompt } from '../data/usePrompts';
+import {
+  usePromptModels,
+  usePromptProjects,
+  usePrompts,
+  useRunCodePrompt,
+  useUsePrompt,
+} from '../data/usePrompts';
 import { useI18n } from '../i18n';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -119,6 +125,8 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
   const [aiDraft, setAiDraft] = useState<DelegationAiDraft>(() => delegationAiDraft(null));
   const [ownIt, setOwnIt] = useState(false);
   const [merge, setMerge] = useState(false);
+  /** “Go on with its recommendations”: off on each opening, chosen for one run at a time. */
+  const [goesOn, setGoesOn] = useState(false);
   /** The parts ticked per project, by name; none: the whole project. */
   const [ticked, setTicked] = useState<Record<string, string[]>>({});
   const answerField = useRef<TextInput>(null);
@@ -127,6 +135,8 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
   // Projects and models are asked for once the run is near, not while the person reads the list.
   const projectsQuery = usePromptProjects(visible && view !== 'list');
   const modelsQuery = usePromptModels(visible && view !== 'list');
+  // Only a Whombat whose list says so takes the switch: one from before refuses the field.
+  const goOnOffered = usePrompts(visible).goOn;
   const useSaved = useUsePrompt();
   const runCustom = useRunCodePrompt();
   const busy = useSaved.isPending || runCustom.isPending;
@@ -245,6 +255,7 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
       ownIt,
       merge: mayMerge && merge,
       ...(focus.length ? { focus } : {}),
+      ...(goOnOffered && goesOn ? { goOn: true } : {}),
     };
     const after = {
       onSuccess: (r: { status: string; data?: UsePromptResponse }) => {
@@ -929,6 +940,15 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
             on={ownIt}
             onChange={setOwnIt}
           />
+          {goOnOffered ? (
+            <OptionSwitch
+              testID="code-go-on"
+              title={w.code.goOn}
+              hint={w.code.goOnHint}
+              on={goesOn}
+              onChange={setGoesOn}
+            />
+          ) : null}
           {mayMerge ? (
             <OptionSwitch
               testID="code-merge"

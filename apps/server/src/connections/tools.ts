@@ -294,6 +294,7 @@ export const CONNECTION_TOOL_HANDLERS: {
         services.db,
         {
           agentId: ctx.agentId,
+          burrowId: ctx.burrowId,
           dispatch: ctx.dispatch,
           reportTurn: c.reportTurn,
           followsUpFix,

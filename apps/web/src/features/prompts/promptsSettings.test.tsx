@@ -165,6 +165,7 @@ describe('using /code in Chat', () => {
     await user.click(within(dialog).getByRole('button', { name: promptWords().code.next }));
     await user.click(await within(dialog).findByRole('radio', { name: 'Codex' }));
     await user.click(await within(dialog).findByRole('radio', { name: /GPT 6\.1 Sol/ }));
+    await user.click(within(dialog).getByRole('switch', { name: promptWords().code.goOn }));
     await user.click(within(dialog).getByRole('button', { name: promptWords().code.start }));
     await waitFor(() => expect(location()).toContain('thread='));
     const used = calls.find((c) => c.path.endsWith('/prompts/starter-audit/use'));
@@ -172,6 +173,7 @@ describe('using /code in Chat', () => {
       project: { id: 'prj_fusebox', title: 'Fusebox' },
       ai: { provider: 'codex', model: 'gpt-6.1-sol' },
       focus: [expect.objectContaining({ name: 'Billing' })],
+      goOn: true,
     });
     expect((used?.body as { conversationId?: string } | undefined)?.conversationId).toMatch(/^cnv_/);
   });
@@ -198,6 +200,7 @@ describe('using /code in Chat', () => {
     const used = calls.find((c) => c.path.endsWith('/prompts/starter-swarm/use'));
     expect(used?.body).toMatchObject({ answer: 'Speed up the sync', project: { id: 'prj_fusebox' } });
     expect(used?.body).not.toHaveProperty('focus');
+    expect(used?.body).not.toHaveProperty('goOn');
     // As the server does, the world refuses it without one.
     const refused = await fetch(`/api/v1/burrows/${burrow.slug}/prompts/starter-swarm/use`, {
       method: 'POST',

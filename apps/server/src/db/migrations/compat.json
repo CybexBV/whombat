@@ -759,6 +759,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "The parts of a repository for /code (docs/decisions/prompts.md): table prompt_parts, the main parts T3 Code's last look found per project and a look under way. The release before it never reads or writes the table, and /code runs on the whole project as it always did. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0125_t3_watch_go_on": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "A prompt's “Go on with its recommendations” (docs/decisions/prompts.md): t3_watches.go_on, false by default, marks a job whose plan or question the agent answers itself. The release before it reads and writes past it; a job it watches then waits for the person as before. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

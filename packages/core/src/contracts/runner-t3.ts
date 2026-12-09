@@ -121,6 +121,11 @@ export const T3ThreadUpdate = z.object({
    * agent tells them the plan in short and asks; only a turn the person's own message started sends it on.
    */
   plan: z.boolean().default(false),
+  /**
+   * The person let the job go on with its recommendations (“Go on with its recommendations” on a prompt): the agent
+   * answers its plan or its question itself with what it recommends, and tells the person what it chose.
+   */
+  goOn: z.boolean().optional(),
   /** The job's finish line and where Whombat found it stands; null for a job without one. */
   finish: T3FinishUpdate.nullable().default(null),
   at: Timestamp,

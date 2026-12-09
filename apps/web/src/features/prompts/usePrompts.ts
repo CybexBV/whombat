@@ -27,6 +27,8 @@ export interface PromptsState {
   prompts: readonly Prompt[];
   /** Whether T3 Code is connected at Manage; null while unknown or on an older box. */
   t3Connected: boolean | null;
+  /** The box takes “Go on with its recommendations” on a run; false on an older one, which refuses it. */
+  goOn: boolean;
   /** The list has answered (empty on a box without prompts). */
   known: boolean;
   /** The box has prompts; false while unknown or on a box from before. */
@@ -44,6 +46,7 @@ export function usePrompts(burrow: string, enabled = true): PromptsState {
   return {
     prompts: q.data?.prompts ?? NONE,
     t3Connected: q.data?.t3Connected ?? null,
+    goOn: q.data?.goOn === true,
     known: q.data !== undefined || missing,
     available: q.data !== undefined,
     loading: enabled && q.isPending && !q.error,
@@ -149,6 +152,8 @@ export interface UsePromptOverrides {
   answer?: string;
   /** The parts of the repository the run is pointed at; absent or empty: the whole project. */
   focus?: PromptPart[];
+  /** “Go on with its recommendations”: sent only when on (a box from before it refuses the field). */
+  goOn?: boolean;
 }
 
 /**
@@ -178,6 +183,7 @@ export function useUsePrompt(burrow: string) {
             ...(overrides?.merge !== undefined ? { merge: overrides.merge } : {}),
             ...(overrides?.answer?.trim() ? { answer: overrides.answer.trim() } : {}),
             ...(overrides?.focus?.length ? { focus: overrides.focus } : {}),
+            ...(overrides?.goOn ? { goOn: true } : {}),
           },
         }),
       );
@@ -205,6 +211,7 @@ export function useRunCodePrompt(burrow: string) {
         ownIt?: boolean;
         merge?: boolean;
         focus?: PromptPart[];
+        goOn?: boolean;
       },
     ) => {
       const result = okData(
@@ -220,6 +227,7 @@ export function useRunCodePrompt(burrow: string) {
             ...(input.merge !== undefined ? { merge: input.merge } : {}),
             ...(input.ai !== undefined ? { ai: input.ai } : {}),
             ...(input.focus?.length ? { focus: input.focus } : {}),
+            ...(input.goOn ? { goOn: true } : {}),
           },
         }),
       );

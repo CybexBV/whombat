@@ -4,7 +4,8 @@
  *
  * - `takeFinishLine` validates and removes the Whombat-only `finishLine` argument before a call reaches T3 Code.
  * - `finishBriefLines` / `withFinishBrief` append how far to go, what never to do, what to note in the report, and
- *   either the big-job plan stop + the council-only-when-asked rule or (in an automation's turn) the scheduled-run rule.
+ *   either the big-job plan stop + the council-only-when-asked rule, the go-on rule in its place when the person gave
+ *   their go-ahead in advance, or (in an automation's turn) the scheduled-run rule.
  * - `isPlanWait` / `stripPlanWait` detect and strip `PLAN_WAIT_MARKER` as the last non-empty line of a thread's answer.
  * - `PERSONS_TURN` and `goAheadTargetThread` back the guard that keeps non-person turns from sending a waiting plan on.
  */
@@ -41,6 +42,11 @@ const REPORT_LINE =
 
 const BIG_JOB_LINE = `Big job: if this changes a contract, the protocol, a migration, security, keys, the commit pipeline or money, spans several areas, or is more than about a day’s work, stop once before building. End with the plan in plain words for the person, with ${PLAN_WAIT_MARKER} alone (verbatim, no quotes or backticks) as the very last line. Wait for their go-ahead or changes in a later message.`;
 
+// The person gave their go-ahead in advance (a prompt's “Go on with its recommendations”): the plan stop would only make
+// them say yes to what they already said yes to.
+const GO_ON_LINE =
+  'No plan stop: the person gave their go-ahead in advance, whatever the size of the change. Take the options you recommend, build it all the way to the finish line, and list the choices you made in your report.';
+
 // A council is several strong models per round, and the person decides when that is worth it: a job sits one only
 // on their word, never by the kind of change.
 const COUNCIL_LINE =
@@ -74,15 +80,24 @@ export function takeFinishLine(tool: string, args: Record<string, unknown>): Tak
   return { ok: true, finishLine: parsed.data, args: rest };
 }
 
-/** The brief lines for a job with a finish line, kept short for the coding agent. */
-export function finishBriefLines(finishLine: T3FinishLine, dispatch: { trigger: string }): string[] {
+/**
+ * The brief lines for a job with a finish line, kept short for the coding agent. `goOn`: the person gave their go-ahead
+ * in advance, so a big job doesn't stop with its plan.
+ */
+export function finishBriefLines(
+  finishLine: T3FinishLine,
+  dispatch: { trigger: string },
+  goOn = false,
+): string[] {
   const automation = dispatch.trigger === 'automation';
   return [
     FINISH_BRIEF_MARK,
     `- How far: ${HOW_FAR[finishLine]}`,
     `- ${NEVER_LINE}`,
     `- ${REPORT_LINE}`,
-    ...(automation ? [`- ${AUTOMATION_LINE}`] : [`- ${BIG_JOB_LINE}`, `- ${COUNCIL_LINE}`]),
+    ...(automation
+      ? [`- ${AUTOMATION_LINE}`]
+      : [`- ${goOn ? GO_ON_LINE : BIG_JOB_LINE}`, `- ${COUNCIL_LINE}`]),
   ];
 }
 
@@ -91,9 +106,10 @@ export function withFinishBrief(
   message: string,
   finishLine: T3FinishLine,
   dispatch: { trigger: string },
+  goOn = false,
 ): string {
   if (!message.trim() || message.includes(FINISH_BRIEF_MARK)) return message;
-  return `${message.trimEnd()}\n\n${finishBriefLines(finishLine, dispatch).join('\n')}`;
+  return `${message.trimEnd()}\n\n${finishBriefLines(finishLine, dispatch, goOn).join('\n')}`;
 }
 
 /** One short line when a later message changes a thread's finish line without repeating the full brief. */

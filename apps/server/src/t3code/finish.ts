@@ -748,6 +748,7 @@ async function wakeFinish(
     personSaid: [],
     card: false,
     plan: false,
+    goOn: watch.goOn,
     finish: {
       line,
       state: finish.state,

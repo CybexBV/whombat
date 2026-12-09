@@ -57,6 +57,8 @@ export interface ComposerPrompts {
   models: PromptModelsState;
   /** The chosen project's main parts for `/code`'s step after the project; absent: no such step. */
   parts?: PromptParts;
+  /** The box takes “Go on with its recommendations” on a run: `/code` offers the switch. */
+  goOnOffered?: boolean;
   onCodeOpen: (open: boolean) => void;
   use: (prompt: Prompt, project: PromptProject, overrides?: UsePromptOverrides) => Promise<boolean>;
   runCustom: (input: {
@@ -66,6 +68,7 @@ export interface ComposerPrompts {
     ownIt: boolean;
     merge: boolean;
     focus: PromptPart[];
+    goOn: boolean;
   }) => Promise<boolean>;
 }
 
@@ -794,6 +797,7 @@ function ComposerView({
       projects={prompts.projects}
       models={prompts.models}
       {...(prompts.parts ? { parts: prompts.parts } : {})}
+      goOnOffered={prompts.goOnOffered === true}
       onRunSaved={prompts.use}
       onRunCustom={prompts.runCustom}
     />
