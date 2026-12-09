@@ -15,7 +15,7 @@ import { useT } from '../i18n/react';
 import type { DeskCalm } from '../lib/calm';
 import { DEFAULT_BAR } from '../lib/calm';
 import type { Client } from '../lib/client';
-import type { DeskFound } from '../lib/desk';
+import type { DeskFound, DeskServer } from '../lib/desk';
 import { clockText, dateText, deskCopy, deskWordsCopy } from '../lib/deskCopy';
 import type { DeskAttentionItem, DeskGrid, DeskImage, DeskOutputGrid } from '../lib/grid';
 import { type PlacedOutput, SIZE_AGAIN_MS, sizeReport } from '../lib/outputs';
@@ -428,3 +428,46 @@ export function MonitorScreens({
 /** Whether an event happened on a monitor: the box's own display's touch rules don't apply there. */
 export const onMonitor = (t: EventTarget | null) =>
   t instanceof Element && t.closest('[data-monitor]') !== null;
+
+/**
+ * How the monitors show beside the box's own display: dark while it is (the night, black, pairing), dimmed while
+ * nobody is there, else their screens. Whombat away changes nothing: they keep what they showed.
+ */
+export function monitorMode(scene: string, held: boolean): MonitorMode {
+  if (held) return 'screen';
+  if (scene === 'night' || scene === 'black' || scene === 'pairing') return 'dark';
+  return scene === 'idle' ? 'dim' : 'screen';
+}
+
+/**
+ * Every server the screen of widgets names, for a server's screen to swipe through: the strip's, then the server
+ * widgets' that aren't in it.
+ */
+export function gridServers(grid: DeskGrid, calm: DeskCalm | null): DeskServer[] {
+  const out: DeskServer[] = [];
+  for (const s of calm?.strip ?? [])
+    if (s.id)
+      out.push({
+        id: s.id,
+        name: s.name,
+        mark: s.mark,
+        state: s.state,
+        note: s.say ?? '',
+        cpu: null,
+        memory: null,
+        temp: null,
+      });
+  for (const v of grid.views)
+    if (v.kind === 'server' && !out.some((s) => s.id === v.server))
+      out.push({
+        id: v.server,
+        name: v.title,
+        mark: v.mark ?? null,
+        state: v.state,
+        note: v.say ?? '',
+        cpu: null,
+        memory: null,
+        temp: null,
+      });
+  return out;
+}

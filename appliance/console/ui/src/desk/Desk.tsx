@@ -109,8 +109,9 @@ import { Night, Pairing } from './Night';
 import { FaceMood, LockChip } from './parts';
 import {
   GridGlance,
-  type MonitorMode,
+  gridServers,
   MonitorScreens,
+  monitorMode,
   onMonitor,
   useImageLoader,
   useSizeReport,
@@ -1616,47 +1617,4 @@ export function Desk({
         )}
     </div>
   );
-}
-
-/**
- * How the monitors show beside the box's own display: dark while it is (the night, black, pairing), dimmed while
- * nobody is there, else their screens. Whombat away changes nothing: they keep what they showed.
- */
-function monitorMode(scene: string, held: boolean): MonitorMode {
-  if (held) return 'screen';
-  if (scene === 'night' || scene === 'black' || scene === 'pairing') return 'dark';
-  return scene === 'idle' ? 'dim' : 'screen';
-}
-
-/**
- * Every server the screen of widgets names, for a server's screen to swipe through: the strip's, then the server
- * widgets' that aren't in it.
- */
-function gridServers(grid: DeskGrid, calm: DeskCalm | null): DeskServer[] {
-  const out: DeskServer[] = [];
-  for (const s of calm?.strip ?? [])
-    if (s.id)
-      out.push({
-        id: s.id,
-        name: s.name,
-        mark: s.mark,
-        state: s.state,
-        note: s.say ?? '',
-        cpu: null,
-        memory: null,
-        temp: null,
-      });
-  for (const v of grid.views)
-    if (v.kind === 'server' && !out.some((s) => s.id === v.server))
-      out.push({
-        id: v.server,
-        name: v.title,
-        mark: v.mark ?? null,
-        state: v.state,
-        note: v.say ?? '',
-        cpu: null,
-        memory: null,
-        temp: null,
-      });
-  return out;
 }
