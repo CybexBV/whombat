@@ -558,6 +558,7 @@ type BackupAccessResponse struct {
 	QuotaBytes int64                    `json:"quotaBytes"`
 	UsedBytes  int64                    `json:"usedBytes"`
 	TrashBytes int64                    `json:"trashBytes"`
+	HeldUntil  *int64                   `json:"heldUntil,omitempty"`
 	Others     []LinkBackupOther        `json:"others"`
 }
 
@@ -825,6 +826,7 @@ type DeviceLinkBackup struct {
 	QuotaBytes int64  `json:"quotaBytes"`
 	UsedBytes  int64  `json:"usedBytes"`
 	DeleteAt   *int64 `json:"deleteAt,omitempty"`
+	HeldUntil  *int64 `json:"heldUntil,omitempty"`
 }
 
 type WebPushRegistrationSubscriptionKeys struct {

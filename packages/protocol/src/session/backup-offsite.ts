@@ -41,7 +41,7 @@ export const LINK_BACKUP_MINOR = 127;
  * where the backups go already; `pair` the backups go to a bucket with another key; `main` the backups at their main
  * place couldn't be read; `copy` the copy itself stopped. For a `link` copy also: `link` Whombat Link didn't give
  * access (Link Backup or Link is off, or not available); `full` the account's space at Link is full even after
- * clearing older copies.
+ * clearing older copies; `held` new copies wait until removed ones Link keeps 30 days are deleted (`link.heldUntil`).
  */
 export const BackupOffsiteStep = z.enum([
   'reach',
@@ -58,6 +58,7 @@ export const BackupOffsiteStep = z.enum([
   'copy',
   'link',
   'full',
+  'held',
 ]);
 export type BackupOffsiteStep = z.infer<typeof BackupOffsiteStep>;
 
@@ -106,6 +107,11 @@ export const BackupOffsiteLinkSpace = z.object({
   usedBytes: count,
   readOnly: z.boolean(),
   deleteAt: Timestamp.nullable(),
+  /**
+   * New copies wait until this time: the account's live copies and the removed ones Link keeps 30 days fill twice its
+   * space. Null: not held. Absent from a box before it said so.
+   */
+  heldUntil: Timestamp.nullable().optional(),
 });
 export type BackupOffsiteLinkSpace = z.infer<typeof BackupOffsiteLinkSpace>;
 

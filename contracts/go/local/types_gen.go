@@ -2142,6 +2142,7 @@ type LocalLinkBackup struct {
 	QuotaBytes int64   `json:"quotaBytes"`
 	UsedBytes  int64   `json:"usedBytes"`
 	DeleteAt   *string `json:"deleteAt,omitempty"`
+	HeldUntil  *string `json:"heldUntil,omitempty"`
 }
 
 // DeskAskKind is one of "approval", "question".

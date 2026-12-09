@@ -129,6 +129,8 @@ export const DeviceLinkBackup = z.object({
   quotaBytes: ByteCount,
   usedBytes: ByteCount,
   deleteAt: EpochSeconds.optional(),
+  /** Held (4.25): while the account's live copies and removed ones kept 30 days together fill twice its space, new copies wait until this time, when the oldest removed ones are deleted (clearing older copies frees nothing then). Absent: not held. */
+  heldUntil: EpochSeconds.optional(),
 });
 export type DeviceLinkBackup = z.infer<typeof DeviceLinkBackup>;
 

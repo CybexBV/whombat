@@ -82,6 +82,10 @@ export const LinkBackupAccess = z.object({
   quotaBytes: ByteCount,
   usedBytes: ByteCount,
   trashBytes: ByteCount,
+  /**
+   * Held (4.25): while the account's live copies and removed ones kept 30 days together fill twice its space, new copies wait until this time, when the oldest removed ones are deleted (clearing older copies frees nothing then). Absent: not held.
+   */
+  heldUntil: EpochSeconds.optional(),
   others: z.array(LinkBackupOther).max(LINK_BACKUP_OTHERS_MAX),
 });
 export type LinkBackupAccess = z.infer<typeof LinkBackupAccess>;

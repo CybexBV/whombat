@@ -234,6 +234,11 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 4102444800
+            },
+            "heldUntil": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4102444800
             }
           },
           "required": [

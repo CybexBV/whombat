@@ -46,6 +46,7 @@ export const LocalLinkBackup = z.object({
   quotaBytes: ByteCount,
   usedBytes: ByteCount,
   deleteAt: Rfc3339.optional(),
+  heldUntil: Rfc3339.optional(),
 });
 export type LocalLinkBackup = z.infer<typeof LocalLinkBackup>;
 
