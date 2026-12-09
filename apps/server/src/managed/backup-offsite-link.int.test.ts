@@ -1,15 +1,21 @@
 /**
  * Whombat Link as the copy somewhere else (link-per-account.md) against a fake backup service and manager: the owner's
  * choice turns Link Backup on for the account with the ticked terms and then makes the copy there, an older app can't
- * choose it, a box without Link Backup on offer is refused, and Turn off turns Link Backup off before the copy goes.
- * Needs Postgres: the session's person, the accepted op and the audit rows are the runtime's.
+ * choose it, a box without Link Backup on offer or whose Link doesn't run yet is refused, Turn off turns Link Backup off
+ * before the copy goes (and the copy still goes once Link ended), and a box covered only by its own disk and Link says
+ * when its backups fail or are late. Needs Postgres: the session's person, the accepted op and the audit rows are the
+ * runtime's.
  */
+import { type BackupServiceStatus, MANAGER_PATHS } from '@whombat/control-contracts/local';
 import { LINK_BACKUP_MINOR } from '@whombat/protocol/session';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { boxBackupNeedsYou } from '../home/box-backup';
 import { IDS } from '../seed/test-world';
 import { useManagedRuntime } from '../test/managed';
 import type { BackupPort } from './backup';
+import { offsiteNow } from './backup-offsite';
 import { useBoxBackup } from './box-backup';
+import { managerRefusal } from './testing';
 
 const m = useManagedRuntime({ seed: true });
 
@@ -58,11 +64,12 @@ const fake: BackupPort = {
     return { status: 200, body: offsite };
   },
 };
-const status = () => ({
-  kind: 'whombat.backup-status/1' as const,
-  state: 'protected' as const,
+/** The backups' state the service reports: on the box's own disk; `backups` changes it for a test. */
+const protectedHere = (): BackupServiceStatus => ({
+  kind: 'whombat.backup-status/1',
+  state: 'protected',
   protected: true,
-  destination: { configured: true, kind: 'local', display: 'This Whombat', appendOnly: 'unknown' as const },
+  destination: { configured: true, kind: 'local', display: 'This Whombat', appendOnly: 'unknown' },
   lastSuccess: null,
   lastFailure: null,
   lastAttemptOk: true,
@@ -72,6 +79,8 @@ const status = () => ({
   running: null,
   updatedAt: '2026-12-09T09:00:00Z',
 });
+let backups = protectedHere();
+const status = () => backups;
 
 let owner: Awaited<ReturnType<typeof m.enroll>>;
 
@@ -84,7 +93,9 @@ beforeAll(async () => {
 afterEach(async () => {
   calls.length = 0;
   offsite = none();
+  backups = protectedHere();
   m.manager.linkBackupSets.length = 0;
+  m.manager.linkBackupFails = null;
   m.manager.setLink('on', { offer: OFFER });
   await m.runtime.link.refresh();
 });
@@ -117,12 +128,34 @@ describe('Whombat Link as the copy somewhere else', () => {
     });
     expect(m.manager.linkBackupSets).toEqual([{ on: true, terms: TERMS }]);
     expect(calls).toContainEqual({ method: 'PUT', path: '/v1/offsite', body: { provider: 'link' } });
-    // Turned on already (another box of the account did): no second switch, only the copy.
+    // On already, as far as this box heard (another box of the account turned it on, or it was turned off on the
+    // account site an hour ago): the switch goes to control all the same, with the terms ticked here.
     calls.length = 0;
     m.manager.linkBackupSets.length = 0;
     await c.request('backup.setOffsite', { provider: 'link', terms: TERMS });
-    expect(m.manager.linkBackupSets).toEqual([]);
+    expect(m.manager.linkBackupSets).toEqual([{ on: true, terms: TERMS }]);
     expect(calls).toContainEqual({ method: 'PUT', path: '/v1/offsite', body: { provider: 'link' } });
+  });
+
+  it('is a choice only once Link runs: not while it is still starting', async () => {
+    m.manager.setLink('starting', { offer: OFFER });
+    await m.runtime.link.refresh();
+    const c = await m.client(owner, { minor: LINK_BACKUP_MINOR });
+    expect(await c.request('backup.offsite', {})).toMatchObject({
+      t: 'result',
+      output: { link: { available: false } },
+    });
+    expect(await c.request('backup.setOffsite', { provider: 'link', terms: TERMS })).toMatchObject({
+      t: 'error',
+      details: { code: 'backup_offsite_failed', step: 'link' },
+    });
+    expect(m.manager.linkBackupSets).toEqual([]);
+    m.manager.setLink('grace', { offer: OFFER });
+    await m.runtime.link.refresh();
+    expect(await c.request('backup.offsite', {})).toMatchObject({
+      t: 'result',
+      output: { link: { available: true } },
+    });
   });
 
   it('isn’t a choice for an older app, which doesn’t see a Link copy either', async () => {
@@ -160,5 +193,58 @@ describe('Whombat Link as the copy somewhere else', () => {
     });
     expect(m.manager.linkBackupSets).toEqual([{ on: false }]);
     expect(calls.map((x) => `${x.method} ${x.path}`)).toContain('DELETE /v1/offsite');
+  });
+
+  it('takes the Link copy away after Link ended, when control says this box has no Link any more', async () => {
+    await linkOn();
+    const c = await m.client(owner, { minor: LINK_BACKUP_MINOR });
+    await c.request('backup.setOffsite', { provider: 'link', terms: TERMS });
+    // The manager passes control's refusal on, its codes first, as the real one answers it.
+    const refused = (message: string) => managerRefusal(MANAGER_PATHS.linkBackupSet, message);
+    m.manager.linkBackupFails = refused('conflict link_off: control refused link.backup.set: HTTP 409');
+    calls.length = 0;
+    expect(await c.request('backup.removeOffsite', {})).toMatchObject({
+      t: 'result',
+      output: { offsite: null },
+    });
+    expect(calls.map((x) => `${x.method} ${x.path}`)).toContain('DELETE /v1/offsite');
+    // Any other refusal keeps the copy: Link Backup may still be on for the account.
+    m.manager.linkBackupFails = null;
+    await c.request('backup.setOffsite', { provider: 'link', terms: TERMS });
+    m.manager.linkBackupFails = refused('rate_limited: control refused link.backup.set: link_off later');
+    calls.length = 0;
+    expect(await c.request('backup.removeOffsite', {})).toMatchObject({ t: 'error' });
+    expect(calls.map((x) => `${x.method} ${x.path}`)).not.toContain('DELETE /v1/offsite');
+  });
+
+  it('says when backups on the box’s own disk fail or are late while Link keeps the copy', async () => {
+    await linkOn();
+    offsite = linkDoc();
+    await offsiteNow(m.t.services, { fresh: true });
+    const inbox = async () =>
+      boxBackupNeedsYou({
+        db: m.t.services.db,
+        burrowId: 'b',
+        personId: IDS.mara,
+        now: new Date(),
+        services: m.t.services,
+      });
+    const hourAgo = new Date(Date.now() - 60 * 60_000).toISOString();
+    backups = {
+      ...protectedHere(),
+      state: 'failing',
+      protected: false,
+      lastSuccess: { at: '2026-12-08T03:00:00Z' } as never,
+      lastFailure: { at: hourAgo, stage: 'upload', reason: 'The disk is full.' } as never,
+      lastAttemptOk: false,
+      updatedAt: hourAgo,
+    };
+    expect(await inbox()).toEqual([
+      expect.objectContaining({ ref: { kind: 'backup', id: 'late:2026-12-08T03:00:00Z' }, severity: 'bad' }),
+    ]);
+    backups = { ...protectedHere(), state: 'stale', lastSuccess: { at: '2026-12-07T03:00:00Z' } as never };
+    expect(await inbox()).toEqual([
+      expect.objectContaining({ ref: { kind: 'backup', id: 'late:2026-12-07T03:00:00Z' }, severity: 'warn' }),
+    ]);
   });
 });

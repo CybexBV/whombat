@@ -164,7 +164,13 @@ import {
 import { requestUnixHttp, UnixHttpError } from '@whombat/node-io/http';
 import type { TailscaleStatus } from '@whombat/protocol/session';
 import type { z } from 'zod';
-import { type AdmissionTicket, type ControlPushRequest, ManagerCallError, type ManagerPort } from './ports';
+import {
+  type AdmissionTicket,
+  type ControlPushRequest,
+  ManagerCallError,
+  type ManagerPort,
+  refusalCodesOf,
+} from './ports';
 
 /** Answers of the manager (MR-16): 64 KiB, except the feedback drop's (FD-21, FD-33). */
 const ANSWER_MAX_BYTES = 64 * 1024;
@@ -246,13 +252,22 @@ export class ManagerSocketClient implements ManagerPort {
     const status = response.status || 500;
     if (status >= 300) {
       let code = 'error';
+      let refusal: string[] = [];
       try {
-        const parsed = JSON.parse(text) as { error?: { code?: unknown } };
+        const parsed = JSON.parse(text) as { error?: { code?: unknown; message?: unknown } };
         if (typeof parsed.error?.code === 'string') code = parsed.error.code.slice(0, 64);
+        if (code === 'control_refused' && typeof parsed.error?.message === 'string')
+          refusal = refusalCodesOf(parsed.error.message);
       } catch {
         /* not a LocalError */
       }
-      throw new ManagerCallError(path, status, code, `manager ${path}: ${status} ${text.slice(0, 200)}`);
+      throw new ManagerCallError(
+        path,
+        status,
+        code,
+        `manager ${path}: ${status} ${text.slice(0, 200)}`,
+        refusal,
+      );
     }
     try {
       return (text ? JSON.parse(text) : {}) as T;

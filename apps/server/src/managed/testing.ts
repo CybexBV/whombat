@@ -97,6 +97,7 @@ import {
   type Frame,
   ManagerCallError,
   type ManagerPort,
+  refusalCodesOf,
   type SecureMessageChannel,
 } from './ports';
 import type { ManagedRuntime } from './runtime';
@@ -269,7 +270,13 @@ export class FakeFeedbackControl {
  */
 export function managerRefusal(path: string, message: string): ManagerCallError {
   const body = JSON.stringify({ error: { code: 'control_refused', message } });
-  return new ManagerCallError(path, 502, 'control_refused', `manager ${path}: 502 ${body}`);
+  return new ManagerCallError(
+    path,
+    502,
+    'control_refused',
+    `manager ${path}: 502 ${body}`,
+    refusalCodesOf(message),
+  );
 }
 
 export class FakeManager implements ManagerPort {

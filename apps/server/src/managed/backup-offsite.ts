@@ -152,16 +152,17 @@ export function linkSpaceOf(link: LocalLinkStatus | null | undefined): BackupOff
 }
 
 /**
- * Whether the owner may choose Whombat Link as the place (pure): Link runs (starting, on or grace) and control's offer
- * says Link Backup is available; `on` when the account has it on already.
+ * Whether the owner may choose Whombat Link as the place (pure): Link runs (`running`: on or grace, as the manager said
+ * it; a Link still starting has no account to keep the copies yet) and control's offer says Link Backup is available;
+ * `on` when the account has it on already.
  */
 export function linkChoiceOf(
   link: LocalLinkStatus | null | undefined,
-  active: boolean,
+  running: boolean,
 ): BackupOffsiteLinkChoice {
   const b = link?.backup;
   return {
-    available: active && link?.offer?.backupAvailable === true,
+    available: running && link?.offer?.backupAvailable === true,
     on: !!b?.on && !b.deleteAt,
     quotaBytes: b?.quotaBytes ?? null,
     usedBytes: b?.usedBytes ?? null,
@@ -315,7 +316,7 @@ function answerFor(
   const minor = c.principal.protocolMinor;
   if ((minor ?? 0) < LINK_BACKUP_MINOR) return { offsite: offsiteForApp(offsite, minor) };
   const link = linkOf(c.services);
-  return { offsite, ...(link ? { link: linkChoiceOf(link.view().link, link.active()) } : {}) };
+  return { offsite, ...(link ? { link: linkChoiceOf(link.view().link, link.running()) } : {}) };
 }
 
 /** The answer after a change: read again (a failed read says what was asked for: none after a removal). */
@@ -344,8 +345,8 @@ async function switchRefusal(c: SessionOpContext, err: unknown): Promise<ApiErro
 
 /**
  * Whombat Link as the place (link-per-account.md): only from an app that knows it, while Link runs and control offers
- * Link Backup. The account's Link Backup goes on first with the terms the owner ticked (unless it is on already), then
- * the backup service makes its copy there; a box with no place for its backups gets its own disk as the main place.
+ * Link Backup. The account's Link Backup goes on first with the terms the owner ticked, then the backup service makes its
+ * copy there; a box with no place for its backups gets its own disk as the main place.
  */
 async function setLink(c: SessionOpContext, input: LinkInput) {
   if ((c.principal.protocolMinor ?? 0) < LINK_BACKUP_MINOR)
@@ -354,19 +355,20 @@ async function setLink(c: SessionOpContext, input: LinkInput) {
     });
   const link = linkOf(c.services);
   const set = c.manager?.linkBackupSet?.bind(c.manager);
-  const choice = link ? linkChoiceOf(link.view().link, link.active()) : null;
+  const choice = link ? linkChoiceOf(link.view().link, link.running()) : null;
   if (!link || !set || !choice?.available) throw await linkRefused(c);
   const backup = port(c);
   // Accepted before control and the service are called: making the copy's repository at Link takes a while.
   await c.services.pipeline.transactAccount(async () => {});
-  if (!choice.on) {
-    await externalEffect('backup.offsite', () => set({ on: true, terms: input.terms })).catch(
-      async (err: unknown) => {
-        throw await switchRefusal(c, err);
-      },
-    );
-    await link.refresh().catch(() => {});
-  }
+  // Asked also when Link Backup looks on already: what this box last heard may be an hour old (turned off on the
+  // account site or on another box since), and control records the terms the owner ticked here. Turning on what is on
+  // changes nothing there.
+  await externalEffect('backup.offsite', () => set({ on: true, terms: input.terms })).catch(
+    async (err: unknown) => {
+      throw await switchRefusal(c, err);
+    },
+  );
+  await link.refresh().catch(() => {});
   const res = await externalEffect('backup.offsite', () =>
     backup.call('PUT', '/v1/offsite', { provider: 'link' }, { deadlineMs: SET_DEADLINE_MS }),
   );
@@ -379,7 +381,8 @@ async function setLink(c: SessionOpContext, input: LinkInput) {
 
 /**
  * Link Backup off for the account, as the owner's Turn off of a Link copy says. A box whose Link doesn't run any more
- * (404, control's `link_off`) has nothing to turn off there; the copy here goes all the same.
+ * (the manager's 404, or control's `link_off` refusal passed on) has nothing to turn off there; the copy here goes all
+ * the same.
  */
 async function linkBackupOff(c: SessionOpContext): Promise<void> {
   const set = c.manager?.linkBackupSet?.bind(c.manager);
@@ -387,7 +390,7 @@ async function linkBackupOff(c: SessionOpContext): Promise<void> {
   try {
     await externalEffect('backup.offsite', () => set({ on: false }));
   } catch (err) {
-    const gone = err instanceof ManagerCallError && (err.status === 404 || /^link_off\b/.test(err.message));
+    const gone = err instanceof ManagerCallError && (err.status === 404 || err.refusal.includes('link_off'));
     if (!gone) throw await switchRefusal(c, err);
   }
   await linkOf(c.services)

@@ -316,10 +316,24 @@ export class ManagerCallError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    /**
+     * Control's codes when the manager passes control's refusal on (502 `control_refused`): the words its message starts
+     * with (“conflict link_off: control refused link.backup.set …”); empty for any other answer.
+     */
+    readonly refusal: readonly string[] = [],
   ) {
     super(message);
     this.name = 'ManagerCallError';
   }
+}
+
+/**
+ * Control's codes at the head of the manager's `control_refused` message: the words before its first colon, never one
+ * that only shows up later in control's own words.
+ */
+export function refusalCodesOf(message: string): string[] {
+  const head = message.split(':', 1)[0] ?? '';
+  return head.split(/\s+/).filter((word) => /^[a-z][a-z0-9_]*$/.test(word));
 }
 
 /**
