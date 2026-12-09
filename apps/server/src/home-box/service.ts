@@ -5,10 +5,10 @@
  * - Links under Whombat's own content key (`whombatIdentity`), keeping one mode-0600 `HomeLinkFile` per linked Home
  *   box in `$WHOMBAT_HOME/home-links/<box>.json` (at most `HOME_LINK_FILES_MAX` = 8).
  * - Answers Whombat's own calls on `homeBox.call` at Home API major 2: `boxes`, `boxes.add`, `join.find`, `unlink`,
- *   `tunnel.open`, `tunnel.send`, `tunnel.close`, `backups`, `backups.delete`. Refuses 1.x with `unsupported_version`
- *   (`whoMustUpdate: 'whombat'`) and Home-box-only calls with `unknown_call`.
+ *   `tunnel.open`, `tunnel.send`, `tunnel.close`, `backups`, `backups.delete`, `ha.candidates`, `ha.handOver`. Refuses
+ *   1.x with `unsupported_version` (`whoMustUpdate: 'whombat'`) and Home-box-only calls with `unknown_call`.
  * - Enforces `whombatOwner` (`not_allowed`, `need: 'owner'`): anyone signed in may call `join.find` and tunnels; only
- *   the Whombat's owner manages its links and kept backups.
+ *   the Whombat's owner manages its links, kept backups, and Home Assistant candidate checks and token hand-over.
  * - Carries sealed tunnels (`HomeTunnelManager`) unread between the opening session (`homebox:<tunnel>`) and either a
  *   waiting Home box's letters port or a linked Home box over its link.
  * - Publishes link changes (`links`, `link`) only on the owner's `me:<principalId>` topic. Never publishes the Home
@@ -75,6 +75,7 @@ import type { ControlPushOptions } from '../push/sender';
 import type { Services } from '../services';
 import { buildInfo } from '../version';
 import { HOME_BACKUP_MAX_BYTES, HomeBackupError, HomeBackupShelf, homeBackupPlaceOf } from './backups';
+import { type HaHandoverOptions, handOverHomeAssistant, listHaCandidates } from './ha-handover';
 import {
   type BoxAnswerResult,
   type BoxAskBytes,
@@ -143,9 +144,10 @@ export interface HomeBoxServiceOptions {
   };
   /** The backup service's local API: where the box backs up to, and so where the Home box's backups go. */
   readonly backupPort?: BackupPort;
-  /** Overrides (tests): the Home box's backups, Home's release channel, join-waiting notification hook. */
+  /** Overrides (tests): the Home box's backups, Home's release channel, join-waiting notification hook, HA hand-over. */
   readonly backups?: HomeBackupShelf;
   readonly releases?: HomeReleases;
+  readonly haHandover?: HaHandoverOptions;
   readonly onJoinWaiting?: (info: {
     readonly box: PeerIdString;
     readonly principal: string;
@@ -190,6 +192,7 @@ export class HomeBoxService {
   private readonly linkOptions: NonNullable<HomeBoxServiceOptions['link']>;
   private readonly backups: HomeBackupShelf;
   private readonly releases: HomeReleases;
+  private readonly haHandover?: HaHandoverOptions;
   private readonly onJoinWaiting?: HomeBoxServiceOptions['onJoinWaiting'];
   private readonly spoolDir: string;
   private readonly tunnels: HomeTunnelManager;
@@ -223,6 +226,7 @@ export class HomeBoxService {
         baseUrl: services.config.WHOMBAT_HOME_RELEASES_URL,
         policy: { allowPrivate: services.config.WHOMBAT_OUTBOUND_ALLOW_PRIVATE === true },
       });
+    this.haHandover = options.haHandover;
     this.onJoinWaiting = options.onJoinWaiting;
     this.spoolDir = join(this.whombatHome, 'home-box-spool');
     this.tunnels = new HomeTunnelManager({
@@ -481,7 +485,7 @@ export class HomeBoxService {
       return answerErr(HOME_API, parsed.error);
     }
 
-    const isOwner = !isMemberSession(principal);
+    const isOwner = !isMemberSession(principal) && !principal.assistant && Boolean(principal.account);
     if (HOME_CALLS[parsed.call].whombatOwner && !isOwner) {
       return answerErr(HOME_API, { code: 'not_allowed', need: 'owner' });
     }
@@ -522,6 +526,12 @@ export class HomeBoxService {
         const { box, name } = parsed.input as { box: PeerIdString; name: string };
         return this.deleteBackup(box, name);
       }
+      case 'ha.candidates':
+        return this.handleHaCandidates();
+      case 'ha.handOver': {
+        const { connection, box } = parsed.input as { connection: string; box: PeerIdString };
+        return this.handleHaHandOver(connection, box);
+      }
       default:
         return answerErr(HOME_API, { code: 'unknown_call', call: call.call.slice(0, 64) });
     }
@@ -535,6 +545,30 @@ export class HomeBoxService {
       return linkedBoxOf(entry.file, st ? { state: st.state, since: st.since } : null);
     });
     return answerOk(HOME_API, { boxes });
+  }
+
+  private async handleHaCandidates(): Promise<HomeAnswer> {
+    const out = await listHaCandidates(this.services, this.haHandover);
+    return answerOk(HOME_API, out);
+  }
+
+  private async handleHaHandOver(connection: string, box: PeerIdString): Promise<HomeAnswer> {
+    const entry = this.links.get(box);
+    if (entry?.file.link.state !== 'linked') {
+      return answerErr(HOME_API, { code: 'not_linked' });
+    }
+    const role = entry.file.link.you.role;
+    if (role !== 'owner' && role !== 'admin') {
+      return answerErr(HOME_API, { code: 'not_allowed', need: 'admin' });
+    }
+    const res = await handOverHomeAssistant(
+      this.services,
+      connection,
+      box,
+      entry.file.link.name,
+      this.haHandover,
+    );
+    return res.ok ? answerOk(HOME_API, res.output) : answerErr(HOME_API, res.error);
   }
 
   private async handleJoinFind(): Promise<HomeAnswer> {
