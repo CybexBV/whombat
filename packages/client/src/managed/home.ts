@@ -74,6 +74,9 @@ export function homeText(locale?: string | null) {
     quiet: (ago: string) => interpolate(w.quiet, { ago }),
     emptyTitle: w.emptyTitle,
     emptySub: w.emptySub,
+    /** A Whombat Home box: its row's kind line and name, and how to add the first one. */
+    homeBox: w.homeBox,
+    addHome: w.addHome,
     steps: [w.steps.install, w.steps.easy, w.steps.code],
     download: w.download,
     offer: interpolate(w.offer, { price: prices.t('link.price'), priceYear: prices.t('link.priceYear') }),
@@ -107,6 +110,8 @@ export function addText(locale?: string | null) {
     confirmName: (name: string) => interpolate(w.confirmName, { name }),
     gets: [w.gets.one, w.gets.two, w.gets.three],
     doneTitle: (name: string) => interpolate(w.doneTitle, { name }),
+    /** The lines that name the kind, for a code a Whombat Home box shows. */
+    home: { ...w.home, showing: (code: string) => interpolate(w.home.showing, { code }) },
   } as const;
 }
 
@@ -198,6 +203,8 @@ export function withPasskeyAsk(url: string): string {
 /** A row of the home page. */
 export interface HomeRow {
   device: string;
+  /** A Whombat, or a Whombat Home box the account has in Whombat Link (a house, opened in its own pages). */
+  kind: 'whombat' | 'homebox';
   name: string;
   tone: HomeTone;
   /** The line under the name, before the address. */
@@ -206,9 +213,14 @@ export interface HomeRow {
   host: string | null;
   /**
    * `url`: its own address; `here`: this site opens it (an older organization's Whombat); `app`: this device is let in
-   * and opens it in the app (a Whombat it joined); null: not now.
+   * and opens it in the app (a Whombat it joined); `home`: a Whombat Home box's own pages, by its key; null: not now.
    */
-  open: { kind: 'url'; url: string } | { kind: 'here' } | { kind: 'app' } | null;
+  open:
+    | { kind: 'url'; url: string }
+    | { kind: 'here' }
+    | { kind: 'app' }
+    | { kind: 'home'; box: string }
+    | null;
   openedLast: boolean;
   /** Its Link, when it has one: Remove takes it out. */
   link: LinkedBox | null;
@@ -271,6 +283,11 @@ export function homeRows(input: {
   timeZone?: string;
   /** The language of the lines (English when none is given). */
   locale?: string | null;
+  /**
+   * The key of a Whombat Home box the account lists, from what this device keeps (the account's list has none); null
+   * when this device doesn't know it. Absent: no Home box opens from here.
+   */
+  homeKeyOf?: (box: LinkedBox) => string | null;
 }): HomeRow[] {
   const { locale } = input;
   const now = input.now ?? Date.now();
@@ -290,10 +307,12 @@ export function homeRows(input: {
   };
   const rows: HomeRow[] = boxes.map((box) => {
     const line = linkWhombatLine(box, now, input.timeZone, locale);
+    if (box.kind === 'homebox') return homeBoxRow(box, line, input.homeKeyOf?.(box) ?? null, words);
     const url = line.opens ? whombatUrl(box.host) : null;
     const k = take(knownFor(known, box.device, box.host));
     return {
       device: box.device,
+      kind: 'whombat',
       name: nameOf(k, box.name) ?? whombatLinkText(locale).yourWhombatTitle,
       tone: line.tone,
       text: line.text,
@@ -316,6 +335,7 @@ export function homeRows(input: {
       if (k)
         retired.push({
           device: a.device,
+          kind: 'whombat',
           name: nameOf(undefined, a.name) ?? k.name ?? a.device,
           tone: 'mut',
           text: words.retired,
@@ -342,6 +362,7 @@ export function homeRows(input: {
     const untold = a.revocationsPending > 0 ? copy.appliances.pendingRevocations(a.revocationsPending) : null;
     rows.push({
       device: a.device,
+      kind: 'whombat',
       name: nameOf(k, a.name) ?? a.device,
       tone: untold ? 'warn' : a.ownAddress ? 'mut' : online ? 'ok' : 'mut',
       text: untold ? `${seen} · ${untold}` : seen,
@@ -363,6 +384,7 @@ export function homeRows(input: {
     listed.add(k.device);
     rows.push({
       device: k.device,
+      kind: 'whombat',
       name: nameOf(k, null) ?? whombatLinkText(locale).yourWhombatTitle,
       tone: 'mut',
       text: null,
@@ -380,6 +402,34 @@ export function homeRows(input: {
   if (rows.length > 1 && ordered[0] && ordered[0].device === input.lastOpened) ordered[0].openedLast = true;
   // Retired ones last: nothing to open there.
   return [...ordered, ...retired];
+}
+
+/**
+ * A Whombat Home box the account has in Whombat Link: a house that says it is a Whombat Home, then its Link's state.
+ * It opens in its own pages when this device knows its key, never at its address (that is no Whombat page). Nothing
+ * this device keeps for Whombats is about it, so only Remove from Whombat Link is offered beside Open.
+ */
+function homeBoxRow(
+  box: LinkedBox,
+  line: WhombatLine,
+  key: string | null,
+  words: ReturnType<typeof homeText>,
+): HomeRow {
+  return {
+    device: box.device,
+    kind: 'homebox',
+    name: box.name?.trim() || words.homeBox.name,
+    tone: line.tone,
+    text: line.text ? `${words.homeBox.kind} · ${line.text}` : words.homeBox.kind,
+    host: null,
+    open: key ? { kind: 'home', box: key } : null,
+    openedLast: false,
+    link: box,
+    appliance: null,
+    known: null,
+    retired: false,
+    letIn: false,
+  };
 }
 
 /**

@@ -308,7 +308,7 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       },
       web: {
         usePhone:
-          'The first time, claim it with the Whombat app on a phone on the same Wi-Fi: Add a box, Whombat Home, then type the six letters on its screen.',
+          'The first time, claim it with the Whombat app on a phone on the same Wi-Fi: Add a box → Whombat Home, then type the six letters on its screen.',
         getAndroid: 'Get it for Android',
         getIphone: 'Get it for iPhone',
         opensHere: 'Once its own Link is on, it opens here too.',
@@ -626,10 +626,10 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       },
       web: {
         usePhone:
-          'Claim hem de eerste keer met de Whombat-app op een telefoon op dezelfde Wi-Fi: Box toevoegen, Whombat Home, en typ dan de zes letters op zijn scherm.',
+          'Claim hem de eerste keer met de Whombat-app op een telefoon op dezelfde Wi-Fi: Box toevoegen → Whombat Home, en typ dan de zes letters op zijn scherm.',
         getAndroid: 'Download voor Android',
         getIphone: 'Download voor iPhone',
-        opensHere: 'Zodra zijn eigen Link aan staat, opent hij ook hier.',
+        opensHere: 'Zodra zijn eigen Link aan staat, open je hem ook hier.',
         notHere:
           'Deze browser is nog geen manier van je om in deze Home-box te komen. Maak op je telefoon in zijn Mensen een uitnodiging voor jezelf, en open de link dan hier.',
         inviteNoRoute:

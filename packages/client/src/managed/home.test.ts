@@ -3,6 +3,7 @@ import type { ApplianceSummary, LinkAccount } from './control';
 import {
   boxHasAccount,
   boxMenuRows,
+  type HomeRow,
   homePlanLine,
   homeRowActions,
   homeRowLine,
@@ -187,6 +188,47 @@ describe('the home’s rows', () => {
       forget: true,
       remove: false,
     });
+  });
+  it('a Whombat Home box: a house of its kind, opened in its own pages by its key, never at its address', () => {
+    const homeBox = box({ device: 'wb-home', name: null, kind: 'homebox', host: 'linden.whombat.app' });
+    const keyed = homeRows({
+      account: account([homeBox]),
+      // A record this device keeps for a Whombat at the same address isn't about the Home box.
+      known: [
+        { enrolled: true, device: 'peer_x', ownAddress: 'https://linden.whombat.app/' } as KnownAppliance,
+      ],
+      lastOpened: null,
+      now,
+      homeKeyOf: (b) => (b.device === 'wb-home' ? '12D3KooWHome' : null),
+    });
+    expect(keyed[0]).toMatchObject({
+      kind: 'homebox',
+      name: 'Your Whombat Home',
+      text: 'Whombat Home',
+      open: { kind: 'home', box: '12D3KooWHome' },
+      known: null,
+    });
+    expect(keyed.map((r) => r.device)).toEqual(['wb-home', 'peer_x']);
+    // Its Link's state follows the kind; without a key nothing opens it.
+    const [starting] = homeRows({
+      account: account([{ ...homeBox, name: 'Linden Lane', state: 'starting', host: null }]),
+      lastOpened: null,
+      now,
+    });
+    expect(starting).toMatchObject({ kind: 'homebox', name: 'Linden Lane', open: null });
+    expect(starting?.text).toMatch(/^Whombat Home · \S/);
+    // Only Open and Remove from Whombat Link.
+    expect(homeRowActions({ ...(keyed[0] as HomeRow) }, { owner: true, opensHere: true })).toEqual({
+      open: true,
+      letIn: false,
+      settings: false,
+      rename: false,
+      look: false,
+      forget: false,
+      remove: true,
+    });
+    // A Whombat stays a Whombat.
+    expect(homeRows({ account: account([box()]), lastOpened: null, now })[0]?.kind).toBe('whombat');
   });
   it('“Online” only while this device’s connection is open', () => {
     const row = { tone: 'mut' as const, text: 'Not heard from since 4 hours ago' };
