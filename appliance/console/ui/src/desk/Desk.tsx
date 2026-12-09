@@ -32,7 +32,6 @@ import {
 } from '../lib/askQueue';
 import { askViewOf } from '../lib/askView';
 import { burnIn, driftAt } from '../lib/burnin';
-import type { DeskCalm } from '../lib/calm';
 import type { Client } from '../lib/client';
 import { conversation, sessionSig } from '../lib/conversation';
 import { type DecideAnswer, type Decision, decideBody, parseDecideAnswer } from '../lib/decide';
@@ -84,7 +83,6 @@ import {
   parseHeard,
   withHeard,
 } from '../lib/dictation';
-import type { DeskGrid } from '../lib/grid';
 import {
   lookQuestion,
   lookQuietBody,
@@ -109,8 +107,9 @@ import { Night, Pairing } from './Night';
 import { FaceMood, LockChip } from './parts';
 import {
   GridGlance,
-  type MonitorMode,
+  gridServers,
   MonitorScreens,
+  monitorMode,
   onMonitor,
   useImageLoader,
   useSizeReport,
@@ -1300,6 +1299,12 @@ export function Desk({
           found={glance.found ?? null}
           appUrl={props.appUrl}
           onFoundDismiss={props.onFoundDismiss}
+          savedPageId={state.pages?.box}
+          onRememberPage={
+            held
+              ? undefined
+              : (pageId) => void client.post('/api/screen/page', { screen: 'box', pageId }).catch(() => {})
+          }
           name={desk.name ?? burrow ?? ''}
           paired={paired}
           power={desk.power}
@@ -1597,53 +1602,17 @@ export function Desk({
               unlocked={unlocked}
               onlyTime={!unlocked && paired?.lockedView === 'time'}
               loadImage={loadImage}
+              savedPages={state.pages}
+              onRememberPage={
+                held
+                  ? undefined
+                  : (screen, pageId) =>
+                      void client.post('/api/screen/page', { screen, pageId }).catch(() => {})
+              }
             />
           </FaceMood>,
           monitorsHost,
         )}
     </div>
   );
-}
-
-/**
- * How the monitors show beside the box's own display: dark while it is (the night, black, pairing), dimmed while
- * nobody is there, else their screens. Whombat away changes nothing: they keep what they showed.
- */
-function monitorMode(scene: string, held: boolean): MonitorMode {
-  if (held) return 'screen';
-  if (scene === 'night' || scene === 'black' || scene === 'pairing') return 'dark';
-  return scene === 'idle' ? 'dim' : 'screen';
-}
-
-/**
- * Every server the screen of widgets names, for a server's screen to swipe through: the strip's, then the server
- * widgets' that aren't in it.
- */
-function gridServers(grid: DeskGrid, calm: DeskCalm | null): DeskServer[] {
-  const out: DeskServer[] = [];
-  for (const s of calm?.strip ?? [])
-    if (s.id)
-      out.push({
-        id: s.id,
-        name: s.name,
-        mark: s.mark,
-        state: s.state,
-        note: s.say ?? '',
-        cpu: null,
-        memory: null,
-        temp: null,
-      });
-  for (const v of grid.views)
-    if (v.kind === 'server' && !out.some((s) => s.id === v.server))
-      out.push({
-        id: v.server,
-        name: v.title,
-        mark: v.mark ?? null,
-        state: v.state,
-        note: v.say ?? '',
-        cpu: null,
-        memory: null,
-        temp: null,
-      });
-  return out;
 }

@@ -91,6 +91,16 @@ let
         echo "cpufreq: energy_performance_preference set to ${cfg.cpuPreference} on $applied CPUs"
       fi
     ''}
+    ${lib.optionalString (cfg.gpuPowerLevel != null) ''
+      for dpm in /sys/class/drm/card*/device/power_dpm_force_performance_level; do
+        [ -w "$dpm" ] || continue
+        if echo "${cfg.gpuPowerLevel}" > "$dpm" 2>/dev/null; then
+          echo "amdgpu: ''${dpm#/sys/class/drm/} set to $(cat "$dpm" 2>/dev/null)"
+        else
+          echo "amdgpu: ''${dpm#/sys/class/drm/} refused ${cfg.gpuPowerLevel}"
+        fi
+      done
+    ''}
   '';
 in
 {
@@ -141,6 +151,21 @@ in
       description = ''
         CPU energy/performance preference where the cpufreq driver offers it (`energy_performance_preference`): lets
         idle cores drop clocks while keeping full boost for bursts. null leaves the kernel's own setting.
+      '';
+    };
+    gpuPowerLevel = mkOption {
+      type = types.nullOr (
+        types.enum [
+          "auto"
+          "low"
+          "high"
+        ]
+      );
+      default = "low";
+      description = ''
+        AMDGPU DPM performance level (`power_dpm_force_performance_level`) where supported: keeps Radeon integrated
+        GPUs from boosting memory and fabric clocks to max for 60 fps 2D dashboard compositing, keeping desk appliances
+        cool and fanless. null leaves the driver default.
       '';
     };
   };
@@ -209,8 +234,8 @@ in
           ACTION=="add", SUBSYSTEM=="power_supply", ATTR{type}=="Battery", TEST=="charge_control_end_threshold", ATTR{charge_control_end_threshold}="${toString cfg.chargeLimit}"
         '';
       })
-      (lib.mkIf (cfg.profile != null || cfg.cpuPreference != null) {
-        # After udev trigger so platform drivers (asus-wmi, thinkpad_acpi, amd-pstate) have exposed their sysfs knobs.
+      (lib.mkIf (cfg.profile != null || cfg.cpuPreference != null || cfg.gpuPowerLevel != null) {
+        # After udev trigger so platform drivers (asus-wmi, thinkpad_acpi, amd-pstate, amdgpu) have exposed their sysfs knobs.
         systemd.services.whombat-power-profile = {
           description = "Set quiet thermal and CPU power defaults where the hardware offers them";
           wantedBy = [ "multi-user.target" ];

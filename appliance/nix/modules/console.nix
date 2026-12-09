@@ -246,6 +246,7 @@ in
           ExecStart = lib.concatStringsSep " " [
             "${cfg.package}/bin/whombat-console --serve 127.0.0.1:${toString cfg.guiPort}"
             "--ui ${cfg.uiPackage}/share/whombat-console-ui --token-file ${tokenDir}/token"
+            "--pages-file /var/lib/whombat-console/pages.json"
             serverArgs
             # The desk (NX-160): a path socket works from this namespace (PrivateNetwork= keeps only abstract sockets
             # and IP apart) and on the read-only /run (connect needs write permission on the socket, not the mount).
@@ -260,8 +261,10 @@ in
           RestartSec = 1;
           NoNewPrivileges = true;
           ProtectSystem = "strict";
-          # The token (NX-78): the only place it writes.
+          # The token (NX-78) and remembered last page per screen across restarts.
           ReadWritePaths = [ tokenDir ];
+          StateDirectory = "whombat-console";
+          StateDirectoryMode = "0700";
           ProtectHome = true;
           PrivateTmp = true;
           PrivateDevices = true;

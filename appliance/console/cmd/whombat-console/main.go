@@ -77,6 +77,7 @@ func main() {
 	deskSocket := flag.String("desk-socket", "", "the runtime's desk socket (the page's desk; on tty1: N for new letters)")
 	deskPeer := flag.Int("desk-peer-uid", -1, "with --desk-socket: the uid that must serve it (the runtime's)")
 	startFile := flag.String("start-file", "", "why the first start can't finish (the provisioning unit's file; CG-409)")
+	pagesFile := flag.String("pages-file", "", "with --serve: JSON file remembering each screen's last shown page across restarts")
 	flag.Parse()
 	// The runtime's state, and on the starting screen why the first start can't finish.
 	load := func() screen.Screen {
@@ -104,6 +105,9 @@ func main() {
 	}
 	if deskClient != nil && (*serve != "" || (*once && *asJSON)) {
 		api.WithDesk(deskClient)
+	}
+	if *serve != "" && *pagesFile != "" {
+		api.WithPagesFile(*pagesFile)
 	}
 	// The text console offers new letters only when it can ask the runtime for them.
 	textLoad := func() screen.Screen {
