@@ -426,9 +426,18 @@ func Configure(ctx context.Context, c *state.Config, req Request) (*Result, erro
 
 // OwnDisk makes the box's own disk the main place (`local`, its own repository under the state directory): a box with
 // no place that turns Whombat Link's Link Backup on keeps its backups there, with the copy at Link (Whombat
-// link-per-account.md). The repository keeps the box's password; one there already is joined.
+// link-per-account.md). The repository keeps the box's password; one there already is joined, and one this password
+// doesn't open (made before the box was brought back with another Whombat's key) is set aside for a new one.
 func OwnDisk(ctx context.Context, c *state.Config) (*Result, error) {
-	return Configure(ctx, c, Request{Repository: listing.LocalRepositoryPath(c), AllowInit: true, AllowLocal: true})
+	req := Request{Repository: listing.LocalRepositoryPath(c), AllowInit: true, AllowLocal: true}
+	res, err := Configure(ctx, c, req)
+	if !errors.Is(err, ErrForeignRepository) {
+		return res, err
+	}
+	if err := ownDiskAside(c); err != nil {
+		return nil, err
+	}
+	return Configure(ctx, c, req)
 }
 
 // ProbeAppendOnly qualifies the destination's deletion resistance with the appliance's own credential.

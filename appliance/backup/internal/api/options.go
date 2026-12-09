@@ -9,7 +9,11 @@ package api
 //	POST   /v1/drills             runtime           check one backup now {checkpointId, own} → 202 {queued}
 //	POST   /v1/local/copy         runtime           copy the box's own backups to the destination → {copied}
 //	DELETE /v1/local              runtime           remove the box's own backups → {ok}
-//	POST   /v1/adopt              runtime           join an earlier Whombat's backups {material, replace?, from?} → {oldApplianceId, from, checkpoints}
+//	POST   /v1/adopt              runtime           join an earlier Whombat's backups {material, replace?, from?, linkSpace?}
+//	                                                → {oldApplianceId, from, checkpoints}; linkSpace: at that copy at
+//	                                                Whombat Link (from "link")
+//	GET    /v1/adopt/link         runtime           the account's copies at Whombat Link to bring a Whombat back from
+//	                                                → {copies, readOnly}; 409 link_off, 503 link_unreachable
 //	GET    /v1/quarantine         runtime, manager  where a restore is (@whombat/protocol BackupRestoreState)
 //	POST   /v1/quarantine/resolve runtime           {item, resolution, note?} → the state
 //	POST   /v1/quarantine/release runtime           end the quarantine (the database is writable already) {checkpointId?}
@@ -27,6 +31,7 @@ import (
 
 	"github.com/CybexBV/whombat/appliance/backup/internal/dest"
 	"github.com/CybexBV/whombat/appliance/backup/internal/drill"
+	"github.com/CybexBV/whombat/appliance/backup/internal/linkaccess"
 	"github.com/CybexBV/whombat/appliance/backup/internal/listing"
 	"github.com/CybexBV/whombat/appliance/backup/internal/quarantine"
 	"github.com/CybexBV/whombat/appliance/backup/internal/state"
@@ -42,6 +47,7 @@ func (s *Server) routesOptions(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/local/copy", s.allow(s.copyLocal, "runtime"))
 	mux.HandleFunc("DELETE /v1/local", s.allow(s.removeLocal, "runtime"))
 	mux.HandleFunc("POST /v1/adopt", s.allow(s.adopt, "runtime"))
+	mux.HandleFunc("GET /v1/adopt/link", s.allow(s.linkCopies, "runtime"))
 	mux.HandleFunc("GET /v1/quarantine", s.allow(s.quarantineState, "runtime", "manager"))
 	mux.HandleFunc("POST /v1/quarantine/resolve", s.allow(s.quarantineResolve, "runtime"))
 	mux.HandleFunc("POST /v1/quarantine/release", s.allow(s.quarantineRelease, "runtime"))
@@ -216,6 +222,9 @@ type AdoptRequest struct {
 	Material json.RawMessage `json:"material"`
 	Replace  bool            `json:"replace,omitempty"`
 	From     string          `json:"from,omitempty"`
+	// LinkSpace is one of the account's copies at Whombat Link (its space id, from GET /v1/adopt/link): the backups are
+	// joined there, whatever places the material names.
+	LinkSpace string `json:"linkSpace,omitempty"`
 }
 
 // AdoptResult names the Whombat the backups are from, the place they were found ("main" or "offsite") and lists them.
@@ -244,7 +253,17 @@ func (s *Server) adopt(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "conflict", "a restore is going already", "")
 		return
 	}
-	from, _, err := dest.Adopt(r.Context(), s.Cfg, m, req.From, nil)
+	var from string
+	if req.LinkSpace != "" {
+		if req.From != "" {
+			writeErr(w, http.StatusBadRequest, "bad_request", "linkSpace names the place: no from with it", "")
+			return
+		}
+		from = dest.FromLink
+		_, err = dest.AdoptFromLink(r.Context(), s.Cfg, m, req.LinkSpace)
+	} else {
+		from, _, err = dest.Adopt(r.Context(), s.Cfg, m, req.From, nil)
+	}
 	var ie *dest.InputError
 	switch {
 	case errors.As(err, &ie):
@@ -278,6 +297,24 @@ func (s *Server) adopt(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// LinkCopiesResult is the account's copies at Whombat Link to bring a Whombat back from (dest.LinkCopies).
+type LinkCopiesResult struct {
+	Copies   []dest.LinkCopy `json:"copies"`
+	ReadOnly bool            `json:"readOnly"`
+}
+
+func (s *Server) linkCopies(w http.ResponseWriter, r *http.Request) {
+	copies, readOnly, err := dest.LinkCopies(r.Context(), s.Cfg)
+	switch {
+	case errors.Is(err, linkaccess.ErrOff):
+		writeErr(w, http.StatusConflict, "link_off", "Whombat Link keeps no copies for this Whombat's account", "")
+	case err != nil:
+		writeErr(w, http.StatusServiceUnavailable, "link_unreachable", state.ASCII(err.Error(), 300), "")
+	default:
+		writeJSON(w, http.StatusOK, LinkCopiesResult{Copies: copies, ReadOnly: readOnly})
+	}
 }
 
 /* Where a restore is ------------------------------------------------------------------------------------------ */

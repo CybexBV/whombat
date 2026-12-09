@@ -47,18 +47,34 @@ func (c *Config) LinkCredentials(repository string) (repo, secret, spaceID strin
 	return "", "", "", errors.New("this Whombat's account at Whombat Link doesn't hold that place")
 }
 
+// LinkAccessNow is the access this process keeps, asked for again when it has less than an hour left: the box's own
+// space and the account's others (what bringing a Whombat back from Whombat Link lists).
+func (c *Config) LinkAccessNow() (*linkaccess.Access, error) {
+	linkCache.Lock()
+	defer linkCache.Unlock()
+	return c.linkAccessLocked()
+}
+
+func (c *Config) linkAccessLocked() (*linkaccess.Access, error) {
+	a := linkCache.a
+	if a == nil || linkCache.socket != c.ManagerSocket || time.Until(time.Unix(a.ExpiresAt, 0)) < time.Hour {
+		fresh, err := LinkAccess(c)
+		if err != nil {
+			return nil, err
+		}
+		a, linkCache.a, linkCache.socket = fresh, fresh, c.ManagerSocket
+	}
+	return a, nil
+}
+
 // linkCredentials is the restic repository of a Link Backup space (`rest:https://…/r/<id>/`, the one this box's
 // account holds) with a fresh token in it, and the token. The space must be this box's own or one of its account's.
 func (c *Config) linkCredentials(repository string) (string, string, error) {
 	linkCache.Lock()
 	defer linkCache.Unlock()
-	a := linkCache.a
-	if a == nil || linkCache.socket != c.ManagerSocket || time.Until(time.Unix(a.ExpiresAt, 0)) < time.Hour {
-		fresh, err := LinkAccess(c)
-		if err != nil {
-			return "", "", err
-		}
-		a, linkCache.a, linkCache.socket = fresh, fresh, c.ManagerSocket
+	a, err := c.linkAccessLocked()
+	if err != nil {
+		return "", "", err
 	}
 	space := strings.TrimPrefix(repository, "rest:")
 	if !LinkHolds(a, space) {
