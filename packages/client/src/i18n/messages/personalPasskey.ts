@@ -55,6 +55,13 @@ export const PERSONAL_PASSKEY_WORDS = treeCatalogs(
         one: 'Your passkey opens 1 Whombat now.',
         other: 'Your passkey opens {count} Whombats now.',
       },
+      openedHomes: {
+        one: 'Your passkey opens 1 home now.',
+        other: 'Your passkey opens {count} homes now.',
+      },
+      openedBoth: 'Your passkey opens {whombats} and {homes} now.',
+      whombats: { one: '1 Whombat', other: '{count} Whombats' },
+      homes: { one: '1 home', other: '{count} homes' },
       pending: 'Not reached yet: {names}. Bring them online and try again.',
     },
     errors: {
@@ -119,6 +126,13 @@ export const PERSONAL_PASSKEY_WORDS = treeCatalogs(
         one: 'Je passkey opent nu 1 Whombat.',
         other: 'Je passkey opent nu {count} Whombats.',
       },
+      openedHomes: {
+        one: 'Je passkey opent nu 1 huis.',
+        other: 'Je passkey opent nu {count} huizen.',
+      },
+      openedBoth: 'Je passkey opent nu {whombats} en {homes}.',
+      whombats: { one: '1 Whombat', other: '{count} Whombats' },
+      homes: { one: '1 huis', other: '{count} huizen' },
       pending: 'Nog niet bereikt: {names}. Zet ze online en probeer het opnieuw.',
     },
     errors: {

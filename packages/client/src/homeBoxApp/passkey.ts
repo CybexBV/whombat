@@ -192,6 +192,8 @@ export function homePersonalSignIn(input: {
   lang?: () => 'en' | 'nl';
   device?: () => string;
   now?: () => Date;
+  /** The platform's own crypto for the secure channel (the phone's native one). */
+  crypto?: InitiatorOptions['crypto'];
 }): PersonalHomeSignIn {
   return {
     known: input.own.list().map((b) => b.box),
@@ -214,6 +216,7 @@ export function homePersonalSignIn(input: {
         appVersion: input.appVersion,
         ...(input.lang && { lang: input.lang() }),
         ...(input.device && { device: input.device() }),
+        ...(input.crypto && { crypto: input.crypto }),
       });
       if (got.kind === 'open')
         input.own.put(

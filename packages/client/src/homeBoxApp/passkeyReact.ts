@@ -69,7 +69,7 @@ export function useHomePasskeySignIn(input: {
           : got === 'full'
             ? fillWords(w.session.full, { home })
             : got === 'unreachable'
-              ? fillWords(w.session.unreachable, { home })
+              ? w.errors.unreachable
               : w.errors.failed,
       );
       return false;

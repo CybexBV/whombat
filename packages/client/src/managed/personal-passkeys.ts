@@ -1469,12 +1469,30 @@ export function personalPasskeyOutcomeWords(
   nameOf: (appliance: string) => string | null = () => null,
 ): string {
   const w = personalPasskeyWords(locale);
-  const ok = outcomes.filter((o) => o.kind === 'open' || o.kind === 'linked').length;
   const missed = outcomes
     .filter((o) => o.kind !== 'open' && o.kind !== 'linked')
     .map((o) => o.name ?? nameOf(o.appliance))
     .filter((n): n is string => !!n);
-  return [w.done.opened(ok), missed.length ? w.done.pending(missed) : ''].filter(Boolean).join(' ');
+  return [personalPasskeyOpenedWords(outcomes, locale), missed.length ? w.done.pending(missed) : '']
+    .filter(Boolean)
+    .join(' ');
+}
+
+/** How many boxes a sign-in or a link opened, Whombats and homes each by their own word (“1 Whombat and 2 homes”). */
+export function personalPasskeyOpenedWords(
+  outcomes: readonly { kind: string; homeBox?: true }[],
+  locale?: string | null,
+): string {
+  const done = clientTree(locale, PERSONAL_PASSKEY_WORDS).done;
+  const ok = outcomes.filter((o) => o.kind === 'open' || o.kind === 'linked');
+  const homes = ok.filter((o) => o.homeBox).length;
+  const whombats = ok.length - homes;
+  if (homes === 0) return done.opened(whombats, { count: whombats });
+  if (whombats === 0) return done.openedHomes(homes, { count: homes });
+  return interpolate(done.openedBoth, {
+    whombats: done.whombats(whombats, { count: whombats }),
+    homes: done.homes(homes, { count: homes }),
+  });
 }
 
 /* The list this device keeps ---------------------------------------------------------------------------------- */
