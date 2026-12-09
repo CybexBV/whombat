@@ -9,8 +9,10 @@
 
 import { formatLocaleOf } from '@whombat/core/i18n';
 import {
+  type BrandSlug,
   type Compare,
   type CompareDay,
+  defaultBrandForMaker,
   GithubRepoName,
   HaEntityId,
   type HomeBackups,
@@ -28,6 +30,7 @@ import {
   SHELLYS_MAX,
   type ShadowCheck,
   type ShadowWeek,
+  type ShellyGeneration,
   SourceSettings,
 } from '@whombat/home-api';
 import type { z } from 'zod';
@@ -102,6 +105,7 @@ export const HOME_MODBUS_MAKERS: readonly HomeModbusMaker[] = ['victron', 'charg
 
 export interface HomeSourceRowView {
   maker: HomeSourceMaker;
+  brand: BrandSlug;
   name: string;
   on: boolean;
   state: HomeSources['state'][number]['state'];
@@ -146,6 +150,7 @@ export function homeSourcesView(sources: HomeSources, o: HomeViewOptions = {}): 
           : fill(w.every, { seconds: s[maker as HomeModbusMaker].every });
     return {
       maker,
+      brand: known?.brand ?? defaultBrandForMaker(maker),
       name: w.makers[maker],
       on,
       state,
@@ -179,14 +184,17 @@ export interface HomeModbusDraft {
   on: boolean;
   address: string;
   every: string;
+  vebusUnit?: number | null;
 }
 export interface HomeShellyDraft {
   /** The row's own key in the form; never sent. */
   key: string;
   address: string;
-  generation: 1 | 2 | 3;
+  generation: ShellyGeneration;
   sleeps: boolean;
   name: string;
+  id?: string;
+  auth?: boolean;
 }
 export interface HomeSourcesDraft {
   knx: { on: boolean; interface: string };
@@ -201,6 +209,7 @@ export function homeSourcesDraft(settings: SourceSettings): HomeSourcesDraft {
     on: m.on,
     address: m.address ?? '',
     every: String(m.every),
+    ...('vebusUnit' in m && m.vebusUnit !== undefined ? { vebusUnit: m.vebusUnit } : {}),
   });
   return {
     knx: { on: settings.knx.on, interface: settings.knx.interface ?? '' },
@@ -215,6 +224,8 @@ export function homeSourcesDraft(settings: SourceSettings): HomeSourcesDraft {
         generation: d.generation,
         sleeps: d.sleeps,
         name: d.name ?? '',
+        ...(d.id ? { id: d.id } : {}),
+        ...(d.auth !== undefined ? { auth: d.auth } : {}),
       })),
     },
   };
@@ -254,6 +265,9 @@ export function homeSourcesCheck(
     on: draft[maker].on,
     address: address(`${maker}.address`, draft[maker].address, false),
     every: every(`${maker}.every`, draft[maker].every, READ_EVERY_FLOOR[maker]),
+    ...(maker === 'victron' && draft.victron.vebusUnit !== undefined
+      ? { vebusUnit: draft.victron.vebusUnit }
+      : {}),
   });
   if (draft.shelly.devices.length > SHELLYS_MAX)
     problems.shelly = fill(w.tooManyShellys, { count: SHELLYS_MAX });
@@ -271,6 +285,8 @@ export function homeSourcesCheck(
           generation: d.generation,
           sleeps: d.sleeps,
           ...(name ? { name: name.slice(0, 80) } : {}),
+          ...(d.id ? { id: d.id } : {}),
+          ...(d.auth !== undefined ? { auth: d.auth } : {}),
         };
       }),
     },

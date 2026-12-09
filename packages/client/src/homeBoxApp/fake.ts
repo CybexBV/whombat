@@ -37,6 +37,7 @@ import type { HomeBoxEntry } from '../homeBox/v2/boxes';
 import type { HomeAppSession, HomeLiveEvent, HomeSessionState } from '../homeBox/v2/session';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { HomeConnection, HomeConnectionState } from './connection';
+import { createFakeHomeDiscovery } from './fakeDiscovery';
 
 /** Who the made-up Home box sees: its owner Mara, its admin Ines, or its member Teo. */
 export const FAKE_HOME_PEOPLE = ['owner', 'admin', 'member'] as const;
@@ -210,6 +211,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     else if (message.kind === 'changed') emit({ kind: 'changed', what: message.what });
   });
   const changed = (...what: ('people' | 'invites' | 'joins' | 'you')[]) => emit({ kind: 'changed', what });
+  const discovery = createFakeHomeDiscovery({ initialName: HOME_BOX.name });
   const rules: FakeHomeRules = createFakeHomeRules({
     now,
     owner: PEOPLE.mara.name,
@@ -485,6 +487,11 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       if (needFor) need(needFor(parsed.data));
       const own = await answerPeople(call, (parsed.data ?? {}) as Record<string, unknown>);
       if (own !== undefined) return own as HomeCallOutput<N>;
+      const discovered = discovery.answer(call, (parsed.data ?? {}) as Record<string, unknown>, iso(now()));
+      if (discovered) {
+        if (!discovered.ok) return refuse(discovered.error);
+        return discovered.output as HomeCallOutput<N>;
+      }
       const moved = migration.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
         role: role(),
         name: you().name,

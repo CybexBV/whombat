@@ -18,12 +18,22 @@ import {
   RECOVERY_CODE,
 } from '../examples.js';
 import type { HomeCallName } from './calls.js';
+import { DISCOVERY_CALL_EXAMPLES } from './discovery-examples.js';
 import type { HomeErrorCode } from './errors.js';
 import type { HomeLiveKind } from './live.js';
 import { MIGRATION_CALL_EXAMPLES, MIGRATION_NOTIFY, MIGRATION_REFUSED } from './migration-examples.js';
 import { RULE_CALL_EXAMPLES, RULE_LIVE_EXAMPLES, RULE_REFUSED } from './rules-examples.js';
 
 export { HA_SUMMARY_EXAMPLE, RECOVERY_CODE, WIDGET_EXAMPLES } from '../examples.js';
+export {
+  DISCOVERED_HA,
+  DISCOVERED_KNX,
+  DISCOVERED_SHELLY,
+  DISCOVERED_UNSUPPORTED,
+  DISCOVERED_VICTRON,
+  DISCOVERY_LIVE,
+  DISCOVERY_OLDER_CALLS,
+} from './discovery-examples.js';
 export {
   HA_CONNECTIONS,
   MIGRATION_CARDS,
@@ -433,6 +443,7 @@ export const CALL_EXAMPLES = {
   },
   ...RULE_CALL_EXAMPLES,
   ...MIGRATION_CALL_EXAMPLES,
+  ...DISCOVERY_CALL_EXAMPLES,
 } as const satisfies { [N in HomeCallName]: { input: unknown; output: unknown } };
 
 /** One of every reason a call gets no answer. */

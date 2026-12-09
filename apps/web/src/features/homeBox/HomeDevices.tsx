@@ -1,6 +1,7 @@
 /** Home's Devices tab and a device's page (docs/decisions/home.md): filters, the table, a device's values and day. */
 
 import { keepPreviousData, useQueries } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import {
   type DevicesList,
   type History,
@@ -16,12 +17,15 @@ import {
   type PairedBox,
 } from '@whombat/client/home-box';
 import { homeBoxQueryKey, useHomeDevice, useHomeHistory } from '@whombat/client/home-box/react';
-import { Cable, GitCompareArrows, Search, SlidersHorizontal } from 'lucide-react';
+import { homeDiscoverySpoken, homeDiscoveryWords, homePowers } from '@whombat/client/home-box-app';
+import { Cable, GitCompareArrows, Radar, Search, SlidersHorizontal } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
-import { useHomeApi } from '../homeBoxApp/context';
+import { useHomeApi, useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
+import { HomeBrandMark } from './HomeBrandMark';
+import { DeviceManageCard } from './HomeManage';
 import styles from './HomeSection.module.css';
 import { useHomeControls, ValueControlRow } from './homeControls';
 import {
@@ -72,6 +76,14 @@ export function DevicesTab({
 }) {
   const { t } = useWebI18n();
   const homeBox = useHomeApi();
+  const here = useHomeBoxHere();
+  const base = useHomeBase();
+  const canDiscover =
+    here !== null &&
+    homePowers(here.role ?? 'member').setUp &&
+    here.state.phase === 'open' &&
+    homeDiscoverySpoken(here.state.api);
+  const dw = homeDiscoveryWords(o.locale);
   const [typed, setTyped] = useState(search.find ?? '');
   // The box is asked once typing pauses, not at every letter.
   useEffect(() => {
@@ -131,10 +143,17 @@ export function DevicesTab({
             aria-pressed={c.pressed}
             onClick={() => choose(c.filter.kind, c.filter.kind === 'maker' ? c.filter.maker : undefined)}
           >
+            {c.filter.kind === 'maker' ? <HomeBrandMark maker={c.filter.maker} size={14} /> : null}
             {c.label}
             <small className={c.warn ? styles.filterWarn : undefined}>{c.count}</small>
           </button>
         ))}
+        {canDiscover ? (
+          <Link to={`${base}/discover` as never} className={styles.filter} data-home-devices-discover="">
+            <Icon icon={Radar} size={14} />
+            {dw.addDevices}
+          </Link>
+        ) : null}
         <label className={styles.searchbox}>
           <Icon icon={Search} size={16} />
           <input
@@ -295,7 +314,9 @@ export function DevicePageView({
         {view ? (
           <>
             {view.place ? <span>{view.place}</span> : null}
-            <span className={styles.makerWord}>{view.maker}</span>
+            <span className={styles.makerWord}>
+              <HomeBrandMark brand={view.brand} maker={view.makerKey} size={14} /> {view.maker}
+            </span>
           </>
         ) : null}
         <LiveMark box={box} w={w} o={o} />
@@ -486,6 +507,12 @@ export function DevicePageView({
                 </section>
               ) : null}
             </div>
+            <DeviceManageCard
+              deviceId={q.data.device.id}
+              initialName={q.data.device.name}
+              initialKind={q.data.device.kind}
+              initialRoom={q.data.device.room}
+            />
           </>
         ) : null}
       </div>

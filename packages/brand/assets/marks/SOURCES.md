@@ -98,6 +98,7 @@ implies no endorsement.
 | `paperless.svg` | Paperless-ngx | Simple Icons `paperlessngx` (<https://github.com/paperless-ngx/paperless-ngx/blob/e16645b146da24f07004eb772a455450354a37a7/resources/logo/web/svg/square.svg>) | CC0-1.0 |
 | `parrotsecurity.svg` | Parrot Security | Simple Icons `parrotsecurity` (<https://gitlab.com/parrotsec/project/documentation/-/blob/d1d426b9cb3ea0efd16a2b34056c1ebb21bb9af9/static/img/parrot-logo.svg>) | CC0-1.0 |
 | `pc.svg` | Windows PC | Lucide `pc-case` (Microsoft’s logo is a trademark and isn’t drawn) | ISC |
+| `philips_hue.svg` | Philips Hue | Simple Icons `philipshue` (<https://www.philips-hue.com/en-us/support/faq>) | CC0-1.0 |
 | `picnic.svg` | Picnic | Simple Icons `picnic` (<https://picnic.app>), with white backing so its cutout letters stay white on dark tiles | CC0-1.0 |
 | `pihole.svg` | Pi-hole | Simple Icons `pihole` (<https://docs.pi-hole.net>) | CC0-1.0 |
 | `pipedrive.svg` | Pipedrive | pipedrive.com's site mark (the “p” on its green circle) | Pipedrive brand |
@@ -119,9 +120,11 @@ implies no endorsement.
 | `redhat.svg` | Red Hat | Simple Icons `redhat` (<https://www.redhat.com/en/about/brand/new-brand/details>) | CC0-1.0 |
 | `rockylinux.svg` | Rocky Linux | Simple Icons `rockylinux` (<https://github.com/rocky-linux/branding/blob/94e97dd30b87d909cc4f6a6838a2926f77f9ac47/logo/src/icon-black.svg>) | CC-BY-SA-4.0 |
 | `sabnzbd.svg` | SABnzbd | SABnzbd's `icons/logo-arrow.svg` (<https://github.com/sabnzbd/sabnzbd>, commit b9210a280193): the arrow and its outline | GPL-2.0-or-later (the SABnzbd team) |
+| `shelly.svg` | Shelly | Simple Icons `shelly` (<https://shelly.com>) | CC0-1.0 |
 | `slackware.svg` | Slackware | Simple Icons `slackware` (<https://en.wikipedia.org/wiki/Slackware>) | CC0-1.0 |
 | `solus.svg` | Solus | Simple Icons `solus` (<https://getsol.us/branding/>) | CC0-1.0 |
 | `sonarr.svg` | Sonarr | Sonarr's `Logo/Sonarr.svg` (<https://github.com/Sonarr/Sonarr/blob/ef70df1db3f66ae99bf4d7054335310b9fa317fa/Logo/Sonarr.svg>, commit ef70df1db3f6; `Logo/sonarr-simple.svg` there is the same drawing): the disc, ring, eye and lines in its own colours, centred on a square box; Simple Icons has no Sonarr | GPL-3.0 (Sonarr) |
+| `sonos.svg` | Sonos | Simple Icons `sonos` (<https://www.sonos.com/en-gb/home>) | CC0-1.0 |
 | `suse.svg` | SUSE | Simple Icons `suse` (<https://brand.suse.com>) | CC0-1.0 |
 | `synology.svg` | Synology | Simple Icons `synology` (<https://www.synology.com/en-global/company/branding>) | CC0-1.0 |
 | `t3code.svg` | T3 Code | the “T3” of T3 Code's `assets/prod/logo.svg` (<https://github.com/pingdotgg/t3code>), without its black tile | MIT (T3 Tools Inc.) |
@@ -144,4 +147,5 @@ implies no endorsement.
 | `voidlinux.svg` | Void Linux | Simple Icons `voidlinux` (<https://alpha.de.repo.voidlinux.org/logos/void-dark2.svg>) | CC0-1.0 |
 | `xai.svg` | Grok | LobeHub Icons `grok` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>) | MIT (LobeHub) |
 | `xubuntu.svg` | Xubuntu | Simple Icons `xubuntu` (<https://commons.wikimedia.org/wiki/File:Xubuntu_Icon.svg>) | CC0-1.0 |
+| `zigbee.svg` | Zigbee | Simple Icons `zigbee` (<https://csa-iot.org>) | CC0-1.0 |
 | `zorin.svg` | Zorin | Simple Icons `zorin` (<https://zorin.com/press>) | CC0-1.0 |

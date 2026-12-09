@@ -393,6 +393,10 @@ decision gets a row in the section it belongs to.
 | HOM-141 | A passkey signs a device in with one touch at the account or at home without the internet; neither needs control. (`home.md`) |
 | HOM-142 | Control's list says which boxes are Home boxes; until it does, devices decide themselves; a Home box sends its list only with Link on. (`home.md`) |
 | HOM-143 | Home API 2.5 only adds: older apps keep working and get at most 16 ways. (`home.md`) |
+| HOM-144 | Home API 2.6 discovers LAN gear passively (mDNS, CoIoT, KNX search on port 4786) with zero port scans; firewall opens only on add/test. (`home.md`) |
+| HOM-145 | Home vendor logos live offline as SVGs in `@whombat/brand` keyed by an open `brand` slug, with clean fallbacks for unknown or KNX/Menerga. (`home.md`) |
+| HOM-146 | A fresh Home box edits its name, time zone, coordinates, floors, rooms and devices at runtime; Shellys key by hardware id and support Gen 4. (`home.md`) |
+| HOM-147 | Home Assistant Bring in accepts non-KNX homes, preserves floor language, and keeps Dutch energy manager defaults off until configured. (`home.md`) |
 
 ## Conversations and behaviour
 

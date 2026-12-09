@@ -15,7 +15,7 @@ import {
   homeHeaderView,
   homeList,
 } from '@whombat/client/home-box';
-import { useHomeDevice, useHomeHistory } from '@whombat/client/home-box/react';
+import { useHomeDevice, useHomeHistory, useHomeOverview } from '@whombat/client/home-box/react';
 import { ScrollView, View } from 'react-native';
 import { homeChartPlan, homeDeviceLines, homeFill } from '../../data/homeSection';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
@@ -30,7 +30,9 @@ import { PlacesButton } from '../../ui/places';
 import { ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { HomePauseCard, HomeValueControlRow, useHomeControls } from './controls';
+import { HomeBrandMark } from './HomeBrandMark';
 import { HomeDayChart, HomeLegend, homeDayOf } from './HomeChart';
+import { DeviceManageCard } from './HomeManageModals';
 import {
   HOME_SIDE,
   HOME_VALUE_GROUP_ICONS,
@@ -61,6 +63,10 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
   useHomeLive(here);
   const box = here.box;
   const device = useHomeDevice(here.api, route.params.device, box !== null);
+  const overview = useHomeOverview(here.api, box !== null && inBox !== null);
+  const rooms = (overview.data?.floors ?? []).flatMap((f) =>
+    f.rooms.map((r) => ({ id: r.id, name: r.name })),
+  );
   const { ctx, controls, card } = useHomeControls(here, o);
   const view = box && device.data ? homeDevicePageView(device.data, o, ctx) : null;
   const history = useHomeHistory(
@@ -125,7 +131,18 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
         ) : (
           <>
             <View>
-              <HomeTitle title={view.name} small />
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <HomeBrandMark
+                  brand={view.brand}
+                  maker={device.data?.device.maker ?? null}
+                  kind={device.data?.device.kind ?? null}
+                  size={20}
+                  tile
+                />
+                <View style={{ flex: 1 }}>
+                  <HomeTitle title={view.name} small />
+                </View>
+              </View>
               <HomeSubLine
                 parts={[{ text: view.place }, { text: view.maker, mono: true }]}
                 header={homeHeaderView(box, null, o)}
@@ -214,6 +231,17 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
               </HomeCard>
             ) : null}
             <SourceCard view={view} />
+            {inBox && device.data ? (
+              <DeviceManageCard
+                here={inBox}
+                deviceId={device.data.device.id}
+                initialName={device.data.device.name}
+                initialKind={device.data.device.kind}
+                initialRoom={device.data.device.room}
+                rooms={rooms}
+                onDeleted={goBack}
+              />
+            ) : null}
             {view.comparison ? <ComparisonCard comparison={view.comparison} /> : null}
           </>
         )}

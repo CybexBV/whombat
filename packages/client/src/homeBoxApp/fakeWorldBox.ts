@@ -59,6 +59,7 @@ import { createFakeHomeRules } from '../homeBox/fakeRules';
 import { deriveHomeJoinConfirmTags, joinHomeBoxOverPipe } from '../homeBox/v2/join';
 import type { HomeSealedPipe } from '../homeBox/v2/session';
 import { decodeBase64, encodeBase64 } from '../homeBox/v2/tunnel-pipe';
+import { createFakeHomeDiscovery } from './fakeDiscovery';
 import {
   FakeWorldHome,
   type FakeWorldHomeSummary,
@@ -260,6 +261,14 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     world: 'paired',
     now,
     owner: home.people.find((p) => p.role === 'owner')?.name ?? 'Owner',
+  });
+  const discovery = createFakeHomeDiscovery({
+    initialName: home.name,
+    onNameChange: (name) => {
+      change((h) => {
+        h.name = name;
+      });
+    },
   });
 
   const commit = (next: FakeWorldHome) => {
@@ -889,6 +898,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         return { ok: true, output: { way: me(who.way).ways.find((w) => w.way === way) } };
       }
       default: {
+        const discovered = discovery.answer(call, input, iso());
+        if (discovered) return discovered;
         const moved = migration.answer(call, input, {
           role: person.role,
           name: person.name,

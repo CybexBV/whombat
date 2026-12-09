@@ -16,6 +16,7 @@ import {
   homeDevicesView,
 } from '@whombat/client/home-box';
 import { homeBoxQueryKey, type useHomeDevices } from '@whombat/client/home-box/react';
+import { homeDiscoveryWords } from '@whombat/client/home-box-app';
 import { useEffect, useState } from 'react';
 import { TextInput, View } from 'react-native';
 import { homeDevicesInput, homeDevicesPages } from '../../data/homeSection';
@@ -26,6 +27,7 @@ import { textMetrics } from '../../theme/type';
 import { Search, X } from '../../ui/icons';
 import { Touchable } from '../../ui/Touchable';
 import { hitSlopFor } from '../../ui/touchTarget';
+import { HomeBrandMark } from './HomeBrandMark';
 import { HomeCard, HomeReading, HomeRow, HomeSmallButton } from './parts';
 
 type DevicesInput = NonNullable<Parameters<typeof useHomeDevices>[1]>;
@@ -37,14 +39,17 @@ export function DevicesTab({
   api,
   valuesInAll,
   open,
+  onDiscover,
   o,
 }: {
   api: HomeBoxApi | null;
   valuesInAll: number | null;
   open: (to: HomeTarget) => void;
+  onDiscover?: () => void;
   o: HomeViewOptions;
 }) {
   const w = homeBoxWords(o.locale).devices;
+  const dw = homeDiscoveryWords(o.locale);
   const { t } = useMobileT();
   const theme = useTheme();
   const [filter, setFilter] = useState<HomeDevicesFilter>({ kind: 'all' });
@@ -102,6 +107,13 @@ export function DevicesTab({
               gap: 6,
             }}
           >
+            {chip.filter.kind === 'maker' ? (
+              <HomeBrandMark
+                maker={chip.filter.maker}
+                size={15}
+                color={chip.pressed ? theme.colors.btnfg : theme.colors.ink2}
+              />
+            ) : null}
             <Text size={14} weight={600} color={chip.pressed ? theme.colors.btnfg : theme.colors.ink}>
               {chip.label}
             </Text>
@@ -114,6 +126,7 @@ export function DevicesTab({
             </Text>
           </Touchable>
         ))}
+        {onDiscover ? <HomeSmallButton label={dw.addDevices} onPress={onDiscover} /> : null}
       </View>
       <View
         style={{
