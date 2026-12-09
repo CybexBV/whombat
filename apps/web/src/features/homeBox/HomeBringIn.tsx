@@ -286,7 +286,15 @@ function BringIn({ o }: { o: HomeViewOptions }) {
             disabled={settings.data !== undefined && !hasHa}
             onChoose={() => choose('home_assistant')}
             title={t.fromHa}
-            line={settings.data && !hasHa ? t.fromHaNone : t.fromHaLine}
+            line={
+              settings.data && !hasHa
+                ? shared
+                  ? t.fromHaBoxNone
+                  : t.fromHaNone
+                : shared
+                  ? t.fromHaBoxLine
+                  : t.fromHaLine
+            }
           />
           {/* A shared Home box reads Home Assistant itself; a file or a repository would have to come through a Whombat. */}
           {shared ? null : (

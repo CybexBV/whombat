@@ -107,6 +107,9 @@ export const HOME_SETUP_WORDS = treeCatalogs(
       fromHa: 'This Home Assistant',
       fromHaLine: 'Through this Whombat’s connection to Home Assistant.',
       fromHaNone: 'This Whombat has no Home Assistant connection.',
+      fromHaBoxLine: 'Through the Home box’s own connection to Home Assistant.',
+      fromHaBoxNone:
+        'The Home box doesn’t read a Home Assistant yet. Migrate from Home Assistant connects one.',
       fromGithub: 'A GitHub repository',
       fromGithubLine: 'Home Assistant’s configuration in a repository this Whombat’s GitHub can see.',
       fromUpload: 'Upload a zip of the configuration',
@@ -363,6 +366,9 @@ export const HOME_SETUP_WORDS = treeCatalogs(
       fromHa: 'Deze Home Assistant',
       fromHaLine: 'Via de koppeling van deze Whombat met Home Assistant.',
       fromHaNone: 'Deze Whombat heeft geen koppeling met Home Assistant.',
+      fromHaBoxLine: 'Via de eigen koppeling van de Home-box met Home Assistant.',
+      fromHaBoxNone:
+        'De Home-box leest nog geen Home Assistant. Overzetten van Home Assistant koppelt er een.',
       fromGithub: 'Een GitHub-repository',
       fromGithubLine:
         'De configuratie van Home Assistant in een repository die de GitHub van deze Whombat kan zien.',

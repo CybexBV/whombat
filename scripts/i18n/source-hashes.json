@@ -3950,6 +3950,8 @@
   "client:homeSetup.bringIn.fromGithub": "10a9499ff729c5b9",
   "client:homeSetup.bringIn.fromGithubLine": "a2fe56db0f369260",
   "client:homeSetup.bringIn.fromHa": "1eca2fe6c7aa93e6",
+  "client:homeSetup.bringIn.fromHaBoxLine": "e015b4fff93dea63",
+  "client:homeSetup.bringIn.fromHaBoxNone": "3a68802b462dcbf9",
   "client:homeSetup.bringIn.fromHaLine": "302259cbc83cb6a4",
   "client:homeSetup.bringIn.fromHaNone": "13697160b18bfe5b",
   "client:homeSetup.bringIn.fromUpload": "df97a1d696de00b2",
