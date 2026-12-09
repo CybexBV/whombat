@@ -169,15 +169,20 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   one Inbox item (`box.offsite_copy`); `whombat_backup`'s status names the copy for the assistant.
   [offsite-copy.md](../decisions/offsite-copy.md)
 - **Whombat Link as the copy** (Link Backup, provider `link`): the account's own space at Whombat Link, chosen by the
-  owner from an app at minor 127 or later while Link runs and control offers it. The runtime turns Link Backup on for
-  the account through the manager (`linkBackupSet`, `POST /v1/link/backup` with the ticked terms) and then sets the
-  place; a box without a main place gets its own disk first. The backup service asks the manager for a 24-hour token
-  before each use (`internal/linkaccess`, `POST /v1/link/backup-access`; only the runtime, the backup user and root may
-  call it) and keeps it in memory and restic's environment only. It copies the newest backup once a day and keeps 7
-  daily, 4 weekly and 6 monthly; a full space (507) clears to 3/2/2 once and tries again, then fails as `full`; a space
-  that only reads (Link Backup or Link ended) fails as `link`. Both are an Inbox item at the first failure. The runtime
+  owner from an app at minor 127 or later while Link runs (on or grace) and control offers it. The runtime turns Link
+  Backup on for the account through the manager (`linkBackupSet`, `POST /v1/link/backup` with the ticked terms, asked
+  every time) and then sets the place; a box without a main place gets its own disk first, and its own disk with the
+  copy at Link is watched like any place (the Inbox says when its backups fail or are late). The backup service asks the
+  manager for a 24-hour token before each use (`internal/linkaccess`, `POST /v1/link/backup-access`; only the backup
+  user and root may call it, also after Link ended, when control answers that the space only reads) and keeps it in
+  memory and restic's environment only. It copies the newest backup once a day and keeps 7 daily, 4 weekly and 6
+  monthly, with a prune that writes again at most the space's free room; a full space (507) clears to 3/2/2 once with a
+  prune that writes nothing again (`restic prune --max-repack-size 0`, which also removes what a stopped copy left) and
+  tries again, then fails as `full`; a space that only reads (Link Backup or Link ended) fails as `link`. Both are an
+  Inbox item at the first failure. The runtime
   fills the copy's `link` (quota, use, read-only, deletion day) and the op answer's `link` choice from the manager's
-  Link status (control's `offer` and `backup`). Turning the copy off turns Link Backup off. Bringing a Whombat back
+  Link status (control's `offer` and `backup`). Turning the copy off turns Link Backup off; once control says the box
+  has no Link any more (`link_off`), only the copy here goes. Bringing a Whombat back
   lists the account's copies at Link as places (`backup.linkCopies`, the backup service's `GET /v1/adopt/link`; the
   apps' bring-back step beside the kit's own places, `linkCopyRows`), and `backup.adopt`'s `linkSpace` joins the chosen
   one with the kit. A box brought back from a Link space reads it as its main place with fresh tokens (`linkSpace`)
