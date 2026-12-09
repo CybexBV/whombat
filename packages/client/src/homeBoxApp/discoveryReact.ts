@@ -92,6 +92,8 @@ export function useHomePlaceSet(api: HomeAppApi | null) {
     onSuccess: (place) => {
       qc.setQueryData(homeAppQueryKey('place', {}), place);
       void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call: 'settings' }] });
+      void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call: 'overview' }] });
+      void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call: 'rules' }] });
     },
   });
 }
@@ -115,6 +117,13 @@ export function useHomeRoomChanges(api: HomeAppApi | null) {
 export function useHomeDeviceChanges(api: HomeAppApi | null) {
   return {
     update: useV2Mutation(api, 'devices.update', ['overview', 'room', 'devices', 'device']),
-    remove: useV2Mutation(api, 'devices.delete', ['overview', 'room', 'devices', 'sources', 'settings']),
+    remove: useV2Mutation(api, 'devices.delete', [
+      'overview',
+      'room',
+      'devices',
+      'sources',
+      'settings',
+      'discovery',
+    ]),
   };
 }

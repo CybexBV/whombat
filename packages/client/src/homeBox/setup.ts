@@ -184,6 +184,7 @@ export interface HomeModbusDraft {
   on: boolean;
   address: string;
   every: string;
+  vebusUnit?: number | null;
 }
 export interface HomeShellyDraft {
   /** The row's own key in the form; never sent. */
@@ -208,6 +209,7 @@ export function homeSourcesDraft(settings: SourceSettings): HomeSourcesDraft {
     on: m.on,
     address: m.address ?? '',
     every: String(m.every),
+    ...('vebusUnit' in m && m.vebusUnit !== undefined ? { vebusUnit: m.vebusUnit } : {}),
   });
   return {
     knx: { on: settings.knx.on, interface: settings.knx.interface ?? '' },
@@ -263,6 +265,9 @@ export function homeSourcesCheck(
     on: draft[maker].on,
     address: address(`${maker}.address`, draft[maker].address, false),
     every: every(`${maker}.every`, draft[maker].every, READ_EVERY_FLOOR[maker]),
+    ...(maker === 'victron' && draft.victron.vebusUnit !== undefined
+      ? { vebusUnit: draft.victron.vebusUnit }
+      : {}),
   });
   if (draft.shelly.devices.length > SHELLYS_MAX)
     problems.shelly = fill(w.tooManyShellys, { count: SHELLYS_MAX });

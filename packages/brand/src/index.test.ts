@@ -36,6 +36,7 @@ describe('marks', () => {
     expect(HOME_MARKS.filter((m) => !isBrandMark(m))).toEqual([]);
     expect(homeBrandMarkName('shelly')).toBe('shelly');
     expect(homeBrandMarkName('victron')).toBe('victron');
+    expect(homeBrandMarkName('victron-evcs')).toBe('victron_evcs');
     expect(homeBrandMarkName(null, 'charger')).toBe('victron');
     expect(homeBrandMarkName('home-assistant')).toBe('homeassistant');
     expect(homeBrandMarkName('philips-hue')).toBe('philips_hue');

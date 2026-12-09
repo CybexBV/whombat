@@ -44,6 +44,7 @@ export const HOME_MARK_DEFINITIONS: Record<HomeMarkName, BrandMarkDefinition> = 
 const HOME_BRAND_TO_MARK: Readonly<Record<string, BrandMarkName>> = {
   shelly: 'shelly',
   victron: 'victron',
+  'victron-evcs': 'victron_evcs',
   victron_evcs: 'victron_evcs',
   charger: 'victron',
   'home-assistant': 'homeassistant',

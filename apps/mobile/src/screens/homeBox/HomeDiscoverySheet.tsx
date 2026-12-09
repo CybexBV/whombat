@@ -3,7 +3,12 @@
  * (plus bounded KNX search), shows Home Assistant when spotted, groups supported devices by vendor logo with batch
  * "Add all", gives the sleeping Shelly push URL, and offers a single-IP "Add by IP address" test.
  */
-import type { HomeViewOptions, Maker } from '@whombat/client/home-box';
+import {
+  formatHomeMaker,
+  type HomeViewOptions,
+  homeBoxErrorText,
+  type Maker,
+} from '@whombat/client/home-box';
 import {
   type DiscoveredDevice,
   discoveryNeedText,
@@ -37,6 +42,7 @@ import { HomeBrandMark } from './HomeBrandMark';
 import { HomeCard, HomeSmallButton } from './parts';
 
 const MANUAL_MAKERS: readonly Maker[] = ['menerga', 'shelly', 'victron', 'charger', 'knx'];
+const ADD_BATCH_MAX = 32;
 
 export function HomeDiscoverySheet({
   visible,
@@ -72,7 +78,8 @@ export function HomeDiscoverySheet({
 
   const list = query.data ?? scan.data ?? null;
   const grouped = useMemo(() => groupDiscoveredByBrand(list?.items ?? []), [list?.items]);
-  const [deselected, setDeselected] = useState<Set<string>>(() => new Set());
+  const loadError = scan.error ?? query.error ?? null;
+  const [selectionOverride, setSelectionOverride] = useState<Record<string, boolean>>({});
   const [passwordByItem, setPasswordByItem] = useState<Record<string, string>>({});
   const [showManual, setShowManual] = useState(false);
   const [showUnsupported, setShowUnsupported] = useState(false);
@@ -84,33 +91,58 @@ export function HomeDiscoverySheet({
       ),
     [grouped.supported],
   );
-  const selectedItems = selectable.filter((item) => !deselected.has(item.id));
+  const firstSelectableKnxId = useMemo(
+    () => selectable.find((item) => item.maker === 'knx' && item.needs !== 'knx_tunnel_full')?.id ?? null,
+    [selectable],
+  );
+  const isSelected = (item: DiscoveredDevice): boolean => {
+    if (Object.hasOwn(selectionOverride, item.id)) return selectionOverride[item.id] === true;
+    if (item.needs === 'knx_tunnel_full') return false;
+    if (item.maker === 'knx') return item.id === firstSelectableKnxId;
+    return true;
+  };
+  const selectedItems = selectable.filter(isSelected);
 
-  const toggleItem = (id: string) => {
-    setDeselected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  const toggleItem = (item: DiscoveredDevice) => {
+    const next = !isSelected(item);
+    setSelectionOverride((prev) => ({ ...prev, [item.id]: next }));
   };
 
-  const handleAddSelected = () => {
+  const handleAddSelected = async () => {
     if (selectedItems.length === 0) return;
-    add.mutate(
-      {
-        items: selectedItems.map((item) => ({
-          id: item.id,
-          ...(passwordByItem[item.id]?.trim() ? { password: passwordByItem[item.id]?.trim() } : {}),
-        })),
-      },
-      {
-        onSuccess: (res) => {
-          showToast(dw.added(res.added.length));
-          for (const note of res.needsAttention) showToast(note.message);
-        },
-      },
-    );
+    let totalAdded = 0;
+    let knxTouched = false;
+    const seenNeeds = new Set<string>();
+    const attentionNeeds: DiscoveredDevice['needs'][] = [];
+    try {
+      for (let i = 0; i < selectedItems.length; i += ADD_BATCH_MAX) {
+        const chunk = selectedItems.slice(i, i + ADD_BATCH_MAX);
+        if (chunk.some((c) => c.maker === 'knx')) knxTouched = true;
+        const res = await add.mutateAsync({
+          items: chunk.map((item) => ({
+            id: item.id,
+            ...(passwordByItem[item.id] ? { password: passwordByItem[item.id] } : {}),
+          })),
+        });
+        totalAdded += res.added.length;
+        for (const note of res.needsAttention) {
+          if (!seenNeeds.has(note.need)) {
+            seenNeeds.add(note.need);
+            attentionNeeds.push(note.need);
+          }
+        }
+      }
+      if (totalAdded > 0) {
+        showToast(dw.added(totalAdded));
+      } else if (knxTouched && attentionNeeds.length === 0) {
+        showToast(dw.knxConfigured);
+      }
+      for (const need of attentionNeeds) {
+        if (need) showToast(discoveryNeedText(need, o.locale));
+      }
+    } catch (err) {
+      showToast(homeBoxErrorText(err, { locale: o.locale }));
+    }
   };
 
   return (
@@ -135,17 +167,27 @@ export function HomeDiscoverySheet({
               size="md"
               label={dw.addSelected(selectedItems.length)}
               busy={add.isPending}
-              onPress={handleAddSelected}
+              onPress={() => void handleAddSelected()}
               style={{ flex: 1 }}
             />
           ) : null}
         </View>
 
+        {loadError ? (
+          <HomeCard>
+            <View style={{ padding: 16 }}>
+              <Text size={13.5} lh={1.45} color={theme.colors.warnText}>
+                {homeBoxErrorText(loadError, { locale: o.locale })}
+              </Text>
+            </View>
+          </HomeCard>
+        ) : null}
+
         {grouped.homeAssistants.map((ha) => (
           <HomeCard key={ha.id}>
             <View style={{ padding: 16, gap: 10 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                <HomeBrandMark brand="home_assistant" size={20} tile />
+                <HomeBrandMark brand="home-assistant" size={20} tile />
                 <View style={{ flex: 1 }}>
                   <Text size={15.5} weight={600}>
                     {dw.haBannerTitle}
@@ -201,18 +243,26 @@ export function HomeDiscoverySheet({
                 key={item.id}
                 item={item}
                 first={idx === 0}
-                checked={!deselected.has(item.id)}
-                onToggle={() => toggleItem(item.id)}
+                checked={isSelected(item)}
+                onToggle={() => toggleItem(item)}
                 password={passwordByItem[item.id] ?? ''}
                 onPassword={(v) => setPasswordByItem((p) => ({ ...p, [item.id]: v }))}
-                onIgnore={() => ignore.mutate({ id: item.id, ignored: item.state !== 'ignored' })}
+                onIgnore={() =>
+                  ignore.mutate(
+                    { id: item.id, ignored: item.state !== 'ignored' },
+                    { onError: (err) => showToast(homeBoxErrorText(err, { locale: o.locale })) },
+                  )
+                }
                 locale={o.locale}
               />
             ))}
           </HomeCard>
         ))}
 
-        {!scan.isPending && grouped.supported.length === 0 && grouped.homeAssistants.length === 0 ? (
+        {!scan.isPending &&
+        !loadError &&
+        grouped.supported.length === 0 &&
+        grouped.homeAssistants.length === 0 ? (
           <HomeCard>
             <View style={{ padding: 16, gap: 6 }}>
               <Text size={13.5} lh={1.45} color={theme.colors.mut}>
@@ -459,17 +509,20 @@ function ManualAddPanel({ here, locale }: { here: HomeBoxHere; locale?: string |
         ...(name.trim() ? { name: name.trim() } : {}),
         ...(maker === 'shelly' ? { generation, sleeps } : {}),
         ...(maker === 'victron' && vebusUnit.trim() !== '' ? { vebusUnit: Number(vebusUnit) } : {}),
-        ...(password.trim() ? { password: password.trim() } : {}),
+        ...(password ? { password } : {}),
         testOnly,
       },
       {
         onSuccess: (res) => {
-          if (!testOnly && res.device) {
-            showToast(dw.added(1));
+          if (!testOnly && res.reachable) {
+            showToast(res.device ? dw.added(1) : dw.knxConfigured);
             setAddress('');
             setName('');
             setPassword('');
           }
+        },
+        onError: (err) => {
+          showToast(homeBoxErrorText(err, { locale }));
         },
       },
     );
@@ -502,7 +555,7 @@ function ManualAddPanel({ here, locale }: { here: HomeBoxHere; locale?: string |
               }}
             >
               <Text size={13} weight={600} color={picked ? theme.colors.btnfg : theme.colors.ink}>
-                {homeBrandLabel(null, m)}
+                {formatHomeMaker(m, locale)}
               </Text>
             </Touchable>
           );
@@ -577,6 +630,11 @@ function ManualAddPanel({ here, locale }: { here: HomeBoxHere; locale?: string |
           mono
           keyboardType="number-pad"
         />
+      ) : null}
+      {addManual.isError ? (
+        <Text size={13.5} color={theme.colors.warnText}>
+          {homeBoxErrorText(addManual.error, { locale })}
+        </Text>
       ) : null}
       {addManual.data ? (
         addManual.data.reachable ? (

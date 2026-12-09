@@ -9,6 +9,7 @@ import { homeBrandLabel } from '@whombat/client/home-box-app';
 import {
   Blinds,
   Cable,
+  CircleDot,
   Cpu,
   DoorOpen,
   Gauge,
@@ -30,6 +31,7 @@ const KIND_ICONS: Record<string, LucideIcon> = {
   valve: Thermometer,
   contact: DoorOpen,
   sensor: Gauge,
+  button: CircleDot,
   power: Plug,
   energy: Zap,
   charger: Zap,

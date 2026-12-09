@@ -68,6 +68,12 @@ describe('Home API 2.5 discovery, vendor marks, and direct home management', () 
     const tzInput = await screen.findByLabelText(new RegExp(DW.place.timeZone));
     await user.clear(tzInput);
     await user.type(tzInput, 'America/New_York');
+    // Partial coordinate is rejected without wiping saved coordinates
+    const lonInput = await screen.findByLabelText(new RegExp(DW.place.longitude));
+    await user.clear(lonInput);
+    await user.click(screen.getByRole('button', { name: DW.place.save }));
+    expect(await screen.findByText(DW.place.invalidCoordinates)).toBeTruthy();
+    await user.type(lonInput, '-74.006');
     await user.click(screen.getByRole('button', { name: DW.place.save }));
     await waitFor(() => {
       expect(placeRow.textContent).toContain('America/New_York');

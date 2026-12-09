@@ -4,7 +4,7 @@
  * page so fresh homes work cleanly without Home Assistant.
  */
 import { Link, useNavigate } from '@tanstack/react-router';
-import { type DeviceKind, formatHomeKind } from '@whombat/client/home-box';
+import { type DeviceKind, formatHomeKind, homeBoxErrorText } from '@whombat/client/home-box';
 import { useHomeOverview } from '@whombat/client/home-box/react';
 import { homeDiscoverySpoken, homeDiscoveryWords, homePowers } from '@whombat/client/home-box-app';
 import {
@@ -54,6 +54,7 @@ export function PlaceSettingsRow({ here }: { here: HomeBoxHere }) {
   const [timeZone, setTimeZone] = useState('Europe/Amsterdam');
   const [lat, setLat] = useState('');
   const [lon, setLon] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
 
   if (!spoken) return null;
 
@@ -63,13 +64,34 @@ export function PlaceSettingsRow({ here }: { here: HomeBoxHere }) {
     setTimeZone(p?.timeZone ?? 'Europe/Amsterdam');
     setLat(p?.location ? String(p.location.latitude) : '');
     setLon(p?.location ? String(p.location.longitude) : '');
+    setFormError(null);
     setOpen(true);
   };
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    const hasCoords = lat.trim() !== '' && lon.trim() !== '';
-    const location = hasCoords ? { latitude: Number(lat), longitude: Number(lon) } : null;
+    setFormError(null);
+    const latTrim = lat.trim().replace(',', '.');
+    const lonTrim = lon.trim().replace(',', '.');
+    let location: { latitude: number; longitude: number } | null = null;
+    if (latTrim !== '' || lonTrim !== '') {
+      const parsedLat = Number(latTrim);
+      const parsedLon = Number(lonTrim);
+      if (
+        latTrim === '' ||
+        lonTrim === '' ||
+        !Number.isFinite(parsedLat) ||
+        !Number.isFinite(parsedLon) ||
+        parsedLat < -90 ||
+        parsedLat > 90 ||
+        parsedLon < -180 ||
+        parsedLon > 180
+      ) {
+        setFormError(dw.invalidCoordinates);
+        return;
+      }
+      location = { latitude: parsedLat, longitude: parsedLon };
+    }
     save.mutate(
       {
         name: name.trim() || undefined,
@@ -80,6 +102,9 @@ export function PlaceSettingsRow({ here }: { here: HomeBoxHere }) {
         onSuccess: () => {
           toast.show(dw.saved);
           setOpen(false);
+        },
+        onError: (err) => {
+          setFormError(homeBoxErrorText(err, { locale: tag }));
         },
       },
     );
@@ -156,6 +181,11 @@ export function PlaceSettingsRow({ here }: { here: HomeBoxHere }) {
             </label>
           </div>
           <p className={ds.muted}>{dw.locationHint}</p>
+          {formError ? (
+            <p className={ds.feedbackWarn} role="alert">
+              {formError}
+            </p>
+          ) : null}
           <div className={ds.rowActions}>
             <Button type="button" variant="secondary" size="sm" onClick={() => setOpen(false)}>
               {dw.cancel}
@@ -191,12 +221,14 @@ export function RoomsManageBar({
   const [name, setName] = useState('');
   const [floorId, setFloorId] = useState(floors[0]?.id ?? '');
   const [outside, setOutside] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
 
   if (!canSetUp || !spoken) return null;
 
   const submitFloor = (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
+    setModalError(null);
     floorApi.create.mutate(
       { name: name.trim() },
       {
@@ -206,6 +238,7 @@ export function RoomsManageBar({
           setName('');
           setModal(null);
         },
+        onError: (err) => setModalError(homeBoxErrorText(err, { locale: tag })),
       },
     );
   };
@@ -214,6 +247,7 @@ export function RoomsManageBar({
     e.preventDefault();
     const targetFloor = floorId || floors[0]?.id;
     if (!name.trim() || !targetFloor) return;
+    setModalError(null);
     roomApi.create.mutate(
       { floor: targetFloor, name: name.trim(), outside },
       {
@@ -223,6 +257,7 @@ export function RoomsManageBar({
           setOutside(false);
           setModal(null);
         },
+        onError: (err) => setModalError(homeBoxErrorText(err, { locale: tag })),
       },
     );
   };
@@ -295,6 +330,11 @@ export function RoomsManageBar({
               required
             />
           </label>
+          {modalError ? (
+            <p className={ds.feedbackWarn} role="alert">
+              {modalError}
+            </p>
+          ) : null}
           <div className={ds.rowActions}>
             <Button type="button" variant="secondary" size="sm" onClick={() => setModal(null)}>
               {dw.manage.cancel}
@@ -337,6 +377,11 @@ export function RoomsManageBar({
             <input type="checkbox" checked={outside} onChange={(e) => setOutside(e.target.checked)} />
             {dw.manage.roomOutside}
           </label>
+          {modalError ? (
+            <p className={ds.feedbackWarn} role="alert">
+              {modalError}
+            </p>
+          ) : null}
           <div className={ds.rowActions}>
             <Button type="button" variant="secondary" size="sm" onClick={() => setModal(null)}>
               {dw.manage.cancel}
@@ -374,9 +419,24 @@ export function DeviceManageCard({
   const canSetUp = here ? homePowers(here.role ?? 'member').setUp : false;
   const spoken = here?.state.phase === 'open' && homeDiscoverySpoken(here.state.api);
   const deviceApi = useHomeDeviceChanges(here?.app ?? null);
+  const [syncedKey, setSyncedKey] = useState(
+    `${deviceId}:${initialName}:${initialKind}:${initialRoom ?? ''}`,
+  );
   const [name, setName] = useState(initialName);
   const [kind, setKind] = useState<DeviceKind>(initialKind);
   const [room, setRoom] = useState(initialRoom ?? '');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [errorText, setErrorText] = useState<string | null>(null);
+
+  const nextSyncKey = `${deviceId}:${initialName}:${initialKind}:${initialRoom ?? ''}`;
+  if (syncedKey !== nextSyncKey) {
+    setSyncedKey(nextSyncKey);
+    setName(initialName);
+    setKind(initialKind);
+    setRoom(initialRoom ?? '');
+    setConfirmDelete(false);
+    setErrorText(null);
+  }
 
   if (!canSetUp || !spoken) return null;
 
@@ -387,13 +447,18 @@ export function DeviceManageCard({
   const onSave = (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
+    setErrorText(null);
     deviceApi.update.mutate(
       { device: deviceId, name: name.trim(), kind, room: room || null },
-      { onSuccess: () => toast.show(dw.manage.saved) },
+      {
+        onSuccess: () => toast.show(dw.manage.saved),
+        onError: (err) => setErrorText(homeBoxErrorText(err, { locale: tag })),
+      },
     );
   };
 
   const onDelete = () => {
+    setErrorText(null);
     deviceApi.remove.mutate(
       { device: deviceId },
       {
@@ -401,6 +466,7 @@ export function DeviceManageCard({
           toast.show(dw.manage.removed);
           void navigate({ to: `${base}/devices` as never });
         },
+        onError: (err) => setErrorText(homeBoxErrorText(err, { locale: tag })),
       },
     );
   };
@@ -446,21 +512,47 @@ export function DeviceManageCard({
             </select>
           </label>
         </div>
+        {errorText ? (
+          <p className={ds.feedbackWarn} role="alert">
+            {errorText}
+          </p>
+        ) : null}
         <div className={ds.codeRow}>
           <Button type="submit" variant="primary" size="sm" disabled={deviceApi.update.isPending}>
             {dw.manage.save}
           </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            className={ds.dangerBtn}
-            disabled={deviceApi.remove.isPending}
-            onClick={onDelete}
-          >
-            <Icon icon={Trash2} size={14} />
-            {dw.manage.deleteDevice}
-          </Button>
+          {confirmDelete ? (
+            <>
+              <span className={ds.feedbackWarn}>{dw.manage.deleteDeviceConfirm.replace('{name}', name)}</span>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className={ds.dangerBtn}
+                disabled={deviceApi.remove.isPending}
+                onClick={onDelete}
+                data-home-device-confirm-delete=""
+              >
+                <Icon icon={Trash2} size={14} />
+                {dw.manage.confirmRemove}
+              </Button>
+              <Button type="button" variant="secondary" size="sm" onClick={() => setConfirmDelete(false)}>
+                {dw.manage.cancel}
+              </Button>
+            </>
+          ) : (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className={ds.dangerBtn}
+              disabled={deviceApi.remove.isPending}
+              onClick={() => setConfirmDelete(true)}
+            >
+              <Icon icon={Trash2} size={14} />
+              {dw.manage.deleteDevice}
+            </Button>
+          )}
         </div>
       </form>
     </section>

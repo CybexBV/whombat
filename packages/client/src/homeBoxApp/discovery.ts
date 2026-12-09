@@ -27,6 +27,7 @@ export function homeDiscoveryWords(locale?: string | null) {
 const BRAND_LABELS: Readonly<Record<string, string>> = {
   shelly: 'Shelly',
   victron: 'Victron Energy',
+  'victron-evcs': 'Victron EVCS',
   knx: 'KNX',
   menerga: 'Menerga',
   'home-assistant': 'Home Assistant',

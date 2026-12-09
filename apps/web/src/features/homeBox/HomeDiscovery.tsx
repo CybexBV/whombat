@@ -4,7 +4,14 @@
  * "Add all", gives clear guidance for sleeping Shellys/KNX/Victron, and offers a single-IP "Add by IP address" test.
  */
 import { Link } from '@tanstack/react-router';
-import { type DeviceKind, formatHomeKind, type HomeViewOptions, type Maker } from '@whombat/client/home-box';
+import {
+  type DeviceKind,
+  formatHomeKind,
+  formatHomeMaker,
+  type HomeViewOptions,
+  homeBoxErrorText,
+  type Maker,
+} from '@whombat/client/home-box';
 import { useHomeOverview } from '@whombat/client/home-box/react';
 import {
   type DiscoveredDevice,
@@ -36,6 +43,7 @@ import { BackLink, type Words } from './homeParts';
 
 const SHELLY_KINDS: readonly DeviceKind[] = ['power', 'light', 'sensor', 'contact'];
 const MANUAL_MAKERS: readonly Maker[] = ['menerga', 'shelly', 'victron', 'charger', 'knx'];
+const ADD_BATCH_MAX = 32;
 
 export function DiscoveryPage({
   owner,
@@ -76,8 +84,9 @@ export function DiscoveryPage({
 
   const list = query.data ?? scan.data ?? null;
   const grouped = useMemo(() => groupDiscoveredByBrand(list?.items ?? []), [list?.items]);
+  const loadError = scan.error ?? query.error ?? null;
 
-  const [deselected, setDeselected] = useState<Set<string>>(() => new Set());
+  const [selectionOverride, setSelectionOverride] = useState<Record<string, boolean>>({});
   const [roomByItem, setRoomByItem] = useState<Record<string, string>>({});
   const [kindByItem, setKindByItem] = useState<Record<string, DeviceKind>>({});
   const [passwordByItem, setPasswordByItem] = useState<Record<string, string>>({});
@@ -92,37 +101,60 @@ export function DiscoveryPage({
       ),
     [grouped.supported],
   );
-  const selectedItems = selectable.filter((item) => !deselected.has(item.id));
+  const firstSelectableKnxId = useMemo(
+    () => selectable.find((item) => item.maker === 'knx' && item.needs !== 'knx_tunnel_full')?.id ?? null,
+    [selectable],
+  );
+  const isSelected = (item: DiscoveredDevice): boolean => {
+    if (Object.hasOwn(selectionOverride, item.id)) return selectionOverride[item.id] === true;
+    if (item.needs === 'knx_tunnel_full') return false;
+    if (item.maker === 'knx') return item.id === firstSelectableKnxId;
+    return true;
+  };
+  const selectedItems = selectable.filter(isSelected);
 
-  const toggleItem = (id: string) => {
-    setDeselected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  const toggleItem = (item: DiscoveredDevice) => {
+    const next = !isSelected(item);
+    setSelectionOverride((prev) => ({ ...prev, [item.id]: next }));
   };
 
-  const handleAddSelected = () => {
+  const handleAddSelected = async () => {
     if (selectedItems.length === 0) return;
-    add.mutate(
-      {
-        items: selectedItems.map((item) => ({
-          id: item.id,
-          ...(roomByItem[item.id] ? { room: roomByItem[item.id] } : {}),
-          ...(kindByItem[item.id] ? { kind: kindByItem[item.id] } : {}),
-          ...(passwordByItem[item.id]?.trim() ? { password: passwordByItem[item.id]?.trim() } : {}),
-        })),
-      },
-      {
-        onSuccess: (res) => {
-          toast.show(dw.added(res.added.length));
-          for (const note of res.needsAttention) {
-            toast.show(note.message);
+    let totalAdded = 0;
+    let knxTouched = false;
+    const seenNeeds = new Set<string>();
+    const attentionNeeds: DiscoveredDevice['needs'][] = [];
+    try {
+      for (let i = 0; i < selectedItems.length; i += ADD_BATCH_MAX) {
+        const chunk = selectedItems.slice(i, i + ADD_BATCH_MAX);
+        if (chunk.some((c) => c.maker === 'knx')) knxTouched = true;
+        const res = await add.mutateAsync({
+          items: chunk.map((item) => ({
+            id: item.id,
+            ...(roomByItem[item.id] ? { room: roomByItem[item.id] } : {}),
+            ...(kindByItem[item.id] ? { kind: kindByItem[item.id] } : {}),
+            ...(passwordByItem[item.id] ? { password: passwordByItem[item.id] } : {}),
+          })),
+        });
+        totalAdded += res.added.length;
+        for (const note of res.needsAttention) {
+          if (!seenNeeds.has(note.need)) {
+            seenNeeds.add(note.need);
+            attentionNeeds.push(note.need);
           }
-        },
-      },
-    );
+        }
+      }
+      if (totalAdded > 0) {
+        toast.show(dw.added(totalAdded));
+      } else if (knxTouched && attentionNeeds.length === 0) {
+        toast.show(dw.knxConfigured);
+      }
+      for (const need of attentionNeeds) {
+        if (need) toast.show(discoveryNeedText(need, o.locale));
+      }
+    } catch (err) {
+      toast.show(homeBoxErrorText(err, { locale: o.locale }));
+    }
   };
 
   const copyPushUrl = async (url: string) => {
@@ -165,7 +197,7 @@ export function DiscoveryPage({
               variant="primary"
               size="sm"
               disabled={add.isPending}
-              onClick={handleAddSelected}
+              onClick={() => void handleAddSelected()}
               data-home-discovery-add-all=""
             >
               <Icon icon={Check} size={15} />
@@ -189,6 +221,12 @@ export function DiscoveryPage({
                 <h2>{dw.scanning}</h2>
               </div>
             </div>
+          </section>
+        ) : null}
+
+        {loadError ? (
+          <section className={cx(ds.card, ds.cardPad)} role="alert">
+            <p className={ds.feedbackWarn}>{homeBoxErrorText(loadError, { locale: o.locale })}</p>
           </section>
         ) : null}
 
@@ -223,8 +261,8 @@ export function DiscoveryPage({
               <DiscoveredRow
                 key={item.id}
                 item={item}
-                checked={!deselected.has(item.id)}
-                onToggle={() => toggleItem(item.id)}
+                checked={isSelected(item)}
+                onToggle={() => toggleItem(item)}
                 rooms={rooms}
                 room={roomByItem[item.id] ?? ''}
                 onRoom={(r) => setRoomByItem((prev) => ({ ...prev, [item.id]: r }))}
@@ -232,14 +270,22 @@ export function DiscoveryPage({
                 onKind={(k) => setKindByItem((prev) => ({ ...prev, [item.id]: k }))}
                 password={passwordByItem[item.id] ?? ''}
                 onPassword={(p) => setPasswordByItem((prev) => ({ ...prev, [item.id]: p }))}
-                onIgnore={() => ignore.mutate({ id: item.id, ignored: item.state !== 'ignored' })}
+                onIgnore={() =>
+                  ignore.mutate(
+                    { id: item.id, ignored: item.state !== 'ignored' },
+                    { onError: (err) => toast.show(homeBoxErrorText(err, { locale: o.locale })) },
+                  )
+                }
                 locale={o.locale}
               />
             ))}
           </section>
         ))}
 
-        {!scan.isPending && grouped.supported.length === 0 && grouped.homeAssistants.length === 0 ? (
+        {!scan.isPending &&
+        !loadError &&
+        grouped.supported.length === 0 &&
+        grouped.homeAssistants.length === 0 ? (
           <section className={cx(ds.card, ds.cardPad)}>
             <p className={ds.muted}>{dw.empty}</p>
           </section>
@@ -405,6 +451,7 @@ function DiscoveredRow({
         {canSelect && item.needs === 'auth_password' ? (
           <input
             type="password"
+            autoComplete="new-password"
             className={ds.input}
             placeholder={dw.passwordPlaceholder}
             value={password}
@@ -451,7 +498,7 @@ function ManualAddForm({
     ...(room ? { room } : {}),
     ...(maker === 'shelly' ? { generation, sleeps } : {}),
     ...(maker === 'victron' && vebusUnit.trim() !== '' ? { vebusUnit: Number(vebusUnit) } : {}),
-    ...(password.trim() ? { password: password.trim() } : {}),
+    ...(password ? { password } : {}),
     testOnly,
   });
 
@@ -460,12 +507,15 @@ function ManualAddForm({
     if (!address.trim()) return;
     addManual.mutate(buildInput(testOnly), {
       onSuccess: (res) => {
-        if (!testOnly && res.device) {
-          toast.show(dw.added(1));
+        if (!testOnly && res.reachable) {
+          toast.show(res.device ? dw.added(1) : dw.knxConfigured);
           setAddress('');
           setName('');
           setPassword('');
         }
+      },
+      onError: (err) => {
+        toast.show(homeBoxErrorText(err, { locale }));
       },
     });
   };
@@ -479,7 +529,7 @@ function ManualAddForm({
           <select className={ds.select} value={maker} onChange={(e) => setMaker(e.target.value as Maker)}>
             {MANUAL_MAKERS.map((m) => (
               <option key={m} value={m}>
-                {homeBrandLabel(null, m)} ({m})
+                {formatHomeMaker(m, locale)}
               </option>
             ))}
           </select>
@@ -532,6 +582,7 @@ function ManualAddForm({
               {dw.passwordPlaceholder}
               <input
                 type="password"
+                autoComplete="new-password"
                 className={ds.input}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -558,6 +609,11 @@ function ManualAddForm({
           </label>
         ) : null}
       </div>
+      {addManual.isError ? (
+        <p className={ds.feedbackWarn} role="alert">
+          {homeBoxErrorText(addManual.error, { locale })}
+        </p>
+      ) : null}
       {addManual.data ? (
         addManual.data.reachable ? (
           <p className={ds.feedbackOk}>

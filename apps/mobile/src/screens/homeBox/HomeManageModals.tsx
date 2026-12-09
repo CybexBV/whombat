@@ -2,7 +2,7 @@
  * Direct home management controls on mobile (Home API 2.5, HOM-137): home place (name, time zone, solar location)
  * card in Settings, empty-home onboarding & floor/room creation on Rooms, and device edit/delete on a Device screen.
  */
-import { type DeviceKind, formatHomeKind } from '@whombat/client/home-box';
+import { type DeviceKind, formatHomeKind, homeBoxErrorText } from '@whombat/client/home-box';
 import { homeDiscoverySpoken, homeDiscoveryWords } from '@whombat/client/home-box-app';
 import {
   useHomeDeviceChanges,
@@ -54,6 +54,7 @@ export function PlaceSettingsCard({ here }: { here: HomeBoxHere }) {
   const [timeZone, setTimeZone] = useState('Europe/Amsterdam');
   const [lat, setLat] = useState('');
   const [lon, setLon] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
 
   if (!spoken || !here.powers.setUp) return null;
 
@@ -63,12 +64,33 @@ export function PlaceSettingsCard({ here }: { here: HomeBoxHere }) {
     setTimeZone(p?.timeZone ?? 'Europe/Amsterdam');
     setLat(p?.location ? String(p.location.latitude) : '');
     setLon(p?.location ? String(p.location.longitude) : '');
+    setFormError(null);
     setOpen(true);
   };
 
   const onSave = () => {
-    const hasCoords = lat.trim() !== '' && lon.trim() !== '';
-    const location = hasCoords ? { latitude: Number(lat), longitude: Number(lon) } : null;
+    setFormError(null);
+    const latTrim = lat.trim().replace(',', '.');
+    const lonTrim = lon.trim().replace(',', '.');
+    let location: { latitude: number; longitude: number } | null = null;
+    if (latTrim !== '' || lonTrim !== '') {
+      const parsedLat = Number(latTrim);
+      const parsedLon = Number(lonTrim);
+      if (
+        latTrim === '' ||
+        lonTrim === '' ||
+        !Number.isFinite(parsedLat) ||
+        !Number.isFinite(parsedLon) ||
+        parsedLat < -90 ||
+        parsedLat > 90 ||
+        parsedLon < -180 ||
+        parsedLon > 180
+      ) {
+        setFormError(dw.invalidCoordinates);
+        return;
+      }
+      location = { latitude: parsedLat, longitude: parsedLon };
+    }
     save.mutate(
       {
         name: name.trim() || undefined,
@@ -79,6 +101,9 @@ export function PlaceSettingsCard({ here }: { here: HomeBoxHere }) {
         onSuccess: () => {
           showToast(dw.saved);
           setOpen(false);
+        },
+        onError: (err) => {
+          setFormError(homeBoxErrorText(err, { locale: rawLocale }));
         },
       },
     );
@@ -131,6 +156,11 @@ export function PlaceSettingsCard({ here }: { here: HomeBoxHere }) {
           <Text size={12.5} color={theme.colors.mut}>
             {dw.locationHint}
           </Text>
+          {formError ? (
+            <Text size={13} color={theme.colors.warnText}>
+              {formError}
+            </Text>
+          ) : null}
           <Button variant="primary" size="lg" label={save.isPending ? dw.saving : dw.save} onPress={onSave} />
         </SheetScrollView>
       </Sheet>
@@ -160,11 +190,13 @@ export function RoomsManageCard({
   const [name, setName] = useState('');
   const [floorId, setFloorId] = useState(floors[0]?.id ?? '');
   const [outside, setOutside] = useState(false);
+  const [sheetError, setSheetError] = useState<string | null>(null);
 
   if (!here.powers.setUp || !spoken) return null;
 
   const submitFloor = () => {
     if (!name.trim()) return;
+    setSheetError(null);
     floorApi.create.mutate(
       { name: name.trim() },
       {
@@ -174,6 +206,7 @@ export function RoomsManageCard({
           setName('');
           setSheet(null);
         },
+        onError: (err) => setSheetError(homeBoxErrorText(err, { locale: rawLocale })),
       },
     );
   };
@@ -181,6 +214,7 @@ export function RoomsManageCard({
   const submitRoom = () => {
     const targetFloor = floorId || floors[0]?.id;
     if (!name.trim() || !targetFloor) return;
+    setSheetError(null);
     roomApi.create.mutate(
       { floor: targetFloor, name: name.trim(), outside },
       {
@@ -190,6 +224,7 @@ export function RoomsManageCard({
           setOutside(false);
           setSheet(null);
         },
+        onError: (err) => setSheetError(homeBoxErrorText(err, { locale: rawLocale })),
       },
     );
   };
@@ -250,6 +285,11 @@ export function RoomsManageCard({
       >
         <SheetScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 24 }}>
           <FormField label={dw.manage.floorName} value={name} onChangeText={setName} maxLength={80} />
+          {sheetError ? (
+            <Text size={13} color={theme.colors.warnText}>
+              {sheetError}
+            </Text>
+          ) : null}
           <Button
             variant="primary"
             size="lg"
@@ -305,6 +345,11 @@ export function RoomsManageCard({
               style={{ minHeight: 44 }}
             />
           </View>
+          {sheetError ? (
+            <Text size={13} color={theme.colors.warnText}>
+              {sheetError}
+            </Text>
+          ) : null}
           <Button
             variant="primary"
             size="lg"
@@ -341,9 +386,24 @@ export function DeviceManageCard({
   const dw = homeDiscoveryWords(rawLocale);
   const spoken = here.state.phase === 'open' && homeDiscoverySpoken(here.state.api);
   const deviceApi = useHomeDeviceChanges(here.app);
+  const [syncedKey, setSyncedKey] = useState(
+    `${deviceId}:${initialName}:${initialKind}:${initialRoom ?? ''}`,
+  );
   const [name, setName] = useState(initialName);
   const [kind, setKind] = useState<DeviceKind>(initialKind);
   const [room, setRoom] = useState(initialRoom ?? '');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [errorText, setErrorText] = useState<string | null>(null);
+
+  const nextSyncKey = `${deviceId}:${initialName}:${initialKind}:${initialRoom ?? ''}`;
+  if (syncedKey !== nextSyncKey) {
+    setSyncedKey(nextSyncKey);
+    setName(initialName);
+    setKind(initialKind);
+    setRoom(initialRoom ?? '');
+    setConfirmDelete(false);
+    setErrorText(null);
+  }
 
   if (!here.powers.setUp || !spoken) return null;
 
@@ -422,40 +482,77 @@ export function DeviceManageCard({
             </View>
           </View>
         ) : null}
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          <Button
-            variant="primary"
-            size="md"
-            label={dw.manage.save}
-            busy={deviceApi.update.isPending}
-            onPress={() => {
-              if (!name.trim()) return;
-              deviceApi.update.mutate(
-                { device: deviceId, name: name.trim(), kind, room: room || null },
-                { onSuccess: () => showToast(dw.manage.saved) },
-              );
-            }}
-            style={{ flex: 1 }}
-          />
-          <Button
-            variant="secondary"
-            size="md"
-            icon={Trash}
-            label={dw.manage.deleteDevice}
-            busy={deviceApi.remove.isPending}
-            onPress={() =>
-              deviceApi.remove.mutate(
-                { device: deviceId },
-                {
-                  onSuccess: () => {
-                    showToast(dw.manage.removed);
-                    onDeleted();
+        {errorText ? (
+          <Text size={13} color={theme.colors.warnText}>
+            {errorText}
+          </Text>
+        ) : null}
+        {confirmDelete ? (
+          <View style={{ gap: 8 }}>
+            <Text size={13} color={theme.colors.warnText}>
+              {dw.manage.deleteDeviceConfirm.replace('{name}', name)}
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <Button
+                variant="secondary"
+                size="md"
+                label={dw.manage.cancel}
+                onPress={() => setConfirmDelete(false)}
+                style={{ flex: 1 }}
+              />
+              <Button
+                variant="secondary"
+                size="md"
+                icon={Trash}
+                label={dw.manage.confirmRemove}
+                busy={deviceApi.remove.isPending}
+                onPress={() => {
+                  setErrorText(null);
+                  deviceApi.remove.mutate(
+                    { device: deviceId },
+                    {
+                      onSuccess: () => {
+                        showToast(dw.manage.removed);
+                        onDeleted();
+                      },
+                      onError: (err) => setErrorText(homeBoxErrorText(err, { locale: rawLocale })),
+                    },
+                  );
+                }}
+                style={{ flex: 1 }}
+              />
+            </View>
+          </View>
+        ) : (
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Button
+              variant="primary"
+              size="md"
+              label={dw.manage.save}
+              busy={deviceApi.update.isPending}
+              onPress={() => {
+                if (!name.trim()) return;
+                setErrorText(null);
+                deviceApi.update.mutate(
+                  { device: deviceId, name: name.trim(), kind, room: room || null },
+                  {
+                    onSuccess: () => showToast(dw.manage.saved),
+                    onError: (err) => setErrorText(homeBoxErrorText(err, { locale: rawLocale })),
                   },
-                },
-              )
-            }
-          />
-        </View>
+                );
+              }}
+              style={{ flex: 1 }}
+            />
+            <Button
+              variant="secondary"
+              size="md"
+              icon={Trash}
+              label={dw.manage.deleteDevice}
+              busy={deviceApi.remove.isPending}
+              onPress={() => setConfirmDelete(true)}
+            />
+          </View>
+        )}
       </View>
     </HomeCard>
   );
