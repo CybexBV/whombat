@@ -2,21 +2,47 @@
  * The owner's switch for the Home box's own Link, in its Settings on the phone (docs/decisions/home.md): on, the Home
  * box connects to Whombat's relay itself and gets its own address, where the person's apps and their Whombats elsewhere
  * reach it. The phone keeps what the Home box says of it, so it opens the next session straight there when it isn't
- * home and no Whombat carries one.
+ * home and no Whombat carries one. While the Link waits to be added to the owner's Whombat account, the code for that
+ * shows here, with “Add to my account” where the phone may sign up for Link; a Home box no Whombat carries gets its
+ * updates only through its own Link, so the part says so while it's off.
  */
-import { homeAppErrorText, homeOwnLinkView, ownHomeBoxWithLink } from '@whombat/client/home-box-app';
+import {
+  homeAppErrorText,
+  homeBoxAppWords,
+  homeOwnLinkView,
+  ownHomeBoxWithLink,
+} from '@whombat/client/home-box-app';
 import { useHomeOwnLink, useHomeOwnLinkSet } from '@whombat/client/home-box-app/react';
+import {
+  type LinkLookup,
+  linkAccountErrorText,
+  SUBSCRIPTION_TERMS_VERSION,
+  whombatLinkText,
+} from '@whombat/client/managed';
 import { useEffect, useState } from 'react';
-import { Switch, View } from 'react-native';
+import { Linking, Pressable, Switch, View } from 'react-native';
 import { useI18n } from '../i18n';
+import { UI_ORIGINS } from '../managed/config';
 import { ErrorLine } from '../managed/ui';
+import { OFFER_LINK } from '../managed/useReach';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
+import { Button } from '../ui/primitives';
 import { switchColors } from '../ui/switchColors';
+import { type HomeAccount, ownLinkAccountView, useHomeAccount } from './account';
 import { useHomeDevice } from './device';
 import type { HomeBoxHere } from './here';
 
-export function OwnLinkPart({ here, first = false }: { here: HomeBoxHere; first?: boolean }) {
+export function OwnLinkPart({
+  here,
+  first = false,
+  offerLink = OFFER_LINK,
+}: {
+  here: HomeBoxHere;
+  first?: boolean;
+  /** Whether the phone may sign the person up for Link (never on the iPhone); a test sets it. */
+  offerLink?: boolean;
+}) {
   const theme = useTheme();
   const { rawLocale } = useI18n();
   const device = useHomeDevice();
@@ -24,6 +50,13 @@ export function OwnLinkPart({ here, first = false }: { here: HomeBoxHere; first?
   const set = useHomeOwnLinkSet(here.app);
   const [problem, setProblem] = useState<string | null>(null);
   const view = homeOwnLinkView(read.data, rawLocale);
+  const account = useHomeAccount();
+  const more = ownLinkAccountView(read.data, {
+    carried: (here.entry?.via.length ?? 0) > 0,
+    account: account !== null,
+    offerLink,
+    locale: rawLocale,
+  });
   const own = device?.own ?? null;
   const { box, entry } = here;
   const data = read.data;
@@ -82,7 +115,181 @@ export function OwnLinkPart({ here, first = false }: { here: HomeBoxHere; first?
           style={{ minHeight: 44 }}
         />
       </View>
+      {more.getUpdates ? (
+        <Text size={13} lh={1.4} color={theme.colors.ink2} testID="homebox-own-link-updates">
+          {more.getUpdates}
+        </Text>
+      ) : null}
       <ErrorLine text={problem} />
+      {more.pending ? (
+        <PendingCode
+          code={more.pending.code}
+          until={more.pending.until}
+          account={more.canAdd ? account : null}
+          onAdded={() => void read.refetch()}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+/**
+ * The code that adds the Home box's own Link to the person's Whombat account, as its screen shows it; with an account,
+ * “Add to my account” confirms it there (the Subscription Terms ticked first when the account asks for them), and the
+ * part asks the Home box again until its Link connects.
+ */
+function PendingCode({
+  code,
+  until,
+  account,
+  onAdded,
+}: {
+  code: string;
+  until: string;
+  account: HomeAccount | null;
+  onAdded: () => void;
+}) {
+  const theme = useTheme();
+  const { rawLocale } = useI18n();
+  const w = homeBoxAppWords(rawLocale).standalone.phone;
+  const [lookup, setLookup] = useState<LinkLookup | null>(null);
+  const [agreed, setAgreed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [added, setAdded] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  // Which box the code is and the terms to accept, asked once for each code.
+  useEffect(() => {
+    if (!account) return;
+    let live = true;
+    setLookup(null);
+    account.lookup(code).then(
+      (found) => live && setLookup(found),
+      (e: unknown) => live && setProblem(linkAccountErrorText(e, rawLocale)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [account, code, rawLocale]);
+  // Added: the Home box hears it from the account service and its Link connects; ask it again until the code goes.
+  const again = onAdded;
+  useEffect(() => {
+    if (!added) return;
+    const timer = setInterval(again, 3_000);
+    return () => clearInterval(timer);
+  }, [added, again]);
+  const askTerms = lookup !== null && !lookup.linked && lookup.termsVersion !== undefined;
+  const add = async () => {
+    if (!account || !lookup) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      // The terms this app shows; control refuses another version.
+      await account.confirm(lookup.code, askTerms ? { version: SUBSCRIPTION_TERMS_VERSION } : undefined);
+      setAdded(true);
+      onAdded();
+    } catch (e) {
+      setProblem(linkAccountErrorText(e, rawLocale));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <View
+      testID="homebox-own-link-pending"
+      style={{
+        marginTop: 10,
+        padding: 14,
+        gap: 8,
+        borderRadius: theme.radii.panel,
+        backgroundColor: theme.colors.sf2,
+      }}
+      accessibilityLiveRegion="polite"
+    >
+      <Text size={14} weight={600} accessibilityRole="header">
+        {w.pendingTitle}
+      </Text>
+      <Text size={13.5} lh={1.45} color={theme.colors.ink2}>
+        {w.pendingLine}
+      </Text>
+      <Text size={22} weight={500} mono tracking={0.08} selectable style={{ textAlign: 'center' }}>
+        {code}
+      </Text>
+      <Text size={13} lh={1.4} color={theme.colors.mut}>
+        {until}
+      </Text>
+      {added ? (
+        <Text size={13.5} lh={1.45} color={theme.colors.ink2}>
+          {w.added}
+        </Text>
+      ) : account ? (
+        <>
+          {lookup?.trial ? (
+            <Text size={13} lh={1.4} color={theme.colors.mut}>
+              {w.trial}
+            </Text>
+          ) : null}
+          {askTerms ? <SubscriptionTermsCheck checked={agreed} onChange={setAgreed} /> : null}
+          <Button
+            label={busy ? w.adding : w.addToAccount}
+            size="lg"
+            busy={busy}
+            disabled={!lookup || busy || (askTerms && !agreed)}
+            onPress={() => void add()}
+          />
+        </>
+      ) : null}
+      <ErrorLine text={problem} />
+    </View>
+  );
+}
+
+/** “I agree to the Whombat Subscription Terms”: unticked, before “Add to my account”; the terms open in the browser. */
+function SubscriptionTermsCheck({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+  const theme = useTheme();
+  const { rawLocale } = useI18n();
+  const T = whombatLinkText(rawLocale);
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' }}>
+      <Pressable
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked }}
+        accessibilityLabel={`${T.termsAgree} ${T.termsLink}`}
+        onPress={() => onChange(!checked)}
+        style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10 }}
+      >
+        <View
+          style={{
+            width: 22,
+            height: 22,
+            borderRadius: 6,
+            borderWidth: 1.5,
+            borderColor: checked ? theme.colors.btn : theme.colors.line2,
+            backgroundColor: checked ? theme.colors.btn : theme.colors.sf,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          {checked ? (
+            <Text size={14} weight={700} color={theme.colors.btnfg}>
+              ✓
+            </Text>
+          ) : null}
+        </View>
+        <Text size={14} color={theme.colors.ink2}>
+          {`${T.termsAgree} `}
+        </Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="link"
+        onPress={() =>
+          void Linking.openURL(`${UI_ORIGINS[0] ?? 'https://app.whombat.com'}/legal/subscription-terms`)
+        }
+        style={{ minHeight: 44, justifyContent: 'center' }}
+      >
+        <Text size={14} color={theme.colors.ink} style={{ textDecorationLine: 'underline' }}>
+          {T.termsLink}
+        </Text>
+      </Pressable>
     </View>
   );
 }
