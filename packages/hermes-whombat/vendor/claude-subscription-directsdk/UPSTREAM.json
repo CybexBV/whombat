@@ -4,7 +4,7 @@
   "directory": "claude-subscription-directsdk",
   "version": "0.5.0",
   "hermes": {
-    "tag": "v0.23.6",
+    "tag": "v1.0.0",
     "catalog": "plugin-catalog/claude-subscription-directsdk.yaml"
   },
   "files": {
