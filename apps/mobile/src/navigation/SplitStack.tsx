@@ -61,6 +61,7 @@ import { STORAGE_KEYS } from '../lib/kv';
 import { secureStore } from '../lib/storage';
 import { useTheme } from '../theme/theme';
 import { ScreenStripContext, StripAboveContext } from '../ui/headers';
+import { screenTopRoom } from '../ui/insets';
 import { PageSideContext, pageLine, useScreenShape, useSideBarHere } from '../ui/screenShape';
 import { EmptyPage } from './EmptyPage';
 import {
@@ -392,7 +393,7 @@ function TwoPages({
         <HeaderLineContext.Provider value={headerLine}>
           <ComposerLineContext.Provider value={composerLine}>
             <ListToggleContext.Provider value={listToggle}>
-              <View style={{ flex: 1, paddingTop: insets.top }}>
+              <View style={{ flex: 1, paddingTop: screenTopRoom(insets.top) }}>
                 {strip}
                 <StripAboveContext.Provider value={true}>
                   <GestureDetector gesture={pan.gesture}>

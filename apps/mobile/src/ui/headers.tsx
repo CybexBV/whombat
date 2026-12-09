@@ -14,6 +14,7 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { BackGlyph } from './BackGlyph';
 import { PanelLeftClose, PanelLeftOpen, X } from './icons';
+import { screenTopRoom } from './insets';
 import { PageSideContext } from './screenShape';
 import { Touchable } from './Touchable';
 import { hitSlopFor } from './touchTarget';
@@ -36,14 +37,22 @@ export const StripAboveContext = createContext(false);
  */
 export const TabRootContext = createContext<Tab | null>(null);
 
-/** Full-screen background with the status bar inset on top (the mock's 50pt status bar). */
+/**
+ * Full-screen background with the status bar inset on top (the mock's 50pt status bar), or a little room of its own
+ * where nothing of the system's is above it (`screenTopRoom`).
+ */
 export function Screen({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const strip = useContext(ScreenStripContext);
   const above = useContext(StripAboveContext);
   return (
-    <View style={[{ flex: 1, backgroundColor: theme.colors.bg, paddingTop: above ? 0 : insets.top }, style]}>
+    <View
+      style={[
+        { flex: 1, backgroundColor: theme.colors.bg, paddingTop: above ? 0 : screenTopRoom(insets.top) },
+        style,
+      ]}
+    >
       {above ? null : strip}
       {children}
     </View>
@@ -59,7 +68,7 @@ export function useScreenReach(): number {
   const insets = useSafeAreaInsets();
   const strip = useContext(ScreenStripContext);
   const above = useContext(StripAboveContext);
-  return above || strip ? 0 : insets.top;
+  return above || strip ? 0 : screenTopRoom(insets.top);
 }
 
 /** Where a tab's title starts from the screen's edge: the mock's `Inbox` large title, 22. */

@@ -26,6 +26,8 @@ const SIDE = 16;
 /** The sign before a room's name: as wide as the lock, so the names line up. */
 const GLYPH = 20;
 const GLYPH_GAP = 12;
+/** Room between the top row's hairline and the first room, so the list doesn't start on the line. */
+const LIST_TOP = 8;
 
 export function RoomList({
   rooms,
@@ -49,7 +51,7 @@ export function RoomList({
       <ScrollView
         accessibilityLabel={t('rooms.label')}
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingBottom: bottomRoom }}
+        contentContainerStyle={{ paddingTop: LIST_TOP, paddingBottom: bottomRoom }}
         showsVerticalScrollIndicator={false}
       >
         {rooms.map((room) => (
