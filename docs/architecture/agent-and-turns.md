@@ -152,7 +152,9 @@ Automations. Code finds it by kind
   `skills/`, the ChatGPT login); `profiles/_feedback` beside it holds every outsiders' turn. Before a session starts
   the runner writes the profile's `config.yaml`, `SOUL.md` (who the agent is, its way of talking from the stored face,
   and that a reply is short whatever the way) and `whombat.md`; the per-turn preface opens the prompt and a line on how long the reply may
-  be ends it ([concise-replies.md](../decisions/concise-replies.md)). Whombat's MCP tools reach Hermes as a stdio bridge to `<server>/mcp`. Web search is
+  be ends it ([concise-replies.md](../decisions/concise-replies.md)). Whombat's MCP tools reach Hermes as a stdio bridge to `<server>/mcp`, with Hermes's own limit on one call
+  (300 s by default): the plugin takes out the gateway's fixed 30 s, which a backup opened to look inside or a
+  server's snapshot outlasts (`whombat_hermes/editor_mcp.py`). Web search is
   Hermes's `web_search` on the person's Brave Search key: the plugin's `whombat-brave` backend, named in `config.yaml`
   only while the runner wrote the key to `whombat-web-search.key` in the profile; Hermes's keyless search stays off
   ([web-search.md](../decisions/web-search.md)).
