@@ -207,3 +207,46 @@
     height: 44px;
   }
 }
+
+/* CHANNELS: a whole row that opens the channel's settings, and New channel as the card's last row. */
+.channelRow {
+  width: 100%;
+  border-top: 0;
+  border-right: 0;
+  border-left: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.channelRow:hover {
+  background: var(--sf2);
+}
+
+.channelRow:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
+.newChannelRow {
+  gap: 10px;
+  color: var(--ink2);
+}
+
+.lock {
+  display: inline-flex;
+  flex: none;
+  color: var(--mut);
+}
+
+/* ARCHIVED's Delete… and the confirmation's Delete: what can't be undone, in the bad tone. */
+.danger {
+  color: var(--bad);
+}
+
+.dangerPrimary:not(:disabled),
+.dangerPrimary:not(:disabled):hover {
+  background: var(--bad);
+  color: var(--on-solid);
+}

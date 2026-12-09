@@ -2,7 +2,7 @@
  * People and channels in fixture mode (Whombat members-channels.md; app members-channels.md): a Whombat Mara shares with
  * Sam, a member, and Inès, an admin, with four channels: `# general` and `# launch` open to everyone, `# ops` only for
  * Sam (picked; Neo works there and Sam named Mara) and `# money` for nobody picked (Mara and Inès see it as owner and
- * admin). `owner` shows it as Mara sees it (Privé and the channels, Settings → People with an open invitation);
+ * admin), and `# spring-sale` archived (Settings → People's Archived, to bring back or delete). `owner` shows it as Mara sees it (Privé and the channels, Settings → People with an open invitation);
  * `member` as Sam does, whose session resolves only the members' ops (`MEMBER_SESSION_OPS`: anything else is
  * `unknown_op`, as on a box); `admin` as Inès does, whose session also resolves the admin's (`ADMIN_SESSION_OPS`).
  * Default `VITE_FIXTURE_CHANNELS`; off, the world answers neither `channels.*` nor `members.*`, so every other screen
@@ -84,6 +84,8 @@ export const LAUNCH_ID = 'cnv_ch-launch';
 export const OPS_ID = 'cnv_ch-ops';
 /** Only for the people picked, and nobody is: Mara and Inès see it as owner and admin. */
 export const MONEY_ID = 'cnv_ch-money';
+/** `# spring-sale`, archived: Settings → People's Archived, to bring back or delete for good. */
+export const SALE_ID = 'cnv_ch-sale';
 export const OPS_DISK_THREAD = 'msg_ch-ops-disk';
 export const OPS_SLOW_THREAD = 'msg_ch-ops-slow';
 export const SLOW_THREAD = 'msg_ch-slow';
@@ -97,8 +99,8 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 }
 
-function refused(status: number, code: string, message: string): Response {
-  return json({ error: { code, message } }, status);
+function refused(status: number, code: string, message: string, details?: { code: string }): Response {
+  return json({ error: { code, message, ...(details ? { details } : {}) } }, status);
 }
 
 function message(over: Partial<Message> & Pick<Message, 'id' | 'authorId' | 'createdAt' | 'conversationId'>) {
@@ -287,6 +289,22 @@ export function createChannelsFixtures(
       unread: 0,
       mentions: 0,
       visibility: 'picked',
+      memberIds: [],
+      working: false,
+      notify: 'all',
+    },
+    {
+      id: SALE_ID,
+      slug: 'spring-sale',
+      name: 'spring-sale',
+      topic: 'Last spring’s sale',
+      assistantListens: 'mentions',
+      archived: true,
+      createdAt: at(-90, '09:00'),
+      lastMessageAt: at(-60, '17:30'),
+      unread: 0,
+      mentions: 0,
+      visibility: 'everyone',
       memberIds: [],
       working: false,
       notify: 'all',
@@ -624,6 +642,19 @@ export function createChannelsFixtures(
         if (next.visibility === 'everyone') next.memberIds = [];
         channels = channels.map((x) => (x.id === c.id ? next : x));
         return json({ channel: listed(next) });
+      }
+      // Deleting for good: the owner's, only an archived channel, and not while something in it waits.
+      if (req.method === 'DELETE' && !one[2]) {
+        if (kind !== 'owner')
+          return refused(403, 'owner_only', 'Only the owner of this Whombat can do that.');
+        if (!c.archived)
+          return refused(409, 'conflict', 'Archive this channel first.', { code: 'channel_not_archived' });
+        if (tops(c.id).some((m) => waits(m.id)))
+          return refused(409, 'conflict', 'Something in this channel waits.', { code: 'channel_busy' });
+        const removed = messages.filter((m) => m.conversationId === c.id).length;
+        messages = messages.filter((m) => m.conversationId !== c.id);
+        channels = channels.filter((x) => x.id !== c.id);
+        return json({ conversationId: c.id, removed });
       }
       // What the viewer hears about it: their own choice, null back to every message.
       if (req.method === 'PUT' && one[2] === '/notify') {
