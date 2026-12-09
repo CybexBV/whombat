@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 9 December 2026
 
+- Whombat Home now spots compatible devices on your home network automatically on first setup, shows bundled offline vendor
+  logos, and lets you add or edit your home’s name, time zone, location, floors, rooms and devices directly without Home Assistant.
 - Your passkey opens your Whombat Home boxes too: link it once, then sign in on a new phone or browser with one touch,
   or at home without the internet. Each phone or browser it lets in is listed under it and doesn't use up a way in.
 - Whombat Home: move your home over from Home Assistant in one guided flow. Bring it in, let Home listen for a week
