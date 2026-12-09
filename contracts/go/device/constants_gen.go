@@ -46,7 +46,7 @@ const (
 
 	// Link Backup (4.25; Whombat link-per-account.md).
 	LinkBackupTokenTTLS      = 86400
-	LinkBackupObjectMaxBytes = 134217728
+	LinkBackupObjectMaxBytes = 94371840
 	LinkBackupOthersMax      = 100
 )
 

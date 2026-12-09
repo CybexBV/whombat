@@ -37,8 +37,11 @@ export const LinkBackupToken = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 export const LINK_BACKUP_TOKEN_TTL_S = 86_400;
 /** At most this many of the account's other spaces in one answer. */
 export const LINK_BACKUP_OTHERS_MAX = 100;
-/** The largest object a space takes, in bytes (128 MiB). */
-export const LINK_BACKUP_OBJECT_MAX_BYTES = 134_217_728;
+/**
+ * The largest object a space takes, in bytes (90 MiB): uploads reach control through Cloudflare, which refuses
+ * request bodies over 100 MB.
+ */
+export const LINK_BACKUP_OBJECT_MAX_BYTES = 94_371_840;
 
 /** The Subscription Terms version the owner ticked to turn Link Backup on (`SUBSCRIPTION_TERMS_VERSION`'s form). */
 const LinkBackupTerms = z.strictObject({

@@ -214,6 +214,17 @@ export const LinkPlan = z.object({
    * Absent from an older control.
    */
   discount: LinkDiscount.nullable().optional(),
+  /**
+   * The earlier price per box (4.25), present while the subscription is on it: an account that subscribed before the
+   * price per account keeps whichever is cheaper for its boxes (the earlier one with one box). Absent: today's offer
+   * applies (`LinkAccount.offer`), and from an older control.
+   */
+  earlierPrice: z
+    .object({
+      monthCents: z.number().int().min(0).max(1_000_000),
+      yearCents: z.number().int().min(0).max(10_000_000),
+    })
+    .optional(),
 });
 export type LinkPlan = z.infer<typeof LinkPlan>;
 
