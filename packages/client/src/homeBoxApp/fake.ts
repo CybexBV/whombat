@@ -423,7 +423,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       if (own !== undefined) return own as HomeCallOutput<N>;
       const discovered = discovery.answer(call, (parsed.data ?? {}) as Record<string, unknown>, iso(now()));
       if (discovered) {
-        if (!discovered.ok) refuse(discovered.error);
+        if (!discovered.ok) return refuse(discovered.error);
         return discovered.output as HomeCallOutput<N>;
       }
       const ruled = rules.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
