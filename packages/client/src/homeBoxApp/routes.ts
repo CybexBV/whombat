@@ -28,6 +28,51 @@ export function homeNetworkAppUrl(address: string): string {
 }
 
 /**
+ * The Home box's letters on the home network: a WebSocket at `/letters` on its app port, the same sealed letters as its
+ * own address's door, so a phone with no Whombat claims or joins it straight (Home API 2.3).
+ */
+export function homeNetworkLettersUrl(address: string): string {
+  return `ws://${address}:${HOME_BOX_PORTS.app}/letters`;
+}
+
+const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+
+/**
+ * An address a person typed for a Home box on their home network (the one its screen shows), or null: only an IPv4
+ * address in a private or link-local range, so a typed address can't send the letters anywhere outside the home.
+ */
+export function homeNetworkAddressOf(typed: string | null | undefined): string | null {
+  const text = (typed ?? '').trim();
+  if (!IPV4.test(text)) return null;
+  const [a, b] = text.split('.').map(Number) as [number, number];
+  const home =
+    a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
+  return home ? text : null;
+}
+
+export interface OpenHomeNetworkLettersOptions {
+  /** The Home box's IPv4 address on the home network. */
+  address: string;
+  webSocket?: (url: string) => WebSocketLike;
+  timeoutMs?: number;
+}
+
+/** Opens the Home box's letters straight on the home network (`ws://<address>:4792/letters`). */
+export async function openHomeNetworkLettersPipe(
+  options: OpenHomeNetworkLettersOptions,
+): Promise<HomeSealedPipe> {
+  // Only ever an address: anything else would make another URL.
+  if (!IPV4.test(options.address)) throw new Error('Not an address on the home network');
+  const make = options.webSocket ?? defaultWebSocket;
+  const socket = await openWebSocket(
+    make,
+    homeNetworkLettersUrl(options.address),
+    options.timeoutMs ?? 6_000,
+  );
+  return webSocketHomePipe(socket, 'home_network');
+}
+
+/**
  * The Home box's own-address WebSocket URL for one channel (`/app`, `/letters`, `/link`).
  * Accepts either a bare hostname (`linden.whombat.app`) or an explicit origin/URL (for tests).
  */

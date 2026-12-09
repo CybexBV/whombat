@@ -4,7 +4,10 @@ import type { WebSocketLike } from '@whombat/secure-channel';
 import { describe, expect, it } from 'vitest';
 import type { RelaySocket } from '../session/connector';
 import {
+  homeNetworkAddressOf,
+  homeNetworkLettersUrl,
   homeRouteOpener,
+  openHomeNetworkLettersPipe,
   openHomeOwnLinkPipe,
   openOwnAddressHomePipe,
   openRelayHomePipe,
@@ -86,6 +89,49 @@ describe('ownAddressHomeUrl', () => {
     expect(ownAddressHomeUrl('https://linden.whombat.app/', 'link')).toBe('wss://linden.whombat.app/link');
     expect(ownAddressHomeUrl('http://127.0.0.1:4799', 'app')).toBe('ws://127.0.0.1:4799/app');
     expect(ownAddressHomeUrl('ws://127.0.0.1:4799/ignored', 'letters')).toBe('ws://127.0.0.1:4799/letters');
+  });
+});
+
+describe('the Home box on the home network', () => {
+  it('takes only a private or link-local IPv4 address a person typed', () => {
+    for (const ok of ['192.168.1.40', ' 10.0.0.7 ', '172.16.0.1', '172.31.255.254', '169.254.10.2'])
+      expect(homeNetworkAddressOf(ok)).toBe(ok.trim());
+    for (const no of [
+      '',
+      '8.8.8.8',
+      '172.32.0.1',
+      '203.0.113.9',
+      '127.0.0.1',
+      '192.168.1',
+      '192.168.1.256',
+      '192.168.01.4x',
+      'linden.local',
+      'http://192.168.1.4',
+      '192.168.1.4:4792',
+      'fe80::1',
+    ])
+      expect(homeNetworkAddressOf(no)).toBeNull();
+  });
+
+  it('opens its letters at /letters on the app port, and never a URL from anything but an address', async () => {
+    expect(homeNetworkLettersUrl('192.168.1.40')).toBe('ws://192.168.1.40:4792/letters');
+    const dialed: string[] = [];
+    const pipe = await openHomeNetworkLettersPipe({
+      address: '192.168.1.40',
+      webSocket: (url) => {
+        dialed.push(url);
+        return makeFakeSocket({}) as unknown as WebSocketLike;
+      },
+    });
+    expect(dialed).toEqual(['ws://192.168.1.40:4792/letters']);
+    expect(pipe.route).toBe('home_network');
+    await pipe.close();
+    await expect(
+      openHomeNetworkLettersPipe({
+        address: 'evil.example.com/x?',
+        webSocket: () => makeFakeSocket({}) as never,
+      }),
+    ).rejects.toThrow();
   });
 });
 
