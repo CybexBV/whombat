@@ -32,7 +32,6 @@ import {
 } from '../lib/askQueue';
 import { askViewOf } from '../lib/askView';
 import { burnIn, driftAt } from '../lib/burnin';
-import type { DeskCalm } from '../lib/calm';
 import type { Client } from '../lib/client';
 import { conversation, sessionSig } from '../lib/conversation';
 import { type DecideAnswer, type Decision, decideBody, parseDecideAnswer } from '../lib/decide';
@@ -84,7 +83,6 @@ import {
   parseHeard,
   withHeard,
 } from '../lib/dictation';
-import type { DeskGrid } from '../lib/grid';
 import {
   lookQuestion,
   lookQuietBody,
