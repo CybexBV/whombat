@@ -1,8 +1,8 @@
 /**
  * The person's Home boxes in the web app (docs/decisions/home.md): those their Whombats link and those this browser
- * joined, each once, and this browser's own sealed session with each. The browser reaches a Home box through one of the
- * person's Whombats, or straight at the Home box's own address once its own Link has one (it never tries the home
- * network), and only the person's own Whombats: nobody else's are ever asked. One object per app, so the name's menu,
+ * joined, each once, and this browser's own sealed session with each. The browser reaches a Home box straight at its own
+ * address once its own Link has one (it never tries the home network), and through one of the person's Whombats only
+ * as the last way in, and only the person's own Whombats: nobody else's are ever asked. One object per app, so the name's menu,
  * the Home box's pages and Add a box read the same list.
  */
 

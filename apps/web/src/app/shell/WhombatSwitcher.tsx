@@ -18,7 +18,7 @@ import { type KeyboardEvent, lazy, Suspense, useId, useMemo, useState, useSyncEx
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { StatusDot } from '../../components/StatusDot';
-import { useHomeHub, useOpenHomeBox } from '../../features/homeBoxApp/context';
+import { useHomeFrameSwitch, useHomeHub, useOpenHomeBox } from '../../features/homeBoxApp/context';
 import { HomeBoxMenuRows, useHomeRows } from '../../features/homeBoxApp/HomeBoxMenuRows';
 import type { HomeBoxHub } from '../../features/homeBoxApp/hub';
 import type { UnifiedSwitch } from '../../features/unified/unifiedSwitch';
@@ -49,6 +49,10 @@ export function WhombatSwitcher({
 }) {
   const managed = useManaged();
   const hub = useHomeHub();
+  const frameSwitch = useHomeFrameSwitch();
+  // A Home box's own pages on app.whombat.com: the person's Whombats and homes, none of them open.
+  if (frameSwitch && homeBox !== null)
+    return <UnifiedSwitcher unified={frameSwitch} current={null} burrowName={burrowName} homeBox={homeBox} />;
   // app.whombat.com with several Whombats: All Whombats and each Whombat, with what waits there.
   if (managed?.unified && managed.page?.kind !== 'box')
     return (
@@ -240,6 +244,13 @@ export function UnifiedSwitcher({
     : current === null
       ? menu.all.label
       : (burrowName ?? menu.rows.find((r) => r.here)?.name ?? '');
+  // In a Home box neither All Whombats nor a Whombat is the open page.
+  const allHere = menu.all.here && !inHome;
+  const buttonLabel = !inHome
+    ? menu.buttonLabel
+    : menu.elsewhere > 0
+      ? `${w.label(name)} ${w.elsewhere(menu.elsewhere)}`
+      : w.label(name);
   const choose = (go: () => void) => () => {
     setOpen(false);
     go();
@@ -272,7 +283,7 @@ export function UnifiedSwitcher({
         className={cx(styles.brand, styles.brandButton, open && styles.brandOpen)}
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        aria-label={menu.buttonLabel}
+        aria-label={buttonLabel}
         onClick={() => setOpen((v) => !v)}
         data-whombat-switcher=""
       >
@@ -296,12 +307,12 @@ export function UnifiedSwitcher({
             <li>
               <button
                 type="button"
-                className={cx(styles.whombat, menu.all.here && styles.whombatHere)}
-                aria-current={menu.all.here ? 'true' : undefined}
+                className={cx(styles.whombat, allHere && styles.whombatHere)}
+                aria-current={allHere ? 'true' : undefined}
                 aria-label={menu.all.spoken}
                 data-whombat="all"
                 onClick={choose(() => {
-                  if (!menu.all.here) unified.openAll();
+                  if (!allHere) unified.openAll();
                 })}
               >
                 <WhombatMark name={menu.all.label} all />
@@ -309,7 +320,7 @@ export function UnifiedSwitcher({
                   <b>{menu.all.label}</b>
                   <small>{menu.all.line}</small>
                 </span>
-                {menu.all.here ? tick : count(menu.all.waiting)}
+                {allHere ? tick : count(menu.all.waiting)}
               </button>
             </li>
             {menu.rows.map((r) => {

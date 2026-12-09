@@ -1036,10 +1036,9 @@ export function HomeFlow({
     prefer: registry?.lastUsed() ?? null,
     own: own.list,
   });
+  // A Home box opens on its own pages, never inside a Whombat's: it works without one.
   const openHome = (home: ManageHomeRow) => {
-    if (home.openIn) onOpenBox?.(home.openIn, homeBoxPath(home.box));
-    // No Whombat to open it in: its own pages.
-    else if (home.opens) onOpenHomePage(homeBoxPath(home.box));
+    if (home.opens) onOpenHomePage(homeBoxPath(home.box));
   };
   const homeKeyOf = (box: LinkedBox) => ownHomeBoxOfLinked(own.list, box)?.box ?? null;
 

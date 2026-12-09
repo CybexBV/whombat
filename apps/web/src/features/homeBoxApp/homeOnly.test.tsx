@@ -12,6 +12,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { fixtureHomeBoxHub } from '../../app/homeBoxAppFixtures';
 import '../../test/renderApp';
 import { MOBILE_TEXT } from '../mobile/copy';
+import type { UnifiedSwitch } from '../unified/unifiedSwitch';
+import { homeBoxOpener } from './context';
 import { inviteOfHash } from './HomeJoinPage';
 import { HomeOnlyApp } from './HomeOnlyApp';
 import { isHomeOnlyPath } from './homeOnlyPath';
@@ -134,6 +136,62 @@ describe('a Whombat Home box with no Whombat', () => {
     expect(url.searchParams.get('home')).toBe(FAKE_HOME_BOX.key);
     // On, its own Link brings the updates: the line goes.
     expect(document.querySelector('[data-home-own-link-updates]')).toBeNull();
+  });
+});
+
+describe('where a Home box opens', () => {
+  it('always on its own pages: the app’s where it holds the person’s Whombats, else this page’s router', () => {
+    // app.whombat.com, with several Whombats or one: the app leaves the Whombat's pages for the Home box's own.
+    expect(homeBoxOpener({ unified: {} as UnifiedSwitch })).toBe('app');
+    expect(homeBoxOpener({})).toBe('app');
+    // The Home box's own pages already, and a Whombat's own page at its own address, have them in their router.
+    expect(homeBoxOpener(null)).toBe('here');
+    expect(homeBoxOpener({ page: { kind: 'box', secure: true } })).toBe('here');
+  });
+});
+
+describe('a Whombat Home box’s own pages with the person’s Whombats in the app', () => {
+  const snapshot = (device: string, name: string) =>
+    ({
+      device,
+      name,
+      burrowSlug: device,
+      purpose: null,
+      accent: 'green',
+      isolationRisk: 'standard',
+      host: null,
+      status: 'open',
+      waitingCount: 0,
+      unreadChatCount: 0,
+      needsYou: [],
+      conversations: [],
+      homeChats: [],
+      updatedAt: '2026-12-09T10:00:00Z',
+      error: null,
+      focused: false,
+    }) as never;
+
+  it('lists them in its menu, none of them open, and opens one from there', async () => {
+    const user = userEvent.setup();
+    const open = vi.fn();
+    const boxes = [snapshot('dev_home', 'Home Whombat'), snapshot('dev_office', 'Office')];
+    const unified: UnifiedSwitch = {
+      subscribe: () => () => {},
+      snapshots: () => boxes,
+      openAll: vi.fn(),
+      open,
+    };
+    render(<HomeOnlyApp hub={homeOnlyHub()} unified={unified} initial={BASE} onLeave={() => {}} />);
+    await waitForEl('[data-home-section="paired"]');
+    await user.click(document.querySelector('[data-whombat-switcher]') as HTMLElement);
+    const all = await waitForEl('[data-whombat="all"]');
+    expect(all.getAttribute('aria-current')).toBeNull();
+    for (const device of ['dev_home', 'dev_office'])
+      expect(document.querySelector(`[data-whombat="${device}"]`)?.getAttribute('aria-current')).toBeNull();
+    const homes = screen.getByRole('list', { name: W.menu.homes });
+    expect(within(homes).getByRole('button').getAttribute('aria-current')).toBe('true');
+    await user.click(document.querySelector('[data-whombat="dev_office"]') as HTMLElement);
+    expect(open).toHaveBeenCalledWith('dev_office');
   });
 });
 

@@ -38,7 +38,7 @@ export function useOwnHomeBoxes(): { store: OwnHomeBoxStore; list: readonly OwnH
 export function useManageHomes(input: {
   known: readonly KnownAppliance[];
   reach: (device: string) => WhombatReach | undefined;
-  /** The Whombat opened last: a home it carries opens there. */
+  /** The Whombat opened last: a home it links names it first in its line. */
   prefer: string | null;
   /** This browser's own Home boxes (`useOwnHomeBoxes`). */
   own: readonly OwnHomeBox[];
