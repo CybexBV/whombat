@@ -19,20 +19,13 @@ import {
   fillWords,
   homeBoxAppWords,
   homeBoxName,
-  homeOwnLinkView,
   homePowers,
   homeRoleView,
-  ownLinkAccountLines,
+  type OwnLinkView,
 } from '@whombat/client/home-box-app';
-import {
-  useHomeOwnLink,
-  useHomeOwnLinkSet,
-  useHomeUpdatesChannelSet,
-} from '@whombat/client/home-box-app/react';
-import { accountSiteUrl, linkPagePath } from '@whombat/client/managed';
-import { ArrowUpRight, House } from 'lucide-react';
-import { useEffect, useId, useMemo } from 'react';
-import { ButtonLink } from '../../components/Button';
+import { useHomeUpdatesChannelSet } from '@whombat/client/home-box-app/react';
+import { House } from 'lucide-react';
+import { useId, useMemo } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { SegmentedControl } from '../../components/SegmentedControl';
@@ -45,6 +38,7 @@ import { ControlRow } from '../homeBox/HomeBoxPage';
 import { BackupsRow, SourcesRow } from '../homeBox/HomeBoxSetup';
 import { type HomeBoxHere, useHomeBoxHere } from './context';
 import s from './HomePeoplePage.module.css';
+import { PendingCode, useOwnLinkSwitch } from './OwnLinkParts';
 
 /** `NHZRP 4ZBFM 2NR2L`: the part of a key's fingerprint people compare. */
 function shortKey(fingerprint: string): string {
@@ -137,13 +131,9 @@ function Settings({ here }: { here: HomeBoxHere }) {
   );
 }
 
-/** How often the page asks the Home box again while its code waits to be added in the account's other tab. */
-const PENDING_ASK_MS = 5_000;
-
 /**
  * The owner's switch for the Home box's own Link: on, the Home box connects to Whombat's relay itself and gets its own
- * address, where the person's apps and their Whombats elsewhere reach it. This browser keeps what the Home box says of
- * it, so it opens the next session straight there when no Whombat carries one. While the Link waits to be added to the
+ * address, where the person's apps and their Whombats elsewhere reach it. While the Link waits to be added to the
  * owner's Whombat account, its code shows under it with a way to the account's Link page, which adds it there; a Home
  * box no Whombat of theirs carries gets its updates only through its own Link, so the row says so while it's off.
  */
@@ -152,24 +142,13 @@ function OwnLinkRows({ here }: { here: HomeBoxHere }) {
   const words = useMemo(() => homeBoxAppWords(tag), [tag]);
   const toast = useToast();
   const labelId = useId();
-  const read = useHomeOwnLink(here.app);
-  const set = useHomeOwnLinkSet(here.app);
-  const view = homeOwnLinkView(read.data, tag);
-  const lines = ownLinkAccountLines(read.data, { carried: here.entry.via.length > 0, locale: tag });
   const { hub, box } = here;
-  useEffect(() => {
-    if (read.data) hub.heardOwnLink(box, read.data);
-  }, [hub, box, read.data]);
-  // The code is added in the account's own tab: ask again until the Home box says its Link no longer waits.
-  const waiting = lines.pending !== null;
-  const { refetch } = read;
-  useEffect(() => {
-    if (!waiting) return;
-    const timer = setInterval(() => void refetch(), PENDING_ASK_MS);
-    return () => clearInterval(timer);
-  }, [waiting, refetch]);
-  // While the change goes, the switch stands where it was put.
-  const on = set.isPending && set.variables ? set.variables.on : view.on;
+  const { read, set, view, lines, on } = useOwnLinkSwitch({
+    app: here.app,
+    hub,
+    box,
+    carried: here.entry.via.length > 0,
+  });
   return (
     <>
       <OwnLinkSwitch
@@ -196,7 +175,7 @@ function OwnLinkSwitch({
   onChange,
 }: {
   labelId: string;
-  view: ReturnType<typeof homeOwnLinkView>;
+  view: OwnLinkView;
   on: boolean;
   getUpdates: string | null;
   disabled: boolean;
@@ -228,54 +207,6 @@ function OwnLinkSwitch({
         onCheckedChange={onChange}
         data-home-own-link=""
       />
-    </div>
-  );
-}
-
-/**
- * The code that adds the Home box to the owner's Whombat account, as its screen shows it, and the account's Link page
- * with that code to add it there (in a tab of its own, so this page sees the Link connect). The page also gets the Home
- * box's key, so the account's row of it opens these pages.
- */
-function PendingCode({
-  box,
-  pending,
-  words,
-}: {
-  box: string;
-  pending: { code: string; until: string };
-  words: ReturnType<typeof homeBoxAppWords>;
-}) {
-  const p = words.standalone.phone;
-  const hintId = useId();
-  const href = accountSiteUrl(`${linkPagePath(pending.code)}&home=${encodeURIComponent(box)}`);
-  return (
-    <div className={hb.row} data-home-box-row="own-link-pending">
-      <dt className={hb.rowLabel}>{p.pendingTitle}</dt>
-      <dd className={hb.rowText} aria-live="polite">
-        {p.pendingLine}
-        <span className={s.linkCode} data-home-own-link-code="">
-          {pending.code}
-        </span>
-        <small className={hb.rowSmall}>{pending.until}</small>
-        <span className={s.linkCodeAdd}>
-          <ButtonLink
-            variant="primary"
-            size="sm"
-            href={href}
-            target="_blank"
-            rel="noopener noreferrer"
-            iconEnd={<Icon icon={ArrowUpRight} size={15} />}
-            aria-describedby={hintId}
-            data-home-own-link-add=""
-          >
-            {p.addToAccount}
-          </ButtonLink>
-          <small id={hintId} className={hb.rowSmall}>
-            {words.standalone.web.pendingOpen}
-          </small>
-        </span>
-      </dd>
     </div>
   );
 }

@@ -10,12 +10,14 @@
  * invite still works straight at the Home box's own address.
  */
 
+import { QueryClientProvider } from '@tanstack/react-query';
 import { WhombatLogo } from '@whombat/brand/logo';
 import { homeLettersInput, homeLettersReady, homeSince, PAIR_LETTERS_LENGTH } from '@whombat/client/home-box';
 import { HomeBoxV2Error } from '@whombat/client/home-box/v2';
 import {
   type BoxHandle,
   fillWords,
+  type HomeConnection,
   type HomeInvite,
   type HomeRole,
   homeAppErrorText,
@@ -26,9 +28,20 @@ import {
   type PairLetters,
   readHomeInviteLink,
 } from '@whombat/client/home-box-app';
+import { useHomeBoxQueryClient, useHomeConnectionState } from '@whombat/client/home-box-app/react';
 import { fingerprint } from '@whombat/secure-channel';
 import { Check, ChevronRight, Download, House, Smartphone } from 'lucide-react';
-import { type FormEvent, type Ref, type RefObject, useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  type FormEvent,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Button, ButtonLink } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -40,8 +53,9 @@ import hb from '../homeBox/HomeBox.module.css';
 import { MOBILE_TEXT } from '../mobile/copy';
 import { WhombatMark } from '../unified/WhombatMark';
 import a from './AddBoxDialog.module.css';
-import { useHomeBoxEntries, useHomeHub, useOpenHomeBox } from './context';
+import { useHomeAppApi, useHomeBoxEntries, useHomeHub, useOpenHomeBox } from './context';
 import type { FoundHomeBox, HomeBoxHub, HomeBoxWhombat } from './hub';
+import { PendingCode, useOwnLinkSwitch } from './OwnLinkParts';
 
 type Words = ReturnType<typeof homeBoxAppWords>;
 type Step = 'choose' | 'home' | 'invite';
@@ -322,38 +336,19 @@ function Join({
     hub.remember(entry);
   };
 
-  if (joined) {
+  if (joined)
     return (
-      <div data-add-box="done">
-        <span className={a.done} aria-hidden="true">
-          <Icon icon={Check} size={22} />
-        </span>
-        <ModalTitle className={hb.dialogTitle}>
-          {joined.role === 'owner'
-            ? fillWords(j.claimed, { home: joined.home })
-            : fillWords(j.joined, { home: joined.home, role: w.roles.asWord[joined.role] })}
-        </ModalTitle>
-        <p className={hb.dialogText}>{j.findIt}</p>
-        <div className={hb.dialogButtons}>
-          <Button size="lg" className={a.button} onClick={onDone}>
-            {j.close}
-          </Button>
-          <Button
-            size="lg"
-            variant="primary"
-            className={a.button}
-            onClick={() => {
-              openHomeBox(joined.box);
-              onDone();
-            }}
-            data-add-box-open=""
-          >
-            {fillWords(j.open, { home: joined.home })}
-          </Button>
-        </div>
-      </div>
+      <Joined
+        hub={hub}
+        joined={joined}
+        w={w}
+        onOpen={() => {
+          openHomeBox(joined.box);
+          onDone();
+        }}
+        onDone={onDone}
+      />
     );
-  }
 
   if (waiting) {
     return (
@@ -666,6 +661,157 @@ function Join({
         </Button>
       </div>
     </form>
+  );
+}
+
+/**
+ * A Home box added. Its owner is offered its own Link at once: on, they reach it from outside the home and on
+ * app.whombat.com without any Whombat. Turning it on goes over this browser's own session with the Home box; while
+ * the Link waits to be added to their Whombat account, its code shows with the account's Link page. “Not now” leaves it
+ * off: its Settings have the switch.
+ */
+function Joined({
+  hub,
+  joined,
+  w,
+  onOpen,
+  onDone,
+}: {
+  hub: HomeBoxHub;
+  joined: { box: string; home: string; role: HomeRole };
+  w: Words;
+  onOpen: () => void;
+  onDone: () => void;
+}) {
+  const j = w.join;
+  const owner = joined.role === 'owner';
+  const connection = useMemo(() => (owner ? hub.connection(joined.box) : null), [owner, hub, joined.box]);
+  const [offer, setOffer] = useState<'ask' | 'on' | 'later'>('ask');
+  const client = useHomeBoxQueryClient(joined.box);
+  const buttons = (
+    <div className={hb.dialogButtons}>
+      <Button size="lg" className={a.button} onClick={onDone}>
+        {j.close}
+      </Button>
+      <Button size="lg" variant="primary" className={a.button} onClick={onOpen} data-add-box-open="">
+        {fillWords(j.open, { home: joined.home })}
+      </Button>
+    </div>
+  );
+  return (
+    <div data-add-box="done">
+      <span className={a.done} aria-hidden="true">
+        <Icon icon={Check} size={22} />
+      </span>
+      <ModalTitle className={hb.dialogTitle}>
+        {owner
+          ? fillWords(j.claimed, { home: joined.home })
+          : fillWords(j.joined, { home: joined.home, role: w.roles.asWord[joined.role] })}
+      </ModalTitle>
+      <p className={hb.dialogText}>{j.findIt}</p>
+      {connection && offer !== 'later' ? (
+        <QueryClientProvider client={client}>
+          <OwnLinkOffer
+            hub={hub}
+            connection={connection}
+            box={joined.box}
+            home={joined.home}
+            w={w}
+            on={offer === 'on'}
+            onOn={() => setOffer('on')}
+            onLater={() => setOffer('later')}
+            buttons={buttons}
+          />
+        </QueryClientProvider>
+      ) : (
+        buttons
+      )}
+    </div>
+  );
+}
+
+function OwnLinkOffer({
+  hub,
+  connection,
+  box,
+  home,
+  w,
+  on,
+  onOn,
+  onLater,
+  buttons,
+}: {
+  hub: HomeBoxHub;
+  connection: HomeConnection;
+  box: string;
+  home: string;
+  w: Words;
+  /** Turned on here. */
+  on: boolean;
+  onOn: () => void;
+  onLater: () => void;
+  /** Close and Open, once it's on. */
+  buttons: ReactNode;
+}) {
+  const s = w.standalone.web;
+  const state = useHomeConnectionState(connection);
+  const app = useHomeAppApi(connection);
+  const own = useOwnLinkSwitch({ app, hub, box, carried: true, enabled: on });
+  const [failed, setFailed] = useState(false);
+  if (on)
+    return (
+      <>
+        <dl className={hb.rows} data-add-box-own-link="on">
+          {own.lines.pending ? (
+            <PendingCode box={box} pending={own.lines.pending} words={w} />
+          ) : (
+            <div className={hb.row}>
+              <dt className={hb.rowLabel}>{w.settings.ownLink}</dt>
+              <dd className={hb.rowText} aria-live="polite">
+                {s.linkIsOn}
+                {own.view.note ? <small className={hb.rowSmall}>{own.view.note}</small> : null}
+                {own.view.finish ? <small className={hb.rowSmall}>{own.view.finish}</small> : null}
+              </dd>
+            </div>
+          )}
+        </dl>
+        {buttons}
+      </>
+    );
+  const ready = state.phase === 'open';
+  const turnOn = () => {
+    setFailed(false);
+    own.set.mutate({ on: true }, { onSuccess: onOn, onError: () => setFailed(true) });
+  };
+  return (
+    <div data-add-box-own-link="ask">
+      <p className={hb.dialogText}>{fillWords(s.linkOffer, { home })}</p>
+      {ready ? null : (
+        <p className={hb.dialogStatus} role="status">
+          {fillWords(s.linkReaching, { home })}
+        </p>
+      )}
+      {failed ? (
+        <p className={hb.problem} role="alert">
+          {w.settings.ownLinkFailed}
+        </p>
+      ) : null}
+      <div className={hb.dialogButtons}>
+        <Button size="lg" className={a.button} onClick={onLater} data-add-box-own-link-later="">
+          {s.linkLater}
+        </Button>
+        <Button
+          size="lg"
+          variant="primary"
+          className={a.button}
+          disabled={!ready || own.set.isPending}
+          onClick={turnOn}
+          data-add-box-own-link-on=""
+        >
+          {own.set.isPending ? s.linkTurning : s.linkOn}
+        </Button>
+      </div>
+    </div>
   );
 }
 
