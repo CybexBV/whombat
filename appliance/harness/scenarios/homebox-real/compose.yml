@@ -1,0 +1,127 @@
+# The world of scenarios/t-homebox-standalone-real: a home network with the real Home box on it, and “the internet”
+# with the real account service (control), the real relay and its door, a test CA and the phone when it is away from
+# home. Started by in-lease.sh inside a lease (`agent-resource compose-up`); every service runs code from $HB (bind
+# mounted at the same path) on Debian, as $HB_UID so what it writes can be cleaned up.
+#
+#   home  10.213.71.0/24   box .10 · cloud .2 (the internet as the box reaches it) · pebble .20 · dns-home .53
+#   inet  10.213.72.0/24   cloud .2 · pebble .20 · outside .30 · postgres .5 · mailpit .6 · dns-inet .53
+#
+# The two networks are separate Docker bridges, so “outside” can't reach the box at all: only the relay's door.
+# Every A query for a name the containers don't know answers the cloud's address on that network (pebble-challtestsrv's
+# default answer), which is how `<label>.dev.whombat.app` leads to the relay's door on 443, for the box's own probe,
+# for Pebble's TLS-ALPN-01 check and for the phone outside.
+name: hbreal
+
+networks:
+  home:
+    ipam:
+      config:
+        - subnet: 10.213.71.0/24
+  inet:
+    ipam:
+      config:
+        - subnet: 10.213.72.0/24
+
+x-node: &node
+  image: debian:trixie
+  user: "${HB_UID}:${HB_GID}"
+  volumes:
+    - "${HB}:${HB}"
+  environment: &node-env
+    HB: "${HB}"
+    RUN: "${RUN}"
+    HOME: "${RUN}/home"
+    PATH: "${HB}/node/bin:/usr/local/bin:/usr/bin:/bin"
+
+services:
+  postgres:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_USER: whombat
+      POSTGRES_PASSWORD: whombat
+      POSTGRES_DB: whombat_control
+    command: [postgres, -c, fsync=off, -c, synchronous_commit=off]
+    networks:
+      inet: { ipv4_address: 10.213.72.5 }
+
+  mailpit:
+    image: axllent/mailpit:latest
+    networks:
+      inet: { ipv4_address: 10.213.72.6 }
+
+  dns-home:
+    image: debian:trixie
+    volumes:
+      - "${HB}/bin:${HB}/bin:ro"
+    command:
+      [
+        "${HB}/bin/pebble-challtestsrv",
+        -dns01, ":53",
+        -defaultIPv4, 10.213.71.2,
+        -defaultIPv6, "",
+        -http01, "",
+        -https01, "",
+        -tlsalpn01, "",
+        -doh, "",
+        -management, ":8055",
+      ]
+    networks:
+      home: { ipv4_address: 10.213.71.53 }
+
+  dns-inet:
+    image: debian:trixie
+    volumes:
+      - "${HB}/bin:${HB}/bin:ro"
+    command:
+      [
+        "${HB}/bin/pebble-challtestsrv",
+        -dns01, ":53",
+        -defaultIPv4, 10.213.72.2,
+        -defaultIPv6, "",
+        -http01, "",
+        -https01, "",
+        -tlsalpn01, "",
+        -doh, "",
+        -management, ":8055",
+      ]
+    networks:
+      inet: { ipv4_address: 10.213.72.53 }
+
+  pebble:
+    image: debian:trixie
+    volumes:
+      - "${HB}:${HB}:ro"
+    environment:
+      PEBBLE_VA_NOSLEEP: "1"
+      PEBBLE_WFE_NONCEREJECT: "0"
+    command: ["${HB}/bin/pebble", -config, "${RUN}/pebble/pebble.json", -dnsserver, "10.213.72.53:53"]
+    networks:
+      home: { ipv4_address: 10.213.71.20 }
+      inet: { ipv4_address: 10.213.72.20 }
+
+  cloud:
+    <<: *node
+    # The relay's door listens on 443 as an ordinary user.
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "0"
+    command: [bash, "${HB}/src/whombat/appliance/harness/scenarios/homebox-real/cloud.sh"]
+    depends_on: [postgres, mailpit]
+    networks:
+      home: { ipv4_address: 10.213.71.2 }
+      inet: { ipv4_address: 10.213.72.2 }
+
+  box:
+    <<: *node
+    command: [bash, "${HB}/src/whombat/appliance/harness/scenarios/homebox-real/box.sh"]
+    dns: [10.213.71.53]
+    depends_on: [dns-home, pebble]
+    networks:
+      home: { ipv4_address: 10.213.71.10 }
+
+  outside:
+    <<: *node
+    command: [sleep, infinity]
+    dns: [10.213.72.53]
+    depends_on: [dns-inet]
+    networks:
+      inet: { ipv4_address: 10.213.72.30 }
