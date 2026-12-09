@@ -52,7 +52,7 @@ protected across the person’s servers.
 - Copy somewhere else → `backup.offsite` (its `link` says whether Whombat Link can keep it, and the space used); set it
   with `backup.setOffsite` (the key is typed on the card; Whombat Link needs the owner's terms tick on the page), copy
   now with `backup.copyOffsite`, stop with `backup.removeOffsite` (asks; at Whombat Link it turns Link Backup off for
-  the account).
+  the account; once that copy only reads it is “Stop using it here”, and the copies stay until they are deleted).
 - Older backups left on this Whombat → `backup.moveLocal` or `backup.removeLocal` (both ask).
 - “Bring back the chat about the roof from Tuesday” → `backup_bring_back` find (before: the start of the day after),
   say what you found, ask which, then bring; a card asks them.
@@ -89,7 +89,8 @@ protected across the person’s servers.
   can’t write, read or delete there. At Whombat Link: Whombat Link or Link Backup is off, or the account's space is
   full even after clearing older copies (more boxes on the subscription give more space).
 - “My copy at Whombat Link will be deleted” → Link Backup or Link ended: the copies are kept 30 days, then deleted.
-  Turning it on again within those days carries on with the same copies.
+  Turning it on again within those days carries on with the same copies; Turn on shows only while Whombat Link runs.
+  The account page says the day a gone Whombat's copies are deleted.
 - “Old backups aren’t cleared” → the place doesn’t let Whombat delete; they clear them there.
 - “An update waits for a backup” → a backup place is needed first; it goes ahead after the next backup.
 - “The restore test didn’t run” → `whats_protected`: Manage is off, no space, no backup to test, it took over an hour,

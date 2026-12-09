@@ -14,6 +14,7 @@ Whombat Team.
   its own web address, pushes on phones, a message when it goes offline, shared links, remote help, and Link Backup if
   the owner turns it on) or Tailscale. Link is one subscription per account: first month free, then €4 a month for up
   to 3 Whombats or Home boxes, €1.50 a month for each one more (€40 and €15 a year). The pages show control's price.
+  An account that subscribed earlier keeps its earlier price while it has one Whombat, and the account page says so.
   “Reach my Whombat’s page from anywhere” off means only the apps, the home network and Tailscale reach it.
 - Email: through Whombat Link, or through the person’s own mail server (Email under Network and access).
 - Updates: it looks for a newer version every hour. Production gets tested versions; Beta gets new ones first.

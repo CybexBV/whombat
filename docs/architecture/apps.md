@@ -168,8 +168,9 @@ box's screen shows) where a person enters the code their Whombat's screen shows,
 (checked as they type) and ticks the Subscription Terms; and
 the account (`/account`, `/billing`) with the Link subscription by the month or the year with a promotion code on
 Stripe's page and its free time (Stripe Checkout to start paying, the portal once Stripe has the subscription, through
-control), its price per account worded from control's offer (`LinkAccount.offer`), the account's Link Backup (state,
-space, each box's use, on with the terms tick or off, `GET|POST /v1/link/backup`), the email, the phone app and
+control), its price per account worded from control's offer (`LinkAccount.offer`) or the earlier price the account keeps
+(`earlierPrice`), the account's Link Backup (state, space, each box's use and a gone box's delete day, on with the terms
+tick while the account's Link runs, or off, `GET|POST /v1/link/backup`), the email, the phone app and
 signing out. Manage your Whombats (`/whombats`, which `/appliances` opens) is
 that list for every account: the Link boxes, an organization's made before Link and the ones this device is let in to,
 each with Open (in the app when this device is let in), Settings, and ⋯ for Rename, Purpose and colour, Forget on this

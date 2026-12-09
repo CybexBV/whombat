@@ -147,7 +147,8 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   owns, or Whombat Link's own storage (`provider: 'link'`, Link Backup,
   [link-per-account.md](../decisions/link-per-account.md)): for the owner, `backup.offsite`'s `link` says whether Link
   offers it and the account's space; `backup.setOffsite` with `{provider: 'link', terms}` turns it on with the
-  Subscription Terms the owner ticked, and removing a Link copy turns Link Backup off for the account. A Link copy's
+  Subscription Terms the owner ticked, and removing a Link copy turns Link Backup off for the account; a read-only one
+  says *Stop using it here* instead and offers *Turn on* only while Link offers Link Backup again. A Link copy's
   `link` part carries the space used and, after it ended, `readOnly` and `deleteAt`; a session below minor 127 sees no
   Link copy. The apps share the words and views (`packages/client` `offsiteLinkChoice`, `offsiteView`). The backup service keeps it (`appliance/backup/internal/offsite`, `GET|PUT|DELETE /v1/offsite`,
   `POST /v1/offsite/copy`): setting it writes, reads and deletes a small file with the key, then opens or makes the
@@ -184,7 +185,7 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   Link status (control's `offer` and `backup`). Turning the copy off turns Link Backup off; once control says the box
   has no Link any more (`link_off`), only the copy here goes. Bringing a Whombat back
   lists the account's copies at Link as places (`backup.linkCopies`, the backup service's `GET /v1/adopt/link`; the
-  apps' bring-back step beside the kit's own places, `linkCopyRows`), and `backup.adopt`'s `linkSpace` joins the chosen
+  apps' bring-back step beside the kit's own places, `linkCopyRows`, a gone Whombat's with the day it is deleted), and `backup.adopt`'s `linkSpace` joins the chosen
   one with the kit. A box brought back from a Link space reads it as its main place with fresh tokens (`linkSpace`)
   and writes nothing there; its first backup after the restore moves it to its own disk with Link as the copy.
   [offsite-copy.md](../decisions/offsite-copy.md) OFS-16…25

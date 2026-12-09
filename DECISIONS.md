@@ -30,7 +30,7 @@ decision gets a row in the section it belongs to.
 | LNK-93…LNK-96, LE-15 | Easy says only what Link gives, and keeping Link is one press away. (`whombat-link.md`, `link-email.md`) |
 | ENV-01…ENV-06, ENV-23 | One environment, production; people see Production and Beta, and Production moves only by `promote`. (`one-environment.md`) |
 | ENV-07…ENV-10, ENV-13, ENV-20, ENV-21 | Link is paid by the month or the year, first month free, in EU countries for now. (`one-environment.md`) |
-| LPA-01…LPA-05 | Link is one subscription per account: €4 a month for up to 3 boxes, €1.50 for each one more; control says the price and the apps word it. (`link-per-account.md`) |
+| LPA-01…LPA-05, LPA-30 | Link is one subscription per account: €4 a month for up to 3 boxes, €1.50 for each one more, earlier prices kept and shown; control says the price and the apps word it. (`link-per-account.md`) |
 | LPA-10…LPA-17, LPA-22…LPA-25 | Link Backup, the owner's choice, keeps an encrypted copy of the boxes' backups at Hetzner, add-only, deleted 30 days after it ends. (`link-per-account.md`) |
 | LPA-20, LPA-21 | Offline alerts wait out our own outages and come once per account. (`link-per-account.md`) |
 | ENV-11, ENV-12, ENV-14…ENV-16, ENV-22 | The installer and Settings → Reach ask Easy (Link) or Expert (Tailscale); app.whombat.com opens each Whombat. (`one-environment.md`) |
