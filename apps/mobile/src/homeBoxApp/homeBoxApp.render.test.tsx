@@ -2,7 +2,7 @@
  * Whombat Home as boxes of their own on the phone, drawn over the made-up shared Home box: the switcher lists a Home box
  * once under YOUR HOMES however many of the person's Whombats link it, and a join still waiting doesn't open; People
  * puts its sections in the mock's order, shows the owner others' ways in by kind only and their decisions, and a member
- * none of that but Leave; Settings gives its owner the Control switch; joining waits with the Home box's code on screen;
+ * none of that but Leave, and lists a passkey's phones and browsers under it; Settings gives its owner the Control switch; joining waits with the Home box's code on screen;
  * Settings → Whombat Home on a Whombat lists what it links.
  */
 import { homeBoxChannelChoice, homeBoxWords, homeSince } from '@whombat/client/home-box';
@@ -231,6 +231,57 @@ describe('Whombat Home on the phone', () => {
     // A waiting join shows its code in the chip.
     expect(texts).toContain(W.people.codeLabel);
     await owner.unmount();
+  });
+
+  it('lists your passkey once, with the phone it signed in under it, still removable', async () => {
+    const base = hereFor('owner');
+    const me = await base.app.call('me', {});
+    const since = new Date().toISOString();
+    const key = me.ways.find((w) => w.kind !== 'passkey' && 'key' in w);
+    if (!key || !('key' in key)) throw new Error('no way with a key');
+    const passkey = {
+      way: 'hw_passkeyaaaaaaaaaaaaaaaaaa',
+      kind: 'passkey',
+      name: 'My passkey',
+      since,
+      lastSeen: null,
+      jobs: [],
+      thisOne: false,
+      rpId: 'app.whombat.com',
+    };
+    const phone = {
+      way: 'hw_phoneaaaaaaaaaaaaaaaaaaaa',
+      kind: 'phone',
+      name: 'Pixel 9',
+      key: key.key,
+      since,
+      lastSeen: null,
+      jobs: [],
+      thisOne: false,
+      via: passkey.way,
+    };
+    const app = {
+      call: ((call: string, input: unknown) =>
+        call === 'me'
+          ? Promise.resolve({ ...me, ways: [...me.ways, passkey, phone] })
+          : base.app.call(call as never, input as never)) as typeof base.app.call,
+    };
+    const screen = await renderOnPhone(
+      <HomeBoxHereProvider value={{ ...base, app }}>
+        <HomeBoxPeoplePage />
+      </HomeBoxHereProvider>,
+    );
+    await screen.settle();
+    const texts = screen.texts();
+    expect(texts).toContain(W.passkey.devices.toUpperCase());
+    // The passkey says how many it signed in; the phone shows under it, once.
+    expect(texts.some((t) => t.includes(W.people.signedIn(1, { count: 1 })))).toBe(true);
+    expect(texts.filter((t) => t === 'Pixel 9')).toHaveLength(1);
+    expect(texts.indexOf('Pixel 9')).toBeGreaterThan(texts.indexOf('My passkey'));
+    const labels = screen.buttons().map((b) => b.label);
+    expect(labels).toContain(`${W.people.removeWay}: Pixel 9`);
+    expect(labels).toContain(`${W.people.removeWay}: My passkey`);
+    await screen.unmount();
   });
 
   it('shows the owner who is waiting to join and lets them decide; a member sees no decisions', async () => {
