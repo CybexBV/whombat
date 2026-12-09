@@ -60,9 +60,10 @@ export default defineConfig(
         alias: [
           { find: /^react-native$/, replacement: standIn('react-native.ts') },
           {
-            find: /^(expo|expo-clipboard|expo-image|expo-system-ui|expo-file-system|react-native-safe-area-context|react-native-svg)$/,
+            find: /^(expo|expo-clipboard|expo-image|expo-system-ui|expo-file-system|react-native-safe-area-context)$/,
             replacement: standIn('expo.ts'),
           },
+          { find: /^react-native-svg$/, replacement: standIn('svg.ts') },
           { find: /^lucide-react-native\/icons\/.+$/, replacement: standIn('expo.ts') },
         ],
         // As Metro does: the shared client's hooks use the app's React and query cache, never a second copy.
