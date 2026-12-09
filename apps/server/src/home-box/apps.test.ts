@@ -422,6 +422,57 @@ describe('a Home box without any Whombat, on the phone’s home network', () => 
     expect(opened(door)).toMatchObject({ route: 'own_link', you: { name: 'Noor', role: 'owner' } });
     expect(await door.session()?.call('me', {})).toMatchObject({ name: 'Noor', role: 'owner' });
   });
+
+  it('shows the code that adds its own Link to the owner’s account while that waits, and not once it is added', async () => {
+    const code = {
+      code: 'KXQM-TRWY',
+      url: 'https://account.example.com/add?code=KXQM-TRWY',
+      expiresAt: '2030-01-01T00:00:00.000Z',
+    };
+    // What the account service answers the Home box's Link: a code once the Link starts, none once it is added.
+    let waiting: typeof code | null = null;
+    const box = await startBox({
+      initialLetters: 'KXQMTR',
+      onOwnLinkChange: (on) => {
+        if (on) waiting = code;
+      },
+      ownLinkPending: () => waiting,
+    });
+    const noor = await generateIdentity();
+    await joinDirectly({
+      transport: { homeNetwork: { address: HOME_ADDRESS, webSocket: homeNetworkSocket(box) as never } },
+      letters: box.letters() as never,
+      name: 'Noor',
+      identity: noor,
+      joiner: PHONE,
+    });
+    const home = connect({
+      box,
+      identity: noor,
+      reach: () => [{ route: 'home_network', address: HOME_ADDRESS, handle: box.boxHandle }],
+      webSocket: homeNetworkSocket(box) as never,
+      appKind: 'phone',
+    });
+    await vi.waitFor(() => expect(phase(home)).toBe('open'), SOON);
+
+    expect(await home.session()?.call('ownLink.set', { on: true })).toMatchObject({
+      on: true,
+      pending: code,
+    });
+    expect(await home.session()?.call('ownLink', {})).toMatchObject({ on: true, pending: code });
+
+    // The owner added it to their account: the code goes away while the Link stays on.
+    waiting = null;
+    const added = await home.session()?.call('ownLink', {});
+    expect(added).toMatchObject({ on: true, state: 'connected' });
+    expect(added?.pending ?? null).toBeNull();
+
+    // Switched off, it shows no code even when the account service still has one.
+    waiting = code;
+    const off = await home.session()?.call('ownLink.set', { on: false });
+    expect(off).toMatchObject({ on: false, state: 'off' });
+    expect(off?.pending ?? null).toBeNull();
+  });
 });
 
 describe('the person’s connection to a Home box', () => {

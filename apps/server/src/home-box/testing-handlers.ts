@@ -5,6 +5,7 @@ import {
   type HomeRole,
   type JoinId,
   type LinkJob,
+  type OwnLinkPending,
   type PeerIdString,
   type PersonId,
   readHomeRelayPreface,
@@ -57,12 +58,17 @@ export interface FakeOwnLinkState {
   since: string | null;
 }
 
+/** The own Link as the Home box answers it: its state, and while on, the account code it still waits on. */
+export interface FakeOwnLinkAnswer extends FakeOwnLinkState {
+  pending?: OwnLinkPending | null;
+}
+
 export interface FakeBoxCallContext {
   readonly peerId: PeerIdString;
   readonly people: Map<PersonId, FakePersonState>;
   readonly waitingJoins: Map<JoinId, FakeWaitingJoinState>;
   readonly invites: Map<string, FakeInviteState>;
-  readonly getOwnLink: () => FakeOwnLinkState;
+  readonly getOwnLink: () => FakeOwnLinkAnswer;
   readonly setOwnLink: (next: FakeOwnLinkState) => Promise<void>;
   readonly randomId: (prefix: 'hi') => string;
   readonly meOutputOf: (person: FakePersonState, currentWay: WayInId) => Record<string, unknown>;
@@ -250,7 +256,8 @@ export async function answerFakeHomeBoxCall(
         ? { on: true, state: 'connected', since: cur.since ?? new Date().toISOString() }
         : { on: false, state: 'off', since: null };
       await ctx.setOwnLink(next);
-      return { ok: true, output: next };
+      // Answer the own Link as it is after the change, so a code its start got shows at once.
+      return { ok: true, output: ctx.getOwnLink() };
     }
     default:
       return { ok: false, error: { code: 'unknown_call', call } };
