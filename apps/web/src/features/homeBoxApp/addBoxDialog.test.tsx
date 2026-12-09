@@ -8,11 +8,17 @@ import {
 } from '@tanstack/react-router';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { homeBoxAppWords, homeInviteLink, type InviteThroughOutcome } from '@whombat/client/home-box-app';
+import {
+  homeBoxAppWords,
+  homeInviteLink,
+  type InviteThroughOutcome,
+  type JoinThroughOutcome,
+} from '@whombat/client/home-box-app';
 import { FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
 import { fingerprint } from '@whombat/secure-channel';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { fixtureHomeBoxHub } from '../../app/homeBoxAppFixtures';
 import { Providers } from '../../app/providers';
 import { fixtureServices } from '../../test/renderApp';
 import { AddBoxDialog } from './AddBoxDialog';
@@ -222,5 +228,94 @@ describe('AddBoxDialog error handling and invite cancellation', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(history.location.pathname).toBe('/');
     expect(app2.history.location.pathname).toBe('/');
+  });
+});
+
+describe('its own Link, offered right after claiming a Home box on the web', () => {
+  const claimedAs = (role: 'owner' | 'member') => {
+    const hub = fixtureHomeBoxHub({
+      as: 'owner',
+      whombatName: 'Office',
+      open: () => {},
+      openWhombat: () => {},
+      joinMs: 1,
+    });
+    const join = vi.fn(
+      async (): Promise<JoinThroughOutcome> => ({
+        ok: true,
+        box: FAKE_HOME_BOX.key as never,
+        fingerprint: FAKE_HOME_BOX.fingerprint,
+        home: 'Linden Lane',
+        person: 'hp_maraokaforaaaaaa',
+        you: 'Mara Okafor',
+        role,
+        linked: null,
+      }),
+    );
+    return { hub: { ...hub, join, remember: vi.fn() }, app: hub.app };
+  };
+
+  const claim = async (user: ReturnType<typeof userEvent.setup>) => {
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(dialog.querySelector('[data-add-box-found]')).not.toBeNull());
+    await user.type(dialog.querySelector('[data-add-box-letters]') as HTMLInputElement, 'KXQMTR');
+    await user.type(dialog.querySelector('[data-add-box-name]') as HTMLInputElement, 'Mara');
+    await user.click(within(dialog).getByRole('button', { name: W.join.submit }));
+    await waitFor(() => expect(dialog.querySelector('[data-add-box="done"]')).not.toBeNull());
+    return dialog;
+  };
+
+  it('turns it on over the Home box’s session for its owner, then shows the code for their account', async () => {
+    const user = userEvent.setup();
+    const { hub, app } = claimedAs('owner');
+    app.setOwnLinkPending({
+      code: 'KXQM-TRWA',
+      url: 'https://app.whombat.com/link',
+      expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+    });
+    renderDialog(hub, 'home');
+    const dialog = await claim(user);
+    const offer = await waitFor(() => {
+      const found = dialog.querySelector('[data-add-box-own-link="ask"]');
+      if (!found) throw new Error('no offer yet');
+      return found as HTMLElement;
+    });
+    expect(offer.textContent).toContain('app.whombat.com');
+    // While it offers, the dialog doesn't open the Home box yet.
+    expect(dialog.querySelector('[data-add-box-open]')).toBeNull();
+    const on = dialog.querySelector('[data-add-box-own-link-on]') as HTMLButtonElement;
+    await waitFor(() => expect(on.disabled).toBe(false));
+    await user.click(on);
+    const code = await waitFor(() => {
+      const found = dialog.querySelector('[data-home-own-link-code]');
+      if (!found) throw new Error('no code yet');
+      return found as HTMLElement;
+    });
+    expect(code.textContent).toBe('KXQM-TRWA');
+    const add = new URL((dialog.querySelector('[data-home-own-link-add]') as HTMLAnchorElement).href);
+    expect(add.searchParams.get('code')).toBe('KXQM-TRWA');
+    expect(add.searchParams.get('home')).toBe(FAKE_HOME_BOX.key);
+    expect(dialog.querySelector('[data-add-box-open]')).not.toBeNull();
+  });
+
+  it('leaves it off on Not now', async () => {
+    const user = userEvent.setup();
+    const { hub } = claimedAs('owner');
+    renderDialog(hub, 'home');
+    const dialog = await claim(user);
+    await user.click(
+      await within(dialog).findByRole('button', { name: W.standalone.web.linkLater }, { timeout: 2_000 }),
+    );
+    expect(dialog.querySelector('[data-add-box-own-link]')).toBeNull();
+    expect(dialog.querySelector('[data-add-box-open]')).not.toBeNull();
+  });
+
+  it('isn’t offered to someone who joined without owning it', async () => {
+    const user = userEvent.setup();
+    const { hub } = claimedAs('member');
+    renderDialog(hub, 'home');
+    const dialog = await claim(user);
+    expect(dialog.querySelector('[data-add-box-open]')).not.toBeNull();
+    expect(dialog.querySelector('[data-add-box-own-link]')).toBeNull();
   });
 });

@@ -1,9 +1,9 @@
 /**
- * The web's Home-only pages (docs/decisions/home.md): on app.whombat.com, a person with no Whombat in this browser opens
- * their Whombat Home box's pages (`/homebox/<key>`: Home, People, Settings) and its invites (`/home/join`). The same
- * frame and pages as inside a Whombat, over a router of their own: the Home box is reached straight at its own address
- * through its own Link, with this browser's own key. Anything else, and the menu's way back, leaves for the account
- * site's Whombats.
+ * A Whombat Home box's own pages on the web (docs/decisions/home.md): on app.whombat.com, `/homebox/<key>` (Home,
+ * People, Settings) and its invites (`/home/join`), over a router of their own and never inside a Whombat's pages, as a
+ * Home box works on its own. The Home box is reached with this browser's own key: at its own address through its own
+ * Link, and through one of the person's Whombats only as the last way in when the app holds them (`unified`, with the
+ * app's Home boxes service). Anything else, and the menu's way back, leaves for the person's Whombats.
  */
 import {
   type AnyRouter,
@@ -18,6 +18,8 @@ import { homeBoxPath } from '@whombat/client/home-box-app';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Providers } from '../../app/providers';
 import { type AppServices, createAppServices } from '../../app/services';
+import type { UnifiedSwitch } from '../unified/unifiedSwitch';
+import { HomeFrameSwitchProvider } from './context';
 import { homeOnlyHub, noWhombatSession } from './homeOnly';
 import type { HomeBoxHub } from './hub';
 import { homeBoxRoutes, homeJoinRoute } from './routes';
@@ -46,12 +48,15 @@ function homeOnlyRouter(services: AppServices, initial?: string): AnyRouter {
 export function HomeOnlyApp({
   onLeave,
   hub: given,
+  unified,
   initial,
 }: {
   /** Leaves the Home-only pages for the account site's Whombats. */
   onLeave: () => void;
-  /** The Home boxes service (tests); this browser's own by default. */
+  /** The Home boxes service: the app's, over the person's Whombats, where it holds them; this browser's own by default. */
   hub?: HomeBoxHub;
+  /** The person's Whombats as the app holds them, for the name's menu; absent with none here. */
+  unified?: UnifiedSwitch;
   /** Starts at this address in memory (tests); the browser's address by default. */
   initial?: string;
 }) {
@@ -72,9 +77,11 @@ export function HomeOnlyApp({
   });
   return (
     <LeaveContext.Provider value={leave}>
-      <Providers services={made.services}>
-        <RouterProvider router={made.router} />
-      </Providers>
+      <HomeFrameSwitchProvider value={unified ?? null}>
+        <Providers services={made.services}>
+          <RouterProvider router={made.router} />
+        </Providers>
+      </HomeFrameSwitchProvider>
     </LeaveContext.Provider>
   );
 }

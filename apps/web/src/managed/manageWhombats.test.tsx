@@ -291,7 +291,7 @@ describe('Whombat Home boxes', () => {
     line: 'Through New Whombat',
     label: name,
     via: 'dev_new',
-    openIn: 'dev_new',
+    openIn: null,
     linkedBy: [{ device: 'dev_new', name: 'New Whombat' }],
     kept: false,
     ...over,
@@ -312,14 +312,13 @@ describe('Whombat Home boxes', () => {
           dot: null,
           opens: false,
           via: null,
-          openIn: null,
         }),
       ],
     });
     const section = screen.getByRole('region', { name: homeBoxAppWords('en').menu.homes });
     expect(rowOf('dev_new').compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await user.click(within(section).getByRole('button', { name: HOME_TEXT.openName('Cabin') }));
-    expect(onOpenHome).toHaveBeenCalledWith(expect.objectContaining({ box: 'hbx_cabin', openIn: 'dev_new' }));
+    expect(onOpenHome).toHaveBeenCalledWith(expect.objectContaining({ box: 'hbx_cabin' }));
     expect(within(section).getByText('Lake House')).toBeTruthy();
     expect(within(section).queryByRole('button', { name: HOME_TEXT.openName('Lake House') })).toBeNull();
   });

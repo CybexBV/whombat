@@ -327,6 +327,13 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
         inviteNoRoute:
           'This invite has no address for the Home box, and none of your Whombats sees it at home. Ask the owner for a new invite once its own Link is on.',
         pendingOpen: 'Opens your Whombat account with this code.',
+        linkOffer:
+          'Turn on its own Link to reach {home} from outside your home and on app.whombat.com. It costs €2.50 a month.',
+        linkOn: 'Turn on its own Link',
+        linkLater: 'Not now',
+        linkTurning: 'Turning it on…',
+        linkReaching: 'Reaching {home}…',
+        linkIsOn: 'Its own Link is on.',
       },
     },
   },
@@ -655,6 +662,13 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
         inviteNoRoute:
           'In deze uitnodiging staat geen adres van de Home-box, en geen van je Whombats ziet hem thuis. Vraag de eigenaar om een nieuwe uitnodiging zodra zijn eigen Link aan staat.',
         pendingOpen: 'Opent je Whombat-account met deze code.',
+        linkOffer:
+          'Zet zijn eigen Link aan om {home} ook buiten je huis en op app.whombat.com te bereiken. Dit kost €2,50 per maand.',
+        linkOn: 'Zet zijn eigen Link aan',
+        linkLater: 'Niet nu',
+        linkTurning: 'Bezig met aanzetten…',
+        linkReaching: 'Verbinding maken met {home}…',
+        linkIsOn: 'Zijn eigen Link staat aan.',
       },
     },
   },

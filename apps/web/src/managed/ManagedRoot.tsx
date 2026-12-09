@@ -83,7 +83,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { clearOpenTimings } from '../app/openTiming';
 import { ThemeProvider } from '../app/theme';
 import { Button } from '../components/Button';
-import { isHomeOnlyPath } from '../features/homeBoxApp/homeOnlyPath';
+import { isHomeBoxPagePath, isHomeOnlyPath } from '../features/homeBoxApp/homeOnlyPath';
 import { isAllPath } from '../features/unified/allContext';
 import { PASSKEY_COPY, WHOMBAT_LINK_TEXT } from '../i18n/clientWords/managed';
 import { claimantLocale } from '../i18n/locale';
@@ -1099,6 +1099,10 @@ function SignedIn({
   const last = matchedDirect?.device ?? registry.lastUsed();
   const active = last ? registry.get(last) : undefined;
   const enrolledAll = registry.list().filter((a) => a.enrolled);
+  // A Whombat Home box's own pages (and its invites) never sit inside a Whombat's: with no Whombat in this browser they
+  // open on their own; with one, the app holding the person's Whombats opens them, its Whombats the last way in.
+  const homePage = isHomeBoxPagePath(path);
+  if (enrolledAll.length === 0 && isHomeOnlyPath(path)) return <HomeOnlyApp onLeave={() => navigate('/')} />;
   // “Mobile app” without a Whombat open: the QR code signs the phone in to the account only.
   if (path === '/mobile' && !active)
     return <AccountMobilePage control={env.control} onBack={() => navigate('/')} />;
@@ -1107,9 +1111,9 @@ function SignedIn({
   // Step 1 quiet rollout: organization accounts keep their own flow until they open `/all` or add a direct Whombat.
   const hasDirectEnrolled = enrolledAll.some((a) => !a.orgId);
   const canOpenUnified =
-    enrolledAll.length > 0 && (isAllPath(path) || (enrolledAll.length > 1 && hasDirectEnrolled));
+    enrolledAll.length > 0 && (isAllPath(path) || homePage || (enrolledAll.length > 1 && hasDirectEnrolled));
   if (!active && !canOpenUnified) return <GoTo navigate={navigate} to="/" />;
-  if (active && !active.enrolled)
+  if (active && !active.enrolled && !homePage)
     return <GoTo navigate={navigate} to={`/appliances/${encodeURIComponent(active.device)}/pair`} />;
   const whombatsApi = {
     list: () => env.control.appliances(orgId),

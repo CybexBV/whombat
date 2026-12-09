@@ -17,7 +17,6 @@ import {
   homeAppApi,
   homeBoxPath,
   homeBoxStatus,
-  homeBoxVia,
   homeSessionApi,
 } from '@whombat/client/home-box-app';
 import { useHomeConnectionState, useHomeLive } from '@whombat/client/home-box-app/react';
@@ -32,6 +31,8 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { useAppServices, useAppServicesOrNull } from '../../app/providers';
+import type { ManagedContext } from '../../app/services';
+import type { UnifiedSwitch } from '../unified/unifiedSwitch';
 import type { HomeBoxHub } from './hub';
 
 export interface HomeBoxHere {
@@ -91,21 +92,49 @@ export function useHomeHub(): HomeBoxHub | null {
   return useAppServicesOrNull()?.homeBoxes ?? null;
 }
 
+const HomeFrameSwitchContext = createContext<UnifiedSwitch | null>(null);
+
 /**
- * Opens a Home box's pages (`rest`: a page under it, `/people`): in this Whombat's pages when this Whombat reaches it,
- * else in those of the person's Whombat that does (on app.whombat.com, which holds several).
+ * Around a Home box's own pages on app.whombat.com: the person's Whombats as the app holds them, so the name's menu
+ * there lists them (and its way back goes to them). Absent where the app holds none.
  */
+export const HomeFrameSwitchProvider = HomeFrameSwitchContext.Provider;
+
+/** The person's Whombats around a Home box's own pages, or null where the app holds none. */
+export function useHomeFrameSwitch(): UnifiedSwitch | null {
+  return useContext(HomeFrameSwitchContext);
+}
+
+/**
+ * Where a Home box's pages open from the page the person is on (`docs/decisions/home.md`): a Home box works on its own,
+ * so it always opens on its own pages at `/homebox/<key>`, never inside a Whombat's. `app` the app opens them (the
+ * hosted app holding the person's Whombats, which leaves the Whombat's pages for them); `here` this page's own router
+ * has them (the Home box's own pages already, or a page that holds one Whombat at its own address).
+ */
+export function homeBoxOpener(managed: Pick<ManagedContext, 'unified' | 'page'> | null): 'app' | 'here' {
+  if (!managed) return 'here';
+  return managed.unified || managed.page?.kind !== 'box' ? 'app' : 'here';
+}
+
+/** Opens a Home box's own pages (`rest`: a page under it, `/people`), as `homeBoxOpener` says. */
 export function useOpenHomeBox(): (box: string, rest?: string) => void {
   const navigate = useNavigate();
   const services = useAppServices();
   return useCallback(
     (box: string, rest = '') => {
       const hub = services.homeBoxes;
-      const here = services.managed?.applianceId ?? null;
-      const entry = hub?.entries().find((e) => e.box === box);
-      const via = entry ? homeBoxVia(entry, here) : null;
-      if (hub && services.managed?.unified && via && via !== here) hub.open(box, rest);
-      else void navigate({ to: homeBoxPath(box, rest) } as never);
+      const managed = services.managed;
+      if (homeBoxOpener(managed) === 'here') {
+        void navigate({ to: homeBoxPath(box, rest) } as never);
+        return;
+      }
+      if (hub && managed?.unified) {
+        hub.open(box, rest);
+        return;
+      }
+      // The hosted app holding one Whombat: its pages are this Whombat's, so the app itself goes to the Home box's.
+      window.history.pushState(null, '', homeBoxPath(box, rest));
+      window.dispatchEvent(new Event('whombat:navigate'));
     },
     [navigate, services],
   );
