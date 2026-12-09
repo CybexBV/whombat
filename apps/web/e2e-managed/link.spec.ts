@@ -87,11 +87,11 @@ test('signed in, a typed code in any case and spacing; a wrong one says so; the 
   await expect(page.getByRole('heading', { name: 'Your Whombat is already in your account' })).toBeVisible();
 });
 
-test('a third Whombat in the free month asks for a card; Checkout comes back and the subscription shows', async ({
+test('a fourth Whombat in the free month asks for a card; Checkout comes back and the subscription shows', async ({
   page,
 }) => {
   await signInNew(page);
-  for (const name of ['Home', 'Office']) {
+  for (const name of ['Home', 'Office', 'Studio']) {
     await page.goto(`/link?code=${await fake<string>(page, 'linkCode', name)}`);
     await agree(page);
     await page.getByRole('button', { name: 'Add it' }).click();
@@ -102,7 +102,7 @@ test('a third Whombat in the free month asks for a card; Checkout comes back and
   await agree(page);
   await page.getByRole('button', { name: 'Add it' }).click();
   await expect(
-    page.getByText('You can link 2 Whombats during the free month.', { exact: false }),
+    page.getByText('You can link 3 Whombats during the free month.', { exact: false }),
   ).toBeVisible();
   // Link is sold in EU countries only: another country says so and opens nothing.
   await liveIn(page, 'other');
