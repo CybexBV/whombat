@@ -4,10 +4,18 @@
  * boxes, an older organization's, the ones this phone is let in to) as the name menu draws it: its letter on its colour
  * with a dot for its state, its name, its line and address, its purpose. Under each, its buttons: Settings, Open (or
  * Let this phone in) and ⋯ with the rest (Rename in the row, Purpose and colour, Forget on this phone, Remove from
- * Whombat Link, each asked first where it can't be undone here). Then one way to add a Whombat, the plan and the
- * account; deleting the account sits apart at the very bottom.
+ * Whombat Link, each asked first where it can't be undone here). Then one way to add a Whombat, the person's Whombat
+ * Home boxes under YOUR HOMES as the name menu lists them, the plan and the account; deleting the account sits apart at
+ * the very bottom.
  */
 
+import {
+  homeBoxAppWords,
+  homeBoxPath,
+  type ManageHomeRow,
+  manageHomeRows,
+  type OwnHomeBoxStore,
+} from '@whombat/client/home-box-app';
 import {
   type ApplianceSummary,
   type HomeRow,
@@ -23,11 +31,12 @@ import type { ApplianceSession } from '@whombat/client/session';
 import { unifiedWords } from '@whombat/client/unified';
 import { burrowAccentOf } from '@whombat/core';
 import Settings2 from 'lucide-react-native/icons/settings-2';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useCallback, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, ScrollView, TextInput, View } from 'react-native';
 import { sheetAgentOf } from '../all/model';
 import { HumanAvatar } from '../avatars/Avatars';
 import type { NativeMenuSpec } from '../data/nativeMenu';
+import { HomeMark } from '../homeBoxApp/parts';
 import { useI18n } from '../i18n';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -60,6 +69,7 @@ import {
   rowMenuSpec,
   rowPickOf,
   SETTINGS_PATH,
+  type WhombatReach,
 } from './manageWhombats';
 import { ErrorLine } from './ui';
 
@@ -102,7 +112,11 @@ export interface ManageWhombatsProps {
   } | null;
   /** Without an account: the way to sign in to one. */
   onSignIn?: () => void;
+  /** The Whombat Home boxes this phone joined itself; none where the phone keeps no list (a test). */
+  ownHomes?: OwnHomeBoxStore | null;
 }
+
+const NO_OWN_HOMES: readonly never[] = [];
 
 type Asking = { kind: 'forget' | 'remove'; row: HomeRow };
 
@@ -126,6 +140,12 @@ export function ManageWhombatsScreen(props: ManageWhombatsProps) {
         locale: rawLocale,
       });
   const plan = linked ? homePlanLine(linked, undefined, rawLocale) : null;
+  const homes = useManageHomes(props, reach.reach, rawLocale);
+  // A home opens in the Whombat that carries it, at the home's pages.
+  const openHome = (home: ManageHomeRow) => {
+    const known = props.known.find((k) => k.enrolled && k.device === home.openIn);
+    if (known) props.onOpen({ kind: 'known', known }, homeBoxPath(home.box));
+  };
   // Asked again: the lists, and the Whombats this page couldn't reach.
   const refresh = () => {
     reach.retry();
@@ -246,6 +266,7 @@ export function ManageWhombatsScreen(props: ManageWhombatsProps) {
         <Intro title={w.emptyTitle} sub={w.emptySub} />
         {problems}
         {add}
+        <YourHomes homes={homes} onOpen={openHome} />
         {apart}
       </>,
     );
@@ -307,6 +328,7 @@ export function ManageWhombatsScreen(props: ManageWhombatsProps) {
         })}
       </View>
       {add}
+      <YourHomes homes={homes} onOpen={openHome} />
       {plan || props.you?.onBilling ? (
         <View
           style={{
@@ -344,6 +366,110 @@ export function ManageWhombatsScreen(props: ManageWhombatsProps) {
         {...(props.onRemove && { onRemove: props.onRemove })}
       />
     </>,
+  );
+}
+
+/** The person's Whombat Home boxes: those their own Whombats link (each says them to its owner) and this phone's own. */
+function useManageHomes(
+  props: Pick<ManageWhombatsProps, 'known' | 'lastOpened' | 'ownHomes'>,
+  reachOf: (device: string) => WhombatReach | undefined,
+  locale: string,
+): ManageHomeRow[] {
+  const store = props.ownHomes ?? null;
+  const subscribe = useCallback((listener: () => void) => store?.subscribe(listener) ?? (() => {}), [store]);
+  const read = () => store?.list() ?? NO_OWN_HOMES;
+  const own = useSyncExternalStore(subscribe, read, read);
+  const fallbackName = whombatLinkText(locale).yourWhombatTitle;
+  return manageHomeRows({
+    whombats: props.known
+      .filter((k) => k.enrolled)
+      .map((k) => {
+        const reach = reachOf(k.device);
+        return {
+          device: k.device,
+          name: k.name ?? fallbackName,
+          online: reach?.open === true,
+          boxes: reach?.homes ?? null,
+        };
+      }),
+    own,
+    app: 'phone',
+    prefer: props.lastOpened,
+    locale,
+  });
+}
+
+/**
+ * The person's Whombat Home boxes after the Whombats, under YOUR HOMES as the name menu lists them: each with its house
+ * and state dot, its name and its line (“Through Burrow HQ”, “On your home network”, “Waiting for the owner’s yes”). A
+ * tap opens it in the Whombat that carries it; a join still waiting, or a home nothing reaches, has nothing to open.
+ */
+function YourHomes({
+  homes,
+  onOpen,
+}: {
+  homes: readonly ManageHomeRow[];
+  onOpen: (home: ManageHomeRow) => void;
+}) {
+  const theme = useTheme();
+  const { rawLocale } = useI18n();
+  if (homes.length === 0) return null;
+  return (
+    <View style={{ gap: 10 }}>
+      <Text
+        size={11}
+        weight={500}
+        mono
+        tracking={0.05}
+        color={theme.colors.mut}
+        accessibilityRole="header"
+        style={{ paddingHorizontal: 2 }}
+      >
+        {homeBoxAppWords(rawLocale).menu.kicker}
+      </Text>
+      <View
+        style={{
+          borderRadius: 16,
+          borderWidth: 1,
+          borderColor: theme.colors.line,
+          backgroundColor: theme.colors.sf,
+          overflow: 'hidden',
+        }}
+      >
+        {homes.map((home, i) => (
+          <Touchable
+            key={home.box}
+            onPress={() => onOpen(home)}
+            disabled={!home.opens}
+            feedback="wash"
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !home.opens }}
+            accessibilityLabel={home.label}
+            testID={`manage-home-${home.box}`}
+            style={{
+              minHeight: 72,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 14,
+              padding: 14,
+              borderTopWidth: i === 0 ? 0 : 1,
+              borderTopColor: theme.colors.line,
+            }}
+          >
+            <HomeMark size={44} dot={home.dot} ring={theme.colors.sf} />
+            <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+              <Text size={15.5} weight={600} numberOfLines={1}>
+                {home.name}
+              </Text>
+              <Text size={13.5} color={theme.colors.mut} numberOfLines={1}>
+                {home.line}
+              </Text>
+            </View>
+            {home.opens ? <ArrowRight size={15} color={theme.colors.mut} strokeWidth={2} /> : null}
+          </Touchable>
+        ))}
+      </View>
+    </View>
   );
 }
 

@@ -47,6 +47,10 @@ describe('the shell’s addresses (AP-1351)', () => {
     ['/burrow-hq/home/devices/kitchen-thermostat', 'whombat://home/device/kitchen-thermostat'],
     ['/home/devices/Not%20an%20id', 'whombat://inbox'],
     ['/home/garden', 'whombat://inbox'],
+    // A Home box's pages (the web's `/homebox/<key>`): Manage your Whombats opens a home there.
+    ['/homebox/12D3KooWExampleKey', 'whombat://homebox/12D3KooWExampleKey'],
+    ['/homebox/12D3KooWExampleKey/people', 'whombat://homebox/12D3KooWExampleKey/people'],
+    ['/homebox/..%2Fsettings', 'whombat://inbox'],
     ['/burrow-hq/dashboard', 'whombat://connected'],
     ['/feedback?thread=msg_rep1#msg_r2', 'whombat://threads/msg_rep1?anchor=msg_r2'],
     ['/dashboard/extra', 'whombat://inbox'],

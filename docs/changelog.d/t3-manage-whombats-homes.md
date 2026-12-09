@@ -1,0 +1,1 @@
+- Manage your Whombats lists your Whombat Home boxes too, under Your homes, and opens them from there.

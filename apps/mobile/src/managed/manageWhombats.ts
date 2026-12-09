@@ -5,6 +5,8 @@
  * its line says once the page holds a connection to it, how a new name reaches it, and its ⋯ menu. Pure: the screen
  * draws it, the app opens and forgets.
  */
+
+import type { LinkedBox } from '@whombat/client/home-box-app';
 import {
   type ApplianceSummary,
   type HomeRow,
@@ -47,9 +49,11 @@ export interface WhombatReach {
   owner: boolean | null;
   /** Its burrow (a box has one): where a new name goes. */
   burrow: string | null;
+  /** The Whombat Home boxes it links, when the person owns it and it speaks Home API 2; null until it said. */
+  homes: readonly LinkedBox[] | null;
 }
 
-export const NO_REACH: WhombatReach = { open: false, owner: null, burrow: null };
+export const NO_REACH: WhombatReach = { open: false, owner: null, burrow: null, homes: null };
 
 /** `patch` over what is known of `device`; the same object when nothing changed, so nothing draws again. */
 export function mergeReach(
@@ -59,7 +63,13 @@ export function mergeReach(
 ): Readonly<Record<string, WhombatReach>> {
   const was = all[device] ?? NO_REACH;
   const next = { ...was, ...patch };
-  if (was.open === next.open && was.owner === next.owner && was.burrow === next.burrow) return all;
+  if (
+    was.open === next.open &&
+    was.owner === next.owner &&
+    was.burrow === next.burrow &&
+    was.homes === next.homes
+  )
+    return all;
   return { ...all, [device]: next };
 }
 
