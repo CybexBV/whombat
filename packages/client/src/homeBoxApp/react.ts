@@ -182,4 +182,5 @@ export function useHomeUpdatesChannelSet(api: HomeAppApi | null) {
     },
   });
 }
+export * from './passkeyReact';
 export * from './rulesReact';

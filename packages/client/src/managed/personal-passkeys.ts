@@ -16,6 +16,7 @@
  */
 import { KIT_PRF_SALT_V2, KIT_PRF_SALT_V2_B64 } from '@whombat/core/backup';
 import { interpolate } from '@whombat/core/i18n';
+import type { HomeCallInput, PasskeyAssertion as HomePasskeyAssertion, OwnWayIn } from '@whombat/home-api/v2';
 import {
   type EndpointPlatform,
   HOSTED_APP_RP_ID,
@@ -42,6 +43,10 @@ import {
   signOwnerPasskey,
   verifyOwnerPasskey,
 } from '@whombat/protocol/session';
+import type { Identity } from '@whombat/secure-channel';
+import { homePasskeyEndpointOf } from '../homeBox/v2/passkey';
+import type { HomeAppSession } from '../homeBox/v2/session';
+import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { clientTree } from '../i18n/catalog';
 import { PERSONAL_PASSKEY_WORDS } from '../i18n/messages/personalPasskey';
 import {
@@ -242,6 +247,187 @@ async function armHere(
   return 'armed';
 }
 
+/* Whombats and Home boxes alike ------------------------------------------------------------------------------- */
+
+/** One Whombat to link your passkey on: an enrolled app session pinned to it. */
+export interface PersonalPasskeyWhombatTarget {
+  kind?: 'whombat';
+  /** The Whombat's PeerId as this device pinned it. */
+  appliance: string;
+  session: ApplianceSession;
+  /** Its name, for what the screen says. */
+  name?: string | null;
+  /** The Whombat is the person's own: the same touch gives it its backup key (never a member's). */
+  armBackups?: boolean;
+}
+
+/**
+ * One Home box to link your passkey on (Whombat home.md HOM-135): the person's own sealed session with it. It keeps
+ * the passkey's key and list itself, the same as a Whombat; it has no backup key of a passkey's.
+ */
+export interface PersonalPasskeyHomeTarget {
+  kind: 'homebox';
+  /** The Home box's PeerId as this device pinned it. */
+  appliance: string;
+  home: Pick<HomeAppSession, 'call' | 'passkeyContext'>;
+  name?: string | null;
+}
+
+/** One box to link your passkey on: a Whombat or a Home box. */
+export type PersonalPasskeyTarget = PersonalPasskeyWhombatTarget | PersonalPasskeyHomeTarget;
+
+const isHomeTarget = (t: PersonalPasskeyTarget): t is PersonalPasskeyHomeTarget => t.kind === 'homebox';
+
+/** A box's begin, a Whombat's or a Home box's: a Home box may have no own address yet (`host` null). */
+type PersonalBegin = Omit<PersonalPasskeyBegin, 'host'> & { host: string | null };
+
+/** The key a touch names, for a Home box when it isn't the app's Home key: the app's Whombat key and its proof. */
+type TouchEndpoint = { peerId: string; proof: string };
+
+/** Your passkey's calls at one box, whichever kind it is. */
+interface PersonalPort {
+  begin(o: { deadlineMs?: number; rpId?: string }): Promise<PersonalBegin>;
+  record(
+    input: {
+      nonce: string;
+      items: PersonalPasskeyLinkItem[];
+      response: ReturnType<typeof canonicalAssertion>;
+    },
+    o: { deadlineMs?: number; endpoint?: TouchEndpoint | undefined },
+  ): Promise<{ record: unknown; places: readonly PersonalPasskeyPlace[] }>;
+  link(
+    input: {
+      nonce: string;
+      items: PersonalPasskeyLinkItem[];
+      response: ReturnType<typeof canonicalAssertion>;
+      record: OwnerPasskeyRecord;
+      name: string;
+      places: PersonalPasskeyPlace[];
+    },
+    o: { endpoint?: TouchEndpoint | undefined },
+  ): Promise<{ passkey: PasskeySummary | null; way: OwnWayIn | null }>;
+  register(input: {
+    nonce: string;
+    response: ReturnType<typeof canonicalRegistration>;
+    record: OwnerPasskeyRecord;
+    name: string;
+    places: PersonalPasskeyPlace[];
+  }): Promise<{ passkey: PasskeySummary | null; way: OwnWayIn | null }>;
+}
+
+function whombatPort(session: ApplianceSession): PersonalPort {
+  return {
+    begin: (o) =>
+      sessionOps.personalPasskeyBegin(session, {
+        ...(o.deadlineMs !== undefined && { deadlineMs: o.deadlineMs }),
+        ...(o.rpId && { rpId: o.rpId }),
+      }),
+    record: (input, o) =>
+      sessionOps.personalPasskeyRecord(
+        session,
+        input,
+        o.deadlineMs !== undefined ? { deadlineMs: o.deadlineMs } : undefined,
+      ),
+    link: async (input) => ({ passkey: await sessionOps.personalPasskeyLink(session, input), way: null }),
+    register: async (input) => ({
+      passkey: await sessionOps.personalPasskeyRegister(session, input),
+      way: null,
+    }),
+  };
+}
+
+/** A Home box's refusal in a passkey's words, so the outcomes read the same as a Whombat's. */
+function homePasskeyError(error: unknown): unknown {
+  if (!(error instanceof HomeBoxV2Error)) return error;
+  switch (error.code as string) {
+    case 'unreachable':
+    case 'tunnel':
+      return new PasskeyError('unreachable', undefined, { cause: error });
+    case 'already_joined':
+      return new PasskeyError('exists', undefined, { cause: error });
+    case 'full':
+      return new PasskeyError('limit', undefined, { cause: error });
+    case 'invalid_input':
+    case 'expired':
+      return new PasskeyError('invalid', undefined, { cause: error });
+    case 'not_allowed':
+    case 'only_owner':
+      return new PasskeyError('not_allowed', undefined, { cause: error });
+    case 'unsupported_version':
+    case 'unknown_call':
+      return new PasskeyError('unsupported', undefined, { cause: error });
+    default:
+      return new PasskeyError('failed', undefined, { cause: error });
+  }
+}
+
+/** `p`, or not reached after `deadlineMs`. */
+function within<T>(p: Promise<T>, deadlineMs: number | undefined): Promise<T> {
+  if (deadlineMs === undefined) return p;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    p,
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new PasskeyError('unreachable')), deadlineMs);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+function homePort(home: PersonalPasskeyHomeTarget['home']): PersonalPort {
+  const call = async <T>(run: () => Promise<T>, deadlineMs?: number): Promise<T> => {
+    try {
+      return await within(run(), deadlineMs);
+    } catch (error) {
+      throw homePasskeyError(error);
+    }
+  };
+  type RecordIn = HomeCallInput<'personalPasskey.record'>;
+  type LinkIn = HomeCallInput<'personalPasskey.link'>;
+  type RegisterIn = HomeCallInput<'personalPasskey.register'>;
+  return {
+    begin: (o) =>
+      call(
+        () =>
+          home.call(
+            'personalPasskey.begin',
+            o.rpId && isPersonalPasskeyRpId(o.rpId)
+              ? { rpId: o.rpId as (typeof PERSONAL_PASSKEY_RP_IDS)[number] }
+              : {},
+          ),
+        o.deadlineMs,
+      ),
+    record: (input, o) =>
+      call(
+        () =>
+          home.call('personalPasskey.record', {
+            ...input,
+            response: input.response as HomePasskeyAssertion,
+            ...(o.endpoint && { endpoint: o.endpoint }),
+          } as RecordIn),
+        o.deadlineMs,
+      ),
+    link: async (input, o) => {
+      const out = await call(() =>
+        home.call('personalPasskey.link', {
+          ...input,
+          response: input.response as HomePasskeyAssertion,
+          ...(o.endpoint && { endpoint: o.endpoint }),
+        } as LinkIn),
+      );
+      return { passkey: null, way: out.way };
+    },
+    register: async (input) => {
+      const out = await call(() =>
+        home.call('personalPasskey.register', { ...input, response: input.response } as RegisterIn),
+      );
+      return { passkey: null, way: out.way };
+    },
+  };
+}
+
+const portOf = (t: PersonalPasskeyTarget): PersonalPort =>
+  isHomeTarget(t) ? homePort(t.home) : whombatPort(t.session);
+
 /** Places by Whombat, the later ones winning, only for Whombats the list names, at most the contract's count. */
 function mergePlaces(
   record: OwnerPasskeyRecord,
@@ -263,7 +449,7 @@ function mergePlaces(
  * the owner handle as `user.id`; discoverable, user verification required, PRF asked for the backup key's salt.
  */
 export function personalPasskeyCreationOptions(
-  begin: PersonalPasskeyBegin,
+  begin: Pick<PersonalBegin, 'appliance' | 'rpId' | 'nonce' | 'user' | 'timeoutMs' | 'excludeCredentialIds'>,
   input: { appliance: string; endpoint: string; userHandle: string },
 ): PasskeyCreationOptionsJSON {
   if (begin.appliance !== input.appliance || !isPersonalPasskeyRpId(begin.rpId))
@@ -304,32 +490,34 @@ export interface PersonalPasskeyMade {
   backups: PersonalBackups;
 }
 
-/**
- * Makes your passkey on this Whombat (OPK-04): one touch makes it with the PRF (one more where the platform gives the
- * PRF only on use), the device makes the owner key, seals its seed with the PRF and signs the list naming this
- * Whombat, and the box keeps it. Ask for an existing one first (`linkPersonalPasskey`): make one only when the person
- * has none. With `armBackups` (the Whombat's own person) the same PRF gives the Whombat its backup key.
- * `PasskeyCancelled` when dismissed; `PasskeyError('unsupported')` when the passkey gives no PRF (nothing is kept).
- * A passkey made but kept by no Whombat (no PRF, the second touch dismissed, the box refused it) is forgotten on the
- * device at once: it could never open anything, and offered later it would only hide the person's real one.
- */
-export async function makePersonalPasskey(input: {
-  session: ApplianceSession;
+/** Made on a Home box: its way in instead of a Whombat's record, and no backup key. */
+export interface PersonalPasskeyMadeOnHome {
+  way: OwnWayIn | null;
+  list: PersonalPasskeyList;
+}
+
+interface MakeCommon {
   platform: Pick<PasskeyPlatform, 'create' | 'prf' | 'forget'>;
-  /** The Whombat's PeerId as this device pinned it. */
+  /** The box's PeerId as this device pinned it. */
   appliance: string;
-  /** This device's key's PeerId (the session's). */
-  endpoint: string;
-  /** The passkey's name on the Whombat (this device's label). */
+  /** The passkey's name on the box (this device's label). */
   name: string;
-  armBackups?: boolean;
   rpId?: string;
   onPrompt?: (step: PersonalPasskeyStep) => void;
-}): Promise<PersonalPasskeyMade> {
-  const begin = await sessionOps.personalPasskeyBegin(
-    input.session,
-    input.rpId ? { rpId: input.rpId } : undefined,
-  );
+}
+
+/** The common steps of making one, at a Whombat or a Home box: `endpoint` the key the box's session knows. */
+async function makeAt(
+  port: PersonalPort,
+  input: MakeCommon & { endpoint: string },
+): Promise<{
+  made: { passkey: PasskeySummary | null; way: OwnWayIn | null };
+  list: PersonalPasskeyList;
+  prf: Uint8Array;
+  credentialId: string;
+  wipe(): void;
+}> {
+  const begin = await port.begin(input.rpId ? { rpId: input.rpId } : {});
   const owner = newPasskeyOwner();
   let prf: Uint8Array | null = null;
   let made: string | null = null;
@@ -361,9 +549,9 @@ export async function makePersonalPasskey(input: {
       },
       owner.seed,
     );
-    const places = [{ appliance: input.appliance, host: begin.host }];
+    const places = begin.host ? [{ appliance: input.appliance, host: begin.host }] : [];
     sent = true;
-    const passkey = await sessionOps.personalPasskeyRegister(input.session, {
+    const kept = await port.register({
       nonce: begin.nonce,
       response,
       record,
@@ -371,10 +559,15 @@ export async function makePersonalPasskey(input: {
       places,
     });
     made = null;
-    const backups = input.armBackups
-      ? await armHere(input.session, passkey.id, prf, input.appliance)
-      : 'skipped';
-    return { passkey, list: { record, places }, backups };
+    const ownPrf = prf;
+    prf = null;
+    return {
+      made: kept,
+      list: { record, places },
+      prf: ownPrf,
+      credentialId: response.id,
+      wipe: () => ownPrf.fill(0),
+    };
   } catch (error) {
     // Only when the box surely didn't keep it: a lost answer may have been kept, and forgetting that would cost the
     // person a passkey that works.
@@ -392,6 +585,50 @@ export async function makePersonalPasskey(input: {
   }
 }
 
+/**
+ * Makes your passkey on this Whombat (OPK-04): one touch makes it with the PRF (one more where the platform gives the
+ * PRF only on use), the device makes the owner key, seals its seed with the PRF and signs the list naming this
+ * Whombat, and the box keeps it. Ask for an existing one first (`linkPersonalPasskey`): make one only when the person
+ * has none. With `armBackups` (the Whombat's own person) the same PRF gives the Whombat its backup key.
+ * `PasskeyCancelled` when dismissed; `PasskeyError('unsupported')` when the passkey gives no PRF (nothing is kept).
+ * A passkey made but kept by no Whombat (no PRF, the second touch dismissed, the box refused it) is forgotten on the
+ * device at once: it could never open anything, and offered later it would only hide the person's real one.
+ */
+export async function makePersonalPasskey(
+  input: MakeCommon & {
+    session: ApplianceSession;
+    /** This device's key's PeerId (the session's). */
+    endpoint: string;
+    armBackups?: boolean;
+  },
+): Promise<PersonalPasskeyMade> {
+  const done = await makeAt(whombatPort(input.session), input);
+  try {
+    const passkey = done.made.passkey as PasskeySummary;
+    const backups = input.armBackups
+      ? await armHere(input.session, passkey.id, done.prf, input.appliance)
+      : 'skipped';
+    return { passkey, list: done.list, backups };
+  } finally {
+    done.wipe();
+  }
+}
+
+/**
+ * Makes your passkey on a Home box (Whombat home.md HOM-135), the same way as on a Whombat: the list names this Home
+ * box, and the touch names the app's Home key, the one its session knows (`personalPasskey.register`). A Home box has
+ * no backup key of a passkey's. `PasskeyError('unsupported')` when the session can't say its key (a stand-in).
+ */
+export async function makePersonalPasskeyOnHome(
+  input: MakeCommon & { home: PersonalPasskeyHomeTarget['home'] },
+): Promise<PersonalPasskeyMadeOnHome> {
+  const ctx = input.home.passkeyContext?.() ?? null;
+  if (!ctx) throw new PasskeyError('unsupported');
+  const done = await makeAt(homePort(input.home), { ...input, endpoint: ctx.appPeerId });
+  done.wipe();
+  return { way: done.made.way, list: done.list };
+}
+
 /** The box refused a new passkey (it kept nothing): its own answer, not a lost connection. */
 function refusedForGood(error: unknown): boolean {
   if (!(error instanceof OperationError)) return false;
@@ -401,30 +638,24 @@ function refusedForGood(error: unknown): boolean {
 
 /* Linking it (OPK-05) ---------------------------------------------------------------------------------------- */
 
-/** One Whombat to link your passkey on: an enrolled app session pinned to it. */
-export interface PersonalPasskeyTarget {
-  /** The Whombat's PeerId as this device pinned it. */
-  appliance: string;
-  session: ApplianceSession;
-  /** Its name, for what the screen says. */
-  name?: string | null;
-  /** The Whombat is the person's own: the same touch gives it its backup key (never a member's). */
-  armBackups?: boolean;
-}
-
 export type PersonalLinkOutcome =
   | {
       appliance: string;
       name: string | null;
       kind: 'linked';
-      passkey: PasskeySummary;
+      /** The Whombat's record of it; null on a Home box, which answers it as a way in (`way`). */
+      passkey: PasskeySummary | null;
+      way?: OwnWayIn | null;
       backups: PersonalBackups;
+      /** A Home box, not a Whombat. */
+      homeBox?: true;
     }
   | {
       appliance: string;
       name: string | null;
       kind: 'offline' | 'refused' | 'failed';
       reason: PasskeyErrorCode;
+      homeBox?: true;
     };
 
 export interface PersonalPasskeyLinked {
@@ -484,19 +715,25 @@ function newestList(
 const RECORD_EMPTY_ANSWERS = 3;
 
 /**
- * Links your passkey on one or several Whombats with one touch (OPK-05): begins at each (at most four at a time; one
- * that doesn't answer is reported, never waited on), one assertion over every (Whombat, nonce) pair and this device's
- * key, the list (this device's, and control's through one of them with the same touch), the owner key opened with the
- * touch's PRF to add the new Whombats (a new signed revision), then `personalPasskey.link` at each. One touch where the
- * platform gives the PRF with the assertion, else one more. `PasskeyCancelled` when dismissed (nothing linked);
- * `PersonalPasskeyListMissing` when no list was found; `PasskeyError('unreachable')` when no Whombat answered.
+ * Links your passkey on one or several Whombats and Home boxes with one touch (OPK-05; Whombat home.md HOM-135):
+ * begins at each (at most four at a time; one that doesn't answer is reported, never waited on), one assertion over
+ * every (box, nonce) pair and one key of this device's, the list (this device's, and control's through one of them with
+ * the same touch), the owner key opened with the touch's PRF to add the new boxes (a new signed revision), then
+ * `personalPasskey.link` at each. One touch where the platform gives the PRF with the assertion, else one more.
+ *
+ * The touch names this device's Whombat key (`endpoint`) whenever a Whombat is among the boxes; a Home box knows the app
+ * by its own Home key, so it gets that touch with the Whombat key's proof over its session (`endpointKey`). With Home
+ * boxes alone the touch names the app's Home key and needs no proof. `PasskeyCancelled` when dismissed (nothing
+ * linked); `PersonalPasskeyListMissing` when no list was found; `PasskeyError('unreachable')` when no box answered.
  */
 export async function linkPersonalPasskey(input: {
   targets: readonly PersonalPasskeyTarget[];
   platform: Pick<PasskeyPlatform, 'get' | 'prf'>;
-  /** This device's key's PeerId: every target's session is this key's. */
-  endpoint: string;
-  /** The passkey's name on each Whombat (this device's label). */
+  /** This device's Whombat key's PeerId: every Whombat target's session is this key's. Null on a device without one. */
+  endpoint: string | null;
+  /** This device's Whombat key itself, to prove it on a Home box when a touch names it (null: none to prove). */
+  endpointKey?: Pick<Identity, 'peerId' | 'privateKey'> | null;
+  /** The passkey's name on each box (this device's label). */
   name: string;
   /** The list this device keeps, when it has one (`PersonalPasskeyListStore`). */
   list?: PersonalPasskeyList | null;
@@ -510,40 +747,44 @@ export async function linkPersonalPasskey(input: {
     (t, i) => input.targets.findIndex((u) => u.appliance === t.appliance) === i,
   );
   const outcomes = new Array<PersonalLinkOutcome>(targets.length);
+  const kindOf = (t: PersonalPasskeyTarget) => (isHomeTarget(t) ? { homeBox: true as const } : {});
+  const fail = (target: PersonalPasskeyTarget, index: number, error: unknown) => {
+    outcomes[index] = {
+      appliance: target.appliance,
+      name: target.name ?? null,
+      ...outcomeOf(error),
+      ...kindOf(target),
+    };
+  };
   const failed: unknown[] = [];
   const answered = (
     await eachLimited(targets, PERSONAL_PASSKEY_PARALLEL, async (target, index) => {
       try {
-        const begin = await sessionOps.personalPasskeyBegin(target.session, {
+        const begin = await portOf(target).begin({
           deadlineMs,
           ...(input.rpId && { rpId: input.rpId }),
         });
         if (begin.appliance !== target.appliance || !isPersonalPasskeyRpId(begin.rpId))
           throw new PasskeyError('options_mismatch');
-        return { target, index, begin };
+        return { target, index, begin, port: portOf(target) };
       } catch (error) {
         failed.push(error);
-        outcomes[index] = { appliance: target.appliance, name: target.name ?? null, ...outcomeOf(error) };
+        fail(target, index, error);
         return null;
       }
     })
   ).filter((b) => b !== null);
-  // One touch covers at most `PERSONAL_PASSKEY_LINK_MAX` Whombats; the others are left for the next one.
+  // One touch covers at most `PERSONAL_PASSKEY_LINK_MAX` boxes; the others are left for the next one.
   const begun = answered.slice(0, PERSONAL_PASSKEY_LINK_MAX);
   for (const b of answered.slice(PERSONAL_PASSKEY_LINK_MAX))
-    outcomes[b.index] = {
-      appliance: b.target.appliance,
-      name: b.target.name ?? null,
-      kind: 'failed',
-      reason: 'failed',
-    };
+    fail(b.target, b.index, new PasskeyError('failed'));
   if (begun.length === 0) {
     // One reason everywhere (a Whombat without its own address, say) is said as itself, not as “not reached”.
     const reasons = new Set(failed.map((e) => (e instanceof OperationError ? operationReason(e) : null)));
     if (failed[0] instanceof OperationError && reasons.size === 1) throw failed[0];
     throw new PasskeyError('unreachable');
   }
-  // Group begun Whombats by RP ID so mixed-version boxes (e.g. `app.whombat.com` alongside older `whombat.app`)
+  // Group begun boxes by RP ID so mixed-version boxes (e.g. `app.whombat.com` alongside older `whombat.app`)
   // each verify against their own expected RP ID.
   const groups = new Map<string, typeof begun>();
   for (const b of begun) {
@@ -560,7 +801,44 @@ export async function linkPersonalPasskey(input: {
   let preferredList: PersonalPasskeyList | null = null;
   let anyGroupDone = false;
   let lastGroupError: unknown = null;
-  for (const [linkRpId, group] of groups) {
+  for (const [linkRpId, all] of groups) {
+    // The key this touch names: the Whombat key when a Whombat is in it (each Home box gets that key's proof over its
+    // own session), else the app's Home key, which every Home session of this app knows it by.
+    const withWhombat = all.some((b) => !isHomeTarget(b.target));
+    const homeKey = all
+      .map((b) => (isHomeTarget(b.target) ? (b.target.home.passkeyContext?.()?.appPeerId ?? null) : null))
+      .find((k) => k !== null);
+    const endpoint = withWhombat ? input.endpoint : (homeKey ?? null);
+    const group: ((typeof all)[number] & { proof?: TouchEndpoint })[] = [];
+    for (const b of all) {
+      if (!endpoint) {
+        fail(b.target, b.index, new PasskeyError('unsupported'));
+        continue;
+      }
+      if (!isHomeTarget(b.target)) {
+        group.push(b);
+        continue;
+      }
+      const ctx = b.target.home.passkeyContext?.() ?? null;
+      if (ctx?.appPeerId === endpoint) {
+        group.push(b);
+        continue;
+      }
+      // A touch for another key counts on a Home box only with that key's proof over its session.
+      if (!ctx || !input.endpointKey || input.endpointKey.peerId !== endpoint) {
+        fail(b.target, b.index, new PasskeyError('unsupported'));
+        continue;
+      }
+      try {
+        group.push({ ...b, proof: await homePasskeyEndpointOf(ctx, input.endpointKey) });
+      } catch (error) {
+        fail(b.target, b.index, error);
+      }
+    }
+    if (!endpoint || group.length === 0) {
+      lastGroupError ??= new PasskeyError('unsupported');
+      continue;
+    }
     const items = group.map((b) => ({ appliance: b.target.appliance, nonce: b.begin.nonce }));
     input.onPrompt?.('find');
     let raw: Awaited<ReturnType<PasskeyPlatform['get']>>;
@@ -568,7 +846,7 @@ export async function linkPersonalPasskey(input: {
       raw = await input.platform.get(
         personalPasskeyLinkOptions({
           items,
-          endpoint: input.endpoint,
+          endpoint,
           rpId: linkRpId,
           // Discoverable: the person picks it, so a passkey this device kept from before never hides a newer one.
           credentialId: null,
@@ -578,14 +856,7 @@ export async function linkPersonalPasskey(input: {
     } catch (err) {
       if (err instanceof PasskeyCancelled) throw err;
       lastGroupError = err;
-      for (const b of group) {
-        outcomes[b.index] = {
-          appliance: b.target.appliance,
-          name: b.target.name ?? null,
-          kind: 'failed',
-          reason: 'failed',
-        };
-      }
+      for (const b of group) fail(b.target, b.index, new PasskeyError('failed'));
       continue;
     }
     let prf = prfOutputOf(raw);
@@ -595,14 +866,13 @@ export async function linkPersonalPasskey(input: {
       const handle = response.response.userHandle;
       // Only a passkey made for this (an owner handle) has a list; anything else isn't your passkey.
       if (!handle || !ownerPublicKey(handle)) throw new PasskeyError('invalid');
-      let fetched: { record: unknown; places: PersonalPasskeyPlace[] } | null = null;
+      let fetched: { record: unknown; places: readonly PersonalPasskeyPlace[] } | null = null;
       let empty = 0;
       for (const b of group) {
         try {
-          const got = await sessionOps.personalPasskeyRecord(
-            b.target.session,
+          const got = await b.port.record(
             { nonce: b.begin.nonce, items, response },
-            { deadlineMs },
+            { deadlineMs, endpoint: b.proof },
           );
           if (got.record) {
             fetched = got;
@@ -610,7 +880,7 @@ export async function linkPersonalPasskey(input: {
           }
           if (++empty >= RECORD_EMPTY_ANSWERS) break;
         } catch (error) {
-          if (error instanceof OperationError && operationReason(error) === 'passkey_invalid') break;
+          if (passkeyErrorOf(error) === 'invalid') break;
         }
       }
       const found =
@@ -639,26 +909,37 @@ export async function linkPersonalPasskey(input: {
       const places = mergePlaces(
         record,
         found.places,
-        group.map((b) => ({ appliance: b.target.appliance, host: b.begin.host })),
+        group.flatMap((b) => (b.begin.host ? [{ appliance: b.target.appliance, host: b.begin.host }] : [])),
       );
-      await eachLimited(group, PERSONAL_PASSKEY_PARALLEL, async ({ target, index, begin }) => {
+      await eachLimited(group, PERSONAL_PASSKEY_PARALLEL, async ({ target, index, begin, port, proof }) => {
         const name = target.name ?? null;
         try {
-          const passkey = await sessionOps.personalPasskeyLink(target.session, {
-            nonce: begin.nonce,
-            items,
-            response,
-            record,
-            name: passkeyName(input.name),
-            places,
-          });
+          const kept = await port.link(
+            {
+              nonce: begin.nonce,
+              items,
+              response,
+              record,
+              name: passkeyName(input.name),
+              places,
+            },
+            { endpoint: proof },
+          );
           const backups =
-            target.armBackups && prf
-              ? await armHere(target.session, passkey.id, prf, target.appliance)
+            !isHomeTarget(target) && target.armBackups && prf && kept.passkey
+              ? await armHere(target.session, kept.passkey.id, prf, target.appliance)
               : 'skipped';
-          outcomes[index] = { appliance: target.appliance, name, kind: 'linked', passkey, backups };
+          outcomes[index] = {
+            appliance: target.appliance,
+            name,
+            kind: 'linked',
+            passkey: kept.passkey,
+            ...(kept.way && { way: kept.way }),
+            backups,
+            ...kindOf(target),
+          };
         } catch (error) {
-          outcomes[index] = { appliance: target.appliance, name, ...outcomeOf(error) };
+          fail(target, index, error);
         }
       });
       lastCredentialId = response.id;
@@ -671,14 +952,7 @@ export async function linkPersonalPasskey(input: {
     } catch (err) {
       if (err instanceof PasskeyCancelled) throw err;
       lastGroupError = err;
-      for (const b of group) {
-        outcomes[b.index] ??= {
-          appliance: b.target.appliance,
-          name: b.target.name ?? null,
-          kind: 'failed',
-          reason: 'failed',
-        };
-      }
+      for (const b of group) if (!outcomes[b.index]) fail(b.target, b.index, new PasskeyError('failed'));
     } finally {
       seed?.fill(0);
       prf?.fill(0);
@@ -727,11 +1001,48 @@ export async function setUpPersonalPasskeyHere(input: {
     ...(input.onPrompt && { onPrompt: input.onPrompt }),
   });
   const here = linked.outcomes[0];
+  if (here?.kind !== 'linked' || !here.passkey)
+    throw here?.kind === 'offline'
+      ? new PasskeyError('unreachable')
+      : new PasskeyError(here?.kind === 'linked' ? 'failed' : (here?.reason ?? 'failed'));
+  return { way: 'linked', passkey: here.passkey, list: linked.list };
+}
+
+/**
+ * Sets your passkey up on one Home box (Whombat home.md HOM-135), the way a Whombat's setup does: the person's own
+ * passkey first, linked with one touch that names the app's Home key; only when the person picked none, and `make`
+ * allows it, a new one. Answers which it was and the list to keep.
+ */
+export async function setUpPersonalPasskeyOnHome(input: {
+  home: PersonalPasskeyHomeTarget['home'];
+  platform: Pick<PasskeyPlatform, 'create' | 'get' | 'prf' | 'forget'>;
+  /** The Home box's PeerId as this device pinned it. */
+  appliance: string;
+  name: string;
+  rpId?: string;
+  list?: PersonalPasskeyList | null;
+  way: 'link' | 'make';
+  onPrompt?: (step: PersonalPasskeyStep) => void;
+}): Promise<{ way: 'linked' | 'made'; list: PersonalPasskeyList }> {
+  if (input.way === 'make') {
+    const made = await makePersonalPasskeyOnHome(input);
+    return { way: 'made', list: made.list };
+  }
+  const linked = await linkPersonalPasskey({
+    targets: [{ kind: 'homebox', appliance: input.appliance, home: input.home }],
+    platform: input.platform,
+    endpoint: null,
+    name: input.name,
+    ...(input.rpId && { rpId: input.rpId }),
+    ...(input.list !== undefined && { list: input.list }),
+    ...(input.onPrompt && { onPrompt: input.onPrompt }),
+  });
+  const here = linked.outcomes[0];
   if (here?.kind !== 'linked')
     throw here?.kind === 'offline'
       ? new PasskeyError('unreachable')
       : new PasskeyError(here?.reason ?? 'failed');
-  return { way: 'linked', passkey: here.passkey, list: linked.list };
+  return { way: 'linked', list: linked.list };
 }
 
 /* Signing in on a Whombat's page (OPK-08) --------------------------------------------------------------------- */
@@ -870,9 +1181,13 @@ export type PersonalSignInOutcome =
       enrolled: BoxPasskeyEnrolled | null;
       /**
        * Its backup key from the touch: hold it (`holdBackupKey`) under the device this app records it as, so the app
-       * hands it over when it opens. A Whombat refuses it from a member, quietly.
+       * hands it over when it opens. A Whombat refuses it from a member, quietly. Null for a Home box.
        */
       backupKey: BackupKeyInput | null;
+      /** A Home box, not a Whombat: kept in the device's own Home list (`PersonalHomeSignIn.open`). */
+      homeBox?: true;
+      /** A Home box's name, as it said it when it let this device in. */
+      homeName?: string | null;
     }
   | {
       appliance: string;
@@ -883,6 +1198,7 @@ export type PersonalSignInOutcome =
       needsBoxTouch?: boolean;
       /** True when control returned no own address for this Whombat (for example Whombat Link is off). */
       noHost?: boolean;
+      homeBox?: true;
     };
 
 export interface PersonalSignIn {
@@ -891,6 +1207,30 @@ export interface PersonalSignIn {
   list: PersonalPasskeyList;
   /** One per Whombat of the list, in its order. */
   outcomes: PersonalSignInOutcome[];
+}
+
+/** What letting this device in at one Home box with the touch made at the account did. */
+export type PersonalHomeTouch =
+  | { kind: 'open'; name: string | null }
+  | { kind: 'offline' | 'refused' | 'failed'; reason: PasskeyErrorCode };
+
+/**
+ * The Home boxes of a sign-in (Whombat home.md HOM-137, HOM-138): which boxes this device knows as Home boxes, and how
+ * it lets itself in at one with the touch made at the account (`homePersonalSignIn` builds both from the app's stores).
+ */
+export interface PersonalHomeSignIn {
+  /** The Home boxes this device keeps itself (its own Home list): Home boxes, whatever else is known. */
+  known: readonly string[];
+  /**
+   * A Home session pinned to `box` at its own address (`host`), whose hello carries the touch, its nonce and the proof
+   * of the key it names; the Home box that lets this device in joins the device's own Home list. Never throws.
+   */
+  open(target: {
+    box: string;
+    host: string | null;
+    nonce: string;
+    response: ReturnType<typeof canonicalAssertion>;
+  }): Promise<PersonalHomeTouch>;
 }
 
 export interface PersonalSignInDeps {
@@ -903,12 +1243,18 @@ export interface PersonalSignInDeps {
    * answers), once its handshake is done; null when this device is let in there already.
    */
   openEnroll(target: { appliance: string; host: string | null }): Promise<ApplianceSession | null>;
+  /** The list's Home boxes; left out, every box is asked as a Whombat. */
+  home?: PersonalHomeSignIn;
   onStep?(step: 'signing_in' | 'opening', appliance?: string): void;
 }
 
 /**
- * Verifies an owner-signed list against the touch's user handle and fans out `enroll.passkey` across every Whombat
- * named in the list (at most four at a time). Shared by `signInWithPersonalPasskey` and unified `passkeySignIn`.
+ * Verifies an owner-signed list against the touch's user handle and fans out across every box named in the list (at
+ * most four at a time): `enroll.passkey` at a Whombat, the Home session's hello at a Home box. Shared by
+ * `signInWithPersonalPasskey` and unified `passkeySignIn`.
+ *
+ * Which boxes are Home boxes (Whombat home.md HOM-138): control's `homeBoxes` when it sends them, else the device's own
+ * Home list; any other box is asked as a Whombat, and only when that fails and its address is known, as a Home box.
  */
 export async function enrollPersonalPasskeyList(input: {
   list: PersonalPasskeyList;
@@ -917,6 +1263,7 @@ export async function enrollPersonalPasskeyList(input: {
   prf: Uint8Array | null;
   endpoint: { label: string; platform: EndpointPlatform };
   openEnroll: PersonalSignInDeps['openEnroll'];
+  home?: PersonalHomeSignIn;
   onStep?: (step: 'opening', appliance?: string) => void;
 }): Promise<PersonalSignIn> {
   const { response, prf } = input;
@@ -926,59 +1273,109 @@ export async function enrollPersonalPasskeyList(input: {
   if (!record || record.credentialId !== response.id) throw new PasskeyError('options_mismatch');
   const places = mergePlaces(record, input.list.places);
   const hostOf = (peer: string) => places.find((p) => p.appliance === peer)?.host ?? null;
+  const saidHome = new Set(input.list.homeBoxes ?? []);
+  const knownHome = new Set(input.home?.known ?? []);
+  const openedHome = new Set<string>();
+  const atHome = async (appliance: string, host: string | null): Promise<PersonalSignInOutcome> => {
+    if (knownHome.has(appliance)) {
+      // This device is on it already: it knows the device by its own Home key.
+      openedHome.add(appliance);
+      return { appliance, host, kind: 'open', enrolled: null, backupKey: null, homeBox: true };
+    }
+    if (!input.home) return { appliance, host, kind: 'failed', reason: 'unsupported', homeBox: true };
+    let got: PersonalHomeTouch;
+    try {
+      got = await input.home.open({ box: appliance, host, nonce: input.nonce, response });
+    } catch (error) {
+      got = outcomeOf(error);
+    }
+    if (got.kind !== 'open') {
+      return {
+        appliance,
+        host,
+        kind: got.kind,
+        reason: got.reason,
+        homeBox: true,
+        ...(host === null && got.kind === 'offline' ? { noHost: true } : {}),
+      };
+    }
+    openedHome.add(appliance);
+    return {
+      appliance,
+      host,
+      kind: 'open',
+      enrolled: null,
+      backupKey: null,
+      homeBox: true,
+      homeName: got.name,
+    };
+  };
+  const atWhombat = async (appliance: string, host: string | null): Promise<PersonalSignInOutcome> => {
+    const backupKey = () => (prf ? backupKeyInput(response.id, prf.slice(), appliance) : null);
+    let enroll: ApplianceSession | null = null;
+    try {
+      enroll = await input.openEnroll({ appliance, host });
+      if (!enroll) return { appliance, host, kind: 'open', enrolled: null, backupKey: backupKey() };
+      const state = enroll.state();
+      if (
+        input.endpoint.platform === 'web' &&
+        state.status === 'open' &&
+        !protocolAtLeast(state.info.protocol, HOSTED_PASSKEY_ENROLL_MINOR)
+      ) {
+        return { appliance, host, kind: 'refused', reason: 'invalid', needsBoxTouch: true };
+      }
+      const enrolled = await sessionOps.enrollPasskey(enroll, {
+        nonce: input.nonce,
+        response,
+        endpoint: { label: input.endpoint.label, platform: input.endpoint.platform },
+      });
+      return { appliance, host, kind: 'open', enrolled, backupKey: backupKey() };
+    } catch (error) {
+      // This key is let in there already: open it.
+      if (error instanceof OperationError && operationReason(error) === 'endpoint_enrolled')
+        return { appliance, host, kind: 'open', enrolled: null, backupKey: backupKey() };
+      // Not reached at all (no session) reads as offline.
+      if (!enroll) {
+        return {
+          appliance,
+          host,
+          kind: 'offline',
+          reason: 'unreachable',
+          ...(host === null ? { noHost: true } : {}),
+        };
+      }
+      const mapped = outcomeOf(error);
+      const state = enroll.state();
+      const olderBox =
+        input.endpoint.platform === 'web' &&
+        mapped.reason === 'invalid' &&
+        state.status === 'open' &&
+        !protocolAtLeast(state.info.protocol, HOSTED_PASSKEY_ENROLL_MINOR);
+      return { appliance, host, ...mapped, ...(olderBox ? { needsBoxTouch: true } : {}) };
+    } finally {
+      enroll?.close();
+    }
+  };
   const outcomes = await eachLimited(
     record.appliances,
     PERSONAL_PASSKEY_PARALLEL,
     async (appliance): Promise<PersonalSignInOutcome> => {
       const host = hostOf(appliance);
-      const backupKey = () => (prf ? backupKeyInput(response.id, prf.slice(), appliance) : null);
-      let enroll: ApplianceSession | null = null;
-      try {
-        input.onStep?.('opening', appliance);
-        enroll = await input.openEnroll({ appliance, host });
-        if (!enroll) return { appliance, host, kind: 'open', enrolled: null, backupKey: backupKey() };
-        const state = enroll.state();
-        if (
-          input.endpoint.platform === 'web' &&
-          state.status === 'open' &&
-          !protocolAtLeast(state.info.protocol, HOSTED_PASSKEY_ENROLL_MINOR)
-        ) {
-          return { appliance, host, kind: 'refused', reason: 'invalid', needsBoxTouch: true };
-        }
-        const enrolled = await sessionOps.enrollPasskey(enroll, {
-          nonce: input.nonce,
-          response,
-          endpoint: { label: input.endpoint.label, platform: input.endpoint.platform },
-        });
-        return { appliance, host, kind: 'open', enrolled, backupKey: backupKey() };
-      } catch (error) {
-        // This key is let in there already: open it.
-        if (error instanceof OperationError && operationReason(error) === 'endpoint_enrolled')
-          return { appliance, host, kind: 'open', enrolled: null, backupKey: backupKey() };
-        // Not reached at all (no session) reads as offline.
-        if (!enroll) {
-          return {
-            appliance,
-            host,
-            kind: 'offline',
-            reason: 'unreachable',
-            ...(host === null ? { noHost: true } : {}),
-          };
-        }
-        const mapped = outcomeOf(error);
-        const state = enroll.state();
-        const olderBox =
-          input.endpoint.platform === 'web' &&
-          mapped.reason === 'invalid' &&
-          state.status === 'open' &&
-          !protocolAtLeast(state.info.protocol, HOSTED_PASSKEY_ENROLL_MINOR);
-        return { appliance, host, ...mapped, ...(olderBox ? { needsBoxTouch: true } : {}) };
-      } finally {
-        enroll?.close();
-      }
+      input.onStep?.('opening', appliance);
+      if (saidHome.has(appliance) || knownHome.has(appliance)) return atHome(appliance, host);
+      const whombat = await atWhombat(appliance, host);
+      // Not a Whombat there, perhaps: a Home box at that address, which a control that doesn't say so can't tell.
+      if (whombat.kind === 'open' || !input.home || host === null) return whombat;
+      const home = await atHome(appliance, host);
+      return home.kind === 'open' ? home : whombat;
     },
   );
-  return { credentialId: response.id, list: { record, places }, outcomes };
+  const homeBoxes = record.appliances.filter((peer) => saidHome.has(peer) || openedHome.has(peer));
+  return {
+    credentialId: response.id,
+    list: { record, places, ...(homeBoxes.length > 0 && { homeBoxes }) },
+    outcomes,
+  };
 }
 
 /**
@@ -1039,6 +1436,7 @@ export async function signInWithPersonalPasskey(
       prf,
       endpoint: { label: deps.endpoint.label, platform: deps.endpoint.platform },
       openEnroll: deps.openEnroll,
+      ...(deps.home && { home: deps.home }),
       ...(deps.onStep && { onStep: (step, appliance) => deps.onStep?.(step, appliance) }),
     });
   } finally {

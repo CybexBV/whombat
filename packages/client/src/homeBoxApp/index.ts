@@ -33,6 +33,7 @@ export * from './live';
 export * from './menu';
 export * from './own';
 export * from './ownLink';
+export * from './passkey';
 export * from './people';
 export * from './routes';
 export * from './rulesCache';
