@@ -135,13 +135,21 @@ export const AppFrame = z.discriminatedUnion('t', [
     nonce: AppNonce,
     homeBox: z.object({ kind: z.literal('homebox'), name: Name, version: Version }),
   }),
-  /** App → Home box. With `passkey`, `device` names the new way in (“Noor’s laptop”). */
+  /**
+   * App → Home box. With `passkey`, `device` names the new way in (“Noor’s laptop”). From 2.5, `passkeyNonce` says the
+   * passkey answered Whombat's sign-in challenge (`passkeyEnrollChallenge` of that nonce and this app's PeerId) rather
+   * than `homePasskeyChallenge`, so one touch at the account opens every box of the person's list.
+   */
   z.object({
     t: z.literal('app_hello'),
     api: HomeApiVersion,
     lang: Lang,
     app: z.object({ kind: z.enum(['phone', 'browser']), version: z.string().max(40) }),
     passkey: PasskeyAssertion.optional(),
+    passkeyNonce: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
     device: Name.optional(),
   }),
   /** Home box → app: who the person is here, at the lower minor of the two. */

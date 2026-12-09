@@ -26,6 +26,7 @@ export {
  * phone claims it directly) and the code that adds its own Link to the owner's Whombat account (`OwnLink.pending`). 2.4
  * is the move from Home Assistant (`migration.ts`): a Whombat's own `ha.candidates` and `ha.handOver` for its owner, and
  * on the Home box `migration`, `migration.set`, `import.review`, `import.review.check`, `devices.place`, the daily match
- * score and why control is paused.
+ * score and why control is paused. 2.5 is your passkey on the Home box (`passkeys.ts`): the person's one passkey of
+ * Whombat's opens it too, checked by the Home box itself, and lets their other phones and browsers in.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 4 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 5 };

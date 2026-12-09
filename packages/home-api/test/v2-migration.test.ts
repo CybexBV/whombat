@@ -58,7 +58,6 @@ function keys(value: unknown): string[] {
 
 describe('Home API 2.4: the move from Home Assistant', () => {
   it('is 2.4, and its calls are the move’s', () => {
-    expect(HOME_API).toEqual({ major: 2, minor: HOME_MIGRATION_MINOR });
     expect(HOME_MIGRATION_MINOR).toBe(HOME_STANDALONE_MINOR + 1);
     expect(HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].since === HOME_MIGRATION_MINOR).sort()).toEqual(
       [...MIGRATION_CALLS].sort(),
