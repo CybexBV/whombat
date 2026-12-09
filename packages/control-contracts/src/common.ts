@@ -95,7 +95,7 @@ export const CONTROL_REASONS = {
   devices_allowed_reached:
     'The org’s plan allows no more appliances: `claims.start` (live claimed devices plus other pending claims of the org count), and `licence.renew` for a device claimed over the limit (LC-16).',
   terms_required:
-    '`claims.start` without `terms`, or with another version than the current `APPLIANCE_TERMS_VERSION` (LC-18); `link.confirm`, `link.checkout` or `link.portal` (4.8) without `terms` while the account has accepted no Subscription Terms (400).',
+    '`claims.start` without `terms`, or with another version than the current `APPLIANCE_TERMS_VERSION` (LC-18); `link.confirm`, `link.checkout` or `link.portal` (4.8) without `terms` while the account has accepted no Subscription Terms; turning Link Backup on (4.25) without `terms` (400).',
   self_install_not_allowed:
     'The org’s plan doesn’t cover self-installed devices (`origin: "self"`, the ISO; `Entitlement.selfInstall`, LC-15).',
   // Devices and claims.
@@ -144,9 +144,13 @@ export const CONTROL_REASONS = {
     '`link.begin` with a registration whose proofs don’t verify, or whose `contentPeerId` isn’t its content key’s.',
   email_unconfirmed: '`link.confirm` before the account confirmed its e-mail: no address before it is.',
   link_trial_boxes:
-    '`link.confirm` for a third box during the free month (403): add a card first (`link.checkout`).',
+    '`link.confirm` for a box beyond `LINK_TRIAL_BOXES_MAX` during the free month (403): add a card first (`link.checkout`).',
   link_off:
-    '`push.register` or `push.send` while the box’s Link is off or ended; `address.rename` (4.16) while it isn’t on or in grace.',
+    '`push.register` or `push.send` while the box’s Link is off or ended; `address.rename` (4.16) while it isn’t on or in grace; `backup.access` and `link.backup.set` (4.25) while Link isn’t live (409).',
+  link_backup_off:
+    '`backup.access` (4.25) while the account’s Link Backup is off and keeps no copies (409): the owner turns it on first.',
+  unavailable:
+    '`backup.access` and `link.backup.set` (4.25), from a box or the account site, on a control without storage for Link Backup (503).',
   link_country:
     '`link.checkout` with a `country` outside `LINK_COUNTRIES` (403, 4.10): Whombat Link is sold in EU countries only for now.',
   // Device API and provisioning.
@@ -211,7 +215,7 @@ export const CONTROL_REASONS = {
   signup_code_other_email:
     '`orgs.create` with an active code bound to another email address than the signed-in account’s (403, BL-34).',
   terms_outdated:
-    '`orgs.create`, `link.confirm` (4.7), `link.checkout` or `link.portal` (4.8) with another Subscription Terms version than `SUBSCRIPTION_TERMS_VERSION` (409, BL-21); reload the terms.',
+    '`orgs.create`, `link.confirm` (4.7), `link.checkout` or `link.portal` (4.8) with another Subscription Terms version than `SUBSCRIPTION_TERMS_VERSION` (409, BL-21); turning Link Backup on (4.25) with a version without it (`linkBackupTermsAccepted`); reload the terms.',
   promotion_code_invalid:
     '`link.checkout` on 4.8 with a `promotionCode` that is unknown, stopped, used up or expired, a months-code on the yearly price, or while a discount is already applied (400). A control on 4.9 answers `promotion_code_on_payment_page` instead.',
   promotion_code_on_payment_page:

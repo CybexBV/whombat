@@ -25,33 +25,53 @@ export type LinkState = z.infer<typeof LinkState>;
 
 /** How long Link keeps working after it ended (Whombat whombat-link.md). */
 export const LINK_GRACE_S = 7 * 86_400;
-/** The free month: 30 days, once per account, at most two boxes during it. */
+/** The free month: 30 days, once per account, at most three boxes during it (Whombat link-per-account.md). */
 export const LINK_TRIAL_DAYS = 30;
-export const LINK_TRIAL_BOXES_MAX = 2;
+export const LINK_TRIAL_BOXES_MAX = 3;
 
 /**
- * The price as people see it: one place, so the installer, the pages and the account site agree. VAT included, per
- * box; a box is paid for by the month or by the year (4.6), chosen at checkout and switched in Stripe's portal.
+ * The price as people see it when control sends no offer of its own (`LinkOffer`): one place, so the installer, the
+ * pages and the account site agree. VAT included, per account (Whombat link-per-account.md): the month's or the year's
+ * price covers `LINK_BOXES_INCLUDED` boxes (Whombats and Home boxes alike), and each box beyond them adds
+ * `LINK_EXTRA_BOX_CENTS` a month or `LINK_EXTRA_BOX_YEAR_CENTS` a year. Paid by the month or by the year, chosen at
+ * checkout and switched in Stripe's portal.
  */
-export const LINK_PRICE_CENTS = 250;
+export const LINK_PRICE_CENTS = 400;
 export const LINK_PRICE_CURRENCY = 'EUR';
-export const LINK_PRICE_TEXT = '€2.50 a month';
-export const LINK_PRICE_YEAR_CENTS = 2_500;
-export const LINK_PRICE_YEAR_TEXT = '€25 a year';
+export const LINK_PRICE_TEXT = '€4 a month';
+export const LINK_PRICE_YEAR_CENTS = 4_000;
+export const LINK_PRICE_YEAR_TEXT = '€40 a year';
+export const LINK_BOXES_INCLUDED = 3;
+export const LINK_EXTRA_BOX_CENTS = 150;
+export const LINK_EXTRA_BOX_YEAR_CENTS = 1_500;
 export const LINK_TRIAL_TEXT = 'First month free';
-/**
- * The one offer sentence (“First month free, then €2.50 a month or €25 a year”): the installer, the box's Settings, the
- * account site and control's e-mails all show this, never their own wording. Not on the iPhone (no price there).
- */
-export const LINK_OFFER_TEXT = `${LINK_TRIAL_TEXT}, then ${LINK_PRICE_TEXT} or ${LINK_PRICE_YEAR_TEXT}`;
 
-/** The offer sentence in the person's language: “Eerste maand gratis, daarna €2,50 per maand of €25 per jaar”. */
+/**
+ * Link Backup (Whombat link-per-account.md): the space an account gets at Whombat Link for copies of its boxes'
+ * backups, in decimal GB. `LINK_BACKUP_INCLUDED_GB` with up to `LINK_BOXES_INCLUDED` billed boxes, plus
+ * `LINK_BACKUP_EXTRA_BOX_GB` for each billed box beyond them; `LINK_BACKUP_TRIAL_GB` during a free month without a card.
+ * The copies stay readable `LINK_BACKUP_KEEP_AFTER_END_DAYS` after Link Backup or Link ends, then they are deleted; a
+ * deleted copy waits `LINK_BACKUP_TRASH_DAYS` in the trash before it is gone.
+ */
+export const LINK_BACKUP_INCLUDED_GB = 50;
+export const LINK_BACKUP_EXTRA_BOX_GB = 10;
+export const LINK_BACKUP_TRIAL_GB = 10;
+export const LINK_BACKUP_KEEP_AFTER_END_DAYS = 30;
+export const LINK_BACKUP_TRASH_DAYS = 30;
+
+/**
+ * The one offer sentence (“First month free, then €4 a month for up to 3 Whombats”): the installer, the box's Settings,
+ * the account site and control's e-mails all show this, never their own wording. Not on the iPhone (no price there).
+ */
+export const LINK_OFFER_TEXT = `${LINK_TRIAL_TEXT}, then ${LINK_PRICE_TEXT} for up to ${LINK_BOXES_INCLUDED} Whombats`;
+
+/** The offer sentence in the person's language: “Eerste maand gratis, daarna €4 per maand voor maximaal 3 Whombats”. */
 export function linkOfferText(locale?: string | null): string {
   const tr = coreTranslator(locale);
   return tr.t('link.offer', {
     trial: tr.t('link.trial'),
     price: tr.t('link.price'),
-    priceYear: tr.t('link.priceYear'),
+    boxes: LINK_BOXES_INCLUDED,
   });
 }
 

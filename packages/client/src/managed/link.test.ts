@@ -177,7 +177,7 @@ describe('in Dutch', () => {
       'Gratis maand · tot 18 december 2026',
     );
     expect(linkPriceLine(plan({ state: 'active', interval: 'month' }), TZ, 'nl-NL')).toContain(
-      '€2,50 per maand',
+      '€4 per maand',
     );
     expect(whombatLinkText('nl-NL').trialFull).toContain(`${LINK_TRIAL_BOXES_MAX} Whombats`);
     expect(whombatLinkText('nl-NL').errors.failed).not.toBe(T.errors.failed);

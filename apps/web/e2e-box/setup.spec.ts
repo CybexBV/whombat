@@ -24,7 +24,7 @@ test('claims the box, turns Tailscale on with your own login server, offers Link
   await expect(page.getByText('key expiry', { exact: false })).toBeVisible();
   // Link, once, with the price from its one constant; turning it on shows the code to type at the account site.
   const offer = page.locator('[data-link-offer]');
-  await expect(offer).toContainText('€2.50 a month');
+  await expect(offer).toContainText('€4 a month');
   await offer.getByRole('button', { name: 'Turn on Whombat Link' }).click();
   await expect(page.getByTestId('whombat-link-box-code')).toHaveText('KXQM-PRTV');
   await expect(page.getByRole('link', { name: 'app.whombat.com/link' })).toBeVisible();

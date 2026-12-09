@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.whombat.com/contracts/BackupAccessResponse.json",
+  "title": "BackupAccessResponse",
+  "type": "object",
+  "properties": {
+    "repo": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^lb_[a-z0-9]{16,40}$"
+        },
+        "url": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 256,
+          "pattern": "^(https|http):[/][/][\\x21-\\x7e]+[/]$"
+        }
+      },
+      "required": [
+        "id",
+        "url"
+      ]
+    },
+    "user": {
+      "type": "string",
+      "pattern": "^lb_[a-z0-9]{16,40}$"
+    },
+    "token": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$"
+    },
+    "expiresAt": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4102444800
+    },
+    "readOnly": {
+      "type": "boolean"
+    },
+    "deleteAt": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4102444800
+    },
+    "quotaBytes": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "usedBytes": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "trashBytes": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "others": {
+      "maxItems": 100,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^lb_[a-z0-9]{16,40}$"
+          },
+          "url": {
+            "type": "string",
+            "minLength": 12,
+            "maxLength": 256,
+            "pattern": "^(https|http):[/][/][\\x21-\\x7e]+[/]$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "repo",
+              "blobs"
+            ]
+          },
+          "deviceName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\p{Z}]| ){1,80}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "boxKind": {
+            "type": "string",
+            "enum": [
+              "whombat",
+              "homebox"
+            ]
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "lastWriteAt": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4102444800
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "kind",
+          "deviceName",
+          "boxKind",
+          "bytes",
+          "lastWriteAt"
+        ]
+      }
+    }
+  },
+  "required": [
+    "repo",
+    "user",
+    "token",
+    "expiresAt",
+    "readOnly",
+    "quotaBytes",
+    "usedBytes",
+    "trashBytes",
+    "others"
+  ]
+}

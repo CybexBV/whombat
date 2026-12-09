@@ -7,6 +7,7 @@ import { EpochSeconds, ReleaseId, SignedAssignment } from '@whombat/release';
 import { z } from 'zod';
 import { ClaimId, RelayWorkerId, ServiceUrl } from '../common.js';
 import { ADDRESS_DEVICE_OPS } from './address.js';
+import { BACKUP_DEVICE_OPS } from './backup.js';
 import { FEEDBACK_DEVICE_OPS } from './feedback.js';
 import { KitEnvelopesPush, KitEnvelopesStored } from './kit.js';
 import { DeviceLinkStatus, LINK_DEVICE_OPS } from './link.js';
@@ -193,6 +194,12 @@ export const DEVICE_OPS = {
   'team.reports.create': TEAM_REPORTS_DEVICE_OPS['team.reports.create'],
   'team.reports.reply': TEAM_REPORTS_DEVICE_OPS['team.reports.reply'],
   'team.reports.act': TEAM_REPORTS_DEVICE_OPS['team.reports.act'],
+  /**
+   * Link Backup (4.25; Whombat link-per-account.md): access to the box's space for each copy (`backup.access`), and the
+   * owner turning it on or off for the account (`link.backup.set`).
+   */
+  'backup.access': BACKUP_DEVICE_OPS['backup.access'],
+  'link.backup.set': BACKUP_DEVICE_OPS['link.backup.set'],
 } as const;
 
 export type DeviceOp = keyof typeof DEVICE_OPS;

@@ -61,7 +61,9 @@
         "team.reports.get",
         "team.reports.create",
         "team.reports.reply",
-        "team.reports.act"
+        "team.reports.act",
+        "backup.access",
+        "link.backup.set"
       ]
     },
     "ts": {

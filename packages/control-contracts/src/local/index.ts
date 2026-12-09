@@ -16,7 +16,7 @@
  *   and (4.16) `check|rename`,
  *   `POST /v1/runtime/account/link-lookup|link`, `POST /v1/backup/kit-credentials`; Whombat Link (4.4, `link.ts`):
  *   `POST /v1/link/state|on|off`, `POST /v1/update/channel`, `/v1/update/channel/set`,
- *   `POST /v1/runtime/push/register|unregister`.
+ *   `POST /v1/runtime/push/register|unregister`; Link Backup (4.25): `POST /v1/link/backup-access`, `POST /v1/link/backup`.
  * - **Admin socket** (runtime listens, manager and backup service call; `WHOMBAT_ADMIN_SOCKET`,
  *   `/run/whombat/admin.sock`, peer uid = manager or backup): `GET /health`, `POST /drain`, `POST /resume`,
  *   `POST /claim-window`, `POST /claim-lookup`, `POST /facts`, `POST /clients`, `POST /licence`. Bodies carry `v: 1`.
@@ -327,6 +327,20 @@ export const MANAGER_PATHS = {
    */
   passkeyRecordPut: '/v1/link/passkey-record',
   passkeyRecordGet: '/v1/link/passkey-record/get',
+  /**
+   * The backup service and the runtime (4.25; Whombat link-per-account.md): the device op `backup.access`, body and
+   * answer exactly its own (`RuntimeLinkBackupAccess*`): a token for the box's Link Backup space before each copy, and
+   * the account's other spaces to bring a box back from. 404 `unavailable` while Link doesn't run (or from an older
+   * manager); 503 `control_unreachable`; 502 `control_refused` with control's code first in the message
+   * (`link_backup_off`, `link_off`, `unavailable`, `rate_limited`).
+   */
+  linkBackupAccess: '/v1/link/backup-access',
+  /**
+   * Runtime (the owner's, 4.25): the device op `link.backup.set`, body and answer exactly its own
+   * (`RuntimeLinkBackupSet*`): Link Backup on (with the terms the owner ticked) or off for the account. Errors as
+   * `linkBackupAccess` (control's `terms_required`, `terms_outdated`, `link_off`, `unavailable`).
+   */
+  linkBackupSet: '/v1/link/backup',
   /** Runtime (4.4): `UpdateChannelRequest` → `UpdateChannelResponse`. 404 `update.channel_unavailable`. */
   updateChannel: '/v1/update/channel',
   /** Runtime (the owner's, 4.4): `UpdateChannelSetRequest` → `UpdateChannelResponse`. 409 `busy` while an update runs. */

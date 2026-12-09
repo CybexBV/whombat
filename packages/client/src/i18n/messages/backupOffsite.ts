@@ -50,6 +50,8 @@ export const BACKUP_OFFSITE_WORDS = treeCatalogs(
       pair: 'Your backups already go to a bucket with another key. A copy in a second bucket needs the same key.',
       main: 'Whombat couldn’t read the backups at their main place, so nothing was copied.',
       copy: 'Copying the backups there stopped before it finished.',
+      link: 'Whombat Link didn’t let this Whombat copy its backups. Check that Whombat Link and Link Backup are on.',
+      full: 'Your space at Whombat Link is full, even after clearing older copies.',
     },
     form: {
       title: 'Keep a copy somewhere else',
@@ -134,6 +136,8 @@ export const BACKUP_OFFSITE_WORDS = treeCatalogs(
       pair: 'Je back-ups gaan al naar een bucket met een andere sleutel. Een kopie in een tweede bucket heeft dezelfde sleutel nodig.',
       main: 'Whombat kon de back-ups op hun vaste plek niet lezen, dus er is niets gekopieerd.',
       copy: 'Het kopiëren van de back-ups daarheen stopte voordat het klaar was.',
+      link: 'Whombat Link liet deze Whombat geen back-ups kopiëren. Kijk of Whombat Link en Link Backup aan staan.',
+      full: 'Je ruimte bij Whombat Link is vol, ook na het opruimen van oudere kopieën.',
     },
     form: {
       title: 'Kopie op een andere plek bewaren',

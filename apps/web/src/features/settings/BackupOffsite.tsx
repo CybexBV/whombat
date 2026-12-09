@@ -51,6 +51,7 @@ const MARKS: Readonly<Record<BackupOffsiteProvider, string>> = {
   hetzner: 'hetzner',
   aws: 'aws',
   s3: 's3',
+  link: 'whombat',
 };
 
 export function BackupOffsiteSection() {

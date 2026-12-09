@@ -211,7 +211,8 @@ export function createDemoBackups(now: () => Date = () => new Date()): DemoBacku
       // The demo checks nothing: the copy is set up, and its first copy is on its way.
       case 'backup.setOffsite': {
         const parsed = BackupSetOffsiteInput.safeParse(input);
-        if (!parsed.success)
+        // The demo world has no Whombat Link: only a bucket.
+        if (!parsed.success || parsed.data.provider === 'link')
           return { status: 400, body: { error: { code: 'invalid', message: 'Invalid.' } } };
         const { provider, endpoint, bucket, folder = '', region } = parsed.data;
         const host = endpoint.replace(/^https?:\/\//, '').replace(/\/+$/, '');

@@ -8,9 +8,9 @@
 import { interpolate } from '@whombat/core/i18n';
 import {
   type BackupOffsite,
-  type BackupOffsiteProvider,
+  type BackupOffsiteBucketProvider,
   BackupOffsiteStep,
-  type BackupSetOffsiteInput,
+  type BackupSetOffsiteBucketInput,
   offsitePlaceName,
 } from '@whombat/protocol/session';
 import type { z } from 'zod';
@@ -106,7 +106,7 @@ export function offsiteView(offsite: BackupOffsite, locale?: string | null): Off
 
 /** What the form fills in for each storage: an example address and whether it asks for a region. */
 export interface OffsitePreset {
-  provider: BackupOffsiteProvider;
+  provider: BackupOffsiteBucketProvider;
   /** The example in the address field (the person's own is on their storage's page). */
   endpoint: string;
   /** The example in the region field; null when the storage doesn't ask for one. */
@@ -124,7 +124,7 @@ export const OFFSITE_PRESETS: readonly OffsitePreset[] = [
 
 /** The form as the person typed it. */
 export interface OffsiteForm {
-  provider: BackupOffsiteProvider;
+  provider: BackupOffsiteBucketProvider;
   endpoint: string;
   bucket: string;
   folder: string;
@@ -136,7 +136,8 @@ export interface OffsiteForm {
 /** The form for a new copy, or for changing the one there is (its key is typed again: it never comes back). */
 export function offsiteFormFrom(offsite: BackupOffsite | null | undefined): OffsiteForm {
   return {
-    provider: offsite?.provider ?? 'b2',
+    // Whombat Link has no bucket to fill in: changing to a bucket starts from the first storage.
+    provider: offsite && offsite.provider !== 'link' ? offsite.provider : 'b2',
     endpoint: offsite?.endpoint ?? '',
     bucket: offsite?.bucket ?? '',
     folder: offsite?.folder ?? '',
@@ -150,7 +151,7 @@ export function offsiteFormFrom(offsite: BackupOffsite | null | undefined): Offs
  * The op's input from the form, or null while something it needs is empty. A bucket's address pasted whole
  * (`https://host/bucket/folder`) is split into its parts, the way the storages' pages show it.
  */
-export function offsiteInput(form: OffsiteForm): z.input<typeof BackupSetOffsiteInput> | null {
+export function offsiteInput(form: OffsiteForm): z.input<typeof BackupSetOffsiteBucketInput> | null {
   let endpoint = form.endpoint.trim();
   let bucket = form.bucket.trim();
   let folder = form.folder.trim().replace(/^\/+|\/+$/g, '');

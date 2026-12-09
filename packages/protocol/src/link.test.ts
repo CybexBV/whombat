@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
+  LINK_BACKUP_INCLUDED_GB,
+  LINK_BACKUP_TRIAL_GB,
+  LINK_BOXES_INCLUDED,
+  LINK_EXTRA_BOX_CENTS,
+  LINK_EXTRA_BOX_YEAR_CENTS,
   LINK_OFFER_TEXT,
   LINK_PRICE_CENTS,
   LINK_PRICE_TEXT,
   LINK_PRICE_YEAR_CENTS,
   LINK_PRICE_YEAR_TEXT,
+  LINK_TRIAL_BOXES_MAX,
   LINK_TRIAL_TEXT,
   LinkCode,
+  linkOfferText,
   NativePushToken,
   nativePushTokenComplete,
   normalizeLinkCode,
@@ -38,14 +45,22 @@ describe('Whombat Link', () => {
 
   it('words the prices it charges, in one offer sentence after the free month', () => {
     // The words are written by hand beside the amounts: they must say what is charged.
-    expect(LINK_PRICE_TEXT).toContain(`€${(LINK_PRICE_CENTS / 100).toFixed(2)}`);
+    expect(LINK_PRICE_TEXT).toContain(`€${LINK_PRICE_CENTS / 100}`);
     expect(LINK_PRICE_YEAR_TEXT).toContain(`€${LINK_PRICE_YEAR_CENTS / 100}`);
     expect(LINK_OFFER_TEXT.startsWith(LINK_TRIAL_TEXT)).toBe(true);
     expect(LINK_OFFER_TEXT).toContain(LINK_PRICE_TEXT);
-    expect(LINK_OFFER_TEXT).toContain(LINK_PRICE_YEAR_TEXT);
-    expect(LINK_OFFER_TEXT.indexOf(LINK_PRICE_TEXT)).toBeLessThan(
-      LINK_OFFER_TEXT.indexOf(LINK_PRICE_YEAR_TEXT),
-    );
+    expect(LINK_OFFER_TEXT).toContain(`${LINK_BOXES_INCLUDED} Whombats`);
+    expect(linkOfferText('en')).toBe(LINK_OFFER_TEXT);
+    expect(linkOfferText('nl')).toContain('€4 per maand');
+    expect(linkOfferText('nl')).toContain(`${LINK_BOXES_INCLUDED} Whombats`);
+  });
+
+  it('prices an account: the boxes it includes, a box beyond them, the year as ten months', () => {
+    expect(LINK_TRIAL_BOXES_MAX).toBe(LINK_BOXES_INCLUDED);
+    expect(LINK_PRICE_YEAR_CENTS).toBe(10 * LINK_PRICE_CENTS);
+    expect(LINK_EXTRA_BOX_YEAR_CENTS).toBe(10 * LINK_EXTRA_BOX_CENTS);
+    expect(LINK_EXTRA_BOX_CENTS).toBeLessThan(LINK_PRICE_CENTS);
+    expect(LINK_BACKUP_TRIAL_GB).toBeLessThan(LINK_BACKUP_INCLUDED_GB);
   });
 
   it('takes APNs, FCM, and Web Push tokens and validates platform completeness', () => {

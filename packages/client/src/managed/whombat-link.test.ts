@@ -1,4 +1,4 @@
-import { LINK_OFFER_TEXT, LINK_PRICE_TEXT, LINK_PRICE_YEAR_TEXT } from '@whombat/protocol';
+import { LINK_OFFER_TEXT, LINK_PRICE_TEXT } from '@whombat/protocol';
 import { TAILSCALE_OFF } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { OperationError } from '../session/managed-ops';
@@ -195,7 +195,6 @@ describe('words and small parts', () => {
     const { easy, expert } = reachChoiceText('en');
     expect(easy.price).toBe(LINK_OFFER_TEXT);
     expect(easy.price).toContain(LINK_PRICE_TEXT);
-    expect(easy.price).toContain(LINK_PRICE_YEAR_TEXT);
     expect([...easy.points, ...expert.points, expert.line].join(' ')).not.toMatch(/€/);
     // The setup's one-time card is Easy's.
     expect(reachText('en').offer).toMatchObject({ title: easy.label, tag: easy.tag, price: LINK_OFFER_TEXT });

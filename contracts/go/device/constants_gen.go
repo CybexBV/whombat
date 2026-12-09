@@ -43,7 +43,12 @@ const (
 
 	// The own address (4.3; Whombat own-address.md).
 	KitCredentialsDeclareMax = 64
+
+	// Link Backup (4.25; Whombat link-per-account.md).
+	LinkBackupTokenTTLS      = 86400
+	LinkBackupObjectMaxBytes = 134217728
+	LinkBackupOthersMax      = 100
 )
 
 // DeviceOps lists the device API operations (POST /v1/device/<op>).
-var DeviceOps = []DeviceOpName{DeviceOpNameTicketIssue, DeviceOpNameClaimClaimed, DeviceOpNameClaimLookup, DeviceOpNameStatusReport, DeviceOpNameRevocationsReport, DeviceOpNamePushSend, DeviceOpNameUpdateAssignment, DeviceOpNameUpdateProgress, DeviceOpNameLicenceRenew, DeviceOpNameFeedbackCardsSync, DeviceOpNameFeedbackDropsPull, DeviceOpNameFeedbackDropsAck, DeviceOpNameFeedbackReportersPublish, DeviceOpNameSupportTicket, DeviceOpNameKitEnvelopesPut, DeviceOpNameSharePut, DeviceOpNameShareDelete, DeviceOpNameShareViews, DeviceOpNameAddressRegister, DeviceOpNameAddressCheck, DeviceOpNameAddressRename, DeviceOpNameAccountLinkLookup, DeviceOpNameAccountLink, DeviceOpNameKitCredentialsDeclare, DeviceOpNameLinkBegin, DeviceOpNameLinkStatus, DeviceOpNameLinkLeave, DeviceOpNameLinkWhombats, DeviceOpNameLinkMailSet, DeviceOpNameMailSend, DeviceOpNamePushRegister, DeviceOpNamePushUnregister, DeviceOpNameSupportHeartbeat, DeviceOpNamePasskeyRecordPut, DeviceOpNamePasskeyRecordGet, DeviceOpNameTeamReportsList, DeviceOpNameTeamReportsGet, DeviceOpNameTeamReportsCreate, DeviceOpNameTeamReportsReply, DeviceOpNameTeamReportsAct}
+var DeviceOps = []DeviceOpName{DeviceOpNameTicketIssue, DeviceOpNameClaimClaimed, DeviceOpNameClaimLookup, DeviceOpNameStatusReport, DeviceOpNameRevocationsReport, DeviceOpNamePushSend, DeviceOpNameUpdateAssignment, DeviceOpNameUpdateProgress, DeviceOpNameLicenceRenew, DeviceOpNameFeedbackCardsSync, DeviceOpNameFeedbackDropsPull, DeviceOpNameFeedbackDropsAck, DeviceOpNameFeedbackReportersPublish, DeviceOpNameSupportTicket, DeviceOpNameKitEnvelopesPut, DeviceOpNameSharePut, DeviceOpNameShareDelete, DeviceOpNameShareViews, DeviceOpNameAddressRegister, DeviceOpNameAddressCheck, DeviceOpNameAddressRename, DeviceOpNameAccountLinkLookup, DeviceOpNameAccountLink, DeviceOpNameKitCredentialsDeclare, DeviceOpNameLinkBegin, DeviceOpNameLinkStatus, DeviceOpNameLinkLeave, DeviceOpNameLinkWhombats, DeviceOpNameLinkMailSet, DeviceOpNameMailSend, DeviceOpNamePushRegister, DeviceOpNamePushUnregister, DeviceOpNameSupportHeartbeat, DeviceOpNamePasskeyRecordPut, DeviceOpNamePasskeyRecordGet, DeviceOpNameTeamReportsList, DeviceOpNameTeamReportsGet, DeviceOpNameTeamReportsCreate, DeviceOpNameTeamReportsReply, DeviceOpNameTeamReportsAct, DeviceOpNameBackupAccess, DeviceOpNameLinkBackupSet}

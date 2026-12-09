@@ -14,6 +14,7 @@
  */
 import {
   type BackupOffsite,
+  type BackupOffsiteBucketProvider,
   BackupOffsiteProvider,
   BackupOffsiteServiceDoc,
   BackupOffsiteStep,
@@ -34,6 +35,7 @@ import type { SessionOpContext } from './dispatcher';
 import { requirePerson } from './trust';
 
 type SetInput = z.output<typeof BackupSetOffsiteInput>;
+type BucketInput = Extract<SetInput, { provider: BackupOffsiteBucketProvider }>;
 type Step = z.infer<typeof BackupOffsiteStep>;
 
 /** Setting a place checks the bucket and may make the copy's repository there: a slow storage takes a while. */
@@ -98,7 +100,7 @@ export function endpointOf(endpoint: string): URL | null {
 }
 
 /** The restic repository of the place: `s3:https://host/bucket[/folder]`. */
-export function offsiteRepository(input: Pick<SetInput, 'endpoint' | 'bucket' | 'folder'>): string | null {
+export function offsiteRepository(input: Pick<BucketInput, 'endpoint' | 'bucket' | 'folder'>): string | null {
   const u = endpointOf(input.endpoint);
   if (!u) return null;
   const folder = input.folder?.replace(/^\/+|\/+$/g, '');
@@ -253,6 +255,11 @@ export const BACKUP_OFFSITE_HANDLERS: Readonly<Record<string, Handler>> = {
 
   'backup.setOffsite': async (c, input: SetInput) => {
     requirePerson(c.principal);
+    // Whombat Link as the place needs the backup service's `link` kind; a box without it says it can't yet.
+    if (input.provider === 'link')
+      throw new ApiError('not_implemented', tServer(await localeOf(c), 'managed.offsite.notYet'), {
+        details: { code: 'backup_unavailable' },
+      });
     const backup = port(c);
     const repository = offsiteRepository(input);
     if (!repository)

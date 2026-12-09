@@ -2,7 +2,9 @@
  * Whombat Link on the account site (4.4; Whombat docs/decisions/whombat-link.md, one-environment.md): the hosted app,
  * signed in to the person's account, confirms a box's link code at `/link`, lists the account's boxes with their Link
  * state, and opens Stripe Checkout or the Customer Portal for the one Link subscription (`LINK_OFFER_TEXT`: the first
- * month free, then €2.50 a month or €25 a year a box). Not cross-language: only the hosted app and control use these.
+ * month free, then €4 a month for up to three boxes; Whombat link-per-account.md), says what Link costs (`link.offer`)
+ * and turns Link Backup on or off (`link.backup`, `link.backup.set`). Not cross-language: only the hosted app and
+ * control use these.
  */
 import {
   LinkCode,
@@ -17,7 +19,8 @@ import { z } from 'zod';
 import { BillingRedirect, PlanInterval, SubscriptionTerms } from './billing.js';
 import { DeviceId } from './common.js';
 import { AddressLeaving } from './device/address.js';
-import { BoxKind } from './device/link.js';
+import { LinkBackupKind, LinkBackupSpaceId } from './device/backup.js';
+import { BoxKind, ByteCount, LinkOffer } from './device/link.js';
 import { TermsVersion } from './directory.js';
 import { controlEndpoint } from './endpoint.js';
 
@@ -86,8 +89,8 @@ export const LinkNameCheck = z.object({
 export type LinkNameCheck = z.infer<typeof LinkNameCheck>;
 
 /**
- * How the Link subscription is paid for (4.6): `month` (€2.50 a box) or `year` (€25 a box). Chosen at checkout, switched
- * in Stripe's portal. The same values as a plan's `interval`.
+ * How the Link subscription is paid for (4.6): `month` or `year` (`LinkOffer`). Chosen at checkout, switched in Stripe's
+ * portal. The same values as a plan's `interval`.
  */
 export const LinkInterval = PlanInterval;
 export type LinkInterval = PlanInterval;
@@ -195,7 +198,7 @@ export const LinkPlan = z.object({
   cancelAtPeriodEnd: z.boolean(),
   /** The account may still take its free month; false once it started (a linked box, or the payment page opened). */
   trialAvailable: z.boolean(),
-  /** The subscription's quantity: boxes linked now. */
+  /** The subscription's quantity: boxes linked now and paid for (comped boxes don't count). */
   boxes: z.number().int().min(0).max(1_000),
   /**
    * A Stripe subscription with a card on file (4.5): it carries on by itself after the free month, and “Manage
@@ -248,8 +251,52 @@ export type LinkedBox = z.infer<typeof LinkedBox>;
 export const LinkAccount = z.object({
   plan: LinkPlan,
   boxes: z.array(LinkedBox).max(1_000),
+  /** What Link costs and gives now (4.25); absent from an older control: the built-in constants. */
+  offer: LinkOffer.optional(),
 });
 export type LinkAccount = z.infer<typeof LinkAccount>;
+
+/**
+ * Link Backup for an account (4.25; Whombat link-per-account.md): `off` (never turned on, or its copies are deleted),
+ * `on`, or `read_only` (turned off, or Link ended: nothing new is copied, the copies stay readable until `deleteAt`).
+ */
+export const LinkBackupState = z.enum(['off', 'on', 'read_only']);
+export type LinkBackupState = z.infer<typeof LinkBackupState>;
+
+/** One space of the account's Link Backup: a Whombat's repository or a Home box's files. */
+export const LinkBackupSpace = z.object({
+  id: LinkBackupSpaceId,
+  kind: LinkBackupKind,
+  device: DeviceId,
+  /** The box's name as its owner gave it; null before it had one. */
+  deviceName: BoxName.nullable(),
+  boxKind: BoxKind,
+  bytes: ByteCount,
+  lastWriteAt: EpochSeconds.nullable(),
+});
+export type LinkBackupSpace = z.infer<typeof LinkBackupSpace>;
+
+/**
+ * `link.backup`: the account's Link Backup. `available` false: control has no storage for it (offer nothing).
+ * `termsVersion`: the Subscription Terms version accepted when it was turned on, null before. `quotaBytes` is the
+ * account's space now (decimal), `usedBytes` what its copies use, `trashBytes` deleted copies still kept (not counted).
+ */
+export const LinkBackupAccount = z.object({
+  available: z.boolean(),
+  state: LinkBackupState,
+  since: EpochSeconds.nullable(),
+  termsVersion: TermsVersion.nullable(),
+  quotaBytes: ByteCount,
+  usedBytes: ByteCount,
+  trashBytes: ByteCount,
+  deleteAt: EpochSeconds.nullable(),
+  spaces: z.array(LinkBackupSpace).max(1_000),
+});
+export type LinkBackupAccount = z.infer<typeof LinkBackupAccount>;
+
+/** `link.backup.set`: turn Link Backup on (with the terms the person ticked) or off. */
+export const LinkBackupSetBody = z.strictObject({ on: z.boolean(), terms: SubscriptionTerms.optional() });
+export type LinkBackupSetBody = z.infer<typeof LinkBackupSetBody>;
 
 export const linkApi = {
   lookup: controlEndpoint({
@@ -268,7 +315,7 @@ export const linkApi = {
     path: '/link/confirm',
     auth: 'session',
     summary:
-      'Add the code’s box to the account’s Link: the e-mail must be confirmed (`email_unconfirmed`), the box not another account’s (`link_other_account`), at most two boxes during the free month (`link_trial_boxes`). `label` (4.16), when sent, is checked in the same transaction (`label_invalid`, `label_reserved`, `label_taken`, 409) and becomes the box’s name when control gives it its address (a random one if another box took it in between). `terms` (4.7), when sent, must be the current `SUBSCRIPTION_TERMS_VERSION` (`terms_outdated`, 409) and is recorded as the account’s acceptance; without `terms` an account that has accepted no version is refused (`terms_required`, 400, 4.8). Starts the free month the first time, raises the subscription’s quantity, and gives the box its label (or queues it when the day’s new labels ran out). The code is used up. Audited as `link.confirmed`.',
+      'Add the code’s box to the account’s Link: the e-mail must be confirmed (`email_unconfirmed`), the box not another account’s (`link_other_account`), at most `LINK_TRIAL_BOXES_MAX` boxes during the free month (`link_trial_boxes`). `label` (4.16), when sent, is checked in the same transaction (`label_invalid`, `label_reserved`, `label_taken`, 409) and becomes the box’s name when control gives it its address (a random one if another box took it in between). `terms` (4.7), when sent, must be the current `SUBSCRIPTION_TERMS_VERSION` (`terms_outdated`, 409) and is recorded as the account’s acceptance; without `terms` an account that has accepted no version is refused (`terms_required`, 400, 4.8). Starts the free month the first time, raises the subscription’s quantity, and gives the box its label (or queues it when the day’s new labels ran out). The code is used up. Audited as `link.confirmed`.',
     body: LinkConfirmBody,
     response: LinkedBox,
   }),
@@ -282,12 +329,41 @@ export const linkApi = {
     body: LinkNameCheckBody,
     response: LinkNameCheck,
   }),
+  offer: controlEndpoint({
+    id: 'link.offer',
+    method: 'GET',
+    path: '/link/offer',
+    auth: 'none',
+    summary:
+      'What Whombat Link costs and gives now (4.25, `LinkOffer`), for pages that show the price before anyone signs in. Reads only; the same numbers as in `link.boxes` and a box’s Link status.',
+    response: LinkOffer,
+  }),
+  backup: controlEndpoint({
+    id: 'link.backup',
+    method: 'GET',
+    path: '/link/backup',
+    auth: 'session',
+    summary:
+      'The account’s Link Backup (4.25): whether it is available and on, its space and use, and each box’s space. Reads only.',
+    response: LinkBackupAccount,
+  }),
+  backupSet: controlEndpoint({
+    id: 'link.backup.set',
+    method: 'POST',
+    path: '/link/backup',
+    auth: 'session',
+    summary:
+      'Turn the account’s Link Backup on or off (4.25), as the device op `link.backup.set` does from a box. `on: true` needs `terms`, a version with Link Backup in it (`linkBackupTermsAccepted`; `terms_required` 400, `terms_outdated` 409), and Link live: trialing, active, past due or in grace (`link_off`, 409); `unavailable` (503) without storage. `on: false` stops new copies at once; the copies stay readable for `LINK_BACKUP_KEEP_AFTER_END_DAYS`, then they are deleted, unless it is turned on again before. Answers the account’s Link Backup. Audited as `link.backup.on` / `link.backup.off`.',
+    body: LinkBackupSetBody,
+    response: LinkBackupAccount,
+  }),
   boxes: controlEndpoint({
     id: 'link.boxes',
     method: 'GET',
     path: '/link/boxes',
     auth: 'session',
-    summary: 'The account’s Link subscription and its boxes with their Link state.',
+    summary:
+      'The account’s Link subscription, its boxes with their Link state, and what Link costs (`offer`, 4.25).',
     response: LinkAccount,
   }),
   remove: controlEndpoint({
