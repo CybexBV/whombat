@@ -1,0 +1,9 @@
+{
+  "platforms": ["android", "apple"],
+  "android": {
+    "modules": ["com.whombat.lan.WhombatLanModule"]
+  },
+  "apple": {
+    "modules": ["WhombatLanModule"]
+  }
+}
