@@ -100,3 +100,56 @@ func TestLinkAnswersAsRestic(t *testing.T) {
 		}
 	}
 }
+
+// A repository that only reads for this box (another box's space at Whombat Link) is checked without restic's lock, and
+// nothing tries to unlock it first: Link refuses a lock's upload there. A 401 or 403 tells whoever keeps the access.
+func TestCheckWithoutLock(t *testing.T) {
+	dir := t.TempDir()
+	calls := filepath.Join(dir, "calls")
+	bin := filepath.Join(dir, "restic")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + calls + "\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := Repo{Binary: bin, Repository: "rest:https://api.example.com/v1/link-backup/r/lb_x/", PasswordFile: "/pw", NoLock: true}
+	if _, err := r.Check(context.Background(), "all"); err != nil {
+		t.Fatal(err)
+	}
+	got := read(t, calls)
+	if strings.Contains(got, "unlock") || !strings.Contains(got, " check --no-lock --read-data") {
+		t.Fatalf("restic ran: %s", got)
+	}
+	_ = os.Remove(calls)
+	r.NoLock = false
+	if _, err := r.Check(context.Background(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, calls); !strings.Contains(got, " unlock") || strings.Contains(got, "--no-lock") {
+		t.Fatalf("a repository this box writes: %s", got)
+	}
+
+	// A lock the destination refused is a refusal, not a lock someone holds: nothing to wait for or unlock.
+	if k := classify(11, "unable to create lock in backend: unexpected HTTP response (403): 403 Forbidden"); k != ErrForbidden {
+		t.Fatalf("a refused lock is %v", k)
+	}
+	if k := classify(11, "unable to create lock in backend: repository is already locked by PID 7"); k != ErrLocked {
+		t.Fatalf("a held lock is %v", k)
+	}
+
+	for _, tc := range []struct {
+		stderr  string
+		refused bool
+	}{
+		{"Load(<lock/ab>) returned error, retrying after 1s: unexpected HTTP response (401): 401 Unauthorized", true},
+		{"Save(<lock/ab>) returned error, retrying after 1s: unexpected HTTP response (403): 403 Forbidden", true},
+		{"Fatal: unable to open repository: connection refused", false},
+	} {
+		bin, _, _ := fakeRestic(t, tc.stderr, 1)
+		refused := false
+		r := Repo{Binary: bin, Repository: "rest:https://api.example.com/v1/link-backup/r/lb_x/", PasswordFile: "/pw",
+			NoLock: true, Refused: func() { refused = true }}
+		if _, err := r.Check(context.Background(), ""); err == nil || refused != tc.refused {
+			t.Errorf("%s: refused %v, %v", tc.stderr, refused, err)
+		}
+	}
+}

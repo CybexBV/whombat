@@ -19,7 +19,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CybexBV/whombat/appliance/backup/internal/linkaccess"
+	"github.com/CybexBV/whombat/appliance/backup/internal/state"
 	"github.com/CybexBV/whombat/appliance/backup/pkg/restic"
+	"github.com/CybexBV/whombat/contracts/go/device"
 )
 
 // quotaProxy stands in front of rest-server like Whombat Link's space: a write that would take the repository past
@@ -250,5 +253,110 @@ func TestLinkFullSpaceFrees(t *testing.T) {
 	}
 	if len(snapshots()) != 0 {
 		t.Fatalf("snapshots left: %v", snapshots())
+	}
+}
+
+// A space at Whombat Link that only reads for this box: another box's (bringing a Whombat back from its copy), or its
+// own once Link Backup ended. Link refuses every write there, restic's lock included, so a box brought back from one
+// checks and restores it without the lock (the box's main place is that space); with the lock the check stops at once.
+func TestLinkReadOnlySpaceChecksAndRestores(t *testing.T) {
+	tl := NeedRestServer(t)
+	const token = "tok-link-0123456789"
+	rs := StartRestServer(t, tl, t.TempDir(), false, map[string]string{"lbr_box": token})
+	pw := filepath.Join(t.TempDir(), "pw")
+	if err := os.WriteFile(pw, []byte("box-password\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	// The space as the box that wrote it left it.
+	writer := restic.Repo{Binary: tl.Restic, PasswordFile: pw, URLSecret: token, NoCache: true,
+		Repository: "rest:" + strings.Replace(rs.URL, "http://", "http://lbr_box:"+token+"@", 1) + "/space/"}
+	if _, err := writer.Init(ctx); err != nil {
+		t.Fatal(err)
+	}
+	src := someFiles(t, 6, 64<<10)
+	if _, err := writer.Run(ctx, nil, "backup", "--tag", "t", "--host", "box", src); err != nil {
+		t.Fatal(err)
+	}
+
+	// Link in front of it, as it serves a space that only reads: reads go through, every write answers 403.
+	u, err := url.Parse(rs.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rp := httputil.NewSingleHostReverseProxy(u)
+	var refused sync.Map
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			refused.Store(r.Method+" "+r.URL.Path, true)
+			_, _ = io.Copy(io.Discard, r.Body)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, `{"error":{"code":"forbidden","message":"This space only reads."}}`)
+			return
+		}
+		rp.ServeHTTP(w, r)
+	}))
+	defer proxy.Close()
+
+	space := proxy.URL + "/space/"
+	for _, tc := range []struct {
+		name    string
+		access  *linkaccess.Access
+		spaceID string
+	}{
+		{"another box's space", &device.BackupAccessResponse{
+			Repo:   device.BackupAccessResponseRepo{ID: "lbr_own", URL: proxy.URL + "/own/"},
+			Others: []device.LinkBackupOther{{ID: "lbr_other", URL: space, Kind: "repo", BoxKind: "whombat"}},
+		}, "lbr_other"},
+		{"its own space after Link Backup ended", &device.BackupAccessResponse{
+			Repo: device.BackupAccessResponseRepo{ID: "lbr_own", URL: space}, ReadOnly: true,
+		}, "lbr_own"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			refused.Clear()
+			a := tc.access
+			a.User, a.Token, a.ExpiresAt = "lbr_box", token, time.Now().Add(24*time.Hour).Unix()
+			old := state.LinkAccess
+			state.ForgetLinkAccess()
+			state.LinkAccess = func(*state.Config) (*linkaccess.Access, error) { return a, nil }
+			t.Cleanup(func() { state.LinkAccess = old; state.ForgetLinkAccess() })
+			c := &state.Config{ApplianceID: "apl-brought-back", Persist: t.TempDir(), Restic: tl.Restic, PasswordFile: pw,
+				RuntimeUID: -1, ManagerUID: -1, BackupUID: -1}
+			c.Defaults()
+			d := &state.Destination{Kind: state.KindREST, Repository: linkaccess.Plain(space), LinkSpace: tc.spaceID}
+			r := c.Repo(d)
+			if !r.NoLock {
+				t.Fatal("a space that only reads is read with restic's lock")
+			}
+			if out, err := r.Check(ctx, "all"); err != nil {
+				t.Fatalf("check: %v\n%s", err, out)
+			}
+			snaps, err := r.Snapshots(ctx, "t")
+			if err != nil || len(snaps) != 1 {
+				t.Fatalf("snapshots %v %v", snaps, err)
+			}
+			target := t.TempDir()
+			if err := r.Restore(ctx, snaps[0].ID, target, true); err != nil {
+				t.Fatalf("restore: %v", err)
+			}
+			for i := range 6 {
+				name := fmt.Sprintf("f%02d", i)
+				want, _ := os.ReadFile(filepath.Join(src, name))
+				got, err := os.ReadFile(filepath.Join(target, src, name))
+				if err != nil || string(got) != string(want) {
+					t.Fatalf("%s restored wrong: %v", name, err)
+				}
+			}
+			refused.Range(func(k, _ any) bool { t.Errorf("a write was tried: %v", k); return true })
+
+			// The same check with the lock: Link refuses it, which is a refusal, not a lock someone holds.
+			locked := r
+			locked.NoLock = false
+			if _, err := locked.Check(ctx, ""); !errors.Is(err, restic.ErrForbidden) {
+				t.Fatalf("a check with the lock: %v", err)
+			}
+		})
 	}
 }

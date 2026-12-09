@@ -64,6 +64,12 @@ type Repo struct {
 	CheckWithCache bool
 	// From is the source of a copy (`Paired`): its credentials join this repository's in restic's environment.
 	From *Repo
+	// NoLock: the repository only reads for this box (another box's space at Whombat Link, or its own once Link Backup
+	// ended), where restic can't write its lock: `check` runs with `--no-lock` too, as the commands that only read do.
+	NoLock bool
+	// Refused is called when the destination answered 401 or 403 (at Whombat Link: a token taken back, or a space that
+	// only reads now), so whoever keeps its access asks for it again.
+	Refused func()
 }
 
 // How long restic waits for another restic's lock: a person waiting on a call (zero RetryLock) gets an answer soon,
@@ -196,6 +202,9 @@ func classify(code int, stderr string) error {
 		return ErrNoRepository
 	case code == 12 || strings.Contains(stderr, "wrong password"):
 		return ErrWrongPassword
+	case (code == 11 || strings.Contains(stderr, "unable to create lock")) && strings.Contains(stderr, "(403)"):
+		// The destination refused the lock's upload (a space that only reads): nobody holds a lock to wait for.
+		return ErrForbidden
 	case code == 11 || strings.Contains(stderr, "unable to create lock"):
 		return ErrLocked
 	case strings.Contains(stderr, "(507)") || strings.Contains(stderr, "Insufficient Storage"):
@@ -268,6 +277,9 @@ func (r Repo) once(ctx context.Context, out io.Writer, failFast bool, args ...st
 			code = ee.ExitCode()
 		}
 		stderr := errw.String()
+		if r.Refused != nil && refusedHTTP(stderr) {
+			r.Refused()
+		}
 		if errw.gaveUp() {
 			return buf.Bytes(), &Error{Args: args, Code: code, Stderr: r.Redact(stderr), Kind: classify(code, stderr)}
 		}
@@ -288,6 +300,12 @@ var permanent = []string{
 	"access denied", "accessdenied", "authorizationheadermalformed", "permanentredirect",
 	"unexpected http response (401)", "unexpected http response (403)", "unexpected http response (507)",
 	"host key verification failed", "permission denied (publickey",
+}
+
+// refusedHTTP: restic's output says the destination answered 401 or 403.
+func refusedHTTP(stderr string) bool {
+	low := strings.ToLower(stderr)
+	return strings.Contains(low, "unexpected http response (401)") || strings.Contains(low, "unexpected http response (403)")
 }
 
 // retryWatch collects restic's stderr and stops the run at a retry that can't help.
@@ -603,6 +621,9 @@ func (r Repo) RestoreOnly(ctx context.Context, snapshot, target string, include 
 // ("10%", "1/5", "500M").
 func (r Repo) Check(ctx context.Context, readData string) (string, error) {
 	args := []string{"check"}
+	if r.NoLock {
+		args = append(args, "--no-lock")
+	}
 	if r.CheckWithCache && !r.NoCache {
 		args = append(args, "--with-cache")
 	}
@@ -614,7 +635,13 @@ func (r Repo) Check(ctx context.Context, readData string) (string, error) {
 		args = append(args, "--read-data-subset", readData)
 	}
 	var out bytes.Buffer
-	_, err := r.unlocked(ctx, &out, args...)
+	var err error
+	if r.NoLock {
+		// Nothing to unlock where restic can't write a lock.
+		_, err = r.Run(ctx, &out, args...)
+	} else {
+		_, err = r.unlocked(ctx, &out, args...)
+	}
 	var re *Error
 	if errors.As(err, &re) {
 		re.Stderr = r.Redact(out.String()) + re.Stderr

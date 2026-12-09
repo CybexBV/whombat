@@ -41,7 +41,8 @@ type LinkCopy struct {
 	DeleteAt   *time.Time `json:"deleteAt,omitempty"`
 }
 
-// LinkCopies is the account's restic copies at Whombat Link, newest written first, this box's own space among them
+// LinkCopies is the account's restic copies at Whombat Link as Link says them now (access is asked afresh: the service
+// runs for days, and a copy made or removed since must show), newest written first, this box's own space among them
 // only when it holds a repository (a box brought back on itself after a reset); a Home box's space isn't one. readOnly:
 // Link Backup or Link ended, the copies only read until Link deletes them.
 func LinkCopies(ctx context.Context, c *state.Config) ([]LinkCopy, bool, error) {
@@ -102,13 +103,16 @@ var LinkHasRepository = func(ctx context.Context, a *linkaccess.Access, space st
 		return true, nil
 	case http.StatusNotFound:
 		return false, nil
+	case http.StatusUnauthorized, http.StatusForbidden:
+		state.ForgetLinkAccess() // the token was taken back: the next read asks for a new one
 	}
 	return false, fmt.Errorf("Whombat Link answered %d", res.StatusCode)
 }
 
 // AdoptFromLink joins the material's backups at one of the account's copies at Whombat Link (its space id), with the
-// material's password and manifest key. The newest backup the material knew is checked only when the copy is the one
-// it names: a copy made by another path follows the main place a day behind.
+// material's password and manifest key, with access asked afresh (a space made since the list, a token taken back). The
+// newest backup the material knew is checked only when the copy is the one it names: a copy made by another path
+// follows the main place a day behind.
 func AdoptFromLink(ctx context.Context, c *state.Config, m *kit.Material, spaceID string) (*Result, error) {
 	a, err := c.LinkAccessNow()
 	if err != nil {

@@ -90,6 +90,24 @@ func TestLinkCopies(t *testing.T) {
 	if _, _, err := LinkCopies(context.Background(), c); !errors.Is(err, linkaccess.ErrOff) {
 		t.Fatalf("off: %v", err)
 	}
+	// The service runs for days: each list asks Link afresh, so a copy made since shows, and a Link Backup turned off
+	// since says so.
+	a := linkAccess(false)
+	a.Others = nil
+	withLinkAccess(t, a, nil, false)
+	if copies, _, _ := LinkCopies(context.Background(), c); len(copies) != 0 {
+		t.Fatalf("before: %+v", copies)
+	}
+	a.Others = linkAccess(false).Others
+	if copies, _, _ := LinkCopies(context.Background(), c); len(copies) != 2 {
+		t.Fatalf("a copy made since: %+v", copies)
+	}
+	state.LinkAccess = func(*state.Config) (*linkaccess.Access, error) {
+		return nil, fmt.Errorf("%w (link_backup_off)", linkaccess.ErrOff)
+	}
+	if _, _, err := LinkCopies(context.Background(), c); !errors.Is(err, linkaccess.ErrOff) {
+		t.Fatalf("turned off since: %v", err)
+	}
 }
 
 // Whether a space holds a repository is restic REST's HEAD of its config, with the token as basic auth.
@@ -116,9 +134,24 @@ func TestLinkHasRepository(t *testing.T) {
 	if ok, err := LinkHasRepository(context.Background(), a, space); err != nil || !ok {
 		t.Fatalf("a repository: %v %v", ok, err)
 	}
+	// A token taken back: refused, and the access the service kept is forgotten, so the next read asks for a new one.
+	resticBin, sshBin, _ := fakeTools(t, "")
+	c := newConfig(t, resticBin, sshBin)
+	asks := 0
+	oldAccess := state.LinkAccess
+	state.ForgetLinkAccess()
+	state.LinkAccess = func(*state.Config) (*linkaccess.Access, error) { asks++; return linkAccess(false), nil }
+	t.Cleanup(func() { state.LinkAccess = oldAccess; state.ForgetLinkAccess() })
+	other := linkaccess.Plain(spaceURL + otherSpace + "/")
+	if _, _, _, err := c.LinkCredentials(other); err != nil || asks != 1 {
+		t.Fatalf("%v after %d asks", err, asks)
+	}
 	a.Token = "another_token_another_token_another_token_x"
 	if _, err := LinkHasRepository(context.Background(), a, space); err == nil {
 		t.Fatal("a refused token read as an answer")
+	}
+	if _, _, _, err := c.LinkCredentials(other); err != nil || asks != 2 {
+		t.Fatalf("the refused access was kept: %v after %d asks", err, asks)
 	}
 	if _, err := LinkHasRepository(context.Background(), a, "http://api.example.com/v1/link-backup/r/x/"); err == nil {
 		t.Fatal("plain http to the internet")

@@ -493,9 +493,11 @@ func (c *Config) Repo(d *Destination) restic.Repo {
 		r.Repository = c.DiskRepository()
 	}
 	if d.LinkSpace != "" {
-		r.RESTUser, r.RESTPassword = "", ""
-		if repo, secret, err := c.linkCredentials(d.Repository); err == nil {
-			r.Repository, r.URLSecret = repo, secret
+		// A space this box can't write (another box's, or its own once Link Backup ended) is read without restic's lock:
+		// Link refuses the lock's upload there.
+		r.RESTUser, r.RESTPassword, r.NoLock, r.Refused = "", "", true, ForgetLinkAccess
+		if repo, secret, writes, err := c.linkCredentials(d.Repository); err == nil {
+			r.Repository, r.URLSecret, r.NoLock = repo, secret, !writes
 		}
 	}
 	return r
