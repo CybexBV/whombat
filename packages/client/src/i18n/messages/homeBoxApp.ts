@@ -315,6 +315,12 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
         addToAccount: 'Add to my account',
         adding: 'Adding…',
         added: 'Added to your account. Its own Link connects now.',
+        pendingWhere: 'Enter this code on app.whombat.com, on the Link page.',
+        offerTitle: 'Reach it from anywhere',
+        offerLine: 'Its own Link lets you reach {home} from outside your home and from app.whombat.com.',
+        offerOn: 'Turn on its own Link',
+        offerTurning: 'Turning it on…',
+        offerLater: 'Not now',
       },
       web: {
         usePhone:
@@ -643,6 +649,12 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
         addToAccount: 'Aan mijn account toevoegen',
         adding: 'Bezig met toevoegen…',
         added: 'Toegevoegd aan je account. Zijn eigen Link maakt nu verbinding.',
+        pendingWhere: 'Vul deze code in op app.whombat.com, op de pagina Link.',
+        offerTitle: 'Kom er overal bij',
+        offerLine: 'Met zijn eigen Link kom je bij {home} van buiten je huis en via app.whombat.com.',
+        offerOn: 'Zijn eigen Link aanzetten',
+        offerTurning: 'Bezig met aanzetten…',
+        offerLater: 'Niet nu',
       },
       web: {
         usePhone:
