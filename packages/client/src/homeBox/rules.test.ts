@@ -276,6 +276,27 @@ describe('the switch-over page', () => {
     const member = homeSwitchOverView(rules, { ...o, role: 'member' });
     expect(member.sections.flatMap((s) => s.rows).every((r) => r.action === null)).toBe(true);
   });
+
+  it('groups each section by room: the whole home, several rooms, then each room in Rooms’ order', async () => {
+    const { rules, names, rooms } = await world();
+    const roomOrder = rooms.map((r) => r.id);
+    const view = homeSwitchOverView(rules, { ...o, names, role: 'owner', roomOrder });
+    for (const section of view.sections) {
+      expect(section.groups.flatMap((g) => g.rows)).toHaveLength(section.rows.length);
+      for (const g of section.groups) {
+        const roomsOf = g.rows.map((r) => r.rule.rooms);
+        if (g.key === 'home') expect(roomsOf.every((x) => x.length === 0)).toBe(true);
+        else if (g.key === 'several') expect(roomsOf.every((x) => x.length > 1)).toBe(true);
+        else {
+          expect(roomsOf.every((x) => x.length === 1 && x[0] === g.key)).toBe(true);
+          expect(g.title).toBe(names.room(g.key));
+        }
+      }
+      const single = section.groups.filter((g) => g.key !== 'home' && g.key !== 'several').map((g) => g.key);
+      expect(single).toEqual([...single].sort((a, b) => roomOrder.indexOf(a) - roomOrder.indexOf(b)));
+    }
+    expect(view.sections.some((s) => s.groups.length > 1)).toBe(true);
+  });
 });
 
 describe('an automation’s page', () => {

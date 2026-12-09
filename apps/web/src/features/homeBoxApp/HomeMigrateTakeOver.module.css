@@ -1,0 +1,286 @@
+/*
+ * Take over's three stages on the move from Home Assistant (HomeMigrateRun.tsx): each stage with its state, the rooms
+ * with Take over and Hand back, and a room opened to show what goes over. The rest of the move's look, with its
+ * buttons, is in HomeMigrate.module.css.
+ */
+
+/* Take over: three stages, each with its state and Hand back. */
+.stages {
+  display: grid;
+  gap: 14px;
+  margin-top: 22px;
+}
+
+.stage {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+}
+
+.stageNb {
+  padding: 20px 0 0 20px;
+}
+
+.stageNb i {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--line2);
+  color: var(--ink2);
+  font: 500 13px var(--font-mono);
+  font-style: normal;
+}
+
+.stageDone .stageNb i {
+  background: var(--ok);
+  box-shadow: none;
+  color: var(--btnfg);
+}
+
+.stageNow .stageNb i {
+  background: var(--btn);
+  box-shadow: none;
+  color: var(--btnfg);
+}
+
+.sb {
+  min-width: 0;
+  padding: 18px 20px 18px 0;
+}
+
+.sh {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.sh h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.shLabel {
+  color: var(--mut);
+  font: 500 10.5px var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.shEnd {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.sb > p {
+  max-width: 760px;
+  margin: 6px 0 0;
+  color: var(--ink2);
+  font-size: 14.5px;
+  line-height: 1.55;
+}
+
+.stageWait .sh h3,
+.stageWait .sb > p {
+  color: var(--mut);
+}
+
+.prog {
+  display: flex;
+  gap: 3px;
+  max-width: 560px;
+  height: 8px;
+  margin: 14px 0 4px;
+}
+
+.prog i {
+  display: block;
+  min-width: 8px;
+  height: 100%;
+  border-radius: var(--radius-pill);
+}
+
+.progDone {
+  background: var(--ok);
+}
+
+.progLook {
+  background: var(--warn);
+}
+
+.progBusy {
+  background: var(--ink2);
+}
+
+.progReady {
+  background: var(--line2);
+}
+
+.tlist {
+  margin: 14px 0 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button-large);
+}
+
+.tr {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.trFirst {
+  border-top: 0;
+}
+
+.tr b {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.tr small {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 2px;
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.tr small svg,
+.tr small .trSpin {
+  margin-top: 2px;
+}
+
+.tr small.trOk svg {
+  color: var(--ok);
+}
+
+.tr small.trWarn {
+  color: var(--warn-text);
+}
+
+/* A room opened: Home Assistant's automation that goes off beside Home's own, one pair each. */
+.trOpen {
+  background: var(--sel);
+}
+
+.tn {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tn:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.pairs {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 8px;
+  margin: 6px 0 2px;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 300px) 18px minmax(0, 1fr);
+  align-items: start;
+  gap: 4px 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--sf);
+  font-size: 13.5px;
+}
+
+.tr .pair b {
+  display: block;
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.tr .pair small {
+  display: block;
+  margin-top: 1px;
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+.tr .pair small.pairMono {
+  font: 400 12px var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.pairAr {
+  margin-top: 1px;
+  color: var(--mut);
+}
+
+.pairHm {
+  color: var(--ink2);
+  line-height: 1.5;
+}
+
+.tfoot {
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--line);
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* The phone width of the web. */
+@media (max-width: 719px) {
+  .stage {
+    grid-template-columns: 48px minmax(0, 1fr);
+  }
+
+  .stageNb {
+    padding: 17px 0 0 14px;
+  }
+
+  .stageNb i {
+    width: 26px;
+    height: 26px;
+    font-size: 12px;
+  }
+
+  .sb {
+    padding: 15px 16px 16px 0;
+  }
+
+  .tlist {
+    margin-left: -48px;
+  }
+
+  .tr {
+    gap: 8px 12px;
+    padding: 12px 14px;
+  }
+
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pairAr {
+    justify-self: start;
+    transform: rotate(90deg);
+  }
+}

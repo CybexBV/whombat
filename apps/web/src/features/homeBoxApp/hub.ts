@@ -13,6 +13,7 @@ import {
   type WhombatHomeApi,
   type WhombatLinks,
   whombatHomeApi,
+  whombatSpeaksHaHandOver,
   whombatSpeaksHomeV2,
 } from '@whombat/client/home-box/v2';
 import {
@@ -97,6 +98,11 @@ export interface HomeBoxHub {
   connection(box: string): HomeConnection | null;
   /** A Whombat's own Home calls (its links, unlinking, the backups it keeps), for its owner. */
   whombatApi(device: string): WhombatHomeApi | null;
+  /**
+   * A Whombat's own calls for the move from Home Assistant (`ha.candidates`, `ha.handOver`), for its owner, only while
+   * its session is open at session minor 125 or later; null otherwise, so an older Whombat is never asked them.
+   */
+  haApi(device: string): WhombatHomeApi | null;
   /** Home boxes showing letters on a Whombat's home network. */
   find(device: string): Promise<FoundHomeBox[]>;
   /** Join a Home box by its letters, through a Whombat. */
@@ -256,6 +262,13 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
       const session = sessionOf(device);
       const whombat = read().whombats.find((w) => w.device === device);
       return session && whombat?.owner && whombat.speaksHome ? whombatHomeApi(session, options.lang) : null;
+    },
+    haApi(device) {
+      const session = sessionOf(device);
+      const whombat = read().whombats.find((w) => w.device === device);
+      const state = session?.state();
+      if (!session || !whombat?.owner || state?.status !== 'open') return null;
+      return whombatSpeaksHaHandOver(state.info.protocol) ? whombatHomeApi(session, options.lang) : null;
     },
     async find(device) {
       const session = sessionOf(device);

@@ -91,7 +91,7 @@ export function createFakeWorldHome(options: FakeWorldHomeOptions): FakeWorldHom
   const current = () => box?.home() ?? load();
 
   const controls: FakeWorldHomeControls = {
-    scenario(name) {
+    scenario(name, scenarioOptions) {
       // This page's Home box stops keeping its record: the next load starts from the scenario.
       box?.stop();
       store(
@@ -99,6 +99,7 @@ export function createFakeWorldHome(options: FakeWorldHomeOptions): FakeWorldHom
           now: now(),
           key: { seed: KEYPAIR.secretKey, key: KEY, fingerprint: fingerprint(KEY) },
           networks: options.devices,
+          ...(scenarioOptions?.migration && { migration: scenarioOptions.migration }),
         }),
       );
     },
@@ -115,6 +116,8 @@ export function createFakeWorldHome(options: FakeWorldHomeOptions): FakeWorldHom
       if (!on) whombats.closeAll('unreachable');
       home.setReachable(on);
     },
+    goodDays: (n) => need().migration.goodDays(n),
+    migration: () => box?.migration.migration() ?? null,
   };
 
   return {

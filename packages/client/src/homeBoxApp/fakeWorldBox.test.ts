@@ -7,6 +7,7 @@ import {
   peerIdFromEd25519PublicKey,
 } from '@whombat/secure-channel';
 import { describe, expect, it } from 'vitest';
+import { FAKE_HOME_ASSISTANT, type FakeMigrationScenario } from '../homeBox/fakeMigration';
 import { openHomeAppSessionOverPipe } from '../homeBox/v2/app-session';
 import { joinHomeBoxByInviteOverPipe, joinHomeBoxOverPipe } from '../homeBox/v2/join';
 import type { HomeLiveEvent } from '../homeBox/v2/session';
@@ -28,11 +29,12 @@ const KEY = {
 };
 const DEVICE = 'dev_7KQ2M4XD';
 
-async function start(scenario: 'fresh' | 'shared') {
+async function start(scenario: 'fresh' | 'shared', migration?: FakeMigrationScenario) {
   const home = fakeWorldHomeScenario(scenario, {
     now: new Date(),
     key: { ...KEY, fingerprint: fingerprint(KEY.key) },
     networks: [DEVICE],
+    ...(migration && { migration }),
   }) as FakeWorldHome;
   const saved: FakeWorldHome[] = [];
   const linked: string[] = [];
@@ -234,5 +236,53 @@ describe('the fake world’s Whombats', () => {
     await expect.poll(() => events.at(-1)?.message.kind).toBe('sealed_closed');
     expect(events.every((e) => e.topic === `homebox:${tunnel}`)).toBe(true);
     expect(whombats.open()).toBe(0);
+  });
+});
+
+describe('the fake world’s move from Home Assistant', () => {
+  it('answers the move over the session and the Whombats, and keeps it in its record', async () => {
+    const { box, saved } = await start('fresh', 'ready');
+    const app = await generateIdentity();
+    const link = await whombatKey();
+    await joinHomeBoxOverPipe({
+      pipe: letters(box),
+      appIdentity: app,
+      letters: FAKE_WORLD_HOME_LETTERS,
+      name: 'Mara Okafor',
+      joiner: { kind: 'browser', device: 'Firefox' },
+      link: { key: link, device: 'Burrow HQ' },
+    });
+    const whombats = createFakeWorldWhombats({ box: () => box, publish: () => {} });
+    const ask = (key: string, call: string, input: unknown = {}) =>
+      whombats.call(
+        { device: DEVICE, key, endpoint: 'endpoint', owner: true },
+        { api: { major: 2, minor: 4 }, lang: 'en', call, input },
+      );
+    expect(ask(link, 'ha.candidates')).toMatchObject({
+      ok: true,
+      output: { candidates: [{ ha: FAKE_HOME_ASSISTANT.ha, test: { state: 'works' } }] },
+    });
+    expect(ask(await whombatKey(), 'ha.candidates')).toMatchObject({ ok: true, output: { candidates: [] } });
+    expect(
+      ask(link, 'ha.handOver', { connection: FAKE_HOME_ASSISTANT.connection, box: box.key }),
+    ).toMatchObject({
+      ok: true,
+      output: { tokenName: 'Whombat Home · Linden Lane' },
+    });
+
+    const s = await session(box, app);
+    expect((await s.call('migration', {})).shadow?.ready).not.toBeNull();
+    expect((await s.call('pause', {})).reason).toBe('shadow');
+    expect((await s.call('migration.set', { do: 'take_over', what: { stage: 'control' } })).state).toBe(
+      'taking_over',
+    );
+    await s.call('migration.set', { do: 'take_over', what: { stage: 'room', group: 'whole-home' } });
+    expect((await s.call('overview', {})).migration?.takeOver).not.toBeNull();
+    await s.close();
+
+    const record = saved.at(-1) as FakeWorldHome;
+    expect(record.migration).toMatchObject({ phase: 'control' });
+    const again = createFakeWorldHomeBox({ home: record, publicKey: pair.publicKey, save: () => {} });
+    expect(again.migration.migration()).toEqual(box.migration.migration());
   });
 });

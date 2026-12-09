@@ -664,11 +664,24 @@ export interface HomeSwitchOverRow {
   action: { label: string; on: boolean } | null;
 }
 
+/** A section's rows of one room: the whole home, several rooms, or one room, as the Automations tab groups them. */
+export interface HomeSwitchOverGroup {
+  key: string;
+  title: string;
+  rows: HomeSwitchOverRow[];
+}
+
 export interface HomeSwitchOverView {
   /** How many counterparts Home brought in, and how many Home runs. */
   total: number;
   counts: Record<HomeSwitchOverSection, number>;
-  sections: { section: HomeSwitchOverSection; title: string; sub: string; rows: HomeSwitchOverRow[] }[];
+  sections: {
+    section: HomeSwitchOverSection;
+    title: string;
+    sub: string;
+    rows: HomeSwitchOverRow[];
+    groups: HomeSwitchOverGroup[];
+  }[];
   /** The bar's figures as its label. */
   barLabel: string;
 }
@@ -679,10 +692,44 @@ function sectionOf(row: RuleRow, state: 'on' | 'off' | 'unknown'): HomeSwitchOve
   return state === 'off' ? 'both' : 'still';
 }
 
-/** The switch-over page, from the rules list alone: one row per Home Assistant automation Home brought in. */
+/**
+ * A section's rows by room, as the Automations tab groups automations: Whole home, Several rooms, then each room in
+ * Rooms' order.
+ */
+function switchOverGroups(
+  rows: readonly HomeSwitchOverRow[],
+  o: HomeRulesOptions & { roomOrder?: readonly string[] },
+): HomeSwitchOverGroup[] {
+  const w = homeRulesWords(o.locale).tab;
+  const names = o.names ?? NO_RULE_NAMES;
+  const order = o.roomOrder ?? [];
+  const groups: HomeSwitchOverGroup[] = [];
+  const home = rows.filter((r) => r.rule.rooms.length === 0);
+  if (home.length) groups.push({ key: 'home', title: w.wholeHome, rows: home });
+  const several = rows.filter((r) => r.rule.rooms.length > 1);
+  if (several.length) groups.push({ key: 'several', title: w.severalRooms, rows: several });
+  const single = rows.filter((r) => r.rule.rooms.length === 1);
+  const roomIds = [...new Set(single.map((r) => r.rule.rooms[0] as string))].sort((a, b) => {
+    const ia = order.indexOf(a);
+    const ib = order.indexOf(b);
+    return (ia < 0 ? 1e6 : ia) - (ib < 0 ? 1e6 : ib) || a.localeCompare(b);
+  });
+  for (const room of roomIds)
+    groups.push({
+      key: room,
+      title: names.room(room) ?? room,
+      rows: single.filter((r) => r.rule.rooms[0] === room),
+    });
+  return groups;
+}
+
+/**
+ * The switch-over page, from the rules list alone: one row per Home Assistant automation Home brought in, each section
+ * grouped by room.
+ */
 export function homeSwitchOverView(
   rules: readonly RuleRow[],
-  o: HomeRulesOptions & { role?: HomeRole | null } = {},
+  o: HomeRulesOptions & { role?: HomeRole | null; roomOrder?: readonly string[] } = {},
 ): HomeSwitchOverView {
   const w = homeRulesWords(o.locale).switchOver;
   const may = homeRulesMayChange(o.role);
@@ -723,12 +770,16 @@ export function homeSwitchOverView(
     both: [w.both, w.bothSub],
   };
   const sections = (['look', 'still', 'taken', 'both'] as const)
-    .map((section) => ({
-      section,
-      title: titles[section][0],
-      sub: titles[section][1],
-      rows: rows.filter((r) => r.section === section).sort(byName),
-    }))
+    .map((section) => {
+      const these = rows.filter((r) => r.section === section).sort(byName);
+      return {
+        section,
+        title: titles[section][0],
+        sub: titles[section][1],
+        rows: these,
+        groups: switchOverGroups(these, o),
+      };
+    })
     .filter((s) => s.rows.length > 0);
   return {
     total: rows.length,

@@ -58,6 +58,7 @@ function makeHub(overrides: Partial<HomeBoxHub> = {}): HomeBoxHub {
     whombatName: (d) => whombats.find((w) => w.device === d)?.name ?? null,
     connection: () => null,
     whombatApi: () => null,
+    haApi: () => null,
     find: vi.fn(
       async (): Promise<FoundHomeBox[]> => [
         { box: HANDLE as never, address: '10.100.0.5', since: '2026-12-01T00:00:00Z', claimed: false },

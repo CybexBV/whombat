@@ -169,7 +169,10 @@ export function withScreens<C extends (props: never) => ReactNode>(
   });
 }
 
-/** A shared Home box's pages (docs/decisions/home.md): its frame, People and its settings, each in its own chunk. */
+/**
+ * A shared Home box's pages (docs/decisions/home.md): its frame, People, its settings and the move from Home Assistant,
+ * each in its own chunk.
+ */
 export const HomeBoxShellScreen = lazyRouteComponent(
   () => import('../../features/homeBoxApp/HomeBoxShell'),
   'HomeBoxShell',
@@ -181,6 +184,10 @@ export const HomePeopleScreen = lazyRouteComponent(
 export const HomeBoxSettingsScreen = lazyRouteComponent(
   () => import('../../features/homeBoxApp/HomeBoxSettingsPage'),
   'HomeBoxSettingsPage',
+);
+export const HomeMigrateScreen = lazyRouteComponent(
+  () => import('../../features/homeBoxApp/HomeMigratePage'),
+  'HomeMigratePage',
 );
 /** An invite link to a Home box opened on the web (`/home/join`). */
 export const HomeJoinScreen = lazyRouteComponent(

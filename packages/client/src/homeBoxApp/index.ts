@@ -10,6 +10,7 @@ export {
   type BoxHandle,
   type HomeError,
   type HomeInvite,
+  type HomeOverview,
   type HomeRole,
   homeInviteLink,
   type InviteRow,
@@ -17,6 +18,8 @@ export {
   LINK_JOBS,
   type LinkedBox,
   type LinkJob,
+  type Migration,
+  type MigrationStep,
   type OwnWayIn,
   type PairLetters,
   type PeerIdString,
@@ -31,6 +34,7 @@ export * from './connection';
 export * from './join';
 export * from './live';
 export * from './menu';
+export * from './migrate';
 export * from './own';
 export * from './ownLink';
 export * from './people';

@@ -38,6 +38,7 @@ import {
   buildRoomPage,
   buildSettings,
   createFakeHomeState,
+  type FakeHomeState,
 } from './fakeHome';
 import {
   buildFakeCompareDay,
@@ -101,6 +102,8 @@ export interface FakeHomeBox {
   setValue?(valueId: ValueId, reading: Reading | null, compare?: CompareState): void;
   /** Emit an arbitrary `HomeLiveMessage` to subscribers (for live-update tests and demos). */
   emitLive?(message: HomeLiveMessage): void;
+  /** The made-up home itself, for the move from Home Assistant's fake (`./fakeMigration`), which places devices. */
+  readonly homeState?: FakeHomeState;
 }
 
 const EXAMPLE = CALL_EXAMPLES['box.status'].output;
@@ -439,6 +442,7 @@ export function createFakeHomeBox(options: FakeHomeBoxOptions = {}): FakeHomeBox
       }
     },
     emitLive: emit,
+    homeState,
   };
 }
 

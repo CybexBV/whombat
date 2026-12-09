@@ -54,6 +54,7 @@ import { MOBILE_TEXT } from '../mobile/copy';
 import { WhombatMark } from '../unified/WhombatMark';
 import a from './AddBoxDialog.module.css';
 import { useHomeAppApi, useHomeBoxEntries, useHomeHub, useOpenHomeBox } from './context';
+import { useHomeMigrateJoined } from './HomeMigrateParts';
 import type { FoundHomeBox, HomeBoxHub, HomeBoxWhombat } from './hub';
 import { PendingCode, useOwnLinkSwitch } from './OwnLinkParts';
 
@@ -342,8 +343,8 @@ function Join({
         hub={hub}
         joined={joined}
         w={w}
-        onOpen={() => {
-          openHomeBox(joined.box);
+        onOpen={(rest) => {
+          openHomeBox(joined.box, rest);
           onDone();
         }}
         onDone={onDone}
@@ -668,7 +669,8 @@ function Join({
  * A Home box added. Its owner is offered its own Link at once: on, they reach it from outside the home and on
  * app.whombat.com without any Whombat. Turning it on goes over this browser's own session with the Home box; while
  * the Link waits to be added to their Whombat account, its code shows with the account's Link page. “Not now” leaves it
- * off: its Settings have the switch.
+ * off: its Settings have the switch. An owner or admin whose Whombat reaches a Home Assistant that works reads so, and
+ * Open goes into the move from it.
  */
 function Joined({
   hub,
@@ -680,11 +682,13 @@ function Joined({
   hub: HomeBoxHub;
   joined: { box: string; home: string; role: HomeRole };
   w: Words;
-  onOpen: () => void;
+  /** Opens the Home box, at `rest` within it (the move from Home Assistant when one is offered). */
+  onOpen: (rest: string) => void;
   onDone: () => void;
 }) {
   const j = w.join;
   const owner = joined.role === 'owner';
+  const move = useHomeMigrateJoined(hub, joined);
   const connection = useMemo(() => (owner ? hub.connection(joined.box) : null), [owner, hub, joined.box]);
   const [offer, setOffer] = useState<'ask' | 'on' | 'later'>('ask');
   const client = useHomeBoxQueryClient(joined.box);
@@ -693,7 +697,13 @@ function Joined({
       <Button size="lg" className={a.button} onClick={onDone}>
         {j.close}
       </Button>
-      <Button size="lg" variant="primary" className={a.button} onClick={onOpen} data-add-box-open="">
+      <Button
+        size="lg"
+        variant="primary"
+        className={a.button}
+        onClick={() => onOpen(move.rest)}
+        data-add-box-open=""
+      >
         {fillWords(j.open, { home: joined.home })}
       </Button>
     </div>
@@ -709,6 +719,11 @@ function Joined({
           : fillWords(j.joined, { home: joined.home, role: w.roles.asWord[joined.role] })}
       </ModalTitle>
       <p className={hb.dialogText}>{j.findIt}</p>
+      {move.line ? (
+        <p className={hb.dialogText} data-add-box-ha="">
+          {move.line}
+        </p>
+      ) : null}
       {connection && offer !== 'later' ? (
         <QueryClientProvider client={client}>
           <OwnLinkOffer
