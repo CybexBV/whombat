@@ -1,8 +1,8 @@
 /**
- * What the Home-only pages stand on when the phone opens a Home box without a Whombat (docs/decisions/home.md): the
- * Home screens were made inside a Whombat and read its burrow (the person's name, the clock, the time zone) and its
- * client. Here there is none, so they get a burrow of the person alone and a client whose session never opens: every
- * read of a Home box goes through the Home box's own session (`HomeBoxScope`), never through these.
+ * What a Home box's own pages stand on (docs/decisions/home.md), as a Home box opens on its own, with or without a
+ * Whombat: the Home screens were made inside a Whombat and read its burrow (the person's name, the clock, the time zone)
+ * and its client. Here there is none, so they get a burrow of the person alone and a client whose session never opens:
+ * every read of a Home box goes through the Home box's own session (`HomeBoxScope`), never through these.
  */
 import { createClient, type WhombatClient } from '@whombat/client';
 import type { ApplianceSession, ConnectionState } from '@whombat/client/session';

@@ -2,7 +2,9 @@
  * The person's Home boxes on this phone (docs/decisions/home.md): each once, by its key, from the person's own sources
  * only. The open Whombat answers `boxes` over its own session (its owner's app asks; an older Whombat has none); with All
  * Whombats on, the pool says what each other Whombat of the person's links; and the phone adds the Home boxes it joined
- * itself. Nobody else's Whombats are ever asked. In the demo world the demo's Whombat links the made-up Home box.
+ * itself. Nobody else's Whombats are ever asked. In the demo world the demo's Whombat links the made-up Home box. A Home
+ * box's own pages opened over a Whombat, or over Your Whombats, are given the Whombats that place holds
+ * (`HomeWhombatsContext`), so a Whombat stays the last way in there too.
  */
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -13,7 +15,7 @@ import {
 } from '@whombat/client/home-box/v2';
 import { useSessionProtocol } from '@whombat/client/react';
 import type { ApplianceSession } from '@whombat/client/session';
-import { useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
+import { createContext, useCallback, useContext, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useAllSnapshots, useAllWhombats } from '../all/host';
 import { useBurrowName } from '../data/BurrowProvider';
 import { useIsOwner } from '../data/role';
@@ -51,6 +53,15 @@ export interface HomeBoxes {
   refresh(): void;
 }
 
+/**
+ * The person's Whombats as the place that opened a Home box's own pages holds them (the open Whombat and All Whombats'
+ * pool, or Your Whombats' connections): what each links, and its session while it has one.
+ */
+export type HomeWhombatsSource = Pick<HomeBoxes, 'whombats' | 'current' | 'sessionOf' | 'refresh'>;
+
+/** Given around a Home box's own pages: their Whombats come from there instead of a Whombat's own reads. */
+export const HomeWhombatsContext = createContext<HomeWhombatsSource | null>(null);
+
 const EMPTY_OWN: readonly never[] = [];
 
 /** The query key of the open Whombat's `boxes` answer, by its device. */
@@ -59,6 +70,7 @@ export function homeBoxesKey(device: string | null): readonly unknown[] {
 }
 
 export function useHomeBoxes(): HomeBoxes {
+  const given = useContext(HomeWhombatsContext);
   const homeDevice = useHomeDevice();
   const managed = useManaged();
   const all = useAllWhombats();
@@ -88,7 +100,7 @@ export function useHomeBoxes(): HomeBoxes {
       if (!session) return null;
       return (await whombatHomeApi(session, () => locale.current).call('boxes', {})).boxes;
     },
-    enabled: owner && speaks && (demo !== null || session !== null),
+    enabled: !given && owner && speaks && (demo !== null || session !== null),
     staleTime: 15_000,
     retry: false,
   });
@@ -106,7 +118,7 @@ export function useHomeBoxes(): HomeBoxes {
       }
     : null;
 
-  const others: HomeWhombat[] = pool
+  const others: HomeWhombat[] = (given ? [] : pool)
     .filter((p) => p.device !== current)
     .map((p) => ({
       device: p.device,
@@ -119,7 +131,7 @@ export function useHomeBoxes(): HomeBoxes {
       online: p.status === 'open',
       boxes: p.viewerRole === 'owner' ? (p.homeBoxes ?? null) : null,
     }));
-  const whombats = here ? [here, ...others] : others;
+  const whombats = given ? given.whombats : here ? [here, ...others] : others;
   const linksKey = whombats
     .map((w) => `${w.device}:${w.online}:${(w.boxes ?? []).map((b) => `${b.box}/${b.state}`).join('+')}`)
     .join(',');
@@ -137,19 +149,32 @@ export function useHomeBoxes(): HomeBoxes {
   );
 
   const refetch = boxes.refetch;
+  if (given)
+    return {
+      entries,
+      whombats,
+      current: given.current,
+      sessionOf: given.sessionOf,
+      nameOf: (device) => whombats.find((w) => w.device === device)?.name ?? null,
+      linkedOf: (box) => linkedIn(whombats, box),
+      refresh: given.refresh,
+    };
   return {
     entries,
     whombats,
     current,
     sessionOf: (device) => (device === current ? session : (all?.scopeOf(device)?.session ?? null)),
     nameOf: (device) => whombats.find((w) => w.device === device)?.name ?? null,
-    linkedOf: (box) => {
-      for (const w of whombats) {
-        const linked = w.boxes?.find((b) => b.box === box);
-        if (linked) return linked;
-      }
-      return null;
-    },
+    linkedOf: (box) => linkedIn(whombats, box),
     refresh: () => void refetch(),
   };
+}
+
+/** The Home box as the first of these Whombats that links it says it; null when none does. */
+function linkedIn(whombats: readonly HomeWhombat[], box: string): LinkedHomeBox | null {
+  for (const w of whombats) {
+    const linked = w.boxes?.find((b) => b.box === box);
+    if (linked) return linked;
+  }
+  return null;
 }
