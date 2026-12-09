@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 9 December 2026
 
+- Manage your Whombats can remove a Whombat Home from Your homes, also one that is off or gone: open its ⋯ and
+  choose Remove.
 - Archived channels are back in sight: find them under Settings → People, bring one back, or as the owner delete it
   for good. On the web, right-click a channel to change or archive it.
 - A Whombat Home box works without a Whombat: claim it with the phone app on your home Wi-Fi, turn on its own Link
