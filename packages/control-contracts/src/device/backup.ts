@@ -19,8 +19,8 @@ export const LINK_BACKUP_KINDS = ['repo', 'blobs'] as const;
 export const LinkBackupKind = z.enum(LINK_BACKUP_KINDS);
 export type LinkBackupKind = z.infer<typeof LinkBackupKind>;
 
-/** A space's id, also the HTTP basic user of its token (`rest:https://<id>:<token>@…`). */
-export const LinkBackupSpaceId = z.string().regex(/^lb_[a-z0-9]{16,40}$/);
+/** A space's id (`lbr_…` a Whombat's restic repository, `lbb_…` a Home box's files), also the HTTP basic user of its token (`rest:https://<id>:<token>@…`). */
+export const LinkBackupSpaceId = z.string().regex(/^lb[rb]_[0-9a-z]{26}$/);
 export type LinkBackupSpaceId = z.infer<typeof LinkBackupSpaceId>;
 
 /** A space's address at control, ending in `/`. */

@@ -12,8 +12,8 @@ import (
 	"time"
 )
 
-const answer = `{"repo":{"id":"lb_0123456789abcdef","url":"https://api.example.com/v1/link-backup/r/lb_0123456789abcdef/"},` +
-	`"user":"lb_0123456789abcdef","token":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","expiresAt":1765400000,"readOnly":false,` +
+const answer = `{"repo":{"id":"lbr_0123456789abcdefghijklmnop","url":"https://api.example.com/v1/link-backup/r/lbr_0123456789abcdefghijklmnop/"},` +
+	`"user":"lbr_0123456789abcdefghijklmnop","token":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","expiresAt":1765400000,"readOnly":false,` +
 	`"quotaBytes":50000000000,"usedBytes":1200000000,"trashBytes":0,"others":[]}`
 
 // manager serves one answer on a unix socket and records what it was asked.
@@ -43,14 +43,14 @@ func TestAccessAnswered(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if *got != `POST /v1/link/backup-access {"kind":"repo"}` || a.Repo.ID != "lb_0123456789abcdef" || a.QuotaBytes != 50_000_000_000 {
+	if *got != `POST /v1/link/backup-access {"kind":"repo"}` || a.Repo.ID != "lbr_0123456789abcdefghijklmnop" || a.QuotaBytes != 50_000_000_000 {
 		t.Fatalf("asked %q, got %+v", *got, a.Repo)
 	}
 	repo, err := RepoURL(a, a.Repo.URL)
-	if err != nil || repo != "rest:https://lb_0123456789abcdef:"+a.Token+"@api.example.com/v1/link-backup/r/lb_0123456789abcdef/" {
+	if err != nil || repo != "rest:https://lbr_0123456789abcdefghijklmnop:"+a.Token+"@api.example.com/v1/link-backup/r/lbr_0123456789abcdefghijklmnop/" {
 		t.Fatalf("%q %v", repo, err)
 	}
-	if Plain(a.Repo.URL) != "rest:https://api.example.com/v1/link-backup/r/lb_0123456789abcdef/" {
+	if Plain(a.Repo.URL) != "rest:https://api.example.com/v1/link-backup/r/lbr_0123456789abcdefghijklmnop/" {
 		t.Fatal(Plain(a.Repo.URL))
 	}
 }

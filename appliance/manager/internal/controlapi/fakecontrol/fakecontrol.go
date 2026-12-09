@@ -888,7 +888,7 @@ func (c *Control) linkBackup(w http.ResponseWriter, env *device.DeviceRequestEnv
 		refuse(http.StatusConflict, "link_backup_off")
 		return
 	}
-	id := "lb_0123456789abcdef"
+	id := "lbr_0123456789abcdefghijklmnop"
 	_ = json.NewEncoder(w).Encode(device.BackupAccessResponse{Repo: device.BackupAccessResponseRepo{ID: id,
 		URL: "https://api.example.com/v1/link-backup/r/" + id + "/"}, User: id,
 		Token: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", ExpiresAt: 1_900_000_000, QuotaBytes: 50_000_000_000,

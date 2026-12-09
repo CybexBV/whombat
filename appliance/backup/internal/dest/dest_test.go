@@ -321,7 +321,7 @@ func standInHelper(c *state.Config, ok bool, msg string) error {
 func TestAdoptRequestFromLink(t *testing.T) {
 	m := &kit.Material{Repository: "rest:https://nas.example.com/box/", RESTUser: "box", RESTPassword: "rest-pw",
 		RepositoryPassword: "pw", ManifestKey: "ed25519:k",
-		Offsite: &kit.Offsite{Provider: "link", Repository: "rest:https://api.example.com/v1/link-backup/r/lb_0123456789abcdef/",
+		Offsite: &kit.Offsite{Provider: "link", Repository: "rest:https://api.example.com/v1/link-backup/r/lbr_0123456789abcdefghijklmnop/",
 			RepositoryID: "copy-id"}}
 	req := AdoptRequest(m, FromOffsite)
 	if req == nil || !req.LinkSpace || req.Repository != m.Offsite.Repository || req.RESTUser != "" || req.RESTPassword != "" ||

@@ -42,7 +42,7 @@ func TestLinkBackupForwarded(t *testing.T) {
 		t.Fatalf("on: %d %v", resp.StatusCode, m)
 	}
 	resp, m = post(t, c, broker.PathLinkBackupAccess, `{"kind":"repo"}`)
-	if resp.StatusCode != 200 || m["user"] != "lb_0123456789abcdef" || m["token"] == "" {
+	if resp.StatusCode != 200 || m["user"] != "lbr_0123456789abcdefghijklmnop" || m["token"] == "" {
 		t.Fatalf("access: %d %v", resp.StatusCode, m)
 	}
 	if len(fc.BackupCalls) != 3 || len(fc.AuthErrors) != 0 || !strings.Contains(fc.BackupCalls[1], `"2026-12-09"`) {

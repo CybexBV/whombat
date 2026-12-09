@@ -156,8 +156,8 @@ func withAccess(t *testing.T, a *linkaccess.Access, err error) *int {
 }
 
 func access(readOnly bool) *linkaccess.Access {
-	return &device.BackupAccessResponse{Repo: device.BackupAccessResponseRepo{ID: "lb_0123456789abcdef",
-		URL: "https://api.example.com/v1/link-backup/r/lb_0123456789abcdef/"}, User: "lb_0123456789abcdef",
+	return &device.BackupAccessResponse{Repo: device.BackupAccessResponseRepo{ID: "lbr_0123456789abcdefghijklmnop",
+		URL: "https://api.example.com/v1/link-backup/r/lbr_0123456789abcdefghijklmnop/"}, User: "lbr_0123456789abcdefghijklmnop",
 		Token: "tok_tok_tok_tok_tok_tok_tok_tok_tok_tok_tok", ExpiresAt: time.Now().Add(24 * time.Hour).Unix(),
 		ReadOnly: readOnly, QuotaBytes: 50_000_000_000}
 }
@@ -197,8 +197,8 @@ func TestSetLinkRefusals(t *testing.T) {
 // secret in its document or its kit section.
 func TestCopyToReadOnlyLinkStops(t *testing.T) {
 	c := linkConfig(t)
-	p := &Place{Provider: ProviderLink, Repository: "rest:https://api.example.com/v1/link-backup/r/lb_0123456789abcdef/",
-		SpaceID: "lb_0123456789abcdef", RepositoryID: "repo1", Generation: 1, ConfiguredAt: time.Now().UTC()}
+	p := &Place{Provider: ProviderLink, Repository: "rest:https://api.example.com/v1/link-backup/r/lbr_0123456789abcdefghijklmnop/",
+		SpaceID: "lbr_0123456789abcdefghijklmnop", RepositoryID: "repo1", Generation: 1, ConfiguredAt: time.Now().UTC()}
 	if err := state.WriteJSON(path(c), p, 0o600); err != nil {
 		t.Fatal(err)
 	}

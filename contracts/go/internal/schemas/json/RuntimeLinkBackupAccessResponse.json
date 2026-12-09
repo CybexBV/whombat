@@ -9,7 +9,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "pattern": "^lb_[a-z0-9]{16,40}$"
+          "pattern": "^lb[rb]_[0-9a-z]{26}$"
         },
         "url": {
           "type": "string",
@@ -25,7 +25,7 @@
     },
     "user": {
       "type": "string",
-      "pattern": "^lb_[a-z0-9]{16,40}$"
+      "pattern": "^lb[rb]_[0-9a-z]{26}$"
     },
     "token": {
       "type": "string",
@@ -67,7 +67,7 @@
         "properties": {
           "id": {
             "type": "string",
-            "pattern": "^lb_[a-z0-9]{16,40}$"
+            "pattern": "^lb[rb]_[0-9a-z]{26}$"
           },
           "url": {
             "type": "string",

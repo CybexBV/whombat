@@ -129,7 +129,7 @@ const offer = {
 };
 const linkOn = { state: 'on', since: linkNow, label: 'maple-otter-river' };
 const backupOn = { on: true, quotaBytes: 50_000_000_000, usedBytes: 12_300_000_000 };
-const space = 'lb_0123456789abcdefghij';
+const space = 'lbr_0123456789abcdefghijklmnop';
 const access = {
   repo: { id: space, url: `https://api.example.com/v1/link-backup/r/${space}/` },
   user: space,
@@ -141,8 +141,8 @@ const access = {
   trashBytes: 0,
   others: [
     {
-      id: 'lb_abcdefghij0123456789',
-      url: 'https://api.example.com/v1/link-backup/b/lb_abcdefghij0123456789/',
+      id: 'lbb_abcdefghijklmnop0123456789',
+      url: 'https://api.example.com/v1/link-backup/b/lbb_abcdefghijklmnop0123456789/',
       kind: 'blobs',
       deviceName: 'Home box in the hall',
       boxKind: 'homebox',

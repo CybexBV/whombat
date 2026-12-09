@@ -13,7 +13,7 @@ import { useBoxBackup } from './box-backup';
 
 const m = useManagedRuntime({ seed: true });
 
-const SPACE = 'rest:https://api.example.com/v1/link-backup/r/lb_0123456789abcdef/';
+const SPACE = 'rest:https://api.example.com/v1/link-backup/r/lbr_0123456789abcdefghijklmnop/';
 const OFFER = {
   currency: 'EUR',
   monthCents: 400,

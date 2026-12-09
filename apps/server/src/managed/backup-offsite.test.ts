@@ -242,7 +242,7 @@ describe('Whombat Link as the place', () => {
     doc({
       provider: 'link',
       display: 'Whombat Link',
-      repository: 'rest:https://api.example.com/v1/link-backup/r/lb_0123456789abcdef/',
+      repository: 'rest:https://api.example.com/v1/link-backup/r/lbr_0123456789abcdefghijklmnop/',
       s3Region: undefined,
       ...over,
     });

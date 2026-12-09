@@ -433,6 +433,7 @@ decision gets a row in the section it belongs to.
 | BPK-01…BPK-14, BPK-21 | The passkey is the key to the backups: one touch gives the box a key derived from it. (`backup-passkey.md`) |
 | OFS-01…OFS-23 | A second copy of the backups can go to an S3 bucket the person owns, or to Whombat Link (Link Backup), once a day. (`offsite-copy.md`) |
 | LPA-18, LPA-19, LPA-26…LPA-29 | Whombat Link can keep the copy: a choice in Settings → Backups and on the account page, copied daily. (`link-per-account.md`) |
+| HOM-135…HOM-139 | A Home box with its own Link sends its nightly sealed backup to Link Backup when no Whombat keeps it: newest 14 plus 8 weekly. (`home.md`) |
 | BKO-40…BKO-49 | One thing can be brought back from a backup without restoring the whole Whombat. (`backup-look.md`) |
 | BPK-15…BPK-20, BKO-50…BKO-53 | After bringing a Whombat back, the lost box is really stopped. (`backup-passkey.md`, `backup-options.md`) |
 | PRT-01…PRT-26 | What's protected lists everything that holds data, and restore tests prove a backup comes back. (`backup-trust.md`) |

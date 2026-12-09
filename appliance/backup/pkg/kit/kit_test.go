@@ -222,7 +222,7 @@ func TestMaterialOffsite(t *testing.T) {
 // never one with credentials in its address.
 func TestMaterialOffsiteLink(t *testing.T) {
 	m := material()
-	m.Offsite = &Offsite{Provider: "link", Repository: "rest:https://api.example.com/v1/link-backup/r/lb_0123456789abcdef/",
+	m.Offsite = &Offsite{Provider: "link", Repository: "rest:https://api.example.com/v1/link-backup/r/lbr_0123456789abcdefghijklmnop/",
 		RepositoryID: "copy-id"}
 	if err := m.Validate(); err != nil {
 		t.Fatal(err)
