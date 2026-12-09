@@ -10,8 +10,13 @@ import {
   HOME_PASSKEY_DEVICES_MAX,
   HOME_PASSKEY_MINOR,
   HOME_WAYS_MAX,
+  homePasskeyEndpointMessage,
   You,
 } from '../src/v2/index.js';
+
+const BOX_PEER = '12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH';
+const APP_PEER = '12D3KooWAbi3ckEUDr2dZHpxMMxToHUjAaok27KbiGd1cD48C8LT';
+const OTHER_PEER = '12D3KooWAeCaWeGnieqcrRQevNQPAJmvscyuU13TZcKQ7BhuDuX9';
 
 const PHONE_PEER = '12D3KooWQ9bS5mVd4yTtKX3hZJvnU6b1mRk8pEwzFq2cN7oAxGhL';
 
@@ -47,6 +52,32 @@ describe('Home API 2.5: your passkey', () => {
     };
     expect(AppFrame.safeParse(hello).success).toBe(true);
     expect(AppFrame.safeParse({ ...hello, passkeyNonce: 'AB'.repeat(32) }).success).toBe(false);
+    const endpoint = { peerId: OTHER_PEER, proof: 'A'.repeat(86) };
+    expect(AppFrame.safeParse({ ...hello, passkeyEndpoint: endpoint }).success).toBe(true);
+    expect(
+      AppFrame.safeParse({ ...hello, passkeyEndpoint: { ...endpoint, proof: 'A'.repeat(85) } }).success,
+    ).toBe(false);
+  });
+
+  it('binds the proof of the app’s other key to this Home box, this app’s key, this session and that key', () => {
+    const session = {
+      homeBoxPeerId: BOX_PEER,
+      appPeerId: APP_PEER,
+      nonce: 'n'.repeat(22),
+      endpoint: OTHER_PEER,
+    };
+    const message = homePasskeyEndpointMessage(session);
+    const tag = 'whombat-home-passkey-endpoint/2';
+    expect(message[0]).toBe(tag.length);
+    expect(new TextDecoder().decode(message.subarray(1, 1 + tag.length))).toBe(tag);
+    for (const change of [
+      { homeBoxPeerId: OTHER_PEER },
+      { appPeerId: OTHER_PEER },
+      { nonce: 'm'.repeat(22) },
+      { endpoint: APP_PEER },
+    ]) {
+      expect(homePasskeyEndpointMessage({ ...session, ...change })).not.toEqual(message);
+    }
   });
 
   it('lists the phones and browsers a passkey let in beyond the ways in that count', () => {

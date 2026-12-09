@@ -12,7 +12,8 @@
  * - `personalPasskey.link`: an existing passkey linked here with the same touch (one touch links Whombats and Home
  *   boxes alike); `personalPasskey.register`: a new passkey made here.
  * - Signing in a new phone or browser: `app_hello` carries the touch. With `passkeyNonce` its challenge is Whombat's
- *   `passkeyEnrollChallenge({nonce, endpoint: this app's PeerId})`, so the touch that signed in at the account opens
+ *   `passkeyEnrollChallenge({nonce, endpoint})`, the endpoint the app's Whombat key, which the app shows it holds
+ *   (`passkeyEndpoint`, its signature over this session), so the touch that signed in at the account opens
  *   every Whombat and Home box of the list; without it, `homePasskeyChallenge` with the Home box's own nonce, which
  *   needs nobody else (the home network, no internet).
  *
@@ -22,7 +23,12 @@
 import { z } from 'zod';
 import { Name } from '../common.js';
 import { PeerIdString } from '../pairing.js';
-import { HOME_PASSKEY_RP_IDS, PasskeyAssertion, PasskeyRegistration } from './app-session.js';
+import {
+  HOME_PASSKEY_RP_IDS,
+  PasskeyAssertion,
+  PasskeyEndpoint,
+  PasskeyRegistration,
+} from './app-session.js';
 import { OwnWayIn } from './people.js';
 import { OwnLinkHost } from './tunnel.js';
 
@@ -80,11 +86,15 @@ export const PersonalPasskeyBeginOutput = z.object({
 });
 export type PersonalPasskeyBeginOutput = z.infer<typeof PersonalPasskeyBeginOutput>;
 
-/** `personalPasskey.record`: the touch of a link, for its list. Doesn't use the begin up. */
+/**
+ * `personalPasskey.record`: the touch of a link, for its list. Doesn't use the begin up. `endpoint` when the touch
+ * names the app's Whombat key, as one touch for Whombats and Home boxes together does.
+ */
 export const PersonalPasskeyRecordInput = z.object({
   nonce: PersonalPasskeyNonce,
   items: PersonalPasskeyItems,
   response: PasskeyAssertion,
+  endpoint: PasskeyEndpoint.optional(),
 });
 /**
  * The list the account service keeps for that passkey, with where its boxes answer and which of them are Home boxes;
@@ -100,8 +110,9 @@ export type PersonalPasskeyRecordOutput = z.infer<typeof PersonalPasskeyRecordOu
 /**
  * `personalPasskey.link`: an existing passkey linked to the caller here. The Home box checks the touch (RP ID, origin,
  * user verification, `personalPasskeyLinkChallenge` over `items` with this session's nonce for itself and this app's
- * PeerId), that its user handle is the list's, and that the list is signed, names this Home box and holds this
- * passkey's public key. Uses the begin up. Another person's passkey here is `already_joined`.
+ * PeerId, or `endpoint`'s once its proof checks), that its user handle is the list's, and that the list is signed,
+ * names this Home box and holds this passkey's public key. Uses the begin up. Another person's passkey here is
+ * `already_joined`.
  */
 export const PersonalPasskeyLinkInput = z.object({
   nonce: PersonalPasskeyNonce,
@@ -110,6 +121,7 @@ export const PersonalPasskeyLinkInput = z.object({
   record: PersonalPasskeyRecord,
   name: Name,
   places: PersonalPasskeyPlaces.optional(),
+  endpoint: PasskeyEndpoint.optional(),
 });
 
 /**

@@ -69,6 +69,45 @@ export function homePasskeyChallenge(session: {
   return Uint8Array.from(out);
 }
 
+export const HOME_PASSKEY_ENDPOINT_TAG = 'whombat-home-passkey-endpoint/2';
+
+/**
+ * What the app's other key signs to show it holds it in this session (2.5):
+ * `lv_cat("whombat-home-passkey-endpoint/2", homeBoxPeerId, appPeerId, nonce, endpoint)`. The app's Home key is never
+ * its Whombat key (HOM-72), but one touch of a passkey names one key; this lets a touch made for the app's Whombat key
+ * (at the account, or linking Whombats and Home boxes together) count here too. Only the holder of that key can sign
+ * it, so a Whombat that saw the touch can't use it in a Home session of its own.
+ */
+export function homePasskeyEndpointMessage(session: {
+  homeBoxPeerId: string;
+  appPeerId: string;
+  nonce: string;
+  endpoint: string;
+}): Uint8Array {
+  const out: number[] = [];
+  for (const part of [
+    HOME_PASSKEY_ENDPOINT_TAG,
+    PeerIdString.parse(session.homeBoxPeerId),
+    PeerIdString.parse(session.appPeerId),
+    AppNonce.parse(session.nonce),
+    PeerIdString.parse(session.endpoint),
+  ]) {
+    out.push(part.length, ...ascii(part));
+  }
+  return Uint8Array.from(out);
+}
+
+/**
+ * The key a passkey touch names when it isn't this app's Home key (2.5): the app's Whombat key (an Ed25519 PeerId) and
+ * its signature (64 bytes, base64url) over `homePasskeyEndpointMessage` for this session. Absent: the touch names this
+ * app's own key in the session.
+ */
+export const PasskeyEndpoint = z.object({
+  peerId: PeerIdString,
+  proof: z.string().regex(/^[A-Za-z0-9_-]{86}$/),
+});
+export type PasskeyEndpoint = z.infer<typeof PasskeyEndpoint>;
+
 /** `navigator.credentials.get` as JSON, as Whombat's own passkey sign-in reads it. */
 export const PasskeyAssertion = z.object({
   id: B64U(1_364),
@@ -137,8 +176,9 @@ export const AppFrame = z.discriminatedUnion('t', [
   }),
   /**
    * App → Home box. With `passkey`, `device` names the new way in (“Noor’s laptop”). From 2.5, `passkeyNonce` says the
-   * passkey answered Whombat's sign-in challenge (`passkeyEnrollChallenge` of that nonce and this app's PeerId) rather
-   * than `homePasskeyChallenge`, so one touch at the account opens every box of the person's list.
+   * passkey answered Whombat's sign-in challenge (`passkeyEnrollChallenge` of that nonce and the endpoint's PeerId) rather
+   * than `homePasskeyChallenge`, so one touch at the account opens every box of the person's list. That touch names
+   * the app's Whombat key, so `passkeyEndpoint` comes with it.
    */
   z.object({
     t: z.literal('app_hello'),
@@ -150,6 +190,7 @@ export const AppFrame = z.discriminatedUnion('t', [
       .string()
       .regex(/^[0-9a-f]{64}$/)
       .optional(),
+    passkeyEndpoint: PasskeyEndpoint.optional(),
     device: Name.optional(),
   }),
   /** Home box → app: who the person is here, at the lower minor of the two. */
