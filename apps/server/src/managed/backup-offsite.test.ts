@@ -308,6 +308,8 @@ describe('Whombat Link as the place', () => {
     const o = offsiteOf(linkDoc(), status()) as BackupOffsite;
     expect(offsiteForApp(o, LINK_BACKUP_MINOR - 1)).toBeNull();
     expect(offsiteForApp(o, LINK_BACKUP_MINOR)).toBe(o);
+    // No app at all: the box's own reader (the assistant) knows a Link copy.
+    expect(offsiteForApp(o, undefined)).toBe(o);
     const bucket = offsiteOf(doc());
     expect(offsiteForApp(bucket, LINK_BACKUP_MINOR - 1)).toBe(bucket);
   });

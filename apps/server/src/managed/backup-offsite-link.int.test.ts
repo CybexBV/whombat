@@ -8,7 +8,9 @@
  */
 import { type BackupServiceStatus, MANAGER_PATHS } from '@whombat/control-contracts/local';
 import { LINK_BACKUP_MINOR } from '@whombat/protocol/session';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { accounts } from '../db/schema/index';
 import { boxBackupNeedsYou } from '../home/box-backup';
 import { IDS } from '../seed/test-world';
 import { useManagedRuntime } from '../test/managed';
@@ -169,6 +171,26 @@ describe('Whombat Link as the copy somewhere else', () => {
       t: 'error',
     });
     expect(m.manager.linkBackupSets).toEqual([]);
+  });
+
+  it('lets the assistant read a Link copy, but never turn Link Backup on for the owner', async () => {
+    await linkOn();
+    offsite = linkDoc();
+    const [account] = await m.t.services.db.select().from(accounts).where(eq(accounts.id, owner.accountId));
+    if (!account) throw new Error('no account');
+    const run = m.runtime.dispatcher.runForAssistant.bind(m.runtime.dispatcher, account, IDS.dusty);
+    expect(await run('backup.offsite', {})).toMatchObject({
+      type: 'result',
+      output: { offsite: { provider: 'link', display: 'Whombat Link' }, link: { available: true } },
+    });
+    // Even from the owner's press on its card: the terms are theirs to agree to, in the app.
+    calls.length = 0;
+    offsite = none();
+    expect(
+      await run('backup.setOffsite', { provider: 'link', terms: TERMS }, { typedByPerson: true }),
+    ).toMatchObject({ type: 'error', code: 'forbidden' });
+    expect(m.manager.linkBackupSets).toEqual([]);
+    expect(calls.filter((x) => x.method === 'PUT')).toEqual([]);
   });
 
   it('is refused while Whombat Link offers no Link Backup', async () => {

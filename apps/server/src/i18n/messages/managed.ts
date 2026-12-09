@@ -369,6 +369,10 @@ export const MANAGED = splitPairs({
     'Your space at Whombat Link is full of removed copies it keeps for {days} days; copying starts again once the oldest are deleted.',
     'Je ruimte bij Whombat Link staat vol met verwijderde kopieën die {days} dagen bewaard blijven; het kopiëren gaat verder zodra de oudste zijn verwijderd.',
   ],
+  'managed.offsite.linkYourself': [
+    'Only you can turn on Link Backup, because you agree to its terms. You can do that in Settings → Backups.',
+    'Alleen jij kunt Link Backup aanzetten, omdat je zelf akkoord gaat met de voorwaarden. Dat kan in Instellingen → Back-ups.',
+  ],
   'managed.offsite.notYet': [
     'This Whombat can’t keep a copy somewhere else yet. Update it first.',
     'Deze Whombat kan nog geen kopie op een andere plek bewaren. Werk hem eerst bij.',

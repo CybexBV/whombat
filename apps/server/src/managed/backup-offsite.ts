@@ -15,8 +15,9 @@
  *
  * The person only. `setOffsite` is a secret op: the key goes to the backup service and nowhere else (no receipt, no
  * event, no refusal text), and the service checks the bucket before it keeps it; a step that failed comes back as the
- * person's sentence (`managed.offsite.step.*`). The assistant reads how the copy does, never sets it. A Link copy is
- * shown only to an app at `LINK_BACKUP_MINOR` or later: an older one sees no copy (it can't read the place).
+ * person's sentence (`managed.offsite.step.*`). The assistant reads how the copy does, a Link copy too, and never makes
+ * Whombat Link the place: its terms are the owner's to agree to. A Link copy is shown only to an app at
+ * `LINK_BACKUP_MINOR` or later: an older one sees no copy (it can't read the place).
  */
 import type { LocalLinkStatus } from '@whombat/control-contracts/local';
 import { LINK_BACKUP_TRASH_DAYS } from '@whombat/protocol';
@@ -211,12 +212,17 @@ function linkNow(services: Services): LocalLinkStatus | null {
   return linkOf(services)?.view().link ?? null;
 }
 
+/** An app below `LINK_BACKUP_MINOR`. No minor is the box's own reader (the assistant), which knows a Link copy. */
+function olderThanLink(minor: number | undefined): boolean {
+  return minor !== undefined && minor < LINK_BACKUP_MINOR;
+}
+
 /** The second place as an app at `minor` reads it: an app below `LINK_BACKUP_MINOR` doesn't know a Link copy. */
 export function offsiteForApp(
   offsite: BackupOffsite | null,
   minor: number | undefined,
 ): BackupOffsite | null {
-  return offsite?.provider === 'link' && (minor ?? 0) < LINK_BACKUP_MINOR ? null : offsite;
+  return offsite?.provider === 'link' && olderThanLink(minor) ? null : offsite;
 }
 
 /** The second place as the service says it now; undefined when it didn't answer (or is too old to keep one). */
@@ -318,7 +324,7 @@ function answerFor(
   offsite: BackupOffsite | null,
 ): { offsite: BackupOffsite | null; link?: BackupOffsiteLinkChoice } {
   const minor = c.principal.protocolMinor;
-  if ((minor ?? 0) < LINK_BACKUP_MINOR) return { offsite: offsiteForApp(offsite, minor) };
+  if (olderThanLink(minor)) return { offsite: offsiteForApp(offsite, minor) };
   const link = linkOf(c.services);
   return { offsite, ...(link ? { link: linkChoiceOf(link.view().link, link.running()) } : {}) };
 }
@@ -348,14 +354,19 @@ async function switchRefusal(c: SessionOpContext, err: unknown): Promise<ApiErro
 }
 
 /**
- * Whombat Link as the place (link-per-account.md): only from an app that knows it, while Link runs and control offers
- * Link Backup. The account's Link Backup goes on first with the terms the owner ticked, then the backup service makes its
- * copy there; a box with no place for its backups gets its own disk as the main place.
+ * Whombat Link as the place (link-per-account.md): only from the owner's app that knows it (never the assistant), while
+ * Link runs and control offers Link Backup. The account's Link Backup goes on first with the terms the owner ticked,
+ * then the backup service makes its copy there; a box with no place for its backups gets its own disk as the main place.
  */
 async function setLink(c: SessionOpContext, input: LinkInput) {
-  if ((c.principal.protocolMinor ?? 0) < LINK_BACKUP_MINOR)
+  if (olderThanLink(c.principal.protocolMinor))
     throw new ApiError('not_implemented', tServer(await localeOf(c), 'managed.offsite.notYet'), {
       details: { code: 'backup_unavailable' },
+    });
+  // The terms are the owner's to agree to: the assistant never ticks them, not even from a card the owner pressed.
+  if (c.principal.assistant)
+    throw new ApiError('forbidden', tServer(await localeOf(c), 'managed.offsite.linkYourself'), {
+      details: { code: 'backup_offsite_failed', step: 'link' },
     });
   const link = linkOf(c.services);
   const set = c.manager?.linkBackupSet?.bind(c.manager);
