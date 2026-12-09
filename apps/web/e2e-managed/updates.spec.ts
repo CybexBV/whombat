@@ -150,7 +150,7 @@ test('backups to an SFTP server with this Whombat’s key, set in Settings after
   await page.reload();
   await signIn(page);
   const c = (await cards(page)).fresh;
-  await page.getByRole('button', { name: 'Claim a Whombat' }).click();
+  await page.goto('/appliances/claim');
   await page
     .getByLabel('Enter the 4 letters from its screen')
     .fill(((await consoles(page)).fresh as { letters: string }).letters);

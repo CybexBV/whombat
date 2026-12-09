@@ -1013,6 +1013,8 @@ export interface FakeFaults {
   /** Another device of this account, on a platform only a newer app knows (a security view, AP-266). */
   newerDevice(device: string, platform: string): void;
   publish(device: string, topic: string, event: { type: string; [k: string]: unknown }): void;
+  /** The topics a Whombat's sessions asked to follow, in order: a journey waits on one before it publishes there. */
+  subscribedTopics(device: string): string[];
   /** The appliance's copy of a canvas, as JSON text. */
   canvas(canvasId: string): string;
   state(): WorldState;
@@ -5003,6 +5005,10 @@ export async function createFakeWorld(): Promise<FakeWorld> {
         save();
       },
       publish: (device, topic, event) => fakeFor(device).publish(topic, event),
+      subscribedTopics: (device) =>
+        fakeFor(device)
+          .stats()
+          .subscribes.flatMap((s) => s.topics),
       licence(device, value) {
         const a = state.appliances[device];
         if (a) a.licence = typeof value === 'string' ? { kind: value } : value;

@@ -29,7 +29,7 @@ const PAPER = [
 ].join('\n');
 
 async function claim(page: Page) {
-  await page.getByRole('button', { name: 'Claim a Whombat' }).click();
+  await page.goto('/appliances/claim');
   await expect(page.getByRole('heading', { name: 'We found a Whombat on your network' })).toBeVisible();
   const screen = (await consoles(page)).fresh;
   await page.getByLabel('Enter the 4 letters from its screen').fill(screen?.letters ?? '');

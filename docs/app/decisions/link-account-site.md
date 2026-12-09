@@ -98,6 +98,9 @@ refusals' ways to a plan are gone: a refusal says what it is.
 
 ## AP-9710 Link a Whombat on the hosted list
 
+*Superseded by account-home.md AP-10182 and AP-10188: the hosted list is gone; Add a Whombat on Manage your Whombats
+opens `/add`.*
+
 The hosted list's “Link a Whombat” opens `/link` (the box shows the code). The own-address account code (a code the
 account makes and the box's page asks for, own-address.md) stays at `/appliances/link` for a box on the release before
 Link, no longer offered on the list.

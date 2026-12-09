@@ -54,12 +54,12 @@ test('a Whombat this browser can’t store is kept for this page, the list says 
   // No kit: making one opens its page in a new load, and this test needs the page that couldn't store.
   await claimFresh(page);
   expect(await raw(page, 'whombat:appliances:acc_mara')).toBeNull();
-  // To the list in the same page (as “Switch Whombat” does).
+  // To the list in the same page (as “Manage your Whombats” does).
   await page.evaluate(() => {
-    window.history.pushState(null, '', '/appliances');
+    window.history.pushState(null, '', '/whombats');
     window.dispatchEvent(new Event('whombat:navigate'));
   });
-  await expect(page.getByRole('heading', { name: 'Pick a Whombat' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your Whombat' })).toBeVisible();
   const cantKeep = page.getByText('This browser can’t keep a device key safely.', { exact: false });
   await expect(cantKeep).toBeVisible();
   // Kept for this page: it still opens.
@@ -67,10 +67,10 @@ test('a Whombat this browser can’t store is kept for this page, the list says 
   await expect(page.locator('[data-screen]').first()).toBeVisible({ timeout: 15_000 });
 
   // A reload asks storage again: this browser never stored it, so it asks to be set up.
-  await page.goto('/appliances');
-  await expect(page.getByRole('heading', { name: 'Pick a Whombat' })).toBeVisible();
+  await page.goto('/whombats');
+  await expect(page.getByRole('heading', { name: 'Your Whombat' })).toBeVisible();
   await expect(cantKeep).toBeHidden();
-  await page.getByRole('button', { name: 'Open Burrow HQ' }).click();
+  await page.getByRole('button', { name: 'Let this browser in to Burrow HQ' }).click();
   await expect(page.getByRole('heading', { name: 'Set up this device' })).toBeVisible();
 });
 
@@ -81,9 +81,10 @@ test('signing out forgets every held link, code and card, and nothing else', asy
   await page.evaluate(() => localStorage.setItem('whombat:unrelated', 'kept'));
   // Still held while signed in on the list.
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Pick a Whombat' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Add your Whombat' })).toBeVisible();
   for (const key of Object.keys(HELD))
     expect(await stored(page, key), key).toMatchObject({ value: HELD[key] });
+  await page.getByTestId('account-menu').click();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('heading', { name: 'Sign in to Whombat' })).toBeVisible();
   for (const key of Object.keys(HELD)) expect(await raw(page, key), key).toBeNull();

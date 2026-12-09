@@ -28,7 +28,6 @@ import {
   isRetired,
   type KnownAppliance,
   letInAlready,
-  looksNearbyFirst,
   type NearbyClaimStep,
   nearbyClaimStep,
   openDecision,
@@ -39,7 +38,6 @@ import {
   passkeyErrorOf,
   pinnedRecord,
   recoverAppliance,
-  renameErrorText,
   type SetupLink,
   screenSignedInRecord,
   screenSignInPeer,
@@ -105,6 +103,7 @@ import {
 import { documentTextFile } from './expoStores';
 import { appUrl, type IncomingLink } from './incoming';
 import type { KitPrinter } from './KitWays';
+import { AccountWhombats, type JoinedWays, JoinedWhombats } from './ManageWhombats';
 import { PhoneProgressScreen } from './PhoneSignInScreens';
 import { PASSKEY_NUDGE, PASSKEYS } from './passkeyEnv';
 import { wipeForAnotherAccount } from './phoneParts';
@@ -120,7 +119,6 @@ import {
 } from './phoneSignIn';
 import { ScreenSignInSteps } from './ScreenSignInScreens';
 import {
-  AppliancesScreen,
   ClaimCardScreen,
   ClaimFoundScreen,
   ClaimLookingScreen,
@@ -345,6 +343,8 @@ export function ManagedApp() {
   const [key, setKey] = useState<EndpointKey | null | 'error'>(() => start.keyNow ?? null);
   /** The person chose “Sign in with a Whombat account” on the first screen. */
   const [cloudSignIn, setCloudSignIn] = useState(false);
+  /** Your Whombats without an account: “Manage your Whombats” from a Whombat this phone joined. */
+  const [manageJoined, setManageJoined] = useState(false);
   // The demo world from the first screen (look-around.md); Leave comes back here.
   const [lookAround, setLookAround] = useState(false);
   const [verifying, setVerifying] = useState<string | null>(null);
@@ -587,6 +587,20 @@ export function ManagedApp() {
     void clearCloudStatusWidget(WhombatLive);
     setCommunity({ name: 'open' });
   };
+  // Your Whombats opens a joined Whombat, or lets this phone in at a Link box's address and comes back afterwards.
+  const joined: JoinedWays = {
+    registry: communityRegistry,
+    open: (device, path) => {
+      if (path) links.hold(path);
+      setManageJoined(false);
+      openCommunity(device);
+    },
+    joinAt: (address) => {
+      pendingRoute.set({ name: 'appliances' });
+      setCommunity({ name: 'address', address });
+    },
+    join: () => setCommunity({ name: 'join' }),
+  };
   const yourPasskey = useYourPasskeySignIn({
     env,
     keyPair: key,
@@ -658,6 +672,11 @@ export function ManagedApp() {
         registry={communityRegistry}
         start={community}
         onLeave={() => setCommunity(null)}
+        onManage={() => {
+          if (signedIn) pendingRoute.set({ name: 'appliances' });
+          else setManageJoined(true);
+          setCommunity(null);
+        }}
         rekey={rekey}
         taps={taps}
         links={links}
@@ -709,6 +728,16 @@ export function ManagedApp() {
   // A new install starts with “Join a Whombat” (LNK-44): no cloud sign-in is needed to use one. A phone signed in
   // through the cloud kept its session and never sees this; signing in that way stays one tap away.
   if (!cloud && !cloudSignIn && lookAround) return <LookAround onLeave={() => setLookAround(false)} />;
+  if (!cloud && !cloudSignIn && manageJoined)
+    return (
+      <JoinedWhombats
+        env={env}
+        keyPair={key}
+        joined={joined}
+        onSignIn={() => setCloudSignIn(true)}
+        onBack={() => setManageJoined(false)}
+      />
+    );
   if (!cloud && !cloudSignIn)
     return (
       <JoinStartScreen
@@ -765,6 +794,7 @@ export function ManagedApp() {
       onHandoffTaken={() => setHandoff(null)}
       onPhoneLink={startPhone}
       onCommunity={setCommunity}
+      joined={joined}
       note={passkeyNote}
       onNoteSeen={() => setPasskeyNote(null)}
       {...(PASSKEYS && { onPasskey: yourPasskey.run })}
@@ -789,6 +819,7 @@ function SignedIn({
   onHandoffTaken,
   onPhoneLink,
   onCommunity,
+  joined,
   note,
   onNoteSeen,
   onPasskey,
@@ -812,6 +843,8 @@ function SignedIn({
   onPhoneLink: (link: PhoneSignInLink) => void;
   /** A device link pasted on Set up this device (`submitPastedSetupLink`): the join, as from the first screen. */
   onCommunity: SetupLinkWays['join'];
+  /** The Whombats this phone joined without the account: Your Whombats lists them too. */
+  joined: JoinedWays;
   /** What the list says after a passkey that couldn't open a Whombat. */
   note: string | null;
   onNoteSeen: () => void;
@@ -834,45 +867,13 @@ function SignedIn({
     if (!known) return { name: 'appliances' };
     return known.enrolled ? { name: 'open' } : { name: 'pair', device: known.device };
   });
-  const [appliances, setAppliances] = useState<ApplianceSummary[] | null>(null);
-  const [listError, setListError] = useState<string | null>(null);
   const [, bump] = useState(0);
-
-  const refresh = useCallback(() => {
-    env.control.appliances(orgId).then(
-      (list) => {
-        setAppliances(list);
-        setListError(null);
-      },
-      () => setListError(managedCopyHere.signIn.unreachable),
-    );
-  }, [env, orgId, managedCopyHere.signIn.unreachable]);
-  useEffect(() => {
-    if (route.name === 'appliances') refresh();
-  }, [route.name, refresh]);
-
-  const rename = async (a: ApplianceSummary, name: string): Promise<string | null> => {
-    try {
-      const named = await env.control.renameAppliance({ orgId, device: a.device, name });
-      setAppliances((list) => list?.map((x) => (x.device === named.device ? named : x)) ?? list);
-      const known = registry.get(named.device);
-      if (known) registry.put({ ...known, name: named.name });
-      return null;
-    } catch (e) {
-      return renameErrorText(e);
-    }
-  };
 
   // Why the list opened in place of a Whombat (AP-696): shown until the list is left.
   const [gone, setGone] = useState<{ device: string; reason: GoneReason; name: string | null } | null>(null);
   useEffect(() => {
     if (route.name !== 'appliances') setGone(null);
   }, [route.name]);
-  // Once the list is there, by the directory's name (a Whombat claimed here has none in this phone's record).
-  const notice =
-    gone && (appliances || listError)
-      ? goneNotice(gone.reason, appliances?.find((a) => a.device === gone.device)?.name ?? gone.name)
-      : note;
   const noteSeen = useRef(onNoteSeen);
   noteSeen.current = onNoteSeen;
   useEffect(() => {
@@ -893,29 +894,7 @@ function SignedIn({
     [registry],
   );
 
-  // No Whombats yet: look for one on this network before showing the empty list, and claim it straight away when
-  // there is one (AP-75). Once per visit; what was found goes to the claim, so it doesn't ask again.
   const org = cloud.orgs.find((o) => o.orgId === orgId);
-  const lookedNearby = useRef(false);
-  const [lookingNearby, setLookingNearby] = useState(false);
-  const routeNow = useRef(route.name);
-  routeNow.current = route.name;
-  useEffect(() => {
-    if (route.name !== 'appliances' || lookedNearby.current || !looksNearbyFirst(appliances)) return;
-    lookedNearby.current = true;
-    setLookingNearby(true);
-    env.control
-      .nearbyClaims(orgId)
-      .then(
-        (boxes) => {
-          if (boxes.length > 0 && routeNow.current === 'appliances')
-            setRoute({ name: 'claim', found: nearbyClaimStep(boxes) });
-        },
-        // Not found or not reachable: the list says how to claim one.
-        () => {},
-      )
-      .finally(() => setLookingNearby(false));
-  }, [route.name, appliances, env, orgId]);
 
   // A notification tapped while no appliance is open: open the last one used (its session resolves the tap).
   useEffect(() => {
@@ -1043,8 +1022,8 @@ function SignedIn({
   }, [route]);
 
   // Opening from the list (AP-64): the directory is only compared with this phone's pin. A retired Whombat has no
-  // Open (AP-696).
-  const open = (a: ApplianceSummary) => {
+  // Open (AP-696). `path`: where in it (its Settings), once it opens.
+  const open = (a: ApplianceSummary, path?: string) => {
     if (isRetired(a)) return;
     const previous = registry.lastUsed();
     const decision = openDecision(registry.get(a.device), a.contentPeerId);
@@ -1057,44 +1036,34 @@ function SignedIn({
       return setRoute({ name: 'identityChanged', device: a.device });
     }
     registry.put({ ...decision.known, name: a.name });
-    switchActiveAppliance(registry, WhombatLive, a.device);
-    setRoute(decision.known.enrolled ? { name: 'open' } : { name: 'pair', device: a.device });
+    openKnown(decision.known, path);
+  };
+  /** A Whombat this phone keeps for the account: opened (at `path` once it opens), or its pairing. */
+  const openKnown = (known: KnownAppliance, path?: string) => {
+    if (path && known.enrolled) links.hold(path);
+    switchActiveAppliance(registry, WhombatLive, known.device);
+    setRoute(known.enrolled ? { name: 'open' } : { name: 'pair', device: known.device });
+    bump((n) => n + 1);
   };
   const toAppliances = () => setRoute({ name: 'appliances' });
 
   if (route.name === 'appliances')
     return (
-      <AppliancesScreen
-        session={cloud}
-        // Still looking nearby: no “No Whombats yet” for a moment that may turn into the claim.
-        appliances={lookingNearby ? null : appliances}
-        error={listError}
-        notice={notice}
-        // A retired Whombat is listed while this phone remembers it, and forgotten at once: it can't be used again.
-        remembers={(device) => registry.get(device) !== undefined}
-        onForget={(a) => {
-          forgetHere(a.device);
-          setGone(null);
-          bump((n) => n + 1);
-        }}
-        onOpen={open}
-        onClaim={() => setRoute({ name: 'claim' })}
-        onSignOut={signOut}
-        onRefresh={refresh}
-        // Not let in here (never, or no longer): the recovery kit can let this phone in to your account (AP-41).
-        // Never into a retired Whombat.
-        canRecover={(a) => !isRetired(a) && !registry.get(a.device)?.enrolled}
-        onRecover={(a) => {
-          const decision = openDecision(registry.get(a.device), a.contentPeerId);
-          setRoute(
-            decision.kind === 'changed'
-              ? { name: 'identityChanged', device: a.device }
-              : { name: 'recover', device: a.device },
-          );
-        }}
+      <AccountWhombats
+        env={env}
+        keyPair={keyPair}
+        cloud={cloud}
+        orgId={orgId}
+        registry={registry}
+        joined={joined}
+        gone={gone}
+        note={note}
+        onOpenDirectory={open}
+        onOpenKnown={openKnown}
+        onForgotten={() => setGone(null)}
+        onClaim={(found) => setRoute(found ? { name: 'claim', found } : { name: 'claim' })}
         onDeleteAccount={() => setRoute({ name: 'deleteAccount' })}
-        // You name a Whombat (AP-3086); the sheet and the list show it from then on.
-        onRename={rename}
+        onSignOut={signOut}
       />
     );
   if (route.name === 'deleteAccount')
@@ -1331,10 +1300,7 @@ function SignedIn({
       connect={(appliance) => connectManagedAppliance(env, registry, keyPair, appliance)}
       open={(device) => {
         const known = registry.get(device);
-        if (!known) return;
-        switchActiveAppliance(registry, WhombatLive, known.device);
-        setRoute(known.enrolled ? { name: 'open' } : { name: 'pair', device: known.device });
-        bump((n) => n + 1);
+        if (known) openKnown(known);
       }}
     >
       <ApplianceRoot

@@ -19,6 +19,7 @@ import { COPY } from '../i18n/managed';
 import { useWebI18n } from '../i18n/provider';
 import { wipeAllBrowserCache } from './browserCache';
 import type { DirectEnvironment, ManagedEnvironment } from './connect';
+import { forgetOnThisBrowser } from './forgetHere';
 import { AccountFlow, HomeFlow } from './Home';
 import {
   AccountFreeEntryScreen,
@@ -229,7 +230,7 @@ export function DirectUnifiedEntry({
           navigate('/');
         });
       }}
-      onSwitchToList={() => navigate('/')}
+      onSwitchToList={() => navigate('/whombats')}
       onNotEnrolled={(device) => {
         const cur = registry.get(device);
         if (cur) registry.put({ ...cur, enrolled: false });
@@ -423,7 +424,7 @@ export function OrgUnifiedEntry({
       onAddWhombat={() => navigate('/add')}
       onAccount={() => navigate('/account')}
       onSignOut={signOut}
-      onSwitchToList={() => navigate('/appliances')}
+      onSwitchToList={() => navigate('/whombats')}
       onNotEnrolled={(device) => {
         const cur = registry.get(device);
         if (cur) registry.put({ ...cur, enrolled: false });
@@ -437,6 +438,15 @@ export function OrgUnifiedEntry({
       onSetUpAgain={onSetUpAgain}
     />
   );
+}
+
+/** Goes to `to` in place of this address: an old address that moved, never a place to come back to. */
+export function ReplaceTo({ to }: { to: string }) {
+  useEffect(() => {
+    window.history.replaceState(null, '', to);
+    window.dispatchEvent(new Event('whombat:navigate'));
+  }, [to]);
+  return null;
 }
 
 function RedirectTo({ navigate, to }: { navigate: (to: string) => void; to: string }) {
@@ -600,7 +610,64 @@ export function signedOutDirectGate({
       />
     );
   }
+  // Manage your Whombats without an account: the Whombats this browser is let in to, on their own.
+  if (
+    path === '/whombats' &&
+    directRev >= 0 &&
+    createRegistry('direct')
+      .list()
+      .some((a) => a.enrolled)
+  )
+    return (
+      <DirectManage
+        env={env}
+        keyPair={keyPair}
+        navigate={navigate}
+        onChanged={bumpDirectRev}
+        onAdd={() => setDirectEntry(true)}
+      />
+    );
   return null;
+}
+
+/** Manage your Whombats in a browser let in to Whombats without an account: no Link, no organization, no menu. */
+function DirectManage({
+  env,
+  keyPair,
+  navigate,
+  onChanged,
+  onAdd,
+}: {
+  env: ManagedEnvironment;
+  keyPair: EndpointKey;
+  navigate: (to: string) => void;
+  onChanged: () => void;
+  onAdd: () => void;
+}) {
+  const registry = useMemo(() => createRegistry('direct'), []);
+  return (
+    <HomeFlow
+      session={null}
+      env={env}
+      keyPair={keyPair}
+      registry={registry}
+      onHome={() => navigate('/')}
+      onOpenBox={(device, to) => {
+        registry.setLastUsed(device);
+        onChanged();
+        navigate(to ?? `/?box=${encodeURIComponent(device)}`);
+      }}
+      onEnrolledChanged={onChanged}
+      onForget={(device) => {
+        forgetOnThisBrowser(registry, device, keyPair.peerId);
+        onChanged();
+      }}
+      onAdd={onAdd}
+      onAccount={() => navigate('/login')}
+      onPhone={() => navigate('/mobile')}
+      onSignOut={() => navigate('/')}
+    />
+  );
 }
 
 export function AccountOnly({
@@ -651,6 +718,12 @@ export function AccountOnly({
     ...(hasEnrolled && { onWhombats: () => navigate('/whombats') }),
   });
   if (account) return account;
+  const forget = (device: string) => {
+    forgetOnThisBrowser(registry, device, keyPair.peerId);
+    setRegistryRev((n) => n + 1);
+  };
+  // The organization's old list (an account without one never had it): Manage your Whombats.
+  if (path === '/appliances') return <ReplaceTo to="/whombats" />;
   if (path === '/whombats')
     return (
       <HomeFlow
@@ -663,6 +736,7 @@ export function AccountOnly({
         onOpenAll={() => navigate('/all')}
         onOpenBox={openBoxFromHome}
         onEnrolledChanged={() => setRegistryRev((n) => n + 1)}
+        onForget={forget}
         onAdd={(code) => navigate(linkPagePath(code ?? null))}
         onAccount={() => navigate('/account')}
         onPhone={() => navigate('/mobile')}
@@ -715,6 +789,7 @@ export function AccountOnly({
         onOpenAll={() => navigate('/all')}
         onOpenBox={openBoxFromHome}
         onEnrolledChanged={() => setRegistryRev((n) => n + 1)}
+        onForget={forget}
         onAdd={(code) => navigate(linkPagePath(code ?? null))}
         onAccount={() => navigate('/account')}
         onPhone={() => navigate('/mobile')}

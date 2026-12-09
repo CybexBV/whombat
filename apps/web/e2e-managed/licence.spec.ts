@@ -59,7 +59,7 @@ test('the terms at claim: the claim waits for the tick, the terms page is public
   await fake(page, 'reset');
   await page.reload();
   await signIn(page);
-  await page.getByRole('button', { name: 'Claim a Whombat' }).click();
+  await page.goto('/appliances/claim');
   await expect(page.getByRole('heading', { name: 'We found a Whombat on your network' })).toBeVisible();
   const screen = (await consoles(page)).fresh;
   await page.getByLabel('Enter the 4 letters from its screen').fill(screen?.letters ?? '');
@@ -107,7 +107,7 @@ test('deleting the cloud account: what goes and what stays, the typed email, ref
   page,
 }) => {
   await setup(page);
-  await page.goto('/appliances');
+  await page.goto('/account');
   await page.getByRole('button', { name: 'Delete account' }).click();
   await expect(page.getByRole('heading', { name: 'Delete your Whombat account' })).toBeVisible();
   await expect(page.getByText('Your organization', { exact: true })).toBeVisible();
@@ -130,6 +130,7 @@ test('deleting the cloud account: what goes and what stays, the typed email, ref
   await fake(page, 'reset');
   await page.reload();
   await signIn(page);
+  await page.goto('/account');
   await page.getByRole('button', { name: 'Delete account' }).click();
   await page.getByLabel('Type your email to confirm').fill('Mara@burrowhq.example');
   await page.getByRole('button', { name: 'Delete my account' }).click();

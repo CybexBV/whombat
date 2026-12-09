@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import type { LinkAccount } from './control';
-import { boxHasAccount, boxMenuRows, homePlanLine, homeRows, LINK_QUIET_S, linkWhombatLine } from './home';
+import type { ApplianceSummary, LinkAccount } from './control';
+import {
+  boxHasAccount,
+  boxMenuRows,
+  homePlanLine,
+  homeRowActions,
+  homeRowLine,
+  homeRows,
+  LINK_QUIET_S,
+  linkWhombatLine,
+} from './home';
+import type { KnownAppliance } from './registry';
 
 const now = 1_790_000_000_000;
 const s = now / 1000;
@@ -83,6 +93,105 @@ describe('the home’s rows', () => {
     });
     expect(rows.map((r) => r.device)).toEqual(['dev_home', 'dev_old']);
     expect(rows[1]).toMatchObject({ open: { kind: 'here' }, text: 'Online', tone: 'ok' });
+  });
+  it('this device’s Whombats: matched by id or address, a joined one listed once, a retired one last', () => {
+    const rec = (patch: Partial<KnownAppliance>): KnownAppliance => ({
+      device: 'dev_x',
+      orgId: 'org_1',
+      name: null,
+      peerId: 'peer',
+      pinSource: 'claim',
+      enrolled: true,
+      kitPending: false,
+      ...patch,
+    });
+    const org = (patch: Partial<ApplianceSummary>): ApplianceSummary => ({
+      device: 'dev_old',
+      orgId: 'org_1',
+      name: 'Workshop',
+      state: 'claimed',
+      contentPeerId: 'peer',
+      lastSeenAt: s - 30,
+      revocationsPending: 0,
+      ...patch,
+    });
+    const rows = homeRows({
+      account: account([box()]),
+      hosted: [
+        org({ revocationsPending: 1 }),
+        org({ device: 'dev_new' }),
+        org({ device: 'dev_gone', state: 'retired', name: 'Lab' }),
+        org({ device: 'dev_forgotten', state: 'retired' }),
+      ],
+      known: [
+        // Let in to the Link box by its address, under its peer id, and named there since.
+        rec({
+          device: 'peer_home',
+          name: 'Home office',
+          ownAddress: 'https://maple-otter-river.box.whombat.app/',
+        }),
+        rec({ device: 'dev_old' }),
+        rec({ device: 'dev_gone' }),
+        rec({ device: 'dev_joined', name: 'Neighbour', ownAddress: 'https://cedar.whombat.app/' }),
+        rec({ device: 'dev_pinned', enrolled: false }),
+      ],
+      lastOpened: null,
+      now,
+    });
+    expect(rows.map((r) => r.device)).toEqual(['dev_home', 'dev_old', 'dev_new', 'dev_joined', 'dev_gone']);
+    expect(rows[0]).toMatchObject({ name: 'Home office', known: { device: 'peer_home' }, letIn: false });
+    expect(rows[1]).toMatchObject({ tone: 'warn', letIn: false });
+    expect(rows[1]?.text).toContain('1 removed device');
+    expect(rows[2]).toMatchObject({ letIn: true, known: null });
+    expect(rows[3]).toMatchObject({ name: 'Neighbour', open: { kind: 'app' }, host: 'cedar.whombat.app' });
+    expect(rows[4]).toMatchObject({ retired: true, open: null, name: 'Lab' });
+  });
+  it('a row offers what this device and the person may do there', () => {
+    const k = { enrolled: true } as KnownAppliance;
+    const link = box();
+    const appliance = { device: 'dev_old' } as ApplianceSummary;
+    const row = { open: null, known: null, link: null, appliance: null, retired: false, letIn: false };
+    const own = { owner: true, opensHere: true };
+    // A Link box let in here, owned: everything.
+    expect(homeRowActions({ ...row, known: k, link }, own)).toEqual({
+      open: true,
+      letIn: false,
+      settings: true,
+      rename: true,
+      look: true,
+      forget: true,
+      remove: true,
+    });
+    // A member there: no rename, no purpose; one not let in here opens at its address only.
+    expect(homeRowActions({ ...row, known: k, link }, { owner: false, opensHere: true })).toMatchObject({
+      rename: false,
+      look: false,
+      settings: true,
+    });
+    expect(
+      homeRowActions({ ...row, link, open: { kind: 'url', url: 'https://x.example.com/' } }, own),
+    ).toMatchObject({ open: true, settings: false, rename: false, forget: false, remove: true });
+    // An older organization's Whombat not let in here: let in, and its directory name can change.
+    expect(homeRowActions({ ...row, appliance, open: { kind: 'here' }, letIn: true }, own)).toMatchObject({
+      open: false,
+      letIn: true,
+      rename: true,
+    });
+    // Retired: only forgotten.
+    expect(homeRowActions({ ...row, appliance, known: k, retired: true }, own)).toEqual({
+      open: false,
+      letIn: false,
+      settings: false,
+      rename: false,
+      look: false,
+      forget: true,
+      remove: false,
+    });
+  });
+  it('“Online” only while this device’s connection is open', () => {
+    const row = { tone: 'mut' as const, text: 'Not heard from since 4 hours ago' };
+    expect(homeRowLine(row, true)).toEqual({ tone: 'ok', text: 'Online' });
+    expect(homeRowLine(row, false)).toEqual(row);
   });
   it('the plan in one line, with how many Whombats; nothing before the first', () => {
     expect(homePlanLine(account([box(), box({ device: 'b' })]))?.text).toBe(

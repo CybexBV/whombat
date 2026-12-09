@@ -44,7 +44,6 @@ import {
   type KnownAppliance,
   linkCodeOf,
   linkPagePath,
-  looksNearbyFirst,
   type NearbyClaimStep,
   nearbyClaimStep,
   openDecision,
@@ -89,10 +88,11 @@ import { claimantLocale } from '../i18n/locale';
 import { COPY, connectingTitle, finishingText } from '../i18n/managed';
 import { useWebI18n, useWebLocaleControl, WebI18nProvider } from '../i18n/provider';
 import { ApplianceApp } from './ApplianceApp';
-import { browserStorageScope, clearBoxBrowserCache, wipeAllBrowserCache } from './browserCache';
+import { wipeAllBrowserCache } from './browserCache';
 import { type ManagedEnvironment, WEB_CLIENT } from './connect';
+import { forgetOnThisBrowser } from './forgetHere';
 import { findEnrolledForIntent, type HostedOpenIntent, parseHostedOpenIntent } from './HostedDirectEnroll';
-import { forgetHeld, forgetHeldFor, held } from './held';
+import { forgetHeld, held } from './held';
 import {
   browserLabel,
   deleteEndpointKey,
@@ -120,7 +120,6 @@ import { signInFailure } from './passkeys';
 import { PERSONAL_LIST } from './personalPasskey';
 import { createOpening, prepareOpening } from './prepareOpening';
 import {
-  AppliancesScreen,
   ClaimFoundScreen,
   ClaimLookingScreen,
   ClaimNoneScreen,
@@ -147,6 +146,7 @@ import {
   accountRoute,
   mergeDirectIntoAccountRegistry,
   OrgUnifiedEntry,
+  ReplaceTo,
   SignedInDirectEnroll,
   signedOutDirectGate,
   useManagedLocation,
@@ -158,6 +158,9 @@ import {
   renderPersonalResult,
 } from './WebPersonalSignIn';
 import { clearPushWhombatNames, localPushStore } from './webPush';
+
+/** Manage your Whombats: every Whombat of the account, and the way back from any journey. */
+const WHOMBATS = '/whombats';
 
 /** The magic link's fragment (`#token=…&next=…`), when this page is `/auth/verify`. */
 export function readVerifyFragment(
@@ -367,13 +370,13 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
           return;
         case 'not_in_org':
           setPasskeyNote(PASSKEY_COPY.notInOrg);
-          return navigate('/appliances');
+          return navigate(WHOMBATS);
         case 'retired':
           PASSKEY_NUDGE.owe();
           setPasskeyNote(PASSKEY_COPY.retired(outcome.name));
-          return navigate('/appliances');
+          return navigate(WHOMBATS);
         default:
-          return navigate('/appliances');
+          return navigate(WHOMBATS);
       }
     },
     [cloud, env, endpointKey, navigate],
@@ -386,7 +389,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
     [preparePasskey, runPasskey],
   );
   useEffect(() => {
-    if (url.pathname !== '/appliances') setPasskeyNote(null);
+    if (url.pathname !== WHOMBATS) setPasskeyNote(null);
   }, [url.pathname]);
 
   const signOut = useCallback(async () => {
@@ -466,7 +469,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
       <PasskeyStopScreen
         text={PASSKEY_COPY.errors[stop.reason]}
         onOtherWay={() => leave(`/appliances/${encodeURIComponent(stop.known.device)}/pair`)}
-        onBack={() => leave('/appliances')}
+        onBack={() => leave(WHOMBATS)}
       />
     );
   }
@@ -653,7 +656,7 @@ function SignedIn({
   }, [env, orgId]);
 
   useEffect(() => {
-    if (path === '/appliances' || path === '/') refresh();
+    if (path === WHOMBATS || path === '/') refresh();
   }, [path, refresh]);
 
   const rename = async (a: ApplianceSummary, name: string): Promise<string | null> => {
@@ -668,39 +671,12 @@ function SignedIn({
     }
   };
 
-  // No Whombats yet: look for one on this network before showing the empty list, and claim it straight away when
-  // there is one (AP-75). Once per visit; what was found goes to the claim, so it doesn't ask again.
   const org = cloud.orgs.find((o) => o.orgId === orgId);
-  const lookedNearby = useRef(false);
-  const [lookingNearby, setLookingNearby] = useState(false);
-  const [foundNearby, setFoundNearby] = useState<NearbyClaimStep | null>(null);
-  const pathNow = useRef(path);
-  pathNow.current = path;
-  useEffect(() => {
-    if (path !== '/appliances' || lookedNearby.current || !looksNearbyFirst(appliances)) return;
-    lookedNearby.current = true;
-    setLookingNearby(true);
-    env.control
-      .nearbyClaims(orgId)
-      .then(
-        (boxes) => {
-          if (boxes.length === 0 || pathNow.current !== '/appliances') return;
-          setFoundNearby(nearbyClaimStep(boxes));
-          navigate('/appliances/claim');
-        },
-        // Not found or not reachable: the list says how to claim one.
-        () => {},
-      )
-      .finally(() => setLookingNearby(false));
-  }, [path, appliances, env, orgId, navigate]);
-  useEffect(() => {
-    if (path === '/appliances') setFoundNearby(null);
-  }, [path]);
 
   // Why the list opened in place of a Whombat (AP-694): shown until the list is left.
   const [gone, setGone] = useState<{ device: string; reason: GoneReason; name: string | null } | null>(null);
   useEffect(() => {
-    if (path !== '/appliances') setGone(null);
+    if (path !== WHOMBATS) setGone(null);
   }, [path]);
   // Once the list is there, by the directory's name (a Whombat claimed here has none in this browser's record).
   const notice =
@@ -716,7 +692,7 @@ function SignedIn({
   const leave = (device: string, reason: GoneReason, name: string | null) => {
     if (registry.lastUsed() === device) registry.setLastUsed(null);
     setGone({ device, reason, name });
-    replaceWith('/appliances');
+    replaceWith(WHOMBATS);
   };
 
   const at = (device: string, journey: string) => `/appliances/${encodeURIComponent(device)}/${journey}`;
@@ -746,7 +722,8 @@ function SignedIn({
       return navigate(at(a.device, decision.kind === 'unpinned' ? 'setup' : 'identity-changed'));
     }
     preparing.select(decision.known);
-    registry.put({ ...decision.known, name: a.name });
+    // The name this browser has (its own, from the Whombat) stays where the directory has none.
+    registry.put({ ...decision.known, name: a.name ?? decision.known.name });
     registry.setLastUsed(a.device);
     navigate('/');
   };
@@ -754,17 +731,12 @@ function SignedIn({
   /** This browser forgets a Whombat: its record, encrypted cache, held links and push handle. */
   const forgetHere = (device: string) => {
     preparing.clear();
-    const known = registry.get(device);
-    registry.remove(device);
-    if (known) void clearBoxBrowserCache(browserStorageScope(known.orgId, known.peerId, keyPair.peerId));
-    forgetHeldFor(device);
-    // Only tidying the local list (the Whombat won't wake this browser any more): a storage failure changes nothing.
-    void forgetAppliance(localPushStore(), device).catch(() => {});
+    forgetOnThisBrowser(registry, device, keyPair.peerId);
   };
   /** Forget a Whombat on this browser (the way out of a hard stop), then the list. */
   const forget = (device: string) => {
     forgetHere(device);
-    navigate('/appliances');
+    navigate(WHOMBATS);
   };
 
   const kitMatch = /^\/appliances\/([^/]+)\/recovery-kit$/.exec(path);
@@ -791,42 +763,44 @@ function SignedIn({
     await rekey();
   };
 
-  if (path === '/appliances')
-    return (
-      <AppliancesScreen
-        session={cloud}
-        // Still looking nearby: no “No Whombats yet” for a moment that may turn into the claim.
-        appliances={lookingNearby ? null : appliances}
-        // What this browser couldn't store (storage full or off) it keeps for this page only; the person is told this
-        // browser can't keep it, so a Whombat that asks to be set up again after a reload is no surprise (AP-594).
-        error={listError ?? (registry.saved() ? null : COPY.connection.unsupported)}
-        notice={notice}
-        // A retired Whombat is listed while this browser remembers it, and forgotten at once: it can't be used again.
-        remembers={(device) => registry.get(device) !== undefined}
-        onForget={(a) => {
-          forgetHere(a.device);
-          setGone(null);
-          bump((n) => n + 1);
-        }}
-        onOpen={open}
-        onPrepare={prepare}
-        onClaim={() => navigate('/appliances/claim')}
-        onSignOut={signOut}
-        // Not let in here (never, or no longer): the recovery kit can let this device in (AP-41). Never into a retired
-        // Whombat.
-        canRecover={(a) => !isRetired(a) && !registry.get(a.device)?.enrolled}
-        onRecover={(a) => {
-          const decision = openDecision(registry.get(a.device), a.contentPeerId);
-          navigate(decision.kind === 'changed' ? at(a.device, 'identity-changed') : recoverPath(a.device));
-        }}
-        onDeleteAccount={() => navigate('/account/delete')}
-        // The home with every Whombat (LNK-35), and adding one by the code on its screen (LNK-13).
-        onLinkAccount={() => navigate('/')}
-        // Naming a Whombat (AP-3086); the menu and the list show it from then on.
-        onRename={rename}
-        onLinkWhombat={() => navigate('/add')}
-      />
-    );
+  // Manage your Whombats: every Whombat of the account, the organization's among them. Also the home while no
+  // Whombat is open here.
+  const manage = (
+    <HomeFlow
+      control={env.control}
+      session={cloud}
+      hosted={appliances ?? (listError ? [] : null)}
+      env={env}
+      keyPair={keyPair}
+      registry={registry}
+      // What this browser couldn't store (storage full or off) it keeps for this page only; the person is told this
+      // browser can't keep it, so a Whombat that asks to be set up again after a reload is no surprise (AP-594).
+      notice={notice ?? listError ?? (registry.saved() ? null : COPY.connection.unsupported)}
+      onOpenHere={open}
+      onPrepareHere={prepare}
+      onOpenAll={() => navigate('/all')}
+      onOpenBox={(device, to) => {
+        preparing.clear();
+        registry.setLastUsed(device);
+        bump((n) => n + 1);
+        navigate(to ?? '/');
+      }}
+      onEnrolledChanged={() => bump((n) => n + 1)}
+      onForget={(device) => {
+        forgetHere(device);
+        setGone(null);
+        bump((n) => n + 1);
+      }}
+      onRenameHosted={rename}
+      onAdd={(code) => navigate(linkPagePath(code ?? null))}
+      onAccount={() => navigate('/account')}
+      onPhone={() => navigate('/mobile')}
+      onSignOut={signOut}
+    />
+  );
+  if (path === WHOMBATS) return manage;
+  // The organization's old list: its Whombats are on Manage your Whombats now.
+  if (path === '/appliances') return <ReplaceTo to={WHOMBATS} />;
   const account = accountRoute({ env, cloud, path, search, navigate, signOut });
   if (account) return account;
   if (path === '/appliances/link')
@@ -835,7 +809,7 @@ function SignedIn({
         control={env.control}
         orgId={orgId}
         platform={webAuthnExists() ? PASSKEYS : null}
-        onBack={() => navigate('/appliances')}
+        onBack={() => navigate(WHOMBATS)}
       />
     );
   if (path === managedGoogleRedirectPath || path === '/connect/microsoft' || isManagedConnectionReturn(path))
@@ -870,7 +844,6 @@ function SignedIn({
           orgId={orgId}
           keyPair={keyPair}
           cloud={cloud}
-          found={foundNearby}
           onClaimed={(device, name, peerId, accountId) => {
             // The claim is the one source that may replace a pin: CPace proved this identity (AP-63, AP-68).
             registry.put(
@@ -896,7 +869,7 @@ function SignedIn({
     );
   if (startMatch?.[1]) {
     const known = registry.get(decodeURIComponent(startMatch[1]));
-    if (!known) return <GoTo navigate={navigate} to="/appliances" />;
+    if (!known) return <GoTo navigate={navigate} to={WHOMBATS} />;
     return (
       <StartFlow
         env={env}
@@ -905,13 +878,13 @@ function SignedIn({
         email={cloud.account.email}
         onFresh={() => navigate('/connect-ai')}
         onOpenChat={() => navigate('/chat')}
-        onList={() => navigate('/appliances')}
+        onList={() => navigate(WHOMBATS)}
       />
     );
   }
   if (bringBackMatch?.[1]) {
     const known = registry.get(decodeURIComponent(bringBackMatch[1]));
-    if (!known) return <GoTo navigate={navigate} to="/appliances" />;
+    if (!known) return <GoTo navigate={navigate} to={WHOMBATS} />;
     return (
       <StartFlow
         env={env}
@@ -930,7 +903,7 @@ function SignedIn({
   // “Make a kit” from Settings · This Whombat (BX-01): no longer a step of the claim.
   if (kitMatch?.[1]) {
     const known = registry.get(decodeURIComponent(kitMatch[1]));
-    if (!known) return <GoTo navigate={navigate} to="/appliances" />;
+    if (!known) return <GoTo navigate={navigate} to={WHOMBATS} />;
     return (
       <KitFlow
         env={env}
@@ -953,7 +926,7 @@ function SignedIn({
           return target !== null;
         }}
         onKit={() => navigate(recoverPath(setupDevice))}
-        onBack={() => navigate('/appliances')}
+        onBack={() => navigate(WHOMBATS)}
         onScreen={() => navigate(at(setupDevice, 'screen'))}
         {...(onPasskey && { onPasskey })}
       />
@@ -968,7 +941,7 @@ function SignedIn({
         device={screenDevice}
         known={known}
         onBack={() => navigate(at(screenDevice, known ? 'pair' : 'setup'))}
-        onList={() => navigate('/appliances')}
+        onList={() => navigate(WHOMBATS)}
         onForget={() => forget(screenDevice)}
         onGone={(reason, name) => leave(screenDevice, reason, name)}
         onDone={(step, entry, peerId) => {
@@ -1008,7 +981,7 @@ function SignedIn({
     return (
       <IdentityStopScreen
         stop="changed"
-        onBack={() => navigate('/appliances')}
+        onBack={() => navigate(WHOMBATS)}
         {...(registry.get(changedDevice) ? { onForget: () => forget(changedDevice) } : {})}
       />
     );
@@ -1066,7 +1039,7 @@ function SignedIn({
         title={COPY.setup.title}
         onBack={() => {
           forgetLink();
-          navigate('/appliances');
+          navigate(WHOMBATS);
         }}
       >
         {(known) => (
@@ -1091,7 +1064,7 @@ function SignedIn({
         keyPair={keyPair}
         device={recoverDevice}
         known={registry.get(recoverDevice) ?? null}
-        onBack={() => navigate('/appliances')}
+        onBack={() => navigate(WHOMBATS)}
         onForget={() => forget(recoverDevice)}
         onRecovered={(k) => {
           registry.put(k);
@@ -1123,19 +1096,7 @@ function SignedIn({
   if (path === '/mobile' && !active)
     return <AccountMobilePage control={env.control} onBack={() => navigate('/')} />;
   // No Whombat open here: the home, with this organization's Whombats beside the Link ones.
-  if (!active && path === '/')
-    return (
-      <HomeFlow
-        control={env.control}
-        session={cloud}
-        hosted={appliances ?? (listError ? [] : null)}
-        onOpenHere={open}
-        onAdd={(code) => navigate(linkPagePath(code ?? null))}
-        onAccount={() => navigate('/account')}
-        onPhone={() => navigate('/mobile')}
-        onSignOut={signOut}
-      />
-    );
+  if (!active && path === '/') return manage;
   // Step 1 quiet rollout: organization accounts keep their own flow until they open `/all` or add a direct Whombat.
   const hasDirectEnrolled = enrolledAll.some((a) => !a.orgId);
   const canOpenUnified =
@@ -1210,7 +1171,7 @@ function SignedIn({
       keyPair={keyPair}
       takePrepared={preparing.take}
       onSignOut={signOut}
-      onSwitch={() => navigate('/appliances')}
+      onSwitch={() => navigate(WHOMBATS)}
       onNotEnrolled={() => {
         registry.put({ ...active, enrolled: false });
         bump((n) => n + 1);
@@ -1290,7 +1251,7 @@ function GoogleReturnFlow({
     // Opened again without Google's answer (a reload), or for a Whombat this browser can't open: nothing to finish.
     if (!lost) return;
     holdGoogleConnect(tabStorage, null);
-    if (!known?.enrolled) replaceWith('/appliances');
+    if (!known?.enrolled) replaceWith(WHOMBATS);
     else replaceWith(back ? withConnectError(returnTo, 'invalid_state') : returnTo);
   }, [lost, known, back, returnTo]);
   if (lost || !back || !known) return null;
@@ -1361,31 +1322,26 @@ function ClaimFlow({
   orgId,
   keyPair,
   cloud,
-  found,
   onClaimed,
 }: {
   env: ManagedEnvironment;
   orgId: string;
   keyPair: EndpointKey;
   cloud: ControlSession;
-  /** What the list already found on this network (AP-75): shown at once, without asking again. */
-  found: NearbyClaimStep | null;
   onClaimed: (device: string, name: string | null, peerId: string, accountId: string) => void;
 }) {
   // Its words are read as it draws: it draws again when the visitor switches language.
   useWebI18n();
   const localeControl = useWebLocaleControl();
-  const [step, setStep] = useState<ClaimStep>(found ?? { kind: 'looking' });
-  const handedOver = useRef(found);
+  const [step, setStep] = useState<ClaimStep>({ kind: 'looking' });
   /** Bumped by “Look again”: asks `claims.nearby` once more. */
   const [search, setSearch] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `search` is “Look again”: each bump asks once more.
   useEffect(() => {
-    // The list found it just now (AP-75): no need to ask until “Look again”.
-    if (search === 0 && handedOver.current) return;
     let live = true;
     // Unclaimed boxes on this network (CC-04). Anything that goes wrong here means: we couldn't find it (CC-13).
     const done = (next: ClaimStep) => {
@@ -1833,9 +1789,9 @@ function DeepLinkFlow({
       opened.current(k);
       navigate(k.enrolled ? `${path}${window.location.search}` : `${base}/pair`);
     };
-    if (entry === 'missing') return navigate('/appliances');
+    if (entry === 'missing') return navigate(WHOMBATS);
     // Control is unreachable: a pinned Whombat still opens (its session checks the pin); nothing else does.
-    if (entry === 'unreachable') return known ? go(known) : navigate('/appliances');
+    if (entry === 'unreachable') return known ? go(known) : navigate(WHOMBATS);
     if (isRetired(entry)) return retired.current(entry.name ?? known?.name ?? null);
     const decision = openDecision(known, entry.contentPeerId);
     if (decision.kind === 'unpinned') return navigate(`${base}/setup`);

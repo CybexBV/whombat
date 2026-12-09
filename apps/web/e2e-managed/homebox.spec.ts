@@ -29,8 +29,7 @@ async function twoWhombats(page: Page, scenario: 'fresh' | 'shared') {
   await signIn(page);
   const hq = (await claimFresh(page)).device;
   await fake(page, 'nearby', ['spare']);
-  await page.goto('/appliances');
-  await page.getByRole('button', { name: 'Claim a Whombat' }).click();
+  await page.goto('/appliances/claim');
   await expect(page.getByRole('heading', { name: 'We found a Whombat on your network' })).toBeVisible();
   await page
     .getByLabel('Enter the 4 letters from its screen')

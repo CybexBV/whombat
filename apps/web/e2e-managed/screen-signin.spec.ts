@@ -104,8 +104,8 @@ test('Set up this device → Use its screen pins the identity with `screen` afte
   const real = await fake<string>(page, 'peerOf', c.device);
 
   await asNewBrowser(page);
-  await page.goto('/appliances');
-  await page.getByRole('button', { name: 'Open Burrow HQ' }).click();
+  await page.goto('/whombats');
+  await page.getByRole('button', { name: 'Let this browser in to Burrow HQ' }).click();
   await expect(page.getByRole('heading', { name: 'Set up this device' })).toBeVisible();
   const panel = await askForCode(page, c.device);
   expect(await pinOf(page, c.device)).toBeUndefined();

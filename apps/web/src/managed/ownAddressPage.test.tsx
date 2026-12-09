@@ -17,6 +17,7 @@ import {
 import { ConnectError } from '@whombat/client/session';
 import { COMMUNITY_APPLIANCE } from '@whombat/fixtures';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { HOME_TEXT } from '../i18n/clientWords/managed';
 import type { BoxEnvironment } from './boxEnv';
 
 const keys = vi.hoisted(() => ({ load: vi.fn() }));
@@ -34,7 +35,7 @@ vi.mock('@whombat/client/managed', async (original) => ({
 
 const { BoxRoot } = await import('./BoxRoot');
 const { createFakeWorld, FAKE_OWN_CLAIM_LINK, FAKE_OWN_HOST } = await import('./fake/world');
-const { AppliancesScreen } = await import('./screens');
+const { HomeScreen } = await import('./Home');
 const { LinkWhombatScreen } = await import('./LinkWhombat');
 
 const T = ownAddressWords('en');
@@ -312,23 +313,40 @@ describe('the account’s list and its link code', () => {
   };
 
   it('shows a Whombat set up at its own address by name only, with nothing to open', () => {
-    const onLinkWhombat = vi.fn();
+    const noLink = {
+      plan: {
+        state: 'none' as const,
+        trialEndsAt: null,
+        currentPeriodEnd: null,
+        cancelAtPeriodEnd: false,
+        trialAvailable: false,
+        boxes: 0,
+      },
+      boxes: [],
+    };
     render(
-      <AppliancesScreen
+      <HomeScreen
         session={session}
-        appliances={[whombat({ ownAddress: true }), whombat({ device: 'dev_7KQ2M4XD', name: 'Studio' })]}
-        error={null}
+        account={noLink}
+        hosted={[whombat({ ownAddress: true }), whombat({ device: 'dev_7KQ2M4XD', name: 'Studio' })]}
+        lastOpened={null}
+        onRetry={vi.fn()}
         onOpen={vi.fn()}
-        onClaim={vi.fn()}
+        onRemove={vi.fn(async () => null)}
+        onAdd={vi.fn()}
+        onAccount={vi.fn()}
+        onPhone={vi.fn()}
         onSignOut={vi.fn()}
-        onLinkWhombat={onLinkWhombat}
       />,
     );
-    const [own, other] = within(screen.getByRole('list', { name: 'Whombats' })).getAllByRole('listitem');
-    expect(own?.textContent).toBe(`Home${T.hosted.addressElsewhere}`);
-    expect(within(own as HTMLElement).queryByRole('button')).toBeNull();
-    expect(within(other as HTMLElement).getByRole('button', { name: 'Open Studio' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Add a Whombat' })).toBeTruthy();
+    const own = document.querySelector('[data-whombat="dev_4WNBX8QA"]') as HTMLElement;
+    const other = document.querySelector('[data-whombat="dev_7KQ2M4XD"]') as HTMLElement;
+    expect(within(own).getByText(HOME_TEXT.elsewhere)).toBeTruthy();
+    expect(within(own).queryByRole('button')).toBeNull();
+    expect(
+      within(other).getByRole('button', { name: HOME_TEXT.device('browser').letInName('Studio') }),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: new RegExp(`^${HOME_TEXT.add}`) })).toBeTruthy();
   });
 
   it('shows the code once the terms are agreed, with its countdown and the account passkey’s words', async () => {
