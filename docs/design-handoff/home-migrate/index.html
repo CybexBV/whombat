@@ -273,10 +273,13 @@
   .wz-foot .sp { margin-left: auto; }
   .wz-foot .note { font-size: 13px; color: var(--mut); }
   .app[data-phone] .wz-foot { position: sticky; bottom: 0; z-index: 2; flex-direction: column; align-items: stretch; gap: 8px; margin: 20px -16px -32px; padding: 12px 16px 20px; background: var(--bg); }
-  .app[data-phone] .wz-foot .btn { width: 100%; }
-  .app[data-phone] .wz-foot .sp { margin-left: 0; }
+  .app[data-phone] .wz-foot > .btn { width: 100%; }
   .app[data-phone] .wz-foot .note { order: -1; text-align: center; }
-  .app[data-phone] .wz-foot .ph-hide { display: none; }
+  /* The web at phone width has no bar of its own for Back and Later: they sit under the step's button. */
+  .wz-foot .frow { display: flex; align-items: center; gap: 8px; }
+  .wz-foot .frow .sp { flex: 1; margin: 0; }
+  .phtop { margin-top: 14px; }
+  .phtop .btn { width: 100%; height: 44px; }
 
   /* Step 1: a Home Assistant to pick, each tested live. */
   .pk { display: grid; grid-template-columns: 22px 44px minmax(0, 1fr) minmax(0, 300px); gap: 14px 16px; align-items: start; padding: 18px 20px; border-top: 1px solid var(--line); cursor: pointer; }
@@ -967,8 +970,14 @@ function wizHead(step, h1, lead) {
     <div class="pstep"><small>${t('stepOf', { n: step })} · <b>${t(`step${step}`)}</b></small><div class="bars" aria-hidden="true">${bars}</div></div>`;
 }
 function wizFoot({ back = true, primary, note = '', disabled = false }) {
-  const b = back && !N() ? `<button class="btn lg ph-hide">${icon('back', 16)}${t('back')}</button>` : '';
-  return `<div class="wz-foot">${b}${note ? `<span class="note">${note}</span>` : ''}<span class="sp"></span>${P() ? '' : `<button class="btn lg ghost">${t('later')}</button>`}${primary ? `<button class="btn lg pri" ${disabled ? 'disabled' : ''}>${primary}</button>` : ''}</div>`;
+  const noteHtml = note ? `<span class="note">${note}</span>` : '';
+  const pri = primary ? `<button class="btn lg pri" ${disabled ? 'disabled' : ''}>${primary}</button>` : '';
+  const backBtn = (cls) => `<button class="btn ${cls}">${icon('back', 16)}${t('back')}</button>`;
+  // The iPhone app has Back and Later in its own bar at the top.
+  if (N()) return `<div class="wz-foot">${noteHtml}${pri}</div>`;
+  // The web at phone width: the step's button, then Back and Later in a row under it.
+  if (P()) return `<div class="wz-foot">${noteHtml}${pri}<div class="frow">${back ? backBtn('ghost') : ''}<span class="sp"></span><button class="btn ghost">${t('later')}</button></div></div>`;
+  return `<div class="wz-foot">${back ? backBtn('lg') : ''}${noteHtml}<span class="sp"></span><button class="btn lg ghost">${t('later')}</button>${pri}</div>`;
 }
 
 /* ===== 1. Which Home Assistant ===== */
@@ -1118,6 +1127,7 @@ function shadow() {
     <p class="kick">${haMark(14)}${t('kick')}</p>
     <div class="ptop"><h1 class="sm">${t('sh.h1')}</h1>${ready || P() ? '' : `<div class="acts"><button class="btn">${icon('swap', 16)}${t('sh.takeNow')}</button></div>`}</div>
     <p class="sub">${t('sh.sub')}</p>
+    ${!ready && P() ? `<div class="phtop"><button class="btn">${icon('swap', 16)}${t('sh.takeNow')}</button></div>` : ''}
     <div class="body">${banner}
       <div class="tiles four">
         ${tile(t('sh.matched'), pct(today.s), ready ? t('sh.matchedSub', { n: big(612) }) : `${t('sh.matchedSub', { n: big(4812) })} · <a>${t('sh.toExplain1')}</a>`)}

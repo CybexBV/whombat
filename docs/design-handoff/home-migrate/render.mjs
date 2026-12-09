@@ -36,7 +36,7 @@ add('shadow-ready-desktop-nl', 'shadow', 'light', 'desktop', '&lang=nl&day=ready
 for (const screen of ['pick', 'choose', 'shadow', 'takeover'])
   add(`${screen}-app-nl`, screen, 'light', 'native', '&lang=nl');
 // The web app at phone width (the Places bar instead of the phone's own bar).
-add('pick-phone-light', 'pick', 'light', 'phone');
+for (const screen of ['pick', 'bringin', 'rooms', 'choose', 'takeover']) add(`${screen}-phone-light`, screen, 'light', 'phone');
 add('shadow-phone-dark', 'shadow', 'dark', 'phone');
 
 const browser = await chromium.launch();
