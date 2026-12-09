@@ -70,7 +70,7 @@ export function LinkBackupCard({
           <div className={styles.rowMain}>
             <span className={styles.rowTitle}>{view.title}</span>
             <span className={`${styles.rowMeta} ${styles.rowMetaDot}`}>
-              <StatusDot tone={view.tone} size={8} label={view.line} /> {view.line}
+              <StatusDot tone={view.tone} size={8} label={null} /> {view.line}
             </span>
             {view.note ? (
               <span className={styles.rowMeta} data-row="link-backup-needs-link">
