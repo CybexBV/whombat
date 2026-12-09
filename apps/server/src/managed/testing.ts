@@ -31,6 +31,7 @@ import {
   type RuntimeFeedbackPullResponse,
   type RuntimeFeedbackReportersRequest,
   RuntimeKitEnvelopesRequest,
+  RuntimeLinkBackupSetRequest,
   RuntimeLinkMailSetRequest,
   type RuntimeLinkWhombatsResponse,
   RuntimeMailSendRequest,
@@ -627,6 +628,32 @@ export class FakeManager implements ManagerPort {
     this.linkOffs++;
     this.setLink('off');
     return this.link;
+  }
+  /**
+   * Link Backup as control turns it for the account: every switch the runtime asked for, kept in the Link state as the
+   * manager does (a quota of 50 GB). Answered only while Link runs (404 otherwise); `linkBackupFails` answers with that
+   * error instead.
+   */
+  linkBackupSets: z.output<typeof RuntimeLinkBackupSetRequest>[] = [];
+  linkBackupFails: ManagerCallError | null = null;
+  async linkBackupSet(request: z.input<typeof RuntimeLinkBackupSetRequest>) {
+    const state = this.link?.link.state;
+    if (!this.link || !(state === 'starting' || state === 'on' || state === 'grace'))
+      throw new ManagerCallError(MANAGER_PATHS.linkBackupSet, 404, 'unavailable', 'Whombat Link isn’t on');
+    if (this.linkBackupFails) throw this.linkBackupFails;
+    const body = RuntimeLinkBackupSetRequest.parse(request);
+    this.linkBackupSets.push(body);
+    const used = this.link.link.backup?.usedBytes ?? 0;
+    const deleteAt = body.on ? undefined : Math.floor(Date.now() / 1000) + 30 * 86_400;
+    this.link.link.backup = {
+      on: body.on,
+      quotaBytes: 50_000_000_000,
+      usedBytes: used,
+      ...(deleteAt ? { deleteAt: new Date(deleteAt * 1000).toISOString() } : {}),
+    };
+    return {
+      backup: { on: body.on, quotaBytes: 50_000_000_000, usedBytes: used, ...(deleteAt ? { deleteAt } : {}) },
+    };
   }
   /**
    * The claim links the runtime handed over (4.13), null for “none”; `linkClaimMissing` answers 404, as a manager from

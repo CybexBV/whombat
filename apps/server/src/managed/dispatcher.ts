@@ -286,6 +286,7 @@ async function applianceBackup(c: SessionOpContext) {
   return withOffsite(
     c.services,
     await withBringBack(c.services, summarizeBackup(status, BackupScope.options), status),
+    c.principal.protocolMinor,
   );
 }
 export const SESSION_HANDLERS: Readonly<Record<string, SessionHandler>> = {

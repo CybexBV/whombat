@@ -273,6 +273,7 @@ export const BACKUP_HANDLERS: Readonly<Record<string, BackupHandler>> = {
       summary: await withOffsite(
         c.services,
         await withBringBack(c.services, summarizeBackup(status, BackupScope.options), status),
+        c.principal.protocolMinor,
       ),
     };
   },

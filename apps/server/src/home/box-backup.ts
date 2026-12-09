@@ -217,6 +217,11 @@ registerChecks([{ check: OFFSITE_CHECK, startsOn: true }]);
 
 /** Failures in a row before the Inbox says so: the copy tries again after 15, 30 and 60 minutes, so a blip never shows. */
 export const OFFSITE_FAILURES = 3;
+/**
+ * Whombat Link's steps no retry heals (link-per-account.md): its space is full even after clearing older copies, or Link
+ * gives no access (Link or Link Backup off or ended). Said after the first failure: only the person can change them.
+ */
+const OFFSITE_SAY_AT_ONCE = new Set(['full', 'link']);
 /** How long the newest backups may wait for the copy before the Inbox says it is behind. */
 export const OFFSITE_LATE_MS = 2 * 24 * 60 * 60_000;
 
@@ -228,7 +233,11 @@ export function offsiteItem(offsite: BackupOffsite, now: Date, locale?: string |
   const place = offsitePlaceName(offsite);
   const since = offsite.lastCopyAt ?? offsite.configuredAt;
   const failing =
-    offsite.state === 'failing' && offsite.failedAttempts >= OFFSITE_FAILURES && offsite.lastFailure;
+    offsite.state === 'failing' &&
+    offsite.lastFailure &&
+    (offsite.failedAttempts >= OFFSITE_FAILURES ||
+      (offsite.failedAttempts >= 1 && OFFSITE_SAY_AT_ONCE.has(offsite.lastFailure.step))) &&
+    offsite.lastFailure;
   // Late only while backups wait: with none at the main place yet there is nothing to copy.
   const late =
     (offsite.state === 'behind' || offsite.state === 'first') &&
@@ -290,7 +299,12 @@ export async function boxBackupNeedsYou(ctx: SourceCtx): Promise<NeedsYouItem[]>
   const person = await loadPrincipalRow(ctx.db, ctx.personId);
   if (person?.kind !== 'person') return [];
   const nothing = !status.destination.configured && status.state === 'unprotected';
-  const ownDisk = status.destination.configured && status.destination.kind === 'local';
+  // Backups on the box's own disk with the copy at Whombat Link are this box's way of being covered without a NAS
+  // (link-per-account.md): its backups are watched like a place's, and the proposal of a place stays away.
+  const ownDisk =
+    status.destination.configured &&
+    status.destination.kind === 'local' &&
+    (await offsiteNow(services).catch(() => undefined))?.provider !== 'link';
   if (!nothing && !ownDisk && checkStartsOn('box.backup_late')) {
     const late = lateBackupItem(status, backupFailingSince(services), ctx.now, locale);
     if (late) return [late];

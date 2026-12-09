@@ -318,6 +318,7 @@ export const BACKUP_OPTIONS_HANDLERS: Readonly<Record<string, Handler>> = {
       summary: await withOffsite(
         c.services,
         await withBringBack(c.services, summarizeBackup(service, BackupScope.options), service),
+        c.principal.protocolMinor,
       ),
       places: places ? { places: places.places, currentPlaceId: places.currentPlaceId } : null,
       checkpoints,
