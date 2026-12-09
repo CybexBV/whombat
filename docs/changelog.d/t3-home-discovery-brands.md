@@ -1,3 +1,2 @@
-- Whombat Home can now scan your home network passively on first run, show official vendor logos offline (Shelly,
-  Victron, Philips Hue, Sonos, Zigbee), add discovered devices in one click, test manual IP addresses, and let you
-  manage floors, rooms, devices, time zone, and solar location directly without Home Assistant.
+- Whombat Home now spots compatible devices on your home network automatically on first setup, shows bundled offline vendor
+  logos, and lets you add or edit your home’s name, time zone, location, floors, rooms and devices directly without Home Assistant.
