@@ -27,7 +27,9 @@ screen. Each screen has its own pages of widgets and its own say in what pops up
 - Try a layout: it shows on the screen for a minute, then goes back, unless the person saves it.
 - The Software page: one widget filling a page of its own that shows software being made as it happens: the AI
   models, T3 Code’s coding threads, the council and builds on their way (“Builds from” an API connection with a build
-  feed), and up to two machines.
+  feed), and up to two machines. Each coding thread’s card says what it is busy with now (Reading, Thinking, Editing,
+  Testing, Fixing, Building, Shipping, With helpers), which test or build and for how long, and a thin line along its
+  foot shows its last half hour in the same colours (amber where a test failed).
 - A paired Home box: Add a widget has a Home row (a room, the lights, the blinds, energy now, the car charger, the
   ventilation, a door or gate). They follow the home within seconds, and their rows switch: tap a light, slide to dim
   it or move a blind, minus and plus for the heating, in any room the screen shows, locked or not. A door or gate opens

@@ -91,6 +91,7 @@ import type {
   DeskFlowSeat,
   DeskFlowsView,
   DeskFlowThread,
+  DeskFlowTrailPart,
 } from './types';
 import { appTone, type ChangeLook, changesInOrder, onItsWay, releaseLook, wayAlert } from './wayText';
 import { agoText, clockText, fillWords, screenNumberText } from './words';
@@ -932,6 +933,8 @@ function ThreadRow({
 }) {
   const fw = words.flows;
   const since = parse(t.since) <= now - 60_000 ? elapsed(t.since, now, words, locale) : undefined;
+  // What it is busy with says more than “Working”; waiting for the person, starting and leading a council say theirs.
+  const doing = t.state === 'working' ? t.doing : undefined;
   const helpers = Math.min(6, t.helpers ?? 0);
   const fed = inflow.find((x) => x.who === t.who)?.who ?? inflow[0]?.who;
   const others = inflow.filter((x) => x.who !== t.who).map((x) => x.who);
@@ -946,7 +949,13 @@ function ThreadRow({
           : fw.thread.council
     : councilLink
       ? `${fw.thread.council} ${councilLink.index + 1}/${councilLink.count}`
-      : fw.thread[t.state];
+      : doing
+        ? fw.doing[doing]
+        : fw.thread[t.state];
+  // The test, build or step of shipping it runs, with how long it has been at it.
+  const doingFor =
+    doing && parse(t.doingSince) <= now - 60_000 ? elapsed(t.doingSince, now, words, locale) : undefined;
+  const step = t.step && doingFor ? `${t.step} · ${doingFor}` : t.step;
 
   return (
     <div
@@ -979,7 +988,11 @@ function ThreadRow({
       <div className={f.rowTop}>
         <span className={f.dot} />
         <span className={cx(f.title, locked && f.hidden)}>{t.title}</span>
-        <span className={f.statePill} data-council-other={councilLink && !councilLink.shown ? '' : undefined}>
+        <span
+          className={f.statePill}
+          data-council-other={councilLink && !councilLink.shown ? '' : undefined}
+          data-doing={shownCouncil || councilLink ? undefined : doing}
+        >
           {pillText}
           {shownCouncil && shownCouncil.seats.length > 0 && (
             <span className={f.seatDots} aria-hidden="true">
@@ -1013,9 +1026,41 @@ function ThreadRow({
             ))}
           </span>
         )}
-        {change ? <ThreadChip look={change} /> : t.step && <span className={f.step}>{t.step}</span>}
+        {step && (
+          <span className={cx(f.step, change && f.stepBeside)} data-doing={doing}>
+            {step}
+          </span>
+        )}
+        {change && <ThreadChip look={change} />}
       </div>
+      {t.trail && t.trail.length > 0 && <Trail parts={t.trail} />}
     </div>
+  );
+}
+
+/**
+ * What a thread did over the last half hour as a thin line along its card's foot, oldest left, now at the right: each
+ * part in the colour of what it did then (the pill's colour for what it does now).
+ */
+function Trail({ parts }: { parts: readonly DeskFlowTrailPart[] }) {
+  let at = 0;
+  const placed = parts.map((p) => {
+    const key = at;
+    at += p.s;
+    return { key, p };
+  });
+  return (
+    <span className={f.trail} aria-hidden="true">
+      {placed.map(({ key, p }) => (
+        <i
+          key={key}
+          className={f.trailPart}
+          style={{ flexGrow: p.s }}
+          data-doing={p.doing}
+          data-failed={p.failed ? '' : undefined}
+        />
+      ))}
+    </span>
   );
 }
 

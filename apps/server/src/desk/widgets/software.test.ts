@@ -1445,6 +1445,22 @@ describe('the machines and the newest thing that happened', () => {
     expect(view.machinesState).toBeUndefined();
   });
 
+  it('says on a thread’s card what it is busy with, and on a locked screen not which test', () => {
+    const key = flowKey('con_t3', 'b');
+    const since = NOW.getTime() - 120_000;
+    const trail = [{ s: 1780 }, { doing: 'testing' as const, s: 20, failed: true }];
+    const doings = new Map([
+      [key, { doing: { doing: 'fixing' as const, what: 'screens' as const, since }, trail }],
+    ]);
+    const view = flows(parts({ doings }));
+    const card = view.threads.find((t) => t.id === key);
+    expect(card).toMatchObject({ doing: 'fixing', doingSince: new Date(since).toISOString(), trail });
+    expect(card?.step).toContain('Screen checks');
+    const locked = lockedFlows(view, 'Unlock to see it').threads.find((t) => t.id === key);
+    expect(locked).toMatchObject({ doing: 'fixing', trail });
+    expect(locked?.step).toBeUndefined();
+  });
+
   it('says why there are no machines', () => {
     const view = flows(parts({ machines: { machines: [], state: 'down' }, news: null }));
     expect(view.machines).toBeUndefined();

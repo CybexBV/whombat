@@ -863,8 +863,107 @@
   text-overflow: ellipsis;
 }
 
-.row[data-state="waiting"] .step {
+/* Beside the change's chip the step keeps its words and the chip's give way. */
+.stepBeside {
+  flex: 0 1 auto;
+  max-width: 58%;
+}
+
+.row[data-state="waiting"] .step,
+.step[data-doing="fixing"] {
   color: var(--warn-text);
+}
+
+.step[data-doing="testing"] {
+  color: var(--ok-text);
+}
+
+/* What a thread is busy with: the pill and its trail share one colour for each. */
+.statePill[data-doing="editing"] {
+  background: color-mix(in srgb, var(--chart4) 24%, transparent);
+  color: var(--ink);
+}
+
+.statePill[data-doing="testing"] {
+  background: color-mix(in srgb, var(--ok) 20%, transparent);
+  color: var(--ok-text);
+}
+
+.statePill[data-doing="fixing"] {
+  background: color-mix(in srgb, var(--warn) 22%, transparent);
+  color: var(--warn-text);
+}
+
+.statePill[data-doing="building"] {
+  background: color-mix(in srgb, var(--chart1) 24%, transparent);
+  color: var(--ink);
+}
+
+.statePill[data-doing="shipping"] {
+  background: color-mix(in srgb, var(--brand) 24%, transparent);
+  color: var(--ink);
+}
+
+.statePill[data-doing="helpers"] {
+  background: color-mix(in srgb, var(--chart4) 12%, transparent);
+}
+
+.trail {
+  position: absolute;
+  right: 12px;
+  bottom: 2px;
+  left: 14px;
+  display: flex;
+  height: 2px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  pointer-events: none;
+}
+
+.trailPart {
+  flex-basis: 0;
+  min-width: 0;
+}
+
+.trailPart[data-doing="thinking"] {
+  background: color-mix(in srgb, var(--ink) 18%, transparent);
+}
+
+.trailPart[data-doing="reading"] {
+  background: color-mix(in srgb, var(--ink) 34%, transparent);
+}
+
+.trailPart[data-doing="command"] {
+  background: color-mix(in srgb, var(--ink) 52%, transparent);
+}
+
+.trailPart[data-doing="editing"] {
+  background: var(--chart4);
+}
+
+.trailPart[data-doing="helpers"] {
+  background: color-mix(in srgb, var(--chart4) 45%, transparent);
+}
+
+.trailPart[data-doing="testing"] {
+  background: var(--ok);
+}
+
+.trailPart[data-doing="fixing"] {
+  background: color-mix(in srgb, var(--warn) 55%, transparent);
+}
+
+.trailPart[data-doing="building"] {
+  background: var(--chart1);
+}
+
+.trailPart[data-doing="shipping"] {
+  background: var(--brand);
+}
+
+.trailPart[data-doing="testing"][data-failed] {
+  background: var(--warn);
 }
 
 /* 4. Dedicated Whombat (Dusty) Card ------------------------------------------------------------------------------- */

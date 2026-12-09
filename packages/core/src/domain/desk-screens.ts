@@ -17,6 +17,7 @@
 
 import { z } from 'zod';
 import { coreTree, type WordTree } from '../i18n/catalog.js';
+import { DeskFlowThreadDoing } from './desk-flow-doing.js';
 import { DeskShow } from './desk-glance.js';
 import { displayLine as line } from './display-text.js';
 import { LOOK_FIX_LABEL_MAX, LookResearchState } from './look-research.js';
@@ -714,10 +715,10 @@ export type DeskFlowMaker = z.infer<typeof DeskFlowMaker>;
 
 /**
  * A coding thread at work: its title and project, who answers it (`who`, `model`), how it is (`working`, `waiting` for
- * the person, `starting`, leading a `council`), what it does now (`step`), since when, and its helpers at work. `id` is a
- * short key of its own, stable while it works, so the screen can keep its row in place.
+ * the person, `starting`, leading a `council`), what it does now (`step`, `doing`), since when, its helpers at work.
+ * `id`, a short key of its own, stays while it works, so the screen keeps its row in place.
  */
-export const DeskFlowThread = z.object({
+export const DeskFlowThread = DeskFlowThreadDoing.extend({
   id: z.string().regex(/^[A-Za-z0-9_-]{4,24}$/),
   title: line(120),
   project: line(40).optional(),

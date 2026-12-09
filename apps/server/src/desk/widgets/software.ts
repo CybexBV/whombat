@@ -71,6 +71,7 @@ import {
   seatResultOf,
   t3Council,
 } from './software-council';
+import { readDoings, type ThreadDoing, withDoing } from './software-doing';
 import {
   fleetOnce,
   hostOf,
@@ -887,6 +888,8 @@ export interface SoftwareParts {
   ship: DeskBuildFeedShip | null;
   /** The threads at work on each branch the builds name, to call each change on its way by its thread. */
   branchThreads?: ReadonlyMap<string, readonly BranchThread[]> | undefined;
+  /** What each thread at work does now and did over the last half hour, by its card's key. */
+  doings?: ReadonlyMap<string, ThreadDoing> | undefined;
   buildsMissing: boolean;
   buildsDown: boolean;
   /** The machines the software is made on, or why there are none. */
@@ -941,13 +944,18 @@ export async function readSoftware(
   ]);
   const shipNow = ship?.value ?? (builds ? keptShip(builds.id, ctx.now) : null);
   const key = softwarePageKey(ctx, opts);
-  const [branchThreads, seatResults] = await Promise.all([
+  const [branchThreads, seatResults, doings] = await Promise.all([
     // Only a feed that says its changes needs to know which branch each thread works on.
     shipNow?.changes?.length && code?.value && t3
       ? readBranchThreads(services, t3, code.value, ctx.now).catch(() => undefined)
       : Promise.resolve(undefined),
     code?.value && t3
       ? readT3SeatResults(services, t3, code.value, ctx.now.getTime()).catch(() => undefined)
+      : Promise.resolve(undefined),
+    code?.value && t3
+      ? readDoings(code.value, (a) => callT3(services, t3, 't3_thread_read', a), ctx.now).catch(
+          () => undefined,
+        )
       : Promise.resolve(undefined),
   ]);
   // After the builds, which name the machines they run on.
@@ -978,6 +986,7 @@ export async function readSoftware(
     whombatWork,
     ship: shipNow,
     ...(branchThreads ? { branchThreads } : {}),
+    ...(doings ? { doings } : {}),
     buildsMissing: !builds,
     buildsDown: !!ship?.down,
     machines,
@@ -1342,7 +1351,7 @@ export function softwareView(id: string, p: SoftwareParts): Resolved {
 
   const threads = (code?.threads ?? []).map((t) => {
     const inflow = flow.inflow.get(t.id);
-    return inflow?.length ? { ...t, inflow } : t;
+    return withDoing(inflow?.length ? { ...t, inflow } : t, p.doings?.get(t.id), p.locale);
   });
   // “Answering” counts the work its tokens flow into now, as the ribbons show it.
   const busy = (maker: DeskFlowMakerId) => flow.answering[maker];
