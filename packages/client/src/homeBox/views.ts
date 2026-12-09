@@ -1302,7 +1302,12 @@ export function homeChartDay(history: History): HomeChartDay {
 export interface HomeBoxSettingsRowsView {
   reads: string;
   readsNote: string;
+  /** Which channel and how its updates stand: “Production updates. Up to date. …” (HOM-109). */
   updates: string;
+  /** How its updates stand, without the channel: beside the owner's choice of channel. */
+  updatesState: string;
+  /** The channel the Home box takes its updates from: Production (`stable`) or Beta (`beta`). */
+  channel: 'stable' | 'beta';
   backups: string;
   backupLast: string;
   wallScreens: string;
@@ -1334,22 +1339,49 @@ export function homeBoxSettingsRows(
   });
   const u = settings.updates;
   const last = settings.backups.last;
+  const updatesState =
+    u.state === 'available' && u.available
+      ? fill(w.updateAvailable, { version: u.available })
+      : u.state === 'installing'
+        ? w.updateInstalling
+        : u.state === 'went_back'
+          ? w.updateWentBack
+          : w.upToDate;
   return {
     reads: reads.length ? `${homeList(reads, o.locale)}.` : '',
     readsNote: switching ? w.readsNoteSwitching : w.readsNote,
-    updates:
-      u.state === 'available' && u.available
-        ? fill(w.updateAvailable, { version: u.available })
-        : u.state === 'installing'
-          ? w.updateInstalling
-          : u.state === 'went_back'
-            ? w.updateWentBack
-            : w.upToDate,
+    updates: `${u.channel === 'beta' ? w.updatesFromBeta : w.updatesFromStable} ${updatesState}`,
+    updatesState,
+    channel: u.channel,
     backups: w.backupsText,
     backupLast: last
       ? fill(w.backupLast, { when: homeSince(last.at, o), size: formatHomeBytes(last.bytes, o.locale) })
       : w.backupNone,
     wallScreens: w.wallScreensText,
     wallScreensNote: switching ? w.wallScreensNoteSwitching : w.wallScreensNote,
+  };
+}
+
+/** The owner's choice of update channel in the Updates row (HOM-109): Production (`stable`) or Beta (`beta`). */
+export interface HomeBoxChannelChoiceView {
+  label: string;
+  options: readonly { value: 'stable' | 'beta'; label: string }[];
+  /** Moving to Production never installs an older version. */
+  note: string;
+  switched: (channel: 'stable' | 'beta') => string;
+  failed: string;
+}
+
+export function homeBoxChannelChoice(o: HomeViewOptions = {}): HomeBoxChannelChoiceView {
+  const w = words(o).box;
+  return {
+    label: w.channelLabel,
+    options: [
+      { value: 'stable', label: w.channelStable },
+      { value: 'beta', label: w.channelBeta },
+    ],
+    note: w.channelNote,
+    switched: (channel) => (channel === 'beta' ? w.channelSwitchedBeta : w.channelSwitchedStable),
+    failed: w.channelFailed,
   };
 }

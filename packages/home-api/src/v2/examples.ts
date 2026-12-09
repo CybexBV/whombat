@@ -338,6 +338,10 @@ export const CALL_EXAMPLES = {
     output: { on: true, state: 'connected', since: '2026-12-11T08:00:00+01:00', host: 'linden.whombat.app' },
   },
   'ownLink.set': { input: { on: false }, output: { on: false, state: 'off', since: null } },
+  'updates.channel.set': {
+    input: { channel: 'beta' },
+    output: { channel: 'beta', state: 'up_to_date', available: null, checkedAt: '2026-12-11T08:00:00+01:00' },
+  },
   ...RULE_CALL_EXAMPLES,
 } as const satisfies { [N in HomeCallName]: { input: unknown; output: unknown } };
 

@@ -29,6 +29,8 @@ export const DEV_SMTP_URL = 'smtp://localhost:51025';
 
 /** The hosted UI's origin outside production (`WHOMBAT_APP_URL`): the web app's development server (`pnpm dev:web`). */
 export const DEV_APP_URL = 'http://localhost:5180';
+/** Where Whombat Home's releases are published (docs/decisions/home.md HOM-110): `WHOMBAT_HOME_RELEASES_URL`'s default. */
+export const HOME_RELEASES_DEFAULT_URL = 'https://downloads.whombat.com/home';
 
 export const ConfigSchema = z
   .object({
@@ -228,8 +230,9 @@ export const ConfigSchema = z
     /**
      * Whombat Home's release channel (docs/decisions/home.md): the base URL a paired Home box's updates come from, read
      * as `<url>/<stable|beta>/channel.json`, `…/releases/<version>/release.json` and the release's file, and handed to the
-     * Home box unread (it checks every signature itself). Unset or empty: none, and the Home box hears `no_channel`.
-     * https, or http outside production.
+     * Home box unread (it checks every signature itself). Unset: `HOME_RELEASES_DEFAULT_URL`, where Whombat Home's
+     * release job publishes (HOM-110; `loadConfig` fills it in). Set but empty: none, and the Home box hears
+     * `no_channel`. https, or http outside production.
      */
     WHOMBAT_HOME_RELEASES_URL: z.preprocess(
       (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
@@ -782,6 +785,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     ),
   );
   const { env: resolved, issues } = resolveSecretFiles(cleaned);
+  // Home's releases (HOM-110): unset takes the address Whombat Home publishes to; set but empty turns the relay off.
+  if (env.WHOMBAT_HOME_RELEASES_URL === undefined)
+    resolved.WHOMBAT_HOME_RELEASES_URL = HOME_RELEASES_DEFAULT_URL;
   // The admin socket lives in the unit's RuntimeDirectory unless configured (NX-20); outside production in
   // WHOMBAT_HOME (HE-49).
   if (!resolved.WHOMBAT_ADMIN_SOCKET)
