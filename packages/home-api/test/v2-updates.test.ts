@@ -49,7 +49,8 @@ describe('Home API 2.2: the owner chooses the update channel', () => {
     });
     expect(readCall('home_box', 'updates.channel.set', input, HOME_UPDATE_CHANNEL_MINOR, 1).ok).toBe(false);
     expect(
-      readCall('home_box', 'updates.channel.set', input, HOME_UPDATE_CHANNEL_MINOR, HOME_UPDATE_CHANNEL_MINOR).ok,
+      readCall('home_box', 'updates.channel.set', input, HOME_UPDATE_CHANNEL_MINOR, HOME_UPDATE_CHANNEL_MINOR)
+        .ok,
     ).toBe(true);
   });
 });
