@@ -81,6 +81,17 @@ describe('three people on one Home box', () => {
     });
   });
 
+  it('lets only the owner choose the update channel, and keeps the choice', async () => {
+    const home = createFakeHomeApp({ as: 'owner', now });
+    expect((await home.session.call('settings', {})).updates.channel).toBe('stable');
+    const updates = await home.session.call('updates.channel.set', { channel: 'beta' });
+    expect(updates).toMatchObject({ channel: 'beta', state: 'up_to_date' });
+    expect((await home.session.call('settings', {})).updates.channel).toBe('beta');
+    await expect(app.admin.session.call('updates.channel.set', { channel: 'beta' })).rejects.toMatchObject({
+      error: { code: 'not_allowed' },
+    });
+  });
+
   it('removes one person without touching the others', async () => {
     const home = createFakeHomeApp({ as: 'owner', now });
     await home.session.call('people.remove', { person: PEOPLE.ines.person });

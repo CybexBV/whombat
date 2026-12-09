@@ -1,9 +1,17 @@
 // @vitest-environment jsdom
-import type { QueryClient } from '@tanstack/react-query';
-import { renderHook } from '@testing-library/react';
+import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, renderHook } from '@testing-library/react';
+import { createElement, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import type { HomeConnection, HomeConnectionState } from './connection';
-import { useHomeBoxQueryClient, useHomeConnectionState } from './react';
+import { createFakeHomeApp } from './fake';
+import {
+  homeAppQueryKey,
+  makeHomeBoxQueryClient,
+  useHomeBoxQueryClient,
+  useHomeConnectionState,
+  useHomeUpdatesChannelSet,
+} from './react';
 
 describe('useHomeBoxQueryClient', () => {
   it('creates a new QueryClient synchronously during render when switching boxes and clears the old one', () => {
@@ -66,5 +74,20 @@ describe('useHomeConnectionState', () => {
     rerender({ conn: connection });
     rerender({ conn: connection });
     expect(subscribe).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useHomeUpdatesChannelSet', () => {
+  it('puts the Home box’s answer into the cached settings’ updates', async () => {
+    const home = createFakeHomeApp({ as: 'owner', now: () => new Date('2026-12-12T14:00:00+01:00') });
+    const qc = makeHomeBoxQueryClient();
+    qc.setQueryData(homeAppQueryKey('settings'), await home.session.call('settings', {}));
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: qc }, children);
+    const { result } = renderHook(() => useHomeUpdatesChannelSet(home.session), { wrapper });
+    await act(() => result.current.mutateAsync({ channel: 'beta' }));
+    expect(
+      qc.getQueryData<{ updates: { channel: string } }>(homeAppQueryKey('settings'))?.updates.channel,
+    ).toBe('beta');
   });
 });

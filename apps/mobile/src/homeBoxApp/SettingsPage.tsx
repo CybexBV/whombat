@@ -1,6 +1,7 @@
 /**
  * A Home box's own settings on the phone (docs/decisions/home.md): how the phone reaches it now, for its owner the
- * Control switch that pauses all control at once and the switch for its own Link, People (who may come in, and how),
+ * Control switch that pauses all control at once and the switch for its own Link, its updates (the owner chooses
+ * Production or Beta; an admin reads which), People (who may come in, and how),
  * this Home box (its version and its key, the whole key a tap away) and the person's role here.
  */
 import { homeRulesSpoken } from '@whombat/client/home-box';
@@ -20,6 +21,7 @@ import { Touchable } from '../ui/Touchable';
 import { HomeConnectionLine } from './ConnectionLine';
 import { useHomeBoxScope } from './here';
 import { OwnLinkPart } from './OwnLinkPart';
+import { UpdatesPart } from './UpdatesPart';
 
 export function HomeBoxSettingsPage({ back }: { back?: string }) {
   const here = useHomeBoxScope();
@@ -51,6 +53,7 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
           <OwnLinkPart here={here} />
         </Card>
       ) : null}
+      <UpdatesPart here={here} />
       <Card>
         <LinkRow
           icon={Users}

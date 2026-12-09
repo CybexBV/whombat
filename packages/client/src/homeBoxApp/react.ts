@@ -163,4 +163,23 @@ export function useHomeInviteChanges(api: HomeAppApi | null) {
 export function useHomeOwnLinkSet(api: HomeAppApi | null) {
   return useHomeChange(api, 'ownLink.set', ['ownLink']);
 }
+
+/**
+ * The owner's choice of the channel the Home box takes its updates from, Production (`stable`) or Beta (`beta`) (Home
+ * API 2.2, `updates.channel.set`, HOM-109): the Home box's answer goes straight into the cached settings' `updates`.
+ */
+export function useHomeUpdatesChannelSet(api: HomeAppApi | null) {
+  const qc = useQueryClient();
+  return useMutation<HomeCallOutput<'updates.channel.set'>, unknown, HomeCallInput<'updates.channel.set'>>({
+    mutationFn: (input) => {
+      if (!api) throw new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() });
+      return api.call('updates.channel.set', input);
+    },
+    onSuccess: (updates) => {
+      qc.setQueryData<HomeCallOutput<'settings'>>(homeAppQueryKey('settings'), (prev) =>
+        prev ? { ...prev, updates } : prev,
+      );
+    },
+  });
+}
 export * from './rulesReact';

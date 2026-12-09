@@ -5,7 +5,14 @@
  * recovery code, and for the owner first the Control switch that pauses all control, then the switch for the Home box's
  * own Link. Everything goes through the person's own sealed session (`useHomeApi`).
  */
-import { homeBoxSettingsRows, homeBoxWords, homeRulesSpoken } from '@whombat/client/home-box';
+import {
+  type HomeBoxSettingsRowsView,
+  homeBoxChannelChoice,
+  homeBoxSettingsRows,
+  homeBoxWords,
+  homeRulesSpoken,
+  homeUpdateChannelSpoken,
+} from '@whombat/client/home-box';
 import { useHomeBoxSettings } from '@whombat/client/home-box/react';
 import {
   fillWords,
@@ -15,11 +22,16 @@ import {
   homePowers,
   homeRoleView,
 } from '@whombat/client/home-box-app';
-import { useHomeOwnLink, useHomeOwnLinkSet } from '@whombat/client/home-box-app/react';
+import {
+  useHomeOwnLink,
+  useHomeOwnLinkSet,
+  useHomeUpdatesChannelSet,
+} from '@whombat/client/home-box-app/react';
 import { House } from 'lucide-react';
 import { useEffect, useId, useMemo } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { SegmentedControl } from '../../components/SegmentedControl';
 import { useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
 import { useWebI18n } from '../../i18n/provider';
@@ -99,10 +111,15 @@ function Settings({ here }: { here: HomeBoxHere }) {
             {powers.setUp && rows && settings.data ? (
               <>
                 <SourcesRow reads={rows.reads} readsNote={rows.readsNote} />
-                <div className={hb.row} data-home-box-row="updates">
-                  <dt className={hb.rowLabel}>{b.updates}</dt>
-                  <dd className={hb.rowText}>{rows.updates}</dd>
-                </div>
+                {/* The owner chooses the channel (2.2); everyone else reads which it is. */}
+                {powers.decide && here.state.phase === 'open' && homeUpdateChannelSpoken(here.state.api) ? (
+                  <UpdatesChannelRow here={here} rows={rows} label={b.updates} />
+                ) : (
+                  <div className={hb.row} data-home-box-row="updates">
+                    <dt className={hb.rowLabel}>{b.updates}</dt>
+                    <dd className={hb.rowText}>{rows.updates}</dd>
+                  </div>
+                )}
                 {/* The recovery code and restoring a backup are the owner's. */}
                 {powers.decide ? (
                   <BackupsRow settings={settings.data} text={rows.backups} last={rows.backupLast} />
@@ -157,6 +174,60 @@ function OwnLinkRow({ here }: { here: HomeBoxHere }) {
           set.mutate({ on: next }, { onError: () => toast.show(words.settings.ownLinkFailed) })
         }
         data-home-own-link=""
+      />
+    </div>
+  );
+}
+
+/**
+ * The owner's Updates row (HOM-109): how the updates stand, and the choice of channel, Production or Beta, as This
+ * Whombat's own “Updates from” row offers it. Moving to Production never installs an older version.
+ */
+function UpdatesChannelRow({
+  here,
+  rows,
+  label,
+}: {
+  here: HomeBoxHere;
+  rows: HomeBoxSettingsRowsView;
+  label: string;
+}) {
+  const { tag } = useWebI18n();
+  const choice = useMemo(() => homeBoxChannelChoice({ locale: tag }), [tag]);
+  const toast = useToast();
+  const ids = useId();
+  const set = useHomeUpdatesChannelSet(here.app);
+  // While the change goes, the choice stands where it was put.
+  const channel = set.isPending && set.variables ? set.variables.channel : rows.channel;
+  return (
+    <div className={cx(hb.row, hb.switchRow)} data-home-box-row="updates">
+      <dt id={`${ids}-label`} className={hb.rowLabel}>
+        {label}
+      </dt>
+      <dd className={hb.rowText} aria-live="polite">
+        {rows.updatesState}
+        <small id={`${ids}-note`} className={hb.rowSmall} data-home-channel-note="">
+          {choice.note}
+        </small>
+      </dd>
+      <SegmentedControl
+        size="sm"
+        role="radiogroup"
+        label={choice.label}
+        describedBy={`${ids}-note`}
+        disabled={set.isPending}
+        value={channel}
+        onChange={(next) => {
+          if (next === rows.channel) return;
+          set.mutate(
+            { channel: next },
+            {
+              onSuccess: (u) => toast.show(choice.switched(u.channel)),
+              onError: () => toast.show(choice.failed),
+            },
+          );
+        }}
+        options={choice.options}
       />
     </div>
   );
