@@ -103,7 +103,10 @@ export interface HomeBoxEntry {
   you: { person: string; name: string; role: HomeRole } | null;
   /** The person's Whombats that link it, in the pool's order. */
   via: HomeBoxVia[];
-  /** What the app tries now, in order: the home network, Whombats whose link is up, the Home box's own Link. */
+  /**
+   * What the app tries now, in order: the home network, the Home box's own Link, then Whombats whose link is up. A Home
+   * box works on its own: a Whombat is only the way when neither of its own ways answers.
+   */
   reach: HomeBoxReach[];
 }
 
@@ -180,8 +183,6 @@ export function homeBoxEntries(input: {
     const own = ownByBox.get(entry.box);
     if (input.app === 'phone' && own?.address)
       entry.reach.push({ route: 'home_network', address: own.address, handle: own.handle });
-    for (const via of entry.via)
-      if (via.link === 'connected') entry.reach.push({ route: 'whombat', device: via.device });
     // The own Link is a way only with somewhere to open it: its own address, or its device for a relay ticket. Until
     // the Home box has either, the row says it can't be reached rather than promising a way that can't open.
     if (own?.ownLink && (own.host || own.device)) {
@@ -191,6 +192,9 @@ export function homeBoxEntries(input: {
         ...(own.device ? { device: own.device } : {}),
       });
     }
+    // A Whombat that links it comes last: the Home box's own ways first, so it never needs a Whombat to be reached.
+    for (const via of entry.via)
+      if (via.link === 'connected') entry.reach.push({ route: 'whombat', device: via.device });
   }
   return [...entries.values()];
 }
