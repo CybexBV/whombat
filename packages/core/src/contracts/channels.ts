@@ -2,7 +2,8 @@
  * Channels (session minor 24; Whombat members-channels.md): rooms the owner or an admin makes, threaded like Chat, open
  * to everyone on the Whombat or (minor 26) only to the members picked. Everyone lists the channels they see and their
  * threads, reads and settles threads and keeps their own read markers; only the owner and admins make, rename, archive
- * and set one up. Messages in a channel go through `messages.*` as in any
+ * and set one up, and (minor 125) only the owner deletes an archived one for good. Messages in a channel go through
+ * `messages.*` as in any
  * conversation. Session ops too (`channels.*`), and on a member's session among the few it resolves.
  */
 import { z } from 'zod';
@@ -77,6 +78,17 @@ export const UpdateChannelBody = z
 export type UpdateChannelBody = z.input<typeof UpdateChannelBody>;
 
 /**
+ * `channels.delete` (minor 125): the channel that went and how many messages went with it. Refused (`conflict`) while
+ * it isn't archived (`channel_not_archived`) or while something in it is still going on or waits for someone
+ * (`channel_busy`).
+ */
+export const DeleteChannelResponse = z.object({
+  conversationId: ConversationId,
+  removed: z.number().int().nonnegative(),
+});
+export type DeleteChannelResponse = z.infer<typeof DeleteChannelResponse>;
+
+/**
  * A channel's thread: a Chat thread without its room. A channel's threads are nobody's own, so none carries a runtime
  * choice; `waiting` says something in it waits for the owner.
  */
@@ -137,6 +149,15 @@ export const channelEndpoints = {
     params: ChannelParams,
     body: UpdateChannelBody,
     response: ChannelResponse,
+  }),
+  delete: endpoint({
+    id: 'channels.delete',
+    method: 'DELETE',
+    path: '/burrows/:burrow/channels/:conversationId',
+    summary:
+      'Delete an archived channel for good (the owner, session minor 125): its threads, messages and files go, nobody sees it any more and what posted there stops. Refused while something in it is still going on or waits for someone.',
+    params: ChannelParams,
+    response: DeleteChannelResponse,
   }),
   people: endpoint({
     id: 'channels.people',

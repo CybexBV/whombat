@@ -130,6 +130,7 @@ async function conversation(run: RestoreRun, r: BackupConversationRecord): Promi
       assistantListens: r.assistantListens,
       chatArchivedAt: r.chatArchivedAt ? new Date(r.chatArchivedAt) : null,
       channelVisibility: picked ? 'picked' : null,
+      channelDeletedAt: r.deletedAt ? new Date(r.deletedAt) : null,
       createdAt: new Date(r.createdAt),
     });
     run.remember(r.id, id, 'conversation');

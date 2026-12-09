@@ -74,6 +74,11 @@ export const MEMBERS_WORDS = treeCatalogs(
       members_later: 'That comes with the next update of this Whombat.',
       /** A member's name may not be the owner's or the assistant's. */
       name_taken: 'Someone here has that name already. Pick another one.',
+      /** Only an archived channel is deleted for good. */
+      channel_not_archived: 'Archive this channel first, then delete it.',
+      /** A task, an approval or an answer still lives in the channel. */
+      channel_busy:
+        'Something in this channel is still going on or waits for someone. Delete it once that’s done.',
       failed: 'That didn’t work. Try again.',
     },
   },
@@ -134,6 +139,9 @@ export const MEMBERS_WORDS = treeCatalogs(
       endpoint_enrolled: 'Dit apparaat is al binnen.',
       members_later: 'Dat komt met de volgende update van deze Whombat.',
       name_taken: 'Iemand hier heeft die naam al. Kies een andere.',
+      channel_not_archived: 'Archiveer dit kanaal eerst en verwijder het dan.',
+      channel_busy:
+        'Er loopt nog iets in dit kanaal of er wacht iets op iemand. Verwijder het als dat klaar is.',
       failed: 'Dat lukte niet. Probeer het opnieuw.',
     },
   },

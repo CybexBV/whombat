@@ -9,6 +9,10 @@
  * members sent with `everyone` are ignored. The owner and admins see every channel, so they are never on a list.
  * Narrowing who sees a channel waits while the release the box would go back to after a failed update doesn't know
  * who sees which channel (`refusePickedChannelsLater`); opening one to everyone never waits.
+ *
+ * Only the owner deletes a channel, and only an archived one with nothing still going on in it (`deleteChannel`): its
+ * messages, files, read markers and who-sees-it rows go and its schedules end, while the row stays, marked deleted and
+ * seen by nobody, so the runs, approvals and schedules that name it still find their room.
  */
 import {
   AssistantListens,
@@ -22,14 +26,31 @@ import {
   type RealtimeEvent,
   topics,
 } from '@whombat/core';
-import { and, asc, eq, inArray, isNull, like, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, like, ne, or } from 'drizzle-orm';
 import { z } from 'zod';
+import { announceRemoval, removeMessages, threadsHoldingWork } from '../commands/message-edits';
 import type { ApplyContext, TxSession } from '../commit/types';
 import { defineCommand } from '../commit/types';
 import type { Tx } from '../db/client';
-import { channelMembers, conversations, principals } from '../db/schema/index';
+import {
+  agentSchedules,
+  approvals,
+  attachments,
+  automationRuns,
+  channelMembers,
+  channelNotify,
+  chatThreadEngines,
+  chatThreadRuntimes,
+  conversations,
+  dispatches,
+  principals,
+  readStates,
+  runs,
+} from '../db/schema/index';
 import { ownerOnlyError, peopleOnWhombat } from '../domain/people-on-whombat';
-import { ApiError, badRequest } from '../lib/errors';
+import { publishFilesChanged } from '../files/space-commands';
+import { ApiError, badRequest, notFound } from '../lib/errors';
+import { endSchedule } from '../schedules/commands';
 import type { Services } from '../services';
 import {
   type ChannelAccessRow,
@@ -45,6 +66,7 @@ import { channelRow } from './view';
 /** The signed events (ids only, never names or topics). */
 export const CHANNEL_CREATED_EVENT = 'channel.created';
 export const CHANNEL_UPDATED_EVENT = 'channel.updated';
+export const CHANNEL_DELETED_EVENT = 'channel.deleted';
 
 /** What the owner hears while channels wait for the next update. */
 export const CHANNELS_LATER_TEXT = 'Channels come with the next update of this Whombat.';
@@ -65,6 +87,16 @@ export async function refusePickedChannelsLater(services: Pick<Services, 'newerA
 
 /** What a member hears when they try what only the owner and admins do. */
 export const OWNER_ONLY_TEXT = 'Only the owner and admins of this Whombat make and change channels.';
+
+/** What an admin hears who tries to delete a channel: removing everyone's words for good is the owner's. */
+export const OWNER_DELETES_TEXT = 'Only the owner of this Whombat deletes a channel. You can archive it.';
+
+/** What the owner hears who deletes a channel that isn't archived (`channel_not_archived`). */
+export const NOT_ARCHIVED_TEXT = 'Archive this channel first, then delete it.';
+
+/** What the owner hears while something in the channel is still going on or waits for someone (`channel_busy`). */
+export const CHANNEL_BUSY_TEXT =
+  'Something in this channel is still going on or waits for someone. Delete it once that’s done.';
 
 /** What someone hears who picks a person who isn't a member here (an admin sees every channel anyway). */
 export const NOT_A_MEMBER_TEXT = 'Pick members of this Whombat who aren’t admins.';
@@ -113,6 +145,7 @@ export async function publishPeopleChanged(
       kind: conversations.kind,
       chatArchivedAt: conversations.chatArchivedAt,
       channelVisibility: conversations.channelVisibility,
+      channelDeletedAt: conversations.channelDeletedAt,
     })
     .from(conversations)
     .where(
@@ -338,5 +371,127 @@ export const updateChannel = defineCommand({
     });
     publishChannelsChanged(ctx, [...before, ...after], row.id, event.id);
     return { conversationId: row.id, changed };
+  },
+});
+
+/** Automation runs that haven't ended: they may still post in their room. */
+const OPEN_AUTOMATION_RUNS = ['queued', 'running', 'waiting', 'paused', 'needs_review'] as const;
+
+/**
+ * Whether something in the channel is still going on or waits for someone: an agent's turn queued or at work, a run
+ * live or paused, an approval waiting, an automation run that hasn't ended, or a card whose work isn't over (a plan
+ * with steps to go, an open guide, a report being worked on). Deleting would leave it without a room, or stop it
+ * halfway.
+ */
+async function channelHoldsWork(tx: Tx, conversationId: string): Promise<boolean> {
+  const [turn] = await tx
+    .select({ id: dispatches.id })
+    .from(dispatches)
+    .where(
+      and(
+        eq(dispatches.conversationId, conversationId),
+        inArray(dispatches.state, ['queued', 'claimed', 'running']),
+      ),
+    )
+    .limit(1);
+  if (turn) return true;
+  const [run] = await tx
+    .select({ id: runs.id })
+    .from(runs)
+    .where(and(eq(runs.conversationId, conversationId), inArray(runs.status, ['live', 'paused'])))
+    .limit(1);
+  if (run) return true;
+  const [approval] = await tx
+    .select({ id: approvals.id })
+    .from(approvals)
+    .where(and(eq(approvals.conversationId, conversationId), eq(approvals.state, 'pending')))
+    .limit(1);
+  if (approval) return true;
+  const [automationRun] = await tx
+    .select({ id: automationRuns.id })
+    .from(automationRuns)
+    .where(
+      and(
+        eq(automationRuns.conversationId, conversationId),
+        inArray(automationRuns.status, [...OPEN_AUTOMATION_RUNS]),
+      ),
+    )
+    .limit(1);
+  if (automationRun) return true;
+  return (await threadsHoldingWork(tx, conversationId)).size > 0;
+}
+
+/**
+ * Deletes an archived channel for good (the owner's): its messages with their files, reactions, pins, search documents
+ * and inbox rows, the files saved in its Files, everyone's read markers and levels there and who sees it. Its schedules
+ * end. The row stays, marked deleted, seen by nobody and with a slug of its own, so its name is free again; what named
+ * it (past runs, approvals, automations, which fall back as for an archived channel) still finds it. One signed event
+ * with ids and counts.
+ */
+export const deleteChannel = defineCommand({
+  name: 'delete_channel',
+  schema: z.object({ conversationId: ConversationId }),
+  async apply(tx, ctx, input) {
+    if (ctx.actor.kind !== 'person') throw ownerOnlyError(OWNER_DELETES_TEXT);
+    const viewer = await channelViewer(tx, ctx.burrow.id, ctx.actor.id);
+    if (!viewer || !seesEveryChannel(viewer)) throw ownerOnly();
+    if (viewer.role !== 'owner') throw ownerOnlyError(OWNER_DELETES_TEXT);
+    const found = await channelRow(tx, ctx.burrow.id, input.conversationId);
+    // Held until the commit: a message, a turn or a change that comes at the same time waits for it.
+    const [row] = await tx.select().from(conversations).where(eq(conversations.id, found.id)).for('update');
+    if (!row || row.channelDeletedAt) throw notFound('Channel');
+    if (!row.chatArchivedAt)
+      throw new ApiError('conflict', NOT_ARCHIVED_TEXT, { details: { code: 'channel_not_archived' } });
+    if (await channelHoldsWork(tx, row.id))
+      throw new ApiError('conflict', CHANNEL_BUSY_TEXT, { details: { code: 'channel_busy' } });
+
+    // Who sees it until now (the owner and the admins: it is archived), to tell their apps it went.
+    const before = await audienceIds(tx, row);
+    const removal = await removeMessages(ctx, row);
+    // The files saved in its Files without a message (or kept there when their message went) go with it.
+    const filed = await tx
+      .delete(attachments)
+      .where(eq(attachments.conversationId, row.id))
+      .returning({ blobKey: attachments.blobKey });
+    const keys = [...new Set(filed.map((f) => f.blobKey).filter((k): k is string => !!k))];
+    if (keys.length) {
+      const files = ctx.services.files;
+      ctx.after(async () => {
+        for (const key of keys) await files.removeIfUnused(key);
+      });
+    }
+    await tx.delete(readStates).where(eq(readStates.conversationId, row.id));
+    await tx.delete(channelNotify).where(eq(channelNotify.conversationId, row.id));
+    await tx.delete(channelMembers).where(eq(channelMembers.conversationId, row.id));
+    await tx.delete(chatThreadRuntimes).where(eq(chatThreadRuntimes.conversationId, row.id));
+    await tx.delete(chatThreadEngines).where(eq(chatThreadEngines.conversationId, row.id));
+    await tx
+      .update(conversations)
+      .set({ channelDeletedAt: ctx.now, slug: row.id, lastMessageAt: null })
+      .where(eq(conversations.id, row.id));
+    // Nothing posts in a channel nobody sees: its schedules end (their cards went with its messages).
+    const schedules = await tx
+      .select()
+      .from(agentSchedules)
+      .where(and(eq(agentSchedules.conversationId, row.id), ne(agentSchedules.status, 'ended')));
+    for (const schedule of schedules)
+      await endSchedule(ctx, schedule, 'cancelled', { signerId: ctx.actor.id, text: null, at: ctx.now });
+
+    const event = await ctx.emit({
+      type: CHANNEL_DELETED_EVENT,
+      kind: 'Messages',
+      text: null,
+      where: null,
+      payload: {
+        conversationId: row.id,
+        removed: removal.ids.length,
+        files: filed.length,
+        schedules: schedules.length,
+      },
+    });
+    await announceRemoval(ctx, row.id, removal, event.id);
+    if (filed.length && !removal.filesChanged) await publishFilesChanged(ctx, row.id, { eventId: event.id });
+    publishChannelsChanged(ctx, before, row.id, event.id);
+    return { conversationId: row.id, removed: removal.ids.length };
   },
 });
