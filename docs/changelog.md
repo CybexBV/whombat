@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 9 December 2026
 
+- A phone or browser a Whombat Home doesn’t know yet now says so plainly, names itself correctly, and tells you how to
+  get in, instead of showing empty tabs and a Try again that never helped.
 - A Whombat Home works on its own: your phone claims it straight on your Wi-Fi, offers its own Link right away, and
   the apps open it on its own pages, going through a Whombat only when nothing else reaches it.
 - Manage your Whombats can remove a Whombat Home from Your homes, also one that is off or gone: open its ⋯ and

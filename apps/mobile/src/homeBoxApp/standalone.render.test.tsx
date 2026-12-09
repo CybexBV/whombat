@@ -302,7 +302,11 @@ function hereWithLink(link: unknown, carried = false): HomeBoxHere {
     name,
     connection: fake.connection,
     state,
-    view: homeConnectionView(state, { home: name, viaName: () => null, hadOpen: true, ways: 1 }, 'en'),
+    view: homeConnectionView(
+      state,
+      { home: name, viaName: () => null, hadOpen: true, ways: 1, app: 'phone' },
+      'en',
+    ),
     app,
     api: homeSessionApi({ app, status: () => homeBoxStatus(entry, state, { openedAt: null }) }),
     role: 'owner',

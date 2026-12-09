@@ -138,7 +138,7 @@ function Here({
   const role: HomeRole | null = state.phase === 'open' ? state.you.role : (entry?.you?.role ?? null);
   const view = homeConnectionView(
     state,
-    { home: name, viaName: boxes.nameOf, hadOpen: held.hadOpen(), ways },
+    { home: name, viaName: boxes.nameOf, hadOpen: held.hadOpen(), ways, app: 'phone' },
     rawLocale,
   );
   const own = device.own;

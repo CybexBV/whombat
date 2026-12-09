@@ -43,6 +43,11 @@ export function HomeConnectionLine({ here }: { here: Pick<HomeBoxHere, 'view' | 
           {view.line}
         </Text>
       </View>
+      {view.detail ? (
+        <Text size={13.5} lh={1.4} color={theme.colors.mut}>
+          {view.detail}
+        </Text>
+      ) : null}
       {view.retry ? (
         <Button label={w.retry} variant="secondary" onPress={() => here.connection.retry()} />
       ) : null}

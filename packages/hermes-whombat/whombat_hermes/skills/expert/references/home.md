@@ -66,6 +66,9 @@ from their own phone, browser or Whombat.
 
 ## When something seems wrong
 
+- “This phone (or browser) isn’t one of your ways into … yet” → the Home box doesn't know this device. Make an invite for
+  yourself in its People on a phone or browser it does know and open it on this one, or join it from this phone on the
+  same Wi-Fi with Add a box (the owner says yes). Trying again doesn't help.
 - “Can't reach the Home box” → none of the person's Whombats has its link up now, its own Link is off (or has no
   address yet), or the Home box is off. The page keeps the last values and tries again by itself; Try again tries at
   once.
