@@ -390,7 +390,7 @@ export function useUpdateChannel(burrow: string) {
 }
 
 /**
- * Whether the Whombat deletes channels for good (`channels.delete`, minor 125): an app offers Delete on an archived
+ * Whether the Whombat deletes channels for good (`channels.delete`, minor 126): an app offers Delete on an archived
  * channel only then.
  */
 export function useChannelDelete(): boolean {

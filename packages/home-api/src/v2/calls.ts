@@ -15,9 +15,11 @@
  * A call changes nothing (it may be asked again after a lost answer), the Home box's own records, a device (`control`,
  * as 1.2: everyone on the Home box may control, and a Whombat's screen what it shows; from 2.1 `scenes.apply` too), its
  * people (people, roles, ways in, invites, joins, links' jobs), from 2.1 the rules and scenes it runs (`rules`), the
- * backups a Whombat keeps, a Whombat's links, or a tunnel. Only a rule's calls change Home Assistant: switching a rule
- * on switches the automations and energy manager switches it takes over off there, and switching it off or deleting it
- * switches them on again (`rules.ts`).
+ * backups a Whombat keeps, a Whombat's links, or a tunnel. Only a rule's calls and the move's steps change Home
+ * Assistant: switching a rule on switches the automations and energy manager switches it takes over off there, and
+ * switching it off or deleting it switches them on again (`rules.ts`); `migration.set` does the same for a room or the
+ * energy manager at once (`migration.ts`). From 2.4 a Whombat also mints a token for a Home box in a Home Assistant its
+ * connection reaches (`ha.handOver`), for its owner, and keeps nothing of it.
  *
  * The Home box reads Home Assistant itself, through a connection an admin gives it (`homeAssistant.set`), for Bring in
  * and Compare; no Whombat reads it for the Home box, so a home without one works the same. A zip of Home Assistant's
@@ -72,6 +74,22 @@ import { HomeApiVersion } from '../version.js';
 import { HomeWidgetRef, HomeWidgetView } from '../widgets.js';
 import { HOME_PASSKEY_RP_IDS, PasskeyRegistration } from './app-session.js';
 import { JoinApproval } from './join.js';
+import {
+  DevicePlaced,
+  DevicePlaceInput,
+  HaCandidates,
+  HaHandOver,
+  HaHandOverInput,
+  HOME_MIGRATION_MINOR,
+  ImportReview,
+  ImportReviewCheckInput,
+  ImportReviewInput,
+  ImportReviewItem,
+  Migration,
+  MigrationCard,
+  MigrationSetInput,
+  migrationSetNeed,
+} from './migration.js';
 import {
   GivenRole,
   HOME_INVITES_MAX,
@@ -278,6 +296,11 @@ export interface HomeCallSpec {
   readonly answeredBy: 'whombat' | 'home_box';
   /** The least role on the Home box that may make it; null for a Whombat's own calls. */
   readonly need: HomeRole | null;
+  /**
+   * When the role needed depends on what the call asks: the least role for this input, at least `need`
+   * (`askerRefusal`). From 2.4, `migration.set`: taking control over is the owner's.
+   */
+  readonly needFor?: (input: unknown) => HomeRole;
   /** A Whombat's own call only its owner may make: the person its links are for. */
   readonly whombatOwner: boolean;
   /** A linked Whombat's screen may ask it over the link, with the `screens` job. */
@@ -292,7 +315,9 @@ export interface HomeCallSpec {
     | 'rules'
     | 'home_backups'
     | 'links'
-    | 'tunnel';
+    | 'tunnel'
+    /* From 2.4: a Whombat's own call that adds something in Home Assistant (a token, `ha.handOver`). */
+    | 'home_assistant';
   /** The minor of major 2 that brought it. */
   readonly since: number;
 }
@@ -329,6 +354,7 @@ const home = <I extends z.ZodType, O extends z.ZodType>(input: I, output: O) => 
 });
 const admin = { need: 'admin' as const };
 const RULES = HOME_RULES_MINOR;
+const MIGRATION = HOME_MIGRATION_MINOR;
 const owner = { need: 'owner' as const };
 
 /** The minor of major 2 that lets the owner choose the update channel (`updates.channel.set`). */
@@ -344,6 +370,10 @@ export const HomeBoxUpdates = HomeBoxSettings.shape.updates;
 export type HomeBoxUpdates = z.infer<typeof HomeBoxUpdates>;
 export const UpdatesChannelSetInput = z.object({ channel: HomeReleaseChannel });
 export type UpdatesChannelSetInput = z.infer<typeof UpdatesChannelSetInput>;
+
+/** The overview Home API 2 answers: 1.2's, and from 2.4 the move from Home Assistant's card (`MigrationCard`). */
+export const HomeOverview = Overview.extend({ migration: MigrationCard.optional() });
+export type HomeOverview = z.infer<typeof HomeOverview>;
 
 export const HOME_CALLS = {
   /* A Whombat's own. */
@@ -373,7 +403,7 @@ export const HOME_CALLS = {
   ),
 
   /* The home, for everyone on the Home box. */
-  overview: home(Nothing, Overview),
+  overview: home(Nothing, HomeOverview),
   room: home(z.object({ room: RoomId }), RoomPage),
   devices: home(DevicesInput, DevicesList),
   device: home(z.object({ device: DeviceId }), DevicePage),
@@ -532,6 +562,36 @@ export const HOME_CALLS = {
     screens: true,
     changes: 'devices',
     since: RULES,
+  },
+
+  /*
+   * From 2.4, the move from Home Assistant (`migration.ts`). A Whombat's own, for its owner: the Home Assistants its
+   * connections reach, tested live, and a token it mints in one for a Home box, which the person's app gives to the
+   * Home box (`homeAssistant.set`). On the Home box, owners and admins: where the move stands and each step of it
+   * (taking control over is the owner's), Bring in's guesses to check, and putting a device in a room.
+   */
+  'ha.candidates': { ...whombat(Nothing, HaCandidates), since: MIGRATION },
+  'ha.handOver': { ...whombat(HaHandOverInput, HaHandOver, 'home_assistant'), since: MIGRATION },
+  migration: { ...read(Nothing, Migration), ...admin, since: MIGRATION },
+  'migration.set': {
+    ...read(MigrationSetInput, Migration),
+    ...admin,
+    needFor: migrationSetNeed,
+    changes: 'rules',
+    since: MIGRATION,
+  },
+  'import.review': { ...read(ImportReviewInput, ImportReview), ...admin, since: MIGRATION },
+  'import.review.check': {
+    ...read(ImportReviewCheckInput, ImportReviewItem),
+    ...admin,
+    changes: 'home_records',
+    since: MIGRATION,
+  },
+  'devices.place': {
+    ...read(DevicePlaceInput, DevicePlaced),
+    ...admin,
+    changes: 'home_records',
+    since: MIGRATION,
   },
 } as const satisfies Record<string, HomeCallSpec>;
 

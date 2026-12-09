@@ -12620,3 +12620,13 @@ The first release with Home API 2 (`@whombat/home-api`, `./v2`; Whombat home.md 
 - **CT-1821** The account site's `LinkedBox` and `LinkLookup` carry an optional `kind` (absent from an older control: a
   Whombat). `link.whombats` lists no Home box, so a box before 4.23 never shows one as a Whombat. Additions only: no
   new major, and the session protocol is untouched.
+
+## CT-1822 The move from Home Assistant — contracts 4.24.0 (2026-12-09)
+
+- **CT-1822** Home API 2.4 (`@whombat/home-api/v2`, `migration.ts`; Whombat home.md HOM-123…HOM-129) and session minor
+  125 (`HOME_HA_HANDOVER_MINOR`): a Whombat answers `ha.candidates` and `ha.handOver` in `homeBox.call` for its owner;
+  the Home box answers `migration`, `migration.set`, `import.review`, `import.review.check` and `devices.place`, its
+  overview carries the move's card for everyone (`HomeOverview.migration`), and a link's `notify` ask takes
+  `take_over_ready`.
+  `HomeErrorShape` (`@whombat/protocol`) carries 2.4's `migration` error and `not_found`'s `review_item` and
+  `room_group`. Additions only: an asker at 2.3 hears none of it, so no new major.

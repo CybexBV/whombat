@@ -9,7 +9,13 @@ import { z } from 'zod';
 import { Lang } from '../common.js';
 import { HomeCallNameText } from '../envelope.js';
 import { HomeApiVersion } from '../version.js';
-import { HOME_CALLS, type HomeCallName, type HomeCallOutput, isHomeCallName } from './calls.js';
+import {
+  HOME_CALLS,
+  type HomeCallName,
+  type HomeCallOutput,
+  type HomeCallSpec,
+  isHomeCallName,
+} from './calls.js';
 import { HomeError } from './errors.js';
 import { type HomeRole, type LinkJob, roleMay } from './people.js';
 
@@ -68,21 +74,27 @@ export type HomeAsker =
   | { who: 'screen'; jobs: readonly LinkJob[] }
   | { who: 'agent'; role: HomeRole; jobs: readonly LinkJob[] };
 
-/** Whether this asker may make this call on the Home box: null when it may, else the error to answer. */
+/**
+ * Whether this asker may make this call on the Home box: null when it may, else the error to answer. `input` is the
+ * call's input as `readCall` gave it; a call whose role depends on it (`needFor`) needs its strictest role without it.
+ */
 export function askerRefusal(
   call: HomeCallName,
   asker: HomeAsker,
+  input?: unknown,
 ): Extract<HomeError, { code: 'not_allowed' | 'job_off' | 'unknown_call' }> | null {
-  const spec = HOME_CALLS[call];
+  const spec: HomeCallSpec = HOME_CALLS[call];
   if (spec.answeredBy !== 'home_box' || spec.need === null) return { code: 'unknown_call', call };
+  const forInput = spec.needFor?.(input);
+  const need = forInput && roleMay(forInput, spec.need) ? forInput : spec.need;
   switch (asker.who) {
     case 'person':
-      return roleMay(asker.role, spec.need) ? null : { code: 'not_allowed', need: spec.need };
+      return roleMay(asker.role, need) ? null : { code: 'not_allowed', need };
     case 'screen':
-      if (!spec.screens) return { code: 'not_allowed', need: spec.need };
+      if (!spec.screens) return { code: 'not_allowed', need };
       return asker.jobs.includes('screens') ? null : { code: 'job_off', job: 'screens' };
     case 'agent':
-      if (!spec.agents || !roleMay(asker.role, spec.need)) return { code: 'not_allowed', need: spec.need };
+      if (!spec.agents || !roleMay(asker.role, need)) return { code: 'not_allowed', need };
       return asker.jobs.includes('agents') ? null : { code: 'job_off', job: 'agents' };
   }
 }

@@ -165,6 +165,13 @@ export const ShadowDay = z.object({
   longestGap: Count,
   toExplain: Count,
   makers: z.array(Maker).max(8),
+  /**
+   * From Home API 2.4, the day's match score: the share of the day's compared readings (`readings`) that matched Home
+   * Assistant's, or differed where a person said Home is right, in percent with one decimal. Never 100 while a reading
+   * differed unexplained. Absent on a day nothing was compared, and for an asker below 2.4.
+   */
+  matched: Percent.optional(),
+  readings: Count.optional(),
 });
 
 /**

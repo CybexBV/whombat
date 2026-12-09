@@ -292,9 +292,10 @@ export const BOX_WEBPUSH_MINOR = 89;
 // Minor 122 adds quiet automation agent steps (`quiet` on `dispatch_agent` and on a recipe; `QUIET_AUTOMATIONS_MINOR`).
 // Minor 123 adds a room's scenes on screens (`screen.scene`, the `scenes` part of a Room widget; `HOME_SCREEN_SCENES_MINOR`).
 // Minor 124 adds Whombat Home rule and scene draft cards in Chat (`homebox_draft` card, `messages.decideHomeBoxDraft`; `HOME_DRAFT_CARD_MINOR`).
-// Minor 125 adds deleting an archived channel for good (`channels.delete`; `CHANNEL_DELETE_MINOR`).
+// Minor 125 adds the move from Home Assistant: `ha.candidates` and `ha.handOver` in `homeBox.call` (`HOME_HA_HANDOVER_MINOR`).
+// Minor 126 adds deleting an archived channel for good (`channels.delete`; `CHANNEL_DELETE_MINOR`).
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 125 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 126 };
 
 /**
  * Session protocol minor (major 5) that accepts `quiet` on an automation's agent step and on its recipe (Whombat
@@ -404,6 +405,14 @@ export const HOME_SCREEN_SCENES_MINOR = 123;
  * records the owner's decision (`messages.decideHomeBoxDraft`; docs/decisions/home.md HOM-108).
  */
 export const HOME_DRAFT_CARD_MINOR = 124;
+
+/**
+ * Session protocol minor (major 5) whose box answers Home API 2.4's own calls in `homeBox.call` for its owner: the Home
+ * Assistant connections it has, each tested live (`ha.candidates`), and a new token for a Home box it links, minted in
+ * one of them and given once to the person's app (`ha.handOver`), which the box keeps nowhere (docs/decisions/home.md
+ * HOM-123…). An app offers the move from Home Assistant through a box only at this minor or later.
+ */
+export const HOME_HA_HANDOVER_MINOR = 125;
 
 /**
  * Session protocol minor (major 5) for wire-efficiency additions: `home.shell`, `hosts-metrics:<burrowId>` ephemeral
@@ -827,7 +836,7 @@ export const PERSONAL_PASSKEY_MINOR = 25;
  */
 export const CHANNEL_ACCESS_MINOR = 26;
 /** Deleting an archived channel for good (`channels.delete`): an app offers Delete only for a box at this minor or later. */
-export const CHANNEL_DELETE_MINOR = 125;
+export const CHANNEL_DELETE_MINOR = 126;
 
 /**
  * Session protocol minor (major 5) with the owner's “When to update” (`appliance.update.window`): an app offers the

@@ -11,7 +11,8 @@
  * a locked screen (`screens`), its assistant reads Home as the link's person and never more than that person's role
  * (`agents`), a screen controls what it shows (`screens`, as 1.2), it keeps the Home box's sealed backups (`backups`)
  * and fetches Home's signed updates (`updates`). Home Assistant isn't the link's: the Home box reads it itself. The
- * Home box asks Whombat the time on any link, and the owner's links to tell the owner someone waits to join (`notify`).
+ * Home box asks Whombat the time on any link, and the owner's links to tell the owner someone waits to join (`notify`);
+ * from 2.4 also owners' and admins' links to tell them Home is ready to take over from Home Assistant.
  * The Home box tells Whombat
  * when the owner changes its jobs (`jobs`) and when the owner removes it (`unlinked`); a Whombat leaving says
  * `unlinked` too. A job that is off is refused on both sides (`job_off`).
@@ -21,7 +22,16 @@
  */
 import { z } from 'zod';
 import { base64Data } from '../base64.js';
-import { Bytes, HomeBackupName, HomeReleaseChannel, Lang, Name, Timestamp, Version } from '../common.js';
+import {
+  Bytes,
+  Count,
+  HomeBackupName,
+  HomeReleaseChannel,
+  Lang,
+  Name,
+  Timestamp,
+  Version,
+} from '../common.js';
 import { HomeMode } from '../control.js';
 import { HomeCallNameText } from '../envelope.js';
 import { AskerId, LinkId } from '../link.js';
@@ -97,12 +107,19 @@ export const BOX_ASKS = {
   },
   time: { job: null, input: z.object({}), output: z.object({ now: Timestamp }) },
   /**
-   * Tell the link's person, as a notification from their Whombat, that someone proved the letters and waits for their
-   * yes. The Home box asks it only on the owner's links; the words are the Whombat's, the name the joiner gave.
+   * Tell the link's person something, as a notification from their Whombat; the words are the Whombat's.
+   * `join_waiting`: someone proved the letters and waits for the owner's yes, with the name the joiner gave; the Home
+   * box asks it only on the owner's links. From 2.4, `take_over_ready`: Home had `goodDays` good days in a row in
+   * Shadow and offers to take over from Home Assistant (“Home is ready to take over”); the Home box asks it once per
+   * offer, on each owner's and admin's links, and only on a link agreed at 2.4 or later (`HOME_MIGRATION_MINOR`): a
+   * Whombat at 2.3 refuses it as `invalid_input`.
    */
   notify: {
     job: null,
-    input: z.object({ what: z.literal('join_waiting'), join: JoinId, name: Name, until: Timestamp }),
+    input: z.discriminatedUnion('what', [
+      z.object({ what: z.literal('join_waiting'), join: JoinId, name: Name, until: Timestamp }),
+      z.object({ what: z.literal('take_over_ready'), goodDays: Count, at: Timestamp }),
+    ]),
     output: z.object({ told: z.boolean() }),
   },
 } as const satisfies Record<string, { job: LinkJob | null; input: z.ZodType; output: z.ZodType }>;
