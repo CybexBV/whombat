@@ -87,10 +87,13 @@ payments keep failing.
   without a card you get 10 GB. When the space is full, your box clears older copies; if that isn't enough, it tells
   you.
 - A copy can be added but not changed. When your box removes an old copy, we keep it 30 more days in case that was a
-  mistake, then delete it.
+  mistake, then delete it. Removed copies don't count against your space, unless together with your copies they come
+  to more than twice it: then new copies wait until the oldest removed ones are deleted.
 - **When Link Backup or Whombat Link ends**, nothing new is copied. You can still read your copies and bring a box back
   from them for **30 days**. We email you the day it ends and 7 days before we delete them. After 30 days we delete
   them. Turn it on again within those 30 days and it carries on with the same copies.
+- **When you remove a box from Whombat Link**, or replace it, its copies stay for 30 days, so you can bring it back on
+  another of your boxes. We email you the day that starts. After 30 days we delete them, unless the box came back.
 - Link Backup is an extra place. The backups your box keeps at home stay where they are, and you can always bring a box
   back without Whombat Link.
 

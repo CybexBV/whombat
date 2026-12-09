@@ -8,7 +8,8 @@
  *                                                                     → {offsite}   PUT    /v1/offsite
  *                         {provider: 'link', terms}                   → {offsite}   manager link.backup.set, then
  *                                                                                   PUT /v1/offsite {provider: link}
- *   backup.removeOffsite  {}                                          → {offsite}   (Link: link.backup.set off, then)
+ *   backup.removeOffsite  {}                                          → {offsite}   (Link, unless read-only:
+ *                                                                                   link.backup.set off, then)
  *                                                                                   DELETE /v1/offsite
  *   backup.copyOffsite    {}                                          → {queued}    POST   /v1/offsite/copy
  *
@@ -454,8 +455,10 @@ export const BACKUP_OFFSITE_HANDLERS: Readonly<Record<string, Handler>> = {
     requirePerson(c.principal);
     const backup = port(c);
     // A Link copy: Turn off is Link Backup off for the account, at control first (its copies stay readable for a while).
+    // A read-only one (Link Backup off or Link ended, as this box last heard) is only stopped here: that view can be an
+    // hour old, and turning Link Backup off from it could undo someone turning it on again elsewhere.
     const before = await offsiteNow(c.services, { fresh: true }).catch(() => undefined);
-    if (before?.provider === 'link') {
+    if (before?.provider === 'link' && !linkSpaceOf(linkNow(c.services)).readOnly) {
       await c.services.pipeline.transactAccount(async () => {});
       await linkBackupOff(c);
     }

@@ -195,6 +195,23 @@ describe('Whombat Link as the copy somewhere else', () => {
     expect(calls.map((x) => `${x.method} ${x.path}`)).toContain('DELETE /v1/offsite');
   });
 
+  it('only stops a read-only Link copy here, without turning Link Backup off for the account', async () => {
+    await linkOn();
+    const c = await m.client(owner, { minor: LINK_BACKUP_MINOR });
+    await c.request('backup.setOffsite', { provider: 'link', terms: TERMS });
+    // Turned off on the account site: the box hears it read-only.
+    await m.manager.linkBackupSet({ on: false });
+    await m.runtime.link.refresh();
+    m.manager.linkBackupSets.length = 0;
+    calls.length = 0;
+    expect(await c.request('backup.removeOffsite', {})).toMatchObject({
+      t: 'result',
+      output: { offsite: null },
+    });
+    expect(m.manager.linkBackupSets).toEqual([]);
+    expect(calls.map((x) => `${x.method} ${x.path}`)).toContain('DELETE /v1/offsite');
+  });
+
   it('takes the Link copy away after Link ended, when control says this box has no Link any more', async () => {
     await linkOn();
     const c = await m.client(owner, { minor: LINK_BACKUP_MINOR });
