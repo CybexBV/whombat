@@ -388,8 +388,9 @@ const burrowRoute = createRoute({
   },
   loader: ({ context }) => loadBootstrap(context, context.burrow),
   pendingComponent: ShellPending,
-  // The skeleton has the shell's own shape, so the shell replaces it as soon as it is loaded; the router's default
-  // held it for at least half a second once shown, on exactly the slow opens (AP-4407).
+  // Show the shell skeleton immediately instead of waiting out the router's default 1 s blank pending delay,
+  // and replace it on the first frame real data is ready.
+  pendingMs: 0,
   pendingMinMs: 0,
   component: BurrowShell,
 });

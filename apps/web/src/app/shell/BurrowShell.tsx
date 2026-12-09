@@ -20,6 +20,7 @@ import { DeskUnlockNotice } from '../../features/desk/DeskUnlock';
 import { useDeskHere } from '../../features/desk/useDeskHere';
 import { useHomePlace } from '../../features/homeBox/useHomePlace';
 import { MessageFilesProvider } from '../../features/messaging/messageFiles';
+import { useOpenTask, useRunningTasks } from '../../features/things/tasks/taskTracker';
 import { withCatalogParts } from '../../i18n/parts';
 import { useOwnerLocaleSync, useWebI18n } from '../../i18n/provider';
 import { appPlaceWords } from '../../i18n/shared';
@@ -63,6 +64,18 @@ const HostTasks = lazy(
     import('../../features/things/tasks/HostTasks').then((m) => ({ default: m.HostTasks })),
   ),
 );
+
+/** Mounts the lazy HostTasks tracker and servers word catalog only once a server task is active or opened. */
+function LazyHostTasks() {
+  const open = useOpenTask();
+  const running = useRunningTasks();
+  if (!open && running.length === 0) return null;
+  return (
+    <Suspense fallback={null}>
+      <HostTasks />
+    </Suspense>
+  );
+}
 
 /**
  * Layout of every burrow route: sidebar (live from the bootstrap + realtime), the screen, the
@@ -255,9 +268,7 @@ function OwnerShell({ burrow }: { burrow: string }) {
             <Suspense fallback={null}>
               <ModalHost burrow={burrow} modal={modal} />
             </Suspense>
-            <Suspense fallback={null}>
-              <HostTasks />
-            </Suspense>
+            <LazyHostTasks />
           </>
         }
         notice={

@@ -79,20 +79,18 @@ import {
 import { useDirectoryEntry, useLeaveWhenGone, useOpenWhenLetIn } from '@whombat/client/managed/react';
 import { type ApplianceSession, type ConnectionState, createSecureSession } from '@whombat/client/session';
 import { managedGoogleRedirectPath } from '@whombat/core/domain';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { clearOpenTimings } from '../app/openTiming';
 import { ThemeProvider } from '../app/theme';
 import { Button } from '../components/Button';
-import { AccountMobilePage, PhoneLinkPage, PublicMobilePage } from '../features/mobile';
 import { isAllPath } from '../features/unified/allContext';
-import { PASSKEY_COPY, WHOMBAT_LINK_TEXT } from '../i18n/clientWords';
+import { PASSKEY_COPY, WHOMBAT_LINK_TEXT } from '../i18n/clientWords/managed';
 import { claimantLocale } from '../i18n/locale';
 import { COPY, connectingTitle, finishingText } from '../i18n/managed';
 import { useWebI18n, useWebLocaleControl, WebI18nProvider } from '../i18n/provider';
-import { LEGAL_PAGES, LegalPage } from '../legal/LegalPage';
 import { ApplianceApp } from './ApplianceApp';
+import { browserStorageScope, clearBoxBrowserCache, wipeAllBrowserCache } from './browserCache';
 import { type ManagedEnvironment, WEB_CLIENT } from './connect';
-import { HomeFlow } from './Home';
 import { findEnrolledForIntent, type HostedOpenIntent, parseHostedOpenIntent } from './HostedDirectEnroll';
 import { forgetHeld, forgetHeldFor, held } from './held';
 import {
@@ -100,12 +98,23 @@ import {
   deleteEndpointKey,
   type EndpointKey,
   EndpointKeyUnavailableError,
-  endpointKeysSupportedCheck,
   loadOrCreateEndpointKey,
 } from './keys';
 import { registryAgents } from './knownAgents';
-import { LinkSignedOutScreen } from './LinkAccount';
-import { LinkWhombatScreen } from './LinkWhombat';
+import {
+  AccountMobilePage,
+  BringBackFlow,
+  cloudSessionCache,
+  DemoWorld,
+  HomeFlow,
+  LazyLegalRoute,
+  LEGAL_PATHS,
+  LinkSignedOutScreen,
+  LinkWhombatScreen,
+  PhoneLinkPage,
+  PublicMobilePage,
+  WhatsNewPage,
+} from './lazyManaged';
 import { PASSKEY_NUDGE, PASSKEYS, webAuthnExists } from './passkeyEnv';
 import { signInFailure } from './passkeys';
 import { PERSONAL_LIST } from './personalPasskey';
@@ -150,16 +159,6 @@ import {
 } from './WebPersonalSignIn';
 import { clearPushWhombatNames, localPushStore } from './webPush';
 
-/** The demo world (docs/app/decisions/look-around.md): its chunks, with the mock world's, load only when opened. */
-const DemoWorld = lazy(() => import('./DemoWorld').then((m) => ({ default: m.DemoWorld })));
-/** Pages few opens show, loaded when shown so the sign-in and the app don't wait for them. */
-const BringBackFlow = lazy(() => import('./BringBack').then((m) => ({ default: m.BringBackFlow })));
-const WhatsNewPage = lazy(() =>
-  import('../features/whatsNew/changelog').then((m) => ({
-    default: () => <LegalPage text={m.WHATS_NEW_MARKDOWN} governing={false} />,
-  })),
-);
-
 /** The magic link's fragment (`#token=…&next=…`), when this page is `/auth/verify`. */
 export function readVerifyFragment(
   loc: Pick<Location, 'pathname' | 'hash'> = window.location,
@@ -171,7 +170,9 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
   // Reads the language so a change draws the sign-in and claim screens again without losing where they are.
   useWebI18n();
   const [path, navigate] = useManagedLocation();
-  const [cloud, setCloud] = useState<ControlSession | null | 'loading'>('loading');
+  const [cloud, setCloud] = useState<ControlSession | null | 'loading'>(
+    () => cloudSessionCache.read() ?? 'loading',
+  );
   const [key, setKey] = useState<EndpointKey | null | 'unsupported' | 'weakKey'>(null);
   const [verifyError, setVerifyError] = useState<string | null>(null);
   // “Look around without a Whombat” from the sign-in page (docs/app/decisions/look-around.md); Leave comes back.
@@ -185,23 +186,17 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
     if (initialHash && path !== initialPath.current) setInitialHash('');
   }, [path, initialHash]);
 
+  const fetchCloudSession = useCallback(() => env.control.session(), [env]);
+  cloudSessionCache.useSync(fetchCloudSession, cloud, setCloud, () => setDirectRev((n) => n + 1));
   useEffect(() => {
-    env.control.session().then(setCloud, () => setCloud(null));
-    endpointKeysSupportedCheck().then((ok) => {
-      if (!ok) setKey('unsupported');
-      // The same key loaded again (StrictMode runs this twice) keeps its object: a new object would restart the
-      // appliance session under an App built on the first one (rc 0.5.2 device run).
-      else
-        loadOrCreateEndpointKey().then(
-          (k) => setKey((prev) => (prev && typeof prev !== 'string' && prev.peerId === k.peerId ? prev : k)),
-          // An older software key in this browser is refused, not used or quietly replaced (keys.ts).
-          (e) =>
-            setKey(
-              e instanceof EndpointKeyUnavailableError && e.reason === 'weakKey' ? 'weakKey' : 'unsupported',
-            ),
-        );
-    });
-  }, [env]);
+    loadOrCreateEndpointKey().then(
+      (k) => setKey((prev) => (prev && typeof prev !== 'string' && prev.peerId === k.peerId ? prev : k)),
+      (e) =>
+        setKey(
+          e instanceof EndpointKeyUnavailableError && e.reason === 'weakKey' ? 'weakKey' : 'unsupported',
+        ),
+    );
+  }, []);
 
   // The magic link lands here: control puts the token in the fragment (`/auth/verify#token=…&next=…`) so it
   // never reaches a server log; read it once and take it out of the address bar and history.
@@ -255,9 +250,9 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
     // One request per one-use token, however often it's asked for.
     verifyOnce(env, verify.token).then(
       (s) => {
+        cloudSessionCache.write(s);
         setCloud(s);
         navigate(verify.next);
-        // Used: a later sign-out (or account deletion) shows the sign-in page, not this one.
         setVerify(null);
         setVerifying(false);
       },
@@ -352,6 +347,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
         return navigate(kept.opened.length >= 2 ? '/all' : '/');
       }
       setPersonalResult(null);
+      cloudSessionCache.write(outcome.session);
       setCloud(outcome.session);
       const at = (device: string, journey: string) => `/appliances/${encodeURIComponent(device)}/${journey}`;
       // Signed out on the subscription's page (Keep Whombat Link on a box): back to it, as the email's link does, also
@@ -394,12 +390,15 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
   }, [url.pathname]);
 
   const signOut = useCallback(async () => {
+    cloudSessionCache.clearLocal();
+    void wipeAllBrowserCache();
     await env.control.signOut().catch(() => {});
     // Held links, cards and invite codes are this browser's user's, not the next one's (AP-161, AP-591).
     forgetHeld();
     PERSONAL_LIST.clear();
     clearPushWhombatNames();
     setCloud(null);
+    void wipeAllBrowserCache();
     navigate('/');
   }, [env, navigate]);
 
@@ -410,18 +409,11 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
   // in the shell, and going back and forward there must never close the app for it.
   const [whatsNewPage] = useState(() => window.location.pathname === WHATS_NEW_PATH);
 
-  // The legal pages are public (LC-17): the claim screens link to them.
-  const legal = LEGAL_PAGES[url.pathname];
-  if (legal) return <LegalPage text={legal} />;
+  // The legal pages are public: loaded lazily so their raw markdown stays out of the boot bundle.
+  if (LEGAL_PATHS.has(url.pathname)) return <LazyLegalRoute pathname={url.pathname} />;
   // What's new is public too: the phone opens it in the browser, and a link to it works for anyone.
-  if (whatsNewPage && url.pathname === WHATS_NEW_PATH)
-    return (
-      <Suspense fallback={null}>
-        <WhatsNewPage />
-      </Suspense>
-    );
-  // A phone sign-in QR code opened in a browser (AP-526): public, and never redeemed here; its fragment stays on this
-  // page (never a sign-in's `next`).
+  if (whatsNewPage && url.pathname === WHATS_NEW_PATH) return <WhatsNewPage />;
+  // A phone sign-in QR code opened in a browser: public, and never redeemed here; its fragment stays on this page.
   if (url.pathname === PHONE_SIGNIN_PATH) return <PhoneLinkPage loadDownload={loadAndroid} />;
   // The waitlist and invite codes went with open sign-up (Whombat Link, LNK-31): their old links show the sign-in.
   if (verify)
@@ -478,11 +470,10 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
       />
     );
   }
-  // “Mobile app” signed out (AP-526): the download for anyone (the phone app's “Update the app” opens it).
+  // “Mobile app” signed out: the download for anyone.
   if (!cloud && url.pathname === '/mobile')
     return <PublicMobilePage loadDownload={loadAndroid} onSignIn={() => navigate('/')} />;
-  // Adding a Whombat signed out (LNK-13): the code and an email address in one form; the sign-in link comes back
-  // here with the code. `/link` is what the box's screen shows.
+  // Adding a Whombat signed out: the code and an email address in one form.
   if (!cloud && (url.pathname === '/add' || url.pathname === '/link'))
     return (
       <LinkSignedOutScreen
@@ -534,6 +525,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
   if (!org)
     return (
       <AccountOnly
+        key={`${key.peerId}:${cloud.account.accountId}`}
         env={env}
         cloud={cloud}
         keyPair={key}
@@ -549,9 +541,9 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
     return <GoTo navigate={navigate} to="/account" />;
   return (
     <SignedIn
-      // A new key (set up again, AP-39) starts the signed-in tree afresh: nothing holds the old key, and React
-      // never compares the old and the new one (a WebCrypto identity refuses to show its private half).
-      key={key.peerId}
+      // A new key (set up again, AP-39) or account switch starts the signed-in tree afresh: nothing holds
+      // the old key or savers, and React never compares old and new WebCrypto identities.
+      key={`${key.peerId}:${cloud.account.accountId}`}
       env={env}
       cloud={cloud}
       orgId={org.orgId}
@@ -759,10 +751,12 @@ function SignedIn({
     navigate('/');
   };
 
-  /** This browser forgets a Whombat: its record, held links and push handle. */
+  /** This browser forgets a Whombat: its record, encrypted cache, held links and push handle. */
   const forgetHere = (device: string) => {
     preparing.clear();
+    const known = registry.get(device);
     registry.remove(device);
+    if (known) void clearBoxBrowserCache(browserStorageScope(known.orgId, known.peerId, keyPair.peerId));
     forgetHeldFor(device);
     // Only tidying the local list (the Whombat won't wake this browser any more): a storage failure changes nothing.
     void forgetAppliance(localPushStore(), device).catch(() => {});
@@ -1125,7 +1119,7 @@ function SignedIn({
   const last = matchedDirect?.device ?? registry.lastUsed();
   const active = last ? registry.get(last) : undefined;
   const enrolledAll = registry.list().filter((a) => a.enrolled);
-  // “Mobile app” without a Whombat open (AP-521): the QR code signs the phone in to the account only.
+  // “Mobile app” without a Whombat open: the QR code signs the phone in to the account only.
   if (path === '/mobile' && !active)
     return <AccountMobilePage control={env.control} onBack={() => navigate('/')} />;
   // No Whombat open here: the home, with this organization's Whombats beside the Link ones.

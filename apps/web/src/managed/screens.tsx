@@ -65,7 +65,7 @@ import {
   PASSKEY_COPY,
   SIGN_IN_NEW_TEXT,
   WHOMBAT_LINK_TEXT,
-} from '../i18n/clientWords';
+} from '../i18n/clientWords/managed';
 import { COPY, pairingOffText } from '../i18n/managed';
 import { currentLocale, useWebI18n } from '../i18n/provider';
 import { saveBlob } from '../lib/saveBlob';

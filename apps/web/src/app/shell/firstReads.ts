@@ -34,7 +34,7 @@ export function warmBurrow(services: AppServices, burrow: string, pathname: stri
   const { queryClient, queries, realtime, session } = services;
   const ensure = (options: Parameters<typeof queryClient.ensureQueryData>[0], phase?: OpenPhase) =>
     queryClient
-      .ensureQueryData(options)
+      .ensureQueryData({ ...options, revalidateIfStale: true })
       .then((data) => {
         if (phase) services.openTiming?.mark(phase);
         return data;
@@ -55,12 +55,26 @@ export function warmBurrow(services: AppServices, burrow: string, pathname: stri
     void ensure({ ...queries.endpoint(api.home.overview, { params }), retry: false });
     void ensure({ ...queries.endpoint(api.hosts.status, { params }), retry: false });
     const room = firstRoom(pathname);
+    const chatsOpts = { ...queries.endpoint(api.chats.list, { params, query: {} }), retry: false };
+    // When hydrated from the encrypted browser cache, the open room's conversation id is already known:
+    // subscribe to live updates and start revalidating the thread list in parallel with chats.list (saving 1 RTT).
+    const cachedList = queryClient.getQueryData(chatsOpts.queryKey);
+    const cachedRef = room && cachedList ? chatRoomsOf(cachedList.chats)[room] : undefined;
+    if (cachedRef && room) {
+      realtime?.connect();
+      const release = realtime?.subscribe(topics.conversation(cachedRef.id));
+      if (release) setTimeout(release, HOLD_MS);
+      void queryClient
+        .prefetchInfiniteQuery(queries.chats.threadsInfinite({ params, query: { room, state: 'open' } }))
+        .then(() => services.openTiming?.mark('history'))
+        .catch(() => undefined);
+    }
     void queryClient
-      .ensureQueryData({ ...queries.endpoint(api.chats.list, { params, query: {} }), retry: false })
+      .ensureQueryData({ ...chatsOpts, revalidateIfStale: true })
       .then((list) => {
         services.openTiming?.mark('rooms');
         const ref = room ? chatRoomsOf(list.chats)[room] : undefined;
-        if (!ref || !room) return;
+        if (!ref || !room || cachedRef?.id === ref.id) return;
         // Live updates before the room's threads, so nothing posted meanwhile is missed. A subscription reaches the
         // box only while the realtime is connected, which the shell does once it mounts: connect it here (again is a
         // no-op), or the threads would be asked first.

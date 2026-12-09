@@ -55,6 +55,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -62,12 +63,23 @@ import { AuthLayout } from '../app/auth/AuthLayout';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
 import { BoxAppHandoffBanner } from '../features/unified/PurposePicker';
-import { COMMUNITY_TEXT, LINK_TEXT, OWN_ADDRESS_TEXT, PERSONAL_PASSKEY_TEXT } from '../i18n/clientWords';
+import {
+  COMMUNITY_TEXT,
+  LINK_TEXT,
+  OWN_ADDRESS_TEXT,
+  PERSONAL_PASSKEY_TEXT,
+} from '../i18n/clientWords/managed';
 import { liveT, liveText } from '../i18n/live';
 import { COPY } from '../i18n/managed';
 import { useWebI18n, WebI18nProvider } from '../i18n/provider';
 import { ApplianceApp } from './ApplianceApp';
 import type { BoxEnvironment } from './boxEnv';
+import {
+  browserStorageScope,
+  clearBoxBrowserCache,
+  warmBrowserCacheKey,
+  wipeAllBrowserCache,
+} from './browserCache';
 import { WEB_CLIENT } from './connect';
 import {
   deleteEndpointKey,
@@ -227,11 +239,32 @@ type Phase =
   /** *Use as a screen* (desk-display-web.md AP-5961): this browser shows the box's screen for everyone. */
   | { kind: 'screen'; known: KnownAppliance };
 
+/** Isolated gate so catalog updates never re-render BoxRoot while the session is open. */
+function SignOutFailedGate({ onRetry }: { onRetry: () => void }) {
+  const { t } = useWebI18n();
+  return (
+    <ConnectionGate
+      title={t('box.signOutFailedTitle')}
+      text={t('box.signOutFailedText')}
+      actions={
+        <Button variant="primary" size="lg" onClick={onRetry}>
+          {COPY.connection.retry}
+        </Button>
+      }
+    />
+  );
+}
+
 /** The box's page: `env` is where the box comes from (`loadBoxEnvironment`, once per page). */
 export function BoxRoot({ env }: { env: BoxEnvironment }) {
-  // Reads the language so a change draws the sign-in and claim screens again without losing where they are.
-  const { t } = useWebI18n();
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
+  const applianceEnv = useMemo(
+    () => ({
+      connector: (t: Parameters<BoxEnvironment['connector']>[0]) =>
+        env.connector({ peerId: t.peerId, key: t.key }),
+    }),
+    [env],
+  );
   const [attempt, setAttempt] = useState(0);
   // What the claim's letters screen says after the box was asked again in the middle of a claim.
   const [claimNotice, setClaimNotice] = useState<string | null>(null);
@@ -255,6 +288,7 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
     // Signing out never asks for a passkey by itself: the sign-in screen waits for the person's tap.
     spendPasskeyAsk();
     clearEnrollment();
+    void wipeAllBrowserCache();
     try {
       await deleteEndpointKey();
       setAttempt((n) => n + 1);
@@ -281,6 +315,7 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
       // Noise XX cryptographically verifies the pinned peerId (and strictIdentity stops on mismatch). Retries
       // (attempt > 0, e.g. Back after identity_mismatch or onGone) fall through to GET /v1/direct freshly.
       if (attempt === 0 && existing?.enrolled && !screenModeOn(existing.peerId)) {
+        warmBrowserCacheKey();
         let key: EndpointKey;
         try {
           key = await loadOrCreateEndpointKey();
@@ -363,18 +398,7 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
         actions={null}
       />
     );
-  if (phase.kind === 'signout-failed')
-    return (
-      <ConnectionGate
-        title={t('box.signOutFailedTitle')}
-        text={t('box.signOutFailedText')}
-        actions={
-          <Button variant="primary" size="lg" onClick={() => void signOut()}>
-            {COPY.connection.retry}
-          </Button>
-        }
-      />
-    );
+  if (phase.kind === 'signout-failed') return <SignOutFailedGate onRetry={() => void signOut()} />;
   if (phase.kind === 'screen') {
     const peerId = phase.known.peerId;
     return (
@@ -412,6 +436,7 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
         onBack={() => setAttempt((n) => n + 1)}
         onForget={() => {
           registry().clear();
+          void wipeAllBrowserCache();
           setAttempt((n) => n + 1);
         }}
       />
@@ -491,7 +516,7 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
   const appNode = (
     <ApplianceApp
       key={`${known.device}|${key.peerId}|${attempt}`}
-      env={{ connector: (t) => env.connector({ peerId: t.peerId, key: t.key }) }}
+      env={applianceEnv}
       orgId={BOX_ORG}
       orgName={null}
       appliance={known}
@@ -503,18 +528,21 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
       }}
       onNotEnrolled={() => {
         registry().put({ ...known, enrolled: false });
+        void clearBoxBrowserCache(browserStorageScope(BOX_ORG, known.peerId, key.peerId));
         setPhase({ kind: 'loading' });
         setAttempt((n) => n + 1);
       }}
       // The box's own page has no recovery kit journey and no bring back of its own: their buttons are hidden.
       onSetUpAgain={async () => {
         registry().put({ ...known, enrolled: false });
+        void clearBoxBrowserCache(browserStorageScope(BOX_ORG, known.peerId, key.peerId));
         setPhase({ kind: 'loading' });
         setAttempt((n) => n + 1);
       }}
       onForget={() => {
         clearBoxEdition();
         registry().clear();
+        void wipeAllBrowserCache();
         void signOut();
       }}
       onGone={() => {

@@ -15,6 +15,7 @@ export function createOpening(input: {
   appliance: KnownAppliance;
   keyPair: ConnectTarget['key'];
   direct: () => DirectAddresses | null | undefined;
+  cached?: () => { accountId: string; authzGeneration: number } | undefined;
 }): Opening {
   const timing = createOpenTiming();
   const session = createSecureSession({
@@ -28,6 +29,7 @@ export function createOpening(input: {
       ownAddress: () => input.appliance.ownAddress,
     }),
     client: WEB_CLIENT,
+    ...(input.cached && { cached: input.cached }),
   });
   const off = session.onState((state) => {
     if (state.status === 'open') timing.mark('welcome');

@@ -23,7 +23,7 @@ import { HomeBoxMenuRows, useHomeRows } from '../../features/homeBoxApp/HomeBoxM
 import type { HomeBoxHub } from '../../features/homeBoxApp/hub';
 import type { UnifiedSwitch } from '../../features/unified/unifiedSwitch';
 import { labelWithAgent, markAgentOf, WhombatMark } from '../../features/unified/WhombatMark';
-import { BOX_MENU_TEXT, SWITCHER_COPY } from '../../i18n/clientWords';
+import { BOX_MENU_TEXT, SWITCHER_COPY } from '../../i18n/clientWords/managed';
 import { useWebI18n } from '../../i18n/provider';
 import { useAppServices, useManaged } from '../providers';
 import styles from './AssistantSidebar.module.css';

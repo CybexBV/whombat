@@ -1,7 +1,7 @@
 /**
  * The page's hardening (AP-23; both builds, hermes-engine-app.md AP-5322 — the hosted app and the box's own page):
  *
- * - no inline script: the theme no-flash snippet becomes `/theme-init.js`;
+ * - no inline script: the theme no-flash snippet becomes a hashed `/assets/theme-init-<hash>.js`;
  * - no third-party requests: the fonts are the app's own copy (every build since WE-05, `src/app/fonts/fonts.css`);
  * - a strict Content-Security-Policy as a `<meta>` (everything a meta can carry) and in `_headers` (for the static
  *   host; adds `frame-ancestors` and the other security headers a meta can't set). `connect-src` is only the
@@ -9,6 +9,7 @@
  *   `blob:`; no `eval`, no objects, no analytics or session replay of any kind. The only frames are this origin's
  *   own: the HTML preview frame (`/sandbox/html-frame.html`, AP-320), which `_headers` gives its own policy.
  */
+import { createHash } from 'node:crypto';
 import type { Plugin } from 'vite';
 import { contentSecurityPolicy, PAGE_POLICY } from '../../packages/core/src/text/page';
 
@@ -63,6 +64,11 @@ type SandboxMiddleware = (
 ) => void;
 
 export function hostedHardening(options: HostedOptions): Plugin {
+  const themeInitSource = `${options.noFlashScript}\nglobalThis.__zod_globalConfig = Object.assign(globalThis.__zod_globalConfig || {}, { jitless: true });\n`;
+  const themeInitHash = createHash('sha256').update(themeInitSource).digest('hex').slice(0, 8);
+  // Placed under /assets/ with a content hash so both the box listener and hosted static server serve it as immutable.
+  const themeInitFile = `assets/theme-init-${themeInitHash}.js`;
+  const themeInitTag = `<script src="/${themeInitFile}"></script>`;
   return {
     name: 'whombat-hosted-hardening',
     apply: 'build',
@@ -73,15 +79,15 @@ export function hostedHardening(options: HostedOptions): Plugin {
           throw new Error('hosted build: a Google Fonts link is left');
         const stripped = html
           // The no-flash snippet as a file (vite.config's themeNoFlash adds it inline for other builds).
-          .replace(/<script>[\s\S]*?<\/script>/, '<script src="/theme-init.js"></script>');
+          .replace(/<script>[\s\S]*?<\/script>/, themeInitTag);
         if (/<script>(?!\s*<\/script>)/.test(stripped))
           throw new Error('hosted build: an inline <script> is left');
         // The policy first, so it governs everything after it (the theme script included).
         return stripped
-          .replace('<script src="/theme-init.js"></script>', '')
+          .replace(themeInitTag, '')
           .replace(
             '<meta charset="UTF-8" />',
-            `<meta charset="UTF-8" />\n    <meta http-equiv="Content-Security-Policy" content="${contentSecurityPolicy(options, false)}" />\n    <meta name="referrer" content="no-referrer" />\n    <script src="/theme-init.js"></script>`,
+            `<meta charset="UTF-8" />\n    <meta http-equiv="Content-Security-Policy" content="${contentSecurityPolicy(options, false)}" />\n    <meta name="referrer" content="no-referrer" />\n    ${themeInitTag}`,
           );
       },
     },
@@ -90,8 +96,8 @@ export function hostedHardening(options: HostedOptions): Plugin {
       // under a CSP without 'unsafe-eval' (zod reads globalThis.__zod_globalConfig).
       this.emitFile({
         type: 'asset',
-        fileName: 'theme-init.js',
-        source: `${options.noFlashScript}\nglobalThis.__zod_globalConfig = Object.assign(globalThis.__zod_globalConfig || {}, { jitless: true });\n`,
+        fileName: themeInitFile,
+        source: themeInitSource,
       });
       if (options.box) return;
       this.emitFile({

@@ -55,7 +55,7 @@ import { cx } from '../components/cx';
 import { Icon } from '../components/Icon';
 import { Tag } from '../components/Tag';
 import { backupErrorText } from '../features/settings/BackupDestination';
-import { BACKUP_OPTIONS_TEXT } from '../i18n/clientWords';
+import { BACKUP_OPTIONS_TEXT } from '../i18n/clientWords/managed';
 import { COPY } from '../i18n/managed';
 import { currentLocale } from '../i18n/provider';
 import { useLocaleWords } from '../i18n/words';

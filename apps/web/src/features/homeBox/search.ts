@@ -6,7 +6,7 @@
  * page.
  */
 import { notFound, redirect } from '@tanstack/react-router';
-import { HOME_TABS, type HomeTab, MAKERS, type Maker } from '@whombat/client/home-box';
+import { HOME_TABS, type HomeTab, MAKERS, type Maker } from '@whombat/client/home-box/api';
 import type { HomeSearch } from './HomeSection';
 
 const FIND_MAX = 80;

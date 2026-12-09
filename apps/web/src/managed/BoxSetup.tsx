@@ -53,6 +53,7 @@ import { Input } from '../components/Input';
 import { StatusDot } from '../components/StatusDot';
 import { type Reach, useNow, useReach } from '../features/machine/useReach';
 import ob from '../features/onboarding/OnboardingScreen.module.css';
+import { TAILSCALE_TEXT } from '../i18n/clientWords/clientHost';
 import {
   BOX_SETUP_TEXT,
   COMMUNITY_TEXT,
@@ -60,8 +61,7 @@ import {
   PERSONAL_PASSKEY_TEXT,
   REACH_CHOICE_TEXT,
   REACH_TEXT,
-  TAILSCALE_TEXT,
-} from '../i18n/clientWords';
+} from '../i18n/clientWords/managed';
 import { claimantLocale } from '../i18n/locale';
 import { useWebI18n, useWebLocaleControl } from '../i18n/provider';
 import setup from './BoxSetup.module.css';

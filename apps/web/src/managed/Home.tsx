@@ -60,7 +60,7 @@ import { Input } from '../components/Input';
 import { StatusDot } from '../components/StatusDot';
 import unifiedStyles from '../features/unified/unified.module.css';
 import { WhombatTag } from '../features/unified/WhombatMark';
-import { ACCOUNT_TEXT, HOME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientWords';
+import { ACCOUNT_TEXT, HOME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientWords/managed';
 import { currentLocale } from '../i18n/provider';
 import type { ManagedEnvironment } from './connect';
 import styles from './home.module.css';
