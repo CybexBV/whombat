@@ -308,9 +308,11 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   widgets so the Home box enforces dashboard scope and door unlock. Losing the last link with the `screens` job
   (unlinked or job turned off) takes the widgets off every screen (`forgetHomeboxWidgets`, told by
   `HomeBoxService.onScreensLost`), and an app below session minor 105 doesn't see them.
-  Whombat speaks Home API 2 (`home-box/service.ts`, `home-box/link.ts`, `home-box/tunnels.ts`): it keeps up to eight
-  linked Home boxes under `$WHOMBAT_HOME/home-links/` using its own content identity, answers its nine `homeBox.call`
-  operations (owner-only links and per-box backups, plus `join.find` and sealed `tunnel.*` for any enrolled session),
+  Whombat speaks Home API 2 (`home-box/service.ts`, `home-box/link.ts`, `home-box/tunnels.ts`,
+  `home-box/ha-handover.ts`): it keeps up to eight linked Home boxes under `$WHOMBAT_HOME/home-links/` using its own
+  content identity, answers its eleven `homeBox.call` operations (owner-only links, per-box backups, live Home
+  Assistant candidate checks `ha.candidates`, and one-time Home Assistant token minting `ha.handOver` which writes
+  nothing to disk, Postgres, logs or events, plus `join.find` and sealed `tunnel.*` for any enrolled session),
   carries opaque sealed bytes between the opening session (`homebox:<tunnel>`, isolated to that session and torn down
   when it closes) and either a waiting Home box's letters port or a linked Home box's link, and publishes link changes
   only to the owner's `me:` topic. What a linked Home box asks Whombat over its link (`box_ask`, at most eight at once,
