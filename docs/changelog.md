@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 9 December 2026
 
+- Your Whombat's screen now remembers the last page you switched to across restarts and updates, and runs even cooler
+  and quieter on AMD graphics.
 - A phone or browser a Whombat Home doesn’t know yet now says so plainly, names itself correctly, and tells you how to
   get in, instead of showing empty tabs and a Try again that never helped.
 - A Whombat Home works on its own: your phone claims it straight on your Wi-Fi, offers its own Link right away, and
