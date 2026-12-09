@@ -43,6 +43,7 @@ import {
   journeyDevice,
   type KnownAppliance,
   linkCodeOf,
+  linkHomeOf,
   linkPagePath,
   type NearbyClaimStep,
   nearbyClaimStep,
@@ -483,7 +484,9 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
     return (
       <LinkSignedOutScreen
         initialCode={linkCodeOf(url.search)}
-        onSend={(email, code) => env.control.requestSignInLink(email, linkPagePath(code))}
+        onSend={(email, code) =>
+          env.control.requestSignInLink(email, linkPagePath(code, linkHomeOf(url.search)))
+        }
       />
     );
   if (!cloud) {

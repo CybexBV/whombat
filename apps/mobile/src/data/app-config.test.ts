@@ -116,6 +116,9 @@ describe('Android app links of burrow pages (AP-367, AP-709)', () => {
         '/invitations/accept',
         '/claim',
         '/connect/',
+        // A Whombat Home invite and a Home box's pages, which open the phone's Home pages.
+        '/home/join',
+        '/homebox/',
       ];
       expect(data.some((d) => d.pathPrefix === '/connect/')).toBe(true);
       const pages = data

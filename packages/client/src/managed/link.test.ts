@@ -93,6 +93,10 @@ describe('the code a /link address carries', () => {
   it('keeps the code in the sign-in link’s next', () => {
     expect(linkPagePath('KXQM-TRVW')).toBe('/add?code=KXQM-TRVW');
     expect(linkPagePath(null)).toBe('/add');
+    // A Home box's own Settings opened the page: its key survives signing in.
+    const home = linkPagePath('KXQM-TRVW', '12D3KooWExampleKey');
+    expect(home).toBe('/add?code=KXQM-TRVW&home=12D3KooWExampleKey');
+    expect(linkHomeOf(new URL(home, 'https://app.whombat.com').search)).toBe('12D3KooWExampleKey');
   });
 });
 

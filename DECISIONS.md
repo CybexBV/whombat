@@ -361,6 +361,16 @@ decision gets a row in the section it belongs to.
 | HOM-106 | A screen presses a scene with its own session op, `screen.scene`; the Home box decides as for that screen. (`home.md`) |
 | HOM-107 | The Automations tab reads every page of rules; switches and runs patch the cached list. (`home.md`) |
 | HOM-108 | Dusty reads and drafts Home rules and scenes via `homebox_read`, `homebox_draft_rule` and `homebox_draft_scene`; a `homebox_draft` card saves only on the person's yes. (`home.md`) |
+| HOM-112 | The Home box answers the letters on its app port too, `ws://<address>:4792/letters`, so a phone claims it without a Whombat. (`home.md`) |
+| HOM-113 | The own Link's account code reaches the owner in `ownLink.pending` and on the Home box's screen. (`home.md`) |
+| HOM-114 | Without a Whombat, a Home box takes updates and the time only while its own Link is on. (`home.md`) |
+| HOM-115 | The Home box orders and renews its own address's certificate by ACME TLS-ALPN-01, and names the address only once it serves it. (`home.md`) |
+| HOM-116 | The phone finds a Home box on Wi-Fi, or by the address on its screen, and claims it straight, naming no Whombat. (`home.md`) |
+| HOM-117 | The phone works without a Whombat: Home-only pages, “Add a Whombat Home” first, and “Turn on its own Link to get updates.” (`home.md`) |
+| HOM-118 | The apps show the own Link's code; Android adds it to the account in one press, the iPhone shows the code only. (`home.md`) |
+| HOM-119 | With no Whombat the web opens a Home box at `/homebox/<key>` by its own address, and account rows for a Home box open there. (`home.md`) |
+| HOM-120 | An invite opens on the web without a Whombat, and is how a new browser comes onto a Home box until Home passkeys exist. (`home.md`) |
+| HOM-121 | The web's Home box settings show the own Link's code and open the account's Link page for it. (`home.md`) |
 
 ## Conversations and behaviour
 

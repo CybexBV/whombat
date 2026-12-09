@@ -150,6 +150,20 @@ module.exports = {
             ...(u.port ? { port: u.port } : {}),
             path: '/claim',
           },
+          // A Whombat Home invite (the code and the Home box's address are in the fragment) and a Home box's pages: they
+          // open the phone's Home pages, with or without a Whombat.
+          {
+            scheme: u.protocol.replace(':', ''),
+            host: u.hostname,
+            ...(u.port ? { port: u.port } : {}),
+            path: '/home/join',
+          },
+          {
+            scheme: u.protocol.replace(':', ''),
+            host: u.hostname,
+            ...(u.port ? { port: u.port } : {}),
+            pathPrefix: '/homebox/',
+          },
           ...BURROW_PAGES.map((page) => ({
             scheme: u.protocol.replace(':', ''),
             host: u.hostname,
