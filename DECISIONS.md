@@ -371,6 +371,7 @@ decision gets a row in the section it belongs to.
 | HOM-119 | With no Whombat the web opens a Home box at `/homebox/<key>` by its own address, and account rows for a Home box open there. (`home.md`) |
 | HOM-120 | An invite opens on the web without a Whombat, and is how a new browser comes onto a Home box until Home passkeys exist. (`home.md`) |
 | HOM-121 | The web's Home box settings show the own Link's code and open the account's Link page for it. (`home.md`) |
+| HOM-122 | The move from Home Assistant follows `docs/design-handoff/home-migrate/`: pick, Bring in, rooms, then Shadow or Take over in steps, each handed back. (`home.md`) |
 
 ## Conversations and behaviour
 
