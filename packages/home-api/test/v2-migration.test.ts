@@ -15,7 +15,6 @@ import {
   boxAskAllowed,
   HA_TOKEN_NAME_PREFIX,
   HaHandOver,
-  HOME_API,
   HOME_CALL_NAMES,
   HOME_CALLS,
   HOME_MIGRATION_MINOR,

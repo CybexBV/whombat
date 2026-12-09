@@ -23,6 +23,12 @@ from their own phone, browser or Whombat.
   carry the letters instead. A browser can't do this first step; the web's first screen says to use the phone. Anyone later waits up to ten minutes for the owner's yes and reads a short code to the owner, who sees it in
   People. An owner's invite link adds a new phone, browser or Whombat for someone already on it. While the Home box's
   own Link is on, the invite carries its own address and works from anywhere, so a Whombat at the office can be linked.
+- Your passkey (the same one that opens your Whombats) opens your Home boxes too. Right after claiming or joining, the
+  app offers “Use your passkey here” (or “Make my passkey” when there is none; “Not now” skips it); “Use your passkey on
+  all your Whombats” in Settings also links the Home boxes. Then signing in with that passkey on a new phone or browser
+  opens the Home boxes with the Whombats, in one touch. At home without the internet, “Sign in with your passkey” on the
+  Home box's notice signs a new device in; the Home box checks the passkey itself. A passkey is one way in; the phones
+  and browsers it signed in are listed under it in People and don't use up the 16.
 - A person's Whombat linked to the Home box can do jobs the owner allows: keep its sealed backups, fetch its updates,
   show its widgets on screens, let you read the home for that person.
 - Removing someone, or one of their ways in, touches nobody else.
@@ -47,7 +53,7 @@ from their own phone, browser or Whombat.
   Whombat at home. It costs €2.50 a month, paid by the owner. Until it is added to the owner's Whombat account, its
   Settings and the Home box's screen show a code to enter at the account's Link page; on Android “Add to my account”
   does it in one press. Then the Home box gets a certificate for its own address and opens on the phone and at
-  app.whombat.com from anywhere; a new browser comes in with an invite the owner makes. A Home box gets its updates
+  app.whombat.com from anywhere; a new browser comes in with your passkey, or an invite the owner makes. A Home box gets its updates
   and the time itself only while its own Link is on, before asking any of the person's Whombats; with the Link off and
   no Whombat it gets neither, and its Settings say “Turn on its own Link to get updates.”
 - The owner can pause all control at once: the Control switch, first in the Home box's Settings. While it is off,
@@ -68,7 +74,7 @@ from their own phone, browser or Whombat.
 
 - “This phone (or browser) isn’t one of your ways into … yet” → the Home box doesn't know this device. Make an invite for
   yourself in its People on a phone or browser it does know and open it on this one, or join it from this phone on the
-  same Wi-Fi with Add a box (the owner says yes). Trying again doesn't help.
+  same Wi-Fi with Add a box (the owner says yes). Trying again doesn't help. When the person's passkey already opens it, “Sign in with your passkey” there lets this device in.
 - “Can't reach the Home box” → none of the person's Whombats has its link up now, its own Link is off (or has no
   address yet), or the Home box is off. The page keeps the last values and tries again by itself; Try again tries at
   once.
