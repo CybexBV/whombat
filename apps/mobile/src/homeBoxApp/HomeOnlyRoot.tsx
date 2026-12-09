@@ -20,6 +20,7 @@ import { BurrowContextsProvider } from '../data/BurrowProvider';
 import { useI18n } from '../i18n';
 import type { RootStackParamList } from '../navigation/routes';
 import { useTheme } from '../theme/theme';
+import { ToastHost } from '../ui/Toast';
 import { type HomeAccount, HomeAccountContext } from './account';
 import { type HomeDevice, HomeDeviceContext } from './device';
 import { type HomeOnlyStart, homeOnlyBurrow, homeOnlyFirstRoute, noWhombatClient } from './homeOnly';
@@ -127,6 +128,8 @@ export function HomeOnlyRoot({
                   {/* The pages' way out when nothing is under them (a Whombat's tabs, inside a Whombat). */}
                   <Stack.Screen name="Tabs">{() => <Leave onBack={onBack} />}</Stack.Screen>
                 </Stack.Navigator>
+                {/* What Bring in and Set up Compare say when they're done. */}
+                <ToastHost />
               </NavigationContainer>
             </HomeAccountContext.Provider>
           </HomeDeviceContext.Provider>
