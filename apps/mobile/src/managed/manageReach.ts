@@ -2,12 +2,12 @@
  * Your Whombats' own connections on the phone (as the account site's manage page holds them): while the page shows it
  * holds one session to each Whombat this phone is let in to. That is how the page knows a Whombat is online (it only
  * says so while the connection is open), whether the person owns it (renaming and its purpose are the owner's), which
- * Whombat Home boxes it links (it says so to its owner), and how it renames one: the box owns its name and passes it
- * on to its screen and its account. The sessions rest while the app
+ * Whombat Home boxes it links (it says so to its owner, and unlinks one on Remove), and how it renames one: the box
+ * owns its name and passes it on to its screen and its account. The sessions rest while the app
  * is in the background, and every one closes when the page goes.
  */
 import { createClient, myRoleIn } from '@whombat/client';
-import { whombatHomeApi, whombatSpeaksHomeV2 } from '@whombat/client/home-box/v2';
+import { unlinkHomeBox, whombatHomeApi, whombatSpeaksHomeV2 } from '@whombat/client/home-box/v2';
 import type { KnownAppliance } from '@whombat/client/managed';
 import type { ApplianceSession } from '@whombat/client/session';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -26,6 +26,8 @@ export interface ManageReach {
   reach(device: string): WhombatReach | undefined;
   /** Renames it on the box (its burrow there): null once the box took it, else why not. */
   rename(device: string, burrow: string, name: string): Promise<RenameRefusal | null>;
+  /** Asks it to stop carrying a Home box; true once it doesn't, false while it can't be reached. */
+  unlinkHome(device: string, box: string): Promise<boolean>;
   /** Dial again now the ones that aren't open (pull to refresh). */
   retry(): void;
 }
@@ -132,6 +134,14 @@ export function useManageReach(input: {
       } catch (error) {
         return renameAnswer({ error });
       }
+    },
+    unlinkHome: async (device, box) => {
+      const held = sessions.current.get(device);
+      if (held?.session.state().status !== 'open') return false;
+      const done = await unlinkHomeBox(whombatHomeApi(held.session), box);
+      const homes = reach[device]?.homes;
+      if (done && homes) set(device, { homes: homes.filter((b) => b.box !== box) });
+      return done;
     },
     retry: () => {
       for (const [device, s] of sessions.current) {

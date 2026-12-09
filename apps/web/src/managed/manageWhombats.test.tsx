@@ -5,6 +5,7 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
+  fillWords,
   homeBoxAppWords,
   homeBoxHandleOf,
   type ManageHomeRow,
@@ -291,6 +292,8 @@ describe('Whombat Home boxes', () => {
     label: name,
     via: 'dev_new',
     openIn: 'dev_new',
+    linkedBy: [{ device: 'dev_new', name: 'New Whombat' }],
+    kept: false,
     ...over,
   });
 
@@ -319,6 +322,25 @@ describe('Whombat Home boxes', () => {
     expect(onOpenHome).toHaveBeenCalledWith(expect.objectContaining({ box: 'hbx_cabin', openIn: 'dev_new' }));
     expect(within(section).getByText('Lake House')).toBeTruthy();
     expect(within(section).queryByRole('button', { name: HOME_TEXT.openName('Lake House') })).toBeNull();
+  });
+
+  it('⋯ Remove asks first, and says which Whombat couldn’t unlink it while that one is offline', async () => {
+    const user = userEvent.setup({ delay: null });
+    const onRemoveHome = vi.fn(async () => ['New Whombat']);
+    const words = homeBoxAppWords('en').manage;
+    page({
+      hosted: [live],
+      onRemoveHome,
+      homes: [home('hbx_cabin', 'Cabin', { reach: 'unreachable', dot: 'off', opens: false, openIn: null })],
+    });
+    const section = screen.getByRole('region', { name: homeBoxAppWords('en').menu.homes });
+    await user.click(within(section).getByRole('button', { name: fillWords(words.more, { home: 'Cabin' }) }));
+    await user.click(within(section).getByRole('button', { name: words.remove }));
+    expect(onRemoveHome).not.toHaveBeenCalled();
+    const ask = within(section).getByRole('dialog');
+    await user.click(within(ask).getByRole('button', { name: words.removeIt }));
+    expect(onRemoveHome).toHaveBeenCalledWith(expect.objectContaining({ box: 'hbx_cabin' }));
+    expect((await within(ask).findByRole('alert')).textContent).toContain('New Whombat');
   });
 
   it('none: no section', () => {
@@ -421,5 +443,21 @@ describe('a Whombat Home without a Whombat', () => {
     expect(screen.queryByRole('region', { name: homesTitle })).toBeNull();
     // Found by its address: its device id is kept from now on.
     await waitFor(() => expect(kept()[0]?.device).toBe('wb-linden'));
+  });
+
+  it('one nothing reaches any more: Remove takes it off, and this browser forgets it', async () => {
+    const user = userEvent.setup({ delay: null });
+    const words = homeBoxAppWords('en').manage;
+    keep([own({ ownLink: false, host: null })]);
+    flow(undefined);
+    const section = await screen.findByRole('region', { name: homesTitle });
+    expect(within(section).queryByRole('button', { name: HOME_TEXT.openName('Linden Lane') })).toBeNull();
+    await user.click(
+      within(section).getByRole('button', { name: fillWords(words.more, { home: 'Linden Lane' }) }),
+    );
+    await user.click(within(section).getByRole('button', { name: words.remove }));
+    await user.click(within(section).getByRole('button', { name: words.removeIt }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: homesTitle })).toBeNull());
+    expect(kept()).toEqual([]);
   });
 });

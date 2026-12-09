@@ -109,6 +109,10 @@ export function homeBoxFrame(
  */
 export interface ManageHomeRow extends HomeSwitchRow {
   openIn: string | null;
+  /** The person's Whombats that carry it (or hold their join to it): Remove unlinks it on each. */
+  linkedBy: readonly { device: string; name: string }[];
+  /** This device keeps it in its own list: Remove forgets it here too. */
+  kept: boolean;
 }
 
 /**
@@ -131,15 +135,42 @@ export function manageHomeRows(input: {
   const devices = input.whombats.map((w) => w.device);
   const fallback = input.prefer && devices.includes(input.prefer) ? input.prefer : (devices[0] ?? null);
   const rows = homeSwitchRows(entries, null, input.locale, input.prefer);
+  const kept = new Set(input.own.map((o) => o.box));
   return rows.map((row, i) => {
     const entry = entries[i];
-    if (entry?.state !== 'ready') return { ...row, opens: false, openIn: null };
+    const held = {
+      linkedBy: input.whombats
+        .filter((w) => w.boxes?.some((b) => b.box === row.box))
+        .map((w) => ({ device: w.device, name: w.name })),
+      kept: kept.has(row.box),
+    };
+    if (entry?.state !== 'ready') return { ...row, ...held, opens: false, openIn: null };
     const frame = homeBoxFrame(entry, input.prefer, devices);
     // With no Whombat here, the Home box opens in its own pages: `opens` with no Whombat to open it in.
-    if (frame?.kind === 'home') return { ...row, opens: true, openIn: null };
+    if (frame?.kind === 'home') return { ...row, ...held, opens: true, openIn: null };
     const openIn = frame?.device ?? (input.app === 'phone' && entry.reach.length > 0 ? fallback : null);
-    return { ...row, opens: openIn !== null, openIn };
+    return { ...row, ...held, opens: openIn !== null, openIn };
   });
+}
+
+/**
+ * Remove on Manage your Whombats: each of the person's Whombats that carries the home unlinks it (the Home box needn't
+ * answer, so a dead one goes too), and this device forgets its own copy. The person stays on the Home box, and so does
+ * everyone else. Resolves to the names of the Whombats that couldn't unlink it now (offline); empty when it's gone.
+ */
+export async function removeManageHome(
+  home: Pick<ManageHomeRow, 'box' | 'linkedBy' | 'kept'>,
+  ways: {
+    /** True once the Whombat no longer carries it (also when it already didn't). */
+    unlink(device: string, box: string): Promise<boolean>;
+    forget(box: string): void;
+  },
+): Promise<string[]> {
+  const done = await Promise.all(
+    home.linkedBy.map((w) => ways.unlink(w.device, home.box).catch(() => false)),
+  );
+  if (home.kept) ways.forget(home.box);
+  return home.linkedBy.filter((_, i) => !done[i]).map((w) => w.name);
 }
 
 /** The menu's rows for the person's Home boxes, in the order `homeBoxEntries` gives. */

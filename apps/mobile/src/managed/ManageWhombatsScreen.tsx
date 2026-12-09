@@ -11,11 +11,13 @@
 import { homeBoxEntries } from '@whombat/client/home-box/v2';
 
 import {
+  fillWords,
   homeBoxAppWords,
   homeBoxPath,
   type ManageHomeRow,
   manageHomeRows,
   type OwnHomeBoxStore,
+  removeManageHome,
 } from '@whombat/client/home-box-app';
 import {
   type ApplianceSummary,
@@ -36,7 +38,7 @@ import { type ReactNode, useCallback, useState, useSyncExternalStore } from 'rea
 import { ActivityIndicator, ScrollView, TextInput, View } from 'react-native';
 import { sheetAgentOf } from '../all/model';
 import { HumanAvatar } from '../avatars/Avatars';
-import type { NativeMenuSpec } from '../data/nativeMenu';
+import { type NativeMenuSpec, plainMenu } from '../data/nativeMenu';
 import { HomeMark } from '../homeBoxApp/parts';
 import { useI18n } from '../i18n';
 import { Text } from '../theme/Text';
@@ -153,6 +155,9 @@ export function ManageWhombatsScreen(props: ManageWhombatsProps) {
     if (known) props.onOpen({ kind: 'known', known }, homeBoxPath(home.box));
     else if (home.opens) props.onOpenHome?.(home.box);
   };
+  // Remove: the Whombats that carry it unlink it, and this phone forgets its own copy.
+  const removeHome = (home: ManageHomeRow) =>
+    removeManageHome(home, { unlink: reach.unlinkHome, forget: (box) => props.ownHomes?.remove(box) });
   // Asked again: the lists, and the Whombats this page couldn't reach.
   const refresh = () => {
     reach.retry();
@@ -274,7 +279,7 @@ export function ManageWhombatsScreen(props: ManageWhombatsProps) {
         {problems}
         {add}
         {props.onAddHome ? <AddHomeRow onPress={props.onAddHome} /> : null}
-        <YourHomes homes={homes} onOpen={openHome} />
+        <YourHomes homes={homes} onOpen={openHome} onRemove={removeHome} />
         {apart}
       </>,
     );
@@ -336,7 +341,7 @@ export function ManageWhombatsScreen(props: ManageWhombatsProps) {
         })}
       </View>
       {add}
-      <YourHomes homes={homes} onOpen={openHome} />
+      <YourHomes homes={homes} onOpen={openHome} onRemove={removeHome} />
       {plan || props.you?.onBilling ? (
         <View
           style={{
@@ -415,24 +420,39 @@ export function OwnHomes({ store, onOpen }: { store: OwnHomeBoxStore; onOpen: (b
     () => undefined,
     rawLocale,
   );
-  return <YourHomes homes={homes} onOpen={(home) => home.opens && onOpen(home.box)} />;
+  return (
+    <YourHomes
+      homes={homes}
+      onOpen={(home) => home.opens && onOpen(home.box)}
+      // Only this phone's own list here: Remove forgets it on this phone.
+      onRemove={(home) =>
+        removeManageHome(home, { unlink: async () => false, forget: (box) => store.remove(box) })
+      }
+    />
+  );
 }
 
 /**
  * The person's Whombat Home boxes after the Whombats, under YOUR HOMES as the name menu lists them: each with its house
  * and state dot, its name and its line (“Through Burrow HQ”, “On your home network”, “Waiting for the owner’s yes”). A
  * tap opens it in the Whombat that carries it; a join still waiting, or a home nothing reaches, has nothing to open.
+ * Its ⋯ has Remove, asked first, which works on a home that is gone or out of reach too.
  */
 function YourHomes({
   homes,
   onOpen,
+  onRemove,
 }: {
   homes: readonly ManageHomeRow[];
   onOpen: (home: ManageHomeRow) => void;
+  /** Resolves to the Whombats that couldn't unlink it now. */
+  onRemove: (home: ManageHomeRow) => Promise<string[]>;
 }) {
   const theme = useTheme();
   const { rawLocale } = useI18n();
+  const [removing, setRemoving] = useState<ManageHomeRow | null>(null);
   if (homes.length === 0) return null;
+  const words = homeBoxAppWords(rawLocale).manage;
   return (
     <View style={{ gap: 10 }}>
       <Text
@@ -456,39 +476,107 @@ function YourHomes({
         }}
       >
         {homes.map((home, i) => (
-          <Touchable
+          <View
             key={home.box}
-            onPress={() => onOpen(home)}
-            disabled={!home.opens}
-            feedback="wash"
-            accessibilityRole="button"
-            accessibilityState={{ disabled: !home.opens }}
-            accessibilityLabel={home.label}
-            testID={`manage-home-${home.box}`}
             style={{
-              minHeight: 72,
               flexDirection: 'row',
               alignItems: 'center',
-              gap: 14,
-              padding: 14,
+              paddingRight: 6,
               borderTopWidth: i === 0 ? 0 : 1,
               borderTopColor: theme.colors.line,
             }}
           >
-            <HomeMark size={44} dot={home.dot} ring={theme.colors.sf} />
-            <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-              <Text size={15.5} weight={600} numberOfLines={1}>
-                {home.name}
-              </Text>
-              <Text size={13.5} color={theme.colors.mut} numberOfLines={1}>
-                {home.line}
-              </Text>
-            </View>
-            {home.opens ? <ArrowRight size={15} color={theme.colors.mut} strokeWidth={2} /> : null}
-          </Touchable>
+            <Touchable
+              onPress={() => onOpen(home)}
+              disabled={!home.opens}
+              feedback="wash"
+              accessibilityRole="button"
+              accessibilityState={{ disabled: !home.opens }}
+              accessibilityLabel={home.label}
+              testID={`manage-home-${home.box}`}
+              style={{
+                flex: 1,
+                minHeight: 72,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 14,
+                padding: 14,
+                paddingRight: 8,
+              }}
+            >
+              <HomeMark size={44} dot={home.dot} ring={theme.colors.sf} />
+              <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+                <Text size={15.5} weight={600} numberOfLines={1}>
+                  {home.name}
+                </Text>
+                <Text size={13.5} color={theme.colors.mut} numberOfLines={1}>
+                  {home.line}
+                </Text>
+              </View>
+              {home.opens ? <ArrowRight size={15} color={theme.colors.mut} strokeWidth={2} /> : null}
+            </Touchable>
+            {home.kept || home.linkedBy.length > 0 ? (
+              <MoreButton
+                spec={plainMenu(
+                  [[{ id: 'remove', title: words.remove, icon: 'trash', destructive: true }]],
+                  home.name,
+                )}
+                label={fillWords(words.more, { home: home.name })}
+                onPick={(id) => id === 'remove' && setRemoving(home)}
+                face={<Ellipsis size={17} color={theme.colors.mut} strokeWidth={2} />}
+              />
+            ) : null}
+          </View>
         ))}
       </View>
+      <RemoveHomeSheet home={removing} onClose={() => setRemoving(null)} onRemove={onRemove} />
     </View>
+  );
+}
+
+/** Remove, asked first: says which Whombat couldn't unlink it while that one is offline. */
+function RemoveHomeSheet({
+  home,
+  onClose,
+  onRemove,
+}: {
+  home: ManageHomeRow | null;
+  onClose: () => void;
+  onRemove: (home: ManageHomeRow) => Promise<string[]>;
+}) {
+  const theme = useTheme();
+  const { rawLocale } = useI18n();
+  const w = homeBoxAppWords(rawLocale).manage;
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const close = () => {
+    if (busy) return;
+    setProblem(null);
+    onClose();
+  };
+  const yes = async () => {
+    if (!home) return;
+    setBusy(true);
+    setProblem(null);
+    const left = await onRemove(home);
+    setBusy(false);
+    if (left.length > 0) setProblem(fillWords(w.removeAway, { whombats: left.join(', ') }));
+    else onClose();
+  };
+  const question = home ? fillWords(w.removeConfirm, { home: home.name }) : '';
+  return (
+    <Sheet visible={home !== null} onClose={close} label={question} surface="sf" maxHeight="60%">
+      <View style={{ paddingHorizontal: 20, paddingTop: 6, paddingBottom: 12, gap: 12 }}>
+        <Text size={15.5} lh={1.5} color={theme.colors.ink2}>
+          {question}
+        </Text>
+        <ErrorLine text={problem} />
+        <View style={{ gap: 10, marginTop: 6 }}>
+          <Button label={busy ? w.removing : w.removeIt} size="lg" busy={busy} onPress={() => void yes()} />
+          <Button label={w.cancel} variant="quiet" size="lg" onPress={close} />
+        </View>
+      </View>
+    </Sheet>
   );
 }
 

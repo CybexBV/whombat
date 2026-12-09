@@ -20,6 +20,16 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       spoken: '{name}, Whombat Home, {line}',
       add: 'Add a box',
     },
+    manage: {
+      more: 'More for {home}',
+      remove: 'Remove',
+      removeConfirm:
+        'Remove {home} from your list? Your Whombats stop carrying it and this device forgets it. You stay on {home}, and so does everyone else.',
+      removeIt: 'Remove',
+      removing: 'Removing…',
+      cancel: 'Cancel',
+      removeAway: 'Couldn’t remove it from {whombats} now. Try again when it’s online.',
+    },
     addBox: {
       title: 'Add a box',
       lead: 'What are you adding?',
@@ -331,6 +341,16 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       unreachable: 'Nu niet bereikbaar',
       spoken: '{name}, Whombat Home, {line}',
       add: 'Box toevoegen',
+    },
+    manage: {
+      more: 'Meer voor {home}',
+      remove: 'Weghalen',
+      removeConfirm:
+        '{home} van je lijst halen? Je Whombats geven hem niet meer door en dit apparaat vergeet hem. Jij blijft op {home}, en iedereen anders ook.',
+      removeIt: 'Weghalen',
+      removing: 'Weghalen…',
+      cancel: 'Annuleren',
+      removeAway: 'Kon hem nu niet van {whombats} halen. Probeer het opnieuw als die online is.',
     },
     addBox: {
       title: 'Box toevoegen',
