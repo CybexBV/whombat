@@ -20,7 +20,7 @@ import {
   type WayInKind,
   type You,
 } from '@whombat/home-api/v2';
-import { type HomeViewOptions, homeSince } from '../homeBox/views';
+import { type HomeViewOptions, homeSince } from '../homeBox/when';
 import { fillWords, homeBoxAppWords } from './words';
 
 export type PeopleViewOptions = HomeViewOptions;

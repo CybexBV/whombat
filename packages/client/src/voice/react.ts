@@ -9,7 +9,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { VoiceDownloadModel, VoiceTyping, VoiceTypingPatch } from '@whombat/core/domain';
 import type { VoiceDutchInput } from '@whombat/protocol/session';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { QUERY_ROOT } from '../query/keys';
 import type { VoiceApi } from './api';
 import {
   VOICE_TYPING_IDLE,
@@ -20,6 +19,7 @@ import {
   type VoiceTypingState,
   voiceTypingBusy,
 } from './controller';
+import { VOICE_QUERY_KEY } from './keys';
 import {
   pushVoiceLevel,
   VOICE_ERROR_SHOWN_MS,
@@ -30,7 +30,7 @@ import {
 } from './model';
 
 /** Where `voice.get` is kept: an endpoint-shaped key, so `queryKeys.scope('voice.get')` finds it. */
-export const VOICE_QUERY_KEY = [QUERY_ROOT, 'voice.get', {}, {}] as const;
+export { VOICE_QUERY_KEY };
 
 /**
  * Voice typing as the box has it (`voice.get`), or no data where there is none to ask (`api` null), on a box without it

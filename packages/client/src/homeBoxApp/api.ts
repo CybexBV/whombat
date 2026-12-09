@@ -21,7 +21,7 @@ import {
   type HomeError,
   type HomeRole,
 } from '@whombat/home-api/v2';
-import { type HomeBoxApi, HomeBoxError } from '../homeBox/index';
+import { type HomeBoxApi, HomeBoxError } from '../homeBox/api';
 import type { HomeAppSession } from '../homeBox/v2/session';
 import { HomeBoxV2Error, type WhombatHomeApi } from '../homeBox/v2/whombat';
 import { sinceText } from '../managed/updates';

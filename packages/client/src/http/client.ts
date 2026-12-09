@@ -81,6 +81,12 @@ const OWN_PLACEHOLDERS: ReadonlySet<string> = new Set(['work.overview', 'notific
 export function createClient(options: ClientOptions): WhombatClient {
   const validateResponses = options.validateResponses ?? defaultValidateResponses();
   const { session } = options;
+  // Cache tolerant UI decodes by raw object reference so 304 notModified hits reusing the session's cached
+  // payload skip re-running full Zod validation and preserve referential identity for query structural sharing.
+  const decodedCache = new WeakMap<
+    object,
+    Map<string, { data: unknown; skipped: Parameters<typeof noteSkipped>[1] }>
+  >();
 
   function parsePart(ep: AnyEndpoint, part: 'params' | 'query' | 'body', value: unknown): unknown {
     // A missing part is an empty object, except a body the endpoint may go without: that stays absent, so a box whose
@@ -174,8 +180,25 @@ export function createClient(options: ClientOptions): WhombatClient {
       if (!p.success) throw new NeedsNewerAppError(ep.id, issuesToFields(p.error.issues), data);
       strict = p.data as Record<string, unknown>;
     }
+    const cacheable = !parts && res.status === 200 && isObject(data);
+    if (cacheable) {
+      const hit = decodedCache.get(data as object)?.get(ep.id);
+      if (hit) {
+        if (!OWN_PLACEHOLDERS.has(ep.id)) noteSkipped(source, hit.skipped);
+        return { status: 'ok', data: hit.data as ResponseData<E>, httpStatus: res.status };
+      }
+    }
     const r = decodeForUi(ep.response, data);
     if (r.ok) {
+      if (cacheable) {
+        const rawObj = data as object;
+        let byEndpoint = decodedCache.get(rawObj);
+        if (!byEndpoint) {
+          byEndpoint = new Map();
+          decodedCache.set(rawObj, byEndpoint);
+        }
+        byEndpoint.set(ep.id, { data: r.data, skipped: r.skipped });
+      }
       data = r.data;
       // The work overview and the inbox show their own placeholder rows (AP-255, AP-701).
       if (!OWN_PLACEHOLDERS.has(ep.id)) noteSkipped(source, r.skipped);

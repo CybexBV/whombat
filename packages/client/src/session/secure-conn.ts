@@ -95,6 +95,11 @@ export interface Conn {
   sendBudget: number;
   /** Approximate box-clock offset (`Date.parse(welcome.serverTime) - now()`), used to keep timestamps fresh on 304. */
   clockOffsetMs: number;
+  /** Smoothed round-trip time (ms) measured from hello/welcome and ping/pong exchanges. */
+  rttMs: number;
+  /** Most recent ping sequence and send timestamp for RTT sampling. */
+  pingSentN: number;
+  pingSentAt: number;
   lastInbound: number;
   heartbeat: ReturnType<typeof setInterval> | null;
   /** When the heartbeat's oldest `ping` still without anything heard after it went out (0: none yet). */
@@ -108,7 +113,8 @@ export interface Conn {
   watch: ReturnType<typeof setTimeout> | null;
   /**
    * The `probe()` waiting for its `pong`: its timer, its ping's number, when the check began, when its current wait
-   * began and is due (`now()`), and whether it already had its one more wait after firing late.
+   * began and is due (`now()`), whether it already had its one more wait after firing late, and whether it uses the
+   * RTT-scaled fast wait for interactive resume.
    */
   check: ReturnType<typeof setTimeout> | null;
   checkN: number;
@@ -116,6 +122,7 @@ export interface Conn {
   checkFrom: number;
   checkDue: number;
   checkLate: boolean;
+  checkFast: boolean;
   /**
    * Until when the appliance owes this connection another frame: an agent's thinking line is refreshed every few
    * seconds while its turn runs, so silence before then is a dead path, checked at once like an unanswered request.

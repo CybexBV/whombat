@@ -587,6 +587,54 @@ describe('cache scoping', () => {
     expect(guard.scope()).toMatchObject({ accountId: 'acc_mara', authzGeneration: 2 });
     expect(qc.getQueryData(['whombat', 'x'])).toBeUndefined();
   });
+
+  it('clears on clearCache: true even when authzGeneration matches the current scope', async () => {
+    const qc = new QueryClient();
+    const reasons: string[] = [];
+    const guard = createScopeGuard([clearable(qc)]);
+    guard.onClear((r) => reasons.push(r));
+    guard.enter({ orgId: 'org_1', applianceId: 'app_1', accountId: 'acc_mara', authzGeneration: 1 });
+    qc.setQueryData(['whombat', 'x'], 1);
+
+    let emitNotice: (n: { kind: 'authz_changed'; authzGeneration: number; clearCache?: boolean }) => void =
+      () => {};
+    const fakeSession = {
+      onState: () => () => {},
+      onNotice: (fn: typeof emitNotice) => {
+        emitNotice = fn;
+        return () => {};
+      },
+    } as unknown as Parameters<typeof guard.watch>[0];
+    guard.watch(fakeSession, 'org_1');
+
+    emitNotice({ kind: 'authz_changed', authzGeneration: 1, clearCache: true });
+    await until(() => reasons.includes('authz_changed'));
+    expect(qc.getQueryData(['whombat', 'x'])).toBeUndefined();
+    expect(guard.scope()).toMatchObject({ accountId: 'acc_mara', authzGeneration: 1 });
+  });
+
+  it('clears on clearCache: true even before any scope has been entered', async () => {
+    const qc = new QueryClient();
+    const reasons: string[] = [];
+    const guard = createScopeGuard([clearable(qc)]);
+    guard.onClear((r) => reasons.push(r));
+    qc.setQueryData(['whombat', 'x'], 1);
+
+    let emitNotice: (n: { kind: 'authz_changed'; authzGeneration: number; clearCache?: boolean }) => void =
+      () => {};
+    const fakeSession = {
+      onState: () => () => {},
+      onNotice: (fn: typeof emitNotice) => {
+        emitNotice = fn;
+        return () => {};
+      },
+    } as unknown as Parameters<typeof guard.watch>[0];
+    guard.watch(fakeSession, 'org_1');
+
+    emitNotice({ kind: 'authz_changed', authzGeneration: 2, clearCache: true });
+    await until(() => reasons.includes('authz_changed'));
+    expect(qc.getQueryData(['whombat', 'x'])).toBeUndefined();
+  });
 });
 
 describe('resources', () => {

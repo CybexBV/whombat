@@ -15,13 +15,11 @@ import { normalizeClaimCode } from '@whombat/protocol/claim';
 import { clientTree } from '../i18n/catalog';
 import { DESK_WORDS as DESK_TEXT_WORDS } from '../i18n/messages/desk';
 import { OperationError } from '../session/managed-ops';
-import { fromBase64 } from '../svg';
 import {
   DESK_ERROR_CODES,
   DESK_LOCK_AGAIN,
   DESK_PIN_MAX,
   DESK_PIN_RE,
-  DESK_VOICE_SAMPLE_WAV_MAX_BYTES,
   DESK_WORDS,
   type DeskDisplay,
   type DeskLockAgain,
@@ -30,12 +28,13 @@ import {
   type DeskQuietHours,
   type DeskScreen,
   type DeskVoice,
-  type DeskVoiceSample,
   deskLockAgainOf,
   deskPinTooEasy,
   fillDeskWords,
   knownDeskVoices,
 } from './contract';
+
+export { deskSampleWav } from './wav';
 
 /** “Unpair the screen?” and what follows it, from the one sentence of the desk's words. */
 function splitUnpair(sentence: string): [string, string] {
@@ -602,14 +601,6 @@ export function deskNeedsNewLetters(error: unknown): boolean {
  * The WAV in `desk.voiceSample`'s answer (base64, at most 1 MiB): its bytes, or an error when they aren't base64 or a
  * WAV (Listen says it couldn't play).
  */
-export function deskSampleWav(sample: DeskVoiceSample): Uint8Array {
-  const bytes = fromBase64(sample.audioWav);
-  const tag = (at: number) => String.fromCharCode(...(bytes?.subarray(at, at + 4) ?? []));
-  if (!bytes || bytes.byteLength > DESK_VOICE_SAMPLE_WAV_MAX_BYTES || tag(0) !== 'RIFF' || tag(8) !== 'WAVE')
-    throw new Error('The voice sample isn’t a WAV.');
-  return bytes;
-}
-
 /**
  * Why Listen didn't play: a desk refusal's words (`no_voice`: the box can't say it now), anything else (the sample
  * didn't arrive, or the device couldn't play it) “The voice couldn’t play. Try again.”.

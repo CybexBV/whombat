@@ -127,8 +127,9 @@ export function homeHeaderView(
   };
 }
 
-export const HOME_TABS = ['rooms', 'devices', 'energy', 'automations', 'compare'] as const;
-export type HomeTab = (typeof HOME_TABS)[number];
+import { HOME_TABS, type HomeTab } from './tabs';
+
+export { HOME_TABS, type HomeTab };
 
 export interface HomeTabView {
   id: HomeTab;

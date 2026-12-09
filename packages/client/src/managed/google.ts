@@ -12,7 +12,12 @@
  * AP-766) comes back the same way: to `/connect/<catalogId>` (Whombat CX-D04), or to `/connect/google` with the held connect marked
  * `flow: 'connection'`, and finishes with `connections.finishOAuth` (with RFC 9207's `iss` when the service sent one).
  */
-import { api, FinishConnectionOAuthResponse, FinishGoogleResponse } from '@whombat/core/contracts';
+import {
+  connectionCatalogEndpoints,
+  connectionEndpoints,
+  FinishConnectionOAuthResponse,
+  FinishGoogleResponse,
+} from '@whombat/core/contracts';
 import { CONNECT_ERROR_PARAM, managedGoogleRedirectPath, ReturnPath } from '@whombat/core/domain';
 import { z } from 'zod';
 import type { ApplianceSession, ConnectionState } from '../session/types';
@@ -124,7 +129,7 @@ export function withConnectError(returnTo: string, code: string): string {
 export async function finishGoogleConnection(session: ApplianceSession, back: GoogleReturn): Promise<string> {
   if (!back.state) throw new Error('Google sent no state');
   if (back.provider === 'connection') {
-    const r = await session.call(api.connections.finishOAuth, {
+    const r = await session.call(connectionCatalogEndpoints.finishOAuth, {
       params: {},
       query: {},
       body: {
@@ -138,7 +143,7 @@ export async function finishGoogleConnection(session: ApplianceSession, back: Go
     return FinishConnectionOAuthResponse.parse(r.body).returnPath;
   }
   const r = await session.call(
-    back.provider === 'microsoft' ? api.connections.finishMicrosoft : api.connections.finishGoogle,
+    back.provider === 'microsoft' ? connectionEndpoints.finishMicrosoft : connectionEndpoints.finishGoogle,
     {
       params: {},
       query: {},

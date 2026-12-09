@@ -44,6 +44,7 @@
     "./finance/standing": "./src/finance/standing.ts",
     "./finance/status": "./src/finance/status.ts",
     "./home-box": "./src/homeBox/index.ts",
+    "./home-box/api": "./src/homeBox/api.ts",
     "./home-box/react": "./src/homeBox/react.ts",
     "./home-box/fake": "./src/homeBox/fake.ts",
     "./home-box/v2": "./src/homeBox/v2/index.ts",

@@ -839,4 +839,47 @@ describe('createSessionPool', () => {
     expect(created[1]?.fake.isClosed()).toBe(false);
     pool.close();
   });
+
+  it('closes only bulk on demotion when closeBulk is supported, and probeAll probes open sessions', () => {
+    const closeBulk = vi.fn();
+    const probe = vi.fn();
+    const reconnectNow = vi.fn();
+    const sessions = new Map<string, ReturnType<typeof makeFakeSession>>();
+    const pool = createSessionPool({
+      connectBackground: true,
+      yieldFocusedSession: false,
+      createSession: ({ appliance }) => {
+        const fake = makeFakeSession();
+        fake.session.closeBulk = closeBulk;
+        fake.session.probe = probe;
+        fake.session.reconnectNow = reconnectNow;
+        sessions.set(appliance.device, fake);
+        return fake.session;
+      },
+      createClient: () =>
+        makeFakeClient({ slug: 'home', name: 'Home', purpose: 'home', waiting: 0, unread: 0 }).client,
+    });
+
+    pool.sync([makeAppliance('home', 'Home'), makeAppliance('lab', 'Lab')]);
+    const home = sessions.get('home');
+    const lab = sessions.get('lab');
+    if (!home || !lab) throw new Error('expected pooled sessions for home and lab');
+    home.open();
+    lab.offline();
+
+    pool.focus('home');
+    expect(home.warmBulk).toHaveBeenCalledTimes(1);
+
+    // Demoting home closes only its bulk socket and keeps the interactive session open without re-handshaking.
+    pool.focus(null);
+    expect(closeBulk).toHaveBeenCalledTimes(1);
+    expect(home.isClosed()).toBe(false);
+
+    // probeAll probes open sessions and nudges reconnecting sessions immediately.
+    pool.probeAll?.({ fast: true });
+    expect(probe).toHaveBeenCalledWith({ fast: true });
+    expect(reconnectNow).toHaveBeenCalledTimes(1);
+
+    pool.close();
+  });
 });

@@ -73,10 +73,12 @@ import { CLIENT_PROTOCOL, ConnectError, type WireConnection } from './wire';
  */
 const SNAPSHOT_REPEAT_MS = 10_000;
 
-/** The longest the stall check waits (AP-4401), and how long stuck connections count as one spell. */
+/** The longest the stall check waits, and how long stuck connections count as one spell. */
 const MAX_STALL_MS = 20_000;
 /** A `probe()`'s wait when the stall check is turned off. */
 const DEFAULT_CHECK_MS = 2500;
+/** Floor for an interactive resume `probe({ fast: true })` so healthy links never reconnect falsely. */
+const FAST_PROBE_MIN_MS = 450;
 const STUCK_SPELL_MS = 120_000;
 
 export function createSecureSession(options: SecureSessionOptions): ApplianceSession {
@@ -173,23 +175,36 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
   let bulkConn: Conn | null = null;
   /** The bulk connection being dialed: given up when the session ends or lets go. */
   let bulkDial: AbortController | null = null;
-  /** `bulk` is the dial `warmBulk` made beside the interactive connection's (AP-4406). */
+  /** `bulk` is the dial `warmBulk` made beside the interactive connection's. */
   let bulkEarly = false;
+  /** Whether the caller wants bulk warmed (re-warmed after a dead-socket probe drops an idle zombie bulk socket). */
+  let bulkWanted = false;
+  /** Deferred close when `closeBulk()` is called while a transfer is still active on `bulkConn`. */
+  let bulkCloseWhenIdle = false;
   let lastInfo: SessionInfo | null = null;
   let nextSub = 1;
   let pingN = 0;
-  /** Stuck connections in the current spell (AP-4401): each one doubles the stall check's wait. */
+  /** Stuck connections in the current spell: each one doubles the stall check's wait. */
   let stuck = 0;
   let lastStuckAt = 0;
 
-  const maxBulkStreams = options.maxBulkStreams ?? 6;
+  const currentBulkLimit = () =>
+    options.maxBulkStreams ?? (bulkConn && bulkConn.sendBudget >= 4 * 1024 * 1024 ? 12 : 6);
   let bulkOpen = 0;
   const bulkWaiters = new Set<() => void>();
   const wakeBulkWaiter = () => bulkWaiters.values().next().value?.();
+  const wakeBulkWaiters = () => {
+    const limit = currentBulkLimit();
+    let spare = Math.max(0, limit - bulkOpen);
+    while (spare > 0 && bulkWaiters.size > 0) {
+      spare -= 1;
+      wakeBulkWaiter();
+    }
+  };
   /** A slot on the bulk connection; the returned function frees it. */
   async function bulkSlot(signal?: AbortSignal): Promise<() => void> {
     if (signal?.aborted) throw abortError();
-    while (bulkOpen >= maxBulkStreams) {
+    while (bulkOpen >= currentBulkLimit()) {
       if (signal?.aborted) throw abortError();
       await new Promise<void>((resolve, reject) => {
         const cleanup = () => {
@@ -203,7 +218,7 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
         const onAbort = () => {
           cleanup();
           reject(abortError());
-          if (bulkOpen < maxBulkStreams) wakeBulkWaiter();
+          if (bulkOpen < currentBulkLimit()) wakeBulkWaiter();
         };
         bulkWaiters.add(ready);
         signal?.addEventListener('abort', onAbort, { once: true });
@@ -221,6 +236,7 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
       freed = true;
       bulkOpen -= 1;
       wakeBulkWaiter();
+      maybeCloseIdleBulk();
     };
   }
 
@@ -263,6 +279,7 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
       throw new ConnectError('closed');
     }
     const gen = ++generation;
+    let helloSentAt = 0;
     return new Promise<Conn>((resolve, reject) => {
       let settled = false;
       const fail = (error: ConnectError) => {
@@ -354,6 +371,9 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
           initialCredit: m.limits.initialStreamCredit ?? SESSION_INITIAL_STREAM_CREDIT,
           sendBudget: m.limits.connectionSendBudget ?? 2 * 1024 * 1024,
           clockOffsetMs: Number.isFinite(Date.parse(m.serverTime)) ? Date.parse(m.serverTime) - now() : 0,
+          rttMs: helloSentAt > 0 ? Math.max(0, Math.min(MAX_STALL_MS, now() - helloSentAt)) : 0,
+          pingSentN: 0,
+          pingSentAt: 0,
           lastInbound: now(),
           heartbeat: null,
           beatAt: 0,
@@ -367,6 +387,7 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
           checkFrom: 0,
           checkDue: 0,
           checkLate: false,
+          checkFast: false,
           liveUntil: 0,
           draining: false,
           streams: new Map(),
@@ -387,7 +408,10 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
             return;
           }
           if (answered) live.beatAt = at;
-          send(live, { t: 'ping', n: ++pingN });
+          const n = ++pingN;
+          live.pingSentN = n;
+          live.pingSentAt = at;
+          send(live, { t: 'ping', n });
         }, heartbeatMs);
         resolve(live);
       });
@@ -396,6 +420,7 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
         : lastInfo?.account
           ? { accountId: lastInfo.account.id, authzGeneration: lastInfo.authzGeneration }
           : undefined;
+      helloSentAt = now();
       sendRaw(wire, {
         t: 'hello',
         versions: [{ ...SESSION_PROTOCOL }],
@@ -509,12 +534,38 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
     return false;
   }
 
+  function inStuckSpell(): boolean {
+    if (!stuck) return false;
+    if (now() - lastStuckAt > STUCK_SPELL_MS) {
+      stuck = 0;
+      return false;
+    }
+    return true;
+  }
+
+  function fastProbeFloorMs(): number {
+    const net = (
+      globalThis.navigator as
+        | (Navigator & { connection?: { type?: string; effectiveType?: string } })
+        | undefined
+    )?.connection;
+    if (
+      net?.type === 'cellular' ||
+      net?.effectiveType === 'slow-2g' ||
+      net?.effectiveType === '2g' ||
+      net?.effectiveType === '3g'
+    ) {
+      return 900;
+    }
+    return FAST_PROBE_MIN_MS;
+  }
+
   /**
    * The stall check's wait: `stallMs`, doubled for each stuck connection in a row (no more than two minutes apart), up
    * to 20 s, so a slow network isn't taken for a bad path over and over.
    */
   function stallWait(): number {
-    if (!stuck || now() - lastStuckAt > STUCK_SPELL_MS) return baseStallMs;
+    if (!inStuckSpell()) return baseStallMs;
     return Math.min(MAX_STALL_MS, baseStallMs * 2 ** stuck);
   }
 
@@ -558,6 +609,8 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
     }
     c.probeAt = at;
     c.probeN = ++pingN;
+    c.pingSentN = c.probeN;
+    c.pingSentAt = at;
     send(c, { t: 'ping', n: c.probeN });
     if (!c.watch) c.watch = setTimeout(() => stallCheck(c), wait);
   }
@@ -575,18 +628,21 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
    * answer on the old path. Not a stuck spell (the stall check's wait isn't doubled after it): a socket that died while
    * the app was away says nothing about the network now.
    */
-  function probe(c: Conn, onlyIfChecking: boolean) {
+  function probe(c: Conn, onlyIfChecking: boolean, fast: boolean) {
     if (c.closed || c.draining) return;
     if (onlyIfChecking && !c.check) return;
     if (c.check) clearTimeout(c.check);
     c.check = null;
     c.checkLate = false;
+    c.checkFast = fast;
     c.checkSince = now();
     checkPing(c);
   }
 
   function checkPing(c: Conn) {
     c.checkN = ++pingN;
+    c.pingSentN = c.checkN;
+    c.pingSentAt = now();
     if (!send(c, { t: 'ping', n: c.checkN })) {
       checkFailed(c);
       return;
@@ -595,7 +651,11 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
   }
 
   function checkWait(c: Conn) {
-    const wait = stallWait() || DEFAULT_CHECK_MS;
+    const baseWait = stallWait() || DEFAULT_CHECK_MS;
+    const wait =
+      c.checkFast && !inStuckSpell()
+        ? Math.min(baseWait, Math.max(fastProbeFloorMs(), Math.round((c.rttMs || 100) * 4)))
+        : baseWait;
     c.checkFrom = now();
     c.checkDue = c.checkFrom + wait;
     c.check = setTimeout(() => checkEnded(c, wait), wait);
@@ -625,6 +685,14 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
   /** The check went unanswered, or its ping couldn't be sent: lost, and dialed again without the backoff. */
   function checkFailed(c: Conn) {
     if (conn !== c) return;
+    // Drop an idle bulk socket that almost certainly died on the same sleep/network switch so the next image fetch
+    // doesn't wait out a full stall timeout on a zombie socket.
+    if (bulkConn && !bulkConn.closed && bulkConn.streams.size === 0) {
+      closeConn(bulkConn, 'lost');
+      bulkConn = null;
+      bulk = null;
+      bulkEarly = false;
+    }
     connectionEnded(c, 'lost');
     dialNow();
   }
@@ -784,6 +852,7 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
     if (bulkConn) closeConn(bulkConn, reason);
     bulkConn = null;
     bulk = null;
+    bulkWanted = false;
     for (const p of [...pending.values()])
       finish(p, () => p.reject(givenUp(p, new SessionClosedError(reason))));
     // `status()` callers: no answer will come; their timers go too.
@@ -821,6 +890,9 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
     }
     for (const sub of subs.values()) sendSubscribe(c, sub);
     for (const h of collabs) h.attach(c);
+    if (bulkWanted && !bulk && (!bulkConn || bulkConn.closed)) {
+      dialBulk(true).catch(() => undefined);
+    }
   }
 
   /* Frames --------------------------------------------------------------------------------------------- */
@@ -885,7 +957,8 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
           finish(p, () => p.reject(new ConnectionLostError(p.op, p.id)));
           return;
         }
-        if (status === 200 && m.etag && p.etagKey) rememberEtag(p.etagKey, m.etag, m.output);
+        if (status === 200 && m.etag && p.etagKey)
+          rememberEtag(p.etagKey, m.etag, m.output, payload.byteLength * 2);
         finish(p, () => p.resolve({ status, body: m.output, requestId: p.id }));
         return;
       }
@@ -1018,6 +1091,10 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
         return;
       case 'pong':
         c.pongN = Math.max(c.pongN, m.n);
+        if (m.n === c.pingSentN && c.pingSentAt > 0) {
+          const sample = Math.max(0, Math.min(MAX_STALL_MS, now() - c.pingSentAt));
+          c.rttMs = c.rttMs > 0 ? Math.round(c.rttMs * 0.7 + sample * 0.3) : sample;
+        }
         // The check's own answer ends it: the next network change gets a check of its own.
         if (c.check && c.pongN >= c.checkN) {
           clearTimeout(c.check);
@@ -1236,6 +1313,7 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
         }
         if (!c.closed) {
           bulkConn = c;
+          wakeBulkWaiters();
           return c;
         }
         if (tries >= 1) throw new ConnectError('lost', 'The bulk connection ended right after it opened.');
@@ -1292,6 +1370,19 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
     void attemptConnect();
   }
 
+  function maybeCloseIdleBulk() {
+    if (!bulkCloseWhenIdle || bulkWanted) return;
+    const streaming = bulkConn !== null && [...bulkConn.streams.values()].some((s) => !s.collab);
+    if (bulkOpen > 0 || streaming) return;
+    bulkCloseWhenIdle = false;
+    bulkDial?.abort();
+    bulkDial = null;
+    if (bulkConn) closeConn(bulkConn, 'closed');
+    bulkConn = null;
+    bulk = null;
+    bulkEarly = false;
+  }
+
   return {
     state: () => state,
     onState: onStateChange,
@@ -1306,7 +1397,9 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
     },
     reconnectNow: dialNow,
     probe(options) {
-      if (conn && state.status === 'open') probe(conn, options?.onlyIfChecking === true);
+      if (conn && state.status === 'open') {
+        probe(conn, options?.onlyIfChecking === true, options?.fast === true);
+      }
     },
     close(reason = 'closed') {
       terminate(reason);
@@ -1337,15 +1430,41 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
       if (bulkConn) closeConn(bulkConn, 'closed');
       bulkConn = null;
       bulk = null;
+      bulkWanted = false;
       // A canvas open meanwhile re-attaches on the next connection, as after a drop.
       for (const h of collabs) h.lost();
       setState({ status: 'idle' });
       return true;
     },
     warmBulk() {
+      bulkWanted = true;
+      bulkCloseWhenIdle = false;
       if (!wanted || bulk || (bulkConn && !bulkConn.closed)) return;
       dialBulk(true).catch(() => undefined);
     },
+    closeBulk() {
+      bulkWanted = false;
+      bulkCloseWhenIdle = true;
+      maybeCloseIdleBulk();
+    },
+    exportEtags() {
+      const out: { key: string; etag: string; value: unknown; bytes: number }[] = [];
+      for (const [key, e] of etagCache) out.push({ key, etag: e.etag, value: e.value, bytes: e.bytes });
+      return out;
+    },
+    hydrateEtags(entries) {
+      for (const e of entries) {
+        if (!e || typeof e.key !== 'string' || typeof e.etag !== 'string') continue;
+        if (etagCache.has(e.key)) continue;
+        rememberEtag(
+          e.key,
+          e.etag,
+          e.value,
+          typeof e.bytes === 'number' && e.bytes > 0 ? e.bytes : undefined,
+        );
+      }
+    },
+    clearEtags: clearEtagCache,
     sha256: newHash,
     supports: (capability) => capabilities().has(capability),
     call,

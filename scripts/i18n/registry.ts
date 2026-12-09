@@ -24,7 +24,7 @@ interface RawCatalogModule {
 
 const LOADERS: ReadonlyArray<{ name: string; load: () => Promise<RawCatalogModule> }> = [
   { name: 'core', load: () => import('../../packages/core/src/i18n/catalog.ts') },
-  { name: 'client', load: () => import('../../packages/client/src/i18n/catalog.ts') },
+  { name: 'client', load: () => import('../../packages/client/src/i18n/catalogFull.ts') },
   { name: 'screen', load: () => import('../../packages/screen/src/i18n/catalog.ts') },
   { name: 'server', load: () => import('../../apps/server/src/i18n/catalog.ts') },
   { name: 'web', load: () => import('../../apps/web/src/i18n/catalog.ts') },

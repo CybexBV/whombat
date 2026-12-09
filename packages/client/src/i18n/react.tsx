@@ -24,7 +24,7 @@ import {
   type Translator,
 } from '@whombat/core/i18n';
 import { createContext, Fragment, type ReactNode, useContext, useMemo } from 'react';
-import { type ClientMessageKey, clientTranslator } from './catalog';
+import { type ClientMessageKey, clientTranslator } from './catalogFlat';
 
 export type RichSlots = Record<string, ReactNode>;
 
@@ -58,7 +58,7 @@ export interface I18nContextValue {
   /** Updates the active locale when supported by the surface. */
   readonly setLocale?: (nextLocale: string) => void;
   /** Translator bound to `@whombat/client`'s shared catalog. */
-  readonly client: Translator<typeof import('./catalog').EN>;
+  readonly client: Translator<typeof import('./catalogFlat').CLIENT_EN>;
   /** Shorthand for `client.t`. */
   readonly tClient: <K extends ClientMessageKey>(key: K, vars?: MessageVars) => string;
   readonly formatNumber: (value: number, options?: Intl.NumberFormatOptions) => string;

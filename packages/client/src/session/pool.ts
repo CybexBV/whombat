@@ -51,6 +51,11 @@ export interface SessionPoolOptions {
    * once focus leaves. Prevents opening duplicate sessions to the focused Whombat.
    */
   yieldFocusedSession?: boolean;
+  /**
+   * When `true` (and `yieldFocusedSession` is `false`), the focused UI owns its initial reads and syncs summary
+   * counts into the pool via `patchSnapshot`, so the pool skips duplicate summary refreshes for the focused box.
+   */
+  skipFocusedRefresh?: boolean;
   /** Minimum interval between realtime-triggered summary refreshes (ms). Default 2500 ms. */
   refreshThrottleMs?: number;
   /** Back-compat alias for `refreshThrottleMs`. */
@@ -95,6 +100,8 @@ export interface SessionPool {
   patchSnapshot(deviceId: string, patch: Partial<WhombatPoolSnapshot>): void;
   /** Triggers a summary refresh for one Whombat (or all connected Whombats when omitted). */
   refresh(deviceId?: string): Promise<void>;
+  /** Probes every open pooled session (or triggers immediate reconnect when reconnecting) after tab resume or network change. */
+  probeAll?(options?: { onlyIfChecking?: boolean; fast?: boolean }): void;
   /** Injects live snapshots broadcast from the leader tab (used by follower tabs to avoid duplicate sockets). */
   applySharedSnapshots(snapshots: readonly WhombatPoolSnapshot[]): void;
   /** Returns the live session + client handle for a Whombat, opening it lazily if needed. */
@@ -281,6 +288,7 @@ export function createSessionPool(options: SessionPoolOptions): SessionPool {
   const throttleMs = options.refreshThrottleMs ?? options.refreshDebounceMs ?? 2500;
   const onDemandHoldMs = options.onDemandHoldMs ?? 30_000;
   const yieldFocused = options.yieldFocusedSession === true;
+  const skipFocusedRefresh = options.skipFocusedRefresh === true;
   let connectBackground = options.connectBackground ?? true;
   let focusedDevice: string | null = null;
   let closed = false;
@@ -412,6 +420,7 @@ export function createSessionPool(options: SessionPoolOptions): SessionPool {
 
   async function refreshEntry(entry: PoolEntry): Promise<void> {
     if (closed || !entry.session || !entry.client) return;
+    if (skipFocusedRefresh && focusedDevice === entry.appliance.device) return;
     const st = entry.session.state();
     if (st.status !== 'open' || st.info.channel !== 'app') return;
     if (entry.refreshing) {
@@ -440,27 +449,35 @@ export function createSessionPool(options: SessionPoolOptions): SessionPool {
         return;
       }
 
-      let boot: Awaited<ReturnType<WhombatClient['conversations']['bootstrap']>>;
-      try {
-        boot = await entry.client.conversations.bootstrap({ params: { burrow: slug } });
-      } catch (err) {
-        if (isOwnerOnlyError(err)) {
-          await refreshMemberEntry(entry, slug, entry.principalId, membershipBurrowName);
-          return;
-        }
-        throw err;
-      }
-
       const speaksHomeV2 = entry.session ? whombatSpeaksHomeV2(st.info.protocol) : false;
-      const [overview, channelList, homeBoxesRes] = await Promise.all([
-        entry.client.home.overview({ params: { burrow: slug } }).catch(() => null),
-        entry.client.channels.list({ params: { burrow: slug } }).catch(() => null),
+      // Fetch bootstrap, overview, channels, and Home boxes in parallel so pool summary refresh takes 1 RTT instead of 2.
+      const bootPromise = entry.client.conversations
+        .bootstrap({ params: { burrow: slug } })
+        .then((value) => ({ ok: true as const, value }))
+        .catch((error: unknown) => ({ ok: false as const, error }));
+      const overviewPromise = entry.client.home.overview({ params: { burrow: slug } }).catch(() => null);
+      const channelsPromise = entry.client.channels.list({ params: { burrow: slug } }).catch(() => null);
+      const homeBoxesPromise =
         speaksHomeV2 && entry.session
           ? whombatHomeApi(entry.session)
               .call('boxes', {})
               .then((res) => res.boxes)
               .catch(() => null)
-          : Promise.resolve(null),
+          : Promise.resolve(null);
+
+      const bootOutcome = await bootPromise;
+      if (!bootOutcome.ok) {
+        if (isOwnerOnlyError(bootOutcome.error)) {
+          await refreshMemberEntry(entry, slug, entry.principalId, membershipBurrowName);
+          return;
+        }
+        throw bootOutcome.error;
+      }
+      const boot = bootOutcome.value;
+      const [overview, channelList, homeBoxesRes] = await Promise.all([
+        overviewPromise,
+        channelsPromise,
+        homeBoxesPromise,
       ]);
       if (closed || !entries.has(entry.appliance.device)) return;
 
@@ -581,7 +598,9 @@ export function createSessionPool(options: SessionPoolOptions): SessionPool {
           entry.bulkWarmed = true;
           session.warmBulk?.();
         }
-        void refreshEntry(entry);
+        if (!(skipFocusedRefresh && focusedDevice === entry.appliance.device)) {
+          void refreshEntry(entry);
+        }
       }
     });
     const initial = poolStatusFromConnection(session.state());
@@ -609,10 +628,15 @@ export function createSessionPool(options: SessionPoolOptions): SessionPool {
       }
       const shouldConnect = isFocused || connectBackground || entry.onDemandUntil > Date.now();
       if (shouldConnect) {
-        // If a previously focused pooled session had warmed a bulk socket, recycle it on demotion so background
-        // boxes never retain an idle bulk WebSocket.
+        // Release only the idle bulk socket on demotion when supported so the interactive session stays warm for
+        // instant switching; fall back to recycling the session for transports without closeBulk.
         if (!isFocused && entry.session && entry.bulkWarmed) {
-          detachSession(entry);
+          if (typeof entry.session.closeBulk === 'function') {
+            entry.session.closeBulk();
+            entry.bulkWarmed = false;
+          } else {
+            detachSession(entry);
+          }
         }
         const handle = ensureConnected(entry);
         if (
@@ -714,6 +738,7 @@ export function createSessionPool(options: SessionPoolOptions): SessionPool {
 
     focus(deviceId) {
       if (closed || focusedDevice === deviceId) return;
+      const previousFocused = focusedDevice;
       focusedDevice = deviceId;
       for (const entry of entries.values()) {
         const isFocused = entry.appliance.device === deviceId;
@@ -723,6 +748,14 @@ export function createSessionPool(options: SessionPoolOptions): SessionPool {
         entry.snapshot = { ...entry.snapshot, focused: isFocused };
       }
       reconcileConnections();
+      // When a focused box that skipped pool summary refreshes moves to the background, establish its summary
+      // subscription so unread and Needs you badges keep updating while another Whombat is open.
+      if (skipFocusedRefresh && previousFocused && previousFocused !== deviceId) {
+        const prev = entries.get(previousFocused);
+        if (prev?.session && prev.session.state().status === 'open' && !prev.subscribedTopics) {
+          void refreshEntry(prev);
+        }
+      }
       emit();
     },
 
@@ -769,6 +802,19 @@ export function createSessionPool(options: SessionPoolOptions): SessionPool {
         return;
       }
       await Promise.all([...entries.values()].map((entry) => refreshEntry(entry)));
+    },
+
+    probeAll(probeOptions) {
+      if (closed) return;
+      for (const entry of entries.values()) {
+        const s = entry.session;
+        if (!s) continue;
+        if (s.state().status === 'open') {
+          s.probe?.(probeOptions);
+        } else {
+          s.reconnectNow();
+        }
+      }
     },
 
     applySharedSnapshots(shared) {

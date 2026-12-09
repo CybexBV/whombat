@@ -19,14 +19,9 @@ import {
   type Energy,
   type Floor,
   type History,
-  HOME_API,
   type HomeBoxSettings,
-  type HomeCallInput,
-  type HomeCallName,
-  type HomeCallOutput,
   type HomeError,
   type HomeLiveMessage,
-  homeAnswerOutput,
   type Maker,
   normalizeLetters,
   type Overview,
@@ -51,9 +46,7 @@ import { HOME_BOX_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/
 import { clientTree } from '../i18n/catalog';
 import { HOME_BOX_WORDS } from '../i18n/messages/homeBox';
 import { sinceText } from '../managed/updates';
-import { sessionOps } from '../session/managed-ops';
-import type { ApplianceSession, ChunkSource, UploadStreamOptions } from '../session/types';
-import { sendHomeImportZip } from './importUpload';
+import { HomeBoxError, homeBoxErrorCode } from './api';
 
 export type {
   HomeBackups,
@@ -67,6 +60,7 @@ export type {
   SourceSettings,
 } from '@whombat/home-api';
 export { formatLetters, MAKERS, PAIR_LETTERS_LENGTH, snapToRange } from '@whombat/home-api';
+export * from './api';
 export * from './control';
 export {
   formatCompareState,
@@ -119,67 +113,6 @@ export type {
   ValueGroup,
 };
 
-/** The Home API's calls through this Whombat's session: the output checked against the call's own schema. */
-export interface HomeBoxApi {
-  call<N extends HomeCallName>(call: N, input: HomeCallInput<N>): Promise<HomeCallOutput<N>>;
-  /**
-   * Bring in from a zip: sends the zip of Home Assistant's configuration to this Whombat and answers with the upload's
-   * id for `import.preview`. Missing where nothing can take one.
-   */
-  uploadImport?(
-    input: { burrow: string; file: ChunkSource },
-    options?: UploadStreamOptions,
-  ): Promise<{ upload: string }>;
-}
-
-/** A refusal of a Home call (`not_paired`, `wrong_letters`, …): an answer, said in plain words by `homeBoxErrorText`. */
-export class HomeBoxError extends Error {
-  readonly error: HomeError;
-  constructor(error: HomeError) {
-    super(`Home box: ${error.code}`);
-    this.name = 'HomeBoxError';
-    this.error = error;
-  }
-  get code(): HomeError['code'] {
-    return this.error.code;
-  }
-}
-
-/** The refusal's code, or null for anything else (the session dropped, a box that doesn't have the request). */
-export function homeBoxErrorCode(error: unknown): HomeError['code'] | null {
-  return error instanceof HomeBoxError ? error.code : null;
-}
-
-/** The language a Home box answers in: Dutch for Dutch, English otherwise. */
-export function homeLang(locale: string | null | undefined): 'en' | 'nl' {
-  return typeof locale === 'string' && locale.toLowerCase().startsWith('nl') ? 'nl' : 'en';
-}
-
-/** The Home calls over a box's session, in the language `lang` gives when each is asked. */
-export function homeBoxApi(session: ApplianceSession, lang: () => string | null | undefined): HomeBoxApi {
-  return {
-    async call(call, input) {
-      const answer = await sessionOps.homeBoxCall(session, {
-        api: HOME_API,
-        lang: homeLang(lang()),
-        call,
-        input: input ?? {},
-      });
-      return homeBoxOutput(call, answer);
-    },
-    uploadImport: (input, options) => sendHomeImportZip(session, input, options),
-  };
-}
-
-/** A Home answer's output, checked against the call's own schema; its refusal thrown as a `HomeBoxError`. */
-export function homeBoxOutput<N extends HomeCallName>(
-  call: N,
-  answer: { ok: true; output: unknown } | { ok: false; error: unknown },
-): HomeCallOutput<N> {
-  if (!answer.ok) throw new HomeBoxError(answer.error as HomeError);
-  return homeAnswerOutput(call, answer.output);
-}
-
 /**
  * Settings → This Whombat → Whombat Home: the owner's, paired or not, on a box that speaks Whombat Home (session minor
  * 104). Members never see it: only owners pair and unpair.
@@ -192,20 +125,7 @@ export function homeBoxSettingsShown(input: {
 }
 
 /** Whether this Whombat speaks Whombat Home (session minor 104): only then do the apps ask whether a Home box is paired. */
-export function homeBoxSpoken(protocol: ProtocolVersion | null | undefined): boolean {
-  return protocolAtLeast(protocol, HOME_BOX_MINOR);
-}
-
-/**
- * The Home place in the sidebar and phone Places: shown to everyone on the Whombat (owners and invited members alike),
- * and only while a Home box is paired on a Whombat that speaks Whombat Home (session minor 104).
- */
-export function homePlaceShown(input: {
-  protocol: ProtocolVersion | null | undefined;
-  status: BoxStatus | null | undefined;
-}): boolean {
-  return protocolAtLeast(input.protocol, HOME_BOX_MINOR) && input.status?.paired === true;
-}
+export { homeBoxSpoken, homePlaceShown } from './tabs';
 
 const ALPHABET = new Set(PAIR_LETTERS_ALPHABET);
 

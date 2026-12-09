@@ -101,8 +101,13 @@ export function createScopeGuard(caches: readonly ScopedCache[]): ScopeGuard {
         if (n.kind === 'revoked') {
           current = null;
           void clearAll('revoked');
-        } else if (n.kind === 'authz_changed' && current && n.authzGeneration !== current.authzGeneration) {
-          enter({ ...current, authzGeneration: n.authzGeneration }, 'authz_changed');
+        } else if (n.kind === 'authz_changed') {
+          if (current && n.authzGeneration !== current.authzGeneration) {
+            enter({ ...current, authzGeneration: n.authzGeneration }, 'authz_changed');
+          } else if (n.clearCache) {
+            // Even when `current === null` (e.g. hydration timed out before welcome arrived), clear disk caches.
+            void clearAll('authz_changed');
+          }
         }
       });
       return () => {

@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { type ApplianceSession, type ResourceStream, StreamError } from '../session';
-import { createObjectUrlCache } from './resources';
+import { createObjectUrlCache, type ResourceBlobStore, type StoredResourceBlob } from './resources';
 
 /** A session whose downloads fail with each error in `failures`, in turn, then succeed. */
 function session(failures: Error[]) {
@@ -116,5 +116,46 @@ describe('object URL cache: callers who stop waiting', () => {
     stopped.abort();
     await expect(cache.get(ref, { signal: stopped.signal })).rejects.toMatchObject({ name: 'AbortError' });
     expect(opens()).toBe(0);
+  });
+});
+
+describe('object URL cache: encrypted persistent raster image store', () => {
+  it('serves cached raster attachments across reloads, preserves store on dispose(), and wipes on clear()', async () => {
+    const backing = new Map<string, StoredResourceBlob>();
+    const clearSpy = vi.fn(() => {
+      backing.clear();
+    });
+    const store: ResourceBlobStore = {
+      get: async (k) => backing.get(k) ?? null,
+      put: async (k, v) => {
+        backing.set(k, v);
+      },
+      clear: clearSpy,
+    };
+
+    const { s, opens } = session([]);
+    const cache1 = createObjectUrlCache(() => s, { store });
+    const first = await cache1.get(ref);
+    expect(first.size).toBe(7);
+    expect(opens()).toBe(1);
+    // Allow background store write microtask to complete.
+    await Promise.resolve();
+    expect(backing.size).toBe(1);
+
+    // dispose() drops in-memory URLs without clearing the persistent store.
+    cache1.dispose();
+    expect(cache1.peek(ref)).toBeUndefined();
+    expect(clearSpy).not.toHaveBeenCalled();
+
+    // A fresh cache instance (reload / 2nd tab) serves directly from store without calling openResource().
+    const cache2 = createObjectUrlCache(() => s, { store });
+    const second = await cache2.get(ref);
+    expect(second.size).toBe(7);
+    expect(opens()).toBe(1);
+
+    // Security clear() wipes both memory and persistent store.
+    await cache2.clear('revoked');
+    expect(clearSpy).toHaveBeenCalledWith('revoked');
+    expect(backing.size).toBe(0);
   });
 });

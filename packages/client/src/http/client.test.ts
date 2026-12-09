@@ -259,4 +259,16 @@ describe('createClient: responses', () => {
       details: { code: 'managed.feedback_intake', managed: true },
     });
   });
+
+  it('reuses decoded objects when 304 notModified returns the same raw cached body', async () => {
+    const rawBody = { ok: true };
+    const session = {
+      call: vi.fn(async () => ({ status: 200, body: rawBody, requestId: 'req_1' })),
+    } as unknown as import('../session/types').ApplianceSession;
+    const client = createClient({ session, validateResponses: false });
+    const first = await client.health.get();
+    const second = await client.health.get();
+    expect(first).toEqual({ ok: true });
+    expect(second).toBe(first);
+  });
 });
