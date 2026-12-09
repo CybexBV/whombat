@@ -3,8 +3,8 @@ import { CALL_EXAMPLES } from '../src/v2/examples.js';
 import { HOME_API, HOME_CALL_NAMES, HOME_CALLS, HOME_STANDALONE_MINOR, OwnLink } from '../src/v2/index.js';
 
 describe('Home API 2.3: a Home box without a Whombat', () => {
-  it('is 2.3 and adds no call', () => {
-    expect(HOME_API).toEqual({ major: 2, minor: HOME_STANDALONE_MINOR });
+  it('came with 2.3 and added no call', () => {
+    expect(HOME_API.minor).toBeGreaterThanOrEqual(HOME_STANDALONE_MINOR);
     expect(HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].since === HOME_STANDALONE_MINOR)).toEqual([]);
   });
 

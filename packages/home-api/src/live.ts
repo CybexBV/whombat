@@ -16,7 +16,7 @@ import {
   ValueId,
   Version,
 } from './common.js';
-import { HOME_CONTROL_MINOR, Overridden, RequestId } from './control.js';
+import { HOME_CONTROL_MINOR, Overridden, PauseReason, RequestId } from './control.js';
 import { HOME_MESSAGE_MAX_BYTES, homeJsonBytes } from './sizes.js';
 import { HOME_API, HomeApiVersion } from './version.js';
 
@@ -71,6 +71,8 @@ export const HomeLiveMessage = z.discriminatedUnion('kind', [
     paused: z.boolean(),
     since: Timestamp,
     by: Name.nullable(),
+    /** From Home API 2.4, while paused: why (`PauseState.reason`). */
+    reason: PauseReason.optional(),
   }),
   /** Something an app shows changed shape (Bring in added devices, a room was renamed): read it again. */
   z.object({

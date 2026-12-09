@@ -83,6 +83,9 @@ export const HomeErrorShape = z.discriminatedUnion('code', [
       'rule',
       'scene',
       'draft',
+      /* Home API 2.4: the move from Home Assistant. */
+      'review_item',
+      'room_group',
     ]),
   }),
   z.object({ code: z.literal('invalid_input'), paths: z.array(z.string().max(120)).max(8) }),
@@ -132,6 +135,11 @@ export const HomeErrorShape = z.discriminatedUnion('code', [
   }),
   z.object({ code: z.literal('only_owner') }),
   z.object({ code: z.literal('tunnel'), problem: z.enum(['closed', 'too_many']) }),
+  // Home API 2.4: a step of the move from Home Assistant out of its order.
+  z.object({
+    code: z.literal('migration'),
+    problem: z.enum(['not_brought_in', 'control_first', 'rooms_first', 'hand_back_first', 'not_in_shadow']),
+  }),
 ]);
 
 /** Input of `homeBox.call`: matches `@whombat/home-api` `HomeCall`. */

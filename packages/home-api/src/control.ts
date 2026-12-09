@@ -174,12 +174,21 @@ export const ControlOutput = z.object({
 });
 export type ControlOutput = z.infer<typeof ControlOutput>;
 
-/** Whether control is paused, since when and by whom (the owner who last paused or went on). */
+/**
+ * Why control is paused, from Home API 2.4: the owner paused it (`owner`), or Home listens beside Home Assistant while
+ * the home moves over (`shadow`, the move's Shadow; Whombat home.md HOM-122).
+ */
+export const PauseReason = z.enum(['owner', 'shadow']);
+export type PauseReason = z.infer<typeof PauseReason>;
+
+/** Whether control is paused, since when and by whom (the person who last paused or went on). */
 export const PauseState = z.object({
   paused: z.boolean(),
   /** When it was last paused or went on; null if nobody ever paused it. */
   since: Timestamp.nullable(),
   by: Name.nullable(),
+  /** From 2.4, while paused: why. Absent while control is on, and for an asker below 2.4. */
+  reason: PauseReason.optional(),
 });
 export type PauseState = z.infer<typeof PauseState>;
 
