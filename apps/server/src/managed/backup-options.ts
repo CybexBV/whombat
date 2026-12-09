@@ -10,6 +10,7 @@
  *   backup.moveLocal      POST   /v1/local/copy                                the box's own disk's backups to the place
  *   backup.removeLocal    DELETE /v1/local                                     or away
  *   backup.adopt          POST   /v1/adopt                                     a new Whombat joins an earlier one's backups
+ *   backup.linkCopies     GET    /v1/adopt/link                                the account's copies at Whombat Link to do it from
  *   backup.restore        manager POST /v1/backup/restore                      the root restore (stops this runtime)
  *   backup.restoreState   GET    /v1/quarantine                                where it is
  *   backup.finishRestore  POST   /v1/quarantine/resolve…release, manager /v1/backup/restored
@@ -24,6 +25,7 @@ import {
   type BackupCheckpoint,
   BackupCheckpointList,
   type BackupCheckpointsOutput,
+  BackupLinkCopiesOutput,
   BackupPolicy,
   type BackupPolicyOutput,
   type BackupRecoveryMaterial,
@@ -290,6 +292,42 @@ async function stateOf(c: SessionOpContext) {
 // biome-ignore lint/suspicious/noExplicitAny: each handler receives its op's parsed input.
 type Handler = (c: SessionOpContext, input: any) => Promise<unknown>;
 
+/**
+ * The backup service's answer to `GET /v1/adopt/link` as the app reads it: no copies while Link or Link Backup is off
+ * here (409) or from a service from before (404); a service that couldn't ask Link says so.
+ */
+export function linkCopiesOf(res: {
+  status: number;
+  body: unknown;
+}): z.output<typeof BackupLinkCopiesOutput> {
+  if (res.status === 404 || res.status === 405 || res.status === 409) return { copies: [], readOnly: false };
+  if (res.status !== 200) throw unavailable(res.body);
+  const parsed = BackupLinkCopiesOutput.safeParse(res.body);
+  if (!parsed.success) throw notUnderstood();
+  return parsed.data;
+}
+
+/** What `/v1/adopt` is asked: the kit's material, and the person's confirmation and chosen copy at Link when given. */
+export function adoptBody(
+  material: unknown,
+  input: { replace?: boolean; linkSpace?: string },
+): { material: unknown; replace?: true; linkSpace?: string } {
+  return {
+    material,
+    ...(input.replace ? { replace: true as const } : {}),
+    ...(input.linkSpace ? { linkSpace: input.linkSpace } : {}),
+  };
+}
+
+/**
+ * Where the backups were joined: the kit's main place, its second place when the main didn't answer, or the copy at
+ * Whombat Link the person chose, which is a second place too (offsite-copy.md); an older service says nothing.
+ */
+export function adoptedFrom(from: unknown): { from?: 'main' | 'offsite' } {
+  const at = from === 'link' ? 'offsite' : from;
+  return at === 'offsite' || at === 'main' ? { from: at } : {};
+}
+
 export const BACKUP_OPTIONS_HANDLERS: Readonly<Record<string, Handler>> = {
   /**
    * The Backups page in one answer (CT-1691): the places read once (they read the network), the status and the list
@@ -409,7 +447,16 @@ export const BACKUP_OPTIONS_HANDLERS: Readonly<Record<string, Handler>> = {
     return { ok: true as const };
   },
 
-  'backup.adopt': async (c, input: { kit: string; replace?: boolean }) => {
+  /**
+   * The account's copies at Whombat Link a Whombat can be brought back from (offsite-copy.md). None while Link or Link
+   * Backup is off here, and from a backup service from before.
+   */
+  'backup.linkCopies': async (c) => {
+    requirePerson(c.principal);
+    return linkCopiesOf(await port(c).call('GET', '/v1/adopt/link', undefined, LIST));
+  },
+
+  'backup.adopt': async (c, input: { kit: string; replace?: boolean; linkSpace?: string }) => {
     requirePerson(c.principal);
     const material: z.output<typeof BackupRecoveryMaterial> | null = kitMaterialOf(input.kit);
     if (!material)
@@ -425,12 +472,7 @@ export const BACKUP_OPTIONS_HANDLERS: Readonly<Record<string, Handler>> = {
     // confirmed this Whombat's own backups give way (the backup service decides what that allows).
     const found = await placeMovedTo(c.services, material);
     const res = await externalEffect('backup.adopt', () =>
-      port(c).call(
-        'POST',
-        '/v1/adopt',
-        { material: found, ...(input.replace ? { replace: true } : {}) },
-        LIST,
-      ),
+      port(c).call('POST', '/v1/adopt', adoptBody(found, input), LIST),
     );
     olderService(res.status);
     if (res.status === 409)
@@ -441,8 +483,7 @@ export const BACKUP_OPTIONS_HANDLERS: Readonly<Record<string, Handler>> = {
     const list = BackupCheckpointList.shape.checkpoints.safeParse(out.checkpoints);
     if (!list.success || typeof out.oldApplianceId !== 'string') throw notUnderstood();
     await boxBackupStatus(c.services, { fresh: true });
-    // Found at the kit's second place when its main place didn't answer (offsite-copy.md); an older service says nothing.
-    const from = out.from === 'offsite' || out.from === 'main' ? { from: out.from } : {};
+    const from = adoptedFrom(out.from);
     return { oldApplianceId: out.oldApplianceId, ...from, ...pageOf(list.data, undefined) };
   },
 

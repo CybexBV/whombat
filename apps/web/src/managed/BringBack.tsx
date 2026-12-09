@@ -23,7 +23,9 @@ import {
   capital,
   kitFromScan,
   kitsFromNetwork,
+  linkCopyRows,
   longDate,
+  offsiteText,
   oldWhombatDoneLines,
   oldWhombatMeta,
   PasskeyCancelled,
@@ -37,7 +39,12 @@ import {
 } from '@whombat/client/managed';
 import { useOnePasskeySetup } from '@whombat/client/managed/react';
 import { type ApplianceSession, OperationError, sessionOps } from '@whombat/client/session';
-import type { BackupCheckpoint, BackupRestoreState } from '@whombat/protocol/session';
+import {
+  type BackupCheckpoint,
+  type BackupLinkCopiesOutput,
+  type BackupRestoreState,
+  OFFSITE_PROVIDER_NAMES,
+} from '@whombat/protocol/session';
 import { Check, Circle, KeyRound, LoaderCircle, UserKey } from 'lucide-react';
 import {
   type ChangeEvent,
@@ -54,6 +61,7 @@ import { Button } from '../components/Button';
 import { cx } from '../components/cx';
 import { Icon } from '../components/Icon';
 import { Tag } from '../components/Tag';
+import { ProviderLogo } from '../features/connectors/ConnectionsOverview';
 import { backupErrorText } from '../features/settings/BackupDestination';
 import { BACKUP_OPTIONS_TEXT } from '../i18n/clientWords/managed';
 import { COPY } from '../i18n/managed';
@@ -144,6 +152,10 @@ export function BringBackFlow({
   const [state, setState] = useState<BackupRestoreState | null>(null);
   const [reachable, setReachable] = useState(true);
   const [agent, setAgent] = useState<string>(AGENT_FALLBACK_NAME);
+  // The account's copies at Whombat Link, and the one the person chose to bring the Whombat back from (null: the
+  // places its backup details name).
+  const [linkCopies, setLinkCopies] = useState<BackupLinkCopiesOutput | null>(null);
+  const [linkSpace, setLinkSpace] = useState<string | null>(null);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -173,6 +185,18 @@ export function BringBackFlow({
       on = false;
     };
   }, [session, control, thisPeerId, later, onList]);
+
+  // The account's copies at Whombat Link, when this Whombat's Link has them (a box from before answers nothing).
+  useEffect(() => {
+    let on = true;
+    void sessionOps.backupLinkCopies(session).then(
+      (found) => on && setLinkCopies(found),
+      () => {},
+    );
+    return () => {
+      on = false;
+    };
+  }, [session]);
 
   // While it works, and until it is back after the answer, the restore is asked about every few seconds; a refusal
   // or no answer is the runtime away: the session is told to try again now.
@@ -240,12 +264,18 @@ export function BringBackFlow({
       try {
         const joined = await sessionOps.backupAdopt(session, body, undefined, {
           replace: later === 'replace',
+          ...(linkSpace ? { linkSpace } : {}),
         });
         if (from) setOldName(from);
         setCheckpoints(joined.checkpoints);
         // The newest, unless the old Whombat made it after it was replaced (a lost or stolen box's later backups).
         setPicked(backupToBringBack(joined.checkpoints));
         // Where they are, in the words of the place (“Found on BlackBox”).
+        if (linkSpace) {
+          setPlace(OFFSITE_PROVIDER_NAMES.link);
+          setStep('choose');
+          return;
+        }
         const places = await sessionOps.backupPlaces(session).catch(() => null);
         const current = places?.places.find((p) => p.id === places.currentPlaceId)?.name ?? null;
         const shown =
@@ -259,7 +289,7 @@ export function BringBackFlow({
         setBusy(false);
       }
     },
-    [session, later],
+    [session, later, linkSpace],
   );
 
   const unlock = async () => {
@@ -434,6 +464,9 @@ export function BringBackFlow({
           setError(null);
           setStep('paste');
         }}
+        linkCopies={linkCopies}
+        linkSpace={linkSpace}
+        onLinkSpace={setLinkSpace}
         onText={(text) => void adopt(text, kitWhombatName(text))}
         onBack={() => {
           setError(null);
@@ -495,7 +528,9 @@ export function BringBackFlow({
         <ul className={styles.doneList}>
           {[
             B.doneServers(null),
-            B.doneBackups(place ?? state?.newPassword?.place ?? null),
+            linkSpace
+              ? offsiteText(currentLocale()).bringBack.doneBackups
+              : B.doneBackups(place ?? state?.newPassword?.place ?? null),
             B.doneVoices,
             ...oldWhombatDoneLines(state, name),
           ].map((line) => (
@@ -600,6 +635,9 @@ function KitSource({
   onPaste,
   onText,
   onBack,
+  linkCopies,
+  linkSpace,
+  onLinkSpace,
 }: {
   kit: BringBackKit | null;
   name: string;
@@ -613,6 +651,9 @@ function KitSource({
   onPaste: () => void;
   onText: (text: string) => void;
   onBack: () => void;
+  linkCopies: BackupLinkCopiesOutput | null;
+  linkSpace: string | null;
+  onLinkSpace: (space: string | null) => void;
 }) {
   const file = useRef<HTMLInputElement>(null);
   const ids = useId();
@@ -624,6 +665,7 @@ function KitSource({
   };
   return (
     <>
+      <LinkCopies copies={linkCopies} picked={linkSpace} onPick={onLinkSpace} busy={busy} />
       {kit ? (
         <div className={styles.kitCard} data-kit={kit.id ?? kit.credentialId}>
           <span className={styles.kitIcon} aria-hidden="true">
@@ -717,6 +759,67 @@ function KitSource({
         </Button>
       </div>
     </>
+  );
+}
+
+/**
+ * Where to bring the Whombat back from, when the account keeps copies at Whombat Link: the places its backup details
+ * name, or one of the copies there (named by its Whombat and its last copy). The kit opens either.
+ */
+function LinkCopies({
+  copies,
+  picked,
+  onPick,
+  busy,
+}: {
+  copies: BackupLinkCopiesOutput | null;
+  picked: string | null;
+  onPick: (space: string | null) => void;
+  busy: boolean;
+}) {
+  if (!copies?.copies.length) return null;
+  const T = offsiteText(currentLocale()).bringBack;
+  const rows = linkCopyRows(copies.copies, currentLocale());
+  return (
+    <div className={styles.from} data-link-copies="">
+      <span className={styles.linksLabel}>{T.from}</span>
+      <div className={styles.choices} role="radiogroup" aria-label={T.from}>
+        <label className={styles.choiceRow} data-link-copy="">
+          <span className={styles.choiceMain}>
+            <span className={styles.choiceTitle}>{T.kit}</span>
+            <span className={styles.choiceMeta}>{T.kitMeta}</span>
+          </span>
+          <input
+            type="radio"
+            className={styles.radio}
+            name="bring-back-from"
+            value=""
+            checked={picked === null}
+            disabled={busy}
+            onChange={() => onPick(null)}
+          />
+        </label>
+        {rows.map((row) => (
+          <label key={row.id} className={styles.choiceRow} data-link-copy={row.id}>
+            <ProviderLogo provider="whombat" size={32} />
+            <span className={styles.choiceMain}>
+              <span className={styles.choiceTitle}>{row.title}</span>
+              <span className={styles.choiceMeta}>{row.meta}</span>
+            </span>
+            <input
+              type="radio"
+              className={styles.radio}
+              name="bring-back-from"
+              value={row.id}
+              checked={picked === row.id}
+              disabled={busy}
+              onChange={() => onPick(row.id)}
+            />
+          </label>
+        ))}
+      </div>
+      {copies.readOnly ? <p className={styles.hint}>{T.readOnly}</p> : null}
+    </div>
   );
 }
 

@@ -15,6 +15,7 @@ import {
   type BackupCheckpointsOutput,
   type BackupFrequency,
   type BackupKeep,
+  type BackupLinkCopy,
   type BackupPolicy,
   type BackupRestoreState,
   type BackupServiceStatus,
@@ -22,7 +23,7 @@ import {
 } from '@whombat/protocol/session';
 import { clientTree } from '../i18n/catalog';
 import { BACKUP_OPTIONS_WORDS } from '../i18n/messages/backupOptions';
-import { type OffsiteLine, offsiteLine } from './backup-offsite';
+import { type OffsiteLine, offsiteLine, offsiteText } from './backup-offsite';
 import { ago } from './status-copy';
 
 /* Words ------------------------------------------------------------------------------------------------------- */
@@ -998,5 +999,34 @@ export function andList(items: readonly string[], locale?: string | null): strin
   return interpolate(clientTree(locale, BACKUP_OPTIONS_WORDS).and, {
     head: items.slice(0, -1).join(', '),
     last: items.at(-1) ?? '',
+  });
+}
+
+/* Bringing a Whombat back from Whombat Link ------------------------------------------------------------------ */
+
+/** One of the account's copies at Whombat Link, as the bring-back step lists it. */
+export interface LinkCopyRow {
+  id: string;
+  /** “Home at Whombat Link”. */
+  title: string;
+  /** “Last copy 8 December · 12.3 GB”. */
+  meta: string;
+}
+
+/**
+ * The account's copies at Whombat Link to bring a Whombat back from (offsite-copy.md), named by their Whombat and their
+ * last copy, newest first as the box sends them. Web and phone show the same rows.
+ */
+export function linkCopyRows(copies: readonly BackupLinkCopy[], locale?: string | null): LinkCopyRow[] {
+  const T = offsiteText(locale).bringBack;
+  return copies.map((c) => {
+    const title = c.own ? T.copyThis : c.name ? interpolate(T.copy, { name: c.name }) : T.copyUnnamed;
+    const size = c.bytes === null ? null : formatBytes(c.bytes, locale);
+    const meta = c.own
+      ? T.copyOwn
+      : c.lastCopyAt
+        ? interpolate(T.copyMeta, { date: longDate(c.lastCopyAt, locale), size: size ?? '' })
+        : interpolate(T.copyMetaNoDate, { size: size ?? '' });
+    return { id: c.id, title, meta };
   });
 }

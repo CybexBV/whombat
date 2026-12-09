@@ -23,7 +23,9 @@ import {
   capital,
   kitFromScan,
   kitsFromNetwork,
+  linkCopyRows,
   longDate,
+  offsiteText,
   oldWhombatDoneLines,
   oldWhombatMeta,
   PasskeyCancelled,
@@ -36,7 +38,12 @@ import {
 } from '@whombat/client/managed';
 import { useOnePasskeySetup } from '@whombat/client/managed/react';
 import { type ApplianceSession, OperationError, sessionOps } from '@whombat/client/session';
-import type { BackupCheckpoint, BackupRestoreState } from '@whombat/protocol/session';
+import {
+  type BackupCheckpoint,
+  type BackupLinkCopiesOutput,
+  type BackupRestoreState,
+  OFFSITE_PROVIDER_NAMES,
+} from '@whombat/protocol/session';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { useI18n } from '../i18n';
@@ -204,6 +211,10 @@ export function BringBackFlow(props: BringBackProps) {
   const [state, setState] = useState<BackupRestoreState | null>(null);
   const [reachable, setReachable] = useState(true);
   const [oldWhombat, setOldWhombat] = useState<'gone' | 'lost' | null>(null);
+  // The account's copies at Whombat Link, and the one the person chose to bring the Whombat back from (null: the
+  // places its backup details name).
+  const [linkCopies, setLinkCopies] = useState<BackupLinkCopiesOutput | null>(null);
+  const [linkSpace, setLinkSpace] = useState<string | null>(null);
   const finished = useRef(false);
   const live = useRef(true);
   useEffect(() => {
@@ -235,8 +246,19 @@ export function BringBackFlow(props: BringBackProps) {
       on = false;
     };
   }, [session, control, props.appliancePeerId, later, props.onCancel]);
+  // The account's copies at Whombat Link, when this Whombat's Link has them (a box from before answers nothing).
+  useEffect(() => {
+    let on = true;
+    void sessionOps.backupLinkCopies(session).then(
+      (found) => on && setLinkCopies(found),
+      () => {},
+    );
+    return () => {
+      on = false;
+    };
+  }, [session]);
   const kit = kits?.[0] ?? null;
-  const place = null;
+  const place = linkSpace ? OFFSITE_PROVIDER_NAMES.link : null;
 
   const go = (next: Step) => {
     setError(null);
@@ -246,7 +268,10 @@ export function BringBackFlow(props: BringBackProps) {
   const adopt = async (text: string, whombat: string | null) => {
     go({ kind: 'opening' });
     try {
-      const r = await sessionOps.backupAdopt(session, text, undefined, { replace: later === 'replace' });
+      const r = await sessionOps.backupAdopt(session, text, undefined, {
+        replace: later === 'replace',
+        ...(linkSpace ? { linkSpace } : {}),
+      });
       setName(whombat);
       setPicked(defaultCheckpoint(r.checkpoints));
       setStep({ kind: 'choose', checkpoints: r.checkpoints });
@@ -450,6 +475,7 @@ export function BringBackFlow(props: BringBackProps) {
           sub={kit ? B.openLead(who) : B.findLead}
           back={{ label: backupPhoneTextHere.back, onPress: backToStart }}
         >
+          <LinkCopies copies={linkCopies} picked={linkSpace} onPick={setLinkSpace} />
           {kit ? <KitCard kit={kit} name={who} email={props.email} /> : null}
           {kit && platform?.prf ? (
             <Button label={B.unlock} size="lg" busy={busy} onPress={() => void unlock()} />
@@ -589,6 +615,7 @@ export function BringBackFlow(props: BringBackProps) {
           time={time}
           servers={state?.servers ?? null}
           state={state}
+          fromLink={!!linkSpace}
           onOpen={() => props.onDone(name)}
         />
       );
@@ -612,6 +639,45 @@ export function BringBackFlow(props: BringBackProps) {
         </Frame>
       );
   }
+}
+
+/**
+ * Where to bring the Whombat back from, when the account keeps copies at Whombat Link: the places its backup details
+ * name, or one of the copies there (named by its Whombat and its last copy). The kit opens either.
+ */
+function LinkCopies({
+  copies,
+  picked,
+  onPick,
+}: {
+  copies: BackupLinkCopiesOutput | null;
+  picked: string | null;
+  onPick: (space: string | null) => void;
+}) {
+  const { rawLocale } = useI18n();
+  const theme = useTheme();
+  if (!copies?.copies.length) return null;
+  const T = offsiteText(rawLocale).bringBack;
+  const row = (id: string, title: string, meta: string) => ({
+    id,
+    title,
+    meta,
+    newest: false,
+    afterReplaced: false,
+  });
+  const rows = [
+    row('', T.kit, T.kitMeta),
+    ...linkCopyRows(copies.copies, rawLocale).map((r) => row(r.id, r.title, r.meta)),
+  ];
+  return (
+    <>
+      <Text size={13} color={theme.colors.mut} style={{ paddingHorizontal: 4 }}>
+        {T.from}
+      </Text>
+      <ChooseList rows={rows} picked={picked ?? ''} onPick={(id) => onPick(id || null)} more={null} />
+      {copies.readOnly ? <Hint text={T.readOnly} /> : null}
+    </>
+  );
 }
 
 /** The passkey's copy found (the account's, or next to the backups on this network). */
@@ -912,6 +978,7 @@ function Done({
   time,
   servers,
   state,
+  fromLink,
   onOpen,
 }: {
   session: ApplianceSession;
@@ -922,6 +989,8 @@ function Done({
   time: string;
   servers: BackupRestoreState['servers'];
   state: BackupRestoreState | null;
+  /** Brought back from a copy at Whombat Link: backups carry on here, with a copy there. */
+  fromLink: boolean;
   onOpen: () => void;
 }) {
   const { rawLocale } = useI18n();
@@ -947,7 +1016,9 @@ function Done({
   const words = agentWords(agent, rawLocale);
   const lines = [
     servers === 'staged' ? B.doneServers(null) : null,
-    B.doneBackups(state?.newPassword?.place ?? null),
+    fromLink
+      ? offsiteText(rawLocale).bringBack.doneBackups
+      : B.doneBackups(state?.newPassword?.place ?? null),
     B.doneVoices,
     ...oldWhombatDoneLines(state, name, rawLocale),
   ].filter((l): l is string => !!l);

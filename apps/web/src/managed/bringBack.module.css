@@ -238,6 +238,17 @@
   color: var(--mut);
 }
 
+/* Where to bring it back from: the backup details' places, or a copy at Whombat Link. */
+.from {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.from > .linksLabel {
+  padding: 0 2px;
+}
+
 /* Look on my network, and what it found (or didn't). */
 .look {
   display: flex;

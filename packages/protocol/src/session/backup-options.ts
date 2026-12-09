@@ -278,8 +278,16 @@ export const BackupRemoveLocalOutput = z.object({ ok: z.literal(true) });
  * On a new Whombat: join an earlier one's backups with its recovery kit. `kit` is the kit as saved (the text file, or
  * its backup section's JSON line). Secret: never in a receipt.
  */
+/** A Whombat's copy at Whombat Link (Link Backup's space id), as `backup.linkCopies` names it. */
+export const BackupLinkSpaceId = z.string().regex(/^lbr_[0-9a-z]{26}$/);
+
 export const BackupAdoptInput = z.strictObject({
   kit: z.string().min(1).max(65_536),
+  /**
+   * One of the account's copies at Whombat Link (`backup.linkCopies`, minor 127): the backups are joined there, read
+   * with this Whombat's own access and opened with the kit's key, whatever places the kit names.
+   */
+  linkSpace: BackupLinkSpaceId.optional(),
   /**
    * The person confirmed that this Whombat's own backups give way to the earlier one's (CT-1693): bringing a Whombat
    * back later, on a box that backed itself up already. Without it such a box answers `backup_has_own`.
@@ -299,6 +307,32 @@ export const BackupAdoptOutput = z.object({
   nextCursor: BackupCursor.nullable().optional(),
 });
 export type BackupAdoptOutput = z.infer<typeof BackupAdoptOutput>;
+
+/**
+ * A copy at Whombat Link to bring a Whombat back from: `name` its Whombat's name (null before it had one), `own` this
+ * Whombat's own space (it was reset), `bytes` and `lastCopyAt` what it holds and when it was last written (null for
+ * this Whombat's own space).
+ */
+export const BackupLinkCopy = z.object({
+  id: BackupLinkSpaceId,
+  name: z.string().min(1).max(80).nullable(),
+  own: z.boolean(),
+  bytes: count.nullable(),
+  lastCopyAt: Rfc3339.nullable(),
+});
+export type BackupLinkCopy = z.infer<typeof BackupLinkCopy>;
+
+/**
+ * `backup.linkCopies` (minor 127): the account's copies at Whombat Link this Whombat may bring a Whombat back from
+ * (Link Backup; the box's Link runs on the same account), newest first. Empty when Link or Link Backup is off;
+ * `readOnly` when Link Backup ended and the copies are kept until Link deletes them.
+ */
+export const BackupLinkCopiesInput = z.strictObject({});
+export const BackupLinkCopiesOutput = z.object({
+  copies: z.array(BackupLinkCopy).max(100),
+  readOnly: z.boolean(),
+});
+export type BackupLinkCopiesOutput = z.infer<typeof BackupLinkCopiesOutput>;
 
 /** Bring the chosen backup back on this Whombat (what this one holds now is set aside, not deleted). */
 export const BackupRestoreInput = z.strictObject({ checkpointId: ident() });

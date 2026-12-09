@@ -65,6 +65,10 @@ export const BOX_SETTINGS = {
   'backup.forgetPlace': ask('appliance.backups', 'Forget a place that keeps the backups'),
   'backup.check': change('appliance.backups', 'Check that a backup restores'),
   'backup.checkpoints': read('appliance.backups', 'Read the list of backups'),
+  'backup.linkCopies': read(
+    'appliance.backups',
+    'Read which copies at Whombat Link a Whombat can be brought back from',
+  ),
   'backup.finishRestore': never('appliance.backups', 'Finish bringing a Whombat back'),
   // The person's own yes at the claim: the assistant acts on it, it never gives it.
   'backup.letAssistantSetUp': never('appliance.backups', 'Say yes to backups at the claim'),

@@ -58,6 +58,8 @@ import {
   BackupFinishRestoreOutput,
   BackupLetAssistantSetUpInput,
   BackupLetAssistantSetUpOutput,
+  BackupLinkCopiesInput,
+  BackupLinkCopiesOutput,
   BackupMoveLocalInput,
   BackupMoveLocalOutput,
   BackupOverviewInput,
@@ -847,6 +849,8 @@ const SESSION_SPECS = [
   session('backup.moveLocal', BackupMoveLocalInput, BackupMoveLocalOutput, 'app'),
   session('backup.removeLocal', BackupRemoveLocalInput, BackupRemoveLocalOutput, 'app'),
   session('backup.adopt', BackupAdoptInput, BackupAdoptOutput, 'app', true, false, true),
+  // The account's copies at Whombat Link to bring a Whombat back from (Whombat offsite-copy.md, minor 127).
+  session('backup.linkCopies', BackupLinkCopiesInput, BackupLinkCopiesOutput, 'app', false),
   session('backup.restore', BackupRestoreInput, BackupRestoreOutput, 'app'),
   session('backup.restoreState', BackupRestoreStateInput, BackupRestoreStateOutput, 'app', false),
   session('backup.finishRestore', BackupFinishRestoreInput, BackupFinishRestoreOutput, 'app'),

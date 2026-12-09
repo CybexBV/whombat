@@ -13,6 +13,7 @@ import {
   estimateBytes,
   keepChoice,
   keepSpan,
+  linkCopyRows,
   nextBackupAt,
   reloginNames,
   restoreSteps,
@@ -171,5 +172,25 @@ describe('backup options', () => {
 
   it('names sign-ins plainly', () => {
     expect(andList(reloginNames(['acc/claude', 'acc/github', 'x/claude']))).toBe('Claude and GitHub');
+  });
+});
+
+describe('bringing a Whombat back from Whombat Link', () => {
+  const SPACE = 'lbr_abcdefghijklmnop0123456789';
+  it('names each copy by its Whombat and its last copy, in both languages', () => {
+    const copies = [
+      { id: SPACE, name: 'Home', own: false, bytes: 12_300_000_000, lastCopyAt: '2026-12-08T03:00:00Z' },
+      { id: 'lbr_zzzzzzzzzzzzzzzzzzzzzzzzzz', name: null, own: false, bytes: 0, lastCopyAt: null },
+      { id: 'lbr_0123456789abcdefghijklmnop', name: null, own: true, bytes: null, lastCopyAt: null },
+    ];
+    const en = linkCopyRows(copies, 'en');
+    expect(en.map((r) => r.id)).toEqual(copies.map((c) => c.id));
+    expect(en[0]?.title).toContain('Home');
+    expect(en[0]?.meta).toContain('December');
+    expect(en[0]?.meta).toContain('GB');
+    expect(en[1]?.title).not.toBe(en[2]?.title);
+    const nl = linkCopyRows(copies, 'nl');
+    expect(nl[0]?.meta).toContain('december');
+    expect(nl[0]?.title).not.toBe(en[0]?.title);
   });
 });
