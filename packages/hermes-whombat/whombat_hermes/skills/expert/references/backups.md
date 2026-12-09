@@ -87,7 +87,8 @@ protected across the person’s servers.
   box; everything else is in it.
 - “The copy somewhere else isn’t working” → `backup.offsite`: the bucket’s name, region or key is wrong, or the key
   can’t write, read or delete there. At Whombat Link: Whombat Link or Link Backup is off, or the account's space is
-  full even after clearing older copies (more boxes on the subscription give more space).
+  full even after clearing older copies (more boxes on the subscription give more space), or it is full of removed
+  copies Whombat Link keeps for 30 days: copying starts again on the day the copy's row says, by itself.
 - “My copy at Whombat Link will be deleted” → Link Backup or Link ended: the copies are kept 30 days, then deleted.
   Turning it on again within those days carries on with the same copies; Turn on shows only while Whombat Link runs.
   The account page says the day a gone Whombat's copies are deleted.
