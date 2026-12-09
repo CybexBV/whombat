@@ -91,8 +91,11 @@ import { siteSigningKeyOf } from '@whombat/core/feedback/drop';
 import { ownAddressNameProblem } from '@whombat/core/own-address';
 import { burrow, FEEDBACK_EMBED_URL, feedbackManagedHealth, mara } from '@whombat/fixtures';
 import {
+  LINK_BACKUP_EXTRA_BOX_GB,
   LINK_BACKUP_INCLUDED_GB,
   LINK_BACKUP_KEEP_AFTER_END_DAYS,
+  LINK_BACKUP_TRIAL_GB,
+  LINK_BOXES_INCLUDED,
   LINK_TRIAL_BOXES_MAX,
   OWN_ADDRESS_ZONES,
   type OwnAddressNameVerdict,
@@ -1103,8 +1106,10 @@ export interface FakeFaults {
   existingOrg(name?: string): void;
   /** A box turns Whombat Link on (`link.begin`): the code its screen shows. */
   linkCode(name?: string | null): string;
-  /** Change the account's Link plan (as Stripe, the trial job or an operator would). */
+  /** Change the account's Link plan (as Stripe, the trial job or an operator would), its earlier price too. */
   linkPlan(patch: Partial<LinkAccount['plan']> & { manual?: boolean }): void;
+  /** Change the account's Link Backup (as control would): its state, delete date and spaces, a gone box's too. */
+  linkBackup(patch: Partial<Omit<LinkBackupAccount, 'quotaBytes'>>): void;
   /** The Subscription Terms version each `link.confirm` was sent with (null: none), oldest first. */
   linkTerms(): (string | null)[];
   /** Another payment page is being opened from now on (`checkout_busy`), or not. */
@@ -3830,7 +3835,19 @@ export async function createFakeWorld(): Promise<FakeWorld> {
       boxes: l.boxes,
     });
   };
-  /** The account's Link Backup: off and offered until a test or the page turns it on. */
+  /**
+   * The account's space at Link Backup, as control counts it: 10 GB in a free month without a card, else 50 GB with up
+   * to 3 billed boxes and 10 GB more for each one beyond them.
+   */
+  const linkBackupQuota = (l: FakeLink): number => {
+    const gb =
+      l.plan.state === 'trialing' && !stripeHas(l)
+        ? LINK_BACKUP_TRIAL_GB
+        : LINK_BACKUP_INCLUDED_GB +
+          LINK_BACKUP_EXTRA_BOX_GB * Math.max(0, l.plan.boxes - LINK_BOXES_INCLUDED);
+    return gb * 1_000_000_000;
+  };
+  /** The account's Link Backup: off and offered until a test or the page turns it on; its space follows the plan. */
   const linkBackupNow = (): LinkBackupAccount => {
     const l = linkNow();
     l.backup ??= {
@@ -3838,12 +3855,13 @@ export async function createFakeWorld(): Promise<FakeWorld> {
       state: 'off',
       since: null,
       termsVersion: null,
-      quotaBytes: LINK_BACKUP_INCLUDED_GB * 1_000_000_000,
+      quotaBytes: 0,
       usedBytes: 0,
       trashBytes: 0,
       deleteAt: null,
       spaces: [],
     };
+    l.backup.quotaBytes = linkBackupQuota(l);
     return l.backup;
   };
   const liveCode = (code: string) => {
@@ -5167,6 +5185,10 @@ export async function createFakeWorld(): Promise<FakeWorld> {
         const l = linkNow();
         Object.assign(l.plan, patch);
         if (manual !== undefined) l.manual = manual;
+        save();
+      },
+      linkBackup(patch) {
+        Object.assign(linkBackupNow(), patch);
         save();
       },
       linkTerms: () => [...(linkNow().terms ?? [])],
