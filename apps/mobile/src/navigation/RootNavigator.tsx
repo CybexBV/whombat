@@ -51,6 +51,7 @@ import { type HomeDevice, HomeDeviceContext } from '../homeBoxApp/device';
 import type { HomeOnlyStart } from '../homeBoxApp/homeOnly';
 import { HomePagesOver, homePagesOver } from '../homeBoxApp/over';
 import { useI18n } from '../i18n';
+import { UI_ORIGINS } from '../managed/config';
 import { useBurrowSwitch, useManaged } from '../managed/context';
 import { managedCopy } from '../managed/copy';
 import { expoNativePush } from '../managed/usePush';
@@ -258,7 +259,8 @@ function useLinking(
     const resolve = (url: string | null): string | null => {
       // The iPhone's share extension opening the app: the share screen opens on its own (ShareIntentBridge).
       if (isShareUrl(url)) return null;
-      if (url && outside.current && homeLinkOf(url, APP_ORIGINS)) return null;
+      // The managed root reads the same links (`appUrl`, the hosted app's own origins), so none opens twice.
+      if (url && outside.current && homeLinkOf(url, UI_ORIGINS)) return null;
       // A managed push opens nothing here: `usePushTaps` asks the Whombat what it is about and opens that, so the
       // person goes straight to the chat or item instead of seeing the inbox first.
       if (parsePushTapUrl(url)) return null;
