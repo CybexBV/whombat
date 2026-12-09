@@ -1,1 +1,0 @@
-- The web app opens, switches between Whombats and pages, responds while typing in long chats, recovers after a tab wakes up, and opens the feedback widget noticeably faster.
