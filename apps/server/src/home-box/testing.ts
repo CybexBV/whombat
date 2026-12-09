@@ -11,7 +11,7 @@
  *   `app_hello` -> `app_welcome` / `app_refused`, `call` -> `result` (with per-person role checks), `live`, `bye`.
  */
 import { createHash, randomBytes, randomInt } from 'node:crypto';
-import { type AddressInfo, createServer, type Server, type Socket } from 'node:net';
+import type { Socket } from 'node:net';
 import {
   AppFrame,
   answerHello,
@@ -57,12 +57,12 @@ import {
   type Identity,
   type SecureConnection,
 } from '@whombat/secure-channel';
-import { nodeNoiseCrypto, nodeWebSocketByteStream } from '@whombat/secure-channel/node';
-import { WebSocketServer } from 'ws';
+import { nodeNoiseCrypto } from '@whombat/secure-channel/node';
 import { homePairConfirmEqual, respondHomeJoinCpace } from './cpace';
 import type { DiscoveredHomeBox } from './mdns';
 import { socketByteStream } from './socket-stream';
 import { boxHandleFromFingerprint } from './store';
+import { startFakeHomeBoxDoors } from './testing-doors';
 import { answerFakeHomeBoxCall, routeOwnLinkStream } from './testing-handlers';
 
 const encoder = new TextEncoder();
@@ -1248,82 +1248,19 @@ export async function startFakeHomeBoxV2(options: FakeHomeBoxV2Options = {}): Pr
     });
   };
 
-  /* Home-network app port (`/app`, `/letters`), always open ---------------------------------------------------- */
+  /* Listeners: TCP letters + link, the home-network app port, the own-address door (only while the Link is on) */
 
-  const appServer = new WebSocketServer({ host: '127.0.0.1', port: 0 });
-  appServer.on('connection', (ws, req) => {
-    const pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
-    const wsStream = nodeWebSocketByteStream(ws as never, { maxMessageBytes: HOME_LINK_FRAME_MAX_BYTES });
-    if (pathname === '/app') {
-      void runAppSessionOverStream(wsStream, 'home_network').finally(() => ws.close());
-    } else if (pathname === '/letters') {
-      void handleLettersStream(wsStream).finally(() => ws.close());
-    } else {
-      ws.close(1008, 'Unknown channel');
-    }
+  const doors = await startFakeHomeBoxDoors({
+    lettersSocket: handleLettersSocket,
+    linkSocket: handleLinkSocket,
+    app: runAppSessionOverStream,
+    letters: handleLettersStream,
+    link: handleLinkStream,
+    channel: acceptOwnLinkStream,
+    ownLinkOn: () => ownLinkState.on,
   });
-
-  /* Own-address WebSocket door (`/app`, `/letters`, `/link`, `/channel`), only while the own Link is on --------- */
-
-  const ownAddressServer = new WebSocketServer({
-    host: '127.0.0.1',
-    port: 0,
-    verifyClient: (_info, done) => {
-      if (ownLinkState.on) done(true);
-      else done(false, 503, 'Own Link is off');
-    },
-  });
-  ownAddressServer.on('connection', (ws, req) => {
-    const pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
-    const wsStream = nodeWebSocketByteStream(ws as never, { maxMessageBytes: HOME_LINK_FRAME_MAX_BYTES });
-    if (pathname === '/app') {
-      void runAppSessionOverStream(wsStream, 'own_link').finally(() => ws.close());
-    } else if (pathname === '/letters') {
-      void handleLettersStream(wsStream).finally(() => ws.close());
-    } else if (pathname === '/link') {
-      void handleLinkStream(wsStream).finally(() => ws.close());
-    } else if (pathname === '/channel') {
-      void acceptOwnLinkStream(wsStream).finally(() => ws.close());
-    } else {
-      ws.close(1008, 'Unknown channel');
-    }
-  });
-
-  const lettersServer: Server = createServer((s) => void handleLettersSocket(s));
-  const linkServer: Server = createServer((s) => void handleLinkSocket(s));
-
-  await Promise.all([
-    new Promise<void>((resolve, reject) => {
-      lettersServer.once('error', reject);
-      lettersServer.listen(0, '127.0.0.1', () => {
-        lettersServer.off('error', reject);
-        resolve();
-      });
-    }),
-    new Promise<void>((resolve, reject) => {
-      linkServer.once('error', reject);
-      linkServer.listen(0, '127.0.0.1', () => {
-        linkServer.off('error', reject);
-        resolve();
-      });
-    }),
-    ...[appServer, ownAddressServer].map(
-      (server) =>
-        new Promise<void>((resolve, reject) => {
-          server.once('error', reject);
-          server.once('listening', () => {
-            server.off('error', reject);
-            resolve();
-          });
-        }),
-    ),
-  ]);
-
-  const lettersPort = (lettersServer.address() as AddressInfo).port;
-  const linkPort = (linkServer.address() as AddressInfo).port;
-  const appPort = (appServer.address() as AddressInfo).port;
+  const { lettersPort, linkPort, appPort, ownAddressPort } = doors;
   const appUrl = `ws://127.0.0.1:${appPort}`;
-  const ownAddressPort = (ownAddressServer.address() as AddressInfo).port;
   const ownAddressUrl = `ws://127.0.0.1:${ownAddressPort}`;
 
   return {
@@ -1500,12 +1437,7 @@ export async function startFakeHomeBoxV2(options: FakeHomeBoxV2Options = {}): Pr
       activeApps.clear();
       for (const s of sockets) s.destroy();
       sockets.clear();
-      await Promise.all([
-        new Promise<void>((r) => lettersServer.close(() => r())),
-        new Promise<void>((r) => linkServer.close(() => r())),
-        new Promise<void>((r) => appServer.close(() => r())),
-        new Promise<void>((r) => ownAddressServer.close(() => r())),
-      ]);
+      await doors.close();
     },
   };
 }
