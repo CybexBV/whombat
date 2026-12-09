@@ -4,6 +4,8 @@
  */
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { homeBoxHandleOf, memoryOwnHomeBoxStore } from '@whombat/client/home-box-app';
+import { FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
 import {
   addText,
   type ControlApi,
@@ -178,6 +180,89 @@ describe('/link', () => {
     expect(await screen.findByText(T.errors.link_subscribe)).toBeTruthy();
     expect(screen.getByRole('button', { name: T.subscribe })).toBeTruthy();
     expect(screen.queryByRole('button', { name: T.addCard })).toBeNull();
+  });
+});
+
+describe('/add for a Whombat Home', () => {
+  it('names a Whombat Home, and notes its device id on this browser’s record of the Home box that opened it', async () => {
+    const user = userEvent.setup({ delay: null });
+    window.history.replaceState(
+      null,
+      '',
+      `/add?code=KXQM-TRVW&home=${encodeURIComponent(FAKE_HOME_BOX.key)}`,
+    );
+    const record = {
+      box: FAKE_HOME_BOX.key,
+      fingerprint: FAKE_HOME_BOX.fingerprint,
+      name: 'Linden Lane',
+      handle: homeBoxHandleOf(FAKE_HOME_BOX.fingerprint),
+      address: null,
+      ownLink: true,
+      joined: '2026-12-09T10:00:00+01:00',
+    };
+    const own = memoryOwnHomeBoxStore([record]);
+    const box = { ...(account().boxes[0] as LinkAccount['boxes'][number]), device: 'wb-linden', name: null };
+    const linkAccount = vi.fn(async () => account({ state: 'none' }));
+    const control = {
+      linkLookup: async () => ({
+        code: 'KXQM-TRVW',
+        name: null,
+        expiresAt: now + 600,
+        linked: false,
+        trial: true,
+        kind: 'homebox' as const,
+      }),
+      linkConfirm: async () => ({ ...box, kind: 'homebox' as const }),
+      linkAccount,
+    };
+    const openPage = vi.fn();
+    render(
+      <LinkCodeFlow
+        control={control as unknown as ControlApi}
+        initialCode="KXQM-TRVW"
+        onAccount={vi.fn()}
+        openPage={openPage}
+        ownHomeBoxes={own}
+      />,
+    );
+    expect(await screen.findByRole('heading', { name: ADD_TEXT.home.confirmTitle })).toBeTruthy();
+    expect(screen.getByText(ADD_TEXT.home.showing('KXQM-TRVW'))).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: T.confirm }));
+    expect(await screen.findByRole('heading', { name: T.doneTitle(ADD_TEXT.home.name) })).toBeTruthy();
+    expect(own.list()[0]?.device).toBe('wb-linden');
+    // Its address is no Whombat page: nothing waits for it or opens it.
+    expect(linkAccount).toHaveBeenCalledTimes(1);
+    expect(openPage).not.toHaveBeenCalled();
+  });
+
+  it('a code without a Home box behind it notes nothing', async () => {
+    const user = userEvent.setup({ delay: null });
+    const own = memoryOwnHomeBoxStore([]);
+    const box = account().boxes[0] as LinkAccount['boxes'][number];
+    const control = {
+      linkLookup: async () => ({
+        code: 'KXQM-TRVW',
+        name: 'Home',
+        expiresAt: now + 600,
+        linked: false,
+        trial: true,
+      }),
+      linkConfirm: async () => box,
+      linkAccount: async () => account({ state: 'none' }),
+    };
+    render(
+      <LinkCodeFlow
+        control={control as unknown as ControlApi}
+        initialCode="KXQM-TRVW"
+        onAccount={vi.fn()}
+        openPage={vi.fn()}
+        homeBox="12D3KooWNotJoined"
+        ownHomeBoxes={own}
+      />,
+    );
+    await user.click(await screen.findByRole('button', { name: T.confirm }));
+    expect(await screen.findByRole('heading', { name: T.doneTitle('Home') })).toBeTruthy();
+    expect(own.list()).toEqual([]);
   });
 });
 

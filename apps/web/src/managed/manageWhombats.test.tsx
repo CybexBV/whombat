@@ -2,13 +2,27 @@
  * Manage your Whombats (docs/app/decisions/account-home.md): one page for the Whombat Link boxes, an older
  * organization's Whombats and the ones this browser is let in to, with what each row offers.
  */
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { homeBoxAppWords, type ManageHomeRow } from '@whombat/client/home-box-app';
-import type { ApplianceSummary, ControlSession, KnownAppliance, LinkAccount } from '@whombat/client/managed';
+import {
+  homeBoxAppWords,
+  homeBoxHandleOf,
+  type ManageHomeRow,
+  type OwnHomeBox,
+} from '@whombat/client/home-box-app';
+import { FAKE_HOME_BOX, FAKE_HOME_OWN_HOST } from '@whombat/client/home-box-app/fake';
+import type {
+  ApplianceSummary,
+  ControlApi,
+  ControlSession,
+  KnownAppliance,
+  LinkAccount,
+} from '@whombat/client/managed';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { OWN_HOME_BOXES_KEY } from '../features/homeBoxApp/stores';
+import { MOBILE_TEXT } from '../features/mobile/copy';
 import { HOME_TEXT } from '../i18n/clientWords/managed';
-import { HomeScreen } from './Home';
+import { HomeFlow, HomeScreen } from './Home';
 import type { WhombatReach } from './manageReach';
 
 afterEach(cleanup);
@@ -310,5 +324,102 @@ describe('Whombat Home boxes', () => {
   it('none: no section', () => {
     page({ hosted: [live], homes: [] });
     expect(screen.queryByRole('region', { name: homeBoxAppWords('en').menu.homes })).toBeNull();
+  });
+});
+
+describe('a Whombat Home without a Whombat', () => {
+  const own = (patch: Partial<OwnHomeBox> = {}): OwnHomeBox => ({
+    box: FAKE_HOME_BOX.key,
+    fingerprint: FAKE_HOME_BOX.fingerprint,
+    name: 'Linden Lane',
+    handle: homeBoxHandleOf(FAKE_HOME_BOX.fingerprint),
+    address: null,
+    ownLink: true,
+    host: FAKE_HOME_OWN_HOST,
+    joined: '2026-12-09T10:00:00+01:00',
+    ...patch,
+  });
+  const keep = (list: OwnHomeBox[]) =>
+    window.localStorage.setItem(OWN_HOME_BOXES_KEY, JSON.stringify({ v: 1, boxes: list }));
+  const kept = (): OwnHomeBox[] =>
+    JSON.parse(window.localStorage.getItem(OWN_HOME_BOXES_KEY) ?? '{}').boxes ?? [];
+  afterEach(() => window.localStorage.removeItem(OWN_HOME_BOXES_KEY));
+  const homesTitle = homeBoxAppWords('en').menu.homes;
+  const flow = (control: Partial<ControlApi> | undefined, onOpenHomePage = vi.fn()) => {
+    render(
+      <HomeFlow
+        session={control ? session : null}
+        {...(control && { control: control as ControlApi })}
+        onAdd={vi.fn()}
+        onAccount={vi.fn()}
+        onPhone={vi.fn()}
+        onSignOut={vi.fn()}
+        onOpenHomePage={onOpenHomePage}
+      />,
+    );
+    return onOpenHomePage;
+  };
+
+  it('no box yet: adding a Whombat, and a Whombat Home claimed with the phone app, with both apps', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { onPhone } = page({ homes: [] });
+    expect(screen.getByRole('heading', { name: HOME_TEXT.emptyTitle })).toBeTruthy();
+    const section = screen.getByRole('region', { name: HOME_TEXT.addHome.label });
+    // The facts of the explanation: a phone with the app, on the same Wi-Fi, the six letters; then it opens here.
+    expect(section.textContent).toMatch(/phone/);
+    expect(section.textContent).toMatch(/Wi-Fi/);
+    expect(section.textContent).toMatch(/six letters/);
+    expect(within(section).getByText(HOME_TEXT.addHome.later)).toBeTruthy();
+    const android = within(section).getByRole('link', { name: HOME_TEXT.addHome.android });
+    expect(android.getAttribute('href')).toBe('/mobile');
+    await user.click(android);
+    expect(onPhone).toHaveBeenCalledTimes(1);
+    expect(within(section).getByRole('link', { name: HOME_TEXT.addHome.iphone }).getAttribute('href')).toBe(
+      MOBILE_TEXT.download.iphoneLink,
+    );
+    expect(screen.queryByRole('region', { name: homesTitle })).toBeNull();
+  });
+
+  it('only a Home box this browser joined: listed with Open to its own pages, both ways to add still there', async () => {
+    const user = userEvent.setup({ delay: null });
+    keep([own()]);
+    const go = flow(undefined);
+    const section = await screen.findByRole('region', { name: homesTitle });
+    await user.click(within(section).getByRole('button', { name: HOME_TEXT.openName('Linden Lane') }));
+    expect(go).toHaveBeenCalledWith(`/homebox/${encodeURIComponent(FAKE_HOME_BOX.key)}`);
+    expect(screen.getByRole('heading', { name: HOME_TEXT.emptyTitle })).toBeTruthy();
+    expect(screen.getByRole('region', { name: HOME_TEXT.addHome.label })).toBeTruthy();
+  });
+
+  it('a Home box in the account: a house of its kind that opens its own pages, listed once, its device noted', async () => {
+    const user = userEvent.setup({ delay: null });
+    keep([own()]);
+    const homeBox: LinkAccount['boxes'][number] = {
+      device: 'wb-linden',
+      name: 'Linden Lane',
+      state: 'on',
+      since: now - 86_400,
+      graceEndsAt: null,
+      label: 'linden',
+      host: FAKE_HOME_OWN_HOST,
+      lastSeenAt: now,
+      kind: 'homebox',
+    };
+    const go = flow({ linkAccount: async () => ({ ...noLink, boxes: [homeBox] }) });
+    const open = await screen.findByRole('link', { name: HOME_TEXT.openName('Linden Lane') });
+    const path = `/homebox/${encodeURIComponent(FAKE_HOME_BOX.key)}`;
+    expect(open.getAttribute('href')).toBe(path);
+    const row = rowOf('wb-linden');
+    expect(row.dataset.kind).toBe('homebox');
+    expect(row.querySelector('.lucide-house')).toBeTruthy();
+    expect(row.textContent).toContain(HOME_TEXT.homeBox.kind);
+    // Its Settings, look and Forget are the Home box's own; only Remove from Whombat Link is here.
+    expect(screen.queryByRole('button', { name: HOME_TEXT.settingsName('Linden Lane') })).toBeNull();
+    await user.click(open);
+    expect(go).toHaveBeenCalledWith(path);
+    // Not listed a second time under Your homes.
+    expect(screen.queryByRole('region', { name: homesTitle })).toBeNull();
+    // Found by its address: its device id is kept from now on.
+    await waitFor(() => expect(kept()[0]?.device).toBe('wb-linden'));
   });
 });

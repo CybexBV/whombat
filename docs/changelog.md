@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 9 December 2026
 
+- A Whombat Home box works without a Whombat: claim it with the phone app on your home Wi-Fi, turn on its own Link
+  and add it to your account with the code it shows, then open it from anywhere, on your phone or at app.whombat.com.
 - Manage your Whombats lists your Whombat Home boxes too, under Your homes, and opens them from there.
 - Whombat runs noticeably cooler and quieter on desk screens, especially on the Software page, while keeping its
   animations just as smooth.

@@ -25,6 +25,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BackHandler, Linking } from 'react-native';
 import { WhombatLive } from '../../modules/whombat-live';
+import type { HomeOnlyStart } from '../homeBoxApp/homeOnly';
 import { nativeHomeDevice } from '../homeBoxApp/native';
 import { useI18n } from '../i18n';
 import { type BoxAddress, COMMUNITY_ORG, readBoxAddress } from './community';
@@ -72,6 +73,7 @@ export function AccountWhombats({
   onClaim,
   onDeleteAccount,
   onSignOut,
+  onHomes,
 }: {
   env: ManagedEnvironment;
   keyPair: EndpointKey;
@@ -93,6 +95,8 @@ export function AccountWhombats({
   onClaim: (found: NearbyClaimStep | null) => void;
   onDeleteAccount: () => void;
   onSignOut: () => void;
+  /** The Home-only pages: adding a Whombat Home, or a home none of the person's Whombats carries. */
+  onHomes: (start: HomeOnlyStart) => void;
 }) {
   const { rawLocale } = useI18n();
   const [account, setAccount] = useState<LinkAccount | null | 'error'>(null);
@@ -225,6 +229,8 @@ export function AccountWhombats({
       }}
       onAdd={() => onClaim(null)}
       ownHomes={nativeHomeDevice().own}
+      onAddHome={() => onHomes({ screen: 'add' })}
+      onOpenHome={(box) => onHomes({ screen: 'box', box })}
       you={{
         email: cloud.account.email,
         name: cloud.account.name ?? null,
@@ -244,6 +250,7 @@ export function JoinedWhombats({
   joined,
   onSignIn,
   onBack,
+  onHomes,
 }: {
   env: ManagedEnvironment;
   keyPair: EndpointKey;
@@ -251,6 +258,8 @@ export function JoinedWhombats({
   onSignIn: () => void;
   /** Android's back: the first screen. */
   onBack: () => void;
+  /** The Home-only pages: adding a Whombat Home, or a home none of these Whombats carries. */
+  onHomes: (start: HomeOnlyStart) => void;
 }) {
   const [, bump] = useState(0);
   const { registry } = joined;
@@ -286,6 +295,8 @@ export function JoinedWhombats({
       onAdd={joined.join}
       onSignIn={onSignIn}
       ownHomes={nativeHomeDevice().own}
+      onAddHome={() => onHomes({ screen: 'add' })}
+      onOpenHome={(box) => onHomes({ screen: 'box', box })}
     />
   );
 }

@@ -17,7 +17,9 @@ from their own phone, browser or Whombat.
   The owner sees a red count on People while someone waits to join.
 - Adding one: the name menu → Add a box → A Whombat Home. One of the person's Whombats on the same home network finds
   the Home box showing six letters; the person types them and their name. The first person to do this becomes the
-  owner. Anyone later waits up to ten minutes for the owner's yes and reads a short code to the owner, who sees it in
+  owner. Without a Whombat the person uses the phone app on the same Wi-Fi: it finds the Home box itself (or takes the
+  address shown on its screen) and they type the letters there. A browser can't do this first step; the web's first
+  screen says to use the phone. Anyone later waits up to ten minutes for the owner's yes and reads a short code to the owner, who sees it in
   People. An owner's invite link adds a new phone, browser or Whombat for someone already on it. While the Home box's
   own Link is on, the invite carries its own address and works from anywhere, so a Whombat at the office can be linked.
 - A person's Whombat linked to the Home box can do jobs the owner allows: keep its sealed backups, fetch its updates,
@@ -41,8 +43,12 @@ from their own phone, browser or Whombat.
   is paused. A value an automation set says so (“The automation “…” set …”); the Home box's own doing says “Home”.
 - Its own Link (the owner's, in the Home box's Settings under Control): on, the Home box connects to Whombat's relay
   itself and gets its own address, so the person's phones and browsers and their Whombats elsewhere reach it without a
-  Whombat at home. It costs €2.50 a month, paid by the owner. Until it has its address, the Home box's screen shows
-  where to add it to the owner's Whombat account.
+  Whombat at home. It costs €2.50 a month, paid by the owner. Until it is added to the owner's Whombat account, its
+  Settings and the Home box's screen show a code to enter at the account's Link page; on Android “Add to my account”
+  does it in one press. Then the Home box gets a certificate for its own address and opens on the phone and at
+  app.whombat.com from anywhere; a new browser comes in with an invite the owner makes. A Home box without a Whombat
+  gets its updates and the time only while its own Link is on; while it's off its Settings say “Turn on its own Link to
+  get updates.”
 - The owner can pause all control at once: the Control switch, first in the Home box's Settings. While it is off,
   every Home page starts with “Control is paused”, says who paused it, and every control is greyed.
 

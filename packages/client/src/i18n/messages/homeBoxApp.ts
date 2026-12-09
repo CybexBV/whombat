@@ -279,6 +279,46 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       loadError: 'Couldn’t read the Home boxes. Try again.',
       retry: 'Try again',
     },
+    standalone: {
+      phone: {
+        addHome: 'Add a Whombat Home',
+        addHomeLine: 'Your home’s box. It works without a Whombat.',
+        thisPhone: 'This phone',
+        thisPhoneLine: 'Looks on the Wi-Fi this phone is on.',
+        none: 'No Home box shows letters on this Wi-Fi. Is it on, and is this phone on the same Wi-Fi?',
+        denied:
+          'Whombat may not look on your Wi-Fi. Allow Local Network for Whombat in your phone’s settings, or type its address.',
+        unavailable: 'This phone can’t look on the Wi-Fi now. Type its address instead.',
+        typeAddress: 'Type its address',
+        address: 'Its address',
+        addressHint: 'The Home box’s screen shows it, like 192.168.1.40.',
+        addressBad:
+          'That isn’t an address on your home network. Type the numbers the Home box’s screen shows.',
+        useAddress: 'Use this address',
+        note: 'The letters go straight from this phone to the Home box.',
+        getUpdates: 'Turn on its own Link to get updates.',
+        pendingTitle: 'Add it to your Whombat account',
+        pendingLine:
+          'Its own Link starts once you add the Home box to your account. Its screen shows this code too.',
+        pendingUntil: 'The code works until {time}.',
+        trial: 'Your first month is free.',
+        addToAccount: 'Add to my account',
+        adding: 'Adding…',
+        added: 'Added to your account. Its own Link connects now.',
+      },
+      web: {
+        usePhone:
+          'The first time, claim it with the Whombat app on a phone on the same Wi-Fi: Add a box → Whombat Home, then type the six letters on its screen.',
+        getAndroid: 'Get it for Android',
+        getIphone: 'Get it for iPhone',
+        opensHere: 'Once its own Link is on, it opens here too.',
+        notHere:
+          'This browser isn’t one of your ways into this Home box yet. On your phone, make an invite for yourself in its People, then open the link here.',
+        inviteNoRoute:
+          'This invite has no address for the Home box, and none of your Whombats sees it at home. Ask the owner for a new invite once its own Link is on.',
+        pendingOpen: 'Opens your Whombat account with this code.',
+      },
+    },
   },
   {
     menu: {
@@ -556,6 +596,46 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       update: '{whombat} heeft eerst een update nodig voordat hij Whombat Home kan doorgeven.',
       loadError: 'Kon de Home-boxen niet lezen. Probeer het opnieuw.',
       retry: 'Opnieuw proberen',
+    },
+    standalone: {
+      phone: {
+        addHome: 'Een Whombat Home toevoegen',
+        addHomeLine: 'De box van je huis. Hij werkt zonder Whombat.',
+        thisPhone: 'Deze telefoon',
+        thisPhoneLine: 'Zoekt op de Wi-Fi waar deze telefoon op zit.',
+        none: 'Geen Home-box toont letters op deze Wi-Fi. Staat hij aan, en zit deze telefoon op dezelfde Wi-Fi?',
+        denied:
+          'Whombat mag niet zoeken op je Wi-Fi. Sta Lokaal netwerk toe voor Whombat in de instellingen van je telefoon, of typ zijn adres.',
+        unavailable: 'Deze telefoon kan nu niet zoeken op de Wi-Fi. Typ zijn adres.',
+        typeAddress: 'Typ zijn adres',
+        address: 'Zijn adres',
+        addressHint: 'Het scherm van de Home-box toont het, zoals 192.168.1.40.',
+        addressBad:
+          'Dat is geen adres op je thuisnetwerk. Typ de cijfers die het scherm van de Home-box toont.',
+        useAddress: 'Dit adres gebruiken',
+        note: 'De letters gaan rechtstreeks van deze telefoon naar de Home-box.',
+        getUpdates: 'Zet zijn eigen Link aan om updates te krijgen.',
+        pendingTitle: 'Voeg hem toe aan je Whombat-account',
+        pendingLine:
+          'Zijn eigen Link start zodra je de Home-box aan je account toevoegt. Zijn scherm toont deze code ook.',
+        pendingUntil: 'De code werkt tot {time}.',
+        trial: 'Je eerste maand is gratis.',
+        addToAccount: 'Aan mijn account toevoegen',
+        adding: 'Bezig met toevoegen…',
+        added: 'Toegevoegd aan je account. Zijn eigen Link maakt nu verbinding.',
+      },
+      web: {
+        usePhone:
+          'Claim hem de eerste keer met de Whombat-app op een telefoon op dezelfde Wi-Fi: Box toevoegen → Whombat Home, en typ dan de zes letters op zijn scherm.',
+        getAndroid: 'Download voor Android',
+        getIphone: 'Download voor iPhone',
+        opensHere: 'Zodra zijn eigen Link aan staat, open je hem ook hier.',
+        notHere:
+          'Deze browser is nog geen manier van je om in deze Home-box te komen. Maak op je telefoon in zijn Mensen een uitnodiging voor jezelf, en open de link dan hier.',
+        inviteNoRoute:
+          'In deze uitnodiging staat geen adres van de Home-box, en geen van je Whombats ziet hem thuis. Vraag de eigenaar om een nieuwe uitnodiging zodra zijn eigen Link aan staat.',
+        pendingOpen: 'Opent je Whombat-account met deze code.',
+      },
     },
   },
 );

@@ -26,6 +26,7 @@ import { INBOX_TAB } from '../data/shell';
 import { mobileTranslator } from '../i18n/translate';
 import { movedPartPath, pageAppPath } from '../settings/pages';
 import { type AccountPage, connectionsScreenUrl, legacyConnectionsTabUrl } from './connectionLinks';
+import { homeBoxPageOf, homeJoinScreenUrl } from './homeLinks';
 
 /**
  * The bar's tabs (one-layout-android.md, `data/shell.ts`): Chat, Inbox, Automations, Settings. `ChatRoom` is the Chat
@@ -908,6 +909,9 @@ export function appScreenUrlForPath(path: string): string | null {
     ['connection', 'found', 'connect_error'].some((k) => query.has(k))
   )
     return connectionsScreenUrl(search);
+  // An owner's invite to a Whombat Home (`/home/join#…`): Add a Whombat Home with it filled in.
+  const join = homeJoinScreenUrl(pathname, search, path.split('#')[1]);
+  if (join) return join;
   const place = placeScreenUrl(pathname, query);
   if (place) return place;
   const home = homePageScreenUrl(pathname);
@@ -1143,11 +1147,9 @@ function homePageScreenUrl(pathname: string): string | null {
 
 /** A Home box's pages, the web's `/homebox/<key>` (and its `/settings`, `/people`): the Home box's screens. */
 function homeBoxScreenUrl(pathname: string): string | null {
-  const m = /^\/homebox\/([^/]+)(?:\/(settings|people))?\/?$/.exec(pathname);
-  const box = m ? decoded(m[1] ?? '') : null;
-  // A Home box's key: base58 or the like, never a path or a query.
-  if (!box || !/^[A-Za-z0-9_-]{1,128}$/.test(box)) return null;
-  return `${APP_SCHEME}://homebox/${box}${m?.[2] ? `/${m[2]}` : ''}`;
+  const page = homeBoxPageOf(pathname);
+  if (!page) return null;
+  return `${APP_SCHEME}://homebox/${page.box}${page.page === 'home' ? '' : `/${page.page}`}`;
 }
 
 /** Servers, or what a server address asks of it: Add a server (`?add=1`, filled in) or Point them here (`?repoint=1`). */

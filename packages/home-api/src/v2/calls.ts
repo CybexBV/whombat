@@ -244,15 +244,29 @@ export const InviteMakeInput = z.object({
 });
 
 /**
+ * The code the Home box got from Whombat's account service when its Link started and no account has it yet (2.3): the
+ * owner enters it at `url` (the account site's Link page) to add the Home box to their Whombat account, and the Link
+ * waits until they do or it runs out at `expiresAt`. `XXXX-XXXX` in the account service's link alphabet.
+ */
+export const OwnLinkPending = z.object({
+  code: z.string().regex(/^[ABCDEFGHJKMNPQRTVWXY]{4}-[ABCDEFGHJKMNPQRTVWXY]{4}$/),
+  url: z.string().url().max(512),
+  expiresAt: Timestamp,
+});
+export type OwnLinkPending = z.infer<typeof OwnLinkPending>;
+
+/**
  * The Home box's own Link to Whombat's relay: off until the owner switches it on. `host`: its own address
- * (`<label>.whombat.app`) once its Link has one, which the owner's apps keep to reach it straight and put in invites;
- * absent while it has none, and from an older Home box.
+ * (`<label>.whombat.app`) once its Link has one and the Home box serves it with its certificate, which the owner's apps
+ * keep to reach it straight and put in invites; absent while it has none, and from an older Home box. `pending` (2.3):
+ * the code to add it to the owner's Whombat account while that still waits; absent or null otherwise.
  */
 export const OwnLink = z.object({
   on: z.boolean(),
   state: z.enum(['off', 'connecting', 'connected', 'unreachable']),
   since: Timestamp.nullable(),
   host: OwnLinkHost.nullable().optional(),
+  pending: OwnLinkPending.nullable().optional(),
 });
 
 /* The table ------------------------------------------------------------------------------------------------------ */
@@ -319,6 +333,12 @@ const owner = { need: 'owner' as const };
 
 /** The minor of major 2 that lets the owner choose the update channel (`updates.channel.set`). */
 export const HOME_UPDATE_CHANNEL_MINOR = 2;
+
+/**
+ * The minor of major 2 for a Home box without a Whombat: its letters on the app port on the home network and the code that
+ * adds its own Link to the owner's account (`OwnLink.pending`). No new call.
+ */
+export const HOME_STANDALONE_MINOR = 3;
 /** What the Home box's settings say of its updates (`settings`' `updates`). */
 export const HomeBoxUpdates = HomeBoxSettings.shape.updates;
 export type HomeBoxUpdates = z.infer<typeof HomeBoxUpdates>;

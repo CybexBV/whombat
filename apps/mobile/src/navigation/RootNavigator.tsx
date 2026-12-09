@@ -66,6 +66,7 @@ import { useScreenShape } from '../ui/screenShape';
 import { ToastHost } from '../ui/Toast';
 import { ConnectReturnBridge } from './ConnectReturnBridge';
 import { createGlassTabNavigator } from './GlassTabs';
+import { homeJoinAppUrl } from './homeLinks';
 import { APP_ORIGINS, navigationRef, openAppUrl } from './hooks';
 import { PageBoundary } from './PageBoundary';
 import { useLastTab } from './panes';
@@ -253,7 +254,8 @@ function useLinking(onOpened: (opened: OpenedNotification) => void): LinkingOpti
       // person goes straight to the chat or item instead of seeing the inbox first.
       if (parsePushTapUrl(url)) return null;
       const notification = parseNotificationUrl(url);
-      if (!notification) return url;
+      // An owner's invite keeps its part after `#` as `?invite=`: the navigator reads no fragment.
+      if (!notification) return url ? homeJoinAppUrl(url) : url;
       opened.current(notification);
       return notification.url;
     };

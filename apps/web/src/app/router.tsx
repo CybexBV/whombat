@@ -112,7 +112,7 @@ import { api } from '@whombat/core/contracts';
 import { validateFeedbackIntegrationSearch, validateFeedbackNewSearch } from '../features/feedback/search';
 import { type FinanceSearch, guardFinanceTab, validateFinanceSearch } from '../features/finance/search';
 import { homeRoutes } from '../features/homeBox/routes';
-import { homeBoxRoutes } from '../features/homeBoxApp/routes';
+import { homeBoxRoutes, homeJoinRoute } from '../features/homeBoxApp/routes';
 import {
   isTeamReportId,
   validateTeamReportFormSearch,
@@ -1283,6 +1283,8 @@ const financeDossierRoute = createRoute({
 const homePageRoutes = homeRoutes(() => burrowRoute);
 // A shared Home box's pages: beside the Whombat's, with a frame of their own.
 const homeBoxPageRoutes = homeBoxRoutes(() => rootRoute);
+// An invite link to a Home box, opened on the web.
+const homeJoinPageRoute = homeJoinRoute(() => rootRoute);
 
 /**
  * Whombat House's old addresses (`/house`, `/house/setup`, a room's `?room=`): House is gone, and its old links and
@@ -1354,6 +1356,7 @@ export const routeTree = rootRoute.addChildren([
   brandRoute,
   useAsScreenRoute,
   homeBoxPageRoutes,
+  homeJoinPageRoute,
   burrowRoute.addChildren([
     burrowIndexRoute,
     channelsRoute,

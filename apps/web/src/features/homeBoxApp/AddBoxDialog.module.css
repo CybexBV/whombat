@@ -180,6 +180,14 @@
   margin: 14px 0 0;
 }
 
+/* With no Whombat here: the phone apps' downloads, side by side, under how the phone claims the Home box. */
+.apps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 2px 0 16px;
+}
+
 /* “I have an invite link”, at the left of the dialog's buttons. */
 .textButton {
   align-self: center;
@@ -209,7 +217,8 @@
   }
 
   .select,
-  .textButton {
+  .textButton,
+  .apps > a {
     min-height: 44px;
   }
 }

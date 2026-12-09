@@ -29,7 +29,12 @@ import { openWhombatTunnelPipe } from '../homeBox/v2/tunnel-pipe';
 import { HomeBoxV2Error, whombatHomeApi } from '../homeBox/v2/whombat';
 import type { RelaySocketFactory } from '../session/connector';
 import type { ApplianceSession } from '../session/types';
-import { type HomeOwnLinkTarget, openHomeOwnLinkPipe } from './routes';
+import {
+  type HomeOwnLinkTarget,
+  type OpenHomeNetworkLettersOptions,
+  openHomeNetworkLettersPipe,
+  openHomeOwnLinkPipe,
+} from './routes';
 
 /** The Home boxes showing letters on a Whombat's home network now (`join.find`). */
 export async function findHomeBoxes(
@@ -304,6 +309,8 @@ export async function inviteThroughWhombat(input: InviteThroughInput): Promise<I
 }
 
 export interface DirectLettersTransport {
+  /** The Home box on the home network: its letters at `ws://<address>:4792/letters` (the phone only). */
+  homeNetwork?: OpenHomeNetworkLettersOptions;
   /** Direct own-address host and/or relay ticket to reach the Home box's `letters` channel. */
   ownLink?: HomeOwnLinkTarget;
   /** Custom pipe opener (for LAN sockets or tests). Takes precedence over `ownLink` when provided. */
@@ -315,6 +322,7 @@ export interface DirectLettersTransport {
 
 async function openDirectLettersPipe(transport: DirectLettersTransport): Promise<HomeSealedPipe> {
   if (transport.openPipe) return await transport.openPipe();
+  if (transport.homeNetwork) return await openHomeNetworkLettersPipe(transport.homeNetwork);
   if (transport.ownLink) {
     return await openHomeOwnLinkPipe(transport.ownLink, {
       channel: 'letters',

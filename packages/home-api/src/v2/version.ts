@@ -21,6 +21,8 @@ export {
  * letters with the owner's yes, the sealed app session and the jobs a linked Whombat may do. It keeps all of 1.2:
  * the home's pages, setting it up, its backups and control with the owner's pause. 2.1 adds rules and scenes the Home
  * box runs by itself (`rules.ts`), with the Home box as a doer of its own (`system`). 2.2 lets the owner choose the
- * release channel the Home box takes its updates from, Production or Beta (`updates.channel.set`).
+ * release channel the Home box takes its updates from, Production or Beta (`updates.channel.set`). 2.3 is the Home box
+ * without a Whombat: the letters on its app port on the home network (`ws://<address>:4792/letters`, so the person's
+ * phone claims it directly) and the code that adds its own Link to the owner's Whombat account (`OwnLink.pending`).
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 2 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 3 };

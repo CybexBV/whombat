@@ -80,23 +80,33 @@ export function homeBoxVia(entry: HomeBoxEntry, prefer?: string | null): string 
 }
 
 /**
- * The Whombat whose pages frame a Home box's on the web: one that carries its session (`homeBoxVia`), else, when the
- * Home box's own Link reaches it, the Whombat open now or the person's first, as the session goes straight to the Home
- * box and the frame is only where its pages are. Null when nothing reaches it, or the person has no Whombat here.
+ * Where a Home box's pages are on the web: inside one of the person's Whombats' pages (`whombat`), or, when the person
+ * has no Whombat here, in a frame of their own (`home`), as the Home box's session goes straight to it either way.
+ */
+export type HomeBoxFrame = { kind: 'whombat'; device: string } | { kind: 'home' };
+
+/**
+ * The frame of a Home box's pages on the web: a Whombat that carries its session (`homeBoxVia`), else, when the Home
+ * box's own Link reaches it, the Whombat open now or the person's first, as the session goes straight to the Home box
+ * and the frame is only where its pages are; with no Whombat here, the Home box's own frame. Null when nothing reaches
+ * it.
  */
 export function homeBoxFrame(
   entry: HomeBoxEntry,
   prefer: string | null | undefined,
   whombats: readonly string[],
-): string | null {
+): HomeBoxFrame | null {
   const via = homeBoxVia(entry, prefer);
-  if (via) return via;
+  if (via) return { kind: 'whombat', device: via };
   if (!entry.reach.some((r) => r.route === 'own_link')) return null;
-  if (prefer && whombats.includes(prefer)) return prefer;
-  return whombats[0] ?? null;
+  const device = prefer && whombats.includes(prefer) ? prefer : (whombats[0] ?? null);
+  return device ? { kind: 'whombat', device } : { kind: 'home' };
 }
 
-/** A home on Manage your Whombats: its menu row, and the Whombat it opens in (null: nothing to open now). */
+/**
+ * A home on Manage your Whombats: its menu row, and the Whombat it opens in; null with `opens` is its own pages (no
+ * Whombat here), null without it nothing to open now.
+ */
 export interface ManageHomeRow extends HomeSwitchRow {
   openIn: string | null;
 }
@@ -104,8 +114,9 @@ export interface ManageHomeRow extends HomeSwitchRow {
 /**
  * The person's Whombat Home boxes on Manage your Whombats, after the Whombats as the name menu lists them: those their
  * own Whombats link and those this device joined itself, each once. Each opens in a Whombat that carries it, else
- * (its own Link reaches it, or the phone finds it on the home network) in the one opened last or the first; a join still
- * waiting for the owner's yes, or a home nothing reaches, has nothing to open.
+ * (its own Link reaches it, or the phone finds it on the home network) in the one opened last or the first, and with no
+ * Whombat at all in its own pages; a join still waiting for the owner's yes, or a home nothing reaches, has nothing to
+ * open.
  */
 export function manageHomeRows(input: {
   /** The Whombats this device is let in to, with what each owned one links (`boxes`). */
@@ -122,11 +133,11 @@ export function manageHomeRows(input: {
   const rows = homeSwitchRows(entries, null, input.locale, input.prefer);
   return rows.map((row, i) => {
     const entry = entries[i];
-    const openIn =
-      entry?.state === 'ready'
-        ? (homeBoxFrame(entry, input.prefer, devices) ??
-          (input.app === 'phone' && entry.reach.length > 0 ? fallback : null))
-        : null;
+    if (entry?.state !== 'ready') return { ...row, opens: false, openIn: null };
+    const frame = homeBoxFrame(entry, input.prefer, devices);
+    // With no Whombat here, the Home box opens in its own pages: `opens` with no Whombat to open it in.
+    if (frame?.kind === 'home') return { ...row, opens: true, openIn: null };
+    const openIn = frame?.device ?? (input.app === 'phone' && entry.reach.length > 0 ? fallback : null);
     return { ...row, opens: openIn !== null, openIn };
   });
 }

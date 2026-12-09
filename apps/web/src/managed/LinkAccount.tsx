@@ -7,6 +7,8 @@
  * mocks: the sign-in frame (`AuthLayout`) with the managed screens' bordered-row cards, like the Whombats list. The
  * containers talk to control; the screens only show what they are given.
  */
+
+import type { OwnHomeBoxStore } from '@whombat/client/home-box-app';
 import {
   billingRedirectUrl,
   type ControlApi,
@@ -28,6 +30,7 @@ import {
   linkCountryOptions,
   linkCountryReady,
   linkDiscountLine,
+  linkHomeOf,
   linkNeedsBox,
   linkOpenPageInterval,
   linkPagePath,
@@ -58,6 +61,7 @@ import { Icon } from '../components/Icon';
 import { Input } from '../components/Input';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { StatusDot } from '../components/StatusDot';
+import { webOwnHomeBoxes } from '../features/homeBoxApp/stores';
 import { WhyMultipleWhombats } from '../features/unified/PurposePicker';
 import { ADD_TEXT, BOX_SETUP_TEXT, OWN_NAME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientWords/managed';
 import { currentLocale } from '../i18n/provider';
@@ -171,7 +175,20 @@ export function LinkSignedOutScreen({
 export type LinkStep =
   | { kind: 'enter' }
   | { kind: 'found'; lookup: LinkLookup; plan: LinkAccount['plan'] | null }
-  | { kind: 'done'; box: LinkedBox; trial: boolean };
+  | {
+      kind: 'done';
+      box: LinkedBox;
+      trial: boolean;
+      /** The code was a Whombat Home box's (the lookup said so, when the confirmed box didn't). */
+      home?: boolean;
+    };
+
+/** The code is a Whombat Home box's: the page names that kind where it names one. */
+function isHomeBox(step: LinkStep): boolean {
+  if (step.kind === 'found') return step.lookup.kind === 'homebox';
+  if (step.kind === 'done') return step.box.kind === 'homebox' || step.home === true;
+  return false;
+}
 
 /**
  * After linking, the Whombat's own page: still waiting for its address or for its page to answer, waited long enough to
@@ -280,15 +297,20 @@ export function LinkCodeScreen(props: LinkCodeScreenProps) {
       )}
     </>
   );
+  const home = isHomeBox(step);
+  const kicker = home ? ADD_TEXT.home.kicker : ADD_TEXT.kicker;
+  const nameless = home ? ADD_TEXT.home.name : T.yourWhombatTitle;
   if (step.kind === 'done') {
-    const name = step.box.name ?? T.yourWhombatTitle;
+    const name = step.box.name ?? nameless;
     const runs = linkedBoxRuns(step.box);
     const { address = null, onCheckAgain } = props;
     const ready = address?.kind === 'ready' ? address : null;
     const sub = !runs
       ? T.doneNeedsPlan
       : !address
-        ? T.doneNext
+        ? home
+          ? ADD_TEXT.home.doneNext
+          : T.doneNext
         : address.kind === 'waiting'
           ? T.addressWaiting
           : address.kind === 'slow'
@@ -296,11 +318,12 @@ export function LinkCodeScreen(props: LinkCodeScreenProps) {
             : address.claim
               ? T.addressOpening
               : T.addressOpen;
-    // A new Whombat: this page was the setup's first step, and its own page carries on the count.
-    const journey = runs && step.box.name === null ? linkJourney(true) : null;
+    // A new Whombat: this page was the setup's first step, and its own page carries on the count. A Home box was set
+    // up with the phone app already.
+    const journey = runs && !home && step.box.name === null ? linkJourney(true) : null;
     return (
       <AuthLayout
-        kicker={journey?.kicker ?? ADD_TEXT.kicker}
+        kicker={journey?.kicker ?? kicker}
         title={T.doneTitle(name)}
         sub={<span role="status">{sub}</span>}
         tip={T.tip}
@@ -337,18 +360,26 @@ export function LinkCodeScreen(props: LinkCodeScreenProps) {
     // A control that asks for the terms names their version; an older one takes none.
     const askTerms = !lookup.linked && lookup.termsVersion !== undefined;
     // A Whombat nobody set up yet (it has no name): linking it is the setup's first step.
-    const journey = !lookup.linked && lookup.name === null ? linkJourney(false) : null;
+    const journey = !lookup.linked && !home && lookup.name === null ? linkJourney(false) : null;
     return (
       <AuthLayout
-        kicker={journey?.kicker ?? ADD_TEXT.kicker}
+        kicker={journey?.kicker ?? kicker}
         title={
           lookup.linked
-            ? T.alreadyTitle(lookup.name ?? T.yourWhombatTitle)
+            ? T.alreadyTitle(lookup.name ?? nameless)
             : lookup.name
               ? ADD_TEXT.confirmName(lookup.name)
-              : ADD_TEXT.confirmTitle
+              : home
+                ? ADD_TEXT.home.confirmTitle
+                : ADD_TEXT.confirmTitle
         }
-        sub={lookup.linked || lookup.name ? undefined : T.showing(lookup.code)}
+        sub={
+          lookup.linked || lookup.name
+            ? undefined
+            : home
+              ? ADD_TEXT.home.showing(lookup.code)
+              : T.showing(lookup.code)
+        }
         tip={T.tip}
         {...(journey && { steps: journey.steps })}
       >
@@ -573,7 +604,8 @@ function useLinkAddress(
 ): { address: LinkAddress | null; checkAgain: () => void } {
   const [address, setAddress] = useState<LinkAddress | null>(null);
   const [run, setRun] = useState(0);
-  const device = step.kind === 'done' && linkedBoxRuns(step.box) ? step.box.device : null;
+  // A Whombat Home box's address is no Whombat page to open or claim: it opens from the account's list.
+  const device = step.kind === 'done' && linkedBoxRuns(step.box) && !isHomeBox(step) ? step.box.device : null;
   const name = session?.account.name ?? '';
   const email = session?.account.email ?? '';
   const opener = useRef(open);
@@ -617,6 +649,8 @@ export function LinkCodeFlow({
   billingRedirectOrigins,
   onAccount,
   openPage = openInThisTab,
+  homeBox = linkHomeOf(window.location.search),
+  ownHomeBoxes,
 }: {
   control: ControlApi;
   /** Who is signed in: their name and email go along to the claim on the Whombat's own page. */
@@ -626,6 +660,13 @@ export function LinkCodeFlow({
   onAccount: () => void;
   /** Opens a new Whombat's page once it answers (this tab; tests pass their own). */
   openPage?: (url: string) => void;
+  /**
+   * The key of the Home box whose Settings opened this page (`&home=`; default: read from the address). Once its code
+   * is added, this browser's own record of it notes the Home box's device id, so the account's row opens its pages.
+   */
+  homeBox?: string | null;
+  /** This browser's own Home boxes (default: the page's store). */
+  ownHomeBoxes?: OwnHomeBoxStore;
 }) {
   const [code, setCode] = useState(initialCode ?? '');
   const [step, setStep] = useState<LinkStep>({ kind: 'enter' });
@@ -675,7 +716,13 @@ export function LinkCodeFlow({
       const box = label
         ? await control.linkConfirm(step.lookup.code, terms, label)
         : await control.linkConfirm(step.lookup.code, terms);
-      setStep({ kind: 'done', box, trial: step.lookup.trial });
+      const home = box.kind === 'homebox' || step.lookup.kind === 'homebox';
+      if (homeBox && box.kind !== 'whombat') {
+        const own = ownHomeBoxes ?? webOwnHomeBoxes();
+        const rec = own.list().find((b) => b.box === homeBox);
+        if (rec && rec.device !== box.device) own.put({ ...rec, device: box.device });
+      }
+      setStep({ kind: 'done', box, trial: step.lookup.trial, ...(home && { home }) });
     } catch (e) {
       // Another Whombat took the name meanwhile: back to the field, which says so; nothing was added.
       if (label && e instanceof ControlError && e.code === 'label_taken') return setNameTaken(label);

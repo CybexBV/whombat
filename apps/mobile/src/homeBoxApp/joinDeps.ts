@@ -2,6 +2,8 @@
  * How the phone joins a Home box (docs/decisions/home.md): through one of the person's own Whombats, which finds the
  * Home boxes showing letters on its network and carries the sealed join; the letters and an invite's code stay between
  * the phone's own key for Home and the Home box. The phone names that Whombat as the person's link when they own it.
+ * With no Whombat (or by choice), the phone looks on its own Wi-Fi and joins the Home box straight on the home network,
+ * at its letters on the app port; that names no Whombat.
  * An invite that carries the Home box's own address also goes straight there, from anywhere, naming the chosen Whombat
  * (one elsewhere, at the office) as the new link over the Home box's own Link. In the demo world nothing is joined: the
  * made-up Home box is Mara's already, so the right letters say so.
@@ -14,11 +16,13 @@ import {
   inviteDirectly,
   inviteThroughWhombat,
   type JoinThroughOutcome,
+  joinDirectly,
   joinThroughWhombat,
   ownLinkHostOf,
 } from '@whombat/client/home-box-app';
 import { FAKE_HOME_LETTERS } from '@whombat/client/home-box-app/fake';
 import type { ApplianceSession } from '@whombat/client/session';
+import { browseHomeBoxes } from '../../modules/whombat-lan';
 import { demoWhombatHomeApi } from '../fixtures/homeBoxApp';
 import type { HomeDevice } from './device';
 import type { HomeWhombat } from './entries';
@@ -29,7 +33,14 @@ export interface FoundHomeBox {
   address: string;
   since: string;
   claimed: boolean;
+  /** An address the person typed (the Home box's screen shows it): nothing is known of it until it answers. */
+  typed?: boolean;
 }
+
+/** What the phone found on its own Wi-Fi, or why it couldn't look. */
+export type NearbyHomeBoxes =
+  | { ok: true; boxes: FoundHomeBox[] }
+  | { ok: false; reason: 'denied' | 'unavailable' | 'failed' };
 
 export interface HomeJoinDeps {
   find(whombat: HomeWhombat): Promise<FoundHomeBox[]>;
@@ -42,8 +53,25 @@ export interface HomeJoinDeps {
     signal: AbortSignal;
   }): Promise<JoinThroughOutcome>;
   invite(input: { whombat: HomeWhombat; handle: string; invite: HomeInvite }): Promise<InviteThroughOutcome>;
-  /** An invite used straight at the Home box's own address (`invite.host`); `whombat` becomes the new link. */
-  inviteDirect(input: { whombat: HomeWhombat | null; invite: HomeInvite }): Promise<InviteThroughOutcome>;
+  /**
+   * An invite used straight at the Home box: on the home network at `address` when given, else at its own address
+   * (`invite.host`); `whombat` becomes the new link.
+   */
+  inviteDirect(input: {
+    whombat: HomeWhombat | null;
+    invite: HomeInvite;
+    address?: string | null;
+  }): Promise<InviteThroughOutcome>;
+  /** The Home boxes showing letters on the Wi-Fi this phone is on; absent where the phone can't look (the demo). */
+  findNearby?(): Promise<NearbyHomeBoxes>;
+  /** Joins a Home box straight on the home network at its address, naming no Whombat. */
+  joinDirect?(input: {
+    address: string;
+    letters: string;
+    name: string;
+    onWaiting: (waiting: { until: string; code: string; home: string }) => void;
+    signal: AbortSignal;
+  }): Promise<JoinThroughOutcome>;
 }
 
 const unreachable = (): { ok: false; error: { code: 'unreachable'; since: string } } => ({
@@ -98,17 +126,43 @@ export function phoneJoinDeps(input: {
         ...(device.crypto && { crypto: device.crypto }),
       });
     },
-    async inviteDirect({ whombat, invite }) {
+    async inviteDirect({ whombat, invite, address }) {
       const host = ownLinkHostOf(invite.host);
-      if (!host) return unreachable();
+      if (!address && !host) return unreachable();
       const session = whombat ? sessionOf(whombat.device) : null;
       return inviteDirectly({
-        transport: { ownLink: { host }, ...(device.webSocket && { ownAddressSocket: device.webSocket }) },
+        transport: address
+          ? { homeNetwork: { address, ...(device.webSocket && { webSocket: device.webSocket }) } }
+          : { ownLink: { host }, ...(device.webSocket && { ownAddressSocket: device.webSocket }) },
         whombat: whombat && session ? joinWhombat(whombat, session) : null,
         invite,
         identity: await device.identity.get(),
         joiner: { kind: 'phone', device: device.phoneName(locale()) },
         lang: locale,
+        ...(device.crypto && { crypto: device.crypto }),
+      });
+    },
+    async findNearby() {
+      const found = await browseHomeBoxes();
+      if (!found.ok) return found;
+      // The ones showing letters: a Home box always does, and its handle names it as a Whombat's search would.
+      return {
+        ok: true,
+        boxes: found.boxes
+          .filter((b) => b.state !== 'paired')
+          .map((b) => ({ box: b.box, address: b.address, since: '', claimed: b.claimed })),
+      };
+    },
+    async joinDirect({ address, letters, name, onWaiting, signal }) {
+      return joinDirectly({
+        transport: { homeNetwork: { address, ...(device.webSocket && { webSocket: device.webSocket }) } },
+        letters: letters as never,
+        name,
+        identity: await device.identity.get(),
+        joiner: { kind: 'phone', device: device.phoneName(locale()) },
+        onWaiting,
+        lang: locale,
+        signal,
         ...(device.crypto && { crypto: device.crypto }),
       });
     },

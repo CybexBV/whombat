@@ -2,8 +2,9 @@
  * A shared Home box's frame in the web app (docs/decisions/home.md): the sidebar with the name's menu (the Home box
  * ticked), its places, Home, People and Settings, and at its foot the person as this Home box knows them, and the
  * page. The page reads the Home box over this browser's own
- * sealed session, which goes through one of the person's Whombats; while it isn't open the page says why in one line,
- * and the last values stay where the session was open before.
+ * sealed session, which goes through one of the person's Whombats or straight to the Home box's own address (with no
+ * Whombat here, the only way); while it isn't open the page says why in one line, and the last values stay where the
+ * session was open before.
  */
 import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Link, Outlet, useParams, useRouterState } from '@tanstack/react-router';
@@ -77,7 +78,11 @@ export function HomeBoxShell() {
           <HomeBoxPage entry={entry} hub={hub} w={w} />
         </HomeBoxProvider>
       ) : (
-        <Notice tone="bad" line={w.session.notFound} />
+        // With no Whombat here, a Home box this browser doesn't know is one it hasn't come into yet.
+        <Notice
+          tone="bad"
+          line={hub && hub.whombats().length === 0 ? w.standalone.web.notHere : w.session.notFound}
+        />
       )}
     </ShellLayout>
   );

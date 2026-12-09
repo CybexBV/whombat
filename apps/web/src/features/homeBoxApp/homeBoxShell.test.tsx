@@ -68,6 +68,15 @@ describe('a shared Home box', () => {
     await waitFor(() => expect(document.querySelector('[data-home-connection="closed"]')).toBeNull());
   });
 
+  it('opens an invite link at /home/join beside the Whombat’s pages, using it at once', async () => {
+    const link = `${FAKE_HOME_BOX.key}.qrstuvwxyzABCDEFGHIJKL.linden.whombat.app`;
+    renderApp(`/home/join#${link}`, fixtureServices({ homeBoxes: 'owner', homeJoinMs: 1 }));
+    const form = await waitForEl('[data-add-box="invite"]');
+    expect((form.querySelector('[data-add-box-invite-link]') as HTMLInputElement).value).toBe(link);
+    // The made-up Home box says the invite was used: what it says shows, so the link went to it.
+    expect(await within(form).findByText(W.errors.inviteUsed)).toBeTruthy();
+  });
+
   it('isn’t there for a key that isn’t one of the person’s Home boxes', async () => {
     renderApp(homeBoxPath('12D3KooWNotOneOfYours'), fixtureServices({ homeBoxes: 'member' }));
     expect(await screen.findByText(W.session.notFound)).toBeTruthy();

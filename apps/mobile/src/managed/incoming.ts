@@ -20,6 +20,7 @@ import {
   type SetupLink,
 } from '@whombat/client/managed';
 import { isShareUrl } from '../data/shareInbox';
+import { type HomeLink, homeLinkOf } from '../navigation/homeLinks';
 import { type PushTap, parsePushTapUrl } from '../navigation/routes';
 import { connectReturnOf } from './connectReturn';
 
@@ -34,7 +35,12 @@ export type IncomingLink =
    * A provider's answer to a sign-in the phone started (`<ui>/connect/<id>?code=…&state=…`; phone-connect.md PC-05,
    * AP-2905): finished over the session of the Whombat that started it.
    */
-  | { kind: 'connect'; back: GoogleReturn; entry: string };
+  | { kind: 'connect'; back: GoogleReturn; entry: string }
+  /**
+   * A Whombat Home's page or an owner's invite (`navigation/homeLinks.ts`): in the person's Whombat, or the Home-only
+   * pages when there is none. `app`: it came as the app's own `whombat://` address.
+   */
+  | { kind: 'home'; home: HomeLink; app: boolean };
 
 /** First segments the hosted UI keeps for itself: never a burrow page, even in the old form's shape. */
 const UI_PAGES = new Set([
@@ -70,6 +76,8 @@ function searchOf(url: string): string {
 export function incomingLink(url: string, uiOrigins: readonly string[]): IncomingLink | null {
   const setup = parseSetupLink(url, uiOrigins);
   if (setup) return { kind: 'setup', link: setup };
+  const home = homeLinkOf(url, uiOrigins);
+  if (home) return { kind: 'home', ...home };
   const path = uiPathOf(url, uiOrigins);
   if (path === '/claim') return { kind: 'claim', card: parseClaimFragment(url) };
   if (!path) return null;
