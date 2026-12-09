@@ -428,7 +428,7 @@ decision gets a row in the section it belongs to.
 | BKO-15…BKO-32, BPL-17, BF-24, BF-25 | Backups keep themselves right and fail closed. (`backup-options.md`, `backup-places.md`, `backup-file.md`) |
 | BKO-33…BKO-36 | One backup item in the Inbox at a time, in plain words. (`backup-options.md`) |
 | BPK-01…BPK-14, BPK-21 | The passkey is the key to the backups: one touch gives the box a key derived from it. (`backup-passkey.md`) |
-| OFS-01…OFS-15 | A second copy of the backups can go to an S3 bucket the person owns. (`offsite-copy.md`) |
+| OFS-01…OFS-23 | A second copy of the backups can go to an S3 bucket the person owns, or to Whombat Link (Link Backup), once a day. (`offsite-copy.md`) |
 | BKO-40…BKO-49 | One thing can be brought back from a backup without restoring the whole Whombat. (`backup-look.md`) |
 | BPK-15…BPK-20, BKO-50…BKO-53 | After bringing a Whombat back, the lost box is really stopped. (`backup-passkey.md`, `backup-options.md`) |
 | PRT-01…PRT-26 | What's protected lists everything that holds data, and restore tests prove a backup comes back. (`backup-trust.md`) |

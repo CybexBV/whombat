@@ -163,6 +163,18 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   (`from`), and a change locks the passkey's copies again. Three failed tries, or newer backups waiting two days, are
   one Inbox item (`box.offsite_copy`); `whombat_backup`'s status names the copy for the assistant.
   [offsite-copy.md](../decisions/offsite-copy.md)
+- **Whombat Link as the copy** (Link Backup, provider `link`): the account's own space at Whombat Link, chosen by the
+  owner from an app at minor 127 or later while Link runs and control offers it. The runtime turns Link Backup on for
+  the account through the manager (`linkBackupSet`, `POST /v1/link/backup` with the ticked terms) and then sets the
+  place; a box without a main place gets its own disk first. The backup service asks the manager for a 24-hour token
+  before each use (`internal/linkaccess`, `POST /v1/link/backup-access`; only the runtime, the backup user and root may
+  call it) and keeps it in memory and restic's environment only. It copies the newest backup once a day and keeps 7
+  daily, 4 weekly and 6 monthly; a full space (507) clears to 3/2/2 once and tries again, then fails as `full`; a space
+  that only reads (Link Backup or Link ended) fails as `link`. Both are an Inbox item at the first failure. The runtime
+  fills the copy's `link` (quota, use, read-only, deletion day) and the op answer's `link` choice from the manager's
+  Link status (control's `offer` and `backup`). Turning the copy off turns Link Backup off. A box brought back from a
+  Link space reads it as its main place with fresh tokens (`linkSpace`) and writes nothing there.
+  [offsite-copy.md](../decisions/offsite-copy.md) OFS-16…23
 - **The `house` source** ([house-removed.md](../decisions/house-removed.md)): a checkpoint's manifest may name the
   source `house`, left by Whombat House on Beta boxes. Such a checkpoint verifies, and a restore skips that source
   because the box has no house service.
