@@ -1,3 +1,4 @@
+import { HOME_DISCOVERY_MINOR } from '@whombat/home-api/v2';
 import {
   DISCOVERED_HA,
   DISCOVERED_KNX,
@@ -15,11 +16,11 @@ import {
 } from './discovery';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
 
-describe('Home API 2.5 discovery helpers', () => {
-  it('detects 2.5 support cleanly', () => {
-    expect(homeDiscoverySpoken({ major: 2, minor: 5 })).toBe(true);
-    expect(homeDiscoverySpoken({ major: 2, minor: 4 })).toBe(false);
-    expect(homeDiscoverySpoken({ major: 1, minor: 5 })).toBe(false);
+describe('Home API 2.6 discovery helpers', () => {
+  it('detects 2.6 support cleanly', () => {
+    expect(homeDiscoverySpoken({ major: 2, minor: HOME_DISCOVERY_MINOR })).toBe(true);
+    expect(homeDiscoverySpoken({ major: 2, minor: HOME_DISCOVERY_MINOR - 1 })).toBe(false);
+    expect(homeDiscoverySpoken({ major: 1, minor: HOME_DISCOVERY_MINOR })).toBe(false);
     expect(homeDiscoverySpoken(null)).toBe(false);
   });
 
