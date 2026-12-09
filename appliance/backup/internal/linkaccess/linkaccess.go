@@ -18,6 +18,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -96,30 +98,43 @@ func (c Client) Get(ctx context.Context) (*Access, error) {
 }
 
 // refused maps the manager's error answer: what the person can change (Link or Link Backup off) or a moment to wait.
+// Control's codes lead the manager's message (“conflict link_backup_off: control refused backup.access: …”, or the one
+// there is: “unavailable: control refused …”).
 func refused(status int, b []byte) error {
 	var le local.LocalError
 	_ = json.Unmarshal(b, &le)
 	code, msg := le.Error.Code, le.Error.Message
+	codes := refusalCodes(msg)
 	switch {
 	case status == http.StatusNotFound, status == http.StatusForbidden:
 		return fmt.Errorf("%w (%d %s)", ErrOff, status, code)
 	case status == http.StatusServiceUnavailable:
 		return fmt.Errorf("%w (%s)", ErrUnreachable, code)
-	case strings.HasPrefix(msg, "rate_limited"):
+	case slices.Contains(codes, "rate_limited"):
 		return fmt.Errorf("%w (rate_limited)", ErrUnreachable)
-	case strings.HasPrefix(msg, "link_backup_off"), strings.HasPrefix(msg, "link_off"),
-		strings.HasPrefix(msg, "unavailable"):
-		return fmt.Errorf("%w (%s)", ErrOff, firstWord(msg))
 	}
-	return fmt.Errorf("the manager refused Link Backup access (%d %s: %s)", status, code, firstWord(msg))
+	for _, c := range codes {
+		if c == "link_backup_off" || c == "link_off" || c == "unavailable" {
+			return fmt.Errorf("%w (%s)", ErrOff, c)
+		}
+	}
+	return fmt.Errorf("the manager refused Link Backup access (%d %s: %s)", status, code, strings.Join(codes, " "))
 }
 
-func firstWord(s string) string {
-	if i := strings.IndexAny(s, " :"); i >= 0 {
-		return s[:i]
+// refusalCodes are the codes at the head of the manager's message: the words before its first colon that look like a
+// code, never one that only shows up later in control's own words.
+func refusalCodes(msg string) []string {
+	head, _, _ := strings.Cut(msg, ":")
+	var codes []string
+	for _, w := range strings.Fields(head) {
+		if codeRe.MatchString(w) {
+			codes = append(codes, w)
+		}
 	}
-	return s
+	return codes
 }
+
+var codeRe = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 // RepoURL is the restic repository of a space's address with the token in it (`rest:https://<id>:<token>@host/…/`):
 // only for restic's environment. The address must be https (plain http only to a loopback address: tests).

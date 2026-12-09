@@ -64,10 +64,15 @@ func TestAccessRefusals(t *testing.T) {
 		want   error
 	}{
 		{404, `{"error":{"code":"unavailable","message":"Link isn't on"}}`, ErrOff},
-		{502, `{"error":{"code":"control_refused","message":"link_backup_off: control refused backup.access: …"}}`, ErrOff},
-		{502, `{"error":{"code":"control_refused","message":"link_off: control refused backup.access"}}`, ErrOff},
+		// The manager's message as it writes it: control's error code and its details.code, then what control said.
+		{502, `{"error":{"code":"control_refused","message":"conflict link_backup_off: control refused backup.access: ` +
+			`control HTTP 409: Link Backup is off for this account. Its owner can turn it on in Settings."}}`, ErrOff},
+		{502, `{"error":{"code":"control_refused","message":"conflict link_off: control refused backup.access: ` +
+			`control HTTP 409: Link Backup needs Whombat Link."}}`, ErrOff},
+		// A 503 refusal that is control's answer (no storage for Link Backup), not an outage.
 		{502, `{"error":{"code":"control_refused","message":"unavailable: control refused backup.access"}}`, ErrOff},
-		{502, `{"error":{"code":"control_refused","message":"rate_limited: slow down"}}`, ErrUnreachable},
+		{502, `{"error":{"code":"control_refused","message":"rate_limited: control refused backup.access: ` +
+			`control HTTP 429: Too many requests. Try again later."}}`, ErrUnreachable},
 		{503, `{"error":{"code":"control_unreachable","message":"control can't be reached now"}}`, ErrUnreachable},
 	} {
 		sock, _ := manager(t, tc.status, tc.body)
@@ -76,7 +81,14 @@ func TestAccessRefusals(t *testing.T) {
 			t.Errorf("%d %s: %v", tc.status, tc.body, err)
 		}
 	}
-	_, err := Client{Socket: filepath.Join(t.TempDir(), "none.sock"), Timeout: time.Second}.Get(context.Background())
+	// A code only in control's own words after the head isn't the refusal's.
+	sock, _ := manager(t, 502, `{"error":{"code":"control_refused","message":"forbidden device_revoked: control refused `+
+		`backup.access: control HTTP 403: link_backup_off"}}`)
+	_, err := Client{Socket: sock, Timeout: 5 * time.Second}.Get(context.Background())
+	if err == nil || errors.Is(err, ErrOff) || errors.Is(err, ErrUnreachable) || !strings.Contains(err.Error(), "device_revoked") {
+		t.Errorf("a revoked box: %v", err)
+	}
+	_, err = Client{Socket: filepath.Join(t.TempDir(), "none.sock"), Timeout: time.Second}.Get(context.Background())
 	if !errors.Is(err, ErrUnreachable) {
 		t.Errorf("no manager: %v", err)
 	}
