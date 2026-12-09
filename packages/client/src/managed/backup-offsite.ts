@@ -8,7 +8,11 @@
 import { SUBSCRIPTION_TERMS_VERSION } from '@whombat/control-contracts';
 import { formatLocaleOf, interpolate } from '@whombat/core/i18n';
 import { formatBytes } from '@whombat/core/text';
-import { LINK_BACKUP_INCLUDED_GB, LINK_BACKUP_KEEP_AFTER_END_DAYS } from '@whombat/protocol';
+import {
+  LINK_BACKUP_INCLUDED_GB,
+  LINK_BACKUP_KEEP_AFTER_END_DAYS,
+  LINK_BACKUP_TRASH_DAYS,
+} from '@whombat/protocol';
 import {
   type BackupOffsite,
   type BackupOffsiteBucketProvider,
@@ -92,7 +96,10 @@ export interface OffsiteView {
   line: OffsiteLine;
   /** The storage's name and the bucket (and folder) on it; at Whombat Link, the account's space used. */
   rows: OffsiteRow[];
-  /** What went wrong, in plain words, and when Whombat tries again; null while it works. */
+  /**
+   * What went wrong, in plain words, and when Whombat tries again; null while it works. While Whombat Link holds new
+   * copies (the step `held`): from which day copying starts again, when the box knows it.
+   */
   problem: string | null;
   /** At Whombat Link after Link Backup or Link ended: until when the copy is kept (“… kept until 9 January …”). */
   kept: string | null;
@@ -133,14 +140,17 @@ export function offsiteView(
   const space = offsite.provider === 'link' ? offsite.link : undefined;
   if (space) rows.push({ label: T.link.space, value: offsiteLinkUsage(space, locale) });
   const failing = offsite.state === 'failing' && offsite.lastFailure;
-  const problem = failing
-    ? [
-        T.steps[offsite.lastFailure?.step ?? 'copy'],
-        offsite.nextTryAt ? interpolate(T.nextTry, { time: clock(offsite.nextTryAt) }) : null,
-      ]
-        .filter(Boolean)
-        .join(' ')
-    : null;
+  const problem = !failing
+    ? null
+    : failing.step === 'held'
+      ? // Copying starts again on a day, not at the next try.
+        offsiteHeldText(space?.heldUntil ?? null, locale)
+      : [
+          offsiteStepText(failing.step, locale),
+          offsite.nextTryAt ? interpolate(T.nextTry, { time: clock(offsite.nextTryAt) }) : null,
+        ]
+          .filter(Boolean)
+          .join(' ');
   const readOnly = space?.readOnly === true;
   const atLink = offsite.provider === 'link';
   const days = LINK_BACKUP_KEEP_AFTER_END_DAYS;
@@ -199,6 +209,23 @@ export function offsiteDayMonth(iso: string, locale?: string | null): string {
   return new Intl.DateTimeFormat(formatLocaleOf(locale), { day: 'numeric', month: 'long' }).format(
     new Date(iso),
   );
+}
+
+/** A step that failed, as the person reads it. */
+export function offsiteStepText(step: z.infer<typeof BackupOffsiteStep>, locale?: string | null): string {
+  return interpolate(offsiteText(locale).steps[step], { days: LINK_BACKUP_TRASH_DAYS });
+}
+
+/**
+ * While Whombat Link holds new copies (the account's live copies and the removed ones it keeps 30 days fill twice the
+ * space): why, and the day copying starts again (“… copying starts again on 9 January.”) when the box knows it.
+ */
+export function offsiteHeldText(heldUntil: string | null, locale?: string | null): string {
+  if (!heldUntil) return offsiteStepText('held', locale);
+  return interpolate(offsiteText(locale).link.held, {
+    days: LINK_BACKUP_TRASH_DAYS,
+    day: offsiteDayMonth(heldUntil, locale),
+  });
 }
 
 /** After Link Backup or Link ended: until when the copy at Link is kept, or that nothing new is copied. */
@@ -336,7 +363,7 @@ export function offsiteErrorText(error: unknown, locale?: string | null): string
   if (error instanceof DeadlineExceededError) return T.steps.reach;
   if (error instanceof OperationError) {
     const step = BackupOffsiteStep.safeParse((error.details as { step?: unknown } | null | undefined)?.step);
-    if (step.success) return T.steps[step.data];
+    if (step.success) return offsiteStepText(step.data, locale);
     if (error.code === 'validation_failed') return T.form.missing;
     const sentence = error.message.trim();
     if ((error.code === 'conflict' || error.code === 'bad_request') && sentence && sentence !== 'Failed.')

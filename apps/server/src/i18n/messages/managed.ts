@@ -365,6 +365,10 @@ export const MANAGED = splitPairs({
     'Your space at Whombat Link is full, even after clearing older copies.',
     'Je ruimte bij Whombat Link is vol, ook na het opruimen van oudere kopieën.',
   ],
+  'managed.offsite.step.held': [
+    'Your space at Whombat Link is full of removed copies it keeps for {days} days; copying starts again once the oldest are deleted.',
+    'Je ruimte bij Whombat Link staat vol met verwijderde kopieën die {days} dagen bewaard blijven; het kopiëren gaat verder zodra de oudste zijn verwijderd.',
+  ],
   'managed.offsite.notYet': [
     'This Whombat can’t keep a copy somewhere else yet. Update it first.',
     'Deze Whombat kan nog geen kopie op een andere plek bewaren. Werk hem eerst bij.',

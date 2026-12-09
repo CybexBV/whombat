@@ -1009,7 +1009,7 @@ export interface LinkCopyRow {
   id: string;
   /** “Home at Whombat Link”. */
   title: string;
-  /** “Last copy 8 December · 12.3 GB”, and for a Whombat that left the account “… · deleted on 9 January”. */
+  /** “Last copy 8 December · 12.3 GB”, and for a Whombat that left the account “… · to be deleted on 9 January”. */
   meta: string;
 }
 

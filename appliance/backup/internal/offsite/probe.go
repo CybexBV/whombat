@@ -56,7 +56,7 @@ var Reasons = map[string]string{
 	StepCopy:       "Copying the backups to the second place stopped before it finished.",
 	StepLink:       "Whombat Link didn't let this Whombat copy its backups. Check that Whombat Link and Link Backup are on.",
 	StepFull:       "Your space at Whombat Link is full, even after clearing older copies.",
-	StepHeld:       "Your space at Whombat Link is full of removed copies it keeps for 30 days; new copies go again once the oldest are deleted.",
+	StepHeld:       "Your space at Whombat Link is full of removed copies it keeps for 30 days; copying starts again once the oldest are deleted.",
 }
 
 // Error is a step that failed, with the person's sentence and what went wrong technically (logs only).

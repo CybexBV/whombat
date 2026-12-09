@@ -21,7 +21,7 @@ export interface LinkBackupView {
   tone: 'ok' | 'warn' | 'mut';
   /**
    * Each box's space, largest first, a gone box's after them: “Home · 12.3 GB · copied 2 hours ago”, “Cabin · 4 GB ·
-   * deleted on 9 January”.
+   * to be deleted on 9 January”.
    */
   spaces: string[];
   /** Turning it on (off or read-only, while Link runs) or off (on); null while there is no Link to turn it on with. */

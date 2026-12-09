@@ -22,6 +22,7 @@ import {
   offsiteForApp,
   offsiteOf,
   offsiteRepository,
+  offsiteStepText,
   placeOf,
 } from './backup-offsite';
 import { offsiteForAgent } from './backup-tool';
@@ -281,6 +282,7 @@ describe('Whombat Link as the place', () => {
       usedBytes: 12_300_000_000,
       readOnly: false,
       deleteAt: null,
+      heldUntil: null,
     });
     // Link Backup ended: the copies only read, until they are deleted.
     expect(
@@ -289,6 +291,17 @@ describe('Whombat Link as the place', () => {
       ),
     ).toMatchObject({ readOnly: true, deleteAt: '2027-01-08T10:00:00Z' });
     expect(linkSpaceOf(null)).toMatchObject({ readOnly: true, quotaBytes: 0 });
+    // The removed copies Link keeps fill the space: new copies wait until then.
+    expect(
+      linkSpaceOf(
+        status({
+          on: true,
+          quotaBytes: 50_000_000_000,
+          usedBytes: 50_000_000_000,
+          heldUntil: '2027-01-09T03:00:00Z',
+        }),
+      ),
+    ).toMatchObject({ readOnly: false, heldUntil: '2027-01-09T03:00:00Z' });
   });
 
   it('is shown only to an app that knows it', () => {
@@ -332,5 +345,10 @@ describe('Whombat Link as the place', () => {
     expect(fail('full')?.body).toContain('Whombat Link');
     expect(fail('link')).not.toBeNull();
     expect(fail('reach')).toBeNull();
+  });
+
+  it('says why new copies wait while Link holds them', () => {
+    expect(offsiteStepText('held', 'en')).toContain('30 days');
+    expect(offsiteStepText('held', 'nl')).toContain('30 dagen');
   });
 });

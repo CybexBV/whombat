@@ -230,7 +230,8 @@ export const BackupSetOffsiteOutput = BackupOffsiteOutput;
 /**
  * `backup.removeOffsite`: stop keeping a copy there (the copies already in the bucket stay: it is the person's). For a
  * `link` copy it turns Link Backup off for the account, as the owner's Turn off says: the copies stay readable for
- * `LINK_BACKUP_KEEP_AFTER_END_DAYS`, then Whombat Link deletes them.
+ * `LINK_BACKUP_KEEP_AFTER_END_DAYS`, then Whombat Link deletes them. A read-only `link` copy (Link Backup or Link ended)
+ * is only stopped on this box (*Stop using it here*): nothing changes at Link, and its copies stay until their delete day.
  */
 export const BackupRemoveOffsiteInput = z.strictObject({});
 export const BackupRemoveOffsiteOutput = BackupOffsiteOutput;

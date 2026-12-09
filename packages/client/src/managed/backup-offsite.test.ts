@@ -214,6 +214,40 @@ describe('Whombat Link as the place', () => {
     ).toBe(T.stopLeadSoon);
   });
 
+  it('says from which day copying starts again while Link holds new copies, not the next try', () => {
+    const held = (heldUntil: string | null) =>
+      atLink({
+        quotaBytes: 50_000_000_000,
+        usedBytes: 50_000_000_000,
+        readOnly: false,
+        deleteAt: null,
+        heldUntil,
+      });
+    const failing = {
+      state: 'failing',
+      failedAttempts: 1,
+      lastFailure: { at: hourAgo(), step: 'held' },
+      nextTryAt: '2026-11-28T09:30:00',
+    } as const;
+    const view = offsiteView({ ...held('2027-01-09T03:00:00Z'), ...failing }, 'en');
+    expect(view.problem).toContain('9 January');
+    expect(view.problem).toContain('30');
+    expect(view.problem).not.toContain('09:30');
+    expect(view.problem).not.toContain('{');
+    expect(offsiteView({ ...held('2027-01-09T03:00:00Z'), ...failing }, 'nl').problem).toContain('9 januari');
+    // The box hasn't heard the day yet: why it waits, without a day.
+    const unknown = offsiteView({ ...held(null), ...failing }, 'en').problem;
+    expect(unknown).toContain('30');
+    expect(unknown).not.toContain('{');
+    expect(unknown).not.toBe(view.problem);
+    // The same words when setting the place up fails for it.
+    const refused = new OperationError('backup.setOffsite', 409, 'conflict', 'Held.', {
+      code: 'backup_offsite_failed',
+      step: 'held',
+    });
+    expect(offsiteErrorText(refused, 'en')).toBe(unknown);
+  });
+
   it('turns it on with the terms version the owner ticked', () => {
     expect(offsiteLinkInput('2026-12-09')).toEqual({ provider: 'link', terms: { version: '2026-12-09' } });
   });

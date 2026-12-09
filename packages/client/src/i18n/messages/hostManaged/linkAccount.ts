@@ -49,7 +49,7 @@ export const LINK_ACCOUNT_WORDS = treeCatalogs(
       readOnly: 'Off · your copies are kept until {day}, then deleted.',
       space: '{name} · {size}',
       spaceCopied: '{name} · {size} · copied {when}',
-      spaceGone: '{name} · {size} · deleted on {day}',
+      spaceGone: '{name} · {size} · to be deleted on {day}',
       unnamed: 'A Whombat',
       needsLink: 'Link Backup comes with Whombat Link.',
       lead: 'Once a day each Whombat copies its newest backup to Whombat Link, locked with a key only you have.',

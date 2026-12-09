@@ -19,6 +19,7 @@
  * shown only to an app at `LINK_BACKUP_MINOR` or later: an older one sees no copy (it can't read the place).
  */
 import type { LocalLinkStatus } from '@whombat/control-contracts/local';
+import { LINK_BACKUP_TRASH_DAYS } from '@whombat/protocol';
 import {
   type BackupOffsite,
   type BackupOffsiteBucketProvider,
@@ -140,7 +141,8 @@ export function placeOf(repository: string): { endpoint: string; bucket: string;
 
 /**
  * A Link copy's space as the manager last heard it from control (pure): the account's quota and use, read-only once Link
- * Backup is off or ended (its copies are deleted at `deleteAt`). Unknown before control said it: nothing used of none.
+ * Backup is off or ended (its copies are deleted at `deleteAt`), and until when new copies wait while the removed ones
+ * Link keeps fill the space (`heldUntil`). Unknown before control said it: nothing used of none.
  */
 export function linkSpaceOf(link: LocalLinkStatus | null | undefined): BackupOffsiteLinkSpace {
   const b = link?.backup;
@@ -149,6 +151,7 @@ export function linkSpaceOf(link: LocalLinkStatus | null | undefined): BackupOff
     usedBytes: b?.usedBytes ?? 0,
     readOnly: !b?.on || !!b.deleteAt,
     deleteAt: b?.deleteAt ?? null,
+    heldUntil: b?.heldUntil ?? null,
   };
 }
 
@@ -261,7 +264,7 @@ export async function withOffsite(
 
 /** The person's sentence for a step that failed. */
 export function offsiteStepText(step: Step, locale?: string | null): string {
-  return tServer(locale, `managed.offsite.step.${step}` as const);
+  return tServer(locale, `managed.offsite.step.${step}` as const, { days: LINK_BACKUP_TRASH_DAYS });
 }
 
 async function localeOf(c: SessionOpContext): Promise<string | null> {
