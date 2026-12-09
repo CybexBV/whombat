@@ -1,5 +1,5 @@
 /**
- * A shared Home box's People page, its owner's Control switch, Add a box and a Whombat's Whombat Home links (docs/decisions/home.md), against the
+ * A shared Home box's People page, its owner's Control switch and update channel, Add a box and a Whombat's Whombat Home links (docs/decisions/home.md), against the
  * fixture world's made-up Home box (`@whombat/client/home-box-app/fake`), seen by its owner or a member. Words come from
  * the shared tree, so rewording doesn't mean editing these.
  */
@@ -7,6 +7,7 @@ import { QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { homeBoxChannelChoice } from '@whombat/client/home-box';
 import { fillWords, homeBoxAppWords, readHomeInviteLink } from '@whombat/client/home-box-app';
 import { FAKE_HOME_LETTERS, FAKE_HOME_OWN_HOST } from '@whombat/client/home-box-app/fake';
 import { useHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
@@ -22,7 +23,7 @@ import { WhombatHomeLinks } from './WhombatHomeLinks';
 
 const W = homeBoxAppWords('en');
 
-function services(as: 'owner' | 'member'): AppServices {
+function services(as: 'owner' | 'admin' | 'member'): AppServices {
   return createAppServices({
     fixtures: { homeBoxes: as, homeJoinMs: 1 },
     queryClient: new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } }),
@@ -204,6 +205,48 @@ describe('Its own Link on a shared Home box', () => {
     );
     await waitFor(() => expect(document.querySelector('[data-home-box-row="you"]')).toBeTruthy());
     expect(ownLinkRow()).toBeNull();
+  });
+});
+
+describe('Updates on a shared Home box', () => {
+  const C = homeBoxChannelChoice({ locale: 'en' });
+  const updatesRow = () => document.querySelector('[data-home-box-row="updates"]') as HTMLElement | null;
+  const row = () =>
+    waitFor(() => {
+      const found = updatesRow();
+      if (!found) throw new Error('no Updates row yet');
+      return found;
+    });
+
+  it('lets its owner choose Production or Beta, and says moving to Production never goes back', async () => {
+    const user = userEvent.setup();
+    renderIn(
+      services('owner'),
+      <InHomeBox>
+        <HomeBoxSettingsPage />
+      </InHomeBox>,
+    );
+    const updates = await row();
+    const group = within(updates).getByRole('radiogroup', { name: C.label });
+    const production = within(group).getByRole('radio', { name: 'Production' });
+    const beta = within(group).getByRole('radio', { name: 'Beta' });
+    expect((production as HTMLInputElement).checked).toBe(true);
+    expect(updates.querySelector('[data-home-channel-note]')?.textContent).toBe(C.note);
+    await user.click(beta);
+    await waitFor(() => expect((beta as HTMLInputElement).checked).toBe(true));
+    expect(await screen.findByText(C.switched('beta'))).toBeTruthy();
+  });
+
+  it('shows an admin which channel, with nothing to choose', async () => {
+    renderIn(
+      services('admin'),
+      <InHomeBox>
+        <HomeBoxSettingsPage />
+      </InHomeBox>,
+    );
+    const updates = await row();
+    expect(within(updates).queryByRole('radiogroup')).toBeNull();
+    expect(updates.textContent).toContain('Production updates.');
   });
 });
 
