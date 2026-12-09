@@ -43,6 +43,7 @@ The phones and computers signed in, your passkeys, and signing in a phone.
 Who is on this Whombat, what each may do with (your name), invitations, and the channels.
 
 - Make a channel — `channels.create` · change, always asks
+- Delete a channel for good — `channels.delete` · change, always asks
 - Rename, set up or archive a channel — `channels.update` · change (`body.archived`, `body.visibility`, `body.memberIds` always ask)
 - Invite someone to this Whombat — `members.invite` · theirs: send them there
 - See who is on this Whombat — `members.list` · theirs: send them there

@@ -23,8 +23,8 @@ import { useWebI18n } from '../../i18n/provider';
 import { ChannelPeopleSwitches, ChoiceCards } from './AccessParts';
 import styles from './ChannelDialogs.module.css';
 
-/** Why a channel change didn't go through, in the person's words. */
-function refusal(result: unknown, locale: string | undefined): string | null {
+/** Why a channel change didn't go through, in the person's words; null when it went through. */
+export function channelRefusal(result: unknown, locale: string | undefined): string | null {
   if (!result || typeof result !== 'object') return null;
   const r = result as { status?: string; message?: string; error?: unknown };
   if (r.status === 'ok') return null;
@@ -212,7 +212,7 @@ export function NewChannelDialog({ burrow, open, onOpenChange, first, onCreated 
         onCreated(result.data.channel);
         return;
       }
-      setError(refusal(result, tag));
+      setError(channelRefusal(result, tag));
     } catch (err) {
       setError(membersErrorText(err, tag));
     }
@@ -295,7 +295,7 @@ export function ChannelSettingsDialog({ burrow, channel, onClose, onArchived }: 
     setError(null);
     try {
       const result = await update.mutateAsync(body);
-      const why = refusal(result, tag);
+      const why = channelRefusal(result, tag);
       if (why) setError(why);
       return !why;
     } catch (err) {

@@ -74,7 +74,7 @@ export function toChannel(row: ConversationRow, extras: ChannelExtras): Channel 
   };
 }
 
-/** The burrow's channels, by name: those that aren't archived, or only the archived ones. */
+/** The burrow's channels, by name: those that aren't archived, or only the archived ones; never a deleted one. */
 export async function channelRows(
   db: Db | Tx,
   burrowId: string,
@@ -88,6 +88,7 @@ export async function channelRows(
         eq(conversations.burrowId, burrowId),
         eq(conversations.kind, 'channel'),
         archived ? isNotNull(conversations.chatArchivedAt) : isNull(conversations.chatArchivedAt),
+        isNull(conversations.channelDeletedAt),
       ),
     )
     .orderBy(asc(conversations.title), asc(conversations.id));
@@ -139,8 +140,8 @@ export async function channelFor(db: Db, viewerId: string, row: ConversationRow)
 }
 
 /**
- * A channel of the burrow, or `not_found`: anything else is never named. With a viewer, also `not_found` for a channel
- * they don't see, as for one that doesn't exist.
+ * A channel of the burrow, or `not_found`: anything else, and a deleted channel, is never named. With a viewer, also
+ * `not_found` for a channel they don't see, as for one that doesn't exist.
  */
 export async function channelRow(
   db: Db | Tx,
@@ -149,7 +150,8 @@ export async function channelRow(
   viewer?: ChannelViewer,
 ): Promise<ConversationRow> {
   const row = await loadConversationRow(db as Db, conversationId);
-  if (!row || row.burrowId !== burrowId || row.kind !== 'channel') throw notFound('Channel');
+  if (!row || row.burrowId !== burrowId || row.kind !== 'channel' || row.channelDeletedAt)
+    throw notFound('Channel');
   if (viewer && !(await seesChannel(db, viewer, row))) throw notFound('Channel');
   return row;
 }

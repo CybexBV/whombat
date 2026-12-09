@@ -54,7 +54,12 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   `visibility` and `memberIds`; a member gets `owner_only`, and only live members who aren't admins can be picked).
   Opening a channel to everyone clears its picked members. Each change is a signed event with ids only
   (`channel.created`, `channel.updated`), and everyone who saw the channel before or sees it after hears
-  `channels.changed` on their `me` topic. `channels.list` gives each viewer the channels they see, each with its own
+  `channels.changed` on their `me` topic. Only the owner deletes a channel for good (`channels.delete`,
+  `channels/commands.ts` `deleteChannel`): an archived one with nothing still going on in it (no turn queued or at
+  work, no live run, waiting approval, unfinished automation run or card with work to come). Its messages, files,
+  read markers, levels and who-sees-it rows go and its schedules end in one commit with a signed `channel.deleted`;
+  the row stays with `channel_deleted_at`, so what names it still finds its room, while the access rule, the lists,
+  `channelRow` and `postMessage` treat it as gone for everyone. `channels.list` gives each viewer the channels they see, each with its own
   unread threads, mentions, `visibility`, `memberIds` and `working` (a turn of the assistant queued or running in
   one of its threads; `channels/working.ts` follows `dispatch.updated` and tells the channel's people when that flips).
   Archived channels come only with `archived=true`, and only to the owner and admins. An app before session minor 24 gets none, the other lists

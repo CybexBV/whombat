@@ -5,17 +5,21 @@
  * then shows the link once — its QR code to scan, Share and Copy. An open invitation can be withdrawn; a member opens a
  * sheet with their devices and when they were last seen, and for the owner their role, channels, what they may do and
  * Remove with a confirmation; for an admin only their channels. Role and channels show only for a box that knows them.
+ * Below the channels, the archived ones: the owner and admins bring one back, the owner deletes one for good.
  */
 import { accessChoices, channelLabel, membersErrorText, membersWords, sortChannels } from '@whombat/client';
 import {
+  useChannelDelete,
   useChannelPeople,
   useChannels,
+  useDeleteChannel,
   useInviteMember,
   useMembers,
   useRemoveMember,
   useSetMemberAccess,
   useSetMemberChannels,
   useSetMemberRole,
+  useUpdateChannel,
   useWithdrawInvite,
 } from '@whombat/client/react';
 import {
@@ -33,6 +37,7 @@ import { Alert, Share, View } from 'react-native';
 import { PersonAvatar } from '../avatars/Avatars';
 import { useBurrowBase } from '../data/BurrowProvider';
 import {
+  archivedChannelChoices,
   channelCheckRows,
   channelPeopleCount,
   inviteAccessOptions,
@@ -189,40 +194,104 @@ function ChannelsSection() {
     return count > 0 ? t('channel.people', { count }) : null;
   };
   return (
-    <PlaceSection title={membersWords(rawLocale).channels}>
+    <>
+      <PlaceSection title={membersWords(rawLocale).channels}>
+        <PlaceCard>
+          {channels.map((c, n) => (
+            <PlaceRow
+              key={c.id}
+              first={n === 0}
+              mark={<HashMark />}
+              title={c.name}
+              line={peopleLine(c)}
+              label={`${channelLabel(c.name, rawLocale)}. ${t('channel.settings')}`}
+              onPress={() => setSettingUp(c.id)}
+            />
+          ))}
+          <PlaceRow
+            first={channels.length === 0}
+            icon={Plus}
+            title={t('rooms.newChannel')}
+            onPress={() => setMaking(true)}
+          />
+        </PlaceCard>
+        <NewChannelSheet
+          visible={making}
+          first={channels.length === 0}
+          onClose={() => setMaking(false)}
+          onMade={(made) => {
+            setMaking(false);
+            navigation.navigate('Tabs', { screen: 'ChatRoom', params: { room: made.id } });
+          }}
+        />
+        <ChannelSettingsSheet
+          channel={settingUp}
+          onClose={() => setSettingUp(null)}
+          onArchived={() => setSettingUp(null)}
+        />
+      </PlaceSection>
+      <ArchivedChannels />
+    </>
+  );
+}
+
+/**
+ * The archived channels, for the owner and admins, only when there are some: tapping one offers Bring back, and for the
+ * owner on a box that deletes channels Delete…, which asks again before the channel goes for everyone.
+ */
+function ArchivedChannels() {
+  const { t } = useMobileT();
+  const { rawLocale } = useI18n();
+  const { slug } = useBurrowBase();
+  const role = useRole();
+  const manages = useManagesChannels();
+  const canDelete = useChannelDelete();
+  const read = useChannels(manages ? slug : null, { archived: true });
+  const update = useUpdateChannel(slug);
+  const remove = useDeleteChannel(slug);
+  const archived = sortChannels((read.data?.channels ?? []).filter((c) => c.archived));
+  if (!manages || archived.length === 0) return null;
+  const choices = archivedChannelChoices({ owner: role.role === 'owner', manages, canDelete });
+  // A refusal, thrown or answered (not archived, still busy, the owner's), in the client's words.
+  const refused = (e: unknown) => Alert.alert(membersErrorText(e, rawLocale));
+  const answered = (result: { status: string }) => {
+    if (result.status !== 'ok') refused('error' in result ? result.error : result);
+  };
+  const bringBack = (c: Channel) =>
+    update.mutate({ conversationId: c.id, archived: false }, { onSuccess: answered, onError: refused });
+  const askDelete = (c: Channel) =>
+    Alert.alert(t('channel.deleteAsk', { name: c.name }), t('channel.deleteBody'), [
+      { text: t('screens2.common.cancel'), style: 'cancel' },
+      {
+        text: t('channel.delete'),
+        style: 'destructive',
+        onPress: () => remove.mutate({ conversationId: c.id }, { onSuccess: answered, onError: refused }),
+      },
+    ]);
+  const offer = (c: Channel) =>
+    Alert.alert(channelLabel(c.name, rawLocale), undefined, [
+      { text: t('channel.bringBack'), onPress: () => bringBack(c) },
+      ...(choices.includes('delete')
+        ? [{ text: t('channel.deleteMenu'), style: 'destructive' as const, onPress: () => askDelete(c) }]
+        : []),
+      { text: t('screens2.common.cancel'), style: 'cancel' as const },
+    ]);
+  return (
+    <PlaceSection title={t('channel.archivedGroup')}>
       <PlaceCard>
-        {channels.map((c, n) => (
+        {archived.map((c, n) => (
           <PlaceRow
             key={c.id}
             first={n === 0}
             mark={<HashMark />}
             title={c.name}
-            line={peopleLine(c)}
-            label={`${channelLabel(c.name, rawLocale)}. ${t('channel.settings')}`}
-            onPress={() => setSettingUp(c.id)}
+            label={`${channelLabel(c.name, rawLocale)}. ${t('channel.archivedGroup')}`}
+            onPress={() => {
+              if (!update.isPending && !remove.isPending) offer(c);
+            }}
           />
         ))}
-        <PlaceRow
-          first={channels.length === 0}
-          icon={Plus}
-          title={t('rooms.newChannel')}
-          onPress={() => setMaking(true)}
-        />
       </PlaceCard>
-      <NewChannelSheet
-        visible={making}
-        first={channels.length === 0}
-        onClose={() => setMaking(false)}
-        onMade={(made) => {
-          setMaking(false);
-          navigation.navigate('Tabs', { screen: 'ChatRoom', params: { room: made.id } });
-        }}
-      />
-      <ChannelSettingsSheet
-        channel={settingUp}
-        onClose={() => setSettingUp(null)}
-        onArchived={() => setSettingUp(null)}
-      />
     </PlaceSection>
   );
 }

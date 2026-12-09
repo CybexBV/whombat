@@ -132,3 +132,19 @@ export function channelTakenAway(input: {
   if (manages || !channels || !conversationId) return false;
   return !channels.some((c) => c.id === conversationId);
 }
+
+/** What tapping an archived channel offers: bring it back, and delete it for good. */
+export type ArchivedChannelChoice = 'restore' | 'delete';
+
+/**
+ * The choices on an archived channel in Settings → People: the owner and admins bring it back; only the owner deletes
+ * it for good, and only on a box that deletes channels (an older one has no such request). A member sees none.
+ */
+export function archivedChannelChoices(input: {
+  owner: boolean;
+  manages: boolean;
+  canDelete: boolean;
+}): ArchivedChannelChoice[] {
+  if (!input.manages) return [];
+  return input.owner && input.canDelete ? ['restore', 'delete'] : ['restore'];
+}
