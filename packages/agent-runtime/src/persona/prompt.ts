@@ -125,7 +125,8 @@ export function replyLengthLines(ctx: DispatchContext): string[] {
       : '';
   // A waiting plan needs enough summary to pick an option without opening More detail: drop the 60-word/no-list cap.
   const planWaits =
-    ctx.t3Threads?.some((t) => t.event === 'finished' && t.plan) === true || ctx.council?.event === 'plan';
+    ctx.t3Threads?.some((t) => t.event === 'finished' && t.plan && !t.goOn) === true ||
+    ctx.council?.event === 'plan';
   if (planWaits) {
     return [
       `Keep this reply clear and concise in plain words (no ids, hashes, file paths or how it searched), but give ${person} enough to choose without opening More detail: briefly say what it will change (and where it finishes), list any open choices with the recommended answers (short bullets are fine), and make clear what the options do. End with a short question and 2 or 3 concrete \`REPLIES: … | …\` options, and offer the full technical detail with \`MORE:\`.${langReminder}`,

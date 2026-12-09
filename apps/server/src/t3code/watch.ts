@@ -782,6 +782,7 @@ export class T3Watcher {
       personSaid: [],
       card: false,
       plan: false,
+      goOn: watch.goOn,
       finish: null,
       at: this.services.clock().toISOString(),
       ...over,

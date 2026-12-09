@@ -21,6 +21,8 @@ export interface PromptsHere {
   prompts: Prompt[] | null;
   /** Whether T3 Code is connected at Manage; null while unknown or on an older box. */
   t3Connected: boolean | null;
+  /** The box takes “Go on with its recommendations” on a run; false on an older one, which refuses it. */
+  goOn: boolean;
   /** Prompts show here: the box answered, or it failed for another reason than not knowing them. */
   shown: boolean;
   /** The box doesn't know prompts (`unknown_op`). */
@@ -38,6 +40,7 @@ export function usePrompts(enabled = true): PromptsHere {
   return {
     prompts: query.data?.prompts ?? null,
     t3Connected: query.data?.t3Connected ?? null,
+    goOn: query.data?.goOn === true,
     shown: enabled && (!!query.data || (!!query.error && !older)),
     older,
     error: query.error,

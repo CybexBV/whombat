@@ -160,6 +160,15 @@ export const PROMPT_MERGE_MARK = 'Whombat merges this work';
  */
 export const PROMPT_MERGE_LINES = `${PROMPT_MERGE_MARK} into the default branch once you are done. So when you have finished: commit your changes, push your branch and open a pull request into the default branch (when nothing needed changing, open none). Get its checks passing: watch it, fix what fails and push, at most three rounds, never weakening a check, then stop watching it. Don’t merge it yourself, whatever the repository’s own instructions say: Whombat merges it once its checks pass.`;
 
+/** What marks a thread's words as going on without stopping for the person: the server looks for it in the launch and the brief. */
+export const PROMPT_GO_ON_MARK = 'The person lets you go on without them';
+
+/**
+ * What “Go on with its recommendations” adds: the thread doesn't stop with a plan or a choice for the person, but takes
+ * what it recommends and says afterwards what it chose. It still stops for what only the person can give.
+ */
+export const PROMPT_GO_ON_LINES = `${PROMPT_GO_ON_MARK}: don’t stop to ask whether to go ahead or which option to take, and don’t wait with a plan for their go-ahead. Each time, take the option you recommend and carry on to the end. In your report, list the choices you made and why. Stop only for what nobody but the person can give: a login or a secret, a payment, or a step outside the repository that can’t be undone.`;
+
 /**
  * How a shipped prompt ends when the AI has open points: a council decides them instead of the person, who is left
  * only what is theirs to choose. A thread whose T3 Code has a council skill uses it; any other asks three reviewers
@@ -342,14 +351,15 @@ export interface PromptAnswer {
 
 /**
  * What the T3 Code thread is given: the prompt's words as they are, the person's answer under the prompt's question,
- * the parts of the repository the person pointed it at, then the ownership line and the merge lines when they are on,
- * then when it last ran on this project, so a thread can start from what changed since.
+ * the parts of the repository the person pointed it at, then the ownership line, the merge lines and the go-on lines
+ * when they are on, then when it last ran on this project, so a thread can start from what changed since.
  */
 export function promptTask(
   prompt: Pick<Prompt, 'text' | 'ownIt'> & {
     merge?: boolean;
     answer?: PromptAnswer | null;
     focus?: readonly PromptPart[] | null;
+    goOn?: boolean;
   },
   lastRunAt: string | null | undefined = null,
 ): string {
@@ -358,6 +368,7 @@ export function promptTask(
   if (prompt.focus?.length) parts.push(promptFocusLines(prompt.focus));
   if (prompt.ownIt) parts.push(PROMPT_OWN_IT_LINE);
   if (prompt.merge) parts.push(PROMPT_MERGE_LINES);
+  if (prompt.goOn) parts.push(PROMPT_GO_ON_LINES);
   if (lastRunAt) parts.push(`(This prompt last ran on this repository on ${day(lastRunAt)}.)`);
   return parts.join('\n\n');
 }

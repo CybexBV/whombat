@@ -27,6 +27,8 @@ export const PromptsResponse = z.object({
   prompts: z.array(Prompt),
   /** Whether T3 Code is connected at Manage on this Whombat (absent on an older box). */
   t3Connected: z.boolean().optional(),
+  /** This Whombat takes `goOn` on a run (absent on an older box, which refuses the field). */
+  goOn: z.boolean().optional(),
 });
 export type PromptsResponse = z.infer<typeof PromptsResponse>;
 
@@ -99,7 +101,7 @@ const Focus = z.array(PromptPart).max(PROMPT_PARTS_MAX);
 /**
  * Use a prompt on a project: in `conversationId` (the person's Chat), as a new thread or, with `rootId`, as a reply in
  * that thread. Optional `ai`, `ownIt` and `merge` override the saved prompt's own settings for this run only (`ai: null`
- * uses T3 Code's default). A prompt with a question (`Prompt.ask`) needs `answer`, which goes to the thread under it.
+ * uses T3 Code's default), and `goOn` lets the thread carry on with its own recommendations instead of asking. A prompt with a question (`Prompt.ask`) needs `answer`, which goes to the thread under it.
  */
 export const UsePromptBody = z.strictObject({
   conversationId: ConversationId,
@@ -111,6 +113,8 @@ export const UsePromptBody = z.strictObject({
   answer: z.string().trim().min(1).max(PROMPT_ANSWER_MAX).optional(),
   /** Sent only to a Whombat that answered `prompts.parts`: an older one refuses the field. */
   focus: Focus.optional(),
+  /** “Go on with its recommendations” for this run. Sent only when on, to a Whombat whose list says `goOn`. */
+  goOn: z.boolean().optional(),
 });
 export type UsePromptBody = z.infer<typeof UsePromptBody>;
 
@@ -129,6 +133,8 @@ export const RunCodePromptBody = z.strictObject({
   ai: PromptAi.nullable().optional(),
   /** Sent only to a Whombat that answered `prompts.parts`: an older one refuses the field. */
   focus: Focus.optional(),
+  /** As `UsePromptBody.goOn`. */
+  goOn: z.boolean().optional(),
 });
 export type RunCodePromptBody = z.infer<typeof RunCodePromptBody>;
 

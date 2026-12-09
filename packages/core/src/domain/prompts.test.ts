@@ -3,6 +3,7 @@ import {
   PROMPT_COUNCIL_LINES,
   PROMPT_DESCRIPTION_MAX,
   PROMPT_FOCUS_LINE,
+  PROMPT_GO_ON_MARK,
   PROMPT_MERGE_MARK,
   PROMPT_OWN_IT_LINE,
   PROMPT_SUBAGENT_LINES,
@@ -102,6 +103,13 @@ describe('what a thread is given', () => {
     expect(task.startsWith('Do it.\n\n')).toBe(true);
     expect(task).toContain(PROMPT_MERGE_MARK);
     expect(task).toContain('pull request');
+  });
+
+  it('tells the thread to go on with its recommendations when the person chose it, after the merge lines', () => {
+    const task = promptTask({ text: 'Do it.', ownIt: false, merge: true, goOn: true });
+    expect(task).toContain(PROMPT_GO_ON_MARK);
+    expect(task.indexOf(PROMPT_MERGE_MARK)).toBeLessThan(task.indexOf(PROMPT_GO_ON_MARK));
+    expect(promptTask({ text: 'Do it.', ownIt: false })).not.toContain(PROMPT_GO_ON_MARK);
   });
 
   it('puts the person’s answer under the prompt’s question, right after the words', () => {

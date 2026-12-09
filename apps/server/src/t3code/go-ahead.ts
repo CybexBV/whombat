@@ -1,6 +1,7 @@
 /**
  * The go-ahead on a big job's plan is the person's (docs/decisions/factory.md): while a thread's plan waits for it, the
- * agent may send the thread on, answer it or settle it only in a later turn the person's own message started.
+ * agent may send the thread on, answer it or settle it only in a later turn the person's own message started. A job
+ * the person let go on with its recommendations had their go-ahead in advance (prompts.md): the agent sends it on.
  */
 import { and, eq } from 'drizzle-orm';
 import type { CatalogConnectionRow } from '../connections/types';
@@ -20,6 +21,7 @@ async function waitingWatch(services: Services, connectionId: string, threadId: 
       goAheadSince: t3Watches.goAheadSince,
       originDispatchId: t3Watches.originDispatchId,
       personId: t3Watches.personId,
+      goOn: t3Watches.goOn,
     })
     .from(t3Watches)
     .where(and(eq(t3Watches.connectionId, connectionId), eq(t3Watches.threadId, threadId)))
@@ -82,7 +84,7 @@ export async function goAheadRefusal(
   const threadId = goAheadTargetThread(tool, args);
   if (!threadId) return null;
   const watch = await waitingWatch(services, connection.id, threadId);
-  if (!watch) return null;
+  if (!watch || watch.goOn) return null;
   if (PERSONS_TURN.has(dispatch.trigger) && dispatch.id !== watch.originDispatchId) {
     const person = watch.personId ? await dispatchPerson(services.db, dispatch) : null;
     if (!watch.personId || person?.id === watch.personId) return null;

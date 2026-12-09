@@ -9,10 +9,12 @@ import {
   buildPath,
   newId,
   PROMPT_FOCUS_LINE,
+  PROMPT_GO_ON_MARK,
   PROMPT_MERGE_MARK,
   PROMPT_OWN_IT_LINE,
   STARTER_PROMPTS,
   starterPromptOf,
+  T3ThreadUpdate,
 } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -20,7 +22,9 @@ import { catalogConnections, dispatches, messages, prompts, t3Watches } from '..
 import { agentBriefOf } from '../domain/agent-brief';
 import { buildDispatchContext } from '../runtime/context';
 import { IDS } from '../seed/test-world';
-import { followT3Call } from '../t3code/follow';
+import { PLAN_WAIT_MARKER } from '../t3code/brief';
+import { dispatchWaitsOnPlan, followT3Call, t3CallArgs, t3ThreadsOf } from '../t3code/follow';
+import { goAheadRefusal } from '../t3code/go-ahead';
 import { useTestServer } from '../test/harness';
 import { sessionFor } from '../test/tokens';
 import { PROMPT_WORDS_BEGIN, PROMPT_WORDS_END } from './brief';
@@ -291,6 +295,90 @@ describe('the person’s prompts', () => {
       await db().update(dispatches).set({ state: 'done' });
       const listed = (await call('list')).body.prompts.find((p: Json) => p.id === 'starter-audit');
       expect(listed).toMatchObject({ ownIt: false, merge: false, ai: null });
+    });
+
+    it('lets a run go on with its recommendations: no plan stop, and the agent sends its plan on asking nothing', async () => {
+      expect((await call('list')).body.goOn).toBe(true);
+      const used = await call(
+        'run',
+        {},
+        { conversationId: IDS.dmDusty, project: PROJECT, text: 'Make it instant.', goOn: true },
+      );
+      expect(used.status, JSON.stringify(used.body)).toBe(201);
+      const brief = (await agentBriefOf(db(), t.burrowId, used.body.messageId, IDS.dusty)) ?? '';
+      const words = brief.split(`${PROMPT_WORDS_BEGIN}\n`)[1]?.split(`\n${PROMPT_WORDS_END}`)[0] ?? '';
+      expect(words).toContain(PROMPT_GO_ON_MARK);
+      const [turn] = await db()
+        .select()
+        .from(dispatches)
+        .where(and(eq(dispatches.messageId, used.body.messageId), eq(dispatches.agentId, IDS.dusty)));
+      if (!turn) throw new Error('no turn');
+      const launch = { projectId: PROJECT.id, title: 'Make it instant', message: words };
+      const out = (dispatch: typeof turn) =>
+        t3CallArgs(
+          db(),
+          { agentId: IDS.dusty, burrowId: t.burrowId, dispatch, reportTurn: false, finishLine: 'beta' },
+          't3_thread_launch',
+          launch,
+        );
+      expect(String((await out(turn)).message)).not.toContain(PLAN_WAIT_MARKER);
+      // The same words in a turn whose person didn't choose it keep the plan stop.
+      expect(String((await out({ ...turn, messageId: null })).message)).toContain(PLAN_WAIT_MARKER);
+
+      const threadId = 'mcp:prompt-go-on';
+      await followT3Call(t.services, {
+        burrowId: t.burrowId,
+        agentId: IDS.dusty,
+        connectionId,
+        dispatch: turn,
+        personId: IDS.mara,
+        tool: 't3_thread_launch',
+        args: launch,
+        output: { content: JSON.stringify({ threadId }), isError: false },
+      });
+      await db().update(dispatches).set({ state: 'done' });
+      const [watch] = await db().select().from(t3Watches).where(eq(t3Watches.threadId, threadId));
+      expect(watch?.goOn).toBe(true);
+
+      // It stopped with a plan anyway: its wake says it may go on, asks nothing, and may send it on.
+      await db()
+        .update(t3Watches)
+        .set({
+          goAheadSince: t.services.clock(),
+          dispatchId: turn.id,
+          told: T3ThreadUpdate.parse({
+            connection: 't3',
+            threadId,
+            title: 'Dusty - Make it instant',
+            event: 'finished',
+            status: 'completed',
+            answer: 'Plan: cache the lists.',
+            requestId: null,
+            questions: [],
+            approval: null,
+            url: null,
+            plan: true,
+            at: t.services.clock().toISOString(),
+          }),
+        })
+        .where(eq(t3Watches.threadId, threadId));
+      const wake = { ...turn, trigger: 't3_thread' as const };
+      expect(await t3ThreadsOf(db(), wake)).toMatchObject([{ plan: true, goOn: true }]);
+      expect(await dispatchWaitsOnPlan(db(), wake)).toBe(false);
+      const [connection] = await db()
+        .select()
+        .from(catalogConnections)
+        .where(eq(catalogConnections.id, connectionId));
+      if (!connection) throw new Error('no connection');
+      expect(
+        await goAheadRefusal(
+          t.services,
+          connection as never,
+          't3_thread_send',
+          { threadId, message: 'Go ahead.' },
+          wake,
+        ),
+      ).toBeNull();
     });
 
     it('runs a custom /code prompt on a project with its own options', async () => {
