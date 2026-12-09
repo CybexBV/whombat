@@ -28,6 +28,24 @@ export const LinkMailSummary = z.object({ offline: z.boolean(), notifications: z
 export type LinkMailSummary = z.infer<typeof LinkMailSummary>;
 
 /**
+ * What Whombat Link costs and gives now, as control last told the box (control-contracts' `LinkOffer`, the same members):
+ * the apps word the price from it (Whombat link-per-account.md). Absent from an older box or control: the apps use the
+ * built-in prices (`LINK_OFFER_DEFAULT`).
+ */
+export const LinkOfferSummary = z.object({
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  monthCents: z.number().int().min(0).max(1_000_000),
+  yearCents: z.number().int().min(0).max(10_000_000),
+  boxesIncluded: z.number().int().min(1).max(1_000),
+  extraBoxMonthCents: z.number().int().min(0).max(1_000_000),
+  extraBoxYearCents: z.number().int().min(0).max(10_000_000),
+  backupIncludedGb: z.number().int().min(0).max(1_000_000),
+  backupExtraBoxGb: z.number().int().min(0).max(1_000_000),
+  backupAvailable: z.boolean(),
+});
+export type LinkOfferSummary = z.infer<typeof LinkOfferSummary>;
+
+/**
  * The box's Link as the person's devices see it. `pending` only while it starts; `waitingForAddress` when the day's
  * new addresses ran out; `graceEndsAt` only in `grace`; `trialEndsAt` while the free month runs without a card that
  * carries it on; `email` the account's.
@@ -42,6 +60,8 @@ export const LinkSummary = z.object({
   email: Email.optional(),
   /** The owner's choices for email through Link (4.15); absent from a box before 4.15. */
   mail: LinkMailSummary.optional(),
+  /** What Link costs now, as control said; absent from an older box or control. */
+  offer: LinkOfferSummary.optional(),
 });
 export type LinkSummary = z.infer<typeof LinkSummary>;
 

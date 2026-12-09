@@ -6,7 +6,11 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { registrationSigningBytes, verifyRegistration } from '@whombat/control-contracts/device';
+import {
+  LINK_OFFER_DEFAULT,
+  registrationSigningBytes,
+  verifyRegistration,
+} from '@whombat/control-contracts/device';
 import { generateKeypair, signBytes } from '@whombat/core';
 import { TAILSCALE_OFF } from '@whombat/protocol/session';
 import { generateIdentity } from '@whombat/secure-channel';
@@ -115,6 +119,11 @@ describe('what the session and the screen say', () => {
     expect(linkSummary(view('grace', { graceEndsAt: '2026-11-25T10:00:00.000Z' }).link).graceEndsAt).toBe(
       '2026-11-25T10:00:00.000Z',
     );
+  });
+
+  it('linkSummary passes control’s offer on, so the apps word its price', () => {
+    expect(linkSummary(view('on', { offer: LINK_OFFER_DEFAULT }).link).offer).toEqual(LINK_OFFER_DEFAULT);
+    expect(linkSummary(view('on').link)).not.toHaveProperty('offer');
   });
 
   it('consoleReach: Link’s code while it starts, Tailscale’s sign-in link, HTTPS off, nothing when there’s nothing', () => {
