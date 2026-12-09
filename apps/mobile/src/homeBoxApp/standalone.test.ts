@@ -1,8 +1,8 @@
 /**
  * A Whombat Home on its own on the phone: where its own pages start, the stand-ins they stand on (a Whombat session
  * that never opens, a burrow of the person alone), which homes Your Whombats opens there and the Whombats it lends them
- * for the last way in, what the own Link's part says about the person's account, and how control's link calls become
- * the account's.
+ * for the last way in, which way Add a Whombat Home takes first and who is offered the own Link after it, what the own
+ * Link's part says about the person's account, and how control's link calls become the account's.
  */
 import type { OwnHomeBox } from '@whombat/client/home-box/v2';
 import { homeBoxAppWords, manageHomeRows } from '@whombat/client/home-box-app';
@@ -11,6 +11,7 @@ import type { ApplianceSession } from '@whombat/client/session';
 import { describe, expect, it, vi } from 'vitest';
 import { manageHomeWhombats, NO_REACH } from '../managed/manageWhombats';
 import { homeAccountOf, ownLinkAccountView } from './account';
+import { addSourceOf, addSourceOrder, offersOwnLink, PHONE_SOURCE } from './addFlow';
 import {
   homeOnlyBurrow,
   homeOnlyFirstRoute,
@@ -139,6 +140,34 @@ describe('Your Whombats’ homes', () => {
         boxes: null,
       },
     ]);
+  });
+});
+
+describe('adding a Whombat Home', () => {
+  it('takes this phone first when it can look and join, with the person’s Whombats after it as a choice', () => {
+    expect(addSourceOf({ picked: null, phone: true, whombats: ['dev_home'] })).toBe(PHONE_SOURCE);
+    expect(addSourceOrder({ phone: true, whombats: ['dev_home', 'dev_2'] })).toEqual([
+      PHONE_SOURCE,
+      'dev_home',
+      'dev_2',
+    ]);
+    expect(addSourceOf({ picked: 'dev_home', phone: true, whombats: ['dev_home'] })).toBe('dev_home');
+  });
+
+  it('takes a Whombat only when this phone can’t, and nothing with no way at all', () => {
+    expect(addSourceOf({ picked: null, phone: false, whombats: ['dev_home'] })).toBe('dev_home');
+    expect(addSourceOf({ picked: PHONE_SOURCE, phone: false, whombats: ['dev_home'] })).toBe('dev_home');
+    // A Whombat picked that went (offline, no longer the person's): this phone again.
+    expect(addSourceOf({ picked: 'dev_gone', phone: true, whombats: [] })).toBe(PHONE_SOURCE);
+    expect(addSourceOf({ picked: null, phone: false, whombats: [] })).toBeNull();
+    expect(addSourceOrder({ phone: false, whombats: ['dev_home'] })).toEqual(['dev_home']);
+  });
+
+  it('offers the own Link only to the owner', () => {
+    expect(offersOwnLink('owner')).toBe(true);
+    expect(offersOwnLink('admin')).toBe(false);
+    expect(offersOwnLink('member')).toBe(false);
+    expect(offersOwnLink(null)).toBe(false);
   });
 });
 
