@@ -2,8 +2,8 @@
 
 The Home Assistant model. The box (Whombat, the appliance, the hosts service) is open source and complete on its own;
 the cloud (control and the relay) stays closed and sells one thing, **Whombat Link**: remote access without port
-forwarding (the box's own address through the door), push to the phone apps, and the apps away from home. €2.50 a
-month incl. VAT, the first month free without a card, recommended at setup. The other way in is Tailscale. Pages only
+forwarding (the box's own address through the door), push to the phone apps, and the apps away from home. One
+subscription per account (link-per-account.md), the first month free without a card, recommended at setup. The other way in is Tailscale. Pages only
 over HTTPS. Every box updates from GitHub Releases, on the Production or Development channel. The admin panel, the
 sign-up gate, business billing and the licence go.
 
@@ -28,7 +28,7 @@ Phase: **1** is built in phase 1; **1→2** is narrowed or made inert in phase 1
 | LNK-02 | 1 | **Link state** `off · starting · on · grace · ended`. Control is the authority (billing); the manager learns it from every ticket answer and keeps it for the runtime. The owner turns Link on or off (an owner's signed appliance event). | One source of truth, and no extra polling. |
 | LNK-03 | 1 | **A box registers at control only when Link starts** (`link.begin`, signed with the device key, carrying the box's registration). A box that never turns Link on never talks to control. | Privacy by default. |
 | LNK-04 | 1→2 | *In part superseded by LNK-97: the code is gone.* **The licence is inert in phase 1**: the runtime's gate always allows, the manager stops renewing, the Subscription screens go. Code, columns and protocol stay, and control keeps answering `licence.renew`, so the previous release still runs after a rollback. | Rollback stays possible. |
-| LNK-05 | 1 | **Link turns on** the own address (`lbl` in tickets), phone push through control, remote help, publishing shared links and kit envelope copies at control, and email through Link when the owner chooses it (link-email.md). **Never touched by Link**: data, agents, automations, connections, backups, updates, the box's own Web Push. | Paying buys reach, never the person's own things. |
+| LNK-05 | 1 | *In part superseded by link-per-account.md LPA-10: Link Backup, the owner's choice, keeps a copy of the backups with Link.* **Link turns on** the own address (`lbl` in tickets), phone push through control, remote help, publishing shared links and kit envelope copies at control, and email through Link when the owner chooses it (link-email.md). **Never touched by Link**: data, agents, automations, connections, backups, updates, the box's own Web Push. | Paying buys reach, never the person's own things. |
 | LNK-06 | 1 | **When Link ends** (cancelled, or the free month over without a card): 7 days of `grace`. At its start the box asks (Inbox, push, e-mail, screen) to turn on Tailscale and to check the paper copy of the backup details. After grace control stops `lbl`, phone push, remote help and share publishing. **Never gated**: reading kit envelopes, `security` pushes, and the label (never reused; a box that comes back gets its address and box passkeys back). | Nobody is locked out of their own box. |
 | LNK-06a | 1 | **The way back after Link ended**: the phone app at home turns on Tailscale and says plainly that Link ended; the screen shows the state, Tailscale's sign-in link and `app.whombat.com` to subscribe again; the recovery menu can switch Tailscale on; the e-mail says how to subscribe again. | Every way in has a way back. |
 | LNK-07 | 1 | **Remote help, shared links and kit envelope copies are Link features.** Remote help keeps its owner grants and pinned host keys. | They need control. |
@@ -66,7 +66,7 @@ Phase: **1** is built in phase 1; **1→2** is narrowed or made inert in phase 1
 | --- | --- | --- | --- |
 | LNK-30 | 1 | **Kept**: accounts (e-mail magic link; hosted passkeys until phase 2), the org as a hidden 1:1 billing record, link codes, Link devices and labels, tickets with `lbl`, push, kit envelopes, shares, remote help, Stripe billing. | |
 | LNK-31 | 1→2 | **Removed in phase 1**: the admin panel (once an operator CLI covers accounts, comps, a box's Link state and remote-help certificates), the sign-up gate, card claims and the claim lookup for new boxes, assignments for GitHub-channel boxes. **Dormant or narrowed, deleted in phase 2**: licence issuing, client tickets (gated), status reports (narrowed to a signed `support.heartbeat`), hosted passkeys and the directory, the feedback drop, operator alerts. | |
-| LNK-32 | 1 | *In part superseded by one-environment.md ENV-07 (also €25 a year) and ENV-13 (the consumer terms).* **Plan**: €2.50 a month incl. VAT, one subscription per account, quantity = linked boxes. Yearly price, Stripe Tax and consumer terms come with the production step. | |
+| LNK-32 | 1 | *Superseded by link-per-account.md LPA-01 (the price per account) and one-environment.md ENV-13 (the consumer terms).* **Plan**: €2.50 a month incl. VAT, one subscription per account, quantity = linked boxes. Yearly price, Stripe Tax and consumer terms come with the production step. | |
 | LNK-33 | 1 | **Free month**: 30 days, no card, once per account, at most two boxes during it. At its end without a card, LNK-06. | |
 | LNK-34 | 1 | **Gates at each issue point**: `lbl` in tickets, `push.send` (not `security`), `support.ticket`, share publishing, client tickets. The relay drops a label and closes its door streams when the ticket that granted it runs out (exp + 60 s) without a renewal. | The gate holds over time, not only at connect. |
 | LNK-35 | 1 | **The account site shrinks in place** (the hosted mode of `apps/web`): sign in, the Link subscription (Checkout and Portal), the account's boxes and their Link state, the `/link` page, plus what stays load-bearing (connection returns, remote help's step-up, the shares viewer, legal pages). | |
@@ -79,7 +79,7 @@ Phase: **1** is built in phase 1; **1→2** is narrowed or made inert in phase 1
 | ID | Phase | Decision | Why |
 | --- | --- | --- | --- |
 | LNK-40 | 1 | **One setup on the box's page**: claim → name and e-mail → box passkey → backups → Connect your AI. On a Tailscale box a Link offer appears once as a card, never as a gate. | |
-| LNK-41 | 1 | *Superseded by one-environment.md ENV-12, ENV-07.* **The installer's choice**: “Whombat Link — Recommended · First month free, then €2.50 a month” with its five points; “Tailscale — Free · Needs Tailscale on each of your devices.” The price lives in one constant (`LINK_PRICE_TEXT`). | |
+| LNK-41 | 1 | *Superseded by one-environment.md ENV-12 and link-per-account.md LPA-04.* **The installer's choice**: “Whombat Link — Recommended · First month free, then €2.50 a month” with its five points; “Tailscale — Free · Needs Tailscale on each of your devices.” The price lives in one constant (`LINK_PRICE_TEXT`). | |
 | LNK-42 | 1 | **Settings → This Whombat**: *Reach* (Link state, address, Tailscale) and *Updates* (channel, Ask before updating). | |
 | LNK-43 | 1 | **The box switcher** on a box's page lists the boxes this device knows. | |
 | LNK-44 | 1 | **The phone app**: join by QR or typed address, no cloud sign-in, push through the box, the Link-ended state with “Turn on Tailscale”. **On iPhone no price, no sign-up and no link to buy.** | App Store rules. |

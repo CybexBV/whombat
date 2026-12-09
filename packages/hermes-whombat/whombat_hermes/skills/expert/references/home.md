@@ -43,7 +43,8 @@ from their own phone, browser or Whombat.
   is paused. A value an automation set says so (“The automation “…” set …”); the Home box's own doing says “Home”.
 - Its own Link (the owner's, in the Home box's Settings under Control): on, the Home box connects to Whombat's relay
   itself and gets its own address, so the person's phones and browsers and their Whombats elsewhere reach it without a
-  Whombat at home. It costs €2.50 a month, paid by the owner. Until it is added to the owner's Whombat account, its
+  Whombat at home. It is one of the boxes on the owner's Whombat Link subscription (€4 a month covers up to 3 boxes,
+  €1.50 a month for each one more). Until it is added to the owner's Whombat account, its
   Settings and the Home box's screen show a code to enter at the account's Link page; on Android “Add to my account”
   does it in one press. Then the Home box gets a certificate for its own address and opens on the phone and at
   app.whombat.com from anywhere; a new browser comes in with an invite the owner makes. A Home box without a Whombat

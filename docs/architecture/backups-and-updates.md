@@ -144,7 +144,12 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   where it stands (`ready`, `needs_passkey`, `paper_only`, `none`), and while no passkey holds the key the Inbox asks
   once for the same passkey setup (`managed/backup-key-inbox.ts`). [backup-passkey.md](../decisions/backup-passkey.md)
 - **A copy somewhere else** (`managed/backup-offsite.ts`): a second place for the backups, an S3 bucket the person
-  owns. The backup service keeps it (`appliance/backup/internal/offsite`, `GET|PUT|DELETE /v1/offsite`,
+  owns, or Whombat Link's own storage (`provider: 'link'`, Link Backup,
+  [link-per-account.md](../decisions/link-per-account.md)): for the owner, `backup.offsite`'s `link` says whether Link
+  offers it and the account's space; `backup.setOffsite` with `{provider: 'link', terms}` turns it on with the
+  Subscription Terms the owner ticked, and removing a Link copy turns Link Backup off for the account. A Link copy's
+  `link` part carries the space used and, after it ended, `readOnly` and `deleteAt`; a session below minor 127 sees no
+  Link copy. The apps share the words and views (`packages/client` `offsiteLinkChoice`, `offsiteView`). The backup service keeps it (`appliance/backup/internal/offsite`, `GET|PUT|DELETE /v1/offsite`,
   `POST /v1/offsite/copy`): setting it writes, reads and deletes a small file with the key, then opens or makes the
   copy's repository with the main one's password and chunker; the key is sealed like the main destination's. After each
   backup that worked, and on a 15-minute timer while one is due, its own unit `whombat-backup-offsite` checks by the
