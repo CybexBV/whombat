@@ -41,7 +41,16 @@ import ds from './HomeDiscovery.module.css';
 import hs from './HomeSection.module.css';
 import { BackLink, type Words } from './homeParts';
 
-const SHELLY_KINDS: readonly DeviceKind[] = ['power', 'light', 'sensor', 'contact'];
+const SHELLY_KINDS: readonly DeviceKind[] = [
+  'power',
+  'light',
+  'sensor',
+  'contact',
+  'energy',
+  'blind',
+  'button',
+  'interface',
+];
 const MANUAL_MAKERS: readonly Maker[] = ['menerga', 'shelly', 'victron', 'charger', 'knx'];
 const ADD_BATCH_MAX = 32;
 

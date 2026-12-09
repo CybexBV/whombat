@@ -156,10 +156,8 @@ export function PlaceSettingsRow({ here }: { here: HomeBoxHere }) {
             <label className={ds.field}>
               {dw.latitude}
               <input
-                type="number"
-                step="any"
-                min={-90}
-                max={90}
+                type="text"
+                inputMode="decimal"
                 className={cx(ds.input, ds.inputMono)}
                 placeholder="52.37"
                 value={lat}
@@ -169,10 +167,8 @@ export function PlaceSettingsRow({ here }: { here: HomeBoxHere }) {
             <label className={ds.field}>
               {dw.longitude}
               <input
-                type="number"
-                step="any"
-                min={-180}
-                max={180}
+                type="text"
+                inputMode="decimal"
                 className={cx(ds.input, ds.inputMono)}
                 placeholder="4.90"
                 value={lon}

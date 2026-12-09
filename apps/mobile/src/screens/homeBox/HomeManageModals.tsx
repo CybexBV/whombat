@@ -47,7 +47,7 @@ export function PlaceSettingsCard({ here }: { here: HomeBoxHere }) {
   const theme = useTheme();
   const dw = homeDiscoveryWords(rawLocale).place;
   const spoken = here.state.phase === 'open' && homeDiscoverySpoken(here.state.api);
-  const place = useHomePlace(here.app, spoken);
+  const place = useHomePlace(here.app, spoken && here.powers.setUp);
   const save = useHomePlaceSet(here.app);
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
