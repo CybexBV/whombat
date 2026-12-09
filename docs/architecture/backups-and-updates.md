@@ -170,10 +170,12 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   one Inbox item (`box.offsite_copy`); `whombat_backup`'s status names the copy for the assistant.
   [offsite-copy.md](../decisions/offsite-copy.md)
 - **Whombat Link as the copy** (Link Backup, provider `link`): the account's own space at Whombat Link, chosen by the
-  owner from an app at minor 127 or later while Link runs (on or grace) and control offers it. The runtime turns Link
-  Backup on for the account through the manager (`linkBackupSet`, `POST /v1/link/backup` with the ticked terms, asked
-  every time) and then sets the place; a box without a main place gets its own disk first, and its own disk with the
-  copy at Link is watched like any place (the Inbox says when its backups fail or are late). The backup service asks the
+  owner from an app at minor 127 or later while Link runs (on or grace) and control offers it; the assistant reads a
+  Link copy but is refused when it would choose one (the terms are the owner's). The runtime turns Link Backup on for
+  the account through the manager (`linkBackupSet`, `POST /v1/link/backup` with the ticked terms, asked every time) and
+  then sets the place; once Link gave access the box can write with, a box without a main place gets its own disk
+  (`MainFirst`), and while a restore waits for the person's answers the backup service refuses (409 `restoring`). Its
+  own disk with the copy at Link is watched like any place (the Inbox says when its backups fail or are late). The backup service asks the
   manager for a 24-hour token before each use (`internal/linkaccess`, `POST /v1/link/backup-access`; only the backup
   user and root may call it, also after Link ended, when control answers that the space only reads) and keeps it in
   memory and restic's environment only: the running service asks afresh to list the account's copies and to bring a box
@@ -182,7 +184,8 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   with a prune that writes nothing again (`restic prune --max-repack-size 0`, which also removes what a stopped copy
   left) and tries again, then fails as `full`; a space that only reads (Link Backup or Link ended) fails as `link`. Both
   are an Inbox item at the first failure. While Link holds new copies (`heldUntil`: the account's live copies and the
-  removed ones it keeps 30 days fill twice its space) the copy sends nothing and clears nothing, and fails as `held`;
+  removed ones it keeps 30 days come within 90 MiB of twice its space) nothing is cleared; the copy is still tried, and
+  one Link refuses as full asks Link afresh (or keeps this run's answer when Link is out of reach) and fails as `held`;
   the apps say the day copying starts again. The runtime fills the copy's `link` (quota, use, read-only, deletion day,
   held until) and the op answer's `link` choice from the manager's Link status (control's `offer` and `backup`). Turning
   the copy off turns Link Backup off; once control says the box has no Link any more (`link_off`), only the copy here
@@ -191,7 +194,8 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   day it is deleted), and `backup.adopt`'s `linkSpace` joins the chosen one with the kit. A box brought back from a Link
   space reads it as its main place with fresh tokens (`linkSpace`) and writes nothing there (a space it can't write is
   read and checked without restic's lock, which Link refuses); its first backup after the restore moves it to its own
-  disk with Link as the copy. [offsite-copy.md](../decisions/offsite-copy.md) OFS-16…25
+  disk with Link as the copy (the bring-back's last screen names the copy only when the chosen one could still be
+  written). [offsite-copy.md](../decisions/offsite-copy.md) OFS-16…25
 - **The `house` source** ([house-removed.md](../decisions/house-removed.md)): a checkpoint's manifest may name the
   source `house`, left by Whombat House on Beta boxes. Such a checkpoint verifies, and a restore skips that source
   because the box has no house service.

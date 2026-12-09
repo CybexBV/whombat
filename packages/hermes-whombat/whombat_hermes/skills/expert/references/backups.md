@@ -30,7 +30,8 @@ protected across the person’s servers.
   copy. It takes about 5 minutes; what was on the box is set aside, not deleted. They then answer whether the old one
   is broken or lost or stolen; lost or stolen gives the backups a new password. With Link Backup, the account's
   copies at Whombat Link are listed there too (by the Whombat's name and its last copy), opened with the same passkey
-  or paper copy; a Whombat brought back from Link then backs up to its own disk, with the copy at Whombat Link.
+  or paper copy; a Whombat brought back from Link then backs up to its own disk, with the copy at Whombat Link while
+  Link Backup is on.
 - A backup file (“Move to another Whombat”) is a file of chosen parts to open on another Whombat. It isn’t a backup.
 - What’s protected lists everything that holds data (this Whombat, servers, Proxmox, Incus and QEMU/KVM machines,
   services such as Home Assistant, Immich, Paperless, Nextcloud, a NAS) as copied to another machine, only on the
@@ -50,9 +51,10 @@ protected across the person’s servers.
   (asks).
 - “Does my backup work?” → `backup.check` restores the newest on the side. A place → `backup.placeCheck`.
 - Copy somewhere else → `backup.offsite` (its `link` says whether Whombat Link can keep it, and the space used); set it
-  with `backup.setOffsite` (the key is typed on the card; Whombat Link needs the owner's terms tick on the page), copy
-  now with `backup.copyOffsite`, stop with `backup.removeOffsite` (asks; at Whombat Link it turns Link Backup off for
-  the account; once that copy only reads it is “Stop using it here”, and the copies stay until they are deleted).
+  with `backup.setOffsite` (the key is typed on the card; Whombat Link only by the owner, who ticks its terms on the
+  page), copy now with `backup.copyOffsite`, stop with `backup.removeOffsite` (asks; at Whombat Link it turns Link
+  Backup off for the account; once that copy only reads it is “Stop using it here”, and the copies stay until they are
+  deleted).
 - Older backups left on this Whombat → `backup.moveLocal` or `backup.removeLocal` (both ask).
 - “Bring back the chat about the roof from Tuesday” → `backup_bring_back` find (before: the start of the day after),
   say what you found, ask which, then bring; a card asks them.
