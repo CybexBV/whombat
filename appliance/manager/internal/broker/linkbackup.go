@@ -4,14 +4,16 @@ package broker
 // The manager signs the device ops and answers control's body as control sent it, the same way as the shared links
 // (share.go):
 //
-//	POST /v1/link/backup-access {kind}         backup service, runtime → 200 control's backup.access answer
+//	POST /v1/link/backup-access {kind}         backup service          → 200 control's backup.access answer
 //	POST /v1/link/backup        {on, terms?}   runtime (the owner's)   → 200 control's link.backup.set answer
 //
-// The access answer carries a token for the box's space: the manager never logs or keeps it. The backup service asks
-// for it itself before each copy (its user may call this path and no other), so the token lives only
-// in the process that uses it. A Link feature: 404 unavailable while Link doesn't run; 503 control_unreachable with
-// Retry-After; 502 control_refused with control's code first in the message (link_backup_off, link_off, unavailable,
-// rate_limited, terms_required, terms_outdated).
+// The access answer carries a token for the box's space: the manager never logs or keeps it. Only the backup service
+// asks for it, itself before each copy (its user may call this path and no other), so the token lives only in the
+// process that uses it. Access goes to control whenever control knows the box, Link ended too: the copies stay
+// readable for 30 days after Link or Link Backup ends, so a box can still list them and be brought back from them, and
+// control says whether the space only reads. The switch is a Link feature: 404 unavailable while Link doesn't run.
+// Both: 503 control_unreachable with Retry-After; 502 control_refused with control's code first in the message
+// (link_backup_off, link_off, unavailable, rate_limited, terms_required, terms_outdated).
 
 import (
 	"time"
@@ -34,8 +36,8 @@ const linkBackupAnswerMax = 256 << 10
 var linkBackupRoutes = map[string]shareRoute{
 	PathLinkBackupAccess: {
 		op: device.DeviceOpNameBackupAccess, requestMax: 1 << 10, answerMax: linkBackupAnswerMax, timeout: linkBackupTimeout,
-		refusals503: []string{"unavailable"},
-		parseReq:    func(b []byte) (any, error) { return local.ParseRuntimeLinkBackupAccessRequest(b) },
+		need: needKnown, refusals503: []string{"unavailable"},
+		parseReq: func(b []byte) (any, error) { return local.ParseRuntimeLinkBackupAccessRequest(b) },
 		checkResp: func(b []byte) error {
 			_, err := local.ParseRuntimeLinkBackupAccessResponse(b)
 			return err

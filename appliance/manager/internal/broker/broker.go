@@ -208,9 +208,9 @@ func (s *Server) Handler() http.Handler {
 	for path, route := range passkeyRoutes {
 		mux.HandleFunc("POST "+path, s.onlyN(rt, route.requestMax, s.share(route)))
 	}
-	// Link Backup (linkbackup.go): access for the backup service and the runtime, the owner's on and off for the runtime.
-	access := append(append([]uint32{}, rt...), s.BackupUIDs...)
-	mux.HandleFunc("POST "+PathLinkBackupAccess, s.onlyN(access, linkBackupRoutes[PathLinkBackupAccess].requestMax,
+	// Link Backup (linkbackup.go): access for the backup service alone (its token writes the box's space), the owner's
+	// on and off for the runtime.
+	mux.HandleFunc("POST "+PathLinkBackupAccess, s.onlyN(s.BackupUIDs, linkBackupRoutes[PathLinkBackupAccess].requestMax,
 		s.share(linkBackupRoutes[PathLinkBackupAccess])))
 	mux.HandleFunc("POST "+PathLinkBackupSet, s.onlyN(rt, linkBackupRoutes[PathLinkBackupSet].requestMax,
 		s.share(linkBackupRoutes[PathLinkBackupSet])))
