@@ -174,7 +174,8 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   Link copy but is refused when it would choose one (the terms are the owner's). The runtime turns Link Backup on for
   the account through the manager (`linkBackupSet`, `POST /v1/link/backup` with the ticked terms, asked every time) and
   then sets the place; once Link gave access the box can write with, a box without a main place gets its own disk
-  (`MainFirst`), and while a restore waits for the person's answers the backup service refuses (409 `restoring`). Its
+  (`MainFirst`). While a restore waits for the person's answers the runtime refuses before it asks control anything
+  (the restore's marker, `maintenance.quarantined`), and the backup service refuses too (409 `restoring`). Its
   own disk with the copy at Link is watched like any place (the Inbox says when its backups fail or are late). The backup service asks the
   manager for a 24-hour token before each use (`internal/linkaccess`, `POST /v1/link/backup-access`; only the backup
   user and root may call it, also after Link ended, when control answers that the space only reads) and keeps it in

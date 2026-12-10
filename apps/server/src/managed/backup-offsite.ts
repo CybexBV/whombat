@@ -372,6 +372,12 @@ async function setLink(c: SessionOpContext, input: LinkInput) {
     throw new ApiError('forbidden', tServer(await localeOf(c), 'managed.offsite.linkYourself'), {
       details: { code: 'backup_offsite_failed', step: 'link' },
     });
+  // A restore waiting for its answers comes first, before control is asked anything: the backup service would refuse
+  // the copy only after Link Backup was on for the whole account.
+  if (c.services.maintenance.quarantined)
+    throw new ApiError('conflict', tServer(await localeOf(c), 'managed.offsite.restoring'), {
+      details: { code: 'backup_offsite_failed' },
+    });
   const link = linkOf(c.services);
   const set = c.manager?.linkBackupSet?.bind(c.manager);
   const choice = link ? linkChoiceOf(link.view().link, link.running()) : null;

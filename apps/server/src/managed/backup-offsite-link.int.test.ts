@@ -205,11 +205,26 @@ describe('Whombat Link as the copy somewhere else', () => {
       body: { error: { code: 'restoring', message: 'a restore waits for its answers' } },
     };
     const c = await m.client(owner, { minor: LINK_BACKUP_MINOR });
-    expect(await c.request('backup.setOffsite', { provider: 'link', terms: TERMS })).toMatchObject({
+    const restoring = {
       t: 'error',
       message: tServer('en', 'managed.offsite.restoring'),
       details: { code: 'backup_offsite_failed' },
-    });
+    };
+    expect(await c.request('backup.setOffsite', { provider: 'link', terms: TERMS })).toMatchObject(restoring);
+    // Known here (the restore's marker): refused before Link Backup goes on for the whole account.
+    refuseSet = null;
+    m.manager.linkBackupSets.length = 0;
+    calls.length = 0;
+    m.t.services.maintenance.quarantined = true;
+    try {
+      expect(await c.request('backup.setOffsite', { provider: 'link', terms: TERMS })).toMatchObject(
+        restoring,
+      );
+    } finally {
+      m.t.services.maintenance.quarantined = false;
+    }
+    expect(m.manager.linkBackupSets).toEqual([]);
+    expect(calls.filter((x) => x.method === 'PUT')).toEqual([]);
   });
 
   it('is refused while Whombat Link offers no Link Backup', async () => {
