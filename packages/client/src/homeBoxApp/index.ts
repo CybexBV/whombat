@@ -26,6 +26,9 @@ export {
   type ManualProbeProblem,
   type Migration,
   type MigrationStep,
+  type NotifyDeviceRow,
+  type NotifyRegisterOutput,
+  type NotifySettings,
   type OwnWayIn,
   type PairLetters,
   type PeerIdString,
@@ -43,6 +46,7 @@ export * from './join';
 export * from './live';
 export * from './menu';
 export * from './migrate';
+export * from './notify';
 export * from './own';
 export * from './ownLink';
 export * from './passkey';

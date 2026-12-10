@@ -60,6 +60,7 @@ import { deriveHomeJoinConfirmTags, joinHomeBoxOverPipe } from '../homeBox/v2/jo
 import type { HomeSealedPipe } from '../homeBox/v2/session';
 import { decodeBase64, encodeBase64 } from '../homeBox/v2/tunnel-pipe';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
+import { createFakeHomeNotify } from './fakeNotify';
 import { createFakeHomeRemoteHelp, type FakeHomeRemoteHelp } from './fakeRemoteHelp';
 import {
   FakeWorldHome,
@@ -373,6 +374,12 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     now: () => now().getTime(),
     onChange: () =>
       live((conn) => roleOf(conn.person) === 'owner', { kind: 'changed', what: ['remote_help'] }),
+  });
+  /** Phone messages (2.8): each person's phones and browsers, waiting while its own Link is off. */
+  const notify = createFakeHomeNotify({
+    link: () => ownLink.on,
+    now: () => now().getTime(),
+    onChange: (person) => live((conn) => conn.person === person, { kind: 'changed', what: ['notify'] }),
   });
   const migration = createFakeMigration({
     now,
@@ -850,6 +857,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
           : { on: false, state: 'off', since: null };
         // Remote help says whether support can reach the box.
         live((conn) => roleOf(conn.person) === 'owner', { kind: 'changed', what: ['remote_help'] });
+        // Everyone's phone messages say whether they can go out.
+        live(() => true, { kind: 'changed', what: ['notify'] });
         return { ok: true, output: ownLink };
       case 'updates.channel.set': {
         channel = input.channel === 'beta' ? 'beta' : 'stable';
@@ -919,6 +928,12 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
           ),
         });
         if (helped) return helped;
+        const told = notify.answer(call, input, {
+          person: person.person,
+          way: who.way,
+          wayName: person.ways.find((w) => w.way === who.way)?.name ?? person.name,
+        });
+        if (told) return told;
         const discovered = discovery.answer(call, input, iso());
         if (discovered) return discovered;
         const moved = migration.answer(call, input, {
@@ -953,6 +968,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     const target = home.people.find((p) => p.person === person);
     const gone = target?.ways.find((w) => w.way === way);
     if (!target || !gone) return;
+    notify.forget({ way });
     change((h) => {
       const p = h.people.find((x) => x.person === person);
       if (p) p.ways = p.ways.filter((w) => w.way !== way);
@@ -965,6 +981,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   const removePerson = (person: string, removed: boolean) => {
     const target = home.people.find((p) => p.person === person);
     if (!target) return;
+    notify.forget({ person });
     change((h) => {
       h.people = h.people.filter((p) => p.person !== person);
       h.invites = h.invites.filter((i) => i.person !== person);
