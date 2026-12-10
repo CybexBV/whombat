@@ -129,6 +129,71 @@ describe('Home API 2.8: rules with mode, presence and notify', () => {
     expect(readCall('home_box', 'rules.draft', draft28, 8, 8).ok).toBe(true);
   });
 
+  it('treats colour set steps (in do and until.do) as 2.8 so 2.7 askers cannot save over them', () => {
+    const colourStep = {
+      do: 'set' as const,
+      device: 'hue-living-lamp',
+      control: 'colour',
+      value: { hue: 38, saturation: 65 },
+    };
+    const boolStep = { do: 'set' as const, device: 'hue-living-lamp', control: 'on', value: true };
+    const numberStep = { do: 'set' as const, device: 'hue-living-lamp', control: 'level', value: 80 };
+    const stateStep = { do: 'set' as const, device: 'ventilation', control: 'mode', value: 'comfort' };
+
+    const inDo = RuleBody.parse({
+      kind: 'steps',
+      when: [{ on: 'sun', event: 'sunset', offset: 0 }],
+      onlyIf: [],
+      do: [boolStep, colourStep],
+      until: null,
+    });
+    expect(ruleBodyMinMinor(inDo)).toBe(HOME_RULES_PEOPLE_MINOR);
+    expect(ruleEditRefusal(inDo, 7, HOME_API)).toEqual({
+      code: 'unsupported_version',
+      homeBox: HOME_API,
+      whoMustUpdate: 'whombat',
+    });
+    expect(ruleEditRefusal(inDo, 8, HOME_API)).toBeNull();
+    expect(readCall('home_box', 'rules.draft', { name: 'Warm', body: inDo, takesOver: [] }, 7, 8)).toEqual({
+      ok: false,
+      error: { code: 'invalid_input', paths: ['body'] },
+    });
+    expect(readCall('home_box', 'rules.draft', { name: 'Warm', body: inDo, takesOver: [] }, 8, 8).ok).toBe(
+      true,
+    );
+
+    const inUntilDo = RuleBody.parse({
+      kind: 'steps',
+      when: [{ on: 'sun', event: 'sunset', offset: 0 }],
+      onlyIf: [],
+      do: [boolStep],
+      until: {
+        when: { on: 'time', at: '23:00' },
+        do: [colourStep],
+      },
+    });
+    expect(ruleBodyMinMinor(inUntilDo)).toBe(HOME_RULES_PEOPLE_MINOR);
+    expect(ruleEditRefusal(inUntilDo, 7, HOME_API)).toEqual({
+      code: 'unsupported_version',
+      homeBox: HOME_API,
+      whoMustUpdate: 'whombat',
+    });
+    expect(ruleEditRefusal(inUntilDo, 8, HOME_API)).toBeNull();
+
+    const plainSets = RuleBody.parse({
+      kind: 'steps',
+      when: [{ on: 'sun', event: 'sunset', offset: 0 }],
+      onlyIf: [],
+      do: [boolStep, numberStep, stateStep],
+      until: {
+        when: { on: 'time', at: '23:00' },
+        do: [boolStep, numberStep, stateStep],
+      },
+    });
+    expect(ruleBodyMinMinor(plainSets)).toBe(HOME_RULES_MINOR);
+    expect(ruleEditRefusal(plainSets, 7, HOME_API)).toBeNull();
+  });
+
   it('scrubs 2.8 rule details, runs and live messages so a 2.7 asker sees nothing new', () => {
     // 1. `rules` list: keeps `says` and `on`, downgrades `lastRun` and `person_gone`.
     const list = {

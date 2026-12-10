@@ -27,7 +27,7 @@ import { HOME_HEALTH_MINOR } from './health.js';
 import type { HomeLiveMessage } from './live.js';
 import { HOME_MIGRATION_MINOR } from './migration.js';
 import { HOME_REMOTE_HELP_MINOR } from './remote-help.js';
-import { HOME_RULES_MINOR, HOME_RULES_PEOPLE_MINOR } from './rules.js';
+import { HOME_RULES_MINOR, HOME_RULES_PEOPLE_MINOR, type RuleDo, ruleDoUses28 } from './rules.js';
 import { HOME_VOICE_MINOR } from './voice.js';
 
 const HOME_2_8_MINOR = Math.max(
@@ -225,8 +225,7 @@ const is28If = (c: Json | undefined): boolean => {
   return false;
 };
 
-const is28Do = (d: Json | undefined): boolean =>
-  isObject(d) && (d.do === 'mode' || d.do === 'notify' || (d.do === 'set' && isObject(d.value)));
+const is28Do = (d: Json | undefined): boolean => isObject(d) && ruleDoUses28(d as unknown as RuleDo);
 
 const is28SceneSet = (s: Json | undefined): boolean => isObject(s) && isObject(s.value);
 
