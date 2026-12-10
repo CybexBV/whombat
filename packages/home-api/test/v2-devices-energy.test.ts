@@ -34,6 +34,7 @@ import {
   ENERGY_PERIODS,
   HISTORY_POINTS_MAX,
   HISTORY_RANGE_POINTS_MAX,
+  History,
   HOME_API,
   HOME_CALL_NAMES,
   HOME_CALLS,
@@ -475,6 +476,49 @@ describe('Home API 2.8: devices and energy', () => {
     expect(historyAt27.series[0]).not.toHaveProperty('min');
     expect(historyAt27.series[0]).not.toHaveProperty('max');
     expect(historyAt27.series[0]?.home.length).toBe(HISTORY_POINTS_MAX);
+
+    // History where every series uses a 2.8 unit (`K`, `m³`) comes out empty and valid for 2.7 without `min`/`max`.
+    const all28History = HomeHistory.parse({
+      day: '2026-12-01',
+      to: '2026-12-12',
+      start: '2026-12-01T00:00:00+01:00',
+      step: 3600,
+      range: 'month',
+      tier: 'hourly',
+      series: [
+        {
+          value: 'smart-meter.gas',
+          unit: 'm³',
+          home: [1.2, 1.4],
+          homeAssistant: [1.1, 1.3],
+          min: [1.0, 1.2],
+          max: [1.5, 1.6],
+        },
+        {
+          value: 'hue-living-lamp.temp',
+          unit: 'K',
+          home: [2700, 3000],
+          homeAssistant: null,
+          min: [2600, 2900],
+          max: [2800, 3100],
+        },
+      ],
+    });
+    expect(answerForMinor('history', all28History, 8)).toEqual(all28History);
+    const all28HistoryAt27 = answerForMinor('history', all28History, 7);
+    expect(History.safeParse(all28HistoryAt27).success).toBe(true);
+    expect(all28HistoryAt27).not.toHaveProperty('range');
+    expect(all28HistoryAt27).not.toHaveProperty('tier');
+    expect(all28HistoryAt27).not.toHaveProperty('to');
+    expect(all28HistoryAt27.series).toEqual([
+      { value: 'smart-meter.gas', unit: '%', home: [], homeAssistant: null },
+      { value: 'hue-living-lamp.temp', unit: '%', home: [], homeAssistant: null },
+    ]);
+    for (const s of all28HistoryAt27.series) {
+      expect((UNITS_BEFORE_2_8 as readonly string[]).includes(s.unit)).toBe(true);
+      expect(s).not.toHaveProperty('min');
+      expect(s).not.toHaveProperty('max');
+    }
 
     // Live messages: 2.8 kinds dropped; health & voice stripped from changed; colour/K/m³ filtered from values.
     for (const msg of Object.values(DEVICE_SETUP_LIVE_EXAMPLES)) {
