@@ -116,6 +116,7 @@ import {
   ANCHOR_FLASH_MS,
   anchorMissingText,
   anchorStep,
+  endAfterScroll,
   followAction,
   isAtEnd,
   REVEAL_WAIT_MS,
@@ -210,6 +211,8 @@ const ROWS_PER_BATCH = 4;
 const WINDOW_SCREENS = 7;
 /** How long after the finger lets go the list's movement still counts as the reader's (its fling starts within it). */
 const READER_SCROLL_GRACE_MS = 250;
+/** How long after the content shrank the list's next scroll event still counts as the list settling (`endAfterScroll`). */
+const SHRINK_SETTLE_MS = 250;
 
 /** A row counts as on screen with any part of it showing (AP-909). */
 const VIEWABILITY = { itemVisiblePercentThreshold: 1 };
@@ -1125,9 +1128,12 @@ export function ChatView({
   };
   // The list's height as last laid out: a thread folding away shrinks it frame by frame.
   const contentHeight = useRef(0);
+  // When it last got shorter: the scroll event that follows may be iOS moving the list off its end (`endAfterScroll`).
+  const shrankAt = useRef(0);
   const followSize = (_width: number, height: number) => {
     const shrank = height < contentHeight.current;
     contentHeight.current = height;
+    if (shrank) shrankAt.current = Date.now();
     follow(shrank);
   };
 
@@ -1496,9 +1502,18 @@ export function ChatView({
             onLayout={() => follow()}
             onScroll={({ nativeEvent: e }) => {
               scrollY.current = e.contentOffset.y;
-              // Away from the end only by the reader's own scrolling; reaching it counts however it happens.
-              if (isAtEnd(e)) atEnd.current = true;
-              else if (readerScrolls()) atEnd.current = false;
+              // Away from the end only by the reader's own scrolling; reaching it counts however it happens, and a list
+              // that slipped off it by itself goes back.
+              const end = endAfterScroll({
+                atEnd: atEnd.current,
+                reached: isAtEnd(e),
+                reader: readerScrolls(),
+                shrank: Date.now() - shrankAt.current < SHRINK_SETTLE_MS,
+              });
+              shrankAt.current = 0;
+              if (end === 'at') atEnd.current = true;
+              else if (end === 'left') atEnd.current = false;
+              else if (end === 'back') follow();
               // Reaching the end by hand: what was new there is seen.
               if (atEnd.current && !anchoring.current) {
                 seen.current = lastRef.current;
@@ -1534,9 +1549,13 @@ export function ChatView({
               flinging.current = true;
             }}
             onMomentumScrollEnd={(e) => {
+              // On iPhone the screen's own scrolls (to the end, to a message) end with this too, with no fling before
+              // them: only a fling's end is the reader's.
+              const fling = flinging.current;
               flinging.current = false;
-              handsOffAt.current = Date.now() + READER_SCROLL_GRACE_MS;
               keepScrollY(e);
+              if (!fling) return;
+              handsOffAt.current = Date.now() + READER_SCROLL_GRACE_MS;
               afterReader();
             }}
             // The status bar's tap to the top is the reader's too.
