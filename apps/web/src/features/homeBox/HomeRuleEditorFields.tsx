@@ -7,7 +7,7 @@
 import {
   type HomeControlValue as ControlValue,
   formatHomeStateWord,
-  HOME_DO_KINDS,
+  HOME_PLACE_MODES,
   HOME_RULE_LIMITS,
   type HomeDoForm,
   type HomeEditorChoices,
@@ -15,7 +15,10 @@ import {
   type HomeEditorValue,
   type HomeFormProblem,
   type HomeIfOneForm,
+  type HomePlaceMode,
+  type HomePresenceWho,
   type HomeRuleEditorWords,
+  type HomeRuleKinds,
   type HomeTestForm,
   type HomeTestKey,
   type HomeWeekday,
@@ -29,6 +32,8 @@ import {
   homeFormProblemsAt,
   homeFormProblemText,
   homeRangeText,
+  homeRuleKinds,
+  homeRulesPeopleSpoken,
   homeStatesOf,
   homeTestChoices,
   homeTestKey,
@@ -36,9 +41,9 @@ import {
   homeValueLabel,
   homeWeekdays,
 } from '@whombat/client/home-box';
-import { type HomeDraftState, useHomeScenes } from '@whombat/client/home-box-app/react';
+import { type HomeDraftState, useHomePeople, useHomeScenes } from '@whombat/client/home-box-app/react';
 import { ArrowDown, ArrowUp, Plus, TriangleAlert, X } from 'lucide-react';
-import { type ReactNode, useMemo } from 'react';
+import { type ReactNode, useId, useMemo } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import c from './HomeControls.module.css';
@@ -48,15 +53,85 @@ import { useHomeRulesHere } from './homeRulesContext';
 
 export type EW = HomeRuleEditorWords;
 
-/** What the editors offer: the Home box's devices by room, and its scenes. */
+/** What the editors offer: the Home box's devices by room, its scenes, and from 2.8 its people. */
 export function useEditorChoices(): HomeEditorChoices | null {
   const r = useHomeRulesHere();
   const scenes = useHomeScenes(r?.app ?? null, undefined, !!r);
+  const people = useHomePeople(r?.app ?? null, !!r && homeRulesPeopleSpoken(r.minor));
   const devices = r?.devices;
   const rooms = r?.rooms;
   return useMemo(
-    () => (devices && rooms ? homeEditorChoices(devices, rooms, scenes.data ?? []) : null),
-    [devices, rooms, scenes.data],
+    () =>
+      devices && rooms
+        ? homeEditorChoices(devices, rooms, scenes.data ?? [], people.data?.people ?? [])
+        : null,
+    [devices, rooms, scenes.data, people.data],
+  );
+}
+
+/** The kinds each part offers on this Home box: 2.1's, and from 2.8 its mode, presence and messages. */
+export function useRuleKinds(): HomeRuleKinds {
+  const minor = useHomeRulesHere()?.minor ?? 1;
+  return useMemo(() => homeRuleKinds(minor), [minor]);
+}
+
+/** Whom presence watches: anyone, everyone sharing, or one person. */
+function WhoPicker({
+  who,
+  onChange,
+  choices,
+  w,
+}: {
+  who: HomePresenceWho;
+  onChange: (who: HomePresenceWho) => void;
+  choices: HomeEditorChoices;
+  w: EW;
+}) {
+  const known = who === 'anyone' || who === 'everyone' || !!choices.person(who);
+  return (
+    <select
+      className={e.select}
+      aria-label={w.people.who}
+      value={who}
+      aria-invalid={!known || undefined}
+      onChange={(ev) => onChange(ev.target.value)}
+    >
+      <option value="anyone">{w.people.anyone}</option>
+      <option value="everyone">{w.people.everyone}</option>
+      {!known ? <option value={who}>{w.people.pickPerson}</option> : null}
+      {choices.people.map((p) => (
+        <option key={p.person} value={p.person}>
+          {p.name}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function ModeSelect({
+  value,
+  onChange,
+  label,
+  w,
+}: {
+  value: HomePlaceMode;
+  onChange: (mode: HomePlaceMode) => void;
+  label: string;
+  w: EW;
+}) {
+  return (
+    <select
+      className={e.select}
+      aria-label={label}
+      value={value}
+      onChange={(ev) => onChange(ev.target.value as HomePlaceMode)}
+    >
+      {HOME_PLACE_MODES.map((m) => (
+        <option key={m} value={m}>
+          {w.mode[m]}
+        </option>
+      ))}
+    </select>
   );
 }
 
@@ -229,7 +304,8 @@ export function SetValue({
   locale: string | null;
 }) {
   const range = value?.range;
-  if (!range) return null;
+  // A colour is set on the device's own page, not here.
+  if (!range || range.kind === 'colour') return null;
   const label = w.part.to;
   if (range.kind === 'on' || range.kind === 'open') {
     const [yes, no] =
@@ -472,6 +548,40 @@ export function WhenFields({
       );
     case 'start':
       return <span className={e.hint}>{w.when.startNote}</span>;
+    case 'mode':
+      return (
+        <>
+          <span className={e.word}>{w.people.modeTo}</span>
+          <ModeSelect
+            value={when.to}
+            onChange={(to) => onChange({ ...when, to })}
+            label={w.people.modeTo}
+            w={w}
+          />
+        </>
+      );
+    case 'presence':
+      return (
+        <>
+          <WhoPicker who={when.who} onChange={(who) => onChange({ ...when, who })} choices={choices} w={w} />
+          <select
+            className={e.select}
+            aria-label={w.when.presence}
+            value={when.change}
+            onChange={(ev) => onChange({ ...when, change: ev.target.value as 'arrives' | 'leaves' })}
+          >
+            <option value="arrives">{w.people.arrives}</option>
+            <option value="leaves">{w.people.leaves}</option>
+          </select>
+          <span className={e.hint}>
+            {when.who === 'everyone'
+              ? when.change === 'leaves'
+                ? w.people.everyoneLeaves
+                : w.people.everyoneArrives
+              : w.people.sharingNote}
+          </span>
+        </>
+      );
   }
 }
 
@@ -547,6 +657,59 @@ export function IfOneFields({
           <option value="up">{w.part.sunUp}</option>
           <option value="down">{w.part.sunDown}</option>
         </select>
+      );
+    case 'mode':
+      return (
+        <>
+          <fieldset className={e.days} aria-label={w.if.mode} aria-invalid={!cond.is.length || undefined}>
+            {HOME_PLACE_MODES.map((m) => {
+              const on = cond.is.includes(m);
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  className={e.day}
+                  aria-pressed={on}
+                  onClick={() =>
+                    onChange({ ...cond, is: on ? cond.is.filter((x) => x !== m) : [...cond.is, m] })
+                  }
+                >
+                  {w.mode[m]}
+                </button>
+              );
+            })}
+          </fieldset>
+          <span className={e.nestedRow}>
+            <span className={e.word}>{w.people.guests}</span>
+            <select
+              className={e.select}
+              aria-label={w.people.guests}
+              value={cond.guests === null ? 'any' : cond.guests ? 'yes' : 'no'}
+              onChange={(ev) =>
+                onChange({ ...cond, guests: ev.target.value === 'any' ? null : ev.target.value === 'yes' })
+              }
+            >
+              <option value="any">{w.people.guestsAny}</option>
+              <option value="yes">{w.people.guestsYes}</option>
+              <option value="no">{w.people.guestsNo}</option>
+            </select>
+          </span>
+        </>
+      );
+    case 'presence':
+      return (
+        <>
+          <WhoPicker who={cond.who} onChange={(who) => onChange({ ...cond, who })} choices={choices} w={w} />
+          <select
+            className={e.select}
+            aria-label={w.if.presence}
+            value={cond.is}
+            onChange={(ev) => onChange({ ...cond, is: ev.target.value as 'home' | 'away' })}
+          >
+            <option value="home">{w.people.isHome}</option>
+            <option value="away">{w.people.isAway}</option>
+          </select>
+        </>
       );
   }
 }
@@ -643,7 +806,105 @@ function DoFields({
         </>
       );
     }
+    case 'mode':
+      return (
+        <>
+          <span className={e.word}>{w.people.modeTo}</span>
+          <ModeSelect value={step.to} onChange={(to) => onChange({ ...step, to })} label={w.do.mode} w={w} />
+        </>
+      );
+    case 'notify':
+      return <NotifyFields step={step} onChange={onChange} choices={choices} w={w} />;
   }
+}
+
+/** A phone message: to everyone or the people picked, its title and words, and whether it is urgent. */
+function NotifyFields({
+  step,
+  onChange,
+  choices,
+  w,
+}: {
+  step: Extract<HomeDoForm, { do: 'notify' }>;
+  onChange: (step: HomeDoForm) => void;
+  choices: HomeEditorChoices;
+  w: EW;
+}) {
+  const id = useId();
+  return (
+    <div className={cx(e.notify, e.wide)}>
+      <div className={e.nestedRow}>
+        <span className={e.word}>{w.people.to}</span>
+        <select
+          className={e.select}
+          aria-label={w.people.to}
+          value={step.everyone ? 'everyone' : 'chosen'}
+          onChange={(ev) => onChange({ ...step, everyone: ev.target.value === 'everyone' })}
+        >
+          <option value="everyone">{w.people.toEveryone}</option>
+          <option value="chosen">{w.people.toChosen}</option>
+        </select>
+      </div>
+      {step.everyone ? null : choices.people.length ? (
+        <fieldset className={e.days} aria-label={w.people.toChosen}>
+          {choices.people.map((p) => {
+            const on = step.people.includes(p.person);
+            return (
+              <button
+                key={p.person}
+                type="button"
+                className={e.day}
+                aria-pressed={on}
+                disabled={!on && step.people.length >= HOME_RULE_LIMITS.notifyPeople}
+                onClick={() =>
+                  onChange({
+                    ...step,
+                    people: on ? step.people.filter((x) => x !== p.person) : [...step.people, p.person],
+                  })
+                }
+              >
+                {p.name}
+              </button>
+            );
+          })}
+        </fieldset>
+      ) : (
+        <span className={e.hint}>{w.people.none}</span>
+      )}
+      <label className={e.notifyField} htmlFor={`${id}-title`}>
+        {w.people.title}
+        <input
+          id={`${id}-title`}
+          className={e.input}
+          value={step.title}
+          maxLength={HOME_RULE_LIMITS.notifyTitle}
+          placeholder={w.people.titlePlaceholder}
+          onChange={(ev) => onChange({ ...step, title: ev.target.value })}
+        />
+      </label>
+      <label className={e.notifyField} htmlFor={`${id}-says`}>
+        {w.people.says}
+        <textarea
+          id={`${id}-says`}
+          className={cx(e.input, e.textarea)}
+          value={step.says}
+          rows={2}
+          maxLength={HOME_RULE_LIMITS.notifySays}
+          placeholder={w.people.saysPlaceholder}
+          onChange={(ev) => onChange({ ...step, says: ev.target.value })}
+        />
+      </label>
+      <label className={e.check}>
+        <input
+          type="checkbox"
+          checked={step.urgent}
+          onChange={(ev) => onChange({ ...step, urgent: ev.target.checked })}
+        />
+        <span>{w.people.urgent}</span>
+        <span className={e.hint}>{w.people.urgentNote}</span>
+      </label>
+    </div>
+  );
 }
 
 /** A part's row: its kind, its fields, moving and removing it, and what keeps it from being checked. */
@@ -761,13 +1022,14 @@ export function StepList({
   w: EW;
   locale: string | null;
 }) {
+  const kinds = useRuleKinds();
   return (
     <>
       {steps.map((step, i) => (
         <PartRow
           // biome-ignore lint/suspicious/noArrayIndexKey: a step has no id of its own; its place is what it is.
           key={i}
-          kinds={HOME_DO_KINDS}
+          kinds={kinds.do}
           kind={step.do}
           kindWords={w.do}
           onKind={(k) => onChange(replace(steps, i, homeBlankDo(k)))}

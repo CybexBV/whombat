@@ -1,8 +1,12 @@
+/**
+ * The pieces of the phone's automation and scene editors (`HomeRuleEditor.tsx`): rows of choices opening the app's menu
+ * (values grouped by room), number, time, day and people fields, each part of a rule with its kind and its moving and
+ * removing, the cards, the Home box's preview, Save, and the page's frame. Words and checks are
+ * `@whombat/client/home-box`'s.
+ */
 import {
   formatHomeStateWord,
-  HOME_DO_KINDS,
-  HOME_IF_KINDS,
-  HOME_IF_ONE_KINDS,
+  HOME_PLACE_MODES,
   HOME_RULE_LIMITS,
   type HomeControlValue,
   type HomeDoForm,
@@ -12,7 +16,10 @@ import {
   type HomeFormProblem,
   type HomeIfForm,
   type HomeIfOneForm,
+  type HomePlaceMode,
+  type HomePresenceWho,
   type HomeRuleEditorWords,
+  type HomeRuleKinds,
   type HomeTestForm,
   type HomeTestKey,
   type HomeWeekday,
@@ -27,6 +34,7 @@ import {
   homeFormProblemsAt,
   homeFormProblemText,
   homeRangeText,
+  homeRuleKinds,
   homeStatesOf,
   homeTestChoices,
   homeTestKey,
@@ -42,6 +50,7 @@ import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { textMetrics } from '../../theme/type';
 import { ClockField } from '../../ui/ClockField';
+import { FormField } from '../../ui/formField';
 import { BackBar, Screen } from '../../ui/headers';
 import { ArrowDown, ArrowUp, type LucideIcon, Plus, TriangleAlert, X } from '../../ui/icons';
 import { PickerRow } from '../../ui/pickerRow';
@@ -49,6 +58,7 @@ import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
 import { HOME_SIDE, HomeCard, HomeCardHead, HomeSmallButton } from './parts';
 import { HomeEditorButton } from './rules';
+import { useHomeRulesHere } from './rulesHere';
 
 export type EW = HomeRuleEditorWords;
 
@@ -414,7 +424,8 @@ export function SetValueRows({
   locale: string | null;
 }) {
   const range = value?.range;
-  if (!range) return null;
+  // A colour is set on the device's own page, not here.
+  if (!range || range.kind === 'colour') return null;
   if (range.kind === 'on' || range.kind === 'open') {
     const [yes, no] =
       range.kind === 'on' ? [w.part.onWord, w.part.offWord] : [w.part.openWord, w.part.closedWord];
@@ -547,7 +558,151 @@ export function WhenRows({
       );
     case 'start':
       return <Hint text={w.when.startNote} />;
+    case 'mode':
+      return (
+        <ModeChoice
+          label={w.people.modeTo}
+          value={when.to}
+          onPick={(to) => onChange({ ...when, to })}
+          w={w}
+        />
+      );
+    case 'presence':
+      return (
+        <>
+          <WhoChoice who={when.who} onPick={(who) => onChange({ ...when, who })} choices={choices} w={w} />
+          <Choice
+            label=""
+            spoken={w.when.presence}
+            value={when.change}
+            items={[
+              { id: 'arrives', title: w.people.arrives },
+              { id: 'leaves', title: w.people.leaves },
+            ]}
+            onPick={(change) => onChange({ ...when, change })}
+          />
+          <Hint
+            text={
+              when.who === 'everyone'
+                ? when.change === 'leaves'
+                  ? w.people.everyoneLeaves
+                  : w.people.everyoneArrives
+                : w.people.sharingNote
+            }
+          />
+        </>
+      );
   }
+}
+
+/** Whom presence watches: anyone, everyone sharing, or one person. */
+function WhoChoice({
+  who,
+  onPick,
+  choices,
+  w,
+}: {
+  who: HomePresenceWho;
+  onPick: (who: HomePresenceWho) => void;
+  choices: HomeEditorChoices;
+  w: EW;
+}) {
+  const items = [
+    { id: 'anyone', title: w.people.anyone },
+    { id: 'everyone', title: w.people.everyone },
+    ...choices.people.map((p) => ({ id: p.person, title: p.name })),
+  ];
+  const known = items.some((i) => i.id === who);
+  return (
+    <Choice
+      label={w.people.who}
+      value={who}
+      items={known ? items : [{ id: who, title: w.people.pickPerson }, ...items]}
+      onPick={onPick}
+    />
+  );
+}
+
+function ModeChoice({
+  label,
+  value,
+  onPick,
+  w,
+}: {
+  label: string;
+  value: HomePlaceMode;
+  onPick: (mode: HomePlaceMode) => void;
+  w: EW;
+}) {
+  return (
+    <Choice
+      label={label}
+      value={value}
+      items={HOME_PLACE_MODES.map((m) => ({ id: m, title: w.mode[m] }))}
+      onPick={onPick}
+    />
+  );
+}
+
+/** A few toggles across a row that wraps (the modes, the people a message goes to), each 44 tall. */
+function TogglesRow({
+  label,
+  items,
+  on,
+  onToggle,
+  full = false,
+}: {
+  label: string;
+  items: readonly { id: string; title: string }[];
+  on: readonly string[];
+  onToggle: (id: string) => void;
+  /** No more may be turned on. */
+  full?: boolean;
+}) {
+  const theme = useTheme();
+  return (
+    <View
+      accessibilityRole="none"
+      accessibilityLabel={label}
+      style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 16, paddingVertical: 6 }}
+    >
+      {items.map((item) => {
+        const pressed = on.includes(item.id);
+        const off = full && !pressed;
+        return (
+          <Touchable
+            key={item.id}
+            accessibilityRole="togglebutton"
+            accessibilityLabel={item.title}
+            accessibilityState={{ checked: pressed, disabled: off }}
+            disabled={off}
+            feedback={pressed ? 'fade' : 'wash'}
+            ringRadius={8}
+            onPress={() => onToggle(item.id)}
+            style={{
+              minHeight: 44,
+              paddingHorizontal: 14,
+              borderRadius: 8,
+              borderWidth: 1,
+              borderColor: pressed ? theme.colors.btn : theme.colors.line2,
+              backgroundColor: pressed ? theme.colors.btn : theme.colors.sf,
+              alignItems: 'center',
+              justifyContent: 'center',
+              opacity: off ? 0.45 : 1,
+            }}
+          >
+            <Text
+              size={13.5}
+              weight={pressed ? 600 : 500}
+              color={pressed ? theme.colors.btnfg : theme.colors.ink2}
+            >
+              {item.title}
+            </Text>
+          </Touchable>
+        );
+      })}
+    </View>
+  );
 }
 
 function IfOneRows({
@@ -608,7 +763,146 @@ function IfOneRows({
           onPick={(is) => onChange({ ...cond, is })}
         />
       );
+    case 'mode':
+      return (
+        <>
+          <TogglesRow
+            label={w.if.mode}
+            items={HOME_PLACE_MODES.map((m) => ({ id: m, title: w.mode[m] }))}
+            on={cond.is}
+            onToggle={(m) =>
+              onChange({
+                ...cond,
+                is: cond.is.includes(m as HomePlaceMode)
+                  ? cond.is.filter((x) => x !== m)
+                  : [...cond.is, m as HomePlaceMode],
+              })
+            }
+          />
+          <Choice
+            label={w.people.guests}
+            value={cond.guests === null ? 'any' : cond.guests ? 'yes' : 'no'}
+            items={[
+              { id: 'any', title: w.people.guestsAny },
+              { id: 'yes', title: w.people.guestsYes },
+              { id: 'no', title: w.people.guestsNo },
+            ]}
+            onPick={(k) => onChange({ ...cond, guests: k === 'any' ? null : k === 'yes' })}
+          />
+        </>
+      );
+    case 'presence':
+      return (
+        <>
+          <WhoChoice who={cond.who} onPick={(who) => onChange({ ...cond, who })} choices={choices} w={w} />
+          <Choice
+            label=""
+            spoken={w.if.presence}
+            value={cond.is}
+            items={[
+              { id: 'home', title: w.people.isHome },
+              { id: 'away', title: w.people.isAway },
+            ]}
+            onPick={(is) => onChange({ ...cond, is })}
+          />
+        </>
+      );
   }
+}
+
+/** A line of text a person types, as a row: its words over the field. */
+function TextRow({
+  label,
+  value,
+  onChange,
+  placeholder,
+  max,
+  multiline = false,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  max: number;
+  multiline?: boolean;
+}) {
+  return (
+    <View style={{ paddingHorizontal: 16, paddingVertical: 6 }}>
+      <FormField
+        label={label}
+        value={value}
+        onChangeText={onChange}
+        placeholder={placeholder}
+        maxLength={max}
+        multiline={multiline}
+      />
+    </View>
+  );
+}
+
+/** A phone message: to everyone or the people picked, its title and words, and whether it is urgent. */
+function NotifyRows({
+  step,
+  onChange,
+  choices,
+  w,
+}: {
+  step: Extract<HomeDoForm, { do: 'notify' }>;
+  onChange: (step: HomeDoForm) => void;
+  choices: HomeEditorChoices;
+  w: EW;
+}) {
+  return (
+    <>
+      <Choice
+        label={w.people.to}
+        value={step.everyone ? 'everyone' : 'chosen'}
+        items={[
+          { id: 'everyone', title: w.people.toEveryone },
+          { id: 'chosen', title: w.people.toChosen },
+        ]}
+        onPick={(k) => onChange({ ...step, everyone: k === 'everyone' })}
+      />
+      {step.everyone ? null : choices.people.length ? (
+        <TogglesRow
+          label={w.people.toChosen}
+          items={choices.people.map((p) => ({ id: p.person, title: p.name }))}
+          on={step.people}
+          full={step.people.length >= HOME_RULE_LIMITS.notifyPeople}
+          onToggle={(id) =>
+            onChange({
+              ...step,
+              people: step.people.includes(id) ? step.people.filter((x) => x !== id) : [...step.people, id],
+            })
+          }
+        />
+      ) : (
+        <Hint text={w.people.none} />
+      )}
+      <TextRow
+        label={w.people.title}
+        value={step.title}
+        onChange={(title) => onChange({ ...step, title })}
+        placeholder={w.people.titlePlaceholder}
+        max={HOME_RULE_LIMITS.notifyTitle}
+      />
+      <TextRow
+        label={w.people.says}
+        value={step.says}
+        onChange={(says) => onChange({ ...step, says })}
+        placeholder={w.people.saysPlaceholder}
+        max={HOME_RULE_LIMITS.notifySays}
+        multiline
+      />
+      <TogglesRow
+        label={w.people.urgent}
+        items={[{ id: 'urgent', title: w.people.urgent }]}
+        on={step.urgent ? ['urgent'] : []}
+        onToggle={() => onChange({ ...step, urgent: !step.urgent })}
+      />
+      {step.urgent ? <Hint text={w.people.urgentNote} /> : null}
+    </>
+  );
 }
 
 function DoRows({
@@ -693,7 +987,24 @@ function DoRows({
         </>
       );
     }
+    case 'mode':
+      return (
+        <ModeChoice
+          label={w.people.modeTo}
+          value={step.to}
+          onPick={(to) => onChange({ ...step, to })}
+          w={w}
+        />
+      );
+    case 'notify':
+      return <NotifyRows step={step} onChange={onChange} choices={choices} w={w} />;
   }
+}
+
+/** The kinds each part offers on this Home box: 2.1's, and from 2.8 its mode, presence and messages. */
+export function useRuleKinds(): HomeRuleKinds {
+  const minor = useHomeRulesHere()?.minor ?? 1;
+  return useMemo(() => homeRuleKinds(minor), [minor]);
 }
 
 /* Parts and cards ---------------------------------------------------------------------------------------------- */
@@ -812,6 +1123,7 @@ export function Steps({
   locale: string | null;
   firstHasLine?: boolean;
 }) {
+  const kinds = useRuleKinds();
   return (
     <>
       {steps.map((step, i) => (
@@ -819,7 +1131,7 @@ export function Steps({
           // biome-ignore lint/suspicious/noArrayIndexKey: a step has no id of its own; its place is what it is.
           key={i}
           first={i === 0 && !firstHasLine}
-          kinds={HOME_DO_KINDS}
+          kinds={kinds.do}
           kind={step.do}
           kindWords={w.do}
           onKind={(k) => onChange(replace(steps, i, homeBlankDo(k)))}
@@ -861,11 +1173,12 @@ export function IfPart({
   w: EW;
   locale: string | null;
 }) {
+  const kinds = useRuleKinds();
   const theme = useTheme();
   return (
     <Part
       first={first}
-      kinds={HOME_IF_KINDS}
+      kinds={kinds.if}
       kind={cond.if}
       kindWords={w.if}
       onKind={(k) => onChange(homeBlankIf(k))}
@@ -881,7 +1194,7 @@ export function IfPart({
               // biome-ignore lint/suspicious/noArrayIndexKey: a condition has no id of its own.
               key={n}
               first={false}
-              kinds={HOME_IF_ONE_KINDS}
+              kinds={kinds.ifOne}
               kind={one.if}
               kindWords={w.if}
               onKind={(k) => onChange({ if: 'any', of: replace(cond.of, n, homeBlankIfOne(k)) })}

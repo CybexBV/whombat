@@ -8,10 +8,7 @@
 
 import { Link, useNavigate } from '@tanstack/react-router';
 import {
-  HOME_IF_KINDS,
-  HOME_IF_ONE_KINDS,
   HOME_RULE_LIMITS,
-  HOME_WHEN_KINDS,
   type HomeEditorChoices,
   type HomeFormProblem,
   type HomeIfForm,
@@ -66,6 +63,7 @@ import {
   SetValue,
   StepList,
   useEditorChoices,
+  useRuleKinds,
   ValuePicker,
   WhenFields,
 } from './HomeRuleEditorFields';
@@ -168,6 +166,7 @@ function RuleEditor({
   w: EW;
 }) {
   const r = useHomeRulesHere();
+  const kinds = useRuleKinds();
   const navigate = useNavigate();
   const toast = useToast();
   const locale = r?.o.locale ?? null;
@@ -224,7 +223,7 @@ function RuleEditor({
             <PartRow
               // biome-ignore lint/suspicious/noArrayIndexKey: a start has no id of its own.
               key={i}
-              kinds={HOME_WHEN_KINDS}
+              kinds={kinds.when}
               kind={when.on}
               kindWords={w.when}
               onKind={(k) => set({ when: replace(form.when, i, homeBlankWhen(k)) })}
@@ -308,7 +307,7 @@ function RuleEditor({
           {form.until ? (
             <>
               <PartRow
-                kinds={HOME_WHEN_KINDS}
+                kinds={kinds.when}
                 kind={form.until.when.on}
                 kindWords={w.when}
                 onKind={(k) => set({ until: form.until && { ...form.until, when: homeBlankWhen(k) } })}
@@ -410,9 +409,10 @@ function IfRow({
   w: EW;
   locale: string | null;
 }) {
+  const kinds = useRuleKinds();
   return (
     <PartRow
-      kinds={HOME_IF_KINDS}
+      kinds={kinds.if}
       kind={cond.if}
       kindWords={w.if}
       onKind={(k) => onChange(homeBlankIf(k))}
@@ -444,7 +444,7 @@ function IfRow({
                       })
                     }
                   >
-                    {HOME_IF_ONE_KINDS.map((k) => (
+                    {kinds.ifOne.map((k) => (
                       <option key={k} value={k}>
                         {w.if[k]}
                       </option>

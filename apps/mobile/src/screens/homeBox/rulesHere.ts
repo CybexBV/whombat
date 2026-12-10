@@ -14,6 +14,7 @@ import {
   homeEditorChoices,
   homeRuleNames,
   homeRulesMayChange,
+  homeRulesPeopleSpoken,
   homeRulesSpoken,
   homeSwitchOverView,
 } from '@whombat/client/home-box';
@@ -22,6 +23,7 @@ import type { HomeAppApi, HomeRole, You } from '@whombat/client/home-box-app';
 import {
   homeAppQueryKey,
   useHomeMe as useHomeBoxMe,
+  useHomePeople,
   useHomeRuleSwitch,
   useHomeRules,
   useHomeScenes,
@@ -43,6 +45,8 @@ export interface HomeRulesHere {
   /** Home API 2's calls in the person's session. */
   app: HomeAppApi;
   role: HomeRole | null;
+  /** The minor of Home API 2 it speaks: from 8 its rules also take its mode, presence and messages. */
+  minor: number;
   /** Owners and admins switch, delete and switch over. */
   may: boolean;
   /** The home's name, as the closing lines say it. */
@@ -62,6 +66,7 @@ export function useHomeRulesHere(): HomeRulesHere | null {
     scope,
     app: scope.app,
     role: scope.role,
+    minor: last.current?.minor ?? 1,
     may: homeRulesMayChange(scope.role),
     home: scope.name,
   };
@@ -94,6 +99,7 @@ export function useHomeEditorChoices(rules: HomeRulesHere | null): HomeEditorCho
   const overview = useHomeOverview(scope?.api ?? null, scope !== null);
   const devices = useHomeDeviceRows(rules);
   const scenes = useHomeScenes(rules?.app ?? null, undefined, rules !== null);
+  const people = useHomePeople(rules?.app ?? null, !!rules && homeRulesPeopleSpoken(rules.minor));
   const floors = overview.data?.floors;
   return useMemo(
     () =>
@@ -102,9 +108,10 @@ export function useHomeEditorChoices(rules: HomeRulesHere | null): HomeEditorCho
             devices.data,
             floors.flatMap((f) => f.rooms),
             scenes.data ?? [],
+            people.data?.people ?? [],
           )
         : null,
-    [devices.data, floors, scenes.data],
+    [devices.data, floors, scenes.data, people.data],
   );
 }
 

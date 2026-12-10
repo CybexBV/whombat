@@ -15,6 +15,8 @@ export interface HomeRulesHere {
   /** Where the Home box's pages start (`/homebox/<key>`). */
   base: string;
   role: HomeRole | null;
+  /** The minor of Home API 2 the Home box speaks: from 8 rules also take its mode, presence and messages. */
+  minor: number;
   /** Owners and admins switch, delete, switch over, and make and change automations and scenes. */
   may: boolean;
   /** The home's name, as the assistant's first message names it. */

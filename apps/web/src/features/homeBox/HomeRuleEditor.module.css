@@ -403,3 +403,43 @@
     grid-column: 2;
   }
 }
+
+/* A phone message's fields: who gets it, its title and words, urgent. */
+.notify {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.notifyField {
+  display: grid;
+  gap: 4px;
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+.textarea {
+  height: auto;
+  min-height: 60px;
+  padding: 8px 10px;
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+}
+
+.day:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* A message's fields take the row under its kind, the way a form reads. */
+.partHead:has(> .fields > .notify) > .fields {
+  flex-basis: 100%;
+}

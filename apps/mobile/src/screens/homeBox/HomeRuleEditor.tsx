@@ -10,7 +10,6 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   HOME_RULE_LIMITS,
-  HOME_WHEN_KINDS,
   type HomeEditorChoices,
   type HomeRuleForm,
   type HomeSceneForm,
@@ -67,6 +66,7 @@ import {
   SaveBar,
   SetValueRows,
   Steps,
+  useRuleKinds,
   ValueChoice,
   WhenRows,
 } from './HomeRuleEditorParts';
@@ -142,6 +142,7 @@ function RuleForm({
   onSaved: (rule: string) => void;
 }) {
   const r = useHomeRulesHere();
+  const kinds = useRuleKinds();
   const [form, setForm] = useState(initial);
   const [named, setNamed] = useState(initial.name.trim().length > 0);
   const [failed, setFailed] = useState<string | null>(null);
@@ -183,7 +184,7 @@ function RuleForm({
             // biome-ignore lint/suspicious/noArrayIndexKey: a start has no id of its own.
             key={i}
             first={i === 0}
-            kinds={HOME_WHEN_KINDS}
+            kinds={kinds.when}
             kind={when.on}
             kindWords={w.when}
             onKind={(k) => set({ when: replace(form.when, i, homeBlankWhen(k)) })}
@@ -263,7 +264,7 @@ function RuleForm({
           <>
             <Part
               first
-              kinds={HOME_WHEN_KINDS}
+              kinds={kinds.when}
               kind={until.when.on}
               kindWords={w.when}
               onKind={(k) => set({ until: { ...until, when: homeBlankWhen(k) } })}

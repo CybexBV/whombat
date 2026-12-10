@@ -179,6 +179,7 @@ export function HomeRulesProvider({
       app,
       base: here.base,
       role,
+      minor: here.version?.minor ?? 1,
       may,
       home,
       o: { ...o, names, agent: assistant?.name ?? null },
