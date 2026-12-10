@@ -97,6 +97,7 @@ import { useTheme } from '../theme/theme';
 import { Screen, ScreenStripContext } from '../ui/headers';
 import { Button, ErrorState, Loading } from '../ui/primitives';
 import { StartHold } from '../ui/StartHold';
+import { ApplianceGate, StoreButton } from './ApplianceGate';
 import type { AppUpdateSource } from './appUpdate';
 import {
   createBackgroundRelease,
@@ -122,18 +123,16 @@ import { clearResourceFiles } from './files';
 import { phoneCache } from './leaving';
 import { type RoleGate, withMemberGate } from './memberGate';
 import { checkedNativeSha256 } from './nativeCrypto';
+import { MobilePasskeyMigrationBanner, useMobilePasskeyMigrationBanner } from './PasskeyMigrationBanner';
 import { MobilePurposePicker } from './PurposePicker';
 import { PASSKEY_NUDGE, PASSKEYS, PERSONAL_LIST } from './passkeyEnv';
 import { phoneParts } from './phoneParts';
 import { clearBoxPush } from './push';
 import { readBackCopy } from './readBackCopy';
-import { GateScreen, IdentityStopScreen } from './screens';
-import { UpdateAppButton } from './UpdateAppButton';
 import { ErrorLine, Field, Frame } from './ui';
 import { useAppUpdate } from './useAppUpdate';
 import { pushStore, useManagedPush } from './usePush';
 import { useTailscaleTurnOn } from './useReach';
-import { VersionGate } from './VersionGate';
 import { useWhatsNewNotice, WhatsNewNoticeView } from './WhatsNewNotice';
 import { stripNotices } from './whatsNew';
 import { usePersonalNudge } from './YourPasskey';
@@ -334,6 +333,8 @@ export interface ApplianceRootProps {
   hasOthers: boolean;
   /** Switch Whombat's sheet (whombat-switcher.md AP-3084). */
   whombats: ManagedWhombats;
+  /** Opens the guided 4-step passkey setup / migration wizard; absent on a community box. */
+  onMigrate?: () => void;
   /**
    * A community box (HE-58; AP-5470, AP-5472): reached on its direct ways only, with no control behind it — no push
    * registration, licence strip, passkey nudge or app-update check through control.
@@ -558,7 +559,7 @@ export function ApplianceRoot(props: ApplianceRootProps) {
   if (!setup && state.status === 'closed')
     return (
       <MobileI18nProvider {...(cachedLocale && { locale: cachedLocale })}>
-        <Gate state={state} {...props} />
+        <ApplianceGate state={state} {...props} />
       </MobileI18nProvider>
     );
   if (!setup)
@@ -580,7 +581,7 @@ export function ApplianceRoot(props: ApplianceRootProps) {
           persister={setup.persister}
         >
           {state.status === 'closed' ? (
-            <Gate state={state} {...props} />
+            <ApplianceGate state={state} {...props} />
           ) : (
             <Shell
               setup={setup}
@@ -744,13 +745,30 @@ function Shell({
     refreshHint,
   });
   const me = state.status === 'open' ? (state.info.account?.id ?? null) : null;
+  const [viewerRole, setViewerRole] = useState<'owner' | 'member' | null>(() => setup.gate.role());
+  useEffect(() => {
+    setViewerRole(setup.gate.role());
+  }, [setup]);
+  const protocolMinor = state.status === 'open' ? state.info.protocol.minor : null;
+  const open = state.status === 'open';
+  const migrationBanner = useMobilePasskeyMigrationBanner({
+    session: setup.raw,
+    control: community || !props.onMigrate ? null : props.env.control,
+    appliancePeerId: appliance.peerId,
+    protocolMinor,
+    member: viewerRole === 'member',
+    open: open && viewerRole === 'owner',
+    onMigrate: () => cb.current.onMigrate?.(),
+  });
+  const waitingForRole = !community && Boolean(props.onMigrate) && Boolean(PASSKEYS) && viewerRole === null;
+  const suppressOlderNudges = Boolean(migrationBanner?.suppressOlderNudges) || waitingForRole;
   const accountNudge = usePasskeyNudge({
     session: setup.raw,
     control: community ? null : props.env.control,
     appliance,
     whombats: actions.whombats,
     endpoint: keyPair.peerId,
-    open: state.status === 'open',
+    open,
     me,
   });
   // Your passkey first, for the person and members alike; legacy account passkey registration is retired in prod.
@@ -758,21 +776,27 @@ function Shell({
     session: setup.raw,
     appliance,
     endpoint: keyPair.peerId,
-    open: state.status === 'open',
+    open,
     me,
     // Until `me.get` says, the session's gate holds the backup key back from a member by itself.
     owner: () => setup.gate.role() !== 'member',
     ...(!community && props.env.control ? { control: props.env.control } : {}),
   });
-  const nudge = personalNudge ?? (personalPasskeyHere(appliance.ownAddress) ? null : accountNudge);
-  const open = state.status === 'open';
+  const nudge = suppressOlderNudges
+    ? null
+    : (personalNudge ?? (personalPasskeyHere(appliance.ownAddress) ? null : accountNudge));
   // “Whombat updated” once after each update of this Whombat (its device id keeps what this phone saw).
   const whatsNew = useWhatsNewNotice({ session: setup.raw, cacheScope, whombat: appliance.device, open });
   // A passkey sign-in's backup key, handed to the Whombat now its session is open (backup-passkey.md).
   useDeliverBackupKey(setup.raw, appliance.device, open);
   const strip = useMemo(() => {
+    const showMigration = open && Boolean(migrationBanner?.mode);
     // After an update, once: under the passkey nudge when that shows too, never waiting for it.
-    const shows = stripNotices({ open, nudge: Boolean(nudge), whatsNew: Boolean(whatsNew) });
+    const shows = stripNotices({
+      open,
+      nudge: Boolean(nudge) || showMigration,
+      whatsNew: Boolean(whatsNew),
+    });
     return (
       <>
         {line ? (
@@ -783,11 +807,19 @@ function Shell({
             refreshBusy={refreshBusy}
           />
         ) : null}
-        {shows.nudge && nudge ? <PasskeyNudgeView nudge={nudge} /> : null}
+        {showMigration && migrationBanner ? (
+          <MobilePasskeyMigrationBanner
+            mode={migrationBanner.mode}
+            busy={migrationBanner.busy}
+            onAction={migrationBanner.onAction}
+            onLater={migrationBanner.onLater}
+          />
+        ) : null}
+        {!showMigration && shows.nudge && nudge ? <PasskeyNudgeView nudge={nudge} /> : null}
         {shows.whatsNew && whatsNew ? <WhatsNewNoticeView notice={whatsNew} /> : null}
       </>
     );
-  }, [line, nudge, whatsNew, open, setup, onCheckAddress, refreshBusy]);
+  }, [line, migrationBanner, nudge, whatsNew, open, setup, onCheckAddress, refreshBusy]);
   return (
     <ManagedContext.Provider value={value}>
       <ScreenStripContext.Provider value={strip}>
@@ -797,7 +829,7 @@ function Shell({
           connected={state.status === 'open'}
         >
           <OutboxHold holds={setup.holds} />
-          <ManagedBurrow orgName={props.orgName} gate={setup.gate}>
+          <ManagedBurrow orgName={props.orgName} gate={setup.gate} onRole={setViewerRole}>
             <AccountThemeProvider>
               <RootNavigator persistScope={setup.storageScope} />
             </AccountThemeProvider>
@@ -824,10 +856,12 @@ function OutboxHold({ holds }: { holds: Setup['holds'] }) {
 function ManagedBurrow({
   orgName,
   gate,
+  onRole,
   children,
 }: {
   orgName: string | null;
   gate: RoleGate;
+  onRole?: (role: 'owner' | 'member') => void;
   children: ReactNode;
 }) {
   const { t: tMobile } = useMobileT();
@@ -835,6 +869,11 @@ function ManagedBurrow({
   const [wanted, setWanted] = useState<string | null>(null);
   const memberships = me.data?.memberships;
   const membership = memberships ? pickBurrow(memberships, wanted) : null;
+  // Who the viewer is there (members-channels.md): a member's app is Chat with the channels and their Settings.
+  const role = me.data ? roleOfMe(me.data, membership?.burrowSlug) : null;
+  useEffect(() => {
+    if (role) onRole?.(role.role);
+  }, [onRole, role]);
   const switchTo = useCallback(
     (slug: string) => {
       if (!memberships?.some((m) => m.burrowSlug === slug)) return false;
@@ -843,7 +882,7 @@ function ManagedBurrow({
     },
     [memberships],
   );
-  if (!me.data)
+  if (!me.data || !role)
     return (
       <Screen>
         {me.error ? (
@@ -858,8 +897,6 @@ function ManagedBurrow({
         )}
       </Screen>
     );
-  // Who the viewer is there (members-channels.md): a member's app is Chat with the channels and their Settings.
-  const role = roleOfMe(me.data, membership?.burrowSlug);
   gate.set(role.role, role.admin);
   if (!membership) return <FirstBurrow suggestedName={orgName} onCreated={() => void me.refetch()} />;
   const renderState = ({ error, retry }: { error: Error | null; retry: () => void }) => (
@@ -1366,108 +1403,5 @@ function StripLine({
         />
       ) : null}
     </View>
-  );
-}
-
-function Gate({
-  state,
-  onSwitch,
-  onSignOut,
-  onSetUpAgain,
-  onForget,
-  hasOthers,
-}: ApplianceRootProps & { state: ConnectionState }) {
-  const { rawLocale } = useI18n();
-  const managedCopyHere = managedCopy(rawLocale);
-
-  if (state.status !== 'closed') return null;
-  const back = (
-    <Button label={managedCopyHere.connection.back} variant="secondary" size="lg" onPress={onSwitch} />
-  );
-  switch (state.reason) {
-    case 'client_too_old':
-      return <VersionGate who="client" back={back} />;
-    case 'client_below_floor':
-      // Below the appliance's security floor (CT-53): only a newer build of this app helps, from the store (AP-261).
-      return (
-        <GateScreen
-          title={managedCopyHere.connection.belowFloorTitle}
-          text={managedCopyHere.connection.belowFloor}
-          actions={
-            <>
-              <StoreButton />
-              {back}
-            </>
-          }
-        />
-      );
-    case 'appliance_too_old':
-      return <VersionGate who="appliance" back={back} />;
-    case 'identity_mismatch':
-      // What answered isn't the identity this phone pinned: the hard stop, never a new pin (AP-64).
-      return <IdentityStopScreen stop="changed" onBack={onSwitch} onForget={onForget} />;
-    case 'revoked':
-      // A revoked key stays revoked (MA-04 §6): being let in again needs a new key (AP-39), as on the web.
-      return (
-        <GateScreen
-          title={managedCopyHere.connection.revokedTitle}
-          text={
-            hasOthers
-              ? `${managedCopyHere.connection.revoked} ${managedCopyHere.connection.revokedOthers}`
-              : managedCopyHere.connection.revoked
-          }
-          actions={
-            <>
-              <SetUpAgain onSetUpAgain={onSetUpAgain} />
-              <Button
-                label={managedCopyHere.recover.entry}
-                variant="secondary"
-                size="lg"
-                onPress={() => void onSetUpAgain('recover')}
-              />
-              {back}
-            </>
-          }
-        />
-      );
-    case 'ticket_denied':
-      return (
-        <GateScreen
-          title={managedCopyHere.connection.signedOutTitle}
-          text={managedCopyHere.connection.signedOut}
-          actions={<Button label={managedCopyHere.connection.signIn} size="lg" onPress={onSignOut} />}
-        />
-      );
-    default:
-      // `not_enrolled` goes to pairing at once, a retired or departed Whombat to the list (AP-696); `closed` is this
-      // app's own doing.
-      return (
-        <Screen>
-          <Loading />
-        </Screen>
-      );
-  }
-}
-
-/** “Update the app” (AP-261): the app updates itself where it can (AP-813), else the Mobile app page (AP-537). */
-function StoreButton({ variant = 'primary' }: { variant?: 'primary' | 'quiet' }) {
-  return variant === 'primary' ? <UpdateAppButton size="lg" withNote /> : <UpdateAppButton variant="quiet" />;
-}
-
-function SetUpAgain({ onSetUpAgain }: { onSetUpAgain: (then: 'pair') => Promise<void> }) {
-  const { rawLocale } = useI18n();
-  const managedCopyHere = managedCopy(rawLocale);
-
-  const [busy, setBusy] = useState(false);
-  return (
-    <Button
-      label={busy ? managedCopyHere.connection.settingUp : managedCopyHere.connection.setUpAgain}
-      size="lg"
-      busy={busy}
-      onPress={() => {
-        setBusy(true);
-        onSetUpAgain('pair').catch(() => setBusy(false));
-      }}
-    />
   );
 }
