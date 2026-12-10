@@ -112,6 +112,7 @@ export { default as Layers } from 'lucide-react-native/icons/layers';
 export { default as LayoutGrid } from 'lucide-react-native/icons/layout-grid';
 export { default as LifeBuoy } from 'lucide-react-native/icons/life-buoy';
 export { default as Lightbulb } from 'lucide-react-native/icons/lightbulb';
+export { default as LightbulbOff } from 'lucide-react-native/icons/lightbulb-off';
 export { default as LinkIcon } from 'lucide-react-native/icons/link';
 export { default as ListChecks } from 'lucide-react-native/icons/list-checks';
 export { default as Lock } from 'lucide-react-native/icons/lock';
