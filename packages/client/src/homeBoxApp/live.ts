@@ -9,6 +9,7 @@ import type { HomeLiveMessage } from '@whombat/home-api/v2';
 import type { HomeLiveEvent } from '../homeBox/v2/session';
 import { applyHomeBoxMessage } from '../query/homeBox';
 import { QUERY_ROOT } from '../query/keys';
+import { patchFavouriteReadings } from './quickAccessCache';
 import { patchHomeRuleRun } from './rulesCache';
 
 /** People's reads, each read again when the Home box says its part changed. */
@@ -42,6 +43,9 @@ function readRemoteHelpAgain(qc: QueryClient): void {
 export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage): boolean {
   switch (message.kind) {
     case 'values':
+      // From 2.8 the person's favourites show the same values.
+      patchFavouriteReadings(qc, message.changes);
+      return applyHomeBoxMessage(qc, message);
     case 'compare':
     case 'box':
     case 'control':
@@ -60,6 +64,10 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
         if (part === 'rules' || part === 'scenes') for (const call of RULE_CALLS[part]) readAgain(qc, call);
         if (part === 'migration') for (const call of MIGRATION_CALLS) readAgain(qc, call);
         if (part === 'remote_help') readRemoteHelpAgain(qc);
+        // From 2.8: the person's favourites, which name rooms, devices and scenes; the home mode.
+        if (part === 'favourites' || part === 'rooms' || part === 'devices' || part === 'scenes')
+          readAgain(qc, 'favourites');
+        if (part === 'mode') readAgain(qc, 'mode');
       }
       return true;
     }
