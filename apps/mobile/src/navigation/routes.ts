@@ -288,13 +288,9 @@ export type RootStackParamList = {
    * switch-over from Home Assistant. Only a Home box's own (`homeBox`).
    */
   HomeRule: { rule: string; back?: string; homeBox?: string };
-  /**
-   * Making or changing an automation of a Home box (2.1, owners and admins): `rule` to change one, none for a new one.
-   */
+  /** Making (no `rule`) or changing an automation of a Home box (2.1, owners and admins). */
   HomeRuleEdit: { rule?: string; back?: string; homeBox?: string } | undefined;
-  /**
-   * Making or changing a scene of a Home box: `scene` to change one, none for a new one; `room` null for the whole home.
-   */
+  /** Making (no `scene`) or changing a scene of a Home box; `room` null for the whole home's. */
   HomeSceneEdit: { scene?: string; room: string | null; roomName?: string; back?: string; homeBox?: string };
   HomeSwitchOver: { back?: string; homeBox?: string } | undefined;
   /**
