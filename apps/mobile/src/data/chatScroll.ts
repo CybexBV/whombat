@@ -6,7 +6,8 @@
  * list shrinking for the keyboard — only while the reader is at the end (or right after their own send, which puts them
  * there). Someone reading further up stays where they are; a new message below shows the “New messages ↓” pill
  * instead, until they reach the end or tap it. While the reader's finger or fling moves the list, it isn't moved under
- * them: what would take it to the end waits until they let go.
+ * them: what would take it to the end waits until they let go. Only the reader leaves the end: when the list slips off
+ * it by itself as rows above get shorter (`endAfterScroll`), it goes back.
  *
  * Anchors (MX-03): a link to a message (a mention push, a copied link, a pinned message, a search result) opens the list
  * at it: older pages load until it is there, at most `ANCHOR_MAX_PAGES`, then it is scrolled into view and highlighted;
@@ -67,6 +68,42 @@ export function followAction({
   if (!seen) return anchored ? 'none' : end;
   if (atEnd && !anchored) return end;
   return last !== seen ? 'pill' : 'none';
+}
+
+/** What a scroll event does to following the end. */
+export type EndAfterScroll =
+  /** The list is at the end now, however it got there: it follows from here. */
+  | 'at'
+  /** The reader scrolled away from the end: it stops following. */
+  | 'left'
+  /** The list left the end by itself just after its content shrank: back to the end. */
+  | 'back'
+  | 'same';
+
+/**
+ * Only the reader's own scrolling leaves the end. iOS can move a list off its end by itself: when rows above the screen
+ * get shorter while the list rests at its end, it first holds the list at its new end and then also keeps the rows on
+ * screen where they were, so the list moves up twice the difference and the newest message slips under the composer.
+ * A list that was following the end goes back to it then.
+ */
+export function endAfterScroll({
+  atEnd,
+  reached,
+  reader,
+  shrank,
+}: {
+  /** The list was following the end. */
+  atEnd: boolean;
+  /** This scroll event's position is at the end (`isAtEnd`). */
+  reached: boolean;
+  /** The reader's drag or fling moves the list now. */
+  reader: boolean;
+  /** The content just got shorter, and this is the list's first scroll event since. */
+  shrank: boolean;
+}): EndAfterScroll {
+  if (reached) return 'at';
+  if (reader) return 'left';
+  return atEnd && shrank ? 'back' : 'same';
 }
 
 /** Whether a scroll position is at the end of the list. */

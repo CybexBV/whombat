@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 10 December 2026
 
+- On iPhone a long thread opens at its newest message and stays there, instead of slipping up so the last message hides
+  under the reply box.
 - The counts in the Whombat menu are no longer red, so things waiting for you don't look like errors. Red now means
   something is broken.
 - Whombat Home boxes are now added directly through Whombat Link on their own, without linking them to another Whombat:
