@@ -41,6 +41,7 @@ import {
   decodeBase64,
   deriveHomeJoinConfirmTags,
   encodeBase64,
+  HOME_CALL_TIMEOUT_MS,
   type HomeSealedPipe,
   homePasskeyEndpointOf,
   joinHomeBoxByInviteOverPipe,
@@ -116,12 +117,14 @@ function memoryPipePair(): [HomeSealedPipe, HomeSealedPipe] {
   ];
 }
 
+type CallAnswer = { ok: true; output: unknown } | { ok: false; error: unknown };
+
 /** Minimal in-process Noise XX Home box responder for pure client tests (no sockets). */
 function startInMemoryHomeBox(params: {
   boxIdentity: Identity;
   pipe: HomeSealedPipe;
   allowAppPeerId: PeerIdString;
-  onCall?: (call: string, input: unknown) => { ok: true; output: unknown } | { ok: false; error: unknown };
+  onCall?: (call: string, input: unknown) => CallAnswer | Promise<CallAnswer>;
   /** Sees each hello; true lets an unknown key in (a passkey's sign-in). */
   onHello?: (hello: Extract<AppFrame, { t: 'app_hello' }>) => boolean;
 }): {
@@ -179,10 +182,13 @@ function startInMemoryHomeBox(params: {
       if (raw === null) break;
       const frame = AppFrame.parse(JSON.parse(decoder.decode(raw)));
       if (frame.t === 'call') {
-        const result = params.onCall
-          ? params.onCall(frame.call, frame.input)
-          : { ok: false as const, error: { code: 'unknown_call', call: frame.call } };
-        await ch.send(encoder.encode(JSON.stringify({ t: 'result', id: frame.id, result })));
+        // Each call answers in its own time, as the Home box's do.
+        void (async () => {
+          const result = params.onCall
+            ? await params.onCall(frame.call, frame.input)
+            : { ok: false as const, error: { code: 'unknown_call', call: frame.call } };
+          await ch.send(encoder.encode(JSON.stringify({ t: 'result', id: frame.id, result })));
+        })().catch(() => {});
       }
     }
   })().catch(() => {});
@@ -382,6 +388,40 @@ describe('Home API 2 client (sealed pipe, app session, failover, pool mapping)',
     await responder.sendBye('role_changed');
     await new Promise((r) => setTimeout(r, 30));
     expect(session.state()).toEqual({ state: 'closed', why: 'role_changed' });
+  });
+
+  it('gives adding a Matter device and lights off longer than other calls', async () => {
+    expect(HOME_CALL_TIMEOUT_MS['matter.commission']).toBeGreaterThanOrEqual(95_000);
+    expect(HOME_CALL_TIMEOUT_MS['lights.off']).toBeGreaterThanOrEqual(60_000);
+    const boxId = await generateIdentity();
+    const appId = await generateIdentity();
+    const [clientPipe, boxPipe] = memoryPipePair();
+    const slowly = (output: unknown) =>
+      new Promise<CallAnswer>((r) => setTimeout(() => r({ ok: true, output }), 150));
+    startInMemoryHomeBox({
+      boxIdentity: boxId,
+      pipe: boxPipe,
+      allowAppPeerId: appId.peerId as PeerIdString,
+      onCall: (call) => {
+        if (call === 'overview') return slowly(CALL_EXAMPLES.overview.output);
+        if (call === 'matter.commission') return slowly(CALL_EXAMPLES['matter.commission'].output);
+        return { ok: false, error: { code: 'unknown_call', call } };
+      },
+    });
+    const session = await openHomeAppSessionOverPipe({
+      box: boxId.peerId as PeerIdString,
+      pipe: clientPipe,
+      identity: appId,
+      appKind: 'phone',
+      appVersion: '3.270.0',
+      callTimeoutMs: 30,
+      callTimeoutsMs: { 'matter.commission': 5_000 },
+    });
+    const overview = session.call('overview', {});
+    const matter = session.call('matter.commission', CALL_EXAMPLES['matter.commission'].input);
+    await expect(overview).rejects.toMatchObject({ error: { code: 'unreachable' } });
+    expect(await matter).toEqual(CALL_EXAMPLES['matter.commission'].output);
+    await session.close();
   });
 
   it('reports refused state when Home box refuses an unknown app key', async () => {

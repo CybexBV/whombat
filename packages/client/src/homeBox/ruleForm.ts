@@ -726,7 +726,10 @@ function setInput(
   }
   const known = choices?.value(`${s.device}.${s.control}`);
   if (known) {
-    if (!known.writable || !known.range) {
+    // The editors offer no colour picker, but a colour step made elsewhere (by the assistant, say) is kept as it is,
+    // so renaming its rule or scene still saves.
+    const keptColour = known.range?.kind === 'colour';
+    if ((!known.writable && !keptColour) || !known.range) {
       problems.push({ at, why: 'read_only' });
       return null;
     }
