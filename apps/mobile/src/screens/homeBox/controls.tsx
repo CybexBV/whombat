@@ -639,7 +639,8 @@ export function HomeDeviceRow({
   const c = row.controls;
   const slot = c?.slot ?? null;
   const line = c?.line ?? null;
-  const note = row.differs ? differsNote : null;
+  // Differs from Home Assistant, and not responding or a low battery (Home API 2.8).
+  const note = [row.differs ? differsNote : null, row.health?.label].filter(Boolean).join(' · ') || null;
   return (
     <View
       style={{

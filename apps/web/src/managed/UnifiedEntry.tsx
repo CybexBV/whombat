@@ -229,6 +229,8 @@ export function DirectUnifiedEntry({
         void wipeAllBrowserCache();
         PERSONAL_LIST.clear();
         clearPushWhombatNames();
+        // Messages from Whombat Home boxes stop reaching this browser too.
+        void import('../features/homeBoxApp/homeNotify').then((m) => m.forgetHomeWebPushes()).catch(() => {});
         setLocalIntent(null);
         onClearIntent();
         void rekey().finally(() => {
@@ -811,7 +813,9 @@ export function AccountOnly({
   // A Whombat Home box's pages open on their own: here, with its invites, when this browser has no Whombat; else in the
   // app below, which holds the person's Whombats as the Home box's last way in.
   if (!hasEnrolled && !hasIntent && isHomeOnlyPath(path))
-    return <HomeOnlyApp onLeave={() => navigate('/whombats')} />;
+    return (
+      <HomeOnlyApp onLeave={() => navigate('/whombats')} pushVapidKey={() => env.control.pushVapidKey()} />
+    );
   if (hasEnrolled || hasIntent) {
     return (
       <LinkUnifiedEntry

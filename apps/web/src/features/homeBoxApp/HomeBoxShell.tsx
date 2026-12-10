@@ -19,6 +19,7 @@ import {
   homeBoxName,
   homeBoxPath,
   homeConnectionView,
+  homeNotifySpoken,
 } from '@whombat/client/home-box-app';
 import {
   useHomeBoxQueryClient,
@@ -39,8 +40,16 @@ import { Icon } from '../../components/Icon';
 import { StatusDot } from '../../components/StatusDot';
 import { useWebI18n } from '../../i18n/provider';
 import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';
-import { HomeBoxProvider, homeBoxOpener, useHomeAppApi, useHomeBoxEntries, useHomeHub } from './context';
+import {
+  HomeBoxProvider,
+  homeBoxOpener,
+  useHomeAppApi,
+  useHomeBoxEntries,
+  useHomeBoxHere,
+  useHomeHub,
+} from './context';
 import styles from './HomeBoxShell.module.css';
+import { HomeNotifyBackground } from './HomeNotifyParts';
 import type { HomeBoxHub } from './hub';
 import { pageHomePasskeyRpId } from './passkey';
 
@@ -94,12 +103,20 @@ export function HomeBoxShell() {
       {hub && entry && connection ? (
         <HomeBoxProvider hub={hub} entry={entry} connection={connection} client={client}>
           <HomeBoxPage entry={entry} hub={hub} w={w} />
+          <HomeNotifyHere />
         </HomeBoxProvider>
       ) : (
         <Notice tone="bad" line={w.session.notFound} />
       )}
     </ShellLayout>
   );
+}
+
+/** Phone messages beside the pages, from 2.8: this browser given again, and a tapped message opened. */
+function HomeNotifyHere() {
+  const here = useHomeBoxHere();
+  if (!here || !homeNotifySpoken(here.version)) return null;
+  return <HomeNotifyBackground here={here} />;
 }
 
 function HomeBoxSidebar({

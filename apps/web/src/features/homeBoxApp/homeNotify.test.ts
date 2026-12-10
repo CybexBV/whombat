@@ -1,0 +1,41 @@
+/** Browser messages from a Home box: what this browser keeps, and which Home box a tapped message opens. */
+import { pushFromCode } from '@whombat/client/managed';
+import { describe, expect, it } from 'vitest';
+import { homePushTapOf, readHomePushes } from './homeNotify';
+
+function memory(initial: Record<string, string> = {}) {
+  const map = new Map(Object.entries(initial));
+  return {
+    getItem: (k: string) => map.get(k) ?? null,
+    setItem: (k: string, v: string) => void map.set(k, v),
+    removeItem: (k: string) => void map.delete(k),
+  };
+}
+
+const ENDPOINT = 'https://push.example.com/send/abcdefghijklmnop';
+const REF = 'r'.repeat(22);
+
+describe('browser messages from a Home box', () => {
+  it('opens a tap from a Home box this browser gave its subscription, and nothing else', () => {
+    const storage = memory({
+      'whombat:home-push': JSON.stringify({
+        'box-a': { endpoint: ENDPOINT, device: 'dev_home_a' },
+        'box-b': { endpoint: ENDPOINT },
+      }),
+    });
+    expect(Object.keys(readHomePushes(storage))).toEqual(['box-a', 'box-b']);
+    const from = pushFromCode(ENDPOINT, 'dev_home_a');
+    expect(homePushTapOf(`?push=run&ref=${REF}&from=${from}`, storage)).toEqual({
+      box: 'box-a',
+      kind: 'run',
+    });
+    const whombat = pushFromCode(ENDPOINT, 'dev_whombat');
+    expect(homePushTapOf(`?push=message&ref=${REF}&from=${whombat}`, storage)).toBeNull();
+    expect(homePushTapOf(`?push=run&ref=${REF}`, storage)).toBeNull();
+  });
+
+  it('reads nothing from a broken record', () => {
+    expect(readHomePushes(memory({ 'whombat:home-push': '[1]' }))).toEqual({});
+    expect(readHomePushes(memory({ 'whombat:home-push': '{' }))).toEqual({});
+  });
+});

@@ -5,6 +5,7 @@
  */
 
 import {
+  type HealthCounts,
   type HomeDeviceRowView,
   type HomeFactIcon,
   type HomeViewOptions,
@@ -36,6 +37,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useHomeApi } from '../homeBoxApp/context';
 import c from './HomeControls.module.css';
+import { HealthMark, HomeHealthCard, healthRooms, RoomHealthMark, useHomeHealthHere } from './HomeHealth';
 import { RoomsManageBar } from './HomeManage';
 import { FavouritesCard, PlaceLightsOff, useHomeQuickHere } from './HomeQuick';
 import {
@@ -100,11 +102,16 @@ export function RoomsTab({
       .filter((f) => f.rooms.some((r) => r.facts.some((fact) => fact.fact === 'lights')))
       .map((f) => f.id),
   );
+  // From 2.8 the overview counts the devices needing a look.
+  const counts = (overview as { health?: HealthCounts }).health;
+  const health = useHomeHealthHere(counts);
+  const lookRooms = healthRooms(health);
   return (
     <>
       <FavouritesCard roomNames={roomNames} />
       <RoomsManageBar floors={floors} empty={overview.devices === 0 && floors.length === 0} />
       <Tiles tiles={overviewTiles(overview, o)} />
+      <HomeHealthCard counts={counts} health={health} o={o} />
       <HomeScenesCard />
       {floors.map((f) => (
         <section key={f.id} className={styles.stack} aria-labelledby={`home-floor-${f.id}`}>
@@ -143,6 +150,7 @@ export function RoomsTab({
                       {f.text}
                     </span>
                   ))}
+                  <RoomHealthMark count={lookRooms.get(r.id)} o={o} />
                 </div>
               </HomeLink>
             ))}
@@ -199,6 +207,7 @@ export function DeviceRows({ rows, o }: { rows: readonly HomeDeviceRowView[]; o:
           <div key={row.id} className={cx(styles.lr, c.dev, i === 0 && styles.first)} data-home-row={row.id}>
             <HomeLink target={{ kind: 'device', device: row.id }} className={c.name}>
               <b>{row.name}</b>
+              <HealthMark mark={row.health} />
               <small>{row.where}</small>
             </HomeLink>
             <div className={cx(styles.val, c.val, row.off && styles.off)} data-home-value={row.id}>

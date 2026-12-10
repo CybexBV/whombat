@@ -13,6 +13,7 @@ import type {
   YouView,
 } from '@whombat/client/home-box-app';
 import { createContext, useContext } from 'react';
+import type { HomePhoneNotify } from './notify';
 
 /** A Home box as one of the person's Whombats links it (its `boxes` answer). */
 export type LinkedHomeBox = NonNullable<WhombatLinks['boxes']>[number];
@@ -42,6 +43,8 @@ export interface HomeBoxHere {
   viaName: (device: string) => string | null;
   /** Leaving the Home box (or being removed): it goes from the phone's own list. */
   forget(): void;
+  /** This phone's messages from the Home box (2.8, on a real phone); absent otherwise. */
+  notify?: HomePhoneNotify | null;
 }
 
 export const HomeBoxHereContext = createContext<HomeBoxHere | null>(null);

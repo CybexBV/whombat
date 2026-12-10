@@ -40,8 +40,17 @@ Whombat appliance, shared by the people in the home from their own phones and br
   whole home, several rooms and room, with its switch (owners and admins), when it last ran and why, and where it
   stands with Home Assistant. Switching one on switches Home Assistant's own version off at the same moment; switching
   it off hands it back. Deleting one (its page, the only thing that asks first) hands it back too.
+- Owners and admins make and change automations themselves: New automation on Automations, or Edit on one (its row or
+  its page). The editor has When, Only if, Do and an optional Undo later; values are picked by room, and the Home box's
+  own sentence shows as they change. Save keeps it; a new one starts off until they switch it on. The Home box's own
+  programs (the energy manager, floor heating) can't be changed there.
+  On a Home box from Home 2.8 an automation can also start when the home mode changes or someone arrives or leaves,
+  check the home mode or who is home, switch the home mode and send a message to everyone or chosen people; its page
+  says whether each message reached a phone and why not.
 - Scenes: buttons on a room's page and, for the whole home, on Rooms; pressing one sets its devices, not while control
   is paused. A value an automation set says so (“The automation “…” set …”); the Home box's own doing says “Home”.
+  Owners and admins make one with New scene on the Scenes card (pick values, or “Use how the room is now”), and change
+  or delete one after pressing Edit scenes.
 - Favourites (from Home 2.8): each person keeps their own, up to 24 lights, switches, blinds, thermostats and scenes,
   as tiles at the top of Home on the web and the phone. One tap switches a light or switch, opens or closes a blind or
   applies a scene; a thermostat or a reading opens its device. Edit moves, removes and adds them (Add lists the scenes
@@ -56,8 +65,18 @@ Whombat appliance, shared by the people in the home from their own phones and br
   owner's Whombat Link subscription (€4 a month covers up to 3 boxes, €1.50 a month for each one more). A Home box gets
   its updates, clock sync, and optional nightly Link Backups while its own Link is on; with Link off, its Settings say
   “Turn on its own Link to get updates.”
+- The phone's Whombat Home widget (Android; on iPhone once the app's shared storage is switched on): the person's
+  favourites on the Home box they opened last (four, or eight on a big widget) with their states, and All lights off.
+  A tap opens the app and does it at once (a light switches to the other side of what the tile shows, a scene is set);
+  a number or a colour only opens Home. It shows what the app saw last, so it is up to date after Home was open. It
+  needs Home 2.8; an older Home box gets no widget. Empty → open the Home box in the app once.
 - The owner can pause all control at once: the Control switch, first in the Home box's Settings. While it is off,
   every Home page starts with “Control is paused”, says who paused it, and every control is greyed.
+- Phone messages (from Home 2.8, everyone's own, in the Home box's Settings): turn them on for this phone or browser,
+  see your phones and browsers there with Remove, and choose what you hear about (automation messages, device
+  problems, problems with the Home box, urgent ones right away). The phone turns them on by itself where it is allowed
+  to notify; a browser only when you switch it on. Messages go out only while the Home box's own Link is on. Tapping
+  one opens the automation, the device or Settings it is about.
 - Remote help (from Home 2.7, the owner's, in the Home box's Settings): as on a Whombat, the owner lets the Whombat
   Team in for an hour, a day or a week, to Look or to Look and fix, and confirms with their passkey (or in a dialog
   when they have none on that device). A Home box always shows a help code, which the person gives support. Support
@@ -111,6 +130,9 @@ Whombat appliance, shared by the people in the home from their own phones and br
   know where the home is for the sun, Home Assistant didn't take its version back).
 - “It won't switch on: Home Assistant's version couldn't be switched off” → Home Assistant didn't answer; it stays off
   until it does. Try again later.
+- “I get no messages from the Home box” → its own Link is off (Settings says so; the owner turns it on), the phone or
+  browser is off in Phone messages, the kind of message is switched off there, or the phone's own settings block
+  Whombat's notifications (Open settings).
 - “I don't see Automations” → the Home box is older than Home 2.1; update it.
 - “I don't see Favourites, All lights off or Wall screen” → the Home box is older than Home 2.8; update it.
 - “All lights off says some didn't answer” → those lights didn't report back in time; they may still go off. Hovering

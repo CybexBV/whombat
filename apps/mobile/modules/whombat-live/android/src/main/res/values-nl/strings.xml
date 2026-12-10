@@ -28,4 +28,13 @@
   <string name="whombat_push_backup">De back-ups van je Whombat vragen aandacht</string>
   <string name="whombat_push_security">Een beveiligingswijziging op je Whombat</string>
   <string name="whombat_push_generic">Whombat heeft je nodig</string>
+  <string name="whombat_home_widget_label">Whombat Home</string>
+  <string name="whombat_home_widget_description">Je favorieten in Whombat Home en Alle lampen uit, met één tik.</string>
+  <string name="whombat_home_widget_empty">Open Whombat Home in de app om hier je favorieten te zien.</string>
+  <string name="whombat_home_widget_preview_box">Thuis</string>
+  <string name="whombat_home_widget_preview_lights_off">Alle lampen uit</string>
+  <string name="whombat_home_widget_preview_lamp">Keukenlamp</string>
+  <string name="whombat_home_widget_preview_lamp_state">Aan · Keuken</string>
+  <string name="whombat_home_widget_preview_scene">Avond</string>
+  <string name="whombat_home_widget_preview_scene_state">Scène</string>
 </resources>

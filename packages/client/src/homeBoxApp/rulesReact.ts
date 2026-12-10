@@ -5,7 +5,15 @@
  * id. The Home box's live messages (`changed` rules or scenes, `rule_ran`) keep these current (`live.ts`).
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { HomeCallOutput, HomeError, RuleDetail, RuleRow, RuleRun, SceneRow } from '@whombat/home-api/v2';
+import type {
+  HomeCallInput,
+  HomeCallOutput,
+  HomeError,
+  RuleDetail,
+  RuleRow,
+  RuleRun,
+  SceneRow,
+} from '@whombat/home-api/v2';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { newControlRequest } from '../homeBox/control';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
@@ -247,4 +255,100 @@ export function useHomeSceneApply(api: HomeAppApi | null) {
   }, []);
   const clear = useCallback(() => setPress(null), []);
   return { press, apply, clear };
+}
+
+/* Making and changing automations and scenes --------------------------------------------------------------------- */
+
+/** How the Home box read the editor's latest form: checking, its draft, or its refusal. */
+export type HomeDraftState<D> =
+  | { state: 'idle' }
+  | { state: 'checking'; draft: D | null }
+  | { state: 'ready'; draft: D }
+  | { state: 'refused'; error: HomeError | null };
+
+/** How long the editor waits after a change before it asks the Home box again. */
+export const HOME_DRAFT_DELAY_MS = 600;
+
+/**
+ * The live preview: sends the form as a draft (`rules.draft` or `scenes.draft`) once the person stops changing it for a
+ * moment, and only when it differs from what was sent last. An answer to an older form is dropped. `input` null (a
+ * half-filled form) sends nothing and forgets the draft, so Save waits for a draft of what is on the screen.
+ */
+export function useHomeDraft<C extends 'rules.draft' | 'scenes.draft'>(
+  api: HomeAppApi | null,
+  call: C,
+  input: HomeCallInput<C> | null,
+  delayMs: number = HOME_DRAFT_DELAY_MS,
+): HomeDraftState<HomeCallOutput<C>> {
+  const [state, setState] = useState<HomeDraftState<HomeCallOutput<C>>>({ state: 'idle' });
+  const key = input ? JSON.stringify(input) : null;
+  const latest = useRef<string | null>(null);
+  const apiRef = useRef(api);
+  apiRef.current = api;
+  useEffect(() => {
+    latest.current = key;
+    if (key === null) {
+      setState({ state: 'idle' });
+      return;
+    }
+    setState((s) => ({ state: 'checking', draft: s.state === 'ready' ? s.draft : null }));
+    const timer = setTimeout(async () => {
+      const current = apiRef.current;
+      try {
+        if (!current) throw unreachable();
+        const draft = (await current.call(call, JSON.parse(key))) as HomeCallOutput<C>;
+        if (latest.current === key) setState({ state: 'ready', draft });
+      } catch (e) {
+        if (latest.current === key) setState({ state: 'refused', error: homeAppError(e) });
+      }
+    }, delayMs);
+    return () => clearTimeout(timer);
+  }, [call, key, delayMs]);
+  return state;
+}
+
+/** Saving a draft the person sees: a new rule arrives off, a changed one keeps its switch. */
+export function useHomeRuleSave(api: HomeAppApi | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (draft: string) => {
+      if (!api) throw unreachable();
+      return (await api.call('rules.save', { draft })) as RuleDetail;
+    },
+    onSuccess: (detail) => {
+      qc.setQueryData(homeAppQueryKey('rule', { rule: detail.rule }), detail);
+      for (const call of ['rules', 'rules.runs', 'scenes'] as const)
+        void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call }] });
+    },
+  });
+}
+
+/** What a scene change reads again: the scenes, the rooms' buttons, and the automations that apply them. */
+function scenesChanged(qc: ReturnType<typeof useQueryClient>) {
+  for (const call of ['scenes', 'room', 'rules', 'rule'] as const)
+    void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call }] });
+}
+
+/** Saving a scene's draft: it works this way from the next press. */
+export function useHomeSceneSave(api: HomeAppApi | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (draft: string) => {
+      if (!api) throw unreachable();
+      return (await api.call('scenes.save', { draft })) as SceneRow;
+    },
+    onSuccess: () => scenesChanged(qc),
+  });
+}
+
+/** Deleting a scene (the editor asks first); the automations that applied it say so. */
+export function useHomeSceneDelete(api: HomeAppApi | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (scene: string) => {
+      if (!api) throw unreachable();
+      return api.call('scenes.delete', { scene });
+    },
+    onSuccess: () => scenesChanged(qc),
+  });
 }

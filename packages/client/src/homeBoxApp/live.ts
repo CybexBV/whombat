@@ -2,7 +2,7 @@
  * What a Home box says in the person's sealed session, into the query cache (docs/decisions/home.md). The home's own
  * messages (values, Compare, the box, the pause, rooms/devices/settings changed) patch the Home screens' reads as
  * Whombat's `homeBox.message` did; people, invites, joins and the person's own ways in make People read again; remote
- * help (2.7) makes its card read again; a skipped message or a new session reads everything again.
+ * help (2.7) makes its card read again; phone messages (2.8) read the person's devices and settings again; a skipped message or a new session reads everything again.
  */
 import type { QueryClient } from '@tanstack/query-core';
 import type { HomeLiveMessage } from '@whombat/home-api/v2';
@@ -26,8 +26,14 @@ const RULE_CALLS = {
   scenes: ['scenes', 'room', 'rules', 'rule'],
 } as const;
 
+/** What device health changes, from Home API 2.8: the list itself, the overview's counts and the devices' marks. */
+const HEALTH_CALLS = ['health', 'overview', 'devices', 'device', 'room'] as const;
+
 /** What the move from Home Assistant changes, from Home API 2.4: the move itself, its guesses and the card on Home. */
 const MIGRATION_CALLS = ['migration', 'import.review', 'overview', 'homeAssistant'] as const;
+
+/** The person's phone messages, from Home API 2.8: their devices and their settings (both say whether Link is on). */
+const NOTIFY_CALLS = ['notify.devices', 'notify.settings'] as const;
 
 function readAgain(qc: QueryClient, call: string): void {
   void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call }] });
@@ -63,11 +69,13 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
           for (const call of PEOPLE_CALLS[part]) readAgain(qc, call);
         if (part === 'rules' || part === 'scenes') for (const call of RULE_CALLS[part]) readAgain(qc, call);
         if (part === 'migration') for (const call of MIGRATION_CALLS) readAgain(qc, call);
+        if (part === 'health') for (const call of HEALTH_CALLS) readAgain(qc, call);
         if (part === 'remote_help') readRemoteHelpAgain(qc);
         // From 2.8: the person's favourites, which name rooms, devices and scenes; the home mode.
         if (part === 'favourites' || part === 'rooms' || part === 'devices' || part === 'scenes')
           readAgain(qc, 'favourites');
         if (part === 'mode') readAgain(qc, 'mode');
+        if (part === 'notify') for (const call of NOTIFY_CALLS) readAgain(qc, call);
       }
       return true;
     }

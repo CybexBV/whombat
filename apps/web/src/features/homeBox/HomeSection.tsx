@@ -46,6 +46,7 @@ import { DiscoveryPage } from './HomeDiscovery';
 import { EnergyTab } from './HomeEnergy';
 import { useHomeQuickHere } from './HomeQuick';
 import { RoomPageView, RoomsTab } from './HomeRooms';
+import { RuleEditorPage } from './HomeRuleEditor';
 import { AutomationsTab, HomeRulesProvider, RulePage, SwitchOverPage, useHomeRulesSpoken } from './HomeRules';
 import styles from './HomeSection.module.css';
 import { HomeControlsProvider, PauseCard } from './homeControls';
@@ -242,6 +243,8 @@ function Paired({
     page = <CompareSetupPage owner={owner} o={o} w={w} banner={banner} />;
   else if (view.kind === 'rule')
     page = spoken ? <RulePage rule={view.rule} w={w} banner={banner} /> : <NoAutomations />;
+  else if (view.kind === 'ruleEdit')
+    page = spoken ? <RuleEditorPage rule={view.rule} w={w} banner={banner} /> : <NoAutomations />;
   else if (view.kind === 'switchOver')
     page = spoken ? <SwitchOverPage w={w} banner={banner} /> : <NoAutomations />;
   else {

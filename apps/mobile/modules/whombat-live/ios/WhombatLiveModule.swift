@@ -118,6 +118,54 @@ public class WhombatLiveModule: Module {
       }
     }
 
+    /// The Whombat Home widget's snapshot (`apps/mobile/src/live/homeWidget.ts`), in the App Group so the widget reads
+    /// it; without the App Group (the default build) these do nothing and the app sees no snapshot.
+    AsyncFunction("setHomeWidget") { (snapshotJson: String) in
+      guard let group = Self.statusWidgetAppGroup,
+            let defaults = UserDefaults(suiteName: group),
+            let data = snapshotJson.data(using: .utf8),
+            let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+            (obj["v"] as? NSNumber)?.intValue == 1,
+            let box = obj["box"] as? String, !box.isEmpty
+      else { return }
+      let changed = self.state.withLock { () -> Bool in
+        if defaults.string(forKey: Self.homeWidgetDefaultsKey) == snapshotJson { return false }
+        defaults.set(snapshotJson, forKey: Self.homeWidgetDefaultsKey)
+        return true
+      }
+      if changed {
+        WidgetCenter.shared.reloadTimelines(ofKind: Self.homeWidgetKind)
+      }
+    }
+
+    AsyncFunction("clearHomeWidget") { (box: String?) in
+      guard let group = Self.statusWidgetAppGroup,
+            let defaults = UserDefaults(suiteName: group)
+      else { return }
+      let changed = self.state.withLock { () -> Bool in
+        guard let existing = defaults.string(forKey: Self.homeWidgetDefaultsKey) else { return false }
+        let only = box?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !only.isEmpty,
+           let data = existing.data(using: .utf8),
+           let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+           let saved = obj["box"] as? String,
+           saved != only
+        {
+          return false
+        }
+        defaults.removeObject(forKey: Self.homeWidgetDefaultsKey)
+        return true
+      }
+      if changed {
+        WidgetCenter.shared.reloadTimelines(ofKind: Self.homeWidgetKind)
+      }
+    }
+
+    Function("homeWidget") { () -> String? in
+      guard let group = Self.statusWidgetAppGroup, let defaults = UserDefaults(suiteName: group) else { return nil }
+      return defaults.string(forKey: Self.homeWidgetDefaultsKey)
+    }
+
     AsyncFunction("clearStatusWidget") { (applianceId: String?, source: String?) in
       guard let group = Self.statusWidgetAppGroup,
             let defaults = UserDefaults(suiteName: group)
@@ -242,6 +290,8 @@ public class WhombatLiveModule: Module {
   private static let statusWidgetAppGroupInfoKey = "WhombatStatusWidgetAppGroup"
   private static let statusWidgetDefaultsKey = "com.whombat.live.widget.status"
   private static let statusWidgetKind = "WhombatStatusWidget"
+  private static let homeWidgetDefaultsKey = "com.whombat.live.widget.home"
+  private static let homeWidgetKind = "WhombatHomeWidget"
 
   private static var statusWidgetAppGroup: String? {
     guard let value = Bundle.main.object(forInfoDictionaryKey: statusWidgetAppGroupInfoKey) as? String else {

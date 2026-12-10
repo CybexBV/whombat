@@ -372,8 +372,9 @@ private extension View {
 }
 
 /// The Whombat face mark from `@whombat/brand`, drawn as silhouette minus eye/muzzle cutouts so it stays crisp
-/// in light, dark and tinted widget modes without requiring an asset catalog in the extension.
-private struct WhombatMark: View {
+/// in light, dark and tinted widget modes without requiring an asset catalog in the extension. The Home widget
+/// (`WhombatHomeWidget.swift`) draws it too.
+struct WhombatMark: View {
   let color: Color
 
   var body: some View {

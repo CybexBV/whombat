@@ -1,0 +1,445 @@
+/* The automation and scene editors: the Home pages' cards, with fields as the Home box's other forms draw them. */
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  align-items: start;
+  gap: 16px;
+}
+
+.main {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.side {
+  position: sticky;
+  top: 16px;
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.nameField {
+  display: grid;
+  gap: 6px;
+  padding: 16px 20px 18px;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.nameField input {
+  height: 40px;
+  font-size: 15px;
+}
+
+.part {
+  display: grid;
+  gap: 8px;
+  padding: 12px 20px 14px;
+  border-top: 1px solid var(--line);
+}
+
+.part:first-of-type {
+  border-top: 0;
+}
+
+.partHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.fields {
+  flex: 1 1 320px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.word {
+  color: var(--mut);
+  font-size: 13.5px;
+}
+
+.input,
+.select {
+  height: 34px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 10px;
+  border: 1px solid var(--line2);
+  border-radius: 9px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13.5px;
+}
+
+.input:focus-visible,
+.select:focus-visible,
+.day:focus-visible,
+.iconBtn:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.input[aria-invalid="true"],
+.select[aria-invalid="true"] {
+  border-color: var(--warn);
+}
+
+.number {
+  width: 92px;
+}
+
+.time {
+  width: 112px;
+}
+
+.wide {
+  flex: 1 1 260px;
+}
+
+.unit {
+  color: var(--mut);
+  font-size: 13.5px;
+}
+
+.hint {
+  margin: 0;
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+.problem {
+  margin: 0;
+  color: var(--warn-text);
+  font-size: 13px;
+}
+
+.acts {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.iconBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-button-small);
+  background: none;
+  color: var(--mut);
+  cursor: pointer;
+}
+
+.iconBtn:hover:not(:disabled) {
+  background: var(--sel);
+  color: var(--ink);
+}
+
+.iconBtn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.days {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.day {
+  height: 30px;
+  min-width: 40px;
+  padding: 0 8px;
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--ink2);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.day[aria-pressed="true"] {
+  border-color: var(--btn);
+  background: var(--btn);
+  color: var(--btnfg);
+}
+
+.nested {
+  display: grid;
+  gap: 8px;
+  margin-left: 4px;
+  padding-left: 12px;
+  border-left: 2px solid var(--line);
+}
+
+.nestedRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--line);
+}
+
+.none {
+  margin: 0;
+  padding: 4px 20px 14px;
+  color: var(--mut);
+  font-size: 13.5px;
+}
+
+.says {
+  margin: 0;
+  padding: 0 20px 4px;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.saysMuted {
+  color: var(--mut);
+  font-size: 14px;
+}
+
+.list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 10px 20px 0;
+  list-style: none;
+  color: var(--ink2);
+  font-size: 13.5px;
+}
+
+.listTitle {
+  margin: 12px 20px 0;
+  color: var(--mut);
+  font: 500 10.5px var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.note {
+  margin: 14px 20px 18px;
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.refused {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 0 20px 18px;
+  color: var(--warn-text);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.checking {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 20px 16px;
+  color: var(--mut);
+  font-size: 13.5px;
+}
+
+.saveBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.saveBar button:disabled,
+.dialogActs button:disabled {
+  opacity: 0.45;
+}
+
+/* The scene editor, in a dialog: its head and actions stay, what is between scrolls. */
+.dialog {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.dialogField {
+  display: grid;
+  gap: 6px;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.dialogField input {
+  height: 40px;
+  font-size: 15px;
+}
+.dialogHead {
+  display: grid;
+  gap: 4px;
+}
+
+.dialogHead h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.dialogHead small {
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.dialogBody {
+  display: grid;
+  gap: 14px;
+  max-height: min(60vh, 600px);
+  margin: 0 -4px;
+  padding: 0 4px 2px;
+  overflow-y: auto;
+}
+
+.sceneSets {
+  display: grid;
+  gap: 8px;
+}
+
+.dialogSays {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-button-large);
+  background: var(--side);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.dialogActs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.dialogActs .end {
+  margin-left: auto;
+}
+
+@media (max-width: 1080px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .side {
+    position: static;
+  }
+}
+
+@media (max-width: 720px) {
+  .part {
+    padding: 12px 14px 14px;
+  }
+
+  .nameField {
+    padding: 14px;
+  }
+
+  .none {
+    padding: 4px 14px 14px;
+  }
+
+  .input,
+  .select,
+  .day,
+  .iconBtn {
+    min-height: 44px;
+  }
+
+  .iconBtn {
+    width: 44px;
+  }
+
+  .select.wide {
+    flex-basis: 100%;
+  }
+
+  /* Each row's own buttons stay at its right, beside its kind and fields. */
+  .partHead {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+
+  .partHead > :not(.acts) {
+    grid-column: 1;
+  }
+
+  .partHead > .acts {
+    grid-row: 1;
+    grid-column: 2;
+  }
+}
+
+/* A phone message's fields: who gets it, its title and words, urgent. */
+.notify {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.notifyField {
+  display: grid;
+  gap: 4px;
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+.textarea {
+  height: auto;
+  min-height: 60px;
+  padding: 8px 10px;
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+}
+
+.day:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* A message's fields take the row under its kind, the way a form reads. */
+.partHead:has(> .fields > .notify) > .fields {
+  flex-basis: 100%;
+}
