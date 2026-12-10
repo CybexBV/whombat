@@ -14,6 +14,7 @@ import {
   type HomeSwitchOverCardView,
   type HomeSwitchOverSection,
   type HomeViewOptions,
+  homeRuleEditorWords,
   homeRuleHaLine,
   homeRuleRowView,
   homeRulesWords,
@@ -26,7 +27,7 @@ import {
   useHomeSceneApply,
 } from '@whombat/client/home-box-app/react';
 import type { AgentLook } from '@whombat/core';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { WhombatAvatar } from '../../avatars/Avatars';
 import { homeFill } from '../../data/homeSection';
@@ -39,6 +40,8 @@ import {
   Clock,
   type LucideIcon,
   Pause,
+  Pencil,
+  Plus,
   Sparkles,
   TriangleAlert,
   Zap,
@@ -270,6 +273,57 @@ export function HomeAssistantButton({
   );
 }
 
+/**
+ * A button of the editors (Edit, New automation, New scene): an icon and its words, quiet, or filled as the page's one
+ * primary button. 44 tall.
+ */
+export function HomeEditorButton({
+  label,
+  spoken,
+  icon: Icon = Pencil,
+  onPress,
+  primary = false,
+  pressed,
+}: {
+  label: string;
+  /** What VoiceOver and TalkBack read, when the words alone don't say what it edits. */
+  spoken?: string;
+  icon?: LucideIcon;
+  onPress: () => void;
+  primary?: boolean;
+  /** A switch of a mode (Edit scenes): drawn and read as pressed while on. */
+  pressed?: boolean;
+}) {
+  const theme = useTheme();
+  const filled = primary || pressed === true;
+  return (
+    <Touchable
+      accessibilityRole={pressed === undefined ? 'button' : 'togglebutton'}
+      accessibilityLabel={spoken ?? label}
+      {...(pressed !== undefined && { accessibilityState: { checked: pressed } })}
+      feedback={filled ? 'fade' : 'wash'}
+      ringRadius={10}
+      onPress={onPress}
+      style={{
+        minHeight: 44,
+        borderRadius: 10,
+        paddingHorizontal: primary ? 14 : 10,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        alignSelf: primary ? 'stretch' : 'flex-start',
+        gap: 7,
+        backgroundColor: filled ? theme.colors.btn : 'transparent',
+      }}
+    >
+      <Icon size={16} color={filled ? theme.colors.btnfg : theme.colors.ink2} strokeWidth={1.9} />
+      <Text size={primary ? 14 : 13.5} weight={600} color={filled ? theme.colors.btnfg : theme.colors.ink2}>
+        {label}
+      </Text>
+    </Touchable>
+  );
+}
+
 /* An automation's row ------------------------------------------------------------------------------------------ */
 
 export interface HomeRuleRowOptions {
@@ -295,12 +349,16 @@ export function HomeRuleRow({
   options,
   onOpen,
   onEdit,
+  onChange,
 }: {
   row: RuleRow;
   first: boolean;
   options: HomeRuleRowOptions;
   onOpen: () => void;
+  /** Edit with the assistant. */
   onEdit?: () => void;
+  /** Edit in the app's own editor; a program of the Home box's own has none. */
+  onChange?: () => void;
 }) {
   const theme = useTheme();
   const { names, o, may, switching, edit, agent } = options;
@@ -354,9 +412,20 @@ export function HomeRuleRow({
               </>
             )}
           </View>
-          {may && edit && onEdit ? (
-            <View style={{ marginTop: 6, marginLeft: -8 }}>
-              <HomeAssistantButton label={edit.label} look={edit.look} onPress={onEdit} />
+          {may && ((edit && onEdit) || (onChange && row.kind === 'steps')) ? (
+            <View
+              style={{ marginTop: 6, marginLeft: -8, flexDirection: 'row', flexWrap: 'wrap', columnGap: 4 }}
+            >
+              {onChange && row.kind === 'steps' ? (
+                <HomeEditorButton
+                  label={homeRuleEditorWords(o.locale).open.edit}
+                  spoken={`${homeRuleEditorWords(o.locale).open.edit} ${row.name}`}
+                  onPress={onChange}
+                />
+              ) : null}
+              {edit && onEdit ? (
+                <HomeAssistantButton label={edit.label} look={edit.look} onPress={onEdit} />
+              ) : null}
             </View>
           ) : null}
         </View>
@@ -540,11 +609,14 @@ function SceneButton({
   state,
   paused,
   onPress,
+  spoken,
 }: {
   name: string;
   state: 'sending' | 'done' | 'partly' | null;
   paused: boolean;
   onPress: () => void;
+  /** Read instead of the name: “Edit Dinner” while the scenes are being edited. */
+  spoken?: string;
 }) {
   const theme = useTheme();
   const edge =
@@ -558,7 +630,7 @@ function SceneButton({
   return (
     <Touchable
       accessibilityRole="button"
-      accessibilityLabel={name}
+      accessibilityLabel={spoken ?? name}
       accessibilityState={{ disabled: paused, busy: state === 'sending' }}
       disabled={paused || state === 'sending'}
       feedback="wash"
@@ -608,6 +680,7 @@ export function HomeScenesCard({
   o,
   edit,
   empty,
+  editor,
 }: {
   app: HomeAppApi;
   scenes: readonly { scene: string; name: string }[];
@@ -619,9 +692,17 @@ export function HomeScenesCard({
   edit: { label: string; look: AgentLook | null; onPress: () => void } | null;
   /** “No scenes here yet.” with New with the assistant, for those who have it, where there are none. */
   empty?: { text: string; label: string; look: AgentLook | null; onPress: () => void } | null;
+  /**
+   * The app's own scene editor, for owners and admins: New scene, and Edit scenes, after which a scene's button opens
+   * its editor instead of applying it.
+   */
+  editor?: { onNew: () => void; onOpen: (scene: string) => void } | null;
 }) {
   const theme = useTheme();
   const w = homeRulesWords(o.locale).scenes;
+  const ew = homeRuleEditorWords(o.locale);
+  const [editing, setEditing] = useState(false);
+  const changing = !!editor && editing && scenes.length > 0;
   const { press, apply, clear } = useHomeSceneApply(app);
   const pressed = press ? scenes.find((s) => s.scene === press.scene) : undefined;
   const line = press && pressed ? homeScenePressLine(press, pressed.name, { ...o, names }) : null;
@@ -631,7 +712,7 @@ export function HomeScenesCard({
     const id = setTimeout(clear, clearAfter);
     return () => clearTimeout(id);
   }, [clearAfter, clear]);
-  if (scenes.length === 0 && !empty) return null;
+  if (scenes.length === 0 && !empty && !editor) return null;
   const stateOf = (scene: string): 'sending' | 'done' | 'partly' | null => {
     if (!press || press.scene !== scene) return null;
     if (press.state === 'sending') return 'sending';
@@ -669,20 +750,35 @@ export function HomeScenesCard({
               <SceneButton
                 key={s.scene}
                 name={s.name}
-                state={stateOf(s.scene)}
-                paused={paused}
-                onPress={() => void apply(s.scene)}
+                state={changing ? null : stateOf(s.scene)}
+                paused={paused && !changing}
+                onPress={() => (changing && editor ? editor.onOpen(s.scene) : void apply(s.scene))}
+                {...(changing && { spoken: homeFill(ew.scene.edit, { name: s.name }) })}
               />
             ))}
           </View>
-        ) : empty ? (
+        ) : empty || editor ? (
           <View style={{ gap: 6 }}>
             <Text size={13.5} color={theme.colors.mut}>
-              {empty.text}
+              {empty?.text ?? w.none}
             </Text>
-            <View style={{ marginLeft: -8 }}>
-              <HomeAssistantButton label={empty.label} look={empty.look} onPress={empty.onPress} />
-            </View>
+            {empty ? (
+              <View style={{ marginLeft: -8 }}>
+                <HomeAssistantButton label={empty.label} look={empty.look} onPress={empty.onPress} />
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+        {editor ? (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 10, marginLeft: -10 }}>
+            <HomeEditorButton label={ew.open.newScene} icon={Plus} onPress={editor.onNew} />
+            {scenes.length ? (
+              <HomeEditorButton
+                label={ew.open.editScenes}
+                pressed={editing}
+                onPress={() => setEditing((on) => !on)}
+              />
+            ) : null}
           </View>
         ) : null}
         <View accessibilityLiveRegion="polite" accessible={!!line} accessibilityLabel={line?.text}>
@@ -714,6 +810,7 @@ export function HomeRoomRulesCard({
   options,
   onOpen,
   onEdit,
+  onChange,
   onAll,
   o,
 }: {
@@ -722,6 +819,7 @@ export function HomeRoomRulesCard({
   options: HomeRuleRowOptions;
   onOpen: (rule: RuleRow) => void;
   onEdit?: (rule: RuleRow) => void;
+  onChange?: (rule: RuleRow) => void;
   onAll: () => void;
   o: HomeViewOptions;
 }) {
@@ -757,6 +855,7 @@ export function HomeRoomRulesCard({
           options={options}
           onOpen={() => onOpen(rule)}
           {...(onEdit && { onEdit: () => onEdit(rule) })}
+          {...(onChange && { onChange: () => onChange(rule) })}
         />
       ))}
     </HomeCard>

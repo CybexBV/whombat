@@ -5,7 +5,7 @@
  * (`../homeBox/fake`) and People's calls from a list kept here, and says what changed as the Home box would. The
  * made-up Whombat answers its own calls: the Home box it links, the one showing letters, and joining by them.
  */
-import { HOME_API as HOME_API_1 } from '@whombat/home-api';
+import { type DevicePage, HOME_API as HOME_API_1 } from '@whombat/home-api';
 import {
   HOME_API,
   HOME_CALLS,
@@ -236,6 +236,12 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     now,
     owner: PEOPLE.mara.name,
     emit,
+    person: (id) => people.find((p) => p.person === id)?.name ?? null,
+    device: async (device) => {
+      const { body } = await home.call({ api: HOME_API_1, lang: 'en', call: 'device', input: { device } });
+      const res = body as { ok: boolean; output?: unknown };
+      return res.ok ? (res.output as DevicePage) : null;
+    },
     control: async (input) => {
       const { body } = await home.call({ api: HOME_API_1, lang: 'en', call: 'control', input });
       const answer = body as { ok: boolean; output?: unknown; error?: HomeError };

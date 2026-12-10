@@ -9,7 +9,7 @@
  * API 2's own schemas, so it can't show anyone more than a real Home box would. The home's own pages (rooms, devices,
  * energy, settings) come from the made-up home of the fixture fake (`../homeBox/fake`).
  */
-import { HOME_API as HOME_API_1 } from '@whombat/home-api';
+import { type DevicePage, HOME_API as HOME_API_1 } from '@whombat/home-api';
 import {
   AppFrame,
   askerRefusal,
@@ -362,6 +362,12 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     now,
     owner: home.people.find((p) => p.role === 'owner')?.name ?? 'Owner',
     emit: (message) => live(() => true, message),
+    person: (id) => home.people.find((p) => p.person === id)?.name ?? null,
+    device: async (device) => {
+      const { body } = await made.call({ api: HOME_API_1, lang: 'en', call: 'device', input: { device } });
+      const res = body as { ok: boolean; output?: unknown };
+      return res.ok ? (res.output as DevicePage) : null;
+    },
     control: async (input) => {
       const { body } = await made.call({ api: HOME_API_1, lang: 'en', call: 'control', input });
       const res = body as { ok: boolean; output?: unknown; error?: HomeError };

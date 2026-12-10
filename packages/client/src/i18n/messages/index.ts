@@ -21,6 +21,7 @@ import { HOME_BOX_APP_WORDS } from './homeBoxApp';
 import { HOME_RULES_WORDS } from './homeBoxRules';
 import { HOME_HEALTH_WORDS } from './homeHealth';
 import { HOME_MIGRATE_WORDS } from './homeMigrate';
+import { HOME_RULE_EDITOR_WORDS } from './homeRuleEditor';
 import { HOME_SETUP_WORDS } from './homeSetup';
 import { HOST_MANAGED_AREAS } from './hostManaged';
 import { HOST_OPTION_WORDS } from './hostOptions';
@@ -68,6 +69,7 @@ const AREAS = [
   HOME_BOX_APP_WORDS,
   HOME_RULES_WORDS,
   HOME_HEALTH_WORDS,
+  HOME_RULE_EDITOR_WORDS,
   HOME_SETUP_WORDS,
   HOME_MIGRATE_WORDS,
   FINANCE_STANDING_WORDS,

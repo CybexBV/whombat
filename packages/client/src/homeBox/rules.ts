@@ -911,6 +911,17 @@ export function homeRulePageView(
           };
         })
       : [];
+  // From 2.8 a run also says how each of its phone messages went.
+  const notifiedOf = (run: RunSummary | RuleRun): HomeRuleSentView[] =>
+    'notified' in run && run.notified
+      ? run.notified.map((m) => {
+          const wanted = `“${m.title}”`;
+          const lead = w.page.notified;
+          const state =
+            m.reached > 0 || !m.why ? w.page.notifiedReached(m.reached) : w.page.notifiedWhy[m.why];
+          return { text: fill(lead, { wanted }), lead, wanted, state, warn: m.why !== null };
+        })
+      : [];
   const program = detail.body.kind === 'program' ? detail.body.program : null;
   const counterparts = detail.takesOver;
   const first = counterparts[0];
@@ -920,7 +931,7 @@ export function homeRulePageView(
     runs: runs.map((run) => ({
       ...homeRunLine(run, o),
       run: run.run,
-      sent: sentOf(run),
+      sent: [...sentOf(run), ...notifiedOf(run)],
       time: homeRunTime(run.at, o),
       said: homeRunLine(run, { ...o, bare: true }).text,
     })),
