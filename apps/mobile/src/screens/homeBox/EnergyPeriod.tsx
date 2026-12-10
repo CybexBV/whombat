@@ -638,6 +638,7 @@ function LabelledSwitch({
         onValueChange={onChange}
         accessibilityLabel={label}
         {...switchColors(theme, value)}
+        style={{ minHeight: 44 }}
       />
     </View>
   );
