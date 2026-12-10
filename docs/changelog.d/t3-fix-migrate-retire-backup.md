@@ -1,1 +1,0 @@
-- Guided passkey setup now retires older passkeys cleanly on Whombats without remote backups, keeps backup verification in sync with Control, and shows the real backup message instead of a generic error if backup verification still needs to wait or an update is required.
