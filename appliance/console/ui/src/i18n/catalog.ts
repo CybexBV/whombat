@@ -256,7 +256,7 @@ export const EN = {
   'installer.reachSay': 'Pick how you’ll find your way back to the burrow.',
   'installer.reachEasy': 'Easy',
   'installer.reachRecommended': 'Recommended',
-  'installer.reachLinkPrice': 'First month free, then €2.50 a month or €25 a year',
+  'installer.reachLinkPrice': 'First month free, then €4 a month for up to 3 Whombats',
   'installer.reachLinkPoints.openYourWhombat':
     'Open your Whombat from anywhere, with nothing to set up on your devices',
   'installer.reachLinkPoints.itsOwnSecureHint': 'Its own secure web address',
@@ -990,7 +990,7 @@ export const NL = {
   'installer.reachSay': 'Kies hoe je de weg terug naar je hol wilt vinden.',
   'installer.reachEasy': 'Makkelijk',
   'installer.reachRecommended': 'Aanbevolen',
-  'installer.reachLinkPrice': 'De eerste maand gratis, daarna €2,50 per maand of €25 per jaar',
+  'installer.reachLinkPrice': 'Eerste maand gratis, daarna €4 per maand voor maximaal 3 Whombats',
   'installer.reachLinkPoints.openYourWhombat':
     'Open je Whombat overal, zonder iets in te stellen op je apparaten',
   'installer.reachLinkPoints.itsOwnSecureHint': 'Een eigen, veilig webadres',
