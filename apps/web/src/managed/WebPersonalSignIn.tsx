@@ -7,19 +7,24 @@
  */
 import {
   type ApplianceRegistry,
+  type ControlApi,
   holdBackupKey,
   type KnownAppliance,
   type LinkedBox,
+  PASSKEY_PREPARED_MS,
   PasskeyError,
   type PersonalSignIn,
   type PersonalSignInOutcome,
   PinConflictError,
+  type PreparedPersonalSignIn,
   personalPasskeyOpenedWords,
+  preparePersonalSignIn,
   signInWithPersonalPasskey,
 } from '@whombat/client/managed';
 import { type ApplianceSession, ConnectError, createSecureSession } from '@whombat/client/session';
 import { unifiedWords } from '@whombat/client/unified';
 import { HOSTED_APP_RP_ID, PERSONAL_PASSKEY_RP_ID, personalPasskeyRpIdFor } from '@whombat/protocol/session';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { AuthLayout } from '../app/auth/AuthLayout';
 import { Button } from '../components/Button';
 import { StatusDot } from '../components/StatusDot';
@@ -189,13 +194,61 @@ export function keepWebPersonalSignedIn(
   return { opened, homes, open, needsResult };
 }
 
+/**
+ * Pre-fetches discoverable `app.whombat.com` sign-in options while an unlock button is shown, so clicking it calls
+ * `navigator.credentials.get` synchronously inside the click gesture (matching `SignInScreen`).
+ */
+export function usePreparedPersonalSignIn(
+  control: Pick<ControlApi, 'personalPasskeyOptions'> | null | undefined,
+  endpoint: string | null | undefined,
+  active: boolean,
+): { take(): PreparedPersonalSignIn | null; refresh(): void } {
+  const readyRef = useRef<{ ready: PreparedPersonalSignIn; at: number } | null>(null);
+  const seqRef = useRef(0);
+
+  const load = useCallback(() => {
+    if (!active || !control?.personalPasskeyOptions || !endpoint) {
+      readyRef.current = null;
+      return;
+    }
+    const seq = ++seqRef.current;
+    void preparePersonalSignIn(control, endpoint, HOSTED_APP_RP_ID)
+      .then((ready) => {
+        if (seqRef.current === seq) readyRef.current = { ready, at: Date.now() };
+      })
+      .catch(() => {
+        if (seqRef.current === seq) readyRef.current = null;
+      });
+  }, [active, control, endpoint]);
+
+  useEffect(() => {
+    load();
+    return () => {
+      seqRef.current += 1;
+      readyRef.current = null;
+    };
+  }, [load]);
+
+  const take = useCallback((): PreparedPersonalSignIn | null => {
+    const cur = readyRef.current;
+    readyRef.current = null;
+    if (!cur || !endpoint) return null;
+    if (cur.ready.endpoint !== endpoint || Date.now() - cur.at >= PASSKEY_PREPARED_MS) return null;
+    return cur.ready;
+  }, [endpoint]);
+
+  return useMemo(() => ({ take, refresh: load }), [take, load]);
+}
+
 /** Runs `signInWithPersonalPasskey` under `app.whombat.com` from `HomeFlow` or invited-member unlock. */
 export async function openAllWithPersonalPasskey(input: {
   env: ManagedEnvironment;
   keyPair: EndpointKey;
   registry: ApplianceRegistry;
   linkBoxes?: readonly LinkedBox[];
-  /** Optional `app.whombat.com` credential id hint from `control.yourKey()` to focus the OS prompt. */
+  /** Pre-fetched discoverable options so `navigator.credentials.get` fires inside the user's click gesture. */
+  prepared?: PreparedPersonalSignIn | null;
+  /** Optional `app.whombat.com` credential id filter (omitted for discoverable sign-in so password managers intercept). */
   allowCredentialIds?: readonly string[];
 }): Promise<{ result: PersonalSignIn; kept: ReturnType<typeof keepWebPersonalSignedIn> }> {
   const result = await signInWithPersonalPasskey(
@@ -208,6 +261,7 @@ export async function openAllWithPersonalPasskey(input: {
     },
     {
       rpId: HOSTED_APP_RP_ID,
+      ...(input.prepared ? { prepared: input.prepared } : {}),
       ...(input.allowCredentialIds && input.allowCredentialIds.length > 0
         ? { allowCredentialIds: input.allowCredentialIds }
         : {}),
