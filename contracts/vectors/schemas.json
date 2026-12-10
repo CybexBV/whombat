@@ -52948,6 +52948,324 @@
           }
         }
       }
+    },
+    {
+      "schema": "HostMetricsResponse",
+      "name": "the owner’s charge limit",
+      "valid": true,
+      "value": {
+        "v": 1,
+        "metrics": {
+          "now": {
+            "at": "2026-10-11T09:20:10Z",
+            "cpuPermille": 40,
+            "cores": 4,
+            "memoryTotalBytes": 16700000000,
+            "memoryUsedBytes": 1800000000,
+            "containersMemoryBytes": 600000000,
+            "uplink": [
+              "enp5s0"
+            ],
+            "power": {
+              "source": "battery",
+              "percent": 72,
+              "charging": false,
+              "minutesLeft": 190,
+              "chargeLimit": 80,
+              "since": "2026-10-20T00:14:00Z",
+              "chargeControl": {
+                "takes": "level",
+                "choice": 80
+              }
+            }
+          },
+          "disks": {
+            "data": {
+              "totalBytes": 93000000000,
+              "usedBytes": 43000000000,
+              "freeBytes": 49000000000,
+              "parts": [
+                {
+                  "key": "containers",
+                  "bytes": 24600000000
+                },
+                {
+                  "key": "work",
+                  "bytes": 8000000000
+                }
+              ]
+            },
+            "system": {
+              "totalBytes": 42000000000,
+              "usedBytes": 5800000000,
+              "freeBytes": 34000000000
+            },
+            "backup": null
+          },
+          "series": {
+            "range": "day",
+            "start": "2026-10-10T09:20:00Z",
+            "stepS": 300,
+            "points": [
+              {
+                "cpuPermille": 125,
+                "cpuPeakPermille": 610,
+                "memoryUsedBytes": 1800000000,
+                "inBytes": 5400000,
+                "outBytes": 120000
+              }
+            ]
+          },
+          "days": [
+            {
+              "date": "2026-10-11",
+              "inBytes": 2240000000,
+              "outBytes": 40700000
+            }
+          ],
+          "timeZone": "Europe/Amsterdam",
+          "measuringSince": "2026-10-11T08:00:00Z"
+        }
+      }
+    },
+    {
+      "schema": "HostMetricsResponse",
+      "name": "only the machine’s own battery care",
+      "valid": true,
+      "value": {
+        "v": 1,
+        "metrics": {
+          "now": {
+            "at": "2026-10-11T09:20:10Z",
+            "cpuPermille": 40,
+            "cores": 4,
+            "memoryTotalBytes": 16700000000,
+            "memoryUsedBytes": 1800000000,
+            "containersMemoryBytes": 600000000,
+            "uplink": [
+              "enp5s0"
+            ],
+            "power": {
+              "source": "battery",
+              "percent": 72,
+              "charging": false,
+              "minutesLeft": 190,
+              "chargeLimit": 80,
+              "since": "2026-10-20T00:14:00Z",
+              "chargeControl": {
+                "takes": "own",
+                "choice": 100
+              }
+            }
+          },
+          "disks": {
+            "data": {
+              "totalBytes": 93000000000,
+              "usedBytes": 43000000000,
+              "freeBytes": 49000000000,
+              "parts": [
+                {
+                  "key": "containers",
+                  "bytes": 24600000000
+                },
+                {
+                  "key": "work",
+                  "bytes": 8000000000
+                }
+              ]
+            },
+            "system": {
+              "totalBytes": 42000000000,
+              "usedBytes": 5800000000,
+              "freeBytes": 34000000000
+            },
+            "backup": null
+          },
+          "series": {
+            "range": "day",
+            "start": "2026-10-10T09:20:00Z",
+            "stepS": 300,
+            "points": [
+              {
+                "cpuPermille": 125,
+                "cpuPeakPermille": 610,
+                "memoryUsedBytes": 1800000000,
+                "inBytes": 5400000,
+                "outBytes": 120000
+              }
+            ]
+          },
+          "days": [
+            {
+              "date": "2026-10-11",
+              "inBytes": 2240000000,
+              "outBytes": 40700000
+            }
+          ],
+          "timeZone": "Europe/Amsterdam",
+          "measuringSince": "2026-10-11T08:00:00Z"
+        }
+      }
+    },
+    {
+      "schema": "HostMetricsResponse",
+      "name": "a charge limit below 50",
+      "valid": false,
+      "value": {
+        "v": 1,
+        "metrics": {
+          "now": {
+            "at": "2026-10-11T09:20:10Z",
+            "cpuPermille": 40,
+            "cores": 4,
+            "memoryTotalBytes": 16700000000,
+            "memoryUsedBytes": 1800000000,
+            "containersMemoryBytes": 600000000,
+            "uplink": [
+              "enp5s0"
+            ],
+            "power": {
+              "source": "battery",
+              "percent": 72,
+              "charging": false,
+              "minutesLeft": 190,
+              "chargeLimit": 80,
+              "since": "2026-10-20T00:14:00Z",
+              "chargeControl": {
+                "takes": "level",
+                "choice": 40
+              }
+            }
+          },
+          "disks": {
+            "data": {
+              "totalBytes": 93000000000,
+              "usedBytes": 43000000000,
+              "freeBytes": 49000000000,
+              "parts": [
+                {
+                  "key": "containers",
+                  "bytes": 24600000000
+                },
+                {
+                  "key": "work",
+                  "bytes": 8000000000
+                }
+              ]
+            },
+            "system": {
+              "totalBytes": 42000000000,
+              "usedBytes": 5800000000,
+              "freeBytes": 34000000000
+            },
+            "backup": null
+          },
+          "series": {
+            "range": "day",
+            "start": "2026-10-10T09:20:00Z",
+            "stepS": 300,
+            "points": [
+              {
+                "cpuPermille": 125,
+                "cpuPeakPermille": 610,
+                "memoryUsedBytes": 1800000000,
+                "inBytes": 5400000,
+                "outBytes": 120000
+              }
+            ]
+          },
+          "days": [
+            {
+              "date": "2026-10-11",
+              "inBytes": 2240000000,
+              "outBytes": 40700000
+            }
+          ],
+          "timeZone": "Europe/Amsterdam",
+          "measuringSince": "2026-10-11T08:00:00Z"
+        }
+      }
+    },
+    {
+      "schema": "HostBatteryRequest",
+      "name": "base",
+      "valid": true,
+      "value": {
+        "v": 1,
+        "chargeLimit": 80
+      }
+    },
+    {
+      "schema": "HostBatteryRequest",
+      "name": "no limit",
+      "valid": true,
+      "value": {
+        "v": 1,
+        "chargeLimit": 100
+      }
+    },
+    {
+      "schema": "HostBatteryRequest",
+      "name": "the lowest",
+      "valid": true,
+      "value": {
+        "v": 1,
+        "chargeLimit": 50
+      }
+    },
+    {
+      "schema": "HostBatteryRequest",
+      "name": "too low",
+      "valid": false,
+      "value": {
+        "v": 1,
+        "chargeLimit": 49
+      }
+    },
+    {
+      "schema": "HostBatteryRequest",
+      "name": "a fraction",
+      "valid": false,
+      "value": {
+        "v": 1,
+        "chargeLimit": 80.5
+      }
+    },
+    {
+      "schema": "HostBatteryRequest",
+      "name": "without a level",
+      "valid": false,
+      "value": {
+        "v": 1
+      }
+    },
+    {
+      "schema": "HostBatteryRequest",
+      "name": "with a member",
+      "valid": false,
+      "value": {
+        "v": 1,
+        "chargeLimit": 80,
+        "now": true
+      }
+    },
+    {
+      "schema": "HostBatteryResponse",
+      "name": "base",
+      "valid": true,
+      "value": {
+        "v": 1,
+        "chargeLimit": 60
+      }
+    },
+    {
+      "schema": "HostBatteryResponse",
+      "name": "above 100",
+      "valid": false,
+      "value": {
+        "v": 1,
+        "chargeLimit": 101
+      }
     }
   ]
 }

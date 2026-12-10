@@ -114,6 +114,28 @@
                       "type": "null"
                     }
                   ]
+                },
+                "chargeControl": {
+                  "type": "object",
+                  "properties": {
+                    "takes": {
+                      "type": "string",
+                      "enum": [
+                        "level",
+                        "own",
+                        "none"
+                      ]
+                    },
+                    "choice": {
+                      "type": "integer",
+                      "minimum": 50,
+                      "maximum": 100
+                    }
+                  },
+                  "required": [
+                    "takes",
+                    "choice"
+                  ]
                 }
               },
               "required": [

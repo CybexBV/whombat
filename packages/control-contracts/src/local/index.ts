@@ -47,6 +47,7 @@ import {
   AsciiText as ascii,
   CableChange,
   CableUse,
+  HostChargeLimit,
   HostHardware,
   HostMetrics,
   HostMetricsRange,
@@ -205,6 +206,13 @@ export const MANAGER_PATHS = {
    * report collected when asked.
    */
   hostHardware: '/v1/host/hardware',
+  /**
+   * Runtime (the owner's `host.battery.set`, 5.130; Whombat battery-care.md): `HostBatteryRequest` →
+   * `HostBatteryResponse`, the level a plugged-in battery stops charging at. The manager keeps it and root's
+   * `whombat-charge-limit` gives it to the firmware. 404 `unavailable` from a manager or image that keeps no choice;
+   * 409 `no_charge_limit` when no battery of the machine takes a limit.
+   */
+  hostBattery: '/v1/host/battery',
   /**
    * Runtime (`host.network` and the desk's network, 0.102, CT-573): `NetworkStateRequest` →
    * `NetworkStateResponse`, the cables, the Wi-Fi card, whether the box reached Whombat and the running change.
@@ -528,6 +536,16 @@ export type HostMetricsRequest = z.infer<typeof HostMetricsRequest>;
 
 export const HostMetricsResponse = z.object({ v: V, metrics: HostMetrics });
 export type HostMetricsResponse = z.infer<typeof HostMetricsResponse>;
+
+/**
+ * `POST /v1/host/battery` (5.130; Whombat battery-care.md): the level a plugged-in battery stops charging at
+ * (`HOST_CHARGE_LIMIT_MIN`–100, 100: no limit). Answers the level the manager now keeps; the firmware holds it a few
+ * seconds later, and `HostNow.power` shows both.
+ */
+export const HostBatteryRequest = z.strictObject({ v: V, chargeLimit: HostChargeLimit });
+export type HostBatteryRequest = z.infer<typeof HostBatteryRequest>;
+export const HostBatteryResponse = z.object({ v: V, chargeLimit: HostChargeLimit });
+export type HostBatteryResponse = z.infer<typeof HostBatteryResponse>;
 
 /* Manager socket: the box's hardware and network (0.102, CT-573) ----------------------------------------------- */
 

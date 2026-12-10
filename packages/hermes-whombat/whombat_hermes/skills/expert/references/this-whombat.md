@@ -24,6 +24,11 @@ Whombat Team.
   you write, and What’s new lists every change.
 - “Quiet hours for changes” (When it may restart, 03:00–05:00 until the person moves it) is a different thing: when
   the care plans’ updates and restarts of the person’s servers run, and when an approval’s “Tonight” runs.
+- Battery: on a laptop or tablet, the battery stops charging at 80 % while plugged in, so it lasts for years and still
+  covers a power cut. The owner can pick 60 % or 100 % (no limit) under Voice and devices. The computer stops charging
+  at the level; it doesn’t drain a fuller battery while plugged in, so a battery charged to full before stays full
+  until Whombat next runs on it. Some computers only have their own battery care (on or off, they pick the level), and
+  some let Whombat set nothing.
 - Voice typing turns speech into text on this Whombat; the recording never leaves it. The Dutch voice speaks Dutch
   answers in a Dutch voice instead of an English one; turning it on means agreeing to its licence, which only the
   person can do.
@@ -57,6 +62,8 @@ Whombat Team.
 - Voice typing → `voice.get`, `voice.update`, `voice.fetchModel` (Fast or Most accurate). The Dutch voice: the person,
   on the page.
 - Hardware → `host.hardware`. What you keep running on the box → `services.list`.
+- “Charge the battery to full”, “stop charging at 60 %” → read `host.metrics` (`now.power.chargeControl`: what the
+  battery takes and the level chosen), then `host.battery.set` with 50–100 (100: no limit).
 - Remote help is the person’s, on their own device: turning it on or off and its visits are on the page
   (`settings_open` `appliance.help`).
 - A diagnostic bundle for support → `diagnostics.create`, `diagnostics.preview` (versions, health, update and backup
@@ -80,7 +87,7 @@ Whombat Team.
 - Settings → Network and access (`appliance.network`): cable, Wi-Fi, Whombat Link, address, Tailscale, Email.
 - Settings → Updates (`appliance.about`): version, Updates from, Ask before updating, When to update, When it may
   restart.
-- Settings → Voice and devices (`appliance.hardware`): voice typing, Bluetooth, the machine’s parts.
+- Settings → Voice and devices (`appliance.hardware`): voice typing, Bluetooth, the battery, the machine’s parts.
 - Settings → Help and about (`appliance.help`): name, Purpose and colour, remote help, Whombat Team, What’s new;
   Diagnostics (`advanced.diagnostics`).
 
@@ -93,6 +100,8 @@ Whombat Team.
   from anywhere off.
 - “It’s slow” → `host.metrics`, then `services.list` for what runs.
 - “Emails stopped” → `host.mail` and whether Link is on.
+- “The battery says 99 % but the limit is 80 %” → normal: the computer stops charging but doesn’t drain it while
+  plugged in. It comes down when Whombat next runs on battery, then charges only to the limit.
 - “Voice typing doesn’t work” → `voice.get`: no model downloaded, not enough room, or a damaged download.
 - “Did support do anything?” → Settings → Help lists each visit and what support did: `settings_open`
   `appliance.help`.

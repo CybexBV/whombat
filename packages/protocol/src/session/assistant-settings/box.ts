@@ -235,6 +235,8 @@ export const BOX_SETTINGS = {
   'host.bluetooth.forget': ask('appliance.hardware', 'Forget a Bluetooth device'),
   'host.bluetooth.pair': change('appliance.hardware', 'Start pairing a Bluetooth device'),
   'host.bluetooth.scan': read('appliance.hardware', 'Look for Bluetooth devices nearby'),
+  // The battery's charge limit: wear against a power cut's minutes, never a risk either way.
+  'host.battery.set': change('appliance.hardware', 'Choose the level the battery stops charging at'),
   'host.cable.set': ask('appliance.network', 'Use Wi-Fi only or the cable again'),
   'host.hardware': read('appliance.hardware', 'Read the box’s hardware'),
   'host.info': read('appliance.overview', 'Read whether services can run on the box'),

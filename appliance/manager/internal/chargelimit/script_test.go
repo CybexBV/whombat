@@ -1,0 +1,211 @@
+package chargelimit
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// Root's whombat-charge-limit (nix/modules/charge-limit.sh) against a made-up /sys/class/power_supply: it reads what
+// the Store writes, and gives each kind of firmware the level the way it takes one.
+
+const script = "../../../nix/modules/charge-limit.sh"
+
+type fakeSys struct {
+	t                    *testing.T
+	root, supplies, seen string
+	store                *Store
+}
+
+func newFakeSys(t *testing.T) *fakeSys {
+	t.Helper()
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("no bash")
+	}
+	root := t.TempDir()
+	f := &fakeSys{t: t, root: root, supplies: filepath.Join(root, "power_supply"), seen: filepath.Join(root, "seen")}
+	s, err := New(File(filepath.Join(root, "manager")), 80)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.store = s
+	return f
+}
+
+// supply makes one power supply with these attributes.
+func (f *fakeSys) supply(name string, attrs map[string]string) {
+	f.t.Helper()
+	dir := filepath.Join(f.supplies, name)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+	for k, v := range attrs {
+		f.write(name, k, v)
+	}
+}
+
+func (f *fakeSys) write(name, attr, v string) {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.supplies, name, attr), []byte(v+"\n"), 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *fakeSys) read(name, attr string) string {
+	f.t.Helper()
+	b, err := os.ReadFile(filepath.Join(f.supplies, name, attr))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return strings.TrimSpace(string(b))
+}
+
+// run runs the script as its unit does and answers what it logged.
+func (f *fakeSys) run() string {
+	f.t.Helper()
+	cmd := exec.Command("bash", "-o", "nounset", script)
+	cmd.Env = append(os.Environ(),
+		"WHOMBAT_CHARGE_LIMIT=80",
+		"WHOMBAT_CHARGE_LIMIT_FILE="+f.store.file,
+		"POWER_SUPPLY="+f.supplies,
+		"SEEN="+f.seen,
+	)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		f.t.Fatalf("%v: %s", err, out)
+	}
+	return string(out)
+}
+
+// The Z13 (asus-wmi): the image's 80 at first, the owner's choice once they make one, and quiet when nothing changed.
+func TestScriptSetsTheLevel(t *testing.T) {
+	t.Parallel()
+	f := newFakeSys(t)
+	f.supply("AC0", map[string]string{"type": "Mains", "online": "1"})
+	f.supply("BAT0", map[string]string{"type": "Battery", "scope": "System", "present": "1", "charge_control_end_threshold": "100"})
+	if out := f.run(); f.read("BAT0", "charge_control_end_threshold") != "80" || !strings.Contains(out, "<5>BAT0: charge limit 80 %") {
+		t.Fatalf("image's level: %q", out)
+	}
+	if out := f.run(); out != "" {
+		t.Fatalf("logged without a change: %q", out)
+	}
+	if err := f.store.Set(60); err != nil {
+		t.Fatal(err)
+	}
+	f.run()
+	if got := f.read("BAT0", "charge_control_end_threshold"); got != "60" {
+		t.Fatalf("owner's choice: %s", got)
+	}
+	if err := f.store.Set(100); err != nil {
+		t.Fatal(err)
+	}
+	f.run()
+	if got := f.read("BAT0", "charge_control_end_threshold"); got != "100" {
+		t.Fatalf("no limit: %s", got)
+	}
+	// The firmware forgot (asus-wmi writes 100 when the battery is added again): set again.
+	if err := f.store.Set(80); err != nil {
+		t.Fatal(err)
+	}
+	f.run()
+	f.write("BAT0", "charge_control_end_threshold", "100")
+	f.run()
+	if got := f.read("BAT0", "charge_control_end_threshold"); got != "80" {
+		t.Fatalf("after the firmware forgot: %s", got)
+	}
+}
+
+// thinkpad_acpi refuses an end below its start (factory 96): the start comes down first.
+func TestScriptLowersTheStartFirst(t *testing.T) {
+	t.Parallel()
+	f := newFakeSys(t)
+	f.supply("BAT0", map[string]string{"type": "Battery", "charge_control_start_threshold": "96", "charge_control_end_threshold": "100"})
+	f.run()
+	if s, e := f.read("BAT0", "charge_control_start_threshold"), f.read("BAT0", "charge_control_end_threshold"); s != "75" || e != "80" {
+		t.Fatalf("start %s end %s", s, e)
+	}
+}
+
+// dell-laptop holds the level only in Custom; no limit puts Standard back.
+func TestScriptDellCustom(t *testing.T) {
+	t.Parallel()
+	f := newFakeSys(t)
+	f.supply("BAT0", map[string]string{"type": "Battery", "charge_control_end_threshold": "100", "charge_types": "Fast [Standard] Adaptive Custom"})
+	f.run()
+	if e, m := f.read("BAT0", "charge_control_end_threshold"), f.read("BAT0", "charge_types"); e != "80" || m != "Custom" {
+		t.Fatalf("end %s mode %s", e, m)
+	}
+	f.write("BAT0", "charge_types", "Fast Standard Adaptive [Custom]")
+	_ = f.store.Set(100)
+	f.run()
+	if m := f.read("BAT0", "charge_types"); m != "Standard" {
+		t.Fatalf("mode %s", m)
+	}
+}
+
+// ideapad-laptop has only its own battery care (Long_Life): on with a limit, off without one.
+func TestScriptOwnBatteryCare(t *testing.T) {
+	t.Parallel()
+	f := newFakeSys(t)
+	f.supply("BAT0", map[string]string{"type": "Battery", "charge_types": "[Standard] Long_Life"})
+	if out := f.run(); f.read("BAT0", "charge_types") != "Long_Life" || !strings.Contains(out, "its own battery care is on") {
+		t.Fatalf("%q", out)
+	}
+	f.write("BAT0", "charge_types", "Standard [Long_Life]")
+	_ = f.store.Set(100)
+	f.run()
+	if m := f.read("BAT0", "charge_types"); m != "Standard" {
+		t.Fatalf("mode %s", m)
+	}
+}
+
+// A firmware that rounds the level (Dell's 55 % at the least) keeps its own: no write every hour. A mouse's battery and
+// an empty slot are left alone.
+func TestScriptLeavesAlone(t *testing.T) {
+	t.Parallel()
+	f := newFakeSys(t)
+	_ = f.store.Set(50)
+	f.supply("BAT0", map[string]string{"type": "Battery", "charge_control_end_threshold": "55"})
+	f.supply("BAT1", map[string]string{"type": "Battery", "present": "0", "charge_control_end_threshold": "100"})
+	f.supply("hidpp_battery_0", map[string]string{"type": "Battery", "scope": "Device", "charge_control_end_threshold": "100"})
+	if err := os.MkdirAll(f.seen, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.seen, "BAT0"), []byte("50 55\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out := f.run(); out != "" {
+		t.Fatalf("logged: %q", out)
+	}
+	for _, name := range []string{"BAT1", "hidpp_battery_0"} {
+		if got := f.read(name, "charge_control_end_threshold"); got != "100" {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+	if got := f.read("BAT0", "charge_control_end_threshold"); got != "55" {
+		t.Errorf("BAT0 written: %s", got)
+	}
+}
+
+// The manager can't point root at another file: a link where the choice lives is no choice.
+func TestScriptRefusesALink(t *testing.T) {
+	t.Parallel()
+	f := newFakeSys(t)
+	other := filepath.Join(f.root, "other")
+	if err := os.WriteFile(other, []byte("60\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(f.store.file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other, f.store.file); err != nil {
+		t.Fatal(err)
+	}
+	f.supply("BAT0", map[string]string{"type": "Battery", "charge_control_end_threshold": "100"})
+	f.run()
+	if got := f.read("BAT0", "charge_control_end_threshold"); got != "80" {
+		t.Fatalf("%s", got)
+	}
+}

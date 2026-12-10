@@ -238,6 +238,11 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   connections that refuse Whombat in the check after the box's address changed, made once no cable change runs.
   While the hosts service reconnects to its servers after the box's address changed, the servers it covers show no dot
   and raise nothing.
+- **The battery** (`managed/host-battery.ts`, [battery-care.md](../decisions/battery-care.md)): on a machine with a
+  battery, plugged in, it stops charging at 80 % unless the owner picks 60 % or 100 % (`host.battery.set`, signed in
+  the appliance's audit log as `battery.charge_limit_set`). The manager keeps the choice and reports it in
+  `host.metrics`' `power.chargeControl`; root's `whombat-charge-limit` gives it to the firmware when it changes, at
+  boot, when a battery or the charger comes or goes, and hourly.
 
 ## Push, remote help and the desk screen
 

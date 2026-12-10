@@ -9,8 +9,11 @@
 # - UPower shuts the box down cleanly when the batteries reach `shutdownAt` percent on battery (percentage policy, not
 #   the time estimate). The manager reads the battery itself for HostNow.power (MG-69); the runtime tells people
 #   (Whombat DK-S…).
-# - Plugged in, the battery is held at `chargeLimit` percent where the firmware takes a limit
-#   (`charge_control_end_threshold`: asus-wmi, thinkpad_acpi, dell, huawei, lg, msi, system76, …).
+# - Plugged in, the battery stops charging at `chargeLimit` percent, or the level its owner chose in the apps (Whombat
+#   battery-care.md): the manager keeps the choice, `whombat-charge-limit` (root) gives it to the
+#   firmware where it takes one (`charge_control_end_threshold`: asus-wmi, thinkpad_acpi, dell-laptop, huawei-wmi,
+#   lg-laptop, msi-ec, system76, toshiba, samsung-galaxybook, …), or turns on the machine's own battery care where that
+#   is all it has (`charge_types` Long_Life: ideapad-laptop, …).
 {
   config,
   lib,
@@ -21,20 +24,21 @@ let
   cfg = config.whombat.power;
   inherit (lib) mkOption types;
 
-  # The charge limit on every system battery that takes one.
-  chargeLimit = pkgs.writeShellScript "whombat-charge-limit" ''
-    for b in /sys/class/power_supply/*; do
-      [ "$(cat "$b/type" 2>/dev/null)" = Battery ] || continue
-      [ "$(cat "$b/scope" 2>/dev/null)" = Device ] && continue
-      t="$b/charge_control_end_threshold"
-      [ -w "$t" ] || continue
-      if echo ${toString cfg.chargeLimit} > "$t"; then
-        echo "''${b##*/}: charging stops at ${toString cfg.chargeLimit} % ($(cat "$t"))"
-      else
-        echo "''${b##*/}: the firmware refused a charge limit of ${toString cfg.chargeLimit} %"
-      fi
-    done
-  '';
+  # The owner's choice (Whombat battery-care.md): the manager keeps it here (chargelimit.File of its folder); no file, or
+  # one that isn't a level, is the image's.
+  choiceFile = "${config.whombat.persistDir}/manager/power/charge-limit";
+
+  chargeLimit = pkgs.writeShellApplication {
+    name = "whombat-charge-limit";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.gnugrep
+      pkgs.gnused
+    ];
+    # A refused write is logged and the next battery still gets its level.
+    bashOptions = [ "nounset" ];
+    text = builtins.readFile ./charge-limit.sh;
+  };
 
   # A laptop or a tablet: the firmware describes a battery (PNP0C0A) or a lid (PNP0C0D) that is present (_STA bit 0).
   # The ACPI namespace is there before any driver loads, so this can't race udev.
@@ -115,8 +119,10 @@ in
       default = 80;
       description = ''
         Plugged in, batteries stop charging at this percentage where the firmware takes a limit
-        (`charge_control_end_threshold`): a battery held at 100 % around the clock wears out. null leaves the
-        firmware's own setting.
+        (`charge_control_end_threshold`), or the machine's own battery care is on (`charge_types` Long_Life): a battery
+        held at 100 % around the clock wears out. The owner may choose another level in the apps (Settings → Voice and
+        devices → Battery; Whombat battery-care.md), which the manager keeps; this is the level until they do. null
+        leaves the firmware's own setting and offers no choice.
       '';
     };
     shutdownAt = mkOption {
@@ -218,20 +224,50 @@ in
         };
       }
       (lib.mkIf (cfg.chargeLimit != null) {
-        # At boot (asus-wmi adds the threshold to the battery after the battery's own `add` event, so a udev rule alone
-        # would miss it) and for a battery added later.
+        # The owner's choice reaches the manager's route (POST /v1/host/battery) only with the image's level: without
+        # it the manager keeps no choice and the apps offer none.
+        systemd.services.whombat-manager.environment.WHOMBAT_CHARGE_LIMIT = toString cfg.chargeLimit;
+        systemd.services.whombat-manager-recovery.environment.WHOMBAT_CHARGE_LIMIT = toString cfg.chargeLimit;
+        # When it runs: at boot, once the platform drivers added their thresholds (asus-wmi adds its own after the
+        # battery's `add` event, and writes 100 into it as it does); when the owner chooses (the manager's file); when
+        # a battery is added or the charger plugged in or out (a firmware may forget the level then); and every hour,
+        # for a driver that loaded late or a firmware that forgot.
         systemd.services.whombat-charge-limit = {
-          description = "Hold the battery at ${toString cfg.chargeLimit} % while plugged in";
+          description = "Stop charging the battery at its level while plugged in";
           wantedBy = [ "multi-user.target" ];
-          after = [ "systemd-udev-trigger.service" ];
+          after = [
+            "systemd-udev-trigger.service"
+            "whombat-persist.target"
+          ];
+          environment = {
+            WHOMBAT_CHARGE_LIMIT = toString cfg.chargeLimit;
+            WHOMBAT_CHARGE_LIMIT_FILE = choiceFile;
+          };
           serviceConfig = {
             Type = "oneshot";
-            RemainAfterExit = true;
-            ExecStart = chargeLimit;
+            ExecStart = lib.getExe chargeLimit;
+            LogLevelMax = "notice";
+          };
+        };
+        systemd.paths.whombat-charge-limit = {
+          description = "Watch the owner's charge limit";
+          wantedBy = [ "paths.target" ];
+          after = [ "whombat-persist.target" ];
+          pathConfig = {
+            PathChanged = choiceFile;
+            Unit = "whombat-charge-limit.service";
+          };
+        };
+        systemd.timers.whombat-charge-limit = {
+          wantedBy = [ "timers.target" ];
+          timerConfig = {
+            OnBootSec = "2min";
+            OnUnitActiveSec = "1h";
           };
         };
         services.udev.extraRules = ''
-          ACTION=="add", SUBSYSTEM=="power_supply", ATTR{type}=="Battery", TEST=="charge_control_end_threshold", ATTR{charge_control_end_threshold}="${toString cfg.chargeLimit}"
+          ACTION=="add", SUBSYSTEM=="power_supply", ATTR{type}=="Battery", RUN+="${config.systemd.package}/bin/systemctl --no-block start whombat-charge-limit.service"
+          ACTION=="change", SUBSYSTEM=="power_supply", ATTR{type}=="Mains|USB", RUN+="${config.systemd.package}/bin/systemctl --no-block start whombat-charge-limit.service"
         '';
       })
       (lib.mkIf (cfg.profile != null || cfg.cpuPreference != null || cfg.gpuPowerLevel != null) {

@@ -65,6 +65,9 @@ type Config struct {
 	Log                     *slog.Logger
 	// Now is the clock (tests); nil: the wall clock.
 	Now func() time.Time
+	// ChargeChoice is the level the box keeps the battery at (chargelimit.Store.Choice, Whombat battery-care.md); nil
+	// on a box that keeps no choice, whose power then has no chargeControl.
+	ChargeChoice func() int
 }
 
 // Sampler measures the box and keeps the history. Run samples; Metrics answers from memory.
@@ -237,7 +240,11 @@ func (s *Sampler) measure(record bool) {
 		}
 	}
 	// The battery (DK-10, MG-69): with every reading, so `since` is as early as the manager can tell.
-	power := s.power.next(readPowerSupplies(s.cfg.Sys), now)
+	reading := readPowerSupplies(s.cfg.Sys)
+	power := s.power.next(reading, now)
+	if power != nil && s.cfg.ChargeChoice != nil {
+		power.ChargeControl = &protocol.HostChargeControl{Takes: reading.takes, Choice: int64(s.cfg.ChargeChoice())}
+	}
 	prevAt, prevCPU, had := s.prevAt, s.prevCPU, s.hasPrev
 	s.prevAt, s.prevCPU, s.prevNet, s.hasPrev = now, cpu, net, true
 	if !record || !had {

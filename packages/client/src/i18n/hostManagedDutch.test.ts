@@ -1,6 +1,7 @@
 import { MAIL_TEST_TEXT } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { backupFileText, backupTimeLeft } from '../backup/model';
+import { batteryText } from '../host/battery';
 import { bluetoothKindText, bluetoothText } from '../host/bluetooth';
 import { formatLinkSpeed, hardwareText } from '../host/hardware';
 import { MAIL_TEXT, mailText } from '../host/mail';
@@ -48,6 +49,7 @@ function said(value: unknown): unknown {
 }
 
 const TABLES: [string, unknown, (locale?: string | null) => unknown][] = [
+  ['BATTERY_TEXT', batteryText('en'), batteryText],
   ['BLUETOOTH_TEXT', bluetoothText('en'), bluetoothText],
   ['HARDWARE_TEXT', hardwareText('en'), hardwareText],
   ['MAIL_TEXT', MAIL_TEXT, mailText],

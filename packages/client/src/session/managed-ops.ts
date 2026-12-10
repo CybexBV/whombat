@@ -185,6 +185,8 @@ import {
   EnrollScreenRequestOutput,
   HomeBoxCallInput,
   HomeBoxCallOutput,
+  HostBatterySetInput,
+  HostBatterySetOutput,
   HostBluetoothCancelInput,
   HostBluetoothConfirmInput,
   HostBluetoothDeviceInput,
@@ -598,6 +600,13 @@ export const sessionOps = {
    */
   hostCableSet: (s: ApplianceSession, use: z.input<typeof HostCableSetInput>['use'], o?: CallOptions) =>
     run(s, 'host.cable.set', HostCableSetInput.parse({ use }), HostCableChangeOutput, o),
+  /**
+   * The level the battery stops charging at while plugged in (Whombat battery-care.md; minor 130,
+   * `BATTERY_CARE_MINOR`): 50–100, 100 no limit; answers the level the box now keeps. Ask only a box whose
+   * `power.chargeControl` says its battery takes one. Refusals: `not_implemented`, `conflict` (`no_charge_limit`).
+   */
+  hostBatterySet: (s: ApplianceSession, chargeLimit: number, o?: CallOptions) =>
+    run(s, 'host.battery.set', HostBatterySetInput.parse({ chargeLimit }), HostBatterySetOutput, o),
   /*
    * Bluetooth (Whombat bluetooth.md BT-02…BT-07; contracts 0.109, feature `host.bluetooth`): the adapter, the
    * paired devices, what the box finds while it looks and the pairing that runs — followed by asking `host.bluetooth`

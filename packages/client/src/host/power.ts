@@ -15,10 +15,18 @@ export interface HostPowerLine {
 /** From 15 % on battery the line is red: the assistant has said so, and Whombat shuts down at 10 % (DK-10). */
 export const HOST_POWER_LOW_PCT = DESK_BATTERY_LOW_PERCENT;
 
+/** How far above its limit a plugged-in battery still counts as kept at it: a firmware stops a point or two past. */
+export const HOST_POWER_KEPT_MARGIN = 2;
+
 /** The power line, or null without a battery. */
 export function hostPowerLine(power: HostPower | null | undefined): HostPowerLine | null {
   if (!power) return null;
-  const text = hostPowerText.line({ ...power, percent: Math.round(power.percent) });
+  const percent = Math.round(power.percent);
+  // “Kept at 80 %” only near the limit: a battery charged fuller before stays fuller, since firmwares stop charging
+  // but don't drain it on the mains (Whombat battery-care.md). Then the line says what it holds.
+  const limit = power.chargeLimit;
+  const kept = limit !== null && limit < 100 && percent <= limit + HOST_POWER_KEPT_MARGIN ? limit : null;
+  const text = hostPowerText.line({ ...power, percent, chargeLimit: kept });
   if (power.source === 'ac') return { source: 'ac', text, tone: 'ok' };
   return { source: 'battery', text, tone: power.percent <= HOST_POWER_LOW_PCT ? 'bad' : 'warn' };
 }

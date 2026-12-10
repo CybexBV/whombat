@@ -1588,7 +1588,8 @@ system battery (a VM, a desktop). No privilege or unit change: `/sys/class/power
 - **percent:** one battery's `capacity` (what the firmware shows and UPower's shutdown at 10 % goes by, NX-166); several
   together by `energy_now/energy_full` (else `charge_*`), else their capacities' mean; kept within 0–100.
 - **charging:** a battery reports `Charging` (held at the limit it says `Not charging`).
-- **chargeLimit:** the first battery's `charge_control_end_threshold` when 1–99 (100 or none: null; NX-167 sets it).
+- **chargeLimit:** the first battery's `charge_control_end_threshold` when 1–99 (100 or none: null; NX-167 sets it,
+  the owner's level since MG-202).
 - **since:** the first reading on battery, kept until a reading on AC (a manager that starts on battery: its first
   reading). The runtime's “on battery for a minute” message counts from it.
 - **minutesLeft** (on battery only): what the batteries hold (`energy_now`, else `charge_now`) over their drain
@@ -3171,3 +3172,24 @@ with the management key; control's answer checked against the contract and answe
 - Checked: `manager/internal/broker` `TestLinkBackupForwarded`, `TestLinkBackupAccessForTheBackupService`,
   `TestLinkBackupAccessNotForTheRuntime`, `TestLinkBackupAccessAfterLinkEnded`; `manager/internal/link`
   `TestOfferAndLinkBackupInTheState`.
+
+## MG-202 The owner's charge limit: kept by the manager, applied by root (2026-12-10; Whombat battery-care.md, protocol 5.130)
+
+- The owner picks the level a plugged-in battery stops charging at (50–100, 100: no limit). `POST /v1/host/battery`
+  (`HostBatteryRequest {v, chargeLimit}`, the runtime only) keeps it in `<manager dir>/power/charge-limit` (beside the
+  metrics, the journal's parent), the number and a newline, 0600, written whole (a temporary file renamed over it).
+  root's `whombat-charge-limit` (NX-535) watches that file and gives the level to the firmware; the manager's sandbox
+  can't write `/sys`. Answers: 200 `{v, chargeLimit}`; 404 `unavailable` on a box that keeps no choice; 409
+  `no_charge_limit` when no battery takes one; 400 for a level outside 50–100.
+- **The image's level** reaches the manager as `WHOMBAT_CHARGE_LIMIT` in both manager units' environment (power.nix),
+  not as a configuration field: the configuration refuses unknown fields and an older known-good manager reads the same
+  file. Without the variable (an image with `chargeLimit = null`) the manager keeps no choice, has no route and reports
+  none. A file that isn't a level counts as no choice, read the same way as root's script reads it (its first line,
+  `[5-9][0-9]` or `100`).
+- **HostNow.power.chargeControl** `{takes, choice}`: `takes` is `level` where a system battery has
+  `charge_control_end_threshold`, else `own` where one offers the charge type `Long_Life`, else `none`; `choice` is the
+  owner's level, else the image's. `chargeLimit` (MG-69) stays what the firmware holds.
+- Checked: `manager/internal/chargelimit` (the store and, against a made-up `/sys/class/power_supply`, root's script:
+  each firmware kind, the start threshold first, Dell's Custom, the own care, a rounded level left alone, a link
+  refused), `manager/internal/hostmetrics` `TestChargeLimitTakes`, `TestSamplerChargeControl`,
+  `manager/internal/broker` `TestHostBatteryRoute`.

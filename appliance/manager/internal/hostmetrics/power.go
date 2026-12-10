@@ -26,6 +26,7 @@ type supply struct {
 	chargeNow, chargeFull           int64
 	currentNow                      int64
 	endThreshold                    int64
+	chargeTypes                     string // charge_types: the modes, the current one in brackets ("[Standard] Long_Life")
 }
 
 // readSupplies lists the power supplies under <sys>/class/power_supply, sorted by name.
@@ -42,7 +43,7 @@ func readSupplies(sys string) []supply {
 			online: num(p, "online"), present: num(p, "present"), capacity: num(p, "capacity"),
 			energyNow: num(p, "energy_now"), energyFull: num(p, "energy_full"), powerNow: num(p, "power_now"),
 			chargeNow: num(p, "charge_now"), chargeFull: num(p, "charge_full"), currentNow: num(p, "current_now"),
-			endThreshold: num(p, "charge_control_end_threshold")}
+			endThreshold: num(p, "charge_control_end_threshold"), chargeTypes: attr(p, "charge_types")}
 		if s.typ == "" {
 			continue
 		}
@@ -82,9 +83,10 @@ type powerReading struct {
 	percent  int64 // 0–100
 	charging bool
 	limit    *int64
-	energy   float64 // what the batteries hold now, µWh (or µAh when they report charges only); -1 unknown
-	drain    float64 // what they give now, µW (or µA), ≥ 0; -1 unknown
-	unit     string  // the pair energy and drain are in: "energy" (µWh, µW) or "charge" (µAh, µA); "" unknown
+	takes    protocol.HostChargeTakes // what a charge limit can be on these batteries (Whombat battery-care.md)
+	energy   float64                  // what the batteries hold now, µWh (or µAh when they report charges only); -1 unknown
+	drain    float64                  // what they give now, µW (or µA), ≥ 0; -1 unknown
+	unit     string                   // the pair energy and drain are in: "energy" (µWh, µW) or "charge" (µAh, µA); "" unknown
 }
 
 // The unit pairs a battery can report what it holds and gives in (MG-71).
@@ -184,7 +186,36 @@ func readPowerSupplies(sys string) *powerReading {
 	if t := bats[0].endThreshold; t >= 1 && t <= 99 {
 		r.limit = &t
 	}
+	r.takes = chargeTakes(bats)
 	return r
+}
+
+// chargeTakes is what root's whombat-charge-limit can do for these batteries (Whombat battery-care.md): set a
+// level where one has charge_control_end_threshold; else turn on the machine's own battery care where one offers the
+// charge type Long_Life; else nothing.
+func chargeTakes(bats []supply) protocol.HostChargeTakes {
+	own := false
+	for _, b := range bats {
+		if b.endThreshold >= 0 {
+			return protocol.HostChargeTakesLevel
+		}
+		for _, t := range strings.Fields(b.chargeTypes) {
+			own = own || strings.Trim(t, "[]") == "Long_Life"
+		}
+	}
+	if own {
+		return protocol.HostChargeTakesOwn
+	}
+	return protocol.HostChargeTakesNone
+}
+
+// ChargeLimitTakes is what a charge limit can be on the system batteries under sys (Whombat battery-care.md); none
+// without a battery.
+func ChargeLimitTakes(sys string) protocol.HostChargeTakes {
+	if r := readPowerSupplies(sys); r != nil {
+		return r.takes
+	}
+	return protocol.HostChargeTakesNone
 }
 
 // drainKept is how many readings the time left averages over (a minute at the sampler's 10 s): a laptop's power draw

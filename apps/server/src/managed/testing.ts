@@ -14,6 +14,7 @@ import {
 import {
   CableChangeResponse,
   CableSetRequest,
+  HostBatteryRequest,
   HostHardwareResponse,
   type HostMetricsRequest,
   HostMetricsResponse,
@@ -583,6 +584,31 @@ export class FakeManager implements ManagerPort {
       throw new ManagerCallError(MANAGER_PATHS.updateWindow, 400, 'bad_request', 'the same hour twice');
     this.window = { anyTime, start, end, timeZone };
     return { v: 1 as const, window: this.window };
+  }
+  /**
+   * The battery's charge limit (battery-care.md) as the manager keeps it: null answers 404, as a box that keeps no
+   * choice; `batteryTakes` false answers 409 `no_charge_limit`, as a machine whose battery takes none.
+   */
+  chargeLimit: number | null = 80;
+  batteryTakes = true;
+  async hostBattery(request: z.input<typeof HostBatteryRequest>) {
+    const { chargeLimit } = HostBatteryRequest.parse(request);
+    if (this.chargeLimit === null)
+      throw new ManagerCallError(
+        MANAGER_PATHS.hostBattery,
+        404,
+        'unavailable',
+        'this box keeps no charge limit',
+      );
+    if (!this.batteryTakes)
+      throw new ManagerCallError(
+        MANAGER_PATHS.hostBattery,
+        409,
+        'no_charge_limit',
+        'no battery takes a limit',
+      );
+    this.chargeLimit = chargeLimit;
+    return { v: 1 as const, chargeLimit };
   }
   /** What the owner's “Check for updates” finds (check-for-updates.md), or the error the manager answers. */
   checkAnswer: UpdateCheckResponse | Error = { v: 1, result: 'none', nextCheckS: 3600 };

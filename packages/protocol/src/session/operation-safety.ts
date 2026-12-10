@@ -817,6 +817,9 @@ const TABLE = {
   'host.wifi.forget': NEVER,
   // Wi-Fi only or the cable again (3.13) changes the box's network outside any receipt: never resent by itself.
   'host.cable.set': NEVER,
+  // The battery's charge limit (5.130): the manager keeps it outside any receipt; setting it again is harmless, but a
+  // person presses again.
+  'host.battery.set': NEVER,
   // The box's Bluetooth (0.109, CT-676). Looking is a read (asked again, it runs on). Pairing, answering it, stopping
   // it, connecting, disconnecting and forgetting act on BlueZ outside any receipt, so a client never resends them by
   // itself. A disconnect cuts off a device in use and a forget is a removal (it has to be paired again): destructive.

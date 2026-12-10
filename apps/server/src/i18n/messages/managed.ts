@@ -114,6 +114,19 @@ export const MANAGED = splitPairs({
     'Your Whombat didn’t answer. Try again in a moment.',
     'Je Whombat gaf geen antwoord. Probeer het zo nog eens.',
   ],
+  // The battery's charge limit: the box's refusals.
+  'managed.battery.unavailable': [
+    'This Whombat can’t limit its battery’s charging yet. It needs an update first.',
+    'Deze Whombat kan het laden van zijn accu nog niet begrenzen. Werk hem eerst bij.',
+  ],
+  'managed.battery.noLimit': [
+    'This computer doesn’t let Whombat stop its battery charging early.',
+    'Deze computer laat Whombat het laden van de accu niet eerder stoppen.',
+  ],
+  'managed.battery.noAnswer': [
+    'Your Whombat didn’t answer. Try again in a moment.',
+    'Je Whombat gaf geen antwoord. Probeer het zo nog eens.',
+  ],
   // Check for updates: the box's answers when it can't look now.
   'managed.updateCheck.unavailable': [
     'This Whombat can check for updates after its next update. Until then it looks once an hour.',

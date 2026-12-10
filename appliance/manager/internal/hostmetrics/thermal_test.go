@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/CybexBV/whombat/contracts/go/local"
+	"github.com/CybexBV/whombat/contracts/go/protocol"
 )
 
 // sensors writes hwmon devices (<sys>/class/hwmon/hwmonN: attribute → value) and thermal zones
@@ -130,7 +131,7 @@ func TestSamplerNow(t *testing.T) {
 	if now.CpuTempC == nil || *now.CpuTempC != 46 || now.UptimeS == nil || *now.UptimeS != 8040 {
 		t.Fatalf("%v %v", now.CpuTempC, now.UptimeS)
 	}
-	if now.Power == nil || now.Power.ChargeLimit == nil || *now.Power.ChargeLimit != 80 {
+	if now.Power == nil || now.Power.ChargeLimit == nil || *now.Power.ChargeLimit != 80 || now.Power.ChargeControl != nil {
 		t.Fatalf("%+v", now.Power)
 	}
 	if err := res.Validate(); err != nil {
@@ -151,5 +152,42 @@ func TestSamplerNow(t *testing.T) {
 	if b, _ := json.Marshal(res.Metrics.Now); res.Metrics.Now.CpuTempC != nil || res.Metrics.Now.Power != nil ||
 		strings.Contains(string(b), "cpuTempC") || strings.Contains(string(b), "power") || !strings.Contains(string(b), `"uptimeS":8040`) {
 		t.Fatalf("%s", b)
+	}
+}
+
+// TestSamplerChargeControl (Whombat battery-care.md): a box that keeps the owner's charge limit says so with the
+// power, with whether a battery takes it; a battery without a threshold doesn't, and the choice still shows.
+func TestSamplerChargeControl(t *testing.T) {
+	proc, sys := t.TempDir(), t.TempDir()
+	tree(t, proc, map[string]string{"stat": "cpu  100 0 100 800 0 0 0 0 0 0\ncpu0 1\n", "meminfo": "MemTotal: 8000 kB\nMemAvailable: 2000 kB\n",
+		"net/route": "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\n"})
+	supplies(t, sys, z13("1", "Not charging", "99", "61000000", "0"))
+	at := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	choice := 60
+	s := New(Config{Proc: proc, Sys: sys, Now: func() time.Time { return at }, ChargeChoice: func() int { return choice },
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	s.measure(false)
+	at = at.Add(time.Second)
+	s.measure(true)
+	res, err := s.Metrics(&local.HostMetricsRequest{V: 1, Range: "hour", TimeZone: "UTC"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := res.Metrics.Now.Power.ChargeControl; c == nil || c.Takes != protocol.HostChargeTakesLevel || c.Choice != 60 {
+		t.Fatalf("%+v", c)
+	}
+	if err := res.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	// A battery the box can't limit.
+	z := z13("1", "Charging", "70", "50000000", "20000000")
+	delete(z["BAT0"], "charge_control_end_threshold")
+	supplies(t, sys, z)
+	choice = 100
+	at = at.Add(10 * time.Second)
+	s.measure(true)
+	res, _ = s.Metrics(&local.HostMetricsRequest{V: 1, Range: "hour", TimeZone: "UTC"})
+	if c := res.Metrics.Now.Power.ChargeControl; c == nil || c.Takes != protocol.HostChargeTakesNone || c.Choice != 100 {
+		t.Fatalf("%+v", c)
 	}
 }

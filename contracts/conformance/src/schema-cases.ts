@@ -87,7 +87,7 @@ const hostDisk = {
     { key: 'work', bytes: 8_000_000_000 },
   ],
 };
-const hostMetrics = {
+export const hostMetrics = {
   now: {
     at: '2026-10-11T09:20:10Z',
     cpuPermille: 40,
@@ -113,7 +113,7 @@ const hostMetrics = {
   timeZone: 'Europe/Amsterdam',
   measuringSince: '2026-10-11T08:00:00Z',
 };
-const hostPower = {
+export const hostPower = {
   source: 'battery',
   percent: 72,
   charging: false,

@@ -134,7 +134,7 @@ func TestEveryRouteRefusesOtherCallers(t *testing.T) {
 		local.ManagerPathLinkWhombats, local.ManagerPathLinkMail, local.ManagerPathMailSend,
 		local.ManagerPathPushRegister, local.ManagerPathPushUnregister, local.ManagerPathOwnAddressState,
 		local.ManagerPathOwnAddressRegister, local.ManagerPathOwnAddressCert, local.ManagerPathOwnAddressCt,
-		local.ManagerPathOwnAddressCheck, local.ManagerPathOwnAddressRename,
+		local.ManagerPathOwnAddressCheck, local.ManagerPathOwnAddressRename, local.ManagerPathHostBattery,
 	}, broker.RuntimeTablePaths()...) {
 		allowed[route{"POST", p}] = []string{rt}
 	}

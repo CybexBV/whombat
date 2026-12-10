@@ -1,6 +1,7 @@
 import type { MessageCatalog } from '@whombat/core/i18n';
 import { BACKUP_FILE_WORDS } from './backupFile';
 import { BACKUP_PASSKEY_WORDS } from './backupPasskey';
+import { BATTERY_WORDS } from './battery';
 import { BLUETOOTH_WORDS } from './bluetooth';
 import { COMMUNITY_WORDS } from './community';
 import { DIAGNOSTICS_WORDS } from './diagnostics';
@@ -27,6 +28,7 @@ export type MessageArea = {
 export const HOST_MANAGED_AREAS: readonly MessageArea[] = [
   BACKUP_FILE_WORDS,
   BACKUP_PASSKEY_WORDS,
+  BATTERY_WORDS,
   BLUETOOTH_WORDS,
   COMMUNITY_WORDS,
   DIAGNOSTICS_WORDS,

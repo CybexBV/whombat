@@ -79,6 +79,7 @@ import type { TailscaleService } from './direct/tailscale';
 import { PAGE_PASSKEY_OPS, passkeysWorkHere } from './direct/transport';
 import { DISPLAY_SESSION_HANDLERS } from './display';
 import { applianceHermes } from './hermes-version';
+import { hostBatterySetOp } from './host-battery';
 import {
   type HostBluetoothService,
   hostBluetoothCancelOp,
@@ -359,6 +360,8 @@ export const SESSION_HANDLERS: Readonly<Record<string, SessionHandler>> = {
   'host.wifi.forget': (c, i) => hostWifiForgetOp(c, i),
   // Wi-Fi only or the cable again, the servers moving with the box (network-move.md NM-01, NM-05).
   'host.cable.set': (c, i) => hostCableSetOp(c, i),
+  // The battery's charge limit, the owner's choice the manager keeps (battery-care.md).
+  'host.battery.set': (c, i) => hostBatterySetOp(c, i),
   // The box's Bluetooth, for the person (docs/decisions/bluetooth.md BT-02…BT-08; bluetooth-server.md BT-S03).
   'host.bluetooth': (c) => hostBluetoothOp(c),
   'host.bluetooth.scan': (c) => hostBluetoothScanOp(c),
