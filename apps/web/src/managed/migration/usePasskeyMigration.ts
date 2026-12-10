@@ -6,7 +6,14 @@
  */
 
 import { homeV2Lang } from '@whombat/client/home-box/v2';
-import { createHomeConnection, homeRouteOpener, ownHomeBoxOfLinked } from '@whombat/client/home-box-app';
+import {
+  createHomeConnection,
+  type HomeConnection,
+  homeRouteOpener,
+  type OwnHomeBox,
+  ownHomeBoxOfLinked,
+  ownLinkHostOf,
+} from '@whombat/client/home-box-app';
 import {
   type ApplianceRegistry,
   type BoxPasskeyLike,
@@ -27,10 +34,13 @@ import {
   type Passkey,
   PasskeyCancelled,
   PasskeyError,
+  type PersonalLinkOutcome,
   PersonalPasskeyListMissing,
   type PersonalPasskeyStep,
   type PersonalPasskeyTarget,
   personalPasskeyNoneHere,
+  personalPasskeyOpenedWords,
+  personalPasskeyOutcomeWords,
   personalPasskeyProblem,
   personalPasskeyWords,
   publishPersonalPasskeyList,
@@ -68,7 +78,128 @@ interface LiveBoxSnapshot {
   hadLegacyPersonal: boolean;
 }
 
+interface LiveHomeSnapshot {
+  enrolled: boolean;
+  reachable: boolean;
+  protocolMinor: number | null;
+}
+
+type HomeWaitResult =
+  | { kind: 'open'; session: NonNullable<ReturnType<HomeConnection['session']>>; apiMinor: number | null }
+  | { kind: 'refused'; reason: string }
+  | { kind: 'offline' };
+
 const SESSION_WAIT_MS = 10_000;
+
+function resolveHomeHost(
+  rec: Pick<OwnHomeBox, 'host'> | null | undefined,
+  linkHost: string | null | undefined,
+): string | null {
+  return ownLinkHostOf(rec?.host) ?? ownLinkHostOf(linkHost);
+}
+
+function openHomeBoxConnection(box: PeerIdString, host: string): HomeConnection {
+  return createHomeConnection({
+    box,
+    reach: () => [{ route: 'own_link', host }],
+    openRoute: homeRouteOpener({ lang: currentLocale }),
+    identity: () => webHomeIdentity().get(),
+    appKind: 'browser',
+    appVersion: import.meta.env.VITE_WHOMBAT_VERSION || '0.0.0',
+    lang: () => homeV2Lang(currentLocale()),
+  });
+}
+
+function waitForHomeConnection(conn: HomeConnection, timeoutMs = SESSION_WAIT_MS): Promise<HomeWaitResult> {
+  const readNow = (): HomeWaitResult | null => {
+    const st = conn.state();
+    const s = conn.session();
+    if (st.phase === 'open' && s) {
+      return { kind: 'open', session: s, apiMinor: st.api?.minor ?? null };
+    }
+    if (s) {
+      return { kind: 'open', session: s, apiMinor: null };
+    }
+    if (st.phase === 'refused') {
+      return { kind: 'refused', reason: st.refusal.reason };
+    }
+    if (st.phase === 'closed' && st.why === 'removed') {
+      return { kind: 'refused', reason: 'removed' };
+    }
+    return null;
+  };
+  const immediate = readNow();
+  if (immediate) return Promise.resolve(immediate);
+  return new Promise((resolve) => {
+    let closedCount = 0;
+    let settled = false;
+    const finish = (result: HomeWaitResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      off();
+      resolve(result);
+    };
+    const timer = setTimeout(() => {
+      finish(readNow() ?? { kind: 'offline' });
+    }, timeoutMs);
+    const off = conn.subscribe(() => {
+      const now = readNow();
+      if (now) {
+        finish(now);
+        return;
+      }
+      const st = conn.state();
+      if (st.phase === 'closed') {
+        closedCount += 1;
+        // Allow one automatic retry before marking offline, matching Whombat session wait behaviour.
+        if (closedCount >= 2 || st.retryAt === null) {
+          finish({ kind: 'offline' });
+        }
+      }
+    });
+  });
+}
+
+async function inspectHomeBox(rec: OwnHomeBox, host: string): Promise<LiveHomeSnapshot> {
+  const conn = openHomeBoxConnection(rec.box as PeerIdString, host);
+  try {
+    const res = await waitForHomeConnection(conn, SESSION_WAIT_MS);
+    if (res.kind === 'open') {
+      return { enrolled: true, reachable: true, protocolMinor: res.apiMinor };
+    }
+    if (res.kind === 'refused') {
+      if (res.reason === 'unsupported_version') {
+        return { enrolled: true, reachable: true, protocolMinor: 0 };
+      }
+      return { enrolled: false, reachable: true, protocolMinor: null };
+    }
+    return { enrolled: true, reachable: false, protocolMinor: null };
+  } finally {
+    conn.close();
+  }
+}
+
+function linkFailureMessage(outcomes: readonly PersonalLinkOutcome[], locale: string): string | null {
+  const failed = outcomes.filter((o) => o.kind !== 'linked');
+  if (failed.length === 0) return null;
+  const succeeded = outcomes.filter((o) => o.kind === 'linked');
+  const firstNonOffline = failed.find((o) => o.kind !== 'offline' && o.reason !== 'unreachable');
+  if (succeeded.length > 0) {
+    if (firstNonOffline) {
+      const detail = personalPasskeyProblem(new PasskeyError(firstNonOffline.reason), locale);
+      return [personalPasskeyOpenedWords(outcomes, locale), detail].filter(Boolean).join(' ');
+    }
+    return personalPasskeyOutcomeWords(outcomes, locale);
+  }
+  if (firstNonOffline) {
+    return personalPasskeyProblem(new PasskeyError(firstNonOffline.reason), locale);
+  }
+  const missedNames = failed.map((o) => o.name).filter((n): n is string => Boolean(n));
+  return missedNames.length > 0
+    ? personalPasskeyWords(locale).done.pending(missedNames)
+    : personalPasskeyProblem(new PasskeyError('unreachable'), locale);
+}
 
 function waitForOpen(session: ApplianceSession, timeoutMs = SESSION_WAIT_MS): Promise<boolean> {
   if (session.state().status === 'open') return Promise.resolve(true);
@@ -227,6 +358,7 @@ export function usePasskeyMigration({
   const [controlPasskeys, setControlPasskeys] = useState<Passkey[] | null>(null);
   const [kitEnvelopes, setKitEnvelopes] = useState<KitEnvelope[] | null>(null);
   const [snapshots, setSnapshots] = useState<Record<string, LiveBoxSnapshot>>({});
+  const [homeSnapshots, setHomeSnapshots] = useState<Record<string, LiveHomeSnapshot>>({});
   const [linkedHomeBoxes, setLinkedHomeBoxes] = useState<Set<string>>(() => new Set());
   /** Peer IDs observed on a locally cached legacy `whombat.app` signed list before Step 3 overwrites/retires it. */
   const [legacyPersonalPeers, setLegacyPersonalPeers] = useState<string[] | null>(readLegacyPeers);
@@ -265,16 +397,28 @@ export function usePasskeyMigration({
         const persisted = [...(list.homeBoxes ?? []), ...list.record.appliances].filter(
           (peer) => !unlinked.has(peer),
         );
-        if (persisted.length > 0) {
-          setLinkedHomeBoxes((prev) => new Set([...prev, ...persisted]));
-        }
+        setLinkedHomeBoxes((prev) => {
+          const next = new Set<string>();
+          for (const peer of prev) if (!unlinked.has(peer)) next.add(peer);
+          for (const peer of persisted) next.add(peer);
+          return next;
+        });
       }
 
       const currentKnown = registry.list();
+      const ownHomes = readWebOwnHomeBoxes();
       const boxes = acct?.boxes ?? [];
       const toInspect: { device: string; known: KnownAppliance }[] = [];
+      const homesToInspect: { device: string; rec: OwnHomeBox; host: string }[] = [];
       for (const b of boxes) {
-        if (b.kind === 'homebox') continue;
+        if (b.kind === 'homebox') {
+          const own = ownHomeBoxOfLinked(ownHomes, b);
+          const host = resolveHomeHost(own, b.host);
+          if (own && host && b.state !== 'off' && b.state !== 'ended') {
+            homesToInspect.push({ device: b.device, rec: own, host });
+          }
+          continue;
+        }
         const k = knownFor(currentKnown, b.device, b.host);
         if (k?.enrolled) toInspect.push({ device: b.device, known: k });
       }
@@ -284,12 +428,20 @@ export function usePasskeyMigration({
           toInspect.push({ device: k.device, known: k });
         }
       }
-      const results = await Promise.all(
-        toInspect.map(async ({ device, known }) => ({
-          device,
-          snap: await inspectWhombat(env, keyPair, known, keyHint?.credentialId ?? null),
-        })),
-      );
+      const [results, homeResults] = await Promise.all([
+        Promise.all(
+          toInspect.map(async ({ device, known }) => ({
+            device,
+            snap: await inspectWhombat(env, keyPair, known, keyHint?.credentialId ?? null),
+          })),
+        ),
+        Promise.all(
+          homesToInspect.map(async ({ device, rec, host }) => ({
+            device,
+            snap: await inspectHomeBox(rec, host),
+          })),
+        ),
+      ]);
       // Latch the legacy `whombat.app` list's peer IDs BEFORE Step 3 overwrites `PERSONAL_LIST` or retires legacy keys,
       // so Step 4 still detects invited/other-browser Whombats missing from the visible list.
       if (list && list.record.credentialId !== keyHint?.credentialId) {
@@ -321,6 +473,13 @@ export function usePasskeyMigration({
         }
         return next;
       });
+      setHomeSnapshots((prev) => {
+        const next = { ...prev };
+        for (const { device, snap } of homeResults) {
+          next[device] = snap;
+        }
+        return next;
+      });
     } finally {
       setLoading(false);
     }
@@ -339,7 +498,11 @@ export function usePasskeyMigration({
     for (const b of linkAccount?.boxes ?? []) {
       if (b.kind === 'homebox') {
         const own = ownHomeBoxOfLinked(ownHomes, b);
-        const enrolled = own !== null;
+        const homeSnap = homeSnapshots[b.device];
+        const host = resolveHomeHost(own, b.host);
+        const enrolled = own !== null && (homeSnap ? homeSnap.enrolled : true);
+        const reachable =
+          b.state === 'off' || b.state === 'ended' || !host ? false : homeSnap ? homeSnap.reachable : true;
         // Only treat a Home box as migrated when confirmed linked under the active `app.whombat.com` key.
         const hasKey = own !== null && yourKey !== null && linkedHomeBoxes.has(own.box);
         out.push({
@@ -347,9 +510,10 @@ export function usePasskeyMigration({
           peerId: own?.box ?? null,
           name: own?.name || b.name?.trim() || 'Whombat Home',
           kind: 'homebox',
-          host: b.host,
+          host: host ?? b.host,
           enrolled,
-          reachable: b.state !== 'off' && b.state !== 'ended',
+          reachable,
+          protocolMinor: homeSnap?.protocolMinor ?? null,
           hasUnifiedKey: hasKey,
           backupState: 'none',
         });
@@ -402,7 +566,7 @@ export function usePasskeyMigration({
       });
     }
     return out;
-  }, [linkAccount, knownList, snapshots, linkedHomeBoxes, yourKey]);
+  }, [linkAccount, knownList, snapshots, homeSnapshots, linkedHomeBoxes, yourKey]);
 
   const summary = useMemo(() => {
     return computeMigrationSummary({
@@ -589,21 +753,33 @@ export function usePasskeyMigration({
       setNotice(null);
       if (mode === 'default') setHintMissingOffer(false);
       const openedWhombats: ApplianceSession[] = [];
-      const openedHomeConns: ReturnType<typeof createHomeConnection>[] = [];
+      const openedHomeConns: HomeConnection[] = [];
       const linkedHomeIds = new Set<string>();
+      const connectionProblems: PersonalLinkOutcome[] = [];
+      let linkedOutcomes: PersonalLinkOutcome[] = [];
       let madePersisted = false;
       const onPrompt = (s: PersonalPasskeyStep) => setPrompt(personalPasskeyWords(locale).prompts[s]);
       try {
+        const onlyUnlinked = mode === 'default' && summary.keyAction === 'reuse';
         const currentKnown = registry.list();
         const whombatTargets: PersonalPasskeyTarget[] = [];
         for (const b of summary.boxes) {
-          if (b.kind !== 'whombat' || !b.enrolled || !b.reachable) continue;
+          if (b.kind !== 'whombat' || !b.enrolled || !b.reachable || b.status === 'needs_update') continue;
+          if (onlyUnlinked && b.hasUnifiedKey) continue;
           const k = knownFor(currentKnown, b.device, b.host);
           if (!k?.enrolled) continue;
           const session = openBoxSession(env, keyPair, k);
           openedWhombats.push(session);
           const ok = await waitForOpen(session);
-          if (!ok) continue;
+          if (!ok) {
+            connectionProblems.push({
+              appliance: k.peerId,
+              name: b.name,
+              kind: 'offline',
+              reason: 'unreachable',
+            });
+            continue;
+          }
           whombatTargets.push({
             appliance: k.peerId,
             session,
@@ -615,47 +791,58 @@ export function usePasskeyMigration({
         const ownHomes = readWebOwnHomeBoxes();
         const homeTargets: PersonalPasskeyTarget[] = [];
         for (const b of summary.boxes) {
-          if (b.kind !== 'homebox' || !b.enrolled || !b.reachable) continue;
-          const rec = ownHomes.find((h) => h.device === b.device || (b.host && h.host === b.host));
-          if (!rec?.host) continue;
-          const conn = createHomeConnection({
-            box: rec.box as PeerIdString,
-            reach: () => [{ route: 'own_link', host: rec.host as string }],
-            openRoute: homeRouteOpener({ lang: currentLocale }),
-            identity: () => webHomeIdentity().get(),
-            appKind: 'browser',
-            appVersion: import.meta.env.VITE_WHOMBAT_VERSION || '0.0.0',
-            lang: () => homeV2Lang(currentLocale()),
-          });
-          openedHomeConns.push(conn);
-          const homeSession = await new Promise<ReturnType<typeof conn.session>>((resolve) => {
-            const cur = conn.session();
-            if (cur) return resolve(cur);
-            const timer = setTimeout(() => {
-              off();
-              resolve(conn.session());
-            }, 8_000);
-            const off = conn.subscribe(() => {
-              const s = conn.session();
-              if (s || conn.state().phase !== 'connecting') {
-                clearTimeout(timer);
-                off();
-                resolve(s);
-              }
+          if (b.kind !== 'homebox' || !b.enrolled || !b.reachable || b.status === 'needs_update') continue;
+          if (onlyUnlinked && b.hasUnifiedKey) continue;
+          const rec = ownHomeBoxOfLinked(ownHomes, b);
+          const host = resolveHomeHost(rec, b.host);
+          if (!rec || !host) {
+            connectionProblems.push({
+              appliance: rec?.box ?? b.device,
+              name: b.name,
+              kind: 'offline',
+              reason: 'unreachable',
+              homeBox: true,
             });
-          });
-          if (homeSession) {
+            continue;
+          }
+          const conn = openHomeBoxConnection(rec.box as PeerIdString, host);
+          openedHomeConns.push(conn);
+          const waited = await waitForHomeConnection(conn, SESSION_WAIT_MS);
+          if (waited.kind === 'open') {
             homeTargets.push({
               kind: 'homebox',
               appliance: rec.box,
-              home: homeSession,
+              home: waited.session,
               name: b.name,
+            });
+          } else if (waited.kind === 'refused') {
+            connectionProblems.push({
+              appliance: rec.box,
+              name: b.name,
+              kind: 'refused',
+              reason: waited.reason === 'unsupported_version' ? 'unsupported' : 'not_allowed',
+              homeBox: true,
+            });
+          } else {
+            connectionProblems.push({
+              appliance: rec.box,
+              name: b.name,
+              kind: 'offline',
+              reason: 'unreachable',
+              homeBox: true,
             });
           }
         }
 
         const allTargets = [...whombatTargets, ...homeTargets];
-        if (allTargets.length === 0) return;
+        if (allTargets.length === 0) {
+          if (connectionProblems.length > 0) {
+            await refresh();
+            const msg = linkFailureMessage(connectionProblems, locale);
+            if (msg) setError(msg);
+          }
+          return;
+        }
 
         let latestList = mode === 'replace' ? null : PERSONAL_LIST.get();
         let yourKeyBind: SetYourKeyBody | null = null;
@@ -725,11 +912,23 @@ export function usePasskeyMigration({
             });
             latestList = linked.list;
             yourKeyBind = linked.yourKeyBind ?? null;
+            linkedOutcomes = linked.outcomes;
             madePersisted = false;
             for (const o of linked.outcomes) {
               if (o.kind === 'linked' && homeTargetIds.has(o.appliance)) linkedHomeIds.add(o.appliance);
             }
             PERSONAL_LIST.put(linked.list, linked.outcomes);
+          } else {
+            linkedOutcomes = [
+              {
+                appliance: first.appliance,
+                name: first.name ?? null,
+                kind: 'linked',
+                passkey: null,
+                backups: 'skipped',
+                ...(first.kind === 'homebox' ? { homeBox: true as const } : {}),
+              },
+            ];
           }
         };
 
@@ -767,6 +966,7 @@ export function usePasskeyMigration({
           });
           latestList = linked.list;
           yourKeyBind = linked.yourKeyBind ?? null;
+          linkedOutcomes = linked.outcomes;
           for (const o of linked.outcomes) {
             if (o.kind === 'linked' && homeTargetIds.has(o.appliance)) linkedHomeIds.add(o.appliance);
           }
@@ -781,15 +981,21 @@ export function usePasskeyMigration({
             }
             await publishPersonalPasskeyList(env.control, latestList);
           }
-          if (linkedHomeIds.size > 0) {
+          if (mode === 'replace') {
+            setLinkedHomeBoxes(new Set(linkedHomeIds));
+          } else if (linkedHomeIds.size > 0) {
             setLinkedHomeBoxes((prev) => new Set([...prev, ...linkedHomeIds]));
           }
         }
         setHintMissingOffer(false);
         await refresh();
+        const failureMsg = linkFailureMessage([...linkedOutcomes, ...connectionProblems], locale);
+        if (failureMsg) setError(failureMsg);
       } catch (err) {
         if (madePersisted) {
-          if (linkedHomeIds.size > 0) {
+          if (mode === 'replace') {
+            setLinkedHomeBoxes(new Set(linkedHomeIds));
+          } else if (linkedHomeIds.size > 0) {
             setLinkedHomeBoxes((prev) => new Set([...prev, ...linkedHomeIds]));
           }
           await refresh();

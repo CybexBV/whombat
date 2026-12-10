@@ -561,4 +561,44 @@ describe('computeMigrationSummary', () => {
     expect(activeKitCovered.canRemoveLegacyControl).toBe(true);
     expect(activeKitCovered.legacyControlPasskeys.map((p) => p.id)).toEqual(['ctrl_old']);
   });
+
+  it('marks a Whombat Home box below Home API 2.5 as needs_update and 2.5+ as open', () => {
+    const summary = computeMigrationSummary({
+      yourKey: {
+        credentialId: 'uni_1',
+        ownerHandle: HANDLE_U,
+        rpId: 'app.whombat.com',
+        createdAt: '2026-12-10T00:00:00Z',
+        appliancesCount: 1,
+      },
+      controlPasskeys: [],
+      kitEnvelopes: [],
+      boxes: [
+        {
+          device: 'dev_home_old',
+          peerId: '12D3KooWHomeOld',
+          name: 'Old Home',
+          kind: 'homebox',
+          host: 'old-home.whombat.app',
+          enrolled: true,
+          reachable: true,
+          protocolMinor: 4,
+          hasUnifiedKey: false,
+        },
+        {
+          device: 'dev_home_new',
+          peerId: '12D3KooWHomeNew',
+          name: 'New Home',
+          kind: 'homebox',
+          host: 'new-home.whombat.app',
+          enrolled: true,
+          reachable: true,
+          protocolMinor: 6,
+          hasUnifiedKey: false,
+        },
+      ],
+    });
+    expect(summary.boxes.find((b) => b.device === 'dev_home_old')?.status).toBe('needs_update');
+    expect(summary.boxes.find((b) => b.device === 'dev_home_new')?.status).toBe('open');
+  });
 });

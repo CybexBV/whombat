@@ -1,0 +1,1 @@
+- Guided passkey setup now checks each Whombat Home box live, links remaining Home boxes using their account address even if the local address wasn’t saved yet, and shows a clear message if a box couldn’t be linked.
