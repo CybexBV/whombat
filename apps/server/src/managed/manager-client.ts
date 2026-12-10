@@ -22,6 +22,8 @@
  *   POST /v1/network/wifi/join     {v, ssid, passphrase?, hidden?, confirmTimeoutSec} → 202 {v, change} (HD-06)
  *   POST /v1/network/wifi/forget   {v, ssid}                → 202 {v, change}
  *   POST /v1/network/cable         {v, use, confirmTimeoutSec} → 202 {v, change} (network-move NM-01; 404 before 3.13)
+ *   POST /v1/host/battery          {v, chargeLimit}         → {v, chargeLimit} (battery-care.md; 404 where the box keeps
+ *                                                              no choice, 409 no_charge_limit)
  *   POST /v1/tailscale/state|sign-in {v}                    → {v, tailscale} (1.0, CT-1255; direct-connection.md DC-13)
  *   POST /v1/tailscale/on          {v, loginServer?}        → {v, tailscale} (1.1, CT-1306: the server wanted)
  *   POST /v1/tailscale/off         {v, signOut?}            → {v, tailscale}
@@ -60,6 +62,8 @@ import {
 import {
   CableChangeResponse,
   CableSetRequest,
+  HostBatteryRequest,
+  HostBatteryResponse,
   HostHardwareRequest,
   HostHardwareResponse,
   HostMetricsRequest,
@@ -657,6 +661,13 @@ export class ManagerSocketClient implements ManagerPort {
   async updateWindow(body: z.input<typeof UpdateWindowRequest>) {
     return UpdateWindowResponse.parse(
       await this.call(MANAGER_PATHS.updateWindow, UpdateWindowRequest.parse(body)),
+    );
+  }
+
+  /** The battery's charge limit (battery-care.md): the manager keeps it, root gives it to the firmware. */
+  async hostBattery(body: z.input<typeof HostBatteryRequest>) {
+    return HostBatteryResponse.parse(
+      await this.call(MANAGER_PATHS.hostBattery, HostBatteryRequest.parse(body)),
     );
   }
 

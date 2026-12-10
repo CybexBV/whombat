@@ -229,6 +229,8 @@ Users: `whombat` (server), `whombat-runner`, per-task sandbox uids, `postgres`, 
 root socket-activated unit. Reserved CPU/memory/IO for Postgres, manager and interactive API (systemd slices).
 Postgres counts as started once each database whose text sort rules changed with the C library has its indexes
 rebuilt (NX-534).
+On a machine with a battery, `manager/power/charge-limit` holds the owner's charge limit (MG-202); root's
+`whombat-charge-limit` gives it, or the image's 80 %, to the firmware (NX-535).
 
 ## 14. Backups (MA-13)
 

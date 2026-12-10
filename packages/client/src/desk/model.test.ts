@@ -412,6 +412,10 @@ describe('the power line', () => {
     expect(hostPowerLine(out)).toMatchObject({ source: 'battery', tone: 'warn' });
     expect(hostPowerLine({ ...out, percent: 15 })?.tone).toBe('bad');
   });
+  it('says what a battery charged fuller than its limit holds (battery-care.md)', () => {
+    expect(hostPowerLine({ ...ac, percent: 82 })?.text).toMatch(/kept at 80\s%/);
+    expect(hostPowerLine({ ...ac, percent: 99 })?.text).toMatch(/^Plugged in · 99\s%$/);
+  });
 
   it('nothing without a battery, or from a sample it can’t read', () => {
     expect(hostPowerLine(null)).toBeNull();

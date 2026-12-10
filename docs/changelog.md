@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 10 December 2026
 
+- On a laptop or tablet, choose where the battery stops charging while plugged in (60 %, 80 % or full) in Settings →
+  Voice and devices; Whombat keeps it at 80 % unless you pick another.
+- The power line no longer says the battery is kept at 80 % while it is fuller than that.
 - On iPhone and Android, Your Whombats now unlocks every Whombat and Whombat Home box in one touch with your single
   app.whombat.com passkey, includes an in-app Unlock sheet for locked boxes, and adds the guided four-step passkey
   setup and quiet in-box reminder to match app.whombat.com.

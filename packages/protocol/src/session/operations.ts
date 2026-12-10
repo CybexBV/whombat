@@ -240,7 +240,7 @@ import {
 import { FINANCE_EXPORT_READ_OPS, FINANCE_SECRET_OPS } from './finance.js';
 import { HostHardwareInput, HostHardwareOutput } from './hardware.js';
 import { HomeBoxCallInput, HomeBoxCallOutput } from './home-box.js';
-import { HostMetricsInput, HostMetricsOutput } from './host.js';
+import { HostBatterySetInput, HostBatterySetOutput, HostMetricsInput, HostMetricsOutput } from './host.js';
 import {
   LicenceRefreshInput,
   LicenceRefreshOutput,
@@ -806,6 +806,8 @@ const SESSION_SPECS = [
   session('host.wifi.forget', HostWifiForgetInput, HostWifiChangeOutput, 'app'),
   // Wi-Fi only, or the cable again (3.13, CT-1642; network-move.md NM-01).
   session('host.cable.set', HostCableSetInput, HostCableChangeOutput, 'app'),
+  // The level a plugged-in battery stops charging at (5.130; Whombat battery-care.md).
+  session('host.battery.set', HostBatterySetInput, HostBatterySetOutput, 'app'),
   // The box's Bluetooth (0.109, CT-676; Whombat bluetooth.md BT-02…BT-05): the Bluetooth service's state,
   // looking, the one pairing and the paired devices.
   session('host.bluetooth', HostBluetoothInput, HostBluetoothOutput, 'app', false),

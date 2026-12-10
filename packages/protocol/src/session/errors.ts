@@ -277,6 +277,8 @@ export const APP_ERROR_CODES = {
   // Wi-Fi only and the cable again (3.13, CT-1642; `CABLE_ERROR_CODES`, `busy` and `no_wifi` above).
   not_connected: 'Wi-Fi only was asked while the box’s Wi-Fi isn’t on a network (`conflict`).',
   no_cable: 'The cable was asked for while no cable is plugged in (`conflict`).',
+  // The battery's charge limit (5.130; battery-care.md).
+  no_charge_limit: 'No battery of the machine takes a charge limit the box can set (`conflict`).',
   unchanged: 'The box already uses what was asked (`conflict`).',
   invalid_passphrase:
     'Not a Wi-Fi password (8 to 63 characters, or 64 hex digits), one for an open network, or none for a secured network the box doesn’t know (`validation_failed`).',

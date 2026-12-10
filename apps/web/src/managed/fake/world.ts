@@ -451,6 +451,8 @@ interface ApplianceState {
   passkeysDeviceBoundOnly?: boolean;
   /** Endpoint PeerId → the passkey that let it in (`current` in `passkeys.list`). */
   enrolledWith?: Record<string, string>;
+  /** The level its battery stops charging at while plugged in (`host.battery.set`); 80 until one is picked. */
+  chargeChoice?: number;
 }
 
 export type FakeFeedbackDrop = 'available' | 'unsupported' | 'none';
@@ -3171,10 +3173,21 @@ export async function createFakeWorld(): Promise<FakeWorld> {
               hostMetricsFixture(
                 input as unknown as HostMetricsInput,
                 t,
-                power && hostPowerFixture(power, t),
+                power && hostPowerFixture(power, t, a.chargeChoice ?? 80),
               ),
             );
           }
+        case 'host.battery.set': {
+          // The battery's level while plugged in (Whombat battery-care.md): kept where the box has a battery.
+          if (!powerSeeded({ desk: deskKind(device) ?? false }))
+            return err(409, 'conflict', 'No battery here.', { code: 'no_charge_limit' });
+          const level = (input as { chargeLimit?: unknown }).chargeLimit;
+          if (typeof level !== 'number' || !Number.isInteger(level) || level < 50 || level > 100)
+            return err(400, 'validation_failed', 'A charge limit is 50–100 %.');
+          a.chargeChoice = level;
+          save();
+          return json(200, { chargeLimit: level });
+        }
         case 'appliance.status': {
           const pending = Object.values(a.endpoints).filter((e) => e.revokedAt && !e.applied).length;
           const applied = Object.values(a.endpoints).filter((e) => e.revokedAt && e.applied).length;

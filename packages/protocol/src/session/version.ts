@@ -302,8 +302,9 @@ export const BOX_WEBPUSH_MINOR = 89;
 // Minor 129 adds the move from Home Assistant through the person's own Whombats: `ha.candidates` and `ha.handOver` in
 // `homeBox.call` for the Whombat's owner without any link to the Home box, `ha.handOver` naming the home
 // (`HOME_HA_OWN_WHOMBATS_MINOR`).
+// Minor 130 adds the battery's charge limit: `host.battery.set` and `HostPower.chargeControl` (`BATTERY_CARE_MINOR`).
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 129 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 130 };
 
 /**
  * Session protocol minor (major 5) for the unified `app.whombat.com` single-passkey login and migration:
@@ -437,6 +438,13 @@ export const HOME_HA_HANDOVER_MINOR = 125;
  * links, which no box does any more, so an app asks only a box at this minor or later.
  */
 export const HOME_HA_OWN_WHOMBATS_MINOR = 129;
+
+/**
+ * Session protocol minor (major 5) whose box takes `host.battery.set`, the level a plugged-in battery stops charging at
+ * (docs/decisions/battery-care.md). The app offers the choice only where `host.metrics`'s `power.chargeControl` says
+ * the box keeps one and the box speaks this minor.
+ */
+export const BATTERY_CARE_MINOR = 130;
 
 /**
  * Session protocol minor (major 5) for wire-efficiency additions: `home.shell`, `hosts-metrics:<burrowId>` ephemeral

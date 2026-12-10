@@ -37,6 +37,7 @@ const (
 	ManagerPathTeamReportsAct     = "/v1/runtime/team-reports/act"
 	ManagerPathHostMetrics        = "/v1/host/metrics"
 	ManagerPathHostHardware       = "/v1/host/hardware"
+	ManagerPathHostBattery        = "/v1/host/battery"
 	ManagerPathNetworkState       = "/v1/network/state"
 	ManagerPathWifiScan           = "/v1/network/wifi/scan"
 	ManagerPathWifiJoin           = "/v1/network/wifi/join"

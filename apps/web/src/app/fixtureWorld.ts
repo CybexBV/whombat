@@ -7,7 +7,7 @@
  * `fixtureMode.ts` or the demo, never directly from code a production build ships.
  */
 import type { QueryClient } from '@tanstack/react-query';
-import type { HostMetricsLoader } from '@whombat/client';
+import type { BatteryApi, HostMetricsLoader } from '@whombat/client';
 import { createFakeBackupPlaces } from '@whombat/client/backup-places/fake';
 import type { DeskApi } from '@whombat/client/desk';
 import type { FakeDesk } from '@whombat/client/desk/fake';
@@ -65,6 +65,8 @@ export interface FixtureMode {
   canvasSession: CanvasCollabFactory;
   /** The box's `host.metrics` (option `host`, AP-1147); null: no box, as on a self-hosted server. */
   hostMetrics(options: WebFixtureOptions): HostMetricsLoader | null;
+  /** The box's battery level while plugged in (Whombat battery-care.md), with its `host.metrics`; null: no battery. */
+  battery(options: WebFixtureOptions): BatteryApi | null;
   /** The box's own screen (option `desk`, desk-display-web.md AP-3012) and Mara's ops on it; null: none. */
   desk(options: WebFixtureOptions): { desk: FakeDesk; api: DeskApi } | null;
   /** The machine's network and hardware report (option `machine`, hardware-support-web.md AP-3221); null: none. */
@@ -156,6 +158,17 @@ async function financeOriginal(
   return { meta: { contentType, size: bytes.byteLength, name: null, sha256: null }, bytes };
 }
 
+/** The level each fixture world's box keeps its battery at: 80 until one is picked there. */
+const batteries = new WeakMap<WebFixtureOptions, { choice: number }>();
+function batteryOf(options: WebFixtureOptions): { choice: number } {
+  let battery = batteries.get(options);
+  if (!battery) {
+    battery = { choice: 80 };
+    batteries.set(options, battery);
+  }
+  return battery;
+}
+
 export const fixtureWorld: FixtureMode = {
   session: fixtureSession,
   createFetch: createWebFixtureFetch,
@@ -165,9 +178,22 @@ export const fixtureWorld: FixtureMode = {
   hostMetrics: (options) => {
     if (!hostSeeded(options)) return null;
     const power = powerSeeded(options);
+    const battery = batteryOf(options);
     return async (input) => {
       const now = Date.now();
-      return hostMetricsFixture(input, now, power && hostPowerFixture(power, now));
+      return hostMetricsFixture(input, now, power && hostPowerFixture(power, now, battery.choice));
+    };
+  },
+  battery: (options) => {
+    const power = powerSeeded(options);
+    if (!hostSeeded(options) || !power) return null;
+    const battery = batteryOf(options);
+    return {
+      power: async () => hostPowerFixture(power, Date.now(), battery.choice),
+      set: async (chargeLimit) => {
+        battery.choice = chargeLimit;
+        return chargeLimit;
+      },
     };
   },
   desk: (options) => deskFixture(options.desk),

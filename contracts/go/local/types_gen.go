@@ -619,6 +619,16 @@ type HostMetricsResponse struct {
 	Metrics protocol.HostMetrics `json:"metrics"`
 }
 
+type HostBatteryRequest struct {
+	V           int64 `json:"v"` // always 1
+	ChargeLimit int64 `json:"chargeLimit"`
+}
+
+type HostBatteryResponse struct {
+	V           int64 `json:"v"` // always 1
+	ChargeLimit int64 `json:"chargeLimit"`
+}
+
 type DeskState struct {
 	V          int64           `json:"v"` // always 1
 	Now        string          `json:"now"`
@@ -3679,6 +3689,36 @@ func (v *HostMetricsResponse) Validate() error {
 }
 
 var _ = register("HostMetricsResponse", func(data []byte) (any, error) { return ParseHostMetricsResponse(data) })
+
+// ParseHostBatteryRequest validates data against the HostBatteryRequest JSON Schema and decodes it.
+func ParseHostBatteryRequest(data []byte) (*HostBatteryRequest, error) {
+	v := new(HostBatteryRequest)
+	if err := schemas.Decode("HostBatteryRequest", data, v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+// Validate checks v against the HostBatteryRequest JSON Schema (as it would be sent).
+func (v *HostBatteryRequest) Validate() error { return schemas.ValidateValue("HostBatteryRequest", v) }
+
+var _ = register("HostBatteryRequest", func(data []byte) (any, error) { return ParseHostBatteryRequest(data) })
+
+// ParseHostBatteryResponse validates data against the HostBatteryResponse JSON Schema and decodes it.
+func ParseHostBatteryResponse(data []byte) (*HostBatteryResponse, error) {
+	v := new(HostBatteryResponse)
+	if err := schemas.Decode("HostBatteryResponse", data, v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+// Validate checks v against the HostBatteryResponse JSON Schema (as it would be sent).
+func (v *HostBatteryResponse) Validate() error {
+	return schemas.ValidateValue("HostBatteryResponse", v)
+}
+
+var _ = register("HostBatteryResponse", func(data []byte) (any, error) { return ParseHostBatteryResponse(data) })
 
 // ParseDeskState validates data against the DeskState JSON Schema and decodes it.
 func ParseDeskState(data []byte) (*DeskState, error) {

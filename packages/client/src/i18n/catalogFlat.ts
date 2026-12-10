@@ -152,7 +152,7 @@ export const CLIENT_EN = {
   'settings.page.hardware.title': 'Voice and devices',
   'settings.page.hardware.line': 'Voice typing, Bluetooth, hardware',
   'settings.page.hardware.terms':
-    'voice typing dictation microphone bluetooth keyboard mouse speaker headphones hardware parts overview about',
+    'voice typing dictation microphone bluetooth keyboard mouse speaker headphones battery charging charge limit hardware parts overview about',
   'settings.page.homebox.title': 'Whombat Home',
   'settings.page.homebox.line': 'Your Home box, pairing, the link',
   'settings.page.homebox.terms':
@@ -1286,7 +1286,7 @@ export const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'settings.page.hardware.title': 'Spraak en apparaten',
   'settings.page.hardware.line': 'Spraaktypen, Bluetooth, hardware',
   'settings.page.hardware.terms':
-    'spraaktypen dicteren microfoon bluetooth toetsenbord muis speaker koptelefoon hardware onderdelen overzicht over',
+    'spraaktypen dicteren microfoon bluetooth toetsenbord muis speaker koptelefoon accu batterij laden laadgrens hardware onderdelen overzicht over',
   'settings.page.homebox.title': 'Whombat Home',
   'settings.page.homebox.line': 'Je Home-box, koppelen, de verbinding',
   'settings.page.homebox.terms':

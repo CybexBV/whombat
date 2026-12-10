@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/CybexBV/whombat/contracts/go/protocol"
 )
 
 // supplies writes power_supply directories under <sys>/class/power_supply: name → attribute → value.
@@ -209,5 +211,74 @@ func TestPowerUnitsDontMix(t *testing.T) {
 	}
 	if len(ps.drains) != 1 || ps.unit != unitCharge {
 		t.Fatalf("drains %v in %q", ps.drains, ps.unit)
+	}
+}
+
+// What root's whombat-charge-limit can do (Whombat battery-care.md): a level on a system battery with
+// charge_control_end_threshold, the machine's own care where a battery offers Long_Life (an IdeaPad), else nothing;
+// never on a mouse's battery or a slot without a battery.
+func TestChargeLimitTakes(t *testing.T) {
+	sys := t.TempDir()
+	for name, tc := range map[string]struct {
+		s    map[string]map[string]string
+		want protocol.HostChargeTakes
+	}{
+		"the Z13": {z13("1", "Not charging", "80", "56000000", "0"), protocol.HostChargeTakesLevel},
+		"a Dell in Custom": {map[string]map[string]string{"BAT0": {"type": "Battery", "capacity": "60", "charge_control_end_threshold": "80",
+			"charge_types": "Standard Adaptive [Custom]"}}, protocol.HostChargeTakesLevel},
+		"an IdeaPad": {map[string]map[string]string{"BAT1": {"type": "Battery", "capacity": "60",
+			"charge_types": "[Standard] Long_Life Fast"}}, protocol.HostChargeTakesOwn},
+		"its care on": {map[string]map[string]string{"BAT1": {"type": "Battery", "capacity": "60",
+			"charge_types": "Standard [Long_Life]"}}, protocol.HostChargeTakesOwn},
+		"no threshold": {map[string]map[string]string{"BAT0": {"type": "Battery", "status": "Charging", "capacity": "40"},
+			"AC": {"type": "Mains", "online": "1"}}, protocol.HostChargeTakesNone},
+		"a mouse's": {map[string]map[string]string{"hidpp_battery_0": {"type": "Battery", "scope": "Device", "capacity": "40",
+			"charge_control_end_threshold": "80"}}, protocol.HostChargeTakesNone},
+		"no battery": {map[string]map[string]string{"BAT0": {"type": "Battery", "present": "0", "charge_control_end_threshold": "80"}},
+			protocol.HostChargeTakesNone},
+		// asus-wmi's threshold reads nothing before its first write: it is there all the same.
+		"the Z13 before its first limit": {map[string]map[string]string{"BAT0": {"type": "Battery", "capacity": "60",
+			"charge_control_end_threshold": ""}}, protocol.HostChargeTakesLevel},
+	} {
+		supplies(t, sys, tc.s)
+		if got := ChargeLimitTakes(sys); got != tc.want {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+	if got := ChargeLimitTakes(t.TempDir()); got != protocol.HostChargeTakesNone {
+		t.Errorf("no power_supply class: %s", got)
+	}
+}
+
+// Two batteries: the limit is the first one held, wherever it is.
+func TestChargeLimitOfSecondBattery(t *testing.T) {
+	sys := t.TempDir()
+	supplies(t, sys, map[string]map[string]string{
+		"AC":   {"type": "Mains", "online": "1"},
+		"BAT0": {"type": "Battery", "status": "Not charging", "capacity": "90", "charge_control_end_threshold": "100"},
+		"BAT1": {"type": "Battery", "status": "Not charging", "capacity": "80", "charge_control_end_threshold": "80"},
+	})
+	r := readPowerSupplies(sys)
+	if r == nil || r.limit == nil || *r.limit != 80 || r.takes != protocol.HostChargeTakesLevel {
+		t.Fatalf("%+v", r)
+	}
+}
+
+// dell-laptop keeps its threshold when it isn't in Custom, but charges as the mode says: no limit is held then.
+func TestChargeLimitOnlyInCustom(t *testing.T) {
+	for mode, held := range map[string]bool{
+		"Fast [Standard] Adaptive Custom": false,
+		"Fast Standard Adaptive [Custom]": true,
+		"[Standard] Long_Life":            true,
+	} {
+		sys := t.TempDir()
+		supplies(t, sys, map[string]map[string]string{
+			"BAT0": {"type": "Battery", "status": "Not charging", "capacity": "80", "charge_control_end_threshold": "80",
+				"charge_types": mode},
+		})
+		r := readPowerSupplies(sys)
+		if r == nil || (r.limit != nil) != held || r.takes != protocol.HostChargeTakesLevel {
+			t.Fatalf("%s: %+v", mode, r)
+		}
 	}
 }
