@@ -13,17 +13,21 @@ import {
 } from '@whombat/client/home-box-app';
 import { FAKE_HOME_BOX, FAKE_HOME_OWN_HOST } from '@whombat/client/home-box-app/fake';
 import type {
+  ApplianceRegistry,
   ApplianceSummary,
   ControlApi,
   ControlSession,
   KnownAppliance,
   LinkAccount,
 } from '@whombat/client/managed';
+import { HOSTED_APP_RP_ID, passkeyEnrollChallengeBase64url } from '@whombat/protocol/session';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OWN_HOME_BOXES_KEY } from '../features/homeBoxApp/stores';
 import { MOBILE_TEXT } from '../features/mobile/copy';
 import { HOME_TEXT } from '../i18n/clientWords/managed';
+import type { ManagedEnvironment } from './connect';
 import { HomeFlow, HomeScreen } from './Home';
+import type { EndpointKey } from './keys';
 import type { WhombatReach } from './manageReach';
 
 afterEach(cleanup);
@@ -481,5 +485,245 @@ describe('a Whombat Home without a Whombat', () => {
     expect(claimLink.getAttribute('href')).toBe('/add?claim=wb-home-unclaimed');
     await user.click(claimLink);
     expect(go).toHaveBeenCalledWith('/add?claim=wb-home-unclaimed');
+  });
+
+  it('shows Open all with your passkey when a claimed Whombat Home is still locked even if all Whombats are open', async () => {
+    const prevPKC = window.PublicKeyCredential;
+    (window as unknown as { PublicKeyCredential?: unknown }).PublicKeyCredential =
+      function PublicKeyCredential() {};
+    try {
+      const regularBox: LinkAccount['boxes'][number] = {
+        device: 'wb-home',
+        name: 'Home',
+        state: 'on',
+        since: now - 86_400,
+        graceEndsAt: null,
+        label: 'home',
+        host: 'home.whombat.app',
+        lastSeenAt: now,
+        kind: 'whombat',
+      };
+      const lockedHomeBox: LinkAccount['boxes'][number] = {
+        device: 'wb-homebox',
+        name: 'Whombat Home',
+        state: 'on',
+        since: now - 86_400,
+        graceEndsAt: null,
+        label: 'linden',
+        host: FAKE_HOME_OWN_HOST,
+        lastSeenAt: now,
+        kind: 'homebox',
+      };
+      const enrolledWhombat = known('wb-home', {
+        name: 'Home',
+        enrolled: true,
+        ownAddress: 'https://home.whombat.app/',
+      });
+      const registry = {
+        list: () => [enrolledWhombat],
+        get: (d: string) => (d === 'wb-home' ? enrolledWhombat : undefined),
+        put: vi.fn(),
+        remove: vi.fn(),
+        lastUsed: () => null,
+        setLastUsed: vi.fn(),
+      } as unknown as ApplianceRegistry;
+      const control = {
+        linkAccount: async () => ({ ...noLink, boxes: [regularBox, lockedHomeBox] }),
+        yourKey: async () => ({
+          credentialId: 'cred_unified_1',
+          ownerHandle: 'wo1:test',
+          rpId: 'app.whombat.com',
+          createdAt: '2026-12-10T10:00:00Z',
+          appliancesCount: 2,
+        }),
+        passkeys: async () => [],
+      } as unknown as ControlApi;
+      const env = {
+        connector: vi.fn(() => ({
+          connect: () => new Promise(() => {}),
+        })),
+        control,
+      } as unknown as ManagedEnvironment;
+      const keyPair = {
+        peerId: '12D3KooWBrowserTestKey111111111111111111111111111111',
+      } as unknown as EndpointKey;
+
+      const { unmount } = render(
+        <HomeFlow
+          session={session}
+          control={control}
+          env={env}
+          keyPair={keyPair}
+          registry={registry}
+          onAdd={vi.fn()}
+          onAccount={vi.fn()}
+          onPhone={vi.fn()}
+          onSignOut={vi.fn()}
+          onOpenHomePage={vi.fn()}
+        />,
+      );
+      expect(await screen.findByTestId('home-open-all-passkey')).toBeTruthy();
+      unmount();
+
+      // Once that Home box is unlocked in this browser, the passkey bar disappears.
+      keep([own({ device: 'wb-homebox', host: FAKE_HOME_OWN_HOST })]);
+      const { unmount: unmount2 } = render(
+        <HomeFlow
+          session={session}
+          control={control}
+          env={env}
+          keyPair={keyPair}
+          registry={registry}
+          onAdd={vi.fn()}
+          onAccount={vi.fn()}
+          onPhone={vi.fn()}
+          onSignOut={vi.fn()}
+          onOpenHomePage={vi.fn()}
+        />,
+      );
+      await screen.findByRole('link', { name: HOME_TEXT.openName('Whombat Home') });
+      expect(screen.queryByTestId('home-open-all-passkey')).toBeNull();
+      unmount2();
+
+      // An unclaimed Home box (with claimUrl) does not trigger the passkey bar.
+      window.localStorage.removeItem(OWN_HOME_BOXES_KEY);
+      const unclaimedControl = {
+        ...control,
+        linkAccount: async () => ({
+          ...noLink,
+          boxes: [regularBox, { ...lockedHomeBox, claimUrl: `https://${FAKE_HOME_OWN_HOST}/c/kxqmtr` }],
+        }),
+      } as unknown as ControlApi;
+      render(
+        <HomeFlow
+          session={session}
+          control={unclaimedControl}
+          env={{ ...env, control: unclaimedControl }}
+          keyPair={keyPair}
+          registry={registry}
+          onAdd={vi.fn()}
+          onAccount={vi.fn()}
+          onPhone={vi.fn()}
+          onSignOut={vi.fn()}
+          onOpenHomePage={vi.fn()}
+        />,
+      );
+      await screen.findByRole('link', { name: `${HOME_TEXT.homeBox.claim} Whombat Home` });
+      expect(screen.queryByTestId('home-open-all-passkey')).toBeNull();
+    } finally {
+      (window as unknown as { PublicKeyCredential?: unknown }).PublicKeyCredential = prevPKC;
+    }
+  });
+
+  it('pre-prepares discoverable app.whombat.com options without allowCredentials so password managers intercept on click', async () => {
+    const user = userEvent.setup({ delay: null });
+    const prevPKC = (window as unknown as { PublicKeyCredential?: unknown }).PublicKeyCredential;
+    const prevCreds = navigator.credentials;
+    (window as unknown as { PublicKeyCredential?: unknown }).PublicKeyCredential =
+      function PublicKeyCredential() {};
+    const getSpy = vi.fn(async (_opts?: CredentialRequestOptions) => {
+      const err = new Error('User cancelled');
+      err.name = 'NotAllowedError';
+      throw err;
+    });
+    Object.defineProperty(navigator, 'credentials', {
+      configurable: true,
+      value: { get: getSpy },
+    });
+    try {
+      const endpoint = '12D3KooWBrowserTestKey111111111111111111111111111111';
+      let seq = 0;
+      const personalPasskeyOptions = vi.fn(
+        async (ep: string, rpId?: string, allowCredentialIds?: readonly string[]) => {
+          seq += 1;
+          const nonce = `${String(seq).padStart(64, '0')}`;
+          return {
+            challengeId: `wac_test_${seq}`,
+            nonce,
+            options: {
+              rpId: rpId ?? HOSTED_APP_RP_ID,
+              challenge: passkeyEnrollChallengeBase64url({ nonce, endpoint: ep }),
+              timeout: 60_000,
+              userVerification: 'required' as const,
+              ...(allowCredentialIds?.length
+                ? { allowCredentials: allowCredentialIds.map((id) => ({ id, type: 'public-key' as const })) }
+                : {}),
+            },
+          };
+        },
+      );
+      const lockedBox: LinkAccount['boxes'][number] = {
+        device: 'wb-home',
+        name: 'Home',
+        state: 'on',
+        since: now - 86_400,
+        graceEndsAt: null,
+        label: 'home',
+        host: 'home.whombat.app',
+        lastSeenAt: now,
+        kind: 'whombat',
+      };
+      const registry = {
+        list: () => [],
+        get: () => undefined,
+        put: vi.fn(),
+        remove: vi.fn(),
+        lastUsed: () => null,
+        setLastUsed: vi.fn(),
+      } as unknown as ApplianceRegistry;
+      const control = {
+        linkAccount: async () => ({ ...noLink, boxes: [lockedBox] }),
+        yourKey: async () => ({
+          credentialId: 'cred_unified_1',
+          ownerHandle: 'wo1:test',
+          rpId: HOSTED_APP_RP_ID,
+          createdAt: '2026-12-10T10:00:00Z',
+          appliancesCount: 1,
+        }),
+        passkeys: async () => [],
+        personalPasskeyOptions,
+        personalPasskeyVerify: vi.fn(),
+      } as unknown as ControlApi;
+      const env = {
+        connector: vi.fn(() => ({ connect: () => new Promise(() => {}) })),
+        control,
+      } as unknown as ManagedEnvironment;
+      const keyPair = { peerId: endpoint } as unknown as EndpointKey;
+
+      render(
+        <HomeFlow
+          session={session}
+          control={control}
+          env={env}
+          keyPair={keyPair}
+          registry={registry}
+          onAdd={vi.fn()}
+          onAccount={vi.fn()}
+          onPhone={vi.fn()}
+          onSignOut={vi.fn()}
+          onOpenHomePage={vi.fn()}
+        />,
+      );
+
+      const bar = await screen.findByTestId('home-open-all-passkey');
+      // Options are pre-prepared on mount for `app.whombat.com` with NO allowCredentialIds filter.
+      await waitFor(() => expect(personalPasskeyOptions).toHaveBeenCalledTimes(1));
+      expect(personalPasskeyOptions).toHaveBeenCalledWith(endpoint, HOSTED_APP_RP_ID, undefined);
+
+      // Clicking "Open all with your passkey" consumes the pre-prepared options immediately (no extra fetch before get).
+      const btn = within(bar).getByRole('button');
+      await user.click(btn);
+      await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(1));
+      const publicKey = getSpy.mock.calls[0]?.[0]?.publicKey;
+      expect(publicKey?.rpId).toBe(HOSTED_APP_RP_ID);
+      expect(publicKey?.allowCredentials ?? []).toEqual([]);
+
+      // After cancelling, fresh discoverable options are re-prepared in the background for the next click.
+      await waitFor(() => expect(personalPasskeyOptions).toHaveBeenCalledTimes(2));
+      expect(personalPasskeyOptions).toHaveBeenNthCalledWith(2, endpoint, HOSTED_APP_RP_ID, undefined);
+    } finally {
+      (window as unknown as { PublicKeyCredential?: unknown }).PublicKeyCredential = prevPKC;
+      Object.defineProperty(navigator, 'credentials', { configurable: true, value: prevCreds });
+    }
   });
 });
