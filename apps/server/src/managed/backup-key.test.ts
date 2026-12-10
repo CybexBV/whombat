@@ -159,6 +159,33 @@ describe('where bringing it back stands', () => {
     const own = { destination: { configured: true, kind: 'local' }, kitGeneration: 1 } as typeof status;
     expect(bringBackFrom({ status: own, keys: [{ generation: 1, storedAt: at }], state }).state).toBe('none');
   });
+
+  it('lists only verified keys matching the newest stored lockedDigest', () => {
+    const earlier = new Date('2026-11-04T09:00:00Z');
+    const res = bringBackFrom({
+      status,
+      keys: [
+        {
+          credentialId: 'stale-cred',
+          generation: 3,
+          storedAt: earlier,
+          verifiedAt: earlier,
+          lockedDigest: 'digest-old',
+          lockedAt: earlier,
+        },
+        {
+          credentialId: 'fresh-cred',
+          generation: 3,
+          storedAt: at,
+          verifiedAt: at,
+          lockedDigest: 'digest-new',
+          lockedAt: at,
+        },
+      ],
+      state,
+    });
+    expect(res.verifiedCredentialIds).toEqual(['fresh-cred']);
+  });
 });
 
 describe('pushes', () => {
