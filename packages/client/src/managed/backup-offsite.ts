@@ -50,8 +50,15 @@ export interface OffsiteLine {
 
 export function offsiteLine(offsite: BackupOffsite, locale?: string | null): OffsiteLine {
   const line = copyLine(offsite, locale);
+  if (offsite.provider !== 'link') return line;
+  // At Whombat Link the line says how often it copies and the account's space there, so the card's chips, which are
+  // the main place's (how often backups are made, the space they take there), aren't read as the copy's.
+  const readOnly = offsite.link?.readOnly === true;
+  const daily = !readOnly && offsite.state !== 'failing' ? offsiteText(locale).line.daily : null;
+  const usage = offsite.link ? offsiteLinkUsage(offsite.link, locale) : null;
+  const text = [line.text, daily, usage].filter(Boolean).join(' · ');
   // Nothing new reaches a read-only copy at Link: its line is amber, whatever its last copy was.
-  return offsite.provider === 'link' && offsite.link?.readOnly === true ? { ...line, dot: 'warn' } : line;
+  return { text, dot: readOnly ? 'warn' : line.dot };
 }
 
 function copyLine(offsite: BackupOffsite, locale?: string | null): OffsiteLine {

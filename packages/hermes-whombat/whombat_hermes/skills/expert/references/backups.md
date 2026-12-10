@@ -94,6 +94,9 @@ protected across the person’s servers.
 - “My copy at Whombat Link will be deleted” → Link Backup or Link ended: the copies are kept 30 days, then deleted.
   Turning it on again within those days carries on with the same copies; Turn on shows only while Whombat Link runs.
   The account page says the day a gone Whombat's copies are deleted.
+- “The card says every 6 hours, but Link copies once a day” → both are right: the card's chips are the main place's
+  (how often backups are made, the space they take there); the line of the copy at Whombat Link says its own (once a
+  day, and the account's space used there).
 - “Old backups aren’t cleared” → the place doesn’t let Whombat delete; they clear them there.
 - “An update waits for a backup” → a backup place is needed first; it goes ahead after the next backup.
 - “The restore test didn’t run” → `whats_protected`: Manage is off, no space, no backup to test, it took over an hour,

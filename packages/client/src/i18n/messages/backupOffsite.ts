@@ -16,6 +16,7 @@ export const BACKUP_OFFSITE_WORDS = treeCatalogs(
       copying: 'Copy at {place} · copying now',
       behind: 'Copy at {place} · copied {when}, the newest backups follow',
       failing: 'The copy at {place} isn’t working',
+      daily: 'once a day',
     },
     rows: {
       where: 'Where',
@@ -147,6 +148,7 @@ export const BACKUP_OFFSITE_WORDS = treeCatalogs(
       copying: 'Kopie bij {place} · nu aan het kopiëren',
       behind: 'Kopie bij {place} · gekopieerd {when}, de nieuwste back-ups volgen',
       failing: 'De kopie bij {place} werkt niet',
+      daily: 'één keer per dag',
     },
     rows: {
       where: 'Waar',
