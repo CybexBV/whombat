@@ -290,7 +290,7 @@ button.navRow {
 }
 
 /* What waits on a Whombat, in Chat's unread colours: news, not trouble (red says something is broken). */
-.badge_news {
+.badgeNews {
   background: var(--btn);
   color: var(--btnfg);
 }
