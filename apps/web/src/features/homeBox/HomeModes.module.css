@@ -1,8 +1,4 @@
 /* Home modes and who's home on Rooms (HomeModes.tsx): the two cards share Rooms' card and row styles. */
-.pair {
-  align-items: stretch;
-}
-
 /* The four modes fill the card's width, each an equal share. */
 .modes {
   width: 100%;
@@ -16,6 +12,12 @@
 
 .row {
   min-height: 56px;
+}
+
+/* A row under another part keeps its line, even as the first of its kind in the card. */
+.row.lined,
+.row.lined:first-of-type {
+  border-top: 1px solid var(--line);
 }
 
 .people {

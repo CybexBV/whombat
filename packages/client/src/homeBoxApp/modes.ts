@@ -78,8 +78,10 @@ export function homeModeView(
 
 export interface HomePresenceRow {
   person: string;
-  /** The name, with “(you)” for the person themselves. */
+  /** The name as the Home box writes it (for the face's initials). */
   name: string;
+  /** The name to show, with “(you)” for the person themselves. */
+  label: string;
   state: PresenceState;
   /** “Home since 08:10”; “Not known yet” before a first report. */
   line: string;
@@ -107,7 +109,8 @@ export function homePresenceView(
       const state = w.states[p.state];
       return {
         person: p.person,
-        name: you ? w.you.replace('{name}', p.name) : p.name,
+        name: p.name,
+        label: you ? w.you.replace('{name}', p.name) : p.name,
         state: p.state,
         line:
           p.state === 'unknown' || p.since === null

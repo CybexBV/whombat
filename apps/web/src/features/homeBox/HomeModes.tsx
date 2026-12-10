@@ -50,7 +50,7 @@ export function HomeModes({ here, o }: { here: HomeBoxHere; o: HomeViewOptions }
   if (!modes && !presence) return null;
   const person = here.state.phase === 'open' ? here.state.you.person : (here.entry.you?.person ?? null);
   return (
-    <div className={cx(styles.two, m.pair)} data-home-modes="">
+    <div className={styles.two} data-home-modes="">
       {modes ? <ModeCard here={here} o={o} person={person} /> : null}
       {presence ? <WhosHomeCard here={here} o={o} person={person} /> : null}
     </div>
@@ -126,7 +126,7 @@ function WhosHomeCard({ here, o, person }: { here: HomeBoxHere; o: HomeViewOptio
             <li key={row.person} className={cx(styles.lr, m.row)} data-presence-state={row.state}>
               <HumanAvatar initials={initialsFor(row.name)} tone={toneFor(row.person)} size={32} />
               <span className={styles.tx}>
-                <b>{row.name}</b>
+                <b>{row.label}</b>
                 <small>{row.line}</small>
               </span>
               <StatusDot tone={STATE_TONE[row.state]} size={8} label={words.presence.states[row.state]} />
@@ -145,7 +145,7 @@ function WhosHomeCard({ here, o, person }: { here: HomeBoxHere; o: HomeViewOptio
           data="presence-share"
         />
         {view.sharing ? (
-          <div className={cx(styles.lr, m.row)}>
+          <div className={cx(styles.lr, m.row, m.lined)}>
             <span className={styles.tx}>
               <b>{w.setYourself}</b>
             </span>
@@ -192,7 +192,11 @@ function SwitchRow({
 }) {
   const id = useId();
   return (
-    <label htmlFor={id} className={cx(styles.lr, m.row, first && styles.first)} {...{ [`data-${data}`]: '' }}>
+    <label
+      htmlFor={id}
+      className={cx(styles.lr, m.row, first ? styles.first : m.lined)}
+      {...{ [`data-${data}`]: '' }}
+    >
       <span className={styles.tx}>
         <b>{title}</b>
         <small>{line}</small>

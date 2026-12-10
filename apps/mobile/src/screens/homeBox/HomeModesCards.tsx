@@ -226,7 +226,7 @@ function WhosHomeCard({
             <View
               key={row.person}
               accessible
-              accessibilityLabel={`${row.name}, ${row.line}`}
+              accessibilityLabel={`${row.label}, ${row.line}`}
               style={{
                 flexDirection: 'row',
                 alignItems: 'center',
@@ -241,7 +241,7 @@ function WhosHomeCard({
               <Face name={row.name} size={32} />
               <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
                 <Text size={14.5} weight={600} numberOfLines={1}>
-                  {row.name}
+                  {row.label}
                 </Text>
                 <Text size={13} color={theme.colors.mut}>
                   {row.line}
