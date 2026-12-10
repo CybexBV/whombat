@@ -409,6 +409,8 @@ decision gets a row in the section it belongs to.
 | HOM-159 | Remote help on a Home box needs its own Link (`link_off`), refuses in Whombat's words, and answers visits and command lines in pieces that fit one frame. (`home.md`) |
 | HOM-160 | A Home box's owner turns remote help on in its Settings on the web and the phone, with Whombat's own card over `homeRemoteHelpApi`, in Home's words. (`home.md`) |
 | HOM-161 | With a Home box's own Link off its remote help card says to turn that on first, with no Turn on; the made-up Home boxes answer remote help. (`home.md`) |
+| HOM-185 | Owners and admins make and change automations in the apps' own editor; the Home box drafts each change live and a new one starts off. (`home.md`) |
+| HOM-186 | Scenes are made and changed from a room's Scenes card, from picked values or how the room is now, drafted by the Home box before saving. (`home.md`) |
 
 ## Conversations and behaviour
 
