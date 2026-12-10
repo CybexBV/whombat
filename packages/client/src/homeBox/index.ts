@@ -77,6 +77,8 @@ export {
   formatValueGroup,
   homeHeaderLine,
 } from './format';
+export * from './health';
+export * from './ruleEditor';
 export * from './rules';
 export * from './setup';
 export * from './views';

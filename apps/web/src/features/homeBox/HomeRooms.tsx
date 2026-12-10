@@ -5,6 +5,7 @@
  */
 
 import {
+  type HealthCounts,
   type HomeDeviceRowView,
   type HomeFactIcon,
   type HomeViewOptions,
@@ -31,12 +32,14 @@ import {
   Plug,
   Thermometer,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useMemo } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useHomeApi } from '../homeBoxApp/context';
 import c from './HomeControls.module.css';
+import { HealthMark, HomeHealthCard, healthRooms, RoomHealthMark, useHomeHealthHere } from './HomeHealth';
 import { RoomsManageBar } from './HomeManage';
+import { FavouritesCard, PlaceLightsOff, useHomeQuickHere } from './HomeQuick';
 import {
   HomeScenesCard,
   RoomRules,
@@ -89,16 +92,38 @@ export function RoomsTab({
   const noRoom = homeNoRoomView(overview, o);
   const { ctx } = useHomeControls();
   const note = homeSectionNote(ctx.switching, { ...o, rules: useHomeSectionNoteRules() });
+  const quick = useHomeQuickHere();
+  const roomNames = useMemo(
+    () => new Map(overview.floors.flatMap((f) => f.rooms.map((r) => [r.id, r.name] as const))),
+    [overview.floors],
+  );
+  // A floor's “All off” only where it has lights.
+  const lit = new Set(
+    overview.floors
+      .filter((f) => f.rooms.some((r) => r.facts.some((fact) => fact.fact === 'lights')))
+      .map((f) => f.id),
+  );
+  // From 2.8 the overview counts the devices needing a look.
+  const counts = (overview as { health?: HealthCounts }).health;
+  const health = useHomeHealthHere(counts);
+  const lookRooms = healthRooms(health);
   return (
     <>
+      <FavouritesCard roomNames={roomNames} />
       <RoomsManageBar floors={floors} empty={overview.devices === 0 && floors.length === 0} />
       <Tiles tiles={overviewTiles(overview, o)} />
+      <HomeHealthCard counts={counts} health={health} o={o} />
       <HomeScenesCard />
       {floors.map((f) => (
         <section key={f.id} className={styles.stack} aria-labelledby={`home-floor-${f.id}`}>
           <div className={styles.floor}>
             <h2 id={`home-floor-${f.id}`}>{f.name}</h2>
             <span>{f.count}</span>
+            {quick && lit.has(f.id) ? (
+              <span className={styles.floorEnd}>
+                <PlaceLightsOff where={{ floor: f.id }} name={f.name} />
+              </span>
+            ) : null}
           </div>
           <div className={styles.rooms}>
             {f.rooms.map((r) => (
@@ -126,6 +151,7 @@ export function RoomsTab({
                       {f.text}
                     </span>
                   ))}
+                  <RoomHealthMark count={lookRooms.get(r.id)} o={o} />
                 </div>
               </HomeLink>
             ))}
@@ -182,6 +208,7 @@ export function DeviceRows({ rows, o }: { rows: readonly HomeDeviceRowView[]; o:
           <div key={row.id} className={cx(styles.lr, c.dev, i === 0 && styles.first)} data-home-row={row.id}>
             <HomeLink target={{ kind: 'device', device: row.id }} className={c.name}>
               <b>{row.name}</b>
+              <HealthMark mark={row.health} />
               <small>{row.where}</small>
             </HomeLink>
             <div className={cx(styles.val, c.val, row.off && styles.off)} data-home-value={row.id}>
@@ -241,12 +268,18 @@ export function RoomPageView({
   const { ctx } = useHomeControls();
   const view = q.data ? homeRoomPageView(q.data, o, ctx) : null;
   const rules = useHomeRulesHere();
+  const quick = useHomeQuickHere();
   const note = homeSectionNote(ctx.switching, { ...o, rules: useHomeSectionNoteRules() });
   return (
     <>
       <BackLink target={{ kind: 'tab', tab: 'rooms' }} label={w.section.backToRooms} />
       <div className={styles.top}>
         <h1 className={cx(styles.title, styles.titleSmall)}>{view?.name ?? ' '}</h1>
+        {quick && view && q.data?.tiles.lights ? (
+          <div className={styles.acts}>
+            <PlaceLightsOff where={{ room }} name={view.name} />
+          </div>
+        ) : null}
       </div>
       <p className={styles.sub}>
         {view ? (

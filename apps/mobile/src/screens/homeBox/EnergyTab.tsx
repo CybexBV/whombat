@@ -2,7 +2,8 @@
  * Home → Energy on the phone (Whombat Home's design reference, energy at phone width): Sun, Battery, Grid and Using
  * now as four tiles, today's chart of Using and Sun, the battery's day, the Victron GX's values, the car charger, what
  * the Shellys measure, and the quiet line of how gently Home reads. While the Home box switches (1.2), the Victron's
- * and the car charger's writable values carry their controls (`controls.tsx`).
+ * and the car charger's writable values carry their controls (`controls.tsx`). From 2.8 the Day, Week, Month and Year
+ * of any meter stand where today's chart was (`EnergyPeriod.tsx`), and a home without a meter gets its calm card.
  */
 import {
   type HomeBoxApi,
@@ -23,6 +24,7 @@ import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { BatteryMedium, Car, Info, Plug, Sun } from '../../ui/icons';
 import { type HomeControls, HomeValueControlRow } from './controls';
+import { EnergyEmptyCard, EnergyPeriodPart, useHomeEnergyEmpty, useHomeEnergyScope } from './EnergyPeriod';
 import { HomeDayChart, HomeLegend, homeDayOf } from './HomeChart';
 import {
   HomeCard,
@@ -43,12 +45,15 @@ export function EnergyTab({
   ctx,
   controls,
   o,
+  onDiscover,
 }: {
   api: HomeBoxApi | null;
   open: (to: HomeTarget) => void;
   ctx: HomeControlContext;
   controls: HomeControls;
   o: HomeViewOptions;
+  /** Opens Find devices, for the card of a home without a meter. */
+  onDiscover?: () => void;
 }) {
   const w = homeBoxWords(o.locale);
   const { t } = useMobileT();
@@ -59,12 +64,15 @@ export function EnergyTab({
   const victron = useHomeDevice(api, e?.victron?.device ?? null);
   const charger = useHomeDevice(api, e?.charger?.device ?? null);
   const day = homeDay(o);
-  const flowIds = e ? [e.chart.using, e.chart.sun].filter((v): v is string => v !== null) : [];
+  const periods = useHomeEnergyScope();
+  const empty = useHomeEnergyEmpty(periods?.app ?? null, o);
+  const flowIds = e && !periods ? [e.chart.using, e.chart.sun].filter((v): v is string => v !== null) : [];
   const flows = useHomeHistory(api, flowIds.length ? { values: flowIds, day } : null);
   const battery = useHomeHistory(api, e?.chart.battery ? { values: [e.chart.battery], day } : null);
   const [allVictron, setAllVictron] = useState(false);
 
   if (!e) return <HomeReading failed={energy.isError} onRetry={() => void energy.refetch()} />;
+  if (periods && empty) return <EnergyEmptyCard scope={periods.scope} o={o} onDiscover={onDiscover} />;
   const view = homeEnergyView(
     e,
     { victron: victron.data?.device.roomName ?? null, charger: charger.data?.device.roomName ?? null },
@@ -91,7 +99,8 @@ export function EnergyTab({
 
   return (
     <>
-      <HomeTiles tiles={view.tiles} icons={{ sun: Sun }} />
+      {!periods || e.victron ? <HomeTiles tiles={view.tiles} icons={{ sun: Sun }} /> : null}
+      {periods ? <EnergyPeriodPart app={periods.app} admin={periods.admin} o={o} /> : null}
       {flowIds.length ? (
         <HomeCard>
           <View style={{ padding: 16, gap: 10 }}>

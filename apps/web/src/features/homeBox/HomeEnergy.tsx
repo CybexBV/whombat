@@ -1,4 +1,8 @@
-/** Home's Energy tab (docs/decisions/home.md): the flows, the battery, the Victron GX, the car charger and the Shellys. */
+/**
+ * Home's Energy tab (docs/decisions/home.md): the flows, the battery, the Victron GX, the car charger and the Shellys.
+ * A Home box from 2.8 shows its Day, Week, Month and Year of any meter instead of today's flows
+ * (`HomeEnergyPeriod.tsx`), or the calm page of a home without one.
+ */
 
 import {
   type HomeViewOptions,
@@ -10,11 +14,14 @@ import {
   homeSectionNote,
 } from '@whombat/client/home-box';
 import { useHomeDevice, useHomeEnergy, useHomeHistory } from '@whombat/client/home-box/react';
+import { homeEnergyEmpty } from '@whombat/client/home-box-app';
+import { useHomeEnergyPeriod } from '@whombat/client/home-box-app/react';
 import { Battery, Car, Info, Plug, Sun } from 'lucide-react';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useHomeApi } from '../homeBoxApp/context';
+import { EnergyEmpty, EnergyPeriodPart, useHomeEnergyHere } from './HomeEnergyPeriod';
 import { useHomeSectionNoteRules } from './HomeRules';
 import styles from './HomeSection.module.css';
 import { useHomeControls, ValueControlRow } from './homeControls';
@@ -39,17 +46,27 @@ export function EnergyTab({ o, w }: { o: HomeViewOptions; w: Words }) {
   const { ctx } = useHomeControls();
   const noteRules = useHomeSectionNoteRules();
   const e = q.data;
+  // From 2.8 the period's bars stand where today's flows were; the first period read also says whether the home has
+  // any meter at all.
+  const periods = useHomeEnergyHere();
+  const firstPeriod = useHomeEnergyPeriod(
+    periods?.app ?? null,
+    { period: 'day', day: homeDay(o) },
+    periods !== null,
+  );
   // The rooms the Victron GX and the car charger hang in, from their own pages, as the design writes them.
   const victron = useHomeDevice(homeBox, e?.victron?.device ?? null);
   const charger = useHomeDevice(homeBox, e?.charger?.device ?? null);
   const ids = e ? [e.chart.using, e.chart.sun].filter((v): v is string => v !== null) : [];
-  const flows = useHomeHistory(homeBox, ids.length ? { values: ids, day: homeDay(o) } : null);
+  const flows = useHomeHistory(homeBox, ids.length && !periods ? { values: ids, day: homeDay(o) } : null);
   const battery = useHomeHistory(
     homeBox,
     e?.chart.battery ? { values: [e.chart.battery], day: homeDay(o) } : null,
   );
   if (q.isError) return <Problem w={w} text={problemText(q.error, w, o)} onRetry={() => void q.refetch()} />;
   if (!e) return null;
+  if (periods && firstPeriod.data && homeEnergyEmpty(firstPeriod.data))
+    return <EnergyEmpty here={periods.here} o={o} />;
   const view = homeEnergyView(
     e,
     { victron: victron.data?.device.roomName ?? null, charger: charger.data?.device.roomName ?? null },
@@ -78,37 +95,40 @@ export function EnergyTab({ o, w }: { o: HomeViewOptions; w: Words }) {
     : [];
   return (
     <>
-      <Tiles tiles={view.tiles} icons={{ sun: Sun }} />
-      <section className={styles.card}>
-        <div className={styles.ch}>
-          <div className={styles.chText}>
-            <h3>{w.energy.chartTitle}</h3>
-            <small>{view.chartNote}</small>
+      {!periods || e.victron ? <Tiles tiles={view.tiles} icons={{ sun: Sun }} /> : null}
+      {periods ? <EnergyPeriodPart app={periods.app} admin={periods.admin} o={o} w={w} /> : null}
+      {periods ? null : (
+        <section className={styles.card}>
+          <div className={styles.ch}>
+            <div className={styles.chText}>
+              <h3>{w.energy.chartTitle}</h3>
+              <small>{view.chartNote}</small>
+            </div>
+            <Legend
+              items={[
+                { name: w.energy.legendUsing, color: 'var(--chart1)' },
+                { name: w.energy.legendSun, color: 'var(--chart2)' },
+              ]}
+            />
           </div>
-          <Legend
-            items={[
-              { name: w.energy.legendUsing, color: 'var(--chart1)' },
-              { name: w.energy.legendSun, color: 'var(--chart2)' },
-            ]}
-          />
-        </div>
-        {flows.data && flowLines.length ? (
-          <DayChart
-            history={flows.data}
-            lines={flowLines}
-            unit="kW"
-            label={`${w.energy.chartTitle}: ${homeList(
-              flowLines.map((l) => l.name),
-              o.locale,
-            )}`}
-            scale={homeChartScale(
-              flowLines.flatMap((l) => l.values),
-              0,
-            )}
-            o={o}
-          />
-        ) : null}
-      </section>
+          {flows.data && flowLines.length ? (
+            <DayChart
+              history={flows.data}
+              lines={flowLines}
+              unit="kW"
+              label={`${w.energy.chartTitle}: ${homeList(
+                flowLines.map((l) => l.name),
+                o.locale,
+              )}`}
+              scale={homeChartScale(
+                flowLines.flatMap((l) => l.values),
+                0,
+              )}
+              o={o}
+            />
+          ) : null}
+        </section>
+      )}
       <div className={styles.two}>
         <div className={styles.stack}>
           {e.chart.battery ? (

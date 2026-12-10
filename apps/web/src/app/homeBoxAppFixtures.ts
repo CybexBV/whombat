@@ -28,6 +28,9 @@ export const HOME_BOXES_FIXTURE_KEY = 'whombat:fixture-homeboxes';
  */
 export const HOME_MIGRATION_FIXTURE_KEY = 'whombat:fixture-home-migration';
 
+/** Where a reviewer picks a home without any energy meter (`none`) for the Energy tab's calm page. */
+export const HOME_ENERGY_FIXTURE_KEY = 'whombat:fixture-home-energy';
+
 /** The fixture Whombat's device, as the name's menu knows it. */
 export const FIXTURE_WHOMBAT_DEVICE = 'fixture-whombat';
 
@@ -46,6 +49,17 @@ export function homeBoxesFixturePerson(option?: FakeHomePerson | false): FakeHom
     stored = null;
   }
   return stored && (PEOPLE as readonly string[]).includes(stored) ? (stored as FakeHomePerson) : null;
+}
+
+/** Whether the fixture home has energy meters (`some`) or none at all. */
+function homeEnergyFixture(): 'some' | 'none' {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(HOME_ENERGY_FIXTURE_KEY) === 'none'
+      ? 'none'
+      : 'some';
+  } catch {
+    return 'some';
+  }
 }
 
 /** Where the shared Home box's move from Home Assistant stands in fixture mode. */
@@ -79,6 +93,7 @@ export function fixtureHomeBoxHub(options: FixtureHomeBoxHubOptions): HomeBoxHub
     as: options.as,
     now,
     migration: options.migration ?? homeMigrationFixtureScenario(),
+    energy: homeEnergyFixture(),
   });
   const listeners = new Set<() => void>();
   let kept = true;

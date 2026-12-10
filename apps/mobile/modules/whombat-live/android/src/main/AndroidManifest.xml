@@ -39,5 +39,22 @@
         android:name="android.appwidget.provider"
         android:resource="@xml/whombat_status_widget_info" />
     </receiver>
+
+    <!--
+      Whombat Home widget: the person's favourites on one Home box and All lights off. It draws what the app saved; a
+      tap opens the app with its tile's link, and the app does it in the person's own session.
+    -->
+    <receiver
+      android:name="com.whombat.live.WhombatHomeWidgetProvider"
+      android:label="@string/whombat_home_widget_label"
+      android:exported="true">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+      </intent-filter>
+      <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/whombat_home_widget_info" />
+    </receiver>
   </application>
 </manifest>

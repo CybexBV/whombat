@@ -17,7 +17,12 @@ import {
   type PairedBox,
 } from '@whombat/client/home-box';
 import { homeBoxQueryKey, useHomeDevice, useHomeHistory } from '@whombat/client/home-box/react';
-import { homeDiscoverySpoken, homeDiscoveryWords, homePowers } from '@whombat/client/home-box-app';
+import {
+  type HistoryRange,
+  homeDiscoverySpoken,
+  homeDiscoveryWords,
+  homePowers,
+} from '@whombat/client/home-box-app';
 import { Cable, GitCompareArrows, Radar, Search, SlidersHorizontal } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -26,6 +31,8 @@ import { useWebI18n } from '../../i18n/provider';
 import { useHomeApi, useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
 import { DeviceVoiceCard, homeVoiceShown } from '../homeBoxApp/HomeVoice';
 import { HomeBrandMark } from './HomeBrandMark';
+import { HistoryRanges, RangeHistoryCard, useHomeEnergyHere } from './HomeEnergyPeriod';
+import { HealthLine, HealthMark } from './HomeHealth';
 import { DeviceManageCard } from './HomeManage';
 import styles from './HomeSection.module.css';
 import { useHomeControls, ValueControlRow } from './homeControls';
@@ -193,6 +200,7 @@ export function DevicesTab({
                       <tr key={row.id}>
                         <td className={styles.nm}>
                           <HomeLink target={row.to}>{row.name}</HomeLink>
+                          <HealthMark mark={row.health} />
                         </td>
                         <td>{row.room}</td>
                         <td className={styles.muted}>{row.kind}</td>
@@ -237,6 +245,7 @@ export function DevicesTab({
                       {row.compare.tone === 'warn' ? (
                         <small className={styles.warnText}>{row.compare.label}</small>
                       ) : null}
+                      <HealthMark mark={row.health} place="under" />
                     </div>
                   </HomeLink>
                 ))}
@@ -295,6 +304,9 @@ export function DevicePageView({
     homeBox,
     view?.chart.length ? { values: view.chart.map((c) => c.id), day: homeDay(o) } : null,
   );
+  // From 2.8 a value's chart also reaches back a week, a month or a year.
+  const ranged = useHomeEnergyHere();
+  const [range, setRange] = useState<HistoryRange>('day');
   return (
     <>
       <BackLink target={back.target} label={back.label} />
@@ -329,6 +341,7 @@ export function DevicePageView({
           <Problem w={w} text={problemText(q.error, w, o)} onRetry={() => void q.refetch()} />
         ) : view && q.data ? (
           <>
+            <HealthLine health={q.data.health ?? q.data.device.health} o={o} />
             {view.tiles.length > 0 && view.tiles.length <= 5 ? <Tiles tiles={view.tiles} /> : null}
             {view.tiles.length > 5 ? (
               <section className={styles.card}>
@@ -399,7 +412,9 @@ export function DevicePageView({
                 ))}
               </div>
             ) : null}
-            {view.chart.length && history.data ? (
+            {view.chart.length && ranged && range !== 'day' ? (
+              <RangeHistoryCard app={ranged.app} values={view.chart} range={range} onRange={setRange} o={o} />
+            ) : view.chart.length && history.data ? (
               <section className={styles.card}>
                 <div className={styles.ch}>
                   <div className={styles.chText}>
@@ -414,6 +429,11 @@ export function DevicePageView({
                     </h3>
                     {beside(history.data) ? <small>{w.device.chartNote}</small> : null}
                   </div>
+                  {ranged ? (
+                    <div className={styles.chEnd}>
+                      <HistoryRanges value={range} onChange={setRange} o={o} />
+                    </div>
+                  ) : null}
                   <Legend
                     items={
                       beside(history.data)

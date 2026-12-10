@@ -141,7 +141,7 @@ at its own address and kept with the Whombats the phone joined, and opens one; a
 is said per Whombat. It signs in to no account; the account sign-in keeps its own ways. Sign-in and security
 shows it as one row with Remove, and “Use your passkey on all your Whombats” while others the phone is in lack it; a
 line in the strip offers “Use your passkey here too” (`managed/YourPasskey.tsx`, `managed/yourPasskey.ts`,
-[one-passkey.md](../app/decisions/one-passkey.md)). Android takes shares from other apps and offers a small home-screen status widget (`modules/whombat-live`, RemoteViews) showing the box's name, its last calm status (`homeWidgetStatus` in `packages/client/src/home/greeting.ts`, never naming threads or services) and its saved timestamp formatted at draw time (“as of 14:05” today, “as of yesterday 23:50”, or “as of 21 Nov” older, rolling at midnight without background fetches), updated by the app (`StatusWidgetBridge`) and cleared on sign-out or box removal; the iPhone's share extension and matching WidgetKit home-screen widget both use the app group `group.com.whombat.mobile` and stay gated behind one flag in `apps/mobile/app.config.cjs` until Apple has that group
+[one-passkey.md](../app/decisions/one-passkey.md)). Android takes shares from other apps and offers a small home-screen status widget (`modules/whombat-live`, RemoteViews) showing the box's name, its last calm status (`homeWidgetStatus` in `packages/client/src/home/greeting.ts`, never naming threads or services) and its saved timestamp formatted at draw time (“as of 14:05” today, “as of yesterday 23:50”, or “as of 21 Nov” older, rolling at midnight without background fetches), updated by the app (`StatusWidgetBridge`) and cleared on sign-out or box removal; a second widget, Whombat Home, shows the favourites of the Whombat Home box opened last (Home API 2.8 or later) and All lights off from a snapshot the app writes while that box is open (`src/live/homeWidget.ts`, `HomeWidgetBridge`), and each tap opens the app with its tile's link and a secret key, so the app does it in the person's own sealed session (`HomeWidgetTaps`; `docs/decisions/home.md` HOM-199, HOM-200); the iPhone's share extension and matching WidgetKit home-screen widget both use the app group `group.com.whombat.mobile` and stay gated behind one flag in `apps/mobile/app.config.cjs` until Apple has that group
 ([ios-parity.md](../app/decisions/ios-parity.md), [mobile-live.md](../decisions/mobile-live.md)).
 Connections' title is one status sentence true to the worst state (`homeStatus` in
 `packages/client/src/home/greeting.ts`, with what the assistant fixed from Home's `doneToday`). What needs the person is
@@ -199,7 +199,12 @@ sends each tap as a `control` with its own request id, paced by `HomeControlPace
 at most 8 per device in 5 s), shows what was asked as waiting in the value's `lastSet` until the device reports it, and
 says a refusal under the value. While an owner has paused control (`pause.set`, the Control switch in Settings → Whombat
 Home), every Home page starts with a card that says so and every control is greyed; the live `control` message and the
-overview's `pause` carry it. A Home box at 1.1 only watches: no controls and the old words. Every word and figure on
+overview's `pause` carry it. A Home box at 1.1 only watches: no controls and the old words. From Home API 2.8 Energy shows a Day,
+Week, Month or Year of any meter (`energy` with `period`), its totals and cost, and admins' Energy settings
+(`energy.sources.set`, `energy.tariff.set`); a device's chart reaches a week, a month or a year (`history` with
+`range`). The words and arithmetic are `homeBoxApp/energy.ts`, the hooks `energyReact.ts`, the screens web
+`features/homeBox/HomeEnergyPeriod.tsx` and phone `screens/homeBox/EnergyPeriod.tsx`; a box below 2.8 keeps the day
+view. Every word and figure on
 them comes from `homeBox/views.ts`, the reads are the Home request's hooks (`homeBox/react.ts`), kept only in the query
 cache, patched by the live `homeBox.message` on `homebox:<burrow>` while Home is open (`query/homeBox.ts`) and cleared
 by unpairing (web `features/homeBox/HomeSection.tsx`, its row from `useHomePlace`; phone `screens/homeBox/HomeScreen.tsx`,
@@ -221,6 +226,18 @@ Rooms' whole-home scenes. Which Home API the Home box speaks comes from its sess
 words and views are `homeBox/rules.ts`, the reads and the switch `homeBoxApp/rulesReact.ts` (every page of `rules`,
 patched by `rule_ran` and a switch's answer in `homeBoxApp/rulesCache.ts`), and the made-up Home box's automations and
 scenes `homeBox/fakeRules.ts`. Edit with Dusty starts a chat on the person's Whombat whose way in has the Assistant job.
+Owners and admins also edit them in the apps: the automation editor (web `HomeRuleEditor.tsx` at
+`/automations/new` and `/automations/<rule>/edit`, phone `screens/homeBox/HomeRuleEditor.tsx`) and the scene editor
+from a room's Scenes card share the form, its mapping to the rule's body and its checks (`homeBox/ruleForm.ts`, words
+`homeBox/ruleEditor.ts`); `useHomeDraft` sends `rules.draft` or `scenes.draft` as the form settles and Save sends
+`rules.save` or `scenes.save` with that draft.
+From Home API 2.8 Rooms starts with the person's favourites (web `features/homeBox/HomeQuick.tsx`, phone
+`screens/homeBox/QuickAccess.tsx`): tiles that act in one tap and an edit mode over `favourites.set`, with “All lights
+off” (`lights.off`) for the home, each floor and each room; the tile's action, the list's order, what can be added and
+the words after lights off are `homeBoxApp/quickAccess.ts`, the reads and taps `quickAccessReact.ts` (live values
+patch the tiles, `quickAccessCache.ts`), and the made-up Home boxes answer them in `homeBox/fakeQuickAccess.ts`. The
+web's wall screen (`/homebox/<key>/wall`, `features/homeBox/HomeWall.tsx`) is the Home box's frame without its menu:
+dark, full screen, the clock, the home mode, favourites, scenes and All lights off, holding a Wake Lock.
 A screen's Scenes widget is a Room widget with `opts.part: scenes`; its buttons send `screen.scene`, which the Whombat
 asks the Home box as `scenes.apply` for that screen (`@whombat/screen` `homeScenes.ts`). Each setting is on one
 page; a page is sections you scroll, with expert options folded under More options and a large editor opened from a chevron row as a detail page

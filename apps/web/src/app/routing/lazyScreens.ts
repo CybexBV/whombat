@@ -89,6 +89,11 @@ export const HomeSectionScreen = lazyRouteComponent(
   () => import('../../features/homeBox/HomeSection'),
   'HomeSectionScreen',
 );
+/** A shared Home box's wall screen, for a tablet on the wall (Home API 2.8). */
+export const HomeWallScreen = lazyRouteComponent(
+  () => import('../../features/homeBox/HomeWall'),
+  'HomeWallScreen',
+);
 export const AutomationsScreen = lazyRouteComponent(
   () => import('../../features/automations/AutomationsScreen'),
   'AutomationsScreen',

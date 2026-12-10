@@ -779,6 +779,18 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
             }
           />
           <Stack.Screen
+            name="HomeRuleEdit"
+            getComponent={() =>
+              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens')).HomeRuleEditScreen
+            }
+          />
+          <Stack.Screen
+            name="HomeSceneEdit"
+            getComponent={() =>
+              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens')).HomeSceneEditScreen
+            }
+          />
+          <Stack.Screen
             name="HomeSwitchOver"
             getComponent={() =>
               (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens'))

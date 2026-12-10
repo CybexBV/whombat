@@ -5,7 +5,7 @@
  * (`../homeBox/fake`) and People's calls from a list kept here, and says what changed as the Home box would. The
  * made-up Whombat answers its own calls: the Home box it links, the one showing letters, and joining by them.
  */
-import { HOME_API as HOME_API_1 } from '@whombat/home-api';
+import { type DevicePage, HOME_API as HOME_API_1 } from '@whombat/home-api';
 import {
   HOME_API,
   HOME_CALLS,
@@ -26,6 +26,8 @@ import {
 import { CALL_EXAMPLES, HOME_BOX, KEYS, PEOPLE, WAYS } from '@whombat/home-api/v2/examples';
 import { createFakeHomeBox, type FakeHomeBox } from '../homeBox/fake';
 import { createFakeDeviceSetup } from '../homeBox/fakeDeviceSetup';
+import { createFakeHomeEnergy } from '../homeBox/fakeEnergy';
+import { createFakeHomeHealth } from '../homeBox/fakeHealth';
 import {
   createFakeMigration,
   type FakeMigration,
@@ -33,12 +35,14 @@ import {
   fakeHaCandidates,
   fakeHaHandOver,
 } from '../homeBox/fakeMigration';
+import { createFakeHomeQuickAccess } from '../homeBox/fakeQuickAccess';
 import { createFakeHomeRules, type FakeHomeRules } from '../homeBox/fakeRules';
 import type { HomeBoxEntry } from '../homeBox/v2/boxes';
 import type { HomeAppSession, HomeLiveEvent, HomeSessionState } from '../homeBox/v2/session';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { HomeConnection, HomeConnectionState } from './connection';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
+import { createFakeHomeNotify } from './fakeNotify';
 import { createFakeHomeRemoteHelp, type FakeHomeRemoteHelp } from './fakeRemoteHelp';
 
 /** Who the made-up Home box sees: its owner Mara, its admin Ines, or its member Teo. */
@@ -61,6 +65,8 @@ export interface FakeHomeAppOptions {
    * the examples' Home Assistant connection; `not_started` has none.
    */
   migration?: FakeMigrationScenario;
+  /** `none`: a home with no energy meter, for the Energy tab's calm page (Home API 2.8). */
+  energy?: 'some' | 'none';
 }
 
 export interface FakeHomeApp {
@@ -103,6 +109,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   const as = options.as ?? 'owner';
   const via = options.via ?? { device: 'fixture-whombat', name: 'Home Whombat' };
   const home = createFakeHomeBox({ world: 'paired', now, owner: PEOPLE.mara.name });
+  const energy = createFakeHomeEnergy({ now, meters: options.energy ?? 'some' });
 
   // People, from the examples: Mara's own view, then everyone as the owner sees them.
   const examplePeople = CALL_EXAMPLES.people.output.people as unknown as PersonRow[];
@@ -214,8 +221,14 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       emit(message as unknown as HomeLiveMessage);
     else if (message.kind === 'changed') emit({ kind: 'changed', what: message.what });
   });
-  const changed = (...what: ('people' | 'invites' | 'joins' | 'you' | 'remote_help')[]) =>
+  const changed = (...what: ('people' | 'invites' | 'joins' | 'you' | 'remote_help' | 'notify')[]) =>
     emit({ kind: 'changed', what });
+  // Phone messages (2.8): this person's phones and browsers, waiting while its own Link is off.
+  const notify = createFakeHomeNotify({
+    link: () => ownLink.on,
+    now: () => now().getTime(),
+    onChange: () => changed('notify'),
+  });
   // Mara's passkey on the made-up Home box has no credential here, so turning it on asks in a dialog.
   const remoteHelp = createFakeHomeRemoteHelp({
     box: HOME_BOX.key,
@@ -227,17 +240,44 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     },
   });
   const discovery = createFakeHomeDiscovery({ initialName: HOME_BOX.name });
+  const health = createFakeHomeHealth({
+    now,
+    read: async (call, input) =>
+      ((await home.call({ api: HOME_API_1, lang: 'en', call, input })).body as { output?: unknown }).output,
+  });
   // Zigbee, Hue, Matter and voice assistants (2.8) on the made-up home, its joined devices arriving over time.
   const deviceSetup = home.homeState ? createFakeDeviceSetup({ home: home.homeState, now, emit }) : null;
   const rules: FakeHomeRules = createFakeHomeRules({
     now,
     owner: PEOPLE.mara.name,
     emit,
+    person: (id) => people.find((p) => p.person === id)?.name ?? null,
+    device: async (device) => {
+      const { body } = await home.call({ api: HOME_API_1, lang: 'en', call: 'device', input: { device } });
+      const res = body as { ok: boolean; output?: unknown };
+      return res.ok ? (res.output as DevicePage) : null;
+    },
     control: async (input) => {
       const { body } = await home.call({ api: HOME_API_1, lang: 'en', call: 'control', input });
       const answer = body as { ok: boolean; output?: unknown; error?: HomeError };
       if (!answer.ok) throw { error: answer.error };
       return answer.output as never;
+    },
+  });
+  // Favourites and lights off (2.8), on the made-up home's own calls.
+  const quick = createFakeHomeQuickAccess({
+    now,
+    home: async (call, input) => {
+      const { body } = await home.call({ api: HOME_API_1, lang: 'en', call, input });
+      return body as { ok: true; output: unknown } | { ok: false; error: HomeError };
+    },
+    scenes: async () => {
+      const out = await rules.answer('scenes', {}, { role: 'owner', name: PEOPLE.mara.name });
+      const answered = out ? await out : null;
+      return answered?.ok ? (answered.output as HomeCallOutput<'scenes'>).scenes : [];
+    },
+    changed: (person) => {
+      if (person === youPerson) emit({ kind: 'changed', what: ['favourites'] });
     },
   });
   const migration = createFakeMigration({
@@ -422,8 +462,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         ownLink = on
           ? { on, state: 'connected', since: iso(now()), host: FAKE_HOME_OWN_HOST }
           : { on, state: 'off', since: null, host: null };
-        // Remote help says whether support can reach the box.
-        changed('remote_help');
+        // Remote help says whether support can reach the box, and phone messages whether they can go out.
+        changed('remote_help', 'notify');
         return ownLinkNow();
       }
       case 'updates.channel.set': {
@@ -512,6 +552,12 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         passkeys: [],
       });
       if (helped) return helped.ok ? (helped.output as HomeCallOutput<N>) : refuse(helped.error);
+      const told = notify.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
+        person: youPerson,
+        way: 'hw_fakeway',
+        wayName: youWays().find((w) => w.thisOne)?.name ?? you().name,
+      });
+      if (told) return told.ok ? (told.output as HomeCallOutput<N>) : refuse(told.error);
       const setUp = await deviceSetup?.answer(call, (parsed.data ?? {}) as Record<string, unknown>);
       if (setUp) {
         if (!setUp.ok) return refuse(setUp.error);
@@ -529,7 +575,16 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       if (moved) {
         const out = await moved;
         if (!out.ok) refuse(out.error);
-        return (out as { output: unknown }).output as HomeCallOutput<N>;
+        // Its overview carries the devices' health too (2.8).
+        return health.decorate(call, (out as { output: unknown }).output) as HomeCallOutput<N>;
+      }
+      const quickly = quick.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
+        person: youPerson,
+        role: role(),
+      });
+      if (quickly) {
+        const out = await quickly;
+        return out.ok ? (out.output as HomeCallOutput<N>) : refuse(out.error);
       }
       const ruled = rules.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
         role: role(),
@@ -540,9 +595,20 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         if (!out.ok) refuse(out.error);
         return (out as { output: unknown }).output as HomeCallOutput<N>;
       }
+      const healthy = health.answer(call, (parsed.data ?? {}) as Record<string, unknown>);
+      if (healthy) return (await healthy) as HomeCallOutput<N>;
+      const energized = energy.answer(call, (parsed.data ?? {}) as Record<string, unknown>);
+      if (energized) return energized.ok ? (energized.output as HomeCallOutput<N>) : refuse(energized.error);
       const { body } = await home.call({ api: HOME_API_1, lang: 'en', call, input: parsed.data ?? {} });
       const answer = body as { ok: boolean; output?: unknown; error?: HomeError };
       if (!answer.ok) refuse(answer.error as HomeError);
+      // From 2.8 each device says how it is.
+      answer.output = health.decorate(call, answer.output);
+      // From 2.8 energy has periods and sources, and history reaches a week, a month or a year.
+      const asked = (parsed.data ?? {}) as Record<string, unknown>;
+      if (call === 'energy') return energy.energy(answer.output, asked) as HomeCallOutput<N>;
+      if (call === 'history' && energy.isRange(asked))
+        return energy.history(answer.output, asked) as HomeCallOutput<N>;
       // From 2.1 a room's page carries its scene buttons.
       if (call === 'room') {
         const room = (parsed.data as { room: string }).room;

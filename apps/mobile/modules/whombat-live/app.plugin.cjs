@@ -7,9 +7,10 @@
 //
 // When `iosStatusWidget: true` (switched on once Apple has registered the App Group `group.com.whombat.mobile`),
 // it also adds the App Group entitlement to both the app and the widget extension, copies the home-screen status
-// widget (`WhombatStatusWidget.swift`) and its privacy manifest, writes `WhombatStatusWidgetAppGroup` to both
-// Info.plists and defines `WHOMBAT_STATUS_WIDGET` on the widget target. With `iosStatusWidget: false` (default),
-// the generated iOS project is unchanged so signing and builds need no App Group.
+// widget (`WhombatStatusWidget.swift`), the Whombat Home widget (`WhombatHomeWidget.swift`) and their privacy
+// manifest, writes `WhombatStatusWidgetAppGroup` to both Info.plists and defines `WHOMBAT_STATUS_WIDGET` on the widget
+// target. With `iosStatusWidget: false` (default), the generated iOS project is unchanged so signing and builds need no
+// App Group.
 // Idempotent while `iosStatusWidget` stays unchanged; toggling it on an existing `ios/` project requires a clean
 // prebuild (`expo prebuild --platform ios --clean`) so the target, entitlements and sources match. Build and sign on
 // macOS: apps/mobile/README.md "iOS".
@@ -25,6 +26,8 @@ const {
 const TARGET = 'WhombatLiveWidget';
 const BASE_SOURCES = ['WhombatLiveWidget.swift', 'WhombatLiveAttributes.swift'];
 const STATUS_WIDGET_SOURCE = 'WhombatStatusWidget.swift';
+// The Whombat Home widget (favourites, All lights off) reads the same App Group, so it comes with the status widget.
+const HOME_WIDGET_SOURCE = 'WhombatHomeWidget.swift';
 const PRIVACY_MANIFEST = 'PrivacyInfo.xcprivacy';
 const ENTITLEMENTS_FILE = `${TARGET}.entitlements`;
 const DEFAULT_APP_GROUP = 'group.com.whombat.mobile';
@@ -100,6 +103,7 @@ function withWidgetSources(config, opts) {
       );
       if (opts.iosStatusWidget) {
         fs.copyFileSync(path.join(from, 'widget', STATUS_WIDGET_SOURCE), path.join(to, STATUS_WIDGET_SOURCE));
+        fs.copyFileSync(path.join(from, 'widget', HOME_WIDGET_SOURCE), path.join(to, HOME_WIDGET_SOURCE));
         fs.copyFileSync(path.join(from, 'widget', PRIVACY_MANIFEST), path.join(to, PRIVACY_MANIFEST));
         fs.writeFileSync(path.join(to, ENTITLEMENTS_FILE), widgetEntitlementsXml(opts.iosAppGroup));
       }
@@ -149,11 +153,20 @@ function withWidgetTarget(config, opts) {
     }
     const bundleId = `${c.ios?.bundleIdentifier ?? 'com.whombat.mobile'}.${TARGET}`;
     const pref = (file) => `${TARGET}/${file}`;
-    const sources = (opts.iosStatusWidget ? [...BASE_SOURCES, STATUS_WIDGET_SOURCE] : BASE_SOURCES).map(pref);
+    const sources = (
+      opts.iosStatusWidget ? [...BASE_SOURCES, STATUS_WIDGET_SOURCE, HOME_WIDGET_SOURCE] : BASE_SOURCES
+    ).map(pref);
     const resources = (opts.iosStatusWidget ? [PRIVACY_MANIFEST] : []).map(pref);
     const groupFiles = (
       opts.iosStatusWidget
-        ? [...BASE_SOURCES, STATUS_WIDGET_SOURCE, 'Info.plist', PRIVACY_MANIFEST, ENTITLEMENTS_FILE]
+        ? [
+            ...BASE_SOURCES,
+            STATUS_WIDGET_SOURCE,
+            HOME_WIDGET_SOURCE,
+            'Info.plist',
+            PRIVACY_MANIFEST,
+            ENTITLEMENTS_FILE,
+          ]
         : [...BASE_SOURCES, 'Info.plist']
     ).map(pref);
 

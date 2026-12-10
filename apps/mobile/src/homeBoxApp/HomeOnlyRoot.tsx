@@ -36,7 +36,9 @@ import {
   HomeDeviceScreen,
   HomeMappingScreen,
   HomeRoomScreen,
+  HomeRuleEditScreen,
   HomeRuleScreen,
+  HomeSceneEditScreen,
   HomeSwitchOverScreen,
 } from './screens';
 
@@ -122,6 +124,8 @@ export function HomeOnlyRoot({
                     <Stack.Screen name="HomeRoom" component={HomeRoomScreen} />
                     <Stack.Screen name="HomeDevice" component={HomeDeviceScreen} />
                     <Stack.Screen name="HomeRule" component={HomeRuleScreen} />
+                    <Stack.Screen name="HomeRuleEdit" component={HomeRuleEditScreen} />
+                    <Stack.Screen name="HomeSceneEdit" component={HomeSceneEditScreen} />
                     <Stack.Screen name="HomeSwitchOver" component={HomeSwitchOverScreen} />
                     <Stack.Screen name="HomeBringIn" component={HomeBringInScreen} />
                     <Stack.Screen name="HomeMapping" component={HomeMappingScreen} />

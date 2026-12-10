@@ -36,6 +36,8 @@ export interface TimeSeries {
   format?: (v: number) => string;
   /** A dashed line (a second reader of the same value: Home Assistant beside Home). */
   dash?: boolean;
+  /** A bar's opacity (else the first series full and the rest lighter). */
+  opacity?: number;
   /**
    * Its name written at its newest point with the value after it (“Home 21.8 °C”), as Home's charts label their
    * lines; labels that would overlap step apart.
@@ -234,26 +236,30 @@ export function TimeChart({
         ))}
         {bars
           ? Array.from({ length: n }, (_, i) => {
-              let acc = 0;
+              // Values above zero stack up from it; below zero (energy leaving a home) stack down from it.
+              let up = 0;
+              let down = 0;
               const w = Math.max(1, band - Math.min(4, band * 0.25));
               return (
                 // biome-ignore lint/suspicious/noArrayIndexKey: one stack per point, in time order
                 <g key={i}>
                   {series.map((s, j) => {
                     const v = s.values[i];
-                    if (v == null || v <= 0) return null;
-                    const y0 = y(acc);
-                    acc += v;
-                    const y1 = y(acc);
+                    if (v == null || v === 0 || (v < 0 && min >= 0)) return null;
+                    const from = v > 0 ? up : down;
+                    if (v > 0) up += v;
+                    else down += v;
+                    const top = y(Math.max(from, from + v));
+                    const bottom = y(Math.min(from, from + v));
                     return (
                       <rect
                         key={s.key}
                         x={x(i) - w / 2}
-                        y={y1}
+                        y={top}
                         width={w}
-                        height={Math.max(0, y0 - y1)}
+                        height={Math.max(0, bottom - top)}
                         rx={Math.min(2, w / 3)}
-                        style={{ fill: s.color, opacity: j === 0 ? 0.9 : 0.55 }}
+                        style={{ fill: s.color, opacity: s.opacity ?? (j === 0 ? 0.9 : 0.55) }}
                       />
                     );
                   })}
