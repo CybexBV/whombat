@@ -2,7 +2,7 @@
  * Whombat Home as boxes of their own on the phone, drawn over the made-up shared Home box: the switcher lists a Home box
  * once under YOUR HOMES however many of the person's Whombats link it, and a join still waiting doesn't open; People
  * puts its sections in the mock's order, shows the owner others' ways in by kind only and their decisions, and a member
- * none of that but Leave, and lists a passkey's phones and browsers under it; Settings gives its owner the Control switch; joining waits with the Home box's code on screen;
+ * none of that but Leave, and lists a passkey's phones and browsers under it; Settings gives its owner the Control switch and remote help; joining waits with the Home box's code on screen;
  * Settings → Whombat Home on a Whombat lists what it links.
  */
 import { homeBoxChannelChoice, homeBoxWords, homeSince } from '@whombat/client/home-box';
@@ -25,6 +25,7 @@ import {
   FAKE_HOME_OWN_HOST,
   type FakeHomePerson,
 } from '@whombat/client/home-box-app/fake';
+import { remoteHelpText, remoteHelpWords } from '@whombat/client/managed';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import type { ReactNode } from 'react';
 import { act } from 'react-test-renderer';
@@ -54,6 +55,9 @@ vi.mock('../ui/WhombatLogo', () => ({ WhombatLogo: () => null }));
 vi.mock('../navigation/hooks', () => ({
   useAppNavigation: () => ({ navigate: () => {}, goBack: () => {}, canGoBack: () => true }),
 }));
+// Remote help asks only while its screen is in front: here it always is. A command line's files are the phone's own.
+vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
+vi.mock('../managed/remoteHelpFiles', () => ({ transcriptFiles: {} }));
 // The pages' frame (back bar and scrolling) is every settings page's; drawn here as its title, lead and parts alone.
 vi.mock('../settings/SettingsPages', async () => {
   const { createElement } = await import('react');
@@ -389,6 +393,40 @@ describe('Whombat Home on the phone', () => {
     );
     await member.settle();
     expect(member.all('Switch').some((n) => n.props.accessibilityLabel === W.settings.ownLink)).toBe(false);
+  });
+
+  it('gives a Home box’s owner remote help once its own Link is on, and a member none', async () => {
+    const RH = remoteHelpWords('en');
+    const home = remoteHelpText('en').home;
+    const settings = (here: HomeBoxHere) =>
+      renderOnPhone(
+        <InWhombat>
+          <HomeBoxHereProvider value={here}>
+            <HomeBoxSettingsPage />
+          </HomeBoxHereProvider>
+        </InWhombat>,
+        { inner: createFixtureFetch() },
+      );
+
+    // Its own Link is off: the card says to turn it on first, with nothing to turn on.
+    const off = await settings(hereFor('owner'));
+    await off.settle();
+    expect(off.texts()).toContain(home.intro);
+    expect(off.texts()).toContain(home.linkOff);
+    expect(off.buttons().map((b) => b.label)).not.toContain(RH.turnOn);
+    await off.unmount();
+
+    const here = hereFor('owner');
+    await here.app.call('ownLink.set', { on: true });
+    const on = await settings(here);
+    await on.settle();
+    expect(on.texts()).not.toContain(home.linkOff);
+    expect(on.buttons().map((b) => b.label)).toContain(RH.turnOn);
+    await on.unmount();
+
+    const member = await settings(hereFor('member'));
+    await member.settle();
+    expect(member.texts()).not.toContain(home.intro);
   });
 
   it('lets a Home box’s owner choose Production or Beta updates; an admin reads which', async () => {

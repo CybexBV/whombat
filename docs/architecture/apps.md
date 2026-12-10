@@ -282,7 +282,9 @@ calls in 1.2's shapes (`homeBoxApp/api.ts`), its own query cache and its message
 says `switching` (`homeBoxApp/status.ts`), so its Home pages carry the controls; the pause card's Settings opens the Home
 box's own Settings, where its owner (`homePowers(role).decide`) has the Control switch first, and the name a change
 reads as “You set …” is the person's on that Home box (web `HomeBoxSettingsPage.tsx`, phone `homeBoxApp/SettingsPage.tsx`
-with `settings/HomeControlPart.tsx`). People
+with `settings/HomeControlPart.tsx`). From Home API 2.7 its owner also has remote help there, Whombat's own card
+(web `RemoteHelpPanel` in `features/settings/RemoteHelpSection.tsx`, phone `managed/RemoteHelpSection.tsx`) over the
+Home box's calls (`homeBoxApp/remoteHelp.ts`, HOM-160, HOM-161). People
 (`HomePeoplePage.tsx`, its lines from `homeBoxApp/people.ts`) and Add a box (`AddBoxDialog.tsx`, joining by the
 letters or an invite through one of the person's Whombats, `homeBoxApp/join.ts`, and ending on Joined with Open) use
 Home API 2's calls. An invite link carries the Home box's own address when it has one (`#<box>.<code>.<host>`, the

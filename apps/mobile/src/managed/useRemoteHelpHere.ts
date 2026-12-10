@@ -4,7 +4,12 @@
  * session's PeerId, which the challenge names); or the demo world's (`fixtures/remoteHelp.ts`, its own authenticator).
  */
 import { useQueryClient } from '@tanstack/react-query';
-import { type PasskeyPlatform, type RemoteHelpApi, remoteHelpApi } from '@whombat/client/managed';
+import {
+  type PasskeyPlatform,
+  type RemoteHelpApi,
+  type RemoteHelpBox,
+  remoteHelpApi,
+} from '@whombat/client/managed';
 import { REMOTE_HELP_QUERY_KEY } from '@whombat/client/react';
 import { useEffect, useMemo } from 'react';
 import { useBurrowBase } from '../data/BurrowProvider';
@@ -21,8 +26,10 @@ export interface RemoteHelpHere {
   api: RemoteHelpApi | null;
   /** This phone's passkeys; null where it can't use them. */
   platform: PasskeyPlatform | null;
-  /** This phone's key, which the passkey challenge names. */
+  /** This phone's key, which the passkey challenge names (a Whombat Home's PeerId on its Settings). */
   endpoint: string;
+  /** A Whombat unless it says so: a Whombat Home has its own words, and needs its own Link on. */
+  box?: RemoteHelpBox;
 }
 
 /** Remote help here: the Whombat's, or the demo's. */

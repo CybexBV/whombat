@@ -40,6 +40,10 @@ import { HomeBoxSettingsPage } from './SettingsPage';
 import { HomeBoxScope } from './scope';
 import { memoryHomeIdentityStore } from './stores';
 
+// Remote help on Settings asks only while its screen is in front: here it always is. A command line's files are the
+// phone's own.
+vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
+vi.mock('../managed/remoteHelpFiles', () => ({ transcriptFiles: {} }));
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
 vi.mock('../ui/clipboard', () => ({ copyToClipboard: vi.fn(async () => true) }));
 // Marks are drawn with react-native-svg, which a test doesn't load.

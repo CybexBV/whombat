@@ -47,6 +47,7 @@ export * from './own';
 export * from './ownLink';
 export * from './passkey';
 export * from './people';
+export * from './remoteHelp';
 export * from './routes';
 export * from './rulesCache';
 export * from './status';
