@@ -4,6 +4,15 @@
  * audit log's segmented control, the dialogs are This Whombat's. Tokens only.
  */
 
+/*
+ * The section's own type, the same wherever it is placed: a Whombat Home's Settings page sets 15px and a looser line for
+ * its own rows, which would make every line here taller than the card on a Whombat.
+ */
+.panel {
+  font-size: medium;
+  line-height: normal;
+}
+
 /* Off: the intro, the choices and the button, over WHAT SUPPORT DID. */
 .body {
   display: flex;
@@ -121,6 +130,7 @@
 }
 
 .hint {
+  margin: 0;
   font-size: 13.5px;
   color: var(--mut);
 }

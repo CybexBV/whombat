@@ -84,7 +84,11 @@ export function RemoteHelpPanel({ api, platform, endpoint, box }: RemoteHelpPane
     ...(box && { box }),
   });
   return (
-    <section className={styles.section} aria-labelledby="remote-help" data-remote-help={card.kind}>
+    <section
+      className={cx(styles.section, rh.panel)}
+      aria-labelledby="remote-help"
+      data-remote-help={card.kind}
+    >
       <SectionLabel as="h2" id="remote-help">
         {W.title}
       </SectionLabel>
