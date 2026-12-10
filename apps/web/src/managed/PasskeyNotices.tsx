@@ -9,6 +9,10 @@
  *   (one-passkey.md OPK-10): their passkey first, “Make my passkey” when they picked none; Not now, once per device key
  *   and Whombat.
  *
+ * - The move to one passkey at app.whombat.com (`PasskeyMigrationBanner`): on a Whombat's older own address, and in
+ *   app.whombat.com for its person until everything is on one passkey. While it shows (or is still checking), the two
+ *   passkey prompts above wait, so two passkey lines never stack.
+ *
  * Hidden on Settings (Devices shows both there). Nothing outside a managed Whombat or on a runtime without passkeys.
  */
 import { Link } from '@tanstack/react-router';
@@ -22,6 +26,7 @@ import { cx } from '../components/cx';
 import { StatusDot } from '../components/StatusDot';
 import { PASSKEY_COPY, PERSONAL_PASSKEY_TEXT } from '../i18n/clientWords/managed';
 import { useBackupPasskeyTap, useDeliverBackupKey } from './backupPasskey';
+import { PasskeyMigrationBanner, usePasskeyMigrationBanner } from './PasskeyMigrationBanner';
 import { PASSKEY_NUDGE, PASSKEYS } from './passkeyEnv';
 import { canCreatePersonalPasskeyHere, usePersonalPasskeySetup } from './personalPasskey';
 
@@ -29,7 +34,10 @@ const SEEN_DEVICES = createSeenDevices(() => window.localStorage);
 
 export function PasskeyNotices({ onSettings, member = false }: { onSettings: boolean; member?: boolean }) {
   const { session, managed } = useAppServices();
+  const migration = usePasskeyMigrationBanner({ session, managed, member, onSettings });
   if (!managed) return null;
+  // The move to one passkey speaks for passkeys while it applies (even after “Later”): older nudges stay suppressed.
+  const quiet = migration.checking || migration.relevant;
   const hostedAppHost = managed.page?.atAddress
     ? managed.page.host
     : typeof window !== 'undefined'
@@ -46,10 +54,13 @@ export function PasskeyNotices({ onSettings, member = false }: { onSettings: boo
           {member ? null : (
             <>
               <PasskeyNewDevice session={session} device={managed.applianceId} />
-              {!personalHere ? <PasskeyNudge session={session} managed={managed} /> : null}
+              {!personalHere && !quiet ? <PasskeyNudge session={session} managed={managed} /> : null}
             </>
           )}
-          {personalHere ? <PersonalPasskeyNudge session={session} managed={managed} member={member} /> : null}
+          <PasskeyMigrationBanner state={migration} session={session} managed={managed} />
+          {personalHere && !quiet ? (
+            <PersonalPasskeyNudge session={session} managed={managed} member={member} />
+          ) : null}
         </>
       )}
     </>

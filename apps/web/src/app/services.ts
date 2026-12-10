@@ -163,6 +163,8 @@ export interface ManagedContext {
    * again), or `later` on a Whombat that started fresh. Absent where the app can't (the box's own page).
    */
   onBringBack?(later: boolean): void;
+  /** Open the guided single-passkey migration wizard (`/migrate`); absent on a box's own page. */
+  onMigrate?(): void;
   /** Sign out of the cloud account (clears every local cache). */
   signOut(): void;
   /** Back to the appliance list. */

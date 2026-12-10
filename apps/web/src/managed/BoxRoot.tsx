@@ -381,7 +381,6 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
     };
   }, [attempt, env]);
 
-  const sessionRef = useRef<ApplianceSession | null>(null);
   const enrolled = useCallback((phase: Extract<Phase, { kind: 'enrol' }>, accountId: string | null) => {
     const next = { ...phase.known, enrolled: true, ...(accountId && { accountId }) };
     registry().put(next);
@@ -627,41 +626,10 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
       {...(edition && { edition })}
       connectReturn={connectReturn}
       onConnectReturned={() => setConnectReturn(null)}
-      onSession={(s) => {
-        sessionRef.current = s;
-      }}
     />
   );
-  if (!ownHost) return appNode;
-  return (
-    <div className={styles.boxHandoffWrap}>
-      {!connectReturn && (
-        <BoxAppHandoffBanner
-          host={ownHost}
-          peerId={known.peerId}
-          name={known.name}
-          onOpenApp={async () => {
-            const s = sessionRef.current;
-            if (s?.state().status !== 'open') return null;
-            const link = await sessionOps.linkCreate(s).then(
-              (l) => l.link,
-              () => null,
-            );
-            if (!link) return null;
-            const parsed = readLocalLink(link);
-            if (parsed?.kind !== 'device' || parsed.appliance !== known.peerId) return null;
-            try {
-              const u = new URL(link);
-              return `${ACCOUNT_SITE_URL}${u.pathname}${u.hash}`;
-            } catch {
-              return null;
-            }
-          }}
-        />
-      )}
-      <div className={styles.boxHandoffBody}>{appNode}</div>
-    </div>
-  );
+  // On a Whombat's older own address, PasskeyMigrationBanner inside the shell notice slot handles the move to app.whombat.com.
+  return appNode;
 }
 
 /**

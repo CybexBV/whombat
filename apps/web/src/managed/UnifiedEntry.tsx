@@ -222,6 +222,7 @@ export function DirectUnifiedEntry({
       {...(matchedOpen && { initialSelection: { kind: 'box' as const, device: matchedOpen.device } })}
       onAddWhombat={() => setAddingDirect(true)}
       onAccount={() => navigate('/login')}
+      onMigrate={() => navigate('/migrate')}
       onSignOut={() => {
         if (!window.confirm(unifiedWords(locale).signIn.signOutConfirm)) return;
         registry.clear();
@@ -351,6 +352,7 @@ export function LinkUnifiedEntry({
       {...(matchedOpen && { initialSelection: { kind: 'box' as const, device: matchedOpen.device } })}
       onAddWhombat={() => navigate('/add')}
       onAccount={() => navigate('/account')}
+      onMigrate={() => navigate('/migrate')}
       onSignOut={signOut}
       onSwitchToList={() => navigate('/whombats')}
       onNotEnrolled={(device) => {
@@ -392,6 +394,7 @@ export function OrgUnifiedEntry({
   bump,
   onKit,
   onBringBack,
+  onMigrate,
   onForget,
   onGone,
   whombats,
@@ -411,6 +414,7 @@ export function OrgUnifiedEntry({
   bump: () => void;
   onKit: (device: string) => void;
   onBringBack: (device: string, later: boolean) => void;
+  onMigrate?: () => void;
   onForget: (device: string) => void;
   onGone: (device: string, reason: GoneReason, name: string | null) => void;
   whombats: ManagedWhombats;
@@ -437,6 +441,7 @@ export function OrgUnifiedEntry({
       }}
       onKit={onKit}
       onBringBack={onBringBack}
+      {...(onMigrate && { onMigrate })}
       onForget={onForget}
       onGone={onGone}
       whombats={whombats}

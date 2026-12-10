@@ -119,6 +119,7 @@ export interface UnifiedAppProps {
   onSetUpAgain: (device: string, then: 'pair' | 'recover') => Promise<void>;
   onKit?: (device: string) => void;
   onBringBack?: (device: string, later: boolean) => void;
+  onMigrate?: () => void;
   whombats?: ManagedWhombats;
 }
 
@@ -237,6 +238,7 @@ export function UnifiedApp({
   onSetUpAgain,
   onKit,
   onBringBack,
+  onMigrate,
   whombats,
 }: UnifiedAppProps) {
   const appliancesKey = appliances
@@ -773,6 +775,7 @@ export function UnifiedApp({
     onSignOut,
     onKit,
     onBringBack,
+    onMigrate,
     onForget,
     whombats,
   });
@@ -783,6 +786,7 @@ export function UnifiedApp({
     onSignOut,
     onKit,
     onBringBack,
+    onMigrate,
     onForget,
     whombats,
   };
@@ -940,6 +944,7 @@ export function UnifiedApp({
           ...(actions.current.onBringBack && {
             onBringBack: (later: boolean) => actions.current.onBringBack?.(device, later),
           }),
+          ...(actions.current.onMigrate && { onMigrate: () => actions.current.onMigrate?.() }),
           signOut: handleSignOut,
           switchAppliance: () => actions.current.onSwitchToList(),
           unified,
@@ -1261,6 +1266,7 @@ export function UnifiedApp({
               onNotEnrolled={() => onNotEnrolled(selectedAppliance.device)}
               {...(onKit && { onKit: () => onKit(selectedAppliance.device) })}
               {...(onBringBack && { onBringBack: (later) => onBringBack(selectedAppliance.device, later) })}
+              {...(onMigrate && { onMigrate })}
               onDirect={(direct) => {
                 const cur = registryRef.current.get(selectedAppliance.device) ?? selectedAppliance;
                 registryRef.current.put({ ...cur, direct });

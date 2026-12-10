@@ -245,6 +245,8 @@ export interface HomeScreenProps extends Omit<AccountFrameProps, 'children' | 'o
   onMigrate?: () => void;
   /** True when the account has no unified `app.whombat.com` passkey hint yet (highlights the guided setup banner). */
   needsMigration?: boolean;
+  /** No passkey anywhere yet and no Whombat opened here before: the banner welcomes instead of speaking of older keys. */
+  firstPasskey?: boolean;
   /** Why the page opened in place of a Whombat, or what a sign-in couldn't do. */
   notice?: string | null;
   lastOpened: string | null;
@@ -343,10 +345,16 @@ export function HomeScreen(props: HomeScreenProps) {
         <div className={styles.migrateCard} data-testid="home-migrate-banner">
           <div className={styles.migrateText}>
             <h2 className={styles.migrateTitle}>
-              <Icon icon={Sparkles} size={16} />
-              {unifiedWords(currentLocale()).signIn.migrateBannerTitle}
+              <Icon icon={props.firstPasskey ? KeyRound : Sparkles} size={16} />
+              {props.firstPasskey
+                ? unifiedWords(currentLocale()).passkeyBanner.setupTitle
+                : unifiedWords(currentLocale()).signIn.migrateBannerTitle}
             </h2>
-            <p className={styles.migrateBody}>{unifiedWords(currentLocale()).signIn.migrateBannerBody}</p>
+            <p className={styles.migrateBody}>
+              {props.firstPasskey
+                ? unifiedWords(currentLocale()).passkeyBanner.setupBody
+                : unifiedWords(currentLocale()).signIn.migrateBannerBody}
+            </p>
             {props.openAllPasskey?.error ? <ErrorLine text={props.openAllPasskey.error} /> : null}
           </div>
           <div className={styles.migrateActions}>
@@ -356,7 +364,9 @@ export function HomeScreen(props: HomeScreenProps) {
               iconEnd={<Icon icon={ArrowRight} size={15} />}
               onClick={props.onMigrate}
             >
-              {unifiedWords(currentLocale()).signIn.migrateBannerAction}
+              {props.firstPasskey
+                ? unifiedWords(currentLocale()).passkeyBanner.setupAction
+                : unifiedWords(currentLocale()).signIn.migrateBannerAction}
             </Button>
             {props.openAllPasskey ? (
               <Button
@@ -976,6 +986,8 @@ export function HomeFlow({
 }) {
   const [account, setAccount] = useState<LinkAccount | null | 'error'>(null);
   const [yourKey, setYourKey] = useState<YourKeyHint | null | undefined>(undefined);
+  /** How many passkeys the account has at app.whombat.com; null until known (or when it couldn't be asked). */
+  const [accountPasskeys, setAccountPasskeys] = useState<number | null>(null);
   const [run, setRun] = useState(0);
   const [lastOpened, setLastOpened] = useState<string | null>(readLastOpened);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
@@ -1012,14 +1024,19 @@ export function HomeFlow({
         (a) => live && setAccount(a),
         () => live && setAccount('error'),
       );
-      if (control?.yourKey) {
-        void control.yourKey().then(
-          (k) => live && setYourKey(k),
-          () => live && setYourKey(null),
-        );
-      } else {
-        setYourKey(null);
-      }
+      void Promise.all([
+        control?.yourKey ? control.yourKey().catch(() => null) : Promise.resolve(null),
+        control?.passkeys
+          ? control.passkeys().then(
+              (list) => list.length,
+              () => null,
+            )
+          : Promise.resolve(null),
+      ]).then(([k, count]) => {
+        if (!live) return;
+        setYourKey(k);
+        setAccountPasskeys(count);
+      });
     }
     return () => {
       live = false;
@@ -1046,6 +1063,8 @@ export function HomeFlow({
   const needsMigration =
     Boolean(session && onMigrate && linkBoxes.length > 0 && yourKey === null) &&
     (hasUnenrolledLinkBox || enrolledList.length > 0);
+  // Nothing older to replace: no passkey on the account and no Whombat opened in this browser the older way.
+  const firstPasskey = needsMigration && accountPasskeys === 0 && enrolledList.length === 0;
 
   const runOpenAll = async () => {
     if (!accountEnv || !keyPair || !registry || passkeyBusy) return;
@@ -1091,8 +1110,11 @@ export function HomeFlow({
     }
   };
 
-  const unlockDialogRef = useRef<HTMLDivElement>(null);
+  // The unlock sheet is the browser's own modal dialog: it traps focus, Escape asks to close it (refused while a
+  // passkey prompt runs) and the page behind it is inert. The focus goes back where it was when it closes.
+  const unlockDialogRef = useRef<HTMLDialogElement>(null);
   const unlockPrevFocusRef = useRef<HTMLElement | null>(null);
+  const unlockBackdropDownRef = useRef(false);
   const unlockOpen = Boolean(unlockRow && unlockRow.open?.kind === 'unlock');
   useEffect(() => {
     if (!unlockOpen) {
@@ -1102,16 +1124,21 @@ export function HomeFlow({
     }
     unlockPrevFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    unlockDialogRef.current?.focus({ preventScroll: true });
-  }, [unlockOpen]);
-  useEffect(() => {
-    if (!unlockOpen) return;
-    const onEsc = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Escape' && !passkeyBusy) setUnlockRow(null);
+    const el = unlockDialogRef.current;
+    if (!el) return;
+    // A browser (or test page) without modal dialogs still shows it, as an open one.
+    if (typeof el.showModal === 'function') {
+      if (!el.open) el.showModal();
+    } else {
+      el.setAttribute('open', '');
+    }
+    return () => {
+      if (typeof el.close === 'function' && el.open) el.close();
     };
-    document.addEventListener('keydown', onEsc);
-    return () => document.removeEventListener('keydown', onEsc);
-  }, [unlockOpen, passkeyBusy]);
+  }, [unlockOpen]);
+  const closeUnlock = () => {
+    if (!passkeyBusy) setUnlockRow(null);
+  };
 
   /**
    * A new name: on the box where this browser can reach it as its owner (the box gives it to its screen and its
@@ -1213,6 +1240,7 @@ export function HomeFlow({
         {...(onOpenBox && { onOpenBox })}
         {...(onMigrate && { onMigrate })}
         needsMigration={needsMigration}
+        firstPasskey={firstPasskey}
         {...(hasUnenrolledLinkBox && {
           openAllPasskey: {
             busy: passkeyBusy,
@@ -1266,14 +1294,30 @@ export function HomeFlow({
         onSignOut={onSignOut}
       />
       {unlockRow && unlockRow.open?.kind === 'unlock' ? (
-        <div
-          className={styles.unlockBackdrop}
-          role="dialog"
-          aria-modal="true"
+        // biome-ignore lint/a11y/useKeyWithClickEvents: a click on the backdrop closes it; Escape is the dialog's own cancel
+        <dialog
+          ref={unlockDialogRef}
+          className={styles.unlockDialog}
           aria-labelledby="unlock-whombat-title"
           data-testid="home-unlock-dialog"
+          onCancel={(e) => {
+            e.preventDefault();
+            closeUnlock();
+          }}
+          onClose={() => {
+            setUnlockRow(null);
+          }}
+          onPointerDown={(e) => {
+            unlockBackdropDownRef.current = e.target === unlockDialogRef.current;
+          }}
+          onClick={(e) => {
+            // Only close when both pointerdown and click landed on the backdrop, never when dragging out of the sheet.
+            const wasBackdrop = unlockBackdropDownRef.current;
+            unlockBackdropDownRef.current = false;
+            if (wasBackdrop && e.target === unlockDialogRef.current) closeUnlock();
+          }}
         >
-          <div className={styles.unlockDialog} ref={unlockDialogRef} tabIndex={-1}>
+          <div className={styles.unlockSheet}>
             <div className={styles.unlockHead}>
               <div className={styles.unlockHeadMain}>
                 <RowMark row={unlockRow} tone={unlockRow.tone} />
@@ -1284,11 +1328,7 @@ export function HomeFlow({
                   <p className={styles.unlockSub}>{signInWords.unlockSheetSub}</p>
                 </div>
               </div>
-              <IconButton
-                label={signInWords.unlockClose}
-                disabled={passkeyBusy}
-                onClick={() => setUnlockRow(null)}
-              >
+              <IconButton label={signInWords.unlockClose} disabled={passkeyBusy} onClick={closeUnlock}>
                 <Icon icon={X} size={16} />
               </IconButton>
             </div>
@@ -1357,7 +1397,7 @@ export function HomeFlow({
               </div>
             ) : null}
           </div>
-        </div>
+        </dialog>
       ) : null}
     </>
   );

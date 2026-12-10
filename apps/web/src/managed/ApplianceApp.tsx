@@ -125,6 +125,8 @@ export interface ApplianceAppProps {
   onKit?: () => void;
   /** Bringing a Whombat back (`ManagedContext.onBringBack`); absent: hidden. */
   onBringBack?: (later: boolean) => void;
+  /** Open the guided passkey migration wizard (`/migrate`); absent on a box's own page. */
+  onMigrate?: () => void;
   /** This device was removed: a new key, then ask to be let in again (AP-39) or use the recovery kit (AP-41). */
   onSetUpAgain: (then: 'pair' | 'recover') => Promise<void>;
   /** Forget this Whombat on this device (after the hard stop of an identity that doesn't match, AP-64). */
@@ -186,6 +188,7 @@ export function ApplianceApp({
   onNotEnrolled,
   onKit,
   onBringBack,
+  onMigrate,
   onSetUpAgain,
   onForget,
   onGone,
@@ -213,6 +216,7 @@ export function ApplianceApp({
     onSwitch,
     onKit,
     onBringBack,
+    onMigrate,
     whombats,
     onPurposeChanged,
   });
@@ -221,6 +225,7 @@ export function ApplianceApp({
     onSwitch,
     onKit,
     onBringBack,
+    onMigrate,
     whombats,
     onPurposeChanged,
   };
@@ -300,6 +305,7 @@ export function ApplianceApp({
       onSwitch: () => callbacks.current.onSwitch(),
       ...(onKit && { onKit: () => callbacks.current.onKit?.() }),
       ...(onBringBack && { onBringBack: (later: boolean) => callbacks.current.onBringBack?.(later) }),
+      ...(onMigrate && { onMigrate: () => callbacks.current.onMigrate?.() }),
       direct: () => current.current.direct,
       hasOthers: () => currentHasOthers.current,
       page,
@@ -801,6 +807,7 @@ function createSetup(input: {
   onSwitch: () => void;
   onKit?: () => void;
   onBringBack?: (later: boolean) => void;
+  onMigrate?: () => void;
   whombats: ManagedWhombats | undefined;
   /** The box's direct ways as last remembered (read on every connection). */
   direct: () => DirectAddresses | null | undefined;
@@ -840,6 +847,7 @@ function createSetup(input: {
       kitPending: false,
       ...(input.onKit && { onKit: input.onKit }),
       ...(input.onBringBack && { onBringBack: input.onBringBack }),
+      ...(input.onMigrate && { onMigrate: input.onMigrate }),
       signOut: input.onSignOut,
       switchAppliance: input.onSwitch,
       ...(input.whombats && { whombats: input.whombats }),

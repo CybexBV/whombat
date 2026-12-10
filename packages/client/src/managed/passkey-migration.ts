@@ -134,6 +134,7 @@ export interface MigrationKitEnvelopeRef {
   rpId?: string | null;
   appliancePeerId?: string | null;
   applianceName?: string | null;
+  generation?: number | null;
 }
 
 export interface LegacyPasskeyRef {
@@ -169,7 +170,8 @@ export type CleanupHoldReason =
   | 'backups_unverified'
   | 'legacy_not_retired'
   | 'needs_update'
-  | 'retired_backup_kit';
+  | 'retired_backup_kit'
+  | 'invited_or_other_browser';
 
 export interface CleanupDomainEntry {
   domain: string;
@@ -201,6 +203,8 @@ export interface PasswordManagerCleanupPlan {
   };
   safeToDelete: CleanupDomainEntry[];
   keepForNow: CleanupHoldEntry[];
+  /** True whenever `whombat.app` is listed under `safeToDelete`: remind the person about invited Whombats on other devices. */
+  whombatAppInviteWarning: boolean;
 }
 
 export type MigrationKeyAction = 'reuse' | 'adopt' | 'create';
@@ -372,6 +376,8 @@ export function computeMigrationSummary(input: {
   kitEnvelopes?: readonly MigrationKitEnvelopeRef[] | null;
   /** Passkey label to display in the "Keep this one" card. */
   keepLabel?: string;
+  /** Peer IDs listed in a locally cached legacy `whombat.app` signed list (catches invited/other-browser boxes). */
+  knownLegacyPersonalPeers?: readonly string[] | null;
 }): MigrationSummary {
   const controlPasskeysLoaded = input.controlPasskeys !== null;
   const kitEnvelopesLoaded = input.kitEnvelopes !== null;
@@ -447,19 +453,22 @@ export function computeMigrationSummary(input: {
   );
 
   // Protect every credential that locks a Control backup kit unless Control already holds a kit for the unified key
-  // covering that exact Whombat (never assume a finished box uploaded a new Control kit envelope).
-  const targetKitPeers = new Set(
-    kitEnvelopes
-      .filter((k) => targetCredentialId && k.credentialId === targetCredentialId && k.appliancePeerId)
-      .map((k) => k.appliancePeerId as string),
-  );
+  // covering that exact Whombat at generation >= the older kit's generation (never assume an older kit is superseded).
+  const targetKitMaxGen = new Map<string, number>();
+  for (const k of kitEnvelopes) {
+    if (!targetCredentialId || k.credentialId !== targetCredentialId || !k.appliancePeerId) continue;
+    const gen = k.generation ?? 0;
+    const prev = targetKitMaxGen.get(k.appliancePeerId);
+    if (prev === undefined || gen > prev) targetKitMaxGen.set(k.appliancePeerId, gen);
+  }
   const protectedCredIds = new Set<string>();
   const protectedWhombatAppNames: string[] = [];
   const protectedAccountKitNames: string[] = [];
   const protectedHostNames = new Map<string, string[]>();
   for (const env of kitEnvelopes) {
     if (targetCredentialId && env.credentialId === targetCredentialId) continue;
-    const peerCoveredByUnified = env.appliancePeerId != null && targetKitPeers.has(env.appliancePeerId);
+    const targetGen = env.appliancePeerId != null ? targetKitMaxGen.get(env.appliancePeerId) : undefined;
+    const peerCoveredByUnified = targetGen !== undefined && targetGen >= (env.generation ?? 0);
     if (peerCoveredByUnified) continue;
     protectedCredIds.add(env.credentialId);
     const label = env.applianceName?.trim() || 'archived backups';
@@ -493,17 +502,27 @@ export function computeMigrationSummary(input: {
     kitEnvelopes.some((k) => k.rpId === PERSONAL_PASSKEY_RP_ID);
 
   const firstUnfinished = unfinished[0];
+  const visiblePeerIds = new Set(
+    input.boxes.map((b) => b.peerId).filter((p): p is string => typeof p === 'string' && p.length > 0),
+  );
+  const hiddenLegacyPersonal =
+    input.knownLegacyPersonalPeers?.some((peer) => !visiblePeerIds.has(peer)) ?? false;
   if (
     firstUnfinished ||
     protectedWhombatAppNames.length > 0 ||
+    hiddenLegacyPersonal ||
     (!kitEnvelopesLoaded && observedLegacyPersonal)
   ) {
-    // Hold `whombat.app` whenever ANY box is not finished, an archived kit depends on it, or kits failed to load.
+    // Hold `whombat.app` whenever ANY box is not finished, an archived kit depends on it,
+    // a cached `whombat.app` list names boxes not visible here, or kits failed to load.
     const details = groupHoldDetails(unfinished);
     const kitHoldNames =
       protectedWhombatAppNames.length > 0 ? protectedWhombatAppNames : ['archived backups'];
     if (protectedWhombatAppNames.length > 0 || !kitEnvelopesLoaded) {
       details.push({ reason: 'retired_backup_kit', boxNames: kitHoldNames });
+    }
+    if (hiddenLegacyPersonal) {
+      details.push({ reason: 'invited_or_other_browser', boxNames: [] });
     }
     const primary = details[0] ?? {
       reason: 'retired_backup_kit' as const,
@@ -650,6 +669,7 @@ export function computeMigrationSummary(input: {
       },
       safeToDelete,
       keepForNow,
+      whombatAppInviteWarning: safeToDelete.some((e) => e.domain === PERSONAL_PASSKEY_RP_ID),
     },
   };
 }

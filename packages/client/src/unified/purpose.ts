@@ -112,6 +112,11 @@ export function unifiedWords(locale?: string | null) {
         },
       ],
     },
+    passkeyBanner: {
+      ...w.passkeyBanner,
+      legacyTitle: (host: string) => interpolate(w.passkeyBanner.legacyTitle, { host }),
+      moveTitle: (host: string) => interpolate(w.passkeyBanner.moveTitle, { host }),
+    },
   } as const;
 }
 

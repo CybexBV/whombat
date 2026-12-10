@@ -433,6 +433,50 @@ describe('computeMigrationSummary', () => {
       { domain: 'work.whombat.app', reason: 'retired_backup_kit', boxNames: ['Old Studio'] },
     ]);
 
+    // 2c. A cached whombat.app signed list naming a peer not among the visible boxes holds whombat.app
+    // even when more visible boxes exist than legacy peers (e.g. 3 visible boxes [A, B, C] vs legacy [A, X]).
+    const doneHome = box({
+      device: 'dev_home',
+      peerId: '12D3KooWActiveHome',
+      name: 'Home',
+      host: 'home.whombat.app',
+      passkeys: [pk({ id: 'uni_1', rpId: 'app.whombat.com', ownerHandle: HANDLE_U })],
+      backupState: 'none',
+    });
+    const doneLab = box({
+      device: 'dev_lab',
+      peerId: '12D3KooWActiveLab',
+      name: 'Lab',
+      host: 'lab.whombat.app',
+      passkeys: [pk({ id: 'uni_1', rpId: 'app.whombat.com', ownerHandle: HANDLE_U })],
+      backupState: 'none',
+    });
+    const hiddenLegacy = computeMigrationSummary({
+      yourKey: hint,
+      controlPasskeys: [],
+      kitEnvelopes: [],
+      boxes: [{ ...doneWork, hadLegacyPersonal: true }, doneHome, doneLab],
+      knownLegacyPersonalPeers: ['12D3KooWActiveWork', '12D3KooWInvitedElsewhere'],
+    });
+    expect(hiddenLegacy.cleanup.safeToDelete.map((e) => e.domain)).not.toContain('whombat.app');
+    expect(hiddenLegacy.cleanup.keepForNow).toContainEqual({
+      domain: 'whombat.app',
+      reason: 'invited_or_other_browser',
+      boxNames: [],
+    });
+    expect(hiddenLegacy.cleanup.whombatAppInviteWarning).toBe(false);
+
+    // When every legacy peer IS among the visible done boxes, whombat.app is safe to delete with an inline reminder.
+    const safeWithWarning = computeMigrationSummary({
+      yourKey: hint,
+      controlPasskeys: [],
+      kitEnvelopes: [],
+      boxes: [{ ...doneWork, hadLegacyPersonal: true }],
+      knownLegacyPersonalPeers: ['12D3KooWActiveWork'],
+    });
+    expect(safeWithWarning.cleanup.safeToDelete.map((e) => e.domain)).toContain('whombat.app');
+    expect(safeWithWarning.cleanup.whombatAppInviteWarning).toBe(true);
+
     // 3. Even when `dev_work` is `done`, its Control kit stays protected unless a kit exists for `uni_1`.
     const activeKitNotCovered = computeMigrationSummary({
       yourKey: hint,
@@ -451,7 +495,31 @@ describe('computeMigrationSummary', () => {
     expect(activeKitNotCovered.protectedControlPasskeyIds).toEqual(['ctrl_old']);
     expect(activeKitNotCovered.legacyControlPasskeys).toEqual([]);
 
-    // 4. Once a Control kit exists for `uni_1` on `dev_work`, `ctrl_old` becomes removable while `otherShared` stays excluded.
+    // 4. An older-generation unified kit does NOT cover a newer-generation legacy kit; once generation matches, it does.
+    const olderGenUnified = computeMigrationSummary({
+      yourKey: hint,
+      controlPasskeys: [plainCtrl, otherShared],
+      kitEnvelopes: [
+        {
+          credentialId: 'ctrl_old',
+          rpId: 'app.whombat.com',
+          appliancePeerId: '12D3KooWActiveWork',
+          applianceName: 'Cybex BV',
+          generation: 3,
+        },
+        {
+          credentialId: 'uni_1',
+          rpId: 'app.whombat.com',
+          appliancePeerId: '12D3KooWActiveWork',
+          applianceName: 'Cybex BV',
+          generation: 2,
+        },
+      ],
+      boxes: [doneWork],
+    });
+    expect(olderGenUnified.canRemoveLegacyControl).toBe(false);
+    expect(olderGenUnified.protectedControlPasskeyIds).toEqual(['ctrl_old']);
+
     const activeKitCovered = computeMigrationSummary({
       yourKey: hint,
       controlPasskeys: [plainCtrl, otherShared],
@@ -461,12 +529,14 @@ describe('computeMigrationSummary', () => {
           rpId: 'app.whombat.com',
           appliancePeerId: '12D3KooWActiveWork',
           applianceName: 'Cybex BV',
+          generation: 3,
         },
         {
           credentialId: 'uni_1',
           rpId: 'app.whombat.com',
           appliancePeerId: '12D3KooWActiveWork',
           applianceName: 'Cybex BV',
+          generation: 3,
         },
       ],
       boxes: [doneWork],
