@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 10 December 2026
 
+- Whombat Home: a tap on the Android widget works when it starts the app, adding a Matter device or switching every
+  light off isn't cut short, who's home keeps up on a locked iPhone and stops when you remove a home, and rules and
+  scenes that set a colour save again.
 - Whombat Home shows the home's mode (Home, Away, Night or Holiday) with a Guests switch, and who's home: share
   whether you're home yourself, set it by hand, or let your phone tell your home when you arrive or leave. Your
   home only ever hears Home or Away, never where you are.
