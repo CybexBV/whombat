@@ -20,7 +20,9 @@ import {
 } from '@whombat/client/home-box-app';
 import { useHomeConnectionState } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { WhombatLive } from '../../modules/whombat-live';
 import { useI18n } from '../i18n';
+import { HomeWidgetBridge } from '../live/HomeWidgetBridge';
 import type { HomeDevice } from './device';
 import { useHomeDevice } from './device';
 import { type HomeBoxes, useHomeBoxes } from './entries';
@@ -34,7 +36,7 @@ import { type HomeBoxHere, HomeBoxHereContext, type HomeRole } from './here';
 export function connectHomeBox(
   box: string,
   device: HomeDevice,
-  latest: { current: { entry: HomeBoxEntry | null; boxes: HomeBoxes; locale: string } },
+  latest: { current: { entry: HomeBoxEntry | null; locale: string } },
 ): HomeConnection {
   if (device.demo && device.demo.app.box === box) return device.demo.app.connection;
   return createHomeConnection({
@@ -149,12 +151,17 @@ function Here({
     powers: role ? homePowers(role) : { setUp: false, decide: false },
     viaName: boxes.nameOf,
     forget: () => {
+      void WhombatLive.clearHomeWidget(held.box).catch(() => {});
       own.remove(held.box);
       boxes.refresh();
     },
   };
   return (
     <HomeBoxHereContext.Provider value={value}>
+      {/* The phone's Home widget follows the favourites of the Home box open now; never the demo's made-up one. */}
+      {device.demo ? null : (
+        <HomeWidgetBridge box={held.box} connection={held.connection} name={name} locale={rawLocale} />
+      )}
       <QueryClientProvider client={held.queryClient}>{children}</QueryClientProvider>
     </HomeBoxHereContext.Provider>
   );

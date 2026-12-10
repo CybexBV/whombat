@@ -47,6 +47,11 @@ Whombat appliance, shared by the people in the home from their own phones and br
   owner's Whombat Link subscription (€4 a month covers up to 3 boxes, €1.50 a month for each one more). A Home box gets
   its updates, clock sync, and optional nightly Link Backups while its own Link is on; with Link off, its Settings say
   “Turn on its own Link to get updates.”
+- The phone's Whombat Home widget (Android; on iPhone once the app's shared storage is switched on): the person's
+  favourites on the Home box they opened last (four, or eight on a big widget) with their states, and All lights off.
+  A tap opens the app and does it at once (a light switches to the other side of what the tile shows, a scene is set);
+  a number or a colour only opens Home. It shows what the app saw last, so it is up to date after Home was open. It
+  needs Home 2.8; an older Home box gets no widget. Empty → open the Home box in the app once.
 - The owner can pause all control at once: the Control switch, first in the Home box's Settings. While it is off,
   every Home page starts with “Control is paused”, says who paused it, and every control is greyed.
 - Remote help (from Home 2.7, the owner's, in the Home box's Settings): as on a Whombat, the owner lets the Whombat

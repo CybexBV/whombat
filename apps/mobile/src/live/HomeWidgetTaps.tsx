@@ -1,0 +1,52 @@
+/**
+ * Taps on the phone's Whombat Home widget (`homeWidget.ts`): a tap opens the app with a link to the Home box's page,
+ * which the app's own link handling opens as always; here the app also does what the tile says, in the person's own
+ * session with that Home box (shared with its pages while they are open), and says in one line how it went.
+ */
+
+import { newControlRequest } from '@whombat/client/home-box';
+import { homeBoxEntries } from '@whombat/client/home-box/v2';
+import { useEffect, useRef } from 'react';
+import { Linking } from 'react-native';
+import { WhombatLive } from '../../modules/whombat-live';
+import { showToast } from '../data/toast';
+import { holdHomeBox } from '../homeBoxApp/held';
+import { nativeHomeDevice } from '../homeBoxApp/native';
+import { connectHomeBox } from '../homeBoxApp/scope';
+import { useI18n } from '../i18n';
+import { type HomeWidgetConnection, runHomeWidgetTap } from './homeWidgetSync';
+
+/** The link that started the app is read once per run of the app, so a page opening again never taps twice. */
+let launchTaken = false;
+
+export function HomeWidgetTaps() {
+  const { rawLocale } = useI18n();
+  const locale = useRef(rawLocale);
+  locale.current = rawLocale;
+
+  useEffect(() => {
+    const run = (url: string | null) => {
+      void runHomeWidgetTap(url, {
+        saved: () => WhombatLive.savedHomeWidget(),
+        hold: (box) => {
+          const device = nativeHomeDevice();
+          const entry =
+            homeBoxEntries({ own: device.own.list(), app: 'phone' }).find((e) => e.box === box) ?? null;
+          const latest = { current: { entry, locale: locale.current } };
+          const held = holdHomeBox(box, () => connectHomeBox(box, device, latest));
+          return { connection: held.connection as unknown as HomeWidgetConnection, release: held.release };
+        },
+        locale: () => locale.current,
+        say: (text) => showToast(text),
+        request: newControlRequest,
+      }).catch(() => {});
+    };
+    if (!launchTaken) {
+      launchTaken = true;
+      void Linking.getInitialURL().then(run, () => {});
+    }
+    const sub = Linking.addEventListener('url', ({ url }) => run(url));
+    return () => sub.remove();
+  }, []);
+  return null;
+}

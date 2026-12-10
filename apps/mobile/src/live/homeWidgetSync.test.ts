@@ -1,0 +1,270 @@
+import { HomeBoxV2Error } from '@whombat/client/home-box/v2';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { type HomeWidgetFavourite, homeWidgetSnapshot, readHomeWidgetSnapshot } from './homeWidget';
+import {
+  type HomeWidgetConnection,
+  type HomeWidgetLiveEvent,
+  runHomeWidgetTap,
+  startHomeWidgetSync,
+} from './homeWidgetSync';
+
+const BOX = 'box_kitchen01';
+const KEY = 'k'.repeat(43);
+
+const lamp = (on: boolean): HomeWidgetFavourite => ({
+  kind: 'value',
+  value: 'dev_lamp.on',
+  device: 'dev_lamp',
+  deviceName: 'Kitchen lamp',
+  name: 'Light',
+  roomName: 'Kitchen',
+  reading: { kind: 'on', on },
+  control: { word: 'on', range: { kind: 'on' } },
+});
+
+/** A stand-in for a Home box's connection: its state, its calls and its live messages, set by the test. */
+function fakeConnection(minor = 8) {
+  let state: ReturnType<HomeWidgetConnection['state']> = { phase: 'connecting' };
+  const listeners = new Set<() => void>();
+  const live = new Set<(event: HomeWidgetLiveEvent) => void>();
+  const call = vi.fn(async (name: string, _input: unknown): Promise<unknown> => {
+    if (name === 'favourites') return { items: [lamp(true)] };
+    if (name === 'lights.off') return { switched: 3, alreadyOff: 1, failed: [] };
+    return {};
+  });
+  const connection: HomeWidgetConnection = {
+    state: () => state,
+    subscribe: (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    session: () => (state.phase === 'open' ? { call } : null),
+    onLive: (l) => {
+      live.add(l);
+      return () => live.delete(l);
+    },
+  };
+  return {
+    connection,
+    call,
+    open() {
+      state = { phase: 'open', api: { major: 2, minor } };
+      for (const l of [...listeners]) l();
+    },
+    set(next: ReturnType<HomeWidgetConnection['state']>) {
+      state = next;
+      for (const l of [...listeners]) l();
+    },
+    send(event: HomeWidgetLiveEvent) {
+      for (const l of [...live]) l(event);
+    },
+  };
+}
+
+function fakeStore() {
+  let saved: string | null = null;
+  return {
+    save: vi.fn(async (json: string) => {
+      saved = json;
+    }),
+    clear: vi.fn(async (_box: string) => {
+      saved = null;
+    }),
+    saved: () => saved,
+    snapshot: () => readHomeWidgetSnapshot(saved),
+  };
+}
+
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('keeping the widget up to date', () => {
+  it('writes the favourites once the session opens, and patches them from live readings', async () => {
+    const box = fakeConnection();
+    const store = fakeStore();
+    const stop = startHomeWidgetSync({
+      box: BOX,
+      connection: box.connection,
+      boxName: () => 'Home',
+      locale: () => 'en-GB',
+      store,
+      newKey: () => KEY,
+      settleMs: 0,
+    });
+    expect(box.call).not.toHaveBeenCalled();
+    box.open();
+    await settle();
+    expect(box.call).toHaveBeenCalledWith('favourites', {});
+    expect(store.snapshot()).toMatchObject({ box: BOX, boxName: 'Home', key: KEY });
+    expect(store.snapshot()?.tiles[0]?.on).toBe(true);
+
+    box.send({
+      type: 'message',
+      message: { kind: 'values', changes: [{ value: 'dev_lamp.on', reading: { kind: 'on', on: false } }] },
+    });
+    expect(store.snapshot()?.tiles[0]?.on).toBe(false);
+    expect(store.snapshot()?.tiles[0]?.act).toMatchObject({ to: 'on' });
+
+    // The same readings again: nothing new is written.
+    const writes = store.save.mock.calls.length;
+    box.send({
+      type: 'message',
+      message: { kind: 'values', changes: [{ value: 'dev_lamp.on', reading: { kind: 'on', on: false } }] },
+    });
+    expect(store.save.mock.calls.length).toBe(writes);
+
+    box.send({ type: 'message', message: { kind: 'changed', what: ['favourites'] } });
+    await settle();
+    await settle();
+    expect(box.call.mock.calls.filter(([name]) => name === 'favourites')).toHaveLength(2);
+    stop();
+  });
+
+  it('keeps the key the widget already has', async () => {
+    const box = fakeConnection();
+    const store = fakeStore();
+    await store.save(
+      JSON.stringify(homeWidgetSnapshot({ box: 'box_other', boxName: 'Cabin', key: KEY, rows: [] })),
+    );
+    const stop = startHomeWidgetSync({
+      box: BOX,
+      connection: box.connection,
+      boxName: () => 'Home',
+      locale: () => null,
+      store,
+      newKey: () => 'n'.repeat(43),
+    });
+    box.open();
+    await settle();
+    expect(store.snapshot()).toMatchObject({ box: BOX, key: KEY });
+    stop();
+  });
+
+  it('gives an older Home box no widget', async () => {
+    const box = fakeConnection(7);
+    const store = fakeStore();
+    const stop = startHomeWidgetSync({
+      box: BOX,
+      connection: box.connection,
+      boxName: () => 'Home',
+      locale: () => null,
+      store,
+    });
+    box.open();
+    await settle();
+    expect(box.call).not.toHaveBeenCalled();
+    expect(store.save).not.toHaveBeenCalled();
+    expect(store.clear).toHaveBeenCalledWith(BOX);
+    stop();
+  });
+
+  it('takes the widget away when the Home box turns the person away', () => {
+    const box = fakeConnection();
+    const store = fakeStore();
+    const stop = startHomeWidgetSync({
+      box: BOX,
+      connection: box.connection,
+      boxName: () => 'Home',
+      locale: () => null,
+      store,
+    });
+    box.set({ phase: 'closed', why: 'unreachable' });
+    expect(store.clear).not.toHaveBeenCalled();
+    box.set({ phase: 'closed', why: 'removed' });
+    expect(store.clear).toHaveBeenCalledWith(BOX);
+    stop();
+  });
+});
+
+describe('a tap on the widget', () => {
+  const saved = JSON.stringify(
+    homeWidgetSnapshot({ box: BOX, boxName: 'Home', key: KEY, rows: [lamp(true)], locale: 'en-GB' }),
+  );
+  const lightsUrl = `whombat://homebox/${BOX}?widget=lights&key=${KEY}`;
+
+  function deps(box: ReturnType<typeof fakeConnection>) {
+    const release = vi.fn();
+    const said: string[] = [];
+    return {
+      release,
+      said,
+      deps: {
+        saved: () => saved,
+        hold: vi.fn(() => ({ connection: box.connection, release })),
+        locale: () => 'en-GB',
+        say: (text: string) => said.push(text),
+        request: () => 'req_00000001',
+        openWithinMs: 50,
+      },
+    };
+  }
+
+  it('switches the lights off in the person’s session, says so and lets go', async () => {
+    const box = fakeConnection();
+    const d = deps(box);
+    const done = runHomeWidgetTap(lightsUrl, d.deps);
+    box.open();
+    expect(await done).toBe('done');
+    expect(box.call).toHaveBeenCalledWith('lights.off', { where: { home: true }, request: 'req_00000001' });
+    expect(d.said).toHaveLength(1);
+    expect(d.release).toHaveBeenCalledOnce();
+  });
+
+  it('switches a favourite to the other side of what the widget showed', async () => {
+    const box = fakeConnection();
+    box.open();
+    const d = deps(box);
+    const url = `whombat://homebox/${BOX}?widget=${encodeURIComponent('v:dev_lamp.on')}&key=${KEY}`;
+    expect(await runHomeWidgetTap(url, d.deps)).toBe('done');
+    expect(box.call).toHaveBeenCalledWith('control', {
+      device: 'dev_lamp',
+      control: 'on',
+      value: false,
+      request: 'req_00000001',
+    });
+    expect(d.said[0]).toContain('Kitchen lamp');
+  });
+
+  it('does nothing for a link without the widget’s key', async () => {
+    const box = fakeConnection();
+    const d = deps(box);
+    const url = `whombat://homebox/${BOX}?widget=lights&key=${'x'.repeat(43)}`;
+    expect(await runHomeWidgetTap(url, d.deps)).toBe('ignored');
+    expect(await runHomeWidgetTap(`whombat://homebox/${BOX}`, d.deps)).toBe('ignored');
+    expect(d.deps.hold).not.toHaveBeenCalled();
+    expect(d.said).toEqual([]);
+  });
+
+  it('says when the Home box can’t be reached, and lets go', async () => {
+    const box = fakeConnection();
+    const d = deps(box);
+    expect(await runHomeWidgetTap(lightsUrl, d.deps)).toBe('failed');
+    expect(box.call).not.toHaveBeenCalled();
+    expect(d.said).toHaveLength(1);
+    expect(d.release).toHaveBeenCalledOnce();
+  });
+
+  it('does nothing on a Home box that doesn’t speak 2.8', async () => {
+    const box = fakeConnection(7);
+    box.open();
+    const d = deps(box);
+    expect(await runHomeWidgetTap(lightsUrl, d.deps)).toBe('failed');
+    expect(box.call).not.toHaveBeenCalled();
+  });
+
+  it('says a favourite is gone when the Home box no longer knows it', async () => {
+    const box = fakeConnection();
+    box.open();
+    box.call.mockRejectedValueOnce(new HomeBoxV2Error({ code: 'not_found' } as never));
+    const d = deps(box);
+    const gone = await runHomeWidgetTap(
+      `whombat://homebox/${BOX}?widget=${encodeURIComponent('v:dev_lamp.on')}&key=${KEY}`,
+      d.deps,
+    );
+    expect(gone).toBe('failed');
+    expect(d.said[0]).toContain('favourite');
+  });
+});

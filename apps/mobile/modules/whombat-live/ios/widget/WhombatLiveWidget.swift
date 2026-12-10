@@ -12,6 +12,7 @@ struct WhombatLiveWidgetBundle: WidgetBundle {
     WhombatLiveActivityWidget()
     #if WHOMBAT_STATUS_WIDGET
     WhombatStatusWidget()
+    WhombatHomeWidget()
     #endif
   }
 }
