@@ -252,7 +252,7 @@ export function UnifiedSwitcher({
   const count = (n: number) =>
     n > 0 ? (
       <span
-        className={cx(styles.count, styles.badge, styles.badge_news)}
+        className={cx(styles.count, styles.badge, styles.badgeNews)}
         aria-hidden="true"
         data-whombat-waiting=""
       >
@@ -286,7 +286,7 @@ export function UnifiedSwitcher({
         <span className={styles.burrow}>{name}</span>
         {menu.elsewhere > 0 ? (
           <span
-            className={cx(styles.count, styles.badge, styles.badge_news)}
+            className={cx(styles.count, styles.badge, styles.badgeNews)}
             aria-hidden="true"
             data-whombat-elsewhere=""
           >
