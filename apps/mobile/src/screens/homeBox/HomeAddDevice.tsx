@@ -24,11 +24,10 @@ import {
   useHomeZigbee,
   useHomeZigbeePermitJoin,
 } from '@whombat/client/home-box-app/react';
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { showToast } from '../../data/toast';
 import type { HomeBoxHere } from '../../homeBoxApp/here';
-import { QrScanner } from '../../managed/QrScanner';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { FormField } from '../../ui/formField';
@@ -38,6 +37,9 @@ import { Touchable } from '../../ui/Touchable';
 import { WaitMark } from './controls';
 import { HomeBrandMark } from './HomeBrandMark';
 import { HomeCard, HomeSmallButton } from './parts';
+
+// The camera's scanner loads when someone taps Scan, so the sheet opens without the camera's module.
+const QrScanner = lazy(() => import('../../managed/QrScanner').then((m) => ({ default: m.QrScanner })));
 
 export type AddFlow =
   | { kind: 'zigbee' }
@@ -606,22 +608,26 @@ function MatterFlow({ here, rooms, o }: { here: HomeBoxHere; rooms: readonly Roo
       >
         {w.matter.bluetooth}
       </Text>
-      <QrScanner
-        visible={scanning}
-        title={w.matter.scanTitle}
-        escapeLabel={w.matter.typeIt}
-        onClose={() => setScanning(false)}
-        onDenied={() => setScanning(false)}
-        onScanned={(text) => {
-          const found = matterCodeFromScan(text);
-          if (!found) return w.matter.scanWrong;
-          setScanning(false);
-          setCode(found);
-          showToast(w.matter.scanned);
-          start(found);
-          return null;
-        }}
-      />
+      {scanning ? (
+        <Suspense fallback={null}>
+          <QrScanner
+            visible={scanning}
+            title={w.matter.scanTitle}
+            escapeLabel={w.matter.typeIt}
+            onClose={() => setScanning(false)}
+            onDenied={() => setScanning(false)}
+            onScanned={(text) => {
+              const found = matterCodeFromScan(text);
+              if (!found) return w.matter.scanWrong;
+              setScanning(false);
+              setCode(found);
+              showToast(w.matter.scanned);
+              start(found);
+              return null;
+            }}
+          />
+        </Suspense>
+      ) : null}
     </View>
   );
 }
