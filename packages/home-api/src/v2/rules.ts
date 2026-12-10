@@ -286,9 +286,13 @@ export function ruleIfUses28(cond: RuleIf): boolean {
   return false;
 }
 
-/** Whether a `RuleDo` uses a 2.8 step (`mode` or `notify`). */
+/** Whether a `RuleDo` uses a 2.8 step (`mode`, `notify`, or a colour `set`). */
 export function ruleDoUses28(step: RuleDo): boolean {
-  return step.do === 'mode' || step.do === 'notify';
+  return (
+    step.do === 'mode' ||
+    step.do === 'notify' ||
+    (step.do === 'set' && typeof step.value === 'object' && step.value !== null && !Array.isArray(step.value))
+  );
 }
 
 /** The lowest Home API 2 minor that understands every trigger, condition and step in `body`. */
