@@ -1,1 +1,0 @@
-- Guided passkey setup no longer tries to reuse an older passkey that was already removed from your account, and now lets you create a new passkey right away if an older passkey isn’t in your current password manager.
