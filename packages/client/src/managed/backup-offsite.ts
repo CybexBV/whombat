@@ -54,6 +54,21 @@ export function offsiteLine(offsite: BackupOffsite, locale?: string | null): Off
   return offsite.provider === 'link' && offsite.link?.readOnly === true ? { ...line, dot: 'warn' } : line;
 }
 
+/**
+ * The copy's line on the Backups card. At Whombat Link it also says how often it copies and the account's space there:
+ * the card's chips are the main place's (how often backups are made, the space they take there) and would otherwise be
+ * read as the copy's. Its own section has rows for those, so its line stays short.
+ */
+export function offsiteCardLine(offsite: BackupOffsite, locale?: string | null): OffsiteLine {
+  const line = offsiteLine(offsite, locale);
+  if (offsite.provider !== 'link') return line;
+  // A read-only copy gets nothing new, and a failing one isn't copying: neither claims a rhythm.
+  const daily =
+    offsite.link?.readOnly !== true && offsite.state !== 'failing' ? offsiteText(locale).line.daily : null;
+  const usage = offsite.link ? offsiteLinkUsage(offsite.link, locale) : null;
+  return { ...line, text: [line.text, daily, usage].filter(Boolean).join(' · ') };
+}
+
 function copyLine(offsite: BackupOffsite, locale?: string | null): OffsiteLine {
   const L = offsiteText(locale).line;
   const place = offsitePlace(offsite);
