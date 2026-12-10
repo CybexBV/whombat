@@ -5,6 +5,7 @@
 import { clientTree } from '../i18n/catalog';
 import { HOME_BOX_APP_WORDS } from '../i18n/messages/homeBoxApp';
 import { HOME_MIGRATE_WORDS } from '../i18n/messages/homeMigrate';
+import { HOME_NOTIFY_WORDS } from '../i18n/messages/homeNotify';
 
 export function homeBoxAppWords(locale?: string | null) {
   return clientTree(locale, HOME_BOX_APP_WORDS);
@@ -18,6 +19,13 @@ export function homeMigrateWords(locale?: string | null) {
 }
 
 export type HomeMigrateWords = ReturnType<typeof homeMigrateWords>;
+
+/** Phone messages' words: the person's section in the Home box's Settings (Home API 2.8). */
+export function homeNotifyWords(locale?: string | null) {
+  return clientTree(locale, HOME_NOTIFY_WORDS);
+}
+
+export type HomeNotifyWords = ReturnType<typeof homeNotifyWords>;
 
 /** Fills `{holes}` in a sentence; a hole with no value stays as it is. */
 export function fillWords(text: string, vars: Record<string, string>): string {

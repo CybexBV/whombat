@@ -36,6 +36,10 @@ const managedApp =
   !DEMO && !Harness ? (require('./managed/ManagedApp') as typeof import('./managed/ManagedApp')) : null;
 const Managed = managedApp?.ManagedApp ?? null;
 const UpdatePrompt = managedApp?.ManagedUpdatePrompt ?? null;
+// Taps on the Whombat Home widget do what the tile says (never in the demo, whose home is made up).
+const HomeWidgetTaps = managedApp
+  ? (require('./live/HomeWidgetTaps') as typeof import('./live/HomeWidgetTaps')).HomeWidgetTaps
+  : null;
 // What its first screen needs starts loading now, while the fonts load (AP-920).
 managedApp?.startManagedApp();
 
@@ -65,6 +69,7 @@ function Root() {
           </PageBoundary>
           {/* A newer Android app, said once per version over whatever screen is open (update-check.md). */}
           {UpdatePrompt ? <UpdatePrompt /> : null}
+          {HomeWidgetTaps ? <HomeWidgetTaps /> : null}
         </>
       ) : (
         <StartHold>

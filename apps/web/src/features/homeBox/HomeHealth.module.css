@@ -1,0 +1,53 @@
+/* Device health (Home API 2.8): a small mark on a row, a line on a device's page, the Needs a look card's rows. */
+
+.mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--warn-text);
+  font: 400 12.5px var(--font-sans);
+  white-space: nowrap;
+}
+
+.mark svg {
+  flex: none;
+}
+
+/* After a device's name on the same line. */
+.after {
+  margin-left: 8px;
+  vertical-align: 1px;
+}
+
+/* Under a value at phone width. */
+.under {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+
+.line {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  color: var(--ink2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.line svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--warn-text);
+}
+
+.line small {
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.more {
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--line);
+}

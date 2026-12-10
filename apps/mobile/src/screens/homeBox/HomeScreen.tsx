@@ -20,7 +20,7 @@ import {
 import { useHomeOverview } from '@whombat/client/home-box/react';
 import { type HomeOverview, homeBoxAppWords, homeDiscoverySpoken } from '@whombat/client/home-box-app';
 import { QUERY_ROOT } from '@whombat/client/query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { type LayoutChangeEvent, ScrollView, View } from 'react-native';
 import { homeTabOf } from '../../data/homeSection';
 import { HomeConnectionLine } from '../../homeBoxApp/ConnectionLine';
@@ -57,6 +57,7 @@ import {
   HomeUnreachableLine,
   useHomeOptions,
 } from './parts';
+import { HomeFavourites, HomeLightsOff } from './QuickAccess';
 import { RoomsTab } from './RoomsTab';
 import { HomeScenesHere } from './RulesInRooms';
 import { useHomeRulesHere, useHomeStillInHa } from './rulesHere';
@@ -99,6 +100,10 @@ export function HomeScreen({ navigation, route }: Props) {
   const canDiscover =
     inBox?.powers.setUp && inBox.state.phase === 'open' && homeDiscoverySpoken(inBox.state.api);
   const overviewFloors = (overview.data?.floors ?? []).map((f) => ({ id: f.id, name: f.name }));
+  const roomNames = useMemo(
+    () => new Map((overview.data?.floors ?? []).flatMap((f) => f.rooms.map((r) => [r.id, r.name] as const))),
+    [overview.data],
+  );
   const isHomeEmpty =
     Boolean(overview.data?.floors.every((f) => f.rooms.length === 0)) && overview.data?.noRoom.devices === 0;
 
@@ -218,6 +223,15 @@ export function HomeScreen({ navigation, route }: Props) {
                   }
                   switching={ctx.switching}
                   rules={stillInHa}
+                  favourites={
+                    <HomeFavourites
+                      open={open}
+                      paused={ctx.paused || !ctx.reachable}
+                      roomNames={roomNames}
+                      o={o}
+                    />
+                  }
+                  floorEnd={(floor) => <HomeLightsOff where={{ floor: floor.id }} name={floor.name} o={o} />}
                   scenes={
                     rules ? (
                       <HomeScenesHere

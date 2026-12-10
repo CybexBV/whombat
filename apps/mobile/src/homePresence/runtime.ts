@@ -17,7 +17,6 @@ import {
   writeGeofenceTargets,
 } from '@whombat/client/home-box-app';
 import { AppState } from 'react-native';
-import type { HomeBoxes } from '../homeBoxApp/entries';
 import { nativeHomeDevice } from '../homeBoxApp/native';
 import { connectHomeBox } from '../homeBoxApp/scope';
 import { deviceLocale } from '../i18n/locale';
@@ -27,14 +26,6 @@ import { phoneGeofenceOs } from './phone';
 
 /** How long a report waits for the session to open before it waits for the next chance instead. */
 const OPEN_WAIT_MS = 20_000;
-
-const NO_BOXES: HomeBoxes = {
-  entries: [],
-  current: null,
-  nameOf: () => null,
-  linkedOf: () => null,
-  refresh: () => {},
-};
 
 /** Sends one report in a session of its own (the demo's made-up Home box answers in its own). */
 const send: GeofenceSend = async (box, report) => {
@@ -48,7 +39,7 @@ const send: GeofenceSend = async (box, report) => {
   // The phone no longer has this home: nothing more goes there.
   if (!entry) return 'not_sharing';
   const connection = connectHomeBox(box, device, {
-    current: { entry, boxes: NO_BOXES, locale: deviceLocale() },
+    current: { entry, locale: deviceLocale() },
   });
   try {
     const opened = await new Promise<'open' | 'gone' | 'not_yet'>((resolve) => {

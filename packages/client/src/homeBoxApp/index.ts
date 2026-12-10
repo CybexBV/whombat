@@ -12,6 +12,8 @@ export {
   type DiscoveredDevice,
   type DiscoveryList,
   type DiscoveryNeed,
+  type FavouriteRef,
+  type FavouriteRow,
   type HomeError,
   type HomeInvite,
   type HomeOverview,
@@ -21,11 +23,16 @@ export {
   type InviteRow,
   type JoinRow,
   LINK_JOBS,
+  type LightsOffOutput,
+  type LightsWhere,
   type LinkedBox,
   type LinkJob,
   type ManualProbeProblem,
   type Migration,
   type MigrationStep,
+  type NotifyDeviceRow,
+  type NotifyRegisterOutput,
+  type NotifySettings,
   type OwnWayIn,
   type PairLetters,
   type PeerIdString,
@@ -48,10 +55,13 @@ export * from './live';
 export * from './menu';
 export * from './migrate';
 export * from './modes';
+export * from './notify';
 export * from './own';
 export * from './ownLink';
 export * from './passkey';
 export * from './people';
+export * from './quickAccess';
+export * from './quickAccessCache';
 export * from './remoteHelp';
 export * from './routes';
 export * from './rulesCache';

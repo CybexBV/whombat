@@ -23,6 +23,8 @@ android/
   LiveNotifications.kt    rendering: Android 16 ProgressStyle / NotificationCompat, channels, actions
   StatusWidgetStore.kt    saved calm status for the home-screen widget (SharedPreferences, day rollover)
   WhombatStatusWidgetProvider.kt  RemoteViews home-screen widget (opens the app on tap)
+  HomeWidgetStore.kt      the Whombat Home widget's snapshot (favourites, All lights off; app-private)
+  WhombatHomeWidgetProvider.kt  RemoteViews Whombat Home widget: 4 or 8 tiles, each opens its tile's link
   WhombatPush.kt          a Whombat data push → live activity or inbox notification
   WhombatMessagingService FCM data messages (app open, backgrounded or killed)
   WhombatLivePackage.kt   keeps a deep link that arrives while the activity is recreated
@@ -31,7 +33,8 @@ ios/
   WhombatLiveAttributes.swift  ActivityKit attributes (ContentState = the display); app + widget
   WhombatLiveModule.swift      the Expo module; activity / push-to-start token events; App Group status widget sync
   widget/                      the Live Activity UI (Lock Screen, Dynamic Island), the gated home-screen status
-                               widget (`WhombatStatusWidget.swift`), `PrivacyInfo.xcprivacy` and Info.plist
+                               widget (`WhombatStatusWidget.swift`), the Whombat Home widget
+                               (`WhombatHomeWidget.swift`, same gate), `PrivacyInfo.xcprivacy` and Info.plist
 ```
 
 ## Android
@@ -65,3 +68,14 @@ ios/
 - Tokens arrive as events (`onActivityPushToken`, `onPushToStartToken`), but the app doesn't send them anywhere yet:
   an activity updates from `upsert` while the app runs.
 - Built on macOS: `apps/mobile/README.md` "iOS".
+
+## Whombat Home widget
+
+- The app writes a snapshot (`setHomeWidget`, built by `apps/mobile/src/live/homeWidget.ts`) while a Whombat Home box
+  at Home API 2.8 or later is open: its name, the first eight favourites with their states and every word to show.
+  The widget draws it as it is: four tiles, or eight when it is tall (Android) or large (iPhone), and All lights off.
+- A tap opens `whombat://homebox/<box>?widget=<tile>&key=<key>`. The key is the snapshot's own secret (`homeWidget()`
+  reads it back); the app checks it and does what the saved tile says in the person's sealed session
+  (`src/live/homeWidgetSync.ts`), so no other app's link can act. The widget never talks to the Home box.
+- iPhone: medium and large only (a small widget has one tap area), behind the status widget's App Group switch.
+

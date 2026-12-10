@@ -1,0 +1,314 @@
+/**
+ * Phone messages in a Home box's Settings on the web (Home API 2.8; docs/decisions/home.md), the person's own: this
+ * browser on or off (only when they turn it on), their phones and browsers on the Home box with Remove, and what they
+ * want to hear about. While the Home box's own Link is off the section says plainly that messages need it, and the
+ * owner finds its switch on the same page. Beside the pages, `HomeNotifyBackground` gives the Home box this browser's
+ * subscription again in each session and opens a tapped message where it belongs.
+ */
+import { useNavigate } from '@tanstack/react-router';
+import {
+  fillWords,
+  type HomeNotifyHere,
+  homeBoxPath,
+  homeNotifyHereView,
+  homeNotifyKinds,
+  homeNotifyLinkLine,
+  homeNotifyWords,
+  homePushRest,
+  type NotifyDeviceRow,
+  type NotifySettings,
+  resolveHomePush,
+} from '@whombat/client/home-box-app';
+import {
+  useHomeNotifyDevices,
+  useHomeNotifyRemove,
+  useHomeNotifySettings,
+  useHomeNotifySettingsSet,
+} from '@whombat/client/home-box-app/react';
+import { Bell } from 'lucide-react';
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Button } from '../../components/Button';
+import { cx } from '../../components/cx';
+import { Icon } from '../../components/Icon';
+import { useToast } from '../../components/Toast';
+import { Toggle } from '../../components/Toggle';
+import { useWebI18n } from '../../i18n/provider';
+import hb from '../homeBox/HomeBox.module.css';
+import type { HomeBoxHere } from './context';
+import n from './HomeNotify.module.css';
+import {
+  disableHomeWebPush,
+  enableHomeWebPush,
+  homeWebPushBlocked,
+  homeWebPushOn,
+  refreshHomeWebPush,
+  takeHomePushTap,
+} from './homeNotify';
+
+/** Control's VAPID key, for a browser's messages from a Home box; absent where no control is behind the page. */
+const HomePushKeyContext = createContext<(() => Promise<string | null>) | null>(null);
+export const HomePushKeyProvider = HomePushKeyContext.Provider;
+
+function useVapidKey(): string | null | undefined {
+  const get = useContext(HomePushKeyContext);
+  const [key, setKey] = useState<string | null | undefined>(get ? undefined : null);
+  useEffect(() => {
+    if (!get) return;
+    let alive = true;
+    get().then(
+      (k) => alive && setKey(k),
+      () => alive && setKey(null),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [get]);
+  return key;
+}
+
+/** The person's own Phone messages section. */
+export function HomeNotifySection({ here, home }: { here: HomeBoxHere; home: string }) {
+  const { tag } = useWebI18n();
+  const words = useMemo(() => homeNotifyWords(tag), [tag]);
+  const toast = useToast();
+  const ids = useId();
+  const devices = useHomeNotifyDevices(here.app);
+  const settings = useHomeNotifySettings(here.app);
+  const setSettings = useHomeNotifySettingsSet(here.app);
+  const remove = useHomeNotifyRemove(here.app);
+  const browser = useBrowserHere(here);
+  const link = settings.data?.link ?? devices.data?.link ?? true;
+  const linkLine = homeNotifyLinkLine(link, { home, owner: here.role === 'owner' }, words);
+  const view = homeNotifyHereView(browser.state, { device: 'browser', home }, words);
+  const rows = devices.data?.devices ?? [];
+
+  return (
+    <section className={hb.card} aria-labelledby={`${ids}-title`} data-home-notify="">
+      <div className={hb.head}>
+        <span className={hb.tile} aria-hidden="true">
+          <Icon icon={Bell} size={18} />
+        </span>
+        <span className={hb.headText}>
+          <h2 id={`${ids}-title`} className={hb.headTitle}>
+            {words.title}
+          </h2>
+          <small className={hb.headMeta}>{fillWords(words.lead, { home })}</small>
+        </span>
+      </div>
+      {linkLine ? (
+        <p className={n.linkOff} data-home-notify-link-off="">
+          {linkLine}
+        </p>
+      ) : null}
+      <dl className={hb.rows}>
+        <div className={cx(hb.row, hb.switchRow)} data-home-notify-row="here">
+          <dt id={`${ids}-here`} className={hb.rowLabel}>
+            {view.label}
+          </dt>
+          <dd className={hb.rowText} aria-live="polite">
+            {view.line}
+          </dd>
+          <Toggle
+            checked={view.on}
+            disabled={browser.busy || browser.blocked !== null}
+            aria-labelledby={`${ids}-here`}
+            onCheckedChange={(next) => void browser.set(next).catch(() => toast.show(words.line.failed))}
+            data-home-notify-here=""
+          />
+        </div>
+        <div className={hb.row} data-home-notify-row="devices">
+          <dt className={hb.rowLabel} id={`${ids}-devices`}>
+            {words.devices}
+          </dt>
+          <dd className={hb.rowText}>
+            {rows.length === 0 ? (
+              words.devicesNone
+            ) : (
+              <ul className={n.devices} aria-labelledby={`${ids}-devices`}>
+                {rows.map((d) => (
+                  <DeviceRow
+                    key={d.way}
+                    device={d}
+                    tag={tag}
+                    words={words}
+                    busy={remove.isPending}
+                    onRemove={() =>
+                      remove.mutate(d.thisOne ? {} : { way: d.way }, {
+                        onSuccess: () => {
+                          if (d.thisOne) void browser.forget();
+                        },
+                        onError: () => toast.show(words.removeFailed),
+                      })
+                    }
+                  />
+                ))}
+              </ul>
+            )}
+          </dd>
+        </div>
+        {settings.data
+          ? homeNotifyKinds(home, words).map((kind) => (
+              <SettingRow
+                key={kind.key}
+                id={`${ids}-${kind.key}`}
+                title={kind.title}
+                line={kind.line}
+                checked={(settings.data as NotifySettings)[kind.key]}
+                onChange={(next) =>
+                  setSettings.mutate({ [kind.key]: next }, { onError: () => toast.show(words.setFailed) })
+                }
+                name={kind.key}
+              />
+            ))
+          : null}
+      </dl>
+    </section>
+  );
+}
+
+function DeviceRow({
+  device,
+  tag,
+  words,
+  busy,
+  onRemove,
+}: {
+  device: NotifyDeviceRow;
+  tag: string | undefined;
+  words: ReturnType<typeof homeNotifyWords>;
+  busy: boolean;
+  onRemove: () => void;
+}) {
+  const nameId = useId();
+  const date = new Date(device.since).toLocaleDateString(tag, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+  const meta = [fillWords(words.added, { date }), device.registered ? null : words.waits]
+    .filter(Boolean)
+    .join(' · ');
+  return (
+    <li className={n.device} data-home-notify-device={device.way}>
+      <span className={n.deviceMain}>
+        <span className={n.deviceName} id={nameId}>
+          {device.name}
+          {device.thisOne ? <span className={hb.chip}>{words.thisOne}</span> : null}
+        </span>
+        <span className={n.deviceMeta}>{meta}</span>
+      </span>
+      <Button
+        size="sm"
+        disabled={busy}
+        aria-label={fillWords(words.removeLabel, { name: device.name })}
+        onClick={onRemove}
+        data-home-notify-remove=""
+      >
+        {words.remove}
+      </Button>
+    </li>
+  );
+}
+
+function SettingRow({
+  id,
+  title,
+  line,
+  checked,
+  onChange,
+  name,
+}: {
+  id: string;
+  title: string;
+  line: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  name: string;
+}) {
+  return (
+    <div className={cx(hb.row, hb.switchRow)} data-home-notify-row={name}>
+      <dt id={id} className={hb.rowLabel}>
+        {title}
+      </dt>
+      <dd className={hb.rowText}>{line}</dd>
+      <Toggle
+        checked={checked}
+        aria-labelledby={id}
+        onCheckedChange={onChange}
+        data-home-notify-setting={name}
+      />
+    </div>
+  );
+}
+
+/** This browser with the Home box: whether it is on, and turning it on (the browser's question) or off. */
+function useBrowserHere(here: HomeBoxHere) {
+  const vapid = useVapidKey();
+  const blocked = vapid === undefined ? null : homeWebPushBlocked(vapid !== null);
+  const [state, setState] = useState<HomeNotifyHere>({ status: 'off' });
+  const [busy, setBusy] = useState(false);
+  const devices = useHomeNotifyDevices(here.app);
+  const thisOne = devices.data?.devices.find((d) => d.thisOne);
+  useEffect(() => {
+    let alive = true;
+    void homeWebPushOn(here.box).then((on) => {
+      if (!alive) return;
+      setState(on ? { status: 'on', registered: thisOne?.registered ?? false } : { status: 'off' });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [here.box, thisOne?.registered]);
+  const shown: HomeNotifyHere = blocked && state.status !== 'on' ? { status: blocked } : state;
+  return {
+    state: busy && state.status !== 'on' ? ({ status: 'registering' } as const) : shown,
+    busy,
+    blocked: state.status === 'on' ? null : blocked,
+    async set(on: boolean) {
+      setBusy(true);
+      try {
+        if (on) {
+          if (!vapid) throw new Error('no key');
+          const out = await enableHomeWebPush({ app: here.app, box: here.box, vapidKey: vapid });
+          setState({ status: 'on', registered: out.registered });
+        } else {
+          await disableHomeWebPush(here.app, here.box);
+          setState({ status: 'off' });
+        }
+      } catch (error) {
+        const denied = typeof Notification !== 'undefined' && Notification.permission === 'denied';
+        setState(denied ? { status: 'denied' } : { status: 'failed' });
+        throw error;
+      } finally {
+        setBusy(false);
+        void devices.refetch();
+      }
+    },
+    /** Removed from the list as this one: the browser forgets it too. */
+    async forget() {
+      await disableHomeWebPush(null, here.box);
+      setState({ status: 'off' });
+    },
+  };
+}
+
+/**
+ * While a Home box's pages are open: this browser's subscription goes to the Home box again in each session (a new
+ * endpoint, or its own Link turned on since), and a tapped message waiting for this Home box opens where it belongs.
+ */
+export function HomeNotifyBackground({ here }: { here: HomeBoxHere }) {
+  const navigate = useNavigate();
+  const open = here.state.phase === 'open';
+  const given = useRef<unknown>(null);
+  useEffect(() => {
+    if (!open || given.current === here.connection.session()) return;
+    given.current = here.connection.session();
+    void refreshHomeWebPush(here.app, here.box).catch(() => {});
+    const kind = takeHomePushTap(here.box);
+    if (!kind) return;
+    void resolveHomePush(here.app, kind).then((place) => {
+      void navigate({ to: homeBoxPath(here.box, homePushRest(place)) } as never);
+    });
+  }, [open, here.app, here.box, here.connection, navigate]);
+  return null;
+}

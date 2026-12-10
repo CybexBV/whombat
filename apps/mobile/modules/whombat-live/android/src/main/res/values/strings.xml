@@ -28,4 +28,13 @@
   <string name="whombat_push_backup">Your Whombat’s backups need a look</string>
   <string name="whombat_push_security">A security change on your Whombat</string>
   <string name="whombat_push_generic">Whombat needs you</string>
+  <string name="whombat_home_widget_label">Whombat Home</string>
+  <string name="whombat_home_widget_description">Your favourites in Whombat Home and All lights off, one tap each.</string>
+  <string name="whombat_home_widget_empty">Open Whombat Home in the app to show your favourites here.</string>
+  <string name="whombat_home_widget_preview_box">Home</string>
+  <string name="whombat_home_widget_preview_lights_off">All lights off</string>
+  <string name="whombat_home_widget_preview_lamp">Kitchen lamp</string>
+  <string name="whombat_home_widget_preview_lamp_state">On · Kitchen</string>
+  <string name="whombat_home_widget_preview_scene">Evening</string>
+  <string name="whombat_home_widget_preview_scene_state">Scene</string>
 </resources>
