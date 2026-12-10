@@ -176,6 +176,11 @@ function Here({
       void WhombatLive.clearHomeWidget(held.box).catch(() => {});
       // This phone's messages from it stop while the session is still up; the list forgets it at once.
       void forgetHomePhonePush(device.push, app, held.box);
+      // Who's home stops going to it too (loaded only now: it brings in the phone's location).
+      void (require('../homePresence/runtime') as typeof import('../homePresence/runtime'))
+        .homeGeofence()
+        .stop(held.box)
+        .catch(() => {});
       own.remove(held.box);
       boxes.refresh();
     },

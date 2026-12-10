@@ -26,12 +26,35 @@ import { phoneGeofenceOs } from './phone';
 
 /** How long a report waits for the session to open before it waits for the next chance instead. */
 const OPEN_WAIT_MS = 20_000;
+/**
+ * How long a report waits for the phone's list of Home boxes. A locked iPhone doesn't give it until the app comes to
+ * the front; waiting longer would hold every later crossing until the phone ends the background run.
+ */
+export const OWN_READ_WAIT_MS = 3_000;
+
+/** True when `ready` settles within `ms`. */
+function within(ready: Promise<void>, ms: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), ms);
+    void ready.then(
+      () => {
+        clearTimeout(timer);
+        resolve(true);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(true);
+      },
+    );
+  });
+}
 
 /** Sends one report in a session of its own (the demo's made-up Home box answers in its own). */
 const send: GeofenceSend = async (box, report) => {
   const device = nativeHomeDevice();
   const own = device.own as typeof device.own & { ready?: Promise<void> };
-  await own.ready;
+  // Not readable now (a locked phone): the report goes at the next chance, and the queue moves on.
+  if (own.ready && !(await within(own.ready, OWN_READ_WAIT_MS))) return 'failed';
   const entry: HomeBoxEntry | null =
     device.demo?.app.box === box
       ? device.demo.app.entry()

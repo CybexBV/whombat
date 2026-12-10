@@ -63,6 +63,8 @@ export interface OpenHomeAppSessionOverPipeOptions {
   readonly makePasskey?: HomePasskeyMaker;
   readonly handshakeTimeoutMs?: number;
   readonly callTimeoutMs?: number;
+  /** Limits for single calls, over `HOME_CALL_TIMEOUT_MS` (a test makes them short). */
+  readonly callTimeoutsMs?: Partial<Record<HomeCallName, number>>;
   readonly crypto?: InitiatorOptions['crypto'];
 }
 
@@ -93,6 +95,15 @@ export interface OpenHomeAppSessionOptions extends Omit<OpenHomeAppSessionOverPi
   readonly openRoute: HomeRouteOpener;
 }
 
+/**
+ * Calls the Home box may take longer than most to answer: adding a Matter device takes up to about 90 s there, and
+ * switching the lights off walks each light, some of them slow. Every other call gets `callTimeoutMs`.
+ */
+export const HOME_CALL_TIMEOUT_MS: Partial<Record<HomeCallName, number>> = {
+  'matter.commission': 100_000,
+  'lights.off': 60_000,
+};
+
 function randomCallId(): string {
   const bytes = new Uint8Array(12);
   crypto.getRandomValues(bytes);
@@ -109,6 +120,7 @@ export async function openHomeAppSessionOverPipe(
   const ownApi = options.api ?? HOME_API;
   const handshakeTimeoutMs = options.handshakeTimeoutMs ?? 10_000;
   const callTimeoutMs = options.callTimeoutMs ?? 30_000;
+  const callTimeouts = { ...HOME_CALL_TIMEOUT_MS, ...options.callTimeoutsMs };
 
   let currentState: HomeSessionState = { state: 'connecting' };
   const stateListeners = new Set<(state: HomeSessionState) => void>();
@@ -342,7 +354,7 @@ export async function openHomeAppSessionOverPipe(
         const timer = setTimeout(() => {
           pendingCalls.delete(id);
           reject(new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() }));
-        }, callTimeoutMs);
+        }, callTimeouts[call] ?? callTimeoutMs);
         pendingCalls.set(id, { resolve, reject, timer });
       });
       // Prevent unhandled rejection if closeAll rejects resultPromise while sendFrame is awaiting and throws.

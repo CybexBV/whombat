@@ -19,6 +19,14 @@ import { type HomeWidgetConnection, homeWidgetLeftBehind, runHomeWidgetTap } fro
 /** The link that started the app is read once per run of the app, so a page opening again never taps twice. */
 let launchTaken = false;
 
+/**
+ * When the phone's own Home boxes have been read: on a cold start the list is empty until then, and a box looked up
+ * before that would seem gone.
+ */
+function ownRead(own: object): Promise<void> {
+  return (own as { ready?: Promise<void> }).ready ?? Promise.resolve();
+}
+
 export function HomeWidgetTaps() {
   const { rawLocale } = useI18n();
   const locale = useRef(rawLocale);
@@ -27,17 +35,28 @@ export function HomeWidgetTaps() {
   // A Home box this phone no longer has takes its widget with it, however it was removed.
   useEffect(() => {
     const own = nativeHomeDevice().own;
+    let read = false;
+    let live = true;
     const check = () => {
+      if (!read || !live) return;
       const gone = homeWidgetLeftBehind(WhombatLive.savedHomeWidget(), own.list());
       if (gone) void WhombatLive.clearHomeWidget(gone).catch(() => {});
     };
-    check();
-    return own.subscribe(check);
+    void ownRead(own).then(() => {
+      read = true;
+      check();
+    });
+    const off = own.subscribe(check);
+    return () => {
+      live = false;
+      off();
+    };
   }, []);
 
   useEffect(() => {
-    const run = (url: string | null) => {
-      void runHomeWidgetTap(url, {
+    const run = async (url: string | null) => {
+      await ownRead(nativeHomeDevice().own);
+      await runHomeWidgetTap(url, {
         saved: () => WhombatLive.savedHomeWidget(),
         hold: (box) => {
           const device = nativeHomeDevice();
@@ -50,13 +69,15 @@ export function HomeWidgetTaps() {
         locale: () => locale.current,
         say: (text) => showToast(text),
         request: newControlRequest,
-      }).catch(() => {});
+      });
     };
     if (!launchTaken) {
       launchTaken = true;
-      void Linking.getInitialURL().then(run, () => {});
+      void Linking.getInitialURL()
+        .then(run)
+        .catch(() => {});
     }
-    const sub = Linking.addEventListener('url', ({ url }) => run(url));
+    const sub = Linking.addEventListener('url', ({ url }) => void run(url).catch(() => {}));
     return () => sub.remove();
   }, []);
   return null;

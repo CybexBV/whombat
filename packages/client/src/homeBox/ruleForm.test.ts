@@ -137,6 +137,46 @@ describe('the form and the rule the Home box keeps', () => {
     expect(!ro.ok && ro.problems[0]?.why).toBe('read_only');
   });
 
+  it('keeps a colour step made elsewhere, checked against its range', () => {
+    const lamp = {
+      id: 'lamp',
+      name: 'Lamp',
+      room: null,
+      roomName: null,
+      main: null,
+      more: [],
+      values: [
+        {
+          id: 'lamp.colour',
+          name: 'Colour',
+          reading: { kind: 'colour', hue: 30, saturation: 60 },
+          writable: true,
+          range: { kind: 'colour' },
+        },
+      ],
+    } as unknown as Parameters<typeof homeEditorChoices>[0][number];
+    const choices = homeEditorChoices([lamp]);
+    // The editor still offers no colour picker.
+    expect(homeEditorRooms(choices, 'set')).toEqual([]);
+    const save = (value: { hue: number; saturation: number }) =>
+      homeRuleInput(
+        { ...homeNewRuleForm(), name: 'Warm', do: [{ do: 'set', device: 'lamp', control: 'colour', value }] },
+        { choices },
+      );
+    expect(save({ hue: 30, saturation: 60 }).ok).toBe(true);
+    const out = save({ hue: 400, saturation: 60 });
+    expect(!out.ok && out.problems).toEqual([{ at: 'do.0', why: 'out_of_range' }]);
+    const scene = homeSceneInput(
+      {
+        name: 'Evening',
+        room: null,
+        sets: [{ device: 'lamp', control: 'colour', value: { hue: 30, saturation: 60 } }],
+      },
+      { choices },
+    );
+    expect(scene.ok).toBe(true);
+  });
+
   it('offers only the tests a value can take, and maps each back', async () => {
     const { choices } = await world();
     const v = dimmer(choices);
