@@ -27,7 +27,9 @@ import {
   type LinkAccount,
   type LinkedBox,
   linkAccountErrorText,
+  linkBoxClaimUrl,
   linkNotice,
+  linkWhombatLine,
   PasskeyCancelled,
   type PersonalSignIn,
   personalPasskeyNoneHere,
@@ -1067,12 +1069,17 @@ export function HomeFlow({
   const accountEnv = env && control ? { ...env, control } : null;
   const hasUnenrolledLinkBox =
     Boolean(accountEnv && keyPair && registry && webAuthnExists()) &&
-    linkBoxes.some((b) => b.kind !== 'homebox' && !knownFor(enrolledList, b.device, b.host));
+    linkBoxes.some((b) =>
+      b.kind === 'homebox'
+        ? !homeKeyOf(b) && !linkBoxClaimUrl(b) && linkWhombatLine(b).opens
+        : !knownFor(enrolledList, b.device, b.host),
+    );
+  const hasEnrolledHere = enrolledList.length > 0 || own.list.length > 0;
   const needsMigration =
     Boolean(session && onMigrate && linkBoxes.length > 0 && yourKey === null) &&
-    (hasUnenrolledLinkBox || enrolledList.length > 0);
+    (hasUnenrolledLinkBox || hasEnrolledHere);
   // Nothing older to replace: no passkey on the account and no Whombat opened in this browser the older way.
-  const firstPasskey = needsMigration && accountPasskeys === 0 && enrolledList.length === 0;
+  const firstPasskey = needsMigration && accountPasskeys === 0 && !hasEnrolledHere;
 
   const runOpenAll = async () => {
     if (!accountEnv || !keyPair || !registry || passkeyBusy) return;
@@ -1099,15 +1106,29 @@ export function HomeFlow({
         }
       }
       const { result, kept } = opened;
+      const unlockedHome =
+        unlockRow?.kind === 'homebox'
+          ? (kept.homes.find((peer) => {
+              const host = ownLinkHostOf(unlockRow.link?.host);
+              const matched = result.outcomes.find((o) => o.appliance === peer);
+              return host ? ownLinkHostOf(matched?.host) === host : true;
+            }) ??
+            kept.homes[0] ??
+            null)
+          : null;
       setUnlockRow(null);
       setRegEpoch((n) => n + 1);
       onEnrolledChanged?.();
       if (kept.needsResult) {
         setPersonalResult({ result, openedCount: kept.opened.length + kept.homes.length });
+      } else if (unlockedHome) {
+        onOpenHomePage(homeBoxPath(unlockedHome));
       } else if (kept.opened.length >= 2 && onOpenAll) {
         onOpenAll();
       } else if (kept.open && onOpenBox) {
         onOpenBox(kept.open);
+      } else if (kept.homes.length === 1 && kept.homes[0]) {
+        onOpenHomePage(homeBoxPath(kept.homes[0]));
       } else {
         onHome?.();
       }
