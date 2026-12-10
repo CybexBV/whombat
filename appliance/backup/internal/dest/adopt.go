@@ -17,10 +17,16 @@ const (
 // AdoptRequest is the request that joins m's repository at the place from ("main" or "offsite"); nil when the material
 // names no such place.
 func AdoptRequest(m *kit.Material, from string) *Request {
+	link := m.Offsite != nil && m.Offsite.Provider == "link"
 	if from == FromOffsite {
 		if m = m.FromOffsite(); m == nil {
 			return nil
 		}
+	}
+	if from == FromOffsite && link {
+		// The copy at Whombat Link: read with this box's own token, which reads every space of its account.
+		return &Request{Repository: m.Repository, LinkSpace: true, AdoptPassword: m.RepositoryPassword,
+			AdoptManifestKey: m.ManifestKey, AdoptHead: m.Head, AdoptEarlier: m.Adopted}
 	}
 	return &Request{Repository: m.Repository, AdoptPassword: m.RepositoryPassword, AdoptManifestKey: m.ManifestKey,
 		AdoptHead: m.Head, AdoptEarlier: m.Adopted, RESTUser: m.RESTUser, RESTPassword: m.RESTPassword,

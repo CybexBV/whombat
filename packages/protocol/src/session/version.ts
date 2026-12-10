@@ -294,8 +294,11 @@ export const BOX_WEBPUSH_MINOR = 89;
 // Minor 124 adds Whombat Home rule and scene draft cards in Chat (`homebox_draft` card, `messages.decideHomeBoxDraft`; `HOME_DRAFT_CARD_MINOR`).
 // Minor 125 adds the move from Home Assistant: `ha.candidates` and `ha.handOver` in `homeBox.call` (`HOME_HA_HANDOVER_MINOR`).
 // Minor 126 adds deleting an archived channel for good (`channels.delete`; `CHANNEL_DELETE_MINOR`).
+// Minor 127 adds Link Backup as the copy somewhere else: the `link` place of `backup.offsite`, `backup.setOffsite` and
+// `backup.removeOffsite`, `backup.offsite`'s `link` choice, and bringing a Whombat back from the account's copies at
+// Link (`backup.linkCopies`, `backup.adopt`'s `linkSpace`) (`LINK_BACKUP_MINOR`).
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 126 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 127 };
 
 /**
  * Session protocol minor (major 5) that accepts `quiet` on an automation's agent step and on its recipe (Whombat

@@ -80,6 +80,7 @@ import {
   BackupForgetPlaceOutput,
   BackupLetAssistantSetUpInput,
   BackupLetAssistantSetUpOutput,
+  BackupLinkCopiesOutput,
   BackupLookBringInput,
   BackupLookBringOutput,
   BackupLookCloseOutput,
@@ -918,18 +919,22 @@ export const sessionOps = {
     run(s, 'backup.removeLocal', {}, BackupRemoveLocalOutput, o),
   /**
    * A `secret` op: the kit never lands in a receipt. `replace`: the person confirmed this Whombat's own backups give way
-   * (bringing one back later, CT-1693).
+   * (bringing one back later, CT-1693). `linkSpace`: the copy at Whombat Link the person chose (`backupLinkCopies`).
    */
   backupAdopt: async (
     s: ApplianceSession,
     kit: string,
     o?: CallOptions,
-    options: { replace?: boolean } = {},
+    options: { replace?: boolean; linkSpace?: string } = {},
   ): Promise<z.output<typeof BackupAdoptOutput>> => {
     const first = await run(
       s,
       'backup.adopt',
-      BackupAdoptInput.parse({ kit, ...(options.replace ? { replace: true } : {}) }),
+      BackupAdoptInput.parse({
+        kit,
+        ...(options.replace ? { replace: true } : {}),
+        ...(options.linkSpace ? { linkSpace: options.linkSpace } : {}),
+      }),
       BackupAdoptOutput,
       o,
     );
@@ -948,6 +953,9 @@ export const sessionOps = {
     }
     return { ...first, checkpoints, nextCursor: cursor };
   },
+  /** The account's copies at Whombat Link to bring a Whombat back from (minor 127). */
+  backupLinkCopies: (s: ApplianceSession, o?: CallOptions) =>
+    run(s, 'backup.linkCopies', {}, BackupLinkCopiesOutput, o),
   /** Starts the restore; the runtime stops for most of it, so the session drops and comes back. */
   backupRestore: (s: ApplianceSession, checkpointId: string, o?: CallOptions) =>
     run(s, 'backup.restore', BackupRestoreInput.parse({ checkpointId }), BackupRestoreOutput, o),

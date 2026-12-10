@@ -67,6 +67,8 @@ const (
 	ManagerPathMailSend           = "/v1/runtime/mail"
 	ManagerPathPasskeyRecordPut   = "/v1/link/passkey-record"
 	ManagerPathPasskeyRecordGet   = "/v1/link/passkey-record/get"
+	ManagerPathLinkBackupAccess   = "/v1/link/backup-access"
+	ManagerPathLinkBackupSet      = "/v1/link/backup"
 	ManagerPathUpdateChannel      = "/v1/update/channel"
 	ManagerPathUpdateChannelSet   = "/v1/update/channel/set"
 	ManagerPathPushRegister       = "/v1/runtime/push/register"

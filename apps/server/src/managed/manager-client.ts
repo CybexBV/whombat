@@ -47,6 +47,7 @@
  *                                                              team-reports.md; 404 without Link)
  *   POST /v1/link/passkey-record[/get] {list, byPerson} | {touch} → {revision} | {list} (4.20; one-passkey.md; 404
  *                                                              without Link)
+ *   POST /v1/link/backup           {on, terms?}             → {backup} (4.25; link-per-account.md; 404 without Link)
  *
  * The manager answers 503 `unavailable` while control is unreachable; the runtime keeps claims and revocations
  * pending and retries them.
@@ -100,6 +101,8 @@ import {
   RuntimeKitCredentialsResponse,
   RuntimeKitEnvelopesRequest,
   RuntimeKitEnvelopesResponse,
+  RuntimeLinkBackupSetRequest,
+  RuntimeLinkBackupSetResponse,
   RuntimeLinkMailSetRequest,
   RuntimeLinkWhombatsRequest,
   RuntimeLinkWhombatsResponse,
@@ -161,7 +164,13 @@ import {
 import { requestUnixHttp, UnixHttpError } from '@whombat/node-io/http';
 import type { TailscaleStatus } from '@whombat/protocol/session';
 import type { z } from 'zod';
-import { type AdmissionTicket, type ControlPushRequest, ManagerCallError, type ManagerPort } from './ports';
+import {
+  type AdmissionTicket,
+  type ControlPushRequest,
+  ManagerCallError,
+  type ManagerPort,
+  refusalCodesOf,
+} from './ports';
 
 /** Answers of the manager (MR-16): 64 KiB, except the feedback drop's (FD-21, FD-33). */
 const ANSWER_MAX_BYTES = 64 * 1024;
@@ -195,6 +204,8 @@ const SHARE_TIMEOUT_MS = 60_000;
 const TEAM_REPORTS_TIMEOUT_MS = 30_000;
 /** Your passkey's list: one exchange with control through the manager, which gives up after 25 s. */
 const PASSKEY_RECORD_TIMEOUT_MS = 35_000;
+/** The manager gives control 40 s for Link Backup's switch: the runtime waits a little longer. */
+const LINK_BACKUP_TIMEOUT_MS = 45_000;
 const TEAM_REPORTS_ANSWER_MAX_BYTES = Math.ceil((TEAM_PAYLOAD_ANSWER_MAX_BYTES * 4) / 3) + 8 * 1024;
 /** Tailscale's changes answer once tailscaled took them. */
 const TAILSCALE_TIMEOUT_MS = 30_000;
@@ -241,13 +252,22 @@ export class ManagerSocketClient implements ManagerPort {
     const status = response.status || 500;
     if (status >= 300) {
       let code = 'error';
+      let refusal: string[] = [];
       try {
-        const parsed = JSON.parse(text) as { error?: { code?: unknown } };
+        const parsed = JSON.parse(text) as { error?: { code?: unknown; message?: unknown } };
         if (typeof parsed.error?.code === 'string') code = parsed.error.code.slice(0, 64);
+        if (code === 'control_refused' && typeof parsed.error?.message === 'string')
+          refusal = refusalCodesOf(parsed.error.message);
       } catch {
         /* not a LocalError */
       }
-      throw new ManagerCallError(path, status, code, `manager ${path}: ${status} ${text.slice(0, 200)}`);
+      throw new ManagerCallError(
+        path,
+        status,
+        code,
+        `manager ${path}: ${status} ${text.slice(0, 200)}`,
+        refusal,
+      );
     }
     try {
       return (text ? JSON.parse(text) : {}) as T;
@@ -725,6 +745,17 @@ export class ManagerSocketClient implements ManagerPort {
         MANAGER_PATHS.passkeyRecordGet,
         RuntimePasskeyRecordGetRequest.parse(body),
         PASSKEY_RECORD_TIMEOUT_MS,
+      ),
+    );
+  }
+
+  /** The owner's Link Backup on (with the terms they ticked) or off, for the account (`link.backup.set`). */
+  async linkBackupSet(body: z.input<typeof RuntimeLinkBackupSetRequest>) {
+    return RuntimeLinkBackupSetResponse.parse(
+      await this.call(
+        MANAGER_PATHS.linkBackupSet,
+        RuntimeLinkBackupSetRequest.parse(body),
+        LINK_BACKUP_TIMEOUT_MS,
       ),
     );
   }

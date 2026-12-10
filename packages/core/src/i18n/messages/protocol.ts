@@ -10,8 +10,11 @@ export const PROTOCOL = splitPairs({
     'This Whombat needs an update to work with this app.',
     'Deze Whombat heeft een update nodig om met deze app te werken.',
   ],
-  'link.price': ['€2.50 a month', '€2,50 per maand'],
-  'link.priceYear': ['€25 a year', '€25 per jaar'],
+  'link.price': ['€4 a month', '€4 per maand'],
+  'link.priceYear': ['€40 a year', '€40 per jaar'],
   'link.trial': ['First month free', 'Eerste maand gratis'],
-  'link.offer': ['{trial}, then {price} or {priceYear}', '{trial}, daarna {price} of {priceYear}'],
+  'link.offer': [
+    '{trial}, then {price} for up to {boxes} Whombats',
+    '{trial}, daarna {price} voor maximaal {boxes} Whombats',
+  ],
 });

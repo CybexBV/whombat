@@ -2,8 +2,12 @@
  * This Whombat → Backups, A COPY SOMEWHERE ELSE (Whombat docs/decisions/offsite-copy.md), the web's section on the
  * phone: without a copy, one line that says why and *Keep a copy somewhere else*, which opens the form in the card;
  * with one, where it is, when it last copied, how many backups it holds, what went wrong and when Whombat tries again,
- * *Copy now*, *Change* and *Stop keeping a copy*. The words and views are `@whombat/client`'s (`offsiteView`,
- * `offsiteInput`), so the web says the same. A box from before doesn't name a copy in its summary: nothing is shown.
+ * *Copy now*, *Change* and *Stop keeping a copy*. For the owner, while Whombat Link offers Link Backup (Whombat
+ * docs/decisions/link-per-account.md), Whombat Link as the place, turned on in the card with the Subscription Terms
+ * ticked; once on, its space used and *Turn off*. After it ended, until when the copy is kept, *Turn on* only while
+ * Link offers Link Backup again, and *Stop using it here*, which lets only this Whombat go of it. The words and views
+ * are `@whombat/client`'s (`offsiteView`, `offsiteInput`, `offsiteLinkChoice`), so the web says the same. A box from
+ * before doesn't name a copy in its summary: nothing is shown.
  */
 
 import {
@@ -12,16 +16,25 @@ import {
   offsiteErrorText,
   offsiteFormFrom,
   offsiteInput,
-  offsitePlace,
+  offsiteLinkChoice,
+  offsiteLinkDialogText,
+  offsiteLinkInput,
   offsiteText,
   offsiteView,
+  SUBSCRIPTION_TERMS_URL,
+  SUBSCRIPTION_TERMS_VERSION,
 } from '@whombat/client/managed';
-import { useBackupOffsiteActions, useBackupPlaces, useFollowOffsiteCopy } from '@whombat/client/react';
+import {
+  useBackupOffsiteActions,
+  useBackupOffsiteLinkChoice,
+  useBackupPlaces,
+  useFollowOffsiteCopy,
+} from '@whombat/client/react';
 import type { ApplianceSession } from '@whombat/client/session';
 import { interpolate } from '@whombat/core/i18n';
 import type { BackupOffsite } from '@whombat/protocol/session';
 import { useState } from 'react';
-import { Alert, View } from 'react-native';
+import { Alert, Linking, Pressable, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -32,13 +45,20 @@ import { useBackupServiceStatus } from './useBackups';
 
 export function BackupOffsiteCard({ session }: { session: ApplianceSession }) {
   const { rawLocale } = useI18n();
+  const theme = useTheme();
   const W = offsiteText(rawLocale);
   const status = useBackupServiceStatus(session);
   const places = useBackupPlaces(session);
   const actions = useBackupOffsiteActions(session);
   const [editing, setEditing] = useState(false);
+  const [linking, setLinking] = useState(false);
   const [note, setNote] = useState<{ text: string; error: boolean } | null>(null);
   const offsite = status.data?.summary.offsite;
+  // Whombat Link as the place: for the owner, only while Link offers Link Backup, and not when the copy is there already.
+  const linkOffer = useBackupOffsiteLinkChoice(session);
+  const linkAvailable = linkOffer?.available === true;
+  const linkChoice = offsiteLinkChoice(linkOffer, rawLocale);
+  const choice = offsite?.provider === 'link' ? null : linkChoice;
   useFollowOffsiteCopy(offsite?.state);
   // A box from before (or one whose backup service isn't answering now) doesn't say: nothing to show or offer.
   if (offsite === undefined) return null;
@@ -54,24 +74,47 @@ export function BackupOffsiteCard({ session }: { session: ApplianceSession }) {
     }
   };
 
-  const askRemove = (copy: BackupOffsite) =>
-    Alert.alert(
-      interpolate(W.removeTitle, { place: offsitePlace(copy) }),
-      interpolate(W.removeLead, { place: offsitePlace(copy) }),
-      [
-        { text: W.form.cancel, style: 'cancel' },
-        {
-          text: W.removeConfirm,
-          style: 'destructive',
-          onPress: () => {
-            setNote(null);
-            actions.remove.mutate(undefined, {
-              onError: (e) => setNote({ text: offsiteErrorText(e, rawLocale), error: true }),
-            });
-          },
+  const askRemove = (copy: BackupOffsite) => {
+    const words = offsiteView(copy, rawLocale, { linkAvailable }).remove;
+    Alert.alert(words.title, words.lead, [
+      { text: W.form.cancel, style: 'cancel' },
+      {
+        text: words.confirm,
+        style: 'destructive',
+        onPress: () => {
+          setNote(null);
+          actions.remove.mutate(undefined, {
+            onError: (e) => setNote({ text: offsiteErrorText(e, rawLocale), error: true }),
+          });
         },
-      ],
-    );
+      },
+    ]);
+  };
+
+  // Whombat Link as the place: what it gives and *Turn on*, then the terms to tick in the card. A read-only copy at
+  // Link turns on again from its own *Turn on* (only while Link offers Link Backup), with the same form.
+  const linkForm = linking ? (
+    <View style={{ padding: 16, borderTopWidth: 1, borderTopColor: theme.colors.line }}>
+      <LinkFormView
+        onCancel={() => setLinking(false)}
+        onSave={async (terms) => {
+          await actions.set.mutateAsync(offsiteLinkInput(terms));
+          setLinking(false);
+          setNote(null);
+        }}
+      />
+    </View>
+  ) : null;
+  const linkPart = choice
+    ? (linkForm ?? (
+        <>
+          <Row title={choice.title} body={choice.meta} />
+          <View style={{ paddingHorizontal: 16, paddingBottom: 16 }}>
+            <Button label={choice.turnOn} variant="secondary" onPress={() => setLinking(true)} />
+          </View>
+        </>
+      ))
+    : null;
 
   const form = editing ? (
     <View style={{ padding: 16 }}>
@@ -97,10 +140,11 @@ export function BackupOffsiteCard({ session }: { session: ApplianceSession }) {
             <Button label={W.setUp} variant="secondary" onPress={() => setEditing(true)} />
           </View>
         )}
+        {form ? null : linkPart}
       </Card>
     );
 
-  const view = offsiteView(offsite, rawLocale);
+  const view = offsiteView(offsite, rawLocale, { linkAvailable });
   return (
     <Card label={W.title}>
       <Row first dot={view.line.dot} title={view.line.text} />
@@ -110,20 +154,111 @@ export function BackupOffsiteCard({ session }: { session: ApplianceSession }) {
       {form ?? (
         <View style={{ padding: 16, gap: 12, borderTopWidth: 1, borderTopColor: 'transparent' }}>
           {view.problem ? <ErrorLine text={view.problem} /> : null}
+          {view.kept ? <Note text={view.kept} /> : null}
           {note ? note.error ? <ErrorLine text={note.text} /> : <Note text={note.text} /> : null}
-          <Note text={W.sameRule} />
-          <Button
-            label={actions.copyNow.isPending || !view.canCopy ? W.copyingNow : W.copyNow}
-            variant="secondary"
-            busy={actions.copyNow.isPending}
-            disabled={!view.canCopy}
-            onPress={() => void copyNow()}
-          />
+          <Note text={view.sameRule} />
+          {view.turnOn ? (
+            <Button label={W.link.turnOn} variant="secondary" onPress={() => setLinking(true)} />
+          ) : view.readOnly ? null : (
+            <Button
+              label={actions.copyNow.isPending || !view.canCopy ? W.copyingNow : W.copyNow}
+              variant="secondary"
+              busy={actions.copyNow.isPending}
+              disabled={!view.canCopy}
+              onPress={() => void copyNow()}
+            />
+          )}
           <Button label={W.change} variant="secondary" onPress={() => setEditing(true)} />
-          <Button label={W.remove} variant="quiet" onPress={() => askRemove(offsite)} />
+          <Button label={view.remove.label} variant="quiet" onPress={() => askRemove(offsite)} />
         </View>
       )}
+      {form ? null : (linkPart ?? linkForm)}
     </Card>
+  );
+}
+
+/** Whombat Link keeps the copy: what it does in two sentences, the Subscription Terms to tick, and *Turn on*. */
+function LinkFormView({
+  onCancel,
+  onSave,
+}: {
+  onCancel: () => void;
+  onSave: (terms: string) => Promise<void>;
+}) {
+  const { rawLocale } = useI18n();
+  const D = offsiteLinkDialogText(rawLocale);
+  const theme = useTheme();
+  const [agreed, setAgreed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const save = async () => {
+    if (!agreed) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onSave(SUBSCRIPTION_TERMS_VERSION);
+    } catch (err) {
+      setError(offsiteErrorText(err, rawLocale));
+      setBusy(false);
+    }
+  };
+  return (
+    <View style={{ gap: 14 }}>
+      <Text size={17} weight={600}>
+        {D.title}
+      </Text>
+      <Note text={D.lead} />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' }}>
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: agreed, disabled: busy }}
+          accessibilityLabel={`${D.termsAgree} ${D.termsLink}`}
+          disabled={busy}
+          onPress={() => setAgreed(!agreed)}
+          style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10 }}
+        >
+          <View
+            style={{
+              width: 22,
+              height: 22,
+              borderRadius: 6,
+              borderWidth: 1.5,
+              borderColor: agreed ? theme.colors.btn : theme.colors.line2,
+              backgroundColor: agreed ? theme.colors.btn : theme.colors.sf,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            {agreed ? (
+              <Text size={14} weight={700} color={theme.colors.btnfg}>
+                ✓
+              </Text>
+            ) : null}
+          </View>
+          <Text size={14.5} color={theme.colors.ink2}>
+            {D.termsAgree}{' '}
+          </Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="link"
+          onPress={() => void Linking.openURL(SUBSCRIPTION_TERMS_URL)}
+          style={{ minHeight: 44, justifyContent: 'center' }}
+        >
+          <Text size={14.5} color={theme.colors.ink} style={{ textDecorationLine: 'underline' }}>
+            {D.termsLink}
+          </Text>
+        </Pressable>
+      </View>
+      <ErrorLine text={error} />
+      <Button
+        label={busy ? D.turningOn : D.confirm}
+        size="lg"
+        busy={busy}
+        disabled={!agreed}
+        onPress={() => void save()}
+      />
+      <Button label={D.cancel} variant="secondary" disabled={busy} onPress={onCancel} />
+    </View>
   );
 }
 

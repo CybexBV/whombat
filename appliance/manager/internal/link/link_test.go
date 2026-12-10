@@ -635,3 +635,55 @@ func TestOwnNamesGoWithLinkBeginAndStatus(t *testing.T) {
 		t.Fatalf("link.status: %v", got)
 	}
 }
+
+// Control's offer and the account's Link Backup reach the runtime with the Link state; the owner's change is kept at
+// once; Link Backup turning on or off (or ending) is a change the runtime hears about, its use alone isn't.
+func TestOfferAndLinkBackupInTheState(t *testing.T) {
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	del := now.Add(30 * 24 * time.Hour).Unix()
+	offer := &device.LinkOffer{Currency: "EUR", MonthCents: 400, YearCents: 4000, BoxesIncluded: 3, ExtraBoxMonthCents: 150,
+		ExtraBoxYearCents: 1500, BackupIncludedGb: 50, BackupExtraBoxGb: 10, BackupAvailable: true}
+	r := adopt(Record{}, &device.DeviceLinkStatus{State: protocol.LinkStateOn, Since: now.Unix(), Offer: offer,
+		Backup: &device.DeviceLinkBackup{On: true, QuotaBytes: 50_000_000_000, UsedBytes: 12_300_000_000}}, now)
+	st := r.Status()
+	if st.Offer == nil || st.Offer.MonthCents != 400 || st.Backup == nil || !st.Backup.On || st.Backup.UsedBytes != 12_300_000_000 ||
+		st.Backup.DeleteAt != nil {
+		t.Fatalf("status %+v", st)
+	}
+	used := r
+	used.Backup = &device.DeviceLinkBackup{On: true, QuotaBytes: 50_000_000_000, UsedBytes: 13_000_000_000}
+	if changed(r, used) {
+		t.Fatal("more use is a change to tell")
+	}
+	ended := r
+	ended.Backup = &device.DeviceLinkBackup{On: false, QuotaBytes: 50_000_000_000, DeleteAt: &del}
+	if !changed(r, ended) {
+		t.Fatal("Link Backup ending isn't a change")
+	}
+	if got := ended.Status().Backup; got == nil || got.DeleteAt == nil || *got.DeleteAt != time.Unix(del, 0).UTC().Format(time.RFC3339) {
+		t.Fatalf("delete time %+v", got)
+	}
+	// While the removed copies Link keeps 30 days fill the account's space, new copies wait until a time: the runtime
+	// reads it with the state (the copy's row says it). Not a change to tell: the box's copy finds it out itself.
+	until := now.Add(20 * 24 * time.Hour).Unix()
+	held := r
+	held.Backup = &device.DeviceLinkBackup{On: true, QuotaBytes: 50_000_000_000, UsedBytes: 50_000_000_000, HeldUntil: &until}
+	if got := held.Status().Backup; got == nil || got.HeldUntil == nil || *got.HeldUntil != time.Unix(until, 0).UTC().Format(time.RFC3339) {
+		t.Fatalf("held until %+v", got)
+	}
+	if st.Backup.HeldUntil != nil || changed(r, held) {
+		t.Fatalf("held: %+v, changed %v", st.Backup, changed(r, held))
+	}
+	// An older control says neither: the state carries none.
+	if old := adopt(r, &device.DeviceLinkStatus{State: protocol.LinkStateOn, Since: now.Unix()}, now).Status(); old.Offer != nil || old.Backup != nil {
+		t.Fatalf("an older control's state %+v", old)
+	}
+	k, err := Open(t.TempDir(), false, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k.SetBackup(device.DeviceLinkBackup{On: true, QuotaBytes: 50_000_000_000})
+	if b := k.Snapshot().Status().Backup; b == nil || !b.On {
+		t.Fatalf("the owner's change wasn't kept: %+v", b)
+	}
+}

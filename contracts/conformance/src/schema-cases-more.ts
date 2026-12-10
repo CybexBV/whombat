@@ -114,6 +114,144 @@ const CASED_TAG_CASES: Case[] = (
   ...(output ? { output } : {}),
 }));
 
+/** Link per account and Link Backup (4.25; Whombat link-per-account.md): the offer, the space, the manager's paths. */
+const linkNow = 1_790_000_000;
+const offer = {
+  currency: 'EUR',
+  monthCents: 400,
+  yearCents: 4_000,
+  boxesIncluded: 3,
+  extraBoxMonthCents: 150,
+  extraBoxYearCents: 1_500,
+  backupIncludedGb: 50,
+  backupExtraBoxGb: 10,
+  backupAvailable: true,
+};
+const linkOn = { state: 'on', since: linkNow, label: 'maple-otter-river' };
+const backupOn = { on: true, quotaBytes: 50_000_000_000, usedBytes: 12_300_000_000 };
+const space = 'lbr_0123456789abcdefghijklmnop';
+const access = {
+  repo: { id: space, url: `https://api.example.com/v1/link-backup/r/${space}/` },
+  user: space,
+  token: 'A'.repeat(43),
+  expiresAt: linkNow + 86_400,
+  readOnly: false,
+  quotaBytes: 50_000_000_000,
+  usedBytes: 12_300_000_000,
+  trashBytes: 0,
+  others: [
+    {
+      id: 'lbb_abcdefghijklmnop0123456789',
+      url: 'https://api.example.com/v1/link-backup/b/lbb_abcdefghijklmnop0123456789/',
+      kind: 'blobs',
+      deviceName: 'Home box in the hall',
+      boxKind: 'homebox',
+      bytes: 2_000_000,
+      lastWriteAt: linkNow,
+    },
+  ],
+};
+/** As `cases`, with the base named (the schema has a `base` case already). */
+const more = (
+  schema: string,
+  name: string,
+  ...args: Parameters<typeof cases> extends [string, ...infer R] ? R : never
+) => cases(schema, ...args).map((c) => (c.name === 'base' ? { ...c, name } : c));
+const LINK_BACKUP_CASES: Case[] = [
+  ...more(
+    'LinkStatusResponse',
+    'the offer and Link Backup',
+    { link: { ...linkOn, offer, backup: backupOn } },
+    [
+      [
+        'without Link Backup available',
+        { link: { ...linkOn, offer: { ...offer, backupAvailable: false } } },
+        true,
+      ],
+      [
+        'an offer in cents with a fraction',
+        { link: { ...linkOn, offer: { ...offer, monthCents: 399.5 } } },
+        false,
+      ],
+      [
+        'an offer without its currency',
+        { link: { ...linkOn, offer: { ...offer, currency: undefined } } },
+        false,
+      ],
+      ['a lower-case currency', { link: { ...linkOn, offer: { ...offer, currency: 'eur' } } }, false],
+      ['no boxes included', { link: { ...linkOn, offer: { ...offer, boxesIncluded: 0 } } }, false],
+      [
+        'Link Backup ended, kept until a day',
+        { link: { ...linkOn, backup: { ...backupOn, on: false, deleteAt: linkNow + 30 * 86_400 } } },
+        true,
+      ],
+      ['negative use', { link: { ...linkOn, backup: { ...backupOn, usedBytes: -1 } } }, false],
+    ],
+  ),
+  ...cases('BackupAccessRequest', { kind: 'repo' }, [
+    ['a Home box’s files', { kind: 'blobs' }, true],
+    ['an unknown kind', { kind: 'bucket' }, false],
+    ['no kind', {}, false],
+    ['an unknown member', { kind: 'repo', terms: { version: '2026-12-09' } }, false],
+  ]),
+  ...cases('BackupAccessResponse', access, [
+    ['read-only until a day', { ...access, readOnly: true, deleteAt: linkNow + 30 * 86_400 }, true],
+    ['a short token', { ...access, token: 'A'.repeat(42) }, false],
+    ['a token with padding', { ...access, token: `${'A'.repeat(42)}=` }, false],
+    ['a space id without its prefix', { ...access, user: '0123456789abcdefghij' }, false],
+    [
+      'an address without its end slash',
+      { ...access, repo: { id: space, url: 'https://api.example.com/r' } },
+      false,
+    ],
+    [
+      'another space without a name',
+      { ...access, others: [{ ...access.others[0], deviceName: null, lastWriteAt: null }] },
+      true,
+    ],
+    [
+      'another space of an unknown box kind',
+      { ...access, others: [{ ...access.others[0], boxKind: 'nas' }] },
+      false,
+    ],
+  ]),
+  ...cases('LinkBackupSetRequest', { on: true, terms: { version: '2026-12-09' } }, [
+    ['off', { on: false }, true],
+    ['terms in another form', { on: true, terms: { version: '9 December 2026' } }, false],
+    ['no on', { terms: { version: '2026-12-09' } }, false],
+  ]),
+  ...cases('LinkBackupSetResponse', { backup: backupOn }, [['no backup', {}, false]]),
+  ...cases('RuntimeLinkBackupAccessRequest', { kind: 'blobs' }, []),
+  ...cases('RuntimeLinkBackupAccessResponse', access, []),
+  ...cases('RuntimeLinkBackupSetRequest', { on: false }, []),
+  ...cases('RuntimeLinkBackupSetResponse', { backup: { ...backupOn, on: false } }, []),
+  ...more(
+    'LinkStateResponse',
+    'the offer and Link Backup',
+    {
+      v: 1,
+      enabled: true,
+      link: {
+        state: 'on',
+        since: '2026-12-09T12:00:00Z',
+        offer,
+        backup: { ...backupOn, on: false, deleteAt: '2027-01-08T12:00:00Z' },
+      },
+    },
+    [
+      [
+        'a delete time in seconds',
+        {
+          v: 1,
+          enabled: true,
+          link: { state: 'on', since: '2026-12-09T12:00:00Z', backup: { ...backupOn, deleteAt: linkNow } },
+        },
+        false,
+      ],
+    ],
+  ),
+];
+
 export const SCHEMA_CASES: Case[] = [
   ...BASE_SCHEMA_CASES,
   ...PERSONAL_PASSKEY_CASES,
@@ -121,4 +259,5 @@ export const SCHEMA_CASES: Case[] = [
   ...BOX_WEBPUSH_CASES,
   ...BOX_KIND_CASES,
   ...CASED_TAG_CASES,
+  ...LINK_BACKUP_CASES,
 ];

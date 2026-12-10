@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.whombat.com/contracts/RuntimeLinkBackupSetRequest.json",
+  "title": "RuntimeLinkBackupSetRequest",
+  "type": "object",
+  "properties": {
+    "on": {
+      "type": "boolean"
+    },
+    "terms": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}(-[a-z0-9]{1,16})?$"
+        }
+      },
+      "required": [
+        "version"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "on"
+  ],
+  "additionalProperties": false
+}

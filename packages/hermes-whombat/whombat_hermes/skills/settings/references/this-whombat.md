@@ -84,6 +84,7 @@ Where the box backs up, when, and backup files.
 - Finish bringing a Whombat back — `backup.finishRestore` · theirs: send them there
 - Forget a place that keeps the backups — `backup.forgetPlace` · change, always asks
 - Say yes to backups at the claim — `backup.letAssistantSetUp` · theirs: send them there
+- Read which copies at Whombat Link a Whombat can be brought back from — `backup.linkCopies` · read
 - Open a backup to look inside it — `backup.look` · read
 - Bring things back from a backup — `backup.lookBring` · change, always asks
 - Close a backup that was opened to look inside it — `backup.lookClose` · change

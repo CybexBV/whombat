@@ -29,6 +29,9 @@ var (
 	ErrWrongPassword = errors.New("wrong repository password (or no key found)")
 	ErrLocked        = errors.New("repository is locked")
 	ErrForbidden     = errors.New("destination refused the operation (forbidden)")
+	// ErrFull: the destination has no room for what restic writes (HTTP 507 Insufficient Storage: Whombat Link's
+	// quota for an account's Link Backup).
+	ErrFull = errors.New("destination is full")
 )
 
 // Repo is one restic repository.
@@ -38,6 +41,10 @@ type Repo struct {
 	PasswordFile string
 	RESTUser     string
 	RESTPassword string
+	// URLSecret is a secret the repository string itself carries (Whombat Link's token as the REST user's password,
+	// `rest:https://user:token@host/path/`, which restic reads before RESTIC_REST_*): only in restic's environment
+	// (RESTIC_REPOSITORY), never on a command line, and redacted from every error.
+	URLSecret string
 	// S3 credentials (s3: repositories), passed in restic's environment only.
 	S3AccessKeyID     string
 	S3SecretAccessKey string
@@ -57,6 +64,12 @@ type Repo struct {
 	CheckWithCache bool
 	// From is the source of a copy (`Paired`): its credentials join this repository's in restic's environment.
 	From *Repo
+	// NoLock: the repository only reads for this box (another box's space at Whombat Link, or its own once Link Backup
+	// ended), where restic can't write its lock: `check` runs with `--no-lock` too, as the commands that only read do.
+	NoLock bool
+	// Refused is called when the destination answered 401 or 403 (at Whombat Link: a token taken back, or a space that
+	// only reads now), so whoever keeps its access asks for it again.
+	Refused func()
 }
 
 // How long restic waits for another restic's lock: a person waiting on a call (zero RetryLock) gets an answer soon,
@@ -162,9 +175,9 @@ func detached() *syscall.SysProcAttr { return &syscall.SysProcAttr{Setsid: true}
 // secrets are the values that must never appear in an error message.
 func (r Repo) secrets() []string {
 	var s []string
-	vals := []string{r.RESTPassword, r.S3SecretAccessKey, r.S3AccessKeyID}
+	vals := []string{r.RESTPassword, r.S3SecretAccessKey, r.S3AccessKeyID, r.URLSecret}
 	if r.From != nil {
-		vals = append(vals, r.From.RESTPassword, r.From.S3SecretAccessKey, r.From.S3AccessKeyID)
+		vals = append(vals, r.From.RESTPassword, r.From.S3SecretAccessKey, r.From.S3AccessKeyID, r.From.URLSecret)
 	}
 	for _, v := range vals {
 		if len(v) >= 4 {
@@ -189,8 +202,13 @@ func classify(code int, stderr string) error {
 		return ErrNoRepository
 	case code == 12 || strings.Contains(stderr, "wrong password"):
 		return ErrWrongPassword
+	case (code == 11 || strings.Contains(stderr, "unable to create lock")) && strings.Contains(stderr, "(403)"):
+		// The destination refused the lock's upload (a space that only reads): nobody holds a lock to wait for.
+		return ErrForbidden
 	case code == 11 || strings.Contains(stderr, "unable to create lock"):
 		return ErrLocked
+	case strings.Contains(stderr, "(507)") || strings.Contains(stderr, "Insufficient Storage"):
+		return ErrFull
 	case strings.Contains(stderr, "403") || strings.Contains(stderr, "Forbidden"):
 		return ErrForbidden
 	}
@@ -259,6 +277,9 @@ func (r Repo) once(ctx context.Context, out io.Writer, failFast bool, args ...st
 			code = ee.ExitCode()
 		}
 		stderr := errw.String()
+		if r.Refused != nil && refusedHTTP(stderr) {
+			r.Refused()
+		}
 		if errw.gaveUp() {
 			return buf.Bytes(), &Error{Args: args, Code: code, Stderr: r.Redact(stderr), Kind: classify(code, stderr)}
 		}
@@ -277,8 +298,14 @@ var permanent = []string{
 	"the request signature we calculated does not match", "signaturedoesnotmatch",
 	"the access key id you provided does not exist", "invalidaccesskeyid",
 	"access denied", "accessdenied", "authorizationheadermalformed", "permanentredirect",
-	"unexpected http response (401)", "unexpected http response (403)",
+	"unexpected http response (401)", "unexpected http response (403)", "unexpected http response (507)",
 	"host key verification failed", "permission denied (publickey",
+}
+
+// refusedHTTP: restic's output says the destination answered 401 or 403.
+func refusedHTTP(stderr string) bool {
+	low := strings.ToLower(stderr)
+	return strings.Contains(low, "unexpected http response (401)") || strings.Contains(low, "unexpected http response (403)")
 }
 
 // retryWatch collects restic's stderr and stops the run at a retry that can't help.
@@ -594,6 +621,9 @@ func (r Repo) RestoreOnly(ctx context.Context, snapshot, target string, include 
 // ("10%", "1/5", "500M").
 func (r Repo) Check(ctx context.Context, readData string) (string, error) {
 	args := []string{"check"}
+	if r.NoLock {
+		args = append(args, "--no-lock")
+	}
 	if r.CheckWithCache && !r.NoCache {
 		args = append(args, "--with-cache")
 	}
@@ -605,7 +635,13 @@ func (r Repo) Check(ctx context.Context, readData string) (string, error) {
 		args = append(args, "--read-data-subset", readData)
 	}
 	var out bytes.Buffer
-	_, err := r.unlocked(ctx, &out, args...)
+	var err error
+	if r.NoLock {
+		// Nothing to unlock where restic can't write a lock.
+		_, err = r.Run(ctx, &out, args...)
+	} else {
+		_, err = r.unlocked(ctx, &out, args...)
+	}
 	var re *Error
 	if errors.As(err, &re) {
 		re.Stderr = r.Redact(out.String()) + re.Stderr
@@ -644,10 +680,42 @@ func (r Repo) ForgetHosts(ctx context.Context, tag string, hosts []string, keep 
 // write into too is cleared by the caller's own choice of snapshots, never by a filter that may match theirs. ids must
 // name at least one snapshot.
 func (r Repo) ForgetSnapshots(ctx context.Context, ids []string) (string, error) {
+	return r.ForgetSnapshotsRepacking(ctx, ids, RepackAny)
+}
+
+// How much a prune may write again. restic frees a pack that is only partly used by writing its used part into a new
+// pack first and deleting the old one after, so a prune needs room for those new packs; a destination with none left
+// refuses them and the prune stops, after a forget already took the snapshots. RepackNone writes no data at all: packs
+// nothing uses any more go, so do packs an interrupted run left that no index names, and only the index is written again
+// (restic's own advice for a full repository is `prune --max-repack-size 0`). RepackAny is restic's own choice.
+const (
+	RepackAny  int64 = -1
+	RepackNone int64 = 0
+)
+
+func repackArgs(maxRepack int64) []string {
+	if maxRepack < 0 {
+		return nil
+	}
+	return []string{"--max-repack-size", strconv.FormatInt(maxRepack, 10)}
+}
+
+// ForgetSnapshotsRepacking is ForgetSnapshots whose prune writes at most maxRepack bytes of packs again (RepackAny,
+// RepackNone or a number of bytes).
+func (r Repo) ForgetSnapshotsRepacking(ctx context.Context, ids []string, maxRepack int64) (string, error) {
 	if len(ids) == 0 {
 		return "", errors.New("restic forget: no snapshots named")
 	}
-	args := append([]string{"forget", "--prune"}, ids...)
+	args := append(append([]string{"forget", "--prune"}, repackArgs(maxRepack)...), ids...)
+	var out bytes.Buffer
+	_, err := r.unlocked(ctx, &out, args...)
+	return out.String(), err
+}
+
+// Prune removes what no snapshot names any more (`restic prune`), writing at most maxRepack bytes of packs again
+// (RepackAny, RepackNone or a number of bytes).
+func (r Repo) Prune(ctx context.Context, maxRepack int64) (string, error) {
+	args := append([]string{"prune"}, repackArgs(maxRepack)...)
 	var out bytes.Buffer
 	_, err := r.unlocked(ctx, &out, args...)
 	return out.String(), err

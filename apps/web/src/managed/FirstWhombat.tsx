@@ -2,7 +2,7 @@
  * The account site's first screen with no Whombat yet (docs/app/decisions/account-home.md): adding the first Whombat by
  * the code on its screen, and beside it a Whombat Home, which the phone app claims on the home's Wi-Fi.
  */
-import { DOWNLOAD_URL } from '@whombat/client/managed';
+import { DOWNLOAD_URL, homeOfferText, type LinkOffer } from '@whombat/client/managed';
 import { normalizeLinkCode } from '@whombat/protocol';
 import { Download, Smartphone } from 'lucide-react';
 import { type FormEvent, useId, useState } from 'react';
@@ -13,12 +13,20 @@ import { Input } from '../components/Input';
 import { MOBILE_TEXT } from '../features/mobile/copy';
 import { WhombatMark } from '../features/unified/WhombatMark';
 import { HOME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientWords/managed';
+import { currentLocale } from '../i18n/provider';
 import styles from './home.module.css';
 import { typedLinkCode } from './LinkAccount';
 import { ErrorLine } from './screens';
 
 /** No Whombat yet: the three steps, with the code field right here. */
-export function FirstWhombat({ onAdd }: { onAdd: (code?: string) => void }) {
+export function FirstWhombat({
+  onAdd,
+  offer,
+}: {
+  onAdd: (code?: string) => void;
+  /** What Link costs, from the account's answer; absent from an older control. */
+  offer?: LinkOffer | undefined;
+}) {
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const id = useId();
@@ -80,7 +88,7 @@ export function FirstWhombat({ onAdd }: { onAdd: (code?: string) => void }) {
         </div>
         <ErrorLine text={error} />
       </form>
-      <p className={styles.offer}>{HOME_TEXT.offer}</p>
+      <p className={styles.offer}>{homeOfferText(offer, currentLocale())}</p>
     </>
   );
 }

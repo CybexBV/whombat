@@ -1,4 +1,6 @@
+import { LINK_OFFER_DEFAULT } from '@whombat/control-contracts';
 import {
+  LINK_BOXES_INCLUDED,
   LINK_PRICE_CENTS,
   LINK_PRICE_TEXT,
   LINK_PRICE_YEAR_CENTS,
@@ -33,6 +35,7 @@ import {
   linkEnding,
   linkFreeTime,
   linkHomeOf,
+  linkJoinLine,
   linkNeedsBox,
   linkNotice,
   linkOpenPageInterval,
@@ -177,7 +180,7 @@ describe('in Dutch', () => {
       'Gratis maand · tot 18 december 2026',
     );
     expect(linkPriceLine(plan({ state: 'active', interval: 'month' }), TZ, 'nl-NL')).toContain(
-      '€2,50 per maand',
+      '€4 per maand',
     );
     expect(whombatLinkText('nl-NL').trialFull).toContain(`${LINK_TRIAL_BOXES_MAX} Whombats`);
     expect(whombatLinkText('nl-NL').errors.failed).not.toBe(T.errors.failed);
@@ -194,10 +197,50 @@ describe('the price, the year and free time (one-environment.md)', () => {
     expect(linkPriceLine(plan({ discount: null }))).toBe(T.price);
     expect(linkPriceLine(plan({ interval: 'year', discount: null }))).toBe(T.paidYear);
     expect(linkPriceLine(plan({ interval: 'month', discount: null }))).toBe(T.paidMonth);
-    // Every price comes from the contracts' constants.
+    // Every price comes from the offer (the contracts' constants without control's), with the boxes it covers.
     expect(T.price).toContain(LINK_PRICE_TEXT);
     expect(T.price).toContain(LINK_PRICE_YEAR_TEXT);
     expect(T.paidYear).toContain(LINK_PRICE_YEAR_TEXT);
+    expect(T.paidYear).toContain(`up to ${LINK_BOXES_INCLUDED} Whombats`);
+    // Control's own offer wins.
+    const dearer = { ...LINK_OFFER_DEFAULT, yearCents: 5_000 };
+    expect(linkPriceLine(plan({ interval: 'year', discount: null }), undefined, 'en', dearer)).toContain(
+      '€50 a year',
+    );
+  });
+  it('a subscription on its earlier price says what it pays, not today’s offer', () => {
+    const earlierPrice = { monthCents: 250, yearCents: 2_500 };
+    const monthly = linkPriceLine(plan({ state: 'active', interval: 'month', discount: null, earlierPrice }));
+    expect(monthly).toBe(T.paidEarlier('€2.50 a month'));
+    expect(monthly).not.toContain(LINK_PRICE_TEXT);
+    expect(linkPriceLine(plan({ state: 'active', interval: 'year', discount: null, earlierPrice }))).toBe(
+      T.paidEarlier('€25 a year'),
+    );
+    expect(
+      linkPriceLine(plan({ state: 'active', interval: 'month', discount: null, earlierPrice }), TZ, 'nl-NL'),
+    ).toContain('€2,50 per maand');
+    // Free time with a card on file: the earlier price is what follows it.
+    const grant = { percentOff: 100, endsAt: DEC18, code: null };
+    expect(
+      linkPriceLine(
+        plan({ state: 'active', interval: 'month', discount: grant, cardOnFile: true, earlierPrice }),
+        TZ,
+      ),
+    ).toBe(T.thenFrom('€2.50 a month', '18 December 2026'));
+  });
+  it('the add-a-Whombat line says only the parts that exist: no price where Link costs nothing', () => {
+    // No plan yet: it turns on with a subscription, at the month's price.
+    expect(linkJoinLine(null)).toBe(`${T.needsPlan} ${T.priceMonth}`);
+    expect(linkJoinLine(plan({ state: 'active', interval: 'month', discount: null }))).toBe(
+      `${T.joins} ${T.paidMonth}`,
+    );
+    // Free for good and comp: it joins, and nothing is said about paying.
+    const forever = { percentOff: 100, endsAt: null, code: null };
+    expect(linkJoinLine(plan({ state: 'active', interval: 'month', discount: forever }))).toBe(T.joins);
+    expect(linkJoinLine(plan({ state: 'comp', interval: 'month', discount: null }))).toBe(T.joins);
+    expect(linkJoinLine(plan({ state: 'comp' }), TZ, 'nl-NL')).toBe(whombatLinkText('nl-NL').joins);
+    const nl = whombatLinkText('nl-NL');
+    expect(linkJoinLine(plan({ state: 'cancelled' }), TZ, 'nl-NL')).toBe(`${nl.needsPlan} ${nl.priceMonth}`);
   });
   it('“2 months free” on the year is what twelve months cost more', () => {
     expect((12 * LINK_PRICE_CENTS - LINK_PRICE_YEAR_CENTS) / LINK_PRICE_CENTS).toBe(2);
@@ -241,7 +284,7 @@ describe('the price, the year and free time (one-environment.md)', () => {
 
     // With a card on file: what follows, from when. Without one: what Link costs (it ends unless a card is added).
     const yearly = { ...trialing, discount: grant, interval: 'year' as const, cardOnFile: true };
-    expect(linkPriceLine(yearly, TZ)).toBe(T.thenFrom(LINK_PRICE_YEAR_TEXT, '17 May 2027'));
+    expect(linkPriceLine(yearly, TZ)).toBe(T.thenFrom(T.yearLine, '17 May 2027'));
     expect(linkPriceLine({ ...yearly, cardOnFile: false }, TZ)).toBe(T.price);
     expect(linkPriceLine({ ...yearly, discount: { ...grant, endsAt: null } }, TZ)).toBeNull();
     expect(linkPriceLine(plan({ state: 'active', interval: 'year', discount: null }))).toBe(T.paidYear);
@@ -265,7 +308,7 @@ describe('the price, the year and free time (one-environment.md)', () => {
     const split = { ...live, trialEndsAt: DEC18 };
     expect(linkPlanLine(split, TZ)).toBe(T.freeUntil('18 June 2027'));
     expect(linkPriceLine({ ...split, cardOnFile: true, interval: 'year' }, TZ)).toBe(
-      T.thenFrom(LINK_PRICE_YEAR_TEXT, '18 June 2027'),
+      T.thenFrom(T.yearLine, '18 June 2027'),
     );
     expect(linkPlanLine({ ...split, trialEndsAt: DEC18 - 40 * 86_400 }, TZ)).toBe(
       T.freeUntil('18 June 2027'),

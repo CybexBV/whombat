@@ -45,6 +45,7 @@ const (
 	ReasonDiskFull      = "The backup destination is full."
 	ReasonWrongPassword = "The repository at the destination doesn't open with this Whombat's password."
 	ReasonNoRepository  = "There is no backup repository at the destination any more: it was moved or deleted."
+	ReasonLinkSpace     = "Whombat Link didn't give this Whombat that copy: turn Whombat Link on here with the same account, and Link Backup on."
 	ReasonPlainHTTP     = "Use https:// for this destination: over plain http its password and the backups' traffic would cross the network unprotected. Plain http is accepted only for a numeric address on your own network (such as 192.168.1.20)."
 )
 

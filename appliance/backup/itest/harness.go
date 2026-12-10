@@ -102,6 +102,20 @@ func NeedTools(t testing.TB) Tools {
 	return tl
 }
 
+// NeedRestServer returns restic and rest-server or skips, for a test that needs no database.
+func NeedRestServer(t testing.TB) Tools {
+	t.Helper()
+	home, _ := os.UserHomeDir()
+	tl := Tools{
+		Restic:     lookFirst("RESTIC", "restic"),
+		RestServer: lookFirst("WB_REST_SERVER", "rest-server", filepath.Join(home, ".cache/wb-tmp/bk-bin/rest-server")),
+	}
+	if tl.Restic == "" || tl.RestServer == "" {
+		t.Skip("missing tools: restic, rest-server (WB_REST_SERVER; see backup/scripts/test-tools.sh)")
+	}
+	return tl
+}
+
 // Rand returns n random hex bytes.
 func Rand(n int) string {
 	b := make([]byte, n)

@@ -6,6 +6,14 @@
  */
 import { LocaleTag } from '@whombat/core/i18n';
 import {
+  LINK_BACKUP_EXTRA_BOX_GB,
+  LINK_BACKUP_INCLUDED_GB,
+  LINK_BOXES_INCLUDED,
+  LINK_EXTRA_BOX_CENTS,
+  LINK_EXTRA_BOX_YEAR_CENTS,
+  LINK_PRICE_CENTS,
+  LINK_PRICE_CURRENCY,
+  LINK_PRICE_YEAR_CENTS,
   LinkCode,
   LinkPageUrl,
   LinkState,
@@ -62,7 +70,8 @@ export type LinkPending = z.infer<typeof LinkPending>;
  * address (the manager then registers it with `address.register`); `email` the account's, once linked. Since 4.16:
  * `host`, the box's live host as control has it (the manager serves that one); `zone`, where control gives names now
  * (a box at a host under an old zone moves with `address.rename` of its own label); `leaving`, the earlier address
- * while it still works. Every member but `state` and `since` is optional.
+ * while it still works. Every member but `state` and `since` is optional. Since 4.25: `offer`, what Link costs and gives
+ * now, and `backup`, Link Backup for the box's account (Whombat link-per-account.md).
  */
 /**
  * Sent by a manager that takes chosen names and hosts under `whombat.app` (4.16), with `link.begin` and every
@@ -70,6 +79,60 @@ export type LinkPending = z.infer<typeof LinkPending>;
  * and no host it couldn't read (an older manager validates them against the older shapes).
  */
 export const OwnNamesFlag = z.literal(true).optional();
+
+/**
+ * What Whombat Link costs and gives now, as numbers (Whombat link-per-account.md): control sends it in the box's Link
+ * status and the account's answers, and the apps, the box's pages and the account site word it in the person's
+ * language. Without one (an older control) they use the built-in constants (`LINK_OFFER_DEFAULT`). One subscription per
+ * account: `monthCents` (or `yearCents`) covers `boxesIncluded` boxes, each box beyond them adds `extraBoxMonthCents`
+ * (or `extraBoxYearCents`), VAT included. Link Backup gives `backupIncludedGb` (decimal GB) with up to `boxesIncluded`
+ * boxes and `backupExtraBoxGb` for each box beyond them; `backupAvailable` false: control has no storage for it, and no
+ * page offers it.
+ */
+export const LinkOffer = z.object({
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  monthCents: z.number().int().min(0).max(1_000_000),
+  yearCents: z.number().int().min(0).max(10_000_000),
+  boxesIncluded: z.number().int().min(1).max(1_000),
+  extraBoxMonthCents: z.number().int().min(0).max(1_000_000),
+  extraBoxYearCents: z.number().int().min(0).max(10_000_000),
+  backupIncludedGb: z.number().int().min(0).max(1_000_000),
+  backupExtraBoxGb: z.number().int().min(0).max(1_000_000),
+  backupAvailable: z.boolean(),
+});
+export type LinkOffer = z.infer<typeof LinkOffer>;
+
+/** The offer from the built-in constants, for when control sends none: Link Backup isn't offered then. */
+export const LINK_OFFER_DEFAULT: LinkOffer = {
+  currency: LINK_PRICE_CURRENCY,
+  monthCents: LINK_PRICE_CENTS,
+  yearCents: LINK_PRICE_YEAR_CENTS,
+  boxesIncluded: LINK_BOXES_INCLUDED,
+  extraBoxMonthCents: LINK_EXTRA_BOX_CENTS,
+  extraBoxYearCents: LINK_EXTRA_BOX_YEAR_CENTS,
+  backupIncludedGb: LINK_BACKUP_INCLUDED_GB,
+  backupExtraBoxGb: LINK_BACKUP_EXTRA_BOX_GB,
+  backupAvailable: false,
+};
+
+/** A number of bytes: a space's use, a quota. */
+export const ByteCount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+
+/**
+ * Link Backup for the box's account, as the box's Link status carries it (Whombat link-per-account.md): whether it is
+ * on, the account's space (`quotaBytes`, decimal) and how much of it the account's copies use (trash not counted).
+ * `deleteAt`: Link Backup or Link ended, the copies are read-only and are deleted at that time unless it is turned on
+ * again; absent while it runs and once nothing is kept.
+ */
+export const DeviceLinkBackup = z.object({
+  on: z.boolean(),
+  quotaBytes: ByteCount,
+  usedBytes: ByteCount,
+  deleteAt: EpochSeconds.optional(),
+  /** Held (4.25): while the account's live copies and removed ones kept 30 days together fill twice its space, new copies wait until this time, when the oldest removed ones are deleted (clearing older copies frees nothing then). Absent: not held. */
+  heldUntil: EpochSeconds.optional(),
+});
+export type DeviceLinkBackup = z.infer<typeof DeviceLinkBackup>;
 
 export const DeviceLinkStatus = z.object({
   state: LinkState,
@@ -83,6 +146,10 @@ export const DeviceLinkStatus = z.object({
   host: OwnAddressHost.optional(),
   zone: OwnAddressZone.optional(),
   leaving: AddressLeaving.optional(),
+  /** What Link costs and gives now (`LinkOffer`); absent from an older control: the built-in constants. */
+  offer: LinkOffer.optional(),
+  /** Link Backup for the box's account, once the box is in one; absent from an older control. */
+  backup: DeviceLinkBackup.optional(),
 });
 export type DeviceLinkStatus = z.infer<typeof DeviceLinkStatus>;
 
@@ -186,7 +253,7 @@ export const LINK_DEVICE_OPS = {
    * bytes stay as they are. Absent is `whombat`. A Home box always sends `homebox`; a Whombat may leave it out. Control
    * records it with the first `link.begin` it accepts for the device and keeps it: a later one with another kind is
    * refused (`device_exists`). A control before 4.23 refuses the member (strict body), so only a Home box sends it, and
-   * only to a control on 4.23. A Home box's Link costs and counts as a Whombat's.
+   * only to a control on 4.23. A Home box's Link costs and counts as a Whombat's: one of the account's boxes.
    */
   'link.begin': {
     body: z.strictObject({

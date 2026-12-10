@@ -3,6 +3,7 @@
  * (cross-language: JSON Schema in `schema/`, Go bindings in `go/`).
  */
 export * from './address.js';
+export * from './backup.js';
 export * from './envelope.js';
 export * from './feedback.js';
 export * from './kit.js';

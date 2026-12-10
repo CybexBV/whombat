@@ -357,6 +357,26 @@ export const MANAGED = splitPairs({
     'Copying the backups there stopped before it finished.',
     'Het kopiëren van de back-ups daarheen stopte voordat het klaar was.',
   ],
+  'managed.offsite.step.link': [
+    'Whombat Link didn’t let this Whombat copy its backups. Check that Whombat Link and Link Backup are on.',
+    'Whombat Link liet deze Whombat geen back-ups kopiëren. Kijk of Whombat Link en Link Backup aan staan.',
+  ],
+  'managed.offsite.step.full': [
+    'Your space at Whombat Link is full, even after clearing older copies.',
+    'Je ruimte bij Whombat Link is vol, ook na het opruimen van oudere kopieën.',
+  ],
+  'managed.offsite.step.held': [
+    'Your space at Whombat Link is full of removed copies it keeps for {days} days; copying starts again once the oldest are deleted.',
+    'Je ruimte bij Whombat Link staat vol met verwijderde kopieën die {days} dagen bewaard blijven; het kopiëren gaat verder zodra de oudste zijn verwijderd.',
+  ],
+  'managed.offsite.linkYourself': [
+    'Only you can turn on Link Backup, because you agree to its terms. You can do that in Settings → Backups.',
+    'Alleen jij kunt Link Backup aanzetten, omdat je zelf akkoord gaat met de voorwaarden. Dat kan in Instellingen → Back-ups.',
+  ],
+  'managed.offsite.restoring': [
+    'This Whombat is still being brought back. Finish that first, then choose where the copy goes.',
+    'Deze Whombat wordt nog teruggehaald. Maak dat eerst af en kies dan waar de kopie heen gaat.',
+  ],
   'managed.offsite.notYet': [
     'This Whombat can’t keep a copy somewhere else yet. Update it first.',
     'Deze Whombat kan nog geen kopie op een andere plek bewaren. Werk hem eerst bij.',

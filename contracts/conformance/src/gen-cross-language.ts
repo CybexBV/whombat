@@ -121,6 +121,9 @@ function constants(pkg: GoPackage): string {
     num('LinkGraceS', protocol.LINK_GRACE_S);
     num('LinkTrialDays', protocol.LINK_TRIAL_DAYS);
     num('LinkTrialBoxesMax', protocol.LINK_TRIAL_BOXES_MAX);
+    num('LinkBoxesIncluded', protocol.LINK_BOXES_INCLUDED);
+    num('LinkBackupKeepAfterEndDays', protocol.LINK_BACKUP_KEEP_AFTER_END_DAYS);
+    num('LinkBackupTrashDays', protocol.LINK_BACKUP_TRASH_DAYS);
     block('Claim ceremony (CC-01, CC-06).');
     str('ClaimCodeAlphabet', protocol.CLAIM_CODE_ALPHABET);
     num('ClaimLettersLength', protocol.CLAIM_LETTERS_LENGTH);
@@ -296,6 +299,10 @@ function constants(pkg: GoPackage): string {
     num('ShareIdsMax', device.SHARE_IDS_MAX);
     block('The own address (4.3; Whombat own-address.md).');
     num('KitCredentialsDeclareMax', device.KIT_CREDENTIALS_DECLARE_MAX);
+    block('Link Backup (4.25; Whombat link-per-account.md).');
+    num('LinkBackupTokenTTLS', device.LINK_BACKUP_TOKEN_TTL_S);
+    num('LinkBackupObjectMaxBytes', device.LINK_BACKUP_OBJECT_MAX_BYTES);
+    num('LinkBackupOthersMax', device.LINK_BACKUP_OTHERS_MAX);
   }
   let extra = '';
   if (pkg === 'release') {

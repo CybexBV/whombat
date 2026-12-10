@@ -34,7 +34,7 @@ type TeamReportsCreateResponse = TeamReportsGetResponse
 // TeamReportsReplyResponse is the same schema as TeamReportsGetResponse.
 type TeamReportsReplyResponse = TeamReportsGetResponse
 
-// DeviceOpName is one of "ticket.issue", "claim.claimed", "claim.lookup", "status.report", "revocations.report", "push.send", "update.assignment", "update.progress", "licence.renew", "feedback.cards.sync", "feedback.drops.pull", "feedback.drops.ack", "feedback.reporters.publish", "support.ticket", "kit.envelopes.put", "share.put", "share.delete", "share.views", "address.register", "address.check", "address.rename", "account.link.lookup", "account.link", "kit.credentials.declare", "link.begin", "link.status", "link.leave", "link.whombats", "link.mail.set", "mail.send", "push.register", "push.unregister", "support.heartbeat", "passkey.record.put", "passkey.record.get", "team.reports.list", "team.reports.get", "team.reports.create", "team.reports.reply", "team.reports.act".
+// DeviceOpName is one of "ticket.issue", "claim.claimed", "claim.lookup", "status.report", "revocations.report", "push.send", "update.assignment", "update.progress", "licence.renew", "feedback.cards.sync", "feedback.drops.pull", "feedback.drops.ack", "feedback.reporters.publish", "support.ticket", "kit.envelopes.put", "share.put", "share.delete", "share.views", "address.register", "address.check", "address.rename", "account.link.lookup", "account.link", "kit.credentials.declare", "link.begin", "link.status", "link.leave", "link.whombats", "link.mail.set", "mail.send", "push.register", "push.unregister", "support.heartbeat", "passkey.record.put", "passkey.record.get", "team.reports.list", "team.reports.get", "team.reports.create", "team.reports.reply", "team.reports.act", "backup.access", "link.backup.set".
 type DeviceOpName string
 
 const (
@@ -78,10 +78,12 @@ const (
 	DeviceOpNameTeamReportsCreate        DeviceOpName = "team.reports.create"
 	DeviceOpNameTeamReportsReply         DeviceOpName = "team.reports.reply"
 	DeviceOpNameTeamReportsAct           DeviceOpName = "team.reports.act"
+	DeviceOpNameBackupAccess             DeviceOpName = "backup.access"
+	DeviceOpNameLinkBackupSet            DeviceOpName = "link.backup.set"
 )
 
 // DeviceOpNameValues lists every DeviceOpName.
-var DeviceOpNameValues = []DeviceOpName{DeviceOpNameTicketIssue, DeviceOpNameClaimClaimed, DeviceOpNameClaimLookup, DeviceOpNameStatusReport, DeviceOpNameRevocationsReport, DeviceOpNamePushSend, DeviceOpNameUpdateAssignment, DeviceOpNameUpdateProgress, DeviceOpNameLicenceRenew, DeviceOpNameFeedbackCardsSync, DeviceOpNameFeedbackDropsPull, DeviceOpNameFeedbackDropsAck, DeviceOpNameFeedbackReportersPublish, DeviceOpNameSupportTicket, DeviceOpNameKitEnvelopesPut, DeviceOpNameSharePut, DeviceOpNameShareDelete, DeviceOpNameShareViews, DeviceOpNameAddressRegister, DeviceOpNameAddressCheck, DeviceOpNameAddressRename, DeviceOpNameAccountLinkLookup, DeviceOpNameAccountLink, DeviceOpNameKitCredentialsDeclare, DeviceOpNameLinkBegin, DeviceOpNameLinkStatus, DeviceOpNameLinkLeave, DeviceOpNameLinkWhombats, DeviceOpNameLinkMailSet, DeviceOpNameMailSend, DeviceOpNamePushRegister, DeviceOpNamePushUnregister, DeviceOpNameSupportHeartbeat, DeviceOpNamePasskeyRecordPut, DeviceOpNamePasskeyRecordGet, DeviceOpNameTeamReportsList, DeviceOpNameTeamReportsGet, DeviceOpNameTeamReportsCreate, DeviceOpNameTeamReportsReply, DeviceOpNameTeamReportsAct}
+var DeviceOpNameValues = []DeviceOpName{DeviceOpNameTicketIssue, DeviceOpNameClaimClaimed, DeviceOpNameClaimLookup, DeviceOpNameStatusReport, DeviceOpNameRevocationsReport, DeviceOpNamePushSend, DeviceOpNameUpdateAssignment, DeviceOpNameUpdateProgress, DeviceOpNameLicenceRenew, DeviceOpNameFeedbackCardsSync, DeviceOpNameFeedbackDropsPull, DeviceOpNameFeedbackDropsAck, DeviceOpNameFeedbackReportersPublish, DeviceOpNameSupportTicket, DeviceOpNameKitEnvelopesPut, DeviceOpNameSharePut, DeviceOpNameShareDelete, DeviceOpNameShareViews, DeviceOpNameAddressRegister, DeviceOpNameAddressCheck, DeviceOpNameAddressRename, DeviceOpNameAccountLinkLookup, DeviceOpNameAccountLink, DeviceOpNameKitCredentialsDeclare, DeviceOpNameLinkBegin, DeviceOpNameLinkStatus, DeviceOpNameLinkLeave, DeviceOpNameLinkWhombats, DeviceOpNameLinkMailSet, DeviceOpNameMailSend, DeviceOpNamePushRegister, DeviceOpNamePushUnregister, DeviceOpNameSupportHeartbeat, DeviceOpNamePasskeyRecordPut, DeviceOpNamePasskeyRecordGet, DeviceOpNameTeamReportsList, DeviceOpNameTeamReportsGet, DeviceOpNameTeamReportsCreate, DeviceOpNameTeamReportsReply, DeviceOpNameTeamReportsAct, DeviceOpNameBackupAccess, DeviceOpNameLinkBackupSet}
 
 type DeviceRequestEnvelope struct {
 	V      int64           `json:"v"` // always 1
@@ -531,6 +533,44 @@ type TeamReportsActResponse struct {
 	Report *string `json:"report"`
 }
 
+// LinkBackupKind is one of "repo", "blobs".
+type LinkBackupKind string
+
+const (
+	LinkBackupKindRepo  LinkBackupKind = "repo"
+	LinkBackupKindBlobs LinkBackupKind = "blobs"
+)
+
+// LinkBackupKindValues lists every LinkBackupKind.
+var LinkBackupKindValues = []LinkBackupKind{LinkBackupKindRepo, LinkBackupKindBlobs}
+
+type BackupAccessRequest struct {
+	Kind LinkBackupKind `json:"kind"`
+}
+
+type BackupAccessResponse struct {
+	Repo       BackupAccessResponseRepo `json:"repo"`
+	User       string                   `json:"user"`
+	Token      string                   `json:"token"`
+	ExpiresAt  int64                    `json:"expiresAt"`
+	ReadOnly   bool                     `json:"readOnly"`
+	DeleteAt   *int64                   `json:"deleteAt,omitempty"`
+	QuotaBytes int64                    `json:"quotaBytes"`
+	UsedBytes  int64                    `json:"usedBytes"`
+	TrashBytes int64                    `json:"trashBytes"`
+	HeldUntil  *int64                   `json:"heldUntil,omitempty"`
+	Others     []LinkBackupOther        `json:"others"`
+}
+
+type LinkBackupSetRequest struct {
+	On    bool                       `json:"on"`
+	Terms *LinkBackupSetRequestTerms `json:"terms,omitempty"`
+}
+
+type LinkBackupSetResponse struct {
+	Backup DeviceLinkBackup `json:"backup"`
+}
+
 type WebPushRegistrationSubscription struct {
 	Endpoint       string                              `json:"endpoint"`
 	Keys           WebPushRegistrationSubscriptionKeys `json:"keys"`
@@ -555,6 +595,8 @@ type DeviceLinkStatus struct {
 	Host              *string                  `json:"host,omitempty"`
 	Zone              *protocol.OwnAddressZone `json:"zone,omitempty"`
 	Leaving           *AddressLeaving          `json:"leaving,omitempty"`
+	Offer             *LinkOffer               `json:"offer,omitempty"`
+	Backup            *DeviceLinkBackup        `json:"backup,omitempty"`
 }
 
 type StatusReportRequestUpdate struct {
@@ -759,6 +801,34 @@ type HeartbeatUpdates struct {
 	CheckedAt *int64                `json:"checkedAt"`
 }
 
+type BackupAccessResponseRepo struct {
+	ID  string `json:"id"`
+	URL string `json:"url"`
+}
+
+type LinkBackupOther struct {
+	ID          string         `json:"id"`
+	URL         string         `json:"url"`
+	Kind        LinkBackupKind `json:"kind"`
+	DeviceName  *string        `json:"deviceName"`
+	BoxKind     BoxKind        `json:"boxKind"`
+	Bytes       int64          `json:"bytes"`
+	LastWriteAt *int64         `json:"lastWriteAt"`
+	DeleteAt    *int64         `json:"deleteAt,omitempty"`
+}
+
+type LinkBackupSetRequestTerms struct {
+	Version string `json:"version"`
+}
+
+type DeviceLinkBackup struct {
+	On         bool   `json:"on"`
+	QuotaBytes int64  `json:"quotaBytes"`
+	UsedBytes  int64  `json:"usedBytes"`
+	DeleteAt   *int64 `json:"deleteAt,omitempty"`
+	HeldUntil  *int64 `json:"heldUntil,omitempty"`
+}
+
 type WebPushRegistrationSubscriptionKeys struct {
 	P256dh string `json:"p256dh"`
 	Auth   string `json:"auth"`
@@ -768,6 +838,18 @@ type LinkPending struct {
 	Code      string `json:"code"`
 	URL       string `json:"url"`
 	ExpiresAt int64  `json:"expiresAt"`
+}
+
+type LinkOffer struct {
+	Currency           string `json:"currency"`
+	MonthCents         int64  `json:"monthCents"`
+	YearCents          int64  `json:"yearCents"`
+	BoxesIncluded      int64  `json:"boxesIncluded"`
+	ExtraBoxMonthCents int64  `json:"extraBoxMonthCents"`
+	ExtraBoxYearCents  int64  `json:"extraBoxYearCents"`
+	BackupIncludedGb   int64  `json:"backupIncludedGb"`
+	BackupExtraBoxGb   int64  `json:"backupExtraBoxGb"`
+	BackupAvailable    bool   `json:"backupAvailable"`
 }
 
 type FeedbackDropReporter struct {
@@ -2088,6 +2170,70 @@ func (v *TeamReportsActResponse) Validate() error {
 }
 
 var _ = register("TeamReportsActResponse", func(data []byte) (any, error) { return ParseTeamReportsActResponse(data) })
+
+// ParseBackupAccessRequest validates data against the BackupAccessRequest JSON Schema and decodes it.
+func ParseBackupAccessRequest(data []byte) (*BackupAccessRequest, error) {
+	v := new(BackupAccessRequest)
+	if err := schemas.Decode("BackupAccessRequest", data, v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+// Validate checks v against the BackupAccessRequest JSON Schema (as it would be sent).
+func (v *BackupAccessRequest) Validate() error {
+	return schemas.ValidateValue("BackupAccessRequest", v)
+}
+
+var _ = register("BackupAccessRequest", func(data []byte) (any, error) { return ParseBackupAccessRequest(data) })
+
+// ParseBackupAccessResponse validates data against the BackupAccessResponse JSON Schema and decodes it.
+func ParseBackupAccessResponse(data []byte) (*BackupAccessResponse, error) {
+	v := new(BackupAccessResponse)
+	if err := schemas.Decode("BackupAccessResponse", data, v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+// Validate checks v against the BackupAccessResponse JSON Schema (as it would be sent).
+func (v *BackupAccessResponse) Validate() error {
+	return schemas.ValidateValue("BackupAccessResponse", v)
+}
+
+var _ = register("BackupAccessResponse", func(data []byte) (any, error) { return ParseBackupAccessResponse(data) })
+
+// ParseLinkBackupSetRequest validates data against the LinkBackupSetRequest JSON Schema and decodes it.
+func ParseLinkBackupSetRequest(data []byte) (*LinkBackupSetRequest, error) {
+	v := new(LinkBackupSetRequest)
+	if err := schemas.Decode("LinkBackupSetRequest", data, v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+// Validate checks v against the LinkBackupSetRequest JSON Schema (as it would be sent).
+func (v *LinkBackupSetRequest) Validate() error {
+	return schemas.ValidateValue("LinkBackupSetRequest", v)
+}
+
+var _ = register("LinkBackupSetRequest", func(data []byte) (any, error) { return ParseLinkBackupSetRequest(data) })
+
+// ParseLinkBackupSetResponse validates data against the LinkBackupSetResponse JSON Schema and decodes it.
+func ParseLinkBackupSetResponse(data []byte) (*LinkBackupSetResponse, error) {
+	v := new(LinkBackupSetResponse)
+	if err := schemas.Decode("LinkBackupSetResponse", data, v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+// Validate checks v against the LinkBackupSetResponse JSON Schema (as it would be sent).
+func (v *LinkBackupSetResponse) Validate() error {
+	return schemas.ValidateValue("LinkBackupSetResponse", v)
+}
+
+var _ = register("LinkBackupSetResponse", func(data []byte) (any, error) { return ParseLinkBackupSetResponse(data) })
 
 // Parsers maps every schema name of this package to its parse function (used by the conformance tests).
 var Parsers = map[string]func([]byte) (any, error){}

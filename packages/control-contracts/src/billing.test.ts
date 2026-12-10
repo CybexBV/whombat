@@ -4,6 +4,10 @@ import {
   BillingView,
   controlApi,
   formatSignupCode,
+  LINK_OFFER_DEFAULT,
+  LinkBackupSetBody,
+  LinkOffer,
+  linkBackupTermsAccepted,
   normaliseSignupCode,
   SIGNUP_CODE_ALPHABET,
   SUBSCRIPTION_TERMS_ACCEPTED,
@@ -76,6 +80,32 @@ describe('orgs.create (BL-21, BL-24)', () => {
     expect(subscriptionTermsAccepted('2026-11-19')).toBe(true);
     for (const version of ['2026-10-25', '2027-01-01'])
       expect(subscriptionTermsAccepted(version)).toBe(false);
+  });
+
+  it('turns Link Backup on only with terms that have it in them, and off without any', () => {
+    expect(linkBackupTermsAccepted(SUBSCRIPTION_TERMS_VERSION)).toBe(true);
+    for (const older of SUBSCRIPTION_TERMS_ACCEPTED.slice(1)) {
+      expect(subscriptionTermsAccepted(older)).toBe(true);
+      expect(linkBackupTermsAccepted(older)).toBe(false);
+    }
+    expect(linkBackupTermsAccepted('2027-01-01')).toBe(false);
+    const terms = { version: SUBSCRIPTION_TERMS_VERSION };
+    expect(LinkBackupSetBody.safeParse({ on: true, terms }).success).toBe(true);
+    expect(LinkBackupSetBody.safeParse({ on: false }).success).toBe(true);
+    expect(LinkBackupSetBody.safeParse({ on: 'yes' }).success).toBe(false);
+  });
+
+  it('offers Link from the built-in prices when control says nothing, without Link Backup', () => {
+    expect(LinkOffer.parse(LINK_OFFER_DEFAULT)).toEqual(LINK_OFFER_DEFAULT);
+    expect(LINK_OFFER_DEFAULT.backupAvailable).toBe(false);
+    const routes = Object.values(controlApi.link).map((e) => `${e.method} ${e.path} ${e.auth}`);
+    expect(routes).toEqual(
+      expect.arrayContaining([
+        'GET /link/offer none',
+        'GET /link/backup session',
+        'POST /link/backup session',
+      ]),
+    );
   });
 
   it('refuses a body without terms, a raw code or extra members', () => {

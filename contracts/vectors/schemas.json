@@ -52333,6 +52333,621 @@
       "value": {
         "T": "ready"
       }
+    },
+    {
+      "schema": "LinkStatusResponse",
+      "name": "the offer and Link Backup",
+      "valid": true,
+      "value": {
+        "link": {
+          "state": "on",
+          "since": 1790000000,
+          "label": "maple-otter-river",
+          "offer": {
+            "currency": "EUR",
+            "monthCents": 400,
+            "yearCents": 4000,
+            "boxesIncluded": 3,
+            "extraBoxMonthCents": 150,
+            "extraBoxYearCents": 1500,
+            "backupIncludedGb": 50,
+            "backupExtraBoxGb": 10,
+            "backupAvailable": true
+          },
+          "backup": {
+            "on": true,
+            "quotaBytes": 50000000000,
+            "usedBytes": 12300000000
+          }
+        }
+      }
+    },
+    {
+      "schema": "LinkStatusResponse",
+      "name": "without Link Backup available",
+      "valid": true,
+      "value": {
+        "link": {
+          "state": "on",
+          "since": 1790000000,
+          "label": "maple-otter-river",
+          "offer": {
+            "currency": "EUR",
+            "monthCents": 400,
+            "yearCents": 4000,
+            "boxesIncluded": 3,
+            "extraBoxMonthCents": 150,
+            "extraBoxYearCents": 1500,
+            "backupIncludedGb": 50,
+            "backupExtraBoxGb": 10,
+            "backupAvailable": false
+          }
+        }
+      }
+    },
+    {
+      "schema": "LinkStatusResponse",
+      "name": "an offer in cents with a fraction",
+      "valid": false,
+      "value": {
+        "link": {
+          "state": "on",
+          "since": 1790000000,
+          "label": "maple-otter-river",
+          "offer": {
+            "currency": "EUR",
+            "monthCents": 399.5,
+            "yearCents": 4000,
+            "boxesIncluded": 3,
+            "extraBoxMonthCents": 150,
+            "extraBoxYearCents": 1500,
+            "backupIncludedGb": 50,
+            "backupExtraBoxGb": 10,
+            "backupAvailable": true
+          }
+        }
+      }
+    },
+    {
+      "schema": "LinkStatusResponse",
+      "name": "an offer without its currency",
+      "valid": false,
+      "value": {
+        "link": {
+          "state": "on",
+          "since": 1790000000,
+          "label": "maple-otter-river",
+          "offer": {
+            "monthCents": 400,
+            "yearCents": 4000,
+            "boxesIncluded": 3,
+            "extraBoxMonthCents": 150,
+            "extraBoxYearCents": 1500,
+            "backupIncludedGb": 50,
+            "backupExtraBoxGb": 10,
+            "backupAvailable": true
+          }
+        }
+      }
+    },
+    {
+      "schema": "LinkStatusResponse",
+      "name": "a lower-case currency",
+      "valid": false,
+      "value": {
+        "link": {
+          "state": "on",
+          "since": 1790000000,
+          "label": "maple-otter-river",
+          "offer": {
+            "currency": "eur",
+            "monthCents": 400,
+            "yearCents": 4000,
+            "boxesIncluded": 3,
+            "extraBoxMonthCents": 150,
+            "extraBoxYearCents": 1500,
+            "backupIncludedGb": 50,
+            "backupExtraBoxGb": 10,
+            "backupAvailable": true
+          }
+        }
+      }
+    },
+    {
+      "schema": "LinkStatusResponse",
+      "name": "no boxes included",
+      "valid": false,
+      "value": {
+        "link": {
+          "state": "on",
+          "since": 1790000000,
+          "label": "maple-otter-river",
+          "offer": {
+            "currency": "EUR",
+            "monthCents": 400,
+            "yearCents": 4000,
+            "boxesIncluded": 0,
+            "extraBoxMonthCents": 150,
+            "extraBoxYearCents": 1500,
+            "backupIncludedGb": 50,
+            "backupExtraBoxGb": 10,
+            "backupAvailable": true
+          }
+        }
+      }
+    },
+    {
+      "schema": "LinkStatusResponse",
+      "name": "Link Backup ended, kept until a day",
+      "valid": true,
+      "value": {
+        "link": {
+          "state": "on",
+          "since": 1790000000,
+          "label": "maple-otter-river",
+          "backup": {
+            "on": false,
+            "quotaBytes": 50000000000,
+            "usedBytes": 12300000000,
+            "deleteAt": 1792592000
+          }
+        }
+      }
+    },
+    {
+      "schema": "LinkStatusResponse",
+      "name": "negative use",
+      "valid": false,
+      "value": {
+        "link": {
+          "state": "on",
+          "since": 1790000000,
+          "label": "maple-otter-river",
+          "backup": {
+            "on": true,
+            "quotaBytes": 50000000000,
+            "usedBytes": -1
+          }
+        }
+      }
+    },
+    {
+      "schema": "BackupAccessRequest",
+      "name": "base",
+      "valid": true,
+      "value": {
+        "kind": "repo"
+      }
+    },
+    {
+      "schema": "BackupAccessRequest",
+      "name": "a Home box’s files",
+      "valid": true,
+      "value": {
+        "kind": "blobs"
+      }
+    },
+    {
+      "schema": "BackupAccessRequest",
+      "name": "an unknown kind",
+      "valid": false,
+      "value": {
+        "kind": "bucket"
+      }
+    },
+    {
+      "schema": "BackupAccessRequest",
+      "name": "no kind",
+      "valid": false,
+      "value": {}
+    },
+    {
+      "schema": "BackupAccessRequest",
+      "name": "an unknown member",
+      "valid": false,
+      "value": {
+        "kind": "repo",
+        "terms": {
+          "version": "2026-12-09"
+        }
+      }
+    },
+    {
+      "schema": "BackupAccessResponse",
+      "name": "base",
+      "valid": true,
+      "value": {
+        "repo": {
+          "id": "lbr_0123456789abcdefghijklmnop",
+          "url": "https://api.example.com/v1/link-backup/r/lbr_0123456789abcdefghijklmnop/"
+        },
+        "user": "lbr_0123456789abcdefghijklmnop",
+        "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "expiresAt": 1790086400,
+        "readOnly": false,
+        "quotaBytes": 50000000000,
+        "usedBytes": 12300000000,
+        "trashBytes": 0,
+        "others": [
+          {
+            "id": "lbb_abcdefghijklmnop0123456789",
+            "url": "https://api.example.com/v1/link-backup/b/lbb_abcdefghijklmnop0123456789/",
+            "kind": "blobs",
+            "deviceName": "Home box in the hall",
+            "boxKind": "homebox",
+            "bytes": 2000000,
+            "lastWriteAt": 1790000000
+          }
+        ]
+      }
+    },
+    {
+      "schema": "BackupAccessResponse",
+      "name": "read-only until a day",
+      "valid": true,
+      "value": {
+        "repo": {
+          "id": "lbr_0123456789abcdefghijklmnop",
+          "url": "https://api.example.com/v1/link-backup/r/lbr_0123456789abcdefghijklmnop/"
+        },
+        "user": "lbr_0123456789abcdefghijklmnop",
+        "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "expiresAt": 1790086400,
+        "readOnly": true,
+        "quotaBytes": 50000000000,
+        "usedBytes": 12300000000,
+        "trashBytes": 0,
+        "others": [
+          {
+            "id": "lbb_abcdefghijklmnop0123456789",
+            "url": "https://api.example.com/v1/link-backup/b/lbb_abcdefghijklmnop0123456789/",
+            "kind": "blobs",
+            "deviceName": "Home box in the hall",
+            "boxKind": "homebox",
+            "bytes": 2000000,
+            "lastWriteAt": 1790000000
+          }
+        ],
+        "deleteAt": 1792592000
+      }
+    },
+    {
+      "schema": "BackupAccessResponse",
+      "name": "a short token",
+      "valid": false,
+      "value": {
+        "repo": {
+          "id": "lbr_0123456789abcdefghijklmnop",
+          "url": "https://api.example.com/v1/link-backup/r/lbr_0123456789abcdefghijklmnop/"
+        },
+        "user": "lbr_0123456789abcdefghijklmnop",
+        "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "expiresAt": 1790086400,
+        "readOnly": false,
+        "quotaBytes": 50000000000,
+        "usedBytes": 12300000000,
+        "trashBytes": 0,
+        "others": [
+          {
+            "id": "lbb_abcdefghijklmnop0123456789",
+            "url": "https://api.example.com/v1/link-backup/b/lbb_abcdefghijklmnop0123456789/",
+            "kind": "blobs",
+            "deviceName": "Home box in the hall",
+            "boxKind": "homebox",
+            "bytes": 2000000,
+            "lastWriteAt": 1790000000
+          }
+        ]
+      }
+    },
+    {
+      "schema": "BackupAccessResponse",
+      "name": "a token with padding",
+      "valid": false,
+      "value": {
+        "repo": {
+          "id": "lbr_0123456789abcdefghijklmnop",
+          "url": "https://api.example.com/v1/link-backup/r/lbr_0123456789abcdefghijklmnop/"
+        },
+        "user": "lbr_0123456789abcdefghijklmnop",
+        "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "expiresAt": 1790086400,
+        "readOnly": false,
+        "quotaBytes": 50000000000,
+        "usedBytes": 12300000000,
+        "trashBytes": 0,
+        "others": [
+          {
+            "id": "lbb_abcdefghijklmnop0123456789",
+            "url": "https://api.example.com/v1/link-backup/b/lbb_abcdefghijklmnop0123456789/",
+            "kind": "blobs",
+            "deviceName": "Home box in the hall",
+            "boxKind": "homebox",
+            "bytes": 2000000,
+            "lastWriteAt": 1790000000
+          }
+        ]
+      }
+    },
+    {
+      "schema": "BackupAccessResponse",
+      "name": "a space id without its prefix",
+      "valid": false,
+      "value": {
+        "repo": {
+          "id": "lbr_0123456789abcdefghijklmnop",
+          "url": "https://api.example.com/v1/link-backup/r/lbr_0123456789abcdefghijklmnop/"
+        },
+        "user": "0123456789abcdefghij",
+        "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "expiresAt": 1790086400,
+        "readOnly": false,
+        "quotaBytes": 50000000000,
+        "usedBytes": 12300000000,
+        "trashBytes": 0,
+        "others": [
+          {
+            "id": "lbb_abcdefghijklmnop0123456789",
+            "url": "https://api.example.com/v1/link-backup/b/lbb_abcdefghijklmnop0123456789/",
+            "kind": "blobs",
+            "deviceName": "Home box in the hall",
+            "boxKind": "homebox",
+            "bytes": 2000000,
+            "lastWriteAt": 1790000000
+          }
+        ]
+      }
+    },
+    {
+      "schema": "BackupAccessResponse",
+      "name": "an address without its end slash",
+      "valid": false,
+      "value": {
+        "repo": {
+          "id": "lbr_0123456789abcdefghijklmnop",
+          "url": "https://api.example.com/r"
+        },
+        "user": "lbr_0123456789abcdefghijklmnop",
+        "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "expiresAt": 1790086400,
+        "readOnly": false,
+        "quotaBytes": 50000000000,
+        "usedBytes": 12300000000,
+        "trashBytes": 0,
+        "others": [
+          {
+            "id": "lbb_abcdefghijklmnop0123456789",
+            "url": "https://api.example.com/v1/link-backup/b/lbb_abcdefghijklmnop0123456789/",
+            "kind": "blobs",
+            "deviceName": "Home box in the hall",
+            "boxKind": "homebox",
+            "bytes": 2000000,
+            "lastWriteAt": 1790000000
+          }
+        ]
+      }
+    },
+    {
+      "schema": "BackupAccessResponse",
+      "name": "another space without a name",
+      "valid": true,
+      "value": {
+        "repo": {
+          "id": "lbr_0123456789abcdefghijklmnop",
+          "url": "https://api.example.com/v1/link-backup/r/lbr_0123456789abcdefghijklmnop/"
+        },
+        "user": "lbr_0123456789abcdefghijklmnop",
+        "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "expiresAt": 1790086400,
+        "readOnly": false,
+        "quotaBytes": 50000000000,
+        "usedBytes": 12300000000,
+        "trashBytes": 0,
+        "others": [
+          {
+            "id": "lbb_abcdefghijklmnop0123456789",
+            "url": "https://api.example.com/v1/link-backup/b/lbb_abcdefghijklmnop0123456789/",
+            "kind": "blobs",
+            "deviceName": null,
+            "boxKind": "homebox",
+            "bytes": 2000000,
+            "lastWriteAt": null
+          }
+        ]
+      }
+    },
+    {
+      "schema": "BackupAccessResponse",
+      "name": "another space of an unknown box kind",
+      "valid": false,
+      "value": {
+        "repo": {
+          "id": "lbr_0123456789abcdefghijklmnop",
+          "url": "https://api.example.com/v1/link-backup/r/lbr_0123456789abcdefghijklmnop/"
+        },
+        "user": "lbr_0123456789abcdefghijklmnop",
+        "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "expiresAt": 1790086400,
+        "readOnly": false,
+        "quotaBytes": 50000000000,
+        "usedBytes": 12300000000,
+        "trashBytes": 0,
+        "others": [
+          {
+            "id": "lbb_abcdefghijklmnop0123456789",
+            "url": "https://api.example.com/v1/link-backup/b/lbb_abcdefghijklmnop0123456789/",
+            "kind": "blobs",
+            "deviceName": "Home box in the hall",
+            "boxKind": "nas",
+            "bytes": 2000000,
+            "lastWriteAt": 1790000000
+          }
+        ]
+      }
+    },
+    {
+      "schema": "LinkBackupSetRequest",
+      "name": "base",
+      "valid": true,
+      "value": {
+        "on": true,
+        "terms": {
+          "version": "2026-12-09"
+        }
+      }
+    },
+    {
+      "schema": "LinkBackupSetRequest",
+      "name": "off",
+      "valid": true,
+      "value": {
+        "on": false
+      }
+    },
+    {
+      "schema": "LinkBackupSetRequest",
+      "name": "terms in another form",
+      "valid": false,
+      "value": {
+        "on": true,
+        "terms": {
+          "version": "9 December 2026"
+        }
+      }
+    },
+    {
+      "schema": "LinkBackupSetRequest",
+      "name": "no on",
+      "valid": false,
+      "value": {
+        "terms": {
+          "version": "2026-12-09"
+        }
+      }
+    },
+    {
+      "schema": "LinkBackupSetResponse",
+      "name": "base",
+      "valid": true,
+      "value": {
+        "backup": {
+          "on": true,
+          "quotaBytes": 50000000000,
+          "usedBytes": 12300000000
+        }
+      }
+    },
+    {
+      "schema": "LinkBackupSetResponse",
+      "name": "no backup",
+      "valid": false,
+      "value": {}
+    },
+    {
+      "schema": "RuntimeLinkBackupAccessRequest",
+      "name": "base",
+      "valid": true,
+      "value": {
+        "kind": "blobs"
+      }
+    },
+    {
+      "schema": "RuntimeLinkBackupAccessResponse",
+      "name": "base",
+      "valid": true,
+      "value": {
+        "repo": {
+          "id": "lbr_0123456789abcdefghijklmnop",
+          "url": "https://api.example.com/v1/link-backup/r/lbr_0123456789abcdefghijklmnop/"
+        },
+        "user": "lbr_0123456789abcdefghijklmnop",
+        "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "expiresAt": 1790086400,
+        "readOnly": false,
+        "quotaBytes": 50000000000,
+        "usedBytes": 12300000000,
+        "trashBytes": 0,
+        "others": [
+          {
+            "id": "lbb_abcdefghijklmnop0123456789",
+            "url": "https://api.example.com/v1/link-backup/b/lbb_abcdefghijklmnop0123456789/",
+            "kind": "blobs",
+            "deviceName": "Home box in the hall",
+            "boxKind": "homebox",
+            "bytes": 2000000,
+            "lastWriteAt": 1790000000
+          }
+        ]
+      }
+    },
+    {
+      "schema": "RuntimeLinkBackupSetRequest",
+      "name": "base",
+      "valid": true,
+      "value": {
+        "on": false
+      }
+    },
+    {
+      "schema": "RuntimeLinkBackupSetResponse",
+      "name": "base",
+      "valid": true,
+      "value": {
+        "backup": {
+          "on": false,
+          "quotaBytes": 50000000000,
+          "usedBytes": 12300000000
+        }
+      }
+    },
+    {
+      "schema": "LinkStateResponse",
+      "name": "the offer and Link Backup",
+      "valid": true,
+      "value": {
+        "v": 1,
+        "enabled": true,
+        "link": {
+          "state": "on",
+          "since": "2026-12-09T12:00:00Z",
+          "offer": {
+            "currency": "EUR",
+            "monthCents": 400,
+            "yearCents": 4000,
+            "boxesIncluded": 3,
+            "extraBoxMonthCents": 150,
+            "extraBoxYearCents": 1500,
+            "backupIncludedGb": 50,
+            "backupExtraBoxGb": 10,
+            "backupAvailable": true
+          },
+          "backup": {
+            "on": false,
+            "quotaBytes": 50000000000,
+            "usedBytes": 12300000000,
+            "deleteAt": "2027-01-08T12:00:00Z"
+          }
+        }
+      }
+    },
+    {
+      "schema": "LinkStateResponse",
+      "name": "a delete time in seconds",
+      "valid": false,
+      "value": {
+        "v": 1,
+        "enabled": true,
+        "link": {
+          "state": "on",
+          "since": "2026-12-09T12:00:00Z",
+          "backup": {
+            "on": true,
+            "quotaBytes": 50000000000,
+            "usedBytes": 12300000000,
+            "deleteAt": 1790000000
+          }
+        }
+      }
     }
   ]
 }

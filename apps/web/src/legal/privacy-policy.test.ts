@@ -5,9 +5,9 @@ import text from './privacy-policy.md?raw';
 // What every legal page shares (version line, links, seller, no owner or member words) is checked once over all
 // pages in terms-of-service.test.ts.
 describe('the Whombat Privacy Policy (AP-165)', () => {
-  it('is served as version 2026-11-27', () => {
+  it('is served as version 2026-12-09', () => {
     expect(LEGAL_PAGES['/legal/privacy']).toBe(text);
-    expect(text).toContain('Version `2026-11-27`');
+    expect(text).toContain('Version `2026-12-09`');
     expect(text).not.toMatch(/\broles?\b/i);
   });
 
@@ -27,6 +27,14 @@ describe('the Whombat Privacy Policy (AP-165)', () => {
     expect(text).toContain('**Cloudflare, Inc.**');
     expect(text).toContain('**Rate-limit counters:** 2 days');
     expect(text).toContain('up to 35 days');
+  });
+
+  it('says what Link Backup keeps, where, and when it is deleted', () => {
+    expect(text).toContain('**Link Backup.**');
+    expect(text).toContain('Object Storage');
+    expect(text).toContain('Germany');
+    expect(text).toContain('**Link Backup:**');
+    expect(text).toContain('30 days');
   });
 
   it('says a notification’s preview passes through unstored, and where to turn it off', () => {

@@ -21,6 +21,8 @@ import {
   KitEnvelope,
   KitEnvelopeInput,
   LinkAccount,
+  LinkBackupAccount,
+  type LinkBackupSetBody,
   LinkedBox,
   type LinkInterval,
   LinkLookup,
@@ -54,6 +56,8 @@ export type {
   AndroidDownload,
   BillingView,
   LinkAccount,
+  LinkBackupAccount,
+  LinkBackupSetBody,
   LinkedBox,
   LinkInterval,
   LinkLookup,
@@ -231,12 +235,14 @@ export type ControlErrorCode =
    * another interval is open (its message says until when, HH:MM UTC): try again later.
    */
   | 'checkout_busy'
-  /** `link.checkout` without a linked Whombat (409): Link is paid for each Whombat linked. */
+  /** `link.checkout` without a linked Whombat (409): Link starts with the first Whombat linked. */
   | 'link_no_boxes'
   /** Stripe refused the change for good (503, 4.9). */
   | 'billing_provider_refused'
   /** `link.checkout` for a country Link isn't sold in (403, 4.10). */
   | 'link_country'
+  /** Link Backup turned on while the account's Link doesn't run (409, 4.25). */
+  | 'link_off'
   /** `link.confirm` with a name for the box's address that isn't one, is kept back, or another box has (409, 4.16). */
   | 'label_invalid'
   | 'label_reserved'
@@ -467,6 +473,10 @@ export interface ControlApi {
   linkAccount?(): Promise<LinkAccount>;
   /** Takes a Whombat out of the account's Link. */
   linkRemove?(device: string): Promise<LinkAccount>;
+  /** The account's Link Backup (4.25): whether it is offered and on, its space and each box's use; 404 before. */
+  linkBackup?(): Promise<LinkBackupAccount>;
+  /** Turns the account's Link Backup on (with the Subscription Terms ticked) or off (4.25). */
+  linkBackupSet?(body: LinkBackupSetBody): Promise<LinkBackupAccount>;
   /**
    * The one way to start paying (4.9): Stripe's Checkout for Link by the month or the year, where the person types a
    * promotion code in Stripe's own field, with the Subscription Terms when the account has none (`terms_required`).
@@ -589,6 +599,7 @@ const NAMED_REASONS = new Set<string>([
   'link_no_boxes',
   'billing_provider_refused',
   'link_country',
+  'link_off',
   'label_invalid',
   'label_reserved',
   'label_taken',
@@ -1060,6 +1071,13 @@ export function createHttpControl(
     },
     async linkRemove(device) {
       return parsed(LinkAccount, await call(linkApi.remove, { params: { device } }));
+    },
+    async linkBackup() {
+      return parsed(LinkBackupAccount, await call(linkApi.backup));
+    },
+    async linkBackupSet(body) {
+      const sent = { on: body.on, ...(body.on && body.terms && { terms: { version: body.terms.version } }) };
+      return parsed(LinkBackupAccount, await call(linkApi.backupSet, { body: sent }));
     },
     async linkCheckout(input = {}) {
       const body = {

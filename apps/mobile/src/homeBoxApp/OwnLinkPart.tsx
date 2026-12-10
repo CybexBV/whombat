@@ -51,7 +51,7 @@ export function OwnLinkPart({
   const read = useHomeOwnLink(here.app, here.state.phase === 'open');
   const set = useHomeOwnLinkSet(here.app);
   const [problem, setProblem] = useState<string | null>(null);
-  const view = homeOwnLinkView(read.data, rawLocale);
+  const view = homeOwnLinkView(read.data, rawLocale, { offerLink });
   const account = useHomeAccount();
   const more = ownLinkAccountView(read.data, {
     carried: (here.entry?.via.length ?? 0) > 0,

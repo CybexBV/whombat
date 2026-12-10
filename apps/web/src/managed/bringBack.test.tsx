@@ -8,7 +8,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createFakeSession, type FakeHandler } from '@whombat/client/fake';
-import { backupOptionsText } from '@whombat/client/managed';
+import { backupOptionsText, offsiteText } from '@whombat/client/managed';
 import type { KitEnvelope } from '@whombat/control-contracts';
 import type { BackupCheckpoint } from '@whombat/protocol/session';
 import { describe, expect, it, vi } from 'vitest';
@@ -50,6 +50,7 @@ function setup(
   envelopes: KitEnvelope[] = [],
   backupOptions: FakeBackupOptionsOptions = {},
   props: Partial<BringBackProps> = {},
+  before?: (op: string, input: unknown) => Promise<{ status: number; body: unknown } | undefined>,
 ) {
   const backups = createFakeBackupOptions({
     restoreStageMs: 40,
@@ -58,6 +59,7 @@ function setup(
     ...backupOptions,
   });
   const handle: FakeHandler = async (op, input) =>
+    (await before?.(op, input)) ??
     (await backups.call(op, input)) ??
     (op === 'backup.places'
       ? { status: 200, body: { currentPlaceId: null, places: [] } }
@@ -95,6 +97,43 @@ async function pasteAndBringBack(user: ReturnType<typeof userEvent.setup>) {
   await screen.findByRole('heading', { name: B.chooseTitle('Home') }, { timeout: 4000 });
   await user.click(screen.getByRole('button', { name: B.restore('Home') }));
 }
+
+describe('bringing it back from Whombat Link', () => {
+  it('lists the account’s copies there, and joins the one the person chose with the paper copy', async () => {
+    const user = userEvent.setup();
+    const L = offsiteText('en').bringBack;
+    const SPACE = 'lbr_abcdefghijklmnop0123456789';
+    const adopted: unknown[] = [];
+    setup([], {}, {}, async (op, input) => {
+      if (op === 'backup.linkCopies')
+        return {
+          status: 200,
+          body: {
+            copies: [
+              {
+                id: SPACE,
+                name: 'Home',
+                own: false,
+                bytes: 12_300_000_000,
+                lastCopyAt: '2026-12-08T03:00:00Z',
+              },
+            ],
+            readOnly: false,
+          },
+        };
+      if (op === 'backup.adopt') adopted.push(input);
+      return undefined;
+    });
+    await screen.findByRole('heading', { name: B.question });
+    await user.click(screen.getByRole('radio', { name: /^Bring back a Whombat/ }));
+    await user.click(screen.getByRole('button', { name: B.continue }));
+    const copy = await screen.findByRole('radio', { name: /Home at Whombat Link/ });
+    expect(screen.getByRole('radio', { name: new RegExp(`^${L.kit}`) })).toHaveProperty('checked', true);
+    await user.click(copy);
+    await pasteAndBringBack(user);
+    expect(adopted).toEqual([expect.objectContaining({ linkSpace: SPACE })]);
+  });
+});
 
 describe('Is this a new Whombat?', () => {
   it('goes on to Protect with Start fresh, chosen when no passkey’s copy is found', async () => {

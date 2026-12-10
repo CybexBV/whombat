@@ -2,17 +2,29 @@
  * The copy somewhere else (offsite-copy.md): the bucket's address as the backup service takes it, the service's document
  * as the app reads it, the recovery material an older app gets, and the Inbox's item. Pure.
  */
+
+import type { LocalLinkStatus } from '@whombat/control-contracts/local';
 import {
   type BackupOffsite,
   BackupOffsite as BackupOffsiteSchema,
   type BackupOffsiteServiceDoc,
   BackupRecoveryMaterial,
+  LINK_BACKUP_MINOR,
   OFFSITE_MINOR,
 } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { OFFSITE_FAILURES, OFFSITE_LATE_MS, offsiteItem } from '../home/box-backup';
 import { materialFor } from './backup';
-import { endpointOf, offsiteOf, offsiteRepository, placeOf } from './backup-offsite';
+import {
+  endpointOf,
+  linkChoiceOf,
+  linkSpaceOf,
+  offsiteForApp,
+  offsiteOf,
+  offsiteRepository,
+  offsiteStepText,
+  placeOf,
+} from './backup-offsite';
 import { offsiteForAgent } from './backup-tool';
 
 const NOW = new Date('2026-11-28T10:00:00Z');
@@ -223,5 +235,122 @@ describe('the assistant', () => {
     expect(read).toMatchObject({ place: 'Backblaze B2', state: 'failing' });
     expect(read.problem).toBeTruthy();
     expect(JSON.stringify(read)).not.toContain('backblazeb2.com');
+  });
+});
+
+describe('Whombat Link as the place', () => {
+  const linkDoc = (over: Partial<BackupOffsiteServiceDoc> = {}) =>
+    doc({
+      provider: 'link',
+      display: 'Whombat Link',
+      repository: 'rest:https://api.example.com/v1/link-backup/r/lbr_0123456789abcdefghijklmnop/',
+      s3Region: undefined,
+      ...over,
+    });
+  const status = (backup?: LocalLinkStatus['backup'], backupAvailable = true): LocalLinkStatus => ({
+    state: 'on',
+    since: '2026-12-01T10:00:00Z',
+    offer: {
+      currency: 'EUR',
+      monthCents: 400,
+      yearCents: 4000,
+      boxesIncluded: 3,
+      extraBoxMonthCents: 150,
+      extraBoxYearCents: 1500,
+      backupIncludedGb: 50,
+      backupExtraBoxGb: 10,
+      backupAvailable,
+    },
+    ...(backup ? { backup } : {}),
+  });
+
+  it('reads with no address to fill in and the account’s space from the Link state', () => {
+    const o = offsiteOf(
+      linkDoc(),
+      status({ on: true, quotaBytes: 50_000_000_000, usedBytes: 12_300_000_000 }),
+    ) as BackupOffsite;
+    expect(BackupOffsiteSchema.safeParse(o).success).toBe(true);
+    expect(o).toMatchObject({
+      provider: 'link',
+      display: 'Whombat Link',
+      endpoint: '',
+      bucket: '',
+      region: null,
+    });
+    expect(o.link).toEqual({
+      quotaBytes: 50_000_000_000,
+      usedBytes: 12_300_000_000,
+      readOnly: false,
+      deleteAt: null,
+      heldUntil: null,
+    });
+    // Link Backup ended: the copies only read, until they are deleted.
+    expect(
+      linkSpaceOf(
+        status({ on: false, quotaBytes: 50_000_000_000, usedBytes: 1, deleteAt: '2027-01-08T10:00:00Z' }),
+      ),
+    ).toMatchObject({ readOnly: true, deleteAt: '2027-01-08T10:00:00Z' });
+    expect(linkSpaceOf(null)).toMatchObject({ readOnly: true, quotaBytes: 0 });
+    // The removed copies Link keeps fill the space: new copies wait until then.
+    expect(
+      linkSpaceOf(
+        status({
+          on: true,
+          quotaBytes: 50_000_000_000,
+          usedBytes: 50_000_000_000,
+          heldUntil: '2027-01-09T03:00:00Z',
+        }),
+      ),
+    ).toMatchObject({ readOnly: false, heldUntil: '2027-01-09T03:00:00Z' });
+  });
+
+  it('is shown only to an app that knows it', () => {
+    const o = offsiteOf(linkDoc(), status()) as BackupOffsite;
+    expect(offsiteForApp(o, LINK_BACKUP_MINOR - 1)).toBeNull();
+    expect(offsiteForApp(o, LINK_BACKUP_MINOR)).toBe(o);
+    // No app at all: the box's own reader (the assistant) knows a Link copy.
+    expect(offsiteForApp(o, undefined)).toBe(o);
+    const bucket = offsiteOf(doc());
+    expect(offsiteForApp(bucket, LINK_BACKUP_MINOR - 1)).toBe(bucket);
+  });
+
+  it('is a choice while Link runs and control offers Link Backup', () => {
+    expect(linkChoiceOf(status(), true)).toEqual({
+      available: true,
+      on: false,
+      quotaBytes: null,
+      usedBytes: null,
+    });
+    expect(linkChoiceOf(status(undefined, false), true).available).toBe(false);
+    expect(linkChoiceOf(status(), false).available).toBe(false);
+    expect(linkChoiceOf({ state: 'on', since: '2026-12-01T10:00:00Z' }, true).available).toBe(false);
+    expect(linkChoiceOf(status({ on: true, quotaBytes: 50_000_000_000, usedBytes: 7 }), true)).toMatchObject({
+      on: true,
+      quotaBytes: 50_000_000_000,
+      usedBytes: 7,
+    });
+  });
+
+  it('says a full space or Link’s refusal at the first failure: no retry heals them', () => {
+    const fail = (step: 'full' | 'link' | 'reach') =>
+      offsiteItem(
+        offsiteOf(
+          linkDoc({
+            state: 'failing',
+            failedAttempts: 1,
+            lastFailure: { at: '2026-11-28T09:00:00Z', step, reason: '' },
+          }),
+          status(),
+        ) as BackupOffsite,
+        NOW,
+      );
+    expect(fail('full')?.body).toContain('Whombat Link');
+    expect(fail('link')).not.toBeNull();
+    expect(fail('reach')).toBeNull();
+  });
+
+  it('says why new copies wait while Link holds them', () => {
+    expect(offsiteStepText('held', 'en')).toContain('30 days');
+    expect(offsiteStepText('held', 'nl')).toContain('30 dagen');
   });
 });

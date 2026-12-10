@@ -467,6 +467,8 @@ export function linkSummary(link: LocalLinkStatus): LinkSummary {
     ...(link.graceEndsAt && link.state === 'grace' ? { graceEndsAt: link.graceEndsAt } : {}),
     ...(link.trialEndsAt ? { trialEndsAt: link.trialEndsAt } : {}),
     ...(link.email ? { email: link.email } : {}),
+    // What Link costs, so the apps word control's price rather than their built-in one.
+    ...(link.offer ? { offer: link.offer } : {}),
   };
 }
 
@@ -482,7 +484,8 @@ function sameView(a: LinkView, b: LinkView): boolean {
     x.graceEndsAt === y.graceEndsAt &&
     x.trialEndsAt === y.trialEndsAt &&
     x.label === y.label &&
-    x.email === y.email
+    x.email === y.email &&
+    JSON.stringify(x.offer ?? null) === JSON.stringify(y.offer ?? null)
   );
 }
 

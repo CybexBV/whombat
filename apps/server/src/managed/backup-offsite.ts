@@ -1,24 +1,38 @@
 /**
- * The copy somewhere else (docs/decisions/offsite-copy.md): a second place, an S3-compatible bucket the person owns,
- * where the box copies its backups after each one. Each op calls the backup service's local API:
+ * The copy somewhere else (docs/decisions/offsite-copy.md): a second place, an S3-compatible bucket the person owns, or
+ * Whombat Link's Link Backup (docs/decisions/link-per-account.md), where the box copies its backups. Each op calls the
+ * backup service's local API:
  *
- *   backup.offsite        {}                                          → {offsite}   GET    /v1/offsite
+ *   backup.offsite        {}                                          → {offsite, link?} GET  /v1/offsite
  *   backup.setOffsite     {provider, endpoint, bucket, folder?, accessKeyId, secretAccessKey, region?}
  *                                                                     → {offsite}   PUT    /v1/offsite
- *   backup.removeOffsite  {}                                          → {offsite}   DELETE /v1/offsite
+ *                         {provider: 'link', terms}                   → {offsite}   manager link.backup.set, then
+ *                                                                                   PUT /v1/offsite {provider: link}
+ *   backup.removeOffsite  {}                                          → {offsite}   (Link, unless read-only:
+ *                                                                                   link.backup.set off, then)
+ *                                                                                   DELETE /v1/offsite
  *   backup.copyOffsite    {}                                          → {queued}    POST   /v1/offsite/copy
  *
  * The person only. `setOffsite` is a secret op: the key goes to the backup service and nowhere else (no receipt, no
  * event, no refusal text), and the service checks the bucket before it keeps it; a step that failed comes back as the
- * person's sentence (`managed.offsite.step.*`). The assistant reads how the copy does, never sets it.
+ * person's sentence (`managed.offsite.step.*`). The assistant reads how the copy does, a Link copy too, and never makes
+ * Whombat Link the place: its terms are the owner's to agree to. A Link copy is shown only to an app at
+ * `LINK_BACKUP_MINOR` or later: an older one sees no copy (it can't read the place).
  */
+import type { LocalLinkStatus } from '@whombat/control-contracts/local';
+import { LINK_BACKUP_TRASH_DAYS } from '@whombat/protocol';
 import {
   type BackupOffsite,
+  type BackupOffsiteBucketProvider,
+  type BackupOffsiteLinkChoice,
+  type BackupOffsiteLinkSpace,
   BackupOffsiteProvider,
   BackupOffsiteServiceDoc,
   BackupOffsiteStep,
   type BackupSetOffsiteInput,
   type BackupStatus,
+  LINK_BACKUP_MINOR,
+  OFFSITE_PROVIDER_NAMES,
 } from '@whombat/protocol/session';
 import type { z } from 'zod';
 import { externalEffect } from '../commit/scope';
@@ -31,9 +45,13 @@ import { noteDestinationChanged, port, reason } from './backup';
 import { type BackupPort, READ } from './backup-port';
 import { boxBackupOf } from './box-backup';
 import type { SessionOpContext } from './dispatcher';
+import { linkOf } from './link/service';
+import { ManagerCallError } from './ports';
 import { requirePerson } from './trust';
 
 type SetInput = z.output<typeof BackupSetOffsiteInput>;
+type BucketInput = Extract<SetInput, { provider: BackupOffsiteBucketProvider }>;
+type LinkInput = Extract<SetInput, { provider: 'link' }>;
 type Step = z.infer<typeof BackupOffsiteStep>;
 
 /** Setting a place checks the bucket and may make the copy's repository there: a slow storage takes a while. */
@@ -98,7 +116,7 @@ export function endpointOf(endpoint: string): URL | null {
 }
 
 /** The restic repository of the place: `s3:https://host/bucket[/folder]`. */
-export function offsiteRepository(input: Pick<SetInput, 'endpoint' | 'bucket' | 'folder'>): string | null {
+export function offsiteRepository(input: Pick<BucketInput, 'endpoint' | 'bucket' | 'folder'>): string | null {
   const u = endpointOf(input.endpoint);
   if (!u) return null;
   const folder = input.folder?.replace(/^\/+|\/+$/g, '');
@@ -122,19 +140,59 @@ export function placeOf(repository: string): { endpoint: string; bucket: string;
   }
 }
 
-/** The service's document as the app shows it (pure): null when no second place is set (or it isn't a bucket). */
-export function offsiteOf(doc: BackupOffsiteServiceDoc): BackupOffsite | null {
+/**
+ * A Link copy's space as the manager last heard it from control (pure): the account's quota and use, read-only once Link
+ * Backup is off or ended (its copies are deleted at `deleteAt`), and until when new copies wait while the removed ones
+ * Link keeps fill the space (`heldUntil`). Unknown before control said it: nothing used of none.
+ */
+export function linkSpaceOf(link: LocalLinkStatus | null | undefined): BackupOffsiteLinkSpace {
+  const b = link?.backup;
+  return {
+    quotaBytes: b?.quotaBytes ?? 0,
+    usedBytes: b?.usedBytes ?? 0,
+    readOnly: !b?.on || !!b.deleteAt,
+    deleteAt: b?.deleteAt ?? null,
+    heldUntil: b?.heldUntil ?? null,
+  };
+}
+
+/**
+ * Whether the owner may choose Whombat Link as the place (pure): Link runs (`running`: on or grace, as the manager said
+ * it; a Link still starting has no account to keep the copies yet) and control's offer says Link Backup is available;
+ * `on` when the account has it on already.
+ */
+export function linkChoiceOf(
+  link: LocalLinkStatus | null | undefined,
+  running: boolean,
+): BackupOffsiteLinkChoice {
+  const b = link?.backup;
+  return {
+    available: running && link?.offer?.backupAvailable === true,
+    on: !!b?.on && !b.deleteAt,
+    quotaBytes: b?.quotaBytes ?? null,
+    usedBytes: b?.usedBytes ?? null,
+  };
+}
+
+/**
+ * The service's document as the app shows it (pure): null when no second place is set (or it isn't a bucket or Whombat
+ * Link). `link` is the box's Link state, for a Link copy's space.
+ */
+export function offsiteOf(doc: BackupOffsiteServiceDoc, link?: LocalLinkStatus | null): BackupOffsite | null {
   if (!doc.configured || doc.state === 'none' || !doc.repository || !doc.configuredAt) return null;
-  const place = placeOf(doc.repository);
+  const isLink = doc.provider === 'link';
+  const place = isLink ? { endpoint: '', bucket: '', folder: '' } : placeOf(doc.repository);
   if (!place) return null;
   const provider = BackupOffsiteProvider.safeParse(doc.provider);
   const step = BackupOffsiteStep.safeParse(doc.lastFailure?.step);
   const failing = doc.failedAttempts > 0 && doc.lastFailure;
   return {
     provider: provider.success ? provider.data : 's3',
-    display: doc.display ?? `${place.endpoint}/${place.bucket}`,
+    display: isLink
+      ? (OFFSITE_PROVIDER_NAMES.link ?? 'Whombat Link')
+      : (doc.display ?? `${place.endpoint}/${place.bucket}`),
     ...place,
-    region: doc.s3Region || null,
+    region: isLink ? null : doc.s3Region || null,
     state: doc.state,
     configuredAt: doc.configuredAt,
     lastCopyAt: doc.lastCopy?.at ?? null,
@@ -145,15 +203,37 @@ export function offsiteOf(doc: BackupOffsiteServiceDoc): BackupOffsite | null {
     lastFailure: failing ? { at: failing.at, step: step.success ? step.data : 'copy' } : null,
     nextTryAt: doc.nextTryAt ?? null,
     lastClearedAt: doc.lastClearedAt ?? null,
+    ...(isLink ? { link: linkSpaceOf(link) } : {}),
   };
 }
 
+/** The box's Link state as the manager last said it; null outside a managed runtime. */
+function linkNow(services: Services): LocalLinkStatus | null {
+  return linkOf(services)?.view().link ?? null;
+}
+
+/** An app below `LINK_BACKUP_MINOR`. No minor is the box's own reader (the assistant), which knows a Link copy. */
+function olderThanLink(minor: number | undefined): boolean {
+  return minor !== undefined && minor < LINK_BACKUP_MINOR;
+}
+
+/** The second place as an app at `minor` reads it: an app below `LINK_BACKUP_MINOR` doesn't know a Link copy. */
+export function offsiteForApp(
+  offsite: BackupOffsite | null,
+  minor: number | undefined,
+): BackupOffsite | null {
+  return offsite?.provider === 'link' && olderThanLink(minor) ? null : offsite;
+}
+
 /** The second place as the service says it now; undefined when it didn't answer (or is too old to keep one). */
-async function readOffsite(backup: BackupPort): Promise<BackupOffsite | null | undefined> {
+async function readOffsite(
+  backup: BackupPort,
+  link: LocalLinkStatus | null,
+): Promise<BackupOffsite | null | undefined> {
   const res = await backup.call('GET', '/v1/offsite', undefined, READ).catch(() => null);
   if (res?.status !== 200) return undefined;
   const parsed = BackupOffsiteServiceDoc.safeParse(res.body);
-  return parsed.success ? offsiteOf(parsed.data) : undefined;
+  return parsed.success ? offsiteOf(parsed.data, link) : undefined;
 }
 
 /** The last answer, kept a minute: the status, the overview and the Inbox read it often. */
@@ -170,20 +250,27 @@ export async function offsiteNow(
   const now = services.clock().getTime();
   const last = kept.get(services);
   if (!options.fresh && last && now - last.at < KEPT_FOR_MS) return last.offsite;
-  const offsite = await readOffsite(box.port);
+  const offsite = await readOffsite(box.port, linkNow(services));
   kept.set(services, { at: now, offsite });
   return offsite;
 }
 
-/** A backup summary with the second place (null: none); unchanged when the service didn't say. */
-export async function withOffsite(services: Services, summary: BackupStatus): Promise<BackupStatus> {
+/**
+ * A backup summary with the second place (null: none) as an app at `minor` reads it; unchanged when the service didn't
+ * say.
+ */
+export async function withOffsite(
+  services: Services,
+  summary: BackupStatus,
+  minor?: number,
+): Promise<BackupStatus> {
   const offsite = await offsiteNow(services).catch(() => undefined);
-  return offsite === undefined ? summary : { ...summary, offsite };
+  return offsite === undefined ? summary : { ...summary, offsite: offsiteForApp(offsite, minor) };
 }
 
 /** The person's sentence for a step that failed. */
 export function offsiteStepText(step: Step, locale?: string | null): string {
-  return tServer(locale, `managed.offsite.step.${step}` as const);
+  return tServer(locale, `managed.offsite.step.${step}` as const, { days: LINK_BACKUP_TRASH_DAYS });
 }
 
 async function localeOf(c: SessionOpContext): Promise<string | null> {
@@ -199,6 +286,10 @@ async function refusal(c: SessionOpContext, res: { status: number; body: unknown
       details: { code: 'backup_unavailable' },
     });
   const err = (res.body as { error?: { code?: unknown; step?: unknown } } | null)?.error;
+  if (res.status === 409 && err?.code === 'restoring')
+    return new ApiError('conflict', tServer(locale, 'managed.offsite.restoring'), {
+      details: { code: 'backup_offsite_failed' },
+    });
   const step = BackupOffsiteStep.safeParse(err?.step);
   if (res.status === 422 && step.success)
     return new ApiError('conflict', offsiteStepText(step.data, locale), {
@@ -228,10 +319,108 @@ async function audit(
   });
 }
 
+/**
+ * The ops' answer as the asking app reads it: a Link copy only for an app that knows it, and for that app whether
+ * Whombat Link can be the place.
+ */
+function answerFor(
+  c: SessionOpContext,
+  offsite: BackupOffsite | null,
+): { offsite: BackupOffsite | null; link?: BackupOffsiteLinkChoice } {
+  const minor = c.principal.protocolMinor;
+  if (olderThanLink(minor)) return { offsite: offsiteForApp(offsite, minor) };
+  const link = linkOf(c.services);
+  return { offsite, ...(link ? { link: linkChoiceOf(link.view().link, link.running()) } : {}) };
+}
+
 /** The answer after a change: read again (a failed read says what was asked for: none after a removal). */
-async function answerNow(c: SessionOpContext): Promise<{ offsite: BackupOffsite | null }> {
+async function answerNow(
+  c: SessionOpContext,
+): Promise<{ offsite: BackupOffsite | null; link?: BackupOffsiteLinkChoice }> {
   const offsite = await offsiteNow(c.services, { fresh: true });
-  return { offsite: offsite ?? null };
+  return answerFor(c, offsite ?? null);
+}
+
+/** Link Backup can't be the place now: the person's sentence for the step `link`. */
+async function linkRefused(c: SessionOpContext): Promise<ApiError> {
+  return new ApiError('conflict', offsiteStepText('link', await localeOf(c)), {
+    details: { code: 'backup_offsite_failed', step: 'link' },
+  });
+}
+
+/** Control's refusal of Link Backup's switch, as the person reads it (control out of reach: try again). */
+async function switchRefusal(c: SessionOpContext, err: unknown): Promise<ApiError> {
+  if (err instanceof ManagerCallError && err.status === 503)
+    return new ApiError('conflict', offsiteStepText('reach', await localeOf(c)), {
+      details: { code: 'backup_offsite_failed', step: 'reach' },
+    });
+  return linkRefused(c);
+}
+
+/**
+ * Whombat Link as the place (link-per-account.md): only from the owner's app that knows it (never the assistant), while
+ * Link runs and control offers Link Backup. The account's Link Backup goes on first with the terms the owner ticked,
+ * then the backup service makes its copy there; a box with no place for its backups gets its own disk as the main place.
+ */
+async function setLink(c: SessionOpContext, input: LinkInput) {
+  if (olderThanLink(c.principal.protocolMinor))
+    throw new ApiError('not_implemented', tServer(await localeOf(c), 'managed.offsite.notYet'), {
+      details: { code: 'backup_unavailable' },
+    });
+  // The terms are the owner's to agree to: the assistant never ticks them, not even from a card the owner pressed.
+  if (c.principal.assistant)
+    throw new ApiError('forbidden', tServer(await localeOf(c), 'managed.offsite.linkYourself'), {
+      details: { code: 'backup_offsite_failed', step: 'link' },
+    });
+  // A restore waiting for its answers comes first, before control is asked anything: the backup service would refuse
+  // the copy only after Link Backup was on for the whole account.
+  if (c.services.maintenance.quarantined)
+    throw new ApiError('conflict', tServer(await localeOf(c), 'managed.offsite.restoring'), {
+      details: { code: 'backup_offsite_failed' },
+    });
+  const link = linkOf(c.services);
+  const set = c.manager?.linkBackupSet?.bind(c.manager);
+  const choice = link ? linkChoiceOf(link.view().link, link.running()) : null;
+  if (!link || !set || !choice?.available) throw await linkRefused(c);
+  const backup = port(c);
+  // Accepted before control and the service are called: making the copy's repository at Link takes a while.
+  await c.services.pipeline.transactAccount(async () => {});
+  // Asked also when Link Backup looks on already: what this box last heard may be an hour old (turned off on the
+  // account site or on another box since), and control records the terms the owner ticked here. Turning on what is on
+  // changes nothing there.
+  await externalEffect('backup.offsite', () => set({ on: true, terms: input.terms })).catch(
+    async (err: unknown) => {
+      throw await switchRefusal(c, err);
+    },
+  );
+  await link.refresh().catch(() => {});
+  const res = await externalEffect('backup.offsite', () =>
+    backup.call('PUT', '/v1/offsite', { provider: 'link' }, { deadlineMs: SET_DEADLINE_MS }),
+  );
+  if (res.status !== 200) throw await refusal(c, res);
+  await audit(c, 'backup.offsite_set', { provider: 'link', terms: input.terms.version });
+  // What bringing the box back takes changed: the passkey's locked copies follow.
+  noteDestinationChanged(c.services);
+  return answerNow(c);
+}
+
+/**
+ * Link Backup off for the account, as the owner's Turn off of a Link copy says. A box whose Link doesn't run any more
+ * (the manager's 404, or control's `link_off` refusal passed on) has nothing to turn off there; the copy here goes all
+ * the same.
+ */
+async function linkBackupOff(c: SessionOpContext): Promise<void> {
+  const set = c.manager?.linkBackupSet?.bind(c.manager);
+  if (!set) return;
+  try {
+    await externalEffect('backup.offsite', () => set({ on: false }));
+  } catch (err) {
+    const gone = err instanceof ManagerCallError && (err.status === 404 || err.refusal.includes('link_off'));
+    if (!gone) throw await switchRefusal(c, err);
+  }
+  await linkOf(c.services)
+    ?.refresh()
+    .catch(() => {});
 }
 
 // biome-ignore lint/suspicious/noExplicitAny: each handler receives its op's parsed input.
@@ -246,13 +435,14 @@ export const BACKUP_OFFSITE_HANDLERS: Readonly<Record<string, Handler>> = {
     const parsed = BackupOffsiteServiceDoc.safeParse(res.body);
     if (!parsed.success)
       throw new ApiError('conflict', reason(res.body), { details: { code: 'backup_unavailable' } });
-    const offsite = offsiteOf(parsed.data);
+    const offsite = offsiteOf(parsed.data, linkNow(c.services));
     kept.set(c.services, { at: c.services.clock().getTime(), offsite });
-    return { offsite };
+    return answerFor(c, offsite);
   },
 
   'backup.setOffsite': async (c, input: SetInput) => {
     requirePerson(c.principal);
+    if (input.provider === 'link') return setLink(c, input);
     const backup = port(c);
     const repository = offsiteRepository(input);
     if (!repository)
@@ -288,6 +478,14 @@ export const BACKUP_OFFSITE_HANDLERS: Readonly<Record<string, Handler>> = {
   'backup.removeOffsite': async (c) => {
     requirePerson(c.principal);
     const backup = port(c);
+    // A Link copy: Turn off is Link Backup off for the account, at control first (its copies stay readable for a while).
+    // A read-only one (Link Backup off or Link ended, as this box last heard) is only stopped here: that view can be an
+    // hour old, and turning Link Backup off from it could undo someone turning it on again elsewhere.
+    const before = await offsiteNow(c.services, { fresh: true }).catch(() => undefined);
+    if (before?.provider === 'link' && !linkSpaceOf(linkNow(c.services)).readOnly) {
+      await c.services.pipeline.transactAccount(async () => {});
+      await linkBackupOff(c);
+    }
     const res = await externalEffect('backup.offsite', () => backup.call('DELETE', '/v1/offsite'));
     if (res.status !== 200) throw await refusal(c, res);
     await audit(c, 'backup.offsite_removed', {});

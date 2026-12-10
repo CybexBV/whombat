@@ -2,18 +2,21 @@ import { treeCatalogs } from '../../tree';
 
 /**
  * Whombat Link on the account site (`managed/link.ts`): the `/link` page, Your Whombats, the plan's and each Whombat's
- * Link state, its price, the notices while Link ends and the refusals. `{price}` and `{priceYear}` are the contracts'
- * prices in the same language, `{max}` the Whombats a free month may link.
+ * Link state, its price, the notices while Link ends and the refusals. `{price}` and `{priceYear}` are the price by the
+ * month and by the year, `{monthLine}`, `{yearLine}` and `{both}` with the boxes it covers and each one more
+ * (`managed/link-offer.ts`, from control's offer), `{max}` the Whombats a free month may link.
  */
 export const LINK_ACCOUNT_WORDS = treeCatalogs(
   'hostManaged.linkAccount',
   {
     kicker: 'WHOMBAT LINK',
     tip: 'Whombat Link lets you reach your Whombat from anywhere. Everything you keep stays on your Whombat.',
-    price: '{price} or {priceYear} for each Whombat, VAT included.',
-    priceMonth: '{price} for each Whombat, VAT included.',
-    paidMonth: 'You pay {price} for each Whombat, VAT included.',
-    paidYear: 'You pay {priceYear} for each Whombat, VAT included.',
+    price: '{both}, VAT included.',
+    priceMonth: '{monthLine}, VAT included.',
+    paidMonth: 'You pay {monthLine}, VAT included.',
+    paidYear: 'You pay {yearLine}, VAT included.',
+    paidEarlier:
+      'You pay {price}, VAT included: your earlier price, which you keep while you have one Whombat.',
     trial: 'Your first month is free. No card needed.',
     freeUntil: 'Free until {day}',
     freeForGood: 'Free for good',
@@ -21,7 +24,7 @@ export const LINK_ACCOUNT_WORDS = treeCatalogs(
     offForGood: '{percent}% off for good',
     withCode: '{line}, with the code {code}',
     fromCode: 'With the code {code}',
-    thenFrom: 'Then {price} for each Whombat from {day}, VAT included.',
+    thenFrom: 'From {day}: {price}, VAT included.',
     interval: 'How to pay',
     month: '{price}',
     year: '{priceYear}',
@@ -38,6 +41,24 @@ export const LINK_ACCOUNT_WORDS = treeCatalogs(
     backToPage: 'Back to the payment page ({price})',
     termsAgree: 'I agree to the',
     termsLink: 'Whombat Subscription Terms',
+    /** The account page's Link Backup row (`managed/link-backup.ts`). */
+    backup: {
+      title: 'Link Backup',
+      off: 'Off. Whombat Link can keep a copy of your Whombats’ backups, {quota} for your account.',
+      on: 'On · {usage}',
+      readOnly: 'Off · your copies are kept until {day}, then deleted.',
+      space: '{name} · {size}',
+      spaceCopied: '{name} · {size} · copied {when}',
+      spaceGone: '{name} · {size} · to be deleted on {day}',
+      unnamed: 'A Whombat',
+      needsLink: 'Link Backup comes with Whombat Link.',
+      lead: 'Once a day each Whombat copies its newest backup to Whombat Link, locked with a key only you have.',
+      turnOn: 'Turn on',
+      turnOff: 'Turn off',
+      offLead:
+        'Whombat Link stops keeping copies for all your Whombats. The copies there stay {days} days, then they’re deleted.',
+      cancel: 'Cancel',
+    },
     linkTitle: 'Add your Whombat',
     linkSub: 'Enter the code your Whombat shows on its screen.',
     signedOutSub:
@@ -139,6 +160,7 @@ export const LINK_ACCOUNT_WORDS = treeCatalogs(
       promotion_code_invalid: 'That code doesn’t work. Check it, or leave it empty.',
       checkout_busy: 'Try again in a moment.',
       link_no_boxes: 'Add a Whombat first, then subscribe.',
+      link_off: 'Link Backup works while Whombat Link runs. Subscribe first, then turn it on.',
       link_country:
         'Whombat Link is only sold in EU countries for now. Your Whombat keeps working at home without it.',
       promotion_code_on_payment_page: 'Enter the code on the payment page: it has a field for it.',
@@ -154,15 +176,16 @@ export const LINK_ACCOUNT_WORDS = treeCatalogs(
       unavailable: 'Couldn’t reach Whombat. Check your connection and try again.',
       failed: 'That didn’t work. Try again.',
     },
-    priceEither: '{price} or {priceYear}',
   },
   {
     kicker: 'WHOMBAT LINK',
     tip: 'Met Whombat Link bereik je je Whombat overal vandaan. Alles wat je bewaart, blijft op je Whombat.',
-    price: '{price} of {priceYear} per Whombat, inclusief btw.',
-    priceMonth: '{price} per Whombat, inclusief btw.',
-    paidMonth: 'Je betaalt {price} per Whombat, inclusief btw.',
-    paidYear: 'Je betaalt {priceYear} per Whombat, inclusief btw.',
+    price: '{both}, inclusief btw.',
+    priceMonth: '{monthLine}, inclusief btw.',
+    paidMonth: 'Je betaalt {monthLine}, inclusief btw.',
+    paidYear: 'Je betaalt {yearLine}, inclusief btw.',
+    paidEarlier:
+      'Je betaalt {price}, inclusief btw: je eerdere prijs, die je houdt zolang je één Whombat hebt.',
     trial: 'Je eerste maand is gratis. Geen kaart nodig.',
     freeUntil: 'Gratis tot {day}',
     freeForGood: 'Voor altijd gratis',
@@ -170,7 +193,7 @@ export const LINK_ACCOUNT_WORDS = treeCatalogs(
     offForGood: 'Voor altijd {percent}% korting',
     withCode: '{line}, met de code {code}',
     fromCode: 'Met de code {code}',
-    thenFrom: 'Daarna {price} per Whombat vanaf {day}, inclusief btw.',
+    thenFrom: 'Vanaf {day}: {price}, inclusief btw.',
     interval: 'Hoe je betaalt',
     month: '{price}',
     year: '{priceYear}',
@@ -187,6 +210,23 @@ export const LINK_ACCOUNT_WORDS = treeCatalogs(
     backToPage: 'Terug naar de betaalpagina ({price})',
     termsAgree: 'Ik ga akkoord met de',
     termsLink: 'Whombat-abonnementsvoorwaarden',
+    backup: {
+      title: 'Link Backup',
+      off: 'Uit. Whombat Link kan een kopie van de back-ups van je Whombats bewaren, {quota} voor je account.',
+      on: 'Aan · {usage}',
+      readOnly: 'Uit · je kopieën blijven tot {day} bewaard en worden daarna verwijderd.',
+      space: '{name} · {size}',
+      spaceCopied: '{name} · {size} · gekopieerd {when}',
+      spaceGone: '{name} · {size} · wordt verwijderd op {day}',
+      unnamed: 'Een Whombat',
+      needsLink: 'Link Backup hoort bij Whombat Link.',
+      lead: 'Eén keer per dag kopieert elke Whombat zijn nieuwste back-up naar Whombat Link, afgesloten met een sleutel die alleen jij hebt.',
+      turnOn: 'Aanzetten',
+      turnOff: 'Uitzetten',
+      offLead:
+        'Whombat Link bewaart geen kopieën meer voor al je Whombats. De kopieën die er staan blijven nog {days} dagen en worden daarna verwijderd.',
+      cancel: 'Annuleren',
+    },
     linkTitle: 'Voeg je Whombat toe',
     linkSub: 'Vul de code in die je Whombat op zijn scherm laat zien.',
     signedOutSub:
@@ -293,6 +333,7 @@ export const LINK_ACCOUNT_WORDS = treeCatalogs(
       promotion_code_invalid: 'Die code werkt niet. Controleer hem, of laat het veld leeg.',
       checkout_busy: 'Probeer het zo nog eens.',
       link_no_boxes: 'Voeg eerst een Whombat toe en neem dan een abonnement.',
+      link_off: 'Link Backup werkt zolang Whombat Link loopt. Neem eerst een abonnement en zet het dan aan.',
       link_country:
         'Whombat Link is voorlopig alleen te koop in EU-landen. Je Whombat blijft thuis gewoon werken zonder.',
       promotion_code_on_payment_page: 'Vul de code in op de betaalpagina: daar is een veld voor.',
@@ -310,6 +351,5 @@ export const LINK_ACCOUNT_WORDS = treeCatalogs(
       unavailable: 'Whombat was niet bereikbaar. Controleer je verbinding en probeer het opnieuw.',
       failed: 'Dat lukte niet. Probeer het opnieuw.',
     },
-    priceEither: '{price} of {priceYear}',
   },
 );

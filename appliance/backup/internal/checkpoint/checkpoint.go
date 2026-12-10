@@ -128,6 +128,13 @@ func (r *Runner) Run(ctx context.Context, opts Options) (*Result, error) {
 		return nil, err
 	}
 	defer lock.Unlock()
+	// A Whombat brought back from a copy at Whombat Link reads its backups there but can't write there: it backs up to
+	// its own disk from now on, with Link as the copy.
+	if moved, err := dest.LeaveLinkSpace(ctx, c); err != nil {
+		r.logf("leaving the copy at Whombat Link it was brought back from: %v", err)
+	} else if moved {
+		r.logf("brought back from Whombat Link: backups go to this Whombat's own disk now, with a copy at Whombat Link")
+	}
 	d, err := state.LoadDestination(c)
 	if err != nil {
 		return nil, err

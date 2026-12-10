@@ -143,6 +143,18 @@ type RuntimePasskeyRecordGetRequest = device.PasskeyRecordGetRequest
 // RuntimePasskeyRecordGetResponse is the same schema as device.PasskeyRecordGetResponse.
 type RuntimePasskeyRecordGetResponse = device.PasskeyRecordGetResponse
 
+// RuntimeLinkBackupAccessRequest is the same schema as device.BackupAccessRequest.
+type RuntimeLinkBackupAccessRequest = device.BackupAccessRequest
+
+// RuntimeLinkBackupAccessResponse is the same schema as device.BackupAccessResponse.
+type RuntimeLinkBackupAccessResponse = device.BackupAccessResponse
+
+// RuntimeLinkBackupSetRequest is the same schema as device.LinkBackupSetRequest.
+type RuntimeLinkBackupSetRequest = device.LinkBackupSetRequest
+
+// RuntimeLinkBackupSetResponse is the same schema as device.LinkBackupSetResponse.
+type RuntimeLinkBackupSetResponse = device.LinkBackupSetResponse
+
 // RuntimePushRegisterRequest is the same schema as device.PushRegisterRequest.
 type RuntimePushRegisterRequest = device.PushRegisterRequest
 
@@ -1822,6 +1834,8 @@ type LocalLinkStatus struct {
 	Label             *string            `json:"label,omitempty"`
 	Email             *string            `json:"email,omitempty"`
 	CheckedAt         *string            `json:"checkedAt,omitempty"`
+	Offer             *device.LinkOffer  `json:"offer,omitempty"`
+	Backup            *LocalLinkBackup   `json:"backup,omitempty"`
 }
 
 type SupportGrant struct {
@@ -2121,6 +2135,14 @@ type LocalLinkPending struct {
 	Code      string `json:"code"`
 	URL       string `json:"url"`
 	ExpiresAt string `json:"expiresAt"`
+}
+
+type LocalLinkBackup struct {
+	On         bool    `json:"on"`
+	QuotaBytes int64   `json:"quotaBytes"`
+	UsedBytes  int64   `json:"usedBytes"`
+	DeleteAt   *string `json:"deleteAt,omitempty"`
+	HeldUntil  *string `json:"heldUntil,omitempty"`
 }
 
 // DeskAskKind is one of "approval", "question".
@@ -4701,6 +4723,50 @@ func ParseRuntimePasskeyRecordGetResponse(data []byte) (*RuntimePasskeyRecordGet
 }
 
 var _ = register("RuntimePasskeyRecordGetResponse", func(data []byte) (any, error) { return ParseRuntimePasskeyRecordGetResponse(data) })
+
+// ParseRuntimeLinkBackupAccessRequest validates data against the RuntimeLinkBackupAccessRequest JSON Schema and decodes it.
+func ParseRuntimeLinkBackupAccessRequest(data []byte) (*RuntimeLinkBackupAccessRequest, error) {
+	v := new(RuntimeLinkBackupAccessRequest)
+	if err := schemas.Decode("RuntimeLinkBackupAccessRequest", data, v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+var _ = register("RuntimeLinkBackupAccessRequest", func(data []byte) (any, error) { return ParseRuntimeLinkBackupAccessRequest(data) })
+
+// ParseRuntimeLinkBackupAccessResponse validates data against the RuntimeLinkBackupAccessResponse JSON Schema and decodes it.
+func ParseRuntimeLinkBackupAccessResponse(data []byte) (*RuntimeLinkBackupAccessResponse, error) {
+	v := new(RuntimeLinkBackupAccessResponse)
+	if err := schemas.Decode("RuntimeLinkBackupAccessResponse", data, v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+var _ = register("RuntimeLinkBackupAccessResponse", func(data []byte) (any, error) { return ParseRuntimeLinkBackupAccessResponse(data) })
+
+// ParseRuntimeLinkBackupSetRequest validates data against the RuntimeLinkBackupSetRequest JSON Schema and decodes it.
+func ParseRuntimeLinkBackupSetRequest(data []byte) (*RuntimeLinkBackupSetRequest, error) {
+	v := new(RuntimeLinkBackupSetRequest)
+	if err := schemas.Decode("RuntimeLinkBackupSetRequest", data, v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+var _ = register("RuntimeLinkBackupSetRequest", func(data []byte) (any, error) { return ParseRuntimeLinkBackupSetRequest(data) })
+
+// ParseRuntimeLinkBackupSetResponse validates data against the RuntimeLinkBackupSetResponse JSON Schema and decodes it.
+func ParseRuntimeLinkBackupSetResponse(data []byte) (*RuntimeLinkBackupSetResponse, error) {
+	v := new(RuntimeLinkBackupSetResponse)
+	if err := schemas.Decode("RuntimeLinkBackupSetResponse", data, v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+var _ = register("RuntimeLinkBackupSetResponse", func(data []byte) (any, error) { return ParseRuntimeLinkBackupSetResponse(data) })
 
 // ParseUpdateChannelRequest validates data against the UpdateChannelRequest JSON Schema and decodes it.
 func ParseUpdateChannelRequest(data []byte) (*UpdateChannelRequest, error) {

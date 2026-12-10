@@ -6,6 +6,11 @@ Phase 1 of Whombat Link in the hosted app at app.whombat.com (and dev.whombat.co
 builder A of the Whombat Link build. Phase 1 is additive and reversible: screens leave the flow, their code stays and
 compiles, and phase 2 deletes it.
 
+*In part superseded by `docs/decisions/link-per-account.md` LPA-01, LPA-04 and LPA-27: Link is priced per account
+(“€4 a month for up to 3 Whombats, €1.50 a month for each one more”), every price line below is worded from control's
+offer instead of a per-Whombat constant, and the account page has a Link Backup card. The quoted €2.50 and €25 lines
+are the earlier price.*
+
 ## AP-9700 Sign-up is open and sign-in is the only door
 
 The sign-in page always reads as open sign-up: no waitlist button, no invite-only or waitlist wording, no held invite

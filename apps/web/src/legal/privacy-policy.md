@@ -1,4 +1,4 @@
-> Version `2026-11-27`.
+> Version `2026-12-09`.
 
 # Whombat Privacy Policy
 
@@ -19,7 +19,8 @@ described under Notifications below, which you can turn off.
   (which you can turn off) and what you send us yourself, such as a report to the Whombat Team. There is no standing vendor login: we only get into your Whombat when you turn on remote
   help, for the time you choose.
 - Our cloud keeps only what it needs to run your account and Whombat Link: your email address, your Whombats with
-  their names, addresses and Link state, and your subscription.
+  their names, addresses and Link state, and your subscription. If you turn on Link Backup, also an encrypted copy of
+  your Whombats' backups that we can't open.
 - We don't store IP addresses. Where we need to recognize a network (for example to stop abuse), we keep a keyed
   hash of it instead. The one exception is the login log of our own servers, which only our staff log in to.
 - No analytics, no advertising, no tracking cookies, no session recordings. We never sell your data and we never use
@@ -76,6 +77,15 @@ you change it, whether Link is
 on, starting, ending or off and since when, and when it last asked us for a connection. The one-time code a Whombat
 shows to join your account lives 15 minutes. If we give you free time, we keep how long and a short note why. We use
 this to run Whombat Link and to know what your subscription covers.
+
+**Link Backup.** Only if you turn it on (it is off unless you do): an encrypted copy of each of your Whombats'
+backups, and of your Whombat Home boxes' backup files. Your Whombat locks the copy before it leaves, with a key only you
+have, so we can't read what is in it. We keep, for each Whombat: the size and name of each file of the copy, when it
+was written and when it was deleted, and how much of your space the copies use. Deleted files wait 30 days before they
+are gone, so a Whombat that deletes too much can be brought back. We use this to keep the copy, to keep to your space,
+and to warn you when a Whombat removes most of its backups. The copies are stored at Hetzner's Object Storage in
+Germany. When you turn Link Backup off or your Whombat Link ends, nothing new is copied, the copies stay readable for
+30 days, and then we delete them.
 
 **Your Whombats.** For each Whombat: its serial number and model, its public keys, the name you gave it, when it was
 set up, and when it was last online. Every few minutes a Whombat reports its health: software version, uptime, update
@@ -200,7 +210,8 @@ after 30 days). Both are needed for what the visitor asked for, and neither is u
 
 We use a small number of service providers, under agreements that only let them process data for us:
 
-- **Hetzner Online GmbH** (Germany) hosts our servers, in Germany.
+- **Hetzner Online GmbH** (Germany) hosts our servers, in Germany, and keeps Link Backup's encrypted copies in its
+  Object Storage, in Germany.
 - **Cloudflare, Inc.** sits in front of our websites and services: it answers for their names (DNS), delivers and
   protects them. It handles the web traffic to them for us, including visitors' IP addresses, but not the content
   between your devices and your Whombat, which stays end-to-end encrypted.
@@ -263,6 +274,8 @@ provider is certified, and otherwise on the European Commission's Standard Contr
 - **Emails your Whombat sent through Whombat Link:** a short reference to each for 7 days; your two email choices as
   long as your Whombat is in your account.
 - **Shared links:** until you remove them or they expire.
+- **Link Backup:** while it is on. A file a Whombat deletes is kept 30 days, then deleted. When you turn Link Backup
+  off or your Whombat Link ends, the copies are deleted 30 days later, unless you turn it on again before.
 - **Feedback reports:** until your Whombat collects them, and never longer than 7 days.
 - **Reports to the Whombat Team:** until 90 days after the report is closed. When you withdraw it, delete your account
   or take the Whombat out of Whombat Link: from our servers at once, and from the Whombat Team's list of reports within

@@ -267,6 +267,11 @@ const LOCAL_SCHEMAS = [
   'RuntimePasskeyRecordPutResponse',
   'RuntimePasskeyRecordGetRequest',
   'RuntimePasskeyRecordGetResponse',
+  // Link Backup through the box (4.25; Whombat link-per-account.md).
+  'RuntimeLinkBackupAccessRequest',
+  'RuntimeLinkBackupAccessResponse',
+  'RuntimeLinkBackupSetRequest',
+  'RuntimeLinkBackupSetResponse',
   'UpdateChannelRequest',
   'UpdateChannelSetRequest',
   'UpdateChannelResponse',

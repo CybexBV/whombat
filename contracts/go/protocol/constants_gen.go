@@ -126,12 +126,15 @@ const (
 	BoxAssetLinksMaxAgeS     = 86400
 
 	// Whombat Link (4.4; Whombat whombat-link.md).
-	LinkCodePattern   = "^[ABCDEFGHJKMNPQRTVWXY]{4}-[ABCDEFGHJKMNPQRTVWXY]{4}$"
-	LinkCodeTTLS      = 900
-	LinkPagePath      = "/link"
-	LinkGraceS        = 604800
-	LinkTrialDays     = 30
-	LinkTrialBoxesMax = 2
+	LinkCodePattern            = "^[ABCDEFGHJKMNPQRTVWXY]{4}-[ABCDEFGHJKMNPQRTVWXY]{4}$"
+	LinkCodeTTLS               = 900
+	LinkPagePath               = "/link"
+	LinkGraceS                 = 604800
+	LinkTrialDays              = 30
+	LinkTrialBoxesMax          = 3
+	LinkBoxesIncluded          = 3
+	LinkBackupKeepAfterEndDays = 30
+	LinkBackupTrashDays        = 30
 
 	// Claim ceremony (CC-01, CC-06).
 	ClaimCodeAlphabet    = "ABCDEFGHJKMNPQRTVWXY"

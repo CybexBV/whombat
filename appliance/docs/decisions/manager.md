@@ -3147,3 +3147,27 @@ with the management key; control's answer checked against the contract and answe
   `TestLinkOnlyOffDeliversLeaveAfterOutage`, `TestLinkOnlyNeverCarried`, `TestLinkOnlyOwnAddressFollowsLink`,
   `TestLinkOnlyRecoveryWatchdogAndSocketLoss`, `TestLinkOnlyAPIUserEnforced`; `manager/cmd/whombat-manager`
   `TestLinkOnlyCLIGuards`.
+
+## MG-201 Link Backup through the manager, and who may ask for its access (2026-12-09; Whombat link-per-account.md, offsite-copy.md OFS-16…23, contracts 4.25)
+
+- Whombat Link keeps a copy of the box's backups in the account's own space (Link Backup). Two routes forward the
+  device ops the way the shared links do (`share.go`), body checked, signed, control's answer checked and passed on:
+  `POST /v1/link/backup-access` (`backup.access`: the space's address and a token for 24 hours) and
+  `POST /v1/link/backup` (`link.backup.set`: the owner turns Link Backup on with the terms, or off).
+- **Callers.** Only the backup service's user (`whombat-backup`, found by name at start) and root may call the access
+  route: the backup service asks for the token itself before each copy, so it lives only in the process that uses it
+  and never passes through the runtime or a file; root because a restore from Link reads as root. The runtime never
+  needs a token. Only the runtime may turn Link Backup on or off. The backup units join the group `whombat-api` to
+  reach the socket.
+- The manager never logs or keeps the token. It keeps `link.backup.set`'s answer in the Link state at once (as it
+  keeps control's `offer` and `backup` from `link.status`), so the runtime's next read says the change.
+- **Gates.** Access goes to control whenever control knows the box (any state but off), Link ended too: the copies
+  stay readable for 30 days after Link or Link Backup ends, so a box can list them and be brought back from them, and
+  control's answer says the space only reads. The switch is a Link feature: 404 `unavailable` while Link doesn't run.
+  Both: 503 `control_unreachable` with Retry-After when control can't be reached; control's own 503 `unavailable` (no
+  storage for Link Backup) is a refusal, 502 `control_refused` with `unavailable` first, not an outage to wait for;
+  other refusals 502 with control's code first (`link_backup_off`, `link_off`, `rate_limited`, `terms_required`,
+  `terms_outdated`). The manager gives up after 40 s, before the backup service (45 s).
+- Checked: `manager/internal/broker` `TestLinkBackupForwarded`, `TestLinkBackupAccessForTheBackupService`,
+  `TestLinkBackupAccessNotForTheRuntime`, `TestLinkBackupAccessAfterLinkEnded`; `manager/internal/link`
+  `TestOfferAndLinkBackupInTheState`.

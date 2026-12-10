@@ -31,13 +31,13 @@ import {
   linkCountryReady,
   linkDiscountLine,
   linkHomeOf,
+  linkJoinLine,
   linkNeedsBox,
   linkOpenPageInterval,
   linkPagePath,
   linkPlanAction,
   linkPlanActionText,
   linkPlanLine,
-  linkPlanRuns,
   linkPlanTone,
   linkPriceLine,
   linkYearly,
@@ -48,6 +48,7 @@ import {
   pollLinkAddress,
   SUBSCRIPTION_TERMS_VERSION,
   signInErrorText,
+  whombatLinkText,
   withPasskeyAsk,
 } from '@whombat/client/managed';
 import { useOwnNameCheck } from '@whombat/client/managed/react';
@@ -174,7 +175,7 @@ export function LinkSignedOutScreen({
 
 export type LinkStep =
   | { kind: 'enter' }
-  | { kind: 'found'; lookup: LinkLookup; plan: LinkAccount['plan'] | null }
+  | { kind: 'found'; lookup: LinkLookup; plan: LinkAccount['plan'] | null; offer?: LinkAccount['offer'] }
   | {
       kind: 'done';
       box: LinkedBox;
@@ -353,10 +354,8 @@ export function LinkCodeScreen(props: LinkCodeScreenProps) {
     );
   }
   if (step.kind === 'found') {
-    const { lookup, plan } = step;
-    const runs = plan ? linkPlanRuns(plan) : false;
-    const price = plan ? linkPriceLine(plan, undefined, currentLocale()) : T.priceMonth;
-    const after = lookup.trial ? T.trial : runs ? `${T.joins} ${price}` : `${T.needsPlan} ${price}`;
+    const { lookup, plan, offer } = step;
+    const after = lookup.trial ? T.trial : linkJoinLine(plan, undefined, currentLocale(), offer);
     // A control that asks for the terms names their version; an older one takes none.
     const askTerms = !lookup.linked && lookup.termsVersion !== undefined;
     // A Whombat nobody set up yet (it has no name): linking it is the setup's first step.
@@ -689,7 +688,7 @@ export function LinkCodeFlow({
         control.linkLookup(normal),
         control.linkAccount?.().catch(() => null) ?? Promise.resolve(null),
       ]);
-      setStep({ kind: 'found', lookup, plan: account?.plan ?? null });
+      setStep({ kind: 'found', lookup, plan: account?.plan ?? null, offer: account?.offer });
     } catch (e) {
       setError(linkAccountErrorText(e, currentLocale()));
     } finally {
@@ -890,11 +889,13 @@ export function PlanCard({
   // The portal said Stripe has no subscription yet (`no_subscription`): the card offers Subscribe instead.
   const [noSubscription, setNoSubscription] = useState(false);
   const { plan } = account;
+  // The prices on this card are control's offer (the built-in one from an older control), in the page's language.
+  const P = whombatLinkText(currentLocale(), account.offer);
   const planAction = linkPlanAction(plan);
   const action = noSubscription && planAction === 'manage' ? 'subscribe' : planAction;
   const line = linkPlanLine(plan, undefined, currentLocale());
   const discount = linkDiscountLine(plan, undefined, currentLocale());
-  const price = plan.state === 'comp' ? null : linkPriceLine(plan, undefined, currentLocale());
+  const price = plan.state === 'comp' ? null : linkPriceLine(plan, undefined, currentLocale(), account.offer);
   // Nothing to pay for without a linked Whombat: no Subscribe, one line to link one (the free month starts then).
   const needsBox = linkNeedsBox(plan, action);
   // Paying starts on Stripe's page, by the month or the year chosen here, with Stripe's own field for a code; once
@@ -932,7 +933,7 @@ export function PlanCard({
         <li className={`${styles.row} ${styles.rowWrap}`}>
           <div className={styles.rowMain}>
             <span className={styles.rowTitle}>{T.plan}</span>
-            <span className={styles.rowMeta}>
+            <span className={`${styles.rowMeta} ${styles.rowMetaDot}`}>
               <StatusDot tone={linkPlanTone(plan)} size={8} label={line} /> {line}
             </span>
             {discount && (
@@ -972,8 +973,8 @@ export function PlanCard({
               value={payBy}
               onChange={setPayBy}
               options={[
-                { value: 'year', label: T.yearChoice },
-                { value: 'month', label: T.month },
+                { value: 'year', label: P.yearChoice },
+                { value: 'month', label: P.month },
               ]}
             />
             <span className={styles.hint} id={hintId}>
@@ -1004,7 +1005,7 @@ export function PlanCard({
               void go(backTo);
             }}
           >
-            {T.backToPage(backTo === 'year' ? T.year : T.month)}
+            {P.backToPage(backTo === 'year' ? P.year : P.month)}
           </Button>
         </div>
       )}

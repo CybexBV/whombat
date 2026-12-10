@@ -95,10 +95,16 @@ function fixtureSession(
   // Backup options and the list of backups (backup-options.md AP-6800): blackbox's, like the mocks.
   const backups = createFakeBackupOptions({ available: options.backupOptions !== false });
   if (options.backupFake) backups.set(options.backupFake);
-  // The copy somewhere else for review shots (`ok` or `failing`); none by default, so Backups offers it.
+  // The copy somewhere else for review shots (`ok`, `failing`, at Whombat Link `link` or `linkReadOnly`, read-only
+  // after Link itself ended `linkEnded`, or none with Whombat Link offered `linkChoice`); none by default, so Backups
+  // offers it.
   const offsite = import.meta.env.VITE_FIXTURE_OFFSITE;
-  if ((offsite === 'ok' || offsite === 'failing') && options.backupFake?.offsite === undefined)
-    backups.set({ offsite });
+  if (options.backupFake?.offsite === undefined) {
+    if (offsite === 'ok' || offsite === 'failing' || offsite === 'link' || offsite === 'linkReadOnly')
+      backups.set({ offsite, linkChoice: offsite.startsWith('link') });
+    if (offsite === 'linkEnded') backups.set({ offsite: 'linkReadOnly', linkChoice: false });
+    if (offsite === 'linkChoice') backups.set({ linkChoice: true });
+  }
   // Getting one thing back from a backup (backup-look.md AP-6940).
   const look = createFakeBackupLook({
     available: options.backupOptions !== false,

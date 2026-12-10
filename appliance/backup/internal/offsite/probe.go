@@ -34,6 +34,10 @@ const (
 	StepPair       = "pair"       // the main place needs other credentials of the same kind (two buckets, two keys)
 	StepMain       = "main"       // the main place's backups couldn't be read
 	StepCopy       = "copy"       // the copy itself stopped
+	// Whombat Link's Link Backup (link.go):
+	StepLink = "link" // Whombat Link didn't give access: Link or Link Backup is off, or it ended and the copy is read-only
+	StepFull = "full" // the account's space at Whombat Link is full, even after clearing older copies there
+	StepHeld = "held" // new copies wait until removed ones Whombat Link keeps 30 days are deleted (access's heldUntil)
 )
 
 // Reasons are the English sentences of each step.
@@ -50,6 +54,9 @@ var Reasons = map[string]string{
 	StepPair:       "Your backups already go to a bucket with another key. Whombat can keep a copy in a second bucket only with the same key.",
 	StepMain:       "Whombat couldn't read the backups at their main place, so nothing was copied.",
 	StepCopy:       "Copying the backups to the second place stopped before it finished.",
+	StepLink:       "Whombat Link didn't let this Whombat copy its backups. Check that Whombat Link and Link Backup are on.",
+	StepFull:       "Your space at Whombat Link is full, even after clearing older copies.",
+	StepHeld:       "Your space at Whombat Link is full of removed copies it keeps for 30 days; copying starts again once the oldest are deleted.",
 }
 
 // Error is a step that failed, with the person's sentence and what went wrong technically (logs only).

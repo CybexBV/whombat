@@ -29,7 +29,10 @@ decision gets a row in the section it belongs to.
 | LNK-80…LNK-82, LNK-90…LNK-92 | After linking, the link page opens the new Whombat's claim by itself, in plain words. (`whombat-link.md`) |
 | LNK-93…LNK-96, LE-15 | Easy says only what Link gives, and keeping Link is one press away. (`whombat-link.md`, `link-email.md`) |
 | ENV-01…ENV-06, ENV-23 | One environment, production; people see Production and Beta, and Production moves only by `promote`. (`one-environment.md`) |
-| ENV-07…ENV-10, ENV-13, ENV-20, ENV-21 | Link is sold at €2.50 a month or €25 a year incl. VAT, first month free, in EU countries for now. (`one-environment.md`) |
+| ENV-07…ENV-10, ENV-13, ENV-20, ENV-21 | Link is paid by the month or the year, first month free, in EU countries for now. (`one-environment.md`) |
+| LPA-01…LPA-05, LPA-30 | Link is one subscription per account: €4 a month for up to 3 boxes, €1.50 for each one more, earlier prices kept and shown; control says the price and the apps word it. (`link-per-account.md`) |
+| LPA-10…LPA-17, LPA-22…LPA-25, LPA-31 | Link Backup, the owner's choice, keeps an encrypted copy of the boxes' backups at Hetzner, add-only, deleted 30 days after it ends. (`link-per-account.md`) |
+| LPA-20, LPA-21 | Offline alerts wait out our own outages and come once per account. (`link-per-account.md`) |
 | ENV-11, ENV-12, ENV-14…ENV-16, ENV-22 | The installer and Settings → Reach ask Easy (Link) or Expert (Tailscale); app.whombat.com opens each Whombat. (`one-environment.md`) |
 | ENV-17…ENV-19 | Every control or relay deploy dumps the database first; `candidate` ships to Beta, `promote` to Production. (`one-environment.md`) |
 
@@ -443,7 +446,10 @@ decision gets a row in the section it belongs to.
 | BKO-15…BKO-32, BPL-17, BF-24, BF-25 | Backups keep themselves right and fail closed. (`backup-options.md`, `backup-places.md`, `backup-file.md`) |
 | BKO-33…BKO-36 | One backup item in the Inbox at a time, in plain words. (`backup-options.md`) |
 | BPK-01…BPK-14, BPK-21 | The passkey is the key to the backups: one touch gives the box a key derived from it. (`backup-passkey.md`) |
-| OFS-01…OFS-15 | A second copy of the backups can go to an S3 bucket the person owns. (`offsite-copy.md`) |
+| OFS-01…OFS-23 | A second copy of the backups can go to an S3 bucket the person owns, or to Whombat Link (Link Backup), once a day. (`offsite-copy.md`) |
+| OFS-24, OFS-25 | A Whombat can be brought back from any of the account's copies at Link, then backs up to its own disk with Link as the copy. (`offsite-copy.md`) |
+| LPA-18, LPA-19, LPA-26…LPA-29 | Whombat Link can keep the copy: a choice in Settings → Backups and on the account page, copied daily. (`link-per-account.md`) |
+| HOM-148…HOM-152 | A Home box with its own Link sends its nightly sealed backup to Link Backup when no Whombat keeps it: newest 14 plus 8 weekly. (`home.md`) |
 | BKO-40…BKO-49 | One thing can be brought back from a backup without restoring the whole Whombat. (`backup-look.md`) |
 | BPK-15…BPK-20, BKO-50…BKO-53 | After bringing a Whombat back, the lost box is really stopped. (`backup-passkey.md`, `backup-options.md`) |
 | PRT-01…PRT-26 | What's protected lists everything that holds data, and restore tests prove a backup comes back. (`backup-trust.md`) |

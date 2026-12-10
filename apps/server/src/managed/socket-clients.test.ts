@@ -61,6 +61,29 @@ describe('manager socket response policy', () => {
     expect(calls).toBe(1);
   });
 
+  it('keeps control’s codes of a refusal the manager passed on, only those at the head of its message', async () => {
+    const refusal = (message: string) => JSON.stringify({ error: { code: 'control_refused', message } });
+    const answers = [
+      [502, refusal('conflict link_off: control refused link.backup.set: HTTP 409 {"reason":"x"}')],
+      [502, refusal('rate_limited: control refused link.backup.set: link_off later')],
+      [404, JSON.stringify({ error: { code: 'unavailable', message: 'link_off: Whombat Link is off' } })],
+    ] as const;
+    let i = 0;
+    const path = await listen((_req, res) => {
+      const [status, body] = answers[i++] ?? [500, ''];
+      res.writeHead(status).end(body);
+    });
+    const client = new ManagerSocketClient(path);
+    const refused = () => client.linkBackupSet({ on: false }).catch((err: unknown) => err);
+    expect(await refused()).toMatchObject({
+      status: 502,
+      code: 'control_refused',
+      refusal: ['conflict', 'link_off'],
+    });
+    expect(await refused()).toMatchObject({ refusal: ['rate_limited'] });
+    expect(await refused()).toMatchObject({ status: 404, refusal: [] });
+  });
+
   it('keeps malformed success JSON separate from a manager HTTP error', async () => {
     const path = await listen((_req, res) => res.end('not JSON'));
     const error = await new ManagerSocketClient(path).reportClaimed(claimed).catch((err: unknown) => err);

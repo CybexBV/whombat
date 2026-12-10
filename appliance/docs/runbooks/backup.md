@@ -262,6 +262,42 @@ whombat-backup offsite copy        # now (the unit runs `offsite copy -if-due`)
 whombat-backup offsite status
 ```
 
+### Whombat Link as the second place (Link Backup)
+
+The copy can also go to the account's own space at Whombat Link (provider `link`; Whombat `offsite-copy.md`
+OFS-16…25, decisions `BK-81`, manager `MG-201`). Nothing is typed: the runtime turns Link Backup on for the account
+(the manager's `POST /v1/link/backup`, with the terms the owner ticked) and then sets the place.
+
+- **Access.** Before each set, copy, clearing or read the backup service asks the manager for access
+  (`POST /v1/link/backup-access` on `/run/whombat-manager/api.sock`; the backup units are in the group `whombat-api`).
+  The answer is the space's address and a token for 24 hours. The token is kept in memory and given to restic in its
+  environment only; `offsite.json`, the status and the kit keep the address without it (`rest:https://…/`).
+- **Set.** A box with no main place, or whose main place is a Link space it was brought back from, gets its own disk
+  (`local-repository` in the state directory) as the main place first. The space's repository is opened with the
+  box's password, or made from the main one (`restic init --copy-chunker-params`, the main place as `--from-repo`).
+- **Copy.** The newest of the box's own checkpoints not in the space yet, at most once every 23 hours (Copy now at
+  once), then clearing to 7 daily, 4 weekly and 6 monthly (`restic forget <ids> --prune`). The newest copy is never
+  cleared.
+- **Full.** Link answers 507: the copy clears down to 3 daily, 2 weekly and 2 monthly, prunes and tries once more;
+  still full, the run fails as step `full`. The owner sees it in the Inbox after that one failure.
+- **Read-only.** When Link Backup or Link ended, access says `readOnly` (writes answer 403): nothing is written or
+  cleared and the run fails as step `link`. The copies stay readable for 30 days.
+- **Off.** Turning the copy off in the app turns Link Backup off for the account first, then forgets the place.
+- **Bringing back.** The kit's `offsite` names the space (`provider: "link"`, the address, `repositoryId`), and
+  `GET /v1/adopt/link` lists every Whombat copy of the account (access's `others` of kind `repo`, and the box's own
+  space when it holds a repository: `HEAD config`) by name, size and last write. A new box whose Link runs on the same
+  account adopts with the kit (`POST /v1/adopt`, with `linkSpace: <space id>` for a copy the person chose): the space
+  becomes its main place for the restore, read with a fresh token each time (`linkSpace` in `destination.json`,
+  restic `--no-lock`), and nothing is written there. The first backup after the restore is released moves the box to
+  its own disk (a repository there the kit's password doesn't open goes to `local-repository.set-aside-<time>`) and
+  sets Link as its copy in its own space; when Link can't be reached then, `link-copy-wanted` in the state directory
+  makes later runs try again. `whombat-recovery` can't read a Link space: it has no token.
+
+```sh
+whombat-backup offsite set -provider link   # needs Link on and Link Backup on for the account
+whombat-backup offsite status               # step "link" or "full" when Link refused
+```
+
 ## Recovery kit (BK-15)
 
 Your client builds the kit. It generates the recovery key itself and fetches the backup section from the

@@ -28,6 +28,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/CybexBV/whombat/appliance/backup/internal/linkaccess"
 	"github.com/CybexBV/whombat/appliance/backup/internal/listing"
 	"github.com/CybexBV/whombat/appliance/backup/internal/offsite"
 	"github.com/CybexBV/whombat/appliance/backup/internal/state"
@@ -73,6 +74,11 @@ type Request struct {
 	AdoptEarlier []kit.Adopted
 	// AllowLocal accepts a local path (console and tests; never from the owner's session).
 	AllowLocal bool
+	// LinkSpace: the repository is a Link Backup space at Whombat Link (`rest:https://…/r/<id>/`, a bring back from the
+	// kit's copy there), read with a fresh token from the manager each time; no credentials in the request.
+	LinkSpace bool
+	// linkAccess is the access to Link the caller has just asked for (nil: Configure asks).
+	linkAccess *linkaccess.Access
 }
 
 // Result is the configured destination and what the owner is shown.
@@ -317,6 +323,26 @@ func Configure(ctx context.Context, c *state.Config, req Request) (*Result, erro
 
 	switch kind {
 	case state.KindREST:
+		if req.LinkSpace {
+			if req.RESTUser != "" || req.RESTPassword != "" || req.CACert != "" {
+				return nil, bad("Whombat Link's place takes no credentials")
+			}
+			// Access asked afresh (or just now, by the caller): a kept token may have been taken back since. A refusal
+			// forgets the access, so whatever reads the space next asks for new.
+			a := req.linkAccess
+			if a == nil {
+				if a, err = c.LinkAccessNow(); err != nil {
+					return nil, &DestError{Reason: ReasonLinkSpace, Err: err}
+				}
+			}
+			r, secret, space, err := state.LinkSpaceCredentials(a, req.Repository)
+			if err != nil {
+				return nil, &DestError{Reason: ReasonLinkSpace, Err: err}
+			}
+			repo.Repository, repo.URLSecret, d.LinkSpace = r, secret, space
+			repo.Refused = state.ForgetLinkAccess
+			break
+		}
 		d.RESTUser = req.RESTUser
 		repo.RESTUser, repo.RESTPassword = req.RESTUser, req.RESTPassword
 		if req.RESTUser != "" {
@@ -363,8 +389,10 @@ func Configure(ctx context.Context, c *state.Config, req Request) (*Result, erro
 	default:
 		return nil, Explain(d, err)
 	}
-	d.AppendOnly, err = ProbeAppendOnly(ctx, d, repo)
-	if err != nil {
+	if d.LinkSpace != "" {
+		// Whombat Link never lets a box delete what another box of the account wrote, nor its keys.
+		d.AppendOnly = "verified"
+	} else if d.AppendOnly, err = ProbeAppendOnly(ctx, d, repo); err != nil {
 		d.AppendOnly = "unknown"
 	}
 	d.AppendOnlyChecked = time.Now().UTC()
@@ -406,6 +434,22 @@ func Configure(ctx context.Context, c *state.Config, req Request) (*Result, erro
 	}
 	_, err = state.UpdateStatus(c, func(s *state.Status) { clearPresenceFailure(s) })
 	return res, err
+}
+
+// OwnDisk makes the box's own disk the main place (`local`, its own repository under the state directory): a box with
+// no place that turns Whombat Link's Link Backup on keeps its backups there, with the copy at Link (Whombat
+// link-per-account.md). The repository keeps the box's password; one there already is joined, and one this password
+// doesn't open (made before the box was brought back with another Whombat's key) is set aside for a new one.
+func OwnDisk(ctx context.Context, c *state.Config) (*Result, error) {
+	req := Request{Repository: listing.LocalRepositoryPath(c), AllowInit: true, AllowLocal: true}
+	res, err := Configure(ctx, c, req)
+	if !errors.Is(err, ErrForeignRepository) {
+		return res, err
+	}
+	if err := ownDiskAside(c); err != nil {
+		return nil, err
+	}
+	return Configure(ctx, c, req)
 }
 
 // ProbeAppendOnly qualifies the destination's deletion resistance with the appliance's own credential.

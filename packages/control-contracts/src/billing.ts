@@ -115,22 +115,41 @@ export type BillingProviderName = z.infer<typeof BillingProviderName>;
  * 4.7) and when an org is created (BL-06, BL-24): the one an app shows and sends. Control also accepts the versions in
  * `SUBSCRIPTION_TERMS_ACCEPTED` (`terms_outdated` otherwise); changing the terms means a new id, and so a contracts
  * release. The text is the hosted app's
- * `/legal/subscription-terms`. `2026-11-22`: Whombat Link for people and businesses in EU countries, €2.50 a month or
- * €25 a year a box with VAT, the free month without a card, cancelling any time, money back within 14 days of the first
- * payment, and the grace week when it ends; the seller's address, KvK and VAT number.
+ * `/legal/subscription-terms`. `2026-12-09` (Whombat link-per-account.md): one Whombat Link subscription per account,
+ * €4 a month or €40 a year with VAT for up to three boxes and €1.50 a month or €15 a year for each box beyond them; a
+ * price change only after at least 30 days' notice by e-mail, with the right to cancel before it applies and never a
+ * rise for a period already running; a yearly subscription renewed after its first year can be cancelled at any time
+ * with a month's notice, the unused part refunded; and Link Backup (opt-in, encrypted with keys Cybex never holds,
+ * add-only, its quota, kept 30 days after it ends and then deleted). `2026-11-22`: €2.50 a month or €25 a year a box
+ * with VAT, the free month without a card, cancelling any time, money back within 14 days of the first payment, and the
+ * grace week when it ends; the seller's address, KvK and VAT number.
  */
-export const SUBSCRIPTION_TERMS_VERSION = '2026-11-22';
+export const SUBSCRIPTION_TERMS_VERSION = '2026-12-09';
 
 /**
  * Every Subscription Terms version control accepts, the current one first. A new version keeps the one before it here,
  * so control can go out first and the apps follow at their own pace; control records the version the person accepted.
  * An older version leaves the list once the apps that send it are gone.
  */
-export const SUBSCRIPTION_TERMS_ACCEPTED: readonly string[] = [SUBSCRIPTION_TERMS_VERSION, '2026-11-19'];
+export const SUBSCRIPTION_TERMS_ACCEPTED: readonly string[] = [
+  SUBSCRIPTION_TERMS_VERSION,
+  '2026-11-22',
+  '2026-11-19',
+];
 
 /** Does control take this Subscription Terms version for a new org, a Link confirm or Link's start? */
 export const subscriptionTermsAccepted = (version: string): boolean =>
   SUBSCRIPTION_TERMS_ACCEPTED.includes(version);
+
+/**
+ * The first Subscription Terms version with Link Backup in it. Turning Link Backup on takes this version or a later
+ * accepted one: an account that accepted an earlier version accepts the new one then, and keeps its version otherwise.
+ */
+export const LINK_BACKUP_TERMS_SINCE = '2026-12-09';
+
+/** Does control take this Subscription Terms version for turning Link Backup on? */
+export const linkBackupTermsAccepted = (version: string): boolean =>
+  subscriptionTermsAccepted(version) && version >= LINK_BACKUP_TERMS_SINCE;
 
 /** “I agree to the Whombat Subscription Terms”, ticked when creating an org (BL-21, BL-24). */
 export const SubscriptionTerms = z.strictObject({ version: TermsVersion });

@@ -861,6 +861,7 @@ const TABLE = {
   'backup.moveLocal': DESTRUCTIVE,
   'backup.removeLocal': DESTRUCTIVE_NEVER,
   'backup.adopt': NEVER,
+  'backup.linkCopies': READ,
   'backup.restore': DESTRUCTIVE_NEVER,
   'backup.restoreState': READ,
   'backup.finishRestore': NEVER,

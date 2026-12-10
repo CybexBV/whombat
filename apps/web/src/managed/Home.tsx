@@ -26,9 +26,12 @@ import {
   type KnownAppliance,
   knownFor,
   type LinkAccount,
+  type LinkBackupAccount,
+  type LinkBackupSetBody,
   type LinkedBox,
   type LinkInterval,
   linkAccountErrorText,
+  linkBackupLinkRuns,
   linkCheckoutInput,
   linkNotice,
   linkSubscribed,
@@ -88,6 +91,7 @@ import {
   toCheckout,
   writeLastOpened,
 } from './LinkAccount';
+import { LinkBackupCard } from './LinkBackupCard';
 import m from './managed.module.css';
 import { useManageReach, type WhombatReach } from './manageReach';
 import { webAuthnExists } from './passkeyEnv';
@@ -321,7 +325,7 @@ export function HomeScreen(props: HomeScreenProps) {
         {noticeBox}
         {/* Only a Home box so far: it opens from the top, and both ways to add stay under it. */}
         {yourHomes}
-        <FirstWhombat onAdd={onAdd} />
+        <FirstWhombat onAdd={onAdd} offer={account.offer} />
         <AddHomeBox onPhone={props.onPhone} />
       </>,
     );
@@ -1257,6 +1261,9 @@ export interface AccountScreenProps extends Omit<AccountFrameProps, 'children' |
   openPage?: LinkInterval | null;
   onWhombats?: () => void;
   onDeleteAccount: () => void;
+  /** The account's Link Backup (control 4.25); absent: no card. */
+  linkBackup?: (() => Promise<LinkBackupAccount>) | undefined;
+  linkBackupSet?: ((body: LinkBackupSetBody) => Promise<LinkBackupAccount>) | undefined;
 }
 
 export function AccountScreen(props: AccountScreenProps) {
@@ -1308,6 +1315,11 @@ export function AccountScreen(props: AccountScreenProps) {
         )}
         <PlanCard account={account} onPlan={props.onPlan} openPage={props.openPage ?? null} />
         <p className={styles.about}>{ACCOUNT_TEXT.linkAbout}</p>
+        <LinkBackupCard
+          load={props.linkBackup}
+          set={props.linkBackupSet}
+          linkRuns={linkBackupLinkRuns(account)}
+        />
       </>
     );
   }
@@ -1479,6 +1491,8 @@ export function AccountFlow({
       onSignOut={onSignOut}
       {...(onWhombats && { onWhombats })}
       onDeleteAccount={onDeleteAccount}
+      linkBackup={control.linkBackup}
+      linkBackupSet={control.linkBackupSet}
     />
   );
 }

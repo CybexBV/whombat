@@ -33,3 +33,30 @@
   font-size: 13.5px;
   color: var(--mut);
 }
+
+/* The Subscription Terms to tick before Whombat Link keeps the copy: the account site's terms check. */
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--ink2);
+  font: var(--type-secondary);
+  line-height: 1.45;
+}
+
+.checkBox {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  accent-color: var(--btn);
+  cursor: pointer;
+}
+
+.checkLabel {
+  cursor: pointer;
+}
+
+.checkLabel a {
+  color: var(--ink);
+}

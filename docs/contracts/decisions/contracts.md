@@ -12630,3 +12630,27 @@ The first release with Home API 2 (`@whombat/home-api`, `./v2`; Whombat home.md 
   `take_over_ready`.
   `HomeErrorShape` (`@whombat/protocol`) carries 2.4's `migration` error and `not_found`'s `review_item` and
   `room_group`. Additions only: an asker at 2.3 hears none of it, so no new major.
+
+## CT-1823…CT-1826 Whombat Link per account and Link Backup — contracts 4.25.0 (2026-12-10)
+
+Whombat `link-per-account.md` (LPA-01…LPA-31), `offsite-copy.md` (OFS-16…OFS-25), `home.md` (HOM-148…HOM-152); control
+CL-311…CL-316, CL-400…CL-415, BL-50, BL-51.
+
+- **CT-1823** Link's price per account: `LINK_PRICE_CENTS` 400 (`€4 a month`), `LINK_PRICE_YEAR_CENTS` 4000, up to
+  `LINK_BOXES_INCLUDED` (3) boxes, `LINK_EXTRA_BOX_CENTS` 150 and `LINK_EXTRA_BOX_YEAR_CENTS` 1500 for each one more.
+  `LinkOffer` says it as numbers, with Link Backup's space (`backupIncludedGb`, `backupExtraBoxGb`, `backupAvailable`);
+  control sends it in the box's Link status, `link.boxes` and `link.offer`, and without one (an older control) the apps
+  use `LINK_OFFER_DEFAULT`. `LinkPlan.earlierPrice` is present while a subscription keeps the earlier per-box price.
+  `SUBSCRIPTION_TERMS_VERSION` is `2026-12-09`; the two versions before it stay accepted.
+- **CT-1824** Link Backup at control: the device ops `backup.access` (a 24-hour token for the box's own space, `repo` or
+  `blobs`, read-only once Link Backup or Link ended, the account's other spaces as `others`) and `link.backup.set`;
+  `LinkBackupSpaceId` (`lbr_`/`lbb_` and 26 characters), `LinkBackupToken`, `LINK_BACKUP_OBJECT_MAX_BYTES` (90 MiB, under
+  Cloudflare's 100 MB), `heldUntil` while a full trash holds new copies, `deleteAt` for copies being deleted. The box's
+  Link status carries `DeviceLinkBackup`. The account site's `link.backup` and `link.backup.set` answer
+  `LinkBackupAccount`, whose spaces carry `deleteAt` once their box left.
+- **CT-1825** The manager's local API: `/v1/link/backup-access` (the backup service only) and `/v1/link/backup`;
+  `LocalLinkBackup` in the Link state.
+- **CT-1826** Session minor 127 (`LINK_BACKUP_MINOR`): the `link` place of `backup.offsite`, `backup.setOffsite` and
+  `backup.removeOffsite` (steps `link`, `full`, `held`; `BackupOffsiteLinkSpace`), `backup.offsite`'s `link` choice,
+  `backup.linkCopies` and `backup.adopt`'s `linkSpace`. An app below 127 sees no Link copy. Additions only: no new
+  major.

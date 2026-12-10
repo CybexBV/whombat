@@ -14,6 +14,7 @@ import { hostTextSchema, LocalIdent as ident, Rfc3339 } from '@whombat/protocol/
 import { SignatureHex, UpdateChannel } from '@whombat/release';
 import { z } from 'zod';
 import { AccountEmail } from '../device/address.js';
+import { ByteCount, LinkOffer } from '../device/link.js';
 import { DEVICE_OPS } from '../device/ops.js';
 
 const V = z.literal(1);
@@ -39,6 +40,16 @@ export const LINK_ERRORS = [
 export const LocalLinkPending = z.object({ code: LinkCode, url: LinkPageUrl, expiresAt: Rfc3339 });
 export type LocalLinkPending = z.infer<typeof LocalLinkPending>;
 
+/** Link Backup for the box's account as the manager keeps it: control's `DeviceLinkBackup` with an RFC 3339 time. */
+export const LocalLinkBackup = z.object({
+  on: z.boolean(),
+  quotaBytes: ByteCount,
+  usedBytes: ByteCount,
+  deleteAt: Rfc3339.optional(),
+  heldUntil: Rfc3339.optional(),
+});
+export type LocalLinkBackup = z.infer<typeof LocalLinkBackup>;
+
 /** The box's Link state as the manager keeps it: control's `DeviceLinkStatus` with RFC 3339 times. */
 export const LocalLinkStatus = z.object({
   state: LinkState,
@@ -51,6 +62,10 @@ export const LocalLinkStatus = z.object({
   email: AccountEmail.optional(),
   /** When the manager last heard it from control; absent before it ever did. */
   checkedAt: Rfc3339.optional(),
+  /** What Link costs and gives now (4.25), as control last said; absent: the built-in constants. */
+  offer: LinkOffer.optional(),
+  /** Link Backup for the box's account (4.25), as control last said; absent from an older control. */
+  backup: LocalLinkBackup.optional(),
 });
 export type LocalLinkStatus = z.infer<typeof LocalLinkStatus>;
 
@@ -130,3 +145,14 @@ export const RuntimePasskeyRecordPutResponse = DEVICE_OPS['passkey.record.put'].
 export const RuntimePasskeyRecordGetRequest = DEVICE_OPS['passkey.record.get'].body;
 export const RuntimePasskeyRecordGetResponse = DEVICE_OPS['passkey.record.get'].response;
 export type RuntimePasskeyRecordGetResponse = z.infer<typeof RuntimePasskeyRecordGetResponse>;
+
+/**
+ * `POST /v1/link/backup-access` and `POST /v1/link/backup` (4.25; Whombat link-per-account.md): the device ops
+ * `backup.access` and `link.backup.set`, bodies and answers exactly their own, forwarded while Link runs. The access
+ * answer carries a token: the manager never logs or keeps it.
+ */
+export const RuntimeLinkBackupAccessRequest = DEVICE_OPS['backup.access'].body;
+export const RuntimeLinkBackupAccessResponse = DEVICE_OPS['backup.access'].response;
+export type RuntimeLinkBackupAccessResponse = z.infer<typeof RuntimeLinkBackupAccessResponse>;
+export const RuntimeLinkBackupSetRequest = DEVICE_OPS['link.backup.set'].body;
+export const RuntimeLinkBackupSetResponse = DEVICE_OPS['link.backup.set'].response;

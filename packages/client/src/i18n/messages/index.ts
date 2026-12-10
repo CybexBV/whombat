@@ -22,6 +22,7 @@ import { HOME_MIGRATE_WORDS } from './homeMigrate';
 import { HOME_SETUP_WORDS } from './homeSetup';
 import { HOST_MANAGED_AREAS } from './hostManaged';
 import { HOST_OPTION_WORDS } from './hostOptions';
+import { LINK_OFFER_WORDS } from './linkOffer';
 import { ACCOUNTS_WORDS, MANAGED_STATUS_WORDS } from './managedStatus';
 import { MEMBERS_WORDS } from './members';
 import { ONE_PASSKEY_WORDS } from './onePasskey';
@@ -44,6 +45,7 @@ const AREAS = [
   KIT_BACKUP_WORDS,
   BACKUP_LOOK_WORDS,
   BACKUP_OFFSITE_WORDS,
+  LINK_OFFER_WORDS,
   BACKUP_OPTIONS_WORDS,
   BACKUP_PLACES_WORDS,
   BACKUP_SETUP_WORDS,
