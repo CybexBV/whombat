@@ -35,6 +35,7 @@ import {
   linkEnding,
   linkFreeTime,
   linkHomeOf,
+  linkJoinLine,
   linkNeedsBox,
   linkNotice,
   linkOpenPageInterval,
@@ -226,6 +227,20 @@ describe('the price, the year and free time (one-environment.md)', () => {
         TZ,
       ),
     ).toBe(T.thenFrom('€2.50 a month', '18 December 2026'));
+  });
+  it('the add-a-Whombat line says only the parts that exist: no price where Link costs nothing', () => {
+    // No plan yet: it turns on with a subscription, at the month's price.
+    expect(linkJoinLine(null)).toBe(`${T.needsPlan} ${T.priceMonth}`);
+    expect(linkJoinLine(plan({ state: 'active', interval: 'month', discount: null }))).toBe(
+      `${T.joins} ${T.paidMonth}`,
+    );
+    // Free for good and comp: it joins, and nothing is said about paying.
+    const forever = { percentOff: 100, endsAt: null, code: null };
+    expect(linkJoinLine(plan({ state: 'active', interval: 'month', discount: forever }))).toBe(T.joins);
+    expect(linkJoinLine(plan({ state: 'comp', interval: 'month', discount: null }))).toBe(T.joins);
+    expect(linkJoinLine(plan({ state: 'comp' }), TZ, 'nl-NL')).toBe(whombatLinkText('nl-NL').joins);
+    const nl = whombatLinkText('nl-NL');
+    expect(linkJoinLine(plan({ state: 'cancelled' }), TZ, 'nl-NL')).toBe(`${nl.needsPlan} ${nl.priceMonth}`);
   });
   it('“2 months free” on the year is what twelve months cost more', () => {
     expect((12 * LINK_PRICE_CENTS - LINK_PRICE_YEAR_CENTS) / LINK_PRICE_CENTS).toBe(2);

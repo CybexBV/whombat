@@ -401,6 +401,26 @@ export function linkPriceLine(
 }
 
 /**
+ * Under a Whombat about to join the account (the `/link` page): it joins the running subscription, or turns on once the
+ * person subscribes, and what Link costs. Nothing to pay says no price: an account Link costs nothing for (`comp`, or
+ * free for good). Without a plan yet, the month's price.
+ */
+export function linkJoinLine(
+  plan: (FreePlan & Pick<Plan, 'interval' | 'cardOnFile' | 'earlierPrice'>) | null,
+  timeZone?: string,
+  locale?: string | null,
+  offer?: LinkOffer | null,
+): string {
+  const T = whombatLinkText(locale, offer);
+  const price = !plan
+    ? T.priceMonth
+    : plan.state === 'comp'
+      ? null
+      : linkPriceLine(plan, timeZone, locale, offer);
+  return [plan && linkPlanRuns(plan) ? T.joins : T.needsPlan, price].filter(Boolean).join(' ');
+}
+
+/**
  * A discount the plan line doesn't already say: a code's free time (“With the code FRIENDS”), part off (“50% off until
  * …, with the code X”). Free time from Whombat is the plan line itself.
  */

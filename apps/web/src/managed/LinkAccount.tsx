@@ -31,13 +31,13 @@ import {
   linkCountryReady,
   linkDiscountLine,
   linkHomeOf,
+  linkJoinLine,
   linkNeedsBox,
   linkOpenPageInterval,
   linkPagePath,
   linkPlanAction,
   linkPlanActionText,
   linkPlanLine,
-  linkPlanRuns,
   linkPlanTone,
   linkPriceLine,
   linkYearly,
@@ -355,11 +355,7 @@ export function LinkCodeScreen(props: LinkCodeScreenProps) {
   }
   if (step.kind === 'found') {
     const { lookup, plan, offer } = step;
-    const runs = plan ? linkPlanRuns(plan) : false;
-    const price = plan
-      ? linkPriceLine(plan, undefined, currentLocale(), offer)
-      : whombatLinkText(currentLocale(), offer).priceMonth;
-    const after = lookup.trial ? T.trial : runs ? `${T.joins} ${price}` : `${T.needsPlan} ${price}`;
+    const after = lookup.trial ? T.trial : linkJoinLine(plan, undefined, currentLocale(), offer);
     // A control that asks for the terms names their version; an older one takes none.
     const askTerms = !lookup.linked && lookup.termsVersion !== undefined;
     // A Whombat nobody set up yet (it has no name): linking it is the setup's first step.
