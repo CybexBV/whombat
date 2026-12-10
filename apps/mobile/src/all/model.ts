@@ -73,7 +73,7 @@ export interface SheetRow {
   online: boolean;
   /** What waits there for the person. */
   waiting: number;
-  /** “This Whombat · 1 waiting for you”, “Online · 2 waiting for you”, “Offline”. */
+  /** “This Whombat · 1 waiting for you”, “Online”, “Offline”: another Whombat's count is beside its row. */
   line: string;
   /** The row for a screen reader: its name (with its agent's) and line, the count said once. */
   label: string;
@@ -172,7 +172,9 @@ export function sheetView(input: SheetInput): SheetView {
     const pooled = live.get(r.device);
     const known = input.known(r.device);
     // Without a live session the directory's words say it: “This Whombat”, “Offline · last seen 2 h ago”.
-    const line = pooled ? m.line : m.waiting > 0 ? `${r.meta} · ${w.waiting(m.waiting)}` : r.meta;
+    // Another Whombat's count sits beside its row, so its line leaves the number to the screen reader.
+    const line = pooled ? m.line : m.here && m.waiting > 0 ? `${r.meta} · ${w.waiting(m.waiting)}` : r.meta;
+    const spoken = !m.here && m.waiting > 0 ? `${line} · ${w.waiting(m.waiting)}` : line;
     // The open Whombat's own bootstrap first, then the pool's live word, then what the phone remembers.
     const remembered = sheetAgentOf(
       pooled?.assistantName ?? known?.assistantName,
@@ -191,7 +193,7 @@ export function sheetView(input: SheetInput): SheetView {
       online: m.online || r.here,
       waiting: m.waiting,
       line,
-      label: `${named}, ${line}`,
+      label: `${named}, ${spoken}`,
       appliance: r.appliance,
     };
   });

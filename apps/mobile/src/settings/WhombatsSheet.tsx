@@ -190,7 +190,8 @@ function SheetBody({ visible, onClose }: { visible: boolean; onClose: () => void
               >
                 <AllMark size={36} />
                 <RowWords title={view.all.label} line={view.all.line} />
-                <RowEnd here={view.all.here} waiting={view.all.waiting} />
+                {/* No count here: it is only the rows' below added up. */}
+                <RowEnd here={view.all.here} waiting={0} />
               </Touchable>
             ) : null}
             {view.rows.map((r) => {
@@ -317,14 +318,17 @@ function RowWords({ title, line }: { title: string; line: string }) {
   );
 }
 
-/** The ticked row's check, else what waits there as a red pill. The row's name says both. */
+/** The ticked row's check, else what waits there as a count. The row's name says both. */
 function RowEnd({ here, waiting }: { here: boolean; waiting: number }) {
   const theme = useTheme();
   if (here) return <Check size={18} color={theme.colors.ink2} strokeWidth={2.25} />;
   return waiting > 0 ? <WaitingPill count={waiting} /> : null;
 }
 
-/** How much waits there (`bad` with `btnfg`). Decorative: the row's name says it. */
+/**
+ * How much waits there, on an `ink` pill in Chat's unread colours: news, not trouble (red says something is broken).
+ * Decorative: the row's name says it.
+ */
 function WaitingPill({ count }: { count: number }) {
   const theme = useTheme();
   return (
@@ -338,7 +342,7 @@ function WaitingPill({ count }: { count: number }) {
         borderRadius: 999,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: theme.colors.bad,
+        backgroundColor: theme.colors.ink,
       }}
     >
       <Text size={12} weight={700} mono color={theme.colors.btnfg} maxFontSizeMultiplier={1.3}>

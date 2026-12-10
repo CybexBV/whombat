@@ -66,7 +66,7 @@ export interface UnifiedSwitchRow {
   here: boolean;
   /** Its Needs you count. */
   waiting: number;
-  /** The line under the name: “This Whombat · 1 waiting for you”, “Online”, “Offline”. */
+  /** The line under the name: “This Whombat · 1 waiting for you”, “Online”, “Offline”; another Whombat's count is beside it. */
   line: string;
   /** The whole row for a screen reader. */
   label: string;
@@ -81,7 +81,7 @@ export interface UnifiedSwitchMenu {
     spoken: string;
   };
   rows: UnifiedSwitchRow[];
-  /** What waits on the other Whombats while one is open (the red count beside its name). */
+  /** What waits on the other Whombats while one is open (the count beside its name). */
   elsewhere: number;
   /** The button's name for a screen reader: where the app is and what waits elsewhere. */
   buttonLabel: string;
@@ -103,7 +103,9 @@ export function unifiedSwitchMenu(
     const online = box.status === 'open';
     const health = box.healthTone ?? null;
     const state = here ? w.thisWhombat : stateWord(box.status, w);
-    const line = waiting > 0 ? `${state} · ${w.waiting(waiting)}` : state;
+    // The count beside the row says the number, so the line says it only on the ticked row, which has no count.
+    const line = here && waiting > 0 ? `${state} · ${w.waiting(waiting)}` : state;
+    const spokenLine = waiting > 0 ? `${state} · ${w.waiting(waiting)}` : state;
     const healthSpoken =
       online && health === 'bad'
         ? `, ${w.healthBad}`
@@ -121,7 +123,7 @@ export function unifiedSwitchMenu(
       here,
       waiting,
       line,
-      label: `${box.name}, ${line}${healthSpoken}`,
+      label: `${box.name}, ${spokenLine}${healthSpoken}`,
     };
   });
   const total = waitingTotal(boxes);

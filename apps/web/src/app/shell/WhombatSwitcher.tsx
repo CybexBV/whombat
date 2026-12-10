@@ -195,7 +195,7 @@ function HomeBoxesMenu({
 
 /**
  * The name's menu while the app holds several Whombats (app.whombat.com, unified-app.md): the open Whombat's name (or
- * All Whombats) with a red count of what waits in the others, and a menu of All Whombats first, then each Whombat with
+ * All Whombats) with a count of what waits in the others, and a menu of All Whombats first, then each Whombat with
  * its letter, its state and what waits there for the person, the open one ticked; then adding one, the list and the
  * account. Choosing one opens it in this tab.
  */
@@ -251,7 +251,11 @@ export function UnifiedSwitcher({
   };
   const count = (n: number) =>
     n > 0 ? (
-      <span className={cx(styles.count, styles.badge)} aria-hidden="true">
+      <span
+        className={cx(styles.count, styles.badge, styles.badge_news)}
+        aria-hidden="true"
+        data-whombat-waiting=""
+      >
         {shortCount(n)}
       </span>
     ) : null;
@@ -281,7 +285,11 @@ export function UnifiedSwitcher({
         )}
         <span className={styles.burrow}>{name}</span>
         {menu.elsewhere > 0 ? (
-          <span className={cx(styles.count, styles.badge)} aria-hidden="true" data-whombat-elsewhere="">
+          <span
+            className={cx(styles.count, styles.badge, styles.badge_news)}
+            aria-hidden="true"
+            data-whombat-elsewhere=""
+          >
             {shortCount(menu.elsewhere)}
           </span>
         ) : null}
@@ -307,7 +315,8 @@ export function UnifiedSwitcher({
                   <b>{menu.all.label}</b>
                   <small>{menu.all.line}</small>
                 </span>
-                {allHere ? tick : count(menu.all.waiting)}
+                {/* No count on All Whombats: it is only the rows' below added up. */}
+                {allHere ? tick : null}
               </button>
             </li>
             {menu.rows.map((r) => {

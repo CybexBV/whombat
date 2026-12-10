@@ -120,7 +120,10 @@ describe('sheetView', () => {
     ]);
     // Without a live session each says where it stands in the directory's own words.
     expect(view.rows[2]?.line).toBe('meta of Lab');
-    expect(view.rows[1]?.line).toContain('meta of Support');
+    expect(view.rows[1]?.line).toBe('meta of Support');
+    // Its count is beside the row; only the label says it again.
+    expect(view.rows[1]?.label).toContain('2');
+    expect(view.rows[0]?.line).toContain('1');
     expect(view.rows.map((r) => r.online)).toEqual([true, true, false]);
   });
 
