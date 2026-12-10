@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 10 December 2026
 
+- “Open all with your passkey” on app.whombat.com now pre-prepares a discoverable passkey request without filtering to a single credential ID, so browser password managers like 1Password open cleanly instead of falling back to the browser’s native dialog.
 - Your Whombats now still shows the “Open all with your passkey” bar when a Whombat Home box is locked on this browser, even if your other Whombats are already unlocked.
 - Migrate from Home Assistant lists the Home Assistants your own Whombats already reach, so you pick one instead of
   typing an address and a token. Typing them yourself still works.
