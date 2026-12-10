@@ -431,7 +431,7 @@ function MatterFlow({ here, rooms, o }: { here: HomeBoxHere; rooms: readonly Roo
   const [room, setRoom] = useState('');
   const [invalid, setInvalid] = useState(false);
   const p = commission.progress;
-  const view = p.step ? matterProgress(p, o.locale) : null;
+  const view = p.step ? matterProgress({ ...p, error: commission.error }, o.locale) : null;
   const otherError =
     commission.isError && p.problem === null
       ? homeAppErrorText(commission.error, { locale: o.locale })

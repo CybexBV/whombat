@@ -183,7 +183,8 @@ export function useHomeMatterCommission(
       setProgress((p) => ({
         step: 'failed',
         last: p.step === 'failed' ? p.last : p.step,
-        problem: problem ?? p.problem ?? 'commissioning_failed',
+        // Only a Matter problem goes here: any other error is shown in its own words.
+        problem: problem ?? p.problem,
       }));
     },
   });

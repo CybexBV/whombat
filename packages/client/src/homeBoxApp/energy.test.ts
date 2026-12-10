@@ -38,6 +38,8 @@ const bar = (start: string, over: Partial<Record<string, number | null>> = {}) =
   ...over,
 });
 
+const nulls = (n: number): null[] => Array.from({ length: n }, () => null);
+
 const totals = {
   gridImport: 12.4,
   gridExport: 3.1,
@@ -202,7 +204,7 @@ describe('energy for any home', () => {
         range: 'week',
         tier: 'hourly',
         to: '2026-12-10',
-        series: [{ value: 'a.b', unit: '°C', home: [20, 21, null], homeAssistant: null }],
+        series: [{ value: 'a.b', unit: '°C', home: [20, 21, ...nulls(166)], homeAssistant: null }],
       },
       { locale: 'en', timeZone: 'Europe/Amsterdam' },
     );
@@ -210,6 +212,67 @@ describe('energy for any home', () => {
     expect(axis.timeTicks).toHaveLength(7);
     expect(axis.now).toBe(1);
     expect(axis.when).toContain('–');
+  });
+
+  const AMS = { locale: 'en', timeZone: 'Europe/Amsterdam' };
+  const daily = (day: string, to: string, start: string, range: 'month' | 'year', length: number) => ({
+    day,
+    start,
+    step: 86_400,
+    range,
+    tier: 'daily' as const,
+    to,
+    series: [{ value: 'a.b', unit: 'kWh' as const, home: nulls(length), homeAssistant: null }],
+  });
+
+  it('labels a month’s days by the calendar across the 25-hour day the clocks go back', () => {
+    const axis = homeHistoryAxis(
+      daily('2026-10-01', '2026-10-31', '2026-10-01T00:00:00+02:00', 'month', 31),
+      AMS,
+    );
+    expect(axis.points).toBe(31);
+    expect([24, 25, 30].map(axis.pointLabel)).toEqual(['25 Oct', '26 Oct', '31 Oct']);
+    expect(axis.timeTicks.map((t) => t.label)).toEqual(['1 Oct', '8 Oct', '15 Oct', '22 Oct', '29 Oct']);
+  });
+
+  it('labels a southern year’s days by the calendar after its clocks go back', () => {
+    const axis = homeHistoryAxis(
+      daily('2026-01-01', '2026-12-31', '2026-01-01T00:00:00+11:00', 'year', 365),
+      {
+        locale: 'en',
+        timeZone: 'Australia/Sydney',
+      },
+    );
+    expect(axis.points).toBe(365);
+    expect([94, 95, 364].map(axis.pointLabel)).toEqual(['5 Apr', '6 Apr', '31 Dec']);
+    expect(axis.timeTicks.find((t) => t.label === 'Apr')?.index).toBe(90);
+  });
+
+  it('labels a normal month the same as before', () => {
+    const axis = homeHistoryAxis(
+      daily('2026-12-01', '2026-12-31', '2026-12-01T00:00:00+01:00', 'month', 31),
+      AMS,
+    );
+    expect([0, 30].map(axis.pointLabel)).toEqual(['1 Dec', '31 Dec']);
+    expect(axis.timeTicks.map((t) => t.label)).toEqual(['1 Dec', '8 Dec', '15 Dec', '22 Dec', '29 Dec']);
+  });
+
+  it('keeps every hour the box sent in the week the clocks go back', () => {
+    const axis = homeHistoryAxis(
+      {
+        day: '2026-10-19',
+        start: '2026-10-19T00:00:00+02:00',
+        step: 3600,
+        range: 'week',
+        tier: 'hourly',
+        to: '2026-10-25',
+        series: [{ value: 'a.b', unit: '°C', home: nulls(169), homeAssistant: null }],
+      },
+      AMS,
+    );
+    expect(axis.points).toBe(169);
+    expect(axis.pointLabel(168)).toBe('Sun 23:00');
+    expect(axis.timeTicks.map((t) => t.label)).toEqual(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
   });
 });
 

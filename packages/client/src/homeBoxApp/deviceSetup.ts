@@ -98,13 +98,16 @@ export interface MatterProgressView {
 /**
  * Where adding a Matter device stands, from the last step the Home box said (`matter_commissioning`) and a refusal
  * (`matter` with its problem): the steps before it done, it now, the rest next; on `failed` the step it stood at fails.
- * `last` is the last step before `failed`, which the live message of `failed` doesn't repeat.
+ * `last` is the last step before `failed`, which the live message of `failed` doesn't repeat. `error` is the call's
+ * own error: when it isn't a Matter one and no Matter problem is known, the screen says that error instead, so there
+ * are no Matter words for it here.
  */
 export function matterProgress(
   input: {
     step: MatterCommissionStep | null;
     last?: MatterCommissionStep | null;
     problem?: MatterCommissionProblem | null;
+    error?: unknown;
   },
   locale?: string | null,
 ): MatterProgressView {
@@ -121,7 +124,8 @@ export function matterProgress(
     const state = done ? 'done' : i < stoodAt ? 'done' : i === stoodAt ? (failed ? 'failed' : 'now') : 'next';
     return { step, label: w.steps[step], state };
   });
-  const problem = failed ? w.problems[input.problem ?? 'commissioning_failed'] : null;
+  const otherError = !input.problem && input.error != null && matterProblemOf(input.error) === null;
+  const problem = failed && !otherError ? w.problems[input.problem ?? 'commissioning_failed'] : null;
   return { steps, done, failed, problem };
 }
 

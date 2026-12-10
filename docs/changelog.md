@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 11 December 2026
 
+- A light’s colour and warmth controls stop saying “Waiting” once the light is close enough to what you picked.
+- Month and year charts of a device’s history name the right day after the clocks go back.
+- When adding a Matter device fails for another reason, the app says what really went wrong.
 - In Whombat Home's Find devices, “Add selected” no longer picks a Philips Hue bridge or a Matter device: pair the
   bridge with its Pair button and add a Matter device with its code.
 

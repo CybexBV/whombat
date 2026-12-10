@@ -452,30 +452,35 @@ export interface HomeHistoryAxis {
 export function homeHistoryAxis(history: HomeHistory, o: HomeViewOptions = {}): HomeHistoryAxis {
   const to = history.to ?? history.day;
   const days = daysBetween(history.day, to) + 1;
-  const points = Math.max(1, Math.round((days * 86_400) / history.step));
+  const hourly = history.step < 86_400;
+  // The box sends one point per real hour, so a week the clocks change has 167 or 169: its own length counts.
+  const sent = Math.max(0, ...history.series.map((s) => s.home.length));
+  const points = hourly && sent > 0 ? sent : Math.max(1, Math.round((days * 86_400) / history.step));
   const start = Date.parse(history.start);
   const zone = o.timeZone ? { timeZone: o.timeZone } : {};
   const loc = formatLocaleOf(o.locale);
-  const pointAt = (i: number) => new Date(start + i * history.step * 1000);
-  const hourly = history.step < 86_400;
+  // Daily points are calendar days: a 23- or 25-hour day would shift a timestamp's date, so take the day itself.
+  const pointAt = (i: number) =>
+    hourly ? new Date(start + i * history.step * 1000) : dayDate(homeShiftDay(history.day, i));
+  const dayZone = hourly ? zone : { timeZone: 'UTC' };
   const point = new Intl.DateTimeFormat(
     loc,
     hourly
       ? { weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', ...zone }
-      : { day: 'numeric', month: 'short', ...zone },
+      : { day: 'numeric', month: 'short', ...dayZone },
   );
   const perDay = Math.max(1, Math.round(86_400 / history.step));
   const range = history.range ?? 'day';
   const ticks: { index: number; label: string }[] = [];
   if (range === 'week') {
-    const wd = new Intl.DateTimeFormat(loc, { weekday: 'short', ...zone });
+    const wd = new Intl.DateTimeFormat(loc, { weekday: 'short', ...dayZone });
     for (let d = 0; d < days; d++) ticks.push({ index: d * perDay, label: wd.format(pointAt(d * perDay)) });
   } else if (range === 'month') {
-    const dm = new Intl.DateTimeFormat(loc, { day: 'numeric', month: 'short', ...zone });
+    const dm = new Intl.DateTimeFormat(loc, { day: 'numeric', month: 'short', ...dayZone });
     for (let d = 0; d < days; d += 7)
       ticks.push({ index: d * perDay, label: dm.format(pointAt(d * perDay)) });
   } else {
-    const m = new Intl.DateTimeFormat(loc, { month: 'short', ...zone });
+    const m = new Intl.DateTimeFormat(loc, { month: 'short', timeZone: 'UTC' });
     for (let d = 0; d < days; d++) {
       const day = homeShiftDay(history.day, d);
       if (d === 0 || day.endsWith('-01')) ticks.push({ index: d * perDay, label: m.format(dayDate(day)) });

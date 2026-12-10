@@ -18,6 +18,7 @@ import {
   homeValueControl,
   homeValueControlRows,
   type PacerClock,
+  readingIsWanted,
 } from './control';
 import { createFakeHomeBox, fakeHomeBoxApi } from './fake';
 import { HomeBoxError } from './index';
@@ -673,5 +674,19 @@ describe('a light’s colour and colour temperature (Home API 2.8)', () => {
     expect(rows.map((r) => r.control.kind)).toEqual(['slider', 'slider', 'colour']);
     expect(rows[1]?.value).toMatch(/2[.,]?700 K/);
     expect(rows[2]?.value).toBeNull();
+  });
+
+  it('counts a close colour reading as arrived, as the Home box does', () => {
+    const k = (value: number) => ({ kind: 'number', value, unit: 'K' }) as const;
+    const c = (hue: number, saturation: number) => ({ kind: 'colour', hue, saturation }) as const;
+    expect(readingIsWanted(k(5988), k(6000))).toBe(true);
+    expect(readingIsWanted(k(6050), k(6000))).toBe(true);
+    expect(readingIsWanted(k(6051), k(6000))).toBe(false);
+    expect(readingIsWanted(c(0, 100), c(359, 100))).toBe(true);
+    expect(readingIsWanted(c(357, 98), c(2, 100))).toBe(false);
+    expect(readingIsWanted(c(358, 97), c(1, 100))).toBe(true);
+    expect(readingIsWanted(c(120, 96), c(120, 100))).toBe(false);
+    expect(readingIsWanted(c(200, 3), c(10, 0))).toBe(true);
+    expect(readingIsWanted(c(200, 4), c(10, 0))).toBe(false);
   });
 });
