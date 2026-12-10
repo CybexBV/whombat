@@ -33,6 +33,7 @@ import {
   fakeHaCandidates,
   fakeHaHandOver,
 } from '../homeBox/fakeMigration';
+import { createFakeHomeQuickAccess } from '../homeBox/fakeQuickAccess';
 import { createFakeHomeRules, type FakeHomeRules } from '../homeBox/fakeRules';
 import type { HomeBoxEntry } from '../homeBox/v2/boxes';
 import type { HomeAppSession, HomeLiveEvent, HomeSessionState } from '../homeBox/v2/session';
@@ -254,6 +255,22 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       const answer = body as { ok: boolean; output?: unknown; error?: HomeError };
       if (!answer.ok) throw { error: answer.error };
       return answer.output as never;
+    },
+  });
+  // Favourites and lights off (2.8), on the made-up home's own calls.
+  const quick = createFakeHomeQuickAccess({
+    now,
+    home: async (call, input) => {
+      const { body } = await home.call({ api: HOME_API_1, lang: 'en', call, input });
+      return body as { ok: true; output: unknown } | { ok: false; error: HomeError };
+    },
+    scenes: async () => {
+      const out = await rules.answer('scenes', {}, { role: 'owner', name: PEOPLE.mara.name });
+      const answered = out ? await out : null;
+      return answered?.ok ? (answered.output as HomeCallOutput<'scenes'>).scenes : [];
+    },
+    changed: (person) => {
+      if (person === youPerson) emit({ kind: 'changed', what: ['favourites'] });
     },
   });
   const migration = createFakeMigration({
@@ -548,6 +565,14 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         if (!out.ok) refuse(out.error);
         // Its overview carries the devices' health too (2.8).
         return health.decorate(call, (out as { output: unknown }).output) as HomeCallOutput<N>;
+      }
+      const quickly = quick.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
+        person: youPerson,
+        role: role(),
+      });
+      if (quickly) {
+        const out = await quickly;
+        return out.ok ? (out.output as HomeCallOutput<N>) : refuse(out.error);
       }
       const ruled = rules.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
         role: role(),

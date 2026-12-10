@@ -22,6 +22,7 @@ import { HOME_RULES_WORDS } from './homeBoxRules';
 import { HOME_HEALTH_WORDS } from './homeHealth';
 import { HOME_MIGRATE_WORDS } from './homeMigrate';
 import { HOME_NOTIFY_WORDS } from './homeNotify';
+import { HOME_QUICK_WORDS } from './homeQuickAccess';
 import { HOME_RULE_EDITOR_WORDS } from './homeRuleEditor';
 import { HOME_SETUP_WORDS } from './homeSetup';
 import { HOST_MANAGED_AREAS } from './hostManaged';
@@ -73,6 +74,7 @@ const AREAS = [
   HOME_RULE_EDITOR_WORDS,
   HOME_SETUP_WORDS,
   HOME_MIGRATE_WORDS,
+  HOME_QUICK_WORDS,
   HOME_NOTIFY_WORDS,
   FINANCE_STANDING_WORDS,
   ...CHAT_WORK_AREAS,

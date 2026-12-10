@@ -36,6 +36,7 @@ import {
   HomeUnreachableLine,
   useHomeOptions,
 } from './parts';
+import { HomeLightsOff } from './QuickAccess';
 import { HomeRoomRulesHere, HomeScenesHere } from './RulesInRooms';
 import { useHomeRulesHere, useHomeStillInHa } from './rulesHere';
 
@@ -108,6 +109,9 @@ export function HomeRoomScreen({ navigation, route }: Props) {
               })}
             />
             <HomeUnreachableLine box={box} o={o} />
+            {room.data?.tiles.lights ? (
+              <HomeLightsOff where={{ room: route.params.room }} name={view.name} o={o} />
+            ) : null}
             {view.tiles.length ? <HomeTiles tiles={view.tiles} /> : null}
             {rules ? (
               <HomeScenesHere

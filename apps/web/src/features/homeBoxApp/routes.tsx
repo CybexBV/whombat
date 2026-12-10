@@ -1,8 +1,8 @@
 /**
  * A shared Home box's addresses (docs/decisions/home.md): `/homebox/<key>` (Rooms), `/homebox/<key>/<tab>`, a room's
  * and a device's page, an automation's page (`automations/<rule>`) and the switch-over from Home Assistant
- * (`automations/switch-over`), Bring in, Set up Compare, People, its settings and the move from Home Assistant
- * (`migrate`). They sit beside the Whombat's pages, not in
+ * (`automations/switch-over`), Bring in, Set up Compare, People, its settings, the move from Home Assistant
+ * (`migrate`) and the wall screen (`wall`). They sit beside the Whombat's pages, not in
  * them: a Home box has a frame and a menu of its own, and anyone on it may open it, whatever their role on the Whombat
  * that carries the session. The Home pages are Whombat Home's own screens, reading the Home box through its session.
  */
@@ -15,6 +15,7 @@ import {
   HomeMigrateScreen,
   HomePeopleScreen,
   HomeSectionScreen,
+  HomeWallScreen,
   withScreens,
 } from '../../app/routing/lazyScreens';
 import { useSearchUpdate } from '../../app/routing/navigation';
@@ -107,6 +108,15 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     }),
     component: withScreens([HomeMigrateScreen], function HomeBoxMigrateRoute() {
       return <HomeMigrateScreen />;
+    }),
+  });
+
+  // The wall screen for a tablet on the wall: the shell drops its menu here.
+  const wall = createRoute({
+    getParentRoute: () => shell,
+    path: 'wall',
+    component: withScreens([HomeWallScreen], function HomeBoxWallRoute() {
+      return <HomeWallScreen />;
     }),
   });
 
@@ -209,6 +219,7 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     people,
     settings,
     migrate,
+    wall,
     bringIn,
     discover,
     compareSetup,

@@ -42,6 +42,7 @@ import {
   type PeerIdString,
   pairWaitSeconds,
   readCall,
+  type SceneRow,
 } from '@whombat/home-api/v2';
 import { cpaceResponderRespond } from '@whombat/protocol/claim';
 import {
@@ -56,6 +57,7 @@ import {
 import { createFakeHomeBox } from '../homeBox/fake';
 import { createFakeHomeHealth } from '../homeBox/fakeHealth';
 import { createFakeMigration, type FakeMigration } from '../homeBox/fakeMigration';
+import { createFakeHomeQuickAccess } from '../homeBox/fakeQuickAccess';
 import { createFakeHomeRules } from '../homeBox/fakeRules';
 import { deriveHomeJoinConfirmTags, joinHomeBoxOverPipe } from '../homeBox/v2/join';
 import type { HomeSealedPipe } from '../homeBox/v2/session';
@@ -375,6 +377,21 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
       if (!res.ok) throw { error: res.error };
       return res.output as never;
     },
+  });
+
+  // Favourites and lights off (2.8), on the made-up home's own calls.
+  const quick = createFakeHomeQuickAccess({
+    now,
+    home: async (call, input) => {
+      const { body } = await made.call({ api: HOME_API_1, lang: 'en', call, input });
+      return body as { ok: true; output: unknown } | { ok: false; error: HomeError };
+    },
+    scenes: async () => {
+      const out = await rules.answer('scenes', {}, { role: 'owner', name: 'Owner' });
+      const answered = out ? await out : null;
+      return answered?.ok ? (answered.output as { scenes: SceneRow[] }).scenes : [];
+    },
+    changed: (person) => live((conn) => conn.person === person, { kind: 'changed', what: ['favourites'] }),
   });
 
   // The move from Home Assistant, from the record's snapshot (or the scenario a journey picked), kept after each step.
@@ -959,6 +976,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
           const out = await moved;
           return out.ok ? { ...out, output: health.decorate(call, out.output) } : out;
         }
+        const quickly = quick.answer(call, input, { person: person.person, role: person.role });
+        if (quickly) return quickly;
         const ruled = rules.answer(call, input, { role: person.role, name: person.name });
         if (ruled) return ruled;
         const healthy = health.answer(call, input);

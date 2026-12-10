@@ -226,6 +226,13 @@ Owners and admins also edit them in the apps: the automation editor (web `HomeRu
 from a room's Scenes card share the form, its mapping to the rule's body and its checks (`homeBox/ruleForm.ts`, words
 `homeBox/ruleEditor.ts`); `useHomeDraft` sends `rules.draft` or `scenes.draft` as the form settles and Save sends
 `rules.save` or `scenes.save` with that draft.
+From Home API 2.8 Rooms starts with the person's favourites (web `features/homeBox/HomeQuick.tsx`, phone
+`screens/homeBox/QuickAccess.tsx`): tiles that act in one tap and an edit mode over `favourites.set`, with “All lights
+off” (`lights.off`) for the home, each floor and each room; the tile's action, the list's order, what can be added and
+the words after lights off are `homeBoxApp/quickAccess.ts`, the reads and taps `quickAccessReact.ts` (live values
+patch the tiles, `quickAccessCache.ts`), and the made-up Home boxes answer them in `homeBox/fakeQuickAccess.ts`. The
+web's wall screen (`/homebox/<key>/wall`, `features/homeBox/HomeWall.tsx`) is the Home box's frame without its menu:
+dark, full screen, the clock, the home mode, favourites, scenes and All lights off, holding a Wake Lock.
 A screen's Scenes widget is a Room widget with `opts.part: scenes`; its buttons send `screen.scene`, which the Whombat
 asks the Home box as `scenes.apply` for that screen (`@whombat/screen` `homeScenes.ts`). Each setting is on one
 page; a page is sections you scroll, with expert options folded under More options and a large editor opened from a chevron row as a detail page

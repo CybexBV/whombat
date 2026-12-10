@@ -51,6 +51,15 @@ Whombat appliance, shared by the people in the home from their own phones and br
   is paused. A value an automation set says so (“The automation “…” set …”); the Home box's own doing says “Home”.
   Owners and admins make one with New scene on the Scenes card (pick values, or “Use how the room is now”), and change
   or delete one after pressing Edit scenes.
+- Favourites (from Home 2.8): each person keeps their own, up to 24 lights, switches, blinds, thermostats and scenes,
+  as tiles at the top of Home on the web and the phone. One tap switches a light or switch, opens or closes a blind or
+  applies a scene; a thermostat or a reading opens its device. Edit moves, removes and adds them (Add lists the scenes
+  and the devices). “All lights off” switches off every light at home (it asks once first), on a floor (beside the
+  floor's name) or in a room (on its page), and says how many went off and how many didn't answer.
+- Wall screen (from Home 2.8, on the web): Home → Wall screen opens `/homebox/<key>/wall`, full screen and dark for a
+  tablet on the wall: the time, the home mode, the person's favourites, the scenes and All lights off, with big
+  buttons, keeping the screen awake where the browser allows. Set one up by joining the Home box on the tablet with an
+  invite (a member is enough), signing in once, opening Wall screen and adding it to the home screen.
 - Its own Link (the owner's, in the Home box's Settings under Control): on, the Home box connects to Whombat's relay
   itself and gets its own address, so phones and browsers reach it from anywhere. It counts as one of the boxes on the
   owner's Whombat Link subscription (€4 a month covers up to 3 boxes, €1.50 a month for each one more). A Home box gets
@@ -125,6 +134,9 @@ Whombat appliance, shared by the people in the home from their own phones and br
   browser is off in Phone messages, the kind of message is switched off there, or the phone's own settings block
   Whombat's notifications (Open settings).
 - “I don't see Automations” → the Home box is older than Home 2.1; update it.
+- “I don't see Favourites, All lights off or Wall screen” → the Home box is older than Home 2.8; update it.
+- “All lights off says some didn't answer” → those lights didn't report back in time; they may still go off. Hovering
+  the line on the web names them. While control is paused, nothing is switched off and the line says who paused it.
 - “A light won't switch from Home” → control is paused (the card in Home says by whom; the owner turns Control back on
   in the Home box's Settings), the Home box can't be reached, or the row says “Doesn't answer” or “Not confirmed”: the
   device didn't report back.

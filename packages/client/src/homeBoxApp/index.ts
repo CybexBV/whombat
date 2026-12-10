@@ -12,6 +12,8 @@ export {
   type DiscoveredDevice,
   type DiscoveryList,
   type DiscoveryNeed,
+  type FavouriteRef,
+  type FavouriteRow,
   type HomeError,
   type HomeInvite,
   type HomeOverview,
@@ -21,6 +23,8 @@ export {
   type InviteRow,
   type JoinRow,
   LINK_JOBS,
+  type LightsOffOutput,
+  type LightsWhere,
   type LinkedBox,
   type LinkJob,
   type ManualProbeProblem,
@@ -51,6 +55,8 @@ export * from './own';
 export * from './ownLink';
 export * from './passkey';
 export * from './people';
+export * from './quickAccess';
+export * from './quickAccessCache';
 export * from './remoteHelp';
 export * from './routes';
 export * from './rulesCache';
