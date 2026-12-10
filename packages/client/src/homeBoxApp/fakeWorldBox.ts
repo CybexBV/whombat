@@ -60,6 +60,7 @@ import { deriveHomeJoinConfirmTags, joinHomeBoxOverPipe } from '../homeBox/v2/jo
 import type { HomeSealedPipe } from '../homeBox/v2/session';
 import { decodeBase64, encodeBase64 } from '../homeBox/v2/tunnel-pipe';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
+import { createFakeHomeRemoteHelp, type FakeHomeRemoteHelp } from './fakeRemoteHelp';
 import {
   FakeWorldHome,
   type FakeWorldHomeSummary,
@@ -219,6 +220,8 @@ export interface FakeWorldHomeBox {
   setReachable(on: boolean): void;
   /** The move from Home Assistant (Home API 2.4), kept in the record after each step. */
   readonly migration: FakeMigration;
+  /** Remote help (Home API 2.7), while this page lives: support connects, works and leaves. */
+  readonly remoteHelp: FakeHomeRemoteHelp['support'];
   /** Stops keeping the record (a journey picked another scenario for the next load). */
   stop(): void;
 }
@@ -363,6 +366,14 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   // The move from Home Assistant, from the record's snapshot (or the scenario a journey picked), kept after each step.
   const ownerName = home.people.find((p) => p.role === 'owner')?.name ?? 'Owner';
   const kept = home.migration;
+  /** Remote help, while this page lives: owners hear when it changes. Support reaches the box only over its own Link. */
+  const remoteHelp = createFakeHomeRemoteHelp({
+    box: home.key,
+    link: () => ownLink.on,
+    now: () => now().getTime(),
+    onChange: () =>
+      live((conn) => roleOf(conn.person) === 'owner', { kind: 'changed', what: ['remote_help'] }),
+  });
   const migration = createFakeMigration({
     now,
     home: made,
@@ -837,6 +848,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         ownLink = input.on
           ? { on: true, state: 'connected', since: iso() }
           : { on: false, state: 'off', since: null };
+        // Remote help says whether support can reach the box.
+        live((conn) => roleOf(conn.person) === 'owner', { kind: 'changed', what: ['remote_help'] });
         return { ok: true, output: ownLink };
       case 'updates.channel.set': {
         channel = input.channel === 'beta' ? 'beta' : 'stable';
@@ -898,6 +911,14 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         return { ok: true, output: { way: me(who.way).ways.find((w) => w.way === way) } };
       }
       default: {
+        const helped = remoteHelp.answer(call, input, {
+          person: person.person,
+          name: person.name,
+          passkeys: person.ways.flatMap((w) =>
+            w.kind === 'passkey' ? [{ credential: w.credential, rpId: w.rpId }] : [],
+          ),
+        });
+        if (helped) return helped;
         const discovered = discovery.answer(call, input, iso());
         if (discovered) return discovered;
         const moved = migration.answer(call, input, {
@@ -1137,6 +1158,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
       links(home.people.flatMap((p) => whombatKeys(p)));
     },
     migration,
+    remoteHelp: remoteHelp.support,
     stop() {
       stopped = true;
     },

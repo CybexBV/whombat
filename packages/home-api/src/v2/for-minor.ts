@@ -6,13 +6,15 @@
  * `changed` message and no `rule_ran`. Its calls stay `unknown_call` below 2.1 (`readCall`). From 2.4 an asker at 2.3 or
  * below hears nothing of the move from Home Assistant: no `migration` card on the overview, no pause `reason` (on
  * `pause`, `pause.set`, the overview and the `control` message), no shadow day's `matched` or `readings`, no `automations` on Bring in's preview, and no
- * `migration` in a `changed` message.
+ * `migration` in a `changed` message. From 2.7 an asker at 2.6 or below hears no `remote_help` in a `changed` message;
+ * remote help's calls are only its own, so no older answer changes.
  */
 
 import type { HomeCallName, HomeCallOutput } from './calls.js';
 import { HOME_DISCOVERY_MINOR } from './discovery.js';
 import type { HomeLiveMessage } from './live.js';
 import { HOME_MIGRATION_MINOR } from './migration.js';
+import { HOME_REMOTE_HELP_MINOR } from './remote-help.js';
 import { HOME_RULES_MINOR } from './rules.js';
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -144,12 +146,21 @@ export function answerForMinor<N extends HomeCallName>(
 
 /** A live message as an asker at `minor` of major 2 may hear it; null when it shouldn't hear it at all. */
 export function liveForMinor(message: HomeLiveMessage, minor: number): HomeLiveMessage | null {
-  if (minor >= HOME_DISCOVERY_MINOR) return message;
-  const before26 = without26Live(message);
+  if (minor >= HOME_REMOTE_HELP_MINOR) return message;
+  const before27 = without27Live(message);
+  if (before27 === null || minor >= HOME_DISCOVERY_MINOR) return before27;
+  const before26 = without26Live(before27);
   if (before26 === null || minor >= HOME_MIGRATION_MINOR) return before26;
   const before24 = without24Live(before26);
   if (before24 === null || minor >= HOME_RULES_MINOR) return before24;
   return without21Live(before24);
+}
+
+/** A live message without what 2.7 added; null when nothing is left of it. */
+function without27Live(message: HomeLiveMessage): HomeLiveMessage | null {
+  if (message.kind !== 'changed') return message;
+  const what = message.what.filter((w) => w !== 'remote_help');
+  return what.length > 0 ? { ...message, what } : null;
 }
 
 /** A live message without what 2.6 added; null when nothing is left of it. */

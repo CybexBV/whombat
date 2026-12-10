@@ -30,6 +30,9 @@ export {
  * Whombat's opens it too, checked by the Home box itself, and lets their other phones and browsers in. 2.6 adds
  * passive-first network discovery (`discovery`, `discovery.scan`, `discovery.add`, `discovery.addManual`,
  * `discovery.ignore`), vendor `brand` slugs, Shelly Gen 4 + hardware ids, configurable Victron VE.Bus unit, and
- * direct home management (`place`, `place.set`, `floors.*`, `rooms.*`, `devices.update`, `devices.delete`).
+ * direct home management (`place`, `place.set`, `floors.*`, `rooms.*`, `devices.update`, `devices.delete`). 2.7 is
+ * remote help on the Home box (`remote-help.ts`): the owner lets Whombat support in for a while through the box's own
+ * Link, confirmed with their passkey (`remoteHelp`, `remoteHelp.confirmBegin`, `remoteHelp.start`, `remoteHelp.stop`,
+ * `remoteHelp.visits`, `remoteHelp.transcript`), and hears `remote_help` in `changed`.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 6 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 7 };

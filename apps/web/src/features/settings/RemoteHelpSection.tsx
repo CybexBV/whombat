@@ -1,6 +1,9 @@
 import {
+  type PasskeyPlatform,
   REMOTE_HELP_DEFAULT_CHOICE,
   REMOTE_HELP_FOLD,
+  type RemoteHelpApi,
+  type RemoteHelpBox,
   type RemoteHelpChoice,
   type RemoteHelpStepRow,
   type RemoteHelpTranscript,
@@ -48,16 +51,44 @@ export function RemoteHelpSection() {
     () => (managed ? remoteHelpApi(session, { boxHost }) : null),
     [session, managed, boxHost],
   );
+  if (!managed || !api) return null;
+  return (
+    <RemoteHelpPanel
+      api={api}
+      // On the box's own address its own passkeys confirm, in this browser (the hosted app's can't run there).
+      platform={managed.passkeys ?? (atOwnAddress(managed) && webAuthnExists() ? PASSKEYS : null)}
+      endpoint={managed.devicePeerId ?? ''}
+    />
+  );
+}
+
+export interface RemoteHelpPanelProps {
+  /** Remote help's calls: this Whombat's session's, or a Whombat Home's (`homeRemoteHelpApi`). */
+  api: RemoteHelpApi;
+  /** This device's passkeys; null where it can't use them (then only a dialog confirms). */
+  platform: PasskeyPlatform | null;
+  /** The key the passkey's challenge names: this device's on a Whombat, the Home box's PeerId on a Whombat Home. */
+  endpoint: string;
+  /** A Whombat unless it says so: a Whombat Home has its own words, and needs its own Link on. */
+  box?: RemoteHelpBox;
+}
+
+/** The REMOTE HELP section over any box's remote help: a Whombat's (above) or a Whombat Home's (its Settings page). */
+export function RemoteHelpPanel({ api, platform, endpoint, box }: RemoteHelpPanelProps) {
   const model = useRemoteHelp(api);
   const card = remoteHelpCard({
     state: model.state,
     hasPasskey: model.hasPasskey,
     now: new Date(),
     locale: currentLocale(),
+    ...(box && { box }),
   });
-  if (!managed) return null;
   return (
-    <section className={styles.section} aria-labelledby="remote-help" data-remote-help={card.kind}>
+    <section
+      className={cx(styles.section, rh.panel)}
+      aria-labelledby="remote-help"
+      data-remote-help={card.kind}
+    >
       <SectionLabel as="h2" id="remote-help">
         {W.title}
       </SectionLabel>
@@ -77,8 +108,10 @@ export function RemoteHelpSection() {
               {T.retry}
             </Button>
           </div>
+        ) : card.kind === 'off' && card.linkOff ? (
+          <LinkOffPart card={card} />
         ) : card.kind === 'off' ? (
-          <OffPart card={card} model={model} />
+          <OffPart card={card} model={model} platform={platform} endpoint={endpoint} />
         ) : card.kind === 'on' ? (
           <OnPart card={card} model={model} />
         ) : null}
@@ -96,21 +129,34 @@ function atOwnAddress(managed: ReturnType<typeof useAppServices>['managed']): bo
 type OffCard = Extract<ReturnType<typeof remoteHelpCard>, { kind: 'off' }>;
 type OnCard = Extract<ReturnType<typeof remoteHelpCard>, { kind: 'on' }>;
 
+/** Off on a Whombat Home whose own Link is off: support can't reach it, so there is nothing to turn on yet. */
+function LinkOffPart({ card }: { card: OffCard }) {
+  return (
+    <div className={rh.body} data-remote-help-link-off="">
+      <p className={rh.intro}>{card.intro}</p>
+      <p className={rh.hint}>{card.linkOff}</p>
+    </div>
+  );
+}
+
 /** Off: the choices and the button (AP-4449). */
-function OffPart({ card, model }: { card: OffCard; model: RemoteHelpModel }) {
-  const { managed } = useAppServices();
+function OffPart({
+  card,
+  model,
+  platform,
+  endpoint,
+}: {
+  card: OffCard;
+  model: RemoteHelpModel;
+  platform: PasskeyPlatform | null;
+  endpoint: string;
+}) {
   const name = useId();
   const levelsId = useId();
   const [picked, setPicked] = useState<RemoteHelpChoice>(REMOTE_HELP_DEFAULT_CHOICE);
   const choice = remoteHelpChoice(picked, model.state);
   const confirm = useConfirm();
-  const turnOn = () =>
-    void model.turnOn(choice, {
-      // On the box's own address its own passkeys confirm, in this browser (the hosted app's can't run there).
-      platform: managed?.passkeys ?? (atOwnAddress(managed) && webAuthnExists() ? PASSKEYS : null),
-      endpoint: managed?.devicePeerId ?? '',
-      confirm: confirm.ask,
-    });
+  const turnOn = () => void model.turnOn(choice, { platform, endpoint, confirm: confirm.ask });
   return (
     <div className={rh.body}>
       <p className={rh.intro}>{card.intro}</p>
@@ -220,6 +266,13 @@ function OnPart({ card, model }: { card: OnCard; model: RemoteHelpModel }) {
           {card.stop}
         </Button>
       </div>
+      {card.linkOff ? (
+        <div className={styles.row} data-remote-help-link-off="">
+          <span className={styles.rowMain}>
+            <span className={styles.rowMeta}>{card.linkOff}</span>
+          </span>
+        </div>
+      ) : null}
       {model.problem ? (
         <div className={styles.row}>
           <p className={rh.problem} role="alert">
@@ -254,13 +307,7 @@ function OnPart({ card, model }: { card: OnCard; model: RemoteHelpModel }) {
  * WHAT SUPPORT DID (AP-4451): one block per visit, so a long history folds — the newest three, the rest behind
  * “Show N earlier visits”; a visit's Command line opens what the command line showed.
  */
-function VisitsPart({
-  model,
-  api,
-}: {
-  model: RemoteHelpModel;
-  api: ReturnType<typeof remoteHelpApi> | null;
-}) {
+function VisitsPart({ model, api }: { model: RemoteHelpModel; api: Pick<RemoteHelpApi, 'transcript'> }) {
   const labelId = useId();
   const [open, setOpen] = useState<RemoteHelpTranscript | null>(null);
   const [loading, setLoading] = useState<string | null>(null);
@@ -272,7 +319,6 @@ function VisitsPart({
     [model.visits],
   );
   const show = async (visitId: string) => {
-    if (!api) return;
     setFailed(false);
     setLoading(visitId);
     try {

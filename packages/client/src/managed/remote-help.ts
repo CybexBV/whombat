@@ -26,10 +26,10 @@ import { interpolate } from '@whombat/core/i18n';
 import { daysAgo, formatClock, formatDate } from '@whombat/core/text';
 import {
   passkeyRemoteHelpChallengeBase64url,
-  type RemoteHelpState,
   type RemoteHelpStep,
   type RemoteHelpVisit,
   remoteHelpTranscriptName,
+  type RemoteHelpState as SessionRemoteHelpState,
 } from '@whombat/protocol/session';
 import { NeedsNewerAppError } from '../http/errors';
 import { clientTree } from '../i18n/catalog';
@@ -54,7 +54,13 @@ export {
   remoteHelpConfirmText,
   remoteHelpWords,
 } from '@whombat/core/domain';
-export type { RemoteHelpState, RemoteHelpStep, RemoteHelpVisit } from '@whombat/protocol/session';
+export type { RemoteHelpStep, RemoteHelpVisit } from '@whombat/protocol/session';
+
+/**
+ * Remote help's state as the card reads it: a Whombat's (`remoteHelp.get`), or a Whombat Home's
+ * (`homeRemoteHelpApi`), which also says whether its own Link is on (`link`): support reaches a Home box only through it.
+ */
+export type RemoteHelpState = SessionRemoteHelpState & { link?: boolean };
 
 /** What the owner picks: how much, for how long. */
 export interface RemoteHelpChoice {
@@ -258,6 +264,11 @@ export async function turnOnRemoteHelp(
   return { kind: 'on', state: await deps.api.start({ ...choice, passkey: canonicalAssertion(raw) }) };
 }
 
+/** Which kind of box refused (`details.box`): a Whombat Home's adapter says `home`. */
+function remoteHelpRefusalBox(error: OperationError): RemoteHelpBox {
+  return (error.details as { box?: unknown } | null | undefined)?.box === 'home' ? 'home' : 'whombat';
+}
+
 /** A failure of the card's actions in words; null for a dismissed prompt (said nowhere). */
 export function remoteHelpErrorText(error: unknown, locale?: string | null): string | null {
   if (error instanceof PasskeyCancelled) return null;
@@ -270,6 +281,10 @@ export function remoteHelpErrorText(error: unknown, locale?: string | null): str
     const reason = operationReason(error);
     // An owner with a passkey who sent none: the same words as one that didn't verify.
     if (reason === 'passkey_required') return W.refusals.passkey_failed;
+    // A Whombat Home's own words: its own Link is off, or it has no remote help.
+    if (reason === 'link_off') return T.home.linkOff;
+    if (reason === 'remote_help_unavailable' && remoteHelpRefusalBox(error) === 'home')
+      return T.home.notAvailable;
     return remoteHelpRefusalText(reason, locale) ?? T.failed;
   }
   if (error instanceof NeedsNewerAppError) return T.loadError;
@@ -278,9 +293,14 @@ export function remoteHelpErrorText(error: unknown, locale?: string | null): str
 
 /* What the card shows -------------------------------------------------------------------------------------------- */
 
+/** Which kind of box the card is for: a Whombat, or a Whombat Home (its own words, and its own Link). */
+export type RemoteHelpBox = 'whombat' | 'home';
+
 export interface RemoteHelpCardInput {
   /** `remoteHelp.get`; null until it answers. */
   state: RemoteHelpState | null;
+  /** A Whombat unless it says so. */
+  box?: RemoteHelpBox;
   /** The viewer has a passkey here (`RemoteHelpApi.hasPasskey`); null while unknown (no hint). */
   hasPasskey: boolean | null;
   now: Date;
@@ -308,6 +328,11 @@ export type RemoteHelpCard =
       button: string;
       /** “You’ll confirm with your passkey.” when the owner has one. */
       hint: string | null;
+      /**
+       * A Whombat Home whose own Link is off: “Turn on its own Link first: …”. Support can't reach it, so the card
+       * offers no choices and no Turn on.
+       */
+      linkOff: string | null;
     }
   | {
       kind: 'on';
@@ -318,6 +343,8 @@ export type RemoteHelpCard =
       helpCode: { label: string; code: string; hint: string } | null;
       /** “{who} is connected now” (“Support is connected now”), one per connection. */
       connected: { key: string; text: string }[];
+      /** A Whombat Home whose own Link is off: support can't reach it until it is on again. */
+      linkOff: string | null;
     };
 
 /** The durations an owner may pick on this Whombat. */
@@ -337,6 +364,8 @@ export function remoteHelpCard(input: RemoteHelpCardInput): RemoteHelpCard {
   const s = input.state;
   if (!s) return { kind: 'loading' };
   const W = remoteHelpWords(input.locale);
+  const home = input.box === 'home' ? remoteHelpText(input.locale).home : null;
+  const linkOff = home && s.link === false ? home.linkOff : null;
   const g = s.grant;
   if (g)
     return {
@@ -357,21 +386,23 @@ export function remoteHelpCard(input: RemoteHelpCardInput): RemoteHelpCard {
         key: c.visitId,
         text: fillRemoteHelpWords(W.connected, { who: c.who }),
       })),
+      linkOff,
     };
-  if (!s.available) return { kind: 'unavailable', text: W.notAvailable };
+  if (!s.available) return { kind: 'unavailable', text: home?.notAvailable ?? W.notAvailable };
   return {
     kind: 'off',
-    intro: W.off,
+    intro: home?.intro ?? W.off,
     howMuch: W.howMuch,
     levels: REMOTE_HELP_LEVELS.map((value) => ({
       value,
       label: W.levels[value].label,
-      text: W.levels[value].hint,
+      text: home?.levels[value] ?? W.levels[value].hint,
     })),
     howLong: W.forHowLong,
     durations: remoteHelpDurations(s).map((value) => ({ value, label: W.durations[value] })),
     button: W.turnOn,
     hint: input.hasPasskey ? W.passkeyHint : null,
+    linkOff,
   };
 }
 

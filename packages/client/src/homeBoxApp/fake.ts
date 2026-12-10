@@ -38,6 +38,7 @@ import type { HomeAppSession, HomeLiveEvent, HomeSessionState } from '../homeBox
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { HomeConnection, HomeConnectionState } from './connection';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
+import { createFakeHomeRemoteHelp, type FakeHomeRemoteHelp } from './fakeRemoteHelp';
 
 /** Who the made-up Home box sees: its owner Mara, its admin Ines, or its member Teo. */
 export const FAKE_HOME_PEOPLE = ['owner', 'admin', 'member'] as const;
@@ -85,6 +86,8 @@ export interface FakeHomeApp {
   setOwnLinkPending(pending: { code: string; url: string; expiresAt: string } | null): void;
   /** A Home box message, as the Home box sends it in the session. */
   emit(message: HomeLiveMessage): void;
+  /** Remote help (Home API 2.7): support connects, works and leaves. */
+  readonly remoteHelp: FakeHomeRemoteHelp['support'];
 }
 
 const iso = (d: Date) => d.toISOString();
@@ -210,7 +213,18 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       emit(message as unknown as HomeLiveMessage);
     else if (message.kind === 'changed') emit({ kind: 'changed', what: message.what });
   });
-  const changed = (...what: ('people' | 'invites' | 'joins' | 'you')[]) => emit({ kind: 'changed', what });
+  const changed = (...what: ('people' | 'invites' | 'joins' | 'you' | 'remote_help')[]) =>
+    emit({ kind: 'changed', what });
+  // Mara's passkey on the made-up Home box has no credential here, so turning it on asks in a dialog.
+  const remoteHelp = createFakeHomeRemoteHelp({
+    box: HOME_BOX.key,
+    link: () => ownLink.on,
+    now: () => now().getTime(),
+    // The Home box tells only its owners.
+    onChange: () => {
+      if (role() === 'owner') changed('remote_help');
+    },
+  });
   const discovery = createFakeHomeDiscovery({ initialName: HOME_BOX.name });
   const rules: FakeHomeRules = createFakeHomeRules({
     now,
@@ -405,6 +419,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         ownLink = on
           ? { on, state: 'connected', since: iso(now()), host: FAKE_HOME_OWN_HOST }
           : { on, state: 'off', since: null, host: null };
+        // Remote help says whether support can reach the box.
+        changed('remote_help');
         return ownLinkNow();
       }
       case 'updates.channel.set': {
@@ -487,6 +503,12 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       if (needFor) need(needFor(parsed.data));
       const own = await answerPeople(call, (parsed.data ?? {}) as Record<string, unknown>);
       if (own !== undefined) return own as HomeCallOutput<N>;
+      const helped = remoteHelp.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
+        person: youPerson,
+        name: you().name,
+        passkeys: [],
+      });
+      if (helped) return helped.ok ? (helped.output as HomeCallOutput<N>) : refuse(helped.error);
       const discovered = discovery.answer(call, (parsed.data ?? {}) as Record<string, unknown>, iso(now()));
       if (discovered) {
         if (!discovered.ok) return refuse(discovered.error);
@@ -659,6 +681,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       ownLinkPending = pending;
     },
     emit,
+    remoteHelp: remoteHelp.support,
   };
 }
 

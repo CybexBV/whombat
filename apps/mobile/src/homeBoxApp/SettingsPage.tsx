@@ -2,16 +2,27 @@
  * A Home box's own settings on the phone (docs/decisions/home.md): how the phone reaches it now, for its owner the
  * Control switch that pauses all control at once and the switch for its own Link, its updates (the owner chooses
  * Production or Beta; an admin reads which), for owners and admins the Home Assistant the home moves from and where
- * that move stands (`migrateParts.tsx`), People (who may come in, and how), this Home box (its version and its key, the
- * whole key a tap away) and the person's role here.
+ * that move stands (`migrateParts.tsx`), People (who may come in, and how), for the owner of a Home box at Home API 2.7
+ * remote help (Whombat support let in for a while, once its own Link is on), this Home box (its version and its key,
+ * the whole key a tap away) and the person's role here.
  */
 import { homeRulesSpoken } from '@whombat/client/home-box';
-import { fillWords, homeBoxAppWords, homeBoxName, homeRoleView } from '@whombat/client/home-box-app';
-import { useState } from 'react';
+import {
+  fillWords,
+  homeBoxAppWords,
+  homeBoxName,
+  homeRemoteHelpApi,
+  homeRemoteHelpSpoken,
+  homeRoleView,
+} from '@whombat/client/home-box-app';
+import { HOSTED_APP_RP_ID } from '@whombat/protocol/session';
+import { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { useI18n, useMobileT } from '../i18n';
+import { RemoteHelpSection } from '../managed/RemoteHelpSection';
 import { Card, LinkRow, Row } from '../managed/ui';
 import { homeBoxMe } from '../managed/useHomeBox';
+import type { RemoteHelpHere } from '../managed/useRemoteHelpHere';
 import { useAppNavigation } from '../navigation/hooks';
 import { PlaceSettingsCard } from '../screens/homeBox/HomeManageModals';
 import { ControlPart } from '../settings/HomeControlPart';
@@ -21,7 +32,8 @@ import { useTheme } from '../theme/theme';
 import { Users } from '../ui/icons';
 import { Touchable } from '../ui/Touchable';
 import { HomeConnectionLine } from './ConnectionLine';
-import { useHomeBoxScope } from './here';
+import { useHomeDevice } from './device';
+import { type HomeBoxHere, useHomeBoxScope } from './here';
 import { HomeMigrateSettingsRows } from './migrateSettings';
 import { OwnLinkPart } from './OwnLinkPart';
 import { UpdatesPart } from './UpdatesPart';
@@ -72,6 +84,10 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
           onPress={() => navigation.navigate('HomeBoxPeople', { box: here.box, back: w.title })}
         />
       </Card>
+      {/* Remote help is the owner's, from 2.7: support reaches the Home box through its own Link. */}
+      {here.powers.decide && here.state.phase === 'open' && homeRemoteHelpSpoken(here.state.api) ? (
+        <HomeRemoteHelpPart here={here} />
+      ) : null}
       <Card label={w.about}>
         <Row first title={here.name} meta={version ? `${t('homeBoxApp.version')} ${version}` : null} />
         {fingerprint ? (
@@ -113,4 +129,15 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
       ) : null}
     </SettingsPage>
   );
+}
+
+/** Remote help on this Whombat Home: the card of a Whombat's, over the Home box's own calls, with this phone's passkeys. */
+function HomeRemoteHelpPart({ here }: { here: HomeBoxHere }) {
+  const device = useHomeDevice();
+  const platform = device?.passkeys?.platform ?? null;
+  const remoteHelp = useMemo<RemoteHelpHere>(() => {
+    const api = homeRemoteHelpApi(here.app, { boxPeerId: here.box, rpId: HOSTED_APP_RP_ID });
+    return { shown: true, api, platform, endpoint: api.endpoint, box: 'home' };
+  }, [here.app, here.box, platform]);
+  return <RemoteHelpSection here={remoteHelp} />;
 }

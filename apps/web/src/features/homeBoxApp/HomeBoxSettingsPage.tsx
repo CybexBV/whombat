@@ -4,8 +4,9 @@
  * This Whombat → Whombat Home showed them: what it reads (with Change), its updates, and for the owner its backups and
  * recovery code, and for the owner first the Control switch that pauses all control, then the switch for the Home box's
  * own Link, with the code that adds it to their Whombat account while that waits; then, for owners and admins, the Home
- * Assistant the home moves from and where that move stands (HomeMigrateParts.tsx). Everything goes through the
- * person's own sealed session (`useHomeApi`).
+ * Assistant the home moves from and where that move stands (HomeMigrateParts.tsx). For the owner of a Home box at
+ * Home API 2.7, remote help follows: Whombat support let in for a while, as on a Whombat's Settings, once its own Link
+ * is on. Everything goes through the person's own sealed session (`useHomeApi`).
  */
 import {
   type HomeBoxSettingsRowsView,
@@ -21,6 +22,8 @@ import {
   homeBoxAppWords,
   homeBoxName,
   homePowers,
+  homeRemoteHelpApi,
+  homeRemoteHelpSpoken,
   homeRoleView,
   type OwnLinkView,
 } from '@whombat/client/home-box-app';
@@ -34,13 +37,16 @@ import { useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
 import { useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
+import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';
 import hb from '../homeBox/HomeBox.module.css';
 import { BackupsRow, ControlRow, SourcesRow } from '../homeBox/HomeBoxSetup';
 import { PlaceSettingsRow } from '../homeBox/HomeManage';
+import { RemoteHelpPanel } from '../settings/RemoteHelpSection';
 import { type HomeBoxHere, useHomeBoxHere } from './context';
 import { HomeMigrateSettingsRows } from './HomeMigrateParts';
 import s from './HomePeoplePage.module.css';
 import { PendingCode, useOwnLinkSwitch } from './OwnLinkParts';
+import { pageHomePasskeyRpId } from './passkey';
 
 /** `NHZRP 4ZBFM 2NR2L`: the part of a key's fingerprint people compare. */
 function shortKey(fingerprint: string): string {
@@ -131,8 +137,28 @@ function Settings({ here }: { here: HomeBoxHere }) {
             ) : null}
           </dl>
         </section>
+        {/* Remote help is the owner's, from 2.7: support reaches the Home box through its own Link. */}
+        {powers.decide && here.state.phase === 'open' && homeRemoteHelpSpoken(here.state.api) ? (
+          <HomeRemoteHelp here={here} />
+        ) : null}
       </div>
     </div>
+  );
+}
+
+/** Remote help on this Whombat Home: the card of a Whombat's Settings, over the Home box's own calls. */
+function HomeRemoteHelp({ here }: { here: HomeBoxHere }) {
+  const api = useMemo(
+    () => homeRemoteHelpApi(here.app, { boxPeerId: here.box, rpId: pageHomePasskeyRpId() }),
+    [here.app, here.box],
+  );
+  return (
+    <RemoteHelpPanel
+      api={api}
+      platform={webAuthnExists() ? PASSKEYS : null}
+      endpoint={api.endpoint}
+      box="home"
+    />
   );
 }
 

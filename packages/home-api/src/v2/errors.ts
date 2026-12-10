@@ -6,7 +6,8 @@
  * The codes 1.x and 2 share keep 1.x's shape, so a 2.0 answer refusing a 1.x app (`unsupported_version`) reads in
  * 1.x too. The words 2.1 adds come only from 2.1's calls, so an asker at 2.0 never hears them; Whombat's session
  * request carries them for a screen's `scenes.apply`, and its error shape (`@whombat/protocol`) has them too. So it is
- * with 2.4's words, which come only from the move's calls (`migration.ts`).
+ * with 2.4's words, which come only from the move's calls (`migration.ts`), and 2.7's, which come only from remote
+ * help's (`remote-help.ts`).
  */
 import { z } from 'zod';
 import { DeviceId, Name, Timestamp, ValueId } from '../common.js';
@@ -14,6 +15,23 @@ import { RequestId, ValueRange } from '../control.js';
 import { HomeApiVersion, WhoMustUpdate } from '../version.js';
 import { MigrationProblem } from './migration.js';
 import { HomeRole, LinkJob } from './people.js';
+
+/**
+ * Why remote help couldn't be turned on (2.7, `remote-help.ts`), in Whombat's words: the owner has a passkey here and
+ * sent no touch (`passkey_required`), the touch didn't check or no begin was live (`passkey_failed`), Forever on a box
+ * that doesn't offer it, a box without remote help or whose support service doesn't answer (`remote_help_unavailable`,
+ * `remote_help_busy`), or the box's own Link is off, so support couldn't reach it (`link_off`).
+ */
+export const HOME_REMOTE_HELP_PROBLEMS = [
+  'passkey_required',
+  'passkey_failed',
+  'forever_not_allowed',
+  'remote_help_unavailable',
+  'remote_help_busy',
+  'link_off',
+] as const;
+export const HomeRemoteHelpProblem = z.enum(HOME_REMOTE_HELP_PROBLEMS);
+export type HomeRemoteHelpProblem = z.infer<typeof HomeRemoteHelpProblem>;
 
 export const HOME_ERROR_CODES = [
   'not_linked',
@@ -47,6 +65,8 @@ export const HOME_ERROR_CODES = [
   'not_confirmed',
   /* From 2.4. */
   'migration',
+  /* From 2.7. */
+  'remote_help',
 ] as const;
 
 export const HomeError = z.discriminatedUnion('code', [
@@ -88,6 +108,8 @@ export const HomeError = z.discriminatedUnion('code', [
       /* From 2.5: floors and discovered network candidates. */
       'floor',
       'discovered',
+      /* From 2.7: a remote help visit without a command line. */
+      'visit',
     ]),
   }),
   /** The input doesn't fit the call; the paths of what doesn't fit, for logs. */
@@ -174,6 +196,8 @@ export const HomeError = z.discriminatedUnion('code', [
    * listening outside Shadow (`not_in_shadow`).
    */
   z.object({ code: z.literal('migration'), problem: MigrationProblem }),
+  /** From 2.7, remote help couldn't be turned on (`HOME_REMOTE_HELP_PROBLEMS`); nothing changed. */
+  z.object({ code: z.literal('remote_help'), problem: HomeRemoteHelpProblem }),
 ]);
 export type HomeError = z.infer<typeof HomeError>;
 export type HomeErrorCode = HomeError['code'];

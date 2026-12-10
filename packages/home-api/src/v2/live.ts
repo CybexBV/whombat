@@ -31,7 +31,10 @@ function fromV1<K extends 'values' | 'compare' | 'box' | 'control'>(kind: K) {
   return option as Extract<Live1Option, { shape: { kind: z.ZodLiteral<K> } }>;
 }
 
-/** What a `changed` message may name; `rules` and `scenes` from 2.1, `migration` from 2.4, `discovery` from 2.5. */
+/**
+ * What a `changed` message may name; `rules` and `scenes` from 2.1, `migration` from 2.4, `discovery` from 2.6,
+ * `remote_help` from 2.7.
+ */
 export const CHANGED_WHAT = [
   'rooms',
   'devices',
@@ -44,6 +47,7 @@ export const CHANGED_WHAT = [
   'scenes',
   'migration',
   'discovery',
+  'remote_help',
 ] as const;
 const ChangedWhat = z.enum(CHANGED_WHAT);
 
@@ -69,7 +73,8 @@ export const HomeLiveMessage = z.discriminatedUnion('kind', [
   /**
    * From the Home box: something an app shows changed shape; read it again. `you`: this person's role or ways in. From
    * 2.1 `rules` and `scenes` too: one was saved, switched or deleted. From 2.4 `migration`, to owners and admins: the
-   * move from Home Assistant took a step, or a shadow day ended.
+   * move from Home Assistant took a step, or a shadow day ended. From 2.7 `remote_help`, to owners: remote help was
+   * turned on, changed or stopped, ran out or locked itself out, or someone connected or left (read `remoteHelp`).
    */
   z.object({
     kind: z.literal('changed'),

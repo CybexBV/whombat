@@ -46,7 +46,8 @@ function keys(value: unknown): string[] {
 
 describe('Home API 2.6: discovery, vendor brands, and direct home management', () => {
   it('is 2.6, and registers all discovery and CRUD calls at minor 6', () => {
-    expect(HOME_API).toEqual({ major: 2, minor: HOME_DISCOVERY_MINOR });
+    expect(HOME_API.major).toBe(2);
+    expect(HOME_API.minor).toBeGreaterThanOrEqual(HOME_DISCOVERY_MINOR);
     expect(HOME_DISCOVERY_MINOR).toBe(HOME_PASSKEY_MINOR + 1);
     expect(HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].since === HOME_DISCOVERY_MINOR).sort()).toEqual(
       [...DISCOVERY_CALLS].sort(),

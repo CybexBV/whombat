@@ -49,6 +49,12 @@ Whombat appliance, shared by the people in the home from their own phones and br
   “Turn on its own Link to get updates.”
 - The owner can pause all control at once: the Control switch, first in the Home box's Settings. While it is off,
   every Home page starts with “Control is paused”, says who paused it, and every control is greyed.
+- Remote help (from Home 2.7, the owner's, in the Home box's Settings): as on a Whombat, the owner lets the Whombat
+  Team in for an hour, a day or a week, to Look or to Look and fix, and confirms with their passkey (or in a dialog
+  when they have none on that device). A Home box always shows a help code, which the person gives support. Support
+  reaches it only through its own Link, so while that is off the card says “Turn on its own Link first: support
+  reaches your Whombat Home through it.” and offers no Turn on. What support did is listed under it, with each visit's
+  command line.
 - Migrate from Home Assistant (from Home 2.4, owners and admins only): one guided page in four steps. First pick the
   Home Assistant: the page lists each Home Assistant that a Home Assistant connection on one of the person's own
   Whombats reaches (the Whombats the app is signed in to; on the phone the open one, and the others with All Whombats
@@ -68,7 +74,7 @@ Whombat appliance, shared by the people in the home from their own phones and br
 - Adding a Home box: `app.whombat.com/add` (enter the 8-letter code from the box's screen), or Add a box in the phone
   app on the same Wi-Fi for an offline box.
 - The Home box's own pages: the switcher menu → its row; People for invites, joins, roles and removing; Settings for its
-  name, key, own Link, updates and Home Assistant migration.
+  name, key, own Link, updates, Home Assistant migration and remote help.
 - The move: Home's Rooms card, or the Home box's Settings (owners and admins): the Home Assistant row (Change connects
   another, only while nothing is taken over: hand everything back first) and the Migrate from Home Assistant row (where
   the move stands, Open goes back in). Home → Automations → switch-over shows what Home Assistant still runs, room by

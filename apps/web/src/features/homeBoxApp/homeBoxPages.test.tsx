@@ -1,5 +1,5 @@
 /**
- * A shared Home box's People page, its owner's Control switch and update channel, Add a box and a Whombat's Whombat Home links (docs/decisions/home.md), against the
+ * A shared Home box's People page, its owner's Control switch, update channel and remote help, Add a box and a Whombat's Whombat Home links (docs/decisions/home.md), against the
  * fixture world's made-up Home box (`@whombat/client/home-box-app/fake`), seen by its owner or a member. Words come from
  * the shared tree, so rewording doesn't mean editing these.
  */
@@ -12,6 +12,7 @@ import type { HomeConnection } from '@whombat/client/home-box-app';
 import { homeBoxAppWords, readHomeInviteLink } from '@whombat/client/home-box-app';
 import { FAKE_HOME_KEYS, FAKE_HOME_OWN_HOST } from '@whombat/client/home-box-app/fake';
 import { useHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
+import { remoteHelpText, remoteHelpWords } from '@whombat/client/managed';
 import { type ReactNode, useMemo } from 'react';
 import { describe, expect, it } from 'vitest';
 import { Providers } from '../../app/providers';
@@ -304,5 +305,52 @@ describe('Updates on a shared Home box', () => {
     const updates = await row();
     expect(within(updates).queryByRole('radiogroup')).toBeNull();
     expect(updates.textContent).toContain('Production updates.');
+  });
+});
+
+describe('Remote help on a shared Home box', () => {
+  const RH = remoteHelpWords('en');
+  const home = remoteHelpText('en').home;
+  const section = () => document.querySelector('[data-remote-help]') as HTMLElement | null;
+
+  it('asks its owner to turn on its own Link first, then turns on after the dialog', async () => {
+    const user = userEvent.setup();
+    renderIn(
+      services('owner'),
+      <InHomeBox>
+        <HomeBoxSettingsPage />
+      </InHomeBox>,
+    );
+    const linkOff = await waitFor(() => {
+      const found = document.querySelector('[data-remote-help-link-off]');
+      if (!found) throw new Error('no remote help yet');
+      return found as HTMLElement;
+    });
+    expect(linkOff.textContent).toContain(home.intro);
+    expect(linkOff.textContent).toContain(home.linkOff);
+    expect(screen.queryByRole('button', { name: RH.turnOn })).toBeNull();
+
+    // With its own Link on, support can reach it: the choices and Turn on.
+    const own = document.querySelector('[data-home-box-row="own-link"]') as HTMLElement;
+    await user.click(within(own).getByRole('switch'));
+    const turnOn = await screen.findByRole('button', { name: RH.turnOn });
+    expect(document.querySelector('[data-remote-help-link-off]')).toBeNull();
+    // Mara has no passkey on the made-up Home box: she confirms in the dialog.
+    await user.click(turnOn);
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: RH.confirm.turnOn }));
+    await waitFor(() => expect(section()?.getAttribute('data-remote-help')).toBe('on'));
+    expect(document.querySelector('[data-help-code]')?.textContent).toBeTruthy();
+  });
+
+  it('is the owner’s alone', async () => {
+    renderIn(
+      services('admin'),
+      <InHomeBox>
+        <HomeBoxSettingsPage />
+      </InHomeBox>,
+    );
+    await waitFor(() => expect(document.querySelector('[data-home-box-row="you"]')).toBeTruthy());
+    expect(section()).toBeNull();
   });
 });

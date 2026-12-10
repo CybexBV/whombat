@@ -146,6 +146,18 @@ import {
   You,
 } from './people.js';
 import {
+  HOME_REMOTE_HELP_MINOR,
+  HomeRemoteHelpConfirmBeginInput,
+  HomeRemoteHelpConfirmBeginOutput,
+  HomeRemoteHelpNothing,
+  HomeRemoteHelpStartInput,
+  HomeRemoteHelpState,
+  HomeRemoteHelpTranscriptInput,
+  HomeRemoteHelpTranscriptSlice,
+  HomeRemoteHelpVisits,
+  HomeRemoteHelpVisitsInput,
+} from './remote-help.js';
+import {
   HOME_RULES_MINOR,
   RuleDeleteOutput,
   RuleDetail,
@@ -391,6 +403,7 @@ const admin = { need: 'admin' as const };
 const RULES = HOME_RULES_MINOR;
 const MIGRATION = HOME_MIGRATION_MINOR;
 const DISCOVERY = HOME_DISCOVERY_MINOR;
+const REMOTE_HELP = HOME_REMOTE_HELP_MINOR;
 const owner = { need: 'owner' as const };
 
 /** The minor of major 2 that lets the owner choose the update channel (`updates.channel.set`). */
@@ -650,7 +663,7 @@ export const HOME_CALLS = {
   },
 
   /*
-   * From 2.5, passive-first network discovery and direct home management (`discovery.ts`): the home's own name,
+   * From 2.6, passive-first network discovery and direct home management (`discovery.ts`): the home's own name,
    * time zone and coordinates (`place`, `place.set`), floor/room/device management, and spotting/adding devices on the
    * home network without needing Home Assistant.
    */
@@ -723,6 +736,41 @@ export const HOME_CALLS = {
     ...admin,
     changes: 'home_records',
     since: DISCOVERY,
+  },
+
+  /*
+   * From 2.7, remote help (`remote-help.ts`), the owner's alone: Whombat support let into the Home box for a while,
+   * confirmed with the owner's passkey here (or a dialog without one), who is connected, what they did, and stopping it.
+   * A begin only keeps a nonce in the session; a new one replaces it.
+   */
+  remoteHelp: { ...read(HomeRemoteHelpNothing, HomeRemoteHelpState), ...owner, since: REMOTE_HELP },
+  'remoteHelp.confirmBegin': {
+    ...read(HomeRemoteHelpConfirmBeginInput, HomeRemoteHelpConfirmBeginOutput),
+    ...owner,
+    since: REMOTE_HELP,
+  },
+  'remoteHelp.start': {
+    ...read(HomeRemoteHelpStartInput, HomeRemoteHelpState),
+    ...owner,
+    changes: 'home_records',
+    since: REMOTE_HELP,
+  },
+  /** Stop it now, closing every connection. Never asks; already off answers the state. */
+  'remoteHelp.stop': {
+    ...read(HomeRemoteHelpNothing, HomeRemoteHelpState),
+    ...owner,
+    changes: 'home_records',
+    since: REMOTE_HELP,
+  },
+  'remoteHelp.visits': {
+    ...read(HomeRemoteHelpVisitsInput, HomeRemoteHelpVisits),
+    ...owner,
+    since: REMOTE_HELP,
+  },
+  'remoteHelp.transcript': {
+    ...read(HomeRemoteHelpTranscriptInput, HomeRemoteHelpTranscriptSlice),
+    ...owner,
+    since: REMOTE_HELP,
   },
 } as const satisfies Record<string, HomeCallSpec>;
 

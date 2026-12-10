@@ -71,6 +71,7 @@ export * from './live.js';
 export * from './migration.js';
 export * from './passkeys.js';
 export * from './people.js';
+export * from './remote-help.js';
 export * from './rules.js';
 export * from './tunnel.js';
 export * from './version.js';
