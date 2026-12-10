@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 10 December 2026
 
+- On Android, add the Whombat Home widget to your home screen: your favourites and All lights off, each one tap away.
+  The app opens and does it right away.
 - Your Whombat Home can send messages to your phone and browser: turn them on in its Settings, pick what you hear
   about, and a tapped message opens the automation, device or setting it is about.
 - Whombat Home shows which devices stopped responding or have a low battery: a small mark on their rows, a line on
