@@ -12,6 +12,7 @@ import { checkedNativeCrypto } from '../managed/nativeCrypto';
 import { PASSKEYS, PERSONAL_LIST } from '../managed/passkeyEnv';
 import { secureStore } from '../managed/secureStore';
 import type { HomeDevice } from './device';
+import { type HomePhonePush, secretHomePhonePushStore } from './notify';
 import { secretHomeIdentityStore, secretOwnHomeBoxStore } from './stores';
 
 let made: HomeDevice | null = null;
@@ -28,7 +29,28 @@ export function nativeHomeDevice(): HomeDevice {
     webSocket: (url) => nativeSocket(url) as unknown as WebSocketLike,
     ...(crypto ? { crypto } : {}),
     passkeys: PASSKEYS ? { platform: PASSKEYS, list: PERSONAL_LIST } : null,
+    push: nativeHomePush(),
     demo: null,
   };
   return made;
+}
+
+/** Whombat's own push token and permission code, for messages from a Home box. */
+function nativeHomePush(): HomePhonePush {
+  const { expoNativePush, readPushFacts } =
+    require('../managed/usePush') as typeof import('../managed/usePush');
+  const { pushStart } = require('../push/autoOn') as typeof import('../push/autoOn');
+  const { pushPrompt } = require('../push/promptStore') as typeof import('../push/promptStore');
+  const Notifications = require('expo-notifications') as typeof import('expo-notifications');
+  const { Linking } = require('react-native') as typeof import('react-native');
+  return {
+    native: expoNativePush,
+    start: async () => pushStart(await readPushFacts(await pushPrompt.notNowKept())),
+    onToken(listener) {
+      const sub = Notifications.addPushTokenListener(() => listener());
+      return () => sub.remove();
+    },
+    openSettings: () => void Linking.openSettings(),
+    store: secretHomePhonePushStore(secureStore),
+  };
 }
