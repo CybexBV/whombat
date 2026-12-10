@@ -70,6 +70,15 @@ export function HomeBoxShell() {
   const client = useHomeBoxQueryClient(box);
 
   if (handOver) return null;
+  // The wall screen fills the tablet: the Home box's session and page, without the menu around them.
+  if (pathname === `${homeBoxPath(box)}/wall`)
+    return hub && entry && connection ? (
+      <HomeBoxProvider hub={hub} entry={entry} connection={connection} client={client}>
+        <HomeBoxPage entry={entry} hub={hub} w={w} />
+      </HomeBoxProvider>
+    ) : (
+      <Notice tone="bad" line={w.session.notFound} />
+    );
   return (
     <ShellLayout
       sidebar={

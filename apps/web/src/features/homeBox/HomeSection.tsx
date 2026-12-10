@@ -27,9 +27,9 @@ import {
   type PairedBox,
 } from '@whombat/client/home-box';
 import { useHomeBoxLive, useHomeBoxStatus, useHomeOverview } from '@whombat/client/home-box/react';
-import { type HomeOverview, homePowers } from '@whombat/client/home-box-app';
+import { type HomeOverview, homePowers, homeQuickWords } from '@whombat/client/home-box-app';
 import { useBootstrap, useMyRole, useSessionProtocol } from '@whombat/client/react';
-import { Ellipsis, Home } from 'lucide-react';
+import { Ellipsis, Home, TabletSmartphone } from 'lucide-react';
 import { type ReactNode, useMemo } from 'react';
 import { useRowMenu } from '../../app/shell/ContextMenu';
 import { cx } from '../../components/cx';
@@ -44,6 +44,7 @@ import { CompareSetupPage } from './HomeCompareSetup';
 import { DevicePageView, DevicesTab } from './HomeDevices';
 import { DiscoveryPage } from './HomeDiscovery';
 import { EnergyTab } from './HomeEnergy';
+import { useHomeQuickHere } from './HomeQuick';
 import { RoomPageView, RoomsTab } from './HomeRooms';
 import { AutomationsTab, HomeRulesProvider, RulePage, SwitchOverPage, useHomeRulesSpoken } from './HomeRules';
 import styles from './HomeSection.module.css';
@@ -333,38 +334,54 @@ function HomeHead({
   const setup = useLocaleWords(homeSetupWords);
   const head = homeHeaderView(box, overview, o);
   const tabs = homeTabsView(overview, { ...o, rules });
+  const quick = useHomeQuickHere();
+  const quickWords = useLocaleWords(homeQuickWords);
   return (
     <>
       <div className={styles.top}>
         <h1 className={styles.title}>{w.section.placeName}</h1>
-        {owner ? (
+        {owner || quick ? (
           <div className={styles.acts}>
-            <button
-              type="button"
-              className={cx(styles.btn, styles.iconBtn)}
-              aria-label={w.section.more}
-              aria-haspopup="menu"
-              onClick={(e) =>
-                menu.openFrom(
-                  e.currentTarget,
-                  'home-more',
-                  w.section.more,
-                  [
-                    {
-                      label: setup.bringIn.menu,
-                      onSelect: () => void navigate({ to: `${base}/bring-in` } as never),
-                    },
-                    {
-                      label: w.section.settingsLink,
-                      onSelect: () => void navigate({ to: '/settings', search: { tab: 'homebox' } } as never),
-                    },
-                  ],
-                  'end',
-                )
-              }
-            >
-              <Icon icon={Ellipsis} size={18} />
-            </button>
+            {quick ? (
+              <Link
+                to={`${base}/wall` as never}
+                className={cx(styles.btn, styles.small)}
+                title={quickWords.wall.openLine}
+                data-home-wall-link=""
+              >
+                <Icon icon={TabletSmartphone} size={16} />
+                {quickWords.wall.open}
+              </Link>
+            ) : null}
+            {owner ? (
+              <button
+                type="button"
+                className={cx(styles.btn, styles.iconBtn)}
+                aria-label={w.section.more}
+                aria-haspopup="menu"
+                onClick={(e) =>
+                  menu.openFrom(
+                    e.currentTarget,
+                    'home-more',
+                    w.section.more,
+                    [
+                      {
+                        label: setup.bringIn.menu,
+                        onSelect: () => void navigate({ to: `${base}/bring-in` } as never),
+                      },
+                      {
+                        label: w.section.settingsLink,
+                        onSelect: () =>
+                          void navigate({ to: '/settings', search: { tab: 'homebox' } } as never),
+                      },
+                    ],
+                    'end',
+                  )
+                }
+              >
+                <Icon icon={Ellipsis} size={18} />
+              </button>
+            ) : null}
             {menu.element}
           </div>
         ) : null}

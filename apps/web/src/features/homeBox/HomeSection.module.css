@@ -457,9 +457,16 @@ a.lr:hover,
   letter-spacing: -0.01em;
 }
 
-.floor span {
+.floor > span {
   color: var(--mut);
   font-size: 13.5px;
+}
+
+.floor > .floorEnd {
+  align-self: center;
+  margin-left: auto;
+  color: inherit;
+  font-size: inherit;
 }
 
 .rooms {
