@@ -3,6 +3,11 @@
 New things and fixes you can notice, newest first. Every Whombat on Beta gets them within the hour; Production gets
 them once they have been tried on Beta.
 
+## 11 December 2026
+
+- In Whombat Home's Find devices, “Add selected” no longer picks a Philips Hue bridge or a Matter device: pair the
+  bridge with its Pair button and add a Matter device with its code.
+
 ## 10 December 2026
 
 - Whombat Home: a tap on the Android widget works when it starts the app, adding a Matter device or switching every
