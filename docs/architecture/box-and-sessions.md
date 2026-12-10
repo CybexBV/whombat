@@ -310,21 +310,13 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   widgets so the Home box enforces dashboard scope and door unlock. Losing the last link with the `screens` job
   (unlinked or job turned off) takes the widgets off every screen (`forgetHomeboxWidgets`, told by
   `HomeBoxService.onScreensLost`), and an app below session minor 105 doesn't see them.
-  Whombat speaks Home API 2 (`home-box/service.ts`, `home-box/link.ts`, `home-box/tunnels.ts`,
-  `home-box/ha-handover.ts`): it keeps up to eight linked Home boxes under `$WHOMBAT_HOME/home-links/` using its own
-  content identity, answers its eleven `homeBox.call` operations (owner-only links, per-box backups, live Home
-  Assistant candidate checks `ha.candidates`, and one-time Home Assistant token minting `ha.handOver` which writes
-  nothing to disk, Postgres, logs or events, plus `join.find` and sealed `tunnel.*` for any enrolled session),
-  carries opaque sealed bytes between the opening session (`homebox:<tunnel>`, isolated to that session and torn down
-  when it closes) and either a waiting Home box's letters port or a linked Home box's link, and publishes link changes
-  only to the owner's `me:` topic. What a linked Home box asks Whombat over its link (`box_ask`, at most eight at once,
-  bytes as `chunk` frames) is answered in `HomeBoxService.answerBoxAsk` according to the link's allowed jobs: the time
-  and `notify` always, its backups per Home box at the box's backup app unread (`home-box/backups.ts`, `backups` job),
-  and its updates from `WHOMBAT_HOME_RELEASES_URL` (`updates.ts`, `updates` job). When a linked Home box grants the
-  `agents` job, the owner's own interactive turns receive `homebox_read`, `homebox_draft_rule` and `homebox_draft_scene`
-  (`home-box/agent-tools.ts`, `home-box/drafts.ts`): drafts post a server-made `homebox_draft` card in Chat and only
-  the person saves them on the Home box (in their sealed app session), recording the card outcome through
-  `messages.decideHomeBoxDraft`.
+  Whombat links no Home box: the person's apps reach each Home box themselves ([home.md](../decisions/home.md)). Of
+  Home API 2's `homeBox.call` it answers only the move from Home Assistant's two calls, for its owner
+  (`ha-handover/`): `ha.candidates` tests each of its Home Assistant connections live (it answers, the token is an
+  administrator's, whether KNX is set up, and what Bring in would find), and `ha.handOver` mints a new long-lived
+  token in one of them, named after the home the app names, and answers it once, writing it to no disk, Postgres row,
+  log or event; the app gives it to the Home box. Every other `homeBox.call` is refused as not implemented
+  (`managed/dispatcher.ts`).
   The *Software* widget (`desk/widgets/software.ts`, [software-page.md](../decisions/software-page.md)) draws software
   being made as live flows, one page on its own: the makers' output from Fusebox's request log and from its usage
   ledger's collected records (Antigravity, Claude Code and Codex transcripts, read a few pages at a time and said a

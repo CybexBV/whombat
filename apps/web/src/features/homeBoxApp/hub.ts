@@ -1,10 +1,18 @@
 /**
  * The person's Home boxes in the web app (docs/decisions/home.md): the Home boxes this browser joined itself, each
  * reached straight at its own address through its own Whombat Link (never through another Whombat). One object per
- * app, so the name's menu, the Home box's pages and invites read the same list.
+ * app, so the name's menu, the Home box's pages and invites read the same list. The move from Home Assistant also asks
+ * the person's own Whombats, over the app's own sessions with them, which Home Assistants they reach (`haWhombats`).
  */
 
-import { type HomeBoxEntry, homeBoxEntries, homeV2Lang } from '@whombat/client/home-box/v2';
+import {
+  answersHaHandOver,
+  type HaWhombatSource,
+  type HomeBoxEntry,
+  haHandOverWhombats,
+  homeBoxEntries,
+  homeV2Lang,
+} from '@whombat/client/home-box/v2';
 import {
   createHomeConnection,
   type HomeConnection,
@@ -22,6 +30,7 @@ import {
   ownLinkHostOf,
   type PeerIdString,
 } from '@whombat/client/home-box-app';
+import type { HomeMigrateWhombat } from '@whombat/client/home-box-app/react';
 import type { WebSocketLike } from '@whombat/secure-channel';
 
 /** An invite used straight at the Home box's own address (`invite.host`), from anywhere. */
@@ -49,6 +58,15 @@ export interface HomeBoxHub {
   /** Open a Home box's pages, or a Whombat (a page in it). */
   open(box: string, path?: string): void;
   openWhombat(device: string, path?: string): void;
+  /**
+   * The person's own Whombats the move from Home Assistant asks now: those the app holds an open session with that
+   * answer it (stable between changes; `subscribe` tells when it changes).
+   */
+  haWhombats(): readonly HomeMigrateWhombat[];
+  /** Whether the app is still opening its session with a Whombat the person may own, so `haWhombats` may grow. */
+  haLooking(): boolean;
+  /** Opens the app's sessions with the person's own Whombats for a while, so the move can ask them. */
+  holdWhombats(): void;
 }
 
 export interface HomeBoxHubOptions {
@@ -61,6 +79,12 @@ export interface HomeBoxHubOptions {
   appVersion: string;
   /** What the browser calls itself to the others (“Firefox on a Mac”). */
   deviceName: () => string;
+  /** The person's Whombats with the app's session to each (null while it holds none); none on a page without them. */
+  whombats?: () => readonly HaWhombatSource[];
+  /** Told when `whombats()` changes (a session opened or closed). */
+  subscribeWhombats?: (listener: () => void) => () => void;
+  /** Opens the app's sessions with the person's own Whombats for a while. */
+  holdWhombats?: () => void;
   /** Opens a WebSocket to a Home box's own address (`wss://<host>/<channel>`); the browser's own unless a test's. */
   ownAddressSocket?: (url: string) => WebSocketLike;
   now?: () => Date;
@@ -72,6 +96,10 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
   const listeners = new Set<() => void>();
   const connections = new Map<string, HomeConnection>();
   let cache: readonly HomeBoxEntry[] | null = null;
+  let haCache: {
+    sources: readonly HaWhombatSource[];
+    list: readonly HomeMigrateWhombat[];
+  } = { sources: [], list: [] };
 
   const changed = () => {
     cache = null;
@@ -86,6 +114,19 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
   };
 
   own.subscribe(changed);
+  options.subscribeWhombats?.(changed);
+
+  const haWhombats = () => {
+    const usable = (options.whombats?.() ?? []).filter(answersHaHandOver);
+    const same =
+      usable.length === haCache.sources.length &&
+      usable.every((w, i) => {
+        const had = haCache.sources[i];
+        return had?.device === w.device && had.name === w.name && had.session === w.session;
+      });
+    if (!same) haCache = { sources: usable, list: haHandOverWhombats(usable, options.lang) };
+    return haCache.list;
+  };
 
   const hub: HomeBoxHub = {
     subscribe(listener) {
@@ -156,6 +197,9 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
     },
     open: (box, path) => options.open(box, path),
     openWhombat: (device, path) => options.openWhombat(device, path),
+    haWhombats,
+    haLooking: () => (options.whombats?.() ?? []).some((w) => w.connecting === true),
+    holdWhombats: () => options.holdWhombats?.(),
   };
   return hub;
 }

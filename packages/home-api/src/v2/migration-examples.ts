@@ -35,7 +35,7 @@ const candidates = {
       test: {
         state: 'works',
         checked: '2026-12-05T10:12:00+01:00',
-        found: { devices: 151, rooms: 15, automations: 38, scenes: 11 },
+        found: { devices: 151, rooms: 15, automations: 38, scenes: 11, knx: true },
       },
     },
     {
@@ -237,7 +237,7 @@ const shadowWeek = {
 export const MIGRATION_CALL_EXAMPLES = {
   'ha.candidates': { input: {}, output: candidates },
   'ha.handOver': {
-    input: { connection: HA_CONNECTIONS.burrowHq, box: BOX },
+    input: { connection: HA_CONNECTIONS.burrowHq, box: BOX, home: 'Linden Lane' },
     output: {
       connection: { url: HA_URL, token: HA_TOKEN },
       tokenName: 'Whombat Home · Linden Lane',

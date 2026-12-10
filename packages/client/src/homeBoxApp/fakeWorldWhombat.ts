@@ -206,17 +206,13 @@ export function createFakeWorldWhombats(options: FakeWorldWhombatsOptions): Fake
         return { backups: [], place: false };
       case 'backups.delete':
         return { code: 'not_found', what: 'backup' } satisfies HomeError;
-      // The move from Home Assistant: every Whombat that links the Home box reaches the same made-up Home Assistant.
-      case 'ha.candidates': {
-        const linked = box && home && fakeWorldHomeWayOf(home, asker.key)?.way.kind === 'whombat';
-        return linked ? fakeHaCandidates(box.migration.found(), at) : { candidates: [] };
-      }
+      // The move from Home Assistant: every Whombat of the world reaches the same made-up Home Assistant, with no link
+      // to the Home box; the token is named after the home the app names.
+      case 'ha.candidates':
+        return box ? fakeHaCandidates(box.migration.found(), at) : { candidates: [] };
       case 'ha.handOver': {
-        const found = home ? fakeWorldHomeWayOf(home, asker.key) : null;
-        if (!box || !home || input.box !== home.key || found?.way.kind !== 'whombat')
-          return { code: 'not_linked' } satisfies HomeError;
-        if (found.person.role === 'member') return { code: 'not_allowed', need: 'admin' } satisfies HomeError;
-        return fakeHaHandOver(String(input.connection), home.name);
+        const named = typeof input.home === 'string' && input.home.trim() ? input.home.trim() : home?.name;
+        return fakeHaHandOver(String(input.connection), named ?? 'Home');
       }
       default:
         return { code: 'unknown_call', call } satisfies HomeError;

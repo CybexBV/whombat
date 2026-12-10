@@ -53,6 +53,9 @@ function makeHub(overrides: Partial<HomeBoxHub> = {}): HomeBoxHub {
     refresh: vi.fn(),
     open: vi.fn(),
     openWhombat: vi.fn(),
+    haWhombats: () => NO_ENTRIES,
+    haLooking: () => false,
+    holdWhombats: () => {},
     ...overrides,
   };
 }

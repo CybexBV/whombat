@@ -208,18 +208,18 @@ describe('Moving a Home box over from Home Assistant on the phone', () => {
       { inner: createFixtureFetch() },
     );
 
-    // 1. Connect Home Assistant directly with its URL and a long-lived administrator token.
+    // 1. Which Home Assistant: the one the demo's Whombat reaches works and is picked; the other can't be used.
     await until(screen, () => screen.texts().includes(fillWords(W.pick.h1, { home })));
+    await until(screen, () => screen.texts().includes(W.pick.works));
+    expect(screen.texts()).toContain(W.pick.cant);
     expect(screen.texts().some((t) => t.startsWith(fillWords(W.stepOf, { n: '1' })))).toBe(true);
     // Later is in the bar.
     expect(screen.buttons().some((b) => b.label === W.later)).toBe(true);
-    const urlField = screen.all('TextInput').find((n) => n.props.accessibilityLabel === W.pick.directUrl);
-    const tokenField = screen.all('TextInput').find((n) => n.props.accessibilityLabel === W.pick.directToken);
-    if (!urlField || !tokenField) throw new Error('missing Home Assistant fields');
-    await act(async () => {
-      urlField.props.onChangeText('http://homeassistant.local:8123');
-      tokenField.props.onChangeText('example-ha-admin-token-0000');
-    });
+    // An address and a token stay one press away, and the list one press back.
+    await press(screen, W.pick.directOwn);
+    expect(screen.all('TextInput').some((n) => n.props.accessibilityLabel === W.pick.directUrl)).toBe(true);
+    await press(screen, W.pick.fromWhombats);
+    await until(screen, () => screen.texts().includes(W.pick.works));
     await press(screen, W.continue);
 
     // 2. Bring in: the Home box read Home Assistant itself, with the token the Whombat made for it.
@@ -285,6 +285,31 @@ describe('Moving a Home box over from Home Assistant on the phone', () => {
     expect((after?.rooms.groups ?? []).some((g) => g.state === 'taken')).toBe(false);
     await screen.unmount();
   }, 30_000);
+
+  it('connects Home Assistant by its address and a token on a phone with no Whombat of the person’s', async () => {
+    const { here, fake, device } = hereFor('admin', 'not_started');
+    const screen = await renderOnPhone(
+      <HomeDeviceContext.Provider value={{ ...device, demo: null }}>
+        <HomeBoxHereProvider value={here}>
+          {inWhombat(<HomeBoxMigratePage onPicked={() => {}} />)}
+        </HomeBoxHereProvider>
+      </HomeDeviceContext.Provider>,
+      { inner: createFixtureFetch() },
+    );
+    await until(screen, () =>
+      screen.all('TextInput').some((n) => n.props.accessibilityLabel === W.pick.directUrl),
+    );
+    expect(screen.buttons().some((b) => b.label === W.pick.fromWhombats)).toBe(false);
+    const field = (label: string) =>
+      screen.all('TextInput').find((n) => n.props.accessibilityLabel === label);
+    await act(async () => {
+      field(W.pick.directUrl)?.props.onChangeText('http://homeassistant.local:8123');
+      field(W.pick.directToken)?.props.onChangeText('example-ha-admin-token-0000');
+    });
+    await press(screen, W.continue);
+    await until(screen, () => fake.migration.migration().homeAssistant !== null);
+    await screen.unmount();
+  });
 
   it('tells a member the move isn’t theirs', async () => {
     const { here, device } = hereFor('member');

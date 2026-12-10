@@ -306,9 +306,11 @@ the Home box's own, `/homebox/<key>/migrate` (`features/homeBoxApp/HomeMigratePa
 (which Home Assistant, Bring in, rooms and guesses, Shadow or Take over), Shadow, and Take over's three steps, each
 with Hand back, and Hand back everything. Its words and views are `@whombat/client` `homeBoxApp/migrate.ts` (the words
 in `i18n/messages/homeMigrate.ts`), its reads and steps `homeBoxApp/migrateReact.ts`: `migration`, `homeAssistant` and
-`import.review` and their changes on the Home box, and `ha.candidates` and `ha.handOver` on each of the owner's
-Whombats that link it (the hub's `haApi`, from session minor 125), whose new token goes straight to the Home box with
-`homeAssistant.set`. Bring in, Compare's matching, the shadow week and the automations' pairs are Home's own reads.
+`import.review` and their changes on the Home box, and `ha.candidates` and `ha.handOver` on each of the person's own
+Whombats the app holds a session with (the hub's `haWhombats` over the pool's sessions, from session minor 129; the
+Whombats link no Home box), whose new token, named after the home, goes straight to the Home box with
+`homeAssistant.set`. Without a Whombat that reaches one, or on the person's choice, step 1 takes a Home Assistant
+address and an administrator's token instead, the same `homeAssistant.set`. Bring in, Compare's matching, the shadow week and the automations' pairs are Home's own reads.
 Outside the page (`HomeMigrateParts.tsx`) are the card on Rooms (the overview's `migration`), Settings' Home Assistant
 and Migrate rows, Add a box's line, and the first open after pairing, which goes on to the move once (HOM-136); the
 live `changed` naming `migration` reads them again (`homeBoxApp/live.ts`). The made-up Home box's move is
@@ -316,8 +318,8 @@ live `changed` naming `migration` reads them again (`homeBoxApp/live.ts`). The m
 same move is the Home box's pushed page `HomeBoxMigrate` (`homebox/:box/migrate`; `apps/mobile/src/homeBoxApp/`
 `MigratePage.tsx` for the four steps, `MigrateRun.tsx` for Shadow and Take over, `migrateParts.tsx` for the card on
 Rooms and Add a box's line, `migrateSettings.tsx` for Settings' two rows), from the same words, views and reads; the Whombats' calls go through
-the phone's own session to each owner's Whombat at minor 125 (`HomeBoxes.sessionOf`), and the first open after pairing
-is kept in memory. The demo world's Home box starts the move from its first step. Bring in on a shared Home box
+the phone's own session to the open Whombat and, with All Whombats on, the pool's to the others, each the person's own
+and at minor 129 (`useMigrateWhombats`), and the first open after pairing is kept in memory. The demo world's Home box starts the move from its first step. Bring in on a shared Home box
 (web and phone) offers only Home Assistant, read through the Home box's own connection, and points to the move while
 it reads none.
 

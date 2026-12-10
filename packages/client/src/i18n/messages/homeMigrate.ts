@@ -88,6 +88,8 @@ export const HOME_MIGRATE_WORDS = treeCatalogs(
         'The Home box couldn’t reach Home Assistant at that address. Check that both are on the same network and try again.',
       directRefused: 'Home Assistant turned that token away. Check the token or create a new one.',
       directNotAdmin: 'That token isn’t from a Home Assistant administrator account, and Bring in needs one.',
+      directOwn: 'Enter an address and token yourself',
+      fromWhombats: 'Pick one your Whombats reach',
     },
     bringIn: {
       h1: 'Bring in your home',
@@ -488,6 +490,8 @@ export const HOME_MIGRATE_WORDS = treeCatalogs(
         'De Home-box kon Home Assistant op dat adres niet bereiken. Kijk of beide op hetzelfde netwerk zitten en probeer opnieuw.',
       directRefused: 'Home Assistant wees dat token af. Controleer het token of maak een nieuw token aan.',
       directNotAdmin: 'Dat token is niet van een Home Assistant-beheerder, en Binnenhalen heeft dat nodig.',
+      directOwn: 'Zelf een adres en token invullen',
+      fromWhombats: 'Kies er een die je Whombats bereiken',
     },
     bringIn: {
       h1: 'Haal je huis binnen',

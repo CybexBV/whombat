@@ -5,15 +5,18 @@
  * `localStorage['whombat:fixture-homeboxes']` names whose app it is (`owner`, `admin` or `member`).
  */
 
+import { HomeBoxV2Error, type WhombatHomeApi } from '@whombat/client/home-box/v2';
 import { joinCodeOf } from '@whombat/client/home-box-app';
 import {
   createFakeHomeApp,
   type FakeHomeApp,
   type FakeHomePerson,
   type FakeMigrationScenario,
+  fakeWhombatHomeCall,
   isFakeMigrationScenario,
   FAKE_HOME_KEYS as KEYS,
 } from '@whombat/client/home-box-app/fake';
+import type { HomeMigrateWhombat } from '@whombat/client/home-box-app/react';
 import type { HomeBoxHub } from '../features/homeBoxApp/hub';
 
 /** Where the visual checks and a reviewer pick the shared Home box before the page loads. */
@@ -86,6 +89,18 @@ export function fixtureHomeBoxHub(options: FixtureHomeBoxHubOptions): HomeBoxHub
   };
   app.connection.subscribe(changed);
   const identity = { peerId: KEYS.maraBrowser };
+  // The fixture Whombat, the person's own when they own the Home box: it reaches the made-up Home Assistant.
+  const whombatApi: WhombatHomeApi = {
+    async call(call, input) {
+      const answer = fakeWhombatHomeCall(app, call, input as Record<string, unknown>, { now });
+      if (!answer.ok) throw new HomeBoxV2Error(answer.error);
+      return answer.output as never;
+    },
+  };
+  const haWhombats: readonly HomeMigrateWhombat[] =
+    options.as === 'owner'
+      ? [{ device: FIXTURE_WHOMBAT_DEVICE, name: options.whombatName, api: whombatApi }]
+      : [];
   const wait = (ms: number) =>
     new Promise<void>((resolve) => {
       setTimeout(resolve, ms);
@@ -121,5 +136,8 @@ export function fixtureHomeBoxHub(options: FixtureHomeBoxHubOptions): HomeBoxHub
     refresh: changed,
     open: options.open,
     openWhombat: options.openWhombat,
+    haWhombats: () => haWhombats,
+    haLooking: () => false,
+    holdWhombats: () => {},
   };
 }

@@ -700,18 +700,16 @@ export function fakeWhombatHomeCall(
       return { ok: true, output: CALL_EXAMPLES.backups.output };
     case 'backups.delete':
       return { ok: true, output: { deleted: true } };
-    // The move from Home Assistant: this Whombat reaches the made-up Home Assistant, and one it can't use.
+    // The move from Home Assistant: this Whombat reaches the made-up Home Assistant, and one it can't use. It links no
+    // Home box: the token is named after the home the app names.
     case 'ha.candidates':
       return {
         ok: true,
         output: app ? fakeHaCandidates(app.migration.found(), now(), { notAdmin: true }) : { candidates: [] },
       };
     case 'ha.handOver': {
-      const linked = app?.linked();
-      if (!app || linked?.state !== 'linked' || input.box !== app.box)
-        return { ok: false, error: { code: 'not_linked' } };
-      if (linked.you.role === 'member') return { ok: false, error: { code: 'not_allowed', need: 'admin' } };
-      const out = fakeHaHandOver(String(input.connection), HOME_BOX.name);
+      const home = typeof input.home === 'string' && input.home.trim() ? input.home.trim() : HOME_BOX.name;
+      const out = fakeHaHandOver(String(input.connection), home);
       return 'code' in out ? { ok: false, error: out } : { ok: true, output: out };
     }
     default:

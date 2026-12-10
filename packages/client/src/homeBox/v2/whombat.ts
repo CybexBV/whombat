@@ -1,7 +1,8 @@
 /**
  * Whombat's own Home API 2 calls over an `ApplianceSession` (docs/decisions/home.md):
  * `boxes`, `boxes.add`, `join.find`, `unlink`, `tunnel.open`, `tunnel.send`, `tunnel.close`, `backups`, `backups.delete`,
- * and from session minor 125 the move from Home Assistant's `ha.candidates` and `ha.handOver`.
+ * and the move from Home Assistant's `ha.candidates` and `ha.handOver`, which a Whombat answers its owner from session
+ * minor 129 without any link to the Home box.
  *
  * Pure: browser, React Native, and Node safe.
  */
@@ -15,7 +16,7 @@ import {
   type LinkedBox,
 } from '@whombat/home-api/v2';
 import {
-  HOME_HA_HANDOVER_MINOR,
+  HOME_HA_OWN_WHOMBATS_MINOR,
   HOME_V2_MINOR,
   type ProtocolVersion,
   protocolAtLeast,
@@ -58,11 +59,41 @@ export function whombatSpeaksHomeV2(protocol: ProtocolVersion | null | undefined
 }
 
 /**
- * Whether a Whombat at `protocol` answers the move from Home Assistant's own calls (`ha.candidates`, `ha.handOver`,
- * session minor 125): the app asks an older one neither.
+ * Whether a Whombat at `protocol` answers the move from Home Assistant's own calls (`ha.candidates`, `ha.handOver`)
+ * for its owner without a link to the Home box (session minor 129): the app asks an older one neither, as those answered
+ * only for a Home box they linked.
  */
 export function whombatSpeaksHaHandOver(protocol: ProtocolVersion | null | undefined): boolean {
-  return protocolAtLeast(protocol, HOME_HA_HANDOVER_MINOR);
+  return protocolAtLeast(protocol, HOME_HA_OWN_WHOMBATS_MINOR);
+}
+
+/** One of the person's Whombats as the app holds it: its session (null while it holds none) and whether they own it. */
+export interface HaWhombatSource {
+  device: string;
+  name: string;
+  owner: boolean;
+  session: ApplianceSession | null;
+  /** The app is still opening its session with it, and the person may own it: it may be asked in a moment. */
+  connecting?: boolean;
+}
+
+/**
+ * Whether the move from Home Assistant asks this Whombat: the person's own, while the app holds an open session to it
+ * that answers the move's calls. Nobody else's Whombat is asked, and an older one isn't either.
+ */
+export function answersHaHandOver(w: HaWhombatSource): w is HaWhombatSource & { session: ApplianceSession } {
+  const state = w.session?.state();
+  return w.owner && state?.status === 'open' && whombatSpeaksHaHandOver(state.info.protocol);
+}
+
+/** The person's Whombats the move from Home Assistant asks (`answersHaHandOver`), each with its calls. */
+export function haHandOverWhombats(
+  whombats: readonly HaWhombatSource[],
+  lang?: () => string | null | undefined,
+): { device: string; name: string; api: WhombatHomeApi }[] {
+  return whombats
+    .filter(answersHaHandOver)
+    .map((w) => ({ device: w.device, name: w.name, api: whombatHomeApi(w.session, lang) }));
 }
 
 /** Language for Home calls: Dutch for Dutch locales, English otherwise. */

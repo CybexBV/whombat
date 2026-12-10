@@ -101,6 +101,17 @@ describe('step 1: which Home Assistant', () => {
     expect(v.none).toBeNull();
   });
 
+  it('offers a Home Assistant without KNX, and says KNX was found only when it was', () => {
+    const [knx] = candidates.candidates;
+    if (knx?.test.state !== 'works') throw new Error('the example’s first Home Assistant works');
+    const noKnx = { ...knx, test: { ...knx.test, found: { ...knx.test.found, knx: false } } };
+    const [withKnx] = homeMigratePickView([answer('hq', 'Burrow HQ', { candidates: [knx] })], HOME, o).rows;
+    const [without] = homeMigratePickView([answer('hq', 'Burrow HQ', { candidates: [noKnx] })], HOME, o).rows;
+    expect(withKnx?.line).toContain(w.pick.knx);
+    expect(without?.state).toBe('works');
+    expect(without?.line).not.toContain(w.pick.knx);
+  });
+
   it('keeps one row when two Whombats reach the same Home Assistant, the way that works first', () => {
     const broken: HaCandidates = {
       candidates: candidates.candidates.slice(0, 1).map((c) => ({

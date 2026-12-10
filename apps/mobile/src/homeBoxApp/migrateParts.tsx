@@ -2,6 +2,7 @@
  * The move from Home Assistant on the phone, outside its own page (docs/decisions/home.md): its card on Home's Rooms,
  * the line under Home's rooms while Home listens, and the small parts shared with Settings' rows (`migrateSettings.tsx`).
  */
+import { type HaWhombatSource, haHandOverWhombats } from '@whombat/client/home-box/v2';
 import {
   type HomeMigrateSplit,
   type HomeOverview,
@@ -10,9 +11,16 @@ import {
   homeMigrateShadowNote,
   homeMigrationSpoken,
 } from '@whombat/client/home-box-app';
-import { useHomeMigration } from '@whombat/client/home-box-app/react';
+import { type HomeMigrateWhombat, useHomeMigration } from '@whombat/client/home-box-app/react';
+import { useSessionProtocol } from '@whombat/client/react';
+import { useMemo, useRef } from 'react';
 import { ActivityIndicator, View } from 'react-native';
+import { useAllSnapshots, useAllWhombats } from '../all/host';
+import { useBurrowName } from '../data/BurrowProvider';
+import { useIsOwner } from '../data/role';
+import { demoWhombatHomeApi } from '../fixtures/homeBoxApp';
 import { useI18n } from '../i18n';
+import { useManaged } from '../managed/context';
 import { useAppNavigation } from '../navigation/hooks';
 import { HomeCard, HomeQuietLine } from '../screens/homeBox/parts';
 import { Text } from '../theme/Text';
@@ -21,7 +29,55 @@ import { BrandMark } from '../ui/BrandMark';
 import { tint } from '../ui/glanceColors';
 import { ArrowLeftRight, Check, Ear, Info, TriangleAlert } from '../ui/icons';
 import { Button } from '../ui/primitives';
+import { useHomeDevice } from './device';
 import type { HomeBoxHere } from './here';
+
+/**
+ * The person's own Whombats the move from Home Assistant asks which Home Assistants they reach: the Whombat open now and,
+ * with All Whombats on, the others the phone holds a session with, each while that session is open and answers the
+ * move's calls. The Whombats and the Home box never talk to each other: the phone asks each and gives the Home box what
+ * one hands over. In the demo world the demo's Whombat answers with the made-up ones.
+ */
+export function useMigrateWhombats(): HomeMigrateWhombat[] {
+  const device = useHomeDevice();
+  const managed = useManaged();
+  const owner = useIsOwner();
+  const all = useAllWhombats();
+  const pool = useAllSnapshots();
+  const burrowName = useBurrowName();
+  const protocol = useSessionProtocol();
+  const { rawLocale } = useI18n();
+  const locale = useRef(rawLocale);
+  locale.current = rawLocale;
+
+  const demo = !managed ? (device?.demo ?? null) : null;
+  const current = managed?.applianceId ?? null;
+  const name = managed?.applianceName?.trim() || burrowName || current;
+  const others = pool
+    .filter((p) => p.device !== current)
+    .map((p) => `${p.device}:${p.name}:${p.status}:${p.viewerRole ?? ''}`)
+    .join(',');
+  // `others`, `protocol` and the open Whombat's facts stand for what is asked: the list is made again only when one
+  // changes, so each Whombat's question isn't asked again on every render.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the keys cover `pool` and `all`
+  return useMemo(() => {
+    if (demo)
+      return [{ device: demo.whombat.device, name: demo.whombat.name, api: demoWhombatHomeApi(demo.app) }];
+    const sources: HaWhombatSource[] = [];
+    if (managed && current && name) sources.push({ device: current, name, owner, session: managed.session });
+    for (const p of pool) {
+      if (p.device === current) continue;
+      const mine = p.viewerRole === 'owner';
+      sources.push({
+        device: p.device,
+        name: p.name,
+        owner: mine,
+        session: mine && p.status === 'open' ? (all?.scopeOf(p.device)?.session ?? null) : null,
+      });
+    }
+    return haHandOverWhombats(sources, () => locale.current);
+  }, [demo, managed?.session, current, name, owner, others, protocol?.minor, all]);
+}
 
 /** The Home Assistant mark, in its maker's blue. Decorative: Home Assistant is named beside it. */
 export function HaMark({ size }: { size: number }) {

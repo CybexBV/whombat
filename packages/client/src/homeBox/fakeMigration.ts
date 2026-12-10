@@ -1144,7 +1144,7 @@ export function fakeHaCandidates(
         url: FAKE_HOME_ASSISTANT.url,
         ha: FAKE_HOME_ASSISTANT.ha,
         version: FAKE_HOME_ASSISTANT.version,
-        test: { state: 'works', checked, found },
+        test: { state: 'works', checked, found: { ...found, knx: true } },
       },
       ...(options.notAdmin
         ? [
