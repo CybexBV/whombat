@@ -1,0 +1,219 @@
+/**
+ * The move from Home Assistant in React (Home API 2.4; docs/decisions/home.md): where it stands on the Home box, each
+ * step of it, Bring in's guesses and placing a device, the Home box's own Home Assistant connection, and the Home
+ * Assistants the person's Whombats reach. Picking one is three calls in a row: the Whombat mints a token in that Home
+ * Assistant (`ha.handOver`), the app gives it to the Home box as it is (`homeAssistant.set`) and keeps nothing of it,
+ * and the Home box notes which one it moves from (`migration.set`). The Home box's live `changed` (`migration`) keeps
+ * these current (`live.ts`).
+ */
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import type {
+  HaCandidates,
+  HomeCallInput,
+  HomeCallName,
+  HomeCallOutput,
+  Migration,
+} from '@whombat/home-api/v2';
+import { useCallback } from 'react';
+import { HomeBoxV2Error, type WhombatHomeApi } from '../homeBox/v2/whombat';
+import { QUERY_ROOT } from '../query/keys';
+import type { HomeAppApi } from './api';
+import type { HomeMigrateVia, HomeMigrateWhombatAnswer } from './migrate';
+import { homeAppQueryKey } from './react';
+
+/** Refusals of the Home box are answers: reads try once more only when the session itself failed. */
+function retryReadOnce(failureCount: number, error: unknown): boolean {
+  return !(error instanceof HomeBoxV2Error) && failureCount < 1;
+}
+
+const unreachable = () => new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() });
+
+/** What the move changes beside itself: the card on Home, the pause, the rules it switches, the guesses. */
+const MOVE_READS: readonly string[] = [
+  'migration',
+  'overview',
+  'pause',
+  'rules',
+  'rule',
+  'import.review',
+  'homeAssistant',
+  'settings',
+];
+
+function readAgain(qc: ReturnType<typeof useQueryClient>, calls: readonly string[]): void {
+  for (const call of calls) void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call }] });
+}
+
+function useMoveRead<N extends HomeCallName>(
+  api: HomeAppApi | null,
+  call: N,
+  input: HomeCallInput<N>,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: homeAppQueryKey(call, input as Record<string, unknown>),
+    queryFn: () => {
+      if (!api) throw unreachable();
+      return api.call(call, input);
+    },
+    enabled: api !== null && enabled,
+    retry: retryReadOnce,
+  });
+}
+
+/** Where the move stands (owners and admins). */
+export function useHomeMigration(api: HomeAppApi | null, enabled = true) {
+  return useMoveRead(api, 'migration', {}, enabled);
+}
+
+/** The Home box's own Home Assistant connection, as an admin sees it: its address and how it last answered. */
+export function useHomeAssistantConnection(api: HomeAppApi | null, enabled = true) {
+  return useMoveRead(api, 'homeAssistant', {}, enabled);
+}
+
+/** Bring in's guesses and merges, guesses first, the first hundred (a home has a handful). */
+export function useHomeImportReview(api: HomeAppApi | null, enabled = true) {
+  return useMoveRead(api, 'import.review', { limit: 100 }, enabled);
+}
+
+/** One step of the move; the Home box's answer is the move as it stands now. */
+export function useHomeMigrationSet(api: HomeAppApi | null) {
+  const qc = useQueryClient();
+  return useMutation<Migration, unknown, HomeCallInput<'migration.set'>>({
+    mutationFn: (input) => {
+      if (!api) throw unreachable();
+      return api.call('migration.set', input);
+    },
+    onSuccess: (migration) => {
+      qc.setQueryData(homeAppQueryKey('migration'), migration);
+      readAgain(
+        qc,
+        MOVE_READS.filter((c) => c !== 'migration'),
+      );
+    },
+  });
+}
+
+/** Answering a guess: Right, or for two rooms made one, Keep as one or Keep apart. */
+export function useHomeReviewCheck(api: HomeAppApi | null) {
+  const qc = useQueryClient();
+  return useMutation<HomeCallOutput<'import.review.check'>, unknown, HomeCallInput<'import.review.check'>>({
+    mutationFn: (input) => {
+      if (!api) throw unreachable();
+      return api.call('import.review.check', input);
+    },
+    onSuccess: () => readAgain(qc, ['import.review', 'migration', 'overview']),
+  });
+}
+
+/** Putting a device in a room (Change on a guess, which it checks at the same time). */
+export function useHomeDevicePlace(api: HomeAppApi | null) {
+  const qc = useQueryClient();
+  return useMutation<HomeCallOutput<'devices.place'>, unknown, HomeCallInput<'devices.place'>>({
+    mutationFn: (input) => {
+      if (!api) throw unreachable();
+      return api.call('devices.place', input);
+    },
+    onSuccess: () => readAgain(qc, ['import.review', 'migration', 'overview', 'devices', 'device', 'room']),
+  });
+}
+
+/** A Whombat of the person's that answers the move's own calls. */
+export interface HomeMigrateWhombat {
+  device: string;
+  name: string;
+  api: WhombatHomeApi;
+}
+
+const candidatesKey = (device: string) =>
+  [QUERY_ROOT, 'homeBox', { call: 'ha.candidates' }, { device }] as const;
+
+/**
+ * The Home Assistants each of the person's Whombats reaches, each tested live as it is asked. `again` asks every one
+ * again (Test again); a Whombat that couldn't answer counts as reaching none.
+ */
+export function useHomeHaCandidates(whombats: readonly HomeMigrateWhombat[], enabled = true) {
+  const qc = useQueryClient();
+  const results = useQueries({
+    queries: whombats.map((w) => ({
+      queryKey: candidatesKey(w.device),
+      queryFn: (): Promise<HaCandidates> => w.api.call('ha.candidates', {}) as Promise<HaCandidates>,
+      enabled,
+      retry: retryReadOnce,
+      staleTime: 60_000,
+    })),
+  });
+  const answers: HomeMigrateWhombatAnswer[] = whombats.map((w, i) => {
+    const r = results[i];
+    return {
+      device: w.device,
+      name: w.name,
+      answer: (r?.data as HaCandidates | undefined) ?? null,
+      testing: !!r && (r.isPending || r.isFetching) && enabled,
+    };
+  });
+  const again = useCallback(() => {
+    for (const w of whombats) void qc.invalidateQueries({ queryKey: candidatesKey(w.device) });
+  }, [qc, whombats]);
+  return { answers, again, testing: answers.some((a) => a.testing) };
+}
+
+/** Why handing a Home Assistant over didn't work: the Whombat made no token, or the Home box couldn't use it. */
+export class HomeHandOverError extends Error {
+  readonly step: 'hand_over' | 'set';
+  override readonly cause: unknown;
+  constructor(step: 'hand_over' | 'set', cause: unknown) {
+    super(`Hand over: ${step}`);
+    this.name = 'HomeHandOverError';
+    this.step = step;
+    this.cause = cause;
+  }
+}
+
+/**
+ * Continue on the first step: the Whombat mints a token for this Home box in the Home Assistant picked, the app gives
+ * it to the Home box and forgets it, and the Home box notes which one it moves from and goes on to Bring in.
+ */
+export function useHomeHandOver(
+  api: HomeAppApi | null,
+  box: string,
+  whombats: readonly HomeMigrateWhombat[],
+) {
+  const qc = useQueryClient();
+  return useMutation<Migration, unknown, { via: HomeMigrateVia; ha: string | null }>({
+    mutationFn: async ({ via, ha }) => {
+      if (!api) throw unreachable();
+      const whombat = whombats.find((w) => w.device === via.device);
+      if (!whombat) throw new HomeHandOverError('hand_over', null);
+      let handed: HomeCallOutput<'ha.handOver'>;
+      try {
+        handed = (await whombat.api.call('ha.handOver', {
+          connection: via.connection,
+          box,
+        } as never)) as HomeCallOutput<'ha.handOver'>;
+      } catch (error) {
+        throw new HomeHandOverError('hand_over', error);
+      }
+      let set: HomeCallOutput<'homeAssistant.set'>;
+      try {
+        set = await api.call('homeAssistant.set', { connection: handed.connection });
+      } catch (error) {
+        throw new HomeHandOverError('set', error);
+      }
+      if (set.connection?.state !== 'ok') throw new HomeHandOverError('set', null);
+      qc.setQueryData(homeAppQueryKey('homeAssistant'), set);
+      const moved = await api.call('migration.set', {
+        do: 'home_assistant',
+        through: whombat.name,
+        ha: handed.ha ?? ha,
+      });
+      // In the wizard it goes on to Bring in; another one picked later (Change in Settings) leaves the move where it is.
+      if (moved.state !== 'not_started' && moved.state !== 'setting_up') return moved;
+      return api.call('migration.set', { do: 'step', step: 'bring_in' });
+    },
+    onSuccess: (migration) => {
+      qc.setQueryData(homeAppQueryKey('migration'), migration);
+      readAgain(qc, ['overview', 'homeAssistant', 'settings']);
+    },
+  });
+}

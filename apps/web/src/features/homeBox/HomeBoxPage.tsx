@@ -35,6 +35,7 @@ import {
   useHomePauseSet,
 } from '@whombat/client/home-box/react';
 import { whombatSpeaksHomeV2 } from '@whombat/client/home-box/v2';
+import { homeMigratePausedRow } from '@whombat/client/home-box-app';
 import { useBootstrap, useSessionProtocol } from '@whombat/client/react';
 import { Home } from 'lucide-react';
 import { type FormEvent, type ReactNode, type Ref, useEffect, useId, useRef, useState } from 'react';
@@ -246,6 +247,11 @@ export function ControlRow({
   const w = useLocaleWords(homeBoxWords);
   const labelId = useId();
   const view = homeControlSettingView(pause.data, me, { locale: currentLocale(), rules });
+  // Paused for Shadow says so: turning control on there is the first step of Take over.
+  const shadow =
+    pause.data?.paused && pause.data.reason === 'shadow'
+      ? homeMigratePausedRow(pause.data, me, { locale: currentLocale() })
+      : null;
   return (
     <div
       className={cx(styles.row, styles.controlRow, !view.on && styles.controlPaused)}
@@ -255,8 +261,16 @@ export function ControlRow({
         {view.label}
       </dt>
       <dd className={styles.rowText}>
-        <b className={styles.rowLead}>{view.lead}</b> {view.text}
-        <small className={styles.rowSmall}>{view.note}</small>
+        {shadow ? (
+          <>
+            <b className={styles.rowLead}>{shadow.strong}</b> {shadow.text}
+          </>
+        ) : (
+          <>
+            <b className={styles.rowLead}>{view.lead}</b> {view.text}
+            <small className={styles.rowSmall}>{view.note}</small>
+          </>
+        )}
       </dd>
       <Toggle
         checked={view.on}

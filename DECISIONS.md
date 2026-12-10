@@ -366,13 +366,13 @@ decision gets a row in the section it belongs to.
 | HOM-108 | Dusty reads and drafts Home rules and scenes via `homebox_read`, `homebox_draft_rule` and `homebox_draft_scene`; a `homebox_draft` card saves only on the person's yes. (`home.md`) |
 | HOM-112 | The Home box answers the letters on its app port too, `ws://<address>:4792/letters`, so a phone claims it without a Whombat. (`home.md`) |
 | HOM-113 | The own Link's account code reaches the owner in `ownLink.pending` and on the Home box's screen. (`home.md`) |
-| HOM-114 | Without a Whombat, a Home box takes updates and the time only while its own Link is on. (`home.md`) |
+| HOM-114 | A Home box takes updates and the time itself only while its own Link is on, before any Whombat. (`home.md`) |
 | HOM-115 | The Home box orders and renews its own address's certificate by ACME TLS-ALPN-01, and names the address only once it serves it. (`home.md`) |
-| HOM-116 | The phone finds a Home box on Wi-Fi, or by the address on its screen, and claims it straight, naming no Whombat. (`home.md`) |
-| HOM-117 | The phone works without a Whombat: Home-only pages, “Add a Whombat Home” first, and “Turn on its own Link to get updates.” (`home.md`) |
+| HOM-116 | The phone claims a Home box straight on Wi-Fi (“This phone”, its first choice), naming no Whombat, then offers its own Link. (`home.md`) |
+| HOM-117 | The phone opens a Home box on Home-only pages with or without a Whombat; “Add a Whombat Home” first, and “Turn on its own Link to get updates.” (`home.md`) |
 | HOM-118 | The apps show the own Link's code; Android adds it to the account in one press, the iPhone shows the code only. (`home.md`) |
 | HOM-119 | With no Whombat the web opens a Home box at `/homebox/<key>` by its own address, and account rows for a Home box open there. (`home.md`) |
-| HOM-120 | An invite opens on the web without a Whombat, and is how a new browser comes onto a Home box until Home passkeys exist. (`home.md`) |
+| HOM-120 | An invite opens on the web without a Whombat; a new browser of someone already on the Home box signs in with their passkey instead. (`home.md`) |
 | HOM-121 | The web's Home box settings show the own Link's code and open the account's Link page for it. (`home.md`) |
 | HOM-122 | The move from Home Assistant follows `docs/design-handoff/home-migrate/`: pick, Bring in, rooms, then Shadow or Take over in steps, each handed back. (`home.md`) |
 | HOM-123 | The move from Home Assistant is Home API 2.4 and session minor 125, additive; an asker at 2.3 hears none of it. (`home.md`) |
@@ -385,6 +385,21 @@ decision gets a row in the section it belongs to.
 | HOM-130 | Everyone hears the move's card on Home in the overview; only owners and admins hear where the wizard was and the open guesses. (`home.md`) |
 | HOM-131 | “Home is ready to take over” goes once to owners and admins through their Whombat's `notify`, only on links at 2.4. (`home.md`) |
 | HOM-132 | A Home box keeps the home's time in one zone, `whombatHome.timeZone` (default Europe/Amsterdam): screen, rules, backups. (`home.md`) |
+| HOM-133 | A Whombat or Home box always works on its own; Whombat Link is the one service it may need. A Whombat is a Home box's last way in. (`home.md`) |
+| HOM-134 | A device the Home box doesn't know sees one notice naming the device and what to do, not Home's tabs, with no Try again. (`home.md`) |
+| HOM-135 | The move is the Home box's page `/homebox/<key>/migrate` and keeps its step; Change picks another Home Assistant only while nothing is taken over. (`home.md`) |
+| HOM-136 | The move starts by itself once, on the first open after an owner or admin pairs, when a Whombat reaches a working Home Assistant. (`home.md`) |
+| HOM-137 | Each finished Take over step shows Hand back; control's is Hand back everything. An open room shows its pairs. (`home.md`) |
+| HOM-138 | The switch-over page groups each section by room: Whole home, Several rooms, then each room in Rooms' order. (`home.md`) |
+| HOM-139 | Your one passkey (the Whombats' own) opens your Home boxes too; each Home box keeps its key and list and checks every touch itself. (`home.md`) |
+| HOM-140 | A passkey is one of the 16 ways in; the devices it let in are listed under it, don't count, at most 32 a person. (`home.md`) |
+| HOM-141 | A passkey signs a device in with one touch at the account or at home without the internet; neither needs control. (`home.md`) |
+| HOM-142 | Control's list says which boxes are Home boxes; until it does, devices decide themselves; a Home box sends its list only with Link on. (`home.md`) |
+| HOM-143 | Home API 2.5 only adds: older apps keep working and get at most 16 ways. (`home.md`) |
+| HOM-144 | Home API 2.6 discovers LAN gear passively (mDNS, CoIoT, KNX search on port 4786) with zero port scans; firewall opens only on add/test. (`home.md`) |
+| HOM-145 | Home vendor logos live offline as SVGs in `@whombat/brand` keyed by an open `brand` slug, with clean fallbacks for unknown or KNX/Menerga. (`home.md`) |
+| HOM-146 | A fresh Home box edits its name, time zone, coordinates, floors, rooms and devices at runtime; Shellys key by hardware id and support Gen 4. (`home.md`) |
+| HOM-147 | Home Assistant Bring in accepts non-KNX homes, preserves floor language, and keeps Dutch energy manager defaults off until configured. (`home.md`) |
 
 ## Conversations and behaviour
 

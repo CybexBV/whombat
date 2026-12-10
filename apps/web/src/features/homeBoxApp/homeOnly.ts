@@ -1,9 +1,10 @@
 /**
- * What the web's Home-only pages stand on (docs/decisions/home.md): a person with a Whombat Home box and no Whombat in
- * this browser opens the Home box's pages at `/homebox/<key>`, and an invite at `/home/join`, on app.whombat.com. The
- * Home pages were made inside a Whombat and read its services; here there is none, so they get a Whombat session that
- * never opens and the Home boxes service over this browser's own list alone. Every read of a Home box goes through the
- * browser's own sealed session with it, straight to its own address.
+ * What a Home box's own pages stand on (docs/decisions/home.md): `/homebox/<key>` and an invite at `/home/join` on
+ * app.whombat.com, never inside a Whombat's pages. The Home pages were made inside a Whombat and read its services;
+ * here there is none, so they get a Whombat session that never opens. Where the app holds the person's Whombats, the
+ * pages get the app's Home boxes service, whose sessions with them are each Home box's last way in, after its own Link;
+ * with no Whombat in this browser, the service over this browser's own list alone (`homeOnlyHub`). Every read of a Home
+ * box goes through the browser's own sealed session with it.
  */
 import type { ApplianceSession, ConnectionState } from '@whombat/client/session';
 import { createHomeBoxHub, type HomeBoxHub } from './hub';

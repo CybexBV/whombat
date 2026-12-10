@@ -262,28 +262,38 @@ theirs in the pool (`WhombatPoolSnapshot.homeBoxes`) and the device's own list, 
 their own label, Your homes, each a house on Home's wood tone (`homeBoxApp/menu.ts`; web `features/homeBoxApp/HomeBoxMenuRows.tsx`). While a
 Home box is open, the Whombat that carries it says its own state, not “This Whombat”. Each device has its own key for Home, apart from
 its Whombat keys (web `features/homeBoxApp/stores.ts`: WebCrypto in IndexedDB, its own list in the page's storage), and
-opens its own sealed session with each Home box (`homeBoxApp/connection.ts`): over the home network on the phone, else
-through a Whombat whose link is up, or directly through the Home box's own Link via its own-address door or Whombat's
-relay (`homeBoxApp/routes.ts`, HOM-93), opened again when it drops. The apps open the own Link at the Home box's own
+opens its own sealed session with each Home box (`homeBoxApp/connection.ts`), trying its ways in order: over the home
+network on the phone, then directly through the Home box's own Link via its own-address door or Whombat's relay, and
+only last through a Whombat whose link is up, which carries the sealed session as a tunnel (`homeBoxApp/routes.ts`,
+HOM-93, HOM-133), opened again when it drops. The apps open the own Link at the Home box's own
 address only: its owner switches the Link in the Home box's Settings (“Its own Link”: web `HomeBoxSettingsPage.tsx`,
 phone `homeBoxApp/OwnLinkPart.tsx`, its words from `homeBoxApp/ownLink.ts`), the Home box says the address once it has
 one (`ownLink`'s `host`), and the device keeps both in its own list (`ownHomeBoxWithLink`), which is where an
-`own_link` reach comes from; one with no address isn't tried (HOM-94). On the web a Home box only its own Link reaches
-opens its pages in the Whombat open now, or the person's first (`homeBoxFrame`); with no Whombat at all, in a frame of its
-own (`features/homeBoxApp/HomeOnlyApp.tsx`, `homeOnly.ts`), reached at its own address only, and the account's rows
+`own_link` reach comes from; one with no address isn't tried (HOM-94). A Home box always opens on its own pages, never
+inside a Whombat's (`homeBoxFrame` is always `home`, HOM-133); on the web in a frame of its own
+(`features/homeBoxApp/HomeOnlyApp.tsx`, `homeOnly.ts`), with the person's Whombats only as its last way in, and the account's rows
 for a Home box (`kind` homebox) open it there (HOM-119). A browser comes onto a Home box by an invite at `/home/join`
-(HOM-120). The phone with no Whombat claims a Home box straight on the home network: `modules/whombat-lan` finds
-`_whombat-homebox._tcp` (or the person types the address on its screen) and `joinDirectly` sends the letters to
-`ws://<address>:4792/letters` (`homeNetworkLettersUrl`, HOM-116); its Home pages then open in a Home-only shell
-(`homeBoxApp/HomeOnlyRoot.tsx`, `managed/HomeOnlyPages.tsx`), and Home links (`navigation/homeLinks.ts`) open there when
-no Whombat does (HOM-117). While the own Link waits for the account, `ownLink.pending` carries its code: the apps show it,
+(HOM-120). The phone claims a Home box straight on the home network, its first choice (“This phone”, `homeBoxApp/addFlow.ts`)
+even when the person has Whombats: `modules/whombat-lan` finds `_whombat-homebox._tcp` (or the person types the
+address on its screen) and `joinDirectly` sends the letters to `ws://<address>:4792/letters` (`homeNetworkLettersUrl`,
+HOM-116). Right after, an owner is offered the Home box's own Link (`OwnLinkOffer` in `homeBoxApp/OwnLinkPart.tsx`;
+on the web in `AddBoxDialog.tsx` with `OwnLinkParts.tsx`). Its Home pages open in a Home-only shell
+(`homeBoxApp/HomeOnlyRoot.tsx`, `managed/HomeOnlyPages.tsx`), over an open Whombat when one is (`homeBoxApp/over.tsx`,
+lending it the person's Whombats as the last way in), and Home links (`navigation/homeLinks.ts`) always open there
+(HOM-117, HOM-133); on the web `UnifiedApp.tsx` shows `/homebox/<key>` beside the Whombats in the same way. While the own Link waits for the account, `ownLink.pending` carries its code: the apps show it,
 Android confirms it through the account in one press and the web opens the account's Link page for it (HOM-118, HOM-121). On the web the Home boxes
 service is `AppServices.homeBoxes` (`features/homeBoxApp/hub.ts`: over the pool on app.whombat.com, over the one
 Whombat on a page that holds one, `webHub.ts`). A Home box's pages are at `/homebox/<key>` beside the Whombat's
 (`features/homeBoxApp/routes.tsx`, `HomeBoxShell.tsx`: the name menu, Home, People, Settings, and at the foot the
 person as that Home box knows them, their name and role there, which opens People). The frame holds the Home box's
 query cache, so the foot and People's red count of joins waiting (the owner's only) read the same answers as the page.
-The Home screens of
+Your passkey opens Home boxes like Whombats (HOM-139…143, `homeBoxApp/passkey.ts`,
+`passkeyReact.ts`): one touch links or signs in Whombats and Home boxes together. The touch names the app's Whombat key
+whenever a Whombat is in the set, and each Home session gets that key's proof (`homePasskeyEndpointMessage`); a set of
+Home boxes alone uses the Home key. A sign-in tells Home boxes from Whombats by control's `homeBoxes`, then the device's
+own Home list, then a Whombat enrol that fails where an address is known; a Home box that lets the device in joins its
+own Home list. Offline, the not-yours notice and Add a box nearby sign in with `homePasskeyChallenge`, only for a
+Home box whose PeerId the device already knows. People lists a passkey's devices under it (`via`). The Home screens of
 `features/homeBox/` read it through `useHomeApi()` (`features/homeBoxApp/context.tsx`), which gives them the session's
 calls in 1.2's shapes (`homeBoxApp/api.ts`), its own query cache and its messages (`homeBoxApp/live.ts`). Its status
 says `switching` (`homeBoxApp/status.ts`), so its Home pages carry the controls; the pause card's Settings opens the Home
@@ -307,6 +317,26 @@ screens (`held.ts`, `scope.tsx`), whose routes are `HomeBox`, `HomeBoxPeople`, `
 (`homebox/:box`, `home/join`); today's Home screens read it through `managed/useHomeBox.ts`, and Settings → Whombat Home
 on a Whombat at minor 120 is `WhombatHomePage.tsx`. The demo's made-up Home box opens from the name button
 (`fixtures/homeBoxApp.ts`).
+
+The move from Home Assistant (Home API 2.4, [home.md](../decisions/home.md) HOM-122…HOM-138) is on the web a page of
+the Home box's own, `/homebox/<key>/migrate` (`features/homeBoxApp/HomeMigratePage.tsx`): the wizard's four steps
+(which Home Assistant, Bring in, rooms and guesses, Shadow or Take over), Shadow, and Take over's three steps, each
+with Hand back, and Hand back everything. Its words and views are `@whombat/client` `homeBoxApp/migrate.ts` (the words
+in `i18n/messages/homeMigrate.ts`), its reads and steps `homeBoxApp/migrateReact.ts`: `migration`, `homeAssistant` and
+`import.review` and their changes on the Home box, and `ha.candidates` and `ha.handOver` on each of the owner's
+Whombats that link it (the hub's `haApi`, from session minor 125), whose new token goes straight to the Home box with
+`homeAssistant.set`. Bring in, Compare's matching, the shadow week and the automations' pairs are Home's own reads.
+Outside the page (`HomeMigrateParts.tsx`) are the card on Rooms (the overview's `migration`), Settings' Home Assistant
+and Migrate rows, Add a box's line, and the first open after pairing, which goes on to the move once (HOM-136); the
+live `changed` naming `migration` reads them again (`homeBoxApp/live.ts`). The made-up Home box's move is
+`homeBox/fakeMigration.ts`; fixture mode picks where it stands with `whombat:fixture-home-migration`. On the phone the
+same move is the Home box's pushed page `HomeBoxMigrate` (`homebox/:box/migrate`; `apps/mobile/src/homeBoxApp/`
+`MigratePage.tsx` for the four steps, `MigrateRun.tsx` for Shadow and Take over, `migrateParts.tsx` for the card on
+Rooms and Add a box's line, `migrateSettings.tsx` for Settings' two rows), from the same words, views and reads; the Whombats' calls go through
+the phone's own session to each owner's Whombat at minor 125 (`HomeBoxes.sessionOf`), and the first open after pairing
+is kept in memory. The demo world's Home box starts the move from its first step. Bring in on a shared Home box
+(web and phone) offers only Home Assistant, read through the Home box's own connection, and points to the move while
+it reads none.
 
 This Whombat → Backups is one page on the web and the phone, its words and views `@whombat/client/managed`'s
 (`backup-options.ts`): the top card follows where the backups stand (backing up now, the last backup didn't work with

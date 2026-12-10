@@ -54,10 +54,12 @@ import {
   type SecureConnection,
 } from '@whombat/secure-channel';
 import { createFakeHomeBox } from '../homeBox/fake';
+import { createFakeMigration, type FakeMigration } from '../homeBox/fakeMigration';
 import { createFakeHomeRules } from '../homeBox/fakeRules';
 import { deriveHomeJoinConfirmTags, joinHomeBoxOverPipe } from '../homeBox/v2/join';
 import type { HomeSealedPipe } from '../homeBox/v2/session';
 import { decodeBase64, encodeBase64 } from '../homeBox/v2/tunnel-pipe';
+import { createFakeHomeDiscovery } from './fakeDiscovery';
 import {
   FakeWorldHome,
   type FakeWorldHomeSummary,
@@ -195,6 +197,8 @@ export interface FakeWorldHomeBoxOptions {
   deviceOf?: (key: string) => string | null;
   /** What the Whombats of these keys answer to `boxes` changed: they tell their person to read it again. */
   onLinks?: (keys: readonly string[]) => void;
+  /** The Whombat a move from Home Assistant that starts from a scenario was picked through. */
+  through?: string;
 }
 
 export interface FakeWorldHomeBox {
@@ -213,6 +217,8 @@ export interface FakeWorldHomeBox {
   /** The owner answers the join of the app under test, from their own phone. */
   ownerAnswers(answer: GivenRole | 'no'): void;
   setReachable(on: boolean): void;
+  /** The move from Home Assistant (Home API 2.4), kept in the record after each step. */
+  readonly migration: FakeMigration;
   /** Stops keeping the record (a journey picked another scenario for the next load). */
   stop(): void;
 }
@@ -224,6 +230,8 @@ interface AppSessionConn {
   channel: SecureConnection;
   sendChain: Promise<void>;
   liveSeq: number;
+  /** The app's language, from its hello. */
+  lang: 'en' | 'nl';
 }
 
 /** Starts the Home box over its record. */
@@ -247,13 +255,20 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     state: 'off',
     since: null,
   };
-  let haConnection: { url: string; state: 'ok'; checked: string } | null = null;
   /** The owner's update channel (2.2, `updates.channel.set`), while this page lives: a Home box starts on Production. */
   let channel: 'stable' | 'beta' = 'stable';
   const made = createFakeHomeBox({
     world: 'paired',
     now,
     owner: home.people.find((p) => p.role === 'owner')?.name ?? 'Owner',
+  });
+  const discovery = createFakeHomeDiscovery({
+    initialName: home.name,
+    onNameChange: (name) => {
+      change((h) => {
+        h.name = name;
+      });
+    },
   });
 
   const commit = (next: FakeWorldHome) => {
@@ -321,14 +336,14 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         .catch(() => conn.channel.abort(new Error('Session ended')));
     }
   };
+  // The move is made after the made-up home, which already speaks while the move sets itself up.
+  let moving: FakeMigration | null = null;
   made.subscribeLive?.((message) => {
     if (message.kind === 'changed') live(() => true, { kind: 'changed', what: message.what });
-    else if (
-      message.kind === 'values' ||
-      message.kind === 'compare' ||
-      message.kind === 'box' ||
-      message.kind === 'control'
-    )
+    else if (message.kind === 'control') {
+      const said = message as unknown as HomeLiveMessage;
+      live(() => true, moving ? moving.live(said) : said);
+    } else if (message.kind === 'values' || message.kind === 'compare' || message.kind === 'box')
       live(() => true, message as unknown as HomeLiveMessage);
   });
 
@@ -344,6 +359,28 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
       return res.output as never;
     },
   });
+
+  // The move from Home Assistant, from the record's snapshot (or the scenario a journey picked), kept after each step.
+  const ownerName = home.people.find((p) => p.role === 'owner')?.name ?? 'Owner';
+  const kept = home.migration;
+  const migration = createFakeMigration({
+    now,
+    home: made,
+    rules,
+    owner: ownerName,
+    through: options.through ?? 'Burrow HQ',
+    emit: (message) => live(() => true, message),
+    ...(kept && 'scenario' in kept ? { scenario: kept.scenario } : kept ? { snapshot: kept } : {}),
+    onChange: () =>
+      change((h) => {
+        h.migration = migration.snapshot();
+      }),
+  });
+  moving = migration;
+  if (kept && 'scenario' in kept)
+    change((h) => {
+      h.migration = migration.snapshot();
+    });
 
   /* Joins ------------------------------------------------------------------------------------------------------ */
 
@@ -655,7 +692,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   const answer = async (
     call: HomeCallName,
     input: Record<string, unknown>,
-    who: { person: string; way: string },
+    who: { person: string; way: string; lang?: 'en' | 'nl' },
   ): Promise<CallResult> => {
     const person = home.people.find((p) => p.person === who.person);
     if (!person) return { ok: false, error: { code: 'removed' } };
@@ -808,19 +845,67 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         if (!res.ok || !res.output) return { ok: false, error: res.error as HomeError };
         return { ok: true, output: { ...res.output.updates, channel } };
       }
-      case 'homeAssistant':
-        return { ok: true, output: { connection: haConnection } };
-      case 'homeAssistant.set': {
-        const conn = input.connection as { url: string } | null;
-        haConnection = conn ? { url: conn.url, state: 'ok', checked: iso() } : null;
-        return { ok: true, output: { connection: haConnection } };
-      }
       case 'recovery.written':
         return { ok: true, output: { recovery: 'written' } };
       case 'me.passkey.begin':
       case 'me.passkey.add':
         return { ok: false, error: { code: 'unknown_call', call } };
+      // Your passkey of Whombat's (2.5). The fake checks no signature: the fake world's passkeys sign nothing.
+      case 'personalPasskey.begin':
+        return {
+          ok: true,
+          output: {
+            nonce: [...randomBytes(32)].map((b) => b.toString(16).padStart(2, '0')).join(''),
+            rpId: input.rpId === 'whombat.app' ? 'whombat.app' : 'app.whombat.com',
+            appliance: home.key,
+            host: null,
+            user: { name: person.name },
+            excludeCredentialIds: person.ways.flatMap((w) => (w.kind === 'passkey' ? [w.credential] : [])),
+            timeoutMs: 120_000,
+          },
+        };
+      case 'personalPasskey.record':
+        return { ok: true, output: { record: null, places: [] } };
+      case 'personalPasskey.link':
+      case 'personalPasskey.register': {
+        const credential = String((input.response as { id?: unknown } | undefined)?.id ?? '');
+        const holder = home.people.find((p) =>
+          p.ways.some((w) => w.kind === 'passkey' && w.credential === credential),
+        );
+        if (holder && holder.person !== person.person)
+          return { ok: false, error: { code: 'already_joined' } };
+        let way = person.ways.find((w) => w.kind === 'passkey' && w.credential === credential)?.way;
+        if (!way) {
+          const counted = person.ways.filter((w) => !('via' in w && w.via)).length;
+          if (counted >= HOME_WAYS_MAX) return { ok: false, error: { code: 'full', what: 'ways' } };
+          const made = boxId('hw');
+          way = made;
+          change((h) => {
+            h.people
+              .find((x) => x.person === person.person)
+              ?.ways.push({
+                way: made,
+                kind: 'passkey',
+                name: String(input.name),
+                credential,
+                rpId: 'app.whombat.com',
+                since: iso(),
+                lastSeen: null,
+              });
+          });
+          changed({ people: true, you: [person.person] });
+        }
+        return { ok: true, output: { way: me(who.way).ways.find((w) => w.way === way) } };
+      }
       default: {
+        const discovered = discovery.answer(call, input, iso());
+        if (discovered) return discovered;
+        const moved = migration.answer(call, input, {
+          role: person.role,
+          name: person.name,
+          ...(who.lang && { lang: who.lang }),
+        });
+        if (moved) return moved;
         const ruled = rules.answer(call, input, { role: person.role, name: person.name });
         if (ruled) return ruled;
         // The home itself: the made-up home of 1.2, whose shapes 2 keeps.
@@ -899,7 +984,37 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         await ch.close().catch(() => {});
         return;
       }
-      const found = fakeWorldHomeWayOf(home, appKey);
+      let found = fakeWorldHomeWayOf(home, appKey);
+      // A new phone or browser signs in with a passkey of the person's (2.5): it becomes a way in under that passkey.
+      // The fake trusts the touch: the fake world's passkeys sign nothing.
+      if (!found && hello.passkey) {
+        const credential = hello.passkey.id;
+        const holder = home.people.find((p) =>
+          p.ways.some((w) => w.kind === 'passkey' && w.credential === credential),
+        );
+        const passkeyWay = holder?.ways.find((w) => w.kind === 'passkey' && w.credential === credential);
+        if (!holder || !passkeyWay) {
+          await sendRaw({ t: 'app_refused', reason: 'passkey' });
+          await ch.close().catch(() => {});
+          return;
+        }
+        const kind = hello.app.kind;
+        change((h) => {
+          h.people
+            .find((x) => x.person === holder.person)
+            ?.ways.push({
+              way: boxId('hw'),
+              kind,
+              name: hello.device ?? (kind === 'phone' ? 'Phone' : 'Browser'),
+              key: appKey as PeerIdString,
+              since: iso(),
+              lastSeen: null,
+              via: passkeyWay.way,
+            });
+        });
+        changed({ people: true, you: [holder.person] });
+        found = fakeWorldHomeWayOf(home, appKey);
+      }
       if (!found || found.way.kind === 'whombat' || found.way.kind === 'passkey') {
         const join = liveJoins().find((j) => j.key === appKey);
         await sendRaw(
@@ -921,6 +1036,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         channel: ch,
         sendChain: Promise.resolve(),
         liveSeq: 0,
+        lang: hello.lang,
       };
       sessions.add(conn);
       await sendApp(conn, {
@@ -960,7 +1076,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     if (!parsed.ok) return { ok: false, error: parsed.error };
     const role: HomeRole | null = roleOf(conn.person);
     if (!role) return { ok: false, error: { code: 'removed' } };
-    const refused = askerRefusal(parsed.call, { who: 'person', role });
+    const refused = askerRefusal(parsed.call, { who: 'person', role }, parsed.input);
     if (refused) return { ok: false, error: refused };
     const result = await answer(parsed.call, (parsed.input ?? {}) as Record<string, unknown>, conn);
     if (!result.ok) return result;
@@ -1020,6 +1136,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
       if (!on) for (const conn of [...sessions]) conn.channel.abort(new Error('Out of reach'));
       links(home.people.flatMap((p) => whombatKeys(p)));
     },
+    migration,
     stop() {
       stopped = true;
     },

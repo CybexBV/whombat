@@ -1,9 +1,10 @@
 /**
- * The Home-only pages on the phone (docs/decisions/home.md): a person whose Home box no Whombat of theirs carries (or
- * who has no Whombat at all) adds it and uses it here. The same pages as inside a Whombat: Add a Whombat Home, the Home
- * box's Home page with its rooms, devices and automations, its Settings and People, in a navigator of their own. Each
- * opens the Home box by its own way: on the home network, or through its own Link at its own address. Back from the
- * first page goes to where they came from (Your Whombats, or the first screen).
+ * A Home box's own pages on the phone (docs/decisions/home.md): every way of opening a Home box, or adding one, comes
+ * here, as a Home box works on its own and no Whombat frames it. Add a Whombat Home, the Home box's Home page with its
+ * rooms, devices and automations, its Settings and People, in a navigator of their own. Each opens the Home box by its
+ * own ways first: on the home network, or through its own Link at its own address; one of the person's Whombats is the
+ * last way, when the place that opened the pages holds them (`whombats`). Back from the first page goes to where they
+ * came from (a Whombat, Your Whombats, or the first screen).
  */
 import {
   createNavigationContainerRef,
@@ -18,14 +19,17 @@ import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { BackHandler } from 'react-native';
 import { BurrowContextsProvider } from '../data/BurrowProvider';
 import { useI18n } from '../i18n';
+import { ManagedContext } from '../managed/context';
 import type { RootStackParamList } from '../navigation/routes';
 import { useTheme } from '../theme/theme';
 import { ToastHost } from '../ui/Toast';
 import { type HomeAccount, HomeAccountContext } from './account';
 import { type HomeDevice, HomeDeviceContext } from './device';
+import { HomeWhombatsContext, type HomeWhombatsSource } from './entries';
 import { type HomeOnlyStart, homeOnlyBurrow, homeOnlyRoutes, noWhombatClient } from './homeOnly';
 import {
   HomeBoxAddScreen,
+  HomeBoxMigrateScreen,
   HomeBoxPeopleScreen,
   HomeBoxScreen,
   HomeBoxSettingsScreen,
@@ -44,6 +48,7 @@ export function HomeOnlyRoot({
   device,
   account,
   name,
+  whombats = null,
   onBack,
 }: {
   start: HomeOnlyStart;
@@ -53,6 +58,8 @@ export function HomeOnlyRoot({
   account: HomeAccount | null;
   /** The person's name, the one they give a Home box when they join. */
   name: string;
+  /** The person's Whombats the place that opened the pages holds, for the last way in; null where it holds none. */
+  whombats?: HomeWhombatsSource | null;
   /** Leaves the Home-only pages. */
   onBack: () => void;
 }) {
@@ -95,41 +102,47 @@ export function HomeOnlyRoot({
     return () => sub.remove();
   }, [navRef, onBack]);
 
+  // The pages are the same wherever they open: no Whombat's own context reaches them, only its sessions (`whombats`).
   return (
-    <QueryClientProvider client={queryClient}>
-      <WhombatClientProvider client={client} connect={false}>
-        <BurrowContextsProvider value={burrow}>
-          <HomeDeviceContext.Provider value={device}>
-            <HomeAccountContext.Provider value={account}>
-              <NavigationContainer ref={navRef} theme={navTheme} initialState={initialState}>
-                <Stack.Navigator
-                  screenOptions={{
-                    headerShown: false,
-                    contentStyle: { backgroundColor: theme.colors.bg },
-                    animation: 'slide_from_right',
-                  }}
-                >
-                  <Stack.Screen name="HomeBoxAdd" component={HomeBoxAddScreen} />
-                  <Stack.Screen name="HomeBox" component={HomeBoxScreen} />
-                  <Stack.Screen name="HomeBoxSettings" component={HomeBoxSettingsScreen} />
-                  <Stack.Screen name="HomeBoxPeople" component={HomeBoxPeopleScreen} />
-                  <Stack.Screen name="HomeRoom" component={HomeRoomScreen} />
-                  <Stack.Screen name="HomeDevice" component={HomeDeviceScreen} />
-                  <Stack.Screen name="HomeRule" component={HomeRuleScreen} />
-                  <Stack.Screen name="HomeSwitchOver" component={HomeSwitchOverScreen} />
-                  <Stack.Screen name="HomeBringIn" component={HomeBringInScreen} />
-                  <Stack.Screen name="HomeMapping" component={HomeMappingScreen} />
-                  {/* The pages' way out when nothing is under them (a Whombat's tabs, inside a Whombat). */}
-                  <Stack.Screen name="Tabs">{() => <Leave onBack={onBack} />}</Stack.Screen>
-                </Stack.Navigator>
-                {/* What Bring in and Set up Compare say when they're done. */}
-                <ToastHost />
-              </NavigationContainer>
-            </HomeAccountContext.Provider>
-          </HomeDeviceContext.Provider>
-        </BurrowContextsProvider>
-      </WhombatClientProvider>
-    </QueryClientProvider>
+    <ManagedContext.Provider value={null}>
+      <HomeWhombatsContext.Provider value={whombats}>
+        <QueryClientProvider client={queryClient}>
+          <WhombatClientProvider client={client} connect={false}>
+            <BurrowContextsProvider value={burrow}>
+              <HomeDeviceContext.Provider value={device}>
+                <HomeAccountContext.Provider value={account}>
+                  <NavigationContainer ref={navRef} theme={navTheme} initialState={initialState}>
+                    <Stack.Navigator
+                      screenOptions={{
+                        headerShown: false,
+                        contentStyle: { backgroundColor: theme.colors.bg },
+                        animation: 'slide_from_right',
+                      }}
+                    >
+                      <Stack.Screen name="HomeBoxAdd" component={HomeBoxAddScreen} />
+                      <Stack.Screen name="HomeBox" component={HomeBoxScreen} />
+                      <Stack.Screen name="HomeBoxSettings" component={HomeBoxSettingsScreen} />
+                      <Stack.Screen name="HomeBoxPeople" component={HomeBoxPeopleScreen} />
+                      <Stack.Screen name="HomeBoxMigrate" component={HomeBoxMigrateScreen} />
+                      <Stack.Screen name="HomeRoom" component={HomeRoomScreen} />
+                      <Stack.Screen name="HomeDevice" component={HomeDeviceScreen} />
+                      <Stack.Screen name="HomeRule" component={HomeRuleScreen} />
+                      <Stack.Screen name="HomeSwitchOver" component={HomeSwitchOverScreen} />
+                      <Stack.Screen name="HomeBringIn" component={HomeBringInScreen} />
+                      <Stack.Screen name="HomeMapping" component={HomeMappingScreen} />
+                      {/* The pages' way out when nothing is under them (a Whombat's tabs, inside a Whombat). */}
+                      <Stack.Screen name="Tabs">{() => <Leave onBack={onBack} />}</Stack.Screen>
+                    </Stack.Navigator>
+                    {/* What Bring in and Set up Compare say when they're done. */}
+                    <ToastHost />
+                  </NavigationContainer>
+                </HomeAccountContext.Provider>
+              </HomeDeviceContext.Provider>
+            </BurrowContextsProvider>
+          </WhombatClientProvider>
+        </QueryClientProvider>
+      </HomeWhombatsContext.Provider>
+    </ManagedContext.Provider>
   );
 }
 

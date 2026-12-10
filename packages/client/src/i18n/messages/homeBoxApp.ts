@@ -113,6 +113,21 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       invalidInput: 'Something in there isn’t right. Check it and try again.',
       notFound: 'That isn’t there any more.',
     },
+    passkey: {
+      signIn: 'Sign in with your passkey',
+      signingIn: 'Signing in…',
+      signInLine: 'Your passkey opens {home} too, also at home without the internet.',
+      none: 'No passkey of yours opens {home} yet. Use an invite instead.',
+      offerTitle: 'Use your passkey here',
+      offerLine: 'Then your other phones and browsers get into {home} with one touch.',
+      offerMakeLine: 'No passkey yet? Make one: it opens your Whombats and Home boxes.',
+      use: 'Use my passkey',
+      make: 'Make my passkey',
+      later: 'Not now',
+      linked: 'Your passkey opens {home} now.',
+      made: 'Your passkey is ready. It opens {home}.',
+      devices: 'Signed in with it',
+    },
     session: {
       connecting: 'Connecting to {home}…',
       throughWhombat: 'Through {whombat}',
@@ -120,8 +135,16 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       ownLink: 'Through its own Link',
       unreachable: 'Can’t reach {home} now. Trying again…',
       noRoute: 'None of your Whombats reaches {home} now.',
-      unknownKey:
-        'This browser isn’t one of your ways into {home}. Join it from Add a box, or ask the owner for an invite.',
+      notYours: {
+        phone: 'This phone isn’t one of your ways into {home} yet.',
+        web: 'This browser isn’t one of your ways into {home} yet.',
+      },
+      notYoursDo: {
+        phone:
+          'On a phone or browser that is, make an invite for yourself in its People and open it here. Or, on the same Wi-Fi as {home}, join it with Add a box.',
+        web: 'On a phone or browser that is, make an invite for yourself in its People, then open the link here.',
+      },
+      notYoursAdd: 'Add a box',
       waitingApproval: 'Your join waits for the owner’s yes.',
       removed: 'The owner removed you from {home}.',
       passkey: 'Your passkey didn’t check. Try again.',
@@ -243,6 +266,7 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       done: 'Done',
       cancelInvite: 'Cancel invite',
       loadError: 'Couldn’t read who’s on this home. Try again.',
+      signedIn: { one: 'Signed in {count} phone or browser', other: 'Signed in {count} phones or browsers' },
       retry: 'Try again',
     },
     settings: {
@@ -319,6 +343,12 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
         addToAccount: 'Add to my account',
         adding: 'Adding…',
         added: 'Added to your account. Its own Link connects now.',
+        pendingWhere: 'Enter this code on app.whombat.com, on the Link page.',
+        offerTitle: 'Reach it from anywhere',
+        offerLine: 'Its own Link lets you reach {home} from outside your home and from app.whombat.com.',
+        offerOn: 'Turn on its own Link',
+        offerTurning: 'Turning it on…',
+        offerLater: 'Not now',
       },
       web: {
         usePhone:
@@ -331,6 +361,13 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
         inviteNoRoute:
           'This invite has no address for the Home box, and none of your Whombats sees it at home. Ask the owner for a new invite once its own Link is on.',
         pendingOpen: 'Opens your Whombat account with this code.',
+        linkOffer:
+          'Turn on its own Link to reach {home} from outside your home and on app.whombat.com. It costs €2.50 a month.',
+        linkOn: 'Turn on its own Link',
+        linkLater: 'Not now',
+        linkTurning: 'Turning it on…',
+        linkReaching: 'Reaching {home}…',
+        linkIsOn: 'Its own Link is on.',
       },
     },
   },
@@ -441,6 +478,21 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       invalidInput: 'Er klopt iets niet. Kijk het na en probeer het opnieuw.',
       notFound: 'Dat is er niet meer.',
     },
+    passkey: {
+      signIn: 'Inloggen met je passkey',
+      signingIn: 'Inloggen…',
+      signInLine: 'Je passkey opent {home} ook, thuis zelfs zonder internet.',
+      none: 'Geen passkey van jou opent {home} nog. Gebruik een uitnodiging.',
+      offerTitle: 'Gebruik je passkey hier',
+      offerLine: 'Dan komen je andere telefoons en browsers met één aanraking in {home}.',
+      offerMakeLine: 'Nog geen passkey? Maak er een: hij opent je Whombats en Home-boxen.',
+      use: 'Mijn passkey gebruiken',
+      make: 'Mijn passkey maken',
+      later: 'Niet nu',
+      linked: 'Je passkey opent {home} nu.',
+      made: 'Je passkey is klaar. Hij opent {home}.',
+      devices: 'Ermee ingelogd',
+    },
     session: {
       connecting: 'Verbinden met {home}…',
       throughWhombat: 'Via {whombat}',
@@ -448,8 +500,16 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       ownLink: 'Via zijn eigen Link',
       unreachable: '{home} is nu niet bereikbaar. We proberen het opnieuw…',
       noRoute: 'Geen van je Whombats bereikt {home} nu.',
-      unknownKey:
-        'Deze browser is geen toegang van jou tot {home}. Doe mee via Box toevoegen, of vraag de eigenaar om een uitnodiging.',
+      notYours: {
+        phone: 'Deze telefoon is nog geen toegang van jou tot {home}.',
+        web: 'Deze browser is nog geen toegang van jou tot {home}.',
+      },
+      notYoursDo: {
+        phone:
+          'Maak op een telefoon of browser die dat wel is een uitnodiging voor jezelf bij Mensen en open die hier. Of doe mee via Box toevoegen, op dezelfde wifi als {home}.',
+        web: 'Maak op een telefoon of browser die dat wel is een uitnodiging voor jezelf bij Mensen en open de link hier.',
+      },
+      notYoursAdd: 'Box toevoegen',
       waitingApproval: 'Je wacht op het ja van de eigenaar.',
       removed: 'De eigenaar heeft je van {home} gehaald.',
       passkey: 'Je passkey klopte niet. Probeer het opnieuw.',
@@ -573,6 +633,10 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       done: 'Klaar',
       cancelInvite: 'Uitnodiging intrekken',
       loadError: 'Kon niet lezen wie er in dit huis zit. Probeer het opnieuw.',
+      signedIn: {
+        one: '{count} telefoon of browser ingelogd',
+        other: '{count} telefoons of browsers ingelogd',
+      },
       retry: 'Opnieuw proberen',
     },
     settings: {
@@ -651,6 +715,12 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
         addToAccount: 'Aan mijn account toevoegen',
         adding: 'Bezig met toevoegen…',
         added: 'Toegevoegd aan je account. Zijn eigen Link maakt nu verbinding.',
+        pendingWhere: 'Vul deze code in op app.whombat.com, op de pagina Link.',
+        offerTitle: 'Kom er overal bij',
+        offerLine: 'Met zijn eigen Link kom je bij {home} van buiten je huis en via app.whombat.com.',
+        offerOn: 'Zijn eigen Link aanzetten',
+        offerTurning: 'Bezig met aanzetten…',
+        offerLater: 'Niet nu',
       },
       web: {
         usePhone:
@@ -663,6 +733,13 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
         inviteNoRoute:
           'In deze uitnodiging staat geen adres van de Home-box, en geen van je Whombats ziet hem thuis. Vraag de eigenaar om een nieuwe uitnodiging zodra zijn eigen Link aan staat.',
         pendingOpen: 'Opent je Whombat-account met deze code.',
+        linkOffer:
+          'Zet zijn eigen Link aan om {home} ook buiten je huis en op app.whombat.com te bereiken. Dit kost €2,50 per maand.',
+        linkOn: 'Zet zijn eigen Link aan',
+        linkLater: 'Niet nu',
+        linkTurning: 'Bezig met aanzetten…',
+        linkReaching: 'Verbinding maken met {home}…',
+        linkIsOn: 'Zijn eigen Link staat aan.',
       },
     },
   },

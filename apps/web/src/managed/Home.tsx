@@ -96,7 +96,7 @@ import m from './managed.module.css';
 import { useManageReach, type WhombatReach } from './manageReach';
 import { webAuthnExists } from './passkeyEnv';
 import { ErrorLine } from './screens';
-import { openAllWithPersonalPasskey, WebPersonalResultScreen } from './WebPersonalSignIn';
+import { nameOfBox, openAllWithPersonalPasskey, WebPersonalResultScreen } from './WebPersonalSignIn';
 import { useManageHomes, useOwnHomeBoxes, YourHomes } from './YourHomes';
 
 /* The frame: the top bar with the logo and the account's menu, then one column ---------------------------- */
@@ -1040,10 +1040,9 @@ export function HomeFlow({
     prefer: registry?.lastUsed() ?? null,
     own: own.list,
   });
+  // A Home box opens on its own pages, never inside a Whombat's: it works without one.
   const openHome = (home: ManageHomeRow) => {
-    if (home.openIn) onOpenBox?.(home.openIn, homeBoxPath(home.box));
-    // No Whombat to open it in: its own pages.
-    else if (home.opens) onOpenHomePage(homeBoxPath(home.box));
+    if (home.opens) onOpenHomePage(homeBoxPath(home.box));
   };
   const homeKeyOf = (box: LinkedBox) => ownHomeBoxOfLinked(own.list, box)?.box ?? null;
 
@@ -1097,7 +1096,7 @@ export function HomeFlow({
       setRegEpoch((n) => n + 1);
       onEnrolledChanged?.();
       if (kept.needsResult) {
-        setPersonalResult({ result, openedCount: kept.opened.length });
+        setPersonalResult({ result, openedCount: kept.opened.length + kept.homes.length });
       } else if (kept.opened.length >= 2 && onOpenAll) {
         onOpenAll();
       } else if (kept.open && onOpenBox) {
@@ -1152,7 +1151,7 @@ export function HomeFlow({
       <WebPersonalResultScreen
         result={personalResult.result}
         openedCount={personalResult.openedCount}
-        nameOf={(peer) => registry.list().find((a) => a.peerId === peer)?.name}
+        nameOf={(peer) => nameOfBox(registry, peer)}
         onContinue={
           personalResult.openedCount > 0
             ? () => {

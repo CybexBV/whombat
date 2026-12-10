@@ -229,3 +229,16 @@ describe('the start problem (CG-409)', () => {
     }
   });
 });
+
+describe('remembered pages', () => {
+  it('keeps valid screen-to-page entries and drops invalid ones', () => {
+    const s = parseState({
+      mode: 'console',
+      claim: null,
+      pages: { box: 'p_n3', 'HDMI-A-1': 'p_2', '../bad': 'p_1', ok: 'bad space', num: 123 },
+    });
+    expect(s?.mode === 'console' && s.pages).toEqual({ box: 'p_n3', 'HDMI-A-1': 'p_2' });
+    const empty = parseState({ mode: 'console', claim: null, pages: { '../bad': 'p_1' } });
+    expect(empty && 'pages' in empty).toBe(false);
+  });
+});

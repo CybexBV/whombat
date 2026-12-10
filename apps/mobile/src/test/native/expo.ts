@@ -40,6 +40,9 @@ export function SafeAreaProvider({ children }: Props) {
   return children ?? null;
 }
 
+/** `expo-clipboard`: no-op clipboard in render tests. */
+export const setStringAsync = async () => true;
+
 /** A Lucide icon (`lucide-react-native/icons/*`): which one doesn't matter to what a screen says. */
 export default function Icon(props: Props) {
   return createElement('Icon', props);

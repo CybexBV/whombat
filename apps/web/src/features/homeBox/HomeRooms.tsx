@@ -36,6 +36,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useHomeApi } from '../homeBoxApp/context';
 import c from './HomeControls.module.css';
+import { RoomsManageBar } from './HomeManage';
 import {
   HomeScenesCard,
   RoomRules,
@@ -89,6 +90,7 @@ export function RoomsTab({
   const note = homeSectionNote(ctx.switching, { ...o, rules: useHomeSectionNoteRules() });
   return (
     <>
+      <RoomsManageBar floors={floors} empty={overview.devices === 0 && floors.length === 0} />
       <Tiles tiles={overviewTiles(overview, o)} />
       <HomeScenesCard />
       {floors.map((f) => (

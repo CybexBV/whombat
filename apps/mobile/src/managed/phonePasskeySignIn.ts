@@ -3,6 +3,7 @@ import {
   createRegistry,
   PasskeyError,
   type PasskeySignInOutcome,
+  type PersonalHomeSignIn,
   passkeyCopy,
   passkeySignIn,
 } from '@whombat/client/managed';
@@ -26,6 +27,8 @@ export function phonePasskeySignIn(
   onOpening: (name: string | null) => void,
   locale?: string | null,
   openPersonalEnroll?: OpenPersonalEnroll,
+  /** The Home boxes of your passkey's list, from the phone's own Home stores. */
+  personalHome?: PersonalHomeSignIn,
 ): Promise<PasskeySignInOutcome> {
   if (!PASSKEYS) return Promise.reject(new PasskeyError('unsupported'));
   return passkeySignIn({
@@ -41,6 +44,7 @@ export function phonePasskeySignIn(
     },
     openEnroll: (t) => openEnrollSession(env, keyPair, t),
     ...(openPersonalEnroll && { openPersonalEnroll }),
+    ...(personalHome && { personalHome }),
     onStep: (step, appliance) => {
       if (step === 'opening') onOpening(appliance?.name ?? null);
     },

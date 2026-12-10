@@ -1,14 +1,18 @@
 /**
- * A Whombat Home without a Whombat on the phone: where the Home-only pages start, the stand-ins they stand on (a
- * Whombat session that never opens, a burrow of the person alone), which homes Your Whombats opens there, what the own
+ * A Whombat Home on its own on the phone: where its own pages start, the stand-ins they stand on (a Whombat session
+ * that never opens, a burrow of the person alone), which homes Your Whombats opens there and the Whombats it lends them
+ * for the last way in, which way Add a Whombat Home takes first and who is offered the own Link after it, which Home box
+ * on the Wi-Fi the person's passkey may sign in at, what the own
  * Link's part says about the person's account, and how control's link calls become the account's.
  */
-import type { HomeBoxEntry, OwnHomeBox } from '@whombat/client/home-box/v2';
-import { homeBoxEntries } from '@whombat/client/home-box/v2';
-import { homeBoxAppWords, type ManageHomeRow, manageHomeRows } from '@whombat/client/home-box-app';
+import type { OwnHomeBox } from '@whombat/client/home-box/v2';
+import { homeBoxAppWords, manageHomeRows } from '@whombat/client/home-box-app';
+import type { KnownAppliance } from '@whombat/client/managed';
+import type { ApplianceSession } from '@whombat/client/session';
 import { describe, expect, it, vi } from 'vitest';
-import { standaloneHomeRows } from '../managed/manageWhombats';
+import { manageHomeWhombats, NO_REACH } from '../managed/manageWhombats';
 import { homeAccountOf, ownLinkAccountView } from './account';
+import { addSourceOf, addSourceOrder, knownNearbyPeer, offersOwnLink, PHONE_SOURCE } from './addFlow';
 import {
   homeOnlyBurrow,
   homeOnlyFirstRoute,
@@ -76,15 +80,12 @@ describe('the Home-only pages', () => {
   });
 });
 
-describe('Your Whombats with no Whombat', () => {
-  const rows = (list: OwnHomeBox[]) => {
-    const whombats: never[] = [];
-    const made = manageHomeRows({ whombats, own: list, app: 'phone', prefer: null, locale: 'en' });
-    return standaloneHomeRows(made, homeBoxEntries({ whombats, own: list, app: 'phone' }));
-  };
+describe('Your Whombats’ homes', () => {
+  const rows = (list: OwnHomeBox[]) =>
+    manageHomeRows({ whombats: [], own: list, app: 'phone', prefer: null, locale: 'en' });
 
-  it('opens a home the phone reaches on the home network or through its own Link', () => {
-    expect(rows([own()]).map((r) => [r.box, r.opens])).toEqual([[BOX, true]]);
+  it('opens a home the phone reaches on the home network or through its own Link, on its own pages', () => {
+    expect(rows([own()]).map((r) => [r.box, r.opens, r.openIn])).toEqual([[BOX, true, null]]);
     expect(rows([own({ address: null, ownLink: true, host: 'linden.whombat.app' })])[0]?.opens).toBe(true);
   });
 
@@ -92,14 +93,95 @@ describe('Your Whombats with no Whombat', () => {
     expect(rows([own({ address: null, ownLink: false })])[0]?.opens).toBe(false);
   });
 
-  it('leaves a waiting join and a home a Whombat opens as they were', () => {
-    const waiting = { box: 'b2', state: 'waiting', reach: [] } satisfies Pick<
-      HomeBoxEntry,
-      'box' | 'state' | 'reach'
-    >;
-    const opensInWhombat = { box: 'b1', opens: true, openIn: 'dev_home' } as ManageHomeRow;
-    const notYet = { box: 'b2', opens: false, openIn: null } as ManageHomeRow;
-    expect(standaloneHomeRows([opensInWhombat, notYet], [waiting])).toEqual([opensInWhombat, notYet]);
+  it('lends the home’s pages the Whombats it holds: what each links, and its session only while open', () => {
+    const session = {} as ApplianceSession;
+    const known = (device: string, patch: Partial<KnownAppliance> = {}) =>
+      ({
+        device,
+        orgId: 'org',
+        name: null,
+        peerId: `peer-${device}`,
+        enrolled: true,
+        ...patch,
+      }) as KnownAppliance;
+    const linked = [{ box: BOX, state: 'linked' }] as never;
+    const reach = {
+      dev_home: { ...NO_REACH, open: true, owner: true, homes: linked },
+      dev_away: { ...NO_REACH, open: false, owner: true, homes: null },
+    } as Record<string, typeof NO_REACH>;
+    const whombats = manageHomeWhombats({
+      known: [
+        known('dev_home', { name: 'Home Whombat' }),
+        known('dev_away'),
+        known('dev_new', { enrolled: false }),
+      ],
+      reach: (device) => reach[device],
+      session: () => session,
+      fallbackName: 'Your Whombat',
+    });
+    expect(whombats).toEqual([
+      {
+        device: 'dev_home',
+        name: 'Home Whombat',
+        session,
+        peerId: 'peer-dev_home',
+        owner: true,
+        speaks: true,
+        online: true,
+        boxes: linked,
+      },
+      {
+        device: 'dev_away',
+        name: 'Your Whombat',
+        session: null,
+        peerId: 'peer-dev_away',
+        owner: true,
+        speaks: false,
+        online: false,
+        boxes: null,
+      },
+    ]);
+  });
+});
+
+describe('adding a Whombat Home', () => {
+  it('takes this phone first when it can look and join, with the person’s Whombats after it as a choice', () => {
+    expect(addSourceOf({ picked: null, phone: true, whombats: ['dev_home'] })).toBe(PHONE_SOURCE);
+    expect(addSourceOrder({ phone: true, whombats: ['dev_home', 'dev_2'] })).toEqual([
+      PHONE_SOURCE,
+      'dev_home',
+      'dev_2',
+    ]);
+    expect(addSourceOf({ picked: 'dev_home', phone: true, whombats: ['dev_home'] })).toBe('dev_home');
+  });
+
+  it('takes a Whombat only when this phone can’t, and nothing with no way at all', () => {
+    expect(addSourceOf({ picked: null, phone: false, whombats: ['dev_home'] })).toBe('dev_home');
+    expect(addSourceOf({ picked: PHONE_SOURCE, phone: false, whombats: ['dev_home'] })).toBe('dev_home');
+    // A Whombat picked that went (offline, no longer the person's): this phone again.
+    expect(addSourceOf({ picked: 'dev_gone', phone: true, whombats: [] })).toBe(PHONE_SOURCE);
+    expect(addSourceOf({ picked: null, phone: false, whombats: [] })).toBeNull();
+    expect(addSourceOrder({ phone: false, whombats: ['dev_home'] })).toEqual(['dev_home']);
+  });
+
+  it('offers the own Link only to the owner', () => {
+    expect(offersOwnLink('owner')).toBe(true);
+    expect(offersOwnLink('admin')).toBe(false);
+    expect(offersOwnLink('member')).toBe(false);
+    expect(offersOwnLink(null)).toBe(false);
+  });
+
+  it('offers the passkey only at a Home box on the Wi-Fi whose key this phone already knows', () => {
+    const OTHER = '12D3KooWAbCdEfGhJkLmNpQrStUvWxYz123456789aBcDeFgHiJk';
+    const found = { box: 'nhzrp4zb', address: '192.168.1.40' };
+    expect(knownNearbyPeer(found, [OTHER, BOX])).toBe(BOX);
+    expect(knownNearbyPeer({ ...found, box: 'NHZRP4ZB' }, [BOX])).toBe(BOX);
+    // A key nobody here knows, an address typed in, nothing chosen: no passkey there.
+    expect(knownNearbyPeer(found, [OTHER])).toBeNull();
+    expect(knownNearbyPeer({ ...found, typed: true }, [BOX])).toBeNull();
+    expect(knownNearbyPeer(null, [BOX])).toBeNull();
+    // The same key twice (the list and the phone's own Home list) is one.
+    expect(knownNearbyPeer(found, [BOX, BOX])).toBe(BOX);
   });
 });
 

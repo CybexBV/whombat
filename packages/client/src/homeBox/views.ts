@@ -6,6 +6,7 @@
  */
 import { formatLocaleList, formatLocaleOf } from '@whombat/core/i18n';
 import {
+  type BrandSlug,
   type Compare,
   type CompareDay,
   type CompareState,
@@ -13,6 +14,7 @@ import {
   type DeviceRow,
   type DevicesList,
   type Difference,
+  defaultBrandForMaker,
   type Energy,
   type History,
   type HomeBoxSettings,
@@ -445,6 +447,8 @@ export function homeWhereFrom(row: Pick<DeviceRow, 'maker' | 'where'>, locale?: 
 export interface HomeDeviceRowView {
   id: string;
   name: string;
+  maker: Maker;
+  brand: BrandSlug;
   where: string;
   /** Its value now (`On · 80 %`, `30 % closed`, `21.8 °C`). */
   value: string;
@@ -516,6 +520,8 @@ export function homeDeviceRowView(
   return {
     id: row.id,
     name: row.name,
+    maker: row.maker,
+    brand: row.brand ?? defaultBrandForMaker(row.maker),
     where: homeWhereFrom(row, o.locale),
     ...homeDeviceValue(row, o, controls?.drawn),
     differs: row.compare === 'differs',
@@ -802,6 +808,8 @@ export interface HomeDevicePageView {
   /** “Kitchen · Climate”. */
   place: string;
   maker: string;
+  makerKey: Maker;
+  brand: BrandSlug;
   chip: HomeCompareMark | null;
   /** Its values as tiles (a device without groups). */
   tiles: HomeTileView[];
@@ -922,6 +930,8 @@ export function homeDevicePageView(
     name: d.name,
     place: [d.roomName, formatHomeKind(d.kind, o.locale)].filter(Boolean).join(' · '),
     maker: formatHomeMaker(d.maker, o.locale),
+    makerKey: d.maker,
+    brand: d.brand ?? defaultBrandForMaker(d.maker),
     chip,
     tiles: groups.length ? [] : page.values.map((v) => valueTile(v, o)),
     columns,

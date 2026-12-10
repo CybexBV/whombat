@@ -3,8 +3,25 @@
 New things and fixes you can notice, newest first. Every Whombat on Beta gets them within the hour; Production gets
 them once they have been tried on Beta.
 
+## 10 December 2026
+
+- Whombat Home on the phone: move your home over from Home Assistant in the same guided steps as on the web, from
+  Home's card or the Home box's Settings.
+
 ## 9 December 2026
 
+- Whombat Home now spots compatible devices on your home network automatically on first setup, shows bundled offline vendor
+  logos, and lets you add or edit your home’s name, time zone, location, floors, rooms and devices directly without Home Assistant.
+- Your passkey opens your Whombat Home boxes too: link it once, then sign in on a new phone or browser with one touch,
+  or at home without the internet. Each phone or browser it lets in is listed under it and doesn't use up a way in.
+- Whombat Home: move your home over from Home Assistant in one guided flow. Bring it in, let Home listen for a week
+  with a score every day, then take over one step at a time and hand any step back.
+- Your Whombat's screen now remembers the last page you switched to across restarts and updates, and runs even cooler
+  and quieter on AMD graphics.
+- A phone or browser a Whombat Home doesn’t know yet now says so plainly, names itself correctly, and tells you how to
+  get in, instead of showing empty tabs and a Try again that never helped.
+- A Whombat Home works on its own: your phone claims it straight on your Wi-Fi, offers its own Link right away, and
+  the apps open it on its own pages, going through a Whombat only when nothing else reaches it.
 - Manage your Whombats can remove a Whombat Home from Your homes, also one that is off or gone: open its ⋯ and
   choose Remove.
 - Archived channels are back in sight: find them under Settings → People, bring one back, or as the owner delete it

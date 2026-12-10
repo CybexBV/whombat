@@ -254,3 +254,66 @@ describe('lent session lifecycle in createHomeBoxHub', () => {
     expect(hub.entries()).toEqual([]);
   });
 });
+
+describe('a Whombat as the Home box’s last way in', () => {
+  it('tries the Home box’s own Link first, and the person’s Whombat that links it only after', async () => {
+    const sockets = refusingSockets();
+    const tried: string[] = [];
+    const make = (url: string) => {
+      tried.push(`own:${url}`);
+      return sockets.make(url);
+    };
+    const invoke = vi.fn(async () => {
+      tried.push('whombat');
+      throw new Error('no tunnel here');
+    });
+    const session = {
+      state: () => ({ status: 'open', info: { protocol: { major: 5, minor: 122 } } }),
+      onState: () => () => {},
+      invoke,
+    } as unknown as ApplianceSession;
+    const linked = {
+      state: 'linked' as const,
+      box: FAKE_HOME_BOX.key,
+      fingerprint: FAKE_HOME_BOX.fingerprint,
+      name: 'Linden Lane',
+      version: '1.0.0',
+      api: { major: 2, minor: 0 },
+      link: { state: 'connected' as const, since: '2026-12-12T03:12:00+01:00' },
+      you: { person: 'hp_maraokaforaaaaaa', name: 'Mara Okafor', role: 'owner' as const },
+      jobs: [],
+      since: '2026-12-10T19:40:00+01:00',
+    };
+    const hub = createHomeBoxHub({
+      whombats: () => [
+        {
+          device: 'dev_home',
+          name: 'Home Whombat',
+          online: true,
+          owner: true,
+          speaksHome: true,
+          key: KEY,
+          boxes: [linked as never],
+        },
+      ],
+      subscribeWhombats: () => () => {},
+      session: (device) => (device === 'dev_home' ? session : null),
+      identity: { get: async () => ({}) as never },
+      own: memoryOwnHomeBoxStore([{ ...ownBox, ownLink: true, host: FAKE_HOME_OWN_HOST }]),
+      open: () => {},
+      openWhombat: () => {},
+      appVersion: '3.300.0',
+      deviceName: () => 'Firefox on a Mac',
+      ownAddressSocket: make,
+    });
+    expect(hub.entries()[0]?.reach).toEqual([
+      { route: 'own_link', host: FAKE_HOME_OWN_HOST },
+      { route: 'whombat', device: 'dev_home' },
+    ]);
+    const connection = hub.connection(FAKE_HOME_BOX.key);
+    await vi.waitFor(() => expect(tried).toContain('whombat'));
+    expect(tried[0]).toBe(`own:wss://${FAKE_HOME_OWN_HOST}/app`);
+    expect(tried.indexOf('whombat')).toBeGreaterThan(0);
+    connection?.close();
+  });
+});

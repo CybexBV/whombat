@@ -25,11 +25,19 @@ import {
 } from '@whombat/home-api/v2';
 import { CALL_EXAMPLES, HOME_BOX, KEYS, PEOPLE, WAYS } from '@whombat/home-api/v2/examples';
 import { createFakeHomeBox, type FakeHomeBox } from '../homeBox/fake';
+import {
+  createFakeMigration,
+  type FakeMigration,
+  type FakeMigrationScenario,
+  fakeHaCandidates,
+  fakeHaHandOver,
+} from '../homeBox/fakeMigration';
 import { createFakeHomeRules, type FakeHomeRules } from '../homeBox/fakeRules';
 import type { HomeBoxEntry } from '../homeBox/v2/boxes';
 import type { HomeAppSession, HomeLiveEvent, HomeSessionState } from '../homeBox/v2/session';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { HomeConnection, HomeConnectionState } from './connection';
+import { createFakeHomeDiscovery } from './fakeDiscovery';
 
 /** Who the made-up Home box sees: its owner Mara, its admin Ines, or its member Teo. */
 export const FAKE_HOME_PEOPLE = ['owner', 'admin', 'member'] as const;
@@ -46,6 +54,11 @@ export interface FakeHomeAppOptions {
   now?: () => Date;
   /** The Whombat the made-up session goes through: its device in the pool, and its name. */
   via?: { device: string; name: string };
+  /**
+   * Where the move from Home Assistant starts (Home API 2.4). Without it the move hasn't started and the Home box keeps
+   * the examples' Home Assistant connection; `not_started` has none.
+   */
+  migration?: FakeMigrationScenario;
 }
 
 export interface FakeHomeApp {
@@ -61,6 +74,8 @@ export interface FakeHomeApp {
   readonly home: FakeHomeBox;
   /** Its automations and scenes (Home API 2.1), to make Home Assistant stop answering in a test. */
   readonly rules: FakeHomeRules;
+  /** The move from Home Assistant (Home API 2.4). */
+  readonly migration: FakeMigration;
   /** Takes the Home box out of reach (`false`) or back. */
   setReachable(on: boolean): void;
   /**
@@ -101,9 +116,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   const ownLinkNow = () => (ownLink.on && ownLinkPending ? { ...ownLink, pending: ownLinkPending } : ownLink);
   /** The owner's update channel (2.2, `updates.channel.set`): a Home box starts on Production. */
   let channel: 'stable' | 'beta' = 'stable';
-  let haConnection: HomeCallOutput<'homeAssistant'>['connection'] = clone(
-    CALL_EXAMPLES.homeAssistant.output.connection,
-  );
+  const exampleConnection = CALL_EXAMPLES.homeAssistant.output.connection;
   let seq = 0;
   let ids = 0;
   const nextId = (prefix: string) =>
@@ -187,17 +200,18 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     const event: HomeLiveEvent = { type: 'message', seq: seq++, message };
     for (const l of [...liveListeners]) l(event);
   };
+  // The move is made after the made-up home, which already speaks while the move sets itself up.
+  let moving: FakeMigration | null = null;
   home.subscribeLive?.((message) => {
-    if (
-      message.kind === 'values' ||
-      message.kind === 'compare' ||
-      message.kind === 'box' ||
-      message.kind === 'control'
-    )
+    if (message.kind === 'control') {
+      const live = message as unknown as HomeLiveMessage;
+      emit(moving ? moving.live(live) : live);
+    } else if (message.kind === 'values' || message.kind === 'compare' || message.kind === 'box')
       emit(message as unknown as HomeLiveMessage);
     else if (message.kind === 'changed') emit({ kind: 'changed', what: message.what });
   });
   const changed = (...what: ('people' | 'invites' | 'joins' | 'you')[]) => emit({ kind: 'changed', what });
+  const discovery = createFakeHomeDiscovery({ initialName: HOME_BOX.name });
   const rules: FakeHomeRules = createFakeHomeRules({
     now,
     owner: PEOPLE.mara.name,
@@ -209,6 +223,23 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       return answer.output as never;
     },
   });
+  const migration = createFakeMigration({
+    now,
+    home,
+    rules,
+    owner: PEOPLE.mara.name,
+    admin: PEOPLE.ines.name,
+    through: via.name,
+    emit,
+    ...(options.migration
+      ? { scenario: options.migration }
+      : {
+          connection: exampleConnection
+            ? { url: exampleConnection.url, checked: exampleConnection.checked }
+            : null,
+        }),
+  });
+  moving = migration;
 
   const refuse = (error: HomeError): never => {
     throw new HomeBoxV2Error(error);
@@ -384,18 +415,50 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         if (!answer.ok || !answer.output) refuse(answer.error as HomeError);
         return { ...(answer.output as HomeCallOutput<'settings'>).updates, channel };
       }
-      case 'homeAssistant':
-        need('admin');
-        return { connection: haConnection };
-      case 'homeAssistant.set': {
-        need('admin');
-        const conn = input.connection as { url: string } | null;
-        haConnection = conn ? { url: conn.url, state: 'ok', checked: iso(now()) } : null;
-        return { connection: haConnection };
-      }
       case 'me.passkey.begin':
       case 'me.passkey.add':
         return refuse({ code: 'unknown_call', call });
+      // Your passkey of Whombat's (2.5): kept as one of the person's ways in. The fake checks no signature.
+      case 'personalPasskey.begin':
+        return {
+          nonce: `0000019b2a6f3c80${String(++ids).padStart(48, '0')}`,
+          rpId: input.rpId === 'whombat.app' ? 'whombat.app' : 'app.whombat.com',
+          appliance: HOME_BOX.key,
+          host: ownLink.on ? ownLink.host : null,
+          user: { name: you().name },
+          excludeCredentialIds: [],
+          timeoutMs: 120_000,
+        };
+      case 'personalPasskey.record':
+        return { record: null, places: [] };
+      case 'personalPasskey.link':
+      case 'personalPasskey.register': {
+        const way = {
+          way: nextId('hw'),
+          kind: 'passkey',
+          name: String(input.name),
+          since: iso(now()),
+          lastSeen: null,
+          jobs: [],
+          thisOne: false,
+          rpId: 'app.whombat.com',
+        } as OwnWayIn;
+        if (as === 'owner') maraYou.ways = [...maraYou.ways, way] as never;
+        else
+          people = people.map((p) =>
+            p.person === youPerson
+              ? {
+                  ...p,
+                  ways: [
+                    ...(p.ways ?? []),
+                    { way: way.way, kind: 'passkey', since: way.since, lastSeen: null, jobs: [] },
+                  ],
+                }
+              : p,
+          );
+        changed('you', 'people');
+        return { way };
+      }
       default:
         return undefined;
     }
@@ -417,8 +480,27 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       if (spec.need) need(spec.need);
       const parsed = spec.input.safeParse(input ?? {});
       if (!parsed.success) refuse({ code: 'invalid_input', paths: [] });
+      // Taking control over is the owner's, though the rest of the move is an admin's.
+      const needFor: ((input: unknown) => HomeRole) | undefined = (
+        spec as { needFor?: (i: unknown) => HomeRole }
+      ).needFor;
+      if (needFor) need(needFor(parsed.data));
       const own = await answerPeople(call, (parsed.data ?? {}) as Record<string, unknown>);
       if (own !== undefined) return own as HomeCallOutput<N>;
+      const discovered = discovery.answer(call, (parsed.data ?? {}) as Record<string, unknown>, iso(now()));
+      if (discovered) {
+        if (!discovered.ok) return refuse(discovered.error);
+        return discovered.output as HomeCallOutput<N>;
+      }
+      const moved = migration.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
+        role: role(),
+        name: you().name,
+      });
+      if (moved) {
+        const out = await moved;
+        if (!out.ok) refuse(out.error);
+        return (out as { output: unknown }).output as HomeCallOutput<N>;
+      }
       const ruled = rules.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
         role: role(),
         name: you().name,
@@ -439,7 +521,13 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       // From 2.2 the owner chooses the channel.
       if (call === 'settings') {
         const settings = answer.output as HomeCallOutput<'settings'>;
-        return { ...settings, updates: { ...settings.updates, channel } } as HomeCallOutput<N>;
+        // The Home Assistant it reads is the one the move connected, or none yet.
+        const connection = migration.snapshot().connection;
+        return {
+          ...settings,
+          homeAssistant: connection ? { url: connection.url, reachable: true } : null,
+          updates: { ...settings.updates, channel },
+        } as HomeCallOutput<N>;
       }
       return answer.output as HomeCallOutput<N>;
     },
@@ -449,6 +537,10 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         liveListeners.delete(listener);
       };
     },
+    passkeyContext: () =>
+      reachable
+        ? { homeBoxPeerId: HOME_BOX.key, appPeerId: KEYS.maraBrowser, nonce: 'AAAAAAAAAAAAAAAAAAAAAA' }
+        : null,
     async close() {},
   };
 
@@ -494,6 +586,15 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         connectionChanged();
         for (const l of [...liveListeners]) l({ type: 'read_again', why: 'reopened' });
       }
+    },
+    async signInWithPasskey(make) {
+      await make({
+        homeBoxPeerId: HOME_BOX.key,
+        appPeerId: KEYS.maraBrowser,
+        nonce: 'AAAAAAAAAAAAAAAAAAAAAA',
+      });
+      connection.retry();
+      return reachable ? 'open' : 'unreachable';
     },
     close() {},
   };
@@ -547,6 +648,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     linked,
     home,
     rules,
+    migration,
     setReachable(on) {
       if (reachable === on) return;
       reachable = on;
@@ -564,7 +666,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
 export function fakeWhombatHomeCall(
   app: FakeHomeApp | null,
   call: string,
-  _input: Record<string, unknown>,
+  input: Record<string, unknown>,
   options: { now?: () => Date; letters?: boolean } = {},
 ): { ok: true; output: unknown } | { ok: false; error: HomeError } {
   const now = options.now ?? (() => new Date());
@@ -598,10 +700,30 @@ export function fakeWhombatHomeCall(
       return { ok: true, output: CALL_EXAMPLES.backups.output };
     case 'backups.delete':
       return { ok: true, output: { deleted: true } };
+    // The move from Home Assistant: this Whombat reaches the made-up Home Assistant, and one it can't use.
+    case 'ha.candidates':
+      return {
+        ok: true,
+        output: app ? fakeHaCandidates(app.migration.found(), now(), { notAdmin: true }) : { candidates: [] },
+      };
+    case 'ha.handOver': {
+      const linked = app?.linked();
+      if (!app || linked?.state !== 'linked' || input.box !== app.box)
+        return { ok: false, error: { code: 'not_linked' } };
+      if (linked.you.role === 'member') return { ok: false, error: { code: 'not_allowed', need: 'admin' } };
+      const out = fakeHaHandOver(String(input.connection), HOME_BOX.name);
+      return 'code' in out ? { ok: false, error: out } : { ok: true, output: out };
+    }
     default:
       return { ok: false, error: { code: 'unknown_call', call } };
   }
 }
 
 export { HOME_BOX as FAKE_HOME_BOX, KEYS as FAKE_HOME_KEYS } from '@whombat/home-api/v2/examples';
+export {
+  FAKE_MIGRATION_SCENARIOS,
+  type FakeMigration,
+  type FakeMigrationScenario,
+  isFakeMigrationScenario,
+} from '../homeBox/fakeMigration';
 export { HOME_API as FAKE_HOME_API };

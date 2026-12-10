@@ -24,10 +24,17 @@ export interface Pager {
 
 const rotationOf = (r: Rotation | number) => (typeof r === 'number' ? everyPage(r) : r);
 
-/** The pager at `now`, at the rotation's home (a page whose window is open, else the first). */
-export function pagerStart(now: number, rotation?: Rotation): Pager {
+/**
+ * The pager at `now`, at `initialPage` when it is in the rotation, else at the rotation's home (a page whose window
+ * is open, else the first).
+ */
+export function pagerStart(now: number, rotation?: Rotation, initialPage?: number): Pager {
+  let page = rotation?.home ?? 0;
+  if (initialPage !== undefined && Number.isInteger(initialPage) && initialPage >= 0) {
+    if (!rotation || rotation.pages.includes(initialPage)) page = initialPage;
+  }
   return {
-    page: rotation?.home ?? 0,
+    page,
     shownAt: now,
     touchedAt: now,
     open: rotation?.open.map((o) => o.id) ?? [],

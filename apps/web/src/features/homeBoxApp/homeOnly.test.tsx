@@ -6,16 +6,36 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { HomeBoxEntry } from '@whombat/client/home-box/v2';
-import { homeBoxAppWords, homeBoxPath, type InviteThroughOutcome } from '@whombat/client/home-box-app';
-import { FAKE_HOME_BOX, FAKE_HOME_OWN_HOST } from '@whombat/client/home-box-app/fake';
-import { describe, expect, it, vi } from 'vitest';
+import {
+  type HomeConnection,
+  homeBoxAppWords,
+  homeBoxPath,
+  type InviteThroughOutcome,
+} from '@whombat/client/home-box-app';
+import { FAKE_HOME_BOX, FAKE_HOME_KEYS, FAKE_HOME_OWN_HOST } from '@whombat/client/home-box-app/fake';
+import { PasskeyCancelled } from '@whombat/client/managed';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureHomeBoxHub } from '../../app/homeBoxAppFixtures';
 import '../../test/renderApp';
 import { MOBILE_TEXT } from '../mobile/copy';
+import type { UnifiedSwitch } from '../unified/unifiedSwitch';
+import { homeBoxOpener } from './context';
 import { inviteOfHash } from './HomeJoinPage';
 import { HomeOnlyApp } from './HomeOnlyApp';
 import { isHomeOnlyPath } from './homeOnlyPath';
 import type { HomeBoxHub } from './hub';
+
+// A browser with passkeys only where a test says so; the person's touch is a stand-in.
+const passkeys = vi.hoisted(() => ({ on: false, get: vi.fn() }));
+vi.mock('../../managed/passkeyEnv', async (original) => ({
+  ...(await original<typeof import('../../managed/passkeyEnv')>()),
+  webAuthnExists: () => passkeys.on,
+  PASSKEYS: { get: passkeys.get },
+}));
+afterEach(() => {
+  passkeys.on = false;
+  passkeys.get.mockReset();
+});
 
 const W = homeBoxAppWords('en');
 const BASE = homeBoxPath(FAKE_HOME_BOX.key);
@@ -110,6 +130,68 @@ describe('a Whombat Home box with no Whombat', () => {
     expect(await screen.findByText(W.standalone.web.notHere)).toBeTruthy();
   });
 
+  it('says once that this browser isn’t one of the person’s ways in, with what to do and nothing to try again', async () => {
+    const refused = { phase: 'refused', refusal: { t: 'app_refused', reason: 'unknown_key' } } as const;
+    const hub = homeOnlyHub();
+    // The Home box answers this browser's key with “unknown”, every time.
+    hub.connection = (box) => ({
+      box,
+      state: () => refused,
+      subscribe: () => () => {},
+      session: () => null,
+      onLive: () => () => {},
+      retry: () => {},
+      signInWithPasskey: async () => 'unknown_key',
+      close: () => {},
+    });
+    render(<HomeOnlyApp hub={hub} initial={BASE} onLeave={() => {}} />);
+    const line = await screen.findByText(/^This browser isn’t one of your ways into/);
+    expect(line.closest('[role="alert"]')).toBeTruthy();
+    expect(screen.getByText(/make an invite for yourself in its People/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: W.session.retry })).toBeNull();
+    expect(document.querySelector('[data-home-section="paired"]')).toBeNull();
+    // A browser without passkeys has no passkey to offer.
+    expect(document.querySelector('[data-home-passkey-sign-in]')).toBeNull();
+  });
+
+  it('signs this browser in with the person’s passkey, over the Home box’s own challenge', async () => {
+    const user = userEvent.setup();
+    passkeys.on = true;
+    passkeys.get.mockRejectedValue(new PasskeyCancelled());
+    const refused = { phase: 'refused', refusal: { t: 'app_refused', reason: 'unknown_key' } } as const;
+    const signIn = vi.fn<HomeConnection['signInWithPasskey']>(async (make) => {
+      await make({
+        homeBoxPeerId: FAKE_HOME_BOX.key as never,
+        appPeerId: FAKE_HOME_KEYS.maraBrowser,
+        nonce: 'AAAAAAAAAAAAAAAAAAAAAA',
+      });
+      return 'unknown_key';
+    });
+    const hub = homeOnlyHub();
+    hub.connection = (box) => ({
+      box,
+      state: () => refused,
+      subscribe: () => () => {},
+      session: () => null,
+      onLive: () => () => {},
+      retry: () => {},
+      signInWithPasskey: signIn,
+      close: () => {},
+    });
+    render(<HomeOnlyApp hub={hub} initial={BASE} onLeave={() => {}} />);
+    await user.click(await screen.findByRole('button', { name: W.passkey.signIn }));
+    await waitFor(() => expect(signIn).toHaveBeenCalledTimes(1));
+    // Asked under the hosted app's RP ID, the only one this page may use; dismissed, nothing more is said.
+    expect(passkeys.get.mock.calls[0]?.[0]).toMatchObject({
+      rpId: 'app.whombat.com',
+      userVerification: 'required',
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: W.passkey.signIn }).hasAttribute('disabled')).toBe(false),
+    );
+    expect(document.querySelector('[data-home-passkey-sign-in] [role="alert"]')).toBeNull();
+  });
+
   it('asks its owner to turn its own Link on for updates while no Whombat carries it', async () => {
     render(<HomeOnlyApp hub={homeOnlyHub()} initial={`${BASE}/settings`} onLeave={() => {}} />);
     const updates = await waitForEl('[data-home-own-link-updates]');
@@ -134,6 +216,62 @@ describe('a Whombat Home box with no Whombat', () => {
     expect(url.searchParams.get('home')).toBe(FAKE_HOME_BOX.key);
     // On, its own Link brings the updates: the line goes.
     expect(document.querySelector('[data-home-own-link-updates]')).toBeNull();
+  });
+});
+
+describe('where a Home box opens', () => {
+  it('always on its own pages: the app’s where it holds the person’s Whombats, else this page’s router', () => {
+    // app.whombat.com, with several Whombats or one: the app leaves the Whombat's pages for the Home box's own.
+    expect(homeBoxOpener({ unified: {} as UnifiedSwitch })).toBe('app');
+    expect(homeBoxOpener({})).toBe('app');
+    // The Home box's own pages already, and a Whombat's own page at its own address, have them in their router.
+    expect(homeBoxOpener(null)).toBe('here');
+    expect(homeBoxOpener({ page: { kind: 'box', secure: true } })).toBe('here');
+  });
+});
+
+describe('a Whombat Home box’s own pages with the person’s Whombats in the app', () => {
+  const snapshot = (device: string, name: string) =>
+    ({
+      device,
+      name,
+      burrowSlug: device,
+      purpose: null,
+      accent: 'green',
+      isolationRisk: 'standard',
+      host: null,
+      status: 'open',
+      waitingCount: 0,
+      unreadChatCount: 0,
+      needsYou: [],
+      conversations: [],
+      homeChats: [],
+      updatedAt: '2026-12-09T10:00:00Z',
+      error: null,
+      focused: false,
+    }) as never;
+
+  it('lists them in its menu, none of them open, and opens one from there', async () => {
+    const user = userEvent.setup();
+    const open = vi.fn();
+    const boxes = [snapshot('dev_home', 'Home Whombat'), snapshot('dev_office', 'Office')];
+    const unified: UnifiedSwitch = {
+      subscribe: () => () => {},
+      snapshots: () => boxes,
+      openAll: vi.fn(),
+      open,
+    };
+    render(<HomeOnlyApp hub={homeOnlyHub()} unified={unified} initial={BASE} onLeave={() => {}} />);
+    await waitForEl('[data-home-section="paired"]');
+    await user.click(document.querySelector('[data-whombat-switcher]') as HTMLElement);
+    const all = await waitForEl('[data-whombat="all"]');
+    expect(all.getAttribute('aria-current')).toBeNull();
+    for (const device of ['dev_home', 'dev_office'])
+      expect(document.querySelector(`[data-whombat="${device}"]`)?.getAttribute('aria-current')).toBeNull();
+    const homes = screen.getByRole('list', { name: W.menu.homes });
+    expect(within(homes).getByRole('button').getAttribute('aria-current')).toBe('true');
+    await user.click(document.querySelector('[data-whombat="dev_office"]') as HTMLElement);
+    expect(open).toHaveBeenCalledWith('dev_office');
   });
 });
 

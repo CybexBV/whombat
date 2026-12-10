@@ -14,6 +14,7 @@
  * a pin connects with the directory's PeerId for that exchange only, and pins it once the box's tag proved it (BX-03).
  */
 
+import { homeBoxPath } from '@whombat/client/home-box-app';
 import {
   ADD_DEVICE_PATH,
   APPLIANCE_TERMS_VERSION,
@@ -83,7 +84,8 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { clearOpenTimings } from '../app/openTiming';
 import { ThemeProvider } from '../app/theme';
 import { Button } from '../components/Button';
-import { isHomeOnlyPath } from '../features/homeBoxApp/homeOnlyPath';
+import { isHomeBoxPagePath, isHomeOnlyPath } from '../features/homeBoxApp/homeOnlyPath';
+import { webHomePersonalSignIn } from '../features/homeBoxApp/webHub';
 import { isAllPath } from '../features/unified/allContext';
 import { PASSKEY_COPY, WHOMBAT_LINK_TEXT } from '../i18n/clientWords/managed';
 import { claimantLocale } from '../i18n/locale';
@@ -322,6 +324,8 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
             registryFor: (accountId) => createRegistry(accountId),
             openEnroll: (t) => openEnrollSession(env, { ...t, key: endpointKey }),
             openPersonalEnroll: (t) => openWebPersonalEnroll(env, endpointKey, activeReg(), t),
+            // The list's Home boxes open with the same touch, at their own addresses.
+            personalHome: webHomePersonalSignIn(endpointKey.identity),
             // Only once the Whombat is asked: until then the screen that started it says what fails.
             onStep: (step, appliance) => {
               if (step === 'signing_in') picked = true;
@@ -345,11 +349,15 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
       if (outcome.kind === 'personal') {
         const kept = keepWebPersonalSignedIn(activeReg(), outcome.personal);
         setDirectRev((n) => n + 1);
+        const openedCount = kept.opened.length + kept.homes.length;
         if (kept.needsResult) {
-          setPersonalResult({ result: outcome.personal, openedCount: kept.opened.length });
+          setPersonalResult({ result: outcome.personal, openedCount });
           return;
         }
         setPersonalResult(null);
+        // Only Home boxes opened: one opens on its own pages, several are listed with the Whombats.
+        if (kept.opened.length === 0 && kept.homes[0])
+          return navigate(kept.homes.length === 1 ? homeBoxPath(kept.homes[0]) : WHOMBATS);
         return navigate(kept.opened.length >= 2 ? '/all' : '/');
       }
       setPersonalResult(null);
@@ -1099,6 +1107,10 @@ function SignedIn({
   const last = matchedDirect?.device ?? registry.lastUsed();
   const active = last ? registry.get(last) : undefined;
   const enrolledAll = registry.list().filter((a) => a.enrolled);
+  // A Whombat Home box's own pages (and its invites) never sit inside a Whombat's: with no Whombat in this browser they
+  // open on their own; with one, the app holding the person's Whombats opens them, its Whombats the last way in.
+  const homePage = isHomeBoxPagePath(path);
+  if (enrolledAll.length === 0 && isHomeOnlyPath(path)) return <HomeOnlyApp onLeave={() => navigate('/')} />;
   // “Mobile app” without a Whombat open: the QR code signs the phone in to the account only.
   if (path === '/mobile' && !active)
     return <AccountMobilePage control={env.control} onBack={() => navigate('/')} />;
@@ -1107,9 +1119,9 @@ function SignedIn({
   // Step 1 quiet rollout: organization accounts keep their own flow until they open `/all` or add a direct Whombat.
   const hasDirectEnrolled = enrolledAll.some((a) => !a.orgId);
   const canOpenUnified =
-    enrolledAll.length > 0 && (isAllPath(path) || (enrolledAll.length > 1 && hasDirectEnrolled));
+    enrolledAll.length > 0 && (isAllPath(path) || homePage || (enrolledAll.length > 1 && hasDirectEnrolled));
   if (!active && !canOpenUnified) return <GoTo navigate={navigate} to="/" />;
-  if (active && !active.enrolled)
+  if (active && !active.enrolled && !homePage)
     return <GoTo navigate={navigate} to={`/appliances/${encodeURIComponent(active.device)}/pair`} />;
   const whombatsApi = {
     list: () => env.control.appliances(orgId),

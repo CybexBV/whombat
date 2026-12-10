@@ -1,10 +1,10 @@
 /**
  * A shared Home box's frame in the web app (docs/decisions/home.md): the sidebar with the name's menu (the Home box
  * ticked), its places, Home, People and Settings, and at its foot the person as this Home box knows them, and the
- * page. The page reads the Home box over this browser's own
- * sealed session, which goes through one of the person's Whombats or straight to the Home box's own address (with no
- * Whombat here, the only way); while it isn't open the page says why in one line, and the last values stay where the
- * session was open before.
+ * page. The page reads the Home box over this browser's own sealed session, which goes straight to the Home box's own
+ * address, and through one of the person's Whombats only as the last way in; while it isn't open the page says why in
+ * one line, and the last values stay where the session was open before. On app.whombat.com it is never inside a
+ * Whombat's pages: a Whombat's router that lands here hands the address to the app, which opens the Home box's own.
  */
 import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Link, Outlet, useParams, useRouterState } from '@tanstack/react-router';
@@ -25,6 +25,7 @@ import {
   useHomeConnectionState,
   useHomeJoins,
   useHomeMe,
+  useHomePasskeySignIn,
 } from '@whombat/client/home-box-app/react';
 import { House, RotateCw, Settings, Users } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef } from 'react';
@@ -32,13 +33,16 @@ import { useAppServices } from '../../app/providers';
 import side from '../../app/shell/AssistantSidebar.module.css';
 import { ShellLayout } from '../../app/shell/ShellLayout';
 import { WhombatSwitcher } from '../../app/shell/WhombatSwitcher';
+import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { StatusDot } from '../../components/StatusDot';
 import { useWebI18n } from '../../i18n/provider';
-import { HomeBoxProvider, useHomeAppApi, useHomeBoxEntries, useHomeHub } from './context';
+import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';
+import { HomeBoxProvider, homeBoxOpener, useHomeAppApi, useHomeBoxEntries, useHomeHub } from './context';
 import styles from './HomeBoxShell.module.css';
 import type { HomeBoxHub } from './hub';
+import { pageHomePasskeyRpId } from './passkey';
 
 export function HomeBoxShell() {
   const { box } = useParams({ strict: false }) as { box: string };
@@ -49,18 +53,30 @@ export function HomeBoxShell() {
   const { tag } = useWebI18n();
   const w = homeBoxAppWords(tag);
   const device = services.managed?.applianceId ?? null;
+  // Inside a Whombat's pages on app.whombat.com: the app opens the Home box's own pages at this address instead.
+  const handOver = homeBoxOpener(services.managed) === 'app';
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   // The Whombat open now carries the session; the pool holds the others.
   useEffect(() => {
-    if (!hub || !device) return;
+    if (!hub || !device || handOver) return;
     return hub.lend(device, services.session);
-  }, [hub, device, services.session]);
+  }, [hub, device, handOver, services.session]);
+
+  useEffect(() => {
+    if (!handOver) return;
+    const base = homeBoxPath(box);
+    const rest = (pathname.startsWith(base) ? pathname.slice(base.length) : '') + window.location.search;
+    if (hub && services.managed?.unified) hub.open(box, rest);
+    else window.dispatchEvent(new Event('whombat:navigate'));
+  }, [handOver, hub, box, pathname, services.managed]);
 
   const connection = useMemo(() => (hub && entry ? hub.connection(entry.box) : null), [hub, entry]);
   const name = entry ? homeBoxName(entry) : w.nav.home;
   // The Home box's own answers, shared by the page and the frame's foot (the person's name there, joins waiting).
   const client = useHomeBoxQueryClient(box);
 
+  if (handOver) return null;
   return (
     <ShellLayout
       sidebar={
@@ -71,7 +87,7 @@ export function HomeBoxShell() {
           here={entry && connection ? { entry, connection, client } : null}
         />
       }
-      navKey={useRouterState({ select: (s) => s.location.pathname })}
+      navKey={pathname}
     >
       {hub && entry && connection ? (
         <HomeBoxProvider hub={hub} entry={entry} connection={connection} client={client}>
@@ -219,12 +235,31 @@ function HomeBoxPage({ entry, hub, w }: { entry: HomeBoxEntry; hub: HomeBoxHub; 
 
   const view = homeConnectionView(
     state,
-    { home, viaName: (d) => hub.whombatName(d), hadOpen: hadOpen.current, ways: entry.reach.length },
+    {
+      home,
+      viaName: (d) => hub.whombatName(d),
+      hadOpen: hadOpen.current,
+      ways: entry.reach.length,
+      app: 'web',
+    },
     tag,
   );
   const retry = view.retry ? () => connection?.retry() : null;
   if (!view.readable)
-    return <Notice tone={view.tone} line={view.line} onRetry={retry} retryLabel={w.session.retry} />;
+    return (
+      <Notice
+        tone={view.tone}
+        line={view.line}
+        detail={view.detail}
+        onRetry={retry}
+        retryLabel={w.session.retry}
+        action={
+          view.notYours && webAuthnExists() ? (
+            <PasskeySignIn connection={connection} home={home} w={w} />
+          ) : null
+        }
+      />
+    );
   return (
     <>
       {state.phase === 'open' ? null : (
@@ -248,18 +283,63 @@ function HomeBoxPage({ entry, hub, w }: { entry: HomeBoxEntry; hub: HomeBoxHub; 
   );
 }
 
+/**
+ * “Sign in with your passkey” on a Home box that doesn't know this browser yet: the person's own passkey, checked by the
+ * Home box itself over its own challenge. Once it lets the browser in, the connection opens and the pages show.
+ */
+function PasskeySignIn({
+  connection,
+  home,
+  w,
+}: {
+  connection: HomeConnection | null;
+  home: string;
+  w: HomeBoxAppWords;
+}) {
+  const { tag } = useWebI18n();
+  const signIn = useHomePasskeySignIn({
+    connection,
+    platform: PASSKEYS,
+    home,
+    rpIds: [pageHomePasskeyRpId()],
+    locale: tag,
+  });
+  return (
+    <div className={styles.noticePasskey} data-home-passkey-sign-in="">
+      <Button
+        variant="primary"
+        size="lg"
+        iconStart={<Icon name="key" size={15} />}
+        disabled={signIn.busy || !connection}
+        onClick={() => void signIn.run()}
+      >
+        {signIn.busy ? w.passkey.signingIn : w.passkey.signIn}
+      </Button>
+      <p className={styles.noticeDetail}>{fillWords(w.passkey.signInLine, { home })}</p>
+      {signIn.problem ? (
+        <p className={styles.noticeProblem} role="alert">
+          {signIn.problem}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 function Notice({
   tone,
   line,
   detail,
   onRetry,
   retryLabel,
+  action,
 }: {
   tone: 'ok' | 'wait' | 'warn' | 'bad';
   line: string;
   detail?: ReactNode;
   onRetry?: (() => void) | null;
   retryLabel?: string;
+  /** What the person can do about it, under the line. */
+  action?: ReactNode;
 }) {
   return (
     <div className={styles.notice} data-home-connection={tone}>
@@ -269,6 +349,7 @@ function Notice({
         </span>
         <p className={styles.noticeLine}>{line}</p>
         {detail ? <p className={styles.noticeDetail}>{detail}</p> : null}
+        {action}
         {onRetry && retryLabel ? (
           <button type="button" className={styles.noticeButton} onClick={onRetry}>
             {retryLabel}

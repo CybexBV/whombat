@@ -97,6 +97,8 @@ export interface ConsoleState {
   alert?: ConsoleAlert;
   /** Whombat Link and Tailscale, as the text console shows them (CG-402, CG-404); left out when there is nothing. */
   reach?: ConsoleReach;
+  /** Last shown page id per screen key ("box" or a monitor key), kept across restarts. */
+  pages?: Record<string, string>;
 }
 
 /**
@@ -345,6 +347,7 @@ function parseConsole(v: Obj): ConsoleState {
     ...bluetooth(v.bluetooth),
     ...alert(v.alert),
     ...reach(v.reach),
+    ...pages(v.pages),
   };
 }
 
@@ -411,6 +414,24 @@ function network(v: unknown): { network?: NetworkSummary } {
 function bluetooth(v: unknown): { bluetooth?: BluetoothSummary } {
   const b = parseBluetoothSummary(v);
   return b ? { bluetooth: b } : {};
+}
+
+const pageKeyRe = /^[A-Za-z0-9._:-]{1,64}$/;
+const pageIdRe = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** Remembered page ids per screen key when the server sent any (left out otherwise). */
+function pages(v: unknown): { pages?: Record<string, string> } {
+  if (!isObj(v)) return {};
+  const out: Record<string, string> = {};
+  let count = 0;
+  for (const [k, val] of Object.entries(v)) {
+    if (count >= 16) break;
+    if (typeof val === 'string' && pageKeyRe.test(k) && pageIdRe.test(val)) {
+      out[k] = val;
+      count += 1;
+    }
+  }
+  return count > 0 ? { pages: out } : {};
 }
 
 function parseInstaller(v: Obj): InstallerState {

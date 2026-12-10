@@ -39,6 +39,7 @@ export function RoomsTab({
   overview,
   open,
   onBringIn,
+  manage = null,
   switching = false,
   rules = null,
   scenes = null,
@@ -49,6 +50,8 @@ export function RoomsTab({
   open: (to: HomeTarget) => void;
   /** Bring in from Home Assistant, for an owner. */
   onBringIn?: () => void;
+  /** First-run discovery / direct room management controls (Home API 2.5). */
+  manage?: ReactNode;
   /** The Home box switches (1.2): the closing line says so. */
   switching?: boolean;
   /** The Home box runs automations (2.1): whether Home Assistant still runs any Home brought in. */
@@ -65,6 +68,7 @@ export function RoomsTab({
   return (
     <>
       <HomeTiles tiles={overviewTiles(data, o)} onOpen={(tile) => (tile.to ? open(tile.to) : undefined)} />
+      {manage}
       {scenes}
       {floors.map((floor) => (
         <View key={floor.id} style={{ gap: 10, marginTop: 10 }}>

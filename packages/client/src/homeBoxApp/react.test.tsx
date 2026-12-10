@@ -63,6 +63,7 @@ describe('useHomeConnectionState', () => {
       session: () => null,
       onLive: () => () => {},
       retry: () => {},
+      signInWithPasskey: async () => 'open' as const,
       close: () => {},
     };
 

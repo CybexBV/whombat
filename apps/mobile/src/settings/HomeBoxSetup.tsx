@@ -41,6 +41,7 @@ import { Switch, View } from 'react-native';
 import { useIsOwner } from '../data/role';
 import { toasts } from '../data/toast';
 import { Card, ErrorLine, IconTile } from '../managed/ui';
+import { HomeBrandMark } from '../screens/homeBox/HomeBrandMark';
 import { HomeDot, HomeSmallButton, useHomeOptions } from '../screens/homeBox/parts';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -191,7 +192,8 @@ function SourceRow({ row }: { row: HomeSourceRowView }) {
         <HomeDot tone={row.tone === 'mute' ? 'off' : row.tone} size={7} />
       </View>
       <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <HomeBrandMark brand={row.brand} maker={row.maker} size={15} />
           <Text
             size={14}
             weight={600}
@@ -467,7 +469,7 @@ function ShellyBlock({
   const theme = useTheme();
   const w = homeSetupWords(o.locale).sources;
   const named = shelly.name.trim() || shelly.address.trim();
-  const generations = [1, 2, 3] as const;
+  const generations = [1, 2, 3, 4] as const;
   return (
     <View style={{ gap: 10, paddingTop: 12, borderTopWidth: 1, borderTopColor: theme.colors.line }}>
       <FormField

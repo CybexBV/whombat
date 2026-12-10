@@ -17,6 +17,7 @@ import {
   type GivenRole,
   HOME_INVITES_MAX,
   HOME_JOINS_WAITING_MAX,
+  HOME_PASSKEY_DEVICES_MAX,
   HOME_PEOPLE_MAX,
   HOME_WAYS_MAX,
   HomeRole,
@@ -27,6 +28,7 @@ import {
   JoinRow,
   type LinkedBox,
   LinkJobs,
+  type Migration,
   Name,
   PairLetters,
   PeerIdString,
@@ -38,7 +40,14 @@ import {
   You,
 } from '@whombat/home-api/v2';
 import { z } from 'zod';
+import {
+  FAKE_MIGRATION_SCENARIOS,
+  type FakeMigrationScenario,
+  FakeMigrationSnapshot,
+} from '../homeBox/fakeMigration';
 import { joinCodeOf } from './join';
+
+export { FAKE_MIGRATION_SCENARIOS, type FakeMigrationScenario } from '../homeBox/fakeMigration';
 
 /** Where the fake world keeps its Home box, beside its own record (`whombat:fake-world`). */
 export const FAKE_WORLD_HOME_STORAGE_KEY = 'whombat:fake-world:homebox';
@@ -73,11 +82,19 @@ export const FakeWorldWay = z.discriminatedUnion('kind', [
     device: z.string().min(1).max(64).nullable(),
     jobs: LinkJobs,
   }),
-  z.object({ ...WaySince, kind: z.enum(['phone', 'browser']), key: PeerIdString }),
+  z.object({
+    ...WaySince,
+    kind: z.enum(['phone', 'browser']),
+    key: PeerIdString,
+    /** The passkey that let it in (2.5): listed under it, outside the 16 ways in. */
+    via: WayInId.optional(),
+  }),
   z.object({
     ...WaySince,
     kind: z.literal('passkey'),
     credential: z.string().regex(/^[A-Za-z0-9_-]{1,1364}$/),
+    /** Your passkey of Whombat's (2.5): its RP ID. */
+    rpId: z.enum(['app.whombat.com', 'whombat.app']).optional(),
   }),
 ]);
 export type FakeWorldWay = z.infer<typeof FakeWorldWay>;
@@ -87,7 +104,10 @@ export const FakeWorldPerson = z.object({
   name: Name,
   role: HomeRole,
   since: Timestamp,
-  ways: z.array(FakeWorldWay).min(1).max(HOME_WAYS_MAX),
+  ways: z
+    .array(FakeWorldWay)
+    .min(1)
+    .max(HOME_WAYS_MAX + HOME_PASSKEY_DEVICES_MAX),
   from: z.enum(['app', 'other']),
 });
 export type FakeWorldPerson = z.infer<typeof FakeWorldPerson>;
@@ -139,6 +159,16 @@ export const FakeWorldHome = z
     joins: z.array(FakeWorldJoin).max(HOME_JOINS_WAITING_MAX),
     invites: z.array(FakeWorldInvite).max(HOME_INVITES_MAX),
     since: Timestamp,
+    /**
+     * The move from Home Assistant (Home API 2.4) as the Home box keeps it, so a reload keeps it; or the scenario it
+     * starts from on the next load. Absent: not started.
+     */
+    migration: z
+      .union([
+        FakeMigrationSnapshot,
+        z.object({ v: z.literal(1), scenario: z.enum(FAKE_MIGRATION_SCENARIOS) }),
+      ])
+      .optional(),
   })
   .superRefine((home, ctx) => {
     const owners = home.people.filter((p) => p.role === 'owner').length;
@@ -189,7 +219,13 @@ export function fakeWorldHomeHandle(fingerprint: string): string {
  */
 export function fakeWorldHomeScenario(
   scenario: FakeWorldHomeScenario,
-  input: { now: Date; key: FakeWorldHomeKey; networks: readonly string[] },
+  input: {
+    now: Date;
+    key: FakeWorldHomeKey;
+    networks: readonly string[];
+    /** Where the move from Home Assistant starts; not started without it. */
+    migration?: FakeMigrationScenario;
+  },
 ): FakeWorldHome | null {
   if (scenario === 'none') return null;
   const at = (daysAgo: number) => new Date(input.now.getTime() - daysAgo * 86_400_000).toISOString();
@@ -208,6 +244,9 @@ export function fakeWorldHomeScenario(
     joins: [],
     invites: [],
     since: at(3),
+    ...(input.migration && input.migration !== 'not_started'
+      ? { migration: { v: 1 as const, scenario: input.migration } }
+      : {}),
   };
   if (scenario === 'fresh') return FakeWorldHome.parse({ ...base, people: [] });
   const { ines, teo } = FAKE_WORLD_HOME_OTHERS;
@@ -303,6 +342,7 @@ export function fakeWorldHomeMe(home: FakeWorldHome, way: string): You {
             lastSeen: w.lastSeen,
             jobs: [],
             thisOne: false,
+            ...(w.rpId && { rpId: w.rpId }),
           }
         : {
             way: w.way,
@@ -313,6 +353,7 @@ export function fakeWorldHomeMe(home: FakeWorldHome, way: string): You {
             lastSeen: w.lastSeen,
             jobs: w.kind === 'whombat' ? w.jobs : [],
             thisOne: w.way === way,
+            ...(w.kind !== 'whombat' && w.via && { via: w.via }),
           },
     ),
   });
@@ -341,6 +382,7 @@ export function fakeWorldHomePeople(home: FakeWorldHome, asker: string): z.infer
               since: w.since,
               lastSeen: w.lastSeen,
               jobs: w.kind === 'whombat' ? w.jobs : [],
+              ...((w.kind === 'phone' || w.kind === 'browser') && w.via && { via: w.via }),
             }))
           : null,
       }),
@@ -451,8 +493,11 @@ export interface FakeWorldHomeSummary {
 
 /** `window.__WHOMBAT_FAKE__.homeBox`: how a browser journey sets up and drives the fake world's Home box. */
 export interface FakeWorldHomeControls {
-  /** Puts a scenario in place from the next load (`none` takes the Home box away); the journey reloads after it. */
-  scenario(name: FakeWorldHomeScenario): void;
+  /**
+   * Puts a scenario in place from the next load (`none` takes the Home box away); the journey reloads after it. With
+   * `migration`, the move from Home Assistant starts there (`FAKE_MIGRATION_SCENARIOS`).
+   */
+  scenario(name: FakeWorldHomeScenario, options?: { migration?: FakeMigrationScenario }): void;
   /** The Home box now, or null when there is none. */
   state(): FakeWorldHomeSummary | null;
   /** The six letters its screen shows now (new after each wrong try), or null when there is none. */
@@ -466,4 +511,8 @@ export interface FakeWorldHomeControls {
   ownerAnswers(answer: GivenRole | 'no'): void;
   /** Takes the Home box out of every Whombat's reach (false) or back (true). */
   reachable(on: boolean): void;
+  /** Shadow's good days go on by `n` at once, so a journey reaches “ready to take over” without waiting a week. */
+  goodDays(n: number): void;
+  /** Where the move from Home Assistant stands, as the owner hears it (`migration`), or null without a Home box. */
+  migration(): Migration | null;
 }

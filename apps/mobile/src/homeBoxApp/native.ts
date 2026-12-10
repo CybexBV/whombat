@@ -1,13 +1,15 @@
 /**
  * This phone's part of Whombat Home on a real phone (docs/decisions/home.md): its key for Home and its own list of Home
  * boxes in the secure store, what it calls itself, React Native's WebSocket for the home network (with no web origin,
- * as every socket of the app), and the phone's own AEAD for the sealed session when it checked out. One for the app's life.
+ * as every socket of the app), its passkeys and the list your passkey opens, and the phone's own AEAD for the sealed
+ * session when it checked out. One for the app's life.
  */
 import type { WebSocketLike } from '@whombat/secure-channel';
 import Constants from 'expo-constants';
 import { deviceLocale } from '../i18n/locale';
 import { nativeSocket, phoneLabel } from '../managed/env';
 import { checkedNativeCrypto } from '../managed/nativeCrypto';
+import { PASSKEYS, PERSONAL_LIST } from '../managed/passkeyEnv';
 import { secureStore } from '../managed/secureStore';
 import type { HomeDevice } from './device';
 import { secretHomeIdentityStore, secretOwnHomeBoxStore } from './stores';
@@ -25,6 +27,7 @@ export function nativeHomeDevice(): HomeDevice {
     phoneName: (locale) => phoneLabel(locale ?? deviceLocale()),
     webSocket: (url) => nativeSocket(url) as unknown as WebSocketLike,
     ...(crypto ? { crypto } : {}),
+    passkeys: PASSKEYS ? { platform: PASSKEYS, list: PERSONAL_LIST } : null,
     demo: null,
   };
   return made;

@@ -9,6 +9,7 @@
  */
 import { z } from 'zod';
 import {
+  BrandSlug,
   Bytes,
   Count,
   Day,
@@ -18,6 +19,7 @@ import {
   Maker,
   Name,
   Percent,
+  ShellyGeneration,
   Timestamp,
   ValueId,
 } from './common.js';
@@ -39,6 +41,18 @@ const ReadEvery = (floor: number) => z.number().int().min(floor).max(3600);
 const ModbusSource = (floor: number) =>
   z.strictObject({ on: z.boolean(), address: HomeNetworkAddress.nullable(), every: ReadEvery(floor) });
 
+const VictronSource = z.strictObject({
+  on: z.boolean(),
+  address: HomeNetworkAddress.nullable(),
+  every: ReadEvery(READ_EVERY_FLOOR.victron),
+  /** From Home API 2.6: optional Modbus unit id for the VE.Bus inverter (defaults to 227; null skips VE.Bus). */
+  vebusUnit: z.number().int().min(0).max(247).nullable().optional(),
+});
+
+/** Stable hardware id (MAC suffix or serial) for a discovered Shelly so DHCP IP changes keep its identity. */
+export const ShellyHardwareId = z.string().regex(/^[A-Za-z0-9_:-]{1,64}$/);
+export type ShellyHardwareId = z.infer<typeof ShellyHardwareId>;
+
 /** At most this many Shellys Home reads. */
 export const SHELLYS_MAX = 64;
 
@@ -49,7 +63,7 @@ export const SHELLYS_MAX = 64;
 export const SourceSettings = z.strictObject({
   /** Home listens to the bus through the KNX/IP interface, on a tunnel of its own. */
   knx: z.strictObject({ on: z.boolean(), interface: HomeNetworkAddress.nullable() }),
-  victron: ModbusSource(READ_EVERY_FLOOR.victron),
+  victron: VictronSource,
   charger: ModbusSource(READ_EVERY_FLOOR.charger),
   menerga: ModbusSource(READ_EVERY_FLOOR.menerga),
   shelly: z.strictObject({
@@ -59,9 +73,13 @@ export const SourceSettings = z.strictObject({
       .array(
         z.strictObject({
           address: HomeNetworkAddress,
-          generation: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+          generation: ShellyGeneration,
           sleeps: z.boolean(),
           name: Name.optional(),
+          /** From Home API 2.6: hardware id so DHCP IP updates keep history and rooms intact. */
+          id: ShellyHardwareId.optional(),
+          /** From Home API 2.6: whether this Shelly uses local password auth (credentials stay off the API). */
+          auth: z.boolean().optional(),
         }),
       )
       .max(SHELLYS_MAX),
@@ -78,6 +96,8 @@ export const HomeSources = z.object({
     .array(
       z.object({
         maker: Maker,
+        /** From Home API 2.6: vendor brand slug for logo rendering; absent for askers below 2.6. */
+        brand: BrandSlug.optional(),
         state: SourceState,
         devices: Count,
         /** When Home last read something from it. */

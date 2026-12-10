@@ -2,19 +2,26 @@
  * Whombat Home's automations and scenes on the phone, drawn over the made-up shared Home box (Home API 2.1): the
  * Automations tab shows only where the Home box runs them, a member reads them without switches, a switch waits for
  * the Home box's answer before it settles, Delete asks first, a scene press says how it went, and a room shows its
- * scenes and its automations.
+ * scenes and its automations. A Home box that doesn't know this phone says so, and offers the person's passkey.
  */
 import { homeBoxWords, homeRulesWords } from '@whombat/client/home-box';
 import {
   type HomeAppApi,
   homeAppApi,
+  homeBoxAppWords,
   homeBoxName,
   homeBoxStatus,
   homeConnectionView,
   homePowers,
   homeSessionApi,
+  memoryOwnHomeBoxStore,
 } from '@whombat/client/home-box-app';
 import { createFakeHomeApp, type FakeHomePerson } from '@whombat/client/home-box-app/fake';
+import {
+  PasskeyCancelled,
+  type PasskeyPlatform,
+  type PersonalPasskeyListStore,
+} from '@whombat/client/managed';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import type { ComponentProps, ReactNode } from 'react';
 import { Alert } from 'react-native';
@@ -23,13 +30,21 @@ import { describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../../data/BurrowProvider';
 import { FIXTURE_BURROW } from '../../data/config';
 import { demoHomeBox } from '../../fixtures/homeBox';
+import { type HomeDevice, HomeDeviceContext } from '../../homeBoxApp/device';
 import { type HomeBoxHere, HomeBoxHereProvider } from '../../homeBoxApp/here';
+import { memoryHomeIdentityStore } from '../../homeBoxApp/stores';
 import { renderOnPhone } from '../../test/render';
 import { HomeRoomScreen } from './HomeRoomScreen';
 import { HomeRuleScreen } from './HomeRuleScreen';
 import { HomeScreen } from './HomeScreen';
 
 vi.mock('../../ui/haptics', () => ({ haptic: vi.fn() }));
+// The move's Home Assistant mark is drawn with react-native-svg, which a test doesn't load.
+vi.mock('../../ui/BrandMark', () => ({ BrandMark: () => null }));
+// The move's card opens its page through the app's navigation, which a test doesn't load.
+vi.mock('../../navigation/hooks', () => ({
+  useAppNavigation: () => ({ navigate: () => {}, goBack: () => {}, canGoBack: () => true }),
+}));
 // The page's frame (its back row, the Places button and the room at the bottom) is every page's; drawn plainly here.
 vi.mock('../../ui/headers', async () => {
   const { createElement } = await import('react');
@@ -44,14 +59,29 @@ vi.mock('../../ui/screenBottom', () => ({ useBottomRoom: () => 0 }));
 // The place states draw the agent's figure, which a test can't load; plain stand-ins with the same words.
 vi.mock('../../ui/place', async () => {
   const { createElement, Fragment } = await import('react');
-  const { Text: T } = await import('react-native');
+  const { Pressable: P, Text: T } = await import('react-native');
   return {
-    PlaceState: ({ title, line }: { title: string; line?: string | null }) =>
+    PlaceState: ({
+      title,
+      line,
+      action,
+    }: {
+      title: string;
+      line?: string | null;
+      action?: { label: string; onPress: () => void };
+    }) =>
       createElement(
         Fragment,
         null,
         createElement(T, null, title),
         line ? createElement(T, null, line) : null,
+        action
+          ? createElement(P, {
+              accessibilityRole: 'button',
+              accessibilityLabel: action.label,
+              onPress: action.onPress,
+            })
+          : null,
       ),
   };
 });
@@ -99,7 +129,7 @@ function hereFor(as: FakeHomePerson, options: { minor?: number; hold?: boolean }
     state,
     view: homeConnectionView(
       state,
-      { home: name, viaName: () => HOME_WHOMBAT.name, hadOpen: true, ways: 1 },
+      { home: name, viaName: () => HOME_WHOMBAT.name, hadOpen: true, ways: 1, app: 'phone' },
       'en',
     ),
     app,
@@ -133,15 +163,16 @@ function navigationStub() {
   };
 }
 
-/** The person's Whombat around a Home box's page, as in the app. */
-async function drawIn(here: HomeBoxHere | null, page: ReactNode) {
+/** The person's Whombat around a Home box's page, as in the app; `device` the phone's part of Whombat Home. */
+async function drawIn(here: HomeBoxHere | null, page: ReactNode, device: HomeDevice | null = null) {
   const inWhombat = (
     <BurrowProvider slug={FIXTURE_BURROW} mode="fixtures" clock={() => new Date()} renderState={() => null}>
       {page}
     </BurrowProvider>
   );
+  const inBox = here ? <HomeBoxHereProvider value={here}>{inWhombat}</HomeBoxHereProvider> : inWhombat;
   const screen = await renderOnPhone(
-    here ? <HomeBoxHereProvider value={here}>{inWhombat}</HomeBoxHereProvider> : inWhombat,
+    device ? <HomeDeviceContext.Provider value={device}>{inBox}</HomeDeviceContext.Provider> : inBox,
     { inner: createFixtureFetch() },
   );
   await screen.settle();
@@ -149,7 +180,7 @@ async function drawIn(here: HomeBoxHere | null, page: ReactNode) {
   return screen;
 }
 
-async function drawHome(here: HomeBoxHere | null, tab?: string) {
+async function drawHome(here: HomeBoxHere | null, tab?: string, device: HomeDevice | null = null) {
   const navigation = navigationStub();
   const screen = await drawIn(
     here,
@@ -157,6 +188,7 @@ async function drawHome(here: HomeBoxHere | null, tab?: string) {
       navigation={navigation as unknown as ComponentProps<typeof HomeScreen>['navigation']}
       route={{ key: 'home', name: 'Home', params: { tab, back: 'Chat' } }}
     />,
+    device,
   );
   return { screen, navigation };
 }
@@ -323,6 +355,69 @@ describe('Home’s automations on the phone', () => {
     const { screen } = await drawHome(hereFor('owner').here, 'rooms');
     expect(screen.texts()).toContain(R.scenes.title);
     expect(screen.texts()).toContain(R.scenes.wholeHome);
+    await screen.unmount();
+  });
+});
+
+describe('a Home box that doesn’t know this phone', () => {
+  it('says so once, for this phone, with what to do and no tabs or Try again', async () => {
+    const { here } = hereFor('owner');
+    const state = { phase: 'refused', refusal: { t: 'app_refused', reason: 'unknown_key' } } as const;
+    const view = homeConnectionView(
+      state,
+      { home: here.name, viaName: () => null, hadOpen: false, ways: 1, app: 'phone' },
+      'en',
+    );
+    const { screen, navigation } = await drawHome({ ...here, state, view });
+    const words = homeBoxAppWords('en').session;
+    expect(screen.texts()).toContain(view.line);
+    expect(view.line).toContain('phone');
+    expect(screen.texts().some((t) => t.startsWith('This browser'))).toBe(false);
+    expect(tabLabels(screen)).toHaveLength(0);
+    const labels = screen.buttons().map((b) => b.label);
+    expect(labels).not.toContain(words.retry);
+    const add = screen.buttons().find((b) => b.label === words.notYoursAdd);
+    await add?.press();
+    expect(navigation.push).toHaveBeenCalledWith('HomeBoxAdd', undefined);
+    // Without passkeys on this phone, nothing about one.
+    expect(labels).not.toContain(homeBoxAppWords('en').passkey.signIn);
+    await screen.unmount();
+  });
+
+  it('offers to sign in with the person’s passkey, asked under the hosted app’s RP ID first', async () => {
+    const { here } = hereFor('owner');
+    const state = { phase: 'refused', refusal: { t: 'app_refused', reason: 'unknown_key' } } as const;
+    const view = homeConnectionView(
+      state,
+      { home: here.name, viaName: () => null, hadOpen: false, ways: 1, app: 'phone' },
+      'en',
+    );
+    const get = vi.fn(async () => {
+      throw new PasskeyCancelled();
+    });
+    const device: HomeDevice = {
+      own: memoryOwnHomeBoxStore(),
+      identity: memoryHomeIdentityStore(),
+      appVersion: 'test',
+      phoneName: () => 'Phone',
+      passkeys: {
+        platform: { get } as unknown as PasskeyPlatform,
+        list: { get: () => null } as unknown as PersonalPasskeyListStore,
+      },
+      demo: null,
+    };
+    const { screen } = await drawHome({ ...here, state, view }, undefined, device);
+    const words = homeBoxAppWords('en');
+    // Beside the invite's way, not instead of it.
+    expect(screen.buttons().some((b) => b.label === words.session.notYoursAdd)).toBe(true);
+    await screen
+      .buttons()
+      .find((b) => b.label === words.passkey.signIn)
+      ?.press();
+    await screen.settle();
+    expect(get).toHaveBeenCalledWith(expect.objectContaining({ rpId: 'app.whombat.com' }));
+    // A dismissed prompt says nothing.
+    expect(screen.texts().some((t) => t.startsWith(words.passkey.none.split('{')[0] ?? ''))).toBe(false);
     await screen.unmount();
   });
 });

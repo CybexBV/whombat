@@ -85,6 +85,9 @@ export const HomeError = z.discriminatedUnion('code', [
       /* From 2.4: a guess to check, a group of rooms to take over. */
       'review_item',
       'room_group',
+      /* From 2.5: floors and discovered network candidates. */
+      'floor',
+      'discovered',
     ]),
   }),
   /** The input doesn't fit the call; the paths of what doesn't fit, for logs. */

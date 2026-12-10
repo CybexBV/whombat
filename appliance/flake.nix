@@ -1195,8 +1195,10 @@
               && srv.serviceConfig.MemoryDenyWriteExecute
               && lib.hasInfix "--serve 127.0.0.1:8411 " srv.serviceConfig.ExecStart
               && lib.hasInfix "--token-file /run/whombat-console-ui/token" srv.serviceConfig.ExecStart
+              && lib.hasInfix "--pages-file /var/lib/whombat-console/pages.json" srv.serviceConfig.ExecStart
               && !(lib.hasInfix "recovery-key" srv.serviceConfig.ExecStart)
               && srv.serviceConfig.ReadWritePaths == [ "/run/whombat-console-ui" ]
+              && srv.serviceConfig.StateDirectory == "whombat-console"
               && k.serviceConfig.User == "whombat-kiosk"
               && k.serviceConfig.PrivateNetwork
               && k.unitConfig.JoinsNamespaceOf == "whombat-console-server.service"
@@ -1356,7 +1358,9 @@
               && c.whombat.power.chargeLimit == 80
               && c.whombat.power.profile == "quiet"
               && c.whombat.power.cpuPreference == "balance_power"
+              && c.whombat.power.gpuPowerLevel == "low"
               && lib.hasInfix ''TEST=="charge_control_end_threshold", ATTR{charge_control_end_threshold}="80"'' c.services.udev.extraRules
+              && lib.hasInfix ''TEST=="device/power_dpm_force_performance_level", ATTR{device/power_dpm_force_performance_level}="low"'' c.services.udev.extraRules
               && c.systemd.services.whombat-charge-limit.serviceConfig.Type == "oneshot"
               && c.systemd.services.whombat-power-profile.serviceConfig.Type == "oneshot";
             assert

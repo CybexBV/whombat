@@ -308,6 +308,12 @@ export type RootStackParamList = {
   HomeBoxSettings: { box: string; back?: string };
   HomeBoxPeople: { box: string; back?: string };
   /**
+   * The move from Home Assistant on a Home box (docs/decisions/home.md): the wizard where it was left, Shadow, or Take
+   * over. `take`: straight to Take over's steps (Take over on Home's card or in Settings); `pick`: another Home
+   * Assistant (Change in Settings).
+   */
+  HomeBoxMigrate: { box: string; back?: string; take?: boolean; pick?: boolean };
+  /**
    * Add a Whombat Home: through one of the person's Whombats, by the six letters on its screen or an owner's invite
    * (`invite`: the invite link, or its part after `#`).
    */
@@ -654,6 +660,10 @@ export const LINKING_SCREENS = {
   HomeBox: 'homebox/:box',
   HomeBoxSettings: 'homebox/:box/settings',
   HomeBoxPeople: 'homebox/:box/people',
+  HomeBoxMigrate: {
+    path: 'homebox/:box/migrate',
+    parse: { take: (v: string) => v === 'true' || v === '1', pick: (v: string) => v === 'true' || v === '1' },
+  },
   HomeBoxAdd: 'home/join',
   Internet: 'internet',
   AuditLog: 'log',

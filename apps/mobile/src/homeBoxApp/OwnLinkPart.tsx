@@ -3,13 +3,16 @@
  * box connects to Whombat's relay itself and gets its own address, where the person's apps and their Whombats elsewhere
  * reach it. The phone keeps what the Home box says of it, so it opens the next session straight there when it isn't
  * home and no Whombat carries one. While the Link waits to be added to the owner's Whombat account, the code for that
- * shows here, with “Add to my account” where the phone may sign up for Link; a Home box no Whombat carries gets its
- * updates only through its own Link, so the part says so while it's off.
+ * shows here, with “Add to my account” where the phone may sign up for Link (elsewhere, where to enter it); a Home box no
+ * Whombat carries gets its updates only through its own Link, so the part says so while it's off. Right after a claim
+ * the owner is offered the same Link once, with the same code after it (`OwnLinkOffer`).
  */
 import {
+  fillWords,
   homeAppErrorText,
   homeBoxAppWords,
   homeOwnLinkView,
+  type OwnLinkRead,
   ownHomeBoxWithLink,
 } from '@whombat/client/home-box-app';
 import { useHomeOwnLink, useHomeOwnLinkSet } from '@whombat/client/home-box-app/react';
@@ -19,7 +22,7 @@ import {
   SUBSCRIPTION_TERMS_VERSION,
   whombatLinkText,
 } from '@whombat/client/managed';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Linking, Pressable, Switch, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { UI_ORIGINS } from '../managed/config';
@@ -45,7 +48,6 @@ export function OwnLinkPart({
 }) {
   const theme = useTheme();
   const { rawLocale } = useI18n();
-  const device = useHomeDevice();
   const read = useHomeOwnLink(here.app, here.state.phase === 'open');
   const set = useHomeOwnLinkSet(here.app);
   const [problem, setProblem] = useState<string | null>(null);
@@ -57,15 +59,7 @@ export function OwnLinkPart({
     offerLink,
     locale: rawLocale,
   });
-  const own = device?.own ?? null;
-  const { box, entry } = here;
-  const data = read.data;
-  useEffect(() => {
-    // The Home box as the phone's list has it (from its own record or a Whombat that links it).
-    if (!own || !data || !entry) return;
-    const next = ownHomeBoxWithLink(own.list().find((b) => b.box === box) ?? null, entry, data);
-    if (next) own.put(next);
-  }, [own, box, entry, data]);
+  useKeepOwnLink(here, read.data);
   // While the change goes, the switch stands where it was put.
   const on = set.isPending && set.variables ? set.variables.on : view.on;
   const change = (next: boolean) => {
@@ -122,6 +116,114 @@ export function OwnLinkPart({
       ) : null}
       <ErrorLine text={problem} />
       {more.pending ? (
+        <PendingCode
+          code={more.pending.code}
+          until={more.pending.until}
+          account={more.canAdd ? account : null}
+          onAdded={() => void read.refetch()}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+/** What the Home box says of its own Link, kept in the phone's list so the next session can go straight there. */
+function useKeepOwnLink(here: HomeBoxHere, data: OwnLinkRead | undefined) {
+  const own = useHomeDevice()?.own ?? null;
+  const { box, entry } = here;
+  useEffect(() => {
+    // The Home box as the phone's list has it (from its own record or a Whombat that links it).
+    if (!own || !data || !entry) return;
+    const next = ownHomeBoxWithLink(own.list().find((b) => b.box === box) ?? null, entry, data);
+    if (next) own.put(next);
+  }, [own, box, entry, data]);
+}
+
+/**
+ * The own Link offered to the owner right after they claimed the Home box: why in one line, “Turn on its own Link” and
+ * “Not now”. Turned on, the code that adds it to their Whombat account shows as in Settings. `onAnswered` hears the
+ * owner's choice, and that the Link was on already.
+ */
+export function OwnLinkOffer({
+  here,
+  offerLink = OFFER_LINK,
+  onAnswered,
+}: {
+  here: HomeBoxHere;
+  /** Whether the phone may sign the person up for Link (never on the iPhone); a test sets it. */
+  offerLink?: boolean;
+  onAnswered: (on: boolean) => void;
+}) {
+  const theme = useTheme();
+  const { rawLocale } = useI18n();
+  const w = homeBoxAppWords(rawLocale).standalone.phone;
+  const read = useHomeOwnLink(here.app, here.state.phase === 'open');
+  const set = useHomeOwnLinkSet(here.app);
+  const [problem, setProblem] = useState<string | null>(null);
+  const account = useHomeAccount();
+  const view = homeOwnLinkView(read.data, rawLocale);
+  const more = ownLinkAccountView(read.data, {
+    carried: (here.entry?.via.length ?? 0) > 0,
+    account: account !== null,
+    offerLink,
+    locale: rawLocale,
+  });
+  useKeepOwnLink(here, read.data);
+  const on = view.on || set.isSuccess;
+  const answered = useRef(onAnswered);
+  answered.current = onAnswered;
+  // On already (claimed again, or switched on elsewhere): nothing to ask.
+  const wasOn = read.data?.on === true && !set.isSuccess;
+  useEffect(() => {
+    if (wasOn) answered.current(true);
+  }, [wasOn]);
+  const turnOn = () => {
+    setProblem(null);
+    set.mutate(
+      { on: true },
+      {
+        onSuccess: () => answered.current(true),
+        onError: (e) => setProblem(homeAppErrorText(e, { locale: rawLocale })),
+      },
+    );
+  };
+  return (
+    <View
+      testID="homebox-own-link-offer"
+      style={{ padding: 16, gap: 10, borderRadius: theme.radii.panel, backgroundColor: theme.colors.sf }}
+      accessibilityLiveRegion="polite"
+    >
+      <Text size={15.5} weight={600} accessibilityRole="header">
+        {on ? view.label : w.offerTitle}
+      </Text>
+      {on ? (
+        (view.note ?? view.finish) ? (
+          <Text size={14} lh={1.45} color={theme.colors.ink2}>
+            {view.note ?? view.finish}
+          </Text>
+        ) : null
+      ) : (
+        <>
+          <Text size={14.5} lh={1.45} color={theme.colors.ink2}>
+            {fillWords(w.offerLine, { home: here.name })}
+          </Text>
+          <ErrorLine text={problem} />
+          <Button
+            label={set.isPending ? w.offerTurning : w.offerOn}
+            size="lg"
+            busy={set.isPending}
+            disabled={set.isPending}
+            onPress={turnOn}
+          />
+          <Button
+            label={w.offerLater}
+            variant="quiet"
+            disabled={set.isPending}
+            onPress={() => answered.current(false)}
+          />
+        </>
+      )}
+      {on && more.pending ? (
         <PendingCode
           code={more.pending.code}
           until={more.pending.until}
@@ -237,7 +339,12 @@ function PendingCode({
             onPress={() => void add()}
           />
         </>
-      ) : null}
+      ) : (
+        // No way to add it here (the iPhone never sells Link, or no account): where the person enters it.
+        <Text size={13.5} lh={1.45} color={theme.colors.ink2}>
+          {w.pendingWhere}
+        </Text>
+      )}
       <ErrorLine text={problem} />
     </View>
   );

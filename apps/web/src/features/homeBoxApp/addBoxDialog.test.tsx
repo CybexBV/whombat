@@ -8,15 +8,34 @@ import {
 } from '@tanstack/react-router';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { homeBoxAppWords, homeInviteLink, type InviteThroughOutcome } from '@whombat/client/home-box-app';
+import {
+  homeBoxAppWords,
+  homeInviteLink,
+  type InviteThroughOutcome,
+  type JoinThroughOutcome,
+} from '@whombat/client/home-box-app';
 import { FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
+import { PasskeyCancelled } from '@whombat/client/managed';
 import { fingerprint } from '@whombat/secure-channel';
 import { useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fixtureHomeBoxHub } from '../../app/homeBoxAppFixtures';
 import { Providers } from '../../app/providers';
 import { fixtureServices } from '../../test/renderApp';
 import { AddBoxDialog } from './AddBoxDialog';
 import type { FoundHomeBox, HomeBoxHub, HomeBoxWhombat } from './hub';
+
+// A browser with passkeys only where a test says so; the person's touch is a stand-in.
+const passkeys = vi.hoisted(() => ({ on: false, get: vi.fn() }));
+vi.mock('../../managed/passkeyEnv', async (original) => ({
+  ...(await original<typeof import('../../managed/passkeyEnv')>()),
+  webAuthnExists: () => passkeys.on,
+  PASSKEYS: { get: passkeys.get, create: vi.fn(), prf: vi.fn(), forget: vi.fn() },
+}));
+afterEach(() => {
+  passkeys.on = false;
+  passkeys.get.mockReset();
+});
 
 const W = homeBoxAppWords('en');
 const HANDLE = fingerprint(FAKE_HOME_BOX.key).replace(/-/g, '').slice(0, 8).toLowerCase();
@@ -52,6 +71,7 @@ function makeHub(overrides: Partial<HomeBoxHub> = {}): HomeBoxHub {
     whombatName: (d) => whombats.find((w) => w.device === d)?.name ?? null,
     connection: () => null,
     whombatApi: () => null,
+    haApi: () => null,
     find: vi.fn(
       async (): Promise<FoundHomeBox[]> => [
         { box: HANDLE as never, address: '10.100.0.5', since: '2026-12-01T00:00:00Z', claimed: false },
@@ -222,5 +242,164 @@ describe('AddBoxDialog error handling and invite cancellation', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(history.location.pathname).toBe('/');
     expect(app2.history.location.pathname).toBe('/');
+  });
+});
+
+describe('its own Link, offered right after claiming a Home box on the web', () => {
+  const claimedAs = (role: 'owner' | 'member') => {
+    const hub = fixtureHomeBoxHub({
+      as: 'owner',
+      whombatName: 'Office',
+      open: () => {},
+      openWhombat: () => {},
+      joinMs: 1,
+    });
+    const join = vi.fn(
+      async (): Promise<JoinThroughOutcome> => ({
+        ok: true,
+        box: FAKE_HOME_BOX.key as never,
+        fingerprint: FAKE_HOME_BOX.fingerprint,
+        home: 'Linden Lane',
+        person: 'hp_maraokaforaaaaaa',
+        you: 'Mara Okafor',
+        role,
+        linked: null,
+      }),
+    );
+    return { hub: { ...hub, join, remember: vi.fn() }, app: hub.app };
+  };
+
+  const claim = async (user: ReturnType<typeof userEvent.setup>) => {
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(dialog.querySelector('[data-add-box-found]')).not.toBeNull());
+    await user.type(dialog.querySelector('[data-add-box-letters]') as HTMLInputElement, 'KXQMTR');
+    await user.type(dialog.querySelector('[data-add-box-name]') as HTMLInputElement, 'Mara');
+    await user.click(within(dialog).getByRole('button', { name: W.join.submit }));
+    await waitFor(() => expect(dialog.querySelector('[data-add-box="done"]')).not.toBeNull());
+    return dialog;
+  };
+
+  it('turns it on over the Home box’s session for its owner, then shows the code for their account', async () => {
+    const user = userEvent.setup();
+    const { hub, app } = claimedAs('owner');
+    app.setOwnLinkPending({
+      code: 'KXQM-TRWA',
+      url: 'https://app.whombat.com/link',
+      expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+    });
+    renderDialog(hub, 'home');
+    const dialog = await claim(user);
+    const offer = await waitFor(() => {
+      const found = dialog.querySelector('[data-add-box-own-link="ask"]');
+      if (!found) throw new Error('no offer yet');
+      return found as HTMLElement;
+    });
+    expect(offer.textContent).toContain('app.whombat.com');
+    // While it offers, the dialog doesn't open the Home box yet.
+    expect(dialog.querySelector('[data-add-box-open]')).toBeNull();
+    const on = dialog.querySelector('[data-add-box-own-link-on]') as HTMLButtonElement;
+    await waitFor(() => expect(on.disabled).toBe(false));
+    await user.click(on);
+    const code = await waitFor(() => {
+      const found = dialog.querySelector('[data-home-own-link-code]');
+      if (!found) throw new Error('no code yet');
+      return found as HTMLElement;
+    });
+    expect(code.textContent).toBe('KXQM-TRWA');
+    const add = new URL((dialog.querySelector('[data-home-own-link-add]') as HTMLAnchorElement).href);
+    expect(add.searchParams.get('code')).toBe('KXQM-TRWA');
+    expect(add.searchParams.get('home')).toBe(FAKE_HOME_BOX.key);
+    expect(dialog.querySelector('[data-add-box-open]')).not.toBeNull();
+  });
+
+  it('leaves it off on Not now', async () => {
+    const user = userEvent.setup();
+    const { hub } = claimedAs('owner');
+    renderDialog(hub, 'home');
+    const dialog = await claim(user);
+    await user.click(
+      await within(dialog).findByRole('button', { name: W.standalone.web.linkLater }, { timeout: 2_000 }),
+    );
+    expect(dialog.querySelector('[data-add-box-own-link]')).toBeNull();
+    expect(dialog.querySelector('[data-add-box-open]')).not.toBeNull();
+  });
+
+  it('isn’t offered to someone who joined without owning it', async () => {
+    const user = userEvent.setup();
+    const { hub } = claimedAs('member');
+    renderDialog(hub, 'home');
+    const dialog = await claim(user);
+    expect(dialog.querySelector('[data-add-box-open]')).not.toBeNull();
+    expect(dialog.querySelector('[data-add-box-own-link]')).toBeNull();
+  });
+});
+
+describe('your passkey, offered right after claiming or joining a Home box on the web', () => {
+  const claimed = (role: 'owner' | 'member') => {
+    const hub = fixtureHomeBoxHub({
+      as: 'owner',
+      whombatName: 'Office',
+      open: () => {},
+      openWhombat: () => {},
+      joinMs: 1,
+    });
+    const join = vi.fn(
+      async (): Promise<JoinThroughOutcome> => ({
+        ok: true,
+        box: FAKE_HOME_BOX.key as never,
+        fingerprint: FAKE_HOME_BOX.fingerprint,
+        home: 'Linden Lane',
+        person: 'hp_maraokaforaaaaaa',
+        you: 'Mara Okafor',
+        role,
+        linked: null,
+      }),
+    );
+    return { ...hub, join, remember: vi.fn() };
+  };
+
+  const join = async (user: ReturnType<typeof userEvent.setup>) => {
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(dialog.querySelector('[data-add-box-found]')).not.toBeNull());
+    await user.type(dialog.querySelector('[data-add-box-letters]') as HTMLInputElement, 'KXQMTR');
+    await user.type(dialog.querySelector('[data-add-box-name]') as HTMLInputElement, 'Mara');
+    await user.click(within(dialog).getByRole('button', { name: W.join.submit }));
+    await waitFor(() => expect(dialog.querySelector('[data-add-box="done"]')).not.toBeNull());
+    return dialog;
+  };
+
+  it('asks for the person’s passkey before its own Link, and Not now goes on to it', async () => {
+    const user = userEvent.setup();
+    passkeys.on = true;
+    renderDialog(claimed('owner'), 'home');
+    const dialog = await join(user);
+    expect(dialog.querySelector('[data-add-box-passkey="link"]')).not.toBeNull();
+    expect(dialog.querySelector('[data-add-box-own-link]')).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: W.passkey.later }));
+    expect(dialog.querySelector('[data-add-box-passkey]')).toBeNull();
+    expect(await waitFor(() => dialog.querySelector('[data-add-box-own-link="ask"]'))).not.toBeNull();
+  });
+
+  it('asks for the passkey over the Home box’s session, and offers to make one when none was picked', async () => {
+    const user = userEvent.setup();
+    passkeys.on = true;
+    passkeys.get.mockRejectedValue(new PasskeyCancelled());
+    renderDialog(claimed('member'), 'home');
+    const dialog = await join(user);
+    const use = dialog.querySelector('[data-add-box-passkey-use]') as HTMLButtonElement;
+    await waitFor(() => expect(use.disabled).toBe(false));
+    await user.click(use);
+    await waitFor(() => expect(dialog.querySelector('[data-add-box-passkey="make"]')).not.toBeNull());
+    expect(passkeys.get).toHaveBeenCalledTimes(1);
+    expect(passkeys.get.mock.calls[0]?.[0]).toMatchObject({ rpId: 'app.whombat.com' });
+    expect(within(dialog).getByRole('button', { name: W.passkey.make })).toBeTruthy();
+  });
+
+  it('isn’t offered in a browser without passkeys', async () => {
+    const user = userEvent.setup();
+    renderDialog(claimed('member'), 'home');
+    const dialog = await join(user);
+    expect(dialog.querySelector('[data-add-box-passkey]')).toBeNull();
+    expect(dialog.querySelector('[data-add-box-open]')).not.toBeNull();
   });
 });

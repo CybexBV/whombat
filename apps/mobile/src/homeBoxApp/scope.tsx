@@ -27,7 +27,11 @@ import { type HomeBoxes, useHomeBoxes } from './entries';
 import { type HeldHomeBox, holdHomeBox } from './held';
 import { type HomeBoxHere, HomeBoxHereContext, type HomeRole } from './here';
 
-function connect(
+/**
+ * The person's connection to one Home box: the demo's made-up one, or a sealed session over the ways its entry lists
+ * (read at each try), with this phone's own key for Home.
+ */
+export function connectHomeBox(
   box: string,
   device: HomeDevice,
   latest: { current: { entry: HomeBoxEntry | null; boxes: HomeBoxes; locale: string } },
@@ -61,7 +65,7 @@ export function HomeBoxScope({ box, children }: { box: string; children: ReactNo
   const [held, setHeld] = useState<HeldHomeBox | null>(null);
   useEffect(() => {
     if (!device) return;
-    const h = holdHomeBox(box, () => connect(box, device, latest));
+    const h = holdHomeBox(box, () => connectHomeBox(box, device, latest));
     setHeld(h);
     return () => {
       h.release();
@@ -138,7 +142,7 @@ function Here({
   const role: HomeRole | null = state.phase === 'open' ? state.you.role : (entry?.you?.role ?? null);
   const view = homeConnectionView(
     state,
-    { home: name, viaName: boxes.nameOf, hadOpen: held.hadOpen(), ways },
+    { home: name, viaName: boxes.nameOf, hadOpen: held.hadOpen(), ways, app: 'phone' },
     rawLocale,
   );
   const own = device.own;

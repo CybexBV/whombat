@@ -1,8 +1,9 @@
 /**
  * A Home box's own settings on the phone (docs/decisions/home.md): how the phone reaches it now, for its owner the
  * Control switch that pauses all control at once and the switch for its own Link, its updates (the owner chooses
- * Production or Beta; an admin reads which), People (who may come in, and how),
- * this Home box (its version and its key, the whole key a tap away) and the person's role here.
+ * Production or Beta; an admin reads which), for owners and admins the Home Assistant the home moves from and where
+ * that move stands (`migrateParts.tsx`), People (who may come in, and how), this Home box (its version and its key, the
+ * whole key a tap away) and the person's role here.
  */
 import { homeRulesSpoken } from '@whombat/client/home-box';
 import { fillWords, homeBoxAppWords, homeBoxName, homeRoleView } from '@whombat/client/home-box-app';
@@ -12,6 +13,7 @@ import { useI18n, useMobileT } from '../i18n';
 import { Card, LinkRow, Row } from '../managed/ui';
 import { homeBoxMe } from '../managed/useHomeBox';
 import { useAppNavigation } from '../navigation/hooks';
+import { PlaceSettingsCard } from '../screens/homeBox/HomeManageModals';
 import { ControlPart } from '../settings/HomeControlPart';
 import { SettingsPage } from '../settings/SettingsPages';
 import { Text } from '../theme/Text';
@@ -20,6 +22,7 @@ import { Users } from '../ui/icons';
 import { Touchable } from '../ui/Touchable';
 import { HomeConnectionLine } from './ConnectionLine';
 import { useHomeBoxScope } from './here';
+import { HomeMigrateSettingsRows } from './migrateSettings';
 import { OwnLinkPart } from './OwnLinkPart';
 import { UpdatesPart } from './UpdatesPart';
 
@@ -50,10 +53,15 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
             first
             rules={homeRulesSpoken(here.state.api)}
           />
+          {/* The move from Home Assistant, after Control: which one, and where it stands. */}
+          <HomeMigrateSettingsRows here={here} back={w.title} />
           <OwnLinkPart here={here} />
         </Card>
+      ) : here.powers.setUp && here.state.phase === 'open' ? (
+        <HomeMigrateSettingsRows here={here} back={w.title} card />
       ) : null}
       <UpdatesPart here={here} />
+      <PlaceSettingsCard here={here} />
       <Card>
         <LinkRow
           icon={Users}

@@ -1,8 +1,8 @@
 /**
  * The person's Home boxes in the web app (docs/decisions/home.md): those their Whombats link and those this browser
- * joined, each once, and this browser's own sealed session with each. The browser reaches a Home box through one of the
- * person's Whombats, or straight at the Home box's own address once its own Link has one (it never tries the home
- * network), and only the person's own Whombats: nobody else's are ever asked. One object per app, so the name's menu,
+ * joined, each once, and this browser's own sealed session with each. The browser reaches a Home box straight at its own
+ * address once its own Link has one (it never tries the home network), and through one of the person's Whombats only
+ * as the last way in, and only the person's own Whombats: nobody else's are ever asked. One object per app, so the name's menu,
  * the Home box's pages and Add a box read the same list.
  */
 
@@ -13,6 +13,7 @@ import {
   type WhombatHomeApi,
   type WhombatLinks,
   whombatHomeApi,
+  whombatSpeaksHaHandOver,
   whombatSpeaksHomeV2,
 } from '@whombat/client/home-box/v2';
 import {
@@ -97,6 +98,11 @@ export interface HomeBoxHub {
   connection(box: string): HomeConnection | null;
   /** A Whombat's own Home calls (its links, unlinking, the backups it keeps), for its owner. */
   whombatApi(device: string): WhombatHomeApi | null;
+  /**
+   * A Whombat's own calls for the move from Home Assistant (`ha.candidates`, `ha.handOver`), for its owner, only while
+   * its session is open at session minor 125 or later; null otherwise, so an older Whombat is never asked them.
+   */
+  haApi(device: string): WhombatHomeApi | null;
   /** Home boxes showing letters on a Whombat's home network. */
   find(device: string): Promise<FoundHomeBox[]>;
   /** Join a Home box by its letters, through a Whombat. */
@@ -256,6 +262,13 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
       const session = sessionOf(device);
       const whombat = read().whombats.find((w) => w.device === device);
       return session && whombat?.owner && whombat.speaksHome ? whombatHomeApi(session, options.lang) : null;
+    },
+    haApi(device) {
+      const session = sessionOf(device);
+      const whombat = read().whombats.find((w) => w.device === device);
+      const state = session?.state();
+      if (!session || !whombat?.owner || state?.status !== 'open') return null;
+      return whombatSpeaksHaHandOver(state.info.protocol) ? whombatHomeApi(session, options.lang) : null;
     },
     async find(device) {
       const session = sessionOf(device);

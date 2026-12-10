@@ -65,4 +65,12 @@ describe('page turning', () => {
     const p = pagerStart(0);
     expect(pagerTick(p, 5 * S, 3, '60s')).toBe(p);
   });
+
+  it('starts on a remembered page when it is in the rotation and falls back to home otherwise', () => {
+    const rotation = { count: 3, home: 0, pages: [0, 2], open: [] };
+    expect(pagerStart(0, rotation, 2).page).toBe(2);
+    expect(pagerStart(0, rotation, 1).page).toBe(0);
+    expect(pagerStart(0, rotation, -1).page).toBe(0);
+    expect(pagerStart(0, undefined, 1).page).toBe(1);
+  });
 });

@@ -9,9 +9,11 @@
  * made-up Home box is Mara's already, so the right letters say so.
  */
 
-import { whombatHomeApi } from '@whombat/client/home-box/v2';
+import { homeV2Lang, openHomeAppSession, whombatHomeApi } from '@whombat/client/home-box/v2';
 import type { HomeInvite } from '@whombat/client/home-box-app';
 import {
+  homePasskeyMaker,
+  homeRouteOpener,
   type InviteThroughOutcome,
   inviteDirectly,
   inviteThroughWhombat,
@@ -21,6 +23,7 @@ import {
   ownLinkHostOf,
 } from '@whombat/client/home-box-app';
 import { FAKE_HOME_LETTERS } from '@whombat/client/home-box-app/fake';
+import { PasskeyCancelled, personalPasskeyNoneHere } from '@whombat/client/managed';
 import type { ApplianceSession } from '@whombat/client/session';
 import { browseHomeBoxes } from '../../modules/whombat-lan';
 import { demoWhombatHomeApi } from '../fixtures/homeBoxApp';
@@ -41,6 +44,16 @@ export interface FoundHomeBox {
 export type NearbyHomeBoxes =
   | { ok: true; boxes: FoundHomeBox[] }
   | { ok: false; reason: 'denied' | 'unavailable' | 'failed' };
+
+/** How “Sign in with your passkey” went at a Home box on the home network. */
+export type NearbyPasskeyOutcome =
+  | { ok: true; name: string | null }
+  | {
+      ok: false;
+      /** `cancelled`: the prompt was dismissed (nothing is said); `none`: no passkey of the person's opens it. */
+      reason: 'cancelled' | 'none' | 'full' | 'removed' | 'unreachable' | 'failed';
+      error?: unknown;
+    };
 
 export interface HomeJoinDeps {
   find(whombat: HomeWhombat): Promise<FoundHomeBox[]>;
@@ -72,6 +85,12 @@ export interface HomeJoinDeps {
     onWaiting: (waiting: { until: string; code: string; home: string }) => void;
     signal: AbortSignal;
   }): Promise<JoinThroughOutcome>;
+  /**
+   * Signs this phone in at a Home box on the home network with the person's passkey, over the Home box's own challenge
+   * (no internet needed): a session pinned to `box`, a PeerId the phone already knows, at `address`. Absent where the
+   * phone has no passkeys.
+   */
+  signInNearby?(input: { box: string; address: string; handle: string }): Promise<NearbyPasskeyOutcome>;
 }
 
 const unreachable = (): { ok: false; error: { code: 'unreachable'; since: string } } => ({
@@ -153,6 +172,9 @@ export function phoneJoinDeps(input: {
           .map((b) => ({ box: b.box, address: b.address, since: '', claimed: b.claimed })),
       };
     },
+    ...(device.passkeys && {
+      signInNearby: (input) => signInNearby(device, input, locale),
+    }),
     async joinDirect({ address, letters, name, onWaiting, signal }) {
       return joinDirectly({
         transport: { homeNetwork: { address, ...(device.webSocket && { webSocket: device.webSocket }) } },
@@ -167,6 +189,67 @@ export function phoneJoinDeps(input: {
       });
     },
   };
+}
+
+/**
+ * One touch at a Home box on the home network: a session pinned to the PeerId this phone knows, whose hello carries an
+ * assertion over the Home box's own challenge. Closed again once it says; the Home box's pages open their own.
+ */
+async function signInNearby(
+  device: HomeDevice,
+  input: { box: string; address: string; handle: string },
+  locale: () => string,
+): Promise<NearbyPasskeyOutcome> {
+  if (!device.passkeys) return { ok: false, reason: 'failed' };
+  const maker = homePasskeyMaker(device.passkeys.platform);
+  let identity: Awaited<ReturnType<HomeDevice['identity']['get']>>;
+  try {
+    identity = await device.identity.get();
+  } catch (error) {
+    return { ok: false, reason: 'failed', error };
+  }
+  const session = await openHomeAppSession({
+    box: input.box as never,
+    reach: [{ route: 'home_network', address: input.address, handle: input.handle as never }],
+    openRoute: homeRouteOpener({
+      whombat: () => null,
+      ...(device.webSocket && { webSocket: device.webSocket }),
+      lang: locale,
+    }),
+    identity,
+    appKind: 'phone',
+    appVersion: device.appVersion,
+    lang: homeV2Lang(locale()),
+    device: device.phoneName(locale()),
+    makePasskey: maker.make,
+    ...(device.crypto && { crypto: device.crypto }),
+  }).catch(() => null);
+  if (!session) return { ok: false, reason: 'unreachable' };
+  try {
+    const st = session.state();
+    if (st.state === 'open') return { ok: true, name: st.home?.name ?? null };
+    if (st.state !== 'refused') return { ok: false, reason: 'unreachable' };
+    switch (st.refusal.reason) {
+      case 'unknown_key': {
+        // No passkey came: dismissed, none on this phone, or the platform couldn't ask.
+        const why = maker.problem();
+        if (!why || why instanceof PasskeyCancelled) return { ok: false, reason: 'cancelled' };
+        return personalPasskeyNoneHere(why)
+          ? { ok: false, reason: 'none' }
+          : { ok: false, reason: 'failed', error: why };
+      }
+      case 'passkey':
+        return { ok: false, reason: 'none' };
+      case 'full':
+        return { ok: false, reason: 'full' };
+      case 'removed':
+        return { ok: false, reason: 'removed' };
+      default:
+        return { ok: false, reason: 'failed' };
+    }
+  } finally {
+    await session.close().catch(() => {});
+  }
 }
 
 /** The demo's: the made-up Home box shows letters, and joining it says the person is on it already. */

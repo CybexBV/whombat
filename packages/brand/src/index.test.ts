@@ -1,6 +1,14 @@
 import { CATALOG_CONNECTABLE, HOST_OS_MARKS } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { buildLogo, isBrandMark, isSmallSymbol, renderLogoSvg, SYMBOL_SMALL_PATH } from './index.js';
+import {
+  buildLogo,
+  HOME_MARKS,
+  homeBrandMarkName,
+  isBrandMark,
+  isSmallSymbol,
+  renderLogoSvg,
+  SYMBOL_SMALL_PATH,
+} from './index.js';
 
 describe('buildLogo', () => {
   it('uses the small symbol at 32px and below', () => {
@@ -22,5 +30,19 @@ describe('marks', () => {
 
   it('draw every connections catalog entry (MK-02)', () => {
     expect(CATALOG_CONNECTABLE.map((e) => e.id).filter((id) => !isBrandMark(id))).toEqual([]);
+  });
+
+  it('resolves smart-home vendor slugs cleanly and returns null for unknown or trademark-restricted brands', () => {
+    expect(HOME_MARKS.filter((m) => !isBrandMark(m))).toEqual([]);
+    expect(homeBrandMarkName('shelly')).toBe('shelly');
+    expect(homeBrandMarkName('victron')).toBe('victron');
+    expect(homeBrandMarkName('victron-evcs')).toBe('victron_evcs');
+    expect(homeBrandMarkName(null, 'charger')).toBe('victron');
+    expect(homeBrandMarkName('home-assistant')).toBe('homeassistant');
+    expect(homeBrandMarkName('philips-hue')).toBe('philips_hue');
+    expect(homeBrandMarkName('sonos')).toBe('sonos');
+    expect(homeBrandMarkName('knx')).toBeNull();
+    expect(homeBrandMarkName('menerga')).toBeNull();
+    expect(homeBrandMarkName('unknown-vendor')).toBeNull();
   });
 });

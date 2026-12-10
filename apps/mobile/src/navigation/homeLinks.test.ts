@@ -3,7 +3,7 @@
  * Home-only pages when the phone has no Whombat to open.
  */
 import { homeInviteLink } from '@whombat/client/home-box-app';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { appUrl } from '../managed/incoming';
 import {
   type HomeLink,
@@ -75,27 +75,21 @@ describe('where a Whombat Home’s link opens', () => {
   const box: HomeLink = { to: 'box', box: BOX, page: 'people' };
   const invite: HomeLink = { to: 'join', invite: AWAY };
 
-  it('with a Whombat: there, as any link; one shown now hears the app’s own address itself', () => {
-    expect(homeLinkWay({ home: box, app: false }, { whombat: true, showing: true })).toEqual({
-      way: 'whombat',
-      path: `/homebox/${BOX}/people`,
-    });
-    expect(homeLinkWay({ home: box, app: true }, { whombat: true, showing: true })).toEqual({
-      way: 'whombat',
-      path: null,
-    });
-    expect(homeLinkWay({ home: invite, app: true }, { whombat: true, showing: false })).toEqual({
-      way: 'whombat',
-      path: `/home/join#${AWAY}`,
-    });
+  it('opens the Home box’s own pages over the Whombat shown now, never in it', () => {
+    const over = vi.fn(() => true);
+    expect(homeLinkWay({ home: box }, over)).toEqual({ way: 'over' });
+    expect(over).toHaveBeenCalledWith({ screen: 'box', box: BOX, page: 'people' });
+    homeLinkWay({ home: invite }, over);
+    expect(over).toHaveBeenLastCalledWith({ screen: 'add', invite: AWAY });
   });
 
-  it('without one: the Home-only pages, at the box’s page or at Add a Whombat Home with the invite', () => {
-    expect(homeLinkWay({ home: box, app: true }, { whombat: false, showing: false })).toEqual({
+  it('with no Whombat shown: the pages by themselves, at the box’s page or at Add a Whombat Home with the invite', () => {
+    const none = () => false;
+    expect(homeLinkWay({ home: box }, none)).toEqual({
       way: 'homeOnly',
       start: { screen: 'box', box: BOX, page: 'people' },
     });
-    expect(homeLinkWay({ home: invite, app: false }, { whombat: false, showing: false })).toEqual({
+    expect(homeLinkWay({ home: invite }, none)).toEqual({
       way: 'homeOnly',
       start: { screen: 'add', invite: AWAY },
     });
