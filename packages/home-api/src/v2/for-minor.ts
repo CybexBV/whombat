@@ -12,8 +12,9 @@
  * device `health` or `voice` exposure, Shelly channels past 4, new discovery needs/problems, energy `sources`/`period`
  * bars, ranged `history` fields, 2.8's live messages (`zigbee_permit_join`, `zigbee_joined`, `zigbee_left`,
  * `matter_commissioning`, `health`/`voice`/`mode`/`presence`/`favourites`/`notify` in `changed`), `notified` on
- * `RuleRun`, `mode`/`presence` triggers or conditions, `mode`/`notify` steps in rules or runs (kept valid for 2.7
- * while `ruleEditRefusal` prevents an older app from overwriting a 2.8 rule), or `person_gone` problems.
+ * `RuleRun`, `mode`/`presence` triggers or conditions, `mode`/`notify` or colour `set` steps in rules, colour `sets`
+ * in scenes, 2.8 readings in rule runs and `scenes.apply` (kept valid for 2.7 while `ruleEditRefusal` prevents an
+ * older app from overwriting a 2.8 rule), or `person_gone` problems.
  */
 
 import { HISTORY_POINTS_MAX } from '../calls.js';
@@ -224,25 +225,49 @@ const is28If = (c: Json | undefined): boolean => {
   return false;
 };
 
-const is28Do = (d: Json | undefined): boolean => isObject(d) && (d.do === 'mode' || d.do === 'notify');
+const is28Do = (d: Json | undefined): boolean =>
+  isObject(d) && (d.do === 'mode' || d.do === 'notify' || (d.do === 'set' && isObject(d.value)));
 
-/** Downgrades a `RunSummary` so a 2.7 asker never sees 2.8 `mode`/`presence` triggers or conditions. */
+const is28SceneSet = (s: Json | undefined): boolean => isObject(s) && isObject(s.value);
+
+/** Downgrades a `RunSummary` or `RuleRun` so a 2.7 asker never sees 2.8 triggers, conditions, readings or `notified`. */
 function without28RunSummary(run: Json): Json {
   if (!isObject(run)) return run;
-  let next: JsonObject = run;
-  if (isObject(run.because) && run.because.by === 'when' && is28When(run.because.when)) {
-    const on = (run.because.when as JsonObject).on;
-    next = {
-      ...next,
-      because: {
-        by: 'program',
-        reason: on === 'mode' ? 'mode_changed' : 'presence_changed',
-        figures: [],
-      },
-    };
+  let next: JsonObject = 'notified' in run ? (omit(run, ['notified']) as JsonObject) : run;
+  if (isObject(run.because)) {
+    if (run.because.by === 'when') {
+      if (is28When(run.because.when)) {
+        const on = (run.because.when as JsonObject).on;
+        next = {
+          ...next,
+          because: {
+            by: 'program',
+            reason: on === 'mode' ? 'mode_changed' : 'presence_changed',
+            figures: [],
+          },
+        };
+      } else if (isNew28Reading(run.because.reading)) {
+        next = { ...next, because: { ...run.because, reading: null } };
+      }
+    } else if (run.because.by === 'program' && Array.isArray(run.because.figures)) {
+      const figures = run.because.figures.filter((f) => !(isObject(f) && isNew28Reading(f.reading)));
+      if (figures.length !== run.because.figures.length) {
+        next = { ...next, because: { ...run.because, figures } };
+      }
+    }
   }
-  if (isObject(run.notMet) && is28If(run.notMet.onlyIf)) {
-    next = { ...next, notMet: null };
+  if (isObject(run.notMet)) {
+    if (is28If(run.notMet.onlyIf)) {
+      next = { ...next, notMet: null };
+    } else if (isNew28Reading(run.notMet.reading)) {
+      next = { ...next, notMet: { ...run.notMet, reading: null } };
+    }
+  }
+  if (Array.isArray(run.sent)) {
+    const sent = run.sent.filter((s) => !(isObject(s) && isNew28Reading(s.wanted)));
+    if (sent.length !== run.sent.length) {
+      next = { ...next, sent };
+    }
   }
   return next;
 }
@@ -300,6 +325,37 @@ function without28RuleDetail(detail: Json): Json {
   const body = detail.body !== undefined ? without28RuleBody(detail.body) : undefined;
   const runs = Array.isArray(detail.runs) ? detail.runs.map(without28RunSummary) : detail.runs;
   return { ...row, ...(body !== undefined ? { body } : {}), ...(runs !== undefined ? { runs } : {}) };
+}
+
+/**
+ * Strips 2.8 colour entries from `sets`. When none remain: returns `null` for a scene list (so the scene is left out),
+ * or keeps the first entry's device and control with `'unsupported'` (a valid 2.7 `StateWord`) for `scenes.save` and
+ * `scenes.draft` so `SceneSets`'s non-empty contract still holds.
+ */
+function sanitizeSceneSets27(sets: Json[], fallback: boolean): Json[] | null {
+  if (!sets.some(is28SceneSet)) return sets;
+  const safe = sets.filter((s) => !is28SceneSet(s));
+  if (safe.length > 0) return safe;
+  if (!fallback) return null;
+  const first = sets[0];
+  if (isObject(first) && typeof first.device === 'string' && typeof first.control === 'string') {
+    return [{ device: first.device, control: first.control, value: 'unsupported' }];
+  }
+  return safe;
+}
+
+function without28Scene(scene: Json, fallback: boolean): Json | null {
+  if (!isObject(scene)) return scene;
+  let next: JsonObject = scene;
+  if (Array.isArray(scene.sets)) {
+    const sets = sanitizeSceneSets27(scene.sets, fallback);
+    if (sets === null) return null;
+    if (sets !== scene.sets) next = { ...next, sets };
+  }
+  if (isObject(scene.problem) && scene.problem.problem === 'person_gone') {
+    next = { ...next, problem: null };
+  }
+  return next;
 }
 
 /** A copy without what 2.8 added to the answers of calls older than it. */
@@ -459,7 +515,16 @@ function without28(call: HomeCallName, value: Json): Json {
             }
             return stripped;
           });
-        if (cleaned.length > 0) out.series = cleaned;
+        if (cleaned.length > 0) {
+          out.series = cleaned;
+        } else {
+          out.series = out.series.filter(isObject).map((s) => ({
+            value: s.value ?? 'unknown.value',
+            unit: '%',
+            home: [],
+            homeAssistant: null,
+          }));
+        }
       }
       return out;
     }
@@ -508,9 +573,40 @@ function without28(call: HomeCallName, value: Json): Json {
     case 'rules.draft':
       return isObject(value.body) ? { ...value, body: without28RuleBody(value.body) } : value;
     case 'rules.runs':
-      return Array.isArray(value.runs)
-        ? { ...value, runs: value.runs.map((r) => omit(without28RunSummary(r), ['notified']) as Json) }
-        : value;
+      return Array.isArray(value.runs) ? { ...value, runs: value.runs.map(without28RunSummary) } : value;
+    case 'scenes': {
+      if (!Array.isArray(value.scenes)) return value;
+      const kept: Json[] = [];
+      let changed = false;
+      for (const scene of value.scenes) {
+        const next = without28Scene(scene, false);
+        if (next === null) {
+          changed = true;
+          continue;
+        }
+        if (next !== scene) changed = true;
+        kept.push(next);
+      }
+      if (!changed) return value;
+      const dropped = value.scenes.length - kept.length;
+      const total =
+        typeof value.total === 'number' && dropped > 0 ? Math.max(0, value.total - dropped) : value.total;
+      return { ...value, scenes: kept, ...(total !== undefined ? { total } : {}) };
+    }
+    case 'scenes.save':
+    case 'scenes.draft':
+      return without28Scene(value, true) ?? value;
+    case 'scenes.apply': {
+      if (!Array.isArray(value.values)) return value;
+      const has28 = value.values.some((v) => isObject(v) && isNew28Reading(v.reading));
+      if (!has28) return value;
+      return {
+        ...value,
+        values: value.values.map((v) =>
+          isObject(v) && isNew28Reading(v.reading) ? { ...v, reading: null } : v,
+        ),
+      };
+    }
     default:
       return value;
   }
