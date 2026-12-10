@@ -1,17 +1,21 @@
 /**
  * This Whombat → Backups' answer to “am I safe?” on the phone (Whombat backup-options.md; backup-options-android.md
- * AP-6850, AP-6851; app backup-v2.md AP-6880…): the top card (`backupHero`: its title, tone and shield follow where the
- * backups stand — failing and behind say why with *Ask {assistant} to fix it* —, what the last backup left out, “Can be
- * brought back” or the passkey's one calm line, Back up now and Options, the settings as chips), NEEDS YOU (the older
- * backups still on the box with Move and Remove), BACKUPS · N grouped by day (`backupGroups`, the first 9 until Show
- * all), the quiet line about older backups on the places used before, the line about asking the assistant, and Details
- * (where, who clears, checking the newest, the paper copy). The web's page stacked, words from `BACKUP_OPTIONS_TEXT`.
+ * AP-6850, AP-6851; app backup-v2.md AP-6880…; design-handoff backup-places): the summary (`backupSummary` over
+ * `backupHero`: its shield, title and tone follow where the backups stand — how many places keep them, or what is
+ * wrong, failing and behind with why and *Ask {assistant} to fix it* —, the ticks for the way back, the weekly check and
+ * the copy away from home, Back up now and Options, what the last backup left out and the passkey's one calm line),
+ * NEEDS YOU (the older backups still on the box with Move and Remove on their own row), BACKUPS · N grouped by day
+ * (`backupGroups`, the first 9 until Show all), the quiet line about older backups on the places used before, the line
+ * about asking the assistant, and Details (where, who clears, checking the newest, the paper copy). The places' cards
+ * are `BackupPlaceCards`. The web's page stacked, words from `@whombat/client`.
  */
 
 import {
   accountsText,
   type BackupGroup,
   type BackupHero,
+  type BackupSummary,
+  type BackupSummaryTick,
   backupGroups,
   backupOptionsText,
   longDate,
@@ -31,7 +35,6 @@ import {
   Check,
   ChevronDown,
   CircleAlert,
-  CloudUpload,
   FileText,
   HardDrive,
   KeyRound,
@@ -47,6 +50,7 @@ import { RowChevron } from '../ui/ListRow';
 import { Button, SectionLabel } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
 import { backupErrorText } from './BackupDestination';
+import { CardButton } from './BackupPlaceCards';
 import { shortDate } from './backupOptions';
 import { Note } from './ui';
 
@@ -58,7 +62,7 @@ function Panel({ children, warn = false }: { children: React.ReactNode; warn?: b
   return (
     <View
       style={{
-        borderRadius: 20,
+        borderRadius: 16,
         borderWidth: 1,
         borderColor: warn ? theme.colors.warn : theme.colors.line,
         backgroundColor: theme.colors.sf,
@@ -114,8 +118,45 @@ export interface HeroPasskey {
   onArmed: () => void;
 }
 
-/** The top card: the answer (its shield, tone and words), the two buttons, then the way back and the chips. */
-export function BackupHeroCard({
+/** The summary's shield: a check while all is well, an alert while only the copy away from home needs the person. */
+function summaryShield(shield: BackupSummary['shield']): LucideIcon {
+  if (shield === 'ok') return ShieldCheck;
+  if (shield === 'away') return ShieldAlert;
+  return HERO_ICONS[shield];
+}
+
+/** A tick under the summary's title: a check, a key while the way back waits for a passkey, an alert for the rest. */
+function Tick({ tick }: { tick: BackupSummaryTick }) {
+  const theme = useTheme();
+  const Icon = tick.tone === 'ok' ? Check : tick.tone === 'mut' ? KeyRound : CircleAlert;
+  const icon =
+    tick.tone === 'ok'
+      ? theme.colors.ok
+      : tick.tone === 'warn'
+        ? theme.colors.warn
+        : tick.tone === 'bad'
+          ? theme.colors.bad
+          : theme.colors.mut;
+  const text =
+    tick.tone === 'warn' ? theme.colors.warnText : tick.tone === 'bad' ? theme.colors.bad : theme.colors.mut;
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, maxWidth: '100%' }}>
+      <Icon size={14} color={icon} strokeWidth={2} />
+      <Text size={13.5} lh={1.4} color={text} style={{ flexShrink: 1 }}>
+        {tick.text}
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * The top of Backups (design-handoff backup-places): a round shield, how safe this Whombat is in one line (“Safe in two
+ * places”, or what is wrong) with why under it, the ticks (the way back, the weekly check, the copy away from home),
+ * *Ask {assistant} to fix it* while the main place fails or is behind, Back up now and Options side by side, then what
+ * Back up now said, what the last backup left out and the passkey's one calm line.
+ */
+export function BackupSummaryCard({
+  summary,
   hero,
   busy,
   note,
@@ -124,6 +165,7 @@ export function BackupHeroCard({
   askFix,
   passkey,
 }: {
+  summary: BackupSummary;
   hero: BackupHero;
   busy: boolean;
   note: string | null;
@@ -137,104 +179,68 @@ export function BackupHeroCard({
   const { rawLocale } = useI18n();
   const T = backupOptionsText(rawLocale);
   const theme = useTheme();
-  const problemColor = hero.tone === 'bad' ? theme.colors.bad : theme.colors.ink;
+  const ShieldIcon = summaryShield(summary.shield);
+  const color =
+    summary.tone === 'ok'
+      ? theme.colors.ok
+      : summary.tone === 'warn'
+        ? theme.colors.warn
+        : summary.tone === 'bad'
+          ? theme.colors.bad
+          : theme.colors.ink2;
+  const wash = summary.tone === 'mut' ? theme.colors.sf2 : tint(color, theme.dark ? 0.12 : 0.1);
+  const problemColor =
+    hero.tone === 'bad' ? theme.colors.bad : hero.tone === 'warn' ? theme.colors.warnText : theme.colors.ink2;
   return (
     <Panel>
-      <View style={{ padding: 16, gap: 14 }}>
-        <View style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-start' }}>
-          <IconBox icon={HERO_ICONS[hero.state]} tone={hero.tone} />
-          <View style={{ flex: 1, gap: 4 }}>
-            <Text size={18} weight={600} lh={1.3} accessibilityRole="header">
-              {hero.title}
+      <View style={{ paddingVertical: 18, paddingHorizontal: 20, gap: 14 }}>
+        <View style={{ flexDirection: 'row', gap: 14, alignItems: 'center' }}>
+          <View
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={{
+              width: 44,
+              height: 44,
+              borderRadius: 22,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: wash,
+            }}
+          >
+            <ShieldIcon size={22} color={color} strokeWidth={2} />
+          </View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text size={19} weight={700} lh={1.25} tracking={-0.01} accessibilityRole="header">
+              {summary.title}
             </Text>
             {hero.problem ? (
-              <Text size={13.5} lh={1.45} color={problemColor}>
+              <Text size={13.5} lh={1.45} color={problemColor} style={{ marginTop: 4 }}>
                 {hero.problem}
               </Text>
             ) : null}
-            {hero.sub ? (
-              <Text size={13.5} lh={1.45} color={theme.colors.ink2}>
-                {hero.sub}
-              </Text>
+            {summary.ticks.length > 0 ? (
+              <View
+                style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 4, marginTop: 5 }}
+              >
+                {summary.ticks.map((t) => (
+                  <Tick key={t.key} tick={t} />
+                ))}
+              </View>
             ) : null}
           </View>
         </View>
         {hero.askFix && askFix ? (
-          <Button label={askFix.label} busy={askFix.busy} onPress={askFix.onPress} />
+          <CardButton tone="ink" label={askFix.label} busy={askFix.busy} onPress={askFix.onPress} />
         ) : null}
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          <Button
-            label={busy ? T.backingUp : T.backUpNow}
-            variant="secondary"
-            busy={busy}
-            onPress={onBackUpNow}
-            style={{ flex: 1 }}
-          />
-          {onOptions ? (
-            <Button label={T.options} variant="secondary" onPress={onOptions} style={{ flex: 1 }} />
-          ) : null}
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <CardButton label={busy ? T.backingUp : T.backUpNow} busy={busy} onPress={onBackUpNow} grow />
+          {onOptions ? <CardButton label={T.options} onPress={onOptions} grow /> : null}
         </View>
         {note ? <Note text={note} /> : null}
         {hero.leftOut ? (
           <MarkLine icon={CircleAlert} color={theme.colors.warn} text={`${T.leftOut} ${hero.leftOut}`} />
         ) : null}
-        {hero.wayBack ? (
-          <MarkLine
-            icon={hero.wayBackReady ? Check : KeyRound}
-            color={hero.wayBackReady ? theme.colors.ok : theme.colors.mut}
-            text={hero.wayBack}
-          />
-        ) : null}
-        {hero.offsite ? (
-          <MarkLine
-            icon={hero.offsite.dot === 'warn' ? CircleAlert : CloudUpload}
-            color={
-              hero.offsite.dot === 'ok'
-                ? theme.colors.ok
-                : hero.offsite.dot === 'warn'
-                  ? theme.colors.warn
-                  : theme.colors.mut
-            }
-            text={hero.offsite.text}
-          />
-        ) : null}
         {hero.askPasskey && passkey ? <PasskeyLine passkey={passkey} /> : null}
-        {hero.chips.length > 0 ? (
-          <View
-            accessible
-            accessibilityLabel={`${T.chipsLabel}: ${hero.chips.map((c) => c.text).join(', ')}`}
-            style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}
-          >
-            {hero.chips.map((c) => (
-              <View
-                key={c.text}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 6,
-                  paddingVertical: 5,
-                  paddingHorizontal: 10,
-                  borderRadius: 999,
-                  backgroundColor: theme.colors.sf2,
-                }}
-              >
-                {c.dot ? (
-                  <View
-                    style={{
-                      width: 6,
-                      height: 6,
-                      borderRadius: 3,
-                      backgroundColor: c.dot === 'ok' ? theme.colors.ok : theme.colors.bad,
-                    }}
-                  />
-                ) : null}
-                <Text size={12.5} color={theme.colors.ink2}>
-                  {c.text}
-                </Text>
-              </View>
-            ))}
-          </View>
-        ) : null}
       </View>
     </Panel>
   );
@@ -322,7 +328,7 @@ function NeedRow({
             </Text>
           </View>
         </View>
-        <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>{children}</View>
+        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>{children}</View>
       </View>
     </Panel>
   );
@@ -374,8 +380,10 @@ export function BackupNeedsYou({
           <Button
             label={move.isPending ? T.local.moving : T.local.move(placeName)}
             variant="secondary"
+            wrap
             busy={move.isPending}
             disabled={remove.isPending}
+            style={{ flex: 1 }}
             onPress={() => {
               setNote(null);
               move.mutate(undefined, {
@@ -390,7 +398,7 @@ export function BackupNeedsYou({
             busy={remove.isPending}
             disabled={move.isPending}
             onPress={confirmRemove}
-            style={{ borderWidth: 0 }}
+            style={{ flex: 1, borderWidth: 0 }}
           />
         </NeedRow>
       ) : null}

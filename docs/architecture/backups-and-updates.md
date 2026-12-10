@@ -151,7 +151,9 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   Subscription Terms the owner ticked, and removing a Link copy turns Link Backup off for the account; a read-only one
   says *Stop using it here* instead and offers *Turn on* only while Link offers Link Backup again. A Link copy's
   `link` part carries the space used and, after it ended, `readOnly` and `deleteAt`; a session below minor 127 sees no
-  Link copy. The apps share the words and views (`packages/client` `offsiteLinkChoice`, `offsiteView`). The backup service keeps it (`appliance/backup/internal/offsite`, `GET|PUT|DELETE /v1/offsite`,
+  Link copy. The apps share the words and views (`packages/client` `offsiteLinkChoice`, `offsiteView`, and the Away from
+  home card of `backup-cards.ts`, beside the main place's At home card). The copy is made from the backups at the main
+  place, so the copy can be no newer than them. The backup service keeps it (`appliance/backup/internal/offsite`, `GET|PUT|DELETE /v1/offsite`,
   `POST /v1/offsite/copy`): setting it writes, reads and deletes a small file with the key, then opens or makes the
   copy's repository with the main one's password and chunker; the key is sealed like the main destination's. After each
   backup that worked, and on a 15-minute timer while one is due, its own unit `whombat-backup-offsite` checks by the

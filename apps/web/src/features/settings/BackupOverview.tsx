@@ -1,16 +1,17 @@
 /**
- * Settings → This Whombat → Backups, the part that answers “am I safe?” (Whombat backup-options.md; app
- * backup-options.md AP-6800…, backup-v2.md AP-6880…; mock 1-backups-page): the top card (when, where, how far back,
- * Back up now, Options, the settings as chips) that says plainly when backups fail, are behind or are being made, with
- * *Ask {assistant} to fix it*, what the last backup left out, and whether this Whombat can be brought back — or the
- * passkey's one calm line while no passkey holds the key; NEEDS YOU (the older backups still on this Whombat with Move
- * and Remove), BACKUPS · N grouped by day with Show all, each opening its own page, the line that the assistant can do
- * it too, then Details (where they are kept, who clears old ones, checking the newest, the optional paper copy). The
- * words and views are `@whombat/client`'s (`backupHero`, `backupGroups`, `backupDetailLines`), so the phone says the
- * same. `useBackupOptionsShown` says whether the box answers the new ops at all: a box from before shows what it showed
- * before. While the backup service isn't answering, the same page says so on the top card (the overview's notice, with
- * *Ask {assistant} to fix it*) and keeps what it knows; under the list, one quiet line says where older backups on the
- * places used before are.
+ * Settings → This Whombat → Backups (Whombat backup-options.md; app backup-options.md AP-6800…, backup-v2.md AP-6880…;
+ * mocks 1-backups-page and backup-places): the summary that answers “am I safe?” in one line (“Safe in two places”),
+ * with Back up now and Options, that says plainly when backups fail, are behind or are being made, with *Ask
+ * {assistant} to fix it*, what the last backup left out, and ticks for whether this Whombat can be brought back and its
+ * last check — or the passkey's one calm line while no passkey holds the key; WHERE YOUR BACKUPS ARE, one card per
+ * place (`BackupWhere.tsx`); NEEDS YOU (the older backups still on this Whombat with Move and Remove), BACKUPS · N
+ * grouped by day with Show all, each opening its own page, the line that the assistant can do it too, Details (where
+ * they are kept, who clears old ones, checking the newest, the optional paper copy), and MORE PLACES ON YOUR NETWORK.
+ * The words and views are `@whombat/client`'s (`backupHero`, `backupSummary`, the cards, `backupGroups`,
+ * `backupDetailLines`), so the phone says the same. `useBackupOptionsShown` says whether the box answers the new ops
+ * at all: a box from before shows what it showed before. While the backup service isn't answering, the same page says
+ * so on the summary (the overview's notice, with *Ask {assistant} to fix it*) and keeps what it knows; under the list,
+ * one quiet line says where older backups on the places used before are.
  */
 
 import { startedChatPath } from '@whombat/client';
@@ -18,12 +19,19 @@ import {
   type BackupHero,
   type BackupPageShown,
   type BackupRow,
+  type BackupSummary,
+  backupAwayCard,
   backupDetailLines,
   backupFixText,
   backupGroups,
   backupHero,
+  backupHomeCard,
+  backupOfferCard,
+  backupOthers,
   backupPageShown,
+  backupSummary,
   earlierPlacesLine,
+  homeCardChange,
 } from '@whombat/client/managed';
 import {
   useBackupCheckpoints,
@@ -44,7 +52,6 @@ import {
   ChevronDown,
   ChevronRight,
   CircleAlert,
-  CloudUpload,
   HardDrive,
   KeyRound,
   type LucideIcon,
@@ -55,7 +62,7 @@ import {
   ShieldQuestionMark,
   ShieldX,
 } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useAppServices } from '../../app/providers';
 import { useNavigateHref } from '../../app/routing/navigation';
 import { Button } from '../../components/Button';
@@ -68,9 +75,12 @@ import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useBackupPasskeyTap } from '../../managed/backupPasskey';
 import { backupErrorText } from './BackupDestination';
 import { BackupDetail } from './BackupDetail';
+import { useBackupAwayFlow } from './BackupOffsite';
 import { BackupOptionsDialog } from './BackupOptionsDialog';
 import styles from './BackupOverview.module.css';
 import { PaperCopyRow } from './BackupPaperCopy';
+import { useBackupPlacesFlow } from './BackupPlaces';
+import { BackupOthersSection, BackupWhereSection } from './BackupWhere';
 import { localRange } from './backupOptionsModel';
 import tw from './ThisWhombat.module.css';
 
@@ -80,8 +90,9 @@ export const BACKUP_ROWS_SHOWN = 9;
 /** How long “Backed up just now” stands after Back up now. */
 const JUST_NOW_MS = 90_000;
 
-/** The top card's shield follows where the backups stand. */
-const HERO_ICONS: Record<BackupHero['state'], LucideIcon> = {
+/** The summary's shield follows where the backups stand; `away`: only the copy away from home needs the person. */
+const HERO_ICONS: Record<BackupSummary['shield'], LucideIcon> = {
+  away: ShieldAlert,
   ok: ShieldCheck,
   justNow: ShieldCheck,
   running: ShieldEllipsis,
@@ -122,22 +133,36 @@ export function BackupOverview({
   burrow,
   lastKnownAt = null,
   onChanged,
+  onKit,
 }: {
   agentName: string;
   /** The burrow *Ask {assistant} to fix it* starts its thread in; absent: no such button. */
   burrow?: string;
   /** When the Whombat last said a backup finished (`appliance.status`), for while the backup service can't say. */
   lastKnownAt?: string | null;
-  /** Something changed that `appliance.status` shows (a backup ran, the passkey armed it). */
+  /** Something changed that `appliance.status` shows (a backup ran, the passkey armed it, another place). */
   onChanged?: () => void;
+  /** Saves a new recovery kit, which a new place needs (absent where the passkey locks the backups). */
+  onKit?: () => void;
 }) {
   const { session } = useAppServices();
   const status = useBackupServiceStatus(session);
   const list = useBackupCheckpoints(session);
   const policy = useBackupPolicy(session);
   const notes = useBackupPageNotes(session);
+  const places = useBackupPlaces(session);
   const reload = useReloadBackupOptions();
   const placeName = useBackupPlaceName();
+  const placesFlow = useBackupPlacesFlow({
+    onChanged: () => {
+      void reload();
+      onChanged?.();
+    },
+    ...(onKit ? { onKit } : {}),
+  });
+  const away = useBackupAwayFlow();
+  const [othersOpen, setOthersOpen] = useState(false);
+  const othersRef = useRef<HTMLElement>(null);
   const [all, setAll] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [open, setOpen] = useState<BackupRow | null>(null);
@@ -169,6 +194,43 @@ export function BackupOverview({
     : [];
   const total = known?.checkpoints.length ?? 0;
   const earlier = earlierPlacesLine(notes.data?.earlierPlaces, currentLocale());
+  const home = backupHomeCard({
+    hero,
+    status: status.data?.status ?? null,
+    policy: policy.data?.policy ?? null,
+    list: known,
+    places: places.data,
+    placeName,
+    locale: currentLocale(),
+  });
+  const summary = backupSummary({
+    hero,
+    status: status.data?.status ?? null,
+    offsite: away.offsite,
+    atHome: home?.atHome ?? false,
+    locale: currentLocale(),
+  });
+  const awayCard = away.offsite
+    ? backupAwayCard(away.offsite, {
+        policy: policy.data?.policy ?? null,
+        linkAvailable: away.link?.available === true,
+        locale: currentLocale(),
+      })
+    : null;
+  const offer =
+    away.offsite === null ? backupOfferCard({ placeName, link: away.link, locale: currentLocale() }) : null;
+  const others = backupOthers(placesFlow.rows, currentLocale());
+  const current = placesFlow.rows.find((r) => r.current) ?? null;
+  const change = homeCardChange(current, others !== null);
+  const homeChange =
+    change === 'where' && current
+      ? () => placesFlow.changeWhere(current)
+      : change === 'others'
+        ? () => {
+            setOthersOpen(true);
+            othersRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        : null;
 
   // `backup.runNow` answers once the backup is made: the card says so then, not that it started.
   const runNow = async () => {
@@ -189,8 +251,9 @@ export function BackupOverview({
 
   return (
     <>
-      <BackupHeroCard
+      <BackupSummaryCard
         hero={hero}
+        summary={summary}
         agentName={agentName}
         burrow={burrow ?? null}
         running={running}
@@ -202,6 +265,17 @@ export function BackupOverview({
           void reload();
           onChanged?.();
         }}
+      />
+
+      <BackupWhereSection
+        home={home}
+        away={awayCard}
+        offer={offer}
+        flow={away}
+        homeChange={homeChange}
+        homeProgress={current ? placesFlow.progress(current.id) : null}
+        homeNote={current ? placesFlow.note(current.id) : null}
+        burrow={burrow ?? null}
       />
 
       <BackupNeedsYou placeName={placeName} />
@@ -275,6 +349,16 @@ export function BackupOverview({
         }}
       />
 
+      <BackupOthersSection
+        others={others}
+        open={othersOpen}
+        onToggle={() => setOthersOpen((was) => !was)}
+        rows={placesFlow.rows.filter((r) => !r.current).map(placesFlow.renderRow)}
+        kitRow={placesFlow.kitRow}
+        sectionRef={othersRef}
+      />
+      {placesFlow.dialogs}
+
       {policy.data && known ? (
         <BackupOptionsDialog
           open={optionsOpen}
@@ -295,12 +379,22 @@ export function BackupOverview({
   );
 }
 
+/** A tick's mark: a check for good news, a key while the way back isn't ready, else what to look at. */
+const TICK_ICONS: Record<BackupSummary['ticks'][number]['tone'], LucideIcon> = {
+  ok: Check,
+  mut: KeyRound,
+  warn: CircleAlert,
+  bad: CircleAlert,
+};
+
 /**
- * The top card: the title, icon and tone follow where the backups stand; failing or behind says why and offers *Ask
- * {assistant} to fix it*; what the last backup left out; then either “Can be brought back …” or the passkey's line.
+ * The summary: the title, shield and tone follow where the backups stand (“Safe in two places” while all is well);
+ * failing or behind says why and offers *Ask {assistant} to fix it*; ticks for the way back, the last check and the
+ * copy away from home when it needs the person; what the last backup left out; the passkey's line.
  */
-function BackupHeroCard({
+function BackupSummaryCard({
   hero,
+  summary,
   agentName,
   burrow,
   running,
@@ -311,6 +405,7 @@ function BackupHeroCard({
   onArmed,
 }: {
   hero: BackupHero;
+  summary: BackupSummary;
   agentName: string;
   burrow: string | null;
   running: boolean;
@@ -322,19 +417,32 @@ function BackupHeroCard({
   onArmed: () => void;
 }) {
   return (
-    <section className={styles.hero} aria-label={hero.title} data-backup-hero="" data-state={hero.state}>
+    <section className={styles.hero} aria-label={summary.title} data-backup-hero="" data-state={hero.state}>
       <div className={styles.heroHead}>
-        <span className={styles.heroIcon} data-tone={hero.tone} aria-hidden="true">
-          <Icon icon={HERO_ICONS[hero.state]} size={22} />
+        <span className={styles.heroIcon} data-tone={summary.tone} aria-hidden="true">
+          <Icon icon={HERO_ICONS[summary.shield]} size={22} />
         </span>
         <div className={styles.heroMain}>
-          <h2 className={styles.heroTitle}>{hero.title}</h2>
+          <h2 className={styles.heroTitle}>{summary.title}</h2>
           {hero.problem ? (
             <p className={styles.heroProblem} data-tone={hero.tone}>
               {hero.problem}
             </p>
           ) : null}
-          {hero.sub ? <p className={styles.heroSub}>{hero.sub}</p> : null}
+          {summary.ticks.length ? (
+            <ul className={styles.sumTicks}>
+              {summary.ticks.map((tick) => (
+                <li
+                  key={tick.key}
+                  data-tone={tick.tone}
+                  {...(tick.key === 'wayBack' ? { 'data-backup-way-back': '' } : {})}
+                >
+                  <Icon icon={TICK_ICONS[tick.tone]} size={14} className={styles.tickIcon} />
+                  <span>{tick.text}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {hero.askFix && burrow ? (
             <AskFix hero={hero} agentName={agentName} burrow={burrow} onNote={onNote} />
           ) : null}
@@ -361,29 +469,7 @@ function BackupHeroCard({
           <span>{`${T.leftOut} ${hero.leftOut}`}</span>
         </p>
       ) : null}
-      {hero.wayBack ? (
-        <p className={styles.heroLine} data-tone={hero.wayBackReady ? 'ok' : 'mut'} data-backup-way-back="">
-          <Icon icon={hero.wayBackReady ? Check : KeyRound} size={16} />
-          <span>{hero.wayBack}</span>
-        </p>
-      ) : null}
-      {hero.offsite ? (
-        <p className={styles.heroLine} data-tone={hero.offsite.dot} data-backup-offsite-line="">
-          <Icon icon={hero.offsite.dot === 'warn' ? CircleAlert : CloudUpload} size={16} />
-          <span>{hero.offsite.text}</span>
-        </p>
-      ) : null}
       {hero.askPasskey ? <PasskeyLine onArmed={onArmed} /> : null}
-      {hero.chips.length ? (
-        <ul className={styles.chips} aria-label={T.chipsLabel}>
-          {hero.chips.map((chip) => (
-            <li key={chip.text} className={styles.chip}>
-              {chip.dot ? <span className={styles.chipDot} data-tone={chip.dot} aria-hidden="true" /> : null}
-              {chip.text}
-            </li>
-          ))}
-        </ul>
-      ) : null}
     </section>
   );
 }

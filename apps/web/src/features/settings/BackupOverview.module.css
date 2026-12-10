@@ -1,6 +1,6 @@
 /* Settings → This Whombat → Backups (app backup-options.md AP-6800…; mock 1-backups-page, 2-options-and-detail). */
 
-/* The top card: the answer, then the settings as chips. */
+/* The summary: the answer in one line, with ticks for what holds it up. */
 .hero {
   display: flex;
   flex-direction: column;
@@ -60,13 +60,6 @@
   line-height: 1.25;
 }
 
-.heroSub {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.5;
-  color: var(--ink2);
-}
-
 .heroActions {
   display: flex;
   flex: none;
@@ -88,6 +81,49 @@
 .heroFix {
   display: flex;
   margin-top: 8px;
+}
+
+.sumTicks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--mut);
+}
+
+.sumTicks li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tickIcon {
+  flex: none;
+  color: var(--ok);
+}
+
+.sumTicks li[data-tone="warn"] {
+  color: var(--warn-text);
+}
+
+.sumTicks li[data-tone="bad"] {
+  color: var(--bad);
+}
+
+.sumTicks li[data-tone="mut"] .tickIcon {
+  color: var(--mut);
+}
+
+.sumTicks li[data-tone="warn"] .tickIcon {
+  color: var(--warn);
+}
+
+.sumTicks li[data-tone="bad"] .tickIcon {
+  color: var(--bad);
 }
 
 /* One line with its mark: what the last backup left out (warn), “Can be brought back …” (ok). */
@@ -133,37 +169,6 @@
   color: var(--ink2);
 }
 
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 11px;
-  border-radius: var(--radius-pill);
-  background: var(--sf2);
-  font-size: 12.5px;
-  color: var(--ink2);
-}
-
-.chipDot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--ok);
-}
-
-.chipDot[data-tone="bad"] {
-  background: var(--bad);
-}
-
 /* NEEDS YOU: the older backups' row. */
 .needsSection,
 .listSection,
@@ -206,7 +211,7 @@
 }
 
 .needsMain {
-  flex: 1;
+  flex: 1 1 240px;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -738,8 +743,16 @@
     width: 100%;
   }
 
+  .heroActions > * {
+    flex: 1;
+  }
+
   .needsRow {
     flex-wrap: wrap;
+  }
+
+  .needsActions {
+    width: 100%;
   }
 
   .time {

@@ -1,25 +1,20 @@
 /**
- * Settings → This Whombat → Backups, A COPY SOMEWHERE ELSE (Whombat docs/decisions/offsite-copy.md): a second copy of
- * the backups in a bucket the person owns, away from home. Without one: one line that says why, and *Keep a copy
- * somewhere else*. With one: where it is, when it last copied, how many backups it holds, what went wrong and when
- * Whombat tries again, *Copy now*, *Change* and *Stop keeping a copy*. The form names the storage, its address, the
- * bucket and the key; Whombat checks the bucket before it keeps anything and says which step failed. For the owner, while
- * Whombat Link offers Link Backup (Whombat docs/decisions/link-per-account.md), a second choice: Whombat Link keeps the
- * copy, turned on with the Subscription Terms ticked; once on, its space used, and *Turn off* turns Link Backup off
- * for the account. After Link Backup or Link ended the copy is read-only: until when it is kept, *Turn on* only while
- * Link offers Link Backup again, and *Stop using it here*, which lets only this Whombat go of it. The words and views
- * are `@whombat/client`'s (`offsiteView`, `offsiteInput`, `offsiteLinkChoice`), so the phone says the same. A box from
- * before doesn't name a copy in its summary, and nothing is shown.
+ * Settings → This Whombat → Backups, the copy away from home (Whombat docs/decisions/offsite-copy.md): a second copy of
+ * the backups in a bucket the person owns, or, for the owner while Whombat Link offers Link Backup
+ * (docs/decisions/link-per-account.md), at Whombat Link, turned on with the Subscription Terms ticked. The page's Away
+ * from home card (`BackupWhere.tsx`) shows it; this is what it does: Copy now, Change (the bucket's form, checked before
+ * it is kept), Whombat Link's dialog, and stopping it — “Stop keeping a copy” for a bucket, Turn off (Link Backup off for
+ * the account) at Link, and “Stop using it here” for a copy at Link that only reads after Link Backup or Link ended.
+ * The words and views are `@whombat/client`'s (`backupAwayCard`, `offsiteInput`, `offsiteView`), so the phone says the
+ * same.
  */
 
 import {
   OFFSITE_PRESETS,
   type OffsiteForm,
-  type OffsiteLinkChoiceView,
   offsiteErrorText,
   offsiteFormFrom,
   offsiteInput,
-  offsiteLinkChoice,
   offsiteLinkDialogText,
   offsiteLinkInput,
   offsiteText,
@@ -30,61 +25,56 @@ import {
 import {
   useBackupOffsiteActions,
   useBackupOffsiteLinkChoice,
-  useBackupPlaces,
   useBackupServiceStatus,
   useFollowOffsiteCopy,
 } from '@whombat/client/react';
-import { interpolate } from '@whombat/core/i18n';
-import type { BackupOffsite, BackupOffsiteProvider } from '@whombat/protocol/session';
-import { type FormEvent, useId, useState } from 'react';
+import type { BackupOffsite, BackupOffsiteLinkChoice } from '@whombat/protocol/session';
+import { type FormEvent, type ReactNode, useId, useState } from 'react';
 import { useAppServices } from '../../app/providers';
 import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
 import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../components/Modal';
-import { SectionLabel } from '../../components/SectionLabel';
-import { StatusDot } from '../../components/StatusDot';
 import { liveText } from '../../i18n/clientWords';
 import { currentLocale } from '../../i18n/provider';
-import { ProviderLogo } from '../connectors/ConnectionsOverview';
 import bd from './BackupDestination.module.css';
 import os from './BackupOffsite.module.css';
-import bp from './BackupPlaces.module.css';
-import styles from './SettingsScreen.module.css';
 import tw from './ThisWhombat.module.css';
 
 const W = liveText(offsiteText);
 
-/** The storage's mark: Cloudflare's and Hetzner's own, the first letter for the others. */
-const MARKS: Readonly<Record<BackupOffsiteProvider, string>> = {
-  b2: 'backblaze',
-  r2: 'cloudflare',
-  hetzner: 'hetzner',
-  aws: 'aws',
-  s3: 's3',
-  link: 'whombat',
-};
+/** What the copy away from home offers, for its card or the open slot where it goes. */
+export interface BackupAwayFlow {
+  /** The copy; null while there is none; undefined when the box doesn't say (a box from before): nothing is shown. */
+  offsite: BackupOffsite | null | undefined;
+  /** Whombat Link as the place, for the owner (`available` while Link offers Link Backup); null otherwise. */
+  link: BackupOffsiteLinkChoice | null;
+  /** What Copy now or a stop said, or why it didn't work. */
+  note: { text: string; error: boolean } | null;
+  copying: boolean;
+  copyNow: () => void;
+  /** Whombat Link's dialog, with the terms to tick. */
+  turnOnLink: () => void;
+  /** The bucket's form: a new copy, or changing the one there is. */
+  openForm: (mode: 'new' | 'change') => void;
+  /** Stopping it, after its confirm. */
+  askRemove: () => void;
+  dialogs: ReactNode;
+}
 
-export function BackupOffsiteSection() {
+export function useBackupAwayFlow(): BackupAwayFlow {
   const { session } = useAppServices();
   const status = useBackupServiceStatus(session);
-  const places = useBackupPlaces(session);
-  // The NAS or server on the network that keeps the backups, by its name; a bucket or a disk isn't named here.
-  const placeName = places.data?.places.find((p) => p.id === places.data?.currentPlaceId)?.name ?? null;
   const actions = useBackupOffsiteActions(session);
   const [editing, setEditing] = useState<'new' | 'change' | null>(null);
   const [removing, setRemoving] = useState(false);
   const [linking, setLinking] = useState(false);
   const [note, setNote] = useState<{ text: string; error: boolean } | null>(null);
   const offsite = status.data?.summary.offsite;
-  // Whombat Link as the place: for the owner, only while Link offers Link Backup, and not when the copy is there already.
-  const linkOffer = useBackupOffsiteLinkChoice(session);
-  const linkAvailable = linkOffer?.available === true;
-  const linkChoice = offsiteLinkChoice(linkOffer, currentLocale());
-  const choice = offsite?.provider === 'link' ? null : linkChoice;
+  const link = useBackupOffsiteLinkChoice(session) ?? null;
   useFollowOffsiteCopy(offsite?.state);
-  // A box from before (or one whose backup service isn't answering now) doesn't say: nothing to show or offer.
-  if (offsite === undefined) return null;
-  const removeWords = offsite ? offsiteView(offsite, currentLocale(), { linkAvailable }).remove : null;
+  const removeWords = offsite
+    ? offsiteView(offsite, currentLocale(), { linkAvailable: link?.available === true }).remove
+    : null;
 
   const copyNow = async () => {
     setNote(null);
@@ -106,44 +96,8 @@ export function BackupOffsiteSection() {
     }
   };
 
-  return (
-    <section className={styles.section} aria-label={W.title} data-backup-offsite="">
-      <SectionLabel as="h2">{W.title}</SectionLabel>
-      <div className={styles.card}>
-        {offsite ? (
-          <OffsiteRows
-            offsite={offsite}
-            linkAvailable={linkAvailable}
-            note={note}
-            copying={actions.copyNow.isPending}
-            onCopy={() => void copyNow()}
-            onChange={() => setEditing('change')}
-            onRemove={() => setRemoving(true)}
-            onTurnOn={() => setLinking(true)}
-          />
-        ) : (
-          <div className={styles.row}>
-            <div className={styles.rowMain}>
-              <span className={styles.rowMeta}>
-                {placeName ? interpolate(W.lead, { place: placeName }) : W.leadNoPlace}
-              </span>
-              {note ? (
-                <span
-                  className={note.error ? bp.error : styles.rowMeta}
-                  role={note.error ? 'alert' : 'status'}
-                >
-                  {note.text}
-                </span>
-              ) : null}
-            </div>
-            <Button variant="secondary" size="sm" onClick={() => setEditing('new')}>
-              {W.setUp}
-            </Button>
-          </div>
-        )}
-        {choice ? <LinkChoiceRow choice={choice} onTurnOn={() => setLinking(true)} /> : null}
-      </div>
-
+  const dialogs = (
+    <>
       {linking ? (
         <LinkDialog
           onClose={() => setLinking(false)}
@@ -187,102 +141,20 @@ export function BackupOffsiteSection() {
           </div>
         ) : null}
       </Modal>
-    </section>
-  );
-}
-
-function OffsiteRows({
-  offsite,
-  linkAvailable,
-  note,
-  copying,
-  onCopy,
-  onChange,
-  onRemove,
-  onTurnOn,
-}: {
-  offsite: BackupOffsite;
-  linkAvailable: boolean;
-  note: { text: string; error: boolean } | null;
-  copying: boolean;
-  onCopy: () => void;
-  onTurnOn: () => void;
-  onChange: () => void;
-  onRemove: () => void;
-}) {
-  const view = offsiteView(offsite, currentLocale(), { linkAvailable });
-  return (
-    <>
-      <div className={styles.row} data-backup-offsite-state={offsite.state}>
-        <ProviderLogo provider={MARKS[offsite.provider]} size={32} />
-        <div className={styles.rowMain}>
-          <span className={`${styles.rowTitle} ${os.line}`}>
-            <StatusDot tone={view.line.dot} />
-            {view.line.text}
-          </span>
-          {view.problem ? (
-            <span className={bp.error} role="alert">
-              {view.problem}
-            </span>
-          ) : null}
-          {view.kept ? (
-            <span className={styles.rowMeta} data-backup-offsite-kept="">
-              {view.kept}
-            </span>
-          ) : null}
-          {note ? (
-            <span className={note.error ? bp.error : styles.rowMeta} role={note.error ? 'alert' : 'status'}>
-              {note.text}
-            </span>
-          ) : null}
-        </div>
-        {view.turnOn ? (
-          <Button variant="secondary" size="sm" onClick={onTurnOn}>
-            {W.link.turnOn}
-          </Button>
-        ) : view.readOnly ? null : (
-          <Button variant="secondary" size="sm" disabled={copying || !view.canCopy} onClick={onCopy}>
-            {copying || !view.canCopy ? W.copyingNow : W.copyNow}
-          </Button>
-        )}
-      </div>
-      {view.rows.map((row) => (
-        <div key={row.label} className={os.detail}>
-          <span>{row.label}</span>
-          <span className={os.value}>{row.value}</span>
-        </div>
-      ))}
-      <div className={styles.row}>
-        <div className={styles.rowMain}>
-          <span className={styles.rowMeta}>{view.sameRule}</span>
-        </div>
-        <div className={os.actions}>
-          <Button variant="secondary" size="sm" onClick={onChange}>
-            {W.change}
-          </Button>
-          <Button variant="ghost" size="sm" onClick={onRemove}>
-            {view.remove.label}
-          </Button>
-        </div>
-      </div>
     </>
   );
-}
 
-/** Whombat Link as the place for the copy: Whombat's own mark, what it gives, and *Turn on*. */
-function LinkChoiceRow({ choice, onTurnOn }: { choice: OffsiteLinkChoiceView; onTurnOn: () => void }) {
-  return (
-    <div className={styles.row} data-backup-offsite-link="">
-      <ProviderLogo provider="whombat" size={32} />
-      <div className={styles.rowMain}>
-        <span className={styles.rowTitle}>{choice.title}</span>
-        <span className={styles.rowMeta}>{choice.meta}</span>
-      </div>
-      <Button variant="secondary" size="sm" onClick={onTurnOn}>
-        {choice.turnOn}
-      </Button>
-    </div>
-  );
+  return {
+    offsite,
+    link,
+    note,
+    copying: actions.copyNow.isPending,
+    copyNow: () => void copyNow(),
+    turnOnLink: () => setLinking(true),
+    openForm: setEditing,
+    askRemove: () => setRemoving(true),
+    dialogs,
+  };
 }
 
 /** Turn Link Backup on for this Whombat's copy: what it does in two sentences and the Subscription Terms to tick. */

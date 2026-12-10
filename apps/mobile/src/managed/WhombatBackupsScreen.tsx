@@ -1,11 +1,12 @@
 /**
  * Settings → Backups. On a Whombat that lists its backups (Whombat backup-options.md; backup-options-android.md
- * AP-6850; app backup-v2.md AP-6880…): the top card, NEEDS YOU, BACKUPS · N, the line about asking the assistant and
- * Details (`BackupsOverview`), then ON YOUR NETWORK, A COPY SOMEWHERE ELSE (`BackupOffsite`), “Bring back a Whombat you
- * had” while it started fresh and MOVE TO ANOTHER WHOMBAT (the backup file); one backup opens its page and Options the
- * options screen. In the demo world the same parts over the demo's box. While the backup service isn't answering the
- * same page says so on the top card and keeps what it knows (`backupPageShown`). A box from before (`unknown_op`), or
- * one without a destination yet, shows what it showed before:
+ * AP-6850; app backup-v2.md AP-6880…; design-handoff backup-places): the summary (`BackupsOverview`), WHERE YOUR
+ * BACKUPS ARE with the main place's card and the copy away from home's or the open slot for it (`BackupPlaceCards`),
+ * NEEDS YOU, BACKUPS · N, the line about asking the assistant, Details, MORE PLACES ON YOUR NETWORK folded, then choosing
+ * where they go, “Bring back a Whombat you had” while it started fresh and MOVE TO ANOTHER WHOMBAT (the backup file);
+ * one backup opens its page and Options the options screen. In the demo world the same parts over the demo's box.
+ * While the backup service isn't answering the same page says so on the summary and keeps what it knows
+ * (`backupPageShown`). A box from before (`unknown_op`), or one without a destination yet, shows what it showed before:
  *
  * This Whombat → Backups (managed only; this-whombat-sections-android.md AP-1246), the web's Backups part (Whombat
  * this-whombat-sections.md AP-1228) on its own screen: BACKUPS — where they stand (“Unprotected” without a
@@ -24,12 +25,17 @@ import {
   accountsText,
   ago,
   BACKUP_KINDS,
+  backupAwayCard,
   backupBlocksText,
   backupDetailLines,
   backupFixText,
   backupHero,
+  backupHomeCard,
+  backupOfferCard,
   backupOptionsText,
+  backupOthers,
   backupPageShown,
+  backupSummary,
   bringBackLaterOffered,
   coverageGaps,
   earlierPlacesLine,
@@ -45,8 +51,8 @@ import {
   useStartChat,
 } from '@whombat/client/react';
 import { type ApplianceSession, sessionOps } from '@whombat/client/session';
-import { type ReactNode, useEffect, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type LayoutChangeEvent, ScrollView, View } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { startedChatRoute } from '../data/chatRoom';
 import { useAgentWords } from '../data/useAgent';
@@ -58,15 +64,22 @@ import { Button, ErrorState, Loading } from '../ui/primitives';
 import { ProtectedLink } from '../ui/protectedLink';
 import { useBottomRoom } from '../ui/screenBottom';
 import { BackupDestinationForm, backupErrorText, savedNotes } from './BackupDestination';
-import { BackupOffsiteCard } from './BackupOffsite';
-import { BackupPlacesCard, CurrentPlaceRow } from './BackupPlaces';
+import { useBackupAway } from './BackupOffsite';
+import {
+  AwayPlaceCard,
+  BackupOthersCard,
+  BackupWhere,
+  HomePlaceCard,
+  OfferPlaceCard,
+} from './BackupPlaceCards';
+import { BackupPlacesCard, CurrentPlaceRow, useBackupPlaceActions } from './BackupPlaces';
 import {
   BackupDetailsCard,
   BackupDustyLine,
   BackupEarlierLine,
-  BackupHeroCard,
   BackupList,
   BackupNeedsYou,
+  BackupSummaryCard,
   type HeroPasskey,
 } from './BackupsOverview';
 import { useBackupPasskeyTap } from './backupPasskey';
@@ -86,9 +99,26 @@ export function WhombatBackupsScreen(props: Props) {
   return useManaged() ? <ManagedBackups {...props} /> : <DemoBackups {...props} />;
 }
 
+/** Going to a part further down: where the parts start in the scrolled content, and scrolling there. */
+function useReveal() {
+  const scroller = useRef<ScrollView>(null);
+  const top = useRef(0);
+  return {
+    scroller,
+    /** On the parts' container: where it starts in the scrolled content. */
+    onContainer: (e: LayoutChangeEvent) => {
+      top.current = e.nativeEvent.layout.y;
+    },
+    /** Scrolls to a part `y` down the container. */
+    reveal: (y: number) =>
+      scroller.current?.scrollTo({ y: Math.max(0, top.current + y - 8), animated: true }),
+  };
+}
+
 /**
- * The top card, NEEDS YOU, the list, the assistant's line and Details (AP-6851); `children` (the places, bringing one
- * back later, the backup file) under them.
+ * The summary, WHERE YOUR BACKUPS ARE (the main place, the copy away from home or the open slot for it), NEEDS YOU, the
+ * list, the assistant's line, Details and MORE PLACES ON YOUR NETWORK (AP-6851, design-handoff backup-places);
+ * `children` (choosing where they go, bringing one back later, the backup file) under them.
  */
 function BackupsParts({
   session,
@@ -96,6 +126,8 @@ function BackupsParts({
   paper,
   lastKnownAt = null,
   onChanged,
+  onKit,
+  reveal,
   children,
 }: {
   session: ApplianceSession;
@@ -106,6 +138,10 @@ function BackupsParts({
   /** When the Whombat last said a backup finished (`appliance.status`), for while the backup service can't say. */
   lastKnownAt?: string | null;
   onChanged?: () => void;
+  /** A Whombat from before the passkey: a new place needs a new recovery kit. Absent: nothing to save. */
+  onKit?: (() => void) | undefined;
+  /** Scrolls the screen to a part `y` down the parts. */
+  reveal?: (y: number) => void;
   children?: ReactNode;
 }) {
   const { rawLocale } = useI18n();
@@ -120,16 +156,21 @@ function BackupsParts({
   const reload = useReloadBackupOptions();
   const check = useCheckBackup(session);
   const start = useStartChat(slug);
+  const places = useBackupPlaceActions({ session, onChanged: () => onChanged?.() });
+  const away = useBackupAway(session);
   const [busy, setBusy] = useState(false);
   const [justNowAt, setJustNowAt] = useState<number | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [checkNote, setCheckNote] = useState<string | null>(null);
   const [paperBusy, setPaperBusy] = useState(false);
   const [paperError, setPaperError] = useState<string | null>(null);
+  const [othersOpen, setOthersOpen] = useState(false);
+  const othersAt = useRef<number | null>(null);
   const list = checkpoints.data ?? null;
+  const status = service.data?.status ?? null;
   const hero = backupHero({
     locale: rawLocale,
-    status: service.data?.status ?? null,
+    status,
     summary: service.data?.summary ?? null,
     policy: policy.data?.policy ?? null,
     list,
@@ -139,6 +180,39 @@ function BackupsParts({
     notice: notes.data?.notice ?? null,
     lastKnownAt,
   });
+  const home = backupHomeCard({
+    hero,
+    status,
+    policy: policy.data?.policy ?? null,
+    list,
+    places: places.list,
+    placeName,
+    locale: rawLocale,
+  });
+  const summary = backupSummary({
+    hero,
+    status,
+    offsite: away.offsite,
+    atHome: home?.atHome ?? false,
+    locale: rawLocale,
+  });
+  const awayCard = away.offsite
+    ? backupAwayCard(away.offsite, {
+        policy: policy.data?.policy ?? null,
+        linkAvailable: away.linkAvailable,
+        locale: rawLocale,
+      })
+    : null;
+  const offer =
+    away.offsite === null
+      ? backupOfferCard({ placeName: places.current?.name ?? null, link: away.linkOffer, locale: rawLocale })
+      : null;
+  const hasOthers = backupOthers(places.rows, rawLocale) !== null;
+  // The main place's Change without another location there: the other places, unfolded and in view.
+  const showOthers = () => {
+    setOthersOpen(true);
+    if (othersAt.current !== null) reveal?.(othersAt.current);
+  };
   // `backup.runNow` answers once the backup is made: the card says so then, not that it started.
   const runNow = async () => {
     setBusy(true);
@@ -155,16 +229,17 @@ function BackupsParts({
       setBusy(false);
     }
   };
-  // *Ask {assistant} to fix it*: what is wrong goes to the assistant in its own thread, as the Inbox's button does.
+  // What is wrong goes to the assistant in its own thread, as the Inbox's button does; true once it opened.
+  const ask = async (text: string): Promise<boolean> => {
+    const result = await start.mutateAsync({ text }).catch(() => null);
+    if (result?.status !== 'ok') return false;
+    navigateTo(navigation as never, startedChatRoute(result.data, thisWhombatText(rawLocale).parts.backups));
+    return true;
+  };
+  // *Ask {assistant} to fix it*: the main place's trouble.
   const askFix = async () => {
     setNote(null);
-    const result = await start.mutateAsync({ text: backupFixText(hero, rawLocale) }).catch(() => null);
-    if (result?.status === 'ok')
-      navigateTo(
-        navigation as never,
-        startedChatRoute(result.data, thisWhombatText(rawLocale).parts.backups),
-      );
-    else setNote(backupErrorText(null, rawLocale));
+    if (!(await ask(backupFixText(hero, rawLocale)))) setNote(backupErrorText(null, rawLocale));
   };
   const makePaper = async (way: 'print' | 'file') => {
     if (!paper) return;
@@ -182,7 +257,8 @@ function BackupsParts({
   const newest = list?.checkpoints[0] ?? null;
   return (
     <>
-      <BackupHeroCard
+      <BackupSummaryCard
+        summary={summary}
         hero={hero}
         busy={busy}
         note={note}
@@ -201,6 +277,24 @@ function BackupsParts({
           },
         }}
       />
+      {home || away.offsite !== undefined ? (
+        <BackupWhere>
+          {home ? (
+            <HomePlaceCard card={home} places={places} onOthers={hasOthers ? showOthers : null} />
+          ) : null}
+          {awayCard ? (
+            <AwayPlaceCard
+              card={awayCard}
+              away={away}
+              ask={ask}
+              asking={start.isPending}
+              seam={home !== null}
+            />
+          ) : offer ? (
+            <OfferPlaceCard offer={offer} away={away} />
+          ) : null}
+        </BackupWhere>
+      ) : null}
       <BackupNeedsYou session={session} local={list?.local ?? null} placeName={placeName} />
       {list ? (
         <BackupList
@@ -214,7 +308,7 @@ function BackupsParts({
       <BackupDetailsCard
         lines={backupDetailLines({
           locale: rawLocale,
-          status: service.data?.status ?? null,
+          status,
           clearedBy: policy.data?.clearedBy ?? null,
           placeName,
         })}
@@ -241,7 +335,17 @@ function BackupsParts({
             : null
         }
       />
+      <BackupOthersCard
+        places={places}
+        open={othersOpen}
+        onToggle={() => setOthersOpen((was) => !was)}
+        onKit={onKit}
+        onLayout={(e) => {
+          othersAt.current = e.nativeEvent.layout.y;
+        }}
+      />
       {children}
+      {places.sheets}
     </>
   );
 }
@@ -256,6 +360,7 @@ function DemoBackups({ navigation }: Props) {
 
   const bottomRoom = useBottomRoom();
   const session = useBackupSession();
+  const place = useReveal();
   return (
     <Screen>
       <BackBar
@@ -264,13 +369,15 @@ function DemoBackups({ navigation }: Props) {
           navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Tabs', { screen: 'Settings' })
         }
       />
-      <ScrollView contentContainerStyle={{ paddingBottom: 40 + bottomRoom }}>
+      <ScrollView
+        ref={place.scroller}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingBottom: 40 + bottomRoom }}
+      >
         <LargeTitle title={thisWhombatText(rawLocale).parts.backups} />
-        <View style={{ paddingHorizontal: 16, gap: 14, paddingTop: 8 }}>
+        <View style={{ paddingHorizontal: 16, gap: 14, paddingTop: 8 }} onLayout={place.onContainer}>
           {session ? (
-            <BackupsParts session={session} passkey={null} paper={null}>
-              <BackupOffsiteCard session={session} />
-            </BackupsParts>
+            <BackupsParts session={session} passkey={null} paper={null} reveal={place.reveal} />
           ) : (
             <ErrorState text={managedTextHere.loadError} />
           )}
@@ -293,6 +400,7 @@ function ManagedBackups({ route, navigation }: Props) {
   const policy = useBackupPolicy(managed.session);
   const notes = useBackupPageNotes(managed.session);
   const tap = useBackupPasskeyTap();
+  const place = useReveal();
   const shown = backupPageShown({
     list: { pending: checkpoints.isPending, failed: checkpoints.isError },
     policy: { pending: policy.isPending, failed: policy.isError },
@@ -349,11 +457,12 @@ function ManagedBackups({ route, navigation }: Props) {
       <Screen>
         {back}
         <ScrollView
+          ref={place.scroller}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ paddingBottom: 40 + bottomRoom }}
         >
           <LargeTitle title={thisWhombatText(rawLocale).parts.backups} />
-          <View style={{ paddingHorizontal: 16, gap: 14, paddingTop: 8 }}>
+          <View style={{ paddingHorizontal: 16, gap: 14, paddingTop: 8 }} onLayout={place.onContainer}>
             <BackupsParts
               session={managed.session}
               passkey={tap}
@@ -369,9 +478,9 @@ function ManagedBackups({ route, navigation }: Props) {
               }
               lastKnownAt={b.lastSuccessAt}
               onChanged={reload}
+              onKit={onKit}
+              reveal={place.reveal}
             >
-              <BackupPlacesCard onChanged={reload} onKit={onKit} />
-              <BackupOffsiteCard session={managed.session} />
               <Card>
                 <BackupActions
                   unprotected={false}

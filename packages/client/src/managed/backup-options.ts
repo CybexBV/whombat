@@ -220,7 +220,7 @@ function dayKey(d: Date): string {
   return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 }
 
-function hhmm(d: Date): string {
+export function hhmm(d: Date): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
@@ -324,6 +324,8 @@ export interface BackupHero {
   askPasskey: boolean;
   /** The copy somewhere else, under the main place's line; null when there is none (or the box doesn't say). */
   offsite: OffsiteLine | null;
+  /** When the last backup finished, as far as the page knows (the service, the list, or the Whombat's last word). */
+  lastAt: string | null;
 }
 
 /** How far back a custom policy reaches, without “up to” (“3 months”); null for the dialog's two choices. */
@@ -343,6 +345,15 @@ export function keepSpan(keep: BackupKeep, locale?: string | null): string {
   if (sameKeep(keep, BACKUP_KEEP_YEAR)) return interpolate(S.upTo, { span: S.year });
   if (sameKeep(keep, BACKUP_KEEP_90_DAYS)) return S.days90;
   return interpolate(S.upTo, { span: customSpan(keep, locale) ?? '' });
+}
+
+/** How long a policy keeps backups, as the card says it (“Kept up to a year”, “Kept 90 days”, “Kept up to 3 months”). */
+export function keptText(keep: BackupKeep, locale?: string | null): string {
+  const T = backupOptionsText(locale);
+  const choice = keepChoice(keep);
+  if (choice === 'year') return T.chips.keptYear;
+  if (choice === 'days90') return T.chips.kept90;
+  return T.chips.keptFor(customSpan(keep, locale) ?? '');
 }
 
 /** The longest window of a policy, in days. */
@@ -536,15 +547,7 @@ export function backupHero(input: BackupHeroInput): BackupHero {
   const chips: BackupHeroChip[] = [];
   if (input.policy) {
     chips.push({ text: T.chips.frequency[input.policy.frequency] });
-    const choice = keepChoice(input.policy.keep);
-    chips.push({
-      text:
-        choice === 'year'
-          ? T.chips.keptYear
-          : choice === 'days90'
-            ? T.chips.kept90
-            : T.chips.keptFor(customSpan(input.policy.keep, locale) ?? ''),
-    });
+    chips.push({ text: keptText(input.policy.keep, locale) });
   }
   const used = input.list?.space?.usedBytes ?? null;
   if (used !== null) {
@@ -585,6 +588,7 @@ export function backupHero(input: BackupHeroInput): BackupHero {
               : null,
     askPasskey: backupPasskeyAsked(input.summary),
     offsite: input.summary?.offsite ? offsiteCardLine(input.summary.offsite, locale) : null,
+    lastAt: last,
   };
 }
 

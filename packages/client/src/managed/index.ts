@@ -3,6 +3,7 @@
  * itself (AP-20…AP-22, AP-27…): the control client, magic links, claim cards and fingerprints, the recovery kit,
  * the appliance registry, push registration and taps, and the words of those journeys.
  */
+export * from './backup-cards';
 export * from './backup-look';
 export * from './backup-offsite';
 export * from './backup-options';
