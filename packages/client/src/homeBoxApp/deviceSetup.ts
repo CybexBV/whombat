@@ -173,12 +173,14 @@ export function voicePairingOpen(pairing: VoicePairing | null, now: number): pai
 
 /** The voice card's small lines: how many assistants and devices, and which kinds are shared by default. */
 export function voiceSummary(
-  state: Pick<VoiceState, 'controllers' | 'exposedDevices'>,
-  kinds: readonly string[],
+  state: Pick<VoiceState, 'controllers' | 'exposedDevices' | 'exposedKinds'>,
   locale?: string | null,
 ): { assistants: string; devices: string; shared: string } {
   const w = homeDeviceSetupWords(locale).voice;
-  const list = new Intl.ListFormat(locale ?? 'en', { style: 'long', type: 'conjunction' }).format(kinds);
+  // British lists (“lights, blinds and plugs”), as the rest of the English copy.
+  const listLocale = !locale || locale.startsWith('en') ? 'en-GB' : locale;
+  const kinds = state.exposedKinds.map((k: DeviceKind) => w.kinds[k] ?? k);
+  const list = new Intl.ListFormat(listLocale, { style: 'long', type: 'conjunction' }).format(kinds);
   return {
     assistants: state.controllers === 0 ? w.noAssistants : w.assistants(state.controllers),
     devices: w.sharedDevices(state.exposedDevices),

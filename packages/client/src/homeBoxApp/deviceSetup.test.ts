@@ -115,10 +115,15 @@ describe('voice assistants', () => {
     expect(voicePairingOpen(pairing, now + 16 * 60_000)).toBe(false);
     expect(voicePairingOpen(null, now)).toBe(false);
     expect(voicePairingText(pairing, 'en', 'Europe/Amsterdam')).toContain('14:47');
-    const s = voiceSummary({ controllers: 2, exposedDevices: 26 }, ['lights', 'blinds'], 'en');
+    const s = voiceSummary(
+      { controllers: 2, exposedDevices: 26, exposedKinds: ['light', 'blind', 'power'] },
+      'en',
+    );
     expect(s.assistants).toContain('2');
     expect(s.devices).toContain('26');
-    expect(s.shared).toContain('lights and blinds');
-    expect(voiceSummary({ controllers: 0, exposedDevices: 1 }, [], 'en').assistants).not.toContain('0');
+    expect(s.shared).toContain('lights, blinds and plugs');
+    expect(
+      voiceSummary({ controllers: 0, exposedDevices: 1, exposedKinds: [] }, 'en').assistants,
+    ).not.toContain('0');
   });
 });

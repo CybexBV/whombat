@@ -4,8 +4,7 @@
  * assistants are paired and what is shared) and a device page's own switch (owners and admins).
  */
 
-import type { DeviceKind } from '@whombat/client/home-box';
-import { formatHomeKind, type HomeViewOptions } from '@whombat/client/home-box';
+import type { DeviceKind, HomeViewOptions } from '@whombat/client/home-box';
 import {
   deviceVoiceOn,
   formatMatterManualCode,
@@ -64,10 +63,7 @@ export function HomeVoiceCard({ here, o }: { here: HomeBoxHere; o: HomeViewOptio
   const state = voice.data;
   const now = useNow(!!state?.pairing);
   const pairing = state && voicePairingOpen(state.pairing, now) && !hidden ? state.pairing : null;
-  const kinds = (state?.exposedKinds ?? []).map((k) =>
-    formatHomeKind(k as DeviceKind, o.locale).toLowerCase(),
-  );
-  const summary = state ? voiceSummary(state, kinds, o.locale) : null;
+  const summary = state ? voiceSummary(state, o.locale) : null;
   const fail = (err: unknown) => toast.show(homeAppErrorText(err, { locale: o.locale }));
 
   return (

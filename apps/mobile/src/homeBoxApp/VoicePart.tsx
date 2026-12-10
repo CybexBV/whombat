@@ -3,7 +3,7 @@
  * bridge on or off and opens pairing, which shows the code and its QR code while it is open; admins see how many
  * assistants are paired and what is shared) and a device screen's own switch (owners and admins).
  */
-import { type DeviceKind, formatHomeKind } from '@whombat/client/home-box';
+import type { DeviceKind } from '@whombat/client/home-box';
 import {
   deviceVoiceOn,
   formatMatterManualCode,
@@ -55,10 +55,7 @@ export function HomeVoicePart({ here }: { here: HomeBoxHere }) {
   const state = voice.data;
   const now = useNow(!!state?.pairing);
   const pairing = state && voicePairingOpen(state.pairing, now) && !hidden ? state.pairing : null;
-  const kinds = (state?.exposedKinds ?? []).map((k) =>
-    formatHomeKind(k as DeviceKind, rawLocale).toLowerCase(),
-  );
-  const summary = state ? voiceSummary(state, kinds, rawLocale) : null;
+  const summary = state ? voiceSummary(state, rawLocale) : null;
   // While the change goes, the switch stands where it was put.
   const on = set.isPending && set.variables ? set.variables.on : (state?.on ?? false);
   const fail = (e: unknown) => setProblem(homeAppErrorText(e, { locale: rawLocale }));
