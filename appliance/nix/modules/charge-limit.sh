@@ -101,7 +101,8 @@ battery() {
         if put start "$from" "$start" "a start threshold of $from %"; then changed=1; else done=""; fi
       fi
       kept=""
-      if [ "$now" = "$want" ]; then
+      # Read again: on msi-ec the start just written moved the end.
+      if [ "$(num "$end")" = "$want" ]; then
         kept=$want
       elif echo "$want" 2>/dev/null >"$end"; then
         kept=$want
@@ -124,7 +125,7 @@ battery() {
           if put start "$from" "$start" "a start threshold of $from %"; then changed=1; else done=""; fi
           # msi-ec keeps one level: its start reads as the end minus 10, so writing the start moved the end. The end
           # is what counts, so it is written last.
-          [ "$(num "$end")" = "$kept" ] || echo "$kept" 2>/dev/null >"$end" || true
+          [ "$(num "$end")" = "$kept" ] || put end "$kept" "$end" "a charge limit of $kept %" || done=""
         fi
         now=$(num "$end")
         s=$(num "$start")

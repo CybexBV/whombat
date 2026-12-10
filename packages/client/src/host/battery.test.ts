@@ -169,6 +169,19 @@ describe('the battery model', () => {
     await vi.waitFor(() => expect(m.getState().settling).toBe(false));
   });
 
+  it('asks for nothing more once the section is gone before the box answered', async () => {
+    let answer: (n: number) => void = () => {};
+    const a = api(plugged(), () => new Promise<number>((resolve) => (answer = resolve)));
+    const t = manual();
+    const m = createBatteryModel(a, t.timers);
+    await m.refresh();
+    const chosen = m.choose(60);
+    m.dispose();
+    answer(60);
+    await chosen;
+    expect(t.pending).toHaveLength(0);
+  });
+
   it('goes back to the choice it had when the box refuses', async () => {
     const a = api(plugged(), async () => {
       throw new Error('conflict');

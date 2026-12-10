@@ -221,6 +221,7 @@ export function createBatteryModel(
   // Settled once the machine is measured again: until that reading lands, the old one isn't compared. A reading that
   // fails is asked for again; a later change settles by its own.
   const settleAfter = (changed: number) => {
+    if (disposed) return;
     if (settle !== null) timers.clearTimeout(settle);
     settle = timers.setTimeout(() => {
       settle = null;

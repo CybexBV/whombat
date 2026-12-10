@@ -367,6 +367,17 @@ func TestScriptMsiEcLinked(t *testing.T) {
 	if out := f.runWith("LINKED=1"); out != "" {
 		t.Fatalf("logged again: %q", out)
 	}
+	// After a reboot (/run is empty) the pair it keeps, 70–80, stays: the start written moves the end, which is put
+	// back.
+	for boot := range 2 {
+		if err := os.RemoveAll(f.seen); err != nil {
+			t.Fatal(err)
+		}
+		f.runWith("LINKED=1")
+		if got := thresholds(); got != "70–80" {
+			t.Fatalf("boot %d: %s", boot+1, got)
+		}
+	}
 	if err := f.store.Set(60); err != nil {
 		t.Fatal(err)
 	}
