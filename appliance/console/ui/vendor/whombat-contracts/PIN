@@ -1,5 +1,5 @@
 repository: github.com/CybexBV/whombat
-contracts: 4.23.0
+contracts: 4.25.0
 281342cc9a181f8e8e8a65e48b8061229feaf458 packages/core/src/domain/desk.ts
 267fa9ae2d9c46fd469ed345441a8f73d3cc7cc7 packages/core/src/domain/desk-glance.ts
 b2ab9948d47ed2ff0f293fa3da4486044646e1cd packages/core/src/domain/desk-calm.ts
@@ -13,8 +13,8 @@ d607773685e8af4ac2d379cb618c5a6ee2d53b5b packages/core/src/domain/look-research.
 0b3ba864570f517f9d92daed95ab939ab9fa723a packages/core/src/i18n/messages/desk.ts
 2fca931ec19550e176e8db20cb72ef959752a370 packages/core/src/i18n/messages/domain.ts
 56f8eb185b5a7e49a20426db65862dbf8cfaadd7 packages/control-contracts/src/local/desk.ts
-5924d75c2d3a96a170e9972b961b9f3e1597f8bd packages/control-contracts/src/local/index.ts
+08288046fa4cbef6874cc9c89369668b7c0ced2c packages/control-contracts/src/local/index.ts
 f79c3221ad1029a8768d62a8334e3377eb28e5c4 packages/protocol/src/claim/screen.ts
 1f44151597ad2eccf2d79d606eeb43433b21463c packages/protocol/src/session/bluetooth.ts
-8aa471f0269651c12f4c4b647b8e972dcc26a753 packages/protocol/src/link.ts
+8b9e1ff02c7fb658d26cf577d7c3ff6c99874cb4 packages/protocol/src/link.ts
 be3f7b28e564e7dd05eaf59d64adba1a4065ac0e LICENSE
