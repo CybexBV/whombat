@@ -4,6 +4,7 @@ import { type HomeWidgetFavourite, homeWidgetSnapshot, readHomeWidgetSnapshot } 
 import {
   type HomeWidgetConnection,
   type HomeWidgetLiveEvent,
+  homeWidgetLeftBehind,
   runHomeWidgetTap,
   startHomeWidgetSync,
 } from './homeWidgetSync';
@@ -267,4 +268,11 @@ describe('a tap on the widget', () => {
     expect(gone).toBe('failed');
     expect(d.said[0]).toContain('favourite');
   });
+});
+
+it('takes the widget away with a Home box the phone no longer has', () => {
+  const saved = JSON.stringify(homeWidgetSnapshot({ box: BOX, boxName: 'Home', key: KEY, rows: [] }));
+  expect(homeWidgetLeftBehind(saved, [{ box: BOX }, { box: 'box_other' }])).toBeNull();
+  expect(homeWidgetLeftBehind(saved, [{ box: 'box_other' }])).toBe(BOX);
+  expect(homeWidgetLeftBehind(null, [])).toBeNull();
 });

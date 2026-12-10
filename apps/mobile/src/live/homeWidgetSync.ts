@@ -182,6 +182,16 @@ export function startHomeWidgetSync(options: HomeWidgetSyncOptions): () => void 
   };
 }
 
+/**
+ * The Home box the saved widget shows when this phone no longer has it (removed here, or elsewhere in the app): its
+ * widget goes with it. Null when the widget shows nothing or a Home box the phone still has.
+ */
+export function homeWidgetLeftBehind(saved: string | null, own: readonly { box: string }[]): string | null {
+  const snapshot = readHomeWidgetSnapshot(saved);
+  if (!snapshot) return null;
+  return own.some((b) => b.box === snapshot.box) ? null : snapshot.box;
+}
+
 export interface HomeWidgetTapDeps {
   /** The snapshot the app saved for the widget. */
   saved(): string | null;

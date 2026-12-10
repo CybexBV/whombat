@@ -14,7 +14,7 @@ import { holdHomeBox } from '../homeBoxApp/held';
 import { nativeHomeDevice } from '../homeBoxApp/native';
 import { connectHomeBox } from '../homeBoxApp/scope';
 import { useI18n } from '../i18n';
-import { type HomeWidgetConnection, runHomeWidgetTap } from './homeWidgetSync';
+import { type HomeWidgetConnection, homeWidgetLeftBehind, runHomeWidgetTap } from './homeWidgetSync';
 
 /** The link that started the app is read once per run of the app, so a page opening again never taps twice. */
 let launchTaken = false;
@@ -23,6 +23,17 @@ export function HomeWidgetTaps() {
   const { rawLocale } = useI18n();
   const locale = useRef(rawLocale);
   locale.current = rawLocale;
+
+  // A Home box this phone no longer has takes its widget with it, however it was removed.
+  useEffect(() => {
+    const own = nativeHomeDevice().own;
+    const check = () => {
+      const gone = homeWidgetLeftBehind(WhombatLive.savedHomeWidget(), own.list());
+      if (gone) void WhombatLive.clearHomeWidget(gone).catch(() => {});
+    };
+    check();
+    return own.subscribe(check);
+  }, []);
 
   useEffect(() => {
     const run = (url: string | null) => {
