@@ -9,7 +9,9 @@
  * only hollow (the switch outlined, the slider's knob dashed, the stepper's figure grey) until the device says so.
  */
 import {
+  colourHex,
   type HomeChoicesView,
+  type HomeColourView,
   type HomeControlContext,
   type HomeControlLine,
   type HomeControlNote,
@@ -22,11 +24,13 @@ import {
   type HomeValueControlRowView,
   homePauseCardView,
   homeRulesSpoken,
+  kelvinHex,
   type PairedBox,
 } from '@whombat/client/home-box';
 import { useHomeControl, useHomeControlRefusals, useHomeOverview } from '@whombat/client/home-box/react';
 import { useMemo, useRef, useState } from 'react';
 import { Alert, PanResponder, View } from 'react-native';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useIsOwner } from '../../data/role';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
 import { type HomeHere, homeBoxMe, useHomeMe } from '../../managed/useHomeBox';
@@ -34,6 +38,7 @@ import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { tint } from '../../ui/glanceColors';
 import { ArrowRightLeft, CircleAlert, Minus, Pause, Plus, Square } from '../../ui/icons';
+import { Sheet, SheetScrollView } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
 import { hitSlopFor } from '../../ui/touchTarget';
 import { HomeSmallButton } from './parts';
@@ -287,17 +292,35 @@ export function HomeSlider({ view, controls }: { view: HomeSliderView; controls:
         pointerEvents="none"
         style={{ height: 8, borderRadius: 999, backgroundColor: theme.colors.line2, overflow: 'hidden' }}
       >
-        <View
-          style={{
-            position: 'absolute',
-            left: 0,
-            top: 0,
-            bottom: 0,
-            width: `${fill * 100}%`,
-            borderRadius: 999,
-            backgroundColor: accent,
-          }}
-        />
+        {view.track ? (
+          // A light's colour temperature: warm to cool along the track, no fill.
+          <Svg width="100%" height={8}>
+            <Defs>
+              <LinearGradient id="warmth" x1="0" y1="0" x2="1" y2="0">
+                {view.track.map((colour, i) => (
+                  <Stop
+                    key={colour + String(i)}
+                    offset={i / Math.max(1, (view.track?.length ?? 2) - 1)}
+                    stopColor={colour}
+                  />
+                ))}
+              </LinearGradient>
+            </Defs>
+            <Rect x={0} y={0} width="100%" height={8} fill="url(#warmth)" />
+          </Svg>
+        ) : (
+          <View
+            style={{
+              position: 'absolute',
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: `${fill * 100}%`,
+              borderRadius: 999,
+              backgroundColor: accent,
+            }}
+          />
+        )}
       </View>
       <View
         pointerEvents="none"
@@ -682,6 +705,9 @@ export function HomeDeviceRow({
           label={[row.value, line?.text ?? row.sub].filter(Boolean).join(', ')}
         />
         {slot?.kind === 'stepper' ? <HomeStepper view={slot} controls={controls} /> : null}
+        {c?.colour || c?.warmth ? (
+          <HomeColourSwatch view={c.colour} warmth={c.warmth} controls={controls} />
+        ) : null}
         {c?.stop ? <HomeStop view={c.stop} controls={controls} /> : null}
         {c?.toggle ? <HomeSwitch view={c.toggle} controls={controls} /> : null}
       </View>
@@ -778,10 +804,119 @@ export function HomeValueControlRow({
         ) : null}
         {c.kind === 'stepper' ? <HomeStepper view={c} controls={controls} /> : null}
         {c.kind === 'switch' ? <HomeSwitch view={c} controls={controls} /> : null}
+        {c.kind === 'colour' ? <HomeColourSwatch view={c} warmth={null} controls={controls} /> : null}
       </View>
       {c.kind === 'slider' ? <HomeSlider view={c} controls={controls} /> : null}
       {c.kind === 'choices' ? <HomeChoices view={c} controls={controls} /> : null}
       {row.note ? <HomeRowNote note={row.note} /> : null}
     </View>
+  );
+}
+
+/* A light's colour ----------------------------------------------------------------------------------------------- */
+
+const SWATCH = 44;
+/** The palette's hues, a step of 30° round the wheel, each at three strengths. */
+const PALETTE_HUES = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
+const PALETTE_STRENGTHS = [100, 60, 30];
+
+/**
+ * A light's colour on a row or a device's page: a swatch of what it reports (outlined dashed while what was asked
+ * waits) that opens a sheet of colours to tap, and with `warmth` the colour temperature slider under them. A white
+ * light with only a colour temperature (`view` null) opens the slider alone, its swatch the white it gives.
+ */
+export function HomeColourSwatch({
+  view,
+  warmth,
+  controls,
+}: {
+  view: HomeColourView | null;
+  warmth: HomeSliderView | null;
+  controls: HomeControls;
+}) {
+  const theme = useTheme();
+  const [open, setOpen] = useState(false);
+  const lead = view ?? warmth;
+  if (!lead) return null;
+  const hex = view ? view.hex : warmth ? kelvinHex(warmth.want ?? warmth.now) : null;
+  const waiting = view ? view.want !== null : warmth?.want !== null;
+  const shown = view ? (view.want ?? view.now) : null;
+  return (
+    <>
+      <Touchable
+        accessibilityRole="button"
+        accessibilityLabel={view ? `${view.pickLabel}: ${view.label}` : lead.label}
+        accessibilityHint={lead.disabledWhy ?? undefined}
+        accessibilityState={{ disabled: lead.disabled, busy: waiting }}
+        disabled={lead.disabled}
+        feedback="fade"
+        ringRadius={SWATCH / 2}
+        onPress={() => setOpen(true)}
+        style={{
+          width: SWATCH,
+          height: SWATCH,
+          alignItems: 'center',
+          justifyContent: 'center',
+          opacity: lead.disabled ? 0.4 : 1,
+        }}
+      >
+        <View
+          style={{
+            width: 30,
+            height: 30,
+            borderRadius: 15,
+            borderWidth: waiting ? 2 : 1,
+            borderStyle: waiting ? 'dashed' : 'solid',
+            borderColor: waiting ? theme.colors.ink2 : theme.colors.line2,
+            backgroundColor: hex ?? theme.colors.sf2,
+          }}
+        />
+      </Touchable>
+      <Sheet visible={open} onClose={() => setOpen(false)} label={lead.label}>
+        <SheetScrollView contentContainerStyle={{ padding: 20, gap: 16 }}>
+          <Text size={17} weight={600}>
+            {lead.label}
+          </Text>
+          {view ? (
+            <View style={{ gap: 6 }}>
+              {PALETTE_STRENGTHS.map((saturation) => (
+                <View key={saturation} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                  {PALETTE_HUES.map((hue) => {
+                    const chosen = shown?.hue === hue && shown.saturation === saturation;
+                    return (
+                      <Touchable
+                        key={hue}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${view.hueLabel} ${hue}°, ${view.saturationLabel} ${saturation} %`}
+                        accessibilityState={{ selected: chosen }}
+                        feedback="fade"
+                        ringRadius={SWATCH / 2}
+                        onPress={() => controls.tap(view.target, { hue, saturation })}
+                        style={{
+                          width: SWATCH,
+                          height: SWATCH,
+                          borderRadius: SWATCH / 2,
+                          borderWidth: chosen ? 3 : 1,
+                          borderColor: chosen ? theme.colors.ink : theme.colors.line,
+                          backgroundColor: colourHex({ hue, saturation }),
+                        }}
+                      />
+                    );
+                  })}
+                </View>
+              ))}
+            </View>
+          ) : null}
+          {warmth ? (
+            <View style={{ gap: 4 }}>
+              <Text size={13} color={theme.colors.mut}>
+                {warmth.textOf(warmth.want ?? warmth.now)}
+              </Text>
+              <HomeSlider view={warmth} controls={controls} />
+            </View>
+          ) : null}
+        </SheetScrollView>
+      </Sheet>
+    </>
   );
 }
