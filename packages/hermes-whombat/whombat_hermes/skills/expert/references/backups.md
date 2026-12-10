@@ -73,8 +73,11 @@ protected across the person’s servers.
 
 ## Where it is
 
-- Settings → Backups (`appliance.backups`): status, Back up now, Options, the list, A copy somewhere else, Keep a way
-  back in, Bring back a Whombat you had, Move to another Whombat.
+- Settings → Backups (`appliance.backups`): on top one line on how safe they are (safe in two places, safe at home, or
+  the copy away from home needs you), Back up now and Options; then Where your backups are, a card per place: At home
+  (the main place, with how often, how long and its space, and Change) and Away from home (the copy, with Copy now and
+  a ⋯ menu), or an offer of Whombat Link or own storage while there is no copy; then the list, Details, and the other
+  places on the network folded under Show. Keep a way back in, Bring back a Whombat you had, Move to another Whombat.
 - What’s protected: a link on the Backups page; restore tests are switched there too.
 
 ## When something seems wrong
@@ -94,9 +97,12 @@ protected across the person’s servers.
 - “My copy at Whombat Link will be deleted” → Link Backup or Link ended: the copies are kept 30 days, then deleted.
   Turning it on again within those days carries on with the same copies; Turn on shows only while Whombat Link runs.
   The account page says the day a gone Whombat's copies are deleted.
-- “The card says every 6 hours, but Link copies once a day” → both are right: the card's chips are the main place's
-  (how often backups are made, the space they take there); the line of the copy at Whombat Link says its own (once a
-  day, and the account's space used there).
+- “At home says every 6 hours, but Link copies once a day” → both are right: each place has its own card. At home is
+  how often backups are made and the space they take there; Away from home is the copy at Whombat Link, made once a
+  day from the newest backup at home, and the account's space used there.
+- “Does the copy at Link come from my NAS?” → yes: the Whombat reads the backups at the main place and copies the newest
+  to the place away from home. While the main place is off, no copy is made; the Away from home card says when it last copied, and why once it
+  keeps failing.
 - “Old backups aren’t cleared” → the place doesn’t let Whombat delete; they clear them there.
 - “An update waits for a backup” → a backup place is needed first; it goes ahead after the next backup.
 - “The restore test didn’t run” → `whats_protected`: Manage is off, no space, no backup to test, it took over an hour,

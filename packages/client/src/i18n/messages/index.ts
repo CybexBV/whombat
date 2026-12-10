@@ -3,6 +3,7 @@
  * here into the flat catalogs `../catalog.ts` spreads in.
  */
 import type { MessageCatalog } from '@whombat/core/i18n';
+import { BACKUP_CARDS_WORDS } from './backupCards';
 import { BACKUP_LOOK_WORDS } from './backupLook';
 import { BACKUP_OFFSITE_WORDS } from './backupOffsite';
 import { BACKUP_OPTIONS_WORDS } from './backupOptions';
@@ -45,6 +46,7 @@ const AREAS = [
   KIT_BACKUP_WORDS,
   BACKUP_LOOK_WORDS,
   BACKUP_OFFSITE_WORDS,
+  BACKUP_CARDS_WORDS,
   LINK_OFFER_WORDS,
   BACKUP_OPTIONS_WORDS,
   BACKUP_PLACES_WORDS,

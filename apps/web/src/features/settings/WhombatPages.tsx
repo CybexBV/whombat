@@ -55,7 +55,6 @@ import { TeamReportsAbout } from '../teamReports/TeamReportsAbout';
 import { VoiceSection } from '../voice/VoiceSection';
 import { AgentUpdatesSection } from './AgentUpdatesSwitch';
 import { BackupFileSection } from './BackupFileSection';
-import { BackupOffsiteSection } from './BackupOffsite';
 import { BackupOverview, useBackupOptionsShown } from './BackupOverview';
 import { BackupPlacesSection } from './BackupPlaces';
 import {
@@ -290,6 +289,17 @@ export function NetworkPage({ burrow }: { burrow: string }) {
 
 /* Backups ----------------------------------------------------------------------------------------------------- */
 
+/** The backups where a box answers them; a box from before lists only its places on the network, as it did. */
+function FixtureBackups({ agentName, burrow }: { agentName: string; burrow: string }) {
+  const shown = useBackupOptionsShown();
+  return (
+    <>
+      <BackupOverview agentName={agentName} burrow={burrow} />
+      {shown === 'no' ? <BackupPlacesSection /> : null}
+    </>
+  );
+}
+
 export function BackupsPage({ burrow, setUp }: { burrow: string; setUp: boolean }) {
   const { managed } = useAppServices();
   const appliance = useApplianceStatus();
@@ -299,12 +309,8 @@ export function BackupsPage({ burrow, setUp }: { burrow: string; setUp: boolean 
     <PartBody empty={T.nothingHere}>
       {managed ? <ApplianceSections appliance={appliance} /> : null}
       {!managed ? (
-        // Outside a managed Whombat (fixture mode) the backups and the places, where a box answers them.
-        <>
-          <BackupOverview agentName={assistant} burrow={burrow} />
-          <BackupPlacesSection />
-          <BackupOffsiteSection />
-        </>
+        // Outside a managed Whombat (fixture mode) the backups and their places, where a box answers them.
+        <FixtureBackups agentName={assistant} burrow={burrow} />
       ) : appliance.status ? (
         <ManagedBackups
           status={appliance.status}

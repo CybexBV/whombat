@@ -208,6 +208,15 @@ describe('TalkBack/VoiceOver reading order', () => {
     expect(inbox.indexOf('<NewChatButton')).toBeGreaterThan(inbox.indexOf('<FlatList'));
   });
 
+  it('reads the arrow between the two backup places just before the copy’s card it floats from', () => {
+    const cards = readFileSync(new URL('managed/BackupPlaceCards.tsx', SRC), 'utf8');
+    expect(cards).toMatch(/position:\s*'absolute'/);
+    expect(cards).not.toMatch(/zIndex|row-reverse/);
+    const away = cards.slice(cards.indexOf('export function AwayPlaceCard'));
+    expect(away.indexOf('<Seam')).toBeGreaterThan(0);
+    expect(away.indexOf('<Kicker')).toBeGreaterThan(away.indexOf('<Seam'));
+  });
+
   it('reads a screen’s tiles in the page’s order, as they are drawn over the cells', () => {
     // The tiles sit over the cells (`position: 'absolute'`), so their order in the tree is the page's widgets' order,
     // which the draft sorts by row then column; the cells under them are hidden from TalkBack, and nothing is raised.

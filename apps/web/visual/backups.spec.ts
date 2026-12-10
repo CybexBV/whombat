@@ -1,9 +1,10 @@
 /**
- * Settings → This Whombat → Backups, which has no mock for these states, as screenshot baselines
- * (`__screenshots__/backups.spec.ts/`), light and dark, 1440×900 (app backup-v2.md AP-6880…; reviewed against the
- * existing Backups part and the Settings tokens when taken): the page as fixture mode's box has it (backed up, can be
- * brought back), the top card failing (with Ask to fix it), behind, backing up now, just after Back up now, with a
- * backup that left something out, with the passkey's one calm line, and while the backup service isn't answering;
+ * Settings → This Whombat → Backups as screenshot baselines (`__screenshots__/backups.spec.ts/`), light and dark,
+ * 1440×900 (app backup-v2.md AP-6880…; design-handoff backup-places for the summary and the places' cards): the page as
+ * fixture mode's box has it (backed up at home, the open slot for a copy away from home), the places' cards with a copy
+ * at Whombat Link, that copy full, and both at phone width; the summary failing (with Ask to fix it), behind, backing
+ * up now, just after Back up now, with a backup that left something out, with the passkey's one calm line, and while
+ * the backup service isn't answering;
  * the line about older backups on a place used before; Details unfolded; one backup's page with a gap in what's in it
  * and “Bring things back from this backup” under its check. The states the box doesn't reach by itself are patched
  * into `backup.status`'s and the page notes' cached answers.
@@ -41,11 +42,64 @@ async function patchStatus(
 
 const days = (n: number) => new Date(Date.parse('2026-09-23T09:22:00Z') - n * 86_400_000).toISOString();
 
+/** A copy at Whombat Link, as `backup.status`'s summary says it; fixture mode's box has none. */
+const atLink = (patch: Record<string, unknown> = {}) => ({
+  provider: 'link',
+  display: 'Whombat Link',
+  endpoint: '',
+  bucket: '',
+  folder: '',
+  region: null,
+  state: 'ok',
+  configuredAt: days(20),
+  lastCopyAt: new Date(Date.parse('2026-09-23T09:22:00Z') - 8 * 3_600_000).toISOString(),
+  newestInCopyAt: days(0),
+  newestBackupAt: days(0),
+  backupsInCopy: 12,
+  failedAttempts: 0,
+  lastFailure: null,
+  nextTryAt: null,
+  lastClearedAt: null,
+  link: { quotaBytes: 50_000_000_000, usedBytes: 12_300_000_000, readOnly: false, deleteAt: null },
+  ...patch,
+});
+
 for (const theme of THEMES) {
   test(`Backups (${theme})`, async ({ page }) => {
     await open(page, theme);
     await settle(page);
     await expect(page).toHaveScreenshot(`page-${theme}.png`);
+  });
+
+  test(`the places' cards: two places, the copy full, a phone (${theme})`, async ({ page }) => {
+    await open(page, theme);
+    const where = page.locator('[data-backup-where]');
+    await patchStatus(page, {}, { offsite: atLink() });
+    await where.locator('article[data-backup-offsite-state="ok"]').waitFor();
+    await settle(page);
+    await expect(where).toHaveScreenshot(`places-two-${theme}.png`);
+
+    await patchStatus(
+      page,
+      {},
+      {
+        offsite: atLink({
+          state: 'failing',
+          lastCopyAt: days(3),
+          lastFailure: { at: days(0), step: 'full' },
+          link: { quotaBytes: 50_000_000_000, usedBytes: 50_000_000_000, readOnly: false, deleteAt: null },
+        }),
+      },
+    );
+    await where.locator('article[data-backup-offsite-state="failing"]').waitFor();
+    await settle(page);
+    await expect(where).toHaveScreenshot(`places-full-${theme}.png`);
+
+    await patchStatus(page, {}, { offsite: atLink() });
+    await page.setViewportSize({ width: 390, height: 900 });
+    await where.locator('article[data-backup-offsite-state="ok"]').waitFor();
+    await settle(page);
+    await expect(where).toHaveScreenshot(`places-phone-${theme}.png`);
   });
 
   test(`the top card's states (${theme})`, async ({ page }) => {

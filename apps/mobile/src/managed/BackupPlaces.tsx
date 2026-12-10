@@ -1,14 +1,15 @@
 /**
  * Backup places on the phone's Backups screen (Whombat backup-places.md BPL-04…BPL-10; app backup-places.md
- * AP-6717…AP-6722), the web's ON YOUR NETWORK in a settings card: each place's logo tile, name, one line and its one
- * action — Back up here (asked first in a sheet when another place keeps the backups, then the minute or two it takes
- * said in its row), Connect it first (the entry's connect screen, or Add a server for an Unraid or Linux computer),
- * Turn on Manage first (the server's page or the connection's), Set it up by hand (a sheet with the steps, the app to
- * paste with Copy, and Check it). A place with more than one location asks “Where on BlackBox?” in a sheet first
- * (backup-places.md BPL-13); the place in use names its location and offers Change, which moves the backups after a
- * confirm in the place's own terms, said plainly while it runs and followed past the session's wait (BPL-14, BPL-S20).
- * `CurrentPlaceRow` is BACKUPS' line naming the place in use. A box from before (`unknown_op`) shows nothing new. Rows,
- * words and actions are `@whombat/client`'s, so the web says the same.
+ * AP-6717…AP-6722): each place's logo tile, name, one line and its one action — Back up here (asked first in a sheet when
+ * another place keeps the backups, then the minute or two it takes said in its row), Connect it first (the entry's
+ * connect screen, or Add a server for an Unraid or Linux computer), Turn on Manage first (the server's page or the
+ * connection's), Set it up by hand (a sheet with the steps, the app to paste with Copy, and Check it). A place with more
+ * than one location asks “Where on BlackBox?” in a sheet first (backup-places.md BPL-13); the place in use offers Change
+ * there, which moves the backups after a confirm in the place's own terms, said plainly while it runs and followed past
+ * the session's wait (BPL-14, BPL-S20). `useBackupPlaceActions` holds all of it for the parts that show a place: the
+ * main place's card and the other places on the network (`BackupPlaceCards`), and on a page from before ON YOUR NETWORK
+ * (`BackupPlacesCard`) with `CurrentPlaceRow`, BACKUPS' line naming the place in use. A box from before
+ * (`unknown_op`) shows nothing new. Rows, words and actions are `@whombat/client`'s, so the web says the same.
  */
 import {
   accountsText,
@@ -28,9 +29,14 @@ import {
   waitForPlaceLocation,
 } from '@whombat/client/managed';
 import { useBackupPlaces, useReloadBackupPlaces } from '@whombat/client/react';
-import { type BackupPlaceByHand, sessionOps } from '@whombat/client/session';
+import {
+  type ApplianceSession,
+  type BackupPlaceByHand,
+  type BackupPlacesList,
+  sessionOps,
+} from '@whombat/client/session';
 import { type BackupPlace, backupPlaceText } from '@whombat/core/domain';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { connectionLogo } from '../data/connections';
 import { useI18n } from '../i18n';
@@ -120,26 +126,59 @@ type Changing = {
   change: NonNullable<ReturnType<typeof placeLocationChange>>;
 };
 
-/** ON YOUR NETWORK. `onChanged` follows a place that was set (BACKUPS reads its state again). */
-export function BackupPlacesCard({
+/** What a place's row says after its action: what was set up, or what went wrong. */
+export interface PlaceNote {
+  text: string;
+  error: boolean;
+}
+
+/** A place's one button as it stands now (its word while it runs, waiting while another place is busy). */
+export interface PlaceButton {
+  label: string;
+  /** What TalkBack reads: the word with the place's name. */
+  spoken: string;
+  disabled: boolean;
+  onPress: () => void;
+}
+
+/**
+ * The places on the network and what each one offers, shared by every part that shows one (the main place's card, the
+ * other places, ON YOUR NETWORK on a page from before): their rows, what runs, what each said, and the sheets that ask
+ * first. `sheets` goes on the screen once.
+ */
+export interface BackupPlaceActions {
+  list: BackupPlacesList | null | undefined;
+  rows: BackupPlaceRow[];
+  /** The place that keeps the backups now; null for a bucket, a server or the disk. */
+  current: BackupPlaceRow | null;
+  /** A new recovery kit is needed after a place was set up (a Whombat from before the passkey). */
+  kitNeeded: boolean;
+  /** What runs at a place now (“Setting up blackbox…”, “Moving the backups to …”); null while nothing does. */
+  progress: (row: BackupPlaceRow) => string | null;
+  /** The row's line: what runs, else its own. */
+  line: (row: BackupPlaceRow) => string;
+  note: (row: BackupPlaceRow) => PlaceNote | null;
+  button: (row: BackupPlaceRow) => PlaceButton | null;
+  sheets: ReactNode;
+}
+
+/** `onChanged` follows a place that was set (Backups reads its state again). */
+export function useBackupPlaceActions({
+  session,
   onChanged,
-  onKit,
 }: {
+  session: ApplianceSession;
   onChanged: () => void;
-  /** A Whombat from before the passkey: a new place needs a new recovery kit. Absent: the passkey locks it again. */
-  onKit?: (() => void) | undefined;
-}) {
+}): BackupPlaceActions {
   const { rawLocale } = useI18n();
   const W = backupPlacesText(rawLocale);
   const placeText = backupPlaceText(rawLocale);
-  const managed = useManagedOrThrow();
-  const { session } = managed;
   const navigation = useAppNavigation();
   const places = useBackupPlaces(session);
   const reload = useReloadBackupPlaces();
   const [working, setWorking] = useState<{ id: string; moving: string | null } | null>(null);
   const busy = working?.id ?? null;
-  const [notes, setNotes] = useState<Record<string, { text: string; error: boolean }>>({});
+  const [notes, setNotes] = useState<Record<string, PlaceNote>>({});
   const [asking, setAsking] = useState<Asking | null>(null);
   const [choosing, setChoosing] = useState<Choosing | null>(null);
   const [changing, setChanging] = useState<Changing | null>(null);
@@ -153,7 +192,6 @@ export function BackupPlacesCard({
     return () => controller.abort();
   }, []);
   const rows = backupPlaceRows(places.data, rawLocale);
-  if (rows.length === 0) return null;
   const placeOf = (id: string): BackupPlace | null => places.data?.places.find((p) => p.id === id) ?? null;
 
   const note = (id: string, text: string | null, error = false) =>
@@ -271,55 +309,34 @@ export function BackupPlacesCard({
     }
   };
 
-  return (
-    <>
-      <Card label={W.heading}>
-        {rows.map((row, i) => {
-          const a = row.action;
-          const running = busy === row.id;
-          const moving = running ? (working?.moving ?? null) : null;
-          return (
-            <PlaceLine
-              key={row.id}
-              first={i === 0}
-              mark={row.mark}
-              title={row.name}
-              line={moving ? W.moving(moving) : running ? W.settingUp(row.name) : row.line}
-              note={running ? null : (notes[row.id] ?? null)}
-              action={
-                a ? (
-                  <Button
-                    label={moving ? W.movingButton : running ? W.settingUpButton : a.label}
-                    variant="secondary"
-                    disabled={busy !== null}
-                    accessibilityLabel={
-                      a.kind === 'change'
-                        ? `${a.label}: ${W.whereTitle(row.name)}`
-                        : `${a.label}: ${row.name}`
-                    }
-                    onPress={() =>
-                      a.kind === 'use'
-                        ? backUpHere(row)
-                        : a.kind === 'change'
-                          ? setChoosing({ row, mode: 'change' })
-                          : a.kind === 'byHand'
-                            ? setByHand(row)
-                            : follow(row, a)
-                    }
-                  />
-                ) : null
-              }
-            />
-          );
-        })}
-        {kitNeeded && onKit ? (
-          <View style={{ padding: 16, gap: 12 }}>
-            <Note text={accountsText(rawLocale).newKit} />
-            <Button label={accountsText(rawLocale).saveKit} variant="secondary" onPress={onKit} />
-          </View>
-        ) : null}
-      </Card>
+  const progress = (row: BackupPlaceRow): string | null => {
+    if (busy !== row.id) return null;
+    const moving = working?.moving ?? null;
+    return moving ? W.moving(moving) : W.settingUp(row.name);
+  };
 
+  const button = (row: BackupPlaceRow): PlaceButton | null => {
+    const a = row.action;
+    if (!a) return null;
+    const running = busy === row.id;
+    const moving = running ? (working?.moving ?? null) : null;
+    return {
+      label: moving ? W.movingButton : running ? W.settingUpButton : a.label,
+      spoken: a.kind === 'change' ? `${a.label}: ${W.whereTitle(row.name)}` : `${a.label}: ${row.name}`,
+      disabled: busy !== null,
+      onPress: () =>
+        a.kind === 'use'
+          ? backUpHere(row)
+          : a.kind === 'change'
+            ? setChoosing({ row, mode: 'change' })
+            : a.kind === 'byHand'
+              ? setByHand(row)
+              : follow(row, a),
+    };
+  };
+
+  const sheets = (
+    <>
       <OneSheet
         visible={asking !== null}
         onClose={() => setAsking(null)}
@@ -378,6 +395,7 @@ export function BackupPlacesCard({
 
       {byHand ? (
         <ByHandSheet
+          session={session}
           row={byHand}
           busy={busy === byHand.id}
           error={notes[byHand.id]?.error ? notes[byHand.id]?.text : null}
@@ -393,6 +411,98 @@ export function BackupPlacesCard({
           }}
         />
       ) : null}
+    </>
+  );
+
+  return {
+    list: places.data,
+    rows,
+    current: rows.find((r) => r.current) ?? null,
+    kitNeeded,
+    progress,
+    line: (row) => progress(row) ?? row.line,
+    note: (row) => (busy === row.id ? null : (notes[row.id] ?? null)),
+    button,
+    sheets,
+  };
+}
+
+/** The places' rows, each with its logo, name, line, what it said and its one button. */
+export function PlaceRows({
+  actions,
+  rows,
+  first = true,
+}: {
+  actions: BackupPlaceActions;
+  rows: readonly BackupPlaceRow[];
+  /** The first row has no line above it. */
+  first?: boolean;
+}) {
+  return rows.map((row, i) => {
+    const b = actions.button(row);
+    return (
+      <PlaceLine
+        key={row.id}
+        first={first && i === 0}
+        mark={row.mark}
+        title={row.name}
+        line={actions.line(row)}
+        note={actions.note(row)}
+        action={
+          b ? (
+            <Button
+              label={b.label}
+              variant="secondary"
+              disabled={b.disabled}
+              accessibilityLabel={b.spoken}
+              onPress={b.onPress}
+            />
+          ) : null
+        }
+      />
+    );
+  });
+}
+
+/** After a place was set up on a Whombat from before the passkey: a new recovery kit, saved from here. */
+export function KitRow({ onKit, line = false }: { onKit: () => void; line?: boolean }) {
+  const { rawLocale } = useI18n();
+  const theme = useTheme();
+  return (
+    <View
+      style={{
+        padding: 16,
+        gap: 12,
+        borderTopWidth: line ? 1 : 0,
+        borderTopColor: theme.colors.line,
+      }}
+    >
+      <Note text={accountsText(rawLocale).newKit} />
+      <Button label={accountsText(rawLocale).saveKit} variant="secondary" onPress={onKit} />
+    </View>
+  );
+}
+
+/** ON YOUR NETWORK, on a page from before (a box without the place cards). */
+export function BackupPlacesCard({
+  onChanged,
+  onKit,
+}: {
+  onChanged: () => void;
+  /** A Whombat from before the passkey: a new place needs a new recovery kit. Absent: the passkey locks it again. */
+  onKit?: (() => void) | undefined;
+}) {
+  const { rawLocale } = useI18n();
+  const { session } = useManagedOrThrow();
+  const actions = useBackupPlaceActions({ session, onChanged });
+  if (actions.rows.length === 0) return null;
+  return (
+    <>
+      <Card label={backupPlacesText(rawLocale).heading}>
+        <PlaceRows actions={actions} rows={actions.rows} />
+        {actions.kitNeeded && onKit ? <KitRow onKit={onKit} /> : null}
+      </Card>
+      {actions.sheets}
     </>
   );
 }
@@ -510,12 +620,14 @@ function WhereSheet({
  * app answers. The app is asked for when the sheet opens (it holds the user's bcrypt line, never the password).
  */
 function ByHandSheet({
+  session,
   row,
   busy,
   error,
   onClose,
   onCheck,
 }: {
+  session: ApplianceSession;
   row: BackupPlaceRow;
   busy: boolean;
   error: string | null | undefined;
@@ -524,7 +636,6 @@ function ByHandSheet({
 }) {
   const { rawLocale } = useI18n();
   const W = backupPlacesText(rawLocale);
-  const { session } = useManagedOrThrow();
   const theme = useTheme();
   const [sheet, setSheet] = useState<BackupPlaceByHand | 'failed' | null>(null);
   useEffect(() => {

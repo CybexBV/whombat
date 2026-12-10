@@ -1,36 +1,44 @@
 /**
  * Settings → This Whombat → Backups (app backup-options.md AP-6800…, backup-v2.md AP-6880…), in the fixture world: the
- * top card with the settings as chips and whether it can be brought back, Back up now saying “Backed up just now” once
- * it is made, the older backups still on the box with Move and Remove, the list with Show all and one backup's page with
+ * summary with whether it can be brought back, the At home card with the settings, Back up now saying “Backed up just
+ * now” once it is made, the older backups still on the box with Move and Remove, the list with Show all and one backup's page with
  * what's in it and its check, Details, the options dialog's Save, the same page while the backup service isn't
  * answering, the line about older backups on a place used before, and a box from before showing only what it showed
  * before. Words come from the shared text, so rewording doesn't mean editing these.
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { backupOptionsText, earlierPlacesLine, offsiteText } from '@whombat/client/managed';
+import { backupCardsText, backupOptionsText, earlierPlacesLine } from '@whombat/client/managed';
 import { describe, expect, it } from 'vitest';
 import { fixtureServices, renderApp } from '../../test/renderApp';
 
 const T = backupOptionsText('en');
+const C = backupCardsText('en');
 
 const PATH = '/settings?tab=appliance&section=backups';
-const hero = () => screen.findByRole('region', { name: T.backedUp('2 hours ago') });
+// No copy away from home in the fixture world: blackbox at home keeps the backups.
+const hero = () => screen.findByRole('region', { name: C.summary.atHome });
+const home = () => screen.findByRole('article', { name: C.kicker.home });
 const list = () => document.querySelector('[data-backup-list]') as HTMLElement;
 const rows = () => list().querySelectorAll('[data-backup]').length;
 
 describe('Backups', () => {
-  it('answers “am I safe?” in the top card, with the settings as chips and the way back, the rest behind Details', async () => {
+  it('answers “am I safe?” on top, the settings on the At home card, the rest behind Details', async () => {
     const user = userEvent.setup({ delay: null });
     renderApp(PATH, fixtureServices());
     const card = await hero();
     expect(card.getAttribute('data-state')).toBe('ok');
-    expect(within(card).getByText(/^On blackbox · next one at \d\d:00 · the oldest is from/)).toBeTruthy();
-    const chips = within(card).getByRole('list', { name: T.chipsLabel });
-    for (const chip of [T.chips.frequency['6h'], T.chips.keptYear])
-      expect(within(chips).getByText(chip)).toBeTruthy();
-    expect(within(chips).getByText(/^Checked \w+/)).toBeTruthy();
-    expect(within(chips).getByText(/6\.2\sGB used · 1\.9\sTB free/)).toBeTruthy();
+    expect(within(card).getByText(/^Checked \w+/)).toBeTruthy();
+    // When, how often, how long and the space are the place's own, on its card.
+    const place = await home();
+    expect(within(place).getByText('blackbox')).toBeTruthy();
+    expect(within(place).getByText(T.backedUp('2 hours ago'))).toBeTruthy();
+    expect(within(place).getByText(new RegExp(`^${T.chips.frequency['6h']} · .*\\d\\d:00$`))).toBeTruthy();
+    expect(within(place).getByText(new RegExp(`^${T.chips.keptYear} · oldest`))).toBeTruthy();
+    expect(within(place).getByText(/6\.2\sGB used/)).toBeTruthy();
+    expect(within(place).getByText(/1\.9\sTB free/)).toBeTruthy();
+    // No copy away from home yet: the open slot offers one.
+    expect(await screen.findByRole('article', { name: C.kicker.away })).toBeTruthy();
     // “Can be brought back” is part of being backed up; no passkey ask while a passkey holds the key.
     expect(within(card).getByText(T.wayBack.ready)).toBeTruthy();
     expect(card.querySelector('[data-backup-passkey]')).toBeNull();
@@ -97,7 +105,7 @@ describe('Backups', () => {
     await waitFor(() => expect(document.querySelector('[data-needs="local"]')).toBeNull());
   });
 
-  it('saves the options all at once, and the card says them', async () => {
+  it('saves the options all at once, and the At home card says them', async () => {
     const user = userEvent.setup({ delay: null });
     renderApp(PATH, fixtureServices());
     const card = await hero();
@@ -114,8 +122,9 @@ describe('Backups', () => {
     expect(within(dialog).getByText(/^Use at most 50\sGB/)).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: T.dialog.save }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(await within(card).findByText(T.chips.frequency.hourly)).toBeTruthy();
-    expect(within(card).getByText(T.chips.kept90)).toBeTruthy();
+    const place = await home();
+    expect(await within(place).findByText(new RegExp(`^${T.chips.frequency.hourly} ·`))).toBeTruthy();
+    expect(within(place).getByText(new RegExp(`^${T.chips.kept90}`))).toBeTruthy();
   });
 
   it('stays on this page while the backup service isn’t answering, says so and offers Ask to fix it', async () => {
@@ -143,7 +152,7 @@ describe('Backups', () => {
     await screen.findByRole('heading', { name: 'On your network' });
     expect(document.querySelector('[data-backup-hero]')).toBeNull();
     expect(document.querySelector('[data-backup-list]')).toBeNull();
-    // Nor a copy somewhere else.
-    expect(screen.queryByRole('region', { name: offsiteText().title })).toBeNull();
+    // Nor a copy away from home.
+    expect(screen.queryByRole('article', { name: C.kicker.away })).toBeNull();
   });
 });

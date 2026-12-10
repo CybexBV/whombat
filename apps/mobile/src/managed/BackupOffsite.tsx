@@ -1,68 +1,80 @@
 /**
- * This Whombat → Backups, A COPY SOMEWHERE ELSE (Whombat docs/decisions/offsite-copy.md), the web's section on the
- * phone: without a copy, one line that says why and *Keep a copy somewhere else*, which opens the form in the card;
- * with one, where it is, when it last copied, how many backups it holds, what went wrong and when Whombat tries again,
- * *Copy now*, *Change* and *Stop keeping a copy*. For the owner, while Whombat Link offers Link Backup (Whombat
- * docs/decisions/link-per-account.md), Whombat Link as the place, turned on in the card with the Subscription Terms
- * ticked; once on, its space used and *Turn off*. After it ended, until when the copy is kept, *Turn on* only while
- * Link offers Link Backup again, and *Stop using it here*, which lets only this Whombat go of it. The words and views
- * are `@whombat/client`'s (`offsiteView`, `offsiteInput`, `offsiteLinkChoice`), so the web says the same. A box from
- * before doesn't name a copy in its summary: nothing is shown.
+ * This Whombat → Backups, the copy away from home (Whombat docs/decisions/offsite-copy.md): what its card and the open
+ * slot do on the phone (`BackupPlaceCards`). The storage's form (a bucket: set up, or changed), Whombat Link with the
+ * Subscription Terms to tick (for the owner, while Link offers Link Backup: Whombat docs/decisions/link-per-account.md),
+ * *Copy now*, and stopping the copy after a confirm in its own words (Turn off, Stop keeping a copy, Stop using it
+ * here). The open form shows in the card in place of what it says. The words and views are `@whombat/client`'s
+ * (`backupAwayCard`, `offsiteInput`, `offsiteLinkInput`), so the web says the same. A box from before doesn't name a
+ * copy in its summary (`offsite` undefined): nothing is shown.
  */
 
 import {
   OFFSITE_PRESETS,
   type OffsiteForm,
+  type OffsiteRemoveWords,
   offsiteErrorText,
   offsiteFormFrom,
   offsiteInput,
-  offsiteLinkChoice,
   offsiteLinkDialogText,
   offsiteLinkInput,
   offsiteText,
-  offsiteView,
   SUBSCRIPTION_TERMS_URL,
   SUBSCRIPTION_TERMS_VERSION,
 } from '@whombat/client/managed';
 import {
   useBackupOffsiteActions,
   useBackupOffsiteLinkChoice,
-  useBackupPlaces,
   useFollowOffsiteCopy,
 } from '@whombat/client/react';
 import type { ApplianceSession } from '@whombat/client/session';
-import { interpolate } from '@whombat/core/i18n';
-import type { BackupOffsite } from '@whombat/protocol/session';
-import { useState } from 'react';
+import type { BackupOffsite, BackupOffsiteLinkChoice } from '@whombat/protocol/session';
+import { type ReactNode, useState } from 'react';
 import { Alert, Linking, Pressable, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Button } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
-import { Card, ErrorLine, Field, Note, Row } from './ui';
+import { ErrorLine, Field, Note } from './ui';
 import { useBackupServiceStatus } from './useBackups';
 
-export function BackupOffsiteCard({ session }: { session: ApplianceSession }) {
+/** What the copy's card says after an action: a copy on its way, or what went wrong. */
+export interface AwayNote {
+  text: string;
+  error: boolean;
+}
+
+export interface BackupAwayActions {
+  /** `summary.offsite`: undefined while the box doesn't say (nothing shown), null without a copy. */
+  offsite: BackupOffsite | null | undefined;
+  /** Whombat Link as the place, for the owner (`backup.offsite`'s `link`). */
+  linkOffer: BackupOffsiteLinkChoice | null;
+  /** Link offers Link Backup now. */
+  linkAvailable: boolean;
+  /** The open form (the storage's, or Whombat Link's terms), shown in the card in place of what it says. */
+  form: ReactNode;
+  note: AwayNote | null;
+  say: (note: AwayNote | null) => void;
+  copying: boolean;
+  copyNow: () => void;
+  /** The storage's form: to set one up, or to change the copy's (at Link: to use one instead). */
+  openForm: () => void;
+  /** Whombat Link's terms to tick, then *Turn on*. */
+  openLink: () => void;
+  /** Stops the copy after the confirm in its own words. */
+  remove: (words: OffsiteRemoveWords) => void;
+}
+
+export function useBackupAway(session: ApplianceSession): BackupAwayActions {
   const { rawLocale } = useI18n();
-  const theme = useTheme();
   const W = offsiteText(rawLocale);
   const status = useBackupServiceStatus(session);
-  const places = useBackupPlaces(session);
   const actions = useBackupOffsiteActions(session);
-  const [editing, setEditing] = useState(false);
-  const [linking, setLinking] = useState(false);
-  const [note, setNote] = useState<{ text: string; error: boolean } | null>(null);
-  const offsite = status.data?.summary.offsite;
-  // Whombat Link as the place: for the owner, only while Link offers Link Backup, and not when the copy is there already.
   const linkOffer = useBackupOffsiteLinkChoice(session);
-  const linkAvailable = linkOffer?.available === true;
-  const linkChoice = offsiteLinkChoice(linkOffer, rawLocale);
-  const choice = offsite?.provider === 'link' ? null : linkChoice;
+  const [open, setOpen] = useState<'storage' | 'link' | null>(null);
+  const [note, setNote] = useState<AwayNote | null>(null);
+  const offsite = status.data?.summary.offsite;
   useFollowOffsiteCopy(offsite?.state);
-  // A box from before (or one whose backup service isn't answering now) doesn't say: nothing to show or offer.
-  if (offsite === undefined) return null;
-  const placeName = places.data?.places.find((p) => p.id === places.data?.currentPlaceId)?.name ?? null;
 
   const copyNow = async () => {
     setNote(null);
@@ -74,8 +86,7 @@ export function BackupOffsiteCard({ session }: { session: ApplianceSession }) {
     }
   };
 
-  const askRemove = (copy: BackupOffsite) => {
-    const words = offsiteView(copy, rawLocale, { linkAvailable }).remove;
+  const remove = (words: OffsiteRemoveWords) =>
     Alert.alert(words.title, words.lead, [
       { text: W.form.cancel, style: 'cancel' },
       {
@@ -89,92 +100,49 @@ export function BackupOffsiteCard({ session }: { session: ApplianceSession }) {
         },
       },
     ]);
-  };
 
-  // Whombat Link as the place: what it gives and *Turn on*, then the terms to tick in the card. A read-only copy at
-  // Link turns on again from its own *Turn on* (only while Link offers Link Backup), with the same form.
-  const linkForm = linking ? (
-    <View style={{ padding: 16, borderTopWidth: 1, borderTopColor: theme.colors.line }}>
+  const close = () => setOpen(null);
+  const form =
+    open === 'link' ? (
       <LinkFormView
-        onCancel={() => setLinking(false)}
+        onCancel={close}
         onSave={async (terms) => {
           await actions.set.mutateAsync(offsiteLinkInput(terms));
-          setLinking(false);
+          close();
           setNote(null);
         }}
       />
-    </View>
-  ) : null;
-  const linkPart = choice
-    ? (linkForm ?? (
-        <>
-          <Row title={choice.title} body={choice.meta} />
-          <View style={{ paddingHorizontal: 16, paddingBottom: 16 }}>
-            <Button label={choice.turnOn} variant="secondary" onPress={() => setLinking(true)} />
-          </View>
-        </>
-      ))
-    : null;
-
-  const form = editing ? (
-    <View style={{ padding: 16 }}>
+    ) : open === 'storage' ? (
       <OffsiteFormView
-        offsite={offsite}
-        onCancel={() => setEditing(false)}
+        offsite={offsite ?? null}
+        onCancel={close}
         onSave={async (input) => {
           await actions.set.mutateAsync(input);
-          setEditing(false);
+          close();
           setNote(null);
         }}
       />
-    </View>
-  ) : null;
+    ) : null;
 
-  if (!offsite)
-    return (
-      <Card label={W.title}>
-        {form ?? (
-          <View style={{ padding: 16, gap: 12 }}>
-            <Note text={placeName ? interpolate(W.lead, { place: placeName }) : W.leadNoPlace} />
-            {note ? note.error ? <ErrorLine text={note.text} /> : <Note text={note.text} /> : null}
-            <Button label={W.setUp} variant="secondary" onPress={() => setEditing(true)} />
-          </View>
-        )}
-        {form ? null : linkPart}
-      </Card>
-    );
-
-  const view = offsiteView(offsite, rawLocale, { linkAvailable });
-  return (
-    <Card label={W.title}>
-      <Row first dot={view.line.dot} title={view.line.text} />
-      {view.rows.map((row) => (
-        <Row key={row.label} title={row.value} meta={row.label} />
-      ))}
-      {form ?? (
-        <View style={{ padding: 16, gap: 12, borderTopWidth: 1, borderTopColor: 'transparent' }}>
-          {view.problem ? <ErrorLine text={view.problem} /> : null}
-          {view.kept ? <Note text={view.kept} /> : null}
-          {note ? note.error ? <ErrorLine text={note.text} /> : <Note text={note.text} /> : null}
-          <Note text={view.sameRule} />
-          {view.turnOn ? (
-            <Button label={W.link.turnOn} variant="secondary" onPress={() => setLinking(true)} />
-          ) : view.readOnly ? null : (
-            <Button
-              label={actions.copyNow.isPending || !view.canCopy ? W.copyingNow : W.copyNow}
-              variant="secondary"
-              busy={actions.copyNow.isPending}
-              disabled={!view.canCopy}
-              onPress={() => void copyNow()}
-            />
-          )}
-          <Button label={W.change} variant="secondary" onPress={() => setEditing(true)} />
-          <Button label={view.remove.label} variant="quiet" onPress={() => askRemove(offsite)} />
-        </View>
-      )}
-      {form ? null : (linkPart ?? linkForm)}
-    </Card>
-  );
+  return {
+    offsite,
+    linkOffer,
+    linkAvailable: linkOffer?.available === true,
+    form,
+    note,
+    say: setNote,
+    copying: actions.copyNow.isPending,
+    copyNow: () => void copyNow(),
+    openForm: () => {
+      setNote(null);
+      setOpen('storage');
+    },
+    openLink: () => {
+      setNote(null);
+      setOpen('link');
+    },
+    remove,
+  };
 }
 
 /** Whombat Link keeps the copy: what it does in two sentences, the Subscription Terms to tick, and *Turn on*. */

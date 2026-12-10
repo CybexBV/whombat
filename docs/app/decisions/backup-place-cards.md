@@ -1,0 +1,20 @@
+# Backups' places as cards (AP-10200…AP-10209)
+
+John, 2026-12-10, after turning Link Backup on beside his NAS: “show multiple cards when there are multiple backup
+methods active … make it look pretty.” He approved the mockup (`docs/design-handoff/backup-places/index.html`) and asked
+for it in full. Backups above the list becomes a summary and one card per place, on the web (desktop and phone width)
+and the phone app. Words and views are `@whombat/client/managed` `backup-cards.ts` (`backupSummary`, `backupHomeCard`,
+`backupAwayCard`, `backupOfferCard`, `backupOthers`); the top card's states stay those of
+[backup-v2.md](backup-v2.md) AP-6880…AP-6886.
+
+| ID | Decision | Why |
+|---|---|---|
+| AP-10200 | **The summary says how many places keep the backups** while all is well: “Safe in two places” once the copy away from home has copied, “Safe at home” when the main place is at home (a place on the network or the disk), else the old “Backed up …”. Anything wrong at the main place keeps its own title, tone and shield (AP-6880); so do a backup that left something out and no passkey that opens the backups yet. | The one line answers “am I safe?” and never claims more than is true. |
+| AP-10201 | **When only the copy away from home needs the person** (it fails, or only reads at Link) the summary says “Your copy away from home needs you” with an amber shield, and a tick says when it last copied. | A full Link space mustn't hide behind a green shield. |
+| AP-10202 | **Ticks replace the chips on the summary**: the way back (a check when ready, a key while saving or unverified), the weekly check (ok or failed) and the away copy's warning. How often, how long and the space move to the main place's card. | The chips were the main place's and were read as the copy's (“every 6 hours” beside Link's once a day). |
+| AP-10203 | **One card per place, side by side**: the main place (“At home”, or “Main place” for a bucket or an SFTP server) and the copy away from home, each with its mark, name and what it is, its state with a dot, how often, how long it keeps them, its space as a bar, and its count. On a narrow page (under 560 px of content) they stack and the arrow between them points down with how often a copy is made. | Two methods read as two places, each with its own rhythm and space. |
+| AP-10204 | **The At home card's Change** opens “Where on …?” when the place in use has more than one location, else unfolds More places on your network; a move's progress and result show on the card. | The place in use lives on its card, not in the list. |
+| AP-10205 | **The away card's main button** is Turn on (a read-only Link copy while Link offers it again), *What can I do?* while it needs the person (it starts the assistant's thread with what is wrong), else Copy now; the rest is in its ⋯ menu: Copy now when not the main button, Change (“Use your own storage instead” at Link), “Use Whombat Link instead” for a bucket while Link is offered, and the stop (Turn off, Stop keeping a copy, Stop using it here) in the serious colour. | One clear action per state; stopping is never one tap away. |
+| AP-10206 | **Without a copy away from home the second card is an open slot** (dashed, no fill): why a copy helps, Whombat Link with Turn on (for the owner, while offered; “On for your account” and its space when another Whombat turned it on) and Your own storage with Set up. A box that doesn't say anything about a copy shows neither. | An empty card would read as a broken place. |
+| AP-10207 | **More places on your network fold into one row** (up to three marks, “N more could keep your backups”, their names) with Show and Hide; unfolded, each keeps its one action (AP-6700…). The old ON YOUR NETWORK list and A COPY SOMEWHERE ELSE section leave this page; a box from before keeps its list. | The page stays about where the backups are now. |
+| AP-10208 | **Needs you wraps on a phone**: its text keeps at least 240 px and its buttons take the next line. | The text was squeezed to a word a line. |

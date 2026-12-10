@@ -27,7 +27,7 @@ import {
 import { useBackupPlaces, useReloadBackupPlaces } from '@whombat/client/react';
 import { type BackupPlaceByHand, sessionOps } from '@whombat/client/session';
 import type { BackupPlace } from '@whombat/core/domain';
-import { type MouseEvent, useEffect, useId, useRef, useState } from 'react';
+import { type MouseEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { useAppServices } from '../../app/providers';
 import { useNavigateHref } from '../../app/routing/navigation';
 import { Button, ButtonLink } from '../../components/Button';
@@ -89,11 +89,34 @@ type Changing = {
 /** What a row is busy with: setting the place up, or moving its backups to another location on it. */
 type Busy = { id: string; moving: string | null };
 
+/** What the places on the network offer, shared by the list and the At home card's Change. */
+export interface BackupPlacesFlow {
+  rows: BackupPlaceRow[];
+  /** One place's row with its one action. */
+  renderRow: (row: BackupPlaceRow) => ReactNode;
+  /** “Save a new recovery kit”, once a new place needs one. */
+  kitRow: ReactNode;
+  /** The asks, “Where on …?” and the by-hand sheet. */
+  dialogs: ReactNode;
+  /** Where on the place in use, chosen again. */
+  changeWhere: (row: BackupPlaceRow) => void;
+  /** What a place is busy with now (“Moving your backups to …”), else null. */
+  progress: (id: string) => string | null;
+  /** What last happened to a place (done, or why not). */
+  note: (id: string) => { text: string; error: boolean } | null;
+}
+
 /**
- * ON YOUR NETWORK. `onChanged` follows a place that was set (BACKUPS reads its state again); `onKit` saves a new
+ * The places' actions. `onChanged` follows a place that was set (BACKUPS reads its state again); `onKit` saves a new
  * recovery kit, which a new destination needs (absent outside a managed Whombat).
  */
-export function BackupPlacesSection({ onChanged, onKit }: { onChanged?: () => void; onKit?: () => void }) {
+export function useBackupPlacesFlow({
+  onChanged,
+  onKit,
+}: {
+  onChanged?: () => void;
+  onKit?: () => void;
+}): BackupPlacesFlow {
   const { session } = useAppServices();
   const places = useBackupPlaces(session);
   const reload = useReloadBackupPlaces();
@@ -113,7 +136,6 @@ export function BackupPlacesSection({ onChanged, onKit }: { onChanged?: () => vo
     return () => controller.abort();
   }, []);
   const rows = backupPlaceRows(places.data, currentLocale());
-  if (rows.length === 0) return null;
   const placeOf = (id: string): BackupPlace | null => places.data?.places.find((p) => p.id === id) ?? null;
 
   const note = (id: string, text: string | null, error = false) =>
@@ -216,35 +238,34 @@ export function BackupPlacesSection({ onChanged, onKit }: { onChanged?: () => vo
     if (change) setChanging({ row, location, change });
   };
 
-  return (
-    <section className={styles.section} aria-label={W.heading} data-backup-places>
-      <SectionLabel as="h2">{W.heading}</SectionLabel>
-      <div className={styles.card}>
-        {rows.map((row) => (
-          <PlaceRow
-            key={row.id}
-            row={row}
-            busy={busy === row.id}
-            moving={busy === row.id ? (working?.moving ?? null) : null}
-            disabled={busy !== null}
-            note={notes[row.id] ?? null}
-            onUse={() => backUpHere(row)}
-            onChange={() => setChoosing({ row, mode: 'change' })}
-            onByHand={() => setByHand(row)}
-          />
-        ))}
-        {kitNeeded && onKit ? (
-          <div className={styles.row}>
-            <div className={styles.rowMain}>
-              <span className={styles.rowMeta}>{ACCOUNTS_TEXT.newKit}</span>
-            </div>
-            <Button variant="secondary" size="sm" onClick={onKit}>
-              {ACCOUNTS_TEXT.saveKit}
-            </Button>
-          </div>
-        ) : null}
-      </div>
+  const renderRow = (row: BackupPlaceRow) => (
+    <PlaceRow
+      key={row.id}
+      row={row}
+      busy={busy === row.id}
+      moving={busy === row.id ? (working?.moving ?? null) : null}
+      disabled={busy !== null}
+      note={notes[row.id] ?? null}
+      onUse={() => backUpHere(row)}
+      onChange={() => setChoosing({ row, mode: 'change' })}
+      onByHand={() => setByHand(row)}
+    />
+  );
 
+  const kitRow =
+    kitNeeded && onKit ? (
+      <div className={styles.row}>
+        <div className={styles.rowMain}>
+          <span className={styles.rowMeta}>{ACCOUNTS_TEXT.newKit}</span>
+        </div>
+        <Button variant="secondary" size="sm" onClick={onKit}>
+          {ACCOUNTS_TEXT.saveKit}
+        </Button>
+      </div>
+    ) : null;
+
+  const dialogs = (
+    <>
       <Modal open={asking !== null} onOpenChange={(open) => !open && setAsking(null)} width="md">
         {asking ? (
           <div className={tw.dialog}>
@@ -332,6 +353,36 @@ export function BackupPlacesSection({ onChanged, onKit }: { onChanged?: () => vo
           }}
         />
       ) : null}
+    </>
+  );
+
+  return {
+    rows,
+    renderRow,
+    kitRow,
+    dialogs,
+    changeWhere: (row) => setChoosing({ row, mode: 'change' }),
+    progress: (id) => {
+      if (busy !== id) return null;
+      const name = rows.find((r) => r.id === id)?.name ?? '';
+      return working?.moving ? W.moving(working.moving) : W.settingUp(name);
+    },
+    note: (id) => notes[id] ?? null,
+  };
+}
+
+/** ON YOUR NETWORK, every place in one list: the page Whombats from before show. */
+export function BackupPlacesSection({ onChanged, onKit }: { onChanged?: () => void; onKit?: () => void }) {
+  const flow = useBackupPlacesFlow({ ...(onChanged ? { onChanged } : {}), ...(onKit ? { onKit } : {}) });
+  if (flow.rows.length === 0) return null;
+  return (
+    <section className={styles.section} aria-label={W.heading} data-backup-places>
+      <SectionLabel as="h2">{W.heading}</SectionLabel>
+      <div className={styles.card}>
+        {flow.rows.map(flow.renderRow)}
+        {flow.kitRow}
+      </div>
+      {flow.dialogs}
     </section>
   );
 }

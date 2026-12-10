@@ -339,10 +339,17 @@ is kept in memory. The demo world's Home box starts the move from its first step
 it reads none.
 
 This Whombat → Backups is one page on the web and the phone, its words and views `@whombat/client/managed`'s
-(`backup-options.ts`): the top card follows where the backups stand (backing up now, the last backup didn't work with
-*Ask {assistant} to fix it*, behind, backed up just now, its shield likewise), says what the last backup left out and
-whether the Whombat can be brought back, or — one rule for both apps, `backupPasskeyAsked` — asks once for the passkey's
-setup (`setUpOnePasskey`, from every setup button); then the older backups still on the box, the list by day with each backup's
+(`backup-options.ts`, `backup-cards.ts`): the top card follows where the backups stand (backing up now, the last backup
+didn't work with *Ask {assistant} to fix it*, behind, backed up just now, its shield likewise), its title saying in one
+line how safe they are (`backupSummary`: safe in two places, safe at home, or the copy away from home needs you), its
+ticks whether the Whombat can be brought back, the weekly check and the last copy away, and says what the last backup
+left out, or — one rule for both apps, `backupPasskeyAsked` — asks once for the passkey's setup (`setUpOnePasskey`,
+from every setup button); then Where your backups are, one card per place side by side (stacked on a narrow screen):
+At home, the main place (`backupHomeCard`: how often, how long it keeps them, the space, Change for another location),
+and Away from home, the copy (`backupAwayCard`: when it last copied, its own rhythm and keep, the space at Whombat
+Link, its problem; Copy now or What can I do? and a ⋯ menu, `awayCardButtons`), or while there is none an offer of
+Whombat Link and own storage (`backupOfferCard`); the other places on the network fold into one row with Show
+(`backupOthers`); then the older backups still on the box, the list by day with each backup's
 page (what's in it from its own coverage), and Details (where they are kept, who clears them, checking the newest, the
 optional paper copy printed or saved from `paperCopyText`). A Whombat from before the passkey keeps its recovery kit's
 rows. Bringing a Whombat back is a full-screen flow of its own session (the web's `/appliances/<device>/start` after a

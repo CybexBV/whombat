@@ -1,0 +1,409 @@
+/* Settings → This Whombat → Backups: one card per place (design-handoff backup-places). */
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  container-type: inline-size;
+}
+
+/* Two cards side by side; the middle column is the copy's arrow, as wide as nothing, on the gap between them. */
+.places {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 0 minmax(0, 1fr);
+  column-gap: 8px;
+}
+
+.places[data-single] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.place {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 16px 16px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+}
+
+.place[data-trouble] {
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+}
+
+.kicker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 500 10.5px var(--font-mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--mut);
+}
+
+.who {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-top: 12px;
+}
+
+.whoText {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.name {
+  font-size: 15.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.sub {
+  font-size: 13px;
+  color: var(--mut);
+  overflow-wrap: anywhere;
+}
+
+.markIcon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-small);
+  background: var(--sf);
+  color: var(--mut);
+}
+
+.markSmall {
+  width: 32px;
+  height: 32px;
+}
+
+.state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+.dot[data-tone="warn"] {
+  background: var(--warn);
+}
+
+.dot[data-tone="bad"] {
+  background: var(--bad);
+}
+
+.dot[data-tone="mut"] {
+  background: var(--mut);
+}
+
+.why {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--warn-text);
+}
+
+.facts {
+  display: grid;
+  gap: 9px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--ink2);
+}
+
+.facts li {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.facts li > svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--mut);
+}
+
+.meter {
+  margin-top: 14px;
+}
+
+.track {
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--sf2);
+  overflow: hidden;
+}
+
+.fill {
+  height: 100%;
+  min-width: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--brand);
+}
+
+.place[data-trouble] .fill {
+  background: var(--warn);
+}
+
+.meterText {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 0 0;
+  font: 400 12px var(--font-mono);
+  color: var(--mut);
+}
+
+.note,
+.error {
+  margin: 12px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink2);
+}
+
+.error {
+  color: var(--bad);
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 14px;
+}
+
+.count {
+  font: 400 12.5px var(--font-mono);
+  color: var(--mut);
+}
+
+.footActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The copy's arrow, on the seam between the cards. */
+.flow {
+  position: relative;
+  z-index: 1;
+}
+
+.flowDot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--line2);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--mut);
+  transform: translate(-50%, -50%);
+}
+
+.flowDown,
+.flowNote {
+  display: none;
+}
+
+/* No copy away from home yet: an open slot, not an empty card. */
+.offer {
+  border-style: dashed;
+  border-color: var(--line2);
+  background: transparent;
+}
+
+.lead {
+  margin: 12px 0 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink2);
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-top: 12px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button-large);
+  background: var(--sf);
+}
+
+.choiceText,
+.othersText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.choiceTitle {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.choiceMeta {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--mut);
+}
+
+/* ⋯ and its menu. */
+.menuWrap {
+  position: relative;
+}
+
+.menuButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--sf);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.menuButton:focus-visible {
+  outline: 2px solid var(--focus, var(--brand));
+  outline-offset: 2px;
+}
+
+.menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  min-width: 220px;
+  padding: 6px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-panel);
+  background: var(--sf);
+  box-shadow: var(--shadow-toast);
+}
+
+.menu button {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: none;
+  border-radius: var(--radius-small);
+  background: none;
+  color: var(--ink);
+  font: 400 14px var(--font-sans);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.menu button:hover,
+.menu button:focus-visible {
+  background: var(--sel);
+  outline: none;
+}
+
+.menu button:disabled {
+  color: var(--mut);
+  cursor: default;
+}
+
+.menu .menuSerious {
+  color: var(--bad);
+}
+
+/* MORE PLACES ON YOUR NETWORK, folded. */
+.others {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+}
+
+.stack {
+  display: flex;
+  flex: none;
+}
+
+.stack > * {
+  border-radius: var(--radius-small);
+  box-shadow: 0 0 0 2px var(--sf);
+}
+
+.stack > * + * {
+  margin-left: -8px;
+}
+
+/* A narrow page: the cards one above the other, the arrow pointing down with how often a copy is made. */
+@container (max-width: 560px) {
+  .places {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 9px;
+  }
+
+  .flowRight {
+    display: none;
+  }
+
+  .flowDown {
+    display: block;
+  }
+
+  .flowNote {
+    position: absolute;
+    top: 0;
+    left: calc(50% + 24px);
+    display: block;
+    padding: 1px 6px;
+    border-radius: var(--radius-tag-large);
+    background: var(--bg);
+    font: 500 10.5px var(--font-mono);
+    color: var(--mut);
+    white-space: nowrap;
+    transform: translateY(-50%);
+  }
+
+  .others {
+    flex-wrap: wrap;
+  }
+}

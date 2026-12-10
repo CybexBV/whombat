@@ -104,7 +104,6 @@ import { BOX_PAGE_TEXT } from '../../managed/pageText';
 import { FingerprintConfirm } from '../mobile/FingerprintConfirm';
 import { whatsNewOpensFresh } from '../whatsNew/freshPage';
 import { AgentUpdatesSection, AgentUpdatesSwitch } from './AgentUpdatesSwitch';
-import { BackupOffsiteSection } from './BackupOffsite';
 import { BackupOverview, useBackupOptionsShown } from './BackupOverview';
 import { BackupPlacesSection, CurrentPlaceRow } from './BackupPlaces';
 import { DevicesPasskeysArea } from './BoxPasskeysSection';
@@ -255,18 +254,14 @@ export function ManagedBackups({
   if (b.state !== 'unprotected' && (shown === 'yes' || shown === 'down'))
     return (
       <>
+        {/* The passkey locks the backups again after every move: no new kit to save (backup-passkey.md BPK-03). */}
         <BackupOverview
           agentName={agentName}
           {...(burrow ? { burrow } : {})}
           lastKnownAt={b.lastSuccessAt}
           onChanged={reload}
-        />
-        {/* The passkey locks the backups again after every move: no new kit to save (backup-passkey.md BPK-03). */}
-        <BackupPlacesSection
-          onChanged={reload}
           {...(!b.bringBack && managed.onKit ? { onKit: managed.onKit } : {})}
         />
-        <BackupOffsiteSection />
         {laterRow}
       </>
     );

@@ -622,6 +622,7 @@ decision gets a row in the section it belongs to.
 | AP-6880…AP-6912 | Backups say plainly how safe the Whombat is, on the web and the phone. (`docs/app/decisions/backup-v2.md`) | `docs/app/decisions/backup-v2.md` |
 | AP-6940…AP-6950 | Things are brought back from a backup's page, on the web and the phone. (`docs/app/decisions/backup-look.md`) | `docs/app/decisions/backup-look.md` |
 | AP-6960…AP-6964 | Bringing a Whombat back says names and what happened, never a device id. (`docs/app/decisions/backup-v2.md`) |
+| AP-10200…AP-10208 | Backups shows one card per place, at home and away from home, under a summary that says how safe it is. (`docs/app/decisions/backup-place-cards.md`) | `docs/app/decisions/backup-place-cards.md` |
 | AP-9724…AP-9728 | The demo world opens without a Whombat and says on every screen that it is a demo. (`docs/app/decisions/look-around.md`) | `docs/app/decisions/look-around.md` |
 | AP-9740…AP-9768 | The Android app keeps its connection and saved copy reliable on poor networks. (`docs/app/decisions/android-council.md`) | `docs/app/decisions/android-council.md` |
 | AP-10182…AP-10191 | Manage your Whombats is one page for every account, where each Whombat is opened, renamed, forgotten or removed, with Your homes after them. (`docs/app/decisions/account-home.md`) | `docs/app/decisions/account-home.md` |
