@@ -177,6 +177,24 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     }),
   });
 
+  // A new automation's editor: a static path, so `new` is never taken for a rule's id.
+  const ruleNew = createRoute({
+    getParentRoute: () => shell,
+    path: 'automations/new',
+    component: withScreens([HomeSectionScreen], function HomeBoxRuleNewRoute() {
+      return <HomeBoxPage view={{ kind: 'ruleEdit', rule: null }} />;
+    }),
+  });
+
+  const ruleEdit = createRoute({
+    getParentRoute: () => shell,
+    path: 'automations/$rule/edit',
+    component: withScreens([HomeSectionScreen], function HomeBoxRuleEditRoute() {
+      const { rule: id } = ruleEdit.useParams() as { rule: string };
+      return <HomeBoxPage key={id} view={{ kind: 'ruleEdit', rule: id }} />;
+    }),
+  });
+
   const rule = createRoute({
     getParentRoute: () => shell,
     path: 'automations/$rule',
@@ -198,6 +216,8 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     room,
     device,
     switchOver,
+    ruleNew,
+    ruleEdit,
     rule,
   ]);
 }

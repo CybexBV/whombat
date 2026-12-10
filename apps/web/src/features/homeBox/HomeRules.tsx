@@ -14,12 +14,12 @@ import {
   type HomeBoxApi,
   type HomeRuleNames,
   type HomeRulePageRunView,
-  type HomeRulesOptions,
   type HomeRulesShow,
   type HomeRunMark,
   type HomeSwitchOverView,
   type HomeViewOptions,
   homeRoomRulesCount,
+  homeRuleEditorWords,
   homeRuleHaLine,
   homeRuleNames,
   homeRulePageView,
@@ -39,13 +39,7 @@ import {
   type Overview,
 } from '@whombat/client/home-box';
 import { homeBoxQueryKey } from '@whombat/client/home-box/react';
-import {
-  fillWords,
-  type HomeAppApi,
-  type HomeRole,
-  homeAppError,
-  homeBoxName,
-} from '@whombat/client/home-box-app';
+import { fillWords, type HomeAppApi, homeAppError, homeBoxName } from '@whombat/client/home-box-app';
 import {
   type HomeRuleSwitching,
   type HomeRulesAll,
@@ -68,6 +62,8 @@ import {
   Info,
   type LucideIcon,
   Pause,
+  Pencil,
+  Plus,
   Search,
   Settings,
   SlidersVertical,
@@ -75,7 +71,7 @@ import {
   TriangleAlert,
   Zap,
 } from 'lucide-react';
-import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalTitle } from '../../components/Modal';
@@ -84,12 +80,14 @@ import { useToast } from '../../components/Toast';
 import { useLocaleWords } from '../../i18n/words';
 import { useHomeApi, useHomeBoxHere } from '../homeBoxApp/context';
 import c from './HomeControls.module.css';
+import { SceneEditorDialog } from './HomeRuleEditor';
 import x from './HomeRules.module.css';
 import styles from './HomeSection.module.css';
 import { useHomeControls } from './homeControls';
 import {
   BackLink,
   HomeLink,
+  homeRuleEditPath,
   homeRulePath,
   homeSwitchOverPath,
   Problem,
@@ -98,35 +96,15 @@ import {
   type Words,
 } from './homeParts';
 import { type RulesAssistant, type RulesAssistantAbout, useRulesAssistant } from './homeRulesAssistant';
+import { type HomeRulesHere, RulesContext, useHomeRulesHere } from './homeRulesContext';
 
 type RulesWords = ReturnType<typeof homeRulesWords>;
 
+const NO_DEVICES: never[] = [];
+
 /* What every automation screen shares ----------------------------------------------------------------------------- */
 
-interface HomeRulesHere {
-  app: HomeAppApi;
-  /** Where the Home box's pages start (`/homebox/<key>`). */
-  base: string;
-  role: HomeRole | null;
-  /** Owners and admins switch, delete and switch over. */
-  may: boolean;
-  /** The home's name, as the assistant's first message names it. */
-  home: string;
-  o: HomeRulesOptions;
-  /** The rooms in Rooms' order (floor, then room). */
-  roomOrder: readonly string[];
-  /** Every automation the Home box runs, all pages read. */
-  rules: ReturnType<typeof useHomeRules>;
-  switching: HomeRuleSwitching;
-  assistant: RulesAssistant | null;
-}
-
-const RulesContext = createContext<HomeRulesHere | null>(null);
-
-/** The shared Home box's automations, or null on a Whombat's own Home and on a Home box below 2.1. */
-export function useHomeRulesHere(): HomeRulesHere | null {
-  return useContext(RulesContext);
-}
+export { useHomeRulesHere };
 
 /** Whether the Home box open now runs automations and scenes (Home API 2.1). */
 export function useHomeRulesSpoken(): boolean {
@@ -205,6 +183,8 @@ export function HomeRulesProvider({
       home,
       o: { ...o, names, agent: assistant?.name ?? null },
       roomOrder: rooms.map((r) => r.id),
+      rooms,
+      devices: devices.data?.rows ?? NO_DEVICES,
       rules,
       switching,
       assistant,
@@ -306,6 +286,23 @@ function RuleSwitch({
   );
 }
 
+/** Edit: the automation's editor, for owners and admins; a program of the Home box's own has none. */
+function EditLink({ rule, label }: { rule: string; label: string }) {
+  const r = useHomeRulesHere() as HomeRulesHere;
+  const ew = useLocaleWords(homeRuleEditorWords);
+  return (
+    <Link
+      to={homeRuleEditPath(r.base, rule) as never}
+      className={cx(styles.btn, styles.small, styles.ghost, x.edit)}
+      aria-label={`${ew.open.edit} ${label}`}
+      data-home-rule-edit={rule}
+    >
+      <Icon icon={Pencil} size={15} />
+      {ew.open.edit}
+    </Link>
+  );
+}
+
 /* A row ---------------------------------------------------------------------------------------------------------- */
 
 /** One automation as its sentence, with its last run and why, where it stands with Home Assistant, and its switch. */
@@ -352,6 +349,7 @@ function RuleRow({ row, first }: { row: HomeRulesAll['rules'][number]; first: bo
         {r.may && r.assistant ? (
           <AssistantButton assistant={r.assistant} about={{ kind: 'rule', name: row.name }} kind="edit" />
         ) : null}
+        {r.may && row.kind === 'steps' ? <EditLink rule={row.rule} label={row.name} /> : null}
         {r.may ? (
           <RuleSwitch rule={row.rule} on={row.on} label={view.switchLabel} switching={r.switching} />
         ) : (
@@ -392,6 +390,7 @@ function SwitchOverBar({ view }: { view: HomeSwitchOverView }) {
 export function AutomationsTab({ w }: { w: Words }) {
   const r = useHomeRulesHere();
   const rw = useLocaleWords(homeRulesWords);
+  const ew = useLocaleWords(homeRuleEditorWords);
   const [find, setFind] = useState('');
   const [show, setShow] = useState<HomeRulesShow>('all');
   if (!r) return null;
@@ -459,9 +458,19 @@ export function AutomationsTab({ w }: { w: Words }) {
             option('off', rw.tab.off, view.counts.off),
           ]}
         />
-        {r.may && r.assistant ? (
+        {r.may ? (
           <span className={x.toolsEnd}>
-            <AssistantButton assistant={r.assistant} about={{ kind: 'new' }} kind="new" primary />
+            {r.assistant ? (
+              <AssistantButton assistant={r.assistant} about={{ kind: 'new' }} kind="new" />
+            ) : null}
+            <Link
+              to={homeRuleEditPath(r.base, null) as never}
+              className={cx(styles.btn, x.pri)}
+              data-home-rule-new=""
+            >
+              <Icon icon={Plus} size={16} />
+              {ew.open.newRule}
+            </Link>
           </span>
         ) : null}
       </div>
@@ -643,6 +652,7 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
             {r.may && r.assistant ? (
               <AssistantButton assistant={r.assistant} about={{ kind: 'rule', name: d.name }} kind="edit" />
             ) : null}
+            {r.may && d.kind === 'steps' ? <EditLink rule={d.rule} label={d.name} /> : null}
             {r.may ? (
               <span className={x.switchWord}>
                 <span aria-hidden="true">
@@ -1013,8 +1023,13 @@ export function ScenesCard({
 }) {
   const r = useHomeRulesHere();
   const rw = useLocaleWords(homeRulesWords);
+  const ew = useLocaleWords(homeRuleEditorWords);
   const { ctx } = useHomeControls();
   const { press, apply, clear } = useHomeSceneApply(r?.app ?? null);
+  // Owners and admins change the scenes here: Edit scenes turns the buttons into their editors, New scene adds one.
+  const [editing, setEditing] = useState(false);
+  const [open, setOpen] = useState<{ scene: string | null } | null>(null);
+  const rows = useHomeScenes(r?.app ?? null, room, !!r?.may && (editing || open !== null));
   const clearRef = useRef(clear);
   clearRef.current = clear;
   const line =
@@ -1038,7 +1053,8 @@ export function ScenesCard({
   }, [after]);
   if (!r) return null;
   const asks = r.may && r.assistant ? r.assistant : null;
-  if (!scenes.length && !asks) return null;
+  if (!scenes.length && !r.may) return null;
+  const opened = open?.scene ? (rows.data?.find((s) => s.scene === open.scene) ?? null) : null;
   const off = ctx.paused || !ctx.reachable;
   const outcome = press?.state === 'done' ? press.output.outcome : null;
   return (
@@ -1048,12 +1064,37 @@ export function ScenesCard({
         title={rw.scenes.title}
         sub={room ? rw.scenes.sub : rw.scenes.wholeHome}
         end={
-          asks ? (
-            <AssistantButton
-              assistant={asks}
-              about={{ kind: 'scenes', room: room ? roomName : null }}
-              kind={scenes.length ? 'edit' : 'new'}
-            />
+          r.may ? (
+            <>
+              {asks ? (
+                <AssistantButton
+                  assistant={asks}
+                  about={{ kind: 'scenes', room: room ? roomName : null }}
+                  kind={scenes.length ? 'edit' : 'new'}
+                />
+              ) : null}
+              {scenes.length ? (
+                <button
+                  type="button"
+                  className={cx(styles.btn, styles.small, styles.ghost, x.edit)}
+                  aria-pressed={editing}
+                  onClick={() => setEditing((on) => !on)}
+                  data-home-scenes-edit=""
+                >
+                  <Icon icon={Pencil} size={15} />
+                  {ew.open.editScenes}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className={cx(styles.btn, styles.small, styles.ghost)}
+                onClick={() => setOpen({ scene: null })}
+                data-home-scene-new=""
+              >
+                <Icon icon={Plus} size={16} />
+                {ew.open.newScene}
+              </button>
+            </>
           ) : null
         }
       />
@@ -1065,7 +1106,19 @@ export function ScenesCard({
               const busy = mine && press?.state === 'sending';
               const done = mine && line && (outcome === 'confirmed' || outcome === 'on_its_way');
               const part = mine && line?.warn;
-              return (
+              return editing ? (
+                <button
+                  key={s.scene}
+                  type="button"
+                  className={x.scene}
+                  aria-label={fillWords(ew.scene.edit, { name: s.name })}
+                  onClick={() => setOpen({ scene: s.scene })}
+                  data-home-scene-open={s.scene}
+                >
+                  <Icon icon={Pencil} size={15} />
+                  {s.name}
+                </button>
+              ) : (
                 <button
                   key={s.scene}
                   type="button"
@@ -1103,6 +1156,15 @@ export function ScenesCard({
           ) : null}
         </div>
       </div>
+      {r.may ? (
+        <SceneEditorDialog
+          open={open !== null && (open.scene === null || opened !== null)}
+          onClose={() => setOpen(null)}
+          scene={opened}
+          room={room}
+          roomName={roomName}
+        />
+      ) : null}
     </section>
   );
 }

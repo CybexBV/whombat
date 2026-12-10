@@ -30,6 +30,10 @@ import {
   type ValueTest,
 } from '@whombat/home-api/v2';
 
+/** A value to set, and a scene as the Home box lists it, for the apps that don't read the contract themselves. */
+export type HomeControlValue = ControlValue;
+export type HomeSceneRow = SceneRow;
+
 /** A day of the week, as a rule names it (`mon` … `sun`). */
 export type HomeWeekday = NonNullable<Extract<RuleWhen, { on: 'time' }>['days']>[number];
 type Weekday = HomeWeekday;

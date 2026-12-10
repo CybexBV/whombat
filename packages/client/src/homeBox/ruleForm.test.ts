@@ -1,6 +1,6 @@
 import {
-  type RuleDetail,
   RuleBody,
+  type RuleDetail,
   RuleDetail as RuleDetailSchema,
   RuleDraft,
   SceneDeleteOutput,
