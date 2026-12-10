@@ -11,6 +11,7 @@ import {
 } from '@whombat/client/home-box';
 import {
   type DiscoveredDevice,
+  discoveryBulkAddable,
   discoveryNeedText,
   groupDiscoveredByBrand,
   homeBrandLabel,
@@ -94,10 +95,7 @@ export function HomeDiscoverySheet({
   }, [visible]);
 
   const selectable = useMemo(
-    () =>
-      grouped.supported.flatMap((g) =>
-        g.items.filter((item) => item.state === 'new' || item.state === 'needs_step'),
-      ),
+    () => grouped.supported.flatMap((g) => g.items.filter(discoveryBulkAddable)),
     [grouped.supported],
   );
   const firstSelectableKnxId = useMemo(
@@ -445,7 +443,7 @@ function DiscoveredRow({
 }) {
   const theme = useTheme();
   const dw = homeDiscoveryWords(locale);
-  const canSelect = item.state === 'new' || item.state === 'needs_step';
+  const canSelect = discoveryBulkAddable(item);
   return (
     <View
       style={{

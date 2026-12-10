@@ -1,5 +1,6 @@
 import { HOME_DISCOVERY_MINOR } from '@whombat/home-api/v2';
 import {
+  DISCOVERED_2_8,
   DISCOVERED_HA,
   DISCOVERED_KNX,
   DISCOVERED_SHELLY,
@@ -8,6 +9,7 @@ import {
 } from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
 import {
+  discoveryBulkAddable,
   discoveryNeedText,
   groupDiscoveredByBrand,
   homeBrandLabel,
@@ -41,6 +43,23 @@ describe('Home API 2.6 discovery helpers', () => {
       ['victron', 1],
     ]);
     expect(grouped.selectableCount).toBe(4);
+  });
+
+  it('leaves Hue bridges and Matter devices out of “Add selected”: they pair or take a code instead', () => {
+    const hue = DISCOVERED_2_8.hue;
+    const matter = {
+      ...DISCOVERED_SHELLY,
+      id: 'matter:4a7d2c19e0b3',
+      maker: 'matter',
+      brand: 'matter',
+    } as const;
+    expect(discoveryBulkAddable(DISCOVERED_SHELLY)).toBe(true);
+    expect(discoveryBulkAddable(DISCOVERED_KNX)).toBe(true);
+    expect(discoveryBulkAddable(DISCOVERED_2_8.homewizard)).toBe(true);
+    expect(discoveryBulkAddable(hue)).toBe(false);
+    expect(discoveryBulkAddable(matter)).toBe(false);
+    expect(discoveryBulkAddable({ ...DISCOVERED_SHELLY, state: 'added' })).toBe(false);
+    expect(groupDiscoveredByBrand([DISCOVERED_SHELLY, hue, matter]).selectableCount).toBe(1);
   });
 
   it('formats brand names and localized helper text in English and Dutch', () => {

@@ -52,6 +52,15 @@ export function homeBrandLabel(brand?: string | null, maker?: Maker | null): str
     .join(' ');
 }
 
+/**
+ * Whether “Add selected” may add this found item. A Hue bridge has to be paired (its button pressed) and a Matter
+ * device needs its setup code, so both keep their own way in and are never added in bulk.
+ */
+export function discoveryBulkAddable(item: DiscoveredDevice): boolean {
+  if (item.state !== 'new' && item.state !== 'needs_step') return false;
+  return item.maker !== 'hue' && item.maker !== 'matter';
+}
+
 export interface DiscoveryBrandGroup {
   readonly brand: BrandSlug;
   readonly label: string;
@@ -88,7 +97,7 @@ export function groupDiscoveredByBrand(items: readonly DiscoveredDevice[]): Grou
     const existing = byBrand.get(item.brand);
     if (existing) existing.items.push(item);
     else byBrand.set(item.brand, { maker: item.maker, items: [item] });
-    if (item.state === 'new' || item.state === 'needs_step') selectableCount += 1;
+    if (discoveryBulkAddable(item)) selectableCount += 1;
   }
 
   const supported: DiscoveryBrandGroup[] = [...byBrand.entries()]

@@ -45,6 +45,17 @@ describe('Home API 2.5 discovery, vendor marks, and direct home management', () 
     });
   });
 
+  it('leaves a Hue bridge and a Matter device out of “Add selected”, the bridge keeping its Pair button', async () => {
+    renderApp(`${BASE}/discover`, fixtureServices({ homeBoxes: 'owner' }));
+    const shelly = await waitForEl('[data-home-discovered="shelly:a8032abe1234"]');
+    const hue = await waitForEl('[data-home-discovered="hue:001788fffe654321"]');
+    const matter = await waitForEl('[data-home-discovered="matter:4a7d2c19e0b3"]');
+    expect((within(shelly).getByRole('checkbox') as HTMLInputElement).checked).toBe(true);
+    expect(within(hue).queryByRole('checkbox')).toBeNull();
+    expect(within(matter).queryByRole('checkbox')).toBeNull();
+    await waitFor(() => expect(hue.querySelector('[data-home-hue-pair]')).toBeTruthy());
+  });
+
   it('tests and adds a manual IP device (e.g., Menerga ventilation)', async () => {
     const user = userEvent.setup();
     renderApp(`${BASE}/discover`, fixtureServices({ homeBoxes: 'owner' }));

@@ -15,6 +15,7 @@ import {
 import { useHomeOverview } from '@whombat/client/home-box/react';
 import {
   type DiscoveredDevice,
+  discoveryBulkAddable,
   discoveryNeedText,
   groupDiscoveredByBrand,
   homeBrandLabel,
@@ -108,10 +109,7 @@ export function DiscoveryPage({
   const canAdd = here?.state.phase === 'open' && homeDeviceSetupSpoken(here.state.api);
 
   const selectable = useMemo(
-    () =>
-      grouped.supported.flatMap((g) =>
-        g.items.filter((item) => item.state === 'new' || item.state === 'needs_step'),
-      ),
+    () => grouped.supported.flatMap((g) => g.items.filter(discoveryBulkAddable)),
     [grouped.supported],
   );
   const firstSelectableKnxId = useMemo(
@@ -428,7 +426,7 @@ function DiscoveredRow({
   locale?: string | null;
 }) {
   const dw = homeDiscoveryWords(locale);
-  const canSelect = item.state === 'new' || item.state === 'needs_step';
+  const canSelect = discoveryBulkAddable(item);
   const info = (
     <span className={ds.itemInfo}>
       <span className={ds.itemName}>{item.name}</span>
