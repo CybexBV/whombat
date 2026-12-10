@@ -7,15 +7,37 @@
  * below hears nothing of the move from Home Assistant: no `migration` card on the overview, no pause `reason` (on
  * `pause`, `pause.set`, the overview and the `control` message), no shadow day's `matched` or `readings`, no `automations` on Bring in's preview, and no
  * `migration` in a `changed` message. From 2.7 an asker at 2.6 or below hears no `remote_help` in a `changed` message;
- * remote help's calls are only its own, so no older answer changes.
+ * 2.7 an asker at 2.6 or below hears no `remote_help` in a `changed` message; remote help's calls are only its own, so
+ * no older answer changes. From 2.8 an asker at 2.7 or below hears nothing of the new makers (`zigbee`, `hue`,
+ * `matter`, `homewizard`, `p1`), new units (`K`, `m³`), `colour` readings/ranges, device `health` or `voice` exposure,
+ * Shelly channels past 4, new discovery needs/problems, energy `sources`/`period` bars, ranged `history` fields, or
+ * 2.8's live messages (`zigbee_permit_join`, `zigbee_joined`, `zigbee_left`, `matter_commissioning`, `health`/`voice`
+ * in `changed`).
  */
 
+import { HISTORY_POINTS_MAX } from '../calls.js';
+import { MAKERS_BEFORE_2_8, UNITS_BEFORE_2_8 } from '../common.js';
 import type { HomeCallName, HomeCallOutput } from './calls.js';
+import { HOME_DEVICE_SETUP_MINOR } from './device-setup.js';
 import { HOME_DISCOVERY_MINOR } from './discovery.js';
+import { HOME_ENERGY_MINOR } from './energy.js';
+import { HOME_HEALTH_MINOR } from './health.js';
 import type { HomeLiveMessage } from './live.js';
 import { HOME_MIGRATION_MINOR } from './migration.js';
 import { HOME_REMOTE_HELP_MINOR } from './remote-help.js';
 import { HOME_RULES_MINOR } from './rules.js';
+import { HOME_VOICE_MINOR } from './voice.js';
+
+const HOME_2_8_MINOR = Math.max(
+  HOME_HEALTH_MINOR,
+  HOME_DEVICE_SETUP_MINOR,
+  HOME_VOICE_MINOR,
+  HOME_ENERGY_MINOR,
+);
+const MAKERS_2_7 = new Set<string>(MAKERS_BEFORE_2_8);
+const UNITS_2_7 = new Set<string>(UNITS_BEFORE_2_8);
+const NEW_SOURCE_KEYS_2_8 = ['zigbee', 'hue', 'matter', 'homewizard', 'p1'] as const;
+const NEW_DISCOVERY_NEEDS_2_8 = new Set(['press_link_button', 'enable_local_api']);
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
@@ -129,14 +151,278 @@ function without26(call: HomeCallName, value: Json): Json {
   }
 }
 
-/** An answer's output as an asker at `minor` of major 2 may hear it. Unchanged for an asker at 2.6 or later. */
+function isNew28Reading(v: Json | undefined): boolean {
+  if (!isObject(v)) return false;
+  if (v.kind === 'colour') return true;
+  if (v.kind === 'number' && typeof v.unit === 'string' && !UNITS_2_7.has(v.unit)) return true;
+  return false;
+}
+
+function isNew28Range(v: Json | undefined): boolean {
+  if (!isObject(v)) return false;
+  if (v.kind === 'colour') return true;
+  if (v.kind === 'number' && typeof v.unit === 'string' && !UNITS_2_7.has(v.unit)) return true;
+  return false;
+}
+
+function isNew28Value(v: Json | undefined): boolean {
+  return isObject(v) && (isNew28Reading(v.reading) || isNew28Range(v.range));
+}
+
+function sanitizeValue27(v: Json): Json {
+  if (!isObject(v)) return v;
+  let next: JsonObject = v;
+  if (isNew28Reading(next.reading)) {
+    next = { ...next, reading: null };
+  }
+  if (isNew28Range(next.range)) {
+    next = { ...next, range: null, ...(next.writable !== undefined ? { writable: false } : {}) };
+  }
+  if (isObject(next.lastSet) && isNew28Reading(next.lastSet.wanted)) {
+    next = { ...next, lastSet: null };
+  }
+  return next;
+}
+
+function sanitizeRow27(row: Json): Json {
+  if (!isObject(row)) return row;
+  const out = omit(row, ['health', 'voice']) as JsonObject;
+  if (out.main !== undefined && out.main !== null) {
+    out.main = sanitizeValue27(out.main);
+  }
+  if (Array.isArray(out.more)) {
+    out.more = out.more.filter((v) => !isNew28Value(v)).map(sanitizeValue27);
+  }
+  return out;
+}
+
+function sanitizeFacts27(facts: Json[]): Json[] {
+  return facts.filter((f) => !(isObject(f) && f.fact === 'stands_out' && isNew28Reading(f.reading)));
+}
+
+function sanitizeDifference27(diff: Json): Json {
+  if (!isObject(diff)) return diff;
+  let next: JsonObject = diff;
+  if (isNew28Reading(next.home)) next = { ...next, home: null };
+  if (isNew28Reading(next.homeAssistant)) next = { ...next, homeAssistant: null };
+  return next;
+}
+
+function isMaker27(entry: Json): boolean {
+  return !isObject(entry) || typeof entry.maker !== 'string' || MAKERS_2_7.has(entry.maker);
+}
+
+/** A copy without what 2.8 added to the answers of calls older than it. */
+function without28(call: HomeCallName, value: Json): Json {
+  if (!isObject(value)) return value;
+  switch (call) {
+    case 'overview': {
+      const out = omit(value, ['health']) as JsonObject;
+      if (isObject(out.noRoom) && Array.isArray(out.noRoom.kinds)) {
+        out.noRoom = { ...out.noRoom, kinds: out.noRoom.kinds.filter(isMaker27) };
+      }
+      if (Array.isArray(out.floors)) {
+        out.floors = out.floors.map((floor) =>
+          isObject(floor) && Array.isArray(floor.rooms)
+            ? {
+                ...floor,
+                rooms: floor.rooms.map((room) =>
+                  isObject(room) && Array.isArray(room.facts)
+                    ? { ...room, facts: sanitizeFacts27(room.facts) }
+                    : room,
+                ),
+              }
+            : floor,
+        );
+      }
+      return out;
+    }
+    case 'room': {
+      const out: JsonObject = { ...value };
+      if (isObject(out.room) && Array.isArray(out.room.facts)) {
+        out.room = { ...out.room, facts: sanitizeFacts27(out.room.facts) };
+      }
+      if (Array.isArray(out.groups)) {
+        out.groups = out.groups
+          .map((g) =>
+            isObject(g) && Array.isArray(g.devices)
+              ? { ...g, devices: g.devices.filter(isMaker27).map(sanitizeRow27) }
+              : g,
+          )
+          .filter((g) => !(isObject(g) && Array.isArray(g.devices) && g.devices.length === 0));
+      }
+      return out;
+    }
+    case 'devices': {
+      const out: JsonObject = { ...value };
+      if (Array.isArray(out.rows)) {
+        out.rows = out.rows.filter(isMaker27).map(sanitizeRow27);
+      }
+      if (isObject(out.counts) && Array.isArray(out.counts.makers)) {
+        out.counts = { ...out.counts, makers: out.counts.makers.filter(isMaker27) };
+      }
+      return out;
+    }
+    case 'device': {
+      const out = omit(value, ['health']) as JsonObject;
+      if (isObject(out.device)) {
+        out.device = sanitizeRow27(out.device);
+      }
+      if (Array.isArray(out.values)) {
+        const compatible = out.values.filter((v) => !isNew28Value(v)).map(sanitizeValue27);
+        out.values = compatible.length > 0 ? compatible : out.values.map(sanitizeValue27);
+      }
+      if (
+        isObject(out.source) &&
+        out.source.via === 'shelly' &&
+        isObject(out.source.sends) &&
+        Array.isArray(out.source.sends.channels) &&
+        out.source.sends.channels.length > 4
+      ) {
+        out.source = {
+          ...out.source,
+          sends: { ...out.source.sends, channels: out.source.sends.channels.slice(0, 4) },
+        };
+      }
+      return out;
+    }
+    case 'devices.update':
+      return isObject(value.device) ? { ...value, device: sanitizeRow27(value.device) } : value;
+    case 'discovery':
+    case 'discovery.scan': {
+      if (!Array.isArray(value.items)) return value;
+      return {
+        ...value,
+        items: value.items.map((item) => {
+          if (!isObject(item)) return item;
+          let next: JsonObject = item;
+          if (typeof next.maker === 'string' && !MAKERS_2_7.has(next.maker)) {
+            next = { ...next, maker: null, category: 'unsupported' };
+          }
+          if (typeof next.needs === 'string' && NEW_DISCOVERY_NEEDS_2_8.has(next.needs)) {
+            next = {
+              ...next,
+              needs: null,
+              ...(next.state === 'needs_step' ? { state: 'new' } : {}),
+            };
+          }
+          return next;
+        }),
+      };
+    }
+    case 'discovery.add': {
+      const out: JsonObject = { ...value };
+      if (Array.isArray(out.added)) {
+        out.added = out.added.filter(isMaker27).map(sanitizeRow27);
+      }
+      if (Array.isArray(out.needsAttention)) {
+        out.needsAttention = out.needsAttention.filter(
+          (a) => !(isObject(a) && typeof a.need === 'string' && NEW_DISCOVERY_NEEDS_2_8.has(a.need)),
+        );
+      }
+      return out;
+    }
+    case 'discovery.addManual': {
+      let out: JsonObject = value;
+      if (out.problem === 'local_api_disabled') {
+        out = { ...out, problem: 'unreachable' };
+      }
+      if (isObject(out.device)) {
+        out = {
+          ...out,
+          device: isMaker27(out.device) ? sanitizeRow27(out.device) : null,
+        };
+      }
+      return out;
+    }
+    case 'sources':
+    case 'sources.set': {
+      const out: JsonObject = { ...value };
+      if (isObject(out.settings)) {
+        out.settings = omit(out.settings, NEW_SOURCE_KEYS_2_8) as Json;
+      }
+      if (Array.isArray(out.state)) {
+        out.state = out.state.filter(isMaker27);
+      }
+      return out;
+    }
+    case 'energy': {
+      const out = omit(value, ['sources', 'period']) as JsonObject;
+      if (Array.isArray(out.readEvery)) {
+        out.readEvery = out.readEvery.filter(isMaker27);
+      }
+      return out;
+    }
+    case 'history': {
+      const out = omit(value, ['range', 'tier', 'to']) as JsonObject;
+      if (Array.isArray(out.series)) {
+        const cleaned = out.series
+          .filter((s) => !(isObject(s) && typeof s.unit === 'string' && !UNITS_2_7.has(s.unit)))
+          .map((s) => {
+            if (!isObject(s)) return s;
+            const stripped = omit(s, ['min', 'max']) as JsonObject;
+            if (Array.isArray(stripped.home) && stripped.home.length > HISTORY_POINTS_MAX) {
+              stripped.home = stripped.home.slice(0, HISTORY_POINTS_MAX);
+            }
+            if (Array.isArray(stripped.homeAssistant) && stripped.homeAssistant.length > HISTORY_POINTS_MAX) {
+              stripped.homeAssistant = stripped.homeAssistant.slice(0, HISTORY_POINTS_MAX);
+            }
+            return stripped;
+          });
+        if (cleaned.length > 0) out.series = cleaned;
+      }
+      return out;
+    }
+    case 'settings':
+      return Array.isArray(value.reads) ? { ...value, reads: value.reads.filter(isMaker27) } : value;
+    case 'compare':
+      return Array.isArray(value.differences)
+        ? { ...value, differences: value.differences.filter(isMaker27).map(sanitizeDifference27) }
+        : value;
+    case 'compare.homeIsRight':
+      return isObject(value.difference)
+        ? { ...value, difference: sanitizeDifference27(value.difference) }
+        : value;
+    case 'compare.mapping':
+      return Array.isArray(value.rows) ? { ...value, rows: value.rows.filter(isMaker27) } : value;
+    case 'shadow.check':
+      return Array.isArray(value.makers) ? { ...value, makers: value.makers.filter(isMaker27) } : value;
+    case 'shadow.week': {
+      const out: JsonObject = { ...value };
+      if (Array.isArray(out.days)) {
+        out.days = out.days.map((d) =>
+          isObject(d) && Array.isArray(d.makers)
+            ? { ...d, makers: d.makers.filter((m) => typeof m === 'string' && MAKERS_2_7.has(m)) }
+            : d,
+        );
+      }
+      if (isObject(out.needs) && Array.isArray(out.needs.makers)) {
+        out.needs = {
+          ...out.needs,
+          makers: out.needs.makers.filter((m) => typeof m === 'string' && MAKERS_2_7.has(m)),
+        };
+      }
+      return out;
+    }
+    case 'import.preview':
+      return Array.isArray(value.makers) ? { ...value, makers: value.makers.filter(isMaker27) } : value;
+    case 'control':
+      return isNew28Reading(value.reading) ? { ...value, reading: null } : value;
+    default:
+      return value;
+  }
+}
+
+/** An answer's output as an asker at `minor` of major 2 may hear it. Unchanged for an asker at 2.8 or later. */
 export function answerForMinor<N extends HomeCallName>(
   call: N,
   output: HomeCallOutput<N>,
   minor: number,
 ): HomeCallOutput<N> {
-  if (minor >= HOME_DISCOVERY_MINOR) return output;
-  const before26 = without26(call, output as Json);
+  if (minor >= HOME_2_8_MINOR) return output;
+  const before28 = without28(call, output as Json);
+  if (minor >= HOME_DISCOVERY_MINOR) return before28 as HomeCallOutput<N>;
+  const before26 = without26(call, before28);
   if (minor >= HOME_MIGRATION_MINOR) return before26 as HomeCallOutput<N>;
   const before24 = without24(call, before26);
   if (minor >= HOME_RULES_MINOR) return before24 as HomeCallOutput<N>;
@@ -146,14 +432,45 @@ export function answerForMinor<N extends HomeCallName>(
 
 /** A live message as an asker at `minor` of major 2 may hear it; null when it shouldn't hear it at all. */
 export function liveForMinor(message: HomeLiveMessage, minor: number): HomeLiveMessage | null {
-  if (minor >= HOME_REMOTE_HELP_MINOR) return message;
-  const before27 = without27Live(message);
+  if (minor >= HOME_2_8_MINOR) return message;
+  const before28 = without28Live(message);
+  if (before28 === null || minor >= HOME_REMOTE_HELP_MINOR) return before28;
+  const before27 = without27Live(before28);
   if (before27 === null || minor >= HOME_DISCOVERY_MINOR) return before27;
   const before26 = without26Live(before27);
   if (before26 === null || minor >= HOME_MIGRATION_MINOR) return before26;
   const before24 = without24Live(before26);
   if (before24 === null || minor >= HOME_RULES_MINOR) return before24;
   return without21Live(before24);
+}
+
+/** A live message without what 2.8 added; null when nothing is left of it. */
+function without28Live(message: HomeLiveMessage): HomeLiveMessage | null {
+  switch (message.kind) {
+    case 'zigbee_permit_join':
+    case 'zigbee_joined':
+    case 'zigbee_left':
+    case 'matter_commissioning':
+      return null;
+    case 'changed': {
+      const what = message.what.filter((w) => w !== 'health' && w !== 'voice');
+      return what.length > 0 ? { ...message, what } : null;
+    }
+    case 'values': {
+      const changes = message.changes
+        .filter((c) => !isNew28Reading(c.reading as Json))
+        .map((c) => {
+          if (c.overridden && isNew28Reading(c.overridden.wanted as Json)) {
+            const { overridden: _o, ...rest } = c;
+            return rest;
+          }
+          return c;
+        });
+      return changes.length > 0 ? { ...message, changes } : null;
+    }
+    default:
+      return message;
+  }
 }
 
 /** A live message without what 2.7 added; null when nothing is left of it. */

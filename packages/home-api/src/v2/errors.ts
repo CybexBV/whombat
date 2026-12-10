@@ -13,6 +13,7 @@ import { z } from 'zod';
 import { DeviceId, Name, Timestamp, ValueId } from '../common.js';
 import { RequestId, ValueRange } from '../control.js';
 import { HomeApiVersion, WhoMustUpdate } from '../version.js';
+import { MatterCommissionProblem } from './device-setup.js';
 import { MigrationProblem } from './migration.js';
 import { HomeRole, LinkJob } from './people.js';
 
@@ -67,6 +68,8 @@ export const HOME_ERROR_CODES = [
   'migration',
   /* From 2.7. */
   'remote_help',
+  /* From 2.8. */
+  'matter',
 ] as const;
 
 export const HomeError = z.discriminatedUnion('code', [
@@ -198,6 +201,8 @@ export const HomeError = z.discriminatedUnion('code', [
   z.object({ code: z.literal('migration'), problem: MigrationProblem }),
   /** From 2.7, remote help couldn't be turned on (`HOME_REMOTE_HELP_PROBLEMS`); nothing changed. */
   z.object({ code: z.literal('remote_help'), problem: HomeRemoteHelpProblem }),
+  /** From 2.8, Matter commissioning failed (`MATTER_COMMISSION_PROBLEMS`). */
+  z.object({ code: z.literal('matter'), problem: MatterCommissionProblem }),
 ]);
 export type HomeError = z.infer<typeof HomeError>;
 export type HomeErrorCode = HomeError['code'];

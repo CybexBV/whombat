@@ -79,6 +79,7 @@ describe('people and roles', () => {
         'remoteHelp.transcript',
         'remoteHelp.visits',
         'updates.channel.set',
+        'voice.set',
       ].sort(),
     );
     for (const name of ownerOnly) {
