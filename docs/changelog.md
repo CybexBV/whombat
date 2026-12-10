@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 10 December 2026
 
+- The Backups card says that Whombat Link copies once a day and how much of your space there the copies use, so it
+  isn’t mixed up with the backups at home.
 - Turning on a copy somewhere else, such as Link Backup, no longer makes the Backups page say the backup service isn’t
   answering.
 - Link Backup: turn it on in Settings → Backups or on your account page, and Whombat Link keeps a locked copy of your
