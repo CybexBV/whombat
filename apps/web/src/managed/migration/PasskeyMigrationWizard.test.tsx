@@ -75,6 +75,7 @@ function summary(patch: Partial<MigrationSummary> = {}): MigrationSummary {
       keep: { domain: 'app.whombat.com', credentialId: 'cred_1', label: 'Your Whombats' },
       safeToDelete: [],
       keepForNow: [],
+      whombatAppInviteWarning: false,
     },
     ...patch,
   };
@@ -101,6 +102,8 @@ function controller(patch: Partial<PasskeyMigrationController> = {}): PasskeyMig
     connectBoxViaScreen: vi.fn(),
     connectBoxViaKit: vi.fn(),
     linkAllConnected: vi.fn(async () => {}),
+    hintMissingOffer: false,
+    replaceMissingKey: vi.fn(async () => {}),
     verifyBackups: vi.fn(async () => {}),
     retireLegacyOnBox: vi.fn(async () => {}),
     retireAllReady: vi.fn(async () => {}),
@@ -281,8 +284,20 @@ describe('step 3: your Whombats', () => {
   it('links all connected Whombats first, and says so while it links', async () => {
     const c = at('boxes', { summary: summary({ boxes }) });
     expect(screen.queryByTestId('migration-retire-all')).toBeNull();
+    expect(screen.queryByTestId('migration-replace-missing-key')).toBeNull();
     await userEvent.click(screen.getByTestId('migration-link-all'));
     expect(c.linkAllConnected).toHaveBeenCalledOnce();
+  });
+
+  it('offers an explicit create-new-passkey button when reusing a hinted passkey fails', async () => {
+    const c = at('boxes', {
+      summary: summary({ keyAction: 'reuse', targetCredentialId: 'cred_missing', boxes }),
+      hintMissingOffer: true,
+    });
+    const btn = screen.getByTestId('migration-replace-missing-key');
+    expect(btn.textContent).toBe(M.boxesReplaceMissingKey);
+    await userEvent.click(btn);
+    expect(c.replaceMissingKey).toHaveBeenCalledOnce();
   });
 
   it('holds every other action while one runs', () => {
@@ -369,10 +384,17 @@ describe('step 4: tidy up', () => {
           keep: { domain: 'app.whombat.com', credentialId: 'c', label: 'Your Whombats' },
           safeToDelete: safe,
           keepForNow: [],
+          whombatAppInviteWarning: true,
         },
       }),
     });
     expect(screen.getByTestId('migration-keep').textContent).toContain('app.whombat.com');
+    // The reminder about invited Whombats sits right under the `whombat.app` row, and only there.
+    const whombatAppRow = screen.getByTestId('migration-safe-item-whombat.app').closest('li');
+    expect(within(whombatAppRow as HTMLElement).getByTestId('migration-invited-note').textContent).toContain(
+      'whombat.app',
+    );
+    expect(screen.getAllByTestId('migration-invited-note')).toHaveLength(1);
     expect(screen.getByTestId('migration-keep').textContent).toContain(M.tidyKeepBadge);
     expect(screen.queryByTestId('migration-hold')).toBeNull();
     expect(screen.getByTestId('migration-safe-item-whombat.app').textContent).toContain(M.tidySafeItemLegacy);
@@ -394,6 +416,7 @@ describe('step 4: tidy up', () => {
           keep: { domain: 'app.whombat.com', credentialId: 'c', label: 'Your Whombats' },
           safeToDelete: [nth(safe, 1)],
           keepForNow: held,
+          whombatAppInviteWarning: false,
         },
       }),
     });
@@ -417,6 +440,23 @@ describe('step 4: tidy up', () => {
     expect(hold.textContent).toContain('home.example.com');
     await userEvent.click(item);
     expect(item.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('keeps whombat.app while it may still open invited Whombats elsewhere, without the reminder', () => {
+    at('tidy', {
+      summary: summary({
+        boxes: [box({ device: 'w', status: 'done' })],
+        cleanup: {
+          keep: { domain: 'app.whombat.com', credentialId: 'c', label: 'Your Whombats' },
+          safeToDelete: [nth(safe, 1)],
+          keepForNow: [{ domain: 'whombat.app', reason: 'invited_or_other_browser', boxNames: [] }],
+          whombatAppInviteWarning: false,
+        },
+      }),
+    });
+    expect(screen.getByTestId('migration-hold-whombat.app').textContent).toContain(M.tidyHoldInvited);
+    expect(screen.queryByTestId('migration-safe-item-whombat.app')).toBeNull();
+    expect(screen.queryByTestId('migration-invited-note')).toBeNull();
   });
 
   it('says so when nothing needs deleting', () => {

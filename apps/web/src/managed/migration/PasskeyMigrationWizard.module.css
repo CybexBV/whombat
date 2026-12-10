@@ -498,8 +498,20 @@
   background: color-mix(in srgb, var(--brand) 6%, var(--sf));
 }
 
-.bulk > button {
+.bulk > button,
+.bulkBody {
   flex: 1;
+  white-space: normal;
+}
+
+.bulkBody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bulkBody > button {
+  width: 100%;
   white-space: normal;
 }
 
@@ -978,6 +990,29 @@
   color: var(--mut);
   text-decoration: line-through;
   text-decoration-color: color-mix(in srgb, var(--mut) 70%, transparent);
+}
+
+/* The reminder under `whombat.app`: tucked under its row, a warm hint rather than a warning. */
+.safeNote {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 6px 0 2px 46px;
+  color: var(--ink2);
+  font: var(--type-meta-small);
+  line-height: 1.45;
+}
+
+.safeNote > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--brand);
+}
+
+@media (max-width: 640px) {
+  .safeNote {
+    margin-left: 12px;
+  }
 }
 
 /* The guide: tabs, three numbered steps, a picture of the manager's window. */

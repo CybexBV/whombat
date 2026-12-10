@@ -4159,19 +4159,44 @@ export async function createFakeWorld(): Promise<FakeWorld> {
     async retirePasskey(id, input) {
       guard();
       const old = state.controlPasskeys?.find((p) => p.id === id);
-      const replacement = state.controlPasskeys?.find((p) => p.id === input.replacementId)?.owner;
-      const peers = old?.owner?.appliances ?? (old?.appliance ? [old.appliance] : []);
+      const controlReplacement = state.controlPasskeys?.find((p) => p.id === input.replacementId)?.owner;
+      const personalReplacement =
+        state.yourKey?.credentialId === input.replacementId
+          ? state.personalLists?.[input.replacementId]?.record
+          : undefined;
+      const replacement =
+        personalReplacement && controlReplacement
+          ? personalReplacement.revision >= controlReplacement.revision
+            ? personalReplacement
+            : controlReplacement
+          : (personalReplacement ?? controlReplacement);
+      const rawPeers = old?.owner?.appliances ?? (old?.appliance ? [old.appliance] : []);
+      const activePeers = rawPeers.filter((peer) => {
+        const dev = Object.keys(peers).find((d) => peers[d] === peer);
+        return !dev || !isRetired(dev);
+      });
+      const oldKits = (state.kitEnvelopes ?? []).filter((kit) => kit.credentialId === id);
+      const maxReplacementGen = new Map<string, number>();
+      for (const rk of state.kitEnvelopes ?? []) {
+        if (rk.credentialId !== input.replacementId) continue;
+        const prev = maxReplacementGen.get(rk.appliance) ?? -1;
+        if (rk.generation > prev) maxReplacementGen.set(rk.appliance, rk.generation);
+      }
+      const uncoveredKit = oldKits.some((ok) => (maxReplacementGen.get(ok.appliance) ?? -1) < ok.generation);
       if (
         !old ||
         !replacement ||
         id === input.replacementId ||
         (old.owner?.revision ?? null) !== input.expectedRevision ||
-        peers.some(
+        activePeers.some(
           (peer) => !input.checkedAppliances.includes(peer) || !replacement.appliances.includes(peer),
         ) ||
-        state.kitEnvelopes?.some((kit) => kit.credentialId === id)
+        uncoveredKit
       )
         throw new ControlError('claim_competing', 'The older passkey is still needed.');
+      if (oldKits.length > 0) {
+        state.kitEnvelopes = state.kitEnvelopes?.filter((kit) => kit.credentialId !== id);
+      }
       state.controlPasskeys = state.controlPasskeys?.filter((p) => p.id !== id);
       save();
     },

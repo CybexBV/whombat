@@ -17,6 +17,7 @@ import {
 } from './passkeys';
 import {
   type PersonalPasskeyListStore,
+  personalPasskeyNoneHere,
   publishPersonalPasskeyList,
   setUpPersonalPasskeyHere,
 } from './personal-passkeys';
@@ -257,24 +258,47 @@ export async function setUpOnePasskey(input: Input): Promise<OnePasskeyResult> {
           }
         };
 
-        const runUnifiedPersonal = async (endpoint: string) => {
-          const cachedList = latestList ?? input.listStore?.get() ?? null;
-          const hintId = result.credentialId || yourKeyHint?.credentialId || null;
-          const done = await setUpPersonalPasskeyHere({
-            session,
-            platform: input.platform,
-            appliance: target.contentPeerId,
-            endpoint,
-            name: input.name,
-            armBackups: true,
-            rpId: HOSTED_APP_RP_ID,
-            list: cachedList,
-            credentialId: hintId,
-            ...(yourKeyHint ? { excludeCredentialIds: [yourKeyHint.credentialId] } : {}),
-            bindAccountId: cloud.account.accountId,
-            way: hintId || cachedList ? 'link' : 'make',
-            onPrompt: (step) => progress(step === 'create' ? 'create' : 'link'),
-          });
+        const runUnifiedPersonal = async (endpoint: string, opts?: { forceNew?: boolean }) => {
+          const cachedList = opts?.forceNew ? null : (latestList ?? input.listStore?.get() ?? null);
+          const hintId = opts?.forceNew ? null : result.credentialId || yourKeyHint?.credentialId || null;
+          const tryWay = (way: 'link' | 'make', useHint: boolean) =>
+            setUpPersonalPasskeyHere({
+              session,
+              platform: input.platform,
+              appliance: target.contentPeerId,
+              endpoint,
+              name: input.name,
+              armBackups: true,
+              rpId: HOSTED_APP_RP_ID,
+              list: useHint ? cachedList : null,
+              credentialId: useHint ? hintId : null,
+              ...(useHint && yourKeyHint ? { excludeCredentialIds: [yourKeyHint.credentialId] } : {}),
+              bindAccountId: cloud.account.accountId,
+              way,
+              onPrompt: (step) => progress(step === 'create' ? 'create' : 'link'),
+            });
+          let done: Awaited<ReturnType<typeof setUpPersonalPasskeyHere>>;
+          if (hintId || cachedList) {
+            try {
+              done = await tryWay('link', true);
+            } catch (linkErr) {
+              // Stale account hint or cached list (e.g. passkey removed or only on another device): try creating a
+              // fresh key without clearing `yourKey` up front — if creation is cancelled, the existing hint stays
+              // intact; if creation succeeds, `bindYourKey` atomically replaces it on Control.
+              if (
+                !(linkErr instanceof PasskeyCancelled) &&
+                personalPasskeyNoneHere(linkErr) &&
+                !result.credentialId &&
+                (yourKeyHint || cachedList)
+              ) {
+                done = await tryWay('make', false);
+              } else {
+                throw linkErr;
+              }
+            }
+          } else {
+            done = await tryWay('make', false);
+          }
           usingUnified = true;
           latestList = done.list;
           input.listStore?.put(done.list, [{ appliance: target.contentPeerId, kind: 'linked' }]);
@@ -292,9 +316,25 @@ export async function setUpOnePasskey(input: Input): Promise<OnePasskeyResult> {
         if (existingUnified) {
           // Unified `app.whombat.com` personal passkey already lives on this Whombat: arm/verify backups directly
           // without ever touching retired Control account passkey registration.
-          usingUnified = true;
-          result.credentialId = existingUnified.id;
-          await ensureUnifiedBackups(existingUnified.id);
+          try {
+            await ensureUnifiedBackups(existingUnified.id);
+            usingUnified = true;
+            result.credentialId = existingUnified.id;
+          } catch (armErr) {
+            // Deleted or other-device passkey still registered on the box (mobile returns `none`): try creating a
+            // fresh key without clearing `yourKey` up front so a cancelled creation never wipes the existing hint;
+            // `bindYourKey` atomically replaces `yourKey` once creation succeeds.
+            if (
+              input.endpoint &&
+              !(armErr instanceof PasskeyCancelled) &&
+              personalPasskeyNoneHere(armErr) &&
+              !result.credentialId
+            ) {
+              await runUnifiedPersonal(input.endpoint, { forceNew: true });
+            } else {
+              throw armErr;
+            }
+          }
         } else if (input.endpoint && (!hasLegacyShared || yourKeyHint !== null || usingUnified)) {
           await runUnifiedPersonal(input.endpoint);
         } else {

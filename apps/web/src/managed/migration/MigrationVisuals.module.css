@@ -201,6 +201,9 @@
 }
 
 .vaultCard {
+  /* The card's ink: light on the dark card in the light theme, the theme's own ink on the deep card in the dark one. */
+  --vault-fg: var(--btnfg);
+
   position: relative;
   display: flex;
   flex-direction: column;
@@ -210,13 +213,13 @@
   aspect-ratio: 1.586;
   padding: 22px 24px;
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--btnfg) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--vault-fg) 12%, transparent);
   border-radius: var(--radius-card-xlarge);
   background:
     radial-gradient(90% 120% at 100% 0%, color-mix(in srgb, var(--brand) 38%, transparent), transparent 60%),
     linear-gradient(150deg, var(--btn), color-mix(in srgb, var(--btn) 84%, var(--brand)));
   box-shadow: var(--mw-lift-high);
-  color: var(--btnfg);
+  color: var(--vault-fg);
 }
 
 .vaultPattern {
@@ -225,7 +228,7 @@
   width: 100%;
   height: 100%;
   fill: none;
-  stroke: color-mix(in srgb, var(--btnfg) 10%, transparent);
+  stroke: color-mix(in srgb, var(--vault-fg) 10%, transparent);
   stroke-width: 1;
   pointer-events: none;
 }
@@ -244,11 +247,11 @@
   width: 52px;
   height: 52px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--btnfg) 12%, transparent);
+  background: color-mix(in srgb, var(--vault-fg) 12%, transparent);
   box-shadow:
-    0 0 0 6px color-mix(in srgb, var(--btnfg) 5%, transparent),
+    0 0 0 6px color-mix(in srgb, var(--vault-fg) 5%, transparent),
     0 0 26px color-mix(in srgb, var(--ok) 45%, transparent);
-  color: var(--btnfg);
+  color: var(--vault-fg);
 }
 
 .vaultAction {
@@ -284,7 +287,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: color-mix(in srgb, var(--btnfg) 72%, transparent);
+  color: color-mix(in srgb, var(--vault-fg) 72%, transparent);
   font: var(--type-mono-meta);
 }
 
@@ -295,7 +298,7 @@
 
 .vaultEmail {
   overflow: hidden;
-  color: color-mix(in srgb, var(--btnfg) 72%, transparent);
+  color: color-mix(in srgb, var(--vault-fg) 72%, transparent);
   font: var(--type-meta-small);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -308,9 +311,35 @@
   width: 26px;
   height: 26px;
   fill: none;
-  stroke: color-mix(in srgb, var(--btnfg) 45%, transparent);
+  stroke: color-mix(in srgb, var(--vault-fg) 45%, transparent);
   stroke-width: 1.75;
   stroke-linecap: round;
+}
+
+/*
+ * In the dark theme `--btn` is the light ink, which would make the card a bright slab on a dark page: here it is a
+ * deep, raised card instead, lit by a warm brand glow in its corner and a faint green one opposite, with a hairline of
+ * light on its top edge.
+ */
+:global([data-theme="dark"]) .vaultCard {
+  --vault-fg: var(--ink);
+
+  border-color: color-mix(in srgb, var(--brand) 26%, var(--line2));
+  background:
+    radial-gradient(90% 120% at 100% 0%, color-mix(in srgb, var(--brand) 30%, transparent), transparent 62%),
+    radial-gradient(80% 100% at 0% 100%, color-mix(in srgb, var(--ok) 9%, transparent), transparent 70%),
+    linear-gradient(150deg, var(--sf2), var(--code));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--ink) 9%, transparent),
+    var(--mw-lift-high);
+}
+
+:global([data-theme="dark"]) .vaultEmblem {
+  background: color-mix(in srgb, var(--brand) 18%, transparent);
+  box-shadow:
+    0 0 0 6px color-mix(in srgb, var(--brand) 7%, transparent),
+    0 0 28px color-mix(in srgb, var(--ok) 30%, transparent);
+  color: var(--brand);
 }
 
 .vaultWires {

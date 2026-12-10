@@ -639,28 +639,57 @@
   gap: 8px 12px;
 }
 
-.unlockBackdrop {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-modal, 60);
-  display: grid;
-  place-items: center;
-  padding: 20px;
-  background: color-mix(in srgb, var(--bg) 72%, transparent);
-  backdrop-filter: blur(6px);
-}
-
+/*
+ * The unlock sheet, a native modal `<dialog>`: centred by the browser, the page behind it dimmed with the theme's modal
+ * overlay (`--ov`) and softly blurred. The dialog itself has no padding, so a click on it (not on the sheet inside) is a click on
+ * the backdrop. `display` stays the browser's, so a closed dialog stays hidden.
+ */
 .unlockDialog {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  width: 100%;
+  width: min(100% - 32px, 460px);
   max-width: 460px;
-  padding: 24px;
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
   border: 1px solid var(--line2);
   border-radius: var(--radius-card-xlarge);
   background: var(--sf);
   box-shadow: var(--shadow-modal);
+  color: var(--ink);
+}
+
+.unlockDialog[open] {
+  animation: unlockIn 180ms ease-out;
+}
+
+.unlockDialog::backdrop {
+  background: var(--ov);
+  backdrop-filter: blur(4px);
+}
+
+@keyframes unlockIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .unlockDialog[open] {
+    animation: none;
+  }
+}
+
+.unlockSheet {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 24px;
 }
 
 .unlockHead {

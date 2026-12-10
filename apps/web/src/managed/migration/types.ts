@@ -23,6 +23,10 @@ export interface PasskeyMigrationController {
   connectBoxViaScreen: (device: string) => void;
   connectBoxViaKit: (device: string) => void;
   linkAllConnected: () => Promise<void>;
+  /** True after a `reuse` link prompt fails or is cancelled because the hinted passkey isn't on this device. */
+  hintMissingOffer: boolean;
+  /** Creates a brand-new `app.whombat.com` passkey across connected Whombats and atomically replaces the account's key hint once created. */
+  replaceMissingKey: () => Promise<void>;
   verifyBackups: (device: string) => Promise<void>;
   retireLegacyOnBox: (device: string) => Promise<void>;
   retireAllReady: () => Promise<void>;

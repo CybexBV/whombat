@@ -22,6 +22,7 @@ import {
   Check,
   CloudOff,
   Fingerprint,
+  Info,
   KeyRound,
   LifeBuoy,
   Loader2,
@@ -130,6 +131,8 @@ function holdDetailWords(m: MigrationWords, detail: CleanupHoldDetail): string {
       return m.tidyHoldUpdate(detail.boxNames);
     case 'retired_backup_kit':
       return m.tidyHoldRetiredKit(detail.boxNames);
+    case 'invited_or_other_browser':
+      return m.tidyHoldInvited;
   }
 }
 
@@ -582,18 +585,32 @@ function BoxesStep({
           <span className={s.bulkIcon} aria-hidden="true">
             <Icon icon={KeyRound} size={20} />
           </span>
-          <Button
-            variant="primary"
-            size="xl"
-            className={s.touch}
-            onClick={() => void c.linkAllConnected()}
-            disabled={busy}
-            aria-busy={c.busyAction === 'link-all' || undefined}
-            iconStart={c.busyAction === 'link-all' ? <Spinner /> : <Icon icon={Fingerprint} size={16} />}
-            data-testid="migration-link-all"
-          >
-            {c.busyAction === 'link-all' ? m.boxesLinking : m.boxesLinkAll}
-          </Button>
+          <div className={s.bulkBody}>
+            <Button
+              variant="primary"
+              size="xl"
+              className={s.touch}
+              onClick={() => void c.linkAllConnected()}
+              disabled={busy}
+              aria-busy={c.busyAction === 'link-all' || undefined}
+              iconStart={c.busyAction === 'link-all' ? <Spinner /> : <Icon icon={Fingerprint} size={16} />}
+              data-testid="migration-link-all"
+            >
+              {c.busyAction === 'link-all' ? m.boxesLinking : m.boxesLinkAll}
+            </Button>
+            {c.hintMissingOffer && c.summary.keyAction === 'reuse' ? (
+              <Button
+                variant="secondary"
+                size="md"
+                className={s.touch}
+                onClick={() => void c.replaceMissingKey()}
+                disabled={busy}
+                data-testid="migration-replace-missing-key"
+              >
+                {m.boxesReplaceMissingKey}
+              </Button>
+            ) : null}
+          </div>
         </div>
       ) : anyRetire ? (
         <div className={s.bulk} data-testid="migration-bulk">
@@ -930,7 +947,7 @@ function TidyStep({ c, m }: { c: PasskeyMigrationController; m: MigrationWords }
                 {m.tidyHoldTitle}
               </h2>
             </div>
-            <p className={s.zoneBody}>{m.tidyHoldSub}</p>
+            <p className={s.zoneBody}>{counts.remaining === 0 ? m.tidyHoldSubArchived : m.tidyHoldSub}</p>
             <ul className={s.holdList}>
               {cleanup.keepForNow.map((entry) => (
                 <li
@@ -973,6 +990,7 @@ function TidyStep({ c, m }: { c: PasskeyMigrationController; m: MigrationWords }
               {cleanup.safeToDelete.map((entry) => {
                 const key = safeKey(entry);
                 const on = checked.has(key);
+                const invitedNote = cleanup.whombatAppInviteWarning && entry.reason === 'whombat_app_legacy';
                 return (
                   <li key={key}>
                     <button
@@ -990,16 +1008,17 @@ function TidyStep({ c, m }: { c: PasskeyMigrationController; m: MigrationWords }
                         <span className={s.safeWhy}>{safeWords(m, entry)}</span>
                       </span>
                     </button>
+                    {invitedNote ? (
+                      <p className={s.safeNote} data-testid="migration-invited-note">
+                        <Icon icon={Info} size={14} />
+                        <span>{m.tidyInvitedNote}</span>
+                      </p>
+                    ) : null}
                   </li>
                 );
               })}
             </ul>
           )}
-          {cleanup.safeToDelete.some((e) => e.reason === 'whombat_app_legacy') ? (
-            <p className={s.zoneBody} data-testid="migration-invited-note">
-              {m.tidyInvitedNote}
-            </p>
-          ) : null}
           {c.summary.canRemoveLegacyControl ? (
             <Button
               variant="secondary"

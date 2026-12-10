@@ -1179,6 +1179,7 @@ function SignedIn({
         bump={() => bump((n) => n + 1)}
         onKit={(device) => navigate(`/appliances/${encodeURIComponent(device)}/recovery-kit`)}
         onBringBack={(device, later) => navigate(at(device, later ? 'bring-back/later' : 'bring-back'))}
+        onMigrate={() => navigate('/migrate')}
         onForget={(device) => forget(device)}
         onGone={(device, reason, name) => leave(device, reason, name)}
         whombats={whombatsApi}
@@ -1209,6 +1210,7 @@ function SignedIn({
       }}
       onKit={() => navigate(`/appliances/${encodeURIComponent(active.device)}/recovery-kit`)}
       onBringBack={(later) => navigate(at(active.device, later ? 'bring-back/later' : 'bring-back'))}
+      onMigrate={() => navigate('/migrate')}
       onDirect={(direct) => registry.put({ ...active, direct })}
       {...(env.fakePage?.() && { page: env.fakePage() })}
       onForget={() => forget(active.device)}

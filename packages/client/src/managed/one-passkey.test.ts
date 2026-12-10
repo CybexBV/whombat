@@ -1,4 +1,4 @@
-import type { KitEnvelope, Passkey } from '@whombat/control-contracts';
+import type { KitEnvelope, Passkey, YourKeyHint } from '@whombat/control-contracts';
 import { KIT_PRF_SALT_V2_B64, kitKeyFromPrf, sealKitWithKey, toBase64url } from '@whombat/core/backup';
 import { base64urlEncode } from '@whombat/protocol';
 import {
@@ -14,7 +14,7 @@ import { fakePeerId } from '../session/fake';
 import type { ApplianceSession } from '../session/types';
 import { type ApplianceSummary, ControlError } from './control';
 import { onePasskeyWords, setUpOnePasskey } from './one-passkey';
-import { PasskeyCancelled, type PasskeyPlatform } from './passkeys';
+import { PasskeyCancelled, PasskeyError, type PasskeyPlatform } from './passkeys';
 import type { KnownAppliance } from './registry';
 
 const at = '2026-11-05T10:00:00Z';
@@ -696,6 +696,7 @@ describe('one shared passkey everywhere', () => {
       createdAt: at,
       appliancesCount: 1,
     }));
+    const clearYourKey = vi.fn(async () => {});
     const control = {
       session: vi.fn(async () => ({
         account: { accountId: 'acct_mara', email: 'mara@example.com', name: 'Mara' },
@@ -703,8 +704,9 @@ describe('one shared passkey everywhere', () => {
       })),
       appliances: vi.fn(async () => [home]),
       passkeys: vi.fn(async () => [] as Passkey[]),
-      yourKey: vi.fn(async () => null),
+      yourKey: vi.fn(async (): Promise<YourKeyHint | null> => null),
       setYourKey,
+      clearYourKey,
       personalPasskeyPut: vi.fn(async () => ({ revision: 1 })),
       putPasskeyOwner: vi.fn(async () => {}),
       passkeyRegisterOptions,
@@ -812,5 +814,99 @@ describe('one shared passkey everywhere', () => {
     expect(outNew.backupsChecked).toEqual([peer]);
     expect(passkeyRegisterOptions).not.toHaveBeenCalled();
     expect(setYourKey).toHaveBeenCalledTimes(1);
+
+    // Case 3: Stale yourKey hint (passkey missing on this device) -> NEVER clears yourKey if make is cancelled;
+    // when make succeeds, `setYourKey` atomically replaces the old hint without an up-front `clearYourKey`.
+    localPasskeys.length = 0;
+    savedKey = false;
+    verified = false;
+    setYourKey.mockClear();
+    clearYourKey.mockClear();
+    control.yourKey.mockResolvedValueOnce({
+      credentialId: 'stale-missing-key',
+      ownerHandle: owner.userHandle,
+      rpId: 'app.whombat.com',
+      createdAt: at,
+      appliancesCount: 1,
+    });
+    (platform.get as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new PasskeyError('none'));
+    (platform.create as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new PasskeyCancelled());
+    await expect(
+      setUpOnePasskey({
+        session,
+        platform,
+        control,
+        appliance: peer,
+        me,
+        name: 'Chrome',
+        endpoint,
+      }),
+    ).rejects.toBeInstanceOf(PasskeyCancelled);
+    expect(clearYourKey).not.toHaveBeenCalled();
+    expect(setYourKey).not.toHaveBeenCalled();
+
+    control.yourKey.mockResolvedValueOnce({
+      credentialId: 'stale-missing-key',
+      ownerHandle: owner.userHandle,
+      rpId: 'app.whombat.com',
+      createdAt: at,
+      appliancesCount: 1,
+    });
+    (platform.get as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new PasskeyError('none'));
+    const outRecovered = await setUpOnePasskey({
+      session,
+      platform,
+      control,
+      appliance: peer,
+      me,
+      name: 'Chrome',
+      endpoint,
+    });
+    expect(clearYourKey).not.toHaveBeenCalled();
+    expect(setYourKey).toHaveBeenCalledTimes(1);
+    expect(outRecovered.credentialId).toBe(unifiedId);
+    expect(outRecovered.backupsChecked).toEqual([peer]);
+    expect(passkeyRegisterOptions).not.toHaveBeenCalled();
+
+    // Case 4: Existing unified passkey row still on box, but key was deleted from password manager (`prf` throws `none`)
+    // -> never wipes `yourKey` up front; falls through to creating a fresh key and atomically rebinds `yourKey`.
+    clearYourKey.mockClear();
+    setYourKey.mockClear();
+    savedKey = false;
+    verified = false;
+    localPasskeys.splice(0, localPasskeys.length, {
+      id: 'deleted-on-box-key',
+      name: 'Old MacBook',
+      accountId: me,
+      personName: 'Mara',
+      createdAt: at,
+      lastUsedAt: null,
+      synced: true,
+      current: false,
+      rpId: 'app.whombat.com',
+      ownerHandle: owner.userHandle,
+    });
+    control.yourKey.mockResolvedValueOnce({
+      credentialId: 'deleted-on-box-key',
+      ownerHandle: owner.userHandle,
+      rpId: 'app.whombat.com',
+      createdAt: at,
+      appliancesCount: 1,
+    });
+    (platform.prf as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new PasskeyError('none'));
+    const outBoxDeletedRecovered = await setUpOnePasskey({
+      session,
+      platform,
+      control,
+      appliance: peer,
+      me,
+      name: 'Chrome',
+      endpoint,
+    });
+    expect(clearYourKey).not.toHaveBeenCalled();
+    expect(setYourKey).toHaveBeenCalledTimes(1);
+    expect(outBoxDeletedRecovered.credentialId).toBe(unifiedId);
+    expect(outBoxDeletedRecovered.backupsChecked).toEqual([peer]);
+    expect(passkeyRegisterOptions).not.toHaveBeenCalled();
   });
 });

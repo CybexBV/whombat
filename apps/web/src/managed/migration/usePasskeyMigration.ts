@@ -27,6 +27,7 @@ import {
   type Passkey,
   PasskeyCancelled,
   PasskeyError,
+  PersonalPasskeyListMissing,
   type PersonalPasskeyStep,
   type PersonalPasskeyTarget,
   personalPasskeyNoneHere,
@@ -178,6 +179,27 @@ async function inspectWhombat(
   }
 }
 
+const LEGACY_PEERS_STORAGE_KEY = 'whombat:migration-legacy-peers';
+
+function readLegacyPeers(): string[] | null {
+  try {
+    const raw = window.sessionStorage.getItem(LEGACY_PEERS_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) && parsed.every((p): p is string => typeof p === 'string') ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLegacyPeers(peers: readonly string[]): void {
+  try {
+    window.sessionStorage.setItem(LEGACY_PEERS_STORAGE_KEY, JSON.stringify(peers));
+  } catch {
+    // Non-fatal: in-memory React state still holds the latched peer list for this mount.
+  }
+}
+
 export function usePasskeyMigration({
   env,
   cloud,
@@ -206,6 +228,9 @@ export function usePasskeyMigration({
   const [kitEnvelopes, setKitEnvelopes] = useState<KitEnvelope[] | null>(null);
   const [snapshots, setSnapshots] = useState<Record<string, LiveBoxSnapshot>>({});
   const [linkedHomeBoxes, setLinkedHomeBoxes] = useState<Set<string>>(() => new Set());
+  /** Peer IDs observed on a locally cached legacy `whombat.app` signed list before Step 3 overwrites/retires it. */
+  const [legacyPersonalPeers, setLegacyPersonalPeers] = useState<string[] | null>(readLegacyPeers);
+  const [hintMissingOffer, setHintMissingOffer] = useState(false);
   const [regRev, setRegRev] = useState(0);
   const [inlineEnroll, setInlineEnroll] = useState<HostedOpenIntent | null>(null);
   const activePopup = useRef<Window | null>(null);
@@ -265,6 +290,26 @@ export function usePasskeyMigration({
           snap: await inspectWhombat(env, keyPair, known, keyHint?.credentialId ?? null),
         })),
       );
+      // Latch the legacy `whombat.app` list's peer IDs BEFORE Step 3 overwrites `PERSONAL_LIST` or retires legacy keys,
+      // so Step 4 still detects invited/other-browser Whombats missing from the visible list.
+      if (list && list.record.credentialId !== keyHint?.credentialId) {
+        const listIsLegacyPersonal =
+          results.some((r) =>
+            r.snap.passkeys?.some(
+              (p) => p.id === list.record.credentialId && p.rpId === PERSONAL_PASSKEY_RP_ID,
+            ),
+          ) ||
+          (kits ?? []).some(
+            (k) => k.credentialId === list.record.credentialId && k.rpId === PERSONAL_PASSKEY_RP_ID,
+          );
+        if (listIsLegacyPersonal) {
+          setLegacyPersonalPeers((prev) => {
+            const merged = [...new Set([...(prev ?? []), ...list.record.appliances])];
+            writeLegacyPeers(merged);
+            return merged;
+          });
+        }
+      }
       setSnapshots((prev) => {
         const next = { ...prev };
         for (const { device, snap } of results) {
@@ -359,25 +404,25 @@ export function usePasskeyMigration({
     return out;
   }, [linkAccount, knownList, snapshots, linkedHomeBoxes, yourKey]);
 
-  const summary = useMemo(
-    () =>
-      computeMigrationSummary({
-        boxes: boxInputs,
-        yourKey,
-        controlPasskeys,
-        kitEnvelopes:
-          kitEnvelopes === null
-            ? null
-            : kitEnvelopes.map((k) => ({
-                credentialId: k.credentialId,
-                rpId: k.rpId ?? null,
-                appliancePeerId: k.appliance,
-                applianceName: k.whombatName,
-              })),
-        keepLabel: unifiedWords(locale).migration.keyBadgeName,
-      }),
-    [boxInputs, yourKey, controlPasskeys, kitEnvelopes, locale],
-  );
+  const summary = useMemo(() => {
+    return computeMigrationSummary({
+      boxes: boxInputs,
+      yourKey,
+      controlPasskeys,
+      kitEnvelopes:
+        kitEnvelopes === null
+          ? null
+          : kitEnvelopes.map((k) => ({
+              credentialId: k.credentialId,
+              rpId: k.rpId ?? null,
+              appliancePeerId: k.appliance,
+              applianceName: k.whombatName,
+              generation: k.generation,
+            })),
+      keepLabel: unifiedWords(locale).migration.keyBadgeName,
+      knownLegacyPersonalPeers: legacyPersonalPeers,
+    });
+  }, [boxInputs, yourKey, controlPasskeys, kitEnvelopes, legacyPersonalPeers, locale]);
 
   /** Unlocks any already-linked Whombats and Home boxes on this browser using the person's passkey. */
   const unlockWithPasskey = useCallback(async () => {
@@ -536,118 +581,178 @@ export function usePasskeyMigration({
     [boxInputs],
   );
 
-  /** Links (or creates/adopts) the single `app.whombat.com` passkey across every connected Whombat and Home box. */
-  const linkAllConnected = useCallback(async () => {
-    setBusyAction('link-all');
-    setError(null);
-    setNotice(null);
-    const openedWhombats: ApplianceSession[] = [];
-    const openedHomeConns: ReturnType<typeof createHomeConnection>[] = [];
-    const onPrompt = (s: PersonalPasskeyStep) => setPrompt(personalPasskeyWords(locale).prompts[s]);
-    try {
-      const currentKnown = registry.list();
-      const whombatTargets: PersonalPasskeyTarget[] = [];
-      for (const b of summary.boxes) {
-        if (b.kind !== 'whombat' || !b.enrolled || !b.reachable) continue;
-        const k = knownFor(currentKnown, b.device, b.host);
-        if (!k?.enrolled) continue;
-        const session = openBoxSession(env, keyPair, k);
-        openedWhombats.push(session);
-        const ok = await waitForOpen(session);
-        if (!ok) continue;
-        whombatTargets.push({
-          appliance: k.peerId,
-          session,
-          name: b.name,
-          armBackups: true,
-        });
-      }
-
-      const ownHomes = readWebOwnHomeBoxes();
-      const homeTargets: PersonalPasskeyTarget[] = [];
-      for (const b of summary.boxes) {
-        if (b.kind !== 'homebox' || !b.enrolled || !b.reachable) continue;
-        const rec = ownHomes.find((h) => h.device === b.device || (b.host && h.host === b.host));
-        if (!rec?.host) continue;
-        const conn = createHomeConnection({
-          box: rec.box as PeerIdString,
-          reach: () => [{ route: 'own_link', host: rec.host as string }],
-          openRoute: homeRouteOpener({ lang: currentLocale }),
-          identity: () => webHomeIdentity().get(),
-          appKind: 'browser',
-          appVersion: import.meta.env.VITE_WHOMBAT_VERSION || '0.0.0',
-          lang: () => homeV2Lang(currentLocale()),
-        });
-        openedHomeConns.push(conn);
-        const homeSession = await new Promise<ReturnType<typeof conn.session>>((resolve) => {
-          const cur = conn.session();
-          if (cur) return resolve(cur);
-          const timer = setTimeout(() => {
-            off();
-            resolve(conn.session());
-          }, 8_000);
-          const off = conn.subscribe(() => {
-            const s = conn.session();
-            if (s || conn.state().phase !== 'connecting') {
-              clearTimeout(timer);
-              off();
-              resolve(s);
-            }
-          });
-        });
-        if (homeSession) {
-          homeTargets.push({
-            kind: 'homebox',
-            appliance: rec.box,
-            home: homeSession,
-            name: b.name,
-          });
-        }
-      }
-
-      const allTargets = [...whombatTargets, ...homeTargets];
-      if (allTargets.length === 0) return;
-
-      let latestList = PERSONAL_LIST.get();
-      let yourKeyBind: SetYourKeyBody | null = null;
+  /** Links (or creates/adopts/replaces) the single `app.whombat.com` passkey across every connected Whombat and Home box. */
+  const runLinkConnected = useCallback(
+    async (mode: 'default' | 'replace') => {
+      setBusyAction('link-all');
+      setError(null);
+      setNotice(null);
+      if (mode === 'default') setHintMissingOffer(false);
+      const openedWhombats: ApplianceSession[] = [];
+      const openedHomeConns: ReturnType<typeof createHomeConnection>[] = [];
       const linkedHomeIds = new Set<string>();
-      const homeTargetIds = new Set(homeTargets.map((h) => h.appliance));
-      const bindAccountId = cloud.account.accountId;
-
-      if (summary.keyAction === 'create') {
-        const first = allTargets[0];
-        if (!first) return;
-        if (first.kind === 'homebox') {
-          const made = await makePersonalPasskeyOnHome({
-            home: first.home,
-            platform: PASSKEYS,
-            appliance: first.appliance,
-            name: browserLabel(),
-            rpId: HOSTED_APP_RP_ID,
-            bindAccountId,
-            onPrompt,
-          });
-          latestList = made.list;
-          yourKeyBind = made.yourKeyBind ?? null;
-          linkedHomeIds.add(first.appliance);
-          PERSONAL_LIST.put(made.list, [{ appliance: first.appliance, kind: 'linked' }]);
-        } else {
-          const made = await makePersonalPasskey({
-            session: first.session,
-            platform: PASSKEYS,
-            appliance: first.appliance,
-            endpoint: keyPair.peerId,
-            name: browserLabel(),
+      let madePersisted = false;
+      const onPrompt = (s: PersonalPasskeyStep) => setPrompt(personalPasskeyWords(locale).prompts[s]);
+      try {
+        const currentKnown = registry.list();
+        const whombatTargets: PersonalPasskeyTarget[] = [];
+        for (const b of summary.boxes) {
+          if (b.kind !== 'whombat' || !b.enrolled || !b.reachable) continue;
+          const k = knownFor(currentKnown, b.device, b.host);
+          if (!k?.enrolled) continue;
+          const session = openBoxSession(env, keyPair, k);
+          openedWhombats.push(session);
+          const ok = await waitForOpen(session);
+          if (!ok) continue;
+          whombatTargets.push({
+            appliance: k.peerId,
+            session,
+            name: b.name,
             armBackups: true,
-            rpId: HOSTED_APP_RP_ID,
-            bindAccountId,
-            onPrompt,
           });
-          latestList = made.list;
-          yourKeyBind = made.yourKeyBind ?? null;
-          PERSONAL_LIST.put(made.list, [{ appliance: first.appliance, kind: 'linked' }]);
         }
-        if (allTargets.length > 1) {
+
+        const ownHomes = readWebOwnHomeBoxes();
+        const homeTargets: PersonalPasskeyTarget[] = [];
+        for (const b of summary.boxes) {
+          if (b.kind !== 'homebox' || !b.enrolled || !b.reachable) continue;
+          const rec = ownHomes.find((h) => h.device === b.device || (b.host && h.host === b.host));
+          if (!rec?.host) continue;
+          const conn = createHomeConnection({
+            box: rec.box as PeerIdString,
+            reach: () => [{ route: 'own_link', host: rec.host as string }],
+            openRoute: homeRouteOpener({ lang: currentLocale }),
+            identity: () => webHomeIdentity().get(),
+            appKind: 'browser',
+            appVersion: import.meta.env.VITE_WHOMBAT_VERSION || '0.0.0',
+            lang: () => homeV2Lang(currentLocale()),
+          });
+          openedHomeConns.push(conn);
+          const homeSession = await new Promise<ReturnType<typeof conn.session>>((resolve) => {
+            const cur = conn.session();
+            if (cur) return resolve(cur);
+            const timer = setTimeout(() => {
+              off();
+              resolve(conn.session());
+            }, 8_000);
+            const off = conn.subscribe(() => {
+              const s = conn.session();
+              if (s || conn.state().phase !== 'connecting') {
+                clearTimeout(timer);
+                off();
+                resolve(s);
+              }
+            });
+          });
+          if (homeSession) {
+            homeTargets.push({
+              kind: 'homebox',
+              appliance: rec.box,
+              home: homeSession,
+              name: b.name,
+            });
+          }
+        }
+
+        const allTargets = [...whombatTargets, ...homeTargets];
+        if (allTargets.length === 0) return;
+
+        let latestList = mode === 'replace' ? null : PERSONAL_LIST.get();
+        let yourKeyBind: SetYourKeyBody | null = null;
+        const homeTargetIds = new Set(homeTargets.map((h) => h.appliance));
+        const bindAccountId = cloud.account.accountId;
+
+        const persistCreatedKey = async (
+          list: NonNullable<typeof latestList>,
+          bind: SetYourKeyBody | null | undefined,
+        ) => {
+          if (bind) {
+            const saved = await bindYourKey(env.control, bind);
+            if (saved) setYourKey(saved);
+          }
+          await publishPersonalPasskeyList(env.control, list);
+          madePersisted = true;
+          setHintMissingOffer(false);
+        };
+
+        const makeAndLinkAll = async () => {
+          const first = allTargets[0];
+          if (!first) return;
+          if (first.kind === 'homebox') {
+            const made = await makePersonalPasskeyOnHome({
+              home: first.home,
+              platform: PASSKEYS,
+              appliance: first.appliance,
+              name: browserLabel(),
+              rpId: HOSTED_APP_RP_ID,
+              bindAccountId,
+              onPrompt,
+            });
+            latestList = made.list;
+            linkedHomeIds.add(first.appliance);
+            PERSONAL_LIST.put(made.list, [{ appliance: first.appliance, kind: 'linked' }]);
+            // Bind `yourKey` and publish immediately after creating the passkey so cancelling the multi-box link
+            // touch never leaves Control pointing at the old missing passkey.
+            await persistCreatedKey(made.list, made.yourKeyBind);
+          } else {
+            const made = await makePersonalPasskey({
+              session: first.session,
+              platform: PASSKEYS,
+              appliance: first.appliance,
+              endpoint: keyPair.peerId,
+              name: browserLabel(),
+              armBackups: true,
+              rpId: HOSTED_APP_RP_ID,
+              bindAccountId,
+              onPrompt,
+            });
+            latestList = made.list;
+            PERSONAL_LIST.put(made.list, [{ appliance: first.appliance, kind: 'linked' }]);
+            await persistCreatedKey(made.list, made.yourKeyBind);
+          }
+          if (allTargets.length > 1) {
+            const linked = await linkPersonalPasskey({
+              targets: allTargets,
+              platform: PASSKEYS,
+              endpoint: keyPair.peerId,
+              endpointKey: keyPair.identity,
+              name: browserLabel(),
+              rpId: HOSTED_APP_RP_ID,
+              list: latestList,
+              credentialId: latestList.record.credentialId,
+              bindAccountId,
+              onPrompt,
+            });
+            latestList = linked.list;
+            yourKeyBind = linked.yourKeyBind ?? null;
+            madePersisted = false;
+            for (const o of linked.outcomes) {
+              if (o.kind === 'linked' && homeTargetIds.has(o.appliance)) linkedHomeIds.add(o.appliance);
+            }
+            PERSONAL_LIST.put(linked.list, linked.outcomes);
+          }
+        };
+
+        if (mode === 'replace') {
+          // Never wipe `yourKey` before the replacement key is created: if the user cancels or creation fails,
+          // the existing account hint stays intact; once creation succeeds, `bindYourKey` atomically replaces it.
+          await makeAndLinkAll();
+        } else if (summary.keyAction === 'create') {
+          await makeAndLinkAll();
+        } else {
+          // For in-place `adopt` of an existing SPK `wo1:` key, seed `latestList` from Control's verified owner record
+          // when browser localStorage does not hold it yet so linking succeeds in one touch.
+          if (
+            summary.keyAction === 'adopt' &&
+            (!latestList || latestList.record.credentialId !== summary.targetCredentialId)
+          ) {
+            const adoptable = (controlPasskeys ?? []).find(
+              (p) => p.id === summary.targetCredentialId && p.owner,
+            );
+            if (adoptable?.owner) {
+              latestList = { record: adoptable.owner, places: [] };
+            }
+          }
           const linked = await linkPersonalPasskey({
             targets: allTargets,
             platform: PASSKEYS,
@@ -656,73 +761,64 @@ export function usePasskeyMigration({
             name: browserLabel(),
             rpId: HOSTED_APP_RP_ID,
             list: latestList,
-            credentialId: latestList.record.credentialId,
+            credentialId: summary.targetCredentialId,
             bindAccountId,
             onPrompt,
           });
           latestList = linked.list;
-          yourKeyBind = linked.yourKeyBind ?? yourKeyBind;
+          yourKeyBind = linked.yourKeyBind ?? null;
           for (const o of linked.outcomes) {
             if (o.kind === 'linked' && homeTargetIds.has(o.appliance)) linkedHomeIds.add(o.appliance);
           }
           PERSONAL_LIST.put(linked.list, linked.outcomes);
         }
-      } else {
-        // For in-place `adopt` of an existing SPK `wo1:` key, seed `latestList` from Control's verified owner record
-        // when browser localStorage does not hold it yet so linking succeeds in one touch.
-        if (
-          summary.keyAction === 'adopt' &&
-          (!latestList || latestList.record.credentialId !== summary.targetCredentialId)
-        ) {
-          const adoptable = (controlPasskeys ?? []).find(
-            (p) => p.id === summary.targetCredentialId && p.owner,
-          );
-          if (adoptable?.owner) {
-            latestList = { record: adoptable.owner, places: [] };
+
+        if (latestList) {
+          if (!madePersisted) {
+            if (yourKeyBind) {
+              const saved = await bindYourKey(env.control, yourKeyBind);
+              if (saved) setYourKey(saved);
+            }
+            await publishPersonalPasskeyList(env.control, latestList);
+          }
+          if (linkedHomeIds.size > 0) {
+            setLinkedHomeBoxes((prev) => new Set([...prev, ...linkedHomeIds]));
           }
         }
-        const linked = await linkPersonalPasskey({
-          targets: allTargets,
-          platform: PASSKEYS,
-          endpoint: keyPair.peerId,
-          endpointKey: keyPair.identity,
-          name: browserLabel(),
-          rpId: HOSTED_APP_RP_ID,
-          list: latestList,
-          credentialId: summary.targetCredentialId,
-          bindAccountId,
-          onPrompt,
-        });
-        latestList = linked.list;
-        yourKeyBind = linked.yourKeyBind ?? null;
-        for (const o of linked.outcomes) {
-          if (o.kind === 'linked' && homeTargetIds.has(o.appliance)) linkedHomeIds.add(o.appliance);
+        setHintMissingOffer(false);
+        await refresh();
+      } catch (err) {
+        if (madePersisted) {
+          if (linkedHomeIds.size > 0) {
+            setLinkedHomeBoxes((prev) => new Set([...prev, ...linkedHomeIds]));
+          }
+          await refresh();
+        } else if (
+          (mode === 'default' || mode === 'replace') &&
+          summary.keyAction === 'reuse' &&
+          (err instanceof PasskeyCancelled ||
+            personalPasskeyNoneHere(err) ||
+            err instanceof PersonalPasskeyListMissing)
+        ) {
+          // Browsers map a deleted passkey to `NotAllowedError` (`PasskeyCancelled`): keep the explicit
+          // "Create a new one" offer available without silently wiping `yourKey` on cancel.
+          setHintMissingOffer(true);
         }
-        PERSONAL_LIST.put(linked.list, linked.outcomes);
+        if (!(err instanceof PasskeyCancelled)) {
+          setError(personalPasskeyProblem(err, locale));
+        }
+      } finally {
+        for (const s of openedWhombats) s.close();
+        for (const c of openedHomeConns) c.close();
+        setPrompt(null);
+        setBusyAction(null);
       }
+    },
+    [cloud.account.accountId, controlPasskeys, env, keyPair, locale, refresh, registry, summary],
+  );
 
-      if (latestList) {
-        if (yourKeyBind) {
-          const saved = await bindYourKey(env.control, yourKeyBind);
-          if (saved) setYourKey(saved);
-        }
-        await publishPersonalPasskeyList(env.control, latestList);
-        if (linkedHomeIds.size > 0) {
-          setLinkedHomeBoxes((prev) => new Set([...prev, ...linkedHomeIds]));
-        }
-      }
-      await refresh();
-    } catch (err) {
-      if (!(err instanceof PasskeyCancelled)) {
-        setError(personalPasskeyProblem(err, locale));
-      }
-    } finally {
-      for (const s of openedWhombats) s.close();
-      for (const c of openedHomeConns) c.close();
-      setPrompt(null);
-      setBusyAction(null);
-    }
-  }, [cloud.account.accountId, controlPasskeys, env, keyPair, locale, refresh, registry, summary]);
+  const linkAllConnected = useCallback(() => runLinkConnected('default'), [runLinkConnected]);
+  const replaceMissingKey = useCallback(() => runLinkConnected('replace'), [runLinkConnected]);
 
   const verifyBackups = useCallback(
     async (device: string) => {
@@ -886,7 +982,15 @@ export function usePasskeyMigration({
   }, [locale, refresh, retireBoxConfirmed, summary.boxes]);
 
   const removeLegacyControlPasskeys = useCallback(async () => {
-    if (!summary.canRemoveLegacyControl || kitEnvelopes === null || controlPasskeys === null) return;
+    const retirePasskey = env.control.retirePasskey;
+    if (
+      !retirePasskey ||
+      !summary.canRemoveLegacyControl ||
+      !summary.targetCredentialId ||
+      kitEnvelopes === null ||
+      controlPasskeys === null
+    )
+      return;
     const protectedSet = new Set(summary.protectedControlPasskeyIds);
     const removable = summary.legacyControlPasskeys.filter((pk) => !protectedSet.has(pk.id));
     if (removable.length === 0) return;
@@ -894,6 +998,7 @@ export function usePasskeyMigration({
     if (!window.confirm(unifiedWords(locale).migration.tidyRemoveControlConfirm(names))) {
       return;
     }
+    const checkedAppliances = boxInputs.filter((b) => b.peerId).map((b) => b.peerId as string);
     setBusyAction('control-legacy');
     setError(null);
     setNotice(null);
@@ -902,9 +1007,14 @@ export function usePasskeyMigration({
       let failed = 0;
       for (const pk of removable) {
         try {
-          await env.control.deletePasskey(pk.id);
+          // Use Control's kit-locked guarded retirement so a concurrent recovery kit write can never be dropped.
+          await retirePasskey(pk.id, {
+            replacementId: summary.targetCredentialId,
+            expectedRevision: pk.owner?.revision ?? null,
+            checkedAppliances,
+          });
           removed++;
-          // Only tell the browser to forget a credential AFTER Control actually deleted it.
+          // Only tell the browser to forget a credential AFTER Control actually retired it.
           await PASSKEYS.forget?.(pk.id, HOSTED_APP_RP_ID).catch(() => {});
         } catch {
           failed++;
@@ -921,7 +1031,7 @@ export function usePasskeyMigration({
     } finally {
       setBusyAction(null);
     }
-  }, [controlPasskeys, env.control, kitEnvelopes, locale, refresh, summary]);
+  }, [boxInputs, controlPasskeys, env.control, kitEnvelopes, locale, refresh, summary]);
 
   const finish = useCallback(() => {
     const enrolled = registry.list().filter((a) => a.enrolled);
@@ -955,6 +1065,8 @@ export function usePasskeyMigration({
     connectBoxViaScreen,
     connectBoxViaKit,
     linkAllConnected,
+    hintMissingOffer,
+    replaceMissingKey,
     verifyBackups,
     retireLegacyOnBox,
     retireAllReady,

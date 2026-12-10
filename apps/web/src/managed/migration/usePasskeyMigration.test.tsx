@@ -6,12 +6,13 @@
  * - never deleting legacy Control passkeys that lock archived/retired Whombat backup kits.
  */
 import { act, renderHook, waitFor } from '@testing-library/react';
-import type {
-  ApplianceRegistry,
-  ControlSession,
-  KnownAppliance,
-  Passkey,
-  YourKeyHint,
+import {
+  type ApplianceRegistry,
+  type ControlSession,
+  type KnownAppliance,
+  type Passkey,
+  PasskeyCancelled,
+  type YourKeyHint,
 } from '@whombat/client/managed';
 import { OperationError } from '@whombat/client/session';
 import { KIT_PRF_SALT_V2_B64 } from '@whombat/core/backup';
@@ -28,6 +29,7 @@ import type { EndpointKey } from '../keys';
 
 const mocks = vi.hoisted(() => ({
   linkPersonalPasskey: vi.fn(),
+  makePersonalPasskey: vi.fn(),
   publishPersonalPasskeyList: vi.fn(),
   confirmPasskeyBackupCheck: vi.fn(),
   forget: vi.fn(),
@@ -46,6 +48,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@whombat/client/managed', async (original) => ({
   ...(await original<typeof import('@whombat/client/managed')>()),
   linkPersonalPasskey: mocks.linkPersonalPasskey,
+  makePersonalPasskey: mocks.makePersonalPasskey,
   publishPersonalPasskeyList: mocks.publishPersonalPasskeyList,
   confirmPasskeyBackupCheck: mocks.confirmPasskeyBackupCheck,
 }));
@@ -171,6 +174,7 @@ describe('usePasskeyMigration', () => {
   });
 
   afterEach(() => {
+    sessionStorage.clear();
     vi.unstubAllGlobals();
   });
 
@@ -215,6 +219,7 @@ describe('usePasskeyMigration', () => {
         passkeys: vi.fn(async () => [controlPasskey]),
         kitEnvelopes: vi.fn(async () => []),
         deletePasskey: vi.fn(async () => {}),
+        retirePasskey: vi.fn(async () => {}),
       },
     } as unknown as ManagedEnvironment;
 
@@ -307,6 +312,7 @@ describe('usePasskeyMigration', () => {
         passkeys: vi.fn(async () => []),
         kitEnvelopes: vi.fn(async () => []),
         deletePasskey: vi.fn(async () => {}),
+        retirePasskey: vi.fn(async () => {}),
       },
     } as unknown as ManagedEnvironment;
 
@@ -378,9 +384,10 @@ describe('usePasskeyMigration', () => {
     expect(mocks.forget).not.toHaveBeenCalled();
   });
 
-  it('skips deleting legacy Control passkeys that still lock a retired Whombat backup kit', async () => {
+  it('skips retiring legacy Control passkeys that still lock a retired Whombat backup kit', async () => {
     const unified = makeOwnerPasskey('cred_uni_1');
     const deletePasskey = vi.fn(async () => {});
+    const retirePasskey = vi.fn(async () => {});
     const env = {
       connector: vi.fn(() => ({})),
       control: {
@@ -442,6 +449,7 @@ describe('usePasskeyMigration', () => {
           },
         ]),
         deletePasskey,
+        retirePasskey,
       },
     } as unknown as ManagedEnvironment;
 
@@ -482,9 +490,14 @@ describe('usePasskeyMigration', () => {
       await result.current.removeLegacyControlPasskeys();
     });
 
-    expect(deletePasskey).toHaveBeenCalledTimes(1);
-    expect(deletePasskey).toHaveBeenCalledWith('pk_safe');
-    expect(deletePasskey).not.toHaveBeenCalledWith('pk_protected');
+    expect(retirePasskey).toHaveBeenCalledTimes(1);
+    expect(retirePasskey).toHaveBeenCalledWith('pk_safe', {
+      replacementId: 'cred_uni_1',
+      expectedRevision: null,
+      checkedAppliances: [PEER_WORK],
+    });
+    expect(retirePasskey).not.toHaveBeenCalledWith('pk_protected', expect.anything());
+    expect(deletePasskey).not.toHaveBeenCalled();
   });
 
   it('recovers from backup_passkey_saving in verifyBackups by arming and verifying in one PRF touch', async () => {
@@ -518,6 +531,7 @@ describe('usePasskeyMigration', () => {
         passkeys: vi.fn(async () => []),
         kitEnvelopes: vi.fn(async () => []),
         deletePasskey: vi.fn(async () => {}),
+        retirePasskey: vi.fn(async () => {}),
       },
     } as unknown as ManagedEnvironment;
 
@@ -580,9 +594,10 @@ describe('usePasskeyMigration', () => {
     expect(result.current.error).toBeNull();
   });
 
-  it('fails closed when kitEnvelopes fails, never calls forget when deletePasskey fails, and hydrates linked Home boxes across reloads', async () => {
+  it('fails closed when kitEnvelopes fails, uses guarded retirePasskey (never forget on failure), and hydrates linked Home boxes across reloads', async () => {
     const unified = makeOwnerPasskey('cred_uni_1');
-    const deletePasskey = vi.fn().mockRejectedValue(new Error('network blip'));
+    const deletePasskey = vi.fn().mockRejectedValue(new Error('should not call unguarded deletePasskey'));
+    const retirePasskey = vi.fn().mockRejectedValue(new Error('409 kit conflict'));
     const envFailKits = {
       connector: vi.fn(() => ({})),
       control: {
@@ -625,6 +640,7 @@ describe('usePasskeyMigration', () => {
           throw new Error('503');
         }),
         deletePasskey,
+        retirePasskey,
       },
     } as unknown as ManagedEnvironment;
 
@@ -711,11 +727,12 @@ describe('usePasskeyMigration', () => {
     await act(async () => {
       await result.current.removeLegacyControlPasskeys();
     });
+    expect(retirePasskey).not.toHaveBeenCalled();
     expect(deletePasskey).not.toHaveBeenCalled();
     expect(mocks.forget).not.toHaveBeenCalled();
     unmount();
 
-    // Now kitEnvelopes loads empty, but deletePasskey fails: MUST NOT call PASSKEYS.forget or show success notice!
+    // Now kitEnvelopes loads empty, but retirePasskey fails: MUST call retirePasskey (not deletePasskey) and MUST NOT call PASSKEYS.forget or show success notice!
     const envFailDelete = {
       ...envFailKits,
       control: {
@@ -738,9 +755,375 @@ describe('usePasskeyMigration', () => {
     await act(async () => {
       await hook2.result.current.removeLegacyControlPasskeys();
     });
-    expect(deletePasskey).toHaveBeenCalledWith('pk_safe');
+    expect(retirePasskey).toHaveBeenCalledWith('pk_safe', {
+      replacementId: 'cred_uni_1',
+      expectedRevision: null,
+      checkedAppliances: [PEER_WORK, PEER_HOMEBOX],
+    });
+    expect(deletePasskey).not.toHaveBeenCalled();
     expect(mocks.forget).not.toHaveBeenCalled();
     expect(hook2.result.current.notice).toBeNull();
     expect(hook2.result.current.error).not.toBeNull();
+  });
+
+  it('offers replaceMissingKey on cancelled reuse without wiping yourKey, keeps the offer on cancel, and atomically replaces on confirmation', async () => {
+    const missing = makeOwnerPasskey('cred_missing');
+    const fresh = makeOwnerPasskey('cred_fresh');
+    const clearYourKey = vi.fn(async () => {});
+    const setYourKey = vi.fn(async () => ({
+      credentialId: 'cred_fresh',
+      ownerHandle: fresh.owner.userHandle,
+      rpId: HOSTED_APP_RP_ID,
+      createdAt: '2026-01-01T00:00:00Z',
+      appliancesCount: 1,
+    }));
+    const env = {
+      connector: vi.fn(() => ({})),
+      control: {
+        linkAccount: vi.fn(async () => ({
+          plan: { state: 'active', boxes: 1 },
+          boxes: [
+            {
+              device: 'dev_work',
+              name: 'Studio Ops',
+              kind: 'whombat',
+              state: 'on',
+              host: 'work.whombat.app',
+              lastSeenAt: Math.floor(Date.now() / 1000),
+              graceEndsAt: null,
+            },
+          ],
+        })),
+        yourKey: vi.fn(
+          async (): Promise<YourKeyHint> => ({
+            credentialId: 'cred_missing',
+            ownerHandle: missing.owner.userHandle,
+            rpId: HOSTED_APP_RP_ID,
+            createdAt: '2026-01-01T00:00:00Z',
+            appliancesCount: 1,
+          }),
+        ),
+        clearYourKey,
+        setYourKey,
+        passkeys: vi.fn(async () => []),
+        kitEnvelopes: vi.fn(async () => []),
+      },
+    } as unknown as ManagedEnvironment;
+
+    mocks.passkeysList.mockResolvedValue({
+      passkeys: [
+        {
+          id: 'cred_old',
+          name: 'Old',
+          accountId: 'acc_owner',
+          rpId: 'work.whombat.app',
+          ownerHandle: null,
+        },
+      ],
+    });
+    mocks.backupStatus.mockResolvedValue({ summary: { bringBack: { state: 'none' } } });
+    // Browser maps missing credential NotAllowedError to PasskeyCancelled.
+    mocks.linkPersonalPasskey.mockRejectedValueOnce(new PasskeyCancelled());
+    // First replace attempt is cancelled: must NOT wipe `yourKey` or call `clearYourKey`.
+    mocks.makePersonalPasskey.mockRejectedValueOnce(new PasskeyCancelled());
+    // Second replace attempt succeeds: atomically replaces `yourKey` via `setYourKey` without `clearYourKey`.
+    mocks.makePersonalPasskey.mockResolvedValueOnce({
+      list: { record: fresh.record, places: [] },
+      yourKeyBind: fresh.yourKeyBind,
+    });
+
+    const registry = makeRegistry([
+      {
+        device: 'dev_work',
+        orgId: 'org_1',
+        name: 'Studio Ops',
+        peerId: PEER_WORK,
+        pinSource: 'claim',
+        enrolled: true,
+        kitPending: false,
+        ownAddress: 'https://work.whombat.app/',
+      },
+    ]);
+
+    const { result } = renderHook(() =>
+      usePasskeyMigration({ env, cloud: cloudSession, keyPair, registry, onNavigate: vi.fn() }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.summary.keyAction).toBe('reuse');
+    expect(result.current.hintMissingOffer).toBe(false);
+
+    await act(async () => {
+      await result.current.linkAllConnected();
+    });
+    expect(clearYourKey).not.toHaveBeenCalled();
+    expect(mocks.makePersonalPasskey).not.toHaveBeenCalled();
+    expect(result.current.hintMissingOffer).toBe(true);
+
+    // Cancelled replace leaves `yourKey` intact on Control and keeps the replace offer visible for retry.
+    await act(async () => {
+      await result.current.replaceMissingKey();
+    });
+    expect(clearYourKey).not.toHaveBeenCalled();
+    expect(setYourKey).not.toHaveBeenCalled();
+    expect(result.current.summary.targetCredentialId).toBe('cred_missing');
+    expect(result.current.hintMissingOffer).toBe(true);
+
+    // Confirmed replace creates the new passkey and atomically rebinds `yourKey` via `setYourKey`.
+    await act(async () => {
+      await result.current.replaceMissingKey();
+    });
+    expect(clearYourKey).not.toHaveBeenCalled();
+    expect(mocks.makePersonalPasskey).toHaveBeenCalledTimes(2);
+    expect(setYourKey).toHaveBeenCalledWith(fresh.yourKeyBind);
+    expect(result.current.hintMissingOffer).toBe(false);
+  });
+
+  it('binds yourKey immediately after creating the new passkey across 2+ Whombats even if the second link touch is cancelled', async () => {
+    const missing = makeOwnerPasskey('cred_missing');
+    const fresh = makeOwnerPasskey('cred_fresh_multi');
+    const PEER_SECOND = `12D3KooW${'4'.repeat(44)}`;
+    let currentYourKey: YourKeyHint = {
+      credentialId: 'cred_missing',
+      ownerHandle: missing.owner.userHandle,
+      rpId: HOSTED_APP_RP_ID,
+      createdAt: '2026-01-01T00:00:00Z',
+      appliancesCount: 2,
+    };
+    const setYourKey = vi.fn(async () => {
+      currentYourKey = {
+        credentialId: 'cred_fresh_multi',
+        ownerHandle: fresh.owner.userHandle,
+        rpId: HOSTED_APP_RP_ID,
+        createdAt: '2026-12-10T00:00:00Z',
+        appliancesCount: 1,
+      };
+      return currentYourKey;
+    });
+    const env = {
+      connector: vi.fn(() => ({})),
+      control: {
+        linkAccount: vi.fn(async () => ({
+          plan: { state: 'active', boxes: 2 },
+          boxes: [
+            {
+              device: 'dev_work',
+              name: 'Studio Ops',
+              kind: 'whombat',
+              state: 'on',
+              host: 'work.whombat.app',
+              lastSeenAt: Math.floor(Date.now() / 1000),
+              graceEndsAt: null,
+            },
+            {
+              device: 'dev_lab',
+              name: 'Home Lab',
+              kind: 'whombat',
+              state: 'on',
+              host: 'lab.whombat.app',
+              lastSeenAt: Math.floor(Date.now() / 1000),
+              graceEndsAt: null,
+            },
+          ],
+        })),
+        yourKey: vi.fn(async (): Promise<YourKeyHint> => currentYourKey),
+        setYourKey,
+        passkeys: vi.fn(async () => []),
+        kitEnvelopes: vi.fn(async () => []),
+      },
+    } as unknown as ManagedEnvironment;
+
+    mocks.passkeysList.mockResolvedValue({
+      passkeys: [
+        {
+          id: 'cred_old',
+          name: 'Old',
+          accountId: 'acc_owner',
+          rpId: 'work.whombat.app',
+          ownerHandle: null,
+        },
+      ],
+    });
+    mocks.backupStatus.mockResolvedValue({ summary: { bringBack: { state: 'none' } } });
+    mocks.makePersonalPasskey.mockResolvedValueOnce({
+      list: { record: fresh.record, places: [] },
+      yourKeyBind: fresh.yourKeyBind,
+    });
+    // Second touch (linking the second Whombat) is cancelled by the user.
+    mocks.linkPersonalPasskey.mockRejectedValueOnce(new PasskeyCancelled());
+
+    const registry = makeRegistry([
+      {
+        device: 'dev_work',
+        orgId: 'org_1',
+        name: 'Studio Ops',
+        peerId: PEER_WORK,
+        pinSource: 'claim',
+        enrolled: true,
+        kitPending: false,
+        ownAddress: 'https://work.whombat.app/',
+      },
+      {
+        device: 'dev_lab',
+        orgId: 'org_1',
+        name: 'Home Lab',
+        peerId: PEER_SECOND,
+        pinSource: 'claim',
+        enrolled: true,
+        kitPending: false,
+        ownAddress: 'https://lab.whombat.app/',
+      },
+    ]);
+
+    const { result } = renderHook(() =>
+      usePasskeyMigration({ env, cloud: cloudSession, keyPair, registry, onNavigate: vi.fn() }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.summary.targetCredentialId).toBe('cred_missing');
+
+    await act(async () => {
+      await result.current.replaceMissingKey();
+    });
+
+    // Even though touch 2 was cancelled, `yourKey` was already atomically bound to the newly created passkey
+    // and the list was published, so the wizard never wedges on the old missing credential.
+    expect(setYourKey).toHaveBeenCalledWith(fresh.yourKeyBind);
+    expect(mocks.publishPersonalPasskeyList).toHaveBeenCalledWith(env.control, {
+      record: fresh.record,
+      places: [],
+    });
+    expect(result.current.summary.targetCredentialId).toBe('cred_fresh_multi');
+    expect(result.current.hintMissingOffer).toBe(false);
+  });
+
+  it('latches legacy whombat.app peers before Step 3 overwrites PERSONAL_LIST so hidden invited boxes stay held in Step 4', async () => {
+    const legacy = makeOwnerPasskey('cred_legacy_personal');
+    const unified = makeOwnerPasskey('cred_uni_new');
+    const hiddenInvitedPeer = `12D3KooW${'3'.repeat(44)}`;
+    const legacyRecord = signOwnerPasskey(
+      {
+        kind: 'whombat.owner-passkey/1',
+        credentialId: 'cred_legacy_personal',
+        userHandle: legacy.owner.userHandle,
+        publicKey: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+        revision: 1,
+        appliances: [PEER_WORK, hiddenInvitedPeer],
+        sealedSeed: legacy.record.sealedSeed,
+      },
+      legacy.owner.seed,
+    );
+    mocks.personalListGet.mockReturnValue({ record: legacyRecord, places: [] });
+
+    let retired = false;
+    const env = {
+      connector: vi.fn(() => ({})),
+      control: {
+        linkAccount: vi.fn(async () => ({
+          plan: { state: 'active', boxes: 1 },
+          boxes: [
+            {
+              device: 'dev_work',
+              name: 'Studio Ops',
+              kind: 'whombat',
+              state: 'on',
+              host: 'work.whombat.app',
+              lastSeenAt: Math.floor(Date.now() / 1000),
+              graceEndsAt: null,
+            },
+          ],
+        })),
+        yourKey: vi.fn(
+          async (): Promise<YourKeyHint> => ({
+            credentialId: 'cred_uni_new',
+            ownerHandle: unified.owner.userHandle,
+            rpId: HOSTED_APP_RP_ID,
+            createdAt: '2026-01-01T00:00:00Z',
+            appliancesCount: 1,
+          }),
+        ),
+        passkeys: vi.fn(async () => []),
+        kitEnvelopes: vi.fn(async () => []),
+      },
+    } as unknown as ManagedEnvironment;
+
+    mocks.passkeysList.mockImplementation(async () => ({
+      passkeys: retired
+        ? [
+            {
+              id: 'cred_uni_new',
+              name: 'Unified',
+              accountId: 'acc_owner',
+              rpId: HOSTED_APP_RP_ID,
+              ownerHandle: unified.owner.userHandle,
+            },
+          ]
+        : [
+            {
+              id: 'cred_uni_new',
+              name: 'Unified',
+              accountId: 'acc_owner',
+              rpId: HOSTED_APP_RP_ID,
+              ownerHandle: unified.owner.userHandle,
+            },
+            {
+              id: 'cred_legacy_personal',
+              name: 'Old whombat.app',
+              accountId: 'acc_owner',
+              rpId: 'whombat.app',
+              ownerHandle: legacy.owner.userHandle,
+            },
+          ],
+    }));
+    mocks.backupStatus.mockResolvedValue({ summary: { bringBack: { state: 'none' } } });
+    mocks.retireLegacy.mockImplementation(async () => {
+      retired = true;
+      // Simulate PERSONAL_LIST now overwritten with the unified key before refresh() runs.
+      mocks.personalListGet.mockReturnValue({ record: unified.record, places: [] });
+      return { removed: [{ id: 'cred_legacy_personal', rpId: 'whombat.app', name: 'Old whombat.app' }] };
+    });
+
+    const registry = makeRegistry([
+      {
+        device: 'dev_work',
+        orgId: 'org_1',
+        name: 'Studio Ops',
+        peerId: PEER_WORK,
+        pinSource: 'claim',
+        enrolled: true,
+        kitPending: false,
+        ownAddress: 'https://work.whombat.app/',
+      },
+    ]);
+
+    const { result, unmount } = renderHook(() =>
+      usePasskeyMigration({ env, cloud: cloudSession, keyPair, registry, onNavigate: vi.fn() }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(async () => {
+      await result.current.retireLegacyOnBox('dev_work');
+    });
+
+    expect(result.current.summary.boxes[0]?.status).toBe('done');
+    expect(result.current.summary.cleanup.safeToDelete.map((e) => e.domain)).not.toContain('whombat.app');
+    expect(result.current.summary.cleanup.keepForNow).toContainEqual({
+      domain: 'whombat.app',
+      reason: 'invited_or_other_browser',
+      boxNames: [],
+    });
+
+    // Reloading `/migrate` after Step 3 overwrote `PERSONAL_LIST` still holds `whombat.app` via sessionStorage latch.
+    unmount();
+    const reloaded = renderHook(() =>
+      usePasskeyMigration({ env, cloud: cloudSession, keyPair, registry, onNavigate: vi.fn() }),
+    );
+    await waitFor(() => expect(reloaded.result.current.loading).toBe(false));
+    expect(reloaded.result.current.summary.cleanup.safeToDelete.map((e) => e.domain)).not.toContain(
+      'whombat.app',
+    );
+    expect(reloaded.result.current.summary.cleanup.keepForNow).toContainEqual({
+      domain: 'whombat.app',
+      reason: 'invited_or_other_browser',
+      boxNames: [],
+    });
   });
 });
