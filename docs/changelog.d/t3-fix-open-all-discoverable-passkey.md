@@ -1,1 +1,0 @@
-- “Open all with your passkey” on app.whombat.com now pre-prepares a discoverable passkey request without filtering to a single credential ID, so browser password managers like 1Password open cleanly instead of falling back to the browser’s native dialog.
