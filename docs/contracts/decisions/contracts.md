@@ -12633,7 +12633,7 @@ The first release with Home API 2 (`@whombat/home-api`, `./v2`; Whombat home.md 
 
 ## CT-1823…CT-1826 Whombat Link per account and Link Backup — contracts 4.25.0 (2026-12-10)
 
-Whombat `link-per-account.md` (LPA-01…LPA-31), `offsite-copy.md` (OFS-16…OFS-25), `home.md` (HOM-135…HOM-139); control
+Whombat `link-per-account.md` (LPA-01…LPA-31), `offsite-copy.md` (OFS-16…OFS-25), `home.md` (HOM-148…HOM-152); control
 CL-311…CL-316, CL-400…CL-415, BL-50, BL-51.
 
 - **CT-1823** Link's price per account: `LINK_PRICE_CENTS` 400 (`€4 a month`), `LINK_PRICE_YEAR_CENTS` 4000, up to
