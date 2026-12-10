@@ -385,13 +385,25 @@ export function computeMigrationSummary(input: {
   const kitEnvelopes = input.kitEnvelopes ?? [];
 
   // Determine if a unified `app.whombat.com` key already exists or an older shared key can be adopted.
+  // An older `rpId: null` box passkey can only be adopted in place if Control still holds its verified `wo1:`
+  // owner record; an orphaned box-only row whose Control record was deleted would fail to adopt or miss 1Password.
+  const adoptableControlIds = new Set(
+    controlPasskeys.filter((p) => hasValidOwnerHandle(p.owner?.userHandle)).map((p) => p.id),
+  );
   let existingUnifiedId: string | null = input.yourKey?.credentialId ?? null;
   let adoptableId: string | null = null;
   for (const box of input.boxes) {
     if (!box.passkeys) continue;
     const c = classifyBoxPasskeys(box.passkeys);
     if (!existingUnifiedId && c.unified[0]) existingUnifiedId = c.unified[0].id;
-    if (!adoptableId && c.adoptableShared[0]) adoptableId = c.adoptableShared[0].id;
+    if (!adoptableId) {
+      const match = c.adoptableShared.find(
+        (p) =>
+          p.id !== existingUnifiedId &&
+          (input.controlPasskeys === undefined || adoptableControlIds.has(p.id)),
+      );
+      if (match) adoptableId = match.id;
+    }
   }
   if (!adoptableId) {
     // A Control account passkey carrying a valid `wo1:` owner userHandle can be adopted without creating a duplicate.

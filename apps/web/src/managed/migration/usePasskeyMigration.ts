@@ -795,13 +795,13 @@ export function usePasskeyMigration({
           await refresh();
         } else if (
           (mode === 'default' || mode === 'replace') &&
-          summary.keyAction === 'reuse' &&
+          (summary.keyAction === 'reuse' || summary.keyAction === 'adopt') &&
           (err instanceof PasskeyCancelled ||
             personalPasskeyNoneHere(err) ||
             err instanceof PersonalPasskeyListMissing)
         ) {
-          // Browsers map a deleted passkey to `NotAllowedError` (`PasskeyCancelled`): keep the explicit
-          // "Create a new one" offer available without silently wiping `yourKey` on cancel.
+          // Browsers map a deleted or other-manager passkey to `NotAllowedError` (`PasskeyCancelled`): keep the
+          // explicit "Create a new one" offer available for both `reuse` and `adopt` without wiping `yourKey`.
           setHintMissingOffer(true);
         }
         if (!(err instanceof PasskeyCancelled)) {

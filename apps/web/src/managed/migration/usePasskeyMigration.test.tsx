@@ -265,9 +265,17 @@ describe('usePasskeyMigration', () => {
     expect(result.current.summary.keyAction).toBe('adopt');
     expect(result.current.summary.targetCredentialId).toBe('cred_spk_1');
 
+    // If the older passkey isn't in this password manager and the user dismisses the prompt, offer "Create a new one".
+    mocks.linkPersonalPasskey.mockRejectedValueOnce(new PasskeyCancelled());
     await act(async () => {
       await result.current.linkAllConnected();
     });
+    expect(result.current.hintMissingOffer).toBe(true);
+
+    await act(async () => {
+      await result.current.linkAllConnected();
+    });
+    expect(result.current.hintMissingOffer).toBe(false);
 
     // Seeded `list` from Control's owner record (not null!) and passed `bindAccountId`.
     expect(mocks.linkPersonalPasskey).toHaveBeenCalledWith(

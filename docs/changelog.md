@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 10 December 2026
 
+- Guided passkey setup no longer tries to reuse an older passkey that was already removed from your account, and now lets you create a new passkey right away if an older passkey isn’t in your current password manager.
 - A Whombat's older own address and app.whombat.com now show a short line when older passkeys are being phased out,
   with one button to switch to one passkey or open the Whombat in app.whombat.com. It goes away by itself once you
   are done.
