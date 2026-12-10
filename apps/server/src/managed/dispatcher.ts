@@ -51,6 +51,7 @@ import { DESK_SESSION_HANDLERS } from '../desk/ops';
 import type { ScreenSessions } from '../desk/screen-sessions';
 import type { DeskService } from '../desk/service';
 import { financeAnswerFor } from '../finance/inbox';
+import { HA_HANDOVER_CALLS, HA_HANDOVER_SESSION_HANDLERS } from '../ha-handover/ops';
 import { hostAnswerFor, needsHostMonitoring } from '../hosts/older-apps';
 import { errorForLog, sqlState } from '../lib/db-errors';
 import { ApiError, UnknownOutcomeError, unauthorized, validationError } from '../lib/errors';
@@ -871,8 +872,25 @@ export class SessionDispatcher {
         return errorOf('unavailable', 'The appliance is getting ready for an update. Try again in a moment.');
       return this.run(spec, principal, request.input, control.session);
     }
-    if (spec.op === 'homeBox.call')
-      return errorOf('not_implemented', 'Whombat Home is no longer linked through Whombat.');
+    if (spec.op === 'homeBox.call') {
+      // Whombat links no Home box any more; it answers only the move from Home Assistant's own two calls for its owner
+      // (`ha-handover/ops.ts`). Ephemeral: no receipt, the ephemeral budget, and the stricter one as each tries every
+      // Home Assistant connection live or makes a token there.
+      const innerCall =
+        request.input && typeof request.input === 'object'
+          ? (request.input as { call?: unknown }).call
+          : undefined;
+      if (typeof innerCall !== 'string' || !HA_HANDOVER_CALLS.has(innerCall))
+        return errorOf('not_implemented', 'Whombat Home is no longer linked through Whombat.');
+      if (!this.ephemeralLimiter.take(principal.peerId) || !this.limiter.take(principal.peerId))
+        return errorOf('rate_limited', 'Too many requests. Wait a minute.');
+      if (control.cancelled) return errorAnswer(new CancelledBeforeAccept(), this.services);
+      if (control.deadlineAt && control.deadlineAt <= this.services.clock())
+        return errorAnswer(new DeadlineExceeded(), this.services);
+      if (!(await this.services.maintenance.opened()))
+        return errorOf('unavailable', 'The appliance is getting ready for an update. Try again in a moment.');
+      return this.run(spec, principal, request.input, control.session);
+    }
     // The enrollment budget: every request of a device that isn't enrolled, and every enrollment request of one that
     // is, so an enrolled device can't make codes, pairings or tries without end either.
     if (
@@ -1206,7 +1224,8 @@ export class SessionDispatcher {
       (BOX_PASSKEY_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
       (PERSONAL_PASSKEY_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
       (MEMBERS_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
-      (VIEWING_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op];
+      (VIEWING_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
+      (HA_HANDOVER_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op];
     if (!handler) throw new ApiError('not_implemented', `${spec.op} isn’t available on this appliance yet.`);
     // A page the box serves can't run a passkey ceremony (direct-connection.md DC-11): say so rather than fail later.
     // A community box's passkeys work only on its Tailscale page while that has HTTPS (HE-S230).

@@ -213,7 +213,9 @@ function candidateLine(c: HaCandidate, whombat: string, o: HomeViewOptions): str
   const w = words(o).pick;
   if (c.test.state === 'works') {
     const f = c.test.found;
-    return [w.admin, w.knx, fill(w.found, { rooms: w.rooms(f.rooms), devices: w.devices(f.devices) })].join(
+    // An older Whombat offered only homes with KNX and leaves `knx` out.
+    const knx = f.knx === false ? [] : [w.knx];
+    return [w.admin, ...knx, fill(w.found, { rooms: w.rooms(f.rooms), devices: w.devices(f.devices) })].join(
       ' · ',
     );
   }

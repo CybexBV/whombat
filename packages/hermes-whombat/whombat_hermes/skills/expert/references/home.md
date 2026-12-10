@@ -49,9 +49,13 @@ Whombat appliance, shared by the people in the home from their own phones and br
   “Turn on its own Link to get updates.”
 - The owner can pause all control at once: the Control switch, first in the Home box's Settings. While it is off,
   every Home page starts with “Control is paused”, says who paused it, and every control is greyed.
-- Migrate from Home Assistant (from Home 2.4, owners and admins only): one guided page in four steps. First connect
-  Home Assistant directly by entering its URL (for example `http://homeassistant.local:8123`) and a long-lived
-  administrator access token; the Home box tests the connection live. Next is Bring in (rooms, devices, automations and
+- Migrate from Home Assistant (from Home 2.4, owners and admins only): one guided page in four steps. First pick the
+  Home Assistant: the page lists each Home Assistant that a Home Assistant connection on one of the person's own
+  Whombats reaches (the Whombats the app is signed in to; on the phone the open one, and the others with All Whombats
+  on), each tested live, and the Whombat that reaches the one picked makes the Home box a token of its own there,
+  named “Whombat Home · ” and the home's name. Without such a Whombat, or with “Enter an address and token yourself”,
+  the person enters its URL (for example `http://homeassistant.local:8123`) and a long-lived administrator access
+  token; the Home box tests the connection live. Next is Bring in (rooms, devices, automations and
   scenes, read at once), Rooms and devices (check each guess, move a device to its room), then Shadow or Take over.
   Shadow only listens: Home reads every device and sends nothing, control rests, and each day gets a score against what
   Home Assistant did. After seven good days in a row Home offers Take over; it never takes over by itself. Take over
@@ -100,3 +104,6 @@ Whombat appliance, shared by the people in the home from their own phones and br
   switch, its first step) gives control to Home; until then Home Assistant runs the home.
 - “Home Assistant won't connect during migration” → check the URL is reachable from the Home box on the home network and
   that the long-lived access token belongs to a Home Assistant administrator account.
+- “My Home Assistant isn't in the list” → the list shows only Home Assistant connections on the person's own Whombats
+  that the app is signed in to, once those Whombats have taken the update. Connect Home Assistant in that Whombat's
+  Connections and press Test again, or enter its address and a token yourself.

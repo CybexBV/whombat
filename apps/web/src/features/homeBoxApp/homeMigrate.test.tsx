@@ -80,7 +80,7 @@ const enabled = async (selector: string) =>
   );
 
 describe('the wizard', () => {
-  it('connects Home Assistant directly, brings the home in, checks a guess and starts Shadow', async () => {
+  it('picks the Home Assistant the person’s Whombat reaches, brings the home in, checks a guess and starts Shadow', async () => {
     const user = userEvent.setup();
     renderIn(
       services('owner', 'not_started'),
@@ -88,10 +88,17 @@ describe('the wizard', () => {
         <HomeMigratePage />
       </InHomeBox>,
     );
-    const urlInput = (await found('[data-home-migrate-ha-url]')) as HTMLInputElement;
-    const tokenInput = (await found('[data-home-migrate-ha-token]')) as HTMLInputElement;
-    await user.type(urlInput, 'http://homeassistant.local:8123');
-    await user.type(tokenInput, 'example-ha-admin-token-0000');
+    // The one that works is picked by itself; the one that can't be used can't be picked.
+    const works = await found('[data-home-migrate-ha-state="works"]');
+    expect(works.getAttribute('aria-checked')).toBe('true');
+    expect(
+      document.querySelector('[data-home-migrate-ha-state="cant_use"]')?.getAttribute('aria-disabled'),
+    ).toBe('true');
+    // The address and a token stay one press away, and the list one press back.
+    await user.click(await found('[data-home-migrate-direct]'));
+    await found('[data-home-migrate-ha-url]');
+    await user.click(await found('[data-home-migrate-from-whombats]'));
+    await found('[data-home-migrate-ha-state="works"]');
     await user.click(await enabled('[data-home-migrate-continue]'));
 
     // Bring in reads Home Assistant at once, then brings it in.
@@ -117,6 +124,21 @@ describe('the wizard', () => {
     expect(document.querySelector('[data-home-migrate-tile="sent"]')?.textContent).toContain(
       W.shadow.nothing,
     );
+  });
+
+  it('connects Home Assistant by its address and a token for someone with no Whombat of theirs', async () => {
+    const user = userEvent.setup();
+    renderIn(
+      services('admin', 'not_started'),
+      <InHomeBox>
+        <HomeMigratePage />
+      </InHomeBox>,
+    );
+    await user.type(await found('[data-home-migrate-ha-url]'), 'http://homeassistant.local:8123');
+    await user.type(await found('[data-home-migrate-ha-token]'), 'example-ha-admin-token-0000');
+    expect(document.querySelector('[data-home-migrate-from-whombats]')).toBeNull();
+    await user.click(await enabled('[data-home-migrate-continue]'));
+    await found('[data-home-migrate-step="bring_in"]');
   });
 
   it('goes back a step, and the move keeps where it is', async () => {

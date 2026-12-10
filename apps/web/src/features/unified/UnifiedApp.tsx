@@ -849,6 +849,8 @@ export function UnifiedApp({
   );
 
   // The person's shared Home boxes: each works independently through its own Whombat Link (docs/decisions/home.md).
+  // The move from Home Assistant also asks the person's own Whombats over the pool's sessions which Home Assistants
+  // they reach; the Whombats and the Home box never talk to each other.
   const poolRef = useRef(pool);
   poolRef.current = pool;
   // biome-ignore lint/correctness/useExhaustiveDependencies: made once, like the name's menu
@@ -858,6 +860,26 @@ export function UnifiedApp({
       open: (box, path) => selectAndPush({ kind: 'home' }, homeBoxPath(box, path)),
       openWhombat: (device, path) => selectAndPush({ kind: 'box', device }, path),
       refresh: () => void poolRef.current?.refresh(),
+      whombats: () =>
+        displayRef.current.map((s) => ({
+          device: s.device,
+          name: s.name,
+          // An unknown role is no owner: the Whombat is asked once the pool knows the person owns it.
+          owner: s.viewerRole === 'owner',
+          session: poolRef.current?.handle(s.device)?.session ?? null,
+          connecting: s.viewerRole !== 'member' && s.status === 'connecting',
+        })),
+      subscribeWhombats(listener) {
+        switchListeners.current.add(listener);
+        return () => switchListeners.current.delete(listener);
+      },
+      // A tab that isn't the leader opens a Whombat's session only while asked: the move asks for every Whombat the
+      // person may own (a member's isn't asked at all).
+      holdWhombats() {
+        const p = poolRef.current;
+        if (!p) return;
+        for (const s of displayRef.current) if (s.viewerRole !== 'member') p.ensureHandle(s.device);
+      },
     });
   }, []);
 

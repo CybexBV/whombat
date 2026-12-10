@@ -6,9 +6,10 @@
  * What 2.4 adds is only what the flow needs on top:
  *
  * - On a Whombat, for its owner: the Home Assistants its connections reach, each tested live (`ha.candidates`), and a
- *   new long-lived token minted in one of them for the Home box (`ha.handOver`). The token goes once to the person's
- *   app, which gives it to the Home box with `homeAssistant.set` in its own sealed session. It is the Home box's key:
- *   the Whombat keeps nothing of it, and its own connection's token is never copied.
+ *   new long-lived token minted in one of them for the Home box (`ha.handOver`). The person's app asks each Whombat it
+ *   holds a session with for its owner; the Whombat and the Home box never talk to each other. The token goes once to
+ *   the person's app, which gives it to the Home box with `homeAssistant.set` in its own sealed session. It is the Home
+ *   box's key: the Whombat keeps nothing of it, and its own connection's token is never copied.
  * - On the Home box, for owners and admins: where the move stands (`migration`) and each step of it (`migration.set`),
  *   the guesses Bring in made to check (`import.review`, `import.review.check`) and putting a device in a room
  *   (`devices.place`).
@@ -55,17 +56,24 @@ export const HaVersion = z.string().regex(/^\d{4}\.\d{1,2}\.[0-9a-z]{1,12}$/);
 export const HA_CANDIDATES_MAX = 8;
 
 /**
- * How a Home Assistant did when the Whombat tried it just now through its connection. It `works` when it answers, the
- * connection is a Home Assistant administrator's (Bring in reads the setup, which only administrators see) and its KNX
- * integration is set up (Home starts from the KNX setup); `found` is what Bring in would see. Otherwise it is
- * `cant_use`, with the first thing that failed: it doesn't answer, it turned the token away, the token isn't an
- * administrator's, or it has no KNX.
+ * How a Home Assistant did when the Whombat tried it just now through its connection. It `works` when it answers and
+ * the connection is a Home Assistant administrator's (Bring in reads the setup, which only administrators see); `found`
+ * is what Bring in would see, and `knx` whether its KNX integration is set up (Bring in takes a home without one too).
+ * Otherwise it is `cant_use`, with the first thing that failed: it doesn't answer, it turned the token away or the
+ * token isn't an administrator's. `no_knx` is an older Whombat's, which offered only homes with KNX.
  */
 export const HaTest = z.discriminatedUnion('state', [
   z.object({
     state: z.literal('works'),
     checked: Timestamp,
-    found: z.object({ devices: Count, rooms: Count, automations: Count, scenes: Count }),
+    found: z.object({
+      devices: Count,
+      rooms: Count,
+      automations: Count,
+      scenes: Count,
+      /** Whether its KNX integration is set up; an older Whombat, which offered only homes with KNX, leaves it out. */
+      knx: z.boolean().optional(),
+    }),
   }),
   z.object({
     state: z.literal('cant_use'),
@@ -92,11 +100,17 @@ export const HaCandidates = z.object({ candidates: z.array(HaCandidate).max(HA_C
 export type HaCandidates = z.infer<typeof HaCandidates>;
 
 /**
- * Mint a token for the Home box in that Home Assistant. `box` must be a Home box this Whombat links, on which its owner
- * is an owner or admin (`not_allowed` otherwise; `not_linked` when it links no such box); the token is named after the
- * home (`HA_TOKEN_NAME_PREFIX` and the Home box's name) so the person finds it in Home Assistant.
+ * Mint a token for the Home box `box` in that Home Assistant. The token is named after the home (`HA_TOKEN_NAME_PREFIX`
+ * and `home`, the Home box's name as the person's app shows it) so the person finds it in Home Assistant. Only the
+ * Whombat's owner asks; the app asks only for a Home box where that person is an owner or admin, and the Whombat
+ * doesn't reach the Home box to check (it needs no link to it). An older app, which leaves `home` out, gets the
+ * Whombat's own fallback name.
  */
-export const HaHandOverInput = z.strictObject({ connection: WhombatConnectionId, box: PeerIdString });
+export const HaHandOverInput = z.strictObject({
+  connection: WhombatConnectionId,
+  box: PeerIdString,
+  home: Name.optional(),
+});
 export type HaHandOverInput = z.infer<typeof HaHandOverInput>;
 
 /** What a token the Whombat mints for a Home box is named in Home Assistant, before the home's name. */

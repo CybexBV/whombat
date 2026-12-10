@@ -299,8 +299,11 @@ export const BOX_WEBPUSH_MINOR = 89;
 // Link (`backup.linkCopies`, `backup.adopt`'s `linkSpace`) (`LINK_BACKUP_MINOR`).
 // Minor 128 adds `personalPasskey.retireLegacy` (guarded retirement of older passkeys after backup verification) and
 // in-place adoption of existing shared passkeys into `app.whombat.com` personal passkeys (`UNIFIED_LOGIN_MINOR`).
+// Minor 129 adds the move from Home Assistant through the person's own Whombats: `ha.candidates` and `ha.handOver` in
+// `homeBox.call` for the Whombat's owner without any link to the Home box, `ha.handOver` naming the home
+// (`HOME_HA_OWN_WHOMBATS_MINOR`).
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 128 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 129 };
 
 /**
  * Session protocol minor (major 5) for the unified `app.whombat.com` single-passkey login and migration:
@@ -425,6 +428,15 @@ export const HOME_DRAFT_CARD_MINOR = 124;
  * HOM-123…). An app offers the move from Home Assistant through a box only at this minor or later.
  */
 export const HOME_HA_HANDOVER_MINOR = 125;
+
+/**
+ * Session protocol minor (major 5) whose box answers `ha.candidates` and `ha.handOver` in `homeBox.call` for its owner
+ * with no link to the Home box: the person's app asks each Whombat of theirs it holds a session with for the Home
+ * Assistants it reaches, and has one mint a token named after the home (`ha.handOver`'s `home`), which the app gives
+ * the Home box itself (docs/decisions/home.md). Between 125 and this minor a box answers them only for a Home box it
+ * links, which no box does any more, so an app asks only a box at this minor or later.
+ */
+export const HOME_HA_OWN_WHOMBATS_MINOR = 129;
 
 /**
  * Session protocol minor (major 5) for wire-efficiency additions: `home.shell`, `hosts-metrics:<burrowId>` ephemeral

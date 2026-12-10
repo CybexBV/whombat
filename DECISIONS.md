@@ -402,7 +402,8 @@ decision gets a row in the section it belongs to.
 | HOM-147 | Home Assistant Bring in accepts non-KNX homes, preserves floor language, and keeps Dutch energy manager defaults off until configured. (`home.md`) |
 | HOM-153 | Whombat Home installs with Whombat Link on by default and claims directly on `/add` over its own address, with no Whombat appliance needed. (`home.md`) |
 | HOM-154 | Passkey setup defaults to creating a new passkey when no saved passkey list exists yet, with a visible toggle to use an existing passkey instead. (`home.md`) |
-| HOM-155 | Whombat-to-Whombat-Home linking is removed across server, client, web, and mobile; Home Assistant migration connects directly with URL and token. (`home.md`) |
+| HOM-155 | Whombat-to-Whombat-Home linking is removed across server, client, web, and mobile; no Whombat carries or reaches a Home box. (`home.md`) |
+| HOM-156 | The move from Home Assistant lists what the person's own Whombats reach, asked by the app over its sessions; an address and token stay the fallback. (`home.md`) |
 
 ## Conversations and behaviour
 

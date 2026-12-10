@@ -158,6 +158,13 @@ describe('Home API 2.4: the move from Home Assistant', () => {
     );
   });
 
+  it('takes the home’s name from the app, and an older app’s ask without it', () => {
+    const { home, ...older } = CALL_EXAMPLES['ha.handOver'].input;
+    expect(home).toBeTruthy();
+    expect(HOME_CALLS['ha.handOver'].input.safeParse(CALL_EXAMPLES['ha.handOver'].input).success).toBe(true);
+    expect(HOME_CALLS['ha.handOver'].input.safeParse(older).success).toBe(true);
+  });
+
   it('reads Bring in’s review item ids as the Home box makes them', () => {
     for (const id of [
       'guess:room:knx_light_kitchen_pantry',
