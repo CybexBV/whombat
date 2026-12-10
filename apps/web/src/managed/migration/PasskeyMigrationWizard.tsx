@@ -598,7 +598,7 @@ function BoxesStep({
             >
               {c.busyAction === 'link-all' ? m.boxesLinking : m.boxesLinkAll}
             </Button>
-            {c.hintMissingOffer && c.summary.keyAction === 'reuse' ? (
+            {c.hintMissingOffer && (c.summary.keyAction === 'reuse' || c.summary.keyAction === 'adopt') ? (
               <Button
                 variant="secondary"
                 size="md"

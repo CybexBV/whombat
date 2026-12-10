@@ -289,7 +289,7 @@ describe('step 3: your Whombats', () => {
     expect(c.linkAllConnected).toHaveBeenCalledOnce();
   });
 
-  it('offers an explicit create-new-passkey button when reusing a hinted passkey fails', async () => {
+  it('offers an explicit create-new-passkey button when reusing or adopting a passkey fails', async () => {
     const c = at('boxes', {
       summary: summary({ keyAction: 'reuse', targetCredentialId: 'cred_missing', boxes }),
       hintMissingOffer: true,
@@ -298,6 +298,15 @@ describe('step 3: your Whombats', () => {
     expect(btn.textContent).toBe(M.boxesReplaceMissingKey);
     await userEvent.click(btn);
     expect(c.replaceMissingKey).toHaveBeenCalledOnce();
+
+    const adopt = controller({
+      step: 'boxes',
+      summary: summary({ keyAction: 'adopt', targetCredentialId: 'cred_other_manager', boxes }),
+      hintMissingOffer: true,
+    });
+    const view = render(<PasskeyMigrationWizard controller={adopt} />);
+    await userEvent.click(within(view.container).getByTestId('migration-replace-missing-key'));
+    expect(adopt.replaceMissingKey).toHaveBeenCalledOnce();
   });
 
   it('holds every other action while one runs', () => {

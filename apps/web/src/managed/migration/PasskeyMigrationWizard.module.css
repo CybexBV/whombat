@@ -265,14 +265,9 @@
   text-wrap: balance;
 }
 
-.title:focus {
-  outline: none;
-}
-
+.title:focus,
 .title:focus-visible {
-  border-radius: var(--radius-small);
-  outline: 2px solid var(--brand);
-  outline-offset: 4px;
+  outline: none;
 }
 
 .sub {

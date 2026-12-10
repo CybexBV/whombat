@@ -76,6 +76,23 @@ describe('computeMigrationSummary', () => {
     expect(summary.overall).toBe('needed');
   });
 
+  it('ignores an orphaned box-only wo1: passkey that Control no longer holds and chooses create instead', () => {
+    const summary = computeMigrationSummary({
+      controlPasskeys: [],
+      kitEnvelopes: [],
+      boxes: [
+        box({
+          passkeys: [
+            pk({ id: 'orphaned_old_spk', rpId: null, ownerHandle: HANDLE_A }),
+            pk({ id: 'legacy_personal', rpId: 'whombat.app', ownerHandle: HANDLE_L }),
+          ],
+        }),
+      ],
+    });
+    expect(summary.keyAction).toBe('create');
+    expect(summary.targetCredentialId).toBeNull();
+  });
+
   it('chooses reuse when yourKey is set or any box already has an app.whombat.com key', () => {
     const summary = computeMigrationSummary({
       yourKey: {
