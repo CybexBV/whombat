@@ -53,6 +53,13 @@ async function start(target: HTMLElement) {
     await startSharedPage(target, { fixtures: Boolean(import.meta.env.VITE_FIXTURES) });
     return;
   }
+  // A tapped message from a Whombat Home box opens that Home box's pages, before any app reads the address.
+  if (/[?&]push=/.test(window.location.search)) {
+    await import('./features/homeBoxApp/homeNotify').then(
+      (m) => m.openHomePushTap(),
+      () => false,
+    );
+  }
   // Start downloading the Dutch catalog and Chat screen chunk in parallel with the app root.
   const dutchWarmup = wantsDutchEarly() ? import('./i18n/nl').catch(() => undefined) : null;
   const p = window.location.pathname;
