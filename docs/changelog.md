@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 10 December 2026
 
+- Whombat Home shows your energy by day, week, month and year for any meter, with what it cost: pick your meters and
+  fill in your tariff in Energy settings, and see a device's readings over a week, a month or a year.
 - Whombat Home: keep your favourite lights, blinds and scenes at the top of Home and switch them with one tap, switch
   off all lights in the house, on a floor or in a room at once, and open Wall screen on a tablet on the wall.
 - On Android, add the Whombat Home widget to your home screen: your favourites and All lights off, each one tap away.
