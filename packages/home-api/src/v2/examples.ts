@@ -22,6 +22,11 @@ import { DISCOVERY_CALL_EXAMPLES } from './discovery-examples.js';
 import type { HomeErrorCode } from './errors.js';
 import type { HomeLiveKind } from './live.js';
 import { MIGRATION_CALL_EXAMPLES, MIGRATION_NOTIFY, MIGRATION_REFUSED } from './migration-examples.js';
+import {
+  REMOTE_HELP_CALL_EXAMPLES,
+  REMOTE_HELP_ERRORS,
+  REMOTE_HELP_REFUSED,
+} from './remote-help-examples.js';
 import { RULE_CALL_EXAMPLES, RULE_LIVE_EXAMPLES, RULE_REFUSED } from './rules-examples.js';
 
 export { HA_SUMMARY_EXAMPLE, RECOVERY_CODE, WIDGET_EXAMPLES } from '../examples.js';
@@ -42,6 +47,14 @@ export {
   MIGRATION_OLDER_CALLS,
   MIGRATION_SHADOW,
 } from './migration-examples.js';
+export {
+  REMOTE_HELP_ERRORS,
+  REMOTE_HELP_LIVE,
+  REMOTE_HELP_NO_PASSKEY,
+  REMOTE_HELP_STATES,
+  REMOTE_HELP_TOUCH,
+  REMOTE_HELP_VISIT,
+} from './remote-help-examples.js';
 export { OVERRIDDEN_RULE, RULE_IDS, SCENE_IDS, SET_BY_RULE } from './rules-examples.js';
 
 const AT = '2026-12-12T14:32:00+01:00';
@@ -444,6 +457,7 @@ export const CALL_EXAMPLES = {
   ...RULE_CALL_EXAMPLES,
   ...MIGRATION_CALL_EXAMPLES,
   ...DISCOVERY_CALL_EXAMPLES,
+  ...REMOTE_HELP_CALL_EXAMPLES,
 } as const satisfies { [N in HomeCallName]: { input: unknown; output: unknown } };
 
 /** One of every reason a call gets no answer. */
@@ -478,6 +492,7 @@ export const ERROR_EXAMPLES = {
   not_controllable: ERRORS_1.not_controllable,
   not_confirmed: ERRORS_1.not_confirmed,
   migration: { code: 'migration', problem: 'control_first' },
+  remote_help: REMOTE_HELP_ERRORS.linkOff,
 } as const satisfies { [C in HomeErrorCode]: { code: C; [field: string]: unknown } };
 
 /** One live message of every kind. */
@@ -988,6 +1003,7 @@ export const REFUSED = [
   { call: 'tunnel.open', input: { box: HOME_BOX.key }, why: 'a tunnel says where it goes' },
   ...RULE_REFUSED,
   ...MIGRATION_REFUSED,
+  ...REMOTE_HELP_REFUSED,
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];
 
 /** 1.x's link `hello`, `ask` from a person and pairing start, which a 2.x side refuses. */

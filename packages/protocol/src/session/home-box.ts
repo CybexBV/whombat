@@ -89,6 +89,8 @@ export const HomeErrorShape = z.discriminatedUnion('code', [
       /* Home API 2.5: floors and discovered network candidates. */
       'floor',
       'discovered',
+      /* Home API 2.7: a remote help visit without a command line. */
+      'visit',
     ]),
   }),
   z.object({ code: z.literal('invalid_input'), paths: z.array(z.string().max(120)).max(8) }),
@@ -142,6 +144,18 @@ export const HomeErrorShape = z.discriminatedUnion('code', [
   z.object({
     code: z.literal('migration'),
     problem: z.enum(['not_brought_in', 'control_first', 'rooms_first', 'hand_back_first', 'not_in_shadow']),
+  }),
+  // Home API 2.7: remote help couldn't be turned on.
+  z.object({
+    code: z.literal('remote_help'),
+    problem: z.enum([
+      'passkey_required',
+      'passkey_failed',
+      'forever_not_allowed',
+      'remote_help_unavailable',
+      'remote_help_busy',
+      'link_off',
+    ]),
   }),
 ]);
 

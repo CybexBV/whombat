@@ -5,6 +5,12 @@ them once they have been tried on Beta.
 
 ## 10 December 2026
 
+- On iPhone and Android, Your Whombats now unlocks every Whombat and Whombat Home box in one touch with your single
+  app.whombat.com passkey, includes an in-app Unlock sheet for locked boxes, and adds the guided four-step passkey
+  setup and quiet in-box reminder to match app.whombat.com.
+- The owner of a Whombat Home can turn on remote help in its Settings, on the web and the phone, so Whombat support
+  can look into a problem with you for a limited time once its own Link is on.
+- “Open all with your passkey” on app.whombat.com now pre-prepares a discoverable passkey request without filtering to a single credential ID, so browser password managers like 1Password open cleanly instead of falling back to the browser’s native dialog.
 - Your Whombats now still shows the “Open all with your passkey” bar when a Whombat Home box is locked on this browser, even if your other Whombats are already unlocked.
 - Migrate from Home Assistant lists the Home Assistants your own Whombats already reach, so you pick one instead of
   typing an address and a token. Typing them yourself still works.

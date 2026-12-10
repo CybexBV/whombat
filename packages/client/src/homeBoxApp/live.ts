@@ -1,8 +1,8 @@
 /**
  * What a Home box says in the person's sealed session, into the query cache (docs/decisions/home.md). The home's own
  * messages (values, Compare, the box, the pause, rooms/devices/settings changed) patch the Home screens' reads as
- * Whombat's `homeBox.message` did; people, invites, joins and the person's own ways in make People read again; a
- * skipped message or a new session reads everything again.
+ * Whombat's `homeBox.message` did; people, invites, joins and the person's own ways in make People read again; remote
+ * help (2.7) makes its card read again; a skipped message or a new session reads everything again.
  */
 import type { QueryClient } from '@tanstack/query-core';
 import type { HomeLiveMessage } from '@whombat/home-api/v2';
@@ -32,6 +32,12 @@ function readAgain(qc: QueryClient, call: string): void {
   void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call }] });
 }
 
+/** The remote help card's reads (`useRemoteHelp`'s keys), from Home API 2.7. */
+function readRemoteHelpAgain(qc: QueryClient): void {
+  void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'remoteHelp.get'] });
+  void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'remoteHelp.visits'] });
+}
+
 /** One message of the Home box's own, into the cache. Returns false for a known kind that doesn't fit. */
 export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage): boolean {
   switch (message.kind) {
@@ -53,6 +59,7 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
           for (const call of PEOPLE_CALLS[part]) readAgain(qc, call);
         if (part === 'rules' || part === 'scenes') for (const call of RULE_CALLS[part]) readAgain(qc, call);
         if (part === 'migration') for (const call of MIGRATION_CALLS) readAgain(qc, call);
+        if (part === 'remote_help') readRemoteHelpAgain(qc);
       }
       return true;
     }
@@ -73,6 +80,7 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
 export function applyHomeLiveEvent(qc: QueryClient, event: HomeLiveEvent): boolean {
   if (event.type === 'read_again') {
     void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox'] });
+    readRemoteHelpAgain(qc);
     return true;
   }
   return applyHomeLiveMessage(qc, event.message);

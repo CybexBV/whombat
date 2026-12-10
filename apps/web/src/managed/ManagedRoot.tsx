@@ -157,6 +157,7 @@ import {
   openEnrollSession,
   openWebPersonalEnroll,
   renderPersonalResult,
+  usePreparedPersonalSignIn,
 } from './WebPersonalSignIn';
 import { clearPushWhombatNames, localPushStore } from './webPush';
 
@@ -372,27 +373,40 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
     },
     [cloud, env, endpointKey, navigate],
   );
+  const preparedMemberPasskey = usePreparedPersonalSignIn(
+    env.control,
+    endpointKey?.peerId,
+    cloud === null && Boolean(endpointKey) && webAuthnExists(),
+  );
   const runMemberPasskey = useCallback(async () => {
     if (!endpointKey) return;
+    const prepared = preparedMemberPasskey.take();
     const directReg = createRegistry('direct');
-    const { result, kept } = await openAllWithPersonalPasskey({
-      env,
-      keyPair: endpointKey,
-      registry: directReg,
-    });
-    setDirectRev((n) => n + 1);
-    const openedCount = kept.opened.length + kept.homes.length;
-    if (kept.needsResult) {
-      setPersonalResult({ result, openedCount });
-      return;
+    try {
+      const { result, kept } = await openAllWithPersonalPasskey({
+        env,
+        keyPair: endpointKey,
+        registry: directReg,
+        prepared,
+      });
+      setDirectRev((n) => n + 1);
+      const openedCount = kept.opened.length + kept.homes.length;
+      if (kept.needsResult) {
+        preparedMemberPasskey.refresh();
+        setPersonalResult({ result, openedCount });
+        return;
+      }
+      setPersonalResult(null);
+      if (kept.opened.length === 0 && kept.homes[0]) {
+        navigate(kept.homes.length === 1 ? homeBoxPath(kept.homes[0]) : WHOMBATS);
+        return;
+      }
+      navigate(kept.opened.length >= 2 ? '/all' : '/');
+    } catch (error) {
+      preparedMemberPasskey.refresh();
+      throw error;
     }
-    setPersonalResult(null);
-    if (kept.opened.length === 0 && kept.homes[0]) {
-      navigate(kept.homes.length === 1 ? homeBoxPath(kept.homes[0]) : WHOMBATS);
-      return;
-    }
-    navigate(kept.opened.length >= 2 ? '/all' : '/');
-  }, [env, endpointKey, navigate]);
+  }, [env, endpointKey, navigate, preparedMemberPasskey]);
 
   useEffect(() => {
     if (url.pathname !== WHOMBATS) setPasskeyNote(null);

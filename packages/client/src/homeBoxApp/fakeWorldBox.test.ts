@@ -142,6 +142,45 @@ describe('the fake world’s Home box', () => {
     await s.close();
   });
 
+  it('answers its owner’s remote help over its own Link, and tells them when it changes', async () => {
+    const { box } = await start('fresh');
+    const owner = await generateIdentity();
+    await joinHomeBoxOverPipe({
+      pipe: letters(box),
+      appIdentity: owner,
+      letters: FAKE_WORLD_HOME_LETTERS,
+      name: 'Mara Okafor',
+      joiner: { kind: 'browser', device: 'Firefox' },
+    });
+    const s = await session(box, owner);
+    const heard: HomeLiveEvent[] = [];
+    s.onLive((e) => heard.push(e));
+    const day = { level: 'fix', duration: 'day' } as const;
+    expect(await s.call('remoteHelp', {})).toMatchObject({ grant: null, link: false });
+    // Without a passkey under that RP ID the app confirms in a dialog.
+    expect(await s.call('remoteHelp.confirmBegin', { ...day, rpId: 'whombat.app' })).toEqual({
+      nonce: null,
+      options: null,
+    });
+    await expect(s.call('remoteHelp.start', day)).rejects.toMatchObject({
+      error: { code: 'remote_help', problem: 'link_off' },
+    });
+    await s.call('ownLink.set', { on: true });
+    const on = await s.call('remoteHelp.start', day);
+    expect(on.grant).toMatchObject({ level: 'fix', grantedBy: { name: 'Mara Okafor' } });
+    const changed = (e: HomeLiveEvent) =>
+      e.type === 'message' && e.message.kind === 'changed' && e.message.what.includes('remote_help');
+    await expect.poll(() => heard.some(changed)).toBe(true);
+    const visit = box.remoteHelp.visit({ transcript: 'root@home:~# exit\n' });
+    expect((await s.call('remoteHelp.visits', {})).visits.map((v) => v.id)).toEqual([visit]);
+    expect(await s.call('remoteHelp.transcript', { visitId: visit as string })).toMatchObject({
+      text: 'root@home:~# exit\n',
+      next: null,
+    });
+    expect((await s.call('remoteHelp.stop', {})).grant).toBeNull();
+    await s.close();
+  });
+
   it('answers the join of the app under test when the owner says yes from their phone', async () => {
     const { box } = await start('shared');
     const mara = await generateIdentity();

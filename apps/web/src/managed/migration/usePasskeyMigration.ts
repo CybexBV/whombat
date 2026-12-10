@@ -68,7 +68,11 @@ import type { HostedOpenIntent } from '../HostedDirectEnroll';
 import { browserLabel, type EndpointKey } from '../keys';
 import { PASSKEYS } from '../passkeyEnv';
 import { PERSONAL_LIST } from '../personalPasskey';
-import { openAllWithPersonalPasskey, openEnrollSession } from '../WebPersonalSignIn';
+import {
+  openAllWithPersonalPasskey,
+  openEnrollSession,
+  usePreparedPersonalSignIn,
+} from '../WebPersonalSignIn';
 import type { MigrationStep, PasskeyMigrationController } from './types';
 
 interface LiveBoxSnapshot {
@@ -612,41 +616,37 @@ export function usePasskeyMigration({
     });
   }, [boxInputs, yourKey, controlPasskeys, kitEnvelopes, legacyPersonalPeers, locale]);
 
+  const hasLockedBox = summary.boxes.some((b) => b.status === 'locked');
+  const preparedPersonal = usePreparedPersonalSignIn(env.control, keyPair.peerId, hasLockedBox);
+
   /** Unlocks any already-linked Whombats and Home boxes on this browser using the person's passkey. */
   const unlockWithPasskey = useCallback(async () => {
+    const prepared = preparedPersonal.take();
     setBusyAction('unlock-passkey');
     setError(null);
     setNotice(null);
     try {
       const linkBoxes = linkAccount?.boxes ?? [];
-      const run = (allowCredentialIds?: readonly string[]) =>
-        openAllWithPersonalPasskey({
-          env,
-          keyPair,
-          registry,
-          linkBoxes,
-          ...(allowCredentialIds ? { allowCredentialIds } : {}),
-        });
-      try {
-        await run(yourKey ? [yourKey.credentialId] : undefined);
-      } catch (err) {
-        if (yourKey && !(err instanceof PasskeyCancelled) && personalPasskeyNoneHere(err)) {
-          await run();
-        } else {
-          throw err;
-        }
-      }
+      // Discoverable `app.whombat.com` request with pre-prepared options so password managers intercept cleanly.
+      await openAllWithPersonalPasskey({
+        env,
+        keyPair,
+        registry,
+        linkBoxes,
+        prepared,
+      });
       setRegRev((n) => n + 1);
       onEnrolledChanged?.();
       await refresh();
     } catch (err) {
+      preparedPersonal.refresh();
       if (!(err instanceof PasskeyCancelled)) {
         setError(personalPasskeyProblem(err, locale));
       }
     } finally {
       setBusyAction(null);
     }
-  }, [env, keyPair, linkAccount?.boxes, locale, onEnrolledChanged, refresh, registry, yourKey]);
+  }, [env, keyPair, linkAccount?.boxes, locale, onEnrolledChanged, preparedPersonal, refresh, registry]);
 
   /** Popup bridge to `<host>/migrate-handoff`, strictly checking `event.origin === https://<host>`. */
   const connectBoxViaBridge = useCallback(

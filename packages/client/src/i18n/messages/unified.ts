@@ -169,6 +169,7 @@ export const UNIFIED_WORDS = treeCatalogs(
       signOutConfirm: 'Forget the Whombats opened in this browser?',
       earlierPasskey: 'Your passkey (earlier)',
       openAllPasskey: 'Open all with your passkey',
+      openAllHintPhone: 'Let this phone in to all your Whombats at once.',
       openAllBusy: 'Opening your Whombats…',
       personalDoneTitle: 'Your Whombats',
       personalNoneTitle: 'Couldn’t open your Whombats',
@@ -190,19 +191,24 @@ export const UNIFIED_WORDS = treeCatalogs(
       unlock: 'Unlock',
       unlockName: 'Unlock {name}',
       lockedOnBrowser: 'Locked on this browser',
+      lockedOnPhone: 'Locked on this phone',
       openDirectPage: 'Open box’s own page',
       unlockSheetTitle: 'Unlock {name}',
       unlockSheetSub:
         'Stay right here in app.whombat.com. Unlock this Whombat once to open it alongside your others.',
+      unlockSheetSubPhone:
+        'Stay right here in Whombat. Unlock this Whombat once to open it alongside your others.',
       unlockWithPasskey: 'Unlock with your passkey',
       unlockRunWizard: 'Switch to one app and one passkey',
       unlockWithScreen: 'Enter 6 letters from its screen',
+      unlockWithPair: 'Approve on another device',
       unlockWithKit: 'Use a recovery kit',
       unlockBusy: 'Unlocking…',
       unlockClose: 'Close',
       migrateBannerTitle: 'One app, one passkey',
       migrateBannerBody:
         'Open every Whombat inside app.whombat.com and replace scattered passkeys with one key.',
+      migrateBannerBodyPhone: 'Open every Whombat in one place and replace scattered passkeys with one key.',
       migrateBannerAction: 'Start guided setup',
       migrateLinkShort: 'Switch to one passkey',
       subdomainMovedTitle: 'Whombat now opens in one place',
@@ -231,12 +237,15 @@ export const UNIFIED_WORDS = treeCatalogs(
       welcomeTitle: 'One home for every Whombat. One passkey for all of them.',
       welcomeSub:
         'Signing in is getting much simpler. Your email signs you into app.whombat.com, and one single passkey unlocks every Whombat, Whombat Home, and backup — right in one tab.',
+      welcomeSubPhone:
+        'Signing in is getting much simpler. Your email signs you into your Whombat account, and one single passkey unlocks every Whombat, Whombat Home, and backup — right in one app.',
       beforeLabel: 'Before',
       beforeTitle: 'Scattered addresses and passkeys',
       beforeCaption: 'Jumping between work.whombat.app, home.whombat.app, and separate passkeys.',
       afterLabel: 'Now',
       afterTitle: 'One unified app and one key',
       afterCaption: 'Email sign-in link at app.whombat.com, then one passkey unlocks everything.',
+      afterCaptionPhone: 'Sign in with email, then one passkey unlocks everything on phone and web.',
       privacyNote:
         'Your data stays private on your Whombats. End-to-end encryption hasn’t changed — we’re only moving the front door to one place.',
       welcomeCta: 'Start guided setup',
@@ -260,18 +269,25 @@ export const UNIFIED_WORDS = treeCatalogs(
       keyCtaCreate: 'Continue to connect Whombats',
       keyHint:
         'Your browser will ask for Touch ID, Face ID, or your password manager when we link your first Whombat.',
+      keyHintPhone:
+        'Your phone will ask for Face ID, Touch ID, fingerprint, or your password manager when we link your first Whombat.',
       dustyKey: 'One key works across your browser, phone app, and encrypted backups.',
       dustyBoxesLocked:
         'Start with Quick connect, or unlock with a passkey you already set up on your phone.',
+      dustyBoxesLockedPhone:
+        'Unlock with your passkey first, or connect each Whombat with 6 letters, another device, or a recovery kit.',
       dustyBoxesReady: 'Looking good — link your single passkey to every connected Whombat in one touch.',
       dustyTidyHold:
         'Nothing gets deleted automatically. Keep the held items until those Whombats are ready.',
       dustyTidyDone: 'All done — your browser will stop asking which old Whombat passkey to pick.',
+      dustyTidyDonePhone:
+        'All done — your phone and browser will stop asking which old Whombat passkey to pick.',
       stageConnect: 'Connect',
       stageKey: 'Passkey',
       stageBackups: 'Backups',
       stageTidy: 'Tidy',
       boxesTitle: 'Bring your Whombats into app.whombat.com',
+      boxesTitlePhone: 'Connect your Whombats to one passkey',
       boxesSub:
         'Connect each Whombat below, link your single passkey, verify backups if enabled, and retire older passkeys safely.',
       boxesProgress: '{done} of {total} ready',
@@ -284,12 +300,14 @@ export const UNIFIED_WORDS = treeCatalogs(
       boxesContinuePartial: 'Continue (offline Whombats kept safe)',
       boxStatusDone: 'Ready on one passkey',
       boxStatusLocked: 'Locked on this browser',
+      boxStatusLockedPhone: 'Locked on this phone',
       boxStatusOpen: 'Connected · needs passkey',
       boxStatusBackups: 'Verify backups before retiring old keys',
       boxStatusRetire: 'Ready to retire older passkeys',
       boxStatusOffline: 'Offline right now · kept safe',
       boxStatusUpdate: 'Update Whombat to finish cleanup',
       boxConnectBridge: 'Quick connect',
+      boxConnectPair: 'Another device',
       boxConnectScreen: '6 letters on screen',
       boxConnectKit: 'Recovery kit',
       boxVerifyBackups: 'Verify backups',
@@ -303,10 +321,15 @@ export const UNIFIED_WORDS = treeCatalogs(
       boxPhoneTipTitle: 'Already signed in on your phone?',
       boxPhoneTipBody:
         'Open the Whombat app on your phone → Settings → Sign-in and security → “Use your passkey on all your Whombats”, then tap Refresh here.',
+      boxWebTipTitle: 'Already signed in on your computer?',
+      boxWebTipBody:
+        'Open app.whombat.com on your computer to finish linking there, then tap Refresh here — or unlock with your passkey right now.',
       boxRefresh: 'Refresh status',
       tidyTitle: 'Tidy up your password manager',
       tidySub:
         'Everything is working on your new passkey. Here is exactly what to keep and what you can safely delete so your browser stops showing old duplicates.',
+      tidySubPhone:
+        'Everything is working on your new passkey. Here is exactly what to keep and what you can safely delete so your password manager stops showing old duplicates.',
       tidySubPending:
         'Finish setting up every Whombat before deleting older passkeys. Keep everything under “Keep these for now”.',
       tidyKeepTitle: 'Keep this one',
@@ -356,6 +379,7 @@ export const UNIFIED_WORDS = treeCatalogs(
       tidyDonePartialTitle: 'Some Whombats still need setup',
       tidyDoneSub:
         'From now on, sign in with your email at app.whombat.com and unlock everything with one passkey.',
+      tidyDoneSubPhone: 'From now on, sign in with your email and unlock everything with one passkey.',
       tidyDonePartialSub:
         'Come back to guided setup anytime to finish the rest — we’ll keep their older passkeys safe until they’re ready.',
       tidyGoBack: 'Back to Whombats step',
@@ -553,6 +577,7 @@ export const UNIFIED_WORDS = treeCatalogs(
       signOutConfirm: 'De Whombats die in deze browser zijn geopend vergeten?',
       earlierPasskey: 'Je passkey (eerder)',
       openAllPasskey: 'Alles openen met je passkey',
+      openAllHintPhone: 'Laat deze telefoon in één keer binnen bij al je Whombats.',
       openAllBusy: 'Je Whombats openen…',
       personalDoneTitle: 'Je Whombats',
       personalNoneTitle: 'Kon je Whombats niet openen',
@@ -574,18 +599,23 @@ export const UNIFIED_WORDS = treeCatalogs(
       unlock: 'Ontgrendelen',
       unlockName: '{name} ontgrendelen',
       lockedOnBrowser: 'Vergrendeld in deze browser',
+      lockedOnPhone: 'Vergrendeld op deze telefoon',
       openDirectPage: 'Eigen pagina openen',
       unlockSheetTitle: '{name} ontgrendelen',
       unlockSheetSub:
         'Blijf gewoon op app.whombat.com. Ontgrendel deze Whombat eenmalig om hem samen met je andere te openen.',
+      unlockSheetSubPhone:
+        'Blijf gewoon in Whombat. Ontgrendel deze Whombat eenmalig om hem samen met je andere te openen.',
       unlockWithPasskey: 'Ontgrendelen met je passkey',
       unlockRunWizard: 'Overstappen op één app en één passkey',
       unlockWithScreen: 'Voer de 6 letters op het scherm in',
+      unlockWithPair: 'Goedkeuren op een ander apparaat',
       unlockWithKit: 'Gebruik een herstelpakket',
       unlockBusy: 'Ontgrendelen…',
       unlockClose: 'Sluiten',
       migrateBannerTitle: 'Eén app, één passkey',
       migrateBannerBody: 'Open al je Whombats op app.whombat.com en vervang losse passkeys door één sleutel.',
+      migrateBannerBodyPhone: 'Open al je Whombats op één plek en vervang losse passkeys door één sleutel.',
       migrateBannerAction: 'Start begeleide overstap',
       migrateLinkShort: 'Overstappen op één passkey',
       subdomainMovedTitle: 'Whombat opent nu op één plek',
@@ -614,12 +644,15 @@ export const UNIFIED_WORDS = treeCatalogs(
       welcomeTitle: 'Eén plek voor al je Whombats. Eén passkey voor allemaal.',
       welcomeSub:
         'Inloggen wordt een stuk rustiger. Met je e-mail log je in op app.whombat.com, en met één passkey ontgrendel je al je Whombats, Whombat Home en back-ups in hetzelfde tabblad.',
+      welcomeSubPhone:
+        'Inloggen wordt een stuk rustiger. Met je e-mail log je in op je Whombat-account, en met één passkey ontgrendel je al je Whombats, Whombat Home en back-ups in dezelfde app.',
       beforeLabel: 'Eerst',
       beforeTitle: 'Losse adressen en passkeys',
       beforeCaption: 'Springen tussen work.whombat.app, home.whombat.app en meerdere passkeys.',
       afterLabel: 'Nu',
       afterTitle: 'Eén app en één sleutel',
       afterCaption: 'Inloglink via e-mail op app.whombat.com, daarna opent één passkey alles.',
+      afterCaptionPhone: 'Inloggen met e-mail, daarna opent één passkey alles op je telefoon en het web.',
       privacyNote:
         'Je gegevens blijven privé op je eigen Whombats. De end-to-end versleuteling verandert niet — alleen de voordeur zit voortaan op één plek.',
       welcomeCta: 'Start begeleide overstap',
@@ -643,19 +676,26 @@ export const UNIFIED_WORDS = treeCatalogs(
       keyCtaCreate: 'Doorgaan naar je Whombats',
       keyHint:
         'Je browser vraagt om Touch ID, Face ID of je wachtwoordmanager zodra we je eerste Whombat koppelen.',
+      keyHintPhone:
+        'Je telefoon vraagt om Face ID, Touch ID, vingerafdruk of je wachtwoordmanager zodra we je eerste Whombat koppelen.',
       dustyKey: 'Eén sleutel werkt in je browser, de telefoon-app en voor versleutelde back-ups.',
       dustyBoxesLocked:
         'Begin met Snel verbinden, of ontgrendel met een passkey die je al op je telefoon hebt ingesteld.',
+      dustyBoxesLockedPhone:
+        'Ontgrendel eerst met je passkey, of verbind elke Whombat met 6 letters, een ander apparaat of een herstelpakket.',
       dustyBoxesReady: 'Ziet er goed uit — koppel je ene passkey in één tik aan alle verbonden Whombats.',
       dustyTidyHold:
         'Er wordt niets automatisch verwijderd. Bewaar de tegengehouden items tot die Whombats klaar zijn.',
       dustyTidyDone:
         'Helemaal klaar — je browser vraagt voortaan niet meer welke oude Whombat-passkey je wilt.',
+      dustyTidyDonePhone:
+        'Helemaal klaar — je telefoon en browser vragen voortaan niet meer welke oude Whombat-passkey je wilt.',
       stageConnect: 'Verbinden',
       stageKey: 'Passkey',
       stageBackups: 'Back-ups',
       stageTidy: 'Opgeruimd',
       boxesTitle: 'Breng je Whombats naar app.whombat.com',
+      boxesTitlePhone: 'Koppel je Whombats aan één passkey',
       boxesSub:
         'Verbind elke Whombat hieronder, koppel je ene passkey, controleer je back-ups als die aanstaan en verwijder daarna veilig de oude passkeys.',
       boxesProgress: '{done} van {total} klaar',
@@ -668,12 +708,14 @@ export const UNIFIED_WORDS = treeCatalogs(
       boxesContinuePartial: 'Doorgaan (offline Whombats blijven veilig)',
       boxStatusDone: 'Klaar op één passkey',
       boxStatusLocked: 'Vergrendeld in deze browser',
+      boxStatusLockedPhone: 'Vergrendeld op deze telefoon',
       boxStatusOpen: 'Verbonden · passkey nog koppelen',
       boxStatusBackups: 'Controleer back-ups voor je oude sleutels verwijdert',
       boxStatusRetire: 'Klaar om oude passkeys te verwijderen',
       boxStatusOffline: 'Nu offline · veilig bewaard',
       boxStatusUpdate: 'Werk deze Whombat eerst bij',
       boxConnectBridge: 'Snel verbinden',
+      boxConnectPair: 'Ander apparaat',
       boxConnectScreen: '6 letters op scherm',
       boxConnectKit: 'Herstelpakket',
       boxVerifyBackups: 'Back-ups controleren',
@@ -687,10 +729,15 @@ export const UNIFIED_WORDS = treeCatalogs(
       boxPhoneTipTitle: 'Al ingelogd op je telefoon?',
       boxPhoneTipBody:
         'Open de Whombat-app op je telefoon → Instellingen → Inloggen en beveiliging → “Gebruik je passkey op al je Whombats”, en tik daarna hier op Vernieuwen.',
+      boxWebTipTitle: 'Al ingelogd op je computer?',
+      boxWebTipBody:
+        'Open app.whombat.com op je computer om te koppelen en tik daarna hier op Vernieuwen — of ontgrendel direct met je passkey.',
       boxRefresh: 'Status vernieuwen',
       tidyTitle: 'Ruim je wachtwoordmanager op',
       tidySub:
         'Alles werkt nu op je nieuwe passkey. Hieronder zie je precies welke je bewaart en welke je veilig kunt verwijderen zodat je geen dubbele keuzes meer krijgt.',
+      tidySubPhone:
+        'Alles werkt nu op je nieuwe passkey. Hieronder zie je precies welke je bewaart en welke je veilig kunt verwijderen zodat je wachtwoordmanager geen oude dubbele items meer toont.',
       tidySubPending:
         'Rond eerst alle Whombats af voordat je oude passkeys verwijdert. Bewaar alles onder “Bewaar deze nog even”.',
       tidyKeepTitle: 'Bewaar deze',
@@ -742,6 +789,7 @@ export const UNIFIED_WORDS = treeCatalogs(
       tidyDonePartialTitle: 'Sommige Whombats zijn nog niet klaar',
       tidyDoneSub:
         'Voortaan log je met je e-mail in op app.whombat.com en ontgrendel je alles met één passkey.',
+      tidyDoneSubPhone: 'Voortaan log je met je e-mail in en ontgrendel je alles met één passkey.',
       tidyDonePartialSub:
         'Kom gerust terug bij de begeleide overstap om de rest af te ronden — we bewaren hun oude passkeys veilig tot ze klaar zijn.',
       tidyGoBack: 'Terug naar je Whombats',

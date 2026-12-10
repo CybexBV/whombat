@@ -405,6 +405,11 @@ decision gets a row in the section it belongs to.
 | HOM-154 | Passkey setup defaults to creating a new passkey when no saved passkey list exists yet, with a visible toggle to use an existing passkey instead. (`home.md`) |
 | HOM-155 | Whombat-to-Whombat-Home linking is removed across server, client, web, and mobile; no Whombat carries or reaches a Home box. (`home.md`) |
 | HOM-156 | The move from Home Assistant lists what the person's own Whombats reach, asked by the app over its sessions; an address and token stay the fallback. (`home.md`) |
+| HOM-157 | Home API 2.7 brings Whombat's remote help to the Home box: six owner calls in Whombat's shapes, granted by a Home person, with the own Link's state. (`home.md`) |
+| HOM-158 | Turning remote help on is confirmed with the owner's passkey on the Home box, its challenge naming the box; a dialog when they have none there. (`home.md`) |
+| HOM-159 | Remote help on a Home box needs its own Link (`link_off`), refuses in Whombat's words, and answers visits and command lines in pieces that fit one frame. (`home.md`) |
+| HOM-160 | A Home box's owner turns remote help on in its Settings on the web and the phone, with Whombat's own card over `homeRemoteHelpApi`, in Home's words. (`home.md`) |
+| HOM-161 | With a Home box's own Link off its remote help card says to turn that on first, with no Turn on; the made-up Home boxes answer remote help. (`home.md`) |
 
 ## Conversations and behaviour
 

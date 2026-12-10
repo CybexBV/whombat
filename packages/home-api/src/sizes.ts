@@ -18,7 +18,7 @@ export const HOME_MESSAGE_MAX_BYTES = 60_000;
  * The UTF-8 length of a string, counted by hand: the phone app's JavaScript engine may lack `TextEncoder`. A lone
  * surrogate counts as U+FFFD (3 bytes), as `TextEncoder` writes it.
  */
-function utf8Length(text: string): number {
+export function utf8Length(text: string): number {
   let n = 0;
   for (let i = 0; i < text.length; i++) {
     const c = text.charCodeAt(i);

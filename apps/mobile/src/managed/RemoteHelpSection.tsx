@@ -8,8 +8,10 @@
  * hint under it, the confirmation this phone's passkey, or the system's dialog without one; on, as About shows it. Then
  * WHAT SUPPORT DID, one block per visit (who, how much, when, how many steps), the newest three visits and each one's
  * last three steps, the rest behind Show all; a visit's command line opens in a sheet with Share and Download. An
- * older runtime, or a box without a support key, says it isn't available yet. The flow, the states and the words are
- * the shared client's (`useRemoteHelp`, `remoteHelpCard`, `remoteHelpVisitGroups`).
+ * older runtime, or a box without a support key, says it isn't available yet. A Whombat Home's Settings shows the same
+ * card over its own calls, in its own words; while its own Link is off it says to turn that on first, with no Turn on.
+ * The flow, the states and the words are the shared client's (`useRemoteHelp`, `remoteHelpCard`,
+ * `remoteHelpVisitGroups`).
  */
 
 import { useIsFocused } from '@react-navigation/native';
@@ -78,6 +80,7 @@ function useRemoteHelpHereCard(here: RemoteHelpHere) {
     hasPasskey: model.hasPasskey,
     now: new Date(),
     timeZone,
+    ...(here.box && { box: here.box }),
   });
   return { model, card, timeZone };
 }
@@ -186,7 +189,9 @@ export function RemoteHelpSection({
   return (
     <View onLayout={onLayout} style={{ gap: 14 }}>
       <Card {...(titled ? { label: W.title.toUpperCase() } : {})}>
-        {card.kind === 'off' ? (
+        {card.kind === 'off' && card.linkOff ? (
+          <LinkOffPart card={card} linkOff={card.linkOff} />
+        ) : card.kind === 'off' ? (
           <OffPart card={card} model={model} here={here} />
         ) : card.kind === 'on' ? (
           <OnPart card={card} model={model} />
@@ -257,6 +262,23 @@ function Problem({ text }: { text: string | null }) {
     >
       {text}
     </Text>
+  );
+}
+
+/** Off on a Whombat Home whose own Link is off: support can't reach it, so there is nothing to turn on yet. */
+function LinkOffPart({ card, linkOff }: { card: OffCard; linkOff: string }) {
+  const theme = useTheme();
+  return (
+    <Part first>
+      <View testID="remote-help-link-off" style={{ gap: 8 }}>
+        <Text size={14} lh={1.5} color={theme.colors.ink2}>
+          {card.intro}
+        </Text>
+        <Text size={14} lh={1.5} weight={500}>
+          {linkOff}
+        </Text>
+      </View>
+    </Part>
   );
 }
 
@@ -349,6 +371,13 @@ function OnPart({ card, model }: { card: OnCard; model: RemoteHelpModel }) {
           style={{ paddingHorizontal: 18 }}
         />
       </View>
+      {card.linkOff ? (
+        <Part>
+          <Text testID="remote-help-link-off" size={13.5} lh={1.45} color={theme.colors.ink2}>
+            {card.linkOff}
+          </Text>
+        </Part>
+      ) : null}
       {model.problem ? (
         <Part>
           <Problem text={model.problem} />

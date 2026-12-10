@@ -30,9 +30,7 @@ import {
   linkBoxClaimUrl,
   linkNotice,
   linkWhombatLine,
-  PasskeyCancelled,
   type PersonalSignIn,
-  personalPasskeyNoneHere,
   personalPasskeyProblem,
   WHOMBAT_NAME_MAX,
   whombatNameError,
@@ -88,7 +86,12 @@ import m from './managed.module.css';
 import { useManageReach, type WhombatReach } from './manageReach';
 import { webAuthnExists } from './passkeyEnv';
 import { ErrorLine } from './screens';
-import { nameOfBox, openAllWithPersonalPasskey, WebPersonalResultScreen } from './WebPersonalSignIn';
+import {
+  nameOfBox,
+  openAllWithPersonalPasskey,
+  usePreparedPersonalSignIn,
+  WebPersonalResultScreen,
+} from './WebPersonalSignIn';
 import { useManageHomes, useOwnHomeBoxes, YourHomes } from './YourHomes';
 
 /* The frame: the top bar with the logo and the account's menu, then one column ---------------------------- */
@@ -1066,7 +1069,7 @@ export function HomeFlow({
       }
     }
   }, [account, ownList, ownStore]);
-  const accountEnv = env && control ? { ...env, control } : null;
+  const accountEnv = useMemo(() => (env && control ? { ...env, control } : null), [env, control]);
   const hasUnenrolledLinkBox =
     Boolean(accountEnv && keyPair && registry && webAuthnExists()) &&
     linkBoxes.some((b) =>
@@ -1074,6 +1077,11 @@ export function HomeFlow({
         ? !homeKeyOf(b) && !linkBoxClaimUrl(b) && linkWhombatLine(b).opens
         : !knownFor(enrolledList, b.device, b.host),
     );
+  const preparedPersonal = usePreparedPersonalSignIn(
+    accountEnv?.control,
+    keyPair?.peerId,
+    hasUnenrolledLinkBox,
+  );
   const hasEnrolledHere = enrolledList.length > 0 || own.list.length > 0;
   const needsMigration =
     Boolean(session && onMigrate && linkBoxes.length > 0 && yourKey === null) &&
@@ -1083,29 +1091,20 @@ export function HomeFlow({
 
   const runOpenAll = async () => {
     if (!accountEnv || !keyPair || !registry || passkeyBusy) return;
+    const prepared = preparedPersonal.take();
     setPasskeyBusy(true);
     setPasskeyError(null);
-    const attempt = (allowCredentialIds?: readonly string[]) =>
-      openAllWithPersonalPasskey({
+    try {
+      // Pure discoverable `app.whombat.com` request (no `allowCredentials` filter) with pre-prepared options so
+      // password managers like 1Password intercept synchronously inside the click gesture instead of Chrome falling
+      // through to the OS passkey dialog.
+      const { result, kept } = await openAllWithPersonalPasskey({
         env: accountEnv,
         keyPair,
         registry,
         linkBoxes,
-        ...(allowCredentialIds ? { allowCredentialIds } : {}),
+        prepared,
       });
-    try {
-      let opened: Awaited<ReturnType<typeof openAllWithPersonalPasskey>>;
-      try {
-        opened = await attempt(yourKey ? [yourKey.credentialId] : undefined);
-      } catch (err) {
-        // Stale account key hint: retry cleanly without the credential filter (never on intentional cancel).
-        if (yourKey && !(err instanceof PasskeyCancelled) && personalPasskeyNoneHere(err)) {
-          opened = await attempt();
-        } else {
-          throw err;
-        }
-      }
-      const { result, kept } = opened;
       const unlockedHome =
         unlockRow?.kind === 'homebox'
           ? (kept.homes.find((peer) => {
@@ -1120,6 +1119,7 @@ export function HomeFlow({
       setRegEpoch((n) => n + 1);
       onEnrolledChanged?.();
       if (kept.needsResult) {
+        preparedPersonal.refresh();
         setPersonalResult({ result, openedCount: kept.opened.length + kept.homes.length });
       } else if (unlockedHome) {
         onOpenHomePage(homeBoxPath(unlockedHome));
@@ -1133,6 +1133,7 @@ export function HomeFlow({
         onHome?.();
       }
     } catch (error) {
+      preparedPersonal.refresh();
       setPasskeyError(personalPasskeyProblem(error, currentLocale()));
     } finally {
       setPasskeyBusy(false);
