@@ -461,11 +461,19 @@ function PickFromWhombats({
       <WizHead ctx={ctx} step="home_assistant" title={view.title} lead={view.lead} />
       <div className={m.body}>
         <section className={m.card}>
-          <div className={m.ch}>
+          <div className={cx(m.ch, m.chWrap)}>
             <div>
               <h3>{view.list}</h3>
               {view.tested ? <small>{view.tested}</small> : testing ? <small>{w.pick.testing}</small> : null}
             </div>
+            <button
+              type="button"
+              className={cx(m.btn, m.sm, m.ghost, m.chAside)}
+              onClick={onOwn}
+              data-home-migrate-direct=""
+            >
+              {w.pick.directOwn}
+            </button>
           </div>
           <div role="radiogroup" aria-label={view.list} ref={listRef} onKeyDown={onKey}>
             {view.rows.map((r, i) => (
@@ -511,16 +519,6 @@ function PickFromWhombats({
             </div>
           </section>
         ) : null}
-        <div>
-          <button
-            type="button"
-            className={cx(m.btn, m.sm, m.ghost)}
-            onClick={onOwn}
-            data-home-migrate-direct=""
-          >
-            {w.pick.directOwn}
-          </button>
-        </div>
         {problem ? (
           <p className={m.problem} role="alert">
             {problem}

@@ -301,6 +301,15 @@
   font-size: 13px;
 }
 
+/* A header with a button of its own: the button sits right and drops below the title when the card is narrow. */
+.chWrap {
+  flex-wrap: wrap;
+}
+
+.chAside {
+  margin-left: auto;
+}
+
 .ic {
   display: grid;
   flex: none;

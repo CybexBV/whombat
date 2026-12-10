@@ -262,7 +262,19 @@ describe('the fake world’s move from Home Assistant', () => {
       ok: true,
       output: { candidates: [{ ha: FAKE_HOME_ASSISTANT.ha, test: { state: 'works' } }] },
     });
-    expect(ask(await whombatKey(), 'ha.candidates')).toMatchObject({ ok: true, output: { candidates: [] } });
+    // A Whombat the Home box never met answers its owner all the same: the app carries the token across.
+    const other = await whombatKey();
+    expect(ask(other, 'ha.candidates')).toMatchObject({
+      ok: true,
+      output: { candidates: [{ ha: FAKE_HOME_ASSISTANT.ha }] },
+    });
+    expect(
+      ask(other, 'ha.handOver', {
+        connection: FAKE_HOME_ASSISTANT.connection,
+        box: box.key,
+        home: 'Linden Lane',
+      }),
+    ).toMatchObject({ ok: true, output: { tokenName: 'Whombat Home · Linden Lane' } });
     expect(
       ask(link, 'ha.handOver', { connection: FAKE_HOME_ASSISTANT.connection, box: box.key }),
     ).toMatchObject({
