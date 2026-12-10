@@ -226,6 +226,9 @@ function whyOfWhen(
       if (when.event === 'sunset') return { event: off > 0 ? w.run.afterSunset(n) : w.run.beforeSunset(n) };
       return { event: off > 0 ? w.run.afterSunrise(n) : w.run.beforeSunrise(n) };
     }
+    case 'mode':
+    case 'presence':
+      return null;
     case 'value':
       break;
   }
@@ -355,6 +358,9 @@ function whyNotMet(run: RunSummary, o: HomeRulesOptions): string {
       }
       return fill(w.outsideTimes, { from: cond.from, to: cond.to });
     }
+    case 'mode':
+    case 'presence':
+      return w.something;
     case 'value':
       break;
   }
@@ -526,6 +532,8 @@ export function homeRuleProblemNote(
       const name = row.takesOver.find((c) => c.entity === problem.entity)?.name ?? problem.entity;
       return fill(w.counterpart[problem.why], { name });
     }
+    case 'person_gone':
+      return null;
   }
 }
 
@@ -861,6 +869,16 @@ function controlValueText(value: unknown, o: HomeViewOptions): string {
   if (typeof value === 'boolean') return formatHomeReading({ kind: 'on', on: value }, o.locale);
   if (typeof value === 'number')
     return formatHomeReading({ kind: 'number', value, unit: '%' }, o.locale).replace(/\s*%$/, '');
+  if (
+    value &&
+    typeof value === 'object' &&
+    'hue' in value &&
+    'saturation' in value &&
+    typeof value.hue === 'number' &&
+    typeof value.saturation === 'number'
+  ) {
+    return formatHomeReading({ kind: 'colour', hue: value.hue, saturation: value.saturation }, o.locale);
+  }
   return String(value);
 }
 
@@ -933,7 +951,8 @@ export function homeRulePageView(
         text = fill(w.page.range, { min: n(range.min), max: n(range.max), step: n(range.step) });
         if (typeof s.value === 'number') value = n(s.value);
       } else if (range.kind === 'on' || range.kind === 'open') text = w.page.onOrOff;
-      else text = range.states.join(', ');
+      else if (range.kind === 'state') text = range.states.join(', ');
+      else text = '0–360° · 0–100 %';
       return { word: s.word, name: s.name, value, range: text };
     }),
     settingsSub: program === 'floor_heating_demand' ? w.page.settingsSubHeat : w.page.settingsSub,

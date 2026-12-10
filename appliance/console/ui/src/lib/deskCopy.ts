@@ -502,7 +502,10 @@ export function powerChip(p: DeskPower, t: Translate = english): string {
       : fill(w.onBattery, { n: p.percent, time: duration(p.minutesLeft, t) });
   }
   if (p.charging) return fill(w.pluggedCharging, { n: p.percent });
-  if (p.chargeLimit !== null && p.chargeLimit < 100) return fill(w.pluggedKept, { n: p.chargeLimit });
+  // Kept at the limit only when it is there (2 points over at most): a battery charged fuller before stays fuller,
+  // since the firmware stops charging but doesn't drain it.
+  if (p.chargeLimit !== null && p.chargeLimit < 100 && p.percent <= p.chargeLimit + 2)
+    return fill(w.pluggedKept, { n: p.chargeLimit });
   return fill(w.plugged, { n: p.percent });
 }
 

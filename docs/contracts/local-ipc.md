@@ -65,6 +65,18 @@ since}`) on a machine with a battery, read from `/sys/class/power_supply`; `sinc
 samples. Absent without a battery and from older managers. The runtime reads it for the desk's `power` and its power
 messages to owners (DK-10).
 
+The battery's charge limit (5.130; Whombat battery-care.md): `metrics.now.power.chargeControl` (`{takes: level \| own \|
+none, choice}`), what the machine's batteries take and the level the box keeps them at while plugged in (the owner's,
+else the image's 80; 100: no limit). Absent from a manager that keeps no choice. The runtime sets it for an owner's
+`host.battery.set`:
+
+| Call | Body | Answer |
+|---|---|---|
+| `POST /v1/host/battery` | `HostBatteryRequest {v, chargeLimit}` (50–100) | `HostBatteryResponse {v, chargeLimit}`; 404 `unavailable` from a manager that keeps no choice (or an older one), 409 `no_charge_limit` when no battery takes one |
+
+The manager only keeps the choice (`<manager dir>/power/charge-limit`); root's `whombat-charge-limit` gives it to the
+firmware when the file changes.
+
 0.101 (CT-542): `metrics.now.cpuTempC`, the processor's temperature in whole °C (hwmon `k10temp`, `coretemp` or
 `zenpower`, else a CPU thermal zone; absent without a sensor, as in VMs), and `metrics.now.uptimeS` (`/proc/uptime`).
 Both optional, absent from older managers. The desk's *This Whombat* panel reads them (DK-22, DK-24).

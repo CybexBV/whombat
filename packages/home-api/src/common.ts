@@ -47,6 +47,7 @@ export const Count = z.number().int().min(0).max(1_000_000);
 export const Percent = z.number().min(0).max(100);
 export const Watts = z.number().min(-1_000_000).max(1_000_000);
 export const KilowattHours = z.number().min(0).max(10_000_000);
+export const CubicMeters = z.number().min(0).max(10_000_000);
 export const Bytes = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 export const Seconds = z.number().int().min(1).max(86_400);
 
@@ -58,10 +59,48 @@ export type Lang = z.infer<typeof Lang>;
 export const Version = z.string().regex(/^(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,5})$/);
 export type Version = z.infer<typeof Version>;
 
-/** Where a device comes from. A maker the product draws with its own logo where one exists. */
-export const MAKERS = ['knx', 'shelly', 'victron', 'menerga', 'charger'] as const;
+/**
+ * Where a device comes from. A maker the product draws with its own logo where one exists.
+ * From Home API 2.8: `zigbee`, `hue`, `matter`, `homewizard` and `p1`.
+ */
+export const MAKERS = [
+  'knx',
+  'shelly',
+  'victron',
+  'menerga',
+  'charger',
+  'zigbee',
+  'hue',
+  'matter',
+  'homewizard',
+  'p1',
+] as const;
 export const Maker = z.enum(MAKERS);
 export type Maker = z.infer<typeof Maker>;
+
+/** The makers known before Home API 2.8. */
+export const MAKERS_BEFORE_2_8 = ['knx', 'shelly', 'victron', 'menerga', 'charger'] as const;
+
+/** A USB serial device path on the Home box (`/dev/ttyUSB0`, `/dev/ttyACM0`, `/dev/serial/by-id/…`). */
+export const SerialPath = z
+  .string()
+  .min(6)
+  .max(256)
+  .regex(/^\/dev\/(?:tty(?:USB|ACM|AMA|S)\d{1,3}|serial\/by-(?:id|path)\/[A-Za-z0-9._:+-]{1,220})$/)
+  .refine((p) => !p.includes('..'), 'no parent path');
+export type SerialPath = z.infer<typeof SerialPath>;
+
+/** A Philips Hue bridge identifier (12–16 hex characters, typically the 16-char EUI-64). */
+export const HueBridgeId = z.string().regex(/^[A-Fa-f0-9]{12,16}$/);
+export type HueBridgeId = z.infer<typeof HueBridgeId>;
+
+/** A Zigbee 64-bit IEEE address (`0x00158d0001a2b3c4`). */
+export const ZigbeeIeeeAddress = z.string().regex(/^0x[0-9a-f]{16}$/);
+export type ZigbeeIeeeAddress = z.infer<typeof ZigbeeIeeeAddress>;
+
+/** A commissioned Matter node identifier (1–16 hex digits). */
+export const MatterNodeId = z.string().regex(/^[0-9a-fA-F]{1,16}$/);
+export type MatterNodeId = z.infer<typeof MatterNodeId>;
 
 /**
  * From Home API 2.6: the hardware vendor's own brand slug (`shelly`, `victron`, `menerga`, `knx`, `home-assistant`,
@@ -75,9 +114,11 @@ export type BrandSlug = z.infer<typeof BrandSlug>;
 export const ShellyGeneration = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]);
 export type ShellyGeneration = z.infer<typeof ShellyGeneration>;
 
-/** Default brand slug for a known driver maker (`charger` is the Victron EV Charging Station). */
+/** Default brand slug for a known driver maker (`charger` is the Victron EV Charging Station, `hue` is Philips Hue). */
 export function defaultBrandForMaker(maker: Maker): BrandSlug {
-  return maker === 'charger' ? 'victron' : maker;
+  if (maker === 'charger') return 'victron';
+  if (maker === 'hue') return 'philips-hue';
+  return maker;
 }
 
 /**
@@ -110,10 +151,23 @@ export function deviceKindFor(minor: number, kind: DeviceKind): DeviceKind {
   return minor < 2 && kind === 'valve' ? 'climate' : kind;
 }
 
-/** Units the Home box reads in. The apps write them for people: W below 1 kW, kW with one decimal above. */
-export const UNITS = ['°C', '%', 'W', 'kWh', 'V', 'A', 'lx', 'm/s', 'mm/h', 'h'] as const;
+/**
+ * Units the Home box reads in. The apps write them for people: W below 1 kW, kW with one decimal above.
+ * From Home API 2.8: `K` (colour temperature) and `m³` (gas).
+ */
+export const UNITS = ['°C', '%', 'W', 'kWh', 'V', 'A', 'lx', 'm/s', 'mm/h', 'h', 'K', 'm³'] as const;
 export const Unit = z.enum(UNITS);
 export type Unit = z.infer<typeof Unit>;
+
+/** The units known before Home API 2.8. */
+export const UNITS_BEFORE_2_8 = ['°C', '%', 'W', 'kWh', 'V', 'A', 'lx', 'm/s', 'mm/h', 'h'] as const;
+
+/** A light's colour as hue (0–360°) and saturation (0–100 %); drivers convert from xy or RGB. */
+export const ColourValue = z.strictObject({
+  hue: z.number().min(0).max(360),
+  saturation: z.number().min(0).max(100),
+});
+export type ColourValue = z.infer<typeof ColourValue>;
 
 /**
  * A word for a state the Home box reads (`comfort`, `change_soon`, `charging`). The apps' catalogs say each in plain
@@ -122,13 +176,18 @@ export type Unit = z.infer<typeof Unit>;
 export const StateWord = z.string().regex(/^[a-z][a-z0-9_]{0,39}$/);
 export type StateWord = z.infer<typeof StateWord>;
 
-/** What a value reads now. */
+/** What a value reads now. From Home API 2.8: `colour` (hue 0–360, saturation 0–100). */
 export const Reading = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('number'), value: z.number(), unit: Unit }),
   z.object({ kind: z.literal('on'), on: z.boolean() }),
   z.object({ kind: z.literal('open'), open: z.boolean() }),
   z.object({ kind: z.literal('presence'), present: z.boolean() }),
   z.object({ kind: z.literal('state'), state: StateWord }),
+  z.object({
+    kind: z.literal('colour'),
+    hue: z.number().min(0).max(360),
+    saturation: z.number().min(0).max(100),
+  }),
 ]);
 export type Reading = z.infer<typeof Reading>;
 

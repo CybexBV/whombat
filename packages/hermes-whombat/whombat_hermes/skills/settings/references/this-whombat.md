@@ -40,8 +40,9 @@ The cable and Wi-Fi, Whombat Link, this Whombat’s own address, Tailscale and t
 
 ## Settings → Voice and devices (`appliance.hardware`)
 
-Voice typing and its models, Bluetooth devices, and the machine’s parts.
+Voice typing and its models, Bluetooth devices, the battery’s charge limit and the machine’s parts.
 
+- Choose the level the battery stops charging at — `host.battery.set` · change
 - Read the box’s Bluetooth and its devices — `host.bluetooth` · read
 - Cancel pairing a Bluetooth device — `host.bluetooth.cancel` · change
 - Confirm the code when pairing Bluetooth — `host.bluetooth.confirm` · theirs: send them there

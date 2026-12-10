@@ -45,6 +45,7 @@ import { useTheme } from '../theme/theme';
 import { Button, ErrorState, Loading } from '../ui/primitives';
 import { useVoiceApi } from '../voice/useVoiceApi';
 import { AskFirstRow } from './AskFirstRow';
+import { BatterySection } from './BatterySection';
 import { BluetoothSection } from './BluetoothSection';
 import { useBackupPasskeyTap } from './backupPasskey';
 import { useManagedOrThrow } from './context';
@@ -501,6 +502,8 @@ export function ManagedHardware() {
     <>
       <VoiceSection api={voice} />
       <BluetoothSection machine={machine} onHardware={hardware} />
+      {/* Where the machine has a battery: the level it stops charging at while plugged in. */}
+      <BatterySection />
       <HardwareSummary machine={machine} onOpen={hardware} />
     </>
   );

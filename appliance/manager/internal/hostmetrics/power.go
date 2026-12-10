@@ -26,6 +26,8 @@ type supply struct {
 	chargeNow, chargeFull           int64
 	currentNow                      int64
 	endThreshold                    int64
+	hasEnd                          bool   // charge_control_end_threshold is there, read or not (asus-wmi's isn't before its first write)
+	chargeTypes                     string // charge_types: the modes, the current one in brackets ("[Standard] Long_Life")
 }
 
 // readSupplies lists the power supplies under <sys>/class/power_supply, sorted by name.
@@ -42,10 +44,12 @@ func readSupplies(sys string) []supply {
 			online: num(p, "online"), present: num(p, "present"), capacity: num(p, "capacity"),
 			energyNow: num(p, "energy_now"), energyFull: num(p, "energy_full"), powerNow: num(p, "power_now"),
 			chargeNow: num(p, "charge_now"), chargeFull: num(p, "charge_full"), currentNow: num(p, "current_now"),
-			endThreshold: num(p, "charge_control_end_threshold")}
+			endThreshold: num(p, "charge_control_end_threshold"), chargeTypes: attr(p, "charge_types")}
 		if s.typ == "" {
 			continue
 		}
+		_, err := os.Stat(filepath.Join(p, "charge_control_end_threshold"))
+		s.hasEnd = err == nil
 		out = append(out, s)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
@@ -82,9 +86,10 @@ type powerReading struct {
 	percent  int64 // 0–100
 	charging bool
 	limit    *int64
-	energy   float64 // what the batteries hold now, µWh (or µAh when they report charges only); -1 unknown
-	drain    float64 // what they give now, µW (or µA), ≥ 0; -1 unknown
-	unit     string  // the pair energy and drain are in: "energy" (µWh, µW) or "charge" (µAh, µA); "" unknown
+	takes    protocol.HostChargeTakes // what a charge limit can be on these batteries (Whombat battery-care.md)
+	energy   float64                  // what the batteries hold now, µWh (or µAh when they report charges only); -1 unknown
+	drain    float64                  // what they give now, µW (or µA), ≥ 0; -1 unknown
+	unit     string                   // the pair energy and drain are in: "energy" (µWh, µW) or "charge" (µAh, µA); "" unknown
 }
 
 // The unit pairs a battery can report what it holds and gives in (MG-71).
@@ -180,11 +185,59 @@ func readPowerSupplies(sys string) *powerReading {
 		r.energy, r.drain, r.unit = now, drain, unit
 		break
 	}
-	// The charge limit (DK-10, power.nix): the threshold the batteries stop charging at; 100 is no limit.
-	if t := bats[0].endThreshold; t >= 1 && t <= 99 {
-		r.limit = &t
+	// The charge limit (power.nix): the threshold the batteries stop charging at, the first that holds one; 100 is no
+	// limit.
+	for _, b := range bats {
+		if t := b.endThreshold; t >= 1 && t <= 99 && b.holdsThresholds() {
+			r.limit = &t
+			break
+		}
 	}
+	r.takes = chargeTakes(bats)
 	return r
+}
+
+// holdsThresholds: a battery whose charge types offer Custom keeps to its thresholds only in Custom (dell-laptop); in
+// another mode it charges as that mode says, whatever the threshold reads.
+func (s supply) holdsThresholds() bool {
+	custom := false
+	for _, t := range strings.Fields(s.chargeTypes) {
+		switch t {
+		case "[Custom]":
+			return true
+		case "Custom":
+			custom = true
+		}
+	}
+	return !custom
+}
+
+// chargeTakes is what root's whombat-charge-limit can do for these batteries (Whombat battery-care.md): set a
+// level where one has charge_control_end_threshold; else turn on the machine's own battery care where one offers the
+// charge type Long_Life; else nothing.
+func chargeTakes(bats []supply) protocol.HostChargeTakes {
+	own := false
+	for _, b := range bats {
+		if b.hasEnd || b.endThreshold >= 0 {
+			return protocol.HostChargeTakesLevel
+		}
+		for _, t := range strings.Fields(b.chargeTypes) {
+			own = own || strings.Trim(t, "[]") == "Long_Life"
+		}
+	}
+	if own {
+		return protocol.HostChargeTakesOwn
+	}
+	return protocol.HostChargeTakesNone
+}
+
+// ChargeLimitTakes is what a charge limit can be on the system batteries under sys (Whombat battery-care.md); none
+// without a battery.
+func ChargeLimitTakes(sys string) protocol.HostChargeTakes {
+	if r := readPowerSupplies(sys); r != nil {
+		return r.takes
+	}
+	return protocol.HostChargeTakesNone
 }
 
 // drainKept is how many readings the time left averages over (a minute at the sampler's 10 s): a laptop's power draw

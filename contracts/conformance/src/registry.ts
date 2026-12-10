@@ -175,6 +175,9 @@ const LOCAL_SCHEMAS = [
   'RuntimeTeamReportsActResponse',
   'HostMetricsRequest',
   'HostMetricsResponse',
+  // The battery's charge limit (5.130, battery-care.md).
+  'HostBatteryRequest',
+  'HostBatteryResponse',
   // The desk socket (0.100, CT-528…CT-531).
   'DeskState',
   'DeskTalk',

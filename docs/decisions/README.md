@@ -105,6 +105,7 @@ them. How the split was made: `docs.md`.
 - `turn-completion.md` — successful delivery, final answers after progress, bounded recovery of missing Chat answers, when a turn may end silently.
 - `update-wait.md` — the box stays usable while an update waits for running work: sessions while draining, commands that wait out a short drain.
 - `ask-before-updating.md` — the owner's switch: every update waits for their yes, enforced by the box's manager.
+- `battery-care.md` — plugged in, the battery stops charging at 80 % or the level its owner picks; what the firmware does.
 - `update-notes.md` — after an update the assistant tells the person in the Inbox what it brought and why.
 - `check-for-updates.md` — Check for updates: the box looks for a newer release now; by itself it still looks hourly.
 - `link-update-nudge.md` — a Link box sends its channel with its check-in; control nudges it to read a newer release at once.

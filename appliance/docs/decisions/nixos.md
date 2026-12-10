@@ -3555,6 +3555,8 @@ display device; **not seen with a real battery**.
 
 ## NX-167 The battery is held at 80 % (2026-10-20; DK-10)
 
+*Extended by NX-535: the owner's level, given again when the firmware may have forgotten it.*
+
 `whombat.power.chargeLimit` (80; null leaves the firmware alone): `whombat-charge-limit` (oneshot after udev's trigger)
 writes it to `charge_control_end_threshold` of every system battery that has one (asus-wmi, thinkpad_acpi, dell-laptop,
 huawei-wmi, lg-laptop, msi-ec, system76, …), and a udev rule does the same for a battery added later. Both: asus-wmi adds
@@ -6981,3 +6983,42 @@ misses a row or a unique index lets a duplicate in.
   PostgreSQL's restarts, so the check exits 0 whatever happens.
 - **Not done:** a sort that doesn't depend on the C library (PostgreSQL's built-in `C.UTF-8` provider) would end these
   rebuilds, but it changes the order people see and needs every database dumped and loaded again.
+
+## NX-535 The battery's level is the owner's, given again when the firmware may have forgotten it (2026-12-10; Whombat battery-care.md, MG-202)
+
+`whombat-charge-limit` (`nix/modules/charge-limit.sh`, a `writeShellApplication`) now gives the firmware the owner's
+level, which the manager keeps in `/persist/manager/power/charge-limit` (MG-202), else `whombat.power.chargeLimit` (80).
+It reads the file only when it is a plain file (not a link: the manager can't point root at another file), and only
+its first line, a level 50–100.
+
+- **It reads the file safely:** the manager owns the file and its folder, so root reads it only when the folder isn't
+  a link, in one open that follows no link and doesn't wait (`dd iflag=nofollow,nonblock`, 8 bytes), and gives up
+  after 30 s (`TimeoutStartSec`).
+- **When it runs:** at boot after udev's trigger and the persistent folders; when the file changes
+  (`whombat-charge-limit.path`); when a battery is added or a charger (Mains, USB of any kind) changes (udev runs the
+  unit, which also covers asus-wmi adding its threshold after the battery's own `add` event and writing 100 into it);
+  and hourly (`whombat-charge-limit.timer`). The unit is a plain oneshot with no start limit, so each start runs it
+  again, a charger's burst of events included. systemd watches the file again only once a run ends, so the script
+  reads it once more at its end and goes round again when it changed (three times at most).
+- **The hourly look catches a forgotten level only where the driver reads the firmware** (thinkpad_acpi, dell-laptop,
+  msi-ec, huawei-wmi). asus-wmi shows its own copy of the level; it forgets it only with the battery's `add` event,
+  which sets that copy to 100 and runs the unit.
+- **Only what differs is written,** and what a battery showed once every write it needed took is kept in
+  `/run/whombat-charge-limit`: a firmware that rounds the level (Dell's 55 % at the least, msi-ec's start) keeps its
+  own without a write every hour, and a refused write (the end, the start or the charge type) is tried again at every
+  run, logged once per level and kind of write (`<4>`); a change is logged (`<5>`); the unit's `LogLevelMax` is notice.
+- **Per firmware:** a start threshold follows the level, 5 below it and 90 at no limit (the most msi-ec takes),
+  written before the end going down and after it going up (thinkpad_acpi refuses an end below its start, factory 96,
+  and charges only below its start), and only when it differs; msi-ec links the two (its start reads as the end minus
+  10), so the end is written again last when the start moved it; with a level below 100, dell-laptop's `charge_types`
+  goes to Custom (Standard again at 100), and the manager reports its threshold as held only in Custom; a battery
+  without a start that refuses a level below 100 gets 80 (lg-laptop, toshiba_acpi), and the owner's level is tried
+  again at every run; a battery with only `charge_types` Long_Life (ideapad-laptop's conservation mode) gets it on
+  below 100 and Standard at 100.
+- **Seen on Home** (the Z13, asus-wmi, BIOS 314): the firmware keeps 80 across reboots and stops charging there, but a
+  battery charged to 99 % before stays at 99 % on the mains; it comes down only on battery. Nothing forces a discharge
+  (`charge_behaviour`), which few drivers offer.
+- Checked: `flake.nix`'s power assertion (the path, the hourly timer, no start limit, both udev rules, both managers'
+  variable), `manager/internal/chargelimit` script tests against a made-up `/sys` and firmware (the start both ways,
+  a ThinkPad's ordering, msi-ec's linked pair, LG's two levels, refusals logged once and tried again, a choice made
+  during a run, a link or a pipe where the choice is).

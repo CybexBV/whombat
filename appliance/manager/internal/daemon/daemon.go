@@ -26,6 +26,7 @@ import (
 	"github.com/CybexBV/whombat/appliance/internal/environment"
 	"github.com/CybexBV/whombat/appliance/manager/internal/backupclient"
 	"github.com/CybexBV/whombat/appliance/manager/internal/broker"
+	"github.com/CybexBV/whombat/appliance/manager/internal/chargelimit"
 	"github.com/CybexBV/whombat/appliance/manager/internal/clients"
 	"github.com/CybexBV/whombat/appliance/manager/internal/config"
 	"github.com/CybexBV/whombat/appliance/manager/internal/controlapi"
@@ -308,7 +309,17 @@ func New(cfg *config.Config, recovery bool, log *slog.Logger) (*Daemon, error) {
 		d.Control, d.Broker.Control, d.Broker.Support = nil, nil, nil
 	}
 	d.setupOwnAddress(runtimeUID)
-	d.Host = hostmetrics.New(hostmetrics.Config{Dir: cfg.Metrics.Dir, Persist: cfg.Metrics.PersistDir, Log: log})
+	// The owner's charge limit (Whombat battery-care.md): kept beside the metrics, given to the firmware by root.
+	hostCfg := hostmetrics.Config{Dir: cfg.Metrics.Dir, Persist: cfg.Metrics.PersistDir, Log: log}
+	charge, err := chargelimit.FromEnv(filepath.Dir(filepath.Clean(cfg.JournalDir)), os.Getenv)
+	if err != nil {
+		log.Error("battery: the image's charge limit is unreadable; no choice on this start", "err", err)
+	}
+	if charge != nil {
+		hostCfg.ChargeChoice = charge.Choice
+		d.Broker.Battery = battery{store: charge}
+	}
+	d.Host = hostmetrics.New(hostCfg)
 	d.Broker.Host = d.Host
 	// The hardware report (MG-110…MG-114): the kernel's lines from the helper's read-only hardware-log.
 	d.Broker.Hardware = hardware.New(hardware.Config{Log: log, KernelLog: func(ctx context.Context) ([]string, error) {

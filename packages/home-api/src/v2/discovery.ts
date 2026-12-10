@@ -126,9 +126,11 @@ export const DeviceUpdateInput = z
     name: Name.optional(),
     kind: DeviceKind.optional(),
     room: RoomId.nullable().optional(),
+    /** From Home API 2.8: whether this device is exposed through the on-box Matter voice bridge. */
+    voice: z.boolean().optional(),
   })
   .refine(
-    (v) => v.name !== undefined || v.kind !== undefined || v.room !== undefined,
+    (v) => v.name !== undefined || v.kind !== undefined || v.room !== undefined || v.voice !== undefined,
     'change at least one field',
   );
 export type DeviceUpdateInput = z.infer<typeof DeviceUpdateInput>;
@@ -163,6 +165,9 @@ export const DISCOVERY_NEEDS = [
   'point_push_url',
   'knx_project_or_ha',
   'knx_tunnel_full',
+  /* From 2.8: Philips Hue bridge link button, HomeWizard local API toggle. */
+  'press_link_button',
+  'enable_local_api',
 ] as const;
 export const DiscoveryNeed = z.enum(DISCOVERY_NEEDS);
 export type DiscoveryNeed = z.infer<typeof DiscoveryNeed>;
@@ -244,7 +249,14 @@ export const DiscoveryAddOutput = z.object({
 });
 export type DiscoveryAddOutput = z.infer<typeof DiscoveryAddOutput>;
 
-export const ManualProbeProblem = z.enum(['unreachable', 'modbus_disabled', 'auth_required', 'wrong_device']);
+export const ManualProbeProblem = z.enum([
+  'unreachable',
+  'modbus_disabled',
+  'auth_required',
+  'wrong_device',
+  /* From 2.8: HomeWizard device reached, but its local API is turned off in the HomeWizard app. */
+  'local_api_disabled',
+]);
 export type ManualProbeProblem = z.infer<typeof ManualProbeProblem>;
 
 export const DiscoveryAddManualInput = z.strictObject({

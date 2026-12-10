@@ -9,6 +9,7 @@ export * from './backupOffsite';
 export * from './backupOptions';
 export * from './backupPlaces';
 export * from './backups';
+export * from './battery';
 export * from './changeWindow';
 export * from './channels';
 export * from './chat';

@@ -125,6 +125,7 @@ decision gets a row in the section it belongs to.
 | WIR-01…WIR-10 | Protocol 5.103 compresses allowlisted reads/events, adds ETags, read caches, a 16 MiB in-memory event ring, direct bus publish, and opt-in host metrics. (`wire-efficiency.md`) |
 | UW-01…UW-03 | **People keep using the box while an update waits**: sessions are admitted while draining, and a command waits up to 5 s for a drain to end. (`update-wait.md`) |
 | ABU-01…ABU-08 | Ask before updating: the owner's switch, off by default, enforced by the box's manager. (`ask-before-updating.md`) |
+| BAT-01…BAT-08 | Plugged in, the battery stops charging at 80 %; the owner may pick 60 % or 100 %, kept by the manager. (`battery-care.md`) |
 | UNO-01…UNO-10 | After an update the assistant tells the person in the Inbox what it brought. (`update-notes.md`) |
 | WN-01…WN-18 | Weather and local news: the Whombat's place, MET Norway's forecast and news sites the person chooses. (`weather-news.md`) | `docs/decisions/weather-news.md` |
 | UWN-01…UWN-14 | When to update: the owner's hours for the box's own updates, kept and enforced by its manager. (`update-window.md`) | `docs/decisions/update-window.md` |

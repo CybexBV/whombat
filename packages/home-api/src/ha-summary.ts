@@ -11,6 +11,7 @@
  */
 import { z } from 'zod';
 import { Count, Timestamp } from './common.js';
+import { HomeNetworkAddress } from './setup.js';
 
 /** A summary is at most this big as JSON; a home bigger than this brings in from fewer of its parts. */
 export const HA_SUMMARY_MAX_BYTES = 8 * 1024 * 1024;
@@ -38,6 +39,10 @@ export const HaSummaryFloor = z.object({
   aliases: z.array(HaText).max(32),
 });
 
+/** A hardware MAC address (colon/hyphen-separated or 12 hex digits) for matching devices across DHCP changes. */
+export const HaHardwareId = z.string().regex(/^(?:[0-9a-fA-F]{2}(?:[:-][0-9a-fA-F]{2}){5}|[0-9a-fA-F]{12})$/);
+export type HaHardwareId = z.infer<typeof HaHardwareId>;
+
 export const HaSummaryDevice = z.object({
   id: HaId,
   name: HaText.nullable(),
@@ -47,7 +52,40 @@ export const HaSummaryDevice = z.object({
   area: HaId.nullable(),
   /** The integrations (domains) of the config entries this device belongs to. */
   integrations: z.array(HaId).max(16),
+  /** From Home API 2.8: device private IPv4 address on the home network, when known (never a public IP). */
+  address: HomeNetworkAddress.nullable().optional(),
+  /** From Home API 2.8: device MAC address, when known (matches Shellys across DHCP changes). */
+  hardwareId: HaHardwareId.nullable().optional(),
 });
+
+/** From Home API 2.8: a scrubbed Modbus register entry from Home Assistant's `modbus:` YAML (no secrets). */
+export const HaSummaryModbusRegister = z.strictObject({
+  kind: z.enum(['sensor', 'binary_sensor', 'switch', 'climate', 'number', 'cover', 'fan', 'light']),
+  name: HaText,
+  uniqueId: HaText.nullable().optional(),
+  address: z.number().int().min(0).max(65_535),
+  unit: z.number().int().min(0).max(247).nullable().optional(),
+  inputType: z.enum(['holding', 'input', 'coil', 'discrete_input']).optional(),
+  dataType: z
+    .string()
+    .regex(/^[a-z0-9_]{1,24}$/)
+    .optional(),
+  count: z.number().int().min(1).max(125).optional(),
+  scale: z.number().finite().optional(),
+  offset: z.number().finite().optional(),
+  unitOfMeasurement: z.string().max(32).nullable().optional(),
+});
+export type HaSummaryModbusRegister = z.infer<typeof HaSummaryModbusRegister>;
+
+/** From Home API 2.8: a scrubbed Modbus TCP hub from Home Assistant's `modbus:` YAML (private IPv4 only, no secrets). */
+export const HaSummaryModbusHub = z.strictObject({
+  name: HaText.nullable().optional(),
+  host: HomeNetworkAddress,
+  port: z.number().int().min(1).max(65_535).default(502),
+  unit: z.number().int().min(0).max(247).nullable().optional(),
+  registers: z.array(HaSummaryModbusRegister).max(512),
+});
+export type HaSummaryModbusHub = z.infer<typeof HaSummaryModbusHub>;
 
 export const HaSummaryEntity = z.object({
   entity: HaEntityIdText,
@@ -81,6 +119,8 @@ export const HomeAssistantSummary = z.object({
   integrations: z.array(z.object({ domain: HaId, entries: Count })).max(1000),
   automations: Count,
   scenes: Count,
+  /** From Home API 2.8: scrubbed `modbus:` hubs from Home Assistant's YAML (private hosts, ports, units, registers; no secrets). */
+  modbus: z.array(HaSummaryModbusHub).max(32).optional(),
 });
 export type HomeAssistantSummary = z.infer<typeof HomeAssistantSummary>;
 

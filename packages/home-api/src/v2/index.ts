@@ -13,6 +13,7 @@ export {
   DevicesList,
   Difference,
   Energy,
+  HISTORY_POINTS_MAX,
   History,
   HistoryInput,
   HomeBoxSettings,
@@ -34,14 +35,20 @@ export {
 } from '../pairing.js';
 /* Bring in's sources are 2's own (`ImportFrom` in `calls.ts`): no GitHub, no Whombat upload. */
 export {
+  HOMEWIZARD_DEVICES_MAX,
   HomeBackups,
   HomeNetworkAddress,
   HomeSources,
+  HomeWizardDeviceSetting,
+  HomeWizardSerial,
+  HUE_BRIDGES_MAX,
+  HueBridgeSetting,
   MapInput,
   Mapping,
   MappingCursor,
   MappingInput,
   MappingRow,
+  P1PortPath,
   READ_EVERY_FLOOR,
   RECOVERY_CODE_ALPHABET,
   RecoveryCode,
@@ -56,23 +63,35 @@ export {
   ShellyHardwareId,
   SourceSettings,
   SourceState,
+  ZIGBEE_ADAPTERS,
+  ZigbeeAdapter,
+  ZigbeeChannel,
 } from '../setup.js';
 export * from '../widgets.js';
 export * from './app-session.js';
 export * from './calls.js';
+export * from './device-setup.js';
 export * from './discovery.js';
+export * from './energy.js';
 export * from './envelope.js';
 export * from './errors.js';
+export * from './favourites.js';
 export * from './for-minor.js';
+export * from './health.js';
 export * from './join.js';
+export * from './lights.js';
 export * from './link.js';
 export * from './link-file.js';
 export * from './live.js';
 export * from './migration.js';
+export * from './mode.js';
+export * from './notify.js';
 export * from './passkeys.js';
 export * from './people.js';
+export * from './presence.js';
 export * from './remote-help.js';
 export * from './rules.js';
 export * from './tunnel.js';
 export * from './version.js';
+export * from './voice.js';
 export * from './whombat.js';

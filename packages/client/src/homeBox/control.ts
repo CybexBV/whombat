@@ -90,6 +90,8 @@ export function controlValueOf(reading: Reading | null): ControlValue | null {
       return reading.value;
     case 'state':
       return reading.state;
+    case 'colour':
+      return { hue: reading.hue, saturation: reading.saturation };
     case 'presence':
       return null;
   }
@@ -105,6 +107,9 @@ export function readingIsWanted(reading: Reading | null, wanted: Reading): boole
     if (reading.unit !== wanted.unit) return false;
     const off = Math.abs(reading.value - wanted.value);
     return wanted.unit === '%' ? off <= 1 : wanted.unit === '°C' ? off <= 0.05 : off <= 0.01;
+  }
+  if (reading.kind === 'colour' && wanted.kind === 'colour') {
+    return Math.abs(reading.hue - wanted.hue) <= 1 && Math.abs(reading.saturation - wanted.saturation) <= 1;
   }
   return controlValueOf(reading) === controlValueOf(wanted);
 }
@@ -191,6 +196,8 @@ function wantedText(sort: ValueSort, wanted: Reading, o: HomeViewOptions, range?
       return lowerFirst(formatHomeStateWord(wanted.state, o.locale));
     case 'presence':
       return lowerFirst(formatHomeReading(wanted, o.locale));
+    case 'colour':
+      return formatHomeReading(wanted, o.locale);
     case 'number':
       if (sort === 'blind') return lowerFirst(homeBlindText(wanted.value, o));
       if (sort === 'valve') return lowerFirst(homeValveText(wanted.value, o));
@@ -447,7 +454,7 @@ export function homeValueControl(
   const target = homeControlTarget(device.id, v);
   if (!target) return null;
   const range = target.range;
-  if (range.kind === 'open' || isStopRange(range)) return null;
+  if (range.kind === 'open' || range.kind === 'colour' || isStopRange(range)) return null;
   const w = words(o).control;
   const moment = momentOf(v, device, range, ctx, o);
   const grey = greyed(ctx, o);

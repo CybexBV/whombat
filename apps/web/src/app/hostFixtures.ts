@@ -110,19 +110,31 @@ function days(now: number): HostMetrics['days'] {
 
 /**
  * A desk machine's battery (desk-display-web.md AP-3021): plugged in and held at 80 %, or on battery for 27 minutes
- * with 64 % and about 3 h 10 min left, as the desk mockup's night.
+ * with 64 % and about 3 h 10 min left, as the desk mockup's night. `choice`: the level the box keeps it at while
+ * plugged in (Whombat battery-care.md; 100: no limit), which the firmware then holds.
  */
-export function hostPowerFixture(kind: 'ac' | 'battery', now: number): HostPower {
+export function hostPowerFixture(kind: 'ac' | 'battery', now: number, choice = 80): HostPower {
+  const chargeLimit = choice < 100 ? choice : null;
+  const chargeControl = { takes: 'level', choice } as const;
   return kind === 'battery'
     ? {
         source: 'battery',
         percent: 64,
         charging: false,
         minutesLeft: 190,
-        chargeLimit: 80,
+        chargeLimit,
         since: new Date(now - 27 * 60_000).toISOString(),
+        chargeControl,
       }
-    : { source: 'ac', percent: 80, charging: false, minutesLeft: null, chargeLimit: 80, since: null };
+    : {
+        source: 'ac',
+        percent: 80,
+        charging: false,
+        minutesLeft: null,
+        chargeLimit,
+        since: null,
+        chargeControl,
+      };
 }
 
 /**

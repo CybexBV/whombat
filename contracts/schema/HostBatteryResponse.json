@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.whombat.com/contracts/HostBatteryResponse.json",
+  "title": "HostBatteryResponse",
+  "type": "object",
+  "properties": {
+    "v": {
+      "type": "number",
+      "const": 1
+    },
+    "chargeLimit": {
+      "type": "integer",
+      "minimum": 50,
+      "maximum": 100
+    }
+  },
+  "required": [
+    "v",
+    "chargeLimit"
+  ]
+}

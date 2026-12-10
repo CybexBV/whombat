@@ -16,9 +16,11 @@ import {
   DeviceId,
   HaEntityId,
   HomeBackupName,
+  HueBridgeId,
   Maker,
   Name,
   Percent,
+  SerialPath,
   ShellyGeneration,
   Timestamp,
   ValueId,
@@ -56,6 +58,41 @@ export type ShellyHardwareId = z.infer<typeof ShellyHardwareId>;
 /** At most this many Shellys Home reads. */
 export const SHELLYS_MAX = 64;
 
+/** Supported Zigbee USB coordinator adapter families (from Home API 2.8). */
+export const ZIGBEE_ADAPTERS = ['ember', 'zstack', 'deconz'] as const;
+export const ZigbeeAdapter = z.enum(ZIGBEE_ADAPTERS);
+export type ZigbeeAdapter = z.infer<typeof ZigbeeAdapter>;
+
+/** IEEE 802.15.4 2.4 GHz Zigbee channel (11–26). */
+export const ZigbeeChannel = z.number().int().min(11).max(26);
+export type ZigbeeChannel = z.infer<typeof ZigbeeChannel>;
+
+/** At most this many Philips Hue bridges Home reads. */
+export const HUE_BRIDGES_MAX = 8;
+
+export const HueBridgeSetting = z.strictObject({
+  bridgeId: HueBridgeId,
+  address: HomeNetworkAddress,
+  name: Name.optional(),
+});
+export type HueBridgeSetting = z.infer<typeof HueBridgeSetting>;
+
+/** At most this many HomeWizard local devices Home reads. */
+export const HOMEWIZARD_DEVICES_MAX = 32;
+
+export const HomeWizardSerial = z.string().regex(/^[A-Za-z0-9_-]{4,64}$/);
+export type HomeWizardSerial = z.infer<typeof HomeWizardSerial>;
+
+export const HomeWizardDeviceSetting = z.strictObject({
+  address: HomeNetworkAddress,
+  serial: HomeWizardSerial.optional(),
+});
+export type HomeWizardDeviceSetting = z.infer<typeof HomeWizardDeviceSetting>;
+
+/** P1 smart meter serial port: `'auto'` to detect a USB P1 cable, or an explicit serial device path. */
+export const P1PortPath = z.union([z.literal('auto'), SerialPath]);
+export type P1PortPath = z.infer<typeof P1PortPath>;
+
 /**
  * What an owner sets for the sources: where each device is and how often Home reads it. Strict: a field this doesn't
  * name is refused, so nothing can slip in that would make Home send.
@@ -84,6 +121,37 @@ export const SourceSettings = z.strictObject({
       )
       .max(SHELLYS_MAX),
   }),
+  /** From Home API 2.8: Zigbee USB coordinator settings. Absent for askers below 2.8. */
+  zigbee: z
+    .strictObject({
+      on: z.boolean(),
+      portPath: SerialPath.nullable().optional(),
+      adapter: ZigbeeAdapter.optional(),
+      channel: ZigbeeChannel,
+    })
+    .optional(),
+  /** From Home API 2.8: Philips Hue local bridges. Absent for askers below 2.8. */
+  hue: z
+    .strictObject({
+      on: z.boolean(),
+      bridges: z.array(HueBridgeSetting).max(HUE_BRIDGES_MAX),
+    })
+    .optional(),
+  /** From Home API 2.8: on-box Matter controller. Absent for askers below 2.8. */
+  matter: z.strictObject({ on: z.boolean() }).optional(),
+  /** From Home API 2.8: HomeWizard local API devices. Absent for askers below 2.8. */
+  homewizard: z
+    .strictObject({
+      devices: z.array(HomeWizardDeviceSetting).max(HOMEWIZARD_DEVICES_MAX),
+    })
+    .optional(),
+  /** From Home API 2.8: direct USB P1 / DSMR smart meter cable. Absent for askers below 2.8. */
+  p1: z
+    .strictObject({
+      on: z.boolean(),
+      portPath: P1PortPath,
+    })
+    .optional(),
 });
 export type SourceSettings = z.infer<typeof SourceSettings>;
 
@@ -104,7 +172,7 @@ export const HomeSources = z.object({
         lastAt: Timestamp.nullable(),
       }),
     )
-    .max(8),
+    .max(16),
   /** The port sleeping Gen 2 and 3 Shellys push to, set on the Shelly itself (Home never changes a Shelly). */
   shellyPushPort: z.number().int().min(1).max(65_535),
 });
@@ -173,7 +241,7 @@ export const ShadowCheck = z.object({
     .max(8),
   makers: z
     .array(z.object({ maker: Maker, readings: Count, lastAt: Timestamp.nullable(), ok: z.boolean() }))
-    .max(8),
+    .max(16),
 });
 export type ShadowCheck = z.infer<typeof ShadowCheck>;
 
@@ -184,7 +252,7 @@ export const ShadowDay = z.object({
   /** The longest time, in seconds, with no reading or comparison. */
   longestGap: Count,
   toExplain: Count,
-  makers: z.array(Maker).max(8),
+  makers: z.array(Maker).max(16),
   /**
    * From Home API 2.4, the day's match score: the share of the day's compared readings (`readings`) that matched Home
    * Assistant's, or differed where a person said Home is right, in percent with one decimal. Never 100 while a reading
@@ -208,7 +276,7 @@ export const ShadowWeek = z.object({
     days: Count,
     maxGapSeconds: Count,
     minCoverage: Percent,
-    makers: z.array(Maker).max(8),
+    makers: z.array(Maker).max(16),
   }),
 });
 export type ShadowWeek = z.infer<typeof ShadowWeek>;

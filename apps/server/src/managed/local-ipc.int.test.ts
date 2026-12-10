@@ -398,6 +398,39 @@ describe('when to update (update-window.md)', () => {
   });
 });
 
+describe('the battery’s charge limit (battery-care.md)', () => {
+  it('reaches the manager and is signed; a box without a choice or a battery that takes none says why', async () => {
+    const c = await m.client(await m.enroll(IDS.mara));
+    m.manager.chargeLimit = null;
+    expect(await c.request('host.battery.set', { chargeLimit: 60 })).toMatchObject({
+      t: 'error',
+      code: 'not_implemented',
+    });
+    m.manager.chargeLimit = 80;
+    m.manager.batteryTakes = false;
+    expect(await c.request('host.battery.set', { chargeLimit: 60 })).toMatchObject({
+      t: 'error',
+      code: 'conflict',
+      details: { code: 'no_charge_limit' },
+    });
+    m.manager.batteryTakes = true;
+    expect(await c.request('host.battery.set', { chargeLimit: 40 })).toMatchObject({ t: 'error' });
+    expect(await c.request('host.battery.set', { chargeLimit: 60 })).toMatchObject({
+      t: 'result',
+      output: { chargeLimit: 60 },
+    });
+    expect(m.manager.chargeLimit).toBe(60);
+    const events = await m.t.services.db
+      .select()
+      .from(applianceEvents)
+      .where(inArray(applianceEvents.type, ['battery.charge_limit_set']))
+      .orderBy(asc(applianceEvents.seq));
+    expect(events.map((e) => [e.type, e.payload])).toEqual([
+      ['battery.charge_limit_set', { byAccountId: expect.any(String), chargeLimit: 60 }],
+    ]);
+  });
+});
+
 describe('check for updates (check-for-updates.md)', () => {
   const update = (candidate: string | null) => ({
     v: 1,

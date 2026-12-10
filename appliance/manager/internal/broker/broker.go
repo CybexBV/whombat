@@ -84,6 +84,8 @@ type Server struct {
 	Host HostMetrics
 	// Hardware answers POST /v1/host/hardware (CT-560, MG-113); nil: 404 unavailable.
 	Hardware Hardware
+	// Battery keeps the owner's charge limit (POST /v1/host/battery, battery.go); nil: 404 unavailable.
+	Battery Battery
 	// CheckNow looks for a newer release now and returns what it found (POST /v1/update/check, MG-67); nil: 404
 	// unavailable.
 	CheckNow func(ctx context.Context) (*CheckResult, error)
@@ -184,6 +186,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST "+local.ManagerPathClientsRemove, s.only(rt, s.clientsRemove))
 	mux.HandleFunc("POST "+local.ManagerPathHostMetrics, s.only(look, s.hostMetrics))
 	mux.HandleFunc("POST "+local.ManagerPathHostHardware, s.onlyN(look, 1024, s.hostHardware))
+	mux.HandleFunc("POST "+local.ManagerPathHostBattery, s.onlyN(rt, batteryBodyMax, s.hostBattery)) // battery.go
 	// Remote help (MG-118): the support route's ticket, for the support service only.
 	mux.HandleFunc("POST "+local.ManagerPathSupportTicket, s.onlyN(s.SupportUIDs, 1024, s.supportTicket))
 	// Tailscale (CT-1255, MG-130): the state for the runtime and Look, changes and the certificate for the runtime.

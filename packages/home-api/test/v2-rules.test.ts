@@ -236,9 +236,19 @@ describe('an asker at 2.0 is unaffected', () => {
       ...OVERRIDDEN_RULE,
       changes: OVERRIDDEN_RULE.changes.map(({ overridden: _o, ...change }) => change),
     });
+    const newerLiveKinds = new Set([
+      'rule_ran',
+      'zigbee_permit_join',
+      'zigbee_joined',
+      'zigbee_left',
+      'matter_commissioning',
+    ]);
     for (const message of Object.values(LIVE_EXAMPLES)) {
       const heard = liveForMinor(message as unknown as HomeLiveMessage, 0);
-      if (message.kind === 'rule_ran') continue;
+      if (newerLiveKinds.has(message.kind)) {
+        expect(heard).toBeNull();
+        continue;
+      }
       expect(heard).toEqual(message);
       expect(liveForMinor(message as unknown as HomeLiveMessage, 1)).toEqual(message);
     }

@@ -42,6 +42,7 @@ describe('Devices’ address', () => {
       differs: true,
       find: 'kitchen',
     });
-    expect(validateHomeSearch({ maker: 'zigbee', differs: 'no', find: '  ' })).toEqual({});
+    expect(validateHomeSearch({ maker: 'zigbee' })).toEqual({ maker: 'zigbee' });
+    expect(validateHomeSearch({ maker: 'zwave', differs: 'no', find: '  ' })).toEqual({});
   });
 });

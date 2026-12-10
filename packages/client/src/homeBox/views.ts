@@ -882,6 +882,46 @@ export function homeSourceView(
         sendsWord: w.sends,
         note: fill(switching ? w.shellyTextSwitching : w.shellyText, { seconds: source.every }),
       };
+    case 'zigbee':
+      return {
+        via: 'zigbee',
+        subtitle: `${source.model} · ${source.ieee}`,
+        groups: [],
+        sendsWord: w.sends,
+        note: switching ? w.knxNoteSwitching : w.knxNote,
+      };
+    case 'hue':
+      return {
+        via: 'hue',
+        subtitle: `${source.model} · ${source.address}`,
+        groups: [],
+        sendsWord: w.sends,
+        note: switching ? w.knxNoteSwitching : w.knxNote,
+      };
+    case 'matter':
+      return {
+        via: 'matter',
+        subtitle: `${source.model} · ${source.nodeId}`,
+        groups: [],
+        sendsWord: w.sends,
+        note: switching ? w.knxNoteSwitching : w.knxNote,
+      };
+    case 'homewizard':
+      return {
+        via: 'homewizard',
+        subtitle: fill(w.shellySubtitle, { model: source.model, address: source.address }),
+        groups: [],
+        sendsWord: w.sends,
+        note: fill(switching ? w.shellyTextSwitching : w.shellyText, { seconds: source.every }),
+      };
+    case 'p1':
+      return {
+        via: 'p1',
+        subtitle: `${source.model} · ${source.portPath}`,
+        groups: [],
+        sendsWord: w.sends,
+        note: w.knxNote,
+      };
   }
 }
 

@@ -1337,8 +1337,9 @@
               && !ic.whombat.sound.enable
               && !ic.services.pipewire.enable
               && !noGui.services.pipewire.enable;
-            # The power (NX-165…NX-167): never suspend, the lid ignored, a long press powers off, the short press decided
-            # at boot before logind, UPower's clean shutdown at 10 %, the charge limit at boot and for added batteries.
+            # The power: never suspend, the lid ignored, a long press powers off, the short press decided at boot
+            # before logind, UPower's clean shutdown at 10 %, the charge limit at boot, on the owner's choice (the
+            # manager's file), for added batteries and chargers, and hourly; the manager knows the image's level.
             assert
               login.HandleLidSwitch == "ignore"
               && login.HandleLidSwitchExternalPower == "ignore"
@@ -1359,9 +1360,15 @@
               && c.whombat.power.profile == "quiet"
               && c.whombat.power.cpuPreference == "balance_power"
               && c.whombat.power.gpuPowerLevel == "low"
-              && lib.hasInfix ''TEST=="charge_control_end_threshold", ATTR{charge_control_end_threshold}="80"'' c.services.udev.extraRules
+              && lib.hasInfix ''ATTR{type}=="Battery", RUN+="'' c.services.udev.extraRules
+              && lib.hasInfix ''ATTR{type}=="Mains|USB*", RUN+="'' c.services.udev.extraRules
+              && c.systemd.paths.whombat-charge-limit.pathConfig.PathChanged == "/persist/manager/power/charge-limit"
+              && c.systemd.timers.whombat-charge-limit.timerConfig.OnUnitActiveSec == "1h"
+              && c.systemd.services.whombat-manager.environment.WHOMBAT_CHARGE_LIMIT == "80"
+              && c.systemd.services.whombat-manager-recovery.environment.WHOMBAT_CHARGE_LIMIT == "80"
               && lib.hasInfix ''TEST=="device/power_dpm_force_performance_level", ATTR{device/power_dpm_force_performance_level}="low"'' c.services.udev.extraRules
               && c.systemd.services.whombat-charge-limit.serviceConfig.Type == "oneshot"
+              && c.systemd.services.whombat-charge-limit.unitConfig.StartLimitIntervalSec == 0
               && c.systemd.services.whombat-power-profile.serviceConfig.Type == "oneshot";
             assert
               c.whombat.kiosk.sleepAfterSec == 600
