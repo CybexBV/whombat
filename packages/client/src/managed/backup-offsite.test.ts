@@ -75,20 +75,19 @@ describe('the copy’s line', () => {
     expect(hero(link(true)).offsite?.dot).toBe('warn');
     expect(offsiteLine(link(true)).dot).toBe('warn');
     expect(hero(link(false)).offsite?.dot).toBe('ok');
-    // At Link the line carries its own rhythm and space, apart from the main place's chips; a read-only copy, which
-    // gets nothing new, doesn't claim a rhythm.
+    // On the card, a copy at Link carries its own rhythm and space, apart from the main place's chips; a read-only copy,
+    // which gets nothing new, doesn't claim a rhythm. Its section has rows for both, so the section's line doesn't.
     const space = { quotaBytes: 50_000_000_000, usedBytes: 4_500_000_000, deleteAt: null };
-    const atLink = offsiteLine(
-      copy({ provider: 'link', display: 'Whombat Link', link: { ...space, readOnly: false } }),
-    );
-    expect(atLink.text).toContain('once a day');
-    expect(atLink.text).toContain(offsiteLinkUsage(space));
-    const ended = offsiteLine(
+    const atLink = copy({ provider: 'link', display: 'Whombat Link', link: { ...space, readOnly: false } });
+    expect(hero(atLink).offsite?.text).toContain('once a day');
+    expect(hero(atLink).offsite?.text).toContain(offsiteLinkUsage(space));
+    expect(offsiteLine(atLink).text).not.toContain(offsiteLinkUsage(space));
+    const ended = hero(
       copy({ provider: 'link', display: 'Whombat Link', link: { ...space, readOnly: true } }),
     );
-    expect(ended.text).not.toContain('once a day');
-    expect(ended.text).toContain(offsiteLinkUsage(space));
-    expect(offsiteLine(copy()).text).not.toContain('once a day');
+    expect(ended.offsite?.text).not.toContain('once a day');
+    expect(ended.offsite?.text).toContain(offsiteLinkUsage(space));
+    expect(hero(copy()).offsite?.text).not.toContain('once a day');
     expect(hero(null).offsite).toBeNull();
     expect(hero(undefined).offsite).toBeNull();
   });

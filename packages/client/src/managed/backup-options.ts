@@ -23,7 +23,7 @@ import {
 } from '@whombat/protocol/session';
 import { clientTree } from '../i18n/catalog';
 import { BACKUP_OPTIONS_WORDS } from '../i18n/messages/backupOptions';
-import { type OffsiteLine, offsiteDayMonth, offsiteLine, offsiteText } from './backup-offsite';
+import { type OffsiteLine, offsiteCardLine, offsiteDayMonth, offsiteText } from './backup-offsite';
 import { ago } from './status-copy';
 
 /* Words ------------------------------------------------------------------------------------------------------- */
@@ -584,7 +584,7 @@ export function backupHero(input: BackupHeroInput): BackupHero {
               ? T.wayBack.paper
               : null,
     askPasskey: backupPasskeyAsked(input.summary),
-    offsite: input.summary?.offsite ? offsiteLine(input.summary.offsite, locale) : null,
+    offsite: input.summary?.offsite ? offsiteCardLine(input.summary.offsite, locale) : null,
   };
 }
 
