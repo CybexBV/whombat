@@ -21,15 +21,20 @@ export const HomeValueId = z
 const HomeName = z.string().trim().min(1).max(80);
 export const HomeRequestId = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
 export const HomeStateWordShape = z.string().regex(/^[a-z][a-z0-9_]{0,39}$/);
-export const HomeUnitShape = z.enum(['°C', '%', 'W', 'kWh', 'V', 'A', 'lx', 'm/s', 'mm/h', 'h']);
+export const HomeUnitShape = z.enum(['°C', '%', 'W', 'kWh', 'V', 'A', 'lx', 'm/s', 'mm/h', 'h', 'K', 'm³']);
 export const HomeReadingShape = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('number'), value: z.number(), unit: HomeUnitShape }),
   z.object({ kind: z.literal('on'), on: z.boolean() }),
   z.object({ kind: z.literal('open'), open: z.boolean() }),
   z.object({ kind: z.literal('presence'), present: z.boolean() }),
   z.object({ kind: z.literal('state'), state: HomeStateWordShape }),
+  z.object({
+    kind: z.literal('colour'),
+    hue: z.number().min(0).max(360),
+    saturation: z.number().min(0).max(100),
+  }),
 ]);
-/** Home API 1.2's `ValueRange`: what a control may set. */
+/** Home API 1.2's `ValueRange`: what a control may set (from 2.8, also `colour`). */
 const HomeValueRange = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('on') }),
   z.object({ kind: z.literal('open') }),
@@ -39,7 +44,7 @@ const HomeValueRange = z.discriminatedUnion('kind', [
       min: z.number(),
       max: z.number(),
       step: z.number().positive(),
-      unit: z.enum(['°C', '%', 'W', 'kWh', 'V', 'A', 'lx', 'm/s', 'mm/h', 'h']),
+      unit: HomeUnitShape,
     })
     .refine((r) => r.min < r.max, 'min below max')
     .refine((r) => r.step <= r.max - r.min, 'a step fits the range'),
@@ -50,6 +55,7 @@ const HomeValueRange = z.discriminatedUnion('kind', [
       .min(2)
       .max(16),
   }),
+  z.object({ kind: z.literal('colour') }),
 ]);
 const HomeRole = z.enum(['owner', 'admin', 'member']);
 const LinkJob = z.enum(['backups', 'updates', 'screens', 'agents']);
@@ -155,6 +161,20 @@ export const HomeErrorShape = z.discriminatedUnion('code', [
       'remote_help_unavailable',
       'remote_help_busy',
       'link_off',
+    ]),
+  }),
+  // Home API 2.8: Matter commissioning failed.
+  z.object({
+    code: z.literal('matter'),
+    problem: z.enum([
+      'invalid_code',
+      'ble_only',
+      'not_found',
+      'timeout',
+      'wrong_passcode',
+      'commissioning_failed',
+      'busy',
+      'door_lock_unsupported',
     ]),
   }),
 ]);

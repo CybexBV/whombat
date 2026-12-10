@@ -38,6 +38,7 @@ import {
 import { ControlInput, ControlOutput, HomeMode, PauseSetInput, PauseState } from './control.js';
 import {
   Comparison,
+  DeviceHealth,
   DeviceRow,
   Floor,
   KnxGroupAddress,
@@ -186,6 +187,8 @@ export const DevicePage = z.object({
   comparison: Comparison.nullable(),
   /** The values its page charts for today. */
   chart: z.array(ValueId).max(4),
+  /** From Home API 2.8: device reachability and battery health. Absent for askers below 2.8. */
+  health: DeviceHealth.optional(),
 });
 export type DevicePage = z.infer<typeof DevicePage>;
 
@@ -240,8 +243,8 @@ export const Energy = z.object({
     })
     .nullable(),
   shellys: z.array(z.object({ device: DeviceId, name: Name, room: Name.nullable(), watts: Watts })).max(64),
-  /** How often Home reads each Modbus device. */
-  readEvery: z.array(z.object({ maker: Maker, seconds: Seconds })).max(8),
+  /** How often Home reads each polled source. */
+  readEvery: z.array(z.object({ maker: Maker, seconds: Seconds })).max(16),
   /** What the page's charts read, through `history`. */
   chart: z.object({ using: ValueId.nullable(), sun: ValueId.nullable(), battery: ValueId.nullable() }),
 });
@@ -326,7 +329,7 @@ export const ImportPreview = z.object({
         kinds: z.array(z.object({ kind: DeviceKind, count: Count })).max(16),
       }),
     )
-    .max(8),
+    .max(16),
   /** The KNX/IP interface Home will listen through, on a tunnel of its own. */
   knxInterface: z.ipv4().nullable(),
   needsLook: z
@@ -381,7 +384,7 @@ export const HomeBoxSettings = z.object({
         every: Seconds.nullable(),
       }),
     )
-    .max(8),
+    .max(16),
   updates: z.object({
     channel: z.enum(['stable', 'beta']),
     state: z.enum(['up_to_date', 'available', 'installing', 'went_back']),

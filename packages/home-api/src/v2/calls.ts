@@ -34,9 +34,6 @@ import {
   DevicesInput,
   DevicesList,
   Difference,
-  Energy,
-  History,
-  HistoryInput,
   HomeBoxSettings,
   ImportPreview,
   Overview,
@@ -75,6 +72,15 @@ import { HomeApiVersion } from '../version.js';
 import { HomeWidgetRef, HomeWidgetView } from '../widgets.js';
 import { HOME_PASSKEY_RP_IDS, PasskeyRegistration } from './app-session.js';
 import {
+  HOME_DEVICE_SETUP_MINOR,
+  HuePairInput,
+  HuePairOutput,
+  MatterCommissionInput,
+  MatterCommissionOutput,
+  ZigbeePermitJoinInput,
+  ZigbeeStatus,
+} from './device-setup.js';
+import {
   DeviceDeleteInput,
   DeviceUpdateInput,
   DiscoveryAddInput,
@@ -98,7 +104,26 @@ import {
   RoomSummary,
   RoomUpdateInput,
 } from './discovery.js';
+import {
+  EnergySources,
+  EnergySourcesSetInput,
+  EnergyTariffOutput,
+  EnergyTariffSetInput,
+  HOME_ENERGY_MINOR,
+  HomeEnergy,
+  HomeEnergyInput,
+  HomeHistory,
+  HomeHistoryInput,
+} from './energy.js';
+import {
+  FavouritesOutput,
+  FavouritesSetInput,
+  HOME_FAVOURITES_MINOR,
+  HomeFavouritesNothing,
+} from './favourites.js';
+import { HealthCounts, HealthInput, HealthList, HOME_HEALTH_MINOR } from './health.js';
 import { JoinApproval } from './join.js';
+import { HOME_LIGHTS_OFF_MINOR, LightsOffInput, LightsOffOutput } from './lights.js';
 import {
   DevicePlaced,
   DevicePlaceInput,
@@ -115,6 +140,18 @@ import {
   MigrationSetInput,
   migrationSetNeed,
 } from './migration.js';
+import { HOME_MODE_MINOR, HomeModeNothing, PlaceModeSetInput, PlaceModeState } from './mode.js';
+import {
+  HOME_NOTIFY_MINOR,
+  HomeNotifyNothing,
+  NotifyDevicesOutput,
+  NotifyRegisterInput,
+  NotifyRegisterOutput,
+  NotifySettings,
+  NotifySettingsSetInput,
+  NotifyUnregisterInput,
+  NotifyUnregisterOutput,
+} from './notify.js';
 import {
   HOME_PASSKEY_MINOR,
   PersonalPasskeyBeginInput,
@@ -145,6 +182,15 @@ import {
   WayInId,
   You,
 } from './people.js';
+import {
+  HOME_PRESENCE_MINOR,
+  HomePresenceNothing,
+  PresenceOutput,
+  PresenceReportInput,
+  PresenceReportOutput,
+  PresenceShareSetInput,
+  PresenceShareSetOutput,
+} from './presence.js';
 import {
   HOME_REMOTE_HELP_MINOR,
   HomeRemoteHelpConfirmBeginInput,
@@ -180,6 +226,7 @@ import {
   ScenesList,
 } from './rules.js';
 import { HomeRoute, OwnLinkHost, SealedData, SealedSeq, TunnelId } from './tunnel.js';
+import { HOME_VOICE_MINOR, VoiceSetInput, VoiceState } from './voice.js';
 
 const Nothing = z.object({});
 
@@ -404,6 +451,15 @@ const RULES = HOME_RULES_MINOR;
 const MIGRATION = HOME_MIGRATION_MINOR;
 const DISCOVERY = HOME_DISCOVERY_MINOR;
 const REMOTE_HELP = HOME_REMOTE_HELP_MINOR;
+const HEALTH = HOME_HEALTH_MINOR;
+const DEVICE_SETUP = HOME_DEVICE_SETUP_MINOR;
+const VOICE = HOME_VOICE_MINOR;
+const ENERGY = HOME_ENERGY_MINOR;
+const NOTIFY = HOME_NOTIFY_MINOR;
+const MODE = HOME_MODE_MINOR;
+const PRESENCE = HOME_PRESENCE_MINOR;
+const FAVOURITES = HOME_FAVOURITES_MINOR;
+const LIGHTS_OFF = HOME_LIGHTS_OFF_MINOR;
 const owner = { need: 'owner' as const };
 
 /** The minor of major 2 that lets the owner choose the update channel (`updates.channel.set`). */
@@ -420,8 +476,14 @@ export type HomeBoxUpdates = z.infer<typeof HomeBoxUpdates>;
 export const UpdatesChannelSetInput = z.object({ channel: HomeReleaseChannel });
 export type UpdatesChannelSetInput = z.infer<typeof UpdatesChannelSetInput>;
 
-/** The overview Home API 2 answers: 1.2's, and from 2.4 the move from Home Assistant's card (`MigrationCard`). */
-export const HomeOverview = Overview.extend({ migration: MigrationCard.optional() });
+/**
+ * The overview Home API 2 answers: 1.2's, from 2.4 the move from Home Assistant's card (`MigrationCard`), and from
+ * 2.8 device health counts (`HealthCounts`).
+ */
+export const HomeOverview = Overview.extend({
+  migration: MigrationCard.optional(),
+  health: HealthCounts.optional(),
+});
 export type HomeOverview = z.infer<typeof HomeOverview>;
 
 export const HOME_CALLS = {
@@ -456,8 +518,8 @@ export const HOME_CALLS = {
   room: home(z.object({ room: RoomId }), RoomPage),
   devices: home(DevicesInput, DevicesList),
   device: home(z.object({ device: DeviceId }), DevicePage),
-  history: home(HistoryInput, History),
-  energy: home(Nothing, Energy),
+  history: home(HomeHistoryInput, HomeHistory),
+  energy: home(HomeEnergyInput, HomeEnergy),
   compare: home(CompareInput, Compare),
   'shadow.week': home(Nothing, ShadowWeek),
   widget: { ...home(z.object({ ref: HomeWidgetRef }), HomeWidgetView), screens: true },
@@ -771,6 +833,112 @@ export const HOME_CALLS = {
     ...read(HomeRemoteHelpTranscriptInput, HomeRemoteHelpTranscriptSlice),
     ...owner,
     since: REMOTE_HELP,
+  },
+
+  /*
+   * From 2.8, device health (`health.ts`): devices needing a look (not responding first, then battery low).
+   */
+  health: { ...home(HealthInput, HealthList), since: HEALTH },
+
+  /*
+   * From 2.8, adding Zigbee, Philips Hue and Matter devices (`device-setup.ts`): owners and admins only.
+   */
+  zigbee: { ...read(z.strictObject({}), ZigbeeStatus), ...admin, since: DEVICE_SETUP },
+  'zigbee.permitJoin': {
+    ...read(ZigbeePermitJoinInput, ZigbeeStatus),
+    ...admin,
+    changes: 'home_records',
+    since: DEVICE_SETUP,
+  },
+  'hue.pair': {
+    ...read(HuePairInput, HuePairOutput),
+    ...admin,
+    changes: 'home_records',
+    since: DEVICE_SETUP,
+  },
+  'matter.commission': {
+    ...read(MatterCommissionInput, MatterCommissionOutput),
+    ...admin,
+    changes: 'home_records',
+    since: DEVICE_SETUP,
+  },
+
+  /*
+   * From 2.8, voice assistants through the on-box Matter bridge (`voice.ts`): owners and admins read status and
+   * change per-device exposure via `devices.update`; only the owner switches the bridge on/off or opens pairing.
+   */
+  voice: { ...read(z.strictObject({}), VoiceState), ...admin, since: VOICE },
+  'voice.set': {
+    ...read(VoiceSetInput, VoiceState),
+    ...owner,
+    changes: 'home_records',
+    since: VOICE,
+  },
+
+  /*
+   * From 2.8, energy for any home (`energy.ts`): role-based energy sources and fixed EUR tariff.
+   */
+  'energy.sources': { ...read(z.strictObject({}), EnergySources), ...admin, since: ENERGY },
+  'energy.sources.set': {
+    ...read(EnergySourcesSetInput, EnergySources),
+    ...admin,
+    changes: 'home_records',
+    since: ENERGY,
+  },
+  'energy.tariff': { ...home(z.strictObject({}), EnergyTariffOutput), since: ENERGY },
+  'energy.tariff.set': {
+    ...read(EnergyTariffSetInput, EnergyTariffOutput),
+    ...admin,
+    changes: 'home_records',
+    since: ENERGY,
+  },
+
+  /*
+   * From 2.8, people and automations: per-person push registration and notification settings (`notify.ts`), home modes
+   * and guests (`mode.ts`), opt-in home/away presence (`presence.ts`), per-person favourites (`favourites.ts`), and
+   * switching all lights off in a home, floor or room (`lights.ts`).
+   */
+  'notify.devices': { ...read(HomeNotifyNothing, NotifyDevicesOutput), since: NOTIFY },
+  'notify.register': {
+    ...read(NotifyRegisterInput, NotifyRegisterOutput),
+    changes: 'people',
+    since: NOTIFY,
+  },
+  'notify.unregister': {
+    ...read(NotifyUnregisterInput, NotifyUnregisterOutput),
+    changes: 'people',
+    since: NOTIFY,
+  },
+  'notify.settings': { ...read(HomeNotifyNothing, NotifySettings), since: NOTIFY },
+  'notify.settings.set': {
+    ...read(NotifySettingsSetInput, NotifySettings),
+    changes: 'people',
+    since: NOTIFY,
+  },
+  mode: { ...home(HomeModeNothing, PlaceModeState), since: MODE },
+  'mode.set': { ...read(PlaceModeSetInput, PlaceModeState), changes: 'home_records', since: MODE },
+  presence: { ...home(HomePresenceNothing, PresenceOutput), since: PRESENCE },
+  'presence.report': {
+    ...read(PresenceReportInput, PresenceReportOutput),
+    changes: 'people',
+    since: PRESENCE,
+  },
+  'presence.share.set': {
+    ...read(PresenceShareSetInput, PresenceShareSetOutput),
+    changes: 'people',
+    since: PRESENCE,
+  },
+  favourites: { ...read(HomeFavouritesNothing, FavouritesOutput), since: FAVOURITES },
+  'favourites.set': {
+    ...read(FavouritesSetInput, FavouritesOutput),
+    changes: 'people',
+    since: FAVOURITES,
+  },
+  'lights.off': {
+    ...read(LightsOffInput, LightsOffOutput),
+    screens: true,
+    changes: 'devices',
+    since: LIGHTS_OFF,
   },
 } as const satisfies Record<string, HomeCallSpec>;
 

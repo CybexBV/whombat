@@ -79,6 +79,7 @@ describe('people and roles', () => {
         'remoteHelp.transcript',
         'remoteHelp.visits',
         'updates.channel.set',
+        'voice.set',
       ].sort(),
     );
     for (const name of ownerOnly) {
@@ -102,8 +103,8 @@ describe('people and roles', () => {
     }
   });
 
-  it('lets a Whombat’s screen only read and control widgets and apply scenes, and only with the screens job', () => {
-    const screenCalls: HomeCallName[] = ['widget', 'control', 'scenes.apply'];
+  it('lets a Whombat’s screen only read and control widgets, apply scenes and switch lights off, and only with the screens job', () => {
+    const screenCalls: HomeCallName[] = ['widget', 'control', 'scenes.apply', 'lights.off'];
     for (const name of screenCalls) {
       expect(askerRefusal(name, { who: 'screen', jobs: ['screens'] })).toBeNull();
       expect(askerRefusal(name, { who: 'screen', jobs: [] })).toEqual({ code: 'job_off', job: 'screens' });

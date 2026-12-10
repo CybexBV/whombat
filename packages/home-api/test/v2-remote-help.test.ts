@@ -44,7 +44,8 @@ const person = (role: 'owner' | 'admin' | 'member') => ({ who: 'person', role })
 
 describe('Home API 2.7: remote help', () => {
   it('is 2.7, after discovery, and its six calls are the owner’s on the Home box', () => {
-    expect(HOME_API).toEqual({ major: 2, minor: HOME_REMOTE_HELP_MINOR });
+    expect(HOME_API.major).toBe(2);
+    expect(HOME_API.minor).toBeGreaterThanOrEqual(HOME_REMOTE_HELP_MINOR);
     expect(HOME_REMOTE_HELP_MINOR).toBe(HOME_DISCOVERY_MINOR + 1);
     expect(HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].since === HOME_REMOTE_HELP_MINOR).sort()).toEqual([
       ...REMOTE_HELP_CALLS,

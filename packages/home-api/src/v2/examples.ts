@@ -18,18 +18,40 @@ import {
   RECOVERY_CODE,
 } from '../examples.js';
 import type { HomeCallName } from './calls.js';
+import {
+  DEVICE_SETUP_CALL_EXAMPLES,
+  DEVICE_SETUP_ERRORS,
+  DEVICE_SETUP_LIVE_EXAMPLES,
+  DEVICE_SETUP_REFUSED,
+} from './device-setup-examples.js';
 import { DISCOVERY_CALL_EXAMPLES } from './discovery-examples.js';
+import { ENERGY_CALL_EXAMPLES, ENERGY_REFUSED } from './energy-examples.js';
 import type { HomeErrorCode } from './errors.js';
+import { HEALTH_CALL_EXAMPLES, HEALTH_REFUSED } from './health-examples.js';
 import type { HomeLiveKind } from './live.js';
 import { MIGRATION_CALL_EXAMPLES, MIGRATION_NOTIFY, MIGRATION_REFUSED } from './migration-examples.js';
+import { PEOPLE_2_8_CALL_EXAMPLES, PEOPLE_2_8_REFUSED } from './people-2-8-examples.js';
 import {
   REMOTE_HELP_CALL_EXAMPLES,
   REMOTE_HELP_ERRORS,
   REMOTE_HELP_REFUSED,
 } from './remote-help-examples.js';
 import { RULE_CALL_EXAMPLES, RULE_LIVE_EXAMPLES, RULE_REFUSED } from './rules-examples.js';
+import { VOICE_CALL_EXAMPLES, VOICE_REFUSED } from './voice-examples.js';
 
 export { HA_SUMMARY_EXAMPLE, RECOVERY_CODE, WIDGET_EXAMPLES } from '../examples.js';
+export {
+  DEVICE_SETUP_ERRORS,
+  DEVICE_SETUP_LIVE_EXAMPLES,
+  DISCOVERED_2_8,
+  HA_SUMMARY_2_8_EXAMPLE,
+  HUE_LIGHT_ROW,
+  HUE_PAIR_PRESS_BUTTON,
+  MATTER_PLUG_ROW,
+  SOURCES_2_8_EXAMPLES,
+  SOURCES_2_8_OLDER_CALL,
+  ZIGBEE_STATUS_EXAMPLE,
+} from './device-setup-examples.js';
 export {
   DISCOVERED_HA,
   DISCOVERED_KNX,
@@ -40,6 +62,19 @@ export {
   DISCOVERY_OLDER_CALLS,
 } from './discovery-examples.js';
 export {
+  ENERGY_OLDER_CALLS,
+  ENERGY_SOURCES_EXAMPLE,
+  ENERGY_TARIFF_EXAMPLE,
+} from './energy-examples.js';
+export {
+  HEALTH_BATTERY_LOW_EXAMPLE,
+  HEALTH_COUNTS_EXAMPLE,
+  HEALTH_LIVE,
+  HEALTH_NOT_RESPONDING_EXAMPLE,
+  HEALTH_OK_EXAMPLE,
+  HEALTH_OLDER_CALLS,
+} from './health-examples.js';
+export {
   HA_CONNECTIONS,
   MIGRATION_CARDS,
   MIGRATION_LIVE,
@@ -48,6 +83,14 @@ export {
   MIGRATION_SHADOW,
 } from './migration-examples.js';
 export {
+  LIGHTS_OFF_EXAMPLES,
+  MODE_STATES,
+  NOTIFY_STATES,
+  NOTIFY_TOKENS,
+  PEOPLE_2_8_LIVE,
+  PRESENCE_STATES,
+} from './people-2-8-examples.js';
+export {
   REMOTE_HELP_ERRORS,
   REMOTE_HELP_LIVE,
   REMOTE_HELP_NO_PASSKEY,
@@ -55,7 +98,8 @@ export {
   REMOTE_HELP_TOUCH,
   REMOTE_HELP_VISIT,
 } from './remote-help-examples.js';
-export { OVERRIDDEN_RULE, RULE_IDS, SCENE_IDS, SET_BY_RULE } from './rules-examples.js';
+export { OVERRIDDEN_RULE, RULE_2_8_EXAMPLES, RULE_IDS, SCENE_IDS, SET_BY_RULE } from './rules-examples.js';
+export { VOICE_LIVE, VOICE_STATES } from './voice-examples.js';
 
 const AT = '2026-12-12T14:32:00+01:00';
 const API = { major: 2, minor: 0 } as const;
@@ -458,6 +502,11 @@ export const CALL_EXAMPLES = {
   ...MIGRATION_CALL_EXAMPLES,
   ...DISCOVERY_CALL_EXAMPLES,
   ...REMOTE_HELP_CALL_EXAMPLES,
+  ...HEALTH_CALL_EXAMPLES,
+  ...DEVICE_SETUP_CALL_EXAMPLES,
+  ...VOICE_CALL_EXAMPLES,
+  ...ENERGY_CALL_EXAMPLES,
+  ...PEOPLE_2_8_CALL_EXAMPLES,
 } as const satisfies { [N in HomeCallName]: { input: unknown; output: unknown } };
 
 /** One of every reason a call gets no answer. */
@@ -493,6 +542,7 @@ export const ERROR_EXAMPLES = {
   not_confirmed: ERRORS_1.not_confirmed,
   migration: { code: 'migration', problem: 'control_first' },
   remote_help: REMOTE_HELP_ERRORS.linkOff,
+  matter: DEVICE_SETUP_ERRORS.matter,
 } as const satisfies { [C in HomeErrorCode]: { code: C; [field: string]: unknown } };
 
 /** One live message of every kind. */
@@ -524,6 +574,7 @@ export const LIVE_EXAMPLES = {
   changed: { kind: 'changed', what: ['people', 'joins'] },
   join_waiting: { kind: 'join_waiting', join: JOIN_ID, name: PEOPLE.teo.name },
   ...RULE_LIVE_EXAMPLES,
+  ...DEVICE_SETUP_LIVE_EXAMPLES,
 } as const satisfies { [K in HomeLiveKind]: { kind: K; [field: string]: unknown } };
 
 /** One frame of each kind on the link, from Teo's Whombat at home. */
@@ -1004,6 +1055,11 @@ export const REFUSED = [
   ...RULE_REFUSED,
   ...MIGRATION_REFUSED,
   ...REMOTE_HELP_REFUSED,
+  ...HEALTH_REFUSED,
+  ...DEVICE_SETUP_REFUSED,
+  ...VOICE_REFUSED,
+  ...ENERGY_REFUSED,
+  ...PEOPLE_2_8_REFUSED,
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];
 
 /** 1.x's link `hello`, `ask` from a person and pairing start, which a 2.x side refuses. */

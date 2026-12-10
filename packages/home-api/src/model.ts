@@ -11,16 +11,20 @@ import {
   DeviceKind,
   FloorId,
   HaEntityId,
+  HueBridgeId,
   Label,
   Maker,
+  MatterNodeId,
   Name,
   Percent,
   Reading,
   RoomId,
   Seconds,
+  SerialPath,
   Timestamp,
   ValueId,
   Watts,
+  ZigbeeIeeeAddress,
 } from './common.js';
 import { LastSet, ValueRange } from './control.js';
 
@@ -46,6 +50,24 @@ export const Value = z.object({
 });
 export type Value = z.infer<typeof Value>;
 
+/** Health states a device can report (from Home API 2.8). */
+export const DEVICE_HEALTH_STATES = ['ok', 'not_responding', 'battery_low', 'unknown'] as const;
+export const DeviceHealthState = z.enum(DEVICE_HEALTH_STATES);
+export type DeviceHealthState = z.infer<typeof DeviceHealthState>;
+
+/** Short plain-English reason for a device's health state. */
+export const HealthReason = z.string().trim().min(1).max(120);
+
+/** From Home API 2.8: whether a device is responding and its battery is healthy. Absent for askers below 2.8. */
+export const DeviceHealth = z.object({
+  state: DeviceHealthState,
+  since: Timestamp,
+  lastSeen: Timestamp.nullable(),
+  battery: Percent.nullable(),
+  reason: HealthReason.nullable(),
+});
+export type DeviceHealth = z.infer<typeof DeviceHealth>;
+
 /**
  * A device as a row: on a room page, in Devices, in a widget. `main` is the value the row shows large (a light's on or
  * off, a thermostat's temperature, a plug's power); `more` the ones it shows small after it (brightness, set point,
@@ -67,6 +89,10 @@ export const DeviceRow = z.object({
   more: z.array(Value).max(3),
   /** The device's worst: `differs` when any of its values differs now. */
   compare: CompareState,
+  /** From Home API 2.8: device reachability and battery health. Absent for askers below 2.8. */
+  health: DeviceHealth.optional(),
+  /** From Home API 2.8: whether this device is exposed through the on-box Matter voice bridge. Absent below 2.8. */
+  voice: z.boolean().optional(),
 });
 export type DeviceRow = z.infer<typeof DeviceRow>;
 
@@ -107,14 +133,63 @@ export const ShellySends = z.object({
   channels: z
     .array(z.object({ value: ValueId, channel: z.number().int().min(0).max(15) }))
     .min(1)
+    .max(16),
+});
+
+/** From Home API 2.8: Zigbee clusters Home may write on a device, each for one value. */
+export const ZigbeeSends = z.object({
+  clusters: z
+    .array(
+      z.object({
+        value: ValueId,
+        endpoint: z.number().int().min(1).max(240),
+        cluster: z.string().regex(/^[a-zA-Z0-9_]{1,40}$/),
+      }),
+    )
+    .min(1)
+    .max(16),
+});
+
+/** From Home API 2.8: Philips Hue bridge resources Home may control, each for one value. */
+export const HueSends = z.object({
+  resources: z
+    .array(
+      z.object({
+        value: ValueId,
+        resource: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+        property: z.enum(['on', 'brightness', 'colour_temp', 'colour']),
+      }),
+    )
+    .min(1)
+    .max(16),
+});
+
+/** From Home API 2.8: Matter clusters Home may write on a commissioned node, each for one value. */
+export const MatterSends = z.object({
+  clusters: z
+    .array(
+      z.object({
+        value: ValueId,
+        endpoint: z.number().int().min(0).max(65_535),
+        cluster: z.string().regex(/^[a-zA-Z0-9_]{1,40}$/),
+      }),
+    )
+    .min(1)
+    .max(16),
+});
+
+/** From Home API 2.8: HomeWizard local controls Home may write (e.g. Energy Socket switch), each for one value. */
+export const HomeWizardSends = z.object({
+  controls: z
+    .array(z.object({ value: ValueId, target: z.enum(['power_on', 'switch_lock', 'brightness']) }))
+    .min(1)
     .max(4),
 });
 
 /**
  * Where Home reads a device, and what it may send it. Home listens on the KNX bus through its own tunnel and reads
- * Modbus and Shellys, one request at a time. `sends` is `nothing` for a device Home only reads and for every asker below
- * 1.2; from 1.2 it names each target Home may write, straight to the device and nothing else (the KNX group, the Modbus
- * register, the Shelly's channel).
+ * Modbus, Shellys, Zigbee, Hue, Matter, HomeWizard and P1 directly. `sends` is `nothing` for a device Home only reads
+ * and for every asker below 1.2; from 1.2 it names each target Home may write, straight to the device and nothing else.
  */
 export const Source = z.discriminatedUnion('via', [
   z.object({
@@ -142,6 +217,38 @@ export const Source = z.discriminatedUnion('via', [
     model: Label,
     every: Seconds,
     sends: z.union([z.literal('nothing'), ShellySends]),
+  }),
+  z.object({
+    via: z.literal('zigbee'),
+    ieee: ZigbeeIeeeAddress,
+    model: Label,
+    sends: z.union([z.literal('nothing'), ZigbeeSends]),
+  }),
+  z.object({
+    via: z.literal('hue'),
+    bridgeId: HueBridgeId,
+    address: z.ipv4(),
+    model: Label,
+    sends: z.union([z.literal('nothing'), HueSends]),
+  }),
+  z.object({
+    via: z.literal('matter'),
+    nodeId: MatterNodeId,
+    model: Label,
+    sends: z.union([z.literal('nothing'), MatterSends]),
+  }),
+  z.object({
+    via: z.literal('homewizard'),
+    address: z.ipv4(),
+    model: Label,
+    every: Seconds,
+    sends: z.union([z.literal('nothing'), HomeWizardSends]),
+  }),
+  z.object({
+    via: z.literal('p1'),
+    portPath: SerialPath,
+    model: Label,
+    sends: z.literal('nothing'),
   }),
 ]);
 export type Source = z.infer<typeof Source>;

@@ -112,6 +112,8 @@ export function createFakeSetupState(
 export function setFakeSources(setup: FakeSetupState, settings: SourceSettings): HomeSources {
   const state = setup.sources.state.map((s) => {
     const source = settings[s.maker];
+    if (!source) return s;
+    const isOn = 'on' in source ? source.on : source.devices.length > 0;
     const address =
       s.maker === 'knx'
         ? settings.knx.interface
@@ -119,8 +121,10 @@ export function setFakeSources(setup: FakeSetupState, settings: SourceSettings):
           ? settings.shelly.devices.length > 0
             ? 'set'
             : null
-          : (source as SourceSettings['victron']).address;
-    const next = !source.on
+          : 'address' in source
+            ? source.address
+            : 'set';
+    const next = !isOn
       ? 'off'
       : address === null
         ? 'not_set'

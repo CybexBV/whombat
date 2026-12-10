@@ -11,6 +11,12 @@ import { z } from 'zod';
 import { RuleId, Timestamp } from '../common.js';
 import { HomeLiveMessage as HomeLive1 } from '../live.js';
 import { PeerIdString } from '../pairing.js';
+import {
+  MatterCommissioningLive,
+  ZigbeeJoinedLive,
+  ZigbeeLeftLive,
+  ZigbeePermitJoinLive,
+} from './device-setup.js';
 import { JoinId } from './people.js';
 import { RunSummary } from './rules.js';
 import { SealedData, SealedSeq, TunnelClosedWhy, TunnelId } from './tunnel.js';
@@ -33,7 +39,7 @@ function fromV1<K extends 'values' | 'compare' | 'box' | 'control'>(kind: K) {
 
 /**
  * What a `changed` message may name; `rules` and `scenes` from 2.1, `migration` from 2.4, `discovery` from 2.6,
- * `remote_help` from 2.7.
+ * `remote_help` from 2.7, `health`, `voice`, `mode`, `presence`, `favourites` and `notify` from 2.8.
  */
 export const CHANGED_WHAT = [
   'rooms',
@@ -48,6 +54,12 @@ export const CHANGED_WHAT = [
   'migration',
   'discovery',
   'remote_help',
+  'health',
+  'voice',
+  'mode',
+  'presence',
+  'favourites',
+  'notify',
 ] as const;
 const ChangedWhat = z.enum(CHANGED_WHAT);
 
@@ -74,7 +86,10 @@ export const HomeLiveMessage = z.discriminatedUnion('kind', [
    * From the Home box: something an app shows changed shape; read it again. `you`: this person's role or ways in. From
    * 2.1 `rules` and `scenes` too: one was saved, switched or deleted. From 2.4 `migration`, to owners and admins: the
    * move from Home Assistant took a step, or a shadow day ended. From 2.7 `remote_help`, to owners: remote help was
-   * turned on, changed or stopped, ran out or locked itself out, or someone connected or left (read `remoteHelp`).
+   * turned on, changed or stopped, ran out or locked itself out, or someone connected or left (read `remoteHelp`). From
+   * 2.8 `health` (device health changed), `voice` (Matter voice bridge changed), `mode` (home mode or guests changed),
+   * `presence` (someone's shared presence or opt-in changed), `favourites` (this person's favourites changed) and
+   * `notify` (this person's push devices/settings or the box's own Link changed).
    */
   z.object({
     kind: z.literal('changed'),
@@ -84,6 +99,14 @@ export const HomeLiveMessage = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('rule_ran'), rule: RuleId, run: RunSummary }),
   /** From the Home box, to the owner: someone proved the letters and waits for a yes. */
   z.object({ kind: z.literal('join_waiting'), join: JoinId, name: z.string().trim().min(1).max(80) }),
+  /** From the Home box, from 2.8: Zigbee permit-join window opened or closed. */
+  ZigbeePermitJoinLive,
+  /** From the Home box, from 2.8: a Zigbee device joined and got a device id. */
+  ZigbeeJoinedLive,
+  /** From the Home box, from 2.8: a Zigbee device left the network. */
+  ZigbeeLeftLive,
+  /** From the Home box, from 2.8: live progress step while commissioning a Matter device. */
+  MatterCommissioningLive,
 ]);
 export type HomeLiveMessage = z.infer<typeof HomeLiveMessage>;
 export type HomeLiveKind = HomeLiveMessage['kind'];
@@ -104,6 +127,10 @@ export const HOME_LIVE_ROUTE: Record<HomeLiveKind, 'me' | 'tunnel' | 'sealed'> =
   changed: 'sealed',
   join_waiting: 'sealed',
   rule_ran: 'sealed',
+  zigbee_permit_join: 'sealed',
+  zigbee_joined: 'sealed',
+  zigbee_left: 'sealed',
+  matter_commissioning: 'sealed',
 };
 
 /** A carried message as an app reads it: null for a kind it doesn't know; throws for a known kind that doesn't fit. */

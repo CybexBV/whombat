@@ -1199,7 +1199,7 @@ export const REFUSED = [
   { call: 'room', input: {}, why: 'a room page names its room' },
   { call: 'room', input: { room: 'Kitchen' }, why: 'ids are lowercase' },
   { call: 'device', input: { device: 'kitchen thermostat' }, why: 'ids have no spaces' },
-  { call: 'devices', input: { maker: 'zigbee' }, why: 'Zigbee is left out' },
+  { call: 'devices', input: { maker: 'zwave' }, why: 'unknown makers are refused' },
   { call: 'devices', input: { limit: 500 }, why: 'at most 200 rows at a time' },
   { call: 'compare', input: { after: 'not a cursor' }, why: 'a cursor is one the answer gave' },
   { call: 'history', input: { values: [], day: '2026-12-12' }, why: 'at least one value' },

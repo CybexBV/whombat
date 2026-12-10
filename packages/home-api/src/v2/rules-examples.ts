@@ -8,11 +8,15 @@ import { CALL_EXAMPLES as CALLS_1, WIDGET_EXAMPLES } from '../examples.js';
 
 const AT = '2026-12-12T14:32:00+01:00';
 const MARA = 'Mara Okafor';
+const MARA_ID = 'hp_maraokaforaaaaaa';
+const TEO_ID = 'hp_teolindqvistaaaa';
 
 export const RULE_IDS = {
   livingSun: 'hr_livingsunaaaaaaa',
   hallMotion: 'hr_hallmotionaaaaaa',
   energy: 'hr_energymanageraaa',
+  everyoneLeaves: 'hr_everyoneleavesaa',
+  nightMode: 'hr_nightmodeaaaaaaa',
 } as const;
 export const SCENE_IDS = { kitchenDinner: 'hs_kitchendinneraaa' } as const;
 const DRAFT = 'hd_mararulesaaaaaaa';
@@ -372,6 +376,171 @@ export const RULE_LIVE_EXAMPLES = {
   rule_ran: { kind: 'rule_ran', rule: RULE_IDS.livingSun, run: livingSunRun },
 } as const;
 
+/* Home API 2.8: rules using mode, presence and phone messages (`notify`) ----------------------------------------- */
+
+const everyoneLeavesBody = {
+  kind: 'steps',
+  when: [{ on: 'presence', who: 'everyone', change: 'leaves' }],
+  onlyIf: [{ if: 'mode', is: ['home'], guests: false }],
+  do: [
+    { do: 'mode', to: 'away' },
+    {
+      do: 'notify',
+      to: { people: [MARA_ID] },
+      title: 'Home switched to Away',
+      says: 'Everyone left, so Linden Lane switched to Away mode.',
+      urgent: false,
+    },
+  ],
+  until: null,
+} as const;
+
+const nightModeBody = {
+  kind: 'steps',
+  when: [{ on: 'mode', to: 'night' }],
+  onlyIf: [{ if: 'presence', who: 'anyone', is: 'home' }],
+  do: [
+    { do: 'set', device: 'living-room-blind-left', control: 'closed', value: 100 },
+    {
+      do: 'notify',
+      to: { everyone: true },
+      title: 'Good night',
+      says: 'Blinds closed for the night.',
+      urgent: false,
+    },
+  ],
+  until: null,
+} as const;
+
+const everyoneLeavesRunSummary = {
+  run: 'hn_everyoneleavesaa',
+  at: '2026-12-12T09:15:00+01:00',
+  because: {
+    by: 'when',
+    part: 'do',
+    when: everyoneLeavesBody.when[0],
+    reading: null,
+  },
+  outcome: 'done',
+  notMet: null,
+} as const;
+
+const everyoneLeavesRun = {
+  ...everyoneLeavesRunSummary,
+  sent: [],
+  notified: [
+    {
+      to: { people: [MARA_ID] },
+      title: 'Home switched to Away',
+      urgent: false,
+      reached: 2,
+      why: null,
+    },
+  ],
+} as const;
+
+const everyoneLeavesRunLinkOff = {
+  run: 'hn_everyoneoffaaaaa',
+  at: '2026-12-11T09:15:00+01:00',
+  because: {
+    by: 'when',
+    part: 'do',
+    when: everyoneLeavesBody.when[0],
+    reading: null,
+  },
+  outcome: 'partly',
+  notMet: null,
+  sent: [],
+  notified: [
+    {
+      to: { people: [MARA_ID] },
+      title: 'Home switched to Away',
+      urgent: false,
+      reached: 0,
+      why: 'link_off',
+    },
+  ],
+} as const;
+
+const everyoneLeavesNotMetRun = {
+  run: 'hn_everyonenotmetaa',
+  at: '2026-12-10T09:15:00+01:00',
+  because: {
+    by: 'when',
+    part: 'do',
+    when: everyoneLeavesBody.when[0],
+    reading: null,
+  },
+  outcome: 'not_met',
+  notMet: {
+    onlyIf: everyoneLeavesBody.onlyIf[0],
+    reading: { kind: 'state', state: 'holiday' },
+  },
+  sent: [],
+  notified: [],
+} as const;
+
+/** Home API 2.8 rules, runs and live messages using `mode`, `presence` and `notify`. */
+export const RULE_2_8_EXAMPLES = {
+  everyoneLeavesRow: {
+    rule: RULE_IDS.everyoneLeaves,
+    name: 'Away when everyone leaves',
+    says: 'When everyone leaves while the home is in Home mode (with no guests), switch to Away and tell Mara Okafor: ‘Everyone left, so Linden Lane switched to Away mode.’',
+    on: true,
+    kind: 'steps',
+    rooms: [],
+    sets: [],
+    takesOver: [],
+    lastRun: everyoneLeavesRunSummary,
+    problem: null,
+    made,
+    changed: made,
+  },
+  everyoneLeavesDetail: {
+    rule: RULE_IDS.everyoneLeaves,
+    name: 'Away when everyone leaves',
+    says: 'When everyone leaves while the home is in Home mode (with no guests), switch to Away and tell Mara Okafor: ‘Everyone left, so Linden Lane switched to Away mode.’',
+    on: true,
+    kind: 'steps',
+    rooms: [],
+    sets: [],
+    takesOver: [],
+    lastRun: everyoneLeavesRunSummary,
+    problem: null,
+    made,
+    changed: made,
+    body: everyoneLeavesBody,
+    settings: [],
+    runs: [everyoneLeavesRunSummary],
+  },
+  nightModeDetail: {
+    rule: RULE_IDS.nightMode,
+    name: 'Night mode blinds',
+    says: 'When the home switches to Night while anyone is home, close the left blind and tell everyone: ‘Blinds closed for the night.’',
+    on: true,
+    kind: 'steps',
+    rooms: ['living-room'],
+    sets: ['living-room-blind-left.closed'],
+    takesOver: [],
+    lastRun: null,
+    problem: { problem: 'person_gone', person: TEO_ID },
+    made,
+    changed: made,
+    body: nightModeBody,
+    settings: [],
+    runs: [],
+  },
+  runs: {
+    runs: [everyoneLeavesRun, everyoneLeavesRunLinkOff, everyoneLeavesNotMetRun],
+    next: null,
+  },
+  ruleRanLive: {
+    kind: 'rule_ran',
+    rule: RULE_IDS.everyoneLeaves,
+    run: everyoneLeavesRunSummary,
+  },
+} as const;
+
 /** A live value change after a person moved a blind a rule had set. */
 export const OVERRIDDEN_RULE = {
   kind: 'values',
@@ -541,5 +710,85 @@ export const RULE_REFUSED = [
     call: 'scenes.draft',
     input: { name: 'Empty', room: 'kitchen', sets: [] },
     why: 'a scene sets something',
+  },
+  /* Home API 2.8 refused rule drafts. */
+  {
+    call: 'rules.draft',
+    input: {
+      name: 'Notify empty people',
+      body: {
+        ...hallBody,
+        do: [{ do: 'notify', to: { people: [] }, title: 'Alert', says: 'Check the door.', urgent: false }],
+      },
+      takesOver: [],
+    },
+    why: 'notify targets at least one person',
+  },
+  {
+    call: 'rules.draft',
+    input: {
+      name: 'Notify duplicate person',
+      body: {
+        ...hallBody,
+        do: [
+          {
+            do: 'notify',
+            to: { people: [MARA_ID, MARA_ID] },
+            title: 'Alert',
+            says: 'Check the door.',
+            urgent: false,
+          },
+        ],
+      },
+      takesOver: [],
+    },
+    why: 'each person once in notify',
+  },
+  {
+    call: 'rules.draft',
+    input: {
+      name: 'Notify too long',
+      body: {
+        ...hallBody,
+        do: [
+          {
+            do: 'notify',
+            to: { everyone: true },
+            title: 'Alert',
+            says: 'a'.repeat(201),
+            urgent: true,
+          },
+        ],
+      },
+      takesOver: [],
+    },
+    why: 'notify text is at most 200 characters',
+  },
+  {
+    call: 'rules.draft',
+    input: {
+      name: 'Invalid mode trigger',
+      body: { ...hallBody, when: [{ on: 'mode', to: 'vacation' }] },
+      takesOver: [],
+    },
+    why: 'mode is home, away, night or holiday',
+  },
+  {
+    call: 'rules.draft',
+    input: {
+      name: 'Duplicate modes in condition',
+      body: { ...hallBody, onlyIf: [{ if: 'mode', is: ['home', 'home'] }] },
+      takesOver: [],
+    },
+    why: 'each mode once in onlyIf',
+  },
+  {
+    call: 'rules.draft',
+    input: {
+      name: 'Invalid presence change',
+      body: { ...hallBody, when: [{ on: 'presence', who: 'everyone', change: 'unknown' }] },
+      takesOver: [],
+    },
+    why: 'presence triggers are arrives or leaves',
   },
 ] as const;

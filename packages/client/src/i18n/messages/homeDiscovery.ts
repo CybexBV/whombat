@@ -58,12 +58,15 @@ export const HOME_DISCOVERY_WORDS = treeCatalogs(
       point_push_url: 'Point this sleeping Shelly at Home’s push address.',
       knx_project_or_ha: 'Gateway found. Bring in from Home Assistant to load your KNX lights and rooms.',
       knx_tunnel_full: 'KNX interface has no free tunnel slot right now.',
+      press_link_button: 'Press the link button on your Philips Hue bridge to pair it.',
+      enable_local_api: 'Turn on the local API in the HomeWizard app, then try again.',
     },
     problems: {
       unreachable: 'Could not reach that address on your home network.',
       modbus_disabled: 'Device answered, but Modbus TCP is turned off.',
       auth_required: 'This device requires its local password.',
       wrong_device: 'Something answered there, but it did not match that device type.',
+      local_api_disabled: 'Device answered, but its local API is turned off in the HomeWizard app.',
     },
     emptyHome: {
       title: 'Set up your home',
@@ -166,12 +169,15 @@ export const HOME_DISCOVERY_WORDS = treeCatalogs(
       point_push_url: 'Laat deze slapende Shelly pushen naar het adres van Home.',
       knx_project_or_ha: 'Gateway gevonden. Zet over uit Home Assistant om je KNX-lampen en kamers te laden.',
       knx_tunnel_full: 'KNX-interface heeft op dit moment geen vrije tunnelplek.',
+      press_link_button: 'Druk op de linkknop van je Philips Hue-bridge om te koppelen.',
+      enable_local_api: 'Zet de lokale API aan in de HomeWizard-app en probeer opnieuw.',
     },
     problems: {
       unreachable: 'Kon dit adres niet bereiken op je thuisnetwerk.',
       modbus_disabled: 'Apparaat reageerde, maar Modbus TCP staat uit.',
       auth_required: 'Dit apparaat vraagt om het lokale wachtwoord.',
       wrong_device: 'Er reageerde iets op dit adres, maar niet van dat soort.',
+      local_api_disabled: 'Apparaat reageerde, maar de lokale API staat uit in de HomeWizard-app.',
     },
     emptyHome: {
       title: 'Richt je thuis in',
