@@ -41,6 +41,8 @@ export type HomeView =
   | { kind: 'compareSetup' }
   /** An automation's own page, and the switch-over from Home Assistant: a shared Home box at Home API 2.1 only. */
   | { kind: 'rule'; rule: string }
+  /** The automation editor: a new one (`rule` null) or a change to one, for owners and admins. */
+  | { kind: 'ruleEdit'; rule: string | null }
   | { kind: 'switchOver' };
 
 /** Devices' filters, kept in the address so Back returns to them. */
@@ -88,6 +90,11 @@ export function homePath(
 /** An automation's page under a shared Home box's pages (`base`). */
 export function homeRulePath(base: string, rule: string): string {
   return `${base}/automations/${encodeURIComponent(rule)}`;
+}
+
+/** The automation editor under a shared Home box's pages (`base`): a new one (`rule` null) or a change to `rule`. */
+export function homeRuleEditPath(base: string, rule: string | null): string {
+  return rule ? `${homeRulePath(base, rule)}/edit` : `${base}/automations/new`;
 }
 
 /** The switch-over page under a shared Home box's pages (`base`). */

@@ -61,7 +61,7 @@ function plainParams(params: object | undefined): Record<string, unknown> | unde
  * Screens whose params name something of Whombat Home (a room, a device, an automation): never kept on the phone, since nothing of
  * Home is. Saved without them, they aren't restored; Home itself is, and reads again.
  */
-const UNKEPT_PARAMS = new Set(['HomeRoom', 'HomeDevice', 'HomeRule']);
+const UNKEPT_PARAMS = new Set(['HomeRoom', 'HomeDevice', 'HomeRule', 'HomeRuleEdit', 'HomeSceneEdit']);
 
 function snapshotState(state: NavigationStateLike): SavedState {
   const index = Math.min(Math.max(state.index ?? state.routes.length - 1, 0), state.routes.length - 1);
