@@ -1,3 +1,4 @@
+import { homeBoxPath } from '@whombat/client/home-box-app';
 import {
   type ApplianceRegistry,
   type ControlSession,
@@ -12,7 +13,7 @@ import {
 } from '@whombat/client/managed';
 import { unifiedWords } from '@whombat/client/unified';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { isHomeOnlyPath } from '../features/homeBoxApp/homeOnlyPath';
+import { HOME_JOIN_PATH, isHomeOnlyPath } from '../features/homeBoxApp/homeOnlyPath';
 import { AccountMobilePage } from '../features/mobile';
 import { isAllPath } from '../features/unified/allContext';
 import { UnifiedApp } from '../features/unified/UnifiedApp';
@@ -489,17 +490,23 @@ export function accountRoute({
         {...(onWhombats && { onWhombats })}
       />
     );
-  if (path === '/add' || path === '/link')
+  if (path === '/add' || path === '/link') {
+    const claimDevice = new URLSearchParams(search).get('claim')?.trim() || null;
     return (
       <LinkCodeFlow
         key={search}
         control={env.control}
         session={cloud}
         initialCode={linkCodeOf(search)}
+        initialClaimDevice={claimDevice}
         {...(env.billingRedirectOrigins && { billingRedirectOrigins: env.billingRedirectOrigins })}
         onAccount={() => navigate('/')}
+        onOpenHome={(box) => navigate(homeBoxPath(box))}
+        onInvite={() => navigate(HOME_JOIN_PATH)}
+        onPhone={() => navigate('/mobile')}
       />
     );
+  }
   return null;
 }
 

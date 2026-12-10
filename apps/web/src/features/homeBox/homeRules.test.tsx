@@ -166,14 +166,4 @@ describe('Automations on a shared Home box', () => {
     expect(here.querySelectorAll('[data-home-rule]').length).toBeGreaterThan(0);
     expect(within(here).getByRole('link', { name: R.room.all })).toBeTruthy();
   });
-
-  it('starts a chat with the person’s assistant for a new automation', async () => {
-    const user = userEvent.setup();
-    const { location } = open('owner', `${BASE}/automations`, { fromWhombat: true });
-    const ask = await waitForEl('[data-home-rules-assistant="new"]');
-    expect(document.querySelectorAll('[data-home-rules-assistant="edit"]').length).toBeGreaterThan(0);
-    await user.click(ask);
-    // The new chat opens in the Whombat, at its thread.
-    await waitFor(() => expect(location()).toMatch(/^\/chat.*thread=/));
-  });
 });

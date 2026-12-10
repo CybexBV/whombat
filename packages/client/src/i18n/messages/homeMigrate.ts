@@ -72,6 +72,22 @@ export const HOME_MIGRATE_WORDS = treeCatalogs(
         '{whombat} couldn’t make a token in this Home Assistant. Test again, then try once more.',
       setFailed:
         'The Home box couldn’t read Home Assistant with its new token. Test again, then try once more.',
+      directLead:
+        'Enter your Home Assistant address and a long-lived access token from an administrator account. Home checks the connection before continuing.',
+      directCurrent:
+        'Connected to Home Assistant at {address}. Continue to keep using it, or enter another one below.',
+      directUrl: 'Home Assistant address',
+      directUrlPlaceholder: 'http://homeassistant.local:8123',
+      directToken: 'Long-lived access token',
+      directTokenHint:
+        'Create one in Home Assistant under your profile → Security → Long-lived access tokens. Home keeps it only on the Home box.',
+      directChecking: 'Checking Home Assistant…',
+      directInvalidUrl: 'Enter a Home Assistant address starting with http:// or https://.',
+      directShortToken: 'Paste the full long-lived access token from Home Assistant.',
+      directUnreachable:
+        'The Home box couldn’t reach Home Assistant at that address. Check that both are on the same network and try again.',
+      directRefused: 'Home Assistant turned that token away. Check the token or create a new one.',
+      directNotAdmin: 'That token isn’t from a Home Assistant administrator account, and Bring in needs one.',
     },
     bringIn: {
       h1: 'Bring in your home',
@@ -456,6 +472,22 @@ export const HOME_MIGRATE_WORDS = treeCatalogs(
         '{whombat} kon geen token maken in deze Home Assistant. Test opnieuw en probeer het nog een keer.',
       setFailed:
         'De Home-box kon Home Assistant niet lezen met zijn nieuwe token. Test opnieuw en probeer het nog een keer.',
+      directLead:
+        'Vul het adres van je Home Assistant en een langlevend toegangstoken van een beheerdersaccount in. Thuis controleert de verbinding voor je verdergaat.',
+      directCurrent:
+        'Verbonden met Home Assistant op {address}. Ga verder om deze te houden, of vul hieronder een andere in.',
+      directUrl: 'Adres van Home Assistant',
+      directUrlPlaceholder: 'http://homeassistant.local:8123',
+      directToken: 'Langlevend toegangstoken',
+      directTokenHint:
+        'Maak er een aan in Home Assistant bij je profiel → Beveiliging → Langlevende toegangstokens. Thuis bewaart het alleen op de Home-box.',
+      directChecking: 'Home Assistant controleren…',
+      directInvalidUrl: 'Vul een Home Assistant-adres in dat begint met http:// of https://.',
+      directShortToken: 'Plak het volledige langlevende toegangstoken uit Home Assistant.',
+      directUnreachable:
+        'De Home-box kon Home Assistant op dat adres niet bereiken. Kijk of beide op hetzelfde netwerk zitten en probeer opnieuw.',
+      directRefused: 'Home Assistant wees dat token af. Controleer het token of maak een nieuw token aan.',
+      directNotAdmin: 'Dat token is niet van een Home Assistant-beheerder, en Binnenhalen heeft dat nodig.',
     },
     bringIn: {
       h1: 'Haal je huis binnen',

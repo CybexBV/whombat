@@ -123,11 +123,9 @@ export function HomeSwitchOverScreen({ navigation, route }: Props) {
         </View>
         <HomePauseCard
           card={card}
-          onSettings={() =>
-            homeBox
-              ? navigation.push('HomeBoxSettings', { box: homeBox, back: rules?.home ?? '' })
-              : navigation.navigate('SettingsHomeBox')
-          }
+          {...(homeBox && {
+            onSettings: () => navigation.push('HomeBoxSettings', { box: homeBox, back: rules?.home ?? '' }),
+          })}
         />
         {!rules || !view ? (
           <HomeReading failed={all.isError} onRetry={() => void all.refetch()} />

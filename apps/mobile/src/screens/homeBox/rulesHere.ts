@@ -11,7 +11,6 @@ import {
   type HomeRuleNames,
   type HomeViewOptions,
   homeRuleNames,
-  homeRulesAssistantWay,
   homeRulesMayChange,
   homeRulesSpoken,
   homeSwitchOverView,
@@ -27,14 +26,11 @@ import {
 import { useStartChat } from '@whombat/client/react';
 import type { AgentLook } from '@whombat/core';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { useAllSnapshots, useAllWhombats } from '../../all/host';
+import { useAllWhombats } from '../../all/host';
 import { newChatHop } from '../../all/model';
-import { useBurrowAgent, useBurrowBase } from '../../data/BurrowProvider';
+import { useBurrowBase } from '../../data/BurrowProvider';
 import { startedChatRoute } from '../../data/chatRoom';
-import { useHomeDevice } from '../../homeBoxApp/device';
-import { useHomeBoxes } from '../../homeBoxApp/entries';
 import { type HomeBoxHere, useHomeBoxScope } from '../../homeBoxApp/here';
-import { useManaged } from '../../managed/context';
 import type { RootStackParamList } from '../../navigation/routes';
 import { type HomeRuleRowOptions, homeAssistantWords } from './rules';
 import type { HomeApiVersion } from './rulesTypes';
@@ -121,44 +117,13 @@ export interface HomeRulesAssistant {
 }
 
 /**
- * Edit with Dusty's Whombat: the way into this home that has the Assistant job (the one carrying the session first),
- * matched to one of the person's Whombats on this phone by its key. Null for a member, for someone without such a
- * Whombat, and when the phone doesn't know the Whombat or its assistant's name: then there is no Edit with Dusty.
+ * Whombat boxes no longer link directly to a Whombat Home box, so this returns null until a Connector bridges them.
  */
 export function useHomeRulesAssistant(
-  rules: HomeRulesHere | null,
-  me: You | null,
+  _rules: HomeRulesHere | null,
+  _me: You | null,
 ): HomeRulesAssistant | null {
-  const boxes = useHomeBoxes();
-  const managed = useManaged();
-  const pool = useAllSnapshots();
-  const agent = useBurrowAgent();
-  const device = useHomeDevice();
-  const scope = rules?.scope ?? null;
-  return useMemo(() => {
-    if (!scope || !me || !homeRulesMayChange(me.role)) return null;
-    // The demo world keeps no keys of its Whombat: it is the person's Whombat on the made-up Home box.
-    const demo = !managed ? (device?.demo ?? null) : null;
-    const demoWay = demo ? me.ways.find((w) => w.kind === 'whombat') : undefined;
-    const demoKey = demoWay && 'key' in demoWay ? demoWay.key : null;
-    const keyOf = (w: (typeof boxes.whombats)[number]) =>
-      w.peerId ?? (demo && w.device === demo.whombat.device ? demoKey : null);
-    const reach = scope.state.phase === 'open' ? scope.state.reach : null;
-    const carrying =
-      reach?.route === 'whombat' ? boxes.whombats.find((w) => w.device === reach.device) : undefined;
-    const way = homeRulesAssistantWay(me, carrying ? keyOf(carrying) : null);
-    if (!way) return null;
-    const whombat = boxes.whombats.find((w) => keyOf(w) === way.key);
-    if (!whombat) return null;
-    const open = whombat.device === boxes.current;
-    const known = managed?.knownWhombats?.().find((k) => k.device === whombat.device);
-    const pooled = pool.find((p) => p.device === whombat.device);
-    const name = (open ? agent?.name : null) ?? pooled?.assistantName ?? known?.assistantName ?? null;
-    if (!name) return null;
-    // The open Whombat's face is the one the screens already draw (null: theirs).
-    const look = open ? null : (pooled?.assistantLook ?? known?.assistantLook ?? null);
-    return { device: whombat.device, name, look, open };
-  }, [scope, me, boxes, managed, pool, agent, device]);
+  return null;
 }
 
 /** What the automations' pages need of the navigator: pushing a page over them. */

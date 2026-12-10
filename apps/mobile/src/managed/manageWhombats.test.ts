@@ -78,7 +78,6 @@ const reach = (patch: Partial<WhombatReach> = {}): WhombatReach => ({
   open: true,
   owner: true,
   burrow: 'home',
-  homes: null,
   ...patch,
 });
 
@@ -252,7 +251,6 @@ describe('the page', () => {
       open: true,
       owner: true,
       burrow: null,
-      homes: null,
     });
   });
   it('the account’s initial: its name, else its email', () => {

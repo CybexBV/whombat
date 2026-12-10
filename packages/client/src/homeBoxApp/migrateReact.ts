@@ -1,24 +1,14 @@
 /**
  * The move from Home Assistant in React (Home API 2.4; docs/decisions/home.md): where it stands on the Home box, each
- * step of it, Bring in's guesses and placing a device, the Home box's own Home Assistant connection, and the Home
- * Assistants the person's Whombats reach. Picking one is three calls in a row: the Whombat mints a token in that Home
- * Assistant (`ha.handOver`), the app gives it to the Home box as it is (`homeAssistant.set`) and keeps nothing of it,
- * and the Home box notes which one it moves from (`migration.set`). The Home box's live `changed` (`migration`) keeps
- * these current (`live.ts`).
+ * step of it, Bring in's guesses and placing a device, and the Home box's own Home Assistant connection. Connecting one
+ * gives the Home Assistant URL and administrator token straight to the Home box (`homeAssistant.set`) and notes it in
+ * `migration.set`. The Home box's live `changed` (`migration`) keeps these current (`live.ts`).
  */
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import type {
-  HaCandidates,
-  HomeCallInput,
-  HomeCallName,
-  HomeCallOutput,
-  Migration,
-} from '@whombat/home-api/v2';
-import { useCallback } from 'react';
-import { HomeBoxV2Error, type WhombatHomeApi } from '../homeBox/v2/whombat';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { HomeCallInput, HomeCallName, HomeCallOutput, Migration } from '@whombat/home-api/v2';
+import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { QUERY_ROOT } from '../query/keys';
 import type { HomeAppApi } from './api';
-import type { HomeMigrateVia, HomeMigrateWhombatAnswer } from './migrate';
 import { homeAppQueryKey } from './react';
 
 /** Refusals of the Home box are answers: reads try once more only when the session itself failed. */
@@ -118,96 +108,45 @@ export function useHomeDevicePlace(api: HomeAppApi | null) {
   });
 }
 
-/** A Whombat of the person's that answers the move's own calls. */
-export interface HomeMigrateWhombat {
-  device: string;
-  name: string;
-  api: WhombatHomeApi;
-}
-
-const candidatesKey = (device: string) =>
-  [QUERY_ROOT, 'homeBox', { call: 'ha.candidates' }, { device }] as const;
-
-/**
- * The Home Assistants each of the person's Whombats reaches, each tested live as it is asked. `again` asks every one
- * again (Test again); a Whombat that couldn't answer counts as reaching none.
- */
-export function useHomeHaCandidates(whombats: readonly HomeMigrateWhombat[], enabled = true) {
-  const qc = useQueryClient();
-  const results = useQueries({
-    queries: whombats.map((w) => ({
-      queryKey: candidatesKey(w.device),
-      queryFn: (): Promise<HaCandidates> => w.api.call('ha.candidates', {}) as Promise<HaCandidates>,
-      enabled,
-      retry: retryReadOnce,
-      staleTime: 60_000,
-    })),
-  });
-  const answers: HomeMigrateWhombatAnswer[] = whombats.map((w, i) => {
-    const r = results[i];
-    return {
-      device: w.device,
-      name: w.name,
-      answer: (r?.data as HaCandidates | undefined) ?? null,
-      testing: !!r && (r.isPending || r.isFetching) && enabled,
-    };
-  });
-  const again = useCallback(() => {
-    for (const w of whombats) void qc.invalidateQueries({ queryKey: candidatesKey(w.device) });
-  }, [qc, whombats]);
-  return { answers, again, testing: answers.some((a) => a.testing) };
-}
-
-/** Why handing a Home Assistant over didn't work: the Whombat made no token, or the Home box couldn't use it. */
-export class HomeHandOverError extends Error {
-  readonly step: 'hand_over' | 'set';
+/** Why connecting the Home box to Home Assistant didn't work. */
+export class HomeAssistantConnectError extends Error {
+  readonly problem: 'unreachable' | 'refused' | 'not_admin' | 'failed';
   override readonly cause: unknown;
-  constructor(step: 'hand_over' | 'set', cause: unknown) {
-    super(`Hand over: ${step}`);
-    this.name = 'HomeHandOverError';
-    this.step = step;
+  constructor(problem: 'unreachable' | 'refused' | 'not_admin' | 'failed', cause?: unknown) {
+    super(`Home Assistant connect: ${problem}`);
+    this.name = 'HomeAssistantConnectError';
+    this.problem = problem;
     this.cause = cause;
   }
 }
 
 /**
- * Continue on the first step: the Whombat mints a token for this Home box in the Home Assistant picked, the app gives
- * it to the Home box and forgets it, and the Home box notes which one it moves from and goes on to Bring in.
+ * Connect the Home box directly to Home Assistant with its address and an administrator's long-lived access token,
+ * then record it in `migration.set` and advance to Bring in when still in the wizard.
  */
-export function useHomeHandOver(
-  api: HomeAppApi | null,
-  box: string,
-  whombats: readonly HomeMigrateWhombat[],
-) {
+export function useHomeAssistantConnect(api: HomeAppApi | null, home: string) {
   const qc = useQueryClient();
-  return useMutation<Migration, unknown, { via: HomeMigrateVia; ha: string | null }>({
-    mutationFn: async ({ via, ha }) => {
+  return useMutation<Migration, unknown, { url: string; token: string }>({
+    mutationFn: async ({ url, token }) => {
       if (!api) throw unreachable();
-      const whombat = whombats.find((w) => w.device === via.device);
-      if (!whombat) throw new HomeHandOverError('hand_over', null);
-      let handed: HomeCallOutput<'ha.handOver'>;
-      try {
-        handed = (await whombat.api.call('ha.handOver', {
-          connection: via.connection,
-          box,
-        } as never)) as HomeCallOutput<'ha.handOver'>;
-      } catch (error) {
-        throw new HomeHandOverError('hand_over', error);
-      }
       let set: HomeCallOutput<'homeAssistant.set'>;
       try {
-        set = await api.call('homeAssistant.set', { connection: handed.connection });
+        set = await api.call('homeAssistant.set', { connection: { url, token } });
       } catch (error) {
-        throw new HomeHandOverError('set', error);
+        throw new HomeAssistantConnectError('failed', error);
       }
-      if (set.connection?.state !== 'ok') throw new HomeHandOverError('set', null);
+      const state = set.connection?.state;
+      if (state !== 'ok') {
+        throw new HomeAssistantConnectError(
+          state === 'unreachable' || state === 'refused' || state === 'not_admin' ? state : 'failed',
+        );
+      }
       qc.setQueryData(homeAppQueryKey('homeAssistant'), set);
       const moved = await api.call('migration.set', {
         do: 'home_assistant',
-        through: whombat.name,
-        ha: handed.ha ?? ha,
+        through: home.trim() || 'Home',
+        ha: null,
       });
-      // In the wizard it goes on to Bring in; another one picked later (Change in Settings) leaves the move where it is.
       if (moved.state !== 'not_started' && moved.state !== 'setting_up') return moved;
       return api.call('migration.set', { do: 'step', step: 'bring_in' });
     },

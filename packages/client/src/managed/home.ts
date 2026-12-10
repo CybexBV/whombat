@@ -12,7 +12,7 @@ import { HOME_WORDS } from '../i18n/messages/hostManaged/home';
 import type { ApplianceSummary, LinkAccount, LinkedBox } from './control';
 import { agoText, managedCopyText } from './copy';
 import { licenceDay } from './licence';
-import { linkBoxesInOrder, linkPlanLine, linkPlanTone, whombatLinkText } from './link';
+import { linkBoxClaimUrl, linkBoxesInOrder, linkPlanLine, linkPlanTone, whombatLinkText } from './link';
 import { type LinkOffer, linkOfferSentence } from './link-offer';
 import type { KnownAppliance } from './registry';
 import { isRetired } from './retired';
@@ -219,13 +219,15 @@ export interface HomeRow {
   host: string | null;
   /**
    * `url`: its own address; `here`: this site opens it (an older organization's Whombat); `app`: this device is let in
-   * and opens it in the app (a Whombat it joined); `home`: a Whombat Home box's own pages, by its key; null: not now.
+   * and opens it in the app (a Whombat it joined); `home`: a Whombat Home box's own pages, by its key;
+   * `home_claim`: an unclaimed Whombat Home box waiting to be claimed directly over its own address; null: not now.
    */
   open:
     | { kind: 'url'; url: string }
     | { kind: 'here' }
     | { kind: 'app' }
     | { kind: 'home'; box: string }
+    | { kind: 'home_claim'; device: string; claimUrl: string }
     | null;
   openedLast: boolean;
   /** Its Link, when it has one: Remove takes it out. */
@@ -421,6 +423,7 @@ function homeBoxRow(
   key: string | null,
   words: ReturnType<typeof homeText>,
 ): HomeRow {
+  const claimUrl = !key && line.opens ? linkBoxClaimUrl(box) : null;
   return {
     device: box.device,
     kind: 'homebox',
@@ -428,7 +431,11 @@ function homeBoxRow(
     tone: line.tone,
     text: line.text ? `${words.homeBox.kind} · ${line.text}` : words.homeBox.kind,
     host: null,
-    open: key ? { kind: 'home', box: key } : null,
+    open: key
+      ? { kind: 'home', box: key }
+      : claimUrl
+        ? { kind: 'home_claim', device: box.device, claimUrl }
+        : null,
     openedLast: false,
     link: box,
     appliance: null,

@@ -69,7 +69,6 @@ import { startGuide } from '../guides/commands';
 import { doneInputFor, reportDoneCommand } from '../home/done';
 import { reportChange } from '../home/reports';
 import { pinWidget } from '../home/widgets';
-import { HOMEBOX_TOOL_HANDLERS } from '../home-box/agent-tools';
 import { thingWatchTool, watchHistoryTool, watchStatusTool } from '../incidents/agent';
 import { ApiError, badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { looksInTurn, NOT_A_LOOK, reportLook } from '../looks/research';
@@ -827,8 +826,16 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
   ...SETTINGS_TOOL_HANDLERS,
   // Whombat Finance (docs/architecture/finance.md “Assistant”): the owner's own turns while Finance is on.
   ...FINANCE_TOOL_HANDLERS,
-  // Whombat Home rules and scenes (docs/decisions/home.md HOM-59, HOM-98, HOM-108): read and draft only.
-  ...HOMEBOX_TOOL_HANDLERS,
+  // Legacy Whombat Home tools kept in the contract for older clients, never served.
+  homebox_read: async () => {
+    throw new ApiError('not_implemented', 'Whombat Home is no longer linked through Whombat.');
+  },
+  homebox_draft_rule: async () => {
+    throw new ApiError('not_implemented', 'Whombat Home is no longer linked through Whombat.');
+  },
+  homebox_draft_scene: async () => {
+    throw new ApiError('not_implemented', 'Whombat Home is no longer linked through Whombat.');
+  },
   tailnet_devices: (ctx, input) => tailnetDevicesTool(ctx, input),
   // The weather where this Whombat is and the person's news sites' headlines (weather-news.md): read-only.
   weather_forecast: (ctx, input) => weatherForecastTool(ctx, input),

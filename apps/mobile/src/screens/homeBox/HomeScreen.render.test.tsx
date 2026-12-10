@@ -301,9 +301,7 @@ describe('Home’s controls on the phone', () => {
     expect(owner.switches().every(disabled)).toBe(true);
     expect(owner.switches()[0]?.props.accessibilityHint).toBe(W.control.greyedPaused);
     expect(owner.sliders().every((n) => n.props.accessibilityState?.disabled === true)).toBe(true);
-    const settings = owner.screen.buttons().find((b) => b.label === W.control.settings);
-    await settings?.press();
-    expect(owner.navigation.navigate).toHaveBeenCalledWith('SettingsHomeBox');
+    expect(owner.screen.buttons().some((b) => b.label === W.control.settings)).toBe(false);
     await owner.screen.unmount();
 
     const member = await drawKitchen(MEMBER);

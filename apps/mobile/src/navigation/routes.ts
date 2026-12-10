@@ -273,11 +273,6 @@ export type RootStackParamList = {
   SettingsUpdates: undefined;
   SettingsHardware: DemoStates | undefined;
   /**
-   * Settings → Whombat Home (docs/decisions/home.md): pairing the Home box and its link; the demo world's
-   * `?homeBox=paired` starts its made-up Home box over in that world.
-   */
-  SettingsHomeBox: { homeBox?: string } | undefined;
-  /**
    * Whombat Home's section, read only: a page pushed over the tabs from Places while a
    * Home box is paired; `tab` the one open (`rooms`, `devices`, `energy`, `compare`; Rooms by default), `back` the
    * “‹ …” label. A room of the Home box and one of its devices, `back` naming the page they were opened from. They
@@ -687,8 +682,6 @@ export const LINKING_SCREENS = {
   SettingsNetwork: 'settings/network',
   SettingsUpdates: 'settings/updates',
   SettingsHardware: 'settings/hardware',
-  // Whombat Home (home.md): the web's `?tab=homebox`.
-  SettingsHomeBox: 'settings/homebox',
   SettingsHelp: 'settings/help',
   // Advanced's old list opens the Settings list; its old pages are the detail pages (`settings/advanced/keys?key=…`).
   SettingsAdvanced: 'settings/advanced',

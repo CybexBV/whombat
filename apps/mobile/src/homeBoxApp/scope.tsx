@@ -6,7 +6,7 @@
  * here follows their role on the Home box, never their role on a Whombat. The pages keep their own query cache.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
-import { type HomeBoxEntry, homeV2Lang, whombatHomeApi } from '@whombat/client/home-box/v2';
+import { type HomeBoxEntry, homeV2Lang } from '@whombat/client/home-box/v2';
 import {
   createHomeConnection,
   type HomeConnection,
@@ -41,9 +41,7 @@ export function connectHomeBox(
     box,
     reach: () => latest.current.entry?.reach ?? [],
     openRoute: homeRouteOpener({
-      whombat: (whombat) => latest.current.boxes.sessionOf(whombat),
       ...(device.webSocket && { webSocket: device.webSocket }),
-      lang: () => latest.current.locale,
     }),
     identity: () => device.identity.get(),
     appKind: 'phone',
@@ -120,16 +118,7 @@ function Here({
               version: latest.current.linked?.state === 'linked' ? latest.current.linked.version : null,
             },
           ),
-        // The Whombat that keeps the Home box's sealed backups: the first of the person's that has the job and answers.
-        backups: () => {
-          const { entry: e, boxes: b } = latest.current;
-          for (const via of e?.via ?? []) {
-            if (!via.jobs.includes('backups')) continue;
-            const session = b.sessionOf(via.device);
-            if (session) return { api: whombatHomeApi(session), box: held.box };
-          }
-          return null;
-        },
+        backups: () => null,
       }),
     [app, held],
   );

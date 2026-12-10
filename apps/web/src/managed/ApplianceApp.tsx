@@ -10,7 +10,6 @@ import {
   createClient,
   itemsNeedNewerApp,
   leftOut,
-  myRoleIn,
   PART_NEEDS_NEWER_APP,
   theAgentOf,
   type WhombatClient,
@@ -830,19 +829,7 @@ function createSetup(input: {
   const services = createAppServices({
     session: raw,
     resourceStore: createBrowserBlobStore({ storageScope, getScope: activeScope }),
-    // Over all the person's Whombats on app.whombat.com; over this one on a page that holds only it.
-    homeBoxes:
-      input.homeBoxes ??
-      singleWhombatHomeBoxHub({
-        device: appliance.device,
-        name: appliance.name,
-        key: appliance.peerId,
-        session: raw,
-        readRole: () =>
-          createClient({ session: raw })
-            .me.get({ deadlineMs: 8_000 })
-            .then((me) => myRoleIn(me, me.memberships[0]?.burrowSlug ?? '').role),
-      }),
+    homeBoxes: input.homeBoxes ?? singleWhombatHomeBoxHub(),
     managed: {
       applianceId: appliance.device,
       applianceName: appliance.name,

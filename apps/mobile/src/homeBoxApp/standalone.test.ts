@@ -7,12 +7,9 @@
  */
 import type { OwnHomeBox } from '@whombat/client/home-box/v2';
 import { homeBoxAppWords, manageHomeRows } from '@whombat/client/home-box-app';
-import type { KnownAppliance } from '@whombat/client/managed';
-import type { ApplianceSession } from '@whombat/client/session';
 import { describe, expect, it, vi } from 'vitest';
-import { manageHomeWhombats, NO_REACH } from '../managed/manageWhombats';
 import { homeAccountOf, ownLinkAccountView } from './account';
-import { addSourceOf, addSourceOrder, knownNearbyPeer, offersOwnLink, PHONE_SOURCE } from './addFlow';
+import { knownNearbyPeer, offersOwnLink } from './addFlow';
 import {
   homeOnlyBurrow,
   homeOnlyFirstRoute,
@@ -92,78 +89,9 @@ describe('Your Whombats’ homes', () => {
   it('doesn’t open one nothing reaches', () => {
     expect(rows([own({ address: null, ownLink: false })])[0]?.opens).toBe(false);
   });
-
-  it('lends the home’s pages the Whombats it holds: what each links, and its session only while open', () => {
-    const session = {} as ApplianceSession;
-    const known = (device: string, patch: Partial<KnownAppliance> = {}) =>
-      ({
-        device,
-        orgId: 'org',
-        name: null,
-        peerId: `peer-${device}`,
-        enrolled: true,
-        ...patch,
-      }) as KnownAppliance;
-    const linked = [{ box: BOX, state: 'linked' }] as never;
-    const reach = {
-      dev_home: { ...NO_REACH, open: true, owner: true, homes: linked },
-      dev_away: { ...NO_REACH, open: false, owner: true, homes: null },
-    } as Record<string, typeof NO_REACH>;
-    const whombats = manageHomeWhombats({
-      known: [
-        known('dev_home', { name: 'Home Whombat' }),
-        known('dev_away'),
-        known('dev_new', { enrolled: false }),
-      ],
-      reach: (device) => reach[device],
-      session: () => session,
-      fallbackName: 'Your Whombat',
-    });
-    expect(whombats).toEqual([
-      {
-        device: 'dev_home',
-        name: 'Home Whombat',
-        session,
-        peerId: 'peer-dev_home',
-        owner: true,
-        speaks: true,
-        online: true,
-        boxes: linked,
-      },
-      {
-        device: 'dev_away',
-        name: 'Your Whombat',
-        session: null,
-        peerId: 'peer-dev_away',
-        owner: true,
-        speaks: false,
-        online: false,
-        boxes: null,
-      },
-    ]);
-  });
 });
 
 describe('adding a Whombat Home', () => {
-  it('takes this phone first when it can look and join, with the person’s Whombats after it as a choice', () => {
-    expect(addSourceOf({ picked: null, phone: true, whombats: ['dev_home'] })).toBe(PHONE_SOURCE);
-    expect(addSourceOrder({ phone: true, whombats: ['dev_home', 'dev_2'] })).toEqual([
-      PHONE_SOURCE,
-      'dev_home',
-      'dev_2',
-    ]);
-    expect(addSourceOf({ picked: 'dev_home', phone: true, whombats: ['dev_home'] })).toBe('dev_home');
-  });
-
-  it('takes a Whombat only when this phone can’t, and nothing with no way at all', () => {
-    expect(addSourceOf({ picked: null, phone: false, whombats: ['dev_home'] })).toBe('dev_home');
-    expect(addSourceOf({ picked: PHONE_SOURCE, phone: false, whombats: ['dev_home'] })).toBe('dev_home');
-    // A Whombat picked that went (offline, no longer the person's): this phone again.
-    expect(addSourceOf({ picked: 'dev_gone', phone: true, whombats: [] })).toBe(PHONE_SOURCE);
-    expect(addSourceOf({ picked: null, phone: false, whombats: [] })).toBeNull();
-    expect(addSourceOrder({ phone: false, whombats: ['dev_home'] })).toEqual(['dev_home']);
-  });
-
   it('offers the own Link only to the owner', () => {
     expect(offersOwnLink('owner')).toBe(true);
     expect(offersOwnLink('admin')).toBe(false);

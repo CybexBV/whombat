@@ -18,9 +18,7 @@ import {
   fillWords,
   type HomeMigrateBringInView,
   type HomeMigrateIcon,
-  type HomeMigratePickRow,
   type HomeMigrateSplit,
-  type HomeMigrateWords,
   homeBoxName,
   homeMigrateBringInView,
   homeMigrateGuessesView,
@@ -28,24 +26,20 @@ import {
   homeMigrateMatchView,
   homeMigrateMayChangeHa,
   homeMigrateMayRun,
-  homeMigratePickView,
   homeMigratePrevStep,
   homeMigrateProblemText,
   homeMigrateRoomsView,
   homeMigrateScreen,
   homeMigrateStepsView,
-  homeMigrateTokenLine,
   homeMigrateWords,
   homeMigrationSpoken,
   type Migration,
   type MigrationStep,
 } from '@whombat/client/home-box-app';
 import {
-  HomeHandOverError,
-  type HomeMigrateWhombat,
+  HomeAssistantConnectError,
+  useHomeAssistantConnect,
   useHomeDevicePlace,
-  useHomeHaCandidates,
-  useHomeHandOver,
   useHomeImportReview,
   useHomeMigration,
   useHomeMigrationSet,
@@ -64,7 +58,6 @@ import {
   GitMerge,
   Home as HomeIcon,
   Info,
-  KeyRound,
   Layers,
   Lightbulb,
   type LucideIcon,
@@ -75,12 +68,13 @@ import {
   TriangleAlert,
   Zap,
 } from 'lucide-react';
-import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { Input } from '../../components/Input';
 import { useToast } from '../../components/Toast';
 import { useWebI18n } from '../../i18n/provider';
-import { WhombatMark } from '../unified/WhombatMark';
+import hb from '../homeBox/HomeBox.module.css';
 import { type HomeBoxHere, useHomeBoxHere } from './context';
 import m from './HomeMigrate.module.css';
 import { Chip, type Ctx, HaMark } from './HomeMigrateBits';
@@ -322,35 +316,27 @@ function WizFoot({
   );
 }
 
-/* Step 1: which Home Assistant ---------------------------------------------------------------------------------- */
+/* Step 1: connect Home Assistant directly ----------------------------------------------------------------------- */
 
 function PickStep({ ctx, m: mig, onPicked }: { ctx: Ctx; m: Migration; onPicked?: () => void }) {
   const { here, home, o, w } = ctx;
   const toast = useToast();
-  const whombats = useMemo<HomeMigrateWhombat[]>(
-    () =>
-      here.entry.via.flatMap((v) => {
-        const api = here.hub.haApi(v.device);
-        return api ? [{ device: v.device, name: v.name, api }] : [];
-      }),
-    [here.entry.via, here.hub],
-  );
-  const { answers, again, testing } = useHomeHaCandidates(whombats);
-  const view = homeMigratePickView(answers, home, o);
-  const [picked, setPicked] = useState<string | null>(null);
-  const chosen =
-    view.rows.find((r) => r.key === picked && r.state === 'works') ??
-    view.rows.find((r) => r.key === view.first);
-  const handOver = useHomeHandOver(here.app, here.box, whombats);
+  const id = useId();
+  const [url, setUrl] = useState(mig.homeAssistant?.url ?? '');
+  const [token, setToken] = useState('');
+  const connect = useHomeAssistantConnect(here.app, home);
   const set = useHomeMigrationSet(here.app);
   const [problem, setProblem] = useState<string | null>(null);
-  const listRef = useRef<HTMLDivElement>(null);
+
+  const trimmedUrl = url.trim();
+  const trimmedToken = token.trim();
+  const keepingExisting = Boolean(
+    mig.homeAssistant && trimmedUrl === mig.homeAssistant.url && trimmedToken === '',
+  );
 
   const go = () => {
-    if (!chosen) return;
     setProblem(null);
-    // The Home box already reads this Home Assistant with a token of its own: no second token.
-    if (mig.homeAssistant && (mig.homeAssistant.ha ?? mig.homeAssistant.url) === (chosen.ha ?? chosen.url)) {
+    if (keepingExisting) {
       if (onPicked) return onPicked();
       set.mutate(
         { do: 'step', step: 'bring_in' },
@@ -358,96 +344,86 @@ function PickStep({ ctx, m: mig, onPicked }: { ctx: Ctx; m: Migration; onPicked?
       );
       return;
     }
-    const via = chosen.via.find((v) => v.works) ?? chosen.via[0];
-    if (!via) return;
-    handOver.mutate(
-      { via, ha: chosen.ha },
+    if (!/^https?:\/\/\S+$/i.test(trimmedUrl)) {
+      setProblem(w.pick.directInvalidUrl);
+      return;
+    }
+    if (trimmedToken.length < 16) {
+      setProblem(w.pick.directShortToken);
+      return;
+    }
+    connect.mutate(
+      { url: trimmedUrl, token: trimmedToken },
       {
         onSuccess: () => onPicked?.(),
-        onError: (e) =>
-          setProblem(
-            e instanceof HomeHandOverError && e.step === 'set'
-              ? w.pick.setFailed
-              : fillWords(w.pick.handOverFailed, { whombat: via.whombat }),
-          ),
+        onError: (e) => {
+          if (e instanceof HomeAssistantConnectError) {
+            if (e.problem === 'unreachable') return setProblem(w.pick.directUnreachable);
+            if (e.problem === 'refused') return setProblem(w.pick.directRefused);
+            if (e.problem === 'not_admin') return setProblem(w.pick.directNotAdmin);
+          }
+          setProblem(w.pick.setFailed);
+        },
       },
     );
   };
 
-  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
-    const usable = view.rows.filter((r) => r.state === 'works');
-    if (!usable.length || !chosen) return;
-    e.preventDefault();
-    const at = usable.findIndex((r) => r.key === chosen.key);
-    const step = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1;
-    const next = usable[(at + step + usable.length) % usable.length];
-    if (!next) return;
-    setPicked(next.key);
-    listRef.current?.querySelector<HTMLElement>(`[data-home-migrate-ha="${CSS.escape(next.key)}"]`)?.focus();
-  };
-
   return (
     <div data-home-migrate-step="home_assistant">
-      <WizHead ctx={ctx} step="home_assistant" title={view.title} lead={view.lead} />
+      <WizHead
+        ctx={ctx}
+        step="home_assistant"
+        title={fillWords(w.pick.h1, { home })}
+        lead={w.pick.directLead}
+      />
       <div className={m.body}>
         <section className={m.card}>
-          <div className={m.ch}>
-            <div>
-              <h3>{view.list}</h3>
-              {view.tested ? <small>{view.tested}</small> : testing ? <small>{w.pick.testing}</small> : null}
-            </div>
-          </div>
-          <div role="radiogroup" aria-label={view.list} ref={listRef} onKeyDown={onKey}>
-            {view.rows.map((r, i) => (
-              <PickRow
-                key={r.key}
-                r={r}
-                first={i === 0}
-                checked={chosen?.key === r.key}
-                testing={testing && !r.via.length}
-                onPick={() => r.state === 'works' && setPicked(r.key)}
-                w={w}
+          <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 16 }}>
+            {mig.homeAssistant ? (
+              <p className={hb.dialogStatus} data-home-migrate-current-ha="">
+                {fillWords(w.pick.directCurrent, { address: mig.homeAssistant.url })}
+              </p>
+            ) : null}
+            <div className={hb.field}>
+              <label className={hb.fieldLabel} htmlFor={`${id}-url`}>
+                {w.pick.directUrl}
+              </label>
+              <Input
+                id={`${id}-url`}
+                value={url}
+                placeholder={w.pick.directUrlPlaceholder}
+                autoComplete="off"
+                spellCheck={false}
+                onChange={(e) => {
+                  setUrl(e.target.value);
+                  if (problem) setProblem(null);
+                }}
+                data-home-migrate-ha-url=""
               />
-            ))}
-            {view.rows.length === 0 && testing ? (
-              <div className={cx(m.lr, m.lrFirst)}>
-                <Chip tone="plain" busy>
-                  {w.pick.testing}
-                </Chip>
-              </div>
-            ) : null}
-            {view.none ? (
-              <div className={cx(m.lr, m.lrFirst)} data-home-migrate-none="">
-                <span className={m.tx}>{view.none}</span>
-              </div>
-            ) : null}
-          </div>
-          <div className={m.belowlist}>
-            <span>{view.notHere}</span>
-            <button
-              type="button"
-              className={cx(m.btn, m.sm)}
-              onClick={again}
-              disabled={testing}
-              data-home-migrate-test-again=""
-            >
-              <Icon icon={RefreshCw} size={15} />
-              {view.testAgain}
-            </button>
+            </div>
+            <div className={hb.field}>
+              <label className={hb.fieldLabel} htmlFor={`${id}-token`}>
+                {w.pick.directToken}
+              </label>
+              <Input
+                id={`${id}-token`}
+                type="password"
+                value={token}
+                autoComplete="off"
+                spellCheck={false}
+                aria-describedby={`${id}-token-hint`}
+                onChange={(e) => {
+                  setToken(e.target.value);
+                  if (problem) setProblem(null);
+                }}
+                data-home-migrate-ha-token=""
+              />
+              <span className={hb.fieldHint} id={`${id}-token-hint`}>
+                {w.pick.directTokenHint}
+              </span>
+            </div>
           </div>
         </section>
-        {chosen ? (
-          <section className={cx(m.card, m.lkline)}>
-            <span className={m.ic}>
-              <Icon icon={KeyRound} size={18} />
-            </span>
-            <div className={m.tx}>
-              <b>{w.pick.tokenTitle}</b>
-              <p>{homeMigrateTokenLine(chosen, home, o)}</p>
-            </div>
-          </section>
-        ) : null}
         {problem ? (
           <p className={m.problem} role="alert">
             {problem}
@@ -457,74 +433,10 @@ function PickStep({ ctx, m: mig, onPicked }: { ctx: Ctx; m: Migration; onPicked?
       <WizFoot
         ctx={ctx}
         step="home_assistant"
-        primary={{ label: handOver.isPending ? w.pick.handingOver : w.continue, onClick: go }}
-        busy={handOver.isPending || set.isPending}
-        disabled={!chosen}
+        primary={{ label: connect.isPending ? w.pick.directChecking : w.continue, onClick: go }}
+        busy={connect.isPending || set.isPending}
+        disabled={!keepingExisting && (!trimmedUrl || !trimmedToken)}
       />
-    </div>
-  );
-}
-
-function PickRow({
-  r,
-  first,
-  checked,
-  onPick,
-  w,
-}: {
-  r: HomeMigratePickRow;
-  first: boolean;
-  checked: boolean;
-  testing: boolean;
-  onPick: () => void;
-  w: HomeMigrateWords;
-}) {
-  const usable = r.state === 'works';
-  const lead = r.via[0];
-  return (
-    // biome-ignore lint/a11y/useSemanticElements: a radio row with its own layout, as the reference draws it
-    <div
-      className={cx(m.pk, first && m.pkFirst)}
-      role="radio"
-      aria-checked={checked}
-      aria-disabled={!usable || undefined}
-      tabIndex={checked ? 0 : -1}
-      onClick={onPick}
-      onKeyDown={(e) => {
-        if (e.key === ' ' || e.key === 'Enter') {
-          e.preventDefault();
-          onPick();
-        }
-      }}
-      data-home-migrate-ha={r.key}
-      data-home-migrate-ha-state={r.state}
-    >
-      <span className={m.rd} aria-hidden="true" />
-      <span className={m.haMark}>
-        <HaMark size={24} />
-      </span>
-      <div className={m.nm}>
-        <b>{r.name}</b>
-        <small>
-          <Split s={r.at} />
-        </small>
-        <span className={m.via}>
-          {lead ? <WhombatMark name={lead.whombat} small /> : null}
-          {r.through}
-        </span>
-      </div>
-      {r.state === 'testing' ? (
-        <div className={m.test}>
-          <Chip tone="plain" busy>
-            {w.pick.testing}
-          </Chip>
-        </div>
-      ) : (
-        <div className={cx(m.test, !usable && m.testWarn)}>
-          <Chip tone={usable ? 'ok' : 'warn'}>{r.chip}</Chip>
-          <span>{r.line}</span>
-        </div>
-      )}
     </div>
   );
 }

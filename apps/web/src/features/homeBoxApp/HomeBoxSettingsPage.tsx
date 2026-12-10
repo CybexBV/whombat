@@ -35,8 +35,7 @@ import { Toggle } from '../../components/Toggle';
 import { useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import hb from '../homeBox/HomeBox.module.css';
-import { ControlRow } from '../homeBox/HomeBoxPage';
-import { BackupsRow, SourcesRow } from '../homeBox/HomeBoxSetup';
+import { BackupsRow, ControlRow, SourcesRow } from '../homeBox/HomeBoxSetup';
 import { PlaceSettingsRow } from '../homeBox/HomeManage';
 import { type HomeBoxHere, useHomeBoxHere } from './context';
 import { HomeMigrateSettingsRows } from './HomeMigrateParts';
@@ -153,7 +152,7 @@ function OwnLinkRows({ here }: { here: HomeBoxHere }) {
     app: here.app,
     hub,
     box,
-    carried: here.entry.via.length > 0,
+    carried: false,
   });
   return (
     <>

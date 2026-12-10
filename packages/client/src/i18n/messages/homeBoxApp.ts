@@ -24,7 +24,7 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       more: 'More for {home}',
       remove: 'Remove',
       removeConfirm:
-        'Remove {home} from your list? Your Whombats stop carrying it and this device forgets it. You stay on {home}, and so does everyone else.',
+        'Remove {home} from your list? Only this device forgets it. You stay on {home}, and so does everyone else.',
       removeIt: 'Remove',
       removing: 'Removing…',
       cancel: 'Cancel',
@@ -134,7 +134,7 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       homeNetwork: 'On your home network',
       ownLink: 'Through its own Link',
       unreachable: 'Can’t reach {home} now. Trying again…',
-      noRoute: 'None of your Whombats reaches {home} now.',
+      noRoute: 'Can’t reach {home} now. Turn on its own Link or connect on your home Wi-Fi.',
       notYours: {
         phone: 'This phone isn’t one of your ways into {home} yet.',
         web: 'This browser isn’t one of your ways into {home} yet.',
@@ -243,8 +243,7 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       approveAdmin: 'Yes, as admin',
       refuse: 'No',
       invites: 'Invites',
-      invitesLead:
-        'An invite adds a way in for someone who is on {home} already: a phone or browser, or a Whombat elsewhere.',
+      invitesLead: 'An invite adds a phone or browser for someone who is on {home} already.',
       inviteFor: 'For {name}',
       inviteMeta: '{kind} · until {date}',
       inviteKindWhombat: 'A Whombat',
@@ -279,13 +278,12 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       ownLinkOn: 'On.',
       ownLinkOff: 'Off.',
       ownLinkOnLine:
-        'The Home box connects to Whombat’s relay itself, so your phones and Whombats elsewhere reach it. It’s one of the boxes on your Whombat Link: {price}.',
+        'The Home box connects to Whombat Link itself, so you can reach it from anywhere. It’s one of the boxes on your Whombat Link: {price}.',
       ownLinkOffLine:
-        'You reach it at home and through your Whombats. Switched on, the Home box connects to Whombat’s relay itself, as one of the boxes on your Whombat Link: {price}.',
-      ownLinkOnLinePlain:
-        'The Home box connects to Whombat’s relay itself, so your phones and Whombats elsewhere reach it.',
+        'You reach it on your home Wi-Fi. Switched on, the Home box connects to Whombat Link itself, as one of the boxes on your Whombat Link: {price}.',
+      ownLinkOnLinePlain: 'The Home box connects to Whombat Link itself, so you can reach it from anywhere.',
       ownLinkOffLinePlain:
-        'You reach it at home and through your Whombats. Switched on, the Home box connects to Whombat’s relay itself.',
+        'You reach it on your home Wi-Fi. Switched on, the Home box connects to Whombat Link itself.',
       ownLinkStates: {
         off: 'Off',
         connecting: 'Connecting…',
@@ -359,10 +357,9 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
         notHere:
           'This browser isn’t one of your ways into this Home box yet. On your phone, make an invite for yourself in its People, then open the link here.',
         inviteNoRoute:
-          'This invite has no address for the Home box, and none of your Whombats sees it at home. Ask the owner for a new invite once its own Link is on.',
+          'This invite has no web address for the Home box. Ask the owner to turn on Whombat Link and make a new invite, or use it on the phone app on the same Wi-Fi.',
         pendingOpen: 'Opens your Whombat account with this code.',
-        linkOffer:
-          'Turn on its own Link to reach {home} from outside your home and on app.whombat.com. It costs €2.50 a month.',
+        linkOffer: 'Turn on Whombat Link to reach {home} from outside your home and at app.whombat.com.',
         linkOn: 'Turn on its own Link',
         linkLater: 'Not now',
         linkTurning: 'Turning it on…',
@@ -387,7 +384,7 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       more: 'Meer voor {home}',
       remove: 'Weghalen',
       removeConfirm:
-        '{home} van je lijst halen? Je Whombats geven hem niet meer door en dit apparaat vergeet hem. Jij blijft op {home}, en iedereen anders ook.',
+        '{home} van je lijst halen? Alleen dit apparaat vergeet hem. Jij blijft op {home}, en iedereen anders ook.',
       removeIt: 'Weghalen',
       removing: 'Weghalen…',
       cancel: 'Annuleren',
@@ -499,7 +496,7 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       homeNetwork: 'Op je thuisnetwerk',
       ownLink: 'Via zijn eigen Link',
       unreachable: '{home} is nu niet bereikbaar. We proberen het opnieuw…',
-      noRoute: 'Geen van je Whombats bereikt {home} nu.',
+      noRoute: 'Kan {home} nu niet bereiken. Zet Whombat Link aan of verbind op je thuis-Wi-Fi.',
       notYours: {
         phone: 'Deze telefoon is nog geen toegang van jou tot {home}.',
         web: 'Deze browser is nog geen toegang van jou tot {home}.',
@@ -610,8 +607,7 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       approveAdmin: 'Ja, als beheerder',
       refuse: 'Nee',
       invites: 'Uitnodigingen',
-      invitesLead:
-        'Een uitnodiging voegt een toegang toe voor iemand die al op {home} zit: een telefoon of browser, of een Whombat ergens anders.',
+      invitesLead: 'Een uitnodiging voegt een telefoon of browser toe voor iemand die al op {home} zit.',
       inviteFor: 'Voor {name}',
       inviteMeta: '{kind} · tot {date}',
       inviteKindWhombat: 'Een Whombat',
@@ -649,13 +645,12 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       ownLinkOn: 'Aan.',
       ownLinkOff: 'Uit.',
       ownLinkOnLine:
-        'De Home-box maakt zelf verbinding met de relay van Whombat, zodat je telefoons en Whombats ergens anders hem bereiken. Hij is een van de boxen op je Whombat Link: {price}.',
+        'De Home-box maakt zelf verbinding met Whombat Link, zodat je hem overal bereikt. Hij is een van de boxen op je Whombat Link: {price}.',
       ownLinkOffLine:
-        'Je bereikt hem thuis en via je Whombats. Zet je dit aan, dan maakt de Home-box zelf verbinding met de relay van Whombat, als een van de boxen op je Whombat Link: {price}.',
-      ownLinkOnLinePlain:
-        'De Home-box maakt zelf verbinding met de relay van Whombat, zodat je telefoons en Whombats ergens anders hem bereiken.',
+        'Je bereikt hem op je thuis-Wi-Fi. Zet je dit aan, dan maakt de Home-box zelf verbinding met Whombat Link, als een van de boxen op je Whombat Link: {price}.',
+      ownLinkOnLinePlain: 'De Home-box maakt zelf verbinding met Whombat Link, zodat je hem overal bereikt.',
       ownLinkOffLinePlain:
-        'Je bereikt hem thuis en via je Whombats. Zet je dit aan, dan maakt de Home-box zelf verbinding met de relay van Whombat.',
+        'Je bereikt hem op je thuis-Wi-Fi. Zet je dit aan, dan maakt de Home-box zelf verbinding met Whombat Link.',
       ownLinkStates: {
         off: 'Uit',
         connecting: 'Verbinden…',
@@ -731,10 +726,9 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
         notHere:
           'Deze browser is nog geen manier van je om in deze Home-box te komen. Maak op je telefoon in zijn Mensen een uitnodiging voor jezelf, en open de link dan hier.',
         inviteNoRoute:
-          'In deze uitnodiging staat geen adres van de Home-box, en geen van je Whombats ziet hem thuis. Vraag de eigenaar om een nieuwe uitnodiging zodra zijn eigen Link aan staat.',
+          'In deze uitnodiging staat geen webadres van de Home-box. Vraag de eigenaar om Whombat Link aan te zetten en een nieuwe uitnodiging te maken, of gebruik hem in de telefoon-app op dezelfde Wi-Fi.',
         pendingOpen: 'Opent je Whombat-account met deze code.',
-        linkOffer:
-          'Zet zijn eigen Link aan om {home} ook buiten je huis en op app.whombat.com te bereiken. Dit kost €2,50 per maand.',
+        linkOffer: 'Zet Whombat Link aan om {home} ook buiten je huis en op app.whombat.com te bereiken.',
         linkOn: 'Zet zijn eigen Link aan',
         linkLater: 'Niet nu',
         linkTurning: 'Bezig met aanzetten…',

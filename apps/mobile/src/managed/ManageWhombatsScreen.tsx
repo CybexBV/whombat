@@ -15,7 +15,6 @@ import {
   type ManageHomeRow,
   manageHomeRows,
   type OwnHomeBoxStore,
-  removeManageHome,
 } from '@whombat/client/home-box-app';
 import {
   type ApplianceSummary,
@@ -37,7 +36,6 @@ import { ActivityIndicator, ScrollView, TextInput, View } from 'react-native';
 import { sheetAgentOf } from '../all/model';
 import { HumanAvatar } from '../avatars/Avatars';
 import { type NativeMenuSpec, plainMenu } from '../data/nativeMenu';
-import type { HomeWhombatsSource } from '../homeBoxApp/entries';
 import type { HomeOnlyStart } from '../homeBoxApp/homeOnly';
 import { HomePagesOver, useHomePagesOver } from '../homeBoxApp/over';
 import { HomeMark } from '../homeBoxApp/parts';
@@ -64,7 +62,6 @@ import {
   accountPickOf,
   changedName,
   LOOK_PATH,
-  manageHomeWhombats,
   NO_LINK_ACCOUNT,
   type PhoneRowView,
   phoneRowView,
@@ -120,9 +117,9 @@ export interface ManageWhombatsProps {
   ownHomes?: OwnHomeBoxStore | null;
   /**
    * A Home box's own pages over this page, at `start` (a home, or Add a Whombat Home, which is offered while there is no
-   * Whombat to list), with the Whombats the page holds for the last way in; none where the phone opens no home here.
+   * Whombat to list); none where the phone opens no home here.
    */
-  homePages?: (start: HomeOnlyStart, whombats: HomeWhombatsSource, back: () => void) => ReactNode;
+  homePages?: (start: HomeOnlyStart, back: () => void) => ReactNode;
 }
 
 const NO_OWN_HOMES: readonly never[] = [];
@@ -130,24 +127,11 @@ const NO_OWN_HOMES: readonly never[] = [];
 type Asking = { kind: 'forget' | 'remove'; row: HomeRow };
 
 export function ManageWhombatsScreen(props: ManageWhombatsProps) {
-  const { rawLocale } = useI18n();
   const reach = useManageReach({ known: props.known, connect: props.connect });
   const homePages = props.homePages;
   const page = <ManagePage {...props} reach={reach} />;
   if (!homePages) return page;
-  // The Whombats as the page holds them now, read again each time it draws.
-  const whombats: HomeWhombatsSource = {
-    whombats: manageHomeWhombats({
-      known: props.known,
-      reach: reach.reach,
-      session: reach.sessionOf,
-      fallbackName: whombatLinkText(rawLocale).yourWhombatTitle,
-    }),
-    current: null,
-    sessionOf: reach.sessionOf,
-    refresh: reach.retry,
-  };
-  return <HomePagesOver pages={(start, back) => homePages(start, whombats, back)}>{page}</HomePagesOver>;
+  return <HomePagesOver pages={(start, back) => homePages(start, back)}>{page}</HomePagesOver>;
 }
 
 function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
@@ -171,15 +155,17 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
         locale: rawLocale,
       });
   const plan = linked ? homePlanLine(linked, undefined, rawLocale) : null;
-  const homes = useManageHomes(props, reach.reach, rawLocale);
+  const homes = useManageHomes(props, rawLocale);
   // A home opens on its own pages, over this page, whichever way reaches it.
   const openHome = (home: ManageHomeRow) => {
     if (home.opens) openPages?.({ screen: 'box', box: home.box });
   };
   const addHome = openPages ? () => openPages({ screen: 'add' }) : null;
-  // Remove: the Whombats that carry it unlink it, and this phone forgets its own copy.
-  const removeHome = (home: ManageHomeRow) =>
-    removeManageHome(home, { unlink: reach.unlinkHome, forget: (box) => props.ownHomes?.remove(box) });
+  // Remove: forgets this phone's own copy of the Home box.
+  const removeHome = async (home: ManageHomeRow) => {
+    props.ownHomes?.remove(home.box);
+    return [];
+  };
   // Asked again: the lists, and the Whombats this page couldn't reach.
   const refresh = () => {
     reach.retry();
@@ -404,40 +390,27 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
   );
 }
 
-/**
- * The person's Whombat Home boxes: those their own Whombats link (each says them to its owner) and this phone's own,
- * each opening on its own pages whenever a way reaches it.
- */
-function useManageHomes(
-  props: Pick<ManageWhombatsProps, 'known' | 'lastOpened' | 'ownHomes'>,
-  reachOf: ManageReach['reach'],
-  locale: string,
-): ManageHomeRow[] {
+/** The person's Whombat Home boxes on this phone, each opening on its own pages. */
+function useManageHomes(props: Pick<ManageWhombatsProps, 'ownHomes'>, locale: string): ManageHomeRow[] {
   const store = props.ownHomes ?? null;
   const subscribe = useCallback((listener: () => void) => store?.subscribe(listener) ?? (() => {}), [store]);
   const read = () => store?.list() ?? NO_OWN_HOMES;
   const own = useSyncExternalStore(subscribe, read, read);
-  const whombats = manageHomeWhombats({
-    known: props.known,
-    reach: reachOf,
-    session: () => null,
-    fallbackName: whombatLinkText(locale).yourWhombatTitle,
-  });
-  return manageHomeRows({ whombats, own, app: 'phone', prefer: props.lastOpened, locale });
+  return manageHomeRows({ own, app: 'phone', locale });
 }
 
 /** The Home boxes this phone joined itself, under YOUR HOMES, each opening on its own pages (no Whombat here). */
 export function OwnHomes({ store, onOpen }: { store: OwnHomeBoxStore; onOpen: (box: string) => void }) {
   const { rawLocale } = useI18n();
-  const homes = useManageHomes({ known: [], lastOpened: null, ownHomes: store }, () => undefined, rawLocale);
+  const homes = useManageHomes({ ownHomes: store }, rawLocale);
   return (
     <YourHomes
       homes={homes}
       onOpen={(home) => home.opens && onOpen(home.box)}
-      // Only this phone's own list here: Remove forgets it on this phone.
-      onRemove={(home) =>
-        removeManageHome(home, { unlink: async () => false, forget: (box) => store.remove(box) })
-      }
+      onRemove={async (home) => {
+        store.remove(home.box);
+        return [];
+      }}
     />
   );
 }

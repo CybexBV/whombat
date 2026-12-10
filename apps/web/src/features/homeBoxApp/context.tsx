@@ -187,14 +187,9 @@ export function HomeBoxProvider({
       homeSessionApi({
         app,
         status: () => homeBoxStatus(entryRef.current, connection.state(), { openedAt: openedAt.current }),
-        backups: () => {
-          // The Whombat of the person's that keeps this Home box's sealed backups.
-          const keeper = entryRef.current.via.find((v) => v.jobs.includes('backups'));
-          const api = keeper ? hub.whombatApi(keeper.device) : null;
-          return api ? { api, box } : null;
-        },
+        backups: () => null,
       }),
-    [app, connection, hub, box],
+    [app, connection],
   );
 
   // The Home screens show “Live” while the session is up and the last values “as of” when it dropped.

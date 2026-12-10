@@ -121,11 +121,14 @@ export function HomeRuleScreen({ navigation, route }: Props) {
             pauseCard={
               <HomePauseCard
                 card={card}
-                onSettings={() =>
-                  route.params.homeBox
-                    ? navigation.push('HomeBoxSettings', { box: route.params.homeBox, back: rules.home })
-                    : navigation.navigate('SettingsHomeBox')
-                }
+                {...(route.params.homeBox
+                  ? (() => {
+                      const box = route.params.homeBox;
+                      return {
+                        onSettings: () => navigation.push('HomeBoxSettings', { box, back: rules.home }),
+                      };
+                    })()
+                  : {})}
               />
             }
             onEdit={() =>

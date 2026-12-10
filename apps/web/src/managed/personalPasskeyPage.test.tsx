@@ -92,7 +92,7 @@ describe('signing in at a Whombat’s own address', () => {
 });
 
 describe('the setup’s passkey step at the address', () => {
-  it('asks for your passkey first, then makes one when none was picked, and goes on', async () => {
+  it('defaults to creating a passkey when none is saved yet, allows switching to an existing one, and goes on', async () => {
     const user = userEvent.setup();
     keys.load.mockResolvedValue({ peerId: fakePeerId('chrome-at-the-address'), identity: {} });
     const world = await createFakeWorld();
@@ -108,8 +108,12 @@ describe('the setup’s passkey step at the address', () => {
       world.faults.ownLetters() as string,
     );
     await user.click(screen.getByRole('button', { name: COMMUNITY_TEXT.claim.next }));
-    expect(await screen.findByRole('heading', { name: P.setup.title }, { timeout: 5_000 })).toBeTruthy();
+    // No saved passkey list in this browser yet: defaults to creating a passkey.
+    expect(await screen.findByRole('heading', { name: P.setup.makeTitle }, { timeout: 5_000 })).toBeTruthy();
     expect(screen.getByText(P.setup.step.d)).toBeTruthy();
+    // Switching to an existing passkey lets the person try it; cancelling returns cleanly to creating one.
+    await user.click(screen.getByRole('button', { name: P.setup.again }));
+    expect(await screen.findByRole('heading', { name: P.setup.title })).toBeTruthy();
     touch.setUp.mockRejectedValueOnce(new PasskeyCancelled());
     await user.click(screen.getByRole('button', { name: P.setup.use }));
     expect(await screen.findByRole('heading', { name: P.setup.makeTitle })).toBeTruthy();

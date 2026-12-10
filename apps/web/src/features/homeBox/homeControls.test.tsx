@@ -85,24 +85,4 @@ describe('Home’s controls', () => {
     expect(sw.getAttribute('aria-checked')).toBe(was);
     expect(within(ceiling).queryByText(W.control.waiting)).toBeNull();
   });
-
-  it('an owner pauses all control in Settings, and every Home page shows it at once', async () => {
-    const user = userEvent.setup();
-    const app = renderApp('/settings?tab=homebox', fixtureServices({ homeBox: 'paired' }));
-    const controlRow = (await waitFor(() => {
-      const found = document.querySelector('[data-home-box-row="control"]');
-      if (!found) throw new Error('no Control row yet');
-      return found;
-    })) as HTMLElement;
-    const sw = within(controlRow).getByRole('switch');
-    await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('true'));
-    expect(within(controlRow).getByText(W.control.settingOn)).toBeTruthy();
-
-    await user.click(sw);
-    await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('false'));
-    expect(within(controlRow).getByText(W.control.settingPaused)).toBeTruthy();
-
-    await app.history.push('/home');
-    expect(await screen.findByText(W.control.pausedTitle)).toBeTruthy();
-  });
 });

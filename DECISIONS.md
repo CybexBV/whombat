@@ -350,9 +350,9 @@ decision gets a row in the section it belongs to.
 | HOM-90 | A screen's Home widgets switch, dim, move blinds and set heating as Home does; summary rows don't, and a door shows “Unlock to open” until unlocked. (`home.md`) |
 | HOM-91 | Whombat and the Home box share the relay client, door, own-address certificate checks and passkey checks in `@whombat/box-link`, with no backup-key derivation path. (`home.md`) |
 | HOM-92 | Control learns a box's kind (`whombat` or `homebox`) from `link.begin`, beside the signed registration, and shows it only in the account's box list and link page. (`home.md`) |
-| HOM-93 | Apps and remote Whombats reach a Home box directly via its own address or Whombat's relay with the `whombat-home/2` preface, verified by the three-box harness scenario. (`home.md`) |
-| HOM-94 | The owner switches a Home box's own Link in its Settings; the apps keep its own address and open the person's session straight there when no Whombat carries it. (`home.md`) |
-| HOM-95 | An invite link carries the Home box's own address, so an app or a Whombat elsewhere uses it from anywhere, straight at that address. (`home.md`) |
+| HOM-93 | Apps reach a Home box directly via its own address or Whombat's relay with the `whombat-home/2` preface, verified by the standalone harness scenario. (`home.md`) |
+| HOM-94 | The owner switches a Home box's own Link in its Settings; the apps keep its own address and open the person's session straight there. (`home.md`) |
+| HOM-95 | An invite link carries the Home box's own address, so a phone or browser elsewhere uses it from anywhere, straight at that address. (`home.md`) |
 | HOM-96, HOM-97 | Home API 2.1: the Home box runs rules (steps or its own programs, never YAML) and scenes by itself, named rules and scenes, never automations. (`home.md`) |
 | HOM-98 | The assistant drafts rules and scenes, a person confirms; admins and the owner make and switch them, everyone applies scenes. (`home.md`) |
 | HOM-99 | Switching a rule on switches its Home Assistant counterparts off first; switching it off or deleting it switches them on again. (`home.md`) |
@@ -385,7 +385,7 @@ decision gets a row in the section it belongs to.
 | HOM-130 | Everyone hears the move's card on Home in the overview; only owners and admins hear where the wizard was and the open guesses. (`home.md`) |
 | HOM-131 | “Home is ready to take over” goes once to owners and admins through their Whombat's `notify`, only on links at 2.4. (`home.md`) |
 | HOM-132 | A Home box keeps the home's time in one zone, `whombatHome.timeZone` (default Europe/Amsterdam): screen, rules, backups. (`home.md`) |
-| HOM-133 | A Whombat or Home box always works on its own; Whombat Link is the one service it may need. A Whombat is a Home box's last way in. (`home.md`) |
+| HOM-133 | A Whombat or Home box always works on its own; Whombat Link is the one service it may need, with no Whombat-to-Home linking. (`home.md`) |
 | HOM-134 | A device the Home box doesn't know sees one notice naming the device and what to do, not Home's tabs, with no Try again. (`home.md`) |
 | HOM-135 | The move is the Home box's page `/homebox/<key>/migrate` and keeps its step; Change picks another Home Assistant only while nothing is taken over. (`home.md`) |
 | HOM-136 | The move starts by itself once, on the first open after an owner or admin pairs, when a Whombat reaches a working Home Assistant. (`home.md`) |
@@ -400,6 +400,9 @@ decision gets a row in the section it belongs to.
 | HOM-145 | Home vendor logos live offline as SVGs in `@whombat/brand` keyed by an open `brand` slug, with clean fallbacks for unknown or KNX/Menerga. (`home.md`) |
 | HOM-146 | A fresh Home box edits its name, time zone, coordinates, floors, rooms and devices at runtime; Shellys key by hardware id and support Gen 4. (`home.md`) |
 | HOM-147 | Home Assistant Bring in accepts non-KNX homes, preserves floor language, and keeps Dutch energy manager defaults off until configured. (`home.md`) |
+| HOM-153 | Whombat Home installs with Whombat Link on by default and claims directly on `/add` over its own address, with no Whombat appliance needed. (`home.md`) |
+| HOM-154 | Passkey setup defaults to creating a new passkey when no saved passkey list exists yet, with a visible toggle to use an existing passkey instead. (`home.md`) |
+| HOM-155 | Whombat-to-Whombat-Home linking is removed across server, client, web, and mobile; Home Assistant migration connects directly with URL and token. (`home.md`) |
 
 ## Conversations and behaviour
 

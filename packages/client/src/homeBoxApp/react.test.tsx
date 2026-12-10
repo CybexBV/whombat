@@ -5,6 +5,7 @@ import { createElement, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import type { HomeConnection, HomeConnectionState } from './connection';
 import { createFakeHomeApp } from './fake';
+import { useHomePasskeySetup } from './passkeyReact';
 import {
   homeAppQueryKey,
   makeHomeBoxQueryClient,
@@ -90,5 +91,56 @@ describe('useHomeUpdatesChannelSet', () => {
     expect(
       qc.getQueryData<{ updates: { channel: string } }>(homeAppQueryKey('settings'))?.updates.channel,
     ).toBe('beta');
+  });
+});
+
+describe('useHomePasskeySetup', () => {
+  const platform = {
+    isAvailable: async () => true,
+    supportsConditional: async () => false,
+    create: vi.fn(),
+    get: vi.fn(),
+    prf: vi.fn(),
+  } as never;
+
+  it('defaults to creating a passkey when no saved passkey list exists, and lets the user toggle', () => {
+    const emptyList = { get: () => null, put: vi.fn(), unlinked: () => [], clear: () => {} } as never;
+    const { result } = renderHook(() =>
+      useHomePasskeySetup({
+        connection: null,
+        platform,
+        box: 'box-a',
+        home: 'Linden Lane',
+        name: 'Browser',
+        list: emptyList,
+      }),
+    );
+    expect(result.current.way).toBe('make');
+    act(() => result.current.again());
+    expect(result.current.way).toBe('link');
+    act(() => result.current.makeNew());
+    expect(result.current.way).toBe('make');
+  });
+
+  it('defaults to linking an existing passkey when a saved passkey list exists', () => {
+    const existingList = {
+      get: () => ({ record: { appliances: ['box-0'] }, places: [] }),
+      put: vi.fn(),
+      unlinked: () => [],
+      clear: () => {},
+    } as never;
+    const { result } = renderHook(() =>
+      useHomePasskeySetup({
+        connection: null,
+        platform,
+        box: 'box-a',
+        home: 'Linden Lane',
+        name: 'Browser',
+        list: existingList,
+      }),
+    );
+    expect(result.current.way).toBe('link');
+    act(() => result.current.makeNew());
+    expect(result.current.way).toBe('make');
   });
 });

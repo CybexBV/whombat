@@ -41,7 +41,6 @@ export const PAGE_ROUTES = {
   updates: 'SettingsUpdates',
   screens: 'SettingsDesk',
   hardware: 'SettingsHardware',
-  homebox: 'SettingsHomeBox',
   news: 'SettingsNews',
   help: 'SettingsHelp',
 } as const satisfies Record<PhonePageId, string>;
@@ -103,8 +102,6 @@ export interface PhonePagesHere {
   screens: boolean;
   /** People: the owner of a Whombat that takes members (it answers its channels). */
   people?: boolean;
-  /** Whombat Home: the owner of a Whombat that speaks it, and the demo's. */
-  homeBox?: boolean;
 }
 
 /**

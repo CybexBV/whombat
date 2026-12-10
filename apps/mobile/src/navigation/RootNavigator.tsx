@@ -1185,14 +1185,6 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
                 .SettingsHardwareScreen
             }
           />
-          {/* Settings → Whombat Home: pairing the Home box (home.md). */}
-          <Stack.Screen
-            name="SettingsHomeBox"
-            getComponent={() =>
-              (require('../settings/HomeBoxScreen') as typeof import('../settings/HomeBoxScreen'))
-                .SettingsHomeBoxScreen
-            }
-          />
           <Stack.Screen
             name="SettingsHelp"
             getComponent={() =>
@@ -1375,16 +1367,6 @@ function WhombatHomePages({ start, onBack }: { start: HomeOnlyStart; onBack: () 
   const managed = useManaged();
   const { me } = useBurrowBase();
   // Loaded when a Home box first opens, as the Home pages are.
-  const { useHomeBoxes } = require('../homeBoxApp/entries') as typeof import('../homeBoxApp/entries');
   const { HomeOnlyPages } = require('../managed/HomeOnlyPages') as typeof import('../managed/HomeOnlyPages');
-  const whombats = useHomeBoxes();
-  return (
-    <HomeOnlyPages
-      start={start}
-      control={managed?.control ?? null}
-      name={me.name}
-      whombats={whombats}
-      onBack={onBack}
-    />
-  );
+  return <HomeOnlyPages start={start} control={managed?.control ?? null} name={me.name} onBack={onBack} />;
 }

@@ -10,6 +10,7 @@ import { Link } from '@tanstack/react-router';
 import {
   HOME_MODBUS_MAKERS,
   type HomeBackupRowView,
+  type HomeBoxApi,
   type HomeBoxSettings,
   type HomeModbusMaker,
   type HomeSources,
@@ -19,6 +20,7 @@ import {
   homeBoxErrorCode,
   homeBoxErrorText,
   homeBoxWords,
+  homeControlSettingView,
   homeRecoveryInput,
   homeRecoveryReady,
   homeRecoveryView,
@@ -34,11 +36,18 @@ import {
   useHomeBackupRestore,
   useHomeBackups,
   useHomeBoxStatus,
+  useHomePause,
+  useHomePauseSet,
   useHomeRecoveryWritten,
   useHomeSources,
   useHomeSourcesSave,
 } from '@whombat/client/home-box/react';
-import { homeDiscoverySpoken, homeDiscoveryWords, type ShellyGeneration } from '@whombat/client/home-box-app';
+import {
+  homeDiscoverySpoken,
+  homeDiscoveryWords,
+  homeMigratePausedRow,
+  type ShellyGeneration,
+} from '@whombat/client/home-box-app';
 import { Archive, Plus, X } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useId, useState } from 'react';
 import { Button } from '../../components/Button';
@@ -48,7 +57,7 @@ import { Modal, ModalTitle } from '../../components/Modal';
 import { StatusDot } from '../../components/StatusDot';
 import { useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
-import { useWebI18n } from '../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { useHomeApi, useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
 import styles from './HomeBox.module.css';
@@ -59,6 +68,64 @@ const fill = (text: string, vars: Record<string, string>) =>
 
 function useOptions(): HomeViewOptions {
   return { locale: useWebI18n().tag };
+}
+
+/* Control switch ------------------------------------------------------------------------------------------------- */
+
+/**
+ * The owner's Control switch: on while control works, off pauses all control at once. It acts at once, both ways,
+ * without asking: it is the stop for when something goes wrong. `rules`: the Home box runs automations, which a pause
+ * stops too.
+ */
+export function ControlRow({
+  api,
+  me,
+  rules = false,
+}: {
+  api: HomeBoxApi;
+  me: string | null;
+  rules?: boolean;
+}) {
+  const pause = useHomePause(api);
+  const set = useHomePauseSet(api);
+  const toast = useToast();
+  const w = useLocaleWords(homeBoxWords);
+  const labelId = useId();
+  const view = homeControlSettingView(pause.data, me, { locale: currentLocale(), rules });
+  // Paused for Shadow says so: turning control on there is the first step of Take over.
+  const shadow =
+    pause.data?.paused && pause.data.reason === 'shadow'
+      ? homeMigratePausedRow(pause.data, me, { locale: currentLocale() })
+      : null;
+  return (
+    <div
+      className={cx(styles.row, styles.controlRow, !view.on && styles.controlPaused)}
+      data-home-box-row="control"
+    >
+      <dt id={labelId} className={styles.rowLabel}>
+        {view.label}
+      </dt>
+      <dd className={styles.rowText}>
+        {shadow ? (
+          <>
+            <b className={styles.rowLead}>{shadow.strong}</b> {shadow.text}
+          </>
+        ) : (
+          <>
+            <b className={styles.rowLead}>{view.lead}</b> {view.text}
+            <small className={styles.rowSmall}>{view.note}</small>
+          </>
+        )}
+      </dd>
+      <Toggle
+        checked={view.on}
+        disabled={!pause.data || set.isPending}
+        aria-labelledby={labelId}
+        onCheckedChange={(on) => set.mutate(!on, { onError: () => toast.show(w.control.failed) })}
+        data-home-box-control=""
+      />
+    </div>
+  );
 }
 
 /* What it reads ------------------------------------------------------------------------------------------------ */

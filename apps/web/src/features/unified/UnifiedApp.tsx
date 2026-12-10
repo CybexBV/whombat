@@ -844,36 +844,17 @@ export function UnifiedApp({
     [selectAndPush],
   );
 
-  // The person's shared Home boxes, over every Whombat of theirs in the pool (docs/decisions/home.md).
+  // The person's shared Home boxes: each works independently through its own Whombat Link (docs/decisions/home.md).
   const poolRef = useRef(pool);
   poolRef.current = pool;
   // biome-ignore lint/correctness/useExhaustiveDependencies: made once, like the name's menu
   const homeBoxes = useMemo((): HomeBoxHub => {
-    const hub: HomeBoxHub = createHomeBoxHub({
+    return createHomeBoxHub({
       ...webHubBasics(),
-      whombats: () =>
-        displayRef.current.map((s) => ({
-          device: s.device,
-          name: s.name,
-          online: s.status === 'open',
-          // Only its owner's join may name it as a link; an unknown role is no owner.
-          owner: s.viewerRole === 'owner',
-          speaksHome: s.homeBoxes != null,
-          key: appliancesRef.current.find((a) => a.device === s.device)?.peerId ?? null,
-          boxes: s.homeBoxes ?? null,
-        })),
-      subscribeWhombats(listener) {
-        switchListeners.current.add(listener);
-        return () => switchListeners.current.delete(listener);
-      },
-      session: (device) => poolRef.current?.handle(device)?.session ?? null,
-      // A Home box opens on its own pages, never inside a Whombat's: it works without one, and the person's Whombats
-      // are only its last way in (the pool's sessions, `session` above).
       open: (box, path) => selectAndPush({ kind: 'home' }, homeBoxPath(box, path)),
       openWhombat: (device, path) => selectAndPush({ kind: 'box', device }, path),
       refresh: () => void poolRef.current?.refresh(),
     });
-    return hub;
   }, []);
 
   // All Whombats and focused Whombat views share one isolated per-session AppServices + ScopeGuard bundle so
@@ -890,19 +871,6 @@ export function UnifiedApp({
     const timer = setInterval(hold, ALL_HOLD_MS);
     return () => clearInterval(timer);
   }, [allMode, pool]);
-
-  // On a Home box's own pages a tab that isn't the leader holds the sessions of the Whombats that link a Home box while
-  // they are open: those Whombats are the Home box's last way in, after its own Link.
-  const homeMode = selection.kind === 'home';
-  useEffect(() => {
-    if (!homeMode || !pool) return;
-    const hold = () => {
-      for (const entry of homeBoxes.entries()) for (const via of entry.via) pool.ensureHandle(via.device);
-    };
-    hold();
-    const timer = setInterval(hold, ALL_HOLD_MS);
-    return () => clearInterval(timer);
-  }, [homeMode, pool, homeBoxes]);
 
   const ensureSessionBundle = useCallback(
     (appliance: KnownAppliance, session: ApplianceSession) => {

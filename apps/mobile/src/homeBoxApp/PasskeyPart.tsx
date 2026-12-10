@@ -11,6 +11,7 @@
  */
 import { fillWords, HOME_PASSKEY_RP_ORDER, homeBoxAppWords } from '@whombat/client/home-box-app';
 import { useHomePasskeySetup, useHomePasskeySignIn } from '@whombat/client/home-box-app/react';
+import { personalPasskeyWords } from '@whombat/client/managed';
 import { HOSTED_APP_RP_ID } from '@whombat/protocol/session';
 import { useRef } from 'react';
 import { View } from 'react-native';
@@ -88,6 +89,7 @@ export function HomePasskeyOffer({
   const theme = useTheme();
   const { rawLocale } = useI18n();
   const w = homeBoxAppWords(rawLocale).passkey;
+  const pSetup = personalPasskeyWords(rawLocale).setup;
   const answered = useRef(onAnswered);
   answered.current = onAnswered;
   const setup = useHomePasskeySetup({
@@ -127,6 +129,12 @@ export function HomePasskeyOffer({
         busy={setup.busy}
         disabled={!open}
         onPress={() => void setup.run()}
+      />
+      <Button
+        label={make ? pSetup.again : pSetup.makeInstead}
+        variant="quiet"
+        disabled={setup.busy}
+        onPress={make ? setup.again : setup.makeNew}
       />
       <Button label={w.later} variant="quiet" disabled={setup.busy} onPress={() => answered.current(null)} />
     </View>

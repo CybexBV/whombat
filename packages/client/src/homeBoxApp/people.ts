@@ -320,10 +320,7 @@ export function inviteChoices(
       name: p.person === o.you ? fillWords(w.makeForYou, { name: p.name }) : p.name,
     })),
     defaultPerson: (ordered.find((p) => p.person !== o.you) ?? ordered[0])?.person ?? null,
-    kinds: [
-      { kind: 'app', label: w.inviteKindApp },
-      { kind: 'whombat', label: w.inviteKindWhombat },
-    ],
+    kinds: [{ kind: 'app', label: w.inviteKindApp }],
     days: dayChoices.map((days) => ({ days, label: w.days(days) })),
     defaultDays: INVITE_DAYS_DEFAULT,
   };

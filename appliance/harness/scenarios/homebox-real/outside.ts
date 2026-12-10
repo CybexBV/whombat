@@ -105,9 +105,8 @@ function tlsCheck(ca: string | readonly string[]): Promise<TlsResult> {
 
 async function session(): Promise<Record<string, unknown>> {
   const identity = deserializeIdentity(new Uint8Array(Buffer.from(input.identityHex, 'hex')));
-  // The phone's own list: the Home box it joined, its home address and its own Link's address (Whombats: none).
+  // The phone's own list: the Home box it joined, its home address and its own Link's address.
   const [entry] = homeBoxEntries({
-    whombats: [],
     own: [
       {
         box: input.box,
@@ -128,7 +127,6 @@ async function session(): Promise<Record<string, unknown>> {
     box: input.box,
     reach: () => entry?.reach ?? [],
     openRoute: homeRouteOpener({
-      whombat: () => null,
       webSocket: (url: string) => new globalThis.WebSocket(url),
       onOpened: (reach: { route: string }) => opened.push(reach),
     }),

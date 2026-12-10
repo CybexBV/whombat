@@ -12,7 +12,6 @@ import {
   type OwnHomeBox,
   type OwnHomeBoxStore,
 } from '@whombat/client/home-box-app';
-import { type KnownAppliance, whombatLinkText } from '@whombat/client/managed';
 import { ArrowRight, MoreHorizontal, Trash2 } from 'lucide-react';
 import { useId, useMemo, useState, useSyncExternalStore } from 'react';
 import { Button, IconButton } from '../components/Button';
@@ -24,7 +23,6 @@ import { HOME_TEXT } from '../i18n/clientWords/managed';
 import { currentLocale } from '../i18n/provider';
 import styles from './home.module.css';
 import m from './managed.module.css';
-import type { WhombatReach } from './manageReach';
 import { ErrorLine } from './screens';
 
 /** The Home boxes this browser joined itself, kept in step with the store (and the browser's other tabs). */
@@ -34,32 +32,15 @@ export function useOwnHomeBoxes(): { store: OwnHomeBoxStore; list: readonly OwnH
   return { store, list };
 }
 
-/** The homes the page lists, from the Whombats this browser is let in to and its own list. */
+/** The homes this browser knows, from its own list. */
 export function useManageHomes(input: {
-  known: readonly KnownAppliance[];
-  reach: (device: string) => WhombatReach | undefined;
-  /** The Whombat opened last: a home it links names it first in its line. */
-  prefer: string | null;
   /** This browser's own Home boxes (`useOwnHomeBoxes`). */
   own: readonly OwnHomeBox[];
 }): ManageHomeRow[] {
-  const ownList = input.own;
   const locale = currentLocale();
   return manageHomeRows({
-    whombats: input.known
-      .filter((k) => k.enrolled)
-      .map((k) => {
-        const reach = input.reach(k.device);
-        return {
-          device: k.device,
-          name: k.name ?? whombatLinkText(locale).yourWhombatTitle,
-          online: reach?.open === true,
-          boxes: reach?.homes ?? null,
-        };
-      }),
-    own: ownList,
+    own: input.own,
     app: 'web',
-    prefer: input.prefer,
     locale,
   });
 }

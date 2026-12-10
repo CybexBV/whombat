@@ -793,24 +793,19 @@ describe('createSessionPool', () => {
     ownerV1.open();
 
     await vi.waitFor(() => {
-      expect(pool.snapshotOf('owner-v2')?.homeBoxes).toEqual(linkedBoxes);
+      expect(pool.snapshotOf('owner-v2')?.viewerRole).toBe('owner');
       expect(pool.snapshotOf('member-v2')?.viewerRole).toBe('member');
       expect(pool.snapshotOf('owner-v1')?.viewerRole).toBe('owner');
     });
 
+    // Whombat sessions no longer poll `homeBox.call`: Home boxes are independent.
+    expect(ownerV2.invoked.some((x) => x.op === 'homeBox.call')).toBe(false);
     expect(memberV2.invoked.some((x) => x.op === 'homeBox.call')).toBe(false);
     expect(ownerV1.invoked.some((x) => x.op === 'homeBox.call')).toBe(false);
+    expect(pool.snapshotOf('owner-v2')?.homeBoxes).toBeNull();
     expect(pool.snapshotOf('member-v2')?.homeBoxes).toBeNull();
     expect(pool.snapshotOf('owner-v1')?.homeBoxes).toBeNull();
-
-    const before = boxesCalls;
-    eventHook.fire?.({
-      topic: 'me:prn_me',
-      event: { type: 'homeBox.message', api: HOME_API, message: { kind: 'links' } },
-      cursor: '2',
-      at: '2026-12-05T10:01:00Z',
-    });
-    await vi.waitFor(() => expect(boxesCalls).toBeGreaterThan(before));
+    expect(boxesCalls).toBe(0);
     pool.close();
   });
 

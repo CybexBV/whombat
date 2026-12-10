@@ -560,13 +560,11 @@ function PersonalPasskeyStep({
           {ps.problem}
         </p>
       )}
-      {make ? (
-        <div className={setup.actions}>
-          <Button variant="link" disabled={ps.busy} onClick={ps.again}>
-            {P.again}
-          </Button>
-        </div>
-      ) : null}
+      <div className={setup.actions}>
+        <Button variant="link" disabled={ps.busy} onClick={make ? ps.again : ps.makeNew}>
+          {make ? P.again : P.makeInstead}
+        </Button>
+      </div>
       <div className={ob.footer}>
         <Button variant="secondary" size="xl" padY={12} disabled={ps.busy} onClick={onDone}>
           {P.later}

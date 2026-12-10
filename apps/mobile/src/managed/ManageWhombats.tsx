@@ -226,14 +226,8 @@ export function AccountWhombats({
       }}
       onAdd={() => onClaim(null)}
       ownHomes={nativeHomeDevice().own}
-      homePages={(start, whombats, back) => (
-        <HomeOnlyPages
-          start={start}
-          control={env.control}
-          name={cloud.account.name ?? null}
-          whombats={whombats}
-          onBack={back}
-        />
+      homePages={(start, back) => (
+        <HomeOnlyPages start={start} control={env.control} name={cloud.account.name ?? null} onBack={back} />
       )}
       you={{
         email: cloud.account.email,
@@ -296,9 +290,7 @@ export function JoinedWhombats({
       onAdd={joined.join}
       onSignIn={onSignIn}
       ownHomes={nativeHomeDevice().own}
-      homePages={(start, whombats, back) => (
-        <HomeOnlyPages start={start} control={null} name={null} whombats={whombats} onBack={back} />
-      )}
+      homePages={(start, back) => <HomeOnlyPages start={start} control={null} name={null} onBack={back} />}
     />
   );
 }

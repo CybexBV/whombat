@@ -14,7 +14,7 @@ import {
 import { sessionOps } from '@whombat/client/session';
 import { shortCount, unifiedSwitchMenu, unifiedWords } from '@whombat/client/unified';
 import { ArrowUpRight, Check, ChevronDown, CreditCard, LayoutGrid, Plus } from 'lucide-react';
-import { type KeyboardEvent, lazy, Suspense, useId, useMemo, useState, useSyncExternalStore } from 'react';
+import { type KeyboardEvent, useId, useMemo, useState, useSyncExternalStore } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { StatusDot } from '../../components/StatusDot';
@@ -71,17 +71,12 @@ export function WhombatSwitcher({
   return <OrgSwitcher burrowName={burrowName} />;
 }
 
-/** “Add a box”: a Whombat or a Whombat Home, loaded when it opens. */
-const AddBoxDialog = lazy(() =>
-  import('../../features/homeBoxApp/AddBoxDialog').then((m) => ({ default: m.AddBoxDialog })),
-);
-
 /**
  * The name's menu where the app holds one Whombat and the person has Home boxes (or one is open): the Whombat, the
  * Home boxes, and Add a box.
  */
 function HomeBoxesMenu({
-  hub,
+  hub: _hub,
   burrowName,
   homeBox,
 }: {
@@ -95,13 +90,12 @@ function HomeBoxesMenu({
   const navigate = useNavigate();
   const words = homeBoxAppWords(locale);
   const w = words.menu;
-  const whombat = managed?.applianceName ?? hub.whombats()[0]?.name ?? burrowName;
+  const whombat = managed?.applianceName ?? burrowName;
   // No Whombat at all (the Home-only pages): no Whombat row, and the way back to the person's Whombats instead.
-  const homeOnly = !managed && hub.whombats().length === 0;
-  // In a Home box the Whombat that carries it isn't the open page: it says its state instead of “This Whombat”.
+  const homeOnly = !managed;
+  // In a Home box the Whombat isn't the open page: it says its state instead of “This Whombat”.
   const inHome = homeBox !== null;
   const [open, setOpen] = useState(false);
-  const [adding, setAdding] = useState(false);
   const menuId = useId();
   const choose = (go: () => void) => () => {
     setOpen(false);
@@ -174,10 +168,14 @@ function HomeBoxesMenu({
             }}
           />
           <hr className={styles.menuDivider} />
-          <button type="button" className={styles.whombatAction} onClick={choose(() => setAdding(true))}>
+          <a
+            href={accountSiteUrl(ADD_PAGE_PATH)}
+            className={styles.whombatAction}
+            onClick={() => setOpen(false)}
+          >
             <Icon icon={Plus} size={15} />
             {w.add}
-          </button>
+          </a>
           {homeOnly ? (
             <button
               type="button"
@@ -191,16 +189,6 @@ function HomeBoxesMenu({
           ) : null}
         </div>
       )}
-      {adding ? (
-        <Suspense fallback={null}>
-          <AddBoxDialog
-            open
-            onClose={() => setAdding(false)}
-            // This page holds one Whombat: another one is added on the account site, as the box's own menu does.
-            onAddWhombat={() => window.location.assign(accountSiteUrl(ADD_PAGE_PATH))}
-          />
-        </Suspense>
-      ) : null}
     </div>
   );
 }
@@ -227,7 +215,6 @@ export function UnifiedSwitcher({
 }) {
   const { tag: locale } = useWebI18n();
   const hub = useHomeHub();
-  const [adding, setAdding] = useState(false);
   const inHome = homeBox !== null;
   const boxes = useSyncExternalStore(unified.subscribe, unified.snapshots, unified.snapshots);
   const menu = useMemo(() => unifiedSwitchMenu(boxes, current, locale), [boxes, current, locale]);
@@ -371,19 +358,11 @@ export function UnifiedSwitcher({
               }}
             />
           ) : null}
-          {unified.add || hub || unified.manage || unified.account ? (
-            <hr className={styles.menuDivider} />
-          ) : null}
-          {hub ? (
-            // One way to add any box: a Whombat or a Whombat Home.
-            <button type="button" className={styles.whombatAction} onClick={choose(() => setAdding(true))}>
-              <Icon icon={Plus} size={15} />
-              {homeBoxAppWords(locale).menu.add}
-            </button>
-          ) : unified.add ? (
+          {unified.add || unified.manage || unified.account ? <hr className={styles.menuDivider} /> : null}
+          {unified.add ? (
             <button type="button" className={styles.whombatAction} onClick={choose(unified.add)}>
               <Icon icon={Plus} size={15} />
-              {w.add}
+              {hub ? homeBoxAppWords(locale).menu.add : w.add}
             </button>
           ) : null}
           {unified.manage ? (
@@ -400,15 +379,6 @@ export function UnifiedSwitcher({
           ) : null}
         </div>
       )}
-      {adding ? (
-        <Suspense fallback={null}>
-          <AddBoxDialog
-            open
-            onClose={() => setAdding(false)}
-            {...(unified.add && { onAddWhombat: unified.add })}
-          />
-        </Suspense>
-      ) : null}
     </div>
   );
 }
@@ -422,7 +392,6 @@ function OrgSwitcher({ burrowName }: { burrowName: string }) {
   const homes = useHomeRows(null, managed?.applianceId ?? null);
   const openHomeBox = useOpenHomeBox();
   const [open, setOpen] = useState(false);
-  const [adding, setAdding] = useState(false);
   const menuId = useId();
   const directory = useQuery({
     queryKey: ['managed', 'whombats', managed?.orgId ?? null],
@@ -533,8 +502,7 @@ function OrgSwitcher({ burrowName }: { burrowName: string }) {
             className={styles.whombatAction}
             onClick={() => {
               setOpen(false);
-              if (hub) setAdding(true);
-              else whombats.claim();
+              whombats.claim();
             }}
           >
             <Icon icon={Plus} size={15} />
@@ -542,11 +510,6 @@ function OrgSwitcher({ burrowName }: { burrowName: string }) {
           </button>
         </div>
       )}
-      {adding ? (
-        <Suspense fallback={null}>
-          <AddBoxDialog open onClose={() => setAdding(false)} onAddWhombat={() => whombats.claim()} />
-        </Suspense>
-      ) : null}
     </div>
   );
 }
