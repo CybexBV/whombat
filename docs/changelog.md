@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 10 December 2026
 
+- The counts in the Whombat menu are no longer red, so things waiting for you don't look like errors. Red now means
+  something is broken.
 - Whombat Home boxes are now added directly through Whombat Link on their own, without linking them to another Whombat:
   enter the code from the box’s screen on the add page, claim it in place and set up your passkey right away.
 - Setting up a passkey on a new device now offers to create a new passkey first, with a clear option to use an existing
