@@ -11,7 +11,14 @@ import { DELEGATION_ID, delegationThread } from '../fixtures/delegation';
 import { appUrlForPath, routeForLink, urlTarget } from '../navigation/routes';
 import { deferred } from '../test/deferred';
 import { worldContext } from '../test/world';
-import { ANCHOR_MAX_PAGES, anchorStep, followAction, isAtEnd, pinnedMessageOpen } from './chatScroll';
+import {
+  ANCHOR_MAX_PAGES,
+  anchorStep,
+  endAfterScroll,
+  followAction,
+  isAtEnd,
+  pinnedMessageOpen,
+} from './chatScroll';
 import { createDraftStore, DRAFT_TTL_MS, DRAFTS_MAX, draftKey, keptDrafts } from './drafts';
 import { messageLinkPath, messageMenu, messageViewer } from './messageActions';
 import { cardSummary, chatItems, firstUnreadId } from './messages';
@@ -74,6 +81,20 @@ describe('following the end (MX-01)', () => {
     expect(followAction({ ...reading, atEnd: false, last: 'msg_3' })).toBe('pill');
     // Once they let go, at the end, it follows.
     expect(followAction({ ...reading, reader: false, last: 'msg_3' })).toBe('end');
+  });
+
+  it('leaves the end only by the reader, and takes a list that slipped off it as its content shrank back', () => {
+    const at = { atEnd: true, reached: true, reader: false, shrank: false };
+    expect(endAfterScroll(at)).toBe('at');
+    expect(endAfterScroll({ ...at, atEnd: false, shrank: true })).toBe('at');
+    // The reader scrolled away, also just after a shrink.
+    expect(endAfterScroll({ ...at, reached: false, reader: true })).toBe('left');
+    expect(endAfterScroll({ ...at, reached: false, reader: true, shrank: true })).toBe('left');
+    // iOS moved the list up as rows above got shorter (the thread opening on iPhone, 2026-12-10): back to the end.
+    expect(endAfterScroll({ ...at, reached: false, shrank: true })).toBe('back');
+    // A reader further up stays put; a list that moved without a shrink (the status bar's tap to the top) is let go.
+    expect(endAfterScroll({ ...at, atEnd: false, reached: false, shrank: true })).toBe('same');
+    expect(endAfterScroll({ ...at, reached: false })).toBe('same');
   });
 
   it('counts the last 80dp as the end', () => {
