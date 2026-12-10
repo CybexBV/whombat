@@ -140,6 +140,23 @@ describe('backup socket response policy', () => {
     expect(seen).toEqual([{ method: 'PUT', path: '/v1/destination', body: input }]);
   });
 
+  it('asks a read once more when a restart cut it off, and never a write', async () => {
+    const seen: string[] = [];
+    const path = await listen((req, res) => {
+      seen.push(`${req.method} ${req.url}`);
+      // The first request of each kind is cut off, as the service's restart does.
+      if (seen.filter((s) => s === `${req.method} ${req.url}`).length === 1) req.socket.destroy();
+      else res.writeHead(200).end('{"ok":true}');
+    });
+    const client = new BackupSocketClient(path, 1_000, 1);
+    await expect(client.call('GET', '/v1/policy', undefined, { deadlineMs: 1_000 })).resolves.toEqual({
+      status: 200,
+      body: { ok: true },
+    });
+    await expect(client.call('POST', '/v1/checkpoints')).rejects.toThrow('backup service unreachable');
+    expect(seen).toEqual(['GET /v1/policy', 'GET /v1/policy', 'POST /v1/checkpoints']);
+  });
+
   it('keeps its body cap and idle timeout words', async () => {
     const path = await listen((req, res) => {
       if (req.url === '/large') res.end('x'.repeat(256 * 1024 + 1));

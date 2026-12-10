@@ -3,6 +3,7 @@
  * the port, what one call may take (a short status read, a long list), and the silence of a service that doesn't
  * answer. A leaf module: the place flows, the Inbox and the session's ops all use it.
  */
+import { setTimeout as sleep } from 'node:timers/promises';
 import { requestUnixHttp, UnixHttpError } from '@whombat/node-io/http';
 import { tServer } from '../i18n/catalog';
 
@@ -68,17 +69,46 @@ export function backupDownText(locale?: string | null): string {
 
 const UNREACHABLE = new Set(['ENOENT', 'ECONNREFUSED', 'ECONNRESET', 'EPIPE', 'EACCES', 'ENOTSOCK']);
 
+/** The pause before a read cut off by the service's restart is asked again. */
+export const BACKUP_READ_RETRY_PAUSE_MS = 500;
+
 export class BackupSocketClient implements BackupPort {
   constructor(
     private readonly socketPath: string,
     private readonly timeoutMs = BACKUP_CALL_TIMEOUT_MS,
+    private readonly retryPauseMs = BACKUP_READ_RETRY_PAUSE_MS,
   ) {}
 
+  /**
+   * The service restarts itself when its places change (turning on a second place seals the new keys and loads them),
+   * and a read it was answering then is cut off. The socket stays while it restarts and holds a new request until the
+   * service is back, so a read cut off like that is asked once more, within the same deadline. A write never is: it
+   * may have been done.
+   */
   async call(
     method: 'GET' | 'PUT' | 'POST' | 'DELETE',
     path: string,
     body?: unknown,
     options: BackupCallOptions = {},
+  ): Promise<{ status: number; body: unknown }> {
+    const started = Date.now();
+    try {
+      return await this.once(method, path, body, options);
+    } catch (err) {
+      if (method !== 'GET' || !(err instanceof BackupServiceDown) || err.why !== 'unreachable') throw err;
+      await sleep(this.retryPauseMs);
+      if (options.deadlineMs === undefined) return this.once(method, path, body, options);
+      const left = options.deadlineMs - (Date.now() - started);
+      if (left <= 0) throw err;
+      return this.once(method, path, body, { ...options, deadlineMs: left });
+    }
+  }
+
+  private async once(
+    method: 'GET' | 'PUT' | 'POST' | 'DELETE',
+    path: string,
+    body: unknown,
+    options: BackupCallOptions,
   ): Promise<{ status: number; body: unknown }> {
     const payload = body === undefined ? '' : JSON.stringify(body);
     let response: Awaited<ReturnType<typeof requestUnixHttp>>;

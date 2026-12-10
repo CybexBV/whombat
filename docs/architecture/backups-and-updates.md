@@ -43,8 +43,9 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 ## Backups
 
 - **The box's own backups** go where the person set them, through the backup service's socket (`managed/backup.ts`,
-  `managed/backup-port.ts`: a status read gives up after 10 s, the list may be 16 MiB, and a silent service reaches
-  people as one plain sentence); the runtime hands the service and the manager's last status to the rest of the server
+  `managed/backup-port.ts`: a status read gives up after 10 s, the list may be 16 MiB, a read cut off while the service
+  restarts to load a new place's keys is asked once more, and a silent service reaches people as one plain sentence);
+  the runtime hands the service and the manager's last status to the rest of the server
   (`managed/box-backup.ts`, one status read in flight at a time). The
   best place is a **backup place** (`apps/server/src/backup-places/`): a NAS or server on the network where Whombat
   installs a restic REST server that only adds — through the hosts service's backup-place routes on an Unraid or Linux
