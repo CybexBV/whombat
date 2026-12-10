@@ -134,6 +134,9 @@
 }
 
 .toolsEnd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin-left: auto;
 }
 
@@ -713,7 +716,8 @@
     align-self: start;
   }
 
-  .side > [data-home-rules-assistant] {
+  .side > [data-home-rules-assistant],
+  .side > [data-home-rule-edit] {
     grid-column: 1;
     justify-self: start;
     height: 44px;

@@ -288,6 +288,10 @@ export type RootStackParamList = {
    * switch-over from Home Assistant. Only a Home box's own (`homeBox`).
    */
   HomeRule: { rule: string; back?: string; homeBox?: string };
+  /** Making (no `rule`) or changing an automation of a Home box (2.1, owners and admins). */
+  HomeRuleEdit: { rule?: string; back?: string; homeBox?: string } | undefined;
+  /** Making (no `scene`) or changing a scene of a Home box; `room` null for the whole home's. */
+  HomeSceneEdit: { scene?: string; room: string | null; roomName?: string; back?: string; homeBox?: string };
   HomeSwitchOver: { back?: string; homeBox?: string } | undefined;
   /**
    * Owners' pages of Whombat Home, pushed over Home or Settings: Bring in from Home Assistant, and Set up Compare (which
@@ -648,6 +652,8 @@ export const LINKING_SCREENS = {
   HomeRoom: 'home/room/:room',
   HomeDevice: 'home/device/:device',
   HomeRule: 'home/automation/:rule',
+  HomeRuleEdit: 'home/automation-edit',
+  HomeSceneEdit: 'home/scene-edit',
   HomeSwitchOver: 'home/switch-over',
   HomeBringIn: 'home/bring-in',
   HomeMapping: 'home/compare/setup',

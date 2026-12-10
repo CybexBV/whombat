@@ -12,6 +12,10 @@ import { HomeBringInScreen as BringIn } from '../screens/homeBox/HomeBringInScre
 import { HomeDeviceScreen as Device } from '../screens/homeBox/HomeDeviceScreen';
 import { HomeMappingScreen as Mapping } from '../screens/homeBox/HomeMappingScreen';
 import { HomeRoomScreen as Room } from '../screens/homeBox/HomeRoomScreen';
+import {
+  HomeRuleEditScreen as RuleEdit,
+  HomeSceneEditScreen as SceneEdit,
+} from '../screens/homeBox/HomeRuleEditor';
 import { HomeRuleScreen as Rule } from '../screens/homeBox/HomeRuleScreen';
 import { HomeScreen } from '../screens/homeBox/HomeScreen';
 import { HomeSwitchOverScreen as SwitchOver } from '../screens/homeBox/HomeSwitchOverScreen';
@@ -99,4 +103,6 @@ export const HomeDeviceScreen = inHomeBox(Device);
 export const HomeBringInScreen = inHomeBox(BringIn);
 export const HomeMappingScreen = inHomeBox(Mapping);
 export const HomeRuleScreen = inHomeBox(Rule);
+export const HomeRuleEditScreen = inHomeBox(RuleEdit);
+export const HomeSceneEditScreen = inHomeBox(SceneEdit);
 export const HomeSwitchOverScreen = inHomeBox(SwitchOver);

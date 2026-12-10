@@ -165,6 +165,8 @@ export function placeOfScreen(name: string | undefined): PlaceId | null {
     case 'HomeRoom':
     case 'HomeDevice':
     case 'HomeRule':
+    case 'HomeRuleEdit':
+    case 'HomeSceneEdit':
     case 'HomeSwitchOver':
     case 'HomeBringIn':
     case 'HomeMapping':

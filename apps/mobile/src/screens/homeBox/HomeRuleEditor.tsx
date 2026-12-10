@@ -1,0 +1,549 @@
+/**
+ * Making and changing a Home box's automations and scenes on the phone, without the assistant (Home API 2.1;
+ * docs/decisions/home.md HOM-185, HOM-186). An automation is edited on its own page: a name, When, Only if, Do and an
+ * optional Undo later, each part as rows of choices (the app's menu, values grouped by room) and number fields, while
+ * the Home box reads the form as it changes (`rules.draft`) and answers its sentence and what it would set, or why it
+ * can't. Save confirms that draft. A scene is edited on a page of its own from a room's Scenes card. The form, its
+ * checks and the words are `@whombat/client/home-box`'s, shared with the web; only owners and admins of a Home box at
+ * 2.1 reach either page.
+ */
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import {
+  HOME_RULE_LIMITS,
+  type HomeEditorChoices,
+  type HomeRuleForm,
+  type HomeSceneForm,
+  type HomeSceneRow,
+  type HomeSceneSetForm,
+  homeBlankDo,
+  homeBlankIf,
+  homeBlankWhen,
+  homeDefaultSetValue,
+  homeDraftRefusal,
+  homeDraftSetNames,
+  homeEditorRooms,
+  homeFormProblemsAt,
+  homeNewRuleForm,
+  homeRuleEditorWords,
+  homeRuleFormOf,
+  homeRuleInput,
+  homeSceneFormOf,
+  homeSceneInput,
+  homeSceneSetsNow,
+} from '@whombat/client/home-box';
+import { homeAppError } from '@whombat/client/home-box-app';
+import {
+  useHomeDraft,
+  useHomeRule,
+  useHomeRuleSave,
+  useHomeSceneDelete,
+  useHomeSceneSave,
+  useHomeScenes,
+} from '@whombat/client/home-box-app/react';
+import { type ReactNode, useMemo, useState } from 'react';
+import { Alert, View } from 'react-native';
+import { homeFill } from '../../data/homeSection';
+import { useI18n } from '../../i18n';
+import { useHomeHere, useHomeLive } from '../../managed/useHomeBox';
+import type { RootStackParamList } from '../../navigation/routes';
+import { Text } from '../../theme/Text';
+import { useTheme } from '../../theme/theme';
+import { FormField } from '../../ui/formField';
+import { Plus, X } from '../../ui/icons';
+import { Touchable } from '../../ui/Touchable';
+import {
+  EditorPage,
+  type EW,
+  Hint,
+  IconAct,
+  IfPart,
+  Notice,
+  Part,
+  PartCard,
+  Preview,
+  Problems,
+  replace,
+  SaveBar,
+  SetValueRows,
+  Steps,
+  useRuleKinds,
+  ValueChoice,
+  WhenRows,
+} from './HomeRuleEditorParts';
+import { HomeCard, HomeCardHead, HomeReading } from './parts';
+import { HomeEditorButton } from './rules';
+import { useHomeEditorChoices, useHomeRulesHere } from './rulesHere';
+
+/* The automation page ------------------------------------------------------------------------------------------ */
+
+type RuleProps = NativeStackScreenProps<RootStackParamList, 'HomeRuleEdit'>;
+
+export function HomeRuleEditScreen({ navigation, route }: RuleProps) {
+  const { rawLocale } = useI18n();
+  const w = homeRuleEditorWords(rawLocale);
+  const here = useHomeHere();
+  useHomeLive(here);
+  const rules = useHomeRulesHere();
+  const rule = route.params?.rule ?? null;
+  const detail = useHomeRule(rules?.app ?? null, rule, !!rules && rule !== null);
+  const choices = useHomeEditorChoices(rules);
+  const goBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Tabs'));
+  const d = rule ? (detail.data ?? null) : null;
+  const back = route.params?.back ?? (d ? d.name : w.rule.back);
+  const title = d ? homeFill(w.rule.editTitle, { name: d.name }) : w.rule.newTitle;
+  const page = (children: ReactNode) => (
+    <EditorPage back={back} onBack={goBack} title={title}>
+      {children}
+    </EditorPage>
+  );
+  if (rules && !rules.may) return page(<Notice text={w.refused.notAllowed} />);
+  if (rule && detail.isError) return page(<Notice text={w.refused.rule} />);
+  if (!rules || !choices || (rule && !d))
+    return page(<HomeReading failed={false} onRetry={() => void detail.refetch()} />);
+  const form = d ? homeRuleFormOf(d) : homeNewRuleForm();
+  if (!form) return page(<Notice text={w.rule.program} />);
+  return page(
+    <RuleForm
+      key={d?.changed.at ?? 'new'}
+      initial={form}
+      rule={rule}
+      choices={choices}
+      locale={rawLocale}
+      w={w}
+      onCancel={goBack}
+      onSaved={(saved) =>
+        rule
+          ? goBack()
+          : navigation.replace('HomeRule', {
+              rule: saved,
+              ...(route.params?.back !== undefined && { back: route.params.back }),
+              ...(route.params?.homeBox !== undefined && { homeBox: route.params.homeBox }),
+            })
+      }
+    />,
+  );
+}
+
+function RuleForm({
+  initial,
+  rule,
+  choices,
+  locale,
+  w,
+  onCancel,
+  onSaved,
+}: {
+  initial: HomeRuleForm;
+  rule: string | null;
+  choices: HomeEditorChoices;
+  locale: string | null;
+  w: EW;
+  onCancel: () => void;
+  onSaved: (rule: string) => void;
+}) {
+  const r = useHomeRulesHere();
+  const kinds = useRuleKinds();
+  const [form, setForm] = useState(initial);
+  const [named, setNamed] = useState(initial.name.trim().length > 0);
+  const [failed, setFailed] = useState<string | null>(null);
+  const result = homeRuleInput(form, { rule, choices });
+  const draft = useHomeDraft(r?.app ?? null, 'rules.draft', result.ok ? result.input : null);
+  const save = useHomeRuleSave(r?.app ?? null);
+  const problems = result.ok ? [] : result.problems;
+  // The name asks only once the person has typed one or everything else is filled in.
+  const shown = named ? problems : problems.filter((p) => p.at !== 'name' || problems.length === 1);
+  const set = (patch: Partial<HomeRuleForm>) => setForm((f) => ({ ...f, ...patch }));
+  const ready = draft.state === 'ready' ? draft.draft : null;
+  const until = form.until;
+  return (
+    <>
+      <FormField
+        label={w.rule.name}
+        value={form.name}
+        onChangeText={(name) => {
+          setNamed(true);
+          set({ name });
+        }}
+        placeholder={w.rule.namePlaceholder}
+        maxLength={80}
+        error={named && homeFormProblemsAt(shown, 'name')[0] ? w.problem.name : null}
+        testID="home-rule-name"
+      />
+      <PartCard
+        title={w.rule.when}
+        sub={w.rule.whenSub}
+        add={
+          form.when.length < HOME_RULE_LIMITS.when
+            ? () => set({ when: [...form.when, homeBlankWhen('time')] })
+            : null
+        }
+        addLabel={w.rule.addWhen}
+      >
+        {form.when.map((when, i) => (
+          <Part
+            // biome-ignore lint/suspicious/noArrayIndexKey: a start has no id of its own.
+            key={i}
+            first={i === 0}
+            kinds={kinds.when}
+            kind={when.on}
+            kindWords={w.when}
+            onKind={(k) => set({ when: replace(form.when, i, homeBlankWhen(k)) })}
+            problems={homeFormProblemsAt(shown, `when.${i}`)}
+            onRemove={
+              form.when.length > 1 ? () => set({ when: form.when.filter((_, n) => n !== i) }) : undefined
+            }
+            w={w}
+          >
+            <WhenRows
+              when={when}
+              onChange={(next) => set({ when: replace(form.when, i, next) })}
+              choices={choices}
+              w={w}
+              locale={locale}
+            />
+          </Part>
+        ))}
+      </PartCard>
+      <PartCard
+        title={w.rule.onlyIf}
+        sub={w.rule.onlyIfSub}
+        add={
+          form.onlyIf.length < HOME_RULE_LIMITS.onlyIf
+            ? () => set({ onlyIf: [...form.onlyIf, homeBlankIf('value')] })
+            : null
+        }
+        addLabel={w.rule.addIf}
+      >
+        {form.onlyIf.length === 0 ? <Hint text={w.rule.onlyIfNone} /> : null}
+        {form.onlyIf.map((cond, i) => (
+          <IfPart
+            // biome-ignore lint/suspicious/noArrayIndexKey: a condition has no id of its own.
+            key={i}
+            first={i === 0}
+            cond={cond}
+            onChange={(next) => set({ onlyIf: replace(form.onlyIf, i, next) })}
+            onRemove={() => set({ onlyIf: form.onlyIf.filter((_, n) => n !== i) })}
+            problems={homeFormProblemsAt(shown, `onlyIf.${i}`)}
+            choices={choices}
+            w={w}
+            locale={locale}
+          />
+        ))}
+      </PartCard>
+      <PartCard
+        title={w.rule.do}
+        sub={w.rule.doSub}
+        add={
+          form.do.length < HOME_RULE_LIMITS.do ? () => set({ do: [...form.do, homeBlankDo('set')] }) : null
+        }
+        addLabel={w.rule.addDo}
+      >
+        <Steps
+          steps={form.do}
+          onChange={(steps) => set({ do: steps })}
+          at="do"
+          problems={shown}
+          choices={choices}
+          w={w}
+          locale={locale}
+        />
+      </PartCard>
+      <PartCard
+        title={w.rule.until}
+        sub={w.rule.untilSub}
+        add={
+          until
+            ? until.do.length < HOME_RULE_LIMITS.do
+              ? () => set({ until: { ...until, do: [...until.do, homeBlankDo('set')] } })
+              : null
+            : () => set({ until: { when: homeBlankWhen('value'), do: [homeBlankDo('set')] } })
+        }
+        addLabel={until ? w.rule.addDo : w.rule.addUntil}
+      >
+        {until ? (
+          <>
+            <Part
+              first
+              kinds={kinds.when}
+              kind={until.when.on}
+              kindWords={w.when}
+              onKind={(k) => set({ until: { ...until, when: homeBlankWhen(k) } })}
+              problems={homeFormProblemsAt(shown, 'until.when')}
+              onRemove={() => set({ until: null })}
+              w={w}
+            >
+              <WhenRows
+                when={until.when}
+                onChange={(next) => set({ until: { ...until, when: next } })}
+                choices={choices}
+                w={w}
+                locale={locale}
+              />
+            </Part>
+            <Steps
+              steps={until.do}
+              onChange={(steps) => set({ until: { ...until, do: steps } })}
+              at="until.do"
+              problems={shown}
+              choices={choices}
+              w={w}
+              locale={locale}
+              firstHasLine
+            />
+          </>
+        ) : (
+          <Hint text={w.rule.untilNone} />
+        )}
+      </PartCard>
+      <Preview
+        draft={draft}
+        waiting={!result.ok}
+        sets={(dr) => homeDraftSetNames(dr.sets, choices)}
+        extra={(dr) => dr.takesOver.map((t) => t.name)}
+        note={rule ? w.preview.changeNote : w.preview.newNote}
+        choices={choices}
+        w={w}
+      />
+      <SaveBar
+        ready={!!ready}
+        saving={save.isPending}
+        failed={failed}
+        onCancel={onCancel}
+        onSave={() => {
+          if (!ready) return;
+          setFailed(null);
+          save.mutate(ready.draft, {
+            onSuccess: (saved) => onSaved(saved.rule),
+            onError: (err) => {
+              const e = homeAppError(err);
+              setFailed(e ? homeDraftRefusal(e, choices, w) : w.save.failed);
+            },
+          });
+        }}
+        w={w}
+      />
+    </>
+  );
+}
+
+/* The scene page ----------------------------------------------------------------------------------------------- */
+
+type SceneProps = NativeStackScreenProps<RootStackParamList, 'HomeSceneEdit'>;
+
+export function HomeSceneEditScreen({ navigation, route }: SceneProps) {
+  const { rawLocale } = useI18n();
+  const w = homeRuleEditorWords(rawLocale);
+  const here = useHomeHere();
+  useHomeLive(here);
+  const rules = useHomeRulesHere();
+  const { room, roomName } = route.params;
+  const sceneId = route.params.scene ?? null;
+  const scenes = useHomeScenes(rules?.app ?? null, room, !!rules && sceneId !== null);
+  const choices = useHomeEditorChoices(rules);
+  const goBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Tabs'));
+  const scene = sceneId ? (scenes.data?.find((s) => s.scene === sceneId) ?? null) : null;
+  const title = scene ? homeFill(w.scene.editTitle, { name: scene.name }) : w.scene.newTitle;
+  const kicker = room ? homeFill(w.scene.room, { room: roomName ?? '' }) : w.scene.home;
+  const page = (children: ReactNode) => (
+    <EditorPage back={route.params.back ?? kicker} onBack={goBack} title={title} kicker={kicker}>
+      {children}
+    </EditorPage>
+  );
+  if (rules && !rules.may) return page(<Notice text={w.refused.notAllowed} />);
+  if (sceneId && scenes.data && !scene) return page(<Notice text={w.refused.scene} />);
+  if (!rules || !choices || (sceneId && !scene))
+    return page(<HomeReading failed={scenes.isError} onRetry={() => void scenes.refetch()} />);
+  return page(
+    <SceneForm
+      key={scene?.scene ?? 'new'}
+      scene={scene}
+      room={room}
+      choices={choices}
+      locale={rawLocale}
+      w={w}
+      onDone={goBack}
+    />,
+  );
+}
+
+function SceneForm({
+  scene,
+  room,
+  choices,
+  locale,
+  w,
+  onDone,
+}: {
+  scene: HomeSceneRow | null;
+  room: string | null;
+  choices: HomeEditorChoices;
+  locale: string | null;
+  w: EW;
+  onDone: () => void;
+}) {
+  const theme = useTheme();
+  const r = useHomeRulesHere();
+  const [form, setForm] = useState<HomeSceneForm>(() => homeSceneFormOf(scene, room));
+  const [failed, setFailed] = useState<string | null>(null);
+  const result = homeSceneInput(form, { scene: scene?.scene ?? null, choices });
+  const draft = useHomeDraft(r?.app ?? null, 'scenes.draft', result.ok ? result.input : null);
+  const save = useHomeSceneSave(r?.app ?? null);
+  const remove = useHomeSceneDelete(r?.app ?? null);
+  const sets = useMemo(() => {
+    const all = homeEditorRooms(choices, 'set');
+    return room === null ? all : all.filter((g) => g.id === room);
+  }, [choices, room]);
+  const problems = result.ok ? [] : result.problems;
+  const ready = draft.state === 'ready' ? draft.draft : null;
+  const setAt = (i: number, next: HomeSceneSetForm) =>
+    setForm((f) => ({ ...f, sets: replace(f.sets, i, next) }));
+  const askDelete = () => {
+    if (!scene) return;
+    const ask = scene.usedBy.length
+      ? w.scene.deleteAskUsed(scene.usedBy.length, { name: scene.name })
+      : homeFill(w.scene.deleteAsk, { name: scene.name });
+    Alert.alert(ask, undefined, [
+      { text: w.save.cancel, style: 'cancel' },
+      {
+        text: w.scene.deleteYes,
+        style: 'destructive',
+        onPress: () => {
+          setFailed(null);
+          remove.mutate(scene.scene, { onSuccess: onDone, onError: () => setFailed(w.scene.deleteFailed) });
+        },
+      },
+    ]);
+  };
+  return (
+    <>
+      <FormField
+        label={w.scene.name}
+        value={form.name}
+        onChangeText={(name) => setForm((f) => ({ ...f, name }))}
+        placeholder={w.scene.namePlaceholder}
+        maxLength={80}
+        testID="home-scene-name"
+      />
+      <HomeCard>
+        <HomeCardHead title={w.scene.sets} sub={w.scene.setsSub} />
+        <View style={{ borderTopWidth: 1, borderTopColor: theme.colors.line }}>
+          {form.sets.length === 0 ? <Hint text={w.scene.none} /> : null}
+          {form.sets.map((s, i) => {
+            const id = s.device && s.control ? `${s.device}.${s.control}` : null;
+            return (
+              <View
+                // biome-ignore lint/suspicious/noArrayIndexKey: a value set has no id until it is chosen.
+                key={i}
+                style={{
+                  borderTopWidth: i === 0 ? 0 : 1,
+                  borderTopColor: theme.colors.line,
+                  paddingVertical: 4,
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <ValueChoice
+                      label={w.part.device}
+                      placeholder={w.part.pickDevice}
+                      value={id}
+                      rooms={sets}
+                      choices={choices}
+                      onPick={(nv) =>
+                        setAt(i, { device: nv.device, control: nv.word, value: homeDefaultSetValue(nv) })
+                      }
+                      w={w}
+                    />
+                  </View>
+                  <IconAct
+                    icon={X}
+                    label={w.rule.remove}
+                    onPress={() => setForm((f) => ({ ...f, sets: f.sets.filter((_, n) => n !== i) }))}
+                  />
+                  <View style={{ width: 6 }} />
+                </View>
+                <SetValueRows
+                  value={id ? choices.value(id) : null}
+                  set={s.value}
+                  onChange={(value) => setAt(i, { ...s, value })}
+                  w={w}
+                  locale={locale}
+                />
+                <Problems problems={homeFormProblemsAt(problems, `sets.${i}`)} w={w} />
+              </View>
+            );
+          })}
+        </View>
+        <View
+          style={{
+            borderTopWidth: 1,
+            borderTopColor: theme.colors.line,
+            paddingHorizontal: 6,
+            paddingVertical: 4,
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            columnGap: 4,
+          }}
+        >
+          {form.sets.length < HOME_RULE_LIMITS.sets ? (
+            <HomeEditorButton
+              label={w.scene.add}
+              icon={Plus}
+              onPress={() =>
+                setForm((f) => ({ ...f, sets: [...f.sets, { device: null, control: null, value: null }] }))
+              }
+            />
+          ) : null}
+          <HomeEditorButton
+            label={room ? w.scene.useNow : w.scene.useNowHome}
+            onPress={() => setForm((f) => ({ ...f, sets: homeSceneSetsNow(choices, room) }))}
+          />
+        </View>
+      </HomeCard>
+      {result.ok ? (
+        <Preview
+          draft={draft}
+          waiting={false}
+          sets={() => []}
+          note={w.preview.sceneNote}
+          choices={choices}
+          w={w}
+        />
+      ) : null}
+      <SaveBar
+        ready={!!ready}
+        saving={save.isPending}
+        failed={failed}
+        onCancel={onDone}
+        onSave={() => {
+          if (!ready) return;
+          setFailed(null);
+          save.mutate(ready.draft, {
+            onSuccess: onDone,
+            onError: (err) => {
+              const e = homeAppError(err);
+              setFailed(e ? homeDraftRefusal(e, choices, w) : w.save.failed);
+            },
+          });
+        }}
+        w={w}
+      />
+      {scene ? (
+        <View style={{ alignItems: 'flex-start' }}>
+          <Touchable
+            accessibilityRole="button"
+            accessibilityLabel={w.scene.delete}
+            disabled={remove.isPending}
+            feedback="wash"
+            ringRadius={10}
+            onPress={askDelete}
+            style={{ minHeight: 44, paddingHorizontal: 4, borderRadius: 10, justifyContent: 'center' }}
+          >
+            <Text size={14} weight={600} color={theme.colors.bad}>
+              {w.scene.delete}
+            </Text>
+          </Touchable>
+        </View>
+      ) : null}
+    </>
+  );
+}
