@@ -16,6 +16,8 @@ import {
   homeList,
 } from '@whombat/client/home-box';
 import { useHomeDevice, useHomeHistory, useHomeOverview } from '@whombat/client/home-box/react';
+import type { HistoryRange } from '@whombat/client/home-box-app';
+import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { homeChartPlan, homeDeviceLines, homeFill } from '../../data/homeSection';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
@@ -30,6 +32,7 @@ import { PlacesButton } from '../../ui/places';
 import { ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { HomePauseCard, HomeValueControlRow, useHomeControls } from './controls';
+import { HistoryRangeSwitch, RangeHistoryChart, useHomeEnergyScope } from './EnergyPeriod';
 import { HomeBrandMark } from './HomeBrandMark';
 import { HomeDayChart, HomeLegend, homeDayOf } from './HomeChart';
 import { HealthLine } from './HomeHealth';
@@ -75,6 +78,9 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
     view?.chart.length ? { values: view.chart.slice(0, 4).map((c) => c.id), day: homeDay(o) } : null,
     box !== null,
   );
+  // From 2.8 a value's chart also reaches back a week, a month or a year.
+  const ranged = useHomeEnergyScope();
+  const [range, setRange] = useState<HistoryRange>('day');
   const lines =
     view && history.data
       ? homeDeviceLines(history.data.series, view.chart, {
@@ -204,7 +210,18 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
                       </Text>
                     ) : null}
                   </View>
-                  {lines ? (
+                  {ranged ? <HistoryRangeSwitch value={range} onChange={setRange} o={o} /> : null}
+                  {ranged && range !== 'day' && view ? (
+                    <RangeHistoryChart
+                      app={ranged.app}
+                      values={view.chart.slice(0, 4)}
+                      range={range}
+                      nowWord={w.device.now}
+                      bothWord={t('home.chartBoth')}
+                      o={o}
+                    />
+                  ) : null}
+                  {range !== 'day' ? null : lines ? (
                     <HomeLegend
                       items={
                         lines.beside
@@ -216,7 +233,7 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
                       }
                     />
                   ) : null}
-                  {lines && history.data ? (
+                  {range !== 'day' ? null : lines && history.data ? (
                     <HomeDayChart
                       plan={homeChartPlan(lines.lines, lines.unit, o.locale)}
                       {...homeDayOf(history.data)}

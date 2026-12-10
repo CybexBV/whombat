@@ -19,6 +19,7 @@ import { GITHUB_SIGNIN_WORDS } from './github';
 import { HOME_BOX_WORDS } from './homeBox';
 import { HOME_BOX_APP_WORDS } from './homeBoxApp';
 import { HOME_RULES_WORDS } from './homeBoxRules';
+import { HOME_ENERGY_WORDS } from './homeEnergy';
 import { HOME_HEALTH_WORDS } from './homeHealth';
 import { HOME_MIGRATE_WORDS } from './homeMigrate';
 import { HOME_NOTIFY_WORDS } from './homeNotify';
@@ -74,6 +75,7 @@ const AREAS = [
   HOME_RULE_EDITOR_WORDS,
   HOME_SETUP_WORDS,
   HOME_MIGRATE_WORDS,
+  HOME_ENERGY_WORDS,
   HOME_QUICK_WORDS,
   HOME_NOTIFY_WORDS,
   FINANCE_STANDING_WORDS,
