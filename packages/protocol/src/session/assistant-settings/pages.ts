@@ -100,7 +100,8 @@ export const SETTINGS_PAGES = {
   'appliance.hardware': {
     where: 'Settings → Voice and devices',
     path: 'settings?tab=appliance&section=about#hardware',
-    about: 'voice typing and its models, Bluetooth devices, and the machine’s parts',
+    about:
+      'voice typing and its models, Bluetooth devices, the battery’s charge limit and the machine’s parts',
   },
   'appliance.help': {
     where: 'Settings → Help and about',

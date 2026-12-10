@@ -429,6 +429,8 @@ in
           "${m}/network/state" = mgr;
           "${m}/known-good" = mgr;
           "${m}/own-address" = mgr;
+          # The owner's charge limit (Whombat battery-care.md), read by root's whombat-charge-limit (power.nix).
+          "${m}/power" = mgr;
         };
 
       # MemoryMin (MP-02, NX-142): the manager's resident memory (about 38 MB on the dev stack).

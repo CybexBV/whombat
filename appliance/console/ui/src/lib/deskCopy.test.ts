@@ -89,6 +89,9 @@ describe('power', () => {
     expect(powerChip(power({}))).toBe('Plugged in · battery kept at 80 %');
     expect(powerChip(power({ charging: true, percent: 64 }))).toContain('charging · 64 %');
     expect(powerChip(power({ chargeLimit: null, percent: 100 }))).toContain('100 %');
+    // Charged fuller before the limit: it shows what it holds, the firmware doesn't drain it.
+    expect(powerChip(power({ percent: 82 }))).toBe('Plugged in · battery kept at 80 %');
+    expect(powerChip(power({ percent: 99 }))).toBe('Plugged in · 99 %');
     expect(powerChip(power({ source: 'battery', percent: 76, minutesLeft: 190 }))).toContain(
       'about 3 h 10 min left',
     );

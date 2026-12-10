@@ -70,6 +70,8 @@ export const APPLIANCE_EVENT_TYPES = [
   'update.approved',
   // When to update (minor 23; `UpdateWindowAuditPayload`): the owner chose any time or the hours updates install in.
   'update.window_set',
+  // The battery's charge limit (minor 130; `BatteryAuditPayload`): the level the owner chose.
+  'battery.charge_limit_set',
   // Whombat Link and the update channel (4.4; `LinkAuditPayload`, `UpdateChannelAuditPayload`): the owner turned Link
   // on or off, control moved it (grace, ended, on again), the owner chose a channel.
   'link.on',

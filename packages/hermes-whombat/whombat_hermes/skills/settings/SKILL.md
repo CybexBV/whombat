@@ -127,10 +127,10 @@ For how a part of Whombat works, what it can do, or why something didn't happen,
 - `connections` Settings → Connections: your accounts (Google, Microsoft, mail), apps and services, and what needs you there
 - `overview` Servers and Connections: every server and service with its own page: how it is doing, what Whombat watches, its settings
 
-### This Whombat (the box), its news and weather, and Whombat Home — `references/this-whombat.md` (136 settings)
+### This Whombat (the box), its news and weather, and Whombat Home — `references/this-whombat.md` (137 settings)
 - `appliance.overview` Settings → How it’s doing: how the box is doing, what needs you there, and what the assistant keeps running
 - `appliance.network` Settings → Network and access: the cable and Wi-Fi, Whombat Link, this Whombat’s own address, Tailscale and the mail server
-- `appliance.hardware` Settings → Voice and devices: voice typing and its models, Bluetooth devices, and the machine’s parts
+- `appliance.hardware` Settings → Voice and devices: voice typing and its models, Bluetooth devices, the battery’s charge limit and the machine’s parts
 - `appliance.help` Settings → Help and about: remote help, reporting a problem to the Whombat Team, diagnostics, the version and the licence
 - `appliance.backups` Settings → Backups: where the box backs up, when, and backup files
 - `appliance.screen` Settings → Screens: the box’s screen and other screens: what they show, the lock, night and Talk

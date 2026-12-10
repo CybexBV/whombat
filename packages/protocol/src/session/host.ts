@@ -9,6 +9,7 @@
  * agent's containers use is `containersMemoryBytes` and the disk part `containers`; their traffic has no bridge of its
  * own to count and is part of the uplink's.
  */
+import { AccountId } from '@whombat/core/ids';
 import { z } from 'zod';
 import { Rfc3339 } from './backup.js';
 import { TimeZoneName } from './common.js';
@@ -112,11 +113,38 @@ export const HOST_POWER_SOURCES = ['ac', 'battery'] as const;
 export const HostPowerSource = z.enum(HOST_POWER_SOURCES);
 export type HostPowerSource = z.infer<typeof HostPowerSource>;
 
+/** The lowest charge limit the box keeps a battery at (Whombat battery-care.md): below it a power cut ends too soon. */
+export const HOST_CHARGE_LIMIT_MIN = 50;
+/** A charge limit: the level a plugged-in battery stops charging at, `HOST_CHARGE_LIMIT_MIN`–100 (100: no limit). */
+export const HostChargeLimit = z.number().int().min(HOST_CHARGE_LIMIT_MIN).max(100);
+export type HostChargeLimit = z.infer<typeof HostChargeLimit>;
+
+/**
+ * What a machine's battery takes (Whombat battery-care.md): `level`, a level the box sets (the firmware's
+ * `charge_control_end_threshold`); `own`, only the machine's own battery care, at a level the machine decides (often
+ * 60 or 80 %; `charge_types` Long_Life), on below 100 and off at 100; `none`, nothing the box can set.
+ */
+export const HOST_CHARGE_TAKES = ['level', 'own', 'none'] as const;
+export const HostChargeTakes = z.enum(HOST_CHARGE_TAKES);
+export type HostChargeTakes = z.infer<typeof HostChargeTakes>;
+
+/**
+ * How the box looks after the battery (5.130; Whombat battery-care.md): what the battery `takes`, and `choice`, the
+ * level the box keeps it at while plugged in (the owner's, else the image's 80; 100: no limit), set with
+ * `host.battery.set`. Absent from a manager that keeps no choice.
+ */
+export const HostChargeControl = z.object({
+  takes: HostChargeTakes,
+  choice: HostChargeLimit,
+});
+export type HostChargeControl = z.infer<typeof HostChargeControl>;
+
 /**
  * The battery of a machine that has one (0.100, CT-522; Whombat desk-display.md DK-10), read by the manager from
  * `/sys/class/power_supply`: on the mains (`ac`) or the battery, its charge, whether it is charging, about how many
  * minutes it lasts on battery (null when plugged in or not known), the charge limit the machine holds it at (null:
- * none) and since when it runs on battery (null on the mains; kept across samples).
+ * none) and since when it runs on battery (null on the mains; kept across samples). `chargeControl` (5.130): what the
+ * owner chose for it.
  */
 export const HostPower = z.object({
   source: HostPowerSource,
@@ -125,8 +153,23 @@ export const HostPower = z.object({
   minutesLeft: z.number().int().min(0).max(100_000).nullable(),
   chargeLimit: z.number().int().min(0).max(100).nullable(),
   since: Rfc3339.nullable(),
+  chargeControl: HostChargeControl.optional(),
 });
 export type HostPower = z.infer<typeof HostPower>;
+
+/**
+ * `host.battery.set` (5.130; Whombat battery-care.md): the level the battery stops charging at while plugged in. The
+ * box's manager keeps it and the machine's firmware holds it from a few seconds later; `host.metrics` then shows it.
+ * The owner's; `not_implemented` from a box that keeps no choice, `conflict` when its battery takes no limit.
+ */
+export const HostBatterySetInput = z.strictObject({ chargeLimit: HostChargeLimit });
+export type HostBatterySetInput = z.infer<typeof HostBatterySetInput>;
+export const HostBatterySetOutput = z.object({ chargeLimit: HostChargeLimit });
+export type HostBatterySetOutput = z.infer<typeof HostBatterySetOutput>;
+
+/** Payload of `battery.charge_limit_set` (5.130): who chose the battery's charge limit, and which. */
+export const BatteryAuditPayload = z.object({ byAccountId: AccountId, chargeLimit: HostChargeLimit });
+export type BatteryAuditPayload = z.infer<typeof BatteryAuditPayload>;
 
 /** Right now: the latest sample. */
 export const HostNow = z.object({

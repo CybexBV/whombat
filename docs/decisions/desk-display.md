@@ -71,12 +71,13 @@ IN-320. Build brief: `docs/archive/implementation/desk-display/assignment.md`.
 - **DK-09 Quiet hours (mockup 4).** Default 23:00–07:00 in the person's time zone, on: the screen shows a dim clock (or, if
   chosen, goes black with the backlight off), never wakes for asks and makes no sound; a touch shows it for a minute.
   *Why:* it sits in a room people sleep near.
-- **DK-10 The battery is a UPS.** On a machine with a battery: plugged in, the battery is held at 80 % where the machine
-  allows a limit (a battery at 100 % around the clock wears out); on battery, the screen says so with the time left and
-  owners get one Chat message from their assistant (“The power is out. Whombat is running on its battery, about 3 h
-  left.”), another when it's back (“The power is back.”) and one at 15 %; at 10 % the box shuts down cleanly. Whether it
-  starts again by itself when the power returns depends on the machine; nothing promises it. *Why:* a laptop on a desk
-  rides out most power cuts, and a clean shutdown keeps the data safe in the others.
+- **DK-10 The battery is a UPS.** *Extended by battery-care.md BAT-01: the owner may pick another level.* On a machine
+  with a battery: plugged in, the battery is held at 80 % where the machine allows a limit (a battery at 100 % around
+  the clock wears out); on battery, the screen says so with the time left and owners get one Chat message from their
+  assistant (“The power is out. Whombat is running on its battery, about 3 h left.”), another when it's back (“The power
+  is back.”) and one at 15 %; at 10 % the box shuts down cleanly. Whether it starts again by itself when the power
+  returns depends on the machine; nothing promises it. *Why:* a laptop on a desk rides out most power cuts, and a clean
+  shutdown keeps the data safe in the others.
 - **DK-11 A laptop that behaves like an appliance.** Closing a lid or folding the keyboard cover never suspends it; a
   short press on the power button only wakes the screen, holding it shuts down. A panel that reports itself taller than
   wide is turned to landscape. The screen draws with the graphics chip when the machine has a real one (motion and the

@@ -10,7 +10,7 @@
  * - **Updates**: which version runs and whether it is up to date, Ask before updating, where updates come from, the
  *   agents' updates on your servers, and when it may restart.
  * - **Screens**, where the box has a screen (or one paired) or the runtime has screens of widgets.
- * - **Voice and devices**: voice typing, Bluetooth and the machine's parts.
+ * - **Voice and devices**: voice typing, Bluetooth, the battery's charge limit and the machine's parts.
  * - **Help and about**: remote help, Report a problem, the diagnostics file, the version with What's new, and what
  *   this Whombat doesn't do here.
  * A Whombat is one person's: every section is theirs to change.
@@ -46,7 +46,14 @@ import { useDeskUnlockHere } from '../desk/useDeskHere';
 import { useDeskNameSync } from '../desk/useDeskNameSync';
 import { AppLink } from '../files/AppLink';
 import { HostStatusSection } from '../host';
-import { BluetoothSection, HardwareSection, MailSection, NetworkSection, TailscaleSection } from '../machine';
+import {
+  BatterySection,
+  BluetoothSection,
+  HardwareSection,
+  MailSection,
+  NetworkSection,
+  TailscaleSection,
+} from '../machine';
 import { OwnAddressSection } from '../machine/OwnAddressSection';
 import { ReachSection } from '../machine/ReachSection';
 import { useReach } from '../machine/useReach';
@@ -432,6 +439,8 @@ export function HardwarePage({ burrow }: { burrow: string }) {
       <VoiceSection />
       {/* Keyboards, mice, speakers and headphones. */}
       <BluetoothSection burrow={burrow} onHardware={() => go('hardware', 'hardware')} />
+      {/* Where the machine has a battery: the level it stops charging at while plugged in. */}
+      <BatterySection />
       {/* The machine's parts, every part folded. */}
       <HardwareSection burrow={burrow} />
     </PartBody>

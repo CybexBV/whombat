@@ -3,7 +3,7 @@
  * limit, kept here so that file only shrinks.
  */
 import { type Case, cases } from './cases.ts';
-import { BASE_SCHEMA_CASES } from './schema-cases.ts';
+import { BASE_SCHEMA_CASES, hostMetrics, hostPower } from './schema-cases.ts';
 
 /** Your passkey's list through the box (4.20; Whombat one-passkey.md): the manager paths' bodies and answers. */
 const PERSONAL_PASSKEY_CASES: Case[] = [
@@ -252,6 +252,43 @@ const LINK_BACKUP_CASES: Case[] = [
   ),
 ];
 
+/** The battery's charge limit (5.130; Whombat battery-care.md): `HostPower.chargeControl` and the manager's route. */
+const withCharge = (chargeControl: Record<string, unknown>) => ({
+  v: 1,
+  metrics: { ...hostMetrics, now: { ...hostMetrics.now, power: { ...hostPower, chargeControl } } },
+});
+const BATTERY_CARE_CASES: Case[] = [
+  {
+    schema: 'HostMetricsResponse',
+    name: 'the owner’s charge limit',
+    valid: true,
+    value: withCharge({ takes: 'level', choice: 80 }),
+  },
+  {
+    schema: 'HostMetricsResponse',
+    name: 'only the machine’s own battery care',
+    valid: true,
+    value: withCharge({ takes: 'own', choice: 100 }),
+  },
+  {
+    schema: 'HostMetricsResponse',
+    name: 'a charge limit below 50',
+    valid: false,
+    value: withCharge({ takes: 'level', choice: 40 }),
+  },
+  ...cases('HostBatteryRequest', { v: 1, chargeLimit: 80 }, [
+    ['no limit', { v: 1, chargeLimit: 100 }, true],
+    ['the lowest', { v: 1, chargeLimit: 50 }, true],
+    ['too low', { v: 1, chargeLimit: 49 }, false],
+    ['a fraction', { v: 1, chargeLimit: 80.5 }, false],
+    ['without a level', { v: 1 }, false],
+    ['with a member', { v: 1, chargeLimit: 80, now: true }, false],
+  ]),
+  ...cases('HostBatteryResponse', { v: 1, chargeLimit: 60 }, [
+    ['above 100', { v: 1, chargeLimit: 101 }, false],
+  ]),
+];
+
 export const SCHEMA_CASES: Case[] = [
   ...BASE_SCHEMA_CASES,
   ...PERSONAL_PASSKEY_CASES,
@@ -260,4 +297,5 @@ export const SCHEMA_CASES: Case[] = [
   ...BOX_KIND_CASES,
   ...CASED_TAG_CASES,
   ...LINK_BACKUP_CASES,
+  ...BATTERY_CARE_CASES,
 ];

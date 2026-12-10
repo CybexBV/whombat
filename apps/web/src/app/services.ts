@@ -6,7 +6,9 @@
  */
 import { QueryClient } from '@tanstack/react-query';
 import {
+  type BatteryApi,
   type BluetoothApi,
+  batteryApi,
   bluetoothApi,
   createClient,
   type HardwareLoader,
@@ -126,6 +128,11 @@ export interface AppServices {
   hardware: HardwareLoader | null;
   /** The box's Bluetooth (`host.bluetooth*`; bluetooth-web.md AP-3711), as `network`. */
   bluetooth: BluetoothApi | null;
+  /**
+   * The battery's level while plugged in (`host.metrics`' power, `host.battery.set`; Whombat battery-care.md): the
+   * session's, or fixture mode's box with a battery (null without one).
+   */
+  battery: BatteryApi | null;
   /**
    * Voice typing (`voice.*` and the `dictation` upload; docs/decisions/dictation.md): the session's, in fixture mode too
    * (its box answers with the fake speech service of `VITE_FIXTURE_VOICE`, or as a box without one).
@@ -321,6 +328,7 @@ export function createAppServices(options: CreateServicesOptions = {}): AppServi
     network: fixtures ? (machine?.network ?? null) : networkApi(session),
     hardware: fixtures ? (machine?.hardware ?? null) : hardwareLoader(session),
     bluetooth: fixtures ? (machine?.bluetooth ?? null) : bluetoothApi(session),
+    battery: fixtures ? fixtures.battery(fixtureOptions) : batteryApi(session),
     voice: voiceApi(session),
     // Fixture mode's Whombat takes Bring in's zip itself; a box's session sends it to the box.
     homeBox: fixtures

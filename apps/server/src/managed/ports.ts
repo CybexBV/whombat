@@ -2,6 +2,8 @@ import type { PushRequest, PushResult } from '@whombat/control-contracts/device'
 import type {
   CableChangeResponse,
   CableSetRequest,
+  HostBatteryRequest,
+  HostBatteryResponse,
   HostHardwareResponse,
   HostMetricsRequest,
   HostMetricsResponse,
@@ -243,6 +245,12 @@ export interface ManagerPort extends TailscalePort {
    * answers the setting it now keeps. 400 `bad_request` for the same hour twice; 404 from an older manager.
    */
   updateWindow?(request: z.input<typeof UpdateWindowRequest>): Promise<z.output<typeof UpdateWindowResponse>>;
+  /**
+   * The battery's charge limit (the owner's `host.battery.set`, battery-care.md): the manager keeps it and root gives it
+   * to the firmware. 404 from a manager or image that keeps no choice; 409 `no_charge_limit` without a battery that
+   * takes one.
+   */
+  hostBattery?(request: z.input<typeof HostBatteryRequest>): Promise<z.output<typeof HostBatteryResponse>>;
   /**
    * Whombat Link (contracts 4.4; docs/decisions/whombat-link.md): the state the manager last heard from control, the
    * owner turning it on (the runtime signs its part of the box's registration, `contentProof`) or off. 404

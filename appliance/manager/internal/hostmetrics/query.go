@@ -80,6 +80,12 @@ func (s *Sampler) nowOf(l *sample) protocol.HostNow {
 	}
 	if l.power != nil {
 		p := *l.power // the battery (DK-10, MG-69); absent without one
+		if p.ChargeControl != nil && s.cfg.ChargeChoice != nil {
+			// The owner's choice as it is now, not as it was at the last sample: the apps read it back after a change.
+			c := *p.ChargeControl
+			c.Choice = int64(s.cfg.ChargeChoice())
+			p.ChargeControl = &c
+		}
 		n.Power = &p
 	}
 	// The desk's panel (DK-24, MG-72): the processor's temperature, absent without a sensor, and the uptime.

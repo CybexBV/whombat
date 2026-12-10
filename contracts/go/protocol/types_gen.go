@@ -992,12 +992,13 @@ type RemoteHelpStep struct {
 }
 
 type HostPower struct {
-	Source      HostPowerSource `json:"source"`
-	Percent     int64           `json:"percent"`
-	Charging    bool            `json:"charging"`
-	MinutesLeft *int64          `json:"minutesLeft"`
-	ChargeLimit *int64          `json:"chargeLimit"`
-	Since       *string         `json:"since"`
+	Source        HostPowerSource    `json:"source"`
+	Percent       int64              `json:"percent"`
+	Charging      bool               `json:"charging"`
+	MinutesLeft   *int64             `json:"minutesLeft"`
+	ChargeLimit   *int64             `json:"chargeLimit"`
+	Since         *string            `json:"since"`
+	ChargeControl *HostChargeControl `json:"chargeControl,omitempty"`
 }
 
 type HostDisksData struct {
@@ -1024,6 +1025,23 @@ type HostPoint struct {
 type WifiSaved struct {
 	Ssid     string       `json:"ssid"`
 	Security WifiSecurity `json:"security"`
+}
+
+// HostChargeTakes is one of "level", "own", "none".
+type HostChargeTakes string
+
+const (
+	HostChargeTakesLevel HostChargeTakes = "level"
+	HostChargeTakesOwn   HostChargeTakes = "own"
+	HostChargeTakesNone  HostChargeTakes = "none"
+)
+
+// HostChargeTakesValues lists every HostChargeTakes.
+var HostChargeTakesValues = []HostChargeTakes{HostChargeTakesLevel, HostChargeTakesOwn, HostChargeTakesNone}
+
+type HostChargeControl struct {
+	Takes  HostChargeTakes `json:"takes"`
+	Choice int64           `json:"choice"`
 }
 
 // HostDiskPartKey is one of "containers", "whombat", "work", "database".

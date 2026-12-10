@@ -1,3 +1,4 @@
+export * from './battery';
 export * from './bluetooth';
 export * from './contract';
 export * from './hardware';
