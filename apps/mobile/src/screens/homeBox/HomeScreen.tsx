@@ -47,6 +47,7 @@ import { DevicesTab } from './DevicesTab';
 import { EnergyTab } from './EnergyTab';
 import { HomeDiscoverySheet } from './HomeDiscoverySheet';
 import { RoomsManageCard } from './HomeManageModals';
+import { HomeModesCards } from './HomeModesCards';
 import {
   HOME_SIDE,
   HomeNotPaired,
@@ -193,6 +194,13 @@ export function HomeScreen({ navigation, route }: Props) {
             />
             {inBox ? null : <HomeUnreachableLine box={box} o={o} />}
             {tab === 'rooms' && inBox ? <HomeMigrateCard here={inBox} overview={move} /> : null}
+            {tab === 'rooms' && inBox ? (
+              <HomeModesCards
+                here={inBox}
+                o={o}
+                onSettings={() => navigation.push('HomeBoxSettings', { box: inBox.box, back: inBox.name })}
+              />
+            ) : null}
             {tab === 'rooms' ? (
               <>
                 <RoomsTab

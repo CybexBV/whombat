@@ -1,0 +1,109 @@
+/**
+ * Who's home from this phone as the app runs it: the homes in a small file, the phone's own geofencing, and each report
+ * sent in the person's own sealed session with that Home box, opened for it when no page holds one. One engine per app
+ * process, shared by the screens and the background task, made the first time something needs it.
+ *
+ * The file holds each home's circle and what was last seen and sent, never where the phone was. It isn't in the
+ * keystore, so a crossing that wakes a locked phone can still note what it saw. The person's key for Home is (an iPhone
+ * can't read it while locked): a report that can't go then waits, and goes when the app next comes to the foreground.
+ */
+import { type HomeBoxEntry, homeBoxEntries } from '@whombat/client/home-box/v2';
+import {
+  createGeofenceEngine,
+  type GeofenceEngine,
+  type GeofenceSend,
+  homeAppApi,
+  readGeofenceTargets,
+  writeGeofenceTargets,
+} from '@whombat/client/home-box-app';
+import { AppState } from 'react-native';
+import { nativeHomeDevice } from '../homeBoxApp/native';
+import { connectHomeBox } from '../homeBoxApp/scope';
+import { deviceLocale } from '../i18n/locale';
+import { documentTextFile } from '../managed/expoStores';
+import { HOME_GEOFENCE_FILE } from './file';
+import { phoneGeofenceOs } from './phone';
+
+/** How long a report waits for the session to open before it waits for the next chance instead. */
+const OPEN_WAIT_MS = 20_000;
+
+/** Sends one report in a session of its own (the demo's made-up Home box answers in its own). */
+const send: GeofenceSend = async (box, report) => {
+  const device = nativeHomeDevice();
+  const own = device.own as typeof device.own & { ready?: Promise<void> };
+  await own.ready;
+  const entry: HomeBoxEntry | null =
+    device.demo?.app.box === box
+      ? device.demo.app.entry()
+      : (homeBoxEntries({ own: own.list(), app: 'phone' }).find((e) => e.box === box) ?? null);
+  // The phone no longer has this home: nothing more goes there.
+  if (!entry) return 'not_sharing';
+  const connection = connectHomeBox(box, device, {
+    current: { entry, locale: deviceLocale() },
+  });
+  try {
+    const opened = await new Promise<'open' | 'gone' | 'not_yet'>((resolve) => {
+      let off = () => {};
+      const settle = (v: 'open' | 'gone' | 'not_yet') => {
+        clearTimeout(timer);
+        off();
+        resolve(v);
+      };
+      const timer = setTimeout(() => settle('not_yet'), OPEN_WAIT_MS);
+      const check = () => {
+        const s = connection.state();
+        if (s.phase === 'open') settle('open');
+        else if (s.phase === 'closed' && s.why === 'removed') settle('gone');
+      };
+      off = connection.subscribe(check);
+      check();
+    });
+    if (opened === 'gone') return 'not_sharing';
+    if (opened !== 'open') return 'failed';
+    const out = await homeAppApi(() => connection.session()).call('presence.report', report);
+    return out.sharing ? 'sent' : 'not_sharing';
+  } catch {
+    return 'failed';
+  } finally {
+    connection.close();
+  }
+};
+
+let engine: GeofenceEngine | null = null;
+
+export function homeGeofence(): GeofenceEngine {
+  if (engine) return engine;
+  const file = documentTextFile(HOME_GEOFENCE_FILE);
+  engine = createGeofenceEngine({
+    store: {
+      read: async () => readGeofenceTargets(file.read()),
+      write: async (targets) => {
+        if (targets.length === 0) file.remove();
+        else file.write(writeGeofenceTargets(targets));
+      },
+    },
+    os: phoneGeofenceOs,
+    send,
+  });
+  return engine;
+}
+
+let upkeep: (() => void) | null = null;
+
+/**
+ * While the app runs: the circles are watched again at start (after an update or a restart), and each time the app
+ * comes to the foreground what waits goes out and an old report is said again.
+ */
+export function startHomePresenceUpkeep(): () => void {
+  if (upkeep) return upkeep;
+  const e = homeGeofence();
+  void e.rearm().then(() => e.flush());
+  const sub = AppState.addEventListener('change', (next) => {
+    if (next === 'active') void e.flush();
+  });
+  upkeep = () => {
+    sub.remove();
+    upkeep = null;
+  };
+  return upkeep;
+}

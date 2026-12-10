@@ -1,0 +1,354 @@
+/**
+ * Home or away from the phone's location for a Whombat Home (Home API 2.8 `presence.report`), the part without the
+ * phone: which homes this phone watches, the two circles it asks the phone's geofencing to watch around each, what a
+ * crossing or a fix means, and when a report goes to the Home box. Only `{at: 'home' | 'away', via: 'geofence'}` ever
+ * leaves the phone; where the phone is stays here (docs/decisions/home.md).
+ *
+ * Each home gets two circles: arriving inside the inner one (the circle the person picked) is home, leaving the outer
+ * one (that circle plus a margin) is away. Walking along the edge, or a jumpy position near it, never flips home and
+ * away: a crossing in the margin decides nothing, and a crossing undone before it was sent sends nothing.
+ */
+import type { PresenceReport, PresenceReportInput } from '@whombat/home-api/v2';
+
+/** The circle around the home: about 150 m, from 100 m (the phones' own geofencing is rougher below it) to 1 km. */
+export const GEOFENCE_RADIUS_M = { min: 100, default: 150, max: 1_000 } as const;
+/** The radii the screens offer. */
+export const GEOFENCE_RADIUS_STEPS_M = [100, 150, 250, 500, 1_000] as const;
+/**
+ * At most this many homes are watched: two circles each, and an iPhone watches at most 20 regions for one app (Android
+ * 100), which leaves room for others.
+ */
+export const GEOFENCE_HOMES_MAX = 8;
+/**
+ * A report the Home box has is sent again once it is this old, the next time the phone gets the chance: a phone that
+ * stays put still says so before the Home box counts it as not known.
+ */
+export const GEOFENCE_RENEW_AFTER_MS = 3 * 60 * 60 * 1000;
+/** A fix rougher than this tells nothing about a circle this small. */
+export const GEOFENCE_FIX_ACCURACY_MAX_M = 200;
+
+export type GeofenceRing = 'inner' | 'outer';
+export type GeofenceCrossing = 'enter' | 'exit';
+
+export interface GeofenceCentre {
+  latitude: number;
+  longitude: number;
+}
+
+/** What this phone saw: home or away, and when (ms since the epoch). */
+export interface GeofenceSeen {
+  state: PresenceReport;
+  at: number;
+}
+
+/** A Home box this phone tells home or away: the home's circle and what was seen and sent. Never where the phone was. */
+export interface GeofenceTarget {
+  box: string;
+  centre: GeofenceCentre;
+  radiusM: number;
+  /** The newest home or away this phone saw. */
+  seen: GeofenceSeen | null;
+  /** The newest report the Home box took from this phone. */
+  sent: GeofenceSeen | null;
+}
+
+/** One circle the phone's own geofencing watches. */
+export interface GeofenceRegion {
+  identifier: string;
+  latitude: number;
+  longitude: number;
+  radius: number;
+  notifyOnEnter: boolean;
+  notifyOnExit: boolean;
+}
+
+/** A position the phone took itself (never sent anywhere). */
+export interface GeofenceFix {
+  latitude: number;
+  longitude: number;
+  accuracyM: number | null;
+}
+
+/** The radius as a person may choose it: a whole number of metres within the bounds; the default for anything odd. */
+export function geofenceRadius(metres: unknown): number {
+  if (typeof metres !== 'number' || !Number.isFinite(metres)) return GEOFENCE_RADIUS_M.default;
+  return Math.round(Math.min(GEOFENCE_RADIUS_M.max, Math.max(GEOFENCE_RADIUS_M.min, metres)));
+}
+
+/** The outer circle: the margin is half the circle, at least 50 m, so the edge never flips home and away. */
+export function geofenceOuterRadiusM(radiusM: number): number {
+  return Math.round(radiusM + Math.max(50, radiusM / 2));
+}
+
+const REGION = /^whombat\.home\.(inner|outer)\.(.+)$/;
+
+export function geofenceRegionId(ring: GeofenceRing, box: string): string {
+  return `whombat.home.${ring}.${box}`;
+}
+
+/** The ring and Home box a region event is about; null for a region this app didn't set. */
+export function parseGeofenceRegionId(identifier: string): { ring: GeofenceRing; box: string } | null {
+  const m = REGION.exec(identifier);
+  if (!m?.[1] || !m[2]) return null;
+  return { ring: m[1] as GeofenceRing, box: m[2] };
+}
+
+/** Both circles of every home (at most `GEOFENCE_HOMES_MAX`): arrivals on the inner one, departures on the outer one. */
+export function geofenceRegions(targets: readonly GeofenceTarget[]): GeofenceRegion[] {
+  return targets.slice(0, GEOFENCE_HOMES_MAX).flatMap((t) => [
+    {
+      identifier: geofenceRegionId('inner', t.box),
+      latitude: t.centre.latitude,
+      longitude: t.centre.longitude,
+      radius: t.radiusM,
+      notifyOnEnter: true,
+      notifyOnExit: false,
+    },
+    {
+      identifier: geofenceRegionId('outer', t.box),
+      latitude: t.centre.latitude,
+      longitude: t.centre.longitude,
+      radius: geofenceOuterRadiusM(t.radiusM),
+      notifyOnEnter: false,
+      notifyOnExit: true,
+    },
+  ]);
+}
+
+/**
+ * What one crossing means: entering the inner circle is home, leaving the outer one is away. The other two happen in
+ * the margin and decide nothing: the phone is where it was.
+ */
+export function geofenceCrossing(ring: GeofenceRing, crossing: GeofenceCrossing): PresenceReport | null {
+  if (ring === 'inner' && crossing === 'enter') return 'home';
+  if (ring === 'outer' && crossing === 'exit') return 'away';
+  return null;
+}
+
+/** Metres between two spots on the earth (haversine). */
+export function geofenceDistanceM(a: GeofenceCentre, b: GeofenceCentre): number {
+  const rad = Math.PI / 180;
+  const dLat = (b.latitude - a.latitude) * rad;
+  const dLon = (b.longitude - a.longitude) * rad;
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(a.latitude * rad) * Math.cos(b.latitude * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6_371_000 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/**
+ * Home or away from one fix: home when the fix, accuracy and all, is inside the circle; away when it is clearly outside
+ * the outer one; null when it is in the margin or too rough to tell.
+ */
+export function geofenceFromFix(
+  target: Pick<GeofenceTarget, 'centre' | 'radiusM'>,
+  fix: GeofenceFix,
+): PresenceReport | null {
+  if (!Number.isFinite(fix.latitude) || !Number.isFinite(fix.longitude)) return null;
+  const accuracy = fix.accuracyM ?? 0;
+  if (!Number.isFinite(accuracy) || accuracy > GEOFENCE_FIX_ACCURACY_MAX_M) return null;
+  const d = geofenceDistanceM(target.centre, fix);
+  if (d + Math.max(0, accuracy) <= target.radiusM) return 'home';
+  if (d - Math.max(0, accuracy) >= geofenceOuterRadiusM(target.radiusM)) return 'away';
+  return null;
+}
+
+/**
+ * The phone saw a state at `at`: the newest one counts. Seeing the same state again keeps when it was first seen, and
+ * an older sighting that arrives late changes nothing.
+ */
+export function geofenceSee(target: GeofenceTarget, state: PresenceReport, at: number): GeofenceTarget {
+  if (target.seen && target.seen.at > at) return target;
+  if (target.seen?.state === state) return target;
+  return { ...target, seen: { state, at } };
+}
+
+/**
+ * The report to send now, or null: once for each change the Home box hasn't heard, and again when the one it has is
+ * getting old. A crossing undone before it went out (away, then home again while the report waited) sends nothing.
+ */
+export function geofenceDue(target: GeofenceTarget, now: number): PresenceReportInput | null {
+  const seen = target.seen;
+  if (!seen) return null;
+  const sent = target.sent;
+  if (sent?.state === seen.state && now - sent.at < GEOFENCE_RENEW_AFTER_MS) return null;
+  // Only these two keys: the Home box refuses anything more, and nothing more should leave the phone.
+  return { at: seen.state, via: 'geofence' };
+}
+
+/* The engine ------------------------------------------------------------------------------------------------------- */
+
+/** Where the phone keeps its homes (a small file: the background task reads it on a locked phone). */
+export interface GeofenceStore {
+  read(): Promise<GeofenceTarget[]>;
+  write(targets: GeofenceTarget[]): Promise<void>;
+}
+
+/** The phone's own geofencing and, when asked, one position that never leaves it. */
+export interface GeofenceOs {
+  /** Watches exactly these circles (none: stops watching). */
+  watch(regions: GeofenceRegion[]): Promise<void>;
+  fix?(): Promise<GeofenceFix | null>;
+}
+
+/**
+ * Sends one report in the person's own session with the Home box: `sent` when it took it, `not_sharing` when the person
+ * doesn't share there any more (the phone stops watching that home), `failed` when it couldn't be reached (tried again
+ * at the next chance).
+ */
+export type GeofenceSend = (
+  box: string,
+  report: PresenceReportInput,
+) => Promise<'sent' | 'not_sharing' | 'failed'>;
+
+export interface GeofenceEngine {
+  targets(): Promise<GeofenceTarget[]>;
+  /** Starts (or moves) watching a home; looks once where the phone is, so the first report needn't wait for a crossing. */
+  start(box: string, centre: GeofenceCentre, radiusM?: number): Promise<GeofenceTarget>;
+  /** Stops watching a home; nothing more goes to it. */
+  stop(box: string): Promise<void>;
+  /** A crossing the phone's geofencing reported. */
+  crossing(identifier: string, crossing: GeofenceCrossing): Promise<void>;
+  /** Sends what waits (all homes, or one). */
+  flush(box?: string): Promise<void>;
+  /** Watches the stored homes again (the app started, after an update or a restart). */
+  rearm(): Promise<void>;
+}
+
+/** The engine over a store, the phone and a sender. One at a time: each step reads, changes and writes the list whole. */
+export function createGeofenceEngine(deps: {
+  store: GeofenceStore;
+  os: GeofenceOs;
+  send: GeofenceSend;
+  now?: () => number;
+}): GeofenceEngine {
+  const now = deps.now ?? (() => Date.now());
+  let chain: Promise<unknown> = Promise.resolve();
+  const serial = <T>(work: () => Promise<T>): Promise<T> => {
+    const next = chain.then(work, work);
+    chain = next.catch(() => {});
+    return next;
+  };
+
+  const flushIn = async (targets: GeofenceTarget[], only?: string): Promise<GeofenceTarget[]> => {
+    let out = targets;
+    let dropped = false;
+    for (const t of targets) {
+      if (only !== undefined && t.box !== only) continue;
+      const due = geofenceDue(t, now());
+      if (!due) continue;
+      const result = await deps.send(t.box, due).catch(() => 'failed' as const);
+      if (result === 'sent')
+        out = out.map((x) => (x.box === t.box ? { ...x, sent: { state: due.at, at: now() } } : x));
+      else if (result === 'not_sharing') {
+        out = out.filter((x) => x.box !== t.box);
+        dropped = true;
+      }
+    }
+    if (dropped) await deps.os.watch(geofenceRegions(out)).catch(() => {});
+    return out;
+  };
+
+  return {
+    targets: () => deps.store.read(),
+    start: (box, centre, radiusM) =>
+      serial(async () => {
+        const targets = await deps.store.read();
+        const was = targets.find((t) => t.box === box);
+        const moved =
+          !was ||
+          was.centre.latitude !== centre.latitude ||
+          was.centre.longitude !== centre.longitude ||
+          (radiusM !== undefined && geofenceRadius(radiusM) !== was.radiusM);
+        let target: GeofenceTarget = {
+          box,
+          centre,
+          radiusM: geofenceRadius(radiusM ?? was?.radiusM),
+          seen: moved ? null : (was?.seen ?? null),
+          sent: was?.sent ?? null,
+        };
+        if (moved && deps.os.fix) {
+          const fix = await deps.os.fix().catch(() => null);
+          const state = fix ? geofenceFromFix(target, fix) : null;
+          if (state) target = geofenceSee(target, state, now());
+        }
+        let next = [...targets.filter((t) => t.box !== box), target];
+        await deps.os.watch(geofenceRegions(next));
+        next = await flushIn(next, box);
+        await deps.store.write(next);
+        return next.find((t) => t.box === box) ?? target;
+      }),
+    stop: (box) =>
+      serial(async () => {
+        const next = (await deps.store.read()).filter((t) => t.box !== box);
+        await deps.store.write(next);
+        await deps.os.watch(geofenceRegions(next));
+      }),
+    crossing: (identifier, crossing) =>
+      serial(async () => {
+        const region = parseGeofenceRegionId(identifier);
+        if (!region) return;
+        const state = geofenceCrossing(region.ring, crossing);
+        if (!state) return;
+        const targets = await deps.store.read();
+        if (!targets.some((t) => t.box === region.box)) return;
+        let next = targets.map((t) => (t.box === region.box ? geofenceSee(t, state, now()) : t));
+        // Saved before sending, so a send the phone cuts short still goes out at the next chance.
+        await deps.store.write(next);
+        next = await flushIn(next, region.box);
+        await deps.store.write(next);
+      }),
+    flush: (box) =>
+      serial(async () => {
+        const targets = await deps.store.read();
+        const next = await flushIn(targets, box);
+        if (next !== targets) await deps.store.write(next);
+      }),
+    rearm: () =>
+      serial(async () => {
+        await deps.os.watch(geofenceRegions(await deps.store.read()));
+      }),
+  };
+}
+
+/** The saved list, as the store writes it. */
+export function writeGeofenceTargets(targets: readonly GeofenceTarget[]): string {
+  return JSON.stringify({ v: 1, targets });
+}
+
+function isSeen(v: unknown): v is GeofenceSeen {
+  const s = v as GeofenceSeen | null;
+  return !!s && (s.state === 'home' || s.state === 'away') && Number.isFinite(s.at);
+}
+
+/** The saved list; anything it can't read counts as no homes (the person turns it on again). */
+export function readGeofenceTargets(text: string | null): GeofenceTarget[] {
+  if (!text) return [];
+  try {
+    const saved = JSON.parse(text) as { v?: unknown; targets?: unknown };
+    if (saved.v !== 1 || !Array.isArray(saved.targets)) return [];
+    return saved.targets.flatMap((raw): GeofenceTarget[] => {
+      const t = raw as GeofenceTarget | null;
+      if (
+        !t ||
+        typeof t.box !== 'string' ||
+        !t.centre ||
+        !Number.isFinite(t.centre.latitude) ||
+        !Number.isFinite(t.centre.longitude) ||
+        !Number.isFinite(t.radiusM)
+      )
+        return [];
+      return [
+        {
+          box: t.box,
+          centre: { latitude: t.centre.latitude, longitude: t.centre.longitude },
+          radiusM: geofenceRadius(t.radiusM),
+          seen: isSeen(t.seen) ? t.seen : null,
+          sent: isSeen(t.sent) ? t.sent : null,
+        },
+      ];
+    });
+  } catch {
+    return [];
+  }
+}

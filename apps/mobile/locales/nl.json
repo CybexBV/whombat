@@ -4,6 +4,10 @@
     "NSMicrophoneUsageDescription": "Whombat gebruikt je microfoon voor spraaktypen. Je Whombat zet wat je zegt om in tekst.",
     "NSLocalNetworkUsageDescription": "Whombat zoekt je Whombat en je Home-box op je Wi-Fi, zodat je ze kunt toevoegen en er rechtstreeks mee verbinding maakt.",
     "NSPhotoLibraryUsageDescription": "Whombat opent je foto’s alleen als je er een bij een bericht voegt.",
-    "NSPhotoLibraryAddUsageDescription": "Whombat slaat een afbeelding alleen bij je foto’s op als je ‘Bewaar afbeelding’ kiest."
+    "NSPhotoLibraryAddUsageDescription": "Whombat slaat een afbeelding alleen bij je foto’s op als je ‘Bewaar afbeelding’ kiest.",
+    "NSLocationWhenInUseUsageDescription": "Whombat gebruikt je locatie alleen als je ‘Locatie van deze telefoon gebruiken’ aanzet voor een huis: je telefoon kijkt of je daar bent en vertelt dat huis alleen Thuis of Weg. Waar je bent, blijft op je telefoon.",
+    "NSLocationAlwaysAndWhenInUseUsageDescription": "Kies ‘Altijd’, dan vertelt je telefoon je huis Thuis of Weg als je aankomt of weggaat, ook als de app dicht is. Je huis hoort alleen Thuis of Weg, nooit waar je bent.",
+    "NSLocationAlwaysUsageDescription": "Kies ‘Altijd’, dan vertelt je telefoon je huis Thuis of Weg als je aankomt of weggaat, ook als de app dicht is. Je huis hoort alleen Thuis of Weg, nooit waar je bent.",
+    "NSMotionUsageDescription": "Whombat leest je beweging en activiteit niet. Wie is er thuis gebruikt alleen je locatie, en je huis hoort alleen Thuis of Weg."
   }
 }

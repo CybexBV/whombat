@@ -238,6 +238,11 @@ the words after lights off are `homeBoxApp/quickAccess.ts`, the reads and taps `
 patch the tiles, `quickAccessCache.ts`), and the made-up Home boxes answer them in `homeBox/fakeQuickAccess.ts`. The
 web's wall screen (`/homebox/<key>/wall`, `features/homeBox/HomeWall.tsx`) is the Home box's frame without its menu:
 dark, full screen, the clock, the home mode, favourites, scenes and All lights off, holding a Wake Lock.
+From Home API 2.8 Rooms also shows the home's mode and who's home (web `features/homeBox/HomeModes.tsx`, phone
+`screens/homeBox/HomeModesCards.tsx`; words and views `homeBoxApp/modes.ts`, reads `modesReact.ts`, the made-up Home box's
+`homeBox/fakeModes.ts`; HOM-191). On the phone “Use this phone's location” watches two circles around the home's place
+with the system's geofencing (`src/homePresence/`, the decisions and the engine in `homeBoxApp/geofence.ts`) and sends
+only home or away in the person's own session (HOM-192).
 A screen's Scenes widget is a Room widget with `opts.part: scenes`; its buttons send `screen.scene`, which the Whombat
 asks the Home box as `scenes.apply` for that screen (`@whombat/screen` `homeScenes.ts`). Each setting is on one
 page; a page is sections you scroll, with expert options folded under More options and a large editor opened from a chevron row as a detail page

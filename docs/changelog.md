@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 10 December 2026
 
+- Whombat Home shows the home's mode (Home, Away, Night or Holiday) with a Guests switch, and who's home: share
+  whether you're home yourself, set it by hand, or let your phone tell your home when you arrive or leave. Your
+  home only ever hears Home or Away, never where you are.
 - Add Zigbee, Philips Hue and Matter devices to Whombat Home from the app, change a light's colour and warmth, and
   share your home with Apple Home, Google Home or Alexa.
 - Whombat Home shows your energy by day, week, month and year for any meter, with what it cost: pick your meters and

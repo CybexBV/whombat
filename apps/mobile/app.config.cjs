@@ -21,6 +21,9 @@ const {
   NSCameraUsageDescription: CAMERA_TEXT,
   NSMicrophoneUsageDescription: MICROPHONE_TEXT,
   NSPhotoLibraryUsageDescription: PHOTO_TEXT,
+  NSLocationWhenInUseUsageDescription: LOCATION_TEXT,
+  NSLocationAlwaysAndWhenInUseUsageDescription: LOCATION_ALWAYS_TEXT,
+  NSMotionUsageDescription: MOTION_TEXT,
 } = permissions;
 // Burrow pages of the hosted UI without a burrow in the path (AP-360, AP-367) that the phone has a screen for: they open
 // in the Whombat last used (`?burrow=` picks the burrow). Settings and canvases stay in the browser.
@@ -297,6 +300,25 @@ module.exports = {
     [
       'expo-camera',
       { cameraPermission: CAMERA_TEXT, microphonePermission: MICROPHONE_TEXT, recordAudioAndroid: false },
+    ],
+    // Who's home on a Whombat Home (src/homePresence/): when the person turns on “Use this phone's location”, the phone
+    // watches the home's circle with the system's geofences, asked “While using” first and then “Always”, with these
+    // texts. iOS gets the `location` background mode so a crossing can wake the app; Android gets background location
+    // and no foreground service (geofences need none). The older “Always” key carries the same words. Expo applies
+    // expo-task-manager's plugin by itself.
+    [
+      'expo-location',
+      {
+        locationWhenInUsePermission: LOCATION_TEXT,
+        locationAlwaysAndWhenInUsePermission: LOCATION_ALWAYS_TEXT,
+        locationAlwaysPermission: LOCATION_ALWAYS_TEXT,
+        // Nothing reads motion, but the location library's code could, so Apple refuses the iPhone app without a motion
+        // text: ours says it isn't read (rather than the plugin's stock text).
+        motionUsagePermission: MOTION_TEXT,
+        isIosBackgroundLocationEnabled: true,
+        isAndroidBackgroundLocationEnabled: true,
+        isAndroidForegroundServiceEnabled: false,
+      },
     ],
   ],
   extra: {

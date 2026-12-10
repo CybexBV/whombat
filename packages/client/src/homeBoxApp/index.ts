@@ -37,6 +37,9 @@ export {
   type PairLetters,
   type PeerIdString,
   type PersonRow,
+  type PlaceMode,
+  type PlaceModeState,
+  type PresenceState,
   readHomeInviteLink,
   type ShellyGeneration,
   type WayInKind,
@@ -48,10 +51,12 @@ export * from './connection';
 export * from './deviceSetup';
 export * from './discovery';
 export * from './energy';
+export * from './geofence';
 export * from './join';
 export * from './live';
 export * from './menu';
 export * from './migrate';
+export * from './modes';
 export * from './notify';
 export * from './own';
 export * from './ownLink';

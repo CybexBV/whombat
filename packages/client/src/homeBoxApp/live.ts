@@ -77,6 +77,8 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
         if (part === 'mode') readAgain(qc, 'mode');
         if (part === 'notify') for (const call of NOTIFY_CALLS) readAgain(qc, call);
         if (part === 'voice') readAgain(qc, 'voice');
+        // Who's home (2.8): its own read.
+        if (part === 'presence') readAgain(qc, 'presence');
       }
       return true;
     }

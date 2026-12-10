@@ -59,6 +59,7 @@ import { createFakeDeviceSetup } from '../homeBox/fakeDeviceSetup';
 import { createFakeHomeEnergy } from '../homeBox/fakeEnergy';
 import { createFakeHomeHealth } from '../homeBox/fakeHealth';
 import { createFakeMigration, type FakeMigration } from '../homeBox/fakeMigration';
+import { createFakeHomeModes } from '../homeBox/fakeModes';
 import { createFakeHomeQuickAccess } from '../homeBox/fakeQuickAccess';
 import { createFakeHomeRules } from '../homeBox/fakeRules';
 import { deriveHomeJoinConfirmTags, joinHomeBoxOverPipe } from '../homeBox/v2/join';
@@ -382,6 +383,12 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     },
   });
 
+  // Home modes and who's home (2.8), while this page lives: everyone starts not sharing, as on a real Home box.
+  const modes = createFakeHomeModes({
+    now,
+    emit: (message) => live(() => true, message),
+    people: home.people.map((p) => ({ person: p.person, name: p.name, shares: null })),
+  });
   // Favourites and lights off (2.8), on the made-up home's own calls.
   const quick = createFakeHomeQuickAccess({
     now,
@@ -965,6 +972,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
           ),
         });
         if (helped) return helped;
+        const moded = modes.answer(call, input, { person: person.person, name: person.name });
+        if (moded) return moded;
         const told = notify.answer(call, input, {
           person: person.person,
           way: who.way,

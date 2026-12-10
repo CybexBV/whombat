@@ -187,6 +187,7 @@ export * from './discoveryReact';
 export * from './energyReact';
 export * from './healthReact';
 export * from './migrateReact';
+export * from './modesReact';
 export * from './notifyReact';
 export * from './passkeyReact';
 export * from './quickAccessReact';
