@@ -684,4 +684,4 @@ decision gets a row in the section it belongs to.
 | US-01…US-04 | Small pull requests run only the unit tests their change reaches. (`ci-selection.md`) |
 | RTC-01…RTC-04 | CI runs the CLI's database tests and the Hermes plugin's tests on the pin. (`runtime-ci.md`) |
 | FKC-01…FKC-02 | Fakes keep to the contract: a test fails when the app left part of a fake's answer out. (`fake-contracts.md`) |
-| UNI-01…UNI-14 | `app.whombat.com` opens every Whombat in one passkey touch, proxies Web Push, and unifies Chat, Inbox, Search, Automations, and health dots. (`unified-app.md`) |
+| UNI-01…UNI-15 | `app.whombat.com` signs in by email, unlocks all Whombats with one passkey (with `/migrate`), proxies desktop Web Push, and unifies Chat, Inbox, Search, and Automations. (`unified-app.md`) |

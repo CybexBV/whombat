@@ -16,10 +16,9 @@ const BOX = '12D3KooWQ3BpNQUAmF3wTbNsGDk2RJhC9k1H7rpu97Vb2Q6hRfmQ';
 const HOST = 'maple-otter-river.box.whombat.app';
 
 describe('the RP ID per box', () => {
-  it('is the box’s own host for a box with an own address, the hosted UI’s for the account', () => {
-    expect(passkeyRpIdFor({ host: HOST })).toBe(HOST);
+  it('stays under app.whombat.com so one passkey unlocks every Whombat', () => {
+    expect(passkeyRpIdFor({ host: HOST })).toBe('app.whombat.com');
     expect(passkeyRpIdFor(null)).toBe('app.whombat.com');
-    // Anything that isn't an own-address host never becomes an RP ID.
     expect(passkeyRpIdFor({ host: 'evil.example.com' })).toBe('app.whombat.com');
   });
 });
@@ -45,8 +44,8 @@ describe('a device link with o= (design §7.3)', () => {
 describe('own names at <name>.whombat.app (4.16)', () => {
   const NEW = 'home.whombat.app';
 
-  it('a chosen name is a box’s own host: its passkeys and a typed address', () => {
-    expect(passkeyRpIdFor({ host: NEW })).toBe(NEW);
+  it('a chosen name is a box’s own host for routing while passkeys stay under app.whombat.com', () => {
+    expect(passkeyRpIdFor({ host: NEW })).toBe('app.whombat.com');
     expect(readBoxAddress('Home.Whombat.app')).toEqual({ host: NEW, port: 443 });
     expect(addressRecord({ host: NEW, port: 443 }, BOX).ownAddress).toBe(`https://${NEW}/`);
   });

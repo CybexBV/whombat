@@ -727,6 +727,7 @@ export function RecoveryKitScreen({
   applianceName,
   device,
   appliancePeerId,
+  endpointPeerId,
   saver,
   printer,
   control,
@@ -738,6 +739,7 @@ export function RecoveryKitScreen({
   applianceName: string;
   device: string;
   appliancePeerId: string;
+  endpointPeerId?: string | null;
   saver: KitSaver;
   printer: KitPrinter;
   control: ControlApi | null;
@@ -854,6 +856,7 @@ export function RecoveryKitScreen({
         applianceName={applianceName}
         device={device}
         appliancePeerId={appliancePeerId}
+        {...(endpointPeerId ? { endpointPeerId } : {})}
         kit={kit}
         registered={registered}
         backup={isKitBackupGap(backup) ? null : backup}

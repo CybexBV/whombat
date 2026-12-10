@@ -7,35 +7,29 @@
  * every Whombat you're in, comes first (`YourPasskeyRows`); the box's own are then the passkeys for this address only.
  */
 import {
+  ACCOUNT_SITE_URL,
   ago,
-  boxPasskeyOutcome,
-  createBoxPasskey,
-  ownAddressPasskeyMoved,
-  PasskeyCancelled,
+  isPersonalPasskey,
   PRIVACY_PAGE_URL,
   passkeyErrorText,
   passkeyMeta,
 } from '@whombat/client/managed';
-import {
-  OperationError,
-  type OwnAddressSummary,
-  type PasskeysList,
-  sessionOps,
-} from '@whombat/client/session';
+import { type OwnAddressSummary, type PasskeysList, sessionOps } from '@whombat/client/session';
+import { unifiedWords } from '@whombat/client/unified';
+import { HOSTED_APP_RP_ID, personalPasskeyRpIdFor } from '@whombat/protocol/session';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { useAppServices } from '../../app/providers';
-import { Button } from '../../components/Button';
+import { Button, ButtonLink } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { SectionLabel } from '../../components/SectionLabel';
 import { useToast } from '../../components/Toast';
-import { OWN_ADDRESS_TEXT, OWN_NAME_TEXT, PASSKEY_COPY, PERSONAL_PASSKEY_TEXT } from '../../i18n/clientWords';
-import { browserLabel } from '../../managed/keys';
-import { goToNewAddress } from '../../managed/MovedBanner';
-import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';
+import { OWN_ADDRESS_TEXT, PASSKEY_COPY, PERSONAL_PASSKEY_TEXT } from '../../i18n/clientWords';
+import { useWebI18n } from '../../i18n/provider';
 import styles from './SettingsScreen.module.css';
 import {
   myPersonalPasskeys,
   usePersonalPasskeyPage,
+  usePersonalPasskeyPageRpId,
   YourPasskeyRows,
   YourPasskeySection,
 } from './YourPasskeySection';
@@ -57,10 +51,15 @@ export function DevicesPasskeysArea({
 }) {
   const { managed } = useAppServices();
   const personalPage = usePersonalPasskeyPage();
+  const pageRpId = usePersonalPasskeyPageRpId();
   const onOwnOrApp = Boolean(managed?.page || personalPage);
   const hostedOrg = Boolean(managed?.control && managed.orgId);
   if (member) {
     return onOwnOrApp ? <YourPasskeySection member onChanged={onChanged} /> : null;
+  }
+  // On `app.whombat.com`, collapse every passkey area into ONE calm `Your Whombat passkey` card.
+  if (pageRpId === HOSTED_APP_RP_ID && !managed?.page) {
+    return <YourPasskeySection member={false} {...(onChanged && { onChanged })} />;
   }
   if (hostedOrg) {
     return (
@@ -84,44 +83,25 @@ export function DevicesPasskeysArea({
 
 const T = OWN_ADDRESS_TEXT.settings;
 
-export function BoxPasskeysSection({ own, onChanged }: { own: OwnAddressSummary; onChanged?: () => void }) {
+export function BoxPasskeysSection({
+  own: _own,
+  onChanged,
+}: {
+  own: OwnAddressSummary;
+  onChanged?: () => void;
+}) {
   const { session, managed } = useAppServices();
+  const { locale } = useWebI18n();
+  const signInWords = unifiedWords(locale).signIn;
   const toast = useToast();
   const [list, setList] = useState<PasskeysList | null>(null);
-  const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  // The box makes no passkey at its old address: the way to the new one instead.
-  const [moved, setMoved] = useState(false);
   const load = useCallback(() => {
     sessionOps.passkeysList(session).then(setList, () => setList(null));
   }, [session]);
   useEffect(load, [load]);
   const pageHost = managed?.page?.host ?? window.location.hostname;
-  const atAddress = pageHost === own.host;
-  const mine = (list?.passkeys ?? []).filter((p) => p.rpId === own.host);
-  // Passkeys only for the address it had before: this address needs one of its own.
-  const forOld = atAddress && ownAddressPasskeyMoved(own, list?.passkeys ?? []);
-  const add = async () => {
-    if (!managed) return;
-    setBusy(true);
-    setNote(null);
-    try {
-      const made = await createBoxPasskey({
-        session,
-        platform: PASSKEYS,
-        appliance: managed.appliancePeerId,
-        name: browserLabel(),
-      });
-      setNote(boxPasskeyOutcome(made));
-      onChanged?.();
-    } catch (error) {
-      if (movedAway(error)) setMoved(true);
-      else if (!(error instanceof PasskeyCancelled)) setNote(passkeyErrorText(error) ?? T.failed);
-    } finally {
-      setBusy(false);
-      load();
-    }
-  };
+  const mine = (list?.passkeys ?? []).filter((p) => !isPersonalPasskey(p));
   const remove = async (id: string, name: string) => {
     if (!window.confirm(PASSKEY_COPY.removeConfirm(name))) return;
     try {
@@ -133,8 +113,8 @@ export function BoxPasskeysSection({ own, onChanged }: { own: OwnAddressSummary;
     load();
     onChanged?.();
   };
-  const canAdd = atAddress && webAuthnExists();
   const personal = usePersonalPasskeyPage() || myPersonalPasskeys(session, list).length > 0;
+  const onHostedApp = personalPasskeyRpIdFor(pageHost) === HOSTED_APP_RP_ID;
   return (
     <section className={styles.section} aria-label={T.passkeys} id="passkeys" data-box-passkeys="">
       <SectionLabel as="h2">{T.passkeys}</SectionLabel>
@@ -152,46 +132,33 @@ export function BoxPasskeysSection({ own, onChanged }: { own: OwnAddressSummary;
           </span>
           <span className={styles.rowMain}>
             <span className={styles.rowTitle}>
-              {forOld
-                ? OWN_NAME_TEXT.passkeyNew
-                : personal
-                  ? PERSONAL_PASSKEY_TEXT.settings.addressOnly
-                  : mine.length
-                    ? T.passkeyReady
-                    : T.passkeyNone}
+              {personal
+                ? PERSONAL_PASSKEY_TEXT.settings.addressOnly
+                : mine.length
+                  ? T.passkeyReady
+                  : T.passkeyNone}
             </span>
             <span className={styles.rowMeta}>
               <span>
-                {OWN_ADDRESS_TEXT.passkey.words}{' '}
+                {signInWords.subdomainPasskeyRetired}{' '}
                 <a href={PRIVACY_PAGE_URL} target="_blank" rel="noopener noreferrer">
                   {OWN_ADDRESS_TEXT.passkey.why}
                 </a>
               </span>
             </span>
-            {!atAddress ? (
-              <span className={styles.rowMeta}>
-                <span>
-                  {T.passkeyElsewhere} <a href={own.url}>{own.host}</a>
-                </span>
-              </span>
-            ) : !webAuthnExists() ? (
-              <span className={styles.rowMeta}>{T.passkeyNoWebAuthn}</span>
-            ) : null}
             {note ? (
               <span className={styles.rowMeta} role="status">
                 {note}
               </span>
             ) : null}
           </span>
-          {moved ? (
-            <Button variant="secondary" size="sm" onClick={() => void goToNewAddress(session, own)}>
-              {OWN_NAME_TEXT.go}
-            </Button>
-          ) : canAdd ? (
-            <Button variant="secondary" size="sm" disabled={busy || !list} onClick={() => void add()}>
-              {busy ? T.passkeyAdding : T.passkeyAdd}
-            </Button>
-          ) : null}
+          <ButtonLink
+            variant="secondary"
+            size="sm"
+            href={onHostedApp ? '/migrate' : `${ACCOUNT_SITE_URL}/migrate`}
+          >
+            {signInWords.subdomainManageAtApp}
+          </ButtonLink>
         </div>
         {mine.map((p) => (
           <div key={p.id} className={styles.row} data-row="box-passkey">
@@ -212,10 +179,4 @@ export function BoxPasskeysSection({ own, onChanged }: { own: OwnAddressSummary;
       </div>
     </section>
   );
-}
-
-/** The box said its address changed and makes passkeys only at the new one (`address_moved`). */
-function movedAway(error: unknown): boolean {
-  if (!(error instanceof OperationError)) return false;
-  return ((error.details as { code?: unknown } | undefined)?.code ?? error.code) === 'address_moved';
 }

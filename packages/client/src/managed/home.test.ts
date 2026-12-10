@@ -72,7 +72,8 @@ describe('the home’s rows', () => {
     const rows = homeRows({ account: a, lastOpened: 'dev_studio', now });
     expect(rows.map((r) => r.device)).toEqual(['dev_studio', 'dev_home']);
     expect(rows.map((r) => r.openedLast)).toEqual([true, false]);
-    expect(rows[0]?.open).toEqual({ kind: 'url', url: 'https://cedar-lark-meadow.box.whombat.app/#passkey' });
+    expect(rows[0]?.open).toEqual({ kind: 'unlock', host: 'cedar-lark-meadow.box.whombat.app' });
+    expect(rows[0]?.locked).toBe(true);
     const one = homeRows({ account: account([box()]), lastOpened: 'dev_home', now });
     expect(one[0]?.openedLast).toBe(false);
   });
@@ -140,7 +141,13 @@ describe('the home’s rows', () => {
       now,
     });
     expect(rows.map((r) => r.device)).toEqual(['dev_home', 'dev_old', 'dev_new', 'dev_joined', 'dev_gone']);
-    expect(rows[0]).toMatchObject({ name: 'Home office', known: { device: 'peer_home' }, letIn: false });
+    expect(rows[0]).toMatchObject({
+      name: 'Home office',
+      known: { device: 'peer_home' },
+      open: { kind: 'app' },
+      locked: false,
+      letIn: false,
+    });
     expect(rows[1]).toMatchObject({ tone: 'warn', letIn: false });
     expect(rows[1]?.text).toContain('1 removed device');
     expect(rows[2]).toMatchObject({ letIn: true, known: null });
@@ -170,7 +177,7 @@ describe('the home’s rows', () => {
       settings: true,
     });
     expect(
-      homeRowActions({ ...row, link, open: { kind: 'url', url: 'https://x.example.com/' } }, own),
+      homeRowActions({ ...row, link, open: { kind: 'unlock', host: 'x.example.com' } }, own),
     ).toMatchObject({ open: true, settings: false, rename: false, forget: false, remove: true });
     // An older organization's Whombat not let in here: let in, and its directory name can change.
     expect(homeRowActions({ ...row, appliance, open: { kind: 'here' }, letIn: true }, own)).toMatchObject({
@@ -227,6 +234,14 @@ describe('the home’s rows', () => {
       forget: false,
       remove: true,
     });
+    // A Home box named "Whombat Home" doesn't repeat "Whombat Home" on the subtitle line.
+    const [namedSame] = homeRows({
+      account: account([{ ...homeBox, name: 'Whombat Home' }]),
+      lastOpened: null,
+      now,
+      homeKeyOf: () => '12D3KooWHome',
+    });
+    expect(namedSame).toMatchObject({ kind: 'homebox', name: 'Whombat Home', text: null });
     // A Whombat stays a Whombat.
     expect(homeRows({ account: account([box()]), lastOpened: null, now })[0]?.kind).toBe('whombat');
   });

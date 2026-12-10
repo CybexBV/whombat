@@ -1,9 +1,11 @@
 import { homeBoxPath } from '@whombat/client/home-box-app';
 import type { HomeRow } from '@whombat/client/managed';
-import { ArrowRight } from 'lucide-react';
+import { unifiedWords } from '@whombat/client/unified';
+import { ArrowRight, KeyRound } from 'lucide-react';
 import { Button, ButtonLink } from '../components/Button';
 import { Icon } from '../components/Icon';
 import { HOME_TEXT } from '../i18n/clientWords/managed';
+import { currentLocale } from '../i18n/provider';
 
 export function HomeOpenButton({
   row,
@@ -29,6 +31,7 @@ export function HomeOpenButton({
   className?: string;
 }) {
   const end = <Icon icon={ArrowRight} size={size === 'xl' ? 16 : 15} />;
+  const signInWords = unifiedWords(currentLocale()).signIn;
   if (row.open?.kind === 'home_claim') {
     const device = row.open.device;
     return (
@@ -94,6 +97,20 @@ export function HomeOpenButton({
       </Button>
     );
   if (!row.open) return null;
+  if (row.open.kind === 'unlock')
+    return (
+      <Button
+        variant={variant}
+        size={size}
+        iconStart={<Icon icon={KeyRound} size={size === 'xl' ? 16 : 15} />}
+        className={className}
+        aria-label={signInWords.unlockName(row.name)}
+        onClick={() => onOpen(row)}
+        data-testid="home-unlock"
+      >
+        {size === 'xl' ? signInWords.unlockName(row.name) : signInWords.unlock}
+      </Button>
+    );
   if (row.open.kind === 'url')
     return (
       <ButtonLink

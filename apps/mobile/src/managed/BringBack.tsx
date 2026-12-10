@@ -69,6 +69,7 @@ import {
   restoreScreen,
 } from './backupOptions';
 import { phoneLabel } from './env';
+import { PERSONAL_LIST } from './passkeyEnv';
 import { QrScanner } from './QrScanner';
 import type { KitPicker } from './screens';
 import { ErrorLine, Field, Frame, Note } from './ui';
@@ -91,6 +92,8 @@ export interface BringBackProps {
   platform: PasskeyPlatform | null;
   /** This new Whombat's identity: its own envelopes aren't offered, and the last step's passkey is for it. */
   appliancePeerId: string;
+  /** This phone's Noise endpoint PeerId for unified `app.whombat.com` personal passkey setup. */
+  endpointPeerId?: string | null;
   /** This Whombat's name (“what’s on Home now is set aside”). */
   thisName?: string | null;
   email: string;
@@ -612,6 +615,7 @@ export function BringBackFlow(props: BringBackProps) {
           control={control}
           platform={platform}
           appliance={props.appliancePeerId}
+          endpointPeerId={props.endpointPeerId ?? null}
           name={who}
           time={time}
           servers={state?.servers ?? null}
@@ -975,6 +979,7 @@ function Done({
   control,
   platform,
   appliance,
+  endpointPeerId,
   name,
   time,
   servers,
@@ -986,6 +991,7 @@ function Done({
   control: ControlApi | null;
   platform: PasskeyPlatform | null;
   appliance: string;
+  endpointPeerId?: string | null;
   name: string;
   time: string;
   servers: BackupRestoreState['servers'];
@@ -1033,6 +1039,8 @@ function Done({
           appliance,
           me: connection.status === 'open' ? (connection.info.account?.id ?? null) : null,
           name: passkeyName(phoneLabel(rawLocale)),
+          ...(endpointPeerId ? { endpoint: endpointPeerId } : {}),
+          listStore: PERSONAL_LIST,
         }
       : null,
     rawLocale,

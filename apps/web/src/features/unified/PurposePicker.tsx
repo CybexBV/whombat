@@ -9,6 +9,7 @@ import {
 import { BURROW_ACCENTS, type BurrowAccent, type BurrowPurpose, purposePreset } from '@whombat/core';
 import { ExternalLink, Layers, Sparkles } from 'lucide-react';
 import { useState } from 'react';
+import { AuthLayout } from '../../app/auth/AuthLayout';
 import { Button, ButtonLink } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
@@ -367,5 +368,74 @@ export function BoxAppHandoffBanner({ host, peerId, name, onOpenApp }: BoxAppHan
         {w.stayDirect}
       </button>
     </section>
+  );
+}
+
+/**
+ * Full-screen calm redirect interstitial shown on claimed `<name>.whombat.app` subdomains so owners stay inside
+ * `app.whombat.com` with one passkey. Offers a 1-click handoff (minting `/add-device#…` when enrolled) and a tucked-away
+ * emergency link to open the direct box page anyway.
+ */
+export function BoxAppMovedInterstitial({
+  host,
+  peerId,
+  name,
+  onOpenApp,
+  onStayDirect,
+}: BoxAppHandoffBannerProps & { onStayDirect: () => void }) {
+  const { locale } = useWebI18n();
+  const [opening, setOpening] = useState(false);
+  const signIn = unifiedWords(locale).signIn;
+  const handoff = unifiedWords(locale).handoff;
+  const displayName = name?.trim() || host;
+  const appHref = `${ACCOUNT_SITE_URL}/?open=${encodeURIComponent(host)}${peerId ? `#peer=${encodeURIComponent(peerId)}` : ''}`;
+
+  const chooseDirect = () => {
+    try {
+      window.sessionStorage.setItem(STAY_DIRECT_KEY, '1');
+    } catch {
+      // ignore
+    }
+    onStayDirect();
+  };
+
+  const handleOpenApp = async () => {
+    if (!onOpenApp) {
+      window.location.assign(appHref);
+      return;
+    }
+    setOpening(true);
+    try {
+      const target = await onOpenApp().catch(() => null);
+      window.location.assign(target || appHref);
+    } finally {
+      setOpening(false);
+    }
+  };
+
+  return (
+    <AuthLayout
+      kicker={host}
+      title={signIn.subdomainMovedTitle}
+      sub={signIn.subdomainMovedBody(displayName)}
+      tip={handoff.body}
+    >
+      <div className={styles.actionsRow}>
+        {onOpenApp ? (
+          <Button variant="primary" size="lg" disabled={opening} onClick={() => void handleOpenApp()}>
+            {handoff.openApp}
+          </Button>
+        ) : (
+          <ButtonLink variant="primary" size="lg" href={appHref}>
+            {handoff.openApp}
+          </ButtonLink>
+        )}
+      </div>
+      <div className={styles.actionsRow}>
+        <Button variant="link" size="sm" onClick={chooseDirect} data-testid="subdomain-emergency-direct">
+          {signIn.subdomainMovedEmergency}
+        </Button>
+      </div>
+    </AuthLayout>
   );
 }

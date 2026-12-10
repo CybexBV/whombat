@@ -43,6 +43,7 @@ import {
 } from './backupOptions';
 import { managedCopy } from './copy';
 import { phoneLabel } from './env';
+import { PERSONAL_LIST } from './passkeyEnv';
 import { ErrorLine, Frame, Note } from './ui';
 
 /** Shares the kit's print page (an HTML file the share sheet hands to a browser or a printer app; AP-6857). */
@@ -55,6 +56,7 @@ export interface KitWaysProps {
   applianceName: string;
   device: string;
   appliancePeerId: string;
+  endpointPeerId?: string | null;
   kit: RecoveryKit;
   /** The kit's registration (its id and challenge) once the Whombat answered. */
   registered: { kitId: string; challenge: string } | null;
@@ -87,10 +89,17 @@ export function KitWays(props: KitWaysProps) {
   useEffect(() => {
     if (!prf || !control) return;
     let live = true;
-    control.passkeys().then(
-      (list) => live && setHasPasskey(kitPasskeyIds(list, appliancePeerId).length > 0),
-      () => live && setHasPasskey(null),
-    );
+    Promise.all([
+      control.passkeys().catch(() => null),
+      control.yourKey?.().catch(() => null) ?? Promise.resolve(null),
+    ]).then(([list, yourKey]) => {
+      if (!live) return;
+      if (yourKey?.credentialId) {
+        setHasPasskey(true);
+        return;
+      }
+      setHasPasskey(list ? kitPasskeyIds(list, appliancePeerId).length > 0 : null);
+    });
     return () => {
       live = false;
     };
@@ -126,6 +135,8 @@ export function KitWays(props: KitWaysProps) {
       appliance: appliancePeerId,
       me: accountOf(session),
       name: passkeyName(phoneLabel(rawLocale)),
+      ...(props.endpointPeerId ? { endpoint: props.endpointPeerId } : {}),
+      listStore: PERSONAL_LIST,
     });
     const ids = [added.credentialId];
     setHasPasskey(true);

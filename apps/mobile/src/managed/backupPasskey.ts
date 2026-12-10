@@ -6,7 +6,7 @@ import { useEffect } from 'react';
 import { useI18n } from '../i18n';
 import { useManaged } from './context';
 import { phoneLabel } from './env';
-import { PASSKEYS } from './passkeyEnv';
+import { PASSKEYS, PERSONAL_LIST } from './passkeyEnv';
 
 export function useBackupPasskeyTap(): BackupPasskeyTap | null {
   const { rawLocale } = useI18n();
@@ -21,6 +21,8 @@ export function useBackupPasskeyTap(): BackupPasskeyTap | null {
           appliance: managed.appliancePeerId,
           me: s?.status === 'open' ? (s.info.account?.id ?? null) : null,
           name: passkeyName(phoneLabel(rawLocale)),
+          endpoint: managed.devicePeerId,
+          listStore: PERSONAL_LIST,
           whombats: managed.whombats,
         }
       : null,

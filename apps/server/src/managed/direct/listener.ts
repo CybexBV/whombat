@@ -529,12 +529,29 @@ export class DirectListener {
     }
     if (this.options.door?.routes?.(req, res, path)) return;
     if (req.method === 'POST' && this.options.posts?.(req, res, path)) return;
+    const reqOrigin = typeof req.headers.origin === 'string' ? req.headers.origin : null;
+    if (path === DIRECT_PATH && req.method === 'OPTIONS') {
+      res.setHeader('vary', 'Origin');
+      if (reqOrigin && this.originAllowed(reqOrigin, where)) {
+        res.setHeader('access-control-allow-origin', reqOrigin);
+        res.setHeader('access-control-allow-methods', 'GET, HEAD, OPTIONS');
+        res.setHeader('access-control-max-age', '600');
+        res.writeHead(204).end();
+        return;
+      }
+      res.writeHead(403).end();
+      return;
+    }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.setHeader('allow', 'GET, HEAD');
       sendText(res, 405, 'Only GET here.');
       return;
     }
     if (path === DIRECT_PATH) {
+      res.setHeader('vary', 'Origin');
+      if (reqOrigin && this.originAllowed(reqOrigin, where)) {
+        res.setHeader('access-control-allow-origin', reqOrigin);
+      }
       // Which box this is, for a page about to pin it (the PeerId isn't secret: any handshake shows it), its edition and
       // whether it is claimed: the first screen of a community box nobody claimed is the claim (CT-1301, HE-S205).
       const known = this.options.identity?.();

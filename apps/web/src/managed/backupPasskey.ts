@@ -7,6 +7,7 @@ import { useAppServices } from '../app/providers';
 import { currentLocale } from '../i18n/provider';
 import { browserLabel } from './keys';
 import { PASSKEYS } from './passkeyEnv';
+import { PERSONAL_LIST } from './personalPasskey';
 
 export function useBackupPasskeyTap(): BackupPasskeyTap | null {
   const { session, managed } = useAppServices();
@@ -20,6 +21,8 @@ export function useBackupPasskeyTap(): BackupPasskeyTap | null {
           appliance: managed.appliancePeerId,
           me: s.status === 'open' ? (s.info.account?.id ?? null) : null,
           name: passkeyName(browserLabel()),
+          endpoint: managed.devicePeerId,
+          listStore: PERSONAL_LIST,
           whombats: managed.whombats,
         }
       : null,

@@ -218,17 +218,21 @@ export interface HomeRow {
   /** The address shown after the line. */
   host: string | null;
   /**
-   * `url`: its own address; `here`: this site opens it (an older organization's Whombat); `app`: this device is let in
-   * and opens it in the app (a Whombat it joined); `home`: a Whombat Home box's own pages, by its key;
-   * `home_claim`: an unclaimed Whombat Home box waiting to be claimed directly over its own address; null: not now.
+   * `unlock`: a Link Whombat this browser hasn't unlocked yet (stays inside `app.whombat.com`); `url`: legacy external
+   * link (emergency fallback); `here`: this site opens it (an older organization's Whombat); `app`: this device is let
+   * in and opens it in the app; `home`: a Whombat Home box's own pages, by its key; `home_claim`: an unclaimed Whombat
+   * Home box waiting to be claimed directly over its own address; null: not now.
    */
   open:
+    | { kind: 'unlock'; host: string }
     | { kind: 'url'; url: string }
     | { kind: 'here' }
     | { kind: 'app' }
     | { kind: 'home'; box: string }
     | { kind: 'home_claim'; device: string; claimUrl: string }
     | null;
+  /** True when a reachable Link Whombat is not unlocked in this device yet (shows Unlock in-app). */
+  locked?: boolean;
   openedLast: boolean;
   /** Its Link, when it has one: Remove takes it out. */
   link: LinkedBox | null;
@@ -316,16 +320,22 @@ export function homeRows(input: {
   const rows: HomeRow[] = boxes.map((box) => {
     const line = linkWhombatLine(box, now, input.timeZone, locale);
     if (box.kind === 'homebox') return homeBoxRow(box, line, input.homeKeyOf?.(box) ?? null, words);
-    const url = line.opens ? whombatUrl(box.host) : null;
     const k = take(knownFor(known, box.device, box.host));
+    const enrolledHere = k?.enrolled === true;
+    const host = box.state === 'ended' || box.state === 'off' ? null : box.host;
     return {
       device: box.device,
       kind: 'whombat',
       name: nameOf(k, box.name) ?? whombatLinkText(locale).yourWhombatTitle,
       tone: line.tone,
       text: line.text,
-      host: box.state === 'ended' || box.state === 'off' ? null : box.host,
-      open: url ? { kind: 'url', url } : null,
+      host,
+      open: enrolledHere
+        ? { kind: 'app' }
+        : line.opens && box.host
+          ? { kind: 'unlock', host: box.host }
+          : null,
+      locked: !enrolledHere && line.opens && box.host !== null,
       openedLast: false,
       link: box,
       appliance: null,
@@ -424,18 +434,30 @@ function homeBoxRow(
   words: ReturnType<typeof homeText>,
 ): HomeRow {
   const claimUrl = !key && line.opens ? linkBoxClaimUrl(box) : null;
+  const name = box.name?.trim() || words.homeBox.name;
+  const repeatsKind = name.toLowerCase() === words.homeBox.kind.toLowerCase();
+  const text = line.text
+    ? repeatsKind
+      ? line.text
+      : `${words.homeBox.kind} · ${line.text}`
+    : repeatsKind
+      ? null
+      : words.homeBox.kind;
   return {
     device: box.device,
     kind: 'homebox',
-    name: box.name?.trim() || words.homeBox.name,
+    name,
     tone: line.tone,
-    text: line.text ? `${words.homeBox.kind} · ${line.text}` : words.homeBox.kind,
+    text,
     host: null,
     open: key
       ? { kind: 'home', box: key }
       : claimUrl
         ? { kind: 'home_claim', device: box.device, claimUrl }
-        : null,
+        : line.opens
+          ? { kind: 'unlock', host: box.host ?? '' }
+          : null,
+    locked: !key && !claimUrl && line.opens,
     openedLast: false,
     link: box,
     appliance: null,

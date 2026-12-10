@@ -256,7 +256,7 @@ describe('adding a Whombat Home with no Whombat', () => {
     await screen.unmount();
   });
 
-  it('offers the own Link before the passkey, and defaults to creating a passkey when none is saved yet', async () => {
+  it('offers the own Link before the passkey, and defaults to linking an existing passkey so duplicates are avoided', async () => {
     scope.here = hereWithLink({ on: false, state: 'off', since: null });
     const { deps } = directDeps({
       ok: true,
@@ -278,9 +278,9 @@ describe('adding a Whombat Home with no Whombat', () => {
     );
     await pressLabel(screen, S.offerLater);
     expect(screen.texts()).not.toContain(S.offerTitle);
-    // No saved passkey list yet: defaults to creating a passkey, with a toggle for an existing one.
+    // Defaults to reusing/linking the single passkey first, with a toggle to make a new one if needed.
     expect(screen.texts()).toContain(W.passkey.offerTitle);
-    expect(screen.buttons().some((b) => b.label === W.passkey.make)).toBe(true);
+    expect(screen.buttons().some((b) => b.label === W.passkey.use)).toBe(true);
     await pressLabel(screen, W.passkey.later);
     expect(screen.texts()).not.toContain(W.passkey.offerTitle);
     expect(screen.buttons().some((b) => b.label === fillWords(W.join.open, { home: 'Linden Lane' }))).toBe(

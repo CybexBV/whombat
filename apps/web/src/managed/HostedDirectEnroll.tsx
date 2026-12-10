@@ -54,7 +54,7 @@ import { ConnectionGate, ErrorLine, Field, RecoverScreen, ScreenSignInScreen } f
 export type HostedOpenIntent =
   | { kind: 'invite' | 'device'; host: string; peerId: string; secret: string }
   | { kind: 'open'; host: string; peerId: string }
-  | { kind: 'open-need-pin'; host: string };
+  | { kind: 'open-need-pin'; host: string; way?: 'screen' | 'recover' };
 
 function normalizeHost(raw: string | null | undefined): string | null {
   if (!raw) return null;
@@ -132,14 +132,168 @@ export function HostedDirectEnroll({
   onEnrolled: (device: string) => void;
   onBack: () => void;
 }) {
+  if (intent.kind === 'open-need-pin') {
+    return (
+      <UnpinnedDoorEnroll
+        env={env}
+        keyPair={keyPair}
+        registry={registry}
+        host={intent.host}
+        initialWay={intent.way ?? 'screen'}
+        onEnrolled={onEnrolled}
+        onBack={onBack}
+      />
+    );
+  }
+
+  return (
+    <PinnedDoorEnroll
+      env={env}
+      keyPair={keyPair}
+      registry={registry}
+      intent={intent}
+      onEnrolled={onEnrolled}
+      onBack={onBack}
+    />
+  );
+}
+
+/**
+ * Unpinned door enrollment inside `app.whombat.com` when the browser doesn't know this box's PeerId yet:
+ * discovers the box's PeerId from `GET https://<host>/v1/direct` (CORS allowed for `app.whombat.com`) and requires
+ * cryptographic proof via either the 6 letters on the box's screen (CPace) or a recovery kit before pinning.
+ * Never bounces out to `<host>` unless the box itself cannot be reached directly.
+ */
+function UnpinnedDoorEnroll({
+  env,
+  keyPair,
+  registry,
+  host,
+  initialWay,
+  onEnrolled,
+  onBack,
+}: {
+  env: DirectEnvironment;
+  keyPair: EndpointKey;
+  registry: ApplianceRegistry;
+  host: string;
+  initialWay: 'screen' | 'recover';
+  onEnrolled: (device: string) => void;
+  onBack: () => void;
+}) {
   const { locale } = useWebI18n();
   const w = unifiedWords(locale);
+  const [peerId, setPeerId] = useState<string | null>(null);
+  const [probeError, setProbeError] = useState(false);
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [session, setSession] = useState<ApplianceSession | null>(null);
+  const [way, setWay] = useState<'screen' | 'recover'>(initialWay);
+  const [linkedDeviceId, setLinkedDeviceId] = useState<string | null>(null);
+  const [linkedName, setLinkedName] = useState<string | null>(null);
+  const ownUrl = `https://${host}/`;
 
-  if (intent.kind === 'open-need-pin') {
-    const boxUrl = `https://${intent.host}/`;
+  useEffect(() => {
+    let live = true;
+    const loadLink = env.control?.linkAccount;
+    if (loadLink) {
+      void loadLink()
+        .then((account) => {
+          if (!live) return;
+          const hit = account.boxes.find((b) => normalizeHost(b.host) === host);
+          if (hit) {
+            setLinkedDeviceId(hit.device);
+            if (hit.name) setLinkedName(hit.name);
+          }
+        })
+        .catch(() => {});
+    }
+    void fetch(`https://${host}/v1/direct`, { mode: 'cors', credentials: 'omit' })
+      .then((res) => (res.ok ? (res.json() as Promise<{ appliance?: unknown }>) : null))
+      .then((data) => {
+        if (!live) return;
+        if (typeof data?.appliance === 'string' && data.appliance.length > 0) {
+          setPeerId(data.appliance);
+          setProbeError(false);
+        } else {
+          setProbeError(true);
+        }
+      })
+      .catch(() => {
+        if (live) setProbeError(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, [env.control, host]);
+
+  useEffect(() => {
+    if (!peerId) return;
+    const s = createSecureSession({
+      connector: env.connector({
+        orgId: '',
+        device: peerId,
+        peerId,
+        channel: 'enroll',
+        key: keyPair,
+        ownAddress: () => ownUrl,
+      }),
+      client: WEB_CLIENT,
+      expect: 'any',
+    });
+    s.connect();
+    setSession(s);
+    return () => s.close();
+  }, [env, peerId, keyPair, ownUrl]);
+
+  const finish = useCallback(
+    (accountId: string | null, source: PinSource) => {
+      if (!peerId) return;
+      const existing = registry.list().find((a) => a.peerId === peerId);
+      const deviceId = existing?.device ?? linkedDeviceId ?? peerId;
+      const next: KnownAppliance = {
+        device: deviceId,
+        orgId: existing?.orgId ?? '',
+        name: existing?.name ?? linkedName ?? host,
+        peerId,
+        pinSource: existing?.pinSource ?? source,
+        enrolled: true,
+        kitPending: false,
+        ownAddress: ownUrl,
+        ...(existing?.purpose !== undefined ? { purpose: existing.purpose } : {}),
+        ...(existing?.accent !== undefined ? { accent: existing.accent } : {}),
+        ...(accountId ? { accountId } : existing?.accountId ? { accountId: existing.accountId } : {}),
+      };
+      try {
+        registry.put(next);
+      } catch (err) {
+        setPinError(err instanceof PinConflictError ? COPY.identity.changedTitle : COPY.claim.errors.failed);
+        return;
+      }
+      window.history.replaceState(null, '', `/?box=${encodeURIComponent(next.device)}`);
+      onEnrolled(next.device);
+    },
+    [peerId, registry, linkedDeviceId, linkedName, host, ownUrl, onEnrolled],
+  );
+
+  if (pinError) {
     return (
       <ConnectionGate
-        title={intent.host}
+        title={linkedName ?? host}
+        text={pinError}
+        actions={
+          <Button variant="primary" size="lg" onClick={onBack}>
+            {COPY.connection.back}
+          </Button>
+        }
+      />
+    );
+  }
+
+  if (probeError) {
+    const boxUrl = `https://${host}/`;
+    return (
+      <ConnectionGate
+        title={linkedName ?? host}
         text={w.handoff.body}
         actions={
           <>
@@ -155,13 +309,58 @@ export function HostedDirectEnroll({
     );
   }
 
+  if (!peerId || !session) {
+    return (
+      <AuthLayout kicker={host} title={linkedName ?? host} sub={w.switcher.connecting} tip={COPY.signIn.tip}>
+        <div className={styles.actions}>
+          <Button variant="link" onClick={onBack}>
+            {COPY.connection.back}
+          </Button>
+        </div>
+      </AuthLayout>
+    );
+  }
+
+  if (way === 'recover') {
+    return (
+      <RecoverScreen
+        device={null}
+        knownAccountId={null}
+        onSubmit={async (input) => {
+          if (input.kit?.appliancePeerId && input.kit.appliancePeerId !== peerId)
+            return COPY.recover.otherWhombat;
+          try {
+            const done = await sessionOps.recoveryEnroll(
+              session,
+              recoveryEnrollRequest({
+                secretKeyHex: input.secretKeyHex,
+                appliancePeerId: peerId,
+                endpointPeerId: keyPair.peerId,
+                accountId: input.accountId,
+                endpoint: { label: label(), platform: 'web' },
+              }),
+            );
+            finish(done.accountId, 'kit');
+            return null;
+          } catch (err) {
+            return COPY.recover.errors[recoveryErrorKey(err)];
+          }
+        }}
+        onBack={() => setWay('screen')}
+      />
+    );
+  }
+
   return (
-    <PinnedDoorEnroll
-      env={env}
-      keyPair={keyPair}
-      registry={registry}
-      intent={intent}
-      onEnrolled={onEnrolled}
+    <ScreenSignInScreen
+      deps={{
+        session,
+        device: null,
+        appliancePeerId: peerId,
+        clientPeerId: keyPair.peerId,
+        endpoint: { label: label(), platform: 'web' },
+      }}
+      onDone={(step) => finish(step.kind === 'enrolled' ? step.output.accountId : null, 'screen')}
       onBack={onBack}
     />
   );

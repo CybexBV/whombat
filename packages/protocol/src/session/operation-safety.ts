@@ -759,6 +759,7 @@ const TABLE = {
   'personalPasskey.register': NEVER,
   'personalPasskey.record': NEVER,
   'personalPasskey.link': NEVER,
+  'personalPasskey.retireLegacy': DESTRUCTIVE,
   // The own address (4.3). The switch is one commit. Looking up a link code only reads; linking acts at control before
   // anything commits here (the same code again for the same account is fine there, but a person checks).
   'ownAddress.status': READ,

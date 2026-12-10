@@ -664,6 +664,13 @@ interface WorldState {
   trialUsed?: string[];
   /** The passkeys control keeps for Mara's account (CL-11, CL-117). */
   controlPasskeys?: FakeControlPasskey[];
+  yourKey?: {
+    credentialId: string;
+    rpId: 'app.whombat.com';
+    ownerHandle: string;
+    createdAt: string;
+    appliancesCount: number;
+  } | null;
   /** Your passkey's lists as control keeps them, by credential id (Whombat one-passkey.md). */
   personalLists?: Record<string, PersonalPasskeyList>;
   /** The passkey-locked recovery kits control keeps for the account (backup-options.md AP-6815). */
@@ -2273,6 +2280,28 @@ export async function createFakeWorld(): Promise<FakeWorld> {
           if (state.passkeyFaults?.controlDown)
             return err(503, 'unavailable', 'Whombat Link can’t be reached.', { code: 'unavailable' });
           return json(200, state.personalLists?.[r.response.id] ?? { record: null, places: [] });
+        }
+        case 'personalPasskey.retireLegacy': {
+          const keepId = String(input.keepCredentialId ?? '');
+          const keep = (a.passkeys ?? []).find(
+            (p) => !p.removed && p.id === keepId && p.rpId === 'app.whombat.com',
+          );
+          if (!keep) return err(403, 'forbidden', 'The passkey didn’t verify.', { code: 'passkey_invalid' });
+          const removed: { id: string; rpId: string | null; name: string }[] = [];
+          for (const p of a.passkeys ?? []) {
+            if (
+              !p.removed &&
+              p.accountId === keep.accountId &&
+              p.id !== keep.id &&
+              p.rpId != null &&
+              p.rpId !== 'app.whombat.com'
+            ) {
+              p.removed = true;
+              removed.push({ id: p.id, rpId: p.rpId ?? null, name: p.name });
+            }
+          }
+          save();
+          return json(200, { removed });
         }
         /* The claim on a community box's own page (CT-1301; AP-5430), the runtime's checks in its order. */
         case 'enroll.claim.local.start': {
@@ -4091,6 +4120,31 @@ export async function createFakeWorld(): Promise<FakeWorld> {
     async passkeys() {
       guard();
       return later([...(state.controlPasskeys ?? [])]);
+    },
+    async yourKey() {
+      guard();
+      if (!state.signedIn) throw new ControlError('signed_out', 'Sign in again.');
+      return later(state.yourKey ?? null);
+    },
+    async setYourKey(body) {
+      guard();
+      if (!state.signedIn) throw new ControlError('signed_out', 'Sign in again.');
+      const next = {
+        credentialId: body.credentialId,
+        rpId: 'app.whombat.com' as const,
+        ownerHandle: body.ownerHandle,
+        createdAt: new Date().toISOString(),
+        appliancesCount: Object.keys(state.appliances).length,
+      };
+      state.yourKey = next;
+      save();
+      return later(next);
+    },
+    async clearYourKey() {
+      guard();
+      if (!state.signedIn) throw new ControlError('signed_out', 'Sign in again.');
+      state.yourKey = null;
+      save();
     },
     async putPasskeyOwner(id, record) {
       guard();

@@ -69,8 +69,8 @@ Whombat Team.
 - You can’t turn remote help on, read the help code, approve support or download what support did.
 - You never type a password or a code for the person: a Wi-Fi password goes on a card, a mail server's password
   and an account link code on the page.
-- An address can change 3 times a year, only with Whombat Link on. The old one works 30 days, and each device needs a
-  passkey for the new address.
+- An address can change 3 times a year, only with Whombat Link on. The old one works 30 days; their single
+  app.whombat.com passkey keeps working across the change.
 - Tailscale signs the box out after a few months unless key expiry is turned off in Tailscale’s admin console.
 - Going back from Beta to Production keeps the current version until Production has a newer one.
 
@@ -90,7 +90,7 @@ Whombat Team.
   hours, for work to finish, for a backup (a lasting database change), or Whombat holds it back. “Didn’t work · still
   on the previous version” means it went back by itself; nothing is lost.
 - “Why can’t I reach it away from home?” → `reach.get`. Link off or ended, Tailscale signed out, or the page’s reach
-  from anywhere off. A new address needs a new passkey on each device.
+  from anywhere off.
 - “It’s slow” → `host.metrics`, then `services.list` for what runs.
 - “Emails stopped” → `host.mail` and whether Link is on.
 - “Voice typing doesn’t work” → `voice.get`: no model downloaded, not enough room, or a damaged download.

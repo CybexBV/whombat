@@ -49,14 +49,11 @@ import {
   type NearbyClaimStep,
   nearbyClaimStep,
   openDecision,
-  PASSKEY_PREPARED_MS,
-  PasskeyCancelled,
   type PasskeySignInOutcome,
   type PersonalSignIn,
   PHONE_SIGNIN_PATH,
   PinConflictError,
   type PinSource,
-  type PreparedPasskeySignIn,
   pairingFingerprint,
   parseAddDeviceLink,
   parseApplianceLinkPath,
@@ -64,7 +61,6 @@ import {
   passkeyFailureDetail,
   passkeySignIn,
   pinnedRecord,
-  preparePasskeySignIn,
   readVerifyFragment as readFragment,
   readGoogleReturn,
   recoverAppliance,
@@ -137,7 +133,6 @@ import {
   type KitInput,
   PairScreen,
   PasskeyProgressScreen,
-  type PasskeySignIn,
   PasskeyStopScreen,
   RecoverScreen,
   RecoveryKitScreen,
@@ -158,6 +153,7 @@ import {
 } from './UnifiedEntry';
 import {
   keepWebPersonalSignedIn,
+  openAllWithPersonalPasskey,
   openEnrollSession,
   openWebPersonalEnroll,
   renderPersonalResult,
@@ -282,8 +278,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
     setKey(await loadOrCreateEndpointKey().catch(() => 'unsupported' as const));
   }, []);
 
-  // Passkeys (PK-04, AP-792): control's options made ready ahead, the flow, and where it ends.
-  const prepared = useRef<PreparedPasskeySignIn | null>(null);
+  // Passkey sign-in flow and result state.
   const [passkeyStep, setPasskeyStep] = useState<{ opening: { name: string | null } | null } | null>(null);
   const [passkeyStop, setPasskeyStop] = useState<Extract<PasskeySignInOutcome, { kind: 'setup' }> | null>(
     null,
@@ -295,18 +290,6 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
   /** What the list says after a passkey that couldn't open a Whombat (not in the organization, retired). */
   const [passkeyNote, setPasskeyNote] = useState<string | null>(null);
   const endpointKey = key && typeof key !== 'string' ? key : null;
-  const preparePasskey = useCallback(() => {
-    if (!endpointKey) return;
-    const p = prepared.current;
-    if (p && p.endpoint === endpointKey.peerId && Date.now() - p.at < PASSKEY_PREPARED_MS) return;
-    preparePasskeySignIn(env.control, endpointKey.peerId).then(
-      (next) => {
-        prepared.current = next;
-      },
-      // The click asks again (and says what's wrong then).
-      () => {},
-    );
-  }, [env, endpointKey]);
   const runPasskey = useCallback(
     async (request: { conditional?: boolean; signal?: AbortSignal } = {}) => {
       if (!endpointKey) return;
@@ -332,19 +315,16 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
               if (step === 'opening') setPasskeyStep({ opening: { name: appliance?.name ?? null } });
             },
           },
-          { prepared: prepared.current, ...request },
+          request,
         );
       } catch (error) {
         setPasskeyStep(null);
-        // A dismissed prompt left the challenge unused: the next click uses it.
-        if (!(error instanceof PasskeyCancelled)) prepared.current = null;
         // Its Whombat is gone: the next Whombat this browser opens offers a new passkey.
         if (passkeyErrorOf(error) === 'gone') PASSKEY_NUDGE.owe();
         if (passkeyErrorOf(error) === 'failed')
           console.warn('passkey: sign-in failed', passkeyFailureDetail(error));
         throw signInFailure(error, request, picked);
       }
-      prepared.current = null;
       setPasskeyStep(null);
       if (outcome.kind === 'personal') {
         const kept = keepWebPersonalSignedIn(activeReg(), outcome.personal);
@@ -392,13 +372,28 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
     },
     [cloud, env, endpointKey, navigate],
   );
-  const passkeySignInProps = useMemo<PasskeySignIn | undefined>(
-    () =>
-      webAuthnExists()
-        ? { prepare: preparePasskey, signIn: runPasskey, conditional: () => PASSKEYS.supportsConditional() }
-        : undefined,
-    [preparePasskey, runPasskey],
-  );
+  const runMemberPasskey = useCallback(async () => {
+    if (!endpointKey) return;
+    const directReg = createRegistry('direct');
+    const { result, kept } = await openAllWithPersonalPasskey({
+      env,
+      keyPair: endpointKey,
+      registry: directReg,
+    });
+    setDirectRev((n) => n + 1);
+    const openedCount = kept.opened.length + kept.homes.length;
+    if (kept.needsResult) {
+      setPersonalResult({ result, openedCount });
+      return;
+    }
+    setPersonalResult(null);
+    if (kept.opened.length === 0 && kept.homes[0]) {
+      navigate(kept.homes.length === 1 ? homeBoxPath(kept.homes[0]) : WHOMBATS);
+      return;
+    }
+    navigate(kept.opened.length >= 2 ? '/all' : '/');
+  }, [env, endpointKey, navigate]);
+
   useEffect(() => {
     if (url.pathname !== WHOMBATS) setPasskeyNote(null);
   }, [url.pathname]);
@@ -467,7 +462,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
       ...personalResult,
       navigate,
       onClear: () => setPersonalResult(null),
-      onRetry: () => void runPasskey().catch(() => {}),
+      onRetry: () => void (cloud ? runPasskey : runMemberPasskey)().catch(() => {}),
       onSignInBox: setPendingDirectIntent,
     });
   if (passkeyStop && cloud) {
@@ -531,7 +526,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
     return (
       <SignInScreen
         onSend={(email) => env.control.requestSignInLink(email, next)}
-        {...(passkeySignInProps && { passkey: passkeySignInProps })}
+        {...(webAuthnExists() && { onMemberPasskey: runMemberPasskey })}
         onLookAround={() => setLookAround(true)}
         onAdd={() => navigate('/add')}
       />
@@ -574,7 +569,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
       rekey={rekey}
       googleBack={googleBack}
       note={passkeyNote}
-      {...(passkeySignInProps && { onPasskey: () => runPasskey() })}
+      {...(webAuthnExists() && { onPasskey: () => runPasskey() })}
     />
   );
 }
@@ -800,6 +795,7 @@ function SignedIn({
         bump((n) => n + 1);
         navigate(to ?? '/');
       }}
+      onMigrate={() => navigate('/migrate')}
       onEnrolledChanged={() => bump((n) => n + 1)}
       onForget={(device) => {
         forgetHere(device);
@@ -816,7 +812,23 @@ function SignedIn({
   if (path === WHOMBATS) return manage;
   // The organization's old list: its Whombats are on Manage your Whombats now.
   if (path === '/appliances') return <ReplaceTo to={WHOMBATS} />;
-  const account = accountRoute({ env, cloud, path, search, navigate, signOut });
+  const account = accountRoute({
+    env,
+    cloud,
+    keyPair,
+    registry,
+    path,
+    search,
+    navigate,
+    signOut,
+    onOpenBox: (device) => {
+      preparing.clear();
+      registry.setLastUsed(device);
+      bump((n) => n + 1);
+      navigate('/');
+    },
+    onEnrolledChanged: () => bump((n) => n + 1),
+  });
   if (account) return account;
   if (path === '/appliances/link')
     return (
@@ -1507,6 +1519,7 @@ function KitFlow({
       applianceName={known.name ?? known.device}
       device={known.device}
       appliancePeerId={known.peerId}
+      endpointPeerId={keyPair.peerId}
       control={env.control}
       platform={webAuthnExists() ? PASSKEYS : null}
       onDone={onDone}
@@ -1548,6 +1561,7 @@ function StartFlow({
         platform={webAuthnExists() ? PASSKEYS : null}
         email={email}
         thisPeerId={known.peerId}
+        endpointPeerId={keyPair.peerId}
         thisName={known.name ?? null}
         device={known.device}
         {...(later ? { later } : {})}

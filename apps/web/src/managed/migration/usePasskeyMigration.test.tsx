@@ -1,0 +1,746 @@
+/**
+ * Live orchestration tests for `usePasskeyMigration`:
+ * - end-to-end in-place `adopt` of a Control `SPK` (`wo1:`) passkey when localStorage `PERSONAL_LIST` is empty,
+ * - never calling WebAuthn `forget` during per-box legacy retirement,
+ * - unlocking `backups_pending` when `retireLegacy` answers `backup_not_verified`,
+ * - never deleting legacy Control passkeys that lock archived/retired Whombat backup kits.
+ */
+import { act, renderHook, waitFor } from '@testing-library/react';
+import type {
+  ApplianceRegistry,
+  ControlSession,
+  KnownAppliance,
+  Passkey,
+  YourKeyHint,
+} from '@whombat/client/managed';
+import { OperationError } from '@whombat/client/session';
+import { KIT_PRF_SALT_V2_B64 } from '@whombat/core/backup';
+import {
+  HOSTED_APP_RP_ID,
+  newPasskeyOwner,
+  sealPasskeyOwner,
+  signOwnerPasskey,
+  signYourKeyBind,
+} from '@whombat/protocol/session';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ManagedEnvironment } from '../connect';
+import type { EndpointKey } from '../keys';
+
+const mocks = vi.hoisted(() => ({
+  linkPersonalPasskey: vi.fn(),
+  publishPersonalPasskeyList: vi.fn(),
+  confirmPasskeyBackupCheck: vi.fn(),
+  forget: vi.fn(),
+  prf: vi.fn(),
+  passkeysList: vi.fn(),
+  backupStatus: vi.fn(),
+  backupPasskeyKeySet: vi.fn(),
+  backupPasskeyVerifyBegin: vi.fn(),
+  retireLegacy: vi.fn(),
+  personalListGet: vi.fn(),
+  personalListPut: vi.fn(),
+  personalListUnlinked: vi.fn(),
+  readWebOwnHomeBoxes: vi.fn(),
+}));
+
+vi.mock('@whombat/client/managed', async (original) => ({
+  ...(await original<typeof import('@whombat/client/managed')>()),
+  linkPersonalPasskey: mocks.linkPersonalPasskey,
+  publishPersonalPasskeyList: mocks.publishPersonalPasskeyList,
+  confirmPasskeyBackupCheck: mocks.confirmPasskeyBackupCheck,
+}));
+
+vi.mock('@whombat/client/session', async (original) => {
+  const real = await original<typeof import('@whombat/client/session')>();
+  return {
+    ...real,
+    createSecureSession: () => {
+      const openState = {
+        status: 'open' as const,
+        info: {
+          account: { id: 'acc_owner' },
+          protocol: { major: 1, minor: 128 },
+        },
+      };
+      return {
+        connect: vi.fn(),
+        close: vi.fn(),
+        state: () => openState,
+        onState: () => () => {},
+      };
+    },
+    sessionOps: {
+      ...real.sessionOps,
+      passkeysList: mocks.passkeysList,
+      backupStatus: mocks.backupStatus,
+      backupPasskeyKeySet: mocks.backupPasskeyKeySet,
+      backupPasskeyVerifyBegin: mocks.backupPasskeyVerifyBegin,
+      personalPasskeyRetireLegacy: mocks.retireLegacy,
+    },
+  };
+});
+
+vi.mock('../passkeyEnv', () => ({
+  PASSKEYS: {
+    forget: mocks.forget,
+    get: vi.fn(),
+    create: vi.fn(),
+    prf: mocks.prf,
+  },
+}));
+
+vi.mock('../personalPasskey', () => ({
+  PERSONAL_LIST: {
+    get: mocks.personalListGet,
+    put: mocks.personalListPut,
+    unlinked: mocks.personalListUnlinked,
+  },
+}));
+
+vi.mock('../../features/homeBoxApp/stores', async (original) => ({
+  ...(await original<typeof import('../../features/homeBoxApp/stores')>()),
+  readWebOwnHomeBoxes: mocks.readWebOwnHomeBoxes,
+}));
+
+const { usePasskeyMigration } = await import('./usePasskeyMigration');
+
+const PEER_WORK = '12D3KooWQ3BpNQUAmF3wTbNsGDk2RJhC9k1H7rpu97Vb2Q6hRfmQ';
+const PEER_RETIRED = '12D3KooWRetiredBox1111111111111111111111111111111111';
+const ACCOUNT_ID = 'acct_mara_123';
+
+function makeOwnerPasskey(credId: string) {
+  const owner = newPasskeyOwner();
+  const prf = new Uint8Array(32).fill(7);
+  const record = signOwnerPasskey(
+    {
+      kind: 'whombat.owner-passkey/1',
+      credentialId: credId,
+      userHandle: owner.userHandle,
+      publicKey: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      revision: 1,
+      appliances: [PEER_WORK],
+      sealedSeed: sealPasskeyOwner(owner.seed, prf, credId),
+    },
+    owner.seed,
+  );
+  const issuedAt = Date.now();
+  const proof = signYourKeyBind(
+    { accountId: ACCOUNT_ID, credentialId: credId, ownerHandle: owner.userHandle, issuedAt },
+    owner.seed,
+  );
+  return {
+    owner,
+    record,
+    yourKeyBind: { credentialId: credId, ownerHandle: owner.userHandle, issuedAt, proof },
+  };
+}
+
+function makeRegistry(items: KnownAppliance[]): ApplianceRegistry {
+  return {
+    list: () => items,
+    get: (d: string) => items.find((i) => i.device === d) ?? null,
+    put: vi.fn(),
+    remove: vi.fn(),
+  } as unknown as ApplianceRegistry;
+}
+
+const cloudSession = {
+  account: { accountId: ACCOUNT_ID, email: 'mara@example.com', name: 'Mara' },
+} as unknown as ControlSession;
+
+const keyPair = {
+  peerId: '12D3KooWBrowserEndpoint11111111111111111111111111111',
+  identity: {
+    peerId: '12D3KooWBrowserEndpoint11111111111111111111111111111',
+    privateKey: new Uint8Array(32),
+  },
+} as unknown as EndpointKey;
+
+describe('usePasskeyMigration', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.personalListGet.mockReturnValue(null);
+    mocks.personalListUnlinked.mockReturnValue([]);
+    mocks.readWebOwnHomeBoxes.mockReturnValue([]);
+    mocks.publishPersonalPasskeyList.mockResolvedValue(undefined);
+    mocks.forget.mockResolvedValue(undefined);
+    vi.stubGlobal(
+      'confirm',
+      vi.fn(() => true),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('adopts an existing SPK wo1: passkey end-to-end when localStorage PERSONAL_LIST is empty', async () => {
+    const spk = makeOwnerPasskey('cred_spk_1');
+    const controlPasskey: Passkey = {
+      id: 'cred_spk_1',
+      name: 'MacBook Shared Key',
+      appliance: PEER_WORK,
+      createdAt: '2026-01-01T00:00:00Z',
+      lastUsedAt: null,
+      owner: spk.record,
+    };
+    const setYourKey = vi.fn(
+      async (): Promise<YourKeyHint> => ({
+        credentialId: 'cred_spk_1',
+        ownerHandle: spk.owner.userHandle,
+        rpId: HOSTED_APP_RP_ID,
+        createdAt: '2026-01-01T00:00:00Z',
+        appliancesCount: 1,
+      }),
+    );
+    const env = {
+      connector: vi.fn(() => ({})),
+      control: {
+        linkAccount: vi.fn(async () => ({
+          plan: { state: 'active', boxes: 1 },
+          boxes: [
+            {
+              device: 'dev_work',
+              name: 'Studio Ops',
+              kind: 'whombat',
+              state: 'on',
+              host: 'work.whombat.app',
+              lastSeenAt: Math.floor(Date.now() / 1000),
+              graceEndsAt: null,
+            },
+          ],
+        })),
+        yourKey: vi.fn(async () => null),
+        setYourKey,
+        passkeys: vi.fn(async () => [controlPasskey]),
+        kitEnvelopes: vi.fn(async () => []),
+        deletePasskey: vi.fn(async () => {}),
+      },
+    } as unknown as ManagedEnvironment;
+
+    mocks.passkeysList.mockResolvedValue({
+      passkeys: [
+        {
+          id: 'cred_spk_1',
+          name: 'MacBook Shared Key',
+          accountId: 'acc_owner',
+          rpId: null,
+          ownerHandle: spk.owner.userHandle,
+        },
+      ],
+    });
+    mocks.backupStatus.mockResolvedValue({ summary: { bringBack: { state: 'none' } } });
+    mocks.linkPersonalPasskey.mockResolvedValue({
+      credentialId: 'cred_spk_1',
+      list: { record: spk.record, places: [{ appliance: PEER_WORK, host: 'work.whombat.app' }] },
+      outcomes: [
+        { appliance: PEER_WORK, name: 'Studio Ops', kind: 'linked', passkey: null, backups: 'skipped' },
+      ],
+      yourKeyBind: spk.yourKeyBind,
+    });
+
+    const registry = makeRegistry([
+      {
+        device: 'dev_work',
+        orgId: 'org_1',
+        name: 'Studio Ops',
+        peerId: PEER_WORK,
+        pinSource: 'claim',
+        enrolled: true,
+        kitPending: false,
+        ownAddress: 'https://work.whombat.app/',
+      },
+    ]);
+
+    const { result } = renderHook(() =>
+      usePasskeyMigration({ env, cloud: cloudSession, keyPair, registry, onNavigate: vi.fn() }),
+    );
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.summary.keyAction).toBe('adopt');
+    expect(result.current.summary.targetCredentialId).toBe('cred_spk_1');
+
+    await act(async () => {
+      await result.current.linkAllConnected();
+    });
+
+    // Seeded `list` from Control's owner record (not null!) and passed `bindAccountId`.
+    expect(mocks.linkPersonalPasskey).toHaveBeenCalledWith(
+      expect.objectContaining({
+        list: { record: spk.record, places: [] },
+        credentialId: 'cred_spk_1',
+        bindAccountId: ACCOUNT_ID,
+      }),
+    );
+    expect(setYourKey).toHaveBeenCalledWith(spk.yourKeyBind);
+    expect(mocks.publishPersonalPasskeyList).toHaveBeenCalledOnce();
+  });
+
+  it('never calls PASSKEYS.forget on per-box retire and unlocks backups_pending on backup_not_verified', async () => {
+    const unified = makeOwnerPasskey('cred_uni_1');
+    const env = {
+      connector: vi.fn(() => ({})),
+      control: {
+        linkAccount: vi.fn(async () => ({
+          plan: { state: 'active', boxes: 1 },
+          boxes: [
+            {
+              device: 'dev_work',
+              name: 'Studio Ops',
+              kind: 'whombat',
+              state: 'on',
+              host: 'work.whombat.app',
+              lastSeenAt: Math.floor(Date.now() / 1000),
+              graceEndsAt: null,
+            },
+          ],
+        })),
+        yourKey: vi.fn(
+          async (): Promise<YourKeyHint> => ({
+            credentialId: 'cred_uni_1',
+            ownerHandle: unified.owner.userHandle,
+            rpId: HOSTED_APP_RP_ID,
+            createdAt: '2026-01-01T00:00:00Z',
+            appliancesCount: 1,
+          }),
+        ),
+        passkeys: vi.fn(async () => []),
+        kitEnvelopes: vi.fn(async () => []),
+        deletePasskey: vi.fn(async () => {}),
+      },
+    } as unknown as ManagedEnvironment;
+
+    mocks.passkeysList.mockResolvedValue({
+      passkeys: [
+        {
+          id: 'cred_uni_1',
+          name: 'Unified',
+          accountId: 'acc_owner',
+          rpId: HOSTED_APP_RP_ID,
+          ownerHandle: unified.owner.userHandle,
+        },
+        {
+          id: 'cred_old_box',
+          name: 'Old Chrome',
+          accountId: 'acc_owner',
+          rpId: 'work.whombat.app',
+          ownerHandle: null,
+        },
+      ],
+    });
+    // Server claims aggregate verified, so client initially sees ready_to_retire, then server refuses with backup_not_verified.
+    mocks.backupStatus.mockResolvedValue({ summary: { bringBack: { state: 'ready', setup: 'verified' } } });
+    mocks.retireLegacy.mockRejectedValueOnce(
+      new OperationError('personalPasskey.retireLegacy', 409, 'conflict', 'Verify first', {
+        code: 'backup_not_verified',
+      }),
+    );
+
+    const registry = makeRegistry([
+      {
+        device: 'dev_work',
+        orgId: 'org_1',
+        name: 'Studio Ops',
+        peerId: PEER_WORK,
+        pinSource: 'claim',
+        enrolled: true,
+        kitPending: false,
+        ownAddress: 'https://work.whombat.app/',
+      },
+    ]);
+
+    const { result } = renderHook(() =>
+      usePasskeyMigration({ env, cloud: cloudSession, keyPair, registry, onNavigate: vi.fn() }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.summary.boxes[0]?.status).toBe('ready_to_retire');
+
+    await act(async () => {
+      await result.current.retireLegacyOnBox('dev_work');
+    });
+
+    expect(result.current.summary.boxes[0]?.status).toBe('backups_pending');
+    expect(mocks.forget).not.toHaveBeenCalled();
+
+    // Now succeed on retire: still must NOT call PASSKEYS.forget during per-box retire.
+    mocks.retireLegacy.mockResolvedValueOnce({
+      removed: [{ id: 'cred_old_box', rpId: null, name: 'Old Chrome' }],
+    });
+    mocks.backupStatus.mockResolvedValue({
+      summary: { bringBack: { state: 'ready', setup: 'verified', verifiedCredentialIds: ['cred_uni_1'] } },
+    });
+    await act(async () => {
+      await result.current.refresh();
+    });
+    await act(async () => {
+      await result.current.retireLegacyOnBox('dev_work');
+    });
+    expect(mocks.forget).not.toHaveBeenCalled();
+  });
+
+  it('skips deleting legacy Control passkeys that still lock a retired Whombat backup kit', async () => {
+    const unified = makeOwnerPasskey('cred_uni_1');
+    const deletePasskey = vi.fn(async () => {});
+    const env = {
+      connector: vi.fn(() => ({})),
+      control: {
+        linkAccount: vi.fn(async () => ({
+          plan: { state: 'active', boxes: 1 },
+          boxes: [
+            {
+              device: 'dev_work',
+              name: 'Studio Ops',
+              kind: 'whombat',
+              state: 'on',
+              host: 'work.whombat.app',
+              lastSeenAt: Math.floor(Date.now() / 1000),
+              graceEndsAt: null,
+            },
+          ],
+        })),
+        yourKey: vi.fn(
+          async (): Promise<YourKeyHint> => ({
+            credentialId: 'cred_uni_1',
+            ownerHandle: unified.owner.userHandle,
+            rpId: HOSTED_APP_RP_ID,
+            createdAt: '2026-01-01T00:00:00Z',
+            appliancesCount: 1,
+          }),
+        ),
+        passkeys: vi.fn(
+          async (): Promise<Passkey[]> => [
+            {
+              id: 'pk_protected',
+              name: 'Old Laptop (Retired Kit)',
+              appliance: null,
+              createdAt: '2026-01-01T00:00:00Z',
+              lastUsedAt: null,
+              owner: null,
+            },
+            {
+              id: 'pk_safe',
+              name: 'Old Browser',
+              appliance: null,
+              createdAt: '2026-01-01T00:00:00Z',
+              lastUsedAt: null,
+              owner: null,
+            },
+          ],
+        ),
+        kitEnvelopes: vi.fn(async () => [
+          {
+            id: 'kit_1',
+            credentialId: 'pk_protected',
+            rpId: HOSTED_APP_RP_ID,
+            appliance: PEER_RETIRED,
+            whombatName: 'Retired Studio',
+            retired: true,
+            salt: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+            generation: 1,
+            envelope: 'wbkit1.aaa.bbb',
+            createdAt: '2026-01-01T00:00:00Z',
+          },
+        ]),
+        deletePasskey,
+      },
+    } as unknown as ManagedEnvironment;
+
+    mocks.passkeysList.mockResolvedValue({
+      passkeys: [
+        {
+          id: 'cred_uni_1',
+          name: 'Unified',
+          accountId: 'acc_owner',
+          rpId: HOSTED_APP_RP_ID,
+          ownerHandle: unified.owner.userHandle,
+        },
+      ],
+    });
+    mocks.backupStatus.mockResolvedValue({ summary: { bringBack: { state: 'none' } } });
+
+    const registry = makeRegistry([
+      {
+        device: 'dev_work',
+        orgId: 'org_1',
+        name: 'Studio Ops',
+        peerId: PEER_WORK,
+        pinSource: 'claim',
+        enrolled: true,
+        kitPending: false,
+        ownAddress: 'https://work.whombat.app/',
+      },
+    ]);
+
+    const { result } = renderHook(() =>
+      usePasskeyMigration({ env, cloud: cloudSession, keyPair, registry, onNavigate: vi.fn() }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.summary.protectedControlPasskeyIds).toEqual(['pk_protected']);
+    expect(result.current.summary.legacyControlPasskeys.map((p) => p.id)).toEqual(['pk_safe']);
+
+    await act(async () => {
+      await result.current.removeLegacyControlPasskeys();
+    });
+
+    expect(deletePasskey).toHaveBeenCalledTimes(1);
+    expect(deletePasskey).toHaveBeenCalledWith('pk_safe');
+    expect(deletePasskey).not.toHaveBeenCalledWith('pk_protected');
+  });
+
+  it('recovers from backup_passkey_saving in verifyBackups by arming and verifying in one PRF touch', async () => {
+    const unified = makeOwnerPasskey('cred_uni_1');
+    const env = {
+      connector: vi.fn(() => ({})),
+      control: {
+        linkAccount: vi.fn(async () => ({
+          plan: { state: 'active', boxes: 1 },
+          boxes: [
+            {
+              device: 'dev_work',
+              name: 'Studio Ops',
+              kind: 'whombat',
+              state: 'on',
+              host: 'work.whombat.app',
+              lastSeenAt: Math.floor(Date.now() / 1000),
+              graceEndsAt: null,
+            },
+          ],
+        })),
+        yourKey: vi.fn(
+          async (): Promise<YourKeyHint> => ({
+            credentialId: 'cred_uni_1',
+            ownerHandle: unified.owner.userHandle,
+            rpId: HOSTED_APP_RP_ID,
+            createdAt: '2026-01-01T00:00:00Z',
+            appliancesCount: 1,
+          }),
+        ),
+        passkeys: vi.fn(async () => []),
+        kitEnvelopes: vi.fn(async () => []),
+        deletePasskey: vi.fn(async () => {}),
+      },
+    } as unknown as ManagedEnvironment;
+
+    mocks.passkeysList.mockResolvedValue({
+      passkeys: [
+        {
+          id: 'cred_uni_1',
+          name: 'Unified',
+          accountId: 'acc_owner',
+          rpId: HOSTED_APP_RP_ID,
+          ownerHandle: unified.owner.userHandle,
+        },
+      ],
+    });
+    mocks.backupStatus.mockResolvedValue({ summary: { bringBack: { state: 'ready', setup: 'verify' } } });
+    const check = {
+      credentialId: 'cred_uni_1',
+      salt: KIT_PRF_SALT_V2_B64,
+      envelope: 'wbkit1.a.b',
+      challenge: 'wbkit1.c.d',
+    };
+    mocks.backupPasskeyVerifyBegin
+      .mockRejectedValueOnce(
+        new OperationError('backup.passkeyVerify.begin', 409, 'conflict', 'Still saving', {
+          code: 'backup_passkey_saving',
+        }),
+      )
+      .mockResolvedValueOnce(check);
+    mocks.backupPasskeyKeySet.mockResolvedValue({ bringBack: { state: 'ready', setup: 'verify' } });
+    mocks.prf.mockResolvedValue({ credentialId: 'cred_uni_1', output: new Uint8Array(32).fill(9) });
+    mocks.confirmPasskeyBackupCheck.mockResolvedValue({ state: 'ready', setup: 'verified' });
+
+    const registry = makeRegistry([
+      {
+        device: 'dev_work',
+        orgId: 'org_1',
+        name: 'Studio Ops',
+        peerId: PEER_WORK,
+        pinSource: 'claim',
+        enrolled: true,
+        kitPending: false,
+        ownAddress: 'https://work.whombat.app/',
+      },
+    ]);
+
+    const { result } = renderHook(() =>
+      usePasskeyMigration({ env, cloud: cloudSession, keyPair, registry, onNavigate: vi.fn() }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.summary.boxes[0]?.status).toBe('backups_pending');
+
+    await act(async () => {
+      await result.current.verifyBackups('dev_work');
+    });
+
+    expect(mocks.prf).toHaveBeenCalledTimes(1);
+    expect(mocks.backupPasskeyKeySet).toHaveBeenCalledTimes(1);
+    expect(mocks.backupPasskeyVerifyBegin).toHaveBeenCalledTimes(2);
+    expect(mocks.confirmPasskeyBackupCheck).toHaveBeenCalledTimes(1);
+    expect(result.current.error).toBeNull();
+  });
+
+  it('fails closed when kitEnvelopes fails, never calls forget when deletePasskey fails, and hydrates linked Home boxes across reloads', async () => {
+    const unified = makeOwnerPasskey('cred_uni_1');
+    const deletePasskey = vi.fn().mockRejectedValue(new Error('network blip'));
+    const envFailKits = {
+      connector: vi.fn(() => ({})),
+      control: {
+        linkAccount: vi.fn(async () => ({
+          plan: { state: 'active', boxes: 1 },
+          boxes: [
+            {
+              device: 'dev_work',
+              name: 'Studio Ops',
+              kind: 'whombat',
+              state: 'on',
+              host: 'work.whombat.app',
+              lastSeenAt: Math.floor(Date.now() / 1000),
+              graceEndsAt: null,
+            },
+          ],
+        })),
+        yourKey: vi.fn(
+          async (): Promise<YourKeyHint> => ({
+            credentialId: 'cred_uni_1',
+            ownerHandle: unified.owner.userHandle,
+            rpId: HOSTED_APP_RP_ID,
+            createdAt: '2026-01-01T00:00:00Z',
+            appliancesCount: 1,
+          }),
+        ),
+        passkeys: vi.fn(
+          async (): Promise<Passkey[]> => [
+            {
+              id: 'pk_safe',
+              name: 'Old Browser',
+              appliance: null,
+              createdAt: '2026-01-01T00:00:00Z',
+              lastUsedAt: null,
+              owner: null,
+            },
+          ],
+        ),
+        kitEnvelopes: vi.fn(async () => {
+          throw new Error('503');
+        }),
+        deletePasskey,
+      },
+    } as unknown as ManagedEnvironment;
+
+    mocks.passkeysList.mockResolvedValue({
+      passkeys: [
+        {
+          id: 'cred_uni_1',
+          name: 'Unified',
+          accountId: 'acc_owner',
+          rpId: HOSTED_APP_RP_ID,
+          ownerHandle: unified.owner.userHandle,
+        },
+      ],
+    });
+    mocks.backupStatus.mockResolvedValue({ summary: { bringBack: { state: 'none' } } });
+    // Even without `homeBoxes`, a persisted PERSONAL_LIST naming a Home box hydrates it as `done` across reloads!
+    const PEER_HOMEBOX = '12D3KooWHomeBoxPeer111111111111111111111111111111111';
+    const recordWithHome = signOwnerPasskey(
+      {
+        kind: 'whombat.owner-passkey/1',
+        credentialId: 'cred_uni_1',
+        userHandle: unified.owner.userHandle,
+        publicKey: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+        revision: 2,
+        appliances: [PEER_WORK, PEER_HOMEBOX],
+        sealedSeed: unified.record.sealedSeed,
+      },
+      unified.owner.seed,
+    );
+    mocks.personalListGet.mockReturnValue({ record: recordWithHome, places: [] });
+    mocks.readWebOwnHomeBoxes.mockReturnValue([
+      {
+        box: PEER_HOMEBOX,
+        device: 'dev_homebox',
+        name: 'Whombat Home',
+        role: 'owner',
+        host: 'house.whombat.app',
+        addedAt: '2026-01-01T00:00:00Z',
+      },
+    ]);
+    (envFailKits.control.linkAccount as ReturnType<typeof vi.fn>).mockResolvedValue({
+      plan: { state: 'active', boxes: 2 },
+      boxes: [
+        {
+          device: 'dev_work',
+          name: 'Studio Ops',
+          kind: 'whombat',
+          state: 'on',
+          host: 'work.whombat.app',
+          lastSeenAt: Math.floor(Date.now() / 1000),
+          graceEndsAt: null,
+        },
+        {
+          device: 'dev_homebox',
+          name: 'Whombat Home',
+          kind: 'homebox',
+          state: 'on',
+          host: 'house.whombat.app',
+          lastSeenAt: Math.floor(Date.now() / 1000),
+          graceEndsAt: null,
+        },
+      ],
+    });
+
+    const registry = makeRegistry([
+      {
+        device: 'dev_work',
+        orgId: 'org_1',
+        name: 'Studio Ops',
+        peerId: PEER_WORK,
+        pinSource: 'claim',
+        enrolled: true,
+        kitPending: false,
+        ownAddress: 'https://work.whombat.app/',
+      },
+    ]);
+
+    const { result, unmount } = renderHook(() =>
+      usePasskeyMigration({ env: envFailKits, cloud: cloudSession, keyPair, registry, onNavigate: vi.fn() }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.summary.boxes.find((b) => b.device === 'dev_homebox')?.status).toBe('done');
+    expect(result.current.summary.canRemoveLegacyControl).toBe(false);
+    await act(async () => {
+      await result.current.removeLegacyControlPasskeys();
+    });
+    expect(deletePasskey).not.toHaveBeenCalled();
+    expect(mocks.forget).not.toHaveBeenCalled();
+    unmount();
+
+    // Now kitEnvelopes loads empty, but deletePasskey fails: MUST NOT call PASSKEYS.forget or show success notice!
+    const envFailDelete = {
+      ...envFailKits,
+      control: {
+        ...envFailKits.control,
+        kitEnvelopes: vi.fn(async () => []),
+      },
+    } as unknown as ManagedEnvironment;
+
+    const hook2 = renderHook(() =>
+      usePasskeyMigration({
+        env: envFailDelete,
+        cloud: cloudSession,
+        keyPair,
+        registry,
+        onNavigate: vi.fn(),
+      }),
+    );
+    await waitFor(() => expect(hook2.result.current.loading).toBe(false));
+    expect(hook2.result.current.summary.canRemoveLegacyControl).toBe(true);
+    await act(async () => {
+      await hook2.result.current.removeLegacyControlPasskeys();
+    });
+    expect(deletePasskey).toHaveBeenCalledWith('pk_safe');
+    expect(mocks.forget).not.toHaveBeenCalled();
+    expect(hook2.result.current.notice).toBeNull();
+    expect(hook2.result.current.error).not.toBeNull();
+  });
+});

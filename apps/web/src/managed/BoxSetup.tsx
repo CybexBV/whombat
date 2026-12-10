@@ -29,6 +29,7 @@ import {
   tailscaleView,
 } from '@whombat/client';
 import {
+  ACCOUNT_SITE_URL,
   type BOX_APP_STEPS,
   type BoxSetupStep,
   boxPasskeySetupProblem,
@@ -46,7 +47,8 @@ import {
   PRIVACY_PAGE_URL,
   runLocalClaim,
 } from '@whombat/client/managed';
-import { type ApplianceSession, createSecureSession } from '@whombat/client/session';
+import { type ApplianceSession, createSecureSession, sessionOps } from '@whombat/client/session';
+import { unifiedWords } from '@whombat/client/unified';
 import { DEFAULT_AGENT_NAME } from '@whombat/core/domain';
 import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Button, ButtonLink } from '../components/Button';
@@ -71,7 +73,7 @@ import { WEB_CLIENT } from './connect';
 import { type EndpointKey, browserLabel as label } from './keys';
 import { LettersInput } from './LettersInput';
 import { PASSKEYS } from './passkeyEnv';
-import { personalPasskeyHere, usePersonalPasskeySetup } from './personalPasskey';
+import { canCreatePersonalPasskeyHere, usePersonalPasskeySetup } from './personalPasskey';
 
 const T = BOX_SETUP_TEXT;
 
@@ -122,8 +124,10 @@ export function BoxSetup({
   // The email came along from the account site: Who are you? isn't asked (the name is, on the claim, if it didn't).
   const knowsAccount = Boolean(prefill?.email);
   const steps = boxSetupSteps({ atAddress, fromLink: prefill?.fromLink ?? false, knowsAccount });
-  // At a Whombat's own address the passkey step is your passkey, one for every Whombat you're in.
-  const personal = atAddress && personalPasskeyHere(env.ownAddress?.() ?? null);
+  // New passkeys are only created at app.whombat.com (never on *.whombat.app subdomains).
+  const ownHost = env.ownAddress?.() ?? null;
+  const personal = atAddress && canCreatePersonalPasskeyHere(ownHost);
+  const handoffToApp = atAddress && ownHost !== null && !personal;
   const stepWords = (s: (typeof steps)[number]) =>
     s === 'passkey' && personal ? PERSONAL_PASSKEY_TEXT.setup.step : T.steps[s];
   const [stage, setStage] = useState<Stage>('letters');
@@ -266,7 +270,15 @@ export function BoxSetup({
 
       <main className={ob.main}>
         {claimed ? (
-          !app ? null : stage === 'passkey' && personal ? (
+          !app ? null : stage === 'passkey' && handoffToApp && ownHost ? (
+            <AppPasskeyHandoffStep
+              session={app}
+              host={ownHost}
+              appliance={known.peerId}
+              kicker={kicker}
+              onDone={onDone}
+            />
+          ) : stage === 'passkey' && personal ? (
             <PersonalPasskeyStep
               session={app}
               appliance={known.peerId}
@@ -519,6 +531,66 @@ function PasskeyStep({
         </Button>
         <Button variant="primary" size="xl" padX={22} padY={12} disabled={busy} onClick={() => void make()}>
           {busy ? t.making : t.make}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * On a `<name>.whombat.app` subdomain after an emergency direct claim, hand off to `app.whombat.com` so the single
+ * passkey is created under `app.whombat.com` instead of spawning a legacy subdomain or `whombat.app` passkey.
+ */
+function AppPasskeyHandoffStep({
+  session,
+  host,
+  appliance,
+  kicker,
+  onDone,
+}: {
+  session: ApplianceSession;
+  host: string;
+  appliance: string;
+  kicker: string;
+  onDone: () => void;
+}) {
+  const { locale } = useWebI18n();
+  const signIn = unifiedWords(locale).signIn;
+  const handoff = unifiedWords(locale).handoff;
+  const [opening, setOpening] = useState(false);
+
+  const openInApp = async () => {
+    setOpening(true);
+    const fallback = `${ACCOUNT_SITE_URL}/?open=${encodeURIComponent(host)}#peer=${encodeURIComponent(appliance)}`;
+    try {
+      const created = await sessionOps.linkCreate(session).catch(() => null);
+      if (created?.link) {
+        const u = new URL(created.link);
+        window.location.assign(`${ACCOUNT_SITE_URL}${u.pathname}${u.hash}`);
+        return;
+      }
+      window.location.assign(fallback);
+    } finally {
+      setOpening(false);
+    }
+  };
+
+  return (
+    <div className={ob.content} data-step="passkey" data-passkey-handoff="">
+      <Header kicker={kicker} title={signIn.subdomainMovedTitle} sub={signIn.subdomainPasskeyRetired} />
+      <div className={ob.footer}>
+        <Button variant="secondary" size="xl" padY={12} disabled={opening} onClick={onDone}>
+          {PERSONAL_PASSKEY_TEXT.setup.later}
+        </Button>
+        <Button
+          variant="primary"
+          size="xl"
+          padX={22}
+          padY={12}
+          disabled={opening}
+          onClick={() => void openInApp()}
+        >
+          {handoff.openApp}
         </Button>
       </div>
     </div>

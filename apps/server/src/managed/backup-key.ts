@@ -269,7 +269,10 @@ const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
  */
 export function bringBackFrom(input: {
   status: Pick<BackupServiceStatus, 'destination' | 'kitGeneration'> | null | undefined;
-  keys: readonly (Pick<BackupPasskeyKeyRow, 'generation' | 'storedAt'> & { verifiedAt?: Date | null })[];
+  keys: readonly (Pick<BackupPasskeyKeyRow, 'generation' | 'storedAt'> & {
+    credentialId?: string;
+    verifiedAt?: Date | null;
+  })[];
   state: {
     detailsDigest: string | null;
     paperDigest: string | null;
@@ -280,6 +283,9 @@ export function bringBackFrom(input: {
   const { status, keys, state } = input;
   const backups = !!status?.destination.configured && status.destination.kind !== 'local';
   const current = keys.filter((k) => k.storedAt && k.generation === status?.kitGeneration);
+  const verifiedCredentialIds = current
+    .filter((k) => k.verifiedAt && typeof k.credentialId === 'string')
+    .map((k) => k.credentialId as string);
   const lockedAt = current.reduce<Date | null>(
     (at, k) => (k.storedAt && (!at || k.storedAt > at) ? k.storedAt : at),
     null,
@@ -296,6 +302,7 @@ export function bringBackFrom(input: {
         : current.some((k) => k.verifiedAt)
           ? 'verified'
           : 'verify',
+    ...(verifiedCredentialIds.length > 0 ? { verifiedCredentialIds } : {}),
     lockedAt: iso(lockedAt),
     nasCopyAt: backups ? iso(state?.nasAt) : null,
     paperAt: paperCurrent ? iso(state?.paperAt) : null,

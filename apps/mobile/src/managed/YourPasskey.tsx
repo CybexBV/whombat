@@ -9,6 +9,7 @@ import { createClient, myRoleIn } from '@whombat/client';
 import {
   type ApplianceSummary,
   ago,
+  bindYourKey,
   type ControlApi,
   isPersonalPasskey,
   type KnownAppliance,
@@ -93,10 +94,11 @@ export function usePhonePersonalSetup(input: {
   appliance: string;
   endpoint: string | null;
   armBackups: boolean;
+  control?: Partial<Pick<ControlApi, 'session' | 'personalPasskeyPut' | 'yourKey' | 'setYourKey'>>;
   onDone?: (way: 'linked' | 'made') => void;
 }): PhonePersonalSetup {
   const { rawLocale } = useI18n();
-  const { session, appliance, endpoint, armBackups } = input;
+  const { session, appliance, endpoint, armBackups, control } = input;
   const done = useRef(input.onDone);
   done.current = input.onDone;
   const [way, setWay] = useState<'link' | 'make'>('link');
@@ -108,6 +110,10 @@ export function usePhonePersonalSetup(input: {
     setBusy(true);
     setProblem(null);
     try {
+      const [hint, cloudSession] = await Promise.all([
+        control?.yourKey?.().catch(() => null),
+        control?.session?.().catch(() => null),
+      ]);
       const made = await setUpPersonalPasskeyHere({
         session,
         platform: PASSKEYS,
@@ -117,10 +123,15 @@ export function usePhonePersonalSetup(input: {
         armBackups,
         rpId: HOSTED_APP_RP_ID,
         list: PERSONAL_LIST.get(),
+        credentialId: hint?.credentialId ?? null,
+        ...(hint ? { excludeCredentialIds: [hint.credentialId] } : {}),
+        ...(cloudSession?.account.accountId ? { bindAccountId: cloudSession.account.accountId } : {}),
         way,
         onPrompt: (step) => setPrompt(promptText(step, rawLocale)),
       });
       PERSONAL_LIST.put(made.list, [{ appliance, kind: 'linked' }]);
+      if (control?.personalPasskeyPut) void publishPersonalPasskeyList(control, made.list);
+      if (made.yourKeyBind) void bindYourKey(control, made.yourKeyBind);
       setWay('link');
       done.current?.(made.way);
       return true;
@@ -134,7 +145,7 @@ export function usePhonePersonalSetup(input: {
       setBusy(false);
       setPrompt(null);
     }
-  }, [session, endpoint, appliance, armBackups, way, rawLocale]);
+  }, [session, endpoint, appliance, armBackups, control, way, rawLocale]);
   const again = useCallback(() => {
     setWay('link');
     setProblem(null);
@@ -185,8 +196,8 @@ function useLinkEverywhere(input: {
   owner: boolean;
   /** Your passkey is linked here, so the phone may offer the rest. */
   linkedHere: boolean;
-  /** Control, which takes the newer list from the phone too (a Whombat that can't carry it: no Link, an older one). */
-  control?: Pick<ControlApi, 'personalPasskeyPut'>;
+  /** Control, which takes the newer list and account key hint from the phone too. */
+  control?: Partial<Pick<ControlApi, 'session' | 'personalPasskeyPut' | 'yourKey' | 'setYourKey'>>;
 }) {
   const { rawLocale } = useI18n();
   const { whombats, session, appliance, name, endpoint, owner, linkedHere } = input;
@@ -254,6 +265,10 @@ function useLinkEverywhere(input: {
         )),
         ...atHome.targets,
       ];
+      const [hint, cloudSession] = await Promise.all([
+        input.control?.yourKey?.().catch(() => null),
+        input.control?.session?.().catch(() => null),
+      ]);
       const linked = await linkPersonalPasskey({
         targets,
         platform: PASSKEYS,
@@ -262,10 +277,15 @@ function useLinkEverywhere(input: {
         name: phoneLabel(rawLocale),
         rpId: HOSTED_APP_RP_ID,
         list: PERSONAL_LIST.get(),
+        credentialId: hint?.credentialId ?? null,
+        ...(cloudSession?.account.accountId ? { bindAccountId: cloudSession.account.accountId } : {}),
         onPrompt: (step) => setPrompt(promptText(step, rawLocale)),
       });
       PERSONAL_LIST.put(linked.list, linked.outcomes);
-      if (input.control) void publishPersonalPasskeyList(input.control, linked.list);
+      if (input.control) {
+        if (input.control.personalPasskeyPut) void publishPersonalPasskeyList(input.control, linked.list);
+        if (linked.yourKeyBind) void bindYourKey(input.control, linked.yourKeyBind);
+      }
       setSaid(personalPasskeyOutcomeWords(linked.outcomes, rawLocale));
       setEpoch((n) => n + 1);
     } catch (error) {
@@ -324,11 +344,13 @@ export function YourPasskeyRows({
   const protocol = connection.status === 'open' ? connection.info.protocol : undefined;
   const supportsHostedRp = protocolAtLeast(protocol, UNIFIED_APP_MINOR);
   const hasHostedPasskey = mine.some((p) => p.rpId === HOSTED_APP_RP_ID);
+  const personalControl = managed.control ?? managed.personalPasskeys;
   const setup = usePhonePersonalSetup({
     session,
     appliance: appliancePeerId,
     endpoint: devicePeerId,
     armBackups: owner,
+    ...(personalControl && { control: personalControl }),
     onDone: (way) => {
       setNote(way === 'made' ? W.done.made : W.done.linked);
       PERSONAL_NUDGE.later(managed.applianceId, devicePeerId);
@@ -343,7 +365,7 @@ export function YourPasskeyRows({
     endpoint: devicePeerId,
     owner,
     linkedHere: mine.length > 0,
-    ...(managed.personalPasskeys && { control: managed.personalPasskeys }),
+    ...(personalControl && { control: personalControl }),
   });
   const remove = (id: string) =>
     Alert.alert(C.remove, W.settings.removeConfirm, [
@@ -511,9 +533,11 @@ export function usePersonalNudge(input: {
   me: string | null;
   /** The Whombat's own person (the role the session's gate learned): only then are backups armed. */
   owner: () => boolean;
+  /** Control, so setting up a key from the nudge strip also publishes the list and binds `yourKey`. */
+  control?: Partial<Pick<ControlApi, 'session' | 'personalPasskeyPut' | 'yourKey' | 'setYourKey'>>;
 }): PersonalNudgeState | null {
   const { rawLocale } = useI18n();
-  const { session, appliance, endpoint, open, me, owner } = input;
+  const { session, appliance, endpoint, open, me, owner, control } = input;
   const W = personalPasskeyWords(rawLocale);
   const here = personalPasskeyHere(appliance.ownAddress);
   const due = !!PASSKEYS?.prf && open && !!me && here && PERSONAL_NUDGE.shows(appliance.device, endpoint);
@@ -527,6 +551,7 @@ export function usePersonalNudge(input: {
     appliance: appliance.peerId,
     endpoint,
     armBackups: owner(),
+    ...(control ? { control } : {}),
     onDone: hide,
   });
   useEffect(() => {

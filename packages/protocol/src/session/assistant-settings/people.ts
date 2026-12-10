@@ -192,6 +192,7 @@ export const PEOPLE_SETTINGS = {
   'personalPasskey.record': NONE,
   'personalPasskey.register': never('you.devices', 'Set up your passkey'),
   'personalPasskey.link': never('you.devices', 'Use your passkey on this Whombat'),
+  'personalPasskey.retireLegacy': never('you.devices', 'Retire older passkeys'),
 
   'passkey.register': never('you.devices', 'Add a passkey'),
   'passkey.register.begin': NONE,

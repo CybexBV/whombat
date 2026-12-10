@@ -1,11 +1,12 @@
 import { interpolate } from '@whombat/core/i18n';
-import type { PasskeySummary } from '@whombat/protocol/session';
+import { HOSTED_APP_RP_ID, type PasskeySummary } from '@whombat/protocol/session';
 import { clientTree } from '../i18n/catalog';
 import { ONE_PASSKEY_WORDS } from '../i18n/messages/onePasskey';
 import { OperationError, sessionOps } from '../session/managed-ops';
 import type { ApplianceSession, ConnectionState } from '../session/types';
-import type { ControlApi } from './control';
-import { verifyPasskeyBackups } from './kit-passkey';
+import { type ControlApi, ControlError, type Passkey } from './control';
+import { armBackupKey, verifyPasskeyBackups } from './kit-passkey';
+import { bindYourKey } from './passkey-migration';
 import {
   operationReason,
   PasskeyCancelled,
@@ -14,6 +15,11 @@ import {
   type PasskeySetupStep,
   passkeyRegister,
 } from './passkeys';
+import {
+  type PersonalPasskeyListStore,
+  publishPersonalPasskeyList,
+  setUpPersonalPasskeyHere,
+} from './personal-passkeys';
 import type { ManagedWhombats } from './switcher';
 
 /** One passkey's words, in a locale (English when none is given). */
@@ -70,7 +76,8 @@ type Control = Pick<
   | 'passkeyRegisterVerify'
   | 'kitEnvelopes'
   | 'retirePasskey'
->;
+> &
+  Partial<Pick<ControlApi, 'yourKey' | 'setYourKey' | 'personalPasskeyPut'>>;
 
 interface Input {
   session: ApplianceSession;
@@ -79,6 +86,10 @@ interface Input {
   appliance: string;
   me: string | null;
   name: string;
+  /** This device's Noise endpoint PeerId; lets setup create/link a unified `app.whombat.com` personal passkey. */
+  endpoint?: string | null;
+  /** Local personal passkey list cache so linking reuses the cached signed list without an extra Control round-trip. */
+  listStore?: Pick<PersonalPasskeyListStore, 'get' | 'put'> | null;
   whombats?: Pick<ManagedWhombats, 'known' | 'connect'>;
   /** A bounded connection wait; tests inject a short deadline. */
   connectTimeoutMs?: number;
@@ -135,9 +146,13 @@ export async function setUpOnePasskey(input: Input): Promise<OnePasskeyResult> {
   if (!input.control.putPasskeyOwner || !input.me) throw new PasskeyError('unsupported');
   const cloud = await input.control.session();
   if (!cloud) throw new PasskeyError('invalid');
-  const directory = (await Promise.all(cloud.orgs.map((org) => input.control.appliances(org.orgId))))
-    .flat()
-    .filter((a) => a.state !== 'retired');
+  const [orgAppliances, cloudPasskeys, yourKeyHint] = await Promise.all([
+    Promise.all(cloud.orgs.map((org) => input.control.appliances(org.orgId))),
+    input.control.passkeys().catch(() => [] as Passkey[]),
+    input.control.yourKey?.().catch(() => null) ?? Promise.resolve(null),
+  ]);
+  const hasLegacyShared = cloudPasskeys.some((p) => Boolean(p.owner));
+  const directory = orgAppliances.flat().filter((a) => a.state !== 'retired');
   const seen = new Set<string>();
   const targets = directory.filter((a) => {
     if (seen.has(a.contentPeerId)) return false;
@@ -159,6 +174,8 @@ export async function setUpOnePasskey(input: Input): Promise<OnePasskeyResult> {
   else targets.sort((a, b) => Number(b === current) - Number(a === current));
   const checked = new Map<string, Checked>();
   const temporary: ApplianceSession[] = [];
+  let usingUnified = false;
+  let latestList = input.listStore?.get() ?? null;
   const result: OnePasskeyResult = {
     credentialId: '',
     checked: [],
@@ -195,26 +212,128 @@ export async function setUpOnePasskey(input: Input): Promise<OnePasskeyResult> {
           ? input.me
           : await opened(session, target.contentPeerId, input.connectTimeoutMs ?? 8_000);
         const list = await sessionOps.passkeysList(session);
-        const added = await passkeyRegister({
-          ...input,
-          session,
-          appliance: target.contentPeerId,
-          verifyBackups: true,
-          onPrompt: progress,
-          ...(result.credentialId && { credentialId: result.credentialId }),
-        });
-        result.credentialId = added.id;
-        if (!added.ownerHandle || added.backups !== 'armed') throw new PasskeyError('unsupported');
-        const status = await sessionOps.backupStatus(session);
-        if (!status.status && status.summary.bringBack?.state !== 'none')
-          throw new PasskeyError('unreachable');
-        if (status.status?.destination.configured && status.status.destination.kind !== 'local') {
-          if (!added.backupsVerified)
-            await verifyPasskeyBackups(
-              { ...input, session, appliance: target.contentPeerId, onPrompt: progress },
-              added.id,
+        const preferredId = result.credentialId || yourKeyHint?.credentialId || null;
+        const unifiedCandidates = list.passkeys.filter(
+          (p) =>
+            p.accountId === me &&
+            p.rpId === HOSTED_APP_RP_ID &&
+            Boolean(p.ownerHandle) &&
+            (!result.credentialId || p.id === result.credentialId),
+        );
+        const existingUnified =
+          (preferredId ? unifiedCandidates.find((p) => p.id === preferredId) : undefined) ??
+          unifiedCandidates[0];
+
+        const ensureUnifiedBackups = async (credentialId: string) => {
+          const status = await sessionOps.backupStatus(session);
+          if (!status.status && status.summary.bringBack?.state !== 'none')
+            throw new PasskeyError('unreachable');
+          if (status.status?.destination.configured && status.status.destination.kind !== 'local') {
+            const verifiedHere =
+              status.summary.bringBack?.setup === 'verified' &&
+              Boolean(status.summary.bringBack.verifiedCredentialIds?.includes(credentialId));
+            if (verifiedHere) {
+              result.backupsChecked.push(target.contentPeerId);
+              return;
+            }
+            const armed = await armBackupKey({
+              session,
+              platform: input.platform,
+              appliance: target.contentPeerId,
+              me,
+              credentialId,
+              onPrompt: progress,
+            });
+            if (armed.kind !== 'armed') throw new PasskeyError('unsupported');
+            const nowVerified =
+              armed.bringBack.setup === 'verified' &&
+              (!armed.bringBack.verifiedCredentialIds ||
+                armed.bringBack.verifiedCredentialIds.includes(credentialId));
+            if (nowVerified) {
+              result.backupsChecked.push(target.contentPeerId);
+            } else {
+              result.pending.push({ name: target.name ?? 'Another Whombat', reason: 'backups' });
+            }
+          }
+        };
+
+        const runUnifiedPersonal = async (endpoint: string) => {
+          const cachedList = latestList ?? input.listStore?.get() ?? null;
+          const hintId = result.credentialId || yourKeyHint?.credentialId || null;
+          const done = await setUpPersonalPasskeyHere({
+            session,
+            platform: input.platform,
+            appliance: target.contentPeerId,
+            endpoint,
+            name: input.name,
+            armBackups: true,
+            rpId: HOSTED_APP_RP_ID,
+            list: cachedList,
+            credentialId: hintId,
+            ...(yourKeyHint ? { excludeCredentialIds: [yourKeyHint.credentialId] } : {}),
+            bindAccountId: cloud.account.accountId,
+            way: hintId || cachedList ? 'link' : 'make',
+            onPrompt: (step) => progress(step === 'create' ? 'create' : 'link'),
+          });
+          usingUnified = true;
+          latestList = done.list;
+          input.listStore?.put(done.list, [{ appliance: target.contentPeerId, kind: 'linked' }]);
+          if (input.control.personalPasskeyPut) {
+            await publishPersonalPasskeyList(
+              { personalPasskeyPut: input.control.personalPasskeyPut },
+              done.list,
             );
-          result.backupsChecked.push(target.contentPeerId);
+          }
+          if (done.yourKeyBind) await bindYourKey(input.control, done.yourKeyBind);
+          result.credentialId = done.passkey.id;
+          await ensureUnifiedBackups(done.passkey.id);
+        };
+
+        if (existingUnified) {
+          // Unified `app.whombat.com` personal passkey already lives on this Whombat: arm/verify backups directly
+          // without ever touching retired Control account passkey registration.
+          usingUnified = true;
+          result.credentialId = existingUnified.id;
+          await ensureUnifiedBackups(existingUnified.id);
+        } else if (input.endpoint && (!hasLegacyShared || yourKeyHint !== null || usingUnified)) {
+          await runUnifiedPersonal(input.endpoint);
+        } else {
+          let added: Awaited<ReturnType<typeof passkeyRegister>> | null = null;
+          try {
+            added = await passkeyRegister({
+              ...input,
+              session,
+              appliance: target.contentPeerId,
+              verifyBackups: true,
+              onPrompt: progress,
+              ...(result.credentialId && { credentialId: result.credentialId }),
+            });
+          } catch (regErr) {
+            if (
+              input.endpoint &&
+              regErr instanceof ControlError &&
+              regErr.reason === 'passkey_register_retired'
+            ) {
+              await runUnifiedPersonal(input.endpoint);
+            } else {
+              throw regErr;
+            }
+          }
+          if (added) {
+            result.credentialId = added.id;
+            if (!added.ownerHandle || added.backups !== 'armed') throw new PasskeyError('unsupported');
+            const status = await sessionOps.backupStatus(session);
+            if (!status.status && status.summary.bringBack?.state !== 'none')
+              throw new PasskeyError('unreachable');
+            if (status.status?.destination.configured && status.status.destination.kind !== 'local') {
+              if (!added.backupsVerified)
+                await verifyPasskeyBackups(
+                  { ...input, session, appliance: target.contentPeerId, onPrompt: progress },
+                  added.id,
+                );
+              result.backupsChecked.push(target.contentPeerId);
+            }
+          }
         }
         checked.set(target.contentPeerId, { session, me, passkeys: list.passkeys });
         result.checked.push(target.contentPeerId);
@@ -235,11 +354,15 @@ export async function setUpOnePasskey(input: Input): Promise<OnePasskeyResult> {
     }
     if (!result.credentialId) throw new PasskeyError('failed');
     // Re-read after linking: concurrent changes and recovery writes must be considered before retiring anything.
+    // Only retire legacy Control passkeys when `result.credentialId` itself is a Control passkey; unified personal
+    // passkey cleanup is guarded and confirmed in `/migrate`.
     const [passkeys, envelopes] = await Promise.all([input.control.passkeys(), input.control.kitEnvelopes()]);
+    const replacementInControl = passkeys.some((p) => p.id === result.credentialId);
     for (const old of passkeys) {
       if (old.id === result.credentialId) continue;
       const peers = old.owner?.appliances ?? (old.appliance ? [old.appliance] : []);
       if (
+        !replacementInControl ||
         !input.control.retirePasskey ||
         !checked.has(input.appliance) ||
         peers.some((peer) => !checked.has(peer)) ||

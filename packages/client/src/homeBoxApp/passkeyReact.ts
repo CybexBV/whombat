@@ -3,7 +3,8 @@
  * web and the phone: “Sign in with your passkey” on a Home box that doesn't know this device yet, at home without the
  * internet, and “Use your passkey here” after claiming or joining one.
  */
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { SetYourKeyBody } from '../managed/control';
 import { PasskeyCancelled, type PasskeyPlatform } from '../managed/passkeys';
 import {
   type PersonalPasskeyListStore,
@@ -115,20 +116,34 @@ export function useHomePasskeySetup(input: {
   name: string;
   list: PersonalPasskeyListStore | null;
   rpId?: string;
+  /** Whether the signed-in account already has an `app.whombat.com` personal passkey (false: start on make). */
+  hasExistingKey?: boolean | null;
+  /** Known `app.whombat.com` credential id to focus link or exclude duplicate creation. */
+  credentialId?: string | null;
+  /** Signed-in Control account ID for signing `PUT /v1/auth/your-key` proof before wiping the owner seed. */
+  bindAccountId?: string | null;
   locale?: string | null;
-  onDone?: (way: 'linked' | 'made') => void;
+  onDone?: (way: 'linked' | 'made', yourKeyBind?: SetYourKeyBody | null) => void;
 }): HomePasskeySetup {
   const latest = useRef(input);
   latest.current = input;
-  // Lead with making a new passkey when this device has no recorded Whombat passkey list yet, so a new device isn't
-  // ambushed by an OS sign-in prompt for a passkey that doesn't exist. Both choices stay visible on the screen.
-  const [way, setWay] = useState<'link' | 'make'>(() => (input.list?.get() ? 'link' : 'make'));
+  const userPicked = useRef(false);
+  // Prefer linking an existing Whombat passkey unless we explicitly know the account has none yet, so a second box
+  // or fresh browser never silently creates a duplicate passkey.
+  const [way, setWay] = useState<'link' | 'make'>(() =>
+    input.hasExistingKey === false && !input.list?.get() ? 'make' : 'link',
+  );
   const [busy, setBusy] = useState(false);
   const [prompt, setPrompt] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  useEffect(() => {
+    if (userPicked.current || busy) return;
+    if (input.hasExistingKey === false && !input.list?.get()) setWay('make');
+  }, [input.hasExistingKey, input.list, busy]);
   const run = useCallback(async () => {
-    const { connection, platform, box, home, name, list, rpId, locale, onDone } = latest.current;
+    const { connection, platform, box, home, name, list, rpId, credentialId, bindAccountId, locale, onDone } =
+      latest.current;
     const session = connection?.session() ?? null;
     if (!session || !platform) return false;
     const prompts = personalPasskeyWords(locale).prompts;
@@ -142,13 +157,15 @@ export function useHomePasskeySetup(input: {
         appliance: box,
         name,
         ...(rpId && { rpId }),
+        ...(credentialId ? { credentialId, excludeCredentialIds: [credentialId] } : {}),
+        ...(bindAccountId ? { bindAccountId } : {}),
         list: list?.get() ?? null,
         way,
         onPrompt: (step: PersonalPasskeyStep) => setPrompt(prompts[step]),
       });
       list?.put(got.list, [{ appliance: box, kind: 'linked' }]);
       setDone(fillWords(got.way === 'made' ? w.made : w.linked, { home }));
-      onDone?.(got.way);
+      onDone?.(got.way, got.yourKeyBind ?? null);
       return true;
     } catch (error) {
       const next = personalSetupAfter(error, way, (e) => personalPasskeyProblem(e, locale), locale);
@@ -161,10 +178,12 @@ export function useHomePasskeySetup(input: {
     }
   }, [way]);
   const again = useCallback(() => {
+    userPicked.current = true;
     setWay('link');
     setProblem(null);
   }, []);
   const makeNew = useCallback(() => {
+    userPicked.current = true;
     setWay('make');
     setProblem(null);
   }, []);

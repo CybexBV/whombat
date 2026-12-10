@@ -40,9 +40,12 @@ import {
   pushApi,
   ReleaseSummary,
   rolloutApi,
+  type SetYourKeyBody,
   SignupInfo,
   signupApi,
   WhombatLink,
+  type YourKeyHint,
+  YourKeyResponse,
 } from '@whombat/control-contracts';
 import {
   type OwnerPasskeyRecord,
@@ -69,7 +72,10 @@ export type {
   PhoneHandoffReport,
   PhoneHandoffView,
   ReleaseSummary,
+  SetYourKeyBody,
   SignupInfo,
+  YourKeyHint,
+  YourKeyResponse,
 };
 /** A public plan as `signup.info` lists it (BL-25). */
 export type SignupPlan = SignupInfo['plans'][number];
@@ -416,7 +422,17 @@ export interface ControlApi {
   personalPasskeyOptions?(
     endpoint: string,
     rpId?: (typeof PERSONAL_PASSKEY_RP_IDS)[number],
+    allowCredentialIds?: readonly string[],
   ): Promise<PersonalPasskeyOptions>;
+  /**
+   * The signed-in account's preferred `app.whombat.com` personal passkey hint (UX convenience only; grants zero box
+   * access). Null when unset or on an older control (404).
+   */
+  yourKey?(): Promise<YourKeyHint | null>;
+  /** Records or adopts the signed-in account's `app.whombat.com` personal passkey hint on control. */
+  setYourKey?(body: SetYourKeyBody): Promise<YourKeyHint>;
+  /** Clears the signed-in account's `app.whombat.com` personal passkey hint (e.g. when replacing the key). */
+  clearYourKey?(): Promise<void>;
   /**
    * Your passkey, step 2: control checks the touch against the list's public key and answers the list and its places.
    * No account session: the Whombats of the list let the device in themselves.
@@ -986,15 +1002,44 @@ export function createHttpControl(
         throw error;
       }
     },
-    async personalPasskeyOptions(endpoint, rpId) {
+    async personalPasskeyOptions(endpoint, rpId, allowCredentialIds) {
       const r = PersonalPasskeyOptions.safeParse(
         await call(authApi.personalPasskeyOptions, {
-          body: { endpoint, ...(rpId ? { rpId } : {}) },
+          body: {
+            endpoint,
+            ...(rpId ? { rpId } : {}),
+            ...(allowCredentialIds && allowCredentialIds.length > 0
+              ? { allowCredentialIds: [...allowCredentialIds] }
+              : {}),
+          },
           anonymous: true,
         }),
       );
       if (!r.success) throw new ControlError('unavailable', 'Whombat’s service didn’t answer.');
       return r.data;
+    },
+    async yourKey() {
+      try {
+        const r = YourKeyResponse.safeParse(await call(authApi.yourKey));
+        if (!r.success) throw new ControlError('unavailable', 'Whombat’s service didn’t answer.');
+        return r.data.key;
+      } catch (error) {
+        if (error instanceof ControlError && error.code === 'not_found') return null;
+        throw error;
+      }
+    },
+    async setYourKey(body) {
+      const r = authApi.setYourKey.response.safeParse(await call(authApi.setYourKey, { body }));
+      if (!r.success) throw new ControlError('unavailable', 'Whombat’s service didn’t answer.');
+      return r.data.key;
+    },
+    async clearYourKey() {
+      try {
+        await call(authApi.clearYourKey);
+      } catch (error) {
+        if (error instanceof ControlError && error.code === 'not_found') return;
+        throw error;
+      }
     },
     async personalPasskeyVerify(challengeId, response) {
       const r = PersonalPasskeyVerified.safeParse(

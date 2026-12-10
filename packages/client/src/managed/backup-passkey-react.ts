@@ -159,6 +159,8 @@ export function useOnePasskeySetup(
   const appliance = input?.appliance ?? '';
   const me = input?.me ?? null;
   const name = input?.name ?? '';
+  const endpoint = input?.endpoint;
+  const listStore = input?.listStore;
   const whombats = input?.whombats;
   const load = useCallback(async () => {
     if (!session || !control) throw new Error('No account');
@@ -175,6 +177,8 @@ export function useOnePasskeySetup(
           appliance,
           me,
           name,
+          ...(endpoint !== undefined && { endpoint }),
+          ...(listStore !== undefined && { listStore }),
           whombats,
           onProgress,
           locale,
@@ -199,7 +203,7 @@ export function useOnePasskeySetup(
         };
       }
     },
-    [session, control, platform, appliance, me, name, whombats, locale],
+    [session, control, platform, appliance, me, name, endpoint, listStore, whombats, locale],
   );
   const tap = useBackupPasskeyAction(session ?? null, invoke, load, locale);
   return input ? tap : null;

@@ -123,7 +123,7 @@ import { phoneCache } from './leaving';
 import { type RoleGate, withMemberGate } from './memberGate';
 import { checkedNativeSha256 } from './nativeCrypto';
 import { MobilePurposePicker } from './PurposePicker';
-import { PASSKEY_NUDGE, PASSKEYS } from './passkeyEnv';
+import { PASSKEY_NUDGE, PASSKEYS, PERSONAL_LIST } from './passkeyEnv';
 import { phoneParts } from './phoneParts';
 import { clearBoxPush } from './push';
 import { readBackCopy } from './readBackCopy';
@@ -137,7 +137,7 @@ import { VersionGate } from './VersionGate';
 import { useWhatsNewNotice, WhatsNewNoticeView } from './WhatsNewNotice';
 import { stripNotices } from './whatsNew';
 import { usePersonalNudge } from './YourPasskey';
-import type { RefreshAddressResult } from './yourPasskey';
+import { personalPasskeyHere, type RefreshAddressResult } from './yourPasskey';
 
 const REAL_CLOCK = () => new Date();
 
@@ -753,7 +753,7 @@ function Shell({
     open: state.status === 'open',
     me,
   });
-  // Your passkey first, for the person and members alike; the account's passkey nudge after it.
+  // Your passkey first, for the person and members alike; legacy account passkey registration is retired in prod.
   const personalNudge = usePersonalNudge({
     session: setup.raw,
     appliance,
@@ -762,8 +762,9 @@ function Shell({
     me,
     // Until `me.get` says, the session's gate holds the backup key back from a member by itself.
     owner: () => setup.gate.role() !== 'member',
+    ...(!community && props.env.control ? { control: props.env.control } : {}),
   });
-  const nudge = personalNudge ?? accountNudge;
+  const nudge = personalNudge ?? (personalPasskeyHere(appliance.ownAddress) ? null : accountNudge);
   const open = state.status === 'open';
   // “Whombat updated” once after each update of this Whombat (its device id keeps what this phone saw).
   const whatsNew = useWhatsNewNotice({ session: setup.raw, cacheScope, whombat: appliance.device, open });
@@ -1062,6 +1063,8 @@ function usePasskeyNudge({
           appliance: appliance.peerId,
           me,
           name: passkeyName(phoneLabel(rawLocale)),
+          endpoint,
+          listStore: PERSONAL_LIST,
           whombats,
         }
       : null,

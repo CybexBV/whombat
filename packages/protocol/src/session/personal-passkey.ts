@@ -287,6 +287,29 @@ export const PersonalPasskeyLinkInput = z.strictObject({
   places: PersonalPasskeyPlaces.optional(),
 });
 
+/**
+ * `personalPasskey.retireLegacy` (enrolled, owner only, minor 128): removes the caller's older passkeys on this
+ * Whombat once `keepCredentialId` is live under `app.whombat.com` and, whenever backups are configured, has a
+ * verified backup key envelope on this box. Refuses with `backup_not_verified` (409) if backups aren't verified yet,
+ * and `passkey_invalid` if `keepCredentialId` is missing or not an `app.whombat.com` personal passkey.
+ */
+export const PersonalPasskeyRetireLegacyInput = z.strictObject({
+  keepCredentialId: PasskeyCredentialId,
+});
+export type PersonalPasskeyRetireLegacyInput = z.infer<typeof PersonalPasskeyRetireLegacyInput>;
+
+export const RetiredLegacyPasskey = z.object({
+  id: PasskeyCredentialId,
+  rpId: PasskeyRpId.nullable(),
+  name: PasskeyName,
+});
+export type RetiredLegacyPasskey = z.infer<typeof RetiredLegacyPasskey>;
+
+export const PersonalPasskeyRetireLegacyOutput = z.object({
+  removed: z.array(RetiredLegacyPasskey).max(PASSKEYS_PER_ACCOUNT_MAX),
+});
+export type PersonalPasskeyRetireLegacyOutput = z.infer<typeof PersonalPasskeyRetireLegacyOutput>;
+
 /* The zone's own address (OPK-12) ----------------------------------------------------------------------------- */
 
 /** `https://whombat.app/.well-known/assetlinks.json`: the Android app may use your passkey. */

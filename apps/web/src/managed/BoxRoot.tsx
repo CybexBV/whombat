@@ -46,6 +46,7 @@ import {
   OperationError,
   sessionOps,
 } from '@whombat/client/session';
+import { unifiedWords } from '@whombat/client/unified';
 import type { DirectIdentity } from '@whombat/protocol/direct';
 import { type Edition, pairingFingerprint } from '@whombat/protocol/session';
 import {
@@ -62,7 +63,11 @@ import {
 import { AuthLayout } from '../app/auth/AuthLayout';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
-import { BoxAppHandoffBanner } from '../features/unified/PurposePicker';
+import {
+  BoxAppHandoffBanner,
+  BoxAppMovedInterstitial,
+  wantsDirectBoxPage,
+} from '../features/unified/PurposePicker';
 import {
   COMMUNITY_TEXT,
   LINK_TEXT,
@@ -255,9 +260,17 @@ function SignOutFailedGate({ onRetry }: { onRetry: () => void }) {
   );
 }
 
+/** Dedicated popup bridge path used by `app.whombat.com/migrate` to pull a 1-time device token from a subdomain. */
+function isMigrateHandoffPath(): boolean {
+  return typeof window !== 'undefined' && window.location.pathname === '/migrate-handoff';
+}
+
 /** The box's page: `env` is where the box comes from (`loadBoxEnvironment`, once per page). */
 export function BoxRoot({ env }: { env: BoxEnvironment }) {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
+  const [stayDirect, setStayDirect] = useState(
+    () => wantsDirectBoxPage() || Boolean(connectReturnOnThisPage()),
+  );
   const applianceEnv = useMemo(
     () => ({
       connector: (t: Parameters<BoxEnvironment['connector']>[0]) =>
@@ -441,6 +454,19 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
         }}
       />
     );
+  const ownHost = env.ownAddress?.() ?? null;
+  if (ownHost && isMigrateHandoffPath() && (phase.kind === 'enrol' || phase.kind === 'open')) {
+    return (
+      <MigrateHandoffBridge
+        env={env}
+        phase={phase}
+        ownHost={ownHost}
+        onEnrolled={(accountId) => {
+          if (phase.kind === 'enrol') enrolled(phase, accountId);
+        }}
+      />
+    );
+  }
   if (phase.kind === 'enrol') {
     const community = isCommunity(phase.box.edition);
     // Nobody claimed this box yet: a page it served claims it, in the one setup (whombat-link.md LNK-40). A box
@@ -460,6 +486,7 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
           }}
           onDone={() => {
             // Connect your AI, the setup's last step, in the app itself (first-day.md).
+            setStayDirect(true);
             window.history.replaceState(null, '', CONNECT_AI_PATH);
             enrolled(phase, phase.known.accountId ?? null);
           }}
@@ -487,8 +514,17 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
           }
         />
       );
-    const ownHost = env.ownAddress?.() ?? null;
     const showHandoff = ownHost && !linkOnThisPage();
+    if (showHandoff && !stayDirect) {
+      return (
+        <BoxAppMovedInterstitial
+          host={ownHost}
+          peerId={phase.known.peerId}
+          name={phase.known.name}
+          onStayDirect={() => setStayDirect(true)}
+        />
+      );
+    }
     const enrolNode = (
       <BoxEnrol
         env={env}
@@ -512,7 +548,37 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
   }
   const { key, known, box } = phase;
   const edition = box?.edition ?? readBoxEdition(known.peerId);
-  const ownHost = env.ownAddress?.() ?? null;
+  if (ownHost && !connectReturn && !stayDirect) {
+    return (
+      <BoxAppMovedInterstitial
+        host={ownHost}
+        peerId={known.peerId}
+        name={known.name}
+        onOpenApp={async () => {
+          const s = createSecureSession({
+            connector: env.connector({ peerId: known.peerId, key }),
+            client: WEB_CLIENT,
+            expect: 'app',
+          });
+          s.connect();
+          try {
+            const link = await sessionOps.linkCreate(s).then(
+              (l) => l.link,
+              () => null,
+            );
+            if (!link) return null;
+            const parsed = readLocalLink(link);
+            if (parsed?.kind !== 'device' || parsed.appliance !== known.peerId) return null;
+            const u = new URL(link);
+            return `${ACCOUNT_SITE_URL}${u.pathname}${u.hash}`;
+          } finally {
+            s.close();
+          }
+        }}
+        onStayDirect={() => setStayDirect(true)}
+      />
+    );
+  }
   const appNode = (
     <ApplianceApp
       key={`${known.device}|${key.peerId}|${attempt}`}
@@ -1158,6 +1224,145 @@ function DevEnrol({
           </Button>
         </div>
       </form>
+    </AuthLayout>
+  );
+}
+
+/**
+ * Subdomain popup bridge (`/migrate-handoff`) opened by `app.whombat.com/migrate`:
+ * if this subdomain is already enrolled, asks for one explicit click before minting a 1-time `/add-device#…` link
+ * and posting it strictly back to `ACCOUNT_SITE_URL` (`https://app.whombat.com`), then closes itself. Otherwise
+ * prompts once for the user's existing `whombat.app` or `<host>` passkey on this native origin, then hands off.
+ */
+function MigrateHandoffBridge({
+  env,
+  phase,
+  ownHost,
+  onEnrolled,
+}: {
+  env: BoxEnvironment;
+  phase: Extract<Phase, { kind: 'enrol' | 'open' }>;
+  ownHost: string;
+  onEnrolled: (accountId: string | null) => void;
+}) {
+  const { locale } = useWebI18n();
+  const signIn = unifiedWords(locale).signIn;
+  const [status, setStatus] = useState<'ready' | 'working' | 'done' | 'failed'>('ready');
+  const [enrolSession, setEnrolSession] = useState<ApplianceSession | null>(null);
+  const mintedRef = useRef(false);
+  const displayName = phase.known.name?.trim() || ownHost;
+  const peerId = phase.known.peerId;
+  const key = phase.key;
+  const kind = phase.kind;
+
+  useEffect(() => {
+    if (kind !== 'enrol') return;
+    const s = createSecureSession({
+      connector: env.connector({ peerId, key }),
+      client: WEB_CLIENT,
+      expect: 'any',
+    });
+    s.connect();
+    setEnrolSession(s);
+    return () => s.close();
+  }, [env, kind, peerId, key]);
+
+  const handOff = async () => {
+    if (mintedRef.current) return;
+    mintedRef.current = true;
+    setStatus('working');
+    const s = createSecureSession({
+      connector: env.connector({ peerId, key }),
+      client: WEB_CLIENT,
+      expect: 'app',
+    });
+    s.connect();
+    try {
+      const res = await sessionOps.linkCreate(s);
+      const parsed = readLocalLink(res.link);
+      if (parsed?.kind !== 'device' || parsed.appliance !== peerId) {
+        mintedRef.current = false;
+        setStatus('failed');
+        return;
+      }
+      const u = new URL(res.link);
+      const appUrl = `${ACCOUNT_SITE_URL}${u.pathname}${u.hash}`;
+      const targetOrigin = onThisMachine() ? window.location.origin : ACCOUNT_SITE_URL;
+      if (window.opener) {
+        window.opener.postMessage(
+          {
+            type: 'whombat:migrate-handoff',
+            url: appUrl,
+            host: ownHost,
+            peerId,
+            secret: parsed.secret,
+          },
+          targetOrigin,
+        );
+        setStatus('done');
+        setTimeout(() => window.close(), 250);
+      } else {
+        window.location.assign(appUrl);
+      }
+    } catch {
+      mintedRef.current = false;
+      setStatus('failed');
+    } finally {
+      s.close();
+    }
+  };
+
+  if (phase.kind === 'enrol' && status !== 'failed') {
+    if (!enrolSession) return null;
+    return (
+      <BoxPasskeyJoin
+        session={enrolSession}
+        keyPair={phase.key}
+        known={phase.known}
+        personal={personalPasskeyHere(ownHost)}
+        onEnrolled={onEnrolled}
+        onPair={() => setStatus('failed')}
+        onScreen={() => setStatus('failed')}
+        onRecover={() => setStatus('failed')}
+      />
+    );
+  }
+
+  return (
+    <AuthLayout
+      kicker={ownHost}
+      title={status === 'done' ? signIn.handoffDoneTitle : signIn.handoffConnecting(displayName)}
+      sub={
+        status === 'failed'
+          ? signIn.handoffFailed
+          : status === 'done'
+            ? signIn.handoffDoneBody
+            : signIn.handoffSignIn(displayName)
+      }
+      tip={COPY.signIn.tip}
+    >
+      {status === 'ready' || status === 'working' ? (
+        <div className={styles.actions}>
+          <Button
+            variant="primary"
+            size="lg"
+            disabled={status === 'working'}
+            onClick={() => void handOff()}
+            data-testid="migrate-handoff-confirm"
+          >
+            {status === 'working'
+              ? signIn.handoffConnecting(displayName)
+              : signIn.handoffConfirmBtn(displayName)}
+          </Button>
+        </div>
+      ) : null}
+      {status === 'done' ? (
+        <div className={styles.actions}>
+          <Button variant="primary" size="lg" onClick={() => window.close()}>
+            {signIn.unlockClose}
+          </Button>
+        </div>
+      ) : null}
     </AuthLayout>
   );
 }

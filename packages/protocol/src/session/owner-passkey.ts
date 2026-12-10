@@ -125,3 +125,50 @@ export function passkeyLinkChallenge(input: {
 }): string {
   return base64urlEncode(sha256Bytes(canonicalJson({ purpose: 'whombat-passkey-link/1', ...input })));
 }
+
+export const YOUR_KEY_BIND_PURPOSE = 'whombat-your-key-bind/1';
+
+/**
+ * Signs a proof-of-possession binding an owner's single `app.whombat.com` personal passkey hint to their cloud
+ * account. Signed with the PRF-derived Ed25519 owner seed so nobody without the physical passkey (including an
+ * owner of a shared box) can bind or hijack another person's hint.
+ */
+export function signYourKeyBind(
+  input: { accountId: string; credentialId: string; ownerHandle: string; issuedAt: number },
+  seed: Uint8Array,
+): string {
+  if (ownerUserHandle(ed25519.getPublicKey(seed)) !== input.ownerHandle) {
+    throw new Error('owner_key_mismatch');
+  }
+  const payload = canonicalJson({
+    purpose: YOUR_KEY_BIND_PURPOSE,
+    accountId: input.accountId,
+    credentialId: input.credentialId,
+    ownerHandle: input.ownerHandle,
+    issuedAt: input.issuedAt,
+  });
+  return base64urlEncode(ed25519.sign(utf8Encode(payload), seed));
+}
+
+export function verifyYourKeyBind(input: {
+  accountId: string;
+  credentialId: string;
+  ownerHandle: string;
+  issuedAt: number;
+  proof: string;
+}): boolean {
+  const key = ownerPublicKey(input.ownerHandle);
+  if (!key) return false;
+  const payload = canonicalJson({
+    purpose: YOUR_KEY_BIND_PURPOSE,
+    accountId: input.accountId,
+    credentialId: input.credentialId,
+    ownerHandle: input.ownerHandle,
+    issuedAt: input.issuedAt,
+  });
+  try {
+    return ed25519.verify(base64urlDecode(input.proof), utf8Encode(payload), key);
+  } catch {
+    return false;
+  }
+}

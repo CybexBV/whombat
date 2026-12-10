@@ -529,7 +529,7 @@ function PasskeysCard({
         </View>
         {!platform ? <Note text={t.unavailablePhone} /> : null}
         <Note text={touching ? tap?.note : (note ?? tap?.note ?? null)} />
-        {view?.phase !== 'ready' || tap?.loadError ? (
+        {!yours && (view?.phase !== 'ready' || tap?.loadError) ? (
           <Button
             label={tap?.label ?? passkeySetupText(rawLocale).setup}
             variant="primary"
