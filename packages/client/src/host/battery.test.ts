@@ -155,6 +155,20 @@ describe('the battery model', () => {
     expect(m.getState().power?.chargeControl?.choice).toBe(100);
   });
 
+  it('asks again when the reading after a change fails, and settles only once one lands', async () => {
+    const a = api(plugged());
+    const t = manual();
+    const m = createBatteryModel(a, t.timers);
+    await m.refresh();
+    expect(await m.choose(60)).toBe(true);
+    a.power.mockRejectedValueOnce(new Error('offline'));
+    t.pending[0]?.fn();
+    await vi.waitFor(() => expect(t.pending).toHaveLength(2));
+    expect(m.getState().settling).toBe(true);
+    t.pending[1]?.fn();
+    await vi.waitFor(() => expect(m.getState().settling).toBe(false));
+  });
+
   it('goes back to the choice it had when the box refuses', async () => {
     const a = api(plugged(), async () => {
       throw new Error('conflict');

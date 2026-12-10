@@ -202,14 +202,34 @@ export function createBatteryModel(
   };
   // Each change counts up, so a reading asked for before it doesn't put the old choice back when it lands.
   let generation = 0;
-  const refresh = async () => {
+  /** True when a reading of the latest change landed. */
+  const read = async () => {
     const asked = generation;
     try {
       const power = await api.power();
-      if (asked === generation) update({ power, loading: false });
+      if (asked !== generation) return false;
+      update({ power, loading: false });
+      return true;
     } catch {
       update({ loading: false });
+      return false;
     }
+  };
+  const refresh = async () => {
+    await read();
+  };
+  // Settled once the machine is measured again: until that reading lands, the old one isn't compared. A reading that
+  // fails is asked for again; a later change settles by its own.
+  const settleAfter = (changed: number) => {
+    if (settle !== null) timers.clearTimeout(settle);
+    settle = timers.setTimeout(() => {
+      settle = null;
+      void read().then((landed) => {
+        if (disposed || changed !== generation) return;
+        if (landed) update({ settling: false });
+        else settleAfter(changed);
+      });
+    }, BATTERY_SETTLE_MS);
   };
   return {
     getState: () => state,
@@ -232,15 +252,7 @@ export function createBatteryModel(
           settling: true,
           power: power && { ...power, chargeControl: { ...(power.chargeControl ?? control), choice: kept } },
         });
-        if (settle !== null) timers.clearTimeout(settle);
-        // Settled once the machine is measured again: until that reading lands, the old one isn't compared. A later
-        // change settles by its own reading.
-        settle = timers.setTimeout(() => {
-          settle = null;
-          void refresh().then(() => {
-            if (changed === generation) update({ settling: false });
-          });
-        }, BATTERY_SETTLE_MS);
+        settleAfter(changed);
         return true;
       } catch {
         update({ saving: null });

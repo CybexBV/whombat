@@ -64,7 +64,8 @@ func (f *fakeSys) read(name, attr string) string {
 }
 
 // firmware is a made-up firmware for the script, through BASH_ENV: the script writes with echo, and echo sees where
-// its output goes. REFUSE names the thresholds it refuses ("start end"); LG takes only an end of 80 or 100; LINKED
+// its output goes. REFUSE names the thresholds it refuses ("start end"); LG takes only an end of 80 or 100; THINKPAD
+// refuses an end at or below the start and a start at or above the end, as thinkpad_acpi does; LINKED
 // ties the start to the end minus 10, as msi-ec does; CHOOSE is a level the owner picks while the end is written. A
 // refused write leaves what was there (`<attr>.was`, which bash's truncating open would lose).
 const firmware = `
@@ -82,6 +83,16 @@ echo() {
 	if [ -n "${LG:-}" ] && [ "$kind" = end ] && [ "$1" != 80 ] && [ "$1" != 100 ]; then
 		cat "$to.was" 2>/dev/null
 		return 1
+	fi
+	if [ -n "${THINKPAD:-}" ]; then
+		local other
+		if [ "$kind" = end ]; then
+			other=$(cat "${to%/*}/charge_control_start_threshold.was" 2>/dev/null)
+			[ "$1" -gt "${other:-0}" ] || { cat "$to.was" 2>/dev/null; return 1; }
+		else
+			other=$(cat "${to%/*}/charge_control_end_threshold.was" 2>/dev/null)
+			[ "$1" -lt "${other:-101}" ] || { cat "$to.was" 2>/dev/null; return 1; }
+		fi
 	fi
 	builtin echo "$1"
 	builtin echo "$1" >"$to.was"
@@ -167,7 +178,7 @@ func TestScriptSetsTheLevel(t *testing.T) {
 }
 
 // thinkpad_acpi refuses an end below its start (factory 96), and charges only below its start: going down the start
-// comes first, going up the end, and the start follows the level both ways (95 at no limit).
+// comes first, going up the end, and the start follows the level both ways (90 at no limit).
 func TestScriptMovesTheStartWithTheLevel(t *testing.T) {
 	t.Parallel()
 	f := newFakeSys(t)
@@ -182,7 +193,7 @@ func TestScriptMovesTheStartWithTheLevel(t *testing.T) {
 	for _, step := range []struct {
 		level int
 		want  string
-	}{{100, "95–100"}, {60, "55–60"}, {80, "75–80"}} {
+	}{{100, "90–100"}, {60, "55–60"}, {80, "75–80"}} {
 		if err := f.store.Set(step.level); err != nil {
 			t.Fatal(err)
 		}
@@ -409,6 +420,63 @@ func TestScriptChoiceDuringARun(t *testing.T) {
 	}
 	f.supply("BAT0", map[string]string{"type": "Battery", "charge_control_end_threshold": "100"})
 	f.runWith("CHOOSE=60")
+	if got := f.read("BAT0", "charge_control_end_threshold"); got != "60" {
+		t.Fatalf("%s", got)
+	}
+}
+
+// A start refused once (a busy firmware) is tried again at the next run, also when the end took.
+func TestScriptRetriesARefusedStart(t *testing.T) {
+	t.Parallel()
+	f := newFakeSys(t)
+	f.supply("BAT0", map[string]string{"type": "Battery", "charge_control_start_threshold": "75", "charge_control_end_threshold": "80",
+		"charge_control_start_threshold.was": "75", "charge_control_end_threshold.was": "80"})
+	if err := f.store.Set(100); err != nil {
+		t.Fatal(err)
+	}
+	f.runWith("THINKPAD=1", "REFUSE=start")
+	if got := f.read("BAT0", "charge_control_end_threshold"); got != "100" {
+		t.Fatalf("end: %s", got)
+	}
+	f.runWith("THINKPAD=1")
+	if got := f.read("BAT0", "charge_control_start_threshold"); got != "90" {
+		t.Fatalf("start after the firmware let it: %s", got)
+	}
+}
+
+// Going down with the start refused, a ThinkPad refuses the end too: no 80 in its place (that is LG's, which has no
+// start), and both are given once the firmware lets them.
+func TestScriptNoEightyForARefusedStart(t *testing.T) {
+	t.Parallel()
+	f := newFakeSys(t)
+	f.supply("BAT0", map[string]string{"type": "Battery", "charge_control_start_threshold": "75", "charge_control_end_threshold": "80",
+		"charge_control_start_threshold.was": "75", "charge_control_end_threshold.was": "80"})
+	if err := f.store.Set(60); err != nil {
+		t.Fatal(err)
+	}
+	if out := f.runWith("THINKPAD=1", "REFUSE=start"); strings.Contains(out, "instead of") || !strings.Contains(out, "refused a charge limit of 60 %") {
+		t.Fatalf("%q", out)
+	}
+	f.runWith("THINKPAD=1")
+	if got := f.read("BAT0", "charge_control_start_threshold") + "–" + f.read("BAT0", "charge_control_end_threshold"); got != "55–60" {
+		t.Fatalf("once it lets them: %s", got)
+	}
+}
+
+// LG at 80 for a level it doesn't take: the level is tried again at every run, without writing 80 again or logging.
+func TestScriptLGTriesTheLevelAgain(t *testing.T) {
+	t.Parallel()
+	f := newFakeSys(t)
+	f.supply("BAT0", map[string]string{"type": "Battery", "charge_control_end_threshold": "100"})
+	if err := f.store.Set(60); err != nil {
+		t.Fatal(err)
+	}
+	f.runWith("LG=1")
+	if out := f.runWith("LG=1"); out != "" || f.read("BAT0", "charge_control_end_threshold") != "80" {
+		t.Fatalf("%q", out)
+	}
+	// A firmware that refused 60 once (busy) and took 80: 60 at the next run.
+	f.run()
 	if got := f.read("BAT0", "charge_control_end_threshold"); got != "60" {
 		t.Fatalf("%s", got)
 	}

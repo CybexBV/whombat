@@ -30,11 +30,7 @@ let
 
   chargeLimit = pkgs.writeShellApplication {
     name = "whombat-charge-limit";
-    runtimeInputs = [
-      pkgs.coreutils
-      pkgs.gnugrep
-      pkgs.gnused
-    ];
+    runtimeInputs = [ pkgs.coreutils ];
     # A refused write is logged and the next battery still gets its level.
     bashOptions = [ "nounset" ];
     text = builtins.readFile ./charge-limit.sh;

@@ -44,6 +44,14 @@ refused() {
 }
 took() { rm -f "$seen/$name.refused.$1"; }
 
+# Whether the battery offers a charge type (in avail, read once per battery).
+offers() {
+  case " $avail " in
+    *" $1 "* | *" [$1] "*) return 0 ;;
+  esac
+  return 1
+}
+
 # put KIND VALUE FILE WHAT: one write to the firmware.
 put() {
   if echo "$2" 2>/dev/null >"$3"; then
@@ -63,65 +71,86 @@ battery() {
   end=$b/charge_control_end_threshold
   start=$b/charge_control_start_threshold
   types=$b/charge_types
+  # The charge types, read once: the modes, the current one in brackets ("[Standard] Long_Life").
+  avail=""
+  [ -r "$types" ] && avail=$(cat "$types" 2>/dev/null)
   mode=""
-  [ -r "$types" ] && mode=$(sed -n 's/.*\[\([^]]*\)\].*/\1/p' "$types")
+  case "$avail" in
+    *\[*\]*)
+      mode=${avail#*\[}
+      mode=${mode%%\]*}
+      ;;
+  esac
   if [ -e "$end" ]; then
     changed=""
     now=$(num "$end")
-    # Charging starts again 5 below the level; at no limit, below 95. Only where the firmware has a start threshold
-    # (thinkpad_acpi, huawei-wmi, system76, cros_charge-control, dell-laptop, msi-ec).
+    # Charging starts again 5 below the level; at no limit, below 90 (msi-ec takes no start above 90). Only where the
+    # firmware has a start threshold (thinkpad_acpi, huawei-wmi, system76, cros_charge-control, dell-laptop, msi-ec).
     s=$(num "$start")
-    from=95
+    from=90
     [ "$want" -lt 100 ] && from=$((want - 5))
-    # What it showed after its last change, so a firmware that rounds the level (Dell's 55 % at the least, LG's 80 or
-    # 100, msi-ec's start) keeps its own without a write every time.
+    # What it showed after its last change, so a firmware that rounds the level (Dell's 55 % at the least, msi-ec's
+    # start) keeps its own without a write every time. Kept only when every write it needed took: a refused one is
+    # tried again at the next run.
     if { [ "$now" != "$want" ] || { [ -n "$s" ] && [ "$s" != "$from" ]; }; } &&
       [ "$(cat "$seen/$name" 2>/dev/null)" != "$want $now $s" ]; then
+      done=1
       # A start at or above the end is refused (thinkpad_acpi's factory start is 96): going down, the start first;
       # going up, the end first.
-      if [ -n "$s" ] && [ "$from" -lt "${now:-100}" ]; then
-        put start "$from" "$start" "a start threshold of $from %" || true
+      if [ -n "$s" ] && [ "$s" != "$from" ] && [ "$from" -lt "${now:-100}" ]; then
+        if put start "$from" "$start" "a start threshold of $from %"; then changed=1; else done=""; fi
       fi
       kept=""
-      if echo "$want" 2>/dev/null >"$end"; then
+      if [ "$now" = "$want" ]; then
         kept=$want
-      elif [ "$want" -lt 100 ] && [ "$want" -ne 80 ] && echo 80 2>/dev/null >"$end"; then
-        # lg-laptop takes only 80 or 100.
-        kept=80
-        echo "<5>$name: the firmware takes 80 % instead of $want %"
+      elif echo "$want" 2>/dev/null >"$end"; then
+        kept=$want
+        changed=1
+      elif [ -z "$s" ] && [ "$want" -lt 100 ] && [ "$want" -ne 80 ]; then
+        # lg-laptop and toshiba_acpi take only 80 or 100 (and have no start): 80 for a lower level, and the owner's
+        # level tried again at every run (a refused write changes nothing).
+        done=""
+        if [ "$now" = 80 ]; then
+          kept=80
+        elif echo 80 2>/dev/null >"$end"; then
+          kept=80
+          changed=1
+          echo "<5>$name: the firmware takes 80 % instead of $want %"
+        fi
       fi
       if [ -n "$kept" ]; then
         took end
-        if [ -n "$s" ] && [ "$from" -ge "${now:-100}" ]; then
-          put start "$from" "$start" "a start threshold of $from %" || true
+        if [ -n "$s" ] && [ "$s" != "$from" ] && [ "$from" -ge "${now:-100}" ]; then
+          if put start "$from" "$start" "a start threshold of $from %"; then changed=1; else done=""; fi
           # msi-ec keeps one level: its start reads as the end minus 10, so writing the start moved the end. The end
           # is what counts, so it is written last.
           [ "$(num "$end")" = "$kept" ] || echo "$kept" 2>/dev/null >"$end" || true
         fi
         now=$(num "$end")
         s=$(num "$start")
-        echo "$want $now $s" >"$seen/$name"
-        changed=1
+        if [ -n "$done" ]; then
+          echo "$want $now $s" >"$seen/$name"
+        fi
       else
         refused end "a charge limit of $want %"
       fi
     fi
     # dell-laptop holds the thresholds only in Custom (UPower writes them first, then Custom, too); without a limit,
     # Standard again.
-    if [ -r "$types" ] && [ "$want" -lt 100 ] && [ "$mode" != Custom ] && grep -qw Custom "$types"; then
+    if [ "$want" -lt 100 ] && [ "$mode" != Custom ] && offers Custom; then
       put types Custom "$types" "the Custom charge type" && mode=Custom && changed=1
-    elif [ -r "$types" ] && [ "$want" -eq 100 ] && [ "$mode" = Custom ] && grep -qw Standard "$types"; then
+    elif [ "$want" -eq 100 ] && [ "$mode" = Custom ] && offers Standard; then
       put types Standard "$types" "the Standard charge type" && mode=Standard && changed=1
     fi
     if [ -n "$changed" ]; then
       echo "<5>$name: charge limit $want %, the firmware holds ${now:-?} %${mode:+ ($mode)}"
     fi
-  elif [ -r "$types" ] && grep -qw Long_Life "$types"; then
+  elif offers Long_Life; then
     # Only the machine's own battery care, at a level it decides (ideapad-laptop's conservation mode): on with any
     # limit, off without one.
     if [ "$want" -lt 100 ] && [ "$mode" != Long_Life ]; then
       put types Long_Life "$types" "its own battery care" && echo "<5>$name: its own battery care is on"
-    elif [ "$want" -eq 100 ] && [ "$mode" = Long_Life ] && grep -qw Standard "$types"; then
+    elif [ "$want" -eq 100 ] && [ "$mode" = Long_Life ] && offers Standard; then
       put types Standard "$types" "the Standard charge type" && echo "<5>$name: its own battery care is off"
     fi
   fi

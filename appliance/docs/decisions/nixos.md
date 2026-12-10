@@ -7003,22 +7003,22 @@ its first line, a level 50–100.
 - **The hourly look catches a forgotten level only where the driver reads the firmware** (thinkpad_acpi, dell-laptop,
   msi-ec, huawei-wmi). asus-wmi shows its own copy of the level; it forgets it only with the battery's `add` event,
   which sets that copy to 100 and runs the unit.
-- **Only what differs is written,** and what it saw after its last write that took is kept in
-  `/run/whombat-charge-limit`: a firmware that rounds the level (Dell's 55 % at the least, LG's 80 or 100, msi-ec's
-  start) keeps its own without a write every hour. A refused write is tried again at every run and logged once per
-  level and kind of write (end, start, charge type; `<4>`); a change is logged (`<5>`); the unit's `LogLevelMax` is
-  notice.
-- **Per firmware:** a start threshold follows the level, 5 below it and 95 at no limit, written before the end going
-  down and after it going up (thinkpad_acpi refuses an end below its start, factory 96, and charges only below its
-  start); msi-ec links the two (its start reads as the end minus 10), so the end is written again last when the start
-  moved it; with a level below 100, dell-laptop's `charge_types` goes to Custom (Standard again at 100), and the
-  manager reports its threshold as held only in Custom; a level below 100 that the firmware refuses gets 80
-  (lg-laptop); a battery with only `charge_types` Long_Life (ideapad-laptop's conservation mode) gets it on below 100
-  and Standard at 100.
+- **Only what differs is written,** and what a battery showed once every write it needed took is kept in
+  `/run/whombat-charge-limit`: a firmware that rounds the level (Dell's 55 % at the least, msi-ec's start) keeps its
+  own without a write every hour, and a refused write (the end, the start or the charge type) is tried again at every
+  run, logged once per level and kind of write (`<4>`); a change is logged (`<5>`); the unit's `LogLevelMax` is notice.
+- **Per firmware:** a start threshold follows the level, 5 below it and 90 at no limit (the most msi-ec takes),
+  written before the end going down and after it going up (thinkpad_acpi refuses an end below its start, factory 96,
+  and charges only below its start), and only when it differs; msi-ec links the two (its start reads as the end minus
+  10), so the end is written again last when the start moved it; with a level below 100, dell-laptop's `charge_types`
+  goes to Custom (Standard again at 100), and the manager reports its threshold as held only in Custom; a battery
+  without a start that refuses a level below 100 gets 80 (lg-laptop, toshiba_acpi), and the owner's level is tried
+  again at every run; a battery with only `charge_types` Long_Life (ideapad-laptop's conservation mode) gets it on
+  below 100 and Standard at 100.
 - **Seen on Home** (the Z13, asus-wmi, BIOS 314): the firmware keeps 80 across reboots and stops charging there, but a
   battery charged to 99 % before stays at 99 % on the mains; it comes down only on battery. Nothing forces a discharge
   (`charge_behaviour`), which few drivers offer.
 - Checked: `flake.nix`'s power assertion (the path, the hourly timer, no start limit, both udev rules, both managers'
   variable), `manager/internal/chargelimit` script tests against a made-up `/sys` and firmware (the start both ways,
-  msi-ec's linked pair, refusals logged once and tried again, a choice made during a run, a link or a pipe where the
-  choice is).
+  a ThinkPad's ordering, msi-ec's linked pair, LG's two levels, refusals logged once and tried again, a choice made
+  during a run, a link or a pipe where the choice is).
