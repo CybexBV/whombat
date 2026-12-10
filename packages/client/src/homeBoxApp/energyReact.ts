@@ -4,7 +4,13 @@
  * history (`history` with `range`). Works on web and React Native.
  */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { EnergyPeriod, HistoryRange, HomeCallInput, HomeCallName, HomeCallOutput } from '@whombat/home-api/v2';
+import type {
+  EnergyPeriod,
+  HistoryRange,
+  HomeCallInput,
+  HomeCallName,
+  HomeCallOutput,
+} from '@whombat/home-api/v2';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { QUERY_ROOT } from '../query/keys';
 import type { HomeAppApi } from './api';

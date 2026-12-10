@@ -121,10 +121,13 @@ interface Hour {
 
 function seeded(text: string) {
   let seed = [...text].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 2_147_483_647, 11) || 11;
-  return () => {
+  const next = () => {
     seed = (seed * 16_807) % 2_147_483_647;
     return (seed - 1) / 2_147_483_646;
   };
+  // Two dates a day apart start close together: a few draws first set them apart.
+  for (let i = 0; i < 4; i++) next();
+  return next;
 }
 
 const round = (v: number, d = 3) => Number(v.toFixed(d));
@@ -145,13 +148,13 @@ function simulateDay(day: string, tariff: EnergyTariff | null): Hour[] {
   const hours = Math.round((midnight(shift(day, 1)) - start) / 3_600_000);
   const doy = Math.floor((noon(day).getTime() - Date.UTC(noon(day).getUTCFullYear(), 0, 1)) / 86_400_000);
   // A 5 kWp roof: about 3 kWh on a winter day, 28 in June; clouds take some days down.
-  const season = 0.55 - 0.45 * Math.cos((2 * Math.PI * (doy - 172)) / 365);
+  const season = 0.55 + 0.45 * Math.cos((2 * Math.PI * (doy - 172)) / 365);
   const clouds = 0.35 + rnd() * 0.65;
   const sunrise = 8.6 - season * 3.6;
   const sunset = 16.6 + season * 5.2;
   const weekday = noon(day).getUTCDay();
   const carEvening = rnd() < 0.4;
-  let battery = 4; // kWh in a 10 kWh battery at midnight
+  let battery = 1.5; // kWh in a 10 kWh battery at midnight, kept above 1
   const out: Hour[] = [];
   for (let h = 0; h < hours; h++) {
     const mid = h + 0.5;
@@ -209,7 +212,12 @@ export interface FakeHomeEnergy {
 
 type Chosen = { origin: 'auto' } | { origin: 'manual'; value: string | null; returnValue: string | null };
 
-export function createFakeHomeEnergy(options: { now: () => Date }): FakeHomeEnergy {
+export function createFakeHomeEnergy(options: {
+  now: () => Date;
+  /** `none`: a home with no meter at all (no Victron, charger or Shellys), for the Energy tab's calm page. */
+  meters?: 'some' | 'none';
+}): FakeHomeEnergy {
+  const none = options.meters === 'none';
   const chosen: Record<EnergyRole, Chosen> = {
     grid: { origin: 'auto' },
     solar: { origin: 'auto' },
@@ -217,6 +225,7 @@ export function createFakeHomeEnergy(options: { now: () => Date }): FakeHomeEner
     car: { origin: 'auto' },
     gas: { origin: 'auto' },
   };
+  const candidates = (role: EnergyRole) => (none ? [] : CANDIDATES[role]);
   let tariff: EnergyTariff | null = START_TARIFF;
   const days = new Map<string, Hour[]>();
   const dayHours = (day: string) => {
@@ -231,7 +240,7 @@ export function createFakeHomeEnergy(options: { now: () => Date }): FakeHomeEner
 
   const refOf = (role: EnergyRole) => {
     const c = chosen[role];
-    if (c.origin === 'auto') return AUTO[role];
+    if (c.origin === 'auto') return none ? null : AUTO[role];
     return c.value ? { value: c.value, returnValue: c.returnValue } : null;
   };
   const deviceOf = (value: string) => value.slice(0, value.indexOf('.'));
@@ -244,7 +253,7 @@ export function createFakeHomeEnergy(options: { now: () => Date }): FakeHomeEner
         ref: ref ? { device: deviceOf(ref.value), value: ref.value } : null,
         returnRef: ref?.returnValue ? { device: deviceOf(ref.returnValue), value: ref.returnValue } : null,
         origin: chosen[role].origin,
-        candidates: CANDIDATES[role],
+        candidates: candidates(role),
       };
     });
 
@@ -270,7 +279,12 @@ export function createFakeHomeEnergy(options: { now: () => Date }): FakeHomeEner
     const measured = hours.filter((h) => h.start < now);
     const has = (role: EnergyRole) => refOf(role) !== null;
     const sum = (k: 'gridImport' | 'gridExport' | 'solar' | 'batteryIn' | 'batteryOut' | 'car') =>
-      measured.length === 0 ? null : round(measured.reduce((a, h) => a + h[k], 0), 2);
+      measured.length === 0
+        ? null
+        : round(
+            measured.reduce((a, h) => a + h[k], 0),
+            2,
+          );
     const grid = has('grid');
     const cost =
       tariff && grid && measured.length
@@ -278,7 +292,8 @@ export function createFakeHomeEnergy(options: { now: () => Date }): FakeHomeEner
             measured.reduce(
               (a, h) =>
                 a +
-                h.gridImport * (h.low && tariff?.low ? tariff.low.importPerKwh : (tariff?.importPerKwh ?? 0)) -
+                h.gridImport *
+                  (h.low && tariff?.low ? tariff.low.importPerKwh : (tariff?.importPerKwh ?? 0)) -
                 h.gridExport *
                   (h.low && tariff?.low?.exportPerKwh !== undefined
                     ? tariff.low.exportPerKwh
@@ -332,7 +347,12 @@ export function createFakeHomeEnergy(options: { now: () => Date }): FakeHomeEner
     }
     const total = (k: keyof Omit<EnergyBar, 'start'>) => {
       const xs = bars.map((b) => b[k]).filter((v): v is number => v !== null);
-      return xs.length ? round(xs.reduce((a, v) => a + v, 0), 2) : null;
+      return xs.length
+        ? round(
+            xs.reduce((a, v) => a + v, 0),
+            2,
+          )
+        : null;
     };
     return {
       period: kind,
@@ -371,7 +391,7 @@ export function createFakeHomeEnergy(options: { now: () => Date }): FakeHomeEner
           for (const role of ENERGY_ROLES) {
             const setting = input[role] as EnergyRoleSetting | undefined;
             if (setting && typeof setting === 'object') {
-              const known = CANDIDATES[role].some((c) => c.value === setting.value);
+              const known = candidates(role).some((c) => c.value === setting.value);
               if (!known) return { ok: false, error: { code: 'not_found', what: 'value' } as HomeError };
             }
           }
@@ -390,10 +410,21 @@ export function createFakeHomeEnergy(options: { now: () => Date }): FakeHomeEner
     },
     energy(base, input) {
       const kind = typeof input.period === 'string' ? (input.period as EnergyPeriod) : null;
-      const day =
-        typeof input.day === 'string' ? input.day : localDay(options.now().getTime());
+      const day = typeof input.day === 'string' ? input.day : localDay(options.now().getTime());
+      const meters = none
+        ? {
+            victron: null,
+            charger: null,
+            shellys: [],
+            batteryLowest: null,
+            now: { sun: 0, battery: null, grid: 0, using: 0 },
+            today: { sun: 0, grid: 0, using: 0 },
+            chart: { using: null, sun: null, battery: null },
+          }
+        : {};
       return {
         ...(base as object),
+        ...meters,
         sources: viewSources(),
         ...(kind ? { period: period(kind, day) } : {}),
       };
@@ -434,7 +465,10 @@ export function createFakeHomeEnergy(options: { now: () => Date }): FakeHomeEner
           // Warmest in July, and back to today's reading at the end.
           const summer = (x: number) => Math.cos((2 * Math.PI * (x - 210)) / 365);
           const seasonal = range === 'year' && s.unit === '°C' ? 3 * (summer(d) - summer(span - 1)) : 0;
-          const wobble = (rnd() - 0.5) * Math.max(0.4, Math.abs(base) * 0.15);
+          // Rooms change slowly: temperatures by tenths an hour, by a degree or so from day to day.
+          const wobble =
+            (rnd() - 0.5) *
+            (s.unit === '°C' ? (range === 'week' ? 0.3 : 1.2) : Math.max(0.4, Math.abs(base) * 0.15));
           let v = base + (range === 'week' ? daily : 0) + seasonal + wobble;
           if (s.unit === '%') v = Math.max(0, Math.min(100, v));
           if (s.unit === 'W' || s.unit === 'kW') v = Math.max(0, v);

@@ -1,7 +1,7 @@
 import {
   EnergyPeriodView,
-  EnergySources,
   type EnergySourceAssignment,
+  EnergySources,
   EnergyTariffOutput,
   HomeHistory,
 } from '@whombat/home-api/v2';
@@ -74,13 +74,19 @@ describe('energy for any home', () => {
   it('names the period', () => {
     const today = '2026-12-10';
     expect(homeEnergyTitle({ period: 'day', from: today, to: today }, today)).toBe('Today');
-    expect(homeEnergyTitle({ period: 'day', from: '2026-12-09', to: '2026-12-09' }, today, { locale: 'nl' })).toBe(
-      'Gisteren',
+    expect(
+      homeEnergyTitle({ period: 'day', from: '2026-12-09', to: '2026-12-09' }, today, { locale: 'nl' }),
+    ).toBe('Gisteren');
+    expect(homeEnergyTitle({ period: 'week', from: '2026-12-07', to: '2026-12-13' }, today)).toBe(
+      'This week',
     );
-    expect(homeEnergyTitle({ period: 'week', from: '2026-12-07', to: '2026-12-13' }, today)).toBe('This week');
-    expect(homeEnergyTitle({ period: 'week', from: '2026-11-30', to: '2026-12-06' }, today)).toBe('Last week');
+    expect(homeEnergyTitle({ period: 'week', from: '2026-11-30', to: '2026-12-06' }, today)).toBe(
+      'Last week',
+    );
     expect(homeEnergyTitle({ period: 'week', from: '2026-11-23', to: '2026-11-29' }, today)).toContain('–');
-    expect(homeEnergyTitle({ period: 'month', from: '2026-12-01', to: '2026-12-31' }, today)).toContain('2026');
+    expect(homeEnergyTitle({ period: 'month', from: '2026-12-01', to: '2026-12-31' }, today)).toContain(
+      '2026',
+    );
     expect(homeEnergyTitle({ period: 'year', from: '2025-01-01', to: '2025-12-31' }, today)).toBe('2025');
   });
 
@@ -118,7 +124,7 @@ describe('energy for any home', () => {
       '2026-12-10',
       { locale: 'en', timeZone: 'Europe/Amsterdam', now: new Date('2026-12-10T00:30:00+01:00') },
     );
-    expect(v?.tiles.map((t) => t.id)).toEqual(['gridImport', 'solar', 'battery', 'cost']);
+    expect(v?.tiles.map((t) => t.id)).toEqual(['gridImport', 'solar', 'batteryIn', 'cost']);
     expect(v?.tiles.at(-1)?.figure.value).toBe('€3.62');
     expect(v?.car).toBeNull();
     expect(v?.gas).toBeNull();
@@ -243,7 +249,10 @@ describe('energy settings', () => {
       value: 'meter.import',
       returnValue: 'meter.export',
     });
-    expect(homeEnergyRoleSetting(sources, 'gas', 'meter.gas')).toEqual({ device: 'meter', value: 'meter.gas' });
+    expect(homeEnergyRoleSetting(sources, 'gas', 'meter.gas')).toEqual({
+      device: 'meter',
+      value: 'meter.gas',
+    });
   });
 
   it('reads prices as people type them', () => {
@@ -264,7 +273,10 @@ describe('energy settings', () => {
       ok: true,
       tariff: { low: { importPerKwh: 0.25, start: '07:00', end: '07:00', weekends: true } },
     });
-    expect(homeTariffFromForm({ ...form, low: true, lowImport: '' })).toEqual({ ok: false, field: 'lowImport' });
+    expect(homeTariffFromForm({ ...form, low: true, lowImport: '' })).toEqual({
+      ok: false,
+      field: 'lowImport',
+    });
     expect(homeTariffFromForm({ ...form, importPerKwh: '' })).toEqual({ ok: false, field: 'importPerKwh' });
   });
 
@@ -289,7 +301,9 @@ describe('the fake Home box keeps to the 2.8 energy contract', () => {
       expect(view.bars.length).toBeGreaterThan(0);
       expect(view.totals.gas).toBeNull();
     }
-    const day = EnergyPeriodView.parse((fake.energy({}, { period: 'day', day: '2026-12-10' }) as { period: unknown }).period);
+    const day = EnergyPeriodView.parse(
+      (fake.energy({}, { period: 'day', day: '2026-12-10' }) as { period: unknown }).period,
+    );
     expect(day.bars[20]?.gridImport).toBeNull();
     expect(day.bars[10]?.solar).not.toBeNull();
   });
@@ -302,6 +316,8 @@ describe('the fake Home box keeps to the 2.8 energy contract', () => {
     EnergyTariffOutput.parse((fake.answer('energy.tariff', {}) as { output: unknown }).output);
     const dayAnswer = { series: [{ value: 'living-thermostat.temp', unit: '°C', home: [20.5, 21] }] };
     for (const range of ['week', 'month', 'year'] as const)
-      HomeHistory.parse(fake.history(dayAnswer, { values: ['living-thermostat.temp'], day: '2026-12-10', range }));
+      HomeHistory.parse(
+        fake.history(dayAnswer, { values: ['living-thermostat.temp'], day: '2026-12-10', range }),
+      );
   });
 });

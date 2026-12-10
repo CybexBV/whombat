@@ -24,6 +24,11 @@ import type { HomeViewOptions } from '../homeBox/when';
 import { clientTree } from '../i18n/catalog';
 import { HOME_ENERGY_WORDS } from '../i18n/messages/homeEnergy';
 
+export type { EnergyPeriod, EnergyRole, HistoryRange } from '@whombat/home-api/v2';
+
+/** The Energy tab's periods, in the switcher's order. */
+export const HOME_ENERGY_PERIODS: readonly EnergyPeriod[] = ['day', 'week', 'month', 'year'];
+
 /** Whether a Home box speaks energy for any home: periods, sources by role, the tariff and ranged history. */
 export function homeEnergySpoken(api: Pick<HomeApiVersion, 'major' | 'minor'> | null | undefined): boolean {
   return !!api && api.major === 2 && api.minor >= HOME_ENERGY_MINOR;
@@ -130,7 +135,14 @@ export function homeEnergyTitle(
 
 /* The period's bars ------------------------------------------------------------------------------------------------ */
 
-export type HomeEnergySeriesKey = 'gridImport' | 'gridExport' | 'solar' | 'batteryIn' | 'batteryOut' | 'car' | 'gas';
+export type HomeEnergySeriesKey =
+  | 'gridImport'
+  | 'gridExport'
+  | 'solar'
+  | 'batteryIn'
+  | 'batteryOut'
+  | 'car'
+  | 'gas';
 
 /** A chart colour by token name: `var(--chart1)` on the web, the theme's `chart1` on the phone. */
 export type HomeEnergySwatch = 'chart1' | 'chart2' | 'chart3' | 'chart4';
@@ -200,7 +212,9 @@ export function homeEnergyRoles(energy: Pick<HomeEnergy, 'sources' | 'period'>):
 }
 
 /** A home with no energy source at all: the calm page that says which meters Home reads. */
-export function homeEnergyEmpty(energy: Pick<HomeEnergy, 'sources' | 'period' | 'victron' | 'charger' | 'shellys'>) {
+export function homeEnergyEmpty(
+  energy: Pick<HomeEnergy, 'sources' | 'period' | 'victron' | 'charger' | 'shellys'>,
+) {
   return (
     homeEnergyRoles(energy).size === 0 &&
     energy.victron === null &&
@@ -230,7 +244,7 @@ export function homeEnergyScale(
     hi = Math.max(hi, up);
     lo = Math.min(lo, down);
   }
-  if (hi - lo < 1e-9) hi = 1;
+  if (hi - lo < 1e-9) hi = 2;
   const raw = (hi - lo) / 4;
   const mag = 10 ** Math.floor(Math.log10(raw));
   const step = ([1, 2, 2.5, 5, 10].find((m) => m * mag >= raw) ?? 10) * mag;
@@ -271,14 +285,17 @@ export function homeEnergyPeriodView(
       id: 'gridImport',
       label: w.totals.gridImport,
       figure: figure(t.gridImport, 'kWh'),
-      sub: t.gridExport !== null && t.gridExport > 0 ? fill(w.totals.gridExport, { amount: kwh(t.gridExport) }) : null,
+      sub:
+        t.gridExport !== null && t.gridExport > 0
+          ? fill(w.totals.gridExport, { amount: kwh(t.gridExport) })
+          : null,
       to: null,
     });
   if (roles.has('solar'))
     tiles.push({ id: 'solar', label: w.totals.solar, figure: figure(t.solar, 'kWh'), sub: null, to: null });
   if (roles.has('battery'))
     tiles.push({
-      id: 'battery',
+      id: 'batteryIn',
       label: w.totals.battery,
       figure: figure(t.batteryIn, 'kWh'),
       sub: t.batteryOut !== null ? fill(w.totals.batteryOut, { amount: kwh(t.batteryOut) }) : null,
@@ -377,7 +394,12 @@ export function homeEnergyAxis(
   const loc = formatLocaleOf(o.locale);
   const at = (i: number) => new Date(view.bars[i]?.start ?? 0);
   if (view.bucket === 'hour') {
-    const hour = new Intl.DateTimeFormat(loc, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', ...zone });
+    const hour = new Intl.DateTimeFormat(loc, {
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+      ...zone,
+    });
     return {
       barLabel: (i) => hour.format(at(i)),
       ticks: view.bars.flatMap((_, i) => (i % 6 === 0 ? [{ index: i, label: hour.format(at(i)) }] : [])),
@@ -391,7 +413,9 @@ export function homeEnergyAxis(
       : new Intl.DateTimeFormat(loc, { day: 'numeric', ...zone });
     return {
       barLabel: (i) => full.format(at(i)),
-      ticks: view.bars.flatMap((_, i) => (week || i % 7 === 0 ? [{ index: i, label: tick.format(at(i)) }] : [])),
+      ticks: view.bars.flatMap((_, i) =>
+        week || i % 7 === 0 ? [{ index: i, label: tick.format(at(i)) }] : [],
+      ),
     };
   }
   const month = new Intl.DateTimeFormat(loc, { month: 'short', ...zone });
@@ -445,7 +469,8 @@ export function homeHistoryAxis(history: HomeHistory, o: HomeViewOptions = {}): 
     for (let d = 0; d < days; d++) ticks.push({ index: d * perDay, label: wd.format(pointAt(d * perDay)) });
   } else if (range === 'month') {
     const dm = new Intl.DateTimeFormat(loc, { day: 'numeric', month: 'short', ...zone });
-    for (let d = 0; d < days; d += 7) ticks.push({ index: d * perDay, label: dm.format(pointAt(d * perDay)) });
+    for (let d = 0; d < days; d += 7)
+      ticks.push({ index: d * perDay, label: dm.format(pointAt(d * perDay)) });
   } else {
     const m = new Intl.DateTimeFormat(loc, { month: 'short', ...zone });
     for (let d = 0; d < days; d++) {
@@ -508,11 +533,7 @@ export function homeEnergySourceRows(
     const choices: HomeEnergyChoice[] = [
       {
         id: 'auto',
-        label: picked
-          ? fill(w.autoPicked, { name: picked })
-          : a.origin === 'auto'
-            ? w.autoNothing
-            : w.auto,
+        label: picked ? fill(w.autoPicked, { name: picked }) : a.origin === 'auto' ? w.autoNothing : w.auto,
       },
       { id: 'none', label: w.none },
       ...a.candidates.map((c) => ({ id: c.value, label: `${c.deviceName} · ${c.valueName}` })),
@@ -556,8 +577,7 @@ export function homeEnergyRoleSetting(
   const a = sources.find((s) => s.role === role);
   const c = a?.candidates.find((x) => x.value === chosen);
   const device = c?.device ?? chosen.slice(0, chosen.indexOf('.'));
-  const returnValue =
-    back && back !== 'none' && back.slice(0, back.indexOf('.')) === device ? back : null;
+  const returnValue = back && back !== 'none' && back.slice(0, back.indexOf('.')) === device ? back : null;
   return { device, value: chosen, ...(role === 'grid' || role === 'battery' ? { returnValue } : {}) };
 }
 
@@ -576,7 +596,11 @@ export interface HomeTariffForm {
 }
 
 const priceText = (v: number | undefined | null, locale?: string | null) =>
-  v == null ? '' : new Intl.NumberFormat(formatLocaleOf(locale), { maximumFractionDigits: 4, useGrouping: false }).format(v);
+  v == null
+    ? ''
+    : new Intl.NumberFormat(formatLocaleOf(locale), { maximumFractionDigits: 4, useGrouping: false }).format(
+        v,
+      );
 
 /** The tariff form as the Home box's tariff fills it; empty fields without one. */
 export function homeTariffForm(tariff: EnergyTariff | null, o: HomeViewOptions = {}): HomeTariffForm {
@@ -618,7 +642,8 @@ export function homeTariffFromForm(
   if (exportPerKwh === null) return { ok: false, field: 'exportPerKwh' };
   const gasPerM3 = price('gasPerM3', 0, 0);
   if (gasPerM3 === null) return { ok: false, field: 'gasPerM3' };
-  if (!form.low) return { ok: true, tariff: { currency: 'EUR', importPerKwh, exportPerKwh, gasPerM3, low: null } };
+  if (!form.low)
+    return { ok: true, tariff: { currency: 'EUR', importPerKwh, exportPerKwh, gasPerM3, low: null } };
   const lowImport = price('lowImport');
   if (lowImport === null) return { ok: false, field: 'lowImport' };
   const lowExport = form.lowExport.trim() === '' ? undefined : price('lowExport', -10);

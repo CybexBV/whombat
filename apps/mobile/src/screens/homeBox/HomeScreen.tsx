@@ -238,7 +238,14 @@ export function HomeScreen({ navigation, route }: Props) {
                 o={o}
               />
             ) : tab === 'energy' ? (
-              <EnergyTab api={here.api} open={open} ctx={ctx} controls={controls} o={o} />
+              <EnergyTab
+                api={here.api}
+                open={open}
+                ctx={ctx}
+                controls={controls}
+                o={o}
+                onDiscover={canDiscover ? () => setDiscoverOpen(true) : undefined}
+              />
             ) : (
               <CompareTab
                 api={here.api}
