@@ -1,3 +1,0 @@
-- A light’s colour and warmth controls stop saying “Waiting” once the light is close enough to what you picked.
-- Month and year charts of a device’s history name the right day after the clocks go back.
-- When adding a Matter device fails for another reason, the app says what really went wrong.
