@@ -3,6 +3,7 @@
  * classifies passkeys across a person's Whombats and Whombat Home boxes, tracks per-box migration progress,
  * and computes the strictly guarded password-manager cleanup list so no offline or unverified box is ever stranded.
  */
+import { HOME_PASSKEY_MINOR } from '@whombat/home-api/v2';
 import {
   HOSTED_APP_RP_ID,
   ownerPublicKey,
@@ -305,9 +306,8 @@ function planBox(box: MigrationBoxInput, targetCredentialId: string | null): Mig
     // If live passkey inspection failed, hold safely as offline until Refresh succeeds (never mark done).
     status = 'offline';
   } else if (
-    box.kind === 'whombat' &&
-    box.protocolMinor != null &&
-    box.protocolMinor < UNIFIED_LOGIN_MINOR &&
+    ((box.kind === 'whombat' && box.protocolMinor != null && box.protocolMinor < UNIFIED_LOGIN_MINOR) ||
+      (box.kind === 'homebox' && box.protocolMinor != null && box.protocolMinor < HOME_PASSKEY_MINOR)) &&
     !hasUnifiedKey
   ) {
     status = 'needs_update';

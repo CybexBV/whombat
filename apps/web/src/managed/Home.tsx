@@ -5,7 +5,12 @@
  * with the logo and the account's menu. The containers talk to control; the screens only show what they are given.
  */
 import { WhombatLogo } from '@whombat/brand/logo';
-import { homeBoxPath, type ManageHomeRow, ownHomeBoxOfLinked } from '@whombat/client/home-box-app';
+import {
+  homeBoxPath,
+  type ManageHomeRow,
+  ownHomeBoxOfLinked,
+  ownLinkHostOf,
+} from '@whombat/client/home-box-app';
 import {
   type ApplianceRegistry,
   type ApplianceSummary,
@@ -1053,7 +1058,10 @@ export function HomeFlow({
     for (const box of account.boxes) {
       if (box.kind !== 'homebox') continue;
       const rec = ownHomeBoxOfLinked(ownList, box);
-      if (rec && !rec.device) ownStore.put({ ...rec, device: box.device });
+      const host = ownLinkHostOf(box.host);
+      if (rec && (!rec.device || (host && rec.host !== host))) {
+        ownStore.put({ ...rec, device: box.device, ...(host ? { host } : {}) });
+      }
     }
   }, [account, ownList, ownStore]);
   const accountEnv = env && control ? { ...env, control } : null;

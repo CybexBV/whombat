@@ -43,6 +43,12 @@ const mocks = vi.hoisted(() => ({
   personalListPut: vi.fn(),
   personalListUnlinked: vi.fn(),
   readWebOwnHomeBoxes: vi.fn(),
+  createHomeConnection: vi.fn(),
+}));
+
+vi.mock('@whombat/client/home-box-app', async (original) => ({
+  ...(await original<typeof import('@whombat/client/home-box-app')>()),
+  createHomeConnection: mocks.createHomeConnection,
 }));
 
 vi.mock('@whombat/client/managed', async (original) => ({
@@ -165,6 +171,28 @@ describe('usePasskeyMigration', () => {
     mocks.personalListGet.mockReturnValue(null);
     mocks.personalListUnlinked.mockReturnValue([]);
     mocks.readWebOwnHomeBoxes.mockReturnValue([]);
+    mocks.createHomeConnection.mockImplementation(({ box }: { box: string }) => {
+      const session = {
+        call: vi.fn(),
+        passkeyContext: () => ({ homeBoxPeerId: box, appPeerId: '12D3KooWHomeAppKey', nonce: 'n1' }),
+      };
+      return {
+        box,
+        state: () => ({
+          phase: 'open' as const,
+          you: { person: 'hp_1', name: 'Mara', role: 'owner' as const },
+          route: 'own_link' as const,
+          api: { major: 2, minor: 6 },
+          reach: null,
+        }),
+        session: () => session,
+        subscribe: () => () => {},
+        onLive: () => () => {},
+        retry: vi.fn(),
+        signInWithPasskey: vi.fn(),
+        close: vi.fn(),
+      };
+    });
     mocks.publishPersonalPasskeyList.mockResolvedValue(undefined);
     mocks.forget.mockResolvedValue(undefined);
     vi.stubGlobal(
@@ -1133,5 +1161,261 @@ describe('usePasskeyMigration', () => {
       reason: 'invited_or_other_browser',
       boxNames: [],
     });
+  });
+
+  it('links an unlinked Whombat Home using Control host fallback without re-linking already-linked Whombats', async () => {
+    const PEER_HOMEBOX = '12D3KooWHomeBoxPeer222222222222222222222222222222222';
+    const unified = makeOwnerPasskey('cred_uni_home');
+    const updatedRecord = signOwnerPasskey(
+      {
+        kind: 'whombat.owner-passkey/1',
+        credentialId: 'cred_uni_home',
+        userHandle: unified.owner.userHandle,
+        publicKey: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+        revision: 2,
+        appliances: [PEER_WORK, PEER_HOMEBOX],
+        sealedSeed: unified.record.sealedSeed,
+      },
+      unified.owner.seed,
+    );
+    // Browser local record matched by device id, with `host` missing — must fall back to Control's `b.host`.
+    mocks.readWebOwnHomeBoxes.mockReturnValue([
+      {
+        box: PEER_HOMEBOX,
+        device: 'dev_homebox',
+        name: 'Whombat Home',
+        fingerprint: 'ABCDE-FGHIJ-KLMNO-PQRST-UVWXY',
+        handle: 'abcdefgh',
+        address: null,
+        ownLink: true,
+        host: null,
+        joined: '2026-12-10T06:00:00Z',
+      },
+    ]);
+    mocks.personalListGet.mockReturnValue({ record: unified.record, places: [] });
+    mocks.passkeysList.mockResolvedValue({
+      passkeys: [
+        {
+          id: 'cred_uni_home',
+          name: 'Your Whombats',
+          accountId: 'acc_owner',
+          rpId: HOSTED_APP_RP_ID,
+          ownerHandle: unified.owner.userHandle,
+        },
+      ],
+    });
+    mocks.backupStatus.mockResolvedValue({ summary: { bringBack: { state: 'none' } } });
+    mocks.linkPersonalPasskey.mockImplementation(async () => {
+      mocks.personalListGet.mockReturnValue({ record: updatedRecord, places: [] });
+      return {
+        credentialId: 'cred_uni_home',
+        list: { record: updatedRecord, places: [] },
+        outcomes: [
+          {
+            appliance: PEER_HOMEBOX,
+            name: 'Whombat Home',
+            kind: 'linked',
+            passkey: null,
+            backups: 'skipped',
+            homeBox: true,
+          },
+        ],
+      };
+    });
+
+    const env = {
+      connector: vi.fn(() => ({})),
+      control: {
+        linkAccount: vi.fn(async () => ({
+          plan: { state: 'active', boxes: 2 },
+          boxes: [
+            {
+              device: 'dev_work',
+              name: 'Studio Ops',
+              kind: 'whombat',
+              state: 'on',
+              host: 'work.whombat.app',
+              lastSeenAt: Math.floor(Date.now() / 1000),
+              graceEndsAt: null,
+            },
+            {
+              device: 'dev_homebox',
+              name: 'Whombat Home',
+              kind: 'homebox',
+              state: 'on',
+              host: 'hallway.whombat.app',
+              lastSeenAt: Math.floor(Date.now() / 1000),
+              graceEndsAt: null,
+            },
+          ],
+        })),
+        yourKey: vi.fn(
+          async (): Promise<YourKeyHint> => ({
+            credentialId: 'cred_uni_home',
+            ownerHandle: unified.owner.userHandle,
+            rpId: HOSTED_APP_RP_ID,
+            createdAt: '2026-12-10T10:00:00Z',
+            appliancesCount: 1,
+          }),
+        ),
+        passkeys: vi.fn(async () => []),
+        kitEnvelopes: vi.fn(async () => []),
+      },
+    } as unknown as ManagedEnvironment;
+
+    const registry = makeRegistry([
+      {
+        device: 'dev_work',
+        orgId: 'org_1',
+        name: 'Studio Ops',
+        peerId: PEER_WORK,
+        pinSource: 'claim',
+        enrolled: true,
+        kitPending: false,
+        ownAddress: 'https://work.whombat.app/',
+      },
+    ]);
+
+    const { result } = renderHook(() =>
+      usePasskeyMigration({ env, cloud: cloudSession, keyPair, registry, onNavigate: vi.fn() }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.summary.boxes.find((b) => b.device === 'dev_homebox')?.status).toBe('open');
+    expect(result.current.summary.boxes.find((b) => b.device === 'dev_work')?.status).toBe('done');
+
+    await act(async () => {
+      await result.current.linkAllConnected();
+    });
+
+    // Only the still-unlinked Whombat Home was targeted (not the already-linked Whombat), using Control's host.
+    expect(mocks.linkPersonalPasskey).toHaveBeenCalledTimes(1);
+    const linkArgs = mocks.linkPersonalPasskey.mock.calls[0]?.[0] as {
+      targets: { appliance: string; kind?: string }[];
+    };
+    expect(linkArgs.targets.map((t) => t.appliance)).toEqual([PEER_HOMEBOX]);
+    expect(result.current.error).toBeNull();
+    expect(result.current.summary.boxes.find((b) => b.device === 'dev_homebox')?.status).toBe('done');
+  });
+
+  it('marks a refused Whombat Home as locked on refresh and surfaces link outcome errors instead of swallowing them', async () => {
+    const PEER_HOMEBOX = '12D3KooWHomeBoxPeer333333333333333333333333333333333';
+    const unified = makeOwnerPasskey('cred_uni_refused');
+    mocks.readWebOwnHomeBoxes.mockReturnValue([
+      {
+        box: PEER_HOMEBOX,
+        device: 'dev_homebox',
+        name: 'Whombat Home',
+        fingerprint: 'ABCDE-FGHIJ-KLMNO-PQRST-UVWXY',
+        handle: 'abcdefgh',
+        address: null,
+        ownLink: true,
+        host: 'hallway.whombat.app',
+        joined: '2026-12-10T06:00:00Z',
+      },
+    ]);
+    mocks.createHomeConnection.mockImplementation(({ box }: { box: string }) => ({
+      box,
+      state: () => ({
+        phase: 'refused' as const,
+        refusal: { t: 'app_refused' as const, reason: 'unknown_key' as const },
+      }),
+      session: () => null,
+      subscribe: () => () => {},
+      onLive: () => () => {},
+      retry: vi.fn(),
+      signInWithPasskey: vi.fn(),
+      close: vi.fn(),
+    }));
+
+    const env = {
+      connector: vi.fn(() => ({})),
+      control: {
+        linkAccount: vi.fn(async () => ({
+          plan: { state: 'active', boxes: 1 },
+          boxes: [
+            {
+              device: 'dev_homebox',
+              name: 'Whombat Home',
+              kind: 'homebox',
+              state: 'on',
+              host: 'hallway.whombat.app',
+              lastSeenAt: Math.floor(Date.now() / 1000),
+              graceEndsAt: null,
+            },
+          ],
+        })),
+        yourKey: vi.fn(
+          async (): Promise<YourKeyHint> => ({
+            credentialId: 'cred_uni_refused',
+            ownerHandle: unified.owner.userHandle,
+            rpId: HOSTED_APP_RP_ID,
+            createdAt: '2026-12-10T10:00:00Z',
+            appliancesCount: 1,
+          }),
+        ),
+        passkeys: vi.fn(async () => []),
+        kitEnvelopes: vi.fn(async () => []),
+      },
+    } as unknown as ManagedEnvironment;
+
+    const emptyRegistry = makeRegistry([]);
+    const { result, unmount } = renderHook(() =>
+      usePasskeyMigration({
+        env,
+        cloud: cloudSession,
+        keyPair,
+        registry: emptyRegistry,
+        onNavigate: vi.fn(),
+      }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.summary.boxes.find((b) => b.device === 'dev_homebox')?.status).toBe('locked');
+    unmount();
+
+    // When the Home box opens during refresh/link but `personalPasskey.link` refuses it, an error banner must appear.
+    mocks.createHomeConnection.mockImplementation(({ box }: { box: string }) => ({
+      box,
+      state: () => ({
+        phase: 'open' as const,
+        you: { person: 'hp_1', name: 'Mara', role: 'owner' as const },
+        route: 'own_link' as const,
+        api: { major: 2, minor: 6 },
+        reach: null,
+      }),
+      session: () => ({
+        call: vi.fn(),
+        passkeyContext: () => ({ homeBoxPeerId: box, appPeerId: '12D3KooWHomeAppKey', nonce: 'n1' }),
+      }),
+      subscribe: () => () => {},
+      onLive: () => () => {},
+      retry: vi.fn(),
+      signInWithPasskey: vi.fn(),
+      close: vi.fn(),
+    }));
+    mocks.linkPersonalPasskey.mockResolvedValueOnce({
+      credentialId: 'cred_uni_refused',
+      list: { record: unified.record, places: [] },
+      outcomes: [
+        { appliance: PEER_HOMEBOX, name: 'Whombat Home', kind: 'refused', reason: 'invalid', homeBox: true },
+      ],
+    });
+
+    const hook2 = renderHook(() =>
+      usePasskeyMigration({
+        env,
+        cloud: cloudSession,
+        keyPair,
+        registry: emptyRegistry,
+        onNavigate: vi.fn(),
+      }),
+    );
+    await waitFor(() => expect(hook2.result.current.loading).toBe(false));
+    expect(hook2.result.current.summary.boxes.find((b) => b.device === 'dev_homebox')?.status).toBe('open');
+
+    await act(async () => {
+      await hook2.result.current.linkAllConnected();
+    });
+    expect(hook2.result.current.error).not.toBeNull();
+    expect(hook2.result.current.summary.boxes.find((b) => b.device === 'dev_homebox')?.status).toBe('open');
   });
 });
