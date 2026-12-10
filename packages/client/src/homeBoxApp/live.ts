@@ -25,6 +25,9 @@ const RULE_CALLS = {
   scenes: ['scenes', 'room', 'rules', 'rule'],
 } as const;
 
+/** What device health changes, from Home API 2.8: the list itself, the overview's counts and the devices' marks. */
+const HEALTH_CALLS = ['health', 'overview', 'devices', 'device', 'room'] as const;
+
 /** What the move from Home Assistant changes, from Home API 2.4: the move itself, its guesses and the card on Home. */
 const MIGRATION_CALLS = ['migration', 'import.review', 'overview', 'homeAssistant'] as const;
 
@@ -62,6 +65,7 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
           for (const call of PEOPLE_CALLS[part]) readAgain(qc, call);
         if (part === 'rules' || part === 'scenes') for (const call of RULE_CALLS[part]) readAgain(qc, call);
         if (part === 'migration') for (const call of MIGRATION_CALLS) readAgain(qc, call);
+        if (part === 'health') for (const call of HEALTH_CALLS) readAgain(qc, call);
         if (part === 'remote_help') readRemoteHelpAgain(qc);
         if (part === 'notify') for (const call of NOTIFY_CALLS) readAgain(qc, call);
       }
