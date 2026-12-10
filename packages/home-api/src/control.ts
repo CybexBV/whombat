@@ -11,7 +11,17 @@
  * value Whombat set, the live message says so (`overridden`), and the value's page shows it.
  */
 import { z } from 'zod';
-import { DeviceId, Name, Reading, RuleId, StateWord, Timestamp, Unit, ValueId } from './common.js';
+import {
+  ColourValue,
+  DeviceId,
+  Name,
+  Reading,
+  RuleId,
+  StateWord,
+  Timestamp,
+  Unit,
+  ValueId,
+} from './common.js';
 
 /** The minor that brought control. An asker below it never sees a word of it. */
 export const HOME_CONTROL_MINOR = 2;
@@ -75,11 +85,13 @@ export const ValueRange = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('open') }),
   NumberRange,
   z.object({ kind: z.literal('state'), states: z.array(StateWord).min(2).max(16) }),
+  /** From Home API 2.8: hue (0–360) and saturation (0–100); drivers convert from xy or RGB. */
+  z.object({ kind: z.literal('colour') }),
 ]);
 export type ValueRange = z.infer<typeof ValueRange>;
 
-/** A value to set: on or off and open or closed as true or false, a number, or a state's word. */
-export const ControlValue = z.union([z.boolean(), z.number(), StateWord]);
+/** A value to set: on or off and open or closed as true or false, a number, a state's word, or (from 2.8) a colour. */
+export const ControlValue = z.union([z.boolean(), z.number(), StateWord, ColourValue]);
 export type ControlValue = z.infer<typeof ControlValue>;
 
 /** How far off a number may be from a step and still be on it, for numbers written in decimals. */
@@ -105,6 +117,19 @@ export function controlValueFits(range: ValueRange, value: ControlValue): boolea
       const slack = Math.min(STEP_SLACK_MAX, STEP_SLACK * Math.max(1, Math.abs(steps)));
       return Math.abs(steps - Math.round(steps)) <= slack;
     }
+    case 'colour':
+      return (
+        typeof value === 'object' &&
+        value !== null &&
+        typeof value.hue === 'number' &&
+        Number.isFinite(value.hue) &&
+        value.hue >= 0 &&
+        value.hue <= 360 &&
+        typeof value.saturation === 'number' &&
+        Number.isFinite(value.saturation) &&
+        value.saturation >= 0 &&
+        value.saturation <= 100
+      );
   }
 }
 
@@ -143,6 +168,10 @@ export function wantedReading(range: ValueRange, value: ControlValue): Reading |
       return { kind: 'number', value: value as number, unit: range.unit };
     case 'state':
       return { kind: 'state', state: value as string };
+    case 'colour': {
+      const c = value as ColourValue;
+      return { kind: 'colour', hue: c.hue, saturation: c.saturation };
+    }
   }
 }
 
