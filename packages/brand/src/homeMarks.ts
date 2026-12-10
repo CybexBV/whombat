@@ -4,12 +4,14 @@
  *
  * Victron Energy (`victron`, `victron_evcs`), Home Assistant (`homeassistant`), and ESPHome (`esphome`) already live
  * in `connectionMarks.ts`. Here we add Shelly, Philips Hue, Sonos, and Zigbee from Simple Icons 16 (CC0-1.0,
- * unchanged 24-unit geometry; trademarks stay their owners'). KNX and Menerga resolve to `null` until their brand
- * trademark terms are cleared, so the apps render clean plain-text badges and device icons instead.
+ * unchanged 24-unit geometry; trademarks stay their owners'). Matter's symbol comes from the Connectivity Standards
+ * Alliance's logo (black, so `currentColor`) and HomeWizard's bolt from homewizard.com's own logo (its lime-to-blue
+ * gradient as one colour, since a mark holds no gradient). KNX and Menerga resolve to `null` until their brand
+ * trademark terms are cleared, and a P1 meter port has no maker, so the apps render the meter's plain icon instead.
  */
 import type { BrandMarkDefinition, BrandMarkName } from './marks.js';
 
-export const HOME_MARKS = ['shelly', 'philips_hue', 'sonos', 'zigbee'] as const;
+export const HOME_MARKS = ['shelly', 'philips_hue', 'sonos', 'zigbee', 'matter', 'homewizard'] as const;
 export type HomeMarkName = (typeof HOME_MARKS)[number];
 
 const simpleMark = (name: string, fill: string, d: string): BrandMarkDefinition => ({
@@ -39,6 +41,27 @@ export const HOME_MARK_DEFINITIONS: Record<HomeMarkName, BrandMarkDefinition> = 
     '#EB0443',
     'M11.988 0a11.85 11.85 0 00-8.617 3.696c7.02-.875 11.401-.583 13.289-.34 3.752.583 3.558 3.404 3.558 3.404L8.237 19.112c2.299.22 6.897.366 13.796-.631a11.86 11.86 0 001.912-6.469C23.945 5.374 18.595 0 11.988 0zm.232 4.31c-2.451-.014-5.772.146-9.963.723C.854 7.003.055 9.41.055 12.012.055 18.626 5.38 24 11.988 24c3.63 0 6.85-1.63 9.053-4.182-7.286.948-11.813.631-13.75.388-3.775-.56-3.557-3.404-3.557-3.404L15.691 4.474a38.635 38.635 0 00-3.471-.163Z',
   ),
+  matter: {
+    name: 'Matter',
+    viewBox: '0 -0.84 74.32 74.32',
+    shapes: [
+      {
+        fill: 'currentColor',
+        d: 'M65.715 32.905c-7.996 2.19-15.164 7.406-19.636 15.152s-5.407 16.568-3.306 24.587l7.835-4.526a23.9 23.9 0 0 1 1.105-11.836l18.309 10.569 4.303-2.487v-4.967L56.016 48.829a23.92 23.92 0 0 1 9.699-6.879zm-57.108 0v9.045a23.91 23.91 0 0 1 9.699 6.879L0 59.398v4.967l4.303 2.487 18.306-10.569c1.39 3.868 1.726 7.938 1.108 11.836l7.832 4.526c2.101-8.02 1.167-16.841-3.306-24.587A32.52 32.52 0 0 0 8.607 32.905zM37.161 0l-4.303 2.484v21.138c-4.046-.731-7.736-2.476-10.804-4.961l-7.838 4.522c5.895 5.83 14 9.429 22.946 9.429s17.051-3.599 22.946-9.429l-7.835-4.522a23.92 23.92 0 0 1-10.807 4.961V2.484z',
+      },
+    ],
+  },
+  homewizard: {
+    name: 'HomeWizard',
+    viewBox: '-4.2 0 33.2 33.2',
+    shapes: [
+      {
+        fill: '#3CCBC0',
+        fillRule: 'evenodd',
+        d: 'M22.59.564c1.57 0 2.45 1.809 1.48 3.044l-6.386 8.139h4.905c1.635 0 2.486 1.935 1.402 3.139l-.033.036-16.872 17.86a2.497 2.497 0 0 1-4.175-2.531l3.583-10.363H1.885c-1.434 0-2.336-1.537-1.651-2.785l.021-.038L7.527 4.47A7.811 7.811 0 0 1 14.292.564h8.297zm-3.87 3.764h-4.428a4.047 4.047 0 0 0-3.505 2.024L5.145 16.124h3.992c1.28 0 2.183 1.25 1.791 2.46l-.012.037-2.523 7.295 9.83-10.405h-4.408c-1.554 0-2.432-1.772-1.51-3.006l.03-.038 6.385-8.139z',
+      },
+    ],
+  },
 };
 
 const HOME_BRAND_TO_MARK: Readonly<Record<string, BrandMarkName>> = {
@@ -54,6 +77,8 @@ const HOME_BRAND_TO_MARK: Readonly<Record<string, BrandMarkName>> = {
   hue: 'philips_hue',
   sonos: 'sonos',
   zigbee: 'zigbee',
+  matter: 'matter',
+  homewizard: 'homewizard',
 };
 
 /**

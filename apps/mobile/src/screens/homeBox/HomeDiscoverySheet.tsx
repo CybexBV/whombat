@@ -14,6 +14,8 @@ import {
   discoveryNeedText,
   groupDiscoveredByBrand,
   homeBrandLabel,
+  homeDeviceSetupSpoken,
+  homeDeviceSetupWords,
   homeDiscoveryWords,
   manualProbeProblemText,
   type ShellyGeneration,
@@ -38,6 +40,7 @@ import { Button } from '../../ui/primitives';
 import { Sheet, SheetScrollView } from '../../ui/sheet';
 import { switchColors } from '../../ui/switchColors';
 import { Touchable } from '../../ui/Touchable';
+import { AddDeviceCard, AddDeviceFlow, type AddFlow, HomeWizardHelp } from './HomeAddDevice';
 import { HomeBrandMark } from './HomeBrandMark';
 import { HomeCard, HomeSmallButton } from './parts';
 
@@ -83,6 +86,12 @@ export function HomeDiscoverySheet({
   const [passwordByItem, setPasswordByItem] = useState<Record<string, string>>({});
   const [showManual, setShowManual] = useState(false);
   const [showUnsupported, setShowUnsupported] = useState(false);
+  // Adding a Zigbee, Hue or Matter device (2.8) takes the sheet's place until the person goes back.
+  const [flow, setFlow] = useState<AddFlow | null>(null);
+  const canAdd = here.state.phase === 'open' && homeDeviceSetupSpoken(here.state.api) && here.powers.setUp;
+  useEffect(() => {
+    if (!visible) setFlow(null);
+  }, [visible]);
 
   const selectable = useMemo(
     () =>
@@ -148,244 +157,265 @@ export function HomeDiscoverySheet({
   return (
     <Sheet visible={visible} onClose={onClose} label={dw.foundTitle} title={dw.foundTitle} maxHeight="92%">
       <SheetScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 28 }}>
-        <Text size={13.5} lh={1.45} color={theme.colors.mut}>
-          {dw.subtitle}
-        </Text>
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          <Button
-            variant="secondary"
-            size="md"
-            icon={RefreshCw}
-            label={scan.isPending ? dw.scanning : dw.scanAgain}
-            disabled={scan.isPending}
-            onPress={() => scan.mutate({})}
-            style={{ flex: 1 }}
-          />
-          {selectedItems.length > 0 ? (
-            <Button
-              variant="primary"
-              size="md"
-              label={dw.addSelected(selectedItems.length)}
-              busy={add.isPending}
-              onPress={() => void handleAddSelected()}
-              style={{ flex: 1 }}
-            />
-          ) : null}
-        </View>
-
-        {loadError ? (
-          <HomeCard>
-            <View style={{ padding: 16 }}>
-              <Text size={13.5} lh={1.45} color={theme.colors.warnText}>
-                {homeBoxErrorText(loadError, { locale: o.locale })}
-              </Text>
-            </View>
-          </HomeCard>
-        ) : null}
-
-        {grouped.homeAssistants.map((ha) => (
-          <HomeCard key={ha.id}>
-            <View style={{ padding: 16, gap: 10 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                <HomeBrandMark brand="home-assistant" size={20} tile />
-                <View style={{ flex: 1 }}>
-                  <Text size={15.5} weight={600}>
-                    {dw.haBannerTitle}
-                  </Text>
-                  <Text size={13} color={theme.colors.mut}>
-                    {ha.address}
-                  </Text>
-                </View>
-              </View>
-              <Text size={13.5} lh={1.45} color={theme.colors.mut}>
-                {dw.haBannerBody}
-              </Text>
-              {onBringIn ? (
+        {flow ? (
+          <AddDeviceFlow here={here} o={o} flow={flow} onBack={() => setFlow(null)} />
+        ) : (
+          <>
+            <Text size={13.5} lh={1.45} color={theme.colors.mut}>
+              {dw.subtitle}
+            </Text>
+            {canAdd ? <AddDeviceCard o={o} onFlow={setFlow} /> : null}
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <Button
+                variant="secondary"
+                size="md"
+                icon={RefreshCw}
+                label={scan.isPending ? dw.scanning : dw.scanAgain}
+                disabled={scan.isPending}
+                onPress={() => scan.mutate({})}
+                style={{ flex: 1 }}
+              />
+              {selectedItems.length > 0 ? (
                 <Button
                   variant="primary"
                   size="md"
-                  label={dw.haBannerAction}
-                  onPress={() => {
-                    onClose();
-                    onBringIn();
-                  }}
+                  label={dw.addSelected(selectedItems.length)}
+                  busy={add.isPending}
+                  onPress={() => void handleAddSelected()}
+                  style={{ flex: 1 }}
                 />
               ) : null}
             </View>
-          </HomeCard>
-        ))}
 
-        {grouped.supported.map((group) => (
-          <HomeCard key={group.brand}>
+            {loadError ? (
+              <HomeCard>
+                <View style={{ padding: 16 }}>
+                  <Text size={13.5} lh={1.45} color={theme.colors.warnText}>
+                    {homeBoxErrorText(loadError, { locale: o.locale })}
+                  </Text>
+                </View>
+              </HomeCard>
+            ) : null}
+
+            {grouped.homeAssistants.map((ha) => (
+              <HomeCard key={ha.id}>
+                <View style={{ padding: 16, gap: 10 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                    <HomeBrandMark brand="home-assistant" size={20} tile />
+                    <View style={{ flex: 1 }}>
+                      <Text size={15.5} weight={600}>
+                        {dw.haBannerTitle}
+                      </Text>
+                      <Text size={13} color={theme.colors.mut}>
+                        {ha.address}
+                      </Text>
+                    </View>
+                  </View>
+                  <Text size={13.5} lh={1.45} color={theme.colors.mut}>
+                    {dw.haBannerBody}
+                  </Text>
+                  {onBringIn ? (
+                    <Button
+                      variant="primary"
+                      size="md"
+                      label={dw.haBannerAction}
+                      onPress={() => {
+                        onClose();
+                        onBringIn();
+                      }}
+                    />
+                  ) : null}
+                </View>
+              </HomeCard>
+            ))}
+
+            {grouped.supported.map((group) => (
+              <HomeCard key={group.brand}>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 12,
+                    paddingHorizontal: 16,
+                    paddingVertical: 12,
+                    borderBottomWidth: 1,
+                    borderBottomColor: theme.colors.line,
+                  }}
+                >
+                  <HomeBrandMark brand={group.brand} maker={group.maker} size={20} tile />
+                  <View style={{ flex: 1 }}>
+                    <Text size={15} weight={600}>
+                      {homeBrandLabel(group.brand, group.maker)}
+                    </Text>
+                    <Text size={12.5} color={theme.colors.mut}>
+                      {group.items.length}
+                    </Text>
+                  </View>
+                </View>
+                {group.items.map((item, idx) => (
+                  <DiscoveredRow
+                    key={item.id}
+                    item={item}
+                    first={idx === 0}
+                    checked={isSelected(item)}
+                    onToggle={() => toggleItem(item)}
+                    password={passwordByItem[item.id] ?? ''}
+                    onPassword={(v) => setPasswordByItem((p) => ({ ...p, [item.id]: v }))}
+                    onIgnore={() =>
+                      ignore.mutate(
+                        { id: item.id, ignored: item.state !== 'ignored' },
+                        { onError: (err) => showToast(homeBoxErrorText(err, { locale: o.locale })) },
+                      )
+                    }
+                    locale={o.locale}
+                    {...(canAdd && item.maker === 'hue' && item.state !== 'added'
+                      ? {
+                          onPair: () =>
+                            setFlow({
+                              kind: 'hue',
+                              address: item.address,
+                              ...(item.hardwareId && /^[A-Fa-f0-9]{12,16}$/.test(item.hardwareId)
+                                ? { bridgeId: item.hardwareId }
+                                : {}),
+                            }),
+                        }
+                      : {})}
+                  />
+                ))}
+              </HomeCard>
+            ))}
+
+            {!scan.isPending &&
+            !loadError &&
+            grouped.supported.length === 0 &&
+            grouped.homeAssistants.length === 0 ? (
+              <HomeCard>
+                <View style={{ padding: 16, gap: 6 }}>
+                  <Text size={13.5} lh={1.45} color={theme.colors.mut}>
+                    {dw.empty}
+                  </Text>
+                </View>
+              </HomeCard>
+            ) : null}
+
+            {list?.shellyPushUrl ? (
+              <HomeCard>
+                <View style={{ padding: 16, gap: 8 }}>
+                  <Text size={15} weight={600}>
+                    {dw.sleepingTitle}
+                  </Text>
+                  <Text size={13.5} lh={1.45} color={theme.colors.mut}>
+                    {dw.sleepingHint}
+                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                    <Text size={12.5} mono color={theme.colors.ink} style={{ flex: 1 }}>
+                      {list.shellyPushUrl}
+                    </Text>
+                    <HomeSmallButton
+                      label={dw.copyUrl}
+                      onPress={() => void copyToClipboard(list.shellyPushUrl as string, dw.copied, o.locale)}
+                    />
+                  </View>
+                </View>
+              </HomeCard>
+            ) : null}
+
+            <HomeCard>
+              <Touchable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: showManual }}
+                feedback="wash"
+                onPress={() => setShowManual((v) => !v)}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  paddingHorizontal: 16,
+                  minHeight: 50,
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Plus size={16} color={theme.colors.ink} strokeWidth={2} />
+                  <Text size={14.5} weight={600}>
+                    {dw.manualToggle}
+                  </Text>
+                </View>
+                {showManual ? (
+                  <ChevronDown size={16} color={theme.colors.mut} />
+                ) : (
+                  <ChevronRight size={16} color={theme.colors.mut} />
+                )}
+              </Touchable>
+              {showManual ? <ManualAddPanel here={here} locale={o.locale} /> : null}
+            </HomeCard>
+
+            {grouped.unsupported.length > 0 ? (
+              <HomeCard>
+                <Touchable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: showUnsupported }}
+                  feedback="wash"
+                  onPress={() => setShowUnsupported((v) => !v)}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    paddingHorizontal: 16,
+                    minHeight: 50,
+                  }}
+                >
+                  <Text size={14.5} weight={600}>
+                    {dw.unsupportedTitle} ({grouped.unsupported.length})
+                  </Text>
+                  {showUnsupported ? (
+                    <ChevronDown size={16} color={theme.colors.mut} />
+                  ) : (
+                    <ChevronRight size={16} color={theme.colors.mut} />
+                  )}
+                </Touchable>
+                {showUnsupported ? (
+                  <View style={{ paddingHorizontal: 16, paddingBottom: 14, gap: 10 }}>
+                    {grouped.unsupported.map((item) => (
+                      <View key={item.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                        <HomeBrandMark brand={item.brand} maker={item.maker} size={18} tile />
+                        <View style={{ flex: 1 }}>
+                          <Text size={14.5} weight={600}>
+                            {item.name}
+                          </Text>
+                          <Text size={12.5} mono color={theme.colors.mut}>
+                            {[homeBrandLabel(item.brand, item.maker), item.address]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </Text>
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+              </HomeCard>
+            ) : null}
+
             <View
               style={{
                 flexDirection: 'row',
                 alignItems: 'center',
-                gap: 12,
-                paddingHorizontal: 16,
-                paddingVertical: 12,
-                borderBottomWidth: 1,
-                borderBottomColor: theme.colors.line,
-              }}
-            >
-              <HomeBrandMark brand={group.brand} maker={group.maker} size={20} tile />
-              <View style={{ flex: 1 }}>
-                <Text size={15} weight={600}>
-                  {homeBrandLabel(group.brand, group.maker)}
-                </Text>
-                <Text size={12.5} color={theme.colors.mut}>
-                  {group.items.length}
-                </Text>
-              </View>
-            </View>
-            {group.items.map((item, idx) => (
-              <DiscoveredRow
-                key={item.id}
-                item={item}
-                first={idx === 0}
-                checked={isSelected(item)}
-                onToggle={() => toggleItem(item)}
-                password={passwordByItem[item.id] ?? ''}
-                onPassword={(v) => setPasswordByItem((p) => ({ ...p, [item.id]: v }))}
-                onIgnore={() =>
-                  ignore.mutate(
-                    { id: item.id, ignored: item.state !== 'ignored' },
-                    { onError: (err) => showToast(homeBoxErrorText(err, { locale: o.locale })) },
-                  )
-                }
-                locale={o.locale}
-              />
-            ))}
-          </HomeCard>
-        ))}
-
-        {!scan.isPending &&
-        !loadError &&
-        grouped.supported.length === 0 &&
-        grouped.homeAssistants.length === 0 ? (
-          <HomeCard>
-            <View style={{ padding: 16, gap: 6 }}>
-              <Text size={13.5} lh={1.45} color={theme.colors.mut}>
-                {dw.empty}
-              </Text>
-            </View>
-          </HomeCard>
-        ) : null}
-
-        {list?.shellyPushUrl ? (
-          <HomeCard>
-            <View style={{ padding: 16, gap: 8 }}>
-              <Text size={15} weight={600}>
-                {dw.sleepingTitle}
-              </Text>
-              <Text size={13.5} lh={1.45} color={theme.colors.mut}>
-                {dw.sleepingHint}
-              </Text>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                <Text size={12.5} mono color={theme.colors.ink} style={{ flex: 1 }}>
-                  {list.shellyPushUrl}
-                </Text>
-                <HomeSmallButton
-                  label={dw.copyUrl}
-                  onPress={() => void copyToClipboard(list.shellyPushUrl as string, dw.copied, o.locale)}
-                />
-              </View>
-            </View>
-          </HomeCard>
-        ) : null}
-
-        <HomeCard>
-          <Touchable
-            accessibilityRole="button"
-            accessibilityState={{ expanded: showManual }}
-            feedback="wash"
-            onPress={() => setShowManual((v) => !v)}
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              paddingHorizontal: 16,
-              minHeight: 50,
-            }}
-          >
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Plus size={16} color={theme.colors.ink} strokeWidth={2} />
-              <Text size={14.5} weight={600}>
-                {dw.manualToggle}
-              </Text>
-            </View>
-            {showManual ? (
-              <ChevronDown size={16} color={theme.colors.mut} />
-            ) : (
-              <ChevronRight size={16} color={theme.colors.mut} />
-            )}
-          </Touchable>
-          {showManual ? <ManualAddPanel here={here} locale={o.locale} /> : null}
-        </HomeCard>
-
-        {grouped.unsupported.length > 0 ? (
-          <HomeCard>
-            <Touchable
-              accessibilityRole="button"
-              accessibilityState={{ expanded: showUnsupported }}
-              feedback="wash"
-              onPress={() => setShowUnsupported((v) => !v)}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
                 justifyContent: 'space-between',
-                paddingHorizontal: 16,
-                minHeight: 50,
+                paddingTop: 4,
               }}
             >
-              <Text size={14.5} weight={600}>
-                {dw.unsupportedTitle} ({grouped.unsupported.length})
+              <Text size={13.5} color={theme.colors.mut}>
+                {dw.showIgnored}
               </Text>
-              {showUnsupported ? (
-                <ChevronDown size={16} color={theme.colors.mut} />
-              ) : (
-                <ChevronRight size={16} color={theme.colors.mut} />
-              )}
-            </Touchable>
-            {showUnsupported ? (
-              <View style={{ paddingHorizontal: 16, paddingBottom: 14, gap: 10 }}>
-                {grouped.unsupported.map((item) => (
-                  <View key={item.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                    <HomeBrandMark brand={item.brand} maker={item.maker} size={18} tile />
-                    <View style={{ flex: 1 }}>
-                      <Text size={14.5} weight={600}>
-                        {item.name}
-                      </Text>
-                      <Text size={12.5} mono color={theme.colors.mut}>
-                        {[homeBrandLabel(item.brand, item.maker), item.address].filter(Boolean).join(' · ')}
-                      </Text>
-                    </View>
-                  </View>
-                ))}
-              </View>
-            ) : null}
-          </HomeCard>
-        ) : null}
-
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            paddingTop: 4,
-          }}
-        >
-          <Text size={13.5} color={theme.colors.mut}>
-            {dw.showIgnored}
-          </Text>
-          <Switch
-            value={showIgnored}
-            onValueChange={setShowIgnored}
-            accessibilityLabel={dw.showIgnored}
-            {...switchColors(theme, showIgnored)}
-            style={{ minHeight: 44 }}
-          />
-        </View>
+              <Switch
+                value={showIgnored}
+                onValueChange={setShowIgnored}
+                accessibilityLabel={dw.showIgnored}
+                {...switchColors(theme, showIgnored)}
+                style={{ minHeight: 44 }}
+              />
+            </View>
+          </>
+        )}
       </SheetScrollView>
     </Sheet>
   );
@@ -399,6 +429,7 @@ function DiscoveredRow({
   password,
   onPassword,
   onIgnore,
+  onPair,
   locale,
 }: {
   item: DiscoveredDevice;
@@ -408,6 +439,8 @@ function DiscoveredRow({
   password: string;
   onPassword: (value: string) => void;
   onIgnore: () => void;
+  /** A Hue Bridge on a Home box at 2.8: pair it here, its button pressed. */
+  onPair?: () => void;
   locale?: string | null;
 }) {
   const theme = useTheme();
@@ -455,7 +488,9 @@ function DiscoveredRow({
               {discoveryNeedText(item.needs, locale)}
             </Text>
           ) : null}
+          {item.needs === 'enable_local_api' ? <HomeWizardHelp o={{ locale }} /> : null}
         </View>
+        {onPair ? <HomeSmallButton label={homeDeviceSetupWords(locale).hue.pair} onPress={onPair} /> : null}
         {item.state === 'added' ? (
           <Text size={12.5} color={theme.colors.mut}>
             {dw.alreadyAdded}
@@ -645,9 +680,12 @@ function ManualAddPanel({ here, locale }: { here: HomeBoxHere; locale?: string |
             )}
           </Text>
         ) : addManual.data.problem ? (
-          <Text size={13.5} color={theme.colors.warnText}>
-            {manualProbeProblemText(addManual.data.problem, locale)}
-          </Text>
+          <View>
+            <Text size={13.5} color={theme.colors.warnText}>
+              {manualProbeProblemText(addManual.data.problem, locale)}
+            </Text>
+            {addManual.data.problem === 'local_api_disabled' ? <HomeWizardHelp o={{ locale }} /> : null}
+          </View>
         ) : null
       ) : null}
       <View style={{ flexDirection: 'row', gap: 10 }}>

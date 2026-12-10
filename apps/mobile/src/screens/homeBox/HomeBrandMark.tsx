@@ -54,6 +54,8 @@ function fallbackIcon(kind?: DeviceKind | null, maker?: Maker | null): LucideIco
       if (maker === 'menerga') return Fan;
       if (maker === 'charger') return Car;
       if (maker === 'victron') return Zap;
+      // A P1 port is the meter's own socket, with no maker behind it: a plain meter.
+      if (maker === 'p1') return Gauge;
       return Box;
   }
 }

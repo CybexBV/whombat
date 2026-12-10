@@ -18,6 +18,8 @@ import {
   discoveryNeedText,
   groupDiscoveredByBrand,
   homeBrandLabel,
+  homeDeviceSetupSpoken,
+  homeDeviceSetupWords,
   homeDiscoveryWords,
   manualProbeProblemText,
   type ShellyGeneration,
@@ -36,6 +38,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import { useHomeApi, useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
+import { AddDeviceCard, HomeWizardHelp } from './HomeAddDevice';
 import { HomeBrandMark } from './HomeBrandMark';
 import ds from './HomeDiscovery.module.css';
 import hs from './HomeSection.module.css';
@@ -101,6 +104,8 @@ export function DiscoveryPage({
   const [copiedPush, setCopiedPush] = useState(false);
   const [showManual, setShowManual] = useState(false);
   const [showUnsupported, setShowUnsupported] = useState(false);
+  const [flow, setFlow] = useState<Parameters<typeof AddDeviceCard>[0]['flow']>(null);
+  const canAdd = here?.state.phase === 'open' && homeDeviceSetupSpoken(here.state.api);
 
   const selectable = useMemo(
     () =>
@@ -219,6 +224,10 @@ export function DiscoveryPage({
       <div className={cx(hs.body, ds.stack)} data-home-discovery="">
         {banner}
 
+        {canAdd && here ? (
+          <AddDeviceCard here={here} rooms={rooms} o={o} flow={flow} onFlow={setFlow} />
+        ) : null}
+
         {scan.isPending && !list ? (
           <section className={cx(ds.card, ds.cardPad)}>
             <div className={ds.banner}>
@@ -285,6 +294,18 @@ export function DiscoveryPage({
                   )
                 }
                 locale={o.locale}
+                {...(canAdd && item.maker === 'hue' && item.state !== 'added'
+                  ? {
+                      onPair: () =>
+                        setFlow({
+                          kind: 'hue',
+                          address: item.address,
+                          ...(item.hardwareId && /^[A-Fa-f0-9]{12,16}$/.test(item.hardwareId)
+                            ? { bridgeId: item.hardwareId }
+                            : {}),
+                        }),
+                    }
+                  : {})}
               />
             ))}
           </section>
@@ -388,6 +409,7 @@ function DiscoveredRow({
   password,
   onPassword,
   onIgnore,
+  onPair,
   locale,
 }: {
   item: DiscoveredDevice;
@@ -401,6 +423,8 @@ function DiscoveredRow({
   password: string;
   onPassword: (password: string) => void;
   onIgnore: () => void;
+  /** A Hue Bridge on a Home box at 2.8: pair it here, its button pressed. */
+  onPair?: () => void;
   locale?: string | null;
 }) {
   const dw = homeDiscoveryWords(locale);
@@ -414,6 +438,7 @@ function DiscoveredRow({
           .join(' · ')}
       </span>
       {item.needs ? <span className={ds.itemNeed}>{discoveryNeedText(item.needs, locale)}</span> : null}
+      {item.needs === 'enable_local_api' ? <HomeWizardHelp o={{ locale }} /> : null}
     </span>
   );
   return (
@@ -465,6 +490,11 @@ function DiscoveredRow({
             value={password}
             onChange={(e) => onPassword(e.target.value)}
           />
+        ) : null}
+        {onPair ? (
+          <Button variant="primary" size="sm" onClick={onPair} data-home-hue-pair={item.id}>
+            {homeDeviceSetupWords(locale).hue.pair}
+          </Button>
         ) : null}
         {item.state === 'added' ? (
           <span className={ds.muted}>{dw.alreadyAdded}</span>
@@ -631,7 +661,10 @@ function ManualAddForm({
             )}
           </p>
         ) : addManual.data.problem ? (
-          <p className={ds.feedbackWarn}>{manualProbeProblemText(addManual.data.problem, locale)}</p>
+          <p className={ds.feedbackWarn}>
+            {manualProbeProblemText(addManual.data.problem, locale)}
+            {addManual.data.problem === 'local_api_disabled' ? <HomeWizardHelp o={{ locale }} /> : null}
+          </p>
         ) : null
       ) : null}
       <div className={ds.codeRow}>

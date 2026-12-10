@@ -76,6 +76,7 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
           readAgain(qc, 'favourites');
         if (part === 'mode') readAgain(qc, 'mode');
         if (part === 'notify') for (const call of NOTIFY_CALLS) readAgain(qc, call);
+        if (part === 'voice') readAgain(qc, 'voice');
       }
       return true;
     }
@@ -85,6 +86,14 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
       return true;
     case 'join_waiting':
       readAgain(qc, 'joins');
+      return true;
+    // Adding devices (2.8): the stick's state, and the devices and rooms a device joins or leaves.
+    case 'zigbee_permit_join':
+      readAgain(qc, 'zigbee');
+      return true;
+    case 'zigbee_joined':
+    case 'zigbee_left':
+      for (const call of ['zigbee', 'devices', 'overview', 'room'] as const) readAgain(qc, call);
       return true;
     default:
       // Whombat's own messages (links, tunnels) never come in the sealed session.

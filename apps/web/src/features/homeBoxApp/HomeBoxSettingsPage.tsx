@@ -48,6 +48,7 @@ import { type HomeBoxHere, useHomeBoxHere } from './context';
 import { HomeMigrateSettingsRows } from './HomeMigrateParts';
 import { HomeNotifySection } from './HomeNotifyParts';
 import s from './HomePeoplePage.module.css';
+import { HomeVoiceCard, homeVoiceShown } from './HomeVoice';
 import { PendingCode, useOwnLinkSwitch } from './OwnLinkParts';
 import { pageHomePasskeyRpId } from './passkey';
 
@@ -144,6 +145,8 @@ function Settings({ here }: { here: HomeBoxHere }) {
         {here.state.phase === 'open' && homeNotifySpoken(here.state.api) ? (
           <HomeNotifySection here={here} home={homeBoxName(here.entry)} />
         ) : null}
+        {/* Voice assistants, from 2.8: owners and admins see them, the owner switches them and pairs. */}
+        {homeVoiceShown(here) ? <HomeVoiceCard here={here} o={{ locale: tag }} /> : null}
         {/* Remote help is the owner's, from 2.7: support reaches the Home box through its own Link. */}
         {powers.decide && here.state.phase === 'open' && homeRemoteHelpSpoken(here.state.api) ? (
           <HomeRemoteHelp here={here} />

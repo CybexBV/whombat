@@ -55,6 +55,7 @@ import {
   type SecureConnection,
 } from '@whombat/secure-channel';
 import { createFakeHomeBox } from '../homeBox/fake';
+import { createFakeDeviceSetup } from '../homeBox/fakeDeviceSetup';
 import { createFakeHomeEnergy } from '../homeBox/fakeEnergy';
 import { createFakeHomeHealth } from '../homeBox/fakeHealth';
 import { createFakeMigration, type FakeMigration } from '../homeBox/fakeMigration';
@@ -395,6 +396,10 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     },
     changed: (person) => live((conn) => conn.person === person, { kind: 'changed', what: ['favourites'] }),
   });
+  // Adding Zigbee, Hue and Matter devices and the voice assistants (2.8), into the made-up home.
+  const deviceSetup = made.homeState
+    ? createFakeDeviceSetup({ home: made.homeState, now, emit: (message) => live(() => true, message) })
+    : null;
 
   // The move from Home Assistant, from the record's snapshot (or the scenario a journey picked), kept after each step.
   const ownerName = home.people.find((p) => p.role === 'owner')?.name ?? 'Owner';
@@ -966,6 +971,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
           wayName: person.ways.find((w) => w.way === who.way)?.name ?? person.name,
         });
         if (told) return told;
+        const setUp = await deviceSetup?.answer(call, input);
+        if (setUp) return setUp;
         const discovered = discovery.answer(call, input, iso());
         if (discovered) return discovered;
         const moved = migration.answer(call, input, {
@@ -1007,7 +1014,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
           const settings = res.output as { updates: object };
           return { ok: true, output: { ...settings, updates: { ...settings.updates, channel } } };
         }
-        return { ok: true, output: res.output };
+        return { ok: true, output: deviceSetup ? deviceSetup.withVoice(call, res.output) : res.output };
       }
     }
   };
@@ -1226,6 +1233,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     remoteHelp: remoteHelp.support,
     stop() {
       stopped = true;
+      deviceSetup?.stop();
     },
   };
   return box;

@@ -42,6 +42,19 @@ Whombat appliance, shared by the people in the home from their own phones and br
   car charger and gas (or let Home pick) and to fill in the tariff in euros (per kWh in and out, gas per m³, an optional
   low tariff with its hours). A home without any meter says which ones Home reads (a P1 meter or HomeWizard, a Shelly
   EM, a Victron) and links to adding devices. A device's chart also shows a week, a month or a year.
+- From Home 2.8 a light that changes colour or warmth shows a swatch by its switch, in its room's rows and on its
+  device page: on the web a colour wheel with Colour and Strength, on the phone a sheet of colours; a light with a
+  warmth range gets a slider from warm to cool.
+- Adding devices (from Home 2.8, owners and admins): Home → Find devices starts with “Add a device”. Zigbee opens
+  joining for about four minutes with a countdown and Stop; each device that joins shows up to be named and put in a
+  room. Philips Hue pairs a found bridge (Pair) or one at an address: press the round button on the bridge and its
+  lights come in. Matter takes the code printed on the device or its box, or on the phone its QR code through the
+  camera, and shows each step. A HomeWizard meter first needs its local API switched on in the HomeWizard app.
+- Voice assistants (from Home 2.8): the Home box's Settings has a Voice assistants card. The owner switches it on and
+  presses “Add to Apple Home, Google Home or Alexa”, which shows a pairing code and its QR code for 15 minutes to scan
+  in that app; the card says how many assistants and devices are shared and which kinds are shared by default
+  (lights, blinds, heating, plugs). Owners and admins share or stop sharing one device with its Voice assistants
+  switch on the device page.
 - From Home 2.1 the Home box runs automations itself: Home → Automations lists each as a plain sentence, grouped by
   whole home, several rooms and room, with its switch (owners and admins), when it last ran and why, and where it
   stands with Home Assistant. Switching one on switches Home Assistant's own version off at the same moment; switching
@@ -153,3 +166,10 @@ Whombat appliance, shared by the people in the home from their own phones and br
 - “My Home Assistant isn't in the list” → the list shows only Home Assistant connections on the person's own Whombats
   that the app is signed in to, once those Whombats have taken the update. Connect Home Assistant in that Whombat's
   Connections and press Test again, or enter its address and a token yourself.
+- “My Matter device won't add” → the message under the steps says why: the code was mistyped, the device wasn't
+  found on the network (plug it in near the router, reset it), or it can only be added over Bluetooth: add it to Apple
+  Home, Google Home or the maker's app first, then share it from there with a new pairing code and add that.
+- “Hue says press the button but nothing happens” → press the round button on top of the bridge within a minute of
+  pressing Pair, then Try again.
+- “Siri, Google or Alexa doesn't see a device” → Voice assistants is off in the Home box's Settings, or that device's
+  own Voice assistants switch is off.

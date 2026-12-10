@@ -36,6 +36,8 @@ const BRAND_LABELS: Readonly<Record<string, string>> = {
   esphome: 'ESPHome',
   zigbee: 'Zigbee',
   matter: 'Matter',
+  homewizard: 'HomeWizard',
+  p1: 'P1',
 };
 
 /** Human-readable vendor name for a brand slug (with legacy maker fallback). */

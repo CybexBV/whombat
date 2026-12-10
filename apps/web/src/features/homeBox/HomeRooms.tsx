@@ -49,6 +49,7 @@ import {
 } from './HomeRules';
 import styles from './HomeSection.module.css';
 import {
+  ControlColour,
   ControlLineText,
   ControlNoteText,
   ControlSlider,
@@ -234,8 +235,9 @@ export function DeviceRows({ rows, o }: { rows: readonly HomeDeviceRowView[]; o:
                 )}
               </div>
             ) : null}
-            {ctl?.toggle || ctl?.stop ? (
-              <div className={c.tg}>
+            {ctl?.toggle || ctl?.stop || ctl?.colour || ctl?.warmth ? (
+              <div className={cx(c.tg, (ctl.colour || ctl.warmth) && c.tgColour)}>
+                {ctl.colour || ctl.warmth ? <ControlColour view={ctl.colour} warmth={ctl.warmth} /> : null}
                 {ctl.toggle ? <ControlSwitch view={ctl.toggle} /> : null}
                 {ctl.stop ? <ControlStop view={ctl.stop} /> : null}
               </div>

@@ -4,7 +4,7 @@
  * Production or Beta; an admin reads which), for owners and admins the Home Assistant the home moves from and where
  * that move stands (`migrateParts.tsx`), People (who may come in, and how), from Home API 2.8 the person's own phone
  * messages (this phone, their phones and browsers, what they hear about), for the owner of a Home box at Home API 2.7
- * remote help (Whombat support let in for a while, once its own Link is on), this Home box (its version and its key,
+ * remote help (Whombat support let in for a while, once its own Link is on), from 2.8 voice assistants, this Home box (its version and its key,
  * the whole key a tap away) and the person's role here.
  */
 import { homeRulesSpoken } from '@whombat/client/home-box';
@@ -40,6 +40,7 @@ import { HomeMigrateSettingsRows } from './migrateSettings';
 import { HomeNotifyPart } from './NotifyPart';
 import { OwnLinkPart } from './OwnLinkPart';
 import { UpdatesPart } from './UpdatesPart';
+import { HomeVoicePart, homeVoiceShown } from './VoicePart';
 
 export function HomeBoxSettingsPage({ back }: { back?: string }) {
   const here = useHomeBoxScope();
@@ -91,6 +92,8 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
       {here.state.phase === 'open' && homeNotifySpoken(here.state.api) ? (
         <HomeNotifyPart here={here} />
       ) : null}
+      {/* Voice assistants, from 2.8: the owner switches them; admins read what is shared. */}
+      {homeVoiceShown(here) ? <HomeVoicePart here={here} /> : null}
       {/* Remote help is the owner's, from 2.7: support reaches the Home box through its own Link. */}
       {here.powers.decide && here.state.phase === 'open' && homeRemoteHelpSpoken(here.state.api) ? (
         <HomeRemoteHelpPart here={here} />
