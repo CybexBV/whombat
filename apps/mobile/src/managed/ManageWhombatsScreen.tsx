@@ -24,6 +24,7 @@ import {
   homeText,
   type KnownAppliance,
   type LinkAccount,
+  type LinkedBox,
   whombatLinkText,
   whombatNameError,
 } from '@whombat/client/managed';
@@ -31,7 +32,7 @@ import type { ApplianceSession } from '@whombat/client/session';
 import { unifiedWords } from '@whombat/client/unified';
 import { burrowAccentOf } from '@whombat/core';
 import Settings2 from 'lucide-react-native/icons/settings-2';
-import { type ReactNode, useCallback, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, ScrollView, TextInput, View } from 'react-native';
 import { sheetAgentOf } from '../all/model';
 import { HumanAvatar } from '../avatars/Avatars';
@@ -45,7 +46,7 @@ import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
 import { tint } from '../ui/glanceColors';
 import { Screen } from '../ui/headers';
-import { ArrowRight, Ellipsis, Plus } from '../ui/icons';
+import { ArrowRight, Ellipsis, KeyRound, Plus } from '../ui/icons';
 import { KeyboardAvoidingView } from '../ui/keyboard';
 import { hasNativeMenu, MenuSheet, NativeMenu } from '../ui/nativeMenu';
 import { Button, ThemedRefreshControl } from '../ui/primitives';
@@ -55,6 +56,7 @@ import { Touchable } from '../ui/Touchable';
 import { WhombatLogo } from '../ui/WhombatLogo';
 import { Mark, whombatAccentColor } from '../ui/whombatButton';
 import { managedCopy } from './copy';
+import { PasskeyCard, RowButton, UnlockSheet } from './ManageWhombatsPasskey';
 import { type ManageReach, useManageReach } from './manageReach';
 import {
   accountInitial,
@@ -120,6 +122,21 @@ export interface ManageWhombatsProps {
    * Whombat to list); none where the phone opens no home here.
    */
   homePages?: (start: HomeOnlyStart, back: () => void) => ReactNode;
+  /** The key of a Whombat Home box the account lists, from what this phone keeps; null when it doesn't know it. */
+  homeKeyOf?: (box: LinkedBox) => string | null;
+  /** Older passkeys are still in use (or none yet): the calm card that starts the guided passkey setup. */
+  needsMigration?: boolean;
+  /** No passkey anywhere yet: the card welcomes a first one instead of a switch. */
+  firstPasskey?: boolean;
+  onMigrate?: () => void;
+  /** “Open all with your passkey”: lets this phone in to every Whombat on the one passkey at once. */
+  openAllPasskey?: { busy: boolean; error: string | null; run: () => void };
+  /** Opens a Whombat Home box this phone knows on its own pages. */
+  onOpenHomeBox?: (box: string) => void;
+  /** Claims an unclaimed Whombat Home box in the account. */
+  onClaimHome?: (device: string) => void;
+  /** Lets this phone in to a locked Whombat another way: 6 letters on its screen, another device, or a recovery kit. */
+  onUnlockBox?: (row: HomeRow, way: 'screen' | 'pair' | 'recover') => void;
 }
 
 const NO_OWN_HOMES: readonly never[] = [];
@@ -143,6 +160,7 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
   const openPages = useHomePagesOver();
   const [editing, setEditing] = useState<string | null>(null);
   const [asking, setAsking] = useState<Asking | null>(null);
+  const [unlocking, setUnlocking] = useState<HomeRow | null>(null);
   const loading = props.account === null || props.hosted === null;
   const linked = props.account && props.account !== 'error' ? props.account : null;
   const rows = loading
@@ -153,9 +171,20 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
         known: props.known,
         lastOpened: props.lastOpened,
         locale: rawLocale,
+        ...(props.homeKeyOf && { homeKeyOf: props.homeKeyOf }),
       });
   const plan = linked ? homePlanLine(linked, undefined, rawLocale) : null;
-  const homes = useManageHomes(props, rawLocale);
+  const viewOf = (row: HomeRow) =>
+    phoneRowView(row, row.known ? reach.reach(row.known.device) : undefined, props.joined, rawLocale);
+  // A Home box the list above already shows (its row opens it) isn't listed again under YOUR HOMES.
+  const listedHomes = new Set(rows.flatMap((r) => (r.open?.kind === 'home' ? [r.open.box] : [])));
+  const homes = useManageHomes(props, rawLocale).filter((h) => !listedHomes.has(h.box));
+  // The Unlock sheet closes by itself once its Whombat is let in (or gone from the list).
+  const unlockingRow = unlocking ? (rows.find((r) => r.device === unlocking.device) ?? null) : null;
+  const stillLocked = unlockingRow ? viewOf(unlockingRow).actions.unlock : false;
+  useEffect(() => {
+    if (unlocking && !loading && !stillLocked) setUnlocking(null);
+  }, [unlocking, loading, stillLocked]);
   // A home opens on its own pages, over this page, whichever way reaches it.
   const openHome = (home: ManageHomeRow) => {
     if (home.opens) openPages?.({ screen: 'box', box: home.box });
@@ -190,6 +219,18 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
     }
     if (row.known) props.onNamed(row.known, name);
     return null;
+  };
+
+  // A Home box opens on its own pages; everything else the way the app opens a Whombat.
+  const openRow = (view: PhoneRowView, path?: string) => {
+    const way = view.way;
+    if (!way) return;
+    if (way.kind === 'home') {
+      if (props.onOpenHomeBox) props.onOpenHomeBox(way.box);
+      else openPages?.({ screen: 'box', box: way.box });
+      return;
+    }
+    props.onOpen(way, path);
   };
 
   const pick = (row: HomeRow, view: PhoneRowView, id: string) => {
@@ -296,6 +337,12 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
     <>
       <Intro title={w.title(rows.length)} sub={w.sub(rows.length)} />
       {problems}
+      <PasskeyCard
+        needsMigration={props.needsMigration === true}
+        firstPasskey={props.firstPasskey === true}
+        {...(props.onMigrate && { onMigrate: props.onMigrate })}
+        {...(props.openAllPasskey && { openAll: props.openAllPasskey })}
+      />
       <View
         accessibilityLabel={w.title(rows.length)}
         style={{
@@ -307,12 +354,7 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
         }}
       >
         {rows.map((row, i) => {
-          const view = phoneRowView(
-            row,
-            row.known ? reach.reach(row.known.device) : undefined,
-            props.joined,
-            rawLocale,
-          );
+          const view = viewOf(row);
           return (
             <View
               key={row.device}
@@ -338,7 +380,11 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
                     row={row}
                     view={view}
                     lead={i === 0}
-                    onOpen={(path) => view.way && props.onOpen(view.way, path)}
+                    onOpen={(path) => openRow(view, path)}
+                    onUnlock={() => setUnlocking(row)}
+                    onClaim={() =>
+                      props.onClaimHome ? props.onClaimHome(row.device) : openPages?.({ screen: 'add' })
+                    }
                     onForget={() => setAsking({ kind: 'forget', row })}
                     onPick={(id) => pick(row, view, id)}
                   />
@@ -385,6 +431,15 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
         onClose={() => setAsking(null)}
         onForget={(row) => row.known && props.onForget(row.known)}
         {...(props.onRemove && { onRemove: props.onRemove })}
+      />
+      <UnlockSheet
+        row={unlocking}
+        view={unlockingRow ? viewOf(unlockingRow) : null}
+        renderMark={(row, view) => <RowMark row={row} view={view} />}
+        onClose={() => setUnlocking(null)}
+        {...(props.openAllPasskey && { openAll: props.openAllPasskey })}
+        {...(props.onMigrate && { onMigrate: props.onMigrate })}
+        {...(props.onUnlockBox && { onUnlockBox: props.onUnlockBox })}
       />
     </>,
   );
@@ -599,6 +654,8 @@ function accentOf(k: KnownAppliance | null) {
 function RowMark({ row, view }: { row: HomeRow; view: PhoneRowView }) {
   const theme = useTheme();
   const k = row.known;
+  if (row.kind === 'homebox')
+    return <HomeMark size={44} dot={view.online ? 'on' : 'off'} ring={theme.colors.sf} />;
   return (
     <Mark
       name={row.name}
@@ -718,6 +775,8 @@ function RowButtons({
   view,
   lead,
   onOpen,
+  onUnlock,
+  onClaim,
   onForget,
   onPick,
 }: {
@@ -725,6 +784,8 @@ function RowButtons({
   view: PhoneRowView;
   lead: boolean;
   onOpen: (path?: string) => void;
+  onUnlock: () => void;
+  onClaim: () => void;
   onForget: () => void;
   onPick: (id: string) => void;
 }) {
@@ -740,7 +801,9 @@ function RowButtons({
       </View>
     ) : null;
   const menu = rowMenuSpec(row.name, actions, rawLocale);
-  if (!actions.settings && !actions.open && !actions.letIn && !menu) return null;
+  const words = unifiedWords(rawLocale).signIn;
+  if (!actions.settings && !actions.open && !actions.letIn && !actions.unlock && !actions.claim && !menu)
+    return null;
   return (
     <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
       {actions.settings ? (
@@ -755,7 +818,25 @@ function RowButtons({
           <Settings2 size={17} color={theme.colors.ink} strokeWidth={2} />
         </Touchable>
       ) : null}
-      {actions.letIn ? (
+      {actions.unlock ? (
+        <RowButton
+          label={words.unlock}
+          spoken={words.unlockName(row.name)}
+          icon={KeyRound}
+          primary={lead}
+          grow
+          onPress={onUnlock}
+          testID={`manage-unlock-${row.device}`}
+        />
+      ) : actions.claim ? (
+        <RowButton
+          label={w.homeBox.claim}
+          grow
+          arrow
+          onPress={onClaim}
+          testID={`manage-claim-${row.device}`}
+        />
+      ) : actions.letIn ? (
         <RowButton label={phone.letIn} spoken={phone.letInName(row.name)} grow onPress={() => onOpen()} />
       ) : actions.open ? (
         <RowButton
@@ -782,68 +863,6 @@ function squareButton(theme: Theme) {
     alignItems: 'center',
     justifyContent: 'center',
   } as const;
-}
-
-/**
- * A row's button: 44dp, radius 10; filled for the first row's Open and for Save, outlined otherwise, and without a
- * border for Cancel (`quiet`). `arrow`: Open's arrow after its word.
- */
-function RowButton({
-  label,
-  spoken,
-  onPress,
-  primary = false,
-  quiet = false,
-  grow = false,
-  arrow = false,
-  busy = false,
-}: {
-  label: string;
-  spoken?: string;
-  onPress: () => void;
-  primary?: boolean;
-  quiet?: boolean;
-  grow?: boolean;
-  arrow?: boolean;
-  busy?: boolean;
-}) {
-  const theme = useTheme();
-  const color = primary ? theme.colors.btnfg : quiet ? theme.colors.mut : theme.colors.ink;
-  return (
-    <Touchable
-      onPress={onPress}
-      disabled={busy}
-      feedback={primary ? 'fade' : 'wash'}
-      ringRadius={10}
-      accessibilityRole="button"
-      accessibilityLabel={spoken ?? label}
-      accessibilityState={{ busy }}
-      style={{
-        minHeight: 44,
-        ...(grow ? { flex: 1 } : null),
-        flexDirection: 'row',
-        gap: 7,
-        paddingHorizontal: 14,
-        borderRadius: 10,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: primary ? theme.colors.btn : 'transparent',
-        borderWidth: primary || quiet ? 0 : 1,
-        borderColor: theme.colors.line2,
-      }}
-    >
-      {busy ? (
-        <ActivityIndicator color={color} />
-      ) : (
-        <>
-          <Text size={13.5} weight={primary ? 600 : 500} color={color} numberOfLines={1}>
-            {label}
-          </Text>
-          {arrow ? <ArrowRight size={15} color={color} strokeWidth={2} /> : null}
-        </>
-      )}
-    </Touchable>
-  );
 }
 
 /** A ⋯ (44dp): iOS's own menu from the button on iPhone, the same choices in a sheet elsewhere. */

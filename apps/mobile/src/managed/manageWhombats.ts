@@ -17,6 +17,7 @@ import {
   type KnownAppliance,
   type LinkAccount,
 } from '@whombat/client/managed';
+import { unifiedWords } from '@whombat/client/unified';
 import type { NativeMenuItem, NativeMenuSpec } from '../data/nativeMenu';
 
 /**
@@ -73,27 +74,36 @@ export function reachKey(known: readonly KnownAppliance[]): string {
 }
 
 /**
- * How a row opens on this phone: `directory`, an older organization's Whombat, checked against this phone's pin first
- * (it sets the phone up or asks to let it in where it isn't yet); `known`, the record this phone keeps (let in, or
- * pinned and waiting for its pairing); `address`, a Whombat Link box this phone isn't let in to, joined at its own
- * address. Null: nothing opens it now.
+ * How a row opens on this phone:
+ * - `directory`: an older organization's Whombat, checked against this phone's pin first;
+ * - `known`: the record this phone keeps (enrolled, or pinned and waiting for its pairing);
+ * - `home`: a Whombat Home box this phone already joined (opens its own Home pages);
+ * - `claimHome`: an unclaimed Whombat Home box in the account (opens Add a Whombat Home);
+ * - `unlock`: a locked Whombat Link box or Whombat Home box (opens the in-app Unlock sheet).
+ * Null: nothing opens it now.
  */
 export type RowOpenWay =
   | { kind: 'directory'; appliance: ApplianceSummary }
   | { kind: 'known'; known: KnownAppliance }
+  | { kind: 'home'; box: string }
+  | { kind: 'claimHome'; device: string }
+  | { kind: 'unlock'; host: string; homebox: boolean }
   | { kind: 'address'; host: string }
   | null;
 
 export function rowOpenWay(
-  row: Pick<HomeRow, 'retired' | 'appliance' | 'open' | 'known' | 'link' | 'host'>,
+  row: Pick<HomeRow, 'retired' | 'appliance' | 'open' | 'known' | 'link' | 'host' | 'kind' | 'device'>,
   joined: (known: KnownAppliance) => boolean,
 ): RowOpenWay {
   if (row.retired) return null;
+  if (row.open?.kind === 'home') return { kind: 'home', box: row.open.box };
+  if (row.open?.kind === 'home_claim') return { kind: 'claimHome', device: row.device };
   if (row.appliance && row.open?.kind === 'here') return { kind: 'directory', appliance: row.appliance };
   if (row.known?.enrolled) return { kind: 'known', known: row.known };
-  // A box's own address lets this phone in as its page does: a device already in or the box's screen approves it.
-  if (row.link && row.host && (row.open?.kind === 'unlock' || row.open?.kind === 'url'))
-    return { kind: 'address', host: row.host };
+  // A locked Link box (Whombat or Whombat Home) opens the in-app Unlock sheet instead of bouncing to pairing alone.
+  if (row.open?.kind === 'unlock')
+    return { kind: 'unlock', host: row.open.host, homebox: row.kind === 'homebox' };
+  if (row.link && row.host && row.open?.kind === 'url') return { kind: 'address', host: row.host };
   // Pinned for the account and waiting to be let in: its pairing. A joined one that was let out joins again.
   if (row.known && !joined(row.known)) return { kind: 'known', known: row.known };
   return null;
@@ -101,7 +111,7 @@ export function rowOpenWay(
 
 /** A row as the phone shows it: what it offers, how it opens, its line and the dot on its mark. */
 export interface PhoneRowView {
-  actions: HomeRowActions;
+  actions: HomeRowActions & { unlock: boolean; claim: boolean };
   way: RowOpenWay;
   line: { tone: HomeTone; text: string | null };
   /** The mark's dot: null on a retired Whombat. */
@@ -116,15 +126,29 @@ export function phoneRowView(
 ): PhoneRowView {
   const way = rowOpenWay(row, joined);
   const offers = homeRowActions(row, { owner: reach?.owner ?? null, opensHere: true });
-  // The phone opens only what it is let in to: anything else is let in first, in Open's place.
+  const unlock = !row.retired && way?.kind === 'unlock';
+  const claim = !row.retired && way?.kind === 'claimHome';
+  // Legacy non-Link org boxes and pinned-awaiting-pairing boxes still say "Let this phone in".
   const letIn =
-    !row.retired && (row.letIn || way?.kind === 'address' || (way?.kind === 'known' && !way.known.enrolled));
-  const actions: HomeRowActions = { ...offers, open: offers.open && !letIn && way !== null, letIn };
-  // Not let in here: that's what matters about it now.
-  const line = letIn
-    ? { tone: 'mut' as const, text: homeText(locale).device('phone').notLetIn }
-    : homeRowLine(row, reach?.open === true, locale);
-  return { actions, way, line, online: row.retired ? null : line.tone === 'ok' };
+    !row.retired &&
+    !unlock &&
+    !claim &&
+    (row.letIn || way?.kind === 'address' || (way?.kind === 'known' && !way.known.enrolled));
+  const actions: PhoneRowView['actions'] = {
+    ...offers,
+    open: offers.open && !letIn && !unlock && !claim && way !== null,
+    letIn,
+    unlock,
+    claim,
+  };
+  const baseLine = homeRowLine(row, reach?.open === true, locale);
+  const line = unlock
+    ? { tone: baseLine.tone, text: unifiedWords(locale).signIn.lockedOnPhone }
+    : letIn
+      ? { tone: 'mut' as const, text: homeText(locale).device('phone').notLetIn }
+      : baseLine;
+  const online = row.retired ? null : unlock ? row.tone !== 'mut' : line.tone === 'ok';
+  return { actions, way, line, online };
 }
 
 /** Why a new name didn't reach the Whombat: not reachable now, not its owner, or the box refused. */

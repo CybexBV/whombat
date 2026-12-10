@@ -8,15 +8,11 @@
  */
 
 import {
-  APPLIANCE_TERMS_VERSION,
   type ApplianceRegistry,
   type ApplianceSummary,
   androidDownloadUrl,
   type ClaimCard,
-  type ClaimRequest,
   type ControlSession,
-  claimAppliance,
-  claimErrorText,
   clearPush,
   createRegistry,
   deleteAccountErrorKey,
@@ -24,12 +20,10 @@ import {
   forgetEnrollments,
   type GoneReason,
   goneNotice,
-  isNotNearby,
   isRetired,
   type KnownAppliance,
   letInAlready,
   type NearbyClaimStep,
-  nearbyClaimStep,
   openDecision,
   type PasskeySignInOutcome,
   type PersonalHomeSignIn,
@@ -60,7 +54,6 @@ import { deviceBox } from '../data/secureBoxNative';
 import { LookAround } from '../demo/LookAround';
 import type { HomeOnlyStart } from '../homeBoxApp/homeOnly';
 import { useI18n } from '../i18n';
-import { useClaimLocale } from '../i18n/provider';
 import {
   clearCloudStatusWidget,
   clearDepartingStatusWidget,
@@ -76,6 +69,7 @@ import { ApplianceRoot, storageScopeOf } from './ApplianceRoot';
 import { AppUpdatePrompt } from './AppUpdatePrompt';
 import { agentRecordProps } from './agentRecord';
 import { BringBackFlow } from './BringBack';
+import { ClaimFlow } from './ClaimFlow';
 import {
   CommunityApp,
   type CommunityRoute,
@@ -108,6 +102,8 @@ import { signedInHomeLink, useSignedOutHomeLinks } from './homeLinkOpen';
 import { appUrl, type IncomingLink } from './incoming';
 import type { KitPrinter } from './KitWays';
 import { AccountWhombats, type JoinedWays, JoinedWhombats } from './ManageWhombats';
+import { unlockInSignedInAccount } from './MobilePersonalSignIn';
+import { MobileMigrationRoute } from './migration/MobileMigrationRoute';
 import { PhoneProgressScreen } from './PhoneSignInScreens';
 import { PASSKEY_NUDGE, PASSKEYS } from './passkeyEnv';
 import { wipeForAnotherAccount } from './phoneParts';
@@ -123,11 +119,6 @@ import {
 } from './phoneSignIn';
 import { ScreenSignInSteps } from './ScreenSignInScreens';
 import {
-  ClaimCardScreen,
-  ClaimFoundScreen,
-  ClaimLookingScreen,
-  ClaimNoneScreen,
-  ClaimPickScreen,
   CreateOrgScreen,
   DeleteAccountScreen,
   GateScreen,
@@ -184,6 +175,8 @@ type Route =
   | { name: 'phone'; handoff: PhoneHandoff }
   /** A Whombat Home without a Whombat: adding one, or a home none of the person's Whombats carries. */
   | { name: 'homes'; start: HomeOnlyStart }
+  /** Guided 4-step passkey setup / migration wizard. */
+  | { name: 'migrate' }
   | { name: 'open' };
 
 /** Where the signed-in tree starts after a new key remounts it (the recovery kit instead of pairing, AP-41). */
@@ -1038,7 +1031,8 @@ function SignedIn({
         route.name === 'setup' ||
         route.name === 'identityChanged' ||
         route.name === 'deleteAccount' ||
-        route.name === 'phone'
+        route.name === 'phone' ||
+        route.name === 'migrate'
       ) {
         setRoute({ name: 'appliances' });
         return true;
@@ -1077,7 +1071,48 @@ function SignedIn({
     bump((n) => n + 1);
   };
   const toAppliances = () => setRoute({ name: 'appliances' });
+  const toMigrate = () => setRoute({ name: 'migrate' });
+  const onSignedInPasskey = PASSKEYS
+    ? () =>
+        unlockInSignedInAccount({
+          env,
+          keyPair,
+          registry,
+          orgId,
+          locale: rawLocale,
+          onOpenedWhombat: (k) => {
+            joined.registry.setLastUsed(null);
+            openKnown(k);
+          },
+          onOpenedHome: (box) => setRoute({ name: 'homes', start: { screen: 'box', box } }),
+          onDone: () => {
+            bump((n) => n + 1);
+            toAppliances();
+          },
+          ...(onPasskey && { fallback: onPasskey }),
+        })
+    : onPasskey;
 
+  if (route.name === 'migrate')
+    return (
+      <MobileMigrationRoute
+        env={env}
+        cloud={cloud}
+        orgId={orgId}
+        keyPair={keyPair}
+        registry={registry}
+        joinedRegistry={joined.registry}
+        onEnrolledChanged={() => bump((n) => n + 1)}
+        onExit={toAppliances}
+        onDone={() => {
+          const last = registry.lastUsed();
+          const lastKnown = last ? registry.get(last) : undefined;
+          const target = lastKnown?.enrolled ? lastKnown : registry.list().find((k) => k.enrolled);
+          if (target) openKnown(target);
+          else toAppliances();
+        }}
+      />
+    );
   if (route.name === 'appliances')
     return (
       <AccountWhombats
@@ -1091,6 +1126,8 @@ function SignedIn({
         note={note}
         onOpenDirectory={open}
         onOpenKnown={openKnown}
+        onOpenHome={(start) => setRoute({ name: 'homes', start })}
+        onMigrate={toMigrate}
         onForgotten={() => setGone(null)}
         onClaim={(found) => setRoute(found ? { name: 'claim', found } : { name: 'claim' })}
         onDeleteAccount={() => setRoute({ name: 'deleteAccount' })}
@@ -1205,7 +1242,7 @@ function SignedIn({
         onKit={() => setRoute({ name: 'recover', device })}
         onBack={toAppliances}
         onScreen={() => setRoute({ name: 'screen', device, back: 'setup' })}
-        {...(onPasskey && { onPasskey })}
+        {...(onSignedInPasskey && { onPasskey: onSignedInPasskey })}
       />
     );
   }
@@ -1359,6 +1396,10 @@ function SignedIn({
           void clearDepartingStatusWidget(WhombatLive, active.device);
           toAppliances();
         }}
+        onMigrate={() => {
+          void clearDepartingStatusWidget(WhombatLive, active.device);
+          toMigrate();
+        }}
         onPurpose={(u) => {
           const k = registry.get(active.device);
           if (k && (k.purpose !== u.purpose || k.accent !== u.accent)) {
@@ -1456,135 +1497,6 @@ function useFlowSession(
     };
   }, [env, keyPair, orgId, device, peerId, channel]);
   return session;
-}
-
-/* Claim (CC-09, CC-13, AP-47, AP-50): the box on this network and its letters, or the card ---------------------- */
-
-type ClaimStep = NearbyClaimStep | { kind: 'looking' } | { kind: 'card' };
-
-function ClaimFlow({
-  env,
-  orgId,
-  keyPair,
-  cloud,
-  card,
-  found,
-  onBack,
-  onClaimed,
-}: {
-  env: ManagedEnvironment;
-  orgId: string;
-  keyPair: EndpointKey;
-  cloud: ControlSession;
-  /** The card's QR code opened the app (`…/claim#v=1&d=…&s=…`). */
-  card: ClaimCard | null;
-  /** What the list already found on this network (AP-75): shown at once, without asking again. */
-  found: NearbyClaimStep | null;
-  onBack: () => void;
-  onClaimed: (device: string, peerId: string, accountId: string) => void;
-}) {
-  const { rawLocale } = useI18n();
-  const locale = useClaimLocale();
-  const [step, setStep] = useState<ClaimStep>(card ? { kind: 'card' } : (found ?? { kind: 'looking' }));
-  /** Where “Claim with the code on its screen instead” goes back to. */
-  const [codeStep, setCodeStep] = useState<ClaimStep>(found ?? { kind: 'looking' });
-  const handedOver = useRef(found);
-  /** Bumped by “Look again”: asks `claims.nearby` once more. */
-  const [search, setSearch] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    // The list found it just now (AP-75): no need to ask until “Look again”.
-    if (search === 0 && handedOver.current) return;
-    let live = true;
-    // Unclaimed boxes on this network (CC-04). Anything that goes wrong here means: we couldn't find it (CC-13).
-    const done = (next: ClaimStep) => {
-      if (!live) return;
-      setCodeStep(next);
-      setStep((s) => (s.kind === 'looking' ? next : s));
-    };
-    env.control.nearbyClaims(orgId).then(
-      (boxes) => done(nearbyClaimStep(boxes)),
-      () => done({ kind: 'none' }),
-    );
-    return () => {
-      live = false;
-    };
-  }, [env, orgId, search]);
-
-  const go = (next: ClaimStep) => {
-    setError(null);
-    setStep(next);
-  };
-
-  const onClaim = async (request: ClaimRequest, typedName: string) => {
-    setBusy(true);
-    setError(null);
-    try {
-      const r = await claimAppliance({
-        locale,
-        control: env.control,
-        orgId,
-        request,
-        // The handshake proves the box on the network holds the PeerId control named; the PAKE binds it (CC-06).
-        openSession: (t) => openEnrollSession(env, keyPair, { orgId, device: t.device, peerId: t.peerId }),
-        // The claim button stays disabled until the terms are ticked (LC-18).
-        terms: { version: APPLIANCE_TERMS_VERSION },
-        clientPeerId: keyPair.peerId,
-        account: { name: cloud.account.name ?? typedName, email: cloud.account.email },
-        endpoint: { label: phoneLabel(rawLocale), platform: PHONE_PLATFORM },
-      });
-      // Only now, with the appliance's confirmation checked, is its PeerId pinned (CC-07).
-      onClaimed(r.device, r.peerId, r.accountId);
-    } catch (e) {
-      if (isNotNearby(e)) {
-        // The box isn't on this network (any more): we couldn't find it; look again (CC-13).
-        setStep({ kind: 'none' });
-        return;
-      }
-      setError(claimErrorText(e, request.method, Date.now(), rawLocale));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const common = {
-    askName: !cloud.account.name,
-    busy,
-    error,
-    onBack,
-    onClaim: (r: ClaimRequest, name: string) => void onClaim(r, name),
-  };
-  const toCard = () => go({ kind: 'card' });
-  const lookAgain = () => {
-    go({ kind: 'looking' });
-    setSearch((n) => n + 1);
-  };
-  if (step.kind === 'looking') return <ClaimLookingScreen onBack={onBack} />;
-  if (step.kind === 'found')
-    return (
-      <ClaimFoundScreen
-        key={step.box.device}
-        {...common}
-        box={step.box}
-        onNotThisOne={() => go({ kind: 'none' })}
-        onCard={toCard}
-      />
-    );
-  if (step.kind === 'pick')
-    return (
-      <ClaimPickScreen
-        boxes={step.boxes}
-        onPick={(box) => go({ kind: 'found', box })}
-        onNone={() => go({ kind: 'none' })}
-        onCard={toCard}
-        onBack={onBack}
-      />
-    );
-  if (step.kind === 'none')
-    return <ClaimNoneScreen onLookAgain={lookAgain} onCard={toCard} onBack={onBack} />;
-  return <ClaimCardScreen {...common} initial={card} onCode={() => go(codeStep)} />;
 }
 
 function LoadingScreen() {
