@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 10 December 2026
 
+- Migrate from Home Assistant lists the Home Assistants your own Whombats already reach, so you pick one instead of
+  typing an address and a token. Typing them yourself still works.
 - Guided passkey setup now retires older passkeys cleanly on Whombats without remote backups, keeps backup verification in sync with Control, and shows the real backup message instead of a generic error if backup verification still needs to wait or an update is required.
 - Guided passkey setup now checks each Whombat Home box live, links remaining Home boxes using their account address even if the local address wasn’t saved yet, and shows a clear message if a box couldn’t be linked.
 - Guided passkey setup no longer tries to reuse an older passkey that was already removed from your account, and now lets you create a new passkey right away if an older passkey isn’t in your current password manager.
