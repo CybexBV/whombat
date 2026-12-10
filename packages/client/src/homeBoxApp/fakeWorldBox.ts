@@ -54,6 +54,7 @@ import {
   type SecureConnection,
 } from '@whombat/secure-channel';
 import { createFakeHomeBox } from '../homeBox/fake';
+import { createFakeHomeHealth } from '../homeBox/fakeHealth';
 import { createFakeMigration, type FakeMigration } from '../homeBox/fakeMigration';
 import { createFakeHomeRules } from '../homeBox/fakeRules';
 import { deriveHomeJoinConfirmTags, joinHomeBoxOverPipe } from '../homeBox/v2/join';
@@ -350,6 +351,12 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
       live(() => true, message as unknown as HomeLiveMessage);
   });
 
+  // How its devices are (Home API 2.8).
+  const health = createFakeHomeHealth({
+    now,
+    read: async (call, input) =>
+      ((await made.call({ api: HOME_API_1, lang: 'en', call, input })).body as { output?: unknown }).output,
+  });
   // Its automations and scenes (Home API 2.1), on the made-up home's devices.
   const rules = createFakeHomeRules({
     now,
@@ -932,13 +939,21 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
           name: person.name,
           ...(who.lang && { lang: who.lang }),
         });
-        if (moved) return moved;
+        if (moved) {
+          // Its overview carries the devices' health too (2.8).
+          const out = await moved;
+          return out.ok ? { ...out, output: health.decorate(call, out.output) } : out;
+        }
         const ruled = rules.answer(call, input, { role: person.role, name: person.name });
         if (ruled) return ruled;
+        const healthy = health.answer(call, input);
+        if (healthy) return { ok: true, output: await healthy };
         // The home itself: the made-up home of 1.2, whose shapes 2 keeps.
         const { body } = await made.call({ api: HOME_API_1, lang: 'en', call, input });
         const res = body as { ok: boolean; output?: unknown; error?: HomeError };
         if (!res.ok) return { ok: false, error: res.error as HomeError };
+        // From 2.8 each device says how it is.
+        res.output = health.decorate(call, res.output);
         // From 2.1 a room's page carries its scene buttons.
         if (call === 'room')
           return {

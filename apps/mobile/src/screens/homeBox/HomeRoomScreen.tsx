@@ -147,7 +147,11 @@ export function HomeRoomScreen({ navigation, route }: Props) {
                       first={i === 0}
                       name={row.name}
                       where={row.where}
-                      note={row.differs ? w.room.differsFromHa : null}
+                      note={
+                        [row.differs ? w.room.differsFromHa : null, row.health?.label]
+                          .filter(Boolean)
+                          .join(' · ') || null
+                      }
                       noteWarn
                       value={row.value}
                       valueSub={row.sub}

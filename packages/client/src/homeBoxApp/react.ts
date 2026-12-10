@@ -183,6 +183,7 @@ export function useHomeUpdatesChannelSet(api: HomeAppApi | null) {
   });
 }
 export * from './discoveryReact';
+export * from './healthReact';
 export * from './migrateReact';
 export * from './passkeyReact';
 export * from './rulesReact';
