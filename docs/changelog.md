@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 10 December 2026
 
+- Whombat Link is now one subscription for your account: €4 a month covers up to 3 Whombats, and each one more is
+  €1.50 a month. If you already pay, you never pay more.
 - Whombat Home on the phone: move your home over from Home Assistant in the same guided steps as on the web, from
   Home's card or the Home box's Settings.
 
