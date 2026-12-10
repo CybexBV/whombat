@@ -9,4 +9,7 @@
   <color name="whombat_widget_ok">#3e7b58</color>
   <color name="whombat_widget_warn">#8d6d2d</color>
   <color name="whombat_widget_bad">#9f5540</color>
+  <color name="whombat_widget_sf">#fffdf9</color>
+  <color name="whombat_widget_btn">#221d18</color>
+  <color name="whombat_widget_btnfg">#f5f2ed</color>
 </resources>

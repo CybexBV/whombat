@@ -53,6 +53,9 @@ import { QUERY_CACHE_NAME } from '../data/queryPersist';
 import { deviceBox } from '../data/secureBoxNative';
 import { LookAround } from '../demo/LookAround';
 import type { HomeOnlyStart } from '../homeBoxApp/homeOnly';
+import { nativeHomeDevice } from '../homeBoxApp/native';
+import { holdHomePhoneTap, homeBoxOfPhoneTap } from '../homeBoxApp/notify';
+import { homePagesOver } from '../homeBoxApp/over';
 import { useI18n } from '../i18n';
 import {
   clearCloudStatusWidget,
@@ -62,6 +65,7 @@ import {
 import { prefetchNavigation } from '../navigation/useNavigationPersistence';
 import { phoneNotifications } from '../push/phoneNotifications';
 import { initialNotificationUrl, onNotificationTap } from '../push/taps';
+import { pushAddress } from '../push/useElsewhere';
 import { Screen } from '../ui/headers';
 import { Button, Loading } from '../ui/primitives';
 import { StartHold } from '../ui/StartHold';
@@ -139,7 +143,7 @@ import {
 import { secureStore } from './secureStore';
 import type { SetupLinkWays } from './setupLinkStep';
 import { preloadedStorage } from './stores';
-import { pushStore } from './usePush';
+import { expoNativePush, pushStore } from './usePush';
 import { useYourPasskeySignIn } from './YourPasskeySignIn';
 
 type Route =
@@ -460,8 +464,22 @@ export function ManagedApp() {
       } else if (got.kind === 'phone') startPhone(got.link);
       else if (got.kind === 'link') setLinkIn(got.link);
       else {
-        taps.push(got.tap);
-        setTapped((n) => n + 1);
+        const tap = got.tap;
+        const toWhombat = () => {
+          taps.push(tap);
+          setTapped((n) => n + 1);
+        };
+        if (!tap.from) return toWhombat();
+        // A message from one of the person's Whombat Home boxes opens that Home box's pages, over what shows now.
+        void homeBoxOfPhoneTap(
+          nativeHomeDevice().push,
+          tap.from,
+          async () => pushAddress.get() ?? (await expoNativePush.token().catch(() => null)),
+        ).then((box) => {
+          if (!box) return toWhombat();
+          holdHomePhoneTap({ box, kind: tap.kind });
+          if (!homePagesOver.open({ screen: 'box', box })) setHomes({ screen: 'box', box });
+        }, toWhombat);
       }
     },
     [taps, startPhone],

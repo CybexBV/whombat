@@ -5,6 +5,18 @@ them once they have been tried on Beta.
 
 ## 10 December 2026
 
+- Whombat Home: keep your favourite lights, blinds and scenes at the top of Home and switch them with one tap, switch
+  off all lights in the house, on a floor or in a room at once, and open Wall screen on a tablet on the wall.
+- On Android, add the Whombat Home widget to your home screen: your favourites and All lights off, each one tap away.
+  The app opens and does it right away.
+- Your Whombat Home can send messages to your phone and browser: turn them on in its Settings, pick what you hear
+  about, and a tapped message opens the automation, device or setting it is about.
+- Whombat Home shows which devices stopped responding or have a low battery: a small mark on their rows, a line on
+  their page, a Needs a look card on Rooms and a mark on their room.
+- Make and change your Whombat Home's automations and scenes yourself, on the web and the phone: pick what starts it,
+  when it may run and what it does, and see how your Whombat Home reads it before you save.
+- Automations can also follow the home mode and who is home, switch the home mode and send a message to your phones,
+  and an automation's page says whether each message got through.
 - On a laptop or tablet, choose where the battery stops charging while plugged in (60 %, 80 % or full) in Settings →
   Voice and devices; Whombat keeps it at 80 % unless you pick another.
 - The power line no longer says the battery is kept at 80 % while it is fuller than that.

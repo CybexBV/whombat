@@ -188,6 +188,9 @@ export function DevicesTab({
                 nameAfter={row.room}
                 where={row.where}
                 whereAfter={row.compare.label}
+                // Not responding or a low battery (Home API 2.8), small under the name.
+                note={row.health?.label ?? null}
+                noteWarn
                 value={row.now}
                 // A difference says so small under the value too, in amber, as the web's rows do.
                 valueSub={row.compare.tone === 'warn' ? row.compare.label : null}

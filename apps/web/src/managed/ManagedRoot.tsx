@@ -420,6 +420,8 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
     forgetHeld();
     PERSONAL_LIST.clear();
     clearPushWhombatNames();
+    // Messages from Whombat Home boxes stop reaching this browser too.
+    void import('../features/homeBoxApp/homeNotify').then((m) => m.forgetHomeWebPushes()).catch(() => {});
     setCloud(null);
     void wipeAllBrowserCache();
     navigate('/');

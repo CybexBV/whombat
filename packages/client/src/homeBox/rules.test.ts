@@ -316,6 +316,31 @@ describe('an automation’s page', () => {
       homeRulesWords('en').page.deleteAskNone.slice(-15),
     );
   });
+
+  it('says how each of a run’s messages went (2.8)', async () => {
+    const { api, rules, names } = await world();
+    const energy = (await api.call('rule', { rule: byName(rules, 'Energy manager').rule })) as RuleDetail;
+    const [run] = (await api.call('rules.runs', { rule: energy.rule, limit: 1 })).runs as RuleRun[];
+    if (!run) throw new Error('no run');
+    const message = { to: { everyone: true as const }, title: 'Away', urgent: false };
+    const page = homeRulePageView(energy, {
+      ...o,
+      names,
+      runs: [
+        {
+          ...run,
+          notified: [
+            { ...message, reached: 2, why: null },
+            { ...message, reached: 0, why: 'link_off' },
+          ],
+        },
+      ],
+    });
+    const said = page.runs[0]?.sent.slice(-2) ?? [];
+    expect(said.map((x) => x.wanted)).toEqual(['“Away”', '“Away”']);
+    expect(said[0]).toMatchObject({ state: expect.stringContaining('2'), warn: false });
+    expect(said[1]).toMatchObject({ state: homeRulesWords('en').page.notifiedWhy.link_off, warn: true });
+  });
 });
 
 describe('scenes', () => {

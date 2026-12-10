@@ -31,6 +31,7 @@ import { useWebI18n } from '../../i18n/provider';
 import { useHomeApi, useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
 import { HomeBrandMark } from './HomeBrandMark';
 import { HistoryRanges, RangeHistoryCard, useHomeEnergyHere } from './HomeEnergyPeriod';
+import { HealthLine, HealthMark } from './HomeHealth';
 import { DeviceManageCard } from './HomeManage';
 import styles from './HomeSection.module.css';
 import { useHomeControls, ValueControlRow } from './homeControls';
@@ -198,6 +199,7 @@ export function DevicesTab({
                       <tr key={row.id}>
                         <td className={styles.nm}>
                           <HomeLink target={row.to}>{row.name}</HomeLink>
+                          <HealthMark mark={row.health} />
                         </td>
                         <td>{row.room}</td>
                         <td className={styles.muted}>{row.kind}</td>
@@ -242,6 +244,7 @@ export function DevicesTab({
                       {row.compare.tone === 'warn' ? (
                         <small className={styles.warnText}>{row.compare.label}</small>
                       ) : null}
+                      <HealthMark mark={row.health} place="under" />
                     </div>
                   </HomeLink>
                 ))}
@@ -336,6 +339,7 @@ export function DevicePageView({
           <Problem w={w} text={problemText(q.error, w, o)} onRetry={() => void q.refetch()} />
         ) : view && q.data ? (
           <>
+            <HealthLine health={q.data.health ?? q.data.device.health} o={o} />
             {view.tiles.length > 0 && view.tiles.length <= 5 ? <Tiles tiles={view.tiles} /> : null}
             {view.tiles.length > 5 ? (
               <section className={styles.card}>

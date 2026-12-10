@@ -67,6 +67,21 @@ class WhombatLiveModule : Module() {
       StatusWidgetStore.clear(context, applianceId, source)
     }
 
+    /** Save the Whombat Home widget's snapshot (favourites, All lights off) and redraw it. */
+    AsyncFunction("setHomeWidget") { snapshotJson: String ->
+      HomeWidgetStore.save(context, snapshotJson)
+    }
+
+    /** Forget the Whombat Home widget's snapshot; with a box, only when it is that Home box's. */
+    AsyncFunction("clearHomeWidget") { box: String? ->
+      HomeWidgetStore.clear(context, box)
+    }
+
+    /** The Whombat Home widget's saved snapshot, for the app to check a tap's key against. */
+    Function("homeWidget") {
+      HomeWidgetStore.raw(context)
+    }
+
     /** Ongoing activities on screen (to end the ones that finished while the app was closed). */
     AsyncFunction("active") {
       LiveNotifications.active(context).map { (key, burrow) -> mapOf("key" to key, "burrow" to burrow) }

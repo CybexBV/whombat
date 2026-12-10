@@ -35,6 +35,7 @@ import { HomePauseCard, HomeValueControlRow, useHomeControls } from './controls'
 import { HistoryRangeSwitch, RangeHistoryChart, useHomeEnergyScope } from './EnergyPeriod';
 import { HomeBrandMark } from './HomeBrandMark';
 import { HomeDayChart, HomeLegend, homeDayOf } from './HomeChart';
+import { HealthLine } from './HomeHealth';
 import { DeviceManageCard } from './HomeManageModals';
 import {
   HOME_SIDE,
@@ -161,6 +162,7 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
               })}
             />
             <HomeUnreachableLine box={box} o={o} />
+            <HealthLine health={device.data?.health ?? device.data?.device.health} o={o} />
             {view.tiles.length ? <HomeTiles tiles={view.tiles} /> : null}
             {view.setItHere ? (
               <HomeCard>

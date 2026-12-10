@@ -8,6 +8,7 @@
 import {
   type HomeRulesShow,
   type HomeViewOptions,
+  homeRuleEditorWords,
   homeRulesAssistantAsk,
   homeRulesClosing,
   homeRulesTabView,
@@ -23,11 +24,17 @@ import { useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { textMetrics } from '../../theme/type';
-import { Info, Search, X } from '../../ui/icons';
+import { Info, Plus, Search, X } from '../../ui/icons';
 import { Touchable } from '../../ui/Touchable';
 import { hitSlopFor } from '../../ui/touchTarget';
 import { HomeCard, HomeHeading, HomeQuietLine, HomeSmallButton } from './parts';
-import { HomeAssistantButton, HomeRuleNote, HomeRuleRow, HomeSwitchOverCard } from './rules';
+import {
+  HomeAssistantButton,
+  HomeEditorButton,
+  HomeRuleNote,
+  HomeRuleRow,
+  HomeSwitchOverCard,
+} from './rules';
 import { type HomeRulesHere, type HomeRulesNavigation, useHomeRulesKit } from './rulesHere';
 import type { RuleRow } from './rulesTypes';
 
@@ -45,6 +52,7 @@ export function AutomationsTab({
 }) {
   const theme = useTheme();
   const w = homeRulesWords(o.locale);
+  const editorWords = homeRuleEditorWords(o.locale);
   const all = useHomeRules(rules.app);
   const [show, setShow] = useState<HomeRulesShow>('all');
   const [find, setFind] = useState('');
@@ -95,9 +103,17 @@ export function AutomationsTab({
           { id: 'off', label: w.tab.off, count: view.counts.off },
         ]}
       />
+      {rules.may ? (
+        <HomeEditorButton
+          primary
+          icon={Plus}
+          label={editorWords.open.newRule}
+          onPress={() => navigation.push('HomeRuleEdit', { back, homeBox })}
+        />
+      ) : null}
       {rules.may && assistant && words ? (
         <HomeAssistantButton
-          primary
+          wide
           label={words.new}
           look={assistant.look}
           disabled={asking.busy}
@@ -123,6 +139,9 @@ export function AutomationsTab({
                 options={options}
                 onOpen={() => onOpen(rule)}
                 {...(assistant && { onEdit: () => ask({ kind: 'rule', name: rule.name }) })}
+                {...(rules.may && {
+                  onChange: () => navigation.push('HomeRuleEdit', { rule: rule.rule, back, homeBox }),
+                })}
               />
             ))}
           </HomeCard>

@@ -45,6 +45,12 @@ interface NativeWhombatLive {
   setStatusWidget?(snapshotJson: string): Promise<void>;
   /** Clear the home-screen widget back to its signed-out state (optionally only for `applianceId` and/or `source`). */
   clearStatusWidget?(applianceId: string | null, source?: StatusWidgetSource | null): Promise<void>;
+  /** Save the Whombat Home widget's snapshot (favourites, All lights off) and redraw it. */
+  setHomeWidget?(snapshotJson: string): Promise<void>;
+  /** Forget the Whombat Home widget's snapshot (only when it is `box`'s, when given). */
+  clearHomeWidget?(box: string | null): Promise<void>;
+  /** The Whombat Home widget's saved snapshot, to check a tap's key against. */
+  homeWidget?(): string | null;
   active(): Promise<ActiveActivity[]>;
   /** Android: keys of the activities shown in the last 24 hours, on screen or not (MN-02). */
   recent?(): Promise<string[]>;
@@ -68,6 +74,14 @@ interface NativeWhombatLive {
 const native = requireOptionalNativeModule<NativeWhombatLive>('WhombatLive');
 
 const statusWidget = createStatusWidgetQueue(() => native);
+
+// The Home widget's writes and clears go in order, so a write can never land after the clear that came after it.
+let homeWidgetQueue: Promise<void> = Promise.resolve();
+function inHomeWidgetQueue(work: () => Promise<void>): Promise<void> {
+  const next = homeWidgetQueue.then(work, work);
+  homeWidgetQueue = next.catch(() => {});
+  return next;
+}
 
 function on(event: string, listener: (e: Record<string, string>) => void): () => void {
   if (!native) return () => {};
@@ -128,6 +142,29 @@ export const WhombatLive = {
   /** Notified synchronously whenever `clearStatusWidget` is called so upstream write queues drop stale entries. */
   onClearStatusWidget(listener: StatusWidgetClearListener): () => void {
     return statusWidget.onClearStatusWidget(listener);
+  },
+
+  /** Save the Whombat Home widget's snapshot (`src/live/homeWidget.ts` in the app) and redraw the widget. */
+  setHomeWidget(snapshotJson: string): Promise<void> {
+    return inHomeWidgetQueue(async () => {
+      await native?.setHomeWidget?.(snapshotJson);
+    });
+  },
+
+  /** Forget the Whombat Home widget's snapshot: only `box`'s when given (forgotten, turned away, too old). */
+  clearHomeWidget(box?: string | null): Promise<void> {
+    return inHomeWidgetQueue(async () => {
+      await native?.clearHomeWidget?.(box ?? null);
+    });
+  },
+
+  /** The Whombat Home widget's saved snapshot, or null (none, or a build without the widget). */
+  savedHomeWidget(): string | null {
+    try {
+      return native?.homeWidget?.() ?? null;
+    } catch {
+      return null;
+    }
   },
 
   /** Ongoing activities on screen. */

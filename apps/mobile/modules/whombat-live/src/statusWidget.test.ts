@@ -71,6 +71,9 @@ describe('home-screen status widget tokens and copy', () => {
         whombat_widget_ok: tokens.ok,
         whombat_widget_warn: tokens.warn,
         whombat_widget_bad: tokens.bad,
+        whombat_widget_sf: tokens.sf,
+        whombat_widget_btn: tokens.btn,
+        whombat_widget_btnfg: tokens.btnfg,
       });
     }
   });
@@ -116,7 +119,12 @@ describe('home-screen status widget tokens and copy', () => {
 
   it('uses only Android @RemoteView tags in widget layouts', () => {
     const allowed = new Set(['FrameLayout', 'LinearLayout', 'RelativeLayout', 'ImageView', 'TextView']);
-    for (const name of ['whombat_status_widget.xml', 'whombat_status_widget_preview.xml']) {
+    for (const name of [
+      'whombat_status_widget.xml',
+      'whombat_status_widget_preview.xml',
+      'whombat_home_widget.xml',
+      'whombat_home_widget_preview.xml',
+    ]) {
       const xml = readFileSync(join(ROOT, 'android/src/main/res/layout', name), 'utf8');
       const tags = [...xml.matchAll(/<([A-Za-z][A-Za-z0-9_.]*)\b/g)].map((m) => m[1] as string);
       expect(tags.length).toBeGreaterThan(0);
@@ -134,6 +142,15 @@ describe('home-screen status widget tokens and copy', () => {
     ]) {
       expect(moduleSwift).toContain(shared);
       expect(widgetSwift).toContain(shared);
+    }
+    const homeSwift = readFileSync(join(ROOT, 'ios/widget/WhombatHomeWidget.swift'), 'utf8');
+    for (const shared of [
+      '"WhombatStatusWidgetAppGroup"',
+      '"com.whombat.live.widget.home"',
+      '"WhombatHomeWidget"',
+    ]) {
+      expect(moduleSwift).toContain(shared);
+      expect(homeSwift).toContain(shared);
     }
   });
 
@@ -283,6 +300,7 @@ describe('whombat-live iOS config plugin', () => {
         liveWidget: existsSync(join(targetDir, 'WhombatLiveWidget.swift')),
         attributes: existsSync(join(targetDir, 'WhombatLiveAttributes.swift')),
         statusWidget: existsSync(join(targetDir, 'WhombatStatusWidget.swift')),
+        homeWidget: existsSync(join(targetDir, 'WhombatHomeWidget.swift')),
         privacy: existsSync(join(targetDir, 'PrivacyInfo.xcprivacy')),
         entitlements: existsSync(join(targetDir, 'WhombatLiveWidget.entitlements')),
         entitlementsContent: existsSync(join(targetDir, 'WhombatLiveWidget.entitlements'))
@@ -304,6 +322,7 @@ describe('whombat-live iOS config plugin', () => {
     expect(out.files.liveWidget).toBe(true);
     expect(out.files.attributes).toBe(true);
     expect(out.files.statusWidget).toBe(false);
+    expect(out.files.homeWidget).toBe(false);
     expect(out.files.privacy).toBe(false);
     expect(out.files.entitlements).toBe(false);
     expect(out.files.infoPlistContent).not.toContain('WhombatStatusWidgetAppGroup');
@@ -323,6 +342,7 @@ describe('whombat-live iOS config plugin', () => {
     // Deduplicated even when the share extension already added the same group.
     expect(out.entitlements['com.apple.security.application-groups']).toEqual(['group.com.whombat.mobile']);
     expect(out.files.statusWidget).toBe(true);
+    expect(out.files.homeWidget).toBe(true);
     expect(out.files.privacy).toBe(true);
     expect(readFileSync(join(ROOT, 'ios/widget/PrivacyInfo.xcprivacy'), 'utf8')).toContain('1C8F.1');
     expect(out.files.entitlements).toBe(true);
@@ -332,6 +352,7 @@ describe('whombat-live iOS config plugin', () => {
     const sourcesPhase = out.xcode.phases.find((p) => p.type === 'PBXSourcesBuildPhase');
     const resourcesPhase = out.xcode.phases.find((p) => p.type === 'PBXResourcesBuildPhase');
     expect(sourcesPhase?.files).toContain('WhombatLiveWidget/WhombatStatusWidget.swift');
+    expect(sourcesPhase?.files).toContain('WhombatLiveWidget/WhombatHomeWidget.swift');
     expect(resourcesPhase?.files).toContain('WhombatLiveWidget/PrivacyInfo.xcprivacy');
     // Target-prefixed paths keep PrivacyInfo.xcprivacy distinct from ShareExtension's own manifest.
     expect(out.xcode.groups[0]?.files).toContain('WhombatLiveWidget/PrivacyInfo.xcprivacy');

@@ -1,13 +1,14 @@
 /**
  * An automation of a Home box on the phone (Home API 2.1; docs/design-handoff/home-automations/ NOTES 8,
  * `automation-app`): its name with its switch (owners and admins) or its On or Off (members), its rooms and who made it
- * when, the Home box's sentence large with Edit with the assistant under it, what it did lately and why (the five
+ * when, the Home box's sentence large with Edit (a rule of steps) and Edit with the assistant under it, what it did lately and why (the five
  * newest runs, Show all runs for the 90 days kept), what it takes over from Home Assistant, what it sets (each opening
  * its device), a program's own settings read only, and Delete, which is the one thing here that asks.
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   type HomeRulePageRunView,
+  homeRuleEditorWords,
   homeRuleHaLine,
   homeRulePageView,
   homeRuleRowView,
@@ -31,7 +32,7 @@ import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
 import { HomePauseCard, useHomeControls, WaitMark } from './controls';
 import { HOME_SIDE, HomeCard, HomeCardHead, HomeDot, HomeReading, useHomeOptions } from './parts';
-import { HomeAssistantButton, HomeRuleNote, HomeRuleSwitch, HomeRunLine } from './rules';
+import { HomeAssistantButton, HomeEditorButton, HomeRuleNote, HomeRuleSwitch, HomeRunLine } from './rules';
 import { useHomeRulesHere, useHomeRulesKit } from './rulesHere';
 import type { RuleDetail, RuleRow, RuleRun } from './rulesTypes';
 
@@ -138,6 +139,7 @@ export function HomeRuleScreen({ navigation, route }: Props) {
                 navigation,
               )
             }
+            onChange={() => navigation.push('HomeRuleEdit', { rule, back: data.name, ...boxParam })}
             onDevice={(device) => navigation.push('HomeDevice', { device, back: data.name, ...boxParam })}
             onDelete={askDelete}
             deleting={remove.isPending}
@@ -162,6 +164,7 @@ function RulePage({
   onShowAll,
   pauseCard,
   onEdit,
+  onChange,
   onDevice,
   onDelete,
   deleting,
@@ -179,6 +182,8 @@ function RulePage({
   onShowAll: () => void;
   pauseCard: ReactNode;
   onEdit: () => void;
+  /** The app's own editor; a program of the Home box's own has none. */
+  onChange: () => void;
   onDevice: (device: string) => void;
   onDelete: (view: { deleteAsk: string }) => void;
   deleting: boolean;
@@ -289,6 +294,23 @@ function RulePage({
             {w.page.sentenceNote}
           </Text>
         </View>
+        {may && !program ? (
+          <View
+            style={{
+              paddingVertical: 10,
+              paddingHorizontal: 20,
+              borderTopWidth: 1,
+              borderTopColor: theme.colors.line,
+            }}
+          >
+            <HomeEditorButton
+              primary
+              label={homeRuleEditorWords(o.locale).open.edit}
+              spoken={`${homeRuleEditorWords(o.locale).open.edit} ${detail.name}`}
+              onPress={onChange}
+            />
+          </View>
+        ) : null}
         {may && assistant && words ? (
           <View
             style={{
