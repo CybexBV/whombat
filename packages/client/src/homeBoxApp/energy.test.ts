@@ -189,6 +189,8 @@ describe('energy for any home', () => {
     expect(s.max).toBeGreaterThanOrEqual(4);
     expect(s.min).toBeLessThanOrEqual(-1.5);
     expect(s.ticks).toContain(0);
+    const small = homeEnergyScale([{ values: [40] }, { values: [-1] }], new Set(['out']), ['in', 'out']);
+    expect(small).toEqual({ min: -5, max: 40, ticks: [-5, 0, 10, 20, 30, 40] });
   });
 
   it('draws a week of history with its days and its range in words', () => {

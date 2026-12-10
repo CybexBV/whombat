@@ -248,11 +248,14 @@ export function homeEnergyScale(
   const raw = (hi - lo) / 4;
   const mag = 10 ** Math.floor(Math.log10(raw));
   const step = ([1, 2, 2.5, 5, 10].find((m) => m * mag >= raw) ?? 10) * mag;
-  const min = Math.floor(lo / step) * step;
+  // Little below the line (a winter's export) takes half a step, not a whole one.
+  const min = lo === 0 ? 0 : -lo <= step / 2 ? -step / 2 : Math.floor(lo / step) * step;
   const max = Math.ceil(hi / step) * step;
   const ticks: number[] = [];
-  for (let v = min; v <= max + step / 2; v += step) ticks.push(Number(v.toFixed(6)));
-  return { min: min === 0 ? 0 : min, max, ticks };
+  for (let v = 0; v <= max + step / 2; v += step) ticks.push(Number(v.toFixed(6)));
+  for (let v = -step; v >= min - 1e-9; v -= step) ticks.unshift(Number(v.toFixed(6)));
+  if (min < 0 && ticks[0] !== min) ticks.unshift(Number(min.toFixed(6)));
+  return { min, max, ticks };
 }
 
 /** What leaves the home is drawn below the line. */
