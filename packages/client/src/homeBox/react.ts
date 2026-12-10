@@ -603,11 +603,12 @@ export function useHomeControl(api: HomeBoxApi | null, me: string | null | undef
         store.clear(target.value);
         pacer.tap(target, value);
       },
-      drag(target: HomeControlTarget, value: number) {
+      /** A slider's number, or (from 2.8) a light's colour as it is dragged on the disc. */
+      drag(target: HomeControlTarget, value: ControlValue) {
         store.clear(target.value);
         pacer.drag(target, value);
       },
-      release(target: HomeControlTarget, value: number) {
+      release(target: HomeControlTarget, value: ControlValue) {
         store.clear(target.value);
         pacer.release(target, value);
       },
