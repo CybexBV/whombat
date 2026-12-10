@@ -7,12 +7,13 @@
  * below hears nothing of the move from Home Assistant: no `migration` card on the overview, no pause `reason` (on
  * `pause`, `pause.set`, the overview and the `control` message), no shadow day's `matched` or `readings`, no `automations` on Bring in's preview, and no
  * `migration` in a `changed` message. From 2.7 an asker at 2.6 or below hears no `remote_help` in a `changed` message;
- * 2.7 an asker at 2.6 or below hears no `remote_help` in a `changed` message; remote help's calls are only its own, so
- * no older answer changes. From 2.8 an asker at 2.7 or below hears nothing of the new makers (`zigbee`, `hue`,
- * `matter`, `homewizard`, `p1`), new units (`K`, `m³`), `colour` readings/ranges, device `health` or `voice` exposure,
- * Shelly channels past 4, new discovery needs/problems, energy `sources`/`period` bars, ranged `history` fields, or
- * 2.8's live messages (`zigbee_permit_join`, `zigbee_joined`, `zigbee_left`, `matter_commissioning`, `health`/`voice`
- * in `changed`).
+ * remote help's calls are only its own, so no older answer changes. From 2.8 an asker at 2.7 or below hears nothing of
+ * the new makers (`zigbee`, `hue`, `matter`, `homewizard`, `p1`), new units (`K`, `m³`), `colour` readings/ranges,
+ * device `health` or `voice` exposure, Shelly channels past 4, new discovery needs/problems, energy `sources`/`period`
+ * bars, ranged `history` fields, 2.8's live messages (`zigbee_permit_join`, `zigbee_joined`, `zigbee_left`,
+ * `matter_commissioning`, `health`/`voice`/`mode`/`presence`/`favourites`/`notify` in `changed`), `notified` on
+ * `RuleRun`, `mode`/`presence` triggers or conditions, `mode`/`notify` steps in rules or runs (kept valid for 2.7
+ * while `ruleEditRefusal` prevents an older app from overwriting a 2.8 rule), or `person_gone` problems.
  */
 
 import { HISTORY_POINTS_MAX } from '../calls.js';
@@ -25,7 +26,7 @@ import { HOME_HEALTH_MINOR } from './health.js';
 import type { HomeLiveMessage } from './live.js';
 import { HOME_MIGRATION_MINOR } from './migration.js';
 import { HOME_REMOTE_HELP_MINOR } from './remote-help.js';
-import { HOME_RULES_MINOR } from './rules.js';
+import { HOME_RULES_MINOR, HOME_RULES_PEOPLE_MINOR } from './rules.js';
 import { HOME_VOICE_MINOR } from './voice.js';
 
 const HOME_2_8_MINOR = Math.max(
@@ -33,11 +34,13 @@ const HOME_2_8_MINOR = Math.max(
   HOME_DEVICE_SETUP_MINOR,
   HOME_VOICE_MINOR,
   HOME_ENERGY_MINOR,
+  HOME_RULES_PEOPLE_MINOR,
 );
 const MAKERS_2_7 = new Set<string>(MAKERS_BEFORE_2_8);
 const UNITS_2_7 = new Set<string>(UNITS_BEFORE_2_8);
 const NEW_SOURCE_KEYS_2_8 = ['zigbee', 'hue', 'matter', 'homewizard', 'p1'] as const;
 const NEW_DISCOVERY_NEEDS_2_8 = new Set(['press_link_button', 'enable_local_api']);
+const CHANGED_28 = new Set(['health', 'voice', 'mode', 'presence', 'favourites', 'notify']);
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
@@ -210,6 +213,93 @@ function sanitizeDifference27(diff: Json): Json {
 
 function isMaker27(entry: Json): boolean {
   return !isObject(entry) || typeof entry.maker !== 'string' || MAKERS_2_7.has(entry.maker);
+}
+
+const is28When = (w: Json | undefined): boolean => isObject(w) && (w.on === 'mode' || w.on === 'presence');
+
+const is28If = (c: Json | undefined): boolean => {
+  if (!isObject(c)) return false;
+  if (c.if === 'mode' || c.if === 'presence') return true;
+  if (c.if === 'any' && Array.isArray(c.of)) return c.of.some((inner) => is28If(inner));
+  return false;
+};
+
+const is28Do = (d: Json | undefined): boolean => isObject(d) && (d.do === 'mode' || d.do === 'notify');
+
+/** Downgrades a `RunSummary` so a 2.7 asker never sees 2.8 `mode`/`presence` triggers or conditions. */
+function without28RunSummary(run: Json): Json {
+  if (!isObject(run)) return run;
+  let next: JsonObject = run;
+  if (isObject(run.because) && run.because.by === 'when' && is28When(run.because.when)) {
+    const on = (run.because.when as JsonObject).on;
+    next = {
+      ...next,
+      because: {
+        by: 'program',
+        reason: on === 'mode' ? 'mode_changed' : 'presence_changed',
+        figures: [],
+      },
+    };
+  }
+  if (isObject(run.notMet) && is28If(run.notMet.onlyIf)) {
+    next = { ...next, notMet: null };
+  }
+  return next;
+}
+
+/** Downgrades a `RuleBody` so a 2.7 asker parses it cleanly without seeing 2.8 triggers, conditions or steps. */
+function without28RuleBody(body: Json): Json {
+  if (!isObject(body) || body.kind !== 'steps') return body;
+  const when = Array.isArray(body.when) ? body.when : [];
+  const onlyIf = Array.isArray(body.onlyIf) ? body.onlyIf : [];
+  const steps = Array.isArray(body.do) ? body.do : [];
+  const until = isObject(body.until) ? body.until : null;
+  const untilUses28 =
+    until !== null &&
+    (is28When(until.when) || (Array.isArray(until.do) && until.do.some((step) => is28Do(step))));
+  if (!when.some(is28When) && !onlyIf.some(is28If) && !steps.some(is28Do) && !untilUses28) {
+    return body;
+  }
+  const safeWhen = when.filter((w) => !is28When(w));
+  const safeOnlyIf: Json[] = [];
+  for (const cond of onlyIf) {
+    if (!is28If(cond)) {
+      safeOnlyIf.push(cond);
+    } else if (isObject(cond) && cond.if === 'any' && Array.isArray(cond.of)) {
+      const inner = cond.of.filter((c) => !is28If(c));
+      if (inner.length >= 2) safeOnlyIf.push({ if: 'any', of: inner });
+      else if (inner.length === 1 && inner[0] !== undefined) safeOnlyIf.push(inner[0]);
+    }
+  }
+  const safeDo = steps.filter((d) => !is28Do(d));
+  return {
+    ...body,
+    when: safeWhen.length > 0 ? safeWhen : [{ on: 'start' }],
+    onlyIf: safeOnlyIf,
+    do: safeDo.length > 0 ? safeDo : [{ do: 'wait', seconds: 1 }],
+    until: untilUses28 ? null : (body.until ?? null),
+  };
+}
+
+function without28RuleRow(row: Json): Json {
+  if (!isObject(row)) return row;
+  let next: JsonObject = row;
+  if (isObject(row.lastRun)) {
+    const lastRun = without28RunSummary(row.lastRun);
+    if (lastRun !== row.lastRun) next = { ...next, lastRun };
+  }
+  if (isObject(row.problem) && row.problem.problem === 'person_gone') {
+    next = { ...next, problem: null };
+  }
+  return next;
+}
+
+function without28RuleDetail(detail: Json): Json {
+  if (!isObject(detail)) return detail;
+  const row = without28RuleRow(detail) as JsonObject;
+  const body = detail.body !== undefined ? without28RuleBody(detail.body) : undefined;
+  const runs = Array.isArray(detail.runs) ? detail.runs.map(without28RunSummary) : detail.runs;
+  return { ...row, ...(body !== undefined ? { body } : {}), ...(runs !== undefined ? { runs } : {}) };
 }
 
 /** A copy without what 2.8 added to the answers of calls older than it. */
@@ -408,6 +498,19 @@ function without28(call: HomeCallName, value: Json): Json {
       return Array.isArray(value.makers) ? { ...value, makers: value.makers.filter(isMaker27) } : value;
     case 'control':
       return isNew28Reading(value.reading) ? { ...value, reading: null } : value;
+    case 'rules':
+      return Array.isArray(value.rules) ? { ...value, rules: value.rules.map(without28RuleRow) } : value;
+    case 'rules.switch':
+      return without28RuleRow(value);
+    case 'rule':
+    case 'rules.save':
+      return without28RuleDetail(value);
+    case 'rules.draft':
+      return isObject(value.body) ? { ...value, body: without28RuleBody(value.body) } : value;
+    case 'rules.runs':
+      return Array.isArray(value.runs)
+        ? { ...value, runs: value.runs.map((r) => omit(without28RunSummary(r), ['notified']) as Json) }
+        : value;
     default:
       return value;
   }
@@ -453,7 +556,7 @@ function without28Live(message: HomeLiveMessage): HomeLiveMessage | null {
     case 'matter_commissioning':
       return null;
     case 'changed': {
-      const what = message.what.filter((w) => w !== 'health' && w !== 'voice');
+      const what = message.what.filter((w) => !CHANGED_28.has(w));
       return what.length > 0 ? { ...message, what } : null;
     }
     case 'values': {
@@ -468,6 +571,8 @@ function without28Live(message: HomeLiveMessage): HomeLiveMessage | null {
         });
       return changes.length > 0 ? { ...message, changes } : null;
     }
+    case 'rule_ran':
+      return { ...message, run: without28RunSummary(message.run as Json) as typeof message.run };
     default:
       return message;
   }

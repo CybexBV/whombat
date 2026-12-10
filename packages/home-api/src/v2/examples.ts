@@ -30,6 +30,7 @@ import type { HomeErrorCode } from './errors.js';
 import { HEALTH_CALL_EXAMPLES, HEALTH_REFUSED } from './health-examples.js';
 import type { HomeLiveKind } from './live.js';
 import { MIGRATION_CALL_EXAMPLES, MIGRATION_NOTIFY, MIGRATION_REFUSED } from './migration-examples.js';
+import { PEOPLE_2_8_CALL_EXAMPLES, PEOPLE_2_8_REFUSED } from './people-2-8-examples.js';
 import {
   REMOTE_HELP_CALL_EXAMPLES,
   REMOTE_HELP_ERRORS,
@@ -82,6 +83,14 @@ export {
   MIGRATION_SHADOW,
 } from './migration-examples.js';
 export {
+  LIGHTS_OFF_EXAMPLES,
+  MODE_STATES,
+  NOTIFY_STATES,
+  NOTIFY_TOKENS,
+  PEOPLE_2_8_LIVE,
+  PRESENCE_STATES,
+} from './people-2-8-examples.js';
+export {
   REMOTE_HELP_ERRORS,
   REMOTE_HELP_LIVE,
   REMOTE_HELP_NO_PASSKEY,
@@ -89,7 +98,7 @@ export {
   REMOTE_HELP_TOUCH,
   REMOTE_HELP_VISIT,
 } from './remote-help-examples.js';
-export { OVERRIDDEN_RULE, RULE_IDS, SCENE_IDS, SET_BY_RULE } from './rules-examples.js';
+export { OVERRIDDEN_RULE, RULE_2_8_EXAMPLES, RULE_IDS, SCENE_IDS, SET_BY_RULE } from './rules-examples.js';
 export { VOICE_LIVE, VOICE_STATES } from './voice-examples.js';
 
 const AT = '2026-12-12T14:32:00+01:00';
@@ -497,6 +506,7 @@ export const CALL_EXAMPLES = {
   ...DEVICE_SETUP_CALL_EXAMPLES,
   ...VOICE_CALL_EXAMPLES,
   ...ENERGY_CALL_EXAMPLES,
+  ...PEOPLE_2_8_CALL_EXAMPLES,
 } as const satisfies { [N in HomeCallName]: { input: unknown; output: unknown } };
 
 /** One of every reason a call gets no answer. */
@@ -1049,6 +1059,7 @@ export const REFUSED = [
   ...DEVICE_SETUP_REFUSED,
   ...VOICE_REFUSED,
   ...ENERGY_REFUSED,
+  ...PEOPLE_2_8_REFUSED,
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];
 
 /** 1.x's link `hello`, `ask` from a person and pairing start, which a 2.x side refuses. */

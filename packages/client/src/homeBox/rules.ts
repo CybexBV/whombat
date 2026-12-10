@@ -226,6 +226,9 @@ function whyOfWhen(
       if (when.event === 'sunset') return { event: off > 0 ? w.run.afterSunset(n) : w.run.beforeSunset(n) };
       return { event: off > 0 ? w.run.afterSunrise(n) : w.run.beforeSunrise(n) };
     }
+    case 'mode':
+    case 'presence':
+      return null;
     case 'value':
       break;
   }
@@ -355,6 +358,9 @@ function whyNotMet(run: RunSummary, o: HomeRulesOptions): string {
       }
       return fill(w.outsideTimes, { from: cond.from, to: cond.to });
     }
+    case 'mode':
+    case 'presence':
+      return w.something;
     case 'value':
       break;
   }
@@ -526,6 +532,8 @@ export function homeRuleProblemNote(
       const name = row.takesOver.find((c) => c.entity === problem.entity)?.name ?? problem.entity;
       return fill(w.counterpart[problem.why], { name });
     }
+    case 'person_gone':
+      return null;
   }
 }
 

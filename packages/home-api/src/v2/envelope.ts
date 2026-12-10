@@ -18,6 +18,7 @@ import {
 } from './calls.js';
 import { HomeError } from './errors.js';
 import { type HomeRole, type LinkJob, roleMay } from './people.js';
+import { HOME_RULES_PEOPLE_MINOR, type RuleBody, ruleBodyMinMinor } from './rules.js';
 
 export { HOME_CALL_NAME_RE, HomeCallNameText } from '../envelope.js';
 
@@ -50,17 +51,20 @@ export function readCall(
   askerMinor: number,
   ownMinor: number,
 ): ReadCall {
-  if (
-    !isHomeCallName(call) ||
-    HOME_CALLS[call].answeredBy !== side ||
-    HOME_CALLS[call].since > Math.min(askerMinor, ownMinor)
-  ) {
+  const agreedMinor = Math.min(askerMinor, ownMinor);
+  if (!isHomeCallName(call) || HOME_CALLS[call].answeredBy !== side || HOME_CALLS[call].since > agreedMinor) {
     return { ok: false, error: { code: 'unknown_call', call: call.slice(0, 64) } };
   }
   const parsed = HOME_CALLS[call].input.safeParse(input ?? {});
   if (!parsed.success) {
     const paths = parsed.error.issues.slice(0, 8).map((i) => i.path.join('.').slice(0, 120) || '(input)');
     return { ok: false, error: { code: 'invalid_input', paths } };
+  }
+  if (call === 'rules.draft' && agreedMinor < HOME_RULES_PEOPLE_MINOR) {
+    const body = (parsed.data as { body?: RuleBody }).body;
+    if (body && ruleBodyMinMinor(body) > agreedMinor) {
+      return { ok: false, error: { code: 'invalid_input', paths: ['body'] } };
+    }
   }
   return { ok: true, call, input: parsed.data };
 }

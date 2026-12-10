@@ -1,0 +1,164 @@
+/**
+ * Per-person phone and browser notifications on a Home box (2.8; docs/decisions/home.md).
+ *
+ * Mirrors Whombat's Link push-through-the-box flow (`@whombat/protocol` `NativePushToken`, `push.token.set` /
+ * `push.token.clear`, control-contracts `push.register` / `push.unregister` / `push.send`, docs/decisions/whombat-link.md):
+ * a person on a Home box may have no Whombat cloud account, so their phone (APNs/FCM) or browser (Web Push subscribed
+ * with control's VAPID key) hands its own push token directly to the Home box inside their sealed app session
+ * (`notify.register`). The Home box ties the token to that session's way in (`WayInId`) and, while the box's own Link
+ * is on, registers it at control via `push.register` to receive an opaque `PushHandle` bound to this Home box. Pushes
+ * go through control's `push.send` with those handles, keyed-hash `ref` and `collapseKey`, a short preview, and
+ * `urgent: true` when allowed.
+ *
+ * While the Home box's own Link is off, nothing talks to control and no pushes are sent: `notify.register` keeps the
+ * token locally and answers `{registered: false, link: false}`, registering it once the owner turns Link on. Every
+ * `notify.*` read and write reports `link` so the app tells the person when Link is off. Removing a device
+ * (`notify.unregister`, `me.ways.remove`, `people.ways.remove`, `people.remove`) forgets the token and calls control's
+ * `push.unregister` while control knows the box. Raw push tokens and control handles are secrets and are never
+ * returned over the Home API.
+ */
+import { z } from 'zod';
+import { Name, Timestamp } from '../common.js';
+import { HOME_PASSKEY_DEVICES_MAX, HOME_WAYS_MAX, WayInId } from './people.js';
+
+/** The minor of major 2 that brings per-person push registration and notification settings to the Home box. */
+export const HOME_NOTIFY_MINOR = 8;
+
+/** Push transports a Home box registers with control (`@whombat/protocol` `NativePushToken`). */
+export const HOME_PUSH_PLATFORMS = ['apns', 'fcm', 'webpush'] as const;
+export const HomePushPlatform = z.enum(HOME_PUSH_PLATFORMS);
+export type HomePushPlatform = z.infer<typeof HomePushPlatform>;
+
+/**
+ * A browser's Web Push keys (RFC 8291, `PushSubscription.toJSON()`), carried inside `HomePushToken.webPush` when
+ * `platform === 'webpush'`. Matches `@whombat/protocol` `WebPushKeys` so the Home box passes it straight to control's
+ * `push.register`.
+ */
+export const HomeWebPushKeys = z.strictObject({
+  p256dh: z.string().regex(/^[A-Za-z0-9_-]{87}$/),
+  auth: z.string().regex(/^[A-Za-z0-9_-]{22}$/),
+  expirationTime: z.number().int().min(0).max(4_102_444_800_000).nullable(),
+});
+export type HomeWebPushKeys = z.infer<typeof HomeWebPushKeys>;
+
+const WEB_PUSH_ENDPOINT_RE = /^https:[/][/][\x21-\x7e]+$/;
+
+const HomePushTokenShape = z.strictObject({
+  platform: HomePushPlatform,
+  token: z
+    .string()
+    .min(16)
+    .max(4_096)
+    .regex(/^[\x21-\x7e]+$/),
+  appId: z
+    .string()
+    .min(1)
+    .max(200)
+    .regex(/^[A-Za-z0-9._:-]+$/),
+  webPush: HomeWebPushKeys.optional(),
+});
+
+/** Whether `token` carries the fields its platform requires (`webPush` and an HTTPS endpoint iff `webpush`). */
+export function homePushTokenComplete(token: z.infer<typeof HomePushTokenShape>): boolean {
+  if (token.platform === 'webpush') {
+    return (
+      token.webPush !== undefined && token.token.length <= 2_048 && WEB_PUSH_ENDPOINT_RE.test(token.token)
+    );
+  }
+  return token.webPush === undefined;
+}
+
+/**
+ * A phone's APNs/FCM token or a browser's Web Push endpoint and keys (`platform: 'webpush'`, `appId: 'webpush'`),
+ * handed to the Home box in `notify.register`. Exact mirror of `@whombat/protocol` `NativePushToken`.
+ */
+export const HomePushToken = HomePushTokenShape.refine(
+  homePushTokenComplete,
+  'webPush keys and an https endpoint are required iff platform is webpush',
+);
+export type HomePushToken = z.infer<typeof HomePushToken>;
+
+/* Calls ---------------------------------------------------------------------------------------------------------- */
+
+export const HomeNotifyNothing = z.strictObject({});
+
+/** One of this person's phones or browsers registered for notifications on this Home box. */
+export const NotifyDeviceRow = z.object({
+  way: WayInId,
+  name: Name,
+  platform: HomePushPlatform,
+  /** True for the phone or browser making this call. */
+  thisOne: z.boolean(),
+  /** True when control holds a live handle for this device; false while waiting for the box's own Link. */
+  registered: z.boolean(),
+  since: Timestamp,
+});
+export type NotifyDeviceRow = z.infer<typeof NotifyDeviceRow>;
+
+/** This person's notification devices on this Home box, plus whether the box's own Link is on. */
+export const NotifyDevicesOutput = z.object({
+  devices: z.array(NotifyDeviceRow).max(HOME_WAYS_MAX + HOME_PASSKEY_DEVICES_MAX),
+  /** Whether the Home box's own Link is on now; when false, no pushes go out. */
+  link: z.boolean(),
+});
+export type NotifyDevicesOutput = z.infer<typeof NotifyDevicesOutput>;
+
+/** Register the current session's phone or browser for pushes from this Home box. */
+export const NotifyRegisterInput = z.strictObject({
+  token: HomePushToken,
+});
+export type NotifyRegisterInput = z.infer<typeof NotifyRegisterInput>;
+
+export const NotifyRegisterOutput = z.object({
+  way: WayInId,
+  /** True when registered at control now; false when kept locally until the box's own Link is on. */
+  registered: z.boolean(),
+  /** Whether the Home box's own Link is on now. */
+  link: z.boolean(),
+  /** The Home box's control device id when known, so browsers can match Web Push `from` codes. */
+  device: z.string().min(1).max(64).optional(),
+});
+export type NotifyRegisterOutput = z.infer<typeof NotifyRegisterOutput>;
+
+/** Remove a phone or browser from this Home box's pushes; omitted `way` unregisters the current session's device. */
+export const NotifyUnregisterInput = z.strictObject({
+  way: WayInId.optional(),
+});
+export type NotifyUnregisterInput = z.infer<typeof NotifyUnregisterInput>;
+
+export const NotifyUnregisterOutput = z.object({
+  removed: z.boolean(),
+});
+export type NotifyUnregisterOutput = z.infer<typeof NotifyUnregisterOutput>;
+
+/** A person's own notification settings on this Home box. */
+export const NotifySettings = z.object({
+  /** Phone messages sent by rules (`do: 'notify'`). */
+  rules: z.boolean(),
+  /** Device problems (unreachable, low battery, sensor fault). */
+  deviceProblems: z.boolean(),
+  /** Home box problems (backup failed, storage, update error). */
+  boxProblems: z.boolean(),
+  /** Whether urgent messages may be sent time-sensitive (iOS) / high-priority (Android). */
+  urgent: z.boolean(),
+  /** Whether the Home box's own Link is on now; when false, no pushes go out. */
+  link: z.boolean(),
+});
+export type NotifySettings = z.infer<typeof NotifySettings>;
+
+export const NotifySettingsSetInput = z
+  .strictObject({
+    rules: z.boolean().optional(),
+    deviceProblems: z.boolean().optional(),
+    boxProblems: z.boolean().optional(),
+    urgent: z.boolean().optional(),
+  })
+  .refine(
+    (v) =>
+      v.rules !== undefined ||
+      v.deviceProblems !== undefined ||
+      v.boxProblems !== undefined ||
+      v.urgent !== undefined,
+    'set at least one setting',
+  );
+export type NotifySettingsSetInput = z.infer<typeof NotifySettingsSetInput>;

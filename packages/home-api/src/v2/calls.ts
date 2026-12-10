@@ -115,8 +115,15 @@ import {
   HomeHistory,
   HomeHistoryInput,
 } from './energy.js';
+import {
+  FavouritesOutput,
+  FavouritesSetInput,
+  HOME_FAVOURITES_MINOR,
+  HomeFavouritesNothing,
+} from './favourites.js';
 import { HealthCounts, HealthInput, HealthList, HOME_HEALTH_MINOR } from './health.js';
 import { JoinApproval } from './join.js';
+import { HOME_LIGHTS_OFF_MINOR, LightsOffInput, LightsOffOutput } from './lights.js';
 import {
   DevicePlaced,
   DevicePlaceInput,
@@ -133,6 +140,18 @@ import {
   MigrationSetInput,
   migrationSetNeed,
 } from './migration.js';
+import { HOME_MODE_MINOR, HomeModeNothing, PlaceModeSetInput, PlaceModeState } from './mode.js';
+import {
+  HOME_NOTIFY_MINOR,
+  HomeNotifyNothing,
+  NotifyDevicesOutput,
+  NotifyRegisterInput,
+  NotifyRegisterOutput,
+  NotifySettings,
+  NotifySettingsSetInput,
+  NotifyUnregisterInput,
+  NotifyUnregisterOutput,
+} from './notify.js';
 import {
   HOME_PASSKEY_MINOR,
   PersonalPasskeyBeginInput,
@@ -163,6 +182,15 @@ import {
   WayInId,
   You,
 } from './people.js';
+import {
+  HOME_PRESENCE_MINOR,
+  HomePresenceNothing,
+  PresenceOutput,
+  PresenceReportInput,
+  PresenceReportOutput,
+  PresenceShareSetInput,
+  PresenceShareSetOutput,
+} from './presence.js';
 import {
   HOME_REMOTE_HELP_MINOR,
   HomeRemoteHelpConfirmBeginInput,
@@ -427,6 +455,11 @@ const HEALTH = HOME_HEALTH_MINOR;
 const DEVICE_SETUP = HOME_DEVICE_SETUP_MINOR;
 const VOICE = HOME_VOICE_MINOR;
 const ENERGY = HOME_ENERGY_MINOR;
+const NOTIFY = HOME_NOTIFY_MINOR;
+const MODE = HOME_MODE_MINOR;
+const PRESENCE = HOME_PRESENCE_MINOR;
+const FAVOURITES = HOME_FAVOURITES_MINOR;
+const LIGHTS_OFF = HOME_LIGHTS_OFF_MINOR;
 const owner = { need: 'owner' as const };
 
 /** The minor of major 2 that lets the owner choose the update channel (`updates.channel.set`). */
@@ -858,6 +891,54 @@ export const HOME_CALLS = {
     ...admin,
     changes: 'home_records',
     since: ENERGY,
+  },
+
+  /*
+   * From 2.8, people and automations: per-person push registration and notification settings (`notify.ts`), home modes
+   * and guests (`mode.ts`), opt-in home/away presence (`presence.ts`), per-person favourites (`favourites.ts`), and
+   * switching all lights off in a home, floor or room (`lights.ts`).
+   */
+  'notify.devices': { ...read(HomeNotifyNothing, NotifyDevicesOutput), since: NOTIFY },
+  'notify.register': {
+    ...read(NotifyRegisterInput, NotifyRegisterOutput),
+    changes: 'people',
+    since: NOTIFY,
+  },
+  'notify.unregister': {
+    ...read(NotifyUnregisterInput, NotifyUnregisterOutput),
+    changes: 'people',
+    since: NOTIFY,
+  },
+  'notify.settings': { ...read(HomeNotifyNothing, NotifySettings), since: NOTIFY },
+  'notify.settings.set': {
+    ...read(NotifySettingsSetInput, NotifySettings),
+    changes: 'people',
+    since: NOTIFY,
+  },
+  mode: { ...home(HomeModeNothing, PlaceModeState), since: MODE },
+  'mode.set': { ...read(PlaceModeSetInput, PlaceModeState), changes: 'home_records', since: MODE },
+  presence: { ...home(HomePresenceNothing, PresenceOutput), since: PRESENCE },
+  'presence.report': {
+    ...read(PresenceReportInput, PresenceReportOutput),
+    changes: 'people',
+    since: PRESENCE,
+  },
+  'presence.share.set': {
+    ...read(PresenceShareSetInput, PresenceShareSetOutput),
+    changes: 'people',
+    since: PRESENCE,
+  },
+  favourites: { ...read(HomeFavouritesNothing, FavouritesOutput), since: FAVOURITES },
+  'favourites.set': {
+    ...read(FavouritesSetInput, FavouritesOutput),
+    changes: 'people',
+    since: FAVOURITES,
+  },
+  'lights.off': {
+    ...read(LightsOffInput, LightsOffOutput),
+    screens: true,
+    changes: 'devices',
+    since: LIGHTS_OFF,
   },
 } as const satisfies Record<string, HomeCallSpec>;
 

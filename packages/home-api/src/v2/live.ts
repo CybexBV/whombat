@@ -39,7 +39,7 @@ function fromV1<K extends 'values' | 'compare' | 'box' | 'control'>(kind: K) {
 
 /**
  * What a `changed` message may name; `rules` and `scenes` from 2.1, `migration` from 2.4, `discovery` from 2.6,
- * `remote_help` from 2.7, `health` and `voice` from 2.8.
+ * `remote_help` from 2.7, `health`, `voice`, `mode`, `presence`, `favourites` and `notify` from 2.8.
  */
 export const CHANGED_WHAT = [
   'rooms',
@@ -56,6 +56,10 @@ export const CHANGED_WHAT = [
   'remote_help',
   'health',
   'voice',
+  'mode',
+  'presence',
+  'favourites',
+  'notify',
 ] as const;
 const ChangedWhat = z.enum(CHANGED_WHAT);
 
@@ -82,7 +86,10 @@ export const HomeLiveMessage = z.discriminatedUnion('kind', [
    * From the Home box: something an app shows changed shape; read it again. `you`: this person's role or ways in. From
    * 2.1 `rules` and `scenes` too: one was saved, switched or deleted. From 2.4 `migration`, to owners and admins: the
    * move from Home Assistant took a step, or a shadow day ended. From 2.7 `remote_help`, to owners: remote help was
-   * turned on, changed or stopped, ran out or locked itself out, or someone connected or left (read `remoteHelp`).
+   * turned on, changed or stopped, ran out or locked itself out, or someone connected or left (read `remoteHelp`). From
+   * 2.8 `health` (device health changed), `voice` (Matter voice bridge changed), `mode` (home mode or guests changed),
+   * `presence` (someone's shared presence or opt-in changed), `favourites` (this person's favourites changed) and
+   * `notify` (this person's push devices/settings or the box's own Link changed).
    */
   z.object({
     kind: z.literal('changed'),

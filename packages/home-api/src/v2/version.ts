@@ -33,13 +33,19 @@ export {
  * direct home management (`place`, `place.set`, `floors.*`, `rooms.*`, `devices.update`, `devices.delete`). 2.7 is
  * remote help on the Home box (`remote-help.ts`): the owner lets Whombat support in for a while through the box's own
  * Link, confirmed with their passkey (`remoteHelp`, `remoteHelp.confirmBegin`, `remoteHelp.start`, `remoteHelp.stop`,
- * `remoteHelp.visits`, `remoteHelp.transcript`), and hears `remote_help` in `changed`. 2.8 expands devices and energy:
- * `K` and `m³` units and `colour` readings/controls, five new makers (`zigbee`, `hue`, `matter`, `homewizard`, `p1`)
- * with per-maker sources/settings and 16 Shelly channels, Hue/HomeWizard discovery needs, scrubbed HA `modbus` and
- * device MAC/IPv4 summaries, device health (`health`, overview counts, `DeviceRow`/`DevicePage.health`), direct
- * Zigbee/Hue/Matter onboarding (`zigbee`, `zigbee.permitJoin`, `hue.pair`, `matter.commission`), the on-box Matter
- * voice bridge (`voice`, `voice.set`, per-device `voice`), role-based energy sources and multi-period energy/tariff
- * (`energy.sources`, `energy.sources.set`, `energy.tariff`, `energy.tariff.set`, `energy` periods), and multi-range
- * `history` (`week`/`month`/`year`).
+ * `remoteHelp.visits`, `remoteHelp.transcript`), and hears `remote_help` in `changed`. 2.8 expands devices, energy,
+ * people and automations: `K` and `m³` units and `colour` readings/controls, five new makers (`zigbee`, `hue`,
+ * `matter`, `homewizard`, `p1`) with per-maker sources/settings and 16 Shelly channels, Hue/HomeWizard discovery needs,
+ * scrubbed HA `modbus` and device MAC/IPv4 summaries, device health (`health`, overview counts,
+ * `DeviceRow`/`DevicePage.health`), direct Zigbee/Hue/Matter onboarding (`zigbee`, `zigbee.permitJoin`, `hue.pair`,
+ * `matter.commission`), the on-box Matter voice bridge (`voice`, `voice.set`, per-device `voice`), role-based energy
+ * sources and multi-period energy/tariff (`energy.sources`, `energy.sources.set`, `energy.tariff`,
+ * `energy.tariff.set`, `energy` periods), multi-range `history` (`week`/`month`/`year`), per-person push registration
+ * and notification settings (`notify.ts`: `notify.devices`, `notify.register`, `notify.unregister`, `notify.settings`,
+ * `notify.settings.set`), home modes and guests (`mode.ts`: `mode`, `mode.set`), opt-in home/away presence
+ * (`presence.ts`: `presence`, `presence.report`, `presence.share.set`), per-person favourites (`favourites.ts`:
+ * `favourites`, `favourites.set`), switching off all lights in a home, floor or room (`lights.ts`: `lights.off`), and
+ * rules extended with mode, presence and phone messages (`rules.ts`), plus `health`, `voice`, `mode`, `presence`,
+ * `favourites` and `notify` in `changed`.
  */
 export const HOME_API: HomeApiVersion = { major: 2, minor: 8 };

@@ -7,6 +7,16 @@
  * charger and the Victron, each device held while the program drives it) and the floor heating's demand control. A
  * scene sets a few values in one go and belongs to a room or to the whole home.
  *
+ * From 2.8, rules also react to and check the home's mode (`mode.ts`) and opt-in presence (`presence.ts`), switch the
+ * home's mode (`do: 'mode'`), and send phone messages to everyone or named people (`do: 'notify'`, delivered via
+ * `notify.ts` and recorded in `RuleRun.notified`). The Home box writes every rule as one plain sentence (`says`) in
+ * the asker's language, including these new parts — for example:
+ * - “When everyone leaves while the home is in Home mode (with no guests), switch to Away and tell Mara Okafor: ‘Everyone left — switched to Away.’”
+ * - “When the home switches to Night, close the living room blind.”
+ * - “When Mara Okafor arrives after sunset, turn the hall light on.”
+ * Older apps (below 2.8) still read the rule's sentence, switch and runs cleanly, and cannot overwrite a 2.8 rule via
+ * `rules.draft` (`ruleEditRefusal`), so new steps are never lost.
+ *
  * People don't write rules. A person tells the assistant in plain words; the assistant drafts the rule
  * (`rules.draft`), the Home box answers it as one plain sentence (`says`) with what it would set, and a person confirms
  * it in their own session (`rules.save`). A new rule starts off; a person switches it on (`rules.switch`). The
@@ -36,9 +46,22 @@ import {
   ValueId,
 } from '../common.js';
 import { ControlValue, LastSet, RequestId, SetBy, ValueRange, ValueWord } from '../control.js';
+import type { HomeApiVersion } from '../version.js';
+import { PLACE_MODES, PlaceMode } from './mode.js';
+import { PersonId } from './people.js';
+import { PresenceReport } from './presence.js';
 
 /** The minor of Home API 2 that brought rules and scenes. An asker below it never sees a word of them. */
 export const HOME_RULES_MINOR = 1;
+/** The minor of Home API 2 that extended rules with home modes, presence, and phone messages (`notify`). */
+export const HOME_RULES_PEOPLE_MINOR = 8;
+
+/** The most named people a single rule `notify` step may target. */
+export const RULE_NOTIFY_PEOPLE_MAX = 8;
+/** The longest title of a rule's phone message (matches control's `PushPreview` title ceiling). */
+export const RULE_NOTIFY_TITLE_MAX = 80;
+/** The longest body text of a rule's phone message (trimmed to 160 code points on one line for control's preview). */
+export const RULE_NOTIFY_SAYS_MAX = 200;
 
 /** The most rules and scenes a Home box keeps (Home Assistant has 132 automations and 44 scenes in the first home). */
 export const RULES_MAX = 400;
@@ -112,9 +135,48 @@ export type ValueTest = z.infer<typeof ValueTest>;
 const DaySeconds = z.number().int().min(0).max(86_400);
 
 /**
+ * Who a presence trigger or condition watches (2.8): any sharing person (`anyone`), every sharing person (`everyone`),
+ * or one named person (`PersonId`). People who did not opt in to presence sharing are never counted.
+ *
+ * - `when` `{on: 'presence', who: 'everyone', change: 'leaves'}` fires when the last sharing person leaves (everyone
+ *   sharing is now `away`; requires at least one sharing person).
+ * - `when` `{on: 'presence', who: 'everyone', change: 'arrives'}` fires when the last away person arrives (everyone
+ *   sharing is now `home`).
+ * - `when` `{on: 'presence', who: 'anyone', change: 'arrives' | 'leaves'}` fires whenever any sharing person arrives
+ *   or leaves.
+ */
+export const RulePresenceWho = z.union([z.literal('anyone'), z.literal('everyone'), PersonId]);
+export type RulePresenceWho = z.infer<typeof RulePresenceWho>;
+
+/** Distinct list of home modes for an `onlyIf` mode condition (2.8). */
+export const PlaceModeList = z
+  .array(PlaceMode)
+  .min(1)
+  .max(PLACE_MODES.length)
+  .refine((modes) => new Set(modes).size === modes.length, 'each mode once');
+export type PlaceModeList = z.infer<typeof PlaceModeList>;
+
+/** Who a rule's phone message goes to (2.8): everyone on the Home box, or 1..8 named people (each once). */
+export const RuleNotifyTo = z.union([
+  z.strictObject({ everyone: z.literal(true) }),
+  z.strictObject({
+    people: z
+      .array(PersonId)
+      .min(1)
+      .max(RULE_NOTIFY_PEOPLE_MAX)
+      .refine((ids) => new Set(ids).size === ids.length, 'each person once'),
+  }),
+]);
+export type RuleNotifyTo = z.infer<typeof RuleNotifyTo>;
+
+export const RuleNotifyTitle = z.string().trim().min(1).max(RULE_NOTIFY_TITLE_MAX);
+export const RuleNotifyText = z.string().trim().min(1).max(RULE_NOTIFY_SAYS_MAX);
+
+/**
  * When a rule acts: a value comes to pass its test (and has passed it `for` seconds: the wind above 12 m/s for a
- * minute, nobody in the hall for five), a time of day, sunrise or sunset moved by some minutes, every few minutes, or
- * when the Home box starts (after an update or a power cut, so the house is put right).
+ * minute, nobody in the hall for five), a time of day, sunrise or sunset moved by some minutes, every few minutes,
+ * when the Home box starts (after an update or a power cut, so the house is put right), or from 2.8 when the home's
+ * mode changes (`mode`) or someone arrives or leaves (`presence`).
  */
 export const RuleWhen = z.discriminatedUnion('on', [
   z.strictObject({ on: z.literal('value'), value: ValueId, test: ValueTest, for: DaySeconds.optional() }),
@@ -128,6 +190,9 @@ export const RuleWhen = z.discriminatedUnion('on', [
   }),
   z.strictObject({ on: z.literal('every'), minutes: z.number().int().min(1).max(1440) }),
   z.strictObject({ on: z.literal('start') }),
+  /* From 2.8: home mode change and opt-in presence. */
+  z.strictObject({ on: z.literal('mode'), to: PlaceMode }),
+  z.strictObject({ on: z.literal('presence'), who: RulePresenceWho, change: z.enum(['arrives', 'leaves']) }),
 ]);
 export type RuleWhen = z.infer<typeof RuleWhen>;
 
@@ -136,9 +201,12 @@ const RuleIfOne = z.discriminatedUnion('if', [
   /** Between two times of the day, `to` before `from` going through midnight. */
   z.strictObject({ if: z.literal('time'), from: ClockTime, to: ClockTime, days: Weekdays.optional() }),
   z.strictObject({ if: z.literal('sun'), is: z.enum(['up', 'down']) }),
+  /* From 2.8: home mode (optionally checking guests) and opt-in presence. */
+  z.strictObject({ if: z.literal('mode'), is: PlaceModeList, guests: z.boolean().optional() }),
+  z.strictObject({ if: z.literal('presence'), who: RulePresenceWho, is: PresenceReport }),
 ]);
 
-/** What must hold when it acts: a value passes its test, the time is between two, the sun is up or down; or any of a few. */
+/** What must hold when it acts: a value passes its test, the time is between two, the sun is up or down, (from 2.8) the home's mode or someone's presence; or any of a few. */
 export const RuleIf = z.discriminatedUnion('if', [
   ...RuleIfOne.options,
   z.strictObject({ if: z.literal('any'), of: z.array(RuleIfOne).min(2).max(8) }),
@@ -147,12 +215,22 @@ export type RuleIf = z.infer<typeof RuleIf>;
 
 /**
  * What a rule does: set a device's value as `control` does (within its range, only a value that is writable), apply a
- * scene, or wait a while before its next step.
+ * scene, wait a while before its next step, or from 2.8 switch the home's mode (`mode`) or send a phone message
+ * (`notify`, respecting each recipient's `notify.settings`).
  */
 export const RuleDo = z.discriminatedUnion('do', [
   z.strictObject({ do: z.literal('set'), device: DeviceId, control: ValueWord, value: ControlValue }),
   z.strictObject({ do: z.literal('scene'), scene: SceneId }),
   z.strictObject({ do: z.literal('wait'), seconds: z.number().int().min(1).max(3600) }),
+  /* From 2.8: switch the home's mode, or send a phone message via control's `push.send`. */
+  z.strictObject({ do: z.literal('mode'), to: PlaceMode }),
+  z.strictObject({
+    do: z.literal('notify'),
+    to: RuleNotifyTo,
+    title: RuleNotifyTitle,
+    says: RuleNotifyText,
+    urgent: z.boolean(),
+  }),
 ]);
 export type RuleDo = z.infer<typeof RuleDo>;
 
@@ -195,6 +273,53 @@ export const ProgramBody = z.strictObject({
 
 export const RuleBody = z.discriminatedUnion('kind', [StepsBody, ProgramBody]);
 export type RuleBody = z.infer<typeof RuleBody>;
+
+/** Whether a `RuleWhen` uses a 2.8 trigger (`mode` or `presence`). */
+export function ruleWhenUses28(when: RuleWhen): boolean {
+  return when.on === 'mode' || when.on === 'presence';
+}
+
+/** Whether a `RuleIf` (including inside `any`) uses a 2.8 condition (`mode` or `presence`). */
+export function ruleIfUses28(cond: RuleIf): boolean {
+  if (cond.if === 'mode' || cond.if === 'presence') return true;
+  if (cond.if === 'any') return cond.of.some((inner) => inner.if === 'mode' || inner.if === 'presence');
+  return false;
+}
+
+/** Whether a `RuleDo` uses a 2.8 step (`mode` or `notify`). */
+export function ruleDoUses28(step: RuleDo): boolean {
+  return step.do === 'mode' || step.do === 'notify';
+}
+
+/** The lowest Home API 2 minor that understands every trigger, condition and step in `body`. */
+export function ruleBodyMinMinor(body: RuleBody): number {
+  if (body.kind !== 'steps') return HOME_RULES_MINOR;
+  if (
+    body.when.some(ruleWhenUses28) ||
+    body.onlyIf.some(ruleIfUses28) ||
+    body.do.some(ruleDoUses28) ||
+    (body.until !== null && (ruleWhenUses28(body.until.when) || body.until.do.some(ruleDoUses28)))
+  ) {
+    return HOME_RULES_PEOPLE_MINOR;
+  }
+  return HOME_RULES_MINOR;
+}
+
+/**
+ * Whether an asker at `askerMinor` may draft an edit to a rule whose stored body is `existingBody`.
+ * Returns an `unsupported_version` refusal when the rule uses parts newer than the asker knows, keeping older apps
+ * read-only on those rules rather than letting them save over and lose steps; null when editing is safe.
+ */
+export function ruleEditRefusal(
+  existingBody: RuleBody,
+  askerMinor: number,
+  homeBox: HomeApiVersion,
+): { code: 'unsupported_version'; homeBox: HomeApiVersion; whoMustUpdate: 'whombat' } | null {
+  if (ruleBodyMinMinor(existingBody) > askerMinor) {
+    return { code: 'unsupported_version', homeBox, whoMustUpdate: 'whombat' };
+  }
+  return null;
+}
 
 /** A program's setting as a person reads it: its name, what it is now and what it may be. */
 export const ProgramSettingRow = z.object({
@@ -271,13 +396,34 @@ export const RunSent = z.object({
   refused: z.enum(['out_of_range', 'read_only', 'unreachable']).nullable(),
 });
 
-export const RuleRun = RunSummary.extend({ sent: z.array(RunSent).max(RUN_SENT_MAX) });
+/** Why a rule's phone message didn't reach any (or all) phones (2.8). */
+export const RUN_NOTIFY_WHY = ['link_off', 'no_devices', 'muted', 'rate_limited', 'unreachable'] as const;
+export const RunNotifyWhy = z.enum(RUN_NOTIFY_WHY);
+export type RunNotifyWhy = z.infer<typeof RunNotifyWhy>;
+
+/** What one `notify` step of a rule did during a run (2.8): how many phones/browsers took it, or why not. */
+export const RunNotified = z.object({
+  to: RuleNotifyTo,
+  title: RuleNotifyTitle,
+  urgent: z.boolean(),
+  /** How many registered phones/browsers control accepted the push for. */
+  reached: Count,
+  /** Why none (or fewer than targeted) were reached; null when delivery succeeded. */
+  why: RunNotifyWhy.nullable(),
+});
+export type RunNotified = z.infer<typeof RunNotified>;
+
+export const RuleRun = RunSummary.extend({
+  sent: z.array(RunSent).max(RUN_SENT_MAX),
+  /** From 2.8: phone messages sent during this run, how many devices each reached, or why not. Absent below 2.8. */
+  notified: z.array(RunNotified).max(RULE_STEPS_MAX).optional(),
+});
 export type RuleRun = z.infer<typeof RuleRun>;
 
 /**
- * What keeps a rule from doing what it says: a device or scene it names is gone, a value it sets can't be set any
- * more, the Home box doesn't know its place for the sun, or a Home Assistant counterpart couldn't be switched (the
- * Home box tries again until it can).
+ * What keeps a rule from doing what it says: a device, scene or (from 2.8) person it names is gone, a value it sets
+ * can't be set any more, the Home box doesn't know its place for the sun, or a Home Assistant counterpart couldn't be
+ * switched (the Home box tries again until it can).
  */
 export const RuleProblem = z.discriminatedUnion('problem', [
   z.object({ problem: z.literal('device_gone'), device: DeviceId }),
@@ -289,6 +435,8 @@ export const RuleProblem = z.discriminatedUnion('problem', [
     entity: HaCounterpartId,
     why: z.enum(['not_connected', 'unreachable', 'refused', 'not_found']),
   }),
+  /* From 2.8: a person named by a `presence` or `notify` step was removed from the Home box. */
+  z.object({ problem: z.literal('person_gone'), person: PersonId }),
 ]);
 
 /* Rules ---------------------------------------------------------------------------------------------------------- */
