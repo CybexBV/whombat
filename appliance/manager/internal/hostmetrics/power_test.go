@@ -236,6 +236,9 @@ func TestChargeLimitTakes(t *testing.T) {
 			"charge_control_end_threshold": "80"}}, protocol.HostChargeTakesNone},
 		"no battery": {map[string]map[string]string{"BAT0": {"type": "Battery", "present": "0", "charge_control_end_threshold": "80"}},
 			protocol.HostChargeTakesNone},
+		// asus-wmi's threshold reads nothing before its first write: it is there all the same.
+		"the Z13 before its first limit": {map[string]map[string]string{"BAT0": {"type": "Battery", "capacity": "60",
+			"charge_control_end_threshold": ""}}, protocol.HostChargeTakesLevel},
 	} {
 		supplies(t, sys, tc.s)
 		if got := ChargeLimitTakes(sys); got != tc.want {
@@ -244,5 +247,19 @@ func TestChargeLimitTakes(t *testing.T) {
 	}
 	if got := ChargeLimitTakes(t.TempDir()); got != protocol.HostChargeTakesNone {
 		t.Errorf("no power_supply class: %s", got)
+	}
+}
+
+// Two batteries: the limit is the first one held, wherever it is.
+func TestChargeLimitOfSecondBattery(t *testing.T) {
+	sys := t.TempDir()
+	supplies(t, sys, map[string]map[string]string{
+		"AC":   {"type": "Mains", "online": "1"},
+		"BAT0": {"type": "Battery", "status": "Not charging", "capacity": "90", "charge_control_end_threshold": "100"},
+		"BAT1": {"type": "Battery", "status": "Not charging", "capacity": "80", "charge_control_end_threshold": "80"},
+	})
+	r := readPowerSupplies(sys)
+	if r == nil || r.limit == nil || *r.limit != 80 || r.takes != protocol.HostChargeTakesLevel {
+		t.Fatalf("%+v", r)
 	}
 }

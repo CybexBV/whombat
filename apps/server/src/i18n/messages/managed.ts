@@ -116,8 +116,8 @@ export const MANAGED = splitPairs({
   ],
   // The battery's charge limit: the box's refusals.
   'managed.battery.unavailable': [
-    'This Whombat can’t limit its battery’s charging yet. It needs an update first.',
-    'Deze Whombat kan het laden van zijn accu nog niet begrenzen. Werk hem eerst bij.',
+    'This Whombat can’t limit its battery’s charging.',
+    'Deze Whombat kan het laden van zijn accu niet begrenzen.',
   ],
   'managed.battery.noLimit': [
     'This computer doesn’t let Whombat stop its battery charging early.',

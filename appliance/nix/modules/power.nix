@@ -243,15 +243,19 @@ in
             WHOMBAT_CHARGE_LIMIT = toString cfg.chargeLimit;
             WHOMBAT_CHARGE_LIMIT_FILE = choiceFile;
           };
+          # A charger's negotiation sends a burst of events, and each start runs it again: no start limit. It reads one
+          # small file and a few sysfs values, so it never needs long.
+          unitConfig.StartLimitIntervalSec = 0;
           serviceConfig = {
             Type = "oneshot";
             ExecStart = lib.getExe chargeLimit;
             LogLevelMax = "notice";
+            TimeoutStartSec = "30s";
           };
         };
         systemd.paths.whombat-charge-limit = {
           description = "Watch the owner's charge limit";
-          wantedBy = [ "paths.target" ];
+          wantedBy = [ "multi-user.target" ];
           after = [ "whombat-persist.target" ];
           pathConfig = {
             PathChanged = choiceFile;

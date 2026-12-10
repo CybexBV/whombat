@@ -6991,19 +6991,26 @@ level, which the manager keeps in `/persist/manager/power/charge-limit` (MG-202)
 It reads the file only when it is a plain file (not a link: the manager can't point root at another file), and only
 its first line, a level 50–100.
 
+- **It reads the file safely:** the manager owns the file and its folder, so root reads it only when the folder isn't
+  a link, in one open that follows no link and doesn't wait (`dd iflag=nofollow,nonblock`, 8 bytes), and gives up
+  after 30 s (`TimeoutStartSec`).
 - **When it runs:** at boot after udev's trigger and the persistent folders; when the file changes
   (`whombat-charge-limit.path`); when a battery is added or a charger (Mains, USB) changes (udev runs the unit, which
   also covers asus-wmi adding its threshold after the battery's own `add` event and writing 100 into it); and hourly
-  (`whombat-charge-limit.timer`). The unit is a plain oneshot, so each start runs it again.
-- **Only what differs is written,** and what it saw after its last write is kept in `/run/whombat-charge-limit`: a
-  firmware that rounds the level (Dell's 55 % at the least, LG's 80 or 100) keeps its own without a write every hour.
-  It logs only a change (`<5>`) or a refusal (`<4>`); the unit's `LogLevelMax` is notice.
-- **Per firmware:** a start threshold at or above the level is lowered to 5 below first (thinkpad_acpi refuses an end
-  below its start, factory 96); with a level below 100, dell-laptop's `charge_types` goes to Custom (Standard again at
-  100); a level below 80 that the firmware refuses gets 80 (lg-laptop); a battery with only `charge_types` Long_Life
-  (ideapad-laptop's conservation mode) gets it on below 100 and Standard at 100.
+  (`whombat-charge-limit.timer`). The unit is a plain oneshot with no start limit, so each start runs it again, a
+  charger's burst of events included.
+- **Only what differs is written,** and what it saw after its last write that took is kept in
+  `/run/whombat-charge-limit`: a firmware that rounds the level (Dell's 55 % at the least, LG's 80 or 100) keeps its own
+  without a write every hour. A refused write is tried again at every run and logged once per level (`<4>`); a change
+  is logged (`<5>`); the unit's `LogLevelMax` is notice.
+- **Per firmware:** a start threshold follows the level, 5 below it and 95 at no limit, written before the end going
+  down and after it going up (thinkpad_acpi refuses an end below its start, factory 96, and charges only below its
+  start); with a level below 100, dell-laptop's `charge_types` goes to Custom (Standard again at 100); a level below 80
+  that the firmware refuses gets 80 (lg-laptop); a battery with only `charge_types` Long_Life (ideapad-laptop's
+  conservation mode) gets it on below 100 and Standard at 100.
 - **Seen on Home** (the Z13, asus-wmi, BIOS 314): the firmware keeps 80 across reboots and stops charging there, but a
   battery charged to 99 % before stays at 99 % on the mains; it comes down only on battery. Nothing forces a discharge
   (`charge_behaviour`), which few drivers offer.
-- Checked: `flake.nix`'s power assertion (the path, the hourly timer, both udev rules, both managers' variable),
-  `manager/internal/chargelimit` script tests against a made-up `/sys`.
+- Checked: `flake.nix`'s power assertion (the path, the hourly timer, no start limit, both udev rules, both managers'
+  variable), `manager/internal/chargelimit` script tests against a made-up `/sys` (the start both ways, a refusal tried
+  again, a link or a pipe where the choice is).

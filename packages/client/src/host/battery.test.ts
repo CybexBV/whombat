@@ -53,6 +53,11 @@ describe('BATTERY (battery-care.md)', () => {
     expect(batteryView({ ...lg, percent: 58 }, now, undefined, true)?.note).toBeNull();
     // Just picked 60 at 99 %: the note names the new level before the machine is measured again.
     expect(batteryView({ ...lg, percent: 99 }, now, undefined, true)?.note).toContain('60');
+    // The machine holds no limit right now (it forgot or refused): it charges to full until the box gives it again.
+    const forgot = batteryView(plugged({ percent: 99, chargeLimit: null }), now);
+    expect(forgot?.note).not.toBeNull();
+    expect(forgot?.note).not.toContain('99');
+    expect(batteryView(plugged({ chargeLimit: null }), now, undefined, true)?.note).toBeNull();
     // No limit: nothing above it.
     expect(
       batteryView(
@@ -110,8 +115,23 @@ describe('the battery model', () => {
     expect(m.getState().power?.chargeControl?.choice).toBe(60);
     expect(t.pending.map((p) => p.ms)).toEqual([BATTERY_SETTLE_MS]);
     t.pending[0]?.fn();
-    expect(m.getState().settling).toBe(false);
+    // Still settling until the new reading lands, so the old one is never compared with the new choice.
+    expect(m.getState().settling).toBe(true);
+    await vi.waitFor(() => expect(m.getState().settling).toBe(false));
     expect(a.power).toHaveBeenCalledTimes(2);
+  });
+
+  it('doesn’t put the old choice back when a reading asked for before the change lands after it', async () => {
+    let answer: (p: HostPower) => void = () => {};
+    const a = api(plugged());
+    const m = createBatteryModel(a, manual().timers);
+    await m.refresh();
+    a.power.mockImplementationOnce(() => new Promise<HostPower>((resolve) => (answer = resolve)));
+    const late = m.refresh();
+    expect(await m.choose(60)).toBe(true);
+    answer(plugged());
+    await late;
+    expect(m.getState().power?.chargeControl?.choice).toBe(60);
   });
 
   it('goes back to the choice it had when the box refuses', async () => {

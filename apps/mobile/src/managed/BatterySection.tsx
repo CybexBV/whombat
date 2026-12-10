@@ -1,8 +1,9 @@
 /**
  * Settings → Voice and devices → BATTERY on the phone (Whombat battery-care.md): the web's section. On a Whombat whose
- * machine has a battery, the level it stops charging at while plugged in (60 %, 80 % or 100 %) with what it means,
- * and a note under the card when the battery is above it now or the machine stops at another level. A machine with only
- * its own battery care has a switch; one with nothing the box can set says so. Nothing elsewhere.
+ * machine has a battery, the level it stops charging at while plugged in (60 %, 80 % or 100 %) with what it means, and
+ * a note under the card when the battery is above it now, the machine holds no level right now or it stops at another
+ * level. A machine with only its own battery care has a switch; one with nothing the box can set says so. Nothing
+ * elsewhere.
  */
 
 import { type BatteryApi, batteryApi, batteryText } from '@whombat/client';
@@ -76,6 +77,7 @@ function Battery({ api }: { api: BatteryApi | null }) {
           {view.mode === 'level' ? (
             <Segmented<string>
               label={view.title}
+              disabled={saving !== null}
               value={String(shown)}
               onChange={(v) => pick(Number(v))}
               options={view.levels.map((l) => ({ value: String(l.value), label: l.label }))}

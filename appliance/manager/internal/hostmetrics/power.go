@@ -26,6 +26,7 @@ type supply struct {
 	chargeNow, chargeFull           int64
 	currentNow                      int64
 	endThreshold                    int64
+	hasEnd                          bool   // charge_control_end_threshold is there, read or not (asus-wmi's isn't before its first write)
 	chargeTypes                     string // charge_types: the modes, the current one in brackets ("[Standard] Long_Life")
 }
 
@@ -47,6 +48,8 @@ func readSupplies(sys string) []supply {
 		if s.typ == "" {
 			continue
 		}
+		_, err := os.Stat(filepath.Join(p, "charge_control_end_threshold"))
+		s.hasEnd = err == nil
 		out = append(out, s)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
@@ -182,9 +185,13 @@ func readPowerSupplies(sys string) *powerReading {
 		r.energy, r.drain, r.unit = now, drain, unit
 		break
 	}
-	// The charge limit (DK-10, power.nix): the threshold the batteries stop charging at; 100 is no limit.
-	if t := bats[0].endThreshold; t >= 1 && t <= 99 {
-		r.limit = &t
+	// The charge limit (DK-10, power.nix): the threshold the batteries stop charging at, the first that holds one; 100
+	// is no limit.
+	for _, b := range bats {
+		if t := b.endThreshold; t >= 1 && t <= 99 {
+			r.limit = &t
+			break
+		}
 	}
 	r.takes = chargeTakes(bats)
 	return r
@@ -196,7 +203,7 @@ func readPowerSupplies(sys string) *powerReading {
 func chargeTakes(bats []supply) protocol.HostChargeTakes {
 	own := false
 	for _, b := range bats {
-		if b.endThreshold >= 0 {
+		if b.hasEnd || b.endThreshold >= 0 {
 			return protocol.HostChargeTakesLevel
 		}
 		for _, t := range strings.Fields(b.chargeTypes) {

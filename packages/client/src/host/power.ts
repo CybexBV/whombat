@@ -22,8 +22,8 @@ export const HOST_POWER_KEPT_MARGIN = 2;
 export function hostPowerLine(power: HostPower | null | undefined): HostPowerLine | null {
   if (!power) return null;
   const percent = Math.round(power.percent);
-  // “Kept at 80 %” only near the limit: a battery charged fuller before stays fuller, since firmwares stop charging
-  // but don't drain it on the mains (Whombat battery-care.md). Then the line says what it holds.
+  // “Kept at 80 %” only near the limit: a battery charged fuller before may stay fuller, since most firmwares stop
+  // charging but don't drain it on the mains (Whombat battery-care.md). Then the line says what it holds.
   const limit = power.chargeLimit;
   const kept = limit !== null && limit < 100 && percent <= limit + HOST_POWER_KEPT_MARGIN ? limit : null;
   const text = hostPowerText.line({ ...power, percent, chargeLimit: kept });

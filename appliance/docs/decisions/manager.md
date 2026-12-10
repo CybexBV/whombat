@@ -1588,8 +1588,8 @@ system battery (a VM, a desktop). No privilege or unit change: `/sys/class/power
 - **percent:** one battery's `capacity` (what the firmware shows and UPower's shutdown at 10 % goes by, NX-166); several
   together by `energy_now/energy_full` (else `charge_*`), else their capacities' mean; kept within 0–100.
 - **charging:** a battery reports `Charging` (held at the limit it says `Not charging`).
-- **chargeLimit:** the first battery's `charge_control_end_threshold` when 1–99 (100 or none: null; NX-167 sets it,
-  the owner's level since MG-202).
+- **chargeLimit:** the first battery's `charge_control_end_threshold` that is 1–99 (100 or none: null; NX-167 sets
+  it, the owner's level since MG-202).
 - **since:** the first reading on battery, kept until a reading on AC (a manager that starts on battery: its first
   reading). The runtime's “on battery for a minute” message counts from it.
 - **minutesLeft** (on battery only): what the batteries hold (`energy_now`, else `charge_now`) over their drain
@@ -3187,8 +3187,9 @@ with the management key; control's answer checked against the contract and answe
   none. A file that isn't a level counts as no choice, read the same way as root's script reads it (its first line,
   `[5-9][0-9]` or `100`).
 - **HostNow.power.chargeControl** `{takes, choice}`: `takes` is `level` where a system battery has
-  `charge_control_end_threshold`, else `own` where one offers the charge type `Long_Life`, else `none`; `choice` is the
-  owner's level, else the image's. `chargeLimit` (MG-69) stays what the firmware holds.
+  `charge_control_end_threshold` (read or not: asus-wmi's reads nothing before its first write), else `own` where one
+  offers the charge type `Long_Life`, else `none`; `choice` is the owner's level, else the image's, as it is when asked
+  (not as at the last sample). `chargeLimit` (MG-69) is what the firmware holds, the first battery that holds one.
 - Checked: `manager/internal/chargelimit` (the store and, against a made-up `/sys/class/power_supply`, root's script:
   each firmware kind, the start threshold first, Dell's Custom, the own care, a rounded level left alone, a link
   refused), `manager/internal/hostmetrics` `TestChargeLimitTakes`, `TestSamplerChargeControl`,

@@ -1337,7 +1337,7 @@
               && !ic.whombat.sound.enable
               && !ic.services.pipewire.enable
               && !noGui.services.pipewire.enable;
-            # The power (NX-165…NX-167, NX-535): never suspend, the lid ignored, a long press powers off, the short press
+            # The power (NX-165…NX-167): never suspend, the lid ignored, a long press powers off, the short press
             # decided at boot before logind, UPower's clean shutdown at 10 %, the charge limit at boot, on the owner's
             # choice (the manager's file), for added batteries and chargers, and hourly; the manager knows the image's level.
             assert
@@ -1368,6 +1368,7 @@
               && c.systemd.services.whombat-manager-recovery.environment.WHOMBAT_CHARGE_LIMIT == "80"
               && lib.hasInfix ''TEST=="device/power_dpm_force_performance_level", ATTR{device/power_dpm_force_performance_level}="low"'' c.services.udev.extraRules
               && c.systemd.services.whombat-charge-limit.serviceConfig.Type == "oneshot"
+              && c.systemd.services.whombat-charge-limit.unitConfig.StartLimitIntervalSec == 0
               && c.systemd.services.whombat-power-profile.serviceConfig.Type == "oneshot";
             assert
               c.whombat.kiosk.sleepAfterSec == 600

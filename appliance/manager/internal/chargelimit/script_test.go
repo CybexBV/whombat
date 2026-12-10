@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -117,14 +118,56 @@ func TestScriptSetsTheLevel(t *testing.T) {
 	}
 }
 
-// thinkpad_acpi refuses an end below its start (factory 96): the start comes down first.
-func TestScriptLowersTheStartFirst(t *testing.T) {
+// thinkpad_acpi refuses an end below its start (factory 96), and charges only below its start: going down the start
+// comes first, going up the end, and the start follows the level both ways (95 at no limit).
+func TestScriptMovesTheStartWithTheLevel(t *testing.T) {
 	t.Parallel()
 	f := newFakeSys(t)
 	f.supply("BAT0", map[string]string{"type": "Battery", "charge_control_start_threshold": "96", "charge_control_end_threshold": "100"})
+	thresholds := func() string {
+		return f.read("BAT0", "charge_control_start_threshold") + "–" + f.read("BAT0", "charge_control_end_threshold")
+	}
 	f.run()
-	if s, e := f.read("BAT0", "charge_control_start_threshold"), f.read("BAT0", "charge_control_end_threshold"); s != "75" || e != "80" {
-		t.Fatalf("start %s end %s", s, e)
+	if got := thresholds(); got != "75–80" {
+		t.Fatalf("the image's level: %s", got)
+	}
+	for _, step := range []struct {
+		level int
+		want  string
+	}{{100, "95–100"}, {60, "55–60"}, {80, "75–80"}} {
+		if err := f.store.Set(step.level); err != nil {
+			t.Fatal(err)
+		}
+		f.run()
+		if got := thresholds(); got != step.want {
+			t.Fatalf("%d: %s, want %s", step.level, got, step.want)
+		}
+	}
+}
+
+// A refusal (a firmware busy at boot) is logged once and the write tried again at every run until it takes.
+func TestScriptTriesARefusalAgain(t *testing.T) {
+	t.Parallel()
+	f := newFakeSys(t)
+	f.supply("BAT0", map[string]string{"type": "Battery"})
+	// A folder where the threshold is: every write to it is refused.
+	end := filepath.Join(f.supplies, "BAT0", "charge_control_end_threshold")
+	if err := os.Mkdir(end, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out := f.run(); !strings.Contains(out, "<4>BAT0: the firmware refused a charge limit of 80 %") {
+		t.Fatalf("first refusal: %q", out)
+	}
+	if out := f.run(); out != "" {
+		t.Fatalf("logged again: %q", out)
+	}
+	if err := os.Remove(end); err != nil {
+		t.Fatal(err)
+	}
+	f.write("BAT0", "charge_control_end_threshold", "100")
+	f.run()
+	if got := f.read("BAT0", "charge_control_end_threshold"); got != "80" {
+		t.Fatalf("after the firmware came back: %s", got)
 	}
 }
 
@@ -173,7 +216,7 @@ func TestScriptLeavesAlone(t *testing.T) {
 	if err := os.MkdirAll(f.seen, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(f.seen, "BAT0"), []byte("50 55\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(f.seen, "BAT0"), []byte("50 55 \n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if out := f.run(); out != "" {
@@ -207,5 +250,44 @@ func TestScriptRefusesALink(t *testing.T) {
 	f.run()
 	if got := f.read("BAT0", "charge_control_end_threshold"); got != "80" {
 		t.Fatalf("%s", got)
+	}
+}
+
+// Nor a link where the choice's folder is, or a pipe where the choice is: the image's level holds and nothing waits.
+func TestScriptRefusesAFolderLinkOrAPipe(t *testing.T) {
+	t.Parallel()
+	f := newFakeSys(t)
+	other := filepath.Join(f.root, "elsewhere")
+	if err := os.MkdirAll(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(other, "charge-limit"), []byte("60\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(f.store.file)
+	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other, dir); err != nil {
+		t.Fatal(err)
+	}
+	f.supply("BAT0", map[string]string{"type": "Battery", "charge_control_end_threshold": "100"})
+	f.run()
+	if got := f.read("BAT0", "charge_control_end_threshold"); got != "80" {
+		t.Fatalf("folder link: %s", got)
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(f.store.file, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.write("BAT0", "charge_control_end_threshold", "100")
+	f.run() // a pipe nobody writes to: it would never end if the script waited on it
+	if got := f.read("BAT0", "charge_control_end_threshold"); got != "80" {
+		t.Fatalf("pipe: %s", got)
 	}
 }

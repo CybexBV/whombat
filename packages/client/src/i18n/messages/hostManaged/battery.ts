@@ -19,8 +19,10 @@ export const BATTERY_WORDS = treeCatalogs(
     noneTitle: 'Charging',
     none: 'This computer doesn’t let Whombat stop its battery charging early.',
     above:
-      'It’s at {percent} % now and stays there while plugged in. After Whombat next runs on its battery, it charges only to {n} %.',
+      'It’s at {percent} % now and may stay there while plugged in. After Whombat next runs on its battery, it charges only to {n} %.',
     holds: 'This computer stops charging at {n} %.',
+    notHeld:
+      'This computer isn’t holding this level right now, so it charges to full. Whombat tries again every hour.',
     failed: 'That didn’t work. Try again.',
   },
   {
@@ -39,8 +41,10 @@ export const BATTERY_WORDS = treeCatalogs(
     noneTitle: 'Laden',
     none: 'Deze computer laat Whombat het laden van de accu niet eerder stoppen.',
     above:
-      'Hij staat nu op {percent} % en blijft daar zolang hij aan de stroom zit. Nadat Whombat weer op de accu heeft gedraaid, laadt hij alleen tot {n} %.',
+      'Hij staat nu op {percent} % en kan daar blijven zolang hij aan de stroom zit. Nadat Whombat weer op de accu heeft gedraaid, laadt hij alleen tot {n} %.',
     holds: 'Deze computer stopt met laden bij {n} %.',
+    notHeld:
+      'Deze computer houdt dit niveau nu niet vast en laadt dus helemaal vol. Whombat probeert het elk uur opnieuw.',
     failed: 'Dat werkte niet. Probeer het opnieuw.',
   },
 );

@@ -5,8 +5,8 @@
  * choice is that care on or off; where it has nothing the box can set, one line says so.
  *
  * Read from `host.metrics`' `now.power` (`chargeControl`: what the battery takes and the box's choice), set with
- * `host.battery.set`. Firmwares stop charging at the limit but don't drain a fuller battery while plugged in, so a box
- * that was charged to full before shows that it stays there until it next runs on battery. Shared by the web and the
+ * `host.battery.set`. Most firmwares stop charging at the limit but don't drain a fuller battery while plugged in, so a
+ * box that was charged to full before says it may stay there until it next runs on battery. Shared by the web and the
  * phone. The words are pure; the model holds the reading and the save.
  */
 import { interpolate } from '@whombat/core/i18n';
@@ -76,6 +76,7 @@ export function batteryText(locale?: string | null) {
     none: w.none,
     above: (percent: number, n: number) => interpolate(w.above, { percent, n }),
     holds: (n: number) => interpolate(w.holds, { n }),
+    notHeld: w.notHeld,
     failed: w.failed,
   } as const;
 }
@@ -133,7 +134,14 @@ export function batteryView(
   // change isn't measured yet.
   const held = settling ? choice : (power.chargeLimit ?? choice);
   let note: string | null = null;
-  if (power.source === 'ac' && !power.charging && held < 100 && power.percent > held + HOST_POWER_KEPT_MARGIN)
+  // The machine holds no limit (it forgot, or refused): the box gives it again within the hour; until then, say so.
+  if (!settling && power.chargeLimit === null && choice < 100) note = w.notHeld;
+  else if (
+    power.source === 'ac' &&
+    !power.charging &&
+    held < 100 &&
+    power.percent > held + HOST_POWER_KEPT_MARGIN
+  )
     note = w.above(power.percent, held);
   else if (!settling && power.chargeLimit !== null && power.chargeLimit !== choice && choice < 100)
     note = w.holds(power.chargeLimit);
@@ -190,9 +198,13 @@ export function createBatteryModel(
     state = { ...state, ...next };
     for (const l of listeners) l();
   };
+  // Each change counts up, so a reading asked for before it doesn't put the old choice back when it lands.
+  let generation = 0;
   const refresh = async () => {
+    const asked = generation;
     try {
-      update({ power: await api.power(), loading: false });
+      const power = await api.power();
+      if (asked === generation) update({ power, loading: false });
     } catch {
       update({ loading: false });
     }
@@ -210,6 +222,7 @@ export function createBatteryModel(
       update({ saving: level });
       try {
         const kept = await api.set(level);
+        generation += 1;
         const power = state.power;
         update({
           saving: null,
@@ -217,10 +230,10 @@ export function createBatteryModel(
           power: power && { ...power, chargeControl: { ...control, choice: kept } },
         });
         if (settle !== null) timers.clearTimeout(settle);
+        // Settled once the machine is measured again: until that reading lands, the old one isn't compared.
         settle = timers.setTimeout(() => {
           settle = null;
-          update({ settling: false });
-          void refresh();
+          void refresh().then(() => update({ settling: false }));
         }, BATTERY_SETTLE_MS);
         return true;
       } catch {

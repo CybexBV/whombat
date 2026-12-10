@@ -179,6 +179,12 @@ func TestSamplerChargeControl(t *testing.T) {
 	if err := res.Validate(); err != nil {
 		t.Fatal(err)
 	}
+	// The owner's new choice shows at once, before the next sample.
+	choice = 80
+	res, _ = s.Metrics(&local.HostMetricsRequest{V: 1, Range: "hour", TimeZone: "UTC"})
+	if c := res.Metrics.Now.Power.ChargeControl; c == nil || c.Choice != 80 {
+		t.Fatalf("before the next sample: %+v", c)
+	}
 	// A battery the box can't limit.
 	z := z13("1", "Charging", "70", "50000000", "20000000")
 	delete(z["BAT0"], "charge_control_end_threshold")

@@ -12,7 +12,9 @@ package chargelimit
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -76,7 +78,7 @@ func (s *Store) Choice() int {
 	defer s.mu.Unlock()
 	if s.choice == 0 {
 		s.choice = s.def
-		if b, err := os.ReadFile(s.file); err == nil {
+		if b, err := readHead(s.file); err == nil {
 			if n, ok := parse(b); ok {
 				s.choice = n
 			}
@@ -101,6 +103,21 @@ func (s *Store) Set(n int) error {
 	}
 	s.choice = n
 	return nil
+}
+
+// readHead is the file's first 8 bytes, all a level needs.
+func readHead(file string) ([]byte, error) {
+	f, err := os.Open(file)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b := make([]byte, 8)
+	n, err := io.ReadFull(f, b)
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	return b[:n], nil
 }
 
 // parse reads the file as root's script does (nix/modules/charge-limit.sh): the first line of its first 8 bytes, a
