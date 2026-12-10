@@ -104,17 +104,25 @@ export function controlValueOf(reading: Reading | null): ControlValue | null {
 
 /**
  * Whether a device reports what was asked, as the Home box judges it: a dimmer's percent within one (the bus has 255
- * steps), a temperature within 0.05 °C.
+ * steps), a temperature within 0.05 °C, a colour temperature within 50 K (lights round it to mireds, which is off by
+ * up to about 40 K near 6500 K), a colour's hue within 3° around the circle and its saturation within 3 (hue doesn't
+ * count when both are nearly white).
  */
 export function readingIsWanted(reading: Reading | null, wanted: Reading): boolean {
   if (!reading || reading.kind !== wanted.kind) return false;
   if (reading.kind === 'number' && wanted.kind === 'number') {
     if (reading.unit !== wanted.unit) return false;
     const off = Math.abs(reading.value - wanted.value);
-    return wanted.unit === '%' ? off <= 1 : wanted.unit === '°C' ? off <= 0.05 : off <= 0.01;
+    if (wanted.unit === '%') return off <= 1;
+    if (wanted.unit === '°C') return off <= 0.05;
+    if (wanted.unit === 'K') return off <= 50;
+    return off <= 0.01;
   }
   if (reading.kind === 'colour' && wanted.kind === 'colour') {
-    return Math.abs(reading.hue - wanted.hue) <= 1 && Math.abs(reading.saturation - wanted.saturation) <= 1;
+    if (Math.abs(reading.saturation - wanted.saturation) > 3) return false;
+    if (reading.saturation <= 3 && wanted.saturation <= 3) return true;
+    const around = (((wanted.hue - reading.hue) % 360) + 360) % 360;
+    return Math.min(around, 360 - around) <= 3;
   }
   return controlValueOf(reading) === controlValueOf(wanted);
 }

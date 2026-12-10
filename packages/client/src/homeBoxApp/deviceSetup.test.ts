@@ -82,6 +82,16 @@ describe('adding a Matter device, step by step', () => {
     expect(matterProgress({ step: null, problem: 'ble_only' }, 'nl').problem).toMatch(/Bluetooth/);
   });
 
+  it('leaves any error that isn’t a Matter one to be said in its own words', () => {
+    const at = { step: 'failed', last: 'connecting', problem: null } as const;
+    const busy = matterProgress({ ...at, error: new HomeBoxV2Error({ code: 'busy' } as never) }, 'en');
+    expect(busy.failed).toBe(true);
+    expect(busy.problem).toBeNull();
+    const matter = new HomeBoxV2Error({ code: 'matter', problem: 'not_found' });
+    expect(matterProgress({ ...at, problem: 'not_found', error: matter }, 'en').problem).toBeTruthy();
+    expect(matterProgress(at, 'en').problem).toBeTruthy();
+  });
+
   it('finds the problem in the Home box’s refusal', () => {
     expect(matterProblemOf(new HomeBoxV2Error({ code: 'matter', problem: 'busy' }))).toBe('busy');
     expect(matterProblemOf(new HomeBoxV2Error({ code: 'busy' } as never))).toBeNull();
