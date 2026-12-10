@@ -102,6 +102,9 @@ describe('the name’s menu', () => {
     expect(menu.rows[0]?.line).toContain('This Whombat');
     expect(menu.rows[0]?.line).toContain('1 waiting for you');
     expect(menu.rows[2]?.line).toBe('Offline');
+    // Another Whombat's count is beside its row: its line says the state alone, its label says both.
+    expect(menu.rows[1]?.line).toBe('Online');
+    expect(menu.rows[1]?.label).toContain('2 waiting for you');
     expect(menu.elsewhere).toBe(2);
     expect(menu.buttonLabel).toContain('Home');
     expect(menu.buttonLabel).toContain('2');

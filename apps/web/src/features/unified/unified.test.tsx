@@ -71,6 +71,9 @@ describe('Unified web shell components', () => {
     const rows = within(list).getAllByRole('button');
     expect(rows.map((r) => r.getAttribute('data-whombat'))).toEqual(['all', 'home', 'support', 'lab']);
     expect(rows[1]?.getAttribute('aria-current')).toBe('true');
+    // All Whombats has no count of its own: it would only add up the rows below.
+    expect(rows[0]?.querySelector('[data-whombat-waiting]')).toBeNull();
+    expect(rows[2]?.querySelector('[data-whombat-waiting]')?.textContent).toBe('2');
     expect(rows[1]?.textContent).toContain('This Whombat');
     expect(rows[3]?.textContent).toContain('Offline');
     fireEvent.click(rows[2] as HTMLElement);

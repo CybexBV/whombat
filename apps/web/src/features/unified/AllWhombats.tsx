@@ -598,7 +598,10 @@ function AllSidebar({ place }: { place: 'chat' | 'inbox' | 'automations' | 'sear
                 />
                 <span className={sidebarStyles.navLabel}>{r.name}</span>
                 {r.waiting ? (
-                  <span className={cx(sidebarStyles.count, sidebarStyles.badge)} aria-hidden="true">
+                  <span
+                    className={cx(sidebarStyles.count, sidebarStyles.badge, sidebarStyles.badge_news)}
+                    aria-hidden="true"
+                  >
                     {shortCount(r.waiting)}
                   </span>
                 ) : null}

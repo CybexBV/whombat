@@ -55,6 +55,7 @@ svg.lucide{flex:none}
 .sub svg{color:var(--mut)}
 .count{margin-left:auto;color:var(--mut);font:500 11px var(--font-mono)}
 .badge{margin-left:auto;padding:1px 7px;border-radius:var(--radius-pill);background:var(--bad);color:var(--btnfg);font:600 11px var(--font-mono)}
+.badge.news{background:var(--btn)}
 .kbd{margin-left:auto;padding:1px 6px;border:1px solid var(--line2);border-radius:6px;color:var(--mut);font:500 11px var(--font-mono)}
 .slabel{display:flex;align-items:center;padding:16px 10px 6px;color:var(--mut);font:500 11px var(--font-mono);letter-spacing:.05em;text-transform:uppercase}
 .me{display:flex;flex:none;align-items:center;gap:10px;margin-top:auto;padding:16px 8px 6px;border-top:1px solid var(--line)}
@@ -367,9 +368,9 @@ function nameMenu({ inHome = false } = {}) {
   return `<div class="menu" role="menu">
     <h2 class="kicker">YOUR WHOMBATS</h2>
     <ul>
-      <li><button class="mrow">${mark({ all: true })}<span class="tx"><b>All Whombats</b><small>Chat and Inbox of all 2</small></span><span class="badge">2</span></button></li>
+      <li><button class="mrow">${mark({ all: true })}<span class="tx"><b>All Whombats</b><small>Chat and Inbox of all 2</small></span></button></li>
       <li><button class="mrow${inHome ? '' : ' here'}">${mark({ letter: hq.letter, acc: hq.acc, online: true, agent: true })}<span class="tx"><b>${hq.name}</b><small>${inHome ? 'Online' : 'This Whombat'}</small></span>${inHome ? '' : `<span class="tick">${ic('check', 15)}</span>`}</button></li>
-      <li><button class="mrow">${mark({ letter: rv.letter, acc: rv.acc, online: true, agent: true })}<span class="tx"><b>${rv.name}</b><small>2 waiting for you</small></span><span class="badge">2</span></button></li>
+      <li><button class="mrow">${mark({ letter: rv.letter, acc: rv.acc, online: true, agent: true })}<span class="tx"><b>${rv.name}</b><small>Online</small></span><span class="badge news">2</span></button></li>
     </ul>
     <hr class="mdiv">
     <h2 class="kicker">YOUR HOMES</h2>
@@ -422,7 +423,7 @@ function allSide() {
   const hq = WHOMBATS.hq;
   const rv = WHOMBATS.riverside;
   return `<aside class="side">
-    <div class="switcher"><button class="brandBtn">${logo()}<span class="burrow">All Whombats</span><span class="badge" style="margin-left:0">2</span><span class="chev">${ic('down', 15)}</span></button></div>
+    <div class="switcher"><button class="brandBtn">${logo()}<span class="burrow">All Whombats</span><span class="badge news" style="margin-left:0">2</span><span class="chev">${ic('down', 15)}</span></button></div>
     <nav class="nav">
       <a class="navRow on">${ic('chat')}<span class="lbl">Chat</span><span class="count">3</span></a>
       <a class="sub">${ic('lock', 14)}<span>Private</span></a>
@@ -432,7 +433,7 @@ function allSide() {
     </nav>
     <div class="slabel">Your Whombats</div>
     <a class="navRow">${mark({ letter: hq.letter, acc: hq.acc, small: true, online: true, agent: true })}<span class="lbl">${hq.name}</span></a>
-    <a class="navRow">${mark({ letter: rv.letter, acc: rv.acc, small: true, online: true, agent: true })}<span class="lbl">${rv.name}</span><span class="badge">2</span></a>
+    <a class="navRow">${mark({ letter: rv.letter, acc: rv.acc, small: true, online: true, agent: true })}<span class="lbl">${rv.name}</span><span class="badge news">2</span></a>
     <div class="slabel">Your homes</div>
     <a class="navRow">${mark({ home: true, small: true, online: true })}<span class="lbl">${HOME}</span></a>
     <div class="me">${av(P.mara, true)}<span class="tx"><b>${P.mara.name}</b></span></div>
@@ -660,9 +661,9 @@ function phoneMenu() {
     <div class="sheet" role="dialog" aria-label="Your Whombats">
       <div class="grab"></div>
       <h2 class="kicker">YOUR WHOMBATS</h2>
-      <div class="srow">${mark({ all: true, large: true })}<span class="tx"><b>All Whombats</b><small>Chat and Inbox of all 2</small></span><span class="badge">2</span></div>
+      <div class="srow">${mark({ all: true, large: true })}<span class="tx"><b>All Whombats</b><small>Chat and Inbox of all 2</small></span></div>
       <div class="srow">${mark({ letter: hq.letter, acc: hq.acc, large: true, online: true, agent: true })}<span class="tx"><b>${hq.name}</b><small>This Whombat</small></span><span class="tick">${ic('check', 18)}</span></div>
-      <div class="srow">${mark({ letter: rv.letter, acc: rv.acc, large: true, online: true, agent: true })}<span class="tx"><b>${rv.name}</b><small>2 waiting for you</small></span><span class="badge">2</span></div>
+      <div class="srow">${mark({ letter: rv.letter, acc: rv.acc, large: true, online: true, agent: true })}<span class="tx"><b>${rv.name}</b><small>Online</small></span><span class="badge news">2</span></div>
       <h2 class="kicker hair" style="padding-top:14px">YOUR HOMES</h2>
       <div class="srow">${mark({ home: true, large: true, online: true })}<span class="tx"><b>${HOME}</b><small>On your home network</small></span></div>
       <div class="srow act">${ic('plus', 20)}Add a box</div>
