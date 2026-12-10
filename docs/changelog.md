@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 10 December 2026
 
+- Turning on a copy somewhere else, such as Link Backup, no longer makes the Backups page say the backup service isn’t
+  answering.
 - Link Backup: turn it on in Settings → Backups or on your account page, and Whombat Link keeps a locked copy of your
   backups away from home, with nothing to set up.
 - Bringing a Whombat back now lists its copies at Whombat Link too, and a Whombat brought back from there keeps
