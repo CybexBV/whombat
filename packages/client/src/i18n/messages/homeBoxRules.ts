@@ -174,6 +174,15 @@ export const HOME_RULES_WORDS = treeCatalogs(
         onDay: '{date} {time}',
       },
       sent: '{device}, {value}: {wanted}',
+      notified: 'Message {wanted}',
+      notifiedReached: { one: 'reached 1 phone', other: 'reached {count} phones' },
+      notifiedWhy: {
+        link_off: 'not sent: the Home box’s own Link is off',
+        no_devices: 'not sent: no phones to send it to',
+        muted: 'not sent: they turned these off',
+        rate_limited: 'not sent: too many at once',
+        unreachable: 'not sent: Whombat Link didn’t answer',
+      },
       sentState: {
         confirmed: 'confirmed',
         on_its_way: 'on its way',
@@ -467,6 +476,15 @@ export const HOME_RULES_WORDS = treeCatalogs(
         onDay: '{date} {time}',
       },
       sent: '{device}, {value}: {wanted}',
+      notified: 'Bericht {wanted}',
+      notifiedReached: { one: 'bereikte 1 telefoon', other: 'bereikte {count} telefoons' },
+      notifiedWhy: {
+        link_off: 'niet verstuurd: de eigen Link van de Home-box staat uit',
+        no_devices: 'niet verstuurd: geen telefoons om het naar te sturen',
+        muted: 'niet verstuurd: ze hebben deze uitgezet',
+        rate_limited: 'niet verstuurd: te veel tegelijk',
+        unreachable: 'niet verstuurd: Whombat Link antwoordde niet',
+      },
       sentState: {
         confirmed: 'bevestigd',
         on_its_way: 'onderweg',

@@ -23,6 +23,7 @@ import {
   homeRuleEditorWords,
   homeRuleFormOf,
   homeRuleInput,
+  homeRuleKinds,
   homeSceneFormOf,
   homeSceneInput,
   homeSceneSetsNow,
@@ -41,7 +42,8 @@ async function world(as: 'owner' | 'admin' | 'member' = 'owner') {
   const devices = (await api.call('devices', { limit: 200 })).rows;
   const rooms = (await api.call('overview', {})).floors.flatMap((f) => f.rooms);
   const scenes = (await api.call('scenes', { limit: 100 })).scenes;
-  return { api, choices: homeEditorChoices(devices, rooms, scenes) };
+  const people = (await api.call('people', {})).people;
+  return { api, people, choices: homeEditorChoices(devices, rooms, scenes, people) };
 }
 
 /** The first writable number value of the made-up home: the kitchen ceiling's brightness. */
@@ -246,5 +248,98 @@ describe('the made-up Home box drafts, saves and deletes as the contract says', 
         problem: 'scene_gone',
         scene: dinner.scene,
       });
+  });
+});
+
+describe('home modes, presence and messages (2.8)', () => {
+  it('offers them only where the Home box speaks 2.8', () => {
+    const older = homeRuleKinds(7);
+    expect([...older.when, ...older.if, ...older.do]).not.toContain('mode');
+    expect(older.do).not.toContain('notify');
+    const now = homeRuleKinds(8);
+    expect(now.when).toEqual(expect.arrayContaining(['mode', 'presence']));
+    expect(now.ifOne).toEqual(expect.arrayContaining(['mode', 'presence']));
+    expect(now.do).toEqual(expect.arrayContaining(['mode', 'notify']));
+  });
+
+  it('reads and gives back every new part', async () => {
+    const { people } = await world();
+    const mara = people[0]?.person ?? '';
+    const body = RuleBody.parse({
+      kind: 'steps',
+      when: [
+        { on: 'presence', who: 'everyone', change: 'leaves' },
+        { on: 'mode', to: 'night' },
+      ],
+      onlyIf: [
+        { if: 'mode', is: ['home'], guests: false },
+        {
+          if: 'any',
+          of: [
+            { if: 'presence', who: mara, is: 'away' },
+            { if: 'sun', is: 'down' },
+          ],
+        },
+      ],
+      do: [
+        { do: 'mode', to: 'away' },
+        { do: 'notify', to: { people: [mara] }, title: 'Away', says: 'Everyone left.', urgent: false },
+        { do: 'notify', to: { everyone: true }, title: 'Hi', says: 'Hello.', urgent: true },
+      ],
+      until: null,
+    });
+    const form = homeRuleFormOf({ name: 'Away', body, takesOver: [] });
+    if (!form) throw new Error('read as a program');
+    const out = homeRuleInput(form);
+    expect(out.ok && out.input.body).toEqual(body);
+  });
+
+  it('says what a message still needs, and who isn’t on the Home box', async () => {
+    const { choices } = await world();
+    const form: HomeRuleForm = {
+      ...homeNewRuleForm(),
+      name: 'Tell',
+      when: [{ on: 'presence', who: 'hp_nobodyhereatall', change: 'arrives' }],
+      do: [{ ...homeBlankDo('notify'), everyone: false } as HomeRuleForm['do'][number]],
+    };
+    const out = homeRuleInput(form, { choices });
+    expect(!out.ok && out.problems.map((p) => `${p.at}:${p.why}`).sort()).toEqual(
+      ['when.0:pick_person', 'do.0:pick_people', 'do.0:title', 'do.0:message'].sort(),
+    );
+  });
+
+  it('drafts a message to a person, naming them, and refuses one who isn’t there', async () => {
+    const { api, people, choices } = await world();
+    const person = people[0];
+    if (!person) throw new Error('nobody');
+    const form: HomeRuleForm = {
+      ...homeNewRuleForm(),
+      name: 'Last one out',
+      when: [{ on: 'presence', who: 'everyone', change: 'leaves' }],
+      do: [
+        { do: 'mode', to: 'away' },
+        {
+          do: 'notify',
+          everyone: false,
+          people: [person.person],
+          title: 'Away',
+          says: 'Everyone left.',
+          urgent: false,
+        },
+      ],
+    };
+    const input = homeRuleInput(form, { choices });
+    if (!input.ok) throw new Error('form refused');
+    const draft = RuleDraft.parse(await api.call('rules.draft', input.input));
+    expect(draft.says).toContain(person.name);
+    const gone = structuredClone(input.input);
+    if (gone.body.kind === 'steps' && gone.body.do[1]?.do === 'notify')
+      // An id of the right shape that nobody on the made-up home has.
+      gone.body.do[1].to = {
+        people: [`${person.person.slice(0, -1)}${person.person.endsWith('q') ? 'r' : 'q'}`],
+      };
+    const error = await api.call('rules.draft', gone).catch((e: unknown) => homeAppError(e));
+    expect(error).toMatchObject({ code: 'not_found', what: 'person' });
+    expect(homeDraftRefusal(error as never, choices, w)).toBe(w.refused.person);
   });
 });

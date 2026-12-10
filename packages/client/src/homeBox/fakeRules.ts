@@ -63,6 +63,19 @@ export interface FakeHomeRulesOptions {
    * value and range) and its sentence names them. Without it a draft names ids and checks nothing of the devices.
    */
   device?: (device: string) => Promise<DevicePage | null>;
+  /** A person on the made-up home by id, so a draft names them and refuses one who isn't there. */
+  person?: (person: string) => string | null;
+}
+
+/** People's names, as a draft's sentence says them. */
+type PersonNames = (person: string) => string | null;
+
+const MODE_WORDS: Record<string, string> = { home: 'Home', away: 'Away', night: 'Night', holiday: 'Holiday' };
+
+function whoWords(who: string, people: PersonNames): string {
+  if (who === 'anyone') return 'someone';
+  if (who === 'everyone') return 'everyone';
+  return people(who) ?? 'someone';
 }
 
 const MIN = 60_000;
@@ -669,7 +682,7 @@ function daysWords(days: readonly string[] | undefined): string {
   return ` on ${days.map((d) => DAY_NAMES[d]).join(', ')}`;
 }
 
-function whenWords(w: RuleWhen, pages: Pages): string {
+function whenWords(w: RuleWhen, pages: Pages, people: PersonNames): string {
   switch (w.on) {
     case 'value': {
       const minutes = w.for ? Math.round(w.for / 60) : 0;
@@ -688,10 +701,18 @@ function whenWords(w: RuleWhen, pages: Pages): string {
       return `every ${w.minutes} minutes`;
     case 'start':
       return 'when the Home box starts';
+    case 'mode':
+      return `when the home switches to ${MODE_WORDS[w.to]}`;
+    case 'presence':
+      return w.who === 'everyone'
+        ? w.change === 'leaves'
+          ? 'when everyone has left'
+          : 'when everyone is home'
+        : `when ${whoWords(w.who, people)} ${w.change === 'arrives' ? 'arrives' : 'leaves'}`;
   }
 }
 
-function ifWords(i: RuleIf, pages: Pages): string {
+function ifWords(i: RuleIf, pages: Pages, people: PersonNames): string {
   switch (i.if) {
     case 'value':
       return `${valueName(pages, i.value)} ${testWords(i.test, false)}`;
@@ -699,8 +720,14 @@ function ifWords(i: RuleIf, pages: Pages): string {
       return `it’s between ${i.from} and ${i.to}${daysWords(i.days)}`;
     case 'sun':
       return `the sun is ${i.is}`;
+    case 'mode': {
+      const guests = i.guests === undefined ? '' : i.guests ? ' with guests' : ' with no guests';
+      return `the home is in ${i.is.map((m) => MODE_WORDS[m]).join(' or ')} mode${guests}`;
+    }
+    case 'presence':
+      return `${whoWords(i.who, people)} is ${i.is}`;
     case 'any':
-      return i.of.map((x) => ifWords(x, pages)).join(' or ');
+      return i.of.map((x) => ifWords(x, pages, people)).join(' or ');
   }
 }
 
@@ -719,10 +746,21 @@ function setWords(s: { device: string; control: string; value: unknown }, pages:
   return `${name} goes to ${String(s.value)}`;
 }
 
-function stepsWords(steps: readonly RuleDo[], pages: Pages, scenes: Map<string, SceneRow>): string {
+function stepsWords(
+  steps: readonly RuleDo[],
+  pages: Pages,
+  scenes: Map<string, SceneRow>,
+  people: PersonNames,
+): string {
   const parts = steps.map((d): string => {
     if (d.do === 'set') return setWords(d, pages);
     if (d.do === 'scene') return `${scenes.get(d.scene)?.name ?? 'a scene'} is set`;
+    if (d.do === 'mode') return `the home switches to ${MODE_WORDS[d.to]}`;
+    if (d.do === 'notify') {
+      const to =
+        'everyone' in d.to ? 'everyone' : d.to.people.map((p) => people(p) ?? 'someone').join(' and ');
+      return `${to} ${'everyone' in d.to || d.to.people.length > 1 ? 'get' : 'gets'} ${d.urgent ? 'an urgent' : 'a'} message: ‘${d.says.replace(/[.!?]+$/, '')}’`;
+    }
     return d.seconds % 60 === 0 ? `it waits ${d.seconds / 60} minutes` : `it waits ${d.seconds} seconds`;
   });
   if (parts.length < 2) return parts[0] ?? '';
@@ -736,13 +774,16 @@ function ruleSays(
   body: Extract<RuleBody, { kind: 'steps' }>,
   pages: Pages,
   scenes: Map<string, SceneRow>,
+  people: PersonNames,
 ): string {
-  const when = body.when.map((w) => whenWords(w, pages)).join(' or ');
-  const onlyIf = body.onlyIf.length ? `, if ${body.onlyIf.map((i) => ifWords(i, pages)).join(' and ')}` : '';
-  const until = body.until
-    ? `; ${whenWords(body.until.when, pages)}, ${stepsWords(body.until.do, pages, scenes)}`
+  const when = body.when.map((w) => whenWords(w, pages, people)).join(' or ');
+  const onlyIf = body.onlyIf.length
+    ? `, if ${body.onlyIf.map((i) => ifWords(i, pages, people)).join(' and ')}`
     : '';
-  return sentence(`${when}${onlyIf}, ${stepsWords(body.do, pages, scenes)}${until}`).slice(0, 600);
+  const until = body.until
+    ? `; ${whenWords(body.until.when, pages, people)}, ${stepsWords(body.until.do, pages, scenes, people)}`
+    : '';
+  return sentence(`${when}${onlyIf}, ${stepsWords(body.do, pages, scenes, people)}${until}`).slice(0, 600);
 }
 
 /** A scene in one sentence: what it sets. */
@@ -770,8 +811,27 @@ function devicesOfBody(body: Extract<RuleBody, { kind: 'steps' }>): string[] {
   return [...out];
 }
 
+/** Every person a rule's presence parts and messages name. */
+function peopleOfBody(body: Extract<RuleBody, { kind: 'steps' }>): string[] {
+  const out = new Set<string>();
+  const who = (w: string) => {
+    if (w !== 'anyone' && w !== 'everyone') out.add(w);
+  };
+  const ifs = (i: RuleIf) => {
+    if (i.if === 'presence') who(i.who);
+    else if (i.if === 'any') i.of.forEach(ifs);
+  };
+  for (const w of [...body.when, ...(body.until ? [body.until.when] : [])])
+    if (w.on === 'presence') who(w.who);
+  body.onlyIf.forEach(ifs);
+  for (const d of [...body.do, ...(body.until?.do ?? [])])
+    if (d.do === 'notify' && 'people' in d.to) d.to.people.forEach(who);
+  return [...out];
+}
+
 export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRules {
   const now = options.now;
+  const personName: PersonNames = options.person ?? (() => null);
   const owner = options.owner ?? 'Mara Okafor';
   const iso = (ms: number) => new Date(now().getTime() + ms).toISOString();
   const emit = options.emit ?? (() => {});
@@ -970,6 +1030,9 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
       const problem = checkValue(pages, v);
       if (problem) return refuse(problem);
     }
+    if (options.person)
+      for (const p of peopleOfBody(body))
+        if (!options.person(p)) return refuse({ code: 'not_found', what: 'person' } as HomeError);
     const steps = [...body.do, ...(body.until?.do ?? [])];
     const sets = new Set<string>();
     const setDevices = new Set<string>();
@@ -1001,7 +1064,7 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
       draft,
       rule: input.rule ?? null,
       name: input.name,
-      says: ruleSays(body, pages, scenes),
+      says: ruleSays(body, pages, scenes, personName),
       body,
       rooms: [...new Set([...roomsOf(pages, [...setDevices]), ...sceneRooms])],
       sets: [...sets],

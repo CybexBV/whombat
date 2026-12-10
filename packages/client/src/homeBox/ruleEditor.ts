@@ -169,6 +169,7 @@ export function homeDraftRefusal(
       if (error.what === 'scene') return r.scene;
       if (error.what === 'rule') return r.rule;
       if (error.what === 'draft') return r.draft;
+      if (error.what === 'person') return r.person;
       return r.other;
     case 'not_controllable':
       return fill(r.readOnly, { value: named(error.value) });

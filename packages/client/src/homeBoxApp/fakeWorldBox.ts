@@ -355,6 +355,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     now,
     owner: home.people.find((p) => p.role === 'owner')?.name ?? 'Owner',
     emit: (message) => live(() => true, message),
+    person: (id) => home.people.find((p) => p.person === id)?.name ?? null,
     device: async (device) => {
       const { body } = await made.call({ api: HOME_API_1, lang: 'en', call: 'device', input: { device } });
       const res = body as { ok: boolean; output?: unknown };

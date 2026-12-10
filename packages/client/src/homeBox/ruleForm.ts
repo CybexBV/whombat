@@ -4,9 +4,9 @@
  * each value's own range), and the form as the `rules.draft` and `scenes.draft` inputs the Home box checks. Pure: the
  * web and the phone share it, and the Home box writes the sentence a person reads, never this module.
  *
- * Each part of a rule is one of a few kinds (`HOME_WHEN_KINDS`, `HOME_IF_KINDS`, `HOME_DO_KINDS`). A new kind of the
- * contract is one more entry in its list, its blank form and its two mappings, and the editors offer it as one more
- * option.
+ * Each part of a rule is one of a few kinds (`homeRuleKinds`): those of 2.1, and from 2.8 the home's mode, who is
+ * home and phone messages. A new kind of the contract is one more entry in its list, its blank form and its two
+ * mappings, and the editors offer it as one more option where the Home box speaks it.
  */
 import {
   type ControlValue,
@@ -17,7 +17,13 @@ import {
   type ValueRange,
 } from '@whombat/home-api';
 import {
+  HOME_RULES_PEOPLE_MINOR,
   type HomeCallInput,
+  PLACE_MODES,
+  type PlaceMode,
+  RULE_NOTIFY_PEOPLE_MAX,
+  RULE_NOTIFY_SAYS_MAX,
+  RULE_NOTIFY_TITLE_MAX,
   RULE_STEPS_MAX,
   type RuleBody,
   type RuleDo,
@@ -76,9 +82,17 @@ export interface HomeEditorScene {
   room: string | null;
 }
 
+/** A person on the Home box, whom a message goes to or whose coming and going a rule watches. */
+export interface HomeEditorPerson {
+  person: string;
+  name: string;
+}
+
 export interface HomeEditorChoices {
   rooms: HomeEditorRoom[];
   scenes: HomeEditorScene[];
+  people: HomeEditorPerson[];
+  person(id: string): HomeEditorPerson | null;
   device(id: string): HomeEditorDevice | null;
   value(id: string): HomeEditorValue | null;
 }
@@ -96,6 +110,7 @@ export function homeEditorChoices(
   devices: readonly DeviceLike[],
   rooms: readonly { id: string; name: string }[] = [],
   scenes: readonly Pick<SceneRow, 'scene' | 'name' | 'room'>[] = [],
+  people: readonly HomeEditorPerson[] = [],
 ): HomeEditorChoices {
   const byId = new Map<string, HomeEditorDevice>();
   const values = new Map<string, HomeEditorValue>();
@@ -114,7 +129,8 @@ export function homeEditorChoices(
         deviceName: d.name,
         reading: v.reading,
         range: v.range ?? null,
-        writable: v.writable === true && !!v.range,
+        // A colour is set from the device's own page; the editors offer on, open, a number or a state.
+        writable: v.writable === true && !!v.range && v.range.kind !== 'colour',
       };
       values.set(v.id, value);
       own.push(value);
@@ -136,6 +152,11 @@ export function homeEditorChoices(
   return {
     rooms: ordered,
     scenes: scenes.map((s) => ({ scene: s.scene, name: s.name, room: s.room })),
+    people: people.map((p) => ({ person: p.person, name: p.name })),
+    person: (id) => {
+      const p = people.find((x) => x.person === id);
+      return p ? { person: p.person, name: p.name } : null;
+    },
     device: (id) => byId.get(id) ?? null,
     value: (id) => values.get(id) ?? null,
   };
@@ -221,25 +242,40 @@ export function homeTestOfKind(
 
 /* The form ------------------------------------------------------------------------------------------------------- */
 
+/** A home's mode (2.8): Home, Away, Night or Holiday. */
+export type HomePlaceMode = PlaceMode;
+export const HOME_PLACE_MODES = PLACE_MODES;
+
+/** Whom presence watches: anyone, everyone sharing, or one person by id. */
+export type HomePresenceWho = 'anyone' | 'everyone' | (string & {});
+
 /** When it acts. A part of the form may be half filled while the person picks. */
 export type HomeWhenForm =
   | { on: 'value'; value: string | null; test: HomeTestForm | null; forSeconds: number | null }
   | { on: 'time'; at: string; days: Weekday[] }
   | { on: 'sun'; event: 'sunrise' | 'sunset'; offset: number; days: Weekday[] }
   | { on: 'every'; minutes: number | null }
-  | { on: 'start' };
+  | { on: 'start' }
+  | { on: 'mode'; to: HomePlaceMode }
+  | { on: 'presence'; who: HomePresenceWho; change: 'arrives' | 'leaves' };
 
 export type HomeIfOneForm =
   | { if: 'value'; value: string | null; test: HomeTestForm | null }
   | { if: 'time'; from: string; to: string; days: Weekday[] }
-  | { if: 'sun'; is: 'up' | 'down' };
+  | { if: 'sun'; is: 'up' | 'down' }
+  /** `guests` null: either way. */
+  | { if: 'mode'; is: HomePlaceMode[]; guests: boolean | null }
+  | { if: 'presence'; who: HomePresenceWho; is: 'home' | 'away' };
 
 export type HomeIfForm = HomeIfOneForm | { if: 'any'; of: HomeIfOneForm[] };
 
 export type HomeDoForm =
   | { do: 'set'; device: string | null; control: string | null; value: ControlValue | null }
   | { do: 'scene'; scene: string | null }
-  | { do: 'wait'; seconds: number | null };
+  | { do: 'wait'; seconds: number | null }
+  | { do: 'mode'; to: HomePlaceMode }
+  /** A phone message: to everyone, or to the people picked. */
+  | { do: 'notify'; everyone: boolean; people: string[]; title: string; says: string; urgent: boolean };
 
 export interface HomeRuleForm {
   name: string;
@@ -259,10 +295,52 @@ export const HOME_WHEN_KINDS = [
   'sun',
   'every',
   'start',
+  'mode',
+  'presence',
 ] as const satisfies readonly HomeWhenForm['on'][];
-export const HOME_IF_KINDS = ['value', 'time', 'sun', 'any'] as const satisfies readonly HomeIfForm['if'][];
-export const HOME_IF_ONE_KINDS = ['value', 'time', 'sun'] as const satisfies readonly HomeIfOneForm['if'][];
-export const HOME_DO_KINDS = ['set', 'scene', 'wait'] as const satisfies readonly HomeDoForm['do'][];
+export const HOME_IF_KINDS = [
+  'value',
+  'time',
+  'sun',
+  'mode',
+  'presence',
+  'any',
+] as const satisfies readonly HomeIfForm['if'][];
+export const HOME_IF_ONE_KINDS = [
+  'value',
+  'time',
+  'sun',
+  'mode',
+  'presence',
+] as const satisfies readonly HomeIfOneForm['if'][];
+export const HOME_DO_KINDS = [
+  'set',
+  'scene',
+  'wait',
+  'notify',
+  'mode',
+] as const satisfies readonly HomeDoForm['do'][];
+
+/** The kinds that came with 2.8: the home's mode, who is home, and phone messages. */
+const KINDS_28: ReadonlySet<string> = new Set(['mode', 'presence', 'notify']);
+
+/** Whether a Home box speaking this minor of Home API 2 takes the 2.8 kinds. */
+export function homeRulesPeopleSpoken(minor: number | null | undefined): boolean {
+  return (minor ?? 0) >= HOME_RULES_PEOPLE_MINOR;
+}
+
+/** The kinds the editors offer for a Home box at this minor: 2.1's, and from 2.8 the mode, presence and messages. */
+export function homeRuleKinds(minor: number | null | undefined) {
+  const keep = <K extends string>(kinds: readonly K[]): K[] =>
+    homeRulesPeopleSpoken(minor) ? [...kinds] : kinds.filter((k) => !KINDS_28.has(k));
+  return {
+    when: keep(HOME_WHEN_KINDS),
+    if: keep(HOME_IF_KINDS),
+    ifOne: keep(HOME_IF_ONE_KINDS),
+    do: keep(HOME_DO_KINDS),
+  };
+}
+export type HomeRuleKinds = ReturnType<typeof homeRuleKinds>;
 
 /** How many of each the contract takes. */
 export const HOME_RULE_LIMITS = {
@@ -276,6 +354,9 @@ export const HOME_RULE_LIMITS = {
   waitSeconds: 3600,
   sunOffset: 240,
   sets: SCENE_SETS_MAX,
+  notifyPeople: RULE_NOTIFY_PEOPLE_MAX,
+  notifyTitle: RULE_NOTIFY_TITLE_MAX,
+  notifySays: RULE_NOTIFY_SAYS_MAX,
 } as const;
 
 export function homeBlankWhen(kind: HomeWhenForm['on']): HomeWhenForm {
@@ -290,6 +371,10 @@ export function homeBlankWhen(kind: HomeWhenForm['on']): HomeWhenForm {
       return { on: 'every', minutes: 15 };
     case 'start':
       return { on: 'start' };
+    case 'mode':
+      return { on: 'mode', to: 'night' };
+    case 'presence':
+      return { on: 'presence', who: 'everyone', change: 'leaves' };
   }
 }
 
@@ -301,6 +386,10 @@ export function homeBlankIfOne(kind: HomeIfOneForm['if']): HomeIfOneForm {
       return { if: 'time', from: '18:00', to: '07:00', days: [] };
     case 'sun':
       return { if: 'sun', is: 'down' };
+    case 'mode':
+      return { if: 'mode', is: ['home'], guests: null };
+    case 'presence':
+      return { if: 'presence', who: 'anyone', is: 'home' };
   }
 }
 
@@ -317,6 +406,10 @@ export function homeBlankDo(kind: HomeDoForm['do']): HomeDoForm {
       return { do: 'scene', scene: null };
     case 'wait':
       return { do: 'wait', seconds: 300 };
+    case 'mode':
+      return { do: 'mode', to: 'away' };
+    case 'notify':
+      return { do: 'notify', everyone: true, people: [], title: '', says: '', urgent: false };
   }
 }
 
@@ -350,6 +443,10 @@ function whenForm(w: RuleWhen): HomeWhenForm {
       return { on: 'every', minutes: w.minutes };
     case 'start':
       return { on: 'start' };
+    case 'mode':
+      return { on: 'mode', to: w.to };
+    case 'presence':
+      return { on: 'presence', who: w.who, change: w.change };
   }
 }
 
@@ -361,6 +458,10 @@ function ifOneForm(i: Exclude<RuleIf, { if: 'any' }>): HomeIfOneForm {
       return { if: 'time', from: i.from, to: i.to, days: days(i.days) };
     case 'sun':
       return { if: 'sun', is: i.is };
+    case 'mode':
+      return { if: 'mode', is: [...i.is], guests: i.guests ?? null };
+    case 'presence':
+      return { if: 'presence', who: i.who, is: i.is };
   }
 }
 
@@ -376,6 +477,17 @@ function doForm(d: RuleDo): HomeDoForm {
       return { do: 'scene', scene: d.scene };
     case 'wait':
       return { do: 'wait', seconds: d.seconds };
+    case 'mode':
+      return { do: 'mode', to: d.to };
+    case 'notify':
+      return {
+        do: 'notify',
+        everyone: 'everyone' in d.to,
+        people: 'people' in d.to ? [...d.to.people] : [],
+        title: d.title,
+        says: d.says,
+        urgent: d.urgent,
+      };
   }
 }
 
@@ -421,7 +533,12 @@ export type HomeFormWhy =
   | 'need_do'
   | 'too_many'
   | 'any_two'
-  | 'twice';
+  | 'twice'
+  | 'pick_person'
+  | 'pick_people'
+  | 'pick_mode'
+  | 'title'
+  | 'message';
 
 export interface HomeFormProblem {
   at: string;
@@ -519,7 +636,28 @@ function whenInput(
       return { on: 'every', minutes: w.minutes };
     case 'start':
       return { on: 'start' };
+    case 'mode':
+      return { on: 'mode', to: w.to };
+    case 'presence': {
+      const who = whoInput(w.who, at, problems, choices);
+      return who ? { on: 'presence', who, change: w.change } : null;
+    }
   }
+}
+
+/** Whom presence watches: anyone, everyone, or a person the Home box has. */
+function whoInput(
+  who: HomePresenceWho,
+  at: string,
+  problems: HomeFormProblem[],
+  choices?: HomeEditorChoices,
+): HomePresenceWho | null {
+  if (who === 'anyone' || who === 'everyone') return who;
+  if (!who || (choices && !choices.person(who))) {
+    problems.push({ at, why: 'pick_person' });
+    return null;
+  }
+  return who;
 }
 
 function ifOneInput(
@@ -541,6 +679,18 @@ function ifOneInput(
       return withDays({ if: 'time' as const, from: i.from, to: i.to }, i.days);
     case 'sun':
       return { if: 'sun', is: i.is };
+    case 'mode': {
+      const is = HOME_PLACE_MODES.filter((m) => i.is.includes(m));
+      if (!is.length) {
+        problems.push({ at, why: 'pick_mode' });
+        return null;
+      }
+      return { if: 'mode', is, ...(i.guests === null ? {} : { guests: i.guests }) };
+    }
+    case 'presence': {
+      const who = whoInput(i.who, at, problems, choices);
+      return who ? { if: 'presence', who, is: i.is } : null;
+    }
   }
 }
 
@@ -611,6 +761,42 @@ function doInput(
         return null;
       }
       return { do: 'wait', seconds: d.seconds };
+    case 'mode':
+      return { do: 'mode', to: d.to };
+    case 'notify': {
+      const title = d.title.trim();
+      const says = d.says.trim();
+      const people = [...new Set(d.people)];
+      let ok = true;
+      if (!d.everyone) {
+        if (!people.length) {
+          problems.push({ at, why: 'pick_people' });
+          ok = false;
+        } else if (people.length > HOME_RULE_LIMITS.notifyPeople) {
+          problems.push({ at, why: 'too_many' });
+          ok = false;
+        } else if (choices && people.some((p) => !choices.person(p))) {
+          problems.push({ at, why: 'pick_people' });
+          ok = false;
+        }
+      }
+      if (!title || title.length > HOME_RULE_LIMITS.notifyTitle) {
+        problems.push({ at, why: 'title' });
+        ok = false;
+      }
+      if (!says || says.length > HOME_RULE_LIMITS.notifySays) {
+        problems.push({ at, why: 'message' });
+        ok = false;
+      }
+      if (!ok) return null;
+      return {
+        do: 'notify',
+        to: d.everyone ? { everyone: true } : { people },
+        title,
+        says,
+        urgent: d.urgent,
+      };
+    }
   }
 }
 
@@ -703,6 +889,8 @@ export function homeDefaultSetValue(value: Pick<HomeEditorValue, 'reading' | 'ra
       return range.min;
     case 'state':
       return range.states[0] ?? null;
+    default:
+      return null;
   }
 }
 
