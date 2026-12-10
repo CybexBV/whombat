@@ -39,13 +39,22 @@ export function offsiteText(locale?: string | null) {
 /** Where the copy is, as people say it (“Backblaze B2”, or the bucket's name for any other S3 storage). */
 export const offsitePlace = offsitePlaceName;
 
-/** The copy's line on the Backups card, with its dot: green when it is up to date, amber while it fails. */
+/**
+ * The copy's line on the Backups card, with its dot: green when it is up to date, amber while it fails and while a copy
+ * at Link only reads.
+ */
 export interface OffsiteLine {
   text: string;
   dot: 'ok' | 'warn' | 'mut';
 }
 
 export function offsiteLine(offsite: BackupOffsite, locale?: string | null): OffsiteLine {
+  const line = copyLine(offsite, locale);
+  // Nothing new reaches a read-only copy at Link: its line is amber, whatever its last copy was.
+  return offsite.provider === 'link' && offsite.link?.readOnly === true ? { ...line, dot: 'warn' } : line;
+}
+
+function copyLine(offsite: BackupOffsite, locale?: string | null): OffsiteLine {
   const L = offsiteText(locale).line;
   const place = offsitePlace(offsite);
   const when = offsite.lastCopyAt ? ago(offsite.lastCopyAt, locale) : null;
@@ -155,8 +164,7 @@ export function offsiteView(
   const atLink = offsite.provider === 'link';
   const days = LINK_BACKUP_KEEP_AFTER_END_DAYS;
   return {
-    // Nothing new reaches a read-only copy at Link: its line is amber, whatever its last copy was.
-    line: readOnly ? { ...offsiteLine(offsite, locale), dot: 'warn' } : offsiteLine(offsite, locale),
+    line: offsiteLine(offsite, locale),
     rows,
     problem: readOnly ? null : problem,
     kept: readOnly && space ? offsiteLinkKept(space, locale) : null,

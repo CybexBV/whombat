@@ -61,6 +61,19 @@ describe('the copy’s line', () => {
         summary: { offsite },
       } as never);
     expect(hero(copy()).offsite?.dot).toBe('ok');
+    // A copy at Link that only reads gets nothing new: amber on the card too, as in its section.
+    const link = (readOnly: boolean) =>
+      copy({
+        provider: 'link',
+        display: 'Whombat Link',
+        endpoint: '',
+        bucket: '',
+        folder: '',
+        link: { quotaBytes: 1, usedBytes: 1, readOnly, deleteAt: null },
+      });
+    expect(hero(link(true)).offsite?.dot).toBe('warn');
+    expect(offsiteLine(link(true)).dot).toBe('warn');
+    expect(hero(link(false)).offsite?.dot).toBe('ok');
     expect(hero(null).offsite).toBeNull();
     expect(hero(undefined).offsite).toBeNull();
   });
