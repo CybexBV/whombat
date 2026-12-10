@@ -131,7 +131,9 @@ export function createFakeHomeRemoteHelp(options: {
           return { ok: true, output: state(fake.call('remoteHelp.stop', {}, caller(who)).body) };
         case 'remoteHelp.visits': {
           const r = fake.call('remoteHelp.visits', input, caller(who));
-          return r.status === 200 ? { ok: true, output: r.body } : refused(r.body);
+          // A copy, as over the wire: the fake changes its visits in place, and an answer kept in a cache must not
+          // change with them (the card would see the same answer again and keep showing a visit that ended).
+          return r.status === 200 ? { ok: true, output: structuredClone(r.body) } : refused(r.body);
         }
         case 'remoteHelp.transcript': {
           const bytes = fake.transcript(String(input.visitId));

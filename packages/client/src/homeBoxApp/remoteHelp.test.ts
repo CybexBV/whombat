@@ -242,6 +242,12 @@ describe('the made-up Home box of the fixture world', () => {
     expect(heard).toContainEqual({ kind: 'changed', what: ['remote_help'] });
     expect(made.remoteHelp.visit()).not.toBeNull();
     expect((await api.get()).connected).toHaveLength(1);
+    // Each answer is its own, as over the wire: one read before support left doesn't change after.
+    const [during] = await api.visits();
+    made.remoteHelp.leave();
+    const [after] = await api.visits();
+    expect(during?.endedAt).toBeNull();
+    expect(after?.endedAt).not.toBeNull();
   });
 
   it('is the owner’s alone', async () => {
