@@ -5,6 +5,12 @@ them once they have been tried on Beta.
 
 ## 10 December 2026
 
+- Whombat Home boxes are now added directly through Whombat Link on their own, without linking them to another Whombat:
+  enter the code from the box’s screen on the add page, claim it in place and set up your passkey right away.
+- Setting up a passkey on a new device now offers to create a new passkey first, with a clear option to use an existing
+  one instead.
+- Moving from Home Assistant on a Whombat Home box now connects straight to Home Assistant with its address and an
+  administrator token, without needing another Whombat.
 - Backups shows each place your backups are kept as its own card: at home and away from home side by side, with how
   often each one copies, how long it keeps them and its space. The top says in one line how safe you are, and a
   Whombat without a copy away from home gets one place to turn on Whombat Link or set up its own storage.
