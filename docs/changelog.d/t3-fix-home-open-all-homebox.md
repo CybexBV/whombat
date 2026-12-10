@@ -1,1 +1,0 @@
-- Your Whombats now still shows the “Open all with your passkey” bar when a Whombat Home box is locked on this browser, even if your other Whombats are already unlocked.
