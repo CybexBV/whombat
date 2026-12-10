@@ -49,6 +49,11 @@ Whombat appliance, shared by the people in the home from their own phones and br
   “Turn on its own Link to get updates.”
 - The owner can pause all control at once: the Control switch, first in the Home box's Settings. While it is off,
   every Home page starts with “Control is paused”, says who paused it, and every control is greyed.
+- Phone messages (from Home 2.8, everyone's own, in the Home box's Settings): turn them on for this phone or browser,
+  see your phones and browsers there with Remove, and choose what you hear about (automation messages, device
+  problems, problems with the Home box, urgent ones right away). The phone turns them on by itself where it is allowed
+  to notify; a browser only when you switch it on. Messages go out only while the Home box's own Link is on. Tapping
+  one opens the automation, the device or Settings it is about.
 - Remote help (from Home 2.7, the owner's, in the Home box's Settings): as on a Whombat, the owner lets the Whombat
   Team in for an hour, a day or a week, to Look or to Look and fix, and confirms with their passkey (or in a dialog
   when they have none on that device). A Home box always shows a help code, which the person gives support. Support
@@ -102,6 +107,9 @@ Whombat appliance, shared by the people in the home from their own phones and br
   know where the home is for the sun, Home Assistant didn't take its version back).
 - “It won't switch on: Home Assistant's version couldn't be switched off” → Home Assistant didn't answer; it stays off
   until it does. Try again later.
+- “I get no messages from the Home box” → its own Link is off (Settings says so; the owner turns it on), the phone or
+  browser is off in Phone messages, the kind of message is switched off there, or the phone's own settings block
+  Whombat's notifications (Open settings).
 - “I don't see Automations” → the Home box is older than Home 2.1; update it.
 - “A light won't switch from Home” → control is paused (the card in Home says by whom; the owner turns Control back on
   in the Home box's Settings), the Home box can't be reached, or the row says “Doesn't answer” or “Not confirmed”: the
