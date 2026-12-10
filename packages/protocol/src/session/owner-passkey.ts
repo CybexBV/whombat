@@ -127,6 +127,8 @@ export function passkeyLinkChallenge(input: {
 }
 
 export const YOUR_KEY_BIND_PURPOSE = 'whombat-your-key-bind/1';
+/** Maximum allowed clock skew between client proof signature (`issuedAt`) and Control's clock. */
+export const YOUR_KEY_BIND_MAX_SKEW_MS = 5 * 60_000;
 
 /**
  * Signs a proof-of-possession binding an owner's single `app.whombat.com` personal passkey hint to their cloud
