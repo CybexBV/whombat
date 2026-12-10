@@ -36,7 +36,6 @@ export type SettingsPageId =
   | 'updates'
   | 'screens'
   | 'hardware'
-  | 'homebox'
   | 'news'
   | 'finance'
   | 'help';
@@ -61,7 +60,6 @@ export const SETTINGS_PAGE_LIST: readonly { id: SettingsPageId; heading: Setting
   { id: 'updates', heading: 'whombat' },
   { id: 'screens', heading: 'whombat' },
   { id: 'hardware', heading: 'whombat' },
-  { id: 'homebox', heading: 'whombat' },
   { id: 'news', heading: 'whombat' },
   { id: 'finance', heading: 'whombat' },
   { id: 'help', heading: 'whombat' },
@@ -210,11 +208,6 @@ export interface SettingsPagesHere {
    */
   software?: boolean;
   /**
-   * Whombat Home (docs/decisions/home.md): the owner of a box that speaks it, paired or not, since this page is where a
-   * Home box is paired (`homeBoxSettingsShown`). Absent: not shown, as on an older Whombat.
-   */
-  homeBox?: boolean;
-  /**
    * The viewer is a member, not the owner: only their own pages — Profile, Notifications, Look and language, Sign-in and
    * security.
    */
@@ -245,7 +238,6 @@ export function settingsPagesHere(here: SettingsPagesHere): SettingsPageId[] {
     if (id === 'people') return here.people === true;
     if (id === 'finance') return here.finance === true;
     if (id === 'software') return here.software === true;
-    if (id === 'homebox') return here.homeBox === true;
     if (id === 'links') return here.managed;
     if (id === 'news') return here.news;
     if (id === 'screens') return here.screens;

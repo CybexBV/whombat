@@ -67,7 +67,6 @@ const UpdatesPage = lazyPart(settingsChunks.whombat, 'UpdatesPage');
 const ScreensPage = lazyPart(settingsChunks.whombat, 'ScreensPage');
 const HardwarePage = lazyPart(settingsChunks.whombat, 'HardwarePage');
 const HelpPage = lazyPart(settingsChunks.whombat, 'HelpPage');
-const HomeBoxPage = lazyPart(settingsChunks.homebox, 'HomeBoxPage');
 const NewsWeatherTab = lazyPart(settingsChunks.news, 'NewsWeatherTab');
 const FinanceSettingsPage = lazyPart(settingsChunks.finance, 'FinanceSettingsPage');
 const PhoneAppPanel = lazyPart(settingsChunks.phone, 'PhoneAppPanel');
@@ -194,8 +193,6 @@ export function SettingsPageBody(props: SettingsPageBodyProps): ReactNode {
       );
     case 'hardware':
       return <HardwarePage burrow={burrow} />;
-    case 'homebox':
-      return <HomeBoxPage burrow={burrow} />;
     case 'news':
       return <NewsWeatherTab burrow={burrow} />;
     case 'finance':

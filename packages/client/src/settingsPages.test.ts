@@ -35,7 +35,6 @@ describe('Settings as one list of pages', () => {
       people: true,
       finance: true,
       software: true,
-      homeBox: true,
     });
     expect(all).toEqual([...SETTINGS_PAGE_IDS]);
     const fewer = settingsPagesHere({ managed: false, news: false, screens: false });
@@ -47,11 +46,6 @@ describe('Settings as one list of pages', () => {
     expect(fewer).not.toContain('finance');
     // Software development only for the owner; the phone doesn't pass it, so it isn't listed there.
     expect(fewer).not.toContain('software');
-    // Whombat Home only for the owner of a box that speaks it; never a member's.
-    expect(fewer).not.toContain('homebox');
-    expect(
-      settingsPagesHere({ managed: true, news: false, screens: false, homeBox: true, member: true }),
-    ).not.toContain('homebox');
     expect(
       settingsPagesHere({ managed: true, news: false, screens: false, software: true, member: true }),
     ).not.toContain('software');

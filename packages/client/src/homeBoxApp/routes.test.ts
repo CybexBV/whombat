@@ -12,6 +12,7 @@ import {
   openOwnAddressHomePipe,
   openRelayHomePipe,
   ownAddressHomeUrl,
+  parseHomeClaimUrl,
 } from './routes';
 
 const decoder = new TextDecoder();
@@ -89,6 +90,21 @@ describe('ownAddressHomeUrl', () => {
     expect(ownAddressHomeUrl('https://linden.whombat.app/', 'link')).toBe('wss://linden.whombat.app/link');
     expect(ownAddressHomeUrl('http://127.0.0.1:4799', 'app')).toBe('ws://127.0.0.1:4799/app');
     expect(ownAddressHomeUrl('ws://127.0.0.1:4799/ignored', 'letters')).toBe('ws://127.0.0.1:4799/letters');
+    expect(ownAddressHomeUrl('linden.whombat.app', 'letters', 'kxqmtr')).toBe(
+      'wss://linden.whombat.app/letters?claim=kxqmtr',
+    );
+  });
+
+  it('parses valid Home box claimUrl strings and rejects invalid ones', () => {
+    expect(parseHomeClaimUrl('https://linden.whombat.app/c/kxqmtr')).toEqual({
+      host: 'linden.whombat.app',
+      claim: 'kxqmtr',
+    });
+    expect(parseHomeClaimUrl('https://linden.whombat.app/')).toBeNull();
+    expect(parseHomeClaimUrl('https://linden.whombat.app/c/short')).toBeNull();
+    expect(parseHomeClaimUrl('https://linden.whombat.app/c/000000')).toBeNull();
+    expect(parseHomeClaimUrl('not-a-url')).toBeNull();
+    expect(parseHomeClaimUrl(null)).toBeNull();
   });
 });
 

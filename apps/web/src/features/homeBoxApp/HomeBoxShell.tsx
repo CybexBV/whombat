@@ -52,16 +52,9 @@ export function HomeBoxShell() {
   const services = useAppServices();
   const { tag } = useWebI18n();
   const w = homeBoxAppWords(tag);
-  const device = services.managed?.applianceId ?? null;
   // Inside a Whombat's pages on app.whombat.com: the app opens the Home box's own pages at this address instead.
   const handOver = homeBoxOpener(services.managed) === 'app';
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-
-  // The Whombat open now carries the session; the pool holds the others.
-  useEffect(() => {
-    if (!hub || !device || handOver) return;
-    return hub.lend(device, services.session);
-  }, [hub, device, handOver, services.session]);
 
   useEffect(() => {
     if (!handOver) return;
@@ -94,11 +87,7 @@ export function HomeBoxShell() {
           <HomeBoxPage entry={entry} hub={hub} w={w} />
         </HomeBoxProvider>
       ) : (
-        // With no Whombat here, a Home box this browser doesn't know is one it hasn't come into yet.
-        <Notice
-          tone="bad"
-          line={hub && hub.whombats().length === 0 ? w.standalone.web.notHere : w.session.notFound}
-        />
+        <Notice tone="bad" line={w.session.notFound} />
       )}
     </ShellLayout>
   );
@@ -237,7 +226,7 @@ function HomeBoxPage({ entry, hub, w }: { entry: HomeBoxEntry; hub: HomeBoxHub; 
     state,
     {
       home,
-      viaName: (d) => hub.whombatName(d),
+      viaName: () => null,
       hadOpen: hadOpen.current,
       ways: entry.reach.length,
       app: 'web',

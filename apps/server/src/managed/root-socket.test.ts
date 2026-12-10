@@ -71,8 +71,6 @@ describe('the root socket', () => {
     expect((await ask(path, 'POST', '/chat/threads/msg_123')).status).toBe(405);
     expect((await ask(path, 'GET', '/chat/threads/not-a-msg')).status).toBe(400);
     expect((await ask(path, 'GET', '/chat/other')).status).toBe(404);
-    expect((await ask(path, 'POST', '/home-box/ha-check')).status).toBe(405);
-    expect((await ask(path, 'GET', '/home-box/other')).status).toBe(404);
     expect((await ask(path, 'GET', '/vault/items')).status).toBe(404);
   });
 });

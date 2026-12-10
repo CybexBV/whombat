@@ -11,9 +11,6 @@ import { outsideCommandScope } from '../commit/scope';
 import { HostPower } from '../desk/power';
 import type { DeskService } from '../desk/service';
 import { type DropTimings, FeedbackDropService } from '../feedback/drop/index';
-import { createOwnAddressLinkConnector } from '../home-box/own-link';
-import { setHomeBoxFor } from '../home-box/ref';
-import { HomeBoxService, type HomeBoxServiceOptions } from '../home-box/service';
 import { onLocaleChange } from '../i18n/locale';
 import type { Services } from '../services';
 import type { BackupPort } from './backup';
@@ -77,8 +74,6 @@ export interface ManagedRuntimeOptions {
   contentProof?: () => Promise<string | null>;
   /** Whombat Link's poll timer (tests: off). */
   link?: { timers?: boolean };
-  /** Whombat Home box pairing and link overrides (tests). */
-  homeBox?: HomeBoxServiceOptions;
 }
 
 export class ManagedRuntime {
@@ -135,8 +130,6 @@ export class ManagedRuntime {
   readonly ownAddress: OwnAddressService | null;
   /** Gives the manager the claim link for control (`own-address/claim-handover.ts`); null without an own address. */
   readonly claimHandover: ClaimLinkHandover | null = null;
-  /** Whombat Home box pairing and encrypted LAN link (docs/decisions/home.md). */
-  readonly homeBox: HomeBoxService;
   private offLink: (() => void) | null = null;
   private offLinkNotices: (() => void) | null = null;
   private offLinkSource: (() => void) | null = null;
@@ -258,21 +251,11 @@ export class ManagedRuntime {
     this.dispatcher.link = this.link;
     this.dispatcher.pushTokens = this.pushTokens;
     this.dispatcher.linkEmail = this.linkEmail;
-    // The Home box's links use this Whombat's own content key, and its backups go where the box backs up to.
-    this.homeBox = new HomeBoxService(services, {
-      ...(options.applianceIdentity ? { whombatIdentity: options.applianceIdentity } : {}),
-      ...(options.backup ? { backupPort: options.backup } : {}),
-      connectOwnLink: createOwnAddressLinkConnector(),
-      ...options.homeBox,
-    });
-    this.dispatcher.homeBox = this.homeBox;
-    setHomeBoxFor(services, this.homeBox);
     this.events = new SessionEventLog(services, {
       maxAgeMs: options.events?.maxAgeMs ?? config.WHOMBAT_SESSION_EVENTS_MAX_AGE_HOURS * 3600_000,
       maxCount: options.events?.maxCount ?? config.WHOMBAT_SESSION_EVENTS_MAX_COUNT,
       ...(options.events?.sweepMs ? { sweepMs: options.events.sweepMs } : {}),
     });
-    this.events.setTunnelOwnerCheck((tunnelId, sessionId) => this.homeBox.ownsTunnel(tunnelId, sessionId));
     this.sessions = new SessionRegistry(services, options.sessions);
     // A browser with the claim link open: the screen says to type the letters there.
     this.trust.ceremony.pageOpen = () => this.sessions.claimPageOpen;
@@ -415,7 +398,6 @@ export class ManagedRuntime {
     });
     await this.trust.refreshLinks();
     await this.events.start();
-    this.homeBox.start();
     // Receipts retention and pending control reports, every few minutes.
     this.timer = setInterval(() => {
       const hours = this.services.config.WHOMBAT_COMMAND_RECEIPT_HOURS;
@@ -533,7 +515,6 @@ export class ManagedRuntime {
     this.bluetooth?.close();
     await this.remoteHelp?.close();
     this.desk?.close();
-    await this.homeBox.close();
     await this.feedbackDrop.close();
     if (this.services.feedback.drop === this.feedbackDrop) this.services.feedback.drop = null;
     if (this.timer) clearInterval(this.timer);

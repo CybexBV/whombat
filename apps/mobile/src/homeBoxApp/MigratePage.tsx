@@ -16,31 +16,26 @@ import {
 import {
   fillWords,
   type HomeMigrateIcon,
-  type HomeMigratePickRow,
-  type HomeMigrateWords,
   homeMigrateBringInView,
   homeMigrateGuessesView,
   homeMigrateHaAutomations,
   homeMigrateMatchView,
   homeMigrateMayChangeHa,
   homeMigrateMayRun,
-  homeMigratePickView,
   homeMigratePrevStep,
   homeMigrateProblemText,
   homeMigrateRoomsView,
   homeMigrateScreen,
   homeMigrateStepsView,
-  homeMigrateTokenLine,
   homeMigrateWords,
   homeMigrationSpoken,
   type Migration,
   type MigrationStep,
 } from '@whombat/client/home-box-app';
 import {
-  HomeHandOverError,
+  HomeAssistantConnectError,
+  useHomeAssistantConnect,
   useHomeDevicePlace,
-  useHomeHaCandidates,
-  useHomeHandOver,
   useHomeImportReview,
   useHomeMigration,
   useHomeMigrationSet,
@@ -50,7 +45,7 @@ import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { toasts } from '../data/toast';
 import { useI18n } from '../i18n';
-import { ErrorLine } from '../managed/ui';
+import { ErrorLine, Field } from '../managed/ui';
 import { useAppNavigation } from '../navigation/hooks';
 import {
   HomeCard,
@@ -74,7 +69,6 @@ import {
   GitMerge,
   House,
   Info,
-  KeyRound,
   Layers,
   Lightbulb,
   type LucideIcon,
@@ -86,14 +80,13 @@ import {
   Zap,
 } from '../ui/icons';
 import { Button } from '../ui/primitives';
-import { Touchable } from '../ui/Touchable';
 import { HomeConnectionLine } from './ConnectionLine';
 import type { HomeBoxHere } from './here';
 import { useHomeBoxScope } from './here';
 import { ShadowScreen, TakeOverScreen } from './MigrateRun';
 import { Kicker, type MoveCtx, MoveFrame, MoveTitle } from './migrateFrame';
-import { MoveChip, SplitText, useMayMigrate, useMigrateWhombats } from './migrateParts';
-import { Choices, Face, SelectField } from './parts';
+import { MoveChip, SplitText, useMayMigrate } from './migrateParts';
+import { Choices, SelectField } from './parts';
 
 const ICONS: Record<HomeMigrateIcon, LucideIcon> = {
   cable: Cable,
@@ -294,27 +287,26 @@ function StepFrame({
   );
 }
 
-/* Step 1: which Home Assistant ---------------------------------------------------------------------------------- */
+/* Step 1: connect Home Assistant directly ----------------------------------------------------------------------- */
 
 export function PickStep({ ctx, m: mig, onPicked }: { ctx: MoveCtx; m: Migration; onPicked?: () => void }) {
   const { here, home, o, w } = ctx;
   const theme = useTheme();
-  const whombats = useMigrateWhombats(here.entry?.via ?? NO_VIA);
-  const { answers, again, testing } = useHomeHaCandidates(whombats);
-  const view = homeMigratePickView(answers, home, o);
-  const [picked, setPicked] = useState<string | null>(null);
-  const chosen =
-    view.rows.find((r) => r.key === picked && r.state === 'works') ??
-    view.rows.find((r) => r.key === view.first);
-  const handOver = useHomeHandOver(here.app, here.box, whombats);
+  const [url, setUrl] = useState(mig.homeAssistant?.url ?? '');
+  const [token, setToken] = useState('');
+  const connect = useHomeAssistantConnect(here.app, home);
   const set = useHomeMigrationSet(here.app);
   const [problem, setProblem] = useState<string | null>(null);
 
+  const trimmedUrl = url.trim();
+  const trimmedToken = token.trim();
+  const keepingExisting = Boolean(
+    mig.homeAssistant && trimmedUrl === mig.homeAssistant.url && trimmedToken === '',
+  );
+
   const go = () => {
-    if (!chosen) return;
     setProblem(null);
-    // The Home box already reads this Home Assistant with a token of its own: no second token.
-    if (mig.homeAssistant && (mig.homeAssistant.ha ?? mig.homeAssistant.url) === (chosen.ha ?? chosen.url)) {
+    if (keepingExisting) {
       if (onPicked) return onPicked();
       set.mutate(
         { do: 'step', step: 'bring_in' },
@@ -322,177 +314,85 @@ export function PickStep({ ctx, m: mig, onPicked }: { ctx: MoveCtx; m: Migration
       );
       return;
     }
-    const via = chosen.via.find((v) => v.works) ?? chosen.via[0];
-    if (!via) return;
-    handOver.mutate(
-      { via, ha: chosen.ha },
+    if (!/^https?:\/\/\S+$/i.test(trimmedUrl)) {
+      setProblem(w.pick.directInvalidUrl);
+      return;
+    }
+    if (trimmedToken.length < 16) {
+      setProblem(w.pick.directShortToken);
+      return;
+    }
+    connect.mutate(
+      { url: trimmedUrl, token: trimmedToken },
       {
         onSuccess: () => onPicked?.(),
-        onError: (e) =>
-          setProblem(
-            e instanceof HomeHandOverError && e.step === 'set'
-              ? w.pick.setFailed
-              : fillWords(w.pick.handOverFailed, { whombat: via.whombat }),
-          ),
+        onError: (e) => {
+          if (e instanceof HomeAssistantConnectError) {
+            if (e.problem === 'unreachable') return setProblem(w.pick.directUnreachable);
+            if (e.problem === 'refused') return setProblem(w.pick.directRefused);
+            if (e.problem === 'not_admin') return setProblem(w.pick.directNotAdmin);
+          }
+          setProblem(w.pick.setFailed);
+        },
       },
     );
   };
 
-  const busy = handOver.isPending || set.isPending;
+  const busy = connect.isPending || set.isPending;
   return (
     <StepFrame
       ctx={ctx}
       step="home_assistant"
       foot={
         <Button
-          label={handOver.isPending ? w.pick.handingOver : w.continue}
+          label={connect.isPending ? w.pick.directChecking : w.continue}
           size="lg"
           busy={busy}
-          disabled={!chosen}
+          disabled={!keepingExisting && (!trimmedUrl || !trimmedToken)}
           onPress={go}
         />
       }
     >
-      <StepHead ctx={ctx} step="home_assistant" title={view.title} lead={view.lead} />
+      <StepHead
+        ctx={ctx}
+        step="home_assistant"
+        title={fillWords(w.pick.h1, { home })}
+        lead={w.pick.directLead}
+      />
       <HomeCard>
-        <HomeCardHead title={view.list} sub={view.tested ?? (testing ? w.pick.testing : undefined)} />
-        <View accessibilityRole="radiogroup" accessibilityLabel={view.list}>
-          {view.rows.map((r) => (
-            <PickRow
-              key={r.key}
-              r={r}
-              checked={chosen?.key === r.key}
-              onPick={() => r.state === 'works' && setPicked(r.key)}
-              w={w}
-            />
-          ))}
-          {view.rows.length === 0 && testing ? (
-            <View style={{ padding: 16, borderTopWidth: 1, borderTopColor: theme.colors.line }}>
-              <MoveChip tone="plain" text={w.pick.testing} busy />
-            </View>
+        <View style={{ padding: 16, gap: 14 }}>
+          {mig.homeAssistant ? (
+            <Text size={13.5} lh={1.45} color={theme.colors.ink2} testID="home-migrate-current-ha">
+              {fillWords(w.pick.directCurrent, { address: mig.homeAssistant.url })}
+            </Text>
           ) : null}
-          {view.none ? (
-            <View
-              testID="home-migrate-none"
-              style={{ padding: 16, borderTopWidth: 1, borderTopColor: theme.colors.line }}
-            >
-              <Text size={14} lh={1.5} color={theme.colors.ink2}>
-                {view.none}
-              </Text>
-            </View>
-          ) : null}
-        </View>
-        <View style={{ padding: 16, gap: 12, borderTopWidth: 1, borderTopColor: theme.colors.line }}>
-          <Text size={13.5} lh={1.45} color={theme.colors.mut}>
-            {view.notHere}
-          </Text>
-          <Button
-            label={view.testAgain}
-            variant="secondary"
-            icon={RefreshCw}
-            disabled={testing}
-            onPress={again}
+          <Field
+            label={w.pick.directUrl}
+            placeholder={w.pick.directUrlPlaceholder}
+            value={url}
+            onChangeText={(v) => {
+              setUrl(v);
+              if (problem) setProblem(null);
+            }}
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+          <Field
+            label={w.pick.directToken}
+            hint={w.pick.directTokenHint}
+            value={token}
+            onChangeText={(v) => {
+              setToken(v);
+              if (problem) setProblem(null);
+            }}
+            autoCapitalize="none"
+            autoCorrect={false}
+            secureTextEntry
           />
         </View>
       </HomeCard>
-      {chosen ? (
-        <HomeCard>
-          <View style={{ flexDirection: 'row', gap: 12, padding: 16 }}>
-            <HomeIconTile icon={KeyRound} />
-            <View style={{ flex: 1, gap: 4 }}>
-              <Text size={15} weight={600}>
-                {w.pick.tokenTitle}
-              </Text>
-              <Text size={14} lh={1.55} color={theme.colors.ink2}>
-                {homeMigrateTokenLine(chosen, home, o)}
-              </Text>
-            </View>
-          </View>
-        </HomeCard>
-      ) : null}
       <ErrorLine text={problem} />
     </StepFrame>
-  );
-}
-
-const NO_VIA: readonly { device: string; name: string }[] = [];
-
-/** One Home Assistant: a radio, its name and address, the Whombat that reaches it, and its test. */
-function PickRow({
-  r,
-  checked,
-  onPick,
-  w,
-}: {
-  r: HomeMigratePickRow;
-  checked: boolean;
-  onPick: () => void;
-  w: HomeMigrateWords;
-}) {
-  const theme = useTheme();
-  const usable = r.state === 'works';
-  const lead = r.via[0];
-  const fade = usable ? 1 : 0.55;
-  return (
-    <Touchable
-      onPress={onPick}
-      disabled={!usable}
-      feedback="wash"
-      accessibilityRole="radio"
-      accessibilityState={{ checked, disabled: !usable }}
-      accessibilityLabel={[r.name, `${r.at.before}${r.at.hole}${r.at.after}`, r.through, r.chip, r.line].join(
-        ', ',
-      )}
-      testID={`home-migrate-ha-${r.key}`}
-      style={{
-        flexDirection: 'row',
-        gap: 14,
-        paddingHorizontal: 16,
-        paddingVertical: 16,
-        borderTopWidth: 1,
-        borderTopColor: theme.colors.line,
-        backgroundColor: checked ? theme.colors.sf2 : 'transparent',
-      }}
-    >
-      <View
-        style={{
-          width: 20,
-          height: 20,
-          marginTop: 2,
-          borderRadius: 10,
-          borderWidth: checked ? 6 : 1.5,
-          borderColor: checked ? theme.colors.ink : theme.colors.line2,
-          backgroundColor: checked ? theme.colors.sf : 'transparent',
-          opacity: fade,
-        }}
-      />
-      <View style={{ flex: 1, gap: 4 }}>
-        <View style={{ opacity: fade, gap: 3 }}>
-          <Text size={16} weight={600}>
-            {r.name}
-          </Text>
-          <SplitText s={r.at} size={13.5} />
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 3 }}>
-            {lead ? <Face name={lead.whombat} size={20} /> : null}
-            <Text size={13.5} color={theme.colors.ink2}>
-              {r.through}
-            </Text>
-          </View>
-        </View>
-        <View style={{ gap: 6, marginTop: 6 }}>
-          {r.state === 'testing' ? (
-            <MoveChip tone="plain" text={w.pick.testing} busy />
-          ) : (
-            <>
-              <MoveChip tone={usable ? 'ok' : 'warn'} text={r.chip} />
-              <Text size={13} lh={1.45} color={usable ? theme.colors.mut : theme.colors.warnText}>
-                {r.line}
-              </Text>
-            </>
-          )}
-        </View>
-      </View>
-    </Touchable>
   );
 }
 

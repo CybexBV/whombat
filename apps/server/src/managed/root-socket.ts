@@ -53,10 +53,6 @@
  *                                               may only look through it
  *   GET  /chat/threads/<msgId>                  read one chat thread: messages, dispatches, T3 watches, councils and
  *                                               linked project/plan/launches (read only)
- *   GET  /home-box/ha-check                     Bring in's read of Home Assistant through the connection, as the Home
- *                                               box would get it: each read and what it answered, the counts, the KNX
- *                                               group addresses (read only; home-box/root-check.ts)
- *   GET  /home-box/ha-states?entity=…           what Whombat passes the Home box for Compare, up to 100 entities
  *
  * Each request is logged by what it asked, never by what it answered.
  */
@@ -84,7 +80,6 @@ import { listMailSources } from '../finance/mail/sources';
 import { financeMailTrialsFor } from '../finance/mail/trial';
 import { receiptTyping } from '../finance/receipts/typing';
 import { todoRootAnswer } from '../finance/todo-root';
-import { homeBoxRootAnswer } from '../home-box/root-check';
 import { ApiError, conflict } from '../lib/errors';
 import type { Services } from '../services';
 import { chatRootAnswer } from './chat-root';
@@ -172,7 +167,6 @@ export async function rootAnswer(
   const parts = pathname.split('/').filter(Boolean);
   if (parts[0] === 'desk') return softwareRootAnswer(services, desk(), method, parts.slice(1), body);
   if (parts[0] === 'chat') return chatRootAnswer(services, method, parts.slice(1));
-  if (parts[0] === 'home-box') return homeBoxRootAnswer(services, method, parts.slice(1), searchParams);
   if (parts[0] === 'finance' && parts[1] === 'businesses')
     return businessAnswer(services, method, parts, body);
   if (parts[0] === 'finance' && parts[1] === 'mail-sources')

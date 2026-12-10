@@ -42,17 +42,10 @@ import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
 import { Check } from '../ui/icons';
 import { Button } from '../ui/primitives';
-import { RadioCards } from '../ui/radioCards';
 import { Touchable } from '../ui/Touchable';
-import {
-  addSourceOf,
-  addSourceOrder,
-  knownNearbyPeer,
-  offersOwnLink,
-  PHONE_SOURCE as PHONE,
-} from './addFlow';
+import { knownNearbyPeer, offersOwnLink } from './addFlow';
 import { useHomeDevice } from './device';
-import { type HomeWhombat, useHomeBoxes } from './entries';
+import { useHomeBoxes } from './entries';
 import { useHomeBoxScope } from './here';
 import {
   demoJoinDeps,
@@ -61,7 +54,6 @@ import {
   type NearbyPasskeyOutcome,
   phoneJoinDeps,
 } from './joinDeps';
-import { useHomeMigrateJoined } from './migrateParts';
 import { OwnLinkOffer } from './OwnLinkPart';
 import { HomePasskeyOffer } from './PasskeyPart';
 import { FieldLabel, Hint, HomeMark, Label, mixColor, NoteBox, PlainButton } from './parts';
@@ -112,21 +104,13 @@ export function HomeBoxAddPage({
       (device?.demo
         ? demoJoinDeps()
         : device
-          ? phoneJoinDeps({ device, sessionOf: boxes.sessionOf, locale: () => locale.current })
+          ? phoneJoinDeps({ device, locale: () => locale.current })
           : null),
-    [givenDeps, device, boxes.sessionOf],
+    [givenDeps, device],
   );
 
-  // The person's own Whombats that may carry a join: theirs, at Home API 2, answering now.
-  const candidates = boxes.whombats.filter((x) => x.owner && x.speaks && x.online);
-  const old = boxes.whombats.find((x) => x.owner && !x.speaks) ?? null;
-  // This phone looks on its own Wi-Fi and joins straight: the way first, as a Home box needs no Whombat; the person's
-  // Whombats are a choice after it.
-  const phone = Boolean(deps?.findNearby && deps.joinDirect);
-  const [picked, setPicked] = useState<string | null>(null);
-  const source = addSourceOf({ picked, phone, whombats: candidates.map((x) => x.device) });
-  const viaPhone = source === PHONE;
-  const whombat: HomeWhombat | null = viaPhone ? null : (candidates.find((x) => x.device === source) ?? null);
+  // This phone looks on its own Wi-Fi and joins directly: a Home box works independently, never through a Whombat.
+  const canLookNearby = Boolean(deps?.findNearby && deps.joinDirect);
 
   const [found, setFound] = useState<FoundHomeBox[] | null>(null);
   const [looking, setLooking] = useState(false);
@@ -136,9 +120,6 @@ export function HomeBoxAddPage({
   const [inviteText, setInviteText] = useState(givenInvite ?? '');
   const [byInvite, setByInvite] = useState(Boolean(givenInvite));
   const [stage, setStage] = useState<Stage>({ stage: 'form' });
-  // Once in as an owner or admin: whether a Whombat of theirs reaches a Home Assistant to move the home over from.
-  const done = stage.stage === 'done' ? stage : null;
-  const moveLine = useHomeMigrateJoined(done ? { box: done.box, home: done.home, role: done.role } : null);
   // The own Link's offer after a claim: still asked, turned on, or “Not now”.
   const [offer, setOffer] = useState<'ask' | 'on' | 'later'>('ask');
   // “Use your passkey here” once in: still asked, or answered (what it did, null on “Not now”).
@@ -159,20 +140,17 @@ export function HomeBoxAddPage({
   useEffect(() => () => stop.current?.abort(), []);
 
   const look = async () => {
-    if (!deps || (!whombat && !viaPhone)) return;
+    if (!deps?.findNearby) return;
     setLooking(true);
     setError(null);
     setNearbyProblem(null);
     try {
-      let list: FoundHomeBox[];
-      if (viaPhone && deps.findNearby) {
-        const nearby = await deps.findNearby();
-        list = nearby.ok ? nearby.boxes : [];
-        if (!nearby.ok) {
-          setNearbyProblem(nearby.reason === 'denied' ? s.denied : s.unavailable);
-          setTyping(true);
-        }
-      } else list = whombat ? await deps.find(whombat) : [];
+      const nearby = await deps.findNearby();
+      const list = nearby.ok ? nearby.boxes : [];
+      if (!nearby.ok) {
+        setNearbyProblem(nearby.reason === 'denied' ? s.denied : s.unavailable);
+        setTyping(true);
+      }
       setFound(list);
       setHandle(list.length === 1 ? (list[0]?.box ?? null) : null);
     } catch (e) {
@@ -182,13 +160,12 @@ export function HomeBoxAddPage({
       setLooking(false);
     }
   };
-  // Look again whenever the Whombat that looks changes, or this phone looks instead.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the source stands for the Whombat or this phone
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-scan when deps change
   useEffect(() => {
     setFound(null);
     setHandle(null);
     void look();
-  }, [source, deps]);
+  }, [deps]);
 
   // An address the person typed: the Home box there, chosen, as if the phone had found it.
   const takeAddress = () => {
@@ -212,7 +189,7 @@ export function HomeBoxAddPage({
 
   const target = found?.find((f) => f.box === handle) ?? null;
   // The chosen Home box on the Wi-Fi, when this phone already knows its key: the person's passkey may let it in there.
-  const nearbyPasskey = viaPhone && Boolean(deps?.signInNearby) && !byInvite;
+  const nearbyPasskey = canLookNearby && Boolean(deps?.signInNearby) && !byInvite;
   const knownPeer = useMemo(
     () =>
       nearbyPasskey
@@ -304,8 +281,7 @@ export function HomeBoxAddPage({
   };
 
   const join = async () => {
-    if (!deps || !target || !ready || !typedName) return;
-    if (viaPhone ? !deps.joinDirect : !whombat) return;
+    if (!deps?.joinDirect || !target || !ready || !typedName) return;
     setError(null);
     setStage({ stage: 'joining' });
     stop.current?.abort();
@@ -314,23 +290,13 @@ export function HomeBoxAddPage({
     const onWaiting = (waiting: { until: string; code: string; home: string }) =>
       setStage({ stage: 'waiting', ...waiting });
     try {
-      const outcome =
-        viaPhone && deps.joinDirect
-          ? await deps.joinDirect({
-              address: target.address,
-              letters: ready,
-              name: typedName,
-              onWaiting,
-              signal: controller.signal,
-            })
-          : await deps.join({
-              whombat: whombat as HomeWhombat,
-              handle: target.box,
-              letters: ready,
-              name: typedName,
-              onWaiting,
-              signal: controller.signal,
-            });
+      const outcome = await deps.joinDirect({
+        address: target.address,
+        letters: ready,
+        name: typedName,
+        onWaiting,
+        signal: controller.signal,
+      });
       if (!controller.signal.aborted) finish(outcome);
     } catch (e) {
       setStage({ stage: 'form' });
@@ -345,14 +311,13 @@ export function HomeBoxAddPage({
       return;
     }
     const host = ownLinkHostOf(invite.host);
-    const nearby = (whombat || viaPhone) && found ? found : [];
+    const nearby = canLookNearby && found ? found : [];
     if (!deps || (nearby.length === 0 && !host)) {
       setError(w.inviteNoRoute);
       return;
     }
     setError(null);
     setStage({ stage: 'joining' });
-    // Done or refused: what the Home box said, kept with its own address when the invite carried one.
     const settle = (outcome: InviteThroughOutcome, at: FoundHomeBox | null) => {
       if (!outcome.ok) {
         setStage({ stage: 'form' });
@@ -360,8 +325,7 @@ export function HomeBoxAddPage({
         return;
       }
       const fingerprint = fingerprintOf(outcome.box);
-      const home =
-        outcome.linked?.state === 'linked' ? outcome.linked.name : homeBoxName({ name: null, fingerprint });
+      const home = homeBoxName({ name: null, fingerprint });
       keep(outcome.box, fingerprint, home, at, host);
       setOffer('ask');
       setPasskeyStep({ asked: true, said: null });
@@ -374,20 +338,15 @@ export function HomeBoxAddPage({
         role: outcome.role,
       });
     };
-    // At home: the invite names the Home box by its key; each one showing letters is tried until its key is the invite's.
     for (const f of nearby) {
-      const outcome = await (whombat
-        ? deps.invite({ whombat, handle: f.box, invite })
-        : deps.inviteDirect({ whombat: null, invite, address: f.address })
-      ).catch(() => null);
+      const outcome = await deps.inviteDirect({ invite, address: f.address }).catch(() => null);
       if (!outcome) continue;
       if (!outcome.ok && outcome.error.code === 'invite' && outcome.error.problem === 'other_box') continue;
       settle(outcome, f);
       return;
     }
-    // Away: straight at the Home box's own address, the chosen Whombat (one the person owns) becoming their link.
     if (host) {
-      settle(await deps.inviteDirect({ whombat, invite }), null);
+      settle(await deps.inviteDirect({ invite }), null);
       return;
     }
     setStage({ stage: 'form' });
@@ -401,11 +360,10 @@ export function HomeBoxAddPage({
   );
 
   if (!deps) return frame(null);
-  // An invite may go straight to the Home box's own address: it needs no Whombat on the home network.
-  if (!source && !byInvite)
+  if (!canLookNearby && !byInvite)
     return frame(
       <Text size={15} lh={1.5} color={theme.colors.ink2}>
-        {old ? fillWords(w.oldWhombat, { whombat: old.name }) : w.needsWhombat}
+        {s.unavailable}
       </Text>,
     );
 
@@ -440,9 +398,10 @@ export function HomeBoxAddPage({
     );
 
   if (stage.stage === 'done') {
-    // First “Use your passkey here” (where this phone has passkeys), then the own Link for an owner.
-    const passkeyAsking = Boolean(device?.passkeys) && passkeyStep.asked;
-    const asking = passkeyAsking || (stage.owner && offer === 'ask');
+    // Offer Own Link first (for owners) so the box is reachable everywhere before setting up a passkey.
+    const ownLinkAsking = stage.owner && offer === 'ask';
+    const passkeyAsking = !ownLinkAsking && Boolean(device?.passkeys) && passkeyStep.asked;
+    const asking = ownLinkAsking || passkeyAsking;
     return frame(
       <View style={{ gap: 12 }} accessibilityLiveRegion="polite">
         <View
@@ -467,21 +426,24 @@ export function HomeBoxAddPage({
             {passkeyStep.said}
           </Text>
         ) : null}
-        {passkeyAsking || (stage.owner && offer !== 'later') ? (
-          // Each offered once over the Home box's own session, one scope for both: the person's passkey (their other
-          // devices get in with it), then its own Link (the way to it from outside the home).
+        {(stage.owner && offer !== 'later') || passkeyAsking ? (
           <HomeBoxScope box={stage.box}>
-            {passkeyAsking && device ? (
-              <PasskeyOfferHere
-                device={device}
-                onAnswered={(said) => setPasskeyStep({ asked: false, said })}
-              />
-            ) : (
+            {ownLinkAsking ? (
               <OfferHere
                 {...(offerLink !== undefined && { offerLink })}
                 onAnswered={(on) => setOffer(on ? 'on' : 'later')}
               />
-            )}
+            ) : passkeyAsking && device ? (
+              <PasskeyOfferHere
+                device={device}
+                onAnswered={(said) => setPasskeyStep({ asked: false, said })}
+              />
+            ) : stage.owner && offer === 'on' ? (
+              <OfferHere
+                {...(offerLink !== undefined && { offerLink })}
+                onAnswered={(on) => setOffer(on ? 'on' : 'later')}
+              />
+            ) : null}
           </HomeBoxScope>
         ) : null}
         {asking ? null : (
@@ -489,16 +451,11 @@ export function HomeBoxAddPage({
             <Text size={15.5} lh={1.45} color={theme.colors.ink2}>
               {w.findIt}
             </Text>
-            {moveLine ? (
-              <Text size={15.5} lh={1.45} color={theme.colors.ink2} testID="home-add-ha">
-                {moveLine}
-              </Text>
-            ) : null}
             <Button
               label={fillWords(w.open, { home: stage.home })}
               size="lg"
               style={{ marginTop: 8 }}
-              onPress={() => onOpen(stage.box, moveLine !== null)}
+              onPress={() => onOpen(stage.box, false)}
             />
           </>
         )}
@@ -509,20 +466,7 @@ export function HomeBoxAddPage({
   const busy = stage.stage === 'joining';
   return frame(
     <View style={{ gap: 22 }}>
-      {candidates.length + (phone ? 1 : 0) > 1 ? (
-        <RadioCards
-          label={w.through}
-          options={addSourceOrder({ phone, whombats: candidates.map((c) => c.device) }).map((value) =>
-            value === PHONE
-              ? { value, title: s.thisPhone, line: s.thisPhoneLine }
-              : { value, title: candidates.find((c) => c.device === value)?.name ?? value },
-          )}
-          value={source ?? ''}
-          onChange={setPicked}
-        />
-      ) : null}
-
-      {whombat || viaPhone ? (
+      {canLookNearby ? (
         <View style={{ gap: 10 }}>
           <Label>{w.onNetwork}</Label>
           {looking || found === null ? (
@@ -535,7 +479,7 @@ export function HomeBoxAddPage({
           ) : found.length === 0 ? (
             <View style={{ gap: 12 }}>
               <Text size={14.5} lh={1.5} color={theme.colors.ink2}>
-                {viaPhone ? (nearbyProblem ?? s.none) : fillWords(w.none, { whombat: whombat?.name ?? '' })}
+                {nearbyProblem ?? s.none}
               </Text>
               <View style={{ flexDirection: 'row' }}>
                 <PlainButton label={w.lookAgain} onPress={() => void look()} />
@@ -556,7 +500,7 @@ export function HomeBoxAddPage({
               ))}
             </View>
           )}
-          {viaPhone && !looking && found !== null ? (
+          {!looking && found !== null ? (
             typing ? (
               <View style={{ gap: 10 }}>
                 <Field
@@ -682,11 +626,7 @@ export function HomeBoxAddPage({
             </Text>
           </View>
           <View style={{ gap: 18, marginTop: -4 }}>
-            {whombat ? (
-              <NoteBox>{fillWords(w.note, { whombat: whombat.name })}</NoteBox>
-            ) : viaPhone ? (
-              <NoteBox>{s.note}</NoteBox>
-            ) : null}
+            <NoteBox>{s.note}</NoteBox>
             <ErrorLine text={error} />
             <View style={{ gap: 6 }}>
               <Button

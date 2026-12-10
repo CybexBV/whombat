@@ -9,18 +9,16 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { homeBoxChannelChoice } from '@whombat/client/home-box';
 import type { HomeConnection } from '@whombat/client/home-box-app';
-import { fillWords, homeBoxAppWords, readHomeInviteLink } from '@whombat/client/home-box-app';
-import { FAKE_HOME_KEYS, FAKE_HOME_LETTERS, FAKE_HOME_OWN_HOST } from '@whombat/client/home-box-app/fake';
+import { homeBoxAppWords, readHomeInviteLink } from '@whombat/client/home-box-app';
+import { FAKE_HOME_KEYS, FAKE_HOME_OWN_HOST } from '@whombat/client/home-box-app/fake';
 import { useHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useMemo } from 'react';
 import { describe, expect, it } from 'vitest';
 import { Providers } from '../../app/providers';
 import { type AppServices, createAppServices } from '../../app/services';
-import { AddBoxDialog } from './AddBoxDialog';
 import { HomeBoxProvider, useHomeBoxEntries, useHomeHub } from './context';
 import { HomeBoxSettingsPage } from './HomeBoxSettingsPage';
 import { HomePeoplePage } from './HomePeoplePage';
-import { WhombatHomeLinks } from './WhombatHomeLinks';
 
 const W = homeBoxAppWords('en');
 
@@ -306,51 +304,5 @@ describe('Updates on a shared Home box', () => {
     const updates = await row();
     expect(within(updates).queryByRole('radiogroup')).toBeNull();
     expect(updates.textContent).toContain('Production updates.');
-  });
-});
-
-describe('Add a box', () => {
-  it('joins by the letters: a wrong try says so, the right ones wait for the owner with a code', async () => {
-    const user = userEvent.setup();
-    renderIn(services('owner'), <AddBoxDialog open onClose={() => {}} start="home" />);
-    const d = await screen.findByRole('dialog');
-    await waitFor(() => expect(d.querySelector('[data-add-box-found]')).toBeTruthy());
-    const letters = within(d).getByLabelText(W.join.letters) as HTMLInputElement;
-    await user.type(within(d).getByLabelText(W.join.yourName), 'Noor');
-    await user.type(letters, 'AAAAAA');
-    await user.click(within(d).getByRole('button', { name: W.join.submit }));
-    expect((await within(d).findByRole('alert')).textContent).toBe(W.errors.wrongLetters);
-    expect(letters.value).toBe('');
-
-    await user.type(letters, FAKE_HOME_LETTERS.toLowerCase());
-    await user.click(within(d).getByRole('button', { name: W.join.submit }));
-    expect(await within(d).findByText(W.join.waitingTitle)).toBeTruthy();
-    expect(d.querySelector('[data-add-box-code]')?.textContent).toMatch(
-      /^[A-Z2-7]{5} [A-Z2-7]{5} [A-Z2-7]{5}$/,
-    );
-  });
-});
-
-describe('Whombat Home on a Whombat', () => {
-  it('lists the Home box it carries, and removing it leaves none', async () => {
-    const user = userEvent.setup();
-    const app = services('owner');
-    const device = app.homeBoxes?.whombats()[0]?.device ?? '';
-    const name = app.homeBoxes?.whombatName(device) ?? '';
-    renderIn(app, <WhombatHomeLinks device={device} />);
-    const card = await waitFor(() => {
-      const found = document.querySelector('[data-whombat-home-box]');
-      if (!found) throw new Error('no box yet');
-      return found as HTMLElement;
-    });
-    expect(card.getAttribute('data-whombat-home-state')).toBe('linked');
-    expect(within(card).getByRole('button', { name: W.whombat.open })).toBeTruthy();
-    await user.click(
-      within(card).getByRole('button', { name: fillWords(W.whombat.unlink, { whombat: name }) }),
-    );
-    const d = await screen.findByRole('dialog');
-    await user.click(within(d).getByRole('button', { name: W.whombat.unlinkConfirm }));
-    await waitFor(() => expect(document.querySelector('[data-whombat-home-box]')).toBeNull());
-    expect(screen.getByText(fillWords(W.whombat.none, { whombat: name }))).toBeTruthy();
   });
 });

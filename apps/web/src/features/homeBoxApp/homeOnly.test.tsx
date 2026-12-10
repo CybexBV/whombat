@@ -13,11 +13,10 @@ import {
   type InviteThroughOutcome,
 } from '@whombat/client/home-box-app';
 import { FAKE_HOME_BOX, FAKE_HOME_KEYS, FAKE_HOME_OWN_HOST } from '@whombat/client/home-box-app/fake';
-import { PasskeyCancelled } from '@whombat/client/managed';
+import { ADD_PAGE_PATH, accountSiteUrl, PasskeyCancelled } from '@whombat/client/managed';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureHomeBoxHub } from '../../app/homeBoxAppFixtures';
 import '../../test/renderApp';
-import { MOBILE_TEXT } from '../mobile/copy';
 import type { UnifiedSwitch } from '../unified/unifiedSwitch';
 import { homeBoxOpener } from './context';
 import { inviteOfHash } from './HomeJoinPage';
@@ -57,7 +56,6 @@ function homeOnlyHub(extra: Partial<HomeBoxHub> = {}) {
   let entries: readonly HomeBoxEntry[] = [];
   const hub: HomeBoxHub & { app: typeof base.app } = {
     ...base,
-    whombats: () => [],
     entries() {
       const now = base.entries();
       if (now !== from) {
@@ -127,7 +125,7 @@ describe('a Whombat Home box with no Whombat', () => {
     render(
       <HomeOnlyApp hub={homeOnlyHub()} initial={homeBoxPath('12D3KooWNotOneOfYours')} onLeave={() => {}} />,
     );
-    expect(await screen.findByText(W.standalone.web.notHere)).toBeTruthy();
+    expect(await screen.findByText(W.session.notFound)).toBeTruthy();
   });
 
   it('says once that this browser isn’t one of the person’s ways in, with what to do and nothing to try again', async () => {
@@ -298,7 +296,6 @@ describe('an invite opened on the web with no Whombat', () => {
     await waitFor(() => expect(inviteDirect).toHaveBeenCalledTimes(1));
     expect(inviteDirect).toHaveBeenCalledWith({
       invite: { box: FAKE_HOME_BOX.key, code: CODE, host: FAKE_HOME_OWN_HOST },
-      device: null,
     });
     // Kept with its own address, so the next session goes straight there; then its pages open.
     expect(remember).toHaveBeenCalledWith(
@@ -330,21 +327,12 @@ describe('an invite opened on the web with no Whombat', () => {
 });
 
 describe('Add a box with no Whombat', () => {
-  it('says to claim it with the phone app on the same Wi-Fi, with the apps right there', async () => {
+  it('links to /add when Add a box is shown in the switcher', async () => {
     const user = userEvent.setup();
     render(<HomeOnlyApp hub={homeOnlyHub()} initial={BASE} onLeave={() => {}} />);
     await waitForEl('[data-home-section="paired"]');
     await user.click(document.querySelector('[data-whombat-switcher]') as HTMLElement);
-    await user.click(screen.getByRole('button', { name: W.menu.add }));
-    await user.click(await waitForEl('[data-add-box-choice="home"]'));
-    const panel = await waitForEl('[data-add-box-no-whombat]');
-    expect(panel.textContent).toContain(W.standalone.web.usePhone);
-    expect(panel.querySelector('[data-add-box-app="android"]')?.getAttribute('href')).toBe('/mobile');
-    expect(panel.querySelector('[data-add-box-app="iphone"]')?.getAttribute('href')).toBe(
-      MOBILE_TEXT.download.iphoneLink,
-    );
-    // An invite still works from anywhere.
-    await user.click(within(panel).getByRole('button', { name: W.join.invite }));
-    expect(await waitForEl('[data-add-box="invite"]')).toBeTruthy();
+    const link = screen.getByRole('link', { name: W.menu.add });
+    expect(link.getAttribute('href')).toBe(accountSiteUrl(ADD_PAGE_PATH));
   });
 });

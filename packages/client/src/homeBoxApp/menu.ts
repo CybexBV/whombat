@@ -116,27 +116,24 @@ export interface ManageHomeRow extends HomeSwitchRow {
  * nothing reaches, has nothing to open.
  */
 export function manageHomeRows(input: {
-  /** The Whombats this device is let in to, with what each owned one links (`boxes`). */
-  whombats: readonly WhombatLinks[];
+  /** Unused (every Home box works independently). */
+  whombats?: readonly WhombatLinks[];
   own: readonly OwnHomeBox[];
   app: 'phone' | 'web';
-  /** The Whombat opened last. */
-  prefer: string | null;
+  /** Unused. */
+  prefer?: string | null;
   locale?: string | null;
 }): ManageHomeRow[] {
-  const entries = homeBoxEntries(input);
+  const entries = homeBoxEntries({ own: input.own, app: input.app });
   const rows = homeSwitchRows(entries, null, input.locale, input.prefer);
   const kept = new Set(input.own.map((o) => o.box));
   return rows.map((row, i) => {
     const entry = entries[i];
     const held = {
-      linkedBy: input.whombats
-        .filter((w) => w.boxes?.some((b) => b.box === row.box))
-        .map((w) => ({ device: w.device, name: w.name })),
+      linkedBy: [] as readonly { device: string; name: string }[],
       kept: kept.has(row.box),
     };
     if (entry?.state !== 'ready') return { ...row, ...held, opens: false, openIn: null };
-    // A Home box opens on its own pages, never inside a Whombat's.
     return { ...row, ...held, opens: homeBoxFrame(entry) !== null, openIn: null };
   });
 }

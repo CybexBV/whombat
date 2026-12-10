@@ -52,7 +52,7 @@ export function spendPasskeyAsk(): boolean {
 /* Setting it up here ------------------------------------------------------------------------------------------- */
 
 export interface PersonalSetup {
-  /** `link`: ask for the person's passkey; `make`: they picked none, so make one. */
+  /** `link`: add this Whombat to the person's existing passkey; `make`: create a new passkey. */
   way: 'link' | 'make';
   busy: boolean;
   /** What the device asks for while it works. */
@@ -60,8 +60,10 @@ export interface PersonalSetup {
   problem: string | null;
   /** Sets it up; true once it opens this Whombat. */
   run(): Promise<boolean>;
-  /** Back to asking for an existing passkey. */
+  /** Switch to using an existing passkey. */
   again(): void;
+  /** Switch to creating a new passkey. */
+  makeNew(): void;
 }
 
 const PROMPTS: Record<PersonalPasskeyStep, () => string> = {
@@ -85,7 +87,9 @@ export function usePersonalPasskeySetup(input: {
   onDone?: (way: 'linked' | 'made') => void;
 }): PersonalSetup {
   const { session, appliance, endpoint, armBackups, onDone } = input;
-  const [way, setWay] = useState<'link' | 'make'>('link');
+  // Lead with creating a new passkey when this browser has no recorded Whombat passkey yet, so a brand-new device
+  // isn't ambushed with an OS sign-in modal. Both options remain directly accessible on screen.
+  const [way, setWay] = useState<'link' | 'make'>(() => (PERSONAL_LIST.get() ? 'link' : 'make'));
   const [busy, setBusy] = useState(false);
   const [prompt, setPrompt] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -129,5 +133,9 @@ export function usePersonalPasskeySetup(input: {
     setWay('link');
     setProblem(null);
   }, []);
-  return { way, busy, prompt, problem, run, again };
+  const makeNew = useCallback(() => {
+    setWay('make');
+    setProblem(null);
+  }, []);
+  return { way, busy, prompt, problem, run, again, makeNew };
 }

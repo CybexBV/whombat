@@ -8,7 +8,7 @@
  * containers talk to control; the screens only show what they are given.
  */
 
-import type { OwnHomeBoxStore } from '@whombat/client/home-box-app';
+import { homeBoxPath, type OwnHomeBoxStore, parseHomeClaimUrl } from '@whombat/client/home-box-app';
 import {
   billingRedirectUrl,
   type ControlApi,
@@ -25,6 +25,7 @@ import {
   type LinkLookup,
   linkAccountErrorKey,
   linkAccountErrorText,
+  linkBoxClaimUrl,
   linkCheckoutBusyText,
   linkCountryGuess,
   linkCountryOptions,
@@ -62,6 +63,7 @@ import { Icon } from '../components/Icon';
 import { Input } from '../components/Input';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { StatusDot } from '../components/StatusDot';
+import { HomeBoxClaimFlow, homeLinkJourney } from '../features/homeBoxApp/HomeBoxClaimFlow';
 import { webOwnHomeBoxes } from '../features/homeBoxApp/stores';
 import { WhyMultipleWhombats } from '../features/unified/PurposePicker';
 import { ADD_TEXT, BOX_SETUP_TEXT, OWN_NAME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientWords/managed';
@@ -199,7 +201,8 @@ function isHomeBox(step: LinkStep): boolean {
 export type LinkAddress =
   | { kind: 'waiting'; stage: LinkAddressStage }
   | { kind: 'slow' }
-  | { kind: 'ready'; url: string; claim: boolean; button: boolean };
+  | { kind: 'ready'; url: string; claim: boolean; button: boolean }
+  | { kind: 'home_claim'; device: string; host: string; claim: string };
 
 /**
  * While a new Whombat is linked, the link page is the setup's first step: the box's page that opens next carries on
@@ -268,6 +271,10 @@ export interface LinkCodeScreenProps {
   nameTaken?: string | null;
   onOtherCode: () => void;
   onAccount: () => void;
+  /** Quiet link on the enter screen to use a Whombat Home invite link (`/home/join`). */
+  onInvite?: () => void;
+  /** Quiet link on the enter screen for offline setup in the phone app (`/mobile`). */
+  onPhone?: () => void;
 }
 
 export function LinkCodeScreen(props: LinkCodeScreenProps) {
@@ -319,9 +326,9 @@ export function LinkCodeScreen(props: LinkCodeScreenProps) {
             : address.claim
               ? T.addressOpening
               : T.addressOpen;
-    // A new Whombat: this page was the setup's first step, and its own page carries on the count. A Home box was set
-    // up with the phone app already.
-    const journey = runs && !home && step.box.name === null ? linkJourney(true) : null;
+    // A new box (Whombat or Whombat Home): this page was the setup's first step.
+    const journey =
+      runs && step.box.name === null ? (home ? homeLinkJourney('link', true) : linkJourney(true)) : null;
     return (
       <AuthLayout
         kicker={journey?.kicker ?? kicker}
@@ -358,8 +365,13 @@ export function LinkCodeScreen(props: LinkCodeScreenProps) {
     const after = lookup.trial ? T.trial : linkJoinLine(plan, undefined, currentLocale(), offer);
     // A control that asks for the terms names their version; an older one takes none.
     const askTerms = !lookup.linked && lookup.termsVersion !== undefined;
-    // A Whombat nobody set up yet (it has no name): linking it is the setup's first step.
-    const journey = !lookup.linked && !home && lookup.name === null ? linkJourney(false) : null;
+    // A box nobody set up yet (it has no name): linking it is the setup's first step.
+    const journey =
+      !lookup.linked && lookup.name === null
+        ? home
+          ? homeLinkJourney('link', false)
+          : linkJourney(false)
+        : null;
     return (
       <AuthLayout
         kicker={journey?.kicker ?? kicker}
@@ -459,6 +471,20 @@ export function LinkCodeScreen(props: LinkCodeScreenProps) {
           </Button>
         </div>
       </form>
+      {(props.onInvite || props.onPhone) && (
+        <div className={styles.actions}>
+          {props.onInvite && (
+            <Button variant="link" onClick={props.onInvite} data-testid="add-home-invite">
+              {ADD_TEXT.home.inviteLink}
+            </Button>
+          )}
+          {props.onPhone && (
+            <Button variant="link" onClick={props.onPhone} data-testid="add-home-offline">
+              {ADD_TEXT.home.offlineLink}
+            </Button>
+          )}
+        </div>
+      )}
       <WhyMultipleWhombats />
     </AuthLayout>
   );
@@ -600,18 +626,20 @@ function useLinkAddress(
   step: LinkStep,
   session: ControlSession | undefined,
   open: (url: string) => void,
+  homeBox?: string | null,
+  ownHomeBoxes?: OwnHomeBoxStore,
 ): { address: LinkAddress | null; checkAgain: () => void } {
   const [address, setAddress] = useState<LinkAddress | null>(null);
   const [run, setRun] = useState(0);
-  // A Whombat Home box's address is no Whombat page to open or claim: it opens from the account's list.
-  const device = step.kind === 'done' && linkedBoxRuns(step.box) && !isHomeBox(step) ? step.box.device : null;
+  const device = step.kind === 'done' && linkedBoxRuns(step.box) ? step.box.device : null;
+  const home = isHomeBox(step);
   const name = session?.account.name ?? '';
   const email = session?.account.email ?? '';
   const opener = useRef(open);
   opener.current = open;
   useEffect(() => {
     const load = control.linkAccount;
-    if (!device || !load || run < 0) return setAddress(null);
+    if (!device || !load || run < 0 || (home && homeBox)) return setAddress(null);
     let live = true;
     let fallback: ReturnType<typeof setTimeout> | undefined;
     setAddress({ kind: 'waiting', stage: 'address' });
@@ -622,6 +650,42 @@ function useLinkAddress(
     void pollLinkAddress({ device, load: () => load(), onStage, live: () => live }).then((out) => {
       if (!live || out === 'stopped') return;
       if (out === 'timeout') return setAddress({ kind: 'slow' });
+      if (home) {
+        if (out.claim) {
+          const parsed = parseHomeClaimUrl(out.url);
+          if (parsed) {
+            setAddress({
+              kind: 'home_claim',
+              device: out.box.device,
+              host: parsed.host,
+              claim: parsed.claim,
+            });
+            return;
+          }
+          setAddress({ kind: 'slow' });
+          return;
+        }
+        // Already-claimed Home box adding Link later: keep host + device in this browser's store if known.
+        const own = ownHomeBoxes ?? webOwnHomeBoxes();
+        const host = out.box.host?.trim().toLowerCase() ?? null;
+        const rec = own
+          .list()
+          .find(
+            (b) =>
+              (homeBox && b.box === homeBox) ||
+              b.device === out.box.device ||
+              (host !== null && b.host?.toLowerCase() === host),
+          );
+        if (rec) {
+          if (rec.device !== out.box.device || (host && rec.host !== host) || !rec.ownLink) {
+            own.put({ ...rec, device: out.box.device, ...(host ? { host } : {}), ownLink: true });
+          }
+          setAddress({ kind: 'ready', url: homeBoxPath(rec.box), claim: false, button: true });
+        } else {
+          setAddress(null);
+        }
+        return;
+      }
       // A Whombat set up already opens asking for your passkey at once (one-passkey.md OPK-08).
       if (!out.claim)
         return setAddress({ kind: 'ready', url: withPasskeyAsk(out.url), claim: false, button: true });
@@ -637,7 +701,7 @@ function useLinkAddress(
       live = false;
       clearTimeout(fallback);
     };
-  }, [control, device, run, name, email]);
+  }, [control, device, home, homeBox, ownHomeBoxes, run, name, email]);
   return { address, checkAgain: () => setRun((n) => n + 1) };
 }
 
@@ -645,8 +709,12 @@ export function LinkCodeFlow({
   control,
   session,
   initialCode,
+  initialClaimDevice,
   billingRedirectOrigins,
   onAccount,
+  onOpenHome,
+  onInvite,
+  onPhone,
   openPage = openInThisTab,
   homeBox = linkHomeOf(window.location.search),
   ownHomeBoxes,
@@ -655,8 +723,16 @@ export function LinkCodeFlow({
   /** Who is signed in: their name and email go along to the claim on the Whombat's own page. */
   session?: ControlSession;
   initialCode: string | null;
+  /** Device id of an unclaimed Whombat Home opened from `/` (`?claim=<device>`) to finish claiming directly. */
+  initialClaimDevice?: string | null;
   billingRedirectOrigins?: readonly string[];
   onAccount: () => void;
+  /** Opens a claimed Whombat Home (`/homebox/<box>`). */
+  onOpenHome?: (box: string) => void;
+  /** Opens the Whombat Home invite page (`/home/join`). */
+  onInvite?: () => void;
+  /** Opens the phone app page (`/mobile`) for offline setup. */
+  onPhone?: () => void;
   /** Opens a new Whombat's page once it answers (this tab; tests pass their own). */
   openPage?: (url: string) => void;
   /**
@@ -669,13 +745,44 @@ export function LinkCodeFlow({
 }) {
   const [code, setCode] = useState(initialCode ?? '');
   const [step, setStep] = useState<LinkStep>({ kind: 'enter' });
-  const { address, checkAgain } = useLinkAddress(control, step, session, openPage);
+  const { address, checkAgain } = useLinkAddress(control, step, session, openPage, homeBox, ownHomeBoxes);
+  const [resumeClaim, setResumeClaim] = useState<{
+    device: string;
+    host: string;
+    claim: string;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [needsCard, setNeedsCard] = useState<string | null>(null);
   const [nameTaken, setNameTaken] = useState<string | null>(null);
   // The terms ticked at the confirm go along to Checkout when a card is needed (an account may have none yet).
   const [agreedTerms, setAgreedTerms] = useState(false);
+
+  // Resume claiming an unclaimed Home box directly when opened via `/add?claim=<device>`.
+  useEffect(() => {
+    const load = control.linkAccount;
+    if (!initialClaimDevice || !load) return;
+    let live = true;
+    void load()
+      .then((account) => {
+        if (!live) return;
+        const box = account.boxes.find((b) => b.device === initialClaimDevice && b.kind === 'homebox');
+        const claimUrl = box ? linkBoxClaimUrl(box) : null;
+        const parsed = parseHomeClaimUrl(claimUrl);
+        if (box && parsed) {
+          setResumeClaim({ device: box.device, host: parsed.host, claim: parsed.claim });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [control, initialClaimDevice]);
+
+  const openHome = (box: string) => {
+    if (onOpenHome) onOpenHome(box);
+    else openPage(homeBoxPath(box));
+  };
   const find = async (typed: string) => {
     const normal = normalizeLinkCode(typed);
     if (!normal) return setError(T.errors.badCode);
@@ -731,6 +838,20 @@ export function LinkCodeFlow({
       setBusy(false);
     }
   };
+  const activeClaim = address?.kind === 'home_claim' ? address : resumeClaim;
+  if (activeClaim) {
+    return (
+      <HomeBoxClaimFlow
+        device={activeClaim.device}
+        host={activeClaim.host}
+        claim={activeClaim.claim}
+        initialName={session?.account.name ?? ''}
+        onOpenHome={openHome}
+        onAccount={onAccount}
+        {...(ownHomeBoxes && { ownHomeBoxes })}
+      />
+    );
+  }
   return (
     <LinkCodeScreen
       step={step}
@@ -770,6 +891,8 @@ export function LinkCodeFlow({
         window.history.replaceState(null, '', linkPagePath(null));
       }}
       onAccount={onAccount}
+      {...(onInvite && { onInvite })}
+      {...(onPhone && { onPhone })}
     />
   );
 }

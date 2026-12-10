@@ -8,16 +8,10 @@
  * as on the web.
  */
 import { useQueryClient } from '@tanstack/react-query';
-import {
-  type BoxStatus,
-  type HomeBoxApi,
-  homeBoxApi,
-  homeBoxSpoken,
-  homePlaceShown,
-} from '@whombat/client/home-box';
+import { type BoxStatus, type HomeBoxApi, homeBoxApi } from '@whombat/client/home-box';
 import { useHomeBoxLive, useHomeBoxStatus } from '@whombat/client/home-box/react';
 import { applyHomeBoxMessage } from '@whombat/client/query';
-import { useMe, useSessionProtocol } from '@whombat/client/react';
+import { useMe } from '@whombat/client/react';
 import { useEffect, useMemo, useRef } from 'react';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { useIsOwner } from '../data/role';
@@ -83,16 +77,11 @@ export function useHomeHere(): HomeHere {
   const scope = useHomeBoxScope();
   const api = useHomeBoxApi();
   const demo = useDemoHome() && !scope;
-  const protocol = useSessionProtocol();
-  const speaks = scope !== null || demo || homeBoxSpoken(protocol);
+  // Real Whombat boxes no longer pair directly with Home boxes: only a Home box's own scope (or demo) reads status.
+  const speaks = scope !== null || demo;
   const status = useHomeBoxStatus(api, speaks);
   const data = speaks ? status.data : undefined;
-  // A Home box's own pages always show it: its status comes from the person's own session.
-  const shown = scope
-    ? data?.paired === true
-    : demo
-      ? data?.paired === true
-      : homePlaceShown({ protocol, status: data });
+  const shown = speaks && data?.paired === true;
   return { api, status, box: shown && data?.paired ? data : null, shown };
 }
 

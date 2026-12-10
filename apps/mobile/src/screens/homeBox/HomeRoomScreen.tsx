@@ -103,11 +103,9 @@ export function HomeRoomScreen({ navigation, route }: Props) {
             </View>
             <HomePauseCard
               card={card}
-              onSettings={() =>
-                inBox
-                  ? navigation.push('HomeBoxSettings', { box: inBox.box, back: inBox.name })
-                  : navigation.navigate('SettingsHomeBox')
-              }
+              {...(inBox && {
+                onSettings: () => navigation.push('HomeBoxSettings', { box: inBox.box, back: inBox.name }),
+              })}
             />
             <HomeUnreachableLine box={box} o={o} />
             {view.tiles.length ? <HomeTiles tiles={view.tiles} /> : null}

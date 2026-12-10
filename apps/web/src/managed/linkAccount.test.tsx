@@ -266,6 +266,69 @@ describe('/add for a Whombat Home', () => {
     expect(await screen.findByRole('heading', { name: T.doneTitle('Home') })).toBeTruthy();
     expect(own.list()).toEqual([]);
   });
+
+  it('moves straight into claiming an unclaimed Whombat Home once its claimUrl arrives on /add', async () => {
+    const user = userEvent.setup({ delay: null });
+    window.history.replaceState(null, '', '/add?code=KXQM-TRVW');
+    const homeBoxEntry: LinkAccount['boxes'][number] = {
+      ...(account().boxes[0] as LinkAccount['boxes'][number]),
+      device: 'wb-home-new',
+      name: null,
+      kind: 'homebox',
+      state: 'on',
+      host: 'linden.whombat.app',
+      claimUrl: 'https://linden.whombat.app/c/kxqmtr',
+    };
+    const control = {
+      linkLookup: async () => ({
+        code: 'KXQM-TRVW',
+        name: null,
+        expiresAt: now + 600,
+        linked: false,
+        trial: true,
+        kind: 'homebox' as const,
+      }),
+      linkConfirm: async () => homeBoxEntry,
+      linkAccount: async () => ({ ...account({ state: 'none' }), boxes: [homeBoxEntry] }),
+    };
+    render(
+      <LinkCodeFlow
+        control={control as unknown as ControlApi}
+        initialCode="KXQM-TRVW"
+        onAccount={vi.fn()}
+        openPage={vi.fn()}
+        homeBox={null}
+      />,
+    );
+    await user.click(await screen.findByRole('button', { name: T.confirm }));
+    expect(await screen.findByLabelText(/six letters/i, {}, { timeout: 5_000 })).toBeTruthy();
+  });
+
+  it('resumes claiming an unclaimed Whombat Home directly via /add?claim=<device>', async () => {
+    const homeBoxEntry: LinkAccount['boxes'][number] = {
+      ...(account().boxes[0] as LinkAccount['boxes'][number]),
+      device: 'wb-home-resume',
+      name: null,
+      kind: 'homebox',
+      state: 'on',
+      host: 'linden.whombat.app',
+      claimUrl: 'https://linden.whombat.app/c/bnpqvw',
+    };
+    const control = {
+      linkAccount: async () => ({ ...account({ state: 'none' }), boxes: [homeBoxEntry] }),
+    };
+    render(
+      <LinkCodeFlow
+        control={control as unknown as ControlApi}
+        initialCode={null}
+        initialClaimDevice="wb-home-resume"
+        onAccount={vi.fn()}
+        openPage={vi.fn()}
+        homeBox={null}
+      />,
+    );
+    expect(await screen.findByLabelText(/six letters/i, {}, { timeout: 5_000 })).toBeTruthy();
+  });
 });
 
 describe('the Web address on the confirm step', () => {

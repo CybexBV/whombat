@@ -5,8 +5,7 @@ import { deleteMessage, editMessage, pinMessage, pinnedMessages } from '../comma
 import { ignoreQuestion, markRead, reactToMessage, requestMore, sendMessage } from '../commands/messages';
 import { discardUpload, reserveUpload } from '../files/commands';
 import { toAttachment } from '../files/service';
-import { decideHomeBoxDraft } from '../home-box/drafts';
-import { forbidden, notFound } from '../lib/errors';
+import { badRequest, forbidden, notFound } from '../lib/errors';
 import { notificationCapabilities } from '../mail/digest';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessages } from '../read/messages';
@@ -239,9 +238,9 @@ export const conversationRoutes = [
     message: await commitAs(ctx, ignoreQuestion, { messageId: ctx.params.messageId }),
   })),
 
-  route(api.messages.decideHomeBoxDraft, async (ctx) => ({
-    message: await commitAs(ctx, decideHomeBoxDraft, { messageId: ctx.params.messageId, ...ctx.body }),
-  })),
+  route(api.messages.decideHomeBoxDraft, async () => {
+    throw badRequest('Whombat Home drafts are no longer linked through Whombat.');
+  }),
 
   route(api.uploads.create, async (ctx) => {
     const row = await commitAs(ctx, reserveUpload, ctx.body);

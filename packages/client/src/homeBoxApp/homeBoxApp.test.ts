@@ -1,9 +1,8 @@
 import { QueryClient } from '@tanstack/query-core';
-import { LinkedBox } from '@whombat/home-api/v2';
-import { CALL_EXAMPLES, HOME_BOX, PEOPLE } from '@whombat/home-api/v2/examples';
+import { HOME_BOX, PEOPLE } from '@whombat/home-api/v2/examples';
 import { describe, expect, it, vi } from 'vitest';
 import { HomeBoxError } from '../homeBox/index';
-import { homeBoxEntries, type WhombatLinks } from '../homeBox/v2/boxes';
+import { homeBoxEntries, type OwnHomeBox } from '../homeBox/v2/boxes';
 import { HomeBoxV2Error, type WhombatHomeApi } from '../homeBox/v2/whombat';
 import { QUERY_ROOT } from '../query/keys';
 import { homeAppApi, homeAppError, homeSessionApi } from './api';
@@ -16,23 +15,24 @@ import { homeBoxStatus, homeConnectionView } from './status';
 
 const NOW = new Date('2026-12-12T14:00:00+01:00');
 const now = () => NOW;
-const linked = LinkedBox.parse(CALL_EXAMPLES.boxes.output.boxes[0]) as LinkedBox & { state: 'linked' };
-const as = (person: (typeof PEOPLE)[keyof typeof PEOPLE], role: 'owner' | 'admin' | 'member'): LinkedBox => ({
-  ...linked,
-  you: { ...person, role },
+const ownHome = (patch: Partial<OwnHomeBox> = {}): OwnHomeBox => ({
+  box: HOME_BOX.key,
+  fingerprint: HOME_BOX.fingerprint,
+  name: HOME_BOX.name,
+  handle: homeBoxHandleOf(HOME_BOX.fingerprint),
+  address: null,
+  ownLink: true,
+  host: 'linden.whombat.app',
+  joined: NOW.toISOString(),
+  ...patch,
 });
 
 describe('the name menu', () => {
-  it('shows the Home box once, through the open Whombat when it reaches it', () => {
-    const teo: WhombatLinks[] = [
-      { device: 'dev_home', name: 'Teo at home', online: true, boxes: [as(PEOPLE.teo, 'member')] },
-      { device: 'dev_office', name: 'Office', online: true, boxes: [as(PEOPLE.teo, 'member')] },
-    ];
-    const entries = homeBoxEntries({ whombats: teo, own: [], app: 'web' });
-    const rows = homeSwitchRows(entries, null, 'en', 'dev_office');
+  it('shows a Home box reached through its own Link', () => {
+    const entries = homeBoxEntries({ own: [ownHome()], app: 'web' });
+    const rows = homeSwitchRows(entries, null, 'en');
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ box: HOME_BOX.key, name: HOME_BOX.name, via: 'dev_office', here: false });
-    expect(rows[0]?.line).toContain('Office');
+    expect(rows[0]).toMatchObject({ box: HOME_BOX.key, name: HOME_BOX.name, via: null, here: false });
     expect(homeSwitchRows(entries, HOME_BOX.key, 'en')[0]?.here).toBe(true);
   });
 
@@ -253,34 +253,19 @@ describe('the Home box’s messages', () => {
 });
 
 describe('a home’s row says how it is reached', () => {
-  const ready = homeBoxEntries({
-    whombats: [{ device: 'dev_home', name: 'Burrow HQ', online: true, boxes: [as(PEOPLE.mara, 'owner')] }],
-    own: [],
-    app: 'web',
-  });
+  const ready = homeBoxEntries({ own: [ownHome()], app: 'web' });
 
-  it('names the Whombat it goes through, with a green dot', () => {
+  it('shows own Link with a green dot, and here when currently open', () => {
     expect(homeSwitchRows(ready, null, 'en')[0]).toMatchObject({
-      reach: 'whombat',
+      reach: 'own_link',
       dot: 'on',
       opens: true,
-      line: 'Through Burrow HQ',
     });
     expect(homeSwitchRows(ready, HOME_BOX.key, 'en')[0]).toMatchObject({ reach: 'here', dot: 'on' });
   });
 
   it('says the phone reaches it on the home network first', () => {
-    const entry = ready[0];
-    if (!entry) throw new Error('no entry');
-    const phone = [
-      {
-        ...entry,
-        reach: [
-          { route: 'home_network' as const, address: '10.100.20.40', handle: 'nhzrp4zb' },
-          ...entry.reach,
-        ],
-      },
-    ];
+    const phone = homeBoxEntries({ own: [ownHome({ address: '10.100.20.40' })], app: 'phone' });
     expect(homeSwitchRows(phone, null, 'en')[0]).toMatchObject({
       reach: 'home_network',
       line: 'On your home network',
@@ -288,144 +273,47 @@ describe('a home’s row says how it is reached', () => {
     expect(homeSwitchRows(phone, null, 'nl')[0]?.line).toBe('Op je thuisnetwerk');
   });
 
-  it('greys the dot when nothing reaches it, and has none while a join waits', () => {
-    const down = homeBoxEntries({
-      whombats: [
-        {
-          device: 'dev_home',
-          name: 'Burrow HQ',
-          online: true,
-          boxes: [
-            {
-              ...as(PEOPLE.mara, 'owner'),
-              link: { state: 'unreachable', since: NOW.toISOString() },
-            } as LinkedBox,
-          ],
-        },
-      ],
-      own: [],
-      app: 'web',
-    });
+  it('greys the dot when nothing reaches it', () => {
+    const down = homeBoxEntries({ own: [ownHome({ ownLink: false, address: null })], app: 'web' });
     expect(homeSwitchRows(down, null, 'en')[0]).toMatchObject({
       reach: 'unreachable',
       dot: 'off',
       opens: true,
     });
-    const waiting = homeBoxEntries({
-      whombats: [
-        {
-          device: 'dev_home',
-          name: 'Burrow HQ',
-          online: true,
-          boxes: [
-            {
-              state: 'waiting_approval',
-              box: linked.box,
-              fingerprint: linked.fingerprint,
-              until: new Date(NOW.getTime() + 600_000).toISOString(),
-            },
-          ],
-        },
-      ],
-      own: [],
-      app: 'web',
-    });
-    expect(homeSwitchRows(waiting, null, 'en')[0]).toMatchObject({
-      reach: 'waiting',
-      dot: null,
-      opens: false,
-    });
   });
 });
 
 describe('Manage your Whombats lists the homes', () => {
-  const whombats: WhombatLinks[] = [
-    { device: 'dev_home', name: 'Burrow HQ', online: true, boxes: [as(PEOPLE.mara, 'owner')] },
-    { device: 'dev_office', name: 'Office', online: true, boxes: [as(PEOPLE.mara, 'owner')] },
-    { device: 'dev_shed', name: 'Shed', online: false, boxes: null },
-  ];
-
-  it('each home once, opening on its own pages, a Whombat that carries it only its way in', () => {
-    const rows = manageHomeRows({ whombats, own: [], app: 'web', prefer: 'dev_office', locale: 'en' });
+  it('lists each home once, opening on its own pages via its own Link', () => {
+    const rows = manageHomeRows({ own: [ownHome()], app: 'web', prefer: null, locale: 'en' });
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ box: HOME_BOX.key, opens: true, openIn: null, reach: 'whombat' });
+    expect(rows[0]).toMatchObject({ box: HOME_BOX.key, opens: true, openIn: null, reach: 'own_link' });
+    expect(rows[0]?.linkedBy).toEqual([]);
   });
 
-  it('nothing to open while the join waits, or while nothing reaches it on the web', () => {
-    const waiting = manageHomeRows({
-      whombats: [
-        {
-          device: 'dev_home',
-          name: 'Burrow HQ',
-          online: true,
-          boxes: [
-            {
-              state: 'waiting_approval',
-              box: linked.box,
-              fingerprint: linked.fingerprint,
-              until: new Date(NOW.getTime() + 600_000).toISOString(),
-            },
-          ],
-        },
-      ],
-      own: [],
-      app: 'web',
-      prefer: null,
-    });
-    expect(waiting[0]).toMatchObject({ reach: 'waiting', opens: false, openIn: null });
+  it('nothing to open while nothing reaches it on the web', () => {
     const down = manageHomeRows({
-      whombats: [
-        {
-          device: 'dev_home',
-          name: 'Burrow HQ',
-          online: true,
-          boxes: [
-            {
-              ...as(PEOPLE.mara, 'owner'),
-              link: { state: 'unreachable', since: NOW.toISOString() },
-            } as LinkedBox,
-          ],
-        },
-      ],
-      own: [],
+      own: [ownHome({ ownLink: false, address: null })],
       app: 'web',
       prefer: null,
     });
     expect(down[0]).toMatchObject({ reach: 'unreachable', opens: false, openIn: null });
   });
 
-  it('Remove unlinks it on each Whombat that carries it and forgets this device’s copy, saying which couldn’t', async () => {
-    const own = [
-      {
-        box: HOME_BOX.key,
-        fingerprint: HOME_BOX.fingerprint,
-        name: HOME_BOX.name,
-        handle: homeBoxHandleOf(HOME_BOX.fingerprint),
-        address: null,
-        ownLink: false,
-        joined: NOW.toISOString(),
-      },
-    ];
-    const [row] = manageHomeRows({ whombats, own, app: 'web', prefer: null });
+  it('Remove forgets this device’s copy', async () => {
+    const [row] = manageHomeRows({ own: [ownHome()], app: 'web', prefer: null });
     expect(row?.kept).toBe(true);
-    expect(row?.linkedBy.map((w) => w.device)).toEqual(['dev_home', 'dev_office']);
+    expect(row?.linkedBy).toEqual([]);
     if (!row) return;
 
     const forget = vi.fn();
-    const unlink = vi.fn(async (device: string) => device === 'dev_home');
-    expect(await removeManageHome(row, { unlink, forget })).toEqual(['Office']);
-    expect(unlink).toHaveBeenCalledWith('dev_home', HOME_BOX.key);
+    const unlink = vi.fn(async () => true);
+    expect(await removeManageHome(row, { unlink, forget })).toEqual([]);
+    expect(unlink).not.toHaveBeenCalled();
     expect(forget).toHaveBeenCalledWith(HOME_BOX.key);
 
-    // A Whombat that throws counts as not done; one this device never kept isn't forgotten.
-    const away = vi.fn(async () => {
-      throw new Error('closed');
-    });
     const forgetNone = vi.fn();
-    expect(await removeManageHome({ ...row, kept: false }, { unlink: away, forget: forgetNone })).toEqual([
-      'Burrow HQ',
-      'Office',
-    ]);
+    expect(await removeManageHome({ ...row, kept: false }, { unlink, forget: forgetNone })).toEqual([]);
     expect(forgetNone).not.toHaveBeenCalled();
   });
 });

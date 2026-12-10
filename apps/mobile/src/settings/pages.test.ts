@@ -40,17 +40,6 @@ describe('the pages a phone shows', () => {
     expect(all).toContain('news');
     expect(all).toContain('screens');
   });
-
-  it('has Whombat Home under This Whombat only where the owner may pair a Home box', () => {
-    expect(managed).not.toContain('homebox');
-    const home = phonePagesHere({ managed: true, news: false, screens: false, homeBox: true });
-    expect(home).toContain('homebox');
-    expect(settingsListRows({ ...base, pages: home }).find((r) => r.page === 'homebox')?.heading).toBe(
-      'whombat',
-    );
-    expect(pageOfRoute('SettingsHomeBox')).toBe('homebox');
-    expect(pageAppPath('homebox')).toBe('settings/homebox');
-  });
 });
 
 describe('the list’s rows', () => {

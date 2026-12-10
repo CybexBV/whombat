@@ -84,7 +84,7 @@ export function useHomePasskeySignIn(input: {
 }
 
 export interface HomePasskeySetup {
-  /** `link`: ask for the person's passkey; `make`: they picked none, so make one. */
+  /** `link`: add this Home box to the person's existing passkey; `make`: create a new passkey. */
   way: 'link' | 'make';
   busy: boolean;
   /** What the device asks for while it works. */
@@ -94,8 +94,10 @@ export interface HomePasskeySetup {
   done: string | null;
   /** Sets it up; true once the passkey opens this Home box. */
   run(): Promise<boolean>;
-  /** Back to asking for an existing passkey. */
+  /** Switch to using an existing Whombat passkey. */
   again(): void;
+  /** Switch to creating a new passkey. */
+  makeNew(): void;
 }
 
 /**
@@ -118,7 +120,9 @@ export function useHomePasskeySetup(input: {
 }): HomePasskeySetup {
   const latest = useRef(input);
   latest.current = input;
-  const [way, setWay] = useState<'link' | 'make'>('link');
+  // Lead with making a new passkey when this device has no recorded Whombat passkey list yet, so a new device isn't
+  // ambushed by an OS sign-in prompt for a passkey that doesn't exist. Both choices stay visible on the screen.
+  const [way, setWay] = useState<'link' | 'make'>(() => (input.list?.get() ? 'link' : 'make'));
   const [busy, setBusy] = useState(false);
   const [prompt, setPrompt] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -160,5 +164,9 @@ export function useHomePasskeySetup(input: {
     setWay('link');
     setProblem(null);
   }, []);
-  return { way, busy, prompt, problem, done, run, again };
+  const makeNew = useCallback(() => {
+    setWay('make');
+    setProblem(null);
+  }, []);
+  return { way, busy, prompt, problem, done, run, again, makeNew };
 }

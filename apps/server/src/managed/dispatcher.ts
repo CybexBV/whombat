@@ -51,8 +51,6 @@ import { DESK_SESSION_HANDLERS } from '../desk/ops';
 import type { ScreenSessions } from '../desk/screen-sessions';
 import type { DeskService } from '../desk/service';
 import { financeAnswerFor } from '../finance/inbox';
-import { HOME_BOX_SESSION_HANDLERS } from '../home-box/ops';
-import type { HomeBoxService } from '../home-box/service';
 import { hostAnswerFor, needsHostMonitoring } from '../hosts/older-apps';
 import { errorForLog, sqlState } from '../lib/db-errors';
 import { ApiError, UnknownOutcomeError, unauthorized, validationError } from '../lib/errors';
@@ -197,8 +195,6 @@ export interface SessionOpContext {
   pushTokens?: PushTokens | undefined;
   /** Email through Whombat Link: the owner's choices (link-email.md). */
   linkEmail?: LinkEmail | undefined;
-  /** Whombat Home box pairing and encrypted LAN link (docs/decisions/home.md). */
-  homeBox?: HomeBoxService | undefined;
 }
 
 /**
@@ -746,8 +742,6 @@ export class SessionDispatcher {
   link: LinkService | undefined;
   pushTokens: PushTokens | undefined;
   linkEmail: LinkEmail | undefined;
-  /** Whombat Home box pairing and encrypted LAN link (the runtime sets it). */
-  homeBox: HomeBoxService | undefined;
   private readonly ephemeralLimiter: RateLimiter;
   /** Per screen op of `SCREEN_READS_PER_MINUTE`, per key. */
   private readonly screenLimiters: ReadonlyMap<string, RateLimiter>;
@@ -877,32 +871,8 @@ export class SessionDispatcher {
         return errorOf('unavailable', 'The appliance is getting ready for an update. Try again in a moment.');
       return this.run(spec, principal, request.input, control.session);
     }
-    if (spec.op === 'homeBox.call') {
-      // Ephemeral (Whombat keeps no Home tables or Postgres receipts). `tunnel.send` is bounded by the tunnel's
-      // in-flight piece window and per-session tunnel cap so bulk transfers aren't throttled by the generic ephemeral
-      // limit; discovery and link-management calls share the stricter budget so nobody can flood LAN mDNS scans.
-      const innerCall =
-        request.input && typeof request.input === 'object'
-          ? (request.input as { call?: unknown }).call
-          : undefined;
-      if (innerCall !== 'tunnel.send' && !this.ephemeralLimiter.take(principal.peerId))
-        return errorOf('rate_limited', 'Too many requests. Wait a minute.');
-      if (
-        (innerCall === 'join.find' ||
-          innerCall === 'boxes.add' ||
-          innerCall === 'unlink' ||
-          innerCall === 'ha.candidates' ||
-          innerCall === 'ha.handOver') &&
-        !this.limiter.take(principal.peerId)
-      )
-        return errorOf('rate_limited', 'Too many requests. Wait a minute.');
-      if (control.cancelled) return errorAnswer(new CancelledBeforeAccept(), this.services);
-      if (control.deadlineAt && control.deadlineAt <= this.services.clock())
-        return errorAnswer(new DeadlineExceeded(), this.services);
-      if (!(await this.services.maintenance.opened()))
-        return errorOf('unavailable', 'The appliance is getting ready for an update. Try again in a moment.');
-      return this.run(spec, principal, request.input, control.session);
-    }
+    if (spec.op === 'homeBox.call')
+      return errorOf('not_implemented', 'Whombat Home is no longer linked through Whombat.');
     // The enrollment budget: every request of a device that isn't enrolled, and every enrollment request of one that
     // is, so an enrolled device can't make codes, pairings or tries without end either.
     if (
@@ -1236,8 +1206,7 @@ export class SessionDispatcher {
       (BOX_PASSKEY_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
       (PERSONAL_PASSKEY_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
       (MEMBERS_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
-      (VIEWING_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
-      (HOME_BOX_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op];
+      (VIEWING_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op];
     if (!handler) throw new ApiError('not_implemented', `${spec.op} isn’t available on this appliance yet.`);
     // A page the box serves can't run a passkey ceremony (direct-connection.md DC-11): say so rather than fail later.
     // A community box's passkeys work only on its Tailscale page while that has HTTPS (HE-S230).
@@ -1265,7 +1234,6 @@ export class SessionDispatcher {
         link: this.link,
         pushTokens: this.pushTokens,
         linkEmail: this.linkEmail,
-        homeBox: this.homeBox,
       },
       input,
     );

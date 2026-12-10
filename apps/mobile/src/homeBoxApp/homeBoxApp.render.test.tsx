@@ -31,7 +31,6 @@ import { act } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../data/BurrowProvider';
 import { FIXTURE_BURROW } from '../data/config';
-import { demoWhombatHomeApi } from '../fixtures/homeBoxApp';
 import { useI18n } from '../i18n';
 import { renderOnPhone } from '../test/render';
 import { HomeBoxAddPage } from './AddPage';
@@ -43,7 +42,6 @@ import { HomeBoxPeoplePage } from './PeoplePage';
 import { HomeBoxSettingsPage } from './SettingsPage';
 import { HomeBoxSwitchRows } from './SwitchRows';
 import { memoryHomeIdentityStore } from './stores';
-import { WhombatHomeV2Page } from './WhombatHomePage';
 
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
 // The move's Home Assistant mark is drawn with react-native-svg, which a test doesn't load.
@@ -446,9 +444,6 @@ describe('Whombat Home on the phone', () => {
       linked: null,
     }));
     const deps: HomeJoinDeps = {
-      find: async () => [],
-      join: async () => ({ ok: false, error: { code: 'unreachable', since: new Date().toISOString() } }),
-      invite: async () => ({ ok: false, error: { code: 'already_joined' } }),
       inviteDirect: direct,
     };
     const link = homeInviteLink({
@@ -474,19 +469,21 @@ describe('Whombat Home on the phone', () => {
     });
   });
 
-  it('joins through the person’s Whombat and waits with the Home box’s code on screen', async () => {
+  it('joins directly on the home network and waits with the Home box’s code on screen', async () => {
     const until = new Date(Date.now() + 10 * 60_000).toISOString();
     let stopped: AbortSignal | null = null;
     const deps: HomeJoinDeps = {
-      find: async () => [
-        { box: 'hbx-kitchen', address: '10.100.20.40', since: new Date().toISOString(), claimed: true },
-      ],
-      join: ({ onWaiting, signal }) => {
+      findNearby: async () => ({
+        ok: true,
+        boxes: [
+          { box: 'hbx-kitchen', address: '10.100.20.40', since: new Date().toISOString(), claimed: true },
+        ],
+      }),
+      joinDirect: ({ onWaiting, signal }) => {
         stopped = signal;
         onWaiting({ until, code: '4821', home: 'Linden Lane' });
         return new Promise(() => {});
       },
-      invite: async () => ({ ok: false, error: { code: 'already_joined' } }),
       inviteDirect: async () => ({ ok: false, error: { code: 'already_joined' } }),
     };
     const screen = await renderOnPhone(
@@ -516,31 +513,5 @@ describe('Whombat Home on the phone', () => {
       ?.press();
     expect((stopped as AbortSignal | null)?.aborted).toBe(true);
     expect(screen.texts()).not.toContain('4821');
-  });
-
-  it('lists the Home boxes a Whombat links in its Settings, with Open and Remove', async () => {
-    const fake = createFakeHomeApp({ as: 'owner', via: HOME_WHOMBAT });
-    const name = homeBoxName(fake.entry());
-    const opened: string[] = [];
-    const screen = await renderOnPhone(
-      <WhombatHomeV2Page
-        api={demoWhombatHomeApi(fake)}
-        whombat={HOME_WHOMBAT.device}
-        whombatName={HOME_WHOMBAT.name}
-        owner
-        onOpen={(box) => opened.push(box)}
-        onAdd={() => {}}
-      />,
-    );
-    await screen.settle();
-    expect(screen.texts()).toContain(name);
-    const labels = screen.buttons().map((b) => b.label);
-    expect(labels).toContain(fillWords(W.whombat.unlink, { whombat: HOME_WHOMBAT.name }));
-    expect(labels).toContain(W.whombat.add);
-    await screen
-      .buttons()
-      .find((b) => b.label === `${W.whombat.open}: ${name}`)
-      ?.press();
-    expect(opened).toEqual([fake.box]);
   });
 });

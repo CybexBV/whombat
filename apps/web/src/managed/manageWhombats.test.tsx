@@ -158,7 +158,7 @@ describe('opening, and letting this browser in', () => {
   });
 
   it('says Online only while its own connection is open', () => {
-    const reach = vi.fn((): WhombatReach => ({ open: true, owner: false, burrow: 'bur_home', homes: null }));
+    const reach = vi.fn((): WhombatReach => ({ open: true, owner: false, burrow: 'bur_home' }));
     page({ hosted: [{ ...live, lastSeenAt: null }], known: [known('dev_new')], reach, onOpenBox: vi.fn() });
     expect(within(rowOf('dev_new')).getByText(HOME_TEXT.online)).toBeTruthy();
   });
@@ -170,7 +170,7 @@ describe('⋯ beside a Whombat', () => {
   it('its owner renames it and opens its purpose and colour; forgetting asks first', async () => {
     const user = userEvent.setup({ delay: null });
     const onOpenBox = vi.fn();
-    const reach = (): WhombatReach => ({ open: true, owner: true, burrow: 'bur_home', homes: null });
+    const reach = (): WhombatReach => ({ open: true, owner: true, burrow: 'bur_home' });
     const { onForget } = page({
       hosted: two,
       known: [known('dev_new'), known('dev_two')],
@@ -192,7 +192,7 @@ describe('⋯ beside a Whombat', () => {
 
   it('someone who doesn’t own it: no purpose and colour', async () => {
     const user = userEvent.setup({ delay: null });
-    const reach = (): WhombatReach => ({ open: true, owner: false, burrow: 'bur_home', homes: null });
+    const reach = (): WhombatReach => ({ open: true, owner: false, burrow: 'bur_home' });
     page({ hosted: two, known: [known('dev_new'), known('dev_two')], reach, onOpenBox: vi.fn() });
     const menu = await more(user, 'New Whombat');
     expect(within(menu).queryByRole('button', { name: HOME_TEXT.actions.look })).toBeNull();
@@ -386,10 +386,10 @@ describe('a Whombat Home without a Whombat', () => {
     const { onPhone } = page({ homes: [] });
     expect(screen.getByRole('heading', { name: HOME_TEXT.emptyTitle })).toBeTruthy();
     const section = screen.getByRole('region', { name: HOME_TEXT.addHome.label });
-    // The facts of the explanation: a phone with the app, on the same Wi-Fi, the six letters; then it opens here.
+    // Explains Link-first code entry above, and phone-app fallback on Wi-Fi for an offline box.
+    expect(section.textContent).toMatch(/Whombat Link/);
     expect(section.textContent).toMatch(/phone/);
     expect(section.textContent).toMatch(/Wi-Fi/);
-    expect(section.textContent).toMatch(/six letters/);
     expect(within(section).getByText(HOME_TEXT.addHome.later)).toBeTruthy();
     const android = within(section).getByRole('link', { name: HOME_TEXT.addHome.android });
     expect(android.getAttribute('href')).toBe('/mobile');
@@ -458,5 +458,28 @@ describe('a Whombat Home without a Whombat', () => {
     await user.click(within(section).getByRole('button', { name: words.removeIt }));
     await waitFor(() => expect(screen.queryByRole('region', { name: homesTitle })).toBeNull());
     expect(kept()).toEqual([]);
+  });
+
+  it('an unclaimed Whombat Home with a claimUrl shows Claim and opens /add?claim=<device>', async () => {
+    const user = userEvent.setup({ delay: null });
+    const unclaimedHome: LinkAccount['boxes'][number] = {
+      device: 'wb-home-unclaimed',
+      name: null,
+      state: 'on',
+      since: now - 60,
+      graceEndsAt: null,
+      label: 'linden',
+      host: FAKE_HOME_OWN_HOST,
+      claimUrl: `https://${FAKE_HOME_OWN_HOST}/c/kxqmtr`,
+      lastSeenAt: now,
+      kind: 'homebox',
+    };
+    const go = flow({ linkAccount: async () => ({ ...noLink, boxes: [unclaimedHome] }) });
+    const claimLink = await screen.findByRole('link', {
+      name: `${HOME_TEXT.homeBox.claim} ${HOME_TEXT.homeBox.name}`,
+    });
+    expect(claimLink.getAttribute('href')).toBe('/add?claim=wb-home-unclaimed');
+    await user.click(claimLink);
+    expect(go).toHaveBeenCalledWith('/add?claim=wb-home-unclaimed');
   });
 });

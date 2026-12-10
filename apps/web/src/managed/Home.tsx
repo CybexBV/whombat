@@ -5,12 +5,7 @@
  * with the logo and the account's menu. The containers talk to control; the screens only show what they are given.
  */
 import { WhombatLogo } from '@whombat/brand/logo';
-import {
-  homeBoxPath,
-  type ManageHomeRow,
-  ownHomeBoxOfLinked,
-  removeManageHome,
-} from '@whombat/client/home-box-app';
+import { homeBoxPath, type ManageHomeRow, ownHomeBoxOfLinked } from '@whombat/client/home-box-app';
 import {
   type ApplianceRegistry,
   type ApplianceSummary,
@@ -68,7 +63,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Button, ButtonLink, IconButton } from '../components/Button';
+import { Button, IconButton } from '../components/Button';
 import { cx } from '../components/cx';
 import { Icon } from '../components/Icon';
 import { Input } from '../components/Input';
@@ -79,6 +74,7 @@ import { ACCOUNT_TEXT, HOME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientW
 import { currentLocale } from '../i18n/provider';
 import type { DirectEnvironment, ManagedEnvironment } from './connect';
 import { AddHomeBox, FirstWhombat } from './FirstWhombat';
+import { HomeOpenButton as OpenButton } from './HomeOpenButton';
 import styles from './home.module.css';
 import type { EndpointKey } from './keys';
 import {
@@ -248,6 +244,8 @@ export interface HomeScreenProps extends Omit<AccountFrameProps, 'children' | 'o
   homeKeyOf?: (box: LinkedBox) => string | null;
   /** Opens a Whombat Home box's own pages (`/homebox/<key>`) in this tab; absent: its link loads the page. */
   onOpenHomeBox?: (box: string) => void;
+  /** Opens the direct claim screen (`/add?claim=<device>`) for an unclaimed Whombat Home box. */
+  onClaimHome?: (device: string) => void;
   /** One-touch “Open all with your passkey” when Link boxes aren't all open in this browser yet. */
   openAllPasskey?: {
     busy: boolean;
@@ -475,103 +473,6 @@ function Purpose({ known }: { known: KnownAppliance | null }) {
   );
 }
 
-function OpenButton({
-  row,
-  size,
-  variant,
-  label,
-  onOpen,
-  onPrepare,
-  onOpenBox,
-  onOpenHomeBox,
-  className,
-}: {
-  row: HomeRow;
-  size: 'sm' | 'xl';
-  variant: 'primary' | 'secondary';
-  label: string;
-  onOpen: (row: HomeRow) => void;
-  onPrepare?: ((row: HomeRow) => void) | undefined;
-  onOpenBox?: ((device: string, path?: string) => void) | undefined;
-  onOpenHomeBox?: ((box: string) => void) | undefined;
-  className?: string;
-}) {
-  const end = <Icon icon={ArrowRight} size={size === 'xl' ? 16 : 15} />;
-  if (row.open?.kind === 'home') {
-    const box = row.open.box;
-    return (
-      <ButtonLink
-        variant={variant}
-        size={size}
-        href={homeBoxPath(box)}
-        iconEnd={end}
-        className={className}
-        aria-label={HOME_TEXT.openName(row.name)}
-        onClick={(event) => {
-          onOpen(row);
-          if (!onOpenHomeBox) return;
-          event.preventDefault();
-          onOpenHomeBox(box);
-        }}
-        data-testid="home-open"
-      >
-        {label}
-      </ButtonLink>
-    );
-  }
-  // An older organization's Whombat opens through this site's own way (below): it checks the Whombat is still the one
-  // the directory names, and uses the connection started while Open was pointed at.
-  const known = row.known?.enrolled && row.open?.kind !== 'here' ? row.known : null;
-  if (known && onOpenBox)
-    return (
-      <Button
-        variant={variant}
-        size={size}
-        iconEnd={end}
-        className={className}
-        aria-label={HOME_TEXT.openName(row.name)}
-        onClick={() => {
-          onOpen(row);
-          onOpenBox(known.device);
-        }}
-        data-testid="home-open"
-      >
-        {label}
-      </Button>
-    );
-  if (!row.open) return null;
-  if (row.open.kind === 'url')
-    return (
-      <ButtonLink
-        variant={variant}
-        size={size}
-        href={row.open.url}
-        iconEnd={end}
-        className={className}
-        aria-label={HOME_TEXT.openName(row.name)}
-        onClick={() => onOpen(row)}
-        data-testid="home-open"
-      >
-        {label}
-      </ButtonLink>
-    );
-  return (
-    <Button
-      variant={variant}
-      size={size}
-      iconEnd={end}
-      className={className}
-      aria-label={HOME_TEXT.openName(row.name)}
-      onPointerEnter={() => onPrepare?.(row)}
-      onFocus={() => onPrepare?.(row)}
-      onClick={() => onOpen(row)}
-      data-testid="home-open"
-    >
-      {label}
-    </Button>
-  );
-}
-
 /** “Let this browser in”, in Open's place: opening an older organization's Whombat here lets this browser in first. */
 function LetInButton({
   row,
@@ -666,6 +567,7 @@ function OnlyWhombat(props: RowProps) {
           onPrepare={props.onPrepare}
           onOpenBox={onOpenBox}
           onOpenHomeBox={props.onOpenHomeBox}
+          onClaimHome={props.onClaimHome}
           className={styles.heroOpen}
         />
       ) : null}
@@ -730,6 +632,7 @@ function WhombatRow(props: RowProps & { lead: boolean }) {
                     onPrepare={props.onPrepare}
                     onOpenBox={onOpenBox}
                     onOpenHomeBox={props.onOpenHomeBox}
+                    onClaimHome={props.onClaimHome}
                   />
                 ) : null}
                 <MoreMenu {...props} actions={view.actions} />
@@ -1034,12 +937,7 @@ export function HomeFlow({
   const enrolledList = useMemo(() => known.filter((a) => a.enrolled), [known]);
   const live = useManageReach({ env, keyPair, registry, known });
   const own = useOwnHomeBoxes();
-  const homes = useManageHomes({
-    known,
-    reach: live.reach,
-    prefer: registry?.lastUsed() ?? null,
-    own: own.list,
-  });
+  const homes = useManageHomes({ own: own.list });
   // A Home box opens on its own pages, never inside a Whombat's: it works without one.
   const openHome = (home: ManageHomeRow) => {
     if (home.opens) onOpenHomePage(homeBoxPath(home.box));
@@ -1180,11 +1078,13 @@ export function HomeFlow({
       reach={live.reach}
       homes={homes}
       onOpenHome={openHome}
-      onRemoveHome={(home) =>
-        removeManageHome(home, { unlink: live.unlinkHome, forget: (box) => own.store.remove(box) })
-      }
+      onRemoveHome={async (home) => {
+        own.store.remove(home.box);
+        return [];
+      }}
       homeKeyOf={homeKeyOf}
       onOpenHomeBox={(box) => onOpenHomePage(homeBoxPath(box))}
+      onClaimHome={(device) => onOpenHomePage(`/add?claim=${encodeURIComponent(device)}`)}
       {...(onOpenBox && { onOpenBox })}
       {...(hasUnenrolledLinkBox && {
         openAllPasskey: {

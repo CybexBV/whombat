@@ -33,7 +33,6 @@ import { renderOnPhone } from '../test/render';
 import { HomeBoxAddPage } from './AddPage';
 import { type HomeAccount, HomeAccountContext } from './account';
 import { type HomeDevice, HomeDeviceContext } from './device';
-import { type HomeWhombat, HomeWhombatsContext } from './entries';
 import type { HomeBoxHere } from './here';
 import type { HomeJoinDeps } from './joinDeps';
 import { OwnLinkOffer, OwnLinkPart } from './OwnLinkPart';
@@ -134,9 +133,6 @@ function directDeps(
     linked: null,
   }));
   const deps: HomeJoinDeps = {
-    find: vi.fn(async () => []),
-    join: vi.fn(),
-    invite: vi.fn(),
     inviteDirect: vi.fn(),
     findNearby: vi.fn(async () => nearby),
     joinDirect,
@@ -187,7 +183,6 @@ describe('adding a Whombat Home with no Whombat', () => {
     expect(joinDirect).toHaveBeenCalledWith(
       expect.objectContaining({ address: '192.168.1.40', letters: 'KXQMTR', name: 'Noor' }),
     );
-    expect(deps.join).not.toHaveBeenCalled();
     expect(device.own.list()).toEqual([
       expect.objectContaining({ box: BOX, address: '192.168.1.40', handle: 'nhzrp4zb', ownLink: false }),
     ]);
@@ -240,43 +235,6 @@ describe('adding a Whombat Home with no Whombat', () => {
     expect(device.own.list()[0]).toMatchObject({ address: '192.168.1.40', handle: 'nhzrp4zb' });
   });
 
-  it('looks with this phone first beside the person’s Whombat, which stays a choice', async () => {
-    const whombat: HomeWhombat = {
-      device: 'dev_home',
-      name: 'Home Whombat',
-      session: null,
-      peerId: null,
-      owner: true,
-      speaks: true,
-      online: true,
-      boxes: [],
-    };
-    const { deps } = directDeps({ ok: true, boxes: [] });
-    const screen = await renderOnPhone(
-      <HomeDeviceContext.Provider value={noWhombatPhone()}>
-        <HomeWhombatsContext.Provider
-          value={{ whombats: [whombat], current: null, sessionOf: () => null, refresh: () => {} }}
-        >
-          <HomeBoxAddPage deps={deps} onOpen={() => {}} />
-        </HomeWhombatsContext.Provider>
-      </HomeDeviceContext.Provider>,
-    );
-    await screen.settle();
-    const ways = () => screen.all('Pressable').filter((n) => n.props.accessibilityRole === 'radio');
-    expect(ways().map((n) => [n.props.accessibilityLabel, n.props.accessibilityState.checked])).toEqual([
-      [`${S.thisPhone}. ${S.thisPhoneLine}`, true],
-      ['Home Whombat', false],
-    ]);
-    expect(deps.findNearby).toHaveBeenCalled();
-    expect(deps.find).not.toHaveBeenCalled();
-    await act(async () => {
-      ways()[1]?.props.onPress?.({});
-    });
-    await screen.settle();
-    expect(deps.find).toHaveBeenCalledWith(expect.objectContaining({ device: 'dev_home' }));
-    await screen.unmount();
-  });
-
   it('doesn’t offer the own Link to someone who joined as a member', async () => {
     scope.here = hereWithLink({ on: false, state: 'off', since: null });
     const { deps } = directDeps(
@@ -298,7 +256,7 @@ describe('adding a Whombat Home with no Whombat', () => {
     await screen.unmount();
   });
 
-  it('offers the person’s passkey right after joining, before the own Link, and skips it on “Not now”', async () => {
+  it('offers the own Link before the passkey, and defaults to creating a passkey when none is saved yet', async () => {
     scope.here = hereWithLink({ on: false, state: 'off', since: null });
     const { deps } = directDeps({
       ok: true,
@@ -312,16 +270,22 @@ describe('adding a Whombat Home with no Whombat', () => {
     await screen.settle();
     await typeLetters(screen);
     await pressLabel(screen, W.join.submit);
-    expect(screen.texts()).toContain(W.passkey.offerTitle);
-    expect(screen.buttons().some((b) => b.label === W.passkey.use)).toBe(true);
-    // Nothing else asks yet, and it doesn't open before the person answers.
-    expect(screen.texts()).not.toContain(S.offerTitle);
+    // Own Link is offered first so it can be enabled before passkey setup.
+    expect(screen.texts()).toContain(S.offerTitle);
+    expect(screen.texts()).not.toContain(W.passkey.offerTitle);
     expect(screen.buttons().some((b) => b.label === fillWords(W.join.open, { home: 'Linden Lane' }))).toBe(
       false,
     );
+    await pressLabel(screen, S.offerLater);
+    expect(screen.texts()).not.toContain(S.offerTitle);
+    // No saved passkey list yet: defaults to creating a passkey, with a toggle for an existing one.
+    expect(screen.texts()).toContain(W.passkey.offerTitle);
+    expect(screen.buttons().some((b) => b.label === W.passkey.make)).toBe(true);
     await pressLabel(screen, W.passkey.later);
     expect(screen.texts()).not.toContain(W.passkey.offerTitle);
-    expect(screen.texts()).toContain(S.offerTitle);
+    expect(screen.buttons().some((b) => b.label === fillWords(W.join.open, { home: 'Linden Lane' }))).toBe(
+      true,
+    );
     await screen.unmount();
   });
 
@@ -472,17 +436,12 @@ describe('the own Link’s account code', () => {
     await screen.unmount();
   });
 
-  it('says to turn the Link on for updates while it’s off and no Whombat carries the Home box', async () => {
+  it('says to turn the Link on for updates while it’s off', async () => {
     const off = { on: false, state: 'off', since: null };
     const alone = await renderOnPhone(<OwnLinkPart here={hereWithLink(off)} offerLink />);
     await alone.settle();
     expect(alone.texts()).toContain(S.getUpdates);
     await alone.unmount();
-
-    const carried = await renderOnPhone(<OwnLinkPart here={hereWithLink(off, true)} offerLink />);
-    await carried.settle();
-    expect(carried.texts()).not.toContain(S.getUpdates);
-    await carried.unmount();
   });
 });
 

@@ -160,7 +160,6 @@ const LISTS = new Set([
   'SettingsUpdates',
   'SettingsDesk',
   'SettingsHardware',
-  'SettingsHomeBox',
   'SettingsNews',
   'SettingsHelp',
   // Search, with what was typed (phone-shell-final.md).

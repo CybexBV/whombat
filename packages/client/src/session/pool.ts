@@ -23,7 +23,6 @@ import {
   needsYouGroupOf,
   topics,
 } from '@whombat/core';
-import { whombatHomeApi, whombatSpeaksHomeV2 } from '../homeBox/v2/whombat';
 import { createClient, type WhombatClient } from '../http/client';
 import type { KnownAppliance } from '../managed/registry';
 import { healthToneFromThings } from '../unified/switch';
@@ -449,21 +448,13 @@ export function createSessionPool(options: SessionPoolOptions): SessionPool {
         return;
       }
 
-      const speaksHomeV2 = entry.session ? whombatSpeaksHomeV2(st.info.protocol) : false;
-      // Fetch bootstrap, overview, channels, and Home boxes in parallel so pool summary refresh takes 1 RTT instead of 2.
+      // Fetch bootstrap, overview, and channels in parallel so pool summary refresh takes 1 RTT instead of 2.
       const bootPromise = entry.client.conversations
         .bootstrap({ params: { burrow: slug } })
         .then((value) => ({ ok: true as const, value }))
         .catch((error: unknown) => ({ ok: false as const, error }));
       const overviewPromise = entry.client.home.overview({ params: { burrow: slug } }).catch(() => null);
       const channelsPromise = entry.client.channels.list({ params: { burrow: slug } }).catch(() => null);
-      const homeBoxesPromise =
-        speaksHomeV2 && entry.session
-          ? whombatHomeApi(entry.session)
-              .call('boxes', {})
-              .then((res) => res.boxes)
-              .catch(() => null)
-          : Promise.resolve(null);
 
       const bootOutcome = await bootPromise;
       if (!bootOutcome.ok) {
@@ -474,11 +465,7 @@ export function createSessionPool(options: SessionPoolOptions): SessionPool {
         throw bootOutcome.error;
       }
       const boot = bootOutcome.value;
-      const [overview, channelList, homeBoxesRes] = await Promise.all([
-        overviewPromise,
-        channelsPromise,
-        homeBoxesPromise,
-      ]);
+      const [overview, channelList] = await Promise.all([overviewPromise, channelsPromise]);
       if (closed || !entries.has(entry.appliance.device)) return;
 
       const burrow = boot.burrow;
@@ -525,7 +512,7 @@ export function createSessionPool(options: SessionPoolOptions): SessionPool {
         unreadChatCount,
         updatedAt: boot.serverTime || new Date().toISOString(),
         error: null,
-        homeBoxes: speaksHomeV2 ? (homeBoxesRes ?? entry.snapshot.homeBoxes ?? null) : null,
+        homeBoxes: null,
       });
 
       options.onMetadata?.({

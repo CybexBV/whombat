@@ -54,7 +54,7 @@ export function OwnLinkPart({
   const view = homeOwnLinkView(read.data, rawLocale, { offerLink });
   const account = useHomeAccount();
   const more = ownLinkAccountView(read.data, {
-    carried: (here.entry?.via.length ?? 0) > 0,
+    carried: false,
     account: account !== null,
     offerLink,
     locale: rawLocale,
@@ -163,7 +163,7 @@ export function OwnLinkOffer({
   const account = useHomeAccount();
   const view = homeOwnLinkView(read.data, rawLocale);
   const more = ownLinkAccountView(read.data, {
-    carried: (here.entry?.via.length ?? 0) > 0,
+    carried: false,
     account: account !== null,
     offerLink,
     locale: rawLocale,

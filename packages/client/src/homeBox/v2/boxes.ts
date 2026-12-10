@@ -111,90 +111,39 @@ export interface HomeBoxEntry {
 }
 
 /**
- * The person's Home boxes: those their Whombats link and those this device joined, each once by key. The order is the
- * pool's (each Whombat's own order), then the device's own list. The browser (`app: 'web'`) never tries the home
- * network. A Home box only waiting for the owner's yes is listed as waiting, with nothing to try.
+ * The person's Home boxes: those this device joined itself, each once by key. Every Home box works independently (no
+ * Whombat Appliance links or tunnels it). The browser (`app: 'web'`) never tries the home network.
  */
 export function homeBoxEntries(input: {
-  whombats: readonly WhombatLinks[];
+  whombats?: readonly WhombatLinks[];
   own: readonly OwnHomeBox[];
   app: 'phone' | 'web';
 }): HomeBoxEntry[] {
   const entries = new Map<string, HomeBoxEntry>();
-  const entryFor = (box: string, fingerprint: string, name: string | null): HomeBoxEntry => {
-    let entry = entries.get(box);
-    if (!entry) {
-      entry = {
-        kind: HOME_BOX_KIND,
-        box,
-        fingerprint,
-        name,
-        state: 'waiting',
-        until: null,
-        you: null,
-        via: [],
-        reach: [],
-      };
-      entries.set(box, entry);
-    }
-    return entry;
-  };
-
-  for (const whombat of input.whombats) {
-    for (const linked of whombat.boxes ?? []) {
-      if (linked.state === 'waiting_approval') {
-        const entry = entryFor(linked.box, linked.fingerprint, null);
-        // Timestamps carry their own offsets, so they compare as times, not as text.
-        if (
-          entry.state === 'waiting' &&
-          (entry.until === null || Date.parse(linked.until) > Date.parse(entry.until))
-        )
-          entry.until = linked.until;
-        continue;
-      }
-      const entry = entryFor(linked.box, linked.fingerprint, linked.name);
-      // The first Whombat that links it names it: each heard the name from the Home box itself.
-      if (entry.state === 'waiting') {
-        entry.name = linked.name;
-        entry.you = linked.you;
-      }
-      entry.state = 'ready';
-      entry.until = null;
-      entry.via.push({
-        device: whombat.device,
-        name: whombat.name,
-        link: whombat.online ? linked.link.state : 'unknown',
-        since: whombat.online ? linked.link.since : null,
-        jobs: linked.jobs,
-      });
-    }
-  }
-
   for (const own of input.own) {
-    const entry = entryFor(own.box, own.fingerprint, own.name);
-    if (entry.state === 'waiting') entry.name = own.name;
-    entry.state = 'ready';
-    entry.until = null;
-  }
-
-  const ownByBox = new Map(input.own.map((own) => [own.box, own]));
-  for (const entry of entries.values()) {
-    if (entry.state === 'waiting') continue;
-    const own = ownByBox.get(entry.box);
-    if (input.app === 'phone' && own?.address)
-      entry.reach.push({ route: 'home_network', address: own.address, handle: own.handle });
-    // The own Link is a way only with somewhere to open it: its own address, or its device for a relay ticket. Until
-    // the Home box has either, the row says it can't be reached rather than promising a way that can't open.
-    if (own?.ownLink && (own.host || own.device)) {
-      entry.reach.push({
+    if (entries.has(own.box)) continue;
+    const reach: HomeBoxReach[] = [];
+    if (input.app === 'phone' && own.address) {
+      reach.push({ route: 'home_network', address: own.address, handle: own.handle });
+    }
+    if (own.ownLink && (own.host || own.device)) {
+      reach.push({
         route: 'own_link',
         ...(own.host ? { host: own.host } : {}),
         ...(own.device ? { device: own.device } : {}),
       });
     }
-    // A Whombat that links it comes last: the Home box's own ways first, so it never needs a Whombat to be reached.
-    for (const via of entry.via)
-      if (via.link === 'connected') entry.reach.push({ route: 'whombat', device: via.device });
+    entries.set(own.box, {
+      kind: HOME_BOX_KIND,
+      box: own.box,
+      fingerprint: own.fingerprint,
+      name: own.name,
+      state: 'ready',
+      until: null,
+      you: null,
+      via: [],
+      reach,
+    });
   }
   return [...entries.values()];
 }

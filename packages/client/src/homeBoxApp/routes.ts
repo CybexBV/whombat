@@ -15,7 +15,6 @@ import {
 import type { WebSocketLike } from '@whombat/secure-channel';
 import type { HomeBoxReach } from '../homeBox/v2/boxes';
 import type { HomeRouteOpener, HomeSealedPipe } from '../homeBox/v2/session';
-import { openWhombatTunnelPipe } from '../homeBox/v2/tunnel-pipe';
 import { dialRelay, type RelaySocket, type RelaySocketFactory, type Ticket } from '../session/connector';
 import type { ApplianceSession } from '../session/types';
 
@@ -75,19 +74,47 @@ export async function openHomeNetworkLettersPipe(
 /**
  * The Home box's own-address WebSocket URL for one channel (`/app`, `/letters`, `/link`).
  * Accepts either a bare hostname (`linden.whombat.app`) or an explicit origin/URL (for tests).
+ * When `claim` is given on `/letters`, appends `?claim=<secret>` for claiming an unclaimed Home box.
  */
-export function ownAddressHomeUrl(hostOrUrl: string, channel: HomeChannel = 'app'): string {
+export function ownAddressHomeUrl(
+  hostOrUrl: string,
+  channel: HomeChannel = 'app',
+  claim?: string | null,
+): string {
   const trimmed = hostOrUrl.trim().replace(/\/+$/, '');
+  const suffix = channel === 'letters' && claim ? `?claim=${encodeURIComponent(claim)}` : '';
   if (/^wss?:\/\//i.test(trimmed)) {
     const parsed = new URL(trimmed);
-    return `${parsed.origin}/${channel}`;
+    return `${parsed.origin}/${channel}${suffix}`;
   }
   if (/^https?:\/\//i.test(trimmed)) {
     const parsed = new URL(trimmed);
     parsed.protocol = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
-    return `${parsed.origin}/${channel}`;
+    return `${parsed.origin}/${channel}${suffix}`;
   }
-  return `wss://${trimmed}/${channel}`;
+  return `wss://${trimmed}/${channel}${suffix}`;
+}
+
+const CLAIM_SECRET = /^[abcdefghjkmnpqrtvwxy]{6}$/;
+
+/**
+ * Extracts `{ host, claim }` from a Home box's own-address claim URL (`https://<host>/c/<6-letter-secret>`), or null
+ * when the URL isn't a valid claim link.
+ */
+export function parseHomeClaimUrl(
+  claimUrl: string | null | undefined,
+): { host: string; claim: string } | null {
+  if (!claimUrl) return null;
+  try {
+    const parsed = new URL(claimUrl);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    const match = /^\/c\/([^/]+)$/.exec(parsed.pathname);
+    const claim = match?.[1]?.trim().toLowerCase() ?? '';
+    if (!CLAIM_SECRET.test(claim) || !parsed.hostname) return null;
+    return { host: parsed.host.toLowerCase(), claim };
+  } catch {
+    return null;
+  }
 }
 
 function defaultWebSocket(url: string): WebSocketLike {
@@ -231,6 +258,8 @@ export interface OpenOwnAddressHomePipeOptions {
   /** Own address hostname (`linden.whombat.app`) or WebSocket/HTTP origin URL. */
   host: string;
   channel?: HomeChannel;
+  /** Unclaimed box claim secret (`?claim=<secret>` on `/letters`). */
+  claim?: string | null;
   webSocket?: (url: string) => WebSocketLike;
   timeoutMs?: number;
 }
@@ -240,7 +269,7 @@ export async function openOwnAddressHomePipe(
   options: OpenOwnAddressHomePipeOptions,
 ): Promise<HomeSealedPipe> {
   const make = options.webSocket ?? defaultWebSocket;
-  const url = ownAddressHomeUrl(options.host, options.channel ?? 'app');
+  const url = ownAddressHomeUrl(options.host, options.channel ?? 'app', options.claim);
   const socket = await openWebSocket(make, url, options.timeoutMs ?? 10_000);
   return webSocketHomePipe(socket, 'own_link');
 }
@@ -286,6 +315,8 @@ export async function openRelayHomePipe(options: OpenRelayHomePipeOptions): Prom
 export interface HomeOwnLinkTarget {
   /** Own address hostname (`linden.whombat.app`) or origin URL (`wss://…`, `https://…`). */
   host?: string | null;
+  /** Unclaimed box claim secret (`?claim=<secret>` on `/letters`). */
+  claim?: string | null;
   /** Relay admission ticket source (when the Home box is in the person's Whombat Link account). */
   ticket?: () => Promise<Ticket>;
 }
@@ -323,6 +354,7 @@ export async function openHomeOwnLinkPipe(
       return await openOwnAddressHomePipe({
         host: target.host,
         channel,
+        ...(target.claim ? { claim: target.claim } : {}),
         ...(options.ownAddressSocket ? { webSocket: options.ownAddressSocket } : {}),
         timeoutMs,
       });
@@ -347,30 +379,25 @@ export async function openHomeOwnLinkPipe(
 }
 
 export interface HomeRouteOpenerOptions {
-  /** The session to a Whombat of the person's pool, or null when the app holds none to it now. */
-  whombat: (device: string) => ApplianceSession | null;
+  /** Legacy callback (unused now that Whombat Home opens directly without tunneling through a Whombat). */
+  whombat?: (device: string) => ApplianceSession | null;
   /** Makes a WebSocket (the phone's home network); absent where the app can't reach the home network (a browser). */
   webSocket?: (url: string) => WebSocketLike;
   /** Reaching a Home box directly through its own Link (own address and/or Whombat's relay). */
   ownLink?: HomeOwnLinkOptions;
   lang?: () => string | null | undefined;
-  /** Told which way opened, so the app can say “Through Home Whombat” or “Through its own Link”. */
+  /** Told which way opened, so the app can say “On your home network” or “Through its own Link”. */
   onOpened?: (reach: HomeBoxReach) => void;
 }
 
-/** Opens a pipe over each kind of way the app may try; a way it can't use now is refused, and the next is tried. */
+/** Opens a pipe over each direct way the app may try (home network or own Link); a way it can't use is refused. */
 export function homeRouteOpener(options: HomeRouteOpenerOptions): HomeRouteOpener {
   return async (box, reach) => {
     let pipe: HomeSealedPipe;
     if (reach.route === 'whombat') {
-      const session = options.whombat(reach.device);
-      if (session?.state().status !== 'open') throw new Error('Whombat not connected');
-      pipe = await openWhombatTunnelPipe({
-        session,
-        to: { to: 'home_box', box: box as never },
-        ...(options.lang && { lang: options.lang }),
-      });
-    } else if (reach.route === 'home_network') {
+      throw new Error('Whombat Home opens directly');
+    }
+    if (reach.route === 'home_network') {
       if (!options.webSocket) throw new Error('The home network is out of reach here');
       const socket = await openWebSocket(options.webSocket, homeNetworkAppUrl(reach.address));
       pipe = webSocketHomePipe(socket, 'home_network');

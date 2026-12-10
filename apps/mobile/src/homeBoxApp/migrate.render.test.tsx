@@ -10,11 +10,9 @@ import {
   fillWords,
   type HomeOverview,
   homeAppApi,
-  homeBoxAppWords,
   homeBoxName,
   homeBoxStatus,
   homeConnectionView,
-  homeInviteLink,
   homeMigrateWords,
   homePowers,
   homeSessionApi,
@@ -22,7 +20,6 @@ import {
 } from '@whombat/client/home-box-app';
 import {
   createFakeHomeApp,
-  FAKE_HOME_OWN_HOST,
   type FakeHomePerson,
   type FakeMigrationScenario,
 } from '@whombat/client/home-box-app/fake';
@@ -35,10 +32,8 @@ import { FIXTURE_BURROW } from '../data/config';
 import { demoHomeDevice } from '../fixtures/homeBoxApp';
 import { HomeBringInScreen } from '../screens/homeBox/HomeBringInScreen';
 import { renderOnPhone } from '../test/render';
-import { HomeBoxAddPage } from './AddPage';
 import { type HomeDevice, HomeDeviceContext } from './device';
 import { type HomeBoxHere, HomeBoxHereProvider } from './here';
-import type { HomeJoinDeps } from './joinDeps';
 import { HomeBoxMigratePage } from './MigratePage';
 import { HomeMigrateCard } from './migrateParts';
 import { HomeBoxSettingsPage } from './SettingsPage';
@@ -116,7 +111,6 @@ vi.mock('../managed/ui', async () => {
 vi.mock('../all/host', () => ({ useAllSnapshots: () => [], useAllWhombats: () => null }));
 
 const W = homeMigrateWords('en');
-const A = homeBoxAppWords('en');
 const S = homeSetupWords('en').bringIn;
 const HOME_WHOMBAT = { device: 'home-whombat', name: 'Home Whombat' };
 
@@ -214,13 +208,18 @@ describe('Moving a Home box over from Home Assistant on the phone', () => {
       { inner: createFixtureFetch() },
     );
 
-    // 1. Which Home Assistant: the one the demo's Whombat reaches works and is picked; the other can't be used.
+    // 1. Connect Home Assistant directly with its URL and a long-lived administrator token.
     await until(screen, () => screen.texts().includes(fillWords(W.pick.h1, { home })));
-    await until(screen, () => screen.texts().includes(W.pick.works));
-    expect(screen.texts()).toContain(W.pick.cant);
     expect(screen.texts().some((t) => t.startsWith(fillWords(W.stepOf, { n: '1' })))).toBe(true);
     // Later is in the bar.
     expect(screen.buttons().some((b) => b.label === W.later)).toBe(true);
+    const urlField = screen.all('TextInput').find((n) => n.props.accessibilityLabel === W.pick.directUrl);
+    const tokenField = screen.all('TextInput').find((n) => n.props.accessibilityLabel === W.pick.directToken);
+    if (!urlField || !tokenField) throw new Error('missing Home Assistant fields');
+    await act(async () => {
+      urlField.props.onChangeText('http://homeassistant.local:8123');
+      tokenField.props.onChangeText('example-ha-admin-token-0000');
+    });
     await press(screen, W.continue);
 
     // 2. Bring in: the Home box read Home Assistant itself, with the token the Whombat made for it.
@@ -363,48 +362,6 @@ describe('Moving a Home box over from Home Assistant on the phone', () => {
     await until(member, () => member.texts().length > 3);
     expect(member.texts()).not.toContain(W.settings.migrate);
     expect(member.texts()).not.toContain(W.settings.ha);
-  });
-
-  it('says on Add a box’s last screen that a Whombat reaches a Home Assistant, and Open goes into the move', async () => {
-    const { fake, device } = hereFor('admin', 'not_started');
-    const deps: HomeJoinDeps = {
-      find: async () => [],
-      join: async () => ({ ok: false, error: { code: 'unreachable', since: new Date().toISOString() } }),
-      invite: async () => ({ ok: false, error: { code: 'already_joined' } }),
-      inviteDirect: async () => ({
-        ok: true as const,
-        box: fake.box as never,
-        person: 'hp_ines',
-        you: 'Ines',
-        role: 'admin' as const,
-        linked: fake.linked(),
-      }),
-    };
-    const opened: [string, boolean][] = [];
-    const invite = homeInviteLink({
-      box: fake.box as never,
-      code: 'qrstuvwxyzABCDEFGHIJKL',
-      host: FAKE_HOME_OWN_HOST,
-    });
-    // Inside the person's Whombat, as in the app: the phone's list of Home boxes says which Whombat links this one.
-    const screen = await renderOnPhone(
-      <HomeDeviceContext.Provider value={device}>
-        {inWhombat(
-          <HomeBoxAddPage
-            deps={deps}
-            invite={invite}
-            onOpen={(box, migrate) => opened.push([box, migrate])}
-          />,
-        )}
-      </HomeDeviceContext.Provider>,
-      { inner: createFixtureFetch() },
-    );
-    await screen.settle();
-    await press(screen, A.join.inviteSubmit);
-    const home = homeBoxName(fake.entry());
-    await until(screen, () => screen.all('Text').some((n) => n.props.testID === 'home-add-ha'));
-    await press(screen, fillWords(A.join.open, { home }));
-    expect(opened).toEqual([[fake.box, true]]);
   });
 
   it('offers only Home Assistant in Bring in on a shared Home box, and the move while it reads none', async () => {

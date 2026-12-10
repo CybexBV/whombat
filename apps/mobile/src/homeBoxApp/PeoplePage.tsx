@@ -934,15 +934,17 @@ function InviteSheet({
                 />
               ) : null}
             </View>
-            <View style={{ gap: 6 }}>
-              <FieldLabel>{w.makeKind}</FieldLabel>
-              <TwoPart
-                label={w.makeKind}
-                options={choices.kinds.map((k) => ({ value: k.kind, label: k.label }))}
-                value={kind}
-                onChange={setKind}
-              />
-            </View>
+            {choices.kinds.length > 1 ? (
+              <View style={{ gap: 6 }}>
+                <FieldLabel>{w.makeKind}</FieldLabel>
+                <TwoPart
+                  label={w.makeKind}
+                  options={choices.kinds.map((k) => ({ value: k.kind, label: k.label }))}
+                  value={kind}
+                  onChange={setKind}
+                />
+              </View>
+            ) : null}
             <View style={{ gap: 6 }}>
               <FieldLabel>{w.makeDays}</FieldLabel>
               <View style={{ flexDirection: 'row' }}>

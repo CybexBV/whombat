@@ -52,7 +52,7 @@ describe('a shared Home box', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]?.getAttribute('data-homebox')).toBe(FAKE_HOME_BOX.key);
     expect(rows[0]?.getAttribute('aria-current')).toBe('true');
-    expect(screen.getByRole('button', { name: W.menu.add })).toBeTruthy();
+    expect(screen.getByRole('link', { name: W.menu.add })).toBeTruthy();
   });
 
   it('says when it can’t reach the Home box, and keeps what it read', async () => {

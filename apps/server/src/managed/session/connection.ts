@@ -811,7 +811,6 @@ export class SessionConnection {
     this.budget.wakeAll();
     this.runtime.sessions.detach(this);
     this.scope.closed = true;
-    if (this.scope.sessionId) this.runtime.homeBox.closeSessionTunnels(this.scope.sessionId);
     if (this.scope.presenceKey) presenceFor(this.runtime.services).disconnectAll(this.scope.presenceKey);
     if (!sendTimedOut) {
       sendTimedOut = !(await settledWithin(

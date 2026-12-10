@@ -685,11 +685,6 @@ export interface ServedSelection {
    * Finance tools. Absent: no.
    */
   finance?: boolean;
-  /**
-   * This Whombat has a linked Home box with the `agents` job (docs/decisions/home.md HOM-59, HOM-108): serves
-   * `homebox_read`, `homebox_draft_rule` and `homebox_draft_scene` in the owner's own turns only. Absent: no.
-   */
-  homeBox?: boolean;
 }
 
 /** Reports to the Whombat Team (team-reports.md): the person's own turns, where they can send reports or have some. */
@@ -789,12 +784,8 @@ function listedOwnTool(name: McpToolName, sel: ServedSelection): boolean {
     (!sel.finance || sel.automationStep || sel.memberAsked || sel.turn.answer)
   )
     return false;
-  // Whombat Home rules and scenes: only in the owner's own turn while a linked Home box allows the `agents` job.
-  if (
-    (HOMEBOX_TOOL_NAMES as readonly string[]).includes(name) &&
-    (!sel.homeBox || sel.automationStep || sel.memberAsked || sel.turn.answer)
-  )
-    return false;
+  // Legacy Whombat Home tools are no longer served: Whombat Home is independent of Whombat.
+  if ((HOMEBOX_TOOL_NAMES as readonly string[]).includes(name)) return false;
   // Settings are the owner's to change, when they ask: never from an automation's own step, and never in a turn a member
   // asked for, which runs as the owner (assistant-settings.md; members-channels.md). Their notification setup names
   // their chats, channels a member may not see among them.

@@ -829,19 +829,21 @@ function MakeInvite({
               data-home-invite-for=""
             />
           </div>
-          <div className={s.field}>
-            <span className={s.fieldLabel} id={`${ids}-kind`}>
-              {p.makeKind}
-            </span>
-            <SegmentedControl
-              label={p.makeKind}
-              role="radiogroup"
-              className={s.seg}
-              value={kind}
-              onChange={setKind}
-              options={choices.kinds.map((k) => ({ value: k.kind, label: k.label }))}
-            />
-          </div>
+          {choices.kinds.length > 1 ? (
+            <div className={s.field}>
+              <span className={s.fieldLabel} id={`${ids}-kind`}>
+                {p.makeKind}
+              </span>
+              <SegmentedControl
+                label={p.makeKind}
+                role="radiogroup"
+                className={s.seg}
+                value={kind}
+                onChange={setKind}
+                options={choices.kinds.map((k) => ({ value: k.kind, label: k.label }))}
+              />
+            </div>
+          ) : null}
           <div className={s.field}>
             <label className={s.fieldLabel} htmlFor={`${ids}-days`}>
               {p.makeDays}

@@ -1,33 +1,17 @@
 /**
- * The move from Home Assistant on the phone, outside its own page (docs/decisions/home.md, the iPhone app's pictures in
- * `docs/design-handoff/home-migrate/`): its card on Home's Rooms, the line under Home's rooms while Home listens, and
- * Add a box's line when a Whombat of the person's reaches a Home Assistant; with the small parts the wizard and
- * Settings' rows (`migrateSettings.tsx`) share (the Home Assistant mark, a state chip).
- *
- * The move starts by itself once: on the first open of a Home box after an owner or admin added it on this phone, when
- * one of their Whombats reaches a Home Assistant that works. Add a box marks the Home box; Home reads the mark once and
- * goes on to the move, or forgets the mark when nothing is offered. The mark lives as long as the app does.
+ * The move from Home Assistant on the phone, outside its own page (docs/decisions/home.md): its card on Home's Rooms,
+ * the line under Home's rooms while Home listens, and the small parts shared with Settings' rows (`migrateSettings.tsx`).
  */
-import { whombatHomeApi, whombatSpeaksHaHandOver } from '@whombat/client/home-box/v2';
 import {
   type HomeMigrateSplit,
   type HomeOverview,
-  type HomeRole,
   homeMigrateCardView,
-  homeMigrateJoinedLine,
   homeMigrateMayRun,
-  homeMigratePickView,
   homeMigrateShadowNote,
   homeMigrationSpoken,
 } from '@whombat/client/home-box-app';
-import {
-  type HomeMigrateWhombat,
-  useHomeHaCandidates,
-  useHomeMigration,
-} from '@whombat/client/home-box-app/react';
-import { useEffect, useMemo, useRef } from 'react';
+import { useHomeMigration } from '@whombat/client/home-box-app/react';
 import { ActivityIndicator, View } from 'react-native';
-import { demoWhombatHomeApi } from '../fixtures/homeBoxApp';
 import { useI18n } from '../i18n';
 import { useAppNavigation } from '../navigation/hooks';
 import { HomeCard, HomeQuietLine } from '../screens/homeBox/parts';
@@ -37,8 +21,6 @@ import { BrandMark } from '../ui/BrandMark';
 import { tint } from '../ui/glanceColors';
 import { ArrowLeftRight, Check, Ear, Info, TriangleAlert } from '../ui/icons';
 import { Button } from '../ui/primitives';
-import { useHomeDevice } from './device';
-import { useHomeBoxes } from './entries';
 import type { HomeBoxHere } from './here';
 
 /** The Home Assistant mark, in its maker's blue. Decorative: Home Assistant is named beside it. */
@@ -117,88 +99,14 @@ export function SplitText({
   );
 }
 
-/* The person's Whombats that reach a Home Assistant ----------------------------------------------------------- */
-
-/**
- * The person's Whombats among `via` (those linking the Home box) that answer the move's own calls (`ha.candidates`,
- * `ha.handOver`): their own, while the phone holds an open session to it at session minor 125 or later, so an older
- * Whombat is never asked them. In the demo world the demo's Whombat answers with the made-up ones.
- */
-export function useMigrateWhombats(via: readonly { device: string; name: string }[]): HomeMigrateWhombat[] {
-  const device = useHomeDevice();
-  const boxes = useHomeBoxes();
-  const { rawLocale } = useI18n();
-  const locale = useRef(rawLocale);
-  locale.current = rawLocale;
-  const ways = via.map((v) => v.device).join(',');
-  const owners = boxes.whombats
-    .filter((w) => w.owner)
-    .map((w) => `${w.device}:${w.online}`)
-    .join(',');
-  // `ways` and `owners` stand for `via` and the Whombats: the list is made again only when one changes.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the keys cover `via` and `boxes.whombats`
-  return useMemo(
-    () =>
-      via.flatMap((v) => {
-        const demo = device?.demo;
-        if (demo && v.device === demo.whombat.device)
-          return [{ device: v.device, name: v.name, api: demoWhombatHomeApi(demo.app) }];
-        const whombat = boxes.whombats.find((w) => w.device === v.device);
-        const session = boxes.sessionOf(v.device);
-        const state = session?.state();
-        if (!session || !whombat?.owner || state?.status !== 'open') return [];
-        if (!whombatSpeaksHaHandOver(state.info.protocol)) return [];
-        return [{ device: v.device, name: v.name, api: whombatHomeApi(session, () => locale.current) }];
-      }),
-    [ways, owners, device, boxes.sessionOf],
-  );
-}
-
-/**
- * The name of a Whombat of the person's that reaches a Home Assistant that works; null when none does; undefined while
- * they are still asked, or when `enabled` is false.
- */
-export function useHomeMigrateOffer(
-  via: readonly { device: string; name: string }[],
-  home: string,
-  enabled: boolean,
-): string | null | undefined {
-  const { rawLocale } = useI18n();
-  const whombats = useMigrateWhombats(via);
-  const { answers, testing } = useHomeHaCandidates(whombats, enabled);
-  if (!enabled) return undefined;
-  const row = homeMigratePickView(answers, home, { locale: rawLocale }).rows.find((r) => r.state === 'works');
-  if (row) return row.via.find((v) => v.works)?.whombat ?? row.via[0]?.whombat ?? null;
-  return testing ? undefined : null;
-}
-
-/* The first open after adding a Home box -------------------------------------------------------------------- */
-
-const firstOpen = new Set<string>();
-
-/** Add a box: this phone just added the Home box as its owner or admin, so its first open may start the move. */
-export function markHomeMigrateFirstOpen(box: string): void {
-  firstOpen.add(box);
-}
-
-/** Whether the first open still waits, and taking it (once). */
-function hasFirstOpen(box: string): boolean {
-  return firstOpen.has(box);
-}
-function takeFirstOpen(box: string): boolean {
-  return firstOpen.delete(box);
-}
-
 /** Whether a Home box speaks the move (Home API 2.4) and this person runs it there. */
 export function useMayMigrate(here: HomeBoxHere | null): boolean {
   if (here?.state.phase !== 'open') return false;
   return homeMigrateMayRun(here.role) && homeMigrationSpoken(here.state.api);
 }
 
-/* On Home ------------------------------------------------------------------------------------------------------- */
-
 /**
- * The move's card at the top of Home's Rooms, and the first open's start: owners and admins open the wizard from it;
+ * The move's card at the top of Home's Rooms: owners and admins open the wizard from it;
  * members read Shadow's and Take over's card in their own words, without a button.
  */
 export function HomeMigrateCard({
@@ -213,31 +121,18 @@ export function HomeMigrateCard({
   const navigation = useAppNavigation();
   const card = overview?.migration ?? null;
   const can = useMayMigrate(here);
-  const notStarted = card?.state === 'not_started';
-  const offer = useHomeMigrateOffer(here.entry?.via ?? NO_VIA, here.name, can && notStarted);
   // Today's score is in the move itself, which only owners and admins read.
   const migration = useHomeMigration(here.app, can && card?.state === 'shadow');
   const view = card
     ? homeMigrateCardView(card, {
         locale: rawLocale,
         role: here.role,
-        offer: offer ?? undefined,
+        offer: null,
         matched: migration.data?.shadow?.today?.matched ?? null,
       })
     : null;
   const box = here.box;
   const back = here.name;
-
-  // The first open after adding the Home box goes on to the move when a Home Assistant that works is offered, once.
-  useEffect(() => {
-    if (!card || !hasFirstOpen(box)) return;
-    if (!can || !notStarted || offer === null) {
-      takeFirstOpen(box);
-      return;
-    }
-    if (offer === undefined) return;
-    if (takeFirstOpen(box)) navigation.navigate('HomeBoxMigrate', { box, back });
-  }, [card, can, notStarted, offer, box, back, navigation]);
 
   if (!view) return null;
   const Icon = view.icon === 'ear' ? Ear : view.icon === 'check' ? Check : ArrowLeftRight;
@@ -295,8 +190,6 @@ export function HomeMigrateCard({
   );
 }
 
-const NO_VIA: readonly { device: string; name: string }[] = [];
-
 /** Seven small bars, one a good day; today's outlined while it can still be good. */
 function Dots({ dots }: { dots: { good: number; of: number; today: boolean } }) {
   const theme = useTheme();
@@ -333,27 +226,4 @@ export function HomeMigrateShadowLine({ overview }: { overview: HomeOverview | u
   const { rawLocale } = useI18n();
   const text = homeMigrateShadowNote(overview?.migration, { locale: rawLocale });
   return text ? <HomeQuietLine icon={Info} text={text} /> : null;
-}
-
-/* Add a box ----------------------------------------------------------------------------------------------------- */
-
-/**
- * Add a box's line when the person added a Home box as its owner or admin and a Whombat of theirs that links it reaches
- * a Home Assistant that works (only those may hand it over); Open then goes into the move. It marks the Home box for its
- * first open either way. `null` while nothing is offered.
- */
-export function useHomeMigrateJoined(
-  joined: { box: string; home: string; role: HomeRole } | null,
-): string | null {
-  const { rawLocale } = useI18n();
-  const boxes = useHomeBoxes();
-  const can = joined !== null && homeMigrateMayRun(joined.role);
-  const via = (joined && boxes.entries.find((e) => e.box === joined.box)?.via) || NO_VIA;
-  const offer = useHomeMigrateOffer(via, joined?.home ?? '', can);
-  const box = joined?.box ?? null;
-  useEffect(() => {
-    if (can && box) markHomeMigrateFirstOpen(box);
-  }, [can, box]);
-  if (!offer || !joined) return null;
-  return homeMigrateJoinedLine(offer, joined.home, { locale: rawLocale });
 }

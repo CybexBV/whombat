@@ -80,7 +80,7 @@ const enabled = async (selector: string) =>
   );
 
 describe('the wizard', () => {
-  it('picks the Home Assistant that works, brings the home in, checks a guess and starts Shadow', async () => {
+  it('connects Home Assistant directly, brings the home in, checks a guess and starts Shadow', async () => {
     const user = userEvent.setup();
     renderIn(
       services('owner', 'not_started'),
@@ -88,12 +88,10 @@ describe('the wizard', () => {
         <HomeMigratePage />
       </InHomeBox>,
     );
-    // The one that works is picked by itself; the one that can't be used can't be picked.
-    const works = await found('[data-home-migrate-ha-state="works"]');
-    expect(works.getAttribute('aria-checked')).toBe('true');
-    expect(
-      document.querySelector('[data-home-migrate-ha-state="cant_use"]')?.getAttribute('aria-disabled'),
-    ).toBe('true');
+    const urlInput = (await found('[data-home-migrate-ha-url]')) as HTMLInputElement;
+    const tokenInput = (await found('[data-home-migrate-ha-token]')) as HTMLInputElement;
+    await user.type(urlInput, 'http://homeassistant.local:8123');
+    await user.type(tokenInput, 'example-ha-admin-token-0000');
     await user.click(await enabled('[data-home-migrate-continue]'));
 
     // Bring in reads Home Assistant at once, then brings it in.
