@@ -39,6 +39,7 @@ import type { HomeAppSession, HomeLiveEvent, HomeSessionState } from '../homeBox
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { HomeConnection, HomeConnectionState } from './connection';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
+import { createFakeHomeNotify } from './fakeNotify';
 import { createFakeHomeRemoteHelp, type FakeHomeRemoteHelp } from './fakeRemoteHelp';
 
 /** Who the made-up Home box sees: its owner Mara, its admin Ines, or its member Teo. */
@@ -214,8 +215,14 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       emit(message as unknown as HomeLiveMessage);
     else if (message.kind === 'changed') emit({ kind: 'changed', what: message.what });
   });
-  const changed = (...what: ('people' | 'invites' | 'joins' | 'you' | 'remote_help')[]) =>
+  const changed = (...what: ('people' | 'invites' | 'joins' | 'you' | 'remote_help' | 'notify')[]) =>
     emit({ kind: 'changed', what });
+  // Phone messages (2.8): this person's phones and browsers, waiting while its own Link is off.
+  const notify = createFakeHomeNotify({
+    link: () => ownLink.on,
+    now: () => now().getTime(),
+    onChange: () => changed('notify'),
+  });
   // Mara's passkey on the made-up Home box has no credential here, so turning it on asks in a dialog.
   const remoteHelp = createFakeHomeRemoteHelp({
     box: HOME_BOX.key,
@@ -431,8 +438,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         ownLink = on
           ? { on, state: 'connected', since: iso(now()), host: FAKE_HOME_OWN_HOST }
           : { on, state: 'off', since: null, host: null };
-        // Remote help says whether support can reach the box.
-        changed('remote_help');
+        // Remote help says whether support can reach the box, and phone messages whether they can go out.
+        changed('remote_help', 'notify');
         return ownLinkNow();
       }
       case 'updates.channel.set': {
@@ -521,6 +528,12 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         passkeys: [],
       });
       if (helped) return helped.ok ? (helped.output as HomeCallOutput<N>) : refuse(helped.error);
+      const told = notify.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
+        person: youPerson,
+        way: 'hw_fakeway',
+        wayName: youWays().find((w) => w.thisOne)?.name ?? you().name,
+      });
+      if (told) return told.ok ? (told.output as HomeCallOutput<N>) : refuse(told.error);
       const discovered = discovery.answer(call, (parsed.data ?? {}) as Record<string, unknown>, iso(now()));
       if (discovered) {
         if (!discovered.ok) return refuse(discovered.error);

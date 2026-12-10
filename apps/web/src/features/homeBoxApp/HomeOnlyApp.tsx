@@ -5,6 +5,7 @@
  * Link, and through one of the person's Whombats only as the last way in when the app holds them (`unified`, with the
  * app's Home boxes service). Anything else, and the menu's way back, leaves for the person's Whombats.
  */
+
 import {
   type AnyRouter,
   createMemoryHistory,
@@ -20,6 +21,7 @@ import { Providers } from '../../app/providers';
 import { type AppServices, createAppServices } from '../../app/services';
 import type { UnifiedSwitch } from '../unified/unifiedSwitch';
 import { HomeFrameSwitchProvider } from './context';
+import { HomePushKeyProvider } from './HomeNotifyParts';
 import { homeOnlyHub, noWhombatSession } from './homeOnly';
 import type { HomeBoxHub } from './hub';
 import { homeBoxRoutes, homeJoinRoute } from './routes';
@@ -50,6 +52,7 @@ export function HomeOnlyApp({
   hub: given,
   unified,
   initial,
+  pushVapidKey,
 }: {
   /** Leaves the Home-only pages for the account site's Whombats. */
   onLeave: () => void;
@@ -59,6 +62,8 @@ export function HomeOnlyApp({
   unified?: UnifiedSwitch;
   /** Starts at this address in memory (tests); the browser's address by default. */
   initial?: string;
+  /** Control's VAPID key, for this browser's messages from a Home box; absent where no control is behind the page. */
+  pushVapidKey?: () => Promise<string | null>;
 }) {
   const leaveRef = useRef(onLeave);
   leaveRef.current = onLeave;
@@ -79,7 +84,9 @@ export function HomeOnlyApp({
     <LeaveContext.Provider value={leave}>
       <HomeFrameSwitchProvider value={unified ?? null}>
         <Providers services={made.services}>
-          <RouterProvider router={made.router} />
+          <HomePushKeyProvider value={pushVapidKey ?? null}>
+            <RouterProvider router={made.router} />
+          </HomePushKeyProvider>
         </Providers>
       </HomeFrameSwitchProvider>
     </LeaveContext.Provider>

@@ -18,6 +18,7 @@ import {
   type HomeConnection,
   type HomeIdentityStore,
   type HomeInvite,
+  homeAppApi,
   homeRouteOpener,
   type InviteThroughOutcome,
   inviteDirectly,
@@ -32,6 +33,7 @@ import {
 } from '@whombat/client/home-box-app';
 import type { HomeMigrateWhombat } from '@whombat/client/home-box-app/react';
 import type { WebSocketLike } from '@whombat/secure-channel';
+import { disableHomeWebPush } from './homeNotify';
 
 /** An invite used straight at the Home box's own address (`invite.host`), from anywhere. */
 export interface HomeInviteDirectInput {
@@ -187,9 +189,12 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
     remember: (box) => own.put(box),
     forget(box) {
       own.remove(box);
-      connections.get(box)?.close();
+      const connection = connections.get(box);
       connections.delete(box);
       changed();
+      // This browser's messages from it stop first, while the session is still up.
+      const session = connection?.session() ?? null;
+      void disableHomeWebPush(session && homeAppApi(() => session), box).finally(() => connection?.close());
     },
     refresh() {
       changed();

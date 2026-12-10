@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 10 December 2026
 
+- Your Whombat Home can send messages to your phone and browser: turn them on in its Settings, pick what you hear
+  about, and a tapped message opens the automation, device or setting it is about.
 - Whombat Home shows which devices stopped responding or have a low battery: a small mark on their rows, a line on
   their page, a Needs a look card on Rooms and a mark on their room.
 - Make and change your Whombat Home's automations and scenes yourself, on the web and the phone: pick what starts it,

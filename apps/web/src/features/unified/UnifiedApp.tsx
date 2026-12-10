@@ -1256,7 +1256,12 @@ export function UnifiedApp({
     <div className={styles.shell}>
       <div className={styles.main}>
         {selection.kind === 'home' ? (
-          <HomeOnlyApp hub={homeBoxes} unified={unified} onLeave={leaveHome} />
+          <HomeOnlyApp
+            hub={homeBoxes}
+            unified={unified}
+            onLeave={leaveHome}
+            {...(env.pushVapidKey && { pushVapidKey: env.pushVapidKey })}
+          />
         ) : selection.kind === 'box' && selectedAppliance ? (
           pool && !waitingForPooledHandle ? (
             <ApplianceApp

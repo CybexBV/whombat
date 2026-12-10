@@ -2,7 +2,8 @@
  * A Home box's own settings on the phone (docs/decisions/home.md): how the phone reaches it now, for its owner the
  * Control switch that pauses all control at once and the switch for its own Link, its updates (the owner chooses
  * Production or Beta; an admin reads which), for owners and admins the Home Assistant the home moves from and where
- * that move stands (`migrateParts.tsx`), People (who may come in, and how), for the owner of a Home box at Home API 2.7
+ * that move stands (`migrateParts.tsx`), People (who may come in, and how), from Home API 2.8 the person's own phone
+ * messages (this phone, their phones and browsers, what they hear about), for the owner of a Home box at Home API 2.7
  * remote help (Whombat support let in for a while, once its own Link is on), this Home box (its version and its key,
  * the whole key a tap away) and the person's role here.
  */
@@ -11,6 +12,7 @@ import {
   fillWords,
   homeBoxAppWords,
   homeBoxName,
+  homeNotifySpoken,
   homeRemoteHelpApi,
   homeRemoteHelpSpoken,
   homeRoleView,
@@ -35,6 +37,7 @@ import { HomeConnectionLine } from './ConnectionLine';
 import { useHomeDevice } from './device';
 import { type HomeBoxHere, useHomeBoxScope } from './here';
 import { HomeMigrateSettingsRows } from './migrateSettings';
+import { HomeNotifyPart } from './NotifyPart';
 import { OwnLinkPart } from './OwnLinkPart';
 import { UpdatesPart } from './UpdatesPart';
 
@@ -84,6 +87,10 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
           onPress={() => navigation.navigate('HomeBoxPeople', { box: here.box, back: w.title })}
         />
       </Card>
+      {/* Phone messages are everyone's own, from 2.8: this phone, their phones and browsers, what they hear about. */}
+      {here.state.phase === 'open' && homeNotifySpoken(here.state.api) ? (
+        <HomeNotifyPart here={here} />
+      ) : null}
       {/* Remote help is the owner's, from 2.7: support reaches the Home box through its own Link. */}
       {here.powers.decide && here.state.phase === 'open' && homeRemoteHelpSpoken(here.state.api) ? (
         <HomeRemoteHelpPart here={here} />
