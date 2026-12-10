@@ -25,6 +25,7 @@ import {
 } from '@whombat/home-api/v2';
 import { CALL_EXAMPLES, HOME_BOX, KEYS, PEOPLE, WAYS } from '@whombat/home-api/v2/examples';
 import { createFakeHomeBox, type FakeHomeBox } from '../homeBox/fake';
+import { createFakeHomeEnergy } from '../homeBox/fakeEnergy';
 import { createFakeHomeHealth } from '../homeBox/fakeHealth';
 import {
   createFakeMigration,
@@ -64,6 +65,8 @@ export interface FakeHomeAppOptions {
    * the examples' Home Assistant connection; `not_started` has none.
    */
   migration?: FakeMigrationScenario;
+  /** `none`: a home with no energy meter, for the Energy tab's calm page (Home API 2.8). */
+  energy?: 'some' | 'none';
 }
 
 export interface FakeHomeApp {
@@ -106,6 +109,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   const as = options.as ?? 'owner';
   const via = options.via ?? { device: 'fixture-whombat', name: 'Home Whombat' };
   const home = createFakeHomeBox({ world: 'paired', now, owner: PEOPLE.mara.name });
+  const energy = createFakeHomeEnergy({ now, meters: options.energy ?? 'some' });
 
   // People, from the examples: Mara's own view, then everyone as the owner sees them.
   const examplePeople = CALL_EXAMPLES.people.output.people as unknown as PersonRow[];
@@ -601,11 +605,18 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       }
       const healthy = health.answer(call, (parsed.data ?? {}) as Record<string, unknown>);
       if (healthy) return (await healthy) as HomeCallOutput<N>;
+      const energized = energy.answer(call, (parsed.data ?? {}) as Record<string, unknown>);
+      if (energized) return energized.ok ? (energized.output as HomeCallOutput<N>) : refuse(energized.error);
       const { body } = await home.call({ api: HOME_API_1, lang: 'en', call, input: parsed.data ?? {} });
       const answer = body as { ok: boolean; output?: unknown; error?: HomeError };
       if (!answer.ok) refuse(answer.error as HomeError);
       // From 2.8 each device says how it is.
       answer.output = health.decorate(call, answer.output);
+      // From 2.8 energy has periods and sources, and history reaches a week, a month or a year.
+      const asked = (parsed.data ?? {}) as Record<string, unknown>;
+      if (call === 'energy') return energy.energy(answer.output, asked) as HomeCallOutput<N>;
+      if (call === 'history' && energy.isRange(asked))
+        return energy.history(answer.output, asked) as HomeCallOutput<N>;
       // From 2.1 a room's page carries its scene buttons.
       if (call === 'room') {
         const room = (parsed.data as { room: string }).room;

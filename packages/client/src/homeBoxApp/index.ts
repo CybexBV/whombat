@@ -49,6 +49,7 @@ export type { HomeBoxEntry, OwnHomeBox } from '../homeBox/v2/boxes';
 export * from './api';
 export * from './connection';
 export * from './discovery';
+export * from './energy';
 export * from './geofence';
 export * from './join';
 export * from './live';

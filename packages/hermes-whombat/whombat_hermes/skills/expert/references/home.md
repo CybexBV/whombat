@@ -36,6 +36,12 @@ Whombat appliance, shared by the people in the home from their own phones and br
   sets thermostats, from a room's rows, a device's Set it here and Energy (the car charger, the Victron). A change shows
   only once the device confirms it (“Waiting…” until then). Home Assistant still runs beside it during a move, so its
   automations may change something back; the row then says who set what and that something else changed it.
+- Energy, from Home 2.8: Day, Week, Month and Year with previous and next show what came from and went to the grid,
+  the sun, the battery, the car and the gas, with the cost from the home's tariff (parts without a meter don't show).
+  Owners and admins open Energy settings there to say which device is the grid, the solar panels, the home battery, the
+  car charger and gas (or let Home pick) and to fill in the tariff in euros (per kWh in and out, gas per m³, an optional
+  low tariff with its hours). A home without any meter says which ones Home reads (a P1 meter or HomeWizard, a Shelly
+  EM, a Victron) and links to adding devices. A device's chart also shows a week, a month or a year.
 - From Home 2.1 the Home box runs automations itself: Home → Automations lists each as a plain sentence, grouped by
   whole home, several rooms and room, with its switch (owners and admins), when it last ran and why, and where it
   stands with Home Assistant. Switching one on switches Home Assistant's own version off at the same moment; switching

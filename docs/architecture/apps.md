@@ -199,7 +199,12 @@ sends each tap as a `control` with its own request id, paced by `HomeControlPace
 at most 8 per device in 5 s), shows what was asked as waiting in the value's `lastSet` until the device reports it, and
 says a refusal under the value. While an owner has paused control (`pause.set`, the Control switch in Settings → Whombat
 Home), every Home page starts with a card that says so and every control is greyed; the live `control` message and the
-overview's `pause` carry it. A Home box at 1.1 only watches: no controls and the old words. Every word and figure on
+overview's `pause` carry it. A Home box at 1.1 only watches: no controls and the old words. From Home API 2.8 Energy shows a Day,
+Week, Month or Year of any meter (`energy` with `period`), its totals and cost, and admins' Energy settings
+(`energy.sources.set`, `energy.tariff.set`); a device's chart reaches a week, a month or a year (`history` with
+`range`). The words and arithmetic are `homeBoxApp/energy.ts`, the hooks `energyReact.ts`, the screens web
+`features/homeBox/HomeEnergyPeriod.tsx` and phone `screens/homeBox/EnergyPeriod.tsx`; a box below 2.8 keeps the day
+view. Every word and figure on
 them comes from `homeBox/views.ts`, the reads are the Home request's hooks (`homeBox/react.ts`), kept only in the query
 cache, patched by the live `homeBox.message` on `homebox:<burrow>` while Home is open (`query/homeBox.ts`) and cleared
 by unpairing (web `features/homeBox/HomeSection.tsx`, its row from `useHomePlace`; phone `screens/homeBox/HomeScreen.tsx`,

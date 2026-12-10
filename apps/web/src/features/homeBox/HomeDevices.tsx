@@ -17,7 +17,12 @@ import {
   type PairedBox,
 } from '@whombat/client/home-box';
 import { homeBoxQueryKey, useHomeDevice, useHomeHistory } from '@whombat/client/home-box/react';
-import { homeDiscoverySpoken, homeDiscoveryWords, homePowers } from '@whombat/client/home-box-app';
+import {
+  type HistoryRange,
+  homeDiscoverySpoken,
+  homeDiscoveryWords,
+  homePowers,
+} from '@whombat/client/home-box-app';
 import { Cable, GitCompareArrows, Radar, Search, SlidersHorizontal } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -25,6 +30,7 @@ import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
 import { useHomeApi, useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
 import { HomeBrandMark } from './HomeBrandMark';
+import { HistoryRanges, RangeHistoryCard, useHomeEnergyHere } from './HomeEnergyPeriod';
 import { HealthLine, HealthMark } from './HomeHealth';
 import { DeviceManageCard } from './HomeManage';
 import styles from './HomeSection.module.css';
@@ -296,6 +302,9 @@ export function DevicePageView({
     homeBox,
     view?.chart.length ? { values: view.chart.map((c) => c.id), day: homeDay(o) } : null,
   );
+  // From 2.8 a value's chart also reaches back a week, a month or a year.
+  const ranged = useHomeEnergyHere();
+  const [range, setRange] = useState<HistoryRange>('day');
   return (
     <>
       <BackLink target={back.target} label={back.label} />
@@ -401,7 +410,9 @@ export function DevicePageView({
                 ))}
               </div>
             ) : null}
-            {view.chart.length && history.data ? (
+            {view.chart.length && ranged && range !== 'day' ? (
+              <RangeHistoryCard app={ranged.app} values={view.chart} range={range} onRange={setRange} o={o} />
+            ) : view.chart.length && history.data ? (
               <section className={styles.card}>
                 <div className={styles.ch}>
                   <div className={styles.chText}>
@@ -416,6 +427,11 @@ export function DevicePageView({
                     </h3>
                     {beside(history.data) ? <small>{w.device.chartNote}</small> : null}
                   </div>
+                  {ranged ? (
+                    <div className={styles.chEnd}>
+                      <HistoryRanges value={range} onChange={setRange} o={o} />
+                    </div>
+                  ) : null}
                   <Legend
                     items={
                       beside(history.data)

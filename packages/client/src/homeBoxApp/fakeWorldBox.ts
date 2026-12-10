@@ -55,6 +55,7 @@ import {
   type SecureConnection,
 } from '@whombat/secure-channel';
 import { createFakeHomeBox } from '../homeBox/fake';
+import { createFakeHomeEnergy } from '../homeBox/fakeEnergy';
 import { createFakeHomeHealth } from '../homeBox/fakeHealth';
 import { createFakeMigration, type FakeMigration } from '../homeBox/fakeMigration';
 import { createFakeHomeModes } from '../homeBox/fakeModes';
@@ -270,6 +271,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     now,
     owner: home.people.find((p) => p.role === 'owner')?.name ?? 'Owner',
   });
+  const energy = createFakeHomeEnergy({ now });
   const discovery = createFakeHomeDiscovery({
     initialName: home.name,
     onNameChange: (name) => {
@@ -989,6 +991,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         if (quickly) return quickly;
         const ruled = rules.answer(call, input, { role: person.role, name: person.name });
         if (ruled) return ruled;
+        const energized = energy.answer(call, input);
+        if (energized) return energized;
         const healthy = health.answer(call, input);
         if (healthy) return { ok: true, output: await healthy };
         // The home itself: the made-up home of 1.2, whose shapes 2 keeps.
@@ -997,6 +1001,10 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         if (!res.ok) return { ok: false, error: res.error as HomeError };
         // From 2.8 each device says how it is.
         res.output = health.decorate(call, res.output);
+        // From 2.8 energy has periods and sources, and history reaches a week, a month or a year.
+        if (call === 'energy') return { ok: true, output: energy.energy(res.output, input) };
+        if (call === 'history' && energy.isRange(input))
+          return { ok: true, output: energy.history(res.output, input) };
         // From 2.1 a room's page carries its scene buttons.
         if (call === 'room')
           return {
