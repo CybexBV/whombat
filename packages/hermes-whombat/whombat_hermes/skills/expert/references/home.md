@@ -44,6 +44,9 @@ Whombat appliance, shared by the people in the home from their own phones and br
   its page). The editor has When, Only if, Do and an optional Undo later; values are picked by room, and the Home box's
   own sentence shows as they change. Save keeps it; a new one starts off until they switch it on. The Home box's own
   programs (the energy manager, floor heating) can't be changed there.
+  On a Home box from Home 2.8 an automation can also start when the home mode changes or someone arrives or leaves,
+  check the home mode or who is home, switch the home mode and send a message to everyone or chosen people; its page
+  says whether each message reached a phone and why not.
 - Scenes: buttons on a room's page and, for the whole home, on Rooms; pressing one sets its devices, not while control
   is paused. A value an automation set says so (“The automation “…” set …”); the Home box's own doing says “Home”.
   Owners and admins make one with New scene on the Scenes card (pick values, or “Use how the room is now”), and change
