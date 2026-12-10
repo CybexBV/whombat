@@ -101,7 +101,7 @@ Whombat Team.
 - “It’s slow” → `host.metrics`, then `services.list` for what runs.
 - “Emails stopped” → `host.mail` and whether Link is on.
 - “The battery says 99 % but the limit is 80 %” → normal: most computers stop charging but don’t drain it while
-  plugged in. It comes down when Whombat next runs on battery, then charges only to the limit.
+  plugged in. It comes down only while Whombat runs on battery, and then charges only up to the limit.
 - “Voice typing doesn’t work” → `voice.get`: no model downloaded, not enough room, or a damaged download.
 - “Did support do anything?” → Settings → Help lists each visit and what support did: `settings_open`
   `appliance.help`.

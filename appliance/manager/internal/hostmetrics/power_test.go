@@ -263,3 +263,22 @@ func TestChargeLimitOfSecondBattery(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 }
+
+// dell-laptop keeps its threshold when it isn't in Custom, but charges as the mode says: no limit is held then.
+func TestChargeLimitOnlyInCustom(t *testing.T) {
+	for mode, held := range map[string]bool{
+		"Fast [Standard] Adaptive Custom": false,
+		"Fast Standard Adaptive [Custom]": true,
+		"[Standard] Long_Life":            true,
+	} {
+		sys := t.TempDir()
+		supplies(t, sys, map[string]map[string]string{
+			"BAT0": {"type": "Battery", "status": "Not charging", "capacity": "80", "charge_control_end_threshold": "80",
+				"charge_types": mode},
+		})
+		r := readPowerSupplies(sys)
+		if r == nil || (r.limit != nil) != held || r.takes != protocol.HostChargeTakesLevel {
+			t.Fatalf("%s: %+v", mode, r)
+		}
+	}
+}

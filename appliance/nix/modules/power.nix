@@ -271,7 +271,7 @@ in
         };
         services.udev.extraRules = ''
           ACTION=="add", SUBSYSTEM=="power_supply", ATTR{type}=="Battery", RUN+="${config.systemd.package}/bin/systemctl --no-block start whombat-charge-limit.service"
-          ACTION=="change", SUBSYSTEM=="power_supply", ATTR{type}=="Mains|USB", RUN+="${config.systemd.package}/bin/systemctl --no-block start whombat-charge-limit.service"
+          ACTION=="change", SUBSYSTEM=="power_supply", ATTR{type}=="Mains|USB*", RUN+="${config.systemd.package}/bin/systemctl --no-block start whombat-charge-limit.service"
         '';
       })
       (lib.mkIf (cfg.profile != null || cfg.cpuPreference != null || cfg.gpuPowerLevel != null) {

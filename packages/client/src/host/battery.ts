@@ -97,7 +97,7 @@ export interface BatteryView {
   on: boolean;
   /** Under the row: what the choice means, or why there is none. */
   hint: string;
-  /** Under the card: the battery is above the limit now, or the machine stops at another level than the choice. */
+  /** Under the card: the battery is above the limit now, the machine holds none right now, or it stops at another. */
   note: string | null;
 }
 
@@ -139,11 +139,13 @@ export function batteryView(
   else if (
     power.source === 'ac' &&
     !power.charging &&
+    choice < 100 &&
     held < 100 &&
     power.percent > held + HOST_POWER_KEPT_MARGIN
   )
     note = w.above(power.percent, held);
-  else if (!settling && power.chargeLimit !== null && power.chargeLimit !== choice && choice < 100)
+  // Another level than the one picked: LG's 80, Dell's rounding, or a limit the machine still holds at no limit.
+  else if (!settling && power.chargeLimit !== null && power.chargeLimit !== choice)
     note = w.holds(power.chargeLimit);
   return {
     mode: 'level',
@@ -223,17 +225,21 @@ export function createBatteryModel(
       try {
         const kept = await api.set(level);
         generation += 1;
+        const changed = generation;
         const power = state.power;
         update({
           saving: null,
           settling: true,
-          power: power && { ...power, chargeControl: { ...control, choice: kept } },
+          power: power && { ...power, chargeControl: { ...(power.chargeControl ?? control), choice: kept } },
         });
         if (settle !== null) timers.clearTimeout(settle);
-        // Settled once the machine is measured again: until that reading lands, the old one isn't compared.
+        // Settled once the machine is measured again: until that reading lands, the old one isn't compared. A later
+        // change settles by its own reading.
         settle = timers.setTimeout(() => {
           settle = null;
-          void refresh().then(() => update({ settling: false }));
+          void refresh().then(() => {
+            if (changed === generation) update({ settling: false });
+          });
         }, BATTERY_SETTLE_MS);
         return true;
       } catch {

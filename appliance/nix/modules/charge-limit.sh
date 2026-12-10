@@ -4,39 +4,61 @@
 # battery care.
 #
 # Only what differs is written (a firmware's NVRAM isn't written every hour), and only what changed is logged (`<5>`,
-# notice; refusals `<4>`, once per level): the unit logs nothing below notice, so the hourly look is quiet. A refused
-# write is tried again at every run. POWER_SUPPLY and SEEN are for the tests (chargelimit's script_test.go), which run
-# it against a made-up /sys.
+# notice; refusals `<4>`, once per level and kind of write): the unit logs nothing below notice, so the hourly look is
+# quiet. A refused write is tried again at every run. POWER_SUPPLY and SEEN are for the tests (chargelimit's
+# script_test.go), which run it against a made-up /sys.
 
-want=${WHOMBAT_CHARGE_LIMIT:?}
+image=${WHOMBAT_CHARGE_LIMIT:?}
 choice=${WHOMBAT_CHARGE_LIMIT_FILE:?}
 supplies=${POWER_SUPPLY:-/sys/class/power_supply}
 seen=${SEEN:-/run/whombat-charge-limit}
 
-# The manager owns the file and its folder, so root reads it in one open that follows no link and doesn't wait (a
-# pipe swapped in reads as nothing), at most 8 bytes, its first line, as the manager reads it.
-if [ -f "$choice" ] && [ ! -L "${choice%/*}" ]; then
-  v=$(dd if="$choice" iflag=nofollow,nonblock bs=8 count=1 status=none 2>/dev/null | tr '\0' x | head -n 1)
+# The level to keep. The manager owns the file and its folder, so root reads it in one open that follows no link and
+# doesn't wait (a pipe swapped in reads as nothing), at most 8 bytes, its first line, as the manager reads it.
+level() {
+  v=""
+  if [ -f "$choice" ] && [ ! -L "${choice%/*}" ]; then
+    v=$(dd if="$choice" iflag=nofollow,nonblock bs=8 count=1 status=none 2>/dev/null | tr '\0' x | head -n 1)
+  fi
   case "$v" in
-    [5-9][0-9] | 100) want=$v ;;
+    [5-9][0-9] | 100) echo "$v" ;;
+    *) echo "$image" ;;
   esac
-fi
+}
 
-# A refusal is logged once per level and battery; the write is tried again at every run.
+# A threshold as a number, or "" where it can't be read (asus-wmi before its first write) or reads as something else.
+num() {
+  v=$(cat "$1" 2>/dev/null)
+  case "$v" in
+    [0-9] | [0-9][0-9] | 100) echo "$v" ;;
+  esac
+}
+
+# A refusal is logged once per level, battery and kind of write (end, start, types); the write is tried again at every
+# run, and a write that takes forgets its refusal.
 refused() {
-  if [ "$(cat "$seen/$name.refused" 2>/dev/null)" != "$want $1" ]; then
-    echo "<4>$name: the firmware refused $1"
-    echo "$want $1" >"$seen/$name.refused"
+  if [ "$(cat "$seen/$name.refused.$1" 2>/dev/null)" != "$want $2" ]; then
+    echo "<4>$name: the firmware refused $2"
+    echo "$want $2" >"$seen/$name.refused.$1"
+  fi
+}
+took() { rm -f "$seen/$name.refused.$1"; }
+
+# put KIND VALUE FILE WHAT: one write to the firmware.
+put() {
+  if echo "$2" 2>/dev/null >"$3"; then
+    took "$1"
+  else
+    refused "$1" "$4"
+    return 1
   fi
 }
 
-# What each battery showed after its last change, so a firmware that rounds the level (Dell's 55 % at the least, LG's
-# 80 or 100) keeps its own without a write every time.
-mkdir -p "$seen"
-for b in "$supplies"/*; do
-  [ "$(cat "$b/type" 2>/dev/null)" = Battery ] || continue
-  [ "$(cat "$b/scope" 2>/dev/null)" = Device ] && continue
-  [ "$(cat "$b/present" 2>/dev/null)" = 0 ] && continue
+battery() {
+  b=$1
+  [ "$(cat "$b/type" 2>/dev/null)" = Battery ] || return 0
+  [ "$(cat "$b/scope" 2>/dev/null)" = Device ] && return 0
+  [ "$(cat "$b/present" 2>/dev/null)" = 0 ] && return 0
   name=${b##*/}
   end=$b/charge_control_end_threshold
   start=$b/charge_control_start_threshold
@@ -45,61 +67,51 @@ for b in "$supplies"/*; do
   [ -r "$types" ] && mode=$(sed -n 's/.*\[\([^]]*\)\].*/\1/p' "$types")
   if [ -e "$end" ]; then
     changed=""
-    # "" where the firmware can't be read yet (asus-wmi before its first write).
-    now=$(cat "$end" 2>/dev/null)
+    now=$(num "$end")
     # Charging starts again 5 below the level; at no limit, below 95. Only where the firmware has a start threshold
-    # (thinkpad_acpi, huawei-wmi, system76, cros_charge-control, dell-laptop).
-    s=$(cat "$start" 2>/dev/null)
-    case "$s" in
-      [0-9] | [0-9][0-9] | 100) ;;
-      *) s="" ;;
-    esac
+    # (thinkpad_acpi, huawei-wmi, system76, cros_charge-control, dell-laptop, msi-ec).
+    s=$(num "$start")
     from=95
     [ "$want" -lt 100 ] && from=$((want - 5))
+    # What it showed after its last change, so a firmware that rounds the level (Dell's 55 % at the least, LG's 80 or
+    # 100, msi-ec's start) keeps its own without a write every time.
     if { [ "$now" != "$want" ] || { [ -n "$s" ] && [ "$s" != "$from" ]; }; } &&
       [ "$(cat "$seen/$name" 2>/dev/null)" != "$want $now $s" ]; then
       # A start at or above the end is refused (thinkpad_acpi's factory start is 96): going down, the start first;
       # going up, the end first.
       if [ -n "$s" ] && [ "$from" -lt "${now:-100}" ]; then
-        echo "$from" 2>/dev/null >"$start" || refused "a start threshold of $from %"
+        put start "$from" "$start" "a start threshold of $from %" || true
       fi
       kept=""
       if echo "$want" 2>/dev/null >"$end"; then
-        kept=1
-      elif [ "$want" -lt 80 ] && echo 80 2>/dev/null >"$end"; then
+        kept=$want
+      elif [ "$want" -lt 100 ] && [ "$want" -ne 80 ] && echo 80 2>/dev/null >"$end"; then
         # lg-laptop takes only 80 or 100.
-        kept=1
-        echo "<5>$name: the firmware takes no limit below 80 %"
-      else
-        refused "a charge limit of $want %"
+        kept=80
+        echo "<5>$name: the firmware takes 80 % instead of $want %"
       fi
-      if [ -n "$s" ] && [ "$from" -ge "${now:-100}" ]; then
-        echo "$from" 2>/dev/null >"$start" || refused "a start threshold of $from %"
-      fi
-      now=$(cat "$end" 2>/dev/null)
-      s=$(cat "$start" 2>/dev/null)
       if [ -n "$kept" ]; then
+        took end
+        if [ -n "$s" ] && [ "$from" -ge "${now:-100}" ]; then
+          put start "$from" "$start" "a start threshold of $from %" || true
+          # msi-ec keeps one level: its start reads as the end minus 10, so writing the start moved the end. The end
+          # is what counts, so it is written last.
+          [ "$(num "$end")" = "$kept" ] || echo "$kept" 2>/dev/null >"$end" || true
+        fi
+        now=$(num "$end")
+        s=$(num "$start")
         echo "$want $now $s" >"$seen/$name"
-        rm -f "$seen/$name.refused"
         changed=1
+      else
+        refused end "a charge limit of $want %"
       fi
     fi
     # dell-laptop holds the thresholds only in Custom (UPower writes them first, then Custom, too); without a limit,
     # Standard again.
     if [ -r "$types" ] && [ "$want" -lt 100 ] && [ "$mode" != Custom ] && grep -qw Custom "$types"; then
-      if echo Custom 2>/dev/null >"$types"; then
-        mode=Custom
-        changed=1
-      else
-        refused "the Custom charge type"
-      fi
+      put types Custom "$types" "the Custom charge type" && mode=Custom && changed=1
     elif [ -r "$types" ] && [ "$want" -eq 100 ] && [ "$mode" = Custom ] && grep -qw Standard "$types"; then
-      if echo Standard 2>/dev/null >"$types"; then
-        mode=Standard
-        changed=1
-      else
-        refused "the Standard charge type"
-      fi
+      put types Standard "$types" "the Standard charge type" && mode=Standard && changed=1
     fi
     if [ -n "$changed" ]; then
       echo "<5>$name: charge limit $want %, the firmware holds ${now:-?} %${mode:+ ($mode)}"
@@ -108,18 +120,24 @@ for b in "$supplies"/*; do
     # Only the machine's own battery care, at a level it decides (ideapad-laptop's conservation mode): on with any
     # limit, off without one.
     if [ "$want" -lt 100 ] && [ "$mode" != Long_Life ]; then
-      if echo Long_Life 2>/dev/null >"$types"; then
-        echo "<5>$name: its own battery care is on"
-      else
-        refused "its own battery care"
-      fi
+      put types Long_Life "$types" "its own battery care" && echo "<5>$name: its own battery care is on"
     elif [ "$want" -eq 100 ] && [ "$mode" = Long_Life ] && grep -qw Standard "$types"; then
-      if echo Standard 2>/dev/null >"$types"; then
-        echo "<5>$name: its own battery care is off"
-      else
-        refused "the Standard charge type"
-      fi
+      put types Standard "$types" "the Standard charge type" && echo "<5>$name: its own battery care is off"
     fi
   fi
+  return 0
+}
+
+mkdir -p "$seen"
+want=$(level)
+# systemd watches the file again only after a run ends: a choice made during one is read here once more, and given
+# while it keeps changing (three times at most).
+for _ in 1 2 3; do
+  for b in "$supplies"/*; do
+    battery "$b"
+  done
+  next=$(level)
+  [ "$next" = "$want" ] && break
+  want=$next
 done
 exit 0

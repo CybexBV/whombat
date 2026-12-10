@@ -63,8 +63,48 @@ func (f *fakeSys) read(name, attr string) string {
 	return strings.TrimSpace(string(b))
 }
 
+// firmware is a made-up firmware for the script, through BASH_ENV: the script writes with echo, and echo sees where
+// its output goes. REFUSE names the thresholds it refuses ("start end"); LG takes only an end of 80 or 100; LINKED
+// ties the start to the end minus 10, as msi-ec does; CHOOSE is a level the owner picks while the end is written. A
+// refused write leaves what was there (`<attr>.was`, which bash's truncating open would lose).
+const firmware = `
+echo() {
+	local me=$BASHPID to kind
+	to=$(readlink "/proc/$me/fd/1")
+	case "$to" in
+	*/charge_control_start_threshold) kind=start ;;
+	*/charge_control_end_threshold) kind=end ;;
+	*) builtin echo "$@"; return ;;
+	esac
+	case " ${REFUSE:-} " in
+	*" $kind "*) cat "$to.was" 2>/dev/null; return 1 ;;
+	esac
+	if [ -n "${LG:-}" ] && [ "$kind" = end ] && [ "$1" != 80 ] && [ "$1" != 100 ]; then
+		cat "$to.was" 2>/dev/null
+		return 1
+	fi
+	builtin echo "$1"
+	builtin echo "$1" >"$to.was"
+	if [ -n "${LINKED:-}" ] && [ "$kind" = start ]; then
+		builtin echo $(($1 + 10)) >"${to%/*}/charge_control_end_threshold"
+	elif [ -n "${LINKED:-}" ]; then
+		builtin echo $(($1 - 10)) >"${to%/*}/charge_control_start_threshold"
+	fi
+	if [ "$kind" = end ] && [ -n "${CHOOSE:-}" ]; then
+		builtin echo "$CHOOSE" >"$WHOMBAT_CHARGE_LIMIT_FILE"
+		CHOOSE=""
+	fi
+}
+`
+
 // run runs the script as its unit does and answers what it logged.
 func (f *fakeSys) run() string {
+	f.t.Helper()
+	return f.runWith()
+}
+
+// runWith runs it against the made-up firmware, with its settings (`REFUSE=start end`, `LINKED=1`, …).
+func (f *fakeSys) runWith(settings ...string) string {
 	f.t.Helper()
 	cmd := exec.Command("bash", "-o", "nounset", script)
 	cmd.Env = append(os.Environ(),
@@ -72,7 +112,15 @@ func (f *fakeSys) run() string {
 		"WHOMBAT_CHARGE_LIMIT_FILE="+f.store.file,
 		"POWER_SUPPLY="+f.supplies,
 		"SEEN="+f.seen,
+		"BASH_ENV=",
 	)
+	if len(settings) > 0 {
+		hook := filepath.Join(f.root, "firmware.sh")
+		if err := os.WriteFile(hook, []byte(firmware), 0o644); err != nil {
+			f.t.Fatal(err)
+		}
+		cmd.Env = append(append(cmd.Env, "BASH_ENV="+hook), settings...)
+	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		f.t.Fatalf("%v: %s", err, out)
@@ -289,5 +337,79 @@ func TestScriptRefusesAFolderLinkOrAPipe(t *testing.T) {
 	f.run() // a pipe nobody writes to: it would never end if the script waited on it
 	if got := f.read("BAT0", "charge_control_end_threshold"); got != "80" {
 		t.Fatalf("pipe: %s", got)
+	}
+}
+
+// msi-ec keeps one level: its start reads as the end minus 10, so writing the start moves the end. The end is written
+// last, and the start it then shows is kept without a write every hour.
+func TestScriptMsiEcLinked(t *testing.T) {
+	t.Parallel()
+	f := newFakeSys(t)
+	f.supply("BAT0", map[string]string{"type": "Battery", "charge_control_start_threshold": "50", "charge_control_end_threshold": "60"})
+	thresholds := func() string {
+		return f.read("BAT0", "charge_control_start_threshold") + "–" + f.read("BAT0", "charge_control_end_threshold")
+	}
+	f.runWith("LINKED=1")
+	if got := thresholds(); got != "70–80" {
+		t.Fatalf("going up: %s", got)
+	}
+	if out := f.runWith("LINKED=1"); out != "" {
+		t.Fatalf("logged again: %q", out)
+	}
+	if err := f.store.Set(60); err != nil {
+		t.Fatal(err)
+	}
+	f.runWith("LINKED=1")
+	if got := thresholds(); got != "50–60" {
+		t.Fatalf("going down: %s", got)
+	}
+}
+
+// A firmware that refuses both the start and the end logs each once, and takes both once it lets them.
+func TestScriptRefusalsLoggedOnceEach(t *testing.T) {
+	t.Parallel()
+	f := newFakeSys(t)
+	f.supply("BAT0", map[string]string{"type": "Battery", "charge_control_start_threshold": "96", "charge_control_end_threshold": "100",
+		"charge_control_start_threshold.was": "96", "charge_control_end_threshold.was": "100"})
+	out := f.runWith("REFUSE=start end")
+	if !strings.Contains(out, "refused a start threshold of 75 %") || !strings.Contains(out, "refused a charge limit of 80 %") {
+		t.Fatalf("first run: %q", out)
+	}
+	if out := f.runWith("REFUSE=start end"); out != "" {
+		t.Fatalf("logged again: %q", out)
+	}
+	f.run()
+	if got := f.read("BAT0", "charge_control_start_threshold") + "–" + f.read("BAT0", "charge_control_end_threshold"); got != "75–80" {
+		t.Fatalf("once it lets them: %s", got)
+	}
+}
+
+// lg-laptop takes only 80 or 100: any lower level gets 80, once.
+func TestScriptLGTakes80(t *testing.T) {
+	t.Parallel()
+	f := newFakeSys(t)
+	f.supply("BAT0", map[string]string{"type": "Battery", "charge_control_end_threshold": "100"})
+	if err := f.store.Set(90); err != nil {
+		t.Fatal(err)
+	}
+	if out := f.runWith("LG=1"); f.read("BAT0", "charge_control_end_threshold") != "80" || !strings.Contains(out, "80 % instead of 90 %") {
+		t.Fatalf("%q", out)
+	}
+	if out := f.runWith("LG=1"); out != "" {
+		t.Fatalf("logged again: %q", out)
+	}
+}
+
+// systemd watches the choice again only after a run: one made during a run is given before it ends.
+func TestScriptChoiceDuringARun(t *testing.T) {
+	t.Parallel()
+	f := newFakeSys(t)
+	if err := os.MkdirAll(filepath.Dir(f.store.file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f.supply("BAT0", map[string]string{"type": "Battery", "charge_control_end_threshold": "100"})
+	f.runWith("CHOOSE=60")
+	if got := f.read("BAT0", "charge_control_end_threshold"); got != "60" {
+		t.Fatalf("%s", got)
 	}
 }

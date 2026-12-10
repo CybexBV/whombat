@@ -58,6 +58,10 @@ describe('BATTERY (battery-care.md)', () => {
     expect(forgot?.note).not.toBeNull();
     expect(forgot?.note).not.toContain('99');
     expect(batteryView(plugged({ chargeLimit: null }), now, undefined, true)?.note).toBeNull();
+    // No limit picked, but the machine still holds 80 (it refused): it says so, not that it charges only to 80.
+    const stuck = batteryView(plugged({ percent: 99, chargeControl: { takes: 'level', choice: 100 } }), now);
+    expect(stuck?.note).toContain('80');
+    expect(stuck?.note).not.toContain('99');
     // No limit: nothing above it.
     expect(
       batteryView(
@@ -132,6 +136,23 @@ describe('the battery model', () => {
     answer(plugged());
     await late;
     expect(m.getState().power?.chargeControl?.choice).toBe(60);
+  });
+
+  it('keeps settling for a second change while the first one’s reading is on its way', async () => {
+    let answer: (p: HostPower) => void = () => {};
+    const a = api(plugged());
+    const t = manual();
+    const m = createBatteryModel(a, t.timers);
+    await m.refresh();
+    expect(await m.choose(60)).toBe(true);
+    a.power.mockImplementationOnce(() => new Promise<HostPower>((resolve) => (answer = resolve)));
+    t.pending[0]?.fn();
+    expect(await m.choose(100)).toBe(true);
+    answer(plugged());
+    await vi.waitFor(() => expect(a.power).toHaveBeenCalledTimes(2));
+    await Promise.resolve();
+    expect(m.getState().settling).toBe(true);
+    expect(m.getState().power?.chargeControl?.choice).toBe(100);
   });
 
   it('goes back to the choice it had when the box refuses', async () => {

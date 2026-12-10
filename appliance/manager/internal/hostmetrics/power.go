@@ -185,16 +185,31 @@ func readPowerSupplies(sys string) *powerReading {
 		r.energy, r.drain, r.unit = now, drain, unit
 		break
 	}
-	// The charge limit (DK-10, power.nix): the threshold the batteries stop charging at, the first that holds one; 100
-	// is no limit.
+	// The charge limit (power.nix): the threshold the batteries stop charging at, the first that holds one; 100 is no
+	// limit.
 	for _, b := range bats {
-		if t := b.endThreshold; t >= 1 && t <= 99 {
+		if t := b.endThreshold; t >= 1 && t <= 99 && b.holdsThresholds() {
 			r.limit = &t
 			break
 		}
 	}
 	r.takes = chargeTakes(bats)
 	return r
+}
+
+// holdsThresholds: a battery whose charge types offer Custom keeps to its thresholds only in Custom (dell-laptop); in
+// another mode it charges as that mode says, whatever the threshold reads.
+func (s supply) holdsThresholds() bool {
+	custom := false
+	for _, t := range strings.Fields(s.chargeTypes) {
+		switch t {
+		case "[Custom]":
+			return true
+		case "Custom":
+			custom = true
+		}
+	}
+	return !custom
 }
 
 // chargeTakes is what root's whombat-charge-limit can do for these batteries (Whombat battery-care.md): set a
