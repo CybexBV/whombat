@@ -8,6 +8,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import {
   type ApplianceRegistry,
+  backupPasskeyText,
   type ControlSession,
   type KnownAppliance,
   type Passkey,
@@ -15,6 +16,7 @@ import {
   type YourKeyHint,
 } from '@whombat/client/managed';
 import { OperationError } from '@whombat/client/session';
+import { unifiedWords } from '@whombat/client/unified';
 import { KIT_PRF_SALT_V2_B64 } from '@whombat/core/backup';
 import {
   HOSTED_APP_RP_ID,
@@ -402,6 +404,7 @@ describe('usePasskeyMigration', () => {
     });
 
     expect(result.current.summary.boxes[0]?.status).toBe('backups_pending');
+    expect(result.current.error).toBe(backupPasskeyText('en').verify);
     expect(mocks.forget).not.toHaveBeenCalled();
 
     // Now succeed on retire: still must NOT call PASSKEYS.forget during per-box retire.
@@ -1417,5 +1420,129 @@ describe('usePasskeyMigration', () => {
     });
     expect(hook2.result.current.error).not.toBeNull();
     expect(hook2.result.current.summary.boxes.find((b) => b.device === 'dev_homebox')?.status).toBe('open');
+  });
+
+  it('surfaces backup-specific error text instead of a generic failure when backup_passkey_saving persists or no remote backups exist', async () => {
+    const unified = makeOwnerPasskey('cred_uni_1');
+    const env = {
+      connector: vi.fn(() => ({})),
+      control: {
+        linkAccount: vi.fn(async () => ({
+          plan: { state: 'active', boxes: 1 },
+          boxes: [
+            {
+              device: 'dev_work',
+              name: 'Cybex BV',
+              kind: 'whombat',
+              state: 'on',
+              host: 'work.whombat.app',
+              lastSeenAt: Math.floor(Date.now() / 1000),
+              graceEndsAt: null,
+            },
+          ],
+        })),
+        yourKey: vi.fn(
+          async (): Promise<YourKeyHint> => ({
+            credentialId: 'cred_uni_1',
+            ownerHandle: unified.owner.userHandle,
+            rpId: HOSTED_APP_RP_ID,
+            createdAt: '2026-01-01T00:00:00Z',
+            appliancesCount: 1,
+          }),
+        ),
+        passkeys: vi.fn(async () => []),
+        kitEnvelopes: vi.fn(async () => []),
+      },
+    } as unknown as ManagedEnvironment;
+
+    mocks.passkeysList.mockResolvedValue({
+      passkeys: [
+        {
+          id: 'cred_uni_1',
+          name: 'Unified',
+          accountId: 'acc_owner',
+          rpId: HOSTED_APP_RP_ID,
+          ownerHandle: unified.owner.userHandle,
+        },
+        {
+          id: 'cred_old_personal',
+          name: 'Old whombat.app',
+          accountId: 'acc_owner',
+          rpId: 'whombat.app',
+          ownerHandle: 'wo1:old',
+        },
+      ],
+    });
+    // Case 1: box has NO remote backups (`bringBack.state = 'none'`), yet an older box runtime rejects `retireLegacy`
+    // with `backup_not_verified`: do NOT flip into an impossible `backups_pending` loop; show the update message.
+    mocks.backupStatus.mockResolvedValue({ summary: { bringBack: { state: 'none', setup: 'saving' } } });
+    mocks.retireLegacy.mockRejectedValueOnce(
+      new OperationError('personalPasskey.retireLegacy', 409, 'conflict', 'Verify first', {
+        code: 'backup_not_verified',
+      }),
+    );
+
+    const registry = makeRegistry([
+      {
+        device: 'dev_work',
+        orgId: 'org_1',
+        name: 'Cybex BV',
+        peerId: PEER_WORK,
+        pinSource: 'claim',
+        enrolled: true,
+        kitPending: false,
+        ownAddress: 'https://work.whombat.app/',
+      },
+    ]);
+
+    const { result } = renderHook(() =>
+      usePasskeyMigration({ env, cloud: cloudSession, keyPair, registry, onNavigate: vi.fn() }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.summary.boxes[0]?.status).toBe('ready_to_retire');
+
+    await act(async () => {
+      await result.current.retireLegacyOnBox('dev_work');
+    });
+    expect(result.current.summary.boxes[0]?.status).toBe('ready_to_retire');
+    expect(result.current.error).toBe(unifiedWords('en').migration.boxStatusUpdate);
+
+    // Case 2: box HAS remote backups, `verifyBackups` arms the key, and `verifyBegin` still reports
+    // `backup_passkey_saving`: show the clear "still saving" backup message instead of "That didn't work".
+    mocks.backupStatus.mockResolvedValue({ summary: { bringBack: { state: 'ready', setup: 'verify' } } });
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.summary.boxes[0]?.status).toBe('backups_pending');
+
+    mocks.backupPasskeyVerifyBegin.mockRejectedValue(
+      new OperationError('backup.passkeyKey.verifyBegin', 409, 'conflict', 'Still saving', {
+        code: 'backup_passkey_saving',
+      }),
+    );
+    mocks.backupPasskeyKeySet.mockResolvedValueOnce({ bringBack: { state: 'ready', setup: 'saving' } });
+    mocks.prf.mockResolvedValueOnce({ credentialId: 'cred_uni_1', output: new Uint8Array(32).fill(4) });
+
+    await act(async () => {
+      await result.current.verifyBackups('dev_work');
+    });
+    expect(result.current.error).toBe(backupPasskeyText('en').saving);
+
+    // Case 3: if `backupPasskeyKeySet` reports `state: 'none'` (no remote backups), skip the second `verifyBegin`
+    // and show the update message instead of falling into `backup_passkey_saving`.
+    mocks.backupPasskeyVerifyBegin.mockClear();
+    mocks.backupPasskeyVerifyBegin.mockRejectedValueOnce(
+      new OperationError('backup.passkeyKey.verifyBegin', 409, 'conflict', 'Still saving', {
+        code: 'backup_passkey_saving',
+      }),
+    );
+    mocks.backupPasskeyKeySet.mockResolvedValueOnce({ bringBack: { state: 'none', setup: 'saving' } });
+    mocks.prf.mockResolvedValueOnce({ credentialId: 'cred_uni_1', output: new Uint8Array(32).fill(5) });
+
+    await act(async () => {
+      await result.current.verifyBackups('dev_work');
+    });
+    expect(mocks.backupPasskeyVerifyBegin).toHaveBeenCalledTimes(1);
+    expect(result.current.error).toBe(unifiedWords('en').migration.boxStatusUpdate);
   });
 });

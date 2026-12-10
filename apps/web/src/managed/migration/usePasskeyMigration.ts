@@ -18,6 +18,7 @@ import {
   type ApplianceRegistry,
   type BoxPasskeyLike,
   backupKeyInput,
+  backupPasskeyText,
   bindYourKey,
   type ControlSession,
   computeMigrationSummary,
@@ -31,6 +32,7 @@ import {
   type MigrationBoxInput,
   makePersonalPasskey,
   makePersonalPasskeyOnHome,
+  operationReason,
   type Passkey,
   PasskeyCancelled,
   PasskeyError,
@@ -178,6 +180,28 @@ async function inspectHomeBox(rec: OwnHomeBox, host: string): Promise<LiveHomeSn
   } finally {
     conn.close();
   }
+}
+
+function migrationBackupProblem(err: unknown, locale: string): string {
+  const T = backupPasskeyText(locale);
+  if (err instanceof OperationError) {
+    switch (operationReason(err)) {
+      case 'backup_passkey_saving':
+        return T.saving;
+      case 'backup_passkey_key_changed':
+      case 'backup_passkey_verification_failed':
+        return T.wrongKey;
+      case 'backup_not_verified':
+        return T.verify;
+      case 'backup_unavailable':
+        return T.unsupported;
+    }
+  }
+  if (err instanceof PasskeyError) {
+    if (err.code === 'unsupported') return T.unsupported;
+    if (err.code === 'invalid') return T.wrongKey;
+  }
+  return personalPasskeyProblem(err, locale) ?? T.failed;
 }
 
 function linkFailureMessage(outcomes: readonly PersonalLinkOutcome[], locale: string): string | null {
@@ -1036,50 +1060,64 @@ export function usePasskeyMigration({
       setError(null);
       const session = openBoxSession(env, keyPair, k);
       try {
-        if (!(await waitForOpen(session))) throw new Error('offline');
+        if (!(await waitForOpen(session))) throw new PasskeyError('unreachable');
         let check: Awaited<ReturnType<typeof sessionOps.backupPasskeyVerifyBegin>> | null = null;
         try {
           check = await sessionOps.backupPasskeyVerifyBegin(session, credId);
         } catch (beginErr) {
-          const beginCode =
-            beginErr instanceof OperationError &&
-            typeof beginErr.details === 'object' &&
-            beginErr.details !== null
-              ? (beginErr.details as { code?: unknown }).code
-              : null;
+          const beginCode = beginErr instanceof OperationError ? operationReason(beginErr) : null;
           if (beginCode !== 'backup_passkey_saving') throw beginErr;
         }
-        if ((check && check.salt !== KIT_PRF_SALT_V2_B64) || !PASSKEYS.prf) throw new Error('unsupported');
+        if ((check && check.salt !== KIT_PRF_SALT_V2_B64) || !PASSKEYS.prf) {
+          throw new PasskeyError('unsupported');
+        }
         const got = await PASSKEYS.prf({
           credentialIds: [credId],
           salt: KIT_PRF_SALT_V2,
           rpId: HOSTED_APP_RP_ID,
         });
-        if (!got?.output) throw new Error('failed');
+        if (!got?.output || got.credentialId !== credId) {
+          got?.output?.fill(0);
+          throw new PasskeyError('unsupported');
+        }
         const prfCopy = !check ? got.output.slice() : null;
+        let noRemoteBackup = false;
         try {
           if (!check && prfCopy) {
             // The unified passkey wasn't armed in `backup_passkey_keys` yet (e.g. linked before backups or adopted):
             // arm it now using a slice of the same PRF output, then start and confirm the check in the same touch.
-            await sessionOps.backupPasskeyKeySet(session, backupKeyInput(credId, prfCopy, k.peerId));
-            check = await sessionOps.backupPasskeyVerifyBegin(session, credId);
-            if (check.salt !== KIT_PRF_SALT_V2_B64) throw new Error('unsupported');
+            const armed = await sessionOps.backupPasskeyKeySet(
+              session,
+              backupKeyInput(credId, prfCopy, k.peerId),
+            );
+            const stateAfterArm = armed?.bringBack?.state;
+            if (stateAfterArm === 'none' || stateAfterArm === 'paper_only') {
+              noRemoteBackup = true;
+            } else {
+              check = await sessionOps.backupPasskeyVerifyBegin(session, credId);
+              if (check.salt !== KIT_PRF_SALT_V2_B64) throw new PasskeyError('unsupported');
+            }
           }
-          if (!check) throw new Error('failed');
-          const verified = await confirmPasskeyBackupCheck(
-            { session, appliance: k.peerId },
-            check,
-            got.output,
-          );
-          if (!verified) throw new PasskeyError('invalid');
+          if (!noRemoteBackup) {
+            if (!check) throw new PasskeyError('failed');
+            const verified = await confirmPasskeyBackupCheck(
+              { session, appliance: k.peerId },
+              check,
+              got.output,
+            );
+            if (!verified) throw new PasskeyError('invalid');
+          }
         } finally {
           prfCopy?.fill(0);
           got.output.fill(0);
         }
         await refresh();
+        if (noRemoteBackup) {
+          setError(unifiedWords(locale).migration.boxStatusUpdate);
+        }
       } catch (err) {
         if (!(err instanceof PasskeyCancelled)) {
-          setError(personalPasskeyProblem(err, locale));
+          setError(migrationBackupProblem(err, locale));
         }
       } finally {
         session.close();
@@ -1101,7 +1139,7 @@ export function usePasskeyMigration({
       }
       const session = openBoxSession(env, keyPair, k);
       try {
-        if (!(await waitForOpen(session))) throw new Error('offline');
+        if (!(await waitForOpen(session))) throw new PasskeyError('unreachable');
         const out = await sessionOps.personalPasskeyRetireLegacy(session, { keepCredentialId: credId });
         const removedPersonal = out.removed.some((r) => r.rpId === PERSONAL_PASSKEY_RP_ID);
         // Never call WebAuthn `PASSKEYS.forget` here: another offline/locked Whombat may still depend on that key.
@@ -1122,11 +1160,15 @@ export function usePasskeyMigration({
         if (!opts?.inBatch) await refresh();
         return null;
       } catch (err) {
-        const errCode =
-          err instanceof OperationError && typeof err.details === 'object' && err.details !== null
-            ? (err.details as { code?: unknown }).code
-            : null;
+        const errCode = err instanceof OperationError ? operationReason(err) : null;
         if (errCode === 'backup_not_verified') {
+          const freshBackup = await sessionOps.backupStatus(session).catch(() => null);
+          const bringBackState = freshBackup?.summary.bringBack?.state;
+          if (bringBackState === 'none' || bringBackState === 'paper_only') {
+            const msg = unifiedWords(locale).migration.boxStatusUpdate;
+            if (!opts?.inBatch) setError(msg);
+            return msg;
+          }
           setSnapshots((prev) => ({
             ...prev,
             [device]: {
@@ -1141,7 +1183,7 @@ export function usePasskeyMigration({
             },
           }));
         }
-        const msg = personalPasskeyProblem(err, locale);
+        const msg = migrationBackupProblem(err, locale);
         if (!opts?.inBatch) setError(msg);
         return msg;
       } finally {

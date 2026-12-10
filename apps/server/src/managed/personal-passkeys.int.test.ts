@@ -1297,4 +1297,83 @@ describe('app.whombat.com personal passkey', () => {
       await m.t.services.db.delete(backupKeyState);
     }
   });
+
+  it('retires older passkeys when no remote backups exist even if pre-armed backup rows are present', async () => {
+    await m.t.services.db.delete(backupPasskeyKeys);
+    await m.t.services.db.delete(backupKeyState);
+    await m.t.services.db.delete(appliancePasskeys);
+    const appDoor = await m.client(mara, { transport: APP_DOOR });
+    const legacy = owned();
+    const unified = owned();
+    const now = new Date();
+    try {
+      expect(await register(owner, mara.peerId, legacy)).toMatchObject({ t: 'result' });
+      const b = await begin(appDoor);
+      const regResp = unified.auth.create({
+        rpId: HOSTED_APP_RP_ID,
+        origin: HOSTED_APP_ORIGIN,
+        challenge: personalPasskeyRegisterChallengeBase64url({
+          nonce: b.nonce,
+          appliance: m.appliance.peerId,
+          endpoint: mara.peerId,
+        }),
+        userId: unified.owner.userHandle,
+      });
+      expect(
+        await appDoor.request('personalPasskey.register', {
+          nonce: b.nonce,
+          response: regResp,
+          record: unified.list({ appliances: [m.appliance.peerId] }),
+          name: 'Unified passkey',
+          places: [],
+        }),
+      ).toMatchObject({ t: 'result' });
+
+      // Simulate pre-armed backup_passkey_keys rows (envelope=null, storedAt=null) on a box with no remote backups.
+      await m.t.services.db.insert(backupPasskeyKeys).values([
+        {
+          appliance: m.appliance.peerId,
+          credentialId: legacy.auth.id,
+          accountId: mara.accountId,
+          salt: KIT_PRF_SALT_V2_B64,
+          keySealed: 'sealed-legacy-unbacked',
+          envelope: null,
+          generation: null,
+          lockedDigest: null,
+          lockedAt: null,
+          storedAt: null,
+          verifiedAt: null,
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          appliance: m.appliance.peerId,
+          credentialId: unified.auth.id,
+          accountId: mara.accountId,
+          salt: KIT_PRF_SALT_V2_B64,
+          keySealed: 'sealed-unified-unbacked',
+          envelope: null,
+          generation: null,
+          lockedDigest: null,
+          lockedAt: null,
+          storedAt: null,
+          verifiedAt: null,
+          createdAt: now,
+          updatedAt: now,
+        },
+      ]);
+
+      const retired = await appDoor.request('personalPasskey.retireLegacy', {
+        keepCredentialId: unified.auth.id,
+      });
+      expect(retired).toMatchObject({ t: 'result' });
+      expect(out<{ removed: { id: string }[] }>(retired).removed.map((r) => r.id)).toEqual([legacy.auth.id]);
+      expect((await rowOf(legacy.auth.id))?.removedAt).not.toBeNull();
+      expect((await rowOf(unified.auth.id))?.removedAt).toBeNull();
+    } finally {
+      appDoor.close();
+      await m.t.services.db.delete(backupPasskeyKeys);
+      await m.t.services.db.delete(backupKeyState);
+    }
+  });
 });

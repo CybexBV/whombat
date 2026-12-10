@@ -272,6 +272,8 @@ export function bringBackFrom(input: {
   keys: readonly (Pick<BackupPasskeyKeyRow, 'generation' | 'storedAt'> & {
     credentialId?: string;
     verifiedAt?: Date | null;
+    lockedDigest?: string | null;
+    lockedAt?: Date | null;
   })[];
   state: {
     detailsDigest: string | null;
@@ -283,8 +285,17 @@ export function bringBackFrom(input: {
   const { status, keys, state } = input;
   const backups = !!status?.destination.configured && status.destination.kind !== 'local';
   const current = keys.filter((k) => k.storedAt && k.generation === status?.kitGeneration);
+  const latestLockedDigest =
+    current
+      .filter((k) => k.lockedDigest != null)
+      .sort((a, b) => (b.lockedAt?.getTime() ?? 0) - (a.lockedAt?.getTime() ?? 0))[0]?.lockedDigest ?? null;
   const verifiedCredentialIds = current
-    .filter((k) => k.verifiedAt && typeof k.credentialId === 'string')
+    .filter(
+      (k) =>
+        k.verifiedAt &&
+        typeof k.credentialId === 'string' &&
+        (latestLockedDigest === null || k.lockedDigest === latestLockedDigest),
+    )
     .map((k) => k.credentialId as string);
   const lockedAt = current.reduce<Date | null>(
     (at, k) => (k.storedAt && (!at || k.storedAt > at) ? k.storedAt : at),
@@ -828,10 +839,8 @@ export const BACKUP_KEY_HANDLERS: Readonly<Record<string, Handler>> = {
       key.fill(0);
     }
     // Locked at once (the answer waits a little for it); what doesn't go now the job tries again. Your passkey's list
-    // goes to control first: its kit waits for it.
-    const locking = c.trust.personalPasskeys
-      .send()
-      .catch(() => 'later')
+    // and any in-flight credential declaration go to control first so its kit isn't skipped.
+    const locking = Promise.allSettled([c.trust.personalPasskeys.send(), c.trust.boxPasskeys.settled()])
       .then(() => relock(c.services))
       .catch((err: unknown) => {
         c.services.log.warn({ err: String(err) }, 'backup passkey: locking after a new key failed');

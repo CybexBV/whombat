@@ -836,19 +836,38 @@ export class PersonalPasskeyService {
         loadBackupKeyState(tx, this.trust.appliancePeerId),
       ]);
       const retiringIds = new Set(others.map((r) => r.id));
-      const retiringHasBackup = backupKeys.some((k) => retiringIds.has(k.credentialId));
       const remoteBackupsConfigured = Boolean(
         backupStatus?.destination.configured && backupStatus.destination.kind !== 'local',
       );
-      const backupsConfigured =
-        remoteBackupsConfigured ||
-        keyState?.detailsDigest != null ||
-        backupKeys.some((k) => k.envelope !== null);
       const paperCurrent =
         keyState?.paperDigest != null &&
         keyState.detailsDigest != null &&
         keyState.paperDigest === keyState.detailsDigest;
-      if (retiringHasBackup || (backupsConfigured && !paperCurrent)) {
+      // Linking a passkey pre-arms an empty `backup_passkey_keys` row even when no remote backup exists, so only a
+      // sealed/stored envelope counts as real backup protection. When the backup service answers that no remote
+      // destination is configured (or only local), match `bringBackFrom` (`state: 'none'` / `'paper_only'`); when
+      // `backupStatus` is null (service unreachable or absent), fail closed if sealed backup details exist.
+      const retiringHasStoredBackup =
+        backupStatus != null
+          ? backupKeys.some(
+              (k) =>
+                retiringIds.has(k.credentialId) &&
+                k.storedAt !== null &&
+                k.generation === backupStatus.kitGeneration,
+            )
+          : backupKeys.some(
+              (k) => retiringIds.has(k.credentialId) && (k.envelope !== null || k.storedAt !== null),
+            );
+      const backupsConfigured =
+        backupStatus != null
+          ? remoteBackupsConfigured
+          : keyState?.detailsDigest != null ||
+            backupKeys.some((k) => k.envelope !== null || k.storedAt !== null);
+      const needsBackupVerification =
+        backupStatus != null
+          ? remoteBackupsConfigured && (retiringHasStoredBackup || !paperCurrent)
+          : retiringHasStoredBackup || (backupsConfigured && !paperCurrent);
+      if (needsBackupVerification) {
         const keepKey = backupKeys.find((k) => k.credentialId === keep.id);
         const expectedGen =
           backupStatus?.kitGeneration ?? backupKeys.reduce((max, k) => Math.max(max, k.generation ?? 0), 0);
