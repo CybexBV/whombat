@@ -57,6 +57,7 @@ import {
   formatRoomGroup,
   formatValueGroup,
 } from './format';
+import { type HomeHealthMark, homeHealthMark } from './health';
 import { formatHomePercent, type HomeViewOptions, homeClock, homeDayKey, homeSince } from './when';
 
 const fill = (text: string, vars: Record<string, string | number>) =>
@@ -460,6 +461,8 @@ export interface HomeDeviceRowView {
   differs: boolean;
   /** From Home API 1.2, while the Home box switches: what can be set on the row, and how that goes. */
   controls: HomeRowControlsView | null;
+  /** From Home API 2.8: not responding or a low battery, as a small mark; null while it is fine or unknown. */
+  health: HomeHealthMark | null;
 }
 
 /** A blind's position (0 open, 100 closed) as words: `Open`, `Closed`, `30 % closed`. */
@@ -526,6 +529,7 @@ export function homeDeviceRowView(
     ...homeDeviceValue(row, o, controls?.drawn),
     differs: row.compare === 'differs',
     controls,
+    health: homeHealthMark(row.health, o),
   };
 }
 

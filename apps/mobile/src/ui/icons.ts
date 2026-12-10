@@ -192,6 +192,7 @@ export { default as Users } from 'lucide-react-native/icons/users';
 export { default as Video } from 'lucide-react-native/icons/video';
 export { default as Volume2 } from 'lucide-react-native/icons/volume-2';
 export { default as Wifi } from 'lucide-react-native/icons/wifi';
+export { default as WifiOff } from 'lucide-react-native/icons/wifi-off';
 export { default as Wind } from 'lucide-react-native/icons/wind';
 export { default as Workflow } from 'lucide-react-native/icons/workflow';
 export { default as Wrench } from 'lucide-react-native/icons/wrench';

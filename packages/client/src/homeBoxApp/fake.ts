@@ -25,6 +25,7 @@ import {
 } from '@whombat/home-api/v2';
 import { CALL_EXAMPLES, HOME_BOX, KEYS, PEOPLE, WAYS } from '@whombat/home-api/v2/examples';
 import { createFakeHomeBox, type FakeHomeBox } from '../homeBox/fake';
+import { createFakeHomeHealth } from '../homeBox/fakeHealth';
 import {
   createFakeMigration,
   type FakeMigration,
@@ -226,6 +227,11 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     },
   });
   const discovery = createFakeHomeDiscovery({ initialName: HOME_BOX.name });
+  const health = createFakeHomeHealth({
+    now,
+    read: async (call, input) =>
+      ((await home.call({ api: HOME_API_1, lang: 'en', call, input })).body as { output?: unknown }).output,
+  });
   const rules: FakeHomeRules = createFakeHomeRules({
     now,
     owner: PEOPLE.mara.name,
@@ -521,7 +527,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       if (moved) {
         const out = await moved;
         if (!out.ok) refuse(out.error);
-        return (out as { output: unknown }).output as HomeCallOutput<N>;
+        // Its overview carries the devices' health too (2.8).
+        return health.decorate(call, (out as { output: unknown }).output) as HomeCallOutput<N>;
       }
       const ruled = rules.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
         role: role(),
@@ -532,9 +539,13 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         if (!out.ok) refuse(out.error);
         return (out as { output: unknown }).output as HomeCallOutput<N>;
       }
+      const healthy = health.answer(call, (parsed.data ?? {}) as Record<string, unknown>);
+      if (healthy) return (await healthy) as HomeCallOutput<N>;
       const { body } = await home.call({ api: HOME_API_1, lang: 'en', call, input: parsed.data ?? {} });
       const answer = body as { ok: boolean; output?: unknown; error?: HomeError };
       if (!answer.ok) refuse(answer.error as HomeError);
+      // From 2.8 each device says how it is.
+      answer.output = health.decorate(call, answer.output);
       // From 2.1 a room's page carries its scene buttons.
       if (call === 'room') {
         const room = (parsed.data as { room: string }).room;
