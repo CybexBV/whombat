@@ -33,6 +33,11 @@ export const REMOTE_HELP_CLIENT_WORDS = treeCatalogs(
       notAvailable: 'Remote help isn’t available on this Whombat Home yet.',
       /** Support reaches a Home box only through its own Link. */
       linkOff: 'Turn on its own Link first: support reaches your Whombat Home through it.',
+      /** What each level lets support do: a Home box has no chats, files or Vault. */
+      levels: {
+        look: 'Read its logs, status, hardware and network. They can’t change anything.',
+        fix: 'Also restart parts, change settings and run commands. This lets them see everything on this Whombat Home.',
+      },
     },
   },
   {
@@ -63,6 +68,10 @@ export const REMOTE_HELP_CLIENT_WORDS = treeCatalogs(
         'Met hulp op afstand laat je Whombat-ondersteuning een beperkte tijd in deze Whombat Home, om samen met je naar een probleem te kijken.',
       notAvailable: 'Hulp op afstand is nog niet beschikbaar op deze Whombat Home.',
       linkOff: 'Zet eerst zijn eigen Link aan: daarlangs bereikt de ondersteuning je Whombat Home.',
+      levels: {
+        look: 'Logboeken, status, hardware en netwerk lezen. Ze kunnen niets wijzigen.',
+        fix: 'Ook onderdelen herstarten, instellingen wijzigen en opdrachten uitvoeren. Daarmee kunnen ze alles op deze Whombat Home zien.',
+      },
     },
   },
 );

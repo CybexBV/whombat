@@ -396,7 +396,7 @@ export function remoteHelpCard(input: RemoteHelpCardInput): RemoteHelpCard {
     levels: REMOTE_HELP_LEVELS.map((value) => ({
       value,
       label: W.levels[value].label,
-      text: W.levels[value].hint,
+      text: home?.levels[value] ?? W.levels[value].hint,
     })),
     howLong: W.forHowLong,
     durations: remoteHelpDurations(s).map((value) => ({ value, label: W.durations[value] })),

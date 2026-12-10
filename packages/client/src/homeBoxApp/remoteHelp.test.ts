@@ -207,6 +207,9 @@ describe('remote help over a Home box', () => {
     if (whombat.kind !== 'off' || home.kind !== 'off' || linkOff.kind !== 'off') throw new Error('not off');
     expect(home.intro).toContain('this Whombat Home');
     expect(whombat.intro).not.toContain('Whombat Home');
+    // A Home box has no chats, files or Vault to keep from support.
+    expect(home.levels.map((l) => l.text).join(' ')).not.toContain('Vault');
+    expect(home.levels.find((l) => l.value === 'fix')?.text).toContain('this Whombat Home');
     expect(whombat.linkOff).toBeNull();
     expect(home.linkOff).toBeNull();
     expect(linkOff.linkOff).toBe('Turn on its own Link first: support reaches your Whombat Home through it.');
@@ -219,6 +222,7 @@ describe('remote help over a Home box', () => {
     });
     if (nl.kind !== 'off') throw new Error('not off');
     expect(nl.intro).toContain('deze Whombat Home');
+    expect(nl.levels.find((l) => l.value === 'fix')?.text).toContain('deze Whombat Home');
   });
 });
 
