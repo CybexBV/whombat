@@ -116,6 +116,7 @@ export { default as LinkIcon } from 'lucide-react-native/icons/link';
 export { default as ListChecks } from 'lucide-react-native/icons/list-checks';
 export { default as Lock } from 'lucide-react-native/icons/lock';
 export { default as LockOpen } from 'lucide-react-native/icons/lock-open';
+export { default as Luggage } from 'lucide-react-native/icons/luggage';
 export { default as Mail } from 'lucide-react-native/icons/mail';
 export { default as MailOpen } from 'lucide-react-native/icons/mail-open';
 export { default as MapPin } from 'lucide-react-native/icons/map-pin';

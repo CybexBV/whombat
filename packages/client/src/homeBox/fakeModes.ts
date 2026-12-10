@@ -1,0 +1,151 @@
+/**
+ * The made-up Home box's home modes and who's home (Home API 2.8), for fixture mode, the phone's demo and tests: the
+ * home starts in Home mode, set by who's home an hour ago, without guests; Mara and Teo share whether they're home
+ * (Mara home, Teo away), Ines doesn't. Whoever asks may set the mode or the guests switch, report their own home or
+ * away and turn their own sharing on or off, as a real Home box allows; turning sharing off forgets their state at
+ * once. Each change says `changed` with `mode` or `presence`, as the Home box does. Times follow the fake's clock.
+ */
+import type {
+  HomeError,
+  HomeLiveMessage,
+  ModeSetBy,
+  PlaceMode,
+  PlaceModeState,
+  PresenceOutput,
+  PresencePerson,
+  PresenceState,
+} from '@whombat/home-api/v2';
+
+export type FakeModesAnswer = { ok: true; output: unknown } | { ok: false; error: HomeError };
+
+/** Who asks: a person on the Home box (a wall screen or an assistant may only read the mode). */
+export interface FakeModesAsker {
+  person: string;
+  name: string;
+  /** A screen or an assistant: it reads, never sets. */
+  readOnly?: boolean;
+}
+
+export interface FakeHomeModes {
+  /** Answers `mode`, `mode.set`, `presence`, `presence.report` and `presence.share.set`; undefined for any other. */
+  answer(call: string, input: Record<string, unknown>, who: FakeModesAsker): FakeModesAnswer | undefined;
+  /** An automation sets the mode, as a rule's step would (for the demo and tests). */
+  setByRule(mode: PlaceMode, rule: { rule: string; name: string }): void;
+  /** The mode as it is now, for tests. */
+  mode(): PlaceModeState;
+}
+
+export interface FakeHomeModesOptions {
+  now: () => Date;
+  emit?: (message: HomeLiveMessage) => void;
+  /** The people of the made-up home, and whether each starts sharing (and home or away). */
+  people: { person: string; name: string; shares: PresenceState | null }[];
+}
+
+const MIN = 60_000;
+
+interface Shared {
+  person: string;
+  name: string;
+  sharing: boolean;
+  state: PresenceState;
+  since: string | null;
+}
+
+export function createFakeHomeModes(options: FakeHomeModesOptions): FakeHomeModes {
+  const { now } = options;
+  const iso = (ms = 0) => new Date(now().getTime() + ms).toISOString();
+  let state: PlaceModeState = { mode: 'home', guests: false, since: iso(-62 * MIN), by: { who: 'presence' } };
+  const people: Shared[] = options.people.map((p, i) => ({
+    person: p.person,
+    name: p.name,
+    sharing: p.shares !== null,
+    state: p.shares ?? 'unknown',
+    // Each one a while apart, so the list reads like a real day.
+    since: p.shares === null || p.shares === 'unknown' ? null : iso(-(95 + i * 140) * MIN),
+  }));
+  const changed = (what: 'mode' | 'presence') => options.emit?.({ kind: 'changed', what: [what] });
+
+  const set = (next: Partial<Pick<PlaceModeState, 'mode' | 'guests'>>, by: ModeSetBy) => {
+    const mode = next.mode ?? state.mode;
+    const guests = next.guests ?? state.guests;
+    if (mode === state.mode && guests === state.guests) return;
+    state = { mode, guests, since: iso(), by };
+    changed('mode');
+  };
+
+  const own = (who: FakeModesAsker): Shared => {
+    let row = people.find((p) => p.person === who.person);
+    if (!row) {
+      row = { person: who.person, name: who.name, sharing: false, state: 'unknown', since: null };
+      people.push(row);
+    }
+    return row;
+  };
+
+  const presence = (who: FakeModesAsker): PresenceOutput => ({
+    sharing: people.find((p) => p.person === who.person)?.sharing ?? false,
+    people: people
+      .filter((p) => p.sharing)
+      .map((p): PresencePerson => ({ person: p.person, name: p.name, state: p.state, since: p.since })),
+  });
+
+  const notAllowed: FakeModesAnswer = {
+    ok: false,
+    error: { code: 'not_allowed', need: 'member' } as HomeError,
+  };
+
+  return {
+    answer(call, input, who) {
+      switch (call) {
+        case 'mode':
+          return { ok: true, output: state };
+        case 'mode.set': {
+          if (who.readOnly) return notAllowed;
+          set(
+            {
+              ...(typeof input.mode === 'string' && { mode: input.mode as PlaceMode }),
+              ...(typeof input.guests === 'boolean' && { guests: input.guests }),
+            },
+            { who: 'person', person: who.person, name: who.name },
+          );
+          return { ok: true, output: state };
+        }
+        case 'presence':
+          return { ok: true, output: presence(who) };
+        case 'presence.report': {
+          if (who.readOnly) return notAllowed;
+          const row = own(who);
+          // While the person doesn't share, the Home box keeps nothing of a report.
+          if (!row.sharing) return { ok: true, output: { sharing: false, state: 'unknown', since: null } };
+          const at = input.at === 'away' ? 'away' : 'home';
+          if (row.state !== at) {
+            row.state = at;
+            row.since = iso();
+            changed('presence');
+          }
+          return { ok: true, output: { sharing: true, state: row.state, since: row.since } };
+        }
+        case 'presence.share.set': {
+          if (who.readOnly) return notAllowed;
+          const row = own(who);
+          const sharing = input.sharing === true;
+          if (row.sharing !== sharing) {
+            row.sharing = sharing;
+            // Turning it on starts unknown until the first report; off forgets at once.
+            row.state = 'unknown';
+            row.since = null;
+            changed('presence');
+          }
+          return { ok: true, output: { sharing: row.sharing, state: row.state, since: row.since } };
+        }
+        default:
+          return undefined;
+      }
+    },
+    setByRule(mode, rule) {
+      set({ mode }, { who: 'rule', rule: rule.rule as never, name: rule.name });
+    },
+    mode: () => state,
+  };
+}

@@ -44,6 +44,7 @@ import { CompareSetupPage } from './HomeCompareSetup';
 import { DevicePageView, DevicesTab } from './HomeDevices';
 import { DiscoveryPage } from './HomeDiscovery';
 import { EnergyTab } from './HomeEnergy';
+import { HomeModes } from './HomeModes';
 import { RoomPageView, RoomsTab } from './HomeRooms';
 import { AutomationsTab, HomeRulesProvider, RulePage, SwitchOverPage, useHomeRulesSpoken } from './HomeRules';
 import styles from './HomeSection.module.css';
@@ -251,6 +252,7 @@ function Paired({
         <div className={styles.body}>
           {banner}
           {tab === 'rooms' && here ? <HomeMigrateCard here={here} overview={move} /> : null}
+          {tab === 'rooms' && here ? <HomeModes here={here} o={o} /> : null}
           {tab === 'rooms' ? (
             overview.isError ? (
               <Problem

@@ -32,6 +32,7 @@ import {
   fakeHaCandidates,
   fakeHaHandOver,
 } from '../homeBox/fakeMigration';
+import { createFakeHomeModes } from '../homeBox/fakeModes';
 import { createFakeHomeRules, type FakeHomeRules } from '../homeBox/fakeRules';
 import type { HomeBoxEntry } from '../homeBox/v2/boxes';
 import type { HomeAppSession, HomeLiveEvent, HomeSessionState } from '../homeBox/v2/session';
@@ -226,6 +227,16 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     },
   });
   const discovery = createFakeHomeDiscovery({ initialName: HOME_BOX.name });
+  // Home modes and who's home (2.8): Mara and Teo share it, Ines doesn't.
+  const modes = createFakeHomeModes({
+    now,
+    emit,
+    people: [
+      { ...PEOPLE.mara, shares: 'home' },
+      { ...PEOPLE.teo, shares: 'away' },
+      { ...PEOPLE.ines, shares: null },
+    ],
+  });
   const rules: FakeHomeRules = createFakeHomeRules({
     now,
     owner: PEOPLE.mara.name,
@@ -509,6 +520,11 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         passkeys: [],
       });
       if (helped) return helped.ok ? (helped.output as HomeCallOutput<N>) : refuse(helped.error);
+      const moded = modes.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
+        person: youPerson,
+        name: you().name,
+      });
+      if (moded) return moded.ok ? (moded.output as HomeCallOutput<N>) : refuse(moded.error);
       const discovered = discovery.answer(call, (parsed.data ?? {}) as Record<string, unknown>, iso(now()));
       if (discovered) {
         if (!discovered.ok) return refuse(discovered.error);

@@ -221,6 +221,11 @@ Rooms' whole-home scenes. Which Home API the Home box speaks comes from its sess
 words and views are `homeBox/rules.ts`, the reads and the switch `homeBoxApp/rulesReact.ts` (every page of `rules`,
 patched by `rule_ran` and a switch's answer in `homeBoxApp/rulesCache.ts`), and the made-up Home box's automations and
 scenes `homeBox/fakeRules.ts`. Edit with Dusty starts a chat on the person's Whombat whose way in has the Assistant job.
+From Home API 2.8 Rooms starts with the home's mode and who's home (web `features/homeBox/HomeModes.tsx`, phone
+`screens/homeBox/HomeModesCards.tsx`; words and views `homeBoxApp/modes.ts`, reads `modesReact.ts`, the made-up Home box's
+`homeBox/fakeModes.ts`; HOM-191). On the phone “Use this phone's location” watches two circles around the home's place
+with the system's geofencing (`src/homePresence/`, the decisions and the engine in `homeBoxApp/geofence.ts`) and sends
+only home or away in the person's own session (HOM-192).
 A screen's Scenes widget is a Room widget with `opts.part: scenes`; its buttons send `screen.scene`, which the Whombat
 asks the Home box as `scenes.apply` for that screen (`@whombat/screen` `homeScenes.ts`). Each setting is on one
 page; a page is sections you scroll, with expert options folded under More options and a large editor opened from a chevron row as a detail page

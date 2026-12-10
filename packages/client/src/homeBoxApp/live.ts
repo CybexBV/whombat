@@ -60,6 +60,8 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
         if (part === 'rules' || part === 'scenes') for (const call of RULE_CALLS[part]) readAgain(qc, call);
         if (part === 'migration') for (const call of MIGRATION_CALLS) readAgain(qc, call);
         if (part === 'remote_help') readRemoteHelpAgain(qc);
+        // Home modes and who's home (2.8): their own reads.
+        if (part === 'mode' || part === 'presence') readAgain(qc, part);
       }
       return true;
     }

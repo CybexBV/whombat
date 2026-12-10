@@ -40,6 +40,14 @@ Whombat appliance, shared by the people in the home from their own phones and br
   whole home, several rooms and room, with its switch (owners and admins), when it last ran and why, and where it
   stands with Home Assistant. Switching one on switches Home Assistant's own version off at the same moment; switching
   it off hands it back. Deleting one (its page, the only thing that asks first) hands it back too.
+- Home modes and who's home (from Home 2.8), at the top of Rooms: the mode (Home, Away, Night or Holiday) with since
+  when and who or what set it, changed with one tap by anyone in the home, and a Guests staying switch that tells
+  automations someone is there. Who's home lists the people who share it (Home, Away or Not known yet, and since when).
+  Nobody shares until they turn on “Share whether I'm home” themselves; nobody can turn it on for someone else, and
+  turning it off forgets it at once. Others see only Home or Away, never where someone is. Once sharing, the person can
+  tap “I'm home” or “I'm away”, and on the phone turn on “Use this phone's location”: the phone watches a circle around
+  the home (150 m unless they pick 100 m to 1 km) and tells the home only Home or Away when they arrive or leave. It needs
+  location “Always” and the home's location in Settings (an admin sets it).
 - Scenes: buttons on a room's page and, for the whole home, on Rooms; pressing one sets its devices, not while control
   is paused. A value an automation set says so (“The automation “…” set …”); the Home box's own doing says “Home”.
 - Its own Link (the owner's, in the Home box's Settings under Control): on, the Home box connects to Whombat's relay
@@ -103,6 +111,10 @@ Whombat appliance, shared by the people in the home from their own phones and br
 - “It won't switch on: Home Assistant's version couldn't be switched off” → Home Assistant didn't answer; it stays off
   until it does. Try again later.
 - “I don't see Automations” → the Home box is older than Home 2.1; update it.
+- “I don't see the mode or Who's home” → the Home box is older than Home 2.8; update it.
+- “My phone doesn't say when I'm home” → the person must share whether they're home, turn on “Use this phone's location”
+  and allow location “Always” (with precise location on). Without the home's location in Settings the phone can't
+  tell; an admin sets it. On a locked iPhone the news can wait until the phone is unlocked and the app opens.
 - “A light won't switch from Home” → control is paused (the card in Home says by whom; the owner turns Control back on
   in the Home box's Settings), the Home box can't be reached, or the row says “Doesn't answer” or “Not confirmed”: the
   device didn't report back.

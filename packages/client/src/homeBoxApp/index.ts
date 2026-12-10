@@ -30,6 +30,9 @@ export {
   type PairLetters,
   type PeerIdString,
   type PersonRow,
+  type PlaceMode,
+  type PlaceModeState,
+  type PresenceState,
   readHomeInviteLink,
   type ShellyGeneration,
   type WayInKind,
@@ -39,10 +42,12 @@ export type { HomeBoxEntry, OwnHomeBox } from '../homeBox/v2/boxes';
 export * from './api';
 export * from './connection';
 export * from './discovery';
+export * from './geofence';
 export * from './join';
 export * from './live';
 export * from './menu';
 export * from './migrate';
+export * from './modes';
 export * from './own';
 export * from './ownLink';
 export * from './passkey';
