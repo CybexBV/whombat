@@ -5,6 +5,7 @@
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { backupCardsText } from '@whombat/client/managed';
 import { setBackupLookMsForTests } from '@whombat/client/react';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fixtureServices, renderApp } from '../../test/renderApp';
@@ -19,7 +20,7 @@ afterAll(() => setBackupLookMsForTests());
 
 async function openFlow(user: ReturnType<typeof userEvent.setup>) {
   renderApp(PATH, fixtureServices({ backupLookOpenMs: 200 }));
-  await screen.findByRole('region', { name: 'Backed up 2 hours ago' });
+  await screen.findByRole('region', { name: backupCardsText('en').summary.atHome });
   await user.click(list().querySelector('[data-backup]') as HTMLElement);
   const page = await screen.findByRole('dialog', { name: /^(Today|Yesterday), \d\d:\d\d$/ });
   await user.click(within(page).getByRole('button', { name: 'Bring things back from this backup' }));

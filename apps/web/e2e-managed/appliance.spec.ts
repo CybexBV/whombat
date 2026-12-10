@@ -327,7 +327,10 @@ test('you set up backups; the next recovery kit carries the backup section; own 
   await page.reload();
   const backups = page.locator('[data-settings-pane="backups"]');
   await expect(backups.getByRole('heading', { name: /^Backed up / })).toBeVisible();
-  await expect(backups.getByText(/^On backup\.example\.com/)).toBeVisible();
+  // Where they are: the place's own card names it (backup-place-cards.md).
+  await expect(
+    backups.locator('article[data-backup-home]').getByText('backup.example.com', { exact: true }),
+  ).toBeVisible();
 
   // Own sign-in (Settings → AI and model): the key goes through the session once and is never shown again.
   await page.goto(`${B}/settings?tab=ai`);
