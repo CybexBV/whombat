@@ -221,6 +221,13 @@ Rooms' whole-home scenes. Which Home API the Home box speaks comes from its sess
 words and views are `homeBox/rules.ts`, the reads and the switch `homeBoxApp/rulesReact.ts` (every page of `rules`,
 patched by `rule_ran` and a switch's answer in `homeBoxApp/rulesCache.ts`), and the made-up Home box's automations and
 scenes `homeBox/fakeRules.ts`. Edit with Dusty starts a chat on the person's Whombat whose way in has the Assistant job.
+From Home API 2.8 Rooms starts with the person's favourites (web `features/homeBox/HomeQuick.tsx`, phone
+`screens/homeBox/QuickAccess.tsx`): tiles that act in one tap and an edit mode over `favourites.set`, with “All lights
+off” (`lights.off`) for the home, each floor and each room; the tile's action, the list's order, what can be added and
+the words after lights off are `homeBoxApp/quickAccess.ts`, the reads and taps `quickAccessReact.ts` (live values
+patch the tiles, `quickAccessCache.ts`), and the made-up Home boxes answer them in `homeBox/fakeQuickAccess.ts`. The
+web's wall screen (`/homebox/<key>/wall`, `features/homeBox/HomeWall.tsx`) is the Home box's frame without its menu:
+dark, full screen, the clock, the home mode, favourites, scenes and All lights off, holding a Wake Lock.
 A screen's Scenes widget is a Room widget with `opts.part: scenes`; its buttons send `screen.scene`, which the Whombat
 asks the Home box as `scenes.apply` for that screen (`@whombat/screen` `homeScenes.ts`). Each setting is on one
 page; a page is sections you scroll, with expert options folded under More options and a large editor opened from a chevron row as a detail page
