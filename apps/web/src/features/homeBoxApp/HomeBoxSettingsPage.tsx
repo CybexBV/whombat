@@ -6,7 +6,8 @@
  * own Link, with the code that adds it to their Whombat account while that waits; then, for owners and admins, the Home
  * Assistant the home moves from and where that move stands (HomeMigrateParts.tsx). For the owner of a Home box at
  * Home API 2.7, remote help follows: Whombat support let in for a while, as on a Whombat's Settings, once its own Link
- * is on. Everything goes through the person's own sealed session (`useHomeApi`).
+ * is on. From Home API 2.8 everyone has Phone messages: this browser, their phones and browsers on the Home box and what
+ * they hear about. Everything goes through the person's own sealed session (`useHomeApi`).
  */
 import {
   type HomeBoxSettingsRowsView,
@@ -21,6 +22,7 @@ import {
   fillWords,
   homeBoxAppWords,
   homeBoxName,
+  homeNotifySpoken,
   homePowers,
   homeRemoteHelpApi,
   homeRemoteHelpSpoken,
@@ -44,6 +46,7 @@ import { PlaceSettingsRow } from '../homeBox/HomeManage';
 import { RemoteHelpPanel } from '../settings/RemoteHelpSection';
 import { type HomeBoxHere, useHomeBoxHere } from './context';
 import { HomeMigrateSettingsRows } from './HomeMigrateParts';
+import { HomeNotifySection } from './HomeNotifyParts';
 import s from './HomePeoplePage.module.css';
 import { PendingCode, useOwnLinkSwitch } from './OwnLinkParts';
 import { pageHomePasskeyRpId } from './passkey';
@@ -137,6 +140,10 @@ function Settings({ here }: { here: HomeBoxHere }) {
             ) : null}
           </dl>
         </section>
+        {/* Phone messages are everyone's own, from 2.8: this browser, their phones and browsers, what they hear about. */}
+        {here.state.phase === 'open' && homeNotifySpoken(here.state.api) ? (
+          <HomeNotifySection here={here} home={homeBoxName(here.entry)} />
+        ) : null}
         {/* Remote help is the owner's, from 2.7: support reaches the Home box through its own Link. */}
         {powers.decide && here.state.phase === 'open' && homeRemoteHelpSpoken(here.state.api) ? (
           <HomeRemoteHelp here={here} />

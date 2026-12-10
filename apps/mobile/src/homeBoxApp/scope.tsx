@@ -17,17 +17,20 @@ import {
   homePowers,
   homeRouteOpener,
   homeSessionApi,
+  resolveHomePush,
 } from '@whombat/client/home-box-app';
 import { useHomeConnectionState } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { WhombatLive } from '../../modules/whombat-live';
 import { useI18n } from '../i18n';
 import { HomeWidgetBridge } from '../live/HomeWidgetBridge';
+import { useAppNavigation } from '../navigation/hooks';
 import type { HomeDevice } from './device';
 import { useHomeDevice } from './device';
 import { type HomeBoxes, useHomeBoxes } from './entries';
 import { type HeldHomeBox, holdHomeBox } from './held';
 import { type HomeBoxHere, HomeBoxHereContext, type HomeRole } from './here';
+import { forgetHomePhonePush, homePushRoute, takeHomePhoneTap, useHomePhoneNotify } from './notify';
 
 /**
  * The person's connection to one Home box: the demo's made-up one, or a sealed session over the ways its entry lists
@@ -137,6 +140,25 @@ function Here({
     rawLocale,
   );
   const own = device.own;
+  const open = state.phase === 'open' ? state : null;
+  const notify = useHomePhoneNotify({
+    push: device.push,
+    app,
+    box: held.box,
+    session: open,
+    sessionKey: open ? (held.connection.session() ?? null) : null,
+  });
+  // A tapped message from this Home box opens where it belongs once the session is up.
+  const navigation = useAppNavigation();
+  useEffect(() => {
+    if (!open) return;
+    const kind = takeHomePhoneTap(held.box);
+    if (!kind) return;
+    void resolveHomePush(app, kind).then((place) => {
+      const route = homePushRoute(held.box, place);
+      if (route) (navigation.navigate as (name: string, params?: object) => void)(route.name, route.params);
+    });
+  }, [open, app, held.box, navigation]);
   const value: HomeBoxHere = {
     box: held.box,
     entry,
@@ -152,9 +174,12 @@ function Here({
     viaName: boxes.nameOf,
     forget: () => {
       void WhombatLive.clearHomeWidget(held.box).catch(() => {});
+      // This phone's messages from it stop while the session is still up; the list forgets it at once.
+      void forgetHomePhonePush(device.push, app, held.box);
       own.remove(held.box);
       boxes.refresh();
     },
+    notify,
   };
   return (
     <HomeBoxHereContext.Provider value={value}>

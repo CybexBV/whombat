@@ -8,11 +8,13 @@
  * what Home brought in.
  */
 import {
+  type HealthCounts,
   type HomeFactView,
   type HomeRoomCardView,
   type HomeTarget,
   type HomeViewOptions,
   homeFloorsView,
+  homeHealthRoomLabel,
   homeNoRoomView,
   homeSectionNote,
   homeSetupWords,
@@ -25,6 +27,7 @@ import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { Download, Eye, Info, Layers } from '../../ui/icons';
 import { Touchable } from '../../ui/Touchable';
+import { HomeHealthCard, healthRooms, RoomHealthMark, useHomeHealthHere } from './HomeHealth';
 import {
   HOME_FACT_ICONS,
   HomeCard,
@@ -61,20 +64,31 @@ export function RoomsTab({
   o: HomeViewOptions;
 }) {
   const data = overview.data;
+  // From 2.8 the overview counts the devices needing a look.
+  const counts = (data as { health?: HealthCounts } | undefined)?.health;
+  const health = useHomeHealthHere(counts);
   if (!data) return <HomeReading failed={overview.isError} onRetry={() => void overview.refetch()} />;
   const floors = homeFloorsView(data, o);
   const noRoom = homeNoRoomView(data, o);
   const note = homeSectionNote(switching, { ...o, rules });
+  const lookRooms = healthRooms(health);
   return (
     <>
       <HomeTiles tiles={overviewTiles(data, o)} onOpen={(tile) => (tile.to ? open(tile.to) : undefined)} />
+      <HomeHealthCard counts={counts} health={health} open={open} o={o} />
       {manage}
       {scenes}
       {floors.map((floor) => (
         <View key={floor.id} style={{ gap: 10, marginTop: 10 }}>
           <HomeHeading title={floor.name} count={floor.count} />
           {floor.rooms.map((room) => (
-            <RoomCard key={room.id} room={room} onPress={() => open({ kind: 'room', room: room.id })} />
+            <RoomCard
+              key={room.id}
+              room={room}
+              look={lookRooms.get(room.id)}
+              o={o}
+              onPress={() => open({ kind: 'room', room: room.id })}
+            />
           ))}
         </View>
       ))}
@@ -100,8 +114,26 @@ export function RoomsTab({
 }
 
 /** A room as a card: its name and temperature, then what stands out there; it opens the room. */
-function RoomCard({ room, onPress }: { room: HomeRoomCardView; onPress: () => void }) {
-  const spoken = [room.name, room.temperature, ...room.facts.map((f) => f.text)].filter(Boolean).join(', ');
+function RoomCard({
+  room,
+  look,
+  o,
+  onPress,
+}: {
+  room: HomeRoomCardView;
+  /** How many of its devices need a look (Home API 2.8). */
+  look: number | undefined;
+  o: HomeViewOptions;
+  onPress: () => void;
+}) {
+  const spoken = [
+    room.name,
+    room.temperature,
+    ...room.facts.map((f) => f.text),
+    look ? homeHealthRoomLabel(look, o) : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
   return (
     <HomeCard>
       <Touchable
@@ -121,11 +153,12 @@ function RoomCard({ room, onPress }: { room: HomeRoomCardView; onPress: () => vo
             </Text>
           ) : null}
         </View>
-        {room.facts.length ? (
+        {room.facts.length || look ? (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 5 }}>
             {room.facts.map((fact) => (
               <Fact key={fact.key} fact={fact} />
             ))}
+            <RoomHealthMark count={look} o={o} />
           </View>
         ) : null}
       </Touchable>

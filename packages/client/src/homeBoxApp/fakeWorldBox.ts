@@ -9,7 +9,7 @@
  * API 2's own schemas, so it can't show anyone more than a real Home box would. The home's own pages (rooms, devices,
  * energy, settings) come from the made-up home of the fixture fake (`../homeBox/fake`).
  */
-import { HOME_API as HOME_API_1 } from '@whombat/home-api';
+import { type DevicePage, HOME_API as HOME_API_1 } from '@whombat/home-api';
 import {
   AppFrame,
   askerRefusal,
@@ -54,12 +54,14 @@ import {
   type SecureConnection,
 } from '@whombat/secure-channel';
 import { createFakeHomeBox } from '../homeBox/fake';
+import { createFakeHomeHealth } from '../homeBox/fakeHealth';
 import { createFakeMigration, type FakeMigration } from '../homeBox/fakeMigration';
 import { createFakeHomeRules } from '../homeBox/fakeRules';
 import { deriveHomeJoinConfirmTags, joinHomeBoxOverPipe } from '../homeBox/v2/join';
 import type { HomeSealedPipe } from '../homeBox/v2/session';
 import { decodeBase64, encodeBase64 } from '../homeBox/v2/tunnel-pipe';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
+import { createFakeHomeNotify } from './fakeNotify';
 import { createFakeHomeRemoteHelp, type FakeHomeRemoteHelp } from './fakeRemoteHelp';
 import {
   FakeWorldHome,
@@ -350,11 +352,23 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
       live(() => true, message as unknown as HomeLiveMessage);
   });
 
+  // How its devices are (Home API 2.8).
+  const health = createFakeHomeHealth({
+    now,
+    read: async (call, input) =>
+      ((await made.call({ api: HOME_API_1, lang: 'en', call, input })).body as { output?: unknown }).output,
+  });
   // Its automations and scenes (Home API 2.1), on the made-up home's devices.
   const rules = createFakeHomeRules({
     now,
     owner: home.people.find((p) => p.role === 'owner')?.name ?? 'Owner',
     emit: (message) => live(() => true, message),
+    person: (id) => home.people.find((p) => p.person === id)?.name ?? null,
+    device: async (device) => {
+      const { body } = await made.call({ api: HOME_API_1, lang: 'en', call: 'device', input: { device } });
+      const res = body as { ok: boolean; output?: unknown };
+      return res.ok ? (res.output as DevicePage) : null;
+    },
     control: async (input) => {
       const { body } = await made.call({ api: HOME_API_1, lang: 'en', call: 'control', input });
       const res = body as { ok: boolean; output?: unknown; error?: HomeError };
@@ -373,6 +387,12 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     now: () => now().getTime(),
     onChange: () =>
       live((conn) => roleOf(conn.person) === 'owner', { kind: 'changed', what: ['remote_help'] }),
+  });
+  /** Phone messages (2.8): each person's phones and browsers, waiting while its own Link is off. */
+  const notify = createFakeHomeNotify({
+    link: () => ownLink.on,
+    now: () => now().getTime(),
+    onChange: (person) => live((conn) => conn.person === person, { kind: 'changed', what: ['notify'] }),
   });
   const migration = createFakeMigration({
     now,
@@ -850,6 +870,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
           : { on: false, state: 'off', since: null };
         // Remote help says whether support can reach the box.
         live((conn) => roleOf(conn.person) === 'owner', { kind: 'changed', what: ['remote_help'] });
+        // Everyone's phone messages say whether they can go out.
+        live(() => true, { kind: 'changed', what: ['notify'] });
         return { ok: true, output: ownLink };
       case 'updates.channel.set': {
         channel = input.channel === 'beta' ? 'beta' : 'stable';
@@ -919,6 +941,12 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
           ),
         });
         if (helped) return helped;
+        const told = notify.answer(call, input, {
+          person: person.person,
+          way: who.way,
+          wayName: person.ways.find((w) => w.way === who.way)?.name ?? person.name,
+        });
+        if (told) return told;
         const discovered = discovery.answer(call, input, iso());
         if (discovered) return discovered;
         const moved = migration.answer(call, input, {
@@ -926,13 +954,21 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
           name: person.name,
           ...(who.lang && { lang: who.lang }),
         });
-        if (moved) return moved;
+        if (moved) {
+          // Its overview carries the devices' health too (2.8).
+          const out = await moved;
+          return out.ok ? { ...out, output: health.decorate(call, out.output) } : out;
+        }
         const ruled = rules.answer(call, input, { role: person.role, name: person.name });
         if (ruled) return ruled;
+        const healthy = health.answer(call, input);
+        if (healthy) return { ok: true, output: await healthy };
         // The home itself: the made-up home of 1.2, whose shapes 2 keeps.
         const { body } = await made.call({ api: HOME_API_1, lang: 'en', call, input });
         const res = body as { ok: boolean; output?: unknown; error?: HomeError };
         if (!res.ok) return { ok: false, error: res.error as HomeError };
+        // From 2.8 each device says how it is.
+        res.output = health.decorate(call, res.output);
         // From 2.1 a room's page carries its scene buttons.
         if (call === 'room')
           return {
@@ -953,6 +989,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     const target = home.people.find((p) => p.person === person);
     const gone = target?.ways.find((w) => w.way === way);
     if (!target || !gone) return;
+    notify.forget({ way });
     change((h) => {
       const p = h.people.find((x) => x.person === person);
       if (p) p.ways = p.ways.filter((w) => w.way !== way);
@@ -965,6 +1002,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   const removePerson = (person: string, removed: boolean) => {
     const target = home.people.find((p) => p.person === person);
     if (!target) return;
+    notify.forget({ person });
     change((h) => {
       h.people = h.people.filter((p) => p.person !== person);
       h.invites = h.invites.filter((i) => i.person !== person);

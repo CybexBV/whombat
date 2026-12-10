@@ -9,6 +9,7 @@ import type { FakeHomeApp } from '@whombat/client/home-box-app/fake';
 import type { PasskeyPlatform, PersonalPasskeyListStore } from '@whombat/client/managed';
 import type { InitiatorOptions, WebSocketLike } from '@whombat/secure-channel';
 import { createContext, useContext } from 'react';
+import type { HomePhonePush } from './notify';
 
 export interface HomeDevice {
   own: OwnHomeBoxStore;
@@ -26,6 +27,8 @@ export interface HomeDevice {
    * the list of boxes it opens, as the phone keeps it. Absent where the phone has no passkeys (the demo, a test).
    */
   passkeys?: { platform: PasskeyPlatform; list: PersonalPasskeyListStore } | null;
+  /** This phone's notifications, for messages from a Home box (Home API 2.8); absent in the demo and in tests. */
+  push?: HomePhonePush | null;
   /** The demo world's made-up Home box, with the Whombat it goes through; null on a real phone. */
   demo: { app: FakeHomeApp; whombat: { device: string; name: string } } | null;
 }

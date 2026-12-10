@@ -5,7 +5,7 @@
  * (`../homeBox/fake`) and People's calls from a list kept here, and says what changed as the Home box would. The
  * made-up Whombat answers its own calls: the Home box it links, the one showing letters, and joining by them.
  */
-import { HOME_API as HOME_API_1 } from '@whombat/home-api';
+import { type DevicePage, HOME_API as HOME_API_1 } from '@whombat/home-api';
 import {
   HOME_API,
   HOME_CALLS,
@@ -25,6 +25,7 @@ import {
 } from '@whombat/home-api/v2';
 import { CALL_EXAMPLES, HOME_BOX, KEYS, PEOPLE, WAYS } from '@whombat/home-api/v2/examples';
 import { createFakeHomeBox, type FakeHomeBox } from '../homeBox/fake';
+import { createFakeHomeHealth } from '../homeBox/fakeHealth';
 import {
   createFakeMigration,
   type FakeMigration,
@@ -38,6 +39,7 @@ import type { HomeAppSession, HomeLiveEvent, HomeSessionState } from '../homeBox
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { HomeConnection, HomeConnectionState } from './connection';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
+import { createFakeHomeNotify } from './fakeNotify';
 import { createFakeHomeRemoteHelp, type FakeHomeRemoteHelp } from './fakeRemoteHelp';
 
 /** Who the made-up Home box sees: its owner Mara, its admin Ines, or its member Teo. */
@@ -213,8 +215,14 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       emit(message as unknown as HomeLiveMessage);
     else if (message.kind === 'changed') emit({ kind: 'changed', what: message.what });
   });
-  const changed = (...what: ('people' | 'invites' | 'joins' | 'you' | 'remote_help')[]) =>
+  const changed = (...what: ('people' | 'invites' | 'joins' | 'you' | 'remote_help' | 'notify')[]) =>
     emit({ kind: 'changed', what });
+  // Phone messages (2.8): this person's phones and browsers, waiting while its own Link is off.
+  const notify = createFakeHomeNotify({
+    link: () => ownLink.on,
+    now: () => now().getTime(),
+    onChange: () => changed('notify'),
+  });
   // Mara's passkey on the made-up Home box has no credential here, so turning it on asks in a dialog.
   const remoteHelp = createFakeHomeRemoteHelp({
     box: HOME_BOX.key,
@@ -226,10 +234,21 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     },
   });
   const discovery = createFakeHomeDiscovery({ initialName: HOME_BOX.name });
+  const health = createFakeHomeHealth({
+    now,
+    read: async (call, input) =>
+      ((await home.call({ api: HOME_API_1, lang: 'en', call, input })).body as { output?: unknown }).output,
+  });
   const rules: FakeHomeRules = createFakeHomeRules({
     now,
     owner: PEOPLE.mara.name,
     emit,
+    person: (id) => people.find((p) => p.person === id)?.name ?? null,
+    device: async (device) => {
+      const { body } = await home.call({ api: HOME_API_1, lang: 'en', call: 'device', input: { device } });
+      const res = body as { ok: boolean; output?: unknown };
+      return res.ok ? (res.output as DevicePage) : null;
+    },
     control: async (input) => {
       const { body } = await home.call({ api: HOME_API_1, lang: 'en', call: 'control', input });
       const answer = body as { ok: boolean; output?: unknown; error?: HomeError };
@@ -419,8 +438,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         ownLink = on
           ? { on, state: 'connected', since: iso(now()), host: FAKE_HOME_OWN_HOST }
           : { on, state: 'off', since: null, host: null };
-        // Remote help says whether support can reach the box.
-        changed('remote_help');
+        // Remote help says whether support can reach the box, and phone messages whether they can go out.
+        changed('remote_help', 'notify');
         return ownLinkNow();
       }
       case 'updates.channel.set': {
@@ -509,6 +528,12 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         passkeys: [],
       });
       if (helped) return helped.ok ? (helped.output as HomeCallOutput<N>) : refuse(helped.error);
+      const told = notify.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
+        person: youPerson,
+        way: 'hw_fakeway',
+        wayName: youWays().find((w) => w.thisOne)?.name ?? you().name,
+      });
+      if (told) return told.ok ? (told.output as HomeCallOutput<N>) : refuse(told.error);
       const discovered = discovery.answer(call, (parsed.data ?? {}) as Record<string, unknown>, iso(now()));
       if (discovered) {
         if (!discovered.ok) return refuse(discovered.error);
@@ -521,7 +546,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       if (moved) {
         const out = await moved;
         if (!out.ok) refuse(out.error);
-        return (out as { output: unknown }).output as HomeCallOutput<N>;
+        // Its overview carries the devices' health too (2.8).
+        return health.decorate(call, (out as { output: unknown }).output) as HomeCallOutput<N>;
       }
       const ruled = rules.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
         role: role(),
@@ -532,9 +558,13 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         if (!out.ok) refuse(out.error);
         return (out as { output: unknown }).output as HomeCallOutput<N>;
       }
+      const healthy = health.answer(call, (parsed.data ?? {}) as Record<string, unknown>);
+      if (healthy) return (await healthy) as HomeCallOutput<N>;
       const { body } = await home.call({ api: HOME_API_1, lang: 'en', call, input: parsed.data ?? {} });
       const answer = body as { ok: boolean; output?: unknown; error?: HomeError };
       if (!answer.ok) refuse(answer.error as HomeError);
+      // From 2.8 each device says how it is.
+      answer.output = health.decorate(call, answer.output);
       // From 2.1 a room's page carries its scene buttons.
       if (call === 'room') {
         const room = (parsed.data as { room: string }).room;

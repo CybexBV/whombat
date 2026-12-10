@@ -4,7 +4,7 @@
  * the Home box's answer before it settles, Delete asks first, a scene press says how it went, and a room shows its
  * scenes and its automations. A Home box that doesn't know this phone says so, and offers the person's passkey.
  */
-import { homeBoxWords, homeRulesWords } from '@whombat/client/home-box';
+import { homeBoxWords, homeRuleEditorWords, homeRulesWords } from '@whombat/client/home-box';
 import {
   type HomeAppApi,
   homeAppApi,
@@ -35,6 +35,7 @@ import { type HomeBoxHere, HomeBoxHereProvider } from '../../homeBoxApp/here';
 import { memoryHomeIdentityStore } from '../../homeBoxApp/stores';
 import { renderOnPhone } from '../../test/render';
 import { HomeRoomScreen } from './HomeRoomScreen';
+import { HomeRuleEditScreen, HomeSceneEditScreen } from './HomeRuleEditor';
 import { HomeRuleScreen } from './HomeRuleScreen';
 import { HomeScreen } from './HomeScreen';
 
@@ -96,6 +97,7 @@ vi.mock('./TabsFade', () => ({ TabsFade: () => null, TABS_FADE: 22 }));
 vi.mock('../../all/host', () => ({ useAllSnapshots: () => [], useAllWhombats: () => null }));
 
 const R = homeRulesWords('en');
+const E = homeRuleEditorWords('en');
 const W = homeBoxWords('en');
 const HOME_WHOMBAT = { device: 'home-whombat', name: 'Home Whombat' };
 
@@ -355,6 +357,78 @@ describe('Home’s automations on the phone', () => {
     const { screen } = await drawHome(hereFor('owner').here, 'rooms');
     expect(screen.texts()).toContain(R.scenes.title);
     expect(screen.texts()).toContain(R.scenes.wholeHome);
+    await screen.unmount();
+  });
+});
+
+describe('making and changing automations and scenes on the phone', () => {
+  it('opens the editor from the tab, and saves a change the Home box has read', async () => {
+    const { here, fake, rule } = hereFor('owner');
+    const tab = await drawHome(here, 'automations');
+    await tab.screen
+      .buttons()
+      .find((b) => b.label === E.open.newRule)
+      ?.press();
+    expect(tab.navigation.push).toHaveBeenCalledWith(
+      'HomeRuleEdit',
+      expect.objectContaining({ homeBox: here.box }),
+    );
+    // A program of the Home box's own has no Edit; a rule of steps has.
+    expect(tab.screen.buttons().some((b) => b.label === `${E.open.edit} Good night`)).toBe(true);
+    expect(tab.screen.buttons().some((b) => b.label === `${E.open.edit} Energy manager`)).toBe(false);
+    await tab.screen.unmount();
+
+    const id = rule('Good night');
+    const navigation = navigationStub();
+    const screen = await drawIn(
+      here,
+      <HomeRuleEditScreen
+        navigation={navigation as unknown as ComponentProps<typeof HomeRuleEditScreen>['navigation']}
+        route={{ key: 'edit', name: 'HomeRuleEdit', params: { rule: id, homeBox: here.box } }}
+      />,
+    );
+    const save = () => screen.buttons().find((b) => b.label === E.save.save);
+    await until(() => save()?.disabled === false);
+    const name = screen.all('TextInput').find((n) => n.props.accessibilityLabel === E.rule.name);
+    await act(async () => {
+      name?.props.onChangeText?.('Good night, all');
+    });
+    // The Home box reads the changed form again before Save is offered.
+    expect(save()?.disabled).toBe(true);
+    await until(() => save()?.disabled === false);
+    await save()?.press();
+    await screen.settle();
+    expect(fake.rules.rows().find((r) => r.rule === id)?.name).toBe('Good night, all');
+    expect(navigation.goBack).toHaveBeenCalled();
+    await screen.unmount();
+  });
+
+  it('makes a scene from how the room is now', async () => {
+    const { here } = hereFor('owner');
+    const navigation = navigationStub();
+    const screen = await drawIn(
+      here,
+      <HomeSceneEditScreen
+        navigation={navigation as unknown as ComponentProps<typeof HomeSceneEditScreen>['navigation']}
+        route={{ key: 'scene', name: 'HomeSceneEdit', params: { room: 'kitchen', roomName: 'Kitchen' } }}
+      />,
+    );
+    await until(() => screen.buttons().some((b) => b.label === E.scene.useNow));
+    const name = screen.all('TextInput').find((n) => n.props.accessibilityLabel === E.scene.name);
+    await act(async () => {
+      name?.props.onChangeText?.('Late');
+    });
+    await screen
+      .buttons()
+      .find((b) => b.label === E.scene.useNow)
+      ?.press();
+    const save = () => screen.buttons().find((b) => b.label === E.save.save);
+    await until(() => save()?.disabled === false);
+    await save()?.press();
+    await screen.settle();
+    const scenes = (await here.app.call('scenes', { room: 'kitchen' })).scenes;
+    expect(scenes.some((x) => x.name === 'Late')).toBe(true);
+    expect(navigation.goBack).toHaveBeenCalled();
     await screen.unmount();
   });
 });

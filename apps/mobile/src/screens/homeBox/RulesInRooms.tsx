@@ -13,6 +13,7 @@ import { useHomeRules, useHomeScenes } from '@whombat/client/home-box-app/react'
 import { View } from 'react-native';
 import { HomeRoomRulesCard, HomeRuleNote, HomeScenesCard } from './rules';
 import { type HomeRulesHere, type HomeRulesNavigation, useHomeRulesKit } from './rulesHere';
+import type { RuleRow } from './rulesTypes';
 
 /**
  * A room's scenes, or the whole home's (`room: null`), as the card under the tiles. The room's page brings its scene
@@ -63,6 +64,27 @@ export function HomeScenesHere({
         o={o}
         edit={mayAsk && shown.length ? { label: words.edit, look: assistant.look, onPress: ask } : null}
         empty={mayAsk ? { text: w.scenes.none, label: words.new, look: assistant.look, onPress: ask } : null}
+        editor={
+          rules.may
+            ? {
+                onNew: () =>
+                  navigation.push('HomeSceneEdit', {
+                    room,
+                    ...(roomName !== null && { roomName }),
+                    back,
+                    homeBox: rules.scope.box,
+                  }),
+                onOpen: (scene) =>
+                  navigation.push('HomeSceneEdit', {
+                    scene,
+                    room,
+                    ...(roomName !== null && { roomName }),
+                    back,
+                    homeBox: rules.scope.box,
+                  }),
+              }
+            : null
+        }
       />
       {asking.failed ? <HomeRuleNote text={w.agent.failed} /> : null}
     </>
@@ -105,6 +127,9 @@ export function HomeRoomRulesHere({
         o={o}
         onAll={onAll}
         onOpen={(rule) => navigation.push('HomeRule', { rule: rule.rule, back, homeBox })}
+        {...(rules.may && {
+          onChange: (rule: RuleRow) => navigation.push('HomeRuleEdit', { rule: rule.rule, back, homeBox }),
+        })}
         {...(assistant && {
           onEdit: (rule) =>
             void asking.ask(

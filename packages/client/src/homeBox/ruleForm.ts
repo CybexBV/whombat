@@ -1,0 +1,967 @@
+/**
+ * Making and changing a Home box's automations and scenes in the apps, without the assistant (Home API 2.1;
+ * docs/decisions/home.md HOM-185, HOM-186): the editor's form, what a person can pick (devices and values by room,
+ * each value's own range), and the form as the `rules.draft` and `scenes.draft` inputs the Home box checks. Pure: the
+ * web and the phone share it, and the Home box writes the sentence a person reads, never this module.
+ *
+ * Each part of a rule is one of a few kinds (`homeRuleKinds`): those of 2.1, and from 2.8 the home's mode, who is
+ * home and phone messages. A new kind of the contract is one more entry in its list, its blank form and its two
+ * mappings, and the editors offer it as one more option where the Home box speaks it.
+ */
+import {
+  type ControlValue,
+  controlValueFits,
+  type DeviceRow,
+  type Reading,
+  snapToRange,
+  type ValueRange,
+} from '@whombat/home-api';
+import {
+  HOME_RULES_PEOPLE_MINOR,
+  type HomeCallInput,
+  PLACE_MODES,
+  type PlaceMode,
+  RULE_NOTIFY_PEOPLE_MAX,
+  RULE_NOTIFY_SAYS_MAX,
+  RULE_NOTIFY_TITLE_MAX,
+  RULE_STEPS_MAX,
+  type RuleBody,
+  type RuleDo,
+  RuleDraftInput as RuleDraftSchema,
+  type RuleIf,
+  type RuleWhen,
+  SCENE_SETS_MAX,
+  SceneDraftInput as SceneDraftSchema,
+  type SceneRow,
+  type ValueTest,
+} from '@whombat/home-api/v2';
+
+/** A value to set, and a scene as the Home box lists it, for the apps that don't read the contract themselves. */
+export type HomeControlValue = ControlValue;
+export type HomeSceneRow = SceneRow;
+
+/** A day of the week, as a rule names it (`mon` … `sun`). */
+export type HomeWeekday = NonNullable<Extract<RuleWhen, { on: 'time' }>['days']>[number];
+type Weekday = HomeWeekday;
+type RuleDraftInput = HomeCallInput<'rules.draft'>;
+type SceneDraftInput = HomeCallInput<'scenes.draft'>;
+
+/* What a person can pick ----------------------------------------------------------------------------------------- */
+
+/** A value an automation can read or set, with what it can hold. */
+export interface HomeEditorValue {
+  id: string;
+  device: string;
+  /** Its own word after the device (`brightness`), as `control` names it. */
+  word: string;
+  name: string;
+  deviceName: string;
+  reading: Reading | null;
+  range: ValueRange | null;
+  /** Whether a step may set it. */
+  writable: boolean;
+}
+
+export interface HomeEditorDevice {
+  id: string;
+  name: string;
+  room: string | null;
+  values: HomeEditorValue[];
+}
+
+/** A room's devices, in Rooms' order; `id` null for devices in no room. */
+export interface HomeEditorRoom {
+  id: string | null;
+  name: string | null;
+  devices: HomeEditorDevice[];
+}
+
+export interface HomeEditorScene {
+  scene: string;
+  name: string;
+  room: string | null;
+}
+
+/** A person on the Home box, whom a message goes to or whose coming and going a rule watches. */
+export interface HomeEditorPerson {
+  person: string;
+  name: string;
+}
+
+export interface HomeEditorChoices {
+  rooms: HomeEditorRoom[];
+  scenes: HomeEditorScene[];
+  people: HomeEditorPerson[];
+  person(id: string): HomeEditorPerson | null;
+  device(id: string): HomeEditorDevice | null;
+  value(id: string): HomeEditorValue | null;
+}
+
+type DeviceLike = Pick<DeviceRow, 'id' | 'name' | 'room' | 'roomName' | 'main' | 'more'> & {
+  /** Every value of the device, when its page was read (the devices list names only a few). */
+  values?: DeviceRow['more'];
+};
+
+/**
+ * What the editors offer: every device with its values, grouped by room in Rooms' order (`rooms`), devices without a
+ * room last, and the scenes a step may apply.
+ */
+export function homeEditorChoices(
+  devices: readonly DeviceLike[],
+  rooms: readonly { id: string; name: string }[] = [],
+  scenes: readonly Pick<SceneRow, 'scene' | 'name' | 'room'>[] = [],
+  people: readonly HomeEditorPerson[] = [],
+): HomeEditorChoices {
+  const byId = new Map<string, HomeEditorDevice>();
+  const values = new Map<string, HomeEditorValue>();
+  const groups = new Map<string | null, HomeEditorRoom>();
+  for (const r of rooms) groups.set(r.id, { id: r.id, name: r.name, devices: [] });
+  for (const d of devices) {
+    const list = d.values ?? [d.main, ...(d.more ?? [])];
+    const own: HomeEditorValue[] = [];
+    for (const v of list) {
+      if (!v || values.has(v.id)) continue;
+      const value: HomeEditorValue = {
+        id: v.id,
+        device: d.id,
+        word: v.id.slice(d.id.length + 1),
+        name: v.name,
+        deviceName: d.name,
+        reading: v.reading,
+        range: v.range ?? null,
+        // A colour is set from the device's own page; the editors offer on, open, a number or a state.
+        writable: v.writable === true && !!v.range && v.range.kind !== 'colour',
+      };
+      values.set(v.id, value);
+      own.push(value);
+    }
+    if (!own.length) continue;
+    const device: HomeEditorDevice = { id: d.id, name: d.name, room: d.room, values: own };
+    byId.set(d.id, device);
+    const key = d.room ?? null;
+    let group = groups.get(key);
+    if (!group) {
+      group = { id: key, name: key ? d.roomName : null, devices: [] };
+      groups.set(key, group);
+    }
+    group.devices.push(device);
+  }
+  const ordered = [...groups.values()].filter((g) => g.devices.length);
+  // Devices in no room go last, as Devices lists them.
+  ordered.sort((a, b) => (a.id === null ? 1 : 0) - (b.id === null ? 1 : 0));
+  return {
+    rooms: ordered,
+    scenes: scenes.map((s) => ({ scene: s.scene, name: s.name, room: s.room })),
+    people: people.map((p) => ({ person: p.person, name: p.name })),
+    person: (id) => {
+      const p = people.find((x) => x.person === id);
+      return p ? { person: p.person, name: p.name } : null;
+    },
+    device: (id) => byId.get(id) ?? null,
+    value: (id) => values.get(id) ?? null,
+  };
+}
+
+/** The rooms with only the values a part may use: those a test can read (`read`), or those a step may set (`set`). */
+export function homeEditorRooms(choices: HomeEditorChoices, use: 'read' | 'set'): HomeEditorRoom[] {
+  const keep = (v: HomeEditorValue) => (use === 'set' ? v.writable : homeTestsFor(v).length > 0);
+  return choices.rooms
+    .map((r) => ({
+      ...r,
+      devices: r.devices
+        .map((d) => ({ ...d, values: d.values.filter(keep) }))
+        .filter((d) => d.values.length > 0),
+    }))
+    .filter((r) => r.devices.length > 0);
+}
+
+/* Tests on a value ----------------------------------------------------------------------------------------------- */
+
+export type HomeTestKind = ValueTest['is'];
+
+/** The tests a value can take, from what it reads or can hold: above or below a number, on, open, someone there, a state. */
+export function homeTestsFor(value: Pick<HomeEditorValue, 'reading' | 'range'>): HomeTestKind[] {
+  const kind = value.range?.kind ?? value.reading?.kind ?? null;
+  switch (kind) {
+    case 'number':
+      return ['above', 'below'];
+    case 'on':
+      return ['on'];
+    case 'open':
+      return ['open'];
+    case 'presence':
+      return ['present'];
+    case 'state':
+      return ['state'];
+    default:
+      return [];
+  }
+}
+
+/** The states a value may be in, for a state test: its range's, else the one it reads now. */
+export function homeStatesOf(value: Pick<HomeEditorValue, 'reading' | 'range'>): string[] {
+  if (value.range?.kind === 'state') return [...value.range.states];
+  if (value.reading?.kind === 'state') return [value.reading.state];
+  return [];
+}
+
+/** A test's form: a number may be empty while the person types. */
+export type HomeTestForm =
+  | { is: 'above' | 'below'; than: number | null }
+  | Exclude<ValueTest, { is: 'above' | 'below' }>;
+
+/** A first test for a value: the first it can take, at what it reads now. */
+export function homeBlankTest(value: Pick<HomeEditorValue, 'reading' | 'range'>): HomeTestForm | null {
+  const kind = homeTestsFor(value)[0];
+  return kind ? homeTestOfKind(kind, value) : null;
+}
+
+/** A test of a kind for a value, keeping a number it may already have. */
+export function homeTestOfKind(
+  kind: HomeTestKind,
+  value: Pick<HomeEditorValue, 'reading' | 'range'>,
+  before?: HomeTestForm | null,
+): HomeTestForm {
+  switch (kind) {
+    case 'above':
+    case 'below': {
+      const kept = before && (before.is === 'above' || before.is === 'below') ? before.than : null;
+      const now = value.reading?.kind === 'number' ? value.reading.value : null;
+      return { is: kind, than: kept ?? now };
+    }
+    case 'on':
+      return { is: 'on', on: true };
+    case 'open':
+      return { is: 'open', open: true };
+    case 'present':
+      return { is: 'present', present: true };
+    case 'state':
+      return { is: 'state', states: homeStatesOf(value).slice(0, 1) };
+  }
+}
+
+/* The form ------------------------------------------------------------------------------------------------------- */
+
+/** A home's mode (2.8): Home, Away, Night or Holiday. */
+export type HomePlaceMode = PlaceMode;
+export const HOME_PLACE_MODES = PLACE_MODES;
+
+/** Whom presence watches: anyone, everyone sharing, or one person by id. */
+export type HomePresenceWho = 'anyone' | 'everyone' | (string & {});
+
+/** When it acts. A part of the form may be half filled while the person picks. */
+export type HomeWhenForm =
+  | { on: 'value'; value: string | null; test: HomeTestForm | null; forSeconds: number | null }
+  | { on: 'time'; at: string; days: Weekday[] }
+  | { on: 'sun'; event: 'sunrise' | 'sunset'; offset: number; days: Weekday[] }
+  | { on: 'every'; minutes: number | null }
+  | { on: 'start' }
+  | { on: 'mode'; to: HomePlaceMode }
+  | { on: 'presence'; who: HomePresenceWho; change: 'arrives' | 'leaves' };
+
+export type HomeIfOneForm =
+  | { if: 'value'; value: string | null; test: HomeTestForm | null }
+  | { if: 'time'; from: string; to: string; days: Weekday[] }
+  | { if: 'sun'; is: 'up' | 'down' }
+  /** `guests` null: either way. */
+  | { if: 'mode'; is: HomePlaceMode[]; guests: boolean | null }
+  | { if: 'presence'; who: HomePresenceWho; is: 'home' | 'away' };
+
+export type HomeIfForm = HomeIfOneForm | { if: 'any'; of: HomeIfOneForm[] };
+
+export type HomeDoForm =
+  | { do: 'set'; device: string | null; control: string | null; value: ControlValue | null }
+  | { do: 'scene'; scene: string | null }
+  | { do: 'wait'; seconds: number | null }
+  | { do: 'mode'; to: HomePlaceMode }
+  /** A phone message: to everyone, or to the people picked. */
+  | { do: 'notify'; everyone: boolean; people: string[]; title: string; says: string; urgent: boolean };
+
+export interface HomeRuleForm {
+  name: string;
+  when: HomeWhenForm[];
+  onlyIf: HomeIfForm[];
+  do: HomeDoForm[];
+  /** The optional undo: once it has acted, when this happens do these. */
+  until: { when: HomeWhenForm; do: HomeDoForm[] } | null;
+  /** The Home Assistant automations it takes over: kept as they are, the editor doesn't change them. */
+  takesOver: string[];
+}
+
+/** The kinds each part offers, in the order the editors show them. */
+export const HOME_WHEN_KINDS = [
+  'value',
+  'time',
+  'sun',
+  'every',
+  'start',
+  'mode',
+  'presence',
+] as const satisfies readonly HomeWhenForm['on'][];
+export const HOME_IF_KINDS = [
+  'value',
+  'time',
+  'sun',
+  'mode',
+  'presence',
+  'any',
+] as const satisfies readonly HomeIfForm['if'][];
+export const HOME_IF_ONE_KINDS = [
+  'value',
+  'time',
+  'sun',
+  'mode',
+  'presence',
+] as const satisfies readonly HomeIfOneForm['if'][];
+export const HOME_DO_KINDS = [
+  'set',
+  'scene',
+  'wait',
+  'notify',
+  'mode',
+] as const satisfies readonly HomeDoForm['do'][];
+
+/** The kinds that came with 2.8: the home's mode, who is home, and phone messages. */
+const KINDS_28: ReadonlySet<string> = new Set(['mode', 'presence', 'notify']);
+
+/** Whether a Home box speaking this minor of Home API 2 takes the 2.8 kinds. */
+export function homeRulesPeopleSpoken(minor: number | null | undefined): boolean {
+  return (minor ?? 0) >= HOME_RULES_PEOPLE_MINOR;
+}
+
+/** The kinds the editors offer for a Home box at this minor: 2.1's, and from 2.8 the mode, presence and messages. */
+export function homeRuleKinds(minor: number | null | undefined) {
+  const keep = <K extends string>(kinds: readonly K[]): K[] =>
+    homeRulesPeopleSpoken(minor) ? [...kinds] : kinds.filter((k) => !KINDS_28.has(k));
+  return {
+    when: keep(HOME_WHEN_KINDS),
+    if: keep(HOME_IF_KINDS),
+    ifOne: keep(HOME_IF_ONE_KINDS),
+    do: keep(HOME_DO_KINDS),
+  };
+}
+export type HomeRuleKinds = ReturnType<typeof homeRuleKinds>;
+
+/** How many of each the contract takes. */
+export const HOME_RULE_LIMITS = {
+  when: 8,
+  onlyIf: 8,
+  anyOf: 8,
+  do: RULE_STEPS_MAX,
+  /** `for`, in seconds: a day. */
+  forSeconds: 86_400,
+  everyMinutes: 1440,
+  waitSeconds: 3600,
+  sunOffset: 240,
+  sets: SCENE_SETS_MAX,
+  notifyPeople: RULE_NOTIFY_PEOPLE_MAX,
+  notifyTitle: RULE_NOTIFY_TITLE_MAX,
+  notifySays: RULE_NOTIFY_SAYS_MAX,
+} as const;
+
+export function homeBlankWhen(kind: HomeWhenForm['on']): HomeWhenForm {
+  switch (kind) {
+    case 'value':
+      return { on: 'value', value: null, test: null, forSeconds: null };
+    case 'time':
+      return { on: 'time', at: '07:00', days: [] };
+    case 'sun':
+      return { on: 'sun', event: 'sunset', offset: 0, days: [] };
+    case 'every':
+      return { on: 'every', minutes: 15 };
+    case 'start':
+      return { on: 'start' };
+    case 'mode':
+      return { on: 'mode', to: 'night' };
+    case 'presence':
+      return { on: 'presence', who: 'everyone', change: 'leaves' };
+  }
+}
+
+export function homeBlankIfOne(kind: HomeIfOneForm['if']): HomeIfOneForm {
+  switch (kind) {
+    case 'value':
+      return { if: 'value', value: null, test: null };
+    case 'time':
+      return { if: 'time', from: '18:00', to: '07:00', days: [] };
+    case 'sun':
+      return { if: 'sun', is: 'down' };
+    case 'mode':
+      return { if: 'mode', is: ['home'], guests: null };
+    case 'presence':
+      return { if: 'presence', who: 'anyone', is: 'home' };
+  }
+}
+
+export function homeBlankIf(kind: HomeIfForm['if']): HomeIfForm {
+  if (kind === 'any') return { if: 'any', of: [homeBlankIfOne('value'), homeBlankIfOne('sun')] };
+  return homeBlankIfOne(kind);
+}
+
+export function homeBlankDo(kind: HomeDoForm['do']): HomeDoForm {
+  switch (kind) {
+    case 'set':
+      return { do: 'set', device: null, control: null, value: null };
+    case 'scene':
+      return { do: 'scene', scene: null };
+    case 'wait':
+      return { do: 'wait', seconds: 300 };
+    case 'mode':
+      return { do: 'mode', to: 'away' };
+    case 'notify':
+      return { do: 'notify', everyone: true, people: [], title: '', says: '', urgent: false };
+  }
+}
+
+/** A new automation's form: at 07:00, set something; no conditions, no undo. */
+export function homeNewRuleForm(): HomeRuleForm {
+  return {
+    name: '',
+    when: [homeBlankWhen('time')],
+    onlyIf: [],
+    do: [homeBlankDo('set')],
+    until: null,
+    takesOver: [],
+  };
+}
+
+const days = (d: readonly Weekday[] | undefined): Weekday[] => [...(d ?? [])];
+
+function testForm(test: ValueTest): HomeTestForm {
+  return test.is === 'state' ? { is: 'state', states: [...test.states] } : { ...test };
+}
+
+function whenForm(w: RuleWhen): HomeWhenForm {
+  switch (w.on) {
+    case 'value':
+      return { on: 'value', value: w.value, test: testForm(w.test), forSeconds: w.for ?? null };
+    case 'time':
+      return { on: 'time', at: w.at, days: days(w.days) };
+    case 'sun':
+      return { on: 'sun', event: w.event, offset: w.offset, days: days(w.days) };
+    case 'every':
+      return { on: 'every', minutes: w.minutes };
+    case 'start':
+      return { on: 'start' };
+    case 'mode':
+      return { on: 'mode', to: w.to };
+    case 'presence':
+      return { on: 'presence', who: w.who, change: w.change };
+  }
+}
+
+function ifOneForm(i: Exclude<RuleIf, { if: 'any' }>): HomeIfOneForm {
+  switch (i.if) {
+    case 'value':
+      return { if: 'value', value: i.value, test: testForm(i.test) };
+    case 'time':
+      return { if: 'time', from: i.from, to: i.to, days: days(i.days) };
+    case 'sun':
+      return { if: 'sun', is: i.is };
+    case 'mode':
+      return { if: 'mode', is: [...i.is], guests: i.guests ?? null };
+    case 'presence':
+      return { if: 'presence', who: i.who, is: i.is };
+  }
+}
+
+function ifForm(i: RuleIf): HomeIfForm {
+  return i.if === 'any' ? { if: 'any', of: i.of.map(ifOneForm) } : ifOneForm(i);
+}
+
+function doForm(d: RuleDo): HomeDoForm {
+  switch (d.do) {
+    case 'set':
+      return { do: 'set', device: d.device, control: d.control, value: d.value };
+    case 'scene':
+      return { do: 'scene', scene: d.scene };
+    case 'wait':
+      return { do: 'wait', seconds: d.seconds };
+    case 'mode':
+      return { do: 'mode', to: d.to };
+    case 'notify':
+      return {
+        do: 'notify',
+        everyone: 'everyone' in d.to,
+        people: 'people' in d.to ? [...d.to.people] : [],
+        title: d.title,
+        says: d.says,
+        urgent: d.urgent,
+      };
+  }
+}
+
+/** An automation's form from the rule as the Home box keeps it; null for one of the box's programs (read only). */
+export function homeRuleFormOf(rule: {
+  name: string;
+  body: RuleBody;
+  takesOver: readonly { entity: string }[];
+}): HomeRuleForm | null {
+  if (rule.body.kind !== 'steps') return null;
+  const b = rule.body;
+  return {
+    name: rule.name,
+    when: b.when.map(whenForm),
+    onlyIf: b.onlyIf.map(ifForm),
+    do: b.do.map(doForm),
+    until: b.until ? { when: whenForm(b.until.when), do: b.until.do.map(doForm) } : null,
+    takesOver: rule.takesOver.map((t) => t.entity),
+  };
+}
+
+/* The form as the Home box takes it ------------------------------------------------------------------------------ */
+
+/**
+ * What keeps a form from being drafted, at its place in the form (`when.0`, `onlyIf.1.of.0`, `do.2`, `until.when`,
+ * `sets.3`, `name`): the editors put the words beside it.
+ */
+export type HomeFormWhy =
+  | 'name'
+  | 'pick_value'
+  | 'pick_test'
+  | 'number'
+  | 'pick_state'
+  | 'minutes'
+  | 'seconds'
+  | 'offset'
+  | 'time'
+  | 'pick_device'
+  | 'pick_scene'
+  | 'out_of_range'
+  | 'read_only'
+  | 'need_when'
+  | 'need_do'
+  | 'too_many'
+  | 'any_two'
+  | 'twice'
+  | 'pick_person'
+  | 'pick_people'
+  | 'pick_mode'
+  | 'title'
+  | 'message';
+
+export interface HomeFormProblem {
+  at: string;
+  why: HomeFormWhy;
+}
+
+export type HomeFormResult<T> = { ok: true; input: T } | { ok: false; problems: HomeFormProblem[] };
+
+const CLOCK = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+const whole = (n: number | null | undefined): n is number => typeof n === 'number' && Number.isInteger(n);
+
+function testInput(
+  test: HomeTestForm | null,
+  value: string | null,
+  at: string,
+  problems: HomeFormProblem[],
+  choices?: HomeEditorChoices,
+): ValueTest | null {
+  if (!value) {
+    problems.push({ at, why: 'pick_value' });
+    return null;
+  }
+  if (!test) {
+    problems.push({ at, why: 'pick_test' });
+    return null;
+  }
+  const known = choices?.value(value);
+  if (known && !homeTestsFor(known).includes(test.is)) {
+    problems.push({ at, why: 'pick_test' });
+    return null;
+  }
+  switch (test.is) {
+    case 'above':
+    case 'below':
+      if (typeof test.than !== 'number' || !Number.isFinite(test.than)) {
+        problems.push({ at, why: 'number' });
+        return null;
+      }
+      return { is: test.is, than: test.than };
+    case 'state':
+      if (!test.states.length || test.states.length > 8) {
+        problems.push({ at, why: 'pick_state' });
+        return null;
+      }
+      return { is: 'state', states: [...new Set(test.states)] };
+    default:
+      return test;
+  }
+}
+
+function withDays<T extends object>(o: T, d: readonly Weekday[]): T & { days?: Weekday[] } {
+  // Every day is said by leaving the days out.
+  const set = [...new Set(d)];
+  return set.length && set.length < 7 ? { ...o, days: set } : o;
+}
+
+function whenInput(
+  w: HomeWhenForm,
+  at: string,
+  problems: HomeFormProblem[],
+  choices?: HomeEditorChoices,
+): RuleWhen | null {
+  switch (w.on) {
+    case 'value': {
+      const test = testInput(w.test, w.value, at, problems, choices);
+      if (w.forSeconds !== null && (!whole(w.forSeconds) || w.forSeconds < 0 || w.forSeconds > 86_400)) {
+        problems.push({ at, why: 'minutes' });
+        return null;
+      }
+      if (!test || !w.value) return null;
+      return {
+        on: 'value',
+        value: w.value,
+        test,
+        ...(w.forSeconds ? { for: w.forSeconds } : {}),
+      };
+    }
+    case 'time':
+      if (!CLOCK.test(w.at)) {
+        problems.push({ at, why: 'time' });
+        return null;
+      }
+      return withDays({ on: 'time' as const, at: w.at }, w.days);
+    case 'sun':
+      if (!whole(w.offset) || Math.abs(w.offset) > HOME_RULE_LIMITS.sunOffset) {
+        problems.push({ at, why: 'offset' });
+        return null;
+      }
+      return withDays({ on: 'sun' as const, event: w.event, offset: w.offset }, w.days);
+    case 'every':
+      if (!whole(w.minutes) || w.minutes < 1 || w.minutes > HOME_RULE_LIMITS.everyMinutes) {
+        problems.push({ at, why: 'minutes' });
+        return null;
+      }
+      return { on: 'every', minutes: w.minutes };
+    case 'start':
+      return { on: 'start' };
+    case 'mode':
+      return { on: 'mode', to: w.to };
+    case 'presence': {
+      const who = whoInput(w.who, at, problems, choices);
+      return who ? { on: 'presence', who, change: w.change } : null;
+    }
+  }
+}
+
+/** Whom presence watches: anyone, everyone, or a person the Home box has. */
+function whoInput(
+  who: HomePresenceWho,
+  at: string,
+  problems: HomeFormProblem[],
+  choices?: HomeEditorChoices,
+): HomePresenceWho | null {
+  if (who === 'anyone' || who === 'everyone') return who;
+  if (!who || (choices && !choices.person(who))) {
+    problems.push({ at, why: 'pick_person' });
+    return null;
+  }
+  return who;
+}
+
+function ifOneInput(
+  i: HomeIfOneForm,
+  at: string,
+  problems: HomeFormProblem[],
+  choices?: HomeEditorChoices,
+): Exclude<RuleIf, { if: 'any' }> | null {
+  switch (i.if) {
+    case 'value': {
+      const test = testInput(i.test, i.value, at, problems, choices);
+      return test && i.value ? { if: 'value', value: i.value, test } : null;
+    }
+    case 'time':
+      if (!CLOCK.test(i.from) || !CLOCK.test(i.to) || i.from === i.to) {
+        problems.push({ at, why: 'time' });
+        return null;
+      }
+      return withDays({ if: 'time' as const, from: i.from, to: i.to }, i.days);
+    case 'sun':
+      return { if: 'sun', is: i.is };
+    case 'mode': {
+      const is = HOME_PLACE_MODES.filter((m) => i.is.includes(m));
+      if (!is.length) {
+        problems.push({ at, why: 'pick_mode' });
+        return null;
+      }
+      return { if: 'mode', is, ...(i.guests === null ? {} : { guests: i.guests }) };
+    }
+    case 'presence': {
+      const who = whoInput(i.who, at, problems, choices);
+      return who ? { if: 'presence', who, is: i.is } : null;
+    }
+  }
+}
+
+function ifInput(
+  i: HomeIfForm,
+  at: string,
+  problems: HomeFormProblem[],
+  choices?: HomeEditorChoices,
+): RuleIf | null {
+  if (i.if !== 'any') return ifOneInput(i, at, problems, choices);
+  if (i.of.length < 2 || i.of.length > HOME_RULE_LIMITS.anyOf) {
+    problems.push({ at, why: 'any_two' });
+    return null;
+  }
+  const of = i.of.map((one, n) => ifOneInput(one, `${at}.of.${n}`, problems, choices));
+  return of.every((x) => x !== null) ? { if: 'any', of: of as Exclude<RuleIf, { if: 'any' }>[] } : null;
+}
+
+/** A value a step or a scene sets, checked against the value's own range when the editor knows it. */
+function setInput(
+  s: { device: string | null; control: string | null; value: ControlValue | null },
+  at: string,
+  problems: HomeFormProblem[],
+  choices?: HomeEditorChoices,
+): { device: string; control: string; value: ControlValue } | null {
+  if (!s.device || !s.control) {
+    problems.push({ at, why: 'pick_device' });
+    return null;
+  }
+  if (s.value === null || (typeof s.value === 'number' && !Number.isFinite(s.value))) {
+    problems.push({ at, why: 'number' });
+    return null;
+  }
+  const known = choices?.value(`${s.device}.${s.control}`);
+  if (known) {
+    if (!known.writable || !known.range) {
+      problems.push({ at, why: 'read_only' });
+      return null;
+    }
+    if (!controlValueFits(known.range, s.value)) {
+      problems.push({ at, why: 'out_of_range' });
+      return null;
+    }
+  }
+  return { device: s.device, control: s.control, value: s.value };
+}
+
+function doInput(
+  d: HomeDoForm,
+  at: string,
+  problems: HomeFormProblem[],
+  choices?: HomeEditorChoices,
+): RuleDo | null {
+  switch (d.do) {
+    case 'set': {
+      const set = setInput(d, at, problems, choices);
+      return set ? { do: 'set', ...set } : null;
+    }
+    case 'scene':
+      if (!d.scene) {
+        problems.push({ at, why: 'pick_scene' });
+        return null;
+      }
+      return { do: 'scene', scene: d.scene };
+    case 'wait':
+      if (!whole(d.seconds) || d.seconds < 1 || d.seconds > HOME_RULE_LIMITS.waitSeconds) {
+        problems.push({ at, why: 'seconds' });
+        return null;
+      }
+      return { do: 'wait', seconds: d.seconds };
+    case 'mode':
+      return { do: 'mode', to: d.to };
+    case 'notify': {
+      const title = d.title.trim();
+      const says = d.says.trim();
+      const people = [...new Set(d.people)];
+      let ok = true;
+      if (!d.everyone) {
+        if (!people.length) {
+          problems.push({ at, why: 'pick_people' });
+          ok = false;
+        } else if (people.length > HOME_RULE_LIMITS.notifyPeople) {
+          problems.push({ at, why: 'too_many' });
+          ok = false;
+        } else if (choices && people.some((p) => !choices.person(p))) {
+          problems.push({ at, why: 'pick_people' });
+          ok = false;
+        }
+      }
+      if (!title || title.length > HOME_RULE_LIMITS.notifyTitle) {
+        problems.push({ at, why: 'title' });
+        ok = false;
+      }
+      if (!says || says.length > HOME_RULE_LIMITS.notifySays) {
+        problems.push({ at, why: 'message' });
+        ok = false;
+      }
+      if (!ok) return null;
+      return {
+        do: 'notify',
+        to: d.everyone ? { everyone: true } : { people },
+        title,
+        says,
+        urgent: d.urgent,
+      };
+    }
+  }
+}
+
+function stepsInput(
+  steps: readonly HomeDoForm[],
+  at: string,
+  problems: HomeFormProblem[],
+  choices?: HomeEditorChoices,
+): RuleDo[] {
+  if (!steps.length) problems.push({ at, why: 'need_do' });
+  if (steps.length > HOME_RULE_LIMITS.do) problems.push({ at, why: 'too_many' });
+  return steps.flatMap((d, n) => {
+    const step = doInput(d, `${at}.${n}`, problems, choices);
+    return step ? [step] : [];
+  });
+}
+
+/**
+ * The form as `rules.draft` takes it, or what keeps it from being drafted. With `choices` each value is checked
+ * against its own range and tests, so the person hears it beside the part before the Home box would refuse it.
+ */
+export function homeRuleInput(
+  form: HomeRuleForm,
+  options: { rule?: string | null; choices?: HomeEditorChoices } = {},
+): HomeFormResult<RuleDraftInput> {
+  const problems: HomeFormProblem[] = [];
+  const choices = options.choices;
+  const name = form.name.trim();
+  if (!name || name.length > 80) problems.push({ at: 'name', why: 'name' });
+  if (!form.when.length) problems.push({ at: 'when', why: 'need_when' });
+  if (form.when.length > HOME_RULE_LIMITS.when) problems.push({ at: 'when', why: 'too_many' });
+  if (form.onlyIf.length > HOME_RULE_LIMITS.onlyIf) problems.push({ at: 'onlyIf', why: 'too_many' });
+  const when = form.when.flatMap((w, n) => {
+    const one = whenInput(w, `when.${n}`, problems, choices);
+    return one ? [one] : [];
+  });
+  const onlyIf = form.onlyIf.flatMap((i, n) => {
+    const one = ifInput(i, `onlyIf.${n}`, problems, choices);
+    return one ? [one] : [];
+  });
+  const steps = stepsInput(form.do, 'do', problems, choices);
+  let until: { when: RuleWhen; do: RuleDo[] } | null = null;
+  if (form.until) {
+    const w = whenInput(form.until.when, 'until.when', problems, choices);
+    const d = stepsInput(form.until.do, 'until.do', problems, choices);
+    if (w) until = { when: w, do: d };
+  }
+  if (problems.length) return { ok: false, problems };
+  const input = {
+    ...(options.rule ? { rule: options.rule } : {}),
+    name,
+    body: { kind: 'steps' as const, when, onlyIf, do: steps, until },
+    takesOver: [...new Set(form.takesOver)],
+  };
+  // The contract has the last word: anything the checks above missed is still caught before it is sent.
+  const parsed = RuleDraftSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, problems: [{ at: 'name', why: 'name' }] };
+  return { ok: true, input: parsed.data };
+}
+
+/** The problems at one place of the form, and under it (`do.1` has `do.1`'s and none of `do.10`'s). */
+export function homeFormProblemsAt(problems: readonly HomeFormProblem[], at: string): HomeFormProblem[] {
+  return problems.filter((p) => p.at === at || p.at.startsWith(`${at}.`));
+}
+
+/* Values a step sets --------------------------------------------------------------------------------------------- */
+
+/** What a value reads now as a value to set, when it fits its range. */
+export function homeControlValueOf(reading: Reading | null, range: ValueRange): ControlValue | null {
+  if (!reading) return null;
+  let value: ControlValue | null = null;
+  if (reading.kind === 'on' && range.kind === 'on') value = reading.on;
+  else if (reading.kind === 'open' && range.kind === 'open') value = reading.open;
+  else if (reading.kind === 'number' && range.kind === 'number') value = snapToRange(range, reading.value);
+  else if (reading.kind === 'state' && range.kind === 'state') value = reading.state;
+  return value !== null && controlValueFits(range, value) ? value : null;
+}
+
+/** A first value for a step that sets this value: what it reads now, else on, open, the range's lowest or first state. */
+export function homeDefaultSetValue(value: Pick<HomeEditorValue, 'reading' | 'range'>): ControlValue | null {
+  const range = value.range;
+  if (!range) return null;
+  const now = homeControlValueOf(value.reading, range);
+  if (now !== null) return now;
+  switch (range.kind) {
+    case 'on':
+    case 'open':
+      return true;
+    case 'number':
+      return range.min;
+    case 'state':
+      return range.states[0] ?? null;
+    default:
+      return null;
+  }
+}
+
+/* Scenes --------------------------------------------------------------------------------------------------------- */
+
+export interface HomeSceneSetForm {
+  device: string | null;
+  control: string | null;
+  value: ControlValue | null;
+}
+
+export interface HomeSceneForm {
+  name: string;
+  /** Its room, where it is a button; null for the whole home. */
+  room: string | null;
+  sets: HomeSceneSetForm[];
+}
+
+/** A scene's form: from the scene as the Home box keeps it, or a new one for a room (or the whole home). */
+export function homeSceneFormOf(
+  scene: Pick<SceneRow, 'name' | 'room' | 'sets'> | null,
+  room: string | null,
+): HomeSceneForm {
+  if (!scene) return { name: '', room, sets: [] };
+  return { name: scene.name, room: scene.room, sets: scene.sets.map((s) => ({ ...s })) };
+}
+
+/**
+ * “Use how the room is now”: every value of the room's devices a scene may set, at what it reads now, up to the most a
+ * scene sets. The whole home's (`room` null) takes every room's.
+ */
+export function homeSceneSetsNow(choices: HomeEditorChoices, room: string | null): HomeSceneSetForm[] {
+  const out: HomeSceneSetForm[] = [];
+  for (const r of choices.rooms) {
+    if (room !== null && r.id !== room) continue;
+    for (const d of r.devices)
+      for (const v of d.values) {
+        if (!v.writable || !v.range) continue;
+        const value = homeControlValueOf(v.reading, v.range);
+        if (value === null) continue;
+        out.push({ device: d.id, control: v.word, value });
+      }
+  }
+  return out.slice(0, SCENE_SETS_MAX);
+}
+
+/** The form as `scenes.draft` takes it, or what keeps it from being drafted. */
+export function homeSceneInput(
+  form: HomeSceneForm,
+  options: { scene?: string | null; choices?: HomeEditorChoices } = {},
+): HomeFormResult<SceneDraftInput> {
+  const problems: HomeFormProblem[] = [];
+  const name = form.name.trim();
+  if (!name || name.length > 80) problems.push({ at: 'name', why: 'name' });
+  if (!form.sets.length) problems.push({ at: 'sets', why: 'need_do' });
+  if (form.sets.length > SCENE_SETS_MAX) problems.push({ at: 'sets', why: 'too_many' });
+  const seen = new Set<string>();
+  const sets = form.sets.flatMap((s, n) => {
+    const set = setInput(s, `sets.${n}`, problems, options.choices);
+    if (!set) return [];
+    const key = `${set.device}.${set.control}`;
+    if (seen.has(key)) {
+      problems.push({ at: `sets.${n}`, why: 'twice' });
+      return [];
+    }
+    seen.add(key);
+    return [set];
+  });
+  if (problems.length) return { ok: false, problems };
+  const input = { ...(options.scene ? { scene: options.scene } : {}), name, room: form.room, sets };
+  const parsed = SceneDraftSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, problems: [{ at: 'name', why: 'name' }] };
+  return { ok: true, input: parsed.data };
+}
