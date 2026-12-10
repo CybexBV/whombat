@@ -27,26 +27,36 @@ var linkCache struct {
 	a      *linkaccess.Access
 }
 
-// LinkCredentials is linkCredentials with the space's id: what a bring back from Whombat Link reads with.
+// LinkCredentials asks Link for access afresh and answers what a bring back from Whombat Link joins with: the space's
+// restic repository with the token in it, the token and the space's id. Never the kept access: its token may have been
+// taken back since, and a bring back that read with it would fail each time it is tried again.
 func (c *Config) LinkCredentials(repository string) (repo, secret, spaceID string, err error) {
-	repo, secret, _, err = c.linkCredentials(repository)
+	a, err := c.LinkAccessNow()
 	if err != nil {
 		return "", "", "", err
 	}
-	linkCache.Lock()
-	defer linkCache.Unlock()
+	return LinkSpaceCredentials(a, repository)
+}
+
+// LinkSpaceCredentials is LinkCredentials from access already asked for: the space must be the box's own or one of its
+// account's, all read from that one answer.
+func LinkSpaceCredentials(a *linkaccess.Access, repository string) (repo, secret, spaceID string, err error) {
 	space := strings.TrimPrefix(repository, "rest:")
-	if a := linkCache.a; a != nil {
-		if a.Repo.URL == space {
-			return repo, secret, a.Repo.ID, nil
-		}
-		for _, o := range a.Others {
-			if o.URL == space {
-				return repo, secret, o.ID, nil
-			}
+	if a.Repo.URL == space {
+		spaceID = a.Repo.ID
+	}
+	for _, o := range a.Others {
+		if o.URL == space && o.Kind == "repo" {
+			spaceID = o.ID
 		}
 	}
-	return "", "", "", errors.New("this Whombat's account at Whombat Link doesn't hold that place")
+	if spaceID == "" {
+		return "", "", "", errors.New("this Whombat's account at Whombat Link doesn't hold that place")
+	}
+	if repo, err = linkaccess.RepoURL(a, space); err != nil {
+		return "", "", "", err
+	}
+	return repo, a.Token, spaceID, nil
 }
 
 // LinkAccessNow asks Link for access afresh: the box's own space and the account's others as they are now (what

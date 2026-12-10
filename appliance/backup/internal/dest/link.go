@@ -131,7 +131,7 @@ func AdoptFromLink(ctx context.Context, c *state.Config, m *kit.Material, spaceI
 		return nil, bad("Whombat Link holds no copy of that name for this Whombat's account")
 	}
 	req := Request{Repository: linkaccess.Plain(space), LinkSpace: true, AdoptPassword: m.RepositoryPassword,
-		AdoptManifestKey: m.ManifestKey, AdoptEarlier: m.Adopted}
+		AdoptManifestKey: m.ManifestKey, AdoptEarlier: m.Adopted, linkAccess: a}
 	if o := m.Offsite; o != nil && o.Provider == offsite.ProviderLink && o.Repository == req.Repository {
 		req.AdoptHead = o.Head
 	}

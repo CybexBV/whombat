@@ -28,6 +28,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/CybexBV/whombat/appliance/backup/internal/linkaccess"
 	"github.com/CybexBV/whombat/appliance/backup/internal/listing"
 	"github.com/CybexBV/whombat/appliance/backup/internal/offsite"
 	"github.com/CybexBV/whombat/appliance/backup/internal/state"
@@ -76,6 +77,8 @@ type Request struct {
 	// LinkSpace: the repository is a Link Backup space at Whombat Link (`rest:https://…/r/<id>/`, a bring back from the
 	// kit's copy there), read with a fresh token from the manager each time; no credentials in the request.
 	LinkSpace bool
+	// linkAccess is the access to Link the caller has just asked for (nil: Configure asks).
+	linkAccess *linkaccess.Access
 }
 
 // Result is the configured destination and what the owner is shown.
@@ -324,11 +327,20 @@ func Configure(ctx context.Context, c *state.Config, req Request) (*Result, erro
 			if req.RESTUser != "" || req.RESTPassword != "" || req.CACert != "" {
 				return nil, bad("Whombat Link's place takes no credentials")
 			}
-			r, secret, space, err := c.LinkCredentials(req.Repository)
+			// Access asked afresh (or just now, by the caller): a kept token may have been taken back since. A refusal
+			// forgets the access, so whatever reads the space next asks for new.
+			a := req.linkAccess
+			if a == nil {
+				if a, err = c.LinkAccessNow(); err != nil {
+					return nil, &DestError{Reason: ReasonLinkSpace, Err: err}
+				}
+			}
+			r, secret, space, err := state.LinkSpaceCredentials(a, req.Repository)
 			if err != nil {
 				return nil, &DestError{Reason: ReasonLinkSpace, Err: err}
 			}
 			repo.Repository, repo.URLSecret, d.LinkSpace = r, secret, space
+			repo.Refused = state.ForgetLinkAccess
 			break
 		}
 		d.RESTUser = req.RESTUser

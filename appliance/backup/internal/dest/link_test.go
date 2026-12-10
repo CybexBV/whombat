@@ -142,16 +142,16 @@ func TestLinkHasRepository(t *testing.T) {
 	state.ForgetLinkAccess()
 	state.LinkAccess = func(*state.Config) (*linkaccess.Access, error) { asks++; return linkAccess(false), nil }
 	t.Cleanup(func() { state.LinkAccess = oldAccess; state.ForgetLinkAccess() })
-	other := linkaccess.Plain(spaceURL + otherSpace + "/")
-	if _, _, _, err := c.LinkCredentials(other); err != nil || asks != 1 {
-		t.Fatalf("%v after %d asks", err, asks)
+	other := &state.Destination{Kind: state.KindREST, Repository: linkaccess.Plain(spaceURL + otherSpace + "/"), LinkSpace: otherSpace}
+	if r := c.Repo(other); r.URLSecret == "" || asks != 1 {
+		t.Fatalf("%q after %d asks", r.URLSecret, asks)
 	}
 	a.Token = "another_token_another_token_another_token_x"
 	if _, err := LinkHasRepository(context.Background(), a, space); err == nil {
 		t.Fatal("a refused token read as an answer")
 	}
-	if _, _, _, err := c.LinkCredentials(other); err != nil || asks != 2 {
-		t.Fatalf("the refused access was kept: %v after %d asks", err, asks)
+	if r := c.Repo(other); r.URLSecret == "" || asks != 2 {
+		t.Fatalf("the refused access was kept: %q after %d asks", r.URLSecret, asks)
 	}
 	if _, err := LinkHasRepository(context.Background(), a, "http://api.example.com/v1/link-backup/r/x/"); err == nil {
 		t.Fatal("plain http to the internet")
@@ -188,6 +188,50 @@ func TestAdoptFromLink(t *testing.T) {
 	var de *DestError
 	if _, err := AdoptFromLink(context.Background(), c, m, otherSpace); !errors.As(err, &de) || de.Reason != ReasonLinkSpace {
 		t.Fatalf("Link off: %v", err)
+	}
+}
+
+// Bringing a Whombat back from its kit's copy at Link joins with access asked afresh, never the access the service kept:
+// its token may have been taken back since, and every try would fail with it. Link refusing forgets the access, so the
+// next read of the space asks for a new one.
+func TestAdoptKitCopyAtLinkAsksAfresh(t *testing.T) {
+	resticBin, sshBin, envFile := fakeTools(t, "")
+	c := newConfig(t, resticBin, sshBin)
+	asks := 0
+	a := linkAccess(false)
+	oldAccess := state.LinkAccess
+	state.ForgetLinkAccess()
+	state.LinkAccess = func(*state.Config) (*linkaccess.Access, error) { asks++; return a, nil }
+	t.Cleanup(func() { state.LinkAccess = oldAccess; state.ForgetLinkAccess() })
+	if _, err := c.LinkAccessNow(); err != nil { // what the service keeps
+		t.Fatal(err)
+	}
+	a = linkAccess(false)
+	a.Token = "new_token_new_token_new_token_new_token_xy"
+	m := &kit.Material{Repository: "rest:https://nas.example.com/box/", RESTUser: "box", RESTPassword: "rest-pw",
+		RepositoryPassword: "kit-pw", Offsite: &kit.Offsite{Provider: "link",
+			Repository: linkaccess.Plain(spaceURL + otherSpace + "/"), RepositoryID: "copy-id"}}
+	from, res, err := Adopt(context.Background(), c, m, FromOffsite, nil)
+	if err != nil || from != FromOffsite || res.LinkSpace != otherSpace || asks != 2 {
+		t.Fatalf("%q %v after %d asks", from, err, asks)
+	}
+	if env, _ := os.ReadFile(envFile); !strings.Contains(string(env), a.Token) {
+		t.Fatal("joined with the kept token")
+	}
+
+	refusing := filepath.Join(t.TempDir(), "restic")
+	script := "#!/bin/sh\necho 'Fatal: unable to open config file: unexpected HTTP response (403): 403 Forbidden' >&2\nexit 1\n"
+	if err := os.WriteFile(refusing, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c.Restic = refusing
+	if _, _, err := Adopt(context.Background(), c, m, FromOffsite, nil); err == nil {
+		t.Fatal("a refused copy joined")
+	}
+	before := asks
+	c.Repo(&state.Destination{Kind: state.KindREST, Repository: m.Offsite.Repository, LinkSpace: otherSpace})
+	if asks != before+1 {
+		t.Fatal("the refused access was kept")
 	}
 }
 

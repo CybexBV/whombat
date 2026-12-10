@@ -95,19 +95,28 @@ func TestLinkAccessForChoicesIsFresh(t *testing.T) {
 		t.Fatalf("a second list asked %d times: %+v %v", *asks, got, err)
 	}
 
-	ForgetLinkAccess()
-	a = access(false)
-	if _, _, _, err := c.LinkCredentials(linkaccess.Plain(spaceURL + ownSpace + "/")); err != nil {
-		t.Fatal(err)
-	}
+	// A bring back joins with access asked afresh, never the kept access: its token may have been taken back since.
 	a = access(false, otherSpace)
-	_, _, id, err := c.LinkCredentials(linkaccess.Plain(spaceURL + otherSpace + "/"))
-	if err != nil || id != otherSpace {
-		t.Fatalf("a space made since: %q %v", id, err)
+	a.Token = "new_new_new_new_new_new_new_new_new_new_new"
+	before := *asks
+	_, secret, id, err := c.LinkCredentials(linkaccess.Plain(spaceURL + otherSpace + "/"))
+	if err != nil || id != otherSpace || secret != a.Token || *asks != before+1 {
+		t.Fatalf("a bring back: %q %q %v after %d asks", id, secret, err, *asks-before)
+	}
+	if _, _, id, err := LinkSpaceCredentials(a, linkaccess.Plain(spaceURL+ownSpace+"/")); err != nil || id != ownSpace {
+		t.Fatalf("its own space: %q %v", id, err)
 	}
 	a = access(false)
-	ForgetLinkAccess()
 	if _, _, _, err := c.LinkCredentials(linkaccess.Plain(spaceURL + otherSpace + "/")); err == nil {
 		t.Fatal("a space the account doesn't hold")
+	}
+
+	// Reading a space keeps the access; one the kept access doesn't name (made since) is asked for once more.
+	ForgetLinkAccess()
+	c.Repo(linkDest(ownSpace))
+	a = access(false, otherSpace)
+	before = *asks
+	if r := c.Repo(linkDest(otherSpace)); r.URLSecret != a.Token || *asks != before+1 {
+		t.Fatalf("a space made since: %q after %d asks", r.URLSecret, *asks-before)
 	}
 }
