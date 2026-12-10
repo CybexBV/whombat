@@ -8,8 +8,10 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
 import {
   type DeviceRow,
+  type HomeEditorChoices,
   type HomeRuleNames,
   type HomeViewOptions,
+  homeEditorChoices,
   homeRuleNames,
   homeRulesMayChange,
   homeRulesSpoken,
@@ -22,6 +24,7 @@ import {
   useHomeMe as useHomeBoxMe,
   useHomeRuleSwitch,
   useHomeRules,
+  useHomeScenes,
 } from '@whombat/client/home-box-app/react';
 import { useStartChat } from '@whombat/client/react';
 import type { AgentLook } from '@whombat/core';
@@ -74,7 +77,40 @@ const NAME_PAGES = 5;
 export function useHomeRuleNames(rules: HomeRulesHere | null): { names: HomeRuleNames; roomOrder: string[] } {
   const scope = rules?.scope ?? null;
   const overview = useHomeOverview(scope?.api ?? null, scope !== null);
-  const devices = useQuery({
+  const devices = useHomeDeviceRows(rules);
+  const floors = overview.data?.floors;
+  return useMemo(() => {
+    const rooms = (floors ?? []).flatMap((f) => f.rooms);
+    return { names: homeRuleNames(devices.data ?? [], rooms), roomOrder: rooms.map((r) => r.id) };
+  }, [devices.data, floors]);
+}
+
+/**
+ * What the automation and scene editors pick from: the Home box's devices with their values by room, in Rooms'
+ * order, and its scenes. Null until the devices and rooms are read.
+ */
+export function useHomeEditorChoices(rules: HomeRulesHere | null): HomeEditorChoices | null {
+  const scope = rules?.scope ?? null;
+  const overview = useHomeOverview(scope?.api ?? null, scope !== null);
+  const devices = useHomeDeviceRows(rules);
+  const scenes = useHomeScenes(rules?.app ?? null, undefined, rules !== null);
+  const floors = overview.data?.floors;
+  return useMemo(
+    () =>
+      devices.data && floors
+        ? homeEditorChoices(
+            devices.data,
+            floors.flatMap((f) => f.rooms),
+            scenes.data ?? [],
+          )
+        : null,
+    [devices.data, floors, scenes.data],
+  );
+}
+
+/** Every device of the Home box, as the names and the editors read them. */
+function useHomeDeviceRows(rules: HomeRulesHere | null) {
+  return useQuery({
     queryKey: homeAppQueryKey('devices', { names: true }),
     queryFn: async () => {
       const app = rules?.app;
@@ -93,11 +129,6 @@ export function useHomeRuleNames(rules: HomeRulesHere | null): { names: HomeRule
     staleTime: 5 * 60_000,
     retry: false,
   });
-  const floors = overview.data?.floors;
-  return useMemo(() => {
-    const rooms = (floors ?? []).flatMap((f) => f.rooms);
-    return { names: homeRuleNames(devices.data ?? [], rooms), roomOrder: rooms.map((r) => r.id) };
-  }, [devices.data, floors]);
 }
 
 /** The person on the Home box with their own ways in (`me`), while the Home box runs automations. */
