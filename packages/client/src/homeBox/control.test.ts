@@ -607,3 +607,71 @@ describe('the made-up Home box at 1.2', () => {
     expect((wrong as HomeBoxError).code).toBe('out_of_range');
   });
 });
+
+describe('a light’s colour and colour temperature (Home API 2.8)', () => {
+  const WARMTH = { kind: 'number', min: 2000, max: 6500, step: 50, unit: 'K' } as const;
+  const lamp = (set: LastSet | null = null): DeviceRow => ({
+    ...light(true, 60),
+    id: 'hue-living-lamp',
+    name: 'Floor lamp',
+    maker: 'hue',
+    more: [
+      value(
+        'hue-living-lamp.level',
+        'Brightness',
+        { kind: 'number', value: 60, unit: '%' },
+        { writable: true, range: PERCENT },
+      ),
+      value(
+        'hue-living-lamp.colour-temp',
+        'Colour temperature',
+        { kind: 'number', value: 2700, unit: 'K' },
+        { writable: true, range: WARMTH },
+      ),
+      value(
+        'hue-living-lamp.colour',
+        'Colour',
+        { kind: 'colour', hue: 0, saturation: 100 },
+        { writable: true, range: { kind: 'colour' }, lastSet: set },
+      ),
+    ],
+  });
+
+  it('gives a room’s row its brightness slider, a colour swatch and a warm-to-cool slider', () => {
+    const row = homeRowControls(lamp(), ON, EN);
+    expect(row?.slot?.target.control).toBe('level');
+    expect(row?.warmth?.target.control).toBe('colour-temp');
+    expect(row?.warmth?.track?.length).toBeGreaterThan(1);
+    expect(row?.warmth?.label).toContain('Floor lamp');
+    expect(row?.colour).toMatchObject({ kind: 'colour', now: { hue: 0, saturation: 100 }, hex: '#ff0000' });
+    expect(row?.drawn).toEqual(
+      expect.arrayContaining(['hue-living-lamp.colour', 'hue-living-lamp.colour-temp']),
+    );
+  });
+
+  it('shows the colour asked for, hollow, until the light reports it', () => {
+    const asked: LastSet = {
+      request: 'pick-green',
+      by: { who: 'person', name: 'Mara Okafor' },
+      at: ago(0),
+      wanted: { kind: 'colour', hue: 120, saturation: 100 },
+      state: 'waiting',
+    };
+    const colour = homeRowControls(lamp(asked), ON, EN)?.colour;
+    expect(colour?.want).toEqual({ hue: 120, saturation: 100 });
+    expect(colour?.hex).toBe('#00ff00');
+  });
+
+  it('gives a device page a row for each, the colour without a figure', () => {
+    const d = lamp();
+    const rows = homeValueControlRows(
+      [...d.more],
+      { id: d.id, name: d.name, kind: d.kind, maker: d.maker },
+      ON,
+      { ...EN, withRange: true },
+    );
+    expect(rows.map((r) => r.control.kind)).toEqual(['slider', 'slider', 'colour']);
+    expect(rows[1]?.value).toMatch(/2[.,]?700 K/);
+    expect(rows[2]?.value).toBeNull();
+  });
+});

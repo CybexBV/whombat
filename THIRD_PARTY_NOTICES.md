@@ -225,10 +225,12 @@ CC0 1.0 Universal. The others:
 | Gemini | LobeHub Icons `gemini` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its colour gradients left out | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
 | Gentoo | Simple Icons `gentoo` (<https://wiki.gentoo.org/wiki/Project:Artwork/Artwork#Variations_of_the_.22g.22_logo>) | CC BY-SA 2.5 |
 | Google | Google's Sign-In branding “G” | Google’s brand terms |
+| HomeWizard | the bolt of homewizard.com's own logo (`/wp-content/themes/smart-home-child-6/images/blackhwlogo.svg`), its lime-to-blue gradient as one colour | HomeWizard’s brand, drawn as published |
 | Email | Lucide `mail` | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | iPhone | Lucide `smartphone` (Apple’s logo is a trademark and isn’t drawn) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | Kimi | LobeHub Icons `kimi` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its white letter in `currentColor` | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
 | Mac | Lucide `monitor` (Apple’s logo is a trademark and isn’t drawn) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
+| Matter | the symbol of the Connectivity Standards Alliance's Matter logo (<https://commons.wikimedia.org/wiki/File:Logo_of_Matter_connectivity_standard.svg>, from buildwithmatter.com), black so drawn in `currentColor` | the Connectivity Standards Alliance’s brand (Matter), drawn as published |
 | Meta | LobeHub Icons `meta` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its blue gradients drawn as flat blues | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
 | Microsoft | Microsoft's logo (four squares) | Microsoft’s brand terms |
 | Mollie | the “m” of docs.mollie.com `Mollie-Logo-Black-2023-Clearspace.svg`, on its app icon’s tile | Mollie’s brand, drawn as published |

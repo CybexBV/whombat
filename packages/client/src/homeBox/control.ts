@@ -27,10 +27,15 @@ import {
 import { clientTree } from '../i18n/catalog';
 import { HOME_BOX_WORDS } from '../i18n/messages/homeBox';
 import { HOME_RULES_WORDS } from '../i18n/messages/homeBoxRules';
+import { HOME_DEVICE_SETUP_WORDS } from '../i18n/messages/homeDeviceSetup';
+import { colourHex, type HueSaturation, kelvinTrackStops } from './colour';
 import { formatHomeNumber, formatHomeReading, formatHomeStateWord, formatHomeWatts } from './format';
 import { formatHomePercent, type HomeViewOptions, homeClock, homeSince } from './when';
 
 const words = (o: HomeViewOptions) => clientTree(o.locale, HOME_BOX_WORDS);
+const colourWords = (o: HomeViewOptions) => clientTree(o.locale, HOME_DEVICE_SETUP_WORDS).colour;
+const isColour = (v: unknown): v is HueSaturation =>
+  typeof v === 'object' && v !== null && typeof (v as HueSaturation).hue === 'number';
 const homeRulesWordsOf = (o: HomeViewOptions) => clientTree(o.locale, HOME_RULES_WORDS);
 const fill = (text: string, vars: Record<string, string | number>) =>
   text.replace(/\{(\w+)\}/g, (all, key: string) => (key in vars ? String(vars[key]) : all));
@@ -370,6 +375,29 @@ export interface HomeSliderView extends ControlBase {
   live: boolean;
   /** The figure for any position, for the bubble and the accessible value. */
   textOf: (value: number) => string;
+  /**
+   * A light's colour temperature (a range in K, Home API 2.8): the track's colours from warm at min to cool at max, in
+   * place of the fill. Absent on any other slider.
+   */
+  track?: readonly string[];
+  /** The words at the track's ends (`Warm`, `Cool`), with `track`. */
+  ends?: readonly [string, string];
+}
+
+/**
+ * A light's colour (a `colour` range, Home API 2.8): a swatch that opens a disc of hue and saturation. What the light
+ * reports is the swatch; what was asked shows hollow until it reports it.
+ */
+export interface HomeColourView extends ControlBase {
+  kind: 'colour';
+  now: HueSaturation | null;
+  want: HueSaturation | null;
+  /** The swatch's colour: what was asked while it waits, else what the light reports. */
+  hex: string | null;
+  /** The button's words that open the picker. */
+  pickLabel: string;
+  hueLabel: string;
+  saturationLabel: string;
 }
 
 export interface HomeStepperView extends ControlBase {
@@ -397,7 +425,12 @@ export interface HomeAsk {
   cancel: string;
 }
 
-export type HomeControlView = HomeSwitchView | HomeSliderView | HomeStepperView | HomeChoicesView;
+export type HomeControlView =
+  | HomeSwitchView
+  | HomeSliderView
+  | HomeStepperView
+  | HomeChoicesView
+  | HomeColourView;
 
 export interface HomeStopView {
   target: HomeControlTarget;
@@ -454,12 +487,33 @@ export function homeValueControl(
   const target = homeControlTarget(device.id, v);
   if (!target) return null;
   const range = target.range;
-  if (range.kind === 'open' || range.kind === 'colour' || isStopRange(range)) return null;
+  if (range.kind === 'open' || isStopRange(range)) return null;
   const w = words(o).control;
   const moment = momentOf(v, device, range, ctx, o);
   const grey = greyed(ctx, o);
   const reported = controlValueOf(v.reading);
   switch (range.kind) {
+    case 'colour': {
+      const cw = colourWords(o);
+      const now = isColour(reported) ? reported : null;
+      const want = isColour(moment.want) ? moment.want : null;
+      const shown = want ?? now;
+      return {
+        control: {
+          kind: 'colour',
+          target,
+          label: fill(cw.colour, { name }),
+          ...grey,
+          now,
+          want,
+          hex: shown ? colourHex(shown) : null,
+          pickLabel: cw.pick,
+          hueLabel: cw.hue,
+          saturationLabel: cw.saturation,
+        },
+        moment,
+      };
+    }
     case 'on':
       return {
         control: {
@@ -512,6 +566,26 @@ export function homeValueControl(
           moment,
         };
       }
+      if (range.unit === 'K') {
+        const cw = colourWords(o);
+        return {
+          control: {
+            kind: 'slider',
+            target,
+            label: fill(cw.warmth, { name }),
+            ...grey,
+            range,
+            now,
+            want,
+            lit: false,
+            live: true,
+            textOf: (n) => homeControlNumber(range, n, o),
+            track: kelvinTrackStops(range.min, range.max),
+            ends: [cw.warm, cw.cool],
+          },
+          moment,
+        };
+      }
       const label =
         sort === 'light'
           ? fill(w.brightness, { name })
@@ -553,6 +627,10 @@ export interface HomeRowControlsView {
   stop: HomeStopView | null;
   /** A slider (its own line on a phone) or minus and plus (beside the name). */
   slot: HomeSliderView | HomeStepperView | null;
+  /** A light's colour (Home API 2.8): its swatch beside the switch. */
+  colour: HomeColourView | null;
+  /** A light's colour temperature (Home API 2.8): drawn with the colour, in its picker. */
+  warmth: HomeSliderView | null;
   /** Under the value, instead of its small line: waiting, on its way, not confirmed, refused. */
   line: HomeControlLine | null;
   /** Under the row. */
@@ -575,6 +653,8 @@ export function homeRowControls(
   const device = { id: row.id, name: row.name, kind: row.kind, maker: row.maker };
   let toggle: HomeSwitchView | null = null;
   let slot: HomeSliderView | HomeStepperView | null = null;
+  let colour: HomeColourView | null = null;
+  let warmth: HomeSliderView | null = null;
   let stop: HomeStopView | null = null;
   const moments: Moment[] = [];
   const drawn: ValueId[] = [];
@@ -598,17 +678,25 @@ export function homeRowControls(
     if (!made) continue;
     const c = made.control;
     if (c.kind === 'switch' && !toggle) toggle = c;
-    else if ((c.kind === 'slider' || c.kind === 'stepper') && !slot) slot = c;
+    else if (c.kind === 'colour') {
+      if (colour) continue;
+      colour = c;
+    } else if (c.kind === 'slider' && c.track) {
+      if (warmth) continue;
+      warmth = c;
+    } else if ((c.kind === 'slider' || c.kind === 'stepper') && !slot) slot = c;
     else continue;
     moments.push(made.moment);
     drawn.push(v.id);
   }
-  if (!toggle && !slot && !stop) return null;
+  if (!toggle && !slot && !stop && !colour && !warmth) return null;
   if (stop) stop.moving = moments.some((m) => m.moving);
   return {
     toggle,
     stop,
     slot,
+    colour,
+    warmth,
     line: moments.find((m) => m.line)?.line ?? null,
     note: moments.find((m) => m.note)?.note ?? null,
     drawn,
@@ -679,7 +767,9 @@ export function homeValueControlRows(
             ? null
             : control.kind === 'slider'
               ? control.textOf(control.now)
-              : formatHomeReading(v.reading, o.locale),
+              : control.kind === 'colour'
+                ? null
+                : formatHomeReading(v.reading, o.locale),
         sub: last,
         line: moment.line,
         // On a device's page the note stays after a day: it is where the person looks for what happened.

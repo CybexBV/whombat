@@ -1,0 +1,310 @@
+/* Adding Zigbee, Hue and Matter devices (Home API 2.8), and HomeWizard's local API note. Tokens only. */
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
+.tile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 12px 18px;
+  border: none;
+  border-right: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tile:last-child {
+  border-right: none;
+}
+
+.tile:hover {
+  background: var(--sf2);
+}
+
+.tile:focus-visible,
+.close:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
+.tile > :last-child {
+  margin-left: auto;
+  color: var(--mut);
+}
+
+.tileSub {
+  font-size: 12.5px;
+  color: var(--mut);
+}
+
+.flow {
+  display: flex;
+  flex-direction: column;
+}
+
+.flowHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.flowTitle {
+  margin: 0;
+  flex: 1;
+  font-size: 17px;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--mut);
+  cursor: pointer;
+}
+
+.close:hover {
+  background: var(--sf2);
+  color: var(--ink);
+}
+
+.flowBody {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px 22px;
+}
+
+.flowBody p {
+  margin: 0;
+}
+
+.stick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--sf2);
+}
+
+.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.dotOk {
+  background: var(--ok);
+}
+
+.dotOff {
+  background: var(--line2);
+}
+
+.countdown {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.countdown > span {
+  flex: 1;
+}
+
+.subTitle {
+  margin: 4px 0 0;
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.joined {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+}
+
+.joined:first-child {
+  border-top: none;
+}
+
+.joinedIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--sf2);
+  color: var(--ok);
+  flex-shrink: 0;
+}
+
+.grow {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 160px;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.press {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.pressRing {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 3px solid var(--line2);
+  flex-shrink: 0;
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+.flowBody .waiting {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 13.5px;
+  color: var(--mut);
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--mut);
+}
+
+.done {
+  color: var(--ink);
+}
+
+.done :global(svg) {
+  color: var(--ok);
+}
+
+.now {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.next {
+  color: var(--mut);
+}
+
+.failed {
+  color: var(--warn-text);
+  font-weight: 600;
+}
+
+.note {
+  font-size: 13px;
+  color: var(--mut);
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.help {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--ink2);
+}
+
+.helpTitle {
+  display: block;
+  font-weight: 600;
+}
+
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes pulse {
+  50% {
+    border-color: var(--ink2);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin,
+  .pressRing {
+    animation: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .tile {
+    border-right: none;
+    border-top: 1px solid var(--line);
+  }
+
+  .tile:first-child {
+    border-top: none;
+  }
+}

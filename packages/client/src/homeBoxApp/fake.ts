@@ -25,6 +25,7 @@ import {
 } from '@whombat/home-api/v2';
 import { CALL_EXAMPLES, HOME_BOX, KEYS, PEOPLE, WAYS } from '@whombat/home-api/v2/examples';
 import { createFakeHomeBox, type FakeHomeBox } from '../homeBox/fake';
+import { createFakeDeviceSetup } from '../homeBox/fakeDeviceSetup';
 import { createFakeHomeEnergy } from '../homeBox/fakeEnergy';
 import { createFakeHomeHealth } from '../homeBox/fakeHealth';
 import {
@@ -255,6 +256,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     read: async (call, input) =>
       ((await home.call({ api: HOME_API_1, lang: 'en', call, input })).body as { output?: unknown }).output,
   });
+  // Zigbee, Hue, Matter and voice assistants (2.8) on the made-up home, its joined devices arriving over time.
+  const deviceSetup = home.homeState ? createFakeDeviceSetup({ home: home.homeState, now, emit }) : null;
   const rules: FakeHomeRules = createFakeHomeRules({
     now,
     owner: PEOPLE.mara.name,
@@ -571,6 +574,11 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         wayName: youWays().find((w) => w.thisOne)?.name ?? you().name,
       });
       if (told) return told.ok ? (told.output as HomeCallOutput<N>) : refuse(told.error);
+      const setUp = await deviceSetup?.answer(call, (parsed.data ?? {}) as Record<string, unknown>);
+      if (setUp) {
+        if (!setUp.ok) return refuse(setUp.error);
+        return setUp.output as HomeCallOutput<N>;
+      }
       const discovered = discovery.answer(call, (parsed.data ?? {}) as Record<string, unknown>, iso(now()));
       if (discovered) {
         if (!discovered.ok) return refuse(discovered.error);
@@ -633,7 +641,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
           updates: { ...settings.updates, channel },
         } as HomeCallOutput<N>;
       }
-      return answer.output as HomeCallOutput<N>;
+      return (deviceSetup ? deviceSetup.withVoice(call, answer.output) : answer.output) as HomeCallOutput<N>;
     },
     onLive(listener) {
       liveListeners.add(listener);

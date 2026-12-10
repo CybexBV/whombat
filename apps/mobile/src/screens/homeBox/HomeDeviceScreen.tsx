@@ -21,6 +21,7 @@ import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { homeChartPlan, homeDeviceLines, homeFill } from '../../data/homeSection';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
+import { DeviceVoicePart, homeVoiceShown } from '../../homeBoxApp/VoicePart';
 import { useI18n, useMobileT } from '../../i18n';
 import { useHomeHere, useHomeLive } from '../../managed/useHomeBox';
 import type { RootStackParamList } from '../../navigation/routes';
@@ -258,6 +259,9 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
                 rooms={rooms}
                 onDeleted={goBack}
               />
+            ) : null}
+            {homeVoiceShown(inBox) && device.data ? (
+              <DeviceVoicePart here={inBox} device={device.data.device} />
             ) : null}
             {view.comparison ? <ComparisonCard comparison={view.comparison} /> : null}
           </>

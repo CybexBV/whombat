@@ -58,7 +58,8 @@ export function HomeBrandMark({
   const mark = homeBrandMarkName(brand, maker);
   const label = homeBrandLabel(brand, (maker as never) ?? null);
   const fallbackIcon =
-    (kind && KIND_ICONS[kind]) || (maker === 'knx' ? Cable : maker === 'menerga' ? Wind : Cpu);
+    (kind && KIND_ICONS[kind]) ||
+    (maker === 'knx' ? Cable : maker === 'menerga' ? Wind : maker === 'p1' ? Gauge : Cpu);
 
   const inner = mark ? <BrandMark mark={mark} size={size} /> : <Icon icon={fallbackIcon} size={size} />;
 
