@@ -469,10 +469,13 @@ export function ControlColour({
   const panelId = useId();
   const wrap = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   // Open, it closes on a click outside it or on Escape, back on its swatch.
   useEffect(() => {
     if (!open) return;
+    // A light low on the page opens its panel below the fold: bring it into view.
+    panel.current?.scrollIntoView?.({ block: 'nearest' });
     const outside = (e: globalThis.PointerEvent) => {
       if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false);
     };
@@ -512,7 +515,7 @@ export function ControlColour({
       />
       <Why id={whyId} text={lead.disabledWhy} />
       {open && !lead.disabled ? (
-        <div id={panelId} className={c.colourPanel} data-home-colour-panel="">
+        <div ref={panel} id={panelId} className={c.colourPanel} data-home-colour-panel="">
           {view ? <ColourPicker view={view} /> : null}
           {warmth ? (
             <div className={c.colourRange}>
