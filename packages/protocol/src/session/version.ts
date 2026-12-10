@@ -297,8 +297,17 @@ export const BOX_WEBPUSH_MINOR = 89;
 // Minor 127 adds Link Backup as the copy somewhere else: the `link` place of `backup.offsite`, `backup.setOffsite` and
 // `backup.removeOffsite`, `backup.offsite`'s `link` choice, and bringing a Whombat back from the account's copies at
 // Link (`backup.linkCopies`, `backup.adopt`'s `linkSpace`) (`LINK_BACKUP_MINOR`).
+// Minor 128 adds `personalPasskey.retireLegacy` (guarded retirement of older passkeys after backup verification) and
+// in-place adoption of existing shared passkeys into `app.whombat.com` personal passkeys (`UNIFIED_LOGIN_MINOR`).
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 127 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 128 };
+
+/**
+ * Session protocol minor (major 5) for the unified `app.whombat.com` single-passkey login and migration:
+ * `personalPasskey.retireLegacy` (guarded retirement of legacy passkeys after backup verification), in-place adoption
+ * of existing shared `wo1:` passkeys in `personalPasskey.link`, and `GET /v1/direct` CORS for in-tab `/add` claims.
+ */
+export const UNIFIED_LOGIN_MINOR = 128;
 
 /**
  * Session protocol minor (major 5) that accepts `quiet` on an automation's agent step and on its recipe (Whombat

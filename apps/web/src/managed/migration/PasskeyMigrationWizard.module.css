@@ -1,0 +1,1285 @@
+/*
+ * The passkey move's wizard: the onboarding's frame (side rail, Dusty's tip, a centred column), its pictures drawn in
+ * the theme's own colours. Only `@whombat/tokens` variables: every tint is a `color-mix` of one, so light and dark both
+ * follow. Shadows mix `--shade`, which is dark in both themes.
+ */
+
+/* ───────────────────────────── Frame ───────────────────────────── */
+
+.shell {
+  --mw-lift:
+    0 1px 2px color-mix(in srgb, var(--shade) 30%, transparent),
+    0 12px 32px -18px color-mix(in srgb, var(--shade) 70%, transparent);
+  --mw-lift-high:
+    0 2px 4px color-mix(in srgb, var(--shade) 25%, transparent),
+    0 26px 60px -28px color-mix(in srgb, var(--shade) 90%, transparent);
+
+  display: grid;
+  grid-template-columns: minmax(280px, 330px) minmax(0, 1fr);
+  height: 100dvh;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+}
+
+.touch {
+  min-height: var(--size-touch-target);
+}
+
+/* ── Rail ── */
+
+.rail {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  min-height: 0;
+  padding: 36px 28px 28px;
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+  background: var(--side);
+}
+
+.exit {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  min-height: var(--size-touch-target);
+  margin: -12px 0 -8px -10px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--mut);
+  font: var(--type-meta);
+  cursor: pointer;
+}
+
+.exit:hover {
+  background: var(--sel);
+  color: var(--ink);
+}
+
+.railSteps {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The thread joining the four dots. */
+.railSteps::before {
+  position: absolute;
+  top: 26px;
+  bottom: 26px;
+  left: 25px;
+  width: 1px;
+  background: var(--line2);
+  content: "";
+}
+
+.railStep {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  min-height: 52px;
+  padding: 10px 12px;
+  border: none;
+  border-radius: var(--radius-button-large);
+  background: transparent;
+  color: var(--ink2);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--duration-toggle);
+}
+
+.railStep:hover {
+  background: var(--sel);
+}
+
+.railStep[data-state="current"] {
+  background: var(--sf);
+  box-shadow: var(--mw-lift);
+  color: var(--ink);
+}
+
+.railDot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line2);
+  border-radius: 50%;
+  background: var(--sf);
+  box-shadow: 0 0 0 4px var(--side);
+  color: var(--mut);
+  font: 500 12px var(--font-mono);
+}
+
+.railStep[data-state="current"] .railDot {
+  border-color: transparent;
+  background: var(--btn);
+  box-shadow: 0 0 0 4px var(--sf);
+  color: var(--btnfg);
+}
+
+.railStep[data-state="done"] .railDot {
+  border-color: transparent;
+  background: var(--ok);
+  color: var(--on-solid);
+}
+
+.railText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.railTitle {
+  font: var(--type-name);
+}
+
+.railStep[data-state="todo"] .railTitle {
+  color: var(--mut);
+  font-weight: 500;
+}
+
+.railMeta {
+  color: var(--mut);
+  font: var(--type-mono-meta-small);
+}
+
+.railProgress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: color-mix(in srgb, var(--sf) 70%, transparent);
+}
+
+.railProgressText {
+  color: var(--ink2);
+  font: var(--type-mono-meta);
+}
+
+.meter {
+  display: block;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--sf2);
+}
+
+.meterFill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ok);
+  transition: width var(--duration-progress) ease;
+}
+
+.tip {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  margin-top: auto;
+}
+
+.tipAvatar {
+  display: block;
+  flex: none;
+  width: 64px;
+  height: 64px;
+}
+
+.bubble {
+  max-width: 220px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px 14px 14px 4px;
+  background: var(--sf);
+  color: var(--ink2);
+  font: var(--type-small);
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+/* ── Phone bar (hidden on desktop) ── */
+
+.topBar {
+  display: none;
+}
+
+/* ── Canvas ── */
+
+.main {
+  min-height: 0;
+  overflow-y: auto;
+  scroll-behavior: smooth;
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 56px 40px 64px;
+}
+
+.stage {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.intro {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.kicker {
+  color: var(--brand);
+  font: 500 12px var(--font-mono);
+  letter-spacing: 0.06em;
+}
+
+.title {
+  max-width: 18em;
+  margin: 0;
+  font: var(--type-display-onboarding);
+  letter-spacing: var(--type-display-onboarding-tracking);
+  text-wrap: balance;
+}
+
+.title:focus {
+  outline: none;
+}
+
+.title:focus-visible {
+  border-radius: var(--radius-small);
+  outline: 2px solid var(--brand);
+  outline-offset: 4px;
+}
+
+.sub {
+  max-width: 36em;
+  margin: 0;
+  color: var(--ink2);
+  font: var(--type-body-large);
+  text-wrap: pretty;
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap-reverse;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 4px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+
+.footer > :only-child {
+  margin-left: auto;
+}
+
+.hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  color: var(--mut);
+  font: var(--type-small);
+  line-height: 1.5;
+}
+
+.hint > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--brand);
+}
+
+/* ───────────────────────────── Banners ───────────────────────────── */
+
+.banners,
+.liveRegion {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.banners:empty,
+.liveRegion:empty {
+  display: none;
+}
+
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--sf);
+  font: var(--type-small);
+  line-height: 1.45;
+}
+
+.banner > svg {
+  flex: none;
+}
+
+.bannerText {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.bannerBad {
+  border-color: color-mix(in srgb, var(--bad) 40%, transparent);
+  background: color-mix(in srgb, var(--bad) 9%, var(--sf));
+  color: var(--ink);
+}
+
+.bannerBad > svg {
+  color: var(--bad);
+}
+
+.bannerOk {
+  border-color: color-mix(in srgb, var(--ok) 35%, transparent);
+  background: color-mix(in srgb, var(--ok) 9%, var(--sf));
+  color: var(--ink);
+}
+
+.bannerOk > svg {
+  color: var(--ok-text);
+}
+
+.bannerPrompt {
+  border-color: color-mix(in srgb, var(--brand) 40%, transparent);
+  background: color-mix(in srgb, var(--brand) 8%, var(--sf));
+  box-shadow: var(--mw-lift);
+  color: var(--ink);
+  font: var(--type-name);
+}
+
+.bannerClose {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--size-touch-target);
+  height: var(--size-touch-target);
+  margin: -10px -8px -10px 0;
+  border: none;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--mut);
+  cursor: pointer;
+}
+
+.bannerClose:hover {
+  background: var(--sel);
+  color: var(--ink);
+}
+
+.promptRing {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--btn);
+  color: var(--btnfg);
+}
+
+.promptRing::after {
+  position: absolute;
+  inset: -5px;
+  border: 2px solid color-mix(in srgb, var(--brand) 55%, transparent);
+  border-radius: 50%;
+  content: "";
+}
+
+/* ───────────────────────────── Step 1: privacy callout ───────────────────────────── */
+
+.privacy {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+}
+
+.privacyIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-button-large);
+  background: color-mix(in srgb, var(--ok) 13%, transparent);
+  color: var(--ok-text);
+}
+
+.privacyText {
+  margin: 0;
+  color: var(--ink2);
+  font: var(--type-secondary);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+/* ───────────────────────────── Step 3: your Whombats ───────────────────────────── */
+
+.progressHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.progressBar {
+  flex: 1 1 160px;
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--sf2);
+}
+
+.progressFill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--ok) 70%, var(--sf)), var(--ok));
+  transition: width var(--duration-progress) ease;
+}
+
+.progressPill {
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--sf2);
+  color: var(--ink2);
+  font: var(--type-mono-meta);
+  white-space: nowrap;
+}
+
+@media (min-width: 861px) {
+  .progressHead .progressPill {
+    display: none;
+  }
+}
+
+.bulk {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--brand) 28%, var(--line));
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--brand) 6%, var(--sf));
+}
+
+.bulk > button {
+  flex: 1;
+  white-space: normal;
+}
+
+.bulkIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-button-large);
+  background: color-mix(in srgb, var(--brand) 14%, transparent);
+  color: var(--brand);
+}
+
+.boxes {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.box {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+  box-shadow: var(--mw-lift);
+  transition: border-color var(--duration-toggle);
+}
+
+.box[data-tone="act"] {
+  border-color: color-mix(in srgb, var(--warn) 26%, var(--line));
+}
+
+.box[data-tone="ok"] {
+  border-color: color-mix(in srgb, var(--ok) 26%, var(--line));
+}
+
+.box[data-tone="calm"] {
+  background: color-mix(in srgb, var(--sf) 60%, var(--bg));
+  box-shadow: none;
+}
+
+.boxSkeleton {
+  height: 104px;
+  background: linear-gradient(90deg, var(--sf), var(--sf2), var(--sf));
+  background-size: 200% 100%;
+}
+
+.boxHead {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.boxId {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.boxName {
+  overflow: hidden;
+  font: var(--type-name);
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.boxHost {
+  overflow: hidden;
+  color: var(--mut);
+  font: var(--type-mono-meta-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  max-width: 50%;
+  padding: 5px 10px;
+  border-radius: var(--radius-pill);
+  font: var(--type-meta-small);
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.status > svg {
+  flex: none;
+}
+
+.status[data-tone="ok"] {
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+  color: var(--ok-text);
+}
+
+.status[data-tone="act"] {
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  color: var(--warn-text);
+}
+
+.status[data-tone="calm"] {
+  background: var(--sf2);
+  color: var(--mut);
+}
+
+.statusDot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.boxActions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.boxActionRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--size-touch-target);
+  padding: 0 14px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--ink2);
+  font: var(--type-meta);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-toggle),
+    color var(--duration-toggle);
+}
+
+.chip:hover:not(:disabled) {
+  background: var(--sel);
+  color: var(--ink);
+}
+
+.chip:disabled {
+  color: var(--mut);
+  cursor: not-allowed;
+}
+
+.boxHint {
+  margin: 0;
+  color: var(--mut);
+  font: var(--type-meta-small);
+  line-height: 1.45;
+}
+
+.phoneTip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  border: 1px dashed var(--line2);
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--sf2) 45%, transparent);
+}
+
+.phoneTipIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: var(--radius-button-large);
+  background: var(--sf);
+  color: var(--brand);
+}
+
+.phoneTipText {
+  display: flex;
+  flex: 1 1 260px;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  color: var(--ink2);
+  font: var(--type-meta);
+  line-height: 1.45;
+}
+
+.phoneTipText > strong {
+  color: var(--ink);
+  font: var(--type-name);
+}
+
+/* ───────────────────────────── Step 4: tidy up ───────────────────────────── */
+
+.done {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card-large);
+  background: var(--sf);
+}
+
+.done[data-all-done] {
+  border-color: color-mix(in srgb, var(--ok) 30%, var(--line));
+  background:
+    radial-gradient(80% 140% at 0% 50%, color-mix(in srgb, var(--ok) 11%, transparent), transparent 70%),
+    var(--sf);
+}
+
+.doneIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--warn) 13%, transparent);
+  color: var(--warn-text);
+}
+
+.doneText {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.doneTitle {
+  font: var(--type-heading-23);
+  letter-spacing: var(--type-heading-23-tracking);
+}
+
+.doneSub {
+  color: var(--ink2);
+  font: var(--type-secondary);
+  line-height: 1.5;
+}
+
+.zones {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 14px;
+}
+
+.zone {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+}
+
+.zoneKeep {
+  border-color: color-mix(in srgb, var(--ok) 40%, var(--line));
+  background: color-mix(in srgb, var(--ok) 6%, var(--sf));
+  box-shadow: var(--mw-lift);
+}
+
+.zoneHold {
+  border-color: color-mix(in srgb, var(--warn) 40%, var(--line));
+  background: color-mix(in srgb, var(--warn) 6%, var(--sf));
+}
+
+/* The list of what can go spans the row: it is the one the person works through. */
+.zoneSafe {
+  grid-column: 1 / -1;
+}
+
+.zoneHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.zoneIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-button);
+  background: var(--sf2);
+  color: var(--ink2);
+}
+
+.zoneKeep .zoneIcon {
+  background: var(--ok);
+  color: var(--on-solid);
+}
+
+.zoneHold .zoneIcon {
+  background: color-mix(in srgb, var(--warn) 18%, transparent);
+  color: var(--warn-text);
+}
+
+.zoneTitle {
+  flex: 1;
+  margin: 0;
+  font: var(--type-card-title);
+  font-size: 17px;
+  letter-spacing: var(--type-card-title-tracking);
+}
+
+.zoneBody {
+  margin: 0;
+  color: var(--ink2);
+  font: var(--type-meta);
+  line-height: 1.5;
+}
+
+.keepBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--ok) 16%, transparent);
+  color: var(--ok-text);
+  font: var(--type-mono-badge);
+  white-space: nowrap;
+}
+
+.keepEntry {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--ok) 25%, var(--line));
+  border-radius: var(--radius-panel);
+  background: var(--sf);
+}
+
+.keepDomain {
+  font: var(--type-mono-meta-large);
+  font-weight: 500;
+}
+
+.keepLabel {
+  color: var(--mut);
+  font: var(--type-meta-small);
+}
+
+.holdList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.holdItem {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.domainPill {
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--warn) 30%, var(--line));
+  border-radius: var(--radius-tag-large);
+  background: var(--sf);
+  font: var(--type-mono-meta-small);
+}
+
+.holdReason {
+  color: var(--warn-text);
+  font: var(--type-meta-small);
+  line-height: 1.4;
+}
+
+.safeCount {
+  color: var(--mut);
+  font: var(--type-mono-meta);
+}
+
+.safeList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.safeItem {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: var(--size-touch-target);
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--bg);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-toggle),
+    border-color var(--duration-toggle);
+}
+
+.safeItem:hover {
+  border-color: var(--line2);
+}
+
+.safeItem[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--ok) 6%, var(--bg));
+}
+
+.check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid var(--line2);
+  border-radius: 7px;
+  background: var(--sf);
+  color: var(--on-solid);
+  transition:
+    background-color var(--duration-toggle),
+    border-color var(--duration-toggle);
+}
+
+.check[data-on] {
+  border-color: var(--ok);
+  background: var(--ok);
+}
+
+.safeText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.safeDomain {
+  font: var(--type-mono-meta-large);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.safeWhy {
+  color: var(--mut);
+  font: var(--type-meta-small);
+  line-height: 1.4;
+}
+
+.safeItem[aria-pressed="true"] .safeDomain {
+  color: var(--mut);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--mut) 70%, transparent);
+}
+
+/* The guide: tabs, three numbered steps, a picture of the manager's window. */
+.guide {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.guideTitle {
+  margin: 0;
+  font: var(--type-card-title);
+  letter-spacing: var(--type-card-title-tracking);
+}
+
+.tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-self: flex-start;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-segmented);
+  background: var(--sf2);
+}
+
+.tab {
+  min-height: var(--size-touch-target);
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--mut);
+  font: var(--type-meta);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--ink);
+}
+
+.tab[aria-selected="true"] {
+  background: var(--sf);
+  box-shadow: var(--shadow-segment-lift);
+  color: var(--ink);
+}
+
+.guidePanel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 300px);
+  gap: 18px;
+  align-items: start;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+}
+
+.guideSteps {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guideStep {
+  display: grid;
+  grid-template-columns: 26px 1fr;
+  gap: 12px;
+  color: var(--ink2);
+  font: var(--type-secondary);
+  line-height: 1.5;
+}
+
+.guideNum {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--sf2);
+  color: var(--ink);
+  font: 500 12px var(--font-mono);
+}
+
+/* ───────────────────────────── Motion ───────────────────────────── */
+
+.spin {
+  flex: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .stage {
+    animation: mw-enter 320ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+
+  .spin {
+    animation: mw-spin 900ms linear infinite;
+  }
+
+  .promptRing::after {
+    animation: mw-pulse 1600ms ease-out infinite;
+  }
+
+  .boxSkeleton {
+    animation: mw-shimmer 1400ms ease-in-out infinite;
+  }
+}
+
+@keyframes mw-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes mw-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes mw-pulse {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.9);
+  }
+
+  100% {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+
+@keyframes mw-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+
+  100% {
+    background-position: -100% 0;
+  }
+}
+
+/* ───────────────────────────── Narrower windows ───────────────────────────── */
+
+@media (max-width: 1080px) {
+  .guidePanel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 860px) {
+  .shell {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .rail {
+    display: none;
+  }
+
+  .topBar {
+    position: sticky;
+    top: 0;
+    z-index: var(--z-pane);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 8px 16px 12px;
+    border-bottom: 1px solid var(--line);
+    background: color-mix(in srgb, var(--side) 92%, transparent);
+    backdrop-filter: blur(10px);
+  }
+
+  .topRow {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: var(--size-touch-target);
+  }
+
+  .topStep {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font: var(--type-name);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .topExit {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--size-touch-target);
+    height: var(--size-touch-target);
+    margin-right: -8px;
+    border: none;
+    border-radius: var(--radius-button);
+    background: transparent;
+    color: var(--ink2);
+    cursor: pointer;
+  }
+
+  .segments {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* A 44px-tall touch target around a 4px bar. */
+  .segment {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    height: var(--size-touch-target);
+    margin: -14px 0 -16px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .segmentFill {
+    display: block;
+    width: 100%;
+    height: 4px;
+    border-radius: var(--radius-pill);
+    background: var(--line2);
+    transition: background-color var(--duration-toggle);
+  }
+
+  .segment[data-state="done"] .segmentFill {
+    background: var(--ok);
+  }
+
+  .segment[data-state="current"] .segmentFill {
+    background: var(--btn);
+  }
+
+  .main {
+    flex: 1;
+  }
+
+  .column {
+    gap: 16px;
+    padding: 24px 16px 40px;
+  }
+
+  .stage {
+    gap: 22px;
+  }
+
+  .title {
+    font: var(--type-heading-28);
+    letter-spacing: var(--type-heading-28-tracking);
+    line-height: 1.12;
+  }
+
+  .sub {
+    font: var(--type-body);
+  }
+
+  .zones {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .boxHead {
+    flex-wrap: wrap;
+  }
+
+  .status {
+    max-width: 100%;
+  }
+
+  .bulk {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .bulkIcon {
+    display: none;
+  }
+
+  .footer {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .footer > * {
+    width: 100%;
+    white-space: normal;
+  }
+}

@@ -24,7 +24,7 @@ import {
 } from '@whombat/protocol/session';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { appliancePasskeys, principals } from '../db/schema/index';
+import { appliancePasskeys, backupKeyState, backupPasskeyKeys, principals } from '../db/schema/index';
 import { IDS } from '../seed/test-world';
 import { useManagedRuntime } from '../test/managed';
 import { SoftwareAuthenticator } from '../test/webauthn';
@@ -1037,6 +1037,264 @@ describe('app.whombat.com personal passkey', () => {
       appDoor.close();
       m.runtime.dispatcher.remoteHelp = prevRemoteHelp;
       m.manager.setLink('off');
+    }
+  });
+
+  it('adopts a caller-owned shared app.whombat.com passkey (rpId null) in place on link', async () => {
+    const shared = owned();
+    const now = new Date();
+    // Simulate a pre-existing shared `app.whombat.com` passkey (`rpId = null`, same ownerHandle & public key).
+    await m.t.services.db.insert(appliancePasskeys).values({
+      id: shared.auth.id,
+      accountId: mara.accountId,
+      name: 'Older shared key',
+      ownerHandle: shared.owner.userHandle,
+      publicKey: Buffer.from(shared.auth.publicKey, 'base64url'),
+      counter: 1,
+      transports: [],
+      backupEligible: true,
+      backedUp: true,
+      createdAt: now,
+      rpId: null,
+      userHandle: null,
+      ownerRecord: null,
+      ownerRecordAcked: null,
+    });
+    const appDoor = await m.client(mara, { transport: APP_DOOR });
+    try {
+      const b = await begin(appDoor);
+      expect(b.rpId).toBe(HOSTED_APP_RP_ID);
+      const items: PersonalPasskeyLinkItem[] = [{ appliance: m.appliance.peerId, nonce: b.nonce }];
+      shared.auth.counter = 2;
+      const response = shared.auth.get({
+        rpId: HOSTED_APP_RP_ID,
+        origin: HOSTED_APP_ORIGIN,
+        challenge: personalPasskeyLinkChallengeBase64url({ items, endpoint: mara.peerId }),
+        userHandle: shared.owner.userHandle,
+      });
+      const linked = await appDoor.request('personalPasskey.link', {
+        nonce: b.nonce,
+        items,
+        response,
+        record: shared.list({ appliances: [m.appliance.peerId], revision: 1 }),
+        name: 'Unified key',
+        places: [],
+      });
+      expect(linked).toMatchObject({
+        t: 'result',
+        output: { id: shared.auth.id, rpId: HOSTED_APP_RP_ID },
+      });
+      const row = await rowOf(shared.auth.id);
+      expect(row?.rpId).toBe(HOSTED_APP_RP_ID);
+      expect(row?.userHandle).toBe(shared.owner.userHandle);
+      expect(row?.ownerRecord?.record.credentialId).toBe(shared.auth.id);
+      expect(row?.removedAt).toBeNull();
+    } finally {
+      appDoor.close();
+    }
+  });
+
+  it('retires older owner passkeys only after app.whombat.com passkey is live and backups are verified', async () => {
+    await m.t.services.db.delete(backupPasskeyKeys);
+    await m.t.services.db.delete(backupKeyState);
+    await m.t.services.db.delete(appliancePasskeys);
+    const appDoor = await m.client(mara, { transport: APP_DOOR });
+    const legacy = owned();
+    const unified = owned();
+    const now = new Date();
+    try {
+      // Seed an older whombat.app passkey and an older box-scoped passkey.
+      expect(await register(owner, mara.peerId, legacy)).toMatchObject({ t: 'result' });
+      const boxScopedId = `box_key_${hex32().slice(0, 12)}`;
+      await m.t.services.db.insert(appliancePasskeys).values({
+        id: boxScopedId,
+        accountId: mara.accountId,
+        name: 'Box scoped key',
+        publicKey: Buffer.from(owned().auth.publicKey, 'base64url'),
+        counter: 0,
+        transports: [],
+        backupEligible: true,
+        backedUp: true,
+        createdAt: now,
+        rpId: HOST,
+      });
+
+      // Refuses when keepCredentialId is not an app.whombat.com passkey.
+      expect(
+        codeOf(await appDoor.request('personalPasskey.retireLegacy', { keepCredentialId: legacy.auth.id })),
+      ).toBe('passkey_invalid');
+
+      // Register the unified app.whombat.com passkey.
+      const b = await begin(appDoor);
+      const regResp = unified.auth.create({
+        rpId: HOSTED_APP_RP_ID,
+        origin: HOSTED_APP_ORIGIN,
+        challenge: personalPasskeyRegisterChallengeBase64url({
+          nonce: b.nonce,
+          appliance: m.appliance.peerId,
+          endpoint: mara.peerId,
+        }),
+        userId: unified.owner.userHandle,
+      });
+      expect(
+        await appDoor.request('personalPasskey.register', {
+          nonce: b.nonce,
+          response: regResp,
+          record: unified.list({ appliances: [m.appliance.peerId] }),
+          name: 'Unified passkey',
+          places: [],
+        }),
+      ).toMatchObject({ t: 'result' });
+
+      // Add a second app.whombat.com passkey (e.g. from the owner's phone): retireLegacy MUST leave it intact.
+      const phoneUnified = owned();
+      const b2 = await begin(appDoor);
+      const regPhone = phoneUnified.auth.create({
+        rpId: HOSTED_APP_RP_ID,
+        origin: HOSTED_APP_ORIGIN,
+        challenge: personalPasskeyRegisterChallengeBase64url({
+          nonce: b2.nonce,
+          appliance: m.appliance.peerId,
+          endpoint: mara.peerId,
+        }),
+        userId: phoneUnified.owner.userHandle,
+      });
+      expect(
+        await appDoor.request('personalPasskey.register', {
+          nonce: b2.nonce,
+          response: regPhone,
+          record: phoneUnified.list({ appliances: [m.appliance.peerId] }),
+          name: 'iPhone passkey',
+          places: [],
+        }),
+      ).toMatchObject({ t: 'result' });
+
+      // Null-rpId rows represent hosted-app (`app.whombat.com`) passkeys (shared `wo1:` or older phone per-box keys)
+      // and MUST also survive `retireLegacy` so other devices are never locked out.
+      const nullShared = owned();
+      const nullPhoneId = `cred_null_phone_${hex32().slice(0, 8)}`;
+      await m.t.services.db.insert(appliancePasskeys).values([
+        {
+          id: nullShared.auth.id,
+          accountId: mara.accountId,
+          name: 'Android shared key',
+          ownerHandle: nullShared.owner.userHandle,
+          publicKey: Buffer.from(nullShared.auth.publicKey, 'base64url'),
+          counter: 0,
+          transports: [],
+          backupEligible: true,
+          backedUp: true,
+          createdAt: now,
+          rpId: null,
+          userHandle: nullShared.owner.userHandle,
+        },
+        {
+          id: nullPhoneId,
+          accountId: mara.accountId,
+          name: 'Older phone app key',
+          ownerHandle: null,
+          publicKey: Buffer.from(nullShared.auth.publicKey, 'base64url'),
+          counter: 0,
+          transports: [],
+          backupEligible: true,
+          backedUp: true,
+          createdAt: now,
+          rpId: null,
+          userHandle: null,
+        },
+      ]);
+
+      // Realistic distinct digests: `detailsDigest` is secretsDigest(material), `lockedDigest` is lockDigest(material).
+      const detailsDigest = hex32();
+      const lockedDigest = hex32();
+      expect(detailsDigest).not.toBe(lockedDigest);
+      await m.t.services.db.insert(backupKeyState).values({
+        appliance: m.appliance.peerId,
+        detailsDigest,
+        updatedAt: now,
+      });
+      await m.t.services.db.insert(backupPasskeyKeys).values({
+        appliance: m.appliance.peerId,
+        credentialId: legacy.auth.id,
+        accountId: mara.accountId,
+        salt: KIT_PRF_SALT_V2_B64,
+        keySealed: 'sealed-legacy',
+        envelope: 'wbkit1.legacy',
+        generation: 2,
+        lockedDigest,
+        lockedAt: now,
+        storedAt: now,
+        verifiedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      });
+      expect(
+        codeOf(await appDoor.request('personalPasskey.retireLegacy', { keepCredentialId: unified.auth.id })),
+      ).toBe('backup_not_verified');
+
+      // Also refuse if keepKey has an envelope but storedAt or verifiedAt is still null, or generation lags.
+      await m.t.services.db.insert(backupPasskeyKeys).values({
+        appliance: m.appliance.peerId,
+        credentialId: unified.auth.id,
+        accountId: mara.accountId,
+        salt: KIT_PRF_SALT_V2_B64,
+        keySealed: 'sealed-unified',
+        envelope: 'wbkit1.unified',
+        generation: 2,
+        lockedDigest,
+        lockedAt: now,
+        storedAt: null,
+        verifiedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      });
+      expect(
+        codeOf(await appDoor.request('personalPasskey.retireLegacy', { keepCredentialId: unified.auth.id })),
+      ).toBe('backup_not_verified');
+
+      await m.t.services.db
+        .update(backupPasskeyKeys)
+        .set({ storedAt: now, verifiedAt: null })
+        .where(eq(backupPasskeyKeys.credentialId, unified.auth.id));
+      expect(
+        codeOf(await appDoor.request('personalPasskey.retireLegacy', { keepCredentialId: unified.auth.id })),
+      ).toBe('backup_not_verified');
+
+      // Once stored and verified on the current lockedDigest/generation (distinct from detailsDigest!), retireLegacy
+      // removes only legacy (non-app.whombat.com) passkeys and preserves other app.whombat.com keys.
+      await m.t.services.db
+        .update(backupPasskeyKeys)
+        .set({ verifiedAt: now })
+        .where(eq(backupPasskeyKeys.credentialId, unified.auth.id));
+      const retired = await appDoor.request('personalPasskey.retireLegacy', {
+        keepCredentialId: unified.auth.id,
+      });
+      expect(retired).toMatchObject({ t: 'result' });
+      const removedIds = out<{ removed: { id: string }[] }>(retired)
+        .removed.map((r) => r.id)
+        .sort();
+      expect(removedIds).toEqual([boxScopedId, legacy.auth.id].sort());
+      expect((await rowOf(legacy.auth.id))?.removedAt).not.toBeNull();
+      expect((await rowOf(boxScopedId))?.removedAt).not.toBeNull();
+      expect((await rowOf(unified.auth.id))?.removedAt).toBeNull();
+      expect((await rowOf(phoneUnified.auth.id))?.removedAt).toBeNull();
+      expect((await rowOf(nullShared.auth.id))?.removedAt).toBeNull();
+      expect((await rowOf(nullPhoneId))?.removedAt).toBeNull();
+      const remainingBackupKeys = await m.t.services.db
+        .select({ credentialId: backupPasskeyKeys.credentialId })
+        .from(backupPasskeyKeys);
+      expect(remainingBackupKeys.map((k) => k.credentialId)).toEqual([unified.auth.id]);
+
+      // Idempotent second call removes nothing.
+      expect(
+        out<{ removed: unknown[] }>(
+          await appDoor.request('personalPasskey.retireLegacy', { keepCredentialId: unified.auth.id }),
+        ).removed,
+      ).toEqual([]);
+    } finally {
+      appDoor.close();
+      await m.t.services.db.delete(backupPasskeyKeys);
+      await m.t.services.db.delete(backupKeyState);
     }
   });
 });

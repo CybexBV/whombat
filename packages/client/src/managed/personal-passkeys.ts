@@ -15,7 +15,6 @@
  * output and the owner seed never leave the device; each Whombat of the person's own gets only its own backup key.
  */
 import { KIT_PRF_SALT_V2, KIT_PRF_SALT_V2_B64 } from '@whombat/core/backup';
-import { interpolate } from '@whombat/core/i18n';
 import type { HomeCallInput, PasskeyAssertion as HomePasskeyAssertion, OwnWayIn } from '@whombat/home-api/v2';
 import {
   type EndpointPlatform,
@@ -41,14 +40,13 @@ import {
   protocolAtLeast,
   sealPasskeyOwner,
   signOwnerPasskey,
+  signYourKeyBind,
   verifyOwnerPasskey,
 } from '@whombat/protocol/session';
 import type { Identity } from '@whombat/secure-channel';
 import { homePasskeyEndpointOf } from '../homeBox/v2/passkey';
 import type { HomeAppSession } from '../homeBox/v2/session';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
-import { clientTree } from '../i18n/catalog';
-import { PERSONAL_PASSKEY_WORDS } from '../i18n/messages/personalPasskey';
 import {
   type BoxPasskeyEnrollBegin,
   OperationError,
@@ -57,7 +55,7 @@ import {
 } from '../session/managed-ops';
 import type { ApplianceSession } from '../session/types';
 import { type BoxPasskeyEnrolled, boxPasskeyRequestOptions } from './box-passkeys';
-import { type ControlApi, ControlError } from './control';
+import { type ControlApi, ControlError, type SetYourKeyBody } from './control';
 import {
   type BackupKeyInput,
   backupKeyInput,
@@ -77,10 +75,13 @@ import {
   type PasskeyPlatform,
   type PasskeyRequestOptionsJSON,
   passkeyErrorOf,
-  passkeyErrorText,
   passkeyName,
 } from './passkeys';
-import { personalPasskeyOpenedWords } from './personal-passkey-words';
+import {
+  PersonalPasskeyListMissing,
+  PersonalPasskeyUnusable,
+  personalPasskeyNoneHere,
+} from './personal-passkey-words';
 import { credentialPublicKeyOf } from './webauthn-cose';
 
 /** The name the password manager shows for your passkey (OPK-01). */
@@ -95,84 +96,8 @@ const STEP_DEADLINE_MS = 15_000;
 /** What the device asks the person to do: pick an existing passkey, save a new one, or touch it once more. */
 export type PersonalPasskeyStep = 'find' | 'create' | 'unlock';
 
-/**
- * The person touched a passkey, but neither this device nor control (through a Whombat) has its list of Whombats, so
- * nothing can be added to it. The list returns once a Whombat with Link reaches control again.
- */
-export class PersonalPasskeyListMissing extends Error {
-  override name = 'PersonalPasskeyListMissing';
-  constructor() {
-    super('No list of Whombats for this passkey.');
-  }
-}
-
 /** What arming the Whombat's backup key with the same touch did. */
 export type PersonalBackups = 'armed' | 'not_armed' | 'skipped';
-
-/* The words ----------------------------------------------------------------------------------------------------- */
-
-/** Your passkey's words in a locale (English when none is given). */
-export function personalPasskeyWords(locale?: string | null) {
-  const w = clientTree(locale, PERSONAL_PASSKEY_WORDS);
-  return {
-    ...w,
-    done: {
-      ...w.done,
-      opened: (count: number) => w.done.opened(count, { count }),
-      pending: (names: readonly string[]) => interpolate(w.done.pending, { names: names.join(', ') }),
-    },
-  };
-}
-
-/** What a failure of these flows says; null when the person dismissed the prompt (said nowhere). */
-export function personalPasskeyProblem(error: unknown, locale?: string | null): string | null {
-  const w = clientTree(locale, PERSONAL_PASSKEY_WORDS).errors;
-  if (error instanceof PasskeyCancelled) return null;
-  if (error instanceof PersonalPasskeyListMissing) return w.noList;
-  const code = passkeyErrorOf(error);
-  if (code === 'unsupported') return w.unsupported;
-  if (code === 'unreachable') return w.offline;
-  if (code === 'failed') return w.failed;
-  return passkeyErrorText(error, locale) ?? w.failed;
-}
-
-/**
- * Your passkey can't sign in on this device yet, before any Whombat saw a touch: the platform can't use it (its
- * association with `whombat.app` not there yet), an older control has no sign-in for it, or control keeps no list of the
- * one picked. The account's older passkey is the way on, as when none was picked.
- */
-export class PersonalPasskeyUnusable extends Error {
-  override name = 'PersonalPasskeyUnusable';
-}
-
-/**
- * Whether a failure means the person has no passkey of theirs to use here: then making one (on a page) or the
- * account's older passkey (on a phone) is the way on.
- */
-export function personalPasskeyNoneHere(error: unknown): boolean {
-  return (
-    error instanceof PasskeyCancelled ||
-    error instanceof PersonalPasskeyUnusable ||
-    (error instanceof PasskeyError && error.code === 'none')
-  );
-}
-
-/**
- * Where a setup screen goes after a try (`way` the one tried) failed: to making one when the person has no passkey of
- * theirs to use here, either none picked (nothing went wrong, nothing said) or one that opens no Whombat we can find (a
- * passkey whose making stopped halfway, say: it can never open anything); else the same way with `problemOf`'s words.
- */
-export function personalSetupAfter(
-  error: unknown,
-  way: 'link' | 'make',
-  problemOf: (error: unknown) => string | null,
-  locale?: string | null,
-): { way: 'link' | 'make'; problem: string | null } {
-  if (way === 'link' && personalPasskeyNoneHere(error)) return { way: 'make', problem: null };
-  if (way === 'link' && error instanceof PersonalPasskeyListMissing)
-    return { way: 'make', problem: clientTree(locale, PERSONAL_PASSKEY_WORDS).errors.noListHere };
-  return { way, problem: problemOf(error) };
-}
 
 /* Small helpers ------------------------------------------------------------------------------------------------ */
 
@@ -238,8 +163,11 @@ async function armHere(
     // No backup service yet, a member's session, an older box: the next touch of the person's own gives it.
     return 'not_armed';
   }
-  // Saved where the account keeps it: checked now with the same touch, so the Whombat counts it as checked.
-  if (out.bringBack.setup === 'verify') {
+  // Saved where the account keeps it: checked now with the same touch (even if an older passkey was already verified).
+  if (
+    out.bringBack.state === 'ready' &&
+    (out.bringBack.setup === 'verify' || out.bringBack.setup === 'verified')
+  ) {
     const check = await sessionOps.backupPasskeyVerifyBegin(session, credentialId).catch(() => null);
     if (check?.salt === KIT_PRF_SALT_V2_B64)
       await confirmPasskeyBackupCheck({ session, appliance }, check, prf).catch(() => null);
@@ -450,7 +378,12 @@ function mergePlaces(
  */
 export function personalPasskeyCreationOptions(
   begin: Pick<PersonalBegin, 'appliance' | 'rpId' | 'nonce' | 'user' | 'timeoutMs' | 'excludeCredentialIds'>,
-  input: { appliance: string; endpoint: string; userHandle: string },
+  input: {
+    appliance: string;
+    endpoint: string;
+    userHandle: string;
+    excludeCredentialIds?: readonly string[];
+  },
 ): PasskeyCreationOptionsJSON {
   if (begin.appliance !== input.appliance || !isPersonalPasskeyRpId(begin.rpId))
     throw new PasskeyError('options_mismatch');
@@ -464,6 +397,7 @@ export function personalPasskeyCreationOptions(
   } catch {
     throw new PasskeyError('options_mismatch');
   }
+  const excluded = [...new Set([...begin.excludeCredentialIds, ...(input.excludeCredentialIds ?? [])])];
   return withBackupPrf<PasskeyCreationOptionsJSON>({
     rp: { id: begin.rpId, name: 'Whombat' },
     user: { id: input.userHandle, name: begin.user.name, displayName: PERSONAL_PASSKEY_DISPLAY_NAME },
@@ -473,7 +407,7 @@ export function personalPasskeyCreationOptions(
       { type: 'public-key', alg: -257 },
     ],
     timeout: begin.timeoutMs,
-    excludeCredentials: begin.excludeCredentialIds.map((id) => ({ id, type: 'public-key' as const })),
+    excludeCredentials: excluded.map((id) => ({ id, type: 'public-key' as const })),
     authenticatorSelection: {
       residentKey: 'required',
       requireResidentKey: true,
@@ -488,12 +422,14 @@ export interface PersonalPasskeyMade {
   /** The signed list (revision 1, this Whombat) and where it answers: keep it (`PersonalPasskeyListStore`). */
   list: PersonalPasskeyList;
   backups: PersonalBackups;
+  yourKeyBind?: SetYourKeyBody | null;
 }
 
 /** Made on a Home box: its way in instead of a Whombat's record, and no backup key. */
 export interface PersonalPasskeyMadeOnHome {
   way: OwnWayIn | null;
   list: PersonalPasskeyList;
+  yourKeyBind?: SetYourKeyBody | null;
 }
 
 interface MakeCommon {
@@ -503,7 +439,29 @@ interface MakeCommon {
   /** The passkey's name on the box (this device's label). */
   name: string;
   rpId?: string;
+  /** Additional credential ids to exclude so the authenticator refuses creating a duplicate. */
+  excludeCredentialIds?: readonly string[];
+  /** Signed-in Control account ID: signs a `PUT /v1/auth/your-key` proof before wiping the owner seed. */
+  bindAccountId?: string | null;
   onPrompt?: (step: PersonalPasskeyStep) => void;
+}
+
+function buildYourKeyBind(
+  accountId: string | null | undefined,
+  record: OwnerPasskeyRecord,
+  seed: Uint8Array,
+): SetYourKeyBody | null {
+  if (!accountId) return null;
+  const issuedAt = Date.now();
+  return {
+    credentialId: record.credentialId,
+    ownerHandle: record.userHandle,
+    issuedAt,
+    proof: signYourKeyBind(
+      { accountId, credentialId: record.credentialId, ownerHandle: record.userHandle, issuedAt },
+      seed,
+    ),
+  };
 }
 
 /** The common steps of making one, at a Whombat or a Home box: `endpoint` the key the box's session knows. */
@@ -515,6 +473,7 @@ async function makeAt(
   list: PersonalPasskeyList;
   prf: Uint8Array;
   credentialId: string;
+  yourKeyBind: SetYourKeyBody | null;
   wipe(): void;
 }> {
   const begin = await port.begin(input.rpId ? { rpId: input.rpId } : {});
@@ -561,11 +520,13 @@ async function makeAt(
     made = null;
     const ownPrf = prf;
     prf = null;
+    const yourKeyBind = buildYourKeyBind(input.bindAccountId, record, owner.seed);
     return {
       made: kept,
       list: { record, places },
       prf: ownPrf,
       credentialId: response.id,
+      yourKeyBind,
       wipe: () => ownPrf.fill(0),
     };
   } catch (error) {
@@ -608,7 +569,7 @@ export async function makePersonalPasskey(
     const backups = input.armBackups
       ? await armHere(input.session, passkey.id, done.prf, input.appliance)
       : 'skipped';
-    return { passkey, list: done.list, backups };
+    return { passkey, list: done.list, backups, yourKeyBind: done.yourKeyBind };
   } finally {
     done.wipe();
   }
@@ -626,7 +587,7 @@ export async function makePersonalPasskeyOnHome(
   if (!ctx) throw new PasskeyError('unsupported');
   const done = await makeAt(homePort(input.home), { ...input, endpoint: ctx.appPeerId });
   done.wipe();
-  return { way: done.made.way, list: done.list };
+  return { way: done.made.way, list: done.list, yourKeyBind: done.yourKeyBind };
 }
 
 /** The box refused a new passkey (it kept nothing): its own answer, not a lost connection. */
@@ -664,6 +625,8 @@ export interface PersonalPasskeyLinked {
   list: PersonalPasskeyList;
   /** One per target, in their order. */
   outcomes: PersonalLinkOutcome[];
+  /** Signed `PUT /v1/auth/your-key` proof when `bindAccountId` was given and the owner seed was opened. */
+  yourKeyBind?: SetYourKeyBody | null;
 }
 
 /** The request options of one link touch over `items` (`personalPasskeyLinkChallenge`), PRF asked. */
@@ -737,7 +700,11 @@ export async function linkPersonalPasskey(input: {
   name: string;
   /** The list this device keeps, when it has one (`PersonalPasskeyListStore`). */
   list?: PersonalPasskeyList | null;
+  /** Known credential id hint (e.g. from control's `yourKey`) to focus the OS prompt without a duplicate picker. */
+  credentialId?: string | null;
   rpId?: string;
+  /** Signed-in Control account ID: signs a `PUT /v1/auth/your-key` proof before wiping the owner seed. */
+  bindAccountId?: string | null;
   onPrompt?: (step: PersonalPasskeyStep) => void;
   /** Tests: a shorter wait per step. */
   deadlineMs?: number;
@@ -799,6 +766,7 @@ export async function linkPersonalPasskey(input: {
   let lastList: PersonalPasskeyList | null = initialKnown;
   let preferredCredentialId: string | null = null;
   let preferredList: PersonalPasskeyList | null = null;
+  let preferredYourKeyBind: SetYourKeyBody | null = null;
   let anyGroupDone = false;
   let lastGroupError: unknown = null;
   for (const [linkRpId, all] of groups) {
@@ -848,8 +816,7 @@ export async function linkPersonalPasskey(input: {
           items,
           endpoint,
           rpId: linkRpId,
-          // Discoverable: the person picks it, so a passkey this device kept from before never hides a newer one.
-          credentialId: null,
+          credentialId: input.credentialId ?? null,
           timeoutMs: Math.max(...group.map((b) => b.begin.timeoutMs)),
         }),
       );
@@ -891,21 +858,27 @@ export async function linkPersonalPasskey(input: {
         (peer, i, all) => !found.record.appliances.includes(peer) && all.indexOf(peer) === i,
       );
       let record = found.record;
-      if (adding.length > 0) {
+      const wantBind = Boolean(input.bindAccountId) && linkRpId === HOSTED_APP_RP_ID;
+      if (adding.length > 0 || wantBind) {
         if (!prf) {
           input.onPrompt?.('unlock');
           prf = await extraPrf(input.platform, record.credentialId, record.userHandle, linkRpId);
         }
-        if (!prf) throw new PasskeyError('unsupported');
-        seed = openPasskeyOwner(record, prf);
-        if (!seed) throw new PasskeyError('invalid');
-        if (record.appliances.length + adding.length > 128) throw new PasskeyError('limit');
-        const { signature: _, ...document } = record;
-        record = signOwnerPasskey(
-          { ...document, revision: record.revision + 1, appliances: [...record.appliances, ...adding] },
-          seed,
-        );
+        if (adding.length > 0) {
+          if (!prf) throw new PasskeyError('unsupported');
+          seed = openPasskeyOwner(record, prf);
+          if (!seed) throw new PasskeyError('invalid');
+          if (record.appliances.length + adding.length > 128) throw new PasskeyError('limit');
+          const { signature: _, ...document } = record;
+          record = signOwnerPasskey(
+            { ...document, revision: record.revision + 1, appliances: [...record.appliances, ...adding] },
+            seed,
+          );
+        } else if (prf) {
+          seed = openPasskeyOwner(record, prf);
+        }
       }
+      const groupYourKeyBind = wantBind && seed ? buildYourKeyBind(input.bindAccountId, record, seed) : null;
       const places = mergePlaces(
         record,
         found.places,
@@ -947,6 +920,7 @@ export async function linkPersonalPasskey(input: {
       if (linkRpId === HOSTED_APP_RP_ID || (input.rpId && linkRpId === input.rpId)) {
         preferredCredentialId = response.id;
         preferredList = lastList;
+        if (groupYourKeyBind) preferredYourKeyBind = groupYourKeyBind;
       }
       anyGroupDone = true;
     } catch (err) {
@@ -961,7 +935,12 @@ export async function linkPersonalPasskey(input: {
   if (!anyGroupDone && lastGroupError) throw lastGroupError;
   const chosenList = preferredList ?? lastList;
   if (!chosenList) throw new PersonalPasskeyListMissing();
-  return { credentialId: preferredCredentialId ?? lastCredentialId, list: chosenList, outcomes };
+  return {
+    credentialId: preferredCredentialId ?? lastCredentialId,
+    list: chosenList,
+    outcomes,
+    yourKeyBind: preferredYourKeyBind,
+  };
 }
 
 /**
@@ -977,13 +956,21 @@ export async function setUpPersonalPasskeyHere(input: {
   armBackups?: boolean;
   rpId?: string;
   list?: PersonalPasskeyList | null;
+  credentialId?: string | null;
+  excludeCredentialIds?: readonly string[];
+  bindAccountId?: string | null;
   /** `link`: ask for an existing one only; `make`: make one now (the person said they have none). */
   way: 'link' | 'make';
   onPrompt?: (step: PersonalPasskeyStep) => void;
-}): Promise<{ way: 'linked' | 'made'; passkey: PasskeySummary; list: PersonalPasskeyList }> {
+}): Promise<{
+  way: 'linked' | 'made';
+  passkey: PasskeySummary;
+  list: PersonalPasskeyList;
+  yourKeyBind?: SetYourKeyBody | null;
+}> {
   if (input.way === 'make') {
     const made = await makePersonalPasskey(input);
-    return { way: 'made', passkey: made.passkey, list: made.list };
+    return { way: 'made', passkey: made.passkey, list: made.list, yourKeyBind: made.yourKeyBind ?? null };
   }
   const linked = await linkPersonalPasskey({
     targets: [
@@ -998,6 +985,8 @@ export async function setUpPersonalPasskeyHere(input: {
     name: input.name,
     ...(input.rpId && { rpId: input.rpId }),
     ...(input.list !== undefined && { list: input.list }),
+    ...(input.credentialId !== undefined && { credentialId: input.credentialId }),
+    ...(input.bindAccountId !== undefined && { bindAccountId: input.bindAccountId }),
     ...(input.onPrompt && { onPrompt: input.onPrompt }),
   });
   const here = linked.outcomes[0];
@@ -1005,7 +994,7 @@ export async function setUpPersonalPasskeyHere(input: {
     throw here?.kind === 'offline'
       ? new PasskeyError('unreachable')
       : new PasskeyError(here?.kind === 'linked' ? 'failed' : (here?.reason ?? 'failed'));
-  return { way: 'linked', passkey: here.passkey, list: linked.list };
+  return { way: 'linked', passkey: here.passkey, list: linked.list, yourKeyBind: linked.yourKeyBind ?? null };
 }
 
 /**
@@ -1021,12 +1010,15 @@ export async function setUpPersonalPasskeyOnHome(input: {
   name: string;
   rpId?: string;
   list?: PersonalPasskeyList | null;
+  credentialId?: string | null;
+  excludeCredentialIds?: readonly string[];
+  bindAccountId?: string | null;
   way: 'link' | 'make';
   onPrompt?: (step: PersonalPasskeyStep) => void;
-}): Promise<{ way: 'linked' | 'made'; list: PersonalPasskeyList }> {
+}): Promise<{ way: 'linked' | 'made'; list: PersonalPasskeyList; yourKeyBind?: SetYourKeyBody | null }> {
   if (input.way === 'make') {
     const made = await makePersonalPasskeyOnHome(input);
-    return { way: 'made', list: made.list };
+    return { way: 'made', list: made.list, yourKeyBind: made.yourKeyBind ?? null };
   }
   const linked = await linkPersonalPasskey({
     targets: [{ kind: 'homebox', appliance: input.appliance, home: input.home }],
@@ -1035,6 +1027,8 @@ export async function setUpPersonalPasskeyOnHome(input: {
     name: input.name,
     ...(input.rpId && { rpId: input.rpId }),
     ...(input.list !== undefined && { list: input.list }),
+    ...(input.credentialId !== undefined && { credentialId: input.credentialId }),
+    ...(input.bindAccountId !== undefined && { bindAccountId: input.bindAccountId }),
     ...(input.onPrompt && { onPrompt: input.onPrompt }),
   });
   const here = linked.outcomes[0];
@@ -1042,7 +1036,7 @@ export async function setUpPersonalPasskeyOnHome(input: {
     throw here?.kind === 'offline'
       ? new PasskeyError('unreachable')
       : new PasskeyError(here?.reason ?? 'failed');
-  return { way: 'linked', list: linked.list };
+  return { way: 'linked', list: linked.list, yourKeyBind: linked.yourKeyBind ?? null };
 }
 
 /* Signing in on a Whombat's page (OPK-08) --------------------------------------------------------------------- */
@@ -1144,9 +1138,11 @@ export async function preparePersonalSignIn(
   control: Pick<ControlApi, 'personalPasskeyOptions'>,
   endpoint: string,
   rpId?: (typeof PERSONAL_PASSKEY_RP_IDS)[number],
+  allowCredentialIds?: readonly string[],
 ): Promise<PreparedPersonalSignIn> {
   if (!control.personalPasskeyOptions) throw new PasskeyError('unsupported');
-  const r = await control.personalPasskeyOptions(endpoint, rpId);
+  const allow = allowCredentialIds?.filter(Boolean) ?? [];
+  const r = await control.personalPasskeyOptions(endpoint, rpId, allow.length > 0 ? allow : undefined);
   const options = r.options as unknown as PasskeyRequestOptionsJSON;
   let expected: string;
   try {
@@ -1167,6 +1163,9 @@ export async function preparePersonalSignIn(
       ...rest,
       rpId: options.rpId ?? wantedRpId,
       userVerification: 'required',
+      ...(allow.length > 0 && {
+        allowCredentials: allow.map((id) => ({ id, type: 'public-key' as const })),
+      }),
     }),
   };
 }
@@ -1390,6 +1389,7 @@ export async function signInWithPersonalPasskey(
   request: {
     prepared?: PreparedPersonalSignIn | null;
     rpId?: (typeof PERSONAL_PASSKEY_RP_IDS)[number];
+    allowCredentialIds?: readonly string[];
     signal?: AbortSignal;
   } = {},
 ): Promise<PersonalSignIn> {
@@ -1402,7 +1402,12 @@ export async function signInWithPersonalPasskey(
     prepared =
       request.prepared?.endpoint === deps.endpoint.peerId
         ? request.prepared
-        : await preparePersonalSignIn(deps.control, deps.endpoint.peerId, request.rpId);
+        : await preparePersonalSignIn(
+            deps.control,
+            deps.endpoint.peerId,
+            request.rpId,
+            request.allowCredentialIds,
+          );
   } catch (error) {
     // An older control has no sign-in for your passkey.
     if (error instanceof ControlError && error.code === 'not_found') throw unusable(error);
@@ -1462,26 +1467,19 @@ export async function publishPersonalPasskeyList(
   }
 }
 
-/** What a sign-in or a link did, in a sentence or two: how many Whombats it opens, and which weren't reached. */
-export function personalPasskeyOutcomeWords(
-  outcomes: readonly ({ kind: string; appliance: string } & { name?: string | null })[],
-  locale?: string | null,
-  nameOf: (appliance: string) => string | null = () => null,
-): string {
-  const w = personalPasskeyWords(locale);
-  const missed = outcomes
-    .filter((o) => o.kind !== 'open' && o.kind !== 'linked')
-    .map((o) => o.name ?? nameOf(o.appliance))
-    .filter((n): n is string => !!n);
-  return [personalPasskeyOpenedWords(outcomes, locale), missed.length ? w.done.pending(missed) : '']
-    .filter(Boolean)
-    .join(' ');
-}
-
 export {
   createPersonalPasskeyListStore,
   isPersonalPasskey,
   missingPersonalPasskey,
   type PersonalPasskeyListStore,
 } from './personal-passkey-list-store';
-export { personalPasskeyOpenedWords } from './personal-passkey-words';
+export {
+  PersonalPasskeyListMissing,
+  PersonalPasskeyUnusable,
+  personalPasskeyNoneHere,
+  personalPasskeyOpenedWords,
+  personalPasskeyOutcomeWords,
+  personalPasskeyProblem,
+  personalPasskeyWords,
+  personalSetupAfter,
+} from './personal-passkey-words';

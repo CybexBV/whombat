@@ -201,7 +201,7 @@ describe('passkeys after the address changed', () => {
     rpId,
   });
 
-  it('asks for a passkey for the new address while all are for the old one', async () => {
+  it('lists existing subdomain passkeys for removal without prompting to create new per-box passkeys', async () => {
     const own = summary('home.whombat.app', { host: OLD, days: 30 });
     ops.passkeys.mockResolvedValue({ passkeys: [passkey(OLD)], policy: { deviceBoundOnly: false } });
     services.value.managed.page.host = 'home.whombat.app';
@@ -210,21 +210,14 @@ describe('passkeys after the address changed', () => {
         <BoxPasskeysSection own={own} />
       </ToastProvider>,
     );
-    expect(await screen.findByText(N.passkeyNew)).toBeTruthy();
+    expect(await screen.findByText('Chrome on this Mac')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add a passkey' })).toBeNull();
+    expect(screen.getByRole('link', { name: /app\.whombat\.com/i })).toBeTruthy();
   });
 
-  it('at the old address the box makes none: the way to the new one instead', async () => {
-    const user = userEvent.setup();
+  it('points to app.whombat.com instead of creating passkeys on the box subdomain', async () => {
     const own = summary('home.whombat.app', { host: OLD, days: 30 });
     ops.passkeys.mockResolvedValue({ passkeys: [], policy: { deviceBoundOnly: false } });
-    ops.registerBegin.mockRejectedValue(
-      new OperationError('boxPasskey.register.begin', 409, 'conflict', 'Moved.', {
-        code: 'address_moved',
-        host: 'home.whombat.app',
-      }),
-    );
-    ops.linkCreate.mockRejectedValue(new Error('no link'));
-    // The page counts as the current address here, so Add a passkey is offered; the box answers it moved.
     services.value.managed.page.host = 'home.whombat.app';
     services.value.managed.appliancePeerId = 'peer';
     render(
@@ -232,10 +225,9 @@ describe('passkeys after the address changed', () => {
         <BoxPasskeysSection own={own} />
       </ToastProvider>,
     );
-    const add = await screen.findByRole('button', { name: 'Add a passkey' });
-    await vi.waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
-    await user.click(add);
-    await user.click(await screen.findByRole('button', { name: N.go }));
-    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith('https://home.whombat.app/'));
+    const link = await screen.findByRole('link', { name: /app\.whombat\.com/i });
+    expect(link.getAttribute('href')).toContain('/migrate');
+    expect(screen.queryByRole('button', { name: 'Add a passkey' })).toBeNull();
+    expect(ops.registerBegin).not.toHaveBeenCalled();
   });
 });

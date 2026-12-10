@@ -4,6 +4,8 @@
  * sets it up here: your passkey first, a new one only when the person picked none (OPK-04).
  */
 import {
+  bindYourKey,
+  type ControlApi,
   createPersonalPasskeyListStore,
   type PersonalPasskeyStep,
   personalPasskeyProblem,
@@ -11,8 +13,8 @@ import {
   setUpPersonalPasskeyHere,
 } from '@whombat/client/managed';
 import type { ApplianceSession } from '@whombat/client/session';
-import { personalPasskeyRpIdFor } from '@whombat/protocol/session';
-import { useCallback, useState } from 'react';
+import { HOSTED_APP_RP_ID, personalPasskeyRpIdFor } from '@whombat/protocol/session';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { PERSONAL_PASSKEY_TEXT } from '../i18n/clientWords/managed';
 import { currentLocale } from '../i18n/provider';
 import { browserLabel } from './keys';
@@ -21,9 +23,14 @@ import { PASSKEYS, webAuthnExists } from './passkeyEnv';
 /** The list of Whombats this browser keeps at this address (local storage, reached when used). */
 export const PERSONAL_LIST = createPersonalPasskeyListStore(() => window.localStorage);
 
-/** Whether your passkey can be used on a page at `host`: a Whombat's own address, in a browser with WebAuthn. */
+/** Whether your passkey can be used on a page at `host`: `app.whombat.com` or a Whombat's own address, with WebAuthn. */
 export function personalPasskeyHere(host: string | null | undefined): boolean {
   return personalPasskeyRpIdFor(host) !== null && webAuthnExists();
+}
+
+/** Whether new personal passkeys may be created on this page: only on `app.whombat.com` (never on box subdomains). */
+export function canCreatePersonalPasskeyHere(host: string | null | undefined): boolean {
+  return personalPasskeyRpIdFor(host) === HOSTED_APP_RP_ID && webAuthnExists();
 }
 
 /* `#passkey`: asked at once, once ------------------------------------------------------------------------------- */
@@ -84,15 +91,28 @@ export function usePersonalPasskeySetup(input: {
   /** This browser's key's PeerId. */
   endpoint: string | null;
   armBackups: boolean;
+  /** Whether the account already has a unified `app.whombat.com` passkey (`false`: start on make). */
+  hasExistingKey?: boolean | null;
+  /** Known `app.whombat.com` credential id to focus linking and block duplicates. */
+  credentialId?: string | null;
+  /** Control client, used to save the account's `yourKey` hint after creating/linking under `app.whombat.com`. */
+  control?: Partial<Pick<ControlApi, 'session' | 'setYourKey'>> | null;
   onDone?: (way: 'linked' | 'made') => void;
 }): PersonalSetup {
-  const { session, appliance, endpoint, armBackups, onDone } = input;
-  // Lead with creating a new passkey when this browser has no recorded Whombat passkey yet, so a brand-new device
-  // isn't ambushed with an OS sign-in modal. Both options remain directly accessible on screen.
-  const [way, setWay] = useState<'link' | 'make'>(() => (PERSONAL_LIST.get() ? 'link' : 'make'));
+  const { session, appliance, endpoint, armBackups, hasExistingKey, credentialId, control, onDone } = input;
+  const userPicked = useRef(false);
+  // Prefer linking the person's existing passkey unless we explicitly know the account has none yet, so a second
+  // Whombat or fresh browser never silently creates a duplicate passkey.
+  const [way, setWay] = useState<'link' | 'make'>(() =>
+    hasExistingKey === false && !PERSONAL_LIST.get() ? 'make' : 'link',
+  );
   const [busy, setBusy] = useState(false);
   const [prompt, setPrompt] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    if (userPicked.current || busy) return;
+    if (hasExistingKey === false && !PERSONAL_LIST.get()) setWay('make');
+  }, [hasExistingKey, busy]);
   const run = useCallback(async () => {
     if (!session || !endpoint) return false;
     setBusy(true);
@@ -102,6 +122,10 @@ export function usePersonalPasskeySetup(input: {
         typeof window !== 'undefined'
           ? (personalPasskeyRpIdFor(window.location.hostname) ?? undefined)
           : undefined;
+      const bindAccountId =
+        control?.setYourKey && pageRpId === HOSTED_APP_RP_ID
+          ? ((await control.session?.().catch(() => null))?.account.accountId ?? null)
+          : null;
       const done = await setUpPersonalPasskeyHere({
         session,
         platform: PASSKEYS,
@@ -110,11 +134,16 @@ export function usePersonalPasskeySetup(input: {
         name: browserLabel(),
         armBackups,
         ...(pageRpId && { rpId: pageRpId }),
+        ...(credentialId ? { credentialId, excludeCredentialIds: [credentialId] } : {}),
+        ...(bindAccountId ? { bindAccountId } : {}),
         list: PERSONAL_LIST.get(),
         way,
         onPrompt: (step) => setPrompt(PROMPTS[step]()),
       });
       PERSONAL_LIST.put(done.list, [{ appliance, kind: 'linked' }]);
+      if (pageRpId === HOSTED_APP_RP_ID && done.yourKeyBind) {
+        void bindYourKey(control, done.yourKeyBind);
+      }
       onDone?.(done.way);
       return true;
     } catch (error) {
@@ -128,12 +157,14 @@ export function usePersonalPasskeySetup(input: {
       setBusy(false);
       setPrompt(null);
     }
-  }, [session, endpoint, appliance, armBackups, way, onDone]);
+  }, [session, endpoint, appliance, armBackups, credentialId, control, way, onDone]);
   const again = useCallback(() => {
+    userPicked.current = true;
     setWay('link');
     setProblem(null);
   }, []);
   const makeNew = useCallback(() => {
+    userPicked.current = true;
     setWay('make');
     setProblem(null);
   }, []);

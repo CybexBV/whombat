@@ -4,7 +4,7 @@
  * HTTPS on the Tailscale name from the first byte, on the same port. Noise and admission are `direct.int.test.ts`'s.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { get as httpGet, type IncomingMessage } from 'node:http';
+import { get as httpGet, request as httpRequest, type IncomingMessage } from 'node:http';
 import { get as httpsGet } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -363,6 +363,44 @@ describe('the page on the direct listener', () => {
       appliance: expect.any(String),
     });
     expect((await fetchText('/', { host: 'evil.example' })).status).toBe(421);
+  });
+
+  it('adds CORS headers on /v1/direct strictly for allowed origins and answers OPTIONS preflight', async () => {
+    const allowed = await fetchText('/v1/direct', { origin: 'https://app.whombat.test' });
+    expect(allowed.status).toBe(200);
+    expect(allowed.headers['access-control-allow-origin']).toBe('https://app.whombat.test');
+    expect(allowed.headers.vary).toBe('Origin');
+
+    const refused = await fetchText('/v1/direct', { origin: 'https://evil.example' });
+    expect(refused.status).toBe(200);
+    expect(refused.headers['access-control-allow-origin']).toBeUndefined();
+
+    const preflight = (origin: string) =>
+      new Promise<{ status: number; headers: IncomingMessage['headers'] }>((resolve, reject) => {
+        const req = httpRequest(
+          {
+            method: 'OPTIONS',
+            host: '127.0.0.1',
+            port,
+            path: '/v1/direct',
+            headers: { host: `127.0.0.1:${port}`, origin },
+          },
+          (res) => {
+            res.resume();
+            res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers }));
+          },
+        );
+        req.on('error', reject);
+        req.end();
+      });
+
+    const okPre = await preflight('https://app.whombat.test');
+    expect(okPre.status).toBe(204);
+    expect(okPre.headers['access-control-allow-origin']).toBe('https://app.whombat.test');
+
+    const badPre = await preflight('https://evil.example');
+    expect(badPre.status).toBe(403);
+    expect(badPre.headers['access-control-allow-origin']).toBeUndefined();
   });
 
   it('speaks HTTPS with the Tailscale name’s certificate on the same port', async () => {

@@ -32,13 +32,12 @@ import {
   PasskeyCancelled,
   PasskeyError,
   type PasskeyPlatform,
-  passkeyName,
   placeShown,
   readClaimWorld,
   restoreSteps,
   unlockKitWithPasskey,
+  type YourKeyHint,
 } from '@whombat/client/managed';
-import { useOnePasskeySetup } from '@whombat/client/managed/react';
 import { type ApplianceSession, OperationError, sessionOps } from '@whombat/client/session';
 import {
   type BackupCheckpoint,
@@ -47,16 +46,7 @@ import {
   OFFSITE_PROVIDER_NAMES,
 } from '@whombat/protocol/session';
 import { Check, Circle, KeyRound, LoaderCircle, UserKey } from 'lucide-react';
-import {
-  type ChangeEvent,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { type ChangeEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { AuthLayout } from '../app/auth/AuthLayout';
 import { Button } from '../components/Button';
 import { cx } from '../components/cx';
@@ -64,7 +54,7 @@ import { Icon } from '../components/Icon';
 import { Tag } from '../components/Tag';
 import { ProviderLogo } from '../features/connectors/ConnectionsOverview';
 import { backupErrorText } from '../features/settings/BackupDestination';
-import { BACKUP_OPTIONS_TEXT } from '../i18n/clientWords/managed';
+import { BACKUP_OPTIONS_TEXT, PERSONAL_PASSKEY_TEXT } from '../i18n/clientWords/managed';
 import { COPY } from '../i18n/managed';
 import { currentLocale } from '../i18n/provider';
 import { useLocaleWords } from '../i18n/words';
@@ -77,8 +67,8 @@ import {
   stepOfRestore,
   stepOfRestoreLater,
 } from './bringBackModel';
-import { browserLabel } from './keys';
 import m from './managed.module.css';
+import { usePersonalPasskeySetup } from './personalPasskey';
 
 const B = BACKUP_OPTIONS_TEXT.bringBack;
 /** How often the restore is asked about while it works (and the session tries again while the runtime is away). */
@@ -97,6 +87,8 @@ type Control = Pick<ControlApi, 'kitEnvelopes'> &
       | 'appliances'
       | 'putPasskeyOwner'
       | 'retirePasskey'
+      | 'yourKey'
+      | 'setYourKey'
     >
   >;
 
@@ -108,6 +100,8 @@ export interface BringBackProps {
   email: string;
   /** This box's PeerId: its own kits aren't offered, and the last step's passkey is for it. */
   thisPeerId: string;
+  /** This browser's Noise endpoint PeerId (used when linking/creating the unified personal passkey). */
+  endpointPeerId?: string | null;
   /** This Whombat's name (“what’s on Home now is set aside”). */
   thisName?: string | null;
   /** This Whombat's device id. */
@@ -132,6 +126,7 @@ export function BringBackFlow({
   platform,
   email,
   thisPeerId,
+  endpointPeerId,
   thisName = null,
   later,
   onFresh,
@@ -547,6 +542,7 @@ export function BringBackFlow({
             control={control}
             platform={platform}
             appliance={thisPeerId}
+            endpoint={endpointPeerId ?? null}
             name={name}
           />
         </ul>
@@ -979,77 +975,66 @@ function OldWhombat({
   );
 }
 
-/** Finish shared passkey setup on the restored Whombat without creating a second, per-box credential. */
+/** Finish unified `app.whombat.com` personal passkey setup on the restored Whombat without creating a legacy Control account key. */
 function PasskeyForThis({
   session,
   control,
   platform,
   appliance,
+  endpoint,
   name,
 }: {
   session: ApplianceSession;
   control: Control;
   platform: PasskeyPlatform | null;
   appliance: string;
+  endpoint: string | null;
   name: string;
 }) {
-  const setupControl = useMemo(
-    () =>
-      control.session &&
-      control.appliances &&
-      control.passkeys &&
-      control.putPasskeyOwner &&
-      control.passkeyRegisterOptions &&
-      control.passkeyRegisterVerify
-        ? {
-            session: control.session.bind(control),
-            appliances: control.appliances.bind(control),
-            passkeys: control.passkeys.bind(control),
-            putPasskeyOwner: control.putPasskeyOwner.bind(control),
-            passkeyRegisterOptions: control.passkeyRegisterOptions.bind(control),
-            passkeyRegisterVerify: control.passkeyRegisterVerify.bind(control),
-            kitEnvelopes: control.kitEnvelopes.bind(control),
-            retirePasskey: control.retirePasskey?.bind(control),
-          }
-        : null,
-    [control],
-  );
-  const state = session.state();
-  const tap = useOnePasskeySetup(
-    platform && setupControl
-      ? {
-          session,
-          control: setupControl,
-          platform,
-          appliance,
-          me: state.status === 'open' ? (state.info.account?.id ?? null) : null,
-          name: passkeyName(browserLabel()),
-        }
-      : null,
-    currentLocale(),
-  );
-  const armed = tap?.view?.phase === 'ready';
+  const [armed, setArmed] = useState(false);
+  const [yourKey, setYourKey] = useState<YourKeyHint | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    if (control.yourKey) {
+      void control.yourKey().then(
+        (k) => live && setYourKey(k),
+        () => live && setYourKey(null),
+      );
+    } else {
+      setYourKey(null);
+    }
+    return () => {
+      live = false;
+    };
+  }, [control]);
+  const ps = usePersonalPasskeySetup({
+    session: platform ? session : null,
+    appliance,
+    endpoint,
+    armBackups: true,
+    hasExistingKey: yourKey === undefined ? null : yourKey !== null,
+    credentialId: yourKey?.credentialId ?? null,
+    control,
+    onDone: () => setArmed(true),
+  });
+  const note = ps.problem ?? ps.prompt;
+  const label = ps.way === 'make' ? PERSONAL_PASSKEY_TEXT.here.make : PERSONAL_PASSKEY_TEXT.settings.setUp;
   return (
     <li className={styles.doneKey} data-done-passkey={armed ? 'done' : ''}>
       <span className={styles.doneTick} data-tone={armed ? undefined : 'key'} aria-hidden="true">
         <Icon icon={armed ? Check : KeyRound} size={16} />
       </span>
       <span className={styles.choiceMain}>
-        <span>{tap?.view?.title ?? B.doneKey(name)}</span>
-        {tap?.note ? (
+        <span>{B.doneKey(name)}</span>
+        {note ? (
           <span className={styles.choiceMeta} role="status">
-            {tap.note}
+            {note}
           </span>
         ) : null}
       </span>
-      {tap && !armed ? (
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={tap.busy || (!tap.view && !tap.loadError)}
-          onClick={() => void tap()}
-        >
-          {tap.label}
+      {platform && endpoint && !armed ? (
+        <Button variant="secondary" size="sm" disabled={ps.busy} onClick={() => void ps.run()}>
+          {label}
         </Button>
       ) : null}
     </li>

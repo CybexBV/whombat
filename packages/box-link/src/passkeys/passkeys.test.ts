@@ -511,6 +511,10 @@ describe('Home box passkey verification (no backup-key derivation path)', () => 
       HOSTED_APP_ORIGIN,
       ...PASSKEY_ANDROID_ORIGINS,
     ]);
+    expect(homePasskeyOrigins({ rpId: HOSTED_APP_RP_ID, appsOnly: true })).toEqual([
+      HOSTED_APP_ORIGIN,
+      ...PASSKEY_ANDROID_ORIGINS,
+    ]);
     expect(homePasskeyOrigins({ rpId: PERSONAL_PASSKEY_RP_ID })).toEqual([
       PERSONAL_PASSKEY_IOS_ORIGIN,
       ...PASSKEY_ANDROID_ORIGINS,

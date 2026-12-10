@@ -146,6 +146,20 @@ export type PasskeyAuthenticateOptions = z.infer<typeof PasskeyAuthenticateOptio
 export const PersonalPasskeyOptionsBody = z.strictObject({
   endpoint: PeerIdString,
   rpId: z.enum(PERSONAL_PASSKEY_RP_IDS).optional(),
+  /**
+   * Optional non-authoritative hint of the owner's bound `app.whombat.com` credential IDs so the browser or password
+   * manager picker shows only that single key instead of older account passkeys.
+   */
+  allowCredentialIds: z
+    .array(
+      z
+        .string()
+        .min(1)
+        .max(512)
+        .regex(/^[A-Za-z0-9_-]+$/),
+    )
+    .max(16)
+    .optional(),
 });
 export const PersonalPasskeyOptions = z.object({
   challengeId: z.string().min(1).max(64),
@@ -153,6 +167,43 @@ export const PersonalPasskeyOptions = z.object({
   options: WebAuthnJson,
 });
 export type PersonalPasskeyOptions = z.infer<typeof PersonalPasskeyOptions>;
+
+/**
+ * Non-authoritative hint binding an owner's single `app.whombat.com` personal passkey to their cloud account.
+ * Grants zero Whombat access (each Whombat still verifies the WebAuthn assertion and owner-signed directory itself).
+ * Lets `app.whombat.com` filter the passkey picker (`allowCredentials`), block accidental duplicates
+ * (`excludeCredentials`), and detect whether a returning owner on a fresh browser already has a single passkey.
+ */
+export const YourKeyHint = z.object({
+  credentialId: z.string().min(1).max(512),
+  ownerHandle: OwnerPasskeyHandle,
+  rpId: z.enum(PERSONAL_PASSKEY_RP_IDS),
+  createdAt: z.iso.datetime({ offset: true }),
+  appliancesCount: z.number().int().min(0).max(128),
+});
+export type YourKeyHint = z.infer<typeof YourKeyHint>;
+
+export const YourKeyResponse = z.object({
+  /** The owner's single bound `app.whombat.com` personal passkey, or null when not yet set up or migrated. */
+  key: YourKeyHint.nullable(),
+  /** Legacy Control `passkeys` rows on this account (account-only, `wb1:`, or earlier `SPK` `wo1:` keys). */
+  legacyPasskeys: z.array(Passkey).max(64),
+});
+export type YourKeyResponse = z.infer<typeof YourKeyResponse>;
+
+export const SetYourKeyBody = z.strictObject({
+  credentialId: z
+    .string()
+    .min(1)
+    .max(512)
+    .regex(/^[A-Za-z0-9_-]+$/),
+  ownerHandle: OwnerPasskeyHandle,
+  /** Unix ms timestamp when the owner key signed `proof` (checked within ±5 minutes of Control's clock). */
+  issuedAt: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  /** Ed25519 signature by `ownerPublicKey(ownerHandle)` over `{purpose, accountId, credentialId, ownerHandle, issuedAt}`. */
+  proof: z.string().regex(/^[A-Za-z0-9_-]{86}$/),
+});
+export type SetYourKeyBody = z.infer<typeof SetYourKeyBody>;
 export const PersonalPasskeyVerify = z.strictObject({
   challengeId: z.string().min(1).max(64),
   response: WebAuthnJson,
@@ -436,6 +487,33 @@ export const authApi = {
       'A newer revision of a list control keeps, signed by its owner key (the signature is the proof; no session). A list control doesn’t know comes only from a box (`passkey.record.put`). `stale` (409), `invalid` (400), `passkey_unknown` (404).',
     body: PersonalPasskeyList,
     response: z.object({ revision: z.number().int().min(1) }),
+  }),
+  yourKey: controlEndpoint({
+    id: 'auth.yourKey',
+    method: 'GET',
+    path: '/auth/your-key',
+    auth: 'session',
+    summary:
+      'The signed-in owner’s single `app.whombat.com` personal passkey hint (non-authoritative) plus any legacy Control passkeys still on the account.',
+    response: YourKeyResponse,
+  }),
+  setYourKey: controlEndpoint({
+    id: 'auth.setYourKey',
+    method: 'PUT',
+    path: '/auth/your-key',
+    auth: 'session',
+    summary:
+      'Bind an `app.whombat.com` personal passkey (or adopt an existing shared `wo1:` Control passkey into `personal_passkey_lists`) as the signed-in owner’s single-key hint.',
+    body: SetYourKeyBody,
+    response: z.object({ key: YourKeyHint }),
+  }),
+  clearYourKey: controlEndpoint({
+    id: 'auth.clearYourKey',
+    method: 'DELETE',
+    path: '/auth/your-key',
+    auth: 'session',
+    summary: 'Clear the signed-in owner’s single-key hint (used when replacing a lost passkey).',
+    response: z.object({ ok: z.literal(true) }),
   }),
   passkeys: controlEndpoint({
     id: 'auth.passkeys',

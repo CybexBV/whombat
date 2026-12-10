@@ -103,7 +103,7 @@ describe('useHomePasskeySetup', () => {
     prf: vi.fn(),
   } as never;
 
-  it('defaults to creating a passkey when no saved passkey list exists, and lets the user toggle', () => {
+  it('defaults to linking an existing passkey when key status is unknown, and creating only when hasExistingKey is false', () => {
     const emptyList = { get: () => null, put: vi.fn(), unlinked: () => [], clear: () => {} } as never;
     const { result } = renderHook(() =>
       useHomePasskeySetup({
@@ -115,11 +115,24 @@ describe('useHomePasskeySetup', () => {
         list: emptyList,
       }),
     );
-    expect(result.current.way).toBe('make');
-    act(() => result.current.again());
     expect(result.current.way).toBe('link');
     act(() => result.current.makeNew());
     expect(result.current.way).toBe('make');
+    act(() => result.current.again());
+    expect(result.current.way).toBe('link');
+
+    const { result: fresh } = renderHook(() =>
+      useHomePasskeySetup({
+        connection: null,
+        platform,
+        box: 'box-a',
+        home: 'Linden Lane',
+        name: 'Browser',
+        list: emptyList,
+        hasExistingKey: false,
+      }),
+    );
+    expect(fresh.current.way).toBe('make');
   });
 
   it('defaults to linking an existing passkey when a saved passkey list exists', () => {

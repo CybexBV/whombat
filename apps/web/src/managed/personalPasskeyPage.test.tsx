@@ -40,6 +40,7 @@ afterEach(() => {
   touch.own.mockReset();
   touch.setUp.mockReset();
   localStorage.clear();
+  sessionStorage.clear();
   window.history.replaceState(null, '', '/');
 });
 
@@ -57,8 +58,8 @@ function signInPage() {
 
 // The page reads `#passkey` once per load: this one goes first.
 describe('a page opened with #passkey', () => {
-  it('asks for your passkey at once, only once, and takes the ask out of the address', async () => {
-    window.history.replaceState(null, '', '/#passkey');
+  it('asks for your passkey at once in direct mode, only once, and takes the ask out of the address', async () => {
+    window.history.replaceState(null, '', '/?direct=1#passkey');
     touch.personal.mockRejectedValue(new PasskeyCancelled());
     signInPage();
     await vi.waitFor(() => expect(touch.personal).toHaveBeenCalledTimes(1));
@@ -75,8 +76,9 @@ describe('a page opened with #passkey', () => {
 });
 
 describe('signing in at a Whombat’s own address', () => {
-  it('offers your passkey first and the address’s own beside it', async () => {
+  it('offers your passkey first and the address’s own beside it in emergency direct mode', async () => {
     const user = userEvent.setup();
+    window.history.replaceState(null, '', '/?direct=1');
     touch.personal.mockRejectedValue(new PasskeyCancelled());
     touch.own.mockRejectedValue(new PasskeyCancelled());
     signInPage();
@@ -92,7 +94,7 @@ describe('signing in at a Whombat’s own address', () => {
 });
 
 describe('the setup’s passkey step at the address', () => {
-  it('defaults to creating a passkey when none is saved yet, allows switching to an existing one, and goes on', async () => {
+  it('hands off passkey creation to app.whombat.com instead of creating a legacy subdomain passkey', async () => {
     const user = userEvent.setup();
     keys.load.mockResolvedValue({ peerId: fakePeerId('chrome-at-the-address'), identity: {} });
     const world = await createFakeWorld();
@@ -108,19 +110,11 @@ describe('the setup’s passkey step at the address', () => {
       world.faults.ownLetters() as string,
     );
     await user.click(screen.getByRole('button', { name: COMMUNITY_TEXT.claim.next }));
-    // No saved passkey list in this browser yet: defaults to creating a passkey.
-    expect(await screen.findByRole('heading', { name: P.setup.makeTitle }, { timeout: 5_000 })).toBeTruthy();
-    expect(screen.getByText(P.setup.step.d)).toBeTruthy();
-    // Switching to an existing passkey lets the person try it; cancelling returns cleanly to creating one.
-    await user.click(screen.getByRole('button', { name: P.setup.again }));
-    expect(await screen.findByRole('heading', { name: P.setup.title })).toBeTruthy();
-    touch.setUp.mockRejectedValueOnce(new PasskeyCancelled());
-    await user.click(screen.getByRole('button', { name: P.setup.use }));
-    expect(await screen.findByRole('heading', { name: P.setup.makeTitle })).toBeTruthy();
-    expect(touch.setUp.mock.calls[0]?.[0]).toMatchObject({ way: 'link', armBackups: true });
-    touch.setUp.mockResolvedValueOnce({ way: 'made', passkey: {}, list: null });
-    await user.click(screen.getByRole('button', { name: P.setup.make }));
+    expect(
+      await screen.findByRole('button', { name: 'Open in app.whombat.com' }, { timeout: 5_000 }),
+    ).toBeTruthy();
+    expect(touch.setUp).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: P.setup.later }));
     await vi.waitFor(() => expect(window.location.pathname).toBe('/connect-ai'), { timeout: 5_000 });
-    expect(touch.setUp.mock.calls[1]?.[0]).toMatchObject({ way: 'make' });
   });
 });

@@ -30,20 +30,24 @@ device is lost, and the person's own profile.
 - Devices: every phone and computer signed in is listed in Settings → Sign-in and security (`you.devices`), with
   when it was last seen. A new device gets in with a code shown on it, typed on a device that is already in (the
   fingerprints must match), from the box's screen, or with the recovery kit.
-- Your passkey: one passkey opens every Whombat the person is in and unlocks their backups. It works only on their
-  Whombats' own addresses and in the Whombat app. Their device or password manager keeps it.
+- Your passkey: sign in to app.whombat.com with your email magic link, then one passkey under app.whombat.com unlocks
+  every Whombat, Whombat Home box, and backup you have — on the web and in the phone apps. Invited members without an
+  account use the quiet passkey unlock link on the sign-in page. Existing users with older per-Whombat passkeys can
+  consolidate them at app.whombat.com/migrate. Their device or password manager keeps the passkey.
 - Recovery kit: if they lose every signed-in device and can't get to the Whombat's screen, the kit lets a device back
   in. A printout or a file kept offline; anyone holding it can let a device in. A new kit needs the recovery key from
   the current one, which stops working once the new one is confirmed.
-- The apps: the web app at app.whombat.com, the Android and iPhone apps, and this Whombat's own page at its own
-  address. All are the same Whombat, through the same encrypted connection.
+- The apps: the unified web app at app.whombat.com and the Android and iPhone apps. Every Whombat opens inside
+  app.whombat.com through its own end-to-end encrypted connection (each box's `<name>.whombat.app` address redirects
+  back to app.whombat.com, keeping an emergency direct option).
 - Several Whombats: the name at the top of the sidebar opens the name menu. “All Whombats” shows every Whombat's
   Chat and Inbox together; then each Whombat with what waits there; then “Add a Whombat” and “Manage your Whombats”.
   Each Whombat can have a purpose and a colour, so it stands out.
 - Manage your Whombats (app.whombat.com/whombats, and the same page in the phone app) lists every Whombat of the
-  person: Open and Settings on each, and ⋯ for Rename and Purpose and colour (owners), Forget on this browser (or
-  phone), and Remove from Whombat Link. “Add a Whombat” under the list takes the code on the new one's screen. Under
-  it, “Your homes” lists their Whombat Home boxes, each with Open, and ⋯ with Remove: their Whombats stop carrying
+  person: Open (or Unlock in-app if this browser isn't signed in yet) and Settings on each, and ⋯ for Rename and Purpose
+  and colour (owners), Open box’s own page (emergency fallback), Forget on this browser (or phone), and Remove from
+  Whombat Link. “Add a Whombat” under the list takes the code on the new one's screen right inside app.whombat.com.
+  Under it, “Your homes” lists their Whombat Home boxes, each with Open, and ⋯ with Remove: their Whombats stop carrying
   it and the browser or phone forgets it, also when the Home box is off or gone. They stay on the Home box.
 - Profile (`you.profile`): name, title and photo, seen by everyone here. Look and language (`you.look`): theme
   (light, dark or auto) and language (English or Dutch), which the app, you, notifications and emails use. Their time
@@ -92,5 +96,7 @@ device is lost, and the person's own profile.
 - “I can't invite anyone” → 20 people already, or this Whombat needs an update first.
 - “I lost my phone” → they sign it out in Settings → Sign-in and security from another device (`settings_open`
   `you.devices`). Lost every device → their recovery kit, or the box's screen.
-- “My passkey doesn't open this Whombat” → it isn't set up here yet: on this Whombat's own address, “Use my passkey”.
+- “My passkey doesn't open this Whombat” → open app.whombat.com/migrate to link every Whombat to their single
+  app.whombat.com passkey and retire older passkeys, or tap “Use your passkey on all your Whombats” in Settings →
+  Sign-in and security.
 - “The times are wrong” → `me.getPreferences`: their time zone, else this Whombat's.

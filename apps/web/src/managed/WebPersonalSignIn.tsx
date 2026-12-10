@@ -189,12 +189,14 @@ export function keepWebPersonalSignedIn(
   return { opened, homes, open, needsResult };
 }
 
-/** Runs `signInWithPersonalPasskey` under `app.whombat.com` from `HomeFlow` to enroll every Whombat on the list. */
+/** Runs `signInWithPersonalPasskey` under `app.whombat.com` from `HomeFlow` or invited-member unlock. */
 export async function openAllWithPersonalPasskey(input: {
   env: ManagedEnvironment;
   keyPair: EndpointKey;
   registry: ApplianceRegistry;
   linkBoxes?: readonly LinkedBox[];
+  /** Optional `app.whombat.com` credential id hint from `control.yourKey()` to focus the OS prompt. */
+  allowCredentialIds?: readonly string[];
 }): Promise<{ result: PersonalSignIn; kept: ReturnType<typeof keepWebPersonalSignedIn> }> {
   const result = await signInWithPersonalPasskey(
     {
@@ -204,7 +206,12 @@ export async function openAllWithPersonalPasskey(input: {
       openEnroll: (target) => openWebPersonalEnroll(input.env, input.keyPair, input.registry, target),
       home: webHomePersonalSignIn(input.keyPair.identity),
     },
-    { rpId: HOSTED_APP_RP_ID },
+    {
+      rpId: HOSTED_APP_RP_ID,
+      ...(input.allowCredentialIds && input.allowCredentialIds.length > 0
+        ? { allowCredentialIds: input.allowCredentialIds }
+        : {}),
+    },
   );
   const kept = keepWebPersonalSignedIn(input.registry, result, input.linkBoxes);
   return { result, kept };

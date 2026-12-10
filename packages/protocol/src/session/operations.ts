@@ -321,6 +321,8 @@ import {
   PersonalPasskeyRecordInput,
   PersonalPasskeyRecordOutput,
   PersonalPasskeyRegisterInput,
+  PersonalPasskeyRetireLegacyInput,
+  PersonalPasskeyRetireLegacyOutput,
 } from './personal-passkey.js';
 import {
   LinkMailSetInput,
@@ -744,6 +746,12 @@ const SESSION_SPECS = [
     true,
   ),
   session('personalPasskey.link', PersonalPasskeyLinkInput, PasskeyRegisterOutput, 'app'),
+  session(
+    'personalPasskey.retireLegacy',
+    PersonalPasskeyRetireLegacyInput,
+    PersonalPasskeyRetireLegacyOutput,
+    'app',
+  ),
   // The box's own address (4.3): its state, the owner's switch, and linking the box to the person's account by a code.
   session('ownAddress.status', OwnAddressStatusInput, OwnAddressStatusOutput, 'app', false),
   session('ownAddress.reach.set', OwnAddressReachSetInput, OwnAddressReachSetOutput, 'app'),

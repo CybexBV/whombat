@@ -66,6 +66,7 @@ import { browserLabel } from './keys';
 import { noteKitSaved } from './kitRecord';
 import { LettersInput } from './LettersInput';
 import styles from './managed.module.css';
+import { PERSONAL_LIST } from './personalPasskey';
 
 export function ErrorLine({ text }: { text: string | null }) {
   return text ? (
@@ -117,6 +118,7 @@ export function SignInScreen({
   onSend,
   note,
   passkey,
+  onMemberPasskey,
   onLookAround,
   onAdd,
   onDirect,
@@ -124,13 +126,15 @@ export function SignInScreen({
   onSend: (email: string) => Promise<void>;
   /** A line under the form (`/signup` with an invite code: it is kept, AP-125). */
   note?: string | null;
-  /** “Sign in with a passkey” and the email field's passkey autofill; absent where the browser has no WebAuthn. */
+  /** Legacy account passkey sign-in (only passed by callers that explicitly still enable it). */
   passkey?: PasskeySignIn;
+  /** Account-free invited-member passkey unlock (never creates a Link account session). */
+  onMemberPasskey?: () => Promise<void>;
   /** “Look around without a Whombat”: the demo world (docs/app/decisions/look-around.md). */
   onLookAround?: () => void;
   /** Someone new starts with the code on their Whombat's screen; the account is made on the way. */
   onAdd?: () => void;
-  /** Open a Whombat directly without a Link billing account (invited members and passkey owners). */
+  /** Open a Whombat directly without a Link billing account (invited members and invite links). */
   onDirect?: () => void;
 }) {
   const { locale } = useWebI18n();
@@ -165,6 +169,18 @@ export function SignInScreen({
     setBusy(true);
     try {
       await passkey.signIn();
+    } catch (e) {
+      setError(passkeyFailureText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const withMemberPasskey = async () => {
+    if (!onMemberPasskey) return;
+    setError(null);
+    setBusy(true);
+    try {
+      await onMemberPasskey();
     } catch (e) {
       setError(passkeyFailureText(e));
     } finally {
@@ -216,7 +232,6 @@ export function SignInScreen({
               id={id}
               type="email"
               size="lg"
-              // Passkeys in the field's autofill (conditional mediation) need the `webauthn` token, last.
               autoComplete={passkey ? 'username webauthn' : 'email'}
               required
               value={email}
@@ -267,6 +282,18 @@ export function SignInScreen({
               {COPY.lookAround.open}
             </Button>
           )}
+        </div>
+      )}
+      {onMemberPasskey && (
+        <div className={styles.actions}>
+          <Button
+            variant="link"
+            disabled={busy}
+            onClick={() => void withMemberPasskey()}
+            data-testid="signin-member-passkey"
+          >
+            {unifiedSignIn.memberPasskey}
+          </Button>
         </div>
       )}
     </AuthLayout>
@@ -620,6 +647,7 @@ export function RecoveryKitScreen({
   applianceName,
   device,
   appliancePeerId,
+  endpointPeerId,
   control,
   platform,
   onDone,
@@ -628,6 +656,7 @@ export function RecoveryKitScreen({
   applianceName: string;
   device: string;
   appliancePeerId: string;
+  endpointPeerId?: string | null;
   control?: ControlApi | null;
   platform?: PasskeyPlatform | null;
   onDone: () => void;
@@ -675,18 +704,19 @@ export function RecoveryKitScreen({
   useEffect(() => {
     if (!control || !passkeyOffered) return;
     let live = true;
-    control.passkeys().then(
-      (list) =>
-        live &&
-        setPasskeyIds(
-          list
-            .filter((p) =>
-              p.owner ? p.owner.appliances.includes(appliancePeerId) : p.appliance === appliancePeerId,
-            )
-            .map((p) => p.id),
-        ),
-      () => live && setPasskeyIds([]),
-    );
+    Promise.all([
+      control.passkeys().catch(() => []),
+      control.yourKey?.().catch(() => null) ?? Promise.resolve(null),
+    ]).then(([list, yourKey]) => {
+      if (!live) return;
+      const ids = list
+        .filter((p) =>
+          p.owner ? p.owner.appliances.includes(appliancePeerId) : p.appliance === appliancePeerId,
+        )
+        .map((p) => p.id);
+      if (yourKey?.credentialId && !ids.includes(yourKey.credentialId)) ids.unshift(yourKey.credentialId);
+      setPasskeyIds(ids);
+    });
     return () => {
       live = false;
     };
@@ -785,6 +815,8 @@ export function RecoveryKitScreen({
           appliance: appliancePeerId,
           me: accountOf(session),
           name: passkeyName(browserLabel()),
+          ...(endpointPeerId ? { endpoint: endpointPeerId } : {}),
+          listStore: PERSONAL_LIST,
           locale: currentLocale(),
         });
         const ids = [added.credentialId];

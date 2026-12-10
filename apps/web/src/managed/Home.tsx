@@ -10,7 +10,6 @@ import {
   type ApplianceRegistry,
   type ApplianceSummary,
   type ControlApi,
-  ControlError,
   type ControlSession,
   type HomeRow,
   type HomeRowActions,
@@ -21,27 +20,24 @@ import {
   type KnownAppliance,
   knownFor,
   type LinkAccount,
-  type LinkBackupAccount,
-  type LinkBackupSetBody,
   type LinkedBox,
-  type LinkInterval,
   linkAccountErrorText,
-  linkBackupLinkRuns,
-  linkCheckoutInput,
   linkNotice,
-  linkSubscribed,
+  PasskeyCancelled,
   type PersonalSignIn,
+  personalPasskeyNoneHere,
   personalPasskeyProblem,
-  pollLinkCheckout,
   WHOMBAT_NAME_MAX,
   whombatNameError,
+  whombatUrl,
+  type YourKeyHint,
 } from '@whombat/client/managed';
 import { unifiedWords } from '@whombat/client/unified';
 import { burrowAccentOf } from '@whombat/core';
 import {
-  ArrowLeft,
   ArrowRight,
   ChevronDown,
+  ExternalLink,
   KeyRound,
   LogOut,
   MoreHorizontal,
@@ -50,8 +46,10 @@ import {
   Plus,
   Settings2,
   Smartphone,
+  Sparkles,
   Trash2,
   User,
+  X,
 } from 'lucide-react';
 import {
   type FormEvent,
@@ -70,24 +68,15 @@ import { Input } from '../components/Input';
 import { StatusDot } from '../components/StatusDot';
 import unifiedStyles from '../features/unified/unified.module.css';
 import { markAgentOf, WhombatMark, WhombatTag } from '../features/unified/WhombatMark';
-import { ACCOUNT_TEXT, HOME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientWords/managed';
+import { HOME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientWords/managed';
 import { currentLocale } from '../i18n/provider';
 import type { DirectEnvironment, ManagedEnvironment } from './connect';
 import { AddHomeBox, FirstWhombat } from './FirstWhombat';
 import { HomeOpenButton as OpenButton } from './HomeOpenButton';
+import { HostedDirectEnroll, type HostedOpenIntent } from './HostedDirectEnroll';
 import styles from './home.module.css';
 import type { EndpointKey } from './keys';
-import {
-  goToStripe,
-  keepOpenPage,
-  type LinkPlanChoice,
-  PlanCard,
-  readLastOpened,
-  readOpenPage,
-  toCheckout,
-  writeLastOpened,
-} from './LinkAccount';
-import { LinkBackupCard } from './LinkBackupCard';
+import { readLastOpened, writeLastOpened } from './LinkAccount';
 import m from './managed.module.css';
 import { useManageReach, type WhombatReach } from './manageReach';
 import { webAuthnExists } from './passkeyEnv';
@@ -252,6 +241,10 @@ export interface HomeScreenProps extends Omit<AccountFrameProps, 'children' | 'o
     error: string | null;
     run(): void;
   };
+  /** Guided setup wizard (`/migrate`) for switching to one app and one `app.whombat.com` passkey. */
+  onMigrate?: () => void;
+  /** True when the account has no unified `app.whombat.com` passkey hint yet (highlights the guided setup banner). */
+  needsMigration?: boolean;
   /** Why the page opened in place of a Whombat, or what a sign-in couldn't do. */
   notice?: string | null;
   lastOpened: string | null;
@@ -346,23 +339,64 @@ export function HomeScreen(props: HomeScreenProps) {
           <p>{linkLine}</p>
         </div>
       )}
-      {props.openAllPasskey ? (
+      {props.needsMigration && props.onMigrate ? (
+        <div className={styles.migrateCard} data-testid="home-migrate-banner">
+          <div className={styles.migrateText}>
+            <h2 className={styles.migrateTitle}>
+              <Icon icon={Sparkles} size={16} />
+              {unifiedWords(currentLocale()).signIn.migrateBannerTitle}
+            </h2>
+            <p className={styles.migrateBody}>{unifiedWords(currentLocale()).signIn.migrateBannerBody}</p>
+            {props.openAllPasskey?.error ? <ErrorLine text={props.openAllPasskey.error} /> : null}
+          </div>
+          <div className={styles.migrateActions}>
+            <Button
+              variant="primary"
+              size="sm"
+              iconEnd={<Icon icon={ArrowRight} size={15} />}
+              onClick={props.onMigrate}
+            >
+              {unifiedWords(currentLocale()).signIn.migrateBannerAction}
+            </Button>
+            {props.openAllPasskey ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={props.openAllPasskey.busy}
+                iconStart={<Icon icon={KeyRound} size={15} />}
+                onClick={props.openAllPasskey.run}
+              >
+                {props.openAllPasskey.busy
+                  ? unifiedWords(currentLocale()).signIn.openAllBusy
+                  : unifiedWords(currentLocale()).signIn.unlockWithPasskey}
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      ) : props.openAllPasskey ? (
         <div className={unifiedStyles.fleetPasskeyBar} data-testid="home-open-all-passkey">
           <div>
             <p className={unifiedStyles.fleetPasskeyText}>{HOME_TEXT.openAllHint}</p>
             {props.openAllPasskey.error ? <ErrorLine text={props.openAllPasskey.error} /> : null}
           </div>
-          <Button
-            variant="primary"
-            size="sm"
-            disabled={props.openAllPasskey.busy}
-            iconStart={<Icon icon={KeyRound} size={15} />}
-            onClick={props.openAllPasskey.run}
-          >
-            {props.openAllPasskey.busy
-              ? unifiedWords(currentLocale()).signIn.openAllBusy
-              : unifiedWords(currentLocale()).signIn.openAllPasskey}
-          </Button>
+          <div className={styles.migrateActions}>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={props.openAllPasskey.busy}
+              iconStart={<Icon icon={KeyRound} size={15} />}
+              onClick={props.openAllPasskey.run}
+            >
+              {props.openAllPasskey.busy
+                ? unifiedWords(currentLocale()).signIn.openAllBusy
+                : unifiedWords(currentLocale()).signIn.openAllPasskey}
+            </Button>
+            {props.onMigrate ? (
+              <Button variant="link" size="sm" onClick={props.onMigrate}>
+                {unifiedWords(currentLocale()).signIn.migrateLinkShort}
+              </Button>
+            ) : null}
+          </div>
         </div>
       ) : null}
       {only ? (
@@ -418,11 +452,13 @@ function rowView(row: HomeRow, props: HomeScreenProps) {
     look: offers.look && props.onOpenBox !== undefined,
   };
   const line = homeRowLine(row, live?.open === true, currentLocale());
+  const lockedText =
+    row.locked && !line.text ? unifiedWords(currentLocale()).signIn.lockedOnBrowser : line.text;
   return {
     actions,
     tone: line.tone,
     // Not let in here: that's what matters about it now.
-    text: row.letIn ? HOME_TEXT.device('browser').notLetIn : line.text,
+    text: row.letIn ? HOME_TEXT.device('browser').notLetIn : lockedText,
   };
 }
 
@@ -545,7 +581,7 @@ function OnlyWhombat(props: RowProps) {
           <>
             <div className={styles.heroText}>
               <span className={styles.heroName}>{row.name}</span>
-              <Line text={view.text} host={row.host} />
+              <Line text={view.text} host={row.link ? null : row.host} />
               <Purpose known={row.known} />
             </div>
             {view.actions.settings ? (
@@ -600,7 +636,7 @@ function WhombatRow(props: RowProps & { lead: boolean }) {
               {row.name}
               {row.openedLast && <span className={styles.tag}>{HOME_TEXT.openedLast}</span>}
             </span>
-            <Line text={view.text} host={row.host} />
+            <Line text={view.text} host={row.link ? null : row.host} />
             <Purpose known={row.known} />
           </div>
           <div className={styles.rowEnd}>
@@ -734,7 +770,8 @@ function MoreMenu({
   const [error, setError] = useState<string | null>(null);
   const menuId = useId();
   const words = HOME_TEXT.device('browser');
-  const has = actions.rename || actions.look || actions.forget || actions.remove;
+  const directUrl = row.kind === 'whombat' && row.link && row.host ? whombatUrl(row.host) : null;
+  const has = actions.rename || actions.look || actions.forget || actions.remove || directUrl !== null;
   if (!has) return null;
   const close = () => {
     setOpen(false);
@@ -797,6 +834,18 @@ function MoreMenu({
               <Icon icon={Palette} size={15} />
               {HOME_TEXT.actions.look}
             </button>
+          )}
+          {directUrl && (
+            <a
+              className={styles.menuItem}
+              href={directUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => setOpen(false)}
+            >
+              <Icon icon={ExternalLink} size={15} />
+              {unifiedWords(currentLocale()).signIn.openDirectPage}
+            </a>
           )}
           {(actions.rename || actions.look) && (actions.forget || actions.remove) && (
             <hr className={styles.menuDivider} />
@@ -891,6 +940,7 @@ export function HomeFlow({
   onAccount,
   onPhone,
   onSignOut,
+  onMigrate,
   onOpenHomePage = goToPage,
 }: {
   /** Absent without an account. */
@@ -919,14 +969,19 @@ export function HomeFlow({
   onAccount: () => void;
   onPhone: () => void;
   onSignOut: () => void;
+  /** Opens the visual migration wizard (`/migrate`). */
+  onMigrate?: () => void;
   /** Goes to a page of this site: a Whombat Home box's own pages (`/homebox/<key>`). Default: this tab, in place. */
   onOpenHomePage?: (path: string) => void;
 }) {
   const [account, setAccount] = useState<LinkAccount | null | 'error'>(null);
+  const [yourKey, setYourKey] = useState<YourKeyHint | null | undefined>(undefined);
   const [run, setRun] = useState(0);
   const [lastOpened, setLastOpened] = useState<string | null>(readLastOpened);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [passkeyError, setPasskeyError] = useState<string | null>(null);
+  const [unlockRow, setUnlockRow] = useState<HomeRow | null>(null);
+  const [inlineEnroll, setInlineEnroll] = useState<HostedOpenIntent | null>(null);
   const [personalResult, setPersonalResult] = useState<{
     result: PersonalSignIn;
     openedCount: number;
@@ -952,11 +1007,20 @@ export function HomeFlow({
       setAccount(NO_LINK);
       return;
     }
-    if (run >= 0)
+    if (run >= 0) {
       load().then(
         (a) => live && setAccount(a),
         () => live && setAccount('error'),
       );
+      if (control?.yourKey) {
+        void control.yourKey().then(
+          (k) => live && setYourKey(k),
+          () => live && setYourKey(null),
+        );
+      } else {
+        setYourKey(null);
+      }
+    }
     return () => {
       live = false;
     };
@@ -978,19 +1042,37 @@ export function HomeFlow({
   const accountEnv = env && control ? { ...env, control } : null;
   const hasUnenrolledLinkBox =
     Boolean(accountEnv && keyPair && registry && webAuthnExists()) &&
-    linkBoxes.some((b) => !knownFor(enrolledList, b.device, b.host));
+    linkBoxes.some((b) => b.kind !== 'homebox' && !knownFor(enrolledList, b.device, b.host));
+  const needsMigration =
+    Boolean(session && onMigrate && linkBoxes.length > 0 && yourKey === null) &&
+    (hasUnenrolledLinkBox || enrolledList.length > 0);
 
   const runOpenAll = async () => {
     if (!accountEnv || !keyPair || !registry || passkeyBusy) return;
     setPasskeyBusy(true);
     setPasskeyError(null);
-    try {
-      const { result, kept } = await openAllWithPersonalPasskey({
+    const attempt = (allowCredentialIds?: readonly string[]) =>
+      openAllWithPersonalPasskey({
         env: accountEnv,
         keyPair,
         registry,
         linkBoxes,
+        ...(allowCredentialIds ? { allowCredentialIds } : {}),
       });
+    try {
+      let opened: Awaited<ReturnType<typeof openAllWithPersonalPasskey>>;
+      try {
+        opened = await attempt(yourKey ? [yourKey.credentialId] : undefined);
+      } catch (err) {
+        // Stale account key hint: retry cleanly without the credential filter (never on intentional cancel).
+        if (yourKey && !(err instanceof PasskeyCancelled) && personalPasskeyNoneHere(err)) {
+          opened = await attempt();
+        } else {
+          throw err;
+        }
+      }
+      const { result, kept } = opened;
+      setUnlockRow(null);
       setRegEpoch((n) => n + 1);
       onEnrolledChanged?.();
       if (kept.needsResult) {
@@ -1008,6 +1090,28 @@ export function HomeFlow({
       setPasskeyBusy(false);
     }
   };
+
+  const unlockDialogRef = useRef<HTMLDivElement>(null);
+  const unlockPrevFocusRef = useRef<HTMLElement | null>(null);
+  const unlockOpen = Boolean(unlockRow && unlockRow.open?.kind === 'unlock');
+  useEffect(() => {
+    if (!unlockOpen) {
+      unlockPrevFocusRef.current?.focus();
+      unlockPrevFocusRef.current = null;
+      return;
+    }
+    unlockPrevFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    unlockDialogRef.current?.focus({ preventScroll: true });
+  }, [unlockOpen]);
+  useEffect(() => {
+    if (!unlockOpen) return;
+    const onEsc = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape' && !passkeyBusy) setUnlockRow(null);
+    };
+    document.addEventListener('keydown', onEsc);
+    return () => document.removeEventListener('keydown', onEsc);
+  }, [unlockOpen, passkeyBusy]);
 
   /**
    * A new name: on the box where this browser can reach it as its owner (the box gives it to its screen and its
@@ -1044,6 +1148,25 @@ export function HomeFlow({
     return null;
   };
 
+  if (inlineEnroll && env && keyPair && registry) {
+    return (
+      <HostedDirectEnroll
+        env={accountEnv ?? env}
+        keyPair={keyPair}
+        registry={registry}
+        intent={inlineEnroll}
+        onEnrolled={(device) => {
+          setInlineEnroll(null);
+          setUnlockRow(null);
+          setRegEpoch((n) => n + 1);
+          onEnrolledChanged?.();
+          onOpenBox?.(device);
+        }}
+        onBack={() => setInlineEnroll(null)}
+      />
+    );
+  }
+
   if (personalResult && registry) {
     return (
       <WebPersonalResultScreen
@@ -1069,70 +1192,174 @@ export function HomeFlow({
     );
   }
 
+  const signInWords = unifiedWords(currentLocale()).signIn;
   return (
-    <HomeScreen
-      session={session}
-      account={account}
-      {...(hosted !== undefined && { hosted })}
-      known={known}
-      reach={live.reach}
-      homes={homes}
-      onOpenHome={openHome}
-      onRemoveHome={async (home) => {
-        own.store.remove(home.box);
-        return [];
-      }}
-      homeKeyOf={homeKeyOf}
-      onOpenHomeBox={(box) => onOpenHomePage(homeBoxPath(box))}
-      onClaimHome={(device) => onOpenHomePage(`/add?claim=${encodeURIComponent(device)}`)}
-      {...(onOpenBox && { onOpenBox })}
-      {...(hasUnenrolledLinkBox && {
-        openAllPasskey: {
-          busy: passkeyBusy,
-          error: passkeyError,
-          run: () => void runOpenAll(),
-        },
-      })}
-      {...(notice !== undefined && { notice })}
-      {...(onHome && { onHome })}
-      lastOpened={lastOpened}
-      onRetry={() => {
-        setAccount(null);
-        setRun((n) => n + 1);
-      }}
-      onOpen={(row) => {
-        setLastOpened(row.device);
-        writeLastOpened(row.device);
-        if (row.open?.kind === 'here' && row.appliance) onOpenHere?.(row.appliance);
-      }}
-      {...(onPrepareHere && {
-        onPrepare: (row: HomeRow) => {
-          if (row.open?.kind === 'here' && row.appliance) onPrepareHere(row.appliance);
-        },
-      })}
-      onRemove={async (row) => {
-        if (!control?.linkRemove) return T.errors.unavailable;
-        try {
-          setAccount(await control.linkRemove(row.device));
-          return null;
-        } catch (e) {
-          return linkAccountErrorText(e, currentLocale());
-        }
-      }}
-      onRename={rename}
-      {...(onForget && {
-        onForget: (row: HomeRow) => {
-          if (!row.known) return;
-          onForget(row.known.device);
-          setRegEpoch((n) => n + 1);
-          onEnrolledChanged?.();
-        },
-      })}
-      onAdd={onAdd}
-      onAccount={onAccount}
-      onPhone={onPhone}
-      onSignOut={onSignOut}
-    />
+    <>
+      <HomeScreen
+        session={session}
+        account={account}
+        {...(hosted !== undefined && { hosted })}
+        known={known}
+        reach={live.reach}
+        homes={homes}
+        onOpenHome={openHome}
+        onRemoveHome={async (home) => {
+          own.store.remove(home.box);
+          return [];
+        }}
+        homeKeyOf={homeKeyOf}
+        onOpenHomeBox={(box) => onOpenHomePage(homeBoxPath(box))}
+        onClaimHome={(device) => onOpenHomePage(`/add?claim=${encodeURIComponent(device)}`)}
+        {...(onOpenBox && { onOpenBox })}
+        {...(onMigrate && { onMigrate })}
+        needsMigration={needsMigration}
+        {...(hasUnenrolledLinkBox && {
+          openAllPasskey: {
+            busy: passkeyBusy,
+            error: passkeyError,
+            run: () => void runOpenAll(),
+          },
+        })}
+        {...(notice !== undefined && { notice })}
+        {...(onHome && { onHome })}
+        lastOpened={lastOpened}
+        onRetry={() => {
+          setAccount(null);
+          setRun((n) => n + 1);
+        }}
+        onOpen={(row) => {
+          setLastOpened(row.device);
+          writeLastOpened(row.device);
+          if (row.open?.kind === 'unlock') {
+            setPasskeyError(null);
+            setUnlockRow(row);
+            return;
+          }
+          if (row.open?.kind === 'here' && row.appliance) onOpenHere?.(row.appliance);
+        }}
+        {...(onPrepareHere && {
+          onPrepare: (row: HomeRow) => {
+            if (row.open?.kind === 'here' && row.appliance) onPrepareHere(row.appliance);
+          },
+        })}
+        onRemove={async (row) => {
+          if (!control?.linkRemove) return T.errors.unavailable;
+          try {
+            setAccount(await control.linkRemove(row.device));
+            return null;
+          } catch (e) {
+            return linkAccountErrorText(e, currentLocale());
+          }
+        }}
+        onRename={rename}
+        {...(onForget && {
+          onForget: (row: HomeRow) => {
+            if (!row.known) return;
+            onForget(row.known.device);
+            setRegEpoch((n) => n + 1);
+            onEnrolledChanged?.();
+          },
+        })}
+        onAdd={onAdd}
+        onAccount={onAccount}
+        onPhone={onPhone}
+        onSignOut={onSignOut}
+      />
+      {unlockRow && unlockRow.open?.kind === 'unlock' ? (
+        <div
+          className={styles.unlockBackdrop}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="unlock-whombat-title"
+          data-testid="home-unlock-dialog"
+        >
+          <div className={styles.unlockDialog} ref={unlockDialogRef} tabIndex={-1}>
+            <div className={styles.unlockHead}>
+              <div className={styles.unlockHeadMain}>
+                <RowMark row={unlockRow} tone={unlockRow.tone} />
+                <div>
+                  <h2 id="unlock-whombat-title" className={styles.unlockTitle}>
+                    {signInWords.unlockSheetTitle(unlockRow.name)}
+                  </h2>
+                  <p className={styles.unlockSub}>{signInWords.unlockSheetSub}</p>
+                </div>
+              </div>
+              <IconButton
+                label={signInWords.unlockClose}
+                disabled={passkeyBusy}
+                onClick={() => setUnlockRow(null)}
+              >
+                <Icon icon={X} size={16} />
+              </IconButton>
+            </div>
+            <ErrorLine text={passkeyError} />
+            <div className={styles.unlockPrimary}>
+              {accountEnv && webAuthnExists() ? (
+                <Button
+                  variant="primary"
+                  size="lg"
+                  disabled={passkeyBusy}
+                  iconStart={<Icon icon={KeyRound} size={16} />}
+                  onClick={() => void runOpenAll()}
+                  data-testid="unlock-passkey-btn"
+                >
+                  {passkeyBusy ? signInWords.unlockBusy : signInWords.unlockWithPasskey}
+                </Button>
+              ) : null}
+              {onMigrate ? (
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  disabled={passkeyBusy}
+                  iconStart={<Icon icon={Sparkles} size={16} />}
+                  onClick={() => {
+                    setUnlockRow(null);
+                    onMigrate();
+                  }}
+                  data-testid="unlock-migrate-btn"
+                >
+                  {signInWords.unlockRunWizard}
+                </Button>
+              ) : null}
+            </div>
+            {unlockRow.kind !== 'homebox' && unlockRow.open.host ? (
+              <div className={styles.unlockAlts}>
+                <button
+                  type="button"
+                  className={styles.unlockAltBtn}
+                  disabled={passkeyBusy}
+                  onClick={() => {
+                    const host = unlockRow.open?.kind === 'unlock' ? unlockRow.open.host : null;
+                    if (!host) return;
+                    setUnlockRow(null);
+                    setInlineEnroll({ kind: 'open-need-pin', host, way: 'screen' });
+                  }}
+                  data-testid="unlock-screen-btn"
+                >
+                  <span>{signInWords.unlockWithScreen}</span>
+                  <Icon icon={ArrowRight} size={15} />
+                </button>
+                <button
+                  type="button"
+                  className={styles.unlockAltBtn}
+                  disabled={passkeyBusy}
+                  onClick={() => {
+                    const host = unlockRow.open?.kind === 'unlock' ? unlockRow.open.host : null;
+                    if (!host) return;
+                    setUnlockRow(null);
+                    setInlineEnroll({ kind: 'open-need-pin', host, way: 'recover' });
+                  }}
+                  data-testid="unlock-kit-btn"
+                >
+                  <span>{signInWords.unlockWithKit}</span>
+                  <Icon icon={ArrowRight} size={15} />
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </>
   );
 }
 
@@ -1149,250 +1376,4 @@ const NO_LINK: LinkAccount = {
   boxes: [],
 };
 
-/* The account: Whombat Link, you, and deleting the account ------------------------------------------------- */
-
-export interface AccountScreenProps extends Omit<AccountFrameProps, 'children' | 'session'> {
-  session: ControlSession;
-  account: LinkAccount | null | 'error';
-  /** Back from Stripe Checkout: waiting for the subscription, waited a minute, or it shows. */
-  checkout: 'waiting' | 'slow' | 'done' | null;
-  onRetry: () => void;
-  onPlan: (choice: LinkPlanChoice) => Promise<void>;
-  openPage?: LinkInterval | null;
-  onWhombats?: () => void;
-  onDeleteAccount: () => void;
-  /** The account's Link Backup (control 4.25); absent: no card. */
-  linkBackup?: (() => Promise<LinkBackupAccount>) | undefined;
-  linkBackupSet?: ((body: LinkBackupSetBody) => Promise<LinkBackupAccount>) | undefined;
-}
-
-export function AccountScreen(props: AccountScreenProps) {
-  const { session, account, checkout, onRetry, onHome, onPhone, onSignOut, onDeleteAccount } = props;
-  let link: ReactNode;
-  if (checkout === 'waiting' || checkout === 'slow')
-    link = (
-      <>
-        <p className={m.status} role="status">
-          {checkout === 'waiting' ? T.settingUp : T.slow}
-        </p>
-        {checkout === 'slow' && (
-          <div className={m.actions}>
-            <Button variant="primary" size="sm" onClick={onRetry}>
-              {T.checkAgain}
-            </Button>
-          </div>
-        )}
-      </>
-    );
-  else if (account === 'error')
-    link = (
-      <>
-        <ErrorLine text={T.loadFailed} />
-        <div className={m.actions}>
-          <Button variant="primary" size="sm" onClick={onRetry}>
-            {T.retry}
-          </Button>
-        </div>
-      </>
-    );
-  else if (account === null)
-    link = (
-      <p className={m.hint} role="status">
-        {HOME_TEXT.loading}
-      </p>
-    );
-  else {
-    const notice =
-      checkout === 'done' && linkSubscribed(account.plan)
-        ? T.subscribed
-        : linkNotice(account, undefined, currentLocale());
-    link = (
-      <>
-        {notice && (
-          <div className={m.notice} role="status" data-testid="link-notice">
-            <p>{notice}</p>
-          </div>
-        )}
-        <PlanCard account={account} onPlan={props.onPlan} openPage={props.openPage ?? null} />
-        <p className={styles.about}>{ACCOUNT_TEXT.linkAbout}</p>
-        <LinkBackupCard
-          load={props.linkBackup}
-          set={props.linkBackupSet}
-          linkRuns={linkBackupLinkRuns(account)}
-        />
-      </>
-    );
-  }
-  return (
-    <AccountFrame {...props}>
-      <div className={styles.intro}>
-        <Button
-          variant="link"
-          className={styles.back}
-          onClick={onHome}
-          iconStart={<Icon icon={ArrowLeft} size={15} />}
-        >
-          {ACCOUNT_TEXT.back}
-        </Button>
-        <h1 className={styles.title}>{ACCOUNT_TEXT.title}</h1>
-      </div>
-      <section className={styles.section} aria-labelledby="account-link">
-        <h2 id="account-link" className={styles.sectionLabel}>
-          {ACCOUNT_TEXT.link}
-        </h2>
-        {link}
-      </section>
-      <section className={styles.section} aria-labelledby="account-you">
-        <h2 id="account-you" className={styles.sectionLabel}>
-          {ACCOUNT_TEXT.you}
-        </h2>
-        <ul className={m.card}>
-          <li className={m.row}>
-            <div className={m.rowMain}>
-              <span className={m.rowTitle}>{ACCOUNT_TEXT.email}</span>
-              <span className={cx(m.rowMeta, styles.host)}>{session.account.email}</span>
-            </div>
-          </li>
-          {props.onWhombats && (
-            <li className={m.row}>
-              <div className={m.rowMain}>
-                <span className={m.rowTitle}>{HOME_TEXT.title(2)}</span>
-              </div>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={props.onWhombats}
-                iconEnd={<Icon icon={ArrowRight} size={15} />}
-              >
-                {HOME_TEXT.open}
-              </Button>
-            </li>
-          )}
-          <li className={m.row}>
-            <div className={m.rowMain}>
-              <span className={m.rowTitle}>{ACCOUNT_TEXT.phone}</span>
-              <span className={m.rowMeta}>{ACCOUNT_TEXT.phoneMeta}</span>
-            </div>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={onPhone}
-              iconStart={<Icon icon={Smartphone} size={15} />}
-            >
-              {ACCOUNT_TEXT.phoneGet}
-            </Button>
-          </li>
-          <li className={m.row}>
-            <div className={m.rowMain}>
-              <span className={m.rowTitle}>{ACCOUNT_TEXT.signOut}</span>
-              <span className={m.rowMeta}>{ACCOUNT_TEXT.signOutMeta}</span>
-            </div>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={onSignOut}
-              iconStart={<Icon icon={LogOut} size={15} />}
-            >
-              {ACCOUNT_TEXT.signOut}
-            </Button>
-          </li>
-        </ul>
-      </section>
-      <div className={styles.foot}>
-        <span className={styles.footNote}>{ACCOUNT_TEXT.keepsWorking}</span>
-        <Button variant="link" className={styles.danger} onClick={onDeleteAccount}>
-          {ACCOUNT_TEXT.delete}
-        </Button>
-      </div>
-    </AccountFrame>
-  );
-}
-
-/**
- * `/account` and `/billing`: loads the account's Link, sends the browser to Stripe, and back from Checkout
- * (`?checkout=done`) asks every 2 s for up to a minute until the subscription shows (webhooks can lag).
- */
-export function AccountFlow({
-  control,
-  session,
-  billingRedirectOrigins,
-  onHome,
-  onPhone,
-  onSignOut,
-  onWhombats,
-  onDeleteAccount,
-}: {
-  control: ControlApi;
-  session: ControlSession;
-  billingRedirectOrigins?: readonly string[];
-  onHome: () => void;
-  onPhone: () => void;
-  onSignOut: () => void;
-  onWhombats?: () => void;
-  onDeleteAccount: () => void;
-}) {
-  const [account, setAccount] = useState<LinkAccount | null | 'error'>(null);
-  const [checkout, setCheckout] = useState<'waiting' | 'slow' | 'done' | null>(() =>
-    new URLSearchParams(window.location.search).get('checkout') === 'done' ? 'waiting' : null,
-  );
-  const [run, setRun] = useState(0);
-  const [openPage] = useState<LinkInterval | null>(readOpenPage);
-  const checkoutNow = useRef(checkout);
-  checkoutNow.current = checkout;
-  useEffect(() => {
-    let live = true;
-    const load = control.linkAccount;
-    if (!load) {
-      setAccount('error');
-      return;
-    }
-    if (run >= 0 && (checkoutNow.current === 'waiting' || checkoutNow.current === 'slow')) {
-      setCheckout('waiting');
-      void pollLinkCheckout({ load: () => load(), onAccount: setAccount, live: () => live }).then((out) => {
-        if (!live || out === 'stopped') return;
-        if (out === 'timeout') return setCheckout('slow');
-        setCheckout('done');
-        // The address no longer says it came back from Checkout (a reload doesn't wait again).
-        window.history.replaceState(null, '', window.location.pathname);
-      });
-    } else
-      load().then(
-        (a) => live && setAccount(a),
-        () => live && setAccount('error'),
-      );
-    return () => {
-      live = false;
-    };
-  }, [control, run]);
-  const plan = async (choice: LinkPlanChoice) => {
-    if (account === null || account === 'error') return;
-    if (choice.via === 'portal') {
-      if (!control.linkPortal) throw new ControlError('unavailable', 'No Link here.');
-      goToStripe((await control.linkPortal(choice.terms)).url, billingRedirectOrigins);
-    } else
-      await toCheckout(control, billingRedirectOrigins, linkCheckoutInput(account.plan, choice), () =>
-        keepOpenPage(choice.interval),
-      );
-  };
-  return (
-    <AccountScreen
-      session={session}
-      account={account}
-      checkout={checkout}
-      onRetry={() => {
-        if (checkout !== 'slow') setAccount(null);
-        setRun((n) => n + 1);
-      }}
-      onPlan={plan}
-      openPage={openPage}
-      onHome={onHome}
-      onAccount={() => {}}
-      onPhone={onPhone}
-      onSignOut={onSignOut}
-      {...(onWhombats && { onWhombats })}
-      onDeleteAccount={onDeleteAccount}
-      linkBackup={control.linkBackup}
-      linkBackupSet={control.linkBackupSet}
-    />
-  );
-}
+export { AccountFlow, AccountScreen, type AccountScreenProps } from './AccountPage';

@@ -81,13 +81,12 @@ calls foreign and raises the notices. The relay's door hands the box raw TLS str
 tickets warm ahead of expiry): `web` ones go to a direct listener made for the door (HTTP/2
 with HTTP/1.1 for the page's WebSocket — negotiating `whombat-direct.v2.*` to start binary Noise immediately without a
 hello/welcome round trip, falling back to v1 for older peers — per-host TLS ticket contexts with rotating keys for
-session resumption while keeping each host's arrival check intact, a certificate per served host chosen by the TLS name, `:authority`/Host matching the host the connection arrived at, WebSocket Origin matching either that host or the configured hosted app (`https://app.whombat.com`), the page's CSP as a header,
+session resumption while keeping each host's arrival check intact, a certificate per served host chosen by the TLS name, `:authority`/Host matching the host the connection arrived at, WebSocket Origin and CORS (`GET`/`HEAD`/`OPTIONS /v1/direct`) matching either that host or the configured hosted app (`https://app.whombat.com`), the page's CSP as a header,
 `assetlinks.json`, limits per visitor address without lockouts), `acme` ones are piped into the manager's ACME socket. A
-box whose first start had the own address on is inside A3 (`appliance_state.shared_route_off`): it is claimed only on a
-page it served (the claim link on its screen at its address, the letters on its local network), never through control,
+box whose first start had the own address on is inside A3 (`appliance_state.shared_route_off`): it is claimed via the
+letters on its screen (directly on `https://app.whombat.com/add` over its encrypted door, or on its local network),
 code pairing is off, and the person links it to their account with a code
-(`account.link`), while `https://app.whombat.com` connects straight to its encrypted door and Tailscale routes. Box passkeys (`managed/box-passkeys.ts`) have the host a session arrived at as RP ID (the current
-host in the apps), are made only at the current host (`address_moved` at the leaving one) and are declared to control as
+(`account.link`), while `https://app.whombat.com` connects straight to its encrypted door and Tailscale routes. Personal passkeys (`managed/personal-passkeys.ts`) are created under `app.whombat.com`, adopt existing caller-owned `SPK` (`wo1:`) rows in place when linked, and expose owner-only `personalPasskey.retireLegacy` (session minor 128) which removes older subdomain, `whombat.app`, and non-unified credentials only after verifying the caller holds a live `app.whombat.com` personal passkey and (when backups are configured) backups are verified on the current `detailsDigest`. Existing box passkeys (`managed/box-passkeys.ts`) remain verifiable for sign-in and historical backup decryption and are declared to control as
 a full set with the person's own passkeys (below; never a member's). The certificate watch judges every served host; Cloudflare's two certificates for `*.whombat.app`
 (`OWN_ADDRESS_ZONE_CERTIFICATES`) are known, not foreign, within their dates.
 

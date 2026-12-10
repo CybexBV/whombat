@@ -701,22 +701,18 @@ describe('Your Whombats', () => {
     expect(onRemove).toHaveBeenCalledTimes(1);
   });
 
-  it('one Whombat leads with one big Open at its own address, which this device remembers', async () => {
+  it('one Whombat leads with one big Unlock right in app.whombat.com, never bouncing to its subdomain', async () => {
     const user = userEvent.setup({ delay: null });
-    document.addEventListener('click', stay, true);
     const onOpen = vi.fn();
     render(<HomeScreen {...home} onOpen={onOpen} account={account({ state: 'active' })} />);
     expect(screen.getByRole('heading', { name: HOME_TEXT.title(1) })).toBeTruthy();
-    const open = screen.getByRole('link', { name: HOME_TEXT.openName('Home') });
-    expect(open.getAttribute('href')).toBe('https://calm-otter-reef.box.whombat.app/#passkey');
-    expect(open.getAttribute('target')).toBeNull();
-    expect(screen.getAllByRole('link', { name: /^Open / })).toHaveLength(1);
-    expect(screen.getByText('calm-otter-reef.box.whombat.app')).toBeTruthy();
-    await user.click(open);
+    const unlock = screen.getByRole('button', { name: 'Unlock Home' });
+    expect(screen.queryByText('calm-otter-reef.box.whombat.app')).toBeNull();
+    await user.click(unlock);
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ device: 'dev_7KQ2M4XD' }));
   });
 
-  it('more Whombats: each with Open where its address works, the one opened last first', () => {
+  it('more Whombats: each locked Link box shows Unlock in-app, the one opened last first', () => {
     render(<HomeScreen {...home} lastOpened="dev_9QW3R5YZ" account={two({ state: 'active', boxes: 2 })} />);
     expect(screen.queryByTestId('home-only')).toBeNull();
     const boxes = screen.getByRole('list', { name: HOME_TEXT.title(3) });
@@ -725,12 +721,8 @@ describe('Your Whombats', () => {
       .map((li) => li.getAttribute('data-whombat'));
     expect(names).toEqual(['dev_9QW3R5YZ', 'dev_7KQ2M4XD', 'dev_2MN4P6RT']);
     expect(within(boxes).getByText(HOME_TEXT.openedLast)).toBeTruthy();
-    expect(
-      within(boxes)
-        .getByRole('link', { name: HOME_TEXT.openName('Office') })
-        .getAttribute('href'),
-    ).toBe('https://quiet-heron-dune.box.whombat.app/#passkey');
-    expect(within(boxes).queryByRole('link', { name: HOME_TEXT.openName('Cabin') })).toBeNull();
+    expect(within(boxes).getByRole('button', { name: 'Unlock Office' })).toBeTruthy();
+    expect(within(boxes).queryByRole('button', { name: 'Unlock Cabin' })).toBeNull();
     // The plan in one line at the foot, with how many Whombats.
     expect(screen.getByText(/^Whombat Link · .+ · 2 Whombats$/)).toBeTruthy();
   });
@@ -740,8 +732,8 @@ describe('Your Whombats', () => {
     quiet.boxes = quiet.boxes.map((b) => ({ ...b, lastSeenAt: now - 5 * 3600 }));
     render(<HomeScreen {...home} account={quiet} />);
     expect(screen.getByText(/^Not heard from since 5 hours ago$/)).toBeTruthy();
-    // It may be back: Open stays.
-    expect(screen.getByRole('link', { name: HOME_TEXT.openName('Home') })).toBeTruthy();
+    // It may be back: Unlock stays.
+    expect(screen.getByRole('button', { name: 'Unlock Home' })).toBeTruthy();
   });
 
   it('no Whombat yet: the three steps and the code right here', async () => {

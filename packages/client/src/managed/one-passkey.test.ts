@@ -1,6 +1,8 @@
 import type { KitEnvelope, Passkey } from '@whombat/control-contracts';
 import { KIT_PRF_SALT_V2_B64, kitKeyFromPrf, sealKitWithKey, toBase64url } from '@whombat/core/backup';
+import { base64urlEncode } from '@whombat/protocol';
 import {
+  HOSTED_APP_RP_ID,
   newPasskeyOwner,
   type OwnerPasskeyRecord,
   passkeyLinkChallenge,
@@ -10,7 +12,7 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 import { fakePeerId } from '../session/fake';
 import type { ApplianceSession } from '../session/types';
-import type { ApplianceSummary } from './control';
+import { type ApplianceSummary, ControlError } from './control';
 import { onePasskeyWords, setUpOnePasskey } from './one-passkey';
 import { PasskeyCancelled, type PasskeyPlatform } from './passkeys';
 import type { KnownAppliance } from './registry';
@@ -528,5 +530,287 @@ describe('one shared passkey everywhere', () => {
     expect(out.kept).toEqual(['Old Home', 'Old Office']);
     expect(w.platform.forget).not.toHaveBeenCalled();
     expect(onePasskeyWords(out)).not.toContain('delete their old items');
+  });
+
+  it('uses unified app.whombat.com personal passkey without calling retired Control passkeyRegisterOptions (410)', async () => {
+    const retiredError = new ControlError(
+      'not_found',
+      'Legacy Control passkey registration is retired.',
+      {},
+      'passkey_register_retired',
+    );
+    const home = appliance('Home', 'org_home');
+    const peer = home.contentPeerId;
+    const me = 'acc_Home';
+    const endpoint = fakePeerId('browser-unified');
+    const owner = newPasskeyOwner();
+    const unifiedId = 'Y3JlZC11bmlmaWVk';
+    const key = kitKeyFromPrf(prf(), peer);
+    const proof = toBase64url(new Uint8Array(32).fill(5));
+    let savedKey = false;
+    let verified = false;
+    const localPasskeys: Record<string, unknown>[] = [
+      {
+        id: unifiedId,
+        name: 'MacBook Unified',
+        accountId: me,
+        personName: 'Mara',
+        synced: true,
+        current: false,
+        rpId: HOSTED_APP_RP_ID,
+        ownerHandle: owner.userHandle,
+        createdAt: at,
+        lastUsedAt: null,
+      },
+    ];
+    const bringBack = () => ({
+      state: 'ready',
+      setup: verified ? 'verified' : 'verify',
+      passkeys: savedKey ? 1 : 0,
+      verifiedCredentialIds: verified ? [unifiedId] : [],
+      lockedAt: at,
+      nasCopyAt: at,
+      paperAt: null,
+    });
+    const session = {
+      state: () => ({
+        status: 'open',
+        info: { appliance: { id: peer }, account: { id: me }, channel: 'app' },
+      }),
+      onState: vi.fn(() => () => {}),
+      connect: vi.fn(),
+      close: vi.fn(),
+      invoke: async (op: string, input: Record<string, unknown>) => {
+        if (op === 'passkeys.list')
+          return { status: 200, body: { passkeys: localPasskeys, policy: { deviceBoundOnly: false } } };
+        if (op === 'personalPasskey.begin')
+          return {
+            status: 200,
+            body: {
+              nonce: 'b'.repeat(64),
+              rpId: HOSTED_APP_RP_ID,
+              appliance: peer,
+              host: 'home.whombat.app',
+              user: { name: 'Mara · Whombats' },
+              excludeCredentialIds: [],
+              timeoutMs: 120_000,
+            },
+          };
+        if (op === 'personalPasskey.register') {
+          const rec = input.record as OwnerPasskeyRecord;
+          const added = {
+            id: rec.credentialId,
+            name: String(input.name ?? 'Browser'),
+            accountId: me,
+            personName: 'Mara',
+            synced: true,
+            current: false,
+            rpId: HOSTED_APP_RP_ID,
+            ownerHandle: rec.userHandle,
+            createdAt: at,
+            lastUsedAt: null,
+          };
+          localPasskeys.push(added);
+          return { status: 200, body: added };
+        }
+        if (op === 'backup.passkeyKey.set') {
+          savedKey = true;
+          return { status: 200, body: { bringBack: bringBack() } };
+        }
+        if (op === 'backup.status')
+          return {
+            status: 200,
+            body: {
+              status: {
+                kind: 'whombat.backup-status/1',
+                state: 'protected',
+                protected: true,
+                destination: { configured: true, kind: 'rest' },
+                lastSuccess: null,
+                lastFailure: null,
+                lastAttemptOk: null,
+                coverage: [],
+                recoverability: { lastDrill: null },
+                kitGeneration: 1,
+                running: null,
+                updatedAt: at,
+              },
+              summary: {
+                state: 'protected',
+                lastSuccessAt: null,
+                ageS: null,
+                coverage: [],
+                unprotected: [],
+                relogin: [],
+                lastFailure: null,
+                recoverable: false,
+                bringBack: bringBack(),
+              },
+            },
+          };
+        if (op === 'backup.passkeyKey.verifyBegin') {
+          if (!savedKey)
+            return {
+              status: 409,
+              body: {
+                error: { code: 'conflict', message: 'Saving', details: { code: 'backup_passkey_saving' } },
+              },
+            };
+          return {
+            status: 200,
+            body: {
+              salt: KIT_PRF_SALT_V2_B64,
+              envelope: sealKitWithKey(
+                JSON.stringify({
+                  kind: 'whombat.backup-recovery-material/1',
+                  applianceId: home.device,
+                  generation: 1,
+                  createdAt: at,
+                  repository: 'rest:http://nas/home',
+                  repositoryPassword: 'repo-secret',
+                  repositoryId: home.name,
+                  manifestKey: 'ed25519:AAAA',
+                }),
+                key,
+                peer,
+              ),
+              challenge: sealKitWithKey(proof, key, `verification:${peer}`),
+            },
+          };
+        }
+        if (op === 'backup.passkeyKey.verifyConfirm') {
+          verified = true;
+          return { status: 200, body: { bringBack: bringBack() } };
+        }
+        throw new Error(`Unexpected operation ${op}`);
+      },
+    } as unknown as ApplianceSession;
+
+    const passkeyRegisterOptions = vi.fn(async () => {
+      throw retiredError;
+    });
+    const setYourKey = vi.fn(async () => ({
+      credentialId: unifiedId,
+      ownerHandle: owner.userHandle,
+      rpId: 'app.whombat.com' as const,
+      createdAt: at,
+      appliancesCount: 1,
+    }));
+    const control = {
+      session: vi.fn(async () => ({
+        account: { accountId: 'acct_mara', email: 'mara@example.com', name: 'Mara' },
+        orgs: [{ orgId: 'org_home', name: 'Home' }],
+      })),
+      appliances: vi.fn(async () => [home]),
+      passkeys: vi.fn(async () => [] as Passkey[]),
+      yourKey: vi.fn(async () => null),
+      setYourKey,
+      personalPasskeyPut: vi.fn(async () => ({ revision: 1 })),
+      putPasskeyOwner: vi.fn(async () => {}),
+      passkeyRegisterOptions,
+      passkeyRegisterVerify: vi.fn(async () => {
+        throw retiredError;
+      }),
+      kitEnvelopes: vi.fn(async () => [] as KitEnvelope[]),
+      retirePasskey: vi.fn(async () => {}),
+    };
+    const cborBytes = (b: Uint8Array) =>
+      new Uint8Array([...(b.length < 24 ? [0x40 | b.length] : [0x58, b.length]), ...b]);
+    const cborText = (s: string) => {
+      const b = new TextEncoder().encode(s);
+      return new Uint8Array([0x60 | b.length, ...b]);
+    };
+    const cose = new Uint8Array([
+      0xa5,
+      0x01,
+      0x02,
+      0x03,
+      0x26,
+      0x20,
+      0x01,
+      0x21,
+      ...cborBytes(new Uint8Array(32).fill(1)),
+      0x22,
+      ...cborBytes(new Uint8Array(32).fill(2)),
+    ]);
+    const credIdBytes = new TextEncoder().encode('cred-unified-new');
+    const authData = new Uint8Array([
+      ...new Uint8Array(32),
+      0x45,
+      0,
+      0,
+      0,
+      0,
+      ...new Uint8Array(16),
+      credIdBytes.length >> 8,
+      credIdBytes.length & 0xff,
+      ...credIdBytes,
+      ...cose,
+    ]);
+    const attestationObject = base64urlEncode(
+      new Uint8Array([
+        0xa3,
+        ...cborText('fmt'),
+        ...cborText('none'),
+        ...cborText('attStmt'),
+        0xa0,
+        ...cborText('authData'),
+        ...cborBytes(authData),
+      ]),
+    );
+    const platform: PasskeyPlatform = {
+      isAvailable: async () => true,
+      supportsConditional: async () => false,
+      create: vi.fn(async () => ({
+        id: unifiedId,
+        rawId: unifiedId,
+        type: 'public-key' as const,
+        response: { clientDataJSON: 'e30', attestationObject },
+        clientExtensionResults: { prf: { enabled: true, results: { first: toBase64url(prf()) } } },
+      })),
+      get: vi.fn(),
+      prf: vi.fn(async (req) => {
+        const pickedId = req.credentialIds[0] ?? unifiedId;
+        const picked = localPasskeys.find((p) => p.id === pickedId);
+        return {
+          credentialId: pickedId,
+          output: prf(),
+          userHandle: (picked?.ownerHandle as string | undefined) ?? owner.userHandle,
+        };
+      }),
+      forget: vi.fn(async () => {}),
+    };
+
+    // Case 1: Box already has unified `app.whombat.com` key, backups unverified -> arms & verifies without calling 410 endpoint.
+    const outExisting = await setUpOnePasskey({
+      session,
+      platform,
+      control,
+      appliance: peer,
+      me,
+      name: 'Chrome',
+      endpoint,
+    });
+    expect(outExisting.credentialId).toBe(unifiedId);
+    expect(outExisting.backupsChecked).toEqual([peer]);
+    expect(passkeyRegisterOptions).not.toHaveBeenCalled();
+
+    // Case 2: Brand-new owner with NO passkeys anywhere -> creates unified `app.whombat.com` key, binds `yourKey`, verifies backups, never calls 410 endpoint.
+    localPasskeys.length = 0;
+    savedKey = false;
+    verified = false;
+    const outNew = await setUpOnePasskey({
+      session,
+      platform,
+      control,
+      appliance: peer,
+      me,
+      name: 'Chrome',
+      endpoint,
+    });
+    expect(outNew.credentialId).toBe(unifiedId);
+    expect(outNew.backupsChecked).toEqual([peer]);
+    expect(passkeyRegisterOptions).not.toHaveBeenCalled();
+    expect(setYourKey).toHaveBeenCalledTimes(1);
   });
 });

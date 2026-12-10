@@ -4,7 +4,6 @@
  * no passkey on this phone is `none`; a provider that already holds one for the Whombat is `exists`.
  */
 import {
-  isOwnAddressHost,
   type PasskeyAssertionJSON,
   PasskeyCancelled,
   PasskeyError,
@@ -126,9 +125,9 @@ export function phonePasskeys(
 export const PASSKEYS: PasskeyPlatform | null = WhombatPasskeys.supported() ? phonePasskeys() : null;
 
 /**
- * The RP ID of one box's passkeys (own-address.md): a box with its own address has passkeys of its own, under
- * its host; the account's passkeys (and a box's from before) stay under the hosted UI's host.
+ * The RP ID of Whombat passkeys: always the unified hosted app (`app.whombat.com`) so one passkey works across
+ * every Whombat instead of minting per-box subdomain credentials.
  */
-export function passkeyRpIdFor(own: { host: string } | null | undefined): string | null {
-  return own && isOwnAddressHost(own.host) ? own.host : hostOf(UI_ORIGINS[0]);
+export function passkeyRpIdFor(_own: { host: string } | null | undefined): string | null {
+  return hostOf(UI_ORIGINS[0]);
 }

@@ -127,7 +127,11 @@ export function homePasskeyOrigins(options: {
 }): string[] {
   const hosted = options.hostedOrigins ?? [HOSTED_APP_ORIGIN];
   if (options.rpId === HOSTED_APP_RP_ID) {
-    return options.appsOnly ? [...PASSKEY_ANDROID_ORIGINS] : [...hosted, ...PASSKEY_ANDROID_ORIGINS];
+    // iOS AuthenticationServices sends `https://app.whombat.com` for `webcredentials:app.whombat.com`,
+    // matching `HOSTED_APP_ORIGIN`, so native app-only checks must still include `HOSTED_APP_ORIGIN`.
+    return options.appsOnly
+      ? [...new Set([HOSTED_APP_ORIGIN, ...PASSKEY_ANDROID_ORIGINS])]
+      : [...hosted, ...PASSKEY_ANDROID_ORIGINS];
   }
   if (options.rpId === PERSONAL_PASSKEY_RP_ID) {
     const ownOrigins = options.appsOnly ? [] : (options.ownHosts ?? []).map(ownAddressOrigin);

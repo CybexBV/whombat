@@ -23,6 +23,7 @@ import { fakePeerId } from '../session/fake';
 import { OperationError } from '../session/managed-ops';
 import { type ApplianceSession, NotDeliveredError } from '../session/types';
 import { ControlError } from './control';
+import { bindYourKey } from './passkey-migration';
 import { passkeySetupView } from './passkey-setup';
 import { operationReason, PasskeyCancelled, PasskeyError, type PasskeyPlatform } from './passkeys';
 import {
@@ -1326,5 +1327,59 @@ describe('signing in at Home boxes with the touch made at the account', () => {
       { appliance: ORCHARD, kind: 'offline', noHost: true },
     ]);
     expect(done.list.homeBoxes).toEqual([LINDEN]);
+  });
+});
+
+describe('bindYourKey', () => {
+  const hint = {
+    credentialId: CRED,
+    ownerHandle: 'wo1:abc',
+    rpId: 'app.whombat.com' as const,
+    createdAt: '2026-12-10T10:00:00Z',
+    appliancesCount: 1,
+  };
+  const body = {
+    credentialId: CRED,
+    ownerHandle: 'wo1:abc',
+    issuedAt: 1_700_000_000_000,
+    proof: 'A'.repeat(86),
+  };
+
+  it('retries on passkey_unknown until the box background push lands at Control', async () => {
+    const slept: number[] = [];
+    const setYourKey = vi
+      .fn()
+      .mockRejectedValueOnce(new ControlError('not_found', 'Not known yet', {}, 'passkey_unknown'))
+      .mockRejectedValueOnce(new ControlError('not_found', 'Not known yet', {}, 'passkey_unknown'))
+      .mockResolvedValueOnce(hint);
+
+    const saved = await bindYourKey({ setYourKey }, body, {
+      delaysMs: [10, 20, 30],
+      sleep: async (ms) => {
+        slept.push(ms);
+      },
+    });
+
+    expect(saved).toEqual(hint);
+    expect(setYourKey).toHaveBeenCalledTimes(3);
+    expect(slept).toEqual([10, 20]);
+  });
+
+  it('stops immediately without retrying on non-passkey_unknown errors', async () => {
+    const slept: number[] = [];
+    const setYourKey = vi
+      .fn()
+      .mockRejectedValue(new ControlError('signed_out', 'Bad proof', {}, 'passkey_invalid'));
+
+    const saved = await bindYourKey({ setYourKey }, body, {
+      delaysMs: [10, 20],
+      sleep: async (ms) => {
+        slept.push(ms);
+      },
+    });
+
+    expect(saved).toBeNull();
+    expect(setYourKey).toHaveBeenCalledTimes(1);
+    expect(slept).toEqual([]);
   });
 });

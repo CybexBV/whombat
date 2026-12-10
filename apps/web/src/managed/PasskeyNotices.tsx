@@ -23,13 +23,19 @@ import { StatusDot } from '../components/StatusDot';
 import { PASSKEY_COPY, PERSONAL_PASSKEY_TEXT } from '../i18n/clientWords/managed';
 import { useBackupPasskeyTap, useDeliverBackupKey } from './backupPasskey';
 import { PASSKEY_NUDGE, PASSKEYS } from './passkeyEnv';
-import { personalPasskeyHere, usePersonalPasskeySetup } from './personalPasskey';
+import { canCreatePersonalPasskeyHere, usePersonalPasskeySetup } from './personalPasskey';
 
 const SEEN_DEVICES = createSeenDevices(() => window.localStorage);
 
 export function PasskeyNotices({ onSettings, member = false }: { onSettings: boolean; member?: boolean }) {
   const { session, managed } = useAppServices();
   if (!managed) return null;
+  const hostedAppHost = managed.page?.atAddress
+    ? managed.page.host
+    : typeof window !== 'undefined'
+      ? window.location.hostname
+      : null;
+  const personalHere = canCreatePersonalPasskeyHere(hostedAppHost);
   return (
     <>
       {/* Backups are the Whombat's person's: a member's touch arms none. */}
@@ -40,12 +46,10 @@ export function PasskeyNotices({ onSettings, member = false }: { onSettings: boo
           {member ? null : (
             <>
               <PasskeyNewDevice session={session} device={managed.applianceId} />
-              <PasskeyNudge session={session} managed={managed} />
+              {!personalHere ? <PasskeyNudge session={session} managed={managed} /> : null}
             </>
           )}
-          {personalPasskeyHere(managed.page?.atAddress ? managed.page.host : null) ? (
-            <PersonalPasskeyNudge session={session} managed={managed} member={member} />
-          ) : null}
+          {personalHere ? <PersonalPasskeyNudge session={session} managed={managed} member={member} /> : null}
         </>
       )}
     </>
@@ -216,6 +220,7 @@ function PersonalPasskeyNudge({
     appliance: managed.appliancePeerId,
     endpoint,
     armBackups: !member,
+    control: managed.control ?? null,
     onDone: () => setShown(false),
   });
   useEffect(() => {

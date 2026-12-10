@@ -149,7 +149,7 @@ export interface ManagedContextValue {
    * Control's home for your passkey's newer list, asked with no sign-in (the owner key's signature is the proof): on a
    * Whombat the phone joined too, where the phone hands control the list a Whombat without Link couldn't.
    */
-  personalPasskeys?: Pick<ControlApi, 'personalPasskeyPut'>;
+  personalPasskeys?: Pick<ControlApi, 'session' | 'personalPasskeyPut' | 'yourKey' | 'setYourKey'>;
   orgId: string;
   /**
    * The box is the community edition (HE-58; AP-5470): no relay, control, remote help, licence or phone push — the

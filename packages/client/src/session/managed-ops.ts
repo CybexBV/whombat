@@ -29,6 +29,8 @@ import {
   PersonalPasskeyRecordInput,
   PersonalPasskeyRecordOutput,
   PersonalPasskeyRegisterInput,
+  PersonalPasskeyRetireLegacyInput,
+  PersonalPasskeyRetireLegacyOutput,
   PushTokenSetInput,
   PushTokenSetOutput,
   protocolAtLeast,
@@ -1192,6 +1194,19 @@ export const sessionOps = {
     input: z.input<typeof PersonalPasskeyLinkInput>,
     o?: CallOptions,
   ) => run(s, 'personalPasskey.link', PersonalPasskeyLinkInput.parse(input), PasskeyRegisterOutput, o),
+  /** Guarded retirement of older passkeys once `keepCredentialId` is live under `app.whombat.com` and backups are verified. */
+  personalPasskeyRetireLegacy: (
+    s: ApplianceSession,
+    input: z.input<typeof PersonalPasskeyRetireLegacyInput>,
+    o?: CallOptions,
+  ) =>
+    run(
+      s,
+      'personalPasskey.retireLegacy',
+      PersonalPasskeyRetireLegacyInput.parse(input),
+      PersonalPasskeyRetireLegacyOutput,
+      o,
+    ),
   /* The box's own address (4.3): a box before 4.3 answers `unknown_op` (no own address yet). */
   /** Its address, certificate and certificate watch; null when it has none. */
   ownAddressStatus: (s: ApplianceSession, o?: CallOptions) =>

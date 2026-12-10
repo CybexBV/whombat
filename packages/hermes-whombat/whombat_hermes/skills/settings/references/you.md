@@ -34,6 +34,7 @@ The phones and computers signed in, your passkeys, and signing in a phone.
 - Change when a passkey is needed — `passkeys.policy` · theirs: send them there
 - Use your passkey on this Whombat — `personalPasskey.link` · theirs: send them there
 - Set up your passkey — `personalPasskey.register` · theirs: send them there
+- Retire older passkeys — `personalPasskey.retireLegacy` · theirs: send them there
 - Confirm the recovery kit is saved — `recovery.kit.confirm` · theirs: send them there
 - Save a recovery kit — `recovery.kit.register` · theirs: send them there
 - Make a new recovery kit — `recovery.kit.rotate` · theirs: send them there

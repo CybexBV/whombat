@@ -92,7 +92,8 @@ export function rowOpenWay(
   if (row.appliance && row.open?.kind === 'here') return { kind: 'directory', appliance: row.appliance };
   if (row.known?.enrolled) return { kind: 'known', known: row.known };
   // A box's own address lets this phone in as its page does: a device already in or the box's screen approves it.
-  if (row.link && row.host && row.open?.kind === 'url') return { kind: 'address', host: row.host };
+  if (row.link && row.host && (row.open?.kind === 'unlock' || row.open?.kind === 'url'))
+    return { kind: 'address', host: row.host };
   // Pinned for the account and waiting to be let in: its pairing. A joined one that was let out joins again.
   if (row.known && !joined(row.known)) return { kind: 'known', known: row.known };
   return null;

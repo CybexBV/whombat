@@ -34,6 +34,7 @@ import { forgetHeld } from './held';
 import type { EndpointKey } from './keys';
 import { LinkCodeFlow } from './LinkAccount';
 import { HomeOnlyApp } from './lazyManaged';
+import { PasskeyMigrationPage } from './migration/PasskeyMigrationPage';
 import { PERSONAL_LIST } from './personalPasskey';
 import { reconcileLinkBoxes } from './reconcileLinkBoxes';
 import { DeleteAccountScreen } from './screens';
@@ -46,6 +47,7 @@ const ACCOUNT_PATHS = new Set([
   '/add',
   '/link',
   '/login',
+  '/migrate',
   '/mobile',
   '/signup',
   '/waitlist',
@@ -459,24 +461,45 @@ function RedirectTo({ navigate, to }: { navigate: (to: string) => void; to: stri
   return null;
 }
 
-/** The account (`/account`, `/billing`) and adding a Whombat (`/add`, `/link`); null elsewhere. */
+/** The account (`/account`, `/billing`), guided passkey migration (`/migrate`), and adding a Whombat (`/add`, `/link`); null elsewhere. */
 export function accountRoute({
   env,
   cloud,
+  keyPair,
+  registry,
   path,
   search,
   navigate,
   signOut,
   onWhombats,
+  onOpenBox,
+  onEnrolledChanged,
 }: {
   env: ManagedEnvironment;
   cloud: ControlSession;
+  keyPair?: EndpointKey;
+  registry?: ApplianceRegistry;
   path: string;
   search: string;
   navigate: (to: string) => void;
   signOut: () => void;
   onWhombats?: () => void;
+  onOpenBox?: (device: string) => void;
+  onEnrolledChanged?: () => void;
 }): React.ReactElement | null {
+  if (path === '/migrate' && keyPair) {
+    const activeRegistry = registry ?? createRegistry(cloud.account.accountId);
+    return (
+      <PasskeyMigrationPage
+        env={env}
+        cloud={cloud}
+        keyPair={keyPair}
+        registry={activeRegistry}
+        onNavigate={navigate}
+        {...(onEnrolledChanged && { onEnrolledChanged })}
+      />
+    );
+  }
   if (path === '/account' || path === '/billing')
     return (
       <AccountFlow
@@ -496,11 +519,15 @@ export function accountRoute({
       <LinkCodeFlow
         key={search}
         control={env.control}
+        env={env}
+        {...(keyPair && { keyPair })}
+        {...(registry && { registry })}
         session={cloud}
         initialCode={linkCodeOf(search)}
         initialClaimDevice={claimDevice}
         {...(env.billingRedirectOrigins && { billingRedirectOrigins: env.billingRedirectOrigins })}
         onAccount={() => navigate('/')}
+        {...(onOpenBox && { onOpenBox })}
         onOpenHome={(box) => navigate(homeBoxPath(box))}
         onInvite={() => navigate(HOME_JOIN_PATH)}
         onPhone={() => navigate('/mobile')}
@@ -720,10 +747,14 @@ export function AccountOnly({
   const account = accountRoute({
     env,
     cloud,
+    keyPair,
+    registry,
     path,
     search,
     navigate,
     signOut,
+    onOpenBox: (device) => openBoxFromHome(device),
+    onEnrolledChanged: () => setRegistryRev((n) => n + 1),
     ...(hasEnrolled && { onWhombats: () => navigate('/whombats') }),
   });
   if (account) return account;
@@ -744,6 +775,7 @@ export function AccountOnly({
         onHome={() => navigate('/')}
         onOpenAll={() => navigate('/all')}
         onOpenBox={openBoxFromHome}
+        onMigrate={() => navigate('/migrate')}
         onEnrolledChanged={() => setRegistryRev((n) => n + 1)}
         onForget={forget}
         onAdd={(code) => navigate(linkPagePath(code ?? null))}
@@ -801,6 +833,7 @@ export function AccountOnly({
         registry={registry}
         onOpenAll={() => navigate('/all')}
         onOpenBox={openBoxFromHome}
+        onMigrate={() => navigate('/migrate')}
         onEnrolledChanged={() => setRegistryRev((n) => n + 1)}
         onForget={forget}
         onAdd={(code) => navigate(linkPagePath(code ?? null))}

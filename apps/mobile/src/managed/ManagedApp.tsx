@@ -1587,6 +1587,14 @@ function ClaimFlow({
   return <ClaimCardScreen {...common} initial={card} onCode={() => go(codeStep)} />;
 }
 
+function LoadingScreen() {
+  return (
+    <Screen>
+      <Loading />
+    </Screen>
+  );
+}
+
 function BringBackRoute({
   env,
   keyPair,
@@ -1608,18 +1616,14 @@ function BringBackRoute({
   onCancel: () => void;
 }) {
   const session = useFlowSession(env, keyPair, known, 'app');
-  if (!session)
-    return (
-      <Screen>
-        <Loading />
-      </Screen>
-    );
+  if (!session) return <LoadingScreen />;
   return (
     <BringBackFlow
       session={session}
       control={env.control}
       platform={PASSKEYS}
       appliancePeerId={known.peerId}
+      endpointPeerId={keyPair.peerId}
       thisName={known.name}
       email={email}
       pickKit={documentKitPicker}
@@ -1643,12 +1647,7 @@ function ConnectAiFlow({
   onDone: () => void;
 }) {
   const session = useFlowSession(env, keyPair, known, 'app');
-  if (!session)
-    return (
-      <Screen>
-        <Loading />
-      </Screen>
-    );
+  if (!session) return <LoadingScreen />;
   return <ConnectAiScreen session={session} onDone={onDone} />;
 }
 
@@ -1670,18 +1669,14 @@ function KitFlow({
   const kitTitle = managedCopy(rawLocale).kit.title;
   const saver = useMemo(() => shareSheetSaver(kitTitle), [kitTitle]);
   const printer = useMemo(() => shareSheetPrinter(kitTitle), [kitTitle]);
-  if (!session)
-    return (
-      <Screen>
-        <Loading />
-      </Screen>
-    );
+  if (!session) return <LoadingScreen />;
   return (
     <RecoveryKitScreen
       session={session}
       applianceName={known.name ?? known.device}
       device={known.device}
       appliancePeerId={known.peerId}
+      endpointPeerId={keyPair.peerId}
       saver={saver}
       printer={printer}
       control={env.control}

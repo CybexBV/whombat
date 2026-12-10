@@ -173,22 +173,18 @@ describe('your passkey, offered right after joining a Home box by invite on the 
     return dialog;
   };
 
-  it('defaults to creating a passkey when none is saved yet, with a toggle to use an existing passkey', async () => {
+  it('defaults to linking an existing passkey so it avoids duplicates, falling back to creating one when cancelled', async () => {
     const user = userEvent.setup();
     passkeys.on = true;
     passkeys.get.mockRejectedValue(new PasskeyCancelled());
     renderDialog(joined('member'));
     const dialog = await redeem(user);
-    expect(dialog.querySelector('[data-add-box-passkey="make"]')).not.toBeNull();
-    expect(within(dialog).getByRole('button', { name: W.passkey.make })).toBeTruthy();
-
-    // Switching to an existing passkey and cancelling returns cleanly to creating one.
-    await user.click(dialog.querySelector('[data-add-box-passkey-existing]') as HTMLButtonElement);
     expect(dialog.querySelector('[data-add-box-passkey="link"]')).not.toBeNull();
     const use = dialog.querySelector('[data-add-box-passkey-use]') as HTMLButtonElement;
     await waitFor(() => expect(use.disabled).toBe(false));
     await user.click(use);
     await waitFor(() => expect(dialog.querySelector('[data-add-box-passkey="make"]')).not.toBeNull());
+    expect(within(dialog).getByRole('button', { name: W.passkey.make })).toBeTruthy();
     expect(passkeys.get).toHaveBeenCalledTimes(1);
     expect(passkeys.get.mock.calls[0]?.[0]).toMatchObject({ rpId: 'app.whombat.com' });
   });
@@ -198,7 +194,7 @@ describe('your passkey, offered right after joining a Home box by invite on the 
     passkeys.on = true;
     renderDialog(joined('owner'));
     const dialog = await redeem(user);
-    expect(dialog.querySelector('[data-add-box-passkey="make"]')).not.toBeNull();
+    expect(dialog.querySelector('[data-add-box-passkey="link"]')).not.toBeNull();
     await user.click(within(dialog).getByRole('button', { name: W.passkey.later }));
     expect(dialog.querySelector('[data-add-box-passkey]')).toBeNull();
     expect(dialog.querySelector('[data-add-box-open]')).not.toBeNull();

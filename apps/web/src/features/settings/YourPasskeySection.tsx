@@ -5,7 +5,14 @@
  * sees and manages only theirs. In the box passkeys' card for the Whombat's person (`BoxPasskeysSection`), and a section
  * of its own for a member (`YourPasskeySection`).
  */
-import { ago, isPersonalPasskey, passkeyErrorText, passkeyMeta } from '@whombat/client/managed';
+import {
+  ago,
+  classifyBoxPasskeys,
+  isPersonalPasskey,
+  passkeyErrorText,
+  passkeyMeta,
+  type YourKeyHint,
+} from '@whombat/client/managed';
 import { useSessionProtocol } from '@whombat/client/react';
 import { type ApplianceSession, type PasskeysList, sessionOps } from '@whombat/client/session';
 import { unifiedWords } from '@whombat/client/unified';
@@ -17,7 +24,7 @@ import {
 } from '@whombat/protocol/session';
 import { useCallback, useEffect, useState } from 'react';
 import { useAppServices } from '../../app/providers';
-import { Button } from '../../components/Button';
+import { Button, ButtonLink } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { SectionLabel } from '../../components/SectionLabel';
 import { useToast } from '../../components/Toast';
@@ -29,8 +36,8 @@ import styles from './SettingsScreen.module.css';
 
 /** The account this session acts as on the Whombat. */
 function accountOf(session: ApplianceSession): string | null {
-  const s = session.state();
-  return s.status === 'open' ? (s.info.account?.id ?? null) : null;
+  const s = typeof session.state === 'function' ? session.state() : null;
+  return s?.status === 'open' ? (s.info.account?.id ?? null) : null;
 }
 
 /** The personal passkey RP ID usable on this browser page (`app.whombat.com` on the hosted app for minor >= 88, `whombat.app` on a box's own address). */
@@ -77,18 +84,40 @@ export function YourPasskeyRows({
   const P = PERSONAL_PASSKEY_TEXT.settings;
   const signInWords = unifiedWords(locale).signIn;
   const pageRpId = usePersonalPasskeyPageRpId();
-  const here = pageRpId !== null;
+  const canCreateHere = pageRpId === HOSTED_APP_RP_ID;
   const [note, setNote] = useState<string | null>(null);
+  const [yourKey, setYourKey] = useState<YourKeyHint | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    if (canCreateHere && managed?.control?.yourKey) {
+      void managed.control.yourKey().then(
+        (k) => live && setYourKey(k),
+        () => live && setYourKey(null),
+      );
+    } else {
+      setYourKey(null);
+    }
+    return () => {
+      live = false;
+    };
+  }, [canCreateHere, managed?.control]);
   const ps = usePersonalPasskeySetup({
     session,
     appliance: managed?.appliancePeerId ?? '',
     endpoint: managed?.devicePeerId ?? null,
     armBackups: !member,
+    hasExistingKey: yourKey === undefined ? null : yourKey !== null,
+    credentialId: yourKey?.credentialId ?? null,
+    control: managed?.control ?? null,
     onDone: () => {
       setNote(PERSONAL_PASSKEY_TEXT.done.linked);
       onChanged();
     },
   });
+  const me = accountOf(session);
+  const myAllPasskeys = (list?.passkeys ?? []).filter((p) => p.accountId === me);
+  const classified = classifyBoxPasskeys(myAllPasskeys);
+  const hasLegacyPasskeys = !member && canCreateHere && classified.allLegacy.length > 0;
   const mine = myPersonalPasskeys(session, list);
   const hasHere = pageRpId ? mine.some((p) => p.rpId === pageRpId) : mine.length > 0;
   const everywhere = useWebLinkEverywhere({
@@ -110,6 +139,10 @@ export function YourPasskeyRows({
     if (!window.confirm(P.removeConfirm)) return;
     try {
       await sessionOps.passkeyRemove(session, id);
+      if (yourKey?.credentialId === id && yourKey.appliancesCount <= 1) {
+        void managed?.control?.clearYourKey?.().catch(() => {});
+        setYourKey(null);
+      }
       toast.show(P.removed);
     } catch (error) {
       setNote(passkeyErrorText(error) ?? OWN_ADDRESS_TEXT.settings.failed);
@@ -118,7 +151,7 @@ export function YourPasskeyRows({
   };
   const make = ps.way === 'make';
   const setupRow =
-    here && !hasHere ? (
+    canCreateHere && !hasHere ? (
       <div className={styles.row} data-row="personal-passkey" data-personal-passkey={ps.way}>
         <span className={styles.passkeySet} aria-hidden="true">
           <Icon name="key" size={18} />
@@ -143,7 +176,28 @@ export function YourPasskeyRows({
       </div>
     ) : null;
 
-  if (mine.length === 0) return setupRow;
+  const migrateRow = hasLegacyPasskeys ? (
+    <div className={styles.row} data-row="personal-passkey-migrate">
+      <span className={styles.passkeySet} aria-hidden="true">
+        <Icon name="key" size={18} />
+      </span>
+      <span className={styles.rowMain}>
+        <span className={styles.rowTitle}>{signInWords.migrateBannerTitle}</span>
+        <span className={styles.rowMeta}>{signInWords.migrateBannerBody}</span>
+      </span>
+      <ButtonLink variant="secondary" size="sm" href="/migrate">
+        {signInWords.runMigration}
+      </ButtonLink>
+    </div>
+  ) : null;
+
+  if (mine.length === 0)
+    return (
+      <>
+        {setupRow}
+        {migrateRow}
+      </>
+    );
   return (
     <>
       {mine.map((p) => (
@@ -173,6 +227,7 @@ export function YourPasskeyRows({
         </div>
       ))}
       {setupRow}
+      {migrateRow}
       {missingNames.length > 0 ? (
         <div className={styles.row} data-row="personal-passkey-all">
           <span className={styles.passkeySet} aria-hidden="true">

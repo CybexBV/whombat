@@ -47,6 +47,8 @@ export const BackupBringBack = z.object({
   verifiedAt: Timestamp.nullable().optional(),
   /** Saving and verification are separate from a successful passkey touch. */
   setup: z.enum(['none', 'saving', 'verify', 'verified']).optional(),
+  /** Credential IDs whose current-generation backup envelope is stored at Control and verified. */
+  verifiedCredentialIds: z.array(BackupPasskeyCredentialId).max(1_000).optional(),
   /** How many of the person's passkeys hold this Whombat's backup key. */
   passkeys: z.number().int().min(0).max(1_000),
   /** When the current backup details were last locked and stored at Whombat's servers; null: not yet. */

@@ -98,6 +98,8 @@ and only Forget (AP-695 on the new page). One Whombat that isn't retired leads w
 
 ## AP-10184 What a row shows and opens
 
+*Partly superseded by `docs/decisions/unified-app.md` UNI-15: on `app.whombat.com`, locked Link Whombats stay in the unified app with an in-app **Unlock** flow (passkey, `/migrate` wizard, 6-letter screen sign-in, or recovery kit) instead of navigating out to `<name>.whombat.app`, the raw subdomain host line is omitted from primary rows, and an emergency “Open box’s own page” link sits behind ⋯.*
+
 The Whombat's letter on its colour, its state at the corner and its agent's head, as the name menu draws it (large, 44
 px); its name; one line; its address; its purpose as a tag in its colour. The line says “Online” only while the page's
 own connection to that Whombat is open, and otherwise what the lists say (AP-9778). Open opens a Whombat this device is

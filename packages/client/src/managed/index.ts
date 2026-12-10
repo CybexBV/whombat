@@ -35,6 +35,7 @@ export * from './own-name';
 export * from './pairing';
 export * from './passkey-backup-key';
 export { passkeyPrfBytes } from './passkey-backup-key';
+export * from './passkey-migration';
 export * from './passkey-setup';
 export * from './passkeys';
 export * from './personal-passkeys';

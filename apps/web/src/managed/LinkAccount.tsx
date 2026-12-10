@@ -10,10 +10,13 @@
 
 import { homeBoxPath, type OwnHomeBoxStore, parseHomeClaimUrl } from '@whombat/client/home-box-app';
 import {
+  type ApplianceRegistry,
   billingRedirectUrl,
   type ControlApi,
   ControlError,
   type ControlSession,
+  claimSecretOfPath,
+  createRegistry,
   LINK_JOURNEY_STEPS,
   LINK_OPEN_FALLBACK_MS,
   type LinkAccount,
@@ -68,10 +71,13 @@ import { webOwnHomeBoxes } from '../features/homeBoxApp/stores';
 import { WhyMultipleWhombats } from '../features/unified/PurposePicker';
 import { ADD_TEXT, BOX_SETUP_TEXT, OWN_NAME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientWords/managed';
 import { currentLocale } from '../i18n/provider';
+import type { ManagedEnvironment } from './connect';
+import type { EndpointKey } from './keys';
 import styles from './managed.module.css';
 import { OwnNameField } from './OwnNameField';
 import nameStyles from './OwnNameField.module.css';
 import { ErrorLine, Field, TermsCheck } from './screens';
+import { WhombatClaimFlow } from './WhombatClaimFlow';
 
 /** As typed: upper case, the dash after four letters, nothing past eight. */
 export function typedLinkCode(input: string): string {
@@ -202,7 +208,8 @@ export type LinkAddress =
   | { kind: 'waiting'; stage: LinkAddressStage }
   | { kind: 'slow' }
   | { kind: 'ready'; url: string; claim: boolean; button: boolean }
-  | { kind: 'home_claim'; device: string; host: string; claim: string };
+  | { kind: 'home_claim'; device: string; host: string; claim: string }
+  | { kind: 'whombat_claim'; device: string; host: string; claim: string; fallbackUrl: string };
 
 /**
  * While a new Whombat is linked, the link page is the setup's first step: the box's page that opens next carries on
@@ -628,6 +635,7 @@ function useLinkAddress(
   open: (url: string) => void,
   homeBox?: string | null,
   ownHomeBoxes?: OwnHomeBoxStore,
+  inlineWhombatClaim = false,
 ): { address: LinkAddress | null; checkAgain: () => void } {
   const [address, setAddress] = useState<LinkAddress | null>(null);
   const [run, setRun] = useState(0);
@@ -686,32 +694,58 @@ function useLinkAddress(
         }
         return;
       }
-      // A Whombat set up already opens asking for your passkey at once (one-passkey.md OPK-08).
-      if (!out.claim)
-        return setAddress({ kind: 'ready', url: withPasskeyAsk(out.url), claim: false, button: true });
-      const url = `${out.url}${ownClaimPrefillHash({ name, email, fromLink: true })}`;
-      setAddress({ kind: 'ready', url, claim: true, button: false });
+      // A Whombat set up already stays inside app.whombat.com instead of bouncing to its subdomain.
+      if (!out.claim) {
+        const host = out.box.host?.trim().toLowerCase() ?? null;
+        const target =
+          inlineWhombatClaim && host ? `/?open=${encodeURIComponent(host)}` : withPasskeyAsk(out.url);
+        return setAddress({ kind: 'ready', url: target, claim: false, button: true });
+      }
+      const fallbackUrl = `${out.url}${ownClaimPrefillHash({ name, email, fromLink: true })}`;
+      if (inlineWhombatClaim && out.box.host) {
+        try {
+          const parsedUrl = new URL(out.url);
+          const secret = claimSecretOfPath(parsedUrl.pathname);
+          if (secret) {
+            setAddress({
+              kind: 'whombat_claim',
+              device: out.box.device,
+              host: parsedUrl.hostname.toLowerCase(),
+              claim: secret,
+              fallbackUrl,
+            });
+            return;
+          }
+        } catch {
+          // Fall through to legacy external open if URL cannot be parsed.
+        }
+      }
+      setAddress({ kind: 'ready', url: fallbackUrl, claim: true, button: false });
       fallback = setTimeout(
-        () => live && setAddress({ kind: 'ready', url, claim: true, button: true }),
+        () => live && setAddress({ kind: 'ready', url: fallbackUrl, claim: true, button: true }),
         LINK_OPEN_FALLBACK_MS,
       );
-      opener.current(url);
+      opener.current(fallbackUrl);
     });
     return () => {
       live = false;
       clearTimeout(fallback);
     };
-  }, [control, device, home, homeBox, ownHomeBoxes, run, name, email]);
+  }, [control, device, home, homeBox, ownHomeBoxes, inlineWhombatClaim, run, name, email]);
   return { address, checkAgain: () => setRun((n) => n + 1) };
 }
 
 export function LinkCodeFlow({
   control,
+  env,
+  keyPair,
+  registry,
   session,
   initialCode,
   initialClaimDevice,
   billingRedirectOrigins,
   onAccount,
+  onOpenBox,
   onOpenHome,
   onInvite,
   onPhone,
@@ -720,13 +754,19 @@ export function LinkCodeFlow({
   ownHomeBoxes,
 }: {
   control: ControlApi;
-  /** Who is signed in: their name and email go along to the claim on the Whombat's own page. */
+  /** Managed environment + browser key, enabling in-tab Whombat claiming without bouncing to `<name>.whombat.app`. */
+  env?: ManagedEnvironment;
+  keyPair?: EndpointKey;
+  registry?: ApplianceRegistry;
+  /** Who is signed in: their name and email go along to the claim. */
   session?: ControlSession;
   initialCode: string | null;
   /** Device id of an unclaimed Whombat Home opened from `/` (`?claim=<device>`) to finish claiming directly. */
   initialClaimDevice?: string | null;
   billingRedirectOrigins?: readonly string[];
   onAccount: () => void;
+  /** Opens a newly claimed Whombat directly inside `app.whombat.com`. */
+  onOpenBox?: (device: string) => void;
   /** Opens a claimed Whombat Home (`/homebox/<box>`). */
   onOpenHome?: (box: string) => void;
   /** Opens the Whombat Home invite page (`/home/join`). */
@@ -745,7 +785,16 @@ export function LinkCodeFlow({
 }) {
   const [code, setCode] = useState(initialCode ?? '');
   const [step, setStep] = useState<LinkStep>({ kind: 'enter' });
-  const { address, checkAgain } = useLinkAddress(control, step, session, openPage, homeBox, ownHomeBoxes);
+  const canInlineClaim = Boolean(env && keyPair && session);
+  const { address, checkAgain } = useLinkAddress(
+    control,
+    step,
+    session,
+    openPage,
+    homeBox,
+    ownHomeBoxes,
+    canInlineClaim,
+  );
   const [resumeClaim, setResumeClaim] = useState<{
     device: string;
     host: string;
@@ -838,6 +887,26 @@ export function LinkCodeFlow({
       setBusy(false);
     }
   };
+  if (address?.kind === 'whombat_claim' && env && keyPair && session) {
+    const activeRegistry = registry ?? createRegistry(session.account.accountId);
+    return (
+      <WhombatClaimFlow
+        env={env}
+        session={session}
+        keyPair={keyPair}
+        registry={activeRegistry}
+        device={address.device}
+        host={address.host}
+        claim={address.claim}
+        fallbackUrl={address.fallbackUrl}
+        onOpenBox={(dev) => {
+          if (onOpenBox) onOpenBox(dev);
+          else onAccount();
+        }}
+        onAccount={onAccount}
+      />
+    );
+  }
   const activeClaim = address?.kind === 'home_claim' ? address : resumeClaim;
   if (activeClaim) {
     return (
@@ -846,6 +915,7 @@ export function LinkCodeFlow({
         host={activeClaim.host}
         claim={activeClaim.claim}
         initialName={session?.account.name ?? ''}
+        control={control}
         onOpenHome={openHome}
         onAccount={onAccount}
         {...(ownHomeBoxes && { ownHomeBoxes })}

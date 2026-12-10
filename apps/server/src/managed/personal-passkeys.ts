@@ -56,12 +56,14 @@ import {
   type PersonalPasskeyRecordInput,
   type PersonalPasskeyRecordOutput,
   type PersonalPasskeyRegisterInput,
+  type PersonalPasskeyRetireLegacyInput,
+  type PersonalPasskeyRetireLegacyOutput,
   personalPasskeyNonce,
   personalPasskeyRpIdFor,
   verifyOwnerPasskey,
   type WebAuthnAuthenticationResponse,
 } from '@whombat/protocol/session';
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { outsideCommandScope } from '../commit/scope';
 import type { Tx } from '../db/client';
@@ -71,12 +73,14 @@ import { ApiError } from '../lib/errors';
 import type { Services } from '../services';
 import { appendApplianceEvent } from './audit';
 import { relockSoon } from './backup-key';
+import { loadBackupKeyState, loadBackupKeys, removeBackupKeysOf } from './backup-key-store';
+import { boxBackupStatus } from './box-backup';
 import type { SessionScope } from './claim';
 import type { SessionTransport } from './direct/transport';
 import { type PasskeyRow, passkeyInvalid } from './passkeys';
 import { linkRuns } from './policy';
 import { ManagerCallError, type ManagerPort, managerUnreachable } from './ports';
-import { type AccountRow, requireEnrolled, type SessionPrincipal } from './trust';
+import { type AccountRow, isMemberSession, requireEnrolled, type SessionPrincipal } from './trust';
 import type { TrustService } from './trust-service';
 
 const STATE_ID = 1;
@@ -690,11 +694,15 @@ export class PersonalPasskeyService {
         .from(appliancePasskeys)
         .where(eq(appliancePasskeys.id, record.credentialId))
         .for('update');
+      // Adopt an existing caller-owned shared `app.whombat.com` credential (`rp_id = null`, same owner handle & key)
+      // in place so migrating owners keep their existing passkey without creating a duplicate item.
+      const adoptingHostedShared =
+        existing !== undefined && existing.rpId === null && verifiedRpId === HOSTED_APP_RP_ID;
       if (
         existing &&
         !existing.removedAt &&
-        (!isPersonalPasskey(existing) ||
-          existing.rpId !== verifiedRpId ||
+        ((!isPersonalPasskey(existing) && !adoptingHostedShared) ||
+          (!adoptingHostedShared && existing.rpId !== verifiedRpId) ||
           existing.ownerHandle !== record.userHandle ||
           !sameKey(record.publicKey, existing.publicKey) ||
           existing.accountId !== account.id)
@@ -708,7 +716,16 @@ export class PersonalPasskeyService {
           .update(appliancePasskeys)
           .set({
             counter: Math.max(existing.counter, info.newCounter),
-            ...(newer ? { ownerRecord: list } : {}),
+            ...(adoptingHostedShared
+              ? {
+                  rpId: verifiedRpId,
+                  userHandle: record.userHandle,
+                  ownerRecord: list,
+                  ownerRecordAcked: null,
+                }
+              : newer
+                ? { ownerRecord: list }
+                : {}),
           })
           .where(eq(appliancePasskeys.id, existing.id))
           .returning();
@@ -764,6 +781,120 @@ export class PersonalPasskeyService {
     });
     this.afterKept();
     return this.trust.passkeys.summary(row, account.name || account.email, viewer);
+  }
+
+  /**
+   * `personalPasskey.retireLegacy` (owner only): removes all of the caller's older passkeys on this box once
+   * `keepCredentialId` is live under `app.whombat.com` and, whenever backups are configured, has a verified backup
+   * key envelope. Refuses with `backup_not_verified` if backups aren't verified yet so migration never strands a backup.
+   */
+  async retireLegacy(
+    viewer: SessionPrincipal,
+    input: z.output<typeof PersonalPasskeyRetireLegacyInput>,
+  ): Promise<PersonalPasskeyRetireLegacyOutput> {
+    const { account, endpoint } = requireEnrolled(viewer);
+    if (isMemberSession(viewer)) {
+      throw new ApiError('forbidden', 'Only the owner can retire older passkeys.', {
+        details: { code: 'owner_only' },
+      });
+    }
+    const now = this.now();
+    // Query local backup status outside the DB transaction so we never hold a transaction across HTTP.
+    const backupStatus = await boxBackupStatus(this.services).catch(() => null);
+    const removed = await this.services.pipeline.transactAccount(async (tx) => {
+      await this.trust.passkeys.lockForNew(tx, account.id);
+      const [keep] = await tx
+        .select()
+        .from(appliancePasskeys)
+        .where(
+          and(
+            eq(appliancePasskeys.id, input.keepCredentialId),
+            eq(appliancePasskeys.accountId, account.id),
+            isNull(appliancePasskeys.removedAt),
+          ),
+        )
+        .for('update');
+      if (!keep || keep.rpId !== HOSTED_APP_RP_ID) throw passkeyInvalid();
+      // Only retire explicit legacy (`whombat.app` and `<box>.whombat.app`) passkeys; keep other `app.whombat.com`
+      // keys and null-`rpId` hosted-app keys (e.g. a phone app's key or another shared key) live.
+      const others = await tx
+        .select()
+        .from(appliancePasskeys)
+        .where(
+          and(
+            eq(appliancePasskeys.accountId, account.id),
+            isNull(appliancePasskeys.removedAt),
+            ne(appliancePasskeys.id, keep.id),
+            isNotNull(appliancePasskeys.rpId),
+            ne(appliancePasskeys.rpId, HOSTED_APP_RP_ID),
+          ),
+        )
+        .for('update');
+      if (others.length === 0) return [];
+      const [backupKeys, keyState] = await Promise.all([
+        loadBackupKeys(tx, this.trust.appliancePeerId),
+        loadBackupKeyState(tx, this.trust.appliancePeerId),
+      ]);
+      const retiringIds = new Set(others.map((r) => r.id));
+      const retiringHasBackup = backupKeys.some((k) => retiringIds.has(k.credentialId));
+      const remoteBackupsConfigured = Boolean(
+        backupStatus?.destination.configured && backupStatus.destination.kind !== 'local',
+      );
+      const backupsConfigured =
+        remoteBackupsConfigured ||
+        keyState?.detailsDigest != null ||
+        backupKeys.some((k) => k.envelope !== null);
+      const paperCurrent =
+        keyState?.paperDigest != null &&
+        keyState.detailsDigest != null &&
+        keyState.paperDigest === keyState.detailsDigest;
+      if (retiringHasBackup || (backupsConfigured && !paperCurrent)) {
+        const keepKey = backupKeys.find((k) => k.credentialId === keep.id);
+        const expectedGen =
+          backupStatus?.kitGeneration ?? backupKeys.reduce((max, k) => Math.max(max, k.generation ?? 0), 0);
+        // Compare against the newest stored envelope's `lockedDigest` (never `detailsDigest`, which hashes only secrets).
+        const currentStored = backupKeys
+          .filter(
+            (k) =>
+              k.storedAt != null &&
+              k.lockedDigest != null &&
+              (expectedGen === 0 || k.generation === expectedGen),
+          )
+          .sort((a, b) => (b.lockedAt?.getTime() ?? 0) - (a.lockedAt?.getTime() ?? 0));
+        const latestLockedDigest = currentStored[0]?.lockedDigest ?? null;
+        const generationOk = expectedGen === 0 || keepKey?.generation === expectedGen;
+        const digestOk = latestLockedDigest === null || keepKey?.lockedDigest === latestLockedDigest;
+        if (!keepKey?.envelope || !keepKey.storedAt || !keepKey.verifiedAt || !generationOk || !digestOk) {
+          throw new ApiError(
+            'conflict',
+            'Verify your backups with your new passkey before retiring older passkeys.',
+            { details: { code: 'backup_not_verified' } },
+          );
+        }
+      }
+      for (const row of others) {
+        await tx
+          .update(appliancePasskeys)
+          .set({ removedAt: now, removedByAccountId: account.id })
+          .where(eq(appliancePasskeys.id, row.id));
+        await removeBackupKeysOf(tx, row.id, account.id);
+        await appendApplianceEvent(tx, this.services.custody, {
+          type: 'passkey.removed',
+          actorAccountId: account.id,
+          endpointId: endpoint.id,
+          payload: {
+            credentialId: row.id,
+            accountId: row.accountId,
+            byAccountId: account.id,
+            synced: row.backupEligible,
+          },
+          at: now,
+        });
+      }
+      return others.map((r) => ({ id: r.id, rpId: r.rpId, name: r.name }));
+    });
+    if (removed.length > 0) this.trust.boxPasskeys.declareSoon();
+    return { removed };
   }
 
   /** A passkey was kept: its list goes to control, and the backup credentials control may keep are declared again. */
@@ -943,4 +1074,6 @@ export const PERSONAL_PASSKEY_SESSION_HANDLERS = {
     c.trust.personalPasskeys.record(c.principal, c.session, input),
   'personalPasskey.link': (c: Context, input: z.output<typeof PersonalPasskeyLinkInput>) =>
     c.trust.personalPasskeys.link(c.principal, c.session, input),
+  'personalPasskey.retireLegacy': (c: Context, input: z.output<typeof PersonalPasskeyRetireLegacyInput>) =>
+    c.trust.personalPasskeys.retireLegacy(c.principal, input),
 } as const;

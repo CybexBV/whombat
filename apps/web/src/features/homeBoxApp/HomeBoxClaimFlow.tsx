@@ -30,10 +30,14 @@ import {
 } from '@whombat/client/home-box-app';
 import { useHomeConnectionState, useHomePasskeySetup } from '@whombat/client/home-box-app/react';
 import {
+  bindYourKey,
+  type ControlApi,
   type PasskeyPlatform,
   type PersonalPasskeyListStore,
   personalPasskeyWords,
+  type YourKeyHint,
 } from '@whombat/client/managed';
+import { HOSTED_APP_RP_ID } from '@whombat/protocol/session';
 import { type FormEvent, type Ref, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AuthLayout, type AuthStep } from '../../app/auth/AuthLayout';
 import { Button } from '../../components/Button';
@@ -89,6 +93,8 @@ export interface HomeBoxClaimFlowProps {
   onOpenHome: (box: string) => void;
   /** Back to Your Whombats. */
   onAccount: () => void;
+  /** Optional control client to respect and save the account's `yourKey` hint. */
+  control?: Partial<Pick<ControlApi, 'session' | 'yourKey' | 'setYourKey'>>;
   /** Overrides for tests. */
   identity?: HomeIdentityStore;
   ownHomeBoxes?: OwnHomeBoxStore;
@@ -106,6 +112,7 @@ export function HomeBoxClaimFlow({
   initialName = '',
   onOpenHome,
   onAccount,
+  control,
   identity,
   ownHomeBoxes,
   joinDirect = joinDirectly,
@@ -203,6 +210,7 @@ export function HomeBoxClaimFlow({
         platform={passkeyPlatform === undefined ? PASSKEYS : passkeyPlatform}
         list={passkeyList === undefined ? PERSONAL_LIST : passkeyList}
         rpId={passkeyRpId ?? pageHomePasskeyRpId()}
+        control={control}
         onDone={() => onOpenHome(claimed.box)}
       />
     );
@@ -309,6 +317,7 @@ function ClaimPasskeyStep({
   platform,
   list,
   rpId,
+  control,
   onDone,
 }: {
   box: string;
@@ -319,6 +328,7 @@ function ClaimPasskeyStep({
   platform: Pick<PasskeyPlatform, 'create' | 'get' | 'prf' | 'forget'> | null;
   list: PersonalPasskeyListStore | null;
   rpId?: string | undefined;
+  control?: Partial<Pick<ControlApi, 'session' | 'yourKey' | 'setYourKey'>> | undefined;
   onDone: () => void;
 }) {
   const { tag } = useWebI18n();
@@ -326,6 +336,29 @@ function ClaimPasskeyStep({
   const p = words.passkey;
   const setup = personalPasskeyWords(tag).setup;
   const [connection, setConnection] = useState<HomeConnection | null>(null);
+  const [yourKey, setYourKey] = useState<YourKeyHint | null | undefined>(undefined);
+  const [accountId, setAccountId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    if (control?.yourKey) {
+      void control.yourKey().then(
+        (k) => live && setYourKey(k),
+        () => live && setYourKey(null),
+      );
+    } else {
+      setYourKey(null);
+    }
+    if (control?.session) {
+      void control.session().then(
+        (s) => live && setAccountId(s?.account.accountId ?? null),
+        () => live && setAccountId(null),
+      );
+    }
+    return () => {
+      live = false;
+    };
+  }, [control]);
 
   useEffect(() => {
     const idStore = identity ?? webHomeIdentity();
@@ -353,8 +386,16 @@ function ClaimPasskeyStep({
     name: browserLabel(),
     list,
     ...(rpId && { rpId }),
+    hasExistingKey: yourKey === undefined ? null : yourKey !== null || Boolean(list?.get()),
+    credentialId: yourKey?.credentialId ?? null,
+    bindAccountId: accountId,
     locale: tag,
-    onDone: () => onDone(),
+    onDone: (_way, yourKeyBind) => {
+      if (yourKeyBind && rpId === HOSTED_APP_RP_ID) {
+        void bindYourKey(control, yourKeyBind);
+      }
+      onDone();
+    },
   });
   const make = ps.way === 'make';
   const ready = state.phase === 'open';

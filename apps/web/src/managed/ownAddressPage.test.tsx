@@ -43,6 +43,7 @@ const T = ownAddressWords('en');
 afterEach(() => {
   keys.load.mockReset();
   localStorage.clear();
+  sessionStorage.clear();
   window.history.replaceState(null, '', '/');
 });
 
@@ -97,14 +98,14 @@ describe('an unclaimed box at its own address', () => {
     expect(screen.queryByLabelText(COMMUNITY_TEXT.account.name)).toBeNull();
     await user.type(screen.getByLabelText(COMMUNITY_TEXT.claim.letters), world.faults.ownLetters() as string);
     await user.click(screen.getByRole('button', { name: COMMUNITY_TEXT.claim.next }));
-    expect(await screen.findByRole('heading', { name: T.passkey.title }, { timeout: 5_000 })).toBeTruthy();
+    // On a box subdomain, step 3 hands off passkey setup to app.whombat.com instead of making a legacy subdomain key.
+    expect(
+      await screen.findByRole('button', { name: 'Open in app.whombat.com' }, { timeout: 5_000 }),
+    ).toBeTruthy();
     expect(screen.getByText(boxSetupText('en').stepLabel(2, 4))).toBeTruthy();
-    // Made, it goes on by itself to Set up your AI in the app: no Continue, no backups step.
-    await user.click(screen.getByRole('button', { name: T.passkey.make }));
+    await user.click(screen.getByRole('button', { name: 'Later' }));
     await vi.waitFor(() => expect(window.location.pathname).toBe('/connect-ai'), { timeout: 5_000 });
-    expect(boxPasskey.create).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('heading', { name: T.passkey.title })).toBeNull();
-    expect(screen.queryByRole('button', { name: T.passkey.next })).toBeNull();
+    expect(boxPasskey.create).not.toHaveBeenCalled();
 
     // A service's sign-in comes back to the address: the code goes only to the box, out of the address at once, and
     // the page goes where the box says.
@@ -161,7 +162,7 @@ describe('an unclaimed box at its own address', () => {
 });
 
 describe('a box with the shared route at its own address (Home today, design §7.5)', () => {
-  it('offers its passkey to sign in, and never the setup’s words', async () => {
+  it('shows the calm app.whombat.com redirect interstitial by default and opens the direct sign-in on emergency bypass', async () => {
     keys.load.mockResolvedValue({ peerId: fakePeerId('chrome-at-home'), identity: {} });
     const home: BoxEnvironment = {
       identity: async () => ({ v: 1, appliance: fakePeerId('home'), edition: 'commercial', claimed: true }),
@@ -172,6 +173,8 @@ describe('a box with the shared route at its own address (Home today, design §7
       ownAddress: () => FAKE_OWN_HOST,
     };
     render(<BoxRoot env={home} />);
+    expect(await screen.findByRole('link', { name: 'Open in app.whombat.com' })).toBeTruthy();
+    await userEvent.click(screen.getByTestId('subdomain-emergency-direct'));
     expect(await screen.findByRole('button', { name: T.join.use })).toBeTruthy();
     expect(screen.queryByText(T.passkey.words, { exact: false })).toBeNull();
     expect(screen.queryByText(T.hosted.accountPasskeyWords, { exact: false })).toBeNull();
@@ -181,6 +184,7 @@ describe('a box with the shared route at its own address (Home today, design §7
   });
 
   it('skips GET /v1/direct when the browser is already pinned and enrolled', async () => {
+    window.history.replaceState(null, '', '/?direct=1');
     const peerId = COMMUNITY_APPLIANCE;
     createRegistry('box').put({
       ...pinnedRecord({ device: peerId, orgId: 'box', name: null, peerId, source: 'box' }),
@@ -206,6 +210,7 @@ describe('a box with the shared route at its own address (Home today, design §7
   });
 
   it('loads the endpoint key in parallel with GET /v1/direct on a first visit', async () => {
+    window.history.replaceState(null, '', '/?direct=1');
     const peerId = fakePeerId('home-first');
     let releaseIdentity!: () => void;
     const identityGate = new Promise<void>((r) => {
@@ -229,6 +234,7 @@ describe('a box with the shared route at its own address (Home today, design §7
   });
 
   it('re-checks /v1/direct when Back is clicked on the identity stop screen after a fast-boot mismatch', async () => {
+    window.history.replaceState(null, '', '/?direct=1');
     const user = userEvent.setup();
     const peerId = COMMUNITY_APPLIANCE;
     createRegistry('box').put({
@@ -260,6 +266,7 @@ describe('a box with the shared route at its own address (Home today, design §7
   });
 
   it('does not remount ApplianceApp or re-dial while /v1/direct is pending after not_enrolled', async () => {
+    window.history.replaceState(null, '', '/?direct=1');
     const peerId = COMMUNITY_APPLIANCE;
     createRegistry('box').put({
       ...pinnedRecord({ device: peerId, orgId: 'box', name: 'Home', peerId, source: 'box' }),
@@ -349,7 +356,7 @@ describe('the account’s list and its link code', () => {
     expect(screen.getByRole('button', { name: new RegExp(`^${HOME_TEXT.add}`) })).toBeTruthy();
   });
 
-  it('shows the code once the terms are agreed, with its countdown and the account passkey’s words', async () => {
+  it('shows the code once the terms are agreed, with its countdown and without retired account-passkey setup', async () => {
     const user = userEvent.setup();
     const createWhombatLink = vi.fn(async () => ({ code: 'ABCD-EFGH', expiresAt: '2026-11-18T12:10:00Z' }));
     render(
@@ -368,6 +375,6 @@ describe('the account’s list and its link code', () => {
     expect((await screen.findByTestId('whombat-link-code')).textContent).toBe('ABCD-EFGH');
     expect(screen.getByText(T.hosted.left('9:59'))).toBeTruthy();
     expect(createWhombatLink).toHaveBeenCalledWith('org_burrowhq', { version: expect.any(String) });
-    expect(screen.getByText(T.hosted.accountPasskeyWords, { exact: false })).toBeTruthy();
+    expect(document.querySelector('[data-account-passkey]')).toBeNull();
   });
 });
