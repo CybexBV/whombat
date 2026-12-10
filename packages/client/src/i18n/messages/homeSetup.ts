@@ -25,6 +25,11 @@ export const HOME_SETUP_WORDS = treeCatalogs(
         charger: 'Car charger',
         menerga: 'Ventilation (Menerga)',
         shelly: 'Shellys',
+        zigbee: 'Zigbee',
+        hue: 'Philips Hue',
+        matter: 'Matter',
+        homewizard: 'HomeWizard',
+        p1: 'P1 smart meter',
       },
       states: {
         off: 'Off',
@@ -284,6 +289,11 @@ export const HOME_SETUP_WORDS = treeCatalogs(
         charger: 'Laadpaal',
         menerga: 'Ventilatie (Menerga)',
         shelly: 'Shellys',
+        zigbee: 'Zigbee',
+        hue: 'Philips Hue',
+        matter: 'Matter',
+        homewizard: 'HomeWizard',
+        p1: 'Slimme P1-meter',
       },
       states: {
         off: 'Uit',

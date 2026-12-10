@@ -1311,6 +1311,11 @@ export function buildSettings(state: FakeHomeState, version: string): HomeBoxSet
     victron: 5,
     charger: 10,
     menerga: 30,
+    zigbee: null,
+    hue: null,
+    matter: null,
+    homewizard: 5,
+    p1: null,
   };
   for (const maker of MAKERS) {
     const count = state.devices.filter((d) => d.maker === maker).length;

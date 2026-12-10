@@ -90,6 +90,8 @@ function readingsEqual(a: Reading | null, b: Reading | null): boolean {
       return b.kind === 'presence' && a.present === b.present;
     case 'state':
       return b.kind === 'state' && a.state === b.state;
+    case 'colour':
+      return b.kind === 'colour' && a.hue === b.hue && a.saturation === b.saturation;
   }
 }
 

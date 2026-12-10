@@ -70,6 +70,8 @@ export function formatHomeReading(reading: Reading | null, locale?: string | nul
       return reading.present ? w.readings.present : w.readings.absent;
     case 'state':
       return formatHomeStateWord(reading.state, locale);
+    case 'colour':
+      return `${formatHomeNumber(Math.round(reading.hue), 0, locale)}° · ${formatHomeNumber(Math.round(reading.saturation), 0, locale)} %`;
     case 'number':
       switch (reading.unit) {
         case '°C':
@@ -85,8 +87,11 @@ export function formatHomeReading(reading: Reading | null, locale?: string | nul
         case 'm/s':
         case 'mm/h':
           return `${formatHomeNumber(reading.value, 1, locale)} ${reading.unit}`;
+        case 'm³':
+          return `${formatHomeNumber(reading.value, 2, locale)} m³`;
         case 'lx':
         case 'h':
+        case 'K':
           return `${formatHomeNumber(Math.round(reading.value), 0, locale)} ${reading.unit}`;
       }
   }
