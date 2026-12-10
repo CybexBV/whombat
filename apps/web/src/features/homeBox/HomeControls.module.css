@@ -534,3 +534,139 @@
     flex: 1 1 100%;
   }
 }
+
+/* A light's colour temperature: the track runs warm to cool, no fill. */
+.warmth .track {
+  height: 8px;
+}
+
+.warmth .knob {
+  border-color: var(--ink2);
+}
+
+/* A light's colour: a swatch that opens the disc. */
+.colourWrap {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.swatch {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--line2);
+  border-radius: 50%;
+  background: var(--sf2);
+  box-shadow: inset 0 0 0 2px var(--sf);
+  cursor: pointer;
+}
+
+.swatch:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.swatch[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Waiting for the light: outlined dashed, as a waiting knob is. */
+.pendSwatch {
+  border: 2px dashed var(--ink2);
+}
+
+.colourPanel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 232px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+  box-shadow: var(--shadow-pane);
+}
+
+.disc {
+  position: relative;
+  align-self: center;
+  width: 176px;
+  height: 176px;
+  border-radius: 50%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.discKnob {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  box-sizing: border-box;
+  margin: -11px 0 0 -11px;
+  border: 3px solid var(--sf);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1px var(--line2),
+    var(--shadow-segment-lift);
+  pointer-events: none;
+}
+
+.colourSliders {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.colourRange {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+.colourRange input[type="range"] {
+  width: 100%;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  appearance: none;
+  cursor: pointer;
+}
+
+.colourRange input[type="range"]:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+}
+
+.colourRange input[type="range"]::-webkit-slider-thumb {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--ink2);
+  border-radius: 50%;
+  background: var(--sf);
+  appearance: none;
+}
+
+.colourRange input[type="range"]::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  border: 2px solid var(--ink2);
+  border-radius: 50%;
+  background: var(--sf);
+}
+
+.colourRange .slider {
+  width: 100%;
+}
+
+/* A light's swatch beside its switch. */
+.tgColour {
+  gap: 12px;
+}

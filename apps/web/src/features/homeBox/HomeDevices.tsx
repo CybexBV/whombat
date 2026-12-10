@@ -24,6 +24,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
 import { useHomeApi, useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
+import { DeviceVoiceCard, homeVoiceShown } from '../homeBoxApp/HomeVoice';
 import { HomeBrandMark } from './HomeBrandMark';
 import { DeviceManageCard } from './HomeManage';
 import styles from './HomeSection.module.css';
@@ -280,6 +281,7 @@ export function DevicePageView({
   banner: ReactNode;
 }) {
   const homeBox = useHomeApi();
+  const here = useHomeBoxHere();
   const q = useHomeDevice(homeBox, device);
   const { ctx } = useHomeControls();
   const view = q.data ? homeDevicePageView(q.data, o, ctx) : null;
@@ -513,6 +515,7 @@ export function DevicePageView({
               initialKind={q.data.device.kind}
               initialRoom={q.data.device.room}
             />
+            {homeVoiceShown(here) ? <DeviceVoiceCard here={here} device={q.data.device} o={o} /> : null}
           </>
         ) : null}
       </div>

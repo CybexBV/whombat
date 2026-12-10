@@ -6,7 +6,10 @@
 
 import { Link } from '@tanstack/react-router';
 import {
+  colourAtPoint,
+  colourHex,
   type HomeChoicesView,
+  type HomeColourView,
   type HomeControlContext,
   type HomeControlLine,
   type HomeControlNote,
@@ -17,8 +20,11 @@ import {
   type HomeStopView,
   type HomeSwitchView,
   type HomeValueControlRowView,
+  kelvinHex,
   type PairedBox,
   type PauseState,
+  pointOfColour,
+  roundColour,
   snapToRange,
 } from '@whombat/client/home-box';
 import { useHomeControl, useHomeControlRefusals } from '@whombat/client/home-box/react';
@@ -29,6 +35,7 @@ import {
   type PointerEvent,
   type ReactNode,
   useContext,
+  useEffect,
   useId,
   useMemo,
   useRef,
@@ -165,6 +172,8 @@ export function ControlView({ control }: { control: HomeControlView }) {
       return <ControlStepper view={control} />;
     case 'choices':
       return <ControlChoices view={control} />;
+    case 'colour':
+      return <ControlColour view={control} />;
   }
 }
 
@@ -242,7 +251,7 @@ export function ControlSlider({ view }: { view: HomeSliderView }) {
   return (
     <>
       <span
-        className={cx(c.slider, view.lit && c.lit)}
+        className={cx(c.slider, view.lit && c.lit, view.track && c.warmth)}
         role="slider"
         tabIndex={0}
         aria-label={view.label}
@@ -280,8 +289,14 @@ export function ControlSlider({ view }: { view: HomeSliderView }) {
           act.release(view.target, v);
         }}
       >
-        <span ref={track} className={c.track}>
-          <i style={{ width: `${pos(drag ?? view.now)}%` }} />
+        <span
+          ref={track}
+          className={c.track}
+          style={
+            view.track ? { background: `linear-gradient(to right, ${view.track.join(', ')})` } : undefined
+          }
+        >
+          {view.track ? null : <i style={{ width: `${pos(drag ?? view.now)}%` }} />}
         </span>
         {drag !== null ? (
           <span className={c.bubble} style={{ left: `${pos(drag)}%` }} aria-hidden="true">
@@ -427,6 +442,173 @@ export function ControlChoices({ view }: { view: HomeChoicesView }) {
           </>
         ) : null}
       </Modal>
+    </>
+  );
+}
+
+/* A light's colour --------------------------------------------------------------------------------------------- */
+
+/** The colour disc's hues, red at the right going anticlockwise, as `colourAtPoint` reads it. */
+const WHEEL = `conic-gradient(from 90deg, ${[0, 300, 240, 180, 120, 60, 0].map((h) => `hsl(${h} 100% 50%)`).join(', ')})`;
+const HUES = `linear-gradient(to right, ${[0, 60, 120, 180, 240, 300, 360].map((h) => `hsl(${h} 100% 50%)`).join(', ')})`;
+const STEP_HUE = 5;
+
+/**
+ * A light's colour on a row or a device's page: a swatch of what it reports (hollow while what was asked waits) that
+ * opens the colour disc, and with `warmth` the colour temperature slider under it (a room's row). A white light with a
+ * colour temperature only (`view` null) opens the slider alone, its swatch the white it gives.
+ */
+export function ControlColour({
+  view,
+  warmth,
+}: {
+  view: HomeColourView | null;
+  warmth?: HomeSliderView | null;
+}) {
+  const whyId = useId();
+  const panelId = useId();
+  const wrap = useRef<HTMLSpanElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  // Open, it closes on a click outside it or on Escape, back on its swatch.
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: globalThis.PointerEvent) => {
+      if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setOpen(false);
+      button.current?.focus();
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  const lead = view ?? warmth;
+  if (!lead) return null;
+  const hex = view ? view.hex : warmth ? kelvinHex(warmth.want ?? warmth.now) : null;
+  const pending = view ? view.want !== null : warmth?.want !== null;
+  return (
+    <span ref={wrap} className={c.colourWrap}>
+      <button
+        ref={button}
+        type="button"
+        className={cx(c.swatch, pending && c.pendSwatch)}
+        style={hex ? { background: hex } : undefined}
+        aria-label={view ? `${view.pickLabel}: ${view.label}` : lead.label}
+        aria-expanded={open}
+        aria-controls={panelId}
+        aria-disabled={lead.disabled || undefined}
+        aria-describedby={lead.disabled ? whyId : undefined}
+        data-home-control="colour"
+        data-home-control-value={lead.target.value}
+        onClick={() => {
+          if (!lead.disabled) setOpen((v) => !v);
+        }}
+      />
+      <Why id={whyId} text={lead.disabledWhy} />
+      {open && !lead.disabled ? (
+        <div id={panelId} className={c.colourPanel} data-home-colour-panel="">
+          {view ? <ColourPicker view={view} /> : null}
+          {warmth ? (
+            <div className={c.colourRange}>
+              <span>{warmth.textOf(warmth.want ?? warmth.now)}</span>
+              <ControlSlider view={warmth} />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </span>
+  );
+}
+
+/**
+ * The colour disc, with a slider each for colour and strength for the keyboard. Dragging sends as a dimmer does,
+ * paced, and once more when let go.
+ */
+function ColourPicker({ view }: { view: HomeColourView }) {
+  const { act } = useHomeControls();
+  const disc = useRef<HTMLSpanElement>(null);
+  const [drag, setDrag] = useState<{ hue: number; saturation: number } | null>(null);
+  const shown = drag ?? view.want ?? view.now ?? { hue: 0, saturation: 0 };
+  const at = (e: PointerEvent) => {
+    const box = disc.current?.getBoundingClientRect();
+    if (!box || box.width === 0) return shown;
+    return colourAtPoint((e.clientX - box.left) / box.width, (e.clientY - box.top) / box.height);
+  };
+  const move = (next: { hue: number; saturation: number }) => {
+    setDrag(next);
+    act.drag(view.target, next);
+  };
+  const letGo = (next: { hue: number; saturation: number }) => {
+    setDrag(null);
+    act.release(view.target, roundColour(next));
+  };
+  const knob = pointOfColour(shown);
+  return (
+    <>
+      <span
+        ref={disc}
+        className={c.disc}
+        style={{ background: `radial-gradient(closest-side, hsl(0 0% 100%), hsl(0 0% 100% / 0)), ${WHEEL}` }}
+        aria-hidden="true"
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          e.preventDefault();
+          e.currentTarget.setPointerCapture?.(e.pointerId);
+          move(at(e));
+        }}
+        onPointerMove={(e) => {
+          if (drag !== null) move(at(e));
+        }}
+        onPointerUp={(e) => {
+          if (drag !== null) letGo(at(e));
+        }}
+        onPointerCancel={() => {
+          if (drag !== null) letGo(drag);
+        }}
+      >
+        <span
+          className={c.discKnob}
+          style={{ left: `${knob.x * 100}%`, top: `${knob.y * 100}%`, background: colourHex(shown) }}
+        />
+      </span>
+      <div className={c.colourSliders}>
+        <label className={c.colourRange}>
+          <span>{view.hueLabel}</span>
+          <input
+            type="range"
+            min={0}
+            max={359}
+            step={STEP_HUE}
+            value={Math.round(shown.hue) % 360}
+            style={{ background: HUES }}
+            onChange={(e) => move({ ...shown, hue: Number(e.target.value) })}
+            onPointerUp={() => letGo(shown)}
+            onKeyUp={() => letGo(shown)}
+          />
+        </label>
+        <label className={c.colourRange}>
+          <span>{view.saturationLabel}</span>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={STEP_HUE}
+            value={Math.round(shown.saturation)}
+            style={{
+              background: `linear-gradient(to right, hsl(0 0% 100%), ${colourHex({ hue: shown.hue, saturation: 100 })})`,
+            }}
+            onChange={(e) => move({ ...shown, saturation: Number(e.target.value) })}
+            onPointerUp={() => letGo(shown)}
+            onKeyUp={() => letGo(shown)}
+          />
+        </label>
+      </div>
     </>
   );
 }
