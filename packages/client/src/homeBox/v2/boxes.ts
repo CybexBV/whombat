@@ -5,17 +5,7 @@
  * way to try is not a way that works: only a session that answers says a home is reachable. Pure, so the web and the
  * phone show the same list.
  */
-import {
-  BoxHandle,
-  Fingerprint,
-  HOME_IN_WHOMBAT,
-  type HomeRole,
-  type LinkedBox,
-  type LinkJob,
-  Name,
-  PeerIdString,
-  Timestamp,
-} from '@whombat/home-api/v2';
+import { BoxHandle, Fingerprint, HOME_IN_WHOMBAT, Name, PeerIdString, Timestamp } from '@whombat/home-api/v2';
 import { z } from 'zod';
 
 /** What the apps call a Home box in code, next to a Whombat (`appliance`). */
@@ -53,36 +43,12 @@ export const OwnHomeBoxes = z.object({
 });
 export type OwnHomeBoxes = z.infer<typeof OwnHomeBoxes>;
 
-/** One Whombat of the person's pool and the Home boxes it answered for them (`boxes`), as older Whombats still do. */
-export interface WhombatLinks {
-  /** Its device id in the pool. */
-  device: string;
-  name: string;
-  /** It answers now (the pool's `open`). */
-  online: boolean;
-  /** Its `boxes` answer; null while not known (offline, older than `HOME_V2_MINOR`, or the person isn't its owner). */
-  boxes: readonly LinkedBox[] | null;
-}
-
 /** A way the app may try to reach a Home box now. */
 export type HomeBoxReach =
   /** Straight to the Home box on the home network: the phone app only. */
   | { route: 'home_network'; address: string; handle: string }
-  /** A sealed tunnel through one of the person's Whombats whose link is up. */
-  | { route: 'whombat'; device: string }
   /** Through the Home box's own Link (its own address or Whombat's relay). */
   | { route: 'own_link'; host?: string | null; device?: string | null };
-
-/** One Whombat of the person's that links a Home box, for the Home box's page. */
-export interface HomeBoxVia {
-  device: string;
-  name: string;
-  /** The Whombat's link to the Home box: `unknown` while the Whombat itself doesn't answer. */
-  link: 'connected' | 'unreachable' | 'unknown';
-  /** Since when the link is in that state; null when unknown. */
-  since: string | null;
-  jobs: readonly LinkJob[];
-}
 
 export interface HomeBoxEntry {
   kind: typeof HOME_BOX_KIND;
@@ -96,14 +62,7 @@ export interface HomeBoxEntry {
    */
   state: 'ready' | 'waiting';
   until: string | null;
-  /** Who the person is there, as a linking Whombat last heard; null until known (the sealed session says it too). */
-  you: { person: string; name: string; role: HomeRole } | null;
-  /** The person's Whombats that link it, in the pool's order. */
-  via: HomeBoxVia[];
-  /**
-   * What the app tries now, in order: the home network, the Home box's own Link, then Whombats whose link is up. A Home
-   * box works on its own: a Whombat is only the way when neither of its own ways answers.
-   */
+  /** What the app tries now, in order: the home network, then the Home box's own Link. */
   reach: HomeBoxReach[];
 }
 
@@ -133,8 +92,6 @@ export function homeBoxEntries(input: { own: readonly OwnHomeBox[]; app: 'phone'
       name: own.name,
       state: 'ready',
       until: null,
-      you: null,
-      via: [],
       reach,
     });
   }

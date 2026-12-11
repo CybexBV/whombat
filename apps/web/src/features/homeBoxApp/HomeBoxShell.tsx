@@ -174,12 +174,12 @@ interface FootProps {
 }
 
 /** Who the person is here: their name and role as the Home box knows them, the session's when it's open. */
-function useYouHere({ entry, connection }: FootProps['here']) {
+function useYouHere({ connection }: FootProps['here']) {
   const app = useHomeAppApi(connection);
   const state = useHomeConnectionState(connection);
   const open = state.phase === 'open';
   const me = useHomeMe(app, open);
-  const you = me.data ?? (open ? state.you : entry.you);
+  const you = me.data ?? (open ? state.you : null);
   return { app, open, you };
 }
 
@@ -239,7 +239,6 @@ function HomeBoxPage({ entry, hub, w }: { entry: HomeBoxEntry; hub: HomeBoxHub; 
     state,
     {
       home,
-      viaName: () => null,
       hadOpen: hadOpen.current,
       ways: entry.reach.length,
       app: 'web',

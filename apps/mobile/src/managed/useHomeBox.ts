@@ -130,5 +130,5 @@ export function useHomeMe(): string | null {
 
 /** The name a shared Home box writes for this person, so a change of their own reads “You set …”. */
 export function homeBoxMe(scope: HomeBoxHere): string | null {
-  return (scope.state.phase === 'open' ? scope.state.you.name : null) ?? scope.entry?.you?.name ?? null;
+  return scope.state.phase === 'open' ? scope.state.you.name : null;
 }

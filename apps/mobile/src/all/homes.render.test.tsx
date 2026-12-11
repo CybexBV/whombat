@@ -30,8 +30,6 @@ const ENTRY: HomeBoxEntry = {
   name: 'Linden Lane',
   state: 'ready',
   until: null,
-  you: null,
-  via: [],
   reach: [{ kind: 'own_link' } as never],
 };
 

@@ -55,8 +55,7 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
   const w = words.settings;
   const [wholeKey, setWholeKey] = useState(false);
   if (!here) return null;
-  const fingerprint = here.entry?.fingerprint ?? here.linked?.fingerprint ?? null;
-  const version = here.linked?.state === 'linked' ? here.linked.version : null;
+  const fingerprint = here.entry?.fingerprint ?? null;
   // The short form, as the name menu says a Home box nobody has named yet.
   const short = fingerprint ? homeBoxName({ name: null, fingerprint }) : '';
   const role = here.role ? homeRoleView(here.role, rawLocale) : null;
@@ -103,7 +102,7 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
       ) : null}
       <HomeYouPart />
       <Card label={w.about}>
-        <Row first title={here.name} meta={version ? `${t('homeBoxApp.version')} ${version}` : null} />
+        <Row first title={here.name} meta={null} />
         {fingerprint ? (
           <Touchable
             onPress={() => setWholeKey((v) => !v)}

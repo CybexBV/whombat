@@ -2,7 +2,7 @@ import { HOME_BOX } from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
 import { type HomeBoxEntry, homeBoxEntries, type OwnHomeBox } from '../homeBox/v2/boxes';
 import { homeSince } from '../homeBox/when';
-import { homeBoxOpens, manageHomeRows } from './menu';
+import { homeBoxOpens } from './menu';
 import {
   homeBoxHandleOf,
   homeBoxOwnHost,
@@ -139,11 +139,5 @@ describe('invites and frames', () => {
     const entry = entryOf({ ...known, ownLink: true, host: 'linden.whombat.app' });
     expect(homeBoxOpens(entry)).toBe(true);
     expect(homeBoxOpens(entryOf(known))).toBe(false);
-    const rows = manageHomeRows({
-      own: [{ ...known, ownLink: true, host: 'linden.whombat.app' }],
-      app: 'web',
-    });
-    expect(rows[0]).toMatchObject({ box: HOME_BOX.key, opens: true });
-    expect(manageHomeRows({ own: [known], app: 'web' })[0]).toMatchObject({ opens: false });
   });
 });

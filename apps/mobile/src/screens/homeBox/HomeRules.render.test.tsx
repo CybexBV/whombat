@@ -125,15 +125,10 @@ function hereFor(as: FakeHomePerson, options: { minor?: number; hold?: boolean }
   const here: HomeBoxHere = {
     box: fake.box,
     entry,
-    linked: null,
     name,
     connection: fake.connection,
     state,
-    view: homeConnectionView(
-      state,
-      { home: name, viaName: () => HOME_WHOMBAT.name, hadOpen: true, ways: 1, app: 'phone' },
-      'en',
-    ),
+    view: homeConnectionView(state, { home: name, hadOpen: true, ways: 1, app: 'phone' }, 'en'),
     app,
     api: homeSessionApi({
       app,
@@ -141,7 +136,6 @@ function hereFor(as: FakeHomePerson, options: { minor?: number; hold?: boolean }
     }),
     role: as,
     powers: homePowers(as),
-    viaName: () => HOME_WHOMBAT.name,
     forget: () => {},
   };
   const release = () => {
@@ -437,11 +431,7 @@ describe('a Home box that doesn’t know this phone', () => {
   it('says so once, for this phone, with what to do and no tabs or Try again', async () => {
     const { here } = hereFor('owner');
     const state = { phase: 'refused', refusal: { t: 'app_refused', reason: 'unknown_key' } } as const;
-    const view = homeConnectionView(
-      state,
-      { home: here.name, viaName: () => null, hadOpen: false, ways: 1, app: 'phone' },
-      'en',
-    );
+    const view = homeConnectionView(state, { home: here.name, hadOpen: false, ways: 1, app: 'phone' }, 'en');
     const { screen, navigation } = await drawHome({ ...here, state, view });
     const words = homeBoxAppWords('en').session;
     expect(screen.texts()).toContain(view.line);
@@ -461,11 +451,7 @@ describe('a Home box that doesn’t know this phone', () => {
   it('offers to sign in with the person’s passkey, asked under the hosted app’s RP ID first', async () => {
     const { here } = hereFor('owner');
     const state = { phase: 'refused', refusal: { t: 'app_refused', reason: 'unknown_key' } } as const;
-    const view = homeConnectionView(
-      state,
-      { home: here.name, viaName: () => null, hadOpen: false, ways: 1, app: 'phone' },
-      'en',
-    );
+    const view = homeConnectionView(state, { home: here.name, hadOpen: false, ways: 1, app: 'phone' }, 'en');
     const get = vi.fn(async () => {
       throw new PasskeyCancelled();
     });

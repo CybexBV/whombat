@@ -4,7 +4,7 @@
  * never what a stored address suggests. Pure, so the web and the phone say the same.
  */
 import { shortFingerprint } from '@whombat/home-api/v2';
-import { type HomeBoxEntry, type HomeBoxReach, homeBoxEntries, type OwnHomeBox } from '../homeBox/v2/boxes';
+import type { HomeBoxEntry, HomeBoxReach } from '../homeBox/v2/boxes';
 import { agoText } from '../managed/copy';
 import { fillWords, homeBoxAppWords } from './words';
 
@@ -93,43 +93,6 @@ export interface HomeSwitchRow {
 /** A home opens on its own pages whenever a way may reach it; a join that waits, or a home nothing reaches, doesn't. */
 export function homeBoxOpens(entry: Pick<HomeBoxEntry, 'state' | 'reach'>): boolean {
   return entry.state === 'ready' && entry.reach.length > 0;
-}
-
-/** A home on Manage your Whombats: its menu row, and what Manage does with it. */
-export interface ManageHomeRow extends HomeSwitchRow {
-  /** Always empty: no Whombat carries a home any more. Kept until Manage's own rows stop reading it. */
-  linkedBy: readonly { device: string; name: string }[];
-  /** This device keeps it in its own list: Remove forgets it here too. */
-  kept: boolean;
-}
-
-/**
- * The person's Whombat Home boxes on Manage your Whombats, after the Whombats as the name menu lists them: those this
- * device joined itself, each once. Each opens on its own pages whenever a way may reach it (the home network, its own
- * Link); a join still waiting for the owner's yes, or a home nothing reaches, has nothing to open.
- */
-export function manageHomeRows(input: {
-  own: readonly OwnHomeBox[];
-  app: 'phone' | 'web';
-  locale?: string | null;
-  /** What the app just saw of each home. */
-  seen?: (box: string) => HomeSeen | null;
-}): ManageHomeRow[] {
-  const entries = homeBoxEntries({ own: input.own, app: input.app });
-  const rows = homeSwitchRows(entries, null, input.locale, {
-    app: input.app,
-    ...(input.seen && { seen: input.seen }),
-  });
-  const kept = new Set(input.own.map((o) => o.box));
-  return rows.map((row, i) => {
-    const entry = entries[i];
-    return {
-      ...row,
-      linkedBy: [],
-      kept: kept.has(row.box),
-      opens: entry ? homeBoxOpens(entry) : false,
-    };
-  });
 }
 
 /** What the menu's home rows know besides the list: what was just seen of each, what waits there, and when it is. */

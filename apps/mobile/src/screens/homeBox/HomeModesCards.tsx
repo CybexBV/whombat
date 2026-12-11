@@ -71,7 +71,7 @@ export function HomeModesCards({
   onSettings: () => void;
 }) {
   const api = here.state.phase === 'open' ? here.state.api : null;
-  const person = here.state.phase === 'open' ? here.state.you.person : (here.entry?.you?.person ?? null);
+  const person = here.state.phase === 'open' ? here.state.you.person : null;
   if (!homeModesSpoken(api) && !homePresenceSpoken(api)) return null;
   return (
     <>

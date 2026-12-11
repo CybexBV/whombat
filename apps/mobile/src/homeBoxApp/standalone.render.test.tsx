@@ -170,7 +170,6 @@ describe('adding a Whombat Home with no Whombat', () => {
       </HomeDeviceContext.Provider>,
     );
     await screen.settle();
-    expect(screen.texts()).not.toContain(W.join.needsWhombat);
     expect(screen.texts()).toContain(fillWords(W.join.boxAt, { address: '192.168.1.40' }));
     expect(screen.texts()).toContain(S.note);
     await typeLetters(screen);
@@ -344,11 +343,11 @@ describe('adding a Whombat Home with no Whombat', () => {
   });
 });
 
-/** The owner on a Home box no Whombat carries, whose own Link reads as given. */
-function hereWithLink(link: unknown, carried = false): HomeBoxHere {
-  const fake = createFakeHomeApp({ as: 'owner', via: { device: 'home-whombat', name: 'Home Whombat' } });
+/** The owner on a Home box, whose own Link reads as given. */
+function hereWithLink(link: unknown): HomeBoxHere {
+  const fake = createFakeHomeApp({ as: 'owner' });
   const base = homeAppApi(() => fake.session);
-  const entry = { ...fake.entry(), via: carried ? fake.entry().via : [] };
+  const entry = fake.entry();
   const state = fake.connection.state();
   const name = homeBoxName(entry);
   const app = {
@@ -360,20 +359,14 @@ function hereWithLink(link: unknown, carried = false): HomeBoxHere {
   return {
     box: fake.box,
     entry,
-    linked: null,
     name,
     connection: fake.connection,
     state,
-    view: homeConnectionView(
-      state,
-      { home: name, viaName: () => null, hadOpen: true, ways: 1, app: 'phone' },
-      'en',
-    ),
+    view: homeConnectionView(state, { home: name, hadOpen: true, ways: 1, app: 'phone' }, 'en'),
     app,
     api: homeSessionApi({ app, status: () => homeBoxStatus(entry, state, { openedAt: null }) }),
     role: 'owner',
     powers: homePowers('owner'),
-    viaName: () => null,
     forget: () => {},
   };
 }

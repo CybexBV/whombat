@@ -4,7 +4,7 @@
  * scope itself, so a Whombat's own Home pages read it without loading what a Home box's session needs.
  */
 import type { HomeBoxApi } from '@whombat/client/home-box';
-import type { HomeBoxEntry, WhombatLinks } from '@whombat/client/home-box/v2';
+import type { HomeBoxEntry } from '@whombat/client/home-box/v2';
 import type {
   HomeAppApi,
   HomeConnection,
@@ -15,17 +15,12 @@ import type {
 import { createContext, useContext } from 'react';
 import type { HomePhoneNotify } from './notify';
 
-/** A Home box as one of the person's Whombats links it (its `boxes` answer). */
-export type LinkedHomeBox = NonNullable<WhombatLinks['boxes']>[number];
-
 export type HomeRole = YouView['role'];
 
 export interface HomeBoxHere {
   box: string;
   /** The Home box in the person's list; null while the list doesn't have it (yet). */
   entry: HomeBoxEntry | null;
-  /** As one of the person's Whombats last heard it (its version); null when none links it. */
-  linked: LinkedHomeBox | null;
   /** The home's name, or its short key while nobody has said it. */
   name: string;
   connection: HomeConnection;
@@ -36,11 +31,9 @@ export interface HomeBoxHere {
   app: HomeAppApi;
   /** Today's Home screens' calls, over the same session. */
   api: HomeBoxApi;
-  /** The person's role here; null until the Home box or a Whombat has said it. */
+  /** The person's role here; null until the Home box has said it. */
   role: HomeRole | null;
   powers: { setUp: boolean; decide: boolean };
-  /** One of the person's Whombats by its device, for “Through Home Whombat”. */
-  viaName: (device: string) => string | null;
   /** Leaving the Home box (or being removed): it goes from the phone's own list. */
   forget(): void;
   /** This phone's messages from the Home box (2.8, on a real phone); absent otherwise. */
