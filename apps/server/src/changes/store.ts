@@ -94,8 +94,8 @@ export async function recordRead(services: Services, read: ReadToRecord): Promis
   const { burrowId, thing, source, state, drafts, since, now } = read;
   if (!drafts.length) {
     // An unchanged read only advances the baseline, never colliding with commits; guard against out-of-order writes.
-    await dbWrite(services.db, (db) =>
-      db
+    await dbWrite(services.db, (w) =>
+      w
         .insert(changeBaselines)
         .values({ burrowId, thingId: thing, source, state, readAt: now })
         .onConflictDoUpdate({
