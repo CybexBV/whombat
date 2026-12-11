@@ -1,18 +1,99 @@
-/** Finding the reviewer's own verdict of a T3 Code fix (report-trackers.md TA-57). */
+/** Finding the reviewer's own verdict of a T3 Code fix. */
+import {
+  AutomationDefinition,
+  type AutomationRecipeInput,
+  recipeDefinition,
+  recipeInstructions,
+  renderTemplate,
+} from '@whombat/core';
 import { describe, expect, it } from 'vitest';
+import { type TrackerRunItem, trackerItemScope } from '../../trackers/items';
 import { modelKnown, newestReviewOf, type ReviewerVerdict, reviewBinds, reviewTitleOf } from './reviewer';
+
+function sampleTrackerItem(type: 'bug' | 'finding'): TrackerRunItem {
+  return {
+    connectionId: 'con_acme',
+    connection: 'Acme production',
+    handle: 'acme',
+    host: 'desk.acme.example',
+    product: 'Acme Desk',
+    reportId: type === 'finding' ? 'fnd_23' : 'rep_23',
+    number: 23,
+    type,
+    title: 'Sync stalls',
+    organization: 'Acme Fleet',
+    environment: 'production',
+    version: '1.0.0',
+    page: null,
+    browser: null,
+    status: 'new',
+    priority: 'high',
+    description: 'Stalls on retry.',
+    expected: '',
+    hasScreenshot: false,
+    hasDiagnostics: true,
+  };
+}
 
 describe('the reviewer of a T3 Code fix', () => {
   it('is looked for by the title the recipe gives it, rendered for the run', () => {
     expect(reviewTitleOf({ trigger: { connection: 'Acme production', number: 23 } })).toBe(
       'Review Acme production #23:',
     );
+    expect(reviewTitleOf({ trigger: { connection: 'Acme production', number: 23, type: 'finding' } })).toBe(
+      'Review Acme production finding #23:',
+    );
+    expect(reviewTitleOf({ trigger: { connection: 'Acme production', number: 23, item: 'finding' } })).toBe(
+      'Review Acme production finding #23:',
+    );
+    expect(reviewTitleOf({ trigger: trackerItemScope(sampleTrackerItem('bug')) })).toBe(
+      'Review Acme production #23:',
+    );
+    expect(reviewTitleOf({ trigger: trackerItemScope(sampleTrackerItem('finding')) })).toBe(
+      'Review Acme production finding #23:',
+    );
+    expect(
+      reviewTitleOf(
+        { trigger: { connection: 'Acme production', number: 23 } },
+        { when: { kind: 'tracker', connectionId: 'con_acme', itemKinds: ['finding'] } },
+      ),
+    ).toBe('Review Acme production finding #23:');
     expect(reviewTitleOf({ trigger: { kind: 'manual' } })).toBeNull();
+  });
+
+  it('matches the review title the recipe puts into its fix and review steps for both reports and findings', () => {
+    for (const kind of ['bug', 'finding'] as const) {
+      const when = { kind: 'tracker' as const, connectionId: 'con_acme', itemKinds: [kind] };
+      const recipe: AutomationRecipeInput = {
+        when,
+        job: 'assess',
+        instructions: recipeInstructions('assess', when),
+        conversationId: 'cnv_ops',
+        repo: 'acme/desk',
+        t3: 't3',
+        fix: { mode: 'ask' },
+      };
+      const def = AutomationDefinition.parse(recipeDefinition(recipe));
+      const scope = {
+        trigger: trackerItemScope(sampleTrackerItem(kind)),
+        steps: { ask: { assessment: { prTitle: 'Stop sync stalls', summary: 'Stalls.', fixPlan: 'Fix.' } } },
+      };
+      const title = reviewTitleOf(scope);
+      expect(title).toBe(
+        kind === 'finding' ? 'Review Acme production finding #23:' : 'Review Acme production #23:',
+      );
+      for (const id of ['fix', 'review']) {
+        const step = def.steps.find((s) => s.id === id);
+        if (step?.kind !== 'dispatch_agent') throw new Error(`missing ${id} step`);
+        expect(renderTemplate(step.prompt, scope)).toContain(title as string);
+      }
+    }
   });
 
   it('is the newest review one of the run’s own threads handed out', () => {
     const own = new Set(['mcp:fix']);
     const title = 'Review Acme production #23:';
+    const findingTitle = 'Review Acme production finding #23:';
     const listed = {
       threads: [
         {
@@ -30,6 +111,14 @@ describe('the reviewer of a T3 Code fix', () => {
           title: `${title} a`,
           createdAt: '2026-11-09T14:13:00Z',
           itemCount: 66,
+        },
+        {
+          threadId: 'f1',
+          parentThreadId: 'mcp:fix',
+          relationshipToParent: 'subagent',
+          title: `${findingTitle} a`,
+          createdAt: '2026-11-09T14:30:00Z',
+          itemCount: 12,
         },
         {
           threadId: 'other',
@@ -50,6 +139,11 @@ describe('the reviewer of a T3 Code fix', () => {
     expect(newestReviewOf(listed, own, title)).toMatchObject({
       threadId: 'r2',
       items: 66,
+      parentThreadId: 'mcp:fix',
+    });
+    expect(newestReviewOf(listed, own, findingTitle)).toMatchObject({
+      threadId: 'f1',
+      items: 12,
       parentThreadId: 'mcp:fix',
     });
     expect(newestReviewOf({ threads: [] }, own, title)).toBeNull();

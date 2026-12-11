@@ -3,7 +3,9 @@
  * automations they match (deduped by automation + version + event), and the cursor moves past them, in one transaction.
  */
 import { triggerMatches, upsTrigger } from '@whombat/core';
-import { and, asc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
+import { applyContext, loadBurrowRow } from '../../commit/pipeline';
+import type { TxSession } from '../../commit/types';
 import { MAIL_SINCE_SKEW_MS } from '../../connectors/types';
 import type { Db } from '../../db/client';
 import {
@@ -16,14 +18,19 @@ import {
   mailTriggerItems,
 } from '../../db/schema/index';
 import { HELPDESK_EVENT_TYPES, HELPDESK_SKEW_MS } from '../../helpdesk-triggers/items';
+import { tServer } from '../../i18n/catalog';
+import { burrowLocale } from '../../i18n/locale';
+import { iso } from '../../lib/time';
 import { inBurrow } from '../../read/conversations';
+import { loadPrincipalRow, toActor } from '../../read/principals';
 import type { Services } from '../../services';
 import { LIMITED_WORDS, tellLimited } from '../../trackers/stuck';
 import { publisherCheck } from '../authority';
 import { itemThread } from '../github-items';
 import { smartHomeTriggersFor } from '../home-triggers';
 import { createRun, runsToday } from '../runs';
-import { ACTIVE_RUN_STATUSES, listensToEvents, readsEvents } from '../store';
+import { postInRunThread } from '../steps/thread';
+import { ACTIVE_RUN_STATUSES, type AutomationRunRow, listensToEvents, readsEvents } from '../store';
 import { EVENT_TYPES, eventCause, eventFacts } from './event-facts';
 import {
   claimDueHomeWait,
@@ -238,6 +245,17 @@ export async function scanBurrow(
         // One run at a time per thread: a reply (or a 🐛) in a thread this automation is still working on is part
         // of that run's conversation, not a new report.
         if (facts.threadRootId && (await activeRunInThread(tx, a.id, facts.threadRootId))) continue;
+        // One active run at a time per monitoring finding: if the finding reopens while a run is waiting on a
+        // Fix it card or still running, note it once in that run's thread and start no second run.
+        if (facts.facts.kind === 'tracker' && facts.facts.itemKind === 'finding' && facts.itemKey) {
+          const active = await activeRunForItem(tx, a.id, facts.itemKey);
+          if (active) {
+            if ((facts.reopened ?? 0) > 0 && active.threadRootId) {
+              await postFindingReopened(session, burrowId, a.principalId, active, now);
+            }
+            continue;
+          }
+        }
         // A sensor that flaps or a doorbell pressed again: one run, then quiet for the automation's cooldown.
         if (await coolingDown(tx, a.id, v.definition, now)) continue;
         const limited =
@@ -379,4 +397,52 @@ async function activeRunInThread(tx: Db, automationId: string, threadRootId: str
     )
     .limit(1);
   return !!row;
+}
+
+/** The active run of this automation for `itemKey`, if one is still queued, running or waiting. */
+async function activeRunForItem(
+  tx: Db,
+  automationId: string,
+  itemKey: string,
+): Promise<AutomationRunRow | null> {
+  const [row] = await tx
+    .select()
+    .from(automationRuns)
+    .where(
+      and(
+        eq(automationRuns.automationId, automationId),
+        eq(automationRuns.itemKey, itemKey),
+        inArray(automationRuns.status, [...ACTIVE_RUN_STATUSES]),
+      ),
+    )
+    .orderBy(desc(automationRuns.createdAt))
+    .limit(1);
+  return row ?? null;
+}
+
+/** Posts one short line (“It came back.”) in an active finding run’s thread when its finding reopens. */
+async function postFindingReopened(
+  session: TxSession,
+  burrowId: string,
+  principalId: string,
+  run: AutomationRunRow,
+  now: Date,
+): Promise<void> {
+  const [burrow, principal] = await Promise.all([
+    loadBurrowRow(session.tx, burrowId),
+    loadPrincipalRow(session.tx, principalId),
+  ]);
+  if (!burrow || !principal) return;
+  const locale = await burrowLocale(session.services, burrowId);
+  const postCtx = applyContext(session, {
+    burrow,
+    actor: toActor(principal),
+    now,
+    at: iso(now),
+    decision: null,
+    requirement: null,
+    approvalId: null,
+    onBehalfOf: {},
+  });
+  await postInRunThread(postCtx, run, tServer(locale, 'automations.finding.cameBack'));
 }

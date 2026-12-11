@@ -137,10 +137,32 @@ function unavailable(reason: string): TrackerAccess {
 }
 
 /**
+ * Whether this turn's item is a platform monitoring finding (organization id null: about the product itself, so
+ * there is no organization to request access to).
+ */
+async function isPlatformFinding(db: Db, turn: TrackerTurn): Promise<boolean> {
+  if (turn.report.type !== 'finding') return false;
+  const [row] = await db
+    .select({ organizationId: trackerItems.organizationId })
+    .from(trackerItems)
+    .where(
+      and(
+        eq(trackerItems.connectionId, turn.report.connectionId),
+        eq(trackerItems.externalId, turn.report.reportId),
+      ),
+    );
+  if (row) return !row.organizationId;
+  // Sample test run with no mirrored row: fall back to the run scope's organization.
+  const org = (turn.run.scope as { organization?: unknown } | null)?.organization;
+  return typeof org !== 'string' || !org.trim();
+}
+
+/**
  * `DispatchContext.tracker` of a turn, built when it is claimed (TA-10): the connection's label and the report's number
  * for every agent turn of a tracker run; for a step that asks (TA-23: one that neither writes code nor gives a verdict,
  * whatever its `trackerAccess` says) the organization access too — the attempt's live grant, or a new one the tracker
- * grants now, or why it is unavailable (a token without `reports:assess`). Null for every other turn.
+ * grants now, or why it is unavailable (a token without `reports:assess`). Platform findings (organization id null)
+ * skip the access request and set `platform: true`. Null for every other turn.
  */
 export async function trackerDispatchContext(
   services: Services,
@@ -148,12 +170,14 @@ export async function trackerDispatchContext(
 ): Promise<TrackerDispatchContext | null> {
   const turn = await trackerTurn(services.db, dispatchId);
   if (!turn || turn.report.number < 1) return null;
-  const asks = trackerAccessAsked(turn.step);
+  const platform = await isPlatformFinding(services.db, turn);
+  const asks = !platform && trackerAccessAsked(turn.step);
   return {
     connection: turn.report.connection.slice(0, 80),
     product: await reportProduct(services, services.db, turn.report.connectionId, turn.report.reportId),
     number: turn.report.number,
     kind: turn.report.type,
+    ...(platform ? { platform: true } : {}),
     access: asks ? await stepAccess(services, turn) : null,
   };
 }

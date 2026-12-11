@@ -320,6 +320,25 @@ export function trackerItemScope(
   };
 }
 
+/** The tracker item kind carried by a run's trigger scope (`type`, or `item: 'finding'`). */
+export function scopeItemKind(scope: unknown): TrackerItemKind {
+  const s = scope as { type?: unknown; item?: unknown } | null | undefined;
+  return itemKindOf(
+    typeof s?.type === 'string' && s.type ? s.type : s?.item === 'finding' ? 'finding' : 'bug',
+  );
+}
+
+/** How a tracker item is named in notices and summaries: “Acme dev finding #15” or “Acme dev #15”. */
+export function trackerItemLabel(item: {
+  connection: string;
+  number: number;
+  type?: TrackerItemKind;
+}): string {
+  return item.type === 'finding'
+    ? `${item.connection} finding #${item.number}`
+    : `${item.connection} #${item.number}`;
+}
+
 /** A run's tracker item as its scope has it (null when the run didn't start from a tracker item). */
 export function scopeReport(scope: unknown): {
   connectionId: string;
@@ -336,6 +355,6 @@ export function scopeReport(scope: unknown): {
     reportId: s.reportId,
     number: typeof s.number === 'number' ? s.number : 0,
     connection: typeof s.connection === 'string' ? s.connection : 'the tracker',
-    type: itemKindOf(typeof s.type === 'string' ? s.type : s.item === 'finding' ? 'finding' : 'bug'),
+    type: scopeItemKind(s),
   };
 }

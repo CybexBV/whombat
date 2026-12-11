@@ -16673,6 +16673,8 @@
   "server:automations.direct.setNot": "cbc7017302583eb9",
   "server:automations.direct.signIn": "a7d2bddfa8dc3c64",
   "server:automations.direct.unreachable": "c12c22ae69c5c1e3",
+  "server:automations.finding.cameBack": "8c8a18332977c645",
+  "server:automations.finding.sortedNow": "c645cb7d934a5f95",
   "server:changes.added": "795d45416bd5d63f",
   "server:changes.andMore": "245e295f119d7892",
   "server:changes.changed": "b6de5d5f1f67c023",

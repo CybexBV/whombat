@@ -472,8 +472,32 @@ export const eraseTrackerItems = defineCommand({
 
 /** A tracker run's connection, by its scope. */
 const runConnection = sql<string>`${automationRuns.scope}->>'connectionId'`;
-/** Runs about a tracker's report whose words weren't forgotten yet. */
+/** Runs about a tracker's report or finding whose words weren't forgotten yet. */
 const runsAboutReports = and(sql`${automationRuns.scope}->>'kind' = 'tracker'`, sql`not (${blanked})`);
+/** Runs about a tracker's finding whose words weren't forgotten yet. */
+const runsAboutFindings = and(
+  runsAboutReports,
+  sql`coalesce(${automationRuns.scope}->>'type', ${automationRuns.scope}->>'item') = 'finding'`,
+);
+
+/**
+ * Whether this connection still keeps any mirrored findings or finding runs whose words aren't blanked:
+ * even with no live finding automation, Whombat keeps reading the findings feed to forget withdrawals.
+ */
+export async function keepsFindings(db: Db, connectionId: string): Promise<boolean> {
+  const [mirrored] = await db
+    .select({ id: trackerItems.id })
+    .from(trackerItems)
+    .where(and(eq(trackerItems.connectionId, connectionId), eq(trackerItems.kind, 'finding')))
+    .limit(1);
+  if (mirrored) return true;
+  const [ran] = await db
+    .select({ id: automationRuns.id })
+    .from(automationRuns)
+    .where(and(runsAboutFindings, eq(runConnection, connectionId)))
+    .limit(1);
+  return !!ran;
+}
 
 /**
  * The tracker connections, besides `listened`, that still keep something of their reports: mirrored reports, or runs

@@ -215,6 +215,41 @@ export async function threadOpenedByMessage(
 }
 
 /**
+ * Which threads among `rootIds` in `conversationId` may settle as `resolved` right now: open (not already settled,
+ * not deleted, not opened again by hand), not working (including handed-over T3 Code / councils / delegations /
+ * running projects), holding no open project, waiting on nothing (pending approvals, questions, guides, feature
+ * requests) and not pinned.
+ */
+export async function settleableResolvedThreads(
+  tx: Tx,
+  burrowId: string,
+  conversationId: string,
+  rootIds: readonly string[],
+  now: Date,
+): Promise<string[]> {
+  const conv = await loadConversationRow(tx, conversationId);
+  const place = conv && conv.burrowId === burrowId ? await settlePlaceOf(tx, conv) : null;
+  const ids = [...new Set(rootIds)];
+  if (!conv || !place || !ids.length) return [];
+  const { where } = place;
+  const [working, openProjects, waiting, pinned, openRows] = await Promise.all([
+    workingThreads(tx, where, ids, { handedOver: true }),
+    openProjectThreads(tx, where, ids),
+    waitingThreads(tx, where, ids, now),
+    pinnedThreads(tx, where, ids),
+    tx
+      .select({ id: messages.id })
+      .from(messages)
+      .where(and(openThreads(conv.id), isNull(messages.keptOpenAt), inArray(messages.id, ids))),
+  ]);
+  const openSet = new Set(openRows.map((r) => r.id));
+  return ids.filter(
+    (id) =>
+      openSet.has(id) && !working.has(id) && !openProjects.has(id) && !waiting.has(id) && !pinned.has(id),
+  );
+}
+
+/**
  * Settles the threads where the assistant looked into a problem by itself, once that problem went away
  * (docs/decisions/look-research.md) or it found nothing to do about a tracker's finding (report-trackers.md), in a
  * person's room or a channel: `resolved`, now, unless the agent works on one, something in it waits for the person,
@@ -227,19 +262,10 @@ export async function settleResolvedThreads(
 ): Promise<number> {
   const conv = await loadConversationRow(ctx.tx, conversationId);
   const place = conv && conv.burrowId === ctx.burrow.id ? await settlePlaceOf(ctx.tx, conv) : null;
-  const ids = [...new Set(rootIds)];
-  if (!conv || !place || !ids.length) return 0;
-  const { room, where } = place;
-  const [working, openProjects, waiting, pinned] = await Promise.all([
-    workingThreads(ctx.tx, where, ids, { handedOver: true }),
-    openProjectThreads(ctx.tx, where, ids),
-    waitingThreads(ctx.tx, where, ids, ctx.now),
-    pinnedThreads(ctx.tx, where, ids),
-  ]);
-  const free = ids.filter(
-    (id) => !working.has(id) && !openProjects.has(id) && !waiting.has(id) && !pinned.has(id),
-  );
+  if (!conv || !place) return 0;
+  const free = await settleableResolvedThreads(ctx.tx, ctx.burrow.id, conversationId, rootIds, ctx.now);
   if (!free.length) return 0;
+  const { room } = place;
   // Now, a millisecond apart, the latest activity first: the shelf pages by when threads settled, so threads that share
   // a moment there would be skipped at a page's end.
   const rows = await ctx.tx.execute<{ id: string; settled_at: Date | string }>(sql`

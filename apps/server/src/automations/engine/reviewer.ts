@@ -4,13 +4,22 @@
  * verdict. The server reads the reviewer's own last answer as well, so the merge rests on the reviewer's words, not on
  * the relay: its verdict, the commit its verdict's line names, when it began and which model it was.
  */
-import { type AutomationVerdict, parseVerdict, renderTemplate, T3_REVIEW_TITLE } from '@whombat/core';
+import {
+  type AutomationRecipeInput,
+  type AutomationVerdict,
+  isFindingRecipe,
+  parseVerdict,
+  renderTemplate,
+  T3_FINDING_REVIEW_TITLE,
+  T3_REVIEW_TITLE,
+} from '@whombat/core';
 import { and, eq, isNull } from 'drizzle-orm';
 import { catalogConnections, t3Watches } from '../../db/schema/index';
 import type { Services } from '../../services';
 import { listPages } from '../../t3code/list-pages';
 import { answerArgs, lastAnswerOf } from '../../t3code/threads';
 import { callT3 } from '../../things/kinds/business/t3code';
+import { scopeItemKind } from '../../trackers/items';
 import type { AutomationRunRow } from '../store';
 import { namedCommit } from './observe-commit';
 
@@ -39,13 +48,18 @@ export interface ListedReview {
 }
 
 /**
- * The title the fix thread gives its review (“Review Acme Desk dev #15:”, `T3_REVIEW_TITLE` rendered for this run), as
- * the recipe names it — the server's own, never parsed from words an agent could change. Null without a report.
+ * The title the fix thread gives its review (“Review Acme Desk dev #15:” for a report, “Review Acme Desk dev
+ * finding #15:” for a monitoring finding), as the recipe names it — the server's own, never parsed from words an
+ * agent could change. Null without a tracker item.
  */
-export function reviewTitleOf(scope: Record<string, unknown>): string | null {
+export function reviewTitleOf(
+  scope: Record<string, unknown>,
+  recipe?: Pick<AutomationRecipeInput, 'when'> | null,
+): string | null {
   const trigger = scope.trigger as { connection?: unknown; number?: unknown } | undefined;
   if (typeof trigger?.connection !== 'string' || typeof trigger.number !== 'number') return null;
-  return renderTemplate(T3_REVIEW_TITLE, scope, 200);
+  const finding = (recipe?.when ? isFindingRecipe(recipe) : false) || scopeItemKind(trigger) === 'finding';
+  return renderTemplate(finding ? T3_FINDING_REVIEW_TITLE : T3_REVIEW_TITLE, scope, 200);
 }
 
 const textOf = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
@@ -133,7 +147,7 @@ export async function reviewerVerdict(
   run: AutomationRunRow,
   scope: Record<string, unknown>,
 ): Promise<ReviewerVerdict | null> {
-  const title = reviewTitleOf(scope);
+  const title = reviewTitleOf(scope, run.definition.recipe);
   if (!title) return null;
   const watched = await services.db
     .select({ threadId: t3Watches.threadId, connection: catalogConnections })

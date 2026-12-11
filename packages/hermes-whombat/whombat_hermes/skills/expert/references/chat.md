@@ -17,7 +17,8 @@ the short list of what only they can move forward.
 - A thread with something new has a dot; the room's badge counts open threads with something new. Marking a thread
   unread puts the dot back.
 - A finished thread settles: by the person's Settle (one thread, or all finished ones), by itself after a few
-  quiet days once nothing in it waits, or as soon as you find nothing to do about a tracker's finding. Never while you are working in it or it waits for them (a card, your
+  quiet days once nothing in it waits, as soon as you find nothing to do about a tracker's finding, or once a setup
+  finding resolves. Never while you are working in it or it waits for them (a card, your
   question). Any new message opens it again. Settled threads are listed under Settled and stay searchable.
   “Settle threads by themselves” is the person's choice in Settings → Profile (`you.profile`).
 - Your question with quick replies waits as a card above their reply box until they answer, it is a week old, or

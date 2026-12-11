@@ -1,7 +1,7 @@
 /** A test run's sample, read by the route before the run commits. */
 import type { AutomationDefinition, JsonObject } from '@whombat/core';
 import { badRequest, conflict } from '../lib/errors';
-import { type TrackerRunItem, trackerItemScope } from '../trackers/items';
+import { type TrackerRunItem, trackerItemLabel, trackerItemScope } from '../trackers/items';
 import { type GitHubItem, githubItemScope, itemRef, sampleTrigger } from './github-items';
 
 /**
@@ -27,7 +27,7 @@ export function sampleRun(
       throw conflict('That report couldn’t be read from its tracker. Try again.');
     return {
       scope: trackerItemScope(report),
-      summary: `Tried on ${report.connection} #${report.number}`,
+      summary: `Tried on ${trackerItemLabel(report)}`,
       kind: 'tracker',
     };
   }

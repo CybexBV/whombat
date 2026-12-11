@@ -118,6 +118,8 @@ export interface EventFacts {
   itemKey: string | null;
   /** Optional dedup key overriding `evt:<id>` (e.g. finding id + reopened count). */
   triggerKey?: string;
+  /** Finding reopen count carried by `tracker.item_opened` (`0` when first seen, `>= 1` on reopen). */
+  reopened?: number;
   /**
    * When an incoming mail message was received by the provider, or a help desk's ticket made or answer written (used to
    * skip what came before an automation listened).
@@ -264,7 +266,7 @@ export async function eventFacts(tx: Db, event: EventRow): Promise<EventFacts | 
       threadRootId: null,
       itemKey: trackerItemKey(item.connectionId, item.number, item.type),
       ...(item.type === 'finding'
-        ? { triggerKey: `finding:${item.connectionId}:${item.reportId}:${reopened}` }
+        ? { triggerKey: `finding:${item.connectionId}:${item.reportId}:${reopened}`, reopened }
         : {}),
       scope: trackerItemScope(item, undefined, { previousFix }),
       info: (e) => ({
