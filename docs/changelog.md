@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 11 December 2026
 
+- An automation can watch a connected report tracker for problems, in the organizations that allow it and in the
+  tracker itself, and tells you about each one in its channel, with a “Fix it” button when a change would fix it.
 - The assistant can sign in to a router's or printer's own admin page at home with the login you saved for it.
 - A project starts its first step even when its folder was linked to GitHub by hand, and when T3 Code won't start a
   step, the assistant tells you why and stops after the second try instead of retrying blindly.
