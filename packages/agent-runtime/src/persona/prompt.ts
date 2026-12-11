@@ -381,6 +381,10 @@ function browserLines(ctx: DispatchContext, options: TurnPromptOptions): string[
       'You have no web browser in this turn: this Whombat can’t start one, so the browser tools are off. If a task needs one, say so.',
     ];
   const logins = ctx.logins ?? [];
+  // A login switched on for the agent that the turn left out: said with why, so the agent doesn't send the person
+  // after settings that can't bring it in.
+  const inBrowser = new Set(logins.map((l) => l.entryId));
+  const left = (ctx.vault?.entries ?? []).filter((e) => e.kind === 'login' && !inBrowser.has(e.id));
   return [
     'Your web browser (the browser_* tools) runs beside your commands and starts fresh each turn: it reaches what they reach, and what they serve at http://127.0.0.1:<port>.',
     ...(logins.length
@@ -393,16 +397,32 @@ function browserLines(ctx: DispatchContext, options: TurnPromptOptions): string[
             )}. On its sign-in page type the username browser_vault lists, then browser_vault fill: you never see the password.`,
         ]
       : []),
+    ...(left.length
+      ? [
+          `Switched on but not in your browser this turn: ${left
+            .slice(0, 6)
+            .map((e) => `${defuseDelimiters(e.name)} (${defuseDelimiters(e.url ?? 'no address')})`)
+            .join(
+              ', ',
+            )}. A login on a plain-http page (a router’s admin page) comes into your browser only while the Vault may reach that address: the home network list in the Vault, or “Agents may reach your local network”; on the internet it needs an https address. Nothing else brings it in.`,
+        ]
+      : []),
   ];
 }
 
 /** What the turn a Vault card woke is told (CIC-14, vault-simplify.md CT-1662): how the card ended, in plain words. */
-export function vaultCardLine(person: string, card: Pick<GuideCard, 'title' | 'answer'>): string {
+export function vaultCardLine(
+  person: string,
+  card: Pick<GuideCard, 'title' | 'answer'> & Partial<Pick<GuideCard, 'vaultAsk'>>,
+): string {
   const a = card.answer;
   const title = `(“${card.title}”)`;
   const server = a?.vaultServer ? defuseDelimiters(a.vaultServer) : null;
   switch (a?.vaultOutcome ?? (a?.vaultEntryId ? 'saved' : 'declined')) {
     case 'saved':
+      // A website login is the browser's only: saying it reaches commands sent the agent after settings that can't.
+      if (card.vaultAsk?.kind === 'login')
+        return `${person} typed what you asked for into your card ${title}: it is saved in their Vault as entry ${a?.vaultEntryId}, a website login for ${defuseDelimiters(card.vaultAsk.url ?? 'its sign-in page')}. Your browser fills it on that page with browser_vault; it never reaches your commands. Carry on with what you needed it for, and never ask for it in chat.`;
       return `${person} typed what you asked for into your card ${title}: it is saved in their Vault as entry ${a?.vaultEntryId} and reaches your commands as that entry does. Carry on with what you needed it for, and never ask for it in chat.`;
     case 'signed_in':
     case 'key_added':

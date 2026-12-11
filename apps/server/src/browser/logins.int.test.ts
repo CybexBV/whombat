@@ -8,7 +8,7 @@ import { DispatchLoginSecret } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { liveDispatch, RUNNER, runnerCall } from '../agent-commands/testing';
-import { vaultUses } from '../db/schema/index';
+import { burrows, vaultNetworks, vaultUses } from '../db/schema/index';
 import { buildDispatchContext } from '../runtime/context';
 import { IDS } from '../seed/test-world';
 import { setGrant } from '../test/approvals';
@@ -96,5 +96,48 @@ describe('a turn’s logins (HE-S141)', () => {
     const outsiders = await liveDispatch(t, { person: null });
     expect((await secretOf(outsiders.id, github)).status).toBe(404);
     expect((await secretOf(d.id, github, 2)).status).toBe(409);
+  });
+
+  it('a login on a plain-http page of the home network comes in only while the Vault may reach it', async () => {
+    // Closed local network: only the home network list decides (local-network.md LN-01).
+    const [lan] = await t.services.db
+      .select({ open: burrows.agentsReachLan })
+      .from(burrows)
+      .where(eq(burrows.id, t.burrowId));
+    await t.services.db.update(burrows).set({ agentsReachLan: false }).where(eq(burrows.id, t.burrowId));
+    await t.services.db.insert(vaultNetworks).values({
+      id: 'vnw_router_test',
+      cidr: '10.100.0.0/16',
+      ports: [80],
+      note: 'The router',
+      addedAt: t.services.clock(),
+    });
+    const router = (
+      await ok(
+        await t.commit(IDS.mara, createVaultEntry, {
+          kind: 'login',
+          name: 'Router',
+          url: 'http://10.100.0.1/',
+          auth: { type: 'form', username: 'admin' },
+          secret: PASSWORD,
+        }),
+      )
+    ).entryId;
+    try {
+      const listed = await buildDispatchContext(t.services, await liveDispatch(t, { person: IDS.mara }));
+      expect(listed.logins.find((l) => l.entryId === router)?.origin).toBe('http://10.100.0.1');
+      // Off the list, it is no login of the turn, and its password goes nowhere.
+      await t.services.db.delete(vaultNetworks).where(eq(vaultNetworks.id, 'vnw_router_test'));
+      const d = await liveDispatch(t, { person: IDS.mara });
+      expect((await buildDispatchContext(t.services, d)).logins.map((l) => l.entryId)).not.toContain(router);
+      expect((await secretOf(d.id, router)).status).toBe(404);
+    } finally {
+      await t.services.db.delete(vaultNetworks).where(eq(vaultNetworks.id, 'vnw_router_test'));
+      await t.services.db
+        .update(burrows)
+        .set({ agentsReachLan: lan?.open ?? null })
+        .where(eq(burrows.id, t.burrowId));
+      await ok(await t.commit(IDS.mara, takeVaultKey, { entryId: router }));
+    }
   });
 });

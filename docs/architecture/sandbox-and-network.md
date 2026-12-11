@@ -42,7 +42,10 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   (Whombat's pin, `packages/hermes-whombat/agent-browser.json`), handed its arguments as JSON on stdin; the model
   never writes code that runs beside Hermes, so Hermes's own `browser_exec` is off in every turn. Vault logins switched
   on for the agent are Hermes's login backend `wb` (handles `wb:<entry>`), filled by Hermes's `browser_vault` from the
-  runner's logins service without the model seeing them, with a login's current two-step code made on the server. In
+  runner's logins service without the model seeing them, with a login's current two-step code made on the server. A
+  login reaches the turn on its `https` sign-in page, or on a plain-`http` one (a router's admin page) only while the
+  Vault may reach that address now (`browser/context.ts` `loginsOf`); one switched on but left out is named in the
+  prompt with where it would need to be. In
   the person's turns `browser_vault` runs with Whombat's prompts: reaching a sign-in page with no login, or a page asking
   for a code, it asks the runner, the server posts a `login` or `code` card in the turn's thread, and the turn waits for
   the person (10 and 5 minutes) while its beats go on; a saved login comes back to fill, a code once, and a wait that runs

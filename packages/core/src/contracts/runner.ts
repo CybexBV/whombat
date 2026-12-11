@@ -782,10 +782,11 @@ export const DISPATCH_BROWSER_SITES_MAX = 32;
 
 /**
  * A website login of the person a turn is for, switched on for the agent (0.125, CT-1230; Whombat hermes-engine.md
- * HE-42): the Vault entry, its name, the origin of its sign-in page (`https://github.com`, what Hermes's credential vault
- * binds it to), the username, and whether it has an authenticator key (`otp`, 3.14: `VaultEntry.totp.set`). Never the
+ * HE-42): the Vault entry, its name, the origin of its sign-in page (`https://github.com`, what the browser binds it
+ * to), the username, and whether it has an authenticator key (`otp`, 3.14: `VaultEntry.totp.set`). Never the
  * password or the key: the runner fetches them (the key as the current code) with `runner.loginSecret`, for this turn
- * only.
+ * only. An `http` origin only for a page on the home network the Vault may reach (a router's admin page; Whombat
+ * vault-simplify.md VLT-50).
  */
 export const DispatchLogin = z.object({
   entryId: VaultEntryId,
@@ -793,7 +794,7 @@ export const DispatchLogin = z.object({
   origin: z
     .string()
     .max(300)
-    .regex(/^https:\/\/[^\s/?#]+$/, 'An https origin: scheme and host, no path.'),
+    .regex(/^https?:\/\/[^\s/?#]+$/, 'An http(s) origin: scheme and host, no path.'),
   username: z.string().max(320),
   otp: z.boolean(),
 });

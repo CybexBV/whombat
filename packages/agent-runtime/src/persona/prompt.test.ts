@@ -212,6 +212,26 @@ describe('the preface', () => {
     const withLogin = turnPrompt({ ...ctx, logins: [login] }, { browser: 'on' });
     expect(withLogin).toContain('GitHub (https://github.com)');
     expect(withLogin).toContain('browser_vault');
+    // A login switched on that the turn left out is named, with where it would need to be.
+    const entry = (id: string, name: string, url: string) => ({
+      id,
+      name,
+      description: '',
+      kind: 'login' as const,
+      url,
+      envNames: [],
+    });
+    const vault = {
+      entries: [
+        entry('vlt_gh', 'GitHub', 'https://github.com/login'),
+        entry('vlt_fb', 'FRITZ!Box', 'http://10.100.0.1'),
+      ],
+      unheld: [],
+    };
+    const leftOut = turnPrompt({ ...ctx, logins: [login], vault }, { browser: 'on' });
+    expect(leftOut).toContain('FRITZ!Box (http://10.100.0.1)');
+    expect(leftOut).toContain('home network list');
+    expect(leftOut).not.toContain('GitHub (https://github.com/login)');
   });
 
   it('makes the final message the reply in a thread, the posting tool only for before it (TO-02)', () => {
@@ -312,6 +332,21 @@ describe('what a Vault card’s answer tells the turn it wakes (vault-simplify.m
       vaultCardLine('Mara', card({ vaultOutcome: 'refused', vaultRefusal: 'password_wrong' })),
     ).toContain('password_wrong');
     expect(vaultCardLine('Mara', card({ vaultOutcome: 'too_late' }))).toContain('new code');
+    // A website login is the browser's: never said to reach the commands.
+    const login = vaultCardLine('Mara', {
+      ...(card({ vaultOutcome: 'saved', vaultEntryId: 'vlt_fb' }) as object),
+      vaultAsk: {
+        kind: 'login',
+        name: 'FRITZ!Box',
+        url: 'http://10.100.0.1',
+        username: null,
+        description: '',
+        entryId: null,
+      },
+    } as never);
+    expect(login).toContain('browser_vault');
+    expect(login).toContain('http://10.100.0.1');
+    expect(login).not.toContain('reaches your commands as that entry does');
     // A card from before outcomes: read by its entry.
     expect(vaultCardLine('Mara', card({ vaultEntryId: 'vlt_abc' }))).toContain('vlt_abc');
     expect(vaultCardLine('Mara', card({}))).toContain('said no');
