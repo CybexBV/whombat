@@ -22,7 +22,14 @@ import { revokeSettledGrants } from './access';
 import { tokenRefused, trackerConnectionRow, trackerDriver } from './connection';
 import type { TrackerFinding, TrackerItem } from './driver';
 import { type BoundDriver, TrackerDrivers } from './drivers';
-import { ERASE_PER_COMMIT, eraseTrackerItems, keepingBurrow, keepingConnections, keptReports } from './erase';
+import {
+  ERASE_PER_COMMIT,
+  eraseTrackerItems,
+  keepingBurrow,
+  keepingConnections,
+  keepsFindings,
+  keptReports,
+} from './erase';
 import { SourceProblem, TrackerNotFound } from './errors';
 import { closedReportRequests, endClosedReportRequests } from './features';
 import { FINDING_FIRST_READ_CAP, FINDING_PAGES_PER_CYCLE, mirrorTrackerFinding } from './findings';
@@ -189,7 +196,9 @@ export class TrackerService {
     // Nothing listens to reports any more: the next report listener starts with a new baseline (TA-06).
     const ids = [...listened.keys()];
     const reportIds = [...listened.entries()].filter(([, v]) => v.reports).map(([id]) => id);
-    // A connection nothing listens to that still keeps mirrored reports is read for its tracker's erasures only.
+    const findingIds = [...listened.entries()].filter(([, v]) => v.findings).map(([id]) => id);
+    // A connection nothing listens to that still keeps mirrored items or unblanked runs is read for erasures and
+    // finding withdrawals only.
     const keeping = await keepingConnections(this.services.db, ids);
     await dbWrite(this.services.db, (w) =>
       w
@@ -199,6 +208,19 @@ export class TrackerService {
           and(
             isNotNull(trackerCursors.since),
             reportIds.length ? notInArray(trackerCursors.connectionId, reportIds) : undefined,
+          ),
+        ),
+    );
+    // Nothing listens to findings any more: clear `findingsSince` (keeping `findingsAfter` for withdrawal polling)
+    // so the next listener re-scans from the start and picks up open findings that arrived while paused.
+    await dbWrite(this.services.db, (w) =>
+      w
+        .update(trackerCursors)
+        .set({ findingsSince: null, updatedAt: this.services.clock() })
+        .where(
+          and(
+            isNotNull(trackerCursors.findingsSince),
+            findingIds.length ? notInArray(trackerCursors.connectionId, findingIds) : undefined,
           ),
         ),
     );
@@ -317,8 +339,13 @@ export class TrackerService {
     if (this.#paused()) return { ...result, skipped: 'paused' };
     const listened = (await listenedConnections(this.services.db)).get(connectionId);
     if (!listened) {
-      const erased = await this.#unlistenedErasures(connectionId);
-      return { ...result, skipped: 'not_listened', ...(erased ? { erased } : {}) };
+      const { erased, findingsWithdrawn } = await this.#unlistenedErasures(connectionId);
+      return {
+        ...result,
+        skipped: 'not_listened',
+        ...(erased ? { erased } : {}),
+        ...(findingsWithdrawn ? { findingsWithdrawn } : {}),
+      };
     }
     const row = await trackerConnectionRow(this.services.db, listened.burrowId, connectionId);
     if (!row?.burrowId) return { ...result, skipped: 'not_connected' };
@@ -340,6 +367,12 @@ export class TrackerService {
       // What the tracker erased since the last look is forgotten first (never fails the cycle).
       const erased = await this.#erasures(row, driver, cursor);
       if (erased) result.erased = erased;
+      // When a report automation listens on this connection while no finding automation does, still forget
+      // withdrawn findings for any mirrored findings or unblanked finding runs kept here.
+      if (!listened.findings && driver.findings && (await keepsFindings(this.services.db, row.id))) {
+        const withdrawn = await this.#findingsWithdrawals(row, driver, cursor);
+        if (withdrawn) result.findingsWithdrawn = withdrawn;
+      }
       let reportBacklog = false;
       if (listened.reports) {
         if (cursor.since === null || cursor.after === null) {
@@ -692,13 +725,15 @@ export class TrackerService {
 
     let after = cursor.findingsAfter;
     if (cursor.findingsSince === null) {
+      after = null;
       const byId = new Map<string, TrackerFinding>();
       for (let page = 0; page < FINDING_PAGES_PER_CYCLE; page++) {
         const read = await readFindings({ after });
         for (const item of read.items) byId.set(item.id, item);
         const next = read.next;
-        if (next !== null) after = next;
-        if (!read.more || next === null) break;
+        const moved = next !== null && next !== after;
+        if (moved) after = next;
+        if (!read.more || !moved) break;
       }
       const all = [...byId.values()];
       await forgetWithdrawn(all.filter((f) => f.state === 'withdrawn').map((f) => f.id));
@@ -710,8 +745,8 @@ export class TrackerService {
             Date.parse(b.firstSeenAt) - Date.parse(a.firstSeenAt) ||
             b.number - a.number,
         );
-      for (let i = 0; i < open.length; i++) {
-        await recordFinding(open[i] as TrackerFinding, i < FINDING_FIRST_READ_CAP);
+      for (const item of open) {
+        await recordFinding(item, fired < FINDING_FIRST_READ_CAP);
       }
       for (const item of all.filter((f) => f.state === 'resolved')) {
         await recordFinding(item, false);
@@ -753,20 +788,85 @@ export class TrackerService {
     return { fired, resolved, withdrawn };
   }
 
-  /** A connection nothing listens to that keeps mirrored reports: only its tracker's erasures are read. */
-  async #unlistenedErasures(connectionId: string): Promise<number> {
+  /**
+   * Reads the findings feed while no live automation listens to findings, erasing withdrawn findings this Whombat
+   * still keeps (mirrored rows or unblanked finding runs) without mirroring open findings or starting runs. Clears
+   * `findingsSince` and advances `findingsAfter` past processed pages so the next listener re-scans from the start
+   * and picks up open findings that arrived while paused without re-firing already-seen ones. Never fails the cycle.
+   */
+  async #findingsWithdrawals(
+    row: CatalogConnectionRow,
+    driver: BoundDriver,
+    cursor: CursorRow,
+  ): Promise<number> {
+    const readFindings = driver.findings;
+    if (!readFindings) return 0;
+    const burrowId = row.burrowId as string;
+    let after = cursor.findingsAfter;
+    let withdrawn = 0;
+    try {
+      if (cursor.findingsSince !== null) await this.#set(row.id, { findingsSince: null });
+      for (let page = 0; page < FINDING_PAGES_PER_CYCLE; page++) {
+        const read = await readFindings({ after });
+        const ids = [...new Set(read.items.filter((f) => f.state === 'withdrawn').map((f) => f.id))];
+        if (ids.length) {
+          const kept = await keptReports(this.services.db, burrowId, row.id, ids);
+          if (kept.length) {
+            const signer = await this.#signer(burrowId);
+            for (let i = 0; i < kept.length; i += ERASE_PER_COMMIT) {
+              const res = await this.services.pipeline.commit(
+                eraseTrackerItems,
+                { connectionId: row.id, reportIds: kept.slice(i, i + ERASE_PER_COMMIT), reason: 'withdrawn' },
+                { burrowId, actorId: signer },
+              );
+              if (res.status !== 'ok') throw new Error(`tracker.items_erased: ${res.status}`);
+              withdrawn += res.result.erased;
+            }
+          }
+        }
+        const next = read.next;
+        const moved = next !== null && next !== after;
+        if (moved) {
+          after = next;
+          await this.#set(row.id, { findingsAfter: after });
+        }
+        if (!read.more || !moved) break;
+      }
+    } catch (err) {
+      this.services.log.warn(
+        { connectionId: row.id, err: String(err).slice(0, 200) },
+        'tracker: withdrawn findings couldn’t be forgotten yet',
+      );
+    }
+    if (withdrawn)
+      this.services.log.info({ connectionId: row.id, withdrawn }, 'tracker: withdrawn findings forgotten');
+    return withdrawn;
+  }
+
+  /**
+   * A connection nothing listens to that still keeps mirrored items or unblanked runs: only its tracker's erasures
+   * and withdrawn findings are read, starting no runs.
+   */
+  async #unlistenedErasures(
+    connectionId: string,
+  ): Promise<{ erased: number; findingsWithdrawn: number }> {
     const burrowId = await keepingBurrow(this.services.db, connectionId);
-    if (!burrowId) return 0;
+    if (!burrowId) return { erased: 0, findingsWithdrawn: 0 };
     const row = await trackerConnectionRow(this.services.db, burrowId, connectionId);
-    if (!row?.burrowId || row.status === 'needs_reauth') return 0;
+    if (!row?.burrowId || row.status === 'needs_reauth') return { erased: 0, findingsWithdrawn: 0 };
     let driver: BoundDriver;
     try {
       driver = this.driverFor(row);
     } catch {
-      return 0;
+      return { erased: 0, findingsWithdrawn: 0 };
     }
-    if (!driver.erasures) return 0;
-    return this.#erasures(row, driver, await this.#cursor(row));
+    const cursor = await this.#cursor(row);
+    const erased = driver.erasures ? await this.#erasures(row, driver, cursor) : 0;
+    const findingsWithdrawn =
+      driver.findings && (await keepsFindings(this.services.db, row.id))
+        ? await this.#findingsWithdrawals(row, driver, cursor)
+        : 0;
+    return { erased, findingsWithdrawn };
   }
 
   /**

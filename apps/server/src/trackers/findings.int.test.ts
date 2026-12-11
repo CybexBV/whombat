@@ -15,7 +15,7 @@
 import { type AutomationRecipeInput, type AutomationRun, recipeInstructions } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createAutomation, deleteAutomation } from '../automations/commands';
+import { createAutomation, deleteAutomation, setAutomationEnabled } from '../automations/commands';
 import { acceptAutomationPlan } from '../automations/plans';
 import { loadRunRow } from '../automations/store';
 import { createChannel } from '../channels/commands';
@@ -36,7 +36,7 @@ import { tServer } from '../i18n/catalog';
 import { rootAnswer } from '../managed/root-socket';
 import { callTool } from '../mcp/server';
 import { trackerDispatchContext } from './access';
-import { FINDING_WITHDRAWN } from './erase';
+import { FINDING_WITHDRAWN, keepingConnections, keepsFindings } from './erase';
 import { FINDING_FIRST_READ_CAP, FINDING_RESOLVED_LINE } from './findings';
 import { trackerItemOp, trackerUpdateOp } from './people';
 import { trackerReplyPlan } from './reply';
@@ -316,6 +316,102 @@ describe('proactive tracker findings', () => {
     await poll(tr.prodId);
     expect(await w.runs(autoId)).toHaveLength(2);
     expect((await thread(runningRun.id)).filter((m) => m.text === cameBack)).toHaveLength(1);
+  });
+
+  it('forgets withdrawn findings while paused without losing open findings that arrive before resume', async () => {
+    const autoId = await watchRecipe(tr.devId);
+    await poll(tr.devId);
+
+    const fWithdrawn = dev.addFinding({
+      title: 'Private school server disk full',
+      organization: { id: 'org-private', name: 'Private Academy' },
+    });
+    const fStaying = dev.addFinding({ title: 'Steady open alert' });
+    const fWithReport = dev.addFinding({
+      title: 'Second withdrawn alert',
+      organization: { id: 'org-second', name: 'Second Academy' },
+    });
+    await poll(tr.devId);
+    const runWithdrawn = await runForFinding(autoId, fWithdrawn.id);
+    const runStaying = await runForFinding(autoId, fStaying.id);
+    const runWithReport = await runForFinding(autoId, fWithReport.id);
+    await assess(runWithdrawn.id, bug({ summary: 'Disk alert leaks temp files.' }));
+
+    // Pause the watch automation
+    await w.ok(IDS.mara, setAutomationEnabled, { automationId: autoId, enabled: false });
+    expect(await keepingConnections(w.services.db, [])).toContain(tr.devId);
+    expect(await keepsFindings(w.services.db, tr.devId)).toBe(true);
+
+    // While paused: withdraw fWithdrawn, open a brand-new finding, and add one that already resolved
+    dev.withdrawFinding(fWithdrawn.id);
+    const fWhilePaused = dev.addFinding({ title: 'New open finding while paused' });
+    const fResolvedWhilePaused = dev.addFinding({
+      title: 'Resolved before resume',
+      state: 'resolved',
+    });
+
+    const pausedPoll = await poll(tr.devId);
+    expect(pausedPoll).toMatchObject({ skipped: 'not_listened', findingsWithdrawn: 1 });
+
+    // Mirror and run words of fWithdrawn are erased, its active run is cancelled
+    const [goneRow] = await w.services.db
+      .select()
+      .from(trackerItems)
+      .where(and(eq(trackerItems.connectionId, tr.devId), eq(trackerItems.externalId, fWithdrawn.id)));
+    expect(goneRow).toBeUndefined();
+    const erasedRun = await loadRunRow(w.services.db, runWithdrawn.id);
+    expect(erasedRun.status).toBe('cancelled');
+    expect(erasedRun.scope).toMatchObject({ title: '', organization: null, text: FINDING_WITHDRAWN });
+    expect(JSON.stringify([erasedRun.scope, erasedRun.trigger])).not.toMatch(/Private school|Private Academy/);
+    expect(JSON.stringify(await thread(runWithdrawn.id))).not.toMatch(/Private school/);
+
+    // No new runs started while paused and fWhilePaused was not mirrored yet
+    expect(await w.runs(autoId)).toHaveLength(3);
+    const [notYetMirrored] = await w.services.db
+      .select()
+      .from(trackerItems)
+      .where(and(eq(trackerItems.connectionId, tr.devId), eq(trackerItems.externalId, fWhilePaused.id)));
+    expect(notYetMirrored).toBeUndefined();
+
+    // Even when a report automation listens on the same connection while findings stay paused,
+    // withdrawals are still read and erased
+    const reportAuto = await tr.recipe(tr.devId);
+    createdAutomations.push(reportAuto);
+    dev.withdrawFinding(fWithReport.id);
+    const reportOnlyPoll = await poll(tr.devId);
+    expect(reportOnlyPoll.findingsWithdrawn).toBe(1);
+    const erasedWithReport = await loadRunRow(w.services.db, runWithReport.id);
+    expect(erasedWithReport.scope).toMatchObject({ title: '', text: FINDING_WITHDRAWN });
+    expect(await w.runs(autoId)).toHaveLength(3);
+
+    // Resume the watch automation: fWhilePaused fires, fStaying does NOT re-fire, fResolvedWhilePaused does NOT fire
+    await w.ok(IDS.mara, setAutomationEnabled, { automationId: autoId, enabled: true });
+    const resumedPoll = await poll(tr.devId);
+    expect(resumedPoll.findings).toBe(1);
+    const allRuns = await w.runs(autoId);
+    expect(allRuns).toHaveLength(4);
+    const runPaused = await runForFinding(autoId, fWhilePaused.id);
+    expect(runPaused.id).not.toBe(runStaying.id);
+    const [resolvedRow] = await w.services.db
+      .select()
+      .from(trackerItems)
+      .where(
+        and(eq(trackerItems.connectionId, tr.devId), eq(trackerItems.externalId, fResolvedWhilePaused.id)),
+      );
+    expect(resolvedRow?.findingState).toBe('resolved');
+
+    // Once paused again and every remaining finding is withdrawn, keepsFindings becomes false and polling stops
+    await w.ok(IDS.mara, setAutomationEnabled, { automationId: autoId, enabled: false });
+    await w.ok(IDS.mara, deleteAutomation, { automationId: reportAuto });
+    dev.withdrawFinding(fStaying.id);
+    dev.withdrawFinding(fWhilePaused.id);
+    dev.withdrawFinding(fResolvedWhilePaused.id);
+    const cleanupPoll = await poll(tr.devId);
+    expect(cleanupPoll.findingsWithdrawn).toBe(3);
+    expect(await keepsFindings(w.services.db, tr.devId)).toBe(false);
+    const pollsBefore = dev.findingPolls.length;
+    await poll(tr.devId);
+    expect(dev.findingPolls).toHaveLength(pollsBefore);
   });
 
   it('settles the thread of a finding with nothing to do, and keeps a setup problem’s and a fix’s open', async () => {
