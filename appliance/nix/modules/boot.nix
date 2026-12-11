@@ -1,12 +1,11 @@
 # Boot: Secure Boot (lanzaboote), boot counting with a meaningful local blessing, watchdogs and
 # known-good fallback (NX-04, NX-05, NX-11).
 #
-# Every new generation is written by lanzaboote as a UKI named ...+<tries>.efi. systemd-boot
-# decrements the counter on each attempt and skips entries that reached +0-N, so the newest generation
-# that was blessed (the known-good) boots next. A generation is blessed only when
-# boot-complete.target is reached, and that requires whombat-boot-assessment.service: PostgreSQL
-# accepting connections, the manager running without restarts, and the runtime's local /health "ok"
-# for a settle period. Relay, control and providers are never part of it (MA-11).
+# The machinery is the platform's (../platform/boot.nix, shared with Whombat Home): boot counting, the watchdogs and
+# the reboot after a failed assessment. This file passes it Whombat's names and limits and its health check: a
+# generation is blessed only when boot-complete.target is reached, and that requires whombat-boot-assessment.service:
+# PostgreSQL accepting connections, the manager running without restarts, and the runtime's local /health "ok" for a
+# settle period. Relay, control and providers are never part of it (MA-11).
 {
   config,
   lib,
@@ -16,20 +15,7 @@
 let
   cfg = config.whombat.boot;
   systemd = config.systemd.package;
-  loaderGuid = "4a67b082-0a4c-41cf-b6c7-440b29bb8c4f";
-  countVar = "/sys/firmware/efi/efivars/LoaderBootCountPath-${loaderGuid}";
   inherit (lib) mkOption types;
-  isx86 = pkgs.stdenv.hostPlatform.isx86_64;
-  # modprobe's `install` hook for iTCO_wdt (NX-189): nothing where an i6300esb (8086:25ab) is on the PCI bus, else the
-  # module as usual. Shell builtins only (udev's modprobe has no PATH to speak of).
-  itcoUnlessEsb = pkgs.writeShellScript "whombat-itco-unless-i6300esb" ''
-    for d in /sys/bus/pci/devices/*; do
-      read -r vendor < "$d/vendor" || continue
-      read -r device < "$d/device" || continue
-      if [ "$vendor" = 0x8086 ] && [ "$device" = 0x25ab ]; then exit 0; fi
-    done
-    exec ${pkgs.kmod}/bin/modprobe --ignore-install iTCO_wdt "$@"
-  '';
 
   assess = pkgs.writeShellApplication {
     name = "whombat-boot-assess";
@@ -160,61 +146,46 @@ in
   };
 
   config = {
-    # Host updates are `switch-to-configuration boot` by the update helper (MA-11 class 2).
-    system.switch.enable = true;
-    boot.loader.systemd-boot.enable = lib.mkForce false;
-    boot.loader.grub.enable = false;
-    boot.loader.efi.canTouchEfiVariables = false; # boots via the removable path; no NVRAM writes
-    boot.loader.timeout = 0; # hold Space at power-on for the menu (recovery, NX-13)
-
-    boot.lanzaboote = {
+    # Host updates are `switch-to-configuration boot` by the update helper (MA-11 class 2); hold Space at power-on for
+    # the menu (recovery, NX-13). The watchdogs cover every x86_64 platform, a VM's i6300esb too (NX-189, PI-09).
+    appliancePlatform.boot = {
       enable = true;
-      pkiBundle = cfg.pkiBundle;
-      bootCounting.initialTries = cfg.tries;
-      configurationLimit = cfg.configurationLimit;
-      autoGenerateKeys.enable = true; # only if the installer did not (dev images)
-      autoEnrollKeys = lib.mkIf cfg.secureBoot.autoEnroll {
-        enable = true;
-        autoReboot = true;
-        includeMicrosoftKeys = true; # option ROMs; PCR 7 still distinguishes our db cert (NX-12)
+      name = "whombat";
+      inherit (cfg)
+        tries
+        configurationLimit
+        pkiBundle
+        runtimeWatchdogSec
+        ;
+      assessment = {
+        description = "Whombat boot assessment (local health before blessing)";
+        after = [
+          "whombat-runtime.target"
+          "whombat-manager.service"
+          "postgresql.service"
+        ];
+        command = lib.getExe assess;
+        timeoutSec = cfg.assessmentTimeoutSec;
+        user = "whombat-manager";
+        group = "whombat-manager";
       };
-      settings = {
-        editor = false; # no kernel command line editing at the console
-        timeout = 0;
-        auto-entries = false;
-        auto-firmware = false;
-        console-mode = "keep";
+      failure = {
+        description = "Handle a failed Whombat boot assessment";
+        reboot = cfg.rebootOnFailedAssessment;
+        countedMessage = "boot assessment failed on counted entry $(tail -c +5 ${config.appliancePlatform.boot.loaderBootCountPath} | tr -d '\\0')";
+        rebootMessage = "rebooting so boot counting can proceed";
+        blessedMessage = "boot assessment failed on a blessed entry; not rebooting (the manager decides)";
       };
     };
 
-    # The hardware watchdogs (NX-189), on every x86_64 platform: the chipset's own on a machine of its own (Intel TCO;
-    # AMD's SP5100/FCH TCO loads by its PCI id), the i6300esb a VM is given (PI-09). Where an i6300esb is on the PCI bus
-    # the Intel TCO stays unloaded: q35's ICH9 has one too, and the i6300esb, whose action the hypervisor sets, must be
-    # the only watchdog. A q35 VM without an i6300esb uses its TCO. Both modules load without their device.
-    boot.kernelModules = lib.optionals isx86 [
-      "i6300esb"
-      "iTCO_wdt"
-    ];
-    boot.extraModprobeConfig = lib.optionalString isx86 ''
-      install iTCO_wdt ${itcoUnlessEsb} $CMDLINE_OPTS
-    '';
-
-    # Panics reboot; a hung kernel or PID 1 is reset by the hardware watchdog.
-    boot.kernelParams = [
-      "panic=10"
-      "oops=panic"
-    ];
-    systemd.settings.Manager = {
-      RuntimeWatchdogSec = cfg.runtimeWatchdogSec;
-      RebootWatchdogSec = "10min";
+    boot.lanzaboote.autoEnrollKeys = lib.mkIf cfg.secureBoot.autoEnroll {
+      enable = true;
+      autoReboot = true;
+      includeMicrosoftKeys = true; # option ROMs; PCR 7 still distinguishes our db cert (NX-12)
     };
-    boot.initrd.systemd.settings.Manager.RuntimeWatchdogSec = cfg.runtimeWatchdogSec;
-    # In the initrd, a failure (e.g. no key for /persist after the password timeout) reboots instead
-    # of waiting at an emergency shell nobody can use; boot counting then moves on.
-    boot.initrd.systemd.services.emergency.serviceConfig.ExecStart = lib.mkForce [
-      ""
-      "${systemd}/bin/systemctl --no-block reboot"
-    ];
+
+    # A failure in the initrd reboots (the platform's boot.nix) and boot counting moves on. Unlocking gives up after five
+    # minutes, so a box with no key for /persist gets there instead of waiting for a password nobody types.
     boot.initrd.luks.devices = lib.mkIf (config.whombat.storage.mode == "luks-tpm2") {
       whombat-root.crypttabExtraOpts = [ "timeout=300" ];
       whombat-persist.crypttabExtraOpts = [ "timeout=300" ];
@@ -268,69 +239,11 @@ in
       '';
     };
 
-    # ---- Local blessing ------------------------------------------------------------------------
+    # ---- Local blessing: what Whombat adds to the platform's assessment unit ------------------------------
     systemd.services.whombat-boot-assessment = {
-      description = "Whombat boot assessment (local health before blessing)";
-      # Runs on every boot. DefaultDependencies=no avoids the implicit multi-user.target ordering
-      # (it runs after multi-user.target); it pulls in boot-complete.target, which requires it.
-      wantedBy = [ "multi-user.target" ];
-      wants = [ "boot-complete.target" ];
-      requiredBy = [ "boot-complete.target" ];
-      before = [
-        "boot-complete.target"
-        "shutdown.target"
-      ];
-      conflicts = [ "shutdown.target" ];
-      after = [
-        "basic.target"
-        "multi-user.target"
-        "whombat-runtime.target"
-        "whombat-manager.service"
-        "postgresql.service"
-      ];
-      unitConfig = {
-        DefaultDependencies = false;
-        OnFailure = [ "whombat-boot-failed.service" ];
-        # Unprovisioned devices run nothing to assess (the factory generation is pre-blessed).
-        ConditionPathExists = "${config.whombat.persistDir}/identity/device.json";
-      };
-      serviceConfig = {
-        Type = "oneshot";
-        RemainAfterExit = true;
-        User = "whombat-manager";
-        Group = "whombat-manager";
-        SupplementaryGroups = [ "whombat-admin" ];
-        ExecStart = lib.getExe assess;
-        TimeoutStartSec = cfg.assessmentTimeoutSec;
-        NoNewPrivileges = true;
-        ProtectSystem = "strict";
-        PrivateTmp = true;
-      };
-    };
-
-    systemd.services.whombat-boot-failed = {
-      description = "Handle a failed Whombat boot assessment";
-      serviceConfig.Type = "oneshot";
-      path = [
-        systemd
-        pkgs.coreutils
-      ];
-      script = ''
-        if [ -e ${countVar} ]; then
-          echo "boot assessment failed on counted entry $(tail -c +5 ${countVar} | tr -d '\0')" >&2
-          ${
-            if cfg.rebootOnFailedAssessment then
-              ''
-                echo "rebooting so boot counting can proceed" >&2
-                systemctl --no-block reboot
-              ''
-            else
-              "true"
-          }
-        else
-          echo "boot assessment failed on a blessed entry; not rebooting (the manager decides)" >&2
-        fi
-      '';
+      # Unprovisioned devices run nothing to assess (the factory generation is pre-blessed).
+      unitConfig.ConditionPathExists = "${config.whombat.persistDir}/identity/device.json";
+      serviceConfig.SupplementaryGroups = [ "whombat-admin" ];
     };
   };
 }
