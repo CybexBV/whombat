@@ -206,7 +206,6 @@ function initialSnapshot(appliance: KnownAppliance, focused: boolean): WhombatPo
     error: null,
     focused,
     appliance,
-    homeBoxes: null,
   };
 }
 
@@ -319,7 +318,6 @@ export function createSessionPool(options: SessionPoolOptions): SessionPool {
       waitingCount: 0,
       unreadChatCount: 0,
       updatedAt: null,
-      homeBoxes: null,
     };
   }
 
@@ -512,7 +510,6 @@ export function createSessionPool(options: SessionPoolOptions): SessionPool {
         unreadChatCount,
         updatedAt: boot.serverTime || new Date().toISOString(),
         error: null,
-        homeBoxes: null,
       });
 
       options.onMetadata?.({

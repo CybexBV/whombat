@@ -49,10 +49,10 @@ describe('Whombat Link', () => {
     expect(LINK_PRICE_YEAR_TEXT).toContain(`€${LINK_PRICE_YEAR_CENTS / 100}`);
     expect(LINK_OFFER_TEXT.startsWith(LINK_TRIAL_TEXT)).toBe(true);
     expect(LINK_OFFER_TEXT).toContain(LINK_PRICE_TEXT);
-    expect(LINK_OFFER_TEXT).toContain(`${LINK_BOXES_INCLUDED} Whombats`);
+    expect(LINK_OFFER_TEXT).toContain(`${LINK_BOXES_INCLUDED} boxes`);
     expect(linkOfferText('en')).toBe(LINK_OFFER_TEXT);
     expect(linkOfferText('nl')).toContain('€4 per maand');
-    expect(linkOfferText('nl')).toContain(`${LINK_BOXES_INCLUDED} Whombats`);
+    expect(linkOfferText('nl')).toContain(`${LINK_BOXES_INCLUDED} boxen`);
   });
 
   it('prices an account: the boxes it includes, a box beyond them, the year as ten months', () => {

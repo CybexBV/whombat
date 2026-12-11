@@ -337,7 +337,7 @@ function HomeRows({
               <HomeRowMark row={r} />
               <span className={styles.whombatText}>
                 <b>{r.name}</b>
-                <small>{r.line}</small>
+                <small className={styles.whombatLineTwo}>{r.line}</small>
               </span>
               {r.here ? tick : count(r.waiting)}
             </>

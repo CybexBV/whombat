@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createRegistry, type KnownAppliance } from '@whombat/client/managed';
-import type { WhombatPoolSnapshot } from '@whombat/client/unified';
+import { type WhombatPoolSnapshot, whyMultipleWhombats } from '@whombat/client/unified';
 import { describe, expect, it, vi } from 'vitest';
 import { UnifiedSwitcher } from '../../app/shell/WhombatSwitcher';
 import { WebI18nProvider } from '../../i18n/provider';
@@ -190,7 +190,7 @@ describe('Unified web shell components', () => {
     fireEvent.click(screen.getByRole('button', { name: /Helpdesk/i }));
     expect(onChange).toHaveBeenCalledWith({ purpose: 'helpdesk', accent: 'amber' });
 
-    expect(screen.getByText(/Why run separate Whombats/i)).toBeTruthy();
+    expect(screen.getByText(whyMultipleWhombats('en').title)).toBeTruthy();
     expect(screen.getByText(/Consider a separate Helpdesk Whombat/i)).toBeTruthy();
 
     const appLink = screen.getByRole('link', { name: /Open in app\.whombat\.com/i });

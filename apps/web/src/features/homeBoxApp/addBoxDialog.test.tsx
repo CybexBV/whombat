@@ -49,6 +49,7 @@ function makeHub(overrides: Partial<HomeBoxHub> = {}): HomeBoxHub {
     heardOwnLink: () => {},
     joinCode: vi.fn(async () => '123-456'),
     remember: vi.fn(),
+    rename: vi.fn(),
     forget: vi.fn(),
     refresh: vi.fn(),
     open: vi.fn(),

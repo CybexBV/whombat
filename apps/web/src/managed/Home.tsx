@@ -21,7 +21,6 @@ import {
   homePlanLine,
   homeRows,
   type KnownAppliance,
-  keptWithName,
   knownFor,
   type LinkAccount,
   type LinkedBox,
@@ -53,6 +52,7 @@ import { HostedDirectEnroll, type HostedOpenIntent } from './HostedDirectEnroll'
 import styles from './home.module.css';
 import type { EndpointKey } from './keys';
 import { readLastOpened, writeLastOpened } from './LinkAccount';
+import { webStartAt } from './lastBox';
 import { OnlyWhombat, RowMark, WhombatRow } from './ManageRows';
 import m from './managed.module.css';
 import { type HomeReach, holdWebHome } from './manageHomeReach';
@@ -654,14 +654,13 @@ export function HomeFlow({
         setPersonalResult({ result, openedCount: kept.opened.length + kept.homes.length });
       } else if (unlockedHome) {
         onOpenHomePage(homeBoxPath(unlockedHome));
-      } else if (kept.opened.length >= 2 && onOpenAll) {
-        onOpenAll();
-      } else if (kept.open && onOpenBox) {
-        onOpenBox(kept.open);
-      } else if (kept.homes.length === 1 && kept.homes[0]) {
-        onOpenHomePage(homeBoxPath(kept.homes[0]));
       } else {
-        onHome?.();
+        // Every sign-in lands by the same rule: All Whombats with two or more, else the box used last.
+        const at = webStartAt(registry);
+        if (at.kind === 'all' && onOpenAll) onOpenAll();
+        else if (at.kind === 'whombat' && onOpenBox) onOpenBox(at.device);
+        else if (at.kind === 'home') onOpenHomePage(homeBoxPath(at.box));
+        else onHome?.();
       }
     } catch (error) {
       preparedPersonal.refresh();
@@ -747,8 +746,7 @@ export function HomeFlow({
         : done.refused === 'owners'
           ? HOME_TEXT.homeRow.owners
           : R.failed;
-    const now = own.list.find((b) => b.box === home.box) ?? home.kept;
-    own.store.put(keptWithName(now, done.name));
+    own.store.rename(home.box, done.name);
     return null;
   };
 

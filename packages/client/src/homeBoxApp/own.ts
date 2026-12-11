@@ -12,6 +12,8 @@ export interface OwnHomeBoxStore {
   list(): readonly OwnHomeBox[];
   /** Adds or replaces one (by its key); the oldest goes past the most a device keeps. */
   put(box: OwnHomeBox): void;
+  /** Gives one the name its home has now, where it stands in the list; nothing when it isn't kept. */
+  rename(box: string, name: string): void;
   remove(box: string): void;
   subscribe(listener: () => void): () => void;
 }
@@ -25,6 +27,22 @@ export interface HomeIdentityStore {
 export function withOwnHomeBox(list: readonly OwnHomeBox[], box: OwnHomeBox): OwnHomeBox[] {
   const rest = list.filter((b) => b.box !== box.box);
   return [...rest, box].slice(-OWN_HOME_BOXES_MAX);
+}
+
+/**
+ * The list with `box` named `name`, in its place: a new name is no reason to move a home in the menus. The same list
+ * when it isn't there or already has that name.
+ */
+export function withOwnHomeBoxName(
+  list: readonly OwnHomeBox[],
+  box: string,
+  name: string,
+): readonly OwnHomeBox[] {
+  const named = name.trim();
+  const at = list.findIndex((b) => b.box === box);
+  const was = list[at];
+  if (!was || !named || was.name === named) return list;
+  return list.map((b, i) => (i === at ? { ...b, name: named } : b));
 }
 
 /** The list as stored, or empty when it isn't one (an older or broken copy is dropped, never trusted). */
@@ -49,6 +67,12 @@ export function memoryOwnHomeBoxStore(initial: readonly OwnHomeBox[] = []): OwnH
     list: () => list,
     put(box) {
       list = withOwnHomeBox(list, box);
+      changed();
+    },
+    rename(box, name) {
+      const next = withOwnHomeBoxName(list, box, name);
+      if (next === list) return;
+      list = [...next];
       changed();
     },
     remove(box) {

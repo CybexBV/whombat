@@ -27,8 +27,10 @@ import {
   type HomeError,
   type HomeLiveMessage,
   type HomeRole,
+  type HomeRoute,
   homeAnswerOutput,
   homeApiAgreement,
+  homeInviteLink,
   homeJoinCpaceInputs,
   JOIN_START,
   JOIN_WAIT_SECONDS,
@@ -69,6 +71,7 @@ import { createFakeHomeDiscovery } from './fakeDiscovery';
 import { createFakeHomeNotify } from './fakeNotify';
 import { createFakeHomeRemoteHelp, type FakeHomeRemoteHelp } from './fakeRemoteHelp';
 import {
+  FAKE_WORLD_HOME_HOST,
   FakeWorldHome,
   type FakeWorldHomeSummary,
   type FakeWorldJoin,
@@ -214,10 +217,22 @@ export interface FakeWorldHomeBox {
   /** The record now. */
   home(): FakeWorldHome;
   /**
-   * A channel reached it: the letters (through a Whombat on its network, or a made-up person's phone), or a person's
-   * sealed app session through a Whombat that links it. `from` says whose app: the app under test or a control's.
+   * A channel reached it: the letters (through a Whombat on its network, at its own address, or a made-up person's
+   * phone), or a person's sealed app session. `from` says whose app: the app under test or a control's; `route` how it
+   * came (through a Whombat that links it, or its own address), which the session's welcome says.
    */
-  accept(channel: 'letters' | 'app', stream: ByteStream, from?: 'app' | 'other'): void;
+  accept(
+    channel: 'letters' | 'app',
+    stream: ByteStream,
+    from?: 'app' | 'other',
+    route?: Extract<HomeRoute, 'whombat' | 'own_link'>,
+  ): void;
+  /** Whether it answers at its own address now: its own Link is on and it is in reach. */
+  answers(): boolean;
+  /** Its own Link goes on (Whombat's account service added its code): it answers at `FAKE_WORLD_HOME_HOST`. */
+  linkOn(): void;
+  /** See `FakeWorldHomeControls.invite`. */
+  invite(input: { name: string; role: GivenRole }): Promise<string>;
   /** A Whombat that linked it leaves (`unlink`): its way in goes. */
   unlink(whombatKey: string): HomeError | null;
   /** A made-up person proves the letters from their own key and waits; returns the code their screen shows. */
@@ -260,11 +275,11 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   /** Until when the letters wait after five wrong tries, while this page lives. */
   let lockedUntil = home.tries >= PAIR_TRIES_BEFORE_WAIT ? now().getTime() + pairWaitSeconds(1) * 1000 : 0;
   let waitRounds = home.tries >= PAIR_TRIES_BEFORE_WAIT ? 1 : 0;
-  let ownLink: { on: boolean; state: 'off' | 'connected'; since: string | null } = {
-    on: false,
-    state: 'off',
-    since: null,
-  };
+  /** Its own Link as the record keeps it: on, it answers at its own address. */
+  const ownLink = () =>
+    home.ownLink
+      ? { on: true, state: 'connected' as const, since: home.since, host: FAKE_WORLD_HOME_HOST }
+      : { on: false, state: 'off' as const, since: null };
   /** The owner's update channel (2.2, `updates.channel.set`), while this page lives: a Home box starts on Production. */
   let channel: 'stable' | 'beta' = 'stable';
   const made = createFakeHomeBox({
@@ -414,14 +429,14 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   /** Remote help, while this page lives: owners hear when it changes. Support reaches the box only over its own Link. */
   const remoteHelp = createFakeHomeRemoteHelp({
     box: home.key,
-    link: () => ownLink.on,
+    link: () => home.ownLink === true,
     now: () => now().getTime(),
     onChange: () =>
       live((conn) => roleOf(conn.person) === 'owner', { kind: 'changed', what: ['remote_help'] }),
   });
   /** Phone messages (2.8): each person's phones and browsers, waiting while its own Link is off. */
   const notify = createFakeHomeNotify({
-    link: () => ownLink.on,
+    link: () => home.ownLink === true,
     now: () => now().getTime(),
     onChange: (person) => live((conn) => conn.person === person, { kind: 'changed', what: ['notify'] }),
   });
@@ -471,6 +486,33 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
       key: input.key,
       since: at,
       lastSeen: at,
+    };
+  };
+
+  /**
+   * A new invite for someone on it, of `kind`, for `days`: the record keeps the code's SHA-256 only, and the link names
+   * its own address while its own Link is on. Null when it keeps as many invites as it may.
+   */
+  const makeInvite = async (person: string, kind: 'whombat' | 'app', days: number) => {
+    const open = home.invites.filter((i) => Date.parse(i.until) > now().getTime());
+    if (open.length >= HOME_INVITES_MAX) return null;
+    const code = base64url(randomBytes(16));
+    const made = now();
+    const invite = {
+      invite: boxId('hi'),
+      person,
+      kind,
+      codeHash: await sha256Hex(code),
+      made: made.toISOString(),
+      until: new Date(made.getTime() + days * 86_400_000).toISOString(),
+    };
+    change((h) => {
+      h.invites = [...open, invite];
+    });
+    changed({ invites: true });
+    return {
+      invite: invite.invite,
+      link: { box: home.key, code, ...(home.ownLink && { host: FAKE_WORLD_HOME_HOST }) },
     };
   };
 
@@ -850,28 +892,17 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
       case 'invites.make': {
         const target = home.people.find((p) => p.person === input.person);
         if (!target) return notFound('person');
-        const open = home.invites.filter((i) => Date.parse(i.until) > now().getTime());
-        if (open.length >= HOME_INVITES_MAX) return { ok: false, error: { code: 'full', what: 'invites' } };
-        // The code shows this once; the Home box keeps only its SHA-256.
-        const code = base64url(randomBytes(16));
-        const made = now();
-        const invite = {
-          invite: boxId('hi'),
-          person: target.person,
-          kind: input.kind === 'whombat' ? ('whombat' as const) : ('app' as const),
-          codeHash: await sha256Hex(code),
-          made: made.toISOString(),
-          until: new Date(made.getTime() + Number(input.days ?? 7) * 86_400_000).toISOString(),
-        };
-        change((h) => {
-          h.invites = [...open, invite];
-        });
-        changed({ invites: true });
+        const made = await makeInvite(
+          target.person,
+          input.kind === 'whombat' ? 'whombat' : 'app',
+          Number(input.days ?? 7),
+        );
+        if (!made) return { ok: false, error: { code: 'full', what: 'invites' } };
         return {
           ok: true,
           output: {
-            invite: fakeWorldHomeInvites(home, now()).find((i) => i.invite === invite.invite),
-            link: { box: home.key, code },
+            invite: fakeWorldHomeInvites(home, now()).find((i) => i.invite === made.invite),
+            link: made.link,
           },
         };
       }
@@ -894,16 +925,16 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
       case 'joins.refuse':
         return answerJoin(String(input.join), 'no');
       case 'ownLink':
-        return { ok: true, output: ownLink };
+        return { ok: true, output: ownLink() };
       case 'ownLink.set':
-        ownLink = input.on
-          ? { on: true, state: 'connected', since: iso() }
-          : { on: false, state: 'off', since: null };
+        change((h) => {
+          h.ownLink = input.on === true;
+        });
         // Remote help says whether support can reach the box.
         live((conn) => roleOf(conn.person) === 'owner', { kind: 'changed', what: ['remote_help'] });
         // Everyone's phone messages say whether they can go out.
         live(() => true, { kind: 'changed', what: ['notify'] });
-        return { ok: true, output: ownLink };
+        return { ok: true, output: ownLink() };
       case 'updates.channel.set': {
         channel = input.channel === 'beta' ? 'beta' : 'stable';
         const { body } = await made.call({ api: HOME_API_1, lang: 'en', call: 'settings', input: {} });
@@ -1057,7 +1088,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     else setTimeout(() => bye((c) => c.person === person, 'removed'), 0);
   };
 
-  const appChannel = async (stream: ByteStream) => {
+  const appChannel = async (stream: ByteStream, route: HomeRoute) => {
     let ch: SecureConnection | null = null;
     let conn: AppSessionConn | null = null;
     const sendRaw = (frame: unknown) =>
@@ -1146,7 +1177,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         api: { major: HOME_API.major, minor: agreement.minor },
         you: { person: found.person.person, name: found.person.name, role: found.person.role },
         way: found.way.way,
-        route: 'whombat',
+        route,
       });
       for (;;) {
         const raw = await ch.receive();
@@ -1196,9 +1227,39 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   const box: FakeWorldHomeBox = {
     key: home.key,
     home: () => home,
-    accept(channel, stream, from = 'app') {
+    accept(channel, stream, from = 'app', route = 'whombat') {
       if (channel === 'letters') void lettersChannel(stream, from);
-      else void appChannel(stream);
+      else void appChannel(stream, route);
+    },
+    answers: () => home.ownLink === true && home.reachable,
+    linkOn() {
+      if (home.ownLink) return;
+      change((h) => {
+        h.ownLink = true;
+      });
+    },
+    async invite(input) {
+      let person = home.people.find((p) => p.name === input.name);
+      if (!person) {
+        // They joined at home from their phone first, as a new person does.
+        const phone = await generateIdentity();
+        person = {
+          person: boxId('hp'),
+          name: input.name,
+          role: input.role,
+          since: iso(),
+          ways: [wayOf({ kind: 'phone', key: phone.peerId, name: `${input.name}’s phone` })],
+          from: 'other',
+        };
+        const added = person;
+        change((h) => {
+          h.people.push(added);
+        });
+        changed({ people: true });
+      }
+      const made = await makeInvite(person.person, 'app', 7);
+      if (!made) throw new Error('the Home box has as many invites as it keeps');
+      return homeInviteLink(made.link);
     },
     unlink(whombatKey) {
       const found = fakeWorldHomeWayOf(home, whombatKey);

@@ -5,8 +5,8 @@
  * on the Wi-Fi the person's passkey may sign in at, what the own
  * Link's part says about the person's account, and how control's link calls become the account's.
  */
-import type { OwnHomeBox } from '@whombat/client/home-box/v2';
-import { homeBoxAppWords, manageHomeRows } from '@whombat/client/home-box-app';
+import { homeBoxEntries, type OwnHomeBox } from '@whombat/client/home-box/v2';
+import { homeBoxAppWords, homeBoxOpens } from '@whombat/client/home-box-app';
 import { describe, expect, it, vi } from 'vitest';
 import { homeAccountOf, ownLinkAccountView } from './account';
 import { knownNearbyPeer, offersOwnLink } from './addFlow';
@@ -77,16 +77,17 @@ describe('the Home-only pages', () => {
   });
 });
 
-describe('Your Whombats’ homes', () => {
-  const rows = (list: OwnHomeBox[]) => manageHomeRows({ own: list, app: 'phone', locale: 'en' });
+describe('the phone’s homes', () => {
+  const opens = (list: OwnHomeBox[]) =>
+    homeBoxEntries({ own: list, app: 'phone' }).map((e) => [e.box, homeBoxOpens(e)]);
 
   it('opens a home the phone reaches on the home network or through its own Link, on its own pages', () => {
-    expect(rows([own()]).map((r) => [r.box, r.opens])).toEqual([[BOX, true]]);
-    expect(rows([own({ address: null, ownLink: true, host: 'linden.whombat.app' })])[0]?.opens).toBe(true);
+    expect(opens([own()])).toEqual([[BOX, true]]);
+    expect(opens([own({ address: null, ownLink: true, host: 'linden.whombat.app' })])).toEqual([[BOX, true]]);
   });
 
   it('doesn’t open one nothing reaches', () => {
-    expect(rows([own({ address: null, ownLink: false })])[0]?.opens).toBe(false);
+    expect(opens([own({ address: null, ownLink: false })])).toEqual([[BOX, false]]);
   });
 });
 

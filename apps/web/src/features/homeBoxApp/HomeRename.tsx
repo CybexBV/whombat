@@ -14,15 +14,13 @@ import { useToast } from '../../components/Toast';
 import { useWebI18n } from '../../i18n/provider';
 import ds from '../homeBox/HomeDiscovery.module.css';
 import { type HomeBoxHere, useHomeBoxHere } from './context';
-import { readWebOwnHomeBoxes } from './stores';
 
 /** The longest name a home takes. */
 const NAME_MAX = 80;
 
-/** This browser's own list says `name` for the home from now on (the name menu reads it). */
+/** This browser's own list says `name` for the home from now on, where the home stands (the name menu reads it). */
 function keepName(here: HomeBoxHere, name: string): void {
-  const own = readWebOwnHomeBoxes().find((b) => b.box === here.box);
-  if (own && own.name !== name) here.hub.remember({ ...own, name });
+  here.hub.rename(here.box, name);
 }
 
 /** Inside a home's pages: the name the home has, kept in this browser's list once it is read. */

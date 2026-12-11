@@ -16,7 +16,6 @@ import type { WebSocketLike } from '@whombat/secure-channel';
 import type { HomeBoxReach } from '../homeBox/v2/boxes';
 import type { HomeRouteOpener, HomeSealedPipe } from '../homeBox/v2/session';
 import { dialRelay, type RelaySocket, type RelaySocketFactory, type Ticket } from '../session/connector';
-import type { ApplianceSession } from '../session/types';
 
 const encoder = new TextEncoder();
 const OPEN = 1;
@@ -379,8 +378,6 @@ export async function openHomeOwnLinkPipe(
 }
 
 export interface HomeRouteOpenerOptions {
-  /** Legacy callback (unused now that Whombat Home opens directly without tunneling through a Whombat). */
-  whombat?: (device: string) => ApplianceSession | null;
   /** Makes a WebSocket (the phone's home network); absent where the app can't reach the home network (a browser). */
   webSocket?: (url: string) => WebSocketLike;
   /** Reaching a Home box directly through its own Link (own address and/or Whombat's relay). */
@@ -394,9 +391,6 @@ export interface HomeRouteOpenerOptions {
 export function homeRouteOpener(options: HomeRouteOpenerOptions): HomeRouteOpener {
   return async (box, reach) => {
     let pipe: HomeSealedPipe;
-    if (reach.route === 'whombat') {
-      throw new Error('Whombat Home opens directly');
-    }
     if (reach.route === 'home_network') {
       if (!options.webSocket) throw new Error('The home network is out of reach here');
       const socket = await openWebSocket(options.webSocket, homeNetworkAppUrl(reach.address));

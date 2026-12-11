@@ -28,14 +28,13 @@ import {
   type LinkLookup,
   linkAccountErrorKey,
   linkAccountErrorText,
+  linkAddBoxLine,
   linkBoxClaimUrl,
   linkCheckoutBusyText,
   linkCountryGuess,
   linkCountryOptions,
   linkCountryReady,
   linkDiscountLine,
-  linkExtraBoxLine,
-  linkFreeTime,
   linkHomeOf,
   linkJoinLine,
   linkNeedsBox,
@@ -373,14 +372,7 @@ export function LinkCodeScreen(props: LinkCodeScreenProps) {
     const { lookup, plan, offer } = step;
     const after = lookup.trial ? T.trial : linkJoinLine(plan, undefined, currentLocale(), offer);
     // One box past what the price covers: what it adds, from control's offer, before the person says yes.
-    const extra =
-      lookup.trial || !plan
-        ? null
-        : linkExtraBoxLine(
-            { ...plan, freeForGood: linkFreeTime(plan) === 'forever' },
-            offer,
-            currentLocale(),
-          );
+    const extra = linkAddBoxLine(lookup, plan, offer, currentLocale());
     // A control that asks for the terms names their version; an older one takes none.
     const askTerms = !lookup.linked && lookup.termsVersion !== undefined;
     // A box nobody set up yet (it has no name): linking it is the setup's first step.

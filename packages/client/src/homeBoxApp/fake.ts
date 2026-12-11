@@ -85,7 +85,7 @@ export interface FakeHomeAppOptions {
   /** Whose app this is. */
   as?: FakeHomePerson;
   now?: () => Date;
-  /** The Whombat the made-up session goes through: its device in the pool, and its name. */
+  /** The person's Whombat the move from Home Assistant names (its device in the pool, and its name). */
   via?: { device: string; name: string };
   /**
    * Where the move from Home Assistant starts (Home API 2.4). Without it the move hasn't started and the Home box keeps
@@ -774,9 +774,9 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       return {
         phase: 'open',
         you: st.you,
-        route: 'whombat',
+        route: 'own_link',
         api: st.api,
-        reach: { route: 'whombat', device: via.device },
+        reach: { route: 'own_link', host: FAKE_HOME_OWN_HOST },
       };
     if (st.state === 'closed') {
       const removed = !people.some((p) => p.person === youPerson);
@@ -846,28 +846,15 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     box: HOME_BOX.key,
     connection,
     session,
-    entry: () => {
-      const l = linked();
-      return {
-        kind: 'homebox',
-        box: HOME_BOX.key,
-        fingerprint: HOME_BOX.fingerprint,
-        name: HOME_BOX.name,
-        state: 'ready',
-        until: null,
-        you: l.state === 'linked' ? l.you : null,
-        via: [
-          {
-            device: via.device,
-            name: via.name,
-            link: reachable ? 'connected' : 'unreachable',
-            since: l.state === 'linked' ? l.link.since : null,
-            jobs: l.state === 'linked' ? l.jobs : [],
-          },
-        ],
-        reach: reachable ? [{ route: 'whombat', device: via.device }] : [],
-      };
-    },
+    entry: () => ({
+      kind: 'homebox',
+      box: HOME_BOX.key,
+      fingerprint: HOME_BOX.fingerprint,
+      name: HOME_BOX.name,
+      state: 'ready',
+      until: null,
+      reach: reachable ? [{ route: 'own_link', host: FAKE_HOME_OWN_HOST }] : [],
+    }),
     linked,
     home,
     rules,

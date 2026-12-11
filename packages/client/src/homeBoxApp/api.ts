@@ -52,8 +52,6 @@ export interface HomeSessionApiOptions {
   app: HomeAppApi;
   /** What the Home screens read as `box.status`: the Home box, and whether the session is up. */
   status: () => BoxStatus;
-  /** Not read: no Whombat keeps a home's backups. Goes once the apps stop passing it. */
-  backups?: () => null;
 }
 
 /** The calls only a 1.x Whombat answered for its one Home box; Home API 2 has none of them. */

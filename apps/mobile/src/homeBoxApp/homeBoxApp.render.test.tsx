@@ -139,15 +139,10 @@ function hereFor(as: FakeHomePerson): HomeBoxHere {
   return {
     box: fake.box,
     entry,
-    linked: null,
     name,
     connection: fake.connection,
     state,
-    view: homeConnectionView(
-      state,
-      { home: name, viaName: () => HOME_WHOMBAT.name, hadOpen: true, ways: 1, app: 'phone' },
-      'en',
-    ),
+    view: homeConnectionView(state, { home: name, hadOpen: true, ways: 1, app: 'phone' }, 'en'),
     app,
     api: homeSessionApi({
       app,
@@ -155,7 +150,6 @@ function hereFor(as: FakeHomePerson): HomeBoxHere {
     }),
     role: as,
     powers: homePowers(as),
-    viaName: () => HOME_WHOMBAT.name,
     forget: () => {},
   };
 }

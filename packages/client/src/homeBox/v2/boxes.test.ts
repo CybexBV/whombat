@@ -17,7 +17,6 @@ describe('homeBoxEntries', () => {
     const [entry, ...rest] = homeBoxEntries({ own: [ownPhone], app: 'phone' });
     expect(rest).toEqual([]);
     expect(entry).toMatchObject({ kind: 'homebox', box: HOME_BOX.key, name: HOME_BOX.name, state: 'ready' });
-    expect(entry?.via).toEqual([]);
     expect(entry?.reach).toEqual([
       { route: 'home_network', address: '10.100.20.40', handle: HOME_BOX.handle },
     ]);

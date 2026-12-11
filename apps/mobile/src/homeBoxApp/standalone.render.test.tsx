@@ -21,6 +21,9 @@ import {
 } from '@whombat/client/home-box-app';
 import { createFakeHomeApp } from '@whombat/client/home-box-app/fake';
 import {
+  type LinkAccount,
+  linkExtraBoxLine,
+  linkOfferOf,
   type PasskeyPlatform,
   type PersonalPasskeyListStore,
   SUBSCRIPTION_TERMS_VERSION,
@@ -170,7 +173,6 @@ describe('adding a Whombat Home with no Whombat', () => {
       </HomeDeviceContext.Provider>,
     );
     await screen.settle();
-    expect(screen.texts()).not.toContain(W.join.needsWhombat);
     expect(screen.texts()).toContain(fillWords(W.join.boxAt, { address: '192.168.1.40' }));
     expect(screen.texts()).toContain(S.note);
     await typeLetters(screen);
@@ -344,11 +346,11 @@ describe('adding a Whombat Home with no Whombat', () => {
   });
 });
 
-/** The owner on a Home box no Whombat carries, whose own Link reads as given. */
-function hereWithLink(link: unknown, carried = false): HomeBoxHere {
-  const fake = createFakeHomeApp({ as: 'owner', via: { device: 'home-whombat', name: 'Home Whombat' } });
+/** The owner on a Home box, whose own Link reads as given. */
+function hereWithLink(link: unknown): HomeBoxHere {
+  const fake = createFakeHomeApp({ as: 'owner' });
   const base = homeAppApi(() => fake.session);
-  const entry = { ...fake.entry(), via: carried ? fake.entry().via : [] };
+  const entry = fake.entry();
   const state = fake.connection.state();
   const name = homeBoxName(entry);
   const app = {
@@ -360,20 +362,14 @@ function hereWithLink(link: unknown, carried = false): HomeBoxHere {
   return {
     box: fake.box,
     entry,
-    linked: null,
     name,
     connection: fake.connection,
     state,
-    view: homeConnectionView(
-      state,
-      { home: name, viaName: () => null, hadOpen: true, ways: 1, app: 'phone' },
-      'en',
-    ),
+    view: homeConnectionView(state, { home: name, hadOpen: true, ways: 1, app: 'phone' }, 'en'),
     app,
     api: homeSessionApi({ app, status: () => homeBoxStatus(entry, state, { openedAt: null }) }),
     role: 'owner',
     powers: homePowers('owner'),
-    viaName: () => null,
     forget: () => {},
   };
 }
@@ -418,6 +414,39 @@ describe('the own Link’s account code', () => {
     await screen.settle();
     expect(confirm).toHaveBeenCalledWith('KXQM-TRVW', { version: SUBSCRIPTION_TERMS_VERSION });
     expect(screen.texts()).toContain(S.added);
+    await screen.unmount();
+  });
+
+  it('says what one more box adds before the person adds it, when the price already covers their boxes', async () => {
+    const lookup = vi.fn<HomeAccount['lookup']>(async (code) => ({
+      code,
+      name: 'Linden Lane',
+      expiresAt: 1_790_000_000,
+      linked: false,
+      trial: false,
+    }));
+    const account: Pick<LinkAccount, 'plan' | 'offer'> = {
+      plan: {
+        state: 'active',
+        trialEndsAt: null,
+        currentPeriodEnd: 1_790_000_000,
+        cancelAtPeriodEnd: false,
+        trialAvailable: false,
+        boxes: 3,
+        interval: 'month',
+      },
+      offer: linkOfferOf(null),
+    };
+    const here = hereWithLink({ on: true, state: 'connecting', since: null, pending: PENDING });
+    const screen = await renderOnPhone(
+      <HomeAccountContext.Provider value={{ lookup, confirm: vi.fn(), plan: async () => account }}>
+        <OwnLinkPart here={here} offerLink />
+      </HomeAccountContext.Provider>,
+    );
+    await screen.settle();
+    const extra = linkExtraBoxLine(account.plan, account.offer, 'en');
+    expect(extra).toContain('€1.50 a month');
+    expect(screen.texts()).toContain(extra);
     await screen.unmount();
   });
 

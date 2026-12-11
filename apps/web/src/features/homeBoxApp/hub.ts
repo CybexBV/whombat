@@ -64,6 +64,8 @@ export interface HomeBoxHub {
   joinCode(): Promise<string>;
   /** This browser joined a Home box (or stops listing it). */
   remember(box: OwnHomeBox): void;
+  /** The name a home has now, kept in this browser's list where the home stands. */
+  rename(box: string, name: string): void;
   forget(box: string): void;
   /** Ask subscribers to re-read the list. */
   refresh(): void;
@@ -237,6 +239,7 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
       return joinCodeOf(await options.identity.get());
     },
     remember: (box) => own.put(box),
+    rename: (box, name) => own.rename(box, name),
     forget(box) {
       own.remove(box);
       const connection = connections.get(box);

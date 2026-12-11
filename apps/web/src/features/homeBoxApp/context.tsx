@@ -187,7 +187,6 @@ export function HomeBoxProvider({
       homeSessionApi({
         app,
         status: () => homeBoxStatus(entryRef.current, connection.state(), { openedAt: openedAt.current }),
-        backups: () => null,
       }),
     [app, connection],
   );
@@ -197,7 +196,7 @@ export function HomeBoxProvider({
     qc.setQueryData(HOME_BOX_STATUS_KEY, homeBoxStatus(entry, state, { openedAt: openedAt.current }));
   }, [qc, entry, state]);
 
-  const role = state.phase === 'open' ? state.you.role : (entry.you?.role ?? null);
+  const role = state.phase === 'open' ? state.you.role : null;
   const value = useMemo(
     (): HomeBoxHere => ({
       box,

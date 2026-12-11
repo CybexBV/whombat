@@ -15,8 +15,6 @@ export function useKeepHomeName(here: HomeBoxHere | null): void {
   const name = place.data?.name ?? null;
   const box = here?.box ?? null;
   useEffect(() => {
-    if (!device || !box || !name) return;
-    const own = device.own.list().find((b) => b.box === box);
-    if (own && own.name !== name) device.own.put({ ...own, name });
+    if (device && box && name) device.own.rename(box, name);
   }, [device, box, name]);
 }

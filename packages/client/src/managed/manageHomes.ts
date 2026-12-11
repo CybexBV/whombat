@@ -173,8 +173,3 @@ export function manageHomeActions(
     remove: home.link?.link != null,
   };
 }
-
-/** This device's record with the home's new name, so the name menu and every list here say it at once. */
-export function keptWithName(kept: OwnHomeBox, name: string): OwnHomeBox {
-  return { ...kept, name: name.trim() };
-}

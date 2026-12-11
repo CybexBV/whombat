@@ -1,7 +1,7 @@
 import { HOME_BOX } from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
 import type { OwnHomeBox } from '../homeBox/v2/boxes';
-import { ownHomeBoxOfLinked } from './own';
+import { memoryOwnHomeBoxStore, ownHomeBoxOfLinked } from './own';
 import { homeBoxHandleOf } from './ownLink';
 
 const FP = HOME_BOX.fingerprint;
@@ -34,5 +34,27 @@ describe('this device’s record of a Home box the account lists', () => {
     expect(ownHomeBoxOfLinked([rec()], { device: 'wb-home-1', host: null })).toBeNull();
     expect(ownHomeBoxOfLinked([rec()], { device: 'wb-home-1', host: 'cedar.whombat.app' })).toBeNull();
     expect(ownHomeBoxOfLinked([], { device: 'wb-home-1', host: 'linden.whombat.app' })).toBeNull();
+  });
+});
+
+describe('a home renamed on this device', () => {
+  const cedar = rec({ box: '12D3KooWCedar', name: 'Cedar Court' });
+  it('keeps its place in the list', () => {
+    const own = memoryOwnHomeBoxStore([rec(), cedar]);
+    own.rename(HOME_BOX.key, '  Beach house ');
+    expect(own.list().map((b) => [b.box, b.name])).toEqual([
+      [HOME_BOX.key, 'Beach house'],
+      [cedar.box, 'Cedar Court'],
+    ]);
+  });
+  it('changes nothing for a home it doesn’t keep, the same name, or no name', () => {
+    const own = memoryOwnHomeBoxStore([rec()]);
+    let told = 0;
+    own.subscribe(() => told++);
+    own.rename('12D3KooWElsewhere', 'Cabin');
+    own.rename(HOME_BOX.key, 'Linden Lane');
+    own.rename(HOME_BOX.key, '  ');
+    expect(told).toBe(0);
+    expect(own.list()).toEqual([rec()]);
   });
 });

@@ -2,16 +2,17 @@ import { QueryClient } from '@tanstack/query-core';
 import { HOME_BOX, PEOPLE } from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
 import { HomeBoxError } from '../homeBox/index';
-import { homeBoxEntries, type OwnHomeBox } from '../homeBox/v2/boxes';
+import { type HomeBoxEntry, homeBoxEntries, type OwnHomeBox } from '../homeBox/v2/boxes';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { QUERY_ROOT } from '../query/keys';
 import { homeAppApi, homeAppError, homeSessionApi } from './api';
 import { createFakeHomeApp } from './fake';
 import { applyHomeLiveEvent } from './live';
-import { homeBoxOfPath, homeBoxPath, homeSwitchRows, manageHomeRows } from './menu';
+import { homeBoxOfPath, homeBoxOpens, homeBoxPath, homeSwitchRows } from './menu';
 import { homeBoxHandleOf } from './ownLink';
 import { homePowers, inviteChoices, peopleView, youView } from './people';
 import { homeBoxStatus, homeConnectionView } from './status';
+import { homeBoxAppWords } from './words';
 
 const NOW = new Date('2026-12-12T14:00:00+01:00');
 const now = () => NOW;
@@ -176,36 +177,35 @@ describe('the Home screens over the session', () => {
 });
 
 describe('the connection in a line', () => {
-  it('names the Whombat it goes through, and has nothing to try without a way', () => {
+  it('says the way it came, and has nothing to try without a way', () => {
     const open = homeConnectionView(
       {
         phase: 'open',
         you: { ...PEOPLE.teo, role: 'member' },
-        route: 'whombat',
+        route: 'own_link',
         api: { major: 2, minor: 1 },
-        reach: { route: 'whombat', device: 'd' },
+        reach: { route: 'own_link', host: 'linden.example.com' },
       },
-      { home: HOME_BOX.name, viaName: () => 'Office', hadOpen: true, ways: 1, app: 'web' },
+      { home: HOME_BOX.name, hadOpen: true, ways: 1, app: 'web' },
       'en',
     );
-    expect(open).toMatchObject({ tone: 'ok', readable: true });
-    expect(open.line).toContain('Office');
+    expect(open).toMatchObject({ tone: 'ok', readable: true, line: homeBoxAppWords('en').session.ownLink });
     const closed = { phase: 'closed', why: 'unreachable', since: NOW.toISOString(), retryAt: null } as const;
     const none = homeConnectionView(
       closed,
-      { home: HOME_BOX.name, viaName: () => null, hadOpen: false, ways: 0, app: 'web' },
+      { home: HOME_BOX.name, hadOpen: false, ways: 0, app: 'web' },
       'en',
     );
     const some = homeConnectionView(
       closed,
-      { home: HOME_BOX.name, viaName: () => null, hadOpen: true, ways: 1, app: 'web' },
+      { home: HOME_BOX.name, hadOpen: true, ways: 1, app: 'web' },
       'en',
     );
     expect(none.line).not.toBe(some.line);
     expect(some).toMatchObject({ retry: true, readable: true });
     const removed = homeConnectionView(
       { ...closed, why: 'removed' },
-      { home: HOME_BOX.name, viaName: () => null, hadOpen: true, ways: 1, app: 'web' },
+      { home: HOME_BOX.name, hadOpen: true, ways: 1, app: 'web' },
       'en',
     );
     expect(removed).toMatchObject({ tone: 'bad', retry: false, readable: false, notYours: false });
@@ -213,7 +213,7 @@ describe('the connection in a line', () => {
 
   it('says this device isn’t one of the person’s ways in, naming the device, with nothing to try again', () => {
     const refused = { phase: 'refused', refusal: { t: 'app_refused', reason: 'unknown_key' } } as const;
-    const input = { home: HOME_BOX.name, viaName: () => null, hadOpen: false, ways: 1 };
+    const input = { home: HOME_BOX.name, hadOpen: false, ways: 1 };
     const phone = homeConnectionView(refused, { ...input, app: 'phone' }, 'en');
     const web = homeConnectionView(refused, { ...input, app: 'web' }, 'en');
     expect(phone).toMatchObject({ notYours: true, retry: false, readable: false });
@@ -302,16 +302,16 @@ describe('a home’s row says what was just seen of it', () => {
   });
 });
 
-describe('Manage your Whombats lists the homes', () => {
+describe('the homes this device keeps', () => {
   it('lists each home once, opening on its own pages via its own Link', () => {
-    const rows = manageHomeRows({ own: [ownHome()], app: 'web', locale: 'en' });
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ box: HOME_BOX.key, opens: true, kept: true });
-    expect(rows[0]?.linkedBy).toEqual([]);
+    const entries = homeBoxEntries({ own: [ownHome(), ownHome()], app: 'web' });
+    expect(entries.map((e) => e.box)).toEqual([HOME_BOX.key]);
+    expect(homeBoxOpens(entries[0] as HomeBoxEntry)).toBe(true);
   });
 
   it('nothing to open while nothing reaches it on the web', () => {
-    const down = manageHomeRows({ own: [ownHome({ ownLink: false, address: null })], app: 'web' });
-    expect(down[0]).toMatchObject({ reach: 'home_only', opens: false });
+    const [down] = homeBoxEntries({ own: [ownHome({ ownLink: false, address: null })], app: 'web' });
+    expect(homeBoxOpens(down as HomeBoxEntry)).toBe(false);
+    expect(homeSwitchRows([down as HomeBoxEntry], null, 'en', { app: 'web' })[0]?.reach).toBe('home_only');
   });
 });

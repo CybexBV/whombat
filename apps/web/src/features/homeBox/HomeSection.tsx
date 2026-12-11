@@ -92,7 +92,9 @@ export function HomeSectionScreen({
   const mayPause = here ? homePowers(here.role ?? 'member').decide : owner;
   // The name the Home box writes for this person, so a change of their own reads “You set …”.
   const me = here
-    ? ((here.state.phase === 'open' ? here.state.you?.name : null) ?? here.entry.you?.name ?? null)
+    ? here.state.phase === 'open'
+      ? (here.state.you?.name ?? null)
+      : null
     : (bootstrap?.me.name ?? null);
   // A shared Home box speaks for itself; the Whombat's version only decides its own one Home box.
   const shown = here ? status.data?.paired === true : homePlaceShown({ protocol, status: status.data });

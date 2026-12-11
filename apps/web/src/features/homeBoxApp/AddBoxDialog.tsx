@@ -428,13 +428,19 @@ function PasskeyOffer({
   );
 }
 
-/** Uses the invite the page opened with, once, as if the person pressed Use the invite. */
+/**
+ * Uses the invite the page opened with, once, as if the person pressed Use the invite. It sends after the mount settles:
+ * a mount that is undone at once (React's development check does that) would abort a send started inside it.
+ */
 function SendOnce({ send }: { send: () => Promise<void> }) {
   const sent = useRef(false);
   useEffect(() => {
     if (sent.current) return;
-    sent.current = true;
-    void send();
+    const timer = setTimeout(() => {
+      sent.current = true;
+      void send();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [send]);
   return null;
 }
