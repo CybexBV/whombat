@@ -90,3 +90,19 @@ theme, language and sign-out, and the phone's All Whombats gets Search.
 | MBX-101 | **Backups: `protected` and `pending` are fine, `stale` is late, `failing` is failing, `unprotected` is off; the away copy needs a look when it fails, is read-only at Link or held.** | A place just set up is on; an away copy that stopped needs the person even when the main place is on time. |
 | MBX-102 | **An update waits only when it is ready for the owner's yes or for the owner's update hours (not a rollout hold), and updates aren't paused or failed.** | Short automatic waits and Link's own rollout holds aren't the person's to act on. |
 | MBX-103 | **A home's health reads its `overview` first (2.8 health counts, pause) and `joins` only for the owner;** a refusal of `joins` counts 0, any other failure or a timeout gives nothing. | No wasted call to an unreachable home and no owner call for anyone else. |
+
+## Loose ends (MBX-120…MBX-139)
+
+| # | Decision | Why |
+|---|---|---|
+| MBX-120 | **All Whombats' sidebar Inbox badge counts the homes' rows too,** read while the Inbox shows. | The badge and Needs you must say the same number. |
+| MBX-121 | **The Whombat-to-home link is gone from the apps:** no reach through a Whombat, no homes on a Whombat's snapshot, no linked homes on Manage; `packages/home-api` keeps its types. | Dead paths only confuse. |
+| MBX-122 | **A passkey sign-in from the list lands by the same start rule** (MBX-66). | One rule for where the web opens. |
+| MBX-123 | **A Home-only person's phone sets up the passkey over the home's own session,** on the Account screen. | There is no Whombat to set it up over. |
+| MBX-124 | **Renaming a kept home keeps its place in the device's list.** | The menu and lists shouldn't jump. |
+| MBX-125 | **A Home-only phone's app icon badge counts every box too** (MBX-26). | The same as with a Whombat open. |
+| MBX-126 | **A home's line in the name menu may take two lines,** cut after two. | Away lines are longer than a Whombat's. |
+| MBX-127 | **Link's words say boxes where they cover both kinds:** “up to 3 boxes”, “Your boxes”, “Why run separate boxes?” (Dutch “boxen”). | Link counts Whombats and homes alike. |
+| MBX-128 | **Before a home's own Link is added to the account, the phone says what one more box adds** (one helper for web and phone; never on an iPhone). | People see the price before they agree. |
+| MBX-129 | **An invite opened from its link is sent once the page has settled.** | A second mount aborted the first send. |
+
