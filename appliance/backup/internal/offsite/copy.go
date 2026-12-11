@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"sort"
 	"time"
 
@@ -111,6 +112,10 @@ func Backoff(failed int) time.Duration {
 	return min(d, 6*time.Hour)
 }
 
+func deferredRequestPath(c *state.Config) string {
+	return filepath.Join(c.StateDir, "offsite-request.deferred")
+}
+
 // Due says whether the copy should run now, and why (the timer's run logs it).
 func Due(c *state.Config, now time.Time) (bool, string) {
 	p, err := Load(c)
@@ -122,9 +127,18 @@ func Due(c *state.Config, now time.Time) (bool, string) {
 		return false, "backups aren't set up"
 	}
 	if restoring(c) {
+		// Park any queued copy request off the systemd PathExists path so the path unit doesn't spin while restoring.
+		if _, err := os.Stat(requestPath(c)); err == nil {
+			if os.Rename(requestPath(c), deferredRequestPath(c)) != nil {
+				_ = os.Remove(requestPath(c))
+			}
+		}
 		return false, "a restore is going"
 	}
 	if _, err := os.Stat(requestPath(c)); err == nil {
+		return true, "asked for"
+	}
+	if _, err := os.Stat(deferredRequestPath(c)); err == nil {
 		return true, "asked for"
 	}
 	st := LoadStatus(c, p)
@@ -214,6 +228,7 @@ func Copy(ctx context.Context, c *state.Config, logf func(string, ...any)) (*Res
 	}
 	defer l.unlock()
 	_ = os.Remove(requestPath(c)) // taken: the path unit mustn't start the copy again for it
+	_ = os.Remove(deferredRequestPath(c))
 	p, err := Load(c)
 	if err != nil {
 		return nil, err
@@ -235,6 +250,9 @@ func Copy(ctx context.Context, c *state.Config, logf func(string, ...any)) (*Res
 		copyFn = copyLink
 	}
 	res, err := copyFn(ctx, c, p, main, st, now, logf)
+	// Never overwrite status if the owner removed or replaced the second place while this copy ran.
+	cur, _ := Load(c)
+	samePlace := cur != nil && cur.Generation == p.Generation
 	st.LastAttempt = &Attempt{At: now, OK: err == nil}
 	if err != nil {
 		oe := classify(err, StepCopy)
@@ -245,12 +263,16 @@ func Copy(ctx context.Context, c *state.Config, logf func(string, ...any)) (*Res
 		st.FailedAttempts++
 		st.LastFailure = &Failure{At: now, Step: oe.Step, Reason: oe.Reason}
 		logf("offsite: copy failed (%s): %v", oe.Step, err)
-		_ = saveStatus(c, st)
+		if samePlace {
+			_ = saveStatus(c, st)
+		}
 		return nil, oe
 	}
 	st.FailedAttempts, st.LastFailure = 0, nil
-	if err := saveStatus(c, st); err != nil {
-		return nil, err
+	if samePlace {
+		if err := saveStatus(c, st); err != nil {
+			return nil, err
+		}
 	}
 	return res, nil
 }

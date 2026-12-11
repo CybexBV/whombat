@@ -7,12 +7,10 @@
  * switched on (VT-G01), with the entries that are off (`unheld`, VT-G02). An entry switched on reaches the person's turns
  * only (OP-S60).
  */
-import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import {
   defaultVaultEnvName,
   parseVaultUrl,
   quietTurn,
-  VAULT_SELF_SERVE_TOOL_NAMES,
   VAULT_UNHELD_MAX,
   type VaultAuth,
   type VaultDispatchContext,
@@ -24,8 +22,7 @@ import {
 import { and, asc, eq, isNull, ne } from 'drizzle-orm';
 import { siteOf } from '../browser/sites';
 import type { Db, Tx } from '../db/client';
-import { dispatches, vaultEntries } from '../db/schema/index';
-import { servedVaultTools } from '../mcp/served';
+import { type dispatches, vaultEntries } from '../db/schema/index';
 import { loadPrincipalRow } from '../read/principals';
 import { dispatchPerson } from '../runtime/person';
 import { onForAgent, serverRows, toServer, type VaultSshServerRow } from './store';
@@ -248,18 +245,4 @@ export async function ownAssistantTurn(
   if (!(await dispatchPerson(db, dispatch))) return false;
   const agent = await loadPrincipalRow(db, agentId);
   return agent?.kind === 'agent';
-}
-
-/** The Vault tools `/mcp` lists for this agent in this dispatch: the self-serve tools, in the person's turns. */
-export async function vaultToolList(
-  db: Db | Tx,
-  agentId: string,
-  dispatchId: string | undefined,
-): Promise<Tool[]> {
-  if (!dispatchId) return [];
-  const [dispatch] = await db.select().from(dispatches).where(eq(dispatches.id, dispatchId));
-  if (!dispatch || dispatch.agentId !== agentId) return [];
-  // In the person's turn the agent saves what it is sent and adds servers to their SSH key (vault-self-serve.md VS-12).
-  if (vaultless(dispatch) || dispatch.capped) return [];
-  return (await ownAssistantTurn(db, agentId, dispatch)) ? servedVaultTools(VAULT_SELF_SERVE_TOOL_NAMES) : [];
 }

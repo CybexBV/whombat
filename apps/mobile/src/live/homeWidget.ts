@@ -98,15 +98,20 @@ export function homeWidgetOpenUrl(box: string): string {
   return `${SCHEME}${encodeURIComponent(box)}`;
 }
 
-/** The link of one tile: the Home box's page, naming the tile and carrying the key. */
-export function homeWidgetTapUrl(box: string, id: string, key: string): string {
-  return `${homeWidgetOpenUrl(box)}?widget=${encodeURIComponent(id)}&key=${encodeURIComponent(key)}`;
+/** Target state bound into a toggle tile's tap link so a stale widget never issues the opposite command. */
+export type HomeWidgetTargetState = 'on' | 'off' | 'open' | 'closed';
+const TARGET_STATES = new Set<string>(['on', 'off', 'open', 'closed']);
+
+/** The link of one tile: the Home box's page, naming the tile, carrying the key and (for toggles) its target state. */
+export function homeWidgetTapUrl(box: string, id: string, key: string, to?: HomeWidgetTargetState): string {
+  const base = `${homeWidgetOpenUrl(box)}?widget=${encodeURIComponent(id)}&key=${encodeURIComponent(key)}`;
+  return to ? `${base}&to=${to}` : base;
 }
 
 /** A tap from the widget in a link that opened the app, or null when the link isn't one. */
 export function parseHomeWidgetTap(
   url: string | null | undefined,
-): { box: string; id: string; key: string } | null {
+): { box: string; id: string; key: string; to?: HomeWidgetTargetState } | null {
   if (!url?.startsWith(SCHEME)) return null;
   const rest = url.slice(SCHEME.length).split('#')[0] ?? '';
   const at = rest.indexOf('?');
@@ -121,8 +126,10 @@ export function parseHomeWidgetTap(
   const query = new URLSearchParams(rest.slice(at + 1));
   const id = query.get('widget');
   const key = query.get('key');
+  const to = query.get('to');
   if (!id || !key || id.length > 300 || !KEY.test(key)) return null;
-  return { box, id, key };
+  if (to !== null && !TARGET_STATES.has(to)) return null;
+  return to ? { box, id, key, to: to as HomeWidgetTargetState } : { box, id, key };
 }
 
 /** A new secret for the widget's links: 32 random bytes, base64url. */
@@ -155,15 +162,16 @@ export function homeWidgetTileId(row: HomeWidgetFavourite): string {
 
 /**
  * What one tap on a favourite does: a scene is set; a value that switches (on/off, open/closed) goes to the other side
- * of what the widget shows, so a tap never does more than the tile says. Numbers, states, colours and read-only values
- * only open Home, where the person picks.
+ * of what the widget shows, so a tap never does more than the tile says. Unknown states, numbers, states, colours and
+ * read-only values only open Home, where the person picks.
  */
 export function homeWidgetActOf(row: HomeWidgetFavourite): HomeWidgetAct | null {
   if (row.kind === 'scene') return { call: 'scenes.apply', scene: row.scene };
   const range = row.control?.range.kind;
   if (!row.control || (range !== 'on' && range !== 'open')) return null;
   if (range === 'on') {
-    const on = row.reading?.kind === 'on' ? row.reading.on : false;
+    if (row.reading?.kind !== 'on') return null;
+    const on = row.reading.on;
     return {
       call: 'control',
       device: row.device,
@@ -172,7 +180,8 @@ export function homeWidgetActOf(row: HomeWidgetFavourite): HomeWidgetAct | null 
       to: on ? 'off' : 'on',
     };
   }
-  const open = row.reading?.kind === 'open' ? row.reading.open : false;
+  if (row.reading?.kind !== 'open') return null;
+  const open = row.reading.open;
   return {
     call: 'control',
     device: row.device,
@@ -242,7 +251,9 @@ export function homeWidgetSnapshot(input: HomeWidgetInput): HomeWidgetSnapshot {
       state,
       on: isOn(row),
       hint,
-      url: act ? homeWidgetTapUrl(input.box, id, input.key) : open,
+      url: act
+        ? homeWidgetTapUrl(input.box, id, input.key, act.call === 'control' ? act.to : undefined)
+        : open,
       act,
     };
   });
@@ -296,11 +307,16 @@ export function readHomeWidgetSnapshot(json: string | null | undefined): HomeWid
  */
 export function homeWidgetTapOf(
   saved: HomeWidgetSnapshot | null,
-  tap: { box: string; id: string; key: string },
+  tap: { box: string; id: string; key: string; to?: HomeWidgetTargetState },
 ): HomeWidgetTile | null {
   if (!saved || saved.box !== tap.box || !sameSecret(saved.key, tap.key)) return null;
   if (tap.id === saved.lightsOff.id) return saved.lightsOff;
-  return saved.tiles.find((tile) => tile.id === tap.id && tile.act) ?? null;
+  const tile = saved.tiles.find((t) => t.id === tap.id && t.act) ?? null;
+  if (!tile?.act) return null;
+  // Toggle controls carry the exact target state shown on the widget tile; if the saved state changed meanwhile, open
+  // Home instead of issuing the opposite command.
+  if (tile.act.call === 'control' && tap.to !== tile.act.to) return null;
+  return tile;
 }
 
 /** The Home API call for a tap, with the request id that makes it safe to send again. */

@@ -1004,7 +1004,13 @@ class Session implements SandboxSession {
 
   async kill(): Promise<void> {
     await this.#s.cgroup.kill().catch(() => {});
-    for (const c of this.#children) if (c.exitCode === null && c.signalCode === null) c.kill('SIGKILL');
+    for (const c of this.#children) {
+      if (c.pid !== undefined && c.exitCode === null && c.signalCode === null) {
+        try {
+          c.kill('SIGKILL');
+        } catch {}
+      }
+    }
   }
 
   close(): Promise<void> {

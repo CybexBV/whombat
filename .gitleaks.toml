@@ -56,7 +56,6 @@ paths = [
   '''^apps/web/e2e-managed/bko-shots\.spec\.ts$''',
   '''^apps/web/src/app/channelsFixtures\.ts$''',
   '''^apps/web/src/app/financeFixturePaymentRules\.test\.ts$''',
-  '''^apps/web/src/features/feedback/sources\.test\.tsx$''',
   '''^apps/web/src/features/vault/ssh\.test\.tsx$''',
   '''^apps/web/src/managed/bringBack\.test\.tsx$''',
   '''^apps/web/src/managed/fake/world\.ts$''',

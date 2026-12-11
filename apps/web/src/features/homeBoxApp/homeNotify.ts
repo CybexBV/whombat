@@ -175,8 +175,8 @@ export async function refreshHomeWebPush(app: HomeAppApi, box: string): Promise<
 
 /** Takes this browser off the Home box's messages; the subscription stays for the Whombats that use it. */
 export async function disableHomeWebPush(app: HomeAppApi | null, box: string): Promise<void> {
-  writeHomePush(box, null);
   if (app) await unregisterHomeNotify(app);
+  writeHomePush(box, null);
 }
 
 /**

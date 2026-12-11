@@ -16,6 +16,7 @@ import {
   type DeskFlowWho,
 } from '@whombat/core';
 import { and, desc, eq, inArray } from 'drizzle-orm';
+import { onConnectionLifecycle } from '../../connections/lifecycle';
 import type { CatalogConnectionRow } from '../../connections/types';
 import { automationRuns, automations, councilMembers, councils, runs } from '../../db/schema/index';
 import type { Services } from '../../services';
@@ -326,7 +327,20 @@ export function withShipEtas<S extends DeskFlowShip>(ship: S, now: Date): S {
   };
 }
 
-const SHIPS = new Map<string, { ship: DeskBuildFeedShip; at: number }>();
+const shipsByServices = new WeakMap<Services, Map<string, { ship: DeskBuildFeedShip; at: number }>>();
+
+function shipsOf(services: Services): Map<string, { ship: DeskBuildFeedShip; at: number }> {
+  let map = shipsByServices.get(services);
+  if (!map) {
+    const created = new Map<string, { ship: DeskBuildFeedShip; at: number }>();
+    shipsByServices.set(services, created);
+    onConnectionLifecycle(services, (event) => {
+      if (event.type === 'removed' || event.type === 'credential') created.delete(event.connectionId);
+    });
+    map = created;
+  }
+  return map;
+}
 
 export async function readBuilds(
   services: Services,
@@ -340,12 +354,12 @@ export async function readBuilds(
   );
   const feed = DeskBuildFeed.safeParse(body);
   if (!feed.success) throw new Error('The build feed answered with something Whombat can’t read.');
-  SHIPS.set(row.id, { ship: feed.data.ship, at: Date.now() });
+  shipsOf(services).set(row.id, { ship: feed.data.ship, at: services.clock().getTime() });
   return feed.data.ship;
 }
 
 /** The last read of a build feed if it is still recent enough to stand in when a read fails. */
-export function keptShip(connectionId: string, now: Date): DeskBuildFeedShip | null {
-  const kept = SHIPS.get(connectionId);
+export function keptShip(services: Services, connectionId: string, now: Date): DeskBuildFeedShip | null {
+  const kept = shipsByServices.get(services)?.get(connectionId);
   return kept && now.getTime() - kept.at <= SHIP_KEEP_MS ? kept.ship : null;
 }

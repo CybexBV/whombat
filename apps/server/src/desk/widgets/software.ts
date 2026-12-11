@@ -942,7 +942,7 @@ export async function readSoftware(
     builds ? settle(readBuilds(services, builds, SOURCE_DEADLINE_MS)) : null,
     settle(fleetOnce(burrowId, ctx.now.getTime(), () => deskFleet(services, burrowId, SOURCE_DEADLINE_MS))),
   ]);
-  const shipNow = ship?.value ?? (builds ? keptShip(builds.id, ctx.now) : null);
+  const shipNow = ship?.value ?? (builds ? keptShip(services, builds.id, ctx.now) : null);
   const key = softwarePageKey(ctx, opts);
   const [branchThreads, seatResults, doings] = await Promise.all([
     // Only a feed that says its changes needs to know which branch each thread works on.

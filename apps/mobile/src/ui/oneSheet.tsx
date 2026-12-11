@@ -43,17 +43,21 @@ export function OneSheet({
   visible,
   onClose,
   onDismissed,
+  dismissible = true,
   ...content
 }: OneCardContent & {
   visible: boolean;
   onClose: () => void;
   /** Once it is down (a screen it opens waits for that). */
   onDismissed?: () => void;
+  /** Whether swiping down or tapping the backdrop may close the sheet. */
+  dismissible?: boolean;
 }) {
   return (
     <Sheet
       visible={visible}
       onClose={onClose}
+      dismissible={dismissible}
       label={content.title}
       surface="sf"
       maxHeight="90%"

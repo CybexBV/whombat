@@ -320,7 +320,7 @@ func Remove(c *state.Config) error {
 	if err := c.WriteSecret(state.SecretOffsiteS3Key, ""); err != nil {
 		return err
 	}
-	for _, p := range []string{path(c), statusPath(c), requestPath(c)} {
+	for _, p := range []string{path(c), statusPath(c), requestPath(c), deferredRequestPath(c)} {
 		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}

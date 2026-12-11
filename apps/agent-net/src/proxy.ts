@@ -131,9 +131,18 @@ export async function startProxy(o: ProxyOptions): Promise<Proxy> {
   rechecking.unref();
   const verdict = async (host: string, port: number) => {
     const policy = o.policy();
-    const v: Verdict = policy
+    let v: Verdict = policy
       ? await decide(host, port, policy, o.facts(), o.resolve4)
       : { ok: false, reason: 'the agent’s network isn’t set up yet; try again in a moment' };
+    // Recheck the resolved numeric IP against the latest policy and facts right before dialling,
+    // in case an opening expired or the policy tightened while DNS was resolving.
+    if (v.ok) {
+      const currentPolicy = o.policy();
+      const rechecked = currentPolicy
+        ? decideAddress(v.address, port, currentPolicy, o.facts())
+        : { ok: false as const, reason: 'the agent’s network isn’t set up yet; try again in a moment' };
+      if (!rechecked.ok) v = rechecked;
+    }
     if (!v.ok) o.onRefused?.(host, port, v.reason);
     return v;
   };
@@ -172,10 +181,13 @@ export async function startProxy(o: ProxyOptions): Promise<Proxy> {
           headers,
         },
         (up: IncomingMessage) => {
+          up.on('error', () => res.destroy());
+          up.on('aborted', () => res.destroy());
           res.writeHead(up.statusCode ?? 502, up.headers);
           up.pipe(res);
         },
       );
+      req.on('error', () => upstream.destroy());
       upstream.once('socket', (socket: Socket) => connectWithin(socket, connectMs, upstream));
       upstream.on('error', () => {
         if (!res.headersSent) res.writeHead(502).end();

@@ -49,13 +49,21 @@ export function registerHomeNotify(app: HomeAppApi, token: HomePushToken): Promi
 }
 
 /**
+ * Takes this phone or browser (or, with `way`, another of the person's) off the Home box's messages, letting transport
+ * or box failures reject so the caller can show an error or keep a pending retry.
+ */
+export async function removeHomeNotify(app: HomeAppApi, way?: string): Promise<boolean> {
+  const out = await app.call('notify.unregister', way ? { way } : {});
+  return out.removed;
+}
+
+/**
  * Takes this phone or browser (or, with `way`, another of the person's) off the Home box's messages. A box that can't be
  * reached now is no failure here: leaving or signing out goes on, and the box forgets the way with the person.
  */
 export async function unregisterHomeNotify(app: HomeAppApi, way?: string): Promise<boolean> {
   try {
-    const out = await app.call('notify.unregister', way ? { way } : {});
-    return out.removed;
+    return await removeHomeNotify(app, way);
   } catch {
     return false;
   }

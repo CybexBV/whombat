@@ -109,7 +109,7 @@ import { decideApproval } from '../commands/approvals';
 import type { CommandDef } from '../commit/types';
 import { managedAppOrigin } from '../config';
 import { foundScansFor, putFoundAway } from '../connections/found-scans';
-import { accounts, burrows, principals } from '../db/schema/index';
+import { accounts, burrows } from '../db/schema/index';
 import { zoneOf } from '../domain/notify';
 import { thePerson } from '../domain/the-person';
 import { personalPlace } from '../guides/place';
@@ -227,14 +227,6 @@ import { tellPerson } from './tell';
 import { DeskLookLog, DeskWelcome } from './welcome';
 import { isAccountRef } from './widgets/accounts';
 import { askedCatalog, type CatalogReads, widgetCatalog } from './widgets/catalog-reads';
-import {
-  clearHomeboxFromScreens,
-  type HomeboxPort,
-  homeboxScreenControl,
-  homeboxScreenScene,
-  homeboxShownRefs,
-  subscribeHomeboxEvents,
-} from './widgets/homebox';
 import { catalogFor, screenDetailFor, viewsFor, withHiddenWidgets } from './widgets/older-apps';
 import {
   type GlanceFacts,
@@ -314,8 +306,6 @@ export interface DeskServiceOptions {
   things?: ThingWidgets;
   /** The widgets' own reads, when a test gives its own (`WidgetResolver`). */
   widgetReads?: ConstructorParameters<typeof WidgetResolver>[2];
-  /** The paired Home box, for its widgets (the managed runtime's); none: no Home box is paired. */
-  homeBox?: HomeboxPort | null;
   /** A thing's picture once a screen may show it (`thingPicture` unless a test brings its own). */
   picture?: typeof thingPicture;
 }
@@ -368,7 +358,6 @@ export class DeskService {
   #serial: Promise<unknown> = Promise.resolve();
   readonly #timers = new Set<NodeJS.Timeout>();
   readonly #offFrames: () => void;
-  readonly #offUnpaired: () => void;
   readonly #offPush: () => void;
   readonly #offRing: () => void;
   /** The unlock pushes sent, for `push.resolve` (DK-S21). */
@@ -436,8 +425,7 @@ export class DeskService {
     this.#welcome = new DeskWelcome(options.welcomeId);
     this.#store = new ScreenStore(services);
     this.#things = options.things ?? createThingWidgets(services);
-    const homebox = options.homeBox && { homebox: options.homeBox.screenWidget.bind(options.homeBox) };
-    this.#resolver = new WidgetResolver(services, () => this.#things, { ...homebox, ...options.widgetReads });
+    this.#resolver = new WidgetResolver(services, () => this.#things, options.widgetReads);
     this.screens = {
       list: (burrowId) => this.#store.list(burrowId),
       get: (burrowId, id) => this.#store.get(burrowId, id),
@@ -469,15 +457,6 @@ export class DeskService {
       port: () => presenceFor(services),
       wanted: () => this.cameraWanted(this.#now()),
       warn: (message, err) => services.log.warn({ err: String(err) }, message),
-    });
-    // Unlinking the Home box or turning off its `screens` job takes its widgets off every screen.
-    this.#offUnpaired = subscribeHomeboxEvents(options.homeBox, {
-      onUnpaired: (by) => this.forgetHomeboxWidgets(by),
-      onScreensLost: (principalId) => this.forgetHomeboxWidgetsForPrincipal(principalId),
-      onChanged: () => {
-        this.#resolver.invalidateAllHomebox('changed');
-        this.#viewsDirty = true;
-      },
     });
     this.#offFrames = onScreenChanges(services, this.#resolver, (match, homeChanged) => {
       if (!((this.#building && match(this.#building)) || (this.#cache && match(this.#cache)))) return;
@@ -562,7 +541,6 @@ export class DeskService {
     this.#closed = true;
     this.#offTick?.();
     this.#offFrames();
-    this.#offUnpaired();
     this.#offLocale();
     this.#resolver.close();
     this.#offPush();
@@ -2002,20 +1980,14 @@ export class DeskService {
     facts: GlanceFacts | null,
     calm: DeskCalmInput | null,
     waitMs: number,
-    locked = view !== 'everything',
+    _locked = view !== 'everything',
   ): Promise<DeskGrid | null> {
     const trying = this.#tryingOf(record.id, ctx.now.getTime());
     const layout = trying?.layout ?? record.layout;
     const spotlight = this.#spotlights.of(record.id, ctx.now.getTime());
     const specs = withSpotlight(deskLayoutWidgets(layout), spotlight, DESK_SCREEN_VIEWS_MAX);
-    const screenCtx = {
-      ...ctx,
-      screen: { id: record.id, name: record.name, locked, shows: homeboxShownRefs(layout) },
-    };
     const resolved =
-      view === 'time'
-        ? new Map<string, Resolved>()
-        : await this.#resolver.resolve(screenCtx, specs, facts, waitMs);
+      view === 'time' ? new Map<string, Resolved>() : await this.#resolver.resolve(ctx, specs, facts, waitMs);
     const warn = (message: string, detail: unknown) =>
       this.services.log.warn(
         { screen: record.id, detail: String(JSON.stringify(detail) ?? detail) },
@@ -2208,49 +2180,22 @@ export class DeskService {
     return { calm, grid };
   }
 
-  /** `ScreensApi.control`: forwards one screen control with the screen's id, name, lock state and shown widgets. */
+  /** `ScreensApi.control`: Whombat no longer links to a Home box (HOM-155). */
   async #control(
-    record: ScreenRecord,
-    input: ScreenControlInput,
-    locked: boolean,
+    _record: ScreenRecord,
+    _input: ScreenControlInput,
+    _locked: boolean,
   ): Promise<ScreenControlOutput> {
-    const at = await this.#placeFor(record);
-    const layout = this.#tryingOf(record.id, this.#now())?.layout ?? record.layout;
-    const out = await homeboxScreenControl(
-      this.options.homeBox,
-      record,
-      layout,
-      input,
-      locked,
-      at?.place.locale,
-    );
-    if (out.ok) {
-      this.#resolver.invalidateHomebox(record.burrowId, 'changed');
-      this.#viewsDirty = true;
-    }
-    return out;
+    return { ok: false, error: { code: 'not_linked' } };
   }
 
-  /**
-   * `ScreensApi.scene`: applies a room's scene pressed on a screen, with the screen's id, name, lock state and shown
-   * widgets; the Home box applies only the scenes of a room whose Room widget the screen shows.
-   */
-  async #scene(record: ScreenRecord, input: ScreenSceneInput, locked: boolean): Promise<ScreenSceneOutput> {
-    const at = await this.#placeFor(record);
-    const layout = this.#tryingOf(record.id, this.#now())?.layout ?? record.layout;
-    const out = await homeboxScreenScene(
-      this.options.homeBox,
-      record,
-      layout,
-      input,
-      locked,
-      at?.place.locale,
-    );
-    if (out.ok) {
-      this.#resolver.invalidateHomebox(record.burrowId, 'changed');
-      this.#viewsDirty = true;
-    }
-    return out;
+  /** `ScreensApi.scene`: Whombat no longer links to a Home box (HOM-155). */
+  async #scene(
+    _record: ScreenRecord,
+    _input: ScreenSceneInput,
+    _locked: boolean,
+  ): Promise<ScreenSceneOutput> {
+    return { ok: false, error: { code: 'not_linked' } };
   }
 
   /**
@@ -2531,10 +2476,7 @@ export class DeskService {
       ? deskPreviewInput({ ...real, now }, record.show, input.scenario, deskCalmWords(place.locale ?? null))
       : { ...real, now };
     const specs = input.widgets.slice(0, DESK_SCREEN_VIEWS_MAX);
-    const widgetCtx = {
-      ...this.#widgetCtx(place, now),
-      screen: { id: record.id, name: record.name, locked: false, shows: homeboxShownRefs(record.layout) },
-    };
+    const widgetCtx = this.#widgetCtx(place, now);
     const resolved = await this.#resolver.resolve(
       widgetCtx,
       specs,
@@ -2609,36 +2551,12 @@ export class DeskService {
         : await this.#things.groups(ctx, input.thing);
       return { groups: catalogFor(groups.slice(0, 200), principal.protocolMinor) };
     }
-    const groups = await widgetCatalog(this.services, ctx, principal, this.#catalogReads);
+    const groups = await widgetCatalog(this.services, ctx, this.#catalogReads);
     return { groups: catalogFor(groups, principal.protocolMinor) };
   }
 
   get #catalogReads(): CatalogReads {
-    return { things: this.#things, accounts: this.#resolver.accounts, homeBox: this.options.homeBox };
-  }
-
-  /** The Home box was unpaired by `by`, or its `screens` job went away: its widgets leave every screen. */
-  async forgetHomeboxWidgets(by: SessionPrincipal): Promise<void> {
-    await this.#forgetHomeboxWidgetsForTarget(await this.#screensTarget(by));
-  }
-
-  async forgetHomeboxWidgetsForPrincipal(principalId: string): Promise<void> {
-    const [row] = await this.services.db
-      .select({ id: principals.id, burrowId: principals.burrowId })
-      .from(principals)
-      .where(eq(principals.id, principalId));
-    if (!row) return;
-    this.#resolver.invalidateHomebox(row.burrowId, 'paired');
-    await this.#forgetHomeboxWidgetsForTarget(row);
-  }
-
-  async #forgetHomeboxWidgetsForTarget(target: { id: string; burrowId: string }): Promise<void> {
-    const changed = await clearHomeboxFromScreens(
-      await this.#store.list(target.burrowId),
-      this.#trying,
-      (id, layout) => this.#commit(target, updateScreen, { id, layout }).then(() => undefined),
-    );
-    if (changed) await this.#screensChanged(target.burrowId);
+    return { things: this.#things, accounts: this.#resolver.accounts };
   }
 
   /* Helpers ----------------------------------------------------------------------------------- */

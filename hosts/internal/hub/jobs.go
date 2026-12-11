@@ -264,17 +264,35 @@ func (h *Hub) persist(ctx context.Context, all bool) {
 		items = append(items, it)
 	}
 	h.mu.Unlock()
+	var failedSeen, failedReport []string
 	for _, it := range items {
 		if !it.lastFrame.IsZero() {
 			if err := h.store.UpdateServerSeen(ctx, it.id, it.lastFrame, it.version, it.addr, it.hostname); err != nil {
 				h.log.Error("persist last seen", "server", it.id, "err", err)
+				failedSeen = append(failedSeen, it.id)
 			}
 		}
 		if it.blob != nil {
 			if err := h.store.SaveReport(ctx, it.id, it.reportAt, it.blob); err != nil {
 				h.log.Error("persist report", "server", it.id, "err", err)
+				failedReport = append(failedReport, it.id)
 			}
 		}
+	}
+	if len(failedSeen) > 0 || len(failedReport) > 0 {
+		h.mu.Lock()
+		for _, id := range failedSeen {
+			if s, ok := h.servers[id]; ok {
+				s.dirty = true
+			}
+		}
+		for _, id := range failedReport {
+			if s, ok := h.servers[id]; ok && s.reportSavedAt.Equal(now) {
+				s.reportSavedAt = time.Time{}
+				s.dirty = true
+			}
+		}
+		h.mu.Unlock()
 	}
 }
 

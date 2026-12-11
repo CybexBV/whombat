@@ -121,7 +121,7 @@ export interface DiggerProviderOptions {
    * The model a ChatGPT plan turn that names none runs on: the default of the runner's list, as Hermes's turns take it.
    * Digger can't ask the ChatGPT backend for a default, and its own fallback is a Claude name.
    */
-  defaultModel?: () => string | null;
+  defaultModel?: () => string | null | Promise<string | null>;
   log?: (message: string) => void;
 }
 
@@ -189,6 +189,7 @@ function diggerRouteOf(
   profile: string,
   attemptRef: string,
   useAttemptRef: boolean,
+  localKeyFile?: string,
 ): DiggerRoute {
   const ctx = input.context;
   const stage: DiggerRouteStage = ctx.diggerStage ?? 'pilot';
@@ -226,7 +227,7 @@ function diggerRouteOf(
       stage,
       baseUrl: input.modelEndpoint ?? local.baseUrl,
       model,
-      ...(local.apiKey ? { apiKeyFile: join(profile, LOCAL_MODEL_KEY_FILE) } : {}),
+      ...(local.apiKey ? { apiKeyFile: localKeyFile ?? join(profile, LOCAL_MODEL_KEY_FILE) } : {}),
     };
   }
 
@@ -337,12 +338,14 @@ export class DiggerProvider implements AgentProvider {
    * API ids but not Claude Code's aliases (`sonnet`); Claude Code reads its own aliases. A ChatGPT plan turn that names
    * none takes the default of the runner's list. Null: the route's own default (Claude Code's `default`).
    */
-  #turnModel(input: TurnInput): string | null {
+  async #turnModel(input: TurnInput): Promise<string | null> {
     const named = input.model?.trim();
     const viaKey = !input.gateway && input.credential?.authMode === 'api_key';
     if (named) return this.kind === 'claude' && viaKey ? claudeApiModel(named) : named;
-    if (this.kind === 'codex' && !input.gateway && !viaKey)
-      return this.#options.defaultModel?.()?.trim() || null;
+    if (this.kind === 'codex' && !input.gateway && !viaKey) {
+      const resolved = await this.#options.defaultModel?.();
+      return resolved?.trim() || null;
+    }
     return null;
   }
 
@@ -410,7 +413,11 @@ export class DiggerProvider implements AgentProvider {
   }
 
   /** Builds the data-only `turn.start` wire payload from a runner `TurnInput`. */
-  async buildTurnStart(input: TurnInput, attemptRef: string): Promise<DiggerTurnStart> {
+  async buildTurnStart(
+    input: TurnInput,
+    attemptRef: string,
+    localKeyFile?: string,
+  ): Promise<DiggerTurnStart> {
     const ctx = input.context;
     const outside = runsApart(ctx);
     // A Finance document read: no tool but Whombat's report tool, no persona, no notes, no memory or skills.
@@ -477,7 +484,7 @@ export class DiggerProvider implements AgentProvider {
         kind: a.kind,
         path: a.path,
       })),
-      model: this.#turnModel(input),
+      model: await this.#turnModel(input),
       effort: turnEffortOf(input),
       fast: input.fast ?? null,
       cwd: input.cwd,
@@ -497,7 +504,7 @@ export class DiggerProvider implements AgentProvider {
       ...(browser ? { browser } : {}),
       disabledSkills: disabled,
       ...(disabledToolsets ? { disabledToolsets } : {}),
-      route: diggerRouteOf(this.kind, input, profile, attemptRef, useAttemptRef),
+      route: diggerRouteOf(this.kind, input, profile, attemptRef, useAttemptRef, localKeyFile),
       attemptRef,
       ...(env ? { env } : {}),
     };
@@ -687,13 +694,20 @@ export class DiggerProvider implements AgentProvider {
       return;
     }
 
-    const writeLocalKey = async (): Promise<boolean> => {
-      if (this.kind !== 'local' || !input.context.localModel?.apiKey) return false;
+    // Write a private per-attempt key file so concurrent local-model turns never overwrite each other's API key.
+    const safeAttempt =
+      `${input.context.dispatch.id}-${Math.max(1, input.context.dispatch.attempts ?? 1)}`.replace(
+        /[^A-Za-z0-9._-]/g,
+        '_',
+      );
+    const writeLocalKey = async (): Promise<string | undefined> => {
+      if (this.kind !== 'local' || !input.context.localModel?.apiKey) return undefined;
       await prepareHermesProfile(this.#root(), profile);
-      await writeFile(join(profile, LOCAL_MODEL_KEY_FILE), `${input.context.localModel.apiKey}\n`, {
+      const keyPath = join(profile, `${LOCAL_MODEL_KEY_FILE}.${safeAttempt}`);
+      await writeFile(keyPath, `${input.context.localModel.apiKey}\n`, {
         mode: 0o600,
       });
-      return true;
+      return keyPath;
     };
 
     const podConnect = input.pod?.connect;
@@ -703,9 +717,9 @@ export class DiggerProvider implements AgentProvider {
 
     // A Finance read never runs in the person's pod or a shared engine: only in an engine of its own, below.
     if (directConnect && !reading) {
-      let wroteKey = false;
+      let localKeyFile: string | undefined;
       try {
-        wroteKey = await writeLocalKey();
+        localKeyFile = await writeLocalKey();
       } catch (err) {
         yield { type: 'error', message: trimMessage(errorMessage(err)), retryable: false };
         return;
@@ -714,8 +728,7 @@ export class DiggerProvider implements AgentProvider {
       try {
         conn = await directConnect(input.cwd, signal);
       } catch (err) {
-        if (wroteKey && outside)
-          await rm(join(profile, LOCAL_MODEL_KEY_FILE), { force: true }).catch(() => {});
+        if (localKeyFile) await rm(localKeyFile, { force: true }).catch(() => {});
         if (signal.aborted) return;
         yield {
           type: 'error',
@@ -725,10 +738,9 @@ export class DiggerProvider implements AgentProvider {
         return;
       }
       try {
-        yield* this.#runConnected(input, conn, signal);
+        yield* this.#runConnected(input, conn, signal, localKeyFile);
       } finally {
-        if (wroteKey && outside)
-          await rm(join(profile, LOCAL_MODEL_KEY_FILE), { force: true }).catch(() => {});
+        if (localKeyFile) await rm(localKeyFile, { force: true }).catch(() => {});
       }
       return;
     }
@@ -755,7 +767,7 @@ export class DiggerProvider implements AgentProvider {
       return;
     }
 
-    let wroteKey = false;
+    let localKeyFile: string | undefined;
     let ephemeralCleanup: (() => Promise<void>) | null = null;
     try {
       // A Finance read starts from an empty profile: nothing an earlier turn left there is loaded.
@@ -767,7 +779,7 @@ export class DiggerProvider implements AgentProvider {
           return;
         }
       }
-      wroteKey = await writeLocalKey();
+      localKeyFile = await writeLocalKey();
       let opened: { conn: PodDiggerConnection; cleanup: () => Promise<void> };
       try {
         opened = await this.#openEphemeral(input, profile, signal);
@@ -782,10 +794,10 @@ export class DiggerProvider implements AgentProvider {
         };
         return;
       }
-      yield* this.#runConnected(input, opened.conn, signal);
+      yield* this.#runConnected(input, opened.conn, signal, localKeyFile);
     } finally {
       await ephemeralCleanup?.();
-      if (wroteKey && outside) await rm(join(profile, LOCAL_MODEL_KEY_FILE), { force: true }).catch(() => {});
+      if (localKeyFile) await rm(localKeyFile, { force: true }).catch(() => {});
       await clearHermesLogins(profile).catch(() => {});
       if (lend) await clearLentLogin(this.#root()).catch(() => {});
       // …and leaves nothing behind: no session, no memory, no write record of what it read.
@@ -798,12 +810,14 @@ export class DiggerProvider implements AgentProvider {
     input: TurnInput,
     activeConn: PodDiggerConnection,
     signal: AbortSignal,
+    localKeyFile?: string,
   ): AsyncGenerator<TurnEvent> {
     const dispatchId = input.context.dispatch.id;
     const events = new AsyncQueue<TurnEvent>();
     const asking = new Set<AbortController>();
     let finished = false;
     let handshaken = false;
+    let turnSent = false;
     let sawErrorEvent = false;
     let cancelTimer: NodeJS.Timeout | null = null;
     let handshakeTimer: NodeJS.Timeout | null = null;
@@ -822,17 +836,23 @@ export class DiggerProvider implements AgentProvider {
       events.close();
     };
 
-    const startPayload = await this.buildTurnStart(input, activeConn.attemptRef).catch((err: unknown) => {
-      finish({
-        type: 'error',
-        message: `Couldn’t prepare Digger turn (${errorMessage(err)}).`,
-        retryable: false,
-      });
-      return null;
-    });
+    const startPayload = await this.buildTurnStart(input, activeConn.attemptRef, localKeyFile).catch(
+      (err: unknown) => {
+        finish({
+          type: 'error',
+          message: `Couldn’t prepare Digger turn (${errorMessage(err)}).`,
+          retryable: false,
+        });
+        return null;
+      },
+    );
     if (!startPayload) {
       activeConn.close();
       for await (const ev of events) yield ev;
+      return;
+    }
+    if (signal.aborted) {
+      activeConn.close();
       return;
     }
 
@@ -906,6 +926,11 @@ export class DiggerProvider implements AgentProvider {
       if (finished) return;
       for (const c of asking) c.abort();
       asking.clear();
+      if (!turnSent) {
+        activeConn.close();
+        finish();
+        return;
+      }
       try {
         sendDiggerClientMessage(activeConn.socket, {
           type: 'turn.cancel',
@@ -963,10 +988,17 @@ export class DiggerProvider implements AgentProvider {
           handshaken = true;
           if (handshakeTimer) clearTimeout(handshakeTimer);
           handshakeTimer = null;
+          if (signal.aborted || finished) {
+            activeConn.close();
+            finish();
+            return;
+          }
           this.#options.log?.(`digger ready (v${msg.version})`);
           try {
+            turnSent = true;
             sendDiggerClientMessage(activeConn.socket, startPayload);
           } catch (err) {
+            turnSent = false;
             finish({
               type: 'error',
               message: `Couldn’t send turn to Digger (${errorMessage(err)}).`,

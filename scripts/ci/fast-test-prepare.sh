@@ -5,6 +5,7 @@
 #   scripts/ci/fast-test-prepare.sh go           Go, for a step that runs Go
 #   scripts/ci/fast-test-prepare.sh appliance    Go, jq, dbus-daemon and the packages of the harness and the console page
 #   scripts/ci/fast-test-prepare.sh hosts        Go and make for the hosts service
+#   scripts/ci/fast-test-prepare.sh hermes       Python 3, venv and git for packages/hermes-whombat tests
 #   scripts/ci/fast-test-prepare.sh postgres     Postgres 17, for scripts/ci/fast-test-postgres.sh
 #
 # Only the first runs before every command. A step that needs more asks for it itself (scripts/ci/full.sh, the
@@ -78,6 +79,12 @@ case ${1:-} in
     go_toolchain
     packages make
     ;;
+  hermes)
+    if ! command -v python3 >/dev/null 2>&1 || ! python3 -m venv --help >/dev/null 2>&1; then
+      apt-get update -qq && apt-get install -y -qq python3 python3-venv >/dev/null
+    fi
+    packages git
+    ;;
   postgres) postgres ;;
-  *) echo "fast-test-prepare: unknown part $1 (go, appliance, hosts or postgres)" >&2; exit 2 ;;
+  *) echo "fast-test-prepare: unknown part $1 (go, appliance, hosts, hermes or postgres)" >&2; exit 2 ;;
 esac

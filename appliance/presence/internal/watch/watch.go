@@ -113,6 +113,7 @@ type Watcher struct {
 	failedAt    time.Time
 	failed      bool
 	noCamera    bool
+	switching   bool
 	last        Child // the last child started, for Close
 }
 
@@ -131,7 +132,7 @@ func (w *Watcher) Watch() local.PresenceWatch {
 	now := w.clock.Now()
 	if !w.session {
 		w.session, w.since = true, now
-		w.seenAt, w.frameAt, w.triedIR = time.Time{}, time.Time{}, false
+		w.seenAt, w.frameAt, w.triedIR, w.switching = time.Time{}, time.Time{}, false, false
 	}
 	if w.keep != nil {
 		w.keep.Stop()
@@ -139,8 +140,54 @@ func (w *Watcher) Watch() local.PresenceWatch {
 	w.keepGen++
 	gen := w.keepGen
 	w.keep = w.clock.AfterFunc(w.cfg.Keep, func() { w.expire(gen) })
-	w.step(now)
+	w.stepLocked(now)
 	return w.answer()
+}
+
+// switchWait caps how long a camera switch waits for the stopped child to exit (matches program.go's SIGKILL margin).
+const switchWait = 2 * time.Second
+
+// stepLocked runs step and, when switching cameras while an older child is still exiting, waits on old.Done() outside
+// w.mu (asynchronously when old has not exited yet so an event callback never deadlocks its own reader goroutine).
+func (w *Watcher) stepLocked(now time.Time) {
+	old, next, wantIR, needSwitch := w.step(now)
+	if !needSwitch {
+		return
+	}
+	if old == nil {
+		w.spawnSwitchLocked(now, next, wantIR)
+		return
+	}
+	select {
+	case <-old.Done():
+		w.spawnSwitchLocked(now, next, wantIR)
+		return
+	default:
+	}
+	w.switching = true
+	switchGen := w.gen
+	go func() {
+		select {
+		case <-old.Done():
+		case <-time.After(switchWait):
+		}
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		if !w.switching || w.gen != switchGen || !w.session || w.child != nil {
+			return
+		}
+		w.switching = false
+		w.spawnSwitchLocked(w.clock.Now(), next, wantIR)
+	}()
+}
+
+func (w *Watcher) spawnSwitchLocked(now time.Time, next camera.Camera, wantIR bool) {
+	w.start(now, next, wantIR)
+	if w.child == nil && wantIR {
+		if first, _, ok := camera.Pick(w.cameras()); ok {
+			w.start(now, first, false)
+		}
+	}
 }
 
 // Stop turns the camera off now (the runtime's /stop).
@@ -183,6 +230,7 @@ func (w *Watcher) end(why string) {
 		return
 	}
 	w.session = false
+	w.switching = false
 	if w.child != nil {
 		w.log("camera off after %s: %s", w.clock.Now().Sub(w.since).Round(time.Second), why)
 	}
@@ -190,10 +238,11 @@ func (w *Watcher) end(why string) {
 }
 
 // step moves the session on: notices a camera that stalled, hands over between colour and infrared, and starts the
-// camera when it isn't running and may be started.
-func (w *Watcher) step(now time.Time) {
+// camera when it isn't running and may be started. When switching cameras while an old child was running, it returns
+// the stopped child and replacement target so the caller can wait on old.Done() outside w.mu before spawning.
+func (w *Watcher) step(now time.Time) (old Child, next camera.Camera, wantIR bool, needSwitch bool) {
 	if !w.session {
-		return
+		return nil, camera.Camera{}, false, false
 	}
 	if w.child != nil {
 		first := w.cfg.FirstFrame
@@ -202,30 +251,34 @@ func (w *Watcher) step(now time.Time) {
 		}
 		switch {
 		case w.frames == 0 && now.Sub(w.startedAt) >= first:
-			w.lost(now, "it gave no picture in "+first.String())
+			old = w.lost(now, "it gave no picture in "+first.String())
 		case w.frames > 0 && now.Sub(w.lastFrameAt) >= w.cfg.Stall:
-			w.lost(now, "it gave no picture for "+w.cfg.Stall.String())
+			old = w.lost(now, "it gave no picture for "+w.cfg.Stall.String())
 		}
 	}
 	if w.child != nil && w.dark() && now.Sub(w.darkSince) >= w.cfg.DarkSwitch {
 		if w.onInfrared {
-			w.lost(now, "its picture stayed dark too")
+			old = w.lost(now, "its picture stayed dark too")
 		} else if !w.triedIR {
 			if _, ir, _ := camera.Pick(w.cameras()); ir != nil {
 				w.triedIR = true
 				w.log("the picture stayed too dark for %s: trying the infrared camera %s", w.cfg.DarkSwitch, ir)
-				w.stopChild()
-				w.start(now, *ir, true)
+				old = w.stopChild()
+				return old, *ir, true, true
 			}
 		}
 	}
-	if w.child == nil && (!w.failed || now.Sub(w.failedAt) >= w.cfg.RetryAfter) {
+	if w.child == nil && !w.switching && (!w.failed || now.Sub(w.failedAt) >= w.cfg.RetryAfter) {
 		first, _, ok := camera.Pick(w.cameras())
 		w.noCamera = !ok
 		if ok {
+			if old != nil {
+				return old, first, false, true
+			}
 			w.start(now, first, false)
 		}
 	}
+	return nil, camera.Camera{}, false, false
 }
 
 func (w *Watcher) start(now time.Time, cam camera.Camera, infrared bool) {
@@ -251,16 +304,17 @@ func (w *Watcher) start(now time.Time, cam camera.Camera, infrared bool) {
 }
 
 // lost handles a camera that stopped working: an infrared one hands back to the colour one, which starts at once; any
-// other has failed.
-func (w *Watcher) lost(now time.Time, why string) {
+// other has failed. Returns the stopped child if one was running.
+func (w *Watcher) lost(now time.Time, why string) Child {
 	cam, infrared := w.cam, w.onInfrared
-	w.stopChild()
+	old := w.stopChild()
 	if infrared {
 		w.log("back to the colour camera: the infrared camera %s: %s", cam, why)
 		w.onInfrared = false
-		return
+		return old
 	}
 	w.fail(now, cam, why)
+	return old
 }
 
 func (w *Watcher) fail(now time.Time, cam camera.Camera, why string) {
@@ -268,13 +322,15 @@ func (w *Watcher) fail(now time.Time, cam camera.Camera, why string) {
 	w.log("camera %s failed: %s; trying again in %s at the earliest", cam, why, w.cfg.RetryAfter)
 }
 
-func (w *Watcher) stopChild() {
-	if w.child == nil {
-		return
+func (w *Watcher) stopChild() Child {
+	old := w.child
+	if old == nil {
+		return nil
 	}
 	w.gen++ // its late events and its exit are ignored
-	w.child.Stop()
+	old.Stop()
 	w.child = nil
+	return old
 }
 
 func (w *Watcher) event(gen int, e Event) {
@@ -300,7 +356,7 @@ func (w *Watcher) event(gen int, e Event) {
 	case w.darkSince.IsZero():
 		w.darkSince = now
 	}
-	w.step(now)
+	w.stepLocked(now)
 }
 
 func (w *Watcher) exited(gen int, err error) {
@@ -318,7 +374,7 @@ func (w *Watcher) exited(gen int, err error) {
 	if w.onInfrared {
 		w.log("back to the colour camera: the infrared camera %s: %s", w.cam, why)
 		w.onInfrared = false
-		w.step(now)
+		w.stepLocked(now)
 		return
 	}
 	w.fail(now, w.cam, why)
@@ -332,6 +388,8 @@ func (w *Watcher) dark() bool {
 func (w *Watcher) answer() local.PresenceWatch {
 	a := local.PresenceWatch{V: 1, State: local.PresenceStateFailed}
 	switch {
+	case w.switching:
+		a.State = local.PresenceStateStarting
 	case w.child != nil && w.frames == 0:
 		a.State = local.PresenceStateStarting
 	case w.child != nil && w.dark():

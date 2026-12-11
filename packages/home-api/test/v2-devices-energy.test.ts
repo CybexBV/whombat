@@ -31,6 +31,8 @@ import {
   DiscoveredDevice,
   DiscoveryAddManualOutput,
   defaultBrandForMaker,
+  deviceNotFoundForMinor,
+  deviceVisibleForMinor,
   ENERGY_PERIODS,
   HISTORY_POINTS_MAX,
   HISTORY_RANGE_POINTS_MAX,
@@ -428,6 +430,25 @@ describe('Home API 2.8: devices and energy', () => {
     expect(
       devicesAt27.counts.makers.every((m) => (MAKERS_BEFORE_2_8 as readonly string[]).includes(m.maker)),
     ).toBe(true);
+    expect(devicesAt27.counts.all).toBe(devices28.counts.all - 2);
+    expect(deviceVisibleForMinor('zigbee', 7)).toBe(false);
+    expect(deviceVisibleForMinor('zigbee', 8)).toBe(true);
+    expect(deviceNotFoundForMinor('hue', 7)).toEqual({ code: 'not_found', what: 'device' });
+    expect(deviceNotFoundForMinor('knx', 7)).toBeNull();
+
+    // Widget downgrade strips 2.8 units/colour from ventilation attention and room/climate setpoints.
+    const widget28 = {
+      view: 'ventilation' as const,
+      at: '2026-12-12T14:32:00+01:00',
+      state: 'auto',
+      temperature: 21,
+      attention: [HUE_LIGHT_ROW.more[0], HUE_LIGHT_ROW.more[1]],
+      differs: [],
+    };
+    const widgetAt27 = answerForMinor('widget', widget28 as never, 7);
+    if (widgetAt27.view === 'ventilation') {
+      expect(widgetAt27.attention.every((v) => v.reading === null && v.range === null)).toBe(true);
+    }
 
     // Shelly source with >4 sends.channels sliced to 4, and colour/K values stripped from device page.
     const shellyChannels = Array.from({ length: 8 }, (_, i) => ({ value: `shelly-pro.ch-${i}`, channel: i }));

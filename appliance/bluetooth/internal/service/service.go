@@ -313,7 +313,7 @@ func (s *Service) pairingLocked() *pairing {
 }
 
 func (s *Service) runningLocked() *pairing {
-	if p := s.pairing; p != nil && p.ended.IsZero() {
+	if p := s.pairing; p != nil && (p.ended.IsZero() || !p.cleaned) {
 		return p
 	}
 	return nil
@@ -618,7 +618,12 @@ func (s *Service) end(p *pairing, why protocol.BluetoothPairingFailure) {
 
 // run pairs, trusts and connects, then drops the agent.
 func (s *Service) run(p *pairing) {
-	defer close(p.done)
+	defer func() {
+		s.mu.Lock()
+		p.cleaned = true
+		s.mu.Unlock()
+		close(p.done)
+	}()
 	var err error
 	if !p.already {
 		err = s.bz.Pair(p.ctx, p.path)
@@ -627,9 +632,18 @@ func (s *Service) run(p *pairing) {
 		}
 	}
 	bg := func(d time.Duration) (context.Context, context.CancelFunc) { return s.ctx(d) }
+	// Decide cancellation versus transition to Connecting under one lock so Cancel cannot fail a pairing
+	// after run has already committed to trusting and connecting the device.
 	s.mu.Lock()
 	p.timer.Stop()
 	ended := !p.ended.IsZero()
+	var failReason protocol.BluetoothPairingFailure
+	if !ended && err != nil {
+		p.failLocked(failureOf(err, p.refused))
+		failReason = *p.Failure
+	} else if !ended {
+		p.Phase, p.Code, p.Typed = protocol.BluetoothPairingPhaseConnecting, nil, nil
+	}
 	s.mu.Unlock()
 	if ended {
 		// Canceled, timed out or refused by the owner: BlueZ's pairing is stopped; one that got through anyway is
@@ -648,16 +662,10 @@ func (s *Service) run(p *pairing) {
 		return
 	}
 	if err != nil {
-		s.mu.Lock()
-		p.failLocked(failureOf(err, p.refused))
-		s.mu.Unlock()
-		s.log("whombat-bluetooth: pairing with %s failed: %s (%s)", p.Name, *p.Failure, errText(err))
+		s.log("whombat-bluetooth: pairing with %s failed: %s (%s)", p.Name, failReason, errText(err))
 		s.unregister(p)
 		return
 	}
-	s.mu.Lock()
-	p.Phase, p.Code, p.Typed = protocol.BluetoothPairingPhaseConnecting, nil, nil
-	s.mu.Unlock()
 	ctx, cancel := bg(s.cfg.Call)
 	if err := s.bz.SetTrusted(ctx, p.path, true); err != nil {
 		s.log("whombat-bluetooth: can't trust %s: %s", p.Name, errText(err))
@@ -730,6 +738,7 @@ type pairing struct {
 	cancel  context.CancelFunc
 	timer   Timer
 	ended   time.Time
+	cleaned bool // true only once the shared BlueZ agent has been unregistered
 	// answer is the owner's yes or no while BlueZ waits for a confirmation (phase confirm).
 	answer  chan bool
 	pinUsed bool

@@ -12,6 +12,7 @@ import {
   type ApplianceSummary,
   androidDownloadUrl,
   type ClaimCard,
+  type ControlApi,
   type ControlSession,
   clearPush,
   createRegistry,
@@ -32,7 +33,6 @@ import {
   passkeyCopy,
   passkeyErrorOf,
   pinnedRecord,
-  recoverAppliance,
   type SetupLink,
   screenSignedInRecord,
   screenSignInPeer,
@@ -41,7 +41,6 @@ import {
 } from '@whombat/client/managed';
 import { useDirectoryEntry, useLeaveWhenGone, useOpenWhenLetIn } from '@whombat/client/managed/react';
 import { type ApplianceSession, createSecureSession, sessionOps } from '@whombat/client/session';
-import * as DocumentPicker from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
 import * as Notifications from 'expo-notifications';
 import * as Sharing from 'expo-sharing';
@@ -126,20 +125,17 @@ import {
   redeemPhoneToken,
   runPhoneHandoff,
 } from './phoneSignIn';
+import { documentKitPicker, RecoverFlow } from './RecoverFlow';
 import { ScreenSignInSteps } from './ScreenSignInScreens';
 import {
   CreateOrgScreen,
   DeleteAccountScreen,
   GateScreen,
-  type IdentityStop,
   IdentityStopScreen,
-  type KitInput,
-  type KitPicker,
   type KitSaver,
   PairScreen,
   PasskeyProgressScreen,
   PasskeyStopScreen,
-  RecoverScreen,
   RecoveryKitScreen,
   SetupScreen,
   SignInScreen,
@@ -566,17 +562,24 @@ export function ManagedApp() {
   }, [redeeming, env]);
 
   const signOut = useCallback(async () => {
-    // The kept session goes first: a sign-out cut short doesn't open signed in next time (AP-921).
-    void start.kept.clear();
     const capped = (work: Promise<void>) =>
       Promise.race([work.catch(() => {}), new Promise<void>((ok) => setTimeout(ok, 3000))]);
+    // Persist local sign-out (kept session and bearer token) before remote cleanup so a process kill mid-sign-out
+    // never reopens signed in; finish remote push removal and session revocation with the captured credentials.
+    await capped(start.kept.clear());
+    const detached = env.detachControl
+      ? await Promise.race([
+          env.detachControl().catch(() => env.control),
+          new Promise<ControlApi>((ok) => setTimeout(() => ok(env.control), 3000)),
+        ])
+      : env.control;
     await Promise.all([...signOutTasks.current].map((t) => capped(t(null))));
     // Also from the appliance list (no session at hand): control forgets this install's push handle.
-    await capped(clearPush(env.control, pushStore));
+    if (detached) await capped(clearPush(detached, pushStore));
     await capped(phoneNotifications.endAll());
     await capped(Notifications.setBadgeCountAsync(0).then(() => {}));
     await capped(clearCloudStatusWidget(WhombatLive));
-    await capped(env.control.signOut());
+    if (detached) await capped(detached.signOut());
     setCloud(null);
   }, [env, start]);
 
@@ -870,6 +873,8 @@ export function ManagedApp() {
         joined={joined}
         note={passkeyNote}
         onNoteSeen={() => setPasskeyNote(null)}
+        homes={homes}
+        onHomesTaken={() => setHomes(null)}
         {...(PASSKEYS && { onPasskey: yourPasskey.run })}
       />
     </PhoneFrameContext.Provider>
@@ -897,6 +902,8 @@ function SignedIn({
   joined,
   note,
   onNoteSeen,
+  homes,
+  onHomesTaken,
   onPasskey,
 }: {
   env: ManagedEnvironment;
@@ -924,6 +931,9 @@ function SignedIn({
   /** What the list says after a passkey that couldn't open a Whombat. */
   note: string | null;
   onNoteSeen: () => void;
+  /** A Home box opened from a notification tap while signed in without an open Whombat. */
+  homes: HomeOnlyStart | null;
+  onHomesTaken: () => void;
   /** “Use a passkey” on Set up this device (PK-04): the same sign-in as the signed-out screen. */
   onPasskey?: () => Promise<void>;
 }) {
@@ -1031,6 +1041,15 @@ function SignedIn({
     handoffTaken.current();
     setRoute({ name: 'phone', handoff });
   }, [handoff]);
+
+  // A Home box opened from a notification tap while signed in without an open Whombat.
+  const homesTaken = useRef(onHomesTaken);
+  homesTaken.current = onHomesTaken;
+  useEffect(() => {
+    if (!homes) return;
+    homesTaken.current();
+    setRoute({ name: 'homes', start: homes });
+  }, [homes]);
 
   // A link opened the app: a link that sets this phone up (checked against its pin first), a link naming an appliance
   // (MR-45) to that Whombat and then its path, a burrow page (AP-366) to the
@@ -1168,6 +1187,7 @@ function SignedIn({
             openKnown(k);
           },
           onOpenedHome: (box) => setRoute({ name: 'homes', start: { screen: 'box', box } }),
+          onIdentityChanged: (device) => setRoute({ name: 'identityChanged', device }),
           onDone: () => {
             bump((n) => n + 1);
             toAppliances();
@@ -2045,121 +2065,5 @@ function LinkTrustFlow({
     <Screen>
       <Loading />
     </Screen>
-  );
-}
-
-/** The saved kit through the system's document picker (Files, a drive…), read as text (AP-41). */
-const documentKitPicker: KitPicker = async () => {
-  const result = await DocumentPicker.getDocumentAsync({
-    type: ['text/plain', '*/*'],
-    copyToCacheDirectory: true,
-    multiple: false,
-  });
-  const asset = result.canceled ? null : result.assets[0];
-  if (!asset) return null;
-  const file = new File(asset.uri);
-  try {
-    if ((asset.size ?? 0) > 64 * 1024) return { name: asset.name, text: '' };
-    return { name: asset.name, text: await file.text() };
-  } finally {
-    // The picker's cache copy goes at once; the kit never stays on the phone.
-    try {
-      file.delete();
-    } catch {
-      // already gone
-    }
-  }
-};
-
-/**
- * Recovery with the kit (AP-41, AP-65), with this phone's (new) key. The kit (or the typed key) is checked against this
- * phone's pin and the directory first; only then does an enrollment session open, pinned to the identity this phone
- * had or the kit names. A version 1 kit or a typed key needs a pin already.
- */
-function RecoverFlow({
-  env,
-  orgId,
-  keyPair,
-  device,
-  known,
-  onBack,
-  onForget,
-  onRecovered,
-}: {
-  env: ManagedEnvironment;
-  orgId: string;
-  keyPair: EndpointKey;
-  device: string;
-  known: KnownAppliance | null;
-  onBack: () => void;
-  onForget: () => void;
-  onRecovered: (k: KnownAppliance) => void;
-}) {
-  const { rawLocale } = useI18n();
-  const managedCopyHere = managedCopy(rawLocale);
-
-  const entry = useDirectoryEntry(env, orgId, device);
-  const [stop, setStop] = useState<IdentityStop | null>(null);
-  if (entry === null)
-    return (
-      <Screen>
-        <Loading />
-      </Screen>
-    );
-  // Not this organization's, or retired (AP-696): no kit lets a phone in there.
-  if (entry === 'missing' || entry === 'unreachable' || isRetired(entry))
-    return (
-      <GateScreen
-        title={managedCopyHere.recover.title}
-        text={
-          typeof entry === 'object' ? goneNotice('retired', entry.name) : managedCopyHere.recover.notInOrg
-        }
-        actions={
-          <Button label={managedCopyHere.connection.back} variant="secondary" size="lg" onPress={onBack} />
-        }
-      />
-    );
-  const shown = stop ?? (known && known.peerId !== entry.contentPeerId ? 'changed' : null);
-  if (shown)
-    return (
-      <IdentityStopScreen
-        stop={shown}
-        onBack={onBack}
-        {...(known && shown === 'changed' ? { onForget } : {})}
-      />
-    );
-
-  const submit = async (input: KitInput): Promise<string | null> => {
-    const result = await recoverAppliance({
-      device,
-      orgId,
-      known,
-      name: entry.name,
-      directoryPeerId: entry.contentPeerId,
-      namedPeerId: input.kit?.appliancePeerId ?? null,
-      secretKeyHex: input.secretKeyHex,
-      accountId: input.accountId,
-      endpointPeerId: keyPair.peerId,
-      endpoint: { label: phoneLabel(rawLocale), platform: PHONE_PLATFORM },
-      openSession: (peerId) => openEnrollSession(env, keyPair, { orgId, device, peerId }),
-    });
-    if (result.kind === 'changed' || result.kind === 'mismatch') {
-      setStop(result.kind === 'changed' ? 'changed' : 'kit');
-      return null;
-    }
-    if (result.kind === 'missing')
-      return input.kit ? managedCopyHere.recover.oldKit : managedCopyHere.recover.typedUnknown;
-    if (result.kind === 'error') return managedCopyHere.recover.errors[result.error];
-    if (result.kind === 'recovered') onRecovered(result.known);
-    return null;
-  };
-  return (
-    <RecoverScreen
-      device={device}
-      knownAccountId={known?.accountId ?? null}
-      pickKit={documentKitPicker}
-      onSubmit={submit}
-      onBack={onBack}
-    />
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { vatShares } from './keep-aside';
+import { proratedCashVat, vatShares } from './keep-aside';
 
 const row = (entryId: string, itemRef: string, moved: string, vat: string | null) => ({
   entryId,
@@ -33,5 +33,14 @@ describe('an entry’s VAT shared over the items it bills (cash scheme)', () => 
   it('gives nothing when the entry billed nothing in total', () => {
     const shares = vatShares([row('e1', 'a', '500', '100'), row('e1', 'b', '-500', '100')]);
     expect([shares.get('e1\0a'), shares.get('e1\0b')]).toEqual([0, 0]);
+  });
+});
+
+describe('proratedCashVat', () => {
+  it('rounds half-cents away from zero symmetrically for invoices and credit notes', () => {
+    expect(proratedCashVat(5, 50, 100)).toBe(3);
+    expect(proratedCashVat(-5, 50, 100)).toBe(-3);
+    expect(Object.is(proratedCashVat(-5, 0, 100), 0)).toBe(true);
+    expect(proratedCashVat(-5, 100, 0)).toBe(0);
   });
 });

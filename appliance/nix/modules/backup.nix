@@ -434,18 +434,31 @@ in
         as_backup() { ${setpriv} "$@"; }
         changed=0
         seal() { # seal <file> <credential name>
+          local seal_failed=0
           if as_backup test -L "$d/$1"; then
             echo "$d/$1 is a symlink: removed, not sealed" >&2
             as_backup rm -f -- "$d/$1" || true
           elif as_backup test -f "$d/$1"; then
-            if as_backup timeout 10 cat -- "$d/$1" | systemd-creds encrypt --with-key=auto --name="$2" - "$s/$1.cred.tmp"; then
-              mv -f "$s/$1.cred.tmp" "$s/$1.cred"
-              changed=1
+            local claimed="$d/$1.sealing.$$"
+            if as_backup mv -f -- "$d/$1" "$claimed"; then
+              if as_backup timeout 10 cat -- "$claimed" | systemd-creds encrypt --with-key=auto --name="$2" - "$s/$1.cred.tmp" &&
+                 mv -f "$s/$1.cred.tmp" "$s/$1.cred"; then
+                changed=1
+                as_backup shred -u -- "$claimed" 2>/dev/null || as_backup rm -f -- "$claimed" || true
+              else
+                seal_failed=1
+                rm -f "$s/$1.cred.tmp"
+                # Keep the claimed secret when sealing fails so the only usable password is never lost,
+                # restoring it to its original path unless a newer secret was already written there.
+                if ! as_backup test -e "$d/$1"; then
+                  as_backup mv -n -- "$claimed" "$d/$1" || true
+                fi
+                echo "$d/$1 couldn't be sealed: plain secret kept for retry" >&2
+              fi
             else
-              rm -f "$s/$1.cred.tmp"
-              echo "$d/$1 couldn't be read as the backup user: not sealed" >&2
+              seal_failed=1
+              echo "$d/$1 couldn't be claimed for sealing" >&2
             fi
-            as_backup shred -u -- "$d/$1" 2>/dev/null || as_backup rm -f -- "$d/$1" || true
           elif [ ! -e "$s/$1.cred" ] && as_backup test -f "$d/$1.cred" && ! as_backup test -L "$d/$1.cred"; then
             # Sealed before the credentials moved to $s: carried over by content, read as the backup user.
             if as_backup timeout 10 cat -- "$d/$1.cred" > "$s/$1.cred.tmp"; then
@@ -456,10 +469,12 @@ in
             fi
           fi
           as_backup rm -f -- "$d/$1.cred" || true
-          if [ ! -s "$s/$1.cred" ]; then
+          if [ "$seal_failed" = 0 ] && [ ! -s "$s/$1.cred" ]; then
             printf "" | systemd-creds encrypt --with-key=auto --name="$2" - "$s/$1.cred"
           fi
-          chmod 0600 "$s/$1.cred"
+          if [ -e "$s/$1.cred" ]; then
+            chmod 0600 "$s/$1.cred"
+          fi
         }
         ${lib.concatStringsSep "\n" (lib.mapAttrsToList (file: name: "seal ${file} ${name}") sealed)}
         if [ "$changed" = 1 ]; then

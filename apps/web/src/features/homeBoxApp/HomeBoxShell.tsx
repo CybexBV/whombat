@@ -82,8 +82,8 @@ export function HomeBoxShell() {
   // The wall screen fills the tablet: the Home box's session and page, without the menu around them.
   if (pathname === `${homeBoxPath(box)}/wall`)
     return hub && entry && connection ? (
-      <HomeBoxProvider hub={hub} entry={entry} connection={connection} client={client}>
-        <HomeBoxPage entry={entry} hub={hub} w={w} />
+      <HomeBoxProvider key={entry.box} hub={hub} entry={entry} connection={connection} client={client}>
+        <HomeBoxPage key={entry.box} entry={entry} hub={hub} w={w} />
       </HomeBoxProvider>
     ) : (
       <Notice tone="bad" line={w.session.notFound} />
@@ -101,8 +101,8 @@ export function HomeBoxShell() {
       navKey={pathname}
     >
       {hub && entry && connection ? (
-        <HomeBoxProvider hub={hub} entry={entry} connection={connection} client={client}>
-          <HomeBoxPage entry={entry} hub={hub} w={w} />
+        <HomeBoxProvider key={entry.box} hub={hub} entry={entry} connection={connection} client={client}>
+          <HomeBoxPage key={entry.box} entry={entry} hub={hub} w={w} />
           <HomeNotifyHere />
           <HomeNameKept />
         </HomeBoxProvider>

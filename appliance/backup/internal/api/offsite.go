@@ -81,6 +81,10 @@ func (s *Server) setOffsite(w http.ResponseWriter, r *http.Request) {
 	var oe *offsite.Error
 	var mf *mainFailed
 	switch {
+	case errors.Is(err, errRestoring):
+		writeErr(w, http.StatusConflict, "restoring", "a restore waits for its answers: finish bringing this Whombat back first", "")
+	case errors.Is(err, errBackupBusy):
+		writeErr(w, http.StatusConflict, "busy", "another backup operation is running; try again shortly", "")
 	case errors.As(err, &mf):
 		writeErr(w, http.StatusBadGateway, "destination_failed", state.ASCII(mf.Error(), 300), "")
 	case errors.As(err, &ie):
@@ -96,6 +100,11 @@ func (s *Server) setOffsite(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+var (
+	errRestoring  = errors.New("a restore is in progress")
+	errBackupBusy = errors.New("backup run lock is held")
+)
+
 // mainFailed is ensureMainForLink's failure inside offsite.Set: the box's own disk couldn't be its main place.
 type mainFailed struct{ err error }
 
@@ -104,8 +113,19 @@ func (e *mainFailed) Unwrap() error { return e.err }
 
 // ensureMainForLink gives a box whose backups go nowhere yet (or only to a Link copy it was brought back from, which it
 // can't write) its own disk as the main place, so Whombat Link's copy has backups to copy (Whombat
-// link-per-account.md: a box without a NAS is covered).
+// link-per-account.md: a box without a NAS is covered). Holds the backup run lock and rechecks restore state under it
+// so destination changes never race with restore preparation or a running backup.
 func ensureMainForLink(ctx context.Context, c *state.Config) error {
+	lock, err := state.TryLock(c)
+	if err != nil {
+		return errBackupBusy
+	}
+	defer lock.Unlock()
+	if q, err := quarantine.Load(c); err != nil {
+		return err
+	} else if q != nil {
+		return errRestoring
+	}
 	main, err := state.LoadDestination(c)
 	if err != nil {
 		return err
@@ -114,6 +134,9 @@ func ensureMainForLink(ctx context.Context, c *state.Config) error {
 		return nil
 	}
 	_, err = dest.OwnDisk(ctx, c)
+	if err == nil {
+		quarantine.ClearLinkRestorePending(c)
+	}
 	return err
 }
 
@@ -128,6 +151,10 @@ func (s *Server) removeOffsite(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) copyOffsite(w http.ResponseWriter, _ *http.Request) {
 	if p, _ := offsite.Load(s.Cfg); p == nil {
 		writeErr(w, http.StatusPreconditionFailed, "unprotected", "no second place is set up", "")
+		return
+	}
+	if q, _ := quarantine.Load(s.Cfg); q != nil {
+		writeErr(w, http.StatusConflict, "restoring", "a restore waits for its answers: finish bringing this Whombat back first", "")
 		return
 	}
 	if err := offsite.Enqueue(s.Cfg); err != nil {

@@ -602,7 +602,12 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
         registry().put({ ...known, enrolled: false });
         void clearBoxBrowserCache(browserStorageScope(BOX_ORG, known.peerId, key.peerId));
         setPhase({ kind: 'loading' });
-        setAttempt((n) => n + 1);
+        try {
+          await deleteEndpointKey();
+          setAttempt((n) => n + 1);
+        } catch {
+          setPhase({ kind: 'signout-failed' });
+        }
       }}
       onForget={() => {
         clearBoxEdition();
@@ -1327,6 +1332,23 @@ function MigrateHandoffBridge({
       {status === 'done' ? (
         <div className={styles.actions}>
           <Button variant="primary" size="lg" onClick={() => window.close()}>
+            {signIn.unlockClose}
+          </Button>
+        </div>
+      ) : null}
+      {status === 'failed' ? (
+        <div className={styles.actions}>
+          <Button
+            variant="primary"
+            size="lg"
+            onClick={() => {
+              if (phase.kind === 'open') void handOff();
+              else setStatus('ready');
+            }}
+          >
+            {COPY.connection.retry}
+          </Button>
+          <Button variant="ghost" size="lg" onClick={() => window.close()}>
             {signIn.unlockClose}
           </Button>
         </div>

@@ -11,9 +11,13 @@
     "sign": "tsx src/sign.ts"
   },
   "dependencies": {
+    "@whombat/agent-net": "workspace:*",
+    "@whombat/agent-runtime": "workspace:*",
     "@whombat/cli": "workspace:*",
+    "@whombat/commands": "workspace:*",
     "@whombat/core": "workspace:*",
     "@whombat/digger": "workspace:*",
+    "@whombat/runner": "workspace:*",
     "@whombat/server": "workspace:*"
   },
   "devDependencies": {

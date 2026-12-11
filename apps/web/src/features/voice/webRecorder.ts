@@ -38,27 +38,39 @@ interface Live {
 /** One recorder for the page: one recording at a time anyway. */
 export function createWebRecorder(): VoiceRecorder {
   let live: Live | null = null;
+  let generation = 0;
+
+  const stopResources = async (res: { stream: MediaStream; context?: AudioContext; nodes?: AudioNode[] }) => {
+    for (const track of res.stream.getTracks()) track.stop();
+    for (const node of res.nodes ?? []) node.disconnect();
+    await res.context?.close().catch(() => {});
+  };
 
   const teardown = async () => {
+    generation++;
     const was = live;
     live = null;
     if (!was) return;
-    for (const track of was.stream.getTracks()) track.stop();
-    for (const node of was.nodes) node.disconnect();
-    await was.context.close().catch(() => {});
+    await stopResources(was);
   };
 
   return {
     async start({ maxSeconds, onLevel, onEnd }) {
       await teardown();
+      const myGen = ++generation;
       let stream: MediaStream;
       try {
         stream = await navigator.mediaDevices.getUserMedia({
           audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
         });
       } catch (error) {
+        if (myGen !== generation) return;
         if (REFUSED.has((error as { name?: string } | null)?.name ?? '')) throw new MicrophoneError();
         throw error;
+      }
+      if (myGen !== generation) {
+        await stopResources({ stream });
+        return;
       }
       // The microphone's own rate: a context at 16 kHz would refuse its stream in some browsers.
       const context = new AudioContext();
@@ -76,10 +88,18 @@ export function createWebRecorder(): VoiceRecorder {
       };
       try {
         if (context.state === 'suspended') await context.resume();
+        if (myGen !== generation || live !== mine) {
+          await stopResources(mine);
+          return;
+        }
         const source = context.createMediaStreamSource(stream);
         mine.nodes.push(source);
         if (context.audioWorklet) {
           await context.audioWorklet.addModule(WORKLET_URL.href);
+          if (myGen !== generation || live !== mine) {
+            await stopResources(mine);
+            return;
+          }
           const node = new AudioWorkletNode(context, 'whombat-capture');
           node.port.onmessage = (event: MessageEvent<Float32Array>) => take(event.data);
           source.connect(node);
@@ -97,7 +117,9 @@ export function createWebRecorder(): VoiceRecorder {
           mine.nodes.push(node);
         }
       } catch (error) {
-        await teardown();
+        if (live === mine) live = null;
+        await stopResources(mine);
+        if (myGen !== generation) return;
         throw error;
       }
       for (const track of stream.getAudioTracks())

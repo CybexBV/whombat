@@ -4,7 +4,7 @@
  * the tab hides or unloads), while emptying or `clearDrafts` removes from storage immediately. A draft left alone for
  * 30 days is dropped. Where storage refuses (private mode, a sandboxed frame), drafts live for the tab.
  */
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 const PREFIX = 'whombat:draft:';
 /** A draft nobody came back to in this long is gone. */
@@ -115,6 +115,14 @@ export function readDraft(key: string, now = Date.now()): string {
   return '';
 }
 
+const draftListeners = new Map<string, Set<(text: string) => void>>();
+
+function notifyDraftListeners(key: string, text: string): void {
+  const set = draftListeners.get(key);
+  if (!set) return;
+  for (const listener of set) listener(text);
+}
+
 /** Keeps `text` as the draft for `key` immediately in memory and `localStorage`; an empty one is removed. */
 export function writeDraft(key: string, text: string, now = Date.now()): void {
   pendingWrites.delete(key);
@@ -126,6 +134,7 @@ export function writeDraft(key: string, text: string, now = Date.now()): void {
     memory.delete(key);
     writeStorage(key, null);
   }
+  notifyDraftListeners(key, text);
 }
 
 /**
@@ -176,6 +185,21 @@ export function useDraft(key: string): [string, (value: string) => void] {
   // Another place in the same component (keyed components make this rare): read its draft.
   const current = state.key === key ? state : { key, text: readDraft(key) };
   if (current !== state) setState(current);
+  useEffect(() => {
+    let set = draftListeners.get(key);
+    if (!set) {
+      set = new Set();
+      draftListeners.set(key, set);
+    }
+    const listener = (text: string) => {
+      setState((prev) => (prev.key === key && prev.text === text ? prev : { key, text }));
+    };
+    set.add(listener);
+    return () => {
+      set.delete(listener);
+      if (set.size === 0) draftListeners.delete(key);
+    };
+  }, [key]);
   const set = useCallback(
     (value: string) => {
       writeDraftDebounced(key, value);

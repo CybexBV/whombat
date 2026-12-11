@@ -21,7 +21,7 @@ import {
   type HomeError,
   WhombatConnectionId,
 } from '@whombat/home-api/v2';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { externalEffect } from '../commit/scope';
 import { resolveCredential } from '../connections/credentials';
 import { signedConnectionFetch } from '../connections/http';
@@ -56,6 +56,8 @@ export type HaSocketOpener = (
 ) => Promise<HaCommands>;
 
 export interface HaHandoverOptions {
+  /** Restrict candidates and hand-over to these owner burrows when supplied. */
+  readonly burrowIds?: readonly string[];
   /** Override WebSocket opener (used in unit tests without live network). */
   readonly openSocket?: HaSocketOpener;
   /** Override fallback HTTP GET for `/api/states` (used in unit tests). */
@@ -360,10 +362,18 @@ export async function listHaCandidates(
   services: Services,
   options: HaHandoverOptions = {},
 ): Promise<HaCandidates> {
+  if (options.burrowIds && options.burrowIds.length === 0) return { candidates: [] };
   const rows = await services.db
     .select()
     .from(catalogConnections)
-    .where(eq(catalogConnections.catalogId, 'homeassistant'))
+    .where(
+      options.burrowIds
+        ? and(
+            eq(catalogConnections.catalogId, 'homeassistant'),
+            inArray(catalogConnections.burrowId, [...options.burrowIds]),
+          )
+        : eq(catalogConnections.catalogId, 'homeassistant'),
+    )
     .orderBy(asc(catalogConnections.createdAt))
     .limit(HA_CANDIDATES_MAX);
 
@@ -402,10 +412,20 @@ export async function handOverHomeAssistant(
   homeName: string,
   options: HaHandoverOptions = {},
 ): Promise<{ ok: true; output: HaHandOver } | { ok: false; error: HomeError }> {
+  if (options.burrowIds && options.burrowIds.length === 0) {
+    return { ok: false, error: { code: 'home_assistant', problem: 'not_connected' } };
+  }
   const [row] = await services.db
     .select()
     .from(catalogConnections)
-    .where(eq(catalogConnections.id, connectionId))
+    .where(
+      options.burrowIds
+        ? and(
+            eq(catalogConnections.id, connectionId),
+            inArray(catalogConnections.burrowId, [...options.burrowIds]),
+          )
+        : eq(catalogConnections.id, connectionId),
+    )
     .limit(1);
 
   if (row?.catalogId !== 'homeassistant') {

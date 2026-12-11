@@ -541,6 +541,10 @@ export function HomeFlow({
   const [personalResult, setPersonalResult] = useState<{
     result: PersonalSignIn;
     openedCount: number;
+    opened: string[];
+    homes: string[];
+    open: string | null;
+    unlockedHome: string | null;
   } | null>(null);
   const [regEpoch, setRegEpoch] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `regEpoch` re-reads the registry after enrolling, renaming or forgetting.
@@ -651,7 +655,14 @@ export function HomeFlow({
       onEnrolledChanged?.();
       if (kept.needsResult) {
         preparedPersonal.refresh();
-        setPersonalResult({ result, openedCount: kept.opened.length + kept.homes.length });
+        setPersonalResult({
+          result,
+          openedCount: kept.opened.length + kept.homes.length,
+          opened: kept.opened,
+          homes: kept.homes,
+          open: kept.open,
+          unlockedHome,
+        });
       } else if (unlockedHome) {
         onOpenHomePage(homeBoxPath(unlockedHome));
       } else {
@@ -778,9 +789,13 @@ export function HomeFlow({
         onContinue={
           personalResult.openedCount > 0
             ? () => {
-                const count = personalResult.openedCount;
+                const { opened, homes: openedHomes, open, unlockedHome } = personalResult;
                 setPersonalResult(null);
-                if (count >= 2 && onOpenAll) onOpenAll();
+                if (unlockedHome) onOpenHomePage(homeBoxPath(unlockedHome));
+                else if (opened.length >= 2 && onOpenAll) onOpenAll();
+                else if (open && onOpenBox) onOpenBox(open);
+                else if (opened.length === 0 && openedHomes.length === 1 && openedHomes[0])
+                  onOpenHomePage(homeBoxPath(openedHomes[0]));
                 else onHome?.();
               }
             : null
@@ -790,6 +805,10 @@ export function HomeFlow({
           void runOpenAll();
         }}
         onOtherWay={() => setPersonalResult(null)}
+        onSignInBox={(intent) => {
+          setPersonalResult(null);
+          setInlineEnroll(intent);
+        }}
       />
     );
   }

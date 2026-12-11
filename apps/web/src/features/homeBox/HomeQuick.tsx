@@ -102,7 +102,9 @@ export function FavouriteTile({
   wall?: boolean;
   onAct: (tile: FavouriteTileView) => void;
   /** While editing: what moving and removing it does. */
-  edit?: { earlier: (() => void) | null; later: (() => void) | null; remove: () => void } | undefined;
+  edit?:
+    | { earlier: (() => void) | null; later: (() => void) | null; remove: (() => void) | null }
+    | undefined;
 }) {
   const w = useLocaleWords(homeQuickWords).favourites;
   const mine = press?.key === tile.key ? press : null;
@@ -163,7 +165,8 @@ export function FavouriteTile({
             type="button"
             className={cx(q.editBtn, q.editRemove)}
             aria-label={fillQuick(w.remove, { name: tile.title })}
-            onClick={edit.remove}
+            disabled={!edit.remove}
+            onClick={edit.remove ?? undefined}
           >
             <Icon icon={X} size={16} />
           </button>
@@ -284,10 +287,15 @@ export function FavouritesCard({ roomNames }: { roomNames: ReadonlyMap<string, s
                 edit={
                   editing
                     ? {
-                        earlier: i > 0 ? () => save.mutate(movedFavourite(refs, tile.key, -1)) : null,
+                        earlier:
+                          !save.isPending && i > 0
+                            ? () => save.mutate(movedFavourite(refs, tile.key, -1))
+                            : null,
                         later:
-                          i < tiles.length - 1 ? () => save.mutate(movedFavourite(refs, tile.key, 1)) : null,
-                        remove: () => save.mutate(withoutFavourite(refs, tile.key)),
+                          !save.isPending && i < tiles.length - 1
+                            ? () => save.mutate(movedFavourite(refs, tile.key, 1))
+                            : null,
+                        remove: !save.isPending ? () => save.mutate(withoutFavourite(refs, tile.key)) : null,
                       }
                     : undefined
                 }
@@ -312,7 +320,9 @@ export function FavouritesCard({ roomNames }: { roomNames: ReadonlyMap<string, s
         app={app}
         roomNames={roomNames}
         chosen={refs}
-        onAdd={(choice) => save.mutate(withFavourite(refs, choice.ref))}
+        onAdd={(choice) => {
+          if (!save.isPending) save.mutate(withFavourite(refs, choice.ref));
+        }}
       />
     </section>
   );

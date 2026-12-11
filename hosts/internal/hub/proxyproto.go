@@ -86,9 +86,22 @@ func readProxyHeader(c net.Conn) (*bufio.Reader, net.Addr, error) {
 	}
 	remote := c.RemoteAddr()
 	switch first[0] {
-	case 'P': // v1: "PROXY TCP4 src dst sport dport\r\n"
-		line, err := r.ReadString('\n')
-		if err != nil || len(line) > 107 || !strings.HasPrefix(line, "PROXY ") {
+	case 'P': // v1: "PROXY TCP4 src dst sport dport\r\n" (at most 107 bytes per spec)
+		var buf [107]byte
+		n := 0
+		for n < len(buf) {
+			b, err := r.ReadByte()
+			if err != nil {
+				return nil, nil, errors.New("bad PROXY v1 header")
+			}
+			buf[n] = b
+			n++
+			if b == '\n' {
+				break
+			}
+		}
+		line := string(buf[:n])
+		if n == 0 || buf[n-1] != '\n' || !strings.HasPrefix(line, "PROXY ") {
 			return nil, nil, errors.New("bad PROXY v1 header")
 		}
 		f := strings.Fields(strings.TrimSpace(line))

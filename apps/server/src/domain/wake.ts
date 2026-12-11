@@ -331,7 +331,7 @@ function approvalJoins(approvalId: string, together: boolean): SQL | undefined {
     own,
     and(
       sql`cardinality(${dispatches.alsoApprovalIds}) < ${ALSO_APPROVED_MAX}`,
-      sql`exists (select 1 from ${approvals} where ${approvals.id} = ${dispatches.approvalId} and ${approvals.action}->>'type' = 'custom')`,
+      sql`exists (select 1 from ${approvals} where ${approvals.id} = ${dispatches.approvalId} and ${approvals.action}->>'type' = 'custom' and ${approvals.command} is null and ${approvals.resultEnc} is null)`,
     ),
   );
 }

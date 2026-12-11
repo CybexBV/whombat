@@ -18,7 +18,14 @@ import {
 } from './calls.js';
 import { HomeError } from './errors.js';
 import { type HomeRole, type LinkJob, roleMay } from './people.js';
-import { HOME_RULES_PEOPLE_MINOR, type RuleBody, ruleBodyMinMinor } from './rules.js';
+import {
+  HOME_RULES_PEOPLE_MINOR,
+  is28ControlValue,
+  type RuleBody,
+  ruleBodyMinMinor,
+  type SceneSet,
+  sceneSetsUse28,
+} from './rules.js';
 
 export { HOME_CALL_NAME_RE, HomeCallNameText } from '../envelope.js';
 
@@ -64,6 +71,18 @@ export function readCall(
     const body = (parsed.data as { body?: RuleBody }).body;
     if (body && ruleBodyMinMinor(body) > agreedMinor) {
       return { ok: false, error: { code: 'invalid_input', paths: ['body'] } };
+    }
+  }
+  if (call === 'scenes.draft' && agreedMinor < HOME_RULES_PEOPLE_MINOR) {
+    const sets = (parsed.data as { sets?: readonly SceneSet[] }).sets;
+    if (sets && sceneSetsUse28(sets)) {
+      return { ok: false, error: { code: 'invalid_input', paths: ['sets'] } };
+    }
+  }
+  if (call === 'control' && agreedMinor < HOME_RULES_PEOPLE_MINOR) {
+    const value = (parsed.data as { value?: unknown }).value;
+    if (is28ControlValue(value)) {
+      return { ok: false, error: { code: 'invalid_input', paths: ['value'] } };
     }
   }
   return { ok: true, call, input: parsed.data };

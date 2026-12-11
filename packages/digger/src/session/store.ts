@@ -578,11 +578,6 @@ export class SessionStore {
     this.#warm.delete(sessionId);
   }
 
-  /** Drops all warm sessions from memory without deleting files on disk. */
-  clearWarm(): void {
-    this.#warm.clear();
-  }
-
   /** Lists all Digger session ids currently stored on disk (excluding forgotten ids). */
   async listIds(): Promise<string[]> {
     const dir = join(this.profileDir, 'digger', 'sessions');

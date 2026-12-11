@@ -58,10 +58,28 @@ export function readWebOwnHomeBoxes(storage: Storage | null = pageStorage()): Ow
   return storage ? readStorage(storage) : [];
 }
 
+const storeByStorage = new WeakMap<Storage, OwnHomeBoxStore>();
+
 /** The Home boxes this browser joined, kept in `storage` and in step with its other tabs. */
 export function webOwnHomeBoxes(storage: Storage | null = pageStorage()): OwnHomeBoxStore {
   if (!storage) return memoryOwnHomeBoxStore();
-  let list = readStorage(storage);
+  const existing = storeByStorage.get(storage);
+  if (existing) return existing;
+  let lastRaw: string | null | undefined;
+  let list: OwnHomeBox[] = [];
+  const sync = (): OwnHomeBox[] => {
+    let raw: string | null;
+    try {
+      raw = storage.getItem(OWN_HOME_BOXES_KEY);
+    } catch {
+      return list;
+    }
+    if (raw === lastRaw) return list;
+    lastRaw = raw;
+    list = readStorage(storage);
+    return list;
+  };
+  sync();
   const listeners = new Set<() => void>();
   const changed = () => {
     for (const l of [...listeners]) l();
@@ -70,7 +88,9 @@ export function webOwnHomeBoxes(storage: Storage | null = pageStorage()): OwnHom
   const save = (next: OwnHomeBox[]) => {
     list = next;
     try {
-      storage.setItem(OWN_HOME_BOXES_KEY, JSON.stringify(writeOwnHomeBoxes(next)));
+      const serialized = JSON.stringify(writeOwnHomeBoxes(next));
+      storage.setItem(OWN_HOME_BOXES_KEY, serialized);
+      lastRaw = serialized;
     } catch {
       // A full or blocked storage keeps the list for this page only.
     }
@@ -81,26 +101,30 @@ export function webOwnHomeBoxes(storage: Storage | null = pageStorage()): OwnHom
   if (typeof window !== 'undefined') {
     window.addEventListener('storage', (event) => {
       if (event.key !== OWN_HOME_BOXES_KEY) return;
-      list = readStorage(storage);
+      lastRaw = undefined;
+      sync();
       changed();
     });
     window.addEventListener(SAME_PAGE_EVENT, (event) => {
       const said = (event as CustomEvent<{ from: object; storage: Storage }>).detail;
       if (said.from === self || said.storage !== storage) return;
-      list = readStorage(storage);
+      lastRaw = undefined;
+      sync();
       changed();
     });
   }
-  return {
-    list: () => list,
-    put: (box) => save(withOwnHomeBox(list, box)),
+  const store: OwnHomeBoxStore = {
+    list: () => sync(),
+    put: (box) => save(withOwnHomeBox(sync(), box)),
     rename(box, name) {
-      const next = withOwnHomeBoxName(list, box, name);
-      if (next !== list) save([...next]);
+      const cur = sync();
+      const next = withOwnHomeBoxName(cur, box, name);
+      if (next !== cur) save([...next]);
     },
     remove(box) {
-      if (!list.some((b) => b.box === box)) return;
-      save(list.filter((b) => b.box !== box));
+      const cur = sync();
+      if (!cur.some((b) => b.box === box)) return;
+      save(cur.filter((b) => b.box !== box));
     },
     subscribe(listener) {
       listeners.add(listener);
@@ -109,6 +133,8 @@ export function webOwnHomeBoxes(storage: Storage | null = pageStorage()): OwnHom
       };
     },
   };
+  storeByStorage.set(storage, store);
+  return store;
 }
 
 function pageStorage(): Storage | null {

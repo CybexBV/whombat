@@ -33,13 +33,21 @@ export class MicrosoftOAuth implements GoogleOAuth {
     return `${AUTHORITY}/authorize?${q}`;
   }
   private async tokens(app: GoogleAppCredentials, params: Record<string, string>): Promise<GoogleTokens> {
-    const response = await this.fetchImpl(`${AUTHORITY}/token`, {
-      method: 'POST',
-      redirect: 'error',
-      signal: AbortSignal.timeout(20_000),
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ client_id: app.clientId, client_secret: app.clientSecret, ...params }),
-    });
+    let response: Response;
+    try {
+      response = await this.fetchImpl(`${AUTHORITY}/token`, {
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(20_000),
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ client_id: app.clientId, client_secret: app.clientSecret, ...params }),
+      });
+    } catch (err) {
+      throw new GoogleOAuthError(
+        'network',
+        `Microsoft couldn’t be reached: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
     let data: { error?: unknown } & Record<string, unknown>;
     try {
       const parsed: unknown = JSON.parse((await boundedBytes(response, 256_000)).toString('utf8'));
@@ -104,28 +112,65 @@ export class MicrosoftOAuth implements GoogleOAuth {
     /* Microsoft exposes no per-app refresh-token revoke endpoint. Disconnect forgets the sealed grant locally. */
   }
   async userinfo(accessToken: string) {
-    const response = await this.fetchImpl(
-      'https://graph.microsoft.com/v1.0/me?$select=id,mail,userPrincipalName,displayName',
-      {
-        headers: { authorization: `Bearer ${accessToken}` },
-        redirect: 'error',
-        signal: AbortSignal.timeout(20_000),
-      },
-    );
+    let response: Response;
+    try {
+      response = await this.fetchImpl(
+        'https://graph.microsoft.com/v1.0/me?$select=id,mail,userPrincipalName,displayName',
+        {
+          headers: { authorization: `Bearer ${accessToken}` },
+          redirect: 'error',
+          signal: AbortSignal.timeout(20_000),
+        },
+      );
+    } catch (err) {
+      throw new GoogleOAuthError(
+        'network',
+        `Microsoft couldn’t be reached: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
     if (!response.ok)
-      throw new GoogleOAuthError('other', `Microsoft profile failed (HTTP ${response.status}).`);
-    const profile = z
+      throw new GoogleOAuthError(
+        'other',
+        `Microsoft profile failed (HTTP ${response.status}).`,
+        response.status,
+      );
+    let raw: unknown;
+    try {
+      raw = JSON.parse((await boundedBytes(response, 256_000)).toString('utf8'));
+    } catch {
+      throw new GoogleOAuthError(
+        'other',
+        'Microsoft answered something that isn’t a profile.',
+        response.status,
+      );
+    }
+    const parsedProfile = z
       .object({
-        id: z.string(),
+        id: z.string().min(1),
         mail: z.string().nullable().optional(),
-        userPrincipalName: z.string(),
-        displayName: z.string().nullable(),
+        userPrincipalName: z.string().optional(),
+        displayName: z.string().nullable().optional(),
       })
-      .parse(JSON.parse((await boundedBytes(response, 256_000)).toString('utf8')));
+      .safeParse(raw);
+    if (!parsedProfile.success)
+      throw new GoogleOAuthError(
+        'other',
+        'Microsoft answered something that isn’t a profile.',
+        response.status,
+      );
+    const profile = parsedProfile.data;
+    const rawEmail = profile.mail?.trim() || profile.userPrincipalName?.trim() || '';
+    const parsedEmail = z.email().safeParse(rawEmail.toLowerCase());
+    if (!parsedEmail.success)
+      throw new GoogleOAuthError(
+        'other',
+        'Microsoft didn’t return an email address for this account.',
+        response.status,
+      );
     return {
       sub: profile.id,
-      email: z.email().parse(profile.mail ?? profile.userPrincipalName),
-      name: profile.displayName ?? profile.mail ?? profile.userPrincipalName,
+      email: parsedEmail.data,
+      name: profile.displayName?.trim() || parsedEmail.data,
     };
   }
 }

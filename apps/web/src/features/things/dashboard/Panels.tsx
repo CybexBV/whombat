@@ -249,6 +249,17 @@ export function PanelHead({
 
 /* A button or a link the builder worded (“Look into it”, “Show them”, “All guests”, “Open Home Assistant”). */
 
+/** Allows only http/https URLs in external anchor `href`s so service-page links cannot inject `javascript:`. */
+export function safeExternalUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : null;
+  } catch {
+    return null;
+  }
+}
+
 export function PageLink({
   link,
   ctx,
@@ -271,12 +282,15 @@ export function PageLink({
           {link.label}
         </AppLink>
       );
-    if (link.kind === 'url')
+    if (link.kind === 'url') {
+      const safe = safeExternalUrl(link.url);
+      if (!safe) return <span className={cx(styles.buttonLink, className)}>{link.label}</span>;
       return (
-        <a href={link.url} target="_blank" rel="noreferrer" className={cx(styles.buttonLink, className)}>
+        <a href={safe} target="_blank" rel="noreferrer" className={cx(styles.buttonLink, className)}>
           {link.label}
         </a>
       );
+    }
     return (
       <Button
         size="sm"
@@ -307,12 +321,15 @@ export function PageLink({
           {link.label}
         </AppLink>
       );
-    case 'url':
+    case 'url': {
+      const safe = safeExternalUrl(link.url);
+      if (!safe) return <span className={cls}>{link.label}</span>;
       return (
-        <a href={link.url} target="_blank" rel="noreferrer" className={cls} aria-label={name}>
+        <a href={safe} target="_blank" rel="noreferrer" className={cls} aria-label={name}>
           {link.label}
         </a>
       );
+    }
   }
 }
 
@@ -502,20 +519,28 @@ function Figure({
         {body}
       </AppLink>
     );
-  if (link?.kind === 'url')
+  if (link?.kind === 'url') {
+    const safe = safeExternalUrl(link.url);
+    if (safe)
+      return (
+        <a
+          href={safe}
+          target="_blank"
+          rel="noreferrer"
+          id={id}
+          className={className}
+          style={style}
+          {...named}
+        >
+          {body}
+        </a>
+      );
     return (
-      <a
-        href={link.url}
-        target="_blank"
-        rel="noreferrer"
-        id={id}
-        className={className}
-        style={style}
-        {...named}
-      >
+      <div id={id} className={className} style={style}>
         {body}
-      </a>
+      </div>
     );
+  }
   if (link)
     return (
       <button
@@ -727,12 +752,13 @@ function Cell({
       />
     );
   const words = cell.tag ? <span className={things.gtag}>{cell.text}</span> : cell.text;
+  const safeCellUrl = safeExternalUrl(cell.url);
   const inner = cell.href ? (
     <AppLink href={cell.href} className={styles.cellLink}>
       {words}
     </AppLink>
-  ) : cell.url ? (
-    <a href={cell.url} target="_blank" rel="noreferrer" className={styles.cellLink}>
+  ) : safeCellUrl ? (
+    <a href={safeCellUrl} target="_blank" rel="noreferrer" className={styles.cellLink}>
       {words}
     </a>
   ) : (
@@ -1047,9 +1073,14 @@ function ListPanel({ panel, ctx }: { panel: PanelOf<'list'>; ctx: DashboardConte
                   </span>
                 )}
                 <div className={styles.lineText}>
-                  {link?.kind === 'url' ? (
+                  {link?.kind === 'url' && safeExternalUrl(link.url) ? (
                     <b>
-                      <a href={link.url} target="_blank" rel="noreferrer" className={service.lineLink}>
+                      <a
+                        href={safeExternalUrl(link.url) ?? undefined}
+                        target="_blank"
+                        rel="noreferrer"
+                        className={service.lineLink}
+                      >
                         {item.title}
                         <Icon icon={ExternalLink} size={12} className={service.lineOut} />
                       </a>
@@ -1122,8 +1153,13 @@ function CountsPanel({ panel, ctx }: { panel: PanelOf<'list'>; ctx: DashboardCon
                 </span>
                 <div className={slots.countWords}>
                   <b>
-                    {link?.kind === 'url' ? (
-                      <a href={link.url} target="_blank" rel="noreferrer" className={service.lineLink}>
+                    {link?.kind === 'url' && safeExternalUrl(link.url) ? (
+                      <a
+                        href={safeExternalUrl(link.url) ?? undefined}
+                        target="_blank"
+                        rel="noreferrer"
+                        className={service.lineLink}
+                      >
                         {item.title}
                       </a>
                     ) : (

@@ -21,9 +21,9 @@ import {
 import { useHomeConnectionState, useHomePasskeySetup } from '@whombat/client/home-box-app/react';
 import { personalPasskeyWords } from '@whombat/client/managed';
 import { fingerprint } from '@whombat/secure-channel';
-import { Check, Download, Smartphone } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { type FormEvent, type RefObject, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Button, ButtonLink } from '../../components/Button';
+import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Input } from '../../components/Input';
@@ -34,14 +34,12 @@ import { browserLabel } from '../../managed/keys';
 import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';
 import { PERSONAL_LIST } from '../../managed/personalPasskey';
 import hb from '../homeBox/HomeBox.module.css';
-import { MOBILE_TEXT } from '../mobile/copy';
 import a from './AddBoxDialog.module.css';
 import { useHomeHub, useOpenHomeBox } from './context';
 import type { HomeBoxHub } from './hub';
 import { pageHomePasskeyRpId } from './passkey';
 
 type Words = ReturnType<typeof homeBoxAppWords>;
-type Step = 'home' | 'invite';
 
 /** `NHZRP 4ZBFM 2NR2L`: the part of a key's fingerprint people compare. */
 function shortKey(fp: string): string {
@@ -60,24 +58,18 @@ function handleOf(box: string): string | null {
 export function AddBoxDialog({
   open,
   onClose,
-  start = 'invite',
   invite: given,
 }: {
   open: boolean;
   onClose: () => void;
-  start?: Step;
   /** An invite link opened here (`/home/join#…`): the invite step uses it at once. */
   invite?: string;
 }) {
   const hub = useHomeHub();
   const { tag } = useWebI18n();
   const words = useMemo(() => homeBoxAppWords(tag), [tag]);
-  const [step, setStep] = useState<Step>(start);
   const abort = useRef<AbortController | null>(null);
 
-  useEffect(() => {
-    if (open) setStep(start);
-  }, [open, start]);
   useEffect(() => {
     if (!open) abort.current?.abort();
     return () => abort.current?.abort();
@@ -95,18 +87,7 @@ export function AddBoxDialog({
       padded={false}
       className={hb.dialog}
     >
-      {step === 'home' ? (
-        <UsePhone w={words} onInvite={() => setStep('invite')} onClose={close} />
-      ) : (
-        <InviteStep
-          hub={hub}
-          w={words}
-          given={given ?? null}
-          abort={abort}
-          onClose={close}
-          onDone={onClose}
-        />
-      )}
+      <InviteStep hub={hub} w={words} given={given ?? null} abort={abort} onClose={close} onDone={onClose} />
     </Modal>
   );
 }
@@ -443,47 +424,4 @@ function SendOnce({ send }: { send: () => Promise<void> }) {
     return () => clearTimeout(timer);
   }, [send]);
   return null;
-}
-
-/**
- * Local-only Whombat Home without Whombat Link: claim it with the phone app on the same Wi-Fi,
- * or use an owner's invite link.
- */
-function UsePhone({ w, onInvite, onClose }: { w: Words; onInvite: () => void; onClose: () => void }) {
-  const s = w.standalone.web;
-  return (
-    <div data-add-box="home" data-add-box-no-whombat="">
-      <ModalTitle className={hb.dialogTitle}>{w.join.title}</ModalTitle>
-      <p className={hb.dialogText}>{s.usePhone}</p>
-      <div className={a.apps}>
-        <ButtonLink
-          size="sm"
-          href="/mobile"
-          iconStart={<Icon icon={Download} size={15} />}
-          data-add-box-app="android"
-        >
-          {s.getAndroid}
-        </ButtonLink>
-        <ButtonLink
-          size="sm"
-          href={MOBILE_TEXT.download.iphoneLink}
-          target="_blank"
-          rel="noopener noreferrer"
-          iconStart={<Icon icon={Smartphone} size={15} />}
-          data-add-box-app="iphone"
-        >
-          {s.getIphone}
-        </ButtonLink>
-      </div>
-      <p className={cx(a.notice, a.note)}>{s.opensHere}</p>
-      <div className={hb.dialogButtons}>
-        <button type="button" className={a.textButton} onClick={onInvite} data-add-box-invite="">
-          {w.join.invite}
-        </button>
-        <Button size="lg" onClick={onClose}>
-          {w.join.close}
-        </Button>
-      </div>
-    </div>
-  );
 }

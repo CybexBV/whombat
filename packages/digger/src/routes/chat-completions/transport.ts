@@ -128,6 +128,7 @@ export class ChatCompletionsModelTransport implements ModelTransport {
   readonly name = 'chat-completions';
   readonly #options: ChatCompletionsTransportOptions;
   readonly #providerLabel: string;
+  #cachedApiKey: string | null | undefined = undefined;
 
   constructor(options: ChatCompletionsTransportOptions) {
     this.#options = options;
@@ -159,12 +160,15 @@ export class ChatCompletionsModelTransport implements ModelTransport {
       }
 
       const endpoint = resolveChatCompletionsUrl(this.#options.baseUrl);
-      const apiKey = await resolveApiKey({
-        apiKey: this.#options.apiKey,
-        apiKeyFile: this.#options.apiKeyFile,
-        required: false,
-        providerLabel: this.#providerLabel,
-      });
+      if (this.#cachedApiKey === undefined) {
+        this.#cachedApiKey = await resolveApiKey({
+          apiKey: this.#options.apiKey,
+          apiKeyFile: this.#options.apiKeyFile,
+          required: false,
+          providerLabel: this.#providerLabel,
+        });
+      }
+      const apiKey = this.#cachedApiKey;
 
       const body = buildChatCompletionsBody(request, {
         includeUsage: this.#options.includeUsage,

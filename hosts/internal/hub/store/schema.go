@@ -446,4 +446,27 @@ ALTER TABLE alerts ADD COLUMN code TEXT NOT NULL DEFAULT ''
 --;
 ALTER TABLE alerts ADD COLUMN params TEXT NOT NULL DEFAULT ''
 `},
+	// Retired Rackoon web/notification/assistant tables and alerts.notified_at
+	// (docs/decisions/tidy-dead-code.md TDC-02): kept as an additive entry so
+	// user_version stays 14 and rollback to the previous headless hub still opens
+	// the database.
+	{"drop_legacy_rackoon_tables", `
+DROP TABLE IF EXISTS assist_events
+--;
+DROP TABLE IF EXISTS assist_sessions
+--;
+DROP TABLE IF EXISTS deliveries
+--;
+DROP TABLE IF EXISTS channels
+--;
+DROP TABLE IF EXISTS api_tokens
+--;
+DROP TABLE IF EXISTS passkeys
+--;
+DROP TABLE IF EXISTS sessions
+--;
+DROP TABLE IF EXISTS users
+--;
+ALTER TABLE alerts DROP COLUMN notified_at
+`},
 }

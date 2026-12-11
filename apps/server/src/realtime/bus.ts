@@ -20,20 +20,18 @@ export type BusControl =
   /** Managed: an account's authorization generation moved (a device revoked); its sessions close. */
   | { type: 'authz.changed'; accountId: string; generation: number };
 
-/** Synchronous replay-log erasure notice (tracker erasures, GDPR forget, Home box unpair). */
+/** Synchronous replay-log erasure notice (tracker erasures, GDPR forget). */
 export interface BusErase {
   burrowId: string;
   runIds?: readonly string[];
   rooms?: readonly string[];
   messageIds?: readonly string[];
-  /** Purge all buffered `homebox:<burrowId>` live events when a Home box is unpaired. */
-  homebox?: boolean;
 }
 
 type Listener<T> = (value: T) => void;
 
-/** Ephemeral or external-box frame types that never mutate Postgres state or advance read-cache revisions. */
-const REVISION_IGNORED_EVENTS: ReadonlySet<string> = new Set(['typing', 'hosts.metrics', 'homeBox.message']);
+/** Ephemeral frame types that never mutate Postgres state or advance read-cache revisions. */
+const REVISION_IGNORED_EVENTS: ReadonlySet<string> = new Set(['typing', 'hosts.metrics']);
 
 export class RealtimeBus {
   private readonly frames = new Set<Listener<BusFrame>>();

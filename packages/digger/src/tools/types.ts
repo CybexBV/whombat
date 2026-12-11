@@ -80,6 +80,7 @@ export interface ModelToolSchema {
 export interface WriteStartRecord {
   callId: string;
   dispatchId: string;
+  sessionId?: string;
   attempt: number;
   tool: string;
   category: ToolCategory;
@@ -206,6 +207,8 @@ export interface ToolContext {
   signal: AbortSignal;
   /** Dispatch identifier for this turn (scopes per-dispatch write records). */
   dispatchId: string;
+  /** Owning Digger session identifier, when executing inside a session loop. */
+  sessionId?: string;
   /** Lease attempt number for this dispatch. */
   attempt: number;
   /** Working directory for relative file paths and commands. */

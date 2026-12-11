@@ -54,7 +54,6 @@ export default defineConfig({
       '@app-client/home-box-v2': join(app, 'packages/client/src/homeBox/v2/index.ts'),
       '@app-client/home-box-routes': join(app, 'packages/client/src/homeBoxApp/routes.ts'),
       '@app-client/home-box-connection': join(app, 'packages/client/src/homeBoxApp/connection.ts'),
-      '@app-client/home-box-join': join(app, 'packages/client/src/homeBoxApp/join.ts'),
     },
   },
   test: {

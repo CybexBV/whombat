@@ -12,6 +12,7 @@ import { PICNIC_AGENT, PICNIC_USER_AGENT } from '@whombat/core';
 import PicnicClient from 'picnic-api';
 import type { AdapterContext } from '../connections/adapters/types';
 import { type ConnectionRequest, connectionFetch, signedConnectionFetch } from '../connections/http';
+import { onConnectionLifecycle } from '../connections/lifecycle';
 import { picnicAcceptLanguage, picnicDeviceId } from '../connections/provision/picnic';
 import { provisionClientId } from '../connections/provision/run';
 import type { CatalogConnectionRow } from '../connections/types';
@@ -26,29 +27,84 @@ const CHUNK_MAX_BYTES = 4 * 1024 * 1024;
 const BOOTSTRAP_TTL_MS = 60 * 60_000;
 /** Most immutable `.script.bundle` chunks kept in memory across searches. */
 const CHUNK_CACHE_MAX = 48;
+/** Total byte ceiling for cached `.script.bundle` chunks. */
+const CHUNK_CACHE_MAX_BYTES = 24 * 1024 * 1024;
 
 export interface PicnicTransport {
   sendAuthenticated(req: ConnectionRequest, options?: { maxBytes?: number }): Promise<OutboundResponse>;
   fetchUnsigned(req: ConnectionRequest, options?: { maxBytes?: number }): Promise<OutboundResponse>;
 }
 
-const chunkCache = new Map<string, ArrayBuffer>();
-const bootstrapCache = new Map<string, { expiresAt: number; data: unknown }>();
-const generations = new Map<string, number>();
-
-/** Monotonic counter per Picnic connection, bumped by cart/slot writes so the page cache reads fresh state. */
-export function picnicGeneration(connectionId: string): number {
-  return generations.get(connectionId) ?? 0;
+interface PicnicServiceState {
+  bootstrap: Map<string, { expiresAt: number; data: unknown }>;
+  generations: Map<string, number>;
 }
 
-export function bumpPicnicGeneration(connectionId: string): void {
-  generations.set(connectionId, (generations.get(connectionId) ?? 0) + 1);
+const chunkCache = new Map<string, ArrayBuffer>();
+let chunkCacheBytes = 0;
+const defaultBootstrapCache = new Map<string, { expiresAt: number; data: unknown }>();
+const defaultGenerations = new Map<string, number>();
+const serviceStates = new WeakMap<Services, PicnicServiceState>();
+
+function stateOf(services?: Services): PicnicServiceState {
+  if (!services) return { bootstrap: defaultBootstrapCache, generations: defaultGenerations };
+  let state = serviceStates.get(services);
+  if (!state) {
+    const created: PicnicServiceState = { bootstrap: new Map(), generations: new Map() };
+    serviceStates.set(services, created);
+    onConnectionLifecycle(services, (event) => {
+      if (event.type === 'removed' || event.type === 'credential') {
+        const prefix = `${event.connectionId}:`;
+        for (const key of [...created.bootstrap.keys()]) {
+          if (key.startsWith(prefix)) created.bootstrap.delete(key);
+        }
+        if (event.type === 'removed') created.generations.delete(event.connectionId);
+      }
+    });
+    state = created;
+  }
+  return state;
+}
+
+function putChunk(url: string, buf: ArrayBuffer): void {
+  if (buf.byteLength > CHUNK_CACHE_MAX_BYTES) return;
+  const existing = chunkCache.get(url);
+  if (existing) {
+    chunkCacheBytes -= existing.byteLength;
+    chunkCache.delete(url);
+  }
+  chunkCache.set(url, buf);
+  chunkCacheBytes += buf.byteLength;
+  while (chunkCache.size > CHUNK_CACHE_MAX || chunkCacheBytes > CHUNK_CACHE_MAX_BYTES) {
+    const oldest = chunkCache.keys().next().value;
+    if (oldest === undefined || oldest === url) break;
+    const removed = chunkCache.get(oldest);
+    chunkCache.delete(oldest);
+    if (removed) chunkCacheBytes -= removed.byteLength;
+  }
+}
+
+/** Monotonic counter per Picnic connection, bumped by cart/slot writes so the page cache reads fresh state. */
+export function picnicGeneration(connectionId: string, services?: Services): number {
+  return stateOf(services).generations.get(connectionId) ?? 0;
+}
+
+export function bumpPicnicGeneration(connectionId: string, services?: Services): void {
+  const gens = stateOf(services).generations;
+  gens.set(connectionId, (gens.get(connectionId) ?? 0) + 1);
 }
 
 /** Clears the in-memory chunk and bootstrap caches (tests). */
-export function clearPicnicAssetCaches(): void {
+export function clearPicnicAssetCaches(services?: Services): void {
   chunkCache.clear();
-  bootstrapCache.clear();
+  chunkCacheBytes = 0;
+  defaultBootstrapCache.clear();
+  defaultGenerations.clear();
+  if (services) {
+    const state = serviceStates.get(services);
+    state?.bootstrap.clear();
+    state?.generations.clear();
+  }
 }
 
 function toWebHeaders(raw: Readonly<Record<string, string | string[] | undefined>>): Headers {
@@ -74,12 +130,16 @@ function countryCodeOf(country: string | undefined): 'NL' | 'DE' | 'FR' {
 export class WhombatPicnicClient extends PicnicClient {
   private readonly transport: PicnicTransport;
   private readonly acceptLanguage: string;
+  private readonly services: Services | undefined;
+  private readonly connectionId: string | undefined;
 
   constructor(options: {
     baseUrl: string;
     country: string | undefined;
     deviceId: string;
     transport: PicnicTransport;
+    services?: Services;
+    connectionId?: string;
   }) {
     super({
       countryCode: countryCodeOf(options.country),
@@ -91,6 +151,16 @@ export class WhombatPicnicClient extends PicnicClient {
     });
     this.transport = options.transport;
     this.acceptLanguage = picnicAcceptLanguage(options.country);
+    this.services = options.services;
+    this.connectionId = options.connectionId;
+  }
+
+  private nowMs(): number {
+    return this.services?.clock().getTime() ?? Date.now();
+  }
+
+  private bootstrapKey(): string {
+    return this.connectionId ? `${this.connectionId}:${this.url}` : this.url;
   }
 
   override async sendRequestWithHeaders<TRequestData, TResponseData>(
@@ -118,8 +188,8 @@ export class WhombatPicnicClient extends PicnicClient {
       if (cached) return { data: cached as TResponseData, headers: new Headers() };
     }
     if (method === 'GET' && sendAuthKey && path === '/bootstrap') {
-      const cached = bootstrapCache.get(this.url);
-      if (cached && cached.expiresAt > Date.now()) {
+      const cached = stateOf(this.services).bootstrap.get(this.bootstrapKey());
+      if (cached && cached.expiresAt > this.nowMs()) {
         return { data: cached.data as TResponseData, headers: new Headers() };
       }
     }
@@ -166,11 +236,7 @@ export class WhombatPicnicClient extends PicnicClient {
       copy.set(res.body);
       const buf = copy.buffer;
       if (method === 'GET' && !sendAuthKey && requestUrl.endsWith('.script.bundle')) {
-        if (chunkCache.size >= CHUNK_CACHE_MAX) {
-          const oldest = chunkCache.keys().next().value;
-          if (oldest) chunkCache.delete(oldest);
-        }
-        chunkCache.set(requestUrl, buf);
+        putChunk(requestUrl, buf);
       }
       return { data: buf as TResponseData, headers: webHeaders };
     }
@@ -180,7 +246,10 @@ export class WhombatPicnicClient extends PicnicClient {
     const contentType = webHeaders.get('content-type') ?? '';
     const parsed = contentType.includes('text/x-component') ? text : JSON.parse(text);
     if (method === 'GET' && sendAuthKey && path === '/bootstrap') {
-      bootstrapCache.set(this.url, { expiresAt: Date.now() + BOOTSTRAP_TTL_MS, data: parsed });
+      stateOf(this.services).bootstrap.set(this.bootstrapKey(), {
+        expiresAt: this.nowMs() + BOOTSTRAP_TTL_MS,
+        data: parsed,
+      });
     }
     return { data: parsed as TResponseData, headers: webHeaders };
   }
@@ -213,6 +282,7 @@ export function picnicClientForAdapter(ctx: AdapterContext): WhombatPicnicClient
     baseUrl: ctx.baseUrl,
     country: ctx.fields.country,
     deviceId: picnicDeviceId(clientId),
+    ...(call ? { services: call.services, connectionId: call.connectionId } : {}),
     transport: {
       sendAuthenticated: (req, options) => ctx.send(req, options),
       fetchUnsigned,
@@ -226,6 +296,8 @@ export function picnicClientForRow(services: Services, row: CatalogConnectionRow
     baseUrl: row.baseUrl,
     country: row.fields.country,
     deviceId: picnicDeviceId(provisionClientId(services, row.burrowId)),
+    services,
+    connectionId: row.id,
     transport: {
       sendAuthenticated: (req, options) => signedConnectionFetch(services, row, req, options),
       fetchUnsigned: (req, options) =>

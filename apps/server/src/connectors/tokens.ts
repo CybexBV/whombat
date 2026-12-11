@@ -60,7 +60,7 @@ export function invalidGrantReason(
 
 /** The token store over the `connections` table. */
 export class StoredConnectionTokens implements ConnectionTokens {
-  private readonly inflight = new Map<string, Promise<string>>();
+  private readonly inflight = new Map<string, { promise: Promise<string>; force: boolean }>();
 
   constructor(private readonly services: Services) {}
 
@@ -100,16 +100,27 @@ export class StoredConnectionTokens implements ConnectionTokens {
       return fresh;
     }
     let pending = this.inflight.get(row.id);
-    if (!pending) {
+    if (pending && force && !pending.force) {
+      // An in-flight non-forced refresh may short-circuit on the cached token that was just rejected (401): wait for
+      // it to clear, then start a real forced refresh if needed.
+      await pending.promise.catch(() => undefined);
+      pending = this.inflight.get(row.id);
+    }
+    if (!pending || (force && !pending.force)) {
       // Shared by every caller that joins it, so it belongs to none of them: never part of the first caller's session
       // command, whose cancel would roll back the tokens Google just issued and fail the others (command-safety.md
       // CS-07). It commits on its own.
-      pending = outsideCommandScope(() => this.refresh(row.id, force)).finally(() =>
-        this.inflight.delete(row.id),
-      );
-      this.inflight.set(row.id, pending);
+      const entry: { promise: Promise<string>; force: boolean } = {
+        force,
+        promise: Promise.resolve(''),
+      };
+      entry.promise = outsideCommandScope(() => this.refresh(row.id, force)).finally(() => {
+        if (this.inflight.get(row.id) === entry) this.inflight.delete(row.id);
+      });
+      this.inflight.set(row.id, entry);
+      pending = entry;
     }
-    return pending;
+    return pending.promise;
   }
 
   /** The stored access token while more than a minute is left. */

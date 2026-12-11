@@ -535,11 +535,6 @@ async function burrowTimeZone(db: Db | Tx, burrowId: string): Promise<string> {
   return burrow?.timeZone ?? 'UTC';
 }
 
-/** Today in the box's own time zone. */
-async function burrowToday(db: Db | Tx, burrowId: string): Promise<string> {
-  return dayIn(new Date(), await burrowTimeZone(db, burrowId));
-}
-
 /**
  * To do of the box. `today` is the business's day (the route gives it from the box's clock); without it, today in the
  * box's own time zone.
@@ -563,7 +558,9 @@ export async function financeTodo(
     const forms = readsFinanceForms(protocolMinor);
     const deadlinesOn = readsFinanceDeadlines(protocolMinor);
     const ratesBeforeStartOn = readsFinanceRatesBeforeStart(protocolMinor);
-    const todayDay = today ?? new Date().toISOString().slice(0, 10);
+    let zonePromise: Promise<string> | null = null;
+    const timeZone = () => (zonePromise ??= burrowTimeZone(snapshot, burrowId));
+    const todayDay = today ?? dayIn(now, await timeZone());
     // What To do shows above its groups rides on a business's first page; the period filter on any page.
     const setupOn = readsFinanceTodoSetup(protocolMinor);
     const topWanted = setupOn && deadlinesOn && !query.staging && !query.cursor;
@@ -729,13 +726,7 @@ export async function financeTodo(
     // from before its business's books books in none of them, also when someone's draft keeps it in *Needs a look*.
     const dossierDays: ReadonlyMap<string, DaySpan | null> =
       topWanted || period
-        ? await dossierBookingDays(
-            snapshot,
-            gathered.dossiers,
-            gathered.draftRows,
-            waits,
-            await burrowTimeZone(snapshot, burrowId),
-          )
+        ? await dossierBookingDays(snapshot, gathered.dossiers, gathered.draftRows, waits, await timeZone())
         : new Map();
     // One payment in one row (an app that reads it): a payment under the item or card that waits for it, and a group's
     // card in place of its rows.
@@ -743,7 +734,7 @@ export async function financeTodo(
     // Open receipts and invoices the bank shows no payment of ask how they were paid (from the receipts minor).
     const asks =
       readsFinanceReceipts(protocolMinor) && !query.staging
-        ? await loadItemAsks(snapshot, burrowId, { today: today ?? (await burrowToday(snapshot, burrowId)) })
+        ? await loadItemAsks(snapshot, burrowId, { today: todayDay })
         : [];
     // An app from before *Business card* doesn't read what the owner said of how a receipt was paid.
     const guessesOn = readsFinanceDocumentGuesses(protocolMinor);
@@ -1016,7 +1007,7 @@ export async function financeTodo(
             snapshot,
             burrowId,
             query.administrationId,
-            { today: todayDay, timeZone: await burrowTimeZone(snapshot, burrowId) },
+            { today: todayDay, timeZone: await timeZone() },
             { paired: readsFinanceSurePairs(protocolMinor), sure: readsFinanceSureTaxes(protocolMinor) },
           )
         : null;

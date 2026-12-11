@@ -268,7 +268,7 @@ func (h *Hub) installScript() http.HandlerFunc {
 }
 
 // apiAgentInstallScript is GET /api/v1/agent-install.sh (admin, on the
-// Unix socket headless): the script the agent listener serves at
+// Unix socket): the script the agent listener serves at
 // /install.sh, for the Whombat server to run over SSH (SI-02). Its
 // downloads come from the agents' address with the listener's key pinned,
 // not from the Host the request named. `?via=<address>` is the machine's

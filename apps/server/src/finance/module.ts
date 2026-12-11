@@ -688,12 +688,6 @@ export async function financeOwnWork<S extends z.ZodType, R>(
   return (await work(tx, ctx, command.schema.parse(input), finance)) as R;
 }
 
-/** The owner's language, for words the box says to them outside a card. */
-export async function financeOwnerLocale(db: Db, burrowId: string): Promise<string | null> {
-  const owner = await thePerson(db, burrowId);
-  return owner ? ownerLocale(db, owner) : null;
-}
-
 /**
  * A Finance command: the actor is checked (`financeActor`) and, unless `whileOff`, the module must be on; then
  * `apply` runs with the owner's id. `assistant` says what the assistant may run of it (nothing when absent).

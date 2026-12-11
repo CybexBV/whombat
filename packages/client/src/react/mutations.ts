@@ -530,6 +530,11 @@ export interface DecideVariables {
    * Only with `approve`, and only where the Whombat has `shell.assistant` (an older one runs it at once).
    */
   executeAt?: string;
+  /**
+   * Signed action hash rendered on the card the person decided on, so an extension that landed in cache after render
+   * cannot silently be approved. Falls back to the cached approval's hash when omitted.
+   */
+  seen?: string;
 }
 
 function useApprovalMutation<V extends { number: number }>(
@@ -592,8 +597,9 @@ export function useDecideApproval(
     (v) => v.decision,
     (v) => {
       // The card as it is shown: a card that grew since (more of an agent's commands on it) refuses the yes, and the
-      // person looks again. Deciding never changes it, so the optimistic copy still has the one that was shown.
-      const seen = findCachedApproval(qc, v.number)?.actionHash;
+      // person looks again. Prefer the hash captured by the rendered card so a cache update between render and click
+      // never silently signs unseen commands; fall back to the cache when callers omit it.
+      const seen = v.seen ?? findCachedApproval(qc, v.number)?.actionHash;
       return client.approvals.decide({
         params: { burrow, number: v.number },
         body: {

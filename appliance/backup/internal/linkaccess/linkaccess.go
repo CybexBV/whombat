@@ -42,9 +42,6 @@ var (
 // Access is control's answer: the space's id and restic REST address, the token, and the account's other spaces.
 type Access = device.BackupAccessResponse
 
-// Getter fetches access (tests replace it).
-type Getter func(ctx context.Context) (*Access, error)
-
 // Client calls the manager's socket.
 type Client struct {
 	Socket  string

@@ -362,6 +362,20 @@ func (r *Repo) addReleaseWithSource(t release.ReleaseTuple, sourceRevision strin
 	return err
 }
 
+// targetSourceRevision reads custom.sourceRevision from a signed release target ("" when absent).
+func targetSourceRevision(tf *metadata.TargetFiles) string {
+	if tf == nil || tf.Custom == nil {
+		return ""
+	}
+	var c struct {
+		SourceRevision string `json:"sourceRevision"`
+	}
+	if json.Unmarshal(*tf.Custom, &c) != nil {
+		return ""
+	}
+	return c.SourceRevision
+}
+
 // RemoveTarget removes a target (e.g. unapproves a release).
 func (r *Repo) RemoveTarget(targetPath string) { delete(r.destTargets(), r.destPath(targetPath)) }
 

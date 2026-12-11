@@ -1,83 +1,6 @@
 /*
- * Add a box (docs/decisions/home.md): two big choices, then joining a Whombat Home by the six letters on its screen
- * (the letter boxes and dialog of Settings → Whombat Home, `HomeBox.module.css`) or by an invite, and the code the
- * owner checks while the join waits.
+ * Joining a shared Whombat Home via an owner's invite link (`AddBoxDialog.tsx`).
  */
-
-.choices {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin: 4px 0 0;
-}
-
-.choice {
-  display: flex;
-  align-items: flex-start;
-  gap: 14px;
-  width: 100%;
-  padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--sf);
-  color: var(--ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.choice:hover {
-  border-color: var(--line2);
-  background: var(--sel);
-}
-
-.choice:focus-visible,
-.textButton:focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: 2px;
-}
-
-.choiceIcon {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-button);
-  background: var(--sf2);
-  color: var(--ink2);
-}
-
-/* A Whombat Home's choice on Home's wood tone, as its mark is. */
-.choiceHome {
-  background: color-mix(in srgb, var(--room-wall) 16%, var(--sf));
-  color: color-mix(in srgb, var(--room-wall) 72%, var(--ink));
-}
-
-.choiceGo {
-  flex: none;
-  align-self: center;
-  margin-left: auto;
-  color: var(--mut);
-}
-
-.choiceText {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-
-.choiceTitle {
-  font-size: 15.5px;
-  font-weight: 600;
-}
-
-.choiceLine {
-  font-size: 13.5px;
-  line-height: 1.45;
-  color: var(--mut);
-}
 
 .form {
   display: flex;
@@ -86,35 +9,6 @@
 
 .block {
   margin: 0 0 16px;
-}
-
-/* The Home box this Whombat sees showing letters: its mark, where it is, and whether it has an owner. */
-.found {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 0 0 16px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-panel);
-  background: var(--bg);
-}
-
-.foundText {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.foundText b {
-  font: 600 14.5px var(--font-sans);
-}
-
-.foundText small {
-  color: var(--mut);
-  font: 400 13px var(--font-sans);
 }
 
 /* The six letters three and three, as the Home box shows them. */
@@ -149,43 +43,9 @@
   color: var(--ok-text);
 }
 
-.select {
-  height: 38px;
-  padding: 0 10px;
-  border: 1px solid var(--line2);
-  border-radius: var(--radius-button);
-  background: var(--bg);
-  color: var(--ink);
-  font: 500 14px var(--font-sans);
-  cursor: pointer;
-}
-
-.select:focus-visible {
+.textButton:focus-visible {
   outline: 2px solid var(--brand);
-  outline-offset: 1px;
-}
-
-/* The join's code, large and in mono, for the owner to compare with what People shows them. */
-.waitCode {
-  margin: 0;
-  padding: 16px;
-  border-radius: var(--radius-panel);
-  background: var(--sf2);
-  font: 500 24px var(--font-mono);
-  letter-spacing: 0.08em;
-  text-align: center;
-}
-
-.waitUntil {
-  margin: 14px 0 0;
-}
-
-/* With no Whombat here: the phone apps' downloads, side by side, under how the phone claims the Home box. */
-.apps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 2px 0 16px;
+  outline-offset: 2px;
 }
 
 /* “I have an invite link”, at the left of the dialog's buttons. */

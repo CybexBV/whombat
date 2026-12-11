@@ -57,8 +57,6 @@ export interface SessionPoolOptions {
   skipFocusedRefresh?: boolean;
   /** Minimum interval between realtime-triggered summary refreshes (ms). Default 2500 ms. */
   refreshThrottleMs?: number;
-  /** Back-compat alias for `refreshThrottleMs`. */
-  refreshDebounceMs?: number;
   /** How long an on-demand follower session stays open after `ensureHandle` before releasing (ms). Default 30 000 ms. */
   onDemandHoldMs?: number;
   /**
@@ -283,7 +281,7 @@ function isOwnerOnlyError(err: unknown): boolean {
 
 export function createSessionPool(options: SessionPoolOptions): SessionPool {
   const makeClient = options.createClient ?? ((session) => createClient({ session }));
-  const throttleMs = options.refreshThrottleMs ?? options.refreshDebounceMs ?? 2500;
+  const throttleMs = options.refreshThrottleMs ?? 2500;
   const onDemandHoldMs = options.onDemandHoldMs ?? 30_000;
   const yieldFocused = options.yieldFocusedSession === true;
   const skipFocusedRefresh = options.skipFocusedRefresh === true;

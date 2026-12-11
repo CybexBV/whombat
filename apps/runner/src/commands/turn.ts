@@ -348,7 +348,8 @@ export class TurnCommands {
       for (const o of decision.open)
         for (const address of await resolve4(o.host).catch(() => [] as string[]))
           openings.push({ address, port: o.port ?? null });
-      if (this.#closing) return { outcome: 'refuse', code: EXIT_REFUSED, line: 'whombat: the turn is over.' };
+      if (this.#closing || gone.aborted)
+        return { outcome: 'refuse', code: EXIT_REFUSED, line: 'whombat: the turn is over.' };
       const keys = await this.#deps.net.open(
         this.dispatchId,
         openings,
@@ -356,7 +357,21 @@ export class TurnCommands {
       );
       if (decision.scope === 'once') once = keys;
     }
-    const keys = await this.#turnKeys();
+    let keys: { env: Record<string, string>; files: KeyFile[] };
+    try {
+      if (this.#closing || gone.aborted) {
+        this.releaseOnce(once);
+        return { outcome: 'refuse', code: EXIT_REFUSED, line: 'whombat: the turn is over.' };
+      }
+      keys = await this.#turnKeys();
+      if (this.#closing || gone.aborted) {
+        this.releaseOnce(once);
+        return { outcome: 'refuse', code: EXIT_REFUSED, line: 'whombat: the turn is over.' };
+      }
+    } catch (err) {
+      this.releaseOnce(once);
+      throw err;
+    }
     const t = this.#t;
     return {
       outcome: 'run',
@@ -371,6 +386,14 @@ export class TurnCommands {
       cwd: t.cwd,
       once,
     };
+  }
+
+  /** Immediately closes one-time openings when a command never starts (disconnect, abort or setup failure). */
+  releaseOnce(once: readonly string[]): void {
+    if (!once.length || !this.#deps.net) return;
+    void this.#deps.net
+      .closeAt(this.dispatchId, once, (this.#deps.now ?? Date.now)())
+      .catch((err: unknown) => this.#notClosed(err));
   }
 
   /** A command of the turn ended: did it fail the same way as before (HC-02)? The line to tell the agent, or null. */

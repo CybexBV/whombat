@@ -22,7 +22,6 @@ import {
   httpUrl,
   pageLinks,
   readPage,
-  useAheadBrowserForTests,
   useAheadWebForTests,
   type WebAnswer,
   WebRefusal,
@@ -171,30 +170,19 @@ describe('the search and the page', () => {
     expect(page.text).toContain('SoldOut');
   });
 
-  it('falls back to headless rendering on JS-only shells and 403 bot blocks, and marks blocked sites', async () => {
-    const { services } = fakeServices(() =>
-      html(
-        '<html><head><title>Venue</title></head><body><div id="app"></div><script src="/app.js"></script></body></html>',
-      ),
-    );
-    useAheadBrowserForTests(
-      services,
-      async () =>
-        '<html><head><title>The Script</title></head><body><p>Doors open at 19:30, concert starts at 20:45 at Ziggo Dome Amsterdam. Check parking closures nearby.</p></body></html>',
-    );
-    const rendered = await readPage(services, 'https://example.com/spa', () => true);
-    expect(rendered.text).toContain('20:45');
-
-    const blocked = fakeServices(() => html('Access denied', 403));
-    useAheadBrowserForTests(blocked.services, null);
-    let caught: unknown;
-    try {
-      await readPage(blocked.services, 'https://example.com/blocked', () => true);
-    } catch (err) {
-      caught = err;
+  it('marks bot-blocked responses (403/429/503) as blocked refusals without retrying', async () => {
+    for (const status of [403, 429, 503]) {
+      const blocked = fakeServices(() => html('Access denied', status));
+      let caught: unknown;
+      try {
+        await readPage(blocked.services, 'https://example.com/blocked', () => true);
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(WebRefusal);
+      expect((caught as WebRefusal).blocked).toBe(true);
+      expect(blocked.asked).toHaveLength(1);
     }
-    expect(caught).toBeInstanceOf(WebRefusal);
-    expect((caught as WebRefusal).blocked).toBe(true);
   });
 });
 

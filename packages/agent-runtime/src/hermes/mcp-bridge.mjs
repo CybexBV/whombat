@@ -110,11 +110,19 @@ function relay(message) {
   }
 }
 
+const shutdown = new AbortController();
+
 async function post(message) {
   let res;
   try {
-    res = await fetch(url, { method: 'POST', headers: headers(), body: JSON.stringify(message) });
+    res = await fetch(url, {
+      method: 'POST',
+      headers: headers(),
+      body: JSON.stringify(message),
+      signal: shutdown.signal,
+    });
   } catch (err) {
+    if (shutdown.signal.aborted) return;
     errorFor(message, `Whombat’s tools can’t be reached: ${err?.cause?.code ?? err?.message ?? err}`);
     return;
   }
@@ -178,7 +186,23 @@ rl.on('line', (line) => {
   pending.add(p);
 });
 rl.on('close', async () => {
-  await Promise.allSettled([...pending]);
+  if (pending.size > 0) {
+    let timer;
+    await Promise.race([
+      Promise.allSettled([...pending]),
+      new Promise((resolve) => {
+        timer = setTimeout(() => {
+          shutdown.abort();
+          resolve();
+        }, 2000);
+        timer.unref?.();
+      }),
+    ]);
+    if (timer) clearTimeout(timer);
+    if (shutdown.signal.aborted) {
+      await Promise.allSettled([...pending]);
+    }
+  }
   closed = true;
   // Ends the server's session, when it keeps one.
   if (session)

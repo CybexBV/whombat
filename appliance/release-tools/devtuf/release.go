@@ -295,6 +295,10 @@ func (r *Repo) PublishRelease(dir string, o PublishOptions) (*PublishResult, err
 		if hex.EncodeToString(tf.Hashes["sha256"]) != hex.EncodeToString(sum[:]) {
 			return nil, fmt.Errorf("release %s is published with a different tuple; use a new release id", m.ReleaseID)
 		}
+		if prevRev := targetSourceRevision(tf); prevRev != m.SourceRevision {
+			return nil, fmt.Errorf("release %s is published with sourceRevision %q, not %q; use a new release id",
+				m.ReleaseID, prevRev, m.SourceRevision)
+		}
 		published, err := r.PublishedReleases()
 		if err != nil {
 			return nil, err

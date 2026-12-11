@@ -296,7 +296,3 @@ export async function filedRubricsNow(
   if (leaveOut.size === 0 && known) return known;
   return (await vatReturnWhole(db, admin, filing.periodKey, undefined, leaveOut)).report.rubrics;
 }
-
-/** The 5g of a return's boxes, in whole euros. */
-export const fiveGWholeOf = (rubrics: Rubrics): number | null =>
-  rubrics.find((r) => r.rubric === '5g')?.vatWhole ?? null;

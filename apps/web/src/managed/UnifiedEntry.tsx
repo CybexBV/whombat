@@ -4,6 +4,8 @@ import {
   type ControlSession,
   createRegistry,
   deleteAccountErrorKey,
+  forgetAppliance,
+  forgetEnrollments,
   type GoneReason,
   type KnownAppliance,
   linkCodeOf,
@@ -41,7 +43,21 @@ import { PasskeyMigrationPage } from './migration/PasskeyMigrationPage';
 import { PERSONAL_LIST } from './personalPasskey';
 import { reconcileLinkBoxes } from './reconcileLinkBoxes';
 import { DeleteAccountScreen } from './screens';
-import { clearPushWhombatNames } from './webPush';
+import { clearPushWhombatNames, localPushStore } from './webPush';
+
+async function resetRegistryAndRekey(
+  registry: ApplianceRegistry,
+  rekey: () => Promise<void>,
+  onChanged: () => void,
+  navigate: (to: string) => void,
+): Promise<void> {
+  forgetEnrollments(registry);
+  const push = localPushStore();
+  for (const a of registry.list()) await forgetAppliance(push, a.device).catch(() => {});
+  await rekey();
+  onChanged();
+  navigate('/');
+}
 
 const ACCOUNT_PATHS = new Set([
   '/account',
@@ -251,17 +267,17 @@ export function DirectUnifiedEntry({
           notifyChanged();
         }}
         onForget={(device) => {
-          registry.remove(device);
+          forgetOnThisBrowser(registry, device, keyPair.peerId);
           notifyChanged();
           navigate('/');
         }}
         onGone={(device) => {
-          registry.remove(device);
+          forgetOnThisBrowser(registry, device, keyPair.peerId);
           notifyChanged();
           navigate('/');
         }}
         onSetUpAgain={async () => {
-          await rekey();
+          await resetRegistryAndRekey(registry, rekey, notifyChanged, navigate);
         }}
       />
     </HomeFrameAccountProvider>
@@ -372,17 +388,17 @@ export function LinkUnifiedEntry({
           navigate('/');
         }}
         onForget={(device) => {
-          registry.remove(device);
+          forgetOnThisBrowser(registry, device, keyPair.peerId);
           notifyChanged();
           navigate('/');
         }}
         onGone={(device) => {
-          registry.remove(device);
+          forgetOnThisBrowser(registry, device, keyPair.peerId);
           notifyChanged();
           navigate('/');
         }}
         onSetUpAgain={async () => {
-          await rekey();
+          await resetRegistryAndRekey(registry, rekey, notifyChanged, navigate);
         }}
       />
     </HomeFrameAccountProvider>
@@ -828,6 +844,9 @@ export function AccountOnly({
           } catch (e) {
             return COPY.account.errors[deleteAccountErrorKey(e)];
           }
+          const push = localPushStore();
+          for (const a of registry.list()) await forgetAppliance(push, a.device).catch(() => {});
+          registry.clear();
           forgetHeld();
           signOut();
           return null;

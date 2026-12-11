@@ -230,6 +230,14 @@ function Editor({
 
   /* Moving and resizing on the screen ------------------------------------------------------------------------------ */
 
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
+    };
+  }, []);
+
   const onWidgetDown = (event: ReactPointerEvent, w: DeskWidget, mode: 'move' | 'resize') => {
     if (event.button !== 0) return;
     event.preventDefault();
@@ -266,10 +274,14 @@ function Editor({
       const swap = spot.ok && spot.swap ? { at: { x: spot.x, y: spot.y }, ...spot.swap } : null;
       setDrag({ ...d, moved: true, to, ok: spot.ok, swap, dx, dy });
     };
-    const up = () => {
+    const detach = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
+      if (dragCleanupRef.current === detach) dragCleanupRef.current = null;
+    };
+    const up = () => {
+      detach();
       const d = dragRef.current;
       setDrag(null);
       if (d?.kind !== 'widget') return;
@@ -287,6 +299,8 @@ function Editor({
         ?.querySelector<HTMLElement>(`[data-widget="${d.id}"] button`)
         ?.focus({ preventScroll: true, focusVisible: false } as FocusOptions);
     };
+    dragCleanupRef.current?.();
+    dragCleanupRef.current = detach;
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
@@ -339,16 +353,22 @@ function Editor({
         ok: spot.ok,
       });
     };
-    const up = () => {
+    const detach = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
+      if (dragCleanupRef.current === detach) dragCleanupRef.current = null;
+    };
+    const up = () => {
+      detach();
       const d = dragRef.current;
       setDrag(null);
       if (d?.kind !== 'add' || !d.moved || !d.over || !d.to) return;
       if (!d.ok) return say(E.refused.drop);
       addPick(d.pick, d.to);
     };
+    dragCleanupRef.current?.();
+    dragCleanupRef.current = detach;
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);

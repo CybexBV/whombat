@@ -120,7 +120,14 @@ let upkeep: (() => void) | null = null;
 export function startHomePresenceUpkeep(): () => void {
   if (upkeep) return upkeep;
   const e = homeGeofence();
-  void e.rearm().then(() => e.flush());
+  // Only flush all Homes at startup when the app launched in the foreground; on a cold background geofence wake,
+  // flushing unrelated unreachable Homes would burn the short OS background window ahead of the triggering crossing.
+  void e
+    .rearm()
+    .catch(() => {})
+    .then(() => {
+      if (AppState.currentState === 'active') return e.flush();
+    });
   const sub = AppState.addEventListener('change', (next) => {
     if (next === 'active') void e.flush();
   });

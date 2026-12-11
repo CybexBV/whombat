@@ -255,7 +255,11 @@ export const followT3Thread = defineCommand({
           ...keptReports,
           ...(input.title ? { title: input.title } : {}),
           ...(input.merge ? { merge: { state: 'wanted' as const } } : {}),
-          ...(input.goOn ? { goOn: true } : {}),
+          // “Go on with its recommendations” applies only to the job that asked for it; re-arming an ended thread
+          // starts fresh unless the new hand-over asks for it again.
+          goOn: input.goOn
+            ? true
+            : sql`case when ${t3Watches.state} = 'watching' or ${t3Watches.goAheadSince} is not null then ${t3Watches.goOn} else false end`,
           ...(input.repo !== undefined ? { repo: input.repo } : {}),
           // An answer or a message to a job at work, and the go-ahead on its plan, keep its finish line; new work for a
           // thread whose job was over has only the line it was given (a question has none).

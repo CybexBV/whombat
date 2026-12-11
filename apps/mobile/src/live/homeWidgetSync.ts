@@ -79,9 +79,59 @@ export interface HomeWidgetSyncOptions {
   settleMs?: number;
 }
 
+interface ActiveSync {
+  box: string;
+  store: HomeWidgetStore;
+  refs: number;
+  boxName: () => string;
+  locale: () => string | null;
+  stop: () => void;
+}
+
+/** Stacked Home screens sharing one connection share one foreground widget writer. */
+const activeByConnection = new WeakMap<HomeWidgetConnection, ActiveSync>();
+/** Per-store serial write chain so snapshots and clears never overtake each other. */
+const storeInFlight = new WeakMap<HomeWidgetStore, Promise<void>>();
+
+function enqueueStoreWrite(store: HomeWidgetStore, work: () => Promise<void>): void {
+  const prev = storeInFlight.get(store);
+  const run = prev
+    ? prev.then(work, work)
+    : (() => {
+        try {
+          return work();
+        } catch (err) {
+          return Promise.reject(err);
+        }
+      })();
+  const settled = run
+    .catch(() => {})
+    .finally(() => {
+      if (storeInFlight.get(store) === settled) storeInFlight.delete(store);
+    });
+  storeInFlight.set(store, settled);
+}
+
 /** Starts keeping the widget up to date for one Home box; returns the stop. */
 export function startHomeWidgetSync(options: HomeWidgetSyncOptions): () => void {
   const { box, connection, store } = options;
+  const existing = activeByConnection.get(connection);
+  if (existing && existing.box === box && existing.store === store) {
+    existing.refs += 1;
+    existing.boxName = options.boxName;
+    existing.locale = options.locale;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      existing.refs -= 1;
+      if (existing.refs === 0) {
+        activeByConnection.delete(connection);
+        existing.stop();
+      }
+    };
+  }
+
   const now = options.now ?? Date.now;
   const settleMs = options.settleMs ?? 400;
   let rows: readonly HomeWidgetFavourite[] | null = null;
@@ -90,6 +140,15 @@ export function startHomeWidgetSync(options: HomeWidgetSyncOptions): () => void 
   let timer: ReturnType<typeof setTimeout> | null = null;
   let reads = 0;
   let stopped = false;
+
+  const active: ActiveSync = {
+    box,
+    store,
+    refs: 1,
+    boxName: options.boxName,
+    locale: options.locale,
+    stop: () => {},
+  };
 
   const speaks = (): boolean => {
     const state = connection.state();
@@ -102,16 +161,17 @@ export function startHomeWidgetSync(options: HomeWidgetSyncOptions): () => void 
     key = saved?.key ?? key ?? (options.newKey ?? newHomeWidgetKey)();
     const snapshot = homeWidgetSnapshot({
       box,
-      boxName: options.boxName(),
+      boxName: active.boxName(),
       key,
       rows,
-      locale: options.locale(),
+      locale: active.locale(),
       now: now(),
     });
     const same = JSON.stringify({ ...snapshot, updatedAt: 0 });
     if (same === lastWritten && saved?.box === box) return;
     lastWritten = same;
-    void store.save(JSON.stringify(snapshot)).catch(() => {});
+    const json = JSON.stringify(snapshot);
+    enqueueStoreWrite(store, () => store.save(json));
   };
 
   const read = async (): Promise<void> => {
@@ -140,7 +200,7 @@ export function startHomeWidgetSync(options: HomeWidgetSyncOptions): () => void 
   const forget = (): void => {
     rows = null;
     lastWritten = null;
-    void store.clear(box).catch(() => {});
+    enqueueStoreWrite(store, () => store.clear(box));
   };
 
   const onState = (): void => {
@@ -171,14 +231,25 @@ export function startHomeWidgetSync(options: HomeWidgetSyncOptions): () => void 
     if (which === box) soon();
   };
   refreshListeners.add(onRefresh);
-  onState();
-
-  return () => {
+  active.stop = () => {
     stopped = true;
     if (timer) clearTimeout(timer);
     offState();
     offLive();
     refreshListeners.delete(onRefresh);
+  };
+  activeByConnection.set(connection, active);
+  onState();
+
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    active.refs -= 1;
+    if (active.refs === 0) {
+      if (activeByConnection.get(connection) === active) activeByConnection.delete(connection);
+      active.stop();
+    }
   };
 }
 

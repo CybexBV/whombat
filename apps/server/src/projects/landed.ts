@@ -44,6 +44,8 @@ export const stepLanded = defineCommand({
     commit: Commit,
     why: z.string().trim().min(1).max(500),
     runtime: z.boolean().default(true),
+    /** When given, verified against the milestone's effective repository under the lock so a concurrent redraft cannot land on another repo's commit. */
+    expectedRepo: z.string().min(3).max(200).optional(),
   }),
   async apply(tx, ctx, input): Promise<{ milestoneState: 'landed' | 'done'; projectState: ProjectState }> {
     asWhombat(ctx);
@@ -53,6 +55,8 @@ export const stepLanded = defineCommand({
     const m = idx >= 0 ? project.milestones[idx] : null;
     if (!m) throw notFound('Milestone');
     if (LANDED.includes(m.state)) throw conflict('already_landed');
+    if (input.expectedRepo !== undefined && milestoneRepo(project, m) !== input.expectedRepo)
+      throw conflict('repo_changed');
     const before = m.dependsOn ? milestoneOf(project, m.dependsOn) : null;
     if (before && !LANDED.includes(before.state)) throw conflict('previous_open');
     const live = await tx
@@ -208,7 +212,14 @@ export async function confirmStepLanded(
   const runtime = isOwnRepository(repo);
   const res = await services.pipeline.commit(
     stepLanded,
-    { projectId: project.id, stepId: m.stepId, commit: resolved.commit, why: input.why, runtime },
+    {
+      projectId: project.id,
+      stepId: m.stepId,
+      commit: resolved.commit,
+      why: input.why,
+      runtime,
+      expectedRepo: repo,
+    },
     actor,
   );
   if (res.status !== 'ok') return refuse('not_now', 'That step couldn’t be marked landed now.');

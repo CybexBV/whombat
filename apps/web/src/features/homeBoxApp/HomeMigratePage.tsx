@@ -23,6 +23,7 @@ import {
   type HomeMigrateSplit,
   type HomeMigrateWords,
   homeBoxName,
+  homeDiscoverySpoken,
   homeMigrateBringInView,
   homeMigrateGuessesView,
   homeMigrateHaAutomations,
@@ -52,6 +53,7 @@ import {
   useHomeImportReview,
   useHomeMigration,
   useHomeMigrationSet,
+  useHomePlace,
   useHomeReviewCheck,
 } from '@whombat/client/home-box-app/react';
 import {
@@ -134,7 +136,12 @@ export function HomeMigratePage() {
 function Migrate({ here }: { here: HomeBoxHere }) {
   const { tag } = useWebI18n();
   const w = useMemo(() => homeMigrateWords(tag), [tag]);
-  const o = useMemo<HomeViewOptions>(() => ({ locale: tag }), [tag]);
+  const placeSpoken = here.state.phase === 'open' && homeDiscoverySpoken(here.state.api);
+  const timeZone = useHomePlace(here.app, placeSpoken).data?.timeZone;
+  const o = useMemo<HomeViewOptions>(
+    () => (timeZone ? { locale: tag, timeZone } : { locale: tag }),
+    [tag, timeZone],
+  );
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as { take?: true; pick?: true };
   const home = homeBoxName(here.entry);

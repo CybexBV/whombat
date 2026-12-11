@@ -100,7 +100,7 @@ async function runPicnic(
   const client = picnicClientForAdapter(ctx);
   try {
     const result = await work(client);
-    if (mutated && ctx.call) bumpPicnicGeneration(ctx.call.connectionId);
+    if (mutated && ctx.call) bumpPicnicGeneration(ctx.call.connectionId, ctx.call.services);
     return okJson(result);
   } catch (err) {
     if (err instanceof ConnectionArgumentError) throw err;

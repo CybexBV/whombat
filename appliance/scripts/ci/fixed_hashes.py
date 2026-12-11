@@ -73,7 +73,9 @@ def inputs(root: Path, name: str, entry: dict) -> tuple[list[str], dict[str, str
         files = [f'appliance/console/ui/{f}' for f in ('package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml')]
         return files, {'nixpkgs': nixpkgs, 'fetcherVersion': str(entry['fetcherVersion'])}
     if name == 'applianceGo':
-        return ['appliance/go.mod', 'appliance/go.sum'], {'nixpkgs': nixpkgs}
+        return ['appliance/go.mod', 'appliance/go.sum', 'contracts/go/go.mod', 'contracts/go/go.sum'], {
+            'nixpkgs': nixpkgs,
+        }
     if name == 'hostsGo':
         return ['hosts/go.mod', 'hosts/go.sum'], {'nixpkgs': nixpkgs}
     raise SystemExit(f'fixed-hashes: {HASHES} has an entry {name} this script does not know')

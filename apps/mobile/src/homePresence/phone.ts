@@ -95,8 +95,8 @@ async function fix(): Promise<GeofenceFix | null> {
 
 async function watch(regions: GeofenceRegion[]): Promise<void> {
   if (regions.length > 0) {
-    // Without “Always” the phone refuses; the screen says what to allow.
-    await Location.startGeofencingAsync(HOME_GEOFENCE_TASK, regions).catch(() => {});
+    // Let OS registration failures propagate so the UI never shows location watching as enabled when it is not.
+    await Location.startGeofencingAsync(HOME_GEOFENCE_TASK, regions);
     return;
   }
   const started = await Location.hasStartedGeofencingAsync(HOME_GEOFENCE_TASK).catch(() => false);

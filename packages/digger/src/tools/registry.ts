@@ -182,6 +182,7 @@ export async function executeToolCall(
       await ctx.recordWrite.before({
         callId,
         dispatchId: ctx.dispatchId,
+        ...(ctx.sessionId ? { sessionId: ctx.sessionId } : {}),
         attempt: ctx.attempt,
         tool: tool.name,
         category: tool.category,

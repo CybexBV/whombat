@@ -15,82 +15,32 @@ import * as houseAutomations from './house-automations';
 import * as houseHaAutomations from './house-ha-automations';
 import * as houseHistory from './house-history';
 import * as schema from './index';
-import {
-  applianceState,
-  applianceStateColumns,
-  delegationColumns,
-  delegations,
-  t3WatchColumns,
-  t3Watches,
-} from './index';
+import { applianceState, applianceStateColumns, delegationColumns, t3WatchColumns } from './index';
 
 const db = drizzle.mock({ schema });
 const SRC = join(__dirname, '..', '..');
-const LEFTOVERS =
-  /"(licence_token|licence_high_water|licence_clock_mark|house_service_token_enc|branch|project_id)"/;
-// `delegations` has a `branch` and a `project_id` of its own.
-const DELEGATION_LEFTOVERS = /"delivery"/;
+const LEFTOVERS = /"(house_service_token_enc)"/;
 
 describe('leftover columns', () => {
   it('whole-row reads and returns name only live columns', () => {
-    const reads = [
-      db.select(applianceStateColumns).from(applianceState).where(eq(applianceState.id, 1)),
-      db.select(t3WatchColumns).from(t3Watches),
-      db.select({ watch: t3WatchColumns }).from(t3Watches),
-      db.update(t3Watches).set({ title: 'x' }).returning(t3WatchColumns),
-    ];
-    for (const read of reads) {
-      const { sql } = read.toSQL();
-      expect(sql).toContain('"');
-      expect(sql).not.toMatch(LEFTOVERS);
-    }
-    const delegation = db.select({ d: delegationColumns }).from(delegations).toSQL().sql;
-    expect(delegation).toContain('"stage"');
-    expect(delegation).not.toMatch(DELEGATION_LEFTOVERS);
+    const read = db.select(applianceStateColumns).from(applianceState).where(eq(applianceState.id, 1));
+    const { sql } = read.toSQL();
+    expect(sql).toContain('"');
+    expect(sql).not.toMatch(LEFTOVERS);
     expect(Object.keys(applianceStateColumns)).toContain('claimDeviceId');
     expect(Object.keys(t3WatchColumns)).toContain('progress');
+    expect(Object.keys(delegationColumns)).toContain('stage');
   });
 
-  it('inserts leave the leftovers out', () => {
+  it('inserts leave the leftover out', () => {
     const appliance = db.insert(applianceState).values({ id: 1 }).onConflictDoNothing().toSQL().sql;
     expect(appliance).toContain('"claim_device_id"');
     expect(appliance).not.toMatch(LEFTOVERS);
-    const watch = db
-      .insert(t3Watches)
-      .values({
-        burrowId: 'b',
-        connectionId: 'c',
-        threadId: 't',
-        title: 'x',
-        conversationId: 'v',
-        agentId: 'a',
-        armedAt: new Date(0),
-      })
-      .toSQL().sql;
-    expect(watch).toContain('"progress"');
-    expect(watch).not.toMatch(LEFTOVERS);
-    const delegation = db
-      .insert(delegations)
-      .values({
-        id: 'd',
-        burrowId: 'b',
-        conversationId: 'v',
-        agentId: 'a',
-        connectionId: 'c',
-        title: 'x',
-        stage: 'offer',
-        atOnce: 1,
-        createdAt: new Date(0),
-        updatedAt: new Date(0),
-      })
-      .toSQL().sql;
-    expect(delegation).toContain('"stage"');
-    expect(delegation).not.toMatch(DELEGATION_LEFTOVERS);
   });
 
-  it('no runtime source reads these tables whole', () => {
+  it('no runtime source reads applianceState whole', () => {
     const found: string[] = [];
-    const table = '(applianceState|t3Watches|delegations)';
+    const table = '(applianceState)';
     const checks = [
       new RegExp(
         `\\.select\\(\\s*\\)[^;]*?\\.(from|innerJoin|leftJoin|rightJoin|fullJoin)\\(${table}\\b`,

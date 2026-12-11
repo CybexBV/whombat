@@ -915,29 +915,34 @@ export function PairScreen({
   const [state, setState] = useState<'pending' | 'denied' | 'expired' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const onApprovedRef = useRef(onApproved);
+  onApprovedRef.current = onApproved;
+
   useEffect(() => {
     if (!request) return;
     let live = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
     const poll = async () => {
       if (!live) return;
       try {
         const s = await sessionOps.pairStatus(session, request.pairingId);
         if (!live) return;
         if (s.state === 'approved') {
-          onApproved(s.enrolled?.accountId ?? null);
+          onApprovedRef.current(s.enrolled?.accountId ?? null);
           return;
         }
         setState(s.state);
-        if (s.state === 'pending') setTimeout(poll, 1500);
+        if (s.state === 'pending') timer = setTimeout(poll, 1500);
       } catch {
-        if (live) setTimeout(poll, 3000);
+        if (live) timer = setTimeout(poll, 3000);
       }
     };
     void poll();
     return () => {
       live = false;
+      if (timer) clearTimeout(timer);
     };
-  }, [request, session, onApproved]);
+  }, [request, session]);
 
   const start = async (e: FormEvent) => {
     e.preventDefault();

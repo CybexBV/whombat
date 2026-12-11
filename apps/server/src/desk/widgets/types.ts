@@ -27,14 +27,6 @@ import type {
 import type { ConnectionViewer } from '../../connections/store';
 import type { Services } from '../../services';
 
-/** Real identity and lock state of the screen being drawn, passed to Home box widget asks. */
-export interface WidgetScreenCtx {
-  readonly id: string;
-  readonly name: string;
-  readonly locked: boolean;
-  readonly shows: readonly string[];
-}
-
 /** Whose screen and when its widgets are read. */
 export interface WidgetCtx {
   services: Services;
@@ -46,8 +38,6 @@ export interface WidgetCtx {
   locale?: string;
   /** The assistant's name, for Whombat's own widgets' words. */
   assistant: string;
-  /** The screen being drawn and its real lock state, for Home box widget reads. */
-  screen?: WidgetScreenCtx;
 }
 
 /** A widget resolved: its view, whether it shows what a locked screen leaves out (DK-138), when to read it again. */

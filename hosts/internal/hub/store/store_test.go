@@ -546,6 +546,16 @@ func TestAdditiveMigrationsAllowRollback(t *testing.T) {
 	if err := upgraded.r.QueryRowContext(ctx, "PRAGMA user_version").Scan(&v); err != nil || v != previousVersion {
 		t.Fatalf("user_version = %d (%v), want %d", v, err, previousVersion)
 	}
+	for _, gone := range []string{"users", "sessions", "passkeys", "api_tokens", "channels", "deliveries", "assist_sessions", "assist_events"} {
+		var found int
+		if err := upgraded.r.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, gone).Scan(&found); err != nil || found != 0 {
+			t.Fatalf("retired table %s still exists: count=%d err=%v", gone, found, err)
+		}
+	}
+	var notifiedCol int
+	if err := upgraded.r.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('alerts') WHERE name = 'notified_at'`).Scan(&notifiedCol); err != nil || notifiedCol != 0 {
+		t.Fatalf("retired column alerts.notified_at still exists: count=%d err=%v", notifiedCol, err)
+	}
 	checks, err := upgraded.ListChecks(ctx)
 	if err != nil || len(checks) != 1 || !checks[0].ProbeChangedAt.Equal(at) {
 		t.Fatalf("migrated checks: %+v, %v", checks, err)

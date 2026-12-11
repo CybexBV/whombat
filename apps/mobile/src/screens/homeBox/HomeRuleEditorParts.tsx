@@ -266,7 +266,7 @@ function DaysRow({
       <View
         accessibilityRole="none"
         accessibilityLabel={w.part.days}
-        style={{ flexDirection: 'row', gap: 4 }}
+        style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}
       >
         {week.map((d) => {
           const on = days.includes(d.day);
@@ -280,7 +280,9 @@ function DaysRow({
               ringRadius={8}
               onPress={() => onChange(on ? days.filter((x) => x !== d.day) : [...days, d.day])}
               style={{
-                flex: 1,
+                flexGrow: 1,
+                flexBasis: 44,
+                minWidth: 44,
                 minHeight: 44,
                 borderRadius: 8,
                 borderWidth: 1,
