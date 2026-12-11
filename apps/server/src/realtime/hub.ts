@@ -11,7 +11,6 @@
  * it is delivered, so a member taken out of a channel stops hearing it at once). An owner's app from before channels gets nothing about one (`aboutChannel`).
  */
 import { parseTopic, type RealtimeEvent } from '@whombat/core';
-import { TunnelId } from '@whombat/home-api/v2';
 import { eq } from 'drizzle-orm';
 import { memberSeesChannel } from '../channels/access';
 import { canvases, conversations, runs } from '../db/schema/index';
@@ -55,10 +54,11 @@ export async function authorizeTopic(
   switch (parsed.kind) {
     case 'burrow':
       return parsed.id === conn.burrowId ? { ok: true } : { ok: false, reason: 'other_burrow' };
-    // A burrow's server events and live metrics; Home API 2 tunnel topics (`homebox:<tunnel>`) are checked per session.
+    // A burrow's server events and live metrics.
     case 'hosts':
     case 'hosts-metrics':
       return parsed.id === conn.burrowId ? { ok: true } : { ok: false, reason: 'other_burrow' };
+    // Whombat-to-Home linking is gone: older apps asking for `homebox:` topics hear `not_found`.
     case 'homebox':
       return { ok: false, reason: 'not_found' };
     case 'me':
@@ -151,13 +151,6 @@ export async function memberMayReceive(
   if (!parsed) return false;
   if (parsed.kind === 'conv')
     return MEMBER_CONV_EVENTS.has(event.type) && (await liveChannel(services, member, parsed.id));
-  if (parsed.kind === 'homebox') {
-    return (
-      TunnelId.safeParse(parsed.id).success &&
-      event.type === 'homeBox.message' &&
-      (event.message.kind === 'sealed' || event.message.kind === 'sealed_closed')
-    );
-  }
   if (parsed.kind !== 'me' || parsed.id !== member.id) return false;
   if (aboutOwnAccount(event, member.id)) return true;
   const conversationId = meEventConversation(event);

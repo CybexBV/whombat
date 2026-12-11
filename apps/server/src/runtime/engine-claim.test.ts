@@ -4,7 +4,6 @@
 import type { AgentProvider, DispatchMode, DispatchTrigger } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
-  claudeAuthModeAllowedForDigger,
   DIGGER_PARITY_MODES,
   DIGGER_PARITY_PROVIDERS,
   DIGGER_PARITY_STANDALONE_TRIGGERS,
@@ -13,29 +12,15 @@ import {
   type DiggerEligibilityInput,
   decideClaimEngine,
   diggerEligible,
-  isParityStandaloneTurn,
   runnerEnginesOf,
   unrunnableEngineCause,
 } from './engine-claim';
 
 function baseEligible(overrides: Partial<DiggerEligibilityInput> = {}): DiggerEligibilityInput {
   return {
-    diggerNewChats: true,
-    threadEngine: 'digger',
     mode: 'reply',
     trigger: 'dm',
-    runId: null,
-    search: null,
-    scheduleId: null,
-    capped: false,
     provider: 'claude',
-    onBehalfOfAccountId: 'acc_owner',
-    askedById: null,
-    conversationRoom: 'chat',
-    conversationDmPersonId: 'prn_owner',
-    ownerPrincipalId: 'prn_owner',
-    ownerAccountId: 'acc_owner',
-    claudeRouteAllowed: true,
     ...overrides,
   };
 }
@@ -49,39 +34,16 @@ describe('runnerEnginesOf', () => {
   });
 });
 
-describe('claudeAuthModeAllowedForDigger', () => {
-  it('allows Claude subscription modes and unknown/scripted mode, and rejects API key or cloud modes', () => {
-    expect(claudeAuthModeAllowedForDigger(undefined)).toBe(true);
-    expect(claudeAuthModeAllowedForDigger(null)).toBe(true);
-    expect(claudeAuthModeAllowedForDigger('subscription_cli')).toBe(true);
-    expect(claudeAuthModeAllowedForDigger('subscription_sdk')).toBe(true);
-    expect(claudeAuthModeAllowedForDigger('api_key')).toBe(false);
-    expect(claudeAuthModeAllowedForDigger('cloud')).toBe(false);
-  });
-});
-
-describe('diggerEligible (default for everyone, silently switching Hermes threads)', () => {
-  it('allows every supported mode, trigger and provider regardless of legacy switches or prior thread engine', () => {
-    for (const provider of DIGGER_PARITY_PROVIDERS) {
-      for (const trigger of DIGGER_PARITY_TRIGGERS) {
-        expect(
-          diggerEligible(
-            baseEligible({
-              diggerNewChats: false,
-              diggerAllTurns: false,
-              threadEngine: 'hermes',
-              provider,
-              trigger,
-              claudeRouteAllowed: false,
-              capped: true,
-              askedById: 'prn_member',
-              onBehalfOfAccountId: null,
-              conversationRoom: null,
-              conversationDmPersonId: null,
-            }),
-          ),
-          `${provider}:${trigger}`,
-        ).toBe(true);
+describe('diggerEligible', () => {
+  it('allows every supported mode, trigger and provider', () => {
+    for (const mode of DIGGER_PARITY_MODES) {
+      for (const provider of DIGGER_PARITY_PROVIDERS) {
+        for (const trigger of DIGGER_PARITY_TRIGGERS) {
+          expect(
+            diggerEligible(baseEligible({ mode, provider, trigger })),
+            `${mode}:${provider}:${trigger}`,
+          ).toBe(true);
+        }
       }
     }
   });
@@ -240,121 +202,7 @@ describe('unrunnableEngineCause', () => {
   });
 });
 
-describe('diggerEligible (parity boundary under diggerAllTurns)', () => {
-  it('allows new threads of every kind and all providers/routes while diggerAllTurns is on (even with diggerNewChats off)', () => {
-    for (const provider of DIGGER_PARITY_PROVIDERS) {
-      for (const trigger of DIGGER_PILOT_TRIGGERS) {
-        expect(
-          diggerEligible(
-            baseEligible({
-              diggerNewChats: false,
-              diggerAllTurns: true,
-              threadEngine: 'digger',
-              provider,
-              trigger,
-              claudeRouteAllowed: false,
-              capped: true,
-              askedById: 'prn_member',
-              conversationRoom: null,
-              conversationDmPersonId: null,
-            }),
-          ),
-          `${provider}:${trigger}`,
-        ).toBe(true);
-      }
-    }
-  });
-
-  it('silently moves existing Hermes conversational threads onto Digger', () => {
-    for (const trigger of DIGGER_PILOT_TRIGGERS) {
-      expect(
-        diggerEligible(
-          baseEligible({
-            diggerNewChats: false,
-            diggerAllTurns: false,
-            threadEngine: 'hermes',
-            mode: 'reply',
-            trigger,
-            runId: null,
-            search: null,
-            scheduleId: null,
-          }),
-        ),
-        trigger,
-      ).toBe(true);
-    }
-  });
-
-  it('runs standalone parity kinds (runs, automations, schedules, Feedback, Looks ahead, update notes, search, Looks) regardless of thread engine', () => {
-    for (const trigger of DIGGER_PARITY_STANDALONE_TRIGGERS) {
-      expect(
-        isParityStandaloneTurn({
-          mode: 'reply',
-          trigger,
-          runId: null,
-          search: null,
-          scheduleId: null,
-        }),
-        trigger,
-      ).toBe(true);
-      expect(
-        diggerEligible(
-          baseEligible({
-            diggerNewChats: false,
-            diggerAllTurns: true,
-            threadEngine: 'hermes',
-            trigger,
-            onBehalfOfAccountId: null,
-            conversationRoom: null,
-            conversationDmPersonId: null,
-          }),
-        ),
-        trigger,
-      ).toBe(true);
-    }
-
-    // Run turns (including dm/mention answering a waiting run), search answers, and schedules.
-    expect(
-      diggerEligible(
-        baseEligible({
-          diggerNewChats: false,
-          diggerAllTurns: true,
-          threadEngine: 'hermes',
-          mode: 'run',
-          trigger: 'dm',
-          runId: 'run_1',
-          provider: 'codex',
-        }),
-      ),
-    ).toBe(true);
-    expect(
-      diggerEligible(
-        baseEligible({
-          diggerNewChats: false,
-          diggerAllTurns: true,
-          threadEngine: 'hermes',
-          mode: 'answer',
-          trigger: 'search',
-          search: { query: 'invoices' },
-          provider: 'local',
-        }),
-      ),
-    ).toBe(true);
-    expect(
-      diggerEligible(
-        baseEligible({
-          diggerNewChats: false,
-          diggerAllTurns: true,
-          threadEngine: 'hermes',
-          mode: 'reply',
-          trigger: 'schedule',
-          scheduleId: 'sch_1',
-          provider: 'claude',
-        }),
-      ),
-    ).toBe(true);
-  });
-
+describe('diggerEligible allowlists', () => {
   it('keeps explicit allowlists strict so unnamed triggers, modes or providers stay on Hermes', () => {
     expect(DIGGER_PARITY_MODES).toEqual(new Set(['reply', 'run', 'answer']));
     expect(DIGGER_PARITY_PROVIDERS).toEqual(new Set(['claude', 'codex', 'local']));
@@ -362,29 +210,10 @@ describe('diggerEligible (parity boundary under diggerAllTurns)', () => {
       DIGGER_PILOT_TRIGGERS.size + DIGGER_PARITY_STANDALONE_TRIGGERS.size,
     );
 
-    expect(
-      diggerEligible(
-        baseEligible({
-          diggerAllTurns: true,
-          trigger: 'unknown_future_trigger' as DispatchTrigger,
-        }),
-      ),
-    ).toBe(false);
-    expect(
-      diggerEligible(
-        baseEligible({
-          diggerAllTurns: true,
-          mode: 'unknown_future_mode' as DispatchMode,
-        }),
-      ),
-    ).toBe(false);
-    expect(
-      diggerEligible(
-        baseEligible({
-          diggerAllTurns: true,
-          provider: 'unknown_provider' as AgentProvider,
-        }),
-      ),
-    ).toBe(false);
+    expect(diggerEligible(baseEligible({ trigger: 'unknown_future_trigger' as DispatchTrigger }))).toBe(
+      false,
+    );
+    expect(diggerEligible(baseEligible({ mode: 'unknown_future_mode' as DispatchMode }))).toBe(false);
+    expect(diggerEligible(baseEligible({ provider: 'unknown_provider' as AgentProvider }))).toBe(false);
   });
 });

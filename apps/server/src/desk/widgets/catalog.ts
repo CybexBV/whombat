@@ -127,7 +127,7 @@ export function homeWidgetsGroup(
 }
 
 /**
- * The whole list in its order: Whombat's own, each server, a paired Home box, the things, the person's accounts, Home's
+ * The whole list in its order: Whombat's own, each server, the things, the person's accounts, Home's
  * widgets (at most the contract's 200), in the person's language (`locale`; English without one).
  */
 export function deskCatalog(input: {
@@ -136,14 +136,11 @@ export function deskCatalog(input: {
   things: readonly DeskCatalogGroup[];
   accounts?: readonly DeskCatalogGroup[];
   widgets: readonly ScreenHomeWidget[];
-  /** A paired Home box's row (`homeboxGroup`); none without one. */
-  homebox?: DeskCatalogGroup | null;
   locale?: string | null;
 }): DeskCatalogGroup[] {
   return [
     ownGroup(input.assistant, input.locale),
     ...serverGroups(input.fleet, input.locale),
-    ...(input.homebox ? [input.homebox] : []),
     ...input.things,
     ...(input.accounts ?? []),
     ...[homeWidgetsGroup(input.widgets, input.assistant, input.locale)].filter(

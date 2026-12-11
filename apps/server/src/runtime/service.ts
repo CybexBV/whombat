@@ -63,7 +63,6 @@ import { AssessmentRefused, parseRefusedError, refusedError } from '../feedback/
 import { AssessmentAlreadyRecorded } from '../feedback/dispatch';
 import { FinanceReadRefused } from '../finance/ai-reading/turn';
 import { stopRefusedAiRead } from '../finance/ai-reading/watch';
-import { ownSignIns } from '../gateway/claim';
 import { gatewaySwitchesAnywhere } from '../gateway/store';
 import { ApiError, notFound } from '../lib/errors';
 import { DEFAULT_MCP_LIMITS, type McpLimits, McpRateLimiter } from '../mcp/rate-limit';
@@ -82,12 +81,7 @@ import { CacheNotes } from './cache-notes';
 import { claimDispatchInTx } from './claim-tx';
 import { buildDispatchContext, type DispatchRow } from './context';
 import { dispatchScopeOf, runInDispatchScope } from './dispatch-scope';
-import {
-  anyBurrowDiggerOn,
-  findUnrunnableDispatches,
-  resolveClaimRouteAndEngine,
-  runnerEnginesOf,
-} from './engine-claim';
+import { findUnrunnableDispatches, resolveClaimRouteAndEngine, runnerEnginesOf } from './engine-claim';
 import { failureReportOf, publicRefusal, recordTurnFailure } from './failure';
 import { keptError, logFailedTurn } from './kept-failure';
 import { holding, LIVE, lostLease, stillHeld } from './leases';
@@ -512,9 +506,7 @@ export class RunnerRuntime {
       .limit(1);
     if (!due) return null;
     const claimingEngines = runnerEnginesOf(engines);
-    const diggerOn = await anyBurrowDiggerOn(this.services.db);
-    const claudeOwnAuthMode = diggerOn ? (await ownSignIns(this.services)).claude?.authMode : undefined;
-    const claimed = await this.claimInTx(runnerId, providers, claimingEngines, claudeOwnAuthMode);
+    const claimed = await this.claimInTx(runnerId, providers, claimingEngines);
     // A turn asked to do a plan step: the step says “Working” (work-supervision WS-05).
     if (claimed?.planId) await followDispatch(this.services, claimed);
     return claimed;
@@ -524,7 +516,6 @@ export class RunnerRuntime {
     runnerId: string,
     providers: readonly AgentProvider[],
     claimingEngines: readonly AgentEngine[],
-    claudeOwnAuthMode: string | null | undefined,
   ): Promise<DispatchRow | null> {
     const picked = await claimDispatchInTx({
       services: this.services,
@@ -533,7 +524,6 @@ export class RunnerRuntime {
       providers,
       claimingEngines,
       connectedRunners: this.connectedRunners(),
-      claudeOwnAuthMode,
     });
     if (!picked) return null;
     const claimed = picked.choose

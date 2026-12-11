@@ -9,7 +9,7 @@
  *    non-secret read operations. Invalidated synchronously on relevant `RealtimeBus` frames, authorization
  *    changes, and GDPR erasures, with a short TTL ceiling so time-sensitive fields never go stale.
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import type { RealtimeBus } from '../realtime/bus';
 import type { SessionPrincipal } from './trust';
 
@@ -41,7 +41,7 @@ export function computeContentEtagWithSize(output: unknown): { etag: string; byt
   try {
     rawSerialized = JSON.stringify(output ?? null);
   } catch {
-    return { etag: `r1:${createHash('sha256').update('').digest('hex').slice(0, 16)}`, bytes: 0 };
+    return { etag: `r1:${randomBytes(8).toString('hex')}`, bytes: 0 };
   }
   const bytes = Buffer.byteLength(rawSerialized, 'utf8');
   let target = output ?? null;
@@ -64,11 +64,6 @@ export function computeContentEtagWithSize(output: unknown): { etag: string; byt
   }
   const hash = createHash('sha256').update(hashSource).digest('hex').slice(0, 16);
   return { etag: `r1:${hash}`, bytes };
-}
-
-/** Computes a compact, deterministic ETag from output, ignoring volatile top-level response timestamps. */
-export function computeContentEtag(output: unknown): string {
-  return computeContentEtagWithSize(output).etag;
 }
 
 /* 1. Per-session oversized export handoff buffer ------------------------------------------------- */

@@ -12,7 +12,6 @@
  */
 import { randomBytes } from 'node:crypto';
 import { parseTopic, type RealtimeEvent, topics as topicBuilders } from '@whombat/core';
-import { TunnelId } from '@whombat/home-api/v2';
 import { WIRE_EFFICIENCY_MINOR } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { knowsChannels } from '../channels/view';
@@ -158,11 +157,7 @@ function matchesErase(
   spec: BusErase,
   burrowTopic: string,
   convTopics: ReadonlySet<string>,
-  homeboxTopic: string | null,
 ): boolean {
-  if (homeboxTopic && row.topic === homeboxTopic) {
-    return true;
-  }
   if (spec.runIds?.length && row.topic === burrowTopic && row.event.type === 'automation.run.updated') {
     const runId = (row.event as { run?: { id?: string } }).run?.id;
     if (runId && spec.runIds.includes(runId)) return true;
@@ -191,17 +186,11 @@ export class SessionEventLog {
   private readonly off: (() => void)[] = [];
   private timer: NodeJS.Timeout | null = null;
   private started = false;
-  private tunnelOwnerCheck: ((tunnelId: string, sessionId: string | undefined) => boolean) | null = null;
 
   constructor(
     private readonly services: Services,
     private readonly options: { maxAgeMs: number; maxCount: number; maxBytes?: number; sweepMs?: number },
   ) {}
-
-  /** Registers who checks ownership of Home API 2 sealed tunnel topics (`homebox:<tunnel>`). */
-  setTunnelOwnerCheck(check: (tunnelId: string, sessionId: string | undefined) => boolean): void {
-    this.tunnelOwnerCheck = check;
-  }
 
   async start(): Promise<void> {
     if (this.started) return;
@@ -258,19 +247,17 @@ export class SessionEventLog {
   erase(spec: BusErase): number {
     const burrowTopic = topicBuilders.burrow(spec.burrowId);
     const convTopics = new Set((spec.rooms ?? []).map((r) => topicBuilders.conversation(r)));
-    const homeboxTopic = spec.homebox ? topicBuilders.homebox(spec.burrowId) : null;
     let removed = 0;
     const targetTopics = new Set<string>([
       ...(spec.runIds?.length ? [burrowTopic] : []),
       ...(spec.messageIds?.length ? convTopics : []),
-      ...(homeboxTopic ? [homeboxTopic] : []),
     ]);
     for (const topic of targetTopics) {
       const list = this.byTopic.get(topic);
       if (!list?.length) continue;
       const kept: RingEntry[] = [];
       for (const entry of list) {
-        if (!entry.erased && matchesErase(entry, spec, burrowTopic, convTopics, homeboxTopic)) {
+        if (!entry.erased && matchesErase(entry, spec, burrowTopic, convTopics)) {
           entry.erased = true;
           entry.event = { type: 'erased' } as unknown as RealtimeEvent;
           this.ringBytes = Math.max(0, this.ringBytes - entry.bytes);
@@ -285,10 +272,10 @@ export class SessionEventLog {
     }
     for (const sub of this.subs) {
       if (sub.buffer?.length) {
-        sub.buffer = sub.buffer.filter((r) => !matchesErase(r, spec, burrowTopic, convTopics, homeboxTopic));
+        sub.buffer = sub.buffer.filter((r) => !matchesErase(r, spec, burrowTopic, convTopics));
       }
       for (const row of sub.inFlight) {
-        if (!row.erased && matchesErase(row, spec, burrowTopic, convTopics, homeboxTopic)) {
+        if (!row.erased && matchesErase(row, spec, burrowTopic, convTopics)) {
           row.erased = true;
           row.event = { type: 'erased' } as unknown as RealtimeEvent;
           if (row.id !== null) this.erasedIds.add(row.id);
@@ -304,8 +291,7 @@ export class SessionEventLog {
   }
 
   private onFrame(frame: BusFrame): void {
-    const isTunnelFrame = frame.event.type === 'homeBox.message' && frame.topic.startsWith('homebox:tn_');
-    if (EPHEMERAL_EVENTS.has(frame.event.type) || isTunnelFrame) {
+    if (EPHEMERAL_EVENTS.has(frame.event.type)) {
       this.deliverAll({ id: null, ...frameRow(frame) });
       return;
     }
@@ -530,29 +516,9 @@ export class SessionEventLog {
     const denied: { topic: string; reason: TopicDenial }[] = [];
     for (const topic of new Set(input.topics)) {
       const parsedTopic = parseTopic(topic);
-      // Whombat House is gone: an older app may still ask for its topic and hears it isn't there, nothing more.
-      if (parsedTopic?.kind === 'house') {
+      // Whombat House and Whombat-to-Home linking are gone: older apps still asking for these topics hear `not_found`.
+      if (parsedTopic?.kind === 'house' || parsedTopic?.kind === 'homebox') {
         denied.push({ topic, reason: 'not_found' });
-        continue;
-      }
-      // Home API 2 sealed tunnel topic (`homebox:<tunnel>`): only the session that opened the tunnel may follow it.
-      if (parsedTopic?.kind === 'homebox') {
-        if (
-          !TunnelId.safeParse(parsedTopic.id).success ||
-          !this.tunnelOwnerCheck?.(parsedTopic.id, subscriber.sessionId)
-        ) {
-          denied.push({ topic, reason: 'not_found' });
-          continue;
-        }
-        const [person] = await this.services.db
-          .select()
-          .from(principals)
-          .where(and(eq(principals.accountId, subscriber.accountId), eq(principals.kind, 'person')));
-        if (!person) {
-          denied.push({ topic, reason: 'not_member' });
-          continue;
-        }
-        topics.set(topic, { principal: person as PrincipalRow });
         continue;
       }
       const found = await this.principalFor(subscriber.accountId, topic);
