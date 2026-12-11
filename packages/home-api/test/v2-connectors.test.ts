@@ -218,6 +218,26 @@ describe('Home API 2.9: device connectors and the builder', () => {
     expect(
       answerForMinor('discovery', CONNECTOR_OLDER_CALLS.discovery.output as never, 7).items,
     ).toHaveLength(1);
+
+    // A found device a connector already reads: `unsupported` with no maker below 2.9, as 2.8 parses it.
+    const read = {
+      ...CONNECTOR_OLDER_CALLS.discovery.output,
+      items: [
+        {
+          ...DISCOVERED_2_9.airGradient,
+          category: 'device',
+          maker: 'connector',
+          state: 'added',
+          existingDevice: 'living-room-air',
+        },
+      ],
+    };
+    expect(HOME_CALLS.discovery.output.safeParse(read).success).toBe(true);
+    for (const minor of [older, 7]) {
+      const heard = answerForMinor('discovery', read as never, minor);
+      expect(heard.items[0], String(minor)).toMatchObject({ maker: null, category: 'unsupported' });
+      expect(HOME_CALLS.discovery.output.safeParse(heard).success).toBe(true);
+    }
   });
 
   it('sends 2.9’s live messages only to an asker at 2.9', () => {

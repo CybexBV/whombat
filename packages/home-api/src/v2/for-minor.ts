@@ -15,8 +15,9 @@
  * `RuleRun`, `mode`/`presence` triggers or conditions, `mode`/`notify` or colour `set` steps in rules, colour `sets`
  * in scenes, 2.8 readings in rule runs and `scenes.apply` (kept valid for 2.7 while `ruleEditRefusal` prevents an
  * older app from overwriting a 2.8 rule), or `person_gone` problems. From 2.9 an asker at 2.8 or below hears nothing of
- * device connectors: no device whose maker is `connector` (anywhere a device or a maker is listed), no `connector` on a
- * device row, no found device's `support`, no item found by `ssdp`, `dhcp` or `usb`, no discovery page's `next`, none
+ * device connectors: no device whose maker is `connector` (anywhere a device or a maker is listed; a found device a
+ * connector reads is `unsupported`, with no maker), no `connector` on a device row, no found device's `support`, no
+ * item found by `ssdp`, `dhcp` or `usb`, no discovery page's `next`, none
  * of 2.9's live messages (`connector_build`, `connector_setup`) and no `connectors` or `builder` in `changed`. The
  * Home box answers such an asker's `device` call for a connector's device with `not_found` itself.
  */
@@ -412,7 +413,12 @@ function without29(call: HomeCallName, value: Json): Json {
             (item) =>
               !(isObject(item) && typeof item.via === 'string' && NEW_DISCOVERY_VIAS_2_9.has(item.via)),
           )
-          .map((item) => (isObject(item) ? (omit(item, ['support']) as Json) : item));
+          .map((item) => {
+            if (!isObject(item)) return item;
+            const next = omit(item, ['support']) as JsonObject;
+            // 2.8 has no `connector` maker: a found device a connector reads is one Home can't read, as 2.8 knew it.
+            return next.maker === 'connector' ? { ...next, maker: null, category: 'unsupported' } : next;
+          });
       }
       return out;
     }
