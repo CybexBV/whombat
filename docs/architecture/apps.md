@@ -51,6 +51,19 @@ to the latest observed pin state, including in views opened during the command. 
 change when the client has yet to see that state. Older pages keep confirmed fields when they still show an earlier
 observed pin. A later observed transition takes precedence, and affected reads refresh to pick up missed changes.
 Deleted messages stay out of pages the cache reuses when loading older history.
+Both apps keep a saved copy of the reads their first screens open with, so they open at once, also offline. The web
+seals it in IndexedDB with a non-extractable WebCrypto key (`managed/browserCache.ts`), the phone in its `SecureBox`
+(`data/queryPersist.ts`), each bound to the account, its permissions and the box. One saved-read policy in
+`@whombat/client/query` (`savedReads.ts`) decides what a copy holds, when it is written and again when it is read back,
+so an update never shows a read an earlier version kept. Each platform names its own endpoints, which can only narrow
+`SAVED_READ_ENDPOINTS`: the phone keeps neither channels nor servers' states. A copy holds only reads asked the way a
+first screen asks them (no archived lists, settled or server threads) and only the box's answers. A read whose refresh
+couldn't reach the box keeps the version the copy held. A read the box refused leaves the copy soon, and so do an
+archived conversation and its messages. Rows still on their way (`msg_local-…`) and anything of a Home box are never
+written. Lists keep their newest page, widgets fewer readings, and six conversations, those on screen first. A copy
+that is too large drops the tabs' reads first, then the least important conversations, and a copy with nothing left
+is removed. While a change made on the device waits for the box, the copy waits too, so an unconfirmed change is never
+saved as confirmed. The web keeps ETags only for the reads in its copy.
 A storage wipe clears stored and in-memory outbox and draft data. Pending outbox reads and
 sends stop updating the outbox at a wipe or when the person leaves it. When the composer that queued a new chat is
 still visible and the box returns the sent message, the app opens the resulting thread. Rules both apps use (the
