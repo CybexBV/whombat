@@ -169,6 +169,7 @@ import { CHAT_GUTTER, CHAT_ROW_GAP } from '../ui/insets';
 import { InViewStoreContext } from '../ui/inView';
 import { NewMessagesPill } from '../ui/jumpPill';
 import { KeyboardAvoidingView } from '../ui/keyboard';
+import { useListPlaced } from '../ui/listPlaced';
 import { EmojiSheet, MessageMenuSheet, useRecentEmoji } from '../ui/messageMenu';
 import { OutboxRows } from '../ui/outbox';
 import { ErrorState, QuietText, SkeletonRows } from '../ui/primitives';
@@ -203,12 +204,13 @@ function openIn(open: ReadonlySet<string>, item: ChatItem): string {
 const NO_ROOTS: ReadonlySet<string> = new Set();
 const NO_MESSAGES: readonly Message[] = [];
 
-/** Rows drawn when the list opens: about a screenful at its end. */
-const INITIAL_ROWS = 8;
-/** Rows drawn per step as the reader scrolls towards them. */
+/** Rows drawn per step when rows come after the list opened (a new message, an older page). */
 const ROWS_PER_BATCH = 4;
-/** Screens' worth of rows kept drawn around the one on screen (half above, half below). */
-const WINDOW_SCREENS = 7;
+/**
+ * Screens' worth of rows kept drawn around the one on screen: more than any history, so every row stays drawn. A row
+ * never drawn has a guessed height, and with pictures far taller than text each newly drawn row moved the whole list.
+ */
+const KEEP_EVERY_ROW = 10_000;
 /** How long after the finger lets go the list's movement still counts as the reader's (its fling starts within it). */
 const READER_SCROLL_GRACE_MS = 250;
 /** How long after the content shrank the list's next scroll event still counts as the list settling (`endAfterScroll`). */
@@ -989,7 +991,8 @@ export function ChatView({
   }, [shows, mode, fresh, rootOnly, readable, conversationId, lastId, threadRootId, readKnown, newHere]);
 
   const list = useRef<FlatList<ChatItem>>(null);
-  const firstIndex = useRef<number | undefined | null>(null);
+  // A thread showing only its root from the room gets a new list when its replies come.
+  const listKey = rootOnly ? 'root' : 'list';
   // With nothing of the system's above the header (the iPhone Duo keeps its clock down the side), iOS takes a tap on
   // the header's buttons as a tap on the status bar too and would scroll the conversation to its first message.
   const statusBarAbove = useSafeAreaInsets().top > 0;
@@ -1135,6 +1138,7 @@ export function ChatView({
     contentHeight.current = height;
     if (shrank) shrankAt.current = Date.now();
     follow(shrank);
+    placing.sized();
   };
 
   // Opening at a message (MX-03): load older pages until it is there, then scroll to it and highlight it.
@@ -1460,11 +1464,7 @@ export function ChatView({
 
   const source = threadRootId ? thread : history;
   const showsList = !!conversationId && !source.isPending && !(source.error && !source.data);
-  // Where the list starts, fixed when it mounts: the list reads it only then. A thread showing only its root from the
-  // room gets a new list when its replies come, which opens at their end.
-  if (!showsList || rootOnly) firstIndex.current = null;
-  else if (firstIndex.current === null)
-    firstIndex.current = !anchor && items.length > INITIAL_ROWS ? items.length - INITIAL_ROWS : undefined;
+  const placing = useListPlaced(listKey, showsList);
   let body: React.ReactNode;
   if (inbox && !threadRootId) body = inbox;
   else if (!conversationId || source.isPending)
@@ -1476,12 +1476,12 @@ export function ChatView({
       <View ref={listBox} collapsable={false} style={{ flex: 1 }}>
         <InViewStoreContext.Provider value={inView}>
           <FlatList
-            key={rootOnly ? 'root' : 'list'}
+            key={listKey}
             ref={list}
             data={items}
             keyExtractor={(m) => m.key ?? m.id}
             renderItem={renderItem}
-            style={{ flex: 1 }}
+            style={{ flex: 1, opacity: placing.placed ? 1 : 0 }}
             contentContainerStyle={{
               gap: CHAT_ROW_GAP,
               paddingVertical: 18,
@@ -1493,12 +1493,12 @@ export function ChatView({
             // Pulling the messages down takes the keyboard with the finger, as in iOS's own chats.
             keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
             onContentSizeChange={followSize}
-            // Opens at its newest rows (unless a link opens it at a message): the last screenful is drawn first, then the
-            // rows above as the reader nears them, a few at a time, instead of the whole history from its oldest.
-            initialScrollIndex={firstIndex.current ?? undefined}
-            initialNumToRender={INITIAL_ROWS}
+            // Every row is drawn when it opens and stays drawn, so each has its real height and the list knows where
+            // everything is; then it goes to its end, or to the message a link opens it at. Pictures load as their row
+            // comes near the screen (`AttachmentImage`).
+            initialNumToRender={Math.max(1, items.length)}
             maxToRenderPerBatch={ROWS_PER_BATCH}
-            windowSize={WINDOW_SCREENS}
+            windowSize={KEEP_EVERY_ROW}
             onLayout={() => follow()}
             onScroll={({ nativeEvent: e }) => {
               scrollY.current = e.contentOffset.y;
@@ -1521,7 +1521,7 @@ export function ChatView({
               }
             }}
             onScrollToIndexFailed={(info) => {
-              // The list's own scroll to where it opens, before that row is measured: the end is where it opens.
+              // Only a message looked for scrolls to a row; otherwise the list stays at the end it follows.
               if (!anchoring.current) {
                 if (atEnd.current) jumpToEnd();
                 return;

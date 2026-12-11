@@ -82,6 +82,7 @@ import {
   X,
 } from './icons';
 import { CHAT_GUTTER } from './insets';
+import { useRowReached } from './inView';
 import { PageSetViewer } from './pageSetViewer';
 import { Button } from './primitives';
 import { Sheet } from './sheet';
@@ -140,7 +141,11 @@ export function AttachmentImage({
   // The thumbnail didn't load: the file instead.
   const [whole, setWhole] = useState(false);
   const picture = thumbnail && !whole ? tilePicture(attachment) : { path: attachment.url, preview: false };
+  // In a chat the picture is fetched once its row comes near the screen: the list keeps every row drawn, and a thread
+  // of pictures would fetch them all when it opens. Its box has its size meanwhile.
+  const reached = useRowReached();
   useEffect(() => {
+    if (!reached) return;
     let live = true;
     setUri(null);
     setFailed(false);
@@ -155,7 +160,7 @@ export function AttachmentImage({
     return () => {
       live = false;
     };
-  }, [attachment, access, picture.preview, rawLocale]);
+  }, [reached, attachment, access, picture.preview, rawLocale]);
   if (!uri)
     return (
       <View
@@ -710,10 +715,12 @@ function PageSetCover({ attachment, access }: { attachment: Attachment; access: 
   const { rawLocale } = useI18n();
   const [uri, setUri] = useState<string | null>(null);
   const [none, setNone] = useState(!attachment.thumbnailUrl);
+  // Fetched once its row comes near the screen, as a message's pictures are (`AttachmentImage`).
+  const reached = useRowReached();
   useEffect(() => {
     setUri(null);
     setNone(!attachment.thumbnailUrl);
-    if (!attachment.thumbnailUrl) return;
+    if (!attachment.thumbnailUrl || !reached) return;
     let live = true;
     sessionFile(attachment, access, true, 'cover.png', rawLocale).then(
       (u) => live && setUri(u),
@@ -722,7 +729,7 @@ function PageSetCover({ attachment, access }: { attachment: Attachment; access: 
     return () => {
       live = false;
     };
-  }, [attachment, access, rawLocale]);
+  }, [reached, attachment, access, rawLocale]);
   if (uri)
     return (
       <Image
