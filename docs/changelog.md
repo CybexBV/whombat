@@ -5,6 +5,10 @@ them once they have been tried on Beta.
 
 ## 11 December 2026
 
+- The assistant can sign in to a router's or printer's own admin page at home with the login you saved for it.
+- A project starts its first step even when its folder was linked to GitHub by hand, and when T3 Code won't start a
+  step, the assistant tells you why and stops after the second try instead of retrying blindly.
+- In a project, the assistant does the live part of a step itself once it lands, like setting up a server or a router.
 - On Android, scrolling a chat with many pictures no longer jumps past the messages after them, so a card waiting
   for you there comes into view.
 - A light’s colour and warmth controls stop saying “Waiting” once the light is close enough to what you picked.
