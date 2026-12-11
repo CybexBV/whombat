@@ -211,7 +211,8 @@ function OneWhombatMenu({ burrowName, homeBox }: { burrowName: string; homeBox: 
     place,
     app: 'web',
     seen: homes.seen,
-    can: { add: true, addHome: true },
+    // Without the account's frame, Manage is the way back to the person's list: the model words it for what they have.
+    can: { add: true, addHome: true, manage: !managed },
     name: burrowName,
     locale,
   });
@@ -228,7 +229,7 @@ function OneWhombatMenu({ burrowName, homeBox }: { burrowName: string; homeBox: 
           ? []
           : [
               {
-                label: words.session.openWhombats,
+                label: menu.actions.manage ?? words.session.openWhombats,
                 icon: LayoutGrid,
                 act: () => void navigate({ to: '/' }),
                 hook: 'home-only-whombats',
