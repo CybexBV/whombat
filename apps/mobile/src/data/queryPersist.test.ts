@@ -137,8 +137,9 @@ describe('the last-seen burrow (AP-717)', () => {
     const persister = createQueryPersister({ qc, box, scope: 's', account: () => 'acc' });
     await persister.flush();
     const stop = persister.start();
-    const pending = Promise.withResolvers<void>();
-    const done = new MutationObserver(qc, { mutationFn: () => pending.promise }).mutate();
+    let confirmChange: () => void = () => {};
+    const pending = new Promise<void>((ok) => (confirmChange = ok));
+    const done = new MutationObserver(qc, { mutationFn: () => pending }).mutate();
     const fail = (error: unknown) =>
       qc.fetchQuery({ queryKey: key('agent.get'), queryFn: () => Promise.reject(error) }).catch(() => {});
     try {
@@ -146,14 +147,14 @@ describe('the last-seen burrow (AP-717)', () => {
       await persister.flush();
       expect(await box.load('s', QUERY_CACHE_NAME)).toBeNull();
       await fail(new NetworkError('agent.get', null));
-      pending.resolve();
+      confirmChange();
       await done;
       await persister.flush();
       const saved = await box.load<PersistedQueries>('s', QUERY_CACHE_NAME);
       expect(saved?.state.queries.map((q) => q.queryKey[1])).toContain('notifications.inbox');
       expect(saved?.state.queries.map((q) => q.queryKey[1])).not.toContain('agent.get');
     } finally {
-      pending.resolve();
+      confirmChange();
       await done;
       stop();
     }
