@@ -73,6 +73,7 @@ import {
   ThemedRefreshControl,
 } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
+import { useAfterSheet } from '../ui/sheet';
 import { Touchable } from '../ui/Touchable';
 import { FileActionSheet, MoveFileSheet, NewFolderSheet, RenameFileSheet } from './FileSheets';
 import { FilesConversationMark, FilesGroup, FilesTitle, FileTile, FolderTile } from './FilesParts';
@@ -160,7 +161,7 @@ function UploadRow({
           size={11.5}
           mono
           lh={1.4}
-          color={failed ? theme.colors.bad : item.state === 'saved' ? theme.colors.ok : theme.colors.mut}
+          color={failed ? theme.colors.bad : item.state === 'saved' ? theme.colors.okText : theme.colors.mut}
           accessibilityLiveRegion={failed ? 'polite' : 'none'}
         >
           {status}
@@ -398,6 +399,7 @@ export function ConversationFilesScreen({ route, navigation }: Props) {
   const [menuFor, setMenuFor] = useState<FileEntry | null>(null);
   const [renaming, setRenaming] = useState<FileEntry | null>(null);
   const [moving, setMoving] = useState<FileEntry | null>(null);
+  const afterMenu = useAfterSheet();
   const [sheetError, setSheetError] = useState<string | null>(null);
   const [viewing, setViewing] = useState<Attachment | null>(null);
   const [sharing, setSharing] = useState<string | null>(null);
@@ -442,9 +444,15 @@ export function ConversationFilesScreen({ route, navigation }: Props) {
   /** An action on the file whose menu it was: the sheet's (`menuFor`), or iOS's own menu's (`picked`). */
   const act = (kind: FileActionKind, picked: FileEntry | null = menuFor) => {
     const entry = picked;
+    // From the sheet, what the action opens waits until it is down: iOS shows nothing new under a sheet it still shows.
+    const fromSheet = menuFor !== null;
     setMenuFor(null);
     if (!entry) return;
     setSheetError(null);
+    if (fromSheet) afterMenu.later(() => run(kind, entry));
+    else run(kind, entry);
+  };
+  const run = (kind: FileActionKind, entry: FileEntry) => {
     switch (kind) {
       case 'download':
         share(entry.attachment);
@@ -559,7 +567,10 @@ export function ConversationFilesScreen({ route, navigation }: Props) {
                 title={f.name}
                 meta={folderRowMeta(f, rawLocale)}
                 trailing="›"
-                accessibilityLabel={`${f.name}, folder, ${folderRowMeta(f, rawLocale)}`}
+                accessibilityLabel={tMobile('screens2.files.folderLabel', {
+                  name: f.name,
+                  meta: folderRowMeta(f, rawLocale),
+                })}
                 onPress={() => setFolder(f.path)}
               />
             ))}
@@ -588,6 +599,7 @@ export function ConversationFilesScreen({ route, navigation }: Props) {
         entry={menuFor}
         actions={menuFor ? fileActions(menuFor, rawLocale) : []}
         onClose={() => setMenuFor(null)}
+        onDismissed={afterMenu.onDismissed}
         onAction={act}
       />
       <RenameFileSheet

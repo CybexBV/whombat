@@ -34,7 +34,7 @@ import { api, GUIDE_VALUE_MAX } from '@whombat/core/contracts';
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import { useEffect, useRef, useState } from 'react';
-import { Clipboard, Linking, Share, TextInput, View } from 'react-native';
+import { Clipboard, Linking, Share, View } from 'react-native';
 import { useBurrow } from '../data/BurrowProvider';
 import {
   applyClientFile,
@@ -59,6 +59,7 @@ import { useManaged } from '../managed/context';
 import { openAppUrl } from '../navigation/hooks';
 import { ThingPicture } from '../screens/thing/Picture';
 import { Text } from '../theme/Text';
+import { TextInput } from '../theme/TextInput';
 import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
 import { BrandMark } from './BrandMark';

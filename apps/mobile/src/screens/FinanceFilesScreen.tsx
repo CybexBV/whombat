@@ -101,7 +101,7 @@ function AddingRow({ item, onDismiss }: { item: Adding; onDismiss: () => void })
             item.state === 'failed'
               ? theme.colors.bad
               : item.state === 'done'
-                ? theme.colors.ok
+                ? theme.colors.okText
                 : theme.colors.mut
           }
           accessibilityLiveRegion={going ? 'none' : 'polite'}

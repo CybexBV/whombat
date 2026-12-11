@@ -10,7 +10,7 @@
 import { autocorrectComposerMention, type UploadItem } from '@whombat/client';
 import type { MentionTarget } from '@whombat/core';
 import { type ReactNode, useContext, useEffect, useId, useRef, useState } from 'react';
-import { Platform, TextInput, useWindowDimensions, View, type ViewStyle } from 'react-native';
+import { Platform, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import Reanimated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { canSend } from '../data/attachments';
@@ -18,6 +18,7 @@ import { composerAboveMaxHeight, composerMaxHeight } from '../data/chatInbox';
 import { useI18n, useMobileT } from '../i18n';
 import { ComposerLineContext, GlassBarRoomContext } from '../navigation/panes';
 import { Text } from '../theme/Text';
+import { TextInput } from '../theme/TextInput';
 import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
 import { useComposerVoice, type VoiceSource } from '../voice/useComposerVoice';
@@ -30,10 +31,11 @@ import { ABOVE_KEYBOARD, type BelowComposer, composerBottomPadding } from './ins
 import { useKeyboardPadding, useKeyboardRoom } from './keyboard';
 import { useBelowScreen } from './screenBottom';
 import { Touchable } from './Touchable';
-import { hitSlopFor } from './touchTarget';
 
 const NO_TARGETS: readonly MentionTarget[] = [];
 const NO_ADDS: readonly AddChoice[] = [];
+/** The pill's 32dp buttons over its bottom: in the middle of its 44dp row on one line, and kept there as it grows. */
+const BUTTON_LIFT = (44 - 32) / 2;
 /** Vertical bar chrome around the text field: top hairline (1), top padding (10), pill top & bottom borders (2). */
 const BAR_STATIC_CHROME = 1 + 10 + 2;
 
@@ -254,10 +256,11 @@ export function Composer({
           />
         </View>
       ) : null}
+      {/* The buttons keep to the last line as a draft grows; on one line they sit in the middle, 6dp off the bottom. */}
       <View
         style={{
           flexDirection: 'row',
-          alignItems: 'center',
+          alignItems: 'flex-end',
           gap: 10,
           minHeight: 46,
           paddingLeft: tool || plus ? 7 : 16,
@@ -271,7 +274,7 @@ export function Composer({
         {listening ? <VoiceBar voice={voice} /> : null}
         {(tool || plus) && !listening ? (
           // The icons sit closer to each other than to the field (the mockup's 4dp).
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: BUTTON_LIFT }}>
             {tool}
             {plus ? <PlusButton choices={adds} onPick={onAdd} disabled={disabled} /> : null}
           </View>
@@ -314,9 +317,12 @@ export function Composer({
         />
         {listening ? null : (
           <>
-            <MicButton voice={voice} disabled={disabled} />
+            <View style={{ marginBottom: BUTTON_LIFT }}>
+              <MicButton voice={voice} disabled={disabled} />
+            </View>
             <Touchable
               onPress={send}
+              disabled={!sendable}
               accessibilityLabel={tClient('reports.send')}
               accessibilityHint={
                 attachments.some((a) => a.state === 'uploading')
@@ -325,8 +331,15 @@ export function Composer({
               }
               accessibilityState={{ disabled: !sendable }}
               ringRadius={16}
-              hitSlop={hitSlopFor(32)}
-              style={{ width: 32, height: 32, borderRadius: 16, ...sendLook(theme, sendable).box }}
+              // 44dp with the mic's beside it, the two not overlapping across the 10dp between them.
+              hitSlop={{ top: 6, bottom: 6, left: 5, right: 7 }}
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: 16,
+                marginBottom: BUTTON_LIFT,
+                ...sendLook(theme, sendable).box,
+              }}
             >
               <ArrowUp size={18} color={sendLook(theme, sendable).arrow} strokeWidth={2.25} />
             </Touchable>

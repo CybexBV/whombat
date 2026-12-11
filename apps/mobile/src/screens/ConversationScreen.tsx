@@ -129,10 +129,14 @@ export function ConversationScreen({ route, navigation }: Props) {
     const error = query.error ?? target.prQuery?.error ?? null;
     const failure = error ? conversationLoadError(error, rawLocale) : null;
     const title = target.byPr ? `PR #${target.byPr.prNumber}` : '';
+    // The server knows the pull request but it has no room here: said so, rather than loading forever.
+    const noRoom = !failure && !target.id && !!target.prQuery?.data && !target.prQuery.data.pr.conversationId;
     return (
       <Screen>
         <ChatHeader onBack={goBack} backLabel={tMobile('screens2.common.back')} title={title} />
-        {failure ? (
+        {noRoom ? (
+          <QuietText style={{ paddingTop: 24 }}>{tMobile('screens2.conversation.noRoom')}</QuietText>
+        ) : failure ? (
           <ErrorState
             text={failure.text}
             {...(failure.retry

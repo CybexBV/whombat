@@ -31,7 +31,7 @@ import {
   Trash,
 } from '../ui/icons';
 import { Button } from '../ui/primitives';
-import { Sheet } from '../ui/sheet';
+import { Sheet, SheetScrollView } from '../ui/sheet';
 import { Touchable } from '../ui/Touchable';
 
 const ICONS: Record<FileActionKind, LucideIcon> = {
@@ -47,53 +47,68 @@ export function FileActionSheet({
   entry,
   actions,
   onClose,
+  onDismissed,
   onAction,
 }: {
   /** The file the sheet is for; null when it is closed. */
   entry: FileEntry | null;
   actions: readonly FileAction[];
   onClose: () => void;
+  /** Once it is down: what an action opens waits for that. */
+  onDismissed?: () => void;
   onAction: (kind: FileActionKind) => void;
 }) {
   const { t: tMobile } = useMobileT();
   const theme = useTheme();
   return (
-    <Sheet visible={entry !== null} onClose={onClose} label={tMobile('screens.file-actions')}>
-      <Text
-        size={13.5}
-        lh={1.4}
-        color={theme.colors.mut}
-        numberOfLines={2}
-        style={{ paddingHorizontal: 22, paddingBottom: 12 }}
-      >
-        {entry?.attachment.name ?? ''}
-      </Text>
-      {actions.map((a) => {
-        const Icon = ICONS[a.kind];
-        return (
-          <Touchable
-            key={a.kind}
-            onPress={() => onAction(a.kind)}
-            feedback="wash"
-            accessibilityLabel={a.label}
-            accessibilityHint={a.accessibilityHint}
-            style={{
-              minHeight: 52,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 14,
-              paddingHorizontal: 22,
-              borderTopWidth: 1,
-              borderTopColor: theme.colors.line,
-            }}
-          >
-            <Icon size={19} color={a.destructive ? theme.colors.bad : theme.colors.ink2} strokeWidth={1.75} />
-            <Text size={16} weight={500} color={a.destructive ? theme.colors.bad : theme.colors.ink}>
-              {a.label}
-            </Text>
-          </Touchable>
-        );
-      })}
+    <Sheet
+      visible={entry !== null}
+      onClose={onClose}
+      label={tMobile('screens.file-actions')}
+      {...(onDismissed ? { onDismissed } : {})}
+    >
+      {/* Scrolls when it is taller than the sheet (a small phone, landscape, large text): Remove stays reachable. */}
+      <SheetScrollView bounces={false}>
+        <Text
+          size={13.5}
+          lh={1.4}
+          color={theme.colors.mut}
+          numberOfLines={2}
+          style={{ paddingHorizontal: 22, paddingBottom: 12 }}
+        >
+          {entry?.attachment.name ?? ''}
+        </Text>
+        {actions.map((a) => {
+          const Icon = ICONS[a.kind];
+          return (
+            <Touchable
+              key={a.kind}
+              onPress={() => onAction(a.kind)}
+              feedback="wash"
+              accessibilityLabel={a.label}
+              accessibilityHint={a.accessibilityHint}
+              style={{
+                minHeight: 52,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 14,
+                paddingHorizontal: 22,
+                borderTopWidth: 1,
+                borderTopColor: theme.colors.line,
+              }}
+            >
+              <Icon
+                size={19}
+                color={a.destructive ? theme.colors.bad : theme.colors.ink2}
+                strokeWidth={1.75}
+              />
+              <Text size={16} weight={500} color={a.destructive ? theme.colors.bad : theme.colors.ink}>
+                {a.label}
+              </Text>
+            </Touchable>
+          );
+        })}
+      </SheetScrollView>
     </Sheet>
   );
 }

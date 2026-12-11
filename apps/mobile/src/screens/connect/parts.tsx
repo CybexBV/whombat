@@ -36,7 +36,7 @@ import { copyToClipboard } from '../../ui/clipboard';
 import { ChevronDown, ChevronUp } from '../../ui/icons';
 import { bottomPadding } from '../../ui/insets';
 import { useKeyboardPadding } from '../../ui/keyboard';
-import { Button, StatusDot, toneColor } from '../../ui/primitives';
+import { Button, StatusDot, toneColor, toneTextColor } from '../../ui/primitives';
 import { Touchable } from '../../ui/Touchable';
 
 export type GuidedMethod = Extract<CatalogSignIn, { kind: 'token' | 'client_credentials' }>;
@@ -198,7 +198,7 @@ export function StepHeader({ number, title, done }: { number: number; title: str
 export function Note({ children, tone }: { children: string; tone?: 'ok' | 'warn' | 'bad' }) {
   const theme = useTheme();
   return (
-    <Text size={13.5} lh={1.45} color={tone ? toneColor(theme, tone) : theme.colors.mut}>
+    <Text size={13.5} lh={1.45} color={tone ? toneTextColor(theme, tone) : theme.colors.mut}>
       {children}
     </Text>
   );
@@ -437,7 +437,7 @@ export function GuidedToken({
             <Text
               size={13}
               lh={1.4}
-              color={note.ok ? theme.colors.ok : theme.colors.bad}
+              color={note.ok ? theme.colors.okText : theme.colors.bad}
               accessibilityLiveRegion="polite"
             >
               {note.text}

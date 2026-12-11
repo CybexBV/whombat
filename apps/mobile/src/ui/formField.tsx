@@ -5,8 +5,9 @@
  * `kicker` draws the label as the sheets' mono labels (11/500 `mut`, “REPLY” beside “ALSO SET THE STATUS”).
  */
 import type { ComponentProps } from 'react';
-import { TextInput, View } from 'react-native';
+import { View } from 'react-native';
 import { Text } from '../theme/Text';
+import { TextInput } from '../theme/TextInput';
 import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
 

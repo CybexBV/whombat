@@ -14,7 +14,7 @@ import { useI18n, useMobileT } from '../i18n';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Lock, Pin, Plus } from './icons';
-import { Button, toneColor } from './primitives';
+import { Button, toneTextColor } from './primitives';
 import { Touchable } from './Touchable';
 import { hitSlopFor } from './touchTarget';
 
@@ -138,7 +138,7 @@ export function TurnFailedCardView({
     >
       <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
         <View accessible accessibilityLabel={view.accessibilityLabel} style={{ flex: 1, gap: 6 }}>
-          <Text size={11} weight={500} mono tracking={0.05} color={toneColor(theme, view.tone)}>
+          <Text size={11} weight={500} mono tracking={0.05} color={toneTextColor(theme, view.tone)}>
             {view.label}
           </Text>
           {view.reason ? (

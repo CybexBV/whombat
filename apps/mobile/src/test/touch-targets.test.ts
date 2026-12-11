@@ -127,6 +127,31 @@ describe('mobile touch targets', () => {
     expect(switches).toBeGreaterThan(20);
   });
 
+  it('keeps every tapped iOS menu button at least 44dp itself (a native view takes no hitSlop)', () => {
+    const failures: string[] = [];
+    let menus = 0;
+    for (const path of FILES) {
+      const source = readFileSync(new URL(path, ROOT), 'utf8');
+      for (const site of findSites(source, /<(NativeMenu)\b/g)) {
+        if (!/trigger="tap"/.test(site.props)) continue;
+        menus++;
+        // The style is written in place, or named: then its declaration in the same file says the size.
+        const named = /style=\{([A-Za-z_]\w*)\}/.exec(site.props)?.[1];
+        let style = site.props;
+        if (named) {
+          const at = new RegExp(`const ${named}\\b[^=]*=`).exec(source)?.index;
+          style = at === undefined ? '' : source.slice(at, source.indexOf(';', at));
+        }
+        const height = sizeProp(style, 'height');
+        const width = sizeProp(style, 'width');
+        if ((height !== undefined && height < 44) || (width !== undefined && width < 44))
+          failures.push(`${path}: tapped <NativeMenu> ${width ?? '?'}x${height ?? '?'}`);
+      }
+    }
+    expect(failures).toEqual([]);
+    expect(menus).toBeGreaterThan(8);
+  });
+
   it('pads with hitSlopFor(n) only a control that is n dp on some axis (no assumed sizes)', () => {
     // `hitSlopFor(28)` on a text button with no size of its own claimed 28dp while the button was ~27dp
     // tall inside a 36dp chip that clips touches (Android verification): the padding must match a real size.

@@ -5,6 +5,8 @@
  * keeps what acts on its rows there (settling, marking, an Inbox button), so a row's buttons always act on its own
  * Whombat. Nothing is gathered while All Whombats is off.
  */
+import { useQueryClient } from '@tanstack/react-query';
+import { queryKeys } from '@whombat/client/query';
 import { useChatRooms, useHomeOverview } from '@whombat/client/react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBurrowBase, useNow } from '../data/BurrowProvider';
@@ -99,9 +101,8 @@ function Collect({
 
 const NO_ROWS: ChatList['rows'] = [];
 const nothing = () => {};
-const resolved = () => Promise.resolve();
 
-function ChatCollect({
+export function ChatCollect({
   device,
   scope,
   report,
@@ -149,6 +150,12 @@ function ChatWaiting({
   scope: ScopeValue | null;
   report: Report<ChatList>;
 }) {
+  const qc = useQueryClient();
+  const { slug } = useBurrowBase();
+  const refetch = useCallback(
+    () => qc.refetchQueries({ queryKey: queryKeys.scope('chats.list', { burrow: slug }) }),
+    [qc, slug],
+  );
   const value = useMemo<ChatList>(
     () => ({
       device,
@@ -160,10 +167,10 @@ function ChatWaiting({
       scope,
       act: nothing,
       prefetch: nothing,
-      refetch: resolved,
+      refetch,
       loadMore: nothing,
     }),
-    [device, loading, failed, scope],
+    [device, loading, failed, scope, refetch],
   );
   useReport(device, report, value);
   return null;

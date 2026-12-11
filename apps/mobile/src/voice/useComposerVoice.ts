@@ -5,11 +5,12 @@
  */
 import type { VoiceApi } from '@whombat/client/voice';
 import { useVoiceTyping, type VoiceTypingView } from '@whombat/client/voice/react';
-import { useEffect } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { AppState } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { useI18n } from '../i18n';
 import { localizedVoiceError } from './copy';
+import { createVoiceLevelStore, type VoiceLevelStore, withLevelStore } from './levels';
 import { nativeRecorder, requestMicrophone } from './nativeRecorder';
 import { createPermissionPause } from './permissionPause';
 import { useVoiceApi } from './useVoiceApi';
@@ -39,15 +40,33 @@ export interface ComposerVoiceOptions {
   commit(text: string, selection: { start: number; end: number }): void;
 }
 
-export function useComposerVoice(source: VoiceSource | null, options: ComposerVoiceOptions): VoiceTypingView {
+/** A composer's voice typing, with the waveform's loudnesses in a store of their own (`levels.ts`). */
+export interface ComposerVoiceView extends VoiceTypingView {
+  levelStore: VoiceLevelStore;
+}
+
+export function useComposerVoice(
+  source: VoiceSource | null,
+  options: ComposerVoiceOptions,
+): ComposerVoiceView {
+  const levelStore = useRef<VoiceLevelStore | null>(null);
+  levelStore.current ??= createVoiceLevelStore();
+  const store = levelStore.current;
+  const native = source ? nativeRecorder() : null;
+  const recorder = useMemo(() => (native ? withLevelStore(native, store) : null), [native, store]);
   const voice = useVoiceTyping({
     api: source?.api ?? null,
     burrow: source?.burrow ?? null,
-    recorder: source ? nativeRecorder() : null,
+    recorder,
     requestPermission: askForMicrophone,
     ...options,
   });
   const { rawLocale } = useI18n();
+  // A new recording starts with a flat waveform, not the last one's.
+  const phase = voice.state.phase;
+  useEffect(() => {
+    if (phase === 'preparing') store.reset();
+  }, [phase, store]);
   const { interrupt } = voice;
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
@@ -55,5 +74,9 @@ export function useComposerVoice(source: VoiceSource | null, options: ComposerVo
     });
     return () => sub.remove();
   }, [interrupt]);
-  return { ...voice, error: voice.error ? localizedVoiceError(voice.error, rawLocale) : null };
+  return {
+    ...voice,
+    levelStore: store,
+    error: voice.error ? localizedVoiceError(voice.error, rawLocale) : null,
+  };
 }

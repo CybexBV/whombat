@@ -488,8 +488,10 @@ export function FilterBar({
         showsHorizontalScrollIndicator={false}
         accessibilityRole="tablist"
         accessibilityLabel={inboxWordsHere.show}
-        style={{ flexShrink: 1 }}
-        contentContainerStyle={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+        // A scroll view cuts touches at its edge: it is 44 tall so each 30dp chip's padding reaches, and its
+        // margin takes the extra back so the row looks as it did.
+        style={{ flexShrink: 1, marginVertical: -7 }}
+        contentContainerStyle={{ flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44 }}
       >
         {items.map((it) => {
           const on = it.value === filter;
@@ -801,7 +803,7 @@ function StatusChip({ status, nowMs }: { status: RowStatus; nowMs: number }) {
   return (
     <View
       style={{
-        height: 19,
+        minHeight: 19,
         justifyContent: 'center',
         paddingHorizontal: 6,
         borderRadius: 6,
@@ -842,7 +844,7 @@ function NewCount({ n }: { n: number }) {
       accessibilityElementsHidden
       style={{
         minWidth: 20,
-        height: 18,
+        minHeight: 18,
         marginTop: 1,
         paddingHorizontal: 6,
         borderRadius: 9,
@@ -851,7 +853,13 @@ function NewCount({ n }: { n: number }) {
         backgroundColor: theme.chart.chart1,
       }}
     >
-      <Text size={11} weight={700} color={theme.colors.onSolid} style={{ fontVariant: ['tabular-nums'] }}>
+      <Text
+        size={11}
+        weight={700}
+        color={theme.colors.onSolid}
+        maxFontSizeMultiplier={1.3}
+        style={{ fontVariant: ['tabular-nums'] }}
+      >
         {n > 99 ? '99+' : String(n)}
       </Text>
     </View>

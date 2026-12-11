@@ -285,6 +285,8 @@ export function JobPanel({
                 feedback="fade"
                 accessibilityRole={canMessage ? 'button' : 'text'}
                 accessibilityLabel={canMessage ? jobWordsHere.model.switch : modelShort}
+                // The pill is about 19dp tall in the mock: its touch area reaches 44 without changing its look.
+                hitSlop={{ top: 13, bottom: 13, left: 6, right: 6 }}
                 style={{
                   flexDirection: 'row',
                   alignItems: 'center',

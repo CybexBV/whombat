@@ -5,10 +5,11 @@
  * in `bad`, and the box stays until the name is changed, Cancel, or leaving it again.
  */
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, type StyleProp, TextInput, View, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, type StyleProp, View, type ViewStyle } from 'react-native';
 import { renameCopy } from '../data/rename';
 import { useI18n } from '../i18n';
 import { Text } from '../theme/Text';
+import { TextInput } from '../theme/TextInput';
 import { useTheme } from '../theme/theme';
 import { type FontWeight, textMetrics } from '../theme/type';
 import { Touchable } from './Touchable';

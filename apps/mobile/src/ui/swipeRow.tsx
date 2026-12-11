@@ -471,7 +471,13 @@ function SwipePanel({
         ]}
       >
         <action.icon size={18} color={ink} strokeWidth={1.7} />
-        <Text size={12.5} weight={600} color={ink}>
+        <Text
+          size={12.5}
+          weight={600}
+          color={ink}
+          numberOfLines={2}
+          style={{ textAlign: 'center', paddingHorizontal: 6 }}
+        >
           {action.label}
         </Text>
       </Animated.View>

@@ -46,7 +46,7 @@ import { useTheme } from '../theme/theme';
 import { SummaryFrame } from './cardFrame';
 import { HandoffMinutesText, T3Tile } from './handoff';
 import { ArrowDown, Check, ChevronDown, ChevronUp, GitBranch } from './icons';
-import { Button, toneColor } from './primitives';
+import { Button, toneColor, toneTextColor } from './primitives';
 import { RichText } from './rich';
 import { Touchable } from './Touchable';
 import { hitSlopFor } from './touchTarget';
@@ -622,7 +622,7 @@ function RunCardMeta({ run }: { run: RunCardModel }) {
     <Text size={12} weight={500} mono color={theme.colors.mut} numberOfLines={1}>
       {run.diff ? (
         <>
-          <Text size={12} weight={500} mono color={theme.colors.ok}>
+          <Text size={12} weight={500} mono color={theme.colors.okText}>
             {run.diff.add}
           </Text>{' '}
           <Text size={12} weight={500} mono color={theme.colors.bad}>
@@ -701,7 +701,7 @@ export function CardSummaryView({
           tracking={0.05}
           color={
             // The waiting eyebrow in the readable warn of status words (ui-refresh-status.md).
-            approval?.waiting ? theme.colors.warnText : toneColor(theme, card.tone)
+            approval?.waiting ? theme.colors.warnText : toneTextColor(theme, card.tone)
           }
         >
           {card.label}
@@ -732,12 +732,16 @@ export function CardSummaryView({
         </Text>
       ) : null}
       {answered ? (
-        <Text size={14} weight={500} color={toneColor(theme, answered.tone === 'mut' ? null : answered.tone)}>
+        <Text
+          size={14}
+          weight={500}
+          color={toneTextColor(theme, answered.tone === 'mut' ? null : answered.tone)}
+        >
           {answered.text}
         </Text>
       ) : null}
       {card.meta ? (
-        <Text size={12} mono color={toneColor(theme, card.tone)}>
+        <Text size={12} mono color={toneTextColor(theme, card.tone)}>
           {card.meta}
         </Text>
       ) : null}
@@ -1001,7 +1005,7 @@ export function RunLineView({
           }}
         />
         <Text size={14} lh={1.4} color={theme.colors.ink2} numberOfLines={1} style={{ flexShrink: 1 }}>
-          <Text size={14} weight={600} color={line.tone === 'warn' ? theme.colors.warn : undefined}>
+          <Text size={14} weight={600} color={line.tone === 'warn' ? theme.colors.warnText : undefined}>
             {line.lead}
           </Text>
           {line.detail ? ` · ${line.detail}` : ''}
@@ -1087,7 +1091,7 @@ export function RunChipsView({ chips }: { chips: RunChips }) {
       ) : null}
       {chips.diff ? (
         <View style={chip}>
-          <Text size={11.5} weight={500} mono color={theme.colors.ok}>
+          <Text size={11.5} weight={500} mono color={theme.colors.okText}>
             {add}{' '}
             <Text size={11.5} weight={500} mono color={theme.colors.bad}>
               {del}
@@ -1159,7 +1163,7 @@ export function SettledLineView({
         }}
       />
       <Text size={14} lh={1.4} color={theme.colors.ink2} numberOfLines={lines} style={{ flexShrink: 1 }}>
-        <Text size={14} weight={600} color={line.tone === 'warn' ? theme.colors.warn : undefined}>
+        <Text size={14} weight={600} color={line.tone === 'warn' ? theme.colors.warnText : undefined}>
           {line.lead}
         </Text>
         {line.detail ? ` · ${line.detail}` : ''}

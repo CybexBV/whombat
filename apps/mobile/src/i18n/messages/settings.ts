@@ -84,7 +84,7 @@ export const SETTINGS_EN = {
   'settings2.notify.previewsTitle': 'Show message text in notifications',
   'settings2.notify.previewsHint':
     'Notifications show who wrote and the start of the message. Off: they only say what kind of notification it is.',
-  'settings2.pages.burrow': 'BURROW',
+  'settings2.pages.burrow': 'WHOMBAT',
   'settings2.prompts.leave': 'Your changes to this prompt aren’t saved yet.',
   'settings2.leave.title': 'Leave without saving?',
   'settings2.leave.stay': 'Stay',
@@ -223,7 +223,7 @@ export const SETTINGS_NL: Record<keyof typeof SETTINGS_EN, MessageValue> = {
   'settings2.notify.previewsTitle': 'Berichttekst tonen in meldingen',
   'settings2.notify.previewsHint':
     'Meldingen tonen wie er schreef en het begin van het bericht. Uit: ze zeggen alleen wat voor melding het is.',
-  'settings2.pages.burrow': 'BURROW',
+  'settings2.pages.burrow': 'WHOMBAT',
   'settings2.prompts.leave': 'Je wijzigingen aan deze prompt zijn nog niet opgeslagen.',
   'settings2.leave.title': 'Weggaan zonder op te slaan?',
   'settings2.leave.stay': 'Blijven',

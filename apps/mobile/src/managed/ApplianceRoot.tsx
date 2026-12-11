@@ -874,6 +874,9 @@ function ManagedBurrow({
   useEffect(() => {
     if (role) onRole?.(role.role);
   }, [onRole, role]);
+  useEffect(() => {
+    if (me.error && !role) gate.fail(me.error);
+  }, [me.error, role, gate]);
   const switchTo = useCallback(
     (slug: string) => {
       if (!memberships?.some((m) => m.burrowSlug === slug)) return false;
@@ -1246,17 +1249,41 @@ function useStrip({
   const [reach, setReach] = useState<ReachGetOutput | null>(null);
   useEffect(() => {
     if (!open) return;
+    const REACH_POLL_MS = 10 * 60_000;
     let live = true;
-    const ask = () =>
-      readReach(session).then(
+    let lastAskedAt = 0;
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const ask = () => {
+      lastAskedAt = Date.now();
+      void readReach(session).then(
         (r) => live && setReach(r),
         () => {},
       );
-    void ask();
-    const timer = setInterval(() => void ask(), 10 * 60_000);
+    };
+    const startTimer = () => {
+      timer ??= setInterval(ask, REACH_POLL_MS);
+    };
+    const stopTimer = () => {
+      if (!timer) return;
+      clearInterval(timer);
+      timer = null;
+    };
+    if (AppState.currentState === 'active') {
+      ask();
+      startTimer();
+    }
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') {
+        if (Date.now() - lastAskedAt >= REACH_POLL_MS) ask();
+        startTimer();
+      } else {
+        stopTimer();
+      }
+    });
     return () => {
       live = false;
-      clearInterval(timer);
+      stopTimer();
+      sub.remove();
     };
   }, [open, session]);
   const tailscale = useTailscaleTurnOn(session);

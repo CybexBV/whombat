@@ -182,7 +182,7 @@ export function VaultEntryScreen({ route, navigation }: Props) {
             <Text
               size={13.5}
               lh={1.45}
-              color={source.tone === 'warn' ? theme.colors.warn : theme.colors.ink2}
+              color={source.tone === 'warn' ? theme.colors.warnText : theme.colors.ink2}
             >
               {source.text}
             </Text>

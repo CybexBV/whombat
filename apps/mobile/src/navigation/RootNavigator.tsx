@@ -57,7 +57,7 @@ import { managedCopy } from '../managed/copy';
 import { expoNativePush } from '../managed/usePush';
 import { knownPushRefs } from '../push/knownRefs';
 import { PushAskSheet } from '../push/PushAskSheet';
-import { NotificationShadeBridge } from '../push/ShadeBridge';
+import { goneRefKey, NotificationShadeBridge, targetsForAppliance } from '../push/ShadeBridge';
 import { initialNotificationUrl, onNotificationTap } from '../push/taps';
 import { codeFor, ElsewhereBridge, pushAddress } from '../push/useElsewhere';
 import { FinanceLinkBridge } from '../screens/finance/FinanceLinkBridge';
@@ -365,11 +365,13 @@ function usePushTaps(navRef: typeof navigationRef) {
   );
   const session = managed?.session;
   const showNote = managed?.showNote;
+  const boxId = managed?.applianceId ?? null;
   const resolve = useCallback(
     async (tap: PushTap, alive: () => boolean) => {
       if (!session) return byKind(tap, alive);
       // Already looked up (the shade check does it for what is on screen): open it without asking the Whombat again.
-      const known = knownPushRefs.get(tap.ref);
+      // A push that was gone on one Whombat says nothing about another's with the same ref.
+      const known = targetsForAppliance(knownPushRefs, boxId).get(tap.ref);
       const open: PushOpen =
         known === 'gone'
           ? { to: 'inbox', missing: true }
@@ -379,7 +381,7 @@ function usePushTaps(navRef: typeof navigationRef) {
       if (!alive()) return;
       if (open.to === 'by_kind') return byKind(tap, alive);
       if (open.to === 'link') knownPushRefs.set(tap.ref, { burrow: open.burrow, link: open.link });
-      else if (open.missing) knownPushRefs.set(tap.ref, 'gone');
+      else if (open.missing && boxId) knownPushRefs.set(goneRefKey(boxId, tap.ref), 'gone');
       for (let i = 0; i < 50 && alive() && !navRef.isReady(); i++)
         await new Promise((ok) => setTimeout(ok, 100));
       if (!alive() || !navRef.isReady()) return;
@@ -415,6 +417,7 @@ function usePushTaps(navRef: typeof navigationRef) {
     [
       session,
       showNote,
+      boxId,
       byKind,
       slug,
       currentBootstrap,
@@ -602,14 +605,15 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
       <AllHops />
       {/* The one question about notifications, where the phone must ask before Whombat notifies. */}
       <PushAskSheet />
+      {/* Everyone's: the notifications in the shade clear as they are read, and the other Whombats' counts stay true. */}
+      <NotificationShadeBridge />
+      <ElsewhereBridge />
       {/* The owner's: a member has no connections, shares into Chat, Inbox, servers or Chat of their own. */}
       {owner ? (
         <>
           {/* A sign-in started on this phone, back from the provider (phone-connect.md PC-05). */}
           <ConnectReturnBridge />
           <ShareIntentBridge />
-          <NotificationShadeBridge />
-          <ElsewhereBridge />
           <HostTasksBridge />
           <FinanceLinkBridge />
         </>
@@ -1288,6 +1292,7 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
           {/* A Needs you item beside the list with two pages (iphone-duo.md), and where a push about it lands. */}
           <Stack.Screen
             name="NeedsYouItem"
+            getId={SCREEN_IDS.NeedsYouItem}
             getComponent={() =>
               (require('../screens/NeedsYouSheet') as typeof import('../screens/NeedsYouSheet'))
                 .NeedsYouItemScreen

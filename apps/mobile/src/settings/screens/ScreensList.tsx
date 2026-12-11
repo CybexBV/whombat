@@ -133,7 +133,7 @@ function ScreenRow({
             {row.how}
           </Text>
           {row.status ? (
-            <Text size={13} lh={1.4} color={theme.colors.warn}>
+            <Text size={13} lh={1.4} color={theme.colors.warnText}>
               {row.status}
             </Text>
           ) : null}

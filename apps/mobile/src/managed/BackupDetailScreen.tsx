@@ -102,7 +102,7 @@ export function BackupDetailScreen({ route, navigation }: Props) {
                 backgroundColor: tint(cp.check.ok ? theme.colors.ok : theme.colors.bad, 0.14),
               }}
             >
-              <Text size={13} weight={500} color={cp.check.ok ? theme.colors.ok : theme.colors.bad}>
+              <Text size={13} weight={500} color={cp.check.ok ? theme.colors.okText : theme.colors.bad}>
                 {cp.check.ok ? `✓ ${T.checked(checkDay)}` : T.checkFailed(checkDay)}
               </Text>
             </View>
@@ -136,7 +136,9 @@ export function BackupDetailScreen({ route, navigation }: Props) {
               >
                 <Text
                   size={15}
-                  color={item.gap ? theme.colors.warn : item.covered ? theme.colors.ok : theme.colors.mut}
+                  color={
+                    item.gap ? theme.colors.warnText : item.covered ? theme.colors.okText : theme.colors.mut
+                  }
                   style={{ width: 16 }}
                 >
                   {item.gap ? '!' : item.covered ? '✓' : '–'}

@@ -64,7 +64,7 @@ import { useTheme } from '../theme/theme';
 import { ChatRuntimeIcon, FastBolt, NoAiIcon, ProviderMark } from '../ui/chatRuntime';
 import { FormField } from '../ui/formField';
 import { Button } from '../ui/primitives';
-import { Sheet, SheetScrollView } from '../ui/sheet';
+import { Sheet, SheetScrollView, useAfterSheet } from '../ui/sheet';
 import { Touchable } from '../ui/Touchable';
 import { hitSlopFor } from '../ui/touchTarget';
 import { showNotice } from './feedback';
@@ -207,6 +207,8 @@ export function ChatRuntimeSheet({
   const name = view.assistantName;
   const [moreOpen, setMoreOpen] = useState(false);
   const [typed, setTyped] = useState('');
+  // The AI sign-in opens once this sheet is down: iOS shows no new screen under a sheet it still shows.
+  const after = useAfterSheet();
   const makeDefault = useMakeChatDefault(slug);
   const [defaultRefusal, setDefaultRefusal] = useState<string | null>(null);
   const models = chatModelsOf(view, runtime.provider);
@@ -261,6 +263,7 @@ export function ChatRuntimeSheet({
     <Sheet
       visible={visible}
       onClose={close}
+      onDismissed={after.onDismissed}
       label={`${title}, ${chatRuntimeScope(choice.inThread, rawLocale).toLowerCase()}`}
       surface="sf"
       maxHeight="90%"
@@ -284,7 +287,7 @@ export function ChatRuntimeSheet({
                 onPress={() => {
                   close();
                   // The assistant's AI sign-in.
-                  navigation.navigate('SettingsAgent', { part: 'ai' });
+                  after.later(() => navigation.navigate('SettingsAgent', { part: 'ai' }));
                 }}
                 feedback="fade"
                 ringRadius={6}
@@ -381,7 +384,7 @@ export function ChatRuntimeSheet({
             accessibilityLabel={chatRuntimeCopyHere.makeDefault(name)}
             accessibilityState={{ busy: makeDefault.isPending }}
             style={{
-              height: 46,
+              minHeight: 46,
               marginTop: 6,
               marginHorizontal: 18,
               borderRadius: 12,
@@ -455,7 +458,7 @@ function ProviderSwitch({
           {...(!s.ready ? { accessibilityHint: chatRuntimeCopyHere.notSetUp(s.label) } : {})}
           style={{
             flex: 1,
-            height: 44,
+            minHeight: 44,
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'center',
@@ -525,7 +528,11 @@ export function ModelRows({
           ringRadius={8}
           accessibilityRole="radio"
           accessibilityState={{ checked: r.picked }}
-          accessibilityLabel={[r.label, r.description, r.isDefault ? 'default' : null]
+          accessibilityLabel={[
+            r.label,
+            r.description,
+            r.isDefault ? chatRuntimeCopyHere.defaultTag.toLowerCase() : null,
+          ]
             .filter(Boolean)
             .join(', ')}
           style={{
@@ -604,7 +611,7 @@ export function EffortPill({
       accessibilityState={{ checked: picked }}
       hitSlop={hitSlopFor(36)}
       style={{
-        height: 36,
+        minHeight: 36,
         justifyContent: 'center',
         paddingHorizontal: 12,
         borderRadius: 18,

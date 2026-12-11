@@ -13,14 +13,16 @@ import {
   Suggestion,
   topics,
 } from '@whombat/core';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { firstMessageChoice, storeFirstMessageChoice } from '../chats/runtime';
-import { defineCommand } from '../commit/types';
+import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Tx } from '../db/client';
-import { messages, reactions, readStates } from '../db/schema/index';
+import { messages, notifications, reactions, readStates } from '../db/schema/index';
 import { enqueueInSession } from '../domain/dispatch';
 import { postMessage, unreadKey } from '../domain/messages';
+import { publishNotificationsRead } from '../domain/notification-read';
+import { clearReadThreads } from '../domain/notify';
 import { dropSvgCopies } from '../domain/svg-copies';
 import { attachScheduleCard, joinRepeatedPost, postingTurn, waitingScheduleCard } from '../domain/turn-post';
 import { askedFrom, personWake } from '../domain/wake';
@@ -384,6 +386,45 @@ export async function moveReadMark(
     });
 }
 
+/** Marks the viewer's unread top-level message notifications up to `upToOrd` read and clears their push group. */
+async function readConversationNotifications(
+  ctx: ApplyContext,
+  conversationId: string,
+  upToOrd: number,
+): Promise<void> {
+  const viewerId = ctx.actor.id;
+  const covered = ctx.tx
+    .select({ id: messages.id })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.conversationId, conversationId),
+        isNull(messages.threadRootId),
+        lte(messages.ord, upToOrd),
+      ),
+    );
+  const read = await ctx.tx
+    .update(notifications)
+    .set({ readAt: ctx.now })
+    .where(
+      and(
+        eq(notifications.principalId, viewerId),
+        isNull(notifications.readAt),
+        inArray(notifications.messageId, covered),
+      ),
+    )
+    .returning({ id: notifications.id });
+  if (read.length === 0) return;
+  const ids = read.map((r) => r.id);
+  await publishNotificationsRead(ctx, viewerId, { ids });
+  const services = ctx.services;
+  ctx.after(() =>
+    clearReadThreads(services, viewerId, ids).catch((err) =>
+      services.log.warn({ err: String(err) }, 'could not clear read threads'),
+    ),
+  );
+}
+
 /** Private per-viewer state: moves the read marker (never backwards) and refreshes the viewer's badge. */
 export const markRead = defineCommand({
   name: 'mark_read',
@@ -393,6 +434,7 @@ export const markRead = defineCommand({
     if (!row || row.conversationId !== input.conversationId || row.burrowId !== ctx.burrow.id)
       throw notFound('Message');
     await moveReadMark(tx, ctx.actor.id, row, ctx.now);
+    await readConversationNotifications(ctx, input.conversationId, row.ord);
     const counts = (await unreadCounts(tx, ctx.actor.id, [input.conversationId])).get(
       input.conversationId,
     ) ?? {

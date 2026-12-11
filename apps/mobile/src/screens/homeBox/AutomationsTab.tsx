@@ -18,10 +18,11 @@ import {
 } from '@whombat/client/home-box';
 import { useHomeRules } from '@whombat/client/home-box-app/react';
 import { useState } from 'react';
-import { TextInput, View } from 'react-native';
+import { View } from 'react-native';
 import { homeFill } from '../../data/homeSection';
 import { useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
+import { TextInput } from '../../theme/TextInput';
 import { useTheme } from '../../theme/theme';
 import { textMetrics } from '../../theme/type';
 import { Info, Plus, Search, X } from '../../ui/icons';

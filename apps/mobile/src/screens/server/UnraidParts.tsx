@@ -462,7 +462,7 @@ export function UnraidPlugins({ serverId, serverName, detail, unraid: u, canChan
               meta={r.author}
               trailing={
                 r.update ? (
-                  <Text size={12} weight={500} mono color={theme.colors.warn}>
+                  <Text size={12} weight={500} mono color={theme.colors.warnText}>
                     {tMobile('screens.update-2')}
                   </Text>
                 ) : undefined

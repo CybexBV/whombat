@@ -23,7 +23,7 @@ import {
 } from '@whombat/client/skill-library';
 import { useSkillLibrary, useSkillLibraryWrite } from '@whombat/client/skill-library/react';
 import { memo, useCallback, useDeferredValue, useMemo, useState } from 'react';
-import { FlatList, Switch, TextInput, View } from 'react-native';
+import { FlatList, Switch, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBurrowBase, useViewContext } from '../data/BurrowProvider';
 import { skillRowLabel, skillsPhoneText } from '../data/skillLibrary';
@@ -31,6 +31,7 @@ import { useSkillLibraryAgent, useSkillsAbsentText } from '../data/useSkillLibra
 import { useI18n, useMobileT } from '../i18n';
 import type { RootStackParamList } from '../navigation/routes';
 import { Text } from '../theme/Text';
+import { TextInput } from '../theme/TextInput';
 import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
 import { BackBar, Screen } from '../ui/headers';
@@ -42,7 +43,7 @@ import {
   Section,
   SkeletonRows,
   ThemedRefreshControl,
-  toneColor,
+  toneTextColor,
 } from '../ui/primitives';
 import { switchColors } from '../ui/switchColors';
 import { Touchable } from '../ui/Touchable';
@@ -327,7 +328,7 @@ const SkillRowView = memo(
           ) : null}
           <Text size={11.5} mono numberOfLines={1} color={theme.colors.mut}>
             {row.origin ? `${row.origin} · ` : ''}
-            <Text size={11.5} mono color={toneColor(theme, row.tone === 'mut' ? null : row.tone)}>
+            <Text size={11.5} mono color={toneTextColor(theme, row.tone === 'mut' ? null : row.tone)}>
               {row.status}
             </Text>
           </Text>

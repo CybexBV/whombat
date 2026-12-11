@@ -106,7 +106,7 @@ export function DeviceSkillCardView({ card }: { card: DeviceSkillCard }) {
           <Text size={17} weight={700} numberOfLines={2}>
             {view.title}
           </Text>
-          <Text size={13.5} color={view.status === 'on' ? theme.colors.ok : theme.colors.mut}>
+          <Text size={13.5} color={view.status === 'on' ? theme.colors.okText : theme.colors.mut}>
             {view.sub}
           </Text>
         </View>

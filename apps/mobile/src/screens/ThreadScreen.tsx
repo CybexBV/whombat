@@ -158,10 +158,10 @@ export function ThreadScreen({ route, navigation }: Props) {
           slug={slug}
           conversationId={conversationId}
           handoff={jobHandoff}
-          agentName={agent?.name ?? 'the agent'}
+          agentName={agent?.name ?? agentWords(null, rawLocale).name}
         />
       ) : null,
-    [jobHandoff, conversationId, slug, agent?.name],
+    [jobHandoff, conversationId, slug, agent?.name, rawLocale],
   );
   // A project Whombat runs from here: its live card at the thread's end while it runs or is paused (projects.md).
   const projects = useProjectWorks(slug, room ? conversationId : null);

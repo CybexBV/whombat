@@ -15,7 +15,7 @@ import {
 } from '@whombat/client/desk';
 import { useDeskScreenActions } from '@whombat/client/desk/react';
 import { useEffect, useState } from 'react';
-import { TextInput, View } from 'react-native';
+import { View } from 'react-native';
 import { useBurrowBase } from '../../data/BurrowProvider';
 import { toasts } from '../../data/toast';
 import { useAgentWords } from '../../data/useAgent';
@@ -23,6 +23,7 @@ import { demoDesk } from '../../fixtures/desk';
 import { useI18n } from '../../i18n';
 import { ErrorLine, Field } from '../../managed/ui';
 import { Text } from '../../theme/Text';
+import { TextInput } from '../../theme/TextInput';
 import { useTheme } from '../../theme/theme';
 import { Button, SectionLabel } from '../../ui/primitives';
 import { Segmented } from '../../ui/Segmented';

@@ -287,7 +287,11 @@ function ProviderAccount({
               <Text size={15} weight={600}>
                 {connection ? `${name} · ${connection.email}` : name}
               </Text>
-              <Text size={13} lh={1.4} color={connection && !active ? theme.colors.warn : theme.colors.mut}>
+              <Text
+                size={13}
+                lh={1.4}
+                color={connection && !active ? theme.colors.warnText : theme.colors.mut}
+              >
                 {connection ? accountLine(connection, provider, rawLocale) : accountTextHere.pickServices}
               </Text>
             </View>

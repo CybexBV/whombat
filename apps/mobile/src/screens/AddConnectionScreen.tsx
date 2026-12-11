@@ -14,7 +14,7 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { FoundRow } from '@whombat/client/connections';
 import { useMemo, useState } from 'react';
-import { ScrollView, TextInput, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { useBurrow } from '../data/BurrowProvider';
 import {
   type AddCategory,
@@ -32,6 +32,7 @@ import { useConnections } from '../data/useConnections';
 import { useI18n, useMobileT } from '../i18n';
 import type { RootStackParamList } from '../navigation/routes';
 import { Text } from '../theme/Text';
+import { TextInput } from '../theme/TextInput';
 import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
 import { ConnectionLogo } from '../ui/ConnectionLogo';

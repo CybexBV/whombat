@@ -182,13 +182,13 @@ export function SkillScreen({ route, navigation }: Props) {
                 key={line}
                 size={13}
                 lh={1.4}
-                color={i === panel.updateLineAt ? theme.colors.warn : theme.colors.mut}
+                color={i === panel.updateLineAt ? theme.colors.warnText : theme.colors.mut}
               >
                 {line}
               </Text>
             ))}
             {panel.originalChanged ? (
-              <Text size={13} lh={1.4} color={theme.colors.warn}>
+              <Text size={13} lh={1.4} color={theme.colors.warnText}>
                 {panel.originalChanged}
               </Text>
             ) : null}

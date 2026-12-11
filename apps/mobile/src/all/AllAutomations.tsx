@@ -16,6 +16,7 @@ import { useAgentWords } from '../data/useAgent';
 import { useAutomationNames } from '../data/useAutomationNames';
 import { useI18n } from '../i18n';
 import { useAppNavigation } from '../navigation/hooks';
+import { isBeside, useBeside } from '../navigation/panes';
 import { AutomationListRowView, OnlyTellsYouRowView } from '../screens/AutomationRow';
 import { AutomationsScreen } from '../screens/AutomationsScreen';
 import { useScheduleActions } from '../screens/agent/scheduleActions';
@@ -115,10 +116,12 @@ function ScopedAutomationRow({
   tag: { name: string; color: string } | null;
 }) {
   const navigation = useAppNavigation();
+  // On a wide screen the open automation shows beside the list: its row reads as selected.
+  const beside = useBeside();
   return (
     <AutomationListRowView
       row={row}
-      selected={false}
+      selected={isBeside(beside, 'Automation', 'id', row.id)}
       last={last}
       tag={tag}
       onPress={() => navigation.navigate('Automation', { id: row.id })}
@@ -276,7 +279,13 @@ function AllAutomationsScreen() {
               ) : null}
               {mergedSchedules.length > 0 ? (
                 <View style={{ gap: 8 }}>
-                  <Text size={12.5} weight={600} color={theme.colors.mut} style={{ paddingHorizontal: 4 }}>
+                  <Text
+                    size={12.5}
+                    weight={600}
+                    color={theme.colors.mut}
+                    accessibilityRole="header"
+                    style={{ paddingHorizontal: 4 }}
+                  >
                     {w.allAutomationsOnlyTells.toUpperCase()}
                   </Text>
                   <View

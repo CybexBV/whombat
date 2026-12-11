@@ -53,6 +53,7 @@ import {
   StatusDot,
   ThemedRefreshControl,
   toneColor,
+  toneTextColor,
 } from '../ui/primitives';
 import { StatusPill } from '../ui/StatusPill';
 import { useBottomRoom } from '../ui/screenBottom';
@@ -235,14 +236,14 @@ export function ConnectionScreen({ route, navigation }: Props) {
                     ...model.checks.map((k) => k.message),
                   ].join('. ')}
                 >
-                  <Text size={14} lh={1.45} color={toneColor(theme, model.state.tone)}>
+                  <Text size={14} lh={1.45} color={toneTextColor(theme, model.state.tone)}>
                     {model.stateLabel}
                   </Text>
                   <Text size={11.5} mono color={theme.colors.mut}>
                     {model.connectedBy}
                   </Text>
                   {model.checks.map((k) => (
-                    <Text key={k.id} size={13} lh={1.4} color={toneColor(theme, k.tone)}>
+                    <Text key={k.id} size={13} lh={1.4} color={toneTextColor(theme, k.tone)}>
                       {k.message}
                     </Text>
                   ))}
@@ -312,7 +313,7 @@ export function ConnectionScreen({ route, navigation }: Props) {
                       accessibilityLabel={t.accessibilityLabel}
                     >
                       {t.alwaysAsks ? (
-                        <Text size={11.5} mono color={theme.colors.warn}>
+                        <Text size={11.5} mono color={theme.colors.warnText}>
                           {t.alwaysAsks}
                         </Text>
                       ) : null}

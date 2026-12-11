@@ -36,7 +36,7 @@ import {
 } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, ScrollView, Switch, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, ScrollView, Switch, useWindowDimensions, View } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
 import {
   type CodePromptFilter,
@@ -55,6 +55,7 @@ import {
 } from '../data/usePrompts';
 import { useI18n } from '../i18n';
 import { Text } from '../theme/Text';
+import { TextInput } from '../theme/TextInput';
 import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
 import { haptic } from '../ui/haptics';

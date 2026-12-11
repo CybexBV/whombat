@@ -1,6 +1,7 @@
+import { type KnownAppliance, pushFromCode } from '@whombat/client/managed';
 import { describe, expect, it } from 'vitest';
 import type { ShadeNotification } from '../../modules/whombat-live';
-import { sentHere, totalWaiting, waitingElsewhere } from './elsewhere';
+import { pickApplianceForPushTap, sentHere, totalWaiting, waitingElsewhere } from './elsewhere';
 
 const HERE = 'hereHereHereHereHere01';
 const OFFICE = 'officeOfficeOfficeOff1';
@@ -36,8 +37,35 @@ describe('what waits on the other Whombats', () => {
     expect(sentHere(n('b', { from: OFFICE }), HERE)).toBe(false);
   });
 
-  it('counts nothing elsewhere while the phone doesn’t know its own address', () => {
+  it('counts nothing elsewhere and skips marked notifications while the phone doesn’t know its own address', () => {
     expect(totalWaiting(waitingElsewhere(shade, null))).toBe(0);
-    expect(sentHere(n('b', { from: OFFICE }), null)).toBe(true);
+    expect(sentHere(n('b', { from: OFFICE }), null)).toBe(false);
+    expect(sentHere(n('e'), null)).toBe(true);
+  });
+});
+
+describe('pickApplianceForPushTap', () => {
+  const boxA = { device: 'box-a', enrolled: true } as KnownAppliance;
+  const boxB = { device: 'box-b', enrolled: true } as KnownAppliance;
+  const boxUnenrolled = { device: 'box-c', enrolled: false } as KnownAppliance;
+  const registry = {
+    list: () => [boxA, boxB, boxUnenrolled],
+    lastUsed: () => 'box-a',
+    get: (device: string) => [boxA, boxB, boxUnenrolled].find((b) => b.device === device),
+  };
+
+  it('opens the pinned enrolled Whombat whose push code matches tapFrom instead of lastUsed', async () => {
+    const token = 'device-push-token-1';
+    const picked = await pickApplianceForPushTap(registry, pushFromCode(token, 'box-b'), async () => token);
+    expect(picked?.device).toBe('box-b');
+  });
+
+  it('falls back to lastUsed when tapFrom is absent, unknown, or unenrolled', async () => {
+    const token = 'device-push-token-1';
+    expect((await pickApplianceForPushTap(registry, null, async () => token))?.device).toBe('box-a');
+    expect(
+      (await pickApplianceForPushTap(registry, pushFromCode(token, 'box-c'), async () => token))?.device,
+    ).toBe('box-a');
+    expect((await pickApplianceForPushTap(registry, 'unknown-code', async () => null))?.device).toBe('box-a');
   });
 });

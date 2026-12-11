@@ -30,25 +30,23 @@ import { useTheme } from '../../theme/theme';
 
 type SessionPlan = Extract<PicturePlan, { kind: 'session' }>;
 
-/** Streams in progress by cache directory: two boxes of the same picture wait for one download. */
-const inflight = new Map<string, Promise<string>>();
 /** The pictures streamed into the cache, the least recently shown going first (`PICTURES_KEPT`). */
 const kept = createPictureLru();
 
-function sessionPicture(plan: SessionPlan, locale: string): Promise<string> {
+/**
+ * Two boxes of the same picture wait for one download (the cache file's own); a box that goes (its page closed) stops
+ * waiting, and the download stops once none waits for it any more.
+ */
+function sessionPicture(plan: SessionPlan, locale: string, signal: AbortSignal): Promise<string> {
   const dir = resourceCacheDir(expoFileApi, plan.ref, plan.scope);
   for (const old of kept.touch(dir)) expoFileApi.remove(old);
-  let pending = inflight.get(dir);
-  if (!pending) {
-    pending = resourceToCacheFile(expoFileApi, plan.session, plan.ref, {
-      scope: plan.scope,
-      name: PICTURE_FILE,
-      maxBytes: PICTURE_MAX_BYTES,
-      locale,
-    }).finally(() => inflight.delete(dir));
-    inflight.set(dir, pending);
-  }
-  return pending;
+  return resourceToCacheFile(expoFileApi, plan.session, plan.ref, {
+    scope: plan.scope,
+    name: PICTURE_FILE,
+    maxBytes: PICTURE_MAX_BYTES,
+    locale,
+    signal,
+  });
 }
 
 /** The `<Image>` source of a page's picture: null while it loads (or never), `failed` when it can't be had. */
@@ -77,12 +75,14 @@ function usePictureSource(
   useEffect(() => {
     if (plan.kind !== 'session' || !sessionKey || cached) return;
     let live = true;
-    sessionPicture(plan, rawLocale).then(
+    const stop = new AbortController();
+    sessionPicture(plan, rawLocale, stop.signal).then(
       (uri) => live && setFile({ key: sessionKey, uri }),
       () => live && setFile({ key: sessionKey, uri: null }),
     );
     return () => {
       live = false;
+      stop.abort();
     };
   }, [plan, sessionKey, cached, rawLocale]);
   return useMemo(() => {

@@ -88,4 +88,60 @@ describe('ViewingReporter', () => {
     expect(s.sent).toEqual([]);
     r.close();
   });
+
+  it('flushes set(null) immediately without waiting for the settle timer', async () => {
+    const s = stubSession();
+    const r = new ViewingReporter(s.session);
+    s.open();
+    r.set(view('cnv_a'));
+    await settle();
+    expect(s.sent).toHaveLength(1);
+
+    // Non-null transition still waits for the settle window.
+    r.set(view('cnv_b'));
+    await vi.advanceTimersByTimeAsync(50);
+    expect(s.sent).toHaveLength(1);
+
+    // Leaving the view cancels the pending timer and sends null right away.
+    r.set(null);
+    await Promise.resolve();
+    expect(s.sent).toEqual([
+      { op: 'viewing.set', input: { conversationId: 'cnv_a', threadRootId: null } },
+      { op: 'viewing.set', input: { conversationId: null, threadRootId: null } },
+    ]);
+    await settle();
+    expect(s.sent).toHaveLength(2);
+    r.close();
+  });
+
+  it('flushes set(null) immediately after an in-flight send finishes', async () => {
+    const s = stubSession();
+    let releaseFirst!: () => void;
+    let calls = 0;
+    s.session.invoke = vi.fn(async (op: string, input: unknown) => {
+      calls += 1;
+      if (calls === 1) {
+        await new Promise<void>((ok) => {
+          releaseFirst = ok;
+        });
+      }
+      s.sent.push({ op, input });
+      return { status: 200, body: { ok: true }, requestId: 'r' };
+    }) as never;
+
+    const r = new ViewingReporter(s.session);
+    s.open();
+    r.set(view('cnv_a'));
+    await settle();
+    expect(calls).toBe(1);
+
+    r.set(null);
+    releaseFirst();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s.sent).toEqual([
+      { op: 'viewing.set', input: { conversationId: 'cnv_a', threadRootId: null } },
+      { op: 'viewing.set', input: { conversationId: null, threadRootId: null } },
+    ]);
+    r.close();
+  });
 });

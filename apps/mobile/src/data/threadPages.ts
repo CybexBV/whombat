@@ -98,3 +98,29 @@ export function movedCardLinks(
   }
   return links ?? NO_LINKS;
 }
+
+/**
+ * The links again with what didn't change kept as the same objects (the map itself too when nothing did): a new message
+ * doesn't give every row a new link, which would draw each row again.
+ */
+export function keepSameLinks(
+  previous: ReadonlyMap<string, MovedCardLink>,
+  next: ReadonlyMap<string, MovedCardLink>,
+): ReadonlyMap<string, MovedCardLink> {
+  const same = (a: MovedCardLink | undefined, b: MovedCardLink) =>
+    !!a &&
+    a.label === b.label &&
+    a.targetId === b.targetId &&
+    (a.earlierLine ?? null) === (b.earlierLine ?? null);
+  let changed = previous.size !== next.size;
+  const kept = new Map<string, MovedCardLink>();
+  for (const [id, link] of next) {
+    const before = previous.get(id);
+    if (same(before, link)) kept.set(id, before as MovedCardLink);
+    else {
+      changed = true;
+      kept.set(id, link);
+    }
+  }
+  return changed ? kept : previous;
+}

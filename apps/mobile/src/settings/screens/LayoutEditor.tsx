@@ -442,7 +442,7 @@ function Editor({ api, screen, back }: { api: DeskApi; screen: DeskScreenDetail;
               {lines.what}
             </Text>
             {dirty ? (
-              <Text size={13.5} weight={500} color={theme.colors.warn} accessibilityLiveRegion="polite">
+              <Text size={13.5} weight={500} color={theme.colors.warnText} accessibilityLiveRegion="polite">
                 {E.dirty}
               </Text>
             ) : null}

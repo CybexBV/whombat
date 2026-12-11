@@ -134,12 +134,15 @@ export function NewChannelSheet({
   first,
   onClose,
   onMade,
+  onDismissed,
 }: {
   visible: boolean;
   /** The Whombat has no channel yet: the name starts as “general”. */
   first: boolean;
   onClose: () => void;
   onMade: (channel: Channel) => void;
+  /** Once it is down: a screen opened for the new channel waits for that. */
+  onDismissed?: () => void;
 }) {
   const { t } = useMobileT();
   const { rawLocale } = useI18n();
@@ -181,7 +184,13 @@ export function NewChannelSheet({
     );
   };
   return (
-    <Sheet visible={visible} onClose={onClose} label={t('rooms.newChannel')} title={t('rooms.newChannel')}>
+    <Sheet
+      visible={visible}
+      onClose={onClose}
+      label={t('rooms.newChannel')}
+      title={t('rooms.newChannel')}
+      {...(onDismissed ? { onDismissed } : {})}
+    >
       <SheetScrollView contentContainerStyle={{ gap: 14, paddingHorizontal: 16, paddingBottom: 12 }}>
         {access ? null : <Note text={t('channel.everyone')} />}
         <Field

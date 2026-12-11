@@ -44,9 +44,10 @@ import {
 } from '@whombat/client/home-box';
 import type { HomeDraftState } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useMemo, useState } from 'react';
-import { ScrollView, TextInput, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import type { NativeMenuItem, NativeMenuSpec } from '../../data/nativeMenu';
 import { Text } from '../../theme/Text';
+import { TextInput } from '../../theme/TextInput';
 import { useTheme } from '../../theme/theme';
 import { textMetrics } from '../../theme/type';
 import { ClockField } from '../../ui/ClockField';

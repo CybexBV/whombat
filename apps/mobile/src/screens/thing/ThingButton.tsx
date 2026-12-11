@@ -204,15 +204,18 @@ export function HeadButton({
 }: {
   button: ThingPageButton;
   act: ThingButtons;
-  /** Before it runs (the menu it sits in closes first, so its question isn't hidden behind it). */
-  onPressed?: () => void;
+  /**
+   * Runs the press instead: the menu it sits in closes first and presses it once it is down, so its question isn't
+   * hidden behind the menu (iOS shows no new sheet under one it still shows).
+   */
+  onPressed?: (press: () => void) => void;
 }) {
   const look = useLook(button, act, undefined);
   return (
     <Touchable
       onPress={() => {
-        onPressed?.();
-        look.press();
+        if (onPressed) onPressed(look.press);
+        else look.press();
       }}
       disabled={look.busy}
       feedback={look.primary ? 'fade' : 'wash'}

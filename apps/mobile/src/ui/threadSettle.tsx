@@ -20,7 +20,7 @@ export function SettledMark() {
   const { rawLocale } = useI18n();
   const copy = settleCopy(rawLocale);
   return (
-    <Text size={11.5} mono color={theme.colors.ok}>
+    <Text size={11.5} mono color={theme.colors.okText}>
       {copy.mark}
     </Text>
   );
@@ -40,7 +40,7 @@ export function SettleButton({ onPress }: { onPress: () => void }) {
       accessibilityHint={copy.settleHint}
       hitSlop={hitSlopFor(34)}
       style={{
-        height: 34,
+        minHeight: 34,
         flexDirection: 'row',
         alignItems: 'center',
         gap: 6,
@@ -51,7 +51,7 @@ export function SettleButton({ onPress }: { onPress: () => void }) {
       }}
     >
       <CircleCheck size={15} color={theme.colors.ok} strokeWidth={1.7} />
-      <Text size={13} weight={500} color={theme.colors.ok}>
+      <Text size={13} weight={500} color={theme.colors.okText}>
         {copy.settle}
       </Text>
     </Touchable>
@@ -120,7 +120,7 @@ export function SettledThreadLine({ when, onOpenAgain }: { when: string; onOpenA
         accessibilityHint={copy.openAgainHint}
         hitSlop={hitSlopFor(32)}
         style={{
-          height: 32,
+          minHeight: 32,
           justifyContent: 'center',
           paddingHorizontal: 10,
           borderRadius: 8,

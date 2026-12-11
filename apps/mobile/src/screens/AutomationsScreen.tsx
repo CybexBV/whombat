@@ -27,7 +27,7 @@ import { useTheme } from '../theme/theme';
 import { sendLook } from '../ui/chat';
 import { CardLine } from '../ui/facts';
 import { Screen } from '../ui/headers';
-import { ArrowUp, ChevronDown, ChevronRight, Mic, Paperclip } from '../ui/icons';
+import { ArrowUp, ChevronDown, ChevronRight } from '../ui/icons';
 import { Button, ErrorState, SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { Touchable } from '../ui/Touchable';
@@ -326,8 +326,9 @@ function ReadProblem({
 }
 
 /**
- * “Tell Dusty…”: looks like the field it opens (a new Chat thread's sheet). The words shrink, and attach, the mic and the
- * empty send mark keep their own columns at the end, on one row at every text size; the whole field is one target.
+ * “Tell Dusty…”: looks like the field it opens (a new Chat thread's sheet). The words shrink, and the empty send mark
+ * keeps its own column at the end, on one row at every text size; the whole field is one target. No attach or mic: the
+ * sheet it opens takes neither, and an icon that does nothing would promise them.
  */
 function TellField({ agent, onPress }: { agent: string; onPress: () => void }) {
   const { rawLocale } = useI18n();
@@ -365,12 +366,6 @@ function TellField({ agent, onPress }: { agent: string; onPress: () => void }) {
         importantForAccessibility="no-hide-descendants"
         accessibilityElementsHidden
       >
-        <View style={{ width: TARGET, height: TARGET, alignItems: 'center', justifyContent: 'center' }}>
-          <Paperclip size={18} color={theme.colors.ink2} strokeWidth={1.9} />
-        </View>
-        <View style={{ width: TARGET, height: TARGET, alignItems: 'center', justifyContent: 'center' }}>
-          <Mic size={18} color={theme.colors.ink2} strokeWidth={1.9} />
-        </View>
         {/* Nothing typed yet: the send mark is empty, as the composer's. */}
         <View style={{ width: TARGET, height: TARGET, borderRadius: TARGET / 2, ...send.box }}>
           <ArrowUp size={17} color={send.arrow} strokeWidth={2.25} />

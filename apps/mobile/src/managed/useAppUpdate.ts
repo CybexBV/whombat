@@ -47,11 +47,29 @@ export function useUpdateCheck(
   useEffect(() => {
     if (!check || !open) return;
     const ask = () => void check.get();
-    ask();
-    const timer = setInterval(ask, UPDATE_CHECK_FRESH_MS);
-    const sub = AppState.addEventListener('change', (next) => next === 'active' && ask());
-    return () => {
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const startTimer = () => {
+      timer ??= setInterval(ask, UPDATE_CHECK_FRESH_MS);
+    };
+    const stopTimer = () => {
+      if (!timer) return;
       clearInterval(timer);
+      timer = null;
+    };
+    if (AppState.currentState === 'active') {
+      ask();
+      startTimer();
+    }
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') {
+        ask();
+        startTimer();
+      } else {
+        stopTimer();
+      }
+    });
+    return () => {
+      stopTimer();
       sub.remove();
     };
   }, [check, open]);

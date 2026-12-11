@@ -420,8 +420,9 @@ export const SCREEN_IDS = {
   Approval: ({ params }: { params?: RootStackParamList['Approval'] }) =>
     params ? String(params.number) : undefined,
   Thread: ({ params }: { params?: RootStackParamList['Thread'] }) => params?.messageId,
-  // Another report opened from a push while one is open is a screen of its own.
+  // Another report (or Needs you item) opened from a push while one is open is a screen of its own.
   TeamReport: ({ params }: { params?: RootStackParamList['TeamReport'] }) => params?.reportId,
+  NeedsYouItem: ({ params }: { params?: RootStackParamList['NeedsYouItem'] }) => params?.itemId,
   Conversation: ({ params }: { params?: ConversationParams }) =>
     !params
       ? undefined

@@ -29,10 +29,11 @@ import {
   useHomeDiscoveryScan,
 } from '@whombat/client/home-box-app/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Switch, TextInput, View } from 'react-native';
+import { Switch, View } from 'react-native';
 import { showToast } from '../../data/toast';
 import type { HomeBoxHere } from '../../homeBoxApp/here';
 import { Text } from '../../theme/Text';
+import { TextInput } from '../../theme/TextInput';
 import { useTheme } from '../../theme/theme';
 import { copyToClipboard } from '../../ui/clipboard';
 import { FormField } from '../../ui/formField';
@@ -671,7 +672,7 @@ function ManualAddPanel({ here, locale }: { here: HomeBoxHere; locale?: string |
       ) : null}
       {addManual.data ? (
         addManual.data.reachable ? (
-          <Text size={13.5} color={theme.colors.ok}>
+          <Text size={13.5} color={theme.colors.okText}>
             {dw.manualReachable.replace(
               '{model}',
               addManual.data.detectedModel ? ` (${addManual.data.detectedModel})` : '',

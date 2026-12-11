@@ -1,5 +1,6 @@
 /** Helpers for reading and patching Whombat entries in a TanStack `QueryClient`. */
 import {
+  focusManager,
   type InfiniteData,
   isCancelledError,
   matchQuery,
@@ -128,14 +129,16 @@ const hiddenDeferred = new WeakMap<QueryClient, Set<Query>>();
 const deferredClients = new Set<WeakRef<QueryClient>>();
 const deferredClientRefs = new WeakMap<QueryClient, WeakRef<QueryClient>>();
 let visibilityListening = false;
+let focusUnsubscribe: (() => void) | null = null;
 
-/** True in a browser tab currently hidden from view; refetches wait until the tab returns. */
+/** True while a browser tab is hidden or the app is out of focus; refetches wait until it returns. */
 export function isDocumentHidden(): boolean {
-  return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return true;
+  return !focusManager.isFocused();
 }
 
 function flushDeferredOnVisible(): void {
-  if (typeof document === 'undefined' || document.visibilityState === 'hidden') return;
+  if (isDocumentHidden()) return;
   for (const ref of [...deferredClients]) {
     deferredClients.delete(ref);
     const qc = ref.deref();
@@ -148,9 +151,15 @@ function flushDeferredOnVisible(): void {
     const toRefresh = [...pending].filter((q) => cache.get(q.queryHash) === q && q.state.isInvalidated);
     if (toRefresh.length) invalidateAfterFetch(qc, toRefresh);
   }
-  if (deferredClients.size === 0 && visibilityListening) {
-    document.removeEventListener('visibilitychange', flushDeferredOnVisible);
-    visibilityListening = false;
+  if (deferredClients.size === 0) {
+    if (visibilityListening && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', flushDeferredOnVisible);
+      visibilityListening = false;
+    }
+    if (focusUnsubscribe) {
+      focusUnsubscribe();
+      focusUnsubscribe = null;
+    }
   }
 }
 
@@ -161,16 +170,18 @@ function deferUntilVisible(qc: QueryClient, queries: Iterable<Query>): void {
     hiddenDeferred.set(qc, set);
   }
   for (const q of queries) set.add(q);
-  if (typeof document === 'undefined') return;
   let ref = deferredClientRefs.get(qc);
   if (!ref) {
     ref = new WeakRef(qc);
     deferredClientRefs.set(qc, ref);
   }
   deferredClients.add(ref);
-  if (!visibilityListening) {
+  if (!visibilityListening && typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', flushDeferredOnVisible);
     visibilityListening = true;
+  }
+  if (!focusUnsubscribe) {
+    focusUnsubscribe = focusManager.subscribe(() => flushDeferredOnVisible());
   }
 }
 

@@ -6,8 +6,13 @@
  *
  * The native file API is injected (`FileApi`) so the logic is unit-tested in Node.
  */
-import type { ApplianceSession, ChunkSource, ResourceRef } from '@whombat/client/session';
-import { resourceKey } from '@whombat/client/session';
+import {
+  type ApplianceSession,
+  type ChunkSource,
+  type ResourceRef,
+  resourceKey,
+  StreamError,
+} from '@whombat/client/session';
 import { mobileTranslator } from '../i18n/translate';
 
 export interface FileHandleLike {
@@ -82,26 +87,64 @@ export function cachedResourceFile(
   return api.exists(target) ? target : null;
 }
 
-/**
- * Streams a resource into `cache/whombat-resources/<scope>/<key>/<name>` and returns its `file://` URI. An
- * existing complete file is reused. Written to a `.part` first so a cut-off download is never mistaken for a
- * complete one.
- */
-export async function resourceToCacheFile(
+let partCounter = 0;
+
+function uniquePartPath(target: string): string {
+  partCounter += 1;
+  return `${target}.part.${partCounter}`;
+}
+
+function abortError(signal: AbortSignal): unknown {
+  if (signal.reason !== undefined) return signal.reason;
+  const err = new Error('The operation was aborted.');
+  err.name = 'AbortError';
+  return err;
+}
+
+function isLostStream(error: unknown): boolean {
+  return error instanceof StreamError && error.code === 'lost';
+}
+
+interface InFlightDownload {
+  promise: Promise<string>;
+  controller: AbortController;
+  waiters: number;
+}
+
+const inFlightByApi = new WeakMap<FileApi, Map<string, InFlightDownload>>();
+
+async function streamResourceOnce(
   api: FileApi,
   session: ApplianceSession,
   ref: ResourceRef,
-  options: { scope: string; name: string; signal?: AbortSignal; maxBytes?: number; locale?: string | null },
+  dir: string,
+  target: string,
+  options: { signal?: AbortSignal; maxBytes?: number; locale?: string | null },
 ): Promise<string> {
-  const { dir, target } = cachePaths(api, ref, options);
-  if (api.exists(target)) return target;
+  if (options.signal?.aborted) throw abortError(options.signal);
   api.mkdir(dir);
-  const part = `${target}.part`;
+  const part = uniquePartPath(target);
   const stream = await session.openResource(ref, options.signal ? { signal: options.signal } : {});
+  const onAbort = () => stream.cancel();
+  options.signal?.addEventListener('abort', onAbort, { once: true });
   const out = api.open(part, 'w');
+  let closed = false;
+  const closeOut = () => {
+    if (closed) return;
+    closed = true;
+    out.close();
+  };
   let written = 0;
   try {
+    if (options.signal?.aborted) {
+      stream.cancel();
+      throw abortError(options.signal);
+    }
     for await (const chunk of stream.chunks) {
+      if (options.signal?.aborted) {
+        stream.cancel();
+        throw abortError(options.signal);
+      }
       written += chunk.byteLength;
       if (options.maxBytes !== undefined && written > options.maxBytes) {
         stream.cancel();
@@ -109,20 +152,171 @@ export async function resourceToCacheFile(
       }
       out.writeBytes(chunk);
     }
+    if (options.signal?.aborted) throw abortError(options.signal);
+    closeOut();
+    await api.move(part, target);
+    return target;
   } catch (error) {
-    out.close();
+    closeOut();
     api.remove(part);
     throw error;
+  } finally {
+    options.signal?.removeEventListener('abort', onAbort);
   }
-  out.close();
-  await api.move(part, target);
-  return target;
+}
+
+async function streamResourceWithRetry(
+  api: FileApi,
+  session: ApplianceSession,
+  ref: ResourceRef,
+  dir: string,
+  target: string,
+  options: { signal?: AbortSignal; maxBytes?: number; locale?: string | null },
+): Promise<string> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await streamResourceOnce(api, session, ref, dir, target, options);
+    } catch (error) {
+      if (attempt === 0 && !options.signal?.aborted && isLostStream(error)) continue;
+      throw error;
+    }
+  }
+}
+
+/**
+ * Streams a resource into `cache/whombat-resources/<scope>/<key>/<name>` and returns its `file://` URI. An
+ * existing complete file is reused, concurrent callers for the same target share one in-flight download, each
+ * attempt writes to a unique `.part.<nonce>` file before moving into place, and a lost stream retries once.
+ */
+export async function resourceToCacheFile(
+  api: FileApi,
+  session: ApplianceSession,
+  ref: ResourceRef,
+  options: { scope: string; name: string; signal?: AbortSignal; maxBytes?: number; locale?: string | null },
+): Promise<string> {
+  if (options.signal?.aborted) throw abortError(options.signal);
+  const { dir, target } = cachePaths(api, ref, options);
+  if (api.exists(target)) return target;
+
+  let active = inFlightByApi.get(api);
+  if (!active) {
+    active = new Map();
+    inFlightByApi.set(api, active);
+  }
+  let entry = active.get(target);
+  if (!entry) {
+    const controller = new AbortController();
+    const map = active;
+    const download = streamResourceWithRetry(api, session, ref, dir, target, {
+      signal: controller.signal,
+      ...(options.maxBytes !== undefined ? { maxBytes: options.maxBytes } : {}),
+      ...(options.locale !== undefined ? { locale: options.locale } : {}),
+    }).finally(() => {
+      if (map.get(target) === entry) map.delete(target);
+    });
+    // Prevent unhandled rejections if all waiting callers abort before the stream finishes unwinding.
+    download.catch(() => {});
+    entry = { promise: download, controller, waiters: 0 };
+    active.set(target, entry);
+  }
+
+  const current = entry;
+  current.waiters += 1;
+  const signal = options.signal;
+  if (!signal) {
+    try {
+      return await current.promise;
+    } finally {
+      current.waiters -= 1;
+    }
+  }
+
+  return new Promise<string>((resolve, reject) => {
+    let settled = false;
+    const release = () => {
+      if (settled) return false;
+      settled = true;
+      signal.removeEventListener('abort', onAbort);
+      current.waiters -= 1;
+      return true;
+    };
+    const onAbort = () => {
+      if (!release()) return;
+      if (current.waiters === 0) current.controller.abort(signal.reason);
+      reject(abortError(signal));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    current.promise.then(
+      (uri) => {
+        if (release()) resolve(uri);
+      },
+      (error) => {
+        if (release()) reject(error);
+      },
+    );
+  });
+}
+
+async function streamRangeOnce(
+  api: FileApi,
+  session: ApplianceSession,
+  ref: ResourceRef,
+  range: { start: number; end: number },
+  where: { dir: string; target: string; signal?: AbortSignal; locale?: string | null },
+): Promise<string> {
+  if (where.signal?.aborted) throw abortError(where.signal);
+  const want = range.end - range.start;
+  api.mkdir(where.dir);
+  const part = uniquePartPath(where.target);
+  const stream = await session.openResource(ref, {
+    range,
+    ...(where.signal ? { signal: where.signal } : {}),
+  });
+  const onAbort = () => stream.cancel();
+  where.signal?.addEventListener('abort', onAbort, { once: true });
+  const out = api.open(part, 'w');
+  let closed = false;
+  const closeOut = () => {
+    if (closed) return;
+    closed = true;
+    out.close();
+  };
+  let written = 0;
+  try {
+    if (where.signal?.aborted) {
+      stream.cancel();
+      throw abortError(where.signal);
+    }
+    for await (const chunk of stream.chunks) {
+      if (where.signal?.aborted) {
+        stream.cancel();
+        throw abortError(where.signal);
+      }
+      written += chunk.byteLength;
+      if (written > want) {
+        stream.cancel();
+        throw new Error(mobileTranslator(where.locale).t('managed2.files.notTheFile'));
+      }
+      out.writeBytes(chunk);
+    }
+    if (where.signal?.aborted) throw abortError(where.signal);
+    if (written !== want) throw new Error(mobileTranslator(where.locale).t('managed2.files.cutShort'));
+    closeOut();
+    await api.move(part, where.target);
+    return where.target;
+  } catch (error) {
+    closeOut();
+    api.remove(part);
+    throw error;
+  } finally {
+    where.signal?.removeEventListener('abort', onAbort);
+  }
 }
 
 /**
  * Streams `[start, end)` of a resource into the file `target` in the directory `dir` (a file of a page set, shared from
- * its viewer) and returns its URI: exactly that many bytes, through a `.part` file, or the copy is removed and the
- * download refused.
+ * its viewer) and returns its URI: exactly that many bytes, through a unique `.part.<nonce>` file, retrying once on a
+ * lost stream, or the copy is removed and the download refused.
  */
 export async function rangeToFile(
   api: FileApi,
@@ -131,33 +325,14 @@ export async function rangeToFile(
   range: { start: number; end: number },
   where: { dir: string; target: string; signal?: AbortSignal; locale?: string | null },
 ): Promise<string> {
-  const want = range.end - range.start;
-  api.mkdir(where.dir);
-  const part = `${where.target}.part`;
-  const stream = await session.openResource(ref, {
-    range,
-    ...(where.signal ? { signal: where.signal } : {}),
-  });
-  const out = api.open(part, 'w');
-  let written = 0;
-  try {
-    for await (const chunk of stream.chunks) {
-      written += chunk.byteLength;
-      if (written > want) {
-        stream.cancel();
-        throw new Error(mobileTranslator(where.locale).t('managed2.files.notTheFile'));
-      }
-      out.writeBytes(chunk);
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await streamRangeOnce(api, session, ref, range, where);
+    } catch (error) {
+      if (attempt === 0 && !where.signal?.aborted && isLostStream(error)) continue;
+      throw error;
     }
-    if (written !== want) throw new Error(mobileTranslator(where.locale).t('managed2.files.cutShort'));
-  } catch (error) {
-    out.close();
-    api.remove(part);
-    throw error;
   }
-  out.close();
-  await api.move(part, where.target);
-  return where.target;
 }
 
 /** Deletes every cached resource (sign-out, revocation, account or appliance switch: AP-17). */

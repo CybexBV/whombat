@@ -12,7 +12,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
 import { matchSettingsPages, settingsListWords, settingsPageWords } from '@whombat/client';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, TextInput, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { PersonAvatar, WhombatAvatar } from '../avatars/Avatars';
 import { useBurrow } from '../data/BurrowProvider';
 import { searchCopy } from '../data/search';
@@ -25,10 +25,12 @@ import { useUpdateCheck } from '../managed/useAppUpdate';
 import { useAppNavigation } from '../navigation/hooks';
 import { useBeside } from '../navigation/panes';
 import { Text } from '../theme/Text';
+import { TextInput } from '../theme/TextInput';
 import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
 import { Screen } from '../ui/headers';
 import { Search, Settings as SettingsIcon, X } from '../ui/icons';
+import { KeyboardAvoidingView } from '../ui/keyboard';
 import { PLACE_SIDE, PlaceCard, PlaceRow, PlaceSection, PlaceState } from '../ui/place';
 import { SHELL_TARGET } from '../ui/places';
 import { Button, ThemedRefreshControl } from '../ui/primitives';
@@ -39,6 +41,7 @@ import { PAGE_ICONS } from './pageIcons';
 import { pageOfRoute, pageRoute, type SettingsListRow, settingsListSections } from './pages';
 import { UpdateCard } from './UpdateCard';
 import { useSettingsList } from './useSettingsFacts';
+import { useSignOut } from './useSignOut';
 import { WhombatsSheet } from './WhombatsSheet';
 
 export function SettingsScreen() {
@@ -54,6 +57,7 @@ export function SettingsScreen() {
   const agentName = agent?.name ?? '';
   const list = useSettingsList();
   const [switching, setSwitching] = useState(false);
+  const signOut = useSignOut(managed ? () => managed.signOut() : null, rawLocale);
   const [query, setQuery] = useState('');
   const input = useRef<TextInput>(null);
 
@@ -100,173 +104,179 @@ export function SettingsScreen() {
   return (
     <Screen>
       <TabTop title={words.title} />
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={{
-          paddingHorizontal: PLACE_SIDE,
-          paddingTop: 14,
-          paddingBottom: 24 + bottomRoom,
-          gap: 22,
-        }}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        showsVerticalScrollIndicator={false}
-        refreshControl={<ThemedRefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
-      >
-        <View
-          style={{
-            minHeight: 52,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 10,
-            paddingLeft: 14,
-            paddingRight: 4,
-            borderRadius: 14,
-            borderWidth: 1,
-            borderColor: theme.colors.line2,
-            backgroundColor: theme.colors.sf,
+      {/* The search field and the rows it finds stay clear of the keyboard. */}
+      <KeyboardAvoidingView style={{ flex: 1 }}>
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={{
+            paddingHorizontal: PLACE_SIDE,
+            paddingTop: 14,
+            paddingBottom: 24 + bottomRoom,
+            gap: 22,
           }}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          showsVerticalScrollIndicator={false}
+          refreshControl={<ThemedRefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
         >
-          <Search size={20} color={theme.colors.ink2} strokeWidth={1.75} />
-          <TextInput
-            ref={input}
-            value={query}
-            onChangeText={setQuery}
-            placeholder={words.search}
-            accessibilityLabel={words.search}
-            placeholderTextColor={theme.colors.placeholder}
-            selectionColor={theme.colors.brand}
-            cursorColor={theme.colors.ink}
-            returnKeyType="search"
-            autoCorrect={false}
-            autoCapitalize="none"
+          <View
             style={{
-              flex: 1,
-              minHeight: SHELL_TARGET,
-              paddingVertical: 10,
-              color: theme.colors.ink,
-              fontFamily: field.fontFamily,
-              fontSize: field.fontSize,
-              includeFontPadding: false,
+              minHeight: 52,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 10,
+              paddingLeft: 14,
+              paddingRight: 4,
+              borderRadius: 14,
+              borderWidth: 1,
+              borderColor: theme.colors.line2,
+              backgroundColor: theme.colors.sf,
             }}
-          />
-          {query ? (
-            <Touchable
-              onPress={() => {
-                setQuery('');
-                input.current?.focus();
-              }}
-              feedback="wash"
-              ringRadius={SHELL_TARGET / 2}
-              accessibilityRole="button"
-              accessibilityLabel={searchCopy(rawLocale).clear}
+          >
+            <Search size={20} color={theme.colors.ink2} strokeWidth={1.75} />
+            <TextInput
+              ref={input}
+              value={query}
+              onChangeText={setQuery}
+              placeholder={words.search}
+              accessibilityLabel={words.search}
+              placeholderTextColor={theme.colors.placeholder}
+              selectionColor={theme.colors.brand}
+              cursorColor={theme.colors.ink}
+              returnKeyType="search"
+              autoCorrect={false}
+              autoCapitalize="none"
               style={{
-                width: SHELL_TARGET,
-                height: SHELL_TARGET,
-                borderRadius: SHELL_TARGET / 2,
-                alignItems: 'center',
-                justifyContent: 'center',
+                flex: 1,
+                minHeight: SHELL_TARGET,
+                paddingVertical: 10,
+                color: theme.colors.ink,
+                fontFamily: field.fontFamily,
+                fontSize: field.fontSize,
+                includeFontPadding: false,
               }}
-            >
-              <X size={18} color={theme.colors.ink2} strokeWidth={1.75} />
-            </Touchable>
-          ) : null}
-        </View>
+            />
+            {query ? (
+              <Touchable
+                onPress={() => {
+                  setQuery('');
+                  input.current?.focus();
+                }}
+                feedback="wash"
+                ringRadius={SHELL_TARGET / 2}
+                accessibilityRole="button"
+                accessibilityLabel={searchCopy(rawLocale).clear}
+                style={{
+                  width: SHELL_TARGET,
+                  height: SHELL_TARGET,
+                  borderRadius: SHELL_TARGET / 2,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <X size={18} color={theme.colors.ink2} strokeWidth={1.75} />
+              </Touchable>
+            ) : null}
+          </View>
 
-        {searching ? null : <UpdateCard />}
+          {searching ? null : <UpdateCard />}
 
-        {/* What needs you, worst first, each opening the page that fixes it. */}
-        {!searching && list.needs.length > 0 ? (
-          <PlaceCard>
-            {list.needs.map((need, i) => (
-              <PlaceRow
-                key={need.key}
-                first={i === 0}
-                mark={
-                  <View
-                    style={{
-                      width: 10,
-                      height: 10,
-                      borderRadius: 5,
-                      backgroundColor: dotColor(theme, need.dot),
-                    }}
-                  />
-                }
-                title={need.title}
-                line={need.line}
-                label={need.label}
-                selected={besidePage === need.page}
-                onPress={() => open(need)}
-              />
-            ))}
-          </PlaceCard>
-        ) : null}
-
-        {/* This Whombat's state is read here; while it loads or can't be read, every row still works. */}
-        {searching ? null : list.whombat === null ? (
-          <PlaceState
-            kind="failed"
-            icon={SettingsIcon}
-            title={tClient('settings.failedTitle')}
-            line={tClient('settings.failedLine')}
-            retryLabel={tClient('settings.retry')}
-            onRetry={() => void qc.invalidateQueries({ queryKey: ['settings'] })}
-          />
-        ) : list.whombat === undefined ? (
-          <PlaceState kind="loading" icon={SettingsIcon} title={tClient('settings.loading')} />
-        ) : null}
-
-        {shown.map((section) => (
-          <PlaceSection key={section.heading} title={section.title}>
+          {/* What needs you, worst first, each opening the page that fixes it. */}
+          {!searching && list.needs.length > 0 ? (
             <PlaceCard>
-              {section.rows.map((row, i) => (
+              {list.needs.map((need, i) => (
                 <PlaceRow
-                  key={row.page}
+                  key={need.key}
                   first={i === 0}
-                  icon={row.page === 'assistant' || row.page === 'profile' ? undefined : PAGE_ICONS[row.page]}
                   mark={
-                    row.page === 'assistant' ? (
-                      <WhombatAvatar size={28} />
-                    ) : row.page === 'profile' ? (
-                      <PersonAvatar person={bootstrap.me} size={28} />
-                    ) : undefined
+                    <View
+                      style={{
+                        width: 10,
+                        height: 10,
+                        borderRadius: 5,
+                        backgroundColor: dotColor(theme, need.dot),
+                      }}
+                    />
                   }
-                  title={row.title}
-                  line={row.line}
-                  bad={row.tone === 'bad'}
-                  warn={row.tone === 'warn'}
-                  label={row.label}
-                  selected={besidePage === row.page}
-                  onPress={() => open(row)}
+                  title={need.title}
+                  line={need.line}
+                  label={need.label}
+                  selected={besidePage === need.page}
+                  onPress={() => open(need)}
                 />
               ))}
             </PlaceCard>
-          </PlaceSection>
-        ))}
-        {searching && shown.length === 0 ? (
-          <Text size={15} lh={1.5} color={theme.colors.ink2} accessibilityLiveRegion="polite">
-            {words.noMatch(query.trim())}
-          </Text>
-        ) : null}
+          ) : null}
 
-        {/* Which Whombat this phone talks to: its sheet lists the organization's Whombats, or on a community box the
+          {/* This Whombat's state is read here; while it loads or can't be read, every row still works. */}
+          {searching ? null : list.whombat === null ? (
+            <PlaceState
+              kind="failed"
+              icon={SettingsIcon}
+              title={tClient('settings.failedTitle')}
+              line={tClient('settings.failedLine')}
+              retryLabel={tClient('settings.retry')}
+              onRetry={() => void qc.invalidateQueries({ queryKey: ['settings'] })}
+            />
+          ) : list.whombat === undefined ? (
+            <PlaceState kind="loading" icon={SettingsIcon} title={tClient('settings.loading')} />
+          ) : null}
+
+          {shown.map((section) => (
+            <PlaceSection key={section.heading} title={section.title}>
+              <PlaceCard>
+                {section.rows.map((row, i) => (
+                  <PlaceRow
+                    key={row.page}
+                    first={i === 0}
+                    icon={
+                      row.page === 'assistant' || row.page === 'profile' ? undefined : PAGE_ICONS[row.page]
+                    }
+                    mark={
+                      row.page === 'assistant' ? (
+                        <WhombatAvatar size={28} />
+                      ) : row.page === 'profile' ? (
+                        <PersonAvatar person={bootstrap.me} size={28} />
+                      ) : undefined
+                    }
+                    title={row.title}
+                    line={row.line}
+                    bad={row.tone === 'bad'}
+                    warn={row.tone === 'warn'}
+                    label={row.label}
+                    selected={besidePage === row.page}
+                    onPress={() => open(row)}
+                  />
+                ))}
+              </PlaceCard>
+            </PlaceSection>
+          ))}
+          {searching && shown.length === 0 ? (
+            <Text size={15} lh={1.5} color={theme.colors.ink2} accessibilityLiveRegion="polite">
+              {words.noMatch(query.trim())}
+            </Text>
+          ) : null}
+
+          {/* Which Whombat this phone talks to: its sheet lists the organization's Whombats, or on a community box the
             ones this phone joined. The demo world has nothing to sign out of or switch. */}
-        {managed && !searching ? (
-          <>
-            <Button
-              label={tClient('managed.appliances.signOut')}
-              variant="secondary"
-              size="lg"
-              onPress={() => managed.signOut()}
-            />
-            <Button
-              label={managedCopyHere.whombat.switch}
-              variant="quiet"
-              onPress={() => setSwitching(true)}
-            />
-          </>
-        ) : null}
-      </ScrollView>
+          {managed && !searching ? (
+            <>
+              <Button
+                label={tClient('managed.appliances.signOut')}
+                variant="secondary"
+                size="lg"
+                busy={signOut.busy}
+                onPress={signOut.ask}
+              />
+              <Button
+                label={managedCopyHere.whombat.switch}
+                variant="quiet"
+                onPress={() => setSwitching(true)}
+              />
+            </>
+          ) : null}
+        </ScrollView>
+      </KeyboardAvoidingView>
       {managed ? <WhombatsSheet visible={switching} onClose={() => setSwitching(false)} /> : null}
     </Screen>
   );

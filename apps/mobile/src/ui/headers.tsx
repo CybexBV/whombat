@@ -87,7 +87,8 @@ export function LargeTitle({ title, right }: { title: string; right?: ReactNode 
         paddingBottom: 6,
       }}
     >
-      <Text size={34} weight={700} tracking={-0.02} accessibilityRole="header">
+      {/* At large text a long title wraps instead of pushing the buttons beside it off the screen. */}
+      <Text size={34} weight={700} tracking={-0.02} accessibilityRole="header" style={{ flexShrink: 1 }}>
         {title}
       </Text>
       {right}
@@ -183,7 +184,13 @@ export function BackButton({
         accessibilityRole="button"
         accessibilityLabel={look.spoken}
         ringRadius={10}
-        style={{ minHeight: 44, paddingHorizontal: 8, justifyContent: 'center' }}
+        style={{
+          minHeight: 44,
+          minWidth: 44,
+          paddingHorizontal: 8,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
       >
         <CloseLook words={!compact} />
       </Touchable>

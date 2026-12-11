@@ -9,7 +9,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { deleteMessage } from '../commands/message-edits';
 import { sendMessage } from '../commands/messages';
-import { dispatches, messages } from '../db/schema/index';
+import { dispatches, messages, notifications } from '../db/schema/index';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { addPersonalAgent, type PersonalSetup } from '../test/personal';
@@ -229,5 +229,152 @@ describe('the inbox', () => {
     expect(res.json()).toMatchObject({ settled: 1 });
     const open = await call('GET', '/chats/threads?room=chat&state=open');
     expect((open.json() as { threads: { rootId: string }[] }).threads.map((x) => x.rootId)).toEqual([fresh]);
+  });
+});
+
+describe('push clearing on owner Chat read, settle and conversation markRead', () => {
+  it('marks unread thread notifications read and clears their push group on read_thread', async () => {
+    const root = await send(IDS.mara, 'Did backups finish?');
+    const reply = await send(mine.agentId, 'All three finished cleanly.', root);
+    await t.services.background.settle();
+
+    const clears: { to: readonly string[]; group?: string; clear?: boolean }[] = [];
+    const frames: RealtimeEvent[] = [];
+    const prevControl = t.services.push.control;
+    t.services.push.control = async (to, _payload, options) => {
+      clears.push({
+        to,
+        ...(options?.group ? { group: options.group } : {}),
+        ...(options?.clear ? { clear: true } : {}),
+      });
+    };
+    const off = t.services.bus.onFrame((f) => {
+      if (f.topic === `me:${IDS.mara}`) frames.push(f.event);
+    });
+    try {
+      await readThread(root, reply);
+      await t.services.background.settle();
+    } finally {
+      off();
+      t.services.push.control = prevControl;
+    }
+
+    const [row] = await t.services.db
+      .select({ readAt: notifications.readAt })
+      .from(notifications)
+      .where(and(eq(notifications.messageId, reply), eq(notifications.principalId, IDS.mara)));
+    expect(row?.readAt).not.toBeNull();
+    expect(frames).toContainEqual(expect.objectContaining({ type: 'notification.read' }));
+    expect(clears).toContainEqual({
+      to: [IDS.mara],
+      group: `thread:${mine.dmId}:${root}`,
+      clear: true,
+    });
+  });
+
+  it('marks unread thread notifications read and clears push groups when settling one or all threads', async () => {
+    const singleRoot = await send(IDS.mara, 'Check disk space');
+    const singleReply = await send(mine.agentId, 'Plenty of room.', singleRoot);
+    const bulkRoot = await send(IDS.mara, 'Check memory');
+    const bulkReply = await send(mine.agentId, 'Looks steady.', bulkRoot);
+    await t.services.background.settle();
+    await finishTurns();
+
+    const clears: { to: readonly string[]; group?: string; clear?: boolean }[] = [];
+    const frames: RealtimeEvent[] = [];
+    const prevControl = t.services.push.control;
+    t.services.push.control = async (to, _payload, options) => {
+      clears.push({
+        to,
+        ...(options?.group ? { group: options.group } : {}),
+        ...(options?.clear ? { clear: true } : {}),
+      });
+    };
+    const off = t.services.bus.onFrame((f) => {
+      if (f.topic === `me:${IDS.mara}`) frames.push(f.event);
+    });
+    try {
+      const single = await t.api.inject({
+        method: 'PUT',
+        url: `/api/v1/burrows/burrow-hq/chats/threads/${singleRoot}/settled`,
+        headers: { cookie },
+        payload: { settled: true },
+      });
+      expect(single.statusCode, single.body).toBe(200);
+      const bulk = await call('POST', '/chats/settle', { room: 'chat' });
+      expect(bulk.statusCode, bulk.body).toBe(200);
+      await t.services.background.settle();
+    } finally {
+      off();
+      t.services.push.control = prevControl;
+    }
+
+    const rows = await t.services.db
+      .select({ messageId: notifications.messageId, readAt: notifications.readAt })
+      .from(notifications)
+      .where(
+        and(
+          inArray(notifications.messageId, [singleReply, bulkReply]),
+          eq(notifications.principalId, IDS.mara),
+        ),
+      );
+    expect(rows).toHaveLength(2);
+    expect(rows.every((r) => r.readAt !== null)).toBe(true);
+    expect(frames.filter((f) => f.type === 'notification.read')).toHaveLength(2);
+    expect(clears).toContainEqual({
+      to: [IDS.mara],
+      group: `thread:${mine.dmId}:${singleRoot}`,
+      clear: true,
+    });
+    expect(clears).toContainEqual({
+      to: [IDS.mara],
+      group: `thread:${mine.dmId}:${bulkRoot}`,
+      clear: true,
+    });
+  });
+
+  it('marks top-level notifications read and clears main push group on conversation markRead without touching unopened thread replies', async () => {
+    const post = await send(mine.agentId, 'Evening summary: all quiet.');
+    const reply = await send(mine.agentId, 'Follow-up inside the thread.', post);
+    await t.services.background.settle();
+
+    const clears: { to: readonly string[]; group?: string; clear?: boolean }[] = [];
+    const frames: RealtimeEvent[] = [];
+    const prevControl = t.services.push.control;
+    t.services.push.control = async (to, _payload, options) => {
+      clears.push({
+        to,
+        ...(options?.group ? { group: options.group } : {}),
+        ...(options?.clear ? { clear: true } : {}),
+      });
+    };
+    const off = t.services.bus.onFrame((f) => {
+      if (f.topic === `me:${IDS.mara}`) frames.push(f.event);
+    });
+    try {
+      const res = await call('POST', `/conversations/${mine.dmId}/read`, { messageId: post });
+      expect(res.statusCode, res.body).toBe(200);
+      await t.services.background.settle();
+    } finally {
+      off();
+      t.services.push.control = prevControl;
+    }
+
+    const [postRow] = await t.services.db
+      .select({ readAt: notifications.readAt })
+      .from(notifications)
+      .where(and(eq(notifications.messageId, post), eq(notifications.principalId, IDS.mara)));
+    const [replyRow] = await t.services.db
+      .select({ readAt: notifications.readAt })
+      .from(notifications)
+      .where(and(eq(notifications.messageId, reply), eq(notifications.principalId, IDS.mara)));
+    expect(postRow?.readAt).not.toBeNull();
+    expect(replyRow?.readAt).toBeNull();
+    expect(frames).toContainEqual(expect.objectContaining({ type: 'notification.read' }));
+    expect(clears).toContainEqual({
+      to: [IDS.mara],
+      group: `thread:${mine.dmId}:main`,
+      clear: true,
+    });
   });
 });

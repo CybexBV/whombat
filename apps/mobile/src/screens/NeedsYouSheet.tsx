@@ -68,7 +68,7 @@ import { api } from '@whombat/core/contracts';
 import { formatClock } from '@whombat/core/text';
 import { isBackupPasskeyHref } from '@whombat/protocol/session';
 import { useCallback, useRef, useState } from 'react';
-import { Alert, Linking, TextInput, View } from 'react-native';
+import { Alert, Linking, View } from 'react-native';
 import { openHrefOn, useForeignHop } from '../all/scope';
 import { DustyCard } from '../avatars/DustyCard';
 import { useThingCard } from '../avatars/useThingCard';
@@ -89,6 +89,7 @@ import { useBackupPasskeyTap } from '../managed/backupPasskey';
 import { navigateTo, useAppNavigation } from '../navigation/hooks';
 import type { RootStackParamList, Route } from '../navigation/routes';
 import { Text } from '../theme/Text';
+import { TextInput } from '../theme/TextInput';
 import { useTheme } from '../theme/theme';
 import { ApprovalFact, TonightBox } from '../ui/approvalFacts';
 import { haptic } from '../ui/haptics';
@@ -120,7 +121,9 @@ function useLeaveHome(): (ref: HomeRef) => () => void {
  * Carries out one of the server's own buttons (`needsYouIntent`): approve, tonight, decline, open, the 1Password guard's
  * answer (Whombat onepassword-sync.md); resolves true when the sheet may close.
  */
-function useServerAction(): (item: NeedsYouItem, intent: NeedsYouIntent) => Promise<boolean> {
+function useServerAction(
+  openAfter?: (run: () => void) => void,
+): (item: NeedsYouItem, intent: NeedsYouIntent) => Promise<boolean> {
   const { t: tMobile } = useMobileT();
   const { rawLocale } = useI18n();
   const onepasswordAppTextHere = onePasswordAppText(rawLocale);
@@ -199,15 +202,18 @@ function useServerAction(): (item: NeedsYouItem, intent: NeedsYouIntent) => Prom
           );
           return true;
         }
-        case 'open':
+        case 'open': {
           // Keep setup in place and leave the item open until its checks finish.
           if (backupPasskey && isBackupPasskeyHref(intent.href)) {
             const result = await backupPasskey();
             if (result.note) showNotice(result.note);
             return result.complete;
           }
-          openHrefOn(hop, intent.href);
+          const { href } = intent;
+          if (openAfter) openAfter(() => openHrefOn(hop, href));
+          else openHrefOn(hop, href);
           return true;
+        }
         case 'onePasswordRemovals': {
           // The answer for the set the card showed; the Inbox reads again either way (the hook does).
           const back = leave(item.ref);
@@ -287,6 +293,8 @@ export function useNeedsYouSettle(): (item: NeedsYouItem) => Promise<boolean> {
  */
 export function useNeedsYouPress(
   open?: (route: Route) => void,
+  /** Runs what a link opens once the sheet the item is in is out of the way (iOS opens nothing under it). */
+  openAfter?: (run: () => void) => void,
 ): (item: NeedsYouItem, button: NeedsYouButton) => Promise<boolean> {
   const { t: tMobile } = useMobileT();
   const { rawLocale } = useI18n();
@@ -301,7 +309,7 @@ export function useNeedsYouPress(
   const hop = useForeignHop();
   const feedback = useDecisionFeedback();
   const words = useAgentWords();
-  const server = useServerAction();
+  const server = useServerAction(openAfter);
   const settle = useNeedsYouSettle();
   const snooze = useSnoozeNeedsYou(slug);
   const back = useBringBackWatch(slug);
@@ -395,8 +403,10 @@ export function useNeedsYouPress(
           }
           // A thread (Talk once it looked into it) opens as the others do: in the item's place, after its sheet.
           const thread = threadRoute(intent.href, needsYouTabHere.title);
+          const { href } = intent;
           if (thread) show(thread);
-          else openHrefOn(hop, intent.href);
+          else if (openAfter) openAfter(() => openHrefOn(hop, href));
+          else openHrefOn(hop, href);
           return true;
         }
         case 'action':
@@ -541,6 +551,10 @@ export function NeedsYouSheet({ item, onClose }: { item: NeedsYouItem | null; on
       after.later(() => navigateTo(navigation, route));
     },
     onClose,
+    (run) => {
+      onClose();
+      after.later(run);
+    },
   );
   const go = after.onDismissed;
   if (!card) return <OneSheet visible={false} onClose={onClose} onDismissed={go} title="" buttons={[]} />;
@@ -565,9 +579,11 @@ export function NeedsYouItemScreen({ route, navigation }: ItemProps) {
   const found = home.data
     ? (needsYouListItems(home.data).find((i) => i.id === route.params.itemId) ?? null)
     : null;
-  // A decision takes the item out at once; the page keeps showing it until the request is done.
+  // A decision takes the item out at once; the page keeps showing it until the request is done. Only this item: the
+  // page opened for another one never shows the last one's.
   const kept = useRef(found);
   if (found) kept.current = found;
+  else if (kept.current && kept.current.id !== route.params.itemId) kept.current = null;
   const close = () =>
     navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Tabs', { screen: 'NeedsYou' });
   const card = useNeedsYouCard(
@@ -601,6 +617,7 @@ function useNeedsYouCard(
   item: NeedsYouItem | null,
   open: ((route: Route) => void) | undefined,
   onDone: (button: PhoneSheetButton) => void,
+  openAfter?: (run: () => void) => void,
 ): OneCardContent | null {
   const { rawLocale } = useI18n();
   const approvalCardWordsHere = approvalCardWords(rawLocale);
@@ -615,13 +632,20 @@ function useNeedsYouCard(
   const navigation = useAppNavigation();
   const feedback = useDecisionFeedback();
   const home = useHomeOverview({ params: { burrow: slug } }, { retry: false });
-  const press = useNeedsYouPress(open);
+  const press = useNeedsYouPress(open, openAfter);
   const promoteAhead = usePromoteAhead(slug);
   const passkey = useBackupPasskeyTap();
   const words = useAgentWords();
   const thingCard = useThingCard();
   const [busy, setBusy] = useState<string | null>(null);
   const [replyDraft, setReplyDraft] = useState('');
+  // A reply typed for one item never shows under another.
+  const itemId = item?.id ?? null;
+  const draftFor = useRef(itemId);
+  if (draftFor.current !== itemId) {
+    draftFor.current = itemId;
+    if (replyDraft) setReplyDraft('');
+  }
   if (!item) return null;
   // An item about one server or connection shows that thing's Dusty card.
   const picture = item.subject ? thingCard(thingId(item.subject.kind, item.subject.id)) : null;

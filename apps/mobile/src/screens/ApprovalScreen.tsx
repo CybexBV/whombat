@@ -47,7 +47,7 @@ import { haptic } from '../ui/haptics';
 import { BackBar, Screen } from '../ui/headers';
 import { bottomPadding } from '../ui/insets';
 import { useLargeText } from '../ui/largeText';
-import { Button, Skeleton, SkeletonRows, ThemedRefreshControl, toneColor } from '../ui/primitives';
+import { Button, Skeleton, SkeletonRows, ThemedRefreshControl, toneTextColor } from '../ui/primitives';
 import { ReadNotice, ReadState, readErrorText, TARGET } from '../ui/readState';
 import { Touchable } from '../ui/Touchable';
 import { showNotice, useDecisionFeedback } from './feedback';
@@ -142,6 +142,13 @@ export function ApprovalScreen({ route, navigation }: Props) {
     else feedback.onText(needsYouWordsHere.failed);
   };
   const answers = model.footer.kind === 'answers' ? model.footer : null;
+  // The button whose answer is on its way shows a spinner; the others wait greyed.
+  const sent = decide.isPending ? decide.variables : undefined;
+  const sending = (decision: 'approve' | 'decline', later?: boolean, scope?: CommandScope) =>
+    !!sent &&
+    sent.decision === decision &&
+    (later === undefined || !!sent.executeAt === later) &&
+    (scope === undefined || sent.scope === scope);
   const editDraft = model.editDraft;
   // A command's yes goes as far as the button said (AC-42), and the note says so: “Allowed for this task. …”.
   const allow = (scope: CommandScope) => {
@@ -251,7 +258,7 @@ export function ApprovalScreen({ route, navigation }: Props) {
                 mono
                 tracking={0.05}
                 // Waiting reads in the status words' warn, which passes on paper (ui-refresh-status.md).
-                color={model.tone === 'warn' ? theme.colors.warnText : toneColor(theme, model.tone)}
+                color={model.tone === 'warn' ? theme.colors.warnText : toneTextColor(theme, model.tone)}
                 accessibilityLiveRegion="polite"
               >
                 {model.label}
@@ -410,7 +417,8 @@ export function ApprovalScreen({ route, navigation }: Props) {
                 paddingHorizontal: 16,
               }}
             >
-              <Text size={15} lh={1.5}>
+              {/* Selectable, as the command is: a line of the mail can be copied. */}
+              <Text size={15} lh={1.5} selectable>
                 {model.content.text}
               </Text>
             </View>
@@ -466,6 +474,7 @@ export function ApprovalScreen({ route, navigation }: Props) {
               variant="secondary"
               size="lg"
               wrap={large}
+              busy={a.id === 'no' ? sending('decline') : sending('approve', a.id === 'later')}
               disabled={decide.isPending || (a.id === 'no' ? !answers?.canDecline : !answers?.canApprove)}
               onPress={() => answer(a.id)}
             />
@@ -491,6 +500,7 @@ export function ApprovalScreen({ route, navigation }: Props) {
             variant="secondary"
             size="lg"
             wrap={large}
+            busy={sending('approve')}
             disabled={!model.footer.canApprove || decide.isPending}
             onPress={() => {
               haptic('approve');
@@ -503,6 +513,7 @@ export function ApprovalScreen({ route, navigation }: Props) {
             variant="secondary"
             size="lg"
             wrap={large}
+            busy={sending('decline')}
             disabled={!model.footer.canDecline || decide.isPending}
             onPress={() => decide.mutate({ number, decision: 'decline' })}
             style={large ? undefined : { flex: 1 }}
@@ -518,6 +529,7 @@ export function ApprovalScreen({ route, navigation }: Props) {
               variant="secondary"
               size="lg"
               wrap={large}
+              busy={sending('approve', undefined, c.scope)}
               disabled={!choose.canApprove || decide.isPending}
               onPress={() => allow(c.scope)}
             />
@@ -527,6 +539,7 @@ export function ApprovalScreen({ route, navigation }: Props) {
             variant="secondary"
             size="lg"
             wrap={large}
+            busy={sending('decline')}
             disabled={!choose.canDecline || decide.isPending}
             onPress={() => decide.mutate({ number, decision: 'decline' })}
           />
@@ -537,7 +550,8 @@ export function ApprovalScreen({ route, navigation }: Props) {
             label={tClient('inbox.ignore.undo')}
             variant="quiet"
             size="lg"
-            disabled={!model.footer.canUndo}
+            busy={undo.isPending}
+            disabled={!model.footer.canUndo || undo.isPending}
             accessibilityHint={tMobile('screens.returns-the-request-to-waiting-for-a-person')}
             onPress={() => undo.mutate({ number })}
             style={{ flex: 1 }}

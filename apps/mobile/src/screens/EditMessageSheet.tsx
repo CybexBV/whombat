@@ -7,10 +7,11 @@
 import { autocorrectComposerMention, composerText } from '@whombat/client';
 import type { MentionTarget } from '@whombat/core';
 import { useEffect, useRef, useState } from 'react';
-import { TextInput, View } from 'react-native';
+import { View } from 'react-native';
 import { canSaveEdit, editProblem } from '../data/messageActions';
 import { useI18n, useMobileT } from '../i18n';
 import { Text } from '../theme/Text';
+import { TextInput } from '../theme/TextInput';
 import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
 import { keepCaret } from '../ui/chat';

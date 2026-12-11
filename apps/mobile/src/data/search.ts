@@ -49,6 +49,7 @@ export function searchCopy(locale?: string) {
     failedTitle: t('search.searchCopy.failedTitle'),
     failedBody: t('search.searchCopy.failedBody'),
     retry: t('search.searchCopy.retry'),
+    partial: t('search.searchCopy.partial'),
     waiting: t('search.searchCopy.waiting'),
     working: (assistant: string) => t('search.searchCopy.working', { assistant }),
     noReplies: t('search.searchCopy.noReplies'),
@@ -234,7 +235,8 @@ export type SearchView =
   | { kind: 'loading'; query: string }
   | { kind: 'failed' }
   | { kind: 'none'; query: string }
-  | { kind: 'results'; count: number; groups: SearchResultGroup[] };
+  /** `partial`: a read failed, so what it would have found is missing; what the others found shows. */
+  | { kind: 'results'; count: number; groups: SearchResultGroup[]; partial?: boolean };
 
 export function searchView(input: {
   query: string;
@@ -245,10 +247,11 @@ export function searchView(input: {
 }): SearchView {
   const query = input.query.trim();
   if (!queryWords(query).length) return { kind: 'empty' };
-  if (input.failed) return { kind: 'failed' };
-  if (input.loading) return { kind: 'loading', query };
   const groups = searchMatches(input.entries, query, input.locale);
   const count = groups.reduce((n, g) => n + g.rows.length, 0);
+  // One read failing hides only what it would have found: the settings, places and the reads that came still show.
+  if (input.failed) return count ? { kind: 'results', count, groups, partial: true } : { kind: 'failed' };
+  if (input.loading) return { kind: 'loading', query };
   return count ? { kind: 'results', count, groups } : { kind: 'none', query };
 }
 

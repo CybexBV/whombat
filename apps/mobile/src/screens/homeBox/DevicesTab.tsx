@@ -18,10 +18,11 @@ import {
 import { homeBoxQueryKey, type useHomeDevices } from '@whombat/client/home-box/react';
 import { homeDiscoveryWords } from '@whombat/client/home-box-app';
 import { useEffect, useState } from 'react';
-import { TextInput, View } from 'react-native';
+import { View } from 'react-native';
 import { homeDevicesInput, homeDevicesPages } from '../../data/homeSection';
 import { useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
+import { TextInput } from '../../theme/TextInput';
 import { useTheme } from '../../theme/theme';
 import { textMetrics } from '../../theme/type';
 import { Search, X } from '../../ui/icons';

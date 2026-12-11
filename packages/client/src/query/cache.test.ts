@@ -1,6 +1,13 @@
-import { QueryCache, QueryClient, QueryObserver } from '@tanstack/query-core';
+import { focusManager, QueryCache, QueryClient, QueryObserver } from '@tanstack/query-core';
 import { describe, expect, it, vi } from 'vitest';
-import { cachedData, endpointQueries, patchEndpoint, refetchOwedReads } from './cache';
+import {
+  cachedData,
+  endpointQueries,
+  invalidateAfterFetch,
+  isDocumentHidden,
+  patchEndpoint,
+  refetchOwedReads,
+} from './cache';
 import { endpointScope, QUERY_ROOT } from './keys';
 
 const key = (id: string, conversationId = 'cnv_chat', infinite = false) =>
@@ -196,5 +203,42 @@ describe('reads owed when the connection opens', () => {
     // Out of view (disabled): it catches up as it comes into view.
     expect(asked).toEqual(['owed']);
     for (const off of offs) off();
+  });
+});
+
+describe('background invalidation deferral without DOM', () => {
+  it('defers refetches while focusManager is unfocused and flushes when focus returns', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
+    let fetches = 0;
+    const queryKey = key('messages.list', 'cnv_bg');
+    qc.setQueryData(queryKey, { count: 0 });
+    const off = new QueryObserver(qc, {
+      queryKey,
+      refetchOnWindowFocus: false,
+      queryFn: () => {
+        fetches += 1;
+        return { count: fetches };
+      },
+    }).subscribe(() => {});
+    const query = qc.getQueryCache().find({ queryKey });
+    if (!query) throw new Error('expected cached query');
+    try {
+      expect(isDocumentHidden()).toBe(false);
+      focusManager.setFocused(false);
+      expect(isDocumentHidden()).toBe(true);
+
+      invalidateAfterFetch(qc, [query]);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(fetches).toBe(0);
+      expect(query.state.isInvalidated).toBe(true);
+
+      focusManager.setFocused(true);
+      await vi.waitFor(() => expect(fetches).toBe(1));
+      expect(qc.getQueryData(queryKey)).toEqual({ count: 1 });
+    } finally {
+      focusManager.setFocused(undefined);
+      off();
+    }
   });
 });

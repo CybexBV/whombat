@@ -4,9 +4,10 @@ import {
   createSecureSession,
   type ResourceRef,
   type ResourceStream,
+  StreamError,
 } from '@whombat/client/session';
 import { sha256Hex } from '@whombat/core/audit';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   clearResourceFiles,
   type FileApi,
@@ -113,6 +114,134 @@ describe('mobile files through the session', () => {
     );
     clearResourceFiles(fs.api);
     expect(fs.files.size).toBe(0);
+  });
+
+  it('deduplicates concurrent downloads for the same target and lets one caller abort without cancelling the other', async () => {
+    const fs = memoryFs();
+    const bytes = data(4096);
+    let openCalls = 0;
+    let releaseChunk!: () => void;
+    const openedPartUris: string[] = [];
+    const origOpen = fs.api.open;
+    fs.api.open = (uri, mode) => {
+      if (mode === 'w') openedPartUris.push(uri);
+      return origOpen(uri, mode);
+    };
+    const session = {
+      async openResource(_ref: ResourceRef, o?: { signal?: AbortSignal }) {
+        openCalls += 1;
+        async function* chunks() {
+          yield bytes.slice(0, 2048);
+          await new Promise<void>((ok) => {
+            releaseChunk = ok;
+          });
+          if (o?.signal?.aborted) throw new Error('aborted');
+          yield bytes.slice(2048);
+        }
+        return {
+          meta: { contentType: 'image/png', size: bytes.byteLength, name: 'a.png', sha256: null },
+          chunks: chunks(),
+          cancel: () => {},
+          summary: () => null,
+        } satisfies ResourceStream;
+      },
+    } as unknown as ApplianceSession;
+
+    const ref = { kind: 'attachment' as const, burrow: 'b', attachmentId: 'att_dedup' };
+    const ac1 = new AbortController();
+    const ac2 = new AbortController();
+    const p1 = resourceToCacheFile(fs.api, session, ref, { scope: 's1', name: 'a.png', signal: ac1.signal });
+    const p2 = resourceToCacheFile(fs.api, session, ref, { scope: 's1', name: 'a.png', signal: ac2.signal });
+
+    await vi.waitFor(() => expect(releaseChunk).toBeDefined());
+    expect(openCalls).toBe(1);
+    expect(openedPartUris).toHaveLength(1);
+    expect(openedPartUris[0]).toMatch(/\.part\.\d+$/);
+
+    // Caller 1 aborts; caller 2 keeps going and finishes cleanly.
+    ac1.abort(new Error('caller 1 gone'));
+    await expect(p1).rejects.toThrow('caller 1 gone');
+    releaseChunk();
+    const uri = await p2;
+    expect(fs.files.get(uri)).toEqual(bytes);
+    expect([...fs.files.keys()].some((k) => k.includes('.part'))).toBe(false);
+  });
+
+  it('retries once on StreamError(lost) with a fresh temp file unless aborted', async () => {
+    const fs = memoryFs();
+    const bytes = data(2048);
+    let attempts = 0;
+    const openedPartUris: string[] = [];
+    const origOpen = fs.api.open;
+    fs.api.open = (uri, mode) => {
+      if (mode === 'w') openedPartUris.push(uri);
+      return origOpen(uri, mode);
+    };
+    const session = {
+      async openResource() {
+        attempts += 1;
+        async function* chunks() {
+          yield bytes.slice(0, 512);
+          if (attempts === 1) throw new StreamError('lost', 'connection dropped');
+          yield bytes.slice(512);
+        }
+        return {
+          meta: { contentType: 'image/png', size: bytes.byteLength, name: 'retry.png', sha256: null },
+          chunks: chunks(),
+          cancel: () => {},
+          summary: () => null,
+        } satisfies ResourceStream;
+      },
+    } as unknown as ApplianceSession;
+
+    const ref = { kind: 'attachment' as const, burrow: 'b', attachmentId: 'att_retry' };
+    const uri = await resourceToCacheFile(fs.api, session, ref, { scope: 's1', name: 'retry.png' });
+    expect(attempts).toBe(2);
+    expect(openedPartUris).toHaveLength(2);
+    expect(openedPartUris[0]).not.toBe(openedPartUris[1]);
+    expect(fs.files.get(uri)).toEqual(bytes);
+    expect([...fs.files.keys()].some((k) => k.includes('.part'))).toBe(false);
+  });
+
+  it('cleans up the temp file and cancels the stream when the sole caller aborts', async () => {
+    const fs = memoryFs();
+    let cancelled = false;
+    let streamSignal: AbortSignal | undefined;
+    let release!: () => void;
+    const session = {
+      async openResource(_ref: ResourceRef, o?: { signal?: AbortSignal }) {
+        streamSignal = o?.signal;
+        async function* chunks() {
+          yield data(512);
+          await new Promise<void>((ok) => {
+            release = ok;
+          });
+        }
+        return {
+          meta: { contentType: 'image/png', size: 1024, name: 'abort.png', sha256: null },
+          chunks: chunks(),
+          cancel: () => {
+            cancelled = true;
+          },
+          summary: () => null,
+        } satisfies ResourceStream;
+      },
+    } as unknown as ApplianceSession;
+
+    const ref = { kind: 'attachment' as const, burrow: 'b', attachmentId: 'att_abort' };
+    const ac = new AbortController();
+    const p = resourceToCacheFile(fs.api, session, ref, {
+      scope: 's1',
+      name: 'abort.png',
+      signal: ac.signal,
+    });
+    await vi.waitFor(() => expect(release).toBeDefined());
+    ac.abort(new Error('stop'));
+    await expect(p).rejects.toThrow('stop');
+    expect(streamSignal?.aborted).toBe(true);
+    release();
+    await vi.waitFor(() => expect(fs.files.size).toBe(0));
+    expect(cancelled).toBe(true);
   });
 });
 
