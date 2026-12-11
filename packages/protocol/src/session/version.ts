@@ -419,20 +419,6 @@ export const HOME_SCREEN_CONTROL_MINOR = 121;
 export const HOME_SCREEN_SCENES_MINOR = 123;
 
 /**
- * Session protocol minor (major 5) whose box posts Whombat Home rule and scene drafts as `homebox_draft` cards and
- * records the owner's decision (`messages.decideHomeBoxDraft`; docs/decisions/home.md HOM-108).
- */
-export const HOME_DRAFT_CARD_MINOR = 124;
-
-/**
- * Session protocol minor (major 5) whose box answers Home API 2.4's own calls in `homeBox.call` for its owner: the Home
- * Assistant connections it has, each tested live (`ha.candidates`), and a new token for a Home box it links, minted in
- * one of them and given once to the person's app (`ha.handOver`), which the box keeps nowhere (docs/decisions/home.md
- * HOM-123…). An app offers the move from Home Assistant through a box only at this minor or later.
- */
-export const HOME_HA_HANDOVER_MINOR = 125;
-
-/**
  * Session protocol minor (major 5) whose box answers `ha.candidates` and `ha.handOver` in `homeBox.call` for its owner
  * with no link to the Home box: the person's app asks each Whombat of theirs it holds a session with for the Home
  * Assistants it reaches, and has one mint a token named after the home (`ha.handOver`'s `home`), which the app gives

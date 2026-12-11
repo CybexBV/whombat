@@ -21,6 +21,7 @@ import {
   SceneDraft,
   SceneRow,
   ScenesList,
+  sceneEditRefusal,
   UNITS_BEFORE_2_8,
 } from '../src/v2/index.js';
 
@@ -583,5 +584,54 @@ describe('Home API 2.8: rules with mode, presence and notify', () => {
       { value: 'hue-living-lamp.colour', outcome: 'confirmed', reading: null },
       { value: 'hue-living-lamp.temp', outcome: 'confirmed', reading: null },
     ]);
+
+    // 5. 2.7 askers are refused from editing scenes containing 2.8 colours or sending colour values.
+    expect(sceneEditRefusal([onSet, colourSet], 7, HOME_API)).toEqual({
+      code: 'unsupported_version',
+      homeBox: HOME_API,
+      whoMustUpdate: 'whombat',
+    });
+    expect(sceneEditRefusal([onSet, colourSet], 8, HOME_API)).toBeNull();
+    expect(sceneEditRefusal([onSet], 7, HOME_API)).toBeNull();
+
+    const sceneDraftColour = readCall(
+      'home_box',
+      'scenes.draft',
+      { name: 'Warm', room: 'living', sets: [colourSet] },
+      7,
+      8,
+    );
+    expect(sceneDraftColour).toEqual({ ok: false, error: { code: 'invalid_input', paths: ['sets'] } });
+    expect(
+      readCall('home_box', 'scenes.draft', { name: 'Warm', room: 'living', sets: [colourSet] }, 8, 8).ok,
+    ).toBe(true);
+
+    const controlColour = readCall(
+      'home_box',
+      'control',
+      {
+        device: 'hue-living-lamp',
+        control: 'colour',
+        value: { hue: 38, saturation: 65 },
+        request: 'req_12345678',
+      },
+      7,
+      8,
+    );
+    expect(controlColour).toEqual({ ok: false, error: { code: 'invalid_input', paths: ['value'] } });
+    expect(
+      readCall(
+        'home_box',
+        'control',
+        {
+          device: 'hue-living-lamp',
+          control: 'colour',
+          value: { hue: 38, saturation: 65 },
+          request: 'req_12345678',
+        },
+        8,
+        8,
+      ).ok,
+    ).toBe(true);
   });
 });

@@ -91,8 +91,16 @@ export const ThingPageLink = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('tab'), label: z.string().min(1).max(30), tab: ThingPageKey }),
   /** Opens a page of the app (a server, a guest, a chat). */
   z.object({ kind: z.literal('href'), label: z.string().min(1).max(30), href: HomeHref }),
-  /** Opens an outside page in a new tab (the service's own web page). */
-  z.object({ kind: z.literal('url'), label: z.string().min(1).max(30), url: z.string().url().max(500) }),
+  /** Opens an outside page in a new tab (the service's own web page; http/https only). */
+  z.object({
+    kind: z.literal('url'),
+    label: z.string().min(1).max(30),
+    url: z
+      .string()
+      .url()
+      .max(500)
+      .refine((value) => /^https?:\/\//i.test(value), 'must be an http or https URL'),
+  }),
 ]);
 export type ThingPageLink = z.infer<typeof ThingPageLink>;
 
