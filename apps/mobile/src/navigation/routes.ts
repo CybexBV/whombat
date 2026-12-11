@@ -173,8 +173,7 @@ export type RootStackParamList = {
    * Managed only (AP-27): This Whombat's older names — the Overview (`Whombat`, where pushes about the Whombat itself
    * land; How it's doing now), Devices (Sign-in and security, `at` opening it at a section) — beside Backups (`setUp`
    * opens the destination form at once) and the backup file (on a Whombat with `backup.file`: download a file of what
-   * you choose, restore from one; backup-file-android.md AP-1211). The one-time params are dropped once the screen read
-   * them.
+   * you choose, restore from one; backup-file-android.md AP-1211). The one-time params are dropped once read.
    */
   Whombat: undefined;
   /** `bringBack`: a bring back waits (the Inbox's Finish, `finish`, or Try again, `again`): its flow opens where it stands. */
@@ -256,13 +255,12 @@ export type RootStackParamList = {
    * language, Sign-in and security (on a Whombat the same page as `Devices`, `at` opening it at its passkeys), AI and
    * model (`SettingsAi`), What the assistant may do, Skills and prompts, How it's doing, Network and access, Updates,
    * Voice and devices and Help and about. Connections, Shared links, Backups, Screens and News and weather are their
-   * own screens.
+   * own screens, and so is `Account`, what is the person's and not one box's (docs/decisions/multi-box.md).
    */
   SettingsProfile: undefined;
   SettingsNotifications: undefined;
   SettingsLook: undefined;
   SettingsSecurity: { at?: 'passkeys' } | undefined;
-  /** The person's account (docs/decisions/multi-box.md): email, your passkey, Whombat Link, signing out. */
   Account: undefined;
   /** Settings → People, the owner's (members-channels.md): invitations and members. */
   SettingsPeople: undefined;
@@ -275,11 +273,10 @@ export type RootStackParamList = {
   SettingsUpdates: undefined;
   SettingsHardware: DemoStates | undefined;
   /**
-   * Whombat Home's section, read only: a page pushed over the tabs from Places while a
-   * Home box is paired; `tab` the one open (`rooms`, `devices`, `energy`, `compare`; Rooms by default), `back` the
-   * “‹ …” label. A room of the Home box and one of its devices, `back` naming the page they were opened from. They
-   * have no screen id: each opens as a page of its own, since bringing one already open below back to the top froze
-   * the iPhone's screen stack.
+   * Whombat Home's section, read only: a page pushed over the tabs from Places while a Home box is paired; `tab` the one
+   * open (`rooms`, `devices`, `energy`, `compare`; Rooms by default), `back` the “‹ …” label. A room of the Home box and
+   * one of its devices, `back` naming the page they were opened from. They have no screen id: each opens as a page of its
+   * own, since bringing one already open below back to the top froze the iPhone's screen stack.
    */
   Home: { tab?: string; back?: string } | undefined;
   /** `homeBox`: the Home box whose page this is, when it was opened from that Home box's own pages. */
