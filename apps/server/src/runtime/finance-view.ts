@@ -53,7 +53,7 @@ export type FinanceViewTurn = Pick<
   | 'runId'
   | 'search'
   | 'fromDesk'
-> & { finance?: boolean };
+> & { finance?: boolean; alsoApprovalIds?: string[] };
 
 /**
  * Whether the turn has what Finance gave back in view, in full (see the file comment): it holds it, and it may read it.
@@ -78,7 +78,8 @@ async function financeHeld(db: Queryable, turn: FinanceViewTurn, session: string
     .limit(1);
   if (ran) return true;
   if (session && (await financeHeldIn(db, turn, session))) return true;
-  if (turn.approvalId && (await financeApproval(db, turn.approvalId))) return true;
+  const carried = [turn.approvalId, ...(turn.alsoApprovalIds ?? [])].filter((id): id is string => !!id);
+  if (carried.length && (await financeApproval(db, carried))) return true;
   return financeMessagesInView(db, turn);
 }
 
@@ -118,17 +119,19 @@ export async function financeTurnNow(
   return true;
 }
 
-async function financeApproval(db: Queryable, approvalId: string): Promise<boolean> {
+/** Whether any of the approvals a turn carries on after is a Finance card. */
+async function financeApproval(db: Queryable, approvalIds: string[]): Promise<boolean> {
   const [row] = await db
     .select({ id: approvals.id })
     .from(approvals)
     .where(
       and(
-        eq(approvals.id, approvalId),
+        inArray(approvals.id, approvalIds),
         sql`${approvals.action}->>'type' = 'custom'`,
         sql`jsonb_typeof(${approvals.action}->'params'->'data'->'finance') = 'string'`,
       ),
-    );
+    )
+    .limit(1);
   return !!row;
 }
 

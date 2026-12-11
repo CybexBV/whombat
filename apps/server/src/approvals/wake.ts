@@ -3,7 +3,8 @@
  * trigger `approval_granted` in the approval's conversation and thread (the card's), for the person the asking turn was
  * for, carrying the approval (`DispatchContext.grantedApproval`) so the agent may now do it. A queued reply turn of the
  * agent there for that person takes the wake over; a live turn already carrying on after the same approval gets no
- * second one.
+ * second one. Plain `custom` yeses given while such a turn waits go with it (`DispatchContext.alsoApproved`), so a
+ * person approving several cards at once wakes the agent once.
  */
 import type { Approval } from '@whombat/core';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -45,6 +46,9 @@ export const wakeForApproval = defineCommand({
       trigger: 'approval_granted',
       coalesce: true,
       approvalId: row.id,
+      // A plain yes (nothing run for it, no result to read) may share a waiting turn with other such yeses: a person
+      // approving a row of cards wakes the agent once, not once per card.
+      together: row.action.type === 'custom' && !row.command && !row.resultEnc,
       runId,
     });
   },

@@ -2,8 +2,8 @@
  * Waking an agent without a message (a turn nobody typed): the person's yes or no to a Vault ask (vault.md VT-32) and
  * their yes to what the agent asked for (docs/decisions/essentials-agents.md EA-07, trigger `approval_granted`).
  */
-import { type ChatRuntime, type DispatchTrigger, newId, quietTurn } from '@whombat/core';
-import { and, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
+import { ALSO_APPROVED_MAX, type ChatRuntime, type DispatchTrigger, newId, quietTurn } from '@whombat/core';
+import { and, eq, inArray, isNull, notInArray, or, type SQL, sql } from 'drizzle-orm';
 import { isChannel } from '../chats/rooms';
 import { dispatchRuntimeFor } from '../chats/thread-runtime';
 import type { ApplyContext } from '../commit/types';
@@ -125,6 +125,12 @@ export interface QuietWake {
   /** The approval the turn carries on after (EA-07): stored on the dispatch, its context gets `grantedApproval`. */
   approvalId?: string | null;
   /**
+   * The approval is a plain yes the agent acts on itself (a `custom` ask with nothing run for it and no result kept):
+   * it may join a queued turn carrying another such approval, so yeses given together wake the agent once. Approvals
+   * with handling of their own (a push, a call's result) keep a turn each.
+   */
+  together?: boolean;
+  /**
    * A live run the turn carries on (vault-asks.md VA-03): a run turn of it (mode `run`, with the run's checkout), which
    * only a queued turn of the same run takes over.
    */
@@ -164,8 +170,9 @@ async function wakeAsked(tx: ApplyContext['tx'], args: QuietWake): Promise<Asked
 /**
  * Wakes an agent in a conversation for a person without a message (VT-32, EA-07): a queued dispatch for the same agent,
  * conversation, thread and person takes it over when `coalesce` (else a new one is queued); one in another thread never
- * does, as that thread's turn may run beside this one's (hermes-native.md HN-T04). Null when it can't be woken there
- * (not a conversation of the burrow).
+ * does, as that thread's turn may run beside this one's (hermes-native.md HN-T04). An approval joins such a turn only as
+ * `approvalJoins` allows; a plain yes joining one carrying another is kept among its `also_approval_ids`. Null when it
+ * can't be woken there (not a conversation of the burrow).
  */
 export async function wakeQuietly(
   ctx: ApplyContext,
@@ -189,7 +196,11 @@ export async function wakeQuietly(
   const [queued] = args.own
     ? []
     : await tx
-        .select({ id: dispatches.id, approvalId: dispatches.approvalId })
+        .select({
+          id: dispatches.id,
+          approvalId: dispatches.approvalId,
+          alsoApprovalIds: dispatches.alsoApprovalIds,
+        })
         .from(dispatches)
         .where(
           and(
@@ -217,13 +228,23 @@ export async function wakeQuietly(
             asked.askedById ? eq(dispatches.askedById, asked.askedById) : isNull(dispatches.askedById),
             // A wake from the desk never joins a turn from the phone, nor the other way round (desk/origin.ts).
             origin === null ? sql`false` : eq(dispatches.fromDesk, origin),
+            args.approvalId ? approvalJoins(args.approvalId, args.together === true) : undefined,
           ),
         )
+        .orderBy(dispatches.createdAt)
         .limit(1);
-  // A queued turn carrying on after another approval keeps it; a new one is queued for this one.
-  if (queued && (!args.approvalId || !queued.approvalId || queued.approvalId === args.approvalId)) {
+  if (queued) {
     if (args.approvalId && !queued.approvalId)
       await tx.update(dispatches).set({ approvalId: args.approvalId }).where(eq(dispatches.id, queued.id));
+    else if (
+      args.approvalId &&
+      queued.approvalId !== args.approvalId &&
+      !queued.alsoApprovalIds.includes(args.approvalId)
+    )
+      await tx
+        .update(dispatches)
+        .set({ alsoApprovalIds: sql`array_append(${dispatches.alsoApprovalIds}, ${args.approvalId})` })
+        .where(eq(dispatches.id, queued.id));
     return { dispatchId: queued.id, created: false };
   }
   const id = newId('dispatch');
@@ -293,7 +314,32 @@ export async function wakeQuietly(
   return { dispatchId: id, created: true };
 }
 
-/** A live turn of the agent already carrying on after this approval (EA-07: never a second wake for it). */
+/**
+ * Which queued turn an approval's wake may join: one carrying on after no approval or after this one. A plain yes
+ * (`together`) also joins one carrying on after another `custom` ask, up to as many as a turn's context holds, so
+ * yeses given together wake the agent once. A turn carrying an approval with handling of its own (a push, a merge, a
+ * call's result) stays that approval's alone, and such an approval gets a turn of its own.
+ */
+function approvalJoins(approvalId: string, together: boolean): SQL | undefined {
+  const own = or(
+    isNull(dispatches.approvalId),
+    eq(dispatches.approvalId, approvalId),
+    sql`${approvalId} = any(${dispatches.alsoApprovalIds})`,
+  );
+  if (!together) return own;
+  return or(
+    own,
+    and(
+      sql`cardinality(${dispatches.alsoApprovalIds}) < ${ALSO_APPROVED_MAX}`,
+      sql`exists (select 1 from ${approvals} where ${approvals.id} = ${dispatches.approvalId} and ${approvals.action}->>'type' = 'custom')`,
+    ),
+  );
+}
+
+/**
+ * A live turn of the agent already carrying on after this approval, as its own or among the yeses it took with it
+ * (EA-07: never a second wake for it).
+ */
 export async function liveTurnForApproval(
   ctx: Pick<ApplyContext, 'tx'>,
   approvalId: string,
@@ -304,7 +350,7 @@ export async function liveTurnForApproval(
     .from(dispatches)
     .where(
       and(
-        eq(dispatches.approvalId, approvalId),
+        or(eq(dispatches.approvalId, approvalId), sql`${approvalId} = any(${dispatches.alsoApprovalIds})`),
         eq(dispatches.agentId, agentId),
         inArray(dispatches.state, ['queued', 'claimed', 'running']),
       ),

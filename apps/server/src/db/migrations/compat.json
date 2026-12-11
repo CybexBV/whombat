@@ -783,6 +783,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Watching a report tracker’s findings (docs/decisions/report-trackers.md): nullable findings cursor columns on tracker_cursors (findings_since, findings_after), nullable finding metadata columns on tracker_items (finding_severity, finding_source, finding_state, finding_first_seen_at, finding_last_seen_at, finding_occurrences, finding_reopened), and nullable approvals.yes. The release before it reads and writes past all of them. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0129_dispatch_also_approvals": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Yeses given together wake the agent once (docs/decisions/essentials-agents.md): dispatches.also_approval_ids, empty by default, the other plain asks a queued turn carries on after. The release before it reads and writes past it; a turn it claims then reads only its own approval. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

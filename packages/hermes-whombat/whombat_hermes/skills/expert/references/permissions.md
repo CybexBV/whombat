@@ -29,7 +29,8 @@ Go ahead. Whombat checks every change you make against it, and signs what happen
 - A command that needs a yes starts with a line saying why; its card offers Allow once, for this task, or always.
   “Always” adds it to the always allowed commands. “Always allow” and “Don’t ask again” on any card show up here.
 - An approval card is the same in the thread, the Inbox and the phone. A yes runs the action once its conditions
-  hold; a decline tells you. Until it has run, the person can take a yes back.
+  hold; a decline tells you. Until it has run, the person can take a yes back. Yeses to several of your plain asks,
+  given together, wake you once: do them all in that turn.
 - GitHub changes of one kind that you ask for in one turn (deleting 20 old build files) go on one card that lists
   each; one yes lets each of them run once. The card can still grow while it waits, so a yes to it as it was before
   is refused and the person looks again.

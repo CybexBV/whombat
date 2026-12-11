@@ -726,14 +726,17 @@ describe('durable reconciliation after asynchronous work', () => {
     expect((await runRow(f.runId))?.attention).toBeNull();
     for (const ask of asks)
       await t.commit(IDS.mara, decideApproval, { number: ask.number, decision: 'approve' });
+    // Both yeses, given together, carry on in one run turn.
     const followups = await queuedFor(f.runId);
-    expect(followups).toHaveLength(2);
+    expect(followups).toHaveLength(1);
     for (const followup of followups) {
       expect(followup).toMatchObject({
         mode: 'run',
         runId: f.runId,
         threadRootId: f.askedId,
         trigger: 'approval_granted',
+        approvalId: asks[0]?.approvalId,
+        alsoApprovalIds: [asks[1]?.approvalId],
       });
       await end(followup.id);
     }

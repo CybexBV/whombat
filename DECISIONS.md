@@ -67,6 +67,7 @@ decision gets a row in the section it belongs to.
 | DGR-69, DGR-70 | A release ships Digger Whombat's own skills beside its bundle; the review's budget counts only uncached input, as Hermes's. (`digger.md`) |
 | EA-13 | A rate limit ends a turn as a passing failure that is tried again, never as a used-up plan, for Hermes and Digger alike. (`essentials-agents.md`) |
 | EA-14 | The agent takes back its own waiting asks with `withdraw_approval`; each card then reads “taken back”, with no notice and no wake. (`essentials-agents.md`) |
+| EA-15 | Yeses to the agent's plain asks given while its turn still waits join that turn, so approving a row of cards wakes it once. (`essentials-agents.md`) |
 | HU-01…HU-07, HU-09, HU-10 | Hermes updates only to versions Whombat tested, inside a release; there is no update button. (`hermes-updates.md`) |
 | CDS-01…CDS-03 | Claude subscriptions use Nous's DirectSDK on unpatched Hermes, or Digger's TypeScript port on both Claude forms behind `diggerNewChats`. (`claude-directsdk.md`, `digger.md`) |
 | CDS-05, HU-11 | DirectSDK is the version the pinned Hermes release names; the Hermes job moves both together. (`claude-directsdk.md`) |

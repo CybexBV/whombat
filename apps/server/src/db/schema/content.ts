@@ -212,6 +212,12 @@ export const dispatches = pgTable(
      * approval.
      */
     approvalId: text('approval_id'),
+    /**
+     * More yeses this turn carries on after, given while it waited (domain/wake.ts): plain asks the agent does itself,
+     * which join a queued turn carrying another such ask so yeses given together wake it once. Its context gets them
+     * as `alsoApproved`; empty for every other turn.
+     */
+    alsoApprovalIds: text('also_approval_ids').array().notNull().default(sql`'{}'::text[]`),
     /** A `retry` turn: the failed dispatch it tries again (`DispatchContext.retry`, EA-09). */
     retryOfId: text('retry_of_id'),
     /**

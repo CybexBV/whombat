@@ -115,7 +115,10 @@ answer is lost retain the redacted-result behavior.
   steps follow as for any no, without a notice in the thread or a wake. `decidedById === requesterId` marks it
   (`takenBack` in core): every surface says “taken back”, and it can't be undone.
 - Approvals retain their asking dispatch and run. A yes wakes the agent that asked in the card's thread with the
-  approval in its context; a decline tells it too. A live run continues in run mode; a pause or take over holds the
+  approval in its context; a decline tells it too. Plain yeses (a `custom` ask with nothing run for it and no result
+  kept) given while such a turn still waits join it (`dispatches.also_approval_ids`, `DispatchContext.alsoApproved`),
+  so a person approving a row of cards wakes the agent once; an approval with handling of its own (a push, a merge,
+  a call's result) keeps a turn of its own. A live run continues in run mode; a pause or take over holds the
   continuation. Approval changes advance linked activity revisions and publish their derived state to open feeds.
 - Approval lists and inboxes resolve connection argument previews in one batch per page, with each approval's
   visibility and decider checks intact.

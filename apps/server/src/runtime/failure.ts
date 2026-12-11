@@ -308,6 +308,7 @@ async function requeueAfterLimit(
       planId: row.planId,
       planStepId: row.planStepId,
       approvalId: row.approvalId,
+      alsoApprovalIds: row.alsoApprovalIds,
       retryOfId: row.id,
       requeuedFor: 'usage_limit',
       notBefore,
@@ -522,6 +523,7 @@ async function queueRetry(
       planId: row.planId,
       planStepId: row.planStepId,
       approvalId: row.approvalId,
+      alsoApprovalIds: row.alsoApprovalIds,
       // A scheduled turn tried again still carries its schedule (resourceful-agents.md RA-30).
       scheduleId: row.scheduleId,
       retryOfId: row.id,
