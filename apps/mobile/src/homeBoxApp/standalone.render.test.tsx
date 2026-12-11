@@ -21,6 +21,9 @@ import {
 } from '@whombat/client/home-box-app';
 import { createFakeHomeApp } from '@whombat/client/home-box-app/fake';
 import {
+  type LinkAccount,
+  linkExtraBoxLine,
+  linkOfferOf,
   type PasskeyPlatform,
   type PersonalPasskeyListStore,
   SUBSCRIPTION_TERMS_VERSION,
@@ -411,6 +414,39 @@ describe('the own Link’s account code', () => {
     await screen.settle();
     expect(confirm).toHaveBeenCalledWith('KXQM-TRVW', { version: SUBSCRIPTION_TERMS_VERSION });
     expect(screen.texts()).toContain(S.added);
+    await screen.unmount();
+  });
+
+  it('says what one more box adds before the person adds it, when the price already covers their boxes', async () => {
+    const lookup = vi.fn<HomeAccount['lookup']>(async (code) => ({
+      code,
+      name: 'Linden Lane',
+      expiresAt: 1_790_000_000,
+      linked: false,
+      trial: false,
+    }));
+    const account: Pick<LinkAccount, 'plan' | 'offer'> = {
+      plan: {
+        state: 'active',
+        trialEndsAt: null,
+        currentPeriodEnd: 1_790_000_000,
+        cancelAtPeriodEnd: false,
+        trialAvailable: false,
+        boxes: 3,
+        interval: 'month',
+      },
+      offer: linkOfferOf(null),
+    };
+    const here = hereWithLink({ on: true, state: 'connecting', since: null, pending: PENDING });
+    const screen = await renderOnPhone(
+      <HomeAccountContext.Provider value={{ lookup, confirm: vi.fn(), plan: async () => account }}>
+        <OwnLinkPart here={here} offerLink />
+      </HomeAccountContext.Provider>,
+    );
+    await screen.settle();
+    const extra = linkExtraBoxLine(account.plan, account.offer, 'en');
+    expect(extra).toContain('€1.50 a month');
+    expect(screen.texts()).toContain(extra);
     await screen.unmount();
   });
 

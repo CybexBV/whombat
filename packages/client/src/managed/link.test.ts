@@ -22,6 +22,7 @@ import {
   LINK_CLAIM_URL_GRACE_MS,
   LINK_ORG_NAME,
   linkAccountErrorText,
+  linkAddBoxLine,
   linkBoxClaimUrl,
   linkBoxesInOrder,
   linkBoxOpenUrl,
@@ -331,6 +332,19 @@ describe('the price, the year and free time (one-environment.md)', () => {
       interval: 'month',
       country: 'DE',
     });
+  });
+});
+
+describe('what the code’s box adds, before the person confirms it', () => {
+  const paid = plan({ state: 'active', boxes: 3, interval: 'month', trialAvailable: false });
+  it('says it once the price covers as many boxes as the account has', () => {
+    expect(linkAddBoxLine({ trial: false }, paid, LINK_OFFER_DEFAULT, 'en')).toContain('€1.50 a month');
+  });
+  it('says nothing during the free month, without a plan, or when nothing is paid', () => {
+    expect(linkAddBoxLine({ trial: true }, paid, LINK_OFFER_DEFAULT, 'en')).toBeNull();
+    expect(linkAddBoxLine({ trial: false }, null, LINK_OFFER_DEFAULT, 'en')).toBeNull();
+    const freeForGood = plan({ ...paid, discount: { percentOff: 100, endsAt: null, code: null } });
+    expect(linkAddBoxLine({ trial: false }, freeForGood, LINK_OFFER_DEFAULT, 'en')).toBeNull();
   });
 });
 

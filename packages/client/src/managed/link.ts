@@ -20,7 +20,7 @@ import {
   type LinkInterval,
 } from './control';
 import { licenceDay } from './licence';
-import { type LinkOffer, linkEarlierPrice, linkPriceWords } from './link-offer';
+import { type LinkOffer, linkEarlierPrice, linkExtraBoxLine, linkPriceWords } from './link-offer';
 
 /**
  * The words of the `/link` page and of Your Whombats, in a locale (English when none is given). The price lines are
@@ -366,6 +366,21 @@ export function linkFreeTime(plan: FreePlan): { until: number; grant: boolean } 
     if (trialEnd === null || d.endsAt >= trialEnd) return { until: d.endsAt, grant: true };
   }
   return trialEnd === null ? null : { until: trialEnd, grant: false };
+}
+
+/**
+ * What the code's box adds to the account's price, said before the person confirms it (“Your price covers 3 boxes, so
+ * this one adds €1.50 a month.”): nothing during the free month, without a plan, or on a plan nobody pays by the box.
+ * The account site's Add and the phone's “Add to my account” say the same.
+ */
+export function linkAddBoxLine(
+  found: { trial: boolean },
+  plan: Plan | null | undefined,
+  offer: LinkOffer | null | undefined,
+  locale?: string | null,
+): string | null {
+  if (found.trial || !plan) return null;
+  return linkExtraBoxLine({ ...plan, freeForGood: linkFreeTime(plan) === 'forever' }, offer, locale);
 }
 
 /** The price of the plan's interval (month or year), or both ways where control takes both. */
