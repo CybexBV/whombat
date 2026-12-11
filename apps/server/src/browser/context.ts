@@ -13,11 +13,31 @@ import { loadGrants, type PrincipalRow } from '../read/principals';
 import { dispatchPerson } from '../runtime/person';
 import type { Services } from '../services';
 import { vaultless } from '../vault/context';
+import { destinationProblem } from '../vault/net';
 import { onForAgent } from '../vault/store';
 import { siteOf } from './sites';
 
-/** The `login` entries switched on for the agent with a site and an https origin, as a turn carries them. */
-export async function loginsOf(db: Db | Tx, agentId: string): Promise<DispatchLogin[]> {
+/**
+ * The `login` entries switched on for the agent with a site and an origin, as a turn carries them: an `https` page, or an
+ * `http` one (a router's or a printer's admin page) while the Vault may reach its address now (the home network list or
+ * “Agents may reach your local network”, the rule its address passed when it was saved; vault-simplify.md VLT-50).
+ */
+export async function loginsOf(services: Services, agentId: string): Promise<DispatchLogin[]> {
+  const logins = await loginRows(services.db, agentId);
+  const out: DispatchLogin[] = [];
+  for (const login of logins)
+    if (!login.origin.startsWith('http:') || (await plainHttpReachable(services, login.origin)))
+      out.push(login);
+  return out;
+}
+
+/** Whether the Vault may reach a plain-http page now: an address on the home network it is allowed to sign in to. */
+async function plainHttpReachable(services: Services, origin: string): Promise<boolean> {
+  return (await destinationProblem(services, origin, 'call')) === null;
+}
+
+/** The `login` entries switched on for the agent with a site and an http(s) origin. */
+async function loginRows(db: Db | Tx, agentId: string): Promise<DispatchLogin[]> {
   const rows = await db
     .select({
       entryId: vaultEntries.id,
@@ -45,11 +65,11 @@ export async function loginsOf(db: Db | Tx, agentId: string): Promise<DispatchLo
   });
 }
 
-/** The https origin of an entry's URL (`DispatchLogin.origin`), or null. */
+/** The http(s) origin of an entry's URL (`DispatchLogin.origin`), or null. */
 function originOf(url: string): string | null {
   try {
     const u = new URL(url);
-    return u.protocol === 'https:' ? u.origin : null;
+    return u.protocol === 'https:' || u.protocol === 'http:' ? u.origin : null;
   } catch {
     return null;
   }
@@ -85,5 +105,5 @@ export async function turnLoginsFor(
   // A turn a member who may only ask started signs in nowhere as the owner.
   if (!browser || dispatch.capped) return [];
   if (!(person === undefined ? await dispatchPerson(services.db, dispatch) : person)) return [];
-  return loginsOf(services.db, agent.id);
+  return loginsOf(services, agent.id);
 }

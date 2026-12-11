@@ -62,6 +62,7 @@ const WAITING: Record<string, ServerMessageKey> = {
   signin: 'project.card.waiting.signin',
   launch_lost: 'project.card.waiting.launchLost',
   tries: 'project.card.waiting.tries',
+  refused: 'project.card.waiting.refused',
   stage_tries: 'project.card.waiting.stageTries',
   landed_differs: 'project.card.waiting.landedDiffers',
   landed_early: 'project.card.waiting.landedEarly',

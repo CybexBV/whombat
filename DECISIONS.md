@@ -82,7 +82,7 @@ decision gets a row in the section it belongs to.
 | SUB-60 | **Settled**: Whombat uses a person's own subscription the way OpenClaw and Hermes Agent do; not reopened. (`provider-subscriptions.md`) |
 | AIG-22 | When the AI gateway doesn't answer, turns fall back to the person's own subscription, never an API key. (`ai-gateway.md`) |
 | HSK-01 | The agent's skills are Hermes's own; Whombat ships only its own read-only `whombat:` skills. (`hermes-skills.md`, `assistant-settings.md`) |
-| ASG-01…ASG-32 | The assistant reads and changes every setting it can for the owner; secrets are typed on a card, its own permissions only on a yes. (`assistant-settings.md`) |
+| ASG-01…ASG-33 | The assistant reads and changes every setting it can for the owner; secrets are typed on a card, its own permissions only on a yes. (`assistant-settings.md`) |
 | AEX-01…AEX-06 | The `whombat:expert` skill explains how Whombat works from what is true on the box, with What’s new and notification tools. (`assistant-expert.md`) |
 | HE-39 | **Memory lives in `MEMORY.md` and `USER.md`** in Hermes's format, shared by Hermes and Digger with Hermes's locks and scan; the person reads and edits it. (`hermes-engine.md`, `digger.md`) |
 | HE-38 | **Only the runner's Hermes-home service touches the profile homes** (Hermes and Digger's `digger/` files); the server queues steps for it. (`hermes-engine.md`, `digger.md`) |
@@ -527,7 +527,7 @@ decision gets a row in the section it belongs to.
 | CODE-01…CODE-45 | One Chat: software work stays in Chat, and there is no separate Code place. (`one-chat.md`) |
 | FT-01…FT-24 | Work is tested with `fast-test`; Repositories and the build servers are gone. (`fast-testing.md`) |
 | FAC-01…FAC-12 | Whombat is the foreman of software work in T3 Code: a finish line per job it checks itself, and a big plan waits for the person with concrete one-tap choices. (`factory.md`) |
-| PRJ-01…PRJ-78 | A project is a record tied to one plan, behind a Beta switch; once its roadmap is approved Whombat builds every milestone in T3 Code itself, shows its progress live, pauses on a brake. (`projects.md`) |
+| PRJ-01…PRJ-81 | A project is a record tied to one plan, behind a Beta switch; once its roadmap is approved Whombat builds every milestone in T3 Code itself, shows its progress live, pauses on a brake. (`projects.md`) |
 | SDV-01…SDV-24 | Settings → Software development: the owner sets which AI builds and reviews each kind of coding work, and every coding job and project follows it. (`software-development.md`) |
 | CM-01…CM-13 | A live council's or checklist's card moves to its thread's end with its next news. (`card-moves.md`) |
 | CTC-01…CTC-17 | Chat rows, threads and cards follow the final design. (`chat-threads-cards.md`) |
@@ -544,6 +544,7 @@ decision gets a row in the section it belongs to.
 | VLT-01…VLT-03 | The Vault is Whombat's one sealed store for what the agent signs in with. (`vault-simplify.md`) |
 | VLT-10…VLT-30 | One switch per Vault entry for the agent; MCP servers are connected in Connections. (`vault-simplify.md`) |
 | VLT-40…VLT-49 | One card in the thread asks for every kind of sign-in. (`vault-simplify.md`, `docs/app/decisions/vault-asks.md`) |
+| VLT-50 | A website login on a plain-http page of the home network reaches the browser while the Vault may reach it. (`vault-simplify.md`) |
 | OPW-01…OPW-61, OPW-K01…OPW-K18, OPW-S01…OPW-S21 | A 1Password vault is kept in step with the Vault both ways; Whombat wins a clash. (`onepassword-sync.md`) |
 | VT-10…VT-13 | A Vault entry connects only to public hosts over https or to home networks the person listed. (`vault.md`) |
 | FW-01…FW-15, FW-22 | Freshdesk and Freshservice are two connections with shared code: the API key as basic auth username, pages in slots, calm checks. (`freshworks.md`) |

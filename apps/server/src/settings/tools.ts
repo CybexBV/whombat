@@ -32,7 +32,7 @@ import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { ChangedWhileAskedError, callTarget, changedWhileAskedText } from '../connections/call-target';
 import type { Db } from '../db/client';
-import { accounts, burrows, catalogConnections } from '../db/schema/index';
+import { accounts, burrows, catalogConnections, vaultEntries } from '../db/schema/index';
 import { postAskCard } from '../guides/ask';
 import { makeCard } from '../guides/flows';
 import { tServer } from '../i18n/catalog';
@@ -79,7 +79,35 @@ export const SETTINGS_TOOL_TEXT = {
     'With that input there is nothing for the person to type (give the part it goes in, such as a new model’s draft). Nothing ran.',
   typedInChannel:
     'Others can see this conversation, so no card to type a secret goes here. Ask the person to ask you in their own Chat.',
+  envNameKind:
+    'Only an API key’s value is in a variable for your commands. A website login is filled by your browser (browser_vault) on its own page, and an SSH key reaches your commands as a key file. Nothing ran and nobody was asked.',
 } as const;
+
+/**
+ * Changes that work only on one kind of Vault entry: the kind is read before a card asks the person, so they are never
+ * asked to approve a change the server would then refuse (`wrong_kind`).
+ */
+const ENTRY_KIND_ONLY: Partial<Record<string, { kind: string; text: string }>> = {
+  'vault.setKeyEnvName': { kind: 'http', text: SETTINGS_TOOL_TEXT.envNameKind },
+};
+
+/** Why a Vault change can't run on the entry it names, or null (another op, no such entry: the op itself says). */
+async function wrongEntryKind(
+  db: Db,
+  burrowId: string,
+  op: string,
+  input: Record<string, unknown>,
+): Promise<string | null> {
+  const only = ENTRY_KIND_ONLY[op];
+  const params =
+    input.params && typeof input.params === 'object' ? (input.params as Record<string, unknown>) : {};
+  if (!only || typeof params.entryId !== 'string') return null;
+  const [row] = await db
+    .select({ kind: vaultEntries.kind })
+    .from(vaultEntries)
+    .where(and(eq(vaultEntries.id, params.entryId), eq(vaultEntries.burrowId, burrowId)));
+  return row && row.kind !== only.kind ? only.text : null;
+}
 
 /** What is typed in place of a secret while the rest of a typed setting's input is checked; never sent anywhere. */
 const TYPED_STAND_IN = 'stand-in-0000000000000000';
@@ -351,6 +379,8 @@ export async function settingsChangeTool(ctx: ToolContext, input: ChangeIn): Pro
   // Asked with an input the op refuses: say so now, before a card asks the person about something that can't run.
   const parsed = spec.input.safeParse(full);
   if (!parsed.success) return failed('invalid', issuesText(parsed.error.issues));
+  const wrongKind = await wrongEntryKind(ctx.services.db, ctx.burrowId, input.op, full);
+  if (wrongKind) return failed('invalid', wrongKind);
   // What the assistant may do: only the keys it names change, and the card says each one's from → to.
   const permission = await permissionChange(ctx.services.db, {
     burrowId: ctx.burrowId,

@@ -18,6 +18,7 @@ import { useManagedRuntime } from '../test/managed';
 import { addPersonalAgent, type PersonalSetup } from '../test/personal';
 import { waitFor } from '../test/runner';
 import { accountOf } from '../test/tokens';
+import { createVaultEntry } from '../vault/commands';
 import { useWebSearchNetForTests } from '../web-search/check';
 import { webSearchKeyOf } from '../web-search/store';
 import { changeSetting } from './command';
@@ -169,6 +170,27 @@ describe('the assistant’s settings tools', () => {
   it('refuses an input the op doesn’t take before asking anyone', async () => {
     const out = await settingsChangeTool(ctx(), { op: 'host.cable.set', input: { use: 'carrier pigeon' } });
     expect(out).toMatchObject({ status: 'failed', reason: 'invalid' });
+  });
+
+  it('never asks the person about a variable name for a website login, which the change would refuse', async () => {
+    await setTier('ask');
+    const saved = await m.t.commit(IDS.mara, createVaultEntry, {
+      kind: 'login',
+      name: 'GitHub',
+      url: 'https://github.com/login',
+      auth: { type: 'form', username: 'mara@example.com' },
+      secret: 'not-a-real-password',
+    });
+    expect(saved.status).toBe('ok');
+    const entryId = saved.status === 'ok' ? saved.result.entryId : '';
+    const before = await m.t.services.db.select({ id: approvals.id }).from(approvals);
+    const out = await settingsChangeTool(ctx(), {
+      op: 'vault.setKeyEnvName',
+      input: { params: { entryId }, body: { envName: 'GITHUB_PASSWORD' } },
+    });
+    expect(out).toMatchObject({ status: 'failed', reason: 'invalid' });
+    expect(out.status === 'failed' && out.message).toContain('browser_vault');
+    expect(await m.t.services.db.select({ id: approvals.id }).from(approvals)).toHaveLength(before.length);
   });
 
   it('leaves the person’s own settings to them, and opens the page', async () => {

@@ -113,7 +113,9 @@ Automations. Code finds it by kind
   default): Go ahead runs it, Ask me first puts an approval card in the thread whose yes runs it once as the person and
   wakes the agent there, Just watch refuses; destructive changes and the map's `ask` entries always ask. An entry may
   guard parts of its input: a connection's address and access level stay the person's, a check's address and switching
-  it off always ask, checked on the input by the tool, the command and the dispatcher. A check that only looks again
+  it off always ask, checked on the input by the tool, the command and the dispatcher. An input the op can't take is
+  refused before any card, and so is a Vault change that works on one kind of entry only, named on another (a
+  variable name for a website login; `ENTRY_KIND_ONLY`). A check that only looks again
   (`check`, `looksAgain`: whether Claude and ChatGPT are ready, a connection, a plan's usage, the web search key) is a
   read: it runs at once with no card, whatever the key says. A change to what the agent may do (its keys, a
   connection tool's choice) always asks, and its card says each key's old and new choice in the person's words; the

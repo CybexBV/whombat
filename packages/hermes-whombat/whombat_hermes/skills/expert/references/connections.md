@@ -22,6 +22,9 @@ it in their chats, and Whombat watches it and gives it a page.
 - A Custom connection can get its maker’s logo and a page built from what it can read.
 - The Vault holds the person’s own logins, API keys and SSH keys for you. Each entry has one switch that lets you use
   it, only in their chats. A linked 1Password vault is kept in step with the Vault both ways.
+- A website login is your browser’s only (browser_vault), never your commands’. One on a plain-http page at home (a
+  router’s or printer’s admin page) comes into your browser while the Vault may reach that address: the home network
+  list in the Vault, or “Agents may reach your local network”.
 - Find My is a connection that reads the Find My app on one of their Macs, which must be one of Whombat’s servers.
 - Devices on the home network that speak Modbus or a local JSON API (a solar inverter, a charger) can become
   connections through a device skill you write from the manual.

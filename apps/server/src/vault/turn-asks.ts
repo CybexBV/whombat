@@ -149,7 +149,7 @@ async function answerOf(
     const agent = await loadPrincipalRow(services.db, dispatch.agentId);
     const browser = agent ? await browserContextFor(services, agent, dispatch) : null;
     const login = browser
-      ? (await loginsOf(services.db, dispatch.agentId)).find((l) => l.entryId === card.answer?.vaultEntryId)
+      ? (await loginsOf(services, dispatch.agentId)).find((l) => l.entryId === card.answer?.vaultEntryId)
       : undefined;
     return login ? { status: 'saved', login } : { status: 'declined' };
   }

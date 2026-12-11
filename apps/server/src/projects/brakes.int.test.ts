@@ -765,14 +765,17 @@ describe('outside the prompt', () => {
 
   it('counts a launch T3 Code refuses as a hard try, and sends the next under a new id', async () => {
     const { projectId } = await approvedProject();
-    t3.knobs.missingBases = ['origin/HEAD'];
+    // A first step starts from the default branch GitHub names, fresh from the remote, never `origin/HEAD`.
+    t3.knobs.missingBases = ['main'];
     try {
       await projectsPass(t.services);
       expect((await row(projectId)).milestones[0]).toMatchObject({
         state: 'running',
         fails: {},
-        handoffs: { backendHard: 1 },
+        handoffs: { backendHard: 1, fixWhy: 'refused' },
       });
+      // What T3 Code said is kept for the agent that tells the person.
+      expect((await row(projectId)).milestones[0]?.handoffs.fixDetail).toContain('main');
     } finally {
       t3.knobs.missingBases = [];
     }
@@ -780,6 +783,23 @@ describe('outside the prompt', () => {
     const all = await leads(projectId);
     expect(all.map((l) => l.state).sort()).toEqual(['refused', 'started']);
     expect(new Set(all.map((l) => l.requestId)).size).toBe(2);
+    const launch = t3.calls.filter((c) => c.name === 't3_thread_launch').at(-1);
+    expect(launch?.args.workspaceStrategy).toMatchObject({ baseRef: 'main', startFromOrigin: true });
+  });
+
+  it('stops at once when T3 Code refuses the builder twice for the same reason', async () => {
+    const { projectId } = await approvedProject();
+    t3.knobs.missingBases = ['main'];
+    try {
+      await projectsPass(t.services);
+      await projectsPass(t.services);
+    } finally {
+      t3.knobs.missingBases = [];
+    }
+    const project = await row(projectId);
+    expect(project).toMatchObject({ state: 'paused', pausedWhy: 'refused' });
+    expect(project.milestones[0]).toMatchObject({ state: 'failed', handoffs: { backendHard: 2 } });
+    expect((await leads(projectId)).map((l) => l.state)).toEqual(['refused', 'refused']);
   });
 });
 

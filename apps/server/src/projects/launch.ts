@@ -29,7 +29,9 @@ export type LaunchOutcome =
   | { status: 'started'; requestId: string; threadId: string }
   /** The call may or may not have reached T3 Code: the next pass asks again with the same id. */
   | { status: 'unanswered'; requestId: string }
-  | { status: 'lost' | 'refused' | 'ended' | 'paused' | 'capped'; requestId: string }
+  /** T3 Code said no, with what it said (`why`) when it was this call's answer. */
+  | { status: 'refused'; requestId: string; why?: string }
+  | { status: 'lost' | 'ended' | 'paused' | 'capped'; requestId: string }
   | { status: 'second_lead' };
 
 export interface ProjectLaunch {
@@ -49,6 +51,12 @@ export const projectCommit = (project: Pick<ProjectRow, 'burrowId' | 'agentId'>)
 async function connectionOf(services: Services, id: string): Promise<CatalogConnectionRow | null> {
   const [row] = await services.db.select().from(catalogConnections).where(eq(catalogConnections.id, id));
   return (row as CatalogConnectionRow | undefined) ?? null;
+}
+
+/** What T3 Code said when it refused a launch, on one line. Pure. */
+export function refusalWords(err: T3Failure): string {
+  const said = err.said.replace(/\s+/g, ' ').trim();
+  return (said ? `${err.code}: ${said}` : err.code).slice(0, 500);
 }
 
 /** Sends a written launch's call and keeps T3 Code's answer. */
@@ -80,7 +88,8 @@ export async function send(
         { projectId: project.id, requestId, code: err.code },
         'project: T3 Code refused a launch',
       );
-      return { status: 'refused', requestId };
+      // Kept for the agent: without it, it can only guess why the builder never started.
+      return { status: 'refused', requestId, why: refusalWords(err) };
     }
     if (signedOut(err)) {
       // The launch stays written; it goes out again only on this same sign-in, never on a new one.

@@ -492,13 +492,16 @@ export const launchRefused = defineCommand({
     refused: z.boolean().optional(),
     /** For a review: its run ended without a verdict line, which counts as a refusal. */
     why: z.enum(['no_verdict']).optional(),
+    /** For a lead: what T3 Code said when it refused, kept for the agent that tells the person. */
+    detail: z.string().max(2000).optional(),
   }),
   async apply(tx, ctx, input): Promise<{ next: 'seen' | 'retry' | 'stopped' | 'again' }> {
     asWhombat(ctx);
     const project = await lockProject(tx, ctx, input.projectId);
     const m = milestoneOf(project, input.stepId);
     if (m?.state !== 'running' || project.state !== 'running') return { next: 'seen' };
-    if (input.kind === 'lead') return { next: await failTry(tx, ctx, project, m, 'refused') };
+    if (input.kind === 'lead')
+      return { next: await failTry(tx, ctx, project, m, 'refused', input.detail ?? null) };
     if (!m.stage) return { next: 'seen' };
     const round = stageKey(m.stage, 'Round');
     if (input.round !== undefined && Number(m.handoffs[round] ?? 1) !== input.round) return { next: 'seen' };

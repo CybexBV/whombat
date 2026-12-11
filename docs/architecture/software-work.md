@@ -163,7 +163,10 @@ summary while another project has a milestone at work on the same repository, `p
 or a paused one for its first day of pause (`projects.paused_at`) whose step had the repository, named as paused;
 different repositories still run in parallel) and launches its lead with a brief made
 from the record (with the person's answers and the logged decisions), from the last stage's passed commit when there is
-one. A milestone at work that goes on again (`project.resume`, by the person or by itself) while another project's
+one, else from the repository's default branch as GitHub names it, fetched fresh from the remote (`freshBase`;
+`origin/HEAD` only while GitHub can't say, as a folder linked to GitHub after `git init` has none). The brief says that
+live changes through the Whombat's connections are the agent's once the step lands: the builder builds and tests what
+they need and says exactly what to run, and the agent's wake for the landed step does that part. A milestone at work that goes on again (`project.resume`, by the person or by itself) while another project's
 milestone holds its repository waits its turn the same way, and the pass drives it once the repository is free
 (`project.repo_turn`); a launch it sent before that T3 Code never answered goes out again only then (`project.launch_sent`).
 A question a lead or reviewer asks in T3 Code is answered at once with its own first choice, else to decide from the
@@ -181,7 +184,9 @@ six fix rounds (`MAX_FIX_TRIES`; review round 2+ carries the round number and pr
 blockers), then hands over automatically once to a fresh lead starting from the last valid pushed commit for three more
 rounds (`MAX_STAGE_FIXES`) before pausing (`stage_tries`). Hard tries count apart (`<stage>Hard`, three): a run that
 ended unfinished, a launch or review T3 Code refused, a review without a verdict (it gets a fresh review on the same
-commit), a commit GitHub doesn't have to land, and a stall. Work with no news for six hours starts over once by itself
+commit), a commit GitHub doesn't have to land, and a stall. A lead's refused launch keeps what T3 Code said
+(`fixDetail`), which its wake and the agent's summary carry; T3 Code refusing it twice in a row for the same reason
+stops the milestone at once (`refused`), also on the first try after the person let it go on unchanged. Work with no news for six hours starts over once by itself
 (`project.stalled`): a fresh builder from the last pushed commit, a fresh reviewer, or the builder told the checks never
 finished; the second stall stops the milestone (`stalled`). Lead and reviewer briefs also treat physical hardware or
 multi-day live done checks as automated scripts, simulated/VM tests and runbooks in the repo. Only the project's first
