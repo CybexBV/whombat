@@ -4,6 +4,8 @@
  * the workspace for coding work, a few burrow facts and a fresh per-dispatch agent token for `/mcp`.
  */
 import {
+  ALSO_APPROVED_MAX,
+  type Approval,
   BrowserSite,
   type DiggerRouteStage,
   DispatchContext,
@@ -23,7 +25,7 @@ import {
   softwareOn,
 } from '@whombat/core';
 import { DEFAULT_LOCALE, formatLocaleOf, LANGUAGE_DEFAULT_LOCALE, resolveLanguage } from '@whombat/core/i18n';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { commandsContextFor, commandsTurn } from '../agent-commands/context';
 import { grantedResultOf } from '../approvals/granted-result';
 import { issueDispatchToken } from '../auth/agent-tokens';
@@ -488,7 +490,10 @@ export async function buildDispatchContext(
     // command) in the shared thread. The checkout a push needs comes from it in full (`turnWorkspace`).
     const grantedShown =
       grantedApproval && (await readsAsMember()) ? approvalForMember(grantedApproval) : grantedApproval;
-    return { grantedApproval, grantedShown, grantedResult };
+    // The other yeses given while the turn waited, read as the person reads them, like the one it carries.
+    const also = outside ? [] : await alsoApprovedOf(db, row);
+    const alsoShown = also.length && (await readsAsMember()) ? also.map(approvalForMember) : also;
+    return { grantedApproval, grantedShown, grantedResult, alsoShown };
   });
   // Coding work: an assessment's read-only checkout (or none), else `turnWorkspace`; the agent's gh goes through
   // Whombat: its repositories and the one a command names by default.
@@ -536,7 +541,7 @@ export async function buildDispatchContext(
 
   const [
     { run, stalledRun },
-    { grantedShown, grantedResult },
+    { grantedShown, grantedResult, alsoShown },
     { workspace, gh },
     { browser, logins },
     feedbackHandoff,
@@ -787,6 +792,7 @@ export async function buildDispatchContext(
     ...tracker,
     ...(unlandedFix ? { unlandedFix } : {}),
     ...(grantedShown ? { grantedApproval: grantedShown } : {}),
+    ...(alsoShown.length ? { alsoApproved: alsoShown } : {}),
     ...(grantedResult ? { grantedResult } : {}),
     ...(retry ? { retry } : {}),
     ...(notify ? { notify } : {}),
@@ -1055,6 +1061,21 @@ export async function grantedApprovalOf(
   const [approval] = await db.select().from(approvals).where(eq(approvals.id, row.approvalId));
   if (!approval || approval.requesterId !== row.agentId || approval.state !== 'approved') return null;
   return toApproval(approval);
+}
+
+/**
+ * The other yeses a turn carries on after (`dispatches.also_approval_ids`), in the order they were given: the agent's
+ * own requests, still approved. One declined or undone since is left out.
+ */
+export async function alsoApprovedOf(db: Services['db'], row: DispatchRow): Promise<Approval[]> {
+  if (!row.alsoApprovalIds.length) return [];
+  const rows = await db.select().from(approvals).where(inArray(approvals.id, row.alsoApprovalIds));
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return row.alsoApprovalIds
+    .map((id) => byId.get(id))
+    .filter((r): r is NonNullable<typeof r> => !!r && r.requesterId === row.agentId && r.state === 'approved')
+    .slice(0, ALSO_APPROVED_MAX)
+    .map(toApproval);
 }
 
 /** A retry's failed turn and why it failed (EA-09): the agent knows it is trying again. */

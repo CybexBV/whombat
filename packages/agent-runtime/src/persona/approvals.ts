@@ -1,16 +1,40 @@
 /**
  * Turns nobody typed that follow a person's decision (docs/decisions/essentials-agents.md EA-07, EA-09): the agent is
- * woken after a yes to what it asked for (`approval_granted`, `DispatchContext.grantedApproval`), or a person pressed
- * Try again under its failed turn (`retry`, `DispatchContext.retry`). After an approved call that already ran
+ * woken after a yes to what it asked for (`approval_granted`, `DispatchContext.grantedApproval`, with the other yeses
+ * given together in `alsoApproved`), or a person pressed Try again under its failed turn (`retry`,
+ * `DispatchContext.retry`). After an approved call that already ran
  * (home-redesign.md HR-04, `DispatchContext.grantedResult`) the agent reads what it returned, as data, and tells the
  * person in its own words. A person pressed Undo on a change it reported (HR-03, trigger `undo_requested`,
  * `DispatchContext.undoRequest`): its own note says how to put it back. Pure.
  */
-import { type DispatchContext, shortSha } from '@whombat/core';
+import { type Approval, type DispatchContext, shortSha } from '@whombat/core';
 import { defuseDelimiters } from './defuse';
 
-/** What the approval allows the agent now, in one or two sentences; null when the turn carries on after none. */
+/**
+ * What the approvals allow the agent now, in one or two sentences, and one short line naming the other yeses given with
+ * it (`alsoApproved`); null when the turn carries on after none.
+ */
 export function grantedApprovalLine(
+  context: Pick<DispatchContext, 'grantedApproval' | 'grantedResult' | 'alsoApproved'>,
+  nameOf: (id: string) => string,
+): string | null {
+  const main = mainApprovalLine(context, nameOf);
+  const also = alsoApprovedLine(context.alsoApproved ?? [], nameOf, main !== null);
+  return main && also ? `${main}\n${also}` : (main ?? also);
+}
+
+/** The other yeses given together with the turn's own: “Mara also approved: … (#12), … (#13) — do those too.” */
+function alsoApprovedLine(also: Approval[], nameOf: (id: string) => string, besides: boolean): string | null {
+  if (!also.length) return null;
+  const names = [...new Set(also.map((a) => (a.decidedById ? nameOf(a.decidedById) : 'A person')))];
+  const who = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+  const list = also.map((a) => `${a.title} (#${a.number})`).join(', ');
+  return besides
+    ? `${who} also approved: ${list} — do those too.`
+    : `${who} approved: ${list}. You may do those yourself now: carry on with what you were asked and say briefly when it’s done.`;
+}
+
+function mainApprovalLine(
   context: Pick<DispatchContext, 'grantedApproval' | 'grantedResult'>,
   nameOf: (id: string) => string,
 ): string | null {
