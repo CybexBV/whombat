@@ -546,7 +546,7 @@ describe('a copy that can’t be kept or comes late', () => {
     await qc
       .fetchQuery({
         queryKey: key('conversations.bootstrap'),
-        queryFn: () => Promise.reject(new Error('lost')),
+        queryFn: () => Promise.reject(new ApiError(403, 'forbidden', 'No.', null, 'conversations.bootstrap')),
       })
       .catch(() => {});
     qc.setQueryData(key('agent.get'), { agent: { handle: 'fresh' } });
@@ -557,6 +557,7 @@ describe('a copy that can’t be kept or comes late', () => {
     });
     expect(await createQueryPersister({ qc, box, scope: 's', account: () => null }).restore()).toBe('acc');
     expect(qc.getQueryState(key('conversations.bootstrap'))?.status).toBe('error');
+    await vi.waitFor(async () => expect(await box.load('s', QUERY_CACHE_NAME)).toBeNull());
     expect(qc.getQueryData(key('agent.get'))).toEqual({ agent: { handle: 'fresh' } });
     expect(qc.getQueryData(key('notifications.inbox'))).toEqual({ sections: [{ items: [{ id: 'nt_1' }] }] });
     answer({ sections: [] });

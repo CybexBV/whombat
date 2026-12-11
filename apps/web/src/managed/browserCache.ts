@@ -123,7 +123,11 @@ interface EncryptedBlobRecord {
   savedAt: number;
 }
 
-type WipeMessage = ({ type: 'wipe_all' } | { type: 'clear_box'; storageScope: string }) & { sender?: string };
+type WipeMessage = (
+  | { type: 'wipe_all' }
+  | { type: 'clear_box'; storageScope: string }
+  | { type: 'refused_read'; storageScope: string; endpoint: string }
+) & { sender?: string };
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -162,6 +166,9 @@ let wipeAllEpoch = 0;
 const clearBoxEpochs = new Map<string, number>();
 /** Synchronous same-tab listeners invoked on `wipeAllBrowserCache()` so active savers stop immediately. */
 const localWipeAllListeners = new Set<() => void>();
+// Only the endpoint name crosses tabs. Keep query arguments and answers private.
+const refusalListeners = new Set<(scope: string, endpoint: string) => void>();
+const awaitingRefresh = new WeakSet<Query>();
 let pendingWipe: Promise<void> = Promise.resolve();
 /** Short-lived one-shot handoff so `readBrowserCachedScope` and `hydrateBrowserSnapshot` don't decrypt twice. */
 const PREFETCH_TTL_MS = 5_000;
@@ -231,6 +238,13 @@ function ensureKeyInvalidationListener(): void {
         clearDecryptedState();
       } else if (ev.data.type === 'clear_box' && typeof ev.data.storageScope === 'string') {
         bumpBoxEpoch(ev.data.storageScope);
+      } else if (
+        ev.data.type === 'refused_read' &&
+        typeof ev.data.storageScope === 'string' &&
+        POLICY.endpoints.has(ev.data.endpoint)
+      ) {
+        bumpBoxEpoch(ev.data.storageScope);
+        for (const listener of refusalListeners) listener(ev.data.storageScope, ev.data.endpoint);
       }
     };
     activeWipeListener = ch;
@@ -380,7 +394,7 @@ async function openBytes(
   }
 }
 
-function broadcastWipe(msg: { type: 'wipe_all' } | { type: 'clear_box'; storageScope: string }): void {
+function broadcastWipe(msg: WipeMessage): void {
   try {
     if (typeof BroadcastChannel === 'undefined') return;
     const ch = new BroadcastChannel(WIPE_CHANNEL);
@@ -568,11 +582,7 @@ function buildWebSnapshot(input: {
 }): { json: string | null; kept: Map<string, DehydratedQuery> } {
   const none = { json: null, kept: new Map<string, DehydratedQuery>() };
   const now = input.now ?? Date.now();
-  const parts = collectSavedReads(
-    input.queryClient,
-    POLICY,
-    input.previous ? { previous: input.previous } : {},
-  );
+  const parts = collectSavedReads(input.queryClient, POLICY, { previous: input.previous, awaitingRefresh });
   if (parts.length === 0) return none;
   // The snapshot around its reads: `{"v":1,…,"state":{"mutations":[],"queries":[` … `]},"etags":` … `}`.
   const meta = JSON.stringify({
@@ -859,12 +869,21 @@ export async function hydrateBrowserSnapshot(input: {
   // The shared saved-read policy again, whatever version wrote the snapshot: an earlier one's archived, unsent, failed
   // or no longer allowed reads stay unread. Each read is marked stale (`dataUpdatedAt: 1`, no failure since) so fresh
   // data is always fetched once the live session connects.
-  const kept = restorableSavedReads(POLICY, parsed.state?.queries ?? []);
-  if (kept.length === 0) {
-    // Nothing in it is kept any more: it would only open every start unread.
+  const allowed = restorableSavedReads(POLICY, parsed.state?.queries ?? []);
+  // A live refusal can arrive before this tab starts persisting. Never hydrate over it.
+  const refused = allowed.some((entry) => {
+    const current = input.queryClient.getQueryCache().get(entry.queryHash);
+    return (
+      current &&
+      current.state.status !== 'pending' &&
+      (awaitingRefresh.has(current) || savedReadVerdict(POLICY, current) === 'drop')
+    );
+  });
+  if (refused || !allowed.length) {
     await removeStoredSnapshot(input.storageScope, startWipe, startBox);
     return null;
   }
+  const kept = allowed;
   hydrate(input.queryClient, {
     mutations: [],
     queries: kept.map((q) => ({ ...q, state: { ...q.state, dataUpdatedAt: 1, errorUpdatedAt: 0 } })),
@@ -1168,17 +1187,37 @@ export function startBrowserSnapshotPersistence(input: {
     }, delayMs);
   };
 
+  ensureKeyInvalidationListener();
+  const onRefusal = (scope: string, endpoint: string) => {
+    if (scope !== input.storageScope) return;
+    for (const q of input.queryClient.getQueryCache().getAll()) {
+      if (parseKey(q.queryKey)?.endpointId === endpoint) awaitingRefresh.add(q);
+    }
+    input.session.clearEtags?.();
+  };
+  refusalListeners.add(onRefusal);
+
   const offCache = input.queryClient.getQueryCache().subscribe((ev) => {
     if (stopped || wipeAllEpoch !== createdWipeEpoch) return;
     if (ev.type !== 'updated' || (ev.action.type !== 'success' && ev.action.type !== 'error')) return;
+    if (ev.action.type === 'success' && !ev.action.manual) awaitingRefresh.delete(ev.query);
     const verdict = savedReadVerdict(POLICY, ev.query);
-    // A refusal must survive another offline refresh. Invalidate a write already sealing this read,
-    // and never wait for an unrelated (possibly paused) change before removing a refused answer.
-    if (verdict === 'drop' && savedReadKey(POLICY, ev.query.queryKey)) {
-      if (!heldReads.get(input.storageScope)?.delete(ev.query.queryHash) && !inFlight) return;
+    if (verdict === 'drop') {
+      const key = savedReadKey(POLICY, ev.query.queryKey);
+      if (!key) return;
+      const scope = input.storageScope;
+      const held = heldReads.get(scope)?.delete(ev.query.queryHash);
+      // The copy may have been written by another tab. A refusal invalidates even a write
+      // already sealing it. Never clear another tab's drafts or wait for a pending edit.
+      if (ev.action.type === 'error') awaitingRefresh.add(ev.query);
+      broadcastWipe({ type: 'refused_read', storageScope: scope, endpoint: key.endpointId });
       dirtyRev += 1;
-      if (inFlight || changesUnconfirmed(input.queryClient) || !input.getScope()) {
-        void clearBoxBrowserCache(input.storageScope);
+      if (!held || inFlight || changesUnconfirmed(input.queryClient) || !input.getScope()) {
+        bumpBoxEpoch(scope);
+        const removed = removeStoredSnapshot(scope, createdWipeEpoch, boxEpoch(scope));
+        pendingWipe = pendingWipe.then(async () => {
+          await removed;
+        });
       } else {
         flush();
       }
@@ -1219,6 +1258,7 @@ export function startBrowserSnapshotPersistence(input: {
     if (stopped) return;
     stopped = true;
     localWipeAllListeners.delete(stop);
+    refusalListeners.delete(onRefusal);
     offCache();
     offChanges();
     if (timer) {

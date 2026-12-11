@@ -152,11 +152,12 @@ type SavedState = Pick<QueryState, 'status' | 'data' | 'error' | 'dataUpdatedAt'
 export type SavedReadVerdict = 'answer' | 'carry' | 'drop';
 
 function stateVerdict(state: SavedState): SavedReadVerdict {
+  // A tab may have no local answer even though another tab saved one.
+  if (state.status === 'error') return failureRefused(state.error) ? 'drop' : 'carry';
   if (state.data === undefined) return 'drop';
   // A refresh failed after the data was read (a phone's copy from before this policy marked such a read answered).
   const failedSince = (state.errorUpdatedAt ?? 0) > (state.dataUpdatedAt ?? 0);
   if (state.status === 'success') return failedSince ? 'carry' : 'answer';
-  if (state.status === 'error') return failureRefused(state.error) ? 'drop' : 'carry';
   return 'drop';
 }
 
@@ -326,6 +327,8 @@ export interface CollectSavedReadsOptions {
   opened?: ReadonlyMap<string, number>;
   /** The entries the copy on the device holds (by query hash): kept for a read whose refresh couldn't reach the box. */
   previous?: ReadonlyMap<string, DehydratedQuery>;
+  /** Reads another session saw refused. Wait for this session to check them again. */
+  awaitingRefresh?: WeakSet<Query>;
   /** At most this many conversations (default `SAVED_CONVERSATIONS`). */
   conversations?: number;
 }
@@ -349,7 +352,7 @@ export function collectSavedReads(
   const verdicts = new Map<Query, { key: ParsedKey; verdict: 'answer' | 'carry' }>();
   for (const q of all) {
     const key = savedReadKey(policy, q.queryKey);
-    if (!key || messagesOfArchived(key, archived)) continue;
+    if (!key || options.awaitingRefresh?.has(q) || messagesOfArchived(key, archived)) continue;
     const verdict = savedReadVerdict(policy, q);
     if (verdict === 'answer' || (verdict === 'carry' && previous?.has(q.queryHash)))
       verdicts.set(q, { key, verdict });

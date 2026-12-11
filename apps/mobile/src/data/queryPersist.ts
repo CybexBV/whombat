@@ -246,11 +246,16 @@ export function createQueryPersister(input: {
       }
       if ((saved.locale ?? DEFAULT_LOCALE) !== (locale ?? DEFAULT_LOCALE)) return null;
       // Checked again as it is read back: a copy an earlier version wrote may hold reads this one doesn't keep.
-      const kept = restorableSavedReads(POLICY, saved.state.queries);
-      // Read back after the first screen (it lost the race against its timeout): a read that was answered or failed
-      // meanwhile keeps its answer or its error. The copy over an error would look like an answer, and nothing would
-      // ask again. A read still on its way gets the copy until its answer comes.
       const cache = qc.getQueryCache();
+      const allowed = restorableSavedReads(POLICY, saved.state.queries);
+      // A late disk read may have lost the race against an access refusal. It must not put
+      // that answer back in the next snapshot, even if the next refresh is offline.
+      const kept = allowed.filter((q) => {
+        const current = cache.get(q.queryHash);
+        return !current || current.state.status === 'pending' || savedReadVerdict(POLICY, current) !== 'drop';
+      });
+      if (kept.length !== allowed.length) void write(() => box.remove(scope, QUERY_CACHE_NAME));
+      // Leave both live answers and live errors in place. A pending read can show its last answer.
       const queries = kept.filter((q) => {
         const now = cache.get(q.queryHash);
         return !now || now.state.status === 'pending';

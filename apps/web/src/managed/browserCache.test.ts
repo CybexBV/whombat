@@ -729,6 +729,65 @@ describe('the shared saved-read policy on the web', () => {
     expect(await readRawRecord('whombat-cache-v1', 'snapshots', STORAGE_A)).toBeUndefined();
   });
 
+  it('drops another tab’s snapshot on refusal even without a local copy, but keeps it on a timeout', async () => {
+    const other = new QueryClient();
+    other.setQueryData(ME_KEY, { accountId: 'acc_mara' });
+    expect(await saveBrowserSnapshot({ storageScope: STORAGE_A, queryClient: other, scope: SCOPE_A })).toBe(
+      true,
+    );
+    resetBrowserCacheKeyForTests();
+    const qc = new QueryClient();
+    const stop = startBrowserSnapshotPersistence({
+      storageScope: STORAGE_A,
+      queryClient: qc,
+      session: fakeSessionWithEtags().session,
+      getScope: () => SCOPE_A,
+      getLocale: () => undefined,
+    });
+    try {
+      await fail(qc, ME_KEY, new NetworkError('me.get', null));
+      await whenBrowserCacheWipesSettled();
+      expect(await readRawRecord('whombat-cache-v1', 'snapshots', STORAGE_A)).toBeDefined();
+      await fail(qc, ME_KEY, refused());
+      await whenBrowserCacheWipesSettled();
+      expect(await readRawRecord('whombat-cache-v1', 'snapshots', STORAGE_A)).toBeUndefined();
+    } finally {
+      stop();
+    }
+  });
+
+  it('does not save the stale in-memory answer again after a refusal arrives from a second tab', async () => {
+    const qc = new QueryClient();
+    const session = fakeSessionWithEtags().session;
+    const input = { storageScope: STORAGE_A, queryClient: qc, scope: SCOPE_A };
+    qc.setQueryData(ME_KEY, { accountId: 'acc_mara' });
+    qc.setQueryData(AGENT_KEY, { agent: 'allowed' });
+    const stop = startBrowserSnapshotPersistence({
+      ...input,
+      session,
+      getScope: () => SCOPE_A,
+      getLocale: () => undefined,
+    });
+    const second = new BroadcastChannel('whombat:browser-cache');
+    try {
+      second.postMessage({ type: 'refused_read', storageScope: STORAGE_A, endpoint: 'me.get' });
+      await flushBroadcastChannel();
+      await saveBrowserSnapshot(input);
+      const stored = (await restore()).qc;
+      expect(stored.getQueryData(ME_KEY)).toBeUndefined();
+      expect(stored.getQueryData(AGENT_KEY)).toBeDefined();
+      await qc.fetchQuery({
+        queryKey: ME_KEY,
+        queryFn: async () => ({ accountId: 'acc_mara', name: 'New answer' }),
+      });
+      await saveBrowserSnapshot(input);
+      expect((await restore()).qc.getQueryData(ME_KEY)).toMatchObject({ name: 'New answer' });
+    } finally {
+      second.close();
+      stop();
+    }
+  });
+
   it('saving waits for a change made here to be answered; a stored read the box refuses leaves soon', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {

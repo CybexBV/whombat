@@ -63,7 +63,9 @@ archived conversation and its messages. Rows still on their way (`msg_local-…`
 written. Lists keep their newest page, widgets fewer readings, and six conversations, those on screen first. A copy
 that is too large drops the tabs' reads first, then the least important conversations, and a copy with nothing left
 is removed. While a change made on the device waits for the box, the copy waits too, so an unconfirmed change is never
-saved as confirmed. The web keeps ETags only for the reads in its copy.
+saved as confirmed. The web keeps ETags only for the reads in its copy. A refusal removes the stored answer even
+if another edit is waiting. The browser tells other tabs for that box which endpoint to refresh
+before saving its answers again. The notice carries neither query arguments nor answers.
 A storage wipe clears stored and in-memory outbox and draft data. Pending outbox reads and
 sends stop updating the outbox at a wipe or when the person leaves it. When the composer that queued a new chat is
 still visible and the box returns the sent message, the app opens the resulting thread. Rules both apps use (the
