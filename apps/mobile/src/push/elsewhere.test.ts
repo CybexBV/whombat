@@ -104,6 +104,10 @@ describe('what waits on each box, homes kept apart', () => {
     expect(counts.total).toBe(2);
   });
 
+  it('with no box open (a home’s own pages) counts every box’s, for the app icon', () => {
+    expect(elsewhereCounts({ address, shade, whombat: null, senders }).total).toBe(4);
+  });
+
   it('names each box for the phone’s notifications only with more than one box', () => {
     const boxes = [
       { device: 'dev_burrow', name: 'Burrow HQ' },

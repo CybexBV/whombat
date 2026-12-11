@@ -15,6 +15,7 @@ import {
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { WhombatClientProvider } from '@whombat/client/react';
+import * as Notifications from 'expo-notifications';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler } from 'react-native';
 import { BurrowContextsProvider } from '../data/BurrowProvider';
@@ -23,6 +24,7 @@ import { AccountScreen } from '../managed/AccountScreen';
 import { ManagedContext } from '../managed/context';
 import { notePhoneLastBox } from '../managed/lastBox';
 import type { RootStackParamList } from '../navigation/routes';
+import { ElsewhereBridge, useElsewhere } from '../push/useElsewhere';
 import { useTheme } from '../theme/theme';
 import { ToastHost } from '../ui/Toast';
 import { type HomeAccount, HomeAccountContext } from './account';
@@ -119,6 +121,9 @@ export function HomeOnlyRoot({
           <WhombatClientProvider client={client} connect={false}>
             <BurrowContextsProvider value={burrow}>
               <HomeDeviceContext.Provider value={device}>
+                {/* No Whombat's tabs are under these pages: the shade is read and the app icon counted here. */}
+                <ElsewhereBridge />
+                <IconBadge />
                 <HomeAccountContext.Provider value={account}>
                   <NavigationContainer ref={navRef} theme={navTheme} initialState={initialState}>
                     <Stack.Navigator
@@ -156,6 +161,18 @@ export function HomeOnlyRoot({
       </HomeLanguageProvider>
     </ManagedContext.Provider>
   );
+}
+
+/**
+ * The app icon counts what waits on every box (docs/decisions/multi-box.md): with no Whombat open, that is every
+ * notification a box sent that is still in the shade, this home's own included.
+ */
+function IconBadge(): null {
+  const { total } = useElsewhere(null);
+  useEffect(() => {
+    Notifications.setBadgeCountAsync(total).catch(() => {});
+  }, [total]);
+  return null;
 }
 
 /** Reached when a page goes back with nothing under it: the Home-only pages close. */
