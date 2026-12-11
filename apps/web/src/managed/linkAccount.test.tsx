@@ -160,6 +160,40 @@ describe('/link', () => {
     expect(await screen.findByText(T.errors.link_country)).toBeTruthy();
   });
 
+  it('one box past what the price covers: says what it adds from control’s offer before the yes', async () => {
+    const offer = { ...LINK_OFFER_DEFAULT, extraBoxMonthCents: 175 };
+    const lookup = { code: 'KXQM-TRVW', name: 'Cabin', expiresAt: now + 600, linked: false, trial: false };
+    const flowWith = (plan: Partial<LinkAccount['plan']>, withOffer = true) => {
+      const control = {
+        linkLookup: async () => lookup,
+        linkAccount: async () => ({ ...account({ state: 'active', ...plan }), ...(withOffer && { offer }) }),
+      };
+      return render(
+        <LinkCodeFlow
+          control={control as unknown as ControlApi}
+          initialCode="KXQM-TRVW"
+          onAccount={vi.fn()}
+        />,
+      );
+    };
+    const terms = async () => {
+      await screen.findByRole('heading', { name: ADD_TEXT.confirmName('Cabin') });
+      return screen.getByTestId('link-terms');
+    };
+    const first = flowWith({ boxes: 3 });
+    const line = await terms();
+    expect(line.dataset.extraBox).toBe('');
+    expect(line.textContent).toContain('this one adds €1.75 a month');
+    first.unmount();
+    // Still room under the price: nothing extra to say.
+    const roomy = flowWith({ boxes: 2 });
+    expect((await terms()).dataset.extraBox).toBeUndefined();
+    roomy.unmount();
+    // An older control without its offer: never the built-in numbers.
+    flowWith({ boxes: 3 }, false);
+    expect((await terms()).dataset.extraBox).toBeUndefined();
+  });
+
   it('a stopped plan: says why and offers Subscribe', async () => {
     const user = userEvent.setup({ delay: null });
     const control = {
@@ -695,7 +729,8 @@ describe('Your Whombats', () => {
     const onRemove = vi.fn(async () => null);
     render(<HomeScreen {...home} onRemove={onRemove} account={account({ state: 'active' })} />);
     await user.click(screen.getByRole('button', { name: HOME_TEXT.more('Home') }));
-    await user.click(screen.getByRole('button', { name: HOME_TEXT.remove }));
+    // It says what it ends: no device reaches it from away any more.
+    await user.click(screen.getByRole('button', { name: new RegExp(`^${HOME_TEXT.remove}`) }));
     expect(onRemove).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: T.removeIt }));
     expect(onRemove).toHaveBeenCalledTimes(1);
@@ -809,7 +844,7 @@ describe('Your Whombats', () => {
     expect(within(plan).getByText(/^Free until /)).toBeTruthy();
     expect(within(plan).queryByText(/Free month/)).toBeNull();
     expect(screen.getByTestId('link-discount').textContent).toBe(T.fromCode('FRIENDS'));
-    expect(screen.getByTestId('link-price').textContent).toMatch(/^From .*: €40 a year for up to 3 Whombats/);
+    expect(screen.getByTestId('link-price').textContent).toMatch(/^From .*: €40 a year for up to 3 boxes/);
     expect(within(plan).queryByText(T.paidYear)).toBeNull();
     unmount();
 

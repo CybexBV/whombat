@@ -186,7 +186,7 @@ test('the free month: Checkout by the year, the code on the payment page; busy s
   await page.getByRole('button', { name: 'Add a card' }).click();
   await expect(page.getByText('You’re subscribed to Whombat Link.')).toBeVisible({ timeout: 20_000 });
   // Still the free month; the yearly price is what follows it. After paying, changes are the portal's.
-  await expect(page.getByTestId('link-price')).toContainText('€40 a year for up to 3 Whombats');
+  await expect(page.getByTestId('link-price')).toContainText('€40 a year for up to 3 boxes');
   await expect(page.locator('[data-row="interval"]')).toHaveCount(0);
   // Stripe has no subscription after all: the portal says so and the card offers Subscribe.
   await fake(page, 'linkStripe', false);
