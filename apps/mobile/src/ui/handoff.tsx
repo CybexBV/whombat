@@ -218,7 +218,7 @@ function HandoffLineRow({ handoff, agentName }: { handoff: Handoff; agentName: s
               <Text
                 size={14}
                 weight={600}
-                color={warn ? theme.colors.warn : theme.colors.ink}
+                color={warn ? theme.colors.warnText : theme.colors.ink}
                 numberOfLines={1}
                 style={{ flexShrink: 1 }}
               >
@@ -297,7 +297,11 @@ function HandoffLineRow({ handoff, agentName }: { handoff: Handoff; agentName: s
             return (
               // biome-ignore lint/suspicious/noArrayIndexKey: the steps of one read never reorder
               <View key={i} style={{ flexDirection: 'row', gap: 8 }}>
-                <Text size={12} color={now ? theme.status.working : theme.colors.ok} style={{ width: 14 }}>
+                <Text
+                  size={12}
+                  color={now ? theme.status.working : theme.colors.okText}
+                  style={{ width: 14 }}
+                >
                   {now ? '●' : '✓'}
                 </Text>
                 <View style={{ flex: 1 }}>

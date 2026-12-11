@@ -270,7 +270,7 @@ function DownloadPanel({
             </>
           ) : null}
           {panel.saved ? (
-            <Text size={14} lh={1.45} color={theme.colors.ok} accessibilityLiveRegion="polite">
+            <Text size={14} lh={1.45} color={theme.colors.okText} accessibilityLiveRegion="polite">
               {panel.saved}
             </Text>
           ) : null}
@@ -619,7 +619,7 @@ function ChipTag({ chip }: { chip: BackupRestoreChip }) {
         backgroundColor: theme.colors.sf2,
       }}
     >
-      <Text size={12} weight={500} color={warn ? theme.colors.warn : theme.colors.ink2}>
+      <Text size={12} weight={500} color={warn ? theme.colors.warnText : theme.colors.ink2}>
         {chip.label}
       </Text>
     </View>

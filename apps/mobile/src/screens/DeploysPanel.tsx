@@ -25,8 +25,8 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Facts, RowButtons } from '../ui/facts';
 import { ListRow } from '../ui/ListRow';
-import { Button, ErrorState, QuietText, Section, SkeletonRows, toneColor } from '../ui/primitives';
-import { Sheet } from '../ui/sheet';
+import { Button, ErrorState, QuietText, Section, SkeletonRows, toneTextColor } from '../ui/primitives';
+import { Sheet, SheetScrollView, useAfterSheet } from '../ui/sheet';
 
 const useDeployEnvironments = queryHook(api.deployments.environments);
 const useDeployments = queryHook(api.deployments.list);
@@ -78,7 +78,7 @@ export function DeploysPanel({ deploys }: { deploys: ReturnType<typeof useDeploy
   /** “DEPLOYED Banjo · 2 h ago · GitHub Actions · 7be20f”: a mono label in its tone, then who, when, how, what. */
   const line = (label: string, d: DeployLineModel) => (
     <Text size={12.5} lh={1.4} color={theme.colors.ink2}>
-      <Text size={11} weight={500} mono tracking={0.05} color={toneColor(theme, d.tone)}>
+      <Text size={11} weight={500} mono tracking={0.05} color={toneTextColor(theme, d.tone)}>
         {`${label} `}
       </Text>
       {d.meta}
@@ -125,7 +125,7 @@ export function DeploysPanel({ deploys }: { deploys: ReturnType<typeof useDeploy
               key={r.id}
               title={r.title}
               trailing={
-                <Text size={11} weight={500} mono tracking={0.05} color={toneColor(theme, r.tone)}>
+                <Text size={11} weight={500} mono tracking={0.05} color={toneTextColor(theme, r.tone)}>
                   {r.pill}
                 </Text>
               }
@@ -162,18 +162,22 @@ function DeployDetailSheet({ deployment, onClose }: { deployment: Deployment | n
   const ctx = useViewContext();
   const navigation = useAppNavigation();
   const openUrl = useOpenUrl();
+  // The conversation opens once the sheet is down: iOS shows no new screen under a sheet it still shows.
+  const after = useAfterSheet();
   const detail = deployment ? deployDetail(deployment, ctx) : null;
   return (
     <Sheet
       visible={detail !== null}
       onClose={onClose}
+      onDismissed={after.onDismissed}
       title={tMobile('screens.deploy')}
       label={detail?.title ?? tMobile('screens.deploy-2')}
     >
       {detail ? (
-        <View style={{ paddingHorizontal: 22, gap: 12, paddingBottom: 8 }}>
+        // A long summary scrolls inside the sheet, so its buttons stay reachable.
+        <SheetScrollView contentContainerStyle={{ paddingHorizontal: 22, gap: 12, paddingBottom: 8 }}>
           <View style={{ gap: 4 }}>
-            <Text size={11} weight={500} mono tracking={0.05} color={toneColor(theme, detail.tone)}>
+            <Text size={11} weight={500} mono tracking={0.05} color={toneTextColor(theme, detail.tone)}>
               {detail.pill}
             </Text>
             <Text size={17} weight={600} lh={1.3} accessibilityRole="header">
@@ -203,14 +207,15 @@ function DeployDetailSheet({ deployment, onClose }: { deployment: Deployment | n
                 label={DEPLOYS_TEXT.openConversation}
                 variant="secondary"
                 onPress={() => {
+                  const conversationId = detail.conversationId as string;
                   onClose();
-                  navigation.navigate('Conversation', { conversationId: detail.conversationId as string });
+                  after.later(() => navigation.navigate('Conversation', { conversationId }));
                 }}
                 style={{ paddingHorizontal: 16 }}
               />
             ) : null}
           </RowButtons>
-        </View>
+        </SheetScrollView>
       ) : null}
     </Sheet>
   );

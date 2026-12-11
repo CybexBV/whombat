@@ -1,9 +1,10 @@
 import type { FigureName } from '@whombat/avatars/figures';
 import type { ReactNode } from 'react';
-import { ScrollView, TextInput, useWindowDimensions, View } from 'react-native';
+import { ScrollView, useWindowDimensions, View } from 'react-native';
 import { WhombatAvatar } from '../avatars/Avatars';
 import { DustyFigure } from '../avatars/DustyFigure';
 import { Text } from '../theme/Text';
+import { TextInput } from '../theme/TextInput';
 import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
 import { tint } from '../ui/glanceColors';

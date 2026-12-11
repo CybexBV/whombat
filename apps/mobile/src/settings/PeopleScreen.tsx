@@ -61,7 +61,7 @@ import { Plus } from '../ui/icons';
 import { PlaceCard, PlaceRow, PlaceSection } from '../ui/place';
 import { Button, ErrorState, Loading, SectionLabel } from '../ui/primitives';
 import { RadioCards } from '../ui/radioCards';
-import { Sheet } from '../ui/sheet';
+import { Sheet, useAfterSheet } from '../ui/sheet';
 import { SettingsPage } from './SettingsPages';
 
 export function PeopleScreen() {
@@ -185,6 +185,7 @@ function ChannelsSection() {
   const all = read.data?.channels ?? null;
   const people = useChannelPeople(all ? slug : null).data?.people;
   const [making, setMaking] = useState(false);
+  const afterMaking = useAfterSheet();
   const [settingUpId, setSettingUp] = useState<string | null>(null);
   if (!manages || !all) return null;
   const channels = sortChannels(all.filter((c) => !c.archived));
@@ -219,9 +220,13 @@ function ChannelsSection() {
           visible={making}
           first={channels.length === 0}
           onClose={() => setMaking(false)}
+          onDismissed={afterMaking.onDismissed}
           onMade={(made) => {
             setMaking(false);
-            navigation.navigate('Tabs', { screen: 'ChatRoom', params: { room: made.id } });
+            // The new channel opens once the sheet is down: iOS shows no new screen under a sheet it still shows.
+            afterMaking.later(() =>
+              navigation.navigate('Tabs', { screen: 'ChatRoom', params: { room: made.id } }),
+            );
           }}
         />
         <ChannelSettingsSheet

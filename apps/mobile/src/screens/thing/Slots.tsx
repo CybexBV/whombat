@@ -58,6 +58,7 @@ import { OneCard, toneOf } from '../../ui/assistant';
 import { tint } from '../../ui/glanceColors';
 import { Ellipsis, ExternalLink, type LucideIcon, MessageCircle } from '../../ui/icons';
 import { hasNativeMenu, NativeMenu } from '../../ui/nativeMenu';
+import { toneTextColor } from '../../ui/primitives';
 import { Touchable } from '../../ui/Touchable';
 import { hitSlopFor } from '../../ui/touchTarget';
 import { NOTICE_ICONS } from './noticeIcons';
@@ -74,11 +75,18 @@ type GalleryPanel = Extract<ThingPagePanel, { kind: 'gallery' }>;
 type ListPanel = Extract<ThingPagePanel, { kind: 'list' }>;
 type NoticesPanel = Extract<ThingPagePanel, { kind: 'notices' }>;
 
-/** A tone's colour; anything else (a heads-up, a plain line) in `mut`. */
+/** A tone's colour for marks and icons; anything else (a heads-up, a plain line) in `mut`. */
 function useToneColor(): (tone: string | null | undefined) => string {
   const theme = useTheme();
   return (tone) =>
     tone === 'ok' || tone === 'warn' || tone === 'bad' ? toneOf(theme, tone) : theme.colors.mut;
+}
+
+/** A tone's colour for readable words on light and dark surfaces. */
+function useToneTextColor(): (tone: string | null | undefined) => string {
+  const theme = useTheme();
+  return (tone) =>
+    tone === 'ok' || tone === 'warn' || tone === 'bad' ? toneTextColor(theme, tone) : theme.colors.mut;
 }
 
 /** A person's round mark with their initial (decorative where their name is written beside it). */
@@ -89,7 +97,8 @@ function PersonMark({ name, initial, size }: { name: string; initial: string; si
 /** A small tag in its tone (“Direct play”, “Paused”): mono words on a tint of the tone, `mut` on `sf2` without one. */
 function ToneTag({ text, tone }: { text: string; tone: ThingTone | null }) {
   const theme = useTheme();
-  const color = tone ? toneOf(theme, tone) : theme.colors.mut;
+  const fill = tone ? toneOf(theme, tone) : theme.colors.mut;
+  const textColor = tone ? toneTextColor(theme, tone) : theme.colors.mut;
   return (
     <View
       style={{
@@ -98,10 +107,10 @@ function ToneTag({ text, tone }: { text: string; tone: ThingTone | null }) {
         paddingHorizontal: 8,
         paddingVertical: 3,
         borderRadius: 6,
-        backgroundColor: tone ? tint(color, 0.13) : theme.colors.sf2,
+        backgroundColor: tone ? tint(fill, 0.13) : theme.colors.sf2,
       }}
     >
-      <Text size={11} weight={500} mono color={color} numberOfLines={1}>
+      <Text size={11} weight={500} mono color={textColor} numberOfLines={1}>
         {text}
       </Text>
     </View>
@@ -963,7 +972,7 @@ function CountIcon({ tile, size }: { tile: CountTileView; size: number }) {
 
 function CountTile({ tile, ctx }: { tile: CountTileView; ctx: PanelContext }) {
   const theme = useTheme();
-  const toneColor = useToneColor();
+  const toneColor = useToneTextColor();
   const act = ctx.act ?? null;
   return (
     <View
@@ -1012,7 +1021,7 @@ function CountTile({ tile, ctx }: { tile: CountTileView; ctx: PanelContext }) {
 
 function CountRow({ tile, first, ctx }: { tile: CountTileView; first: boolean; ctx: PanelContext }) {
   const theme = useTheme();
-  const toneColor = useToneColor();
+  const toneColor = useToneTextColor();
   const act = ctx.act ?? null;
   return (
     <View

@@ -25,7 +25,7 @@ import {
   useNavigationBuilder,
 } from '@react-navigation/native';
 import { type ReactNode, useMemo, useState } from 'react';
-import { type NativeSyntheticEvent, processColor } from 'react-native';
+import { Keyboard, type NativeSyntheticEvent, processColor } from 'react-native';
 import { SafeAreaListener, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   type TabSelectedEvent,
@@ -112,8 +112,10 @@ function GlassTabNavigator({
   );
   const follow = (key: string) => {
     const route = state.routes.find((r) => r.key === key);
-    if (route && key !== focused)
-      navigation.dispatch({ ...CommonActions.navigate(route.name, route.params), target: state.key });
+    if (!route || key === focused) return;
+    // The box with the cursor would get it back when its tab shows again: the keyboard goes with the tab.
+    Keyboard.dismiss();
+    navigation.dispatch({ ...CommonActions.navigate(route.name, route.params), target: state.key });
   };
   return (
     <NavigationContent>

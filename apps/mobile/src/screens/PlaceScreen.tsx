@@ -49,6 +49,7 @@ import { ThingIcon } from '../ui/assistant';
 import { BackBar, Screen } from '../ui/headers';
 import { Globe, Plus, ShieldCheck } from '../ui/icons';
 import { InlineRename } from '../ui/inlineRename';
+import { KeyboardAvoidingView } from '../ui/keyboard';
 import { hasNativeMenu, MenuSheet, NativeMenu } from '../ui/nativeMenu';
 import { PlacesButton, SHELL_TARGET } from '../ui/places';
 import { Button, SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
@@ -162,113 +163,123 @@ export function PlaceScreen({ navigation, route }: Props) {
         onPress={goBack}
         right={<PlacesButton current={place} here={words.title} />}
       />
-      <ScrollView
-        contentContainerStyle={{ paddingBottom: bottomRoom + 16 }}
-        refreshControl={
-          <ThemedRefreshControl
-            refreshing={refreshing}
-            onRefresh={() => {
-              setRefreshing(true);
-              void lists.refetch().finally(() => setRefreshing(false));
-            }}
-          />
-        }
-      >
-        <View style={{ paddingTop: 6, paddingHorizontal: 16, paddingBottom: 10 }}>
-          {/* 48 tall and pulled back by 6 each side: the `+`'s padded target fits inside the row, which Android needs
+      {/* A row renamed in place stays above the keyboard, and a tap on another row isn't spent closing it. */}
+      <KeyboardAvoidingView style={{ flex: 1 }}>
+        <ScrollView
+          contentContainerStyle={{ paddingBottom: bottomRoom + 16 }}
+          keyboardShouldPersistTaps="handled"
+          refreshControl={
+            <ThemedRefreshControl
+              refreshing={refreshing}
+              onRefresh={() => {
+                setRefreshing(true);
+                void lists.refetch().finally(() => setRefreshing(false));
+              }}
+            />
+          }
+        >
+          <View style={{ paddingTop: 6, paddingHorizontal: 16, paddingBottom: 10 }}>
+            {/* 48 tall and pulled back by 6 each side: the `+`'s padded target fits inside the row, which Android needs
               to deliver a touch, without moving anything. */}
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 8,
+                minHeight: 48,
+                marginVertical: -6,
+              }}
+            >
+              <Text size={20} weight={700} tracking={-0.01} accessibilityRole="header" style={{ flex: 1 }}>
+                {words.title}
+              </Text>
+              {place === 'connections' || lists.hosts ? (
+                <Touchable
+                  onPress={add}
+                  feedback="wash"
+                  ringRadius={10}
+                  accessibilityRole="button"
+                  accessibilityLabel={words.add}
+                  // 48 to the finger, the shell's Android target (and more than iPhone's 44).
+                  hitSlop={6}
+                  style={{
+                    width: 36,
+                    height: 36,
+                    borderRadius: 10,
+                    borderWidth: 1,
+                    borderColor: theme.colors.line2,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Plus size={18} color={theme.colors.ink2} strokeWidth={1.75} />
+                </Touchable>
+              ) : null}
+            </View>
+            {summary.length ? <Summary parts={summary} /> : null}
+          </View>
           <View
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, marginVertical: -6 }}
+            style={{
+              borderTopWidth: 1,
+              borderTopColor: theme.colors.line,
+              paddingTop: 4,
+              paddingHorizontal: 8,
+            }}
           >
-            <Text size={20} weight={700} tracking={-0.01} accessibilityRole="header" style={{ flex: 1 }}>
-              {words.title}
-            </Text>
-            {place === 'connections' || lists.hosts ? (
-              <Touchable
-                onPress={add}
-                feedback="wash"
-                ringRadius={10}
-                accessibilityRole="button"
-                accessibilityLabel={words.add}
-                // 48 to the finger, the shell's Android target (and more than iPhone's 44).
-                hitSlop={6}
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 10,
-                  borderWidth: 1,
-                  borderColor: theme.colors.line2,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Plus size={18} color={theme.colors.ink2} strokeWidth={1.75} />
-              </Touchable>
+            {rows.length ? (
+              rows.map((row) => {
+                const name = rename.shown(row.id, row.name);
+                const target = thingRenameTarget({ id: row.id, name });
+                return (
+                  <PlaceListRow
+                    key={row.id}
+                    row={row}
+                    name={name}
+                    selected={isBeside(beside, 'Thing', 'thingId', row.id)}
+                    onPress={() => open(row)}
+                    menu={target ? { onPick: (id) => pick(row, id), onOpen: () => setMenuFor(row) } : null}
+                    renaming={renameBox(row, name, rename, rawLocale)}
+                  />
+                );
+              })
+            ) : loading ? (
+              <SkeletonRows count={4} avatarSize={40} label={words.title} />
+            ) : empty ? (
+              // With nothing at all yet, Dusty with his toolbox stands above the line, centred with it.
+              <View style={nothingYet ? { alignItems: 'center', paddingTop: 24 } : undefined}>
+                {nothingYet ? <DustyMoment pose="toolbox" /> : null}
+                <Text
+                  size={14}
+                  color={theme.colors.mut}
+                  style={{
+                    paddingHorizontal: 10,
+                    paddingVertical: 16,
+                    textAlign: nothingYet ? 'center' : 'auto',
+                  }}
+                >
+                  {downHere ? serversDown(rawLocale) : lists.failed ? words.failed : words.empty}
+                </Text>
+              </View>
+            ) : null}
+            {internet ? (
+              <InternetRow
+                selected={beside?.name === 'Internet'}
+                onPress={() => navigation.navigate('Internet', { back: words.title })}
+              />
+            ) : null}
+            {protectedShown ? (
+              <ProtectedRow
+                first={!internet}
+                selected={beside?.name === 'Protected'}
+                onPress={() => navigation.navigate('Protected', { back: words.title })}
+              />
+            ) : null}
+            {place === 'servers' && lists.hosts && lists.pendingServers ? (
+              <WaitingCard pending={lists.pendingServers} onReview={add} />
             ) : null}
           </View>
-          {summary.length ? <Summary parts={summary} /> : null}
-        </View>
-        <View
-          style={{
-            borderTopWidth: 1,
-            borderTopColor: theme.colors.line,
-            paddingTop: 4,
-            paddingHorizontal: 8,
-          }}
-        >
-          {rows.length ? (
-            rows.map((row) => {
-              const name = rename.shown(row.id, row.name);
-              const target = thingRenameTarget({ id: row.id, name });
-              return (
-                <PlaceListRow
-                  key={row.id}
-                  row={row}
-                  name={name}
-                  selected={isBeside(beside, 'Thing', 'thingId', row.id)}
-                  onPress={() => open(row)}
-                  menu={target ? { onPick: (id) => pick(row, id), onOpen: () => setMenuFor(row) } : null}
-                  renaming={renameBox(row, name, rename, rawLocale)}
-                />
-              );
-            })
-          ) : loading ? (
-            <SkeletonRows count={4} avatarSize={40} label={words.title} />
-          ) : empty ? (
-            // With nothing at all yet, Dusty with his toolbox stands above the line, centred with it.
-            <View style={nothingYet ? { alignItems: 'center', paddingTop: 24 } : undefined}>
-              {nothingYet ? <DustyMoment pose="toolbox" /> : null}
-              <Text
-                size={14}
-                color={theme.colors.mut}
-                style={{
-                  paddingHorizontal: 10,
-                  paddingVertical: 16,
-                  textAlign: nothingYet ? 'center' : 'auto',
-                }}
-              >
-                {downHere ? serversDown(rawLocale) : lists.failed ? words.failed : words.empty}
-              </Text>
-            </View>
-          ) : null}
-          {internet ? (
-            <InternetRow
-              selected={beside?.name === 'Internet'}
-              onPress={() => navigation.navigate('Internet', { back: words.title })}
-            />
-          ) : null}
-          {protectedShown ? (
-            <ProtectedRow
-              first={!internet}
-              selected={beside?.name === 'Protected'}
-              onPress={() => navigation.navigate('Protected', { back: words.title })}
-            />
-          ) : null}
-          {place === 'servers' && lists.hosts && lists.pendingServers ? (
-            <WaitingCard pending={lists.pendingServers} onReview={add} />
-          ) : null}
-        </View>
-      </ScrollView>
+        </ScrollView>
+      </KeyboardAvoidingView>
       {hasNativeMenu ? null : (
         <MenuSheet
           spec={menuFor ? thingRowMenu(rename.shown(menuFor.id, menuFor.name), rawLocale) : null}

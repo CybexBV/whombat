@@ -103,6 +103,8 @@ async function sessionFile(
   preview = false,
   name = localFileName(a),
   locale?: string | null,
+  /** A picture scrolled away or closed stops its download (unless another one waits for the same file). */
+  signal?: AbortSignal,
 ): Promise<string> {
   const ref = resourceFromUrl(a.url);
   if (!ref) throw new Error('not an attachment');
@@ -110,7 +112,7 @@ async function sessionFile(
     expoFileApi,
     access.session,
     preview && ref.kind === 'attachment' ? { ...ref, variant: 'preview' } : ref,
-    { scope: access.scope, name, locale },
+    { scope: access.scope, name, locale, ...(signal ? { signal } : {}) },
   );
 }
 
@@ -147,9 +149,10 @@ export function AttachmentImage({
   useEffect(() => {
     if (!reached) return;
     let live = true;
+    const stop = new AbortController();
     setUri(null);
     setFailed(false);
-    sessionFile(attachment, access, picture.preview, undefined, rawLocale).then(
+    sessionFile(attachment, access, picture.preview, undefined, rawLocale, stop.signal).then(
       (u) => live && setUri(u),
       () => {
         if (!live) return;
@@ -159,6 +162,7 @@ export function AttachmentImage({
     );
     return () => {
       live = false;
+      stop.abort();
     };
   }, [reached, attachment, access, picture.preview, rawLocale]);
   if (!uri)
@@ -722,12 +726,14 @@ function PageSetCover({ attachment, access }: { attachment: Attachment; access: 
     setNone(!attachment.thumbnailUrl);
     if (!attachment.thumbnailUrl || !reached) return;
     let live = true;
-    sessionFile(attachment, access, true, 'cover.png', rawLocale).then(
+    const stop = new AbortController();
+    sessionFile(attachment, access, true, 'cover.png', rawLocale, stop.signal).then(
       (u) => live && setUri(u),
       () => live && setNone(true),
     );
     return () => {
       live = false;
+      stop.abort();
     };
   }, [reached, attachment, access, rawLocale]);
   if (uri)

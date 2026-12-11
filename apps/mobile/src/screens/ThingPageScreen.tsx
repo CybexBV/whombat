@@ -118,6 +118,7 @@ import { hasNativeMenu, MenuSheet, NativeMenu } from '../ui/nativeMenu';
 import { OneSheet } from '../ui/oneSheet';
 import { Button, ErrorState, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
+import { useAfterSheet } from '../ui/sheet';
 import { LevelPill } from '../ui/statusMark';
 import { Touchable } from '../ui/Touchable';
 import { hitSlopFor } from '../ui/touchTarget';
@@ -332,6 +333,8 @@ export function ThingPageScreen({
   const service = !!page?.open;
   const more = page && service && (page.actions.length || page.buttons?.length);
   const [menu, setMenu] = useState(false);
+  // What the ⋯ sheet opens waits until it is down: iOS shows no new sheet under one it still shows.
+  const afterMenu = useAfterSheet();
   // Keep quiet… in the ⋯: for who may manage it; a page kept quiet already offers End now under its head.
   const canKeepQuiet = !!page && keepsQuiet && (!!watch.data?.mayChange || !!page.keptQuiet?.canEnd);
   const hold = page && keepsQuiet ? holdView(page, rawLocale) : null;
@@ -553,6 +556,7 @@ export function ThingPageScreen({
         <OneSheet
           visible={menu}
           onClose={() => setMenu(false)}
+          onDismissed={afterMenu.onDismissed}
           title={page.name}
           buttons={[
             { id: 'close', label: thingPageCopyHere.close, variant: 'quiet', onPress: () => setMenu(false) },
@@ -563,10 +567,13 @@ export function ThingPageScreen({
               page={page}
               onConfirm={(a) => {
                 setMenu(false);
-                setConfirm(a);
+                afterMenu.later(() => setConfirm(a));
               }}
               buttons={buttons}
-              onPressed={() => setMenu(false)}
+              onPressed={(press) => {
+                setMenu(false);
+                afterMenu.later(press);
+              }}
               withOpen={false}
             />
             {canKeepQuiet ? (
@@ -575,7 +582,7 @@ export function ThingPageScreen({
                 variant="secondary"
                 onPress={() => {
                   setMenu(false);
-                  setKeeping(true);
+                  afterMenu.later(() => setKeeping(true));
                 }}
               />
             ) : null}
@@ -977,8 +984,8 @@ function Actions({
   page: ThingPage;
   onConfirm: (a: ThingPageAction) => void;
   buttons: ThingButtons;
-  /** Before a page's own button runs (the ⋯ sheet they sit in closes). */
-  onPressed?: () => void;
+  /** Runs a page's own button instead (the ⋯ sheet they sit in closes first, then presses it). */
+  onPressed?: (press: () => void) => void;
   /** “Open Plex” among them; a service's head has its own. */
   withOpen?: boolean;
 }) {

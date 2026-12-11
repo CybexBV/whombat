@@ -319,11 +319,17 @@ describe('reaching another Whombat', () => {
     expect('routes' in fresh && fresh.routes.at(-1)?.name).toBe('NewChat');
   });
 
-  it('puts a thread a row goes to over that Whombat’s Chat, any other page as it is', () => {
+  it('puts a thread over that Whombat’s Chat, an automation over its Automations, any other page as it is', () => {
     expect(hopOf({ name: 'Thread', params: { messageId: 'm1' } })).toEqual({
       routes: [
         { name: 'Tabs', params: { screen: 'ChatRoom' } },
         { name: 'Thread', params: { messageId: 'm1' } },
+      ],
+    });
+    expect(hopOf({ name: 'Automation', params: { id: 'aut_1' } })).toEqual({
+      routes: [
+        { name: 'Tabs', params: { screen: 'Automations' } },
+        { name: 'Automation', params: { id: 'aut_1' } },
       ],
     });
     expect(hopOf({ name: 'Approval', params: { number: 3 } })).toEqual({

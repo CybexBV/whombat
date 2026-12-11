@@ -34,7 +34,7 @@ import {
   Section,
   SkeletonRows,
   ThemedRefreshControl,
-  toneColor,
+  toneTextColor,
 } from '../ui/primitives';
 import { StatusPill } from '../ui/StatusPill';
 import { showNotice } from './feedback';
@@ -200,7 +200,7 @@ export function PullRequestScreen({ route, navigation }: Props) {
                   leading={<PrincipalAvatar principal={people.get(r.id)} size={32} />}
                   title={r.name}
                   trailing={
-                    <Text size={12.5} weight={500} color={toneColor(theme, r.tone)}>
+                    <Text size={12.5} weight={500} color={toneTextColor(theme, r.tone)}>
                       {r.state}
                     </Text>
                   }
@@ -220,7 +220,7 @@ export function PullRequestScreen({ route, navigation }: Props) {
                   titleMono
                   trailing={
                     <Text size={12} weight={500} mono>
-                      <Text size={12} weight={500} mono color={theme.colors.ok}>
+                      <Text size={12} weight={500} mono color={theme.colors.okText}>
                         {f.add}
                       </Text>{' '}
                       <Text size={12} weight={500} mono color={theme.colors.bad}>
@@ -296,7 +296,7 @@ export function PullRequestBar({ number, repo, back }: { number: number; repo?: 
   return (
     <ListRow
       title={tMobile('screens.pull-request')}
-      meta={`#${number} · checks · files changed · merge`}
+      meta={tMobile('screens2.pr.barMeta', { number })}
       trailing="›"
       onPress={() => navigation.navigate('PullRequest', { number, back, ...(repo ? { repo } : {}) })}
       accessibilityLabel={tMobile('screens2.pr.rowLabel', { number })}

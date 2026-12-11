@@ -13,10 +13,11 @@ import { useBackupCheckpoints, useBackupPolicy, useSetBackupPolicy } from '@whom
 import { formatBytes } from '@whombat/core/text';
 import type { BackupFrequency } from '@whombat/protocol/session';
 import { type ReactNode, useEffect, useState } from 'react';
-import { ScrollView, Switch, TextInput, View } from 'react-native';
+import { ScrollView, Switch, View } from 'react-native';
 import { useI18n } from '../i18n';
 import type { RootStackParamList } from '../navigation/routes';
 import { Text } from '../theme/Text';
+import { TextInput } from '../theme/TextInput';
 import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
 import { tint } from '../ui/glanceColors';

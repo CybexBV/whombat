@@ -269,7 +269,7 @@ function PickRow({
         ) : null}
       </View>
       {item.here ? (
-        <Text size={12.5} color={theme.colors.ok}>
+        <Text size={12.5} color={theme.colors.okText}>
           {T.here}
         </Text>
       ) : null}

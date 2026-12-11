@@ -20,10 +20,11 @@ import {
   isAccountGroup,
 } from '@whombat/client/desk';
 import { useEffect, useMemo, useState } from 'react';
-import { TextInput, View } from 'react-native';
+import { View } from 'react-native';
 import { useAgentWords } from '../../data/useAgent';
 import { useI18n } from '../../i18n';
 import { Text } from '../../theme/Text';
+import { TextInput } from '../../theme/TextInput';
 import { useTheme } from '../../theme/theme';
 import { Check, CircleUser, type LucideIcon, Plus, Search } from '../../ui/icons';
 import { SectionLabel } from '../../ui/primitives';

@@ -9,11 +9,13 @@
 
 import { StackActions } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useQueryClient } from '@tanstack/react-query';
 import type { FigureName } from '@whombat/avatars/figures';
 import { threadRows } from '@whombat/client';
+import { queryKeys } from '@whombat/client/query';
 import { useChatRooms, useChatThreads, useHomeOverview, useHostInfo } from '@whombat/client/react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, TextInput, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { DustyMoment } from '../avatars/DustyMoment';
 import { useBurrowBase, useNow } from '../data/BurrowProvider';
 import { placeRoute, placeWords } from '../data/places';
@@ -35,11 +37,13 @@ import type { RootStackParamList } from '../navigation/routes';
 import { PAGE_ICONS } from '../settings/pageIcons';
 import { useSettingsPagesHere } from '../settings/useSettingsFacts';
 import { Text } from '../theme/Text';
+import { TextInput } from '../theme/TextInput';
 import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
 import { ThingIcon } from '../ui/assistant';
 import { BackBar, Screen } from '../ui/headers';
 import { ChevronRight, type LucideIcon, Search, SlidersHorizontal, X } from '../ui/icons';
+import { KeyboardAvoidingView } from '../ui/keyboard';
 import { PLACE_ICONS, PlacesButton, SHELL_TARGET, useServerFacts } from '../ui/places';
 import { Skeleton } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
@@ -115,7 +119,10 @@ export function SearchScreen({ navigation, route }: Props) {
     (!!feedback.error && feedback.threads.length === 0) ||
     (!!overview.error && !overview.data);
   const view = searchView({ query, entries, loading: loading && !failed, failed, locale: rawLocale });
+  const qc = useQueryClient();
   const retry = () => {
+    // The rooms first: without them the chats and Feedback are never asked for.
+    void qc.refetchQueries({ queryKey: queryKeys.scope('chats.list', { burrow: slug }) });
     chat.refetch();
     feedback.refetch();
     void overview.refetch();
@@ -167,139 +174,154 @@ export function SearchScreen({ navigation, route }: Props) {
         onPress={goBack}
         right={<PlacesButton current={null} here={searchCopyHere.title} />}
       />
-      <ScrollView
-        style={{ flex: 1, borderTopWidth: 1, borderTopColor: theme.colors.line }}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        contentContainerStyle={{
-          paddingHorizontal: 16,
-          paddingTop: 20,
-          paddingBottom: 28 + bottomRoom,
-          gap: 12,
-        }}
-      >
-        <View style={{ gap: 6 }}>
-          <Text size={28} weight={700} tracking={-0.02} accessibilityRole="header">
-            {searchCopyHere.title}
-          </Text>
-          <Text size={15} lh={1.4} color={theme.colors.ink2}>
-            {searchCopyHere.intro}
-          </Text>
-        </View>
-        <View
-          style={{
-            minHeight: 52,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 10,
-            paddingLeft: 14,
-            paddingRight: 4,
-            borderRadius: 14,
-            borderWidth: 1,
-            borderColor: theme.colors.line2,
-            backgroundColor: theme.colors.sf,
+      {/* The results under the field stay above the keyboard, so the lower ones can be scrolled to. */}
+      <KeyboardAvoidingView style={{ flex: 1 }}>
+        <ScrollView
+          style={{ flex: 1, borderTopWidth: 1, borderTopColor: theme.colors.line }}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          contentContainerStyle={{
+            paddingHorizontal: 16,
+            paddingTop: 20,
+            paddingBottom: 28 + bottomRoom,
+            gap: 12,
           }}
         >
-          <Search size={20} color={theme.colors.ink2} strokeWidth={1.75} />
-          <TextInput
-            ref={input}
-            value={query}
-            onChangeText={setQuery}
-            autoFocus={!route.params?.q}
-            placeholder={searchCopyHere.field}
-            accessibilityLabel={searchCopyHere.field}
-            placeholderTextColor={theme.colors.placeholder}
-            selectionColor={theme.colors.brand}
-            cursorColor={theme.colors.ink}
-            returnKeyType="search"
-            autoCorrect={false}
-            autoCapitalize="none"
-            style={{
-              flex: 1,
-              minHeight: SHELL_TARGET,
-              paddingVertical: 10,
-              color: theme.colors.ink,
-              fontFamily: field.fontFamily,
-              fontSize: field.fontSize,
-              includeFontPadding: false,
-            }}
-          />
-          {query ? (
-            <Touchable
-              onPress={() => {
-                setQuery('');
-                input.current?.focus();
-              }}
-              feedback="wash"
-              ringRadius={SHELL_TARGET / 2}
-              accessibilityRole="button"
-              accessibilityLabel={searchCopyHere.clear}
-              style={{
-                width: SHELL_TARGET,
-                height: SHELL_TARGET,
-                borderRadius: SHELL_TARGET / 2,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <X size={18} color={theme.colors.ink2} strokeWidth={1.75} />
-            </Touchable>
-          ) : null}
-        </View>
-        <Text size={13} color={theme.colors.mut} accessibilityLiveRegion="polite">
-          {status}
-        </Text>
-        {view.kind === 'empty' ? (
-          <StateCard
-            icon
-            title={searchCopyHere.emptyTitle}
-            body={searchCopyHere.emptyBody}
-            actions={searchSuggestions(entries, rawLocale).map((word) => (
-              <SmallButton key={word} label={word} onPress={() => setQuery(word)} />
-            ))}
-          />
-        ) : view.kind === 'loading' ? (
-          <View accessibilityState={{ busy: true }} style={{ gap: 12 }}>
-            <StateCard title={searchCopyHere.looking(view.query)} />
-            <Skeleton height={64} radius={14} />
-            <Skeleton height={64} radius={14} width="70%" />
+          <View style={{ gap: 6 }}>
+            <Text size={28} weight={700} tracking={-0.02} accessibilityRole="header">
+              {searchCopyHere.title}
+            </Text>
+            <Text size={15} lh={1.4} color={theme.colors.ink2}>
+              {searchCopyHere.intro}
+            </Text>
           </View>
-        ) : view.kind === 'failed' ? (
-          <StateCard
-            title={searchCopyHere.failedTitle}
-            body={searchCopyHere.failedBody}
-            actions={[<SmallButton key="retry" label={searchCopyHere.retry} onPress={retry} />]}
-          />
-        ) : view.kind === 'none' ? (
-          <StateCard
-            figure="searching"
-            title={searchCopyHere.noneTitle(view.query)}
-            body={searchCopyHere.noneBody}
-            actions={[<SmallButton key="clear" label={searchCopyHere.clear} onPress={() => setQuery('')} />]}
-          />
-        ) : (
-          view.groups.map((g) => (
-            <View key={g.group} style={{ gap: 8, marginTop: 8 }}>
-              <Text size={15} weight={600} accessibilityRole="header">
-                {g.title}
-              </Text>
-              <View
+          <View
+            style={{
+              minHeight: 52,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 10,
+              paddingLeft: 14,
+              paddingRight: 4,
+              borderRadius: 14,
+              borderWidth: 1,
+              borderColor: theme.colors.line2,
+              backgroundColor: theme.colors.sf,
+            }}
+          >
+            <Search size={20} color={theme.colors.ink2} strokeWidth={1.75} />
+            <TextInput
+              ref={input}
+              value={query}
+              onChangeText={setQuery}
+              autoFocus={!route.params?.q}
+              placeholder={searchCopyHere.field}
+              accessibilityLabel={searchCopyHere.field}
+              placeholderTextColor={theme.colors.placeholder}
+              selectionColor={theme.colors.brand}
+              cursorColor={theme.colors.ink}
+              returnKeyType="search"
+              autoCorrect={false}
+              autoCapitalize="none"
+              style={{
+                flex: 1,
+                minHeight: SHELL_TARGET,
+                paddingVertical: 10,
+                color: theme.colors.ink,
+                fontFamily: field.fontFamily,
+                fontSize: field.fontSize,
+                includeFontPadding: false,
+              }}
+            />
+            {query ? (
+              <Touchable
+                onPress={() => {
+                  setQuery('');
+                  input.current?.focus();
+                }}
+                feedback="wash"
+                ringRadius={SHELL_TARGET / 2}
+                accessibilityRole="button"
+                accessibilityLabel={searchCopyHere.clear}
                 style={{
-                  borderRadius: 14,
-                  borderWidth: 1,
-                  borderColor: theme.colors.line,
-                  backgroundColor: theme.colors.sf,
-                  overflow: 'hidden',
+                  width: SHELL_TARGET,
+                  height: SHELL_TARGET,
+                  borderRadius: SHELL_TARGET / 2,
+                  alignItems: 'center',
+                  justifyContent: 'center',
                 }}
               >
-                {g.rows.map((row, i) => (
-                  <ResultRow key={row.key} entry={row} first={i === 0} onPress={() => open(row)} />
-                ))}
-              </View>
+                <X size={18} color={theme.colors.ink2} strokeWidth={1.75} />
+              </Touchable>
+            ) : null}
+          </View>
+          <Text size={13} color={theme.colors.mut} accessibilityLiveRegion="polite">
+            {status}
+          </Text>
+          {view.kind === 'empty' ? (
+            <StateCard
+              icon
+              title={searchCopyHere.emptyTitle}
+              body={searchCopyHere.emptyBody}
+              actions={searchSuggestions(entries, rawLocale).map((word) => (
+                <SmallButton key={word} label={word} onPress={() => setQuery(word)} />
+              ))}
+            />
+          ) : view.kind === 'loading' ? (
+            <View accessibilityState={{ busy: true }} style={{ gap: 12 }}>
+              <StateCard title={searchCopyHere.looking(view.query)} />
+              <Skeleton height={64} radius={14} />
+              <Skeleton height={64} radius={14} width="70%" />
             </View>
-          ))
-        )}
-      </ScrollView>
+          ) : view.kind === 'failed' ? (
+            <StateCard
+              title={searchCopyHere.failedTitle}
+              body={searchCopyHere.failedBody}
+              actions={[<SmallButton key="retry" label={searchCopyHere.retry} onPress={retry} />]}
+            />
+          ) : view.kind === 'none' ? (
+            <StateCard
+              figure="searching"
+              title={searchCopyHere.noneTitle(view.query)}
+              body={searchCopyHere.noneBody}
+              actions={[
+                <SmallButton key="clear" label={searchCopyHere.clear} onPress={() => setQuery('')} />,
+              ]}
+            />
+          ) : (
+            view.groups.map((g) => (
+              <View key={g.group} style={{ gap: 8, marginTop: 8 }}>
+                <Text size={15} weight={600} accessibilityRole="header">
+                  {g.title}
+                </Text>
+                <View
+                  style={{
+                    borderRadius: 14,
+                    borderWidth: 1,
+                    borderColor: theme.colors.line,
+                    backgroundColor: theme.colors.sf,
+                    overflow: 'hidden',
+                  }}
+                >
+                  {g.rows.map((row, i) => (
+                    <ResultRow key={row.key} entry={row} first={i === 0} onPress={() => open(row)} />
+                  ))}
+                </View>
+              </View>
+            ))
+          )}
+          {view.kind === 'results' && view.partial ? (
+            <View
+              style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 8 }}
+            >
+              <Text size={13.5} lh={1.4} color={theme.colors.mut} style={{ flexShrink: 1 }}>
+                {searchCopyHere.partial}
+              </Text>
+              <SmallButton label={searchCopyHere.retry} onPress={retry} />
+            </View>
+          ) : null}
+        </ScrollView>
+      </KeyboardAvoidingView>
     </Screen>
   );
 }

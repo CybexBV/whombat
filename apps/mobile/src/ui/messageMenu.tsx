@@ -9,7 +9,7 @@
 
 import type { Emoji } from '@whombat/core';
 import { type ComponentType, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, TextInput, View } from 'react-native';
+import { FlatList, View } from 'react-native';
 import type { MessageAction, MessageActionKind } from '../data/messageActions';
 import {
   EMOJI_SHEET_INSET,
@@ -24,6 +24,7 @@ import { useI18n, useMobileT } from '../i18n';
 import { STORAGE_KEYS } from '../lib/kv';
 import { secureStore } from '../lib/storage';
 import { Text } from '../theme/Text';
+import { TextInput } from '../theme/TextInput';
 import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
 import {
@@ -42,7 +43,7 @@ import {
   Undo2,
 } from './icons';
 import { usePageFrame } from './screenShape';
-import { SHEET_MAX_WIDTH, Sheet } from './sheet';
+import { SHEET_MAX_WIDTH, Sheet, SheetScrollView } from './sheet';
 import { Touchable } from './Touchable';
 
 /** A row's icon: Lucide's at the rows' 1.75 stroke. */
@@ -67,6 +68,7 @@ const ICONS: Record<
 export function MessageMenuSheet({
   visible,
   onClose,
+  onDismissed,
   preview,
   detail = null,
   quick,
@@ -77,6 +79,8 @@ export function MessageMenuSheet({
 }: {
   visible: boolean;
   onClose: () => void;
+  /** Once it is down: what a row opens waits for that (iOS shows nothing new under a sheet it still shows). */
+  onDismissed?: () => void;
   /** A line of the message, so it's clear which one the menu is for. */
   preview: string;
   /**
@@ -94,116 +98,127 @@ export function MessageMenuSheet({
   const { t: tMobile } = useMobileT();
   const theme = useTheme();
   return (
-    <Sheet visible={visible} onClose={onClose} label={tMobile('ui.message-actions')}>
-      {preview ? (
-        <Text
-          size={13.5}
-          lh={1.4}
-          color={theme.colors.mut}
-          numberOfLines={2}
-          style={{ paddingHorizontal: 22, paddingBottom: 12 }}
-        >
-          {preview}
-        </Text>
-      ) : null}
-      {detail ? (
-        <Text
-          size={11.5}
-          mono
-          color={theme.colors.mut}
-          numberOfLines={1}
-          style={{ paddingHorizontal: 22, marginTop: preview ? -6 : 0, paddingBottom: 12 }}
-        >
-          {detail}
-        </Text>
-      ) : null}
-      {quick ? (
-        <View
-          accessibilityLabel={tMobile('ui.quick-reactions')}
-          style={{
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            paddingHorizontal: 18,
-            paddingBottom: 12,
-          }}
-        >
-          {quick.map((q) => (
+    <Sheet
+      visible={visible}
+      onClose={onClose}
+      label={tMobile('ui.message-actions')}
+      {...(onDismissed ? { onDismissed } : {})}
+    >
+      {/* Scrolls when it is taller than the sheet (a small phone, landscape, large text): Delete stays reachable. */}
+      <SheetScrollView bounces={false}>
+        {preview ? (
+          <Text
+            size={13.5}
+            lh={1.4}
+            color={theme.colors.mut}
+            numberOfLines={2}
+            style={{ paddingHorizontal: 22, paddingBottom: 12 }}
+          >
+            {preview}
+          </Text>
+        ) : null}
+        {detail ? (
+          <Text
+            size={11.5}
+            mono
+            color={theme.colors.mut}
+            numberOfLines={1}
+            style={{ paddingHorizontal: 22, marginTop: preview ? -6 : 0, paddingBottom: 12 }}
+          >
+            {detail}
+          </Text>
+        ) : null}
+        {quick ? (
+          <View
+            accessibilityLabel={tMobile('ui.quick-reactions')}
+            style={{
+              flexDirection: 'row',
+              justifyContent: 'space-between',
+              paddingHorizontal: 18,
+              paddingBottom: 12,
+            }}
+          >
+            {quick.map((q) => (
+              <Touchable
+                key={q.value}
+                onPress={() => onReact(q.value, !q.mine)}
+                feedback="wash"
+                ringRadius={22}
+                accessibilityLabel={tMobile(q.mine ? 'screens2.menu.takeBack' : 'screens2.menu.react', {
+                  value: q.value,
+                })}
+                accessibilityState={{ selected: q.mine }}
+                style={{
+                  width: 44,
+                  height: 44,
+                  borderRadius: 22,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: q.mine ? theme.colors.sel : theme.colors.sf,
+                  borderWidth: 1,
+                  borderColor: q.mine ? theme.colors.brand : theme.colors.line,
+                }}
+              >
+                {/* In its fixed 44dp circle: an emoji doesn't grow with the text size. */}
+                <Text size={21} maxFontSizeMultiplier={1}>
+                  {q.value}
+                </Text>
+              </Touchable>
+            ))}
             <Touchable
-              key={q.value}
-              onPress={() => onReact(q.value, !q.mine)}
+              onPress={onMoreReactions}
               feedback="wash"
               ringRadius={22}
-              accessibilityLabel={tMobile(q.mine ? 'screens2.menu.takeBack' : 'screens2.menu.react', {
-                value: q.value,
-              })}
-              accessibilityState={{ selected: q.mine }}
+              accessibilityLabel={tMobile('ui.more-reactions')}
               style={{
                 width: 44,
                 height: 44,
                 borderRadius: 22,
                 alignItems: 'center',
                 justifyContent: 'center',
-                backgroundColor: q.mine ? theme.colors.sel : theme.colors.sf,
+                backgroundColor: theme.colors.sf,
                 borderWidth: 1,
-                borderColor: q.mine ? theme.colors.brand : theme.colors.line,
+                borderColor: theme.colors.line,
               }}
             >
-              <Text size={21}>{q.value}</Text>
+              <Plus size={20} color={theme.colors.ink2} strokeWidth={2} />
             </Touchable>
-          ))}
-          <Touchable
-            onPress={onMoreReactions}
-            feedback="wash"
-            ringRadius={22}
-            accessibilityLabel={tMobile('ui.more-reactions')}
-            style={{
-              width: 44,
-              height: 44,
-              borderRadius: 22,
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: theme.colors.sf,
-              borderWidth: 1,
-              borderColor: theme.colors.line,
-            }}
-          >
-            <Plus size={20} color={theme.colors.ink2} strokeWidth={2} />
-          </Touchable>
-        </View>
-      ) : null}
-      {actions.map((a) => {
-        const Icon = ICONS[a.kind];
-        const color = a.destructive ? theme.colors.bad : a.disabled ? theme.colors.mut : theme.colors.ink;
-        const iconColor = a.destructive
-          ? theme.colors.bad
-          : a.disabled
-            ? theme.colors.mut
-            : theme.colors.ink2;
-        return (
-          <Touchable
-            key={a.kind}
-            onPress={() => onAction(a)}
-            disabled={!!a.disabled}
-            feedback={a.disabled ? 'none' : 'wash'}
-            accessibilityLabel={a.label}
-            accessibilityHint={a.accessibilityHint}
-            style={{
-              minHeight: 52,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 14,
-              paddingHorizontal: 22,
-              borderTopWidth: 1,
-              borderTopColor: theme.colors.line,
-            }}
-          >
-            <Icon size={19} color={iconColor} strokeWidth={1.75} />
-            <Text size={16} weight={500} color={color} numberOfLines={1} style={{ flexShrink: 1 }}>
-              {a.label}
-            </Text>
-          </Touchable>
-        );
-      })}
+          </View>
+        ) : null}
+        {actions.map((a) => {
+          const Icon = ICONS[a.kind];
+          const color = a.destructive ? theme.colors.bad : a.disabled ? theme.colors.mut : theme.colors.ink;
+          const iconColor = a.destructive
+            ? theme.colors.bad
+            : a.disabled
+              ? theme.colors.mut
+              : theme.colors.ink2;
+          return (
+            <Touchable
+              key={a.kind}
+              onPress={() => onAction(a)}
+              disabled={!!a.disabled}
+              feedback={a.disabled ? 'none' : 'wash'}
+              accessibilityLabel={a.label}
+              accessibilityHint={a.accessibilityHint}
+              style={{
+                minHeight: 52,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 14,
+                paddingHorizontal: 22,
+                borderTopWidth: 1,
+                borderTopColor: theme.colors.line,
+              }}
+            >
+              <Icon size={19} color={iconColor} strokeWidth={1.75} />
+              <Text size={16} weight={500} color={color} numberOfLines={1} style={{ flexShrink: 1 }}>
+                {a.label}
+              </Text>
+            </Touchable>
+          );
+        })}
+      </SheetScrollView>
     </Sheet>
   );
 }
@@ -252,7 +267,9 @@ const EmojiCell = memo(function EmojiCell({
         justifyContent: 'center',
       }}
     >
-      <Text size={24}>{emoji.char}</Text>
+      <Text size={24} maxFontSizeMultiplier={1}>
+        {emoji.char}
+      </Text>
     </Touchable>
   );
 });

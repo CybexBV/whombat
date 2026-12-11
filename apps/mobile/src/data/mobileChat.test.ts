@@ -32,7 +32,7 @@ import {
   setShareFileCleaner,
   wipeShares,
 } from './shareInbox';
-import { movedCardLinks, THREAD_PAGE_SIZE, threadMessages, threadQuery } from './threadPages';
+import { keepSameLinks, movedCardLinks, THREAD_PAGE_SIZE, threadMessages, threadQuery } from './threadPages';
 import { offersStop, stopConfirm } from './turns';
 
 const ctx = worldContext();
@@ -225,6 +225,14 @@ describe('a moved card’s link in a thread (card-moves.md CM-07)', () => {
     expect(movedCardLinks([msg('msg_root'), intro]).size).toBe(0);
     const other = msg('msg_other', { movedCard: { kind: 'council', id: DELEGATION_ID } });
     expect(movedCardLinks([other, moved]).size).toBe(0);
+  });
+
+  it('keeps the same links when a new message changes nothing about them', () => {
+    const first = movedCardLinks(thread);
+    const again = keepSameLinks(first, movedCardLinks([...thread, msg('msg_new')]));
+    expect(again).toBe(first);
+    const fewer = keepSameLinks(first, movedCardLinks([msg('msg_root')]));
+    expect(fewer.size).toBe(0);
   });
 });
 

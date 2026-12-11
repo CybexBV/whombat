@@ -42,6 +42,7 @@ import {
   SkeletonRows,
   ThemedRefreshControl,
   toneColor,
+  toneTextColor,
 } from '../ui/primitives';
 
 import { RunActivity } from './RunActivity';
@@ -251,7 +252,7 @@ export function RunScreen({ route, navigation }: Props) {
               accessibilityLiveRegion="polite"
               style={{ textAlign: 'center' }}
             >
-              <Text size={14.5} weight={600} color={theme.colors.warn}>
+              <Text size={14.5} weight={600} color={theme.colors.warnText}>
                 {runAttentionLabel(rawLocale)}
               </Text>
               {` · ${model.attention}`}
@@ -290,7 +291,7 @@ export function RunScreen({ route, navigation }: Props) {
               {model.now}
             </Text>
             {model.tests ? (
-              <Text size={12.5} weight={500} mono color={toneColor(theme, model.tests.tone)}>
+              <Text size={12.5} weight={500} mono color={toneTextColor(theme, model.tests.tone)}>
                 {model.tests.text}
               </Text>
             ) : null}
@@ -301,7 +302,7 @@ export function RunScreen({ route, navigation }: Props) {
             </Text>
             {model.diff ? (
               <Text size={12} weight={500} mono>
-                <Text size={12} weight={500} mono color={theme.colors.ok}>
+                <Text size={12} weight={500} mono color={theme.colors.okText}>
                   {model.diff.add}
                 </Text>{' '}
                 <Text size={12} weight={500} mono color={theme.colors.bad}>

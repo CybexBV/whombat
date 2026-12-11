@@ -26,13 +26,14 @@ import {
 } from '@whombat/client/home-box';
 import { useHomeCompareMap, useHomeMapping } from '@whombat/client/home-box/react';
 import { memo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, ScrollView, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, ScrollView, View } from 'react-native';
 import { toasts } from '../../data/toast';
 import { useI18n } from '../../i18n';
 import { ErrorLine } from '../../managed/ui';
 import { useHomeHere, useHomeMaySetUp } from '../../managed/useHomeBox';
 import type { RootStackParamList } from '../../navigation/routes';
 import { Text } from '../../theme/Text';
+import { TextInput } from '../../theme/TextInput';
 import { useTheme } from '../../theme/theme';
 import { textMetrics } from '../../theme/type';
 import { BackBar, Screen } from '../../ui/headers';

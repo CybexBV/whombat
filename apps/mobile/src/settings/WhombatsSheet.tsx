@@ -30,12 +30,13 @@ import { useHomeBoxes } from '../homeBoxApp/entries';
 import { useHomeBoxScope } from '../homeBoxApp/here';
 import { useOpenHomePages } from '../homeBoxApp/over';
 import { HomeBoxSwitchRows } from '../homeBoxApp/SwitchRows';
-import { useI18n } from '../i18n';
+import { useI18n, useMobileT } from '../i18n';
 import { useManaged } from '../managed/context';
 import { useElsewhere } from '../push/useElsewhere';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Check, LayoutGrid } from '../ui/icons';
+import { Button } from '../ui/primitives';
 import { Sheet, useAfterSheet } from '../ui/sheet';
 import { Touchable } from '../ui/Touchable';
 import { AllMark, Mark } from '../ui/whombatButton';
@@ -85,6 +86,8 @@ function useHomeRows(onClose: () => void, current: string | null) {
     /** A Home box is open: no Whombat is “This Whombat” then. */
     inHome: openBox !== null,
     onDismissed,
+    /** Closes the sheet and runs `then` once it is down. */
+    open,
     openHome: (box: string) => open(() => openPages({ screen: 'box', box })),
     addHome: () => open(() => openPages({ screen: 'add' })),
   };
@@ -93,6 +96,7 @@ function useHomeRows(onClose: () => void, current: string | null) {
 function SheetBody({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const theme = useTheme();
   const { rawLocale } = useI18n();
+  const { t: tMobile } = useMobileT();
   const w = unifiedWords(rawLocale).switcher;
   const managed = useManaged();
   const all = useAllWhombats();
@@ -106,9 +110,15 @@ function SheetBody({ visible, onClose }: { visible: boolean; onClose: () => void
   const agentLook = agent ? agentLookOf(agent) : null;
   const homes = useHomeRows(onClose, current || null);
   const [rows, setRows] = useState<SwitcherRow[] | null>(null);
+  // The list didn't come: said so with Try again, rather than an empty list.
+  const [failed, setFailed] = useState(false);
+  const [asks, setAsks] = useState(0);
   useEffect(() => {
     if (!visible || !whombats) return;
     let live = true;
+    // `asks` is read so Try again asks once more.
+    void asks;
+    setFailed(false);
     whombats.list().then(
       (list) =>
         live &&
@@ -120,12 +130,14 @@ function SheetBody({ visible, onClose }: { visible: boolean; onClose: () => void
             locale: rawLocale,
           }),
         ),
-      () => live && setRows((r) => r ?? []),
+      () => {
+        if (live) setFailed(true);
+      },
     );
     return () => {
       live = false;
     };
-  }, [visible, current, whombats, rawLocale]);
+  }, [visible, current, whombats, rawLocale, asks]);
   const on = all?.on === true;
   const view = useMemo(
     () =>
@@ -146,10 +158,9 @@ function SheetBody({ visible, onClose }: { visible: boolean; onClose: () => void
   );
   if (!managed || !whombats) return null;
 
-  const go = (then: () => void) => {
-    onClose();
-    then();
-  };
+  // What a row opens (another Whombat, its pages, Manage) waits until the sheet is down: iOS shows nothing new under a
+  // sheet it still shows, and a Whombat opened under it would leave the sheet behind.
+  const go = homes.open;
   // Leaving this Whombat: messages it hasn't sent yet are asked about first, with the sheet still up (they'd be lost).
   const leave = (then: () => void) => leaveChecked(() => go(then));
   // A Whombat of its own: All Whombats closes, and another Whombat opens in place of this one.
@@ -172,7 +183,20 @@ function SheetBody({ visible, onClose }: { visible: boolean; onClose: () => void
       surface="sf"
     >
       <ScrollView>
-        {view === null ? (
+        {view === null && failed ? (
+          <View
+            style={{ ...row, flexDirection: 'column', alignItems: 'stretch', gap: 12, paddingVertical: 16 }}
+          >
+            <Text size={15} lh={1.45} color={theme.colors.ink2} accessibilityLiveRegion="polite">
+              {tMobile('settings.whombats.listFailed')}
+            </Text>
+            <Button
+              label={tMobile('settings.whombats.retry')}
+              variant="secondary"
+              onPress={() => setAsks((n) => n + 1)}
+            />
+          </View>
+        ) : view === null ? (
           <View style={{ ...row, justifyContent: 'center' }}>
             <ActivityIndicator color={theme.colors.mut} />
           </View>

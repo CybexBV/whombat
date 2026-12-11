@@ -107,7 +107,9 @@ export function ToastHost() {
             feedback="fade"
             ringRadius={10}
             accessibilityLabel={toast.action.label}
-            accessibilityHint={copy.undoHint(toast.text)}
+            accessibilityHint={
+              toast.action.undo === false ? (toast.action.hint ?? undefined) : copy.undoHint(toast.text)
+            }
             style={{ minHeight: 44, minWidth: 44, paddingHorizontal: 12, justifyContent: 'center' }}
           >
             <Text size={14} weight={700} color={theme.colors.btnfg}>

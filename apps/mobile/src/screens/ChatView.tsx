@@ -91,14 +91,11 @@ import {
   type ThreadView,
   thingId,
 } from '@whombat/core';
-import * as DocumentPicker from 'expo-document-picker';
-import * as ImagePicker from 'expo-image-picker';
 import { type ReactElement, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   FlatList,
   Keyboard,
-  Linking,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   Platform,
@@ -108,8 +105,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NativeMenuView } from '../../modules/whombat-menu';
 import type { ReplyPlace } from '../avatars/ReplyFace';
-import { fromDocumentAsset, type PickedFile } from '../data/attachments';
-import { useBurrow, useNowLabel, useNowStore } from '../data/BurrowProvider';
+import { useBurrowBase, useNowLabel, useNowStore } from '../data/BurrowProvider';
 import { threadReadable, threadReadUpTo } from '../data/chatInbox';
 import { roomStage, roomWork } from '../data/chatRoom';
 import {
@@ -132,21 +128,23 @@ import {
   messageLinkPath,
   messageMenu,
   messageViewer,
+  opensSomething,
 } from '../data/messageActions';
 import { type ChatItem, chatItems, dayOf, flattenPages, keepSameItems } from '../data/messages';
 import { parseNativeMenuPick } from '../data/nativeMenu';
 import { useDraft, useOutboxSend } from '../data/OutboxProvider';
-import { preparePhotos } from '../data/photoUpload';
 import { pullRequestTarget } from '../data/pullRequest';
 import { quickReactions } from '../data/reactions';
 import { readHere } from '../data/readHere';
 import { createRowMenus } from '../data/rowMenus';
-import { movedCardLinks, threadMessages, threadQuery } from '../data/threadPages';
+import { threadMessages, threadQuery } from '../data/threadPages';
 import { settleOffer, withoutSettledItems } from '../data/threadSettle';
 import { isFinalRetryRefusal, retriedNotice, retryFailureText, stopConfirm } from '../data/turns';
 import { draftAfterSend, type SendEnd } from '../data/unsentDraft';
+import { useChatBootstrap } from '../data/useChatBootstrap';
 import { useComposerUploads } from '../data/useComposerUploads';
 import { useMessageFiles } from '../data/useFiles';
+import { useMovedCardLinks } from '../data/useMovedCardLinks';
 import { usePrefetchThread, useThreadPlaceholder } from '../data/useThreadOpening';
 import { useSettleThread } from '../data/useThreadSettle';
 import { useThreadWork } from '../data/useThreadWork';
@@ -159,7 +157,7 @@ import { useManaged } from '../managed/context';
 import { useForeground } from '../managed/useHostStatus';
 import { useAppNavigation, useOpenLink, useOpenUrl } from '../navigation/hooks';
 import { isBesideThread, useBeside } from '../navigation/panes';
-import { type AddChoice, type AttachChoice, attachChoices } from '../ui/attachments';
+import { type AddChoice, attachChoices } from '../ui/attachments';
 import { Composer } from '../ui/chat';
 import { copyToClipboard } from '../ui/clipboard';
 import type { GuideActOutcome } from '../ui/guide';
@@ -175,11 +173,13 @@ import { OutboxRows } from '../ui/outbox';
 import { ErrorState, QuietText, SkeletonRows } from '../ui/primitives';
 import { type RevealInList, RevealInListContext } from '../ui/revealInList';
 import { focusRowSoon, rowAfter } from '../ui/rowFocus';
+import { useAfterSheet } from '../ui/sheet';
 import { closeSwipeRows } from '../ui/swipeRow';
 import { ReadStatePill } from '../ui/updatingPill';
 import { useVoiceSource } from '../voice/useComposerVoice';
 import { ChatFooter } from './ChatFooter';
 import { ChatRuntimeControl, useChatRuntimeChoice } from './ChatRuntimeSheet';
+import { useAttachPicker } from './chatAttach';
 import { ChatDock } from './chatDock';
 import { useComposerAbove, useRoomThreadReads } from './chatViewChannel';
 import { EditMessageSheet, type EditTarget } from './EditMessageSheet';
@@ -323,7 +323,8 @@ export function ChatView({
   const { rawLocale } = useI18n();
 
   const { t: tMobile } = useMobileT();
-  const { slug, people, mode, bootstrap, clock, viewer: decider, timeZone } = useBurrow();
+  const { slug, people, mode, me, clock, viewer: decider, timeZone } = useBurrowBase();
+  const { principals, branchRooms } = useChatBootstrap(slug);
   // The list's time labels change with the day (Today, Yesterday, the dividers); “just now” and “Last reply 12 min ago”
   // follow the clock in their rows, so the 15-second clock doesn't rebuild the whole history here.
   const nowStore = useNowStore();
@@ -385,12 +386,9 @@ export function ChatView({
   const [fill, setFill] = useState<{ text: string; seq: number } | null>(null);
 
   // The essentials: what the runtime can do, and the message menu's writes (AP-502…AP-509).
-  const viewer = useMemo(() => messageViewer(bootstrap.me), [bootstrap.me]);
+  const viewer = useMemo(() => messageViewer(me), [me]);
   // Who `@Name` means as you type and send: `@banjo` is corrected to `@Banjo` (AP-607, Whombat MS-C03).
-  const mentionTargets = useMemo(
-    () => composerMentionTargets(bootstrap.principals, bootstrap.me.id),
-    [bootstrap.principals, bootstrap.me.id],
-  );
+  const mentionTargets = useMemo(() => composerMentionTargets(principals, me.id), [principals, me.id]);
   // The conversation itself (the screen's own query, cached): its link for Copy link, its link previews, where the
   // viewer had read.
   const room = useConversation(conversationId ? { params: { burrow: slug, conversationId } } : null);
@@ -456,7 +454,7 @@ export function ChatView({
   // server says the turn ended. A run's turn answers “Pause the run instead.”.
   const cancelTurn = useApiMutation(api.dispatches.cancel);
   const [stopping, setStopping] = useState<string | null>(null);
-  const stopViewer = useMemo(() => ({ id: bootstrap.me.id, kind: 'person' as const }), [bootstrap.me.id]);
+  const stopViewer = useMemo(() => ({ id: me.id, kind: 'person' as const }), [me.id]);
   const stopTurn = (dispatchId: string, agentName: string) => {
     const confirm = stopConfirm(agentName, rawLocale);
     Alert.alert(confirm.title, confirm.body, [
@@ -522,8 +520,14 @@ export function ChatView({
     if (menuFor) focusRowSoon(menuFor.id);
     setMenuFor(null);
   };
+  // What the menu opens waits until its sheet is down: iOS shows nothing new under a sheet it still shows.
+  const afterMenu = useAfterSheet();
   const act = (m: Message, action: MessageAction) => {
     setMenuFor(null);
+    if (opensSomething(action.kind)) afterMenu.later(() => run(m, action));
+    else run(m, action);
+  };
+  const run = (m: Message, action: MessageAction) => {
     switch (action.kind) {
       case 'settle':
       case 'open_again':
@@ -613,7 +617,7 @@ export function ChatView({
       if (!threadRootId) threadStarted.current?.(used.rootId);
     },
   });
-  const above = useComposerAbove(slug, channel, bootstrap.me.id, fillComposer, promptsHere?.above);
+  const above = useComposerAbove(slug, channel, me.id, fillComposer, promptsHere?.above);
   const savePrompt = !!promptsHere?.canSave;
   const menuOptions = useMemo(
     () => ({
@@ -696,56 +700,7 @@ export function ChatView({
       }
     };
 
-  // A camera photo goes up at most 2048px on its longest side, as JPEG (AP-908, `preparePhotos`); the pickers hand over
-  // the file as it is (`quality: 1`), so it is encoded once.
-  const addPhotos = async (assets: readonly ImagePicker.ImagePickerAsset[]) => {
-    uploads.add(await preparePhotos(assets, new Date(), rawLocale));
-  };
-  const pickPhotos = async () => {
-    // The system photo picker: no library permission, no EXIF or location asked for.
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsMultipleSelection: true,
-      selectionLimit: 10,
-      exif: false,
-      quality: 1,
-    });
-    if (result.canceled) return;
-    await addPhotos(result.assets);
-  };
-  // “Take photo” (AP-714): the system camera app, the camera asked for on first use; the photo goes up like a picked one.
-  const takePhoto = async () => {
-    const permission = await ImagePicker.requestCameraPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert(
-        tMobile('screens.camera-is-off-for-whombat'),
-        tMobile('screens.allow-the-camera-in-your-phones-settings-to'),
-        permission.canAskAgain
-          ? [{ text: 'OK' }]
-          : [
-              { text: tMobile('screens2.common.cancel'), style: 'cancel' },
-              { text: tMobile('screens2.chat.openSettings'), onPress: () => void Linking.openSettings() },
-            ],
-      );
-      return;
-    }
-    const result = await ImagePicker.launchCameraAsync({
-      mediaTypes: ['images'],
-      exif: false,
-      quality: 1,
-    });
-    if (result.canceled) return;
-    await addPhotos(result.assets);
-  };
-  const pickFiles = async () => {
-    const result = await DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true });
-    if (result.canceled) return;
-    uploads.add(result.assets.map(fromDocumentAsset).filter((f): f is PickedFile => f !== null));
-  };
-  const attach = (choice: AttachChoice) => {
-    const pickers = { camera: takePhoto, photos: pickPhotos, files: pickFiles };
-    void pickers[choice]().catch((error: unknown) => feedback.onError(error));
-  };
+  const attach = useAttachPicker(uploads.add, feedback.onError);
 
   // What a new chat sent (its client ids): those show there until their thread opens in its place (AP-6301).
   const [sentHere, setSentHere] = useState<ReadonlySet<string>>(NO_ROOTS);
@@ -756,10 +711,7 @@ export function ChatView({
   }, [threadRootId, threadView.messages, history.data, fresh, sentHere]);
   // In a thread, a message whose council or Tasks card moved to the end links to it (card-moves.md CM-07); a room's
   // rows never hold one.
-  const cardLinks = useMemo(
-    () => movedCardLinks(threadRootId ? messages : NO_MESSAGES, rawLocale),
-    [threadRootId, messages, rawLocale],
-  );
+  const cardLinks = useMovedCardLinks(threadRootId ? messages : NO_MESSAGES, rawLocale);
   // What answers in the Chat (CR-01, AP-2715): the button's state; in a thread its replies say whether it ran fast.
   const threadReplies = useMemo(
     () => (threadRootId ? messages.filter((m) => m.id !== threadRootId) : NO_MESSAGES),
@@ -1259,7 +1211,7 @@ export function ChatView({
     openPlan: (planId) => navigation.navigate('Plan', { planId, back: backLabel }),
     openPullRequest: (prNumber) =>
       navigation.navigate('PullRequest', {
-        ...pullRequestTarget(bootstrap.sidebar.branchRooms, prNumber),
+        ...pullRequestTarget(branchRooms, prNumber),
         back: backLabel,
       }),
     openConversation: (id) => navigation.navigate('Conversation', { conversationId: id }),
@@ -1336,7 +1288,6 @@ export function ChatView({
   const cancellingThingWatch = cancelThingWatch.isPending
     ? (cancelThingWatch.variables?.params.watchId ?? null)
     : null;
-  const branchRooms = bootstrap.sidebar.branchRooms;
   const earlierRow: MessageRowProps['earlier'] = threadView.more ? (loadingOlder ? 'busy' : 'idle') : 'none';
   const moreBusy = more.isPending;
   // Each row's menu, iOS's menu and swipe, kept per message while what decides them is the same.
@@ -1712,6 +1663,7 @@ export function ChatView({
       <MessageMenuSheet
         visible={menuFor !== null && menuModel !== null}
         onClose={closeMenu}
+        onDismissed={afterMenu.onDismissed}
         preview={menuFor?.deletedAt ? '' : (menuFor?.text ?? '')}
         detail={menuFor ? (items.find((i) => i.id === menuFor.id)?.ranOn?.text ?? null) : null}
         quick={menuFor && menuModel?.react ? quickReactions(menuFor.reactions) : null}
@@ -1720,8 +1672,9 @@ export function ChatView({
           setMenuFor(null);
         }}
         onMoreReactions={() => {
-          setEmojiFor(menuFor);
+          const target = menuFor;
           setMenuFor(null);
+          afterMenu.later(() => setEmojiFor(target));
         }}
         actions={menuModel?.actions ?? []}
         onAction={(action) => menuFor && act(menuFor, action)}

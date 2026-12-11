@@ -705,7 +705,10 @@ export const MessageRow = memo(function MessageRow({
     {
       author: item.showAuthor ? (bare ? messageA11yWords(rawLocale).yours : item.authorName) : null,
       time: item.showAuthor
-        ? [item.edited ? `${time} (edited)` : time, item.ranOn?.marked ? item.ranOn.label : null]
+        ? [
+            item.edited ? `${time} ${tMobile('ui.edited')}` : time,
+            item.ranOn?.marked ? item.ranOn.label : null,
+          ]
             .filter(Boolean)
             .join(', ')
         : null,
@@ -782,7 +785,7 @@ export const MessageRow = memo(function MessageRow({
         <JobResultMessage
           messageId={message.id}
           view={result}
-          time={item.edited ? `${time} (edited)` : time}
+          time={item.edited ? `${time} ${tMobile('ui.edited')}` : time}
           accessibilityActions={a11yActions}
           onAccessibilityAction={onA11yAction}
         />
@@ -804,7 +807,7 @@ export const MessageRow = memo(function MessageRow({
                 <ReplyFace principal={author} size={24} live={liveFace} failed={item.turnFailed !== null} />
               }
               name={bare ? null : item.authorName}
-              time={item.edited ? `${time} (edited)` : time}
+              time={item.edited ? `${time} ${tMobile('ui.edited')}` : time}
               // An automation posts as itself: “Automation” beside its name, its mark for a face (AP-1000).
               status={author ? authorStatus(author, rawLocale) : null}
               // What answered the agent's reply in Chat (chat-runtime-android.md AP-2726); a settled thread shown in place

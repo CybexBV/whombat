@@ -392,11 +392,16 @@ export function newChatHop(): HopTarget {
   };
 }
 
-/** A screen another Whombat's row went to, as a hop: a thread over that Whombat's Chat tab, any other page as it is. */
+/** The tab a page of another Whombat sits over, so Back from it lands where the person came from. */
+const HOP_TAB: Partial<Record<string, string>> = { Thread: 'ChatRoom', Automation: 'Automations' };
+
+/**
+ * A screen another Whombat's row went to, as a hop: a thread over that Whombat's Chat tab, an automation over its
+ * Automations tab, any other page as it is.
+ */
 export function hopOf(route: HopRoute): HopTarget {
-  return route.name === 'Thread'
-    ? { routes: [{ name: 'Tabs', params: { screen: 'ChatRoom' } }, route] }
-    : { routes: [route] };
+  const tab = HOP_TAB[route.name];
+  return tab ? { routes: [{ name: 'Tabs', params: { screen: tab } }, route] } : { routes: [route] };
 }
 
 /** Actions that go to a screen: the ones a row of another Whombat sends there instead. */

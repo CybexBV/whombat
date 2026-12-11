@@ -173,7 +173,10 @@ describe('Search (phone-shell-final.md)', () => {
     const base = { entries, loading: false, failed: false };
     expect(searchView({ ...base, query: '  ' })).toEqual({ kind: 'empty' });
     expect(searchView({ ...base, query: 'pve', loading: true })).toEqual({ kind: 'loading', query: 'pve' });
-    expect(searchView({ ...base, query: 'pve', failed: true })).toEqual({ kind: 'failed' });
+    // A failed read shows what the others found, and the failed state only when nothing was found.
+    const partly = searchView({ ...base, query: 'pve', failed: true });
+    expect(partly.kind === 'results' && [partly.count, partly.partial]).toEqual([2, true]);
+    expect(searchView({ ...base, query: 'garden shed', failed: true })).toEqual({ kind: 'failed' });
     expect(searchView({ ...base, query: 'garden shed' })).toEqual({ kind: 'none', query: 'garden shed' });
     const found = searchView({ ...base, query: 'pve' });
     expect(found.kind === 'results' && found.count).toBe(2);

@@ -22,9 +22,10 @@ import {
   wifiRows,
 } from '@whombat/client';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, TextInput, View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { Text } from '../theme/Text';
+import { TextInput } from '../theme/TextInput';
 import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
 import { ChevronRight, Lock } from '../ui/icons';
@@ -377,7 +378,7 @@ function NetworkRow({ row, onPress }: { row: WifiRowView; onPress: () => void })
           {row.ssid}
         </Text>
         {row.meta ? (
-          <Text size={12.5} lh={1.4} color={row.connected ? theme.colors.ok : theme.colors.mut}>
+          <Text size={12.5} lh={1.4} color={row.connected ? theme.colors.okText : theme.colors.mut}>
             {row.meta}
           </Text>
         ) : null}

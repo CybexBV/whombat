@@ -513,12 +513,12 @@ export function BackupList({
                     {r.label}
                   </Text>
                   {r.check ? (
-                    <Text size={12.5} color={r.check === 'ok' ? theme.colors.ok : theme.colors.bad}>
+                    <Text size={12.5} color={r.check === 'ok' ? theme.colors.okText : theme.colors.bad}>
                       {r.check === 'ok' ? `✓ ${T.list.checkedOk}` : T.list.checkedBad}
                     </Text>
                   ) : null}
                   {r.leftOut ? (
-                    <Text size={12.5} color={theme.colors.warn}>
+                    <Text size={12.5} color={theme.colors.warnText}>
                       {T.list.leftOut}
                     </Text>
                   ) : null}
@@ -702,7 +702,7 @@ export function Tag({ text }: { text: string }) {
         backgroundColor: tint(theme.colors.ok, 0.14),
       }}
     >
-      <Text size={10.5} weight={500} mono tracking={0.05} color={theme.colors.ok}>
+      <Text size={10.5} weight={500} mono tracking={0.05} color={theme.colors.okText}>
         {text}
       </Text>
     </View>

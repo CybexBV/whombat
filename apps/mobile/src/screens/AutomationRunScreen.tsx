@@ -45,6 +45,7 @@ import {
   StatusDot,
   ThemedRefreshControl,
   toneColor,
+  toneTextColor,
 } from '../ui/primitives';
 import { RichText } from '../ui/rich';
 import { Touchable } from '../ui/Touchable';
@@ -151,7 +152,7 @@ export function AutomationRunScreen({ route, navigation }: Props) {
                 </Text>
               ) : null}
               {run.missingAttachments?.length || run.missingAttachmentsOmitted ? (
-                <Text size={14} lh={1.42} color={toneColor(theme, 'warn')}>
+                <Text size={14} lh={1.42} color={toneTextColor(theme, 'warn')}>
                   {missingAttachmentsText(
                     run.missingAttachments ?? [],
                     run.missingAttachmentsOmitted ?? 0,

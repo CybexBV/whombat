@@ -48,6 +48,7 @@ import {
   Reply,
   Zap,
 } from '../ui/icons';
+import { useLargeText } from '../ui/largeText';
 import { Button, ErrorState, SectionLabel, SkeletonRows, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { switchColors } from '../ui/switchColors';
@@ -96,6 +97,8 @@ export function AutomationScreen({ navigation, route }: Props) {
   });
   const setEnabled = useApiMutation(api.automations.setEnabled);
   const remove = useApiMutation(api.automations.delete);
+  // At large text the two buttons stack, so neither label is cut.
+  const large = useLargeText();
   const { start } = useStartAutomation();
   const [switching, setSwitching] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -311,7 +314,9 @@ export function AutomationScreen({ navigation, route }: Props) {
           </Text>
         ) : null}
 
-        <View style={{ flexDirection: 'row', gap: 10, marginHorizontal: 20, marginTop: 14 }}>
+        <View
+          style={{ flexDirection: large ? 'column' : 'row', gap: 10, marginHorizontal: 20, marginTop: 14 }}
+        >
           {page.run ? (
             <Button
               label={tClient(`automations.action.${page.run.kind}`)}
@@ -322,7 +327,8 @@ export function AutomationScreen({ navigation, route }: Props) {
                 { name: page.name },
               )}
               onPress={run}
-              style={{ flex: 1 }}
+              wrap={large}
+              style={large ? undefined : { flex: 1 }}
             />
           ) : null}
           <Button
@@ -330,7 +336,8 @@ export function AutomationScreen({ navigation, route }: Props) {
             variant="secondary"
             accessibilityHint={page.talkHint}
             onPress={talk}
-            style={{ flex: 1 }}
+            wrap={large}
+            style={large ? undefined : { flex: 1 }}
           />
         </View>
 
@@ -436,15 +443,19 @@ export function AutomationScreen({ navigation, route }: Props) {
         {page.canDelete ? (
           <Touchable
             onPress={confirmDelete}
+            // While it is being deleted a second tap asks nothing again.
+            disabled={remove.isPending}
             feedback="fade"
             accessibilityRole="button"
             accessibilityHint={automationDeleteTextHere.deleteHint(page.name)}
+            accessibilityState={{ busy: remove.isPending }}
             style={{
               marginHorizontal: 20,
               marginTop: 18,
               minHeight: 44,
               alignItems: 'center',
               justifyContent: 'center',
+              opacity: remove.isPending ? 0.45 : 1,
             }}
           >
             <Text size={15} weight={600} color={theme.colors.bad}>

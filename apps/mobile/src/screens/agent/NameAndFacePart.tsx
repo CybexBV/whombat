@@ -27,7 +27,7 @@ import {
 } from '@whombat/core';
 import { AGENT_LOOK_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
-import { AccessibilityInfo, TextInput, View } from 'react-native';
+import { AccessibilityInfo, View } from 'react-native';
 import {
   agentNameProblem,
   canSaveName,
@@ -42,6 +42,7 @@ import { useKnownAgents } from '../../data/useKnownAgents';
 import { useI18n, useMobileT } from '../../i18n';
 import { useManaged } from '../../managed/context';
 import { Text } from '../../theme/Text';
+import { TextInput } from '../../theme/TextInput';
 import { useTheme } from '../../theme/theme';
 import { textMetrics } from '../../theme/type';
 import { Button, Section } from '../../ui/primitives';

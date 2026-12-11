@@ -49,6 +49,7 @@ import { tint } from '../ui/glanceColors';
 import { Check } from '../ui/icons';
 import { OneSheet } from '../ui/oneSheet';
 import { Button } from '../ui/primitives';
+import { useAfterSheet } from '../ui/sheet';
 import { Touchable } from '../ui/Touchable';
 import { useManagedOrThrow } from './context';
 import { Card, Note } from './ui';
@@ -184,6 +185,13 @@ export function useBackupPlaceActions({
   const [changing, setChanging] = useState<Changing | null>(null);
   const [byHand, setByHand] = useState<BackupPlaceRow | null>(null);
   const [kitNeeded, setKitNeeded] = useState(false);
+  // The question a sheet leads to opens once that sheet is down: iOS shows no new sheet under one it still shows. The
+  // sheets stay drawn while they go down, so iOS says when they are.
+  const afterSheet = useAfterSheet();
+  const shownChoosing = useRef<Choosing | null>(null);
+  if (choosing) shownChoosing.current = choosing;
+  const shownByHand = useRef<BackupPlaceRow | null>(null);
+  if (byHand) shownByHand.current = byHand;
   // A move read after its call stops when the screen goes.
   const alive = useRef(new AbortController());
   useEffect(() => {
@@ -288,10 +296,12 @@ export function useBackupPlaceActions({
     if (!choosing) return;
     const { row, mode } = choosing;
     setChoosing(null);
-    if (mode === 'use') return backUpAt(row, location);
-    const place = placeOf(row.id);
-    const change = place ? placeLocationChange(place, location, rawLocale) : null;
-    if (change) setChanging({ row, location, change });
+    afterSheet.later(() => {
+      if (mode === 'use') return backUpAt(row, location);
+      const place = placeOf(row.id);
+      const change = place ? placeLocationChange(place, location, rawLocale) : null;
+      if (change) setChanging({ row, location, change });
+    });
   };
 
   const follow = (row: BackupPlaceRow, action: BackupPlaceAction) => {
@@ -360,12 +370,15 @@ export function useBackupPlaceActions({
         }
       />
 
-      {choosing ? (
+      {shownChoosing.current ? (
         <WhereSheet
-          name={choosing.row.name}
-          place={placeOf(choosing.row.id)}
-          mode={choosing.mode}
+          key={`${shownChoosing.current.row.id}:${shownChoosing.current.mode}`}
+          visible={choosing !== null}
+          name={shownChoosing.current.row.name}
+          place={placeOf(shownChoosing.current.row.id)}
+          mode={shownChoosing.current.mode}
           onClose={() => setChoosing(null)}
+          onDismissed={afterSheet.onDismissed}
           onChoose={chosen}
         />
       ) : null}
@@ -393,21 +406,26 @@ export function useBackupPlaceActions({
         }
       />
 
-      {byHand ? (
+      {shownByHand.current ? (
         <ByHandSheet
+          key={shownByHand.current.id}
+          visible={byHand !== null}
           session={session}
-          row={byHand}
-          busy={busy === byHand.id}
-          error={notes[byHand.id]?.error ? notes[byHand.id]?.text : null}
+          row={shownByHand.current}
+          busy={busy === shownByHand.current.id}
+          error={notes[shownByHand.current.id]?.error ? notes[shownByHand.current.id]?.text : null}
           onClose={() => setByHand(null)}
+          onDismissed={afterSheet.onDismissed}
           onCheck={async () => {
-            const from = moveFromPlace(places.data, byHand.id, rawLocale);
+            if (!byHand) return;
+            const row = byHand;
+            const from = moveFromPlace(places.data, row.id, rawLocale);
             if (from) {
               setByHand(null);
-              setAsking({ row: byHand, from, byHand: true });
+              afterSheet.later(() => setAsking({ row, from, byHand: true }));
               return;
             }
-            if (await use(byHand, false, true)) setByHand(null);
+            if (await use(row, false, true)) setByHand(null);
           }}
         />
       ) : null}
@@ -513,16 +531,20 @@ export function BackupPlacesCard({
  * in use, Change: only to another one) sends the choice.
  */
 function WhereSheet({
+  visible,
   name,
   place,
   mode,
   onClose,
+  onDismissed,
   onChoose,
 }: {
+  visible: boolean;
   name: string;
   place: BackupPlace | null;
   mode: 'use' | 'change';
   onClose: () => void;
+  onDismissed: () => void;
   onChoose: (location: string) => void;
 }) {
   const { rawLocale } = useI18n();
@@ -530,6 +552,11 @@ function WhereSheet({
   const theme = useTheme();
   const asked = placeLocations(place, rawLocale);
   const [picked, setPicked] = useState(asked?.selected ?? '');
+  // Opened again, it starts from the one in use (or the recommended one), not from the last pick.
+  const selected = asked?.selected ?? '';
+  useEffect(() => {
+    if (visible) setPicked(selected);
+  }, [visible, selected]);
   if (!asked) return null;
   const current = asked.rows.find((r) => r.current)?.id ?? null;
   const tag = (text: string, ok: boolean) => (
@@ -550,8 +577,9 @@ function WhereSheet({
   );
   return (
     <OneSheet
-      visible
+      visible={visible}
       onClose={onClose}
+      onDismissed={onDismissed}
       title={W.whereTitle(name)}
       body={W.whereLead}
       buttons={[
@@ -620,13 +648,17 @@ function WhereSheet({
  * app answers. The app is asked for when the sheet opens (it holds the user's bcrypt line, never the password).
  */
 function ByHandSheet({
+  visible,
   session,
   row,
   busy,
   error,
   onClose,
+  onDismissed,
   onCheck,
 }: {
+  visible: boolean;
+  onDismissed: () => void;
   session: ApplianceSession;
   row: BackupPlaceRow;
   busy: boolean;
@@ -651,8 +683,9 @@ function ByHandSheet({
   const ready = sheet !== null && sheet !== 'failed';
   return (
     <OneSheet
-      visible
+      visible={visible}
       onClose={onClose}
+      onDismissed={onDismissed}
       title={W.byHandTitle(row.name)}
       body={W.byHandLead}
       busy={busy ? 'check' : null}

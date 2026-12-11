@@ -1904,7 +1904,7 @@ function WidgetBlock({ widget, first }: { widget: Widget; first: boolean }) {
         />
       )}
       {widget.problem ? (
-        <Text size={12.5} lh={1.4} color={theme.colors.warn}>
+        <Text size={12.5} lh={1.4} color={theme.colors.warnText}>
           {widget.problem}
         </Text>
       ) : null}

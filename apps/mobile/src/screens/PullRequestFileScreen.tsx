@@ -208,7 +208,7 @@ export function PullRequestFileScreen({ route, navigation }: Props) {
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           {add !== undefined && del !== undefined ? (
             <Text size={12} weight={500} mono>
-              <Text size={12} weight={500} mono color={theme.colors.ok}>
+              <Text size={12} weight={500} mono color={theme.colors.okText}>
                 {formatAdditions(add)}
               </Text>{' '}
               <Text size={12} weight={500} mono color={theme.colors.bad}>

@@ -455,6 +455,7 @@ function TermsCheck({ checked, onChange }: { checked: boolean; onChange: (v: boo
         onPress={() =>
           void Linking.openURL(`${UI_ORIGINS[0] ?? 'https://app.whombat.com'}/legal/appliance-terms`)
         }
+        accessibilityRole="link"
         style={{ minHeight: 44, justifyContent: 'center' }}
       >
         <Text size={14.5} color={theme.colors.ink} style={{ textDecorationLine: 'underline' }}>

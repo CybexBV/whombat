@@ -459,7 +459,7 @@ export function MailAccount({
           <Text size={15} weight={600}>
             {connection.email}
           </Text>
-          <Text size={13} lh={1.4} color={active ? theme.colors.mut : theme.colors.warn}>
+          <Text size={13} lh={1.4} color={active ? theme.colors.mut : theme.colors.warnText}>
             {mailAccountLine(connection, rawLocale)}
           </Text>
         </View>

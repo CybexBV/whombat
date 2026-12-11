@@ -80,4 +80,11 @@ describe('the toast with Undo (AP-4864)', () => {
     showToast('  ');
     expect(toasts.get()?.text).toBe('Saved.');
   });
+
+  it('says what Undo takes back only for Undo, not for a button of its own', () => {
+    showToast('Ignored.', { undo: () => {} });
+    expect(toasts.get()?.action?.undo).not.toBe(false);
+    showToast('Answered.', { action: { label: 'Open', onPress: () => {} } });
+    expect(toasts.get()?.action).toMatchObject({ label: 'Open', undo: false });
+  });
 });

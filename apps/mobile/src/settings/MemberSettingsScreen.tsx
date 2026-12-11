@@ -22,6 +22,7 @@ import { useBottomRoom } from '../ui/screenBottom';
 import { TabTop } from '../ui/topRow';
 import { PAGE_ICONS } from './pageIcons';
 import { usePageWords } from './SettingsPages';
+import { useSignOut } from './useSignOut';
 
 export function MemberSettingsScreen() {
   const { t } = useMobileT();
@@ -35,6 +36,7 @@ export function MemberSettingsScreen() {
   const pages = usePageWords();
   const { admin } = useRole();
   const channelAccess = useChannelAccess();
+  const signOut = useSignOut(managed ? () => managed.signOut() : null, rawLocale);
   const row = (id: MemberPageId): { title: string; line: string } =>
     id === 'devices'
       ? { title: t('memberApp.devices'), line: t('memberApp.devicesLine') }
@@ -89,7 +91,8 @@ export function MemberSettingsScreen() {
             label={tClient('managed.appliances.signOut')}
             variant="secondary"
             size="lg"
-            onPress={() => managed.signOut()}
+            busy={signOut.busy}
+            onPress={signOut.ask}
           />
         ) : null}
       </ScrollView>

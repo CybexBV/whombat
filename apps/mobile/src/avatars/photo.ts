@@ -17,23 +17,23 @@ const PHOTO_NAME = 'photo';
 /** A photo is at most `AVATAR_MAX_BYTES` (32 KiB); a runtime's limit may grow, a phone's memory doesn't. */
 const PHOTO_MAX_BYTES = 1024 * 1024;
 
-/** Streams in progress by cache path: every avatar of the same person waits for one download. */
-const inflight = new Map<string, Promise<string>>();
-
-function sessionPhoto(url: string, access: Extract<FileAccess, { kind: 'session' }>): Promise<string> {
+/**
+ * Every avatar of the same person waits for one download (the cache file's own), and an avatar that goes (scrolled
+ * away, its screen closed) stops waiting: the download stops once none waits for it any more.
+ */
+function sessionPhoto(
+  url: string,
+  access: Extract<FileAccess, { kind: 'session' }>,
+  signal: AbortSignal,
+): Promise<string> {
   const ref = resourceFromUrl(url);
   if (!ref) return Promise.reject(new Error('not an attachment'));
-  const key = `${access.scope}\n${url}`;
-  let pending = inflight.get(key);
-  if (!pending) {
-    pending = resourceToCacheFile(expoFileApi, access.session, ref, {
-      scope: access.scope,
-      name: PHOTO_NAME,
-      maxBytes: PHOTO_MAX_BYTES,
-    }).finally(() => inflight.delete(key));
-    inflight.set(key, pending);
-  }
-  return pending;
+  return resourceToCacheFile(expoFileApi, access.session, ref, {
+    scope: access.scope,
+    name: PHOTO_NAME,
+    maxBytes: PHOTO_MAX_BYTES,
+    signal,
+  });
 }
 
 /** The file a managed photo is already in (drawn at once, no flash of initials), or null. */
@@ -52,12 +52,14 @@ export function usePhotoSource(url: string | null | undefined): ImageSourcePropT
     if (!url || !session) return;
     if (cachedPhoto(url, session)) return;
     let live = true;
-    sessionPhoto(url, session).then(
+    const stop = new AbortController();
+    sessionPhoto(url, session, stop.signal).then(
       (uri) => live && setFile({ url, uri }),
       () => {},
     );
     return () => {
       live = false;
+      stop.abort();
     };
   }, [url, session]);
   // Computed once per URL and access: a new source object would make `<Image>` load again.

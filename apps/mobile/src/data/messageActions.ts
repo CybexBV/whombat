@@ -241,3 +241,17 @@ export function messageLinkPath(
   // A reply's link names its thread; the fragment names the reply in it.
   return withBurrow(m.threadRootId ? `${path}#${m.id}` : path, burrow);
 }
+
+/** The long-press menu's rows that open something (a screen, a sheet, a question): they wait for the menu to go. */
+const OPENS_SOMETHING: ReadonlySet<MessageActionKind> = new Set([
+  'reply_thread',
+  'share',
+  'share_from',
+  'save_prompt',
+  'edit',
+  'delete',
+]);
+
+export function opensSomething(kind: MessageActionKind): boolean {
+  return OPENS_SOMETHING.has(kind);
+}

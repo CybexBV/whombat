@@ -552,7 +552,7 @@ function Visit({
                   backgroundColor: tint(theme.colors.ok, 0.14),
                 }}
               >
-                <Text size={11.5} weight={600} color={theme.colors.ok}>
+                <Text size={11.5} weight={600} color={theme.colors.okText}>
                   {T.now}
                 </Text>
               </View>

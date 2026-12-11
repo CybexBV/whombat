@@ -18,16 +18,18 @@ import {
   type Weekday,
 } from '@whombat/core';
 import { useState } from 'react';
-import { Platform, Switch, TextInput, View } from 'react-native';
+import { Platform, Switch, View } from 'react-native';
 import { useBurrowBase, useNow } from '../data/BurrowProvider';
 import { dndPresets, dndUntilClock, nextWholeHour } from '../data/notify';
 import { useNotificationPreferences, useSaveNotificationPreferences } from '../data/useEssentials';
 import { useI18n, useMobileT } from '../i18n';
 import { errorText, showNotice } from '../screens/feedback';
 import { Text } from '../theme/Text';
+import { TextInput } from '../theme/TextInput';
 import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
 import { ClockField } from '../ui/ClockField';
+import { useLargeText } from '../ui/largeText';
 import { Button, SectionLabel } from '../ui/primitives';
 import { switchColors } from '../ui/switchColors';
 import { Touchable } from '../ui/Touchable';
@@ -69,6 +71,8 @@ export function NotificationsSection() {
       ? tMobile('settings2.notify.onUntil', { until: endsText(prefs.dndUntil, now, timeZone, rawLocale) })
       : tMobile('settings2.notify.off');
   const presetLabels = dndPresetLabels(rawLocale);
+  // At large text the four lengths go two to a line, their words wrapping, instead of being cut in a row of four.
+  const large = useLargeText();
   const weekdays = weekdayLabels(rawLocale);
   const schedule = prefs.schedule;
   // On iPhone “Until” is iOS's time picker, starting at the next whole hour; elsewhere a time you type.
@@ -114,7 +118,7 @@ export function NotificationsSection() {
         </Text>
         <View
           accessibilityLabel={tMobile('settings.do-not-disturb-for')}
-          style={{ flexDirection: 'row', gap: 8 }}
+          style={{ flexDirection: 'row', flexWrap: large ? 'wrap' : 'nowrap', gap: 8 }}
         >
           {dndPresets(rawLocale).map((p) => (
             <Button
@@ -122,8 +126,13 @@ export function NotificationsSection() {
               label={presetLabels[p.preset]}
               variant="secondary"
               disabled={busy}
+              wrap={large}
               onPress={() => void setDnd(dndUntilFor(p.preset, now, timeZone), now)}
-              style={{ flex: 1, paddingHorizontal: 6 }}
+              style={
+                large
+                  ? { flexGrow: 1, flexBasis: '40%', paddingHorizontal: 6 }
+                  : { flex: 1, paddingHorizontal: 6 }
+              }
             />
           ))}
         </View>

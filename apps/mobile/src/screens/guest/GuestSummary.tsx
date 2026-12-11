@@ -376,7 +376,7 @@ function ChartCard({
           // Times only (“14:35”): a weekday on every tick doesn't fit a phone's width.
           timeTicks={timeTicks(timestamps, '6h', timeZone)}
           height={130}
-          label={`${name} ${title}, last 24 hours`}
+          label={tMobile('screens2.guest.chartLabel', { name, title })}
           readout={readout}
           selected={picked}
           onPick={(i) => setPicked(Math.max(0, Math.min(values.length - 1, i)))}

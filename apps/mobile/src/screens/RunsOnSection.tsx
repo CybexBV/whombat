@@ -191,7 +191,7 @@ export function RunsOnSection({ profile, onChanged }: { profile: AgentProfile; o
                 <Text
                   size={15}
                   weight={600}
-                  color={theme.colors.ok}
+                  color={theme.colors.okText}
                   accessibilityLabel={tMobile('screens.current')}
                 >
                   ✓
@@ -270,7 +270,10 @@ export function RunsOnSection({ profile, onChanged }: { profile: AgentProfile; o
                 value={fast.on}
                 disabled={!editable}
                 onValueChange={switchFast}
-                accessibilityLabel={`${agent.name}’s ${fast.label.toLowerCase()}`}
+                accessibilityLabel={tMobile('screens2.runsOn.fastLabel', {
+                  name: agent.name,
+                  what: fast.label.toLowerCase(),
+                })}
                 accessibilityHint={fast.hint}
                 accessibilityRole="switch"
                 trackColor={{ true: theme.colors.warn, false: theme.colors.line2 }}

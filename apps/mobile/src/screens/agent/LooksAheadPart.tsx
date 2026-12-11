@@ -23,12 +23,13 @@ import {
 } from '@whombat/client/react';
 import { AHEAD_RULE_MAX, AHEAD_RULES_MAX, aheadKindWords, type LooksAheadUpdate } from '@whombat/core';
 import { useState } from 'react';
-import { Alert, Switch, TextInput, View } from 'react-native';
+import { Alert, Switch, View } from 'react-native';
 import { useBurrowBase } from '../../data/BurrowProvider';
 import { threadRoute } from '../../data/chatRoom';
 import { useI18n } from '../../i18n';
 import { navigateTo, useAppNavigation } from '../../navigation/hooks';
 import { Text } from '../../theme/Text';
+import { TextInput } from '../../theme/TextInput';
 import { useTheme } from '../../theme/theme';
 import { ChevronRight } from '../../ui/icons';
 import { Button, ErrorState, Section, SkeletonRows } from '../../ui/primitives';

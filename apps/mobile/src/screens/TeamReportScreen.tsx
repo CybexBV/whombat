@@ -32,13 +32,14 @@ import {
   teamReportStatusWords,
 } from '@whombat/core';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, ScrollView, TextInput, View } from 'react-native';
+import { Alert, ScrollView, View } from 'react-native';
 import { useBurrowBase, useNow, useNowStore } from '../data/BurrowProvider';
 import { teamReportTone } from '../data/teamReports';
 import { useI18n } from '../i18n';
 import { ErrorLine } from '../managed/ui';
 import type { RootStackParamList } from '../navigation/routes';
 import { Text } from '../theme/Text';
+import { TextInput } from '../theme/TextInput';
 import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
 import { BackBar, Screen } from '../ui/headers';

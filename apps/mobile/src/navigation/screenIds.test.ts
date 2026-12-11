@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { SCREEN_IDS } from './routes';
 
 const options = {
-  routeNames: ['Tabs', 'Thread', 'Conversation', 'Approval'],
+  routeNames: ['Tabs', 'Thread', 'Conversation', 'Approval', 'NeedsYouItem'],
   routeParamList: {},
   routeGetIdList: SCREEN_IDS as never,
 };
@@ -57,6 +57,16 @@ describe('a thread or conversation opened from another', () => {
     expect(shown(approvals).slice(1)).toEqual([
       ['Approval', { number: 12 }],
       ['Approval', { number: 13 }],
+    ]);
+  });
+
+  it('gives another Needs you item a page of its own', () => {
+    let state = router.getInitialState(options);
+    state = open(state, 'NeedsYouItem', { itemId: 'a' });
+    state = open(state, 'NeedsYouItem', { itemId: 'b' });
+    expect(shown(state).slice(1)).toEqual([
+      ['NeedsYouItem', { itemId: 'a' }],
+      ['NeedsYouItem', { itemId: 'b' }],
     ]);
   });
 });

@@ -251,7 +251,7 @@ function PersonRow({
                   backgroundColor: theme.colors.sf2,
                 }}
               >
-                <Text size={11.5} weight={500} color={theme.colors.ok}>
+                <Text size={11.5} weight={500} color={theme.colors.okText}>
                   {findMyWordsHere.nearby}
                 </Text>
               </View>

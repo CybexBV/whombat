@@ -100,7 +100,7 @@ export function SettledScreen({ route, navigation }: Props) {
     return threads.map((thread, i) => {
       const title = base[i]?.title ?? '…';
       const meta = settledRowLine(thread.settled, now, timeZone, quietDays, rawLocale);
-      const about = thread.subject ? `about ${thread.subject.name}` : null;
+      const about = thread.subject ? tMobile('screens2.settled.about', { name: thread.subject.name }) : null;
       // The icon shows the repository; a screen reader hears its name unless the title says it.
       const repo =
         thread.repo && !title.toLocaleLowerCase().includes(thread.repo.name.toLocaleLowerCase())
@@ -108,7 +108,7 @@ export function SettledScreen({ route, navigation }: Props) {
           : null;
       return { thread, title, meta, label: [title, repo, about, meta].filter(Boolean).join(', ') };
     });
-  }, [shelf.threads, now, timeZone, people, words, quietDays, rawLocale]);
+  }, [shelf.threads, now, timeZone, people, words, quietDays, rawLocale, tMobile]);
 
   const back = channelId
     ? channelLabel(channel?.name ?? '', rawLocale)

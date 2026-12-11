@@ -35,9 +35,10 @@ import {
   useHomeScenes,
 } from '@whombat/client/home-box-app/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, TextInput, View } from 'react-native';
+import { Alert, View } from 'react-native';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
 import { Text } from '../../theme/Text';
+import { TextInput } from '../../theme/TextInput';
 import { useTheme } from '../../theme/theme';
 import { textMetrics } from '../../theme/type';
 import {

@@ -24,7 +24,7 @@ import {
 import { upsertMessageEverywhere } from '@whombat/client/query';
 import { useJobAnswers } from '@whombat/client/react';
 import { memo, type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { type AccessibilityActionEvent, AccessibilityInfo, Platform, TextInput, View } from 'react-native';
+import { type AccessibilityActionEvent, AccessibilityInfo, Platform, View } from 'react-native';
 import { useBurrowBase, useNowLabel } from '../data/BurrowProvider';
 import {
   answeredLine,
@@ -45,6 +45,7 @@ import { useI18n } from '../i18n';
 import { useOpenUrl } from '../navigation/hooks';
 import { showFailure, showNotThrough } from '../screens/feedback';
 import { Text } from '../theme/Text';
+import { TextInput } from '../theme/TextInput';
 import { useTheme } from '../theme/theme';
 import { CardDisclosure } from './cardFrame';
 import { AuthorLine } from './chat';

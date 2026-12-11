@@ -19,6 +19,10 @@ export interface ToastAction {
   /** “Undo”. */
   label: string;
   onPress: () => void;
+  /** It takes the change back (default): a screen reader hears what it undoes. False for another button (Open). */
+  undo?: boolean;
+  /** What another button does, for a screen reader; none when its label says it. */
+  hint?: string | null;
 }
 
 export interface ToastView {
@@ -119,7 +123,7 @@ export function showToast(
   options: {
     undo?: (() => void) | null;
     /** A button of its own instead of Undo (Open the thread an answer went to). */
-    action?: { label: string; onPress: () => void } | null;
+    action?: { label: string; onPress: () => void; hint?: string | null } | null;
     ms?: number;
     locale?: string | undefined;
   } = {},
@@ -128,7 +132,9 @@ export function showToast(
   toasts.show(text, {
     action: options.undo
       ? { label: toastCopy(options.locale).undo, onPress: options.undo }
-      : (options.action ?? null),
+      : options.action
+        ? { ...options.action, undo: false }
+        : null,
     ...(options.ms ? { ms: options.ms } : {}),
   });
 }

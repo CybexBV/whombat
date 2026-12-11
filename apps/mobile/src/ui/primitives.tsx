@@ -34,6 +34,13 @@ export function toneColor(theme: ReturnType<typeof useTheme>, tone: Tone | null 
   }
 }
 
+/** A tone for words: `warn` and `ok` as text need their darker forms to be read on light surfaces. */
+export function toneTextColor(theme: ReturnType<typeof useTheme>, tone: Tone | null | undefined): string {
+  if (tone === 'ok') return theme.colors.okText;
+  if (tone === 'warn') return theme.colors.warnText;
+  return toneColor(theme, tone);
+}
+
 /* Buttons ------------------------------------------------------------------------------------------ */
 
 export interface ButtonProps {
@@ -81,7 +88,8 @@ export function Button({
       ringRadius={lg ? 14 : 12}
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={accessibilityHint}
-      accessibilityState={accessibilityState}
+      // A screen reader hears that it can't be pressed now, and why: greyed, or busy with the last press.
+      accessibilityState={{ ...accessibilityState, disabled: !!(disabled || busy), busy: !!busy }}
       style={[
         {
           minHeight: lg ? 52 : 44,
@@ -100,9 +108,15 @@ export function Button({
       {busy ? (
         <ActivityIndicator color={color} />
       ) : Icon ? (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, maxWidth: '100%' }}>
           <Icon size={lg ? 18 : 17} color={color} strokeWidth={1.9} />
-          <Text size={lg ? 16 : 15} weight={primary ? 600 : 500} color={color} numberOfLines={1}>
+          <Text
+            size={lg ? 16 : 15}
+            weight={primary ? 600 : 500}
+            color={color}
+            numberOfLines={wrap ? undefined : 1}
+            style={wrap ? { flexShrink: 1, textAlign: 'center', paddingVertical: 8 } : { flexShrink: 1 }}
+          >
             {label}
           </Text>
         </View>

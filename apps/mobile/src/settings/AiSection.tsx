@@ -60,6 +60,15 @@ function toneColor(theme: ReturnType<typeof useTheme>, tone: AiTone): string {
         : theme.colors.mut;
 }
 
+/** The same tone for words, where amber and green need their darker forms to be read. */
+function toneWordColor(theme: ReturnType<typeof useTheme>, tone: AiTone): string {
+  return tone === 'ok'
+    ? theme.colors.okText
+    : tone === 'warn'
+      ? theme.colors.warnText
+      : toneColor(theme, tone);
+}
+
 /**
  * The provider cards from the sign-ins, the clients and the usage; undefined until the sign-ins answered. The AI page
  * reads the sign-ins every 30 s while it shows; the Settings list and the tab's dot once (settings-tab-android.md AP-2623).
@@ -285,7 +294,7 @@ function ProviderCard({ card, webUrl }: { card: AiProviderCardView; webUrl: stri
             <Text size={12.5} mono color={theme.colors.ink2}>
               {m.label}
             </Text>
-            <Text size={12.5} mono color={m.word ? toneColor(theme, m.tone) : theme.colors.ink2}>
+            <Text size={12.5} mono color={m.word ? toneWordColor(theme, m.tone) : theme.colors.ink2}>
               {[m.pctText, m.word].filter(Boolean).join(' · ')}
             </Text>
           </View>

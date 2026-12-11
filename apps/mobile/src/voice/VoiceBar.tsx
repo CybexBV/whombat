@@ -14,6 +14,7 @@ import { useTheme } from '../theme/theme';
 import { Check, Mic, X } from '../ui/icons';
 import { Touchable } from '../ui/Touchable';
 import { hitSlopFor } from '../ui/touchTarget';
+import { useVoiceLevels, type VoiceLevelStore } from './levels';
 
 /** The mic: records, or says why it can't. None while voice typing is off here. */
 export function MicButton({ voice, disabled }: { voice: VoiceTypingView; disabled?: boolean }) {
@@ -29,7 +30,8 @@ export function MicButton({ voice, disabled }: { voice: VoiceTypingView; disable
       accessibilityHint={voice.mic === 'not_ready' ? words.errors.not_ready : undefined}
       feedback="wash"
       ringRadius={16}
-      hitSlop={hitSlopFor(32)}
+      // 44dp, leaning away from Send beside it so the two don't overlap across the 10dp between them.
+      hitSlop={{ top: 6, bottom: 6, left: 7, right: 5 }}
       style={{
         width: 32,
         height: 32,
@@ -43,8 +45,11 @@ export function MicButton({ voice, disabled }: { voice: VoiceTypingView; disable
   );
 }
 
-/** The recording bar, in place of the pill's row. */
-export function VoiceBar({ voice }: { voice: VoiceTypingView }) {
+/**
+ * The recording bar, in place of the pill's row. With a `levelStore` only the waveform follows the microphone's
+ * loudness; the rest draws when the phase or the clock changes.
+ */
+export function VoiceBar({ voice }: { voice: VoiceTypingView & { levelStore?: VoiceLevelStore } }) {
   const theme = useTheme();
   const { rawLocale } = useI18n();
   const { t } = useMobileT();
@@ -87,7 +92,11 @@ export function VoiceBar({ voice }: { voice: VoiceTypingView }) {
           </Text>
         ) : (
           <>
-            <Waveform levels={voice.levels} />
+            {voice.levelStore ? (
+              <LiveWaveform store={voice.levelStore} />
+            ) : (
+              <Waveform levels={voice.levels} />
+            )}
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               {phase === 'recording' ? (
                 <View style={{ width: 7, height: 7, borderRadius: 3.5, backgroundColor: theme.colors.bad }} />
@@ -124,6 +133,10 @@ export function VoiceBar({ voice }: { voice: VoiceTypingView }) {
       )}
     </View>
   );
+}
+
+function LiveWaveform({ store }: { store: VoiceLevelStore }) {
+  return <Waveform levels={useVoiceLevels(store)} />;
 }
 
 /** The last loudnesses as thin bars, newest on the right; it shows as many as fit. */

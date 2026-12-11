@@ -64,4 +64,21 @@ describe('dynamic type', () => {
     }
     expect(offenders).toEqual([]);
   });
+
+  it('never uses react-native’s own TextInput (typed words would grow past the cap)', () => {
+    const offenders: string[] = [];
+    let fields = 0;
+    for (const file of allComponentFiles('')) {
+      if (file === 'theme/TextInput.tsx') continue;
+      const source = readFileSync(new URL(file, SRC), 'utf8');
+      if (/\bfrom '(\.\.\/)*(\.\/)?theme\/TextInput'/.test(source)) fields++;
+      const imports = /import\s*\{([^}]*)\}\s*from\s*'react-native'/.exec(source);
+      // A type-only import is the instance's type, which the shared field keeps.
+      const names = imports?.[1]?.split(',').map((s) => s.trim());
+      if (names?.includes('TextInput')) offenders.push(file);
+    }
+    expect(offenders).toEqual([]);
+    // The walk found the app's fields (a broken path would pass with none).
+    expect(fields).toBeGreaterThan(20);
+  });
 });

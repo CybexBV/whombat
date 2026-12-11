@@ -27,6 +27,7 @@ import { useTheme } from '../theme/theme';
 import { BigButton } from '../ui/assistant';
 import { FormField } from '../ui/formField';
 import { OneSheet } from '../ui/oneSheet';
+import { useAfterSheet } from '../ui/sheet';
 import { useComposerVoice, useVoiceSource } from '../voice/useComposerVoice';
 import { MicButton, VoiceBar } from '../voice/VoiceBar';
 import { useDecisionFeedback } from './feedback';
@@ -62,6 +63,8 @@ export function NewChatSheet({
   const theme = useTheme();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  // The new thread opens once this sheet is down: iOS shows no new screen under a sheet it still shows.
+  const after = useAfterSheet();
   const selection = useRef({ start: 0, end: 0 });
   const voiceSource = useVoiceSource();
   const voice = useComposerVoice(visible ? voiceSource : null, {
@@ -86,7 +89,8 @@ export function NewChatSheet({
         if (result.status !== 'ok') return feedback.onResult(result);
         setText('');
         onClose();
-        navigateTo(navigation, startedChatRoute(result.data, back));
+        const route = startedChatRoute(result.data, back);
+        after.later(() => navigateTo(navigation, route));
       }, feedback.onError)
       .finally(() => setBusy(false));
   };
@@ -97,6 +101,7 @@ export function NewChatSheet({
     <OneSheet
       visible={visible}
       onClose={busy ? () => {} : onClose}
+      onDismissed={after.onDismissed}
       title={title}
       body={subject ? askAboutLine(subject, assistant, rawLocale) : null}
       buttons={[]}

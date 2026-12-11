@@ -10,7 +10,7 @@ import type { NativeMenuItem, NativeMenuSpec } from '../data/nativeMenu';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Check, LinkIcon, type LucideIcon, Reply, Undo2 } from './icons';
-import { Sheet } from './sheet';
+import { Sheet, SheetScrollView, useAfterSheet } from './sheet';
 import { Touchable } from './Touchable';
 
 /** iOS's own menus are here (an iPhone build with the module); elsewhere a menu is a sheet. */
@@ -99,7 +99,9 @@ const SHEET_ICONS: Record<string, LucideIcon> = {
 
 /**
  * A menu as a sheet (Android, and anywhere iOS's own isn't): its title on top, then 52dp rows with a line between
- * them, what a line means under it, the chosen one ticked, Delete red, and a submenu's choices under its name.
+ * them, what a line means under it, the chosen one ticked, Delete red, and a submenu's choices under its name. The
+ * pick is handed back once the sheet is down, so a sheet, question or screen it opens isn't dropped by iOS (which shows
+ * nothing new under a sheet it still shows); taller than the sheet, the rows scroll.
  */
 export function MenuSheet({
   spec,
@@ -116,9 +118,10 @@ export function MenuSheet({
   onPick: (id: string) => void;
 }) {
   const theme = useTheme();
+  const after = useAfterSheet();
   const pick = (id: string) => {
     onClose();
-    onPick(id);
+    after.later(() => onPick(id));
   };
   const rows = (items: readonly NativeMenuItem[]): ReactNode[] =>
     items.flatMap((item) =>
@@ -141,19 +144,21 @@ export function MenuSheet({
         : [<MenuSheetRow key={item.id} item={item} onPress={() => pick(item.id)} />],
     );
   return (
-    <Sheet visible={visible} onClose={onClose} label={label}>
-      {spec?.title ? (
-        <Text
-          size={13.5}
-          lh={1.4}
-          color={theme.colors.mut}
-          numberOfLines={2}
-          style={{ paddingHorizontal: 22, paddingBottom: 12 }}
-        >
-          {spec.title}
-        </Text>
-      ) : null}
-      {spec ? spec.sections.flatMap((group) => rows(group)) : null}
+    <Sheet visible={visible} onClose={onClose} onDismissed={after.onDismissed} label={label}>
+      <SheetScrollView bounces={false}>
+        {spec?.title ? (
+          <Text
+            size={13.5}
+            lh={1.4}
+            color={theme.colors.mut}
+            numberOfLines={2}
+            style={{ paddingHorizontal: 22, paddingBottom: 12 }}
+          >
+            {spec.title}
+          </Text>
+        ) : null}
+        {spec ? spec.sections.flatMap((group) => rows(group)) : null}
+      </SheetScrollView>
     </Sheet>
   );
 }

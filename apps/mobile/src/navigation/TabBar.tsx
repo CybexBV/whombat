@@ -171,7 +171,7 @@ function Badge({ badge, under, left = 13 }: { badge: TabBadge | undefined; under
         top: -6,
         left,
         minWidth: 20,
-        height: 20,
+        minHeight: 20,
         paddingHorizontal: 5,
         borderRadius: 999,
         alignItems: 'center',
@@ -179,7 +179,8 @@ function Badge({ badge, under, left = 13 }: { badge: TabBadge | undefined; under
         ...ring,
       }}
     >
-      <Text size={11} weight={500} mono color={theme.colors.btnfg}>
+      {/* The badge sits on the tab's icon: it grows a little with large text, not over the tab's word. */}
+      <Text size={11} weight={500} mono color={theme.colors.btnfg} maxFontSizeMultiplier={1.3}>
         {badgeText(badge.count)}
       </Text>
     </View>

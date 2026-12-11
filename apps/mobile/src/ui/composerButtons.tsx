@@ -53,7 +53,9 @@ export function PlusButton({
         onPick={(id) => onPick?.(id)}
         trigger="tap"
         label={label}
-        style={round}
+        // iOS's menu button is a native view, which takes no hitSlop: it is 44 wide and tall itself, pulled back
+        // by its margin so the 32 circle sits where it always did.
+        style={{ width: 44, height: 44, margin: -6, alignItems: 'center', justifyContent: 'center' }}
       >
         <View style={round}>{face}</View>
       </NativeMenu>
