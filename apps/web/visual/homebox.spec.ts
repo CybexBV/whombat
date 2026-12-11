@@ -6,7 +6,8 @@
  * found in both and measured: size, place, spacing, type and colour must match.
  * Left out on purpose: the people's face tones (the app gives each person a tone from their id), and where the
  * frame's foot and a mark's state ring sit, which are the Whombat's own frame's as the app draws them, so moving
- * between a Whombat and a Home box nothing shifts.
+ * between a Whombat and a Home box nothing shifts. Also the mock's Whombat carrying the home in the menu and the
+ * invite's choice of a phone or a Whombat: a Whombat no longer links a home, so the app draws neither.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -146,12 +147,6 @@ for (const theme of THEMES) {
       ],
       ['home name', '.menu .mrow.here b', `${menu} [data-homebox] b`, [...TYPE, 'text']],
       ['home line', '.menu .mrow.here small', `${menu} [data-homebox] small`, [...TYPE, 'text']],
-      [
-        'a Whombat’s line',
-        '.menu .mrow:has-text("Burrow HQ") small',
-        `${menu} button:has-text("Burrow HQ") small`,
-        [...TYPE, 'text'],
-      ],
       [
         'People count',
         '.side .navRow .badge',
@@ -392,18 +387,6 @@ for (const theme of THEMES) {
       ['dialog line', '.dlg p', '[role="dialog"] h2 + p', [...TYPE, 'line-height', 'text']],
       ['field label', '.dlg .flabel', '[role="dialog"] label', [...TYPE, 'height']],
       ['for', '.dlg .fsel', '[data-home-invite-for]', [...BOX_SIZE, 'font-size', 'font-weight', ...SURFACE]],
-      [
-        'to add',
-        '.dlg .seg',
-        '[role="dialog"] fieldset',
-        [...BOX_SIZE, 'background-color', 'border-top-color'],
-      ],
-      [
-        'to add, picked',
-        '.dlg .seg span.on',
-        '[role="dialog"] fieldset label:has(:checked)',
-        ['height', 'font-size', 'font-weight', 'color', 'background-color'],
-      ],
       ['lasts', '.dlg .fsel[style*="160"]', '[data-home-invite-days]', [...BOX_SIZE, 'font-size']],
       [
         'make the invite',
