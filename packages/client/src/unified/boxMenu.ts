@@ -9,13 +9,20 @@
  * added up, leaving out the open box and what the open place already lists (All Whombats lists every Whombat's).
  */
 
+import {
+  type AgentLook,
+  type BurrowAccent,
+  type BurrowPurpose,
+  burrowAccentOf,
+  burrowIsolationRisk,
+} from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
 import type { HomeBoxEntry } from '../homeBox/v2/boxes';
 import { type HomeSeen, type HomeSwitchRow, homeSwitchRows } from '../homeBoxApp/menu';
 import { homeBoxAppWords } from '../homeBoxApp/words';
 import { unifiedWords } from './purpose';
 import { waitingOf, whombatLetter } from './switch';
-import type { WhombatHealthTone, WhombatPoolSnapshot } from './types';
+import type { WhombatHealthTone, WhombatPoolSnapshot, WhombatPoolStatus } from './types';
 
 /** Where the app is: one Whombat, All Whombats, or one home. */
 export type MenuPlace = { kind: 'all' } | { kind: 'whombat'; device: string } | { kind: 'home'; box: string };
@@ -26,6 +33,45 @@ export type MenuPlace = { kind: 'all' } | { kind: 'whombat'; device: string } | 
  * device”); without it the status says it.
  */
 export type MenuWhombat = WhombatPoolSnapshot & { line?: string | null };
+
+/**
+ * A Whombat from a list rather than a live session (the account's directory, the box's own list of its account's
+ * Whombats, the phone's record of it): its state, its own words, what waits there as far as the app knows.
+ */
+export function listedWhombat(input: {
+  device: string;
+  name: string;
+  status: WhombatPoolStatus;
+  line?: string | null;
+  waiting?: number;
+  purpose?: BurrowPurpose | null;
+  accent?: BurrowAccent | null;
+  assistantName?: string | null;
+  assistantLook?: AgentLook | null;
+}): MenuWhombat {
+  const purpose = input.purpose ?? null;
+  return {
+    device: input.device,
+    name: input.name,
+    burrowSlug: null,
+    purpose,
+    accent: burrowAccentOf({ purpose, accent: input.accent ?? null }),
+    isolationRisk: burrowIsolationRisk({ purpose }),
+    host: null,
+    assistantName: input.assistantName ?? null,
+    assistantLook: input.assistantLook ?? null,
+    status: input.status,
+    waitingCount: input.waiting ?? 0,
+    unreadChatCount: 0,
+    needsYou: [],
+    conversations: [],
+    homeChats: [],
+    updatedAt: null,
+    error: null,
+    focused: false,
+    line: input.line ?? null,
+  };
+}
 
 export interface BoxMenuInput {
   whombats: readonly MenuWhombat[];
@@ -84,6 +130,8 @@ export interface BoxMenu {
   whombats: MenuWhombatRow[];
   homes: HomeSwitchRow[];
   kickers: { whombats: string; homes: string };
+  /** The lists' names for a screen reader (the kickers are capitals). */
+  lists: { whombats: string; homes: string };
   /** The words of the actions the menu offers; null where it doesn't. */
   actions: { add: string | null; manage: string | null; account: string | null };
 }
@@ -141,6 +189,7 @@ export function boxMenu(input: BoxMenuInput): BoxMenu {
     whombats,
     homes,
     kickers: { whombats: w.kicker, homes: hw.kicker },
+    lists: { whombats: w.yourWhombats, homes: hw.homes },
     actions: {
       add: can.add ? (can.addHome ? hw.add : w.add) : null,
       manage: can.manage
