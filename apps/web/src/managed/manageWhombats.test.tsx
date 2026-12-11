@@ -289,13 +289,12 @@ describe('Whombat Home boxes', () => {
     state: 'ready',
     reachable: true,
     here: false,
-    reach: 'whombat',
+    reach: 'online',
     dot: 'on',
     opens: true,
-    line: 'Through New Whombat',
+    waiting: 0,
+    line: 'Online',
     label: name,
-    via: 'dev_new',
-    openIn: null,
     linkedBy: [{ device: 'dev_new', name: 'New Whombat' }],
     kept: false,
     ...over,
@@ -315,7 +314,6 @@ describe('Whombat Home boxes', () => {
           reach: 'waiting',
           dot: null,
           opens: false,
-          via: null,
         }),
       ],
     });
@@ -334,7 +332,7 @@ describe('Whombat Home boxes', () => {
     page({
       hosted: [live],
       onRemoveHome,
-      homes: [home('hbx_cabin', 'Cabin', { reach: 'unreachable', dot: 'off', opens: false, openIn: null })],
+      homes: [home('hbx_cabin', 'Cabin', { reach: 'unreachable', dot: 'off', opens: false })],
     });
     const section = screen.getByRole('region', { name: homeBoxAppWords('en').menu.homes });
     await user.click(within(section).getByRole('button', { name: fillWords(words.more, { home: 'Cabin' }) }));

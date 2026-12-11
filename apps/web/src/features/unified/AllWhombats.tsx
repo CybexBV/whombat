@@ -18,9 +18,10 @@ import { membersWords } from '@whombat/client';
 import { homeBoxAppWords } from '@whombat/client/home-box-app';
 import { useBootstrap, useChannels, useTheAgent } from '@whombat/client/react';
 import {
+  boxMenu,
+  type MenuPlace,
   replyOnPlaceholder,
   shortCount,
-  unifiedSwitchMenu,
   unifiedWords,
   waitingTotal,
 } from '@whombat/client/unified';
@@ -93,6 +94,9 @@ export interface AllWhombatsProps {
 /** Where the Whombat chosen for a new chat is remembered in this browser. */
 const NEW_CHAT_KEY = 'whombat:all:new-chat';
 
+/** All Whombats as the name menu's open place. */
+const ALL_PLACE: MenuPlace = { kind: 'all' };
+
 function readNewChatBox(): string | null {
   try {
     return window.localStorage.getItem(NEW_CHAT_KEY);
@@ -147,7 +151,7 @@ function AllConnecting({ unified }: { unified: UnifiedSwitch }) {
   return (
     <div className={unifiedStyles.allWaiting} data-all-whombats="" aria-busy="true">
       <aside className={sidebarStyles.side}>
-        <UnifiedSwitcher unified={unified} current={null} />
+        <UnifiedSwitcher unified={unified} place={ALL_PLACE} />
       </aside>
       <main className={unifiedStyles.allWaitingMain}>
         <p role="status">{w.connecting}</p>
@@ -437,7 +441,12 @@ function searchShortcut(): string {
 function AllHomeBoxes() {
   const hub = useHomeHub();
   const { tag } = useWebI18n();
-  const rows = useHomeRows(null, null);
+  const rows = useHomeRows(null);
+  // All Whombats is where the person looks across their boxes: the browser opens its session with each home here, so
+  // its row says how it is now.
+  useEffect(() => {
+    hub?.look?.();
+  }, [hub]);
   if (!hub || !rows.length) return null;
   const w = homeBoxAppWords(tag).menu;
   return (
@@ -453,6 +462,14 @@ function AllHomeBoxes() {
           <>
             <HomeRowMark row={r} small />
             <span className={sidebarStyles.navLabel}>{r.name}</span>
+            {r.waiting ? (
+              <span
+                className={cx(sidebarStyles.count, sidebarStyles.badge, sidebarStyles.badgeNews)}
+                aria-hidden="true"
+              >
+                {shortCount(r.waiting)}
+              </span>
+            ) : null}
           </>
         );
         return r.opens ? (
@@ -481,7 +498,10 @@ function AllSidebar({ place }: { place: 'chat' | 'inbox' | 'automations' | 'sear
   const { t, tag: uiLocale } = useWebI18n();
   const w = unifiedWords(uiLocale).switcher;
   const snapshots = useSyncExternalStore(all.unified.subscribe, all.unified.snapshots, all.unified.snapshots);
-  const menu = useMemo(() => unifiedSwitchMenu(snapshots, null, uiLocale), [snapshots, uiLocale]);
+  const menu = useMemo(
+    () => boxMenu({ whombats: snapshots, homes: [], place: { kind: 'all' }, app: 'web', locale: uiLocale }),
+    [snapshots, uiLocale],
+  );
   const unread = snapshots.reduce((sum, b) => sum + b.unreadChatCount, 0);
   const waiting = waitingTotal(snapshots);
   const ready = all.boxes.filter(isReady);
@@ -495,7 +515,7 @@ function AllSidebar({ place }: { place: 'chat' | 'inbox' | 'automations' | 'sear
   };
   return (
     <aside className={sidebarStyles.side} aria-label={t('sidebar.label')} data-all-whombats-sidebar="">
-      <UnifiedSwitcher unified={all.unified} current={null} />
+      <UnifiedSwitcher unified={all.unified} place={ALL_PLACE} />
       <div className={sidebarStyles.lists}>
         <nav className={sidebarStyles.nav} aria-label={w.allWhombats}>
           <AppLink
@@ -577,7 +597,7 @@ function AllSidebar({ place }: { place: 'chat' | 'inbox' | 'automations' | 'sear
               {w.yourWhombats}
             </h2>
           </div>
-          {menu.rows.map((r) => {
+          {menu.whombats.map((r) => {
             const agent = markAgentOf(snapshots.find((b) => b.device === r.device));
             return (
               <a

@@ -72,6 +72,42 @@
   color: var(--mut);
 }
 
+/* The quiet hint under the name, shown once when a second Whombat arrived: says where switching is, then goes. */
+.switchHint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0 4px 0 8px;
+  color: var(--mut);
+  font: 400 12.5px / 1.4 var(--font-sans);
+}
+
+.switchHint > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.switchHintClose {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-button-small);
+  background: none;
+  color: var(--mut);
+  cursor: pointer;
+}
+
+.switchHintClose:hover {
+  background: var(--sel);
+  color: var(--ink);
+}
+
 .whombats {
   position: absolute;
   top: calc(100% + 6px);
@@ -546,6 +582,7 @@ button.navRow {
 .ask:focus-visible,
 .user:focus-visible,
 .brandButton:focus-visible,
+.switchHintClose:focus-visible,
 .whombat:focus-visible,
 .whombatAction:focus-visible {
   outline: 2px solid var(--brand);
