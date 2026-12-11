@@ -1,11 +1,12 @@
 /**
  * All Whombats' Inbox (unified-app.md): every Whombat's Inbox as one, group by group, drawn by the same groups, rows and
- * buttons as one Whombat's Inbox. Each row's line starts with its Whombat, and its buttons act there.
+ * buttons as one Whombat's Inbox. Each row's line starts with its Whombat, and its buttons act there. The person's homes
+ * add their problems among them while it shows (multi-box.md), each row opening the home's page for it.
  */
 
 import { type NeedsYouListRow, type NeedsYouListView, needsYouListView } from '@whombat/client';
 import { useHomeOverview, useTheAgent } from '@whombat/client/react';
-import { type MergedInboxRow, mergeInboxViews, unifiedWords } from '@whombat/client/unified';
+import { homeStandIn, type MergedInboxEntry, mergeInboxViews, unifiedWords } from '@whombat/client/unified';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BoxProviders } from '../../app/providers';
 import { cx } from '../../components/cx';
@@ -23,6 +24,7 @@ import {
 } from '../needsYou/NeedsYouScreen';
 import styles from '../needsYou/NeedsYouScreen.module.css';
 import { BOX_ATTR, isReady, type ReadyBox, useAllWhombats } from './allContext';
+import { HomeInboxRowView, useAllHomeRows } from './allHomes';
 import unifiedStyles from './unified.module.css';
 import { WhombatTag } from './WhombatMark';
 
@@ -90,19 +92,23 @@ export function AllInboxScreen() {
       }),
     [ready, reads],
   );
-  const merged = useMemo(() => mergeInboxViews(views, uiLocale), [views, uiLocale]);
-  // A merged row's key is its id here: each Whombat's ids are its own.
+  const homes = useAllHomeRows();
+  const merged = useMemo(() => mergeInboxViews(views, uiLocale, homes), [views, uiLocale, homes]);
+  // A merged row's key is its id here: each Whombat's ids are its own, and a home's row has its own key.
   const rowsByKey = useMemo(() => {
-    const map = new Map<string, MergedInboxRow>();
-    for (const g of merged.groups) for (const r of g.rows) map.set(r.key, r);
+    const map = new Map<string, MergedInboxEntry>();
+    for (const g of merged.groups) for (const r of g.entries) map.set(r.key, r);
     return map;
   }, [merged]);
   const asView = (group: (typeof merged.groups)[number]) => ({
     ...group,
-    rows: group.rows.map((r): NeedsYouListRow => ({ ...r.row, id: r.key })),
+    rows: group.entries.map(
+      (r): NeedsYouListRow => (r.kind === 'home' ? homeStandIn(r.home) : { ...r.row, id: r.key }),
+    ),
   });
   const renderRow = (row: NeedsYouListRow) => {
     const merged = rowsByKey.get(row.id);
+    if (merged?.kind === 'home') return <HomeInboxRowView row={merged.home} />;
     const box = merged ? byDevice.get(merged.device) : undefined;
     const read = merged ? reads.get(merged.device) : undefined;
     if (!merged || !box || !read) return null;
