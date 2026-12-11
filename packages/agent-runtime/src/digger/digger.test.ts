@@ -19,7 +19,7 @@ import {
   FINANCE_TURN_REFUSED,
   isDiggerSessionId,
 } from '@whombat/core';
-import { DIGGER_SKELETON_REPLY, DiggerServer, type TurnRunner } from '@whombat/digger';
+import { DIGGER_SKELETON_REPLY, DiggerServer, DiggerTurnRunner, type TurnRunner } from '@whombat/digger';
 import { describeTurnRoute, RouteSelectionError, turnRouteDataFromDiggerRoute } from '@whombat/digger/routes';
 import { parseToolPolicy } from '@whombat/digger/tools';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -482,6 +482,156 @@ describe('DiggerProvider against DiggerServer in-process', () => {
     outsideCtx.outside = true;
     expect(await digger.podNeeds(makeInput(dir, { context: outsideCtx }))).toBeNull();
   });
+
+  it('omits Hermes mounts and PATH when the Hermes binary is missing, keeping denied dirs and outsider isolation safe', async () => {
+    const root = join(dir, 'hermes');
+    const fakeClaudeDir = join(dir, 'claude-bin');
+    mkdirSync(fakeClaudeDir, { recursive: true });
+    const fakeClaude = join(fakeClaudeDir, 'claude');
+    writeFileSync(fakeClaude, '#!/bin/sh\necho "2.1.302 (Claude Code)"\n', { mode: 0o755 });
+    const env = { PATH: '/nonexistent', WHOMBAT_CLAUDE_PATH: fakeClaude };
+
+    for (const missingBin of ['/nonexistent', join(dir, 'missing', 'bin', 'hermes'), 'hermes']) {
+      const digger = new DiggerProvider({ kind: 'claude', root, hermesBin: missingBin, env });
+      const pod = await digger.podNeeds(makeInput(dir));
+      expect(pod).not.toBeNull();
+      expect(pod?.bin).toBe('');
+      expect(pod?.path).toEqual([]);
+      expect(pod?.installs).toEqual([fakeClaudeDir]);
+      expect(pod?.installs).not.toContain('/');
+      expect(pod?.installs).not.toContain('.');
+      expect(pod?.denied).toEqual(expect.arrayContaining([join(root, 'locks'), join(root, 'profiles')]));
+
+      const outsideCtx = makeCtx();
+      outsideCtx.outside = true;
+      const sandbox = await digger.sandboxNeeds(
+        makeInput(dir, {
+          context: outsideCtx,
+          browser: { cdpUrl: 'http://127.0.0.1:47105', sites: null },
+        }),
+      );
+      expect(sandbox.stateDirs).toEqual([hermesFeedbackProfile(root)]);
+      expect(sandbox.path).toBeUndefined();
+      expect(sandbox.installs).not.toContain('/');
+    }
+  });
+
+  it('runs ChatGPT AI gateway turns on Digger without Hermes or ChatGPT helper steps for both person and outsider turns', async () => {
+    const root = join(dir, 'hermes');
+    mkdirSync(root, { recursive: true, mode: 0o700 });
+    const received: { path: string; auth: string; model: string }[] = [];
+    const httpServer = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (c: Buffer) => chunks.push(c));
+      req.on('end', () => {
+        if ((req.url ?? '').startsWith('/mcp')) {
+          if (req.method !== 'POST') {
+            res.writeHead(405, { allow: 'POST' }).end();
+            return;
+          }
+          const rpc = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { id?: unknown; method?: string };
+          if (rpc.method === 'notifications/initialized') {
+            res.writeHead(202).end();
+            return;
+          }
+          const result =
+            rpc.method === 'initialize'
+              ? {
+                  protocolVersion: '2024-11-05',
+                  capabilities: { tools: {} },
+                  serverInfo: { name: 'whombat', version: '1.0.0' },
+                }
+              : { tools: [] };
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ jsonrpc: '2.0', id: rpc.id ?? null, result }));
+          return;
+        }
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { model?: string };
+        received.push({
+          path: req.url ?? '',
+          auth: req.headers.authorization ?? '',
+          model: String(body.model ?? ''),
+        });
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.end(
+          [
+            `data: ${JSON.stringify({ type: 'response.output_text.delta', delta: 'Gateway reply without Hermes.' })}`,
+            `data: ${JSON.stringify({ type: 'response.completed', response: { status: 'completed', model: body.model ?? 'gpt-5.3-codex', usage: { input_tokens: 10, output_tokens: 5 } } })}`,
+            '',
+          ].join('\n\n'),
+        );
+      });
+    });
+    await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', () => resolve()));
+    const port = (httpServer.address() as AddressInfo).port;
+    const baseUrl = `http://127.0.0.1:${port}/ai-gateway/codex/v1`;
+    const mcp = { url: `http://127.0.0.1:${port}/mcp`, token: 'tok_gw_1' };
+
+    try {
+      // 1. Person's turn over in-process DiggerServer (simulating pod connection) with missing Hermes and no chatgptSteps.
+      const diggerServer = await startServer(new DiggerTurnRunner({ profileDir: root }));
+      const provider = new DiggerProvider({
+        kind: 'codex',
+        root,
+        hermesBin: '/nonexistent/hermes',
+        chatgptSteps: null,
+        connect: directConnect(diggerServer.socketPath),
+      });
+      const ctx = makeCtx();
+      ctx.diggerStage = 'parity';
+      ctx.gateway = { v: 1, provider: 'codex', connectionId: 'con_gw1', name: 'Fusebox', kind: 'fusebox' };
+      const personEvents = await collect(
+        provider.runTurn(
+          makeInput(dir, {
+            context: ctx,
+            model: 'gpt-5.3-codex',
+            mcp,
+            gateway: { name: 'Fusebox', home: join(dir, 'gw-home'), baseUrl },
+          }),
+          new AbortController().signal,
+        ),
+      );
+      expect(personEvents.find((e) => e.type === 'error')).toBeUndefined();
+      expect(personEvents.find((e) => e.type === 'final')).toMatchObject({
+        type: 'final',
+        text: 'Gateway reply without Hermes.',
+      });
+
+      // 2. Outsider turn: ephemeral Digger in profiles/_feedback, still needs zero Hermes or chatgptLend.
+      const outsideProvider = new DiggerProvider({
+        kind: 'codex',
+        root,
+        hermesBin: '/nonexistent/hermes',
+        chatgptSteps: null,
+        env: await bundledDiggerEnv(),
+      });
+      const outCtx = makeCtx();
+      outCtx.outside = true;
+      outCtx.diggerStage = 'parity';
+      outCtx.gateway = { v: 1, provider: 'codex', connectionId: 'con_gw1', name: 'Fusebox', kind: 'fusebox' };
+      const outEvents = await collect(
+        outsideProvider.runTurn(
+          makeInput(dir, {
+            context: outCtx,
+            model: 'gpt-5.3-codex',
+            mcp,
+            gateway: { name: 'Fusebox', home: join(dir, 'gw-home'), baseUrl },
+          }),
+          new AbortController().signal,
+        ),
+      );
+      expect(outEvents.find((e) => e.type === 'error')).toBeUndefined();
+      expect(outEvents.find((e) => e.type === 'final')).toMatchObject({
+        type: 'final',
+        text: 'Gateway reply without Hermes.',
+      });
+      expect(received).toHaveLength(2);
+      expect(received.every((r) => r.path.endsWith('/responses') && r.model === 'gpt-5.3-codex')).toBe(true);
+    } finally {
+      httpServer.closeAllConnections?.();
+      await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+    }
+  }, 20_000);
 
   it('builds every pilot and parity DiggerRoute variant and validates each through Digger’s route chooser', async () => {
     const root = join(dir, 'hermes');

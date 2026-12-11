@@ -15,6 +15,7 @@ import { testPolicy } from './test-sandbox';
 
 interface Claim {
   providers: string[];
+  engines: string[] | undefined;
   signal: AbortSignal | undefined;
   answered: boolean;
 }
@@ -23,7 +24,12 @@ interface Claim {
 class Api implements RunnerApi {
   claims: Claim[] = [];
   async claim(body: Parameters<RunnerApi['claim']>[0], signal?: AbortSignal) {
-    const claim: Claim = { providers: [...body.providers], signal, answered: false };
+    const claim: Claim = {
+      providers: [...body.providers],
+      engines: body.engines ? [...body.engines] : undefined,
+      signal,
+      answered: false,
+    };
     this.claims.push(claim);
     await new Promise<void>((resolve) => {
       if (signal?.aborted) return resolve();
@@ -118,6 +124,34 @@ describe('a runner’s claims (SUB-53)', () => {
       await runner.stop(1_000);
     }
     expect(api.claims.every((c) => c.answered)).toBe(true);
+    // An older registry without engines() omits engines from the claim body (server defaults to Hermes).
+    expect(api.claims.every((c) => c.engines === undefined)).toBe(true);
+  });
+
+  it('never sends a claim when engines() reports an empty list', async () => {
+    const api = new Api();
+    const reg: ProviderRegistry = {
+      claims: () => ['local'],
+      engines: () => [],
+      for: () => null,
+      report: () => [],
+    };
+    const runner = new Runner({
+      api,
+      registry: reg,
+      serverUrl: 'http://127.0.0.1:1',
+      workspacesRoot: '/nonexistent',
+      managed: testPolicy(),
+      waitMs: 50,
+      heartbeatMs: 3_600_000,
+    });
+    runner.start();
+    try {
+      await new Promise((r) => setTimeout(r, 40));
+      expect(api.claims).toHaveLength(0);
+    } finally {
+      await runner.stop(1_000);
+    }
   });
 
   it('tells a server it couldn’t reach what it runs before it claims there again', async () => {

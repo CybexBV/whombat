@@ -346,4 +346,70 @@ process.on('SIGTERM', () => srv.close(() => process.exit(0)));
     expect(alive(restartedPid)).toBe(false);
     expect(existsSync(diggerSock)).toBe(false);
   });
+
+  it('serves Digger and cleanly refuses ACP when Hermes is unconfigured', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'wb-pod-digger-only-'));
+    const roots = join(dir, 'workspaces');
+    mkdirSync(roots);
+    const diggerScript = writeFakeDigger(dir);
+    const diggerSock = join(dir, 'digger.sock');
+    const socket = join(dir, 'pod.sock');
+    const child = spawn(
+      process.execPath,
+      [
+        POD_INIT_PATH,
+        JSON.stringify({
+          socket,
+          hermes: '',
+          gateway: ['gateway', 'run', '--quiet'],
+          acp: ['acp'],
+          spares: 1,
+          lazyHermes: true,
+          digger: { node: process.execPath, args: [diggerScript], socket: diggerSock },
+          cwd: dir,
+          backoffMs: [10, 20],
+          killGraceMs: 500,
+        }),
+      ],
+      {
+        env: { PATH: process.env.PATH ?? '', FAKE_POD_DIR: dir, FAKE_POD_MARK: 'pod-env' },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+    let log = '';
+    child.stderr?.on('data', (d: Buffer) => {
+      log += d.toString();
+    });
+    started.push({ child, dir, socket, roots, log: () => log });
+    expect(JSON.parse(await nextLine(child.stdout as NodeJS.ReadableStream))).toEqual({ ready: true });
+
+    expect(await podRequest(socket, 'status')).toMatchObject({
+      ok: true,
+      gateway: null,
+      spares: 0,
+      digger: { up: false, ready: false, starts: 0 },
+    });
+
+    // ACP requests are refused without spawning Hermes or crashing pod-init.
+    const viewer = podAcpProcess(socket, roots);
+    let stderr = '';
+    viewer.stderr.setEncoding('utf8');
+    viewer.stderr.on('data', (chunk: string) => {
+      stderr += chunk;
+    });
+    const code = await new Promise<number | null>((r) => viewer.once('exit', (c) => r(c)));
+    expect(code).toBe(1);
+    expect(stderr).toContain('Hermes isn’t configured');
+
+    // Digger still connects and runs normally on the same pod.
+    const { socket: conn, pid } = await podDiggerConnect(socket, { cwd: roots });
+    expect(pid).toBeTypeOf('number');
+    conn.write('{"type":"hello","v":1}\n');
+    expect(JSON.parse(await nextLine(conn))).toEqual({ echo: '{"type":"hello","v":1}', pid });
+    conn.destroy();
+
+    const exited = new Promise((r) => child.once('exit', (code) => r(code)));
+    expect(await podRequest(socket, 'stop')).toMatchObject({ ok: true });
+    expect(await exited).toBe(0);
+  });
 });

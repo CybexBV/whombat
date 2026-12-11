@@ -63,11 +63,11 @@ type LiveProvider = (typeof LIVE_PROVIDERS)[number];
 const CLIS: readonly CliKind[] = ['claude'];
 
 export interface ProviderRegistry {
-  /** Providers this runner claims dispatches for (the claim body's `providers`); empty while Hermes isn't ready. */
+  /** Providers this runner claims dispatches for (the claim body's `providers`); empty while no engine is ready. */
   claims(): AgentProviderKind[];
   /**
    * Agent engines this runner can claim dispatches for (the claim body's `engines`).
-   * Reports `['hermes', 'digger']` when Digger can run here, `['hermes']` otherwise, or `[]` when nothing is ready.
+   * Reports each ready engine independently (`['hermes', 'digger']`, `['hermes']`, `['digger']`, or `[]`).
    */
   engines?(): AgentEngine[];
   /**
@@ -476,33 +476,49 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
     const state = clis.get(kind)?.check.state;
     return state === 'ready' || state === 'logged_out';
   };
-  /** The AI gateway's switches (AIG-16), from the heartbeats. */
+  /** The AI gateway's switches, from the heartbeats. */
   let gateway: GatewaySwitches = { claude: false, codex: false };
-  const scripted = () => isScriptedHermes(hermes.version);
+  const scripted = () => hermes.ready && isScriptedHermes(hermes.version);
   const diggerIsReady = () => Boolean(diggerProviders && digger?.ready);
-  const claims = (): AgentProviderKind[] => {
-    if (!hermes.ready) return [];
-    if (scripted()) return [...LIVE_PROVIDERS, 'local'];
-    return [...LIVE_PROVIDERS.filter((k) => installed(k) || gateway[k]), 'local'];
+  /**
+   * Whether `engine` can execute `configured` on this host (`viaGateway` for an AI-gateway route).
+   * - Hermes requires `hermes.ready`; Claude needs the CLI, gateway or scripted stand-in; ChatGPT and local run with Hermes.
+   * - Digger runs independently of Hermes for routes without a Hermes prerequisite:
+   *   - `local` runs over HTTP with no CLI or Hermes dependency.
+   *   - `claude` (own plan and Claude gateway) runs through Claude Code, so it requires the Claude CLI (or scripted).
+   *   - `codex` still depends on Hermes's ChatGPT helper for outsider token lending and model discovery; only its
+   *     HTTP AI-gateway route runs on Digger without Hermes ready.
+   */
+  const engineCanRun = (engine: AgentEngine, configured: AgentProviderKind, viaGateway: boolean): boolean => {
+    if (engine === 'hermes') {
+      if (!hermes.ready) return false;
+      if (configured === 'local') return true;
+      return installed(configured) || viaGateway || scripted();
+    }
+    if (!diggerIsReady()) return false;
+    if (configured === 'local') return true;
+    if (configured === 'claude') return installed('claude') || scripted();
+    return installed('codex') || viaGateway || scripted();
   };
-  const engines = (): AgentEngine[] => {
-    if (!hermes.ready) return [];
-    return diggerIsReady() ? ['hermes', 'digger'] : ['hermes'];
+  const engines = (): AgentEngine[] => [
+    ...(hermes.ready ? (['hermes'] as const) : []),
+    ...(diggerIsReady() ? (['digger'] as const) : []),
+  ];
+  const claims = (): AgentProviderKind[] => {
+    const readyEngines = engines();
+    if (readyEngines.length === 0) return [];
+    return (['claude', 'codex', 'local'] as const).filter((kind) =>
+      readyEngines.some((engine) => engineCanRun(engine, kind, kind !== 'local' && gateway[kind])),
+    );
   };
   return {
     claims,
     engines,
     for(configured, route) {
-      if (!hermes.ready) return null;
       const engine: AgentEngine = route?.engine ?? DEFAULT_AGENT_ENGINE;
-      if (engine === 'digger' && !diggerIsReady()) return null;
+      if (!engineCanRun(engine, configured, Boolean(route?.gateway))) return null;
       const map = engine === 'digger' ? diggerProviders : providers;
-      const provider = map?.get(configured) ?? null;
-      if (!provider) return null;
-      if (configured === 'local') return provider;
-      // A turn through the AI gateway runs on the engine's own loop and needs no CLI here; the scripted Hermes
-      // runs none.
-      return installed(configured) || route?.gateway || scripted() ? provider : null;
+      return map?.get(configured) ?? null;
     },
     setGateway(switches) {
       const before = claims().join(',');
