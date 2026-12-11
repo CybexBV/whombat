@@ -29,4 +29,17 @@ describe('an approval’s Inbox buttons', () => {
     ]);
     expect(inboxApprovalActions('x'.repeat(601), later).map((a) => a.kind)).toEqual(['decline']);
   });
+
+  it('ask a fix card Fix it or Not now, never tonight', () => {
+    const later = new Date('2026-12-07T22:00:00.000Z');
+    const fix = inboxApprovalActions('Short.', later, 'en', 'fix');
+    expect(fix.map((a) => [a.kind, a.label])).toEqual([
+      ['approve', 'Fix it'],
+      ['decline', 'Not now'],
+    ]);
+    expect(inboxApprovalActions('Short.', later, 'nl', 'fix').map((a) => a.label)).toEqual([
+      'Oplossen',
+      'Niet nu',
+    ]);
+  });
 });
