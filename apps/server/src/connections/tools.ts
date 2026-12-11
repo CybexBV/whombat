@@ -122,6 +122,39 @@ export function missingArgsText(
   return `${missing.join(', ')}: ${tool.name} needs ${missing.length === 1 ? 'it' : 'them'}. Nothing ran and nobody was asked; call it again with ${missing.length === 1 ? 'it' : 'them'}.`;
 }
 
+/**
+ * What the agent hears when an MCP call passes arguments the tool's stored schema doesn't declare, null when all are
+ * declared or the schema is open (`additionalProperties` allowed, empty/missing `properties`, or composed with
+ * `anyOf`/`oneOf`/`allOf`/`patternProperties`). Checked before anything is signed or sent, so the agent sees which
+ * argument was wrong and what the tool actually accepts instead of a generic remote rejection.
+ */
+export function unknownArgsText(
+  tool: Pick<ConnectionToolRow, 'name' | 'origin' | 'inputSchema'>,
+  args: Readonly<Record<string, unknown>>,
+): string | null {
+  if (tool.origin !== 'mcp') return null;
+  const schema = tool.inputSchema;
+  if (!schema || typeof schema !== 'object') return null;
+  const extra = schema.additionalProperties;
+  if (extra === true || (typeof extra === 'object' && extra !== null)) return null;
+  if (
+    schema.anyOf !== undefined ||
+    schema.oneOf !== undefined ||
+    schema.allOf !== undefined ||
+    schema.patternProperties !== undefined
+  )
+    return null;
+  const props = schema.properties;
+  if (!props || typeof props !== 'object' || Array.isArray(props)) return null;
+  const accepted = Object.keys(props);
+  if (!accepted.length && extra !== false) return null;
+  const unknown = Object.keys(args).filter((k) => args[k] !== undefined && !Object.hasOwn(props, k));
+  if (!unknown.length) return null;
+  if (!accepted.length)
+    return `${tool.name} takes no arguments (${unknown.join(', ')}). Nothing ran and nobody was asked.`;
+  return `${tool.name} doesn’t accept ${unknown.join(', ')}. Accepted arguments: ${accepted.join(', ')}. Nothing ran and nobody was asked.`;
+}
+
 /** What the agent hears for a handle it can't use. */
 export function unknownConnectionText(handle: string): string {
   return `There is no connection “${handle}” you can use here. Your instructions list the ones you can.`;
@@ -317,6 +350,8 @@ export const CONNECTION_TOOL_HANDLERS: {
     }
     const missing = missingArgsText(tool, args);
     if (missing) return failed('invalid_arguments', missing);
+    const unknown = unknownArgsText(tool, args);
+    if (unknown) return failed('invalid_arguments', unknown);
     const refused = callWordsFor(c.row.catalogId)?.refuses?.(tool.name, args);
     if (refused) return failed('invalid_arguments', `${refused} Nothing ran and nobody was asked.`);
     // The agent settles a thread it handed work to once the job is finished; settling one still at work would stop it.

@@ -3,12 +3,13 @@
  * session reused across calls, a server that restarted and forgot it answered with a new session and the same call once
  * more, a sign-in that ended as a 401, and a declared failure as `isError` with the server's own JSON.
  */
+import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { provisionT3Code } from '../connections/provision/t3code';
 import { networkInput } from '../connections/provision/testing-network';
 import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub';
 import { VaultCallError } from '../vault/net';
-import { McpClientPool, type McpPoolTarget } from './client-pool';
+import { McpClientPool, type McpPoolTarget, summariseMcp } from './client-pool';
 
 let t3: T3CodeStub;
 let token = '';
@@ -104,5 +105,25 @@ describe('an MCP server that keeps sessions (T3 Code)', () => {
     await expect(pool.call(target(renewed, '2'), 't3_project_list', {})).resolves.toMatchObject({
       isError: false,
     });
+  });
+});
+
+describe('summariseMcp', () => {
+  it('distinguishes invalid arguments, connection drops, timeouts and server errors without quoting remote text', () => {
+    const invalidParams = summariseMcp(
+      new McpError(ErrorCode.InvalidParams, 'Unknown argument "envMode"'),
+      'call',
+    );
+    expect(invalidParams.reason).toBe('invalid_request');
+    expect(invalidParams.message).not.toContain('envMode');
+
+    expect(summariseMcp(new McpError(ErrorCode.InvalidRequest, 'bad'), 'call').reason).toBe(
+      'invalid_request',
+    );
+    expect(summariseMcp(new McpError(ErrorCode.InvalidParams, 'bad'), 'connect').reason).toBe('rejected');
+    expect(summariseMcp(new McpError(ErrorCode.RequestTimeout, 'slow'), 'call').reason).toBe('timeout');
+    expect(summariseMcp(new McpError(ErrorCode.ConnectionClosed, 'eof'), 'call').reason).toBe('unreachable');
+    expect(summariseMcp(new McpError(ErrorCode.InternalError, 'boom'), 'call').reason).toBe('rejected');
+    expect(summariseMcp(new Error('unexpected'), 'call').reason).toBe('rejected');
   });
 });

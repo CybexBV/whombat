@@ -137,8 +137,9 @@ export function until<T>(promise: Promise<T>, deadlineAt: number, onTimeout: () 
 }
 
 /**
- * Why an MCP exchange failed, in our words (VT-42). `during`: connecting (a JSON-RPC error there means it isn't an
- * MCP server) or calling a tool (the tool reported an error).
+ * Why an MCP exchange failed, in our words (`docs/decisions/vault.md`). `during`: connecting (a JSON-RPC error there
+ * means it isn't an MCP server) or calling a tool (invalid params/request is rejected arguments, connection closed is
+ * unreachable, other JSON-RPC errors are service failures).
  */
 export function summariseMcp(err: unknown, during: 'connect' | 'call'): VaultCallError {
   if (err instanceof VaultCallError) return err;
@@ -148,9 +149,12 @@ export function summariseMcp(err: unknown, during: 'connect' | 'call'): VaultCal
   }
   if (err instanceof McpError) {
     if (err.code === ErrorCode.RequestTimeout) return new VaultCallError('timeout');
-    return during === 'call' ? new VaultCallError('invalid_request') : new VaultCallError('rejected');
+    if (err.code === ErrorCode.ConnectionClosed) return new VaultCallError('unreachable');
+    if (during === 'call' && (err.code === ErrorCode.InvalidParams || err.code === ErrorCode.InvalidRequest))
+      return new VaultCallError('invalid_request');
+    return new VaultCallError('rejected');
   }
-  return new VaultCallError(during === 'call' ? 'invalid_request' : 'rejected');
+  return new VaultCallError('rejected');
 }
 
 export class McpClientPool<T extends McpPoolTarget = McpPoolTarget> {
