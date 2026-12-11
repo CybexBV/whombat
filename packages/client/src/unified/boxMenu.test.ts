@@ -6,7 +6,7 @@ import { HOME_BOX } from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
 import { homeBoxEntries, type OwnHomeBox } from '../homeBox/v2/boxes';
 import { homeBoxHandleOf } from '../homeBoxApp/ownLink';
-import { type BoxMenuInput, boxMenu, showsSwitchHint } from './boxMenu';
+import { type BoxMenuInput, boxMenu, nameButtonLabel, showsSwitchHint } from './boxMenu';
 import type { WhombatPoolSnapshot } from './types';
 
 const NOW = Date.parse('2026-12-12T18:42:00.000Z');
@@ -81,6 +81,9 @@ describe('the name menu', () => {
   it('offers All Whombats only with two or more Whombats, and where the app can open it', () => {
     expect(boxMenu(input({ whombats: whombats.slice(0, 1) })).all).toBeNull();
     expect(boxMenu(input({ allAvailable: false })).all).toBeNull();
+    // One still to set up on this device isn't gathered there.
+    const unset = box('cabin', { name: 'Cabin', status: 'unenrolled' });
+    expect(boxMenu(input({ whombats: [whombats[0] as WhombatPoolSnapshot, unset] })).all).toBeNull();
   });
 
   it('counts on the name button what waits on every other box, homes included', () => {
@@ -144,6 +147,17 @@ describe('the name menu', () => {
     const nl = boxMenu(input({ locale: 'nl-NL' }));
     expect(nl.all?.label).toBe('Alle Whombats');
     expect(nl.whombats[0]?.line).toContain('Deze Whombat');
+  });
+});
+
+describe('the name button’s spoken name', () => {
+  it('says boxes once there are homes, the Whombat words without', () => {
+    const boxes = nameButtonLabel({ name: 'Linden Lane', count: 2, boxes: true, locale: 'en' });
+    const whombatsOnly = nameButtonLabel({ name: 'Burrow HQ', count: 2, boxes: false, locale: 'en' });
+    expect(boxes).toContain('Linden Lane');
+    expect(boxes).toContain('2');
+    expect(boxes).not.toBe(whombatsOnly.replace('Burrow HQ', 'Linden Lane'));
+    expect(nameButtonLabel({ name: 'Burrow HQ', count: 0, boxes: false, locale: 'en' })).not.toContain('0');
   });
 });
 

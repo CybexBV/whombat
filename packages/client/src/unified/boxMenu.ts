@@ -149,10 +149,12 @@ export function boxMenu(input: BoxMenuInput): BoxMenu {
     ...(input.now !== undefined && { now: input.now }),
   });
   const total = whombats.reduce((sum, r) => sum + r.waiting, 0);
-  const allLine = w.allLine(input.whombats.length);
+  // All Whombats gathers the Whombats this device is let in on; one still to set up isn't among them.
+  const gathered = input.whombats.filter((b) => b.status !== 'unenrolled').length;
+  const allLine = w.allLine(gathered);
   const allHere = place.kind === 'all';
   const all =
-    input.allAvailable && input.whombats.length >= 2
+    input.allAvailable && gathered >= 2
       ? {
           label: w.allWhombats,
           line: allLine,
@@ -176,14 +178,18 @@ export function boxMenu(input: BoxMenuInput): BoxMenu {
       : place.kind === 'whombat'
         ? (whombats.find((r) => r.here)?.name ?? w.allWhombats)
         : (homes.find((r) => r.here)?.name ?? hw.kind));
-  const label = both || input.whombats.length === 0 ? interpolate(w.labelBoxes, { name }) : w.label(name);
   const can = input.can ?? {};
   return {
     button: {
       kind: place.kind,
       name,
       count,
-      label: count > 0 ? `${label} ${elsewhereWords(count, both, input.whombats.length === 0, w)}` : label,
+      label: nameButtonLabel({
+        name,
+        count,
+        boxes: both || input.whombats.length === 0,
+        locale: input.locale ?? null,
+      }),
     },
     all,
     whombats,
@@ -204,15 +210,25 @@ export function boxMenu(input: BoxMenuInput): BoxMenu {
   };
 }
 
-/** “2 wait on your other boxes.”: what the name button's count says. */
-function elsewhereWords(
-  count: number,
-  both: boolean,
-  homesOnly: boolean,
-  w: ReturnType<typeof unifiedWords>['switcher'],
-): string {
-  if (!both && !homesOnly) return w.elsewhere(count);
-  return count === 1 ? w.elsewhereBoxesOne : interpolate(w.elsewhereBoxesMany, { count });
+/**
+ * The name button's spoken name and what its count says (“2 wait on your other boxes.”), for an app that counts without
+ * the whole menu at hand (the phone's top row). `boxes`: the person has homes, so “boxes”, else the Whombat words.
+ */
+export function nameButtonLabel(input: {
+  name: string;
+  count: number;
+  boxes: boolean;
+  locale?: string | null;
+}): string {
+  const w = unifiedWords(input.locale).switcher;
+  const label = input.boxes ? interpolate(w.labelBoxes, { name: input.name }) : w.label(input.name);
+  if (input.count <= 0) return label;
+  const elsewhere = !input.boxes
+    ? w.elsewhere(input.count)
+    : input.count === 1
+      ? w.elsewhereBoxesOne
+      : interpolate(w.elsewhereBoxesMany, { count: input.count });
+  return `${label} ${elsewhere}`;
 }
 
 function whombatRow(
