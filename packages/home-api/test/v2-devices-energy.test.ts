@@ -103,7 +103,8 @@ function collectStrings(value: unknown): string[] {
 
 describe('Home API 2.8: devices and energy', () => {
   it('registers all 2.8 feature constants at minor 8 after 2.7, with the right roles', () => {
-    expect(HOME_API).toEqual({ major: 2, minor: 8 });
+    expect(HOME_API.major).toBe(2);
+    expect(HOME_API.minor).toBeGreaterThanOrEqual(8);
     expect(HOME_HEALTH_MINOR).toBe(HOME_REMOTE_HELP_MINOR + 1);
     expect(HOME_DEVICE_SETUP_MINOR).toBe(8);
     expect(HOME_VOICE_MINOR).toBe(8);

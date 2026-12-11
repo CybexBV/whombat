@@ -54,7 +54,10 @@ const SHELLY_KINDS: readonly DeviceKind[] = [
   'blind',
   'button',
 ];
-const MANUAL_MAKERS: readonly Maker[] = ['menerga', 'shelly', 'victron', 'charger', 'knx'];
+/** A built-in family added by its address; a connector's device comes through a connector instead. */
+type ManualMaker = Exclude<Maker, 'connector'>;
+
+const MANUAL_MAKERS: readonly ManualMaker[] = ['menerga', 'shelly', 'victron', 'charger', 'knx'];
 const ADD_BATCH_MAX = 32;
 
 export function DiscoveryPage({
@@ -518,7 +521,7 @@ function ManualAddForm({
   const dw = homeDiscoveryWords(locale);
   const toast = useToast();
   const addManual = useHomeDiscoveryAddManual(appApi);
-  const [maker, setMaker] = useState<Maker>('menerga');
+  const [maker, setMaker] = useState<ManualMaker>('menerga');
   const [address, setAddress] = useState('');
   const [name, setName] = useState('');
   const [room, setRoom] = useState('');
@@ -562,7 +565,11 @@ function ManualAddForm({
       <div className={ds.formGrid}>
         <label className={ds.field}>
           {dw.manualMaker}
-          <select className={ds.select} value={maker} onChange={(e) => setMaker(e.target.value as Maker)}>
+          <select
+            className={ds.select}
+            value={maker}
+            onChange={(e) => setMaker(e.target.value as ManualMaker)}
+          >
             {MANUAL_MAKERS.map((m) => (
               <option key={m} value={m}>
                 {formatHomeMaker(m, locale)}

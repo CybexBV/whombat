@@ -14,12 +14,17 @@
  * `matter_commissioning`, `health`/`voice`/`mode`/`presence`/`favourites`/`notify` in `changed`), `notified` on
  * `RuleRun`, `mode`/`presence` triggers or conditions, `mode`/`notify` or colour `set` steps in rules, colour `sets`
  * in scenes, 2.8 readings in rule runs and `scenes.apply` (kept valid for 2.7 while `ruleEditRefusal` prevents an
- * older app from overwriting a 2.8 rule), or `person_gone` problems.
+ * older app from overwriting a 2.8 rule), or `person_gone` problems. From 2.9 an asker at 2.8 or below hears nothing of
+ * device connectors: no device whose maker is `connector` (anywhere a device or a maker is listed), no `connector` on a
+ * device row, no found device's `support`, no item found by `ssdp`, `dhcp` or `usb`, no discovery page's `next`, none
+ * of 2.9's live messages (`connector_build`, `connector_setup`) and no `connectors` or `builder` in `changed`. The
+ * Home box answers such an asker's `device` call for a connector's device with `not_found` itself.
  */
 
 import { HISTORY_POINTS_MAX } from '../calls.js';
 import { MAKERS_BEFORE_2_8, UNITS_BEFORE_2_8 } from '../common.js';
 import type { HomeCallName, HomeCallOutput } from './calls.js';
+import { HOME_CONNECTORS_MINOR } from './connectors.js';
 import { HOME_DEVICE_SETUP_MINOR } from './device-setup.js';
 import { HOME_DISCOVERY_MINOR } from './discovery.js';
 import { HOME_ENERGY_MINOR } from './energy.js';
@@ -42,6 +47,8 @@ const UNITS_2_7 = new Set<string>(UNITS_BEFORE_2_8);
 const NEW_SOURCE_KEYS_2_8 = ['zigbee', 'hue', 'matter', 'homewizard', 'p1'] as const;
 const NEW_DISCOVERY_NEEDS_2_8 = new Set(['press_link_button', 'enable_local_api']);
 const CHANGED_28 = new Set(['health', 'voice', 'mode', 'presence', 'favourites', 'notify']);
+const NEW_DISCOVERY_VIAS_2_9 = new Set(['ssdp', 'dhcp', 'usb']);
+const CHANGED_29 = new Set(['connectors', 'builder']);
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
@@ -357,6 +364,63 @@ function without28Scene(scene: Json, fallback: boolean): Json | null {
   return next;
 }
 
+/**
+ * A copy without what 2.9 added, however deep: every listed entry whose maker is `connector` (a device row, a maker's
+ * count, a maker in a `makers` list), and `connector` beside any `maker`.
+ */
+function withoutConnectorMaker(value: Json): Json {
+  if (Array.isArray(value)) {
+    return value
+      .filter((entry) => !(isObject(entry) && entry.maker === 'connector'))
+      .map((entry) => withoutConnectorMaker(entry));
+  }
+  if (!isObject(value)) return value;
+  const out: JsonObject = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (key === 'connector' && 'maker' in value) continue;
+    out[key] =
+      key === 'makers' && Array.isArray(entry)
+        ? withoutConnectorMaker(entry.filter((m) => m !== 'connector'))
+        : withoutConnectorMaker(entry);
+  }
+  return out;
+}
+
+/** A copy without what 2.9 added to the answers of calls older than it. */
+function without29(call: HomeCallName, value: Json): Json {
+  if (!isObject(value)) return value;
+  switch (call) {
+    case 'room': {
+      const out = withoutConnectorMaker(value) as JsonObject;
+      if (Array.isArray(out.groups)) {
+        out.groups = out.groups.filter(
+          (g) => !(isObject(g) && Array.isArray(g.devices) && g.devices.length === 0),
+        );
+      }
+      return out;
+    }
+    case 'discovery.addManual':
+      return isObject(value.device) && value.device.maker === 'connector'
+        ? { ...value, device: null }
+        : withoutConnectorMaker(value);
+    case 'discovery':
+    case 'discovery.scan': {
+      const out = omit(value, ['next']) as JsonObject;
+      if (Array.isArray(out.items)) {
+        out.items = out.items
+          .filter(
+            (item) =>
+              !(isObject(item) && typeof item.via === 'string' && NEW_DISCOVERY_VIAS_2_9.has(item.via)),
+          )
+          .map((item) => (isObject(item) ? (omit(item, ['support']) as Json) : item));
+      }
+      return out;
+    }
+    default:
+      return withoutConnectorMaker(value);
+  }
+}
+
 /** A copy without what 2.8 added to the answers of calls older than it. */
 function without28(call: HomeCallName, value: Json): Json {
   if (!isObject(value)) return value;
@@ -611,14 +675,16 @@ function without28(call: HomeCallName, value: Json): Json {
   }
 }
 
-/** An answer's output as an asker at `minor` of major 2 may hear it. Unchanged for an asker at 2.8 or later. */
+/** An answer's output as an asker at `minor` of major 2 may hear it. Unchanged for an asker at 2.9 or later. */
 export function answerForMinor<N extends HomeCallName>(
   call: N,
   output: HomeCallOutput<N>,
   minor: number,
 ): HomeCallOutput<N> {
-  if (minor >= HOME_2_8_MINOR) return output;
-  const before28 = without28(call, output as Json);
+  if (minor >= HOME_CONNECTORS_MINOR) return output;
+  const before29 = without29(call, output as Json);
+  if (minor >= HOME_2_8_MINOR) return before29 as HomeCallOutput<N>;
+  const before28 = without28(call, before29);
   if (minor >= HOME_DISCOVERY_MINOR) return before28 as HomeCallOutput<N>;
   const before26 = without26(call, before28);
   if (minor >= HOME_MIGRATION_MINOR) return before26 as HomeCallOutput<N>;
@@ -630,8 +696,10 @@ export function answerForMinor<N extends HomeCallName>(
 
 /** A live message as an asker at `minor` of major 2 may hear it; null when it shouldn't hear it at all. */
 export function liveForMinor(message: HomeLiveMessage, minor: number): HomeLiveMessage | null {
-  if (minor >= HOME_2_8_MINOR) return message;
-  const before28 = without28Live(message);
+  if (minor >= HOME_CONNECTORS_MINOR) return message;
+  const before29 = without29Live(message);
+  if (before29 === null || minor >= HOME_2_8_MINOR) return before29;
+  const before28 = without28Live(before29);
   if (before28 === null || minor >= HOME_REMOTE_HELP_MINOR) return before28;
   const before27 = without27Live(before28);
   if (before27 === null || minor >= HOME_DISCOVERY_MINOR) return before27;
@@ -640,6 +708,21 @@ export function liveForMinor(message: HomeLiveMessage, minor: number): HomeLiveM
   const before24 = without24Live(before26);
   if (before24 === null || minor >= HOME_RULES_MINOR) return before24;
   return without21Live(before24);
+}
+
+/** A live message without what 2.9 added; null when nothing is left of it. */
+function without29Live(message: HomeLiveMessage): HomeLiveMessage | null {
+  switch (message.kind) {
+    case 'connector_build':
+    case 'connector_setup':
+      return null;
+    case 'changed': {
+      const what = message.what.filter((w) => !CHANGED_29.has(w));
+      return what.length > 0 ? { ...message, what } : null;
+    }
+    default:
+      return message;
+  }
 }
 
 /** A live message without what 2.8 added; null when nothing is left of it. */

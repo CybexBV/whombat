@@ -61,7 +61,8 @@ export type Version = z.infer<typeof Version>;
 
 /**
  * Where a device comes from. A maker the product draws with its own logo where one exists.
- * From Home API 2.8: `zigbee`, `hue`, `matter`, `homewizard` and `p1`.
+ * From Home API 2.8: `zigbee`, `hue`, `matter`, `homewizard` and `p1`. From 2.9: `connector`, a device read through a
+ * connector Home added ready-made or learned (`DeviceRow.connector` names it; its logo is its `brand`'s).
  */
 export const MAKERS = [
   'knx',
@@ -74,12 +75,41 @@ export const MAKERS = [
   'matter',
   'homewizard',
   'p1',
+  'connector',
 ] as const;
 export const Maker = z.enum(MAKERS);
 export type Maker = z.infer<typeof Maker>;
 
 /** The makers known before Home API 2.8. */
 export const MAKERS_BEFORE_2_8 = ['knx', 'shelly', 'victron', 'menerga', 'charger'] as const;
+
+/** The makers known before Home API 2.9: every maker but `connector`. */
+export const MAKERS_BEFORE_2_9 = MAKERS.filter((m): m is Exclude<Maker, 'connector'> => m !== 'connector');
+
+/**
+ * From Home API 2.9: a connector's id, Home's own (`c-airgradient-one`), never an upstream name as it is (HOM-231).
+ * Built-in families have one too (`c-homewizard`).
+ */
+export const ConnectorId = z.string().regex(/^c-[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/);
+export type ConnectorId = z.infer<typeof ConnectorId>;
+
+/** From Home API 2.9: a connector's version, `major.minor.patch`. */
+export const ConnectorVersion = z.string().regex(/^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/);
+export type ConnectorVersion = z.infer<typeof ConnectorVersion>;
+
+/** From Home API 2.9: an action of a connector (`led_brightness`, `power_on`). */
+export const ConnectorActionKey = z.string().regex(/^[a-z][a-z0-9_]{0,39}$/);
+export type ConnectorActionKey = z.infer<typeof ConnectorActionKey>;
+
+/**
+ * From Home API 2.9: what an action of a learned or ready-made connector may do (HOM-230). `off`: nothing is sent.
+ * `ask`: the app asks the person to confirm each press, and rules, scenes, voice and the Matter bridge can't use it.
+ * `allowed`: like a built-in action. Switching an action on makes it `ask`; `allowed` is offered after three confirmed
+ * uses. The connector's limits stay hard whatever it says.
+ */
+export const ACTION_PERMISSIONS = ['off', 'ask', 'allowed'] as const;
+export const ActionPermission = z.enum(ACTION_PERMISSIONS);
+export type ActionPermission = z.infer<typeof ActionPermission>;
 
 /** A USB serial device path on the Home box (`/dev/ttyUSB0`, `/dev/ttyACM0`, `/dev/serial/by-id/…`). */
 export const SerialPath = z

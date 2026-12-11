@@ -146,7 +146,17 @@ export type DeviceDeleteInput = z.infer<typeof DeviceDeleteInput>;
 export const DiscoveryId = z.string().regex(/^[a-z0-9][a-z0-9:._-]{1,95}$/);
 export type DiscoveryId = z.infer<typeof DiscoveryId>;
 
-export const DISCOVERY_VIAS = ['mdns', 'coiot', 'knx_search', 'shelly_push', 'manual'] as const;
+/** How a candidate was found. From 2.9: `ssdp` (UPnP announcements), `dhcp` (a device joining the network) and `usb`. */
+export const DISCOVERY_VIAS = [
+  'mdns',
+  'coiot',
+  'knx_search',
+  'shelly_push',
+  'manual',
+  'ssdp',
+  'dhcp',
+  'usb',
+] as const;
 export const DiscoveryVia = z.enum(DISCOVERY_VIAS);
 export type DiscoveryVia = z.infer<typeof DiscoveryVia>;
 
@@ -175,6 +185,16 @@ export type DiscoveryNeed = z.infer<typeof DiscoveryNeed>;
 /** The most discovered candidates returned in one message (keeps answers safely under 60 KiB). */
 export const DISCOVERY_MAX = 64;
 
+/**
+ * From 2.9: what Home can do with a found device (HOM-229). `built_in`: Home runs it now; `ready`: a ready-made
+ * connector can be added ("Ready to add"); `can_learn`: Home can learn it, with an AI the owner signed in ("Home can
+ * learn this"); `not_yet`: Home tried, or knows it can't yet (`connectors.build.start` says why); `none`: nothing to
+ * read (a printer, a phone).
+ */
+export const DISCOVERY_SUPPORT = ['built_in', 'ready', 'can_learn', 'not_yet', 'none'] as const;
+export const DiscoverySupport = z.enum(DISCOVERY_SUPPORT);
+export type DiscoverySupport = z.infer<typeof DiscoverySupport>;
+
 /** A device, gateway, Home Assistant instance, or unsupported smart-home device spotted on the home network. */
 export const DiscoveredDevice = z.object({
   id: DiscoveryId,
@@ -197,6 +217,8 @@ export const DiscoveredDevice = z.object({
   generation: ShellyGeneration.nullable(),
   seenAt: Timestamp,
   existingDevice: DeviceId.nullable(),
+  /** From 2.9: what Home can do with it. Absent below 2.9. */
+  support: DiscoverySupport.optional(),
 });
 export type DiscoveredDevice = z.infer<typeof DiscoveredDevice>;
 
@@ -206,11 +228,19 @@ export const DiscoveryList = z.object({
   /** WebSocket push URL on the home network for sleeping Gen 2/3/4 Shellys (`ws://<box-ip>:4785/shelly/ws`). */
   shellyPushUrl: z.string().max(128).nullable(),
   items: z.array(DiscoveredDevice).max(DISCOVERY_MAX),
+  /** From 2.9: more items follow; ask `discovery` again with `after` set to this. Null on the last page. */
+  next: DiscoveryId.nullable().optional(),
 });
 export type DiscoveryList = z.infer<typeof DiscoveryList>;
 
+/**
+ * What `discovery` lists. From 2.9 it pages (`after`, the `next` of the page before) and leaves Home Assistant itself
+ * out, unless the move from Home Assistant asks for it (`move`; HOM-231). An asker below 2.9 hears it as before.
+ */
 export const DiscoveryInput = z.object({
   includeIgnored: z.boolean().default(false),
+  after: DiscoveryId.optional(),
+  move: z.boolean().optional(),
 });
 export type DiscoveryInput = z.infer<typeof DiscoveryInput>;
 
@@ -260,7 +290,8 @@ export const ManualProbeProblem = z.enum([
 export type ManualProbeProblem = z.infer<typeof ManualProbeProblem>;
 
 export const DiscoveryAddManualInput = z.strictObject({
-  maker: Maker,
+  /** A built-in family; a connector's device is added through `connectors.install` or a build (2.9). */
+  maker: Maker.exclude(['connector']),
   address: HomeNetworkAddress,
   name: Name.optional(),
   room: RoomId.nullable().optional(),

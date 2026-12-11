@@ -296,6 +296,7 @@ export const HOME_BOX_WORDS = treeCatalogs(
         matter: 'Matter',
         homewizard: 'HomeWizard',
         p1: 'the P1 smart meter',
+        connector: 'the other devices',
       },
     },
     compare: {
@@ -410,6 +411,7 @@ export const HOME_BOX_WORDS = treeCatalogs(
         matter: 'another Matter controller or a wall switch',
         homewizard: 'the HomeWizard app or its own button',
         p1: 'the smart meter',
+        connector: 'the device itself or its own app',
       },
       atDay: '{time} on {day}',
       you: 'You',
@@ -479,6 +481,7 @@ export const HOME_BOX_WORDS = treeCatalogs(
       matter: 'Matter',
       homewizard: 'HomeWizard',
       p1: 'P1 smart meter',
+      connector: 'Other devices',
     },
     kinds: {
       light: 'Light',
@@ -848,6 +851,7 @@ export const HOME_BOX_WORDS = treeCatalogs(
         matter: 'Matter',
         homewizard: 'HomeWizard',
         p1: 'de slimme P1-meter',
+        connector: 'de andere apparaten',
       },
     },
     compare: {
@@ -966,6 +970,7 @@ export const HOME_BOX_WORDS = treeCatalogs(
         matter: 'een andere Matter-controller of een wandschakelaar',
         homewizard: 'de HomeWizard-app of zijn eigen knop',
         p1: 'de slimme meter',
+        connector: 'het apparaat zelf of zijn eigen app',
       },
       atDay: '{time} op {day}',
       you: 'je',
@@ -1036,6 +1041,7 @@ export const HOME_BOX_WORDS = treeCatalogs(
       matter: 'Matter',
       homewizard: 'HomeWizard',
       p1: 'Slimme P1-meter',
+      connector: 'Andere apparaten',
     },
     kinds: {
       light: 'Lamp',
