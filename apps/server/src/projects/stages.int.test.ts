@@ -329,6 +329,133 @@ describe('optimisation', () => {
       handoffs: { ready: o2, optimisationBefore: 130, optimisationAfter: 95 },
     });
   });
+
+  it('passes on target with before: null when the base commit finished checks without the new named check', async () => {
+    const { projectId } = await aProject({
+      stages: ['optimisation'],
+      check: { name: 'new-baseline-memory', target: 1400, better: 'lower' },
+    });
+    const [head] = await fake().listCommits(REPO, { limit: 1 });
+    // Base commit ran CI, but never had the new benchmark workflow that this branch introduces.
+    await fake().simulateCheckRun({
+      repo: REPO,
+      sha: head?.sha as string,
+      name: 'ci',
+      conclusion: 'success',
+    });
+    await projectsPass(t.services);
+    const lead = await thread(projectId, 'lead');
+
+    // Over target still fails as `target`, not `no_number`.
+    const o1 = await push();
+    await hand(projectId, 'optimisation', o1);
+    await fake().simulateCheckRun({
+      repo: REPO,
+      sha: o1,
+      name: 'new-baseline-memory',
+      conclusion: 'success',
+      summary: 'Memory: 1550 MiB',
+    });
+    await reviewed(projectId, o1);
+    let { m } = await milestone(projectId);
+    expect(m).toMatchObject({
+      state: 'running',
+      fails: { optimisation: 1 },
+      handoffs: { fixWhy: 'target', optimisationBefore: null, optimisationAfter: 1550 },
+    });
+    await projectsPass(t.services);
+    expect(sends(lead)[0]).toContain('target');
+
+    // Meeting the target advances straight to the gate with before: null.
+    const o2 = await push();
+    await hand(projectId, 'optimisation', o2);
+    await fake().simulateCheckRun({
+      repo: REPO,
+      sha: o2,
+      name: 'new-baseline-memory',
+      conclusion: 'success',
+      summary: 'Memory: 146.7 MiB',
+    });
+    await reviewed(projectId, o2);
+    ({ m } = await milestone(projectId));
+    expect(m).toMatchObject({
+      state: 'gate',
+      handoffs: { ready: o2, optimisationBefore: null, optimisationAfter: 146.7 },
+    });
+  });
+
+  it('waits while the base commit still has a running check, then reads before once it completes', async () => {
+    const { projectId } = await aProject({
+      stages: ['optimisation'],
+      check: { name: 'bundle-size', target: 100, better: 'lower' },
+    });
+    const [head] = await fake().listCommits(REPO, { limit: 1 });
+    await fake().simulateCheckRun({
+      repo: REPO,
+      sha: head?.sha as string,
+      name: 'bundle-size',
+      status: 'in_progress',
+      conclusion: null,
+    });
+    await projectsPass(t.services);
+
+    const o1 = await push();
+    await hand(projectId, 'optimisation', o1);
+    await fake().simulateCheckRun({
+      repo: REPO,
+      sha: o1,
+      name: 'bundle-size',
+      conclusion: 'success',
+      summary: 'Bundle: 90 kB',
+    });
+    await reviewed(projectId, o1);
+    // Still waiting for base's running check rather than skipping `before`.
+    let { m } = await milestone(projectId);
+    expect(m.state).toBe('running');
+    expect(m.handoffs.optimisationChecked ?? null).toBeNull();
+
+    // Base check finishes: `before` is read and the stage passes to the gate.
+    await fake().simulateCheckRun({
+      repo: REPO,
+      sha: head?.sha as string,
+      name: 'bundle-size',
+      conclusion: 'success',
+      summary: 'Bundle: 125 kB',
+    });
+    await projectsPass(t.services);
+    ({ m } = await milestone(projectId));
+    expect(m).toMatchObject({
+      state: 'gate',
+      handoffs: { ready: o1, optimisationBefore: 125, optimisationAfter: 90 },
+    });
+  });
+
+  it('pauses with landed_early instead of launching a builder when a saved resume commit is already on main', async () => {
+    const [head] = await fake().listCommits(REPO, { limit: 1 });
+    const merged = await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'main',
+      parent: head?.sha,
+      message: 'Already merged PR',
+      files: ['README.md'],
+    });
+    const { projectId } = await aProject({
+      stages: ['backend'],
+      handoffs: { backendResumeCommit: merged },
+    });
+    const beforeLaunches = t3.calls.filter((c) => c.name === 't3_thread_launch').length;
+    await projectsPass(t.services);
+    expect(t3.calls.filter((c) => c.name === 't3_thread_launch')).toHaveLength(beforeLaunches);
+    const { project } = await milestone(projectId);
+    expect(project).toMatchObject({ state: 'paused', pausedWhy: 'landed_early' });
+
+    // If the person looks and resumes anyway, the fresh builder starts from main instead of the already-merged resume commit.
+    expect((await t.commit(IDS.mara, resumeProject, { projectId })).status).toBe('ok');
+    await projectsPass(t.services);
+    const launched = await launchOf(await thread(projectId, 'lead'));
+    expect(launched?.args.workspaceStrategy).toMatchObject({ baseRef: 'main', startFromOrigin: true });
+    expect(String(launched?.args.message)).not.toContain(`up to commit ${merged}`);
+  });
 });
 
 describe('the second reviewer', () => {

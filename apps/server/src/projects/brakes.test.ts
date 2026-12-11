@@ -14,6 +14,8 @@ import {
   milestoneT3ProjectId,
   newMilestone,
   onlyLandingFiles,
+  redraftStoppedMilestone,
+  resetFailedMilestone,
   reviewOf,
   sensitiveOf,
   spendDay,
@@ -507,5 +509,75 @@ describe('milestones', () => {
     expect(
       sameBuilder({ software: { backend: cfg(neon), frontend: cfg(opus) } }, 'backend', 'frontend'),
     ).toBe(false);
+  });
+
+  it('cleans stale stage state when a failed milestone changes stages, check or repo, keeping launch ids unique', () => {
+    const failed = {
+      ...newMilestone({
+        stepId: 's1',
+        stages: ['contract', 'optimisation'],
+        doneCheck: 'Faster',
+        check: { name: 'mem', target: 1400, better: 'lower' },
+      }),
+      state: 'failed' as const,
+      stage: 'optimisation' as const,
+      fails: { contract: 1, optimisation: 2 },
+      approvedCommit: SHA,
+      handoffs: {
+        attempt: 7,
+        contractDone: SHA,
+        contractRound: 1,
+        optimisationCommit: SHA,
+        optimisationResumeCommit: SHA,
+        optimisationHard: 3,
+        optimisationRound: 2,
+        optimisationAfter: 146.7,
+        optimisationReview: 'passed',
+        fixWhy: 'no_check',
+        fixDetail: 'no named check',
+        tell: 'fix:optimisation:1',
+        told: 'fix:optimisation:1',
+      },
+    };
+
+    // Changing optimisation -> backend keeps the already-done leading contract stage and preserves attempt & rounds.
+    const changed = redraftStoppedMilestone(failed, ['contract', 'backend'], null, {
+      t3ProjectId: null,
+      repo: null,
+    });
+    expect(changed.stage).toBeNull();
+    expect(changed.approvedCommit).toBeNull();
+    expect(changed.fails).toEqual({ contract: 1 });
+    expect(changed.handoffs).toMatchObject({
+      attempt: 7,
+      contractDone: SHA,
+      contractRound: 1,
+      optimisationRound: 2,
+    });
+    expect(changed.handoffs.optimisationCommit).toBeUndefined();
+    expect(changed.handoffs.optimisationResumeCommit).toBeUndefined();
+    expect(changed.handoffs.optimisationHard).toBeUndefined();
+    expect(changed.handoffs.fixWhy).toBeUndefined();
+    expect(changed.handoffs.tell).toBeUndefined();
+
+    // Changing the repository resets all stage history while preserving attempt and rounds.
+    const movedRepo = redraftStoppedMilestone(failed, ['contract', 'optimisation'], failed.check, {
+      t3ProjectId: 'mcp:other',
+      repo: 'CybexBV/other',
+    });
+    expect(movedRepo).toEqual({
+      stage: null,
+      fails: {},
+      approvedCommit: null,
+      handoffs: { attempt: 7, contractRound: 1, optimisationRound: 2 },
+    });
+
+    // Resetting a failed milestone puts it back in the queue with fresh tries.
+    const reset = resetFailedMilestone(failed);
+    expect(reset).toMatchObject({
+      state: 'queued',
+      fails: {},
+      handoffs: { attempt: 7, optimisationHard: null, optimisationHandover: null, tell: null, told: null },
+    });
   });
 });

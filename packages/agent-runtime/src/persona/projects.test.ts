@@ -39,4 +39,9 @@ describe('projectTurnLines', () => {
     expect(text).toContain('REPLIES: Neem alle voorstellen over');
     expect(text).not.toContain('Take all suggestions');
   });
+
+  it('tells the agent how to confirm a step already on the default branch', () => {
+    expect(projectTurnLines(inProject('running')).join('\n')).toContain('project_landed');
+    expect(projectTurnLines(inProject('paused')).join('\n')).toContain('project_landed');
+  });
 });

@@ -81,6 +81,12 @@ describe('the root socket', () => {
       (await ask(path, 'POST', '/automations/plans', '{"recipe":{},"conversationId":"bad"}')).status,
     ).toBe(400);
     expect((await ask(path, 'POST', '/automations/other')).status).toBe(404);
+    expect((await ask(path, 'GET', '/projects/prj_one/landed')).status).toBe(405);
+    expect((await ask(path, 'POST', '/projects/bad/landed', '{"commit":"abcdef1","why":"x"}')).status).toBe(
+      400,
+    );
+    expect((await ask(path, 'POST', '/projects/prj_one/landed', '{}')).status).toBe(400);
+    expect((await ask(path, 'POST', '/projects/prj_one/other')).status).toBe(404);
     expect((await ask(path, 'GET', '/vault/items')).status).toBe(404);
   });
 });
