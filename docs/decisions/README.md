@@ -47,6 +47,7 @@ them. How the split was made: `docs.md`.
 - `whombat-link.md` — Whombat Link, the one paid service: one image, the Link state, HTTPS only and the installer's choice, updates from GitHub Releases on two channels, control as the Link service, push through the box, the DEV move.
 - `link-email.md` — email through Whombat Link: the owner's two choices, the offline warning, notification emails as a count, notices by email.
 - `link-per-account.md` — Whombat Link per account (€4 a month for up to three boxes), control's offer worded by the apps, Link Backup at Whombat Link, offline alerts once per account.
+- `multi-box.md` — several boxes (Whombats and Whombat Homes) on one account: the words, the name menu and its counts, Manage your boxes, the account page, homes in All's Inbox, box health.
 - `legal-texts.md` — the legal texts: the seller's details, the Privacy Policy's third parties, when the accepted terms get a new version, the Dutch voice's restrictions, the What's new page.
 - `one-environment.md` — one environment, Link on production: one image, Production and Beta updates, release ids and keys, moving a box to production, the yearly price, promotion codes and free time, guarded admin, Easy/Expert words, the website, the installer download, shipping.
 - `own-address.md` — each Whombat's own page at `<name>.whombat.app`: the name (random or chosen, changed with a 30-day overlap), the door, the certificate and its watch, the claim and link there, box passkeys.
