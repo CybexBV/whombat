@@ -112,6 +112,7 @@ export function createSessionRealtime(
       },
       onReady({ resumed, topics, denied }) {
         const reason = ready ? 'reconnect' : 'snapshot';
+        if (!resumed) seq = 0;
         ready = true;
         const current = new Set(
           [...(topics ?? refs.keys())].filter(

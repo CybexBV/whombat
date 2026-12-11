@@ -36,6 +36,11 @@ const words = (o: HomeViewOptions) => clientTree(o.locale, HOME_BOX_WORDS);
 const colourWords = (o: HomeViewOptions) => clientTree(o.locale, HOME_DEVICE_SETUP_WORDS).colour;
 const isColour = (v: unknown): v is HueSaturation =>
   typeof v === 'object' && v !== null && typeof (v as HueSaturation).hue === 'number';
+const sameControlValue = (a: ControlValue | null, b: ControlValue): boolean => {
+  if (a === b) return true;
+  if (isColour(a) && isColour(b)) return a.hue === b.hue && a.saturation === b.saturation;
+  return false;
+};
 const homeRulesWordsOf = (o: HomeViewOptions) => clientTree(o.locale, HOME_RULES_WORDS);
 const fill = (text: string, vars: Record<string, string | number>) =>
   text.replace(/\{(\w+)\}/g, (all, key: string) => (key in vars ? String(vars[key]) : all));
@@ -965,7 +970,7 @@ export class HomeControlPacer {
   release(target: HomeControlTarget, value: ControlValue): void {
     const d = this.drags.get(target.value);
     this.cancelGesture(target.value);
-    if (d && d.lastValue === value) return;
+    if (d && sameControlValue(d.lastValue, value)) return;
     this.deliver(target, value);
   }
 

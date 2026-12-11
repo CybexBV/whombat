@@ -57,13 +57,6 @@ function agentCheck(qc: QueryClient): (principalId: string) => boolean {
   };
 }
 
-/** Whether a conversation is one of the cached channels. */
-export function cachedChannel(qc: QueryClient, conversationId: string): boolean {
-  return cachedData<ChannelsListResponse>(qc, 'channels.list').some(({ data }) =>
-    data.channels.some((c) => c.id === conversationId),
-  );
-}
-
 /**
  * A new message in a channel: its row's `lastMessageAt` moves on. True when the conversation is a cached channel, so
  * Chat's lists, which never hold one, aren't read again for it.

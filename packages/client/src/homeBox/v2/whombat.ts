@@ -141,16 +141,6 @@ export function whombatHomeApi(
   };
 }
 
-/** Asks a Whombat to stop carrying a Home box (for its owner); true once it doesn't, also when it already didn't. */
-export async function unlinkHomeBox(api: WhombatHomeApi, box: string): Promise<boolean> {
-  try {
-    await api.call('unlink', { box });
-    return true;
-  } catch (e) {
-    return e instanceof HomeBoxV2Error && e.code === 'not_linked';
-  }
-}
-
 /** Maps a person's multi-Whombat session pool snapshots into `WhombatLinks[]` for `homeBoxEntries`. */
 export function whombatLinksFromPool(
   snapshots: readonly (Pick<WhombatPoolSnapshot, 'device' | 'name' | 'status' | 'viewerRole'> & {

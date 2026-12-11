@@ -383,7 +383,6 @@ export function homeRecoveryReady(value: string): z.infer<typeof RecoveryCode> |
 /* Bring in ------------------------------------------------------------------------------------------------------ */
 
 export type HomeImportKind = ImportFrom['kind'];
-export const HOME_IMPORT_KINDS: readonly HomeImportKind[] = ['home_assistant', 'github', 'upload'];
 
 /** Bring in's “From” as the form holds it. */
 export interface HomeImportDraft {

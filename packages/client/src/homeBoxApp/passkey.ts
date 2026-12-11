@@ -12,7 +12,7 @@
  *
  * Pure: the platforms bring their passkeys, keys and stores.
  */
-import type { AppRefused, OwnWayIn, PasskeyAssertion, PeerIdString } from '@whombat/home-api/v2';
+import type { AppRefused, PasskeyAssertion, PeerIdString } from '@whombat/home-api/v2';
 import type { PersonalPasskeyList } from '@whombat/protocol/session';
 import { fingerprint, type Identity, type InitiatorOptions } from '@whombat/secure-channel';
 import { openHomeAppSession } from '../homeBox/v2/app-session';
@@ -246,9 +246,4 @@ export function missingHomeBoxes(
   if (!list) return [];
   const has = new Set(list.record.appliances.filter((peer) => !unlinked.includes(peer)));
   return [...new Set(entries.filter((e) => e.state === 'ready' && !has.has(e.box)).map((e) => e.box))];
-}
-
-/** Whether a way in is a passkey of the person's own, the one that opens their Whombats too (it has an RP ID). */
-export function isPersonalPasskeyWay(way: OwnWayIn): boolean {
-  return way.kind === 'passkey' && 'rpId' in way && way.rpId !== undefined;
 }

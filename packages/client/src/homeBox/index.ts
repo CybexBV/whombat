@@ -46,7 +46,7 @@ import { HOME_BOX_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/
 import { clientTree } from '../i18n/catalog';
 import { HOME_BOX_WORDS } from '../i18n/messages/homeBox';
 import { sinceText } from '../managed/updates';
-import { HomeBoxError, homeBoxErrorCode } from './api';
+import { HomeBoxError } from './api';
 
 export type {
   HomeBackups,
@@ -267,15 +267,4 @@ export function homeBoxErrorText(
     default:
       return w.failed;
   }
-}
-
-/** Whether a refusal is about the letters typed (shown under the six boxes) rather than the dialog as a whole. */
-export function homeBoxLettersProblem(error: unknown): boolean {
-  const code = homeBoxErrorCode(error);
-  return code === 'wrong_letters' || code === 'too_many_tries';
-}
-
-/** A waiting Home box as the dialog names it when more than one shows letters. */
-export function homeBoxWaitingLabel(address: string, locale?: string | null): string {
-  return fill(homeBoxWords(locale).pairDialog.boxAt, { address });
 }

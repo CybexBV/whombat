@@ -228,11 +228,6 @@ export function yearEndOfRefusal(refusal: FinanceRefusal | null): FinanceYearEnd
   return decoded.ok ? decoded.data : null;
 }
 
-/** Whether a change was refused because the object changed elsewhere first. */
-export function isStaleRefusal(error: unknown): boolean {
-  return financeRefusal(error)?.code === 'stale';
-}
-
 const KEY_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 
 /**

@@ -217,7 +217,10 @@ export function decidedApproval(
   const conditions = mapList(a.conditions, (c) =>
     c.kind === 'person_approves' && c.met !== met ? { ...c, met } : c,
   );
-  if (state === 'pending') return { ...a, state, decidedById: null, decidedAt: null, conditions };
+  if (state === 'pending') {
+    const { scope: _scope, ...rest } = a;
+    return { ...rest, state, decidedById: null, decidedAt: null, conditions };
+  }
   // A yes to a command carries how far it goes (AC-42; absent = once), so the card says “Allowed for this task.” at once;
   // “Always allow” on a risk row too (RA-06), so it ends “From now on Neo may deploy without asking.” at once.
   const scoped =

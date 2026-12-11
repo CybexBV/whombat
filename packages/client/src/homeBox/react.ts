@@ -15,8 +15,6 @@ import {
 } from '@tanstack/react-query';
 import { topics } from '@whombat/core/contracts';
 import {
-  type BoxHandle,
-  type BoxStatus,
   type Compare,
   type ControlValue,
   type DeviceId,
@@ -38,7 +36,7 @@ import {
 } from '@whombat/home-api';
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { patchLiveEndpoint } from '../query/cache';
-import { clearHomeBoxCache, patchHomePause, patchHomeValue } from '../query/homeBox';
+import { patchHomePause, patchHomeValue } from '../query/homeBox';
 import { QUERY_ROOT } from '../query/keys';
 import { useSubscription } from '../react/realtime';
 import type { ChunkSource, UploadStreamOptions } from '../session/types';
@@ -84,39 +82,6 @@ export function useHomeBoxStatus(api: HomeBoxApi | null, enabled = true) {
     retry: false,
     staleTime: 30_000,
   });
-}
-
-/**
- * Pairing and unpairing (owners only): `begin` finds the Home boxes showing letters, `prove` pairs with one by its
- * letters and `unpair` forgets it. Unpairing immediately removes every cached Home section read and sets status
- * unpaired so nothing of Home remains in memory.
- */
-export function useHomeBoxPairing(api: HomeBoxApi | null) {
-  const qc = useQueryClient();
-  const set = (status: BoxStatus) => qc.setQueryData(HOME_BOX_STATUS_KEY, status);
-  const readAgain = (error: unknown) => {
-    const code = homeBoxErrorCode(error);
-    if (code === 'already_paired' || code === 'not_paired')
-      void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox'] });
-  };
-  const begin = useMutation({
-    mutationFn: () => (api as HomeBoxApi).call('pair.begin', {}),
-    onError: readAgain,
-  });
-  const prove = useMutation({
-    mutationFn: (input: { box: BoxHandle; letters: string }) => (api as HomeBoxApi).call('pair.prove', input),
-    onSuccess: set,
-    onError: readAgain,
-  });
-  const unpair = useMutation({
-    mutationFn: () => (api as HomeBoxApi).call('unpair', {}),
-    onSuccess: () => {
-      clearHomeBoxCache(qc, { setUnpaired: false });
-      set({ paired: false });
-    },
-    onError: readAgain,
-  });
-  return { begin, prove, unpair };
 }
 
 /** Home → Rooms overview (`overview`). Kept current by live `values`, `compare`, and `changed` messages. */
