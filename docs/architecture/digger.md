@@ -21,13 +21,16 @@ Digger (`packages/digger`, `@whombat/digger`, TypeScript on Node 24) is Whombat'
   (`packages/digger/src/readiness.ts`) at startup and on `recheck`, checking engine files (in a release the bundle and
   Whombat's own skills beside it), Node 24+ and profile storage writability (without requiring Claude Code globally,
   while reporting Claude Code's version when available so ChatGPT, API-key and local-model boxes stay on Digger).
-  Engine readiness and provider availability are evaluated independently: the runner advertises each ready engine in
+  Engine readiness and provider availability are evaluated independently: the runner advertises engines that can run every claimed provider in
   `ClaimBody.engines` (`['hermes', 'digger']`, `['digger']`, `['hermes']`, or `[]` when neither is ready), logs
   Digger's status beside Hermes's, and reports it in `RunnerStatus.digger` and `AgentSetupStatus.digger`. When Digger
   is ready without Hermes, the runner advertises `engines: ['digger']` and claims only routes that truly run without
   Hermes — `local`, `claude` when Claude Code is installed, and `codex` when the HTTP ChatGPT AI gateway switch is on
   — while keeping Claude without Claude Code and non-gateway ChatGPT unclaimed because Claude routes require Claude
   Code and ChatGPT still relies on Hermes's helper for outsider token lending and model discovery.
+  The server can pair any advertised engine with any claimed provider. With the Claude gateway on,
+  Hermes ready and Claude Code absent, the runner offers only Hermes until the CLI is available or
+  the gateway turns off. The heartbeat still reports Digger’s actual readiness.
 - **Shared pod with Hermes and concurrency**: Digger and Hermes share the same person pod and pod shape
   (`apps/runner/src/pods.ts`), so fallback never restarts the pod. `personPodNeeds` and `DiggerProvider.sandboxNeeds`
   mount Hermes's install and `PATH` only when the Hermes binary exists on the host, so a Digger-only pod starts cleanly

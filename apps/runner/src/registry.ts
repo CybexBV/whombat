@@ -1,12 +1,8 @@
 /**
- * Provider registry (hermes-engine.md HE-01, HE-32; hermes-native.md HN-02, HN-04): every turn runs on Hermes Agent's own
- * loop (`HermesProvider`), one per thing an agent can be on — Claude (DirectSDK, Claude Code its model client), ChatGPT
- * (Hermes's own `openai-codex`), a model on the person's network (`local`).
+ * The provider registry checks Digger, Hermes and their provider dependencies independently.
+ * Readiness is reported with each heartbeat. A claim can offer only engines that can run every
+ * advertised provider, because the server can pair any engine with any provider in that claim.
  *
- * What the registry checks, again and again (`recheck`) and reports with every heartbeat (`RunnerStatus`):
- *
- * - Hermes (`checkHermes`: the pinned version answers, its profile root can be written) → `RunnerStatus.hermes`. Without
- *   it nothing is claimed: the server answers the agent's turns with the quiet reply that says so.
  * - Claude Code (`cliAvailability`): installed → `RunnerStatus.providers`, what Settings → AI shows; the readiness is the
  *   installed client's (`availability`, SUB-49): the person's sign-in is checked per turn. ChatGPT is ready with Hermes:
  *   it runs no client of its own.
@@ -15,10 +11,8 @@
  *   `models` step); in the background, after a failure again at most every `modelsRetryMs`. Reported with each check
  *   (`ProviderCheck.models`) and kept for the turns.
  *
- * What it claims for: `claude` while Claude Code is installed here and `codex` while Hermes is (signed in or not: a turn
- * runs on its person's sign-in, the burrow's AI gateway or an organisation key), `local` always — each only while Hermes
- * is ready. The scripted Hermes (its version ends in `(scripted)`, HE-46) runs no CLI: with it every provider is
- * claimed, and the server decides whether such a turn may run without a sign-in (`WHOMBAT_ALLOW_SCRIPTED`).
+ * The scripted Hermes runs without a CLI. The server decides whether those turns may run
+ * without a sign-in (`WHOMBAT_ALLOW_SCRIPTED`).
  */
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -67,7 +61,7 @@ export interface ProviderRegistry {
   claims(): AgentProviderKind[];
   /**
    * Agent engines this runner can claim dispatches for (the claim body's `engines`).
-   * Reports each ready engine independently (`['hermes', 'digger']`, `['hermes']`, `['digger']`, or `[]`).
+   * A claim may include an engine only if it can run every provider in that claim.
    */
   engines?(): AgentEngine[];
   /**
@@ -500,15 +494,20 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
     if (configured === 'claude') return installed('claude') || scripted();
     return installed('codex') || viaGateway || scripted();
   };
-  const engines = (): AgentEngine[] => [
-    ...(hermes.ready ? (['hermes'] as const) : []),
-    ...(diggerIsReady() ? (['digger'] as const) : []),
-  ];
+  const engines = (): AgentEngine[] => {
+    // Without Claude Code only Hermes can handle the Claude gateway. The two lists in a
+    // claim are independent, so offering Digger too would let the server choose it for Claude.
+    if (hermes.ready && gateway.claude && !engineCanRun('digger', 'claude', true)) return ['hermes'];
+    const ready: AgentEngine[] = [];
+    if (hermes.ready) ready.push('hermes');
+    if (diggerIsReady()) ready.push('digger');
+    return ready;
+  };
   const claims = (): AgentProviderKind[] => {
     const readyEngines = engines();
     if (readyEngines.length === 0) return [];
     return (['claude', 'codex', 'local'] as const).filter((kind) =>
-      readyEngines.some((engine) => engineCanRun(engine, kind, kind !== 'local' && gateway[kind])),
+      readyEngines.every((engine) => engineCanRun(engine, kind, kind !== 'local' && gateway[kind])),
     );
   };
   return {

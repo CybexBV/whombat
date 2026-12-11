@@ -1,10 +1,4 @@
-/**
- * What a runner claims for (hermes-engine.md HE-32; ai-gateway.md AIG-16; hermes-native.md HN-04): every turn runs on
- * Hermes, so nothing while Hermes isn't ready; then `claude` while Claude Code is installed here (signed in or not: a
- * turn signs in with the person's sign-in) or the burrow's AI gateway is switched on for it (a gateway turn needs no CLI), `codex`
- * (ChatGPT, Hermes's own) and `local` always. The switches come with every heartbeat, and a change ends the waiting
- * claim so the next one asks for what this runner can run now (SUB-53).
- */
+/** Claims list providers and engines independently. Every advertised pair must resolve on this runner. */
 import type { Availability, DiggerReadiness } from '@whombat/agent-runtime';
 import type { AgentEngine, HermesCheck } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
@@ -98,6 +92,24 @@ describe('a runner’s claims on Hermes (HE-32, AIG-16)', () => {
     const real = await registryWith(MISSING);
     expect(real.claims()).toEqual(['codex', 'local']);
     expect(real.hermesScripted?.()).toBe(false);
+  });
+
+  it('resolves every claimed engine and provider when only Hermes can use the Claude gateway', async () => {
+    const registry = await registryWith(MISSING, HERMES_READY, { diggerCheck: async () => DIGGER_READY });
+    expect(registry.engines?.()).toEqual(['hermes', 'digger']);
+    expect(registry.setGateway?.({ claude: true, codex: false })).toBe(true);
+    expect(registry.claims()).toContain('claude');
+    for (const engine of registry.engines?.() ?? []) {
+      for (const kind of registry.claims()) {
+        expect(registry.for(kind, { engine, gateway: kind === 'claude' })?.kind).toBe(kind);
+      }
+    }
+    expect(registry.engines?.()).toEqual(['hermes']);
+    expect(registry.setGateway?.(null)).toBe(true);
+    expect(registry.engines?.()).toEqual(['hermes', 'digger']);
+    const installed = await registryWith(READY, HERMES_READY, { diggerCheck: async () => DIGGER_READY });
+    installed.setGateway?.({ claude: true, codex: false });
+    expect(installed.engines?.()).toEqual(['hermes', 'digger']);
   });
 
   it('claims nothing and runs nothing while neither Hermes nor Digger is ready', async () => {
