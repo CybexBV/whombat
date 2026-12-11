@@ -14,7 +14,7 @@
  */
 import { type AutomationRecipeInput, type AutomationRun, recipeInstructions } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAutomation, deleteAutomation, setAutomationEnabled } from '../automations/commands';
 import { acceptAutomationPlan } from '../automations/plans';
 import { loadRunRow } from '../automations/store';
@@ -35,7 +35,7 @@ import {
 import { tServer } from '../i18n/catalog';
 import { rootAnswer } from '../managed/root-socket';
 import { callTool } from '../mcp/server';
-import { trackerDispatchContext } from './access';
+import { trackerDispatchContext, trackerToolsInTurn } from './access';
 import { FINDING_WITHDRAWN, keepingConnections, keepsFindings } from './erase';
 import { FINDING_FIRST_READ_CAP, FINDING_RESOLVED_LINE } from './findings';
 import { trackerItemOp, trackerUpdateOp } from './people';
@@ -495,12 +495,44 @@ describe('proactive tracker findings', () => {
     expect(readRes.isError).not.toBe(true);
     expect(JSON.stringify(readRes.structuredContent)).toContain('Lab PC 1');
 
-    // Platform finding: 409 no_access handled cleanly as unavailable; tracker_item renders "<product> itself"
+    // Platform finding: skips access request (no driver.grant call, no grant row, no warning);
+    // marks platform: true so the agent uses evidence and code; tracker_item renders "<product> itself"
     const platDispatchId = step(platRun, 'ask').dispatchId as string;
     await w.services.db.update(dispatches).set({ state: 'running' }).where(eq(dispatches.id, platDispatchId));
-    const platTracker = await trackerDispatchContext(w.services, platDispatchId);
+    const grantCalls: string[] = [];
+    const origDriverFor = w.services.tracker.driverFor;
+    const warnSpy = vi.spyOn(w.services.log, 'warn');
+    w.services.tracker.driverFor = (row) => {
+      const bound = origDriverFor(row);
+      return {
+        ...bound,
+        grant: bound.grant
+          ? async (id) => {
+              grantCalls.push(id);
+              return (bound.grant as NonNullable<typeof bound.grant>)(id);
+            }
+          : undefined,
+      };
+    };
+    let platTracker: Awaited<ReturnType<typeof trackerDispatchContext>>;
+    try {
+      platTracker = await trackerDispatchContext(w.services, platDispatchId);
+    } finally {
+      w.services.tracker.driverFor = origDriverFor;
+    }
+    expect(grantCalls).toEqual([]);
+    expect(warnSpy).not.toHaveBeenCalled();
+    warnSpy.mockRestore();
     expect(platTracker?.kind).toBe('finding');
-    expect(platTracker?.access?.state).toBe('unavailable');
+    expect(platTracker?.platform).toBe(true);
+    expect(platTracker?.access).toBeNull();
+    expect(
+      await w.services.db.select().from(trackerGrants).where(eq(trackerGrants.runId, platRun.id)),
+    ).toHaveLength(0);
+    expect(await trackerToolsInTurn(w.services.db, IDS.dusty, platDispatchId)).toEqual({
+      report: true,
+      read: false,
+    });
     const platItem = await callTool(
       w.services,
       { dispatchId: platDispatchId, agentId: IDS.dusty, burrowId: w.burrowId },

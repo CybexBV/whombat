@@ -48,6 +48,12 @@ export function trackerTurnLines(context: Pick<DispatchContext, 'tracker' | 'bur
       ? `This run is about ${item}, a finding from ${product}’s monitoring: ${TRACKER_ITEM_TOOL} reads it in full.`
       : `This run is about ${item}, a report ${[article(product), product].filter(Boolean).join(' ')} customer sent: ${TRACKER_ITEM_TOOL} reads it in full.`,
   ];
+  if (finding && t.platform) {
+    lines.push(
+      `This finding is about ${product} itself, not a single organization, so there is no organization to look inside; use the finding’s evidence and the code.`,
+    );
+    return lines;
+  }
   const access = t.access;
   if (!access) return lines;
   if (access.state !== 'granted') {

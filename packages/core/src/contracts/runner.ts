@@ -276,10 +276,12 @@ export const TrackerDispatchContext = z.object({
   number: z.number().int().positive(),
   /** What kind of tracker item started the run (`finding` for monitoring findings; absent means a customer report). */
   kind: TrackerItemKind.optional(),
+  /** True for a platform finding (about the product itself, no organization): no organization access is requested. */
+  platform: z.boolean().optional(),
   /**
    * The step's access to the reporting organization: granted (scopes, until when) or unavailable (why, e.g. “The
    * token lacks the scope to look inside an organization”). Null: the step didn't ask — a step that writes code or gives a verdict
-   * (`trackerAccessAsked`, TA-23).
+   * (`trackerAccessAsked`, TA-23), or a platform finding.
    */
   access: TrackerAccess.nullable(),
 });
