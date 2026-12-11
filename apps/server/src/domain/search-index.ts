@@ -15,6 +15,7 @@ import {
   type SearchResultType,
   type StoredCard,
   type Tone,
+  takenBack,
 } from '@whombat/core';
 import { and, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { isFinanceAction } from '../approvals/finance-card';
@@ -452,11 +453,15 @@ export async function approvalDoc(db: Db, approvalId: string): Promise<SearchDoc
     now: approval.createdAt,
     timeZone: 'UTC',
   }).planStep.label;
+  // The agent that asked took it back: nobody said no, and nothing happened.
+  const back = takenBack(approval);
   const status: { text: string; tone: Tone } =
     phase === 'needs_person'
       ? { text: 'WAITING FOR A PERSON', tone: 'warn' }
       : phase === 'declined'
-        ? { text: 'DECLINED', tone: 'bad' }
+        ? back
+          ? { text: 'TAKEN BACK', tone: 'neutral' }
+          : { text: 'DECLINED', tone: 'bad' }
         : phase === 'failed'
           ? { text: 'FAILED', tone: 'bad' }
           : phase === 'executed'
@@ -468,7 +473,12 @@ export async function approvalDoc(db: Db, approvalId: string): Promise<SearchDoc
     const [declined] = await db
       .select({ payload: events.payload })
       .from(events)
-      .where(and(eq(events.approvalId, row.id), eq(events.type, 'approval.declined')))
+      .where(
+        and(
+          eq(events.approvalId, row.id),
+          eq(events.type, back ? 'approval.withdrawn' : 'approval.declined'),
+        ),
+      )
       .orderBy(desc(events.seq))
       .limit(1);
     const value = declined?.payload?.note;
@@ -476,7 +486,7 @@ export async function approvalDoc(db: Db, approvalId: string): Promise<SearchDoc
   }
   const decided =
     decider && row.decidedAt
-      ? `${row.state === 'declined' ? 'Declined' : 'Approved'} by ${decider} on ${formatDate(row.decidedAt, 'UTC', { year: 'always' })}.`
+      ? `${back ? 'Taken back' : row.state === 'declined' ? 'Declined' : 'Approved'} by ${decider} on ${formatDate(row.decidedAt, 'UTC', { year: 'always' })}.`
       : '';
   // The snippet reads outcome first: the question (the title again only when it says more), how it was decided and
   // why, then what happens and the card's words.

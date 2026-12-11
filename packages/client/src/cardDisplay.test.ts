@@ -115,6 +115,20 @@ describe('settled lines (AP-731)', () => {
     expect(approvalLine({ state: 'declined', title: 'Deploy' }, null).lead).toBe('Declined');
   });
 
+  it('says the agent took an ask back when it declined its own', () => {
+    const own = {
+      state: 'declined' as const,
+      title: 'Deploy',
+      requesterId: 'prn_dusty',
+      decidedById: 'prn_dusty',
+    };
+    const line = approvalLine(own, 'Dusty');
+    expect(line.lead).toContain('Dusty');
+    expect(line.lead).not.toMatch(/declined/i);
+    expect(line.tone).toBe('mut');
+    expect(approvalLine({ ...own, decidedById: 'prn_john' }, 'John').lead).toBe('Declined by John');
+  });
+
   it('counts a plan’s steps without the cancelled ones', () => {
     const steps = [{ state: 'done' }, { state: 'done' }, { state: 'cancelled' }] as typeof plan.steps;
     expect(planLine({ title: 'Ship it', steps }).lead).toBe('Plan · 2 of 2 done');

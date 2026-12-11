@@ -11,6 +11,7 @@
  *   executed      action ran                            DEPLOYED                        (ok)
  *   failed        action failed                         DEPLOY FAILED                   (bad)
  *   declined      declined                              DECLINED                        (bad)
+ *                 … taken back by the agent that asked  TAKEN BACK                      (neutral)
  */
 
 import { COMMAND_SCOPES, type CommandScope } from '../commands/commands.js';
@@ -51,7 +52,7 @@ import {
   unmetOtherConditions,
 } from './conditions.js';
 import { approvalCopy } from './copy.js';
-import { canDecide, type Decider, undoBlock } from './transitions.js';
+import { canDecide, type Decider, takenBack, undoBlock } from './transitions.js';
 
 export type ApprovalPhase = 'needs_person' | 'waiting' | 'executing' | 'executed' | 'failed' | 'declined';
 
@@ -521,15 +522,29 @@ function scheduledText(at: string, ctx: Pick<ApprovalViewContext, 'now' | 'timeZ
 /**
  * What an answered ask says under its title, from what the approval carries: “Scheduled for tonight, 03:00” (a yes for
  * later, its real time), “Running”, “Done · 09:46”, “It didn’t work”, “You said no · 09:46” (someone else's no: “Mara
- * said no”). Null while it waits.
+ * said no”), “Dusty took it back · 09:46” (the agent no longer needed it). Null while it waits.
  */
 export function approvalAnswer(
-  approval: Pick<Approval, 'state' | 'executeAt' | 'execution' | 'executedAt' | 'decidedAt' | 'decidedById'>,
+  approval: Pick<
+    Approval,
+    'state' | 'executeAt' | 'execution' | 'executedAt' | 'decidedAt' | 'decidedById'
+  > & {
+    requesterId?: string | null;
+  },
   ctx: Pick<ApprovalViewContext, 'now' | 'timeZone' | 'viewer' | 'names' | 'locale'>,
 ): ApprovalAnswer | null {
   if (approval.state === 'pending') return null;
   const tr = coreTranslator(ctx.locale);
   const at = (iso: string | null | undefined) => (iso ? ` · ${answeredWhen(iso, ctx)}` : '');
+  if (takenBack(approval))
+    return {
+      state: 'declined',
+      text: tr.t('approval.answer.tookBack', {
+        who: nameOf(ctx, approval.decidedById).shortName,
+        at: at(approval.decidedAt),
+      }),
+      tone: 'mut',
+    };
   if (approval.state === 'declined') {
     const mine = !approval.decidedById || approval.decidedById === ctx.viewer?.id;
     const who = mine ? tr.t('approval.answer.you') : nameOf(ctx, approval.decidedById).shortName;
@@ -630,7 +645,7 @@ function conditionView(cond: ApprovalCondition, approval: Approval, ctx: Approva
         note = `${nameOf(ctx, approval.decidedById).shortName} · ${when}`;
         mobileNote = `${ctx.viewer?.id === approval.decidedById ? tr.t('approval.you') : nameOf(ctx, approval.decidedById).shortName} · ${when}`;
       } else if (approval.state === 'declined') {
-        note = tr.t('approval.person.declined');
+        note = tr.t(takenBack(approval) ? 'approval.person.takenBack' : 'approval.person.declined');
         mobileNote = note;
       } else {
         const viewerId = ctx.viewer?.id;
@@ -709,6 +724,8 @@ export function approvalView(approval: Approval, ctx: ApprovalViewContext): Appr
   const tr = coreTranslator(ctx.locale);
   const locale = ctx.locale;
   const phase = approvalPhase(approval);
+  // The agent that asked took it back: still the declined phase, in words that say nothing happens and nothing waits.
+  const back = takenBack(approval);
   const v = actionWords(approval.action.type, tr);
   const R = nameOf(ctx, approval.requesterId).shortName;
   const D = nameOf(ctx, approval.decidedById);
@@ -782,7 +799,7 @@ export function approvalView(approval: Approval, ctx: ApprovalViewContext): Appr
     executing: [tr.t('approval.label.executing', { ing: upper(v.ing) }), 'ok'],
     executed: [upper(v.past), 'ok'],
     failed: [tr.t('approval.label.failed', { base: upper(v.base) }), 'bad'],
-    declined: [tr.t('approval.label.declined'), 'bad'],
+    declined: back ? [tr.t('approval.label.takenBack'), 'neutral'] : [tr.t('approval.label.declined'), 'bad'],
   };
   const [label, tone] = labels[phase];
 
@@ -841,12 +858,14 @@ export function approvalView(approval: Approval, ctx: ApprovalViewContext): Appr
     executing: executingMessage,
     executed: executedMessage,
     failed: failedMessage,
-    declined: tr.t('approval.declined', { sentence: declinedSentence, told: toldSentence }),
+    declined: back
+      ? tr.t('approval.takenBack', { agent: R })
+      : tr.t('approval.declined', { sentence: declinedSentence, told: toldSentence }),
   };
   const mobileMessages: Record<ApprovalPhase, string> = {
     ...messages,
     needs_person: approval.summary || needsMessage,
-    declined: `${declinedSentence}${toldSentence}`,
+    declined: back ? messages.declined : `${declinedSentence}${toldSentence}`,
   };
 
   // Branch pane STAGING summary. "2m 14s ago" within the hour (as in the mock), "3 hours ago" after.
@@ -875,7 +894,9 @@ export function approvalView(approval: Approval, ctx: ApprovalViewContext): Appr
       ? tr.t('approval.short.executedEnv', { env, ago: executedAgo, decider: D.shortName })
       : tr.t('approval.short.executed', { past: cap(v.past), ago: executedAgo, decider: D.shortName }),
     failed: failedMessage,
-    declined: tr.t('approval.short.declined', { decider: D.shortName }),
+    declined: back
+      ? tr.t('approval.short.takenBack', { agent: R })
+      : tr.t('approval.short.declined', { decider: D.shortName }),
   };
 
   const inboxDone: Record<ApprovalPhase, string | null> = {
@@ -884,7 +905,7 @@ export function approvalView(approval: Approval, ctx: ApprovalViewContext): Appr
     executing: tr.t('approval.inbox.executing', { ing: v.ing }),
     executed: cap(v.past),
     failed: tr.t('approval.inbox.failed', { base: cap(v.base) }),
-    declined: tr.t('approval.inbox.declined'),
+    declined: tr.t(back ? 'approval.inbox.takenBack' : 'approval.inbox.declined'),
   };
 
   // Log pill and DECIDED row
@@ -893,7 +914,9 @@ export function approvalView(approval: Approval, ctx: ApprovalViewContext): Appr
       ? { text: tr.t('approval.pill.waiting'), tone: 'warn' }
       : approval.state === 'approved'
         ? { text: tr.t('approval.pill.approved', { name: upper(D.shortName) }), tone: 'ok' }
-        : { text: tr.t('approval.pill.declined', { name: upper(D.shortName) }), tone: 'bad' };
+        : back
+          ? { text: tr.t('approval.pill.takenBack', { name: upper(D.shortName) }), tone: 'neutral' }
+          : { text: tr.t('approval.pill.declined', { name: upper(D.shortName) }), tone: 'bad' };
   const logDecided: ApprovalView['logDecided'] =
     approval.state === 'pending'
       ? {
@@ -905,7 +928,11 @@ export function approvalView(approval: Approval, ctx: ApprovalViewContext): Appr
         }
       : {
           text: tr.t(
-            approval.state === 'approved' ? 'approval.decided.approved' : 'approval.decided.declined',
+            approval.state === 'approved'
+              ? 'approval.decided.approved'
+              : back
+                ? 'approval.decided.takenBack'
+                : 'approval.decided.declined',
             {
               name: D.name,
               when: approval.decidedAt ? decidedWhen(approval.decidedAt, ctx) : tr.t('approval.when.justNow'),
@@ -922,7 +949,7 @@ export function approvalView(approval: Approval, ctx: ApprovalViewContext): Appr
     executing: tr.t('approval.plan.approved'),
     executed: cap(v.past),
     failed: tr.t('approval.plan.failed'),
-    declined: tr.t('approval.plan.declined'),
+    declined: tr.t(back ? 'approval.plan.takenBack' : 'approval.plan.declined'),
   };
 
   const pending = approval.state === 'pending';

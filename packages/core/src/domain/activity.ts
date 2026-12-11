@@ -139,6 +139,7 @@ const WHOMBAT_VERBS: Record<string, readonly [string, string]> = {
   run_files: ['Reporting files', 'Reported files'],
   finish_run: ['Finishing the run', 'Finished the run'],
   request_approval: ['Asking for approval', 'Asked for approval'],
+  withdraw_approval: ['Taking back an ask', 'Took back an ask'],
   perform_action: ['Acting', 'Acted'],
   open_pull_request: ['Opening a pull request', 'Opened a pull request'],
   review_pull_request: ['Reviewing the pull request', 'Reviewed the pull request'],

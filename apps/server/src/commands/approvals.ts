@@ -1,4 +1,7 @@
-/** Approval decisions (approve in advance / now, decline, undo) and agents asking (`request_approval`). */
+/**
+ * Approval decisions (approve in advance / now, decline, undo), agents asking (`request_approval`) and taking their own
+ * waiting asks back (`withdraw_approval`).
+ */
 import {
   type Approval,
   type ApprovalAction,
@@ -28,6 +31,8 @@ import {
   requestedTier,
   TEAM_REPORT_DRAFT_ACTION,
   undo,
+  WITHDRAW_APPROVALS_MAX,
+  withdraw,
 } from '@whombat/core';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -410,6 +415,98 @@ export const undoDecision = defineCommand({
     return { approvalId: approval.id, eventId: event.id };
   },
 });
+
+const WithdrawInput = z.object({
+  numbers: z.array(NumberParam).min(1).max(WITHDRAW_APPROVALS_MAX),
+  reason: z.string().max(300).optional(),
+});
+
+/** What the agent hears for a number that names none of the asks it may see. */
+export const NO_SUCH_ASK = 'There is no ask with this number.';
+
+/** One ask the agent couldn't take back, and why, in words it can pass on. */
+interface WithdrawRefusal {
+  number: number;
+  why: string;
+}
+
+/**
+ * The agent takes back its own asks that still wait for the person, because it no longer needs them. Each goes the way
+ * of a no (stored, signed, published, plan steps and live activity follow, an email's card draft is deleted), decided by
+ * the agent itself. Nobody is told in the thread and the agent isn't woken: it did this itself. Each number is settled
+ * on its own: one that isn't the agent's, is answered already or doesn't exist is refused with why, and the rest go.
+ *
+ * No key: taking back what one asked for can only stop something from happening, and only the agent's own waiting asks
+ * qualify. A key at Ask would put a card in front of the person to take cards away.
+ */
+export const withdrawApprovals = defineCommand({
+  name: 'withdraw_approvals',
+  schema: WithdrawInput,
+  async apply(tx, ctx, input): Promise<{ withdrawn: number[]; refused: WithdrawRefusal[] }> {
+    if (ctx.actor.kind !== 'agent') throw forbidden('Only the agent that asked takes an ask back.');
+    const agent = engineActor(ctx.actor);
+    const withdrawn: number[] = [];
+    const withdrawnIds: string[] = [];
+    const refused: WithdrawRefusal[] = [];
+    const reason = input.reason?.trim() || null;
+    const services = ctx.services;
+    for (const number of [...new Set(input.numbers)]) {
+      const row = await approvalByNumber(tx, ctx.burrow.id, number);
+      if (!row) {
+        refused.push({ number, why: NO_SUCH_ASK });
+        continue;
+      }
+      const approval = toApproval(row);
+      const next = withdraw(approval, agent, ctx.at);
+      if (!next.ok) {
+        refused.push({ number, why: withdrawRefusal(approval, next.error) });
+        continue;
+      }
+      await store(ctx, next.approval);
+      const conversation = await loadConversationRow(tx, approval.conversationId);
+      const requester = await requesterName(ctx, approval);
+      const event = await ctx.emit({
+        type: 'approval.withdrawn',
+        kind: 'Asks',
+        text: `Took back ${approvalSubject(approval, requester)}`,
+        where: conversation ? conversationLabel(conversation) : null,
+        aboutId: approval.requesterId,
+        approvalId: approval.id,
+        ref: {
+          type: 'approval',
+          number: approval.number,
+          ...(conversation ? { in: await linkOfConversation(tx, conversation) } : {}),
+        },
+        payload: {
+          approvalId: approval.id,
+          decision: 'decline',
+          withdrawn: true,
+          // A Finance card's reason could name the books: the log never keeps it, as for the owner's note.
+          note: isFinanceAction(approval.action) ? null : reason,
+        },
+      });
+      publishApproval(ctx, next.approval, event.id);
+      await syncPlanSteps(ctx, next.approval);
+      // A runner still waiting on the command hears the no at once.
+      if (approval.action.type === 'run_command')
+        ctx.after(async () => approvalChanged(services, approval.id));
+      ctx.background('declined draft', () => deleteDeclinedDraft(next.approval, services));
+      withdrawn.push(number);
+      withdrawnIds.push(approval.id);
+    }
+    const burrowId = ctx.burrow.id;
+    if (withdrawnIds.length)
+      ctx.after(() => services.approvals.reevaluate(burrowId, { approvalIds: withdrawnIds }));
+    return { withdrawn, refused };
+  },
+});
+
+/** Why the agent can't take this one back, in plain words. */
+function withdrawRefusal(approval: Approval, error: string): string {
+  if (error === 'not_requester') return 'You didn’t ask for this one: you can only take back your own asks.';
+  if (approval.state === 'approved') return 'This one was approved already: only the person can undo that.';
+  return 'This one was answered already: there is nothing to take back.';
+}
 
 /** The requesting agent of a risk-row approval, if it is this burrow's agent. */
 async function riskRowAgent(ctx: ApplyContext, approval: Approval) {

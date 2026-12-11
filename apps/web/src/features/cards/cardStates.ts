@@ -248,6 +248,13 @@ export const approvalDeclined: Approval = deployApproval({
   decidedAt: SEED_NOW.toISOString(),
 });
 
+/** TAKEN BACK — the agent that asked no longer needed it, so it declined its own ask: nothing happens. */
+export const approvalTakenBack: Approval = deployApproval({
+  state: 'declined',
+  decidedById: deployApproval().requesterId,
+  decidedAt: SEED_NOW.toISOString(),
+});
+
 /** An everyday ask (handle-it.md): a server call, “Neo needs your OK”, its answers and its lasting yes. */
 export const approvalAsk: Approval = deployApproval({
   id: 'apr_restart-nest' as Approval['id'],
@@ -716,6 +723,7 @@ export const CARD_STATES = {
   'approval-deployed': { kind: 'approval', approval: approvalDeployed },
   'approval-failed': { kind: 'approval', approval: approvalFailed },
   'approval-declined': { kind: 'approval', approval: approvalDeclined },
+  'approval-taken-back': { kind: 'approval', approval: approvalTakenBack },
   'approval-ask': { kind: 'approval', approval: approvalAsk },
   'approval-team-report': { kind: 'approval', approval: approvalTeamReport },
   commits,

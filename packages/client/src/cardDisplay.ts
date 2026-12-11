@@ -39,6 +39,7 @@ import {
   SCHEDULE_STATUS_LABELS,
   schedulePromptLine,
   TASK_CARD_WORDS,
+  takenBack,
   taskCardActive,
   taskCardElapsedMs,
   taskCardLine,
@@ -160,14 +161,19 @@ export interface SettledLine {
   tone: 'live' | 'warn' | 'ok' | 'bad' | 'mut';
 }
 
-/** `Approved by John · Deploy feat/invoice-pdf to staging`; `Declined by John · …`. */
+/**
+ * `Approved by John · Deploy feat/invoice-pdf to staging`; `Declined by John · …`; `Dusty took this back · …` when the
+ * agent that asked no longer needed it.
+ */
 export function approvalLine(
-  approval: Pick<Approval, 'state' | 'title'>,
+  approval: Pick<Approval, 'state' | 'title'> & Partial<Pick<Approval, 'decidedById' | 'requesterId'>>,
   deciderName: string | null,
   locale?: string | null,
 ): SettledLine {
   const w = words(locale);
   const name = deciderName ?? '';
+  if (deciderName && takenBack({ ...approval, decidedById: approval.decidedById ?? null }))
+    return { lead: interpolate(w.takenBackBy, { name }), detail: approval.title, tone: 'mut' };
   return approval.state === 'declined'
     ? {
         lead: deciderName ? interpolate(w.declinedBy, { name }) : w.declined,

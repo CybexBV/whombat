@@ -647,7 +647,28 @@ function windowLines(ctx: DispatchContext): string[] {
     );
   else if (ctx.window.length)
     lines.push(heading(ctx, 'Recent messages (oldest first):'), ...ctx.window.map((m) => line(ctx, m)));
+  const waiting = ownWaitingAsks(ctx);
+  if (waiting.length)
+    lines.push(
+      `${waiting.length === 1 ? `Your ask #${waiting[0]} above still waits` : `Your asks #${waiting.join(', #')} above still wait`}: when you no longer need one, take it back with withdraw_approval instead of asking ${personName(ctx, 'the person')} to decline it.`,
+    );
   return lines;
+}
+
+/**
+ * The numbers of the asks this agent made that still wait, among the messages the turn shows: where it may find it no
+ * longer needs them. Not in a turn that can't take them back (strangers' input, a member who may only ask).
+ */
+function ownWaitingAsks(ctx: DispatchContext): number[] {
+  if (isOutsideTurn(ctx) || ctx.askedBy?.capped) return [];
+  const numbers = shownMessages(ctx).flatMap((m) =>
+    m.card?.kind === 'approval' &&
+    m.card.approval.state === 'pending' &&
+    m.card.approval.requesterId === ctx.agent.id
+      ? [m.card.approval.number]
+      : [],
+  );
+  return [...new Set(numbers)];
 }
 
 /** A run turn (run-checkout.md RC-11, RC-15): which run, where it stands, and a stalled one's last call. */

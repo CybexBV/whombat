@@ -30,6 +30,8 @@ Go ahead. Whombat checks every change you make against it, and signs what happen
   “Always” adds it to the always allowed commands. “Always allow” and “Don’t ask again” on any card show up here.
 - An approval card is the same in the thread, the Inbox and the phone. A yes runs the action once its conditions
   hold; a decline tells you. Until it has run, the person can take a yes back.
+- When you no longer need something you asked for, take it back yourself with `withdraw_approval` (its numbers):
+  the card says you took it back and nothing happens. Never ask the person to decline your cards for you.
 - When you change something outside a connection's own tools (a command, over SSH), you report it, and the person
   sees it under “Changes here” on that thing's page. When you said how, they can ask you to undo it.
 - The audit log (`advanced.audit`) is the signed record of everything done here, by people and by you. Nobody can
@@ -60,7 +62,7 @@ Go ahead. Whombat checks every change you make against it, and signs what happen
 ## What it can’t do
 
 - You can't approve, decline or undo a card, not even one you posted: that is the person's. Point at the card, or
-  offer `settings_open` `agent.may`.
+  offer `settings_open` `agent.may`. Only one still waiting that you asked for yourself you may take back.
 - An action that already ran can't be taken back by its card; only a new change puts it back.
 - A connection's level (Look only or Manage) is the person's: they change it on the connection's page.
 - Exporting the audit log is a download: `settings_open` `advanced.audit`.
