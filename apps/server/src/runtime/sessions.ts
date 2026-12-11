@@ -50,16 +50,9 @@ import {
 import { channelsHiddenInTurn } from '../channels/access';
 import type { ApplyContext } from '../commit/types';
 import type { Db, Tx } from '../db/client';
-import {
-  activities,
-  dispatches,
-  financeModule,
-  hermesSessionDrops,
-  principals,
-  runs,
-} from '../db/schema/index';
+import { activities, dispatches, hermesSessionDrops, principals, runs } from '../db/schema/index';
 import { type CacheJudgement, judgeCache, type StoredUsage } from '../domain/cache-result';
-import { financeServedIn } from '../finance/module';
+import { financeExisted, financeServedIn } from '../finance/module';
 import {
   homeOf,
   kickHermesHousekeeping,
@@ -375,7 +368,7 @@ export async function financeHeldIn(
   d: Pick<DispatchRow, 'agentId' | 'burrowId'>,
   session: string,
 ): Promise<boolean> {
-  if (!(await financeHere(tx, d.burrowId))) return false;
+  if (!(await financeExisted(tx, d.burrowId))) return false;
   return heldIn(tx, d, session);
 }
 
@@ -396,14 +389,6 @@ async function heldIn(tx: Queryable, d: Pick<DispatchRow, 'agentId'>, session: s
   return !!row;
 }
 
-async function financeHere(tx: Queryable, burrowId: string): Promise<boolean> {
-  const [had] = await tx
-    .select({ burrowId: financeModule.burrowId })
-    .from(financeModule)
-    .where(eq(financeModule.burrowId, burrowId));
-  return !!had;
-}
-
 /**
  * Whether this session held what Finance gave back (`financeHeldIn`), or a turn served Finance's tools ran in it
  * (`served_tools`; its transcript may hold what they gave back): only another turn served Finance carries it on. A box
@@ -414,7 +399,7 @@ async function financeSession(
   d: Pick<DispatchRow, 'agentId' | 'burrowId'>,
   session: string,
 ): Promise<boolean> {
-  if (!(await financeHere(tx, d.burrowId))) return false;
+  if (!(await financeExisted(tx, d.burrowId))) return false;
   const [row] = await tx
     .select({ id: dispatches.id })
     .from(dispatches)
