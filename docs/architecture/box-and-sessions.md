@@ -167,8 +167,10 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   owner's app hears `principal.created`. A wrong, used, withdrawn or expired invitation is refused (`invite_invalid`,
   `invite_used`, `invite_expired`) and counts toward ten failed tries per device an hour; it is judged under the members'
   lock. Inviting and joining wait (`members_later`) while the release the box would go back to after a failed update
-  doesn't know members (`NewerAutomationsGate.membersReady`, `runtime_releases` from `0051_members_channels`): that
-  release takes every enrolled device for the owner's, so no member exists on a database it may run on again. The
+  doesn't know members (`members/release-gate.ts` `membersReady`, checking `runtime_releases` from
+  `0051_members_channels` through `managed/release-compatibility.ts`): that release takes every enrolled device for the
+  owner's, so no member exists on a database it may run on again. Setting a member's channels or naming a picked
+  channel in an invitation waits likewise while that release lacks `0055_channel_access` (`channelAccessReady`). The
   owner and admins list members (each with their role and picked channels) and open invitations (`members.list`),
   withdraw an invitation (an admin only their own) and set which picked channels a member who isn't an admin sees
   (`members.setChannels`, held at once, a signed `channel.updated` per channel changed and `channels.changed` to the

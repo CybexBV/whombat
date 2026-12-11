@@ -134,8 +134,9 @@ receipt* and To do's questions one at a time (The phone). Everything else on the
 ## Compatibility after an update
 
 Finance owns the minimum schema for account roles, cash receipts, cost answers, money-in answers and AI reading
-(`finance/release-gate.ts`, exposed as `services.financeGate`). Finance and automations check the same fallback
-release through `managed/release-compatibility.ts`. The manager identifies that release and the server looks up
+(`finance/release-gate.ts`, exposed as `services.financeGate`). Finance, automations, care plans, members and channel
+access, and Find My check the same fallback release through `managed/release-compatibility.ts`. The manager identifies
+that release and the server looks up
 the schema it recorded at first start in `runtime_releases`. Each feature waits if the fallback is unknown or its
 schema is missing or too old. The checks pass in development, in tests and on boxes with no release to go back to.
 

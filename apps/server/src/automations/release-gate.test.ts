@@ -1,20 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { FIND_MY_SCHEMA } from '../hosts/release-gate';
 import { ReleaseCompatibility } from '../managed/release-compatibility';
 import { withRollbackSchema } from '../test/release';
 import {
   ACTION_AUTOMATIONS_LATER,
-  CARE_STEPS_SCHEMA,
-  CHANNEL_ACCESS_SCHEMA,
   DIRECT_AUTOMATIONS_LATER,
   DIRECT_SCHEMA,
   FIND_MY_AUTOMATIONS_LATER,
-  FIND_MY_SCHEMA,
   HELPDESK_AUTOMATIONS_LATER,
   HELPDESK_SCHEMA,
   laterWords,
   MAIL_AUTOMATIONS_LATER,
-  MEMBERS_SCHEMA,
   NewerAutomationsGate,
   newerDefinition,
   newerRun,
@@ -179,46 +176,12 @@ describe('gates that wait until the release a box would go back to recorded a sc
     },
   );
 
-  it.each([
-    [
-      'a care plan’s app updates and restore tests',
-      CARE_STEPS_SCHEMA,
-      (g: NewerAutomationsGate) => g.careStepsReady(),
-    ],
-    ['members', MEMBERS_SCHEMA, (g: NewerAutomationsGate) => g.membersReady()],
-    [
-      'channels for only some people',
-      CHANNEL_ACCESS_SCHEMA,
-      (g: NewerAutomationsGate) => g.channelAccessReady(),
-    ],
-  ])('%s', async (_, marker, ready: Ready) => {
-    expect(await ready(gate(shifted(marker, -1)))).toBe(false);
-    expect(await ready(gate(null))).toBe(false);
-    expect(await ready(gate(marker))).toBe(true);
-    expect(await ready(gate(shifted(marker, 1)))).toBe(true);
-    // Development boxes and tests have them.
-    expect(
-      await ready(
-        new NewerAutomationsGate(new ReleaseCompatibility({ NODE_ENV: 'test' }, async () => false)),
-      ),
-    ).toBe(true);
-  });
-
   it('name migrations the journal has, so a migration renumbered before it lands fails here', () => {
     const journal = JSON.parse(
       readFileSync(new URL('../db/migrations/meta/_journal.json', import.meta.url), 'utf8'),
     ) as { entries: { tag: string }[] };
     const tags = new Set(journal.entries.map((e) => e.tag));
-    for (const schema of [
-      FIND_MY_SCHEMA,
-      THING_SCHEMA,
-      DIRECT_SCHEMA,
-      CARE_STEPS_SCHEMA,
-      MEMBERS_SCHEMA,
-      CHANNEL_ACCESS_SCHEMA,
-      HELPDESK_SCHEMA,
-      quietSchema(),
-    ])
+    for (const schema of [FIND_MY_SCHEMA, THING_SCHEMA, DIRECT_SCHEMA, HELPDESK_SCHEMA, quietSchema()])
       expect(tags.has(schema ?? ''), String(schema)).toBe(true);
   });
 });

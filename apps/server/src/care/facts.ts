@@ -29,6 +29,7 @@ import { arr, guestsOfDetail, obj, str, toHostServerDetail } from '../hosts/map'
 import { hostsFor, WHOMBAT_ACTOR } from '../hosts/service';
 import { burrowLocale } from '../i18n/locale';
 import type { Services } from '../services';
+import { careStepsReady } from './release-gate';
 import { changeWindowOf } from './window';
 
 /** The care automations a server has that are still there (not deleted): those steps aren't offered again. */
@@ -92,7 +93,7 @@ export async function careFactsOf(services: Services, burrowId: string, row: Hos
     has: Object.fromEntries(Object.keys(has).map((k) => [k, true])),
     nasShare: row.platform === 'proxmox' ? await nasShareFor(services, burrowId, row.id) : null,
     // A plan is stored as offered: the release before app updates and restore tests can't read those steps.
-    ...((await services.newerAutomations.careStepsReady()) ? {} : { olderRelease: true }),
+    ...((await careStepsReady(services.releaseCompatibility)) ? {} : { olderRelease: true }),
   };
 }
 

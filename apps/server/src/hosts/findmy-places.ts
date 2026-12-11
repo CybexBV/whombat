@@ -25,6 +25,7 @@ import { forbidden } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
 import { findMyConnectionRow, findMyConnections, listenedFindMyConnections } from './findmy-connection';
+import { findMyReady } from './release-gate';
 
 /** `principals.system` of the Find My signer. */
 export const SYSTEM_FINDMY = 'findmy';
@@ -246,7 +247,7 @@ export class FindMyPlacesWatch {
     const connections = await findMyConnections(services.db, { mac: serverId });
     if (!connections.length) return;
     // Automations the release a box would go back to can't run wait, and keep nothing meanwhile.
-    if (!(await services.newerAutomations.findMyReady())) return;
+    if (!(await findMyReady(services.releaseCompatibility))) return;
     const listened = await listenedFindMyConnections(services.db);
     for (const c of connections) {
       if (!listened.has(c.id)) continue;
