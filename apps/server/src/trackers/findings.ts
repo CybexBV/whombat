@@ -4,9 +4,12 @@
  * posting a one-line notice in a waiting run's thread if the finding resolves while its "Fix it" card still waits.
  */
 import { cleanText, randomIdBody } from '@whombat/core';
-import { and, eq, gte, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { findingRunBlocksSetupSettle, isFindingSetupVerdict } from '../automations/steps/state';
 import { postInRunThread } from '../automations/steps/thread';
+import { ACTIVE_RUN_STATUSES } from '../automations/store';
+import { settleableResolvedThreads, settleResolvedThreads } from '../chats/settle';
 import { applyContext } from '../commit/pipeline';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import {
@@ -15,8 +18,11 @@ import {
   automationRuns,
   automations,
   messages,
+  trackerFixes,
   trackerItems,
 } from '../db/schema/index';
+import { tServer } from '../i18n/catalog';
+import { burrowLocale } from '../i18n/locale';
 import { forbidden, notFound } from '../lib/errors';
 import { loadPrincipalRow, toActor } from '../read/principals';
 import { trackerConnectionRow } from './connection';
@@ -120,6 +126,147 @@ async function notifyResolvedWaitingRuns(
     if (posted) notified++;
   }
   return notified;
+}
+
+/** Whether any coding run or T3 Code watch in this thread opened or tracked a pull request. */
+async function threadHasPullRequest(
+  tx: ApplyContext['tx'],
+  burrowId: string,
+  conversationId: string,
+  threadRootId: string,
+): Promise<boolean> {
+  const rows = await tx.execute<{ found: number }>(sql`
+    select 1 as found from runs u
+      join messages m on m.id = u.message_id
+     where u.burrow_id = ${burrowId} and m.conversation_id = ${conversationId}
+       and coalesce(m.thread_root_id, m.id) = ${threadRootId}
+       and u.pr_number is not null
+    union all
+    select 1 from runs u
+      join dispatches d on d.id = u.dispatch_id
+     where u.burrow_id = ${burrowId} and d.conversation_id = ${conversationId}
+       and d.thread_root_id = ${threadRootId}
+       and u.pr_number is not null
+    union all
+    select 1 from t3_watches w
+     where w.burrow_id = ${burrowId} and w.conversation_id = ${conversationId}
+       and w.thread_root_id = ${threadRootId}
+       and (case when jsonb_typeof(w.prs) = 'array' then jsonb_array_length(w.prs) else 0 end) > 0
+    limit 1`);
+  return rows.length > 0;
+}
+
+/**
+ * When a non-checkup finding resolves and its run finished with a setup verdict (not nothing-to-do, not a bug,
+ * no pending card, no fix started, no pull request), posts localized “It’s sorted now.” in its thread and settles
+ * the thread as `resolved`.
+ */
+async function settleResolvedSetupRuns(
+  ctx: ApplyContext,
+  connectionId: string,
+  findingId: string,
+): Promise<number> {
+  const findingRuns = await ctx.tx
+    .select()
+    .from(automationRuns)
+    .where(
+      and(
+        eq(automationRuns.burrowId, ctx.burrow.id),
+        isNotNull(automationRuns.threadRootId),
+        sql`${automationRuns.scope}->>'kind' = 'tracker'`,
+        sql`${automationRuns.scope}->>'connectionId' = ${connectionId}`,
+        sql`${automationRuns.scope}->>'reportId' = ${findingId}`,
+      ),
+    )
+    .orderBy(desc(automationRuns.createdAt));
+  if (!findingRuns.length) return 0;
+
+  // Never settle if any fix exists for this finding (including a hand-opened PR followed in tracker_fixes).
+  const [findingFix] = await ctx.tx
+    .select({ id: trackerFixes.id })
+    .from(trackerFixes)
+    .where(
+      and(
+        eq(trackerFixes.burrowId, ctx.burrow.id),
+        eq(trackerFixes.connectionId, connectionId),
+        eq(trackerFixes.reportId, findingId),
+      ),
+    )
+    .limit(1);
+  if (findingFix) return 0;
+
+  // Group by thread (conversationId + threadRootId); take the latest finding run per thread.
+  const byThread = new Map<string, (typeof findingRuns)[number]>();
+  for (const run of findingRuns) {
+    const key = `${run.conversationId}:${run.threadRootId}`;
+    if (!byThread.has(key)) byThread.set(key, run);
+  }
+
+  let settledCount = 0;
+  let sortedLine: string | null = null;
+  for (const latest of byThread.values()) {
+    const threadRootId = latest.threadRootId as string;
+    const threadRuns = await ctx.tx
+      .select()
+      .from(automationRuns)
+      .where(
+        and(
+          eq(automationRuns.burrowId, ctx.burrow.id),
+          eq(automationRuns.conversationId, latest.conversationId),
+          eq(automationRuns.threadRootId, threadRootId),
+        ),
+      );
+    if (threadRuns.some((r) => (ACTIVE_RUN_STATUSES as readonly string[]).includes(r.status))) continue;
+
+    const threadRunIds = threadRuns.map((r) => r.id);
+    const [threadFix] = await ctx.tx
+      .select({ id: trackerFixes.id })
+      .from(trackerFixes)
+      .where(and(eq(trackerFixes.burrowId, ctx.burrow.id), inArray(trackerFixes.runId, threadRunIds)))
+      .limit(1);
+    if (threadFix) continue;
+
+    if (await threadHasPullRequest(ctx.tx, ctx.burrow.id, latest.conversationId, threadRootId)) continue;
+
+    const allSteps = await ctx.tx
+      .select()
+      .from(automationRunSteps)
+      .where(inArray(automationRunSteps.runId, threadRunIds));
+    const stepsByRun = new Map<string, typeof allSteps>();
+    for (const s of allSteps) {
+      const list = stepsByRun.get(s.runId) ?? [];
+      list.push(s);
+      stepsByRun.set(s.runId, list);
+    }
+
+    if (!isFindingSetupVerdict(latest, stepsByRun.get(latest.id) ?? [])) continue;
+    if (threadRuns.some((r) => findingRunBlocksSetupSettle(r, stepsByRun.get(r.id) ?? []))) continue;
+
+    // Confirm thread-level settle guards before posting so we never post into an already-settled, kept-open,
+    // pinned, working or waiting thread.
+    const free = await settleableResolvedThreads(
+      ctx.tx,
+      ctx.burrow.id,
+      latest.conversationId,
+      [threadRootId],
+      ctx.now,
+    );
+    if (!free.length) continue;
+
+    const [automation] = await ctx.tx
+      .select({ principalId: automations.principalId })
+      .from(automations)
+      .where(eq(automations.id, latest.automationId));
+    const principal = automation ? await loadPrincipalRow(ctx.tx, automation.principalId) : undefined;
+    const postCtx = principal
+      ? applyContext(ctx, { ...ctx, actor: toActor(principal), decision: null, requirement: null })
+      : ctx;
+    sortedLine ??= tServer(await burrowLocale(ctx.services, ctx.burrow.id), 'automations.finding.sortedNow');
+    const posted = await postInRunThread(postCtx, latest, sortedLine, { notify: false });
+    if (!posted) continue;
+    settledCount += await settleResolvedThreads(postCtx, latest.conversationId, [threadRootId]);
+  }
+  return settledCount;
 }
 
 /**
@@ -250,7 +397,11 @@ export const mirrorTrackerFinding = defineCommand({
 
     const resolvedNotified =
       f.state === 'resolved' ? await notifyResolvedWaitingRuns(ctx, connection.id, f.id) : 0;
+    const resolvedSettled =
+      f.state === 'resolved' && f.source !== 'checkup' && existing?.findingSource !== 'checkup'
+        ? await settleResolvedSetupRuns(ctx, connection.id, f.id)
+        : 0;
 
-    return { rowId, fired: shouldFire, resolvedNotified };
+    return { rowId, fired: shouldFire, resolvedNotified, resolvedSettled };
   },
 });

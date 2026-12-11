@@ -107,6 +107,8 @@ export interface PollResult {
   findings?: number;
   /** Waiting runs told their finding has stopped for now. */
   findingsResolved?: number;
+  /** Setup-verdict threads settled when their finding resolved. */
+  findingsSettled?: number;
   /** Withdrawn findings forgotten now. */
   findingsWithdrawn?: number;
   problem?: string;
@@ -520,6 +522,7 @@ export class TrackerService {
         const f = await this.#findings(row, driver, cursor, now, reportBacklog);
         if (f.fired) result.findings = f.fired;
         if (f.resolved) result.findingsResolved = f.resolved;
+        if (f.settled) result.findingsSettled = f.settled;
         if (f.withdrawn) result.findingsWithdrawn = f.withdrawn;
       }
       if (result.mirrored || result.answers || result.findings) this.services.automations.nudge();
@@ -684,9 +687,9 @@ export class TrackerService {
     cursor: CursorRow,
     now: Date,
     reportBacklog: boolean,
-  ): Promise<{ fired: number; resolved: number; withdrawn: number }> {
+  ): Promise<{ fired: number; resolved: number; settled: number; withdrawn: number }> {
     const readFindings = driver.findings;
-    if (!readFindings) return { fired: 0, resolved: 0, withdrawn: 0 };
+    if (!readFindings) return { fired: 0, resolved: 0, settled: 0, withdrawn: 0 };
     const burrowId = row.burrowId as string;
     let signer: string | null = null;
     const getSigner = async () => {
@@ -695,6 +698,7 @@ export class TrackerService {
     };
     let fired = 0;
     let resolved = 0;
+    let settled = 0;
     let withdrawn = 0;
 
     const forgetWithdrawn = async (ids: readonly string[]) => {
@@ -721,6 +725,7 @@ export class TrackerService {
       if (res.status !== 'ok') throw new Error(`tracker.finding_seen: ${res.status}`);
       if (res.result.fired) fired++;
       resolved += res.result.resolvedNotified;
+      settled += res.result.resolvedSettled;
     };
 
     let after = cursor.findingsAfter;
@@ -779,13 +784,13 @@ export class TrackerService {
       }
     }
 
-    if (fired || resolved || withdrawn) {
+    if (fired || resolved || settled || withdrawn) {
       this.services.log.info(
-        { connectionId: row.id, fired, resolved, withdrawn },
+        { connectionId: row.id, fired, resolved, settled, withdrawn },
         'tracker: monitoring findings processed',
       );
     }
-    return { fired, resolved, withdrawn };
+    return { fired, resolved, settled, withdrawn };
   }
 
   /**

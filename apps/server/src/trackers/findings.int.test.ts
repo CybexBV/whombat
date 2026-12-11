@@ -19,6 +19,7 @@ import { createAutomation, deleteAutomation, setAutomationEnabled } from '../aut
 import { acceptAutomationPlan } from '../automations/plans';
 import { loadRunRow } from '../automations/store';
 import { createChannel } from '../channels/commands';
+import { decideApproval } from '../commands/approvals';
 import {
   approvals,
   automationPlans,
@@ -450,6 +451,88 @@ describe('proactive tracker findings', () => {
     expect(await root(runs.fault.id)).toEqual({ status: 'waiting', settledHow: null });
   });
 
+  it('posts “It’s sorted now.” and settles a setup thread on resolve, but never settles check-ups, bug verdicts, cards, fixes or pinned threads', async () => {
+    const { conversationId } = await w.ok(IDS.mara, createChannel, { name: 'acme-setup-settle' });
+    const autoId = await watchRecipe(tr.prodId, { conversationId });
+    await poll(tr.prodId);
+
+    const setup = prod.addFinding({ title: 'Integration token expires soon', source: 'alert' });
+    const checkup = prod.addFinding({ title: 'Weekly health check-up', source: 'checkup' });
+    const bugNoCard = prod.addFinding({ title: 'Race condition in sync worker', source: 'failure' });
+    const bugDeclined = prod.addFinding({ title: 'Null pointer on empty blueprint', source: 'log' });
+    const pinnedSetup = prod.addFinding({ title: 'Pinned disk warning', source: 'alert' });
+    await poll(tr.prodId);
+
+    const nothing = { kind: 'not_a_bug', recommends: 'nothing', fixPlan: '', title: '' } as const;
+    const runs = {
+      setup: await runForFinding(autoId, setup.id),
+      checkup: await runForFinding(autoId, checkup.id),
+      bugNoCard: await runForFinding(autoId, bugNoCard.id),
+      bugDeclined: await runForFinding(autoId, bugDeclined.id),
+      pinnedSetup: await runForFinding(autoId, pinnedSetup.id),
+    };
+
+    await assess(runs.setup.id, bug({ ...nothing, closes: false }), 'Make a new token before Monday.');
+    await assess(runs.checkup.id, bug({ ...nothing, closes: false }), 'Three laptops have been off.');
+    await assess(
+      runs.bugNoCard.id,
+      bug({ kind: 'bug', recommends: 'nothing', closes: false, fixPlan: '', title: '' }),
+      'Real bug in the worker, needs a design decision.',
+    );
+    await assess(runs.bugDeclined.id, bug({ summary: 'Null pointer bug.' }), 'Missing null check.');
+    const declinedApproval = (
+      await card(step(await w.run(runs.bugDeclined.id), 'approve').approvalId as string)
+    ).approval;
+    await w.ok(IDS.mara, decideApproval, { number: declinedApproval.number, decision: 'decline' });
+    await w.settle();
+    await assess(runs.pinnedSetup.id, bug({ ...nothing, closes: false }), 'Clear old disk snapshots.');
+
+    // Pin the root message of pinnedSetup
+    const pinnedRow = await loadRunRow(w.services.db, runs.pinnedSetup.id);
+    await w.services.db
+      .update(messages)
+      .set({ pinnedAt: w.now() })
+      .where(eq(messages.id, pinnedRow.threadRootId as string));
+
+    // Resolve all five findings
+    prod.resolveFinding(setup.id);
+    prod.resolveFinding(checkup.id);
+    prod.resolveFinding(bugNoCard.id);
+    prod.resolveFinding(bugDeclined.id);
+    prod.resolveFinding(pinnedSetup.id);
+
+    const res = await poll(tr.prodId);
+    expect(res.findingsSettled).toBe(1);
+
+    const sortedLine = tServer('en-GB', 'automations.finding.sortedNow');
+    const threadState = async (runId: string) => {
+      const run = await loadRunRow(w.services.db, runId);
+      const [m] = await w.services.db
+        .select({ settledHow: messages.settledHow })
+        .from(messages)
+        .where(eq(messages.id, run.threadRootId as string));
+      const lines = (await thread(runId)).map((x) => x.text);
+      return {
+        settledHow: m?.settledHow ?? null,
+        sortedCount: lines.filter((t) => t === sortedLine).length,
+      };
+    };
+
+    expect(await threadState(runs.setup.id)).toEqual({ settledHow: 'resolved', sortedCount: 1 });
+    expect(await threadState(runs.checkup.id)).toEqual({ settledHow: null, sortedCount: 0 });
+    expect(await threadState(runs.bugNoCard.id)).toEqual({ settledHow: null, sortedCount: 0 });
+    expect(await threadState(runs.bugDeclined.id)).toEqual({ settledHow: null, sortedCount: 0 });
+    expect(await threadState(runs.pinnedSetup.id)).toEqual({ settledHow: null, sortedCount: 0 });
+
+    // Re-polling the already-resolved setup finding does not post again or re-open the settled thread
+    prod.updateFinding(setup.id, (f) => {
+      f.summary = 'Still resolved.';
+    });
+    const repeat = await poll(tr.prodId);
+    expect(repeat.findingsSettled ?? 0).toBe(0);
+    expect(await threadState(runs.setup.id)).toEqual({ settledHow: 'resolved', sortedCount: 1 });
+  });
+
   it('supports grants, tracker_item, tracker_read, and refuses tracker write/send for findings', async () => {
     const autoId = await watchRecipe(tr.prodId);
     await poll(tr.prodId);
@@ -650,9 +733,20 @@ describe('proactive tracker findings', () => {
     const lines = (await thread(run1.id)).map((m) => m.text);
     expect(hasLine(lines, 'live on', PROD_HOST, '2.5.0')).toBe(true);
 
-    // Recurrence: finding comes back after its fix went live -> new run's look is told which fix went live and when
+    // Recurrence: finding comes back after its fix went live -> resolving a fixed finding never triggers setup settle,
+    // and reopening tells the new run's look which fix went live and when
     prod.resolveFinding(finding.id);
-    await poll(tr.prodId);
+    const fixedResolve = await poll(tr.prodId);
+    expect(fixedResolve.findingsSettled ?? 0).toBe(0);
+    const fixedRunRow = await loadRunRow(w.services.db, run1.id);
+    const [fixedRoot] = await w.services.db
+      .select({ settledHow: messages.settledHow })
+      .from(messages)
+      .where(eq(messages.id, fixedRunRow.threadRootId as string));
+    expect(fixedRoot?.settledHow).toBeNull();
+    expect(
+      (await thread(run1.id)).some((m) => m.text === tServer('en-GB', 'automations.finding.sortedNow')),
+    ).toBe(false);
     prod.reopenFinding(finding.id);
     await poll(tr.prodId);
     const runs = await w.runs(autoId);

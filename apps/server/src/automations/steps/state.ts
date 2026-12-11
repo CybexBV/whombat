@@ -9,9 +9,10 @@ import { revokeSettledGrants } from '../../trackers/access';
 import { stopRunRequests } from '../../trackers/features';
 import { scopeReport } from '../../trackers/items';
 import { noticeUnlandedFix } from '../../trackers/unlanded';
+import { assessmentReported } from '../assessment';
 import { cancelOpenSteps, cancelRunDispatches } from '../commands';
 import { postRunNotice } from '../notice';
-import { type AutomationRunRow, loadStepRows, publishAutomation } from '../store';
+import { type AutomationRunRow, type AutomationStepRow, loadStepRows, publishAutomation } from '../store';
 import { removeQuietRequestsAtEnd } from './quiet';
 
 export async function lockRun(tx: Tx, input: { runId: string; fence: number; owner: string }) {
@@ -123,6 +124,67 @@ export async function stopRun(
 }
 
 /**
+ * Whether a finding run reported "nothing to do" (`closes: true`, not recommending a change): its thread
+ * settles as soon as the run succeeds.
+ */
+export function isFindingNothingToDo(
+  run: Pick<AutomationRunRow, 'threadRootId' | 'scope'>,
+  steps: readonly { output: unknown }[],
+): boolean {
+  if (!run.threadRootId || scopeReport(run.scope)?.type !== 'finding') return false;
+  return steps.some((s) => {
+    const out = s.output as { closes?: unknown; assessment?: { recommends?: unknown } } | null;
+    return out?.closes === true && out.assessment?.recommends !== 'change';
+  });
+}
+
+type FindingStepGuardRow = Pick<
+  AutomationStepRow,
+  'idx' | 'stepId' | 'kind' | 'state' | 'startedAt' | 'approvalId' | 'prNumber' | 'output'
+>;
+
+/**
+ * Whether a finding run carries anything that must keep its thread from auto-settling on resolve: a bug verdict,
+ * a recommended code change, a fix/approval card, a started fix step, or an opened pull request.
+ */
+export function findingRunBlocksSetupSettle(
+  run: Pick<AutomationRunRow, 'definition'>,
+  steps: readonly FindingStepGuardRow[],
+): boolean {
+  for (const s of steps) {
+    if (s.approvalId || s.prNumber !== null) return true;
+    const started = s.startedAt !== null || (s.state !== 'pending' && s.state !== 'skipped');
+    if (started) {
+      if (s.kind === 'request_approval' || s.kind === 'open_pull_request' || s.stepId === 'fix') return true;
+      const defStep = run.definition.steps[s.idx];
+      if (defStep?.kind === 'dispatch_agent' && defStep.workspace?.access === 'write') return true;
+    }
+    const out = s.output as { assessment?: { kind?: unknown; recommends?: unknown } } | null;
+    if (out?.assessment?.kind === 'bug' || out?.assessment?.recommends === 'change') return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a finished finding run ended with a setup verdict (reported an assessment that is not nothing-to-do,
+ * not a bug or recommended change, no fix card, no fix started, no pull request): eligible to settle with
+ * "It’s sorted now." once the finding resolves.
+ */
+export function isFindingSetupVerdict(
+  run: Pick<AutomationRunRow, 'status' | 'threadRootId' | 'scope' | 'definition'>,
+  steps: readonly FindingStepGuardRow[],
+): boolean {
+  if (run.status !== 'succeeded' || !run.threadRootId || scopeReport(run.scope)?.type !== 'finding')
+    return false;
+  if (isFindingNothingToDo(run, steps)) return false;
+  if (findingRunBlocksSetupSettle(run, steps)) return false;
+  return steps.some((s) => {
+    const out = s.output as { closes?: unknown; assessment?: unknown } | null;
+    return out?.closes !== true && assessmentReported(out?.assessment);
+  });
+}
+
+/**
  * A tracker's finding the agent found nothing to do about (it reported `closes`, recommending no change) is put away:
  * the run's thread settles at once. One that needs someone, the organization's setup or a fix, stays open.
  */
@@ -131,12 +193,8 @@ async function settleNothingToDo(
   run: AutomationRunRow,
   steps: readonly { output: unknown }[],
 ): Promise<void> {
-  if (!run.threadRootId || scopeReport(run.scope)?.type !== 'finding') return;
-  const nothingToDo = steps.some((s) => {
-    const out = s.output as { closes?: unknown; assessment?: { recommends?: unknown } } | null;
-    return out?.closes === true && out.assessment?.recommends !== 'change';
-  });
-  if (nothingToDo) await settleResolvedThreads(ctx, run.conversationId, [run.threadRootId]);
+  if (isFindingNothingToDo(run, steps))
+    await settleResolvedThreads(ctx, run.conversationId, [run.threadRootId as string]);
 }
 
 /**
