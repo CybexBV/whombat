@@ -406,6 +406,37 @@ describe('milestones', () => {
     expect(brief).toContain('Export invoices');
     expect(brief).toContain('[whombat: stage backend done');
     expect(brief).toContain('try 2');
+    // Live changes through the Whombat's connections are its agent's, after the step lands.
+    expect(brief).toContain('Whombat’s connections');
+  });
+
+  it('say in the agent’s summary why a stopped step stopped', () => {
+    const stopped = {
+      ...m('a', 'failed'),
+      handoffs: {
+        fixWhy: 'refused',
+        fixDetail: "invalid_request: Base ref 'origin/HEAD' was not found in the project.",
+      },
+    };
+    const summary = projectSummary(
+      {
+        title: 'Link',
+        state: 'paused',
+        pausedWhy: 'refused',
+        brief: { goal: 'A phone line' },
+        milestones: [stopped],
+        ask: null,
+        approval: { fingerprint: 'fp', at: '2026-12-10T18:57:52.581Z', by: 'p1' },
+        fingerprint: 'fp',
+        questions: [],
+        t3ProjectId: 'p',
+        repo: 'o/r',
+        decisions: [],
+      },
+      new Map([['a', 'Step 1']]),
+    );
+    expect(summary).toContain('failed (last try: refused');
+    expect(summary).toContain('origin/HEAD');
   });
 
   it('name the sensitive files to their lead, and read sentences there from an older roadmap as rules', () => {

@@ -24,6 +24,16 @@ describe('projectTurnLines', () => {
     expect(text).not.toContain('at most three');
   });
 
+  it('keeps live work through the Whombat’s connections the agent’s, done once its step lands', () => {
+    expect(projectTurnLines(inProject('interview')).join('\n')).toContain('Whombat’s connections');
+    const woken = DispatchContext.parse({
+      ...mention,
+      dispatch: { ...mention.dispatch, trigger: 'project' },
+      project: { projectId: 'prj_one', state: 'running', summary: 'Now: step 1.', event: 'Step 1 landed.' },
+    });
+    expect(projectTurnLines(woken).join('\n')).toContain('what the builder couldn’t reach');
+  });
+
   it('offers the quick reply that takes all suggestions in the language the person is answered in', () => {
     const text = projectTurnLines(inProject('interview', 'nl')).join('\n');
     expect(text).toContain('REPLIES: Neem alle voorstellen over');

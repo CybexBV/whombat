@@ -99,8 +99,8 @@ export async function failStage(
 
 /**
  * A hard try: counted on the stage apart from its review and check rounds, whose work starts again with a new lead;
- * the third stops the milestone and pauses the project for the person. Why, and what the lead said, are kept for the
- * turn that tells the person.
+ * the third stops the milestone and pauses the project for the person, and so does T3 Code refusing the launch twice
+ * in a row for the same reason. Why, and what the lead or T3 Code said, are kept for the turn that tells the person.
  */
 export async function failTry(
   tx: Tx,
@@ -113,7 +113,12 @@ export async function failTry(
   await endLeads(tx, ctx, project.id, m.stepId);
   const stage = m.stage ?? m.stages[0] ?? 'backend';
   const hard = hardTriesOf(m, stage) + 1;
-  const stopped = hard >= MAX_TRIES;
+  const kept = detail ? detail.slice(0, 2000) : null;
+  // T3 Code refusing a second time in a row for the same reason won't change by itself: stop now and say why, rather
+  // than spend the third try seconds later (also the first try after the person let it go on unchanged).
+  const sameRefusal =
+    why === 'refused' && !!kept && m.handoffs.fixWhy === 'refused' && m.handoffs.fixDetail === kept;
+  const stopped = hard >= MAX_TRIES || sameRefusal;
   const next: ProjectMilestone = {
     ...m,
     state: stopped ? 'failed' : 'running',
@@ -133,7 +138,7 @@ export async function failTry(
       told: null,
       activity: null,
       fixWhy: why,
-      fixDetail: detail ? detail.slice(0, 2000) : null,
+      fixDetail: kept,
     },
   };
   const saved = await saveMilestones(
@@ -142,7 +147,7 @@ export async function failTry(
     project,
     project.milestones.map((x) => (x.stepId === m.stepId ? next : x)),
   );
-  if (stopped) await pause(tx, ctx, saved, 'tries', m.stepId);
+  if (stopped) await pause(tx, ctx, saved, sameRefusal ? 'refused' : 'tries', m.stepId);
   return stopped ? 'stopped' : 'retry';
 }
 

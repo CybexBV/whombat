@@ -172,6 +172,8 @@ export function leadBrief(
         ? [`This is try ${attempt}: an earlier try didn't finish.`]
         : []),
     ...(m.byHand ? [`Left for the person by hand once it is built (never wait for it): ${m.byHand}`] : []),
+    // The builder has no way into the Whombat's connections; its agent does the live part once the step lands.
+    'You work here, in the repository on this computer. Live changes through the Whombat’s connections (its servers, routers and devices) are its agent’s once the step lands: build and test what they need (scripts, a dry run), and say in your last message exactly what the agent must run, where and in what order.',
     '',
     'The project:',
     ...BRIEF_LINES.flatMap(([k, name]) => (project.brief[k] ? [`${name}: ${project.brief[k]}`] : [])),
@@ -489,19 +491,16 @@ async function lead(
     typeof m.handoffs[stageKey(stage, 'ResumeCommit')] === 'string'
       ? (m.handoffs[stageKey(stage, 'ResumeCommit')] as string)
       : null;
-  const baseRef = resumeCommit || (m.stage && previousDone(m, m.stage)) || 'origin/HEAD';
+  // Continue from the last pushed commit on a handover/resume, else from what passed before, else fresh.
+  const builtOn = resumeCommit || (m.stage && previousDone(m, m.stage)) || null;
+  const base = builtOn ? { baseRef: builtOn } : await freshBase(services, project, m);
   const out = await launchProjectThread(services, project, {
     milestoneId: m.stepId,
     stage,
     attempt,
     kind: 'lead',
     call: {
-      // Continue from the last pushed commit on a handover/resume, else from what passed before.
-      ...placeArgs({
-        kind: 'worktree',
-        projectId: t3ProjectId,
-        baseRef,
-      }),
+      ...placeArgs({ kind: 'worktree', projectId: t3ProjectId, ...base }),
       title: launchTitle(await leadName(services.db, project.agentId), title),
       message: leadBrief(
         project,
@@ -519,9 +518,32 @@ async function lead(
   if (out.status === 'refused')
     await services.pipeline.commit(
       launchRefused,
-      { projectId: project.id, stepId: m.stepId, kind: 'lead' },
+      { projectId: project.id, stepId: m.stepId, kind: 'lead', ...(out.why ? { detail: out.why } : {}) },
       projectCommit(project),
     );
+}
+
+/**
+ * Where a step starts when nothing passed before it: the repository's default branch as GitHub names it, fetched fresh
+ * from the remote. A folder linked to GitHub after `git init` has no `origin/HEAD` (only a clone sets it), and T3 Code
+ * refuses that base at once; `origin/HEAD` stays the way while GitHub can't say.
+ */
+async function freshBase(
+  services: Services,
+  project: ProjectRow,
+  m: ProjectMilestone,
+): Promise<{ baseRef: string; fromOrigin?: boolean }> {
+  const adapter = services.github.adapter;
+  const repo = milestoneRepo(project, m);
+  if (!adapter || !repo) return { baseRef: 'origin/HEAD' };
+  try {
+    const { defaultBranch } = await githubScope.run({ burrowId: project.burrowId }, () =>
+      adapter.getRepo(repo),
+    );
+    return defaultBranch ? { baseRef: defaultBranch, fromOrigin: true } : { baseRef: 'origin/HEAD' };
+  } catch {
+    return { baseRef: 'origin/HEAD' };
+  }
 }
 
 /**

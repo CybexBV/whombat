@@ -23,6 +23,7 @@ export type ProjectNotice =
   | 'project.paused.signin'
   | 'project.paused.launchLost'
   | 'project.paused.tries'
+  | 'project.paused.refused'
   | 'project.paused.stageTries'
   | 'project.paused.landedDiffers'
   | 'project.paused.landedEarly'
@@ -112,6 +113,7 @@ export const PAUSE_NOTICE: Record<string, ProjectNotice> = {
   signin: 'project.paused.signin',
   launch_lost: 'project.paused.launchLost',
   tries: 'project.paused.tries',
+  refused: 'project.paused.refused',
   stage_tries: 'project.paused.stageTries',
   landed_differs: 'project.paused.landedDiffers',
   landed_early: 'project.paused.landedEarly',

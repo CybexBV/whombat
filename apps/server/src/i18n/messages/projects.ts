@@ -18,6 +18,10 @@ export const PROJECTS = splitPairs({
     'I stopped “{title}” at step {step}: it failed three times. Tell me how you want to go on.',
     'Ik ben met “{title}” gestopt bij stap {step}: het is drie keer misgegaan. Zeg maar hoe je verder wilt.',
   ],
+  'project.paused.refused': [
+    'I stopped “{title}” at step {step}: T3 Code wouldn’t start its builder, twice for the same reason. Tell me how you want to go on.',
+    'Ik ben met “{title}” gestopt bij stap {step}: T3 Code wilde de bouwer twee keer om dezelfde reden niet starten. Zeg maar hoe je verder wilt.',
+  ],
   'project.paused.stageTries': [
     'I stopped “{title}” at step {step}: it didn’t pass review and checks after multiple tries and a fresh builder. Tell me how you want to go on.',
     'Ik ben met “{title}” gestopt bij stap {step}: het kwam na meerdere pogingen en een nieuwe bouwer nog niet door de controle. Zeg maar hoe je verder wilt.',
@@ -148,6 +152,10 @@ export const PROJECTS = splitPairs({
     'T3 Code werd opnieuw aangemeld terwijl het werk startte. Kijk daar even.',
   ],
   'project.card.waiting.tries': ['This step failed three times.', 'Deze stap is drie keer misgegaan.'],
+  'project.card.waiting.refused': [
+    'T3 Code wouldn’t start the builder, twice for the same reason.',
+    'T3 Code wilde de bouwer twee keer om dezelfde reden niet starten.',
+  ],
   'project.card.waiting.stageTries': [
     'This step didn’t pass review and checks after several tries.',
     'Deze stap kwam na meerdere pogingen niet door de controle.',

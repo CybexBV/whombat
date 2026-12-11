@@ -12,7 +12,7 @@ import {
 } from '@whombat/core';
 import { and, desc, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client';
-import { burrows, type ProjectRow, plans, projects } from '../db/schema/index';
+import { burrows, type ProjectMilestone, type ProjectRow, plans, projects } from '../db/schema/index';
 import { loadSoftware } from '../software/setup';
 import { stageModelsLine, stageModelsOf } from './models';
 import { AT_WORK, hardTriesOf, MAX_TRIES, stageDone } from './record';
@@ -32,6 +32,18 @@ const BRIEF_NAMES: Record<string, string> = {
   design: 'Design',
   success: 'Success',
 };
+
+/**
+ * Why a stopped step stopped, as its last failed try kept it (what T3 Code, the builder or the review said): the agent
+ * says why when the person asks, instead of guessing. Pure.
+ */
+function stoppedWhy(m: ProjectMilestone): string {
+  const why = typeof m.handoffs.fixWhy === 'string' ? m.handoffs.fixWhy : null;
+  if (!why) return '';
+  const detail =
+    typeof m.handoffs.fixDetail === 'string' ? m.handoffs.fixDetail.replace(/\s+/g, ' ').trim() : '';
+  return ` (last try: ${why}${detail ? `: ${cut(detail, 300)}` : ''})`;
+}
 
 /** The project's summary for a turn, from its record and its plan's titles, most pressing first. Pure. */
 export function projectSummary(
@@ -127,7 +139,9 @@ export function projectSummary(
       if (AT_WORK.includes(m.state)) return;
       const repoNote = m.repo && m.repo !== project.repo ? ` [${m.repo}]` : '';
       const state = m.state === 'landed' ? 'landed, waiting for Beta' : m.state;
-      lines.push(`${n}. ${title(m.stepId)}${repoNote} — ${state}`);
+      lines.push(
+        `${n}. ${title(m.stepId)}${repoNote} — ${state}${m.state === 'failed' ? stoppedWhy(m) : ''}`,
+      );
       if (byHandShown && m.byHand) lines.push(`   By hand: ${cut(m.byHand, 200)}`);
     });
     flushDone(project.milestones.length);

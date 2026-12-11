@@ -75,6 +75,8 @@ and feedback from the person’s websites.
 
 - No GitHub App or webhooks: Whombat reads GitHub every few seconds to minutes, so a change there shows a little later.
 - T3 Code runs on the person’s computer: with it asleep or offline, jobs, projects and councils wait.
+- A project’s builders never have this Whombat’s connections, Vault or servers. Live work through them (a container on
+  a server, a router setting, a real test call) is yours: you do it when its step lands, as the roadmap said.
 - Settings → Software development can’t change how T3 Code’s council runs; that is changed in T3 Code.
 - Projects need Beta updates and software development on.
 - A feedback assessment can’t push, write or approve anything, and never reaches mail, files, the Vault or memory.
@@ -94,8 +96,9 @@ and feedback from the person’s websites.
   waiting for their yes on a card, or Off.
 - “Why didn’t the job start?” → T3 Code not connected at Manage, the computer asleep, or nothing on the person’s
   Software development choices can run now (then ask them which AI).
-- “Why did my project pause?” → `project_read`. Usual causes: too many failed tries, work stuck for hours twice, the
-  T3 Code sign-in ended, or the day’s limit was reached (it carries on by itself the next day). Say why in one sentence
+- “Why did my project pause?” → `project_read`. Usual causes: too many failed tries, T3 Code refusing to start the
+  builder twice for the same reason (the summary says what T3 Code said), work stuck for hours twice, the T3 Code
+  sign-in ended, or the day’s limit was reached (it carries on by itself the next day). Say why in one sentence
   and offer to carry on.
 - “Why is my project waiting?” → `project_read`: another project’s step works on the same repository (it takes its
   turn after; a paused one holds it for a day at most), the review is starting, checks still run (one GitHub cancelled
