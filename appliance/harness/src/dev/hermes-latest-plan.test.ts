@@ -58,6 +58,13 @@ describe('the pin in Whombat', () => {
       moved.replace(/0\.23\.0/g, '0.22.5').replace(NEW, 'bf0203a794a07aac3ff764972ab9087baa4e4f4e'),
     ).toBe(PIN_TS);
   });
+
+  it('moves THIRD_PARTY_NOTICES.md’s Hermes Agent version line cleanly', () => {
+    const sample = 'installs Hermes Agent 1.0.0 (Nous Research, MIT) and agent-browser 0.26.0';
+    expect(plan.setNoticesHermes(sample, '1.0.1')).toBe(
+      'installs Hermes Agent 1.0.1 (Nous Research, MIT) and agent-browser 0.26.0',
+    );
+  });
 });
 
 describe('the pin here', () => {

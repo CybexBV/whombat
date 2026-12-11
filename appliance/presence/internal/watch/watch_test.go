@@ -69,14 +69,24 @@ func (c *fakeClock) advance(d time.Duration) {
 }
 
 type fakeChild struct {
-	cam     camera.Camera
-	event   func(Event)
-	exit    func(error)
-	stopped bool
-	done    chan struct{}
+	cam      camera.Camera
+	event    func(Event)
+	exit     func(error)
+	stopped  bool
+	holdDone bool
+	done     chan struct{}
 }
 
-func (c *fakeChild) Stop()                 { c.stopped = true }
+func (c *fakeChild) Stop() {
+	c.stopped = true
+	if !c.holdDone {
+		select {
+		case <-c.done:
+		default:
+			close(c.done)
+		}
+	}
+}
 func (c *fakeChild) Done() <-chan struct{} { return c.done }
 
 func (c *fakeChild) frame(face bool, luma int) { c.event(Event{Frame: true, Face: face, Luma: luma}) }

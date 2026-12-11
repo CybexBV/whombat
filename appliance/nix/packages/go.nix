@@ -30,6 +30,8 @@ let
     files = [
       "appliance/go.mod"
       "appliance/go.sum"
+      "contracts/go/go.mod"
+      "contracts/go/go.sum"
     ];
     params.nixpkgs = nixpkgsRev;
   };

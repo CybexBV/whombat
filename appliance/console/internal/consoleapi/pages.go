@@ -79,31 +79,48 @@ func (p *pageStore) set(screen, pageID string) error {
 	if _, exists := p.pages[screen]; !exists && len(p.pages) >= maxRememberedScreens {
 		return nil
 	}
-	p.pages[screen] = pageID
 	if p.path == "" {
+		p.pages[screen] = pageID
 		return nil
 	}
-	b, err := json.Marshal(p.pages)
+	// Persist a candidate map first so disk errors never leave memory claiming a page was saved.
+	candidate := make(map[string]string, len(p.pages)+1)
+	maps.Copy(candidate, p.pages)
+	candidate[screen] = pageID
+	b, err := json.Marshal(candidate)
 	if err != nil {
 		return err
 	}
 	b = append(b, '\n')
-	tmp := filepath.Join(filepath.Dir(p.path), "."+filepath.Base(p.path)+".tmp")
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	dir := filepath.Dir(p.path)
+	tmp, err := os.CreateTemp(dir, "."+filepath.Base(p.path)+".tmp-*")
 	if err != nil {
 		return err
 	}
-	if _, err = f.Write(b); err == nil {
-		err = f.Sync()
+	tmpPath := tmp.Name()
+	if err = tmp.Chmod(0o600); err == nil {
+		_, err = tmp.Write(b)
 	}
-	if cerr := f.Close(); err == nil {
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if cerr := tmp.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
-		_ = os.Remove(tmp)
+		_ = os.Remove(tmpPath)
 		return err
 	}
-	return os.Rename(tmp, p.path)
+	if err := os.Rename(tmpPath, p.path); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if df, derr := os.Open(dir); derr == nil {
+		_ = df.Sync()
+		_ = df.Close()
+	}
+	p.pages[screen] = pageID
+	return nil
 }
 
 func (s *Server) pageRoutes(mux *http.ServeMux) {
@@ -121,9 +138,6 @@ func (s *Server) pageRoutes(mux *http.ServeMux) {
 		if !screenKeyRe.MatchString(in.Screen) || !pageIDRe.MatchString(in.PageID) {
 			web.Error(w, http.StatusBadRequest, "bad_request")
 			return
-		}
-		if s.pages == nil {
-			s.pages = newPageStore("")
 		}
 		if err := s.pages.set(in.Screen, in.PageID); err != nil {
 			web.Error(w, http.StatusInternalServerError, "failed")

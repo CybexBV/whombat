@@ -23,6 +23,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/CybexBV/whombat/appliance/helper/pkg/atomicfile"
 	"github.com/CybexBV/whombat/appliance/voice/internal/models"
 	"github.com/CybexBV/whombat/contracts/go/local"
 )
@@ -239,9 +240,15 @@ func (f *Fetcher) Fetch(id string) error {
 	if e.state == local.VoiceModelStateRemoving {
 		e.received = models.PartialSize(f.Dir, e.model)
 	}
+	prevWanted, prevAsked, prevRetryAt, prevTries, prevBad := e.wanted, e.asked, e.retryAt, e.tries, e.bad
+	prevState, prevProblem := e.state, e.problem
 	e.wanted, e.asked, e.retryAt, e.tries, e.bad = true, time.Now(), time.Time{}, 0, 0
 	e.state, e.problem = local.VoiceModelStateWaiting, ""
-	f.saveWanted()
+	if err := f.saveWanted(); err != nil {
+		e.wanted, e.asked, e.retryAt, e.tries, e.bad = prevWanted, prevAsked, prevRetryAt, prevTries, prevBad
+		e.state, e.problem = prevState, prevProblem
+		return fmt.Errorf("%s: save download intent: %w", id, err)
+	}
 	f.poke()
 	f.logf("%s: asked for (%d MB)", id, e.model.TotalSize()>>20)
 	return nil
@@ -266,9 +273,12 @@ func (f *Fetcher) Remove(id string) error {
 	}
 	e.wanted, e.problem = false, ""
 	e.retryAt, e.tries, e.bad = time.Time{}, 0, 0
-	f.saveWanted()
+	saveErr := f.saveWanted()
 	var trash []string
 	var stageErr error
+	if saveErr != nil {
+		stageErr = saveErr
+	}
 	for _, p := range []string{models.Path(f.Dir, e.model), models.PartPath(f.Dir, e.model)} {
 		t, err := f.stageRemove(id, p)
 		if err != nil && stageErr == nil {
@@ -999,7 +1009,7 @@ func (f *Fetcher) readWanted() []string {
 
 // saveWanted keeps the ids that are asked for and not there (f.mu held).
 // Opt-in supertonic is omitted so a restart never resumes it without the server asking again.
-func (f *Fetcher) saveWanted() {
+func (f *Fetcher) saveWanted() error {
 	ids := []string{}
 	for _, m := range f.Manifest.Models {
 		if m.ID == local.VoiceModelSupertonic {
@@ -1009,11 +1019,11 @@ func (f *Fetcher) saveWanted() {
 			ids = append(ids, m.ID)
 		}
 	}
-	b, _ := json.Marshal(ids)
-	tmp := filepath.Join(f.Dir, wantedFile+".tmp")
-	if err := os.WriteFile(tmp, b, 0o640); err == nil {
-		_ = os.Rename(tmp, filepath.Join(f.Dir, wantedFile))
+	b, err := json.Marshal(ids)
+	if err != nil {
+		return err
 	}
+	return atomicfile.WriteFile(filepath.Join(f.Dir, wantedFile), b, 0o640)
 }
 
 // Backoff is 30 s, 1, 2, 5, 10, then 15 minutes.

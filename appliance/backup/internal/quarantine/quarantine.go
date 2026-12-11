@@ -213,6 +213,7 @@ func Release(ctx context.Context, c *state.Config, admin *pgtool.Admin, db strin
 	if err := os.Rename(Path(c), filepath.Join(c.StateDir, releasedPrefix+now.Format("20060102T150405Z")+".json")); err != nil {
 		return err
 	}
+	ClearLinkRestorePending(c)
 	// What the restore set aside is root's: the root unit behind CleanupRequestPath removes it (Recover).
 	_ = state.WriteJSON(CleanupRequestPath(c), map[string]any{"setAside": m.SetAside, "at": time.Now().UTC()}, 0o600)
 	return nil
@@ -253,6 +254,28 @@ func LastReleased(c *state.Config) *Marker {
 // aside (whombat-backup restore-recover).
 func CleanupRequestPath(c *state.Config) string {
 	return filepath.Join(c.StateDir, "restore-cleanup.json")
+}
+
+// PendingLinkRestorePath records that the box adopted a Link Backup space and is waiting for the owner to choose a
+// checkpoint and complete the restore. While present, scheduled backups must not switch the destination to local disk.
+func PendingLinkRestorePath(c *state.Config) string {
+	return filepath.Join(c.StateDir, "link-restore-pending.json")
+}
+
+// MarkLinkRestorePending records that a Link Backup restore is waiting for checkpoint selection and release.
+func MarkLinkRestorePending(c *state.Config, spaceID string) error {
+	return state.WriteJSON(PendingLinkRestorePath(c), map[string]any{"spaceId": spaceID, "at": time.Now().UTC()}, 0o600)
+}
+
+// LinkRestorePending reports whether an adopted Link Backup restore is still awaiting checkpoint selection or release.
+func LinkRestorePending(c *state.Config) bool {
+	_, err := os.Stat(PendingLinkRestorePath(c))
+	return err == nil
+}
+
+// ClearLinkRestorePending removes the pending Link restore marker once the restore is released or abandoned.
+func ClearLinkRestorePending(c *state.Config) {
+	_ = os.Remove(PendingLinkRestorePath(c))
 }
 
 // released lists the set-aside stamps of the released quarantines.
