@@ -1,7 +1,8 @@
 /**
  * A tab's top row (app chat-inbox-phone.md): one row of 52 under the status bar with Places as its ☰ at the left, the
  * tab's title (24/700), what the tab keeps beside its title, the open Whombat (`WhombatButton`, which switches to another
- * and counts what waits there) and Search as its magnifier at the right. The icons are 44pt targets (48dp on Android)
+ * and counts what waits there) and Search as its magnifier at the right (in All Whombats too, where it looks through
+ * all of them). The icons are 44pt targets (48dp on Android)
  * with the words they had as their names. Pages pushed over the tabs have no such row:
  * ‹ Back comes first, with Places at the right where the page has room.
  */
@@ -38,14 +39,16 @@ export function TabTop({
   const theme = useTheme();
   const navigation = useAppNavigation();
   // Places and Search are the owner's: a member has only Chat's channels and their Settings (members-channels.md).
-  // All Whombats has neither: they are one Whombat's, which the person picks in the switcher to see them.
+  // All Whombats has no Places (they are one Whombat's, which the person picks in the switcher), but it has Search,
+  // which looks through all of the person's Whombats at once.
   const owner = useIsOwner();
   const all = useAllOn();
   const tabRoot = useContext(TabRootContext);
   const tab = owner && !all ? tabRoot : null;
+  const search = all || owner ? tabRoot : null;
   const { rawLocale } = useI18n();
   const { t } = useMobileT();
-  const here = tab ? tabWords(rawLocale)[tab] : title;
+  const here = search ? tabWords(rawLocale)[search] : title;
   const row = {
     flexDirection: 'row',
     alignItems: 'center',
@@ -68,7 +71,7 @@ export function TabTop({
       </Text>
       {right}
       <WhombatButton />
-      {tab ? (
+      {search ? (
         <Touchable
           onPress={() => navigation.navigate('Search', { back: here })}
           feedback="wash"
