@@ -17,7 +17,7 @@ import {
   type JsonObject,
   TICKET_TRIGGER_TEXT_MAX,
 } from '@whombat/core';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { helpdeskItems } from '../db/schema/index';
 
@@ -107,6 +107,23 @@ export function helpdeskItemOf(row: HelpdeskItemRow): MirroredHelpdeskItem | nul
 export async function mirroredHelpdeskItem(db: Db | Tx, rowId: string): Promise<MirroredHelpdeskItem | null> {
   const [row] = await db.select().from(helpdeskItems).where(eq(helpdeskItems.id, rowId));
   return row ? helpdeskItemOf(row) : null;
+}
+
+/**
+ * Clears cached customer text (`excerpt`) for mirrored help desk items whose signed events were consumed by the
+ * automation cursor. Runs inside the caller's transaction so clearing commits or rolls back atomically with the
+ * cursor, even when no run started. No-ops without touching the database when `rowIds` is empty.
+ */
+export async function consumeHelpdeskItemContent(
+  tx: Tx,
+  burrowId: string,
+  rowIds: readonly string[],
+): Promise<void> {
+  if (!rowIds.length) return;
+  await tx
+    .update(helpdeskItems)
+    .set({ excerpt: '' })
+    .where(and(eq(helpdeskItems.burrowId, burrowId), inArray(helpdeskItems.id, [...rowIds])));
 }
 
 /** One ticket, one thread: a customer's answers go on in the thread of the run for the new ticket. */

@@ -14,13 +14,16 @@ import {
   automations,
   automationVersions,
   events,
-  helpdeskItems,
-  mailTriggerItems,
 } from '../../db/schema/index';
-import { HELPDESK_EVENT_TYPES, HELPDESK_SKEW_MS } from '../../helpdesk-triggers/items';
+import {
+  consumeHelpdeskItemContent,
+  HELPDESK_EVENT_TYPES,
+  HELPDESK_SKEW_MS,
+} from '../../helpdesk-triggers/items';
 import { tServer } from '../../i18n/catalog';
 import { burrowLocale } from '../../i18n/locale';
 import { iso } from '../../lib/time';
+import { consumeMailTriggerContent } from '../../mail-triggers/index';
 import { inBurrow } from '../../read/conversations';
 import { loadPrincipalRow, toActor } from '../../read/principals';
 import type { Services } from '../../services';
@@ -326,20 +329,12 @@ export async function scanBurrow(
     const mailRows = batch.flatMap(({ type, payload }) =>
       type === 'mail.received' && typeof payload.rowId === 'string' ? [payload.rowId] : [],
     );
-    if (mailRows.length)
-      await tx
-        .update(mailTriggerItems)
-        .set({ body: '', snippet: '' })
-        .where(and(eq(mailTriggerItems.burrowId, burrowId), inArray(mailTriggerItems.id, mailRows)));
+    await consumeMailTriggerContent(tx, burrowId, mailRows);
     // The same for what a customer wrote on a help desk ticket.
     const ticketRows = batch.flatMap(({ type, payload }) =>
       HELPDESK_EVENT_TYPES.includes(type) && typeof payload.rowId === 'string' ? [payload.rowId] : [],
     );
-    if (ticketRows.length)
-      await tx
-        .update(helpdeskItems)
-        .set({ excerpt: '' })
-        .where(and(eq(helpdeskItems.burrowId, burrowId), inArray(helpdeskItems.id, ticketRows)));
+    await consumeHelpdeskItemContent(tx, burrowId, ticketRows);
     const last = batch[batch.length - 1];
     if (last)
       await tx
