@@ -107,6 +107,38 @@ describe('read in the app, gone from the shade (MN-04)', () => {
     ]);
   });
 
+  it('a managed push covered by “mark all read” goes when its row is not in cache', () => {
+    const targets = new Map<string, ShadeTarget>([
+      ['ref_old', { burrow: 'hq', link: inThread }],
+      ['ref_new', { burrow: 'hq', link: inMain }],
+      ['ref_other', { burrow: 'elsewhere', link: inMain }],
+    ]);
+    const shade = [
+      { ...pushed('ref_old'), postedAt: at('2026-10-07T08:00:00Z') },
+      { ...pushed('ref_new'), postedAt: at('2026-10-07T09:00:00Z') },
+      { ...pushed('ref_other'), postedAt: at('2026-10-07T08:00:00Z') },
+    ];
+    expect(
+      readInShade({
+        shade,
+        burrow: 'hq',
+        rows: [],
+        reads: { ids: new Set(), allBefore: at('2026-10-07T08:30:00Z') },
+        targets,
+      }),
+    ).toEqual(['whombat.push:ref_old']);
+    // When an unread row for the same link is cached, it is not cancelled by an older watermark.
+    expect(
+      readInShade({
+        shade,
+        burrow: 'hq',
+        rows: [row('ntf_unread', { link: inThread })],
+        reads: { ids: new Set(), allBefore: at('2026-10-07T08:30:00Z') },
+        targets,
+      }),
+    ).toEqual([]);
+  });
+
   it('nothing known, nothing cancelled', () => {
     expect(
       readInShade({

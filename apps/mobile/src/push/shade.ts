@@ -113,7 +113,8 @@ export function readInShade(input: {
       if (target === 'gone') return true;
       if (!target || target.burrow !== burrow) return false;
       const same = byLink.get(linkKey(target.link)) ?? [];
-      return same.length > 0 && same.every(rowDone);
+      if (same.length > 0) return same.every(rowDone);
+      return reads.allBefore !== null && n.postedAt > 0 && n.postedAt <= reads.allBefore;
     }
     return false;
   };

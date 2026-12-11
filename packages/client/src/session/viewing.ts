@@ -51,10 +51,18 @@ export class ViewingReporter {
     });
   }
 
-  /** What is on screen now. */
+  /** What is on screen now. Leaving the view flushes at once so background suspension does not hold it up. */
   set(view: ScreenView | null): void {
     if (this.closed || sameView(view, this.wanted)) return;
     this.wanted = view ? { conversationId: view.conversationId, threadRootId: view.threadRootId } : null;
+    if (this.wanted === null) {
+      if (this.timer) {
+        clearTimeout(this.timer);
+        this.timer = null;
+      }
+      void this.flush();
+      return;
+    }
     this.schedule();
   }
 
@@ -92,6 +100,9 @@ export class ViewingReporter {
     }
     if (!sent) return;
     this.told = view;
-    if (!sameView(this.wanted, this.told)) this.schedule();
+    if (!sameView(this.wanted, this.told)) {
+      if (this.wanted === null) void this.flush();
+      else this.schedule();
+    }
   }
 }

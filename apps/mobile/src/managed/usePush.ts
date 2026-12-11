@@ -20,7 +20,7 @@ import { allowedQuietly, osMajor, type PushFacts, pushFacts, pushStart } from '.
 import { phoneNotifications } from '../push/phoneNotifications';
 import { pushPrompt } from '../push/promptStore';
 import { devRelayToken } from '../push/registration';
-import { pushAddress } from '../push/useElsewhere';
+import { codeFor, pushAddress } from '../push/useElsewhere';
 import { PUSH_RELAY } from './config';
 import type { ManagedPush } from './context';
 import { type NativePush, type PushAsk, registerBoxPush, registerManagedPush, savedPushState } from './push';
@@ -110,10 +110,28 @@ export function useManagedPush(input: {
   }, []);
   useEffect(() => noteLastPush(), [noteLastPush]);
   const running = useRef(false);
+  const pendingAsk = useRef<PushAsk | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const registeredOnce = useRef(false);
 
   const register = useCallback(
     async (ask: PushAsk) => {
-      if (running.current) return;
+      if (running.current) {
+        // Keep the strongest pending request (e.g. a token rotation arriving mid-registration) so it runs next.
+        pendingAsk.current =
+          pendingAsk.current === 'ask' || ask === 'ask'
+            ? 'ask'
+            : pendingAsk.current === 'quietly' || ask === 'quietly'
+              ? 'quietly'
+              : ask;
+        return;
+      }
       running.current = true;
       setState((s) => (s.status === 'registered' ? s : { status: 'registering' }));
       try {
@@ -128,16 +146,26 @@ export function useManagedPush(input: {
                 device,
                 ask,
               });
+        if (!mounted.current) return;
         setState(next);
+        // Allow retry on the next open connection if registration failed.
+        if (next.status === 'failed') registeredOnce.current = false;
         // Decided (or nothing to decide): the sheet's question is answered.
         if (next.status !== 'off') pushPrompt.withdraw();
         if (next.status === 'registered')
           void readPushFacts(false).then(
-            (f) => setQuiet(f.provisional),
+            (f) => mounted.current && setQuiet(f.provisional),
             () => {},
           );
+      } catch {
+        registeredOnce.current = false;
       } finally {
         running.current = false;
+        const followUp = pendingAsk.current;
+        if (followUp && mounted.current) {
+          pendingAsk.current = null;
+          void register(followUp);
+        }
       }
     },
     [control, session, device, via],
@@ -163,20 +191,32 @@ export function useManagedPush(input: {
 
   // Once per open session of this appliance: on by themselves where the phone lets them be.
   const opened = connection.status === 'open';
-  const registeredOnce = useRef(false);
   useEffect(() => {
     if (!opened || registeredOnce.current) return;
     registeredOnce.current = true;
-    void start();
+    void start().catch(() => {
+      registeredOnce.current = false;
+    });
   }, [opened, start]);
   useEffect(() => () => pushPrompt.withdraw(), []);
 
   useEffect(() => {
     const offs = [
       phoneNotifications.onPush((push) => {
+        const here = codeFor(pushAddress.get(), device);
+        if (push.from && here && push.from !== here) return;
         setLastReceivedAt(Date.now());
-        void qc.invalidateQueries({ queryKey: queryKeys.scope('notifications.inbox') });
-        // The desk screen asking to unlock comes as `security` (desk-display-android.md AP-3055): its card shows at once.
+        for (const id of [
+          'notifications.inbox',
+          'home.overview',
+          'chats.list',
+          'chats.threads',
+          'chats.unread',
+          'channels.threads',
+        ]) {
+          void qc.invalidateQueries({ queryKey: queryKeys.scope(id) });
+        }
+        // The desk screen asking to unlock comes as `security`: its card shows at once.
         if (push.kind === 'security') void qc.invalidateQueries({ queryKey: DESK_QUERY_KEY });
       }),
       WhombatLive.onPushToken(() => void register('look')),
@@ -186,7 +226,7 @@ export function useManagedPush(input: {
     const appState = AppState.addEventListener('change', (s) => {
       if (s !== 'active') return;
       noteLastPush();
-      if (!registeredOnce.current) return;
+      if (!registeredOnce.current && current.current.status !== 'failed') return;
       // Allowed in the settings since (or a failed registration): try again, without asking.
       if (current.current.status !== 'registered') {
         void register('look');
@@ -207,7 +247,7 @@ export function useManagedPush(input: {
       tokenSub.remove();
       appState.remove();
     };
-  }, [qc, register, noteLastPush]);
+  }, [qc, register, noteLastPush, device]);
 
   return useMemo(
     () => ({

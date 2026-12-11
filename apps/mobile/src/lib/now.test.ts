@@ -58,4 +58,37 @@ describe('createNowStore (AP-900)', () => {
     expect(listener).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(1);
   });
+
+  it('pauses the timer when the app leaves active and emits a fresh tick immediately on return', () => {
+    const listeners = new Set<(next: string) => void>();
+    const appState = {
+      currentState: 'active',
+      addEventListener: (_type: 'change', l: (next: string) => void) => {
+        listeners.add(l);
+        return { remove: () => listeners.delete(l) };
+      },
+    };
+    const store = createNowStore(clock, NOW_STEP_MS, undefined, appState);
+    const onTick = vi.fn();
+    const off = store.subscribe(onTick);
+    expect(vi.getTimerCount()).toBe(1);
+
+    // Move to background: timer stops and no ticks fire while away.
+    appState.currentState = 'background';
+    for (const l of listeners) l('background');
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(5 * 60_000);
+    expect(onTick).not.toHaveBeenCalled();
+
+    // Return to active: catches up and notifies immediately, then resumes ticking.
+    appState.currentState = 'active';
+    for (const l of listeners) l('active');
+    expect(onTick).toHaveBeenCalledTimes(1);
+    expect(store.get().toISOString()).toBe('2026-09-23T09:27:15.000Z');
+    expect(vi.getTimerCount()).toBe(1);
+
+    off();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(listeners.size).toBe(0);
+  });
 });

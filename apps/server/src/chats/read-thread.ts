@@ -59,12 +59,23 @@ export async function publishReaderUnread(
   });
 }
 
+async function finishNotificationsRead(ctx: ApplyContext, ids: readonly string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const readerId = ctx.actor.id;
+  await publishNotificationsRead(ctx, readerId, { ids });
+  const services = ctx.services;
+  ctx.after(() =>
+    clearReadThreads(services, readerId, ids).catch((err) =>
+      services.log.warn({ err: String(err) }, 'could not clear read threads'),
+    ),
+  );
+}
+
 /**
- * A channel's thread read: the reader's notifications about its messages up to there are read too, on every device of
- * theirs, and their phones drop the thread's notifications, as when the owner's app reads a thread of their own room.
- * A member's app can't mark notifications read itself (it never sees an Inbox), so the server does it here.
+ * Reading a thread marks the reader's unread notifications for its messages up to `upToOrd` read, broadcasts
+ * `notification.read` to their other devices, and clears the thread's push notifications on their phones.
  */
-async function readChannelNotifications(
+async function readThreadNotifications(
   ctx: ApplyContext,
   conversationId: string,
   rootId: string,
@@ -92,14 +103,46 @@ async function readChannelNotifications(
       ),
     )
     .returning({ id: notifications.id });
-  if (read.length === 0) return;
-  const ids = read.map((r) => r.id);
-  await publishNotificationsRead(ctx, readerId, { ids });
-  const services = ctx.services;
-  ctx.after(() =>
-    clearReadThreads(services, readerId, ids).catch((err) =>
-      services.log.warn({ err: String(err) }, 'could not clear read threads'),
-    ),
+  await finishNotificationsRead(
+    ctx,
+    read.map((r) => r.id),
+  );
+}
+
+/**
+ * Marks the acting reader's unread notifications for every message in `rootIds` (roots and replies) read,
+ * broadcasts `notification.read`, and clears the covered push groups on their phones after commit.
+ */
+export async function readThreadsNotifications(
+  ctx: ApplyContext,
+  conversationId: string,
+  rootIds: readonly string[],
+): Promise<void> {
+  if (rootIds.length === 0) return;
+  const readerId = ctx.actor.id;
+  const inThreads = ctx.tx
+    .select({ id: messages.id })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.conversationId, conversationId),
+        or(inArray(messages.id, [...rootIds]), inArray(messages.threadRootId, [...rootIds])),
+      ),
+    );
+  const read = await ctx.tx
+    .update(notifications)
+    .set({ readAt: ctx.now })
+    .where(
+      and(
+        eq(notifications.principalId, readerId),
+        isNull(notifications.readAt),
+        inArray(notifications.messageId, inThreads),
+      ),
+    )
+    .returning({ id: notifications.id });
+  await finishNotificationsRead(
+    ctx,
+    read.map((r) => r.id),
   );
 }
 
@@ -116,7 +159,7 @@ export const readThread = defineCommand({
     // Only a thread of the caller's own room, or of a channel; anything else isn't theirs to name.
     if (!row || !conv || !(await readsThreads(ctx, conv))) throw notFound('Thread');
     await moveThreadReadMark(tx, ctx.actor.id, input.rootId, row.ord, ctx.now);
-    if (isChannel(conv)) await readChannelNotifications(ctx, conv.id, input.rootId, row.ord);
+    await readThreadNotifications(ctx, conv.id, input.rootId, row.ord);
     const [unread, room] = await Promise.all([
       unreadInThread(tx, ctx.actor.id, conv.id, input.rootId),
       unreadCounts(tx, ctx.actor.id, [conv.id]),

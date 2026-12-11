@@ -21,7 +21,9 @@ import {
 } from '../../modules/whombat-live';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { useI18n } from '../i18n';
+import { useManaged } from '../managed/context';
 import { phoneNotifications } from '../push/phoneNotifications';
+import { codeFor, pushAddress } from '../push/useElsewhere';
 import { liveViewer } from './viewer';
 
 /** Pushes and foregrounds closer together than this reload once (MN-02). */
@@ -33,10 +35,20 @@ export function LiveActivityBridge() {
   const { rawLocale, locale } = useI18n();
   // The viewer from the bootstrap as it is when an event comes: following it would draw this again for every message.
   const { slug, people, currentBootstrap } = useBurrowBase();
+  const applianceId = useManaged()?.applianceId ?? null;
   const viewerRef = useRef(() => liveViewer(currentBootstrap(), people, rawLocale));
   viewerRef.current = () => liveViewer(currentBootstrap(), people, rawLocale);
   /** Keys shown in this session: an ended run or approval only replaces an activity that was shown. */
   const shown = useRef(new Set<string>());
+  /** Keys already presented in this session so iOS (which has no native `recent()`) does not resurrect dismissed activities. */
+  const presented = useRef(new Set<string>());
+  const presentedSlug = useRef(slug);
+
+  useEffect(() => {
+    if (presentedSlug.current === slug) return;
+    presentedSlug.current = slug;
+    presented.current.clear();
+  }, [slug]);
 
   useEffect(() => WhombatLive.configure(LIVE_COLORS), []);
 
@@ -48,6 +60,11 @@ export function LiveActivityBridge() {
         if (!shown.current.delete(key)) return;
       } else {
         shown.current.add(key);
+        presented.current.add(key);
+        if (presented.current.size > 500) {
+          const oldest = presented.current.values().next();
+          if (!oldest.done) presented.current.delete(oldest.value);
+        }
       }
       WhombatLive.show(state.display, {
         burrow: slug,
@@ -112,17 +129,30 @@ export function LiveActivityBridge() {
         dropped = realtime?.status() !== 'open';
       }
       if (next !== 'active') return;
-      const current = away && !dropped && realtime?.status() === 'open';
+      if (!away) {
+        // Returned from `inactive` (Face ID, Control Center, Split View) without backgrounding:
+        // skip refetching while realtime stayed open.
+        if (realtime && realtime.status() !== 'open') reload(true);
+        return;
+      }
+      const current = !dropped && realtime?.status() === 'open';
       away = false;
       if (current) setLoads((n) => n + 1);
       else reload(true);
     });
+    const isFromOtherBox = (from?: string): boolean => {
+      if (!from || !applianceId) return false;
+      const here = codeFor(pushAddress.get(), applianceId);
+      return here !== null && from !== here;
+    };
     // A live push already carries its activity's state (rendered natively); any other push may mean one ended.
     const offs = [
       WhombatLive.onPush((payload) => !payload.liveActivity && reload()),
-      WhombatLive.onGenericPush(() => reload()),
+      WhombatLive.onGenericPush((push) => !isFromOtherBox(push.from) && reload()),
       // iOS: an alert reached the running app (its live activities update through ActivityKit itself).
-      ...(Platform.OS === 'ios' ? [phoneNotifications.onPush(() => reload())] : []),
+      ...(Platform.OS === 'ios'
+        ? [phoneNotifications.onPush((push) => !isFromOtherBox(push.from) && reload())]
+        : []),
     ];
     return () => {
       if (keepalive) clearInterval(keepalive);
@@ -130,7 +160,7 @@ export function LiveActivityBridge() {
       appState.remove();
       for (const off of offs) off();
     };
-  }, [realtime]);
+  }, [realtime, applianceId]);
 
   const latest = useRef({ runs: runs.data, approvals: approvals.data });
   latest.current = { runs: runs.data, approvals: approvals.data };
@@ -145,7 +175,10 @@ export function LiveActivityBridge() {
     ].filter((s): s is LiveActivityState => s !== null);
     void Promise.all([WhombatLive.active(), WhombatLive.recent()]).then(([onScreen, recent]) => {
       if (!alive) return;
-      const plan = reconcileActivities(onScreen, current, slug, new Set(recent));
+      for (const activity of onScreen) {
+        if (activity.burrow === slug) presented.current.add(activity.key);
+      }
+      const plan = reconcileActivities(onScreen, current, slug, new Set([...recent, ...presented.current]));
       for (const key of plan.end) {
         shown.current.delete(key);
         void WhombatLive.end(key, slug).catch(() => {});

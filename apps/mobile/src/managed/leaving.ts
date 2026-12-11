@@ -6,6 +6,7 @@
  * push refs the app learned.
  */
 import type { ClearReason, ScopedCache } from '@whombat/client/session';
+import * as Notifications from 'expo-notifications';
 import type { ActiveActivity } from '../../modules/whombat-live';
 import { DRAFTS_NAME } from '../data/drafts';
 import { OUTBOX_NAME } from '../data/outbox';
@@ -48,6 +49,7 @@ export async function wipePhone(parts: PhoneParts): Promise<void> {
   parts.pushRefs.clear();
   await Promise.all([
     parts.notifications.endAll().catch(() => {}),
+    Notifications.setBadgeCountAsync(0).catch(() => {}),
     parts.box.wipe().catch(() => {}),
     Promise.resolve(parts.sweepUploads()).catch(() => {}),
   ]);

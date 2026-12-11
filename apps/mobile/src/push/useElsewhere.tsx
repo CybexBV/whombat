@@ -49,7 +49,9 @@ export function readShadeAgain(): Promise<void> {
       (shade) => {
         const next = shade.filter((n) => !!n.from);
         const now = marked.get();
-        const same = next.length === now.length && next.every((n, i) => n.tag === now[i]?.tag);
+        const same =
+          next.length === now.length &&
+          next.every((n, i) => n.tag === now[i]?.tag && n.kind === now[i]?.kind && n.from === now[i]?.from);
         if (!same) marked.set(next);
       },
       () => {},
@@ -63,21 +65,31 @@ export function readShadeAgain(): Promise<void> {
 /** Keeps the shade's view fresh while the app runs: mounted once, beside the shade check. */
 export function ElsewhereBridge() {
   useEffect(() => {
-    void readShadeAgain();
-    let timer: ReturnType<typeof setInterval> | null = setInterval(() => void readShadeAgain(), EVERY_MS);
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const startPolling = () => {
+      timer ??= setInterval(() => void readShadeAgain(), EVERY_MS);
+    };
+    const stopPolling = () => {
+      if (!timer) return;
+      clearInterval(timer);
+      timer = null;
+    };
+    if (AppState.currentState === 'active') {
+      void readShadeAgain();
+      startPolling();
+    }
     const appState = AppState.addEventListener('change', (next) => {
       if (next === 'active') {
         void readShadeAgain();
-        timer ??= setInterval(() => void readShadeAgain(), EVERY_MS);
-      } else if (timer) {
-        clearInterval(timer);
-        timer = null;
+        startPolling();
+      } else {
+        stopPolling();
       }
     });
     const again = () => void readShadeAgain();
     const offs = [WhombatLive.onPush(again), phoneNotifications.onPush(again)];
     return () => {
-      if (timer) clearInterval(timer);
+      stopPolling();
       appState.remove();
       for (const off of offs) off();
     };

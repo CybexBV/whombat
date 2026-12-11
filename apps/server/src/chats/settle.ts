@@ -39,6 +39,7 @@ import { type ConversationRow, loadConversationRow } from '../read/conversations
 import { loadMessages } from '../read/messages';
 import { loadAgentRow, loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
+import { readThreadsNotifications } from './read-thread';
 import { chatRoomOf, FEEDBACK_ROOM_KEY, FEEDBACK_ROOM_TITLE, isChannel } from './rooms';
 import {
   apartInTime,
@@ -321,6 +322,7 @@ export const settleThread = defineCommand({
         .where(eq(messages.id, root.id));
       // Put away by hand means done with it: opened again, it doesn't come back as new.
       await readThreadsToEnd(tx, ctx.actor.id, [root.id], ctx.now);
+      await readThreadsNotifications(ctx, conv.id, [root.id]);
       settled = threadSettleOf({ settledAt: ctx.now, settledHow: 'person' });
       eventId = (
         await ctx.emit({
@@ -416,12 +418,9 @@ export async function settleRoomThreads(
     returning m.id`);
   // Nothing to settle: nothing to sign or tell.
   if (!done.length) return 0;
-  await readThreadsToEnd(
-    tx,
-    ctx.actor.id,
-    done.map((r) => r.id),
-    ctx.now,
-  );
+  const doneIds = done.map((r) => r.id);
+  await readThreadsToEnd(tx, ctx.actor.id, doneIds, ctx.now);
+  await readThreadsNotifications(ctx, conv.id, doneIds);
   const event = await ctx.emit({
     type: CHAT_THREADS_SETTLED_EVENT,
     kind: 'Messages',

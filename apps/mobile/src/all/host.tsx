@@ -8,7 +8,8 @@
  * (`hop`): its real screens then show it, with its own client, reads and outbox, so a reply or an answer can only go
  * there. The mode stays on through such a switch.
  */
-import { QueryClient } from '@tanstack/react-query';
+import NetInfo from '@react-native-community/netinfo';
+import { focusManager, QueryClient } from '@tanstack/react-query';
 import type { Realtime, WhombatClient } from '@whombat/client';
 import type { ApplianceRegistry, KnownAppliance } from '@whombat/client/managed';
 import { applyLiveQueryDefaults } from '@whombat/client/query';
@@ -33,6 +34,7 @@ import {
 import { AppState } from 'react-native';
 import { leaveChecked } from '../data/leaveUnsent';
 import { withAgentSeen } from '../managed/agentRecord';
+import { createFreshness, type Freshness, networkKey, WAKE_CHECK_AFTER_MS } from '../managed/background';
 import { pauseInBackground } from '../managed/backgroundPause';
 import { useManaged } from '../managed/context';
 import { secureStore } from '../managed/secureStore';
@@ -156,6 +158,16 @@ export function AllWhombatsHost({
 
   const [pool, setPool] = useState<SessionPool | null>(null);
   const scopes = useRef(new Map<string, ScopeParts>());
+  const freshnesses = useRef(new Map<string, Freshness>());
+  const dropScope = useCallback((device: string) => {
+    freshnesses.current.get(device)?.dispose();
+    freshnesses.current.delete(device);
+    const stale = scopes.current.get(device);
+    if (stale) {
+      stale.queryClient.clear();
+      scopes.current.delete(device);
+    }
+  }, []);
   useEffect(() => {
     if (!on) return;
     const instance = createSessionPool({
@@ -187,11 +199,39 @@ export function AllWhombatsHost({
       resume: () => instance.setConnectBackground(true),
       appState: AppState,
     });
+    // Probe pooled sockets on foreground return and network changes so quiet mobile drops recover promptly.
+    let awayAt = 0;
+    const offApp = AppState.addEventListener('change', (next) => {
+      if (next === 'background') {
+        if (!awayAt) awayAt = Date.now();
+      } else if (next === 'active' && awayAt) {
+        const awayFor = Date.now() - awayAt;
+        awayAt = 0;
+        if (awayFor >= WAKE_CHECK_AFTER_MS) instance.probeAll?.();
+        else instance.probeAll?.({ onlyIfChecking: true });
+      }
+    });
+    let netOnline = true;
+    let netKey: string | null | undefined;
+    const offNet = NetInfo.addEventListener((n) => {
+      const online = n.isConnected !== false && n.isInternetReachable !== false;
+      const cameOnline = online && !netOnline;
+      netOnline = online;
+      const nextKey = networkKey(n);
+      const moved = netKey !== undefined && nextKey !== netKey;
+      netKey = nextKey;
+      if ((moved && nextKey !== null) || cameOnline) instance.probeAll?.({ fast: true });
+    });
     const kept = scopes.current;
+    const keptFreshness = freshnesses.current;
     return () => {
+      offApp.remove();
+      offNet();
       stopPause();
       instance.close();
       // Nothing another Whombat sent stays once the mode is off.
+      for (const f of keptFreshness.values()) f.dispose();
+      keptFreshness.clear();
       for (const s of kept.values()) s.queryClient.clear();
       kept.clear();
       setPool((cur) => (cur === instance ? null : cur));
@@ -205,23 +245,17 @@ export function AllWhombatsHost({
     pool.sync(latest.current.registry.list().filter((a) => a.enrolled));
     // A Whombat that left the pool takes its reads with it.
     const devices = new Set(enrolledKey.split(',').map((k) => k.split('|')[0]));
-    for (const [device, s] of scopes.current) {
-      if (devices.has(device)) continue;
-      s.queryClient.clear();
-      scopes.current.delete(device);
+    for (const device of [...scopes.current.keys()]) {
+      if (!devices.has(device)) dropScope(device);
     }
-  }, [pool, enrolledKey]);
+  }, [pool, enrolledKey, dropScope]);
 
   // Another Whombat opened (a tap on its row): it has its own session now, and the one before it joins the pool.
   useEffect(() => {
     if (!pool) return;
     pool.focus(mounted);
-    const stale = scopes.current.get(mounted);
-    if (stale) {
-      stale.queryClient.clear();
-      scopes.current.delete(mounted);
-    }
-  }, [pool, mounted]);
+    dropScope(mounted);
+  }, [pool, mounted, dropScope]);
 
   const snapshots = useSyncExternalStore(
     useCallback((cb: () => void) => (pool ? pool.subscribe(cb) : () => {}), [pool]),
@@ -255,24 +289,36 @@ export function AllWhombatsHost({
         if (!handle) return null;
         const cached = scopes.current.get(device);
         if (cached && cached.session === handle.session) return cached;
-        cached?.queryClient.clear();
+        dropScope(device);
+        const realtime = createSessionRealtime(handle.session);
+        const freshness = createFreshness(handle.session, realtime);
         const pooledQueryClient = new QueryClient({
-          defaultOptions: { queries: { staleTime: 15_000, retry: 1 } },
+          defaultOptions: {
+            queries: {
+              staleTime: 15_000,
+              retry: 1,
+              refetchOnWindowFocus: (query) =>
+                query.state.status === 'error' || freshness.missed(query.state.dataUpdatedAt),
+              refetchOnReconnect: (query) =>
+                focusManager.isFocused() && freshness.missed(query.state.dataUpdatedAt),
+            },
+          },
         });
         applyLiveQueryDefaults(pooledQueryClient);
+        freshnesses.current.set(device, freshness);
         const parts: ScopeParts = {
           device,
           appliance: handle.appliance,
           session: handle.session,
           client: handle.client,
-          realtime: createSessionRealtime(handle.session),
+          realtime,
           queryClient: pooledQueryClient,
         };
         scopes.current.set(device, parts);
         return parts;
       },
     }),
-    [available, on, choose, pool],
+    [available, on, choose, pool, dropScope],
   );
 
   return (

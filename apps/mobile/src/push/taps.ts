@@ -12,10 +12,12 @@ function urlFromResponse(response: Notifications.NotificationResponse | null): s
   return response ? urlFromPushData(pushPayload(response.notification.request)) : null;
 }
 
-/** The notification that launched the app, if any. */
+/** The notification that launched the app, if any (cleared once read so remounts never replay it). */
 export async function initialNotificationUrl(): Promise<string | null> {
   if (Platform.OS !== 'ios') return null;
-  return urlFromResponse(await Notifications.getLastNotificationResponseAsync());
+  const url = urlFromResponse(await Notifications.getLastNotificationResponseAsync());
+  if (url) await Notifications.clearLastNotificationResponseAsync?.().catch(() => {});
+  return url;
 }
 
 /** Taps while the app runs. */

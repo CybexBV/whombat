@@ -43,6 +43,7 @@ import { useDirectoryEntry, useLeaveWhenGone, useOpenWhenLetIn } from '@whombat/
 import { type ApplianceSession, createSecureSession, sessionOps } from '@whombat/client/session';
 import * as DocumentPicker from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
+import * as Notifications from 'expo-notifications';
 import * as Sharing from 'expo-sharing';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, BackHandler, Linking } from 'react-native';
@@ -63,6 +64,7 @@ import {
   switchActiveAppliance,
 } from '../live/statusWidget';
 import { prefetchNavigation } from '../navigation/useNavigationPersistence';
+import { pickApplianceForPushTap } from '../push/elsewhere';
 import { phoneNotifications } from '../push/phoneNotifications';
 import { initialNotificationUrl, onNotificationTap } from '../push/taps';
 import { pushAddress } from '../push/useElsewhere';
@@ -355,7 +357,7 @@ export function ManagedApp() {
   const [verifying, setVerifying] = useState<string | null>(null);
   const [verifyError, setVerifyError] = useState<string | null>(null);
   const taps = useMemo(() => createPushTaps(), []);
-  const [tapped, setTapped] = useState(0);
+  const [tapped, setTapped] = useState<{ count: number; from: string | null }>({ count: 0, from: null });
   /** A link that sets this phone up, a claim link, or a link naming an appliance (MR-45). */
   const [linkIn, setLinkIn] = useState<IncomingLink | null>(null);
   const links = useMemo(() => createLinkBus(), []);
@@ -467,7 +469,7 @@ export function ManagedApp() {
         const tap = got.tap;
         const toWhombat = () => {
           taps.push(tap);
-          setTapped((n) => n + 1);
+          setTapped((cur) => ({ count: cur.count + 1, from: tap.from ?? null }));
         };
         if (!tap.from) return toWhombat();
         // A message from one of the person's Whombat Home boxes opens that Home box's pages, over what shows now.
@@ -564,6 +566,7 @@ export function ManagedApp() {
     // Also from the appliance list (no session at hand): control forgets this install's push handle.
     await capped(clearPush(env.control, pushStore));
     await capped(phoneNotifications.endAll());
+    await capped(Notifications.setBadgeCountAsync(0).then(() => {}));
     await capped(clearCloudStatusWidget(WhombatLive));
     await capped(env.control.signOut());
     setCloud(null);
@@ -818,7 +821,8 @@ export function ManagedApp() {
       orgId={org.orgId}
       keyPair={key}
       taps={taps}
-      tapped={tapped}
+      tapped={tapped.count}
+      tappedFrom={tapped.from}
       signOut={() => void signOut()}
       addSignOutTask={addSignOutTask}
       rekey={rekey}
@@ -844,6 +848,7 @@ function SignedIn({
   keyPair,
   taps,
   tapped,
+  tappedFrom,
   signOut,
   addSignOutTask,
   rekey,
@@ -865,6 +870,7 @@ function SignedIn({
   keyPair: EndpointKey;
   taps: ReturnType<typeof createPushTaps>;
   tapped: number;
+  tappedFrom: string | null;
   signOut: () => void;
   addSignOutTask: (task: (s: ApplianceSession | null) => Promise<void>) => () => void;
   rekey: () => Promise<void>;
@@ -931,13 +937,26 @@ function SignedIn({
 
   const org = cloud.orgs.find((o) => o.orgId === orgId);
 
-  // A notification tapped while no appliance is open: open the last one used (its session resolves the tap).
+  // A notification tapped while no appliance is open: open the matching Whombat directly when `from` identifies it,
+  // falling back to the last used Whombat.
+  const handledTap = useRef(0);
   useEffect(() => {
-    if (tapped === 0 || route.name === 'open') return;
-    const last = registry.lastUsed();
-    const known = last ? registry.get(last) : undefined;
-    if (known?.enrolled) setRoute({ name: 'open' });
-  }, [tapped, route.name, registry]);
+    if (tapped === 0 || tapped === handledTap.current) return;
+    handledTap.current = tapped;
+    if (route.name === 'open') return;
+    let alive = true;
+    void pickApplianceForPushTap(registry, tappedFrom, async () => {
+      const saved = await pushStore.get().catch(() => null);
+      return pushAddress.get() ?? saved?.address ?? (await expoNativePush.token().catch(() => null));
+    }).then((target) => {
+      if (!alive || !target) return;
+      if (target.device !== registry.lastUsed()) switchActiveAppliance(registry, WhombatLive, target.device);
+      setRoute({ name: 'open' });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [tapped, tappedFrom, route.name, registry]);
 
   /** This phone forgets a Whombat: its record, push handle and any home-screen widget status. */
   const forgetHere = useCallback(
