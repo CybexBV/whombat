@@ -1373,7 +1373,7 @@ function fixSteps(
       // Short paragraphs: the server shows each as one item of at most 280 characters (AR-34).
       details: [
         ...asks,
-        `If you say yes, ${t3 ? 'T3 Code' : 'the agent'} works on ${branch} in ${repo}: for a bug, a failing test first; for another change, tests that cover it.`,
+        `${finding ? 'If you choose Fix it' : 'If you say yes'}, ${t3 ? 'T3 Code' : 'the agent'} works on ${branch} in ${repo}: for a bug, a failing test first; for another change, tests that cover it.`,
         finding
           ? merge
             ? 'A fresh review checks the work, and a pull request is opened for it and merged into main once its checks pass. Nothing is sent to any customer.'
