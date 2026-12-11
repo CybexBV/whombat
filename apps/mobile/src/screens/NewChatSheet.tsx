@@ -101,6 +101,7 @@ export function NewChatSheet({
     <OneSheet
       visible={visible}
       onClose={busy ? () => {} : onClose}
+      dismissible={!busy}
       onDismissed={after.onDismissed}
       title={title}
       body={subject ? askAboutLine(subject, assistant, rawLocale) : null}

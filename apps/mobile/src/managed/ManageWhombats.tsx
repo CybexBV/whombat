@@ -34,6 +34,7 @@ import {
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { BackHandler, Linking } from 'react-native';
 import { WhombatLive } from '../../modules/whombat-live';
+import { forgetHomeOnPhone } from '../homeBoxApp/forget';
 import type { HomeOnlyStart } from '../homeBoxApp/homeOnly';
 import { nativeHomeDevice } from '../homeBoxApp/native';
 import { useI18n } from '../i18n';
@@ -415,6 +416,7 @@ export function AccountWhombats({
       }}
       onAdd={() => onClaim(null)}
       ownHomes={ownStore}
+      onRemoveHome={(box) => forgetHomeOnPhone(box, { device: nativeHomeDevice() })}
       homeKeyOf={homeKeyOf}
       needsMigration={needsMigration}
       firstPasskey={firstPasskey}
@@ -498,6 +500,7 @@ export function JoinedWhombats({
       onAdd={joined.join}
       onSignIn={onSignIn}
       ownHomes={nativeHomeDevice().own}
+      onRemoveHome={(box) => forgetHomeOnPhone(box, { device: nativeHomeDevice() })}
       homePages={(start, back) => <HomeOnlyPages start={start} control={null} name={null} onBack={back} />}
     />
   );

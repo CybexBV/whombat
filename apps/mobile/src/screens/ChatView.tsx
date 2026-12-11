@@ -220,8 +220,24 @@ const SHRINK_SETTLE_MS = 250;
 const VIEWABILITY = { itemVisiblePercentThreshold: 1 };
 
 /** A thread's earlier pages as one value that changes only when a page does (MX-09). */
-function earlierPagesOf(results: readonly { data?: ThreadView; isPending: boolean }[]) {
-  return { pages: results.map((r) => r.data), loading: results.some((r) => r.isPending) };
+function earlierPagesOf(
+  results: readonly {
+    data?: ThreadView;
+    isPending: boolean;
+    isFetching: boolean;
+    isError: boolean;
+    refetch: () => Promise<unknown>;
+  }[],
+) {
+  const failedQueries = results.filter((r) => r.isError && !r.data);
+  return {
+    pages: results.map((r) => r.data),
+    loading: results.some((r) => r.isPending || (r.isFetching && !r.data)),
+    failed: failedQueries.length > 0,
+    retry: () => {
+      for (const q of failedQueries) void q.refetch();
+    },
+  };
 }
 
 export interface ChatViewProps {
@@ -361,11 +377,18 @@ export function ChatView({
       : [],
     combine: earlierPagesOf,
   });
-  const threadView = useMemo(() => threadMessages(thread.data, earlier.pages), [thread.data, earlier.pages]);
+  const threadView = useMemo(
+    () => threadMessages(thread.data, earlier.pages, { failed: earlier.failed }),
+    [thread.data, earlier.pages, earlier.failed],
+  );
   const loadEarlier = useCallback(() => {
+    if (earlier.failed) {
+      earlier.retry();
+      return;
+    }
     const before = threadView.more?.before;
     if (before) setEarlierCursors((c) => (c.includes(before) ? c : [...c, before]));
-  }, [threadView.more?.before]);
+  }, [earlier, threadView.more?.before]);
   useSubscription(conversationId ? `conv:${conversationId}` : null);
   const clockMs = useMemo(() => () => clock().getTime(), [clock]);
   // What was typed here and not sent, kept per conversation and thread.
@@ -1123,6 +1146,12 @@ export function ChatView({
       pagesLoaded,
     });
     if (step.kind === 'wait') return;
+    // A failed earlier page is not end-of-history: stop auto-loading instead of falsely saying the message is missing.
+    if (threadRootId && earlier.failed) {
+      handledAnchor.current = targetKey;
+      if (!jumping) anchorDone.current?.();
+      return;
+    }
     if (step.kind === 'load') {
       void fetchOlder();
       return;

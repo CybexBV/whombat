@@ -90,13 +90,10 @@ describe('the snapshot', () => {
     expect(s.lightsOff.url).toBe(homeWidgetTapUrl(BOX, 'lights', KEY));
   });
 
-  it('switches on what is off, and what has no reading yet', () => {
+  it('switches on what is off, and opens Home when the state is unknown', () => {
     expect(snapshot([light(false)]).tiles[0]?.act).toMatchObject({ value: true, to: 'on' });
-    expect(snapshot([{ ...light(false), reading: null } as HomeWidgetFavourite]).tiles[0]?.act).toMatchObject(
-      {
-        value: true,
-      },
-    );
+    expect(snapshot([{ ...light(false), reading: null } as HomeWidgetFavourite]).tiles[0]?.act).toBeNull();
+    expect(snapshot([{ ...door, reading: null } as HomeWidgetFavourite]).tiles[0]?.act).toBeNull();
   });
 
   it('opens Home for a value nobody may switch', () => {
@@ -137,15 +134,23 @@ describe('a tap', () => {
   const s = snapshot([light(true), heating]);
 
   it('is read from a link of the widget', () => {
-    expect(parseHomeWidgetTap(s.tiles[0]?.url)).toEqual({ box: BOX, id: 'v:dev_lamp.on', key: KEY });
+    expect(parseHomeWidgetTap(s.tiles[0]?.url)).toEqual({
+      box: BOX,
+      id: 'v:dev_lamp.on',
+      key: KEY,
+      to: 'off',
+    });
     expect(parseHomeWidgetTap(`whombat://homebox/${BOX}`)).toBeNull();
     expect(parseHomeWidgetTap(`whombat://homebox/${BOX}?widget=lights`)).toBeNull();
     expect(parseHomeWidgetTap(`whombat://homebox/${BOX}?widget=lights&key=short`)).toBeNull();
     expect(parseHomeWidgetTap(`https://example.com/homebox/${BOX}?widget=lights&key=${KEY}`)).toBeNull();
   });
 
-  it('does only what the saved snapshot says, with its key and box', () => {
-    expect(homeWidgetTapOf(s, { box: BOX, id: 'v:dev_lamp.on', key: KEY })).toBe(s.tiles[0]);
+  it('does only what the saved snapshot says, with its key, box and target state', () => {
+    expect(homeWidgetTapOf(s, { box: BOX, id: 'v:dev_lamp.on', key: KEY, to: 'off' })).toBe(s.tiles[0]);
+    // Stale tile whose rendered target state no longer matches the saved snapshot opens Home instead of toggling opposite.
+    expect(homeWidgetTapOf(s, { box: BOX, id: 'v:dev_lamp.on', key: KEY, to: 'on' })).toBeNull();
+    expect(homeWidgetTapOf(s, { box: BOX, id: 'v:dev_lamp.on', key: KEY })).toBeNull();
     expect(homeWidgetTapOf(s, { box: BOX, id: 'lights', key: KEY })).toBe(s.lightsOff);
     expect(homeWidgetTapOf(s, { box: BOX, id: 'lights', key: 'x'.repeat(43) })).toBeNull();
     expect(homeWidgetTapOf(s, { box: 'box_other', id: 'lights', key: KEY })).toBeNull();

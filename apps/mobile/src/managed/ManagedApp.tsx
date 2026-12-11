@@ -12,6 +12,7 @@ import {
   type ApplianceSummary,
   androidDownloadUrl,
   type ClaimCard,
+  type ControlApi,
   type ControlSession,
   clearPush,
   createRegistry,
@@ -558,17 +559,24 @@ export function ManagedApp() {
   }, [redeeming, env]);
 
   const signOut = useCallback(async () => {
-    // The kept session goes first: a sign-out cut short doesn't open signed in next time (AP-921).
-    void start.kept.clear();
     const capped = (work: Promise<void>) =>
       Promise.race([work.catch(() => {}), new Promise<void>((ok) => setTimeout(ok, 3000))]);
+    // Persist local sign-out (kept session and bearer token) before remote cleanup so a process kill mid-sign-out
+    // never reopens signed in; finish remote push removal and session revocation with the captured credentials.
+    await capped(start.kept.clear());
+    const detached = env.detachControl
+      ? await Promise.race([
+          env.detachControl().catch(() => env.control),
+          new Promise<ControlApi>((ok) => setTimeout(() => ok(env.control), 3000)),
+        ])
+      : env.control;
     await Promise.all([...signOutTasks.current].map((t) => capped(t(null))));
     // Also from the appliance list (no session at hand): control forgets this install's push handle.
-    await capped(clearPush(env.control, pushStore));
+    if (detached) await capped(clearPush(detached, pushStore));
     await capped(phoneNotifications.endAll());
     await capped(Notifications.setBadgeCountAsync(0).then(() => {}));
     await capped(clearCloudStatusWidget(WhombatLive));
-    await capped(env.control.signOut());
+    if (detached) await capped(detached.signOut());
     setCloud(null);
   }, [env, start]);
 
@@ -836,6 +844,8 @@ export function ManagedApp() {
       joined={joined}
       note={passkeyNote}
       onNoteSeen={() => setPasskeyNote(null)}
+      homes={homes}
+      onHomesTaken={() => setHomes(null)}
       {...(PASSKEYS && { onPasskey: yourPasskey.run })}
     />
   );
@@ -862,6 +872,8 @@ function SignedIn({
   joined,
   note,
   onNoteSeen,
+  homes,
+  onHomesTaken,
   onPasskey,
 }: {
   env: ManagedEnvironment;
@@ -889,6 +901,9 @@ function SignedIn({
   /** What the list says after a passkey that couldn't open a Whombat. */
   note: string | null;
   onNoteSeen: () => void;
+  /** A Home box opened from a notification tap while signed in without an open Whombat. */
+  homes: HomeOnlyStart | null;
+  onHomesTaken: () => void;
   /** “Use a passkey” on Set up this device (PK-04): the same sign-in as the signed-out screen. */
   onPasskey?: () => Promise<void>;
 }) {
@@ -985,6 +1000,15 @@ function SignedIn({
     handoffTaken.current();
     setRoute({ name: 'phone', handoff });
   }, [handoff]);
+
+  // A Home box opened from a notification tap while signed in without an open Whombat.
+  const homesTaken = useRef(onHomesTaken);
+  homesTaken.current = onHomesTaken;
+  useEffect(() => {
+    if (!homes) return;
+    homesTaken.current();
+    setRoute({ name: 'homes', start: homes });
+  }, [homes]);
 
   // A link opened the app: a link that sets this phone up (checked against its pin first), a link naming an appliance
   // (MR-45) to that Whombat and then its path, a burrow page (AP-366) to the
@@ -1122,6 +1146,7 @@ function SignedIn({
             openKnown(k);
           },
           onOpenedHome: (box) => setRoute({ name: 'homes', start: { screen: 'box', box } }),
+          onIdentityChanged: (device) => setRoute({ name: 'identityChanged', device }),
           onDone: () => {
             bump((n) => n + 1);
             toAppliances();

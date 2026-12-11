@@ -80,12 +80,22 @@ export function keepMobilePersonalSignedIn(
   orgId: string,
   result: PersonalSignIn,
   linkBoxes?: readonly LinkedBox[],
-): { opened: string[]; homes: string[]; open: string | null; needsResult: boolean } {
+): {
+  opened: string[];
+  homes: string[];
+  open: string | null;
+  needsResult: boolean;
+  outcomes: PersonalSignIn['outcomes'];
+  pinConflicts: { device: string; appliance: string; host: string | null }[];
+} {
   PERSONAL_LIST.put(result.list);
   const opened: string[] = [];
   const homes: string[] = [];
-  for (const outcome of result.outcomes) {
-    if (outcome.kind !== 'open') continue;
+  const pinConflicts: { device: string; appliance: string; host: string | null }[] = [];
+  const outcomes = [...result.outcomes];
+  for (let i = 0; i < result.outcomes.length; i++) {
+    const outcome = result.outcomes[i];
+    if (outcome?.kind !== 'open') continue;
     if (outcome.homeBox) {
       homes.push(outcome.appliance);
       continue;
@@ -117,13 +127,15 @@ export function keepMobilePersonalSignedIn(
       if (outcome.backupKey) holdBackupKey(device, outcome.backupKey);
     } catch (error) {
       if (!(error instanceof PinConflictError)) throw error;
+      pinConflicts.push({ device, appliance: outcome.appliance, host: outcome.host });
+      outcomes[i] = { appliance: outcome.appliance, host: outcome.host, kind: 'refused', reason: 'failed' };
     }
   }
   const last = registry.lastUsed();
   const open = last && opened.includes(last) ? last : (opened[0] ?? null);
   if (open) registry.setLastUsed(open);
-  const needsResult = result.outcomes.length === 0 || result.outcomes.some((o) => o.kind !== 'open');
-  return { opened, homes, open, needsResult };
+  const needsResult = outcomes.length === 0 || outcomes.some((o) => o.kind !== 'open');
+  return { opened, homes, open, needsResult, outcomes, pinConflicts };
 }
 
 /**
@@ -176,7 +188,7 @@ export async function openAllWithMobilePasskey(input: {
     }
   }
   const kept = keepMobilePersonalSignedIn(input.registry, input.orgId, result, input.linkBoxes);
-  return { result, kept };
+  return { result: { ...result, outcomes: kept.outcomes }, kept };
 }
 
 /**
@@ -191,6 +203,7 @@ export async function unlockInSignedInAccount(input: {
   locale: string;
   onOpenedWhombat: (known: KnownAppliance) => void;
   onOpenedHome: (box: string) => void;
+  onIdentityChanged?: (device: string) => void;
   onDone: () => void;
   fallback?: () => Promise<void>;
 }): Promise<void> {
@@ -210,6 +223,10 @@ export async function unlockInSignedInAccount(input: {
         input.onOpenedWhombat(known);
         return;
       }
+    }
+    if (kept.pinConflicts[0] && input.onIdentityChanged) {
+      input.onIdentityChanged(kept.pinConflicts[0].device);
+      return;
     }
     if (kept.homes[0]) {
       input.onOpenedHome(kept.homes[0]);

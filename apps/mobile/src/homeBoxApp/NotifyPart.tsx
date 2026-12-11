@@ -98,7 +98,7 @@ export function HomeNotifyPart({ here }: { here: HomeBoxHere }) {
                 setProblem(null);
                 remove.mutate(d.thisOne ? {} : { way: d.way }, {
                   onSuccess: () => {
-                    if (d.thisOne) void phone?.disable();
+                    if (d.thisOne) void phone?.disable().catch(() => {});
                   },
                   onError: () => setProblem(words.removeFailed),
                 });

@@ -118,6 +118,8 @@ export interface ManageWhombatsProps {
   onSignIn?: () => void;
   /** The Whombat Home boxes this phone joined itself; none where the phone keeps no list (a test). */
   ownHomes?: OwnHomeBoxStore | null;
+  /** Unified removal of a Home box (stops geofencing, unregisters push, clears widget, removes local record). */
+  onRemoveHome?: (box: string) => Promise<void> | void;
   /**
    * A Home box's own pages over this page, at `start` (a home, or Add a Whombat Home, which is offered while there is no
    * Whombat to list); none where the phone opens no home here.
@@ -191,9 +193,10 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
     if (home.opens) openPages?.({ screen: 'box', box: home.box });
   };
   const addHome = openPages ? () => openPages({ screen: 'add' }) : null;
-  // Remove: forgets this phone's own copy of the Home box.
+  // Remove: forgets this phone's copy of the Home box through the unified forget path (widget, push, geofence, list).
   const removeHome = async (home: ManageHomeRow) => {
-    props.ownHomes?.remove(home.box);
+    if (props.onRemoveHome) await props.onRemoveHome(home.box);
+    else props.ownHomes?.remove(home.box);
     return [];
   };
   // Asked again: the lists, and the Whombats this page couldn't reach.

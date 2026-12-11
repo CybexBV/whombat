@@ -4025,6 +4025,8 @@
   "client:homeModes.location.ask": "5a4ccb5544e7dc8e",
   "client:homeModes.location.askAdmin": "fcd40d4632b1c4cc",
   "client:homeModes.location.denied": "e2e2227e2748c124",
+  "client:homeModes.location.failed": "261c018e7de95e77",
+  "client:homeModes.location.limit": "eccd9d173a1710a4",
   "client:homeModes.location.line": "4fe117af4d4a8143",
   "client:homeModes.location.metres": "2e41011ccd076c9c",
   "client:homeModes.location.needsSharing": "df2ee0d60f8919c5",

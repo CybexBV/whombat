@@ -52,6 +52,8 @@ export const HOME_MODES_WORDS = treeCatalogs(
       unavailable: 'This phone can’t watch a place in the background.',
       openSettings: 'Open settings',
       waiting: 'Still to tell this home: {state}.',
+      failed: 'Couldn’t turn location on for this home. Try again.',
+      limit: 'This phone already watches {max} homes. Turn one off first.',
     },
   },
   {
@@ -101,6 +103,8 @@ export const HOME_MODES_WORDS = treeCatalogs(
       unavailable: 'Deze telefoon kan geen plek op de achtergrond in de gaten houden.',
       openSettings: 'Instellingen openen',
       waiting: 'Moet dit huis nog vertellen: {state}.',
+      failed: 'Locatie voor dit huis aanzetten is niet gelukt. Probeer het opnieuw.',
+      limit: 'Deze telefoon houdt al {max} huizen in de gaten. Zet er eerst één uit.',
     },
   },
 );

@@ -21,16 +21,16 @@ import {
 } from '@whombat/client/home-box-app';
 import { useHomeConnectionState } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { WhombatLive } from '../../modules/whombat-live';
 import { useI18n } from '../i18n';
 import { HomeWidgetBridge } from '../live/HomeWidgetBridge';
 import { useAppNavigation } from '../navigation/hooks';
 import type { HomeDevice } from './device';
 import { useHomeDevice } from './device';
 import { type HomeBoxes, useHomeBoxes } from './entries';
+import { forgetHomeOnPhone } from './forget';
 import { type HeldHomeBox, holdHomeBox } from './held';
 import { type HomeBoxHere, HomeBoxHereContext, type HomeRole } from './here';
-import { forgetHomePhonePush, homePushRoute, takeHomePhoneTap, useHomePhoneNotify } from './notify';
+import { homePushRoute, subscribeHomePhoneTap, takeHomePhoneTap, useHomePhoneNotify } from './notify';
 
 /**
  * The person's connection to one Home box: the demo's made-up one, or a sealed session over the ways its entry lists
@@ -139,7 +139,6 @@ function Here({
     { home: name, viaName: boxes.nameOf, hadOpen: held.hadOpen(), ways, app: 'phone' },
     rawLocale,
   );
-  const own = device.own;
   const open = state.phase === 'open' ? state : null;
   const notify = useHomePhoneNotify({
     push: device.push,
@@ -148,16 +147,26 @@ function Here({
     session: open,
     sessionKey: open ? (held.connection.session() ?? null) : null,
   });
-  // A tapped message from this Home box opens where it belongs once the session is up.
+  // A tapped message from this Home box opens where it belongs once the session is up — and wakes an already-open box.
   const navigation = useAppNavigation();
   useEffect(() => {
     if (!open) return;
-    const kind = takeHomePhoneTap(held.box);
-    if (!kind) return;
-    void resolveHomePush(app, kind).then((place) => {
-      const route = homePushRoute(held.box, place);
-      if (route) (navigation.navigate as (name: string, params?: object) => void)(route.name, route.params);
-    });
+    let alive = true;
+    const consume = () => {
+      const kind = takeHomePhoneTap(held.box);
+      if (!kind) return;
+      void resolveHomePush(app, kind).then((place) => {
+        if (!alive) return;
+        const route = homePushRoute(held.box, place);
+        if (route) (navigation.navigate as (name: string, params?: object) => void)(route.name, route.params);
+      });
+    };
+    consume();
+    const off = subscribeHomePhoneTap(held.box, consume);
+    return () => {
+      alive = false;
+      off();
+    };
   }, [open, app, held.box, navigation]);
   const value: HomeBoxHere = {
     box: held.box,
@@ -173,15 +182,7 @@ function Here({
     powers: role ? homePowers(role) : { setUp: false, decide: false },
     viaName: boxes.nameOf,
     forget: () => {
-      void WhombatLive.clearHomeWidget(held.box).catch(() => {});
-      // This phone's messages from it stop while the session is still up; the list forgets it at once.
-      void forgetHomePhonePush(device.push, app, held.box);
-      // Who's home stops going to it too (loaded only now: it brings in the phone's location).
-      void (require('../homePresence/runtime') as typeof import('../homePresence/runtime'))
-        .homeGeofence()
-        .stop(held.box)
-        .catch(() => {});
-      own.remove(held.box);
+      forgetHomeOnPhone(held.box, { device, app });
       boxes.refresh();
     },
     notify,

@@ -11,6 +11,7 @@
 import type { HomeViewOptions } from '@whombat/client/home-box';
 import {
   GEOFENCE_RADIUS_STEPS_M,
+  GeofenceLimitError,
   type GeofenceTarget,
   homeDiscoverySpoken,
   homeModesSpoken,
@@ -337,6 +338,13 @@ function LocationPart({
   const [target, setTarget] = useState<GeofenceTarget | null>(null);
   const [access, setAccess] = useState<HomeLocationAccess | null>(null);
   const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const problemOf = useCallback(
+    (err: unknown) =>
+      err instanceof GeofenceLimitError ? w.limit.replace('{max}', String(err.max)) : w.failed,
+    [w.failed, w.limit],
+  );
 
   const box = here.box;
   const read = useCallback(async () => {
@@ -362,11 +370,20 @@ function LocationPart({
       centre &&
       (centre.latitude !== target.centre.latitude || centre.longitude !== target.centre.longitude)
     )
-      void geofence().start(box, centre, target.radiusM).then(setTarget);
-  }, [sharing, centre, target, box]);
+      void geofence()
+        .start(box, centre, target.radiusM)
+        .then(
+          (next) => {
+            setProblem(null);
+            setTarget(next);
+          },
+          (err) => setProblem(problemOf(err)),
+        );
+  }, [sharing, centre, target, box, problemOf]);
 
   const turn = async (on: boolean) => {
     setBusy(true);
+    setProblem(null);
     try {
       if (!on) {
         await geofence().stop(box);
@@ -378,6 +395,8 @@ function LocationPart({
       setAccess(allowed);
       if (allowed !== 'always') return;
       setTarget(await geofence().start(box, centre));
+    } catch (err) {
+      setProblem(problemOf(err));
     } finally {
       setBusy(false);
     }
@@ -385,8 +404,11 @@ function LocationPart({
   const radius = async (metres: number) => {
     if (!centre) return;
     setBusy(true);
+    setProblem(null);
     try {
       setTarget(await geofence().start(box, centre, metres));
+    } catch (err) {
+      setProblem(problemOf(err));
     } finally {
       setBusy(false);
     }
@@ -434,6 +456,13 @@ function LocationPart({
               <HomeSmallButton label={w.openSettings} onPress={() => phone().openHomeLocationSettings()} />
             </View>
           ) : null}
+        </View>
+      ) : null}
+      {problem ? (
+        <View style={{ paddingHorizontal: 16, paddingBottom: 14 }} accessibilityLiveRegion="polite">
+          <Text size={13} lh={1.4} color={theme.colors.warnText}>
+            {problem}
+          </Text>
         </View>
       ) : null}
       {on && target ? (

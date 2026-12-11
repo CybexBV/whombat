@@ -127,15 +127,16 @@ async function streamResourceOnce(
   const stream = await session.openResource(ref, options.signal ? { signal: options.signal } : {});
   const onAbort = () => stream.cancel();
   options.signal?.addEventListener('abort', onAbort, { once: true });
-  const out = api.open(part, 'w');
+  let out: FileHandleLike | null = null;
   let closed = false;
   const closeOut = () => {
-    if (closed) return;
+    if (closed || !out) return;
     closed = true;
     out.close();
   };
   let written = 0;
   try {
+    out = api.open(part, 'w');
     if (options.signal?.aborted) {
       stream.cancel();
       throw abortError(options.signal);
@@ -157,6 +158,7 @@ async function streamResourceOnce(
     await api.move(part, target);
     return target;
   } catch (error) {
+    stream.cancel();
     closeOut();
     api.remove(part);
     throw error;
@@ -242,7 +244,11 @@ export async function resourceToCacheFile(
     };
     const onAbort = () => {
       if (!release()) return;
-      if (current.waiters === 0) current.controller.abort(signal.reason);
+      if (current.waiters === 0) {
+        // Evict immediately so a quick reopen does not inherit the cancelled in-flight download.
+        if (active.get(target) === current) active.delete(target);
+        current.controller.abort(signal.reason);
+      }
       reject(abortError(signal));
     };
     signal.addEventListener('abort', onAbort, { once: true });
@@ -274,15 +280,16 @@ async function streamRangeOnce(
   });
   const onAbort = () => stream.cancel();
   where.signal?.addEventListener('abort', onAbort, { once: true });
-  const out = api.open(part, 'w');
+  let out: FileHandleLike | null = null;
   let closed = false;
   const closeOut = () => {
-    if (closed) return;
+    if (closed || !out) return;
     closed = true;
     out.close();
   };
   let written = 0;
   try {
+    out = api.open(part, 'w');
     if (where.signal?.aborted) {
       stream.cancel();
       throw abortError(where.signal);
@@ -305,6 +312,7 @@ async function streamRangeOnce(
     await api.move(part, where.target);
     return where.target;
   } catch (error) {
+    stream.cancel();
     closeOut();
     api.remove(part);
     throw error;

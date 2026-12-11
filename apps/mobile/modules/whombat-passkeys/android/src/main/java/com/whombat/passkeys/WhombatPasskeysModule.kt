@@ -32,6 +32,7 @@ import androidx.credentials.exceptions.publickeycredential.SignalCredentialState
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.util.Collections
 import java.util.concurrent.Executors
 
 /**
@@ -51,9 +52,20 @@ import java.util.concurrent.Executors
  */
 class WhombatPasskeysModule : Module() {
   private val executor = Executors.newSingleThreadExecutor()
+  private val activeSignals: MutableSet<CancellationSignal> = Collections.synchronizedSet(mutableSetOf())
 
   override fun definition() = ModuleDefinition {
     Name("WhombatPasskeys")
+
+    OnDestroy {
+      val signals = synchronized(activeSignals) {
+        val copy = activeSignals.toList()
+        activeSignals.clear()
+        copy
+      }
+      signals.forEach { it.cancel() }
+      executor.shutdownNow()
+    }
 
     /** Credential Manager offers passkeys from Android 9 (API 28) with Google Play services. */
     Function("isSupported") { Build.VERSION.SDK_INT >= 28 }
@@ -71,18 +83,22 @@ class WhombatPasskeysModule : Module() {
         return@AsyncFunction
       }
       val manager = CredentialManager.create(activity)
+      val signal = CancellationSignal()
+      activeSignals.add(signal)
       manager.createCredentialAsync(
         activity,
         CreatePublicKeyCredentialRequest(requestJson),
-        CancellationSignal(),
+        signal,
         executor,
         object : CredentialManagerCallback<CreateCredentialResponse, CreateCredentialException> {
           override fun onResult(result: CreateCredentialResponse) {
+            activeSignals.remove(signal)
             if (result is CreatePublicKeyCredentialResponse) promise.resolve(result.registrationResponseJson)
             else promise.reject("failed", "Not a passkey.", null)
           }
 
           override fun onError(e: CreateCredentialException) {
+            activeSignals.remove(signal)
             val code = when {
               e is CreateCredentialCancellationException -> "cancelled"
               e is CreatePublicKeyCredentialDomException && e.domError is InvalidStateError -> "exists"
@@ -113,19 +129,23 @@ class WhombatPasskeysModule : Module() {
       }
       val manager = CredentialManager.create(activity)
       val request = GetCredentialRequest(listOf(GetPublicKeyCredentialOption(requestJson)))
+      val signal = CancellationSignal()
+      activeSignals.add(signal)
       manager.getCredentialAsync(
         activity,
         request,
-        CancellationSignal(),
+        signal,
         executor,
         object : CredentialManagerCallback<GetCredentialResponse, GetCredentialException> {
           override fun onResult(result: GetCredentialResponse) {
+            activeSignals.remove(signal)
             val credential = result.credential
             if (credential is PublicKeyCredential) promise.resolve(credential.authenticationResponseJson)
             else promise.reject("failed", "Not a passkey.", null)
           }
 
           override fun onError(e: GetCredentialException) {
+            activeSignals.remove(signal)
             val code = when {
               e is GetCredentialCancellationException -> "cancelled"
               e is NoCredentialException -> "none"
