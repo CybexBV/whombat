@@ -2,12 +2,14 @@
  * The Inbox tab, and with All Whombats on, every Whombat's Inbox as one: each Whombat's own Inbox view
  * (`phoneInboxList`), put together group by group (`mergeInboxViews`), drawn by the Inbox's own groups and rows with
  * the Whombat's dot and name first on each row's meta line. A row sits in its Whombat's providers, so its buttons,
- * swipes and sheet act there; what it opens opens on that Whombat. Over the groups one calm line names a Whombat that
- * can't be reached, and one says when a part of a list couldn't be read.
+ * swipes and sheet act there; what it opens opens on that Whombat. The person's homes add their problems among them
+ * while the Inbox shows (`homes.tsx`), each row opening the home's page for it. Over the groups one calm line names a
+ * Whombat that can't be reached, and one says when a part of a list couldn't be read.
  */
+import { useIsFocused } from '@react-navigation/native';
 import type { NeedsYouButton, NeedsYouListRow } from '@whombat/client';
 import { needsYouWords } from '@whombat/client';
-import { type MergedInboxRow, mergeInboxViews } from '@whombat/client/unified';
+import { homeStandIn, type MergedInboxEntry, mergeInboxViews } from '@whombat/client/unified';
 import type { NeedsYouItem } from '@whombat/core';
 import { useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
@@ -30,6 +32,7 @@ import { closeSwipeRows } from '../ui/swipeRow';
 import { TabTop } from '../ui/topRow';
 import { UnreachableLine, useRowWhombats } from './AllChat';
 import { type InboxList, useAllData } from './dataContext';
+import { HomeInboxRowItem, useAllHomeRows } from './homes';
 import { useAllOn } from './host';
 import { unreachableLine } from './model';
 import { openHrefOn, RowScope } from './scope';
@@ -59,42 +62,56 @@ function AllInboxScreen() {
         : [],
     [data],
   );
+  // The homes are read only while the Inbox is the screen in front.
+  const homes = useAllHomeRows(useIsFocused());
   const merged = useMemo(
     () =>
       mergeInboxViews(
         lists.flatMap((l) => (l.view ? [{ device: l.device, assistant: l.assistant, view: l.view }] : [])),
         rawLocale,
+        homes.rows,
       ),
-    [lists, rawLocale],
+    [lists, rawLocale, homes.rows],
   );
-  // Each row's Whombat, by the row itself: the rows of different Whombats are different objects.
-  const entries = useMemo(() => {
-    const out = new Map<NeedsYouListRow, MergedInboxRow>();
-    for (const g of merged.groups) for (const r of g.rows) out.set(r.row, r);
-    return out;
+  // Each row's Whombat or home, by the row itself: the rows of different Whombats are different objects, and a home's
+  // row stands in the group as its own (`homeStandIn`), drawn as the home's row.
+  const { entries, groups, firsts } = useMemo(() => {
+    const out = new Map<NeedsYouListRow, MergedInboxEntry>();
+    const first = new Set<NeedsYouListRow>();
+    const shown = merged.groups.map((g) => {
+      const rows = g.entries.map((e) => {
+        const row = e.kind === 'home' ? homeStandIn(e.home) : e.row;
+        out.set(row, e);
+        return row;
+      });
+      if (rows[0] && !g.fold) first.add(rows[0]);
+      return { ...g, rows };
+    });
+    return { entries: out, groups: shown, firsts: first };
   }, [merged]);
-  const groups = useMemo(
-    () => merged.groups.map((g) => ({ ...g, rows: g.rows.map((r) => r.row) })),
-    [merged],
-  );
+  const deviceOf = (row: NeedsYouListRow): string | null => {
+    const entry = entries.get(row);
+    return entry?.kind === 'box' ? entry.device : null;
+  };
   const listOf = (row: NeedsYouListRow): InboxList | null => {
-    const device = entries.get(row)?.device;
+    const device = deviceOf(row);
     return (device && data?.inboxes.get(device)) || null;
   };
   const each = useMemo<InboxRowEach>(
     () => ({
       key: (row) => entries.get(row)?.key ?? row.id,
       tag: (row) => {
-        const device = entries.get(row)?.device;
-        return device ? (tags.get(device) ?? null) : null;
+        const entry = entries.get(row);
+        return entry?.kind === 'box' ? (tags.get(entry.device) ?? null) : null;
       },
       wrap: (row, node) => {
-        const device = entries.get(row)?.device;
-        const scope = device ? (data?.inboxes.get(device)?.scope ?? null) : null;
+        const entry = entries.get(row);
+        if (entry?.kind === 'home') return <HomeInboxRowItem row={entry.home} first={firsts.has(row)} />;
+        const scope = entry ? (data?.inboxes.get(entry.device)?.scope ?? null) : null;
         return <RowScope scope={scope}>{node}</RowScope>;
       },
     }),
-    [entries, tags, data],
+    [entries, firsts, tags, data],
   );
 
   // The sheet keeps its Whombat while it closes, so it slides away in the same place.
@@ -123,6 +140,7 @@ function AllInboxScreen() {
   const [pulling, setPulling] = useState(false);
   const refresh = (only: readonly InboxList[] = lists) => {
     setPulling(true);
+    if (only === lists) homes.refresh();
     void Promise.allSettled(only.map((l) => l.refetch())).then(() => setPulling(false));
   };
 
