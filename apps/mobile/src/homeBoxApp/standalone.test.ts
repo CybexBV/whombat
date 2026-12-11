@@ -79,10 +79,10 @@ describe('the Home-only pages', () => {
 
 describe('Your Whombats’ homes', () => {
   const rows = (list: OwnHomeBox[]) =>
-    manageHomeRows({ whombats: [], own: list, app: 'phone', prefer: null, locale: 'en' });
+    manageHomeRows({ own: list, app: 'phone', locale: 'en' });
 
   it('opens a home the phone reaches on the home network or through its own Link, on its own pages', () => {
-    expect(rows([own()]).map((r) => [r.box, r.opens, r.openIn])).toEqual([[BOX, true, null]]);
+    expect(rows([own()]).map((r) => [r.box, r.opens])).toEqual([[BOX, true]]);
     expect(rows([own({ address: null, ownLink: true, host: 'linden.whombat.app' })])[0]?.opens).toBe(true);
   });
 

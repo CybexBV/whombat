@@ -193,6 +193,31 @@ describe('Whombat Home on the phone', () => {
     pool.snapshots = [];
   });
 
+  it('shows what waits on a home beside its row, and the tick on the open one', async () => {
+    const base = {
+      name: 'Linden Lane',
+      state: 'ready' as const,
+      reachable: false,
+      reach: 'unknown' as const,
+      dot: 'off' as const,
+      opens: true,
+      line: 'Whombat Home',
+      label: 'Linden Lane, Whombat Home, 3 waiting for you',
+    };
+    const screen = await renderOnPhone(
+      <HomeBoxSwitchRows
+        rows={[
+          { ...base, box: 'hbx-one', here: false, waiting: 3 },
+          { ...base, box: 'hbx-two', here: true, waiting: 5 },
+        ]}
+        onOpen={() => {}}
+      />,
+    );
+    expect(screen.texts()).toContain('3');
+    // The open home has its tick, not a count.
+    expect(screen.texts()).not.toContain('5');
+  });
+
   it('doesn’t open a Home box whose join waits for the owner’s yes', async () => {
     const waiting: HomeSwitchRow = {
       box: 'hbx-waiting',
@@ -205,7 +230,7 @@ describe('Whombat Home on the phone', () => {
       opens: false,
       line: W.menu.waiting,
       label: `Linden Lane, ${W.menu.waiting}`,
-      via: null,
+      waiting: 0,
     };
     const screen = await renderOnPhone(<HomeBoxSwitchRows rows={[waiting]} onOpen={() => {}} />);
     const row = screen.all('Pressable').find((n) => n.props.testID === 'homebox-hbx-waiting');

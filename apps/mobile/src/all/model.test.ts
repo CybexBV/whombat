@@ -1,4 +1,5 @@
 /** All Whombats on the phone: the sheet, the tabs, one Chat list, who answers and how a tap reaches another Whombat. */
+import { homeBoxEntries } from '@whombat/client/home-box/v2';
 import type { ApplianceSummary, KnownAppliance, SwitcherRow } from '@whombat/client/managed';
 import type { WhombatPoolSnapshot } from '@whombat/client/unified';
 import { DEFAULT_AGENT_NAME } from '@whombat/core';
@@ -183,6 +184,50 @@ describe('sheetView', () => {
     });
     // Nothing known yet: no badge rather than a guess.
     expect(sheetView(input).rows.every((r) => r.agent === null)).toBe(true);
+  });
+});
+
+describe('the sheet with homes', () => {
+  const homes = homeBoxEntries({
+    own: [
+      {
+        box: 'hbx_linden',
+        fingerprint: 'fp-linden',
+        name: 'Linden Lane',
+        handle: 'kxqmtr',
+        address: '10.100.20.40',
+        ownLink: false,
+        joined: '2026-12-01T10:00:00.000Z',
+      },
+    ],
+    app: 'phone',
+  });
+  const input = {
+    rows: [row('home', 'Home', { here: true }), row('support', 'Support')],
+    all: false,
+    pool: null,
+    waitingHere: 1,
+    waitingOther: (d: string) => (d === 'support' ? 2 : d === 'home' ? 4 : 0),
+    known: () => known(),
+    homes,
+    homeWaiting: () => 3,
+    locale: 'en',
+  };
+
+  it('lists the homes after the Whombats, each with its count, and adds them up on the name button', () => {
+    const view = sheetView(input);
+    expect(view.homes.map((h) => [h.box, h.here, h.waiting])).toEqual([['hbx_linden', false, 3]]);
+    expect(view.button).toMatchObject({ kind: 'whombat', count: 2 + 3 });
+    // Manage says “boxes” once there are both kinds.
+    expect(view.manage).not.toBe(sheetView({ ...input, homes: [] }).manage);
+  });
+
+  it('inside a home ticks the home, and the Whombat under its pages counts what it sent', () => {
+    const view = sheetView({ ...input, home: 'hbx_linden' });
+    expect(view.homes[0]?.here).toBe(true);
+    expect(view.rows.some((r) => r.here)).toBe(false);
+    expect(view.rows.find((r) => r.device === 'home')?.waiting).toBe(4);
+    expect(view.button).toMatchObject({ kind: 'home', name: 'Linden Lane', count: 4 + 2 });
   });
 });
 

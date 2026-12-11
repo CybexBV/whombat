@@ -64,6 +64,8 @@ interface NativeWhombatLive {
   launchPushTap?(): string | null;
   /** Android: epoch ms of the last managed push received. */
   lastGenericPushAt?(): number | null;
+  /** Android: which box sent a push, by its code, for the box's name before the title (`{ code: name }` as JSON). */
+  setPushNames?(namesJson: string): void;
   /** Android: what holds notifications back beyond the app-wide permission. */
   deliveryStatus?(): Partial<DeliveryStatus>;
   /** Android: a settings page for one of those; false when none opened. */
@@ -227,6 +229,19 @@ export const WhombatLive = {
   /** Android: when the last managed push arrived (epoch ms), whether or not the app ran. */
   lastGenericPushAt(): number | null {
     return native?.lastGenericPushAt?.() ?? null;
+  },
+
+  /**
+   * Android: the person's boxes by the code their pushes carry, so a notification with a preview starts with its box's
+   * name when there is more than one (`{}` when there is one). Kept on the phone for pushes that come while the app is
+   * closed; never sent anywhere.
+   */
+  setPushNames(names: Record<string, string>): void {
+    try {
+      native?.setPushNames?.(JSON.stringify(names));
+    } catch {
+      // An older build without it: the titles stay as they come.
+    }
   },
 
   /**
