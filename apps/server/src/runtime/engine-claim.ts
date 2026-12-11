@@ -24,9 +24,9 @@ import {
   type RunnerStatus,
   type UnrunnableCause,
 } from '@whombat/core';
-import { and, eq, inArray, isNull, lte, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { clientJustInstalled } from '../clients/service';
-import { dispatches, principals } from '../db/schema/index';
+import { burrows, dispatches, principals } from '../db/schema/index';
 import { type GatewayRoute, gatewayRoute, recordGatewayRoute, sessionOnOtherRoute } from '../gateway/claim';
 import { loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
@@ -152,12 +152,31 @@ export function unrunnableEngineCause(input: {
   return { kind: 'no_provider' };
 }
 
+// A runner without Hermes can take ChatGPT through the HTTP gateway only. Its heartbeat
+// reports switches across the box, so use this turn's burrow for scheduling and the sweep.
+export function runnersForRoute(
+  runners: readonly RunnerCapability[],
+  provider: string,
+  codexGateway: boolean,
+) {
+  if (provider !== 'codex' || codexGateway) return runners;
+  return runners.map((runner) =>
+    runner.engines.includes('hermes')
+      ? runner
+      : {
+          ...runner,
+          providers: runner.providers.filter((p) => p !== 'codex'),
+        },
+  );
+}
+
 /** SQL filter applied only for a Digger-only runner so unsupported turns cannot starve its claim window. */
 export function diggerCandidateSql() {
   return and(
     inArray(dispatches.mode, [...DIGGER_PARITY_MODES]),
     inArray(dispatches.trigger, [...DIGGER_PARITY_TRIGGERS]),
     inArray(turnProviderSql, [...DIGGER_PARITY_PROVIDERS]),
+    sql`(${turnProviderSql} <> 'codex' OR ${burrows.aiGateway}->>'codex' = 'true')`,
   );
 }
 
@@ -168,6 +187,7 @@ export type ClaimRouteOutcome =
       gatewayFallback: GatewayFallbackContext | null;
       diggerStage?: DiggerRouteStage;
     }
+  | { kind: 'requeue' }
   | { kind: 'refused'; code: GatewayRefusalCode; text: string };
 
 /**
@@ -178,9 +198,13 @@ export async function resolveClaimRouteAndEngine(
   services: Services,
   row: DispatchRow,
   providers: readonly AgentProvider[],
-  _claimingEngines: readonly AgentEngine[],
+  claimingEngines: readonly AgentEngine[],
 ): Promise<ClaimRouteOutcome> {
-  const route: GatewayRoute = await gatewayRoute(services, services.db, row, providers);
+  const ownProviders = claimingEngines.includes('hermes')
+    ? providers
+    : providers.filter((p) => p !== 'codex');
+  const route: GatewayRoute = await gatewayRoute(services, services.db, row, ownProviders);
+  if (route.kind === 'requeue') return route;
   if (route.kind === 'refused') return route;
 
   const gateway = route.kind === 'gateway' ? route.context : null;
@@ -240,8 +264,10 @@ export async function findUnrunnableDispatches(
     .select({
       d: dispatches,
       provider: turnProviderSql,
+      aiGateway: burrows.aiGateway,
     })
     .from(dispatches)
+    .innerJoin(burrows, eq(burrows.id, dispatches.burrowId))
     .innerJoin(principals, eq(principals.id, dispatches.agentId))
     .where(
       and(
@@ -256,7 +282,7 @@ export async function findUnrunnableDispatches(
     const provider = row.provider as AgentProvider;
     const eligible = diggerEligible({ mode: row.d.mode, trigger: row.d.trigger, provider });
     const cause = unrunnableEngineCause({
-      runners,
+      runners: runnersForRoute(runners, provider, row.aiGateway?.codex === true),
       provider,
       eligible,
       hermesProblem,

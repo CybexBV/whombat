@@ -538,6 +538,10 @@ describe('Digger pilot server behavior', () => {
         .update(burrows)
         .set({ aiGateway: { connectionId: 'con_missing_gateway', claude: true, codex: false } })
         .where(eq(burrows.id, t.burrowId));
+      // A runner with gateway-only ChatGPT cannot borrow the person's sign-in as a fallback.
+      await say(IDS.mara, IDS.dmDusty, 'No personal ChatGPT helper here', root);
+      expect(await claim({ runnerId: 'rnr_gateway_only', engines: ['digger'] })).toBeNull();
+
       await say(IDS.mara, IDS.dmDusty, 'Falls back to codex on Digger', root);
       const fb = await mustClaim({ runnerId: 'rnr_both', engines: ['hermes', 'digger'] });
       expect(fb.dispatch.engine).toBe('digger');
@@ -834,51 +838,54 @@ describe('Digger pilot server behavior', () => {
     expect(existsSync(restoredFiles.writePaths[0] as string)).toBe(false);
   });
 
-  it('handles Digger-only runners and marks unrunnable provider turns in sweepUnrunnable', async () => {
-    await clearQueuedDispatches();
-    await setDiggerSwitch(false);
+  it.each<{ providers: AgentProvider[] }>([{ providers: ['claude'] }, { providers: ['claude', 'codex'] }])(
+    'sweeps own ChatGPT turns when Digger alone advertises $providers',
+    async ({ providers }) => {
+      await clearQueuedDispatches();
+      await setDiggerSwitch(false);
 
-    // Clear all previous runners so ONLY a Digger-only Claude runner is connected.
-    (t.services.runtime as unknown as { runners: Map<string, unknown> }).runners.clear();
-    // Register Digger-only runner and set server startedAt in the past so sweepUnrunnable does not defer.
-    await claim({ runnerId: 'rnr_digger_only', providers: ['claude'], engines: ['digger'], waitMs: 0 });
-    (t.services.runtime as unknown as { startedAt: number }).startedAt = 0;
+      // Clear all previous runners so ONLY a Digger-only runner is connected.
+      (t.services.runtime as unknown as { runners: Map<string, unknown> }).runners.clear();
+      // Register Digger-only runner and set server startedAt in the past so sweepUnrunnable does not defer.
+      await claim({ runnerId: 'rnr_digger_only', providers, engines: ['digger'], waitMs: 0 });
+      (t.services.runtime as unknown as { startedAt: number }).startedAt = 0;
 
-    // Queue an older Codex automation turn (unrunnable for a Claude-only runner) and a newer Claude turn:
-    // the Digger-only Claude runner skips the Codex turn and claims the Claude turn.
-    const codexId = newId('dispatch');
-    const oldTime = new Date(t.services.clock().getTime() - 60_000);
-    await t.services.db.insert(dispatches).values({
-      id: codexId,
-      burrowId: t.burrowId,
-      agentId: IDS.dusty,
-      trigger: 'automation',
-      mode: 'reply',
-      conversationId: IDS.billing,
-      threadRootId: null,
-      runtime: { provider: 'codex' },
-      state: 'queued',
-      onBehalfOfAccountId: ownerAccountId,
-      createdAt: oldTime,
-    });
-    const diggerRoot = await say(IDS.mara, IDS.dmDusty, 'Digger-only runner can take this');
-    const claimed = await mustClaim({
-      runnerId: 'rnr_digger_only',
-      providers: ['claude'],
-      engines: ['digger'],
-    });
-    expect(claimed.dispatch.threadRootId).toBe(diggerRoot);
-    expect(claimed.dispatch.engine).toBe('digger');
-    await complete(claimed, { outcome: 'done', providerSessionId: 'digger:only-runner' });
+      // Queue an older Codex automation turn (unrunnable for a runner without the ChatGPT helper) and a newer Claude turn:
+      // the Digger-only runner skips the Codex turn and claims the Claude turn.
+      const codexId = newId('dispatch');
+      const oldTime = new Date(t.services.clock().getTime() - 60_000);
+      await t.services.db.insert(dispatches).values({
+        id: codexId,
+        burrowId: t.burrowId,
+        agentId: IDS.dusty,
+        trigger: 'automation',
+        mode: 'reply',
+        conversationId: IDS.billing,
+        threadRootId: null,
+        runtime: { provider: 'codex' },
+        state: 'queued',
+        onBehalfOfAccountId: ownerAccountId,
+        createdAt: oldTime,
+      });
+      const diggerRoot = await say(IDS.mara, IDS.dmDusty, 'Digger-only runner can take this');
+      const claimed = await mustClaim({
+        runnerId: 'rnr_digger_only',
+        providers,
+        engines: ['digger'],
+      });
+      expect(claimed.dispatch.threadRootId).toBe(diggerRoot);
+      expect(claimed.dispatch.engine).toBe('digger');
+      await complete(claimed, { outcome: 'done', providerSessionId: 'digger:only-runner' });
 
-    // Digger-only Claude runner cannot claim the Codex automation turn; sweepUnrunnable answers it as unrunnable.
-    expect(
-      await claim({ runnerId: 'rnr_digger_only', providers: ['claude'], engines: ['digger'], waitMs: 0 }),
-    ).toBeNull();
-    await t.services.runtime.sweepUnrunnable();
-    const [codexRow] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, codexId));
-    expect(codexRow).toMatchObject({ state: 'failed', error: 'unrunnable:provider' });
-  });
+      // Digger-only runner cannot claim the Codex automation turn; sweepUnrunnable answers it as unrunnable.
+      expect(
+        await claim({ runnerId: 'rnr_digger_only', providers, engines: ['digger'], waitMs: 0 }),
+      ).toBeNull();
+      await t.services.runtime.sweepUnrunnable();
+      const [codexRow] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, codexId));
+      expect(codexRow).toMatchObject({ state: 'failed', error: 'unrunnable:provider' });
+    },
+  );
 
   it('handles 529 retry backoff and limits, 429 usage_limit honest failure, and multi-session Clear chats with late-report suppression', async () => {
     await clearQueuedDispatches();

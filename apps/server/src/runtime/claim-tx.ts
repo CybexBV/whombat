@@ -3,13 +3,19 @@
  */
 import type { AgentEngine, AgentProvider } from '@whombat/core';
 import { and, asc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
-import { dispatches, principals, runs } from '../db/schema/index';
+import { burrows, dispatches, principals, runs } from '../db/schema/index';
 import { loadMessageRow } from '../read/messages';
 import type { Services } from '../services';
 import { publishDispatch } from './activity';
 import { cappedAtClaim, hiddenAtClaim } from './asker';
 import type { DispatchRow } from './context';
-import { decideClaimEngine, diggerCandidateSql, diggerEligible, type RunnerCapability } from './engine-claim';
+import {
+  decideClaimEngine,
+  diggerCandidateSql,
+  diggerEligible,
+  type RunnerCapability,
+  runnersForRoute,
+} from './engine-claim';
 import { requeueSuperseded } from './failure';
 import { outsidersWrote } from './outsiders-marks';
 import { holdsItsPlace, outsidersTurnsInFlight, placeKey } from './places';
@@ -73,8 +79,10 @@ export async function claimDispatchInTx(params: ClaimTxParams): Promise<ClaimedP
         .select({
           d: dispatches,
           provider: turnProviderSql,
+          aiGateway: burrows.aiGateway,
         })
         .from(dispatches)
+        .innerJoin(burrows, eq(burrows.id, dispatches.burrowId))
         .innerJoin(principals, eq(principals.id, dispatches.agentId))
         .where(
           and(
@@ -92,7 +100,7 @@ export async function claimDispatchInTx(params: ClaimTxParams): Promise<ClaimedP
     for (let page = 0; page < CLAIM_MAX_PAGES; page++) {
       const candidates = await fetchPage(cursor);
       if (candidates.length === 0) return null;
-      for (const { d, provider } of candidates) {
+      for (const { d, provider, aiGateway } of candidates) {
         const pair = placeKey(d);
         if (taken.has(pair)) continue;
         taken.add(pair);
@@ -152,7 +160,7 @@ export async function claimDispatchInTx(params: ClaimTxParams): Promise<ClaimedP
           eligible,
           provider: provider as AgentProvider,
           claimingEngines,
-          connectedRunners,
+          connectedRunners: runnersForRoute(connectedRunners, provider, aiGateway?.codex === true),
         });
         if (!engine) continue;
         const ctx = { tx, services, background: txSession.background.bind(txSession), now };
