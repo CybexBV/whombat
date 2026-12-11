@@ -1,7 +1,7 @@
 {
   "runtimePnpm": {
     "hash": "sha256-MMjEaOsiIRGtmGChrq48tY2gG2IEtsSQjylOwoob71E=",
-    "digest": "5dacfd4c191cbe740d445fde7e768b5a586ea3a6c9cfe509d58072073d7f9007",
+    "digest": "38a64a66d7d41748eb0cd8470ce927572774f3cbb296fe16bc568a17add6fc43",
     "fetcherVersion": 4,
     "pnpmWorkspaces": [
       "@whombat/package...",
@@ -15,7 +15,7 @@
   },
   "applianceGo": {
     "hash": "sha256-diiD1DtlNcN9NAQHyavoSC3RrE/M03BQk2l7FWJ/TAA=",
-    "digest": "36891bddaad0f38ccbc323664798869503ddf6c407f7ca9fdb0dc6eafe52d44b"
+    "digest": "8720b32e4c4767e7fe12430213cd35e630db236f4d5550c591a1c77744f4360f"
   },
   "hostsGo": {
     "hash": "sha256-EJhkNgSFqAvXGoBUAkiNo0FpJtnfUfkFtLwAXuazeZI=",

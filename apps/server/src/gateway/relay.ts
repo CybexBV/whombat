@@ -148,7 +148,7 @@ async function relay(services: Services, req: FastifyRequest, reply: FastifyRepl
   if (!usable) return refuse(reply, provider, 502, `${name} has no key Whombat can send.`);
 
   // The relay's calls keep a long turn's token alive, as its MCP calls do (essentials-agents.md EA-04).
-  await slideAgentToken(services, dispatch.id).catch((err: unknown) =>
+  await slideAgentToken(services, dispatch).catch((err: unknown) =>
     services.log.warn({ err: String(err), dispatchId: dispatch.id }, 'could not slide an agent token'),
   );
 

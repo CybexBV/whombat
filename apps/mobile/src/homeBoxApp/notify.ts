@@ -14,9 +14,9 @@ import {
   homeBoxOfPushFrom,
   homeNotifySpoken,
   registerHomeNotify,
-  unregisterHomeNotify,
+  removeHomeNotify,
 } from '@whombat/client/home-box-app';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { SecretStore } from '../managed/keys';
 import type { NativePush, PushAsk } from '../managed/push';
 
@@ -24,6 +24,8 @@ import type { NativePush, PushAsk } from '../managed/push';
 export interface SavedHomePhonePush {
   /** The person turned messages off on this phone. */
   off?: boolean;
+  /** An unregister request has not yet been confirmed by the Home box and should be retried when next reachable. */
+  pendingUnregister?: boolean;
   /** The id control knows the Home box by; absent while its own Link is off. */
   device?: string;
 }
@@ -115,6 +117,34 @@ export async function registerHomePhonePush(input: {
 
 /** Where this phone stands in each session: the pages of one Home box share one session, and register once in it. */
 const known = new WeakMap<object, HomeNotifyHere>();
+/** Per-box serial queue so enable, disable, auto-register and forget never race across mounted screens. */
+const boxQueues = new Map<string, Promise<unknown>>();
+/** Monotonic generation per box so an in-flight registration superseded by disable/forget cannot overwrite state. */
+const boxGenerations = new Map<string, number>();
+/** Mounted screens watching the same Home box share state transitions immediately. */
+const boxListeners = new Map<string, Set<(next: HomeNotifyHere) => void>>();
+
+function bumpBoxGen(box: string): number {
+  const next = (boxGenerations.get(box) ?? 0) + 1;
+  boxGenerations.set(box, next);
+  return next;
+}
+
+function serialBoxOp<T>(box: string, work: () => Promise<T>): Promise<T> {
+  const prev = boxQueues.get(box) ?? Promise.resolve();
+  const run = prev.then(work, work);
+  const settled = run.catch(() => {});
+  boxQueues.set(box, settled);
+  void settled.finally(() => {
+    if (boxQueues.get(box) === settled) boxQueues.delete(box);
+  });
+  return run;
+}
+
+function publishBoxState(box: string, sessionKey: object | null, next: HomeNotifyHere): void {
+  if (sessionKey) known.set(sessionKey, next);
+  for (const listener of boxListeners.get(box) ?? []) listener(next);
+}
 
 export interface HomePhoneNotify {
   state: HomeNotifyHere;
@@ -139,28 +169,39 @@ export function useHomePhoneNotify(input: {
   const [state, setShown] = useState<HomeNotifyHere>(
     () => (sessionKey && known.get(sessionKey)) || { status: 'off' },
   );
-  const running = useRef(false);
   const spoken = !!push && homeNotifySpoken(session?.api);
-  const setState = useCallback(
-    (next: HomeNotifyHere) => {
-      if (sessionKey) known.set(sessionKey, next);
-      setShown(next);
-    },
-    [sessionKey],
-  );
+
+  useEffect(() => {
+    let listeners = boxListeners.get(box);
+    if (!listeners) {
+      listeners = new Set();
+      boxListeners.set(box, listeners);
+    }
+    listeners.add(setShown);
+    return () => {
+      listeners.delete(setShown);
+      if (listeners.size === 0) boxListeners.delete(box);
+    };
+  }, [box]);
 
   const register = useCallback(
-    async (ask: PushAsk) => {
-      if (!push || running.current) return;
-      running.current = true;
-      setShown((s) => (s.status === 'on' ? s : { status: 'registering' }));
-      try {
-        setState(await registerHomePhonePush({ push, app, box, ask }));
-      } finally {
-        running.current = false;
-      }
+    (ask: PushAsk, explicitGen?: number) => {
+      if (!push) return Promise.resolve();
+      const gen = explicitGen ?? boxGenerations.get(box) ?? 0;
+      return serialBoxOp(box, async () => {
+        if (gen !== (boxGenerations.get(box) ?? 0)) return;
+        const saved = await push.store.get(box);
+        if (saved?.off) {
+          publishBoxState(box, sessionKey, { status: 'off' });
+          return;
+        }
+        publishBoxState(box, sessionKey, { status: 'registering' });
+        const result = await registerHomePhonePush({ push, app, box, ask });
+        if (gen !== (boxGenerations.get(box) ?? 0)) return;
+        publishBoxState(box, sessionKey, result);
+      });
     },
-    [push, app, box, setState],
+    [push, app, box, sessionKey],
   );
 
   useEffect(() => {
@@ -170,7 +211,19 @@ export function useHomePhoneNotify(input: {
       const saved = await push.store.get(box);
       if (!alive) return;
       if (saved?.off) {
-        setState({ status: 'off' });
+        publishBoxState(box, sessionKey, { status: 'off' });
+        if (saved.pendingUnregister) {
+          void serialBoxOp(box, async () => {
+            const cur = await push.store.get(box);
+            if (!cur?.off || !cur.pendingUnregister) return;
+            try {
+              await removeHomeNotify(app);
+              await push.store.set(box, { off: true });
+            } catch {
+              // Retry on the next open session.
+            }
+          });
+        }
         return;
       }
       const was = known.get(sessionKey);
@@ -182,12 +235,12 @@ export function useHomePhoneNotify(input: {
       const plan = await push.start().catch(() => 'register' as const);
       if (!alive) return;
       if (plan === 'register' || plan === 'quietly') await register(plan === 'quietly' ? 'quietly' : 'look');
-      else setState({ status: 'off' });
+      else publishBoxState(box, sessionKey, { status: 'off' });
     })();
     return () => {
       alive = false;
     };
-  }, [push, spoken, sessionKey, box, register, setState]);
+  }, [push, spoken, sessionKey, box, app, register]);
 
   useEffect(() => {
     if (!push || !spoken) return;
@@ -202,26 +255,64 @@ export function useHomePhoneNotify(input: {
   return {
     state,
     enable: () => {
-      void push.store.set(box, {}).then(() => register('ask'));
+      const gen = bumpBoxGen(box);
+      void serialBoxOp(box, async () => {
+        if (gen !== (boxGenerations.get(box) ?? 0)) return;
+        await push.store.set(box, {});
+        publishBoxState(box, sessionKey, { status: 'registering' });
+        const result = await registerHomePhonePush({ push, app, box, ask: 'ask' });
+        if (gen !== (boxGenerations.get(box) ?? 0)) return;
+        publishBoxState(box, sessionKey, result);
+      });
     },
-    async disable() {
-      setState({ status: 'off' });
-      await push.store.set(box, { off: true });
-      await unregisterHomeNotify(app);
+    disable() {
+      const gen = bumpBoxGen(box);
+      return serialBoxOp(box, async () => {
+        const existing = await push.store.get(box);
+        // Record the person's Off choice and mark unregister pending until the Home box confirms it.
+        await push.store.set(box, {
+          ...(existing?.device ? { device: existing.device } : {}),
+          off: true,
+          pendingUnregister: true,
+        });
+        await removeHomeNotify(app);
+        if (gen !== (boxGenerations.get(box) ?? 0)) return;
+        await push.store.set(box, { off: true });
+        publishBoxState(box, sessionKey, { status: 'off' });
+      });
     },
     openSettings: () => push.openSettings(),
   };
 }
 
-/** Leaving or forgetting a Home box: this phone's messages from it stop, and the phone forgets its record. */
+/**
+ * Leaving or forgetting a Home box: stops this phone's messages from it and clears sender routing. When the Home box
+ * is unreachable (or no session is open), retains a pending unregister so a future session still removes it.
+ */
 export async function forgetHomePhonePush(
   push: HomePhonePush | null | undefined,
-  app: HomeAppApi,
+  app: HomeAppApi | null | undefined,
   box: string,
 ): Promise<void> {
   if (!push) return;
-  await unregisterHomeNotify(app);
-  await push.store.set(box, null);
+  bumpBoxGen(box);
+  await serialBoxOp(box, async () => {
+    if (app) {
+      try {
+        await removeHomeNotify(app);
+        await push.store.set(box, null);
+        return;
+      } catch {
+        // Fall through to mark pendingUnregister below.
+      }
+    }
+    const existing = await push.store.get(box);
+    if (existing && (!existing.off || existing.device || existing.pendingUnregister)) {
+      await push.store.set(box, { off: true, pendingUnregister: true });
+    } else {
+      await push.store.set(box, null);
+    }
+  });
 }
 
 /**
@@ -239,18 +330,37 @@ export async function homeBoxOfPhoneTap(
   return homeBoxOfPushFrom(await address().catch(() => null), from, senders);
 }
 
-/** A tapped message waiting for its Home box's pages to open it. */
-let pendingTap: { box: string; kind: string } | null = null;
+/** Tapped messages waiting per Home box, with live subscribers so an already-open Home navigator wakes immediately. */
+const pendingTapsByBox = new Map<string, string[]>();
+const tapSubscribersByBox = new Map<string, Set<() => void>>();
 
 export function holdHomePhoneTap(tap: { box: string; kind: string }): void {
-  pendingTap = tap;
+  const queue = pendingTapsByBox.get(tap.box) ?? [];
+  queue.push(tap.kind);
+  pendingTapsByBox.set(tap.box, queue);
+  for (const listener of [...(tapSubscribersByBox.get(tap.box) ?? [])]) listener();
 }
 
-/** The tap waiting for this Home box, taken once. */
+/** Subscribes to newly arrived notification taps for a specific Home box. */
+export function subscribeHomePhoneTap(box: string, listener: () => void): () => void {
+  let subs = tapSubscribersByBox.get(box);
+  if (!subs) {
+    subs = new Set();
+    tapSubscribersByBox.set(box, subs);
+  }
+  subs.add(listener);
+  return () => {
+    subs.delete(listener);
+    if (subs.size === 0) tapSubscribersByBox.delete(box);
+  };
+}
+
+/** The oldest tap waiting for this Home box, taken once. */
 export function takeHomePhoneTap(box: string): string | null {
-  if (pendingTap?.box !== box) return null;
-  const { kind } = pendingTap;
-  pendingTap = null;
+  const queue = pendingTapsByBox.get(box);
+  if (!queue || queue.length === 0) return null;
+  const kind = queue.shift() ?? null;
+  if (queue.length === 0) pendingTapsByBox.delete(box);
   return kind;
 }
 

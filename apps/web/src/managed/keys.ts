@@ -100,17 +100,6 @@ export async function loadEndpointKey(slot: string = KEY): Promise<EndpointKey |
   return stored ? describe(stored) : null;
 }
 
-/** Whether this browser can keep a non-extractable Ed25519 key (Chromium, Firefox, Safari 17+) in IndexedDB. */
-export async function endpointKeysSupportedCheck(): Promise<boolean> {
-  if (typeof indexedDB === 'undefined' || !globalThis.crypto?.subtle) return false;
-  try {
-    await crypto.subtle.generateKey({ name: 'Ed25519' }, false, ['sign', 'verify']);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** How a page keeps its key: non-extractable in WebCrypto, or not at all. */
 export type EndpointKeyStore = 'webcrypto' | 'unavailable';
 

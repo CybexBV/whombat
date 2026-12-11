@@ -112,6 +112,8 @@ export interface ManageWhombatsProps {
   onSignIn?: () => void;
   /** The Whombat Home boxes this phone joined itself; none where the phone keeps no list (a test). */
   ownHomes?: OwnHomeBoxStore | null;
+  /** Unified removal of a Home box (stops geofencing, unregisters push, clears widget, removes local record). */
+  onRemoveHome?: (box: string) => Promise<void> | void;
   /**
    * The page's own session to a home this phone keeps, while the page shows (shared with the home's pages when they
    * open over it); none where the page holds none (then a home's row says what its Link says).

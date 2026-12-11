@@ -24,7 +24,7 @@ import {
   homePowers,
 } from '@whombat/client/home-box-app';
 import { Cable, GitCompareArrows, Radar, Search, SlidersHorizontal } from 'lucide-react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
@@ -93,12 +93,29 @@ export function DevicesTab({
     homeDiscoverySpoken(here.state.api);
   const dw = homeDiscoveryWords(o.locale);
   const [typed, setTyped] = useState(search.find ?? '');
+  const prevFindRef = useRef(search.find ?? '');
+  const searchRef = useRef(search);
+  searchRef.current = search;
+  const onSearchRef = useRef(onSearch);
+  onSearchRef.current = onSearch;
+  // Sync external URL changes (Back/Forward, link navigation) into the box without letting the debounce overwrite them.
+  useEffect(() => {
+    const incoming = search.find ?? '';
+    if (incoming !== prevFindRef.current) {
+      prevFindRef.current = incoming;
+      setTyped(incoming);
+    }
+  }, [search.find]);
   // The box is asked once typing pauses, not at every letter.
   useEffect(() => {
-    if ((search.find ?? '') === typed.trim()) return;
-    const timer = setTimeout(() => onSearch({ ...search, find: typed.trim() || undefined }), 250);
+    const trimmed = typed.trim();
+    if ((searchRef.current.find ?? '') === trimmed) return;
+    const timer = setTimeout(() => {
+      prevFindRef.current = trimmed;
+      onSearchRef.current({ ...searchRef.current, find: trimmed || undefined });
+    }, 250);
     return () => clearTimeout(timer);
-  }, [typed, search, onSearch]);
+  }, [typed]);
   const baseInput = {
     ...(search.maker ? { maker: search.maker } : {}),
     ...(search.differs ? { differs: true } : {}),

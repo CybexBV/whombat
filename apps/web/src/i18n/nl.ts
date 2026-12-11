@@ -1292,6 +1292,10 @@ export const NL = {
   'connections.search': 'Koppelingen zoeken',
   'connections.onYourNetwork': 'Op je netwerk',
   'connections.connected': 'Verbonden',
+  'connections.connectedLabel': '{label} verbonden.',
+  'connections.documentation': 'Documentatie',
+  'connections.changeNotApplied':
+    'De wijziging is niet toegepast. Controleer je rechten en probeer het opnieuw.',
   'connections.setUp': 'Instellen',
   'connections.beta': 'Bèta',
   'connections.yourAccount': 'JE ACCOUNT',

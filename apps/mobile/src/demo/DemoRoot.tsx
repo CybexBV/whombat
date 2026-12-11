@@ -108,6 +108,7 @@ async function openDemo(): Promise<Demo> {
 }
 
 export function DemoRoot() {
+  const { t: tMobile } = useMobileT();
   // One cache for the demo's lifetime.
   const [queryClient] = useState(
     () =>
@@ -139,7 +140,9 @@ export function DemoRoot() {
     return (
       <VersionGate
         who={versionGate}
-        back={<Button label="Back" variant="secondary" size="lg" onPress={closeVersionGate} />}
+        back={
+          <Button label={tMobile('managed.back')} variant="secondary" size="lg" onPress={closeVersionGate} />
+        }
       />
     );
   if (!demo) body = <StateScreen error={error} retry={() => setAttempt((n) => n + 1)} />;

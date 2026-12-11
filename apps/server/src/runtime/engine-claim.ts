@@ -13,7 +13,6 @@
 import {
   type AgentEngine,
   type AgentProvider,
-  type ChatRoom,
   type ChatRuntime,
   DEFAULT_AGENT_ENGINE,
   type DiggerRouteStage,
@@ -27,8 +26,7 @@ import {
 } from '@whombat/core';
 import { and, eq, inArray, isNull, lte, or } from 'drizzle-orm';
 import { clientJustInstalled } from '../clients/service';
-import type { Db, Tx } from '../db/client';
-import { burrows, chatThreadEngines, dispatches, principals } from '../db/schema/index';
+import { dispatches, principals } from '../db/schema/index';
 import { type GatewayRoute, gatewayRoute, recordGatewayRoute, sessionOnOtherRoute } from '../gateway/claim';
 import { loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
@@ -82,59 +80,15 @@ export const DIGGER_PARITY_MODES: ReadonlySet<DispatchMode> = new Set(['reply', 
 /** Explicit provider allowlist for `diggerAllTurns`. */
 export const DIGGER_PARITY_PROVIDERS: ReadonlySet<AgentProvider> = new Set(['claude', 'codex', 'local']);
 
-/** Claude own-plan sign-in modes supported by the Digger pilot (API key and cloud modes stay on Hermes). */
-const DIGGER_CLAUDE_AUTH_MODES: ReadonlySet<string> = new Set(['subscription_cli', 'subscription_sdk']);
-
 /** Normalizes a runner's advertised engines (absent means Hermes only, matching older runners). */
 export function runnerEnginesOf(engines?: readonly AgentEngine[] | null): AgentEngine[] {
   return engines && engines.length > 0 ? [...new Set(engines)] : [DEFAULT_AGENT_ENGINE];
 }
 
-/**
- * Whether a Claude own sign-in auth mode is allowed on Digger. When no sign-in record is readable (scripted or
- * development runners), returns true so Digger runs on the runner's configured Claude login or reports missing login.
- */
-export function claudeAuthModeAllowedForDigger(authMode: string | null | undefined): boolean {
-  if (authMode == null) return true;
-  return DIGGER_CLAUDE_AUTH_MODES.has(authMode);
-}
-
 export interface DiggerEligibilityInput {
-  diggerNewChats: boolean;
-  /** Parity switch (`burrows.digger_all_turns`): when true, widens Digger beyond the pilot boundary. */
-  diggerAllTurns?: boolean;
-  threadEngine: AgentEngine;
   mode: DispatchMode;
   trigger: DispatchTrigger;
-  runId: string | null;
-  search: unknown;
-  scheduleId: string | null;
-  capped: boolean;
   provider: AgentProvider;
-  onBehalfOfAccountId: string | null;
-  askedById: string | null;
-  conversationRoom: ChatRoom | null;
-  conversationDmPersonId: string | null;
-  ownerPrincipalId: string | null;
-  ownerAccountId: string | null;
-  claudeRouteAllowed: boolean;
-}
-
-/**
- * Whether a parity turn runs on Digger regardless of a thread's starting engine: runs, automations, schedules,
- * Feedback assessments, Looks ahead, update notes, search answers and Looks.
- */
-export function isParityStandaloneTurn(
-  input: Pick<DiggerEligibilityInput, 'mode' | 'trigger' | 'runId' | 'search' | 'scheduleId'>,
-): boolean {
-  return (
-    input.mode === 'run' ||
-    input.mode === 'answer' ||
-    input.runId !== null ||
-    (input.search !== null && input.search !== undefined) ||
-    input.scheduleId !== null ||
-    DIGGER_PARITY_STANDALONE_TRIGGERS.has(input.trigger)
-  );
 }
 
 /** Pure eligibility check: true for every mode, trigger and provider on Digger's explicit allowlists. */
@@ -205,59 +159,6 @@ export function diggerCandidateSql() {
     inArray(dispatches.trigger, [...DIGGER_PARITY_TRIGGERS]),
     inArray(turnProviderSql, [...DIGGER_PARITY_PROVIDERS]),
   );
-}
-
-/**
- * Pilot-only sign-in prefetch check: Digger now runs in full parity mode by default, so no extra Claude sign-in
- * lookup is needed at claim time.
- */
-export async function anyBurrowDiggerOn(_db: Db): Promise<boolean> {
-  return false;
-}
-
-/** Evaluates `diggerEligible` for a candidate row inside a claim or unrunnable check. */
-export async function candidateDiggerEligible(
-  _db: Db | Tx,
-  args: {
-    d: Pick<
-      DispatchRow,
-      | 'burrowId'
-      | 'conversationId'
-      | 'mode'
-      | 'trigger'
-      | 'runId'
-      | 'search'
-      | 'scheduleId'
-      | 'onBehalfOfAccountId'
-      | 'askedById'
-    >;
-    capped: boolean;
-    provider: AgentProvider;
-    diggerNewChats: boolean;
-    diggerAllTurns?: boolean;
-    threadEngine: AgentEngine;
-    claudeOwnAuthMode: string | null | undefined;
-  },
-): Promise<boolean> {
-  return diggerEligible({
-    diggerNewChats: args.diggerNewChats,
-    diggerAllTurns: args.diggerAllTurns ?? true,
-    threadEngine: args.threadEngine,
-    mode: args.d.mode,
-    trigger: args.d.trigger,
-    runId: args.d.runId,
-    search: args.d.search,
-    scheduleId: args.d.scheduleId,
-    capped: args.capped,
-    provider: args.provider,
-    onBehalfOfAccountId: args.d.onBehalfOfAccountId,
-    askedById: args.d.askedById,
-    conversationRoom: null,
-    conversationDmPersonId: null,
-    ownerPrincipalId: null,
-    ownerAccountId: null,
-    claudeRouteAllowed: true,
-  });
 }
 
 export type ClaimRouteOutcome =
@@ -339,14 +240,9 @@ export async function findUnrunnableDispatches(
     .select({
       d: dispatches,
       provider: turnProviderSql,
-      diggerNewChats: burrows.diggerNewChats,
-      diggerAllTurns: burrows.diggerAllTurns,
-      threadEngine: chatThreadEngines.engine,
     })
     .from(dispatches)
     .innerJoin(principals, eq(principals.id, dispatches.agentId))
-    .innerJoin(burrows, eq(burrows.id, dispatches.burrowId))
-    .leftJoin(chatThreadEngines, eq(chatThreadEngines.rootId, dispatches.threadRootId))
     .where(
       and(
         eq(dispatches.state, 'queued'),
@@ -358,15 +254,7 @@ export async function findUnrunnableDispatches(
   const out: { id: string; cause: UnrunnableCause }[] = [];
   for (const row of rows) {
     const provider = row.provider as AgentProvider;
-    const eligible = await candidateDiggerEligible(services.db, {
-      d: row.d,
-      capped: row.d.capped,
-      provider,
-      diggerNewChats: row.diggerNewChats,
-      diggerAllTurns: row.diggerAllTurns,
-      threadEngine: row.threadEngine ?? DEFAULT_AGENT_ENGINE,
-      claudeOwnAuthMode: undefined,
-    });
+    const eligible = diggerEligible({ mode: row.d.mode, trigger: row.d.trigger, provider });
     const cause = unrunnableEngineCause({
       runners,
       provider,

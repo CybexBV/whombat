@@ -1,19 +1,24 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type DevicesList, homeBoxWords } from '@whombat/client/home-box';
+import { homeBoxPath } from '@whombat/client/home-box-app';
+import { FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
 import { describe, expect, it, vi } from 'vitest';
+import type { fixtureHomeBoxHub } from '../../app/homeBoxAppFixtures';
 import { fixtureServices, renderApp } from '../../test/renderApp';
 
 const W = homeBoxWords('en');
+const BASE = homeBoxPath(FAKE_HOME_BOX.key);
 
 describe('HomeDevices cursor paging', () => {
   it('appends pages when clicking Show more and resets paging when the filter changes', async () => {
     const user = userEvent.setup();
-    const services = fixtureServices({ homeBox: 'paired' });
-    const origCall = services.homeBox.call.bind(services.homeBox);
+    const services = fixtureServices({ homeBoxes: 'owner' });
+    const hub = services.homeBoxes as ReturnType<typeof fixtureHomeBoxHub>;
+    const origCall = hub.app.session.call.bind(hub.app.session);
     const calls: Array<Record<string, unknown>> = [];
 
-    vi.spyOn(services.homeBox, 'call').mockImplementation(async (name, input) => {
+    vi.spyOn(hub.app.session, 'call').mockImplementation(async (name, input) => {
       if (name === 'devices') {
         const req = (input ?? {}) as Record<string, unknown>;
         calls.push(req);
@@ -37,10 +42,10 @@ describe('HomeDevices cursor paging', () => {
           next: 'cur_page_2',
         };
       }
-      return origCall(name, input as never);
+      return origCall(name as never, input as never);
     });
 
-    renderApp('/home/devices', services);
+    renderApp(`${BASE}/devices`, services);
 
     expect((await screen.findAllByText('First Page Sensor')).length).toBeGreaterThan(0);
     const showMore = await screen.findByRole('button', { name: 'Show more' });

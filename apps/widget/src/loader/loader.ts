@@ -402,8 +402,9 @@ export function install(
     iframe?.focus({ preventScroll: true });
   };
 
-  const markUnavailable = () => {
+  const markUnavailable = (forFrame?: HTMLIFrameElement) => {
     if (frameState === 'ready' || destroyed) return;
+    if (forFrame && forFrame !== iframe) return;
     frameState = 'unavailable';
     setPanelState();
     if (open) closeButton?.focus({ preventScroll: true });
@@ -610,24 +611,27 @@ export function install(
     mount();
     if (iframe || !panel) return;
     stopIntent();
-    iframe = doc.createElement('iframe');
+    clearTimeout(readyTimer);
+    clearTimeout(loadTimer);
+    const frame = doc.createElement('iframe');
+    iframe = frame;
     const key = options.key ? `&key=${encodeURIComponent(options.key)}` : '';
     const lang = options.forwardLang ? `&lang=${encodeURIComponent(options.lang)}` : '';
     const query = `site=${encodeURIComponent(options.site)}&parent=${encodeURIComponent(win.location.origin)}&theme=${options.theme}${key}${lang}`;
-    iframe.src = `${options.base}frame.html?${query}#instance=${instance}`;
-    iframe.title = words.title.replace('{label}', () => options.label);
-    iframe.setAttribute('allow', '');
-    iframe.setAttribute('sandbox', FRAME_SANDBOX);
-    iframe.setAttribute('referrerpolicy', 'no-referrer');
-    if (!adopted) inline(iframe, FALLBACK_STYLES.frame);
-    iframe.addEventListener('load', () => {
-      if (frameState !== 'loading') return;
+    frame.src = `${options.base}frame.html?${query}#instance=${instance}`;
+    frame.title = words.title.replace('{label}', () => options.label);
+    frame.setAttribute('allow', '');
+    frame.setAttribute('sandbox', FRAME_SANDBOX);
+    frame.setAttribute('referrerpolicy', 'no-referrer');
+    if (!adopted) inline(frame, FALLBACK_STYLES.frame);
+    frame.addEventListener('load', () => {
+      if (iframe !== frame || frameState !== 'loading') return;
       clearTimeout(loadTimer);
-      loadTimer = setTimeout(markUnavailable, LOAD_GRACE_MS);
+      loadTimer = setTimeout(() => markUnavailable(frame), LOAD_GRACE_MS);
     });
     frameState = 'loading';
-    readyTimer = setTimeout(markUnavailable, READY_TIMEOUT_MS);
-    panel.prepend(iframe);
+    readyTimer = setTimeout(() => markUnavailable(frame), READY_TIMEOUT_MS);
+    panel.prepend(frame);
     setPanelState();
   };
 
@@ -653,6 +657,8 @@ export function install(
           returnFocus = active;
       }
       if (!everOpened && frameState === 'unavailable' && iframe) {
+        clearTimeout(readyTimer);
+        clearTimeout(loadTimer);
         iframe.remove();
         iframe = null;
         frameState = 'none';

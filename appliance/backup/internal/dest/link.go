@@ -135,7 +135,14 @@ func AdoptFromLink(ctx context.Context, c *state.Config, m *kit.Material, spaceI
 	if o := m.Offsite; o != nil && o.Provider == offsite.ProviderLink && o.Repository == req.Repository {
 		req.AdoptHead = o.Head
 	}
-	return Configure(ctx, c, req)
+	res, err := Configure(ctx, c, req)
+	if err != nil {
+		return nil, err
+	}
+	if err := quarantine.MarkLinkRestorePending(c, spaceID); err != nil {
+		return nil, err
+	}
+	return res, nil
 }
 
 // linkCopyWanted marks a box that left a Link space it was brought back from and still wants its copy at Link (Link
@@ -157,6 +164,9 @@ func LeaveLinkSpace(ctx context.Context, c *state.Config) (bool, error) {
 	if d != nil && d.LinkSpace != "" {
 		if q, err := quarantine.Load(c); err != nil || q != nil {
 			return false, err
+		}
+		if quarantine.LinkRestorePending(c) {
+			return false, nil
 		}
 		if _, err := OwnDisk(ctx, c); err != nil {
 			return false, err

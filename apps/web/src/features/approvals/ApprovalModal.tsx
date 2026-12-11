@@ -102,7 +102,13 @@ export function ApprovalModal({ burrow, number, open, onOpenChange }: ApprovalMo
           })
         : view.toasts.decline;
     decide.mutate(
-      { number, decision, ...(scope ? { scope } : {}), ...(executeAt ? { executeAt } : {}) },
+      {
+        number,
+        decision,
+        ...(scope ? { scope } : {}),
+        ...(executeAt ? { executeAt } : {}),
+        ...(approval.actionHash ? { seen: approval.actionHash } : {}),
+      },
       {
         onSuccess: (result) => {
           if (result.status !== 'ok') toast.show(decisionFailedToast(result));

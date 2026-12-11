@@ -25,6 +25,8 @@ export interface WriteStartEntry {
   input?: Record<string, unknown>;
   /** Optional plain-English action label for uncertain-write refusal copy. */
   label?: string;
+  /** Owning Digger session id, so session deletion can still remove orphaned write journals. */
+  sessionId?: string;
   attempt: number;
   atMs: number;
 }

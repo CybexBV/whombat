@@ -393,12 +393,24 @@ export function usePasskeyMigration({
   const [hintMissingOffer, setHintMissingOffer] = useState(false);
   const [regRev, setRegRev] = useState(0);
   const [inlineEnroll, setInlineEnroll] = useState<HostedOpenIntent | null>(null);
-  const activePopup = useRef<Window | null>(null);
+  const mountedRef = useRef(true);
+  const refreshSeqRef = useRef(0);
+  const bridgeCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      bridgeCleanupRef.current?.();
+      bridgeCleanupRef.current = null;
+    };
+  }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `regRev` re-reads localStorage registry after enrollment.
   const knownList = useMemo(() => registry.list(), [registry, regRev]);
 
   const refresh = useCallback(async () => {
+    const seq = ++refreshSeqRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -414,6 +426,7 @@ export function usePasskeyMigration({
           () => null,
         ),
       ]);
+      if (!mountedRef.current || refreshSeqRef.current !== seq) return;
       setLinkAccount(acct);
       setYourKey(keyHint);
       setControlPasskeys(ctrlKeys);
@@ -470,6 +483,7 @@ export function usePasskeyMigration({
           })),
         ),
       ]);
+      if (!mountedRef.current || refreshSeqRef.current !== seq) return;
       // Latch the legacy `whombat.app` list's peer IDs BEFORE Step 3 overwrites `PERSONAL_LIST` or retires legacy keys,
       // so Step 4 still detects invited/other-browser Whombats missing from the visible list.
       if (list && list.record.credentialId !== keyHint?.credentialId) {
@@ -509,7 +523,9 @@ export function usePasskeyMigration({
         return next;
       });
     } finally {
-      setLoading(false);
+      if (mountedRef.current && refreshSeqRef.current === seq) {
+        setLoading(false);
+      }
     }
   }, [env, keyPair, registry]);
 
@@ -672,21 +688,33 @@ export function usePasskeyMigration({
           setInlineEnroll({ kind: 'open-need-pin', host, way: 'screen' });
           return;
         }
-        activePopup.current = popup;
+        bridgeCleanupRef.current?.();
         const payload = await new Promise<{ url: string; peerId: string; secret: string }>(
           (resolve, reject) => {
+            let settled = false;
+            const cleanup = () => {
+              clearTimeout(timer);
+              clearInterval(pollClosed);
+              window.removeEventListener('message', onMessage);
+              if (bridgeCleanupRef.current === cancel) bridgeCleanupRef.current = null;
+            };
+            const cancel = () => {
+              if (settled) return;
+              settled = true;
+              cleanup();
+              reject(new Error('closed'));
+            };
             const timer = setTimeout(() => {
+              if (settled) return;
+              settled = true;
               cleanup();
               reject(new Error('timeout'));
             }, 120_000);
             const pollClosed = setInterval(() => {
-              if (popup.closed) {
-                cleanup();
-                reject(new Error('closed'));
-              }
+              if (popup.closed) cancel();
             }, 400);
             const onMessage = (event: MessageEvent) => {
-              if (event.origin !== expectedOrigin || event.source !== popup) return;
+              if (settled || event.origin !== expectedOrigin || event.source !== popup) return;
               const d = event.data as Record<string, unknown> | null;
               if (d?.type !== 'whombat:migrate-handoff' || typeof d.url !== 'string') return;
               const parsed = readLocalLink(d.url);
@@ -694,17 +722,15 @@ export function usePasskeyMigration({
               if (parsed.own && hostOfAddress(parsed.own) !== host) return;
               const known = knownFor(registry.list(), device, host);
               if (known?.peerId && parsed.appliance !== known.peerId) return;
+              settled = true;
               cleanup();
               resolve({ url: d.url, peerId: parsed.appliance, secret: parsed.secret });
             };
-            const cleanup = () => {
-              clearTimeout(timer);
-              clearInterval(pollClosed);
-              window.removeEventListener('message', onMessage);
-            };
+            bridgeCleanupRef.current = cancel;
             window.addEventListener('message', onMessage);
           },
         );
+        if (!mountedRef.current) return;
         // Redeem the 1-time device token directly over the box's door session inside app.whombat.com!
         const ownUrl = `${expectedOrigin}/`;
         const session = await openEnrollSession(
@@ -735,19 +761,20 @@ export function usePasskeyMigration({
             ...(done.accountId ? { accountId: done.accountId } : {}),
           };
           registry.put(record);
-          setRegRev((n) => n + 1);
-          onEnrolledChanged?.();
+          if (mountedRef.current) {
+            setRegRev((n) => n + 1);
+            onEnrolledChanged?.();
+          }
         } finally {
           session.close();
         }
-        await refresh();
+        if (mountedRef.current) await refresh();
       } catch (err) {
-        if ((err as Error)?.message !== 'closed') {
+        if (mountedRef.current && (err as Error)?.message !== 'closed') {
           setError(unifiedWords(locale).signIn.handoffFailed);
         }
       } finally {
-        activePopup.current = null;
-        setBusyAction(null);
+        if (mountedRef.current) setBusyAction(null);
       }
     },
     [boxInputs, env, keyPair, locale, onEnrolledChanged, refresh, registry],

@@ -54,12 +54,15 @@ export function Sheet({
   maxHeight = '85%',
   closeLabel: givenCloseLabel,
   surface = 'bg',
+  dismissible = true,
   onDismissed,
 }: {
   visible: boolean;
   onClose: () => void;
   /** Once it is down: a screen it opens waits for that, as iOS shows no new screen under a sheet it still shows. */
   onDismissed?: () => void;
+  /** Whether swiping down or tapping the backdrop may close the sheet (false while an in-flight submit runs). */
+  dismissible?: boolean;
   /** A mono label at the top (“MESSAGE”, “NOTIFICATIONS”); none when the content says it. */
   title?: string;
   /** What TalkBack calls the sheet. */
@@ -105,8 +108,8 @@ export function Sheet({
         visible={visible}
         presentationStyle="formSheet"
         animationType="slide"
-        allowSwipeDismissal
-        onRequestClose={onClose}
+        allowSwipeDismissal={dismissible}
+        onRequestClose={dismissible ? onClose : () => {}}
         onDismiss={onDismissed}
         backdropColor={color}
       >
@@ -145,7 +148,7 @@ export function Sheet({
       visible={visible}
       transparent
       animationType="slide"
-      onRequestClose={onClose}
+      onRequestClose={dismissible ? onClose : () => {}}
       onDismiss={onDismissed}
       statusBarTranslucent
     >
@@ -154,7 +157,7 @@ export function Sheet({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={closeLabel}
-          onPress={onClose}
+          onPress={dismissible ? onClose : undefined}
           style={[StyleSheet.absoluteFill, { backgroundColor: theme.colors.ov }]}
         />
         <View

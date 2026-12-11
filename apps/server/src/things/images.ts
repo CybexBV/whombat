@@ -33,6 +33,7 @@ import {
 } from '@whombat/core';
 import { externalEffect } from '../commit/scope';
 import { signedConnectionFetch } from '../connections/http';
+import { onConnectionLifecycle } from '../connections/lifecycle';
 import { ps5PictureUrl } from '../connections/ps5-api';
 import type { CatalogConnectionRow } from '../connections/types';
 import { PREVIEW_MAX_SOURCE_PIXELS } from '../files/previews';
@@ -279,13 +280,19 @@ export async function servedPicture(
 
 type Kept = { at: number; keepMs: number; picture: Picture | null };
 
+/** Most entries kept at once (caps 0-byte negative entries so misses can't grow unboundedly). */
+const IMAGE_CACHE_MAX_ENTRIES = 1024;
+
 /** A memory cache of pictures by connection, source, path and kind, least recently used first out. */
 export class PictureCache {
   readonly #kept = new Map<string, Kept>();
   readonly #fetching = new Map<string, Promise<Picture | null>>();
   #bytes = 0;
 
-  constructor(readonly maxBytes = IMAGE_CACHE_BYTES) {}
+  constructor(
+    readonly maxBytes = IMAGE_CACHE_BYTES,
+    readonly maxEntries = IMAGE_CACHE_MAX_ENTRIES,
+  ) {}
 
   /** Bytes kept now. */
   get bytes(): number {
@@ -301,6 +308,13 @@ export class PictureCache {
     if (!kept) return;
     this.#kept.delete(key);
     this.#bytes -= kept.picture?.bytes.length ?? 0;
+  }
+
+  /** Drops every cached entry whose key begins with `prefix`. */
+  dropPrefix(prefix: string): void {
+    for (const key of [...this.#kept.keys()]) {
+      if (key.startsWith(prefix)) this.#drop(key);
+    }
   }
 
   /** What is kept for `key` and still fresh at `now` (a remembered failure is `null`); `undefined` when nothing is. */
@@ -325,7 +339,7 @@ export class PictureCache {
     this.#bytes += size;
     // Least recently used first out, the new one last.
     for (const k of this.#kept.keys()) {
-      if (this.#bytes <= this.maxBytes) break;
+      if (this.#bytes <= this.maxBytes && this.#kept.size <= this.maxEntries) break;
       if (k !== key) this.#drop(k);
     }
   }
@@ -354,19 +368,29 @@ export class PictureCache {
 }
 
 const caches = new WeakMap<Services, PictureCache>();
+const cacheStops = new WeakMap<Services, () => void>();
 const fetchers = new WeakMap<Services, ImageFetcher>();
 
 function cacheOf(services: Services): PictureCache {
   let cache = caches.get(services);
   if (!cache) {
-    cache = new PictureCache();
-    caches.set(services, cache);
+    const created = new PictureCache();
+    caches.set(services, created);
+    const stop = onConnectionLifecycle(services, (event) => {
+      if (event.type === 'removed' || event.type === 'credential') {
+        created.dropPrefix(`${event.connectionId}|`);
+      }
+    });
+    cacheStops.set(services, stop);
+    cache = created;
   }
   return cache;
 }
 
 /** Tests: fetch raw bytes with `fetcher` instead of the network, with an empty cache. */
 export function useImageFetcherForTests(services: Services, fetcher: ImageFetcher | null): void {
+  cacheStops.get(services)?.();
+  cacheStops.delete(services);
   caches.delete(services);
   if (fetcher) fetchers.set(services, fetcher);
   else fetchers.delete(services);

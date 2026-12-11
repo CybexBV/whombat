@@ -789,6 +789,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Yeses given together wake the agent once (docs/decisions/essentials-agents.md): dispatches.also_approval_ids, empty by default, the other plain asks a queued turn carries on after. The release before it reads and writes past it; a turn it claims then reads only its own approval. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0130_drop_tdc02_leftovers": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Drops the TDC-02 leftover tables and columns (docs/decisions/tidy-dead-code.md): repo_rules, repo_setups, repo_night_runs, repo_places, check_server_asks, check_server_actions, and appliance_state.{licence_token,licence_high_water,licence_clock_mark}, t3_watches.{branch,project_id}, delegations.delivery. Expand, not contract: the 2026-11-29 release (and every later Production release through whombat-20261210.11) reads and writes none of them, so rollback stays read-write."
     }
   }
 }

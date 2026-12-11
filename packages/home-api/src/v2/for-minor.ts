@@ -20,28 +20,42 @@
 import { HISTORY_POINTS_MAX } from '../calls.js';
 import { MAKERS_BEFORE_2_8, UNITS_BEFORE_2_8 } from '../common.js';
 import type { HomeCallName, HomeCallOutput } from './calls.js';
-import { HOME_DEVICE_SETUP_MINOR } from './device-setup.js';
 import { HOME_DISCOVERY_MINOR } from './discovery.js';
-import { HOME_ENERGY_MINOR } from './energy.js';
-import { HOME_HEALTH_MINOR } from './health.js';
 import type { HomeLiveMessage } from './live.js';
 import { HOME_MIGRATION_MINOR } from './migration.js';
 import { HOME_REMOTE_HELP_MINOR } from './remote-help.js';
-import { HOME_RULES_MINOR, HOME_RULES_PEOPLE_MINOR, type RuleDo, ruleDoUses28 } from './rules.js';
-import { HOME_VOICE_MINOR } from './voice.js';
+import {
+  HOME_RULES_MINOR,
+  type RuleDo,
+  type RuleIf,
+  type RuleWhen,
+  ruleDoUses28,
+  ruleIfUses28,
+  ruleWhenUses28,
+} from './rules.js';
 
-const HOME_2_8_MINOR = Math.max(
-  HOME_HEALTH_MINOR,
-  HOME_DEVICE_SETUP_MINOR,
-  HOME_VOICE_MINOR,
-  HOME_ENERGY_MINOR,
-  HOME_RULES_PEOPLE_MINOR,
-);
+const HOME_2_8_MINOR = 8;
 const MAKERS_2_7 = new Set<string>(MAKERS_BEFORE_2_8);
 const UNITS_2_7 = new Set<string>(UNITS_BEFORE_2_8);
 const NEW_SOURCE_KEYS_2_8 = ['zigbee', 'hue', 'matter', 'homewizard', 'p1'] as const;
 const NEW_DISCOVERY_NEEDS_2_8 = new Set(['press_link_button', 'enable_local_api']);
 const CHANGED_28 = new Set(['health', 'voice', 'mode', 'presence', 'favourites', 'notify']);
+
+/** Whether a device with `maker` can be represented to an asker at `minor` of Home API 2. */
+export function deviceVisibleForMinor(maker: string, minor: number): boolean {
+  return minor >= HOME_2_8_MINOR || MAKERS_2_7.has(maker);
+}
+
+/**
+ * Refusal for `device` / `devices.update` when the device's maker was added in 2.8 and the asker speaks an older minor
+ * (whose strict schema rejects unknown `maker` and `source.via` enum values); null when visible.
+ */
+export function deviceNotFoundForMinor(
+  maker: string,
+  minor: number,
+): { code: 'not_found'; what: 'device' } | null {
+  return deviceVisibleForMinor(maker, minor) ? null : { code: 'not_found', what: 'device' };
+}
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
@@ -162,15 +176,8 @@ function isNew28Reading(v: Json | undefined): boolean {
   return false;
 }
 
-function isNew28Range(v: Json | undefined): boolean {
-  if (!isObject(v)) return false;
-  if (v.kind === 'colour') return true;
-  if (v.kind === 'number' && typeof v.unit === 'string' && !UNITS_2_7.has(v.unit)) return true;
-  return false;
-}
-
 function isNew28Value(v: Json | undefined): boolean {
-  return isObject(v) && (isNew28Reading(v.reading) || isNew28Range(v.range));
+  return isObject(v) && (isNew28Reading(v.reading) || isNew28Reading(v.range));
 }
 
 function sanitizeValue27(v: Json): Json {
@@ -179,7 +186,7 @@ function sanitizeValue27(v: Json): Json {
   if (isNew28Reading(next.reading)) {
     next = { ...next, reading: null };
   }
-  if (isNew28Range(next.range)) {
+  if (isNew28Reading(next.range)) {
     next = { ...next, range: null, ...(next.writable !== undefined ? { writable: false } : {}) };
   }
   if (isObject(next.lastSet) && isNew28Reading(next.lastSet.wanted)) {
@@ -216,14 +223,9 @@ function isMaker27(entry: Json): boolean {
   return !isObject(entry) || typeof entry.maker !== 'string' || MAKERS_2_7.has(entry.maker);
 }
 
-const is28When = (w: Json | undefined): boolean => isObject(w) && (w.on === 'mode' || w.on === 'presence');
+const is28When = (w: Json | undefined): boolean => isObject(w) && ruleWhenUses28(w as unknown as RuleWhen);
 
-const is28If = (c: Json | undefined): boolean => {
-  if (!isObject(c)) return false;
-  if (c.if === 'mode' || c.if === 'presence') return true;
-  if (c.if === 'any' && Array.isArray(c.of)) return c.of.some((inner) => is28If(inner));
-  return false;
-};
+const is28If = (c: Json | undefined): boolean => isObject(c) && ruleIfUses28(c as unknown as RuleIf);
 
 const is28Do = (d: Json | undefined): boolean => isObject(d) && ruleDoUses28(d as unknown as RuleDo);
 
@@ -404,7 +406,20 @@ function without28(call: HomeCallName, value: Json): Json {
         out.rows = out.rows.filter(isMaker27).map(sanitizeRow27);
       }
       if (isObject(out.counts) && Array.isArray(out.counts.makers)) {
-        out.counts = { ...out.counts, makers: out.counts.makers.filter(isMaker27) };
+        let droppedCount = 0;
+        const keptMakers: Json[] = [];
+        for (const m of out.counts.makers) {
+          if (isMaker27(m)) {
+            keptMakers.push(m);
+          } else if (isObject(m) && typeof m.count === 'number') {
+            droppedCount += m.count;
+          }
+        }
+        const all =
+          typeof out.counts.all === 'number' && droppedCount > 0
+            ? Math.max(0, out.counts.all - droppedCount)
+            : out.counts.all;
+        out.counts = { ...out.counts, ...(all !== undefined ? { all } : {}), makers: keptMakers };
       }
       return out;
     }
@@ -605,6 +620,17 @@ function without28(call: HomeCallName, value: Json): Json {
           isObject(v) && isNew28Reading(v.reading) ? { ...v, reading: null } : v,
         ),
       };
+    }
+    case 'widget': {
+      let next: JsonObject = value;
+      if (isObject(next.setpoint) && isNew28Reading(next.setpoint.range)) {
+        next = { ...next, setpoint: null };
+      }
+      if (Array.isArray(next.attention)) {
+        const attention = next.attention.map(sanitizeValue27);
+        next = { ...next, attention };
+      }
+      return next;
     }
     default:
       return value;

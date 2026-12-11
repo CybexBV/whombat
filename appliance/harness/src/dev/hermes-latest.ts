@@ -57,6 +57,7 @@ const UPSTREAM = process.env.WB_HERMES_UPSTREAM ?? 'NousResearch/hermes-agent';
 /** The appliance's folder in the repository, where its flake is. */
 const FOLDER = 'appliance';
 const PIN_TS = 'packages/agent-runtime/src/hermes/pin.ts';
+const NOTICES_MD = 'THIRD_PARTY_NOTICES.md';
 const DIRECTSDK_VENDOR = 'packages/hermes-whombat/scripts/vendor_directsdk.py';
 const DIRECTSDK_UPSTREAM = 'packages/hermes-whombat/vendor/claude-subscription-directsdk/UPSTREAM.json';
 const FLAKE_NIX = `${FOLDER}/flake.nix`;
@@ -314,6 +315,8 @@ async function main(): Promise<number> {
     await worktree(WHOMBAT, wt, base);
     const pinFile = join(wt, PIN_TS);
     writeFileSync(pinFile, plan.setPinTs(readFileSync(pinFile, 'utf8'), pin));
+    const noticesFile = join(wt, NOTICES_MD);
+    writeFileSync(noticesFile, plan.setNoticesHermes(readFileSync(noticesFile, 'utf8'), version));
     const flakeFile = join(wt, FLAKE_NIX);
     writeFileSync(
       flakeFile,

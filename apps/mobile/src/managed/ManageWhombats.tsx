@@ -107,7 +107,7 @@ export async function tidyPhoneHome(box: string, api: HomeAppApi | null): Promis
     .homeGeofence()
     .stop(box)
     .catch(() => {});
-  if (api) await forgetHomePhonePush(nativeHomeDevice().push, api, box);
+  await forgetHomePhonePush(nativeHomeDevice().push, api, box);
 }
 
 /** The phone's own ways for Manage's homes, in the app's language. */

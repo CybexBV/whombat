@@ -113,14 +113,6 @@ export const applianceState = pgTable('appliance_state', {
    * CT-53), kept across restarts so a restart doesn't reopen the gap before the manager's first facts push; null = none.
    */
   clientFloor: jsonb('client_floor').$type<Record<string, number>>(),
-  /**
-   * The old appliance licence's token and clock marks. Nothing reads or writes them: Whombat has no licence. Production's
-   * runtime still reads them with the whole row, so they go in the first release after one without them reaches
-   * Production (docs/decisions/tidy-dead-code.md).
-   */
-  licenceToken: text('licence_token'),
-  licenceHighWater: ts('licence_high_water'),
-  licenceClockMark: ts('licence_clock_mark'),
   /** The person's “Only passkeys that stay on one device” (`passkeys.policy {deviceBoundOnly}`, PK-07). */
   passkeysDeviceBoundOnly: boolean('passkeys_device_bound_only').notNull().default(false),
   /**
@@ -172,16 +164,9 @@ export const applianceState = pgTable('appliance_state', {
   updatedAt: ts('updated_at').notNull().defaultNow(),
 });
 
-type ApplianceStateLeftover =
-  | 'licenceToken'
-  | 'licenceHighWater'
-  | 'licenceClockMark'
-  | 'houseServiceTokenEnc';
-/** Every column of `appliance_state` but the leftovers: read and return whole rows with these. */
+type ApplianceStateLeftover = 'houseServiceTokenEnc';
+/** Every column of `appliance_state` but the leftover: read and return whole rows with these. */
 export const applianceStateColumns = withoutLeftovers(applianceState, [
-  'licenceToken',
-  'licenceHighWater',
-  'licenceClockMark',
   'houseServiceTokenEnc',
 ] satisfies ApplianceStateLeftover[]);
 export type ApplianceStateRow = Omit<typeof applianceState.$inferSelect, ApplianceStateLeftover>;

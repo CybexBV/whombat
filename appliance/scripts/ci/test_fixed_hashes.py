@@ -35,6 +35,8 @@ class FixedHashes(unittest.TestCase):
             'appliance/console/ui/pnpm-workspace.yaml': 'packages: [.]\n',
             'appliance/go.mod': 'module appliance\n',
             'appliance/go.sum': '',
+            'contracts/go/go.mod': 'module contracts\n',
+            'contracts/go/go.sum': '',
             'hosts/go.mod': 'module rackoon\n',
             'hosts/go.sum': '',
             fixed_hashes.LOCK: json.dumps(
@@ -96,6 +98,8 @@ class FixedHashes(unittest.TestCase):
             'patches/a@1.patch': ['runtimePnpm'],
             'appliance/console/ui/pnpm-lock.yaml': ['consolePnpm'],
             'appliance/go.sum': ['applianceGo'],
+            'contracts/go/go.mod': ['applianceGo'],
+            'contracts/go/go.sum': ['applianceGo'],
             'hosts/go.mod': ['hostsGo'],
         }
         for path, names in cases.items():

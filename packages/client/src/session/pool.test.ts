@@ -216,7 +216,7 @@ describe('createSessionPool', () => {
     const clients = new Map<string, ReturnType<typeof makeFakeClient>>();
 
     const pool = createSessionPool({
-      refreshDebounceMs: 5,
+      refreshThrottleMs: 5,
       createSession: ({ appliance }) => {
         const fake = makeFakeSession();
         fakes.set(appliance.device, fake);
@@ -747,7 +747,7 @@ describe('createSessionPool', () => {
     const ownerV1 = makeRoleSession(HOME_V2_MINOR - 1);
 
     const pool = createSessionPool({
-      refreshDebounceMs: 5,
+      refreshThrottleMs: 5,
       createSession: ({ appliance }) => {
         if (appliance.device === 'owner-v2') return ownerV2.session;
         if (appliance.device === 'member-v2') return memberV2.session;

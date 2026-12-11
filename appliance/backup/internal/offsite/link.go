@@ -106,9 +106,6 @@ func accessForWriting(ctx context.Context, c *state.Config) (*linkaccess.Access,
 // opened with this box's password or made with the main repository's chunker parameters. The main place must be set by
 // then (the API's mainFirst gives a box without one its own disk).
 func setLink(ctx context.Context, c *state.Config, mainFirst func(context.Context) error) (*Place, error) {
-	if c.RepositoryPasswordPath() == "" {
-		return nil, errors.New("the repository password is missing on this appliance")
-	}
 	a, err := accessForWriting(ctx, c)
 	if err != nil {
 		return nil, err
@@ -117,6 +114,9 @@ func setLink(ctx context.Context, c *state.Config, mainFirst func(context.Contex
 		if err := mainFirst(ctx); err != nil {
 			return nil, err
 		}
+	}
+	if c.RepositoryPasswordPath() == "" {
+		return nil, errors.New("the repository password is missing on this appliance")
 	}
 	main, err := state.LoadDestination(c)
 	if err != nil {
@@ -138,11 +138,11 @@ func setLink(ctx context.Context, c *state.Config, mainFirst func(context.Contex
 		return nil, err
 	}
 	place.RepositoryID = id
-	// No key of its own: a bucket's that was there goes.
-	_ = c.WriteSecret(state.SecretOffsiteS3Key, "")
 	if err := state.WriteJSON(path(c), place, 0o600); err != nil {
 		return nil, err
 	}
+	// Clear any previous bucket credential only after the new Link configuration is durable.
+	_ = c.WriteSecret(state.SecretOffsiteS3Key, "")
 	_ = os.Remove(statusPath(c))
 	_ = Enqueue(c)
 	return place, nil
@@ -236,6 +236,14 @@ func copyLink(ctx context.Context, c *state.Config, p *Place, main *state.Destin
 		return nil, err
 	}
 	if p.RepositoryID != id {
+		// Verify the off-site configuration wasn't removed or replaced while copying before publishing the new repo id.
+		cur, err := Load(c)
+		if err != nil {
+			return nil, err
+		}
+		if cur == nil || !cur.IsLink() || cur.Generation != p.Generation {
+			return nil, ErrNotSet
+		}
 		p.RepositoryID = id
 		if err := state.WriteJSON(path(c), p, 0o600); err != nil {
 			return nil, err

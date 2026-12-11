@@ -1218,7 +1218,13 @@ function useApprovalActions(
     if (busy) return;
     const view = approvalView(approval, { names, viewer, now: Date.now(), timeZone });
     toast.show(view.toasts.approve);
-    settleDecision(decide.mutateAsync({ number: approval.number, decision: 'approve' }));
+    settleDecision(
+      decide.mutateAsync({
+        number: approval.number,
+        decision: 'approve',
+        ...(approval.actionHash ? { seen: approval.actionHash } : {}),
+      }),
+    );
   };
 
   // A command the agent runs (AC-42, AP-623): a yes goes once, for this task or always; a risk row's “Always
@@ -1226,14 +1232,27 @@ function useApprovalActions(
   const onChoose = (scope: CommandScope) => {
     if (busy) return;
     toast.show(approveToastFor(approval, scope, { names, viewer, now: Date.now(), timeZone }));
-    settleDecision(decide.mutateAsync({ number: approval.number, decision: 'approve', scope }));
+    settleDecision(
+      decide.mutateAsync({
+        number: approval.number,
+        decision: 'approve',
+        scope,
+        ...(approval.actionHash ? { seen: approval.actionHash } : {}),
+      }),
+    );
   };
 
   const onDecline = () => {
     if (busy) return;
     const view = approvalView(approval, { names, viewer, now: Date.now(), timeZone });
     toast.show(view.toasts.decline);
-    settleDecision(decide.mutateAsync({ number: approval.number, decision: 'decline' }));
+    settleDecision(
+      decide.mutateAsync({
+        number: approval.number,
+        decision: 'decline',
+        ...(approval.actionHash ? { seen: approval.actionHash } : {}),
+      }),
+    );
   };
 
   const onUndo = () => {
@@ -1267,7 +1286,14 @@ function useApprovalActions(
             if (busy) return;
             const executeAt = nextAt(Date.now(), burrowZone, quiet.start);
             toast.show(`Approved. It runs at ${formatClock(executeAt, timeZone)}.`);
-            settleDecision(decide.mutateAsync({ number: approval.number, decision: 'approve', executeAt }));
+            settleDecision(
+              decide.mutateAsync({
+                number: approval.number,
+                decision: 'approve',
+                executeAt,
+                ...(approval.actionHash ? { seen: approval.actionHash } : {}),
+              }),
+            );
           },
         }
       : undefined;

@@ -1158,7 +1158,10 @@ export function startBrowserSnapshotPersistence(input: {
       expectedWipeEpoch: createdWipeEpoch,
     })
       .then((ok) => {
-        if (ok) savedRev = Math.max(savedRev, targetRev);
+        if (ok && firstSuccessAt === null) firstSuccessAt = Date.now();
+        // Advance `savedRev` even when saving failed (oversized snapshot, quota full, unavailable IndexedDB) so
+        // persistence only tries again when new query data arrives instead of spinning in a timer loop.
+        savedRev = Math.max(savedRev, targetRev);
       })
       .finally(() => {
         inFlight = false;

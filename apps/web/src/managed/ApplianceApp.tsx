@@ -66,7 +66,7 @@ import { clearSvgCache } from '../features/messaging/attachmentSource';
 import { clearDrafts } from '../features/messaging/drafts';
 import { resetUploads } from '../features/messaging/useUploads';
 import type { UnifiedSwitch } from '../features/unified/unifiedSwitch';
-import { COPY } from '../i18n/managed';
+import { COPY, connectingTitle, finishingText } from '../i18n/managed';
 import { currentLocale, useWebI18n } from '../i18n/provider';
 import {
   browserCacheAvailable,
@@ -611,11 +611,16 @@ export function ApplianceApp({
       }
     }
     tapHandled.current = true;
+    let live = true;
     void resolvePushTap(setup, tap).then(({ path, note }) => {
+      if (!live) return;
       window.history.replaceState(window.history.state, '', path);
       window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
       if (note) setPushNote(note);
     });
+    return () => {
+      live = false;
+    };
   }, [opened, setup, appliance.device, unified, hasOthers]);
   useEffect(() => {
     if (!pushNote) return;
@@ -676,8 +681,8 @@ export function ApplianceApp({
   if (connectReturn)
     return (
       <ConnectionGate
-        title="Connecting…"
-        text={`Finishing on ${appliance.name ?? 'your Whombat'}. This takes a moment.`}
+        title={connectingTitle(connectReturn.provider)}
+        text={finishingText(appliance.name ?? null)}
         actions={null}
       />
     );
@@ -716,13 +721,11 @@ export function LeftOutStrip() {
     <div className={`${styles.banner} ${styles.bannerWarn}`} role="status" data-testid="left-out-strip">
       <span>{text}</span>
       <Button variant="ghost" size="xs" onClick={() => window.location.reload()}>
-        {RELOAD}
+        {COPY.connection.reload}
       </Button>
     </div>
   );
 }
-
-const RELOAD = 'Reload';
 
 /** The agent a `conversations.bootstrap` answer names: its name and look (Dusty's when the box sends none). */
 export function agentOfBootstrap(data: unknown): { assistantName: string; assistantLook: AgentLook } | null {

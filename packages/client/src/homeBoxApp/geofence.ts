@@ -215,6 +215,17 @@ export interface GeofenceEngine {
   rearm(): Promise<void>;
 }
 
+/** Thrown when adding a home would exceed the platform geofence cap (`GEOFENCE_HOMES_MAX`). */
+export class GeofenceLimitError extends Error {
+  readonly code = 'geofence_limit' as const;
+  readonly max: number;
+  constructor(max: number = GEOFENCE_HOMES_MAX) {
+    super(`At most ${max} homes can be watched at once.`);
+    this.name = 'GeofenceLimitError';
+    this.max = max;
+  }
+}
+
 /** The engine over a store, the phone and a sender. One at a time: each step reads, changes and writes the list whole. */
 export function createGeofenceEngine(deps: {
   store: GeofenceStore;
@@ -255,6 +266,7 @@ export function createGeofenceEngine(deps: {
       serial(async () => {
         const targets = await deps.store.read();
         const was = targets.find((t) => t.box === box);
+        if (!was && targets.length >= GEOFENCE_HOMES_MAX) throw new GeofenceLimitError(GEOFENCE_HOMES_MAX);
         const moved =
           !was ||
           was.centre.latitude !== centre.latitude ||
@@ -272,7 +284,7 @@ export function createGeofenceEngine(deps: {
           const state = fix ? geofenceFromFix(target, fix) : null;
           if (state) target = geofenceSee(target, state, now());
         }
-        let next = [...targets.filter((t) => t.box !== box), target];
+        let next = was ? targets.map((t) => (t.box === box ? target : t)) : [...targets, target];
         await deps.os.watch(geofenceRegions(next));
         next = await flushIn(next, box);
         await deps.store.write(next);

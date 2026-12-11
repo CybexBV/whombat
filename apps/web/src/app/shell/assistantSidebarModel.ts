@@ -31,7 +31,6 @@ import {
   theAgentOf,
   thingRows,
 } from '@whombat/client';
-import { homePlaceName } from '@whombat/client/home-box/api';
 import {
   type Bootstrap,
   type ChatSummary,
@@ -53,7 +52,6 @@ export type AssistantNavId =
   | 'servers'
   | 'connections'
   | 'automations'
-  | 'homeBox'
   | 'finance'
   | 'screens'
   | 'files'
@@ -132,28 +130,10 @@ export interface AssistantSidebarInput {
    * conversations list and the Ask button go. Absent: the task chats of before.
    */
   rooms?: ChatRooms | undefined;
-  /** Home's place: while a Home box is paired, for everyone on the Whombat (`homePlaceShown`). */
-  homeBox?: boolean | undefined;
   /** Finance's place: for the box's owner on a box that speaks Finance, once it is on (`useFinanceStatus().shown`). */
   finance?: boolean | undefined;
   /** Screens' place: once *Screens in the app* is on (`desk.screens`' `inApp`; desk-display.md DK-217). */
   screens?: boolean | undefined;
-}
-
-/** Home's row (docs/decisions/home.md): the same for the owner and for a member, who sees Home too. */
-export function homeBoxNavRow(location: ShellLocation): AssistantNavRow {
-  const label = homePlaceName(currentLocale());
-  return {
-    id: 'homeBox',
-    label,
-    href: '/home',
-    selected: location.kind === 'homeBox',
-    badge: null,
-    badgeTone: null,
-    unread: null,
-    mark: null,
-    ariaLabel: label,
-  };
 }
 
 export function buildAssistantSidebarModel(
@@ -220,8 +200,6 @@ export function buildAssistantSidebarModel(
     placeRow('connections', connections),
     // Automations without a count: a total says nothing, a failed run is in the Inbox (SB-07, AP-2606).
     row('automations', words.automations.label, '/automations', location.kind === 'automations'),
-    // Home while a Home box is paired: unpairing takes the row away.
-    ...(input.homeBox ? [homeBoxNavRow(location)] : []),
     ...(input.finance
       ? [
           row(

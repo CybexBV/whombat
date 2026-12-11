@@ -11,9 +11,8 @@
  *   own screen reads, once per server and range for all its parts; a **Home widget** from Home, a minute; a **connection's or device's** through
  *   `ThingWidgets`, in one call for all that are due, each kept its own `refreshS`; one of the **person's own
  *   accounts** (`account:` refs) through `AccountWidgets`, what it read kept and drawn for now at each widget's pace;
- *   the **weather** and the **news** (weather-news.md) once per burrow, from what their own services keep; a paired
- *   **Home box**'s widgets (`homebox:` refs) from the Home box, each a few seconds and at once when it says something
- *   changed, so a wall screen shows the home as it is.
+ *   the **weather** and the **news** (weather-news.md) once per burrow, from what their own services keep; stored
+ *   **Home box** widgets (`homebox:` refs) render calmly as not paired until removed (HOM-155).
  * - **The lock** (DK-138): `trimView` leaves out what *A summary* hides.
  */
 import {
@@ -41,17 +40,7 @@ import { readServerParts, type ServerParts } from '../server-page';
 import type { DeskServer } from '../shapes';
 import { type AccountReads, AccountWidgets, isAccountRef } from './accounts';
 import { HOME_WIDGET_REFRESH_S, homeWidgetView, type ScreenHomeWidget, screenHomeWidgets } from './home';
-import {
-  HOMEBOX_KEEP_MS,
-  HOMEBOX_RETRY_MS,
-  type HomeboxAnswer,
-  type HomeboxKept,
-  homeboxKey,
-  homeboxLang,
-  homeboxResolved,
-  isHomeboxRef,
-  type ScreenHomeboxAsker,
-} from './homebox';
+import { homeboxResolved, isHomeboxRef } from './homebox';
 import { comingView, doneView, workView } from './own';
 import { SERVER_PARTS_KEEP_MS, serverPartOf, serverPartRange, serverPartView } from './server-parts';
 import { readServerLine, SERVER_HISTORY_KEEP_MS, type ServerLine, serverRange, serverView } from './servers';
@@ -274,8 +263,6 @@ export class WidgetResolver {
       weather?: (burrowId: string) => Promise<WeatherRead>;
       news?: (burrowId: string) => Promise<NewsRead>;
       software?: (ctx: WidgetCtx, opts: Readonly<Record<string, string>>) => Promise<SoftwareParts>;
-      /** A paired Home box's widget now (`HomeBoxService.screenWidget`); without one, no Home box is paired. */
-      homebox?: (ref: string, lang: 'en' | 'nl', asker: ScreenHomeboxAsker) => Promise<HomeboxAnswer>;
     } = {},
   ) {
     this.#kept = new Kept(() => services.clock().getTime());
@@ -304,23 +291,6 @@ export class WidgetResolver {
 
   invalidateBurrow(burrowId: string): void {
     this.#kept.forget((key) => key.split('\n', 2)[1] === burrowId);
-  }
-
-  /**
-   * The Home box said something changed (`changed`: read its widgets again at once, still showing what they had) or it
-   * was paired, unpaired, or its link came or went (forget them).
-   */
-  invalidateHomebox(burrowId: string, how: 'changed' | 'paired'): void {
-    const match = (key: string) => key.startsWith(`homebox\n${burrowId}\n`);
-    if (how === 'changed') this.#kept.expire(match);
-    else this.#kept.forget(match);
-  }
-
-  /** Invalidates every cached Home widget across all burrows (Home API 2 link live/state changes). */
-  invalidateAllHomebox(how: 'changed' | 'paired'): void {
-    const match = (key: string) => key.startsWith('homebox\n');
-    if (how === 'changed') this.#kept.expire(match);
-    else this.#kept.forget(match);
   }
 
   /**
@@ -420,7 +390,6 @@ export class WidgetResolver {
             break;
           }
           if (isHomeboxRef(spec.ref)) {
-            keys.push(this.#startHomebox(ctx, spec.ref));
             break;
           }
           keys.push(widgetKey(viewer, spec));
@@ -483,47 +452,6 @@ export class WidgetResolver {
       );
     }
     return [...new Set(keys)];
-  }
-
-  /** Asks the Home box for one widget when it's due, keeping the view it had while the Home box doesn't answer. */
-  #startHomebox(ctx: WidgetCtx, ref: string): string {
-    const lang = homeboxLang(ctx.locale);
-    const asker: ScreenHomeboxAsker = ctx.screen
-      ? {
-          screen: ctx.screen.id,
-          name: ctx.screen.name,
-          locked: ctx.screen.locked,
-          shows: ctx.screen.shows,
-        }
-      : { screen: 'box', locked: true };
-    const key = homeboxKey(ctx.viewer.burrowId, lang, ref, asker.screen, asker.locked);
-    if (!this.#kept.due(key)) return key;
-    this.#kept.start(
-      [key],
-      async () => {
-        const answer: HomeboxAnswer = this.reads.homebox
-          ? await this.reads.homebox(ref, lang, asker)
-          : { ok: false, error: { code: 'not_paired' } };
-        const before = this.#kept.peek<HomeboxKept>(key).value;
-        const value: HomeboxKept = answer.ok
-          ? { view: answer.view, error: null, minor: answer.minor }
-          : {
-              // What it showed stays, with when it was read, while the Home box doesn't answer; not what's gone.
-              view:
-                answer.error.code === 'not_found' ||
-                answer.error.code === 'not_paired' ||
-                answer.error.code === 'not_linked' ||
-                answer.error.code === 'job_off'
-                  ? null
-                  : (before?.view ?? null),
-              error: answer.error,
-              minor: before?.minor,
-            };
-        return new Map([[key, { value, keepMs: answer.ok ? HOMEBOX_KEEP_MS : HOMEBOX_RETRY_MS }]]);
-      },
-      (): HomeboxKept => ({ view: null, error: { code: 'unreachable', since: ctx.now.toISOString() } }),
-    );
-    return key;
   }
 
   /** A widget's resolution from what's kept and the glance; null when it has none (yet). */
@@ -611,23 +539,7 @@ export class WidgetResolver {
       case 'panel': {
         if (isAccountRef(spec.ref)) return this.#accounts.now(this.#kept, ctx, spec, viewer);
         if (isHomeboxRef(spec.ref)) {
-          const kept = this.#kept.peek<HomeboxKept>(
-            homeboxKey(
-              ctx.viewer.burrowId,
-              homeboxLang(ctx.locale),
-              spec.ref,
-              ctx.screen?.id ?? 'box',
-              ctx.screen?.locked ?? true,
-            ),
-          );
-          if (!kept.value) return null;
-          return homeboxResolved(
-            spec.id,
-            spec.ref,
-            kept.value,
-            { locale: ctx.locale ?? null, timeZone: ctx.timeZone, now: ctx.now },
-            spec.opts,
-          );
+          return homeboxResolved(spec.id, spec.ref, ctx.locale, spec.opts);
         }
         const kept = this.#kept.peek<Resolved>(widgetKey(viewer, spec));
         if (!kept.value) return null;

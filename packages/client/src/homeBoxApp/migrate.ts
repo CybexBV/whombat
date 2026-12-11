@@ -14,7 +14,6 @@ import {
   type HomeRole,
   type ImportPreview,
   type ImportReview,
-  type ImportReviewItem,
   MIGRATION_GOOD_DAYS,
   MIGRATION_STEPS,
   type Migration,
@@ -648,11 +647,6 @@ export function homeMigrateGuessesView(
     rows,
     empty: all === 0 ? w.noGuesses : null,
   };
-}
-
-/** Whether a guess can still be answered with Change: a device's room. */
-export function homeMigrateGuessMoves(item: Pick<ImportReviewItem, 'target'>): boolean {
-  return item.target.kind === 'device';
 }
 
 export interface HomeMigrateMatchView {
@@ -1446,9 +1440,4 @@ export function homeMigratePausedRow(
     strong: w.paused,
     text: fill(w.pausedText, { when: pause.since ? homeMoment(pause.since, o) : '', who }),
   };
-}
-
-/** Add a box's line when the person joins a Home box and a Whombat of theirs reaches a Home Assistant. */
-export function homeMigrateJoinedLine(whombat: string, home: string, o: HomeViewOptions = {}): string {
-  return fill(words(o).joined.ha, { whombat, home });
 }

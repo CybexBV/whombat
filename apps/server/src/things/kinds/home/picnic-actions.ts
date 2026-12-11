@@ -52,7 +52,7 @@ function mapPicnicError(err: unknown): never {
 async function runAction<T>(ctx: KindActionCtx, work: () => Promise<T>): Promise<T> {
   try {
     const res = await work();
-    bumpPicnicGeneration(ctx.row.id);
+    bumpPicnicGeneration(ctx.row.id, ctx.services);
     return res;
   } catch (err) {
     mapPicnicError(err);

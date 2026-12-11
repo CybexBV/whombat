@@ -204,10 +204,15 @@ function HomeMore({
     if (!onRemove) return;
     setBusy(true);
     setError(null);
-    const failed = await onRemove(home);
-    setBusy(false);
-    if (failed) setError(failed);
-    else setAsking(null);
+    try {
+      const failed = await onRemove(home);
+      if (failed) setError(failed);
+      else setAsking(null);
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : HOME_TEXT.rename.failed);
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: closes the menu on Esc from inside it

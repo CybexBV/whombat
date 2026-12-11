@@ -78,6 +78,15 @@ export function setPinTs(text: string, pin: HermesPin): string {
   return out;
 }
 
+const NOTICES_HERMES = /(Hermes Agent )(\d+\.\d+\.\d+)( \(Nous Research)/;
+
+/** THIRD_PARTY_NOTICES.md with the Hermes Agent version line moved to `version`. */
+export function setNoticesHermes(text: string, version: string): string {
+  if (!NOTICES_HERMES.test(text))
+    throw new Error('THIRD_PARTY_NOTICES.md has no `Hermes Agent X.Y.Z (Nous Research` line');
+  return text.replace(NOTICES_HERMES, `$1${version}$3`);
+}
+
 const HERMES_URL = /^(\s*url = "github:NousResearch\/hermes-agent\/)([0-9a-f]{40})(";)(\s*#\s*v\S+)?$/m;
 
 /** The appliance's flake.nix: Hermes's pinned commit and the release named beside it. */

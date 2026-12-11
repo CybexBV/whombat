@@ -22,11 +22,10 @@ import { startOfLocalDay } from '../home/time';
 import { serversPrincipal } from '../hosts/principal';
 import { LOOK_RANK, liveRows } from '../looks/research';
 import type { Services } from '../services';
-import { holdsIncident } from './holds';
+import { heldThings } from './holds';
 import { lookNow, observeThings, type RawSeen, readLiveLooks } from './looks';
 import {
   blindPass,
-  type OpenIncident,
   type PassBefore,
   PUSH_MAX,
   type PushCandidate,
@@ -265,15 +264,14 @@ async function pushDue(
   heldUntil: ReadonlyMap<string, Date>,
 ): Promise<void> {
   const open = (await openIncidents(services.db, burrowId)).map(openIncidentOf);
-  const waiting: OpenIncident[] = [];
-  for (const i of open)
-    if (
-      !i.pushedAt &&
-      !i.cause &&
-      bad.has(i.thing) &&
-      !(await holdsIncident(services.db, burrowId, i.thing, now))
-    )
-      waiting.push(i);
+  const eligible = open.filter((i) => !i.pushedAt && !i.cause && bad.has(i.thing));
+  const held = await heldThings(
+    services.db,
+    burrowId,
+    eligible.map((i) => i.thing),
+    now,
+  );
+  const waiting = eligible.filter((i) => !held.has(i.thing));
   if (!waiting.length) return;
   const oldest = new Date(Math.min(...waiting.map((i) => i.startedAt.getTime())));
   const [findings, pushes] = await Promise.all([

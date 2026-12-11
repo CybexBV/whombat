@@ -1,15 +1,7 @@
 import { createOperationAllowlist } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { type ServedSelection, servesTool } from '../mcp/served';
-import {
-  alwaysAsks,
-  changeTier,
-  PREVIEW_LINES,
-  preview,
-  previewFits,
-  previewLines,
-  VALUE_WHOLE,
-} from './command';
+import { alwaysAsks, changeTier, PREVIEW_LINES, preview, previewLines, VALUE_WHOLE } from './command';
 import { clipValue, inputSchemaOf, VALUE_MAX, withBurrow } from './tools';
 
 const allowlist = createOperationAllowlist();
@@ -58,8 +50,8 @@ describe('the card’s lines', () => {
     const parts = (n: number) => ({
       body: Object.fromEntries(Array.from({ length: n }, (_, i) => [`k${i}`, i])),
     });
-    expect(previewFits(parts(PREVIEW_LINES))).toBe(true);
-    expect(previewFits(parts(PREVIEW_LINES + 1))).toBe(false);
+    expect(preview(parts(PREVIEW_LINES)).fits).toBe(true);
+    expect(preview(parts(PREVIEW_LINES + 1)).fits).toBe(false);
   });
 
   it('show an address whole, or not at all; a card to type a secret cuts nothing', () => {
@@ -68,7 +60,7 @@ describe('the card’s lines', () => {
     const far = { body: { address: `nas.example.com.${'a'.repeat(VALUE_WHOLE)}.example` } };
     expect(preview(far)).toMatchObject({ fits: false, long: true });
     const spaced = { body: { repository: `sftp:nas.example.com:/a ${'b'.repeat(80)}` } };
-    expect(previewFits(spaced)).toBe(true);
+    expect(preview(spaced).fits).toBe(true);
     expect(preview(spaced, true).lines[0]).toBe(`repository: ${spaced.body.repository}`);
   });
 });

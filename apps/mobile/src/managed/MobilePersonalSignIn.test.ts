@@ -11,6 +11,7 @@ import {
   PasskeyCancelled,
   PasskeyError,
   type PersonalSignIn,
+  PinConflictError,
 } from '@whombat/client/managed';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EndpointKey, ManagedEnvironment } from './env';
@@ -247,5 +248,23 @@ describe('openAllWithMobilePasskey', () => {
     });
     const kept = keepMobilePersonalSignedIn(makeRegistry(), 'org_1', res, linkBoxes);
     expect(kept.needsResult).toBe(true);
+  });
+
+  it('surfaces a pinned identity conflict instead of swallowing it', () => {
+    const res = sampleResult();
+    const first = res.outcomes[0];
+    if (!first) throw new Error('missing sample outcome');
+    res.outcomes = [first];
+    const registry = makeRegistry();
+    registry.put = () => {
+      throw new PinConflictError('wb-work-1', '12D3KooWOld', '12D3KooWBox1');
+    };
+    const kept = keepMobilePersonalSignedIn(registry, 'org_1', res, linkBoxes);
+    expect(kept.opened).toEqual([]);
+    expect(kept.needsResult).toBe(true);
+    expect(kept.pinConflicts).toEqual([
+      { device: 'wb-work-1', appliance: '12D3KooWBox1', host: 'work.whombat.app' },
+    ]);
+    expect(kept.outcomes[0]).toMatchObject({ kind: 'refused' });
   });
 });

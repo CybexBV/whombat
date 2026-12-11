@@ -11,7 +11,6 @@ import {
   AppFrame,
   HOME_API,
   HOME_APP_PROLOGUE,
-  HOME_LINK_CHUNK_BYTES,
   HOME_LINK_FRAME_MAX_BYTES,
   type HomeApiVersion,
   type HomeCallInput,
@@ -418,28 +417,4 @@ export async function openHomeAppSession(options: OpenHomeAppSessionOptions): Pr
     onLive: () => () => {},
     close: async () => {},
   };
-}
-
-/** Helper to stream zip bytes as `chunk` frames for `import.preview` over an open channel (used by zip import). */
-export async function sendAppChunks(
-  sendFrame: (frame: AppFrame) => Promise<void>,
-  callId: string,
-  bytes: Uint8Array,
-): Promise<void> {
-  let seq = 0;
-  if (bytes.byteLength === 0) {
-    await sendFrame({ t: 'chunk', id: callId, seq: 0, last: true, data: '' });
-    return;
-  }
-  for (let off = 0; off < bytes.byteLength; off += HOME_LINK_CHUNK_BYTES) {
-    const end = Math.min(bytes.byteLength, off + HOME_LINK_CHUNK_BYTES);
-    const piece = bytes.subarray(off, end);
-    await sendFrame({
-      t: 'chunk',
-      id: callId,
-      seq: seq++,
-      last: end >= bytes.byteLength,
-      data: encodeBase64(piece),
-    });
-  }
 }

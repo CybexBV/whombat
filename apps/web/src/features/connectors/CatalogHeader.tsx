@@ -57,7 +57,7 @@ export function CatalogHeader({
             {entry.docsUrl && line === undefined ? (
               <>
                 {' '}
-                <ExternalLink href={entry.docsUrl}>Documentation</ExternalLink>
+                <ExternalLink href={entry.docsUrl}>{t('connections.documentation')}</ExternalLink>
               </>
             ) : null}
           </span>

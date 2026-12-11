@@ -58,7 +58,7 @@ release's commit carries the release's id as a tag.
 | `apps/mobile` | `@whombat/mobile` | The Android (and iOS) app: Expo/React Native with a native module for live activities and the home-screen status widget. |
 | `apps/widget` | `@whombat/widget` | The embeddable feedback widget and its embed tree. |
 | `packages/core` | `@whombat/core` | The contracts: domain types, Zod schemas for every operation and frame, the keys engine, approvals and automations logic, message parsing, formatters. Pure: no I/O. |
-| `packages/protocol`, `packages/secure-channel` | | The session protocol (frames, claim, tickets; the licence's shapes stay for older clients) and the Noise XX channel it runs over. |
+| `packages/protocol`, `packages/secure-channel`, `packages/box-link` | | The session protocol (frames, claim, tickets; the licence's shapes stay for older clients), the Noise XX channel it runs over, and the shared relay client, own-address certificate checks and passkey checks (`@whombat/box-link`). |
 | `packages/control-contracts`, `packages/release` | | Control's API schemas; release tuples, manifests and update states. |
 | `packages/home-api` | `@whombat/home-api` | The Home API: what the apps, the box and a Whombat Home box say to each other, versioned on its own (`HOME_API`), with an example of each. `./v2` is Home API 2, a Home box shared by several people, beside 1.x until both sides speak it; from 2.1 with the rules and scenes the Home box runs by itself (`v2/rules.ts`), from 2.2 with the owner's choice of update channel, Production or Beta (`updates.channel.set`), from 2.7 with remote help on the Home box in Whombat's shapes (`v2/remote-help.ts`). Zod only. |
 | `packages/canvas-schema`, `packages/fixtures` | | The canvas document schema; the mock world shared by tests, the seed and the apps. |
@@ -73,6 +73,7 @@ release's commit carries the release's id as a tag.
 | `contracts/` | | The contracts' cross-language side: JSON Schema, test vectors, the Go module the relay and the appliance use, the generator and the release script. |
 | `scripts/package` | `@whombat/package` | `pnpm bundle:runtime`: the appliance's reproducible, signed runtime bundle per architecture. |
 | `tools/visual` | | The visual reference harness (`ref:shot`, `visual:diff`). |
+| `tools/digger-yardstick` | `@whombat/digger-yardstick` | Task suite, development-box harness, blind A/B reader and win-rule scorer comparing Digger against Hermes. |
 | `appliance/` | (Go, Nix) | The appliance: `flake.nix` and the NixOS image, the manager and the update helper, backup, the console, the release tools, the integration harness (`appliance/harness`, a pnpm project of its own) and the VM tests. Its own guide is `appliance/CLAUDE.md`. |
 | `hosts/` | (Go) | The hosts service: the hub (`whombat-hosts`), the agents on monitored servers and Whombat Helper for macOS. The hub has no screens of its own: Whombat's server is its only client. Its own guide is `hosts/CLAUDE.md`. |
 

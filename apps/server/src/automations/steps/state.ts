@@ -3,10 +3,11 @@ import { and, eq, type SQL, sql } from 'drizzle-orm';
 import { settleResolvedThreads } from '../../chats/settle';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
-import { automationRunSteps, automationRuns, automations } from '../../db/schema/index';
+import { automationRunSteps, automationRuns, automations, trackerItems } from '../../db/schema/index';
 import { conflict, notFound } from '../../lib/errors';
 import { revokeSettledGrants } from '../../trackers/access';
 import { stopRunRequests } from '../../trackers/features';
+import { settleResolvedSetupRuns } from '../../trackers/findings';
 import { scopeReport } from '../../trackers/items';
 import { noticeUnlandedFix } from '../../trackers/unlanded';
 import { assessmentReported } from '../assessment';
@@ -118,7 +119,10 @@ export async function stopRun(
     const steps = await loadStepRows(ctx.tx, run.id);
     // A customer's bug it set out to fix and didn't: its thread says why and the person's Inbox has it (TA-61).
     await noticeUnlandedFix(ctx, run, steps, status);
-    if (status === 'succeeded') await settleNothingToDo(ctx, run, steps);
+    if (status === 'succeeded') {
+      await settleNothingToDo(ctx, run, steps);
+      await settleResolvedSetupAfterAssessment(ctx, run, steps);
+    }
   }
   await publishAutomation(ctx, ctx.burrow.id, run.automationId);
 }
@@ -195,6 +199,30 @@ async function settleNothingToDo(
 ): Promise<void> {
   if (isFindingNothingToDo(run, steps))
     await settleResolvedThreads(ctx, run.conversationId, [run.threadRootId as string]);
+}
+
+/**
+ * If a finding resolved while its assessment run was still running, the poller skipped settling the active thread.
+ * Once the run succeeds with a setup verdict, recheck the mirrored finding and settle the thread if it is already
+ * resolved (and not a checkup finding).
+ */
+async function settleResolvedSetupAfterAssessment(
+  ctx: ApplyContext,
+  run: AutomationRunRow,
+  steps: readonly FindingStepGuardRow[],
+): Promise<void> {
+  const report = scopeReport(run.scope);
+  if (report?.type !== 'finding') return;
+  if (!isFindingSetupVerdict({ ...run, status: 'succeeded' }, steps)) return;
+  const [item] = await ctx.tx
+    .select({ findingState: trackerItems.findingState, findingSource: trackerItems.findingSource })
+    .from(trackerItems)
+    .where(
+      and(eq(trackerItems.connectionId, report.connectionId), eq(trackerItems.externalId, report.reportId)),
+    )
+    .limit(1);
+  if (item?.findingState !== 'resolved' || item.findingSource === 'checkup') return;
+  await settleResolvedSetupRuns(ctx, report.connectionId, report.reportId);
 }
 
 /**

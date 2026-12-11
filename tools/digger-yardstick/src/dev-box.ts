@@ -26,7 +26,7 @@ import { DIRECT_PATH } from '@whombat/protocol/direct';
 import { generateIdentity } from '@whombat/secure-channel';
 import postgres, { type Sql } from 'postgres';
 import { canonicalToolName, toolMatchesSelector } from './checks.js';
-import { createDiggerSettingAdapter, type EngineSwitchAdapter } from './engine-adapter.js';
+import { createRunnerEngineAdapter, type EngineSwitchAdapter } from './engine-adapter.js';
 import { prepareTaskEnvironment, type ResetPaths, readMemorySnapshot } from './reset.js';
 import type {
   PilotRoute,
@@ -396,11 +396,9 @@ export async function createDevBoxDriver(options: DevBoxOptions = {}): Promise<B
     throw err;
   }
 
-  const engineAdapter = createDiggerSettingAdapter({
+  const engineAdapter = createRunnerEngineAdapter({
     session,
-    sql,
     burrowSlug: ids.burrowSlug,
-    burrowId: ids.burrowId,
   });
 
   async function readDispatch(dispatchId: string): Promise<DispatchRow | null> {
@@ -655,15 +653,24 @@ export async function createDevBoxDriver(options: DevBoxOptions = {}): Promise<B
                 const msgs = await readAgentMessagesAfter(threadRootId, sentAt);
                 const firstVis =
                   firstVisibleByDispatch.get(dispatchId) ?? row.posted_at?.toISOString() ?? null;
-                recordedSteps.push(
-                  buildRecordedStep(i, 'prompt', step.text, engine, sentAt, row, firstVis, msgs, activities),
+                const promptStep = buildRecordedStep(
+                  i,
+                  'prompt',
+                  step.text,
+                  engine,
+                  sentAt,
+                  row,
+                  firstVis,
+                  msgs,
+                  activities,
                 );
+                recordedSteps.push(promptStep);
                 recordedSteps.push({
                   stepIndex: i + 1,
                   kind: 'steer',
                   promptText: nextStep.text,
                   dispatchId,
-                  engine,
+                  engine: promptStep.engine,
                   providerSessionId: row.provider_session_id,
                   dispatchState: row.state,
                   attempts: row.attempts,
@@ -705,15 +712,24 @@ export async function createDevBoxDriver(options: DevBoxOptions = {}): Promise<B
               const activities = await readActivities(dispatchId);
               const msgs = await readAgentMessagesAfter(threadRootId, sentAt);
               const firstVis = firstVisibleByDispatch.get(dispatchId) ?? row.posted_at?.toISOString() ?? null;
-              recordedSteps.push(
-                buildRecordedStep(i, 'prompt', step.text, engine, sentAt, row, firstVis, msgs, activities),
+              const promptStep = buildRecordedStep(
+                i,
+                'prompt',
+                step.text,
+                engine,
+                sentAt,
+                row,
+                firstVis,
+                msgs,
+                activities,
               );
+              recordedSteps.push(promptStep);
               recordedSteps.push({
                 stepIndex: i + 1,
                 kind: 'stop',
                 promptText: null,
                 dispatchId,
-                engine,
+                engine: promptStep.engine,
                 providerSessionId: row.provider_session_id,
                 dispatchState: row.state,
                 attempts: row.attempts,
@@ -811,6 +827,29 @@ export async function createDevBoxDriver(options: DevBoxOptions = {}): Promise<B
   };
 }
 
+/**
+ * Verifies that the engine recorded on the Postgres dispatch row matches the engine requested by the
+ * yardstick run so a misconfigured runner can never silently poison comparison data.
+ */
+export function resolveActualDispatchEngine(
+  requested: AgentEngine,
+  actual: string | null | undefined,
+  dispatchId: string,
+): AgentEngine {
+  if (actual !== 'hermes' && actual !== 'digger') {
+    throw new Error(
+      `Dispatch ${dispatchId} recorded engine "${String(actual ?? '')}"; cannot verify requested engine "${requested}".`,
+    );
+  }
+  if (actual !== requested) {
+    const hint = requested === 'hermes' ? 'WHOMBAT_DIGGER=0 pnpm dev' : 'pnpm dev';
+    throw new Error(
+      `Dispatch ${dispatchId} ran on "${actual}", but yardstick requested "${requested}". Start the development box with \`${hint}\` for \`--engine ${requested}\`.`,
+    );
+  }
+  return actual;
+}
+
 function buildRecordedStep(
   stepIndex: number,
   kind: 'prompt' | 'steer' | 'stop',
@@ -822,6 +861,7 @@ function buildRecordedStep(
   agentMessages: string[],
   toolEvents: RecordedToolEvent[],
 ): RecordedStep {
+  const actualEngine = resolveActualDispatchEngine(engine, row.engine, row.id);
   const sentMs = Date.parse(sentAt);
   const firstMs = firstVisibleTextAt ? Date.parse(firstVisibleTextAt) : null;
   const finishMs = row.finished_at ? row.finished_at.getTime() : null;
@@ -830,7 +870,7 @@ function buildRecordedStep(
     kind,
     promptText,
     dispatchId: row.id,
-    engine,
+    engine: actualEngine,
     providerSessionId: row.provider_session_id,
     dispatchState: row.state,
     attempts: row.attempts,

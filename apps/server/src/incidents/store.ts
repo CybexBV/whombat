@@ -53,7 +53,7 @@ import { SYSTEM_SERVERS } from '../hosts/principal';
 import { forbidden } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 import { loadPrincipalRow } from '../read/principals';
-import { holdsIncident } from './holds';
+import { heldThings } from './holds';
 import { incidentPushText, type OpenIncident, PUSH_MAX, pushOrder } from './plan';
 import { claimThingWatches, deliverThingWatches } from './thing-watch';
 
@@ -461,15 +461,20 @@ export const incidentsPush = defineCommand({
       .for('update');
     // A research finding that pushed while this waited told the person already: one outage buzzes once.
     const oldest = Math.min(...candidates.map((r) => r.startedAt.getTime()));
-    const findings = candidates.length
-      ? await findingsPushedSince(tx, ctx.burrow.id, new Date(oldest))
-      : new Map<string, number>();
+    const [findings, held] = candidates.length
+      ? await Promise.all([
+          findingsPushedSince(tx, ctx.burrow.id, new Date(oldest)),
+          heldThings(
+            tx,
+            ctx.burrow.id,
+            candidates.map((r) => r.thingId),
+            ctx.now,
+          ),
+        ])
+      : [new Map<string, number>(), new Set<string>()];
     const ids: string[] = [];
     for (const row of candidates)
-      if (
-        (findings.get(row.thingId) ?? 0) < row.startedAt.getTime() &&
-        !(await holdsIncident(tx, ctx.burrow.id, row.thingId, ctx.now))
-      )
+      if ((findings.get(row.thingId) ?? 0) < row.startedAt.getTime() && !held.has(row.thingId))
         ids.push(row.id);
     const person = await thePerson(tx, ctx.burrow.id);
     if (!ids.length || !person) return { pushed: 0 };

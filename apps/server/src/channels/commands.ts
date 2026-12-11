@@ -42,10 +42,13 @@ import {
   chatThreadEngines,
   chatThreadRuntimes,
   conversations,
+  councils,
+  delegations,
   dispatches,
   principals,
   readStates,
   runs,
+  t3Watches,
 } from '../db/schema/index';
 import { ownerOnlyError, peopleOnWhombat } from '../domain/people-on-whombat';
 import { publishFilesChanged } from '../files/space-commands';
@@ -418,6 +421,26 @@ async function channelHoldsWork(tx: Tx, conversationId: string): Promise<boolean
     )
     .limit(1);
   if (automationRun) return true;
+  const [watch] = await tx
+    .select({ threadId: t3Watches.threadId })
+    .from(t3Watches)
+    .where(and(eq(t3Watches.conversationId, conversationId), eq(t3Watches.state, 'watching')))
+    .limit(1);
+  if (watch) return true;
+  const [council] = await tx
+    .select({ id: councils.id })
+    .from(councils)
+    .where(and(eq(councils.conversationId, conversationId), eq(councils.state, 'active')))
+    .limit(1);
+  if (council) return true;
+  const [delegation] = await tx
+    .select({ id: delegations.id })
+    .from(delegations)
+    .where(
+      and(eq(delegations.conversationId, conversationId), inArray(delegations.stage, ['offer', 'working'])),
+    )
+    .limit(1);
+  if (delegation) return true;
   return (await threadsHoldingWork(tx, conversationId)).size > 0;
 }
 

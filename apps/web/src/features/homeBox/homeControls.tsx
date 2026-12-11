@@ -100,7 +100,6 @@ export function useHomeControls(): HomeControls {
  */
 export function PauseCard({ view }: { view: HomePauseCardView }) {
   const base = useHomeBase();
-  const shared = base !== '/home';
   return (
     <section className={cx(styles.card, c.pause)} data-home-paused="">
       <span className={cx(styles.ic, c.pauseIcon)} aria-hidden="true">
@@ -111,11 +110,7 @@ export function PauseCard({ view }: { view: HomePauseCardView }) {
         <small className={c.pauseLine}>{view.line}</small>
       </div>
       {view.settings ? (
-        <Link
-          to={(shared ? `${base}/settings` : '/settings') as never}
-          {...(shared ? {} : { search: { tab: 'homebox' } as never })}
-          className={cx(styles.btn, c.pauseBtn)}
-        >
+        <Link to={`${base}/settings` as never} className={cx(styles.btn, c.pauseBtn)}>
           {view.settings}
         </Link>
       ) : null}
@@ -591,8 +586,12 @@ function ColourPicker({ view }: { view: HomeColourView }) {
             value={Math.round(shown.hue) % 360}
             style={{ background: HUES }}
             onChange={(e) => move({ ...shown, hue: Number(e.target.value) })}
-            onPointerUp={() => letGo(shown)}
-            onKeyUp={() => letGo(shown)}
+            onPointerUp={() => {
+              if (drag !== null) letGo(drag);
+            }}
+            onKeyUp={() => {
+              if (drag !== null) letGo(drag);
+            }}
           />
         </label>
         <label className={c.colourRange}>
@@ -607,8 +606,12 @@ function ColourPicker({ view }: { view: HomeColourView }) {
               background: `linear-gradient(to right, hsl(0 0% 100%), ${colourHex({ hue: shown.hue, saturation: 100 })})`,
             }}
             onChange={(e) => move({ ...shown, saturation: Number(e.target.value) })}
-            onPointerUp={() => letGo(shown)}
-            onKeyUp={() => letGo(shown)}
+            onPointerUp={() => {
+              if (drag !== null) letGo(drag);
+            }}
+            onKeyUp={() => {
+              if (drag !== null) letGo(drag);
+            }}
           />
         </label>
       </div>

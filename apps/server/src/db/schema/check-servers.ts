@@ -1,10 +1,8 @@
 /**
  * The tables of the removed check servers (docs/decisions/fast-testing.md). Nothing here reads them; removing a Vault
- * server deletes the rows that point at it. Production's runtime still renames repositories in `check_server_asks` and
- * `check_server_actions`, so they go in the first release after one without that code reaches Production
- * (docs/decisions/tidy-dead-code.md).
+ * server deletes the rows that point at it (`forgetCheckServerRows`), because their foreign keys to
+ * `vault_ssh_servers` are `on delete restrict` (docs/decisions/tidy-dead-code.md).
  */
-import { sql } from 'drizzle-orm';
 import { boolean, index, integer, jsonb, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core';
 import { ts } from './common';
 import { principals } from './principals';
@@ -84,71 +82,3 @@ export const checkServerClients = pgTable(
   (t) => [uniqueIndex('check_server_clients_unique').on(t.checkServerId, t.serverId)],
 );
 export type CheckServerClientRow = typeof checkServerClients.$inferSelect;
-
-/**
- * A question to the assistant about setting one server up for a repository's full checks, asked from that repository's
- * “Which server” (check-server.md CKS-43): the picker shows how it goes until that server is set up, and the turn that
- * answers it is kept to Whombat's own steps.
- */
-export const checkServerAsks = pgTable(
-  'check_server_asks',
-  {
-    id: text('id').primaryKey(),
-    burrowId: text('burrow_id')
-      .notNull()
-      .references(() => burrows.id, { onDelete: 'cascade' }),
-    /** The Vault server it is about. */
-    serverId: text('server_id')
-      .notNull()
-      .references(() => vaultSshServers.id, { onDelete: 'cascade' }),
-    /** The repository it is for, when one was named. */
-    placeId: text('place_id'),
-    repo: text('repo'),
-    /** The chat thread's first message: the person's question. */
-    messageId: text('message_id').notNull(),
-    createdById: text('created_by_id').references(() => principals.id, { onDelete: 'set null' }),
-    createdAt: ts('created_at').notNull(),
-  },
-  (t) => [
-    index('check_server_asks_burrow_idx').on(t.burrowId, t.serverId),
-    uniqueIndex('check_server_asks_message_idx').on(t.messageId),
-  ],
-);
-/**
- * A repository whose GitHub Actions run on a check server: its lane (jobs at once, runners kept
- * ready, sizes) and the labels its runners register with. One server per repository.
- */
-export const checkServerActions = pgTable(
-  'check_server_actions',
-  {
-    id: text('id').primaryKey(),
-    burrowId: text('burrow_id')
-      .notNull()
-      .references(() => burrows.id, { onDelete: 'cascade' }),
-    checkServerId: text('check_server_id')
-      .notNull()
-      .references(() => checkServers.id, { onDelete: 'cascade' }),
-    /** The GitHub repository, `owner/name` as GitHub spells it. */
-    repo: text('repo').notNull(),
-    /** Its key on the server (`actions/<key>.json`, its VMs' names). */
-    key: text('key').notNull(),
-    labels: jsonb('labels').$type<string[]>().notNull(),
-    lane: jsonb('lane').notNull(),
-    /**
-     * Unused: an older version named the runner pool a repository came from here. Left in the database so older
-     * versions still read it; nothing reads or writes it now.
-     */
-    fromPool: text('from_pool'),
-    createdById: text('created_by_id').references(() => principals.id, { onDelete: 'set null' }),
-    createdAt: ts('created_at').notNull(),
-    updatedAt: ts('updated_at').notNull(),
-  },
-  (t) => [
-    index('check_server_actions_server_idx').on(t.checkServerId),
-    // A repository runs on one server at a time; GitHub's names don't care about case.
-    uniqueIndex('check_server_actions_repo_idx').on(t.burrowId, sql`lower(${t.repo})`),
-    // Its files and VMs on the server are named by its key: one repository per key there.
-    uniqueIndex('check_server_actions_key_idx').on(t.checkServerId, t.key),
-  ],
-);
-export type CheckServerActionsRow = typeof checkServerActions.$inferSelect;

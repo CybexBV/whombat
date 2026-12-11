@@ -1,20 +1,15 @@
 /**
  * Serialized dispatch claim transaction with keyset pagination over skipped candidate batches.
  */
-import { type AgentEngine, type AgentProvider, DEFAULT_AGENT_ENGINE } from '@whombat/core';
+import type { AgentEngine, AgentProvider } from '@whombat/core';
 import { and, asc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
-import { burrows, chatThreadEngines, dispatches, principals, runs } from '../db/schema/index';
+import { dispatches, principals, runs } from '../db/schema/index';
 import { loadMessageRow } from '../read/messages';
 import type { Services } from '../services';
 import { publishDispatch } from './activity';
 import { cappedAtClaim, hiddenAtClaim } from './asker';
 import type { DispatchRow } from './context';
-import {
-  candidateDiggerEligible,
-  decideClaimEngine,
-  diggerCandidateSql,
-  type RunnerCapability,
-} from './engine-claim';
+import { decideClaimEngine, diggerCandidateSql, diggerEligible, type RunnerCapability } from './engine-claim';
 import { requeueSuperseded } from './failure';
 import { outsidersWrote } from './outsiders-marks';
 import { holdsItsPlace, outsidersTurnsInFlight, placeKey } from './places';
@@ -32,7 +27,6 @@ export interface ClaimTxParams {
   providers: readonly AgentProvider[];
   claimingEngines: readonly AgentEngine[];
   connectedRunners: readonly RunnerCapability[];
-  claudeOwnAuthMode: string | null | undefined;
 }
 
 export interface ClaimedPick {
@@ -42,8 +36,7 @@ export interface ClaimedPick {
 }
 
 export async function claimDispatchInTx(params: ClaimTxParams): Promise<ClaimedPick | null> {
-  const { services, leaseMs, runnerId, providers, claimingEngines, connectedRunners, claudeOwnAuthMode } =
-    params;
+  const { services, leaseMs, runnerId, providers, claimingEngines, connectedRunners } = params;
   return services.pipeline.transactAccount(async (tx, txSession) => {
     await tx.execute(sql`select pg_advisory_xact_lock(${CLAIM_LOCK})`);
     const now = services.clock();
@@ -80,14 +73,9 @@ export async function claimDispatchInTx(params: ClaimTxParams): Promise<ClaimedP
         .select({
           d: dispatches,
           provider: turnProviderSql,
-          diggerNewChats: burrows.diggerNewChats,
-          diggerAllTurns: burrows.diggerAllTurns,
-          threadEngine: chatThreadEngines.engine,
         })
         .from(dispatches)
         .innerJoin(principals, eq(principals.id, dispatches.agentId))
-        .innerJoin(burrows, eq(burrows.id, dispatches.burrowId))
-        .leftJoin(chatThreadEngines, eq(chatThreadEngines.rootId, dispatches.threadRootId))
         .where(
           and(
             ...baseWhere,
@@ -104,7 +92,7 @@ export async function claimDispatchInTx(params: ClaimTxParams): Promise<ClaimedP
     for (let page = 0; page < CLAIM_MAX_PAGES; page++) {
       const candidates = await fetchPage(cursor);
       if (candidates.length === 0) return null;
-      for (const { d, provider, diggerNewChats, diggerAllTurns, threadEngine } of candidates) {
+      for (const { d, provider } of candidates) {
         const pair = placeKey(d);
         if (taken.has(pair)) continue;
         taken.add(pair);
@@ -155,14 +143,10 @@ export async function claimDispatchInTx(params: ClaimTxParams): Promise<ClaimedP
           taken.delete(pair);
           continue;
         }
-        const eligible = await candidateDiggerEligible(tx, {
-          d,
-          capped,
+        const eligible = diggerEligible({
+          mode: d.mode,
+          trigger: d.trigger,
           provider: provider as AgentProvider,
-          diggerNewChats,
-          diggerAllTurns,
-          threadEngine: threadEngine ?? DEFAULT_AGENT_ENGINE,
-          claudeOwnAuthMode,
         });
         const engine = decideClaimEngine({
           eligible,

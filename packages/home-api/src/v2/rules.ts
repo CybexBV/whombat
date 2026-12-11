@@ -286,13 +286,14 @@ export function ruleIfUses28(cond: RuleIf): boolean {
   return false;
 }
 
+/** Whether a `ControlValue` is a 2.8 colour object (`{ hue, saturation }`). */
+export function is28ControlValue(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 /** Whether a `RuleDo` uses a 2.8 step (`mode`, `notify`, or a colour `set`). */
 export function ruleDoUses28(step: RuleDo): boolean {
-  return (
-    step.do === 'mode' ||
-    step.do === 'notify' ||
-    (step.do === 'set' && typeof step.value === 'object' && step.value !== null && !Array.isArray(step.value))
-  );
+  return step.do === 'mode' || step.do === 'notify' || (step.do === 'set' && is28ControlValue(step.value));
 }
 
 /** The lowest Home API 2 minor that understands every trigger, condition and step in `body`. */
@@ -555,6 +556,28 @@ export const RuleDeleteOutput = z.object({
 
 /** A value a scene sets, as `control` names it. */
 export const SceneSet = z.strictObject({ device: DeviceId, control: ValueWord, value: ControlValue });
+export type SceneSet = z.infer<typeof SceneSet>;
+
+/** Whether any entry in a scene's `sets` uses a 2.8 colour value. */
+export function sceneSetsUse28(sets: readonly SceneSet[]): boolean {
+  return sets.some((s) => is28ControlValue(s.value));
+}
+
+/**
+ * Whether an asker at `askerMinor` may draft an edit to a scene whose stored entries are `existingSets`.
+ * Returns an `unsupported_version` refusal when the scene contains 2.8 colour entries, keeping older apps
+ * from saving a stripped list and deleting the scene's colour settings; null when editing is safe.
+ */
+export function sceneEditRefusal(
+  existingSets: readonly SceneSet[],
+  askerMinor: number,
+  homeBox: HomeApiVersion,
+): { code: 'unsupported_version'; homeBox: HomeApiVersion; whoMustUpdate: 'whombat' } | null {
+  if (sceneSetsUse28(existingSets) && askerMinor < HOME_RULES_PEOPLE_MINOR) {
+    return { code: 'unsupported_version', homeBox, whoMustUpdate: 'whombat' };
+  }
+  return null;
+}
 /** What a scene sets, each value once: two wanted values for one light would leave it to chance which wins. */
 export const SceneSets = z
   .array(SceneSet)

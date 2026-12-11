@@ -178,6 +178,41 @@ describe('keeping the widget up to date', () => {
     expect(store.clear).toHaveBeenCalledWith(BOX);
     stop();
   });
+
+  it('deduplicates stacked writers sharing one connection', async () => {
+    const box = fakeConnection();
+    const store = fakeStore();
+    const stopA = startHomeWidgetSync({
+      box: BOX,
+      connection: box.connection,
+      boxName: () => 'Home',
+      locale: () => 'en-GB',
+      store,
+      newKey: () => KEY,
+      settleMs: 0,
+    });
+    const stopB = startHomeWidgetSync({
+      box: BOX,
+      connection: box.connection,
+      boxName: () => 'Home',
+      locale: () => 'en-GB',
+      store,
+      newKey: () => KEY,
+      settleMs: 0,
+    });
+    box.open();
+    await settle();
+    expect(box.call.mock.calls.filter(([name]) => name === 'favourites')).toHaveLength(1);
+    stopB();
+    // Still active until the last mounted page unmounts.
+    box.send({
+      type: 'message',
+      message: { kind: 'values', changes: [{ value: 'dev_lamp.on', reading: { kind: 'on', on: false } }] },
+    });
+    await settle();
+    expect(store.snapshot()?.tiles[0]?.on).toBe(false);
+    stopA();
+  });
 });
 
 describe('a tap on the widget', () => {
@@ -214,11 +249,11 @@ describe('a tap on the widget', () => {
     expect(d.release).toHaveBeenCalledOnce();
   });
 
-  it('switches a favourite to the other side of what the widget showed', async () => {
+  it('switches a favourite to the other side of what the widget showed, and ignores stale flips', async () => {
     const box = fakeConnection();
     box.open();
     const d = deps(box);
-    const url = `whombat://homebox/${BOX}?widget=${encodeURIComponent('v:dev_lamp.on')}&key=${KEY}`;
+    const url = `whombat://homebox/${BOX}?widget=${encodeURIComponent('v:dev_lamp.on')}&key=${KEY}&to=off`;
     expect(await runHomeWidgetTap(url, d.deps)).toBe('done');
     expect(box.call).toHaveBeenCalledWith('control', {
       device: 'dev_lamp',
@@ -227,6 +262,8 @@ describe('a tap on the widget', () => {
       request: 'req_00000001',
     });
     expect(d.said[0]).toContain('Kitchen lamp');
+    const stale = `whombat://homebox/${BOX}?widget=${encodeURIComponent('v:dev_lamp.on')}&key=${KEY}&to=on`;
+    expect(await runHomeWidgetTap(stale, d.deps)).toBe('ignored');
   });
 
   it('does nothing for a link without the widget’s key', async () => {
@@ -262,7 +299,7 @@ describe('a tap on the widget', () => {
     box.call.mockRejectedValueOnce(new HomeBoxV2Error({ code: 'not_found' } as never));
     const d = deps(box);
     const gone = await runHomeWidgetTap(
-      `whombat://homebox/${BOX}?widget=${encodeURIComponent('v:dev_lamp.on')}&key=${KEY}`,
+      `whombat://homebox/${BOX}?widget=${encodeURIComponent('v:dev_lamp.on')}&key=${KEY}&to=off`,
       d.deps,
     );
     expect(gone).toBe('failed');

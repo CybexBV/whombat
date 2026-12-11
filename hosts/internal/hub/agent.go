@@ -508,7 +508,11 @@ func (h *Hub) handleHello(ctx context.Context, c *AgentConn, hello proto.Hello) 
 // attach registers a new connection (replacing an older one).
 func (h *Hub) attach(c *AgentConn, hello proto.Hello) {
 	now := h.now()
-	skew := math.Round(hello.Clock.Sub(now).Seconds()*10)/10 + 0 // no negative zero
+	var skew float64
+	hasClock := !hello.Clock.IsZero()
+	if hasClock {
+		skew = math.Round(hello.Clock.Sub(now).Seconds()*10)/10 + 0 // no negative zero
+	}
 	c.lastFrame.Store(now.UnixNano())
 	var old *AgentConn
 	h.mu.Lock()
@@ -524,7 +528,11 @@ func (h *Hub) attach(c *AgentConn, hello proto.Hello) {
 	}
 	old = s.conn
 	s.conn = c
-	s.skew = &skew
+	if hasClock {
+		s.skew = &skew
+	} else {
+		s.skew = nil
+	}
 	s.lastFrame = now
 	s.dirty = true
 	if v := cleanText(hello.AgentVersion, 32); v != "" {
@@ -606,25 +614,30 @@ func (h *Hub) touch(c *AgentConn) {
 	}
 }
 
-// openStream opens a hub-initiated stream of a kind.
-func (c *AgentConn) openStream(ctx context.Context, kind string) (*yamux.Stream, error) {
+// openStream opens a hub-initiated stream of a kind and wires ctx cancellation to close the stream immediately.
+// Callers must invoke stop (typically via defer) once ctx cancellation should no longer close the stream.
+func (c *AgentConn) openStream(ctx context.Context, kind string) (*yamux.Stream, func() bool, error) {
 	select {
 	case <-c.closed:
-		return nil, ErrAgentClosed
+		return nil, nil, ErrAgentClosed
+	case <-ctx.Done():
+		return nil, nil, ctx.Err()
 	default:
 	}
 	st, err := c.sess.OpenStream()
 	if err != nil {
-		return nil, ErrAgentClosed
+		return nil, nil, ErrAgentClosed
 	}
 	if dl, ok := ctx.Deadline(); ok {
 		_ = st.SetDeadline(dl)
 	}
+	stop := context.AfterFunc(ctx, func() { _ = st.Close() })
 	if err := wire.WriteMsg(st, proto.StreamHeader{Kind: kind}); err != nil {
+		stop()
 		st.Close()
-		return nil, err
+		return nil, nil, err
 	}
-	return st, nil
+	return st, stop, nil
 }
 
 // Action runs a power action on the agent (the agent waits up to 60 s for
@@ -632,10 +645,11 @@ func (c *AgentConn) openStream(ctx context.Context, kind string) (*yamux.Stream,
 func (c *AgentConn) Action(ctx context.Context, req proto.ActionRequest) (proto.ActionResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	st, err := c.openStream(ctx, proto.StreamAction)
+	st, stop, err := c.openStream(ctx, proto.StreamAction)
 	if err != nil {
 		return proto.ActionResponse{}, err
 	}
+	defer stop()
 	defer st.Close()
 	if err := wire.WriteMsg(st, req); err != nil {
 		return proto.ActionResponse{}, err
@@ -652,10 +666,11 @@ func (c *AgentConn) Action(ctx context.Context, req proto.ActionRequest) (proto.
 func (c *AgentConn) Thumbnail(ctx context.Context, req proto.ThumbnailRequest) (proto.ThumbnailResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	st, err := c.openStream(ctx, proto.StreamThumbnail)
+	st, stop, err := c.openStream(ctx, proto.StreamThumbnail)
 	if err != nil {
 		return proto.ThumbnailResponse{}, err
 	}
+	defer stop()
 	defer st.Close()
 	if err := wire.WriteMsg(st, req); err != nil {
 		return proto.ThumbnailResponse{}, err
@@ -683,26 +698,36 @@ func (c *AgentConn) OpenConsole(ctx context.Context, req proto.ConsoleRequest) (
 	release = func() { <-c.consoleSem }
 	octx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	st, err = c.openStream(octx, proto.StreamConsole)
+	var stop func() bool
+	st, stop, err = c.openStream(octx, proto.StreamConsole)
 	if err != nil {
 		release()
 		return nil, resp, nil, err
 	}
 	if err := wire.WriteMsg(st, req); err != nil {
+		stop()
 		st.Close()
 		release()
 		return nil, resp, nil, err
 	}
 	if err := wire.ReadMsg(st, &resp); err != nil {
+		stop()
 		st.Close()
 		release()
 		return nil, resp, nil, err
 	}
 	resp.Code, resp.Message, resp.Resolution = cleanText(resp.Code, 64), cleanText(resp.Message, 512), cleanText(resp.Resolution, 32)
 	if !resp.OK {
+		stop()
 		st.Close()
 		release()
 		return nil, resp, nil, nil
+	}
+	// Handshake succeeded: detach the handshake timeout context before clearing the stream deadline.
+	if !stop() {
+		st.Close()
+		release()
+		return nil, resp, nil, octx.Err()
 	}
 	_ = st.SetDeadline(time.Time{})
 	return st, resp, release, nil
@@ -713,10 +738,11 @@ func (c *AgentConn) OpenConsole(ctx context.Context, req proto.ConsoleRequest) (
 func (c *AgentConn) Inspect(ctx context.Context, req proto.InspectRequest) (proto.InspectResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	st, err := c.openStream(ctx, proto.StreamInspect)
+	st, stop, err := c.openStream(ctx, proto.StreamInspect)
 	if err != nil {
 		return proto.InspectResponse{}, err
 	}
+	defer stop()
 	defer st.Close()
 	if err := wire.WriteMsg(st, req); err != nil {
 		return proto.InspectResponse{}, err
@@ -747,10 +773,11 @@ func (c *AgentConn) ManageWithin(ctx context.Context, req proto.ManageRequest, w
 	}
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
-	st, err := c.openStream(ctx, proto.StreamManage)
+	st, stop, err := c.openStream(ctx, proto.StreamManage)
 	if err != nil {
 		return proto.ManageResponse{}, err
 	}
+	defer stop()
 	defer st.Close()
 	if err := wire.WriteMsg(st, req); err != nil {
 		return proto.ManageResponse{}, err
@@ -833,10 +860,11 @@ func (c *AgentConn) Screen(ctx context.Context, req proto.ScreenRequest) (proto.
 
 // rpc sends one request on a new stream and reads one answer.
 func (c *AgentConn) rpc(ctx context.Context, kind string, req, resp any) error {
-	st, err := c.openStream(ctx, kind)
+	st, stop, err := c.openStream(ctx, kind)
 	if err != nil {
 		return err
 	}
+	defer stop()
 	defer st.Close()
 	if err := wire.WriteMsg(st, req); err != nil {
 		return err
@@ -855,10 +883,11 @@ func (c *AgentConn) Update(ctx context.Context, req proto.UpdateRequest, body io
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	st, err := c.openStream(ctx, proto.StreamUpdate)
+	st, stop, err := c.openStream(ctx, proto.StreamUpdate)
 	if err != nil {
 		return proto.UpdateResponse{}, err
 	}
+	defer stop()
 	defer st.Close()
 	if err := wire.WriteMsg(st, req); err != nil {
 		return proto.UpdateResponse{}, err

@@ -1284,15 +1284,27 @@ importers:
 
   scripts/package:
     dependencies:
+      '@whombat/agent-net':
+        specifier: workspace:*
+        version: link:../../apps/agent-net
+      '@whombat/agent-runtime':
+        specifier: workspace:*
+        version: link:../../packages/agent-runtime
       '@whombat/cli':
         specifier: workspace:*
         version: link:../../apps/cli
+      '@whombat/commands':
+        specifier: workspace:*
+        version: link:../../packages/commands
       '@whombat/core':
         specifier: workspace:*
         version: link:../../packages/core
       '@whombat/digger':
         specifier: workspace:*
         version: link:../../packages/digger
+      '@whombat/runner':
+        specifier: workspace:*
+        version: link:../../apps/runner
       '@whombat/server':
         specifier: workspace:*
         version: link:../../apps/server

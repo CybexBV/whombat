@@ -1,13 +1,7 @@
 /**
- * Whombat Home tools for the assistant (docs/decisions/home.md HOM-59, HOM-98, HOM-108). Spread into `MCP_TOOLS`
- * (`./mcp`); `personal: true`, and served only in the owner's own turns when this Whombat has a linked Home box with
- * the `agents` job (never in an automation step, a member's ask, a capped, outsiders', Looks ahead, update-note,
- * Finance or search-answer turn).
- *
- * The assistant can ONLY read (`homebox_read`) and draft (`homebox_draft_rule`, `homebox_draft_scene`). Drafting
- * validates on the Home box and posts a server-made `homebox_draft` card showing the Home box's own plain sentence
- * (`says`). Only the person can save a draft in their own sealed Home box session (`rules.save`, `scenes.save`), where
- * a new rule always starts off, or switch a rule on (`rules.switch`).
+ * Legacy Whombat Home tool contracts kept so older clients still parse historical records.
+ * Whombat boxes no longer link directly to Home boxes (docs/decisions/home.md HOM-155), so these tools are no longer
+ * offered to agents and their handlers refuse calls.
  */
 import { z } from 'zod';
 import { JsonObject, Timestamp } from '../domain/common.js';

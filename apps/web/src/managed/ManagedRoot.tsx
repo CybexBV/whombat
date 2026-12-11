@@ -62,7 +62,6 @@ import {
   pinnedRecord,
   readVerifyFragment as readFragment,
   readGoogleReturn,
-  recoverAppliance,
   renameErrorText,
   type ScreenSignInStep,
   screenSignedInRecord,
@@ -116,6 +115,7 @@ import {
   PublicMobilePage,
   WhatsNewPage,
 } from './lazyManaged';
+import { DeepLinkFlow, RecoverFlow } from './ManagedFlows';
 import { PASSKEY_NUDGE, PASSKEYS, webAuthnExists } from './passkeyEnv';
 import { signInFailure } from './passkeys';
 import { PERSONAL_LIST } from './personalPasskey';
@@ -128,13 +128,10 @@ import {
   ClaimRefusalNotice,
   ConnectionGate,
   DeleteAccountScreen,
-  type IdentityStop,
   IdentityStopScreen,
-  type KitInput,
   PairScreen,
   PasskeyProgressScreen,
   PasskeyStopScreen,
-  RecoverScreen,
   RecoveryKitScreen,
   ScreenSignInScreen,
   SetupScreen,
@@ -416,6 +413,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
     clearPushWhombatNames();
     // Messages from Whombat Home boxes stop reaching this browser too.
     void import('../features/homeBoxApp/homeNotify').then((m) => m.forgetHomeWebPushes()).catch(() => {});
+    setPendingDirectIntent(null);
     setCloud(null);
     void wipeAllBrowserCache();
     navigate('/');
@@ -473,8 +471,29 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
       navigate,
       onClear: () => setPersonalResult(null),
       onRetry: () => void (cloud ? runPasskey : runMemberPasskey)().catch(() => {}),
-      onSignInBox: setPendingDirectIntent,
+      onSignInBox: (intent) => {
+        if (cloud) {
+          const hash = intent.kind === 'open' ? `#peer=${encodeURIComponent(intent.peerId)}` : '';
+          navigate(`/?open=${encodeURIComponent(intent.host)}${hash}`);
+        } else {
+          setPendingDirectIntent(intent);
+          navigate('/');
+        }
+      },
     });
+  if (
+    url.pathname === managedGoogleRedirectPath ||
+    url.pathname === '/connect/microsoft' ||
+    isManagedConnectionReturn(url.pathname)
+  )
+    return (
+      <GoogleReturnFlow
+        env={env}
+        keyPair={key}
+        registry={createRegistry(cloud ? cloud.account.accountId : 'direct')}
+        back={googleBack}
+      />
+    );
   if (passkeyStop && cloud) {
     const stop = passkeyStop;
     const leave = (to: string) => {
@@ -520,7 +539,8 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
     });
     if (directGate) return directGate;
     // A Whombat Home box's pages and its invites need no account: the browser's own key opens the Home box.
-    if (isHomeOnlyPath(url.pathname)) return <HomeOnlyFramed navigate={navigate} />;
+    if (isHomeOnlyPath(url.pathname))
+      return <HomeOnlyFramed navigate={navigate} pushVapidKey={() => env.control.pushVapidKey()} />;
     // The demo world: its own chunks, loaded only now.
     if (lookAround)
       return (
@@ -577,7 +597,6 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
       navigate={navigate}
       signOut={() => void signOut()}
       rekey={rekey}
-      googleBack={googleBack}
       note={passkeyNote}
       {...(webAuthnExists() && { onPasskey: () => runPasskey() })}
     />
@@ -595,7 +614,6 @@ function SignedIn({
   navigate,
   signOut: leaveAccount,
   rekey,
-  googleBack,
   note,
   onPasskey,
 }: {
@@ -609,8 +627,6 @@ function SignedIn({
   navigate: (to: string) => void;
   signOut: () => void;
   rekey: () => Promise<void>;
-  /** What Google put on `/connect/google`, taken off the address bar (AG-14). */
-  googleBack: GoogleReturn | null;
   /** What the list says after a passkey sign-in that couldn't open a Whombat. */
   note: string | null;
   /** “Use a passkey” on Set up this device (PK-04): the same sign-in as the signed-out page. */
@@ -849,8 +865,6 @@ function SignedIn({
         onBack={() => navigate(WHOMBATS)}
       />
     );
-  if (path === managedGoogleRedirectPath || path === '/connect/microsoft' || isManagedConnectionReturn(path))
-    return <GoogleReturnFlow env={env} keyPair={keyPair} registry={registry} back={googleBack} />;
   if (path === '/account/delete')
     return (
       <DeleteAccountScreen
@@ -1133,7 +1147,13 @@ function SignedIn({
   // open on their own; with one, the app holding the person's Whombats opens them, its Whombats the last way in.
   const homePage = isHomeBoxPagePath(path);
   if (enrolledAll.length === 0 && isHomeOnlyPath(path))
-    return <HomeOnlyFramed navigate={navigate} signOut={leaveAccount} />;
+    return (
+      <HomeOnlyFramed
+        navigate={navigate}
+        signOut={leaveAccount}
+        pushVapidKey={() => env.control.pushVapidKey()}
+      />
+    );
   const startHome = path === '/' && !search ? webHomeAtOpen(registry) : null;
   if (startHome) return <ReplaceTo to={startHome} />;
   // “Mobile app” without a Whombat open: the QR code signs the phone in to the account only.
@@ -1494,14 +1514,25 @@ function ClaimFlow({
 function useAppSession(
   env: ManagedEnvironment,
   keyPair: EndpointKey,
-  known: { orgId: string; device: string; peerId: string },
+  known: Pick<KnownAppliance, 'orgId' | 'device' | 'peerId'> &
+    Partial<Pick<KnownAppliance, 'direct' | 'ownAddress'>>,
   channel: 'app' | 'enroll',
 ): ApplianceSession | null {
   const [session, setSession] = useState<ApplianceSession | null>(null);
   const { orgId, device, peerId } = known;
+  const knownRef = useRef(known);
+  knownRef.current = known;
   useEffect(() => {
     const s = createSecureSession({
-      connector: env.connector({ orgId, device, peerId, channel, key: keyPair }),
+      connector: env.connector({
+        orgId,
+        device,
+        peerId,
+        channel,
+        key: keyPair,
+        direct: () => knownRef.current.direct,
+        ownAddress: () => knownRef.current.ownAddress,
+      }),
       client: WEB_CLIENT,
       expect: channel === 'app' ? 'app' : 'any',
     });
@@ -1798,138 +1829,6 @@ function LinkTrust({
   if (decision.kind === 'missing') return <GoTo navigate={onSetup} to="" />;
   const target = decision.isNew ? pinned : known;
   return target ? children(target) : null;
-}
-
-/**
- * A link that names an appliance (MR-45: `/appliances/<device>/<path>`): that Whombat is selected when this browser
- * pinned it and the directory agrees (AP-64), then its path opens; a Whombat this browser isn't let in to asks first.
- * Not pinned: set up this device. Pinned and different: the hard stop.
- */
-function DeepLinkFlow({
-  env,
-  orgId,
-  device,
-  path,
-  known,
-  onOpen,
-  onRetired,
-  navigate,
-}: {
-  env: ManagedEnvironment;
-  orgId: string;
-  device: string;
-  path: string;
-  known: KnownAppliance | null;
-  onOpen: (k: KnownAppliance) => void;
-  /** The directory lists it retired: the list, which says so (AP-694). */
-  onRetired: (name: string | null) => void;
-  navigate: (to: string) => void;
-}) {
-  const entry = useDirectoryEntry(env, orgId, device);
-  const opened = useRef(onOpen);
-  opened.current = onOpen;
-  const retired = useRef(onRetired);
-  retired.current = onRetired;
-  useEffect(() => {
-    if (!entry) return;
-    const base = `/appliances/${encodeURIComponent(device)}`;
-    const go = (k: KnownAppliance) => {
-      opened.current(k);
-      navigate(k.enrolled ? `${path}${window.location.search}` : `${base}/pair`);
-    };
-    if (entry === 'missing') return navigate(WHOMBATS);
-    // Control is unreachable: a pinned Whombat still opens (its session checks the pin); nothing else does.
-    if (entry === 'unreachable') return known ? go(known) : navigate(WHOMBATS);
-    if (isRetired(entry)) return retired.current(entry.name ?? known?.name ?? null);
-    const decision = openDecision(known, entry.contentPeerId);
-    if (decision.kind === 'unpinned') return navigate(`${base}/setup`);
-    if (decision.kind === 'changed') return navigate(`${base}/identity-changed`);
-    go(decision.known);
-  }, [entry, known, device, path, navigate]);
-  return null;
-}
-
-/**
- * Recovery with the kit (AP-41, AP-65), with this browser's (new) key. The kit (or the typed key) is checked against
- * this browser's pin and the directory first; only then does an enrollment session open, pinned to the identity this
- * browser had or the kit names. A version 1 kit or a typed key needs a pin already.
- */
-function RecoverFlow({
-  env,
-  orgId,
-  keyPair,
-  device,
-  known,
-  onBack,
-  onForget,
-  onRecovered,
-}: {
-  env: ManagedEnvironment;
-  orgId: string;
-  keyPair: EndpointKey;
-  device: string;
-  known: KnownAppliance | null;
-  onBack: () => void;
-  onForget: () => void;
-  onRecovered: (k: KnownAppliance) => void;
-}) {
-  const entry = useDirectoryEntry(env, orgId, device);
-  const [stop, setStop] = useState<IdentityStop | null>(null);
-  if (entry === null) return null;
-  // Not this organization's, or retired (AP-694): no kit lets a device in there.
-  if (entry === 'missing' || entry === 'unreachable' || isRetired(entry))
-    return (
-      <ConnectionGate
-        title={COPY.recover.title}
-        text={typeof entry === 'object' ? goneNotice('retired', entry.name) : COPY.recover.notInOrg}
-        actions={
-          <Button variant="secondary" size="lg" onClick={onBack}>
-            {COPY.connection.back}
-          </Button>
-        }
-      />
-    );
-  const changed = known && known.peerId !== entry.contentPeerId;
-  if (stop || changed)
-    return (
-      <IdentityStopScreen
-        stop={stop ?? 'changed'}
-        onBack={onBack}
-        {...(known && (stop ?? 'changed') === 'changed' ? { onForget } : {})}
-      />
-    );
-
-  const submit = async (input: KitInput): Promise<string | null> => {
-    const result = await recoverAppliance({
-      device,
-      orgId,
-      known,
-      name: entry.name,
-      directoryPeerId: entry.contentPeerId,
-      namedPeerId: input.kit?.appliancePeerId ?? null,
-      secretKeyHex: input.secretKeyHex,
-      accountId: input.accountId,
-      endpointPeerId: keyPair.peerId,
-      endpoint: { label: browserLabel(), platform: 'web' },
-      openSession: (peerId) => openEnrollSession(env, { orgId, device, peerId, key: keyPair }),
-    });
-    if (result.kind === 'changed' || result.kind === 'mismatch') {
-      setStop(result.kind === 'changed' ? 'changed' : 'kit');
-      return null;
-    }
-    if (result.kind === 'missing') return input.kit ? COPY.recover.oldKit : COPY.recover.typedUnknown;
-    if (result.kind === 'error') return COPY.recover.errors[result.error];
-    if (result.kind === 'recovered') onRecovered(result.known);
-    return null;
-  };
-  return (
-    <RecoverScreen
-      device={device}
-      knownAccountId={known?.accountId ?? null}
-      onSubmit={submit}
-      onBack={onBack}
-    />
-  );
 }
 
 export function ManagedApp({ env }: { env: ManagedEnvironment }) {

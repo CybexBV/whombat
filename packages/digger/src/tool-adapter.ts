@@ -212,6 +212,7 @@ export function createWriteRecorderBridge(
         input: inputObj,
         inputDigest: digestToolInput(entry.input),
         ...(label ? { label } : {}),
+        ...(entry.sessionId ? { sessionId: entry.sessionId } : {}),
         attempt: entry.attempt,
       });
     },
@@ -271,6 +272,7 @@ export function adaptRegistryToLoopTools(registry: ToolRegistry, options: AdaptR
       async run(input: Record<string, unknown>, loopCtx: LoopToolContext): Promise<LoopToolResult> {
         const toolCtx: ToolContext = {
           ...baseContext,
+          sessionId: loopCtx.sessionId,
           signal: loopCtx.signal,
           ask: (ask, sig) => askForCall(loopCtx.callId, ask, sig),
         };

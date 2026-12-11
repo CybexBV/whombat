@@ -29,7 +29,14 @@ import {
 import { and, eq, like } from 'drizzle-orm';
 import { externalEffect } from '../commit/scope';
 import type { Tx } from '../db/client';
-import { noticeQuiets, noticeStates, watchOffs, watchOns } from '../db/schema/index';
+import {
+  noticeQuiets,
+  noticeStates,
+  quietWindows,
+  thingCauses,
+  watchOffs,
+  watchOns,
+} from '../db/schema/index';
 import { addQuietExceptions, watchList } from '../domain/quiet-watch';
 import { homeAudience, publishHomeChanged } from '../home/notify';
 import type { DirectUndoCtx, DirectUndoResult, RecordedChange } from '../home/registry';
@@ -761,12 +768,16 @@ async function forgetServer(tx: Tx, burrowId: string, thing: string): Promise<vo
     .where(and(eq(noticeQuiets.ownerId, burrowId), eq(noticeQuiets.thingId, thing)));
   await tx.delete(watchOffs).where(and(eq(watchOffs.ownerId, burrowId), eq(watchOffs.thingId, thing)));
   await tx.delete(watchOns).where(and(eq(watchOns.ownerId, burrowId), eq(watchOns.thingId, thing)));
+  await tx
+    .delete(quietWindows)
+    .where(and(eq(quietWindows.ownerId, burrowId), eq(quietWindows.thingId, thing)));
+  await tx.delete(thingCauses).where(and(eq(thingCauses.ownerId, burrowId), eq(thingCauses.thingId, thing)));
   await tx.delete(noticeStates).where(eq(noticeStates.thingId, thing));
 }
 
-/** The server things the burrow keeps quiet rows, offs or ons of. */
+/** The server things the burrow keeps quiet rows, offs, ons, windows, causes or states of. */
 async function serverThings(services: Services, burrowId: string): Promise<string[]> {
-  const [q, o, n] = await Promise.all([
+  const [q, o, n, w, c, s] = await Promise.all([
     services.db
       .selectDistinct({ thing: noticeQuiets.thingId })
       .from(noticeQuiets)
@@ -779,6 +790,18 @@ async function serverThings(services: Services, burrowId: string): Promise<strin
       .selectDistinct({ thing: watchOns.thingId })
       .from(watchOns)
       .where(and(eq(watchOns.ownerId, burrowId), like(watchOns.thingId, 'server:%'))),
+    services.db
+      .selectDistinct({ thing: quietWindows.thingId })
+      .from(quietWindows)
+      .where(and(eq(quietWindows.ownerId, burrowId), like(quietWindows.thingId, 'server:%'))),
+    services.db
+      .selectDistinct({ thing: thingCauses.thingId })
+      .from(thingCauses)
+      .where(and(eq(thingCauses.ownerId, burrowId), like(thingCauses.thingId, 'server:%'))),
+    services.db
+      .selectDistinct({ thing: noticeStates.thingId })
+      .from(noticeStates)
+      .where(like(noticeStates.thingId, 'server:%')),
   ]);
-  return [...new Set([...q, ...o, ...n].map((r) => r.thing))];
+  return [...new Set([...q, ...o, ...n, ...w, ...c, ...s].map((r) => r.thing))];
 }

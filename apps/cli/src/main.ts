@@ -45,7 +45,24 @@ async function cmdMigrate(argv: string[]): Promise<number> {
     options: { json: { type: 'boolean' }, checkpoint: { type: 'string' }, env: { type: 'boolean' } },
   });
   const { migrateCommand, targetFromEnv } = await import('./schema');
-  const out = await migrateCommand(targetFromEnv(), {
+  let target: ReturnType<typeof targetFromEnv>;
+  try {
+    target = targetFromEnv();
+  } catch (err) {
+    if (err instanceof CliError && values.json === true) {
+      print(
+        JSON.stringify({
+          format: 'whombat.migrate/1',
+          ok: false,
+          applied: [],
+          error: { kind: 'failed', message: err.message },
+        }),
+      );
+      return 1;
+    }
+    throw err;
+  }
+  const out = await migrateCommand(target, {
     json: values.json === true,
     checkpoint: values.checkpoint,
     log: print,
@@ -60,7 +77,22 @@ async function cmdSchemaCheck(argv: string[]): Promise<number> {
     options: { json: { type: 'boolean' }, env: { type: 'boolean' } },
   });
   const { schemaCheckCommand, targetFromEnv } = await import('./schema');
-  const out = await schemaCheckCommand(targetFromEnv(), values.json === true);
+  let target: ReturnType<typeof targetFromEnv>;
+  try {
+    target = targetFromEnv();
+  } catch (err) {
+    if (err instanceof CliError && values.json === true) {
+      print(
+        JSON.stringify({
+          format: 'whombat.schema-check/1',
+          error: { kind: 'failed', message: err.message },
+        }),
+      );
+      return 1;
+    }
+    throw err;
+  }
+  const out = await schemaCheckCommand(target, values.json === true);
   print(out.text);
   return out.code;
 }

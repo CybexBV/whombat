@@ -22,6 +22,7 @@ import {
   fillWords,
   homeBoxAppWords,
   homeBoxName,
+  homeDiscoverySpoken,
   homeNotifySpoken,
   homePowers,
   homeRemoteHelpApi,
@@ -29,7 +30,7 @@ import {
   homeRoleView,
   type OwnLinkView,
 } from '@whombat/client/home-box-app';
-import { useHomeUpdatesChannelSet } from '@whombat/client/home-box-app/react';
+import { useHomePlace, useHomeUpdatesChannelSet } from '@whombat/client/home-box-app/react';
 import { accountPageWords } from '@whombat/client/managed';
 import { House } from 'lucide-react';
 import { useId, useMemo } from 'react';
@@ -152,7 +153,7 @@ function Settings({ here }: { here: HomeBoxHere }) {
           <HomeNotifySection here={here} home={homeBoxName(here.entry)} />
         ) : null}
         {/* Voice assistants, from 2.8: owners and admins see them, the owner switches them and pairs. */}
-        {homeVoiceShown(here) ? <HomeVoiceCard here={here} o={{ locale: tag }} /> : null}
+        {homeVoiceShown(here) ? <HomeVoiceCardWithZone here={here} locale={tag} /> : null}
         {/* Remote help is the owner's, from 2.7: support reaches the Home box through its own Link. */}
         {powers.decide && here.state.phase === 'open' && homeRemoteHelpSpoken(here.state.api) ? (
           <HomeRemoteHelp here={here} />
@@ -160,6 +161,13 @@ function Settings({ here }: { here: HomeBoxHere }) {
       </div>
     </div>
   );
+}
+
+/** Passes the Home box's own time zone to `HomeVoiceCard` so pairing expiry times match the home's clock. */
+function HomeVoiceCardWithZone({ here, locale }: { here: HomeBoxHere; locale: string | undefined }) {
+  const placeSpoken = here.state.phase === 'open' && homeDiscoverySpoken(here.state.api);
+  const timeZone = useHomePlace(here.app, placeSpoken).data?.timeZone;
+  return <HomeVoiceCard here={here} o={timeZone ? { locale, timeZone } : { locale }} />;
 }
 
 /**

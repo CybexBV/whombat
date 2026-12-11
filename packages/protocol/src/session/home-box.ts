@@ -92,7 +92,7 @@ export const HomeErrorShape = z.discriminatedUnion('code', [
       /* Home API 2.4: the move from Home Assistant. */
       'review_item',
       'room_group',
-      /* Home API 2.5: floors and discovered network candidates. */
+      /* Home API 2.6: floors and discovered network candidates. */
       'floor',
       'discovered',
       /* Home API 2.7: a remote help visit without a command line. */

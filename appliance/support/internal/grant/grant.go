@@ -76,13 +76,14 @@ type file struct {
 
 // Store holds the grant. The zero value isn't usable: Open it.
 type Store struct {
-	o       Options
-	mu      sync.Mutex
-	g       *state
-	changed chan struct{}
-	gen     uint64      // moves when a grant ends (Generation)
-	stop    func() bool // the timer's
-	closed  bool
+	o           Options
+	mu          sync.Mutex
+	g           *state
+	changed     chan struct{}
+	gen         uint64      // moves when a grant ends (Generation)
+	stop        func() bool // the timer's
+	pendingStop bool        // true when a stop cleared memory but persisting the cleared file failed
+	closed      bool
 }
 
 // Open reads the grant at o.Path. A grant it can't read, or one that doesn't fit this image (a level, a code or a
@@ -225,6 +226,7 @@ func (s *Store) Start(level string, durationS *int64, by wire.Person) (wire.Gran
 		s.g = old
 		return wire.Grant{}, ErrNotSaved
 	}
+	s.pendingStop = false
 	s.armLocked()
 	s.changeLocked()
 	s.o.Events.Add(wire.Event{Kind: wire.EventGrant, Level: wire.Ptr(protocol.RemoteHelpLevel(level)),
@@ -248,6 +250,12 @@ func (s *Store) Stop(reason string, by *wire.Person) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.expireLocked() || s.g == nil {
+		if s.pendingStop {
+			if err := s.saveLocked(); err != nil {
+				return ErrNotSaved
+			}
+			s.pendingStop = false
+		}
 		return nil
 	}
 	e := wire.Event{Kind: wire.EventStop, Reason: wire.Ptr(protocol.RemoteHelpOffReason(reason))}
@@ -255,7 +263,10 @@ func (s *Store) Stop(reason string, by *wire.Person) error {
 		p := *by
 		e.By = &p
 	}
-	return s.endLocked(e)
+	if err := s.endLocked(e); err != nil {
+		return ErrNotSaved
+	}
+	return nil
 }
 
 // Expire ends the grant now as if its time had run out: the image can no longer let anyone in (it pins no support CA
@@ -273,6 +284,9 @@ func (s *Store) Grant() *wire.Grant {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.expireLocked() || s.g == nil {
+		if s.pendingStop && s.saveLocked() == nil {
+			s.pendingStop = false
+		}
 		return nil
 	}
 	g := s.wireLocked()
@@ -365,16 +379,28 @@ func (s *Store) endLocked(e wire.Event) error {
 		s.stop = nil
 	}
 	err := s.saveLocked()
+	s.pendingStop = err != nil
+	if s.pendingStop && !s.closed {
+		s.stop = s.o.After(recheck, s.tick)
+	}
 	s.changeLocked()
 	s.o.Events.Add(e)
 	return err
 }
 
-// tick is the timer's: it ends a grant whose time has passed, or sleeps again.
+// tick is the timer's: it ends a grant whose time has passed, retries a pending durable stop, or sleeps again.
 func (s *Store) tick() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.stop = nil
+	if s.pendingStop && s.g == nil {
+		if s.saveLocked() == nil {
+			s.pendingStop = false
+		} else if !s.closed {
+			s.stop = s.o.After(recheck, s.tick)
+		}
+		return
+	}
 	if !s.expireLocked() {
 		s.armLocked()
 	}

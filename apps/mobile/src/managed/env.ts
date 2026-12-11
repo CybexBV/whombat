@@ -67,6 +67,11 @@ export interface ConnectTarget {
 export interface ManagedEnvironment {
   control: ControlApi;
   connector(target: ConnectTarget): SessionConnector;
+  /**
+   * Removes the stored bearer token immediately and returns a one-shot ControlApi holding it in memory so sign-out
+   * cleanup can still revoke push handles and the cloud session without risking reopening signed in if the app dies.
+   */
+  detachControl?(): Promise<ControlApi | null>;
 }
 
 export async function loadEndpointKey(): Promise<EndpointKey> {
@@ -128,7 +133,8 @@ export function createMobileEnvironment(
   /** Where the cloud token is read; work in the background passes one that doesn't wait for the foreground. */
   secrets: SecretStore = secureStore,
 ): ManagedEnvironment {
-  const control = createHttpControl(controlUrl, { tokens: secretTokenStore(secrets) });
+  const tokenStore = secretTokenStore(secrets);
+  const control = createHttpControl(controlUrl, { tokens: tokenStore });
   // Track the active network so cellular puts Tailscale and the own address ahead of LAN and switches reset cached routes.
   let currentNet: NetSnapshot | null = null;
   void NetInfo.fetch()
@@ -142,6 +148,23 @@ export function createMobileEnvironment(
   const currentNetKey = () => (currentNet ? networkKey(currentNet) : undefined);
   return {
     control,
+    async detachControl() {
+      const token = await tokenStore.get();
+      await tokenStore.remove();
+      if (!token) return null;
+      let held: string | null = token;
+      return createHttpControl(controlUrl, {
+        tokens: {
+          get: async () => held,
+          set: async (next) => {
+            held = next;
+          },
+          remove: async () => {
+            held = null;
+          },
+        },
+      });
+    },
     connector(t) {
       // Native AEAD when it matches the pure-JS one exactly, pure JS otherwise.
       const crypto = checkedNativeCrypto();

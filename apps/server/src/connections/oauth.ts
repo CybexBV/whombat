@@ -90,6 +90,28 @@ function sameIssuer(a: string, b: string): boolean {
   return a.replace(/\/+$/, '') === b.replace(/\/+$/, '');
 }
 
+function isSafeHttpUrl(raw: string, allowHttp: boolean): boolean {
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'https:' || (allowHttp && u.protocol === 'http:');
+  } catch {
+    return false;
+  }
+}
+
+/** RFC 9728 §3.3: `mcpUrl` lives at or beneath `resource`'s path on the same origin. */
+function resourceCoversMcp(resource: string, mcpUrl: string): boolean {
+  try {
+    const r = new URL(resource);
+    const m = new URL(mcpUrl);
+    if (r.origin !== m.origin) return false;
+    const base = r.pathname.replace(/\/+$/, '');
+    return base === '' || m.pathname === base || m.pathname.startsWith(`${base}/`);
+  } catch {
+    return false;
+  }
+}
+
 /** Protected-resource metadata of an MCP server: from the challenge's `resource_metadata`, else the well-known one. */
 export async function discoverProtectedResource(
   services: Services,
@@ -110,15 +132,7 @@ export async function discoverProtectedResource(
     const issuer = strings(doc?.authorization_servers)[0];
     if (!resource || !issuer) continue;
     // The metadata must describe this server (RFC 9728 §3.3): same origin, and a resource the URL lives under.
-    let ok = false;
-    try {
-      const r = new URL(resource);
-      const m = new URL(mcpUrl);
-      ok = r.origin === m.origin && m.pathname.startsWith(r.pathname.replace(/\/+$/, ''));
-    } catch {
-      ok = false;
-    }
-    if (!ok) continue;
+    if (!resourceCoversMcp(resource, mcpUrl)) continue;
     return { resource, issuer, scopes: strings(doc?.scopes_supported) };
   }
   return null;
@@ -162,14 +176,27 @@ export async function discoverAuthServer(services: Services, issuer: string): Pr
     const found = str(doc?.issuer);
     const authorizationEndpoint = str(doc?.authorization_endpoint);
     const tokenEndpoint = str(doc?.token_endpoint);
-    // RFC 8414 §3.3: the issuer in the document must be the one asked for.
-    if (!found || !sameIssuer(found, issuer) || !authorizationEndpoint || !tokenEndpoint) continue;
+    // RFC 8414 §3.3: the issuer in the document must be the one asked for, and endpoints must be http(s) URLs
+    // (http only when the issuer itself is http, e.g. a home-network server; never javascript: or custom schemes).
+    const allowHttp = new URL(issuer).protocol === 'http:';
+    if (
+      !found ||
+      !sameIssuer(found, issuer) ||
+      !authorizationEndpoint ||
+      !tokenEndpoint ||
+      !isSafeHttpUrl(authorizationEndpoint, allowHttp) ||
+      !isSafeHttpUrl(tokenEndpoint, allowHttp)
+    )
+      continue;
+    const rawRegistration = str(doc?.registration_endpoint);
+    const rawRevocation = str(doc?.revocation_endpoint);
     const meta: AuthServerMetadata = {
       issuer: found,
       authorizationEndpoint,
       tokenEndpoint,
-      registrationEndpoint: str(doc?.registration_endpoint),
-      revocationEndpoint: str(doc?.revocation_endpoint),
+      registrationEndpoint:
+        rawRegistration && isSafeHttpUrl(rawRegistration, allowHttp) ? rawRegistration : null,
+      revocationEndpoint: rawRevocation && isSafeHttpUrl(rawRevocation, allowHttp) ? rawRevocation : null,
       clientMetadataDocuments: doc?.client_id_metadata_document_supported === true,
       issParameter: doc?.authorization_response_iss_parameter_supported === true,
       pkceS256: strings(doc?.code_challenge_methods_supported).includes('S256'),

@@ -114,11 +114,6 @@ export function previewLines(input: Record<string, unknown>): string[] {
   return preview(input).lines;
 }
 
-/** Whether a card shows every part of the input as it runs: one that can't is asked for in parts, never cut. */
-export function previewFits(input: Record<string, unknown>, whole = false): boolean {
-  return preview(input, whole).fits;
-}
-
 const Input = z.object({
   op: z.string().min(3).max(80),
   input: z.record(z.string(), z.unknown()),

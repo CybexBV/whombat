@@ -9,7 +9,6 @@
 
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { WhombatAvatar } from '@whombat/avatars/react';
 import {
   type HomeBoxApi,
   type HomeRuleNames,
@@ -95,7 +94,6 @@ import {
   Template,
   type Words,
 } from './homeParts';
-import { type RulesAssistant, type RulesAssistantAbout, useRulesAssistant } from './homeRulesAssistant';
 import { type HomeRulesHere, RulesContext, useHomeRulesHere } from './homeRulesContext';
 
 type RulesWords = ReturnType<typeof homeRulesWords>;
@@ -138,12 +136,11 @@ function useHomeDeviceNames(api: HomeBoxApi, enabled: boolean) {
  * still waits when the page changes) and the person's assistant, if they have one here.
  */
 export function HomeRulesProvider({
-  burrow,
   overview,
   o,
   children,
 }: {
-  burrow: string;
+  burrow?: string;
   overview: Overview | undefined;
   o: HomeViewOptions;
   children: ReactNode;
@@ -158,7 +155,6 @@ export function HomeRulesProvider({
   const home = here ? homeBoxName(here.entry) : '';
   const role = here?.role ?? null;
   const may = homeRulesMayChange(role);
-  const assistant = useRulesAssistant(burrow, home, spoken && may);
   const toast = useToast();
   const rw = useLocaleWords(homeRulesWords);
   // Said once per refusal: the refusal stays until the next switch, while the page renders again and again.
@@ -182,13 +178,12 @@ export function HomeRulesProvider({
       minor: here.version?.minor ?? 1,
       may,
       home,
-      o: { ...o, names, agent: assistant?.name ?? null },
+      o: { ...o, names, agent: null },
       roomOrder: rooms.map((r) => r.id),
       rooms,
       devices: devices.data?.rows ?? NO_DEVICES,
       rules,
       switching,
-      assistant,
     };
   }
   return <RulesContext.Provider value={value}>{children}</RulesContext.Provider>;
@@ -206,43 +201,6 @@ export function useHomeSectionNoteRules(): { stillInHa: boolean } | undefined {
 }
 
 /* Small parts ---------------------------------------------------------------------------------------------------- */
-
-/** The assistant's face on Edit with and New with, as their picture on this Whombat. */
-function Face({ size }: { size: number }) {
-  return (
-    <span className={x.face} style={{ width: size, height: size }} aria-hidden="true">
-      <WhombatAvatar size={size} decorative />
-    </span>
-  );
-}
-
-/** Edit with Dusty (a ghost button) or New with Dusty (the dark one), which start a chat with the assistant. */
-function AssistantButton({
-  assistant,
-  about,
-  kind,
-  primary = false,
-}: {
-  assistant: RulesAssistant;
-  about: RulesAssistantAbout;
-  kind: 'edit' | 'new';
-  primary?: boolean;
-}) {
-  const rw = useLocaleWords(homeRulesWords);
-  return (
-    <button
-      type="button"
-      className={cx(styles.btn, primary ? x.pri : cx(styles.small, styles.ghost, x.edit), x.withFace)}
-      disabled={assistant.pending}
-      aria-busy={assistant.pending || undefined}
-      onClick={() => assistant.ask(about)}
-      data-home-rules-assistant={kind}
-    >
-      <Face size={primary ? 20 : 18} />
-      {fillWords(kind === 'edit' ? rw.tab.editWith : rw.tab.newWith, { agent: assistant.name })}
-    </button>
-  );
-}
 
 const MARKS: Record<Exclude<HomeRunMark, 'partly' | 'failed'>, LucideIcon> = {
   done: Check,
@@ -347,9 +305,6 @@ function RuleRow({ row, first }: { row: HomeRulesAll['rules'][number]; first: bo
         )}
       </div>
       <div className={x.side}>
-        {r.may && r.assistant ? (
-          <AssistantButton assistant={r.assistant} about={{ kind: 'rule', name: row.name }} kind="edit" />
-        ) : null}
         {r.may && row.kind === 'steps' ? <EditLink rule={row.rule} label={row.name} /> : null}
         {r.may ? (
           <RuleSwitch rule={row.rule} on={row.on} label={view.switchLabel} switching={r.switching} />
@@ -461,9 +416,6 @@ export function AutomationsTab({ w }: { w: Words }) {
         />
         {r.may ? (
           <span className={x.toolsEnd}>
-            {r.assistant ? (
-              <AssistantButton assistant={r.assistant} about={{ kind: 'new' }} kind="new" />
-            ) : null}
             <Link
               to={homeRuleEditPath(r.base, null) as never}
               className={cx(styles.btn, x.pri)}
@@ -501,7 +453,7 @@ export function AutomationsTab({ w }: { w: Words }) {
           </div>
         </section>
       ))}
-      <ShadowLine text={homeRulesClosing(r.role, r.assistant?.name ?? null, r.home, r.o)} icon={Info} />
+      <ShadowLine text={homeRulesClosing(r.role, null, r.home, r.o)} icon={Info} />
     </>
   );
 }
@@ -650,9 +602,6 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
         <h1 className={cx(styles.title, styles.titleSmall)}>{d?.name ?? ' '}</h1>
         {d ? (
           <div className={x.pageActs}>
-            {r.may && r.assistant ? (
-              <AssistantButton assistant={r.assistant} about={{ kind: 'rule', name: d.name }} kind="edit" />
-            ) : null}
             {r.may && d.kind === 'steps' ? <EditLink rule={d.rule} label={d.name} /> : null}
             {r.may ? (
               <span className={x.switchWord}>
@@ -796,7 +745,7 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
                       </div>
                     ))}
                     <div className={styles.tfoot}>
-                      <span>{homeRuleSettingsLine(r.role, r.assistant?.name ?? null, r.home, o)}</span>
+                      <span>{homeRuleSettingsLine(r.role, null, r.home, o)}</span>
                     </div>
                   </section>
                 ) : null}
@@ -1053,7 +1002,6 @@ export function ScenesCard({
     return () => clearTimeout(timer);
   }, [after]);
   if (!r) return null;
-  const asks = r.may && r.assistant ? r.assistant : null;
   if (!scenes.length && !r.may) return null;
   const opened = open?.scene ? (rows.data?.find((s) => s.scene === open.scene) ?? null) : null;
   const off = ctx.paused || !ctx.reachable;
@@ -1067,13 +1015,6 @@ export function ScenesCard({
         end={
           r.may ? (
             <>
-              {asks ? (
-                <AssistantButton
-                  assistant={asks}
-                  about={{ kind: 'scenes', room: room ? roomName : null }}
-                  kind={scenes.length ? 'edit' : 'new'}
-                />
-              ) : null}
               {scenes.length ? (
                 <button
                   type="button"

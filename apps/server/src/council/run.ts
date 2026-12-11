@@ -8,7 +8,7 @@
  */
 import { createHash } from 'node:crypto';
 import { COUNCIL_ANSWER_MAX, COUNCIL_ROUNDS_ASKED_MAX, COUNCIL_ROUNDS_MOST, newId } from '@whombat/core';
-import { and, eq, inArray, isNotNull, isNull, lt, lte, ne, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, notInArray, or, sql } from 'drizzle-orm';
 import { projectRepoOf } from '../chats/thread-repo';
 import type { CommitOptions } from '../commit/types';
 import type { CatalogConnectionRow } from '../connections/types';
@@ -861,6 +861,9 @@ export async function stopByPerson(
   );
 }
 
+/** Per server, the last active council polled: the next pass continues after it so none starve past the page cap. */
+const activeCouncilCursor = new WeakMap<Services, string>();
+
 /** At most this many councils have their reviewers read in one pass. */
 const COUNCILS_PER_PASS = 20;
 /** A council whose lead thread never started is ended after this long (a crash between its commits). */
@@ -914,6 +917,7 @@ export async function sweepCouncils(services: Services): Promise<void> {
     clearTimelineCursor(c.id);
   }
   // Only a council whose lead is at work can have reviewers at work: one that waits for the go-ahead is left alone.
+  const afterCouncil = activeCouncilCursor.get(services);
   const active = await services.db
     .select({ council: councils })
     .from(councils)
@@ -925,9 +929,18 @@ export async function sweepCouncils(services: Services): Promise<void> {
         eq(councilMembers.state, 'working'),
       ),
     )
-    .where(and(eq(councils.state, 'active'), isNotNull(councils.builderThreadId)))
-    .orderBy(councils.createdAt)
+    .where(
+      and(
+        eq(councils.state, 'active'),
+        isNotNull(councils.builderThreadId),
+        afterCouncil ? gt(councils.id, afterCouncil) : undefined,
+      ),
+    )
+    .orderBy(asc(councils.id))
     .limit(COUNCILS_PER_PASS);
+  const lastCouncil = active.at(-1)?.council;
+  if (active.length < COUNCILS_PER_PASS || !lastCouncil) activeCouncilCursor.delete(services);
+  else activeCouncilCursor.set(services, lastCouncil.id);
   await Promise.all(
     active.map(async ({ council: c }) => {
       await syncCouncilNow(services, c).catch(

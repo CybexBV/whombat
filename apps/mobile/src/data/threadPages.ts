@@ -29,6 +29,7 @@ export function threadQuery(before?: string): { limit: number; before?: string }
 export function threadMessages(
   newest: ThreadView | undefined,
   earlier: readonly (ThreadView | undefined)[],
+  options: { failed?: boolean } = {},
 ): { messages: Message[]; more: { before: string } | null } {
   if (!newest) return { messages: [], more: null };
   const pages: ThreadView[] = [newest];
@@ -47,8 +48,9 @@ export function threadMessages(
     }
   replies.sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0));
   const oldest = pages.at(-1);
-  // While an earlier page is on its way, nothing more is offered.
-  const loading = earlier.length > pages.length - 1;
+  // While an earlier page is still loading, nothing more is offered; if an earlier page failed, keep `more` so retry
+  // remains available instead of pretending history ended.
+  const loading = earlier.length > pages.length - 1 && !options.failed;
   return { messages: [newest.root, ...replies], more: loading ? null : (oldest?.more ?? null) };
 }
 

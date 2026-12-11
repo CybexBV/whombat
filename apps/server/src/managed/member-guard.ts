@@ -216,8 +216,8 @@ export const MEMBER_GUARD_RULES: Readonly<Record<MemberSessionOp, Rule>> = {
   'personalPasskey.link': ownAccount,
   'passkeys.list': ownAccount,
   'passkey.remove': ownAccount,
-  // Whombat Home (docs/decisions/home.md): anyone signed in may call `join.find` and tunnels; owner-only calls
-  // (`boxes`, `boxes.add`, `unlink`, `backups`, `backups.delete`) are refused inside `HomeBoxService` with `not_allowed`.
+  // Home Assistant hand-over (docs/decisions/home.md HOM-156): only `ha.candidates` and `ha.handOver` are
+  // answered, and `answerHaHandOver` refuses non-owners with `not_allowed`.
   'homeBox.call': ownAccount,
 };
 

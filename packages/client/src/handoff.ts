@@ -20,8 +20,6 @@ export function handoffWords(locale?: string | null) {
   return { openInT3Code: w.open, showSteps: w.showSteps, hideSteps: w.hideSteps, answering: w.answering };
 }
 
-export const OPEN_IN_T3_CODE = handoffWords().openInT3Code;
-
 const ms = (iso: string | null): number | null => {
   if (!iso) return null;
   const t = Date.parse(iso);

@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   assertServer,
   DEV_APP_URL,
-  HOME_RELEASES_DEFAULT_URL,
   loadConfig,
   loadDotEnv,
   managedAppOrigin,
@@ -60,31 +59,6 @@ describe('loadConfig', () => {
     expect(dev.WHOMBAT_ADMIN_SOCKET).toBe('/tmp/wb-home/admin.sock');
     expect(dev.WHOMBAT_ROOT_SOCKET).toBe('/tmp/wb-home/root.sock');
     expect(dev.WHOMBAT_MANAGER_SOCKET).toBeUndefined();
-  });
-
-  it("takes Home's releases from downloads.whombat.com unless set, none when set empty, https in production", () => {
-    const key = Buffer.alloc(32, 7).toString('base64');
-    expect(HOME_RELEASES_DEFAULT_URL).toBe('https://downloads.whombat.com/home');
-    expect(loadConfig({}).WHOMBAT_HOME_RELEASES_URL).toBe(HOME_RELEASES_DEFAULT_URL);
-    expect(loadConfig({ WHOMBAT_HOME_RELEASES_URL: '' }).WHOMBAT_HOME_RELEASES_URL).toBeUndefined();
-    expect(loadConfig({ WHOMBAT_HOME_RELEASES_URL: ' ' }).WHOMBAT_HOME_RELEASES_URL).toBeUndefined();
-    expect(
-      loadConfig({ WHOMBAT_HOME_RELEASES_URL: 'https://releases.example.com/home' })
-        .WHOMBAT_HOME_RELEASES_URL,
-    ).toBe('https://releases.example.com/home');
-    expect(() => loadConfig({ WHOMBAT_HOME_RELEASES_URL: 'ftp://releases.example.com/home' })).toThrow(
-      /WHOMBAT_HOME_RELEASES_URL/,
-    );
-    expect(() => loadConfig({ WHOMBAT_HOME_RELEASES_URL: 'https://releases.example.com/?x=1' })).toThrow(
-      /WHOMBAT_HOME_RELEASES_URL/,
-    );
-    expect(() =>
-      loadConfig({
-        NODE_ENV: 'production',
-        WHOMBAT_MASTER_KEY: key,
-        WHOMBAT_HOME_RELEASES_URL: 'http://releases.example.com/home',
-      }),
-    ).toThrow(/WHOMBAT_HOME_RELEASES_URL: https in production/);
   });
 
   it('keeps the outbound private-address allowance out of production', () => {

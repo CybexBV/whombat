@@ -14,6 +14,7 @@
 //
 // Plain JavaScript with built-in modules only: it runs on the sandbox's pinned Node.
 import { connect } from 'node:net';
+import { StringDecoder } from 'node:string_decoder';
 import { cgroupId, killCgroup, runInWrapper, tidyCgroups } from './commands-host.mjs';
 
 /** The exit status of a command that didn't run because the runner couldn't be asked (no key, AC-41's 126). */
@@ -28,9 +29,10 @@ function say(line) {
 /** Reads JSON lines from `socket`, one `onLine` each, until `onLine` returns true or the socket ends. */
 function lines(socket, onLine) {
   return new Promise((resolve, reject) => {
+    const decoder = new StringDecoder('utf8');
     let buf = '';
     const onData = (chunk) => {
-      buf += chunk.toString('utf8');
+      buf += decoder.write(chunk);
       let nl = buf.indexOf('\n');
       while (nl >= 0) {
         const line = buf.slice(0, nl);

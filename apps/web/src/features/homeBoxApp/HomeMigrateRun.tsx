@@ -208,7 +208,7 @@ export function ShadowScreen({
                         time: new Intl.DateTimeFormat(tagOf(o), {
                           hour: '2-digit',
                           minute: '2-digit',
-                          hour12: false,
+                          ...(o.timeZone ? { timeZone: o.timeZone } : {}),
                         }).format(new Date(d.since)),
                       })}
                     </small>

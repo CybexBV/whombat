@@ -27,7 +27,7 @@ import {
 } from '@whombat/protocol/session';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useAppServices } from '../../app/providers';
-import { Button, ButtonLink } from '../../components/Button';
+import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { SectionLabel } from '../../components/SectionLabel';
 import { useToast } from '../../components/Toast';
@@ -104,6 +104,8 @@ export interface PasskeyHere {
   /** The person's homes, linked with the same touch. */
   hub: HomeBoxHub | null;
   pageRpId: string | null;
+  /** Opens the passkey migration flow inside the hosted app when available. */
+  onMigrate?: (() => void) | undefined;
   /**
    * The account page's own words, which name the Whombat a removal is from and what the passkey opens (homes too);
    * a Whombat's Settings say “this Whombat”.
@@ -128,6 +130,7 @@ export function YourPasskeyRows(props: {
     control: managed?.control ?? null,
     personalPasskeys: managed?.personalPasskeys ?? null,
     ...(managed?.unified && { unified: managed.unified }),
+    ...(managed?.onMigrate && { onMigrate: managed.onMigrate }),
     hub: homeBoxes,
     pageRpId,
   };
@@ -254,9 +257,16 @@ export function PasskeyRows({
         <span className={styles.rowTitle}>{signInWords.migrateBannerTitle}</span>
         <span className={styles.rowMeta}>{signInWords.migrateBannerBody}</span>
       </span>
-      <ButtonLink variant="secondary" size="sm" href="/migrate">
+      <Button
+        variant="secondary"
+        size="sm"
+        onClick={() => {
+          if (here.onMigrate) here.onMigrate();
+          else window.location.assign('/migrate');
+        }}
+      >
         {signInWords.runMigration}
-      </ButtonLink>
+      </Button>
     </div>
   ) : null;
 

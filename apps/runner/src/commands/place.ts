@@ -467,32 +467,47 @@ export class CommandsPlace {
     socket.once('close', () => gone.abort());
     const turn = this.#route(req.session);
     let once: string[] = [];
-    if (turn) {
-      const decision = await turn.decide(req.argv, (line) => send({ say: line }), gone.signal);
-      if (gone.signal.aborted) return;
-      if (decision.outcome === 'refuse') {
-        send({ refuse: { code: decision.code, line: decision.line } });
-        socket.end();
-        return;
+    let closedOnce = false;
+    try {
+      if (turn) {
+        const decision = await turn.decide(req.argv, (line) => send({ say: line }), gone.signal);
+        if (decision.outcome === 'run') once = decision.once;
+        if (gone.signal.aborted) {
+          if (once.length) {
+            closedOnce = true;
+            turn.releaseOnce(once);
+          }
+          return;
+        }
+        if (decision.outcome === 'refuse') {
+          send({ refuse: { code: decision.code, line: decision.line } });
+          socket.end();
+          return;
+        }
+        send({ run: this.#spec(decision, req.tty, turn.ghSocket) });
+      } else {
+        // No live turn (a background job's poll, the review after an answer): the place's view, and nothing that asks.
+        if (this.#box.guard(agentCommand(commandText(req.argv)), { productionServers: [] })) {
+          send({ refuse: { code: EXIT_REFUSED, line: NO_TURN_LINE } });
+          socket.end();
+          return;
+        }
+        send({ run: this.#spec(null, req.tty, null) });
       }
-      once = decision.once;
-      send({ run: this.#spec(decision, req.tty, turn.ghSocket) });
-    } else {
-      // No live turn (a background job's poll, the review after an answer): the place's view, and nothing that asks.
-      if (this.#box.guard(agentCommand(commandText(req.argv)), { productionServers: [] })) {
-        send({ refuse: { code: EXIT_REFUSED, line: NO_TURN_LINE } });
-        socket.end();
-        return;
+      const end = await reader.next();
+      const exit = end === null ? null : CommandExit.safeParse(safeJson(end));
+      if (turn && exit?.success) {
+        closedOnce = true;
+        const line = turn.ran(req.argv, exit.data.exit, once);
+        if (line) send({ say: line });
+      } else if (turn && once.length) {
+        closedOnce = true;
+        turn.ran(req.argv, 255, once);
       }
-      send({ run: this.#spec(null, req.tty, null) });
+      socket.end();
+    } finally {
+      if (turn && once.length && !closedOnce) turn.releaseOnce(once);
     }
-    const end = await reader.next();
-    const exit = end === null ? null : CommandExit.safeParse(safeJson(end));
-    if (turn && exit?.success) {
-      const line = turn.ran(req.argv, exit.data.exit, once);
-      if (line) send({ say: line });
-    } else if (turn && once.length) turn.ran(req.argv, 255, once);
-    socket.end();
   }
 
   async #serveHelper(socket: Socket): Promise<void> {

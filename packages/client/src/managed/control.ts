@@ -738,9 +738,10 @@ export function createHttpControl(
       body?: unknown;
       signal?: AbortSignal;
       anonymous?: boolean;
+      token?: string | null;
     } = {},
   ): Promise<T> {
-    const token = input.anonymous ? null : await tokens.get();
+    const token = input.anonymous ? null : input.token !== undefined ? input.token : await tokens.get();
     if (input.signal?.aborted) throw new ControlError('unavailable', 'Request cancelled.');
     let res: Response;
     try {
@@ -807,11 +808,10 @@ export function createHttpControl(
       return toSession(s);
     },
     async signOut() {
-      try {
-        await call(authApi.signOut, { body: {} });
-      } finally {
-        await tokens.remove();
-      }
+      const token = await tokens.get();
+      // Remove the local bearer token first so a process kill mid-revocation never reopens signed in.
+      await tokens.remove();
+      if (token) await call(authApi.signOut, { body: {}, token });
     },
     async deleteAccount(email) {
       await call(authApi.deleteAccount, { body: { email } });

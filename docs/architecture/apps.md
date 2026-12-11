@@ -197,33 +197,26 @@ field that matches each page's name, line and terms (older names among them), wh
 page that fixes it), then four headings — You (Profile, Notifications, Look and language, Sign-in and security), the
 assistant by its name ({Name}, AI and model, What {Name} may do, Skills and prompts), Connected (Connections, Shared
 links on a box) and This Whombat (How it’s doing, Network and access, Backups, Updates, Screens where it has one, Voice
-and devices, Whombat Home for the owner where the Whombat speaks it, News and weather where it answers them, Help and
-about). On a Whombat before Home API 2 (session minor 120), Whombat Home pairs a Home box by the six letters on its
-screen and unpairs it, through the one Home request (`@whombat/client` `homeBox/`, web `features/homeBox/`, the
-phone's `settings/HomeBoxScreen.tsx`), and shows the Home box's own rows (what it reads, its updates, its backups, the wall screens) from its `settings` call; from Home API 1.1 an
-owner changes what it reads (`sources.set`), writes the recovery code down, deletes or restores the backups Whombat
-keeps (also while none is paired), and Bring in (`/home/bring-in`) reads Home Assistant through this Whombat's
-connection, a GitHub repository or an uploaded zip; Compare adds an earlier day's report, Set up Compare
-(`/home/compare/setup`) and the shadow week (`homeBox/setup.ts`, the made-up Home box's `homeBox/fakeSetup.ts`). Home itself
-(`/home`, [home.md](../decisions/home.md)) is the home as the Home box reads it, for everyone on the Whombat while one is
-paired: Rooms, Devices, Energy and Compare, a room's page and a device's. From Home API 1.2, while the Home box says
-`switching`, a writable value carries its control where it shows as a row (a room's cards, a device's Set it here,
-Energy's Victron and car charger; never the Devices list): a device row's name opens the device and its switch, slider,
-minus and plus or Stop sit beside it. Which control and every word come from `homeBox/control.ts`; `useHomeControl`
-sends each tap as a `control` with its own request id, paced by `HomeControlPacer` (a dimmer every 0.6 s while dragged,
-at most 8 per device in 5 s), shows what was asked as waiting in the value's `lastSet` until the device reports it, and
-says a refusal under the value. While an owner has paused control (`pause.set`, the Control switch in Settings → Whombat
-Home), every Home page starts with a card that says so and every control is greyed; the live `control` message and the
-overview's `pause` carry it. A Home box at 1.1 only watches: no controls and the old words. From Home API 2.8 Energy shows a Day,
-Week, Month or Year of any meter (`energy` with `period`), its totals and cost, and admins' Energy settings
-(`energy.sources.set`, `energy.tariff.set`); a device's chart reaches a week, a month or a year (`history` with
-`range`). The words and arithmetic are `homeBoxApp/energy.ts`, the hooks `energyReact.ts`, the screens web
+and devices, News and weather where it answers them, Help and about). Whombat Home is an independent box opened
+directly over the person's sealed app session (`/homebox/<key>` on the web, `homeBoxApp/screens.tsx` and
+`screens/homeBox/` on the phone; `@whombat/client` `homeBox/` and `homeBoxApp/`, [home.md](../decisions/home.md)):
+Rooms, Devices, Energy, Automations, Compare, People and Settings, with its own controls, recovery code, backups,
+updates and Home Assistant migration (`HomeBringIn.tsx`, `HomeMigratePage.tsx`, phone `MigratePage.tsx`). While the
+Home box says `switching`, a writable value carries its control where it shows as a row (a room's cards, a device's Set
+it here, Energy's Victron and car charger; never the Devices list): a device row's name opens the device and its
+switch, slider, minus and plus or Stop sit beside it. Which control and every word come from `homeBox/control.ts`;
+`useHomeControl` sends each tap as a `control` with its own request id, paced by `HomeControlPacer` (a dimmer every
+0.6 s while dragged, at most 8 per device in 5 s), shows what was asked as waiting in the value's `lastSet` until the
+device reports it, and says a refusal under the value. While an owner has paused control (`pause.set`, the Control
+switch in the Home box's Settings), every Home page starts with a card that says so and every control is greyed; the
+live `control` message and the overview's `pause` carry it. From Home API 2.8 Energy shows a Day, Week, Month or Year
+of any meter (`energy` with `period`), its totals and cost, and admins' Energy settings (`energy.sources.set`,
+`energy.tariff.set`); a device's chart reaches a week, a month or a year (`history` with `range`). The words and
+arithmetic are `homeBoxApp/energy.ts`, the hooks `energyReact.ts`, the screens web
 `features/homeBox/HomeEnergyPeriod.tsx` and phone `screens/homeBox/EnergyPeriod.tsx`; a box below 2.8 keeps the day
-view. Every word and figure on
-them comes from `homeBox/views.ts`, the reads are the Home request's hooks (`homeBox/react.ts`), kept only in the query
-cache, patched by the live `homeBox.message` on `homebox:<burrow>` while Home is open (`query/homeBox.ts`) and cleared
-by unpairing (web `features/homeBox/HomeSection.tsx`, its row from `useHomePlace`; phone `screens/homeBox/HomeScreen.tsx`,
-a page pushed from Places, its place and live updates from `managed/useHomeBox.ts`). In fixture mode and the phone's demo
+view. Every word and figure on them comes from `homeBox/views.ts`, the reads are the Home request's hooks
+(`homeBox/react.ts`), kept only in the query cache and patched by live messages while Home is open (`query/homeBox.ts`,
+web `features/homeBox/HomeSection.tsx`, phone `screens/homeBox/HomeScreen.tsx`). In fixture mode and the phone's demo
 the made-up Home box's live messages go straight into the cache, since there is no socket. Home's widgets on Screens
 are one row in the editor's *Add a widget* (`desk/catalog.ts`: `homeboxChoice` keeps the room or floor when What it
 shows changes); the web's editor picks the room, floor or door from the Home section's reads, and a screen in screen

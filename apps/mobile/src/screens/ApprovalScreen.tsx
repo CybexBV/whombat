@@ -150,11 +150,12 @@ export function ApprovalScreen({ route, navigation }: Props) {
     (later === undefined || !!sent.executeAt === later) &&
     (scope === undefined || sent.scope === scope);
   const editDraft = model.editDraft;
+  const seen = approval.actionHash;
   // A command's yes goes as far as the button said (AC-42), and the note says so: “Allowed for this task. …”.
   const allow = (scope: CommandScope) => {
     haptic('approve');
     decide.mutate(
-      { number, decision: 'approve', scope },
+      { number, decision: 'approve', scope, ...(seen ? { seen } : {}) },
       {
         onSuccess: (result) => {
           if (result.status === 'ok') showNotice(scopedApproveToast(approval, scope, ctx, where));
@@ -164,17 +165,17 @@ export function ApprovalScreen({ route, navigation }: Props) {
   };
   const answer = (id: 'now' | 'later' | 'no') => {
     if (id === 'no') {
-      decide.mutate({ number, decision: 'decline' });
+      decide.mutate({ number, decision: 'decline', ...(seen ? { seen } : {}) });
       return;
     }
     haptic('approve');
     if (id === 'now') {
-      decide.mutate({ number, decision: 'approve' });
+      decide.mutate({ number, decision: 'approve', ...(seen ? { seen } : {}) });
       return;
     }
     const executeAt = nextAt(Date.now(), ctx.timeZone, quiet.start);
     decide.mutate(
-      { number, decision: 'approve', executeAt },
+      { number, decision: 'approve', executeAt, ...(seen ? { seen } : {}) },
       {
         onSuccess: (result) => {
           if (result.status === 'ok')
@@ -504,7 +505,7 @@ export function ApprovalScreen({ route, navigation }: Props) {
             disabled={!model.footer.canApprove || decide.isPending}
             onPress={() => {
               haptic('approve');
-              decide.mutate({ number, decision: 'approve' });
+              decide.mutate({ number, decision: 'approve', ...(seen ? { seen } : {}) });
             }}
             style={large ? undefined : { flex: model.footer.approveWide ? 2.4 : 1.4 }}
           />
@@ -515,7 +516,7 @@ export function ApprovalScreen({ route, navigation }: Props) {
             wrap={large}
             busy={sending('decline')}
             disabled={!model.footer.canDecline || decide.isPending}
-            onPress={() => decide.mutate({ number, decision: 'decline' })}
+            onPress={() => decide.mutate({ number, decision: 'decline', ...(seen ? { seen } : {}) })}
             style={large ? undefined : { flex: 1 }}
           />
         </View>
@@ -541,7 +542,7 @@ export function ApprovalScreen({ route, navigation }: Props) {
             wrap={large}
             busy={sending('decline')}
             disabled={!choose.canDecline || decide.isPending}
-            onPress={() => decide.mutate({ number, decision: 'decline' })}
+            onPress={() => decide.mutate({ number, decision: 'decline', ...(seen ? { seen } : {}) })}
           />
         </View>
       ) : model.footer.kind === 'undo' ? (

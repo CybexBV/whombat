@@ -19,7 +19,7 @@ import {
   tailscaleErrorText,
   tailscaleView,
 } from '@whombat/client';
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useAppServices, useCommunity } from '../../app/providers';
 import { Button, ButtonLink } from '../../components/Button';
 import { Input } from '../../components/Input';
@@ -45,9 +45,18 @@ export function TailscaleSection() {
   const [changing, setChanging] = useState(false);
   const community = useCommunity();
   const id = useId();
+  const reqSeqRef = useRef(0);
 
   const read = useCallback(() => {
-    api.state().then(setAnswer, () => setAnswer({ tailscale: null, reason: 'unavailable' }));
+    const seq = ++reqSeqRef.current;
+    api.state().then(
+      (res) => {
+        if (reqSeqRef.current === seq) setAnswer(res);
+      },
+      () => {
+        if (reqSeqRef.current === seq) setAnswer({ tailscale: null, reason: 'unavailable' });
+      },
+    );
   }, [api]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `asked` asks again.
   useEffect(read, [read, asked]);
@@ -61,10 +70,12 @@ export function TailscaleSection() {
   }, [v.pollMs, answer]);
 
   const change = async (run: (a: TailscaleApi) => ReturnType<TailscaleApi['on']>) => {
+    const seq = ++reqSeqRef.current;
     setBusy(true);
     setNote(null);
     try {
-      setAnswer(tailscaleAnswer(await run(api)));
+      const next = tailscaleAnswer(await run(api));
+      if (reqSeqRef.current === seq) setAnswer(next);
       return true;
     } catch (error) {
       setNote(tailscaleErrorText(error));

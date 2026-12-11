@@ -498,13 +498,14 @@ export function WhenFields({
           <Days days={when.days} onChange={(days) => onChange({ ...when, days })} w={w} locale={locale} />
         </>
       );
-    case 'sun':
+    case 'sun': {
+      const before = when.offset < 0 || Object.is(when.offset, -0);
       return (
         <>
           <NumberField
             label={w.part.offset}
             value={Math.abs(when.offset)}
-            onChange={(m) => onChange({ ...when, offset: (when.offset < 0 ? -1 : 1) * (m ?? 0) })}
+            onChange={(m) => onChange({ ...when, offset: (before ? -1 : 1) * (m ?? 0) })}
             min={0}
             max={HOME_RULE_LIMITS.sunOffset}
             unit={w.part.minutes}
@@ -512,7 +513,7 @@ export function WhenFields({
           <select
             className={e.select}
             aria-label={w.part.after}
-            value={when.offset < 0 ? 'before' : 'after'}
+            value={before ? 'before' : 'after'}
             onChange={(ev) =>
               onChange({ ...when, offset: (ev.target.value === 'before' ? -1 : 1) * Math.abs(when.offset) })
             }
@@ -532,6 +533,7 @@ export function WhenFields({
           <Days days={when.days} onChange={(days) => onChange({ ...when, days })} w={w} locale={locale} />
         </>
       );
+    }
     case 'every':
       return (
         <>

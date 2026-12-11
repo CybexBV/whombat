@@ -64,7 +64,7 @@ func New(load func() screen.Screen, footer []string, now func() time.Time) *Serv
 	if now == nil {
 		now = time.Now
 	}
-	return &Server{load: load, footer: strings.Join(footer, "\n"), now: now}
+	return &Server{load: load, footer: strings.Join(footer, "\n"), now: now, pages: newPageStore("")}
 }
 
 // State is GET /api/state.

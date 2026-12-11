@@ -40,9 +40,18 @@ export function useServer(client: Client): Server {
 
   useEffect(() => {
     let stopped = false;
+    let inFlight = false;
+    let pendingRefresh = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const poll = async () => {
+      if (stopped) return;
+      if (inFlight) {
+        pendingRefresh = true;
+        return;
+      }
+      inFlight = true;
       clearTimeout(timer);
+      timer = undefined;
       let nextMs = POLL_MS;
       try {
         const s = await client.state();
@@ -67,8 +76,16 @@ export function useServer(client: Client): Server {
         failingRef.current = true;
         setFailingSince((f) => f ?? Date.now());
         setNow(Date.now());
+      } finally {
+        inFlight = false;
       }
-      if (!stopped) timer = setTimeout(poll, nextMs);
+      if (stopped) return;
+      if (pendingRefresh) {
+        pendingRefresh = false;
+        void poll();
+      } else {
+        timer = setTimeout(poll, nextMs);
+      }
     };
     wake.current = () => void poll();
     void poll();

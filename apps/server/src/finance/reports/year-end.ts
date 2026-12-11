@@ -89,19 +89,6 @@ function openYearsOf(
   return (asked ? yearEndYearsAsked : yearEndYearsOpen)(at.today, yearsOf(admin, at.timeZone), handed, saved);
 }
 
-/** The stored checklist of one business and fiscal year, if any. */
-export async function yearEndRow(
-  db: Reader,
-  adminId: string,
-  fiscalYear: number,
-): Promise<YearEndRow | null> {
-  const [row] = await db
-    .select()
-    .from(financeYearEnds)
-    .where(and(eq(financeYearEnds.adminId, adminId), eq(financeYearEnds.fiscalYear, fiscalYear)));
-  return row ?? null;
-}
-
 /**
  * A BV's current account in a fiscal year, from posted lines (an opening balance is where the books start, so it goes
  * before anything else posted on its day), entry by entry in posting order: null for another form or a chart without the

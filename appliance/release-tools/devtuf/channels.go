@@ -409,6 +409,9 @@ func (r *Repo) Promote(id, from, to string, key ed25519.PrivateKey) (*PromoteRes
 		if hex.EncodeToString(old.Hashes["sha256"]) != hex.EncodeToString(tf.Hashes["sha256"]) {
 			return nil, fmt.Errorf("devtuf: %s lists %s with a different tuple", to, id)
 		}
+		if oldRev, srcRev := targetSourceRevision(old), targetSourceRevision(tf); oldRev != srcRev {
+			return nil, fmt.Errorf("devtuf: %s lists %s with sourceRevision %q, not %q", to, id, oldRev, srcRev)
+		}
 		res.Already = true
 		return res, nil
 	}

@@ -236,6 +236,19 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
     kind !== 'codex'
       ? null
       : (modelLists.get('codex')?.models?.find((m) => m.isDefault)?.id ?? (scripted() ? 'codex' : null));
+  const asyncDefaultModelOf = (kind: AgentProviderKind) => async (): Promise<string | null> => {
+    if (kind !== 'codex') return null;
+    const immediate = modelLists.get('codex')?.models?.find((m) => m.isDefault)?.id;
+    if (immediate) return immediate;
+    if (scripted()) return 'codex';
+    let entry = modelLists.get('codex');
+    if (!entry?.reading && hermes.ready) {
+      refreshModels('codex', chatgptCheck(), { force: true });
+      entry = modelLists.get('codex');
+    }
+    if (entry?.reading) await entry.reading;
+    return modelLists.get('codex')?.models?.find((m) => m.isDefault)?.id ?? null;
+  };
   const providers = new Map<AgentProviderKind, HermesProvider>(
     (['claude', 'codex', 'local'] as const).map((kind) => [
       kind,
@@ -257,7 +270,7 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
             ...(options.hermes?.chatgptSteps !== undefined
               ? { chatgptSteps: options.hermes.chatgptSteps }
               : {}),
-            defaultModel: defaultModelOf(kind),
+            defaultModel: asyncDefaultModelOf(kind),
             ...diggerOptions,
             kind,
             env,
@@ -313,12 +326,18 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
    * Reads a provider's models in the background when what lists them is ready and its list for this version isn't known
    * yet (or failed `modelsRetryMs` ago). One that isn't ready keeps its last list.
    */
-  function refreshModels(kind: LiveProvider, check: ProviderCheck): void {
+  function refreshModels(kind: LiveProvider, check: ProviderCheck, opts: { force?: boolean } = {}): void {
     if (check.state !== 'ready' && check.state !== 'logged_out') return;
     const key = check.version ?? 'installed';
     const current = modelLists.get(kind);
     if (current?.reading) return;
-    if (current && current.key === key && (current.models || now() - current.at < modelsRetryMs)) return;
+    if (
+      !opts.force &&
+      current &&
+      current.key === key &&
+      (current.models || now() - current.at < modelsRetryMs)
+    )
+      return;
     const executable = kind === 'claude' ? options.modelsExecutable?.(kind) : undefined;
     if (executable === null) return;
     const next = {

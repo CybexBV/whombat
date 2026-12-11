@@ -101,9 +101,11 @@ let managed: ManagedBoot | null = null;
 // systemd (NX-20, MR-37): READY once serving, watchdog pings while the event loop turns, STOPPING at shutdown.
 const notify = sdNotifier(process.env, { log: (msg) => app.log.warn(msg) });
 let stopWatchdog = () => {};
+let stopT3Watcher = () => {};
 const shutdown = async (signal: string) => {
   app.log.info({ signal }, 'shutting down');
   stopWatchdog();
+  stopT3Watcher();
   await notify?.stopping();
   await managed?.close();
   await services.mailTriggers.stop();
@@ -218,7 +220,7 @@ if (!readOnly) {
   // Finished threads in Chat and Feedback settle by themselves, every 15 minutes (docs/decisions/chat-settle.md).
   startSettleRound(services);
   // T3 Code threads the agent handed work to wake it when they finish or ask something (docs/decisions/t3code.md).
-  t3WatcherFor(services).start();
+  stopT3Watcher = t3WatcherFor(services).start();
   // The repository each T3 Code thread works in, for its Whombat thread's icon, where it isn't known yet.
   services.housekeeping.add('t3 code repositories', T3_WATCH_EVERY_MS, () => fillWatchRepos(services));
   // Subscription usage (docs/decisions/ui-improvements.md UI-R10): probes on schedule, snapshots and alerts.

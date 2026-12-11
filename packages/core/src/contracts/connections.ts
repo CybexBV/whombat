@@ -154,8 +154,11 @@ export const StartConnectionOAuthBody = z.object({
 export type StartConnectionOAuthBody = z.input<typeof StartConnectionOAuthBody>;
 
 export const StartConnectionOAuthResponse = z.object({
-  /** Where the browser goes, as a full-page navigation (the service's consent page). */
-  authorizeUrl: z.string().url(),
+  /** Where the browser goes, as a full-page navigation (the service's consent page; http/https only). */
+  authorizeUrl: z
+    .string()
+    .url()
+    .refine((value) => /^https?:\/\//i.test(value), 'must be an http or https URL'),
 });
 export type StartConnectionOAuthResponse = z.infer<typeof StartConnectionOAuthResponse>;
 

@@ -6,9 +6,7 @@
  */
 
 import { useNavigate } from '@tanstack/react-router';
-import { blobChunkSource } from '@whombat/client';
 import {
-  formatHomeBytes,
   type HomeImportDraft,
   type HomeImportKind,
   type HomeViewOptions,
@@ -18,18 +16,17 @@ import {
   homeImportDraft,
   homeImportPreviewView,
   homeSetupWords,
-  homeZipChosen,
   type ImportFrom,
   type ImportPreview,
 } from '@whombat/client/home-box';
 import { useHomeBoxSettings, useHomeBoxStatus, useHomeBringIn } from '@whombat/client/home-box/react';
 import { Info, Layers, ShieldCheck, X } from 'lucide-react';
-import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useId, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import { useLocaleWords } from '../../i18n/words';
-import { useHomeApi, useHomeBase, useHomeBoxHere, useHomeBurrow } from '../homeBoxApp/context';
+import { useHomeApi, useHomeBase, useHomeBurrow } from '../homeBoxApp/context';
 import styles from './HomeSection.module.css';
 import s from './HomeSetup.module.css';
 import { BackLink, ShadowLine, type Words } from './homeParts';
@@ -77,25 +74,18 @@ function BringIn({ o }: { o: HomeViewOptions }) {
   const settings = useHomeBoxSettings(homeBox);
   const status = useHomeBoxStatus(homeBox).data;
   const switching = status?.paired === true && status.mode === 'switching';
-  const shared = useHomeBoxHere() !== null;
   const base = useHomeBase();
-  const { upload, preview, commit } = useHomeBringIn(homeBox, useHomeBurrow());
+  const { preview, commit } = useHomeBringIn(homeBox, useHomeBurrow());
   const hasHa = settings.data ? settings.data.homeAssistant !== null : false;
-  // This Home Assistant is chosen at first when this Whombat has a connection to one (as `settings` says).
+  // A Home box reads Home Assistant itself; GitHub/zip import was only for the retired burrow-level Home path.
   const [typed, setDraft] = useState<HomeImportDraft | null>(null);
   const draft = typed ?? homeImportDraft(hasHa);
-  const [tried, setTried] = useState(false);
-  const [zip, setZip] = useState<{ name: string; size: string } | null>(null);
-  const [zipProblem, setZipProblem] = useState<string | null>(null);
   const [readFrom, setReadFrom] = useState<ImportFrom | null>(null);
-  const file = useRef<HTMLInputElement>(null);
   const id = useId();
 
   const check = homeImportCheck(draft, o);
-  const change = (next: Partial<HomeImportDraft>) => setDraft({ ...draft, ...next });
   const choose = (kind: HomeImportKind) => {
-    change({ kind });
-    setTried(false);
+    setDraft({ ...draft, kind });
     preview.reset();
   };
 
@@ -106,29 +96,7 @@ function BringIn({ o }: { o: HomeViewOptions }) {
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    setTried(true);
     if (check.from && !preview.isPending) read(check.from);
-  };
-
-  const chooseZip = (chosen: File | undefined) => {
-    if (!chosen) return;
-    setZipProblem(null);
-    upload.reset();
-    preview.reset();
-    if (!homeZipChosen(chosen.name)) {
-      setZip(null);
-      change({ upload: null });
-      setZipProblem(t.badZip);
-      return;
-    }
-    setZip({ name: chosen.name, size: formatHomeBytes(chosen.size, o.locale) });
-    change({ upload: null });
-    upload.mutate(
-      { source: blobChunkSource(chosen) },
-      {
-        onSuccess: (done) => setDraft((was) => ({ ...(was ?? draft), kind: 'upload', upload: done.upload })),
-      },
-    );
   };
 
   const bringIn = (previewId: ImportPreview['preview']) =>
@@ -139,7 +107,7 @@ function BringIn({ o }: { o: HomeViewOptions }) {
       },
     });
 
-  const failed = commit.error ?? preview.error ?? upload.error;
+  const failed = commit.error ?? preview.error;
   const alert = failed ? (
     <section className={styles.card} data-home-bring-in-problem="">
       <div className={styles.notice}>
@@ -269,8 +237,6 @@ function BringIn({ o }: { o: HomeViewOptions }) {
     );
   }
 
-  const repoProblem = tried ? check.problems.repo : undefined;
-  const refProblem = tried ? check.problems.ref : undefined;
   return (
     <form onSubmit={submit} noValidate className={styles.stack} data-home-bring-in="">
       <section className={styles.card}>
@@ -286,123 +252,9 @@ function BringIn({ o }: { o: HomeViewOptions }) {
             disabled={settings.data !== undefined && !hasHa}
             onChoose={() => choose('home_assistant')}
             title={t.fromHa}
-            line={
-              settings.data && !hasHa
-                ? shared
-                  ? t.fromHaBoxNone
-                  : t.fromHaNone
-                : shared
-                  ? t.fromHaBoxLine
-                  : t.fromHaLine
-            }
+            line={settings.data && !hasHa ? t.fromHaBoxNone : t.fromHaBoxLine}
           />
-          {/* A shared Home box reads Home Assistant itself; a file or a repository would have to come through a Whombat. */}
-          {shared ? null : (
-            <>
-              <Choice
-                name={`${id}-kind`}
-                checked={draft.kind === 'github'}
-                onChoose={() => choose('github')}
-                title={t.fromGithub}
-                line={t.fromGithubLine}
-              />
-              <Choice
-                name={`${id}-kind`}
-                checked={draft.kind === 'upload'}
-                onChoose={() => choose('upload')}
-                title={t.fromUpload}
-                line={t.fromUploadLine}
-              />
-            </>
-          )}
         </fieldset>
-        {draft.kind === 'github' ? (
-          <div className={s.choiceFields}>
-            <div className={s.field}>
-              <label className={s.fieldLabel} htmlFor={`${id}-repo`}>
-                {t.repo}
-              </label>
-              <input
-                id={`${id}-repo`}
-                className={cx(s.input, s.monoInput)}
-                value={draft.repo}
-                placeholder={t.repoPlaceholder}
-                onChange={(e) => change({ repo: e.target.value })}
-                aria-invalid={repoProblem ? true : undefined}
-                aria-describedby={repoProblem ? `${id}-repo-problem` : undefined}
-                autoComplete="off"
-                autoCapitalize="off"
-                spellCheck={false}
-              />
-              {repoProblem ? (
-                <p className={s.problem} id={`${id}-repo-problem`}>
-                  {repoProblem}
-                </p>
-              ) : null}
-            </div>
-            <div className={s.field}>
-              <label className={s.fieldLabel} htmlFor={`${id}-ref`}>
-                {t.branch}
-              </label>
-              <input
-                id={`${id}-ref`}
-                className={cx(s.input, s.monoInput)}
-                value={draft.ref}
-                placeholder={t.branchPlaceholder}
-                onChange={(e) => change({ ref: e.target.value })}
-                aria-invalid={refProblem ? true : undefined}
-                aria-describedby={`${id}-ref-hint`}
-                autoComplete="off"
-                autoCapitalize="off"
-                spellCheck={false}
-              />
-              <span className={s.fieldHint} id={`${id}-ref-hint`}>
-                {refProblem ? <span className={s.problem}>{refProblem}</span> : t.branchLine}
-              </span>
-            </div>
-          </div>
-        ) : null}
-        {draft.kind === 'upload' ? (
-          <div className={s.zip}>
-            <input
-              ref={file}
-              id={`${id}-zip`}
-              type="file"
-              accept=".zip,application/zip"
-              className={s.srOnly}
-              tabIndex={-1}
-              aria-hidden="true"
-              onChange={(e) => {
-                chooseZip(e.target.files?.[0]);
-                e.target.value = '';
-              }}
-            />
-            <button
-              type="button"
-              className={cx(styles.btn, styles.small)}
-              disabled={upload.isPending}
-              onClick={() => file.current?.click()}
-              data-home-bring-in-zip=""
-            >
-              {zip ? t.chooseOther : t.chooseZip}
-            </button>
-            {zip ? (
-              <span className={s.zipName}>
-                {t.zipChosen.replace('{name}', zip.name).replace('{size}', zip.size)}
-              </span>
-            ) : null}
-            {upload.isPending ? (
-              <span className={styles.muted} role="status">
-                {t.uploading}
-              </span>
-            ) : null}
-            {zipProblem ? (
-              <p className={s.problem} role="alert">
-                {zipProblem}
-              </p>
-            ) : null}
-          </div>
-        ) : null}
       </section>
       {alert}
       <ShadowLine text={t.onlyReads} icon={ShieldCheck} />
@@ -410,12 +262,7 @@ function BringIn({ o }: { o: HomeViewOptions }) {
         <button
           type="submit"
           className={cx(styles.btn, s.primary)}
-          disabled={
-            draft.kind === null ||
-            (draft.kind === 'upload' && !draft.upload) ||
-            preview.isPending ||
-            upload.isPending
-          }
+          disabled={draft.kind === null || preview.isPending}
           data-home-bring-in-read=""
         >
           {preview.isPending ? t.reading : t.read}

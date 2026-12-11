@@ -13,16 +13,6 @@ import { clientTranslator } from './i18n/catalog';
 
 export type SettingsGroup = 'you' | 'agent' | 'connections' | 'appliance' | 'news' | 'advanced';
 
-/** The groups in their order. */
-export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
-  'you',
-  'agent',
-  'connections',
-  'appliance',
-  'news',
-  'advanced',
-];
-
 /** You: Profile by default. */
 export type YouPart = 'profile' | 'notifications' | 'devices' | 'links' | 'prompts';
 

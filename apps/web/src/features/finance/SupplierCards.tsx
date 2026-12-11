@@ -15,13 +15,7 @@
 import { useFinanceChange, useFinanceChart } from '@whombat/client/finance/react';
 import { supplierAdvice } from '@whombat/client/finance/review';
 import { useSessionProtocol } from '@whombat/client/react';
-import type {
-  FinanceAccount,
-  FinanceSupplierCard,
-  FinanceTodoCounts,
-  OfficialFiler,
-  SupplierChoiceKey,
-} from '@whombat/core';
+import type { FinanceAccount, FinanceSupplierCard, OfficialFiler, SupplierChoiceKey } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { fitsSupplierAccount, supplierAccountOpen, suspenseAnswerFor } from '@whombat/core/finance';
 import {
@@ -42,18 +36,6 @@ const f = api.finance;
 /** Whether the box shows supplier cards in To do (a session from `FINANCE_SUPPLIER_CHOICE_MINOR`). */
 export function useSupplierCardsOn(): boolean {
   return protocolAtLeast(useSessionProtocol(), FINANCE_SUPPLIER_CHOICE_MINOR);
-}
-
-/**
- * To do's counts with each card still waiting for its first choice as one choice: the drafts it covers are left out of
- * the box's counts, so without it the tab and the overview's bar would say nothing waits.
- */
-export function withSupplierCards(
-  counts: FinanceTodoCounts | null,
-  cards: readonly FinanceSupplierCard[] | undefined,
-): FinanceTodoCounts | null {
-  const waiting = cards?.filter((c) => c.chosen === null).length ?? 0;
-  return counts && waiting > 0 ? { ...counts, choice: counts.choice + waiting } : counts;
 }
 
 /**

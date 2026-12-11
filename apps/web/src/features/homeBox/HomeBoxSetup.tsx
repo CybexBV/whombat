@@ -48,8 +48,8 @@ import {
   homeMigratePausedRow,
   type ShellyGeneration,
 } from '@whombat/client/home-box-app';
-import { Archive, Plus, X } from 'lucide-react';
-import { type FormEvent, type ReactNode, useEffect, useId, useState } from 'react';
+import { Plus, X } from 'lucide-react';
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -233,14 +233,19 @@ function SourcesDialog({
   const [tried, setTried] = useState(false);
   const [nextKey, setNextKey] = useState(0);
   const saveReset = save.reset;
+  const wasOpenRef = useRef(false);
+  const settingsRef = useRef(sources.settings);
+  settingsRef.current = sources.settings;
 
-  // Each opening starts from what the Home box reads now.
+  // Each opening starts from what the Home box reads now (never wiping edits on a background refetch while open).
   useEffect(() => {
-    if (!open) return;
-    setDraft(homeSourcesDraft(sources.settings));
+    const justOpened = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!justOpened) return;
+    setDraft(homeSourcesDraft(settingsRef.current));
     setTried(false);
     saveReset();
-  }, [open, sources.settings, saveReset]);
+  }, [open, saveReset]);
 
   const check = homeSourcesCheck(draft, o);
   const problems = tried ? check.problems : {};
@@ -763,37 +768,5 @@ function RestoreDialog({
         </div>
       </form>
     </Modal>
-  );
-}
-
-/**
- * Not paired: the backups this Whombat still keeps of a Home box, with Delete, until an owner deletes them. Nothing
- * when there are none (or this Whombat doesn't keep any).
- */
-export function UnpairedBackups(): ReactNode {
-  const homeBox = useHomeApi();
-  const o = useOptions();
-  const t = useLocaleWords(homeSetupWords).backups;
-  const backups = useHomeBackups(homeBox);
-  const titleId = useId();
-  if (!backups.data || backups.data.backups.length === 0) return null;
-  const view = homeBackupsView(backups.data, o);
-  return (
-    <section className={styles.card} aria-labelledby={titleId} data-home-box="backups">
-      <div className={styles.unpairedRow}>
-        <span className={styles.tile} aria-hidden="true">
-          <Icon icon={Archive} size={18} />
-        </span>
-        <span className={styles.unpairedText}>
-          <b id={titleId} className={styles.unpairedTitle}>
-            {t.unpairedTitle}
-          </b>
-          <small className={styles.unpairedLine}>{t.unpairedLine}</small>
-        </span>
-      </div>
-      <div className={styles.keptUnpaired}>
-        <KeptBackups view={view} />
-      </div>
-    </section>
   );
 }

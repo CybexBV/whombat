@@ -56,10 +56,15 @@ export async function refreshConnectionAccess(
     map = new Map();
     inflight.set(services, map);
   }
+  const force = opts.force ?? false;
+  // Separate keys for forced vs non-forced refreshes so a 401 caller never joins a non-forced refresh that might
+  // short-circuit and return the rejected token.
+  const key = force ? `${row.id}:force` : row.id;
+  if (force && map.has(row.id)) {
+    await map.get(row.id)?.promise.catch(() => undefined);
+  }
   // Shared by every caller that joins it: it belongs to none of their session commands (CS-07).
-  return sharedSignIn(map, row.id, () =>
-    outsideCommandScope(() => refresh(services, row.id, opts.force ?? false)),
-  );
+  return sharedSignIn(map, key, () => outsideCommandScope(() => refresh(services, row.id, force)));
 }
 
 async function refresh(services: Services, id: string, force: boolean, again = false): Promise<Access> {

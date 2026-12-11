@@ -229,6 +229,27 @@ async function getBootstrap(
   return map;
 }
 
+const DOMAINS_CACHE_MAX = 1024;
+
+function putDomainCache(
+  cache: RdapCache,
+  domain: string,
+  entry: CacheEntry<{ ok: true; expires: Date | null } | { ok: false }>,
+  nowMs: number,
+): void {
+  cache.domains.delete(domain);
+  cache.domains.set(domain, entry);
+  if (cache.domains.size <= DOMAINS_CACHE_MAX) return;
+  for (const [k, v] of cache.domains) {
+    if (v.until <= nowMs) cache.domains.delete(k);
+  }
+  while (cache.domains.size > DOMAINS_CACHE_MAX) {
+    const oldest = cache.domains.keys().next().value;
+    if (oldest === undefined) break;
+    cache.domains.delete(oldest);
+  }
+}
+
 async function readOneDomain(
   cache: RdapCache,
   domain: string,
@@ -241,18 +262,18 @@ async function readOneDomain(
   const url = rdapUrlForDomain(domain, bootstrap);
   if (!url) {
     const val = { ok: true as const, expires: null };
-    cache.domains.set(domain, { value: val, until: nowMs + DOMAIN_OK_MS });
+    putDomainCache(cache, domain, { value: val, until: nowMs + DOMAIN_OK_MS }, nowMs);
     return val;
   }
   const res = await fetchJson(url);
   if (!res.ok) {
     const val = { ok: false as const };
-    cache.domains.set(domain, { value: val, until: nowMs + DOMAIN_ERR_MS });
+    putDomainCache(cache, domain, { value: val, until: nowMs + DOMAIN_ERR_MS }, nowMs);
     return val;
   }
   const expires = res.json ? parseRdapExpiration(res.json) : null;
   const val = { ok: true as const, expires };
-  cache.domains.set(domain, { value: val, until: nowMs + DOMAIN_OK_MS });
+  putDomainCache(cache, domain, { value: val, until: nowMs + DOMAIN_OK_MS }, nowMs);
   return val;
 }
 

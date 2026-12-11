@@ -34,6 +34,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$home_checkout" ] || { echo "run.sh: --home <whombat-home checkout> (or WHOMBAT_HOME_CHECKOUT)" >&2; exit 2; }
 home_checkout=$(cd "$home_checkout" && pwd)
+cloud=$(cd "$cloud" && pwd)
 node_dir=$(dirname "$(dirname "$(readlink -f "$(command -v node)")")")
 node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 24 ? 0 : 1)' ||
   { echo "run.sh: Node 24 is needed on PATH" >&2; exit 2; }
@@ -42,7 +43,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/hbreal.XXXX")
 trap 'rm -rf "$work"' EXIT
 
 # The pins of this checkout's commit: which whombat-cloud commits control and the relay are.
-(cd "$repo/appliance" && node harness/src/manifest/components.ts "$(git -C "$repo" rev-parse HEAD)" --out "$work/pins.json") >/dev/null
+(cd "$repo/appliance" && WHOMBAT_CLOUD="$cloud" node harness/src/manifest/components.ts "$(git -C "$repo" rev-parse HEAD)" --out "$work/pins.json") >/dev/null
 read -r control_rev relay_rev < <(node -e '
   const p = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
   const c = (id) => p.components.find((x) => x.id === id).commit;

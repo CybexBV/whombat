@@ -70,6 +70,7 @@ function parseEntry(raw: string): WriteRecordEntry | null {
     if (typeof parsed.inputDigest !== 'string' || !parsed.inputDigest) return null;
     if (parsed.input !== undefined && !isPlainObject(parsed.input)) return null;
     if (parsed.label !== undefined && typeof parsed.label !== 'string') return null;
+    if (parsed.sessionId !== undefined && typeof parsed.sessionId !== 'string') return null;
     return {
       v: 1,
       type: 'start',
@@ -78,6 +79,7 @@ function parseEntry(raw: string): WriteRecordEntry | null {
       inputDigest: parsed.inputDigest,
       ...(parsed.input !== undefined ? { input: parsed.input } : {}),
       ...(parsed.label !== undefined ? { label: parsed.label } : {}),
+      ...(parsed.sessionId !== undefined ? { sessionId: parsed.sessionId } : {}),
       attempt: parsed.attempt,
       atMs: parsed.atMs,
     };
@@ -109,6 +111,7 @@ export interface RecordWriteStartInput {
   /** Optional precomputed digest; defaults to `digestToolInput(input)`. */
   inputDigest?: string;
   label?: string;
+  sessionId?: string;
   attempt: number;
   atMs?: number;
 }
@@ -153,6 +156,7 @@ export class WriteRecordStore {
       inputDigest: input.inputDigest ?? digestToolInput(input.input),
       input: input.input,
       ...(input.label ? { label: input.label } : {}),
+      ...(input.sessionId ? { sessionId: input.sessionId } : {}),
       attempt: input.attempt,
       atMs: input.atMs ?? this.#now(),
     };

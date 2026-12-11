@@ -110,7 +110,8 @@ async function readPicnicOffersCached(
   }
 }
 
-const keyOf = (row: CatalogConnectionRow) => `picnic:${row.id}:${picnicGeneration(row.id)}`;
+const keyOf = (services: Services, row: CatalogConnectionRow) =>
+  `picnic:${row.id}:${picnicGeneration(row.id, services)}`;
 
 function windowWords(startIso: string | null, endIso: string | null, now: Date, timeZone: string): string {
   const start = dateOf(startIso);
@@ -437,7 +438,7 @@ export async function picnicPage(ctx: KindCtx): Promise<KindView> {
   const [read, offers] = await Promise.all([
     latestRead(
       ctx.services,
-      keyOf(ctx.row),
+      keyOf(ctx.services, ctx.row),
       ctx.row,
       loader(NAME, () =>
         readPicnicCore(ctx.services, ctx.row, ctx.now, { includeSlots: true, timeZone: ctx.timeZone }),
@@ -458,7 +459,7 @@ export const PICNIC_KIND: KindModule = {
   prefetch: (services, row, now, timeZone) =>
     latestRead(
       services,
-      keyOf(row),
+      keyOf(services, row),
       row,
       loader(NAME, () => readPicnicCore(services, row, now, { includeSlots: true, timeZone })),
       { ttlMs: PAGE_CACHE_MS },
@@ -466,7 +467,7 @@ export const PICNIC_KIND: KindModule = {
   seen: async (services, row, now, timeZone) => {
     const snapshot = await cachedRead(
       services,
-      `picnic-seen:${row.id}:${picnicGeneration(row.id)}`,
+      `picnic-seen:${row.id}:${picnicGeneration(row.id, services)}`,
       row,
       loader(NAME, () => readPicnicCore(services, row, now, { includeSlots: false })),
       SEEN_CACHE_MS,

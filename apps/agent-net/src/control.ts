@@ -6,6 +6,7 @@
  */
 import { chmod, rm } from 'node:fs/promises';
 import { connect, createServer, type Server, type Socket } from 'node:net';
+import { StringDecoder } from 'node:string_decoder';
 import { z } from 'zod';
 import { NetPolicy } from './rules';
 
@@ -22,11 +23,12 @@ export type ControlAnswer = { ok: true; policy?: NetPolicy } | { ok: false; erro
 
 function firstLine(socket: Socket, ms: number): Promise<string> {
   return new Promise((resolve, reject) => {
+    const decoder = new StringDecoder('utf8');
     let buf = '';
     const timer = setTimeout(() => done(new Error('no answer in time')), ms);
     timer.unref?.();
     const onData = (c: Buffer) => {
-      buf += c.toString('utf8');
+      buf += decoder.write(c);
       const nl = buf.indexOf('\n');
       if (nl >= 0) done(null, buf.slice(0, nl));
       else if (buf.length > LINE_MAX) done(new Error('a line too long'));

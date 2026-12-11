@@ -15,6 +15,8 @@ import {
   readCall,
 } from '@whombat/home-api/v2';
 import type { HomeBoxCallInput } from '@whombat/protocol/session';
+import { and, eq, isNull } from 'drizzle-orm';
+import { principals } from '../db/schema/index';
 import type { SessionOpContext } from '../managed/dispatcher';
 import { isMemberSession, type SessionPrincipal } from '../managed/trust';
 import type { Services } from '../services';
@@ -29,6 +31,22 @@ const answerErr = (error: HomeError): HomeAnswer => ({ ok: false, api: HOME_API,
 /** The Whombat's owner: a person signed in with the account, not a member and not the assistant. */
 function isOwner(principal: SessionPrincipal): boolean {
   return !isMemberSession(principal) && !principal.assistant && Boolean(principal.account);
+}
+
+/** The burrows this account owns on this Whombat (non-member, active person principals). */
+async function ownerBurrowIds(services: Services, accountId: string): Promise<string[]> {
+  const rows = await services.db
+    .select({ burrowId: principals.burrowId })
+    .from(principals)
+    .where(
+      and(
+        eq(principals.accountId, accountId),
+        eq(principals.kind, 'person'),
+        isNull(principals.memberAccess),
+        isNull(principals.memberRemovedAt),
+      ),
+    );
+  return [...new Set(rows.map((r) => r.burrowId))];
 }
 
 /** Answers one `homeBox.call` for the move from Home Assistant. */
@@ -47,9 +65,14 @@ export async function answerHaHandOver(
   if (HOME_CALLS[parsed.call].whombatOwner && !isOwner(principal))
     return answerErr({ code: 'not_allowed', need: 'owner' });
 
-  if (parsed.call === 'ha.candidates') return answerOk(await listHaCandidates(services, options));
+  const scoped: HaHandoverOptions =
+    options.burrowIds !== undefined || !principal.account
+      ? options
+      : { ...options, burrowIds: await ownerBurrowIds(services, principal.account.id) };
+
+  if (parsed.call === 'ha.candidates') return answerOk(await listHaCandidates(services, scoped));
   const input = parsed.input as HaHandOverInput;
-  const res = await handOverHomeAssistant(services, input.connection, input.box, input.home ?? '', options);
+  const res = await handOverHomeAssistant(services, input.connection, input.box, input.home ?? '', scoped);
   return res.ok ? answerOk(res.output) : answerErr(res.error);
 }
 
