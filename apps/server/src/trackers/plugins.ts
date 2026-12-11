@@ -16,7 +16,14 @@ export const PLUGIN_FILE = 'plugin.mjs';
 /** The calls every driver has (the optional ones are checked where they are used). */
 const REQUIRED_CALLS = ['check', 'health', 'poll', 'item', 'diagnostics', 'write', 'send'] as const;
 /** The calls a driver may leave out. */
-const OPTIONAL_CALLS = ['grant', 'read', 'revoke', 'prLine', 'prMatch', 'erasures'] as const;
+const OPTIONAL_CALLS = ['grant', 'read', 'revoke', 'prLine', 'prMatch', 'erasures', 'findings'] as const;
+
+// A loaded driver keeps only the calls listed above, so a call added to the interface but not listed would be dropped
+// without a word: this fails to compile until every call of `TrackerDriver` is in one of the two lists.
+type DriverCall = Exclude<keyof TrackerDriver, 'info'>;
+type ListedCall = (typeof REQUIRED_CALLS)[number] | (typeof OPTIONAL_CALLS)[number];
+const everyCallListed: [Exclude<DriverCall, ListedCall>] extends [never] ? true : never = true;
+void everyCallListed;
 
 /**
  * How long a driver may take to load and start, together, before the server goes on without it. Only waiting is cut

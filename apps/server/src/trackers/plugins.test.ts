@@ -57,6 +57,7 @@ describe('loading a driver module', () => {
           ${CALLS.replaceAll('},\n', '}\n').replace('async check() { return { ok: true }; }', 'async check() { this.#seen++; return { ok: this.#seen > 0 }; }')}
           prLine(_conn, n) { return 'Acme ticket: #' + n; }
           async erasures() { return { ids: [], next: null, more: this.#seen > 1 }; }
+          async findings() { return { items: [], next: 'f-' + this.#seen, more: false }; }
         }
         export default new Driver();`,
     });
@@ -68,6 +69,7 @@ describe('loading a driver module', () => {
     expect(await cls?.check(conn)).toEqual({ ok: true });
     expect(cls?.prLine?.(conn, 7)).toBe('Acme ticket: #7');
     expect(await cls?.erasures?.(conn, { after: null })).toEqual({ ids: [], next: null, more: false });
+    expect(await cls?.findings?.(conn, { after: null })).toEqual({ items: [], next: 'f-1', more: false });
     // What it says about itself, as checked (defaults filled in).
     expect(drivers.get('acme-desk')?.info).toMatchObject({ id: 'acme-desk', words: INFO.words });
   });
