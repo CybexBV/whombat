@@ -23,10 +23,70 @@ theme, language and sign-out, and the phone's All Whombats gets Search.
 
 ## Name menu and counts (MBX-20…MBX-39)
 
+| # | Decision | Why |
+|---|---|---|
+| MBX-20 | **One menu model for every place:** `boxMenu` (`packages/client/src/unified/boxMenu.ts`) draws the web's name menu everywhere, the phone's sheet and the phone's home pages: All Whombats (with two or more let-in Whombats), Your Whombats, Your homes, Add a box, Manage, Account & billing. | One order and one set of counts everywhere. |
+| MBX-21 | **The web draws the menu once, in `NameMenu`;** the organization's switcher is folded in, its All Whombats list kept as an extra item. | No second menu to keep in step. |
+| MBX-22 | **A home's line says what the app just saw:** This home, Online, On your home network, Connecting…, Only on your home network (the web adds “Open it on your phone”), Can't reach it · last seen …; the green dot only while it answers. | Never claim a home is up when it isn't. |
+| MBX-23 | **Reading the rows opens no session:** the web looks at the homes it holds when the menu opens or All's sidebar shows; the phone opens none and remembers when it last had each home open in this run. | Opening a menu shouldn't wake every box. |
+| MBX-24 | **The name button's count is the rows below added up, without the open box;** in All Whombats only homes count beside it, inside a home every Whombat does. | The number matches what the person sees below. |
+| MBX-25 | **The phone counts a home's notifications by the sender code it saved for that home;** inside a home, the Whombat under it counts as another box. | The phone has no other source for what waits on a home. |
+| MBX-26 | **The app icon's badge counts every box:** the open box's Inbox plus the other boxes' notifications. | The icon shouldn't hide what waits elsewhere. |
+| MBX-27 | **The phone's home pages have the same name button, left of Settings,** opening the same sheet; a Whombat picked there opens once the home pages close. | One way to switch everywhere. |
+| MBX-28 | **Menu words:** “Manage your boxes” with both kinds, “Manage your homes” with homes only, “Add a box”; spoken “{name}. Your boxes.” | Words fit what the person has. |
+| MBX-29 | **With more than one box, notifications start with the box's name:** the web's service worker knows homes too (house icon), Android gets the same sender-to-name map; the iPhone has no notification extension, so its pushes stay as control sends them. | The person knows which box is asking. |
+| MBX-30 | **The switch hint shows once**, in All Whombats with two or more Whombats, under the name, on web and phone. | Teach the switcher without nagging. |
+| MBX-31 | **All Whombats counts only Whombats this device is let in on;** one still to set up isn't among them. | “All 3” should mean three you can open. |
+
 ## Manage your boxes, Add a box and the words (MBX-40…MBX-59)
+
+| # | Decision | Why |
+|---|---|---|
+| MBX-40 | **Manage your boxes has two sections, Your Whombats and Your homes, on web and phone.** Every home is one row there, whether Link lists it, this device keeps it, or both (matched by device id or address; the kept name wins). | A home isn't a Whombat, and people looked for theirs in one place. |
+| MBX-41 | **A home's row keeps its actions apart:** Settings and Open (or Claim, or Unlock) on the row; ⋯ has Rename, Forget on this browser/phone (only this device forgets it, its messages stop) and Remove from Whombat Link (no device reaches it from away). | One “Remove” used to mean both forgetting here and unlinking elsewhere. |
+| MBX-42 | **While it shows, Manage holds the person's own session to each home this device keeps,** one hook for web and phone; the phone shares the session the home's pages hold. Row words follow MBX-08. | A row says “Online” only when the home answers. |
+| MBX-43 | **A home is renamed over that session with `place.set`, by owners and admins.** Only a name the home took counts; the device's list takes it at once; a refusal says why. | The home owns its name, as a Whombat owns its own. |
+| MBX-44 | **Each row shows what its box just said while the page is open:** a Whombat's backups and “Update waiting”, a home's devices that need a look. Read once per session; nothing when the box says nothing. | Manage is where people check their boxes; no guessing. |
+| MBX-45 | **The plan line counts boxes on Link by kind and leaves out ones whose Link ended.** | The plan counts what is paid for. |
+| MBX-46 | **Adding is one row, Add a box.** The web goes to /add; the phone opens a choice of a Whombat or a Whombat Home, always offered. It leads an empty page and is a quiet last row for someone with only homes. | One way to add, whatever the kind. |
+| MBX-47 | **/add tells one story: type the code on its screen,** the same for Whombats and Homes; a home without Link keeps its six-letters path, said plainly. | Both kinds show the same Link code. |
+| MBX-48 | **Before the yes, /add says what one more box adds** once the account has as many boxes as its price covers. Only from control's offer, never on iPhone, and not on comped, free-for-good or earlier-price plans. | No surprise on the bill; LNK-44. |
+| MBX-49 | **A phone that keeps a home isn't sent looking for a Whombat to claim** when Link lists nothing. | They already have something to list. |
 
 ## Account page and Home-only (MBX-60…MBX-79)
 
+| # | Decision | Why |
+|---|---|---|
+| MBX-60 | **Your passkey lives on the account page.** `/account` has a “Your passkey” part that opens its own session to the Whombat used last (a Home-only person: the home's own connection) and sets up, adds or removes the one passkey; with no box answering it says so, with Try again. | The passkey is the person's, not one box's. |
+| MBX-61 | **Each box's Settings keeps one row, “Your passkey · opens all your boxes”, that opens the account page (the Account screen on the phone).** A Whombat's own-address page and a browser with no account keep the inline rows. | One place to change it; pages with no account page have nowhere else to send them. |
+| MBX-62 | **Inside a home on the web, the name button at the foot opens a menu: People (your role), Theme, Language, Account and billing (Sign in when signed out) and Sign out.** | A Home-only person had no way to their account, language or sign-out inside a home. |
+| MBX-63 | **A home's Settings on the phone has a You card: Theme, Language, Account (or Sign in) and Sign out;** the home pages' language is kept in the phone's language store under `home-pages`. | The same as on the web. |
+| MBX-64 | **The phone has an Account screen (Settings → Account, and from a home's You card): email, the Link plan line, “Account and billing” on Android only, your passkey, and Sign out.** | What is the person's sits in one place on the phone too; an iPhone shows no prices. |
+| MBX-65 | **Owners and admins rename a home from its own Settings (`place.set`);** every app updates the home's entry in its own device list when it sees the new name. | The list name must follow the home's real name. |
+| MBX-66 | **The web opens in All Whombats with two or more Whombats, otherwise in the box used last; a Home-only person lands in their home.** Once, for the page that opened at `/`; sign-in and passkey sign-in use the same rule. | People land where they work and never bounce back into a box they just left. |
+| MBX-67 | **The browser keeps one record of whether the box used last was a home, and which;** opening a Whombat clears it and the registry's last-used Whombat decides. | No second record for Whombats; homes had none. |
+| MBX-68 | **The phone remembers the box used last across restarts (`whombat.last-box`) and starts there;** someone with only homes starts in their first home, once per run. | The same as on the web. |
+| MBX-69 | **A home that doesn't answer at sign-in is called “A Whombat Home” until it answers.** | The sign-in list never shows a blank or a key. |
+
 ## All Whombats: homes in the Inbox, Search on the phone (MBX-80…MBX-99)
 
+| # | Decision | Why |
+|---|---|---|
+| MBX-80 | **A home's rows are read only while All Whombats' Inbox shows.** One read when the session opens, again when the home says health, devices, joins, people, control or “you” changed, and on pull to refresh; no timer. The phone lets go when the Inbox leaves and never reads in the background. | No polling; nothing of a home kept. |
+| MBX-81 | **Devices and joins go in Needs you and count; a pause is a Heads-up and doesn't count.** | A pause is usually on purpose. |
+| MBX-82 | **One row per kind:** not responding and battery low together (“2 devices need a look”); joins for the owner only (“2 people are waiting to join”); pause with its time (“Control is paused since 14:02”). | At most one row per kind per home. |
+| MBX-83 | **A home row without a time sorts as newest in its group, after the rows about what's broken.** | The home gives no time for devices or joins. |
+| MBX-84 | **A tap opens the home's page:** Rooms (its Needs a look and pause cards) for devices and pause, People for joins. No button on the row acts on the house. | One tap to where the person acts. |
+| MBX-85 | **A home that can't be read shows no row and isn't named in the “can't reach” line.** | From a browser away from home that would be noise. |
+| MBX-86 | **The phone's All Whombats top row has the Search magnifier, where one Whombat has it; Places stays one Whombat's.** | Same place, for parity. |
+| MBX-87 | **One Search model for web and phone:** chats newest first across Whombats, things in the Whombats' order, each tagged; a Whombat still reading older words counts as searching. | Scores can't be compared across Whombats; no flash of “nothing found”. |
+| MBX-88 | **Ask goes to one Whombat, the open one until the person picks another; its answer reads “Dusty on Work” and its buttons act there.** The phone searches the open Whombat only if the person owns it. | One assistant answers. |
+
 ## Box health reads (MBX-100…MBX-119)
+
+| # | Decision | Why |
+|---|---|---|
+| MBX-100 | **A Whombat's health for the list is read in one call of the existing owner-only `appliance.status`**, never through control; an older box, a refusal, a non-owner or a timeout (8 s) gives nothing rather than an error. | It already carries the backups, the copy away from home and the update's wait, so every box answers today. |
+| MBX-101 | **Backups: `protected` and `pending` are fine, `stale` is late, `failing` is failing, `unprotected` is off; the away copy needs a look when it fails, is read-only at Link or held.** | A place just set up is on; an away copy that stopped needs the person even when the main place is on time. |
+| MBX-102 | **An update waits only when it is ready for the owner's yes or for the owner's update hours (not a rollout hold), and updates aren't paused or failed.** | Short automatic waits and Link's own rollout holds aren't the person's to act on. |
+| MBX-103 | **A home's health reads its `overview` first (2.8 health counts, pause) and `joins` only for the owner;** a refusal of `joins` counts 0, any other failure or a timeout gives nothing. | No wasted call to an unreachable home and no owner call for anyone else. |
