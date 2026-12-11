@@ -53,14 +53,14 @@ test('signed out, the box’s code and an email: the link comes back to /link, w
   // Control recorded the Subscription Terms the person ticked.
   expect(await fake<(string | null)[]>(page, 'linkTerms')).toEqual([SUBSCRIPTION_TERMS_VERSION]);
   await page.getByRole('button', { name: 'Your boxes' }).click();
-  await expect(page.getByRole('heading', { name: 'Your Whombat' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your Whombat', exact: true })).toBeVisible();
   await expect(page.getByText(/Whombat Link · Free month · until /)).toBeVisible();
   const row = page.locator('[data-link-state="on"]');
   await expect(row).toContainText('Home');
   await expect(row).toContainText('calm-otter-reef.whombat.app');
   // The account's Link org is in the session now; it is never the hosted list's organization.
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Your Whombat' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your Whombat', exact: true })).toBeVisible();
 });
 
 test('signed in, a typed code in any case and spacing; a wrong one says so; the same code again is already linked', async ({
@@ -68,7 +68,7 @@ test('signed in, a typed code in any case and spacing; a wrong one says so; the 
 }) => {
   await signInNew(page);
   await page.goto('/add');
-  await expect(page.getByRole('heading', { name: 'Add a Whombat' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Add a box' })).toBeVisible();
   await page.getByLabel('Code from its screen').fill('ABCD');
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByText('Enter the 8 letters from its screen', { exact: false })).toBeVisible();

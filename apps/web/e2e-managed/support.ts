@@ -210,3 +210,28 @@ export async function homeBox<T>(page: Page, method: string, ...args: unknown[])
     [method, args] as const,
   );
 }
+
+/**
+ * Adds the fake world's Home box (scenario `fresh`, its record in place) the way a person does in a browser: Link's code
+ * from its screen at `/add`, then its six letters, sent straight to its own address. Passkey set-up waits for later.
+ * Ends on its pages; returns its key.
+ */
+export async function claimHomeByLink(page: Page, name = 'Mara Okafor'): Promise<string> {
+  const code = await fake<string>(page, 'linkCode', 'Linden Lane', 'homebox');
+  await page.goto(`/add?code=${code}`);
+  const terms = page.getByRole('checkbox', { name: 'I agree to the Whombat Subscription Terms' });
+  const add = page.getByRole('button', { name: 'Add it' });
+  await expect(add).toBeVisible({ timeout: 20_000 });
+  if (await terms.isVisible()) await terms.check();
+  await add.click();
+  const letters = page.locator('[data-home-claim-letters]');
+  await expect(letters).toBeVisible({ timeout: 30_000 });
+  await letters.fill((await homeBox<string>(page, 'letters')) ?? '');
+  await page.locator('[data-home-claim-name]').fill(name);
+  await page.locator('[data-home-claim-submit]').click();
+  const later = page.locator('[data-home-claim-passkey-later]');
+  await expect(later.or(page.locator('[data-homebox-me]'))).toBeVisible({ timeout: 30_000 });
+  if (await later.isVisible()) await later.click();
+  await expect(page).toHaveURL(/\/homebox\/12D3KooW[^/?#]+/, { timeout: 20_000 });
+  return decodeURIComponent(/\/homebox\/([^/?#]+)/.exec(page.url())?.[1] ?? '');
+}

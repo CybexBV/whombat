@@ -1,14 +1,13 @@
 /**
  * Moving a Whombat Home box from Home Assistant (docs/decisions/home.md), in the hosted app against the fake world: the
- * Home box runs in the page and keeps the move, and Mara's Whombat reaches the made-up Home Assistant (Linden Lane), so
- * the journey runs the apps' own code from Add a box through the four steps, Shadow, Take over and Hand back.
+ * Home box runs in the page, answers at its own address and keeps the move, and Mara's Whombat reaches the made-up Home
+ * Assistant (Linden Lane), so the journey runs the apps' own code from Add a box through the four steps, Shadow, Take
+ * over and Hand back.
  */
 import { expect, type Page, test } from '@playwright/test';
-import { claimFresh, fake, fresh, homeBox, signIn } from './support';
+import { claimFresh, claimHomeByLink, fake, fresh, homeBox, signIn } from './support';
 
-const switcher = (page: Page) => page.locator('[data-whombat-switcher]');
-
-/** Mara signed in with one Whombat, the Home box of `scenario` on its network, on All Whombats. */
+/** Mara signed in with one Whombat, and the Home box of `scenario` in place (its record loads on the reload). */
 async function oneWhombat(page: Page, scenario: 'fresh' | 'shared'): Promise<void> {
   await fresh(page);
   await fake(page, 'reset');
@@ -16,25 +15,8 @@ async function oneWhombat(page: Page, scenario: 'fresh' | 'shared'): Promise<voi
   await signIn(page);
   await claimFresh(page);
   await homeBox(page, 'scenario', scenario);
-  await page.goto('/all');
-  await expect(page.locator('[data-all-whombats-sidebar]')).toBeVisible({ timeout: 30_000 });
-}
-
-/** Name menu → Add a box → A Whombat Home, the letters on its screen through her one Whombat, then Join. */
-async function joinHome(page: Page) {
-  await switcher(page).click();
-  await page.getByRole('button', { name: 'Add a box' }).click();
-  await page.locator('[data-add-box-choice="home"]').click();
-  await expect(page.locator('[data-add-box="home"]')).toBeVisible();
-  await expect(page.locator('[data-add-box-found]')).toBeVisible({ timeout: 20_000 });
-  await page.locator('[data-add-box-letters]').fill((await homeBox<string>(page, 'letters')) ?? '');
-  await page.locator('[data-add-box-name]').fill('Mara Okafor');
-  await page.getByRole('button', { name: 'Join', exact: true }).click();
-}
-
-/** The Home box's key, from its pages' address. */
-function keyOf(page: Page): string {
-  return decodeURIComponent(/\/homebox\/([^/?#]+)/.exec(page.url())?.[1] ?? '');
+  await page.reload();
+  await expect(page.locator('[data-screen]').first()).toBeVisible({ timeout: 30_000 });
 }
 
 /** Where the move stands, as the fake Home box keeps it. */
@@ -48,19 +30,12 @@ test('the owner moves from Home Assistant: four steps, Shadow, Take over a room,
   test.setTimeout(240_000);
   await oneWhombat(page, 'fresh');
 
-  await test.step('Add a box says her Whombat reaches a Home Assistant, and Open goes into the move', async () => {
-    await joinHome(page);
-    const done = page.locator('[data-add-box="done"]');
-    await expect(done).toContainText('You’re the owner of Linden Lane.', { timeout: 20_000 });
-    await expect(done.locator('[data-add-box-ha]')).toContainText('Linden Lane', { timeout: 20_000 });
-    // An owner is offered the Home box's own Link first; Not now leaves it off and shows Open.
-    const notNow = done.getByRole('button', { name: 'Not now' });
-    await expect(done.locator('[data-add-box-open]').or(notNow)).toBeVisible({ timeout: 20_000 });
-    if (await notNow.isVisible()) await notNow.click();
-    await done.locator('[data-add-box-open]').click();
-    await expect(page).toHaveURL(/\/homebox\/12D3KooW[^/]+\/migrate/, { timeout: 20_000 });
-  });
-  const key = keyOf(page);
+  const key =
+    await test.step('Add a box claims it with its Link code and letters; its move opens', async () => {
+      const key = await claimHomeByLink(page);
+      await page.goto(`/homebox/${key}/migrate`);
+      return key;
+    });
 
   await test.step('step 1: Linden Lane works through her Whombat, picked by itself; Continue hands over a token', async () => {
     const pick = page.locator('[data-home-migrate-step="home_assistant"]');
@@ -164,24 +139,17 @@ test('the owner moves from Home Assistant: four steps, Shadow, Take over a room,
 test('a member opening the move sees it isn’t theirs', async ({ page }) => {
   test.setTimeout(180_000);
   await oneWhombat(page, 'shared');
-  await joinHome(page);
-  const waiting = page.locator('[data-add-box="waiting"]');
-  await expect(waiting).toBeVisible({ timeout: 20_000 });
+  const link = await homeBox<string>(page, 'invite', { name: 'Mara Okafor', role: 'member' });
+  await page.goto(`/home/join${new URL(link).hash}`);
+  const done = page.locator('[data-add-box="done"]');
+  await expect(done).toBeVisible({ timeout: 30_000 });
   // A member's Add a box offers no move.
-  await expect(waiting.locator('[data-add-box-ha]')).toHaveCount(0);
-  await waiting.getByRole('button', { name: 'Close' }).click();
-  await switcher(page).click();
-  const key =
-    (await page
-      .locator(':has(> [data-whombat-switcher]) [data-homebox][data-reach="waiting"]')
-      .getAttribute('data-homebox', { timeout: 20_000 })) ?? '';
-  await page.keyboard.press('Escape');
-  await homeBox(page, 'ownerAnswers', 'member');
-  await switcher(page).click();
-  const row = page.locator(`:has(> [data-whombat-switcher]) [data-homebox="${key}"]`);
-  await expect(row).toHaveAttribute('data-reach', 'whombat', { timeout: 20_000 });
-  await row.click();
+  await expect(done.locator('[data-add-box-ha]')).toHaveCount(0);
+  // The passkey is offered first; Not now leaves it for later and shows Open.
+  await done.getByRole('button', { name: 'Not now' }).click();
+  await done.locator('[data-add-box-open]').click();
   await expect(page.locator('[data-homebox-me]')).toHaveAttribute('data-role', 'member', { timeout: 20_000 });
+  const key = decodeURIComponent(/\/homebox\/([^/?#]+)/.exec(page.url())?.[1] ?? '');
   await page.goto(`/homebox/${key}/migrate`);
   await expect(page.locator('[data-home-migrate="not-yours"]')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('[data-home-migrate-step]')).toHaveCount(0);
