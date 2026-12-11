@@ -29,7 +29,7 @@ export function foreignTables(file: string, text: string): string[] {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const root = join(import.meta.dirname, '../apps/server/src');
-  const errors = readdirSync(root, { recursive: true }).flatMap((file) => {
+  const errors = readdirSync(root, { recursive: true, encoding: 'utf8' }).flatMap((file) => {
     const path = file.replaceAll('\\', '/');
     if (!/\.tsx?$/.test(path) || /\.test\.tsx?$|^(?:db|test)\/|(?:^|\/)testing(?:[./-])/.test(path))
       return [];
