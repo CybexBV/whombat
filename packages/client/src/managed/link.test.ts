@@ -201,7 +201,7 @@ describe('the price, the year and free time (one-environment.md)', () => {
     expect(T.price).toContain(LINK_PRICE_TEXT);
     expect(T.price).toContain(LINK_PRICE_YEAR_TEXT);
     expect(T.paidYear).toContain(LINK_PRICE_YEAR_TEXT);
-    expect(T.paidYear).toContain(`up to ${LINK_BOXES_INCLUDED} Whombats`);
+    expect(T.paidYear).toContain(`up to ${LINK_BOXES_INCLUDED} boxes`);
     // Control's own offer wins.
     const dearer = { ...LINK_OFFER_DEFAULT, yearCents: 5_000 };
     expect(linkPriceLine(plan({ interval: 'year', discount: null }), undefined, 'en', dearer)).toContain(

@@ -29,13 +29,13 @@ export interface LinkPriceWords {
   extraYear: string;
   /** How many boxes the price covers. */
   boxes: number;
-  /** “€4 a month for up to 3 Whombats, €1.50 a month for each one more” */
+  /** “€4 a month for up to 3 boxes, €1.50 a month for each one more” */
   monthLine: string;
-  /** “€40 a year for up to 3 Whombats, €15 a year for each one more” */
+  /** “€40 a year for up to 3 boxes, €15 a year for each one more” */
   yearLine: string;
-  /** “€4 a month or €40 a year for up to 3 Whombats, and €1.50 a month or €15 a year for each one more” */
+  /** “€4 a month or €40 a year for up to 3 boxes, and €1.50 a month or €15 a year for each one more” */
   both: string;
-  /** “First month free, then €4 a month for up to 3 Whombats, €1.50 a month for each one more” */
+  /** “First month free, then €4 a month for up to 3 boxes, €1.50 a month for each one more” */
   offer: string;
 }
 
@@ -85,7 +85,37 @@ export function linkEarlierPrice(
     : interpolate(w.month, { amount: linkAmount(earlier.monthCents, currency, locale) });
 }
 
-/** The one offer sentence: “First month free, then €4 a month for up to 3 Whombats, €1.50 a month for each one more”. */
+/** The one offer sentence: “First month free, then €4 a month for up to 3 boxes, €1.50 a month for each one more”. */
 export function linkOfferSentence(offer?: LinkOffer | null, locale?: string | null): string {
   return linkPriceWords(offer, locale).offer;
+}
+
+/**
+ * What one more box adds, said before the person adds it (“Your price covers 3 boxes, so this one adds €1.50 a month.”):
+ * only with the offer control sent (never the built-in numbers), on a plan the account pays for by the box, once it
+ * already has as many boxes as its price covers. Null otherwise: no offer from control, a plan that isn't paid by the
+ * box (none yet, comped, free for good, an earlier price per box), or still room under the price.
+ */
+export function linkExtraBoxLine(
+  plan: {
+    state: string;
+    boxes: number;
+    interval?: 'month' | 'year' | undefined;
+    earlierPrice?: unknown;
+    /** Free for good (a 100% discount without an end): nothing is paid. */
+    freeForGood?: boolean;
+  } | null,
+  offer: LinkOffer | null | undefined,
+  locale?: string | null,
+): string | null {
+  if (!plan || !offer) return null;
+  const paid = plan.state === 'trialing' || plan.state === 'active' || plan.state === 'past_due';
+  if (!paid || plan.freeForGood || plan.earlierPrice) return null;
+  if (plan.boxes < offer.boxesIncluded) return null;
+  const words = linkPriceWords(offer, locale);
+  const w = clientTree(locale, LINK_OFFER_WORDS);
+  return interpolate(w.extraBox, {
+    boxes: offer.boxesIncluded,
+    extra: plan.interval === 'year' ? words.extraYear : words.extraMonth,
+  });
 }

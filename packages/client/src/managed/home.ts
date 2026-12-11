@@ -1,8 +1,9 @@
 /**
- * The account site's home and Manage your Whombats (docs/app/decisions/account-home.md) and the menu under a box's name
- * on its own page: one list of every Whombat the person has (their Whombat Link boxes, an older organization's, and the
- * ones this device is let in to), with what each row offers and one way to add another. The words, the rows in the
- * order this device opened them, and each Whombat's line. Pure: the web and the phone draw them.
+ * The account site's home and Manage your boxes (docs/app/decisions/account-home.md, docs/decisions/multi-box.md) and the
+ * menu under a box's name on its own page: one list of every Whombat the person has (their Whombat Link boxes, an older
+ * organization's, and the ones this device is let in to), with what each row offers and one way to add a box. Their
+ * homes are listed apart (`manageHomes`). The words, the rows in the order this device opened them, and each Whombat's
+ * line. Pure: the web and the phone draw them.
  */
 
 import { interpolate } from '@whombat/core/i18n';
@@ -25,31 +26,81 @@ export const DOWNLOAD_URL = 'https://whombat.com/download';
 /** The account site's page that adds a Whombat by the code on its screen (`/link` still works, the box screens show it). */
 export const ADD_PAGE_PATH = '/add';
 
-/** The offer under the first Whombat's steps: “First month free, then €4 a month for up to 3 Whombats, … No card…”. */
+/** The offer under the first Whombat's steps: “First month free, then €4 a month for up to 3 boxes, … No card…”. */
 export function homeOfferText(offer?: LinkOffer | null, locale?: string | null): string {
   return interpolate(clientTree(locale, HOME_WORDS).home.offer, { offer: linkOfferSentence(offer, locale) });
+}
+
+/** How many boxes of each kind a person has: the page's title, its add row and the plan line follow it. */
+export interface BoxCounts {
+  whombats: number;
+  homes: number;
+}
+
+/**
+ * The account's boxes on Link by kind; one whose Link ended is no longer part of the plan (a box without a kind is a
+ * Whombat, as an older control lists it).
+ */
+export function linkBoxCounts(boxes: readonly Pick<LinkedBox, 'kind' | 'state'>[]): BoxCounts {
+  const on = boxes.filter((b) => b.state !== 'ended');
+  const homes = on.filter((b) => b.kind === 'homebox').length;
+  return { whombats: on.length - homes, homes };
 }
 
 /** The account site's home, in a locale (English when none is given). */
 export function homeText(locale?: string | null) {
   const w = clientTree(locale, HOME_WORDS).home;
+  /** “2 Whombats and 1 home”, “1 home”, “3 Whombats”: by kind, each kind only when the person has it. */
+  const counted = (n: BoxCounts) => {
+    const whombats = w.count.whombats(n.whombats);
+    const homes = w.count.homes(n.homes);
+    if (n.whombats > 0 && n.homes > 0) return interpolate(w.count.both, { whombats, homes });
+    return n.homes > 0 ? homes : whombats;
+  };
   return {
     title: (count: number) => w.title(count),
     sub: (count: number) => w.sub(count),
+    /**
+     * The page's title for what the person has: “Your boxes” with both kinds, “Your home(s)” with homes only, else the
+     * Whombat words (someone with Whombats only meets no new word).
+     */
+    titleFor: (n: BoxCounts) =>
+      n.whombats > 0 && n.homes > 0
+        ? w.titleBoxes
+        : n.homes > 0
+          ? w.titleHomes(n.homes)
+          : w.title(Math.max(1, n.whombats)),
+    subFor: (n: BoxCounts) =>
+      n.whombats > 0 && n.homes > 0
+        ? w.subBoxes
+        : n.homes > 0
+          ? w.subHomes(n.homes)
+          : w.sub(Math.max(1, n.whombats)),
+    /** “Your home”, “Your homes”: a Home-only person's title, and the homes' own label beside the Whombats. */
+    titleHomes: (count: number) => w.titleHomes(count),
+    /** The Whombats' own list label, where homes are listed beside them. */
+    whombats: w.whombats,
+    counted,
     open: w.open,
     openName: (name: string) => interpolate(w.openName, { name }),
     openedLast: w.openedLast,
     add: w.add,
     /** The footer's way to the account page. */
     account: w.account,
-    /** The plan in one line at the foot: “Whombat Link · Free for good · 3 Whombats”. */
-    plan: (line: string, count: number) =>
-      count > 1 ? interpolate(w.planBoxes, { line, count }) : interpolate(w.plan, { line }),
+    /** The plan in one line at the foot: “Whombat Link · Free for good · 2 Whombats and 1 home”. */
+    plan: (line: string, count: string | null) =>
+      count ? interpolate(w.planBoxes, { line, count }) : interpolate(w.plan, { line }),
+    /** “4 boxes”: the plan's own count, where the account's list doesn't say the kinds. */
+    boxes: (count: number) => w.count.boxes(count),
     loading: w.loading,
     more: (name: string) => interpolate(w.more, { name }),
     remove: w.remove,
-    /** Under Add a Whombat: how a Whombat is added. */
+    /** Under Remove from Whombat Link: what it ends, for every device. */
+    removeMeta: w.removeMeta,
+    /** Under Add a box: how a box is added. */
     addHint: w.addHint,
+    /** Under Add a box for someone with homes only: a Whombat is added the same way. */
+    addHintHomes: w.addHintHomes,
     openAllHint: w.openAllHint,
     /** This device has it open now: its line says so. */
     online: w.online,
@@ -68,6 +119,16 @@ export function homeText(locale?: string | null) {
       };
     },
     forgetIt: w.forgetIt,
+    /** A home's row on Manage: its line, and what Forget and Remove ask. */
+    homeRow: {
+      ...w.homeRow,
+      awaySince: (ago: string) => interpolate(w.homeRow.awaySince, { ago }),
+      forgetConfirm: (kind: 'browser' | 'phone', name: string) =>
+        interpolate(kind === 'browser' ? w.homeRow.browserForget : w.homeRow.phoneForget, { name }),
+      removeConfirm: (name: string) => interpolate(w.homeRow.removeConfirm, { name }),
+    },
+    /** A box's health on its row (`boxHealthWords`). */
+    health: w.health,
     rename: {
       ...w.rename,
       labelFor: (name: string) => interpolate(w.rename.labelFor, { name }),
@@ -295,11 +356,6 @@ export function homeRows(input: {
   timeZone?: string;
   /** The language of the lines (English when none is given). */
   locale?: string | null;
-  /**
-   * The key of a Whombat Home box the account lists, from what this device keeps (the account's list has none); null
-   * when this device doesn't know it. Absent: no Home box opens from here.
-   */
-  homeKeyOf?: (box: LinkedBox) => string | null;
 }): HomeRow[] {
   const { locale } = input;
   const now = input.now ?? Date.now();
@@ -317,32 +373,35 @@ export function homeRows(input: {
     if (k) used.add(k);
     return k;
   };
-  const rows: HomeRow[] = boxes.map((box) => {
+  // Homes are listed apart, under Your homes (`manageHomes`): one row per home, whichever way this device knows it.
+  const rows: HomeRow[] = boxes.flatMap((box): HomeRow[] => {
+    if (box.kind === 'homebox') return [];
     const line = linkWhombatLine(box, now, input.timeZone, locale);
-    if (box.kind === 'homebox') return homeBoxRow(box, line, input.homeKeyOf?.(box) ?? null, words);
     const k = take(knownFor(known, box.device, box.host));
     const enrolledHere = k?.enrolled === true;
     const host = box.state === 'ended' || box.state === 'off' ? null : box.host;
-    return {
-      device: box.device,
-      kind: 'whombat',
-      name: nameOf(k, box.name) ?? whombatLinkText(locale).yourWhombatTitle,
-      tone: line.tone,
-      text: line.text,
-      host,
-      open: enrolledHere
-        ? { kind: 'app' }
-        : line.opens && box.host
-          ? { kind: 'unlock', host: box.host }
-          : null,
-      locked: !enrolledHere && line.opens && box.host !== null,
-      openedLast: false,
-      link: box,
-      appliance: null,
-      known: k ?? null,
-      retired: false,
-      letIn: false,
-    };
+    return [
+      {
+        device: box.device,
+        kind: 'whombat',
+        name: nameOf(k, box.name) ?? whombatLinkText(locale).yourWhombatTitle,
+        tone: line.tone,
+        text: line.text,
+        host,
+        open: enrolledHere
+          ? { kind: 'app' }
+          : line.opens && box.host
+            ? { kind: 'unlock', host: box.host }
+            : null,
+        locked: !enrolledHere && line.opens && box.host !== null,
+        openedLast: false,
+        link: box,
+        appliance: null,
+        known: k ?? null,
+        retired: false,
+        letIn: false,
+      },
+    ];
   });
   const retired: HomeRow[] = [];
   for (const a of input.hosted ?? []) {
@@ -423,26 +482,20 @@ export function homeRows(input: {
 }
 
 /**
- * A Whombat Home box the account has in Whombat Link: a house that says it is a Whombat Home, then its Link's state.
- * It opens in its own pages when this device knows its key, never at its address (that is no Whombat page). Nothing
- * this device keeps for Whombats is about it, so only Remove from Whombat Link is offered beside Open.
+ * A Whombat Home box the account has in Whombat Link, as Your homes shows its Link part: its Link's state, and how it
+ * opens. It opens in its own pages when this device knows its key (`key`), never at its address (that is no Whombat
+ * page); else it is claimed or unlocked here.
  */
-function homeBoxRow(
+export function linkHomeRow(
   box: LinkedBox,
-  line: WhombatLine,
   key: string | null,
-  words: ReturnType<typeof homeText>,
+  input: { now?: number; timeZone?: string; locale?: string | null } = {},
 ): HomeRow {
+  const line = linkWhombatLine(box, input.now ?? Date.now(), input.timeZone, input.locale);
+  const words = homeText(input.locale);
   const claimUrl = !key && line.opens ? linkBoxClaimUrl(box) : null;
   const name = box.name?.trim() || words.homeBox.name;
-  const repeatsKind = name.toLowerCase() === words.homeBox.kind.toLowerCase();
-  const text = line.text
-    ? repeatsKind
-      ? line.text
-      : `${words.homeBox.kind} · ${line.text}`
-    : repeatsKind
-      ? null
-      : words.homeBox.kind;
+  const text = line.text;
   return {
     device: box.device,
     kind: 'homebox',
@@ -522,7 +575,10 @@ export function homeRowActions(
   };
 }
 
-/** The plan's line at the foot of the home page, or null while there is nothing to say (no Link, no Whombat). */
+/**
+ * The plan's line at the foot of the home page, or null while there is nothing to say (no Link, no box). With more than
+ * one box it counts them by kind (“2 Whombats and 1 home”): Link covers both kinds.
+ */
 export function homePlanLine(
   account: LinkAccount | null,
   timeZone?: string,
@@ -530,12 +586,18 @@ export function homePlanLine(
 ): { tone: HomeTone; text: string } | null {
   if (!account) return null;
   if (account.plan.state === 'none' && account.boxes.length === 0) return null;
+  const words = homeText(locale);
+  const counts = linkBoxCounts(account.boxes);
+  const listed = counts.whombats + counts.homes;
+  const count =
+    listed > 1
+      ? words.counted(counts)
+      : listed === 0 && account.plan.boxes > 1
+        ? words.boxes(account.plan.boxes)
+        : null;
   return {
     tone: linkPlanTone(account.plan),
-    text: homeText(locale).plan(
-      linkPlanLine(account.plan, timeZone, locale),
-      account.plan.boxes || account.boxes.length,
-    ),
+    text: words.plan(linkPlanLine(account.plan, timeZone, locale), count),
   };
 }
 
