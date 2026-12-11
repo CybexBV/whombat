@@ -70,8 +70,7 @@ export function MicrosoftConnection({
     onOutcomeSeen?.();
   }, [outcome, onOutcomeSeen, toast, connection, t]);
   function requireOk(result: { status: string }) {
-    if (result.status !== 'ok')
-      throw new Error('The change was not applied. Check your permissions and try again.');
+    if (result.status !== 'ok') throw new Error(t('connections.changeNotApplied'));
   }
   async function onSave(e: FormEvent) {
     e.preventDefault();

@@ -19,17 +19,21 @@ import {
   homeBoxWords,
   homeHeaderView,
   homePauseCardView,
-  homePlaceShown,
   homeSetupWords,
   homeSince,
   homeTabsView,
   type Overview,
   type PairedBox,
 } from '@whombat/client/home-box';
-import { useHomeBoxLive, useHomeBoxStatus, useHomeOverview } from '@whombat/client/home-box/react';
-import { type HomeOverview, homePowers, homeQuickWords } from '@whombat/client/home-box-app';
-import { useBootstrap, useMyRole, useSessionProtocol } from '@whombat/client/react';
-import { Ellipsis, Home, TabletSmartphone } from 'lucide-react';
+import { useHomeBoxStatus, useHomeOverview } from '@whombat/client/home-box/react';
+import {
+  type HomeOverview,
+  homeDiscoverySpoken,
+  homePowers,
+  homeQuickWords,
+} from '@whombat/client/home-box-app';
+import { useHomePlace } from '@whombat/client/home-box-app/react';
+import { Ellipsis, TabletSmartphone } from 'lucide-react';
 import { type ReactNode, useMemo } from 'react';
 import { useRowMenu } from '../../app/shell/ContextMenu';
 import { cx } from '../../components/cx';
@@ -81,26 +85,21 @@ export function HomeSectionScreen({
   const w = useLocaleWords(homeBoxWords);
   const { tag } = useWebI18n();
   const homeBox = useHomeApi();
-  const protocol = useSessionProtocol();
   const status = useHomeBoxStatus(homeBox);
   const here = useHomeBoxHere();
-  const { data: bootstrap } = useBootstrap({ params: { burrow } });
-  const role = useMyRole(burrow);
-  // In a shared Home box what the person may set up is their role there, never their role on the Whombat.
-  const owner = here ? homePowers(here.role ?? 'member').setUp : role.known && role.role === 'owner';
-  // Pausing control is the owner's: on a shared Home box its owner, on a Whombat's own Home the Whombat's owners.
-  const mayPause = here ? homePowers(here.role ?? 'member').decide : owner;
-  // The name the Home box writes for this person, so a change of their own reads “You set …”.
+  const owner = here ? homePowers(here.role ?? 'member').setUp : false;
+  const mayPause = here ? homePowers(here.role ?? 'member').decide : false;
   const me = here
     ? ((here.state.phase === 'open' ? here.state.you?.name : null) ?? here.entry.you?.name ?? null)
-    : (bootstrap?.me.name ?? null);
-  // A shared Home box speaks for itself; the Whombat's version only decides its own one Home box.
-  const shown = here ? status.data?.paired === true : homePlaceShown({ protocol, status: status.data });
-  const box = shown && status.data?.paired ? status.data : null;
-  // The live topic only while Home is open and paired: unpairing (or leaving) unsubscribes at once.
-  // A shared Home box's messages come in its own session, never on the Whombat's topics.
-  useHomeBoxLive(bootstrap?.burrow.id, box !== null && here === null);
-  const o: HomeViewOptions = useMemo(() => ({ locale: tag }), [tag]);
+    : null;
+  const box = here && status.data?.paired ? status.data : null;
+  const placeSpoken = Boolean(here && here.state.phase === 'open' && homeDiscoverySpoken(here.state.api));
+  const place = useHomePlace(here?.app ?? null, placeSpoken);
+  const timeZone = place.data?.timeZone;
+  const o: HomeViewOptions = useMemo(
+    () => (timeZone ? { locale: tag, timeZone } : { locale: tag }),
+    [tag, timeZone],
+  );
 
   let page: ReactNode;
   if (status.isError) {
@@ -114,10 +113,8 @@ export function HomeSectionScreen({
         </div>
       </>
     );
-  } else if (!status.data) {
-    page = null;
   } else if (!box) {
-    page = <NotPaired w={w} owner={owner} />;
+    page = null;
   } else {
     page = (
       <Paired
@@ -141,38 +138,6 @@ export function HomeSectionScreen({
     <div className={styles.scroll} data-home-section={box ? 'paired' : status.data ? 'unpaired' : 'loading'}>
       <div className={styles.page}>{page}</div>
     </div>
-  );
-}
-
-function NotPaired({ w, owner }: { w: Words; owner: boolean }) {
-  return (
-    <>
-      <div className={styles.top}>
-        <h1 className={styles.title}>{w.section.placeName}</h1>
-      </div>
-      <div className={styles.body}>
-        <section className={styles.card} data-home-not-paired="">
-          <div className={cx(styles.lr, styles.first)}>
-            <span className={styles.ic} aria-hidden="true">
-              <Icon icon={Home} size={18} />
-            </span>
-            <div className={styles.tx}>
-              <b>{w.section.notPairedTitle}</b>
-              <small>{w.section.notPairedLine}</small>
-            </div>
-            {owner ? (
-              <Link
-                to="/settings"
-                search={{ tab: 'homebox' } as never}
-                className={cx(styles.btn, styles.small)}
-              >
-                {w.page.pair}
-              </Link>
-            ) : null}
-          </div>
-        </section>
-      </div>
-    </>
   );
 }
 
@@ -376,8 +341,7 @@ function HomeHead({
                       },
                       {
                         label: w.section.settingsLink,
-                        onSelect: () =>
-                          void navigate({ to: '/settings', search: { tab: 'homebox' } } as never),
+                        onSelect: () => void navigate({ to: `${base}/settings` } as never),
                       },
                     ],
                     'end',

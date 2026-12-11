@@ -24,7 +24,7 @@ import {
 } from '@whombat/protocol/session';
 import { useCallback, useEffect, useState } from 'react';
 import { useAppServices } from '../../app/providers';
-import { Button, ButtonLink } from '../../components/Button';
+import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { SectionLabel } from '../../components/SectionLabel';
 import { useToast } from '../../components/Toast';
@@ -185,9 +185,16 @@ export function YourPasskeyRows({
         <span className={styles.rowTitle}>{signInWords.migrateBannerTitle}</span>
         <span className={styles.rowMeta}>{signInWords.migrateBannerBody}</span>
       </span>
-      <ButtonLink variant="secondary" size="sm" href="/migrate">
+      <Button
+        variant="secondary"
+        size="sm"
+        onClick={() => {
+          if (managed?.onMigrate) managed.onMigrate();
+          else window.location.assign('/migrate');
+        }}
+      >
         {signInWords.runMigration}
-      </ButtonLink>
+      </Button>
     </div>
   ) : null;
 

@@ -287,6 +287,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
   const [personalResult, setPersonalResult] = useState<{
     result: PersonalSignIn;
     openedCount: number;
+    continueTo: string | null;
   } | null>(null);
   /** What the list says after a passkey that couldn't open a Whombat (not in the organization, retired). */
   const [passkeyNote, setPasskeyNote] = useState<string | null>(null);
@@ -331,15 +332,22 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
         const kept = keepWebPersonalSignedIn(activeReg(), outcome.personal);
         setDirectRev((n) => n + 1);
         const openedCount = kept.opened.length + kept.homes.length;
+        const continueTo =
+          kept.opened.length === 0 && kept.homes[0]
+            ? kept.homes.length === 1
+              ? homeBoxPath(kept.homes[0])
+              : WHOMBATS
+            : kept.opened.length >= 2
+              ? '/all'
+              : kept.opened.length === 1
+                ? '/'
+                : null;
         if (kept.needsResult) {
-          setPersonalResult({ result: outcome.personal, openedCount });
+          setPersonalResult({ result: outcome.personal, openedCount, continueTo });
           return;
         }
         setPersonalResult(null);
-        // Only Home boxes opened: one opens on its own pages, several are listed with the Whombats.
-        if (kept.opened.length === 0 && kept.homes[0])
-          return navigate(kept.homes.length === 1 ? homeBoxPath(kept.homes[0]) : WHOMBATS);
-        return navigate(kept.opened.length >= 2 ? '/all' : '/');
+        return navigate(continueTo ?? '/');
       }
       setPersonalResult(null);
       cloudSessionCache.write(outcome.session);
@@ -391,17 +399,23 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
       });
       setDirectRev((n) => n + 1);
       const openedCount = kept.opened.length + kept.homes.length;
+      const continueTo =
+        kept.opened.length === 0 && kept.homes[0]
+          ? kept.homes.length === 1
+            ? homeBoxPath(kept.homes[0])
+            : WHOMBATS
+          : kept.opened.length >= 2
+            ? '/all'
+            : kept.opened.length === 1
+              ? '/'
+              : null;
       if (kept.needsResult) {
         preparedMemberPasskey.refresh();
-        setPersonalResult({ result, openedCount });
+        setPersonalResult({ result, openedCount, continueTo });
         return;
       }
       setPersonalResult(null);
-      if (kept.opened.length === 0 && kept.homes[0]) {
-        navigate(kept.homes.length === 1 ? homeBoxPath(kept.homes[0]) : WHOMBATS);
-        return;
-      }
-      navigate(kept.opened.length >= 2 ? '/all' : '/');
+      navigate(continueTo ?? '/');
     } catch (error) {
       preparedMemberPasskey.refresh();
       throw error;
@@ -422,6 +436,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
     clearPushWhombatNames();
     // Messages from Whombat Home boxes stop reaching this browser too.
     void import('../features/homeBoxApp/homeNotify').then((m) => m.forgetHomeWebPushes()).catch(() => {});
+    setPendingDirectIntent(null);
     setCloud(null);
     void wipeAllBrowserCache();
     navigate('/');
@@ -479,8 +494,29 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
       navigate,
       onClear: () => setPersonalResult(null),
       onRetry: () => void (cloud ? runPasskey : runMemberPasskey)().catch(() => {}),
-      onSignInBox: setPendingDirectIntent,
+      onSignInBox: (intent) => {
+        if (cloud) {
+          const hash = intent.kind === 'open' ? `#peer=${encodeURIComponent(intent.peerId)}` : '';
+          navigate(`/?open=${encodeURIComponent(intent.host)}${hash}`);
+        } else {
+          setPendingDirectIntent(intent);
+          navigate('/');
+        }
+      },
     });
+  if (
+    url.pathname === managedGoogleRedirectPath ||
+    url.pathname === '/connect/microsoft' ||
+    isManagedConnectionReturn(url.pathname)
+  )
+    return (
+      <GoogleReturnFlow
+        env={env}
+        keyPair={key}
+        registry={createRegistry(cloud ? cloud.account.accountId : 'direct')}
+        back={googleBack}
+      />
+    );
   if (passkeyStop && cloud) {
     const stop = passkeyStop;
     const leave = (to: string) => {
@@ -526,7 +562,8 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
     });
     if (directGate) return directGate;
     // A Whombat Home box's pages and its invites need no account: the browser's own key opens the Home box.
-    if (isHomeOnlyPath(url.pathname)) return <HomeOnlyApp onLeave={() => navigate('/')} />;
+    if (isHomeOnlyPath(url.pathname))
+      return <HomeOnlyApp onLeave={() => navigate('/')} pushVapidKey={() => env.control.pushVapidKey()} />;
     // The demo world: its own chunks, loaded only now.
     if (lookAround)
       return (
@@ -583,7 +620,6 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
       navigate={navigate}
       signOut={() => void signOut()}
       rekey={rekey}
-      googleBack={googleBack}
       note={passkeyNote}
       {...(webAuthnExists() && { onPasskey: () => runPasskey() })}
     />
@@ -601,7 +637,6 @@ function SignedIn({
   navigate,
   signOut: leaveAccount,
   rekey,
-  googleBack,
   note,
   onPasskey,
 }: {
@@ -615,8 +650,6 @@ function SignedIn({
   navigate: (to: string) => void;
   signOut: () => void;
   rekey: () => Promise<void>;
-  /** What Google put on `/connect/google`, taken off the address bar (AG-14). */
-  googleBack: GoogleReturn | null;
   /** What the list says after a passkey sign-in that couldn't open a Whombat. */
   note: string | null;
   /** “Use a passkey” on Set up this device (PK-04): the same sign-in as the signed-out page. */
@@ -855,8 +888,6 @@ function SignedIn({
         onBack={() => navigate(WHOMBATS)}
       />
     );
-  if (path === managedGoogleRedirectPath || path === '/connect/microsoft' || isManagedConnectionReturn(path))
-    return <GoogleReturnFlow env={env} keyPair={keyPair} registry={registry} back={googleBack} />;
   if (path === '/account/delete')
     return (
       <DeleteAccountScreen
@@ -1138,7 +1169,8 @@ function SignedIn({
   // A Whombat Home box's own pages (and its invites) never sit inside a Whombat's: with no Whombat in this browser they
   // open on their own; with one, the app holding the person's Whombats opens them, its Whombats the last way in.
   const homePage = isHomeBoxPagePath(path);
-  if (enrolledAll.length === 0 && isHomeOnlyPath(path)) return <HomeOnlyApp onLeave={() => navigate('/')} />;
+  if (enrolledAll.length === 0 && isHomeOnlyPath(path))
+    return <HomeOnlyApp onLeave={() => navigate('/')} pushVapidKey={() => env.control.pushVapidKey()} />;
   // “Mobile app” without a Whombat open: the QR code signs the phone in to the account only.
   if (path === '/mobile' && !active)
     return <AccountMobilePage control={env.control} onBack={() => navigate('/')} />;
@@ -1497,14 +1529,25 @@ function ClaimFlow({
 function useAppSession(
   env: ManagedEnvironment,
   keyPair: EndpointKey,
-  known: { orgId: string; device: string; peerId: string },
+  known: Pick<KnownAppliance, 'orgId' | 'device' | 'peerId'> &
+    Partial<Pick<KnownAppliance, 'direct' | 'ownAddress'>>,
   channel: 'app' | 'enroll',
 ): ApplianceSession | null {
   const [session, setSession] = useState<ApplianceSession | null>(null);
   const { orgId, device, peerId } = known;
+  const knownRef = useRef(known);
+  knownRef.current = known;
   useEffect(() => {
     const s = createSecureSession({
-      connector: env.connector({ orgId, device, peerId, channel, key: keyPair }),
+      connector: env.connector({
+        orgId,
+        device,
+        peerId,
+        channel,
+        key: keyPair,
+        direct: () => knownRef.current.direct,
+        ownAddress: () => knownRef.current.ownAddress,
+      }),
       client: WEB_CLIENT,
       expect: channel === 'app' ? 'app' : 'any',
     });

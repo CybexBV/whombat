@@ -6,7 +6,6 @@ import { useChannels, useTeamReportsEntry, useUpdateChannel } from '@whombat/cli
 import {
   ChevronRight,
   Folder,
-  Home,
   Inbox,
   Lock,
   LogOut,
@@ -67,7 +66,6 @@ const NAV_ICONS: Record<AssistantNavId, LucideIcon> = {
   servers: Server,
   connections: Plug,
   automations: Zap,
-  homeBox: Home,
   finance: ReceiptEuro,
   screens: Monitor,
   files: Folder,

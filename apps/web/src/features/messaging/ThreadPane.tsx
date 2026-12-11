@@ -40,6 +40,7 @@ import {
   openQuestion,
   type Principal,
   replySuggestions,
+  resolveMentions,
   shortNameOf,
   suggestionMessage,
   topics,
@@ -319,6 +320,7 @@ const ThreadReplyComposer = memo(function ThreadReplyComposer({
       const sendParams = { burrow, conversationId };
       const sendBody = {
         text: body,
+        mentions: resolveMentions(body, targets),
         threadRootId: realRootId,
         attachmentIds: files.length ? files : undefined,
         clientId,

@@ -29,7 +29,6 @@ export function HomeJoinPage() {
   return (
     <AddBoxDialog
       open
-      start="invite"
       {...(invite && { invite })}
       onClose={() => {
         // A Home box added has opened its pages already: only a join left here goes back.

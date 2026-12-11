@@ -46,8 +46,10 @@ import {
 } from '@whombat/protocol/session';
 import { Check, ChevronDown, ChevronRight, Copy, Mail } from 'lucide-react';
 import { type FormEvent, useId, useState } from 'react';
+import { copyText } from '../../components/CopyButton';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { useToast } from '../../components/Toast';
 import { BankLinkSetupModal, useBankLinkOn, useBankLinks } from './BankLink';
 import { formKindOf, newBusinessDraft, savedDraft } from './BusinessForm';
 import stripCss from './BusinessStrip.module.css';
@@ -160,14 +162,15 @@ export function AccountantEmailBox({
   compact?: boolean;
 }) {
   const { t } = fmt;
+  const toast = useToast();
   const [copied, setCopied] = useState(false);
   const email = formatAccountantEmail(spec, fmt, { includeVatReturns });
   const copy = async () => {
     const full = `${t('fin.start.s4.emailSubjectLabel')}: ${email.subject}\n\n${email.body}`;
-    try {
-      await navigator.clipboard.writeText(full);
-    } catch {
-      // Clipboard may be unavailable in restricted contexts; still give immediate visual feedback.
+    const ok = await copyText(full);
+    if (!ok) {
+      toast.show(t('common.copyDenied'));
+      return;
     }
     setCopied(true);
     window.setTimeout(() => setCopied(false), 2000);

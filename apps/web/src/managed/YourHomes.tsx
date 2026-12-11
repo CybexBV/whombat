@@ -114,10 +114,15 @@ function HomeMore({
   const remove = async () => {
     setBusy(true);
     setError(null);
-    const left = await onRemove(home);
-    setBusy(false);
-    if (left.length > 0) setError(fillWords(w.removeAway, { whombats: left.join(', ') }));
-    else setAsking(false);
+    try {
+      const left = await onRemove(home);
+      if (left.length > 0) setError(fillWords(w.removeAway, { whombats: left.join(', ') }));
+      else setAsking(false);
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : w.removeAway);
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: closes the menu on Esc from inside it

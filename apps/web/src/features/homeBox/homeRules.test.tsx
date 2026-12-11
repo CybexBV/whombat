@@ -42,7 +42,7 @@ function open(as: 'owner' | 'member', path: string, options: { fromWhombat?: boo
 }
 
 describe('Automations on a shared Home box', () => {
-  it('is a tab between Energy and Compare at Home API 2.1, and not on the Whombat’s own Home', async () => {
+  it('is a tab between Energy and Compare at Home API 2.1', async () => {
     open('owner', BASE);
     await waitForEl('[data-home-section="paired"]');
     const tabs = screen.getByRole('navigation', { name: W.tabs.label });
@@ -53,11 +53,6 @@ describe('Automations on a shared Home box', () => {
     const at = names.findIndex((n) => n.startsWith(R.tab.label));
     expect(names[at - 1]).toContain(W.tabs.energy);
     expect(names[at + 1]).toContain(W.tabs.compare);
-
-    renderApp('/home', fixtureServices({ homeBox: 'paired' }));
-    await waitFor(() => expect(document.querySelectorAll('[data-home-section="paired"]')).toHaveLength(2));
-    const own = screen.getAllByRole('navigation', { name: W.tabs.label })[1] as HTMLElement;
-    expect(within(own).queryByRole('link', { name: R.tab.label })).toBeNull();
   });
 
   it('gives an owner switches and the switch-over’s buttons, and a member only words', async () => {

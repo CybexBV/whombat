@@ -240,7 +240,7 @@ export function ApprovalCard({
       ) : showActions ? (
         <div className={cx(approvalStyles.actions, always && approvalStyles.choices)} data-answers="">
           {pending && view.canApprove && (
-            <Button variant="secondary" size="lg" onClick={onApprove}>
+            <Button variant="secondary" size="lg" disabled={busy} onClick={onApprove}>
               {view.cta}
             </Button>
           )}
@@ -266,7 +266,13 @@ export function ApprovalCard({
             </Button>
           )}
           {!pending && view.canUndo && (
-            <Button variant="secondary" size="sm" className={approvalStyles.undo} onClick={onUndo}>
+            <Button
+              variant="secondary"
+              size="sm"
+              className={approvalStyles.undo}
+              disabled={busy}
+              onClick={onUndo}
+            >
               Undo
             </Button>
           )}

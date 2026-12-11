@@ -27,6 +27,7 @@ import { Button } from '../../components/Button';
 import { CopyButton } from '../../components/CopyButton';
 import { useToast } from '../../components/Toast';
 import { NEXTCLOUD_WAIT_TEXT, SERVICE_LOGIN_WAIT_TEXT } from '../../i18n/clientWords';
+import { liveT } from '../../i18n/live';
 import k from './Catalog.module.css';
 import { ExternalLink } from './CatalogParts';
 import c from './Connectors.module.css';
@@ -102,7 +103,7 @@ export function NextcloudWait({
               .catch(() => undefined);
           if (done.current.onConnected) done.current.onConnected(c);
           else {
-            done.current.toast.show(`${c.label} connected.`);
+            done.current.toast.show(liveT('connections.connectedLabel', { label: c.label }));
             done.current.open(entry.id, c.id);
           }
           return;
@@ -291,7 +292,7 @@ export function ServiceLoginWait({
           const c = step.connection;
           if (done.current.onConnected) done.current.onConnected(c);
           else {
-            done.current.toast.show(`${c.label} connected.`);
+            done.current.toast.show(liveT('connections.connectedLabel', { label: c.label }));
             done.current.open(entry.id, c.id);
           }
           return;

@@ -7,10 +7,14 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { homeBoxWords } from '@whombat/client/home-box';
+import { homeBoxPath } from '@whombat/client/home-box-app';
+import { FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
 import { describe, expect, it } from 'vitest';
+import type { fixtureHomeBoxHub } from '../../app/homeBoxAppFixtures';
 import { fixtureServices, renderApp } from '../../test/renderApp';
 
 const W = homeBoxWords('en');
+const BASE = homeBoxPath(FAKE_HOME_BOX.key);
 const SLOW = { timeout: 3000 };
 
 const row = (device: string) =>
@@ -23,10 +27,10 @@ const row = (device: string) =>
 describe('Home’s controls', () => {
   it('a row’s name opens the device; its switch waits for the light, then shows it on', async () => {
     const user = userEvent.setup();
-    const app = renderApp('/home/rooms/kitchen', fixtureServices({ homeBox: 'paired' }));
+    const app = renderApp(`${BASE}/rooms/kitchen`, fixtureServices({ homeBoxes: 'owner' }));
     const ceiling = await row('kitchen-ceiling');
     const link = within(ceiling).getByRole('link');
-    expect(link.getAttribute('href')).toContain('/home/devices/kitchen-ceiling');
+    expect(link.getAttribute('href')).toContain(`${BASE}/devices/kitchen-ceiling`);
     const sw = within(ceiling).getByRole('switch', { name: 'Ceiling' });
     expect(link.contains(sw)).toBe(false);
     expect(within(ceiling).getByRole('slider', { name: /Ceiling/ })).toBeTruthy();
@@ -36,7 +40,7 @@ describe('Home’s controls', () => {
     // Asked off: drawn off and waiting until the light says so, and the page stays on the room.
     await waitFor(() => expect(sw.getAttribute('aria-busy')).toBe('true'));
     expect(within(ceiling).getByText(W.control.waiting)).toBeTruthy();
-    expect(app.location()).toBe('/home/rooms/kitchen');
+    expect(app.location()).toBe(`${BASE}/rooms/kitchen`);
     await waitFor(() => expect(sw.getAttribute('aria-busy')).toBeNull(), SLOW);
     expect(sw.getAttribute('aria-checked')).toBe('false');
     expect(within(ceiling).queryByText(W.control.waiting)).toBeNull();
@@ -44,7 +48,7 @@ describe('Home’s controls', () => {
 
   it('minus and plus on a device’s page set the set point within its range', async () => {
     const user = userEvent.setup();
-    renderApp('/home/devices/kitchen-thermostat', fixtureServices({ homeBox: 'paired' }));
+    renderApp(`${BASE}/devices/kitchen-thermostat`, fixtureServices({ homeBoxes: 'owner' }));
     const card = await screen.findByText(W.control.setItHere);
     const section = card.closest('section') as HTMLElement;
     const stepper = within(section).getByRole('group');
@@ -64,17 +68,20 @@ describe('Home’s controls', () => {
 
   it('while paused, every Home page says so and greys the controls', async () => {
     const user = userEvent.setup();
-    const app = renderApp('/home', fixtureServices({ homeBox: 'paused' }));
+    const services = fixtureServices({ homeBoxes: 'owner' });
+    const hub = services.homeBoxes as ReturnType<typeof fixtureHomeBoxHub>;
+    await hub.app.session.call('pause.set', { paused: true });
+    const app = renderApp(BASE, services);
     const card = await screen.findByText(W.control.pausedTitle);
     expect(card.closest('[data-home-paused]')).toBeTruthy();
-    // An owner looks: Settings goes to Whombat Home's settings.
+    // An owner looks: Settings goes to the Home box's own settings page.
     expect(
       within(card.closest('section') as HTMLElement)
         .getByRole('link', { name: W.control.settings })
         .getAttribute('href'),
-    ).toContain('tab=homebox');
+    ).toContain(`${BASE}/settings`);
 
-    await app.history.push('/home/rooms/kitchen');
+    await app.history.push(`${BASE}/rooms/kitchen`);
     await screen.findByText(W.control.pausedTitle);
     const ceiling = await row('kitchen-ceiling');
     const sw = within(ceiling).getByRole('switch', { name: 'Ceiling' });

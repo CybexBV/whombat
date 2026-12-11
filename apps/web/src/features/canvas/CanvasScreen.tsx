@@ -12,6 +12,7 @@ import { ErrorNote, Skeleton, SkeletonRows } from '../../components/ListState';
 import { useToast } from '../../components/Toast';
 import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
+import { useNow } from '../messaging/useRoom';
 import styles from './CanvasScreen.module.css';
 import { canvasHeading } from './canvasCopy';
 import { useCollaborators, useMinWidth } from './collab/hooks';
@@ -79,7 +80,7 @@ export function CanvasScreen({ burrow, slug }: CanvasScreenProps) {
   const me = meId ? principals.get(meId) : undefined;
   const user = useMemo(() => (me ? collabUserOf(me) : null), [me]);
 
-  const now = Date.now();
+  const now = useNow(60_000);
   const timeZone = burrowQuery.data?.burrow.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   const provenanceText = useMemo(() => {

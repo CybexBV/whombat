@@ -152,7 +152,8 @@ export function webPushController(push: ManagedWebPush): WebPushController {
       writePushChoice({ off: false, answered: true });
       set({ status: 'busy', offer: false });
       const permission = asked ? await asked : permissionNow();
-      const vapid = permission === 'granted' && isPushSupported() ? await push.vapidKey() : null;
+      const vapid =
+        permission === 'granted' && isPushSupported() ? await push.vapidKey().catch(() => null) : null;
       if (!vapid) return notOn();
       await subscribeHere(vapid);
     },

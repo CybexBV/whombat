@@ -21,8 +21,6 @@ export type ShellLocation =
   | { kind: 'vault' }
   /** Screens in the app (`/screens`, a screen's own `/screens/<id>`; desk-display.md DK-217). */
   | { kind: 'screens' }
-  /** Home (`/home`, its tabs, a room's page and a device's below them; docs/decisions/home.md). */
-  | { kind: 'homeBox' }
   /** Files (`/files`, `/files/pr/12`, … AP-773, AP-774). */
   | { kind: 'files' }
   /** Deploys (`/deploys`, work-removal.md AP-850). */
@@ -70,8 +68,6 @@ export function parseShellLocation(pathname: string, search?: Record<string, unk
   if (section === 'files') return !id || (extra && !more) ? { kind: 'files' } : { kind: 'other' };
   // A document's dossier (`/finance/documents/<id>`) keeps Finance's row selected.
   if (section === 'finance') return { kind: 'finance' };
-  // A room's or a device's page (`/home/rooms/<id>`) keeps Home's row selected.
-  if (section === 'home') return { kind: 'homeBox' };
   // A screen's own (`/screens/<id>`) keeps Screens' row selected.
   if (section === 'screens') return extra ? { kind: 'other' } : { kind: 'screens' };
   if (extra) return { kind: 'other' };

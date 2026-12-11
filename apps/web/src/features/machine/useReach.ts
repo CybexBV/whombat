@@ -7,7 +7,7 @@
 import { linkPollMs, readReach, whombatLinkErrorText } from '@whombat/client/managed';
 import { type ApplianceSession, sessionOps } from '@whombat/client/session';
 import type { ReachGetOutput } from '@whombat/protocol/session';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 export interface Reach {
   reach: ReachGetOutput | null | undefined;
@@ -26,16 +26,18 @@ export function useReach(session: ApplianceSession | null | undefined): Reach {
   const [settled, setSettled] = useState(0);
   const [busy, setBusy] = useState<'on' | 'off' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const reqSeqRef = useRef(0);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `asked` asks again.
   useEffect(() => {
     if (!session) return;
     let live = true;
+    const seq = ++reqSeqRef.current;
     readReach(session)
       .then(
-        (r) => live && setReach(r),
+        (r) => live && reqSeqRef.current === seq && setReach(r),
         // A blip keeps what was shown; nothing shown yet reads as “can't say”.
-        () => live && setReach((prev) => prev ?? null),
+        () => live && reqSeqRef.current === seq && setReach((prev) => prev ?? null),
       )
       .finally(() => {
         if (live) setSettled((n) => n + 1);
@@ -56,11 +58,12 @@ export function useReach(session: ApplianceSession | null | undefined): Reach {
   const turn = useCallback(
     async (on: boolean): Promise<boolean> => {
       if (!session) return false;
+      const seq = ++reqSeqRef.current;
       setBusy(on ? 'on' : 'off');
       setError(null);
       try {
         const out = on ? await sessionOps.linkOn(session) : await sessionOps.linkOff(session);
-        setReach((r) => (r ? { ...r, link: out.link } : r));
+        if (reqSeqRef.current === seq) setReach((r) => (r ? { ...r, link: out.link } : r));
         return true;
       } catch (e) {
         setError(whombatLinkErrorText(e));
@@ -75,9 +78,10 @@ export function useReach(session: ApplianceSession | null | undefined): Reach {
   const setMail = useCallback(
     async (change: { offline?: boolean; notifications?: boolean }): Promise<boolean> => {
       if (!session) return false;
+      const seq = ++reqSeqRef.current;
       try {
         const out = await sessionOps.linkMailSet(session, change);
-        setReach((r) => (r ? { ...r, link: out.link } : r));
+        if (reqSeqRef.current === seq) setReach((r) => (r ? { ...r, link: out.link } : r));
         return true;
       } catch {
         return false;

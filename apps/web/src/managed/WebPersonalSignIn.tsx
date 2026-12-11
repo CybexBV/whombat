@@ -383,6 +383,7 @@ export function renderPersonalResult({
   registry,
   result,
   openedCount,
+  continueTo,
   navigate,
   onClear,
   onRetry,
@@ -391,21 +392,24 @@ export function renderPersonalResult({
   registry: ApplianceRegistry;
   result: PersonalSignIn;
   openedCount: number;
+  continueTo?: string | null;
   navigate: (to: string) => void;
   onClear: () => void;
   onRetry: () => void;
   onSignInBox: (intent: HostedOpenIntent) => void;
 }) {
+  const target =
+    continueTo !== undefined ? continueTo : openedCount > 0 ? (openedCount >= 2 ? '/all' : '/') : null;
   return (
     <WebPersonalResultScreen
       result={result}
       openedCount={openedCount}
       nameOf={(peer) => nameOfBox(registry, peer)}
       onContinue={
-        openedCount > 0
+        target
           ? () => {
               onClear();
-              navigate(openedCount >= 2 ? '/all' : '/');
+              navigate(target);
             }
           : null
       }
@@ -414,7 +418,6 @@ export function renderPersonalResult({
       onSignInBox={(intent) => {
         onClear();
         onSignInBox(intent);
-        navigate('/');
       }}
     />
   );

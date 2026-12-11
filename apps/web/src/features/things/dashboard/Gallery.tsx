@@ -23,7 +23,7 @@ import { Icon } from '../../../components/Icon';
 import { currentLocale } from '../../../i18n/provider';
 import { AppLink, Card, Dot } from '../parts';
 import { ThingButtonRow } from './Buttons';
-import { type DashboardContext, PanelHead } from './Panels';
+import { type DashboardContext, PanelHead, safeExternalUrl } from './Panels';
 import { Picture } from './Picture';
 import styles from './Service.module.css';
 import slots from './Slots.module.css';
@@ -121,8 +121,14 @@ function GalleryItem({
         <AppLink href={link.href} className={styles.gLink} {...named}>
           {body}
         </AppLink>
-      ) : link?.kind === 'url' ? (
-        <a href={link.url} target="_blank" rel="noreferrer" className={styles.gLink} {...named}>
+      ) : link?.kind === 'url' && safeExternalUrl(link.url) ? (
+        <a
+          href={safeExternalUrl(link.url) ?? undefined}
+          target="_blank"
+          rel="noreferrer"
+          className={styles.gLink}
+          {...named}
+        >
           {body}
         </a>
       ) : (
@@ -237,8 +243,13 @@ function LiveRow({
       <AppLink href={link.href} className={slots.rowLink}>
         {item.title}
       </AppLink>
-    ) : link?.kind === 'url' ? (
-      <a href={link.url} target="_blank" rel="noreferrer" className={slots.rowLink}>
+    ) : link?.kind === 'url' && safeExternalUrl(link.url) ? (
+      <a
+        href={safeExternalUrl(link.url) ?? undefined}
+        target="_blank"
+        rel="noreferrer"
+        className={slots.rowLink}
+      >
         {item.title}
         <Icon icon={ExternalLink} size={12} className={slots.rowOut} />
       </a>
@@ -418,8 +429,14 @@ function ShelfItem({
         <AppLink href={link.href} className={styles.gLink} {...named}>
           {body}
         </AppLink>
-      ) : link?.kind === 'url' ? (
-        <a href={link.url} target="_blank" rel="noreferrer" className={styles.gLink} {...named}>
+      ) : link?.kind === 'url' && safeExternalUrl(link.url) ? (
+        <a
+          href={safeExternalUrl(link.url) ?? undefined}
+          target="_blank"
+          rel="noreferrer"
+          className={styles.gLink}
+          {...named}
+        >
           {body}
         </a>
       ) : (

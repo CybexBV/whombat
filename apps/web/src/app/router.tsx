@@ -111,7 +111,6 @@ import type { FinanceView } from '@whombat/client/finance';
 import { api } from '@whombat/core/contracts';
 import { validateFeedbackIntegrationSearch, validateFeedbackNewSearch } from '../features/feedback/search';
 import { type FinanceSearch, guardFinanceTab, validateFinanceSearch } from '../features/finance/search';
-import { homeRoutes } from '../features/homeBox/routes';
 import { homeBoxRoutes, homeJoinRoute } from '../features/homeBoxApp/routes';
 import {
   isTeamReportId,
@@ -1279,8 +1278,24 @@ const financeDossierRoute = createRoute({
   }),
 });
 
-// Home (docs/decisions/home.md): its pages, in a file of their own.
-const homePageRoutes = homeRoutes(() => burrowRoute);
+// Retired burrow-level `/home` addresses open the Inbox (shared Home boxes live at `/homebox/<key>`).
+const homeRetiredRoutes = [
+  'home',
+  'home/$tab',
+  'home/rooms/$room',
+  'home/devices/$device',
+  'home/bring-in',
+  'home/compare/setup',
+].map((path) =>
+  createRoute({
+    getParentRoute: () => burrowRoute,
+    path,
+    beforeLoad: () => {
+      throw redirect({ href: INBOX_PATH, replace: true });
+    },
+    component: () => null,
+  }),
+);
 // A shared Home box's pages: beside the Whombat's, with a frame of their own.
 const homeBoxPageRoutes = homeBoxRoutes(() => rootRoute);
 // An invite link to a Home box, opened on the web.
@@ -1400,7 +1415,7 @@ export const routeTree = rootRoute.addChildren([
     financeTabRoute,
     financeTodoReviewRoute,
     financeDossierRoute,
-    ...homePageRoutes,
+    ...homeRetiredRoutes,
     houseRoute,
     houseSetupRoute,
     vaultRoute,

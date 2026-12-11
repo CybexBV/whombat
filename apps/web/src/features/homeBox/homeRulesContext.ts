@@ -8,7 +8,6 @@ import type { DeviceRow, HomeRulesOptions } from '@whombat/client/home-box';
 import type { HomeAppApi, HomeRole } from '@whombat/client/home-box-app';
 import type { HomeRuleSwitching, useHomeRules } from '@whombat/client/home-box-app/react';
 import { createContext, useContext } from 'react';
-import type { RulesAssistant } from './homeRulesAssistant';
 
 export interface HomeRulesHere {
   app: HomeAppApi;
@@ -30,7 +29,6 @@ export interface HomeRulesHere {
   /** Every automation the Home box runs, all pages read. */
   rules: ReturnType<typeof useHomeRules>;
   switching: HomeRuleSwitching;
-  assistant: RulesAssistant | null;
 }
 
 export const RulesContext = createContext<HomeRulesHere | null>(null);

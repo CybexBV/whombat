@@ -478,6 +478,8 @@ export function UnifiedApp({
 
     return () => {
       cancelled = true;
+      if (demoteTimerRef.current) clearTimeout(demoteTimerRef.current);
+      demoteTimerRef.current = null;
       disposeAllBundles();
       instance.close();
       setPool((cur) => (cur === instance ? null : cur));
@@ -490,7 +492,14 @@ export function UnifiedApp({
   // Which tab holds the background sessions, among the tabs with the same account and Whombats. The set of Whombats
   // changing makes a new coordinator but keeps the pool. A tab that led keeps its background sessions for a moment, so
   // winning the new lead (usually at once) doesn't close and reopen them; if another tab wins, this one lets them go.
+  // Clear any pending handover timer when the component unmounts so a closed pool is never touched.
   const demoteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (demoteTimerRef.current) clearTimeout(demoteTimerRef.current);
+      demoteTimerRef.current = null;
+    };
+  }, []);
   useEffect(() => {
     if (!pool) return;
     const keepLead = () => {
@@ -807,6 +816,19 @@ export function UnifiedApp({
       actions.current.onForget(device);
     },
     [disposeDeviceBundle],
+  );
+  const handleGone = useCallback(
+    (device: string, reason: GoneReason, name: string | null) => {
+      const target = appliancesRef.current.find((a) => a.device === device);
+      disposeDeviceBundle(device);
+      if (target) {
+        void clearBoxBrowserCache(
+          browserStorageScope(target.orgId, target.peerId, keyPairRef.current.peerId),
+        );
+      }
+      onGone(device, reason, name);
+    },
+    [disposeDeviceBundle, onGone],
   );
   // Made once: whether there is a way to add a Whombat or to the account doesn't change while the app runs.
   // biome-ignore lint/correctness/useExhaustiveDependencies: made once, see above
@@ -1252,6 +1274,12 @@ export function UnifiedApp({
     });
   }, [allMode, pool, displaySnapshots, bundleVersion]);
 
+  const homePushVapidKey = useMemo(() => {
+    if (env.pushVapidKey) return env.pushVapidKey;
+    const control = 'control' in env ? env.control : undefined;
+    return control ? () => control.pushVapidKey() : undefined;
+  }, [env]);
+
   return (
     <div className={styles.shell}>
       <div className={styles.main}>
@@ -1260,7 +1288,7 @@ export function UnifiedApp({
             hub={homeBoxes}
             unified={unified}
             onLeave={leaveHome}
-            {...(env.pushVapidKey && { pushVapidKey: env.pushVapidKey })}
+            {...(homePushVapidKey && { pushVapidKey: homePushVapidKey })}
           />
         ) : selection.kind === 'box' && selectedAppliance ? (
           pool && !waitingForPooledHandle ? (
@@ -1300,7 +1328,7 @@ export function UnifiedApp({
               }}
               {...(env.fakePage?.() && { page: env.fakePage() })}
               onForget={() => handleForget(selectedAppliance.device)}
-              onGone={(reason) => onGone(selectedAppliance.device, reason, selectedAppliance.name)}
+              onGone={(reason) => handleGone(selectedAppliance.device, reason, selectedAppliance.name)}
               hasOthers={stableAppliances.length > 1}
               {...(whombats && { whombats })}
               agents={registryAgents(registry)}
