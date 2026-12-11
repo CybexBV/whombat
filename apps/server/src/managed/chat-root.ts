@@ -3,19 +3,12 @@
  * messages, dispatches, T3 Code watches, councils and linked project/plan/launches without touching Postgres by hand
  * (`docs/decisions/remote-help.md`). Only root reaches the socket (0600); never writes and never logs message content.
  */
-import { asc, desc, eq, or } from 'drizzle-orm';
-import {
-  conversations,
-  councils,
-  dispatches,
-  messages,
-  plans,
-  principals,
-  projectLaunches,
-  projects,
-  t3Watches,
-} from '../db/schema/index';
+import { asc, eq, or } from 'drizzle-orm';
+import { threadCouncilsForRoot } from '../council/root-reads';
+import { conversations, dispatches, messages, plans, principals } from '../db/schema/index';
+import { projectLaunchesForRoot, type RootProjectLaunch, threadProjectForRoot } from '../projects/root-reads';
 import type { Services } from '../services';
+import { threadWatchesForRoot } from '../t3code/root-reads';
 
 interface RootAnswer {
   status: number;
@@ -54,7 +47,7 @@ export async function chatRootAnswer(
   if (!target) return problem(404, 'not_found', 'No such message.');
 
   const rootId = target.threadRootId ?? target.id;
-  const [[conversation], threadMessages, threadDispatches, [project], watches, threadCouncils] =
+  const [[conversation], threadMessages, threadDispatches, project, watches, threadCouncils] =
     await Promise.all([
       services.db
         .select({
@@ -115,109 +108,22 @@ export async function chatRootAnswer(
         .from(dispatches)
         .where(or(eq(dispatches.threadRootId, rootId), eq(dispatches.messageId, rootId)))
         .orderBy(asc(dispatches.createdAt)),
-      services.db
-        .select({
-          id: projects.id,
-          title: projects.title,
-          planId: projects.planId,
-          repo: projects.repo,
-          t3ProjectId: projects.t3ProjectId,
-          connectionId: projects.connectionId,
-          state: projects.state,
-          pausedWhy: projects.pausedWhy,
-          pausedFrom: projects.pausedFrom,
-          brief: projects.brief,
-          fingerprint: projects.fingerprint,
-          approval: projects.approval,
-          ask: projects.ask,
-          sensitive: projects.sensitive,
-          milestones: projects.milestones,
-          decisions: projects.decisions,
-          questions: projects.questions,
-          nudges: projects.nudges,
-          day: projects.day,
-          createdAt: projects.createdAt,
-          updatedAt: projects.updatedAt,
-          endedAt: projects.endedAt,
-        })
-        .from(projects)
-        .where(eq(projects.threadRootId, rootId))
-        .orderBy(desc(projects.createdAt))
-        .limit(1),
-      services.db
-        .select({
-          threadId: t3Watches.threadId,
-          title: t3Watches.title,
-          state: t3Watches.state,
-          status: t3Watches.status,
-          program: t3Watches.program,
-          councilId: t3Watches.councilId,
-          armedAt: t3Watches.armedAt,
-          runStartedAt: t3Watches.runStartedAt,
-          runEndedAt: t3Watches.runEndedAt,
-          resultMessageId: t3Watches.resultMessageId,
-          finishLine: t3Watches.finishLine,
-          finish: t3Watches.finish,
-        })
-        .from(t3Watches)
-        .where(eq(t3Watches.threadRootId, rootId))
-        .orderBy(asc(t3Watches.armedAt)),
-      services.db
-        .select({
-          id: councils.id,
-          title: councils.title,
-          stage: councils.stage,
-          state: councils.state,
-          outcome: councils.outcome,
-          createdAt: councils.createdAt,
-          updatedAt: councils.updatedAt,
-          endedAt: councils.endedAt,
-        })
-        .from(councils)
-        .where(eq(councils.threadRootId, rootId))
-        .orderBy(asc(councils.createdAt)),
+      threadProjectForRoot(services.db, rootId),
+      threadWatchesForRoot(services.db, rootId),
+      threadCouncilsForRoot(services.db, rootId),
     ]);
 
   let plan = null;
-  let launches: unknown[] = [];
+  let launches: RootProjectLaunch[] = [];
   if (project) {
     const [[planRow], launchRows] = await Promise.all([
       project.planId
         ? services.db.select().from(plans).where(eq(plans.id, project.planId)).limit(1)
         : Promise.resolve([undefined]),
-      services.db
-        .select({
-          requestId: projectLaunches.requestId,
-          milestoneId: projectLaunches.milestoneId,
-          stage: projectLaunches.stage,
-          attempt: projectLaunches.attempt,
-          kind: projectLaunches.kind,
-          state: projectLaunches.state,
-          threadId: projectLaunches.threadId,
-          sentAt: projectLaunches.sentAt,
-          answeredAt: projectLaunches.answeredAt,
-          endedAt: projectLaunches.endedAt,
-          call: projectLaunches.call,
-        })
-        .from(projectLaunches)
-        .where(eq(projectLaunches.projectId, project.id))
-        .orderBy(asc(projectLaunches.sentAt)),
+      projectLaunchesForRoot(services.db, project.id),
     ]);
     plan = planRow ?? null;
-    launches = launchRows.map((l) => ({
-      requestId: l.requestId,
-      milestoneId: l.milestoneId,
-      stage: l.stage,
-      attempt: l.attempt,
-      kind: l.kind,
-      state: l.state,
-      threadId: l.threadId,
-      sentAt: l.sentAt,
-      answeredAt: l.answeredAt,
-      endedAt: l.endedAt,
-      title: typeof l.call.title === 'string' ? l.call.title : null,
-      modelSelection: l.call.modelSelection ?? null,
-    }));
+    launches = launchRows;
   }
 
   services.log.info(

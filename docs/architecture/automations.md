@@ -308,7 +308,8 @@ published automation details read their definition and publisher from one versio
   resolves (weekly check-ups, bugs and fixes stay open). When a finding's fix goes live where the organization is (or in
   that environment for a platform finding), `trackers/fixes.ts` tells the person in one line in the run's thread — never
   the customer, and `releaseFor` never applies; if the finding later comes back, the new run's look is told which fix
-  went live and when. Maintainers can inspect mirrored findings (`GET /trackers/findings?connectionId=…`) and draft a
+  went live and when. Maintainers can inspect mirrored findings (`GET /trackers/findings?connectionId=…`, read through
+  `trackers/root-reads.ts`, which checks the connection through `connections/store.ts`) and draft a
   recipe's plan card as the box owner (`POST /automations/plans`) on the root socket (`managed/root-socket.ts`). Apps
   below session minor 131 have finding definitions and `yes: 'fix'` steps hidden, default `yes` stripped from readable
   definitions and approvals, and `TrackerItemView.finding` sanitized (`older-apps.ts`).
