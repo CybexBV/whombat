@@ -36,6 +36,8 @@ import { chatTabTotal } from '../data/rooms';
 import type { ScreenShape } from '../data/screenShape';
 import { tabWords } from '../data/shell';
 import { useI18n } from '../i18n';
+import { useManaged } from '../managed/context';
+import { useElsewhere } from '../push/elsewhereStore';
 import { settingsText } from '../settings/list';
 import { useSettingsTabDot } from '../settings/useSettingsFacts';
 import { Text } from '../theme/Text';
@@ -80,7 +82,8 @@ const channelsOf = (list: ChannelsListResponse) => list.channels;
  * The badges: the same reads as Needs you and Chat (one fetch each, live by `home.changed` and the rooms' messages); iOS's
  * own bar shows them too (`GlassTabs`). Only the counts are taken from them, so a refetch that changes something else
  * in Home doesn't draw the bar again, and the same object comes back until a badge changes. They stay live while a page
- * covers the tabs (TanStack Query's own hook, not a screen's): the app icon's count follows Needs you.
+ * covers the tabs (TanStack Query's own hook, not a screen's): the app icon's count follows Needs you, plus what the
+ * person's other boxes sent.
  */
 export function useBadges(): Partial<Record<keyof TabParamList, TabBadge>> {
   const { rawLocale } = useI18n();
@@ -116,9 +119,14 @@ export function useBadges(): Partial<Record<keyof TabParamList, TabBadge>> {
   const chatCount = together ? together.chat : chatTabTotal(owner ? 'owner' : 'member', ownChats, channels);
   // The one count (needs-you-list.md NYL-04): amber, red only when something that needs the person isn't working.
   const needsYou = together ? together.inbox.count : needs.count;
+  // The app icon counts every box (multi-box.md): the open one's Inbox (All Whombats': every Whombat's), and what the
+  // others sent that waits in the shade, homes included.
+  const managed = useManaged();
+  const elsewhere = useElsewhere(managed?.applianceId ?? null);
+  const iconCount = needsYou + (together ? elsewhere.homes : elsewhere.total);
   useEffect(() => {
-    Notifications.setBadgeCountAsync(needsYou).catch(() => {});
-  }, [needsYou]);
+    Notifications.setBadgeCountAsync(iconCount).catch(() => {});
+  }, [iconCount]);
   const settingsDot = useSettingsTabDot();
   const settings = owner ? settingsDot : null;
   const tone = together ? together.inbox.tone : needs.tone;

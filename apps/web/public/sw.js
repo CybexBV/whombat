@@ -232,7 +232,8 @@ async function showManaged(payload) {
   let icon = '/icon-192.png';
   const rawTitle = typeof payload.title === 'string' ? payload.title : '';
   const rawBody = typeof payload.body === 'string' ? payload.body : '';
-  // Which Whombat it is from (its name, its agent's picture) only where previews show: without one, nothing says it.
+  // Which box it is from (a Whombat: its name and agent's picture; a home: its name and the house) only where previews
+  // show: without one, nothing says it.
   if (from && !withoutPreview(payload, rawTitle, rawBody)) {
     const names = await storedWhombats();
     const boxName = typeof names[from] === 'string' ? names[from].trim() : '';

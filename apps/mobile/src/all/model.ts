@@ -3,10 +3,16 @@
  * switcher sheet's rows, which tabs the mode keeps, one Chat list from every Whombat's, who can answer a new chat and
  * how a tap reaches a Whombat the phone doesn't have open. Pure, so the rules are unit-tested; the screens draw them.
  */
+import type { HomeBoxEntry } from '@whombat/client/home-box/v2';
+import type { HomeSeen, HomeSwitchRow } from '@whombat/client/home-box-app';
 import type { ApplianceSummary, KnownAppliance, SwitcherRow } from '@whombat/client/managed';
 import {
+  type BoxMenu,
+  boxMenu,
+  listedWhombat,
+  type MenuPlace,
+  type MenuWhombat,
   mergeNewestFirst,
-  unifiedSwitchMenu,
   unifiedWords,
   unreachableNames,
   type WhombatPoolSnapshot,
@@ -16,7 +22,6 @@ import {
   type AgentLook,
   type BurrowAccent,
   burrowAccentOf,
-  burrowIsolationRisk,
   DEFAULT_AGENT_LOOK,
   DEFAULT_AGENT_NAME,
 } from '@whombat/core';
@@ -94,6 +99,12 @@ export interface SheetView {
   /** Null with one Whombat: there is nothing to gather. */
   all: SheetAll | null;
   rows: SheetRow[];
+  /** YOUR HOMES: each home once, its line from what the phone just saw, its count beside it. */
+  homes: HomeSwitchRow[];
+  /** The name button: the open place, its name and what waits on the rows it doesn't tick, added up. */
+  button: BoxMenu['button'];
+  /** Manage's words: “Manage your boxes” with both kinds, else the kind's own. */
+  manage: string;
 }
 
 export interface SheetInput {
@@ -105,7 +116,7 @@ export interface SheetInput {
   pool: readonly WhombatPoolSnapshot[] | null;
   /** What waits on the open Whombat: its Inbox's count. */
   waitingHere: number;
-  /** What waits on another Whombat without a pool: its notifications in the phone's shade. */
+  /** What waits on another box without a pool: its notifications in the phone's shade. */
   waitingOther: (device: string) => number;
   known: (
     device: string,
@@ -114,67 +125,82 @@ export interface SheetInput {
     | undefined;
   /** The open Whombat's agent as its own bootstrap has it (newer than the phone's record). */
   agentHere?: SheetAgent | null;
+  /** The person's homes on this phone. */
+  homes?: readonly HomeBoxEntry[];
+  /** The home whose pages are open over this Whombat: it is ticked, and no Whombat is. */
+  home?: string | null;
+  /** What waits on a home: its messages in the phone's shade. */
+  homeWaiting?: (box: string) => number;
+  /** What the phone just saw of a home (the open one's session); the sheet opens none. */
+  seen?: (box: string) => HomeSeen | null;
   locale?: string | null;
+  now?: number;
 }
 
 function tintOf(known: Pick<KnownAppliance, 'purpose' | 'accent'> | undefined): BurrowAccent | null {
   return known?.purpose || known?.accent ? burrowAccentOf(known) : null;
 }
 
-/** A row's summary for the shared menu: the pool's when it has one, else what the directory and the shade say. */
-function snapshotOf(
+/**
+ * A row's summary for the shared menu: the pool's when it has one, else what the directory and the shade say. Inside
+ * a home the Whombat under it is one of the other boxes: what it sent counts, as for any other.
+ */
+function whombatOf(
   row: SwitcherRow,
   live: WhombatPoolSnapshot | undefined,
   input: SheetInput,
-): WhombatPoolSnapshot {
+  inHome: boolean,
+): MenuWhombat {
   if (live) return { ...live, name: row.name };
   const known = input.known(row.device);
-  const purpose = known?.purpose ?? null;
-  return {
+  const open = row.here && !inHome;
+  return listedWhombat({
     device: row.device,
     name: row.name,
-    burrowSlug: null,
-    purpose,
-    accent: burrowAccentOf({ purpose, accent: known?.accent ?? null }),
-    isolationRisk: burrowIsolationRisk({ purpose }),
-    host: null,
+    status: row.setUp ? 'unenrolled' : row.online || row.here ? 'open' : 'offline',
+    // The directory's own words (“Offline · last seen 2 h ago”); under an open home its state says it.
+    line: row.here && inHome ? null : row.meta,
+    waiting: row.setUp ? 0 : open ? input.waitingHere : input.waitingOther(row.device),
+    purpose: known?.purpose ?? null,
+    accent: known?.accent ?? null,
     assistantName: known?.assistantName ?? null,
     assistantLook: known?.assistantLook ?? null,
-    status: row.setUp ? 'unenrolled' : row.online || row.here ? 'open' : 'offline',
-    waitingCount: row.setUp ? 0 : row.here ? input.waitingHere : input.waitingOther(row.device),
-    unreadChatCount: 0,
-    needsYou: [],
-    conversations: [],
-    homeChats: [],
-    updatedAt: null,
-    error: null,
-    focused: false,
-  };
+  });
 }
 
 /**
  * The sheet: All Whombats first (when there is more than one Whombat this phone is let in on), then every Whombat with
- * its state and what waits there. While All Whombats runs its pool, the states and counts are the pool's, as on the web;
- * otherwise the directory's own words say where each stands and the shade counts what another Whombat sent.
+ * its state and what waits there, then the person's homes. While All Whombats runs its pool, the states and counts are
+ * the pool's, as on the web; otherwise the directory's own words say where each stands and the shade counts what
+ * another box sent. The one menu model (`boxMenu`) decides the rows, the counts and the words.
  */
 export function sheetView(input: SheetInput): SheetView {
-  const w = unifiedWords(input.locale).switcher;
   const live = new Map((input.pool ?? []).map((s) => [s.device, s]));
-  const current = input.all ? null : (input.rows.find((r) => r.here)?.device ?? null);
-  const menu = unifiedSwitchMenu(
-    input.rows.map((r) => snapshotOf(r, live.get(r.device), input)),
-    current,
-    input.locale,
-  );
+  const inHome = !input.all && (input.home ?? null) !== null;
+  const current = input.rows.find((r) => r.here)?.device ?? null;
+  const place: MenuPlace = input.all
+    ? { kind: 'all' }
+    : inHome
+      ? { kind: 'home', box: input.home as string }
+      : { kind: 'whombat', device: current ?? '' };
+  const enrolled = input.rows.filter((r) => !r.setUp).length;
+  const menu = boxMenu({
+    whombats: input.rows.map((r) => whombatOf(r, live.get(r.device), input, inHome)),
+    homes: input.homes ?? [],
+    place,
+    app: 'phone',
+    allAvailable: enrolled >= 2,
+    can: { manage: true },
+    ...(input.seen && { seen: input.seen }),
+    ...(input.homeWaiting && { homeWaiting: input.homeWaiting }),
+    ...(input.now !== undefined && { now: input.now }),
+    locale: input.locale ?? null,
+  });
   const { t } = mobileTranslator(input.locale ?? undefined);
-  const rows = menu.rows.map((m, i): SheetRow => {
+  const rows = menu.whombats.map((m, i): SheetRow => {
     const r = input.rows[i] as SwitcherRow;
     const pooled = live.get(r.device);
     const known = input.known(r.device);
-    // Without a live session the directory's words say it: “This Whombat”, “Offline · last seen 2 h ago”.
-    // Another Whombat's count sits beside its row, so its line leaves the number to the screen reader.
-    const line = pooled ? m.line : m.here && m.waiting > 0 ? `${r.meta} · ${w.waiting(m.waiting)}` : r.meta;
-    const spoken = !m.here && m.waiting > 0 ? `${line} · ${w.waiting(m.waiting)}` : line;
     // The open Whombat's own bootstrap first, then the pool's live word, then what the phone remembers.
     const remembered = sheetAgentOf(
       pooled?.assistantName ?? known?.assistantName,
@@ -190,26 +216,20 @@ export function sheetView(input: SheetInput): SheetView {
       agent,
       here: m.here,
       setUp: r.setUp,
-      online: m.online || r.here,
+      online: m.online || m.here,
       waiting: m.waiting,
-      line,
-      label: `${named}, ${spoken}`,
+      line: m.line,
+      // The model's label starts with the Whombat's name: the agent's joins it there.
+      label: `${named}${m.label.slice(m.name.length)}`,
       appliance: r.appliance,
     };
   });
-  const enrolled = rows.filter((r) => !r.setUp);
-  if (enrolled.length < 2) return { all: null, rows };
-  const waiting = enrolled.reduce((sum, r) => sum + r.waiting, 0);
-  const line = w.allLine(enrolled.length);
   return {
-    all: {
-      label: w.allWhombats,
-      line,
-      waiting,
-      here: input.all,
-      spoken: waiting > 0 ? `${w.allWhombats}, ${line}, ${w.waiting(waiting)}` : `${w.allWhombats}, ${line}`,
-    },
+    all: menu.all,
     rows,
+    homes: menu.homes,
+    button: menu.button,
+    manage: menu.actions.manage ?? unifiedWords(input.locale).switcher.manage,
   };
 }
 

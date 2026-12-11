@@ -303,35 +303,64 @@ export function pushIconPath(
 /** The notification picture's size: the bust's smaller file, which notifications scale down. */
 const PUSH_ICON_SIZE = 48;
 
+/** A home's pushes carry a house in place of an agent's picture (a path on this page's origin). */
+export const HOME_PUSH_ICON = '/home-192.png';
+
+/** A box whose pushes the service worker names: a Whombat (its agent's picture) or a home (the house). */
+export interface PushBoxName {
+  /** The id control knows the box by. */
+  device: string;
+  name: string;
+  look?: AvatarLook | null;
+  home?: boolean;
+  /** The push address the box sends to, when it isn't this browser's own subscription (a home's, saved apart). */
+  endpoint?: string;
+}
+
 /**
- * Shares the local `{ [fromCode]: whombatName }` map with the service worker so multi-Whombat desktop
- * notifications can prefix the Whombat's name whenever previews are enabled, without sending names to control; and
- * `{ [fromCode]: path }` of each Whombat's agent's picture, its notifications' icon (agent-looks.md).
+ * Shares the local `{ [fromCode]: boxName }` map with the service worker so a person with more than one box (Whombats
+ * and homes together) sees on each notification which box sent it, whenever previews are enabled, without sending
+ * names to control; and `{ [fromCode]: path }` of each Whombat's agent's picture, or the house for a home, as its
+ * notifications' icon (agent-looks.md).
  */
 export function syncPushWhombatNames(
   subscriptionEndpoint: string | null | undefined,
-  boxes: readonly { device: string; name: string; look?: AvatarLook | null }[],
+  boxes: readonly PushBoxName[],
   deviceMap: Record<string, string> = readPushDeviceMapSync(),
   iconOf: (look: AvatarLook | null | undefined) => string | null = pushIconPath,
 ): void {
   if (!subscriptionEndpoint || typeof navigator === 'undefined') return;
   const controller = navigator.serviceWorker?.controller;
   if (!controller) return;
+  controller.postMessage({
+    type: 'whombats',
+    ...pushBoxNames(subscriptionEndpoint, boxes, deviceMap, iconOf),
+  });
+}
+
+/** The service worker's name and picture maps, by each box's code: empty with one box (nothing to tell apart). */
+export function pushBoxNames(
+  subscriptionEndpoint: string,
+  boxes: readonly PushBoxName[],
+  deviceMap: Record<string, string>,
+  iconOf: (look: AvatarLook | null | undefined) => string | null = pushIconPath,
+): { names: Record<string, string>; icons: Record<string, string> } {
   const names: Record<string, string> = {};
   const icons: Record<string, string> = {};
   if (boxes.length > 1) {
     for (const box of boxes) {
-      const icon = iconOf(box.look);
-      const codes = [pushFromCode(subscriptionEndpoint, box.device)];
-      const mapped = deviceMap[box.device];
-      if (mapped && mapped !== box.device) codes.push(pushFromCode(subscriptionEndpoint, mapped));
+      const icon = box.home ? HOME_PUSH_ICON : iconOf(box.look);
+      const endpoint = box.endpoint ?? subscriptionEndpoint;
+      const codes = [pushFromCode(endpoint, box.device)];
+      const mapped = box.home ? undefined : deviceMap[box.device];
+      if (mapped && mapped !== box.device) codes.push(pushFromCode(endpoint, mapped));
       for (const code of codes) {
         names[code] = box.name;
         if (icon) icons[code] = icon;
       }
     }
   }
-  controller.postMessage({ type: 'whombats', names, icons });
+  return { names, icons };
 }
 
 /** Clears cached Whombat labels and pictures in the service worker on sign-out so the next user never sees them. */

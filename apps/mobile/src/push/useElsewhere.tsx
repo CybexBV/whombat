@@ -1,42 +1,21 @@
 /**
- * The open app's view of what waits on its other Whombats (`elsewhere.ts`): the phone's push address, learned when it
+ * The open app's view of what waits on its other boxes (`elsewhere.ts`): the phone's push address, learned when it
  * registers for notifications, and the notifications in the shade, read again when a push arrives, when the app comes
  * to the front, after the shade check removes what was read, and every little while (a notification swiped away in
- * the shade says nothing to the app). One reader for the app (`ElsewhereBridge`); the button and the switcher's sheet
- * subscribe.
+ * the shade says nothing to the app). One reader for the app (`ElsewhereBridge`); the name buttons, the sheet and the
+ * app icon's badge subscribe through `elsewhereStore`.
  */
-import { pushFromCode } from '@whombat/client/managed';
-import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useEffect } from 'react';
 import { AppState } from 'react-native';
-import { type ShadeNotification, WhombatLive } from '../../modules/whombat-live';
-import { totalWaiting, type Waiting, waitingElsewhere } from './elsewhere';
+import { WhombatLive } from '../../modules/whombat-live';
+import { marked } from './elsewhereStore';
 import { phoneNotifications } from './phoneNotifications';
+
+// What the reader keeps is read from `elsewhereStore`, which pages import without the notification plumbing.
+export { codeFor, type Elsewhere, pushAddress, sendPushNames, useElsewhere } from './elsewhereStore';
 
 /** How often the shade is read again while the app is in front. */
 const EVERY_MS = 20_000;
-
-function store<T>(initial: T) {
-  let value = initial;
-  const listeners = new Set<() => void>();
-  return {
-    get: () => value,
-    set(next: T) {
-      if (Object.is(next, value)) return;
-      value = next;
-      for (const l of [...listeners]) l();
-    },
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-  };
-}
-
-/** This install's push address (its FCM or APNs token), once it registered for notifications. */
-export const pushAddress = store<string | null>(null);
-
-/** The notifications in the shade that carry which Whombat sent them. */
-const marked = store<readonly ShadeNotification[]>([]);
 
 let reading: Promise<void> | null = null;
 
@@ -95,36 +74,4 @@ export function ElsewhereBridge() {
     };
   }, []);
   return null;
-}
-
-/** This phone's code for a Whombat, or null while its push address is unknown. */
-export function codeFor(address: string | null, device: string): string | null {
-  return address ? pushFromCode(address, device) : null;
-}
-
-export interface Elsewhere {
-  /** The open Whombat's code (null: the phone's push address is unknown, nothing counts as elsewhere). */
-  here: string | null;
-  /** What waits on another Whombat, by its device id (null: nothing, or it is the open one). */
-  of(device: string): Waiting | null;
-  /** Everything that waits on the other Whombats. */
-  total: number;
-}
-
-/** What waits on the other Whombats, seen from the open one (`device`). */
-export function useElsewhere(device: string | null): Elsewhere {
-  const address = useSyncExternalStore(pushAddress.subscribe, pushAddress.get, pushAddress.get);
-  const shade = useSyncExternalStore(marked.subscribe, marked.get, marked.get);
-  return useMemo(() => {
-    const here = device ? codeFor(address, device) : null;
-    const waiting = waitingElsewhere(shade, here);
-    return {
-      here,
-      total: totalWaiting(waiting),
-      of: (other: string) => {
-        const code = codeFor(address, other);
-        return code && code !== here ? (waiting.get(code) ?? null) : null;
-      },
-    };
-  }, [address, shade, device]);
 }

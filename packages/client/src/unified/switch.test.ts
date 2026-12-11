@@ -12,9 +12,7 @@ import {
   mergeNewestFirst,
   replyOnPlaceholder,
   shortCount,
-  unifiedSwitchMenu,
   unreachableNames,
-  waitingElsewhere,
   waitingOf,
   whombatLetter,
 } from './switch';
@@ -68,13 +66,6 @@ describe('what waits where', () => {
     expect(waitingOf(box('home', { waitingCount: 9, needsYou }))).toBe(1);
   });
 
-  it('counts the other Whombats beside the open one, and nothing in All Whombats', () => {
-    const boxes = [box('home', { waitingCount: 1 }), box('support', { waitingCount: 2 }), box('lab')];
-    expect(waitingElsewhere(boxes, 'home')).toBe(2);
-    expect(waitingElsewhere(boxes, 'support')).toBe(1);
-    expect(waitingElsewhere(boxes, null)).toBe(0);
-  });
-
   it('draws a letter and a short count', () => {
     expect(whombatLetter('  support')).toBe('S');
     expect(whombatLetter('')).toBe('W');
@@ -83,45 +74,9 @@ describe('what waits where', () => {
   });
 });
 
-describe('the name’s menu', () => {
-  const boxes = [
-    box('home', { name: 'Home', waitingCount: 1 }),
-    box('support', { name: 'Support', waitingCount: 2 }),
-    box('lab', { name: 'Lab', status: 'offline' }),
-  ];
-
-  it('puts All Whombats first, then each Whombat with its state and what waits there', () => {
-    const menu = unifiedSwitchMenu(boxes, 'home');
-    expect(menu.all.here).toBe(false);
-    expect(menu.all.waiting).toBe(3);
-    expect(menu.rows.map((r) => [r.device, r.here, r.waiting, r.online])).toEqual([
-      ['home', true, 1, true],
-      ['support', false, 2, true],
-      ['lab', false, 0, false],
-    ]);
-    expect(menu.rows[0]?.line).toContain('This Whombat');
-    expect(menu.rows[0]?.line).toContain('1 waiting for you');
-    expect(menu.rows[2]?.line).toBe('Offline');
-    // Another Whombat's count is beside its row: its line says the state alone, its label says both.
-    expect(menu.rows[1]?.line).toBe('Online');
-    expect(menu.rows[1]?.label).toContain('2 waiting for you');
-    expect(menu.elsewhere).toBe(2);
-    expect(menu.buttonLabel).toContain('Home');
-    expect(menu.buttonLabel).toContain('2');
-    const nl = unifiedSwitchMenu(boxes, 'home', 'nl-NL');
-    expect(nl.all.label).toBe('Alle Whombats');
-    expect(nl.rows[0]?.line).toContain('Deze Whombat');
-  });
-
-  it('ticks All Whombats while it is open, with nothing elsewhere', () => {
-    const menu = unifiedSwitchMenu(boxes, null);
-    expect(menu.all.here).toBe(true);
-    expect(menu.elsewhere).toBe(0);
-    expect(menu.rows.some((r) => r.here)).toBe(false);
-    expect(menu.all.line).toContain('3');
-  });
-
-  it('names the Whombats that can’t be read now', () => {
+describe('the Whombats that can’t be read now', () => {
+  it('names them', () => {
+    const boxes = [box('home', { name: 'Home' }), box('lab', { name: 'Lab', status: 'offline' })];
     expect(unreachableNames([...boxes, box('new', { name: 'New', status: 'connecting' })])).toEqual(['Lab']);
   });
 });
@@ -196,27 +151,12 @@ describe('All Whombats’ lists', () => {
     expect(merged.empty).toBe(false);
   });
 
-  it('derives sidebar health tones from home.overview.things and reflects them in the switcher menu', () => {
+  it('derives sidebar health tones from home.overview.things', () => {
     expect(healthToneFromThings(undefined)).toBeNull();
     expect(healthToneFromThings([])).toBe('ok');
     expect(healthToneFromThings([{ status: 'ok' }, { status: 'learning' }])).toBe('ok');
     expect(healthToneFromThings([{ status: 'ok' }, { status: 'warn' }])).toBe('warn');
     expect(healthToneFromThings([{ status: 'warn' }, { status: 'offline' }])).toBe('bad');
     expect(healthToneFromThings([{ status: 'bad' }])).toBe('bad');
-
-    const menu = unifiedSwitchMenu(
-      [
-        box('home', { name: 'Home', healthTone: 'warn' }),
-        box('lab', { name: 'Lab', healthTone: 'bad' }),
-        box('cabin', { name: 'Cabin', status: 'offline', healthTone: 'bad' }),
-      ],
-      'home',
-    );
-    expect(menu.rows[0]?.health).toBe('warn');
-    expect(menu.rows[0]?.label).toContain('Needs attention');
-    expect(menu.rows[1]?.health).toBe('bad');
-    expect(menu.rows[1]?.label).toContain('Has a problem');
-    expect(menu.rows[2]?.online).toBe(false);
-    expect(menu.rows[2]?.label).not.toContain('Has a problem');
   });
 });

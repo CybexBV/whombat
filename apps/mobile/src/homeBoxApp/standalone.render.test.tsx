@@ -187,7 +187,7 @@ describe('adding a Whombat Home with no Whombat', () => {
       expect.objectContaining({ box: BOX, address: '192.168.1.40', handle: 'nhzrp4zb', ownLink: false }),
     ]);
     // The phone reaches it on the home network from now on.
-    expect(homeBoxEntries({ whombats: [], own: device.own.list(), app: 'phone' })[0]?.reach).toEqual([
+    expect(homeBoxEntries({ own: device.own.list(), app: 'phone' })[0]?.reach).toEqual([
       { route: 'home_network', address: '192.168.1.40', handle: 'nhzrp4zb' },
     ]);
     expect(screen.texts()).toContain(fillWords(W.join.claimed, { home: 'Linden Lane' }));

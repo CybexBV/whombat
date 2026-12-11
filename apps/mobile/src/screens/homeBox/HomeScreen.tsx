@@ -40,6 +40,7 @@ import { PlacesButton } from '../../ui/places';
 import { ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
+import { HomeNameButton } from '../../ui/whombatButton';
 import { AutomationsTab } from './AutomationsTab';
 import { CompareTab } from './CompareTab';
 import { HomePauseCard, useHomeControls } from './controls';
@@ -136,10 +137,14 @@ export function HomeScreen({ navigation, route }: Props) {
         onPress={goBack}
         right={
           inBox ? (
-            <HomeBoxSettingsButton
-              label={homeBoxAppWords(rawLocale).session.settings}
-              onPress={() => navigation.push('HomeBoxSettings', { box: inBox.box, back: inBox.name })}
-            />
+            // The home's name opens the sheet of the person's boxes, as a Whombat's does; Settings stays at the right.
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+              <HomeNameButton box={inBox.box} name={inBox.name} />
+              <HomeBoxSettingsButton
+                label={homeBoxAppWords(rawLocale).session.settings}
+                onPress={() => navigation.push('HomeBoxSettings', { box: inBox.box, back: inBox.name })}
+              />
+            </View>
           ) : (
             <PlacesButton current="home" here={w.section.placeName} />
           )

@@ -266,7 +266,8 @@ object LiveNotifications {
     val words = LiveLocale.localized(context)
     val generic = words.getString(GENERIC_TEXT.getValue(kind))
     val defaultTitle = words.getString(R.string.whombat_notification_title)
-    val title = push.title ?: defaultTitle
+    // A preview names its box when the person has more than one; without one, nothing says which box sent it.
+    val title = push.title?.let { PushNames.titled(PushNames.read(context), push.from, it) } ?: defaultTitle
     val text = push.body ?: generic
     val needsYou = kind == "approval" || kind == "security"
     val channel = if (needsYou) CHANNEL_NEEDS_YOU else CHANNEL_UPDATES

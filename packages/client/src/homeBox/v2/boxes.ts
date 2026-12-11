@@ -1,12 +1,9 @@
 /**
  * The Home boxes one person reaches, as the apps list them (docs/decisions/home.md): each Home box once, by its key,
- * however many of the person's Whombats link it, with the ways the app can reach it now in the order it tries them.
- *
- * Two sources make the list. Each Whombat in the person's pool answers `boxes` with the Home boxes it links for its
- * owner (only the owner's app asks; a Whombat older than `HOME_V2_MINOR` has none). The device keeps the Home boxes
- * it joined itself (`OwnHomeBoxes`): the phone app, which may reach one on the home network, and a browser, which never
- * can. Nothing here is another person's: a person sees only their own Whombats, and a Home box names nobody's
- * Whombat but this person's. Pure, so the web and the phone show the same list.
+ * with the ways the app may try to reach it, in the order it tries them. The device keeps the Home boxes it joined
+ * itself (`OwnHomeBoxes`): the phone app, which may reach one on the home network, and a browser, which never can. A
+ * way to try is not a way that works: only a session that answers says a home is reachable. Pure, so the web and the
+ * phone show the same list.
  */
 import {
   BoxHandle,
@@ -56,7 +53,7 @@ export const OwnHomeBoxes = z.object({
 });
 export type OwnHomeBoxes = z.infer<typeof OwnHomeBoxes>;
 
-/** One Whombat of the person's pool and the Home boxes it links for them. */
+/** One Whombat of the person's pool and the Home boxes it answered for them (`boxes`), as older Whombats still do. */
 export interface WhombatLinks {
   /** Its device id in the pool. */
   device: string;
@@ -114,11 +111,7 @@ export interface HomeBoxEntry {
  * The person's Home boxes: those this device joined itself, each once by key. Every Home box works independently (no
  * Whombat Appliance links or tunnels it). The browser (`app: 'web'`) never tries the home network.
  */
-export function homeBoxEntries(input: {
-  whombats?: readonly WhombatLinks[];
-  own: readonly OwnHomeBox[];
-  app: 'phone' | 'web';
-}): HomeBoxEntry[] {
+export function homeBoxEntries(input: { own: readonly OwnHomeBox[]; app: 'phone' | 'web' }): HomeBoxEntry[] {
   const entries = new Map<string, HomeBoxEntry>();
   for (const own of input.own) {
     if (entries.has(own.box)) continue;
