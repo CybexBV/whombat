@@ -8,13 +8,17 @@
  * hears once. Postgres because the run and its steps, the watch the review is found by, the pull request's mirror and
  * the Inbox's notifications are all commits.
  */
+import { type AutomationRecipeInput, recipeInstructions } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
+import { createAutomation, deleteAutomation } from '../automations/commands';
 import { MERGE_CHECKS_GRACE_MS } from '../automations/merge';
 import { automationStep } from '../automations/steps';
-import { automationRuns, dispatches, trackerFixes } from '../db/schema/index';
+import { loadRunRow } from '../automations/store';
+import { decideApproval } from '../commands/approvals';
+import { approvals, automationRuns, dispatches, t3Watches, trackerFixes } from '../db/schema/index';
 import { GitHubError } from '../github/adapter';
-import { FIXER, REPO, REVIEWER, short, step, useReviewWorld } from './testing/review-world';
+import { bug, FIXER, IDS, REPO, REVIEWER, short, step, useReviewWorld } from './testing/review-world';
 
 const rv = useReviewWorld();
 const { w, fake, pollGitHub, toFix, headOf, fixed, relay, unlanded, automationLines, prsOn, reviewLookups } =
@@ -323,5 +327,89 @@ describe('the review of a T3 Code fix binds the reviewer’s own answer to the b
     });
     expect(await prsOn(branch)).toEqual([]);
     expect(await unlanded(runId)).toHaveLength(1);
+  });
+
+  it('a monitoring finding’s T3 Code fix reads its review by the finding title and opens its pull request', async () => {
+    const when = {
+      kind: 'tracker' as const,
+      connectionId: rv.externalId,
+      itemKinds: ['finding' as const],
+    };
+    const recipe: AutomationRecipeInput = {
+      when,
+      job: 'assess',
+      instructions: recipeInstructions('assess', when),
+      conversationId: IDS.billing,
+      repo: REPO,
+      t3: 't3',
+      fix: { mode: 'ask' },
+    };
+    const { automationId } = await w.ok(IDS.mara, createAutomation, {
+      name: 'Watch Acme Desk findings in T3 Code',
+      source: { kind: 'recipe', recipe },
+      publish: true,
+    });
+    try {
+      await rv.poll();
+      const finding = rv.tracker.addFinding({ title: 'Sync worker stalls' });
+      await rv.poll();
+      const started = (await w.runs(automationId)).at(-1);
+      if (!started) throw new Error('no finding run');
+
+      // Assess as a bug to fix, then choose "Fix it" on the approval card.
+      let run = await rv.assess(started.id, bug({ reply: '', summary: 'Sync worker deadlocks.' }));
+      const approvalId = step(run, 'approve').approvalId as string;
+      const [card] = await w.services.db.select().from(approvals).where(eq(approvals.id, approvalId));
+      if (!card) throw new Error('no Fix it card');
+      await w.ok(IDS.mara, decideApproval, { number: card.number, decision: 'approve' });
+      await w.settle();
+      run = await w.run(started.id);
+      expect(step(run, 'fix').state).toBe('waiting');
+
+      const row = await loadRunRow(w.services.db, started.id);
+      const branch = `feat/${row.scope.ref as string}`;
+      const prTitle = (step(run, 'ask').output as { assessment?: { prTitle?: string } }).assessment?.prTitle;
+      const findingReviewPrefix = `Review Acme dev finding #${finding.number}:`;
+      const fixThread = `mcp:fix-finding-${finding.number}`;
+      rv.t3.addThread(fixThread, `Dusty - Fix Acme dev finding #${finding.number}`, FIXER);
+      await w.services.db.insert(t3Watches).values({
+        burrowId: w.burrowId,
+        connectionId: rv.t3Id,
+        threadId: fixThread,
+        title: `Dusty - Fix Acme dev finding #${finding.number}`,
+        conversationId: row.conversationId,
+        threadRootId: row.threadRootId,
+        agentId: IDS.dusty,
+        wakes: false,
+        armedAt: w.now(),
+      });
+
+      const head = await fixed(started.id, branch, 'Stop sync worker deadlock');
+      const reviewId = rv.t3.delegate(fixThread, {
+        title: `${findingReviewPrefix} ${prTitle}`,
+        model: REVIEWER,
+        answer: `Approve — reviewed ${short(head)}. The new test fails on main and passes on the branch.`,
+      });
+
+      run = await relay(started.id, `Approve — reviewed ${short(head)}\n\nVerified on both branches.`);
+      expect(step(run, 'review')).toMatchObject({
+        state: 'succeeded',
+        output: { verdict: 'approve', reviewer: 'read', head },
+      });
+      expect(
+        rv.t3.calls.some((c) => c.name === 't3_thread_list' && c.args.titleContains === findingReviewPrefix),
+      ).toBe(true);
+      expect(rv.t3.calls.some((c) => c.name === 't3_thread_read' && c.args.threadId === reviewId)).toBe(true);
+      expect(step(run, 'pr')).toMatchObject({ state: 'succeeded', output: { opened: true } });
+      const [pr] = await prsOn(branch);
+      expect(pr?.headSha).toBe(head);
+      const prBody =
+        fake()
+          .repos.get(REPO)
+          ?.prs.get(pr?.number as number)?.body ?? '';
+      expect(prBody).toContain(`whombat-tracker-finding:${rv.externalId}:${finding.number}`);
+    } finally {
+      await w.ok(IDS.mara, deleteAutomation, { automationId }).catch(() => {});
+    }
   });
 });

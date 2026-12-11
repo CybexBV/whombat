@@ -2,7 +2,7 @@
 import { AutomationDefinition, type AutomationRecipeInput, recipeDefinition } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import type { AutomationStepRow } from '../automations/store';
-import { nextContinueStepId, unlandedReason } from './unlanded';
+import { nextContinueStepId, unlandedReason, unlandedText } from './unlanded';
 
 const when = { kind: 'tracker' as const, connectionId: 'con_tracker_dev1', itemKinds: ['bug' as const] };
 const recipe: AutomationRecipeInput = {
@@ -170,5 +170,79 @@ describe('a report that needs the person', () => {
       }),
     ).toBeNull();
     expect(reason({})).toBeNull();
+  });
+
+  it('names a monitoring finding separately from a customer report in the needs-you notice', () => {
+    const findingWhen = {
+      kind: 'tracker' as const,
+      connectionId: 'con_tracker_dev1',
+      itemKinds: ['finding' as const],
+    };
+    const findingDef = AutomationDefinition.parse(
+      recipeDefinition({
+        when: findingWhen,
+        job: 'assess',
+        instructions: 'Look into this finding.',
+        conversationId: 'cnv_room0001',
+        repo: 'lumio/tracker',
+        t3: 't3',
+        fix: { mode: 'ask' },
+      }),
+    );
+    const findingRows = (by: Record<string, Partial<AutomationStepRow>>) =>
+      findingDef.steps.map(
+        (s, idx) =>
+          ({
+            idx,
+            stepId: s.id,
+            state: 'skipped',
+            error: null,
+            output: {},
+            startedAt: by[s.id] ? new Date() : null,
+            ...(by[s.id] ?? {}),
+          }) as AutomationStepRow,
+      );
+    const findingScope = {
+      kind: 'tracker',
+      connectionId: 'con_tracker_dev1',
+      connection: 'Acme dev',
+      reportId: 'fnd_15',
+      number: 15,
+      item: 'finding',
+      type: 'finding',
+    };
+    const reportScope = {
+      kind: 'tracker',
+      connectionId: 'con_tracker_dev1',
+      connection: 'Acme dev',
+      reportId: 'rep_15',
+      number: 15,
+      item: 'report',
+      type: 'bug',
+    };
+    const reportDef = AutomationDefinition.parse(recipeDefinition(recipe));
+
+    const findingFixText = unlandedText(
+      { scope: findingScope, test: false, definition: findingDef },
+      findingRows({ fix: { state: 'failed' } }),
+      'failed',
+    );
+    expect(findingFixText).toContain('Acme dev finding #15');
+    expect(findingFixText).not.toContain('customer');
+
+    const findingFailedText = unlandedText(
+      { scope: findingScope, test: false, definition: findingDef },
+      findingRows({ ask: { state: 'failed', error: 'Timed out.' } }),
+      'failed',
+    );
+    expect(findingFailedText).toContain('Acme dev finding #15');
+
+    const reportFixText = unlandedText(
+      { scope: reportScope, test: false, definition: reportDef },
+      rows({ fix: { state: 'failed' } }),
+      'failed',
+    );
+    expect(reportFixText).toContain('Acme dev #15');
+    expect(reportFixText).not.toContain('finding #15');
   });
 });
