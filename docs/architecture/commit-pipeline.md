@@ -2,6 +2,13 @@
 
 Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 
+## Table ownership
+
+Finance, mail triggers and help desk triggers own the operations on their tables. The server calls
+those modules from inside the existing command and passes its transaction for atomic work. Biome
+checks production imports of the Drizzle tables. The lint step also checks SQL for direct table names. Database infrastructure and test setup can use the
+schema directly. The write barrier applies independently of these import rules.
+
 ## The commit pipeline (`apps/server/src/commit/`)
 
 ```

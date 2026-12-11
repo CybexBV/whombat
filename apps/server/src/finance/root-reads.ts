@@ -16,6 +16,16 @@ export type RootFinanceBusiness = Pick<
   'id' | 'name' | 'legalName' | 'registrationId' | 'addresses' | 'matchByAddress' | 'version'
 >;
 
+const rootColumns = {
+  id: financeAdministrations.id,
+  name: financeAdministrations.name,
+  legalName: financeAdministrations.legalName,
+  registrationId: financeAdministrations.registrationId,
+  addresses: financeAdministrations.addresses,
+  matchByAddress: financeAdministrations.matchByAddress,
+  version: financeAdministrations.version,
+};
+
 export function toRootFinanceBusiness(row: RootFinanceBusiness): RootFinanceBusiness {
   return {
     id: row.id,
@@ -46,20 +56,11 @@ export async function listFinanceBusinessesForRoot(
   db: Db | Tx,
   burrowId: string,
 ): Promise<RootFinanceBusiness[]> {
-  const rows = await db
-    .select({
-      id: financeAdministrations.id,
-      name: financeAdministrations.name,
-      legalName: financeAdministrations.legalName,
-      registrationId: financeAdministrations.registrationId,
-      addresses: financeAdministrations.addresses,
-      matchByAddress: financeAdministrations.matchByAddress,
-      version: financeAdministrations.version,
-    })
+  return db
+    .select(rootColumns)
     .from(financeAdministrations)
     .where(eq(financeAdministrations.burrowId, burrowId))
     .orderBy(asc(financeAdministrations.createdAt));
-  return rows.map(toRootFinanceBusiness);
 }
 
 /** One Finance business of the burrow for the root socket, or null when missing. */
@@ -69,20 +70,12 @@ export async function financeBusinessForRoot(
   administrationId: string,
 ): Promise<RootFinanceBusiness | null> {
   const [row] = await db
-    .select({
-      id: financeAdministrations.id,
-      name: financeAdministrations.name,
-      legalName: financeAdministrations.legalName,
-      registrationId: financeAdministrations.registrationId,
-      addresses: financeAdministrations.addresses,
-      matchByAddress: financeAdministrations.matchByAddress,
-      version: financeAdministrations.version,
-    })
+    .select(rootColumns)
     .from(financeAdministrations)
     .where(
       and(eq(financeAdministrations.burrowId, burrowId), eq(financeAdministrations.id, administrationId)),
     );
-  return row ? toRootFinanceBusiness(row) : null;
+  return row ?? null;
 }
 
 /** A test run's settings from the saved mail folders that are on: the mailbox with the most, each with its businesses. */
