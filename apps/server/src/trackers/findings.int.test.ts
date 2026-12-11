@@ -20,6 +20,7 @@ import { acceptAutomationPlan } from '../automations/plans';
 import { loadRunRow } from '../automations/store';
 import { createChannel } from '../channels/commands';
 import {
+  approvals,
   automationPlans,
   automations,
   catalogConnections,
@@ -31,6 +32,7 @@ import {
   trackerGrants,
   trackerItems,
 } from '../db/schema/index';
+import { tServer } from '../i18n/catalog';
 import { rootAnswer } from '../managed/root-socket';
 import { callTool } from '../mcp/server';
 import { trackerDispatchContext } from './access';
@@ -244,6 +246,76 @@ describe('proactive tracker findings', () => {
         FINDING_WITHDRAWN,
       ),
     ).toBe(true);
+  });
+
+  it('posts one short line and starts no second run or card when a finding reopens while its run waits or runs', async () => {
+    const autoId = await watchRecipe(tr.prodId);
+    await poll(tr.prodId);
+
+    const waitingFinding = prod.addFinding({ title: 'Worker pool exhausts connections' });
+    const runningFinding = prod.addFinding({ title: 'Cache refresh hangs' });
+    await poll(tr.prodId);
+    const waitingRun = await runForFinding(autoId, waitingFinding.id);
+    const runningRun = await runForFinding(autoId, runningFinding.id);
+
+    // Assess waitingFinding as a bug so it waits on a Fix it card; leave runningFinding waiting on its ask turn
+    await assess(waitingRun.id, bug({ summary: 'Connection leak in worker pool.' }));
+    const waitingApprovalId = step(await w.run(waitingRun.id), 'approve').approvalId as string;
+    expect((await card(waitingApprovalId)).approval.state).toBe('pending');
+    expect((await w.run(runningRun.id)).status).toBe('waiting');
+
+    const cameBack = tServer('en-GB', 'automations.finding.cameBack');
+    const [autoRow] = await w.services.db
+      .select({ principalId: automations.principalId })
+      .from(automations)
+      .where(eq(automations.id, autoId));
+    const pendingForAuto = () =>
+      w.services.db
+        .select()
+        .from(approvals)
+        .where(
+          and(
+            eq(approvals.burrowId, w.burrowId),
+            eq(approvals.requesterId, autoRow?.principalId as string),
+            eq(approvals.state, 'pending'),
+          ),
+        );
+
+    // Resolve and reopen waitingFinding while its Fix it card waits -> one line, no second run or card
+    prod.resolveFinding(waitingFinding.id);
+    await poll(tr.prodId);
+    prod.reopenFinding(waitingFinding.id);
+    await poll(tr.prodId);
+    expect(await w.runs(autoId)).toHaveLength(2);
+    const waitingCards = await pendingForAuto();
+    expect(waitingCards).toHaveLength(1);
+    expect(waitingCards[0]?.id).toBe(waitingApprovalId);
+    expect((await thread(waitingRun.id)).filter((m) => m.text === cameBack)).toHaveLength(1);
+
+    // Repeating with the same reopened count posts nothing more
+    prod.updateFinding(waitingFinding.id, (f) => {
+      f.occurrences += 3;
+    });
+    await poll(tr.prodId);
+    expect(await w.runs(autoId)).toHaveLength(2);
+    expect((await thread(waitingRun.id)).filter((m) => m.text === cameBack)).toHaveLength(1);
+
+    // Resolving and reopening a second time posts once more and still starts no second run or card
+    prod.resolveFinding(waitingFinding.id);
+    await poll(tr.prodId);
+    prod.reopenFinding(waitingFinding.id);
+    await poll(tr.prodId);
+    expect(await w.runs(autoId)).toHaveLength(2);
+    expect((await thread(waitingRun.id)).filter((m) => m.text === cameBack)).toHaveLength(2);
+    expect(await pendingForAuto()).toHaveLength(1);
+
+    // Reopening runningFinding while its initial look turn is still in flight -> one line, no second run
+    prod.resolveFinding(runningFinding.id);
+    await poll(tr.prodId);
+    prod.reopenFinding(runningFinding.id);
+    await poll(tr.prodId);
+    expect(await w.runs(autoId)).toHaveLength(2);
+    expect((await thread(runningRun.id)).filter((m) => m.text === cameBack)).toHaveLength(1);
   });
 
   it('settles the thread of a finding with nothing to do, and keeps a setup problem’s and a fix’s open', async () => {
