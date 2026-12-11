@@ -53,6 +53,9 @@
  *                                               may only look through it
  *   GET  /chat/threads/<msgId>                  read one chat thread: messages, dispatches, T3 watches, councils and
  *                                               linked project/plan/launches (read only)
+ *   GET  /chat/approvals/<apr_…>                an agent's ask: number, state, title, when it was decided
+ *   POST /chat/approvals/<apr_…>                answer it as the owner asked support to: `{decision: "approve"}` (the
+ *                                               card's “Yes, now”) or `{decision: "decline"}`, through the pipeline
  *   GET  /trackers/findings?connectionId=con_…  the mirrored monitoring findings and the connection's findings cursor
  *   POST /automations/plans                     draft an automation recipe as the box owner and post its plan card in
  *                                               a conversation: `{recipe, conversationId, …}` → `{automationId, planId}`
@@ -108,6 +111,7 @@ import { confirmStepLanded } from '../projects/landed';
 import { loadConversationRow } from '../read/conversations';
 import type { Services } from '../services';
 import { TRACKER_CATALOG_ID } from '../trackers/connection';
+import { approvalRootAnswer } from './approval-root';
 import { chatRootAnswer } from './chat-root';
 
 const MAX_BODY = 64 * 1024;
@@ -217,6 +221,8 @@ export async function rootAnswer(
   const { pathname, searchParams } = new URL(url, 'http://root');
   const parts = pathname.split('/').filter(Boolean);
   if (parts[0] === 'desk') return softwareRootAnswer(services, desk(), method, parts.slice(1), body);
+  if (parts[0] === 'chat' && parts[1] === 'approvals')
+    return approvalRootAnswer(services, method, parts.slice(2), body);
   if (parts[0] === 'chat') return chatRootAnswer(services, method, parts.slice(1));
   if (parts[0] === 'trackers') return trackerRootAnswer(services, method, parts.slice(1), searchParams);
   if (parts[0] === 'automations') return automationRootAnswer(services, method, parts.slice(1), body);
