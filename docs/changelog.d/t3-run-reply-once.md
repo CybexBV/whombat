@@ -1,1 +1,0 @@
-- An automation’s assistant no longer posts the same answer twice in a run’s thread.

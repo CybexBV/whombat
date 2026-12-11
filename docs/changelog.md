@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 11 December 2026
 
+- An automation’s assistant no longer posts the same answer twice in a run’s thread.
 - An automation that watches a report tracker for problems now reads them: before, it found none.
 - Projects handle newly added benchmark checks cleanly, apply stage changes when redrafting a stopped step and carry
   on right after Go ahead, and let you confirm a step that is already merged into the main branch so the project moves
