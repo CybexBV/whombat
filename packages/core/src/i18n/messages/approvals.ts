@@ -437,6 +437,8 @@ export const APPROVALS = splitPairs({
   'approval.cta.give': ['Give {label}', '{label} geven'],
   'approval.cta.approve': ['Approve', 'Goedkeuren'],
   'approval.cta.decline': ['Decline', 'Afwijzen'],
+  'approval.cta.fix': ['Fix it', 'Oplossen'],
+  'approval.cta.notNow': ['Not now', 'Niet nu'],
   'approval.attach': ['Attach “{name}” ({size} bytes)', '“{name}” bijvoegen ({size} bytes)'],
   'approval.content.message': ['MESSAGE', 'BERICHT'],
   'approval.content.command': ['COMMAND', 'OPDRACHT'],

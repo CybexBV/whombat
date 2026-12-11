@@ -5,7 +5,7 @@
  * tonight* means, then the answers, all with equal weight, in one order. Pure.
  */
 
-import type { Approval } from '../domain/approval.js';
+import type { Approval, ApprovalYes } from '../domain/approval.js';
 import { coreTranslator } from '../i18n/catalog.js';
 import { KEY_CATALOG, type KeyId, keyLabel } from '../keys/catalog.js';
 import {
@@ -152,9 +152,20 @@ export interface ApprovalAnswerChoice {
 
 /**
  * The answers in the one order every place uses, all of equal weight: *Yes, now* · *Yes, tonight* · *No* where a later
- * time is offered, *Yes, do it* · *No* where it isn't.
+ * time is offered, *Yes, do it* · *No* where it isn't — or *Fix it* · *Not now* when `yes === 'fix'`.
  */
-export function approvalAnswerChoices(offersLater: boolean, locale?: string | null): ApprovalAnswerChoice[] {
+export function approvalAnswerChoices(
+  offersLater: boolean,
+  locale?: string | null,
+  yes?: ApprovalYes,
+): ApprovalAnswerChoice[] {
+  if (yes === 'fix' && !offersLater) {
+    const tr = coreTranslator(locale);
+    return [
+      { key: 'now', label: tr.t('approval.cta.fix') },
+      { key: 'no', label: tr.t('approval.cta.notNow') },
+    ];
+  }
   const W = locale ? approvalAskWords(locale) : APPROVAL_ASK_WORDS;
   return offersLater
     ? [

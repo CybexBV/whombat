@@ -7,7 +7,7 @@
  */
 
 import { z } from 'zod';
-import { coreWords, tCore } from '../i18n/catalog.js';
+import { coreTranslator, coreWords, tCore } from '../i18n/catalog.js';
 import { languageScores } from '../i18n/guess.js';
 import { ConnectionId } from '../ids.js';
 import type { AutomationAssessment } from './automation.js';
@@ -56,9 +56,13 @@ export const TrackerRecipeWords = TrackerWords.extend({
 }).strict();
 export type TrackerRecipeWords = z.infer<typeof TrackerRecipeWords>;
 
-/** What a report is, as its reporter filed it. */
-export const TrackerItemKind = z.enum(['bug', 'feature']);
+/** What a tracker item is: a customer's bug report or feature request, or a monitoring finding. */
+export const TrackerItemKind = z.enum(['bug', 'feature', 'finding']);
 export type TrackerItemKind = z.infer<typeof TrackerItemKind>;
+
+/** Where a monitoring finding stands in the tracker. */
+export const TrackerFindingState = z.enum(['open', 'resolved', 'withdrawn']);
+export type TrackerFindingState = z.infer<typeof TrackerFindingState>;
 
 /**
  * The statuses a person sets with `tracker.update` (TA-15). Never `available` (the tracker's release tooling records
@@ -126,6 +130,85 @@ export function trackerPriorityLabels(
 
 export const TRACKER_PRIORITY_LABELS: Readonly<Record<string, string>> = trackerPriorityLabels('en');
 
+const TRACKER_FINDING_SEVERITY_KEYS = ['critical', 'warning', 'info'] as const;
+
+/** Known severities of a monitoring finding in words (`trackerFindingSeverityLabel` falls back for others). */
+export function trackerFindingSeverityLabels(
+  locale?: string | null,
+): Readonly<Record<(typeof TRACKER_FINDING_SEVERITY_KEYS)[number], string>> {
+  return coreWords(locale, 'tracker.finding.severity', TRACKER_FINDING_SEVERITY_KEYS);
+}
+
+export function trackerFindingSeverityLabel(severity: string, locale?: string | null): string {
+  const labels = trackerFindingSeverityLabels(locale) as Readonly<Record<string, string>>;
+  return labels[severity] ?? words(severity);
+}
+
+const TRACKER_FINDING_STATE_KEYS = ['open', 'resolved', 'withdrawn'] as const;
+
+/** States of a monitoring finding in words. */
+export function trackerFindingStateLabels(
+  locale?: string | null,
+): Readonly<Record<(typeof TRACKER_FINDING_STATE_KEYS)[number], string>> {
+  return coreWords(locale, 'tracker.finding.state', TRACKER_FINDING_STATE_KEYS);
+}
+
+export function trackerFindingStateLabel(state: string, locale?: string | null): string {
+  const labels = trackerFindingStateLabels(locale) as Readonly<Record<string, string>>;
+  return labels[state] ?? words(state);
+}
+
+const TRACKER_FINDING_SOURCE_KEYS = ['alert', 'failure', 'log', 'checkup'] as const;
+
+/** Known sources of a monitoring finding in words (`trackerFindingSourceLabel` falls back for others). */
+export function trackerFindingSourceLabels(
+  locale?: string | null,
+): Readonly<Record<(typeof TRACKER_FINDING_SOURCE_KEYS)[number], string>> {
+  return coreWords(locale, 'tracker.finding.source', TRACKER_FINDING_SOURCE_KEYS);
+}
+
+export function trackerFindingSourceLabel(source: string, locale?: string | null): string {
+  const labels = trackerFindingSourceLabels(locale) as Readonly<Record<string, string>>;
+  return labels[source] ?? words(source);
+}
+
+const TRACKER_FINDING_FIELD_KEYS = [
+  'severity',
+  'source',
+  'organization',
+  'firstSeen',
+  'lastSeen',
+  'occurrences',
+] as const;
+
+/** Localized field labels for a monitoring finding card/detail view. */
+export function trackerFindingFieldLabels(
+  locale?: string | null,
+): Readonly<Record<(typeof TRACKER_FINDING_FIELD_KEYS)[number], string>> {
+  return coreWords(locale, 'tracker.finding.field', TRACKER_FINDING_FIELD_KEYS);
+}
+
+/** “Finding” / “Bevinding” label for a finding item. */
+export function trackerFindingLabel(locale?: string | null): string {
+  return tCore(locale, 'tracker.finding.label');
+}
+
+/** “1 time” / “4 times” (“1 keer” / “4 keer”) for a finding's occurrences count. */
+export function trackerFindingOccurrencesText(count: number, locale?: string | null): string {
+  return coreTranslator(locale).tp('tracker.finding.occurrences', count);
+}
+
+/** What a finding belongs to: the organization's name, or “<product> itself” for a platform finding. */
+export function trackerFindingTargetLabel(
+  item: { organization: string | null; words?: Pick<TrackerWords, 'product'> },
+  locale?: string | null,
+): string {
+  const org = item.organization?.trim();
+  if (org) return org;
+  const product = item.words?.product?.trim() || unknownTrackerWords(locale).product;
+  return tCore(locale, 'tracker.finding.itself', { product });
+}
+
 /** “In progress”; a status this version doesn't know in the tracker's own words (`on_hold` → “On hold”). */
 export function trackerStatusLabel(status: string): string {
   return TRACKER_STATUS_LABELS[status] ?? words(status);
@@ -191,9 +274,28 @@ export const TrackerFixView = z.object({
 });
 export type TrackerFixView = z.infer<typeof TrackerFixView>;
 
+/** Finding details shown on `TrackerItemView` when `type === 'finding'` (session minor 131). */
+export const TrackerFindingView = z.object({
+  /** Severity as the tracker names it (`critical`, `warning`, `info`, …); `trackerFindingSeverityLabel` words it. */
+  severity: z.string().min(1).max(40),
+  /** Where the finding came from (`fleet`, `updates`, `platform`, …); `trackerFindingSourceLabel` words it. */
+  source: z.string().min(1).max(40),
+  /** Where the finding stands as last seen (`open`, `resolved`, `withdrawn`). */
+  state: TrackerFindingState,
+  /** When the tracker first saw this finding. */
+  firstSeenAt: Timestamp,
+  /** When the tracker last saw this finding. */
+  lastSeenAt: Timestamp,
+  /** How many times the tracker saw it. */
+  occurrences: z.number().int().min(0),
+  /** How many times it reopened after being resolved. */
+  reopened: z.number().int().min(0).default(0),
+});
+export type TrackerFindingView = z.infer<typeof TrackerFindingView>;
+
 /**
- * A run's report as people read it, live from its tracker (`tracker.item`, TA-14). The reporter's name and email are for
- * people only: no agent ever gets them (FB-F08). Everything the customer wrote is unverified.
+ * A run's report or finding as people read it, live from its tracker (`tracker.item`, TA-14). The reporter's name and
+ * email are for people only: no agent ever gets them (FB-F08). Everything the customer or monitoring wrote is unverified.
  */
 export const TrackerItemView = z.object({
   connectionId: ConnectionId,
@@ -205,6 +307,7 @@ export const TrackerItemView = z.object({
   number: z.number().int().positive(),
   title: z.string().max(300),
   type: TrackerItemKind,
+  /** The organization's name, or null (for a finding: `<product> itself`). */
   organization: z.string().max(200).nullable(),
   /** `production` or `development` (from the diagnostics' origin), else null. */
   environment: z.string().max(100).nullable(),
@@ -229,6 +332,8 @@ export const TrackerItemView = z.object({
     .nullable(),
   /** The fix Whombat follows for it (0.75, TA-29), null without one. */
   fix: TrackerFixView.nullable().default(null),
+  /** Finding details when `type === 'finding'` (session minor 131); null or absent for customer reports. */
+  finding: TrackerFindingView.nullable().optional(),
 });
 export type TrackerItemView = z.infer<typeof TrackerItemView>;
 

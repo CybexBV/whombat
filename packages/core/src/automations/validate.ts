@@ -303,10 +303,16 @@ export function parseAutomationExport(
   return problems.length ? { ok: false, problems } : { ok: true, file: parsed.data };
 }
 
-/** Which reports a tracker trigger listens to: any (`report`), only bugs (`bug`) or only feature requests (`feature`). */
-export function trackerItemKind(kinds: readonly string[] | undefined): 'report' | 'bug' | 'feature' {
+/**
+ * Which items a tracker trigger listens to: any report (`report`), only bugs (`bug`), only feature requests
+ * (`feature`), or monitoring findings (`finding`).
+ */
+export function trackerItemKind(
+  kinds: readonly string[] | undefined,
+): 'report' | 'bug' | 'feature' | 'finding' {
   const set = new Set(kinds ?? ['bug', 'feature']);
   if (set.size !== 1) return 'report';
+  if (set.has('finding')) return 'finding';
   return set.has('bug') ? 'bug' : 'feature';
 }
 

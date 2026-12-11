@@ -43,6 +43,7 @@ export const RECIPES = splitPairs({
   'recipe.tracker.item.report': ['report', 'melding'],
   'recipe.tracker.item.bug': ['bug report', 'bugmelding'],
   'recipe.tracker.item.feature': ['feature request', 'functieverzoek'],
+  'recipe.tracker.item.finding': ['finding', 'bevinding'],
   'recipe.tracker.writesBack': [
     'writes the assessment back to {product}',
     'schrijft de beoordeling terug naar {product}',
@@ -52,6 +53,10 @@ export const RECIPES = splitPairs({
   'recipe.tracker': [
     'When a new {item} arrives in {connection}, {does} in {room}{also}{fix}.',
     'Als er een nieuwe {item} binnenkomt in {connection}, {does} in {room}{also}{fix}.',
+  ],
+  'recipe.tracker.finding': [
+    'When {connection} finds a problem, {does} in {room}{fix}.',
+    'Als {connection} een probleem vindt, {does} in {room}{fix}.',
   ],
   'recipe.tracker.unknown': ['a tracker connection', 'een trackerkoppeling'],
   'recipe.mail': [

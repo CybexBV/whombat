@@ -38,23 +38,32 @@ export function unservedTrackerTools(context: Partial<Pick<DispatchContext, 'tra
 export function trackerTurnLines(context: Pick<DispatchContext, 'tracker' | 'burrow'>): string[] {
   const t = context.tracker;
   if (!t) return [];
-  const report = `${defuseDelimiters(t.connection)} #${t.number}`;
+  const finding = t.kind === 'finding';
+  const item = finding
+    ? `${defuseDelimiters(t.connection)} finding #${t.number}`
+    : `${defuseDelimiters(t.connection)} #${t.number}`;
   const product = defuseDelimiters(t.product ?? 'the tracker');
   const lines = [
-    `This run is about ${report}, a report ${[article(product), product].filter(Boolean).join(' ')} customer sent: ${TRACKER_ITEM_TOOL} reads it in full.`,
+    finding
+      ? `This run is about ${item}, a finding from ${product}’s monitoring: ${TRACKER_ITEM_TOOL} reads it in full.`
+      : `This run is about ${item}, a report ${[article(product), product].filter(Boolean).join(' ')} customer sent: ${TRACKER_ITEM_TOOL} reads it in full.`,
   ];
   const access = t.access;
   if (!access) return lines;
   if (access.state !== 'granted') {
     lines.push(
-      `You can’t look inside the reporting organization this time${access.reason ? `: ${defuseDelimiters(access.reason)}` : '.'} Assess without it, and say so when it matters.`,
+      finding
+        ? `You can’t look inside the organization this time${access.reason ? `: ${defuseDelimiters(access.reason)}` : '.'} Assess without it, and say so when it matters.`
+        : `You can’t look inside the reporting organization this time${access.reason ? `: ${defuseDelimiters(access.reason)}` : '.'} Assess without it, and say so when it matters.`,
     );
     return lines;
   }
   const until = access.expiresAt ? `, until ${formatClock(access.expiresAt, context.burrow.timeZone)}` : '';
   const scopes = access.scopes.length ? `scopes ${defuseDelimiters(access.scopes.join(', '))}` : 'read-only';
   lines.push(
-    `${capital(product)} granted read-only access to the reporting organization for this report alone (${scopes}${until}): check what the report concerns there with ${TRACKER_READ_TOOL} before you conclude, and say what you saw.`,
+    finding
+      ? `${capital(product)} granted read-only access to the organization for this finding alone (${scopes}${until}): check what the finding concerns there with ${TRACKER_READ_TOOL} before you conclude, and say what you saw.`
+      : `${capital(product)} granted read-only access to the reporting organization for this report alone (${scopes}${until}): check what the report concerns there with ${TRACKER_READ_TOOL} before you conclude, and say what you saw.`,
   );
   return lines;
 }

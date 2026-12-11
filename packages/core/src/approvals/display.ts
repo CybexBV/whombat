@@ -15,7 +15,13 @@
 
 import { COMMAND_SCOPES, type CommandScope } from '../commands/commands.js';
 import { commandDeclineCta, commandScopeLabels, isToolCategory } from '../commands/copy.js';
-import type { Approval, ApprovalAction, ApprovalActionType, ApprovalCondition } from '../domain/approval.js';
+import type {
+  Approval,
+  ApprovalAction,
+  ApprovalActionType,
+  ApprovalCondition,
+  ApprovalYes,
+} from '../domain/approval.js';
 import type { Tone } from '../domain/common.js';
 import { TEAM_REPORT_DRAFT_ACTION, teamReportDraftWords } from '../domain/team-reports.js';
 import { type CoreTranslator, coreTranslator } from '../i18n/catalog.js';
@@ -269,8 +275,10 @@ export interface ApprovalView {
   cta: string;
   /** Mobile primary button. */
   mobileCta: string;
-  /** The decline button: “Decline”, or “Don’t allow” for a command (AC-42). */
+  /** The decline button: “Decline”, “Not now” (`yes: 'fix'`), or “Don’t allow” for a command (AC-42). */
   declineCta: string;
+  /** How the card labels its yes/no buttons: `'fix'` (“Fix it” / “Not now”) or `'approve'`. */
+  yes: ApprovalYes;
   /**
    * A `run_command`'s allow buttons, in order (agent-computer.md AC-42): “Allow once”, “Allow for this task”, “Always
    * allow for Banjo”, each sending `approvals.decide` with its `scope`. Since 0.44 (Whombat resourceful-agents.md RA-06) a
@@ -942,6 +950,8 @@ export function approvalView(approval: Approval, ctx: ApprovalViewContext): Appr
   const approveAnd = allOthersMet
     ? tr.t('approval.cta.approveAnd', { base: v.base })
     : tr.t('approval.cta.advance');
+  const yes: ApprovalYes = approval.yes === 'fix' ? 'fix' : 'approve';
+  const fixCard = yes === 'fix';
   const askWords = approvalAskWords(locale);
 
   return {
@@ -955,15 +965,28 @@ export function approvalView(approval: Approval, ctx: ApprovalViewContext): Appr
     mobileLabel: label,
     pendingBorder: pending,
     kicker: tr.t('approval.kicker', { agent: upper(R) }),
-    cta: grant ? copy.title : scopeLabels ? scopeLabels.once : approveAnd,
-    mobileCta: grant
-      ? copy.title.length <= MOBILE_CTA_MAX_CHARS
+    cta: fixCard
+      ? tr.t('approval.cta.fix')
+      : grant
         ? copy.title
-        : tr.t('approval.cta.give', { label: grant.label })
-      : scopeLabels
-        ? scopeLabels.once
-        : tr.t('approval.cta.approve'),
-    declineCta: command ? commandDeclineCta(locale) : tr.t('approval.cta.decline'),
+        : scopeLabels
+          ? scopeLabels.once
+          : approveAnd,
+    mobileCta: fixCard
+      ? tr.t('approval.cta.fix')
+      : grant
+        ? copy.title.length <= MOBILE_CTA_MAX_CHARS
+          ? copy.title
+          : tr.t('approval.cta.give', { label: grant.label })
+        : scopeLabels
+          ? scopeLabels.once
+          : tr.t('approval.cta.approve'),
+    declineCta: fixCard
+      ? tr.t('approval.cta.notNow')
+      : command
+        ? commandDeclineCta(locale)
+        : tr.t('approval.cta.decline'),
+    yes,
     scopeChoices: onlyOnce
       ? null
       : scopeLabels
@@ -1013,7 +1036,11 @@ export function approvalView(approval: Approval, ctx: ApprovalViewContext): Appr
     why,
     ask:
       pending && EVERYDAY_ASKS.includes(approval.action.type)
-        ? { ...askWords, needs: tr.t('approval.ask.needs', { name: R }) }
+        ? {
+            ...askWords,
+            ...(fixCard ? { yes: tr.t('approval.cta.fix'), no: tr.t('approval.cta.notNow') } : {}),
+            needs: tr.t('approval.ask.needs', { name: R }),
+          }
         : null,
     lasting:
       pending && EVERYDAY_ASKS.includes(approval.action.type)

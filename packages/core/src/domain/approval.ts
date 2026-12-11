@@ -30,6 +30,10 @@ import {
 export const ApprovalState = z.enum(['pending', 'approved', 'declined']);
 export type ApprovalState = z.infer<typeof ApprovalState>;
 
+/** How the card's primary yes button reads: ordinary “Approve” (`approve`) or “Fix it” / “Not now” (`fix`). */
+export const ApprovalYes = z.enum(['approve', 'fix']);
+export type ApprovalYes = z.infer<typeof ApprovalYes>;
+
 /* ---------------------------------------------------------------------------------------------- */
 /* Actions: what happens when the approval goes through. Executors are a registry by `type`.        */
 /* ---------------------------------------------------------------------------------------------- */
@@ -450,6 +454,11 @@ export const Approval = z.object({
     .regex(/^[0-9a-f]{64}$/)
     .nullable()
     .optional(),
+  /**
+   * How the card labels its yes/no buttons: `'fix'` shows “Fix it” / “Not now” (watching tracker findings, session
+   * minor 131); absent or `'approve'` uses the ordinary approval labels.
+   */
+  yes: ApprovalYes.optional(),
   createdAt: Timestamp,
 });
 export type Approval = z.infer<typeof Approval>;
