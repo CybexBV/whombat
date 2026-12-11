@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 11 December 2026
 
+- On Android, scrolling a chat with many pictures no longer jumps past the messages after them, so a card waiting
+  for you there comes into view.
 - A light’s colour and warmth controls stop saying “Waiting” once the light is close enough to what you picked.
 - Month and year charts of a device’s history name the right day after the clocks go back.
 - When adding a Matter device fails for another reason, the app says what really went wrong.
