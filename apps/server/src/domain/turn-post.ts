@@ -80,6 +80,10 @@ export async function joinRepeatedPost(
     .orderBy(desc(messages.ord))
     .limit(1);
   if (!last || !(await sameTurnWords(ctx, last, post))) return null;
+  // A run outsiders started offers no buttons (`postMessage`), so the runner can't see its answer's buttons arrive and
+  // says it again: the same words are the message already there, as it is.
+  if (last.outsidersRun)
+    return { id: last.id, asks: last.asks, suggestions: last.suggestions, more: last.more?.hint ?? null };
   if (!last.finance && (await postedWithFinance(ctx.tx, post.turnId))) return null;
   const suggestions = mergedReplies(post.suggestions, last.suggestions);
   const more =
@@ -121,7 +125,6 @@ async function sameTurnWords(
     // A schedule's card joined it; any other card is a message of its own.
     (!last.card || last.card.kind === 'schedule') &&
     !last.attachmentIds.length &&
-    !last.outsidersRun &&
     !last.provenance;
   if (!fits) return false;
   // The words as they would be stored (`postMessage`): local links unlinked, mentions written the canonical way.
