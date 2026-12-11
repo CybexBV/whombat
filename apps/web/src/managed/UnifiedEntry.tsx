@@ -20,6 +20,7 @@ import { isAllPath } from '../features/unified/allContext';
 import { UnifiedApp } from '../features/unified/UnifiedApp';
 import { COPY } from '../i18n/managed';
 import { useWebI18n } from '../i18n/provider';
+import { AccountPasskeySection } from './AccountPasskey';
 import { wipeAllBrowserCache } from './browserCache';
 import type { DirectEnvironment, ManagedEnvironment } from './connect';
 import { forgetOnThisBrowser } from './forgetHere';
@@ -528,6 +529,16 @@ export function accountRoute({
         onSignOut={signOut}
         onDeleteAccount={() => navigate('/account/delete')}
         {...(onWhombats && { onWhombats })}
+        {...(keyPair && {
+          passkey: (
+            <AccountPasskeySection
+              env={env}
+              keyPair={keyPair}
+              registry={registry ?? createRegistry(cloud.account.accountId)}
+              navigate={navigate}
+            />
+          ),
+        })}
       />
     );
   if (path === '/add' || path === '/link') {
