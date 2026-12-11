@@ -243,7 +243,7 @@ const FEATURE_DECISION_LINE =
   'A feature request (something the product doesn’t do yet) goes to a person to decide: also report value, valueWhy, approvedReply, declineReason and declinedReply (their descriptions say how), and let reply only thank them and say they hear once it is decided — when the report below says what the team decided, answer in line with that. When you can’t judge it without more from them, ask in reply with replyAsks and leave value out; something it already does is a question you answer.';
 
 /** Where the agent works and what to keep in mind, added to the instructions (not editable). */
-function promptContext(recipe: AutomationRecipe): string {
+function promptContext(recipe: AutomationRecipe, words: EarlierRecipeWords | 'today'): string {
   const lines: string[] = [];
   const when = recipe.when;
   if (when.kind === 'github') {
@@ -283,6 +283,7 @@ function promptContext(recipe: AutomationRecipe): string {
         assesses: assesses(recipe),
         reportAssessmentLine: REPORT_ASSESSMENT_LINE,
         honestFixLine: HONEST_FIX_LINE,
+        settles: words !== 'finding-without-settle',
       }),
     );
   } else if (when.kind === 'tracker') {
@@ -454,6 +455,7 @@ function normalized(recipe: AutomationRecipe): AutomationRecipe {
  * `review-every-finding`: the T3 Code fix and review steps before a review's findings were marked blocking or later.
  * `card-without-the-change`: the fix's approval card before it named the change (a tracker report's by its title, not
  * the customer's) and said what changes.
+ * `finding-without-settle`: a finding's look before “nothing to do” was reported with `closes`, which settles its thread.
  */
 export const EARLIER_RECIPE_WORDS = [
   'fix-in-a-new-thread',
@@ -461,6 +463,7 @@ export const EARLIER_RECIPE_WORDS = [
   'before-same-fault',
   'review-every-finding',
   'card-without-the-change',
+  'finding-without-settle',
 ] as const;
 export type EarlierRecipeWords = (typeof EARLIER_RECIPE_WORDS)[number];
 
@@ -479,7 +482,7 @@ export function recipeDefinition(
   const prs = when.kind === 'github' && when.events.some(isPrEvent);
   // The context holds the rules and, last, what the item says: when both don't fit a step's prompt, the person's own
   // instructions are cut, never the rules or the item (TA-56).
-  const context = promptContext(recipe);
+  const context = promptContext(recipe, words);
   const room = Math.max(0, STEP_PROMPT_MAX - context.length - 2);
   const prompt = room > 0 ? `${recipe.instructions.slice(0, room).trim()}\n\n${context}` : context;
   const mailProposes = when.kind === 'mail';
@@ -726,10 +729,14 @@ export function recipeHasEarlierWords(definition: AutomationDefinition | null | 
   const recipe = definition.recipe;
   const current = normalizedDefinition(definition);
   const stored = canonicalJson(current);
+  const todays = AutomationDefinitionSchema.safeParse(recipeDefinition(recipe));
+  const todaysOwn = todays.success ? canonicalJson(todays.data) : null;
   return [...EARLIER_RECIPE_WORDS, 'today' as const].some((words) => {
     const made = AutomationDefinitionSchema.safeParse(recipeDefinition(recipe, words));
     if (!made.success) return false;
     const own = canonicalJson(made.data);
+    // Words an earlier version wrote the same as today for this recipe (a finding's look, for a report) aren't earlier.
+    if (words !== 'today' && own === todaysOwn) return false;
     if (own === stored) return words !== 'today';
     return own === canonicalJson(cutLike(current, made.data, recipe.instructions));
   });
@@ -1273,8 +1280,10 @@ function fixSteps(
   // unpushed. The words with up to three reviews, pushing only on approval of the last commit, are `review-rounds`.
   // A reviewer at its highest effort always finds something, so today's reviewer marks each finding Blocking or Later
   // and only blocking ones hold a fix up; the later ones are written down for the pull request. The words where every
-  // finding held it up are `review-every-finding`. `card-without-the-change` differs from today only in the card.
-  const marked = words === 'today' || words === 'card-without-the-change';
+  // finding held it up are `review-every-finding`. `card-without-the-change` differs from today only in the card,
+  // `finding-without-settle` only in the look.
+  const todays = words === 'today' || words === 'finding-without-settle';
+  const marked = todays || words === 'card-without-the-change';
   const oneReview = marked || words === 'review-every-finding' || words === 'before-same-fault';
   const maxRounds = oneReview ? (recipe.t3Review?.maxRounds ?? 1) : 1;
   const afterReview = marked
@@ -1326,7 +1335,7 @@ function fixSteps(
       : ' End your reply with one line for the customer, in the language they wrote in: “For the customer (fixed): …”, or “For the customer (partly fixed): …” when part of what they reported is still open — one or two sentences on what changes for them and anything they must do, said as it is once the change reaches them (“The Diagnostics section has a Download button”, not “will get”), with no file names, code or links.';
   // The card says what a yes is for: a tracker report's change by its own title (the customer's words name the
   // problem, in their language and cut short), and first of all what changes, then what the agent found.
-  const namesTheChange = words === 'today';
+  const namesTheChange = todays;
   const offer = `{{steps.ask.assessment.offer}} ${item}: ${tracker && namesTheChange ? '{{steps.ask.assessment.prTitle}}' : '{{trigger.title}}'}`;
   const asks = namesTheChange
     ? [

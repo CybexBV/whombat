@@ -10,6 +10,7 @@
  * - live fix tells the person in one line in the run's thread, never the customer, and `releaseFor` never applies
  * - recurrence after a live fix tells the new run's look which fix went live and when
  * - root socket `GET /trackers/findings` and `POST /automations/plans`
+ * - a finding with nothing to do settles its run's thread in a channel; a setup problem or a fix keeps it open
  */
 import { type AutomationRecipeInput, type AutomationRun, recipeInstructions } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
@@ -17,6 +18,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createAutomation, deleteAutomation } from '../automations/commands';
 import { acceptAutomationPlan } from '../automations/plans';
 import { loadRunRow } from '../automations/store';
+import { createChannel } from '../channels/commands';
 import {
   automationPlans,
   automations,
@@ -242,6 +244,42 @@ describe('proactive tracker findings', () => {
         FINDING_WITHDRAWN,
       ),
     ).toBe(true);
+  });
+
+  it('settles the thread of a finding with nothing to do, and keeps a setup problem’s and a fix’s open', async () => {
+    const { conversationId } = await w.ok(IDS.mara, createChannel, { name: 'acme-watch' });
+    const autoId = await watchRecipe(tr.prodId, { conversationId });
+    await poll(tr.prodId);
+    const noise = prod.addFinding({ title: 'Two installs needed a second try' });
+    const setup = prod.addFinding({ title: 'The Nest’s disk is almost full' });
+    const fault = prod.addFinding({ title: 'Sync loop times out' });
+    await poll(tr.prodId);
+    const nothing = { kind: 'not_a_bug', recommends: 'nothing', fixPlan: '', title: '' } as const;
+    const runs = {
+      noise: await runForFinding(autoId, noise.id),
+      setup: await runForFinding(autoId, setup.id),
+      fault: await runForFinding(autoId, fault.id),
+    };
+    await assess(runs.noise.id, bug({ ...nothing, closes: true }), 'Nothing to fix: both ended up fine.');
+    await assess(
+      runs.setup.id,
+      bug({ ...nothing, closes: false }),
+      'The Nest’s disk is full: clear old images.',
+    );
+    await assess(runs.fault.id, bug(), 'The sync loop gives up too soon.');
+
+    const root = async (runId: string) => {
+      const run = await loadRunRow(w.services.db, runId);
+      expect(run.conversationId).toBe(conversationId);
+      const [m] = await w.services.db
+        .select({ settledHow: messages.settledHow })
+        .from(messages)
+        .where(eq(messages.id, run.threadRootId as string));
+      return { status: run.status, settledHow: m?.settledHow ?? null };
+    };
+    expect(await root(runs.noise.id)).toEqual({ status: 'succeeded', settledHow: 'resolved' });
+    expect(await root(runs.setup.id)).toEqual({ status: 'succeeded', settledHow: null });
+    expect(await root(runs.fault.id)).toEqual({ status: 'waiting', settledHow: null });
   });
 
   it('supports grants, tracker_item, tracker_read, and refuses tracker write/send for findings', async () => {

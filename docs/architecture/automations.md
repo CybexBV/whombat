@@ -290,7 +290,8 @@ published automation details read their definition and publisher from one versio
   feature decisions and unattended fixing, fences monitoring data in `[[finding …]] … [[/finding]]`, reads the finding
   with `tracker_item` and the organization with `tracker_read` when granted (refusing tracker writes and customer replies
   on findings), asks with a “Fix it” / “Not now” approval card (`request_approval.yes: 'fix'`), and names the finding in
-  its pull request marker (`whombat-tracker-finding`). When a finding's fix goes live where the organization is (or in
+  its pull request marker (`whombat-tracker-finding`). A look that finds nothing to do reports `closes: true`, and when
+  its run succeeds the run's thread settles at once (`resolved`, `steps/state.ts`); a setup problem or a fix stays open. When a finding's fix goes live where the organization is (or in
   that environment for a platform finding), `trackers/fixes.ts` tells the person in one line in the run's thread — never
   the customer, and `releaseFor` never applies; if the finding later comes back, the new run's look is told which fix
   went live and when. Maintainers can inspect mirrored findings (`GET /trackers/findings?connectionId=…`) and draft a

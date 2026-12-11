@@ -15,6 +15,7 @@ import {
   isFindingRecipe,
   RequestApprovalStep,
   recipeDefinition,
+  recipeHasEarlierWords,
   recipeInstructions,
   recipeIsCurrent,
   recipeName,
@@ -22,6 +23,7 @@ import {
   recipeProblem,
   recipeSentence,
   recipeSentenceIn,
+  recipeWithTodaysWords,
   TRACKER_FINDING_PR_MARKER,
   TrackerItemKind,
   TrackerItemView,
@@ -202,6 +204,27 @@ describe('tracker findings: watch recipe validation and definition', () => {
     // Round-trips cleanly and counts as current
     expect(recipeOf(def)).toBeTruthy();
     expect(recipeIsCurrent(def)).toBe(true);
+  });
+
+  it('asks for closes on nothing to do, and a watch made before takes those words by itself', () => {
+    for (const r of [fixingFindingRecipe(), baseFindingRecipe()]) {
+      const today = AutomationDefinition.parse(recipeDefinition(r));
+      const before = AutomationDefinition.parse(recipeDefinition(r, 'finding-without-settle'));
+      const look = (d: AutomationDefinition) => {
+        const ask = d.steps.find((s) => s.id === 'ask');
+        return ask?.kind === 'dispatch_agent' ? ask.prompt : '';
+      };
+      expect(look(today)).toContain('closes true');
+      expect(look(before)).not.toContain('closes');
+      // Only the look differs.
+      expect({ ...before, steps: before.steps.filter((s) => s.id !== 'ask') }).toEqual({
+        ...today,
+        steps: today.steps.filter((s) => s.id !== 'ask'),
+      });
+      expect(recipeIsCurrent(before)).toBe(false);
+      expect(recipeHasEarlierWords(before)).toBe(true);
+      expect(recipeWithTodaysWords(before)).toEqual(today);
+    }
   });
 
   it('keeps pre-existing report definitions without request_approval.yes current', () => {

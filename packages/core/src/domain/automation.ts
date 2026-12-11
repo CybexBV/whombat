@@ -461,14 +461,15 @@ export const ReportAssessmentInput = AutomationAssessment.extend({
     'For a duplicate: the number of the earlier open report it repeats, as your tools list it; else null.',
   ),
   /**
-   * The report is finished, so the customer's reply closes it in the tracker (TA-54). Kept on the step beside the
-   * assessment, not in it: older apps read the assessment strictly.
+   * The report is finished, so the customer's reply closes it in the tracker (TA-54); for a monitoring finding, nothing
+   * needs doing, so its run's thread settles. Kept on the step beside the assessment, not in it: older apps read the
+   * assessment strictly.
    */
   closes: z
     .boolean()
     .default(false)
     .describe(
-      'true when the report is finished and your reply says so: the customer asked to close it or says it is solved, you fully answered their question, it repeats an open report you name in duplicateOf, or it is a test or not about the product. Your reply then closes it; they can still write back. Never when you recommend a change, never with replyAsks.',
+      'true when the report is finished and your reply says so: the customer asked to close it or says it is solved, you fully answered their question, it repeats an open report you name in duplicateOf, or it is a test or not about the product. Your reply then closes it; they can still write back. For a monitoring finding: true when nothing needs doing (expected, noise, or already over). Never when you recommend a change, never with replyAsks.',
     ),
   language: AutomationAssessment.shape.language.describe(
     'The language the customer wrote in, as a two-letter code: nl, en, de …',
