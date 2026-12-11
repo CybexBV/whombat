@@ -3,6 +3,7 @@
  * inverter/charger off”) and what Done recently says it did (“Turned the inverter/charger off”). The Undo comes from the
  * write's own answer (`adapter.ts`), made from what the GX showed before and after it.
  */
+import { VICTRON_EVCS_MODES } from '@whombat/core/devices/victron';
 import type { CallWords } from '../connections/adapters/index';
 import type { PreparedChange } from '../connections/changes';
 import {
@@ -37,7 +38,7 @@ const MODE_WORDS: Readonly<Record<string, string>> = {
   standby: 'to standby',
 };
 
-const EV_MODES: ReadonlySet<string> = new Set(['manual', 'auto', 'scheduled']);
+const EV_MODES: ReadonlySet<string> = new Set(VICTRON_EVCS_MODES);
 
 const ESS_WORDS: Readonly<Record<string, string>> = {
   optimized_batterylife: 'Optimized with BatteryLife',

@@ -191,9 +191,12 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   address and credentials (`callTarget`), a service the entity's domain or features don't offer is refused, and a
   lock or alarm that needs a code is left to Home Assistant. Smart home triggers follow its entities on one live
   socket per connection (automations.md).
-- **Victron Energy** (`apps/server/src/victron/`, `things/kinds/home/victron*.ts`): two catalog entries over Modbus TCP
+- **Victron Energy** (`packages/core/src/devices/victron.ts`, `apps/server/src/victron/`, `things/kinds/home/victron*.ts`): two catalog entries over Modbus TCP
   on the person's network, a GX device with every device behind it (`victron`) and an EV Charging Station on its own
-  (`victron_evcs`). Registers come from Victron's own list, pinned and generated (`registers.gen.ts`); a scan finds the
+  (`victron_evcs`). Dependency-free shared read-only device knowledge lives in `@whombat/core/devices/victron`
+  (common GX and EVCS register definitions, canonical units, pure wire decoding, mode/state/EVCS status tables,
+  product and firmware decoding, fault classifications and hardware bounds, shared with Whombat Home). The full GX
+  register catalog comes from Victron's own list, pinned and generated (`registers.gen.ts`); a scan finds the
   devices by unit id and is kept per connection, and a device that stops answering stays listed as missing. Its
   controls (modes, limits, ESS, relays, generator, EV charging) are the only writes, read back and asked first; the
   write's own answer makes the Undo from what the GX showed before and after (`CallOutput.change`), which runs only on

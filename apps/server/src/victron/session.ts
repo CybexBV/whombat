@@ -8,6 +8,12 @@
  * A write that times out after it was sent may have arrived: it is read back once, and when that doesn't settle it the
  * call says so (`ConnectionOutcomeUnknownError`) and is never sent again by itself.
  */
+import {
+  VICTRON_GX_SYSTEM_UNIT,
+  VICTRON_MODBUS_EXCEPTION_NO_ADDRESS,
+  VICTRON_MODBUS_EXCEPTION_NOT_THERE,
+  VICTRON_MODBUS_PORT,
+} from '@whombat/core/devices/victron';
 import { externalEffect } from '../commit/scope';
 import { connectionDialAddress, keepSendingTo } from '../connections/http';
 import { ConnectionOutcomeUnknownError } from '../connections/request';
@@ -25,7 +31,7 @@ export function modbusPort(baseUrl: string): number {
     baseUrl,
   )?.[1];
   const n = port === undefined ? NaN : Number(port);
-  return Number.isInteger(n) && n > 0 && n < 65_536 ? n : 502;
+  return Number.isInteger(n) && n > 0 && n < 65_536 ? n : VICTRON_MODBUS_PORT;
 }
 
 /** Why a Victron call didn't work, in a sentence for the agent and the person. */
@@ -47,9 +53,9 @@ export class VictronError extends Error {
 }
 
 /** The GX answered that no device of that kind is at that unit id (exception 10, “gateway path unavailable”). */
-export const NOT_THERE = 10;
+export const NOT_THERE = VICTRON_MODBUS_EXCEPTION_NOT_THERE;
 /** The GX doesn't have that register (older firmware), or refuses a write to it (exception 2). */
-export const NO_ADDRESS = 2;
+export const NO_ADDRESS = VICTRON_MODBUS_EXCEPTION_NO_ADDRESS;
 
 export interface ModbusLink {
   /** FC3 at `unit`. Rejects with `ModbusError` (`exception` with its code) as the device answered. */
@@ -154,7 +160,7 @@ export async function withModbus<T>(
           client = await ModbusTcpClient.connect({
             host: address,
             port,
-            unitId: options.unitId ?? 100,
+            unitId: options.unitId ?? VICTRON_GX_SYSTEM_UNIT,
             timeoutMs,
             connectTimeoutMs: Math.min(timeoutMs, 3000),
           });

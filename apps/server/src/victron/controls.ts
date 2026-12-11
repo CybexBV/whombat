@@ -7,6 +7,23 @@
  * stay untouched, a system under external control keeps its ESS settings, and nothing writes the GX's resets,
  * restores or schedules.
  */
+import {
+  decodeVictronBatteryLifeMode,
+  decodeVictronDeviceEssMode,
+  decodeVictronEvcsMode,
+  isVictronPhoenixInverter,
+  reconcileVictronGridSetpoint,
+  VICTRON_BATTERYLIFE_WRITE_CODES,
+  VICTRON_DEVICE_ESS_MODE_CODES,
+  VICTRON_EVCS_EARTH_FAULT_CODES,
+  VICTRON_EVCS_MIN_CURRENT_A,
+  VICTRON_EVCS_WELDED_CONTACTS_CODE,
+  VICTRON_GRID_SETPOINT_EXACT_MAX_W,
+  VICTRON_HUB4_MODE_CODES,
+  VICTRON_NO_LIMIT_RAW,
+  VICTRON_SERVICE_MODES,
+  type VictronModeTable,
+} from '@whombat/core/devices/victron';
 import { ConnectionArgumentError, ConnectionOutcomeUnknownError } from '../connections/request';
 import { GX_UNIT, victronKind } from './devices';
 import { rawOf, registersFor, type VictronRegister, VictronValueError, wordsFor } from './map';
@@ -68,48 +85,22 @@ export interface Control {
   listedAs?: { gx: string; device?: string };
 }
 
-type ModeTable = Readonly<Record<string, number>>;
-
-const INVERTER_CHARGER: ModeTable = { on: 3, off: 4, charger_only: 1, inverter_only: 2 };
+type ModeTable = VictronModeTable;
 
 /**
  * Inverter and charger modes by service: the words Whombat uses and the GX's numbers. The `inverter` service's table is
  * the Phoenix inverters' (on 2, off 4, eco 5): an Inverter RS on the same service numbers its modes as an
- * inverter/charger does (2 is inverter only, 3 on), so its mode is offered only for a Phoenix (`phoenix`).
+ * inverter/charger does (2 is inverter only, 3 on), so its mode is offered only for a Phoenix (`isVictronPhoenixInverter`).
  */
-export const MODES: Readonly<Record<string, ModeTable>> = {
-  vebus: INVERTER_CHARGER,
-  multi: INVERTER_CHARGER,
-  inverter: { on: 2, off: 4, eco: 5 },
-  charger: { on: 1, off: 0 },
-  solarcharger: { on: 1, off: 4 },
-  alternator: { on: 1, off: 4 },
-  dcdc: { on: 1, off: 4 },
-  battery: { on: 3, standby: 252 },
-};
-
-/** Victron's VE.Direct Phoenix inverters: product ids 0xA2xx in the VE.Direct protocol's list. */
-const phoenix = (productId: number | null) =>
-  productId !== null && productId >= 0xa200 && productId <= 0xa2ff;
+export const MODES: Readonly<Record<string, ModeTable>> = VICTRON_SERVICE_MODES;
 
 const modeWord = (table: ModeTable | undefined, raw: number): string | null =>
   Object.entries(table ?? {}).find(([, n]) => n === raw)?.[0] ?? null;
 
 /** ESS on the GX: the BatteryLife state's numbers as Victron's own screens write and read them. */
-const ESS_WRITE = { optimized_batterylife: 1, optimized: 10, keep_charged: 9 } as const;
-function essWord(raw: number): string | null {
-  if (raw >= 1 && raw <= 8) return 'optimized_batterylife';
-  if (raw === 9) return 'keep_charged';
-  if (raw >= 10 && raw <= 12) return 'optimized';
-  // 0 is BatteryLife unused; anything else Whombat doesn't know.
-  return null;
-}
+const ESS_WRITE = VICTRON_BATTERYLIFE_WRITE_CODES;
 /** ESS on a Multi RS or an inverter/charger system: its own setting. */
-const DEVICE_ESS: Readonly<Record<string, number>> = {
-  optimized_batterylife: 0,
-  optimized: 1,
-  keep_charged: 2,
-};
+const DEVICE_ESS = VICTRON_DEVICE_ESS_MODE_CODES;
 const EXTERNAL = 'external_control';
 const lowerFirst = (s: string) => `${s.charAt(0).toLowerCase()}${s.slice(1)}`;
 
@@ -246,12 +237,12 @@ export const UNTOLD_TEXT =
   'Whombat couldn’t tell just now which device this is, so it leaves it alone. Look again in a moment.';
 
 /** An EV charger's or charging station's “welded contacts” status: its contacts may not open, so it may not have stopped. */
-export const EVCS_WELDED = 9;
+export const EVCS_WELDED = VICTRON_EVCS_WELDED_CONTACTS_CODE;
 /** Said while a charger reports welded contacts: Whombat changes nothing on it. */
 export const WELDED_TEXT =
   'It reports welded contacts, so Whombat leaves it alone. Don’t use it and call your installer.';
 /** Statuses where an EV charger found its earth connection failing or current leaking away: unsafe to touch or use. */
-export const EVCS_EARTH: ReadonlySet<number> = new Set([8, 11]);
+export const EVCS_EARTH: ReadonlySet<number> = VICTRON_EVCS_EARTH_FAULT_CODES;
 /** Said while a charger reports an earth fault: Whombat changes nothing on it. */
 export const EARTH_TEXT =
   'It reports an earth fault, so Whombat leaves it alone. Don’t use it and call your installer.';
@@ -404,13 +395,11 @@ function valueFrom(
     case 'input_limit':
       return scaled;
     case 'ess_mode':
-      return place.service === SETTINGS
-        ? essWord(raw)
-        : (Object.entries(DEVICE_ESS).find(([, n]) => n === raw)?.[0] ?? (raw === 3 ? EXTERNAL : null));
+      return place.service === SETTINGS ? decodeVictronBatteryLifeMode(raw) : decodeVictronDeviceEssMode(raw);
     case 'minimum_soc':
       return scaled;
     case 'grid_setpoint':
-      return setpointFrom(scaled, extra.setpointHigh ?? null).value;
+      return reconcileVictronGridSetpoint(scaled, extra.setpointHigh ?? null).value;
     case 'max_charge_current':
     case 'max_discharge_power':
     case 'max_feed_in':
@@ -420,7 +409,7 @@ function valueFrom(
     case 'dynamic_ess':
       return raw === 0 ? 'off' : raw === 1 ? 'auto' : raw === 4 ? 'node_red' : null;
     case 'ev_mode':
-      return raw === 0 ? 'manual' : raw === 1 ? 'auto' : raw === 2 ? 'scheduled' : null;
+      return decodeVictronEvcsMode(raw);
     case 'ev_current':
       return scaled;
     default:
@@ -428,25 +417,9 @@ function valueFrom(
   }
 }
 
-/**
- * The largest grid setpoint the exact register says and takes: the GX holds an int16 within −32 768…32 766, so either
- * end may be a larger value clipped. Past it, the coarse register says it to the nearest 100 W; Whombat writes only the
- * exact one, so every change it makes is one it can read back exactly.
- */
-const SETPOINT_EXACT = 32_765;
-
-/**
- * The grid setpoint from its exact register and its coarse twin (to the nearest 100 W). Past what the exact one holds,
- * a newer GX clips it and an older one wraps it round (+40 000 W reads −25 536 W): where the two disagree by more than
- * the coarse one's rounding, or the exact one is at its ends, the coarse one says it, only rounded.
- */
-function setpointFrom(exact: number, coarse: number | null): { value: number; rounded: boolean } {
-  const apart = coarse !== null && Math.abs(exact - coarse) >= 100;
-  if (apart || Math.abs(exact) > SETPOINT_EXACT) return { value: coarse ?? exact, rounded: true };
-  return { value: exact, rounded: false };
-}
+const SETPOINT_EXACT = VICTRON_GRID_SETPOINT_EXACT_MAX_W;
 /** The lowest current an EV charger takes (IEC 61851). */
-const EV_MIN_A = 6;
+const EV_MIN_A = VICTRON_EVCS_MIN_CURRENT_A;
 
 /**
  * Every control this system has now, with its value. Reads the GX's ESS settings at unit 100 when ESS runs, and each
@@ -515,7 +488,7 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
     const product = regOf(d.service, '/ProductId', words);
     // Another inverter than a Phoenix numbers its modes otherwise: its mode isn't offered.
     const modes =
-      d.service !== 'inverter' || phoenix(product ? rawIn(product, words) : null)
+      d.service !== 'inverter' || isVictronPhoenixInverter(product ? rawIn(product, words) : null)
         ? MODES[d.service]
         : undefined;
     const mode = modes ? at('mode', '/Mode') : null;
@@ -637,7 +610,7 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
     );
     const mode = regOf(SETTINGS, P.hub4Mode, words);
     const modeRaw = mode ? rawIn(mode, words) : null;
-    const external = modeRaw === 3;
+    const external = modeRaw === VICTRON_HUB4_MODE_CODES.external_control;
     const lock = gxEssLock(modeRaw);
     const locked = lock ? { locked: lock } : {};
     const at = (control: ControlId, path: string, prefer?: VictronRegister['type']): Place | null => {
@@ -649,7 +622,7 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
     if (state) {
       const raw = rawIn(state.reg, words);
       // A state Whombat can't name is left alone, like an ESS mode it doesn't know.
-      const unknown = !lock && (raw === null || essWord(raw) === null);
+      const unknown = !lock && (raw === null || decodeVictronBatteryLifeMode(raw) === null);
       add(state, raw, {
         values: Object.keys(ESS_WRITE),
         ...(external ? { value: EXTERNAL } : {}),
@@ -677,7 +650,7 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
       const highRaw = high ? rawIn(high, words) : null;
       const lowRaw = rawIn(low, words);
       const highW = high && highRaw !== null ? highRaw / high.scale : null;
-      const rounded = lowRaw !== null && setpointFrom(lowRaw, highW).rounded;
+      const rounded = lowRaw !== null && reconcileVictronGridSetpoint(lowRaw, highW).rounded;
       add(
         {
           control: 'grid_setpoint',
@@ -754,8 +727,11 @@ export function evChargerControlled(words: ReadonlyMap<VictronRegister, number[]
 
 /** Why ESS on the GX can't be changed: external control (Hub4 mode 3), or a mode Whombat doesn't know (only 1 and 2). */
 function gxEssLock(hub4Mode: number | null): string | null {
-  if (hub4Mode === 3) return EXTERNAL_TEXT;
-  return hub4Mode === 1 || hub4Mode === 2 ? null : ESS_UNKNOWN_TEXT;
+  if (hub4Mode === VICTRON_HUB4_MODE_CODES.external_control) return EXTERNAL_TEXT;
+  return hub4Mode === VICTRON_HUB4_MODE_CODES.phase_compensation ||
+    hub4Mode === VICTRON_HUB4_MODE_CODES.no_phase_compensation
+    ? null
+    : ESS_UNKNOWN_TEXT;
 }
 
 /** The same for a Multi RS's own ESS mode. */
@@ -991,7 +967,7 @@ function rawFor(
         reg,
         c.service === SETTINGS
           ? ESS_WRITE[value as keyof typeof ESS_WRITE]
-          : (DEVICE_ESS[value as string] as number),
+          : DEVICE_ESS[value as keyof typeof DEVICE_ESS],
       );
     case 'grid_setpoint':
       if (Math.abs(value as number) > SETPOINT_EXACT)
@@ -1006,7 +982,7 @@ function rawFor(
       if (value !== 'none') return w(reg, value as number);
       if (reg.scale !== 1)
         throw new ConnectionArgumentError('value: this GX can’t remove that limit over Modbus.');
-      return w(reg, -1);
+      return w(reg, VICTRON_NO_LIMIT_RAW);
     case 'feed_in_ac':
       return w(reg, value ? 0 : 1);
     case 'dynamic_ess':
@@ -1295,7 +1271,7 @@ async function shownNow(
   const setpointHigh = place.high && high !== null ? high / place.high.scale : null;
   return {
     value: valueFrom(place, raw, { setpointHigh }),
-    rounded: raw !== null && setpointFrom(raw, setpointHigh).rounded,
+    rounded: raw !== null && reconcileVictronGridSetpoint(raw, setpointHigh).rounded,
     words,
   };
 }

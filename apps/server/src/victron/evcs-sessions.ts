@@ -6,6 +6,7 @@
  * plugged in and out between two reads is missed, and a start is “about”: the first read less the charging time, which
  * stops while charging pauses.
  */
+import { VICTRON_EVCS_DISCONNECTED_CODE } from '@whombat/core/devices/victron';
 import { and, desc, eq, gte, lt } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { burrows, catalogConnections, type EvcsSessionRow, evcsSessions } from '../db/schema/index';
@@ -27,7 +28,7 @@ export type SessionStep =
   | { kind: 'insert'; row: StoredSession; closeLast?: Date };
 
 /** The station's status with no car. */
-const DISCONNECTED = 0;
+const DISCONNECTED = VICTRON_EVCS_DISCONNECTED_CODE;
 /** The station says energy in 0.01 kWh. */
 const KWH_EPSILON = 0.005;
 /** How long sessions are kept: a year of months and a little. */
