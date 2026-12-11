@@ -14,10 +14,10 @@ import type {
   DelegationTaskState,
   WorkKind,
 } from '@whombat/core';
-import { sql } from 'drizzle-orm';
+import { getTableColumns, sql } from 'drizzle-orm';
 import { boolean, index, integer, jsonb, pgTable, primaryKey, text } from 'drizzle-orm/pg-core';
 import { attachments } from './attachments';
-import { ts, withoutLeftovers } from './common';
+import { ts } from './common';
 import { catalogConnections } from './connections-catalog';
 import { conversations } from './conversations';
 import { type CouncilAreaRow, councils } from './councils';
@@ -55,12 +55,6 @@ export const delegations = pgTable(
     pullRequests: boolean('pull_requests').notNull().default(true),
     /** Whether Whombat integrates and merges the finished work automatically. */
     merge: boolean('merge').notNull().default(false),
-    /**
-     * Left from the removed repository delivery (docs/decisions/fast-testing.md); nothing reads or writes it. Production's
-     * runtime still reads it with the whole row, so it goes in the first release after one without that reaches
-     * Production (docs/decisions/tidy-dead-code.md).
-     */
-    delivery: jsonb('delivery'),
     /** Batch integration checks the combined work before it reaches the default branch. */
     integrationMode: text('integration_mode').$type<'batch' | 'legacy'>().notNull().default('batch'),
     /** The council whose agreed plan it carries out (council.md CNL-60). */
@@ -94,9 +88,8 @@ export const delegations = pgTable(
   ],
 );
 
-/** Every column of `delegations` but the leftover `delivery`: read and return whole rows with these. */
-export const delegationColumns = withoutLeftovers(delegations, ['delivery']);
-export type DelegationRow = Omit<typeof delegations.$inferSelect, 'delivery'>;
+export const delegationColumns = getTableColumns(delegations);
+export type DelegationRow = typeof delegations.$inferSelect;
 
 export const delegationTasks = pgTable(
   'delegation_tasks',
