@@ -12,7 +12,6 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { issueDispatchToken } from '../auth/agent-tokens';
-import { DIRECT_SCHEMA, NewerAutomationsGate } from '../automations/release-gate';
 import {
   automations,
   burrows,
@@ -37,6 +36,7 @@ import { addPersonalAgent } from '../test/personal';
 import { withRollbackSchema } from '../test/release';
 import { sessionFor } from '../test/tokens';
 import { careOfferFor } from './facts';
+import { CARE_STEPS_SCHEMA } from './release-gate';
 import { careBurrow } from './watch';
 
 const fake = new FakeHostsService();
@@ -305,19 +305,24 @@ describe('older servers’ hints get the same plan', () => {
   });
 
   it('leaves out restore tests while the release the box would go back to doesn’t know them', async () => {
-    const opened = t.services.newerAutomations;
-    const closed = new NewerAutomationsGate(withRollbackSchema(DIRECT_SCHEMA));
+    const opened = t.services.releaseCompatibility;
     hostsFor(t.services).forget();
     expect((await careOfferFor(t.services, TEST_BURROW_ID, 'shale'))?.steps.map((s) => s.care)).toContain(
       'restore_test',
     );
-    t.services.newerAutomations = closed;
     try {
-      const steps = (await careOfferFor(t.services, TEST_BURROW_ID, 'shale'))?.steps ?? [];
-      expect(steps.map((s) => s.care)).toContain('backup');
-      expect(steps.some((s) => s.care === 'restore_test' || s.restoreTests)).toBe(false);
+      for (const schema of [null, '0047_direct_automations'] as const) {
+        t.services.releaseCompatibility = withRollbackSchema(schema);
+        const steps = (await careOfferFor(t.services, TEST_BURROW_ID, 'shale'))?.steps ?? [];
+        expect(steps.map((s) => s.care)).toContain('backup');
+        expect(steps.some((s) => s.care === 'restore_test' || s.restoreTests)).toBe(false);
+      }
+      t.services.releaseCompatibility = withRollbackSchema(CARE_STEPS_SCHEMA);
+      expect((await careOfferFor(t.services, TEST_BURROW_ID, 'shale'))?.steps.map((s) => s.care)).toContain(
+        'restore_test',
+      );
     } finally {
-      t.services.newerAutomations = opened;
+      t.services.releaseCompatibility = opened;
     }
   });
 });

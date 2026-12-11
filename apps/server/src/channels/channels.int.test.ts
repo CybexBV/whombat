@@ -27,6 +27,7 @@ import type { HandlerContext } from '../routes/define';
 import { workRoutes } from '../routes/work';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
+import { withRollbackSchema } from '../test/release';
 import { sessionFor } from '../test/tokens';
 import { createChannel } from './commands';
 import { channelRoutes } from './routes';
@@ -132,15 +133,16 @@ describe('making and changing channels', () => {
   });
 
   it('makes no channel while the release the box would go back to doesn’t know members', async () => {
-    const gate = t.services.newerAutomations;
-    const ready = gate.membersReady;
-    gate.membersReady = async () => false;
+    const opened = t.services.releaseCompatibility;
     try {
-      const refused = await call(IDS.mara, 'POST', '/channels', { name: 'later' });
-      expect(refused.statusCode).toBe(409);
-      expect(refused.json()).toMatchObject({ error: { details: { code: 'members_later' } } });
+      for (const schema of [null, '0049_update_notes'] as const) {
+        t.services.releaseCompatibility = withRollbackSchema(schema);
+        const refused = await call(IDS.mara, 'POST', '/channels', { name: 'later' });
+        expect(refused.statusCode).toBe(409);
+        expect(refused.json()).toMatchObject({ error: { details: { code: 'members_later' } } });
+      }
     } finally {
-      gate.membersReady = ready;
+      t.services.releaseCompatibility = opened;
     }
   });
 

@@ -47,7 +47,8 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   and each person's street, finds their places with the Mac's own geocoder (`map.geocode`) and has the Mac draw the map
   (`map.snapshot`), and “Show exactly” cuts Find My's own map of one person from the screen. It reads while someone looks
   at the connection's page, and in the background (`hosts/findmy-background.ts`) when the person picked an interval or a
-  `findmy` automation listens. What was read lives in the box's memory; only for a connection an automation listens to
+  `findmy` automation listens (listening and keeping places wait while the fallback release lacks `0017_findmy_places`,
+  checked through `hosts/release-gate.ts` `findMyReady` and `managed/release-compatibility.ts`). What was read lives in the box's memory; only for a connection an automation listens to
   does the box keep each person's last place words (`findmy_places`) and sign one `findmy.place_changed` per change,
   which starts the automations (`hosts/findmy-places.ts`). The assistant asks through the connection's `findmy_people`.
   A connection can keep a timeline of the people the person ticks (its Timeline tab, `connections.findMyTimeline*`,
@@ -87,8 +88,8 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   `backup_place_nfs` and `proxmox_storage_add`), daily Incus snapshots, weekly QEMU/KVM backups, weekly system updates in the quiet hours and,
   on a server with Docker Compose apps, their updates on Sunday night, never a
   temporary machine. The app updates and a Proxmox server's weekly restore tests are offered only while the release the
-  box would go back to after a failed update knows them (`NewerAutomationsGate.careStepsReady`, the facts'
-  `olderRelease`), so no stored plan reaches a release that misreads it. `care.start` posts the assistant's line in the server's thread and wakes a `look` turn there
+  box would go back to after a failed update knows them (`care/release-gate.ts` `careStepsReady`, through
+  `managed/release-compatibility.ts`, the facts' `olderRelease`), so no stored plan reaches a release that misreads it. `care.start` posts the assistant's line in the server's thread and wakes a `look` turn there
   that proposes the ones that fit; the plan is a look's `look_plan` card (research key `care:server:<id>`), and Go
   ahead turns on the automations Whombat writes for it before the `look_fix` turn takes the rest. The server this
   Whombat runs on gets its plan once and keeps asking for its updates; a Whombat from before writes its servers down as

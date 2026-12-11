@@ -7,12 +7,15 @@ import { FIND_MY_PLACE_CHANGED } from '@whombat/core';
 import { and, asc, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { setAutomationEnabled } from '../automations/commands';
-import { automations, events } from '../db/schema/index';
+import { automations, events, runtimeReleases } from '../db/schema/index';
 import { IDS, useAutomationWorld } from '../test/automations';
 import { insertConnection } from '../test/connections';
+import { withRollbackRelease } from '../test/release';
 import { findMyPersonId } from './findmy';
 import { listenedFindMyConnections } from './findmy-connection';
 import { FindMyPlacesWatch, findMyPlacesFor, keptPlaces } from './findmy-places';
+import { timelinePaceOf } from './findmy-timeline-view';
+import { FIND_MY_SCHEMA } from './release-gate';
 
 const w = useAutomationWorld();
 const MARA = findMyPersonId('Mara Visser');
@@ -114,5 +117,80 @@ describe('Find My places', () => {
     await w.ok(IDS.mara, setAutomationEnabled, { automationId, enabled: false });
     await findMyPlacesFor(w.services).clearUnlistened(await listenedFindMyConnections(w.services.db));
     expect(await keptPlaces(w.services.db, connectionId)).toEqual([]);
+  });
+
+  it('waits on the shared release record while the fallback release has no Find My schema', async () => {
+    const automationId = await w.publish(
+      {
+        version: 1,
+        conversationId: IDS.incidents,
+        triggers: [
+          {
+            kind: 'findmy',
+            connectionId,
+            person: MARA,
+            name: 'Mara Visser',
+            change: 'arrives',
+            place: 'Home',
+          },
+        ],
+        steps: [{ id: 'tell', kind: 'post_message', text: '{{trigger.text}}' }],
+      },
+      { name: 'Wait for Find My release gate' },
+    );
+    const cur = 'whombat-20261211.9';
+    const legacyNull = 'whombat-20261110.1';
+    const beforeFindMy = 'whombat-20261116.1';
+    const withFindMy = 'whombat-20261117.1';
+    await w.services.db
+      .insert(runtimeReleases)
+      .values([
+        {
+          releaseId: legacyNull,
+          version: '0.1.0',
+          schema: null,
+          firstStartedAt: new Date('2026-11-10T06:00:00Z'),
+        },
+        {
+          releaseId: beforeFindMy,
+          version: '0.1.1',
+          schema: '0016_link_mail',
+          firstStartedAt: new Date('2026-11-16T06:00:00Z'),
+        },
+        {
+          releaseId: withFindMy,
+          version: '0.1.2',
+          schema: FIND_MY_SCHEMA,
+          firstStartedAt: new Date('2026-11-17T06:00:00Z'),
+        },
+      ])
+      .onConflictDoNothing();
+    const opened = w.services.releaseCompatibility;
+    const row = { id: connectionId, fields: { mac: 'studio', background: 'off' } };
+    const beforeCount = (await placeEvents()).length;
+    try {
+      for (const from of ['whombat-unrecorded', legacyNull, beforeFindMy]) {
+        w.services.releaseCompatibility = withRollbackRelease(w.services.db, cur, from);
+        expect(await timelinePaceOf(w.services, row, false)).toBeNull();
+        w.advance(60_000);
+        await findMyPlacesFor(w.services).noted('studio', read('Lelystad'), w.now());
+        expect(await keptPlaces(w.services.db, connectionId)).toEqual([]);
+        expect((await placeEvents()).length).toBe(beforeCount);
+      }
+
+      w.services.releaseCompatibility = withRollbackRelease(w.services.db, cur, withFindMy);
+      expect(await timelinePaceOf(w.services, row, false)).toMatchObject({
+        automation: 'Wait for Find My release gate',
+      });
+      w.advance(60_000);
+      await findMyPlacesFor(w.services).noted('studio', read('Lelystad'), w.now());
+      expect((await keptPlaces(w.services.db, connectionId)).map((k) => [k.person, k.place])).toEqual([
+        [MARA, 'Lelystad'],
+      ]);
+    } finally {
+      w.services.releaseCompatibility = opened;
+      await w.ok(IDS.mara, setAutomationEnabled, { automationId, enabled: false });
+      await findMyPlacesFor(w.services).clearUnlistened(await listenedFindMyConnections(w.services.db));
+    }
   });
 });

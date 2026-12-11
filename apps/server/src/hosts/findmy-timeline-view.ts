@@ -37,6 +37,7 @@ import {
   timelineDay,
   timelinePeople,
 } from './findmy-timeline';
+import { findMyReady } from './release-gate';
 import { screenStep } from './screen';
 import { serverLabel } from './self';
 import type { HostsService } from './service';
@@ -50,7 +51,7 @@ export async function timelinePaceOf(
   row: Pick<CatalogConnectionRow, 'id' | 'fields'>,
   keeping: boolean,
 ): Promise<FindMyPace | null> {
-  const listened = (await services.newerAutomations.findMyReady())
+  const listened = (await findMyReady(services.releaseCompatibility))
     ? await listenedFindMyConnections(services.db)
     : new Map<string, string>();
   return findMyPace(row.fields.background, listened.get(row.id) ?? null, FIND_MY_TIMELINE_EVERY_MIN, keeping);

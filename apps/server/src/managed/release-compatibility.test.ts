@@ -127,4 +127,49 @@ describe('ReleaseCompatibility', () => {
     expect(await releases.schemaReady('0042_first')).toBe(false);
     expect(schema).toHaveBeenLastCalledWith(NEXT);
   });
+
+  it('handles mixed legacy, null-schema and unrecorded fallback releases without leaking cache', async () => {
+    const LEGACY = 'whombat-20261115.1';
+    const UNRECORDED = 'whombat-20261101.1';
+    const known = vi.fn(async (id: string) => id !== UNRECORDED);
+    const schema = vi.fn(async (id: string) => {
+      if (id === LEGACY) return null;
+      if (id === OLD) return '0051_members_channels';
+      return null;
+    });
+    const releases = new ReleaseCompatibility(production, known, schema);
+    let update: UpdateFacts | null = null;
+    releases.follow(() => update);
+
+    // No facts yet: neither recorded nor schema checks pass.
+    expect(await releases.recorded()).toBe(false);
+    expect(await releases.schemaReady('0017_findmy_places')).toBe(false);
+
+    // Unrecorded release: closed for both recorded and schema checks.
+    update = facts({ lastUpdate: { release: ME, from: UNRECORDED, at } });
+    expect(await releases.recorded()).toBe(false);
+    expect(await releases.schemaReady('0017_findmy_places')).toBe(false);
+
+    // Legacy recorded release with null schema: recorded() passes, schema gates stay closed.
+    update = facts({ lastUpdate: { release: ME, from: LEGACY, at } });
+    expect(await releases.recorded()).toBe(true);
+    expect(await releases.schemaReady('0017_findmy_places')).toBe(false);
+    expect(await releases.schemaReady('0048_restore_tests')).toBe(false);
+
+    // Newer recorded fallback opens earlier markers while keeping later markers closed.
+    update = facts({ lastUpdate: { release: ME, from: OLD, at } });
+    expect(await releases.recorded()).toBe(true);
+    expect(await releases.schemaReady('0017_findmy_places')).toBe(true);
+    expect(await releases.schemaReady('0048_restore_tests')).toBe(true);
+    expect(await releases.schemaReady('0051_members_channels')).toBe(true);
+    expect(await releases.schemaReady('0055_channel_access')).toBe(false);
+
+    // Switching back to the legacy release or a rolled-back state closes schema gates again.
+    update = facts({ lastUpdate: { release: ME, from: LEGACY, at } });
+    expect(await releases.recorded()).toBe(true);
+    expect(await releases.schemaReady('0017_findmy_places')).toBe(false);
+    update = facts({ current: ME, lastUpdate: { release: NEXT, from: ME, at } });
+    expect(await releases.recorded()).toBe(false);
+    expect(await releases.schemaReady('0017_findmy_places')).toBe(false);
+  });
 });

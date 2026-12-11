@@ -109,7 +109,8 @@ published automation details read their definition and publisher from one versio
   minor 3 (an older app) gets a mail run's trigger as a message, a `connection_actions` step as an earlier step and such
   an automation without its definition (`automations/older-apps.ts`).
   A box makes, turns on and runs automations started by mail, or that change things in connected services, only while
-  the release it would go back to after a failed update knows them (`automations/release-gate.ts`): from the manager's
+  the release it would go back to after a failed update knows them (`automations/release-gate.ts`, checking
+  `managed/release-compatibility.ts` and sharing `hosts/release-gate.ts` `findMyReady` for Find My): from the manager's
   update facts, the box's current release while this one is being tried, else the release its own last update came
   from, looked up in `runtime_releases`, where each release records itself at its first start on a managed box. Until
   then they wait, kept as they are: no mailbox is read, their runs don't start or move on (a run's time counts from when

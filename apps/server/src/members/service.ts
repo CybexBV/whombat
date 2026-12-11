@@ -18,9 +18,9 @@
  * - An invitation carries a role and the `picked` channels the person will see; joining adds them to those that still
  *   exist.
  * - Inviting and joining wait while the release the box would go back to after a failed update doesn't know members
- *   (`NewerAutomationsGate.membersReady`): that release takes every enrolled device for the owner's, so a member must
- *   never exist on a database it may run on again. The schema's floors stay where they are, so going back still works.
- *   Setting a member's channels and an invitation naming a channel for only some people wait likewise while that
+ *   (`members/release-gate.ts` `membersReady`): that release takes every enrolled device for the owner's, so a member
+ *   must never exist on a database it may run on again. The schema's floors stay where they are, so going back still
+ *   works. Setting a member's channels and an invitation naming a channel for only some people wait likewise while that
  *   release doesn't know who sees which channel (`channelAccessReady`): it shows every channel to everyone.
  */
 import { randomBytes } from 'node:crypto';
@@ -86,6 +86,7 @@ import { loadPrincipalRow, type PrincipalRow, toActor, toPerson, toPrincipal } f
 import { toApproval } from '../read/work';
 import type { Services } from '../services';
 import { inviteState } from './invites';
+import { membersReady } from './release-gate';
 
 type InviteRow = typeof memberInvites.$inferSelect;
 
@@ -321,7 +322,7 @@ export class MembersService {
     const { account, endpoint, person, admin } = await requireManager(this.services, viewer);
     const role: MemberRole = input.role ?? 'member';
     if (admin && (role !== 'member' || !ADMIN_INVITE_ACCESS.includes(input.access))) throw ownerOnly();
-    if (!(await this.services.newerAutomations.membersReady())) throw membersLater();
+    if (!(await membersReady(this.services.releaseCompatibility))) throw membersLater();
     const named =
       role === 'admin' ? [] : await namedChannels(this.services.db, person.burrowId, input.channelIds ?? []);
     // Joining would put them in channels for only some people, which wait for the next update like making one.
@@ -821,7 +822,7 @@ export class MembersService {
         throw trustError('forbidden', 'That invitation doesn’t work. Ask for a new one.', 'invite_invalid');
       }
       // An invitation made before the box went back to an older release waits too (it isn't a failed try).
-      if (!(await this.services.newerAutomations.membersReady())) throw membersLater();
+      if (!(await membersReady(this.services.releaseCompatibility))) throw membersLater();
       await refuseTakenName(tx, row.burrowId, input.name);
       const now = this.now();
       const accountId = newId('account');
