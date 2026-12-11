@@ -64,9 +64,9 @@ export const UNIFIED_WORDS = treeCatalogs(
       backToList: 'All chats',
       sectionTitle: 'Purpose and colour',
       sectionSubtitle: 'Helps you tell this Whombat apart from your others and keeps its defaults tidy.',
-      whyTitle: 'Why run separate Whombats?',
+      whyTitle: 'Why run separate boxes?',
       whyIntro:
-        'Instead of mixing personal life, servers, customer support, and finances into one assistant, give each area its own Whombat.',
+        'Instead of mixing your house, servers, customer support, and finances into one assistant, give each area its own box: a Whombat Home for the house, a Whombat for each of the others.',
       whyIsolationTitle: 'Keep production and finances isolated',
       whyIsolationBody:
         'A Helpdesk or Finance Whombat starts off your local network with its own connections and memory, separate from personal files and home devices.',
@@ -480,9 +480,9 @@ export const UNIFIED_WORDS = treeCatalogs(
       sectionTitle: 'Doel en kleur',
       sectionSubtitle:
         'Maakt deze Whombat herkenbaar naast je andere Whombats en houdt de instellingen overzichtelijk.',
-      whyTitle: 'Waarom aparte Whombats gebruiken?',
+      whyTitle: 'Waarom aparte boxen gebruiken?',
       whyIntro:
-        'In plaats van privé, servers, klantenservice en financiën in één assistent te mengen, geef je elk gebied zijn eigen Whombat.',
+        'In plaats van je huis, servers, klantenservice en financiën in één assistent te mengen, geef je elk gebied een eigen box: een Whombat Home voor het huis, een Whombat voor elk ander gebied.',
       whyIsolationTitle: 'Houd productie en financiën gescheiden',
       whyIsolationBody:
         'Een Helpdesk- of Financiën-Whombat start buiten je lokale netwerk met eigen koppelingen en geheugen, gescheiden van privébestanden en thuisapparaten.',

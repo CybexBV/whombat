@@ -48,7 +48,7 @@ for (const size of ['desktop', 'phone'] as const)
       await page.getByRole('checkbox', { name: 'I agree to the Whombat Subscription Terms' }).check();
       await page.getByRole('button', { name: 'Add it' }).click();
       await expect(page.getByRole('heading', { name: 'Home is added' })).toBeVisible();
-      await page.getByRole('button', { name: 'Your Whombats' }).click();
+      await page.getByRole('button', { name: 'Your boxes' }).click();
       await expect(page.getByText('home.whombat.app').first()).toBeVisible({ timeout: 20_000 });
       await shot('home-with-name');
     });

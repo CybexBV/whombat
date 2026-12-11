@@ -52,7 +52,7 @@ test('signed out, the box’s code and an email: the link comes back to /link, w
   await expect(page.getByRole('heading', { name: 'Home is added' })).toBeVisible();
   // Control recorded the Subscription Terms the person ticked.
   expect(await fake<(string | null)[]>(page, 'linkTerms')).toEqual([SUBSCRIPTION_TERMS_VERSION]);
-  await page.getByRole('button', { name: 'Your Whombats' }).click();
+  await page.getByRole('button', { name: 'Your boxes' }).click();
   await expect(page.getByRole('heading', { name: 'Your Whombat' })).toBeVisible();
   await expect(page.getByText(/Whombat Link · Free month · until /)).toBeVisible();
   const row = page.locator('[data-link-state="on"]');

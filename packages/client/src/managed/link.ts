@@ -377,7 +377,7 @@ function intervalPrice(plan: Pick<Plan, 'interval' | 'discount'>, T: WhombatLink
 
 /**
  * The plan's price line, never as if the full price were charged during free time: free for good, none; free time with
- * a card on file, the price that follows (“From 19 May 2027: €40 a year for up to 3 Whombats, €15 a year for each one
+ * a card on file, the price that follows (“From 19 May 2027: €40 a year for up to 3 boxes, €15 a year for each one
  * more, VAT included.”); free time without a card (it ends unless one is added), what Link costs; paid, what the
  * subscription pays. A subscription on its earlier price per box (`earlierPrice`) says that price, not today's offer.
  */

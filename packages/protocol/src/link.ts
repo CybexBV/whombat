@@ -60,12 +60,13 @@ export const LINK_BACKUP_KEEP_AFTER_END_DAYS = 30;
 export const LINK_BACKUP_TRASH_DAYS = 30;
 
 /**
- * The one offer sentence (“First month free, then €4 a month for up to 3 Whombats”): the installer, the box's Settings,
- * the account site and control's e-mails all show this, never their own wording. Not on the iPhone (no price there).
+ * The one offer sentence (“First month free, then €4 a month for up to 3 boxes”; a box is a Whombat or a Whombat Home):
+ * the installer, the box's Settings, the account site and control's e-mails all show this, never their own wording. Not
+ * on the iPhone (no price there).
  */
-export const LINK_OFFER_TEXT = `${LINK_TRIAL_TEXT}, then ${LINK_PRICE_TEXT} for up to ${LINK_BOXES_INCLUDED} Whombats`;
+export const LINK_OFFER_TEXT = `${LINK_TRIAL_TEXT}, then ${LINK_PRICE_TEXT} for up to ${LINK_BOXES_INCLUDED} boxes`;
 
-/** The offer sentence in the person's language: “Eerste maand gratis, daarna €4 per maand voor maximaal 3 Whombats”. */
+/** The offer sentence in the person's language: “Eerste maand gratis, daarna €4 per maand voor maximaal 3 boxen”. */
 export function linkOfferText(locale?: string | null): string {
   const tr = coreTranslator(locale);
   return tr.t('link.offer', {
