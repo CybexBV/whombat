@@ -245,11 +245,7 @@ export async function settleableResolvedThreads(
   const openSet = new Set(openRows.map((r) => r.id));
   return ids.filter(
     (id) =>
-      openSet.has(id) &&
-      !working.has(id) &&
-      !openProjects.has(id) &&
-      !waiting.has(id) &&
-      !pinned.has(id),
+      openSet.has(id) && !working.has(id) && !openProjects.has(id) && !waiting.has(id) && !pinned.has(id),
   );
 }
 

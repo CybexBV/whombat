@@ -363,7 +363,9 @@ describe('proactive tracker findings', () => {
     const erasedRun = await loadRunRow(w.services.db, runWithdrawn.id);
     expect(erasedRun.status).toBe('cancelled');
     expect(erasedRun.scope).toMatchObject({ title: '', organization: null, text: FINDING_WITHDRAWN });
-    expect(JSON.stringify([erasedRun.scope, erasedRun.trigger])).not.toMatch(/Private school|Private Academy/);
+    expect(JSON.stringify([erasedRun.scope, erasedRun.trigger])).not.toMatch(
+      /Private school|Private Academy/,
+    );
     expect(JSON.stringify(await thread(runWithdrawn.id))).not.toMatch(/Private school/);
 
     // No new runs started while paused and fWhilePaused was not mirrored yet
@@ -587,14 +589,14 @@ describe('proactive tracker findings', () => {
     const warnSpy = vi.spyOn(w.services.log, 'warn');
     w.services.tracker.driverFor = (row) => {
       const bound = origDriverFor(row);
+      const grant = bound.grant;
+      if (!grant) return bound;
       return {
         ...bound,
-        grant: bound.grant
-          ? async (id) => {
-              grantCalls.push(id);
-              return (bound.grant as NonNullable<typeof bound.grant>)(id);
-            }
-          : undefined,
+        grant: async (id) => {
+          grantCalls.push(id);
+          return grant(id);
+        },
       };
     };
     let platTracker: Awaited<ReturnType<typeof trackerDispatchContext>>;

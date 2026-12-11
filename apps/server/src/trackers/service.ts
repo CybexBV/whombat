@@ -852,9 +852,7 @@ export class TrackerService {
    * A connection nothing listens to that still keeps mirrored items or unblanked runs: only its tracker's erasures
    * and withdrawn findings are read, starting no runs.
    */
-  async #unlistenedErasures(
-    connectionId: string,
-  ): Promise<{ erased: number; findingsWithdrawn: number }> {
+  async #unlistenedErasures(connectionId: string): Promise<{ erased: number; findingsWithdrawn: number }> {
     const burrowId = await keepingBurrow(this.services.db, connectionId);
     if (!burrowId) return { erased: 0, findingsWithdrawn: 0 };
     const row = await trackerConnectionRow(this.services.db, burrowId, connectionId);
