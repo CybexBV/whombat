@@ -1138,6 +1138,12 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
             }
           />
           <Stack.Screen
+            name="Account"
+            getComponent={() =>
+              (require('../managed/AccountScreen') as typeof import('../managed/AccountScreen')).AccountScreen
+            }
+          />
+          <Stack.Screen
             name="SettingsSecurity"
             getComponent={() =>
               (require('../settings/WhombatPages') as typeof import('../settings/WhombatPages'))

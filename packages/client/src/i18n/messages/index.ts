@@ -3,6 +3,7 @@
  * here into the flat catalogs `../catalog.ts` spreads in.
  */
 import type { MessageCatalog } from '@whombat/core/i18n';
+import { ACCOUNT_PAGE_WORDS } from './accountPage';
 import { ALL_WHOMBATS_WORDS } from './allWhombats';
 import { BACKUP_CARDS_WORDS } from './backupCards';
 import { BACKUP_LOOK_WORDS } from './backupLook';
@@ -65,6 +66,7 @@ const AREAS = [
   ONE_PASSKEY_WORDS,
   PERSONAL_PASSKEY_WORDS,
   OWN_NAME_WORDS,
+  ACCOUNT_PAGE_WORDS,
   EXPOSURE_PAGE_WORDS,
   MEMBERS_WORDS,
   GITHUB_SIGNIN_WORDS,

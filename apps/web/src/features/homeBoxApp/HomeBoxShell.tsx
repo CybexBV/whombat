@@ -8,8 +8,6 @@
  */
 import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Link, Outlet, useParams, useRouterState } from '@tanstack/react-router';
-import { initialsFor, toneFor } from '@whombat/avatars';
-import { HumanAvatar } from '@whombat/avatars/react';
 import type { HomeBoxEntry } from '@whombat/client/home-box/v2';
 import {
   fillWords,
@@ -48,8 +46,10 @@ import {
   useHomeBoxHere,
   useHomeHub,
 } from './context';
+import { HomeBoxMeMenu } from './HomeBoxMeMenu';
 import styles from './HomeBoxShell.module.css';
 import { HomeNotifyBackground } from './HomeNotifyParts';
+import { HomeNameKept } from './HomeRename';
 import type { HomeBoxHub } from './hub';
 import { pageHomePasskeyRpId } from './passkey';
 
@@ -104,6 +104,7 @@ export function HomeBoxShell() {
         <HomeBoxProvider hub={hub} entry={entry} connection={connection} client={client}>
           <HomeBoxPage entry={entry} hub={hub} w={w} />
           <HomeNotifyHere />
+          <HomeNameKept />
         </HomeBoxProvider>
       ) : (
         <Notice tone="bad" line={w.session.notFound} />
@@ -204,7 +205,10 @@ function JoinCountIn({ here, w }: FootProps) {
   );
 }
 
-/** The frame's foot: the person's face, the name they have on this Home box and their role there; opens People. */
+/**
+ * The frame's foot: the person's face, the name they have on this Home box and their role there; opens their menu
+ * (People, the theme, the language, the account and signing out).
+ */
 function HomeBoxMe({ here, home, base, w }: FootProps & { home: string; base: string }) {
   return (
     <QueryClientProvider client={here.client}>
@@ -216,24 +220,7 @@ function HomeBoxMe({ here, home, base, w }: FootProps & { home: string; base: st
 function HomeBoxMeIn({ here, home, base, w }: FootProps & { home: string; base: string }) {
   const { you } = useYouHere(here);
   if (!you) return null;
-  const role = w.roles[you.role];
-  return (
-    <div className={side.me}>
-      <Link
-        to={`${base}/people` as never}
-        className={cx(side.user, styles.meLink)}
-        aria-label={fillWords(w.nav.you, { name: you.name, role, home })}
-        data-homebox-me=""
-        data-role={you.role}
-      >
-        <HumanAvatar initials={initialsFor(you.name)} tone={toneFor(you.person)} size={32} />
-        <span className={side.userText}>
-          <b>{you.name}</b>
-          <small>{role}</small>
-        </span>
-      </Link>
-    </div>
-  );
+  return <HomeBoxMeMenu you={you} home={home} base={base} w={w} />;
 }
 
 /** The page, or why the Home box can't be read now. */
