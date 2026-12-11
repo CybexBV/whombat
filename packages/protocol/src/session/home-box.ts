@@ -97,6 +97,11 @@ export const HomeErrorShape = z.discriminatedUnion('code', [
       'discovered',
       /* Home API 2.7: a remote help visit without a command line. */
       'visit',
+      /* Home API 2.9: a connector, a build, a connector's setup, a sign-in of the builder. */
+      'connector',
+      'build',
+      'setup',
+      'signin',
     ]),
   }),
   z.object({ code: z.literal('invalid_input'), paths: z.array(z.string().max(120)).max(8) }),
@@ -175,6 +180,23 @@ export const HomeErrorShape = z.discriminatedUnion('code', [
       'commissioning_failed',
       'busy',
       'door_lock_unsupported',
+    ]),
+  }),
+  // Home API 2.9: a connectors or builder call changed nothing.
+  z.object({
+    code: z.literal('connector'),
+    problem: z.enum([
+      'learning_off',
+      'signed_out',
+      'build_running',
+      'low_memory',
+      'no_room',
+      'not_learnable',
+      'not_ready',
+      'built_in',
+      'allowed_not_offered',
+      'link_off',
+      'ended',
     ]),
   }),
 ]);

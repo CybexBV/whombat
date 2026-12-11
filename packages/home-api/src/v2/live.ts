@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { RuleId, Timestamp } from '../common.js';
 import { HomeLiveMessage as HomeLive1 } from '../live.js';
 import { PeerIdString } from '../pairing.js';
+import { ConnectorBuildLive, ConnectorSetupLive } from './connectors.js';
 import {
   MatterCommissioningLive,
   ZigbeeJoinedLive,
@@ -39,7 +40,8 @@ function fromV1<K extends 'values' | 'compare' | 'box' | 'control'>(kind: K) {
 
 /**
  * What a `changed` message may name; `rules` and `scenes` from 2.1, `migration` from 2.4, `discovery` from 2.6,
- * `remote_help` from 2.7, `health`, `voice`, `mode`, `presence`, `favourites` and `notify` from 2.8.
+ * `remote_help` from 2.7, `health`, `voice`, `mode`, `presence`, `favourites` and `notify` from 2.8, `connectors` and
+ * `builder` from 2.9.
  */
 export const CHANGED_WHAT = [
   'rooms',
@@ -60,6 +62,8 @@ export const CHANGED_WHAT = [
   'presence',
   'favourites',
   'notify',
+  'connectors',
+  'builder',
 ] as const;
 const ChangedWhat = z.enum(CHANGED_WHAT);
 
@@ -89,7 +93,9 @@ export const HomeLiveMessage = z.discriminatedUnion('kind', [
    * turned on, changed or stopped, ran out or locked itself out, or someone connected or left (read `remoteHelp`). From
    * 2.8 `health` (device health changed), `voice` (Matter voice bridge changed), `mode` (home mode or guests changed),
    * `presence` (someone's shared presence or opt-in changed), `favourites` (this person's favourites changed) and
-   * `notify` (this person's push devices/settings or the box's own Link changed).
+   * `notify` (this person's push devices/settings or the box's own Link changed). From 2.9, to owners and admins,
+   * `connectors` (one was added, enabled, removed, changed state, or an action's permission changed) and `builder` (the
+   * switch, the AI sign-in or a build changed; read `builder.status`).
    */
   z.object({
     kind: z.literal('changed'),
@@ -107,6 +113,10 @@ export const HomeLiveMessage = z.discriminatedUnion('kind', [
   ZigbeeLeftLive,
   /** From the Home box, from 2.8: live progress step while commissioning a Matter device. */
   MatterCommissioningLive,
+  /** From the Home box, from 2.9: a build moved on or ended. */
+  ConnectorBuildLive,
+  /** From the Home box, from 2.9: a connector's setup needs an answer. */
+  ConnectorSetupLive,
 ]);
 export type HomeLiveMessage = z.infer<typeof HomeLiveMessage>;
 export type HomeLiveKind = HomeLiveMessage['kind'];
@@ -131,6 +141,8 @@ export const HOME_LIVE_ROUTE: Record<HomeLiveKind, 'me' | 'tunnel' | 'sealed'> =
   zigbee_joined: 'sealed',
   zigbee_left: 'sealed',
   matter_commissioning: 'sealed',
+  connector_build: 'sealed',
+  connector_setup: 'sealed',
 };
 
 /** A carried message as an app reads it: null for a kind it doesn't know; throws for a known kind that doesn't fit. */

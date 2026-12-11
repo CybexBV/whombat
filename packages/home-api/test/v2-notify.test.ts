@@ -30,7 +30,8 @@ const person = (role: 'owner' | 'admin' | 'member') => ({ who: 'person', role })
 
 describe('Home API 2.8: per-person phone notifications', () => {
   it('is 2.8, and its five calls are for every person in their own sealed session', () => {
-    expect(HOME_API).toEqual({ major: 2, minor: HOME_NOTIFY_MINOR });
+    expect(HOME_API.major).toBe(2);
+    expect(HOME_API.minor).toBeGreaterThanOrEqual(HOME_NOTIFY_MINOR);
     expect(HOME_NOTIFY_MINOR).toBe(HOME_REMOTE_HELP_MINOR + 1);
     for (const name of NOTIFY_CALLS) {
       expect(HOME_CALLS[name].since, name).toBe(HOME_NOTIFY_MINOR);

@@ -242,6 +242,8 @@ describe('an asker at 2.0 is unaffected', () => {
       'zigbee_joined',
       'zigbee_left',
       'matter_commissioning',
+      'connector_build',
+      'connector_setup',
     ]);
     for (const message of Object.values(LIVE_EXAMPLES)) {
       const heard = liveForMinor(message as unknown as HomeLiveMessage, 0);

@@ -13,6 +13,7 @@ import { z } from 'zod';
 import { DeviceId, Name, Timestamp, ValueId } from '../common.js';
 import { RequestId, ValueRange } from '../control.js';
 import { HomeApiVersion, WhoMustUpdate } from '../version.js';
+import { ConnectorCallProblem } from './connectors.js';
 import { MatterCommissionProblem } from './device-setup.js';
 import { MigrationProblem } from './migration.js';
 import { HomeRole, LinkJob } from './people.js';
@@ -70,6 +71,8 @@ export const HOME_ERROR_CODES = [
   'remote_help',
   /* From 2.8. */
   'matter',
+  /* From 2.9. */
+  'connector',
 ] as const;
 
 export const HomeError = z.discriminatedUnion('code', [
@@ -113,6 +116,11 @@ export const HomeError = z.discriminatedUnion('code', [
       'discovered',
       /* From 2.7: a remote help visit without a command line. */
       'visit',
+      /* From 2.9: a connector, a build, a connector's setup, a sign-in of the builder. */
+      'connector',
+      'build',
+      'setup',
+      'signin',
     ]),
   }),
   /** The input doesn't fit the call; the paths of what doesn't fit, for logs. */
@@ -203,6 +211,8 @@ export const HomeError = z.discriminatedUnion('code', [
   z.object({ code: z.literal('remote_help'), problem: HomeRemoteHelpProblem }),
   /** From 2.8, Matter commissioning failed (`MATTER_COMMISSION_PROBLEMS`). */
   z.object({ code: z.literal('matter'), problem: MatterCommissionProblem }),
+  /** From 2.9, a connectors or builder call changed nothing (`CONNECTOR_CALL_PROBLEMS`). */
+  z.object({ code: z.literal('connector'), problem: ConnectorCallProblem }),
 ]);
 export type HomeError = z.infer<typeof HomeError>;
 export type HomeErrorCode = HomeError['code'];

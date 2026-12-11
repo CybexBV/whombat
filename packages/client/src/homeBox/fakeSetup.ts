@@ -111,6 +111,7 @@ export function createFakeSetupState(
 /** `sources.set`: the settings as sent, each source's state following them. */
 export function setFakeSources(setup: FakeSetupState, settings: SourceSettings): HomeSources {
   const state = setup.sources.state.map((s) => {
+    if (s.maker === 'connector') return s;
     const source = settings[s.maker];
     if (!source) return s;
     const isOn = 'on' in source ? source.on : source.devices.length > 0;

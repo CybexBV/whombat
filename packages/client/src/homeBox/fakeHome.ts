@@ -1316,6 +1316,7 @@ export function buildSettings(state: FakeHomeState, version: string): HomeBoxSet
     matter: null,
     homewizard: 5,
     p1: null,
+    connector: 30,
   };
   for (const maker of MAKERS) {
     const count = state.devices.filter((d) => d.maker === maker).length;

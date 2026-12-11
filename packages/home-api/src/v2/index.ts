@@ -69,7 +69,9 @@ export {
 } from '../setup.js';
 export * from '../widgets.js';
 export * from './app-session.js';
+export * from './builder.js';
 export * from './calls.js';
+export * from './connectors.js';
 export * from './device-setup.js';
 export * from './discovery.js';
 export * from './energy.js';
