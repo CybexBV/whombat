@@ -695,7 +695,7 @@ decision gets a row in the section it belongs to.
 
 | # | Decision |
 | --- | --- |
-| PLT-01…PLT-04 | Independent boxes share platform code and device facts, server modules own their table operations, and the apps share offline rules. (`shared-platform.md`) |
+| PLT-01…PLT-05 | Independent boxes share platform code and device facts, server modules own their table operations, and the apps share offline rules. (`shared-platform.md`) |
 | RRB-01 | **A message, its selected model and its runnable jobs commit together**, including More detail and replies resuming a waiting run. (`refactor-runtime-boundaries.md`) |
 | RRB-02…RRB-03, CS-06 | GitHub merges save their intent, call outside the database lock and are never resent. (`refactor-runtime-boundaries.md`) |
 | RRB-04…RRB-06 | Recovery is shared in the client, catalog data is per service, handlers don't depend on HTTP. (`refactor-runtime-boundaries.md`) |
