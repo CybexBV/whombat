@@ -1,4 +1,4 @@
-import { PUSH_PREVIEW_BODY_RE, PUSH_PREVIEW_TITLE_RE, PushPreview } from '@whombat/control-contracts/device';
+import { PushPreview } from '@whombat/control-contracts/device';
 import { plainMessageText } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
@@ -7,76 +7,10 @@ import {
   genericPushText,
   notificationPushTitle,
   previewBody,
-  previewLine,
-  previewTitle,
   withoutCodeBlocks,
 } from './push-preview';
 
 const codePoints = (s: string) => [...s].length;
-
-const NASTY = [
-  '',
-  ' ',
-  '\n\n\t',
-  'Hello\nworld',
-  'tabs\tand\r\nCRLF',
-  'no break line para',
-  'zero​width‍join⁠er﻿',
-  'bidi ‮hidden‬ text ⁦iso⁩',
-  'emoji 👍🏽 and family 👨‍👩‍👧‍👦 and flag 🏴󠁧󠁢󠁥󠁮󠁧󠁿',
-  '中文的消息内容。日本語のテキスト。한국어 텍스트',
-  'lone \ud800 high and \udc00 low surrogates',
-  'control \u0000\u0007\u001b[31m\u007f\u0085 chars',
-  'combining é́́ marks',
-  `a${'́'.repeat(400)}`,
-  'x'.repeat(1000),
-  '👨‍👩‍👧‍👦'.repeat(200),
-  '中'.repeat(1000),
-  'word '.repeat(300),
-  `https://example.com/${'path/'.repeat(100)}?q=1`,
-];
-
-describe('previewLine (NT-14)', () => {
-  it('always satisfies the contract patterns', () => {
-    for (const text of NASTY) {
-      const title = previewTitle(text);
-      const body = previewBody(text);
-      expect(title, JSON.stringify(text)).toMatch(PUSH_PREVIEW_TITLE_RE);
-      expect(body, JSON.stringify(text)).toMatch(PUSH_PREVIEW_BODY_RE);
-      expect(PushPreview.safeParse({ title, body }).success).toBe(true);
-    }
-  });
-
-  it('turns whitespace, separators and controls into one space, drops format characters', () => {
-    expect(previewLine('Hello\n\n  world\t!', 160)).toBe('Hello world !');
-    expect(previewLine('no break line', 160)).toBe('no break line');
-    expect(previewLine('zero​width‍join﻿', 160)).toBe('zerowidthjoin');
-    expect(previewLine('lone \ud800 surrogate', 160)).toBe('lone surrogate');
-    expect(previewLine('  trim me  ', 160)).toBe('trim me');
-    expect(previewLine('中文的消息', 160)).toBe('中文的消息');
-  });
-
-  it('cuts at a character boundary with “…” as the last code point', () => {
-    const cut = previewLine('x'.repeat(1000), 160);
-    expect(codePoints(cut)).toBe(160);
-    expect(cut.endsWith('…')).toBe(true);
-    const emoji = previewLine('👍🏽'.repeat(100), 160);
-    expect(codePoints(emoji)).toBeLessThanOrEqual(160);
-    // 👍🏽 is two code points: never split between them.
-    expect(emoji).toBe(`${'👍🏽'.repeat(79)}…`);
-    expect(previewLine('word '.repeat(100), 20)).toBe('word word word word…');
-    expect(previewLine('exactly', 7)).toBe('exactly');
-    expect(previewLine('exactly!', 7)).toBe('exactl…');
-    const marks = previewLine(`a${'́'.repeat(400)}`, 80);
-    expect(codePoints(marks)).toBe(80);
-  });
-
-  it('a title is never empty', () => {
-    expect(previewTitle('')).toBe('Whombat');
-    expect(previewTitle('​\n')).toBe('Whombat');
-    expect(previewBody('\n')).toBe('');
-  });
-});
 
 describe('titles (NT-14)', () => {
   it('says who and where', () => {

@@ -247,7 +247,11 @@ a full set with the person's own passkeys (below; never a member's). The certifi
 ## Push, remote help and the desk screen
 
 - **Push** goes through the manager to control as requests with opaque references and at most a short preview the
-  person can turn off (`managed/push.ts`). A `security` push (a new device, the recovery kit) says what happened in
+  person can turn off (`managed/push.ts`). Whombat and Whombat Home build and send them with the same code
+  (`@whombat/box-link/push`): the ref and collapse key are keyed hashes, each device goes once and at most 50 to a
+  request, the preview is cleaned to the contract's two lines and left out for whoever turned previews off, and only
+  the handles control says it no longer knows, from that request, are forgotten. Who gets a push, and whether Link may
+  send it, each box decides itself. A `security` push (a new device, the recovery kit) says what happened in
   fixed words and its tap opens the page it is about (`managed/security-push.ts`,
   [push-words.md](../decisions/push-words.md)); a remote help visit pushes once per visitor per 12 hours. A quarantined box
   sends nothing but one `backup` push that a restore is done and waits for the person.
