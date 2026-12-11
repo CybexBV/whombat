@@ -56,17 +56,17 @@
     "hermes": {
       "flake": false,
       "locked": {
-        "lastModified": 1796719243,
-        "narHash": "sha256-DAvIGKmC5QLYesRq8jNy/gkuBkl+O+XkZoCOc0BXlRo=",
+        "lastModified": 1796942655,
+        "narHash": "sha256-vjpOyP67DNQuNCZXwpLcGhhpHltcNY7pSOkM99h3YQ4=",
         "owner": "NousResearch",
         "repo": "hermes-agent",
-        "rev": "2e0157dd930767521e3f9ed1a7f61a7b59a0576d",
+        "rev": "1432f26bd6df5474ce36fb3c77acf4555de283c7",
         "type": "github"
       },
       "original": {
         "owner": "NousResearch",
         "repo": "hermes-agent",
-        "rev": "2e0157dd930767521e3f9ed1a7f61a7b59a0576d",
+        "rev": "1432f26bd6df5474ce36fb3c77acf4555de283c7",
         "type": "github"
       }
     },
