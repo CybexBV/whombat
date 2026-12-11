@@ -291,8 +291,10 @@ describe('writes go by the agent’s keys (AGH-06, AGH-13)', () => {
       type: 'custom',
       params: { name: 'close issue #7 in whombat/billing', keyId: 'pr.comment' },
     });
-    // Only the hash: the words stay with the agent.
-    expect(Object.keys((approval.action as { params: { data: object } }).params.data)).toEqual(['ghHash']);
+    // Only the hash and what the card says it does: the words stay with the agent.
+    const data = (approval.action as { params: { data: Record<string, unknown> } }).params.data;
+    expect(Object.keys(data).sort()).toEqual(['batch', 'ghHash', 'kind']);
+    expect(data.batch).toEqual([{ ghHash: data.ghHash, what: 'close issue #7 in whombat/billing' }]);
     const [card] = await t.services.db
       .select()
       .from(messages)
@@ -334,6 +336,71 @@ describe('writes go by the agent’s keys (AGH-06, AGH-13)', () => {
     const again = await gh(d.id, args);
     expect(again.body).toMatchObject({ exitCode: 125 });
     expect(numberIn(again.body.stderr)).not.toBe(approval.number);
+  });
+});
+
+describe('one card for a turn’s commands of one kind', () => {
+  const del = (id: number) => ['api', '-X', 'DELETE', `repos/${REPO}/actions/artifacts/${id}`];
+
+  it('a loop of deletes asks on one card, signed again as it grows; one yes lets each run once', async () => {
+    await grant('commands.destructive', 'ask');
+    const d = await liveDispatch(t, { threadRootId: root });
+    const first = await gh(d.id, del(101));
+    expect(first.body).toMatchObject({ outcome: 'done', exitCode: 125 });
+    const number = numberIn(first.body.stderr);
+    const before = await approvalByNumber(number);
+    const second = await gh(d.id, del(102));
+    const third = await gh(d.id, del(103));
+    expect([numberIn(second.body.stderr), numberIn(third.body.stderr)]).toEqual([number, number]);
+    expect(String(third.body.stderr)).toContain('2 more like it');
+
+    const card = await approvalByNumber(number);
+    expect(card.title).toBe('Delete actions/artifacts/101 and 2 more like it in whombat/billing');
+    expect(card.whatHappens.slice(0, 3)).toEqual([
+      'Delete actions/artifacts/101 in whombat/billing',
+      'Delete actions/artifacts/102 in whombat/billing',
+      'Delete actions/artifacts/103 in whombat/billing',
+    ]);
+    const cards = await t.services.db.select().from(approvals).where(eq(approvals.createdByDispatchId, d.id));
+    expect(cards).toHaveLength(1);
+    const [message] = await t.services.db
+      .select()
+      .from(messages)
+      .where(eq(messages.id, card.messageId as string));
+    expect(message?.text).toContain('2 more like it');
+    // The agent signed the card's new contents: its event carries the hash a yes is checked against.
+    const [signed] = await t.services.db
+      .select()
+      .from(events)
+      .where(eq(events.id, card.eventId as string));
+    expect(signed).toMatchObject({ type: 'approval.extended', actorId: IDS.dusty });
+    expect(signed?.payload.actionHash).toBe(card.actionHash);
+    expect(card.actionHash).not.toBe(before.actionHash);
+
+    // Another turn's delete is its own card.
+    const other = await liveDispatch(t, { threadRootId: root });
+    expect(numberIn((await gh(other.id, del(104))).body.stderr)).not.toBe(number);
+
+    // A yes to the card as it was, or one that doesn't say which right after it grew, is refused.
+    await expect(
+      t.commit(IDS.mara, decideApproval, { number, decision: 'approve', seen: before.actionHash as string }),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    await expect(t.commit(IDS.mara, decideApproval, { number, decision: 'approve' })).rejects.toMatchObject({
+      code: 'conflict',
+    });
+    const yes = await t.commit(IDS.mara, decideApproval, {
+      number,
+      decision: 'approve',
+      seen: card.actionHash as string,
+    });
+    expect(yes.status).toBe('ok');
+
+    for (const id of [101, 102, 103])
+      expect((await gh(d.id, del(id))).body).toMatchObject({ outcome: 'run' });
+    const ran = (await ghEvents()).filter((e) => e.payload.approvalId === card.id);
+    expect(ran).toHaveLength(3);
+    // Each once: running one again asks again.
+    expect((await gh(d.id, del(101))).body).toMatchObject({ exitCode: 125 });
   });
 });
 

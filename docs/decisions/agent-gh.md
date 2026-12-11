@@ -89,13 +89,14 @@ Contracts: 0.41.0 (whombat-contracts CT-243): `DispatchContext.gh`, `runner.ghAu
   bodies from them for Whombat's own commands; for `run`, the runner writes them into the run directory as `f0`, `f1`, …
   and rewrites those words (`--body-file f0`, `--input f1`, `key=@f2`) — the server returns the words with the same
   placeholders (`@whombat-file:0`), so what runs is exactly what was decided.
-- **AGH-09 Ask.** The key asks: one card in the turn's thread (the pipeline's ask: a `custom` approval whose action names
-  what it does — “comment on issue #12 in acme/web” — and carries only `ghHash`, the sha256 of the repo and the words; the
-  words stay with the deferred command), exit 125 and “I asked {people} on a card in this thread (approval #N). When they
-  say yes you are woken: run the same gh command again.” The yes wakes the agent (`custom`'s executor, EA-07). The same
-  agent's identical command (same repo, same words, same files) within 24 hours of the yes runs once: the server finds the
-  approved request by `ghHash` and signs `github.gh` with its `approvalId`; a second run of it asks again. No waiting inside
-  the turn (Claude's Bash tool times out after two minutes; the push model EA-05 already works this way).
+- **AGH-09 Ask.** *Superseded in part by AGH-25* (a turn's commands of one kind share one card). The key asks: one card
+  in the turn's thread (the pipeline's ask: a `custom` approval whose action names what it does — “comment on issue #12
+  in acme/web” — and carries only `ghHash`, the sha256 of the repo and the words; the words stay with the deferred
+  command), exit 125 and “I asked {people} on a card in this thread (approval #N). When they say yes you are woken: run
+  the same gh command again.” The yes wakes the agent (`custom`'s executor, EA-07). The same agent's identical command
+  (same repo, same words, same files) within 24 hours of the yes runs once: the server finds the approved request by
+  `ghHash` and signs `github.gh` with its `approvalId`; a second run of it asks again. No waiting inside the turn
+  (Claude's Bash tool times out after two minutes; the push model EA-05 already works this way).
 - **AGH-10 Running it.** The runner gives gh 5 minutes (`WHOMBAT_GH_TIMEOUT_MS`), keeps at most 8 MiB of stdout and 1 MiB
   of stderr (the rest is cut with a line saying so), replaces the token wherever it appears in either, and relays the exit
   status. The run directory is removed afterwards. One command at a time per turn is not enforced (gh is quick; the
@@ -231,3 +232,15 @@ running gh, error lines, which turns get it, the prompt and merge lines, shippin
   the typed actions do (resourceful-agents.md RA-06): `approvals.decide` scope `agent` approves and sets the row to On
   for the agent, for people who may change its keys. The agent's next commands under that key run without a card. Other
   `custom` asks keep Approve and Decline: their key is the agent's own choice, not the one that decides the command.
+- **AGH-25 One card for a turn's commands of one kind (2026-12-11).** Dusty deleted 29 old build files in a loop and
+  put 29 cards in one thread; John: “This is ridiculous”. A gh write that asks joins the card its turn already has
+  waiting for the same key, repository, branch and kind (what it does with its numbers left out: “delete
+  actions/artifacts/#”), up to 50 commands a card; a new card starts after that, in another turn, or for another kind.
+  The card's action lists each command's hash and what it does (`data.batch`, `data.kind`; never the words), its title
+  says the first and how many more like it (“Delete actions/artifacts/101 and 2 more like it in acme/web”), and WHAT
+  HAPPENS names each one. As the card grows the agent signs it again (`approval.extended`, carrying the new action
+  hash that the yes is checked against). A yes lets each listed command run once (a `github.gh` event per hash under
+  the approval's id). Because a card can grow while it waits, `approvals.decide` takes `seen` (the card's `actionHash`
+  as the app showed it) and refuses a yes to another version as `conflict` (“This card just changed. Look at it
+  again, then answer.”); a yes without it (an older app, the box's screen, support) is refused only within 15 seconds
+  of the card growing.

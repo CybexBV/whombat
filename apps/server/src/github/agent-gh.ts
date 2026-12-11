@@ -20,32 +20,53 @@
  * files and stdin they read): the words stay with the agent (SEC-PACK-ARGS). A yes wakes the agent (`custom`'s
  * executor, EA-07) and runs nothing itself; the same agent's identical command within 24 hours of the yes then runs
  * once, signed with the approval's id, and a second run of it asks again.
+ *
+ * A turn that asks for many commands of one kind (a loop deleting 29 old build files) gets one card: each later command
+ * of the same key, repository and kind joins the card the turn already has waiting, which lists every command and is
+ * signed again by the agent, and one yes lets each of them run once.
  */
 import { createHash } from 'node:crypto';
 import {
+  approvalInboxText,
   conversationLabel,
+  describeAsk,
   GH_INPUT_MAX_BYTES,
   type GhAuthorizeBody,
   type GhAuthorizeReply,
   type GhDispatchContext,
   KEY_CATALOG,
   KeyId,
+  newId,
+  topics,
 } from '@whombat/core';
 import { and, desc, eq, gte, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { asQuestion, createApproval } from '../approvals/create';
+import { approvalActionHash, asQuestion, createApproval } from '../approvals/create';
+import { publishApproval, syncPlanSteps } from '../approvals/engine';
 import { chatRoomOf } from '../chats/rooms';
 import { openPr } from '../commands/agent-tools';
 import { mergePr, reviewPr } from '../commands/prs';
 import type { ApplyContext, CommandDef, CommitResult } from '../commit/types';
 import { defineCommand } from '../commit/types';
 import type { Db, Tx } from '../db/client';
-import { approvals, dispatches, events, pullRequests, repos } from '../db/schema/index';
+import {
+  approvals,
+  dispatches,
+  events,
+  messages,
+  notifications,
+  pullRequests,
+  repos,
+} from '../db/schema/index';
+import { linkOfConversation } from '../domain/links';
+import { indexMessage } from '../domain/search-index';
 import { andList } from '../guides/copy';
 import { ApiError, conflict, forbidden, notFound } from '../lib/errors';
 import { onBehalfOf } from '../mcp/tools';
 import { type ConversationRow, loadConversationRow } from '../read/conversations';
-import { loadPrincipalRow, loadPrincipalsByIds, shortName } from '../read/principals';
+import { loadMessageRow, loadMessages } from '../read/messages';
+import { loadPrincipalRow, loadPrincipalsByIds, nameInfo, shortName } from '../read/principals';
+import { toApproval } from '../read/work';
 import { type DispatchRow, dispatchCheckout } from '../runtime/context';
 import { dispatchScopeOf, runInDispatchScope } from '../runtime/dispatch-scope';
 import type { Services } from '../services';
@@ -65,9 +86,11 @@ export const GH_INPUT_TOO_BIG = 'gh can read at most 1 MiB of files and stdin to
 const signature = (agent: string) => `— ${agent} via Whombat`;
 const ranText = (words: readonly string[], repo: string) =>
   `Ran gh ${words.join(' ')} on ${repo}`.slice(0, 500);
-/** The write waits for a person (AGH-09). */
-export const ghAskedText = (people: string, where: string, number: number) =>
-  `I asked ${people} on a card ${where} (approval #${number}). When they say yes you are woken: run the same gh command again.`;
+/** The write waits for a person; with others of its kind from this turn, on the same card. */
+export const ghAskedText = (people: string, where: string, number: number, count = 1) =>
+  count > 1
+    ? `I asked ${people} on one card ${where} (approval #${number}) for this and ${count - 1} more like it. When they say yes you are woken: run each of these gh commands again, once.`
+    : `I asked ${people} on a card ${where} (approval #${number}). When they say yes you are woken: run the same gh command again.`;
 /** Whombat's own command waits for a person: their yes does it (a merge as the person, `open_pr` and `review_pr` again). */
 export const ghWhombatAskedText = (people: string, where: string, number: number) =>
   `I asked ${people} on a card ${where} (approval #${number}). When they say yes, Whombat does it: don’t run the command again.`;
@@ -89,10 +112,16 @@ const createdText = (repo: string) =>
 
 /* The command --------------------------------------------------------------------------------------- */
 
-/** A write that now waits for a person: the approval it waits for (exit 125). */
+/** A write that now waits for a person: the approval it waits for (exit 125) and how many commands its card lists. */
 export interface PendingGh {
-  pending: { approvalId: string; approvalNumber: number; eventId: string };
+  pending: { approvalId: string; approvalNumber: number; eventId: string; count: number };
 }
+
+/** How many commands one card lists before the next one of its kind starts a new card. */
+export const GH_CARD_MAX = 50;
+
+/** One command a card covers: its hash and what it does (“delete actions/artifacts/12 in acme/web”). */
+type GhItem = { ghHash: string; what: string };
 
 const GhInput = z.object({
   /** The turn asking: where an Ask's card goes, and whether it is the person's. */
@@ -190,13 +219,88 @@ export const githubGh = defineCommand({
 
 type ApprovalRow = typeof approvals.$inferSelect;
 
-/** The agent's own `github.gh` requests for exactly this command (its hash, key and phrase) in one state. */
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
+/**
+ * The kind of command a turn's asks are collected by: the key, the repository, the branch and what it does with its
+ * numbers left out, so “delete actions/artifacts/12” and “delete actions/artifacts/13” are one kind.
+ */
+export function ghKind(input: Pick<GhInput, 'keyId' | 'repo' | 'action' | 'branch'>): string {
+  return [input.keyId, input.repo.toLowerCase(), input.branch ?? '', input.action.replace(/\d+/g, '#')].join(
+    ' · ',
+  );
+}
+
+/** The commands a card lists, or null for a card from before cards listed them (it covers its one `ghHash`). */
+function ghItemsOf(row: ApprovalRow): GhItem[] | null {
+  if (row.action.type !== 'custom') return null;
+  const batch = row.action.params.data.batch;
+  if (!Array.isArray(batch)) return null;
+  return batch.flatMap((item) =>
+    item &&
+    typeof item === 'object' &&
+    !Array.isArray(item) &&
+    typeof item.ghHash === 'string' &&
+    typeof item.what === 'string'
+      ? [{ ghHash: item.ghHash, what: item.what }]
+      : [],
+  );
+}
+
+/** What the card says when it covers these commands: one as it always was, several as the first “and N more like it”. */
+function ghCardCopy(agent: string, keyId: KeyId, repo: string, items: readonly GhItem[]) {
+  const first = items[0]?.what ?? '';
+  const more = items.length - 1;
+  const where = ` in ${repo}`;
+  const attempt =
+    more === 0
+      ? first
+      : first.endsWith(where)
+        ? `${first.slice(0, -where.length)} and ${more} more like it${where}`
+        : `${first} and ${more} more like it`;
+  const label = KEY_CATALOG[keyId].label;
+  return {
+    attempt,
+    name: attempt.slice(0, 80),
+    title: clip(cap(attempt), 160),
+    question: clip(asQuestion(cap(attempt)), 200),
+    whatHappens:
+      more === 0
+        ? [clip(cap(first), 280), `${agent} is woken to run the same gh command again, once.`]
+        : [
+            ...items.map((item) => clip(cap(item.what), 280)),
+            `${agent} is woken to run each of these gh commands again, once.`,
+          ],
+    explainer:
+      more === 0
+        ? `${agent} holds “${label}”, a key that only turns when a person approves. If you approve, ${agent} runs this gh command once in its next turn.`
+        : `${agent} holds “${label}”, a key that only turns when a person approves. If you approve, ${agent} runs these ${items.length} gh commands once each in its next turn.`,
+    summary: `${agent} wants to ${attempt}.`,
+    cardText: `I need a person to say yes before I ${attempt}.`,
+  };
+}
+
+/**
+ * Whether a card covers this command: it carries the command's hash and says what the command does, where the person
+ * sees it. A request the agent wrote itself carrying the same hash under other words covers nothing.
+ */
+function coversCommand(row: ApprovalRow, input: GhInput): boolean {
+  if (row.action.type !== 'custom' || row.action.params.keyId !== input.keyId) return false;
+  const attempt = attemptOf(input);
+  const items = ghItemsOf(row);
+  if (!items) return row.action.params.name === attempt.slice(0, 80) && row.title === cap(attempt);
+  const item = items.find((i) => i.ghHash === input.ghHash);
+  return item?.what === attempt && row.whatHappens.includes(clip(cap(attempt), 280));
+}
+
+/** The agent's own `github.gh` requests that cover exactly this command (its hash, key and phrase) in one state. */
 async function ghRequests(
   db: Db | Tx,
   where: { burrowId: string; agentId: string; input: GhInput },
   state: 'pending' | 'approved',
   decidedSince?: Date,
 ): Promise<ApprovalRow[]> {
+  const hash = where.input.ghHash;
   const rows = await db
     .select()
     .from(approvals)
@@ -206,26 +310,17 @@ async function ghRequests(
         eq(approvals.requesterId, where.agentId),
         eq(approvals.state, state),
         sql`${approvals.action}->>'type' = 'custom'`,
-        sql`${approvals.action}->'params'->'data'->>'ghHash' = ${where.input.ghHash}`,
+        sql`(${approvals.action}->'params'->'data'->>'ghHash' = ${hash} or ${approvals.action}->'params'->'data'->'batch' @> ${JSON.stringify([{ ghHash: hash }])}::jsonb)`,
         ...(decidedSince ? [gte(approvals.decidedAt, decidedSince)] : []),
       ),
     )
     .orderBy(desc(approvals.createdAt));
-  // Only a card that says what this command does: a request the agent wrote itself carrying the same hash under
-  // another name or key covers nothing (AGH-DS notes).
-  const attempt = attemptOf(where.input);
-  return rows.filter(
-    (r) =>
-      r.action.type === 'custom' &&
-      r.action.params.keyId === where.input.keyId &&
-      r.action.params.name === attempt.slice(0, 80) &&
-      r.title === cap(attempt),
-  );
+  return rows.filter((r) => coversCommand(r, where.input));
 }
 
 /**
- * The yes this command runs under now, or null (AGH-09): the agent's approved request for exactly this command, decided
- * within 24 hours, that no `github.gh` event has used yet.
+ * The yes this command runs under now, or null: the agent's approved request covering exactly this command,
+ * decided within 24 hours, under which this command hasn't run yet (a card listing several lets each run once).
  */
 export async function ghAllowance(
   db: Db | Tx,
@@ -241,6 +336,7 @@ export async function ghAllowance(
           eq(events.burrowId, where.burrowId),
           eq(events.type, 'github.gh'),
           sql`${events.payload}->>'approvalId' = ${row.id}`,
+          sql`${events.payload}->>'ghHash' = ${where.input.ghHash}`,
         ),
       )
       .limit(1);
@@ -252,7 +348,7 @@ export async function ghAllowance(
 /**
  * The write asks a person (AGH-09): one `custom` approval naming what it does and carrying only its hash, its card in
  * the turn's thread, for the turn's person. A request for the same command still waiting answers instead of a second
- * card.
+ * card, and one of the same kind this turn already has waiting takes it on its list.
  */
 async function askForGh(ctx: ApplyContext, input: GhInput, dispatch: DispatchRow): Promise<PendingGh> {
   const decision = ctx.decision;
@@ -263,35 +359,161 @@ async function askForGh(ctx: ApplyContext, input: GhInput, dispatch: DispatchRow
     'pending',
   );
   if (waiting?.eventId)
-    return { pending: { approvalId: waiting.id, approvalNumber: waiting.number, eventId: waiting.eventId } };
+    return {
+      pending: {
+        approvalId: waiting.id,
+        approvalNumber: waiting.number,
+        eventId: waiting.eventId,
+        count: ghItemsOf(waiting)?.length ?? 1,
+      },
+    };
+  const joined = await joinTurnCard(ctx, input, dispatch);
+  if (joined) return joined;
   const conversation = await loadConversationRow(ctx.tx, dispatch.conversationId);
   if (!conversation) throw notFound('Conversation');
-  const agent = ctx.actor.shortName;
-  const attempt = attemptOf(input);
-  const label = KEY_CATALOG[input.keyId].label;
+  const items = [{ ghHash: input.ghHash, what: attemptOf(input) }];
+  const copy = ghCardCopy(ctx.actor.shortName, input.keyId, input.repo, items);
   const { approval, eventId } = await createApproval(ctx, {
     keyId: input.keyId,
     action: {
       type: 'custom',
-      params: { name: attempt.slice(0, 80), keyId: input.keyId, data: { ghHash: input.ghHash } },
+      params: {
+        name: copy.name,
+        keyId: input.keyId,
+        // A repository's new repository is its own: never one of a kind to collect.
+        data: { ghHash: input.ghHash, ...(input.creates ? {} : { kind: ghKind(input) }), batch: items },
+      },
     },
     decision,
-    title: cap(attempt),
-    question: asQuestion(cap(attempt)),
+    title: copy.title,
+    question: copy.question,
     target: input.repo,
-    whatHappens: [cap(attempt), `${agent} is woken to run the same gh command again, once.`],
-    explainer: `${agent} holds “${label}”, a key that only turns when a person approves. If you approve, ${agent} runs this gh command once in its next turn.`,
-    summary: `${agent} wants to ${attempt}.`,
+    whatHappens: copy.whatHappens,
+    explainer: copy.explainer,
+    summary: copy.summary,
     conditions: [],
     involvedIds: [],
     conversation,
     threadRootId: dispatch.threadRootId,
-    cardText: `I need a person to say yes before I ${attempt}.`,
+    cardText: copy.cardText,
     where: input.repo,
     command: null,
     onBehalfOfAccountId: dispatch.onBehalfOfAccountId ?? null,
   });
-  return { pending: { approvalId: approval.id, approvalNumber: approval.number, eventId } };
+  return { pending: { approvalId: approval.id, approvalNumber: approval.number, eventId, count: 1 } };
+}
+
+/**
+ * Puts the command on the card this turn already has waiting for commands of its kind, or null when there is none (or
+ * it is full). The card lists every command and is signed again by the agent with its new hash, so what a yes lets run
+ * stays exactly what the card says; the person's app sends the version it showed, and an older yes is refused.
+ */
+async function joinTurnCard(
+  ctx: ApplyContext,
+  input: GhInput,
+  dispatch: DispatchRow,
+): Promise<PendingGh | null> {
+  if (input.creates) return null;
+  const kind = ghKind(input);
+  const [card] = await ctx.tx
+    .select()
+    .from(approvals)
+    .where(
+      and(
+        eq(approvals.burrowId, ctx.burrow.id),
+        eq(approvals.requesterId, ctx.actor.id),
+        eq(approvals.createdByDispatchId, dispatch.id),
+        eq(approvals.state, 'pending'),
+        sql`${approvals.action}->>'type' = 'custom'`,
+        sql`${approvals.action}->'params'->'data'->>'kind' = ${kind}`,
+      ),
+    )
+    .orderBy(desc(approvals.createdAt))
+    .limit(1);
+  const items = card ? ghItemsOf(card) : null;
+  if (!card?.messageId || card.action.type !== 'custom' || !items?.length || items.length >= GH_CARD_MAX)
+    return null;
+  const agent = ctx.actor.shortName;
+  // Only a card whose words are the ones this code writes for its list: one an agent wrote itself is left alone.
+  if (card.title !== ghCardCopy(agent, input.keyId, input.repo, items).title) return null;
+  const listed = [...items, { ghHash: input.ghHash, what: attemptOf(input) }];
+  const copy = ghCardCopy(agent, input.keyId, input.repo, listed);
+  const action = {
+    type: 'custom' as const,
+    params: {
+      name: copy.name,
+      keyId: input.keyId,
+      data: { ...card.action.params.data, batch: listed },
+    },
+  };
+  const hash = approvalActionHash(action, null, null);
+  const eventId = newId('event');
+  await ctx.tx
+    .update(approvals)
+    .set({
+      action,
+      title: copy.title,
+      question: copy.question,
+      whatHappens: copy.whatHappens,
+      explainer: copy.explainer,
+      summary: copy.summary,
+      actionHash: hash,
+      eventId,
+      updatedAt: ctx.now,
+    })
+    .where(eq(approvals.id, card.id));
+  await ctx.tx.update(messages).set({ text: copy.cardText }).where(eq(messages.id, card.messageId));
+  const conversation = await loadConversationRow(ctx.tx, card.conversationId);
+  // The agent signs the card's new contents, as it signed the first: a yes is checked against this event's hash.
+  await ctx.emit({
+    id: eventId,
+    type: 'approval.extended',
+    kind: 'Asks',
+    text: describeAsk(action),
+    where: input.repo,
+    approvalId: card.id,
+    ref: {
+      type: 'approval',
+      number: card.number,
+      ...(conversation ? { in: await linkOfConversation(ctx.tx, conversation) } : {}),
+    },
+    payload: {
+      approvalId: card.id,
+      number: card.number,
+      action: { type: 'custom' },
+      messageId: card.messageId,
+      actionHash: hash,
+      commands: listed.length,
+    },
+    approvalState: {
+      number: card.number,
+      state: 'pending',
+      decidedById: null,
+      decidedAt: null,
+      executedAt: null,
+    },
+  });
+  const [row] = await ctx.tx.select().from(approvals).where(eq(approvals.id, card.id));
+  if (!row) throw notFound('Approval');
+  const approval = toApproval(row);
+  // What the Inbox says of it follows the card.
+  const asker = await loadPrincipalRow(ctx.tx, ctx.actor.id);
+  const requester = asker ? nameInfo(asker) : undefined;
+  await ctx.tx
+    .update(notifications)
+    .set({
+      text: approvalInboxText(approval, { names: (id) => (id === ctx.actor.id ? requester : undefined) }),
+    })
+    .where(and(eq(notifications.approvalId, card.id), eq(notifications.kind, 'needs_you')));
+  publishApproval(ctx, approval, eventId);
+  await syncPlanSteps(ctx, approval);
+  const cardRow = await loadMessageRow(ctx.tx, card.messageId);
+  const [message] = cardRow ? await loadMessages(ctx.tx, [cardRow], null) : [];
+  if (message)
+    ctx.publish(topics.conversation(card.conversationId), { type: 'message.updated', message }, { eventId });
+  const messageId = card.messageId;
+  ctx.after(() => indexMessage(ctx.services.db, messageId));
+  return { pending: { approvalId: card.id, approvalNumber: card.number, eventId, count: listed.length } };
 }
 
 /* The turn ------------------------------------------------------------------------------------------ */
@@ -473,7 +695,10 @@ async function notDecided(
     );
   if ('pending' in res.result) {
     const p = res.result.pending;
-    return fail(125, ghAskedText(...(await askedWhom(services, dispatch, p.approvalId)), p.approvalNumber));
+    return fail(
+      125,
+      ghAskedText(...(await askedWhom(services, dispatch, p.approvalId)), p.approvalNumber, p.count),
+    );
   }
   return null;
 }

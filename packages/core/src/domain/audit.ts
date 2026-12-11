@@ -67,6 +67,7 @@ export const EVENT_TYPES = {
   'job.ran': 'Code',
   'pipeline.retried': 'Code',
   'approval.requested': 'Asks',
+  'approval.extended': 'Asks',
   'approval.approved': 'Asks',
   'approval.declined': 'Asks',
   'approval.undone': 'Asks',

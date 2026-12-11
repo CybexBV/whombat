@@ -131,6 +131,11 @@ const DecideInput = z.object({
   scope: CommandScope.optional(),
   /** Approve later (one-whombat.md ONE-10, CT-338): the yes runs then, not now. Approve only, ≤ 7 days ahead. */
   executeAt: z.iso.datetime({ offset: true }).optional(),
+  /** The card's `actionHash` as the person saw it: a yes to an older version of a card that grew is refused. */
+  seen: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
 });
 
 /** How far ahead Approve later may run an action (CT-338). */
@@ -138,6 +143,33 @@ export const APPROVE_LATER_MAX_MS = 7 * 24 * 3600_000;
 
 function executeAtProblem(message: string) {
   return new ApiError('validation_failed', message, { fields: { executeAt: [message] } });
+}
+
+/** What a yes to a card that changed after the person looked at it says. */
+export const CARD_CHANGED = 'This card just changed. Look at it again, then answer.';
+
+/** How long after a card grew a yes that doesn't say which version it saw is refused (an older app's). */
+export const CARD_CHANGED_GRACE_MS = 15_000;
+
+/**
+ * A card can grow while it waits (an agent's commands of one kind on one card): a yes covers only the card the person
+ * saw. The app says which (`seen`); an older app's yes is refused only right after the card changed.
+ */
+async function refuseChangedCard(ctx: ApplyContext, approval: Approval, seen: string | undefined) {
+  if (seen !== undefined) {
+    if (seen !== approval.actionHash) throw conflict(CARD_CHANGED);
+    return;
+  }
+  const [row] = await ctx.tx
+    .select({ type: events.type, createdAt: events.createdAt })
+    .from(approvals)
+    .innerJoin(events, eq(events.id, approvals.eventId))
+    .where(eq(approvals.id, approval.id));
+  if (
+    row?.type === 'approval.extended' &&
+    ctx.now.getTime() - row.createdAt.getTime() < CARD_CHANGED_GRACE_MS
+  )
+    throw conflict(CARD_CHANGED);
 }
 
 export const decideApproval = defineCommand({
@@ -204,6 +236,7 @@ export const decideApproval = defineCommand({
     }
     // A yes needs the hash its execution is checked against; a no runs nothing, so it is always allowed.
     if (input.decision === 'approve' && !approval.actionHash) throw conflict(NO_ACTION_HASH);
+    if (input.decision === 'approve') await refuseChangedCard(ctx, approval, input.seen);
     const decided =
       input.decision === 'approve' ? approve(approval, decider, ctx.at) : decline(approval, decider, ctx.at);
     if (!decided.ok) throw transitionError(decided.error, decided.message);

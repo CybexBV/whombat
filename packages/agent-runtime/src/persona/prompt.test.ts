@@ -157,6 +157,8 @@ describe('the preface', () => {
     expect(commands).toContain('Your commands run');
     // What a command that needs a yes is for, on its card.
     expect(commands).toContain('# why:');
+    // Look first, then one ask for all of it.
+    expect(commands).toContain('ask once for all of it');
     expect(commands).toContain('192.168.50.0/24');
     expect(commands).toContain('acme/web');
     expect(commands).not.toContain('computer');

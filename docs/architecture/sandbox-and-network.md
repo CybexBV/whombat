@@ -32,7 +32,8 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   operation the server decides with the keys engine (`feat/*` needs the branch key, `main` is blocked, a shared branch
   asks for exactly that commit) and the token reaches only that one process. The agent's `gh` commands are planned
   and decided by the server (`github/gh-plan.ts`) and run by the runner outside the sandbox; the token never reaches
-  the agent. Git's error output is redacted as a stream, so a token split between two reads is hidden too.
+  the agent. A write that asks goes on one card with the turn's other waiting commands of its kind
+  (`github/agent-gh.ts`), and one yes lets each listed command run once. Git's error output is redacted as a stream, so a token split between two reads is hidden too.
   [agent-gh.md](../decisions/agent-gh.md)
   Command and git frames use one output allocation and incremental, bounded payload decoding; fragmented traffic
   copies each payload once. Runtime event queues advance through buffered events and release consumed references.

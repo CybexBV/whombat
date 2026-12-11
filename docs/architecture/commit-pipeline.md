@@ -99,7 +99,9 @@ answer is lost retain the redacted-result behavior.
   refused up front; nothing is simulated except the demo's staging deploy.
 - Each approval stores a hash of its action, deferred input and binding, signed in its request event; execution
   checks it and runs the registered guards, and a mismatch or a missing hash refuses (one without a hash can't be
-  approved either). Recovery (at start and every minute) reconciles
+  approved either). A card that grows while it waits (an agent's gh commands of one kind in one turn,
+  `github/agent-gh.ts`) is signed again by the agent (`approval.extended`) with its new hash; a yes names the hash the
+  app showed (`seen`) and is refused for any other version. Recovery (at start and every minute) reconciles
   or fails as uncertain what a dead process left running; nothing runs twice.
 - An approved connection call runs after its deferred command's commit (which records `connection.tool_called`) as a
   required continuation: the approval succeeds, fails in plain words or is uncertain as the call did, and after a crash
