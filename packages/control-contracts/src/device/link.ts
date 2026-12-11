@@ -28,8 +28,11 @@ import { EpochSeconds, ReleaseId, UpdateChannel } from '@whombat/release';
 import { z } from 'zod';
 import { DeviceId } from '../common.js';
 import { AccountEmail, AddressLeaving } from './address.js';
+import { BoxKind, DeviceLinkBackup } from './box.js';
 import { DeviceRegistration } from './provisioning.js';
 import { SupportReport } from './status.js';
+
+export { BoxKind, ByteCount, DeviceLinkBackup } from './box.js';
 
 /**
  * What a box on an update channel tells control about its updates with each `support.heartbeat` (4.19): its channel,
@@ -44,15 +47,6 @@ export const HeartbeatUpdates = z.strictObject({
   checkedAt: EpochSeconds.nullable(),
 });
 export type HeartbeatUpdates = z.infer<typeof HeartbeatUpdates>;
-
-/**
- * What kind of box a device is, as control knows it (4.23): a Whombat (`whombat`) or a Whombat Home box (`homebox`).
- * The box says it in `link.begin`; one that says nothing is a Whombat, as every box before 4.23 was. Control keeps it
- * per device and shows it in the account's box list, so a Home-only person's account holds their Home box. It is not
- * part of the box's signed registration, so the registration's bytes and proofs are the same for both kinds.
- */
-export const BoxKind = z.enum(['whombat', 'homebox']);
-export type BoxKind = z.infer<typeof BoxKind>;
 
 /** The code the box shows while Link starts, and where the person types it (`https://app.whombat.com/link`). */
 export const LinkPending = z.object({
@@ -114,25 +108,6 @@ export const LINK_OFFER_DEFAULT: LinkOffer = {
   backupExtraBoxGb: LINK_BACKUP_EXTRA_BOX_GB,
   backupAvailable: false,
 };
-
-/** A number of bytes: a space's use, a quota. */
-export const ByteCount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
-
-/**
- * Link Backup for the box's account, as the box's Link status carries it (Whombat link-per-account.md): whether it is
- * on, the account's space (`quotaBytes`, decimal) and how much of it the account's copies use (trash not counted).
- * `deleteAt`: Link Backup or Link ended, the copies are read-only and are deleted at that time unless it is turned on
- * again; absent while it runs and once nothing is kept.
- */
-export const DeviceLinkBackup = z.object({
-  on: z.boolean(),
-  quotaBytes: ByteCount,
-  usedBytes: ByteCount,
-  deleteAt: EpochSeconds.optional(),
-  /** Held (4.25): while the account's live copies and removed ones kept 30 days together fill twice its space, new copies wait until this time, when the oldest removed ones are deleted (clearing older copies frees nothing then). Absent: not held. */
-  heldUntil: EpochSeconds.optional(),
-});
-export type DeviceLinkBackup = z.infer<typeof DeviceLinkBackup>;
 
 export const DeviceLinkStatus = z.object({
   state: LinkState,
