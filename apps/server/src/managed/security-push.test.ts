@@ -1,9 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { appPageTarget, SECURITY_NOTICES, SecurityPushes } from './security-push';
+import { appPageTarget, noticeHandleGroups, SECURITY_NOTICES, SecurityPushes } from './security-push';
 
 const refOf = (what: string) => `ref(${what})`;
 
 describe('security pushes', () => {
+  it('sends one generic notice to a shared phone when either account turned previews off', () => {
+    const recipients = [
+      { handle: 'shared', locale: 'nl', previews: true },
+      { handle: 'shared', locale: 'en', previews: false },
+      { handle: 'private', locale: 'nl', previews: true },
+    ];
+    for (const order of [recipients, recipients.toReversed()]) {
+      const grouped = noticeHandleGroups(order);
+      expect(grouped.size).toBe(2);
+      expect(grouped.get(null)).toEqual(['shared']);
+      expect(grouped.get('nl')).toEqual(['private']);
+    }
+  });
+
   it('open the page a push is about, only for the accounts it went to and while it lives', () => {
     const sent = new SecurityPushes(1000);
     sent.remember('passkey-enrolled:ep_1', ['acc_mara'], SECURITY_NOTICES.passkeyEnrolled.path, 0);

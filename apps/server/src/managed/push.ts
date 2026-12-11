@@ -37,7 +37,13 @@ import type { ControlPushOptions } from '../push/sender';
 import type { Services } from '../services';
 import { linkEmailOf } from './link/mail';
 import { ManagerCallError, type ManagerPort } from './ports';
-import { appPageTarget, noticeIn, type SecurityNotice, SecurityPushes } from './security-push';
+import {
+  appPageTarget,
+  noticeHandleGroups,
+  noticeIn,
+  type SecurityNotice,
+  SecurityPushes,
+} from './security-push';
 
 export { PUSH_TTL_S };
 
@@ -126,27 +132,23 @@ export class ControlPush {
       .select({ id: accounts.id, preferences: accounts.preferences })
       .from(accounts)
       .where(inArray(accounts.id, accountIds));
-    const quiet = new Set(
-      rows
-        .filter((r) => r.preferences && notificationPreferencesOf(r.preferences).previews === false)
-        .map((r) => r.id),
+    const preferences = new Map(rows.map((r) => [r.id, r.preferences]));
+    const targets = await this.handlesFor(accountIds);
+    const groups = noticeHandleGroups(
+      targets.map(({ accountId, handle }) => {
+        const prefs = preferences.get(accountId);
+        return {
+          handle,
+          locale: localeOfPreferences(prefs) ?? '',
+          previews: !prefs || notificationPreferencesOf(prefs).previews !== false,
+        };
+      }),
     );
-    const plain = accountIds.filter((id) => quiet.has(id));
-    // Each person reads the notice in their own language: one push per language.
-    const localeOf = new Map(rows.map((r) => [r.id, localeOfPreferences(r.preferences)]));
-    const byLocale = new Map<string, string[]>();
-    for (const id of accountIds) {
-      if (quiet.has(id)) continue;
-      const locale = localeOf.get(id) ?? '';
-      byLocale.set(locale, [...(byLocale.get(locale) ?? []), id]);
+    for (const [locale, handles] of groups) {
+      const said = locale === null ? null : noticeIn(notice, locale || null);
+      const preview = said ? { title: previewTitle(said.title), body: previewBody(said.body) } : null;
+      await this.sendHandles(handles, kind, what, preview ? { preview } : {}, options);
     }
-    const quarantine = options.evenInQuarantine ? { evenInQuarantine: true } : {};
-    for (const [locale, told] of byLocale) {
-      const said = noticeIn(notice, locale || null);
-      const preview = { title: previewTitle(said.title), body: previewBody(said.body) };
-      await this.forAccounts(told, kind, what, { preview }, quarantine);
-    }
-    if (plain.length) await this.forAccounts(plain, kind, what, {}, quarantine);
     // By email too when the owner chose it: the same fixed lines in the owner's language, to the Link account's own
     // address.
     await linkEmailOf(this.services)
@@ -210,10 +212,21 @@ export class ControlPush {
     if (!this.sends()) return;
     const accountIds = [...new Set(accountIdsIn)];
     if (!accountIds.length) return;
+    const targets = await this.handlesFor(accountIds);
+    await this.sendHandles(
+      targets.map((r) => r.handle),
+      kind,
+      what,
+      options,
+      gate,
+    );
+  }
+
+  private async handlesFor(accountIds: string[]) {
     const db = this.services.db;
     const rows = await db
       .select({
-        id: applianceEndpoints.id,
+        accountId: applianceEndpoints.accountId,
         handle: applianceEndpoints.pushHandle,
         boxHandle: applianceEndpoints.pushTokenHandle,
       })
@@ -229,7 +242,18 @@ export class ControlPush {
       );
     // The handle this box registered for the phone's own token (push through the box, whombat-link.md LNK-36) wins
     // over one the phone registered through its Whombat account, so a phone with both is woken once.
-    const handles = rows.map((r) => r.boxHandle ?? r.handle);
+    return rows.map((r) => ({ accountId: r.accountId, handle: r.boxHandle ?? r.handle }));
+  }
+
+  private async sendHandles(
+    handles: readonly (string | null)[],
+    kind: PushKind,
+    what: string,
+    options: ControlPushOptions,
+    gate: { evenInQuarantine?: boolean },
+  ): Promise<void> {
+    if ((this.services.maintenance.quarantined && !gate.evenInQuarantine) || !this.sends()) return;
+    const db = this.services.db;
     const requests = pushRequests(
       pushRefKey(this.services.config.WHOMBAT_MASTER_KEY),
       {
